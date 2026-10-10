@@ -1,0 +1,193 @@
+import asyncio
+import json
+import sys
+
+import httpx
+import pytest
+
+from conftest import call, reply, role_of, tool_results
+from test_api import client
+from test_team import passing_build
+from ruojing.capabilities import MCPInput, TeamInput
+from ruojing.library import Library, SkillInput
+from ruojing.llm import ToolCall
+from ruojing.mcp_client import exchange
+from ruojing.runtime.team import Team
+from ruojing.runtime.agent import Agent
+from ruojing.runtime.tools import registry
+from ruojing.runtime.tools import ToolContext, ToolFailure
+from ruojing.tools.builtin import MCPCallArgs, MCPListArgs, PlanArgs, mcp_call_tool, mcp_list_tools, submit_plan
+
+
+def team_body(**patch):
+    return dict(name='轻量团队', description='制作网页游戏', engine='web', instructions='先完成核心循环',
+                members=[{'role': role, 'instructions': f'{role} 专属要求'} for role in ('producer', 'web_engineer', 'qa')],
+                **patch)
+
+
+def test_team_crud_validation_conflict_and_restart(tmp_path, monkeypatch):
+    with client(tmp_path, monkeypatch) as http:
+        body = team_body()
+        item = http.post('/api/teams', json=body)
+        assert item.status_code == 201, item.text
+        item = item.json()
+        assert http.post('/api/teams', json={**body, 'members': body['members'][:-1]}).status_code == 422
+        assert http.post('/api/teams', json={**body, 'engine': 'godot'}).status_code == 422
+        assert http.post('/api/teams', json={**body, 'skill_ids': ['missing']}).status_code == 422
+        assert http.put(f"/api/teams/{item['id']}", json={**body, 'expected_version': 9}).status_code == 409
+        saved = http.put(f"/api/teams/{item['id']}", json={**body, 'expected_version': 1, 'name': '更新后的团队'}).json()
+        assert saved['version'] == 2
+        assert Library(tmp_path).entries('teams')[0]['name'] == '更新后的团队'
+        assert http.delete(f"/api/teams/{item['id']}?version=1").status_code == 409
+        assert http.delete(f"/api/teams/{item['id']}?version=2").status_code == 200
+
+
+def test_team_snapshot_prompts_and_fallback_respect_members(services):
+    def script(messages, tools):
+        role = role_of(messages)
+        if role.startswith('QA'):
+            return reply('', call('report_qa', passed=True, summary='通过', issues=[])) if tool_results(messages) else reply('', call('engine_validate'), call('engine_run'))
+        if role.startswith('HTML5') and 'GDD.md' in messages[1]['content'] and not tool_results(messages):
+            return reply('', call('write_file', path='GDD.md', content='# 原型'))
+        return reply('完成')
+    svc = services(script)
+    svc.build = passing_build
+    skill = svc.library.save('skills', SkillInput(name='团队规范', description='要求', instructions='团队绑定技能指令', roles=['web_engineer']))
+    profile = svc.library.save('teams', TeamInput(**team_body(skill_ids=[skill['id']])))
+    project = svc.storage.create_project('示例', 'web', '2d')
+    async def main():
+        runtime = Team(svc)
+        run = runtime.start(project['id'], '制作网页游戏', team_id=profile['id'])
+        svc.library.delete('teams', profile['id'], 1)
+        svc.library.toggle_skill(skill['id'], False)
+        await runtime.active[run['id']]
+        return run
+    run = asyncio.run(main())
+    assert run['status'] == 'completed', run['error']
+    assert {task['role'] for task in run['tasks']} == {'web_engineer', 'qa'}
+    assert run['context']['team']['name'] == profile['name']
+    systems = [request['messages'][0]['content'] for request in svc.model.requests]
+    assert any('先完成核心循环' in system and 'producer 专属要求' in system for system in systems)
+    assert any('团队绑定技能指令' in system and 'web_engineer 专属要求' in system for system in systems)
+    assert svc.storage.find_run(run['id'])['context']['team'] == run['context']['team']
+
+
+def test_team_rejects_unavailable_and_outside_members(services):
+    svc = services(lambda m, t: reply('完成'))
+    profile = svc.library.save('teams', TeamInput(**team_body()))
+    project = svc.storage.create_project('示例', 'web', '2d')
+    ctx = ToolContext(svc, project['id'], role='producer', state={'allowed_roles': ['producer', 'web_engineer', 'qa']})
+    async def main():
+        runtime = Team(svc)
+        with pytest.raises(ValueError, match='只能'):
+            runtime.start(project['id'], '制作游戏', 'expert', 'artist', team_id=profile['id'])
+        with pytest.raises(ValueError, match='删除或停用'):
+            runtime.start(project['id'], '制作游戏', team_id='missing')
+        with pytest.raises(ToolFailure, match='未加入'):
+            await submit_plan(ctx, PlanArgs(summary='方案', tasks=[dict(id='art', role='artist', title='美术', instructions='画图')]))
+        await submit_plan(ctx, PlanArgs(summary='方案', tasks=[dict(id='game', role='godot_engineer', title='实现', instructions='实现')]))
+        assert ctx.state['plan']['tasks'][0]['role'] == 'godot_engineer'
+    asyncio.run(main())
+
+
+def test_plugins_install_toggle_copy_and_remove(tmp_path, monkeypatch):
+    with client(tmp_path, monkeypatch) as http:
+        body = dict(name='测试插件', description='打包方法', version='2.1', skills=[dict(name='插件方法', description='说明', instructions='插件指令')])
+        plugin = http.post('/api/extensions/plugins', json=body).json()
+        method = next(item for item in http.get('/api/skills').json() if item.get('plugin_id') == plugin['id'])
+        assert method['enabled'] and method['builtin']
+        assert http.post('/api/extensions/plugins', json={**body, 'command': 'unexpected'}).status_code == 422
+        copied = http.post('/api/skills', json=body['skills'][0]).json()
+        assert http.patch(f"/api/extensions/plugins/{plugin['id']}", json={'enabled': False, 'expected_version': 1}).status_code == 200
+        assert not next(item for item in http.get('/api/skills').json() if item['id'] == method['id'])['enabled']
+        assert http.patch(f"/api/skills/{method['id']}", json={'enabled': True}).status_code == 422
+        assert http.delete(f"/api/extensions/plugins/{plugin['id']}?version=2").status_code == 200
+        assert any(item['id'] == copied['id'] for item in http.get('/api/skills').json())
+        assert not any(item.get('plugin_id') for item in http.get('/api/skills').json())
+
+
+def test_plugin_skill_can_be_enabled_from_disabled_manifest(tmp_path, monkeypatch):
+    with client(tmp_path, monkeypatch) as http:
+        body = dict(name='可选技能', description='按需启用', version='1', skills=[dict(name='方法', description='说明', instructions='指令', enabled=False)])
+        plugin = http.post('/api/extensions/plugins', json=body).json()
+        skill_id = f"{plugin['id']}-0"
+        assert not next(item for item in http.get('/api/skills').json() if item['id'] == skill_id)['enabled']
+        assert http.patch(f'/api/skills/{skill_id}', json={'enabled': True}).json()['enabled']
+        assert next(item for item in Library(tmp_path).skills() if item['id'] == skill_id)['enabled']
+
+
+def test_mcp_config_masks_secrets_preserves_and_clears_credentials(tmp_path, monkeypatch):
+    with client(tmp_path, monkeypatch) as http:
+        body = dict(name='服务', description='工具', url='http://localhost:8123/mcp', headers={'Authorization': 'Bearer local-test'}, env={'TOKEN': 'local-token'})
+        result = http.post('/api/extensions/mcp', json=body)
+        assert result.status_code == 201, result.text
+        item = result.json()
+        assert item['headers']['Authorization'] == '***' and item['env']['TOKEN'] == '***'
+        assert 'local-test' not in http.get('/api/extensions/mcp').text
+        changed = {**body, 'headers': item['headers'], 'env': item['env'], 'expected_version': 1, 'enabled': True}
+        assert http.put(f"/api/extensions/mcp/{item['id']}", json={**changed, 'url': 'http://localhost:8124/mcp'}).status_code == 422
+        assert http.put(f"/api/extensions/mcp/{item['id']}", json=changed).status_code == 200
+        assert Library(tmp_path).entries('mcps')[0]['headers']['Authorization'] == 'Bearer local-test'
+        assert http.put(f"/api/extensions/mcp/{item['id']}", json={**changed, 'expected_version': 2, 'headers': {}, 'env': {}}).status_code == 200
+        assert Library(tmp_path).entries('mcps')[0]['headers'] == {}
+        assert http.delete(f"/api/extensions/mcp/{item['id']}?version=3").status_code == 200
+
+
+def test_mcp_stdio_discovery_calls_and_role_enforcement(tmp_path, services):
+    server = tmp_path / 'server.py'
+    server.write_text('''import sys,json
+for line in sys.stdin:
+    msg=json.loads(line)
+    if 'id' not in msg: continue
+    method=msg['method']
+    result={'protocolVersion':'2025-03-26','capabilities':{'tools':{}},'serverInfo':{'name':'test','version':'1'}} if method=='initialize' else {'tools':[{'name':'echo','description':'Echo','inputSchema':{'type':'object'}}]} if method=='tools/list' else {'content':[{'type':'text','text':msg['params']['arguments']['text']}]}
+    print(json.dumps({'jsonrpc':'2.0','id':msg['id'],'result':result}),flush=True)
+''', encoding='utf-8')
+    svc = services(lambda m, t: reply('完成'))
+    item = svc.library.save('mcps', MCPInput(name='本地测试', description='回声工具', transport='stdio', command=sys.executable, args=[str(server)], enabled=True, roles=['qa']))
+    project = svc.storage.create_project('示例', 'web', '2d')
+    ctx = ToolContext(svc, project['id'], role='qa')
+    async def main():
+        listing = await mcp_list_tools(ctx, MCPListArgs(server_id=item['id']))
+        assert listing['tools'][0]['name'] == 'echo'
+        result = await mcp_call_tool(ctx, MCPCallArgs(server_id=item['id'], name='echo', arguments={'text': 'hello'}))
+        assert result['content'][0]['text'] == 'hello'
+        def model_script(messages, tools):
+            assert {'mcp_list_tools', 'mcp_call_tool'} <= {tool['function']['name'] for tool in tools}
+            return reply('工具完成') if tool_results(messages) else reply('', ToolCall(id='mcp-echo', name='mcp_call_tool', arguments=json.dumps({'server_id': item['id'], 'name': 'echo', 'arguments': {'text': 'agent-call'}})))
+        svc.model.script = model_script
+        agent = Agent(svc.roles['qa'], svc.model, registry, ctx, system='MCP 工具测试')
+        result = await agent.run('调用回声工具')
+        assert result.status == 'completed' and not result.tool_errors
+        assert 'agent-call' in svc.model.requests[-1]['messages'][-1]['content']
+        ctx.role = 'artist'
+        with pytest.raises(ToolFailure, match='不允许'):
+            await mcp_call_tool(ctx, MCPCallArgs(server_id=item['id'], name='echo'))
+        ctx.role = 'qa'
+        svc.library.delete('mcps', item['id'], 1)
+        with pytest.raises(ToolFailure):
+            await mcp_list_tools(ctx, MCPListArgs(server_id=item['id']))
+    asyncio.run(main())
+
+
+def test_mcp_http_session_sse_pagination_and_cleanup(monkeypatch):
+    seen = []
+    def handle(request):
+        seen.append(request)
+        if request.method == 'DELETE':
+            return httpx.Response(204)
+        message = json.loads(request.content)
+        method = message['method']
+        if method == 'initialize':
+            return httpx.Response(200, headers={'mcp-session-id': 'test-session'}, json={'jsonrpc': '2.0', 'id': 1, 'result': {'protocolVersion': '2025-03-26'}})
+        assert request.headers['mcp-session-id'] == 'test-session'
+        assert request.headers['mcp-protocol-version'] == '2025-03-26'
+        if method == 'notifications/initialized':
+            return httpx.Response(202)
+        result = {'tools': [{'name': 'second'}]} if message['params'].get('cursor') else {'tools': [{'name': 'first'}], 'nextCursor': 'next'}
+        return httpx.Response(200, headers={'content-type': 'text/event-stream'}, text='data: ' + json.dumps({'jsonrpc': '2.0', 'id': message['id'], 'result': result}) + '\n\n')
+    original = httpx.AsyncClient
+    monkeypatch.setattr('ruojing.mcp_client.httpx.AsyncClient', lambda **kwargs: original(transport=httpx.MockTransport(handle), **kwargs))
+    result = asyncio.run(exchange(MCPInput(name='HTTP', description='test', url='http://localhost/mcp').model_dump(), 'tools/list'))
+    assert [tool['name'] for tool in result['tools']] == ['first', 'second']
+    assert seen[-1].method == 'DELETE'

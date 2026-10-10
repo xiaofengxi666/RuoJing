@@ -1,0 +1,217 @@
+"""Process-wide services plus the asset operations shared by the REST API and the experts' tools."""
+import asyncio
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from . import config
+from .engines import Engine, create_engines
+from .events import EventBus
+from .llm import ChatModel, OpenAICompatible, image_part, parse_json
+from .library import Library
+from .modeling.blender import Blender
+from .modeling.spec import ModelSpec
+from .providers import image as image_providers
+from .providers import model3d as model3d_providers
+from .runtime.roles import Role, load_roles
+from .runtime.tools import Lanes
+from .storage import Storage, content_revision
+
+CRITIQUE_PROMPT = """你是游戏美术质检。下面是同一个 3D 资产的四张检查视图（正视、侧视、俯视、透视）。
+资产意图：{intent}
+请评估：轮廓辨识度、比例、结构是否合理（悬空/穿插/缺件）、材质颜色是否符合意图、是否适合作为游戏资产。
+只输出 JSON：{{"score": 0~1, "decision": "accept"|"revise", "issues": [{{"severity": "high"|"medium"|"low", "detail": "...", "fix": "具体修改建议（引用零件 id）"}}], "summary": "一句话"}}"""
+
+
+@dataclass
+class Services:
+    settings: config.Settings
+    storage: Storage
+    bus: EventBus
+    model: ChatModel
+    lanes: Lanes = field(init=False)
+    engines: dict[str, Engine] = field(init=False)
+    blender: Blender = field(init=False)
+    roles: dict[str, Role] = field(init=False)
+    library: Library = field(init=False)
+    console: dict[str, list] = field(default_factory=dict)  # web game runtime errors per project
+    base_url: str = "http://127.0.0.1:8765"  # where headless browsers reach this server
+
+    def __post_init__(self):
+        self.library = Library(self.settings.path.parent)
+        self.reload()
+
+    def reload(self) -> None:
+        limits = self.settings.section("concurrency")
+        if not hasattr(self, "lanes") or self.lanes._limits != limits:
+            self.lanes = Lanes(limits)
+        self.engines = create_engines(self.settings)
+        self.blender = Blender(self.settings)
+        self.roles = load_roles()
+
+    @classmethod
+    def create(cls, root: Path | None = None, model: ChatModel | None = None) -> "Services":
+        root = root or config.home()
+        settings = config.Settings(root / "settings.json")
+        return cls(settings=settings, storage=Storage(root), bus=EventBus(),
+                   model=model or OpenAICompatible(lambda: settings.section("llm")))
+
+    def engine_for(self, project: dict) -> Engine:
+        return self.engines[project["engine"]]
+
+    def ensure_scaffold(self, pid: str) -> None:
+        project = self.storage.get_project(pid)
+        game_dir = self.storage.game_dir(pid)
+        self.engine_for(project).scaffold(game_dir, project)
+        self.refresh_preview(pid)
+
+    def refresh_preview(self, pid: str) -> dict:
+        project = self.storage.get_project(pid)
+        preview = self.engine_for(project).preview_path(self.storage.game_dir(pid))
+        url = f"/play/{pid}/{preview}" if preview else None
+        if project.get("preview_url") != url:
+            project = self.storage.update_project(pid, preview_url=url)
+        return project
+
+    def publish_asset(self, pid: str, asset: dict, run_id: str | None = None, task_id: str | None = None, agent=None):
+        self.bus.publish("asset.created", pid, {"asset": asset}, run_id=run_id, task_id=task_id, agent=agent)
+
+    # ---- images ---------------------------------------------------------------------------------
+    async def generate_image(self, pid: str, prompt: str, *, purpose: str = "concept", size: str = "1024x1024",
+                             style: str = "", provider: str | None = None, name: str = "", n: int = 1) -> list[dict]:
+        provider_id = provider or self.settings.get("image.default")
+        backend = image_providers.create(provider_id, self.settings)
+        if not backend.configured():
+            raise image_providers.ImageError(f"图片后端 {backend.name} 尚未配置（设置 → 图片生成）")
+        full_prompt = image_providers.build_prompt(prompt, purpose, style)
+        async with self.lanes.use("image"):
+            images = await backend.generate(full_prompt, size=size, n=n)
+        assets = []
+        for image in images:
+            path = self.storage.new_asset_path(pid, "image", image.suffix, name or purpose)
+            path.write_bytes(image.data)
+            assets.append(self.storage.add_asset(pid, "image", path, name=name or prompt[:40], source=provider_id,
+                                                 prompt=full_prompt, preview=path,
+                                                 meta={"purpose": purpose, "size": size, **image.meta}))
+        return assets
+
+    # ---- 3D models ------------------------------------------------------------------------------
+    async def build_parametric(self, pid: str, spec: ModelSpec, name: str = "") -> dict:
+        stem = name or spec.title
+        glb = self.storage.new_asset_path(pid, "model", ".glb", stem)
+        blend = glb.with_suffix(".blend")
+        async with self.lanes.use("blender"):
+            result = await self.blender.call("model", spec=spec.model_dump(), out_blend=str(blend), out_glb=str(glb))
+        preview = await self._views(glb)
+        return self.storage.add_asset(pid, "model", glb, name=stem, source="parametric", prompt=spec.description,
+                                      preview=preview, meta={"spec": spec.model_dump(), "blend": blend.name,
+                                                             "geometry_report": result["geometry_report"],
+                                                             "stats": result["stats"]})
+
+    async def generate_model(self, pid: str, *, prompt: str = "", image_asset_id: str | None = None,
+                             provider: str | None = None, name: str = "") -> dict:
+        provider_id = provider or self.settings.get("model3d.default")
+        if provider_id == "parametric":
+            raise ValueError("参数化建模请提交 ModelSpec（build_parametric_model）")
+        backend = model3d_providers.create(provider_id, self.settings)
+        if not backend.configured():
+            raise model3d_providers.Model3DError(f"3D 后端 {backend.name} 尚未配置（设置 → 3D 生成）")
+        image = None
+        if image_asset_id:
+            image = self.storage.asset_path(pid, self.storage.get_asset(pid, image_asset_id))
+        async with self.lanes.use("model3d"):
+            data = await backend.generate(prompt=prompt, image=image)
+        glb = self.storage.new_asset_path(pid, "model", ".glb", name or prompt[:24] or "model")
+        glb.write_bytes(data)
+        meta = {"mode": "image" if image else "text", "image_asset_id": image_asset_id}
+        preview = None
+        if self.blender.executable():
+            try:
+                async with self.lanes.use("blender"):
+                    meta["stats"] = await self.blender.call("inspect", path=str(glb))
+                preview = await self._views(glb)
+            except Exception as error:  # noqa: BLE001 — the model is still usable without a preview
+                meta["inspect_error"] = str(error)
+        return self.storage.add_asset(pid, "model", glb, name=name or prompt[:40] or "3D 模型", source=provider_id,
+                                      prompt=prompt, preview=preview, meta=meta)
+
+    async def _views(self, glb: Path) -> Path | None:
+        out_dir = glb.with_name(glb.stem + "_views")
+        try:
+            async with self.lanes.use("blender"):
+                await self.blender.call("views", path=str(glb), out_dir=str(out_dir), px=512)
+        except Exception:  # noqa: BLE001 — previews are optional
+            return None
+        perspective = out_dir / "perspective.png"
+        return perspective if perspective.is_file() else None
+
+    async def critique_model(self, pid: str, asset_id: str, intent: str) -> dict:
+        asset = self.storage.get_asset(pid, asset_id)
+        glb = self.storage.asset_path(pid, asset)
+        out_dir = glb.with_name(glb.stem + "_views")
+        if not (out_dir / "front.png").is_file():
+            await self._views(glb)
+        views = [out_dir / f"{name}.png" for name in ("front", "side", "top", "perspective")]
+        if not all(v.is_file() for v in views):
+            raise ValueError("无法渲染检查视图（需要 Blender）")
+        content = [{"type": "text", "text": CRITIQUE_PROMPT.format(intent=intent)}] + [image_part(v) for v in views]
+        async with self.lanes.use("llm"):
+            reply = await self.model.chat([{"role": "user", "content": content}],
+                                          model=self.settings.get("llm.vision_model") or None)
+        verdict = parse_json(reply.content)
+        verdict.setdefault("issues", [])
+        return verdict
+
+    # ---- import into the game -------------------------------------------------------------------
+    def import_asset(self, pid: str, asset_id: str, target: str | None = None, *,
+                     expected_revision: str | None = None) -> str:
+        return self.import_asset_snapshot(pid, asset_id, target, expected_revision=expected_revision)[0]
+
+    def import_asset_snapshot(self, pid: str, asset_id: str, target: str | None = None, *,
+                              expected_revision: str | None = None) -> tuple[str, str]:
+        """Return the reference and digest of exactly the bytes imported, without a second file read."""
+        project = self.storage.get_project(pid)
+        engine = self.engine_for(project)
+        asset = self.storage.get_asset(pid, asset_id)
+        source = self.storage.asset_path(pid, asset)
+        relative = (target or f"{engine.asset_root}/{source.name}").replace("\\", "/").lstrip("/")
+        if relative.startswith("res://"):
+            relative = relative[len("res://"):]
+        data = source.read_bytes()
+        self.storage.write_game_bytes(pid, relative, data, expected_revision=expected_revision,
+                                      allow_identical=True)
+        return engine.asset_reference(relative), content_revision(data)
+
+    # ---- builds ---------------------------------------------------------------------------------
+    async def build(self, pid: str, action: str, target: str | None = None, base_url: str = "") -> dict:
+        project = self.storage.get_project(pid)
+        engine = self.engine_for(project)
+        game_dir = self.storage.game_dir(pid)
+        async with self.lanes.use("engine"):
+            if action == "validate":
+                result = await engine.validate(game_dir)
+            elif action == "export":
+                result = await engine.export(game_dir, target)
+            elif project["engine"] == "web":
+                result = await self._smoke_web(pid, engine, base_url)
+            else:
+                result = await engine.run(game_dir)
+        project = self.refresh_preview(pid)
+        result.url = project.get("preview_url")
+        return result.public()
+
+    async def _smoke_web(self, pid: str, engine, base_url: str):
+        static = await engine.validate(self.storage.game_dir(pid))
+        if not static.ok:
+            static.action = "run"
+            return static
+        self.console[pid] = []
+        result = await engine.smoke(f"{base_url or self.base_url}/play/{pid}/index.html")
+        await asyncio.sleep(0.2)
+        errors = [e for e in self.console.get(pid, []) if e.get("level") == "error"]
+        if errors:
+            result.ok = False
+            result.log = "运行时错误：\n" + "\n".join(f"- {e['message']} ({e.get('source', '')}:{e.get('line', '')})"
+                                                  for e in errors[:30]) + "\n\n" + result.log
+        elif result.ok:
+            result.log = "页面加载并运行无报错。\n" + result.log
+        return result

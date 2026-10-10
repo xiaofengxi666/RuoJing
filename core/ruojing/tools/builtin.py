@@ -1,0 +1,400 @@
+"""Every tool the experts can call. Which expert may call which tool is declared in roles/*.md."""
+import json
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+from ..modeling.spec import ModelSpec
+from ..runtime.tools import ToolContext, ToolFailure, ToolOutput, registry
+from ..storage import TEXT_SUFFIXES, FileConflictError, content_revision, safe_join
+
+
+class NoArgs(BaseModel):
+    pass
+
+
+# ---- project & files ----------------------------------------------------------------------------
+
+@registry.register("read_project", "查看项目概况：引擎、维度、描述、工程文件列表、资产列表。开始工作前先调用。", NoArgs, parallel_safe=True)
+async def read_project(ctx: ToolContext, _: NoArgs):
+    storage = ctx.services.storage
+    project = ctx.project
+    assets = storage.list_assets(ctx.project_id)
+    files = storage.list_game_files(ctx.project_id)
+    return {"project": {k: project[k] for k in ("name", "engine", "dimension", "description")},
+            "files": files[:300], "file_count": len(files),
+            "assets": [_asset_brief(a) for a in assets[:60]],
+            "design_doc": "GDD.md" if "GDD.md" in files else None}
+
+
+@registry.register("list_files", "列出游戏工程中的所有文件（相对路径）。", NoArgs, parallel_safe=True)
+async def list_files(ctx: ToolContext, _: NoArgs):
+    files = ctx.services.storage.list_game_files(ctx.project_id)
+    return "\n".join(files) if files else "（工程为空）"
+
+
+class ReadFileArgs(BaseModel):
+    path: str = Field(description="相对游戏工程根目录的路径，如 scripts/player.gd")
+    offset: int = Field(0, ge=0, description="起始行（0 开始）")
+    limit: int = Field(800, ge=1, le=4000, description="最多读取行数")
+
+
+def _file_versions(ctx: ToolContext) -> dict[str, str]:
+    return ctx.state.setdefault("file_revisions", {})
+
+
+@registry.register("read_file", "读取工程文件：文本带行号，二进制返回大小和版本。修改已有文件前必须读取。", ReadFileArgs, parallel_safe=True)
+async def read_file(ctx: ToolContext, args: ReadFileArgs):
+    storage = ctx.services.storage
+    data, revision = storage.read_game_bytes_snapshot(ctx.project_id, args.path)
+    _file_versions(ctx)[storage.game_file_key(ctx.project_id, args.path)] = revision
+    path = safe_join(storage.game_dir(ctx.project_id), args.path)
+    if path.suffix.lower() not in TEXT_SUFFIXES:
+        return {"path": args.path, "binary": True, "size": len(data), "revision": revision}
+    text = data.decode("utf-8", errors="replace")
+    lines = text.splitlines()
+    chunk = lines[args.offset:args.offset + args.limit]
+    body = "\n".join(f"{i + args.offset + 1:>5}| {line}" for i, line in enumerate(chunk))
+    more = len(lines) - args.offset - len(chunk)
+    return body + (f"\n…（还有 {more} 行，用 offset 继续读取）" if more > 0 else "")
+
+
+class WriteFileArgs(BaseModel):
+    path: str = Field(description="相对游戏工程根目录的路径")
+    content: str = Field(description="完整文件内容")
+
+
+@registry.register("write_file", "创建或覆盖工程中的文本文件（写入完整内容）；覆盖已有文件前须先 read_file，版本冲突时重新读取并合并。", WriteFileArgs)
+async def write_file(ctx: ToolContext, args: WriteFileArgs):
+    storage = ctx.services.storage
+    key = storage.game_file_key(ctx.project_id, args.path)
+    versions = _file_versions(ctx)
+    path = storage.write_game_file(ctx.project_id, args.path, args.content, expected_revision=versions.get(key))
+    versions[key] = content_revision(args.content.encode("utf-8"))
+    ctx.services.refresh_preview(ctx.project_id)
+    ctx.emit("file.changed", {"path": args.path, "size": len(args.content)})
+    return ToolOutput(f"已写入 {args.path}（{len(args.content)} 字符）", [path.name])
+
+
+class EditFileArgs(BaseModel):
+    path: str
+    old: str = Field(min_length=1, description="要替换的原文（必须与文件内容完全一致）")
+    new: str = Field(description="替换后的内容")
+    replace_all: bool = False
+
+
+@registry.register("edit_file", "先 read_file，再做精确查找替换；old 必须唯一（除非 replace_all）。版本冲突须重新读取并合并。", EditFileArgs)
+async def edit_file(ctx: ToolContext, args: EditFileArgs):
+    storage = ctx.services.storage
+    key = storage.game_file_key(ctx.project_id, args.path)
+    versions = _file_versions(ctx)
+    expected = versions.get(key)
+    if expected is None:
+        raise ToolFailure(f"修改 {args.path} 前必须先 read_file 读取当前版本")
+    text, revision = storage.read_game_file_snapshot(ctx.project_id, args.path, limit=10_000_000)
+    if revision != expected:
+        raise FileConflictError(f"文件版本冲突：{args.path} 在上次读取后已改变。请重新 read_file 并合并最新内容后重试。")
+    count = text.count(args.old)
+    if count == 0:
+        raise ToolFailure("没有找到 old 文本，请先 read_file 确认原文（注意缩进与空白）")
+    if count > 1 and not args.replace_all:
+        raise ToolFailure(f"old 文本出现了 {count} 次，请提供更多上下文使其唯一，或设置 replace_all")
+    updated = text.replace(args.old, args.new)
+    storage.write_game_file(ctx.project_id, args.path, updated, expected_revision=expected)
+    versions[key] = content_revision(updated.encode("utf-8"))
+    ctx.emit("file.changed", {"path": args.path})
+    return f"已修改 {args.path}（替换 {count if args.replace_all else 1} 处）"
+
+
+class PathArgs(BaseModel):
+    path: str
+
+
+@registry.register("delete_file", "删除工程中的文件；须先 read_file，版本改变时拒绝删除。", PathArgs)
+async def delete_file(ctx: ToolContext, args: PathArgs):
+    storage = ctx.services.storage
+    key = storage.game_file_key(ctx.project_id, args.path)
+    versions = _file_versions(ctx)
+    storage.delete_game_file(ctx.project_id, args.path, expected_revision=versions.get(key))
+    versions.pop(key, None)
+    ctx.emit("file.changed", {"path": args.path, "deleted": True})
+    return f"已删除 {args.path}"
+
+
+# ---- assets -------------------------------------------------------------------------------------
+
+def _asset_brief(asset: dict) -> dict:
+    brief = {k: asset[k] for k in ("id", "kind", "name", "source")}
+    meta = asset.get("meta", {})
+    for key in ("purpose", "size", "stats"):
+        if key in meta:
+            brief[key] = meta[key]
+    brief["file"] = asset["path"].rsplit("/", 1)[-1]
+    return brief
+
+
+class ListAssetsArgs(BaseModel):
+    kind: Literal["image", "model", "audio", "file"] | None = None
+
+
+@registry.register("list_assets", "列出项目资产库（图片、3D 模型等），返回资产 id 供 import_asset 使用。", ListAssetsArgs, parallel_safe=True)
+async def list_assets(ctx: ToolContext, args: ListAssetsArgs):
+    assets = [a for a in ctx.services.storage.list_assets(ctx.project_id) if args.kind in (None, a["kind"])]
+    return json.dumps([_asset_brief(a) for a in assets], ensure_ascii=False, indent=1) if assets else "资产库为空"
+
+
+class GenerateImageArgs(BaseModel):
+    prompt: str = Field(min_length=2, max_length=1500, description="画面描述（建议英文或中英混合，具体描述主体、风格、构图、配色）")
+    purpose: Literal["concept", "sprite", "texture", "ui", "background", "icon"] = "concept"
+    size: Literal["1024x1024", "1024x1536", "1536x1024", "768x1344", "1344x768", "512x512"] = "1024x1024"
+    style: str = Field("", max_length=300, description="统一的美术风格描述，同一项目保持一致")
+    name: str = Field("", max_length=60, description="资产名称，如 player_idle")
+    count: int = Field(1, ge=1, le=4)
+
+
+@registry.register("generate_image", "调用图片生成后端生成游戏美术图（原画、精灵、贴图、UI、背景、图标），结果存入资产库。", GenerateImageArgs)
+async def generate_image(ctx: ToolContext, args: GenerateImageArgs):
+    assets = await ctx.services.generate_image(ctx.project_id, args.prompt, purpose=args.purpose, size=args.size,
+                                               style=args.style, name=args.name, n=args.count)
+    for asset in assets:
+        ctx.services.publish_asset(ctx.project_id, asset, ctx.run_id, ctx.task_id, ctx.role)
+    return ToolOutput("已生成图片：" + json.dumps([_asset_brief(a) for a in assets], ensure_ascii=False),
+                      [a["id"] for a in assets])
+
+
+class ParametricArgs(BaseModel):
+    spec: ModelSpec
+    name: str = Field("", max_length=60)
+
+
+@registry.register(
+    "build_parametric_model",
+    "用基础形体组合（ModelSpec）在 Blender 中构建硬表面/低多边形 3D 模型，导出 glb 并返回几何质检报告与面数。"
+    "坐标：Z 轴向上、-Y 为正面、单位米；size 为旋转前的局部尺寸；圆柱/圆锥轴向为局部 Z。",
+    ParametricArgs)
+async def build_parametric_model(ctx: ToolContext, args: ParametricArgs):
+    asset = await ctx.services.build_parametric(ctx.project_id, args.spec, args.name)
+    ctx.services.publish_asset(ctx.project_id, asset, ctx.run_id, ctx.task_id, ctx.role)
+    meta = asset["meta"]
+    report = meta["geometry_report"]
+    verdict = "存在硬性问题，必须修改后重新构建" if report.get("hard") else "几何质检通过"
+    return ToolOutput(json.dumps({"asset_id": asset["id"], "verdict": verdict, "geometry_report": report,
+                                  "stats": meta["stats"]}, ensure_ascii=False, indent=1), [asset["id"]])
+
+
+class Generate3DArgs(BaseModel):
+    prompt: str = Field("", max_length=1000, description="文生 3D 的描述（英文效果更好）")
+    image_asset_id: str | None = Field(None, description="图生 3D：使用资产库中的图片（推荐先生成白底正面原画）")
+    provider: Literal["tripo", "meshy", "hunyuan3d_local"] | None = None
+    name: str = Field("", max_length=60)
+
+
+@registry.register("generate_3d_model", "调用生成式 3D 后端（Tripo/Meshy/混元3D）从文字或图片生成带贴图的 glb 模型，适合角色、生物等有机造型。", Generate3DArgs)
+async def generate_3d_model(ctx: ToolContext, args: Generate3DArgs):
+    if not args.prompt and not args.image_asset_id:
+        raise ToolFailure("需要 prompt 或 image_asset_id")
+    asset = await ctx.services.generate_model(ctx.project_id, prompt=args.prompt, image_asset_id=args.image_asset_id,
+                                              provider=args.provider, name=args.name)
+    ctx.services.publish_asset(ctx.project_id, asset, ctx.run_id, ctx.task_id, ctx.role)
+    return ToolOutput(json.dumps({"asset_id": asset["id"], "stats": asset["meta"].get("stats")}, ensure_ascii=False),
+                      [asset["id"]])
+
+
+class ReviewModelArgs(BaseModel):
+    asset_id: str
+    intent: str = Field(max_length=800, description="这个资产应该是什么样子")
+
+
+@registry.register("review_model", "渲染模型四视图并请视觉模型评审，返回评分与修改建议。", ReviewModelArgs)
+async def review_model(ctx: ToolContext, args: ReviewModelArgs):
+    return await ctx.services.critique_model(ctx.project_id, args.asset_id, args.intent)
+
+
+class ImportAssetArgs(BaseModel):
+    asset_id: str
+    target: str | None = Field(None, description="工程内目标路径，默认放到引擎的资源目录")
+
+
+@registry.register("import_asset", "把资产库图片/模型导入工程并返回引用路径；替换已有目标前先 read_file，内容相同时可重复导入。", ImportAssetArgs)
+async def import_asset(ctx: ToolContext, args: ImportAssetArgs):
+    storage = ctx.services.storage
+    source = storage.asset_path(ctx.project_id, storage.get_asset(ctx.project_id, args.asset_id))
+    target = args.target or f"{ctx.services.engine_for(ctx.project).asset_root}/{source.name}"
+    key = storage.game_file_key(ctx.project_id, target)
+    versions = _file_versions(ctx)
+    reference, source_revision = ctx.services.import_asset_snapshot(ctx.project_id, args.asset_id, args.target,
+                                                                   expected_revision=versions.get(key))
+    versions[key] = source_revision
+    ctx.emit("file.changed", {"path": reference})
+    return f"已导入，引用路径：{reference}"
+
+
+# ---- engine -------------------------------------------------------------------------------------
+
+@registry.register("engine_validate", "用引擎校验工程（导入/编译/语法检查），返回错误列表。", NoArgs)
+async def engine_validate(ctx: ToolContext, _: NoArgs):
+    return await _build(ctx, "validate")
+
+
+class RunArgs(BaseModel):
+    pass
+
+
+@registry.register("engine_run", "实际运行游戏做冒烟测试（Godot 无头运行 / 网页游戏无头浏览器加载），收集运行时错误。", RunArgs)
+async def engine_run(ctx: ToolContext, _: RunArgs):
+    return await _build(ctx, "run")
+
+
+class ExportArgs(BaseModel):
+    target: Literal["web", "windows", "android"] = "web"
+
+
+@registry.register("engine_export", "导出可发布的游戏包（Web/Windows/Android）。", ExportArgs)
+async def engine_export(ctx: ToolContext, args: ExportArgs):
+    return await _build(ctx, "export", args.target)
+
+
+async def _build(ctx: ToolContext, action: str, target: str | None = None):
+    from ..engines.base import BuildResult
+    checks = ctx.state.setdefault("engine_checks", {})
+    checks.pop(action, None)
+    revision = ctx.services.storage.game_revision(ctx.project_id)
+    result = BuildResult(**await ctx.services.build(ctx.project_id, action, target))
+    if result.action != action:
+        result.ok = False
+        result.log = f"引擎未执行所请求的 {action} 检查（实际为 {result.action}），不能作为该项通过记录。\n" + result.log
+    if revision != ctx.services.storage.game_revision(ctx.project_id):
+        result.ok = False
+        result.log = "检查期间工程发生变化，请对最新版本重新检查。\n" + result.log
+    checks[action] = {**result.public(), "revision": revision}
+    ctx.emit("build.completed", {"action": action, "ok": result.ok})
+    return ToolOutput(result.for_model(), result.artifacts)
+
+
+class LookupArgs(BaseModel):
+    query: str = Field(min_length=1, max_length=120, description="类名或 类名.成员，如 CharacterBody2D、Tween.tween_property")
+
+
+@registry.register("lookup_api", "查询当前引擎的本地 API 文档（Godot 类参考 / Cocos 引擎源码）。", LookupArgs, parallel_safe=True)
+async def lookup_api(ctx: ToolContext, args: LookupArgs):
+    return ctx.services.engine_for(ctx.project).lookup_api(args.query)
+
+
+@registry.register("read_runtime_errors", "读取网页游戏在预览/无头运行中上报的运行时错误与日志。", NoArgs, parallel_safe=True)
+async def read_runtime_errors(ctx: ToolContext, _: NoArgs):
+    entries = ctx.services.console.get(ctx.project_id, [])
+    if not entries:
+        return "没有记录到运行时日志（可先调用 engine_run）"
+    return "\n".join(f"[{e['level']}] {e['message']} {e.get('source', '')}:{e.get('line', '')}" for e in entries[-60:])
+
+
+# ---- coordination -------------------------------------------------------------------------------
+
+class PlannedTask(BaseModel):
+    id: str = Field(pattern=r"^[a-z][a-z0-9_]{0,31}$")
+    role: str = Field(description="专家 id")
+    title: str = Field(max_length=80)
+    instructions: str = Field(max_length=4000, description="给该专家的具体要求：目标、约束、产出物、验收标准")
+    depends_on: list[str] = Field(default_factory=list)
+    required_artifacts: list[str] = Field(default_factory=list, max_length=40,
+                                         description="任务必须产出的工程相对文件路径；系统会检查文件确实存在")
+
+
+class PlanArgs(BaseModel):
+    summary: str = Field(max_length=2000, description="制作方案概述：玩法、美术风格、技术路线")
+    tasks: list[PlannedTask] = Field(min_length=1, max_length=24)
+
+
+@registry.register("submit_plan", "提交制作计划（任务依赖图）。无依赖的任务会被并发执行。", PlanArgs)
+async def submit_plan(ctx: ToolContext, args: PlanArgs):
+    roles = ctx.services.roles
+    unknown = sorted({t.role for t in args.tasks} - set(roles))
+    if unknown:
+        raise ToolFailure(f"未知的专家：{', '.join(unknown)}；可用：{', '.join(r for r in roles if r != 'producer')}")
+    if any(t.role == "producer" for t in args.tasks):
+        raise ToolFailure("制作人不能给自己分配任务")
+    if allowed := ctx.state.get("allowed_roles"):
+        from ..capabilities import engineer_for
+        engine = ctx.project["engine"]
+        fitted = {engineer_for(engine) if roles[t.role].engines and engine not in roles[t.role].engines else t.role for t in args.tasks}
+        if not fitted <= set(allowed):
+            raise ToolFailure("计划包含未加入本专家团的成员；可分配：" + ", ".join(role for role in allowed if role != "producer"))
+    for task in args.tasks:
+        for path in task.required_artifacts:
+            safe_join(ctx.services.storage.game_dir(ctx.project_id), path)
+    from ..runtime.scheduler import PlanError, check_graph
+    try:
+        check_graph([t.model_dump() for t in args.tasks])
+    except PlanError as error:
+        raise ToolFailure(str(error)) from None
+    ctx.state["plan"] = args.model_dump()
+    return f"计划已提交：{len(args.tasks)} 个任务"
+
+
+class MCPListArgs(BaseModel):
+    server_id: str = Field("", max_length=100, description="留空列出可用 MCP 服务；填写服务 id 获取其工具与参数")
+
+
+class MCPCallArgs(BaseModel):
+    server_id: str = Field(min_length=1, max_length=100)
+    name: str = Field(min_length=1, max_length=200)
+    arguments: dict = Field(default_factory=dict)
+
+
+def available_mcps(ctx):
+    return [item for item in ctx.services.library.entries("mcps")
+            if item["enabled"] and (not item["roles"] or ctx.role in item["roles"])]
+
+
+def selected_mcp(ctx, server_id):
+    item = next((item for item in available_mcps(ctx) if item["id"] == server_id), None)
+    if item is None:
+        raise ToolFailure("该 MCP 不存在、已停用或不允许当前专家使用")
+    return item
+
+
+@registry.register("mcp_list_tools", "发现已启用的 MCP 扩展服务及其工具，调用前先查看工具参数。", MCPListArgs)
+async def mcp_list_tools(ctx: ToolContext, args: MCPListArgs):
+    from ..mcp_client import exchange
+    if not args.server_id:
+        return {"servers": [{key: item[key] for key in ("id", "name", "description")} for item in available_mcps(ctx)]}
+    return await exchange(selected_mcp(ctx, args.server_id), "tools/list")
+
+
+@registry.register("mcp_call_tool", "调用已启用的 MCP 扩展工具；仅用于用户当前任务授权的操作。", MCPCallArgs)
+async def mcp_call_tool(ctx: ToolContext, args: MCPCallArgs):
+    from ..mcp_client import exchange
+    result = await exchange(selected_mcp(ctx, args.server_id), "tools/call", {"name": args.name, "arguments": args.arguments})
+    if result.get("isError"):
+        raise ToolFailure("MCP 工具执行失败：" + json.dumps(result.get("content", []), ensure_ascii=False)[:4000])
+    return result
+
+
+class QAIssue(BaseModel):
+    severity: Literal["blocker", "major", "minor"]
+    detail: str = Field(max_length=1000)
+    owner: str = Field(description="应负责修复的专家 id")
+
+
+class QAArgs(BaseModel):
+    passed: bool
+    summary: str = Field(max_length=1500)
+    issues: list[QAIssue] = Field(default_factory=list, max_length=30)
+
+
+@registry.register("report_qa", "提交测试结论。通过必须有当前工程版本的 engine_validate 和 engine_run 成功记录，且无 blocker/major。", QAArgs)
+async def report_qa(ctx: ToolContext, args: QAArgs):
+    if args.passed and any(i.severity in {"blocker", "major"} for i in args.issues):
+        raise ToolFailure("存在 blocker/major 问题时不能标记通过")
+    checks = ctx.state.get("engine_checks", {})
+    if args.passed:
+        revision = ctx.services.storage.game_revision(ctx.project_id)
+        invalid = [action for action in ("validate", "run")
+                   if not checks.get(action, {}).get("ok") or checks[action].get("revision") != revision]
+        if invalid:
+            raise ToolFailure("缺少当前工程版本的成功检查：" + ", ".join(f"engine_{a}" for a in invalid)
+                              + "。请实际调用检查工具；无法验证或仍有错误时应提交 passed=false 并说明问题。")
+    if not args.passed and not args.issues:
+        raise ToolFailure("验收未通过时必须列出至少一个可执行的问题（包括无法运行或缺少测试条件）")
+    ctx.state["qa"] = {**args.model_dump(), "checks": {action: dict(value) for action, value in checks.items()}}
+    return "测试结论已记录"

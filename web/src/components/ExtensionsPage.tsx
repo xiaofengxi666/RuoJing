@@ -1,0 +1,134 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { Check, Download, FlaskConical, Pencil, Plug, Plus, Puzzle, Trash2, Upload } from 'lucide-react'
+import { api, errMsg } from '../api'
+import { useMeta } from '../meta'
+import type { MCPDiscovery, MCPFields, MCPServer, Plugin, PluginManifest } from '../types'
+import Modal from './Modal'
+import { Failure, Field, Loading, Toggle, useUnsaved } from './settings/controls'
+
+const blank = (): MCPFields => ({ name: '', description: '', enabled: false, transport: 'http', url: '', command: '', args: [], env: {}, headers: {}, roles: [] })
+const fields = (item: MCPFields): MCPFields => ({ name: item.name, description: item.description, enabled: item.enabled, transport: item.transport, url: item.url, command: item.command, args: [...item.args], env: { ...item.env }, headers: { ...item.headers }, roles: [...item.roles] })
+type Form = { values: MCPFields; argsText: string; envText: string; headersText: string }
+const formFor = (item: MCPFields): Form => ({ values: fields(item), argsText: item.args.join('\n'), envText: JSON.stringify(item.env, null, 2), headersText: JSON.stringify(item.headers, null, 2) })
+type Editor = { item?: MCPServer; form: Form; initial: string }
+const object = (text: string, label: string): Record<string, string> => {
+  let parsed: unknown
+  try { parsed = JSON.parse(text.trim() || '{}') } catch { throw new Error(`${label}需要是合法的 JSON 对象。`) }
+  if (!parsed || Array.isArray(parsed) || typeof parsed !== 'object' || Object.values(parsed).some(value => typeof value !== 'string')) throw new Error(`${label}的每一项都需要是字符串。`)
+  return parsed as Record<string, string>
+}
+const sample: PluginManifest = { name: '游戏交付工具包', description: '一套可复用的游戏交付检查方法。', version: '1.0.0', skills: [{ name: '交付前检查', description: '检查操作说明、入口与已知问题。', instructions: '逐项验证游戏入口、控制方式、胜负和重开流程，记录实际检查结果。交付时附上文件路径、操作说明和仍待解决的问题。', roles: ['qa', 'producer'], engines: [], enabled: true }] }
+
+export default function ExtensionsPage() {
+  const { roles } = useMeta()
+  const file = useRef<HTMLInputElement>(null)
+  const [tab, setTab] = useState<'plugins' | 'mcp'>('plugins')
+  const [plugins, setPlugins] = useState<Plugin[] | null>(null)
+  const [servers, setServers] = useState<MCPServer[] | null>(null)
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [testing, setTesting] = useState<string | null>(null)
+  const [results, setResults] = useState<Record<string, MCPDiscovery>>({})
+  const [editor, setEditor] = useState<Editor | null>(null)
+  const [preview, setPreview] = useState<PluginManifest | null>(null)
+  const dirty = !!editor && JSON.stringify(editor.form) !== editor.initial
+  useUnsaved(dirty, true)
+  const load = useCallback(() => {
+    setError('')
+    Promise.all([api.plugins(), api.mcps()]).then(([packs, connections]) => { setPlugins(packs); setServers(connections) }).catch(e => setError(errMsg(e)))
+  }, [])
+  useEffect(load, [load])
+  const edit = (item?: MCPServer) => { const form = formFor(item ?? blank()); setError(''); setEditor({ item, form, initial: JSON.stringify(form) }) }
+  const close = () => { if (!busy && (!dirty || window.confirm('有尚未保存的 MCP 修改，确定放弃吗？'))) { setEditor(null); setError('') } }
+  const change = (patch: Partial<MCPFields>) => setEditor(current => current ? { ...current, form: { ...current.form, values: { ...current.form.values, ...patch } } } : current)
+  const textChange = (key: 'argsText' | 'envText' | 'headersText', value: string) => setEditor(current => current ? { ...current, form: { ...current.form, [key]: value } } : current)
+  const save = async () => {
+    if (!editor) return
+    setBusy(true); setError('')
+    try {
+      const { values, argsText, envText, headersText } = editor.form
+      const body = { ...values, args: argsText.split(/\r?\n/).filter(line => line.trim()), env: object(envText, '环境变量'), headers: object(headersText, '请求头') }
+      const saved = await api.saveMcp(body, editor.item)
+      setServers(items => [saved, ...(items ?? []).filter(item => item.id !== saved.id)])
+      setResults(current => { const next = { ...current }; delete next[saved.id]; return next })
+      setEditor(null); setNotice('MCP 配置已保存。测试连接可查看工具，启用后所选专家即可调用。')
+    } catch (e) { setError(errMsg(e)) } finally { setBusy(false) }
+  }
+  const test = async (item: MCPServer) => {
+    setTesting(item.id); setError(''); setNotice('')
+    setResults(current => { const next = { ...current }; delete next[item.id]; return next })
+    try { const result = await api.testMcp(item.id); setResults(current => ({ ...current, [item.id]: result })); setNotice(`${item.name}连接成功，发现 ${result.tools.length} 个工具。`) } catch (e) { setError(errMsg(e)) } finally { setTesting(null) }
+  }
+  const removeMcp = async (item: MCPServer) => {
+    if (!window.confirm(`移除「${item.name}」的 MCP 连接？`)) return
+    setBusy(true); setError('')
+    try { await api.deleteMcp(item); setServers(items => items?.filter(entry => entry.id !== item.id) ?? []) } catch (e) { setError(errMsg(e)) } finally { setBusy(false) }
+  }
+  const toggleMcp = async (item: MCPServer, enabled: boolean) => {
+    setBusy(true); setError('')
+    try { const saved = await api.saveMcp({ ...fields(item), enabled }, item); setServers(items => items?.map(entry => entry.id === saved.id ? saved : entry) ?? []) } catch (e) { setError(errMsg(e)) } finally { setBusy(false) }
+  }
+  const readPlugin = async (input: File) => {
+    setError('')
+    try {
+      if (input.size > 512_000) throw new Error('请选择不超过 512 KB 的插件 JSON 文件。')
+      const content: unknown = JSON.parse(await input.text())
+      if (!content || typeof content !== 'object') throw new Error('插件格式不正确，请参考示例文件。')
+      const value = content as PluginManifest
+      if (typeof value.name !== 'string' || typeof value.description !== 'string' || typeof value.version !== 'string' || !Array.isArray(value.skills) || !value.skills.length || value.skills.some(skill => !skill || typeof skill.name !== 'string' || typeof skill.description !== 'string' || typeof skill.instructions !== 'string')) throw new Error('插件需包含名称、简介、版本和 skills 技能列表，请参考示例文件。')
+      setPreview(value)
+    } catch (e) { setError(errMsg(e)) }
+  }
+  const install = async () => {
+    if (!preview) return
+    setBusy(true); setError('')
+    try { const saved = await api.installPlugin(preview); setPlugins(items => [saved, ...(items ?? [])]); setPreview(null); setNotice('插件已安装，其中的技能已加入技能广场。') } catch (e) { setError(errMsg(e)) } finally { setBusy(false) }
+  }
+  const togglePlugin = async (item: Plugin, enabled: boolean) => {
+    setBusy(true); setError('')
+    try { const saved = await api.togglePlugin(item, enabled); setPlugins(items => items?.map(entry => entry.id === saved.id ? saved : entry) ?? []) } catch (e) { setError(errMsg(e)) } finally { setBusy(false) }
+  }
+  const removePlugin = async (item: Plugin) => {
+    if (!window.confirm(`卸载「${item.name}」及其技能？已复制的自定义 Skill 和历史任务会保留。`)) return
+    setBusy(true); setError('')
+    try { await api.deletePlugin(item); setPlugins(items => items?.filter(entry => entry.id !== item.id) ?? []) } catch (e) { setError(errMsg(e)) } finally { setBusy(false) }
+  }
+  const download = () => {
+    const url = URL.createObjectURL(new Blob([JSON.stringify(sample, null, 2)], { type: 'application/json' }))
+    const anchor = document.createElement('a'); anchor.href = url; anchor.download = 'ruojing-plugin-example.json'; anchor.click(); setTimeout(() => URL.revokeObjectURL(url), 1000)
+  }
+  const form = editor?.form.values
+  return <>
+    <nav className="capability-tabs" aria-label="扩展分类"><button data-settings-tab aria-current={tab === 'plugins' ? 'page' : undefined} onClick={() => { setTab('plugins'); setError('') }}><Puzzle size={17}/>插件</button><button data-settings-tab aria-current={tab === 'mcp' ? 'page' : undefined} onClick={() => { setTab('mcp'); setError('') }}><Plug size={17}/>MCP 服务</button></nav>
+    <div className="capability-content">
+      {error && !editor && !preview && <Failure error={error} retry={!plugins || !servers ? load : undefined}/>}
+      {notice && <p className="pref-success" role="status"><Check size={15}/>{notice}</p>}
+      {tab === 'plugins' ? <>
+        <div className="pref-callout"><Puzzle size={22}/><div><strong>把一组好方法，装进工作室</strong><p>导入若境 JSON 技能包插件，批量添加 Skill。可启停、卸载，也可在技能广场复制后定制。</p></div></div>
+        <div className="extension-toolbar"><span>已安装 {plugins?.length ?? 0} 个插件</span><button className="btn" onClick={download}><Download size={15}/>下载插件示例</button><button className="btn primary" disabled={busy} onClick={() => file.current?.click()}><Upload size={15}/>添加插件</button><input ref={file} type="file" accept=".json" hidden onChange={e => { const input = e.target.files?.[0]; if (input) void readPlugin(input); e.target.value = '' }}/></div>
+        {!plugins && !error && <Loading/>}
+        <div className="capability-grid">{plugins?.map(item => <article className="capability-card" key={item.id}><div className="capability-card-meta"><Puzzle size={21}/><span className="pref-tag">v{item.manifest_version}</span></div><h3>{item.name}</h3><p>{item.description}</p><small>{item.skills.length} 个 Skill</small><Toggle label={`启用 ${item.name}`} checked={item.enabled} disabled={busy} onChange={enabled => void togglePlugin(item, enabled)}/><button className="btn small danger" disabled={busy} onClick={() => void removePlugin(item)}><Trash2 size={14}/>卸载</button></article>)}</div>
+        {plugins?.length === 0 && <div className="pref-empty"><Puzzle size={32}/><strong>为你的工作室添一套新方法</strong><p>下载示例了解格式，修改技能内容后即可导入。</p><button className="btn" onClick={() => file.current?.click()}><Plus size={15}/>添加第一个插件</button></div>}
+      </> : <>
+        <div className="pref-callout"><Plug size={22}/><div><strong>连接专家可以调用的外部工具</strong><p>支持 Streamable HTTP 与本地 stdio 服务。测试连接会连接服务或启动填写的命令；启用后，指定专家可在任务中调用服务提供的工具。</p></div></div>
+        <div className="extension-toolbar"><span>已配置 {servers?.length ?? 0} 个服务</span><button className="btn primary" disabled={busy || !!testing} onClick={() => edit()}><Plus size={15}/>添加 MCP</button></div>
+        {!servers && !error && <Loading/>}
+        <div className="capability-grid">{servers?.map(item => <article className="capability-card" key={item.id}><div className="capability-card-meta"><Plug size={21}/><span className="pref-tag">{item.transport === 'http' ? 'HTTP' : 'stdio'}</span></div><h3>{item.name}</h3><p>{item.description}</p><small>{item.roles.length ? item.roles.map(id => roles.find(role => role.id === id)?.name ?? id).join(' · ') : '所有专家'}</small><Toggle label={`启用 ${item.name}`} checked={item.enabled} disabled={busy || !!testing} onChange={enabled => void toggleMcp(item, enabled)}/><div className="capability-card-actions"><button className="btn small" disabled={busy || !!testing} onClick={() => edit(item)}><Pencil size={14}/>配置</button><button className="btn small" disabled={busy || !!testing} onClick={() => void test(item)}><FlaskConical size={14}/>{testing === item.id ? '连接中…' : '测试连接'}</button><button className="btn small danger" aria-label={`移除 ${item.name}`} disabled={busy || !!testing} onClick={() => void removeMcp(item)}><Trash2 size={14}/></button></div>{results[item.id] && <details className="mcp-tools"><summary>连接成功 · {results[item.id].tools.length} 个工具{results[item.id].truncated && '（仅显示前 100 个）'}</summary>{results[item.id].tools.map((tool, index) => <div key={`${tool.name}-${index}`}><strong>{tool.name}</strong><p>{tool.description}</p></div>)}{!results[item.id].tools.length && <p>服务连接正常，未提供可调用工具。</p>}</details>}</article>)}</div>
+        {servers?.length === 0 && <div className="pref-empty"><Plug size={32}/><strong>连接第一个 MCP 服务</strong><p>填写服务地址，或本地可执行程序与参数。</p><button className="btn" onClick={() => edit()}><Plus size={15}/>添加 MCP</button></div>}
+      </>}
+    </div>
+    {preview && <Modal title="安装插件" onClose={() => { if (!busy) setPreview(null) }} footer={<><button className="btn" disabled={busy} onClick={() => setPreview(null)}>取消</button><button className="btn primary" disabled={busy} onClick={() => void install()}>{busy ? '安装中…' : '安装插件'}</button></>}>
+      {error && <Failure error={error}/>}<h3>{preview.name}</h3><p>{preview.description}</p><p className="pref-hint">版本 {preview.version} · 将添加以下 {preview.skills.length} 个 Skill：</p><ul>{preview.skills.map((skill, index) => <li key={index}>{skill.name} — {skill.description}</li>)}</ul>
+    </Modal>}
+    {editor && form && <Modal wide title={editor.item ? '配置 MCP 服务' : '添加 MCP 服务'} onClose={close} footer={<><button className="btn" disabled={busy} onClick={close}>取消</button><button className="btn primary" disabled={busy || !dirty || !form.name.trim() || !form.description.trim() || !(form.transport === 'http' ? form.url.trim() : form.command.trim())} onClick={() => void save()}>{busy ? '保存中…' : '保存配置'}</button></>}>
+      {error && <Failure error={error}/>}<fieldset className="pref-fieldset" disabled={busy}>
+        <div className="pref-form-grid"><Field label="服务名称"><input maxLength={80} value={form.name} placeholder="例如：我的设计工具" onChange={e => change({ name: e.target.value })}/></Field><Field label="连接方式"><select value={form.transport} onChange={e => { change({ transport: e.target.value as 'http' | 'stdio', env: {}, headers: {} }); textChange('envText', '{}'); textChange('headersText', '{}') }}><option value="http">Streamable HTTP</option><option value="stdio">本地命令（stdio）</option></select></Field></div>
+        <Field label="服务简介"><input maxLength={300} value={form.description} placeholder="告诉专家这个服务能做什么" onChange={e => change({ description: e.target.value })}/></Field>
+        {form.transport === 'http' ? <><Field label="MCP 服务地址"><input type="url" value={form.url} placeholder="https://example.com/mcp" onChange={e => change({ url: e.target.value })}/></Field><Field label="请求头（JSON）" hint={'例如 {"Authorization":"Bearer …"}；已保存的值显示为 ***。'}><textarea rows={3} value={editor.form.headersText} onChange={e => textChange('headersText', e.target.value)}/></Field></> : <><Field label="可执行程序" hint="填写程序完整路径或命令名称；保存不会运行，测试连接与任务调用时才会启动。"><input value={form.command} placeholder="例如：C:\tools\mcp-server.exe" onChange={e => change({ command: e.target.value })}/></Field><Field label="启动参数" hint="每行一个参数，含空格的参数也无需加引号。"><textarea rows={3} value={editor.form.argsText} onChange={e => textChange('argsText', e.target.value)}/></Field><Field label="环境变量（JSON）" hint="已保存的值显示为 ***；修改启动目标后需重新填写。"><textarea rows={3} value={editor.form.envText} onChange={e => textChange('envText', e.target.value)}/></Field></>}
+        <Field label="允许使用的专家（不选表示全部）"><div className="pref-checks">{roles.map(role => <label key={role.id}><input type="checkbox" checked={form.roles.includes(role.id)} onChange={e => change({ roles: e.target.checked ? [...form.roles, role.id] : form.roles.filter(id => id !== role.id) })}/>{role.name}</label>)}</div></Field>
+        <Toggle label="启用 MCP 服务" hint="启用后，所选专家可在新任务中发现和调用该服务的工具。" checked={form.enabled} onChange={enabled => change({ enabled })}/>
+      </fieldset>
+    </Modal>}
+  </>
+}

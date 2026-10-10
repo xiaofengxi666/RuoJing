@@ -1,0 +1,134 @@
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { Blocks, BookOpen, Box, Brain, Check, Cpu, Gauge, HardDrive, Image, LayoutGrid, LoaderCircle, Monitor, Moon, Palette, RotateCcw, Save, Search, Settings2, SlidersHorizontal, Sun, Wrench, X, Zap, type LucideIcon } from 'lucide-react'
+import { api, errMsg } from '../api'
+import { useMeta } from '../meta'
+import type { Settings } from '../types'
+import { Failure, Field, Group, Loading, Secret, Toggle, useUnsaved } from './settings/controls'
+import MemorySettings from './settings/MemorySettings'
+import SkillsSettings from './settings/SkillsSettings'
+import KnowledgeSettings from './settings/KnowledgeSettings'
+import SettingsOverview from './settings/SettingsOverview'
+import DataSettings from './settings/DataSettings'
+import { changedSettings, readSettingsBackup } from './settings/settings-transfer'
+import './settings/settings.css'
+import './settings/settings-center.css'
+
+export type SettingsTab = 'overview' | 'general' | 'appearance' | 'llm' | 'image' | 'model3d' | 'engines' | 'agent' | 'skills' | 'memory' | 'knowledge' | 'data'
+const sections: { id: SettingsTab; name: string; icon: LucideIcon; group: string; desc: string }[] = [
+  { id: 'overview', name: '设置总览', icon: LayoutGrid, group: '工作空间', desc: '一览创作配置，管理你的专家能力与知识积累。' },
+  { id: 'general', name: '创作偏好', icon: SlidersHorizontal, group: '工作空间', desc: '设定你的创作起点，让每一次开始都更顺手。' },
+  { id: 'appearance', name: '外观', icon: Palette, group: '工作空间', desc: '为你的工作空间，选择舒适的外观。' },
+  { id: 'llm', name: '大语言模型', icon: Cpu, group: '模型与运行', desc: '连接专家团使用的模型，支持兼容 OpenAI 的 Chat Completions 服务。' },
+  { id: 'image', name: '图片生成', icon: Image, group: '模型与运行', desc: '为角色、场景和界面配置图片生成服务。' },
+  { id: 'model3d', name: '3D 生成', icon: Box, group: '模型与运行', desc: '选择参数化建模或生成式 3D 服务。' },
+  { id: 'engines', name: '引擎与工具', icon: Wrench, group: '模型与运行', desc: '连接本机的游戏引擎、Blender 与开发工具。' },
+  { id: 'agent', name: 'Agent 运行', icon: Gauge, group: '模型与运行', desc: '控制专家团的执行步数、修复轮次和并发数量。' },
+  { id: 'skills', name: 'Skill 技能', icon: Blocks, group: '能力与知识', desc: '管理可复用的制作方法，让专家在擅长的领域做得更好。' },
+  { id: 'memory', name: '长期记忆', icon: Brain, group: '能力与知识', desc: '记住你的偏好，让协作更有默契。' },
+  { id: 'knowledge', name: '知识库', icon: BookOpen, group: '能力与知识', desc: '沉淀规范与经验，为每次创作提供可靠的参考。' },
+  { id: 'data', name: '备份与迁移', icon: HardDrive, group: '数据管理', desc: '备份工作习惯，或从已有配置开始新的创作。' },
+]
+const presets = [
+  ['通义千问', 'https://dashscope.aliyuncs.com/compatible-mode/v1', 'qwen-plus'],
+  ['DeepSeek', 'https://api.deepseek.com/v1', 'deepseek-chat'],
+  ['智谱 GLM', 'https://open.bigmodel.cn/api/paas/v4', 'glm-4-plus'],
+  ['Kimi', 'https://api.moonshot.cn/v1', 'moonshot-v1-128k'],
+  ['Ollama 本地', 'http://127.0.0.1:11434/v1', 'qwen3:8b'],
+]
+
+export default function SettingsPage({ initialTab, onSaved }: { initialTab?: SettingsTab; onSaved: () => void }) {
+  const { engines, providers } = useMeta()
+  const [tab, setTab] = useState<SettingsTab>(() => initialTab ?? sections.find(section => section.id === localStorage.getItem('ruojing.settingsTab'))?.id ?? 'overview')
+  const [search, setSearch] = useState('')
+  const [memoryDraft, setMemoryDraft] = useState(false)
+  const [memoryEditorKey, setMemoryEditorKey] = useState(0)
+  const [restoring, setRestoring] = useState(false)
+  const testGeneration = useRef(0)
+  const [original, setOriginal] = useState<Settings | null>(null)
+  const [form, setForm] = useState<Settings | null>(null)
+  const [error, setError] = useState('')
+  const [saving, setSaving] = useState(false)
+  const [saved, setSaved] = useState(false)
+  const [testing, setTesting] = useState(false)
+  const [testResult, setTestResult] = useState('')
+  const dirty = !!original && JSON.stringify(form) !== JSON.stringify(original)
+  useUnsaved(dirty || memoryDraft)
+  const choose = (next: SettingsTab) => { setTab(next); setError(''); setSearch(''); localStorage.setItem('ruojing.settingsTab', next) }
+  const load = useCallback(() => { setError(''); api.getSettings().then(s => { setOriginal(s); setForm(s) }).catch(e => setError(errMsg(e))) }, [])
+  useEffect(load, [load])
+  const set = (path: string, value: unknown) => {
+    setForm(current => {
+      if (!current) return current
+      const next = structuredClone(current); const keys = path.split('.')
+      let node = next as unknown as Record<string, unknown>
+      for (const key of keys.slice(0, -1)) node = node[key] as Record<string, unknown>
+      if (keys.at(-1) === 'base_url' && node.base_url !== value && Object.hasOwn(node, 'api_key')) node.api_key = ''
+      node[keys[keys.length - 1]] = value
+      return next
+    }); setSaved(false); if (path.startsWith('llm.')) { setTestResult(''); testGeneration.current++ }
+  }
+  const get = (path: string) => path.split('.').reduce<unknown>((node, key) => (node as Record<string, unknown>)?.[key], form)
+  const input = (path: string, label: string, hint?: string) => <Field label={label} hint={hint}><input value={String(get(path) ?? '')} onChange={e => set(path, e.target.value)}/></Field>
+  const secret = (path: string) => <Field label="API Key" hint="密钥仅保存在本机；留空可用于无需鉴权的本地服务。"><Secret value={String(get(path) ?? '')} onChange={v => set(path, v)}/></Field>
+  const number = (path: string, label: string, min: number, max: number, step = 1) => <Field label={label} hint={`${min}–${max}`}><input type="number" min={min} max={max} step={step} value={Number(get(path) ?? min)} onChange={e => set(path, e.target.value === '' ? min : Number(e.target.value))}/></Field>
+  const select = (path: string, label: string, options: [string, string][]) => <Field label={label}><select value={String(get(path) ?? '')} onChange={e => set(path, e.target.value)}>{options.map(([id, name]) => <option value={id} key={id}>{name}</option>)}</select></Field>
+  const save = async () => {
+    if (!form || !original || memoryDraft) return
+    setSaving(true); setError('')
+    try {
+      const patch = changedSettings(original, form)
+      const value = await api.putSettings(patch); setOriginal(value); setForm(value); setSaved(true); onSaved()
+    } catch (e) { setError(errMsg(e)) } finally { setSaving(false) }
+  }
+  const test = async () => {
+    if (!form) return
+    const generation = ++testGeneration.current
+    setTesting(true); setTestResult(''); setError('')
+    try { const result = await api.testModel({ base_url: form.llm.base_url, api_key: form.llm.api_key, model: form.llm.model }); if (generation === testGeneration.current) setTestResult(`连接成功 · ${result.model} · ${result.latency_ms} ms`) } catch (e) { if (generation === testGeneration.current) setError(errMsg(e)) } finally { setTesting(false) }
+  }
+  const resetSection = async () => {
+    if (!form) return
+    setRestoring(true); setError('')
+    try {
+      const defaults = await api.defaultSettings()
+      const keys = tab === 'general' ? ['creation'] : tab === 'agent' ? ['agent', 'concurrency'] : [tab]
+      const patch = Object.fromEntries(keys.map(key => [key, defaults[key as keyof Settings]]))
+      setForm(readSettingsBackup(JSON.stringify(patch), form).next); setSaved(false); setTestResult(''); testGeneration.current++
+    } catch (e) { setError(errMsg(e)) } finally { setRestoring(false) }
+  }
+  const matches = sections.filter(item => `${item.name} ${item.desc} ${item.id}`.toLowerCase().includes(search.trim().toLowerCase()))
+  const canReset = ['general', 'appearance', 'llm', 'image', 'model3d', 'engines', 'agent'].includes(tab)
+  const section = sections.find(s => s.id === tab)!
+  let content: ReactNode = null
+  if (form) {
+    if (tab === 'overview') content = <SettingsOverview settings={form} onNavigate={choose}/>
+    if (tab === 'data') content = <DataSettings value={form} onApply={next => { setForm(next); setSaved(false); setTestResult(''); testGeneration.current++ }}/>
+    if (tab === 'general') content = <><Group title="默认创作参数" description="应用于首页输入框和新建项目。选择首页创作模板后，以模板参数为准。"><div className="pref-form-grid">{select('creation.engine', '默认游戏引擎', [['web', 'HTML5 网页小游戏'], ['godot', 'Godot'], ['cocos', 'Cocos Creator'], ['unity', 'Unity'], ['unreal', 'Unreal Engine']])}{select('creation.dimension', '默认维度', [['2d', '2D · 平面游戏'], ['3d', '3D · 立体世界']])}{select('creation.mode', '默认协作方式', [['team', '专家团 · 从规划到交付'], ['expert', '单个专家 · 聚焦一项任务']])}</div></Group><div className="pref-callout"><Zap size={21}/><div><strong>从想法到可玩的世界</strong><p>模型负责思考，Skill 提供方法，记忆保留偏好，知识库提供参考。你可以随时调整这些能力。</p></div></div><div className="pref-shortcuts">{sections.filter(s => ['skills', 'memory', 'knowledge'].includes(s.id)).map(s => <button key={s.id} data-settings-tab onClick={() => choose(s.id)}><s.icon size={22}/><strong>{s.name}</strong><span>{s.desc}</span></button>)}</div></>
+    if (tab === 'appearance') content = <><Group title="界面主题" description="保存后应用到整个工作空间。"><div className="theme-options" role="radiogroup" aria-label="界面主题">{([{ id: 'light', name: '浅色', icon: Sun }, { id: 'dark', name: '深色', icon: Moon }, { id: 'system', name: '跟随系统', icon: Monitor }] as const).map(({ id, name, icon: Icon }) => <button type="button" role="radio" aria-checked={form.appearance.theme === id} className={form.appearance.theme === id ? 'active' : ''} key={id} onClick={() => set('appearance.theme', id)}><span className={`theme-sample ${id}`}><i/><b/><b/></span><span><Icon size={16}/>{name}{form.appearance.theme === id && <Check size={15}/>}</span></button>)}</div></Group><Group title="动态效果"><Toggle label="减少动画" hint="减少界面过渡与装饰动画，保留必要的加载状态。" checked={form.appearance.reduce_motion} onChange={v => set('appearance.reduce_motion', v)}/></Group></>
+    if (tab === 'llm') content = <><Group title="模型连接" aside={<span className="pref-tag">Chat Completions</span>}><div className="pref-presets">{presets.map(([name, url, model]) => <button key={name} onClick={() => { set('llm.base_url', url); set('llm.model', model); if (url !== form.llm.base_url) set('llm.api_key', '') }}>{name}</button>)}</div>{input('llm.base_url', '服务地址 Base URL', '填写基础地址，系统会自动追加 /chat/completions。')}{secret('llm.api_key')}<div className="pref-form-grid">{input('llm.model', '主模型', '需支持工具调用。')}{input('llm.vision_model', '视觉模型', '用于资产视图与 QA 检查。')}</div><div className="pref-test"><button className="btn" disabled={testing || !form.llm.base_url || !form.llm.model} onClick={() => void test()}>{testing ? <LoaderCircle className="spin" size={15}/> : <Zap size={15}/>}测试连接</button><small>{testResult || '使用当前表单发送一条简短请求，可能产生少量用量。'}</small></div></Group><Group title="生成参数"><div className="pref-form-grid">{number('llm.temperature', 'Temperature', 0, 2, 0.1)}{number('llm.max_tokens', '最大输出 Tokens', 256, 131072, 256)}</div></Group></>
+    if (tab === 'image') content = <><Group title="默认图片服务">{select('image.default', '服务商', [['dashscope', '通义万相'], ['openai', 'OpenAI 兼容'], ['comfyui', 'ComfyUI 本地']])}</Group><Group title="通义万相 DashScope">{secret('image.dashscope.api_key')}<div className="pref-form-grid">{input('image.dashscope.model', '模型')}{input('image.dashscope.base_url', 'Base URL')}</div></Group><Group title="OpenAI 兼容">{secret('image.openai.api_key')}<div className="pref-form-grid">{input('image.openai.base_url', 'Base URL')}{input('image.openai.model', '模型')}</div></Group><Group title="ComfyUI 本地工作流">{input('image.comfyui.base_url', '服务地址')}<div className="pref-form-grid">{input('image.comfyui.checkpoint', 'Checkpoint')}{input('image.comfyui.workflow_path', '工作流文件路径')}</div></Group></>
+    if (tab === 'model3d') content = <><Group title="默认建模方式">{select('model3d.default', '服务商', [['parametric', 'Blender 参数化建模'], ['tripo', 'Tripo'], ['meshy', 'Meshy'], ['hunyuan3d_local', '混元 3D 本地']])}<p className="pref-hint">参数化建模需要本机 Blender；生成式服务需要对应 API 或本地服务。</p></Group><Group title="Tripo">{secret('model3d.tripo.api_key')}</Group><Group title="Meshy">{secret('model3d.meshy.api_key')}</Group><Group title="混元 3D 本地">{input('model3d.hunyuan3d_local.base_url', '服务地址')}</Group></>
+    if (tab === 'engines') content = <Group title="本机引擎与工具路径" description="可留空自动检测。填写可执行文件的完整路径，保存后重新检测。">{[['godot', 'Godot'], ['blender', 'Blender'], ['cocos_creator', 'Cocos Creator'], ['unity', 'Unity'], ['unreal', 'Unreal Engine'], ['browser', '浏览器'], ['node', 'Node.js']].map(([id, name]) => { const engine = engines.find(e => e.id === (id === 'cocos_creator' ? 'cocos' : id)); const ok = id === 'blender' ? providers.model3d.some(p => p.id === 'parametric' && p.configured) : engine?.available; return <div className="pref-engine" key={id}><div>{input(`engines.${id}_path`, name)}</div>{(engine || id === 'blender') && <span className={'pref-tag ' + (ok ? 'published' : '')}>{ok ? '已检测到' : '未检测到'}</span>}</div>})}{input('engines.godot_source', 'Godot 源码目录', '供专家离线查阅 API。')}{input('engines.cocos_source', 'Cocos 源码目录')}</Group>
+    if (tab === 'agent') content = <><Group title="执行范围" description="步数越多，可处理的任务越复杂，也可能增加模型用量。"><div className="pref-form-grid">{number('agent.max_steps', '单任务最大步数', 1, 100)}{number('agent.max_fix_rounds', 'QA 最大修复轮数', 0, 5)}</div></Group><Group title="并发控制" description="配置同一时间执行的任务、模型调用和本机进程上限。"><div className="pref-form-grid">{[['tasks', '专家任务'], ['llm', 'LLM 请求'], ['image', '图片生成'], ['model3d', '3D 生成'], ['blender', 'Blender 进程'], ['engine', '引擎进程']].map(([key, name]) => <div key={key}>{number(`concurrency.${key}`, name, 1, 16)}</div>)}</div></Group></>
+    if (tab === 'skills') content = <SkillsSettings/>
+    if (tab === 'memory') content = <MemorySettings key={memoryEditorKey} value={form.memory} onChange={v => set('memory', v)} onDraftChange={setMemoryDraft}/>
+    if (tab === 'knowledge') content = <KnowledgeSettings/>
+  }
+  return <div className="preferences-page">
+    <header className="preferences-header settings-center-header"><div><div className="preferences-eyebrow"><Settings2 size={14}/>WORKSPACE PREFERENCES</div><h1>设置</h1><p>从工作习惯到专家能力，让若境更懂你的创作。</p></div><span className="settings-local-badge"><span className="dot ok"/>本地工作空间</span></header>
+    <div className="preferences-layout">
+      <nav className="preferences-nav" aria-label="设置分类">
+        <label className="pref-search settings-nav-search"><Search size={15}/><input aria-label="搜索设置" value={search} onChange={e => setSearch(e.target.value)} placeholder="搜索设置…"/>{search && <button aria-label="清除设置搜索" onClick={() => setSearch('')}><X size={13}/></button>}</label>
+        {['工作空间', '模型与运行', '能力与知识', '数据管理'].filter(group => matches.some(s => s.group === group)).map(group => <div key={group}><span>{group}</span>{matches.filter(s => s.group === group).map(s => <button key={s.id} data-settings-tab aria-current={tab === s.id ? 'page' : undefined} className={tab === s.id ? 'active' : ''} onClick={() => choose(s.id)}><s.icon size={17}/>{s.name}{tab === s.id && <i/>}</button>)}</div>)}
+        {!matches.length && <p className="settings-no-results">没有匹配的设置，试试「模型」「记忆」或「备份」。</p>}
+        <div className="preferences-local"><HardDrive size={13}/>配置与知识保存在本机</div>
+      </nav>
+      <div className="preferences-content">
+        <div className="preferences-title"><span><section.icon size={23}/></span><div><h2>{section.name}</h2><p>{section.desc}</p></div>{canReset && form && <button className="settings-reset" disabled={saving || restoring || testing} onClick={() => void resetSection()}>{restoring ? <LoaderCircle size={13} className="spin"/> : <RotateCcw size={13}/>}恢复本页默认值</button>}</div>
+        {error && <Failure error={error} retry={!form ? load : undefined}/>}
+        <fieldset className="pref-fieldset" disabled={saving || restoring}>{form ? content : !error && <Loading/>}</fieldset>
+        {form && (!['overview', 'skills', 'knowledge'].includes(tab) || dirty || memoryDraft) && <div className="preferences-save"><span role="status">{memoryDraft ? '请先添加或完成正在编辑的记忆' : dirty ? <><i className="settings-dirty-dot"/>有未保存的修改</> : saved ? <><Check size={15}/>设置已保存并生效</> : '修改会在保存后生效'}</span><button className="btn" disabled={(!dirty && !memoryDraft) || saving || restoring} onClick={() => { setForm(structuredClone(original)); setMemoryEditorKey(v => v + 1); setMemoryDraft(false); setError(''); setSaved(false); setTestResult(''); testGeneration.current++ }}><RotateCcw size={14}/>还原修改</button><button className="btn primary" disabled={!dirty || memoryDraft || saving || restoring || testing} onClick={() => void save()}>{saving ? <LoaderCircle className="spin" size={15}/> : <Save size={15}/>}保存设置</button></div>}
+      </div>
+    </div>
+  </div>
+}

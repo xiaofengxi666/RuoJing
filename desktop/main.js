@@ -1,0 +1,254 @@
+// 若境 desktop shell: starts the Python core, waits for it, then shows the web UI.
+'use strict'
+
+const { app, BrowserWindow, dialog, ipcMain, shell, Menu } = require('electron')
+const { spawn, spawnSync } = require('child_process')
+const path = require('path')
+const net = require('net')
+const fs = require('fs')
+
+const IS_WIN = process.platform === 'win32'
+const DEV_URL = process.env.RUOJING_DEV_URL || ''
+// Use an already running core instead of spawning one (e.g. `uvicorn --reload` during development).
+const EXTERNAL_CORE = (process.env.RUOJING_CORE_URL || '').replace(/\/+$/, '')
+const HEALTH_TIMEOUT_MS = 30_000
+const STDERR_TAIL = 60
+
+let mainWindow = null
+let coreProc = null
+let coreBase = ''
+let coreUrlForRenderer = ''
+const coreLog = []
+
+if (!app.requestSingleInstanceLock()) {
+  app.quit()
+} else {
+  app.on('second-instance', () => {
+    if (!mainWindow) return
+    if (mainWindow.isMinimized()) mainWindow.restore()
+    mainWindow.focus()
+  })
+  app.whenReady().then(main)
+}
+
+// ---------- paths ----------
+
+function coreDir() {
+  return app.isPackaged ? path.join(process.resourcesPath, 'core') : path.join(__dirname, '..', 'core')
+}
+
+function webDistDir() {
+  return app.isPackaged ? path.join(process.resourcesPath, 'web', 'dist') : path.join(__dirname, '..', 'web', 'dist')
+}
+
+// ---------- core process ----------
+
+function findFreePort() {
+  return new Promise((resolve, reject) => {
+    const srv = net.createServer()
+    srv.unref()
+    srv.on('error', reject)
+    srv.listen(0, '127.0.0.1', () => {
+      const { port } = srv.address()
+      srv.close(() => resolve(port))
+    })
+  })
+}
+
+/** Resolve the python command as [cmd, ...prefixArgs]. */
+function findPython() {
+  if (process.env.RUOJING_PYTHON) return [process.env.RUOJING_PYTHON]
+  const candidates = IS_WIN ? [['python'], ['py', '-3']] : [['python3'], ['python']]
+  for (const [cmd, ...args] of candidates) {
+    try {
+      const r = spawnSync(cmd, [...args, '--version'], { windowsHide: true, timeout: 10_000 })
+      if (r.status === 0) return [cmd, ...args]
+    } catch {
+      /* try next */
+    }
+  }
+  return null
+}
+
+function pushLog(chunk) {
+  const lines = chunk.toString('utf8').split(/\r?\n/).filter(Boolean)
+  coreLog.push(...lines)
+  if (coreLog.length > 500) coreLog.splice(0, coreLog.length - 500)
+}
+
+function startCore(port) {
+  const py = findPython()
+  if (!py) throw new Error('未找到 Python。请安装 Python 3.11+，或设置环境变量 RUOJING_PYTHON 指向 python 可执行文件。')
+  const [cmd, ...prefix] = py
+  const cwd = coreDir()
+  if (!fs.existsSync(cwd)) throw new Error(`核心目录不存在：${cwd}`)
+
+  const args = [...prefix, '-m', 'uvicorn', 'ruojing.app:app', '--host', '127.0.0.1', '--port', String(port)]
+  coreProc = spawn(cmd, args, {
+    cwd,
+    windowsHide: true,
+    detached: !IS_WIN, // own process group on POSIX so we can kill the whole tree
+    env: {
+      ...process.env,
+      RUOJING_WEB_DIST: webDistDir(),
+      RUOJING_HOME: app.getPath('userData'),
+      PYTHONUNBUFFERED: '1',
+      PYTHONIOENCODING: 'utf-8',
+      PYTHONUTF8: '1',
+    },
+  })
+  coreProc.stdout.on('data', (d) => {
+    pushLog(d)
+    if (!app.isPackaged) process.stdout.write(d)
+  })
+  coreProc.stderr.on('data', (d) => {
+    pushLog(d)
+    if (!app.isPackaged) process.stderr.write(d)
+  })
+  coreProc.on('error', (err) => coreLog.push(`[spawn error] ${err.message}`))
+  coreProc.on('exit', (code, signal) => {
+    coreLog.push(`[core exited] code=${code} signal=${signal}`)
+    coreProc = null
+  })
+}
+
+function killCore() {
+  const proc = coreProc
+  coreProc = null
+  if (!proc || proc.exitCode !== null) return
+  try {
+    if (IS_WIN) {
+      spawnSync('taskkill', ['/pid', String(proc.pid), '/T', '/F'], { windowsHide: true })
+    } else {
+      process.kill(-proc.pid, 'SIGTERM')
+    }
+  } catch {
+    try {
+      proc.kill('SIGKILL')
+    } catch {
+      /* already gone */
+    }
+  }
+}
+
+async function waitForHealth(base) {
+  const deadline = Date.now() + HEALTH_TIMEOUT_MS
+  while (Date.now() < deadline) {
+    if (!EXTERNAL_CORE && !coreProc) throw new Error('核心进程已退出')
+    try {
+      const res = await fetch(`${base}/api/health`, { signal: AbortSignal.timeout(2000) })
+      if (res.ok) {
+        const j = await res.json()
+        if (j && j.ok) return j
+      }
+    } catch {
+      /* not up yet */
+    }
+    await new Promise((r) => setTimeout(r, 300))
+  }
+  throw new Error(`等待核心服务超时（${HEALTH_TIMEOUT_MS / 1000}s）`)
+}
+
+// ---------- window ----------
+
+const SPLASH = `<!doctype html><meta charset="utf-8"><body style="margin:0;height:100vh;display:flex;
+align-items:center;justify-content:center;flex-direction:column;background:#0f1115;color:#9aa3b2;
+font-family:'Microsoft YaHei UI','PingFang SC',sans-serif"><div style="font-size:40px;font-weight:700;
+letter-spacing:.1em;color:#c9d4ff">若境</div><div style="margin-top:12px;font-size:13px">正在启动核心服务…</div></body>`
+
+function isAppUrl(url) {
+  try {
+    const u = new URL(url)
+    const allowed = [coreBase, DEV_URL].filter(Boolean).map((b) => new URL(b).origin)
+    return allowed.includes(u.origin)
+  } catch {
+    return false
+  }
+}
+
+function createWindow() {
+  mainWindow = new BrowserWindow({
+    width: 1440,
+    height: 900,
+    minWidth: 1000,
+    minHeight: 640,
+    title: '若境',
+    backgroundColor: '#0f1115',
+    show: false,
+    autoHideMenuBar: true,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+    },
+  })
+  mainWindow.once('ready-to-show', () => mainWindow.show())
+  mainWindow.on('closed', () => (mainWindow = null))
+
+  // New windows / target=_blank links open in the default browser.
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:/i.test(url)) shell.openExternal(url)
+    return { action: 'deny' }
+  })
+  // Never navigate the app window away from the app itself.
+  mainWindow.webContents.on('will-navigate', (e, url) => {
+    if (isAppUrl(url)) return
+    e.preventDefault()
+    if (/^https?:/i.test(url)) shell.openExternal(url)
+  })
+  // DevTools: F12 / Ctrl+Shift+I.
+  mainWindow.webContents.on('before-input-event', (_e, input) => {
+    if (input.type !== 'keyDown') return
+    if (input.key === 'F12' || (input.control && input.shift && input.key.toLowerCase() === 'i')) {
+      mainWindow.webContents.toggleDevTools()
+    }
+  })
+
+  mainWindow.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(SPLASH))
+}
+
+// ---------- IPC ----------
+
+ipcMain.on('ruojing:get-core-url', (e) => {
+  e.returnValue = coreUrlForRenderer
+})
+
+ipcMain.handle('ruojing:open-path', async (_e, p) => {
+  if (typeof p !== 'string' || !p) return 'invalid path'
+  return shell.openPath(path.resolve(p))
+})
+
+// ---------- lifecycle ----------
+
+async function main() {
+  Menu.setApplicationMenu(null)
+  createWindow()
+
+  try {
+    if (EXTERNAL_CORE) {
+      coreBase = EXTERNAL_CORE
+    } else {
+      // In dev the Vite proxy targets 8765 by default, so prefer it there.
+      const port = Number(process.env.RUOJING_PORT) || (DEV_URL ? 8765 : await findFreePort())
+      coreBase = `http://127.0.0.1:${port}`
+      startCore(port)
+    }
+    await waitForHealth(coreBase)
+  } catch (err) {
+    const tail = coreLog.slice(-STDERR_TAIL).join('\n')
+    dialog.showErrorBox('若境核心服务启动失败', `${err.message}\n\n${tail || '（无输出）'}`)
+    killCore()
+    app.exit(1)
+    return
+  }
+
+  // When served through the Vite dev server, API calls go through its proxy (relative URLs).
+  coreUrlForRenderer = DEV_URL ? '' : coreBase
+  if (mainWindow) mainWindow.loadURL(DEV_URL || `${coreBase}/`)
+}
+
+app.on('window-all-closed', () => app.quit())
+app.on('before-quit', killCore)
+app.on('will-quit', killCore)
+process.on('exit', killCore)

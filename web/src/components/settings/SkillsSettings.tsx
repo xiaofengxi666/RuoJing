@@ -1,0 +1,130 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { Blocks, Check, Copy, Download, FileText, Plus, Search, Sparkles, Trash2, Upload, Zap } from 'lucide-react'
+import { api, errMsg } from '../../api'
+import { useMeta } from '../../meta'
+import type { Skill, SkillFields } from '../../types'
+import Modal from '../Modal'
+import { Failure, Field, Loading, Toggle, useUnsaved } from './controls'
+import './skills-memory.css'
+
+const blank = (): SkillFields => ({ name: '', description: '', instructions: '', roles: [], engines: [], enabled: true })
+const fields = (item: SkillFields): SkillFields => ({ name: item.name, description: item.description, instructions: item.instructions, roles: [...item.roles], engines: [...item.engines], enabled: item.enabled })
+const fingerprint = (item: SkillFields) => JSON.stringify({ ...fields(item), roles: [...item.roles].sort(), engines: [...item.engines].sort() })
+const templates: (SkillFields & { label: string; hint: string })[] = [
+  { ...blank(), label: '玩法策划', hint: '从创意到可执行的玩法方案', name: '我的玩法策划方法', description: '梳理核心循环、关卡规则与可验证的交付标准。', roles: ['producer', 'designer'], instructions: '# 触发场景\n需要将创意整理成可制作的游戏方案时使用。\n\n# 执行步骤\n1. 明确目标玩家、输入方式、核心循环和胜负条件。\n2. 拆分最小可玩版本与可选扩展，列出资源需求与依赖。\n3. 为每项核心玩法写出可实际检查的验收标准。\n\n# 交付物\n提供玩法说明、关卡流程、资源清单与验收清单；标明尚未确认的假设。' },
+  { ...blank(), label: '美术规范', hint: '让角色、场景和界面风格一致', name: '我的美术制作规范', description: '统一视觉风格、资产规格和交付检查。', roles: ['artist', 'modeler'], instructions: '# 触发场景\n制作或修改游戏美术资产时使用。\n\n# 执行步骤\n1. 按项目需求明确风格、配色、视角、尺寸与透明背景要求。\n2. 制作前核对已有资产的比例、命名与导入方式。\n3. 完成后检查清晰度、主体辨识度、边缘和一致性。\n\n# 交付物\n列出实际文件路径、用途、尺寸或模型规格，以及已完成的检查。' },
+  { ...blank(), label: '交付验收', hint: '把每次测试变成可复用的流程', name: '我的游戏验收流程', description: '验证核心玩法与异常场景，清楚记录结果。', roles: ['qa'], instructions: '# 触发场景\n游戏功能完成、修复或准备交付时使用。\n\n# 执行步骤\n1. 根据需求逐项验证开始、游玩、胜负与重开流程。\n2. 检查快速输入、窗口缩放、资源加载失败等异常场景。\n3. 记录复现步骤、预期结果、实际结果和严重程度。\n4. 修复后复查受影响的核心流程。\n\n# 交付物\n提供测试记录与待解决项。无法实际运行时，明确说明未验证部分。' },
+]
+type Editor = { item?: Skill; form: SkillFields; initial: string }
+
+function importedSkill(content: string, filename: string): SkillFields {
+  const source = content.replace(/^\uFEFF/, '')
+  const head = source.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/)
+  if ((source.startsWith('---\n') || source.startsWith('---\r\n')) && !head) throw new Error('Skill 文件的头部没有闭合，请用单独一行 --- 结束配置。')
+  const meta = (key: string) => head?.[1].match(new RegExp(`^${key}:[ \\t]*(.*)$`, 'm'))?.[1].trim()
+  const stringValue = (key: string, fallback: string) => {
+    const raw = meta(key)
+    if (raw === undefined || raw === '') return fallback
+    if (raw.startsWith('"')) {
+      try { const result: unknown = JSON.parse(raw); if (typeof result === 'string') return result } catch { /* Report malformed metadata below. */ }
+      throw new Error(`${key} 的引号格式有误，请使用完整的字符串。`)
+    }
+    return raw.startsWith("'") && raw.endsWith("'") ? raw.slice(1, -1).replace(/''/g, "'") : raw
+  }
+  const listValue = (key: string) => {
+    const raw = meta(key)
+    if (!raw) return []
+    try {
+      const result: unknown = JSON.parse(raw)
+      if (Array.isArray(result) && result.every(item => typeof item === 'string')) return [...new Set(result)] as string[]
+    } catch { /* Never silently broaden an invalid scope to all experts. */ }
+    throw new Error(`${key} 必须是字符串数组，例如 ["qa"]。`)
+  }
+  const name = stringValue('name', filename.replace(/\.[^.]+$/, '')).trim()
+  const description = stringValue('description', '从本地文档导入的自定义技能').trim()
+  const instructions = (head ? source.slice(head[0].length) : source).trim()
+  if (!name || name.length > 80) throw new Error('技能名称需要 1–80 个字。')
+  if (!description || description.length > 300) throw new Error('简短描述需要 1–300 个字。')
+  if (!instructions || instructions.length > 8000) throw new Error('Skill 正文需要 1–8000 个字。')
+  const enabled = meta('enabled')
+  if (enabled !== undefined && enabled !== 'true' && enabled !== 'false') throw new Error('enabled 必须为 true 或 false。')
+  return { name, description, instructions, roles: listValue('roles'), engines: listValue('engines'), enabled: enabled !== 'false' }
+}
+
+export default function SkillsSettings({ initialFilter = 'all', startCreating = false, gallery = false }: { initialFilter?: string; startCreating?: boolean; gallery?: boolean } = {}) {
+  const { roles, engines } = useMeta()
+  const [items, setItems] = useState<Skill[] | null>(null)
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+  const [query, setQuery] = useState('')
+  const [filter, setFilter] = useState(initialFilter)
+  const [roleFilter, setRoleFilter] = useState('all')
+  const [engineFilter, setEngineFilter] = useState('all')
+  const [editor, setEditor] = useState<Editor | null>(() => startCreating ? { form: blank(), initial: fingerprint(blank()) } : null)
+  const [busy, setBusy] = useState(false)
+  const [showTemplates, setShowTemplates] = useState(false)
+  const file = useRef<HTMLInputElement>(null)
+  const load = useCallback(() => { setError(''); api.skills().then(setItems).catch(e => setError(errMsg(e))) }, [])
+  useEffect(load, [load])
+  const dirty = !!editor && !editor.item?.builtin && fingerprint(editor.form) !== editor.initial
+  useUnsaved(dirty, true)
+  const change = (patch: Partial<SkillFields>) => setEditor(e => e ? { ...e, form: { ...e.form, ...patch } } : e)
+  const mayDiscard = () => !dirty || window.confirm('有尚未保存的 Skill 修改，确定放弃吗？')
+  const openEditor = (form: SkillFields, item?: Skill) => {
+    if (busy || !mayDiscard()) return
+    setError(''); setNotice(''); setEditor({ item, form: fields(form), initial: fingerprint(item ? fields(item) : blank()) })
+  }
+  const close = () => { if (!busy && mayDiscard()) { setEditor(null); setError('') } }
+  const replace = (item: Skill) => setItems(list => list?.some(s => s.id === item.id) ? list.map(s => s.id === item.id ? item : s) : [item, ...(list || [])])
+  const toggle = async (item: Skill, enabled: boolean) => {
+    setBusy(true); setError(''); setNotice('')
+    try { replace(await api.toggleSkill(item.id, enabled)); setNotice(`${item.name}已${enabled ? '启用' : '停用'}，从新任务开始生效`) } catch (e) { setError(errMsg(e)) } finally { setBusy(false) }
+  }
+  const save = async () => {
+    if (!editor || !dirty || editor.item?.builtin) return
+    setBusy(true); setError('')
+    try { replace(await api.saveSkill(editor.form, editor.item)); setEditor(null); setNotice('Skill 已保存，新任务将按适用范围使用') } catch (e) { setError(errMsg(e)) } finally { setBusy(false) }
+  }
+  const remove = async (item: Skill) => {
+    if (!window.confirm(`删除「${item.name}」？历史任务保留已使用的内容。`)) return
+    setBusy(true); setError(''); setNotice('')
+    try { await api.deleteSkill(item); setItems(list => list?.filter(s => s.id !== item.id) || []); setEditor(null); setNotice('Skill 已删除') } catch (e) { setError(errMsg(e)) } finally { setBusy(false) }
+  }
+  const importFile = async (input: File) => {
+    setError(''); setNotice('')
+    try {
+      if (!/\.(md|txt)$/i.test(input.name) || input.size > 64000) throw new Error('请选择不超过 64 KB 的 Markdown 或 TXT 文件。')
+      const form = importedSkill(await input.text(), input.name)
+      if (form.roles.some(id => !roles.some(role => role.id === id))) throw new Error('文件包含未知的专家角色，请检查 roles 配置。')
+      if (form.engines.some(id => !engines.some(engine => engine.id === id))) throw new Error('文件包含未知的游戏引擎，请检查 engines 配置。')
+      openEditor(form)
+    } catch (e) { setError(errMsg(e)) }
+  }
+  const exportSkill = (item: SkillFields) => {
+    const blob = new Blob([`---\nname: ${JSON.stringify(item.name)}\ndescription: ${JSON.stringify(item.description)}\nroles: ${JSON.stringify(item.roles)}\nengines: ${JSON.stringify(item.engines)}\nenabled: ${item.enabled}\n---\n\n${item.instructions}\n`], { type: 'text/markdown;charset=utf-8' })
+    const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = `${item.name.replace(/[<>:"/\\|?*\u0000-\u001f]/g, '-').trim() || 'SKILL'}.md`; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000)
+  }
+  const copySkill = (item: SkillFields) => openEditor({ ...fields(item), name: `${item.name.slice(0, 74)} · 副本` })
+  const visible = items?.filter(item => `${item.name} ${item.description}`.toLowerCase().includes(query.trim().toLowerCase())
+    && (filter === 'all' || (filter === 'enabled' ? item.enabled : filter === 'disabled' ? !item.enabled : filter === 'builtin' ? item.builtin : !item.builtin))
+    && (roleFilter === 'all' || !item.roles.length || item.roles.includes(roleFilter))
+    && (engineFilter === 'all' || !item.engines.length || item.engines.includes(engineFilter)))
+  const hasFilters = !!query || (filter !== (gallery ? 'builtin' : 'all')) || roleFilter !== 'all' || engineFilter !== 'all'
+  return <>
+    <div className="pref-callout"><Blocks size={20}/><div><strong>{gallery ? '技能广场 · 发现好用的制作方法' : '把制作方法，变成可复用的能力'}</strong><p>{gallery ? '浏览内置精选与已安装插件的技能，查看指令并复制为自己的 Skill。启用后可在首页和专家团中使用。' : '启用的 Skill 会按专家与引擎用于新任务。你可以复制定制，或导入自己的 SKILL.md。'}</p></div></div>
+    {!gallery && <div className="capability-stats" aria-label="Skill 统计">
+      <div><Blocks size={17}/><span>全部技能</span><strong>{items?.length ?? '—'}</strong></div>
+      <div><Zap size={17}/><span>已启用</span><strong>{items ? items.filter(item => item.enabled).length : '—'}</strong></div>
+      <div><FileText size={17}/><span>我的技能</span><strong>{items ? items.filter(item => !item.builtin).length : '—'}</strong></div>
+    </div>}
+    <div className="library-toolbar"><label className="pref-search"><Search size={16}/><input aria-label="搜索 Skill" placeholder="搜索技能名称或描述…" value={query} onChange={e => setQuery(e.target.value)}/></label>{!gallery && <><button className="btn" disabled={busy} onClick={() => file.current?.click()}><Upload size={15}/>导入</button><button className="btn primary" disabled={busy} onClick={() => openEditor(blank())}><Plus size={15}/>新建 Skill</button><input ref={file} type="file" accept=".md,.txt" hidden onChange={e => { const f = e.target.files?.[0]; if (f) void importFile(f); e.target.value = '' }}/></>}</div>
+    {!gallery && <section className="skill-starters"><button className="skill-starters-heading" aria-expanded={showTemplates} onClick={() => setShowTemplates(!showTemplates)}><span><Sparkles size={15}/>从模板开始</span><small>{showTemplates ? '收起模板' : '选择一个起点，再写成你的方法'}<Plus size={14} className={showTemplates ? 'is-open' : ''}/></small></button>{showTemplates && <div className="skill-template-grid">{templates.map(template => <button key={template.label} disabled={busy} onClick={() => openEditor({ ...template, roles: template.roles.filter(id => roles.some(role => role.id === id)) })}><strong>{template.label}<Plus size={15}/></strong><span>{template.hint}</span></button>)}</div>}</section>}
+    <div className="skill-filter-row">{!gallery && <div className="library-filters">{[['all', '全部'], ['enabled', '已启用'], ['disabled', '已停用'], ['builtin', '内置'], ['custom', '自定义']].map(([id, label]) => <button key={id} aria-pressed={filter === id} className={filter === id ? 'active' : ''} onClick={() => setFilter(id)}>{label}</button>)}</div>}<div className="skill-scope-filters"><select aria-label="按专家筛选 Skill" value={roleFilter} onChange={e => setRoleFilter(e.target.value)}><option value="all">所有专家</option>{roles.map(role => <option key={role.id} value={role.id}>{role.name}</option>)}</select><select aria-label="按引擎筛选 Skill" value={engineFilter} onChange={e => setEngineFilter(e.target.value)}><option value="all">所有引擎</option>{engines.map(engine => <option key={engine.id} value={engine.id}>{engine.name}</option>)}</select></div></div>
+    {error && !editor && <Failure error={error} retry={load}/>}{notice && <p className="pref-notice" role="status">{notice}</p>}
+    {!items ? !error && <Loading/> : <><p className="pref-hint">{hasFilters ? `找到 ${visible?.length ?? 0} 个匹配技能` : '内置技能可直接启用；自定义技能支持编辑与导出。'}{(roleFilter !== 'all' || engineFilter !== 'all') && ' · 包含适用于所有专家或引擎的技能'}</p><div className="skill-grid">{visible?.map(item => <article className={'skill-card' + (!item.enabled ? ' is-off' : '')} key={item.id}><div className="skill-card-top"><span className="skill-symbol"><Blocks size={21}/></span><span className="pref-tag">{item.plugin_name ? `插件 · ${item.plugin_name}` : item.builtin ? '内置' : '自定义'}</span><Toggle label={`启用 ${item.name}`} checked={item.enabled} disabled={busy} onChange={enabled => void toggle(item, enabled)}/></div><h3>{item.name}</h3><p>{item.description}</p><div className="skill-roles">{item.roles.length ? item.roles.map(id => <span key={id}>{roles.find(r => r.id === id)?.name || id}</span>) : <span>所有专家</span>}</div><div className="skill-card-bottom"><small>{item.engines.length ? item.engines.map(id => engines.find(e => e.id === id)?.name || id).join(' · ') : '所有引擎'}</small><button disabled={busy} onClick={() => openEditor(fields(item), item)}><FileText size={14}/>{item.builtin ? '查看指令' : '查看与编辑'}</button></div></article>)}</div></>}
+    {items && !visible?.length && <div className="pref-empty"><Blocks size={28}/><strong>{hasFilters ? '没有匹配的 Skill' : '创建你的第一个 Skill'}</strong><p>{hasFilters ? '试试其他关键词，或调整专家与引擎范围。' : '从一段制作方法开始，也可以选择上方模板。'}</p>{hasFilters && <button className="btn small" onClick={() => { setQuery(''); setFilter(gallery ? 'builtin' : 'all'); setRoleFilter('all'); setEngineFilter('all') }}>清除筛选</button>}</div>}
+    {editor && <Modal wide title={editor.item?.builtin ? editor.item.name : editor.item ? '编辑 Skill' : '新建 Skill'} onClose={close} footer={<><button className="btn" disabled={busy} onClick={() => exportSkill(editor.form)}><Download size={14}/>导出</button>{editor.item && !editor.item.builtin && <button className="btn danger" disabled={busy} onClick={() => void remove(editor.item!)}><Trash2 size={14}/>删除</button>}<span className="grow"/><button className="btn" disabled={busy} onClick={close}>关闭</button>{editor.item?.builtin ? <button className="btn primary" disabled={busy} onClick={() => copySkill(editor.form)}><Copy size={14}/>复制为自定义</button> : <button className="btn primary" disabled={busy || !dirty || !editor.form.name.trim() || !editor.form.description.trim() || !editor.form.instructions.trim()} onClick={() => void save()}>{busy ? '保存中…' : '保存 Skill'}</button>}</>}>
+      {error && <Failure error={error}/>}<div className="skill-editor-status">{editor.item?.builtin ? <><Blocks size={14}/>{editor.item.plugin_name ? `来自插件「${editor.item.plugin_name}」` : '内置指令'} · 复制为自定义后可自由修改</> : dirty ? <><span className="skill-unsaved-dot"/>尚未保存 · 保存后用于新任务</> : <><Check size={14}/>{editor.item ? '所有修改已保存' : '写下你的方法，建立新的 Skill'}</>}</div><fieldset disabled={busy || editor.item?.builtin} className="pref-fieldset"><div className="pref-form-grid"><Field label="技能名称"><input maxLength={80} placeholder="例如：像素游戏美术规范" value={editor.form.name} onChange={e => change({ name: e.target.value })}/></Field><Field label="简短描述"><input maxLength={300} placeholder="这个技能解决什么问题？" value={editor.form.description} onChange={e => change({ description: e.target.value })}/></Field></div><Field label="执行指令" hint={`${editor.form.instructions.length} / 8000 · 写清触发场景、步骤、交付物与检查要求`}><textarea className="skill-instructions" rows={11} maxLength={8000} placeholder={'# 触发场景\n什么时候使用这个技能？\n\n# 执行步骤\n1. …\n\n# 交付与检查\n…'} value={editor.form.instructions} onChange={e => change({ instructions: e.target.value })}/></Field><Field label="适用专家（不选表示全部）"><div className="pref-checks">{roles.map(role => <label key={role.id}><input type="checkbox" checked={editor.form.roles.includes(role.id)} onChange={e => change({ roles: e.target.checked ? [...editor.form.roles, role.id] : editor.form.roles.filter(id => id !== role.id) })}/>{role.name}</label>)}</div></Field><Field label="适用引擎（不选表示全部）"><div className="pref-checks">{engines.map(engine => <label key={engine.id}><input type="checkbox" checked={editor.form.engines.includes(engine.id)} onChange={e => change({ engines: e.target.checked ? [...editor.form.engines, engine.id] : editor.form.engines.filter(id => id !== engine.id) })}/>{engine.name}</label>)}</div></Field><Toggle label="启用这个 Skill" hint="关闭后仍保留内容，后续可随时启用。" checked={editor.form.enabled} onChange={enabled => change({ enabled })}/></fieldset>
+    </Modal>}
+  </>
+}

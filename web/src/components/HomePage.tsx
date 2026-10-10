@@ -1,0 +1,513 @@
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import {
+  ArrowUp,
+  ArrowUpRight,
+  Blocks,
+  Box,
+  ChevronDown,
+  CircleHelp,
+  Cpu,
+  FolderPlus,
+  Gamepad2,
+  Globe,
+  Layers3,
+  LoaderCircle,
+  Package,
+  Palette,
+  Puzzle,
+  Rocket,
+  Settings2,
+  Sparkles,
+  User,
+  Users,
+  Wrench,
+  X,
+  type LucideIcon,
+} from 'lucide-react'
+import { useMeta } from '../meta'
+import { api, errMsg } from '../api'
+import type { Dimension, Project, RunMode, Skill, TeamProfile } from '../types'
+import { engineIcon, engineShort, fmtRelative } from '../ui'
+import type { SettingsTab } from './SettingsPage'
+import Mascot from './Mascot'
+import { HomeSkillCards, HomeSkillMenu, matchesSkill, skillIcon, skillSample } from './HomeSkills'
+import './home-skills.css'
+import ModelSelector from './ModelSelector'
+import TeamSelector from './TeamSelector'
+import type { CapabilityKind, CapabilitySection } from './CapabilityPage'
+
+export type CreationRequest = {
+  prompt: string
+  engine: string
+  dimension: Dimension
+  mode: RunMode
+  role?: string
+  skill_ids?: string[]
+  team_id?: string
+}
+
+type Props = {
+  projects: Project[]
+  busy: boolean
+  onStart: (req: CreationRequest) => void
+  onOpenProject: (pid: string) => void
+  onProjects: () => void
+  onNewProject: () => void
+  onSettings: (tab?: SettingsTab) => void
+  onGuide: () => void
+  initialTeam?: TeamProfile
+  onCapability: (kind: CapabilityKind, section?: CapabilitySection) => void
+}
+
+type Starter = {
+  id: string
+  icon: LucideIcon
+  name: string
+  desc: string
+  engine: string
+  dimension: Dimension
+  roles: string
+  sample: string
+}
+
+const STARTERS: Starter[] = [
+  {
+    id: 'web-game',
+    icon: Globe,
+    name: '网页小游戏',
+    desc: '浏览器即开即玩的 HTML5 小游戏',
+    engine: 'web',
+    dimension: '2d',
+    roles: '策划、原画师、网页工程师、QA',
+    sample: '做一个像素风横版跳跃小游戏：主角是一只会二段跳的猫，收集星星、躲避尖刺，三关后通关。',
+  },
+  {
+    id: 'godot-2d',
+    icon: Gamepad2,
+    name: 'Godot 2D 游戏',
+    desc: '用 GDScript 实现的 2D 玩法',
+    engine: 'godot',
+    dimension: '2d',
+    roles: '策划、Godot 工程师、QA',
+    sample: '用 Godot 做一个俯视角射击小游戏：WASD 移动、鼠标瞄准射击，敌人一波波刷新，坚持 3 分钟获胜。',
+  },
+  {
+    id: 'godot-3d',
+    icon: Box,
+    name: 'Godot 3D 场景',
+    desc: '3D 关卡、角色控制与镜头',
+    engine: 'godot',
+    dimension: '3d',
+    roles: '策划、建模师、Godot 工程师',
+    sample: '做一个 3D 低多边形小岛探索 demo：第三人称控制角色，岛上有 5 颗可拾取的宝石，全部收集后显示胜利。',
+  },
+  {
+    id: 'art',
+    icon: Palette,
+    name: '角色与美术',
+    desc: '统一风格的精灵、背景与 UI',
+    engine: 'web',
+    dimension: '2d',
+    roles: '原画师',
+    sample: '为一款蒸汽朋克风格的横版游戏生成美术资源：主角精灵、3 种敌人、两张关卡背景和一套 UI 按钮。',
+  },
+  {
+    id: 'props',
+    icon: Package,
+    name: '3D 道具建模',
+    desc: 'Blender 参数化建模，导出 glb',
+    engine: 'godot',
+    dimension: '3d',
+    roles: '建模师',
+    sample: '建模一组低多边形风格的地牢道具：木质宝箱、火把、石柱和铁门，导出 glb 供游戏使用。',
+  },
+  {
+    id: 'full',
+    icon: Rocket,
+    name: '完整游戏项目',
+    desc: '从 GDD 到可玩版本的全流程',
+    engine: 'godot',
+    dimension: '2d',
+    roles: '制作人统筹全部专家',
+    sample: '做一个完整的塔防游戏：先写 GDD，再制作美术、5 种防御塔与 3 种敌人、10 波关卡，最后由 QA 验收。',
+  },
+]
+
+export default function HomePage({ projects, busy, onStart, onOpenProject, onProjects, onNewProject, onSettings, onGuide, initialTeam, onCapability }: Props) {
+  const { engines, roles, llm, blender, settings } = useMeta()
+  const input = useRef<HTMLTextAreaElement>(null)
+  const composer = useRef<HTMLFormElement>(null)
+  const [prompt, setPrompt] = useState('')
+  const [starterId, setStarterId] = useState<string | null>(null)
+  const [skillId, setSkillId] = useState<string | null>(null)
+  const [skills, setSkills] = useState<Skill[] | null>(null)
+  const [skillsLoading, setSkillsLoading] = useState(true)
+  const [skillsError, setSkillsError] = useState('')
+  const [skillMenu, setSkillMenu] = useState<{ query: string; index: number } | null>(null)
+  const [launcher, setLauncher] = useState<'skills' | 'starters'>('skills')
+  const [engineId, setEngineId] = useState(initialTeam?.engine ?? '')
+  const [teamId, setTeamId] = useState(initialTeam?.id ?? '')
+  const [teamIssue, setTeamIssue] = useState(!!initialTeam)
+  const [dimension, setDimension] = useState<Dimension>('2d')
+  const [mode, setMode] = useState<RunMode>('team')
+  const [role, setRole] = useState('')
+  const loadId = useRef(0)
+
+  const loadSkills = useCallback(async () => {
+    const id = ++loadId.current
+    setSkillsLoading(true)
+    setSkillsError('')
+    try {
+      const items = await api.skills()
+      if (id === loadId.current) setSkills(items)
+    } catch (e) {
+      if (id === loadId.current) setSkillsError(errMsg(e))
+    } finally {
+      if (id === loadId.current) setSkillsLoading(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    void loadSkills()
+    const refresh = () => { void loadSkills() }
+    window.addEventListener('focus', refresh)
+    return () => { ++loadId.current; window.removeEventListener('focus', refresh) }
+  }, [loadSkills])
+
+  useEffect(() => {
+    if (!skillMenu) return
+    const closeOutside = (event: PointerEvent) => {
+      if (!composer.current?.contains(event.target as Node)) setSkillMenu(null)
+    }
+    document.addEventListener('pointerdown', closeOutside)
+    return () => document.removeEventListener('pointerdown', closeOutside)
+  }, [!!skillMenu])
+
+  // Initialize once; a later metadata refresh must not overwrite an in-progress idea.
+  useEffect(() => {
+    if (engineId || engines.length === 0 || !settings) return
+    setEngineId(settings.creation.engine)
+    setDimension(settings.creation.dimension)
+    setMode(settings.creation.mode)
+  }, [engines, engineId, settings])
+
+  const experts = useMemo(() => roles.filter((r) => r.id !== 'producer'), [roles])
+  useEffect(() => {
+    if (!role && experts.length) setRole(experts[0].id)
+  }, [experts, role])
+
+  const engine = engines.find((e) => e.id === engineId)
+  const dims: Dimension[] = engine?.dimensions ?? ['2d', '3d']
+  useEffect(() => {
+    if (!dims.includes(dimension)) setDimension(dims[0])
+  }, [dims, dimension])
+
+  const starter = STARTERS.find((s) => s.id === starterId)
+  const skill = skills?.find(s => s.id === skillId)
+  const SkillIcon = skill ? skillIcon(skill) : Blocks
+  // The backend adapts engine-specific experts before validating Skill scope.
+  const fittedRole = (id: string, targetEngine: string) => {
+    const spec = roles.find(item => item.id === id)
+    return spec?.engines?.length && !spec.engines.includes(targetEngine)
+      ? targetEngine === 'web' ? 'web_engineer' : targetEngine === 'godot' ? 'godot_engineer' : 'engine_engineer'
+      : id
+  }
+  const effectiveRole = fittedRole(role, engineId)
+  const skillMatches = skills?.filter(s => s.enabled && matchesSkill(s, skillMenu?.query ?? '')) ?? []
+  const skillIndex = Math.min(skillMenu?.index ?? 0, Math.max(skillMatches.length - 1, 0))
+  const skillIssue = !skillId ? '' : !skill || !skill.enabled ? '所选 Skill 已停用或删除，请重新选择。'
+    : skill.engines.length && !skill.engines.includes(engineId) ? `「${skill.name}」适用于 ${skill.engines.map(engineShort).join('、')}，请调整引擎或重新选择 Skill。`
+    : mode === 'expert' && skill.roles.length && !skill.roles.includes(effectiveRole) ? `「${skill.name}」不适用于当前引擎下的${roles.find(item => item.id === effectiveRole)?.name || '专家'}，请调整引擎、专家或 Skill。` : ''
+  const slashQuery = /^\/[^\s]*$/.test(prompt)
+  const canSend = !busy && !slashQuery && !skillIssue && !(mode === 'team' && teamId && teamIssue) && (!skillId || (!skillsLoading && !skillsError)) && prompt.trim().length >= 2 && !!engineId && (mode === 'team' || !!role)
+
+  const chooseStarter = (s: Starter) => {
+    setStarterId(s.id)
+    setPrompt(current => current.trim() && !/^\/[^\s]*$/.test(current) ? current : s.sample)
+    // Fall back to the web engine when the template's engine is not installed.
+    const target = engines.find((e) => e.id === s.engine)
+    setTeamId('')
+    setEngineId(target && !target.available && engines.some((e) => e.id === 'web' && e.available) ? 'web' : s.engine)
+    setDimension(s.dimension)
+    setMode(s.id === 'art' || s.id === 'props' ? 'expert' : 'team')
+    if (s.id === 'art') setRole('artist')
+    if (s.id === 'props') setRole('modeler')
+    input.current?.focus()
+  }
+
+  const chooseSkill = (s: Skill, fill = false) => {
+    if (busy || !s.enabled) return
+    setSkillId(s.id)
+    setStarterId(null)
+    setPrompt(current => {
+      const kept = /^\/[^\s]*$/.test(current) ? '' : current
+      return fill && !kept.trim() ? skillSample(s) : kept
+    })
+    const targetEngine = s.engines.length && !s.engines.includes(engineId)
+      ? s.engines.find(id => engines.some(e => e.id === id && e.available)) ?? s.engines[0] : engineId
+    if (targetEngine !== engineId) { setEngineId(targetEngine); setTeamId('') }
+    if (mode === 'expert' && s.roles.length && !s.roles.includes(fittedRole(role, targetEngine))) {
+      const eligible = s.roles.filter(id => experts.some(expert => expert.id === id))
+      const nextRole = eligible.find(id => s.roles.includes(fittedRole(id, targetEngine))) ?? eligible[0]
+      if (nextRole) setRole(nextRole)
+      else setMode('team')
+    }
+    setSkillMenu(null)
+    input.current?.focus()
+  }
+
+  const autoSkills = () => {
+    setSkillId(null)
+    setSkillMenu(null)
+    setPrompt(current => /^\/[^\s]*$/.test(current) ? '' : current)
+    input.current?.focus()
+  }
+
+  const skillKeys = (e: KeyboardEvent<HTMLTextAreaElement | HTMLInputElement>) => {
+    if (e.nativeEvent.isComposing) return
+    if (skillMenu) {
+      if (e.key === 'Escape') { e.preventDefault(); setSkillMenu(null); input.current?.focus(); return }
+      if (skillMatches.length && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+        e.preventDefault()
+        const index = (skillIndex + (e.key === 'ArrowDown' ? 1 : -1) + skillMatches.length) % skillMatches.length
+        setSkillMenu({ ...skillMenu, index })
+        document.getElementById(`home-skill-option-${skillMatches[index].id}`)?.scrollIntoView({ block: 'nearest' })
+        return
+      }
+      if ((e.key === 'Enter' && !e.ctrlKey && !e.metaKey) || (e.key === 'Tab' && !e.shiftKey && skillMatches.length > 0)) {
+        e.preventDefault()
+        if (!skillsLoading && !skillsError && skillMatches[skillIndex]) chooseSkill(skillMatches[skillIndex])
+        return
+      }
+    }
+    if (e.currentTarget === input.current && e.key === 'Backspace' && skillId && e.currentTarget.selectionStart === 0 && e.currentTarget.selectionEnd === 0) { setSkillId(null); return }
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); submit() }
+  }
+
+  const manageSkills = () => { setSkillMenu(null); onCapability('skills', 'mine') }
+
+  const submit = (e?: React.FormEvent) => {
+    e?.preventDefault()
+    if (!canSend) return
+    setSkillMenu(null)
+    onStart({ prompt: prompt.trim(), engine: engineId, dimension, mode, role: mode === 'expert' ? role : undefined, skill_ids: skillId ? [skillId] : undefined, team_id: mode === 'team' && teamId ? teamId : undefined })
+  }
+
+  const godot = engines.find((e) => e.id === 'godot')
+  const web = engines.find((e) => e.id === 'web')
+  const status = [
+    { name: 'Godot', ok: !!godot?.available },
+    { name: 'HTML5', ok: !!web?.available },
+    { name: 'Blender', ok: blender },
+  ]
+
+  return (
+    <section className="home">
+      <div className="hero-title">
+        <div className="hero-eyebrow"><span />你的 AI 游戏工作室</div>
+        <h1>让游戏创意，成为现实。</h1>
+        <p>一个想法，一支专家团。一起做出下一个好玩的世界。</p>
+        <Mascot />
+      </div>
+
+      <form ref={composer} className="composer hero-composer" onSubmit={submit}>
+        {skill && (
+          <div className="composer-skill">
+            <span className="skill-tag">
+              <SkillIcon size={14} />
+              <span className="skill-tag-kind">Skill</span>
+              <span className="home-skill-tag-name">{skill.name}</span>
+              <button type="button" disabled={busy} aria-label={`移除技能 ${skill.name}`} onClick={autoSkills}>
+                <X size={12} />
+              </button>
+            </span>
+            <small>{skill.description}</small>
+          </div>
+        )}
+        {starter && <div className="composer-skill"><span className="skill-tag"><starter.icon size={14}/><span className="skill-tag-kind">模板</span>{starter.name}<button type="button" disabled={busy} aria-label={`移除模板 ${starter.name}`} onClick={() => setStarterId(null)}><X size={12}/></button></span><small>{starter.desc}</small></div>}
+        {skillIssue && <div className="home-skill-issue" role="alert"><span>{skillIssue}</span><button type="button" disabled={busy} onClick={autoSkills}>恢复自动匹配</button></div>}
+        <textarea
+          ref={input}
+          aria-label="游戏创意"
+          rows={3}
+          maxLength={8000}
+          value={prompt}
+          disabled={busy}
+          aria-describedby="creation-hint"
+          onChange={(e) => {
+            const value = e.target.value
+            setPrompt(value)
+            const slash = /^\/([^\s]*)$/.exec(value)
+            setSkillMenu(slash ? { query: slash[1], index: 0 } : null)
+          }}
+          onKeyDown={skillKeys}
+          aria-controls={skillMenu ? 'home-skill-options' : undefined}
+          aria-activedescendant={skillMenu && skillMatches.length ? `home-skill-option-${skillMatches[skillIndex].id}` : undefined}
+          placeholder="想做什么样的游戏？例如：像素风横版跳跃游戏，收集星星、躲避障碍物。输入 / 调用 Skill"
+        />
+        <div className="composer-bar">
+          <button type="button" className={'home-skill-trigger' + (skillMenu || skillId ? ' active' : '')} disabled={busy} aria-label="选择 Skill" aria-haspopup="listbox" aria-expanded={!!skillMenu} aria-controls={skillMenu ? 'home-skill-options' : undefined} onClick={() => { setSkillMenu(skillMenu ? null : { query: '', index: 0 }); input.current?.focus() }}><Blocks size={14}/>Skill<ChevronDown size={13}/></button>
+          <label className="chip-select" title="游戏引擎">
+            {(() => {
+              const Icon = engineIcon(engineId)
+              return <Icon size={14} />
+            })()}
+            <select aria-label="游戏引擎" disabled={busy || !engines.length} value={engineId} onChange={(e) => { setEngineId(e.target.value); setTeamId('') }}>
+              {!engines.length && <option value="">正在检测引擎…</option>}
+              {engines.map((e) => (
+                <option key={e.id} value={e.id}>
+                  {engineShort(e.id)}
+                  {e.available ? '' : '（未就绪）'}
+                </option>
+              ))}
+            </select>
+            <ChevronDown size={13} />
+          </label>
+          <label className="chip-select" title="维度">
+            <Layers3 size={14} />
+            <select aria-label="维度" disabled={busy} value={dimension} onChange={(e) => setDimension(e.target.value as Dimension)}>
+              {(['2d', '3d'] as Dimension[]).map((d) => (
+                <option key={d} value={d} disabled={!dims.includes(d)}>
+                  {d.toUpperCase()}
+                </option>
+              ))}
+            </select>
+            <ChevronDown size={13} />
+          </label>
+          <label className="chip-select" title="协作方式">
+            {mode === 'team' ? <Users size={14} /> : <User size={14} />}
+            <select aria-label="协作方式" disabled={busy} value={mode} onChange={(e) => setMode(e.target.value as RunMode)}>
+              <option value="team">专家团协作</option>
+              <option value="expert">单个专家</option>
+            </select>
+            <ChevronDown size={13} />
+          </label>
+          {mode === 'expert' && (
+            <label className="chip-select" title="指定专家">
+              <User size={14} />
+              <select aria-label="指定专家" disabled={busy} value={role} onChange={(e) => setRole(e.target.value)}>
+                {experts.map((r) => (
+                  <option key={r.id} value={r.id}>
+                    {r.name}
+                  </option>
+                ))}
+              </select>
+              <ChevronDown size={13} />
+            </label>
+          )}
+          {mode === 'team' && <TeamSelector engine={engineId} value={teamId} onChange={setTeamId} onInvalid={setTeamIssue} disabled={busy}/>}
+          <span className="composer-spacer" />
+          <ModelSelector compact disabled={busy} onSettings={() => onSettings('llm')} />
+          <button className="send-button" aria-label="开始制作" title="开始制作（Ctrl + Enter）" disabled={!canSend}>
+            {busy ? <LoaderCircle className="spin" size={17} /> : <ArrowUp size={18} />}
+          </button>
+        </div>
+        {skillMenu && <HomeSkillMenu skills={skillMatches} loading={skillsLoading} error={skillsError} selectedId={skillId} busy={busy} onSelect={s => chooseSkill(s)} onRetry={() => void loadSkills()} query={skillMenu.query} index={skillIndex} onQuery={query => setSkillMenu({ query, index: 0 })} onIndex={index => setSkillMenu(current => current ? { ...current, index } : null)} onKeys={skillKeys} onAuto={autoSkills} onManage={manageSkills}/>}
+      </form>
+      <div className="composer-foot" id="creation-hint">
+        {status.map((s) => (
+          <span key={s.name} className={s.ok ? 'online' : ''}>
+            <i />
+            {s.name} {s.ok ? '已就绪' : '未检测到'}
+          </span>
+        ))}
+        {llm && !llm.configured ? (
+          <button type="button" className="foot-warning" onClick={() => onSettings('llm')}>
+            尚未配置大模型接口，去设置
+          </button>
+        ) : engine && !engine.available ? (
+          <span className="foot-warning">{engineShort(engine.id)} 未就绪：可生成工程，但无法构建运行</span>
+        ) : (
+          <span>{skill ? '本次使用所选 Skill' : 'Skill 自动匹配'} · 输入 / 选择 · Ctrl + Enter 发送</span>
+        )}
+      </div>
+
+      <nav className="home-capability-links" aria-label="发现与定制能力">
+        <button type="button" onClick={() => onCapability('experts')}><Users size={21}/><span><strong>专家广场</strong><small>认识专家 · 组建专属团队</small></span><ArrowUpRight/></button>
+        <button type="button" onClick={() => onCapability('skills')}><Blocks size={21}/><span><strong>技能广场</strong><small>发现方法 · 创建自己的 Skill</small></span><ArrowUpRight/></button>
+        <button type="button" onClick={() => onCapability('extensions')}><Puzzle size={21}/><span><strong>扩展中心</strong><small>添加插件 · 连接 MCP 工具</small></span><ArrowUpRight/></button>
+      </nav>
+      <div className="skill-launcher">
+        <div className="recent-heading">
+          <div className="home-launcher-tabs" role="group" aria-label="创作起点"><button type="button" className={launcher === 'skills' ? 'active' : ''} aria-pressed={launcher === 'skills'} onClick={() => setLauncher('skills')}><Blocks size={15}/>从一个 Skill 开始</button><button type="button" className={launcher === 'starters' ? 'active' : ''} aria-pressed={launcher === 'starters'} onClick={() => setLauncher('starters')}><Sparkles size={15}/>灵感模板</button></div>
+          <button type="button" className="home-skills-manage" onClick={manageSkills}><Settings2 size={14}/>管理 Skill<ArrowUpRight size={13}/></button>
+        </div>
+        {launcher === 'skills' ? <HomeSkillCards skills={skills} loading={skillsLoading} error={skillsError} selectedId={skillId} busy={busy} onSelect={s => chooseSkill(s, true)} onRetry={() => void loadSkills()} roles={roles}/> : <><p className="home-starter-hint">选中模板设置引擎与协作方式，空白需求会填入示例。</p><div className="starter-grid">
+          {STARTERS.map((s) => (
+            <button
+              key={s.id}
+              className={'starter-card' + (s.id === starterId ? ' active' : '')}
+              disabled={busy}
+              aria-pressed={s.id === starterId}
+              onClick={() => chooseStarter(s)}
+            >
+              <span className="starter-icon">
+                <s.icon size={18} />
+              </span>
+              <strong>{s.name}</strong>
+              <small>{s.desc}</small>
+              <em>{s.roles}</em>
+              <ArrowUpRight size={14} className="starter-arrow" />
+            </button>
+          ))}
+        </div></>}
+      </div>
+
+      <div className="quick-actions">
+        <button className="quick" onClick={onNewProject}>
+          <span className="quick-icon">
+            <FolderPlus size={19} />
+          </span>
+          新建空项目
+        </button>
+        <button className="quick" onClick={() => onSettings('llm')}>
+          <span className="quick-icon">
+            <Cpu size={19} />
+          </span>
+          模型接口
+        </button>
+        <button className="quick" onClick={() => onSettings('engines')}>
+          <span className="quick-icon">
+            <Wrench size={19} />
+          </span>
+          引擎路径
+        </button>
+        <button className="quick" onClick={onGuide}>
+          <span className="quick-icon">
+            <CircleHelp size={19} />
+          </span>
+          使用指南
+        </button>
+      </div>
+
+      {projects.length > 0 && (
+        <section className="recent" aria-label="最近项目">
+          <div className="recent-heading">
+            <strong>最近项目</strong>
+            <span>·</span>
+            <span>{projects.length} 个项目</span>
+            <button className="text-button recent-all" onClick={onProjects}>查看全部<ArrowUpRight size={14} /></button>
+          </div>
+          <div className="recent-grid">
+            {[...projects].sort((a, b) => b.updated_at.localeCompare(a.updated_at)).slice(0, 8).map((p) => {
+              const Icon = engineIcon(p.engine)
+              return (
+                <button key={p.id} className="recent-card" onClick={() => onOpenProject(p.id)} title={p.description || p.name}>
+                  <div className={'recent-thumb engine-' + p.engine}>
+                    <Icon size={30} strokeWidth={1.3} />
+                    <span>{p.dimension.toUpperCase()}</span>
+                    {p.preview_url && <small>可试玩</small>}
+                  </div>
+                  <strong>{p.name}</strong>
+                  <small>
+                    {engineShort(p.engine)} · 更新于 {fmtRelative(p.updated_at)}
+                  </small>
+                </button>
+              )
+            })}
+          </div>
+        </section>
+      )}
+    </section>
+  )
+}

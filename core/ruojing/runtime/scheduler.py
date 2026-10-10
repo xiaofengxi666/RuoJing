@@ -1,0 +1,92 @@
+"""Dependency-aware concurrent task execution: every task whose dependencies completed starts at once,
+bounded by a global limit; tasks downstream of a failure are skipped instead of guessing."""
+import asyncio
+from typing import Awaitable, Callable
+
+TERMINAL = {"completed", "incomplete", "failed", "cancelled", "skipped"}
+
+
+class PlanError(ValueError):
+    pass
+
+
+def check_graph(tasks: list[dict]) -> None:
+    ids = [t["id"] for t in tasks]
+    if len(set(ids)) != len(ids):
+        raise PlanError("任务 id 重复")
+    known = set(ids)
+    for task in tasks:
+        missing = [d for d in task.get("depends_on", []) if d not in known]
+        if missing:
+            raise PlanError(f"任务 {task['id']} 依赖了不存在的任务：{', '.join(missing)}")
+    state: dict[str, int] = {}
+    graph = {t["id"]: t.get("depends_on", []) for t in tasks}
+
+    def visit(node: str, trail: list[str]):
+        if state.get(node) == 1:
+            raise PlanError("任务依赖存在环：" + " → ".join(trail + [node]))
+        if state.get(node) == 2:
+            return
+        state[node] = 1
+        for dep in graph[node]:
+            visit(dep, trail + [node])
+        state[node] = 2
+
+    for node in graph:
+        visit(node, [])
+
+
+async def execute(tasks: list[dict], worker: Callable[[dict], Awaitable[None]], *, limit: int,
+                  on_change: Callable[[dict], None] = lambda task: None) -> None:
+    """Run `worker(task)` for each task; only completed dependencies unlock downstream work."""
+    check_graph(tasks)
+    by_id = {t["id"]: t for t in tasks}
+    running: dict[asyncio.Task, dict] = {}
+    try:
+        while True:
+            skipped = False
+            for task in tasks:
+                if task["status"] != "pending":
+                    continue
+                deps = [by_id[d] for d in task.get("depends_on", [])]
+                if any(d["status"] in TERMINAL - {"completed"} for d in deps):
+                    task["status"] = "skipped"
+                    task["error"] = "上游任务未成功：" + ", ".join(d["id"] for d in deps if d["status"] != "completed")
+                    on_change(task)
+                    skipped = True
+                elif all(d["status"] == "completed" for d in deps) and len(running) < max(1, limit):
+                    task["status"] = "running"
+                    on_change(task)
+                    running[asyncio.create_task(worker(task), name=task["id"])] = task
+            if not running:
+                if all(t["status"] in TERMINAL for t in tasks):
+                    return
+                if skipped:
+                    # Plans need not be topologically sorted; propagate skips to a fixed point.
+                    continue
+                # Pending tasks remain only when limit blocks them, which cannot happen with nothing running.
+                raise PlanError("调度停滞：存在无法满足的依赖")
+            done, _ = await asyncio.wait(running, return_when=asyncio.FIRST_COMPLETED)
+            for future in done:
+                task = running.pop(future)
+                if future.cancelled():
+                    task["status"] = "cancelled"
+                    on_change(task)
+                elif future.exception() is not None:
+                    task["status"] = "failed"
+                    task["error"] = f"{type(future.exception()).__name__}: {future.exception()}"
+                    on_change(task)
+                elif task["status"] not in TERMINAL:
+                    task["status"] = "incomplete"
+                    task["error"] = "执行器已结束，但未提交明确的完成状态"
+                    task["termination_reason"] = "missing_outcome"
+                    on_change(task)
+    except asyncio.CancelledError:
+        for future, task in running.items():
+            future.cancel()
+        await asyncio.gather(*running, return_exceptions=True)
+        for task in tasks:
+            if task["status"] in {"pending", "running"}:
+                task["status"] = "cancelled"
+                on_change(task)
+        raise

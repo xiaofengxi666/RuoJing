@@ -1,0 +1,91 @@
+import { useState } from 'react'
+import { AlertCircle, ArrowUpRight, FolderOpen, LoaderCircle, Plus, RefreshCw, Search, Sparkles, X } from 'lucide-react'
+import type { Project } from '../types'
+import { engineIcon, fmtRelative, projectKind } from '../ui'
+import './projects.css'
+
+type Props = {
+  projects: Project[]
+  loaded: boolean
+  loadError: string | null
+  onOpen: (pid: string) => void
+  onNew: () => void
+  onCreate: () => void
+  onRetry: () => void
+}
+
+export default function ProjectsPage({ projects, loaded, loadError, onOpen, onNew, onCreate, onRetry }: Props) {
+  const [query, setQuery] = useState('')
+  const search = query.trim().toLowerCase()
+  const matching = projects
+    .filter(project => `${project.name} ${project.description} ${projectKind(project)}`.toLowerCase().includes(search))
+    .sort((a, b) => b.updated_at.localeCompare(a.updated_at))
+
+  return (
+    <section className="projects-page" aria-labelledby="projects-title">
+      <header className="projects-header">
+        <div>
+          <div className="projects-eyebrow"><FolderOpen size={15} />若境 · 项目空间</div>
+          <h1 id="projects-title">我的项目</h1>
+          <p>所有游戏项目都在这里，随时回来继续制作。</p>
+        </div>
+        <button className="primary" onClick={onNew}><Plus size={16} />新建项目</button>
+      </header>
+
+      <div className="projects-toolbar">
+        <label className="projects-search">
+          <Search size={16} />
+          <input aria-label="搜索全部项目" placeholder="搜索名称、描述或引擎…" value={query} onChange={event => setQuery(event.target.value)} />
+          {query && <button className="icon-button tiny" aria-label="清除项目搜索" onClick={() => setQuery('')}><X size={14} /></button>}
+        </label>
+        {loaded && !loadError && <span role="status">{search ? `${matching.length} / ${projects.length}` : projects.length} 个项目 · 最近更新优先</span>}
+      </div>
+
+      {loadError ? (
+        <div className="projects-state" role="alert">
+          <AlertCircle size={32} />
+          <h2>暂时无法读取项目</h2>
+          <p>{loadError}</p>
+          <button className="secondary" onClick={onRetry}><RefreshCw size={15} />重新加载</button>
+        </div>
+      ) : !loaded ? (
+        <div className="projects-state" role="status"><LoaderCircle size={28} className="spin" /><p>正在读取项目…</p></div>
+      ) : projects.length === 0 ? (
+        <div className="projects-state">
+          <FolderOpen size={36} strokeWidth={1.4} />
+          <h2>第一个游戏，从一个想法开始</h2>
+          <p>去创作页描述你的灵感，或新建一个空项目。创建后，它会出现在这里。</p>
+          <button className="primary" onClick={onCreate}><Sparkles size={16} />去创作</button>
+        </div>
+      ) : matching.length === 0 ? (
+        <div className="projects-state">
+          <Search size={32} />
+          <h2>没有找到相关项目</h2>
+          <p>试试其他关键词，或清除搜索查看全部项目。</p>
+          <button className="secondary" onClick={() => setQuery('')}>清除搜索</button>
+        </div>
+      ) : (
+        <div className="projects-grid">
+          {matching.map(project => {
+            const Icon = engineIcon(project.engine)
+            return (
+              <button className="project-card" key={project.id} onClick={() => onOpen(project.id)} aria-label={`打开项目：${project.name}`}>
+                <div className="project-card-top">
+                  <span className="project-card-icon"><Icon size={23} strokeWidth={1.5} /></span>
+                  <span className="project-card-kind">{projectKind(project)}</span>
+                  {project.preview_url && <span className="project-card-preview">可试玩</span>}
+                </div>
+                <h2>{project.name}</h2>
+                <p>{project.description || '还没有项目描述，打开项目开始制作。'}</p>
+                <div className="project-card-footer">
+                  <span>更新于 {fmtRelative(project.updated_at)}</span>
+                  <span>打开项目<ArrowUpRight size={14} /></span>
+                </div>
+              </button>
+            )
+          })}
+        </div>
+      )}
+    </section>
+  )
+}

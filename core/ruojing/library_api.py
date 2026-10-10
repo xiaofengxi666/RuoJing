@@ -1,0 +1,173 @@
+"""HTTP endpoints for the local context library."""
+import asyncio
+import copy
+import time
+
+from fastapi import APIRouter, HTTPException, Query, Request
+from pydantic import BaseModel, ConfigDict, Field
+
+from .config import DEFAULTS, SECRET_KEYS
+from .library import KnowledgeInput, LibraryConflict, SkillInput
+from .llm import OpenAICompatible
+
+router = APIRouter(prefix="/api")
+
+
+def library(request):
+    return request.app.state.services.library
+
+
+def mutate(action):
+    try:
+        return action()
+    except KeyError:
+        raise HTTPException(404, "内容不存在或为只读内置 Skill") from None
+    except LibraryConflict as error:
+        raise HTTPException(409, str(error)) from None
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from None
+
+
+@router.get("/skills")
+async def skills(request: Request):
+    return library(request).skills()
+
+
+@router.post("/skills", status_code=201)
+async def create_skill(request: Request, body: SkillInput):
+    return mutate(lambda: library(request).save("skills", body))
+
+
+@router.put("/skills/{item_id}")
+async def update_skill(request: Request, item_id: str, body: SkillInput):
+    return mutate(lambda: library(request).save("skills", body, item_id))
+
+
+class SkillToggle(BaseModel):
+    enabled: bool
+
+
+@router.patch("/skills/{item_id}")
+async def toggle_skill(request: Request, item_id: str, body: SkillToggle):
+    return mutate(lambda: library(request).toggle_skill(item_id, body.enabled))
+
+
+@router.delete("/skills/{item_id}")
+async def delete_skill(request: Request, item_id: str, version: int = Query(ge=1)):
+    mutate(lambda: library(request).delete("skills", item_id, version))
+    return {"ok": True}
+
+
+@router.get("/knowledge")
+async def knowledge(request: Request):
+    return library(request).knowledge()
+
+
+def check_project(request, body):
+    if body.project_id:
+        try:
+            request.app.state.services.storage.get_project(body.project_id)
+        except KeyError:
+            raise HTTPException(422, "所选项目不存在，请重新选择适用范围") from None
+
+
+@router.post("/knowledge", status_code=201)
+async def create_knowledge(request: Request, body: KnowledgeInput):
+    check_project(request, body)
+    return mutate(lambda: library(request).save("knowledge", body))
+
+
+@router.put("/knowledge/{item_id}")
+async def update_knowledge(request: Request, item_id: str, body: KnowledgeInput):
+    check_project(request, body)
+    return mutate(lambda: library(request).save("knowledge", body, item_id))
+
+
+@router.delete("/knowledge/{item_id}")
+async def delete_knowledge(request: Request, item_id: str, version: int = Query(ge=1)):
+    mutate(lambda: library(request).delete("knowledge", item_id, version))
+    return {"ok": True}
+
+
+class KnowledgeRestore(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    version: int = Field(ge=1)
+    expected_version: int = Field(ge=1)
+
+
+@router.post("/knowledge/{item_id}/restore")
+async def restore_knowledge(request: Request, item_id: str, body: KnowledgeRestore):
+    historical = mutate(lambda: library(request).knowledge_version(item_id, body.version))
+    check_project(request, KnowledgeInput(**{key: historical[key] for key in KnowledgeInput.model_fields
+                                            if key in historical}))
+    return mutate(lambda: library(request).restore_knowledge(item_id, body.version, body.expected_version))
+
+
+class ContextPreview(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    project_id: str | None = Field(default=None, min_length=1, max_length=100)
+    prompt: str = Field(min_length=1, max_length=12000)
+
+
+@router.post("/context/preview")
+async def preview_context(request: Request, body: ContextPreview):
+    services = request.app.state.services
+    if body.project_id:
+        try:
+            project = services.storage.get_project(body.project_id)
+        except KeyError:
+            raise HTTPException(404, "项目不存在") from None
+    else:
+        # Empty id cannot match a saved project scope. Skills use the creation default.
+        project = {"id": "", "engine": services.settings.get("creation.engine", "web")}
+    return services.library.snapshot(project, body.prompt, services.settings)
+
+
+@router.get("/settings/defaults")
+async def default_settings():
+    return copy.deepcopy(DEFAULTS)
+
+
+@router.get("/settings/export")
+async def export_settings(request: Request):
+    def omit_secrets(value):
+        if isinstance(value, dict):
+            return {key: omit_secrets(item) for key, item in value.items() if key not in SECRET_KEYS}
+        if isinstance(value, list):
+            return [omit_secrets(item) for item in value]
+        return value
+    # Omitted keys also ensure that importing this patch preserves saved credentials.
+    return omit_secrets(request.app.state.services.settings.masked())
+
+
+class ModelTest(BaseModel):
+    base_url: str = Field(max_length=1000)
+    api_key: str = Field(max_length=2000)
+    model: str = Field(min_length=1, max_length=200)
+
+
+@router.post("/settings/model/test")
+async def test_model(request: Request, body: ModelTest):
+    from urllib.parse import urlparse
+    parsed = urlparse(body.base_url)
+    if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+        raise HTTPException(422, "请填写完整的 HTTP 服务地址")
+    cfg = body.model_dump()
+    if cfg["api_key"] == "***":
+        settings = request.app.state.services.settings
+        if body.base_url.rstrip("/") != settings.get("llm.base_url", "").rstrip("/"):
+            raise HTTPException(422, "服务地址已变化，请重新填写该服务的 API Key 后再测试")
+        cfg["api_key"] = settings.get("llm.api_key", "")
+    cfg.update(temperature=0, max_tokens=32)
+    started = time.perf_counter()
+    try:
+        model = OpenAICompatible(lambda: cfg, retries=0, timeout=20)
+        response = await asyncio.wait_for(model.chat([{"role": "user", "content": "Reply with OK."}]), timeout=25)
+        if not response.content.strip():
+            raise HTTPException(400, "连接成功，但模型未返回文本；请检查模型是否支持 Chat Completions 流式输出")
+    except HTTPException:
+        raise
+    except Exception:
+        # Provider errors may echo credentials or request bodies: do not send them to the UI.
+        raise HTTPException(400, "连接测试失败，请检查服务地址、API Key、模型名称和网络（超时上限 25 秒）") from None
+    return {"ok": True, "latency_ms": round((time.perf_counter() - started) * 1000), "model": body.model}

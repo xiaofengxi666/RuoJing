@@ -1,0 +1,84 @@
+import type { Settings, SettingsPatch } from '../../types'
+
+export const SETTING_LABELS: Record<keyof Settings, string> = {
+  creation: '创作偏好', appearance: '外观', llm: '大语言模型', image: '图片生成', model3d: '3D 生成', engines: '引擎与工具', agent: 'Agent 运行', concurrency: '并发控制', memory: '长期记忆',
+}
+
+function object(value: unknown): value is Record<string, unknown> { return !!value && typeof value === 'object' && !Array.isArray(value) }
+
+export function changedSettings(original: Settings, next: Settings): SettingsPatch {
+  function diff(before: Record<string, unknown>, after: Record<string, unknown>): Record<string, unknown> {
+    return Object.fromEntries(Object.entries(after).filter(([key, value]) => JSON.stringify(before[key]) !== JSON.stringify(value)).map(([key, value]) => {
+      const previous = before[key]
+      return [key, object(previous) && object(value) ? diff(previous, value) : value]
+    }))
+  }
+  return diff(original as unknown as Record<string, unknown>, next as unknown as Record<string, unknown>) as SettingsPatch
+}
+
+export function withoutSecrets(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(withoutSecrets)
+  if (!object(value)) return value
+  return Object.fromEntries(Object.entries(value).filter(([key]) => key !== 'api_key').map(([key, item]) => [key, withoutSecrets(item)]))
+}
+
+export function makeSettingsBackup(settings: Settings) {
+  return { format: 'ruojing-settings', version: 1, exported_at: new Date().toISOString(), settings: withoutSecrets(settings) }
+}
+
+const enums: Record<string, string[]> = {
+  'creation.engine': ['web', 'godot', 'cocos', 'unity', 'unreal'], 'creation.dimension': ['2d', '3d'], 'creation.mode': ['team', 'expert'],
+  'appearance.theme': ['light', 'dark', 'system'], 'image.default': ['dashscope', 'openai', 'comfyui'], 'model3d.default': ['parametric', 'tripo', 'meshy', 'hunyuan3d_local'],
+}
+
+export function readSettingsBackup(text: string, current: Settings): { next: Settings; sections: (keyof Settings)[] } {
+  let input: unknown
+  try { input = JSON.parse(text.replace(/^\uFEFF/, '')) } catch { throw new Error('无法读取 JSON，请选择若境导出的设置备份。') }
+  if (!object(input)) throw new Error('设置备份必须是 JSON 对象。')
+  if ('format' in input && (input.format !== 'ruojing-settings' || input.version !== 1)) throw new Error('不支持此备份格式或版本。')
+  const patch = 'settings' in input ? input.settings : input
+  if (!object(patch) || !Object.keys(patch).length) throw new Error('备份中没有可导入的设置。')
+  function merge(base: Record<string, unknown>, changes: Record<string, unknown>, path = ''): Record<string, unknown> {
+    const result = structuredClone(base)
+    for (const [key, value] of Object.entries(changes)) {
+      const name = path ? `${path}.${key}` : key
+      if (key === 'api_key') continue
+      if (!Object.hasOwn(base, key) || ['__proto__', 'constructor', 'prototype'].includes(key)) throw new Error(`未知设置：${name}`)
+      const original = base[key]
+      if (object(original)) {
+        if (!object(value)) throw new Error(`${name} 必须为对象。`)
+        result[key] = merge(original, value, name)
+      } else if (Array.isArray(original)) {
+        if (name !== 'memory.items' || !Array.isArray(value) || value.length > 50) throw new Error('记忆必须为列表，且不超过 50 条。')
+        const ids = new Set<string>(), texts = new Set<string>()
+        result[key] = value.map(item => {
+          if (!object(item) || typeof item.id !== 'string' || !item.id.trim() || item.id.length > 80 || typeof item.text !== 'string' || !item.text.trim() || item.text.trim().length > 500 || typeof item.enabled !== 'boolean') throw new Error('记忆格式无效：每条需要 id、text 与 enabled，内容为 1–500 字。')
+          const normalized = item.text.trim().toLocaleLowerCase()
+          if (ids.has(item.id) || texts.has(normalized)) throw new Error('备份中包含重复的记忆。')
+          ids.add(item.id); texts.add(normalized)
+          return { id: item.id, text: item.text.trim(), enabled: item.enabled }
+        })
+      } else {
+        if (typeof value !== typeof original) throw new Error(`${name} 的数据类型不正确。`)
+        if (typeof value === 'number') {
+          const range = name === 'llm.temperature' ? [0, 2] : name === 'llm.max_tokens' ? [256, 131072] : name === 'agent.max_steps' ? [1, 100] : name === 'agent.max_fix_rounds' ? [0, 5] : [1, 16]
+          if (!Number.isFinite(value) || value < range[0] || value > range[1] || (name !== 'llm.temperature' && !Number.isInteger(value))) throw new Error(`${name} 必须在 ${range[0]}–${range[1]} 之间。`)
+        }
+        if (typeof value === 'string') {
+          if (enums[name] && !enums[name].includes(value)) throw new Error(`${name} 的选项无效。`)
+          if (name === 'llm.model' && !value.trim()) throw new Error('主模型名称不能为空。')
+          if (key === 'base_url' && value) {
+            try { const url = new URL(value); if (!['http:', 'https:'].includes(url.protocol)) throw new Error() } catch { throw new Error(`${name} 必须为完整的 HTTP 或 HTTPS 地址。`) }
+          }
+        }
+        result[key] = value
+      }
+    }
+    // A key saved for one provider must never be sent to an imported different endpoint.
+    if (Object.hasOwn(changes, 'base_url') && result.base_url !== base.base_url && Object.hasOwn(base, 'api_key')) result.api_key = ''
+    return result
+  }
+  const next = merge(current as unknown as Record<string, unknown>, patch) as unknown as Settings
+  const sections = (Object.keys(patch) as (keyof Settings)[]).filter(key => JSON.stringify(next[key]) !== JSON.stringify(current[key]))
+  return { next, sections }
+}

@@ -1,0 +1,405 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { AlertCircle, CheckCircle2, ChevronRight, PanelLeft, X } from 'lucide-react'
+import { api, errMsg } from './api'
+import { MetaContext, type LlmInfo, type Meta } from './meta'
+import type { Engine, Project, Providers, Role, Settings, TeamProfile } from './types'
+import { TAB_LABEL, ToastContext, nameFromPrompt, type Tab } from './ui'
+import Rail from './components/Rail'
+import Sidebar from './components/Sidebar'
+import ProjectView from './components/ProjectView'
+import ProjectsPage from './components/ProjectsPage'
+import SettingsPage, { type SettingsTab } from './components/SettingsPage'
+import GuidePage from './components/GuidePage'
+import NewProjectDialog from './components/NewProjectDialog'
+import HomePage, { type CreationRequest } from './components/HomePage'
+import StoragePage from './components/StoragePage'
+import CommunityPage from './components/CommunityPage'
+import ModelSelector from './components/ModelSelector'
+import CapabilityPage, { type CapabilityKind, type CapabilitySection } from './components/CapabilityPage'
+
+export type View =
+  | { kind: 'home'; team?: TeamProfile }
+  | { kind: 'projects' }
+  | { kind: CapabilityKind; section?: CapabilitySection }
+  | { kind: 'project'; tab: Tab }
+  | { kind: 'settings'; tab?: SettingsTab }
+  | { kind: 'guide' }
+  | { kind: 'storage' }
+  | { kind: 'community' }
+
+const LAST_PROJECT_KEY = 'ruojing.lastProject'
+const TAB_KEY = 'ruojing.tab'
+const VIEW_KEY = 'ruojing.view'
+const SIDEBAR_KEY = 'ruojing.sidebarCollapsed'
+
+const storedTab = (): Tab => {
+  const t = localStorage.getItem(TAB_KEY)
+  return t === 'assets' || t === 'workspace' || t === 'play' ? t : 'team'
+}
+
+const storedView = (): View => {
+  const kind = localStorage.getItem(VIEW_KEY)
+  if (kind === 'project') {
+    return localStorage.getItem(LAST_PROJECT_KEY) ? { kind, tab: storedTab() } : { kind: 'projects' }
+  }
+  if (kind === 'projects' || kind === 'settings' || kind === 'guide' || kind === 'storage' || kind === 'community' || kind === 'experts' || kind === 'skills' || kind === 'extensions') {
+    return { kind }
+  }
+  // Remembering a project alone must not bypass the creation home page.
+  return { kind: 'home' }
+}
+
+export default function App() {
+  const [projects, setProjects] = useState<Project[]>([])
+  const [loaded, setLoaded] = useState(false)
+  const [loadError, setLoadError] = useState<string | null>(null)
+  const [selectedPid, setSelectedPid] = useState<string | null>(() => localStorage.getItem(LAST_PROJECT_KEY))
+  const [view, setView] = useState<View>(storedView)
+  const [collapsed, setCollapsed] = useState(() => localStorage.getItem(SIDEBAR_KEY) === '1')
+  const [compact, setCompact] = useState(() => window.matchMedia('(max-width: 1100px)').matches)
+  const [mobileNavOpen, setMobileNavOpen] = useState(false)
+  const sidebarVisible = compact ? mobileNavOpen : !collapsed
+  const [showNew, setShowNew] = useState(false)
+  const [creating, setCreating] = useState(false)
+  const [error, setError] = useState('')
+  const [toast, setToast] = useState('')
+  const toastTimer = useRef<number | undefined>(undefined)
+
+  useEffect(() => {
+    const media = window.matchMedia('(max-width: 1100px)')
+    const update = () => { setCompact(media.matches); setMobileNavOpen(false) }
+    media.addEventListener('change', update)
+    return () => media.removeEventListener('change', update)
+  }, [])
+
+  useEffect(() => { setMobileNavOpen(false) }, [view, selectedPid])
+
+  useEffect(() => {
+    if (!compact || !mobileNavOpen) return
+    const previous = document.activeElement as HTMLElement | null
+    const sidebar = document.getElementById('workspace-sidebar')
+    const focusable = () => Array.from(sidebar?.querySelectorAll<HTMLElement>('button:not(:disabled), input') ?? [])
+    focusable()[0]?.focus()
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMobileNavOpen(false)
+      if (e.key !== 'Tab') return
+      const items = focusable()
+      const first = items[0], last = items.at(-1)
+      if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last?.focus() }
+      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first?.focus() }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => { window.removeEventListener('keydown', onKey); previous?.focus() }
+  }, [compact, mobileNavOpen])
+
+  const [roles, setRoles] = useState<Role[]>([])
+  const [engines, setEngines] = useState<Engine[]>([])
+  const [providers, setProviders] = useState<Providers>({ image: [], model3d: [] })
+  const [llm, setLlm] = useState<LlmInfo>(null)
+  const [settings, setSettings] = useState<Settings | null>(null)
+  const [changingModel, setChangingModel] = useState(false)
+  const modelSavePending = useRef(false)
+
+  const applySettings = useCallback((s: Settings) => {
+    setSettings(s)
+    let local = false
+    try { local = ['localhost', '127.0.0.1', '[::1]'].includes(new URL(s.llm.base_url).hostname) } catch { /* invalid URL */ }
+    setLlm({ model: s.llm.model, configured: !!s.llm.base_url && (!!s.llm.api_key || local) })
+  }, [])
+
+  const reloadMeta = useCallback(() => {
+    api.roles().then(setRoles).catch(() => {})
+    api.engines().then(setEngines).catch(() => {})
+    api.providers().then(setProviders).catch(() => {})
+    api
+      .getSettings()
+      .then(applySettings)
+      .catch(() => {})
+  }, [applySettings])
+
+  useEffect(() => {
+    if (!settings) return
+    const media = window.matchMedia('(prefers-color-scheme: dark)')
+    const apply = () => {
+      document.documentElement.dataset.theme = settings.appearance.theme === 'system' ? (media.matches ? 'dark' : 'light') : settings.appearance.theme
+      document.documentElement.dataset.reduceMotion = String(settings.appearance.reduce_motion)
+    }
+    apply(); media.addEventListener('change', apply)
+    return () => media.removeEventListener('change', apply)
+  }, [settings])
+
+  const reloadProjects = useCallback(async () => {
+    try {
+      setProjects(await api.projects())
+      setLoadError(null)
+    } catch (e) {
+      setLoadError(errMsg(e))
+    } finally {
+      setLoaded(true)
+    }
+  }, [])
+
+  useEffect(() => {
+    reloadMeta()
+    reloadProjects()
+  }, [reloadMeta, reloadProjects])
+
+  const project = projects.find((p) => p.id === selectedPid) ?? null
+
+  // A remembered project that no longer exists falls back to the project list.
+  useEffect(() => {
+    if (!loaded || loadError || !selectedPid || project) return
+    setSelectedPid(null)
+    localStorage.removeItem(LAST_PROJECT_KEY)
+    setView((v) => (v.kind === 'project' ? { kind: 'projects' } : v))
+  }, [loaded, loadError, selectedPid, project])
+
+  useEffect(() => {
+    localStorage.setItem(VIEW_KEY, view.kind)
+    if (view.kind === 'project') localStorage.setItem(TAB_KEY, view.tab)
+  }, [view])
+
+  const notify = useCallback((text: string) => {
+    setToast(text)
+    window.clearTimeout(toastTimer.current)
+    toastTimer.current = window.setTimeout(() => setToast(''), 3200)
+  }, [])
+
+  const changeModel = useCallback(async (model: string) => {
+    if (!settings || model === settings.llm.model) return
+    if (modelSavePending.current) throw new Error('模型正在切换，请稍后重试')
+    modelSavePending.current = true
+    setChangingModel(true)
+    setError('')
+    try {
+      const saved = await api.putSettings({ llm: { model } })
+      applySettings(saved)
+      notify(`已切换到 ${saved.llm.model}`)
+    } catch (e) {
+      throw new Error('切换模型失败：' + errMsg(e))
+    } finally {
+      modelSavePending.current = false
+      setChangingModel(false)
+    }
+  }, [settings, applySettings, notify])
+
+  const toggleSidebar = (v: boolean) => {
+    setCollapsed(v)
+    localStorage.setItem(SIDEBAR_KEY, v ? '1' : '0')
+  }
+
+  const openProject = (pid: string, tab?: Tab) => {
+    setSelectedPid(pid)
+    localStorage.setItem(LAST_PROJECT_KEY, pid)
+    setView((v) => ({ kind: 'project', tab: tab ?? (v.kind === 'project' ? v.tab : 'team') }))
+  }
+
+  const updateProject = useCallback((p: Project) => {
+    setProjects((ps) => ps.map((x) => (x.id === p.id ? p : x)))
+  }, [])
+
+  /** Home composer: create a project for the idea and hand the idea to the team right away. */
+  const startCreation = async (req: CreationRequest) => {
+    setCreating(true)
+    setError('')
+    try {
+      const p = await api.createProject({
+        name: nameFromPrompt(req.prompt),
+        engine: req.engine,
+        dimension: req.dimension,
+        description: req.prompt,
+      })
+      setProjects((ps) => [p, ...ps.filter((x) => x.id !== p.id)])
+      try {
+        await api.createRun(p.id, { prompt: req.prompt, mode: req.mode, role: req.role, skill_ids: req.skill_ids, team_id: req.team_id })
+        notify(req.mode === 'team' ? '项目已创建，制作人开始拆解需求' : '项目已创建，专家已接手任务')
+      } catch (e) {
+        setError('项目已创建，但专家团启动失败：' + errMsg(e))
+      }
+      openProject(p.id, 'team')
+    } catch (e) {
+      setError('创建项目失败：' + errMsg(e))
+    } finally {
+      setCreating(false)
+    }
+  }
+
+  const blender = providers.model3d.some((p) => p.id === 'parametric' && p.configured)
+  const meta = useMemo<Meta>(
+    () => ({ roles, engines, providers, llm, settings, changingModel, changeModel, blender, reloadMeta }),
+    [roles, engines, providers, llm, settings, changingModel, changeModel, blender, reloadMeta],
+  )
+
+  const crumbs = () => {
+    if (view.kind === 'home') return null
+    if (view.kind === 'project' && project) {
+      return (
+        <>
+          <button onClick={() => setView({ kind: 'projects' })}>我的项目</button>
+          <ChevronRight size={12} />
+          <button onClick={() => openProject(project.id, 'team')}>{project.name}</button>
+          <ChevronRight size={12} />
+          <span>{TAB_LABEL[view.tab]}</span>
+        </>
+      )
+    }
+    if (view.kind === 'projects' || view.kind === 'project') {
+      return (
+        <>
+          <button onClick={() => setView({ kind: 'home' })}>创作首页</button>
+          <ChevronRight size={12} />
+          <span>我的项目</span>
+        </>
+      )
+    }
+    return (
+      <>
+        <button onClick={() => setView({ kind: 'home' })}>创作首页</button>
+        <ChevronRight size={12} />
+        <span>{view.kind === 'settings' ? '设置' : view.kind === 'experts' ? '专家中心' : view.kind === 'skills' ? '技能中心' : view.kind === 'extensions' ? '扩展中心' : view.kind === 'storage' ? '存储管理' : view.kind === 'community' ? '社区' : '使用指南'}</span>
+      </>
+    )
+  }
+
+  return (
+    <MetaContext.Provider value={meta}>
+      <ToastContext.Provider value={notify}>
+        <div className={'app-shell' + (!sidebarVisible ? ' sidebar-collapsed' : '') + (compact && mobileNavOpen ? ' sidebar-open' : '')}>
+          <Rail
+            view={view}
+            onHome={() => setView({ kind: 'home' })}
+            onProjects={() => setView({ kind: 'projects' })}
+            onSettings={() => setView({ kind: 'settings' })}
+            onGuide={() => setView({ kind: 'guide' })}
+            onStorage={() => setView({ kind: 'storage' })}
+            onCommunity={() => setView({ kind: 'community' })}
+            onCapability={kind => setView({ kind })}
+          />
+          {compact && mobileNavOpen && <button className="sidebar-backdrop" tabIndex={-1} aria-label="关闭项目导航" onClick={() => setMobileNavOpen(false)} />}
+          <Sidebar
+            modal={compact && mobileNavOpen}
+            projects={projects}
+            loaded={loaded}
+            selected={view.kind === 'project' ? project : null}
+            loadError={loadError}
+            onOpen={openProject}
+            onProjects={() => setView({ kind: 'projects' })}
+            onNew={() => { setMobileNavOpen(false); setShowNew(true) }}
+            onCollapse={() => compact ? setMobileNavOpen(false) : toggleSidebar(true)}
+            onRetry={() => {
+              reloadMeta()
+              reloadProjects()
+            }}
+          />
+          <main className={'main-workspace' + (view.kind === 'home' ? ' is-home' : '')}>
+            <div className="main-top">
+              <div className="main-top-left">
+                {(!sidebarVisible || compact) && (
+                  <button className="icon-button sidebar-toggle" aria-label={sidebarVisible ? '收起侧栏' : '展开侧栏'} title={sidebarVisible ? '收起侧栏' : '展开侧栏'} aria-controls="workspace-sidebar" aria-expanded={sidebarVisible} onClick={() => compact ? setMobileNavOpen(open => !open) : toggleSidebar(false)}>
+                    <PanelLeft size={18} />
+                  </button>
+                )}
+                {view.kind === 'home' && <span className="workspace-location">创作空间 <span>/</span> 灵感首页</span>}
+                <div className="breadcrumb">{crumbs()}</div>
+              </div>
+              <div className="top-pills">
+                <button
+                  className={'pill' + (view.kind === 'guide' ? ' active' : '')}
+                  onClick={() => setView({ kind: 'guide' })}
+                >
+                  使用指南
+                </button>
+                {view.kind !== 'settings' && <ModelSelector key={view.kind} disabled={creating} onSettings={() => setView({ kind: 'settings', tab: 'llm' })} />}
+              </div>
+            </div>
+
+            {error && (
+              <div className="error-banner" role="alert">
+                <AlertCircle size={16} />
+                <span>{error}</span>
+                <button className="icon-button" aria-label="关闭错误提示" onClick={() => setError('')}>
+                  <X size={16} />
+                </button>
+              </div>
+            )}
+
+            {view.kind === 'settings' ? (
+              <SettingsPage key={view.tab ?? 'default'} initialTab={view.tab} onSaved={reloadMeta} />
+            ) : view.kind === 'guide' ? (
+              <GuidePage onStart={() => setView({ kind: 'home' })} onSettings={(tab) => setView({ kind: 'settings', tab })} />
+            ) : view.kind === 'storage' ? (
+              <StoragePage />
+            ) : view.kind === 'community' ? (
+              <CommunityPage projects={projects} />
+            ) : view.kind === 'experts' || view.kind === 'skills' || view.kind === 'extensions' ? (
+              <CapabilityPage key={`${view.kind}-${view.section ?? 'square'}`} kind={view.kind} initialSection={view.section} onUseTeam={team => setView({ kind: 'home', team })}/>
+            ) : view.kind === 'project' && project ? (
+              <ProjectView
+                key={project.id}
+                project={project}
+                tab={view.tab}
+                onTab={(tab) => setView({ kind: 'project', tab })}
+                onProjectUpdated={updateProject}
+                onError={setError}
+                onDeleted={async () => {
+                  localStorage.removeItem(LAST_PROJECT_KEY)
+                  setSelectedPid(null)
+                  setView({ kind: 'projects' })
+                  notify('项目已删除')
+                  await reloadProjects()
+                }}
+              />
+            ) : view.kind === 'project' && !loaded ? (
+              <div className="page-loading muted">正在读取项目…</div>
+            ) : view.kind === 'projects' || view.kind === 'project' ? (
+              <ProjectsPage
+                projects={projects}
+                loaded={loaded}
+                loadError={loadError}
+                onOpen={(pid) => openProject(pid, 'team')}
+                onNew={() => setShowNew(true)}
+                onCreate={() => setView({ kind: 'home' })}
+                onRetry={reloadProjects}
+              />
+            ) : (
+              <HomePage
+                initialTeam={view.kind === 'home' ? view.team : undefined}
+                projects={projects}
+                busy={creating || changingModel}
+                onStart={startCreation}
+                onOpenProject={(pid) => openProject(pid, 'team')}
+                onProjects={() => setView({ kind: 'projects' })}
+                onNewProject={() => setShowNew(true)}
+                onSettings={(tab) => setView({ kind: 'settings', tab })}
+                onGuide={() => setView({ kind: 'guide' })}
+                onCapability={(kind, section) => setView({ kind, section })}
+              />
+            )}
+
+            <footer className="workspace-footer">内容由 AI 生成，仅供参考 · 若境 RUOJING 让游戏创意，成为现实</footer>
+          </main>
+        </div>
+
+        {showNew && (
+          <NewProjectDialog
+            onClose={() => setShowNew(false)}
+            onCreated={(p) => {
+              setShowNew(false)
+              setProjects((ps) => [p, ...ps.filter((x) => x.id !== p.id)])
+              openProject(p.id, 'team')
+              notify(`已创建项目「${p.name}」`)
+            }}
+          />
+        )}
+
+        {toast && (
+          <div className="toast" role="status">
+            <CheckCircle2 size={16} />
+            {toast}
+          </div>
+        )}
+      </ToastContext.Provider>
+    </MetaContext.Provider>
+  )
+}
+

@@ -1,0 +1,28 @@
+{
+  "description": "若境 Web 应用项目配置",
+  "permissions": {
+    "allow": [
+      "npm:install",
+      "npm:run",
+      "npm:run:dev",
+      "npm:run:build",
+      "npm:run:preview",
+      "npm:list",
+      "git:status",
+      "git:log",
+      "git:diff",
+      "git:branch",
+      "git:checkout",
+      "git:add",
+      "git:commit",
+      "git:push"
+    ]
+  },
+  "env": {
+    "NODE_ENV": "development"
+  },
+  "hooks": {
+    "beforeCommit": "echo '准备提交...'",
+    "afterPull": "npm install"
+  }
+}

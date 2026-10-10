@@ -1,0 +1,380 @@
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react'
+import { Box, ExternalLink, File, ImageIcon, LoaderCircle, Music, RefreshCw, Sparkles } from 'lucide-react'
+import { api, coreUrl, errMsg, fmtTime } from '../api'
+import { useEvents, type Subscribe } from '../events'
+import { useMeta } from '../meta'
+import type { Asset, AssetKind, Project } from '../types'
+import Modal from './Modal'
+
+// three.js is heavy; load the viewer on demand.
+const ModelViewer = lazy(() => import('./ModelViewer'))
+
+type Props = { project: Project; subscribe: Subscribe }
+
+const KINDS: { id: AssetKind | 'all'; label: string }[] = [
+  { id: 'all', label: '全部' },
+  { id: 'image', label: '图片' },
+  { id: 'model', label: '模型' },
+  { id: 'audio', label: '音频' },
+  { id: 'file', label: '其他' },
+]
+
+const PURPOSES = [
+  { id: 'concept', label: '概念原画' },
+  { id: 'sprite', label: '精灵 / 角色' },
+  { id: 'texture', label: '贴图' },
+  { id: 'ui', label: 'UI 元素' },
+  { id: 'background', label: '背景' },
+]
+
+const SIZES = ['', '1024x1024', '1280x720', '720x1280', '1536x1024', '1024x1536', '512x512']
+
+type ModelMode = 'parametric' | 'text' | 'image'
+const MODEL_MODES: { id: ModelMode; label: string }[] = [
+  { id: 'parametric', label: '参数化（Blender）' },
+  { id: 'text', label: '文生 3D' },
+  { id: 'image', label: '图生 3D' },
+]
+
+const KIND_ICON = { image: ImageIcon, model: Box, audio: Music, file: File }
+const KIND_LABEL: Record<string, string> = { image: '图片', model: '模型', audio: '音频', file: '文件' }
+
+export default function AssetsPanel({ project, subscribe }: Props) {
+  const [assets, setAssets] = useState<Asset[]>([])
+  const [filter, setFilter] = useState<AssetKind | 'all'>('all')
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [viewing, setViewing] = useState<Asset | null>(null)
+  const [gen, setGen] = useState<'image' | 'model'>('image')
+
+  const load = useCallback(async () => {
+    setLoading(true)
+    try {
+      setAssets(await api.assets(project.id))
+      setError(null)
+    } catch (e) {
+      setError(errMsg(e))
+    } finally {
+      setLoading(false)
+    }
+  }, [project.id])
+
+  useEffect(() => {
+    load()
+  }, [load])
+
+  const addAsset = (a: Asset) => setAssets((as) => [a, ...as.filter((x) => x.id !== a.id)])
+
+  useEvents(subscribe, (ev) => {
+    if (ev.type === 'asset.created' && ev.data.asset) addAsset(ev.data.asset as Asset)
+  })
+
+  const sorted = useMemo(
+    () => [...assets].sort((a, b) => (a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0)),
+    [assets],
+  )
+  const visible = filter === 'all' ? sorted : sorted.filter((a) => a.kind === filter)
+  const images = sorted.filter((a) => a.kind === 'image')
+
+  const open = (a: Asset) => {
+    if (a.kind === 'image' || a.kind === 'model') setViewing(a)
+    else window.open(coreUrl(a.url), '_blank')
+  }
+
+  return (
+    <div className="assets-layout">
+      <div className="assets-main">
+        <div className="panel-toolbar">
+          <div className="segmented">
+            {KINDS.map((k) => (
+              <button key={k.id} className={filter === k.id ? 'active' : ''} aria-pressed={filter === k.id} onClick={() => setFilter(k.id)}>
+                {k.label}
+                <span className="count">{k.id === 'all' ? assets.length : assets.filter((a) => a.kind === k.id).length}</span>
+              </button>
+            ))}
+          </div>
+          <span className="grow" />
+          <button className="text-button" onClick={load} disabled={loading}>
+            <RefreshCw size={13} className={loading ? 'spin' : ''} /> 刷新
+          </button>
+        </div>
+        {error && <div className="error-banner">{error}</div>}
+        {visible.length === 0 ? (
+          <div className="viewport">
+            <div className="empty-viewport">
+              <div className="orbital">
+                <ImageIcon size={32} strokeWidth={1.6} />
+                <span />
+                <span />
+              </div>
+              <h2>{loading ? '正在读取资产…' : '让每一张图，都有它的位置。'}</h2>
+              <p>原画师与建模师在协作中产出的图片和 3D 模型会出现在这里；也可以用右侧面板直接生成。</p>
+            </div>
+          </div>
+        ) : (
+          <div className="asset-grid">
+            {visible.map((a) => {
+              const Icon = KIND_ICON[a.kind] ?? File
+              const thumb = a.kind === 'image' ? a.preview_url || a.url : a.preview_url
+              return (
+                <button key={a.id} className="asset-card" onClick={() => open(a)} title={a.prompt || a.name}>
+                  <div className="asset-thumb">
+                    {thumb ? <img src={coreUrl(thumb)} alt={a.name} loading="lazy" /> : <Icon size={30} strokeWidth={1.3} />}
+                    <span>
+                      <Icon size={11} /> {KIND_LABEL[a.kind] ?? a.kind}
+                    </span>
+                  </div>
+                  <strong>{a.name}</strong>
+                  <small>
+                    {a.source} · {fmtTime(a.created_at)}
+                  </small>
+                </button>
+              )
+            })}
+          </div>
+        )}
+      </div>
+
+      <aside className="inspector">
+        <div className="inspector-heading">
+          <span>
+            <Sparkles size={16} />
+            生成资产
+          </span>
+          <span className="panel-indicator">{images.length} 张图片</span>
+        </div>
+        <div className="inspector-tabs">
+          <button className={gen === 'image' ? 'active' : ''} aria-pressed={gen === 'image'} onClick={() => setGen('image')}>
+            图片
+          </button>
+          <button className={gen === 'model' ? 'active' : ''} aria-pressed={gen === 'model'} onClick={() => setGen('model')}>
+            3D 模型
+          </button>
+        </div>
+        <div className="inspector-body">
+          {gen === 'image' ? (
+            <ImageGenForm projectId={project.id} onCreated={addAsset} />
+          ) : (
+            <ModelGenForm projectId={project.id} images={images} onCreated={addAsset} />
+          )}
+        </div>
+      </aside>
+
+      {viewing && (
+        <Modal
+          wide
+          title={
+            <>
+              {viewing.name} <span className="muted small">{viewing.kind === 'model' ? '3D 模型' : '图片'}</span>
+            </>
+          }
+          onClose={() => setViewing(null)}
+          footer={
+            <a className="secondary" href={coreUrl(viewing.url)} target="_blank" rel="noreferrer">
+              <ExternalLink size={14} /> 打开原文件
+            </a>
+          }
+        >
+          {viewing.kind === 'model' ? (
+            <Suspense fallback={<div className="model-viewer" />}>
+              <ModelViewer url={coreUrl(viewing.url)} />
+            </Suspense>
+          ) : (
+            <div className="image-viewer">
+              <img src={coreUrl(viewing.url)} alt={viewing.name} />
+            </div>
+          )}
+          {viewing.prompt && <div className="note asset-prompt">{viewing.prompt}</div>}
+        </Modal>
+      )}
+    </div>
+  )
+}
+
+function ImageGenForm({ projectId, onCreated }: { projectId: string; onCreated: (a: Asset) => void }) {
+  const { providers } = useMeta()
+  const [prompt, setPrompt] = useState('')
+  const [purpose, setPurpose] = useState('concept')
+  const [size, setSize] = useState('')
+  const [provider, setProvider] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  const submit = async () => {
+    setBusy(true)
+    setError(null)
+    try {
+      onCreated(
+        await api.generateImage(projectId, {
+          prompt: prompt.trim(),
+          purpose,
+          size: size || undefined,
+          provider: provider || undefined,
+        }),
+      )
+    } catch (e) {
+      setError(errMsg(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="form-stack">
+      <label>
+        画面描述
+        <textarea rows={4} value={prompt} onChange={(e) => setPrompt(e.target.value)} placeholder="例如：像素风橘猫主角，侧面站立，透明背景" />
+      </label>
+      <div className="form-columns">
+          <label>
+            用途
+            <select value={purpose} onChange={(e) => setPurpose(e.target.value)}>
+              {PURPOSES.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            尺寸
+            <select value={size} onChange={(e) => setSize(e.target.value)}>
+              {SIZES.map((s) => (
+                <option key={s} value={s}>
+                  {s || '默认'}
+                </option>
+              ))}
+            </select>
+          </label>
+      </div>
+      <label>
+          服务商
+          <select value={provider} onChange={(e) => setProvider(e.target.value)}>
+            <option value="">默认</option>
+            {providers.image.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+                {p.configured ? '' : '（未配置）'}
+              </option>
+            ))}
+          </select>
+        </label>
+      {error && <p className="job-error">{error}</p>}
+      <button className="primary full" disabled={busy || !prompt.trim()} onClick={submit}>
+        {busy ? <LoaderCircle size={15} className="spin" /> : <Sparkles size={15} />} {busy ? '生成中…' : '生成图片'}
+      </button>
+    </div>
+  )
+}
+
+function ModelGenForm({
+  projectId,
+  images,
+  onCreated,
+}: {
+  projectId: string
+  images: Asset[]
+  onCreated: (a: Asset) => void
+}) {
+  const { providers } = useMeta()
+  const [mode, setMode] = useState<ModelMode>('parametric')
+  const [prompt, setPrompt] = useState('')
+  const [imageId, setImageId] = useState('')
+  const [provider, setProvider] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  const modeProviders = providers.model3d.filter((p) => !p.modes || p.modes.includes(mode))
+  useEffect(() => {
+    if (provider && !modeProviders.some((p) => p.id === provider)) setProvider('')
+  }, [mode, provider, modeProviders])
+
+  const canSubmit = !busy && (mode === 'image' ? !!imageId : !!prompt.trim())
+
+  const submit = async () => {
+    setBusy(true)
+    setError(null)
+    try {
+      onCreated(
+        await api.generateModel(projectId, {
+          mode,
+          prompt: prompt.trim(),
+          image_asset_id: mode === 'image' ? imageId : undefined,
+          provider: provider || undefined,
+        }),
+      )
+    } catch (e) {
+      setError(errMsg(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const selectedImage = images.find((i) => i.id === imageId)
+
+  return (
+    <div className="form-stack">
+        <div className="segmented full">
+          {MODEL_MODES.map((m) => (
+            <button key={m.id} className={mode === m.id ? 'active' : ''} onClick={() => setMode(m.id)}>
+              {m.label}
+            </button>
+          ))}
+        </div>
+        <label>
+          {mode === 'image' ? '补充说明' : '模型描述'}
+        <textarea
+          rows={4}
+          value={prompt}
+          onChange={(e) => setPrompt(e.target.value)}
+          placeholder={
+            mode === 'parametric'
+              ? '描述要建模的物体，例如：低多边形风格的木质宝箱'
+              : mode === 'text'
+                ? '模型描述…'
+                : '补充说明（可选）'
+          }
+        />
+        </label>
+        {mode === 'image' && (
+          <label>
+            参考图片
+            <select value={imageId} onChange={(e) => setImageId(e.target.value)}>
+              <option value="">选择图片资产…</option>
+              {images.map((i) => (
+                <option key={i.id} value={i.id}>
+                  {i.name}
+                </option>
+              ))}
+            </select>
+            {selectedImage && <img className="ref-thumb" src={coreUrl(selectedImage.preview_url || selectedImage.url)} alt="" />}
+            {images.length === 0 && <small className="field-hint">资产库中还没有图片，可先生成一张。</small>}
+          </label>
+        )}
+        {mode !== 'parametric' && (
+          <label>
+            服务商
+            <select value={provider} onChange={(e) => setProvider(e.target.value)}>
+              <option value="">默认</option>
+              {modeProviders.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                  {p.configured ? '' : '（未配置）'}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        {mode === 'parametric' && (
+          <div className="note">
+            <Box size={14} />
+            <span>由 Blender 无头模式根据描述代数建模并导出 glb，无需联网服务。</span>
+          </div>
+        )}
+        {error && <p className="job-error">{error}</p>}
+        <button className="primary full" disabled={!canSubmit} onClick={submit}>
+          {busy ? <LoaderCircle size={15} className="spin" /> : <Sparkles size={15} />} {busy ? '建模中…' : '生成模型'}
+        </button>
+    </div>
+  )
+}

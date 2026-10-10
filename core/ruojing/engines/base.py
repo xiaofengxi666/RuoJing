@@ -1,0 +1,132 @@
+"""Engine adapters turn a folder of text files into something that can be checked, run and exported.
+
+The experts only ever write files; validation and builds go through the adapter so every engine reports
+problems the same way (a log plus ok/failed) and the QA loop can work engine-agnostically."""
+import asyncio
+import os
+import re
+import signal
+import subprocess
+import sys
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+
+
+@dataclass
+class BuildResult:
+    ok: bool
+    action: str
+    log: str = ""
+    artifacts: list[str] = field(default_factory=list)
+    url: str | None = None
+
+    def public(self) -> dict:
+        return asdict(self)
+
+    def for_model(self, limit: int = 6000) -> str:
+        head = f"{'通过' if self.ok else '失败'}（{self.action}）"
+        if self.url:
+            head += f"\n预览地址：{self.url}"
+        if self.artifacts:
+            head += "\n产物：" + ", ".join(self.artifacts)
+        log = self.log if len(self.log) <= limit else "…" + self.log[-limit:]
+        return head + ("\n日志：\n" + log if log else "")
+
+
+class EngineUnavailable(RuntimeError):
+    pass
+
+
+async def run_process(args: list[str], cwd: Path | None = None, timeout: float = 600,
+                      env: dict | None = None, input: bytes | None = None) -> tuple[int, str]:
+    """Run a child process, merging stdout/stderr; kill the whole tree on timeout or cancellation."""
+    kwargs = {}
+    if sys.platform == "win32":
+        kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP | getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    else:
+        kwargs["start_new_session"] = True
+    process = await asyncio.create_subprocess_exec(
+        *args, cwd=str(cwd) if cwd else None, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT,
+        stdin=asyncio.subprocess.PIPE if input is not None else asyncio.subprocess.DEVNULL, env={**os.environ, **(env or {})}, **kwargs)
+    try:
+        out, _ = await asyncio.wait_for(process.communicate(input), timeout)
+        return process.returncode, out.decode("utf-8", "replace")
+    except (asyncio.TimeoutError, asyncio.CancelledError) as error:
+        _kill_tree(process.pid)
+        await process.wait()
+        if isinstance(error, asyncio.CancelledError):
+            raise
+        return -1, f"进程超时（{timeout:.0f} 秒）已终止"
+
+
+def _kill_tree(pid: int) -> None:
+    try:
+        if sys.platform == "win32":
+            subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True)
+        else:
+            os.killpg(pid, signal.SIGKILL)
+    except (OSError, ProcessLookupError):
+        pass
+
+
+class Engine:
+    id = "base"
+    name = "Engine"
+    dimensions = ("2d", "3d")
+    asset_root = "assets"          # where import_asset copies files, relative to the game dir
+    guide_file = ""                # prompt guide in engines/guides/
+
+    def __init__(self, settings):
+        self.settings = settings
+
+    def executable(self) -> str | None:
+        return None
+
+    def availability(self) -> tuple[bool, str]:
+        exe = self.executable()
+        return (True, exe) if exe else (False, "未找到可执行文件，请在设置中配置路径")
+
+    def public(self) -> dict:
+        available, detail = self.availability()
+        return dict(id=self.id, name=self.name, dimensions=list(self.dimensions), available=available, detail=detail)
+
+    def guide(self, dimension: str) -> str:
+        path = Path(__file__).with_name("guides") / self.guide_file
+        text = path.read_text("utf-8") if self.guide_file and path.is_file() else ""
+        return text.replace("{dimension}", dimension.upper())
+
+    def scaffold(self, game_dir: Path, project: dict) -> None:
+        """Write a minimal runnable project when the folder is empty."""
+
+    def asset_reference(self, relative: str) -> str:
+        return relative
+
+    def preview_path(self, game_dir: Path) -> str | None:
+        """Path relative to the game dir that the in-app player should load, if any."""
+        return None
+
+    async def validate(self, game_dir: Path) -> BuildResult:
+        raise NotImplementedError
+
+    async def run(self, game_dir: Path, seconds: float = 8) -> BuildResult:
+        return BuildResult(False, "run", f"{self.name} 暂未实现自动运行冒烟测试；静态校验或编译通过不能证明游戏已运行。")
+
+    async def export(self, game_dir: Path, target: str | None = None) -> BuildResult:
+        raise NotImplementedError
+
+    def lookup_api(self, query: str) -> str:
+        return "此引擎暂未提供本地 API 文档检索。"
+
+
+ERROR_LINE = re.compile(r"(SCRIPT ERROR|Parse Error|ERROR:|error CS\d+|Error:|FATAL)", re.I)
+
+
+def error_lines(log: str, limit: int = 60) -> list[str]:
+    lines = [line for line in log.splitlines() if ERROR_LINE.search(line)]
+    return lines[:limit]
+
+
+def write_if_missing(path: Path, content: str) -> None:
+    if not path.exists():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content, "utf-8", newline="\n")

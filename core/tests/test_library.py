@@ -1,0 +1,395 @@
+import asyncio
+import json
+
+import pytest
+
+from conftest import FakeModel, call, reply, role_of, tool_results
+from test_api import client
+from ruojing.config import Settings
+from ruojing.library import MAX_SELECTED_SKILLS, KnowledgeInput, Library, SkillInput, context_prompt
+from ruojing.runtime.team import Team
+
+
+def test_library_crud_version_conflicts_and_restart(tmp_path, monkeypatch):
+    with client(tmp_path, monkeypatch) as http:
+        builtins = http.get('/api/skills').json()
+        assert len(builtins) == 6 and all(item['builtin'] for item in builtins)
+        assert http.patch('/api/skills/web-game', json={'enabled': False}).json()['enabled'] is False
+        body = dict(name='项目测试方法', description='专属检查流程', instructions='先检查存档重开', roles=['qa'], engines=['web'])
+        item = http.post('/api/skills', json=body).json()
+        assert item['version'] == 1 and not item['builtin']
+        changed = http.put(f"/api/skills/{item['id']}", json={**body, 'instructions': '检查键盘', 'expected_version': 1}).json()
+        assert changed['version'] == 2
+        assert http.put(f"/api/skills/{item['id']}", json={**body, 'expected_version': 1}).status_code == 409
+        assert http.delete(f"/api/skills/{item['id']}?version=1").status_code == 409
+        assert http.put('/api/skills/web-game', json={**body, 'expected_version': 1}).status_code == 404
+        assert http.post('/api/skills', json={**body, 'roles': ['unknown']}).status_code == 422
+        assert http.patch('/api/skills/missing', json={'enabled': False}).status_code == 404
+    restarted = Library(tmp_path)
+    assert not next(item for item in restarted.skills() if item['id'] == 'web-game')['enabled']
+    assert next(s for s in restarted.skills() if s['id'] == item['id'])['instructions'] == '检查键盘'
+    with client(tmp_path, monkeypatch) as http:
+        assert http.delete(f"/api/skills/{item['id']}?version=2").status_code == 200
+
+
+def test_knowledge_publication_history_scope_and_delete(tmp_path, monkeypatch):
+    with client(tmp_path, monkeypatch) as http:
+        body = dict(title='像素资源规范', content='统一 32 像素网格', tags=['美术', '美术'])
+        assert http.post('/api/knowledge', json={**body, 'status': 'published'}).status_code == 422
+        assert http.post('/api/knowledge', json={**body, 'project_id': 'missing'}).status_code == 422
+        item = http.post('/api/knowledge', json=body).json()
+        assert item['status'] == 'draft' and item['tags'] == ['美术']
+        published = http.put(f"/api/knowledge/{item['id']}", json={**body, 'status': 'published', 'source': '美术规范 v1', 'expected_version': 1}).json()
+        assert published['version'] == 2 and published['history'][0]['status'] == 'draft'
+        assert http.put(f"/api/knowledge/{item['id']}", json={**body, 'expected_version': 1}).status_code == 409
+        archived = http.put(f"/api/knowledge/{item['id']}", json={**body, 'status': 'archived', 'expected_version': 2}).json()
+        assert archived['version'] == 3 and len(archived['history']) == 2
+        assert http.delete(f"/api/knowledge/{item['id']}?version=2").status_code == 409
+        assert http.delete(f"/api/knowledge/{item['id']}?version=3").status_code == 200
+        assert http.get('/api/knowledge').json() == []
+
+
+@pytest.mark.parametrize('patch', [
+    {'concurrency': {'llm': 0}}, {'concurrency': {'tasks': 17}}, {'agent': {'max_steps': -1}},
+    {'llm': {'temperature': 5}}, {'llm': {'max_tokens': 1.2}}, {'llm': {'base_url': 'not-a-url'}},
+    {'creation': {'dimension': '4d'}}, {'appearance': {'theme': 'rainbow'}}, {'llm': None},
+    {'memory': {'items': [{'id': 'a', 'text': '  '}] }},
+    {'memory': {'items': [{'id': 'a', 'text': '相同'}, {'id': 'b', 'text': '相同'}]}},
+])
+def test_invalid_settings_leave_disk_and_runtime_unchanged(tmp_path, monkeypatch, patch):
+    with client(tmp_path, monkeypatch) as http:
+        assert http.put('/api/settings', json={'llm': {'api_key': 'test-secret'}}).status_code == 200
+        before = (tmp_path / 'settings.json').read_bytes()
+        assert http.put('/api/settings', json=patch).status_code == 422
+        assert (tmp_path / 'settings.json').read_bytes() == before
+        assert http.app.state.services.settings.get('llm.api_key') == 'test-secret'
+
+
+def test_preferences_and_memories_persist_without_resetting_active_lanes(tmp_path, monkeypatch):
+    with client(tmp_path, monkeypatch) as http:
+        lanes = http.app.state.services.lanes
+        body = {'creation': {'engine': 'godot', 'dimension': '3d'}, 'appearance': {'theme': 'dark'},
+                'memory': {'items': [{'id': 'one', 'text': '  使用中文界面  ', 'enabled': True}]}}
+        saved = http.put('/api/settings', json=body).json()
+        assert saved['creation']['engine'] == 'godot' and saved['creation']['mode'] == 'team'
+        assert saved['memory']['items'][0]['text'] == '使用中文界面'
+        assert http.app.state.services.lanes is lanes
+    restored = Settings(tmp_path / 'settings.json')
+    assert restored.get('appearance.theme') == 'dark'
+    assert restored.get('memory.items')[0]['text'] == '使用中文界面'
+
+
+def test_run_freezes_context_and_passes_it_to_the_actual_model(services):
+    svc = services(lambda messages, tools: reply('已完成'))
+    project = svc.storage.create_project('测试游戏', 'web', '2d')
+    other = svc.storage.create_project('另一项目', 'web', '2d')
+    svc.settings.update({'memory': {'items': [{'id': 'one', 'text': '始终提供中文操作说明', 'enabled': True},
+                                              {'id': 'two', 'text': '不应引用这条暂停记忆', 'enabled': False}]}})
+    skill = svc.library.save('skills', SkillInput(name='碰撞规范', description='检查碰撞', instructions='输出碰撞调试结果', roles=['web_engineer'], engines=['web']))
+    knowledge = svc.library.save('knowledge', KnowledgeInput(title='像素规范', content='角色采用 32 像素网格', source='已核验文档', status='published', project_id=project['id']))
+    svc.library.save('knowledge', KnowledgeInput(title='其他项目机密', content='不适用内容', source='另一文档', status='published', project_id=other['id']))
+    svc.library.save('knowledge', KnowledgeInput(title='草稿规范', content='未完成'))
+    svc.library.save('knowledge', KnowledgeInput(title='归档规范', content='旧规范', status='archived'))
+    async def main():
+        team = Team(svc)
+        run = team.start(project['id'], '制作像素游戏', 'expert', 'web_engineer')
+        svc.settings.update({'memory': {'enabled': False}})
+        svc.library.toggle_skill(skill['id'], False)
+        svc.library.save('knowledge', KnowledgeInput(title='像素规范', content='新的规范', status='archived', expected_version=1), knowledge['id'])
+        await team.active[run['id']]
+        next_snapshot = svc.library.snapshot(project, '制作像素游戏', svc.settings)
+        assert not next_snapshot['memories'] and not next_snapshot['knowledge']
+        assert skill['id'] not in {item['id'] for item in next_snapshot['skills']}
+        return run
+    run = asyncio.run(main())
+    assert run['status'] == 'completed'
+    text = svc.model.requests[0]['messages'][0]['content']
+    assert '始终提供中文操作说明' in text and '输出碰撞调试结果' in text and '角色采用 32 像素网格' in text
+    assert '不应引用' not in text and '其他项目机密' not in text and '草稿规范' not in text and '归档规范' not in text
+    assert run['context']['knowledge'][0]['version'] == 1
+    assert svc.storage.find_run(run['id'])['context'] == run['context']
+    assert '输出碰撞调试结果' not in context_prompt(run['context'], 'artist')
+
+
+@pytest.mark.parametrize('selection, expected', [
+    ({}, {'game-design', 'web-game', 'game-art', 'game-modeling', 'game-qa'}),
+    ({'skill_ids': None}, {'game-design', 'web-game', 'game-art', 'game-modeling', 'game-qa'}),
+    ({'skill_ids': []}, set()),
+    ({'skill_ids': ['web-game', 'web-game']}, {'web-game'}),
+])
+def test_run_skill_selection_api_preserves_automatic_and_explicit_modes(tmp_path, monkeypatch, selection, expected):
+    with client(tmp_path, monkeypatch) as http:
+        http.app.state.services.model = FakeModel(lambda messages, tools: reply('已完成'))
+        project = http.post('/api/projects', json={'name': '选择 Skill', 'engine': 'web', 'dimension': '2d'}).json()
+        result = http.post(f"/api/projects/{project['id']}/runs", json={
+            'prompt': '制作网页游戏', 'mode': 'expert', 'role': 'web_engineer', **selection,
+        })
+        assert result.status_code == 200, result.text
+        run = result.json()
+        assert {item['id'] for item in run['context']['skills']} == expected
+        assert len(run['context']['skills']) == len(expected)
+        assert run['skill_ids'] == (None if selection.get('skill_ids') is None else list(dict.fromkeys(selection['skill_ids'])))
+
+
+@pytest.mark.parametrize('skill_ids, disabled, expected_status, detail', [
+    (['missing'], None, 400, '不存在'),
+    (['web-game'], 'web-game', 400, '已停用'),
+    (['godot-game'], None, 400, '当前引擎'),
+    (['game-modeling'], None, 400, '当前专家'),
+    ('web-game', None, 422, ''),
+    (['web-game'] * (MAX_SELECTED_SKILLS + 1), None, 422, ''),
+])
+def test_invalid_explicit_skill_selection_does_not_start_a_run(tmp_path, monkeypatch, skill_ids, disabled,
+                                                              expected_status, detail):
+    with client(tmp_path, monkeypatch) as http:
+        project = http.post('/api/projects', json={'name': '选择校验', 'engine': 'web', 'dimension': '2d'}).json()
+        if disabled:
+            http.patch(f'/api/skills/{disabled}', json={'enabled': False})
+        result = http.post(f"/api/projects/{project['id']}/runs", json={
+            'prompt': '制作网页游戏', 'mode': 'expert', 'role': 'web_engineer', 'skill_ids': skill_ids,
+        })
+        assert result.status_code == expected_status, result.text
+        assert detail in result.text
+        assert http.app.state.team.runs == {}
+        assert http.get(f"/api/projects/{project['id']}/runs").json() == []
+
+
+def test_explicit_skills_use_the_actual_engine_adapted_expert(services):
+    svc = services(lambda messages, tools: reply('已完成'))
+    project = svc.storage.create_project('网页项目', 'web', '2d')
+
+    async def main():
+        team = Team(svc)
+        run = team.start(project['id'], '制作网页游戏', 'expert', 'godot_engineer', skill_ids=['web-game'])
+        await team.active[run['id']]
+        return run
+
+    run = asyncio.run(main())
+    assert run['status'] == 'completed' and run['role'] == 'web_engineer'
+    assert '## Skill：网页小游戏' in svc.model.requests[0]['messages'][0]['content']
+
+
+def test_selected_skill_snapshot_reaches_planner_and_worker_without_other_skills(services):
+    def script(messages, tools):
+        if role_of(messages).startswith('制作人'):
+            return reply('制定计划', call('submit_plan', summary='完成网页需求', tasks=[{
+                'id': 'build', 'role': 'web_engineer', 'title': '制作网页', 'instructions': '实现需求',
+            }]))
+        if role_of(messages).startswith('QA'):
+            if not tool_results(messages):
+                return reply('', call('engine_validate'), call('engine_run'))
+            return reply('验收通过', call('report_qa', passed=True, summary='验收通过', issues=[]))
+        return reply('已完成')
+
+    async def passing_build(pid, action, target=None):
+        return dict(ok=True, action=action, log='测试适配器通过', artifacts=[], url=None)
+
+    svc = services(script)
+    svc.build = passing_build
+    project = svc.storage.create_project('选择隔离', 'web', '2d')
+    chosen_body = dict(name='所选规范', description='所有专家都能使用', instructions='SELECTED_SKILL_VERSION_ONE')
+    chosen = svc.library.save('skills', SkillInput(**chosen_body))
+    svc.library.save('skills', SkillInput(name='未选规范', description='不应注入', instructions='UNSELECTED_SKILL_RULE'))
+
+    async def main():
+        team = Team(svc)
+        run = team.start(project['id'], '制作网页游戏', skill_ids=[chosen['id']])
+        svc.library.save('skills', SkillInput(**{**chosen_body, 'instructions': 'SELECTED_SKILL_VERSION_TWO'},
+                                              expected_version=1), chosen['id'])
+        svc.library.toggle_skill(chosen['id'], False)
+        await team.active[run['id']]
+        return run
+
+    run = asyncio.run(main())
+    assert run['status'] == 'completed', run['error']
+    assert [item['id'] for item in run['context']['skills']] == [chosen['id']]
+    assert run['context']['skills'][0]['version'] == 1
+    agent_requests = [request for request in svc.model.requests if role_of(request['messages'])]
+    assert any(role_of(request['messages']).startswith('制作人') for request in agent_requests)
+    assert any(role_of(request['messages']).startswith('HTML5') for request in agent_requests)
+    for request in agent_requests:
+        text = request['messages'][0]['content']
+        assert 'SELECTED_SKILL_VERSION_ONE' in text
+        assert 'SELECTED_SKILL_VERSION_TWO' not in text and 'UNSELECTED_SKILL_RULE' not in text
+        assert '## Skill：网页小游戏' not in text
+    assert svc.storage.find_run(run['id'])['context'] == run['context']
+    assert svc.storage.find_run(run['id'])['skill_ids'] == [chosen['id']]
+
+
+def test_explicit_selection_keeps_context_budget_and_other_reference_types(tmp_path):
+    library = Library(tmp_path)
+    settings = Settings(tmp_path / 'settings.json')
+    project = {'id': 'test', 'engine': 'web'}
+    skills = [library.save('skills', SkillInput(name=f'规范 {index}', description='长指令', instructions='规' * 8000,
+                                              roles=['web_engineer'])) for index in range(4)]
+    selection = [item['id'] for item in reversed(skills)]
+    snapshot = library.snapshot(project, '制作网页', settings, selection)
+    assert [item['id'] for item in snapshot['skills']] == selection[:3]
+    assert snapshot['omitted_skills'] == 1
+
+    settings.update({'memory': {'items': [{'id': 'one', 'text': '保留中文界面', 'enabled': True}]}})
+    library.save('knowledge', KnowledgeInput(title='知识规范', content='保留知识', source='已核验规范',
+                                             status='published', project_id=project['id']))
+    empty = library.snapshot(project, '制作网页', settings, [])
+    assert empty['skills'] == [] and empty['omitted_skills'] == 0
+    assert empty['memories'][0]['text'] == '保留中文界面'
+    assert empty['knowledge'][0]['content'] == '保留知识'
+
+
+def test_retrieval_bounds_and_relevance(tmp_path):
+    library = Library(tmp_path)
+    for index in range(8):
+        library.save('knowledge', KnowledgeInput(title=f'通用规范 {index}', content='碰撞规则', source='文档', status='published'))
+    target = library.save('knowledge', KnowledgeInput(title='碰撞设计', content='碰撞检测规则' * 1500, source='测试规范', status='published'))
+    settings = Settings(tmp_path / 'settings.json')
+    snapshot = library.snapshot({'id': 'test', 'engine': 'web'}, '请实现碰撞', settings)
+    assert len(snapshot['knowledge']) == 6 and snapshot['omitted_knowledge'] == 3
+    assert snapshot['knowledge'][0]['id'] == target['id']
+    assert snapshot['knowledge'][0]['truncated'] and len(snapshot['knowledge'][0]['content']) == 6000
+    assert all('history' not in item for item in snapshot['knowledge'])
+    json.dumps(snapshot, ensure_ascii=False)
+
+
+def test_model_test_uses_draft_and_keeps_secrets_private(tmp_path, monkeypatch):
+    from ruojing.llm import ChatResult, OpenAICompatible
+    async def fake_chat(self, messages, *args, **kwargs):
+        assert self._config()['api_key'] == 'test-secret'
+        assert self._config()['model'] == 'draft-model'
+        return ChatResult(content='OK')
+    monkeypatch.setattr(OpenAICompatible, 'chat', fake_chat)
+    with client(tmp_path, monkeypatch) as http:
+        http.put('/api/settings', json={'llm': {'base_url': 'https://example.test/v1', 'api_key': 'test-secret'}})
+        result = http.post('/api/settings/model/test', json={'base_url': 'https://example.test/v1', 'api_key': '***', 'model': 'draft-model'})
+        assert result.status_code == 200 and result.json()['ok']
+        assert 'test-secret' not in result.text
+        assert http.get('/api/settings').json()['llm']['model'] == 'qwen-plus'
+        async def fail(*args, **kwargs):
+            raise RuntimeError('private provider response test-secret')
+        monkeypatch.setattr(OpenAICompatible, 'chat', fail)
+        result = http.post('/api/settings/model/test', json={'base_url': 'https://example.test/v1', 'api_key': '***', 'model': 'draft-model'})
+        assert result.status_code == 400 and 'test-secret' not in result.text
+
+
+@pytest.mark.parametrize('target,status', [
+    ('https://saved.example.test/v1', 200),
+    ('https://saved.example.test/v1/', 200),
+    ('https://different.example.test/v1', 422),
+    ('https://saved.example.test/another-service', 422),
+])
+def test_model_test_only_reuses_masked_key_for_its_saved_endpoint(tmp_path, monkeypatch, target, status):
+    from ruojing.llm import ChatResult, OpenAICompatible
+    called = []
+    async def fake_chat(self, *args, **kwargs):
+        called.append(self._config()['base_url'])
+        assert self._config()['api_key'] == 'saved-private-key'
+        return ChatResult(content='OK')
+    monkeypatch.setattr(OpenAICompatible, 'chat', fake_chat)
+    with client(tmp_path, monkeypatch) as http:
+        http.put('/api/settings', json={'llm': {'base_url': 'https://saved.example.test/v1/', 'api_key': 'saved-private-key'}})
+        before = (tmp_path / 'settings.json').read_bytes()
+        response = http.post('/api/settings/model/test', json={'base_url': target, 'api_key': '***', 'model': 'draft-model'})
+        assert response.status_code == status
+        assert called == ([target] if status == 200 else [])
+        assert 'saved-private-key' not in response.text
+        if status == 422:
+            assert '重新填写' in response.json()['detail']
+        assert (tmp_path / 'settings.json').read_bytes() == before
+
+
+def test_restore_knowledge_appends_version_and_rejects_stale_edits(tmp_path, monkeypatch):
+    with client(tmp_path, monkeypatch) as http:
+        original = dict(title='碰撞规范', content='使用圆形碰撞体', source='游戏设计文档', status='published', tags=['物理'])
+        item = http.post('/api/knowledge', json=original).json()
+        endpoint = f"/api/knowledge/{item['id']}"
+        changed = http.put(endpoint, json={**original, 'content': '改用矩形碰撞体', 'expected_version': 1}).json()
+        assert changed['version'] == 2
+        assert http.post(f'{endpoint}/restore', json={'version': 1, 'expected_version': 1}).status_code == 409
+        restored = http.post(f'{endpoint}/restore', json={'version': 1, 'expected_version': 2}).json()
+        assert restored['version'] == 3 and restored['content'] == original['content']
+        assert restored['status'] == 'published' and restored['tags'] == ['物理']
+        assert [entry['version'] for entry in restored['history']] == [1, 2]
+        assert restored['history'][1]['content'] == changed['content']
+        assert http.post(f'{endpoint}/restore', json={'version': 999, 'expected_version': 3}).status_code == 422
+        assert http.post('/api/knowledge/missing/restore', json={'version': 1, 'expected_version': 1}).status_code == 404
+    stored = Library(tmp_path).knowledge()[0]
+    assert stored['version'] == 3 and stored['content'] == original['content']
+
+
+def test_restore_rechecks_deleted_project_scope(tmp_path, monkeypatch):
+    with client(tmp_path, monkeypatch) as http:
+        project = http.post('/api/projects', json={'name': '临时项目', 'engine': 'web', 'dimension': '2d'}).json()
+        original = dict(title='项目规范', content='仅供此项目使用', project_id=project['id'])
+        item = http.post('/api/knowledge', json=original).json()
+        endpoint = f"/api/knowledge/{item['id']}"
+        http.put(endpoint, json={**original, 'project_id': None, 'expected_version': 1})
+        assert http.delete(f"/api/projects/{project['id']}").status_code == 200
+        assert http.post(f'{endpoint}/restore', json={'version': 1, 'expected_version': 2}).status_code == 422
+        assert http.get('/api/knowledge').json()[0]['version'] == 2
+
+
+def test_context_preview_matches_execution_rules_without_starting_a_run(tmp_path, monkeypatch):
+    with client(tmp_path, monkeypatch) as http:
+        project = http.post('/api/projects', json={'name': '像素游戏', 'engine': 'web', 'dimension': '2d'}).json()
+        other = http.post('/api/projects', json={'name': '另一个项目', 'engine': 'web', 'dimension': '2d'}).json()
+        http.put('/api/settings', json={'llm': {'api_key': 'private-test-key'}, 'memory': {'items': [
+            {'id': 'active', 'text': '界面使用中文'}, {'id': 'disabled', 'text': '此记忆已暂停', 'enabled': False}]}})
+        http.patch('/api/skills/web-game', json={'enabled': False})
+        knowledge = http.post('/api/knowledge', json=dict(title='像素规范', content='32 像素网格', source='美术手册',
+                                                         status='published', project_id=project['id'])).json()
+        http.post('/api/knowledge', json=dict(title='草稿', content='未审核'))
+        http.post('/api/knowledge', json=dict(title='另一项目', content='不可引用', source='文档',
+                                             status='published', project_id=other['id']))
+        response = http.post('/api/context/preview', json={'project_id': project['id'], 'prompt': '制作像素游戏'})
+        assert response.status_code == 200
+        preview = response.json()
+        assert [item['id'] for item in preview['knowledge']] == [knowledge['id']]
+        assert [item['id'] for item in preview['memories']] == ['active']
+        assert all(item['id'] not in {'web-game', 'godot-game'} for item in preview['skills'])
+        expected = http.app.state.services.library.snapshot(project, '制作像素游戏', http.app.state.services.settings)
+        assert {key: value for key, value in preview.items() if key != 'captured_at'} == {
+            key: value for key, value in expected.items() if key != 'captured_at'}
+        assert not http.app.state.team.runs and 'private-test-key' not in response.text
+        assert http.post('/api/context/preview', json={'project_id': 'missing', 'prompt': '制作游戏'}).status_code == 404
+        assert http.post('/api/context/preview', json={'project_id': project['id'], 'prompt': '   '}).status_code == 422
+
+
+def test_quoted_engine_paths_and_masked_memories_do_not_mutate_settings(tmp_path):
+    settings = Settings(tmp_path / 'settings.json')
+    public = settings.update({'engines': {'blender_path': '  "C:\\Program Files\\Blender\\blender.exe"  '},
+                              'memory': {'items': [{'id': 'one', 'text': '使用中文'}]}})
+    assert public['engines']['blender_path'] == 'C:\\Program Files\\Blender\\blender.exe'
+    public['memory']['items'][0]['text'] = '修改响应副本'
+    public['memory']['items'].append({'id': 'two', 'text': '追加响应副本'})
+    assert settings.get('memory.items') == [{'id': 'one', 'text': '使用中文', 'enabled': True}]
+    assert Settings(tmp_path / 'settings.json').get('engines.blender_path') == public['engines']['blender_path']
+
+
+def test_context_preview_excludes_unrelated_global_knowledge_but_keeps_project_rules(tmp_path, monkeypatch):
+    with client(tmp_path, monkeypatch) as http:
+        project = http.post('/api/projects', json={'name': '游戏', 'engine': 'web', 'dimension': '2d'}).json()
+        http.post('/api/knowledge', json=dict(title='食谱', content='使用番茄炒蛋', source='食谱文档', status='published'))
+        project_rule = http.post('/api/knowledge', json=dict(title='项目约定', content='所有按钮使用圆角',
+            source='用户要求', status='published', project_id=project['id'])).json()
+        global_preview = http.post('/api/context/preview', json={'project_id': None, 'prompt': '请增加跳跃高度'}).json()
+        assert global_preview['knowledge'] == [] and global_preview['omitted_knowledge'] == 0
+        project_preview = http.post('/api/context/preview', json={'project_id': project['id'], 'prompt': '请增加跳跃高度'}).json()
+        assert [item['id'] for item in project_preview['knowledge']] == [project_rule['id']]
+
+
+def test_settings_defaults_and_export_preserve_credentials_on_roundtrip(tmp_path, monkeypatch):
+    with client(tmp_path, monkeypatch) as http:
+        http.put('/api/settings', json={'llm': {'api_key': 'llm-private-test', 'model': 'custom-model'},
+                                       'image': {'openai': {'api_key': 'image-private-test'}},
+                                       'memory': {'items': [{'id': 'one', 'text': '中文界面'}]}})
+        defaults = http.get('/api/settings/defaults').json()
+        assert defaults['llm']['api_key'] == '' and defaults['llm']['model'] == 'qwen-plus'
+        assert defaults['memory']['items'] == []
+        exported = http.get('/api/settings/export')
+        assert exported.status_code == 200
+        assert 'api_key' not in exported.text and 'private-test' not in exported.text
+        assert exported.json()['memory']['items'][0]['text'] == '中文界面'
+        assert http.put('/api/settings', json=exported.json()).status_code == 200
+        settings = http.app.state.services.settings
+        assert settings.get('llm.api_key') == 'llm-private-test'
+        assert settings.get('image.openai.api_key') == 'image-private-test'
+        assert settings.get('llm.model') == 'custom-model'

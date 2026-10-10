@@ -1,0 +1,61 @@
+import { createContext, useContext } from 'react'
+import { Box, Gamepad2, Globe, Layers3, Mountain, type LucideIcon } from 'lucide-react'
+import type { Engine, Project } from './types'
+
+export type Tab = 'team' | 'assets' | 'workspace' | 'play'
+
+export const TAB_LABEL: Record<Tab, string> = {
+  team: '专家团',
+  assets: '资产库',
+  workspace: '工程',
+  play: '试玩',
+}
+
+const ENGINE_SHORT: Record<string, string> = {
+  godot: 'Godot',
+  web: 'HTML5',
+  cocos: 'Cocos',
+  unity: 'Unity',
+  unreal: 'UE5',
+}
+
+const ENGINE_ICON: Record<string, LucideIcon> = {
+  godot: Gamepad2,
+  web: Globe,
+  cocos: Layers3,
+  unity: Box,
+  unreal: Mountain,
+}
+
+export const engineShort = (id: string) => ENGINE_SHORT[id] ?? id
+export const engineIcon = (id: string): LucideIcon => ENGINE_ICON[id] ?? Gamepad2
+export const engineName = (engines: Engine[], id: string) => engines.find((e) => e.id === id)?.name ?? engineShort(id)
+
+/** One-line project subtitle: "HTML5 · 2D". */
+export const projectKind = (p: Project) => `${engineShort(p.engine)} · ${p.dimension.toUpperCase()}`
+
+/** "刚刚" / "5 分钟前" / "3 小时前" / "10-08 15:39". */
+export function fmtRelative(iso: string | null | undefined): string {
+  if (!iso) return ''
+  const d = new Date(iso)
+  if (isNaN(d.getTime())) return iso
+  const s = (Date.now() - d.getTime()) / 1000
+  if (s < 60) return '刚刚'
+  if (s < 3600) return `${Math.floor(s / 60)} 分钟前`
+  if (s < 86400) return `${Math.floor(s / 3600)} 小时前`
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
+}
+
+/** Derive a short project name from a free-text game idea. */
+export function nameFromPrompt(prompt: string): string {
+  const head = prompt
+    .trim()
+    .replace(/^(帮我|请|我想|我要)?(做|制作|开发|写)(一个|一款|个|款)?/, '')
+    .split(/[，。,.!！？?：:；;\n]/)[0]
+    .trim()
+  return head ? head.slice(0, 16) : '新游戏项目'
+}
+
+export const ToastContext = createContext<(text: string) => void>(() => {})
+export const useToast = () => useContext(ToastContext)

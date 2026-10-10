@@ -1,0 +1,62 @@
+import asyncio
+
+import pytest
+
+from ruojing.runtime.tools import ToolContext, registry
+
+
+def test_passing_qa_requires_current_successful_engine_evidence(services):
+    svc = services(lambda m, t: None)
+    pid = svc.storage.create_project("QA", "web", "2d")["id"]
+    svc.storage.write_game_file(pid, "main.js", "// original")
+    ctx = ToolContext(svc, pid, role="qa")
+    allowed = svc.roles["qa"].tools
+
+    async def build(pid, action, target=None):
+        return dict(ok=True, action=action, log="实际检查结果", artifacts=[], url=None)
+
+    svc.build = build
+
+    async def main():
+        report = dict(passed=True, summary="通过", issues=[])
+        ok, _ = await registry.call(ctx, "report_qa", report, allowed)
+        assert not ok and "qa" not in ctx.state
+        await registry.call(ctx, "engine_validate", {}, allowed)
+        ok, _ = await registry.call(ctx, "report_qa", report, allowed)
+        assert not ok
+        await registry.call(ctx, "engine_run", {}, allowed)
+        ok, _ = await registry.call(ctx, "report_qa", report, allowed)
+        assert ok and ctx.state["qa"]["passed"]
+        svc.storage.write_game_file(pid, "main.js", "// edited after validation")
+        ok, output = await registry.call(ctx, "report_qa", report, allowed)
+        assert not ok and "当前工程版本" in output.text
+
+    asyncio.run(main())
+
+
+@pytest.mark.parametrize("behavior", ["failed", "changed", "exception", "validate_only"])
+def test_failed_changed_or_interrupted_engine_check_cannot_pass(services, behavior):
+    svc = services(lambda m, t: None)
+    pid = svc.storage.create_project("QA", "web", "2d")["id"]
+    ctx = ToolContext(svc, pid, role="qa")
+    allowed = svc.roles["qa"].tools
+
+    async def build(pid, action, target=None):
+        if behavior == "exception":
+            raise RuntimeError("检查进程异常")
+        if behavior == "changed":
+            svc.storage.write_game_file(pid, "main.js", action)
+        return dict(ok=behavior != "failed", action="validate" if behavior == "validate_only" else action,
+                    log="日志", artifacts=[], url=None)
+
+    svc.build = build
+
+    async def main():
+        # Even an old success must be removed when a new invocation fails.
+        ctx.state["engine_checks"] = {"validate": {"ok": True, "revision": svc.storage.game_revision(pid)}}
+        await registry.call(ctx, "engine_validate", {}, allowed)
+        await registry.call(ctx, "engine_run", {}, allowed)
+        ok, _ = await registry.call(ctx, "report_qa", dict(passed=True, summary="通过"), allowed)
+        assert not ok and "qa" not in ctx.state
+
+    asyncio.run(main())

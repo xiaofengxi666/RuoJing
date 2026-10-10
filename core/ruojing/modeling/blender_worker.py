@@ -1,0 +1,366 @@
+"""Trusted, parameterised Blender operations. Runs inside Blender's Python only (`blender --background`).
+
+Adapted from RuoLing (若灵) `blender_worker.py`, Apache-2.0, Copyright 2026 RuoLing contributors.
+Changes: game-asset output (.glb with chosen origin, triangle budget stats), simplified studio setup,
+inspection/rendering of externally generated .glb models."""
+import json
+import math
+from pathlib import Path
+
+import bpy
+from mathutils import Vector
+
+GEOMETRY = {"MESH", "CURVE", "SURFACE", "FONT"}
+SOLID_SHAPES = {"box", "cylinder", "sphere", "cone", "capsule", "hemisphere"}
+
+
+def emit(payload):
+    print("__RJ__" + json.dumps(payload, ensure_ascii=True), flush=True)
+
+
+def srgb_to_linear(c):
+    return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+
+
+def visible_meshes():
+    return [o for o in bpy.context.scene.objects if o.type in GEOMETRY and not o.hide_render]
+
+
+def bounds(objects):
+    bpy.context.view_layer.update()
+    dg = bpy.context.evaluated_depsgraph_get()
+    corners = []
+    for ob in objects:
+        ev = ob.evaluated_get(dg)
+        corners += [ev.matrix_world @ Vector(c) for c in ev.bound_box]
+    if not corners:
+        raise ValueError("模型没有可渲染的几何体")
+    lo = Vector([min(p[i] for p in corners) for i in range(3)])
+    hi = Vector([max(p[i] for p in corners) for i in range(3)])
+    return lo, hi
+
+
+def stats(objects):
+    dg = bpy.context.evaluated_depsgraph_get()
+    triangles = 0
+    materials = set()
+    for ob in objects:
+        if ob.type != "MESH":
+            continue
+        mesh = ob.evaluated_get(dg).to_mesh()
+        triangles += sum(len(p.vertices) - 2 for p in mesh.polygons)
+        ob.evaluated_get(dg).to_mesh_clear()
+        materials.update(slot.material.name for slot in ob.material_slots if slot.material)
+    lo, hi = bounds(objects)
+    return dict(objects=len(objects), triangles=triangles, materials=sorted(materials),
+                size=[round(v, 4) for v in (hi - lo)], min=[round(v, 4) for v in lo], max=[round(v, 4) for v in hi])
+
+
+def make_material(spec):
+    mat = bpy.data.materials.new(spec["id"])
+    mat.use_nodes = True
+    bsdf = mat.node_tree.nodes.get("Principled BSDF")
+    color = [srgb_to_linear(c) for c in spec["color"]]
+    bsdf.inputs["Base Color"].default_value = (*color, 1)
+    bsdf.inputs["Roughness"].default_value = spec.get("roughness", 0.5)
+    bsdf.inputs["Metallic"].default_value = spec.get("metallic", 0)
+    if spec.get("emission", 0) > 0:
+        for name in ("Emission Color", "Emission"):
+            if name in bsdf.inputs:
+                bsdf.inputs[name].default_value = (*color, 1)
+                break
+        if "Emission Strength" in bsdf.inputs:
+            bsdf.inputs["Emission Strength"].default_value = spec["emission"]
+    if spec.get("alpha", 1) < 1:
+        bsdf.inputs["Alpha"].default_value = spec["alpha"]
+        if hasattr(mat, "surface_render_method"):
+            mat.surface_render_method = "BLENDED"
+    mat.diffuse_color = (*color, spec.get("alpha", 1))
+    return mat
+
+
+def primitive(part):
+    """Create one part's base mesh; returns True when it already has its exact size."""
+    shape, segments = part["shape"], part.get("segments", 32)
+    if shape == "box":
+        bpy.ops.mesh.primitive_cube_add(size=1)
+    elif shape in {"cylinder", "tube"}:
+        bpy.ops.mesh.primitive_cylinder_add(vertices=segments, radius=0.5, depth=1,
+                                            end_fill_type="NOTHING" if shape == "tube" else "NGON")
+    elif shape == "sphere":
+        bpy.ops.mesh.primitive_uv_sphere_add(segments=max(segments, 16), ring_count=max(segments // 2, 8), radius=0.5)
+    elif shape == "torus":
+        bpy.ops.mesh.primitive_torus_add(major_segments=max(segments, 12), minor_segments=12, major_radius=0.4, minor_radius=0.1)
+    elif shape == "cone":
+        bpy.ops.mesh.primitive_cone_add(vertices=segments, radius1=0.5, radius2=0, depth=1)
+    elif shape == "hemisphere":
+        import bmesh
+        bpy.ops.mesh.primitive_uv_sphere_add(segments=max(segments, 16), ring_count=max(segments // 2, 8), radius=0.5)
+        mesh = bpy.context.object.data
+        bm = bmesh.new()
+        bm.from_mesh(mesh)
+        bmesh.ops.delete(bm, geom=[v for v in bm.verts if v.co.z < -1e-6], context="VERTS")
+        bmesh.ops.holes_fill(bm, edges=[e for e in bm.edges if e.is_boundary])
+        bmesh.ops.translate(bm, verts=bm.verts, vec=(0, 0, -0.25))
+        bm.to_mesh(mesh)
+        bm.free()
+    elif shape == "capsule":
+        sx, sy, sz = part["size"]
+        radius = min(sx, sy) / 2
+        bpy.ops.mesh.primitive_uv_sphere_add(segments=max(segments, 16), ring_count=max(segments // 2, 8), radius=radius)
+        half = max(sz / 2 - radius, 0)
+        for vertex in bpy.context.object.data.vertices:
+            vertex.co.x *= sx / (2 * radius)
+            vertex.co.y *= sy / (2 * radius)
+            vertex.co.z += half if vertex.co.z > 1e-9 else -half if vertex.co.z < -1e-9 else 0
+        return True
+    else:
+        raise ValueError("不支持的基础形体：" + shape)
+    return False
+
+
+def build_model(spec, out_blend, out_glb):
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    bpy.context.scene.unit_settings.system = "METRIC"
+    mats = {m["id"]: make_material(m) for m in spec["materials"]}
+    objects = {}
+    for part in spec["parts"]:
+        exact = primitive(part)
+        obj = bpy.context.object
+        obj.name = part["id"]
+        obj.data.name = part["id"] + "_mesh"
+        if not exact:
+            obj.data.update()
+            bpy.context.view_layer.update()
+            obj.dimensions = part["size"]
+        bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
+        obj.location = part["position"]
+        obj.rotation_euler = part["rotation"]
+        if part.get("material"):
+            obj.data.materials.append(mats[part["material"]])
+        if part["shape"] != "box":
+            for poly in obj.data.polygons:
+                poly.use_smooth = True
+        if part.get("cutter"):
+            obj.hide_render = True
+            obj.hide_viewport = True
+        objects[part["id"]] = obj
+    for part in spec["parts"]:
+        obj = objects[part["id"]]
+        if part["shape"] == "tube":
+            wall = obj.modifiers.new("Wall", "SOLIDIFY")
+            wall.thickness, wall.offset, wall.use_even_offset, wall.use_rim = part["wall"], -1, True, True
+        for cutter in part.get("cut_by", []):
+            cut = obj.modifiers.new("Cut " + cutter, "BOOLEAN")
+            cut.operation, cut.object, cut.solver = "DIFFERENCE", objects[cutter], "EXACT"
+        if part.get("bevel"):
+            bevel = obj.modifiers.new("Bevel", "BEVEL")
+            bevel.width, bevel.segments, bevel.limit_method = part["bevel"], 2, "ANGLE"
+        if part.get("array"):
+            repeat = obj.modifiers.new("Array", "ARRAY")
+            repeat.count = part["array"]["count"]
+            repeat.use_relative_offset, repeat.use_constant_offset = False, True
+            repeat.constant_offset_displace = part["array"]["offset"]
+    report = geometry_report(spec)
+    recenter(spec.get("origin", "ground_center"))
+    bpy.context.scene["ruojing_model_spec"] = json.dumps(spec, ensure_ascii=True)
+    save(out_blend)
+    export_glb(out_glb)
+    return dict(blend=out_blend, glb=out_glb, geometry_report=report, stats=stats(visible_meshes()))
+
+
+def recenter(origin):
+    """Game engines expect the asset origin at the ground centre (or the geometric centre)."""
+    lo, hi = bounds(visible_meshes())
+    shift = Vector(((lo.x + hi.x) / 2, (lo.y + hi.y) / 2, (lo.z + hi.z) / 2 if origin == "center" else lo.z))
+    for ob in bpy.context.scene.objects:
+        if ob.parent is None:
+            ob.location -= shift
+
+
+def export_glb(path):
+    Path(path).parent.mkdir(parents=True, exist_ok=True)
+    bpy.ops.export_scene.gltf(filepath=str(Path(path).resolve()), export_format="GLB", export_apply=True,
+                              export_cameras=False, export_lights=False, use_visible=True)
+    if not Path(path).is_file():
+        raise ValueError("glb 导出失败")
+
+
+def save(path):
+    Path(path).parent.mkdir(parents=True, exist_ok=True)
+    bpy.context.preferences.filepaths.save_version = 0
+    bpy.ops.wm.save_as_mainfile(filepath=str(Path(path).resolve()))
+
+
+def geometry_report(spec):
+    """Deterministic gate on the evaluated scene: floating parts and an ungrounded model are hard issues,
+    parts fully hidden inside another and sub-millimetre parts are warnings."""
+    shapes = {p["id"]: p for p in spec.get("parts", [])}
+    dg = bpy.context.evaluated_depsgraph_get()
+    boxes = {}
+    for ob in visible_meshes():
+        if ob.type != "MESH":
+            continue
+        ev = ob.evaluated_get(dg)
+        corners = [ev.matrix_world @ Vector(c) for c in ev.bound_box]
+        boxes[ob.name] = (Vector([min(p[i] for p in corners) for i in range(3)]),
+                          Vector([max(p[i] for p in corners) for i in range(3)]), ob)
+    if not boxes:
+        return dict(issues=[], hard=False)
+    lo = Vector([min(b[0][i] for b in boxes.values()) for i in range(3)])
+    hi = Vector([max(b[1][i] for b in boxes.values()) for i in range(3)])
+    size = max(hi - lo)
+    tol = max(0.0005, size * 0.003)
+    issues = []
+    grounded = spec.get("origin", "ground_center") == "ground_center"
+    if grounded and abs(lo.z) > tol:
+        issues.append(dict(kind="ground", hard=False, parts=[],
+                           detail=f"整体最低点 z={lo.z:.4f} 米，导出时已自动平移到 z=0；修改时可把主体 position.z 设为其高度的一半"))
+    touch = lambda a, b: all(a[0][i] <= b[1][i] + tol and b[0][i] <= a[1][i] + tol for i in range(3))
+    reached = {name for name, b in boxes.items() if b[0].z <= lo.z + tol}
+    frontier = list(reached)
+    while frontier:
+        current = boxes[frontier.pop()]
+        for name, b in boxes.items():
+            if name not in reached and touch(current, b):
+                reached.add(name)
+                frontier.append(name)
+    floating = sorted(set(boxes) - reached)
+    if floating:
+        issues.append(dict(kind="floating", hard=True, parts=floating,
+                           detail="这些零件悬空，与其他零件和地面都不接触：" + "、".join(floating)
+                                  + "；嵌入件埋入约 1/3，贴面件重叠约 0.5 毫米"))
+    for name, (a_lo, a_hi, _) in boxes.items():
+        if min(a_hi - a_lo) < 0.0005:
+            issues.append(dict(kind="tiny", hard=False, parts=[name], detail=f"{name} 最小尺寸不足 0.5 毫米，检查单位"))
+        for other, (b_lo, b_hi, container) in boxes.items():
+            part = shapes.get(other, {})
+            if other == name or part.get("shape") not in SOLID_SHAPES or part.get("cut_by") or part.get("array"):
+                continue
+            if all(b_lo[i] + tol < a_lo[i] and a_hi[i] < b_hi[i] - tol for i in range(3)) and _inside(
+                    container, dg, [a_lo, a_hi, (a_lo + a_hi) / 2]):
+                issues.append(dict(kind="hidden", hard=False, parts=[name], detail=f"{name} 被 {other} 完全包住，看不见"))
+                break
+    return dict(size=round(size, 4), tolerance=round(tol, 5), ground_z=round(lo.z, 5), issues=issues,
+                hard=any(i["hard"] for i in issues))
+
+
+def _inside(ob, dg, points):
+    ev = ob.evaluated_get(dg)
+    inverse = ev.matrix_world.inverted()
+    for point in points:
+        local = inverse @ Vector(point)
+        found, location, normal, _ = ev.closest_point_on_mesh(local)
+        if not found or (local - location).dot(normal) >= 0:
+            return False
+    return True
+
+
+def load(path):
+    path = Path(path).resolve()
+    if path.suffix.lower() == ".blend":
+        bpy.ops.wm.open_mainfile(filepath=str(path), load_ui=False, use_scripts=False)
+    else:
+        bpy.ops.wm.read_factory_settings(use_empty=True)
+        if path.suffix.lower() in {".glb", ".gltf"}:
+            bpy.ops.import_scene.gltf(filepath=str(path))
+        elif path.suffix.lower() == ".fbx":
+            bpy.ops.import_scene.fbx(filepath=str(path))
+        elif path.suffix.lower() == ".obj":
+            bpy.ops.wm.obj_import(filepath=str(path))
+        else:
+            raise ValueError("只支持 .blend/.glb/.gltf/.fbx/.obj")
+    for ob in [o for o in bpy.context.scene.objects if o.type in {"CAMERA", "LIGHT"}]:
+        bpy.data.objects.remove(ob, do_unlink=True)
+    return visible_meshes()
+
+
+def set_engine(scene):
+    for engine in ("BLENDER_EEVEE_NEXT", "BLENDER_EEVEE", "BLENDER_WORKBENCH"):
+        try:
+            scene.render.engine = engine
+            return engine
+        except TypeError:
+            continue
+
+
+def aim(obj, target):
+    obj.rotation_euler = (target - obj.location).to_track_quat("-Z", "Y").to_euler()
+
+
+def views(path, out_dir, px=512):
+    """Orthographic front (-Y), side (+X), top and a three-quarter perspective on a neutral backdrop."""
+    objects = load(path)
+    lo, hi = bounds(objects)
+    center, size = (lo + hi) / 2, max(max(hi - lo), 1e-3)
+    scene = bpy.context.scene
+    set_engine(scene)
+    scene.render.resolution_x = scene.render.resolution_y = px
+    scene.render.film_transparent = False
+    if hasattr(scene, "eevee") and hasattr(scene.eevee, "taa_render_samples"):
+        scene.eevee.taa_render_samples = 16
+    world = scene.world or bpy.data.worlds.new("RJ_World")
+    scene.world = world
+    world.use_nodes = True
+    world.node_tree.nodes["Background"].inputs["Color"].default_value = (0.2, 0.21, 0.23, 1)
+    world.node_tree.nodes["Background"].inputs["Strength"].default_value = 0.8
+    for name, rotation, energy in (("RJ_Key", (0.9, 0.2, 0.6), 3.5), ("RJ_Fill", (1.1, -0.3, -2.2), 1.2),
+                                   ("RJ_Rim", (-0.6, 0, 3.0), 2.0)):
+        light = bpy.data.objects.new(name, bpy.data.lights.new(name, "SUN"))
+        light.data.energy = energy
+        light.rotation_euler = rotation
+        scene.collection.objects.link(light)
+    bpy.ops.mesh.primitive_plane_add(size=size * 8, location=(center.x, center.y, lo.z))
+    floor = bpy.context.object
+    floor.name = "RJ_Floor"
+    floor_mat = bpy.data.materials.new("RJ_Floor")
+    floor_mat.use_nodes = True
+    floor_mat.node_tree.nodes["Principled BSDF"].inputs["Base Color"].default_value = (0.35, 0.36, 0.38, 1)
+    floor.data.materials.append(floor_mat)
+    cam = bpy.data.objects.new("RJ_Cam", bpy.data.cameras.new("RJ_Cam"))
+    scene.collection.objects.link(cam)
+    scene.camera = cam
+    out = {}
+    for name, direction, ortho in (("front", (0, -1, 0), True), ("side", (1, 0, 0), True),
+                                   ("top", (0, 0, 1), True), ("perspective", (0.85, -1.15, 0.75), False)):
+        cam.data.type = "ORTHO" if ortho else "PERSP"
+        cam.data.ortho_scale = size * 1.35
+        distance = size * (3.0 if ortho else 2.7)
+        cam.data.clip_end = distance * 5
+        cam.location = center + Vector(direction).normalized() * distance
+        if name == "top":
+            cam.rotation_euler = (0, 0, 0)
+        else:
+            aim(cam, center)
+        floor.hide_render = ortho
+        target = Path(out_dir) / f"{name}.png"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        scene.render.filepath = str(target)
+        try:
+            bpy.ops.render.render(write_still=True)
+        except RuntimeError:
+            scene.render.engine = "BLENDER_WORKBENCH"  # No GPU context for EEVEE: fall back.
+            bpy.ops.render.render(write_still=True)
+        out[name] = str(target)
+    return dict(views=out)
+
+
+def inspect(path, out_glb=None):
+    objects = load(path)
+    info = stats(objects)
+    if out_glb:
+        export_glb(out_glb)
+        info["glb"] = out_glb
+    return info
+
+
+def main(args):
+    op = args["operation"]
+    if op == "model":
+        emit(build_model(args["spec"], args["out_blend"], args["out_glb"]))
+    elif op == "views":
+        emit(views(args["path"], args["out_dir"], args.get("px", 512)))
+    elif op == "inspect":
+        emit(inspect(args["path"], args.get("out_glb")))
+    else:
+        raise ValueError("unknown operation " + op)

@@ -1,0 +1,60 @@
+.capability-body { max-width: 1140px; margin: 0 auto; }
+.capability-tabs { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; border-bottom: 1px solid var(--border); padding-bottom: 16px; margin-bottom: 26px; }
+.capability-tabs button { display: inline-flex; gap: 8px; align-items: center; padding: 10px 16px; border-radius: 9px; color: var(--text-dim); font-size: 12px; }
+.capability-tabs button:hover { background: var(--bg-hover); }
+.capability-tabs button[aria-current='page'] { background: var(--brand-soft); color: var(--brand-ink); font-weight: 600; }
+.capability-content { display: flex; flex-direction: column; gap: 22px; min-width: 0; }
+.pref-success { display: flex; align-items: center; gap: 8px; color: var(--ok); font-size: 12px; line-height: 1.8; }
+.capability-section-head { display: flex; justify-content: space-between; align-items: center; gap: 14px; }
+.capability-section-head h2 { margin: 0 0 8px; font-size: 18px; font-weight: 600; }
+.capability-section-head p { margin: 0; color: var(--text-dim); font-size: 12px; line-height: 1.8; }
+.capability-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.capability-card { display: flex; flex-direction: column; align-items: flex-start; gap: 14px; min-width: 0; padding: 24px; border: 1px solid var(--border); border-radius: 16px; background: var(--bg-panel); }
+.capability-card h3 { font-size: 16px; line-height: 1.6; margin: 0; overflow-wrap: anywhere; }
+.capability-card p { font-size: 12px; color: var(--text-dim); line-height: 1.8; margin: 0; overflow-wrap: anywhere; }
+.capability-card small { color: var(--text-dim); font-size: 10px; line-height: 1.7; overflow-wrap: anywhere; }
+.capability-card > .btn, .capability-card-actions { margin-top: auto; }
+.capability-card > .pref-toggle { width: 100%; }
+.capability-card-meta { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; color: var(--brand-ink); }
+.capability-card-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; width: 100%; padding-top: 8px; }
+.capability-card-actions .primary { margin-left: auto; }
+.expert-role-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.expert-role-symbol { width: 40px; height: 40px; display: grid; place-items: center; background: var(--surface); border-radius: 12px; }
+.team-member-editor { display: grid; gap: 10px; }
+.team-member-editor > div { padding: 13px; border: 1px solid var(--border); border-radius: 9px; background: var(--bg); }
+.team-member-editor > .selected { border-color: var(--brand-line); }
+.team-member-editor label { display: flex; align-items: center; gap: 10px; cursor: pointer; flex-wrap: wrap; }
+.team-member-editor input { width: 14px; height: 14px; }
+.team-member-editor strong { font-size: 12px; }
+.team-member-editor small { flex: 1; min-width: 120px; font-size: 10px; }
+.team-member-editor textarea { margin-top: 12px; min-height: 65px; }
+.extension-toolbar { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 10px; }
+.extension-toolbar > span { margin-right: auto; color: var(--text-dim); font-size: 12px; }
+.mcp-tools { width: 100%; border-top: 1px solid var(--border); padding-top: 13px; font-size: 11px; overflow-wrap: anywhere; }
+.mcp-tools summary { cursor: pointer; color: var(--brand-ink); }
+.mcp-tools > div { padding: 10px 0; }
+.mcp-tools p { font-size: 10px; }
+.team-selector select { max-width: 165px; text-overflow: ellipsis; }
+.team-selector-retry { font-size: 10px; color: var(--warn); }
+.home-capability-links { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 24px; margin-bottom: 28px; }
+.home-capability-links button { display: flex; align-items: center; gap: 12px; min-width: 0; padding: 17px; border: 1px solid var(--border); border-radius: 13px; background: var(--bg-panel); text-align: left; }
+.home-capability-links button:hover { border-color: var(--brand-line); background: var(--brand-wash); }
+.home-capability-links button > svg { color: var(--brand-ink); flex-shrink: 0; }
+.home-capability-links button > svg:last-child { margin-left: auto; width: 14px; }
+.home-capability-links strong { display: block; color: var(--text); font-size: 12px; font-weight: 600; }
+.home-capability-links small { display: block; margin-top: 5px; color: var(--text-dim); font-size: 10px; line-height: 1.7; }
+@media (max-width: 1300px) { .capability-grid, .expert-role-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 640px) {
+  .capability-tabs { gap: 3px; margin-bottom: 22px; }
+  .capability-tabs button { font-size: 11px; gap: 5px; padding: 9px 10px; }
+  .capability-grid, .expert-role-grid { grid-template-columns: minmax(0, 1fr); }
+  .capability-card { padding: 20px; }
+  .capability-section-head { align-items: flex-start; }
+  .capability-section-head .pref-tag { white-space: nowrap; }
+  .home-capability-links { gap: 7px; margin-top: 18px; }
+  .home-capability-links button { align-items: flex-start; flex-direction: column; padding: 12px 10px; gap: 8px; }
+  .home-capability-links button > svg:last-child { display: none; }
+  .home-capability-links strong { font-size: 11px; }
+  .home-capability-links small { font-size: 9px; }
+  .extension-toolbar > span { width: 100%; }
+}
