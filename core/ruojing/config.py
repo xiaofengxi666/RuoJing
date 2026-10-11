@@ -8,13 +8,15 @@ from pathlib import Path
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
+from .quality import Quality
 
 MASK = "***"
 SECRET_KEYS = {"api_key"}
 
 DEFAULTS = {
     "llm": {"base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1", "api_key": "", "model": "qwen-plus",
-            "vision_model": "qwen-vl-max", "temperature": 0.4, "max_tokens": 8192},
+            "vision_model": "qwen-vl-max", "temperature": 0.4, "max_tokens": 8192, "max_retries": 3,
+            "role_models": {"producer": "", "engineer": "", "qa": "", "summary": ""}},
     "image": {
         "default": "dashscope",
         "dashscope": {"api_key": "", "model": "wanx2.1-t2i-turbo", "base_url": "https://dashscope.aliyuncs.com"},
@@ -33,8 +35,9 @@ DEFAULTS = {
                 "godot_source": "E:/Harmong_Zero/godot-master",
                 "cocos_source": "E:/Harmong_Zero/cocos4-4.0.0"},
     "concurrency": {"tasks": 4, "llm": 4, "image": 2, "model3d": 2, "blender": 1, "engine": 1},
-    "agent": {"max_steps": 24, "max_fix_rounds": 2},
-    "creation": {"engine": "web", "dimension": "2d", "mode": "team"},
+    "agent": {"max_steps": 24, "max_fix_rounds": 2, "max_replans": 1, "context_budget": 160000,
+              "max_parallel_tools": 4, "llm_compaction": True, "max_context_retries": 3},
+    "creation": {"engine": "web", "dimension": "2d", "mode": "team", "quality": "high"},
     "appearance": {"theme": "light", "reduce_motion": False},
     "memory": {"enabled": True, "items": []},
 }
@@ -65,6 +68,7 @@ class CreationSettings(BaseModel):
     engine: Literal["web", "godot", "cocos", "unity", "unreal"] = "web"
     dimension: Literal["2d", "3d"] = "2d"
     mode: Literal["team", "expert"] = "team"
+    quality: Quality = "high"
 
 
 class AppearanceSettings(BaseModel):
@@ -102,11 +106,19 @@ def validate_settings(data: dict) -> dict:
         if not 1 <= value <= 16:
             raise ValueError(f"并发数 {key} 必须在 1–16 之间")
     for section, key, low, high in (("agent", "max_steps", 1, 100), ("agent", "max_fix_rounds", 0, 5),
+                                    ("agent", "max_replans", 0, 3),
+                                    ("agent", "context_budget", 16000, 2000000), ("agent", "max_parallel_tools", 1, 16),
+                                    ("agent", "max_context_retries", 0, 5),
+                                    ("llm", "max_retries", 0, 8),
                                     ("llm", "temperature", 0, 2), ("llm", "max_tokens", 256, 131072)):
         if not low <= data[section][key] <= high:
             raise ValueError(f"{section}.{key} 必须在 {low}–{high} 之间")
     if not data["llm"]["model"].strip():
         raise ValueError("请填写大模型名称")
+    for role, model in data["llm"]["role_models"].items():
+        if len(model) > 200 or any(ord(c) < 32 for c in model):
+            raise ValueError(f"llm.role_models.{role} 须为不超过 200 字的模型名称")
+        data["llm"]["role_models"][role] = model.strip()
     # Windows Explorer's “copy as path” adds quotes; these are not part of the path.
     for key, value in data["engines"].items():
         data["engines"][key] = value.strip().strip('"').strip()
@@ -129,6 +141,13 @@ def home() -> Path:
 
 def _merge(base: dict, patch: dict, keep_masked: bool) -> dict:
     out = copy.deepcopy(base)
+    # Credentials belong to the endpoint where the user supplied them. Enforce
+    # this here, not just in the settings form (imports and direct API writes too).
+    if keep_masked and "base_url" in patch and "api_key" in base:
+        old_url = str(base.get("base_url", "")).strip().rstrip("/")
+        new_url = str(patch["base_url"]).strip().rstrip("/")
+        if old_url != new_url:
+            out["api_key"] = ""
     for key, value in patch.items():
         if isinstance(value, dict) and isinstance(out.get(key), dict):
             out[key] = _merge(out[key], value, keep_masked)

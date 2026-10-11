@@ -1,5 +1,6 @@
 """Godot 4 driven entirely from the command line: --import, a short headless run, --export-release."""
 import re
+import json
 import xml.etree.ElementTree as ET
 from functools import lru_cache
 from pathlib import Path
@@ -144,7 +145,7 @@ class GodotEngine(Engine):
         return False, "未找到 Godot 4 可执行文件：请下载官方编辑器（godotengine.org）或编译 godot-master，并在设置中填写路径"
 
     def scaffold(self, game_dir: Path, project: dict) -> None:
-        name = project["name"].replace('"', "'")
+        name = json.dumps(project["name"], ensure_ascii=False)[1:-1]
         three_d = project.get("dimension") == "3d"
         write_if_missing(game_dir / "project.godot", PROJECT.format(name=name))
         write_if_missing(game_dir / "scenes/main.tscn", MAIN_3D if three_d else MAIN_2D)

@@ -11,9 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 from .events import now
 from .storage import new_id
-from .capabilities import TeamInput, MCPInput
-
-ROLE_IDS = {"producer", "designer", "artist", "modeler", "godot_engineer", "web_engineer", "engine_engineer", "qa"}
+from .capabilities import TeamInput, MCPInput, ROLE_IDS
 ENGINE_IDS = {"godot", "web", "cocos", "unity", "unreal"}
 
 
@@ -22,7 +20,7 @@ class SkillInput(BaseModel):
     name: str = Field(min_length=1, max_length=80)
     description: str = Field(min_length=1, max_length=300)
     instructions: str = Field(min_length=1, max_length=8000)
-    roles: list[str] = Field(default_factory=list, max_length=8)
+    roles: list[str] = Field(default_factory=list, max_length=9)
     engines: list[str] = Field(default_factory=list, max_length=5)
     enabled: bool = True
     expected_version: int | None = Field(None, ge=1)

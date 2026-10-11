@@ -1,0 +1,170 @@
+"""Per-start authentication and browser origin boundary for the local creator service."""
+import hmac
+import os
+import re
+import secrets
+import time
+from urllib.parse import parse_qsl, urlencode, urlsplit
+
+from starlette.responses import JSONResponse, Response
+
+
+def origin(value: str) -> str:
+    try:
+        url = urlsplit(value)
+        if url.scheme not in {"http", "https"} or not url.hostname or url.username or url.password:
+            return ""
+        port = url.port or (443 if url.scheme == "https" else 80)
+        hostname = url.hostname.lower()
+        if ":" in hostname:
+            hostname = f"[{hostname}]"
+        return f"{url.scheme}://{hostname}:{port}"
+    except ValueError:
+        return ""
+
+
+def target(path: str, query: str = "") -> str:
+    # Preserve duplicate-parameter order: FastAPI selects the last value.
+    return path + "?" + urlencode(parse_qsl(query, keep_blank_values=True))
+
+
+RESOURCE_API = re.compile(r"^/api/projects/[A-Za-z0-9_-]+/(?:download|artifact|commerce/download)$")
+
+
+class Access:
+    def __init__(self):
+        # Do not inherit the creator credential into subsequently launched game/engine processes.
+        configured = os.environ.pop("RUOJING_AUTH_TOKEN", "")
+        if configured and (len(configured) < 32 or not configured.isascii()):
+            raise ValueError("RUOJING_AUTH_TOKEN 须为至少 32 个 ASCII 字符")
+        self.token = configured or secrets.token_urlsafe(32)
+        self.pair_code = secrets.token_urlsafe(24)
+        self.sessions: list[str] = []
+        self.tickets: dict[str, tuple[str, float, bool]] = {}
+        if not configured:
+            print(f"若境本机配对码（仅本次启动有效）：{self.pair_code}", flush=True)
+
+    def valid(self, token: str) -> bool:
+        return bool(token) and token.isascii() and any(hmac.compare_digest(token, value) for value in [self.token, *self.sessions])
+
+    def pair(self, code: str) -> str | None:
+        if not self.pair_code or not code.isascii() or not hmac.compare_digest(code, self.pair_code):
+            return None
+        self.pair_code = secrets.token_urlsafe(24)
+        print(f"若境本机配对码（仅本次启动有效）：{self.pair_code}", flush=True)
+        session = secrets.token_urlsafe(32)
+        self.sessions.append(session)
+        self.sessions = self.sessions[-16:]
+        return session
+
+    def issue(self, path: str, query: str = "", *, websocket=False) -> str:
+        self.tickets = {key: value for key, value in self.tickets.items() if value[1] > time.monotonic()}
+        while len(self.tickets) >= 2048:
+            self.tickets.pop(next(iter(self.tickets)))
+        ticket = secrets.token_urlsafe(24)
+        self.tickets[ticket] = (target(path, query), time.monotonic() + (30 if websocket else 300), websocket)
+        return ticket
+
+    def redeem(self, ticket: str, path: str, query: str, *, websocket=False) -> bool:
+        entry = self.tickets.get(ticket)
+        if not entry or entry[1] <= time.monotonic() or entry[0] != target(path, query) or entry[2] != websocket:
+            return False
+        if websocket:
+            del self.tickets[ticket]
+        return True
+
+
+class CreatorBoundary:
+    """Reject foreign browser requests before handlers, including no-CORS writes and WS."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] not in {"http", "websocket"}:
+            return await self.app(scope, receive, send)
+        headers = dict(scope.get("headers", []))
+        request_origin = headers.get(b"origin", b"").decode("latin1")
+        scheme = "https" if scope.get("scheme") in {"https", "wss"} else "http"
+        host = headers.get(b"host", b"").decode("latin1")
+        own = origin(scheme + "://" + host)
+        configured = os.environ.get("RUOJING_CREATOR_ORIGINS", "http://127.0.0.1:5173,http://localhost:5173")
+        allowed = {own, *(origin(item.strip()) for item in configured.split(","))} - {""}
+        protected = scope["type"] == "websocket" or scope["path"].startswith(("/api/", "/files/", "/play/")) or scope["path"] in {"/docs", "/redoc", "/openapi.json"}
+        source = origin(request_origin or headers.get(b"referer", b"").decode("latin1"))
+        scope.setdefault("state", {})["creator_origin"] = source if source in allowed else own
+        trusted_hosts = {item.strip().lower() for item in os.environ.get(
+            "RUOJING_CREATOR_HOSTS", "127.0.0.1,localhost,::1").split(",")}
+        try:
+            host_denied = urlsplit(scheme + "://" + host).hostname not in trusted_hosts
+            server_port = (scope.get("server") or (None, 80))[1]
+            host_denied = host_denied or urlsplit(own).port != server_port
+        except ValueError:
+            host_denied = True
+        denied = host_denied or bool(request_origin) and origin(request_origin) not in allowed
+        # Forms, images and navigations may omit Origin. Check their source as well.
+        if not request_origin and headers.get(b"sec-fetch-site") in {b"cross-site", b"same-site"}:
+            denied = denied or origin(headers.get(b"referer", b"").decode("latin1")) not in allowed
+        access = getattr(scope["app"].state, "access", None)
+        if access is None:
+            if scope["type"] == "websocket":
+                return await send({"type": "websocket.close", "code": 4401})
+            return await JSONResponse({"detail": "服务尚未就绪"}, 503)(scope, receive, send)
+        authorization = headers.get(b"authorization", b"").decode("latin1")
+        authenticated = access.valid(authorization[7:]) if authorization.startswith("Bearer ") else False
+        pairs = parse_qsl(scope.get("query_string", b"").decode("latin1"), keep_blank_values=True)
+        tickets = [value for key, value in pairs if key == "__ticket"]
+        query = urlencode([(key, value) for key, value in pairs if key != "__ticket"])
+        capability = False
+        if tickets:
+            scope["query_string"] = query.encode("ascii")  # Do not put tickets in access logs.
+        if len(tickets) == 1 and (scope["type"] == "websocket" or scope["method"] in {"GET", "HEAD"}):
+            capability = access.redeem(tickets[0], scope["path"], query, websocket=scope["type"] == "websocket")
+        if capability and not request_origin:
+            # A scoped file link can be opened without a Referer, but WS must have a browser Origin.
+            capability = scope["type"] != "websocket"
+            denied = host_denied if capability else denied
+        if denied:
+            if scope["type"] == "websocket":
+                return await send({"type": "websocket.close", "code": 1008})
+            return await JSONResponse({"detail": "创作接口拒绝来自非受信页面的请求"}, 403)(scope, receive, send)
+        if scope["type"] == "http" and protected and scope["method"] == "OPTIONS" and request_origin:
+            requested = {s.strip().lower() for s in headers.get(b"access-control-request-headers", b"").decode("latin1").split(",") if s.strip()}
+            if requested - {"authorization", "content-type", "range"} or headers.get(b"access-control-request-method") not in {b"GET", b"HEAD", b"POST", b"PUT", b"PATCH", b"DELETE"}:
+                return await JSONResponse({"detail": "不允许的预检请求"}, 403)(scope, receive, send)
+            return await Response(status_code=204, headers={
+                "Access-Control-Allow-Origin": request_origin,
+                "Access-Control-Allow-Methods": "GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS",
+                "Access-Control-Allow-Headers": "Authorization, Content-Type, Range",
+                "Vary": "Origin",
+            })(scope, receive, send)
+        public = scope["type"] == "http" and ((scope["path"] == "/api/health" and scope["method"] == "GET")
+            or (scope["path"] == "/api/access/pair" and scope["method"] == "POST"))
+        if protected and not public and not (authenticated or capability):
+            if scope["type"] == "websocket":
+                return await send({"type": "websocket.close", "code": 4401})
+            response_headers = {"Cache-Control": "no-store"}
+            if request_origin:
+                response_headers.update({"Access-Control-Allow-Origin": request_origin, "Vary": "Origin"})
+            return await JSONResponse({"detail": "请连接本次启动的若境服务"}, 401, headers=response_headers)(scope, receive, send)
+
+        async def guarded_send(message):
+            if message["type"] == "http.response.start":
+                extra = [(b"x-content-type-options", b"nosniff"), (b"referrer-policy", b"no-referrer"), (b"cache-control", b"no-store")]
+                if protected:
+                    # Approved development UIs also load images/models with no-CORS requests.
+                    policy = b"cross-origin" if capability or source in allowed and source != own else b"same-origin"
+                    extra += [(b"cross-origin-resource-policy", policy),
+                              (b"vary", b"Origin, Referer, Sec-Fetch-Site")]
+                if request_origin and not denied and protected:
+                    extra += [(b"access-control-allow-origin", request_origin.encode("latin1")), (b"vary", b"Origin"),
+                              (b"access-control-expose-headers", b"Content-Disposition")]
+                # Artifacts may contain active HTML/SVG. Never execute them with creator authority,
+                # even when opened directly instead of through the Play panel.
+                if scope["path"].startswith("/files/"):
+                    extra += [(b"content-security-policy", b"sandbox; default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'")]
+                else:
+                    extra += [(b"content-security-policy", b"frame-ancestors 'none'; object-src 'none'; base-uri 'self'; script-src 'self'")]
+                message = {**message, "headers": [*message.get("headers", []), *extra]}
+            await send(message)
+        await self.app(scope, receive, guarded_send)

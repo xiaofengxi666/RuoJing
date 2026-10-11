@@ -3,14 +3,16 @@
 Validation is static (node --check + local reference resolution); `run` loads the page in a headless
 Chromium/Edge so runtime errors reported by the injected console hook reach the QA expert."""
 import re
+import html
+import json
 import shutil
 import uuid
-import zipfile
 from html.parser import HTMLParser
 from pathlib import Path
-from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+from urllib.parse import parse_qsl, unquote, urlencode, urlsplit, urlunsplit
 
 from ..config import find_executable
+from ..storage import write_archive
 from .base import BuildResult, Engine, run_process, write_if_missing
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -21,7 +23,6 @@ BROWSERS = ["C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe",
             "C:/Program Files/Microsoft/Edge/Application/msedge.exe",
             "C:/Program Files/Google/Chrome/Application/chrome.exe",
             "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"]
-REFERENCE = re.compile(r"""(?:src|href)\s*=\s*["']([^"'#?]+)["']""", re.I)
 IMPORT = re.compile(r"""(?:import|export)\s[^'"]*?from\s*["']([^"']+)["']|import\s*\(\s*["']([^"']+)["']\s*\)|import\s+["']([^"']+)["']""")
 
 INDEX_2D = """<!doctype html>
@@ -64,27 +65,60 @@ MAIN_2D = """// {name} — Canvas 2D 小游戏入口。
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
 const keys = new Set();
-addEventListener('keydown', (e) => keys.add(e.code));
+const controls = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'KeyA', 'KeyD', 'KeyW', 'KeyS']);
+let pointer = null;
+let paused = false;
+const player = {{ x: innerWidth / 2, y: innerHeight / 2, speed: 260 }};
+const clamp = (value, size) => size < 36 ? size / 2 : Math.max(18, Math.min(size - 18, value));
+addEventListener('keydown', (e) => {{
+  if (controls.has(e.code)) {{ e.preventDefault(); paused = false; keys.add(e.code); }}
+}});
 addEventListener('keyup', (e) => keys.delete(e.code));
+const release = () => {{ keys.clear(); pointer = null; paused = true; }};
+addEventListener('blur', release);
+document.addEventListener('visibilitychange', () => {{ if (document.hidden) release(); }});
+function point(e) {{
+  const rect = canvas.getBoundingClientRect();
+  return {{ x: e.clientX - rect.left, y: e.clientY - rect.top, id: e.pointerId }};
+}}
+canvas.addEventListener('pointerdown', (e) => {{
+  if (pointer) return;
+  paused = false;
+  pointer = point(e);
+  canvas.setPointerCapture(e.pointerId);
+}});
+canvas.addEventListener('pointermove', (e) => {{ if (pointer?.id === e.pointerId) pointer = point(e); }});
+for (const event of ['pointerup', 'pointercancel', 'lostpointercapture']) {{
+  canvas.addEventListener(event, (e) => {{ if (pointer?.id === e.pointerId) pointer = null; }});
+}}
 
 function resize() {{
-  canvas.width = innerWidth * devicePixelRatio;
-  canvas.height = innerHeight * devicePixelRatio;
-  ctx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
+  const ratio = Math.min(devicePixelRatio || 1, 2);
+  canvas.width = Math.round(innerWidth * ratio);
+  canvas.height = Math.round(innerHeight * ratio);
+  ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+  player.x = clamp(player.x, innerWidth);
+  player.y = clamp(player.y, innerHeight);
 }}
 addEventListener('resize', resize);
 resize();
 
-const player = {{ x: innerWidth / 2, y: innerHeight / 2, speed: 260 }};
 let last = performance.now();
 
 function frame(now) {{
   const dt = Math.min((now - last) / 1000, 0.05);
   last = now;
-  if (keys.has('ArrowLeft') || keys.has('KeyA')) player.x -= player.speed * dt;
-  if (keys.has('ArrowRight') || keys.has('KeyD')) player.x += player.speed * dt;
-  if (keys.has('ArrowUp') || keys.has('KeyW')) player.y -= player.speed * dt;
-  if (keys.has('ArrowDown') || keys.has('KeyS')) player.y += player.speed * dt;
+  if (!paused) {{
+    let dx = Number(keys.has('ArrowRight') || keys.has('KeyD')) - Number(keys.has('ArrowLeft') || keys.has('KeyA'));
+    let dy = Number(keys.has('ArrowDown') || keys.has('KeyS')) - Number(keys.has('ArrowUp') || keys.has('KeyW'));
+    if (pointer) {{ dx = pointer.x - player.x; dy = pointer.y - player.y; }}
+    const distance = Math.hypot(dx, dy);
+    if (distance > 0) {{
+      const step = pointer ? Math.min(player.speed * dt, distance) : player.speed * dt;
+      player.x = clamp(player.x + dx / distance * step, innerWidth);
+      player.y = clamp(player.y + dy / distance * step, innerHeight);
+    }}
+  }}
   ctx.fillStyle = '#10131a';
   ctx.fillRect(0, 0, innerWidth, innerHeight);
   ctx.fillStyle = '#5ad1ff';
@@ -93,7 +127,11 @@ function frame(now) {{
   ctx.fill();
   ctx.fillStyle = '#e6e9ef';
   ctx.font = '20px sans-serif';
-  ctx.fillText('{name}', 24, 36);
+  ctx.fillText({name_literal}, 24, 36);
+  ctx.font = '13px sans-serif';
+  ctx.fillStyle = '#a6b4c8';
+  ctx.fillText(paused ? '已暂停 · 按方向键或触碰画面继续' : '方向键 / WASD 移动 · 触碰画面移动', 24, 62);
+  ctx.fillText('基础交互示例 · 提交创意后由专家制作完整游戏', 24, innerHeight - 24);
   requestAnimationFrame(frame);
 }}
 requestAnimationFrame(frame);
@@ -180,16 +218,16 @@ class WebEngine(Engine):
         return True, "；".join(parts)
 
     def scaffold(self, game_dir: Path, project: dict) -> None:
-        name = project["name"].replace("<", "").replace(">", "")
+        name = project["name"].replace("\r", " ").replace("\n", " ").replace("\u2028", " ").replace("\u2029", " ")
         if project.get("dimension") == "3d":
             local = vendor_three(game_dir)
             three = "./vendor/three/three.module.js" if local else "https://unpkg.com/three@0.180.0/build/three.module.js"
             addons = "./vendor/three/addons/" if local else "https://unpkg.com/three@0.180.0/examples/jsm/"
-            write_if_missing(game_dir / "index.html", INDEX_3D.format(name=name, three=three, addons=addons))
+            write_if_missing(game_dir / "index.html", INDEX_3D.format(name=html.escape(name), three=three, addons=addons))
             write_if_missing(game_dir / "src/main.js", MAIN_3D.format(name=name))
         else:
-            write_if_missing(game_dir / "index.html", INDEX_2D.format(name=name))
-            write_if_missing(game_dir / "src/main.js", MAIN_2D.format(name=name))
+            write_if_missing(game_dir / "index.html", INDEX_2D.format(name=html.escape(name)))
+            write_if_missing(game_dir / "src/main.js", MAIN_2D.format(name=name, name_literal=json.dumps(name)))
         write_if_missing(game_dir / "style.css", STYLE)
         (game_dir / "assets").mkdir(exist_ok=True)
 
@@ -201,8 +239,13 @@ class WebEngine(Engine):
         index = game_dir / "index.html"
         if not index.is_file():
             return BuildResult(False, "validate", "缺少 index.html")
-        html = index.read_text("utf-8", errors="replace")
-        problems += _missing_references(game_dir, index, REFERENCE.findall(html))
+        document = _WebDocument()
+        document.feed(index.read_text("utf-8", errors="replace"))
+        problems += _missing_references(game_dir, index, document.references)
+        for source, module in document.scripts:
+            if module:
+                specifiers = [next(s for s in groups if s) for groups in IMPORT.findall(source)]
+                problems += _missing_references(game_dir, index, [s for s in specifiers if s.startswith(".")])
         scripts = [p for p in game_dir.rglob("*") if p.suffix in {".js", ".mjs"} and "vendor" not in p.parts
                    and "build" not in p.relative_to(game_dir).parts]
         for script in scripts:
@@ -211,17 +254,26 @@ class WebEngine(Engine):
             problems += _missing_references(game_dir, script, [s for s in specifiers if s.startswith(".")])
         node = self.node()
         checked = 0
+        for stylesheet in game_dir.rglob("*.css"):
+            if any(part in {"vendor", "build", "node_modules"} for part in stylesheet.relative_to(game_dir).parts):
+                continue
+            css = re.sub(r"/\*.*?\*/", "", stylesheet.read_text("utf-8", errors="replace"), flags=re.S)
+            refs = re.findall(r'''url\(\s*["']?([^\s"')]+)["']?\s*\)|@import\s+["']([^"']+)["']''', css, re.I)
+            problems += _missing_references(game_dir, stylesheet, [a or b for a, b in refs])
         if node:
-            for script in scripts:
+            sources = [(script.relative_to(game_dir).as_posix(), script.read_bytes(), True) for script in scripts]
+            sources += [(f"index.html 内联脚本 {i + 1}", source.encode("utf-8"), module)
+                        for i, (source, module) in enumerate(document.scripts)]
+            for relative, source, module in sources:
                 # Browsers load these as ES modules; plain `node --check` silently passes broken ESM .js files.
-                relative = script.relative_to(game_dir).as_posix()
-                code, log = await run_process([node, "--input-type=module", "--check"], timeout=30,
-                                              input=script.read_bytes())
+                code, log = await run_process([node, "--input-type=" + ("module" if module else "commonjs"), "--check"],
+                                              timeout=30, input=source)
                 checked += 1
                 if code != 0:
                     log = log.replace("[stdin]", relative).split("\n    at ")[0]
                     problems.append(f"{relative} 语法错误：\n{log.strip()[-1500:]}")
-        log = "\n".join(problems) if problems else f"静态检查通过：{len(scripts)} 个脚本" + (f"，{checked} 个已做语法检查" if checked else "")
+        log = "\n".join(problems) if problems else f"静态检查通过：{len(scripts) + len(document.scripts)} 个脚本" + (
+            f"，{checked} 个已做语法检查" if checked else "；未找到 Node，未执行脚本语法检查")
         return BuildResult(not problems, "validate", log)
 
     async def smoke(self, url: str, seconds: float = 6) -> BuildResult:
@@ -256,11 +308,37 @@ class WebEngine(Engine):
     async def export(self, game_dir: Path, target: str | None = None) -> BuildResult:
         out = game_dir / "build" / "web.zip"
         out.parent.mkdir(parents=True, exist_ok=True)
-        files = [p for p in game_dir.rglob("*") if p.is_file() and "build" not in p.relative_to(game_dir).parts]
-        with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as archive:
-            for path in files:
-                archive.write(path, path.relative_to(game_dir).as_posix())
-        return BuildResult(True, "export", f"已打包 {len(files)} 个文件，可直接部署到任意静态服务器", ["build/web.zip"])
+        count = write_archive(game_dir, out)
+        return BuildResult(True, "export", f"已打包 {count} 个文件，可直接部署到任意静态服务器", ["build/web.zip"])
+
+
+class _WebDocument(HTMLParser):
+    """Ignore commented markup and data scripts; collect actual browser script bodies."""
+
+    def __init__(self):
+        super().__init__()
+        self.references: list[str] = []
+        self.scripts: list[tuple[str, bool]] = []
+        self._script: list[str] | None = None
+        self._module = False
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        self.references.extend(value for key, value in attrs.items() if key in {"src", "href"} and value)
+        if tag == "script" and not attrs.get("src"):
+            kind = (attrs.get("type") or "").lower().strip()
+            if kind in {"", "module", "text/javascript", "application/javascript"}:
+                self._script = []
+                self._module = kind == "module"
+
+    def handle_data(self, data):
+        if self._script is not None:
+            self._script.append(data)
+
+    def handle_endtag(self, tag):
+        if tag == "script" and self._script is not None:
+            self.scripts.append(("".join(self._script), self._module))
+            self._script = None
 
 
 class _SmokeDocument(HTMLParser):
@@ -278,9 +356,12 @@ class _SmokeDocument(HTMLParser):
 def _missing_references(game_dir: Path, owner: Path, references: list[str]) -> list[str]:
     missing = []
     for ref in references:
-        if re.match(r"^(https?:|data:|blob:|mailto:|//)", ref) or not ref.strip():
+        ref = ref.strip()
+        parts = urlsplit(ref)
+        if parts.scheme or parts.netloc or not parts.path:
             continue
-        target = (game_dir / ref.lstrip("/")) if ref.startswith("/") else (owner.parent / ref)
-        if not target.resolve().exists():
+        path = unquote(parts.path)
+        target = (game_dir / path.lstrip("/")) if path.startswith("/") else (owner.parent / path)
+        if not target.resolve().is_relative_to(game_dir.resolve()) or not target.is_file():
             missing.append(f"{owner.relative_to(game_dir).as_posix()} 引用的文件不存在：{ref}")
     return missing

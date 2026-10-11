@@ -1,0 +1,8 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>星格寻路</title><link rel="stylesheet" href="style.css"></head>
+<body><main><h1>星格寻路</h1><p>方向键或按钮移动，绕过红色障碍，到达右下角星球。</p>
+<p>状态：<strong id="phase">menu</strong> · 步数：<strong id="moves">0</strong></p>
+<div id="board" aria-label="3乘3地图"></div><p id="feedback" role="status"></p>
+<div class="actions"><button data-action="start">开始</button><button data-action="restart">重开</button></div>
+<div class="controls"><button data-action="up">上 ↑</button><button data-action="left">左 ←</button><button data-action="down">下 ↓</button><button data-action="right">右 →</button></div>
+</main><script type="module" src="src/main.js"></script></body></html>

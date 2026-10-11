@@ -9,6 +9,19 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from ruojing.llm import ChatResult, ToolCall  # noqa: E402
 
 
+TEST_AUTH_TOKEN = "fixture-creator-token-only-for-tests-0123456789"
+
+
+def creator_client(monkeypatch, **kwargs):
+    """Use production authentication with an explicit fixture credential, never bypass it."""
+    from fastapi.testclient import TestClient
+    from ruojing.app import app
+    monkeypatch.setenv("RUOJING_AUTH_TOKEN", TEST_AUTH_TOKEN)
+    monkeypatch.setenv("RUOJING_CREATOR_HOSTS", "127.0.0.1,localhost,::1,testserver")
+    headers = {"Authorization": "Bearer " + TEST_AUTH_TOKEN, **kwargs.pop("headers", {})}
+    return TestClient(app, headers=headers, **kwargs)
+
+
 class FakeModel:
     """Scripted chat model: `script(messages, tools)` returns a ChatResult; every request is recorded."""
 
@@ -16,16 +29,18 @@ class FakeModel:
         self.script = script
         self.requests = []
 
-    async def chat(self, messages, tools=None, *, on_delta=None, model=None):
-        self.requests.append({"messages": [dict(m) for m in messages], "tools": [t["function"]["name"] for t in tools or []]})
+    async def chat(self, messages, tools=None, *, on_delta=None, model=None, on_retry=None, max_tokens=None):
+        self.requests.append({"messages": json.loads(json.dumps(messages)),
+                              "tools": [t["function"]["name"] for t in tools or []], "max_tokens": max_tokens,
+                              "model": model})
         result = self.script(messages, tools or [])
         if on_delta and result.content:
             on_delta(result.content)
         return result
 
 
-def call(name, **arguments):
-    return ToolCall(id=f"call_{name}_{len(json.dumps(arguments))}", name=name, arguments=json.dumps(arguments, ensure_ascii=False))
+def call(tool_name, **arguments):
+    return ToolCall(id=f"call_{tool_name}_{len(json.dumps(arguments))}", name=tool_name, arguments=json.dumps(arguments, ensure_ascii=False))
 
 
 def reply(text="", *calls):
@@ -50,7 +65,62 @@ def services(tmp_path):
     from ruojing.services import Services
     from ruojing.tools import builtin  # noqa: F401
 
-    def make(script):
-        return Services.create(tmp_path, model=FakeModel(script))
+    instances = []
 
-    return make
+    def make(script):
+        service = Services.create(tmp_path, model=FakeModel(script))
+        instances.append(service)
+        return service
+
+    yield make
+    for service in instances:
+        service.preview.close()
+
+
+@pytest.fixture
+def scripted_playtesting(monkeypatch):
+    """Existing team regressions use a controlled browser/vision adapter, but real evidence gates.
+
+    Real Chromium and failure detection are separately exercised in test_playtesting.py.
+    No production gate or team task is bypassed by this fixture.
+    """
+    import base64
+    from ruojing.engines.web import WebEngine
+    from ruojing.tools import playtest
+
+    async def browser(_browser, game_dir, output, scenario):
+        output.mkdir(parents=True, exist_ok=True)
+        (output / "frame.png").write_bytes(base64.b64decode(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII="))
+        return dict(name=scenario.name, device=scenario.device, ok=True, steps=[], initial={},
+            checks=[dict(area=area, label=area, passed=True, actual="observed") for area in ("start", "controls", "progress", "ending", "restart")],
+            screenshots=[dict(file="frame.png", label="受控浏览器夹具")], errors=[], blocked_requests=[],
+            input_actions=["touch" if scenario.device == "mobile" else "key"])
+
+    original = FakeModel.chat
+
+    async def chat(self, messages, tools=None, **kwargs):
+        if isinstance(messages[0]["content"], list):
+            return reply(json.dumps(dict(observations="受控视觉评审", issues=[], limitations="静态图不能证明趣味性"), ensure_ascii=False))
+        if "# 你的角色：游戏体验 /" not in messages[0]["content"]:
+            return await original(self, messages, tools, **kwargs)
+        self.requests.append({"messages": json.loads(json.dumps(messages)),
+            "tools": [tool["function"]["name"] for tool in tools or []], "max_tokens": kwargs.get("max_tokens")})
+        done = tool_results(messages)
+        if len(done) < 2:
+            return reply("", call("play_game", name="受控玩法流程", device="desktop" if not done else "mobile",
+                steps=[dict(action="inspect", label="受控输入由浏览器适配器提供")]))
+        records = [json.loads(text) for text in done[:2]]
+        if any(not record["ok"] for record in records):
+            return reply("", call("report_experience", passed=False, summary="重开按钮无效",
+                evidence_ids=[record["id"] for record in records], issues=[dict(severity="major", owner="web_engineer",
+                    detail="结算后点击重开，phase 仍为 lost，应恢复 playing；请修复重开按钮。")]))
+        if len(done) < 4:
+            return reply("", call("review_playtest", evidence_id=records[len(done) - 2]["id"], focus="检查布局与反馈"))
+        return reply("", call("report_experience", passed=True, summary="受控玩法断言与截图检查通过",
+            evidence_ids=[record["id"] for record in records], unverified=["长期趣味性需真人试玩"]))
+
+    monkeypatch.setattr(WebEngine, "browser", lambda _: "fixture-browser")
+    monkeypatch.setattr(playtest, "run_scenario", browser)
+    monkeypatch.setattr(FakeModel, "chat", chat)
+    return browser

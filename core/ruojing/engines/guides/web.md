@@ -1,6 +1,13 @@
 # 网页小游戏规范（{dimension}）
 
-目标：在桌面和手机浏览器中直接打开 `index.html` 即可游玩，无需构建步骤，单个文件夹可部署到任意静态服务器。
+目标：在桌面和手机浏览器中通过 HTTP 预览 `index.html` 即可游玩，无需构建步骤，单个文件夹可部署到任意静态服务器。ES Module 不保证支持双击 file:// 打开。
+
+## 制作质量与设计
+- 以本次任务保存的制作质量为准：高档精修玩法、视觉、手感与重玩体验；中档完成玩法与基础反馈；低档精简内容快速验证。所有档位都必须可玩，不以减少质量检查换速度。
+- 开工先读用户需求、现有代码、GDD 与资产；已有脚手架只是技术演示，必须实现用户指定的玩法，不能只修改名称后交付。
+- 先确定 3–5 个主题色、字体层级、角色轮廓、场景层次和 HUD 位置。资源缺失时制作符合主题的程序化美术，不把所有对象画成同色方块。
+- 高档要有清晰的新手引导、有节奏的挑战变化、及时可辨的操作/受击/得分反馈、结算与再来一局。游戏规模服从核心体验，不堆砌与需求无关的系统。
+- 代码按职责分文件并分次写入，防止单次工具参数太长被截断；每次迭代保留可运行状态。
 
 ## 结构
 - `index.html`：入口，`<script type="module" src="src/main.js">`。
@@ -10,7 +17,7 @@
 
 ## 2D（Canvas 2D）
 - 使用 `requestAnimationFrame` + 固定上限的 `dt`（`Math.min(dt, 0.05)`）。
-- 按 `devicePixelRatio` 缩放画布；逻辑坐标使用 CSS 像素。
+- 按 `Math.min(devicePixelRatio || 1, 2)` 缩放画布；逻辑坐标使用 CSS 像素，输入坐标从画布 boundingClientRect 换算。限制像素比，避免手机高分屏产生不必要的 GPU 负担。
 - 图片加载：`const img = new Image(); img.src = './assets/x.png'; await img.decode();`，全部加载完成后再开始游戏。
 - 碰撞用 AABB / 圆形检测即可；粒子、震屏、缓动能显著提升手感。
 
@@ -20,11 +27,35 @@
 - 加载 glb：`const gltf = await new GLTFLoader().loadAsync('./assets/x.glb'); scene.add(gltf.scene);`（Y 轴向上，单位米）。
 
 ## 通用要求
-- 同时支持键盘与触屏/鼠标（`pointerdown`/`pointermove`），手机竖屏/横屏都可玩。
+- 同时支持键盘与触屏/鼠标（Pointer Events），触控区域建议至少 44 CSS 像素。处理 pointercancel、丢失捕获和 keyup，blur / visibilitychange 时清空输入并自动暂停，恢复需显式操作且重置帧时间。防止方向键滚动，仅对游戏操作键 preventDefault。
+- resize 后重设画布变换、保持角色和交互区域在边界内；考虑 safe-area-inset 与 100dvh，窄屏 HUD 不遮住玩法。对角移动归一化，碰撞与速度独立于帧率。
 - 有完整循环：标题/开始 → 游玩 → 失败或胜利 → 重新开始；显示分数等 HUD（可用绝对定位的 DOM 元素）。
 - 音频需在首次用户交互后再 `AudioContext.resume()`；可以用 WebAudio 合成简单音效，无需音频文件。
-- 最高分可存 `localStorage`。
+- 最高分可存 `localStorage`，读写须 try/catch，校验数值；浏览器限制存储时游戏仍能运行。音效有开关，音频启动失败时静音继续。
+- 只保留一个游戏循环。重开时重置输入、分数、实体、计时器和难度，不重复绑定监听或启动额外循环。实体和粒子设数量上限；尊重 prefers-reduced-motion，降低震屏/闪烁。
 - 不要访问外部网络（three.js 已本地化）。
 
 ## 自检流程
-写完调用 `engine_validate`（引用文件检查 + `node --check` 语法检查），再调用 `engine_run`（无头浏览器加载并收集运行时错误），有错误就修复后重试。
+写完调用 `engine_validate`（引用文件检查 + 脚本语法检查），再调用 `engine_run`（无头浏览器加载并收集运行时错误）与 `read_runtime_errors`，有错误就修复后重试。
+
+验收清单覆盖：开始 → 输入 → 得分/目标 → 胜负 → 连续重开两次、暂停恢复、键盘与触屏、390×844 和 1440×900 的布局、资源加载失败。无头加载只证明启动，不证明交互已测试；报告分别列出实际检查、代码审阅与尚待人工试玩的项目，不能编造帧率或测试成绩。
+
+## 实际试玩与只读观测
+
+工程师在正常游戏入口暴露 `window.__ruojingInspect = () => ({ ... })`，同步返回真实当前状态的 JSON 快照，建议包含：
+
+```js
+window.__ruojingInspect = () => ({
+  phase: game.phase, // menu / playing / paused / won / lost，GDD 说明实际枚举
+  score: game.score,
+  progress: game.progress,
+  player: { x: game.player.x, y: game.player.y },
+  level: game.level,
+});
+```
+
+接口只读取已有数据，不修改状态、不推进时间、不触发开始/结束、不添加测试专用胜利路径，不返回凭据或不相关资料。字段按玩法选择，省略不存在的字段，不为满足样例造数据；快照不超过 8000 字符。DOM 游戏也可使用实际可见文字断言。需要正常操作才能进入玩法和结算，体验官通过浏览器键盘/鼠标/触屏触发。
+
+`play_game` 每次从全新浏览器与空存储开始：desktop 1440×900、mobile 390×844。支持 inspect、click（唯一 selector 或 CSS 像素坐标）、key（键名如 ArrowRight、Space、KeyW）、touch（可拖动）、wait。每步可设置 expect：`{area:"controls",source:"state",path:"player.x",operator:"changed"}`，比较本步操作前后；或比较 phase、score 等真实状态。单次最多 40 步、60 秒操作时间，自动保存截图、断言和错误。试玩环境禁止外部网络、弹窗、下载、第三方页面与工作线程，只提供游戏文件。
+
+开始、控制、目标进展、结算与重开必须在桌面/手机分别取得实际操作与成功断言。失败后的下一次尝试仍从头开始。体验官使用截图视觉模型评价布局、反馈与可读性；音频、长时间手感和趣味性无法由静态画面确认，应明确保留真人体验事项。

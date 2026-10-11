@@ -1,10 +1,10 @@
-from fastapi.testclient import TestClient
+import httpx
+from conftest import creator_client
 
 
 def client(tmp_path, monkeypatch):
     monkeypatch.setenv("RUOJING_HOME", str(tmp_path))
-    from ruojing.app import app
-    return TestClient(app)
+    return creator_client(monkeypatch)
 
 
 def test_project_lifecycle_and_play_hook(tmp_path, monkeypatch):
@@ -19,9 +19,12 @@ def test_project_lifecycle_and_play_hook(tmp_path, monkeypatch):
         tree = http.get(f"/api/projects/{pid}/files").json()
         assert any(node["name"] == "index.html" for node in tree)
         assert "canvas" in http.get(f"/api/projects/{pid}/file", params={"path": "index.html"}).json()["content"]
-        page = http.get(project["preview_url"]).text
-        assert f"/api/projects/{pid}/console" in page and page.index("<script>") < page.index("<title>")
-        assert http.get(f"/play/{pid}/src/main.js").status_code == 200
+        preview = http.get(project["preview_url"], follow_redirects=False)
+        assert preview.status_code == 307
+        with httpx.Client(trust_env=False) as browser:
+            page = browser.get(preview.headers["location"]).text
+        assert 'ruojing.preview.console' in page and page.index("<script>") < page.index("<title>")
+        assert http.get(f"/play/{pid}/src/main.js", follow_redirects=False).status_code == 307
         assert http.get(f"/play/{pid}/%2e%2e/%2e%2e/settings.json").status_code in (400, 404)
         http.post(f"/api/projects/{pid}/console", json={"level": "error", "message": "boom"})
         assert http.app.state.services.console[pid][0]["message"] == "boom"

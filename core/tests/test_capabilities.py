@@ -18,6 +18,8 @@ from ruojing.runtime.tools import registry
 from ruojing.runtime.tools import ToolContext, ToolFailure
 from ruojing.tools.builtin import MCPCallArgs, MCPListArgs, PlanArgs, mcp_call_tool, mcp_list_tools, submit_plan
 
+pytestmark = pytest.mark.usefixtures("scripted_playtesting")
+
 
 def team_body(**patch):
     return dict(name='轻量团队', description='制作网页游戏', engine='web', instructions='先完成核心循环',
@@ -64,7 +66,7 @@ def test_team_snapshot_prompts_and_fallback_respect_members(services):
         return run
     run = asyncio.run(main())
     assert run['status'] == 'completed', run['error']
-    assert {task['role'] for task in run['tasks']} == {'web_engineer', 'qa'}
+    assert {task['role'] for task in run['tasks']} == {'web_engineer', 'playtester', 'qa'}
     assert run['context']['team']['name'] == profile['name']
     systems = [request['messages'][0]['content'] for request in svc.model.requests]
     assert any('先完成核心循环' in system and 'producer 专属要求' in system for system in systems)

@@ -75,6 +75,7 @@ def test_web_smoke_accepts_a_loaded_page_and_preserves_query_parameters(tmp_path
 def test_services_do_not_upgrade_failed_page_execution_to_success(services, monkeypatch):
     svc = services(lambda m, t: None)
     pid = svc.storage.create_project("runtime", "web", "2d")["id"]
+    svc.ensure_scaffold(pid)
     engine = svc.engines["web"]
 
     async def validate(_):
@@ -93,9 +94,9 @@ def test_services_do_not_upgrade_failed_page_execution_to_success(services, monk
 
 @pytest.mark.skipif(not shutil.which("node"), reason="node not installed")
 def test_preview_hook_marks_loaded_execution_and_keeps_errors_without_console_transport():
-    from ruojing.app import CONSOLE_HOOK
+    from ruojing.preview import CONSOLE_HOOK
 
-    hook = (CONSOLE_HOOK % "prj_x").removeprefix("<script>").removesuffix("</script>")
+    hook = CONSOLE_HOOK.replace("PARENT_ORIGIN", '"http://localhost"').removeprefix("<script>").removesuffix("</script>")
     harness = r"""
 const vm = require('node:vm');
 const input = JSON.parse(require('node:fs').readFileSync(0, 'utf8'));
@@ -110,6 +111,7 @@ const page = {
   console: {error: () => {}, warn: () => {}}
 };
 page.window = page;
+page.parent = page;
 vm.runInNewContext(input.hook, page);
 if (attributes['data-ruojing-smoke']) throw Error('marked before load');
 page.console.error('game error before load');

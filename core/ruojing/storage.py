@@ -13,6 +13,7 @@ import shutil
 import tempfile
 import threading
 import uuid
+import zipfile
 from pathlib import Path
 
 from .events import now
@@ -70,6 +71,25 @@ def _write_json(path: Path, data) -> None:
     _atomic_write(path, json.dumps(data, ensure_ascii=False, indent=2).encode("utf-8"))
 
 
+def write_archive(root: Path, destination: Path) -> int:
+    """Package ordinary files only, excluding engine caches and the archive itself."""
+    count = 0
+    with zipfile.ZipFile(destination, "w", zipfile.ZIP_DEFLATED) as archive:
+        for directory, dirs, files in os.walk(root, followlinks=False):
+            folder = Path(directory)
+            dirs[:] = sorted(name for name in dirs if name not in IGNORED_DIRS
+                             and not (folder / name).is_symlink()
+                             and not getattr(folder / name, "is_junction", lambda: False)())
+            for name in sorted(files):
+                path = folder / name
+                if path.is_symlink() or not path.is_file() or path.resolve() == destination.resolve():
+                    continue
+                relative = path.relative_to(root).as_posix()
+                archive.write(safe_join(root, relative), relative)
+                count += 1
+    return count
+
+
 class Storage:
     def __init__(self, root: Path):
         self.root = root / "projects"
@@ -83,13 +103,15 @@ class Storage:
         return self.root / pid
 
     def game_dir(self, pid: str) -> Path:
-        path = self.project_dir(pid) / "game"
+        path = safe_join(self.project_dir(pid), "game")
         path.mkdir(parents=True, exist_ok=True)
         return path
 
-    def create_project(self, name: str, engine: str, dimension: str, description: str = "") -> dict:
+    def create_project(self, name: str, engine: str, dimension: str, description: str = "", quality: str = "high") -> dict:
+        if quality not in {"high", "medium", "low"}:
+            raise ValueError("制作质量须为 high、medium 或 low")
         pid = new_id("prj")
-        project = dict(id=pid, name=name, engine=engine, dimension=dimension, description=description,
+        project = dict(id=pid, name=name, engine=engine, dimension=dimension, description=description, quality=quality,
                        created_at=now(), updated_at=now(), preview_url=None)
         directory = self.project_dir(pid)
         for sub in ("assets/images", "assets/models", "game", "runs"):
@@ -173,6 +195,8 @@ class Storage:
         def walk(directory: Path) -> list[dict]:
             nodes = []
             for entry in sorted(directory.iterdir(), key=lambda p: (p.is_file(), p.name.lower())):
+                if entry.is_symlink() or getattr(entry, "is_junction", lambda: False)():
+                    continue
                 rel = entry.relative_to(root).as_posix()
                 if entry.is_dir():
                     if entry.name not in IGNORED_DIRS:
@@ -184,9 +208,18 @@ class Storage:
         return walk(root)
 
     def list_game_files(self, pid: str) -> list[str]:
-        root = self.game_dir(pid)
-        return sorted(p.relative_to(root).as_posix() for p in root.rglob("*")
-                      if p.is_file() and not IGNORED_DIRS.intersection(p.relative_to(root).parts))
+        def flatten(nodes):
+            for node in nodes:
+                if node["type"] == "dir":
+                    yield from flatten(node["children"])
+                else:
+                    yield node["path"]
+        return sorted(flatten(self.file_tree(pid)))
+
+    def export_game(self, pid: str, destination: Path) -> None:
+        """Export portable source files without engine caches or linked external content."""
+        with self._lock:
+            write_archive(self.game_dir(pid), destination)
 
     def read_game_file(self, pid: str, relative: str, limit: int = 200_000) -> str:
         return self.read_game_file_snapshot(pid, relative, limit)[0]
@@ -271,6 +304,30 @@ class Storage:
         return sorted(runs, key=lambda r: r["created_at"], reverse=True)
 
     def find_run(self, rid: str) -> dict:
+        if not rid.startswith("run_") or any(c not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_" for c in rid):
+            raise KeyError(rid)
         for path in self.root.glob(f"prj_*/runs/{rid}.json"):
             return json.loads(path.read_text("utf-8"))
         raise KeyError(rid)
+
+    def recover_interrupted_runs(self) -> None:
+        """Legacy runs have no checkpoints. Versioned runs are recovered under Team's OS lease."""
+        for project in self.list_projects():
+            for run in self.list_runs(project["id"]):
+                if run.get("runtime_version") is not None:
+                    continue
+                if run.get("status") not in {"queued", "planning", "running"}:
+                    continue
+                stamp = now()
+                reason = "核心服务已重启，本次运行中断。已生成的文件和资产已保留，请重新提交需求继续制作。"
+                run.update(status="incomplete", error=reason, finished_at=stamp)
+                for task in run.get("tasks", []):
+                    if task.get("status") in {"pending", "running"}:
+                        task.update(status="incomplete" if task["status"] == "running" else "skipped",
+                                    error=reason, termination_reason="service_restarted", finished_at=stamp)
+                events = run.get("events", [])
+                events.append(dict(seq=max((e["seq"] for e in events), default=0) + 1, ts=stamp,
+                                   project_id=project["id"], run_id=run["id"], task_id=None, agent=None,
+                                   type="run.status", data={"status": "incomplete", "error": reason}))
+                run["events"] = events[-500:]
+                self.save_run(run)

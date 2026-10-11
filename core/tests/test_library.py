@@ -3,6 +3,8 @@ import json
 
 import pytest
 
+pytestmark = pytest.mark.usefixtures("scripted_playtesting")
+
 from conftest import FakeModel, call, reply, role_of, tool_results
 from test_api import client
 from ruojing.config import Settings

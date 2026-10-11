@@ -1,15 +1,17 @@
 """HTTP + WebSocket surface of the core (see docs/api.md)."""
 import asyncio
 import os
+import tempfile
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Literal
+from urllib.parse import unquote, urlsplit
 
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
-from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
+from starlette.background import BackgroundTask
 
 from . import __version__
 from . import tools as _tools  # noqa: F401 — registers the built-in tools
@@ -19,27 +21,29 @@ from .library_api import router as library_router
 from .capability_api import router as capability_router
 from .model_api import router as model_router
 from .storage_api import router as storage_router
+from .commerce_api import router as commerce_router
 from .providers import image as image_providers
 from .providers import model3d as model3d_providers
 from .runtime.team import Team
+from .quality import Quality
 from .services import Services
-from .storage import PathError, safe_join
+from .security import Access, CreatorBoundary, RESOURCE_API
+from .preview import ordinary_file
+from .storage import FileConflictError, PathError, TEXT_SUFFIXES, safe_join, write_archive
 from .tools import builtin as _builtin  # noqa: F401
-
-CONSOLE_HOOK = """<script>(function(){var u="/api/projects/%s/console",token=new URLSearchParams(location.search).get("__ruojing_smoke"),errors=0;function s(l,m,src,line){if(l==="error"){errors++;if(token)document.documentElement.setAttribute("data-ruojing-smoke-errors",String(errors))}var b=JSON.stringify({level:l,message:String(m).slice(0,2000),source:String(src||""),line:line||0});try{fetch(u,{method:"POST",headers:{"Content-Type":"application/json"},body:b,keepalive:true}).catch(function(){})}catch(e){}}
-addEventListener("error",function(e){var t=e.target;if(t&&t!==window&&(t.src||t.href)){s("error","资源加载失败: "+(t.src||t.href),"",0)}else{s("error",e.message,e.filename,e.lineno)}},true);
-addEventListener("unhandledrejection",function(e){var r=e.reason;s("error","Unhandled rejection: "+(r&&(r.stack||r.message)||r),"",0)});
-var ce=console.error,cw=console.warn;console.error=function(){s("error",[].map.call(arguments,String).join(" "));return ce.apply(console,arguments)};console.warn=function(){s("warn",[].map.call(arguments,String).join(" "));return cw.apply(console,arguments)};
-if(token)addEventListener("load",function(){setTimeout(function(){document.documentElement.setAttribute("data-ruojing-smoke",token);document.documentElement.setAttribute("data-ruojing-smoke-url",location.href);document.documentElement.setAttribute("data-ruojing-smoke-errors",String(errors))},0)},{once:true});})();</script>"""
-
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    app.state.access = Access()
     services = Services.create()
     app.state.services = services
     app.state.team = Team(services)
-    yield
-    await app.state.team.shutdown()
+    await app.state.team.restore()
+    try:
+        yield
+    finally:
+        await app.state.team.shutdown()
+        await asyncio.to_thread(services.preview.close)
 
 
 app = FastAPI(title="若境 Core", version=__version__, lifespan=lifespan)
@@ -47,15 +51,8 @@ app.include_router(library_router)
 app.include_router(capability_router)
 app.include_router(model_router)
 app.include_router(storage_router)
-app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
-
-
-@app.middleware("http")
-async def remember_base_url(request: Request, call_next):
-    # Headless browsers launched by QA must reach this server on the address it actually listens on.
-    if request.url.hostname in {"127.0.0.1", "localhost"}:
-        request.app.state.services.base_url = f"{request.url.scheme}://{request.url.netloc}"
-    return await call_next(request)
+app.include_router(commerce_router)
+app.add_middleware(CreatorBoundary)
 
 
 def services(request: Request) -> Services:
@@ -79,6 +76,52 @@ async def path_error(_, error: PathError):
 @app.get("/api/health")
 async def health():
     return {"ok": True, "version": __version__}
+
+
+class PairIn(BaseModel):
+    code: str = Field(min_length=1, max_length=200)
+
+
+@app.post("/api/access/pair")
+async def pair(request: Request, body: PairIn):
+    token = request.app.state.access.pair(body.code.strip())
+    if token is None:
+        raise HTTPException(401, "配对码无效或已使用，请使用本次后端启动时显示的配对码")
+    return {"token": token}
+
+
+class ResourceIn(BaseModel):
+    path: str = Field(min_length=1, max_length=2000)
+
+
+@app.post("/api/access/url")
+async def resource_url(request: Request, body: ResourceIn):
+    try:
+        parsed = urlsplit(body.path)
+    except ValueError:
+        raise HTTPException(400, "无效资源地址") from None
+    path = unquote(parsed.path)
+    if parsed.scheme or parsed.netloc or parsed.fragment or not path.startswith("/") or "\\" in path or "__ticket" in parsed.query:
+        raise HTTPException(400, "资源地址必须为应用内相对地址")
+    if path.startswith("/play/"):
+        parts = path.split("/", 3)
+        if len(parts) != 4:
+            raise HTTPException(400, "无效预览地址")
+        _project(request, parts[2])
+        try:
+            url = services(request).preview.grant(parts[2], parts[3] or "index.html", request.state.creator_origin)
+        except (ValueError, OSError):
+            raise HTTPException(404, "预览资源不存在") from None
+        return {"url": url + ("?" + parsed.query if parsed.query else ""), "expires_in": 3600}
+    websocket = path == "/api/ws"
+    if not websocket and not path.startswith("/files/") and not RESOURCE_API.fullmatch(path):
+        raise HTTPException(400, "该接口不支持资源票据")
+    ticket = request.app.state.access.issue(path, parsed.query, websocket=websocket)
+    base = str(request.base_url).rstrip("/")
+    if websocket:
+        base = base.replace("http://", "ws://", 1).replace("https://", "wss://", 1)
+    return {"url": base + parsed.path + "?" + (parsed.query + "&" if parsed.query else "") + "__ticket=" + ticket,
+            "expires_in": 30 if websocket else 300}
 
 
 @app.get("/api/settings")
@@ -123,11 +166,17 @@ async def providers(request: Request):
 
 # ---- projects -----------------------------------------------------------------------------------
 
-class ProjectIn(BaseModel):
+class ProjectDetails(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
+
     name: str = Field(min_length=1, max_length=80)
+    description: str = Field("", max_length=4000)
+
+
+class ProjectIn(ProjectDetails):
     engine: Literal["godot", "web", "cocos", "unity", "unreal"]
     dimension: Literal["2d", "3d"]
-    description: str = Field("", max_length=4000)
+    quality: Quality | None = None
 
 
 @app.get("/api/projects")
@@ -140,7 +189,8 @@ async def create_project(request: Request, body: ProjectIn):
     svc = services(request)
     if body.dimension not in svc.engines[body.engine].dimensions:
         raise HTTPException(400, "该引擎不支持所选维度")
-    project = svc.storage.create_project(body.name, body.engine, body.dimension, body.description)
+    project = svc.storage.create_project(body.name, body.engine, body.dimension, body.description,
+                                         body.quality or svc.settings.get("creation.quality", "high"))
     svc.ensure_scaffold(project["id"])
     return svc.storage.get_project(project["id"])
 
@@ -150,6 +200,58 @@ async def get_project(request: Request, pid: str):
     return _project(request, pid)
 
 
+@app.patch("/api/projects/{pid}")
+async def edit_project(request: Request, pid: str, body: ProjectDetails):
+    _project(request, pid)
+    svc = services(request)
+    project = svc.storage.update_project(pid, **body.model_dump(exclude_unset=True))
+    svc.bus.publish("project.updated", pid, {"project": project})
+    return project
+
+
+@app.get("/api/projects/{pid}/download")
+def download_project(request: Request, pid: str):
+    project = _project(request, pid)
+    team = request.app.state.team
+    if any(not task.done() and team.runs[rid]["project_id"] == pid for rid, task in list(team.active.items())):
+        raise HTTPException(409, "项目正在制作中，请等待完成或取消运行后下载工程")
+    fd, name = tempfile.mkstemp(suffix=".zip")
+    os.close(fd)
+    archive = Path(name)
+    try:
+        services(request).storage.export_game(pid, archive)
+    except Exception:
+        archive.unlink(missing_ok=True)
+        raise
+    filename = "".join(c for c in project["name"] if c.isalnum() or c in "-_ ").strip() or pid
+    return FileResponse(archive, media_type="application/zip", filename=f"{filename}-source.zip",
+                        background=BackgroundTask(archive.unlink, missing_ok=True))
+
+
+@app.get("/api/projects/{pid}/artifact")
+def download_artifact(request: Request, pid: str, path: str):
+    _project(request, pid)
+    root = services(request).storage.game_dir(pid)
+    target = safe_join(root, path)
+    if not target.exists():
+        raise HTTPException(404, "构建产物不存在，请重新导出")
+    # An HTML export needs its JS/WASM/assets alongside it to be playable.
+    if target.suffix.lower() == ".html" and "build" in target.relative_to(root).parts:
+        target = target.parent
+    if target.is_file():
+        return FileResponse(target, filename=target.name)
+    fd, name = tempfile.mkstemp(suffix=".zip")
+    os.close(fd)
+    archive = Path(name)
+    try:
+        write_archive(target, archive)
+    except Exception:
+        archive.unlink(missing_ok=True)
+        raise
+    return FileResponse(archive, media_type="application/zip", filename=f"{target.name}.zip",
+                        background=BackgroundTask(archive.unlink, missing_ok=True))
+
+
 @app.delete("/api/projects/{pid}")
 async def delete_project(request: Request, pid: str):
     _project(request, pid)
@@ -157,7 +259,9 @@ async def delete_project(request: Request, pid: str):
     for rid, run in list(team.runs.items()):
         if run["project_id"] == pid:
             await team.cancel(rid)
-    services(request).storage.delete_project(pid)
+    svc = services(request)
+    svc.preview.revoke(pid)
+    svc.storage.delete_project(pid)
     return {"ok": True}
 
 
@@ -177,9 +281,48 @@ async def files(request: Request, pid: str):
 async def file(request: Request, pid: str, path: str):
     _project(request, pid)
     try:
-        return {"path": path, "content": services(request).storage.read_game_file(pid, path)}
+        return _file_snapshot(services(request), pid, path)
     except FileNotFoundError:
         raise HTTPException(404, "文件不存在") from None
+
+
+EDITOR_LIMIT = 200_000
+
+
+def _file_snapshot(svc: Services, pid: str, path: str) -> dict:
+    if Path(path).suffix.lower() not in TEXT_SUFFIXES:
+        raise HTTPException(415, "该文件不支持文本编辑，请下载后使用对应软件打开")
+    data, revision = svc.storage.read_game_bytes_snapshot(pid, path)
+    try:
+        content = data.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
+    except UnicodeDecodeError:
+        raise HTTPException(415, "文件不是 UTF-8 文本，请下载后使用对应软件打开") from None
+    return {"path": path, "content": content[:EDITOR_LIMIT], "revision": revision,
+            "truncated": len(content) > EDITOR_LIMIT}
+
+
+class FileIn(BaseModel):
+    content: str = Field(max_length=EDITOR_LIMIT)
+    expected_revision: str = Field(pattern=r"^[a-f0-9]{64}$")
+
+
+@app.put("/api/projects/{pid}/file")
+async def save_file(request: Request, pid: str, path: str, body: FileIn):
+    _project(request, pid)
+    svc = services(request)
+    try:
+        snapshot = _file_snapshot(svc, pid, path)
+        if snapshot["truncated"]:
+            raise HTTPException(413, "文件超过 200000 字，请在本地编辑以免丢失内容")
+        svc.storage.write_game_file(pid, path, body.content, expected_revision=body.expected_revision)
+        project = svc.storage.update_project(pid)
+        svc.bus.publish("project.updated", pid, {"project": project})
+        svc.bus.publish("file.updated", pid, {"path": path})
+        return _file_snapshot(svc, pid, path)
+    except FileNotFoundError:
+        raise HTTPException(404, "文件不存在") from None
+    except FileConflictError:
+        raise HTTPException(409, "文件已被专家或其他窗口修改。请保留当前修改，重新加载最新文件后合并。") from None
 
 
 class ImageIn(BaseModel):
@@ -252,14 +395,15 @@ async def build(request: Request, pid: str, body: BuildIn):
 
 
 class ConsoleIn(BaseModel):
-    level: str = "log"
-    message: str = ""
-    source: str = ""
-    line: int = 0
+    level: Literal["log", "warn", "error"] = "log"
+    message: str = Field("", max_length=2000)
+    source: str = Field("", max_length=500)
+    line: int = Field(0, ge=0, le=10_000_000)
 
 
 @app.post("/api/projects/{pid}/console")
 async def console(request: Request, pid: str, body: ConsoleIn):
+    _project(request, pid)
     svc = services(request)
     entries = svc.console.setdefault(pid, [])
     entries.append(body.model_dump())
@@ -271,6 +415,9 @@ async def console(request: Request, pid: str, body: ConsoleIn):
 # ---- runs ---------------------------------------------------------------------------------------
 
 class RunIn(BaseModel):
+    quality: Quality | None = None
+    model_config = ConfigDict(str_strip_whitespace=True)
+
     prompt: str = Field(min_length=2, max_length=8000)
     mode: Literal["team", "expert"] = "team"
     role: str | None = None
@@ -282,7 +429,8 @@ class RunIn(BaseModel):
 async def start_run(request: Request, pid: str, body: RunIn):
     _project(request, pid)
     try:
-        return request.app.state.team.start(pid, body.prompt, body.mode, body.role, skill_ids=body.skill_ids, team_id=body.team_id)
+        return request.app.state.team.start(pid, body.prompt, body.mode, body.role, skill_ids=body.skill_ids,
+                                            team_id=body.team_id, quality=body.quality)
     except ValueError as error:
         raise HTTPException(400, str(error)) from None
 
@@ -301,13 +449,61 @@ async def get_run(request: Request, rid: str):
         run = dict(request.app.state.team.get(rid))
     except KeyError:
         raise HTTPException(404, "运行不存在") from None
-    run["events"] = services(request).bus.history(rid)
+    if rid in request.app.state.team.runs:
+        run["events"] = services(request).bus.history(rid)
     return run
 
 
 @app.post("/api/runs/{rid}/cancel")
 async def cancel_run(request: Request, rid: str):
-    return {"ok": await request.app.state.team.cancel(rid)}
+    from .runtime.rollout import RecoveryRequired
+    try:
+        request.app.state.team.get(rid)
+    except KeyError:
+        raise HTTPException(404, "运行不存在") from None
+    try:
+        return {"ok": await request.app.state.team.cancel(rid)}
+    except RecoveryRequired as error:
+        raise HTTPException(409, str(error)) from None
+
+
+class CallResolution(BaseModel):
+    session_id: str = Field(min_length=1, max_length=200)
+    key: str = Field(min_length=1, max_length=100)
+    decision: Literal["retry", "skip"]
+
+
+class SteeringIn(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    text: str = Field(min_length=1, max_length=4000)
+    request_id: str = Field(min_length=1, max_length=80, pattern=r"^[A-Za-z0-9_-]+$")
+
+
+@app.post("/api/runs/{rid}/steering")
+async def steer_run(request: Request, rid: str, body: SteeringIn):
+    try:
+        return request.app.state.team.steer(rid, body.text, body.request_id)
+    except KeyError:
+        raise HTTPException(404, "运行不存在") from None
+    except ValueError as error:
+        raise HTTPException(409, str(error)) from None
+    except OSError:
+        raise HTTPException(503, "补充要求尚未保存，请稍后重试。") from None
+
+
+class ResumeIn(BaseModel):
+    resolutions: list[CallResolution] = Field(default_factory=list, max_length=100)
+
+
+@app.post("/api/runs/{rid}/resume")
+async def resume_run(request: Request, rid: str, body: ResumeIn):
+    from .runtime.rollout import RecoveryRequired
+    try:
+        return request.app.state.team.resume(rid, [item.model_dump() for item in body.resolutions])
+    except KeyError:
+        raise HTTPException(404, "运行不存在") from None
+    except RecoveryRequired as error:
+        raise HTTPException(409, str(error)) from None
 
 
 @app.websocket("/api/ws")
@@ -336,32 +532,44 @@ async def events(websocket: WebSocket, project: str | None = None):
 def _serve(root: Path, path: str) -> Path:
     target = safe_join(root, path)
     if target.is_dir():
-        target = target / "index.html"
+        target = safe_join(root, (target / "index.html").relative_to(root.resolve()).as_posix())
     if not target.is_file():
         raise HTTPException(404, "文件不存在")
     return target
 
 
 @app.get("/files/{pid}/{path:path}")
-async def project_file(request: Request, pid: str, path: str):
+async def project_file(request: Request, pid: str, path: str, download: bool = False):
     _project(request, pid)
-    return FileResponse(_serve(services(request).storage.project_dir(pid), path))
+    try:
+        target = ordinary_file(services(request).storage.project_dir(pid), path)
+    except (ValueError, OSError):
+        raise HTTPException(404, "文件不存在") from None
+    inline = target.suffix.lower() in {".png", ".jpg", ".jpeg", ".webp", ".gif", ".avif", ".ico", ".glb", ".mp3", ".ogg", ".wav"}
+    return FileResponse(target, filename=target.name if download or not inline else None,
+                        media_type=None if inline else "application/octet-stream")
 
 
 @app.get("/play/{pid}/{path:path}")
 async def play(request: Request, pid: str, path: str):
-    """Serve the game folder; HTML pages get a console hook that reports runtime errors back to the core."""
+    """Both embedded and standalone previews leave the creator origin before executing code."""
     _project(request, pid)
-    target = _serve(services(request).storage.game_dir(pid), path or "index.html")
-    headers = {"Cache-Control": "no-store"}
-    if target.suffix.lower() == ".html":
-        html = target.read_text("utf-8", errors="replace")
-        hook = CONSOLE_HOOK % pid
-        lowered = html.lower()
-        index = lowered.find("<head>")
-        html = html[:index + 6] + hook + html[index + 6:] if index >= 0 else hook + html
-        return HTMLResponse(html, headers=headers)
-    return FileResponse(target, headers=headers)
+    _serve(services(request).storage.game_dir(pid), path or "index.html")
+    url = services(request).preview.grant(pid, path or "index.html", request.state.creator_origin)
+    if request.url.query:
+        url += "?" + request.url.query
+    return RedirectResponse(url, status_code=307, headers={"Cache-Control": "no-store"})
+
+
+@app.get("/api/projects/{pid}/preview")
+async def preview_url(request: Request, pid: str):
+    svc = services(request)
+    project = _project(request, pid)
+    path = svc.engine_for(project).preview_path(svc.storage.game_dir(pid))
+    if not path:
+        raise HTTPException(404, "尚未生成可试玩页面")
+    parent = request.state.creator_origin
+    return {"url": svc.preview.grant(pid, path, parent)}
 
 
 WEB_DIST = Path(os.environ.get("RUOJING_WEB_DIST") or Path(__file__).resolve().parents[2] / "web" / "dist")

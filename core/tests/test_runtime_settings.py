@@ -1,0 +1,44 @@
+import asyncio
+
+import pytest
+
+from conftest import reply
+from ruojing.config import Settings
+from ruojing.runtime.team import Team
+
+
+@pytest.mark.parametrize("patch", [
+    {"agent": {"context_budget": 15999}}, {"agent": {"context_budget": 2000001}},
+    {"agent": {"max_parallel_tools": 0}}, {"agent": {"max_parallel_tools": 17}},
+    {"llm": {"max_retries": -1}}, {"llm": {"max_retries": 9}},
+    {"agent": {"max_context_retries": -1}}, {"agent": {"max_context_retries": 6}},
+    {"agent": {"max_context_retries": True}}, {"agent": {"llm_compaction": "yes"}},
+])
+def test_runtime_settings_validate_before_writing(tmp_path, patch):
+    settings = Settings(tmp_path / "settings.json")
+    original = settings.masked()
+    with pytest.raises(ValueError):
+        settings.update(patch)
+    assert settings.masked() == original
+    assert not settings.path.exists()
+
+
+def test_run_freezes_runtime_budget_and_persists_diagnostics(services):
+    svc = services(lambda messages, tools: reply("已完成设计建议"))
+    project = svc.storage.create_project("runtime", "web", "2d")
+
+    async def main():
+        team = Team(svc)
+        run = team.start(project["id"], "提供设计建议", mode="expert", role="designer")
+        svc.settings.update({"agent": {"context_budget": 16000, "max_parallel_tools": 1,
+                                        "llm_compaction": False, "max_context_retries": 0}})
+        await team.active[run["id"]]
+        assert run["runtime_settings"]["context_budget"] == 160000
+        assert run["runtime_settings"]["llm_compaction"] is True
+        assert run["runtime_settings"]["max_context_retries"] == 3
+        assert team._ctx(run, "task", "designer").state["runtime_settings"]["max_parallel_tools"] == 4
+        saved = svc.storage.find_run(run["id"])
+        assert saved["tasks"][0]["diagnostics"]["peak_request_chars"] > 0
+        assert any(e["type"] == "task.status" and "diagnostics" in e["data"] for e in saved["events"])
+
+    asyncio.run(main())

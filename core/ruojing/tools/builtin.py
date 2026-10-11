@@ -21,7 +21,9 @@ async def read_project(ctx: ToolContext, _: NoArgs):
     project = ctx.project
     assets = storage.list_assets(ctx.project_id)
     files = storage.list_game_files(ctx.project_id)
-    return {"project": {k: project[k] for k in ("name", "engine", "dimension", "description")},
+    return {"project": {**{k: project[k] for k in ("name", "engine", "dimension", "description")},
+                        "quality": ctx.state.get("production", {}).get("id", project.get("quality", "high"))},
+            "production": ctx.state.get("production"),
             "files": files[:300], "file_count": len(files),
             "assets": [_asset_brief(a) for a in assets[:60]],
             "design_doc": "GDD.md" if "GDD.md" in files else None}
@@ -297,7 +299,7 @@ class PlannedTask(BaseModel):
     instructions: str = Field(max_length=4000, description="给该专家的具体要求：目标、约束、产出物、验收标准")
     depends_on: list[str] = Field(default_factory=list)
     required_artifacts: list[str] = Field(default_factory=list, max_length=40,
-                                         description="任务必须产出的工程相对文件路径；系统会检查文件确实存在")
+                                         description="任务必须产出的工程相对文件路径；系统会检查文件确实存在。只读 QA 通过 report_qa 提交报告，此列表应为空")
 
 
 class PlanArgs(BaseModel):
@@ -305,7 +307,7 @@ class PlanArgs(BaseModel):
     tasks: list[PlannedTask] = Field(min_length=1, max_length=24)
 
 
-@registry.register("submit_plan", "提交制作计划（任务依赖图）。无依赖的任务会被并发执行。", PlanArgs)
+@registry.register("submit_plan", "提交制作计划（任务依赖图）。无依赖的任务会被并发执行。", PlanArgs, replay_safe=True)
 async def submit_plan(ctx: ToolContext, args: PlanArgs):
     roles = ctx.services.roles
     unknown = sorted({t.role for t in args.tasks} - set(roles))
@@ -313,6 +315,8 @@ async def submit_plan(ctx: ToolContext, args: PlanArgs):
         raise ToolFailure(f"未知的专家：{', '.join(unknown)}；可用：{', '.join(r for r in roles if r != 'producer')}")
     if any(t.role == "producer" for t in args.tasks):
         raise ToolFailure("制作人不能给自己分配任务")
+    if ctx.project["engine"] != "web" and any(t.role == "playtester" for t in args.tasks):
+        raise ToolFailure("游戏体验官当前仅支持 Web 项目，不能替换为其他工程师")
     if allowed := ctx.state.get("allowed_roles"):
         from ..capabilities import engineer_for
         engine = ctx.project["engine"]
@@ -320,15 +324,71 @@ async def submit_plan(ctx: ToolContext, args: PlanArgs):
         if not fitted <= set(allowed):
             raise ToolFailure("计划包含未加入本专家团的成员；可分配：" + ", ".join(role for role in allowed if role != "producer"))
     for task in args.tasks:
+        if task.role == "playtester" and task.required_artifacts:
+            raise ToolFailure("体验官没有写文件权限，请通过 report_experience 提交报告；required_artifacts 应为空")
+        if task.role == "qa" and task.required_artifacts and "write_file" not in roles[task.role].tools:
+            raise ToolFailure(f"任务 {task.id} 的 QA 没有写文件权限，不能要求其生成 {', '.join(task.required_artifacts)}。"
+                              "QA 使用 report_qa 提交结构化验收报告，required_artifacts 应为空；"
+                              "确需额外文档时，另交给有写文件权限的专家。")
         for path in task.required_artifacts:
             safe_join(ctx.services.storage.game_dir(ctx.project_id), path)
+    # 补救计划：只能新增任务，并且只能依赖已经成功的旧任务。
+    done: list[str] = []
+    if recovery := ctx.state.get("recovery"):
+        done = recovery["done"]
+        clash = sorted({t.id for t in args.tasks} & set(recovery["taken"]))
+        if clash:
+            raise ToolFailure("任务 id 与本次运行已有任务重复：" + ", ".join(clash) + "；补救任务请使用新的 id")
+        stale = sorted({d for t in args.tasks for d in t.depends_on} & (set(recovery["taken"]) - set(done)))
+        if stale:
+            raise ToolFailure("不能依赖未成功的旧任务：" + ", ".join(stale)
+                              + "；需要时新建替代任务，可依赖的已完成任务：" + (", ".join(done) or "无"))
     from ..runtime.scheduler import PlanError, check_graph
     try:
-        check_graph([t.model_dump() for t in args.tasks])
+        check_graph([t.model_dump() for t in args.tasks] + [{"id": task_id, "depends_on": []} for task_id in done])
     except PlanError as error:
         raise ToolFailure(str(error)) from None
     ctx.state["plan"] = args.model_dump()
     return f"计划已提交：{len(args.tasks)} 个任务"
+
+
+# 团队笔记：同一次运行的专家共享一份笔记，并行任务之间也能及时看到彼此的约定。
+NOTE_LIMIT = 60
+
+
+class NoteArgs(BaseModel):
+    kind: Literal["decision", "interface", "issue", "handoff"] = Field(
+        description="decision 设计/风格决定；interface 文件归属、函数/事件/数据约定；issue 踩过的坑或阻碍；handoff 给下游的交接")
+    text: str = Field(min_length=1, max_length=600, description="简洁、可执行的一条笔记，写清涉及的文件或数值")
+
+
+@registry.register("post_note", "向团队笔记写一条其他专家需要知道的约定、决定、阻碍或交接事项。", NoteArgs, replay_safe=True)
+async def post_note(ctx: ToolContext, args: NoteArgs):
+    notes = ctx.state.get("team_notes")
+    if notes is None:
+        raise ToolFailure("当前不是专家团协作运行，没有团队笔记")
+    if len(notes) >= NOTE_LIMIT:
+        raise ToolFailure(f"团队笔记已达 {NOTE_LIMIT} 条上限，请把剩余内容写进任务总结")
+    from ..events import now
+    note = {"task_id": ctx.task_id, "role": ctx.role, "kind": args.kind, "text": args.text.strip(), "ts": now()}
+    notes.append(note)
+    ctx.emit("team.note", note)
+    return f"已记录第 {len(notes)} 条团队笔记"
+
+
+@registry.register("read_notes", "读取团队笔记：其他专家（包括正在并行工作的专家）记录的约定、决定、阻碍和交接。", NoArgs,
+                   parallel_safe=True)
+async def read_notes(ctx: ToolContext, _: NoArgs):
+    notes = ctx.state.get("team_notes")
+    if not notes:
+        return "暂无团队笔记"
+    return format_notes(notes, ctx.services.roles)
+
+
+def format_notes(notes: list[dict], roles: dict) -> str:
+    labels = {"decision": "决定", "interface": "约定", "issue": "问题", "handoff": "交接"}
+    return "\n".join(f"- [{labels.get(n['kind'], n['kind'])}] {roles[n['role']].name if n['role'] in roles else n['role']}"
+                     f"（{n['task_id']}）：{n['text']}" for n in notes)
 
 
 class MCPListArgs(BaseModel):
@@ -382,7 +442,7 @@ class QAArgs(BaseModel):
     issues: list[QAIssue] = Field(default_factory=list, max_length=30)
 
 
-@registry.register("report_qa", "提交测试结论。通过必须有当前工程版本的 engine_validate 和 engine_run 成功记录，且无 blocker/major。", QAArgs)
+@registry.register("report_qa", "提交测试结论。通过必须有当前工程版本的 engine_validate 和 engine_run 成功记录，且无 blocker/major。", QAArgs, replay_safe=True)
 async def report_qa(ctx: ToolContext, args: QAArgs):
     if args.passed and any(i.severity in {"blocker", "major"} for i in args.issues):
         raise ToolFailure("存在 blocker/major 问题时不能标记通过")

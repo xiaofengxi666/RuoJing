@@ -7,6 +7,8 @@ from conftest import call, reply, role_of, tool_results
 from ruojing.runtime.team import Team
 from ruojing.llm import LLMError
 
+pytestmark = pytest.mark.usefixtures("scripted_playtesting")
+
 PLAN = dict(summary="躲避小游戏", tasks=[
     dict(id="design", role="designer", title="GDD", instructions="写 GDD"),
     dict(id="art", role="artist", title="美术", instructions="画图", depends_on=["design"]),
@@ -61,7 +63,11 @@ def test_team_plans_runs_concurrently_and_fixes_qa_findings(services):
     tasks = {t["id"]: t for t in run["tasks"]}
     # The plan asked for a Godot engineer on a web project: the team swaps in the matching engineer.
     assert tasks["game"]["role"] == "web_engineer"
-    assert set(tasks) == {"design", "art", "game", "test", "fix1_web_engineer", "qa1"}
+    assert set(tasks) == {"design", "art", "game", "web_polish", "playtest", "test", "fix1_web_engineer", "playtest_1", "qa1"}
+    assert tasks["test"]["depends_on"] == ["playtest"]
+    assert tasks["playtest"]["depends_on"] == ["web_polish"]
+    assert tasks["playtest_1"]["depends_on"] == ["fix1_web_engineer"]
+    assert set(tasks["web_polish"]["depends_on"]) == {"game", "art"}
     assert all(t["status"] == "completed" for t in tasks.values())
     assert tasks["qa1"]["qa"]["passed"] is True
     assert "没有重开按钮" in tasks["fix1_web_engineer"]["instructions"]
@@ -72,7 +78,7 @@ def test_team_plans_runs_concurrently_and_fixes_qa_findings(services):
     qa_brief = next(r for r in svc.model.requests if role_of(r["messages"]).startswith("QA"))["messages"][1]["content"]
     assert "实现完成" in qa_brief
     saved = svc.storage.find_run(run["id"])
-    assert saved["status"] == "completed" and len(saved["tasks"]) == 6
+    assert saved["status"] == "completed" and len(saved["tasks"]) == 9
     assert svc.storage.get_project(project["id"])["preview_url"] == f"/play/{project['id']}/index.html"
 
 
@@ -136,7 +142,8 @@ def test_missing_qa_is_injected_and_requires_actual_checks(services):
     assert run["status"] == "completed", run["error"]
     qa = run["tasks"][-1]
     assert qa["id"] == run["final_qa_id"]
-    assert qa["depends_on"] == ["design"]
+    assert qa["depends_on"] == ["playtest"]
+    assert run["tasks"][-2]["depends_on"] == ["design"]
     assert set(qa["qa"]["checks"]) == {"validate", "run"}
 
 
@@ -160,9 +167,11 @@ def test_partial_task_failure_never_marks_run_completed(services):
             raise LLMError("模型故障")
         return minimal_script(messages, tools)
 
-    run = execute_run(services(scenario))
+    svc = services(scenario)
+    svc.settings.update({"agent": {"max_replans": 0}})
+    run = execute_run(svc)
     assert run["status"] == "failed"
-    assert [t["status"] for t in run["tasks"]] == ["failed", "completed", "skipped"]
+    assert [t["status"] for t in run["tasks"]] == ["failed", "completed", "skipped", "skipped"]
     assert "模型故障" in run["error"]
 
 
@@ -222,7 +231,9 @@ def test_failed_fix_cannot_be_hidden_by_previous_qa_report(services):
                                  issues=[dict(severity="major", owner="web_engineer", detail="缺少重开按钮")]))
         return minimal_script(messages, tools)
 
-    run = execute_run(services(scenario))
+    svc = services(scenario)
+    svc.settings.update({"agent": {"max_replans": 0}})
+    run = execute_run(svc)
     assert run["status"] == "failed"
     assert run["final_qa_id"] == "qa1"
     assert run["tasks"][-1]["status"] == "skipped"
@@ -309,3 +320,125 @@ def test_cancel_before_execution_starts_persists_terminal_status(services):
         assert not await team.cancel(run["id"])
 
     asyncio.run(main())
+
+
+def test_failed_task_is_replanned_by_producer_and_run_recovers(services):
+    def scenario(messages, tools):
+        role, user = role_of(messages), messages[1]["content"]
+        if role.startswith("制作人") and "请重新规划" in user:
+            # The first recovery plan depends on the failed task and must be rejected.
+            depends = ["art"] if tool_results(messages) else ["design"]
+            return reply("", call("submit_plan", summary="拆小重做设计", tasks=[
+                dict(id="design_retry", role="designer", title="重写设计", instructions="补完设计", depends_on=depends)]))
+        if role.startswith("制作人"):
+            return reply("", call("submit_plan", summary="并行工作", tasks=[
+                dict(id="design", role="designer", title="设计", instructions="设计"),
+                dict(id="art", role="artist", title="美术", instructions="美术")]))
+        if role.startswith("游戏策划") and "补完设计" not in user:
+            raise LLMError("模型故障")
+        return minimal_script(messages, tools)
+
+    svc = services(scenario)
+    run = execute_run(svc)
+    assert run["status"] == "completed", run["error"]
+    tasks = {t["id"]: t for t in run["tasks"]}
+    assert tasks["design"]["status"] == "failed" and tasks["design"]["superseded"]
+    assert tasks["final_qa"]["status"] == "skipped" and tasks["final_qa"]["superseded"]
+    assert tasks["design_retry"]["status"] == "completed" and tasks["design_retry"]["depends_on"] == ["art"]
+    assert run["final_qa_id"] == "final_qa_1"
+    assert tasks["final_qa_1"]["depends_on"] == ["playtest_1"]
+    assert tasks["playtest_1"]["depends_on"] == ["design_retry"]
+    assert run["replans"] == [{"round": 1, "summary": "拆小重做设计", "replaced": ["design", "playtest", "final_qa"],
+                               "tasks": ["design_retry", "playtest_1", "final_qa_1"]}]
+    recovery = [r["messages"] for r in svc.model.requests
+                if role_of(r["messages"]).startswith("制作人") and "请重新规划" in r["messages"][1]["content"]]
+    assert "模型故障" in recovery[0][1]["content"] and "可以依赖已完成的任务：art" in recovery[0][1]["content"]
+    assert "不能依赖未成功的旧任务" in tool_results(recovery[-1])[0]
+    assert "已由补救任务替代" not in run["error"]
+
+
+def test_replan_without_plan_retries_unfinished_tasks(services):
+    failures = []
+
+    def scenario(messages, tools):
+        role = role_of(messages)
+        if role.startswith("制作人") and "请重新规划" in messages[1]["content"]:
+            return reply("想不出补救方案")
+        if role.startswith("游戏策划") and not failures:
+            failures.append(1)
+            raise LLMError("偶发故障")
+        return minimal_script(messages, tools)
+
+    run = execute_run(services(scenario))
+    assert run["status"] == "completed", run["error"]
+    tasks = {t["id"]: t for t in run["tasks"]}
+    assert "偶发故障" in tasks["r1_design"]["instructions"]
+    assert tasks["r1_final_qa"]["depends_on"] == ["r1_playtest"]
+    assert tasks["r1_playtest"]["depends_on"] == ["r1_design"]
+    assert run["final_qa_id"] == "r1_final_qa"
+
+
+def test_replan_budget_is_bounded(services):
+    def scenario(messages, tools):
+        if role_of(messages).startswith("游戏策划"):
+            raise LLMError("持续故障")
+        if role_of(messages).startswith("制作人") and "请重新规划" in messages[1]["content"]:
+            return reply("无法补救")
+        return minimal_script(messages, tools)
+
+    svc = services(scenario)
+    svc.settings.update({"agent": {"max_replans": 2}})
+    run = execute_run(svc)
+    assert run["status"] == "failed"
+    assert [r["round"] for r in run["replans"]] == [1, 2]
+    assert "持续故障" in run["error"]
+
+
+def test_team_notes_are_shared_with_other_experts(services):
+    def scenario(messages, tools):
+        role, done = role_of(messages), tool_results(messages)
+        if role.startswith("制作人"):
+            return reply("", call("submit_plan", summary="设计后美术", tasks=[
+                dict(id="design", role="designer", title="设计", instructions="设计"),
+                dict(id="art", role="artist", title="美术", instructions="美术", depends_on=["design"])]))
+        if role.startswith("游戏策划"):
+            return reply("设计完成") if done else reply("", call("post_note", kind="interface", text="主角精灵统一为 hero.png，64x64"))
+        if role.startswith("2D 美术"):
+            return reply("美术完成") if done else reply("", call("read_notes"))
+        return minimal_script(messages, tools)
+
+    svc = services(scenario)
+    run = execute_run(svc)
+    assert run["status"] == "completed", run["error"]
+    assert [(n["task_id"], n["role"], n["kind"]) for n in run["notes"]] == [("design", "designer", "interface")]
+    art = [r for r in svc.model.requests if role_of(r["messages"]).startswith("2D 美术")]
+    assert "post_note" in art[0]["tools"] and "read_notes" in art[0]["tools"]
+    assert "hero.png" in art[0]["messages"][1]["content"]
+    assert "hero.png" in tool_results(art[-1]["messages"])[0]
+    saved = svc.storage.find_run(run["id"])
+    assert saved["notes"] == run["notes"]
+    assert any(e["type"] == "team.note" for e in saved["events"])
+
+
+def test_expert_mode_has_no_team_notes(services):
+    svc = services(minimal_script)
+    run = execute_run(svc, mode="expert", role="designer")
+    assert run["status"] == "completed", run["error"]
+    assert all("post_note" not in r["tools"] for r in svc.model.requests)
+
+
+def test_producer_roster_is_generated_for_engine_and_team(services):
+    svc = services(minimal_script)
+    team = Team(svc)
+    web = svc.storage.create_project("网页", "web", "2d")
+    assert team._roster(web, None) in team._system(svc.roles["producer"], web, {"context": {}})
+    roster = team._roster(web, None)
+    assert "- web_engineer（" in roster and "- designer（" in roster
+    assert "可用工具：" in roster and "report_qa" in roster
+    assert "godot_engineer" not in roster and "engine_engineer" not in roster and "- producer（" not in roster
+    custom = {"context": {"team": {"name": "精简", "description": "", "instructions": "", "skill_ids": [],
+                                   "members": [{"role": r, "instructions": ""} for r in ("producer", "web_engineer", "qa")]}}}
+    roster = team._roster(web, custom)
+    assert "- web_engineer（" in roster and "- qa（" in roster and "designer" not in roster
+    godot = svc.storage.create_project("引擎", "godot", "3d")
+    assert "- godot_engineer（" in team._roster(godot, None) and "web_engineer" not in team._roster(godot, None)

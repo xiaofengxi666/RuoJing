@@ -5,7 +5,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from fastapi.testclient import TestClient
+from conftest import creator_client
 
 from ruojing import storage_api
 
@@ -13,8 +13,7 @@ from ruojing import storage_api
 @pytest.fixture
 def http(tmp_path, monkeypatch):
     monkeypatch.setenv("RUOJING_HOME", str(tmp_path))
-    from ruojing.app import app
-    with TestClient(app) as client:
+    with creator_client(monkeypatch) as client:
         yield client
 
 

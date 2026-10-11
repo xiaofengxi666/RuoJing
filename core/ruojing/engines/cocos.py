@@ -21,7 +21,7 @@ const { ccclass } = _decorator;
 @ccclass('GameRoot')
 export class GameRoot extends Component {
     start() {
-        console.log('[若境] %s 启动');
+        console.log(%s);
     }
 
     update(dt: number) {}
@@ -64,7 +64,7 @@ class CocosEngine(Engine):
              "type": project.get("dimension", "2d")}, indent=2))
         write_if_missing(game_dir / "tsconfig.json", json.dumps(
             {"extends": "./temp/tsconfig.cocos.json", "compilerOptions": {"strict": False}}, indent=2))
-        write_if_missing(game_dir / "assets/scripts/GameRoot.ts", GAME_ROOT.replace("%s", project["name"]))
+        write_if_missing(game_dir / "assets/scripts/GameRoot.ts", GAME_ROOT.replace("%s", json.dumps(f"[若境] {project['name']} 启动")))
         write_if_missing(game_dir / "assets/scripts/GameRoot.ts.meta", _meta("typescript", "4.0.24"))
         source = Path(self.settings.get("engines.cocos_source", ""))
         template = source / "editor/assets/default_file_content/scene" / f"{project.get('dimension', '2d')}.scene"

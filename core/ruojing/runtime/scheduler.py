@@ -3,6 +3,8 @@ bounded by a global limit; tasks downstream of a failure are skipped instead of 
 import asyncio
 from typing import Awaitable, Callable
 
+from .rollout import JournalError, RecoveryRequired
+
 TERMINAL = {"completed", "incomplete", "failed", "cancelled", "skipped"}
 
 
@@ -37,7 +39,8 @@ def check_graph(tasks: list[dict]) -> None:
 
 
 async def execute(tasks: list[dict], worker: Callable[[dict], Awaitable[None]], *, limit: int,
-                  on_change: Callable[[dict], None] = lambda task: None) -> None:
+                  on_change: Callable[[dict], None] = lambda task: None,
+                  preserve_on_cancel: bool = False) -> None:
     """Run `worker(task)` for each task; only completed dependencies unlock downstream work."""
     check_graph(tasks)
     by_id = {t["id"]: t for t in tasks}
@@ -73,6 +76,9 @@ async def execute(tasks: list[dict], worker: Callable[[dict], Awaitable[None]], 
                     task["status"] = "cancelled"
                     on_change(task)
                 elif future.exception() is not None:
+                    if isinstance(future.exception(), (JournalError, RecoveryRequired)):
+                        task["status"] = "pending"
+                        raise future.exception()
                     task["status"] = "failed"
                     task["error"] = f"{type(future.exception()).__name__}: {future.exception()}"
                     on_change(task)
@@ -81,12 +87,13 @@ async def execute(tasks: list[dict], worker: Callable[[dict], Awaitable[None]], 
                     task["error"] = "执行器已结束，但未提交明确的完成状态"
                     task["termination_reason"] = "missing_outcome"
                     on_change(task)
-    except asyncio.CancelledError:
+    except BaseException as error:
         for future, task in running.items():
             future.cancel()
         await asyncio.gather(*running, return_exceptions=True)
         for task in tasks:
             if task["status"] in {"pending", "running"}:
-                task["status"] = "cancelled"
+                task["status"] = ("pending" if preserve_on_cancel or isinstance(error, (JournalError, RecoveryRequired))
+                                  else "cancelled")
                 on_change(task)
         raise

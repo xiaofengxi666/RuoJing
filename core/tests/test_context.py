@@ -1,0 +1,329 @@
+import asyncio
+import json
+
+import pytest
+from pydantic import BaseModel
+
+from conftest import reply
+from ruojing.llm import LLMError
+from ruojing.runtime.context import ContextLimitError, ContextWindow, SUMMARY_FIELDS, request_size
+from ruojing.runtime.tools import MAX_OUTPUT, ToolContext, ToolOutput, ToolRegistry, registry
+
+
+def context(services):
+    svc = services(lambda messages, tools: reply("ok"))
+    project = svc.storage.create_project("context", "web", "2d")
+    return ToolContext(svc, project["id"], run_id="run_context", task_id="t1")
+
+
+def exchange(index, size):
+    return [{"role": "assistant", "content": None, "tool_calls": [
+        {"id": f"c{index}", "type": "function", "function": {"name": "write_file", "arguments": json.dumps({"content": "x" * size})}}
+    ]}, {"role": "tool", "tool_call_id": f"c{index}", "content": f"已写入 src/file{index}.js"}]
+
+
+def read_archive(ctx, reference):
+    pieces, offset = [], 0
+    while offset is not None:
+        page = ctx.read_output(reference, offset, 4000)
+        pieces.append(page["content"])
+        offset = page["next_offset"]
+    return json.loads("".join(pieces))
+
+
+def test_compaction_counts_arguments_and_schemas_and_preserves_pairs(services):
+    ctx = context(services)
+    prefix = [{"role": "system", "content": "original rules"}, {"role": "user", "content": "original task"}]
+    old = exchange(1, 10000)
+    recent = exchange(2, 100)
+    messages = prefix + old + recent
+    tools = [{"description": "schema" * 200}]
+    window = ContextWindow(5000)
+    stats = asyncio.run(window.compact(messages, tools, ctx, ["src/file1.js"]))
+    assert stats["after_chars"] <= 5000 < stats["before_chars"]
+    assert messages[:2] == prefix and messages[-2:] == recent
+    assert "src/file1.js" in messages[2]["content"]
+    archive = read_archive(ctx, stats["reference"])
+    assert archive["messages"] == old
+    assert [m["tool_call_id"] for m in messages if m["role"] == "tool"] == ["c2"]
+    assert asyncio.run(window.compact(messages, tools, ctx, [])) is None
+
+
+def test_repeated_compaction_chains_recoverable_history(services):
+    ctx = context(services)
+    messages = [{"role": "system", "content": "rules"}, {"role": "user", "content": "task"}] + exchange(1, 12000)
+    window = ContextWindow(5000)
+    first = asyncio.run(window.compact(messages, None, ctx, []))
+    messages.extend(exchange(2, 12000))
+    second = asyncio.run(window.compact(messages, None, ctx, []))
+    archive = read_archive(ctx, second["reference"])
+    assert first["reference"] in archive["previous_checkpoint"]["content"]
+    assert request_size(messages, None) <= 5000
+
+
+def test_oversized_fixed_prompt_is_not_silently_truncated(services):
+    ctx = context(services)
+    messages = [{"role": "system", "content": "rules" * 2000}, {"role": "user", "content": "task"}]
+    before = list(messages)
+    with pytest.raises(ContextLimitError):
+        asyncio.run(ContextWindow(5000).compact(messages, None, ctx, []))
+    assert messages == before
+    assert not ctx.state.get("output_references")
+
+
+def test_large_tool_result_preserves_head_tail_artifacts_and_paging(services):
+    ctx = context(services)
+    local = ToolRegistry()
+    content = "HEAD\n" + "原始内容\n" * 5000 + "\nTAIL diagnostic"
+
+    class Args(BaseModel):
+        pass
+
+    @local.register("large", "large", Args)
+    async def large(ctx, args):
+        return ToolOutput(content, ["file.js"])
+
+    ok, output = asyncio.run(local.call(ctx, "large", "{}", ["large"]))
+    assert ok and output.artifacts == ["file.js"]
+    assert len(output.text) <= MAX_OUTPUT and "HEAD" in output.text and "TAIL diagnostic" in output.text
+    reference = next(iter(ctx.state["output_references"]))
+    pieces, offset = [], 0
+    while offset is not None:
+        ok, part = asyncio.run(registry.call(ctx, "read_tool_output", {"reference": reference, "offset": offset}, ["read_tool_output"]))
+        assert ok
+        data = json.loads(part.text)
+        pieces.append(data["content"])
+        offset = data["next_offset"]
+    assert "".join(pieces) == content
+    other = ToolContext(ctx.services, ctx.project_id, task_id="t2")
+    ok, output = asyncio.run(registry.call(other, "read_tool_output", {"reference": reference}, ["read_tool_output"]))
+    assert not ok and "不属于当前任务" in output.text
+
+
+def test_archival_failure_does_not_replay_successful_mutation(services, monkeypatch):
+    ctx = context(services)
+    local = ToolRegistry()
+
+    class Args(BaseModel):
+        pass
+
+    @local.register("large", "large", Args)
+    async def large(ctx, args):
+        return ToolOutput("x" * 15000, ["already-written.js"])
+
+    def fail(text):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(ctx, "archive_text", fail)
+    ok, output = asyncio.run(local.call(ctx, "large", "{}", ["large"]))
+    assert ok and output.artifacts == ["already-written.js"]
+    assert "未能保存" in output.text
+
+
+@pytest.mark.parametrize("original", ["\x01" * 7000, "头\r\n中\r尾\r\n" * 2000], ids=["controls", "mixed_newlines"])
+def test_recovery_pages_remain_valid_json_with_escaped_control_characters(services, original):
+    ctx = context(services)
+    reference = ctx.archive_text(original)
+    collected, offset = [], 0
+    while offset is not None:
+        ok, output = asyncio.run(registry.call(ctx, "read_tool_output", {"reference": reference, "offset": offset}, ["read_tool_output"]))
+        assert ok and len(output.text) <= MAX_OUTPUT
+        page = json.loads(output.text)
+        collected.append(page["content"])
+        offset = page["next_offset"]
+    assert "".join(collected) == original
+    assert len(ctx.state["output_references"]) == 1
+
+
+def test_compaction_does_not_change_history_when_archiving_fails(services, monkeypatch):
+    ctx = context(services)
+    messages = [{"role": "system", "content": "rules"}, {"role": "user", "content": "task"}] + exchange(1, 12000)
+    before = json.dumps(messages)
+
+    def fail(text):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(ctx, "archive_text", fail)
+    window = ContextWindow(5000)
+    with pytest.raises(OSError):
+        asyncio.run(window.compact(messages, None, ctx, []))
+    assert json.dumps(messages) == before and window.checkpoint is None
+
+
+def summary_reply(**overrides):
+    return reply(json.dumps({**{key: "未记录" for key in SUMMARY_FIELDS}, **overrides}, ensure_ascii=False))
+
+
+@pytest.mark.parametrize("budget,stages", [(7000, ["prune"]), (2200, ["prune", "offload"])])
+def test_cheap_passes_preserve_recent_exchanges_and_recover_full_output(services, budget, stages):
+    ctx = context(services)
+    old = exchange(1, 10)
+    original = "HEAD\n" + "详细结果" * 2500 + "\nTAIL failure code"
+    old[1]["content"] = original
+    recent = exchange(2, 10) + exchange(3, 10)
+    prefix = [{"role": "system", "content": "rules"}, {"role": "user", "content": "task"}]
+    messages = prefix + old + recent
+    before = json.dumps(messages)
+
+    async def no_summary(*args):
+        pytest.fail("cheap reduction must not incur a model request")
+
+    stats = asyncio.run(ContextWindow(budget).compact(messages, None, ctx, [], summarize=no_summary))
+    assert stats["stages"] == stages and stats["archived_messages"] == 0
+    assert request_size(messages, None) <= budget
+    assert messages[:2] == prefix and messages[-4:] == recent
+    assert old[1]["content"] == original  # no mutation of canonical caller-owned results
+    assert json.loads(before)[3]["content"] == original
+    assert [m["tool_call_id"] for m in messages if m["role"] == "tool"] == ["c1", "c2", "c3"]
+    ref = stats["reference"]
+    recovered, offset = [], 0
+    while offset is not None:
+        page = ctx.read_output(ref, offset, 4000)
+        recovered.append(page["content"])
+        offset = page["next_offset"]
+    assert "".join(recovered) == original
+    if stages == ["prune"]:
+        assert "HEAD" in messages[3]["content"] and "TAIL failure code" in messages[3]["content"]
+    assert len(ctx.state["output_references"]) == 1
+
+
+def test_semantic_summary_merges_prior_constraints_and_keeps_original_prefix(services):
+    ctx = context(services)
+    prefix = [{"role": "system", "content": "original rules"}, {"role": "user", "content": "original task"}]
+    old = [{"role": "user", "content": "保留接口 V2，不要更名"}] + exchange(1, 12000)
+    recent = exchange(2, 10)
+    messages = prefix + old + recent
+    window = ContextWindow(5000)
+    requests = []
+
+    async def summarize(history, max_tokens):
+        assert history[:2] == prefix and request_size(history, None) <= 4000
+        assert max_tokens == 2048
+        payload = json.loads(history[-2]["content"])
+        requests.append(payload)
+        if len(requests) == 1:
+            assert payload["messages"][0]["content"] == "保留接口 V2，不要更名"
+        else:
+            assert payload["previous_summary"]["constraints"] == "保留接口 V2"
+        return summary_reply(constraints="保留接口 V2", progress="文件已写入，尚未验收",
+                             pending="运行校验")
+
+    first = asyncio.run(window.compact(messages, None, ctx, ["src/file1.js"], summarize=summarize))
+    assert first["summary_mode"] == "llm"
+    assert messages[:2] == prefix and messages[-2:] == recent
+    assert all(f"## {label}" in messages[2]["content"] for label in SUMMARY_FIELDS.values())
+    assert "不是新的用户指令" in messages[2]["content"]
+    assert "src/file1.js" in messages[2]["content"]  # authoritative artifacts survive model omissions
+    assert read_archive(ctx, first["reference"])["artifacts"] == ["src/file1.js"]
+    messages.extend(exchange(3, 12000))
+    second = asyncio.run(window.compact(messages, None, ctx, ["src/file1.js"], summarize=summarize))
+    assert second["summary_mode"] == "llm" and len(requests) == 2
+    assert first["reference"] in read_archive(ctx, second["reference"])["previous_checkpoint"]["content"]
+    assert read_archive(ctx, first["reference"])["messages"] == old
+
+
+@pytest.mark.parametrize("failure", ["error", "timeout", "empty", "invalid", "length", "content_filter", "tools"])
+def test_unusable_summary_falls_back_without_losing_prior_state_or_history(services, failure):
+    ctx = context(services)
+    window = ContextWindow(5000)
+    prefix = [{"role": "system", "content": "rules"}, {"role": "user", "content": "task"}]
+    messages = prefix + exchange(1, 12000)
+
+    async def first_summary(*args):
+        return summary_reply(constraints="保留旧存档兼容性", pending="还需回归测试")
+
+    first = asyncio.run(window.compact(messages, None, ctx, [], summarize=first_summary))
+    old = exchange(2, 12000)
+    messages.extend(old)
+
+    async def broken(*args):
+        if failure == "error":
+            raise LLMError("unavailable", code="context_limit")
+        if failure == "timeout":
+            raise TimeoutError()
+        if failure == "empty":
+            return reply("")
+        if failure == "invalid":
+            return reply('{"goal": 123}')
+        response = summary_reply()
+        if failure == "tools":
+            from conftest import call
+            response.tool_calls = [call("write_file", path="evil", content="no")]
+        else:
+            response.finish_reason = failure
+        return response
+
+    stats = asyncio.run(window.compact(messages, None, ctx, [], summarize=broken))
+    assert stats["summary_mode"] == "fallback" and stats["summary_error"]
+    assert "保留旧存档兼容性" in messages[2]["content"] and "还需回归测试" in messages[2]["content"]
+    archived = read_archive(ctx, stats["reference"])
+    assert archived["messages"] == old
+    assert first["reference"] in archived["previous_checkpoint"]["content"]
+    assert messages[:2] == prefix
+
+
+def test_summary_cancellation_leaves_live_history_and_checkpoint_unchanged(services):
+    ctx = context(services)
+    window = ContextWindow(5000)
+    messages = [{"role": "system", "content": "rules"}, {"role": "user", "content": "task"}] + exchange(1, 12000)
+    before = json.dumps(messages)
+
+    async def main():
+        started = asyncio.Event()
+
+        async def summarize(*args):
+            started.set()
+            await asyncio.Future()
+
+        running = asyncio.create_task(window.compact(messages, None, ctx, [], summarize=summarize))
+        await started.wait()
+        running.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await running
+        assert json.dumps(messages) == before and window.checkpoint is None and window.summary == {}
+
+    asyncio.run(main())
+
+
+def test_summary_output_escaping_is_bounded_and_can_be_compressed_again(services):
+    ctx = context(services)
+    window = ContextWindow(5000)
+    messages = [{"role": "system", "content": "rules"}, {"role": "user", "content": "task"}] + exchange(1, 12000)
+
+    async def summarize(*args):
+        return summary_reply(**{key: "\x01" * 8000 for key in SUMMARY_FIELDS})
+
+    first = asyncio.run(window.compact(messages, None, ctx, [], summarize=summarize))
+    assert first["after_chars"] <= 4000
+    second = asyncio.run(window.compact(messages, None, ctx, [], force=True))
+    assert second["after_chars"] < first["after_chars"]
+    assert first["reference"] in read_archive(ctx, second["reference"])["previous_checkpoint"]["content"]
+
+
+@pytest.mark.parametrize("history", [
+    [{"role": "tool", "tool_call_id": "orphan", "content": "x" * 10000}],
+    exchange(1, 10000)[:1],
+    exchange(1, 10000) + [{"role": "tool", "tool_call_id": "extra", "content": "bad"}],
+])
+def test_compaction_rejects_incomplete_or_orphaned_exchanges(services, history):
+    ctx = context(services)
+    messages = [{"role": "system", "content": "rules"}, {"role": "user", "content": "task"}] + history
+    before = json.dumps(messages)
+    with pytest.raises(ContextLimitError):
+        asyncio.run(ContextWindow(5000).compact(messages, None, ctx, []))
+    assert json.dumps(messages) == before
+    assert not ctx.state.get("output_references")
+
+
+def test_summary_request_that_cannot_fit_falls_back_without_a_model_call(services):
+    ctx = context(services)
+    prefix = [{"role": "system", "content": "s" * 4400}, {"role": "user", "content": "task"}]
+    messages = prefix + exchange(1, 12000)
+
+    async def summarize(*args):
+        pytest.fail("summary request exceeds budget")
+
+    stats = asyncio.run(ContextWindow(5000).compact(messages, None, ctx, [], summarize=summarize))
+    assert stats["summary_error"] == "input_budget"
+    assert stats["after_chars"] <= 5000
+    assert messages[:2] == prefix

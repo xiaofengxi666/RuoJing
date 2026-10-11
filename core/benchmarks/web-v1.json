@@ -1,0 +1,29 @@
+{
+  "id": "web-grid-v1",
+  "version": 1,
+  "description": "三个独立、固定输入的 Web 游戏任务；覆盖新建、追加功能、缺陷修复。",
+  "contract": "只使用本地 HTML/CSS/JS。实现中文 3×3 网格小游戏《星格寻路》：初始 menu；开始后从 (0,0) 出发，到 (2,2) 胜利 won，进入 (1,1) 障碍格失败 lost；出界不移动、不计步。用方向键及四个方向按钮移动，胜负后禁止继续移动；重开回到 playing、(0,0)、moves=0。按钮使用 data-action=start/restart/up/down/left/right；移动键盘使用 ArrowUp/Down/Left/Right。HUD 的 #phase 显示 menu/playing/won/lost，#moves 显示步数纯数字。提供无副作用 window.__ruojingInspect() 返回 {phase,x,y,moves}，必须与真实画面一致。支持 390×844 触屏和桌面；按钮至少 44px，全部关键操作在首屏，无横向溢出。游戏目录保留 index.html、style.css、src/main.js。",
+  "cases": [
+    {
+      "id": "create-grid",
+      "kind": "create",
+      "seed": null,
+      "prompt": "根据以下固定规格，从现有空白脚手架制作完整游戏。使用简洁统一的星空视觉和明确的胜负反馈。保持项目规模小，不要扩展关卡或联网。",
+      "acceptance": ["core"]
+    },
+    {
+      "id": "add-pause",
+      "kind": "feature",
+      "seed": "base",
+      "prompt": "在现有《星格寻路》中增加暂停/继续。data-action=pause 按钮暂停后 phase 为 paused，data-action=resume 恢复 playing。暂停时方向键和触屏方向按钮均不得改变坐标或步数；恢复后保留原有位置和步数并可继续获胜。HUD #phase 同步。保留原有开始、失败、胜利与重开行为，不要重写已有玩法。",
+      "acceptance": ["core", "pause"]
+    },
+    {
+      "id": "fix-restart",
+      "kind": "fix",
+      "seed": "broken-restart",
+      "prompt": "修复现有《星格寻路》的缺陷：结算后重开，计步器继承上一局的步数。请找出原因并修复；新一局应从零计步。保留现有视觉、输入、胜负和边界规则。",
+      "acceptance": ["core"]
+    }
+  ]
+}

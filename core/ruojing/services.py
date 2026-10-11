@@ -14,6 +14,7 @@ from .providers import image as image_providers
 from .providers import model3d as model3d_providers
 from .runtime.roles import Role, load_roles
 from .runtime.tools import Lanes
+from .preview import PreviewServer
 from .storage import Storage, content_revision
 
 CRITIQUE_PROMPT = """你是游戏美术质检。下面是同一个 3D 资产的四张检查视图（正视、侧视、俯视、透视）。
@@ -33,10 +34,12 @@ class Services:
     blender: Blender = field(init=False)
     roles: dict[str, Role] = field(init=False)
     library: Library = field(init=False)
+    preview: PreviewServer = field(init=False)
     console: dict[str, list] = field(default_factory=dict)  # web game runtime errors per project
     base_url: str = "http://127.0.0.1:8765"  # where headless browsers reach this server
 
     def __post_init__(self):
+        self.preview = PreviewServer(self.storage)
         self.library = Library(self.settings.path.parent)
         self.reload()
 
@@ -57,6 +60,12 @@ class Services:
 
     def engine_for(self, project: dict) -> Engine:
         return self.engines[project["engine"]]
+
+    def model_name(self, role: str, purpose: str = "task") -> str | None:
+        """Resolve per request; never mutate the shared client or its default connection."""
+        group = ("summary" if purpose == "summary" else "engineer" if role.endswith("_engineer")
+                 else "qa" if role in {"qa", "playtester"} else role)
+        return self.settings.get(f"llm.role_models.{group}", "").strip() or None
 
     def ensure_scaffold(self, pid: str) -> None:
         project = self.storage.get_project(pid)
@@ -205,7 +214,7 @@ class Services:
             static.action = "run"
             return static
         self.console[pid] = []
-        result = await engine.smoke(f"{base_url or self.base_url}/play/{pid}/index.html")
+        result = await engine.smoke(self.preview.grant(pid, "index.html", base_url or self.base_url))
         await asyncio.sleep(0.2)
         errors = [e for e in self.console.get(pid, []) if e.get("level") == "error"]
         if errors:

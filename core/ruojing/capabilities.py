@@ -4,7 +4,7 @@ from urllib.parse import urlparse
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-ROLE_IDS = {"producer", "designer", "artist", "modeler", "godot_engineer", "web_engineer", "engine_engineer", "qa"}
+ROLE_IDS = {"producer", "designer", "artist", "modeler", "godot_engineer", "web_engineer", "engine_engineer", "qa", "playtester"}
 ENGINE_IDS = {"godot", "web", "cocos", "unity", "unreal"}
 
 
@@ -29,7 +29,7 @@ class TeamMember(BaseModel):
 class TeamInput(Definition):
     engine: Literal["godot", "web", "cocos", "unity", "unreal"] = "web"
     instructions: str = Field("", max_length=8000)
-    members: list[TeamMember] = Field(min_length=3, max_length=8)
+    members: list[TeamMember] = Field(min_length=3, max_length=9)
     skill_ids: list[str] = Field(default_factory=list, max_length=100)
 
     @model_validator(mode="after")
@@ -37,10 +37,14 @@ class TeamInput(Definition):
         members = [member.role for member in self.members]
         required = {"producer", "qa", engineer_for(self.engine)}
         allowed = ROLE_IDS - {"godot_engineer", "web_engineer", "engine_engineer"} | {engineer_for(self.engine)}
+        if self.engine != "web":
+            allowed.discard("playtester")
         if len(set(members)) != len(members) or not set(members) <= allowed:
             raise ValueError("专家不能重复，且须适用于所选引擎")
         if not required <= set(members):
             raise ValueError("专家团需包含制作人、对应引擎工程师和 QA")
+        if self.engine == "web" and "playtester" not in members:
+            self.members.append(TeamMember(role="playtester"))
         self.skill_ids = list(dict.fromkeys(self.skill_ids))
         return self
 
@@ -53,7 +57,7 @@ class MCPInput(Definition):
     args: list[str] = Field(default_factory=list, max_length=50)
     env: dict[str, str] = Field(default_factory=dict, max_length=30)
     headers: dict[str, str] = Field(default_factory=dict, max_length=30)
-    roles: list[str] = Field(default_factory=list, max_length=8)
+    roles: list[str] = Field(default_factory=list, max_length=9)
 
     @model_validator(mode="after")
     def validate_connection(self):

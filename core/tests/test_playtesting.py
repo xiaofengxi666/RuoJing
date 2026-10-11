@@ -1,0 +1,233 @@
+import asyncio
+import copy
+import json
+
+import httpx
+import pytest
+
+from conftest import call, reply, role_of, tool_results
+from ruojing.config import Settings
+from ruojing.engines.web import WebEngine
+from ruojing.playtesting import Expectation, PlayScenario, check_expectation, game_server, run_scenario
+from ruojing.runtime.team import Team
+from ruojing.runtime.tools import ToolContext, ToolFailure
+from ruojing.tools.playtest import ExperienceArgs, report_experience
+
+
+GAME = """<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>body{margin:0;background:#142029;color:#e8fff7;font:20px sans-serif}button{width:150px;height:64px;margin:16px;font-size:20px}p{margin:20px}</style>
+</head><body><h1>体验验收夹具</h1><button id="start">开始</button><button id="move">前进</button><button id="restart">重开</button><p id="hud"></p><script>
+let phase='menu', score=0, x=0;
+function render(){document.querySelector('#hud').textContent=phase+' / 分数 '+score+' / 位置 '+x;}
+function start(){phase='playing';score=0;x=0;render();}
+function move(){if(phase!=='playing')return;x++;score++;if(score>=2)phase='lost';render();}
+document.querySelector('#start').onclick=start;
+document.querySelector('#move').onclick=move;
+document.querySelector('#restart').onclick=RESTART;
+addEventListener('keydown',e=>{if(e.code==='ArrowRight')move();});
+window.__ruojingInspect=()=>({phase,score,player:{x}});render();
+</script></body></html>"""
+
+
+def scenario(device):
+    # Buttons wrap on mobile; use real touch coordinates based on this fixture's known layout.
+    start = dict(action="click", selector="#start") if device == "desktop" else dict(action="touch", x=90, y=131)
+    move = dict(action="key", key="ArrowRight") if device == "desktop" else dict(action="touch", x=275, y=131)
+    restart = dict(action="click", selector="#restart") if device == "desktop" else dict(action="touch", x=90, y=227)
+    return PlayScenario(name="完整玩法与重开", device=device, steps=[
+        dict(**start, label="开始", expect=dict(area="start", path="phase", value="playing")),
+        dict(**move, label="操作响应", expect=dict(area="controls", path="player.x", operator="changed")),
+        dict(action="inspect", label="目标进展", expect=dict(area="progress", path="score", value=1)),
+        dict(**move, label="自然结算", expect=dict(area="ending", path="phase", value="lost")),
+        dict(**restart, label="重开", expect=dict(area="restart", path="phase", value="playing")),
+        dict(action="inspect", label="分数重置", expect=dict(area="restart", path="score", value=0)),
+    ])
+
+
+def test_assertions_require_observed_values_and_real_changes():
+    expectation = Expectation(area="controls", path="player.x", operator="changed")
+    assert not check_expectation(expectation, {}, {})["passed"]
+    before = {"state": {"player": {"x": 0}}}
+    assert not check_expectation(expectation, before, before)["passed"]
+    assert check_expectation(expectation, before, {"state": {"player": {"x": 4}}})["passed"]
+    assert not check_expectation(Expectation(area="start", value="playing"), {}, {})["passed"]
+    with pytest.raises(ValueError):
+        PlayScenario(name="越界脚本", steps=[dict(action="evaluate", label="伪造分数", script="score=100")])
+    with pytest.raises(ValueError):
+        PlayScenario(name="浏览器快捷键", steps=[dict(action="key", label="打开地址栏", key="Control+L")])
+
+
+def test_playtest_origin_cannot_read_creator_files_or_accept_writes(tmp_path):
+    root = tmp_path / "game"
+    root.mkdir()
+    (root / "index.html").write_text("<h1>game</h1>", encoding="utf-8")
+    (tmp_path / "settings.json").write_text("private", encoding="utf-8")
+    with game_server(root) as origin, httpx.Client(trust_env=False) as client:
+        page = client.get(origin)
+        assert page.status_code == 200
+        assert "sandbox" in page.headers["content-security-policy"]
+        assert "connect-src 'self'" in page.headers["content-security-policy"]
+        assert client.get(origin + "/api/settings").status_code == 404
+        assert client.get(origin + "/%2e%2e/settings.json").status_code == 404
+        assert client.put(origin + "/index.html", content="bad").status_code == 501
+        assert (root / "index.html").read_text() == "<h1>game</h1>"
+
+
+@pytest.mark.parametrize("device,broken", [("desktop", False), ("mobile", False), ("desktop", True)])
+def test_real_browser_finds_broken_restart_without_script_errors(tmp_path, device, broken):
+    engine = WebEngine(Settings(tmp_path / "settings.json"))
+    browser = engine.browser()
+    if not browser:
+        pytest.skip("需要已安装的 Chromium/Edge/Chrome")
+    root = tmp_path / "game"
+    root.mkdir()
+    (root / "index.html").write_text(GAME.replace("RESTART", "()=>{}" if broken else "start"), encoding="utf-8")
+    assert asyncio.run(engine.validate(root)).ok
+    result = asyncio.run(run_scenario(browser, root, tmp_path / "evidence", scenario(device)))
+    assert not result["errors"], result
+    assert result["ok"] is not broken, result
+    assert result["screenshots"]
+    if broken:
+        assert any(check["area"] == "restart" and not check["passed"] for check in result["checks"])
+    else:
+        assert all(check["passed"] for check in result["checks"])
+    assert all((tmp_path / "evidence" / frame["file"]).stat().st_size > 100 for frame in result["screenshots"])
+
+
+def evidence(ctx, device):
+    return dict(id="pt_" + ("a" if device == "desktop" else "b") * 32, device=device, name="夹具", ok=True,
+        revision=ctx.services.storage.game_revision(ctx.project_id), errors=[], screenshots=[], report_url="/fixture",
+        checks=[dict(area=area, passed=True) for area in ("start", "controls", "progress", "ending", "restart")],
+        input_actions=["key" if device == "desktop" else "touch"], visual_review={"observations": "夹具"})
+
+
+def test_experience_gate_rejects_missing_failed_stale_and_partial_evidence(services):
+    svc = services(lambda *_: reply(""))
+    pid = svc.storage.create_project("体验门禁", "web", "2d")["id"]
+    ctx = ToolContext(svc, pid, role="playtester")
+    records = [evidence(ctx, device) for device in ("desktop", "mobile")]
+    pristine = {record["id"]: record for record in records}
+    args = ExperienceArgs(passed=True, summary="通过", evidence_ids=list(pristine))
+
+    async def test():
+        with pytest.raises(ToolFailure):
+            await report_experience(ctx, args)
+        for change in (lambda data: data.pop(records[1]["id"]),
+                       lambda data: data[records[0]["id"]].update(ok=False),
+                       lambda data: data[records[0]["id"]].update(revision="old"),
+                       lambda data: data[records[1]["id"]].update(input_actions=["click"]),
+                       lambda data: data[records[0]["id"]].pop("visual_review"),
+                       lambda data: data[records[1]["id"]].update(checks=[])):
+            ctx.state["playtests"] = copy.deepcopy(pristine)
+            change(ctx.state["playtests"])
+            with pytest.raises(ToolFailure):
+                await report_experience(ctx, args)
+            assert "experience" not in ctx.state
+        ctx.state["playtests"] = copy.deepcopy(pristine)
+        await report_experience(ctx, args)
+        assert ctx.state["experience"]["passed"]
+
+    asyncio.run(test())
+
+
+def test_experience_failure_triggers_engineer_fix_and_new_playtest(services, scripted_playtesting, monkeypatch):
+    from ruojing.tools import playtest
+    from test_team import passing_build
+
+    async def browser(executable, root, output, steps):
+        result = await scripted_playtesting(executable, root, output, steps)
+        if not (root / "fixed.txt").is_file():
+            result["ok"] = False
+            result["checks"][-1]["passed"] = False
+        return result
+
+    monkeypatch.setattr(playtest, "run_scenario", browser)
+
+    def model(messages, tools):
+        if not tools:
+            return reply("交付记录")
+        role = role_of(messages)
+        if role.startswith("制作人"):
+            return reply("", call("submit_plan", summary="制作", tasks=[dict(id="build", role="web_engineer", title="制作", instructions="制作")]))
+        if role.startswith("HTML5") and "修复" in messages[1]["content"] and not tool_results(messages):
+            return reply("", call("write_file", path="fixed.txt", content="fixed"))
+        if role.startswith("QA"):
+            return reply("", call("engine_validate"), call("engine_run"), call("report_qa", passed=True, summary="通过"))
+        return reply("实现完成")
+
+    svc = services(model)
+    svc.build = passing_build
+    pid = svc.storage.create_project("修复循环", "web", "2d", quality="low")["id"]
+
+    async def test():
+        team = Team(svc)
+        run = team.start(pid, "完整制作小游戏")
+        await team.active[run["id"]]
+        assert run["status"] == "completed", run["error"]
+        experiences = [task for task in run["tasks"] if task["role"] == "playtester"]
+        assert [task["experience"]["passed"] for task in experiences] == [False, True]
+        assert experiences[0]["experience"]["revision"] != experiences[1]["experience"]["revision"]
+        assert run["recovery"]["fixes"] == 1
+        assert any(task["termination_reason"] == "experience_gate" for task in run["tasks"])
+        svc.storage.write_game_file(pid, "later.txt", "changed")
+        assert team._delivery_state(run)[0] == "incomplete"
+
+    asyncio.run(test())
+
+
+def test_visual_usage_and_evidence_survive_durable_tool_replay(services, monkeypatch):
+    from pydantic import BaseModel
+    from ruojing.runtime.agent import Agent
+    from ruojing.runtime.roles import Role
+    from ruojing.runtime.rollout import SessionJournal
+    from ruojing.runtime.tools import ToolOutput, ToolRegistry
+
+    class Args(BaseModel):
+        pass
+
+    svc = services(lambda m, t: reply("完成") if tool_results(m) else reply("", call("visual")))
+    pid = svc.storage.create_project("用量与证据恢复", "web", "2d")["id"]
+    registry = ToolRegistry()
+    calls = []
+
+    @registry.register("visual", "视觉评审", Args)
+    async def visual(ctx, args):
+        calls.append(1)
+        ctx.state["playtests"] = {"record": {"ok": True}}
+        ctx.state["experience"] = {"passed": True}
+        return ToolOutput("评审完成", usage={"prompt_tokens": 31, "completion_tokens": 7})
+
+    def agent():
+        role = Role("tester", "tester", "tester", "", ["visual"])
+        return Agent(role, svc.model, registry,
+            ToolContext(svc, pid, run_id="run_visual", task_id="test", session_id="test", role="tester"), system="test")
+
+    append = SessionJournal.append
+
+    def crash(journal, kind, data):
+        append(journal, kind, data)
+        if kind == "tool.completed":
+            raise asyncio.CancelledError
+
+    monkeypatch.setattr(SessionJournal, "append", crash)
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(agent().run("test"))
+    monkeypatch.setattr(SessionJournal, "append", append)
+    restored = agent()
+    result = asyncio.run(restored.run("test"))
+    assert result.status == "completed" and calls == [1]
+    assert result.usage == {"prompt_tokens": 51, "completion_tokens": 17}
+    assert restored.ctx.state["playtests"] == {"record": {"ok": True}}
+    assert restored.ctx.state["experience"] == {"passed": True}
+
+
+def test_non_web_experience_role_is_rejected_and_old_run_keeps_its_contract(services):
+    svc = services(lambda *_: reply("完成"))
+    team = Team(svc)
+    project = svc.storage.create_project("Godot", "godot", "2d")
+    with pytest.raises(ValueError, match="暂不支持"):
+        team.start(project["id"], "体验一下", "expert", "playtester")
+    tasks = [team._task("qa", "qa", "旧验收", "", [])]
+    run = {"final_qa_id": "qa"}
+    team._ensure_playtest(run, tasks)
+    assert len(tasks) == 1 and "final_playtest_id" not in run

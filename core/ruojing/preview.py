@@ -1,0 +1,144 @@
+"""Read-only, capability-scoped game origin, separate from the creator HTTP service."""
+import contextlib
+import json
+import mimetypes
+import re
+import secrets
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import quote, unquote, urlsplit
+
+from .storage import safe_join
+
+
+def ordinary_file(root: Path, relative: str) -> Path:
+    relative = relative.replace("\\", "/")
+    if relative.startswith("/") or any(part.startswith(".") or ":" in part for part in relative.split("/")):
+        raise ValueError("不允许的资源路径")
+    lexical = root / relative
+    for part in (lexical, *lexical.parents):
+        if part.is_symlink() or getattr(part, "is_junction", lambda: False)():
+            raise ValueError("不允许链接资源")
+        if part == root:
+            break
+    path = safe_join(root, relative)
+    if not path.is_file():
+        raise ValueError("资源不存在")
+    return path
+
+
+CONSOLE_HOOK = """<script>(function(){var parentOrigin=PARENT_ORIGIN,token=new URLSearchParams(location.search).get("__ruojing_smoke"),errors=0,sent=0;
+function s(l,m,src,line){if(l==="error"){errors++;if(token)document.documentElement.setAttribute("data-ruojing-smoke-errors",String(errors))}
+if(parent!==window&&sent++<200)parent.postMessage({type:"ruojing.preview.console",level:l,message:String(m).slice(0,2000),source:String(src||"").slice(0,500),line:Number(line)||0},parentOrigin)}
+addEventListener("error",function(e){var t=e.target;if(t&&t!==window&&(t.src||t.href)){s("error","资源加载失败: "+(t.src||t.href),"",0)}else{s("error",e.message,e.filename,e.lineno)}},true);
+addEventListener("unhandledrejection",function(e){var r=e.reason;s("error","Unhandled rejection: "+(r&&(r.stack||r.message)||r),"",0)});
+var ce=console.error,cw=console.warn;console.error=function(){s("error",[].map.call(arguments,String).join(" "));return ce.apply(console,arguments)};console.warn=function(){s("warn",[].map.call(arguments,String).join(" "));return cw.apply(console,arguments)};
+if(token)addEventListener("load",function(){setTimeout(function(){document.documentElement.setAttribute("data-ruojing-smoke",token);document.documentElement.setAttribute("data-ruojing-smoke-url",location.href);document.documentElement.setAttribute("data-ruojing-smoke-errors",String(errors))},0)},{once:true});})();</script>"""
+
+
+class PreviewServer:
+    def __init__(self, storage):
+        self.storage = storage
+        self.server = None
+        self.thread = None
+        self.lock = threading.RLock()
+        self.grants: dict[str, tuple[str, str, float]] = {}
+
+    def grant(self, pid: str, relative: str, parent_origin: str) -> str:
+        self.storage.get_project(pid)
+        ordinary_file(self.storage.game_dir(pid), relative)
+        with self.lock:
+            self._start()
+            self.grants = {key: value for key, value in self.grants.items() if value[2] > time.monotonic()}
+            # Reuse one project/origin grant while it remains active; refresh doesn't reset the game.
+            key = next((k for k, v in self.grants.items() if v[:2] == (pid, parent_origin)), None) or secrets.token_urlsafe(24)
+            if len(self.grants) >= 256 and key not in self.grants:
+                self.grants.pop(next(iter(self.grants)))
+            self.grants[key] = (pid, parent_origin, time.monotonic() + 3600)
+            return f"http://127.0.0.1:{self.server.server_port}/p/{key}/{quote(relative, safe='/')}"
+
+    def _start(self):
+        if self.server:
+            return
+        owner = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def setup(self):
+                super().setup()
+                self.connection.settimeout(5)
+
+            def do_GET(self):
+                try:
+                    if self.headers.get("Host") != f"127.0.0.1:{self.server.server_port}":
+                        raise ValueError("invalid host")
+                    parts = unquote(urlsplit(self.path).path).split("/", 3)
+                    if len(parts) != 4 or parts[1] != "p":
+                        raise ValueError("invalid preview")
+                    with owner.lock:
+                        pid, parent_origin, expires = owner.grants.get(parts[2], (None, None, 0))
+                    if expires <= time.monotonic():
+                        raise ValueError("expired preview")
+                    owner.storage.get_project(pid)
+                    path = ordinary_file(owner.storage.game_dir(pid), parts[3] or "index.html")
+                    data = path.read_bytes()
+                    if path.suffix.lower() in {".html", ".htm"}:
+                        html = data.decode("utf-8", errors="replace")
+                        hook = CONSOLE_HOOK.replace("PARENT_ORIGIN", json.dumps(parent_origin).replace("<", "\\u003c"))
+                        head = re.search(r"<head\b[^>]*>", html, re.I)
+                        index = head.end() if head else 0
+                        data = (html[:index] + hook + html[index:]).encode("utf-8")
+                except (ValueError, OSError, KeyError):
+                    self.send_error(404)
+                    return
+                self.send_response(200)
+                mime = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
+                self.send_header("Content-Type", mime + ("; charset=utf-8" if mime.startswith("text/") or mime in {"application/javascript", "application/json"} else ""))
+                self.send_header("Content-Length", str(len(data)))
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.send_header("Referrer-Policy", "no-referrer")
+                self.send_header("Cross-Origin-Opener-Policy", "same-origin")
+                self.send_header("Content-Security-Policy", "sandbox allow-scripts allow-same-origin allow-pointer-lock; default-src 'self' data: blob:; "
+                    "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; connect-src 'self'; "
+                    "object-src 'none'; frame-src 'none'; worker-src 'none'; base-uri 'none'; form-action 'none'")
+                self.end_headers()
+                if self.command != "HEAD":
+                    with contextlib.suppress(OSError):
+                        self.wfile.write(data)
+
+            do_HEAD = do_GET
+
+            def _reject_write(self):
+                # Drain small request bodies before closing. On Windows, closing
+                # with unread bytes can reset TCP before the client sees the 501.
+                try:
+                    length = int(self.headers.get("Content-Length", "0"))
+                    if not self.headers.get("Transfer-Encoding") and 0 < length <= 65536:
+                        self.rfile.read(length)
+                except (ValueError, OSError):
+                    pass
+                self.send_error(501, "Unsupported method")
+
+            do_POST = do_PUT = do_PATCH = do_DELETE = _reject_write
+
+            def log_message(self, *_):
+                pass  # Capability URLs must not enter console logs.
+
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.server.daemon_threads = True
+        self.thread = threading.Thread(target=self.server.serve_forever, kwargs={"poll_interval": .05}, daemon=True)
+        self.thread.start()
+
+    def revoke(self, pid):
+        with self.lock:
+            self.grants = {key: value for key, value in self.grants.items() if value[0] != pid}
+
+    def close(self):
+        if self.server:
+            self.server.shutdown()
+            self.server.server_close()
+            self.thread.join(timeout=2)
+            self.server = self.thread = None
+        self.grants.clear()

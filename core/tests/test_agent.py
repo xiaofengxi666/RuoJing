@@ -1,4 +1,5 @@
 import asyncio
+import json
 
 import pytest
 from pydantic import BaseModel
@@ -7,6 +8,7 @@ from conftest import call, reply, tool_results
 
 from ruojing.llm import LLMError
 from ruojing.runtime.agent import Agent
+from ruojing.runtime.context import SUMMARY_FIELDS, SUMMARY_INSTRUCTION, request_size
 from ruojing.runtime.roles import Role
 from ruojing.runtime.tools import ToolContext, ToolRegistry, registry
 
@@ -111,6 +113,8 @@ def test_incomplete_model_stream_does_not_execute_partial_tool_batch(services, r
     assert result.status == status
     assert result.termination_reason == f"model_{reason}"
     assert not (svc.storage.game_dir(project["id"]) / "partial.txt").exists()
+    if reason == "length":
+        assert "本批工具未执行" in result.text and "拆成多次" in result.text
 
 
 def test_model_error_preserves_partial_artifacts_and_usage(services):
@@ -243,3 +247,222 @@ def test_cancellation_waits_for_parallel_tool_cleanup(services):
         assert sorted(cleaned) == ["a", "b"]
 
     asyncio.run(main())
+
+
+def test_parallel_reads_respect_configured_limit(services):
+    local = ToolRegistry()
+    active, peak = 0, 0
+
+    class Args(BaseModel):
+        label: str
+
+    @local.register("read", "read", Args, parallel_safe=True)
+    async def read(ctx, args):
+        nonlocal active, peak
+        active += 1
+        peak = max(peak, active)
+        await asyncio.sleep(0.001)
+        active -= 1
+        return args.label
+
+    svc = services(lambda messages, tools: reply("done") if tool_results(messages) else reply("", *[call("read", label=str(i)) for i in range(10)]))
+    svc.settings.update({"agent": {"max_parallel_tools": 2}})
+    project = svc.storage.create_project("测试", "web", "2d")
+    role = Role("worker", "worker", "worker", "", ["read"])
+    result = asyncio.run(Agent(role, svc.model, local, ToolContext(svc, project["id"]), system="s").run("x"))
+    assert result.status == "completed" and peak == 2
+
+
+def test_repeated_errors_allow_one_recovery_attempt_then_stop(services):
+    svc = services(lambda messages, tools: reply("", call("read_file", path="missing.js")))
+    project = svc.storage.create_project("测试", "web", "2d")
+    ctx = ToolContext(svc, project["id"], run_id="run_repeat")
+    result = asyncio.run(Agent(svc.roles["web_engineer"], svc.model, registry, ctx, system="s").run("x"))
+    assert result.status == "incomplete" and result.termination_reason == "repeated_tool_errors"
+    assert result.steps == 4 and len(result.tool_errors) == 4
+    assert any("连续失败 3 次" in (m.get("content") or "") for m in svc.model.requests[-1]["messages"])
+    assert [e["type"] for e in svc.bus.history("run_repeat")].count("agent.recovery") == 1
+
+
+def test_repeated_error_guidance_can_recover(services):
+    def script(messages, tools):
+        errors = len(tool_results(messages))
+        if errors < 3:
+            return reply("", call("read_file", path="missing.js"))
+        if errors == 3:
+            return reply("", call("write_file", path="new.js", content="// fixed"))
+        return reply("已改用新文件")
+
+    svc = services(script)
+    project = svc.storage.create_project("测试", "web", "2d")
+    result = asyncio.run(Agent(svc.roles["web_engineer"], svc.model, registry, ToolContext(svc, project["id"]), system="s").run("x"))
+    assert result.status == "completed" and "new.js" in result.artifacts
+
+
+def test_provider_context_overflow_compacts_once_without_replaying_write(services):
+    attempts = 0
+
+    def script(messages, tools):
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            return reply("", call("write_file", path="large.js", content="x" * 30000))
+        if attempts == 2:
+            raise LLMError("context length", code="context_limit")
+        assert messages[0]["content"] == "original rules"
+        assert messages[1]["content"] == "original task"
+        assert "read_tool_output" in messages[2]["content"]
+        return reply("完成")
+
+    svc = services(script)
+    project = svc.storage.create_project("测试", "web", "2d")
+    ctx = ToolContext(svc, project["id"], run_id="run_overflow")
+    svc.settings.update({"agent": {"llm_compaction": False}})
+    result = asyncio.run(Agent(svc.roles["web_engineer"], svc.model, registry, ctx, system="original rules").run("original task"))
+    assert result.status == "completed" and attempts == 3
+    assert result.diagnostics["context_compactions"] == 1
+    assert [e["type"] for e in svc.bus.history("run_overflow")].count("file.changed") == 1
+    assert (svc.storage.game_dir(project["id"]) / "large.js").read_text() == "x" * 30000
+
+
+def test_fixed_context_overflow_returns_incomplete_before_model_request(services):
+    svc = services(lambda messages, tools: pytest.fail("must not send an oversized prompt"))
+    svc.settings.update({"agent": {"context_budget": 16000}})
+    project = svc.storage.create_project("测试", "web", "2d")
+    result = asyncio.run(Agent(svc.roles["web_engineer"], svc.model, registry,
+                               ToolContext(svc, project["id"]), system="x" * 16001).run("task"))
+    assert result.status == "incomplete" and result.termination_reason == "context_limit"
+
+
+@pytest.mark.parametrize("retry_limit,expected_status,overflows", [(3, "completed", 2), (1, "incomplete", 1), (0, "incomplete", 0)])
+def test_repeated_provider_overflow_is_bounded_and_never_replays_mutations(services, retry_limit, expected_status, overflows):
+    local = ToolRegistry()
+    writes = []
+    requests = []
+    summaries = []
+
+    class Args(BaseModel):
+        index: int
+        content: str
+
+    @local.register("write", "mutation", Args)
+    async def write(ctx, args):
+        writes.append(args.index)
+        return f"written:{args.index}"
+
+    def script(messages, tools):
+        if messages[-1].get("content") == SUMMARY_INSTRUCTION:
+            assert not tools
+            summaries.append(messages)
+            return reply(json.dumps({key: "saved state" for key in SUMMARY_FIELDS}))
+        requests.append(request_size(messages, tools))
+        if len(requests) <= 6:
+            index = len(requests) - 1
+            tool_call = call("write", index=index, content="x" * 6000)
+            tool_call.id = f"write-{index}"
+            return reply("", tool_call)
+        if len(requests) < 9:
+            raise LLMError("provider overflow", code="context_limit")
+        return reply("完成")
+
+    svc = services(script)
+    svc.settings.update({"agent": {"max_context_retries": retry_limit}})
+    project = svc.storage.create_project("overflow", "web", "2d")
+    role = Role("worker", "worker", "worker", "", ["write"])
+    ctx = ToolContext(svc, project["id"], run_id="overflow_many")
+    result = asyncio.run(Agent(role, svc.model, local, ctx, system="original rules").run("original task"))
+    assert result.status == expected_status
+    assert result.steps == 7 and writes == list(range(6))
+    assert result.diagnostics["context_overflow_retries"] == overflows
+    assert result.diagnostics["summary_calls"] == overflows == len(summaries)
+    assert len(requests) == 7 + overflows
+    assert all(later < earlier for earlier, later in zip(requests[6:], requests[7:]))
+    for request in svc.model.requests:
+        assert request["messages"][:2] == [{"role": "system", "content": "original rules"},
+                                         {"role": "user", "content": "original task"}]
+    events = svc.bus.history("overflow_many")
+    assert sum(e["type"] == "tool.started" for e in events) == 6
+    assert all("saved state" not in e["data"].get("text", "") for e in events)
+    successful_requests = 6 + overflows + (expected_status == "completed")
+    assert result.usage == {"prompt_tokens": 10 * successful_requests, "completion_tokens": 5 * successful_requests}
+    assert all(r["max_tokens"] == 2048 for r in svc.model.requests if r["messages"][-1].get("content") == SUMMARY_INSTRUCTION)
+    if expected_status == "incomplete":
+        assert result.termination_reason == "context_limit"
+
+
+def test_provider_overflow_without_reducible_history_stops_immediately(services):
+    def script(messages, tools):
+        raise LLMError("overflow", code="context_limit")
+
+    svc = services(script)
+    project = svc.storage.create_project("overflow", "web", "2d")
+    result = asyncio.run(Agent(svc.roles["designer"], svc.model, registry,
+                               ToolContext(svc, project["id"]), system="s").run("task"))
+    assert result.termination_reason == "context_limit" and result.status == "incomplete"
+    assert len(svc.model.requests) == 1 and result.diagnostics["context_overflow_retries"] == 0
+
+
+def test_reverse_completion_keeps_model_order_and_mutation_barrier(services):
+    local = ToolRegistry()
+    completions = []
+    gates = {}
+
+    class Args(BaseModel):
+        label: str = ""
+
+    @local.register("read", "read", Args, parallel_safe=True)
+    async def read(ctx, args):
+        if args.label == "a":
+            await gates["b"].wait()
+        elif args.label == "b":
+            await gates["c"].wait()
+        completions.append(args.label)
+        gates[args.label].set()
+        return args.label
+
+    @local.register("write", "mutation", Args)
+    async def write(ctx, args):
+        assert completions == ["c", "b", "a"]
+        completions.append("write")
+        return "written"
+
+    def script(messages, tools):
+        if tool_results(messages):
+            results = [(m["tool_call_id"], m["content"]) for m in messages if m["role"] == "tool"]
+            assert results == [("read-a", "a"), ("read-b", "b"), ("read-c", "c"), ("write", "written")]
+            return reply("done")
+        calls = [call("read", label=label) for label in "abc"] + [call("write")]
+        for c, identifier in zip(calls, ["read-a", "read-b", "read-c", "write"]):
+            c.id = identifier
+        return reply("", *calls)
+
+    svc = services(script)
+    project = svc.storage.create_project("parallel order", "web", "2d")
+    role = Role("worker", "worker", "worker", "", ["read", "write"])
+
+    async def main():
+        gates.update({label: asyncio.Event() for label in "abc"})
+        return await Agent(role, svc.model, local, ToolContext(svc, project["id"]), system="s").run("task")
+
+    result = asyncio.run(main())
+    assert result.status == "completed"
+    assert completions == ["c", "b", "a", "write"]
+
+
+def test_non_context_model_error_does_not_trigger_summary_or_recovery(services):
+    attempts = 0
+
+    def script(messages, tools):
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            return reply("", call("write_file", path="saved.js", content="x" * 30000))
+        raise LLMError("unauthorized", code="model_error")
+
+    svc = services(script)
+    project = svc.storage.create_project("failure", "web", "2d")
+    ctx = ToolContext(svc, project["id"])
+    result = asyncio.run(Agent(svc.roles["web_engineer"], svc.model, registry, ctx, system="s").run("task"))
+    assert result.status == "failed" and result.termination_reason == "model_error"
+    assert attempts == 2 and result.diagnostics["summary_calls"] == 0
+    assert not ctx.state.get("output_references")

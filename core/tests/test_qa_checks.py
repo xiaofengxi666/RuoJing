@@ -5,6 +5,24 @@ import pytest
 from ruojing.runtime.tools import ToolContext, registry
 
 
+def test_plan_rejects_file_deliverables_for_read_only_qa_and_accepts_correction(services):
+    svc = services(lambda m, t: None)
+    pid = svc.storage.create_project("可执行计划", "web", "2d")["id"]
+    ctx = ToolContext(svc, pid, role="producer")
+    plan = dict(summary="QA 验收", tasks=[dict(id="qa", role="qa", title="验收", instructions="检查并提交报告",
+                                             required_artifacts=["QA_REPORT.md"])])
+
+    async def main():
+        ok, output = await registry.call(ctx, "submit_plan", plan, svc.roles["producer"].tools)
+        assert not ok and "没有写文件权限" in output.text and "report_qa" in output.text
+        assert "plan" not in ctx.state
+        plan["tasks"][0]["required_artifacts"] = []
+        ok, _ = await registry.call(ctx, "submit_plan", plan, svc.roles["producer"].tools)
+        assert ok and ctx.state["plan"]["tasks"][0]["required_artifacts"] == []
+
+    asyncio.run(main())
+
+
 def test_passing_qa_requires_current_successful_engine_evidence(services):
     svc = services(lambda m, t: None)
     pid = svc.storage.create_project("QA", "web", "2d")["id"]

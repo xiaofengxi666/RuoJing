@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>若境 · 游戏商店</title>
+  <style>
+    :root{font-family:system-ui,-apple-system,"Microsoft YaHei",sans-serif;color:#23342c;background:#f4f5ef;line-height:1.6;color-scheme:light}
+    *{box-sizing:border-box}body{margin:0}button,input,a{font:inherit}button,a{touch-action:manipulation}button{cursor:pointer}button:disabled{opacity:.5;cursor:wait}
+    header,main,footer{max-width:1060px;margin:auto;padding:24px}header{display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid #dbe1d7;gap:16px}
+    .brand{font-weight:750;letter-spacing:.15em}.badge{font-size:13px;padding:4px 12px;border-radius:20px;background:#e4ebe0}main{display:grid;grid-template-columns:1.1fr 1fr;gap:40px;padding-top:60px}
+    .eyebrow{font-size:12px;letter-spacing:.15em;color:#617867;font-weight:700}h1{font-size:clamp(32px,5vw,52px);line-height:1.2;margin:18px 0 24px;overflow-wrap:anywhere}h2{font-size:19px;margin:0 0 12px}
+    p{white-space:pre-wrap;overflow-wrap:anywhere}.description{font-size:17px;color:#59685e;min-height:70px}.card{background:#fff;border:1px solid #dfe5dc;border-radius:20px;padding:28px;box-shadow:0 8px 30px #23342c06;margin-bottom:18px}
+    .price{font-size:38px;font-weight:750;margin:8px 0}.muted{color:#667469;font-size:14px}button,.button{display:inline-flex;align-items:center;justify-content:center;text-decoration:none;border:1px solid #2d654b;background:#2d654b;color:#fff;border-radius:10px;padding:11px 18px;font-weight:650}
+    .secondary{background:transparent;color:#2d654b;border-color:#c8d5c9}.actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px}.wide{width:100%}a{color:#2d654b}input{width:100%;border:1px solid #c8d5c9;border-radius:8px;padding:10px;margin-top:8px;background:#fff;min-width:0}
+    #notice{padding:14px;border-radius:10px;background:#fff1d7;color:#765016;margin-bottom:16px}#message{color:#8b3328;min-height:24px;white-space:pre-wrap;overflow-wrap:anywhere}
+    code{display:block;overflow-wrap:anywhere;white-space:pre-wrap;background:#f3f6ef;padding:12px;border-radius:8px;margin:12px 0;font-size:14px;user-select:all}details summary{cursor:pointer;font-weight:650}details p{font-size:14px}footer{font-size:12px;color:#728075}#order-id{font-size:12px;overflow-wrap:anywhere}#delivery{color:#2d654b;font-weight:700}
+    [hidden]{display:none!important}:focus-visible{outline:3px solid #91b39a;outline-offset:3px}@media(max-width:720px){main{grid-template-columns:1fr;padding-top:30px;gap:16px}header,main,footer{padding-left:18px;padding-right:18px}.card{padding:22px}h1{font-size:36px}.description{min-height:0}}
+  </style>
+</head>
+<body>
+  <header><span class="brand">若境 RUOJING</span><span class="badge">创作者游戏商店 · Vibe Pay</span></header>
+  <main>
+    <section><span class="eyebrow">独立创作 · 即刻探索</span><h1 id="title">正在加载游戏…</h1><p class="description" id="description"></p>
+      <a id="trial" href="/trial/index.html" class="button secondary" target="_blank" rel="noopener" hidden>免费试玩 ↗</a>
+      <div class="card" style="margin-top:28px"><h2>一次购买，解锁完整游戏</h2><p class="muted">付款确认后，即可在浏览器游玩。请保存购买恢复码，换浏览器或清理数据后可用它找回游戏。</p><p class="muted" id="support"></p></div>
+    </section>
+    <section>
+      <div id="notice" role="status" hidden></div>
+      <div class="card">
+        <div class="eyebrow">完整游戏 · 一次购买</div><div class="price" id="price">—</div><p class="muted">人民币 · 单次购买</p>
+        <p id="delivery" aria-live="polite"></p><p id="order-id"></p>
+        <button id="buy" class="wide" disabled>加载中…</button><a id="play" class="button wide" href="/game/index.html" hidden>进入完整游戏 →</a>
+        <div id="checkout" hidden><p class="muted">订单金额：<strong id="order-price"></strong>。付款后返回此页查询结果。</p><a id="pay" class="button wide" hidden>前往支付宝收银台</a><button id="demo" class="wide" hidden>模拟付款成功（不扣费）</button></div>
+        <div id="recovery" hidden><p class="muted">恢复码等同于购买凭证，请私下保存。重新生成会使旧码失效。</p><code id="code"></code><button id="download" class="secondary">保存恢复码文件</button></div>
+        <div class="actions"><button id="refresh" class="secondary" hidden>查询付款结果</button><button id="new-code" class="secondary" hidden>重新生成恢复码</button></div>
+        <p id="message" role="alert"></p><button id="retry" class="secondary" hidden>重新加载商店</button>
+      </div>
+      <details class="card"><summary>已有购买？恢复访问权限</summary><p class="muted">输入下单时保存的恢复码。仅凭订单号无法恢复购买。</p><form id="restore-form"><label for="restore-code">购买恢复码</label><input id="restore-code" autocomplete="off" required minlength="20" maxlength="100" placeholder="粘贴购买恢复码"><div class="actions"><button type="submit">恢复购买</button></div></form></details>
+    </section>
+  </main>
+  <footer>由若境生成 · 游戏与售后由本商店创作者提供</footer>
+  <script>
+    const el = id => document.getElementById(id);
+    let state, working = false;
+    const money = cents => '¥' + (cents / 100).toFixed(2);
+    async function api(path, body) {
+      const response = await fetch(path, {method: body === undefined ? 'GET' : 'POST', credentials:'same-origin',
+        headers: body === undefined ? {} : {'Content-Type':'application/json','X-Ruojing-Store':'1'},
+        body: body === undefined ? undefined : JSON.stringify(body)});
+      const data = await response.json();
+      if (!response.ok) throw Error(typeof data.detail === 'string' ? data.detail : '操作未完成，请稍后重试');
+      return data;
+    }
+    async function action(fn) {
+      if (working) return;
+      working = true; el('message').textContent = '';
+      document.querySelectorAll('button').forEach(b => b.disabled = true);
+      try { await fn(); } catch(error) { el('message').textContent = error.message; }
+      finally { working = false; document.querySelectorAll('button').forEach(b => b.disabled = false); if (state) el('buy').disabled = !state.ready; }
+    }
+    function showCode(code) { if (!code) return; el('recovery').hidden = false; el('code').textContent = code; }
+    async function load() {
+      try { state = await api('/api/store'); el('retry').hidden = true; }
+      catch(error) { el('retry').hidden = false; throw error; }
+      const p = state.product, order = state.order;
+      document.title = p.title + ' · 若境游戏商店'; el('title').textContent = p.title;
+      el('description').textContent = p.description || '欢迎体验创作者的独立游戏。';
+      el('support').textContent = '联系创作者 / 售后：' + p.support; el('price').textContent = money(p.price_cents);
+      el('trial').hidden = !state.trial; el('play').hidden = !state.entitled; el('buy').hidden = state.entitled;
+      el('buy').disabled = !state.ready; el('buy').textContent = order?.status === 'pending' ? '继续支付已有订单' : '购买并解锁';
+      el('notice').hidden = state.mode === 'production' && state.ready;
+      el('notice').textContent = state.mode === 'demo' ? '本地演示模式：模拟订单与解锁，不调用支付宝，不会扣费。' : state.mode === 'sandbox' ? '支付宝沙箱测试环境，不支持真实交易。' : '';
+      if (!state.ready) el('notice').textContent += ' 收款尚未开通或配置完成，请联系创作者。';
+      el('delivery').textContent = state.entitled ? '已解锁 · 感谢支持创作' : order?.status === 'pending' ? '等待付款确认；请勿重复付款' : order?.status === 'closed' ? '订单已关闭或全额退款，访问权限已撤销' : '';
+      el('order-id').textContent = order ? '订单：' + order.id : '';
+      el('refresh').hidden = !order || order.status === 'closed'; el('new-code').hidden = !order;
+      if (order?.status !== 'pending') el('checkout').hidden = true;
+    }
+    el('buy').onclick = () => action(async () => {
+      const data = await api('/api/checkout', {}); showCode(data.recovery_code); await load();
+      if (data.order.status === 'paid') return;
+      el('checkout').hidden = false; el('order-price').textContent = money(data.order.price_cents);
+      el('demo').hidden = data.mode !== 'demo'; el('pay').hidden = !data.checkout_url;
+      if (data.checkout_url) el('pay').href = data.checkout_url;
+    });
+    const refresh = async () => { if (state?.order) await api('/api/orders/' + state.order.id + '/refresh', {}); await load(); };
+    el('refresh').onclick = () => action(refresh);
+    el('demo').onclick = () => action(async () => { await api('/api/orders/' + state.order.id + '/demo-complete', {}); await load(); });
+    el('new-code').onclick = () => action(async () => showCode((await api('/api/recovery', {})).recovery_code));
+    el('download').onclick = () => {
+      const file = new Blob([state.product.title + '\n商店：' + location.origin + '\n订单：' + state.order.id + '\n恢复码：' + el('code').textContent + '\n请勿向他人分享。重新生成后旧码失效。'], {type:'text/plain;charset=utf-8'});
+      const url = URL.createObjectURL(file), link = document.createElement('a'); link.href = url; link.download = '若境-购买恢复码.txt'; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+    };
+    el('restore-form').onsubmit = event => { event.preventDefault(); action(async () => {
+      await api('/api/restore', {code:el('restore-code').value.trim()}); el('restore-code').value = ''; el('recovery').hidden = true; el('checkout').hidden = true; await load();
+      if (state.order && state.order.status !== 'closed') await refresh();
+      el('message').textContent = state.entitled ? '购买已恢复，可以进入游戏。' : '订单已恢复，尚未确认付款。';
+    }); };
+    el('retry').onclick = () => action(load);
+    action(async () => { await load(); if (new URLSearchParams(location.search).has('payment_return')) { history.replaceState(null,'','/'); await refresh(); } });
+  </script>
+</body>
+</html>
