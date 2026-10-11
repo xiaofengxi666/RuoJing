@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { api, API_BASE, errMsg } from '../api'
-import { setAccessToken } from '../access'
+import { accessHeaders, setAccessToken } from '../access'
 import './access.css'
 
 export default function AccessGate({ children }: { children: ReactNode }) {
@@ -12,7 +12,11 @@ export default function AccessGate({ children }: { children: ReactNode }) {
     let active = true
     const expired = () => { setReady(false); setError('后端会话已失效，请重新连接。') }
     window.addEventListener('ruojing:unauthorized', expired)
-    api.getSettings().then(() => { if (active) setReady(true) }).catch(() => {}).finally(() => { if (active) setChecking(false) })
+    if (accessHeaders().Authorization) {
+      api.getSettings().then(() => { if (active) setReady(true) }).catch(() => {}).finally(() => { if (active) setChecking(false) })
+    } else {
+      setChecking(false)
+    }
     return () => { active = false; window.removeEventListener('ruojing:unauthorized', expired) }
   }, [])
   if (ready) return children
