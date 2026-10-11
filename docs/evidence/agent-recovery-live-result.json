@@ -1,0 +1,28 @@
+{
+  "model": "gpt-6-astra",
+  "run_id": "run_01468b6ecdce",
+  "status": "completed",
+  "resume_count": 1,
+  "usage": {
+    "prompt_tokens": 31166,
+    "completion_tokens": 1385
+  },
+  "diagnostics": {
+    "context_compactions": 2,
+    "model_retries": 0,
+    "peak_request_chars": 13737,
+    "context_overflow_retries": 0,
+    "summary_calls": 2,
+    "summary_fallbacks": 0,
+    "resumptions": 1
+  },
+  "live_summaries_before_restart": 1,
+  "fixture_completion_order": [
+    4,
+    3,
+    2,
+    1
+  ],
+  "marker_not_rewritten": true,
+  "receipt_identifiers_verified": true
+}

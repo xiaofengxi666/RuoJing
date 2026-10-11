@@ -1,0 +1,46 @@
+{
+  "mode": "production",
+  "pairing": true,
+  "reloadKeepsSession": true,
+  "unauthenticatedRejected": true,
+  "previewHasSeparateOrigin": true,
+  "isolated": {
+    "parentBlocked": true,
+    "storage": "ok",
+    "bridge": "undefined"
+  },
+  "gameStarted": true,
+  "standalonePreviewPlayable": true,
+  "logBridge": true,
+  "forgedMessageRejected": true,
+  "cspAttack": {
+    "settings": "blocked",
+    "run": "blocked",
+    "read": "blocked",
+    "simplePost": "blocked",
+    "ws": "blocked"
+  },
+  "boundaryAttack": {
+    "settings": "blocked",
+    "run": "blocked",
+    "read": "blocked",
+    "simplePost": "sent",
+    "ws": "blocked"
+  },
+  "settingsAndRunsUnchanged": true,
+  "imageLoaded": true,
+  "fileDownload": true,
+  "ticketCannotChangeFile": true,
+  "changedEndpointClearsKey": true,
+  "keylessModelsRejected": true,
+  "desktop": [
+    1440,
+    1000
+  ],
+  "mobile": [
+    390,
+    844
+  ],
+  "uiExceptions": [],
+  "forbiddenRequests": 6
+}

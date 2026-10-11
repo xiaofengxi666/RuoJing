@@ -1,0 +1,29 @@
+{
+  "passed": true,
+  "checks": [
+    "start and 12 hidden accessible cards",
+    "keyboard activation and duplicate-card guard",
+    "pause freezes timer and resumes explicitly",
+    "blur event pauses and focus does not auto-resume",
+    "pause also freezes the mismatch delay",
+    "mismatch lock, memory-based solution, six pairs and victory",
+    "restart after victory clears old state",
+    "45-second timeout produces defeat",
+    "winning score survives page reload",
+    "390px layout and touch input",
+    "storage/audio unavailable: game still starts, flips and restarts"
+  ],
+  "mismatches": 2,
+  "desktop": [
+    1440,
+    1000
+  ],
+  "mobile": [
+    390,
+    844
+  ],
+  "timeout": "45 real seconds",
+  "blur": "DOM event injection",
+  "runtimeErrors": [],
+  "consoleErrors": []
+}

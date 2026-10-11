@@ -2,13 +2,24 @@
 
 Core 是一个本地 FastAPI 服务（默认 `http://127.0.0.1:8765`），前端（Electron 渲染进程 / 浏览器）通过 REST + WebSocket 与其通信。所有 JSON 字段均为 snake_case，时间为 ISO-8601 字符串。
 
+## 本机鉴权
+
+创作接口要求 `Authorization: Bearer <本次启动令牌或配对会话令牌>`。公开例外只有 `GET /api/health` 和 `POST /api/access/pair`，所有入口仍校验来源与 Host。缺失/无效凭据返回 401，不受信任来源或 Host 返回 403。桌面自动传递凭据；浏览器使用后端终端显示的配对码，刷新保留标签页会话，后端重启后重新配对。
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| POST | `/api/access/pair` | `{code}` → `{token}`；配对码一次有效，成功后终端打印下一枚配对码 |
+| POST | `/api/access/url` | 已鉴权请求 `{path}` → `{url, expires_in}`；路径仅限 `/files/`、指定下载入口、`/api/ws` 或 `/play/` |
+
+文件票据绑定完整路径与查询参数，仅 GET/HEAD、有效期 300 秒；WebSocket 票据绑定项目、有效期 30 秒、仅使用一次。票据随 `__ticket` 查询参数提交，不能替代其他接口的主凭据。`/play/` 返回独立只读预览地址（3600 秒），不会在创作来源执行游戏。参见 [安全边界与部署说明](creator-security.md)。
+
 ## 基础
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
 | GET | `/api/health` | `{ok: true, version}` |
 | GET | `/api/settings` | 当前设置；密钥字段返回 `"***"`（未设置为 `""`） |
-| PUT | `/api/settings` | 局部更新设置（深合并）；密钥字段传 `"***"` 表示保持不变 |
+| PUT | `/api/settings` | 局部更新设置（深合并）；服务地址未变时，密钥字段传 `"***"` 表示保持不变 |
 | GET | `/api/settings/defaults` | 默认设置副本，API Key 为空，不修改当前配置 |
 | GET | `/api/settings/export` | 当前设置副本，递归省略 API Key，可用作局部配置备份 |
 | GET | `/api/settings/models` | 从已保存模型服务的 `/models` 获取 `{models: string[]}`；密钥仅用于后端请求，不返回前端 |
@@ -27,7 +38,8 @@ type ProviderInfo = { id: string; name: string; configured: boolean; modes?: str
 
 ```ts
 type Settings = {
-  llm: { base_url: string; api_key: string; model: string; vision_model: string; temperature: number; max_tokens: number };
+  llm: { base_url: string; api_key: string; model: string; vision_model: string; temperature: number; max_tokens: number;
+         role_models: { producer: string; engineer: string; qa: string; summary: string } };
   image: { default: "dashscope"|"openai"|"comfyui";
            dashscope: { api_key: string; model: string; base_url: string };
            openai: { api_key: string; base_url: string; model: string };
@@ -37,8 +49,8 @@ type Settings = {
   engines: { godot_path: string; blender_path: string; cocos_creator_path: string; unity_path: string; unreal_path: string;
              browser_path: string; node_path: string; godot_source: string; cocos_source: string };
   concurrency: { tasks: number; llm: number; image: number; model3d: number; blender: number; engine: number };
-  agent: { max_steps: number; max_fix_rounds: number };
-  creation: { engine: "web"|"godot"|"cocos"|"unity"|"unreal"; dimension: "2d"|"3d"; mode: "team"|"expert" };
+  agent: { max_steps: number; max_fix_rounds: number; max_replans: number };
+  creation: { engine: "web"|"godot"|"cocos"|"unity"|"unreal"; dimension: "2d"|"3d"; mode: "team"|"expert"; quality: "high"|"medium"|"low" };
   appearance: { theme: "light"|"dark"|"system"; reduce_motion: boolean };
   memory: { enabled: boolean; items: {id: string; text: string; enabled: boolean}[] };
 };
@@ -47,6 +59,8 @@ type Settings = {
 配置在校验通过后原子写入；无效值返回 422，磁盘和运行中配置均保持原值。并发范围 1–16、步数 1–100、修复轮数 0–5；记忆最多 50 条，每条 500 字，不允许重复 ID 或重复正文。旧配置自动合并新增字段的默认值。
 
 前端只提交实际变化的字段，避免调整温度或记忆总开关时覆盖其他窗口修改的模型与记忆列表。手动修改服务地址、应用服务商预设或导入不同服务地址时，会清空对应表单密钥。连接测试中的 `api_key: "***"` 只能用于已保存的同一服务地址（忽略末尾斜杠），不同地址返回 422，且不会发出模型请求。记忆列表本身仍按完整列表更新。
+
+后端对所有带 `base_url` 和 `api_key` 的服务配置实施相同绑定：地址改变且未显式提供新密钥时清空旧密钥，省略 `api_key` 或传 `***` 都不会继承旧值。直接调用设置更新 API 也适用。
 
 模型列表使用 OpenAI 兼容的 `{data: [{id: string}]}` 响应，过滤空 ID、非字符串和超过 200 字的 ID，去除首尾空白并按服务返回顺序去重。请求不运行模型、不修改配置；连接超时 3 秒，总超时 8 秒，不跟随重定向。`localhost` 和回环 IP 地址允许不配置 API Key。未配置或鉴权失败返回 400，地址无效返回 422，服务不支持、网络失败或返回格式不兼容返回 502，超时返回 504；错误仅含安全的中文 `detail`。前端始终保留当前模型，并允许手动填写模型名称，兼容未提供列表接口的服务。
 
@@ -95,7 +109,7 @@ type Knowledge = KnowledgeVersion & { history: KnowledgeVersion[] };
 | PATCH | `/api/extensions/plugins/{id}` | `{enabled, expected_version}` 启停插件及其技能 |
 | DELETE | `/api/extensions/plugins/{id}?version=N` | 卸载插件；已复制的自定义技能与历史任务不受影响 |
 
-`TeamInput`：`{name, description, engine, instructions, members: [{role, instructions}], skill_ids: string[], enabled, expected_version?}`。角色不可重复，只允许适用于所选引擎的成员，必须包含 `producer`、`qa` 及对应工程师。绑定 Skill 必须存在且与引擎及成员兼容。
+`TeamInput`：`{name, description, engine, instructions, members: [{role, instructions}], skill_ids: string[], enabled, expected_version?}`。角色不可重复，只允许适用于所选引擎的成员，必须包含 `producer`、`qa` 及对应工程师。Web 团队自动补齐只读试玩角色 `playtester`，其他引擎不接受该角色。绑定 Skill 必须存在且与引擎及成员兼容。
 
 `MCPInput`：`{name, description, enabled: false, transport: "http"|"stdio", url, command, args: string[], env: Record<string,string>, headers: Record<string,string>, roles: string[], expected_version?}`。`roles` 为空表示所有专家。保存不连接服务；鉴权值 `***` 仅在目标未变且已有该配置项时保留原值，清空字典移除鉴权。HTTP 使用 Streamable HTTP，stdio 直接运行可执行程序；每次操作独立连接，超时 60 秒。工具执行时再次检查启用状态与专家范围。
 
@@ -119,18 +133,22 @@ type Knowledge = KnowledgeVersion & { history: KnowledgeVersion[] };
 | 方法 | 路径 | 说明 |
 |---|---|---|
 | GET | `/api/projects` | `Project[]`（按更新时间倒序） |
-| POST | `/api/projects` | 新建 `{name, engine, dimension, description?}` → `Project` |
+| POST | `/api/projects` | 新建 `{name, engine, dimension, description?, quality?}` → `Project` |
 | GET | `/api/projects/{pid}` | `Project` |
+| PATCH | `/api/projects/{pid}` | `{name, description?}` 修改资料；不修改引擎或维度 |
+| GET | `/api/projects/{pid}/download` | 下载工程源码 ZIP；有活动制作任务时返回 409 |
+| GET | `/api/projects/{pid}/artifact?path=` | 下载相对 `game/` 的构建产物，目录及 `build/` 下的 HTML 所在目录打包 ZIP |
 | DELETE | `/api/projects/{pid}` | 删除 |
 | GET | `/api/projects/{pid}/assets` | `Asset[]` |
 | GET | `/api/projects/{pid}/files` | 游戏工程文件树 `FileNode[]`（相对 `game/`） |
-| GET | `/api/projects/{pid}/file?path=` | `{path, content}`（文本文件） |
+| GET | `/api/projects/{pid}/file?path=` | `{path, content, revision, truncated}`（UTF-8 文本文件） |
+| PUT | `/api/projects/{pid}/file?path=` | `{content, expected_revision}` 保存已存在的文本文件，返回最新文件快照 |
 | POST | `/api/projects/{pid}/images` | 直接生图 `{prompt, purpose?, size?, provider?}` → `Asset` |
 | POST | `/api/projects/{pid}/models` | 直接建模 `{mode:"parametric"|"text"|"image", prompt, image_asset_id?, provider?}` → `Asset` |
 | POST | `/api/projects/{pid}/build` | `{action:"validate"|"run"|"export", target?}` → `BuildResult` |
 
 ```ts
-type Project = { id: string; name: string; engine: string; dimension: "2d"|"3d"; description: string;
+type Project = { id: string; name: string; engine: string; dimension: "2d"|"3d"; description: string; quality?: "high"|"medium"|"low";
                  created_at: string; updated_at: string; preview_url: string|null };
 type Asset = { id: string; kind: "image"|"model"|"audio"|"file"; name: string; path: string; url: string;
                preview_url: string|null; source: string; prompt: string; meta: Record<string, any>; created_at: string };
@@ -139,7 +157,19 @@ type BuildResult = { ok: boolean; action: string; log: string; artifacts: string
 ```
 
 `url` / `preview_url` 是可直接访问的静态地址（`/files/{pid}/...`），对模型资产 `url` 指向 `.glb`，`preview_url` 指向渲染图（可能为空）。
-网页游戏预览地址：`Project.preview_url`（如 `/files/{pid}/game/index.html`）。
+网页游戏预览地址：`Project.preview_url`（如 `/play/{pid}/index.html`）。
+
+`GET /api/projects/{pid}/preview` 返回 `{url}`，为当前工程发放独立 loopback 只读来源的临时访问地址；生产试玩界面使用此地址。旧的 `/play/` 地址以 307 跳转，游戏脚本不再在创作来源运行。预览 iframe 和响应同时启用 sandbox，日志经过校验后的 `postMessage` 桥传回创作页；`/files/` 产物响应禁止执行脚本。
+
+创作 API / WebSocket 同时要求凭据并校验浏览器来源，默认允许自身来源和 localhost / 127.0.0.1 的 5173 开发界面。自定义开发入口通过 `RUOJING_CREATOR_ORIGINS` 配置精确来源，Host 通过 `RUOJING_CREATOR_HOSTS` 配置且端口必须匹配监听端口。此边界面向本机使用，不代替公网多用户身份系统。详见 [本机创作安全边界](creator-security.md)。
+
+项目名称会去除首尾空白，长度 1–80 字，描述最多 4000 字。资料更新不改写已生成的工程内部标题。
+
+文件快照的 `revision` 是完整原文件字节的 SHA-256，保存必须提供读取时的版本；与专家或其他窗口并发修改冲突返回 409，不覆盖当前文件。内容最多 200000 字，超长文件返回 `truncated: true`，拒绝保存节选（413）；非 UTF-8 文本或不支持的后缀返回 415。文件不存在返回 404，越界路径返回 400。写入使用原子替换，成功后更新项目时间并发布 `file.updated` 和 `project.updated`。
+
+原文件地址 `/files/{pid}/{path}` 需要认证头或准确资源票据，支持 `?download=true` 强制附件下载。HTML、SVG、脚本等非媒体默认附件下载，响应带禁止脚本执行的 sandbox；图片、模型等通过受限票据加载，兼容前后端使用不同端口的开发环境。
+
+源码 ZIP 只含工程及已导入工程的资源，不含设置、运行历史、资产库原件和引擎缓存；跳过符号链接与 Windows junction。构建产物下载保留目录结构，HTML 导出连同同目录依赖打包，返回 attachment 响应。
 
 ## 运行（专家团队）
 
@@ -149,29 +179,110 @@ type BuildResult = { ok: boolean; action: string; log: string; artifacts: string
 | GET | `/api/projects/{pid}/runs` | `Run[]`（不含 events） |
 | GET | `/api/runs/{rid}` | `Run`，含最近 500 条 `events` |
 | POST | `/api/runs/{rid}/cancel` | 取消 |
+| POST | `/api/runs/{rid}/steering` | `{text, request_id}` → `SteeringInput`；向当前运行补充要求 |
+| POST | `/api/runs/{rid}/resume` | `{resolutions?: [{session_id, key, decision:"retry"|"skip"}]}` → `Run`；从检查点恢复 |
 
 ```ts
 type Task = { id: string; role: string; title: string; instructions: string; depends_on: string[];
               status: "pending"|"running"|"completed"|"incomplete"|"failed"|"cancelled"|"skipped";
               required_artifacts?: string[]; termination_reason?: string; steps?: number;
               tool_errors?: {call_id: string; tool: string; error: string}[];
+              playtests?: PlaytestEvidence[]; experience?: ExperienceReport;
               result: string; error: string; artifacts: string[]; started_at: string|null; finished_at: string|null };
 type Run = { id: string; project_id: string; prompt: string; mode: "team"|"expert"; role: string|null;
              skill_ids: string[]|null;
-             status: "queued"|"planning"|"running"|"completed"|"incomplete"|"failed"|"cancelled";
+             status: "queued"|"planning"|"running"|"completed"|"incomplete"|"failed"|"cancelled"|"interrupted";
+             runtime_version?: number; resume_count?: number; recovery_error?: string;
+             pending_calls?: {session_id: string; key: string; tool: string; arguments: string}[];
+             steering?: SteeringInput[];
              final_qa_id?: string;
              plan_summary: string; tasks: Task[]; summary: string; error: string;
              created_at: string; finished_at: string|null; usage: {prompt_tokens: number; completion_tokens: number};
              events?: Event[] };
+type SteeringInput = { id: string; seq: number; text: string; created_at: string;
+                       status: "queued"|"scheduled"; tasks: string[] };
 ```
 
 `skill_ids` 省略或为 `null` 时沿用自动匹配；`[]` 表示本次不使用 Skill；非空列表仅使用所选技能，按顺序去重，最多 106 项。已删除、停用、引擎不兼容或不适用于本次专家的选择返回 400。任务保存选择及技能内容版本快照，后续修改不影响已创建的任务。
+
+### 角色模型与运行中追加要求
+
+`llm.role_models` 的四个值默认为空，空白名称沿用 `llm.model`。`producer` 用于规划、补救与补充任务安排；`engineer` 覆盖网页、Godot、通用引擎工程师；`qa` 覆盖 QA 与体验官推理；`summary` 用于上下文压缩、步数上限总结和团队交付总结。图像检查继续使用 `vision_model`，其他角色沿用主模型。各名称最多 200 字，去除首尾空白，不接受控制字符。局部更新和旧备份保留未指定的值。路由共用现有 Base URL、API Key、温度与输出参数，每个后续请求读取最新配置；不会因指定模型不可用而自动改用主模型。
+
+追加指令只接受当前核心正在执行的 `queued/planning/running` 运行。`text` 去除首尾空白后为 1–4000 字；`request_id` 为 1–80 个英文字母、数字、下划线或连字符，客户端重试同一次发送必须复用此值。同 id 同文本返回已有条目（包括运行已结束后）；同 id 不同文本、非活动运行或超过单次运行 20 条/累计 32000 字返回 409。未知运行 404，格式错误 422，保存失败 503；保存成功才返回接收确认。
+
+`queued` 表示已保存但尚未安排补充任务；`scheduled` 表示已纳入 `tasks` 所列的后续任务，不代表已经实现或通过验收。当前专家在推理/工具边界读取新指令，未来任务也能读取全部补充；已开始的工具完成，尚未开始的旧决策跳过。制作人对已完成工作安排必要的增量任务，团队重新进行最终 QA，Web 项目沿用体验验收。补充在交付总结阶段到达也会继续安排工作。输入与各会话消费游标持久保存；重启不重复注入已记录的消息或重放已完成工具。`run.steering` 事件携带 `{items: SteeringInput[]}` 更新列表，`agent.steered` 携带 `{ids: string[], revision: number}` 表示某专家已接收。
+
+### 网页游戏制作质量
+
+创建项目和 `POST /api/projects/{pid}/runs` 均接受 `quality: "high"|"medium"|"low"`，无效值返回 422。新建项目省略或传 null 时使用 `creation.quality`（初始默认 high）；运行省略或传 null 时继承项目，旧项目缺字段时使用 high。运行覆盖不改写项目默认值，旧运行不补写未记录的质量。
+
+新运行保存 `quality`；Web 运行还保存 `production: {id, version, label, target, polish, max_steps, max_fix_rounds}`。提示词、每任务步数与修复预算使用这个快照，不受后续设置变化影响。high 沿用用户 Agent 上限，团队中的网页工程任务后增加独立打磨，并让最终 QA 依赖打磨；medium 限 20 步/1 轮修复，low 限 12 步/1 轮修复，均取用户配置与档位限制的较小值。其他引擎维持原流程。
+
+Web 静态检查包含入口文件资源、模块导入、CSS url/@import 资源和 Node 脚本语法（含 HTML 内联可执行脚本），忽略注释与 JSON 数据脚本。URL 查询参数和片段不参与文件名解析。无头运行仅验证启动和运行错误，不代替实际玩法验收。
+
+### 游戏体验官与试玩证据
+
+新 Web 团队运行保存 `playtest_version: 1` 和 `final_playtest_id`，在最终 QA 前安排实际试玩；工程修改后重新试玩。旧运行不补写此约定。也可用 `mode: "expert", role: "playtester"` 单独检查 Web 项目。
+
+```ts
+type PlaytestEvidence = {
+  id: string; name: string; device: "desktop"|"mobile"; ok: boolean; revision: string;
+  report_url: string; screenshots: {file: string; label: string; url: string}[];
+  checks: {area: string; label: string; passed: boolean; actual: unknown}[];
+  errors: string[];
+  visual_review?: {observations: string; issues: string[]; limitations: string};
+};
+type ExperienceReport = {
+  passed: boolean; summary: string; revision: string; evidence_ids: string[];
+  evidence: PlaytestEvidence[]; kind: "experience";
+  issues: {severity: "blocker"|"major"|"minor"; owner: string; detail: string}[];
+  suggestions: string[]; unverified: string[];
+};
+```
+
+`Task.playtests` 保存实际浏览器证据，`Task.experience` 保存体验结论；两者随运行快照、检查点与 `task.status` 事件提供。通过需要同一当前工程版本的桌面/手机输入、开始/控制/进展/结算/重开成功断言，以及各自截图的视觉评审。缺失、失败或过期的证据阻止最终交付；体验问题触发工程师修复、重新试玩和 QA，共用原有修复预算。
+
+`report_url` 指向 `/files/{pid}/runtime/playtests/{evidence_id}/report.json`，追加 `?download=true` 可下载操作、观测、断言及截图索引；截图 URL 使用同一记录目录。主观建议与尚未验证内容单列，基础通过不表示游戏一定有趣或所有关卡可通关。工具协议、运行条件与边界见 [游戏体验官](playtester.md)。
+
+## Vibe Pay 商业化（本地创作后台）
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/api/projects/{pid}/commerce` | 商品配置、游戏入口检查与独立试玩状态 |
+| PUT | `/api/projects/{pid}/commerce` | `{title, description, price_cents, support}`，价格为 1～1000000 的整数分；商品 ID 固定为项目 ID |
+| GET | `/api/projects/{pid}/commerce/download` | 独立商店 ZIP 快照；仅 Web 项目，运行中返回 409，未保存商品信息返回 400 |
+
+商店包仅含必要运行时、允许类型的 Web 资源与商品配置；不复制创作后台设置、运行记录和项目私钥。客户端修改游戏后须重新导出。
+
+### 独立玩家商店
+
+通过包内 `payments.public_app:from_env --factory` 启动，与创作后台不是同一个服务。参见 [部署说明](../core/ruojing/payments/DEPLOY.md)。
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/api/store` | 商品、模式、收款就绪状态、当前浏览器订单及权益；首次建立 HttpOnly 会话 |
+| POST | `/api/checkout` | 以服务端价格下单；复用待支付订单，已支付不重复下单；返回收银台 URL 与新订单恢复码 |
+| POST | `/api/orders/{id}/refresh` | 仅订单所属会话可查单；5 秒间隔，已验签结果才更新权益 |
+| POST | `/api/recovery` | 当前购买会话重新生成恢复码，旧码失效 |
+| POST | `/api/restore` | `{code}` 找回购买，恢复码仅以哈希保存，原码只在签发响应返回 |
+| POST | `/api/pay/notify` | 支付宝表单通知；验签及业务校验后原子更新，成功返回纯文本 `success` |
+| POST | `/api/orders/{id}/demo-complete` | 仅 demo 模式且本机来源可用，不调用支付宝 |
+| GET | `/game/{path}` | 已购买会话方可读取完整游戏及资源；禁止缓存与路径越界 |
+| GET | `/trial/{path}` | 独立试玩目录，可匿名访问 |
+
+除支付宝通知外，所有 POST 要求同源及 `X-Ruojing-Store: 1` 请求头。沙箱与生产 cookie 必须走 HTTPS。支付状态只接受验签通知或验签查单；`TRADE_CLOSED` 为终态并撤权，迟到成功通知不能重新解锁。模式、应用、收款账户及商品 ID 共同隔离数据库。
 
 ## WebSocket 事件
 
 `incomplete` 是终态：表示步数耗尽、缺少必要产出、未提交 QA 或最终验收未通过；已有产出保留。
 `failed` 表示至少一个任务发生执行错误。团队只有全部任务执行成功、必要文件存在、最终 QA 通过当前工程版本的校验和运行检查才会 `completed`。
 同一项目的多次运行按队列执行，不同项目及同一次运行中无依赖的任务可以并发。
+运行和任务状态更新时，将最近 500 条非 `agent.delta` 事件随运行快照保存。重启后导入历史并推进序号；旧版运行没有事件时不补造历史。没有 `runtime_version` 的遗留 queued/planning/running 运行仍置为 incomplete，运行中任务置为 incomplete，等待任务置为 skipped，记录 service_restarted。
+
+新运行保存版本化 JSONL 会话日志。服务关闭时进入 `interrupted`，`finished_at=null`；启动后自动恢复没有未确认副作用的新格式运行。已完成任务及已记录结果的工具不重放。工具结果未确认时保留 `pending_calls` 等待核对；API 参数只显示前 2000 字，完整参数在本地会话日志内。`resume` 可先传 `{}` 获取待核对状态，也可以提交其中一部分或全部决策：`retry` 表示确认未执行、允许重试，`skip` 表示不重放并向模型报告结果未确认。仍有待核对项时返回 interrupted，不启动任务。记录损坏/版本不兼容返回 interrupted 和 `recovery_error`，不能从头重放。未知运行返回 404，已在运行、终态或决策过期返回 409，参数无效返回 422。`cancel` 可终止 interrupted 运行；用户取消后不能恢复。运行锁冲突返回 409，不改写另一核心的快照。
+
+客户端 WebSocket 心跳无回应时会重建连接，连接建立后重新读取项目、运行、文件树与资产快照，补齐断线期间的变化。服务端 WebSocket 本身不重放历史帧，任务详情的持久化事件用于恢复动态面板。
 详见 [专家团执行与验收](expert-runtime.md)。
 
 `GET /api/ws?project={pid}`（省略 project 则接收全部）。服务器推送 JSON：
@@ -186,11 +297,34 @@ type Event = { seq: number; ts: string; project_id: string; run_id: string|null;
 | `run.status` | `{status, error?}` |
 | `plan.created` | `{summary, tasks: Task[]}` |
 | `task.status` | `{status, result?, error?}` |
+| `team.note` | `{task_id, role, kind: "decision"|"interface"|"issue"|"handoff", text, ts}` 专家写入团队笔记 |
 | `agent.delta` | `{text}` 模型流式文本增量 |
 | `agent.message` | `{text}` 一步结束时的完整助手消息 |
+| `agent.retry` | `{attempt, max_retries, delay_seconds, reason?, kind?, purpose?}` 暂时故障重试；`kind=context_overflow` 表示压缩后的推理重试，`purpose=summary` 表示摘要请求的故障重试 |
+| `agent.compacting` | `{phase: "summary"}` 正在生成历史交接摘要，不是任务完成消息 |
+| `agent.compacted` | `{before_chars, after_chars, archived_messages, pruned_outputs, reference, stages, summary_mode, summary_error?}`；`stages` 包含 `prune/offload/summary`，`summary_mode` 为 `none/llm/fallback` |
+| `agent.resumed` | `{step}`；已从持久检查点恢复，继续原步数 |
+| `agent.recovery` | `{message}` 连续相同工具错误后的纠错提示 |
 | `tool.started` | `{call_id, tool, arguments}` |
 | `tool.completed` | `{call_id, tool, ok, output}`（output 为截断后的字符串） |
+| `tool.output_saved` | `{tool, reference}` 完整工具输出已归档 |
 | `asset.created` | `{asset: Asset}` |
+| `project.updated` | `{project: Project}` 项目资料或用户文件保存后更新 |
+| `file.updated` | `{path: string}` 用户保存工程文件后更新 |
 | `log` | `{level, message}` |
 
 客户端可发送 `{"type":"ping"}`，服务器回 `{"type":"pong"}`。
+
+### 长任务运行配置
+
+- `agent.context_budget`：模型请求的字符预算（包括消息、工具参数和工具定义），默认 160000，范围 16000–2000000；不是 Token 数。
+- `agent.max_parallel_tools`：每任务独立读取工具的并行上限，默认 4，范围 1–16；修改工具仍按顺序执行。
+- `agent.llm_compaction`：是否启用模型交接摘要，默认 `true`。廉价裁剪/归档仍不能满足预算时才调用当前模型，摘要用量计入任务 `usage`；关闭后仍可生成带原文引用的确定性记录。
+- `agent.max_context_retries`：每次推理遇到明确上下文超限后，额外压缩并重试的上限，默认 3，范围 0–5。0 关闭提供方超限重试，不关闭采样前预算检查；每次重试必须缩小请求，不消耗 Agent 步数，不重放工具。
+- `llm.max_retries`：暂时故障的额外请求次数，默认 3，范围 0–8；连接测试固定为 0。已收到文本或工具调用后中断不会自动重放。
+
+专家团运行新增 `notes: TeamNote[]` 和 `replans: {round, summary, replaced, tasks}[]`；被补救计划替代的任务带 `superseded: true`，不再计入交付。补救轮次的 `plan.created` 携带完整任务列表。
+
+运行的 `runtime_settings` 保存启动时的 Agent 设置，包括摘要开关与上下文恢复上限。任务及 `task.status` 的 `diagnostics` 包含 `context_compactions`（完成的历史整理次数）、`model_retries`（暂时故障重试）、`peak_request_chars`（主推理峰值）、`context_overflow_retries`（超限恢复）、`summary_calls`（摘要尝试）、`summary_fallbacks`（启用模型摘要但回退到确定性记录的次数）、`resumptions`（从检查点恢复次数）。历史记录可能缺少新增字段。上下文恢复耗尽或没有可压缩空间时，以 `incomplete/context_limit` 结束；新增终止原因还包括 `incomplete_stream`、`invalid_stream`、`stream_error` 和 `repeated_tool_errors`。
+
+所有专家额外获得只读工具 `read_tool_output({reference, offset?: 0, limit?: 4000})`。offset/limit 使用字符位置，返回 JSON `{reference, offset, total_chars, content, next_offset}`；`next_offset=null` 表示读完。只允许回读本任务获得的引用，不能读取其他任务的记录。原文保存在项目 `runtime/out_*.txt`，不计入游戏产出，不进入源码导出；随项目保留，不由缓存清理删除。新格式运行的检查点恢复会同时恢复引用授权，压缩后的会话可以继续回读原文。

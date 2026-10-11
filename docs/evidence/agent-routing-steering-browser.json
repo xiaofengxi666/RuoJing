@@ -1,0 +1,36 @@
+{
+  "passed": true,
+  "model": "controlled fixture; no external model calls",
+  "checks": [
+    "four independent role model fields persist through settings API",
+    "role models survive browser reload",
+    "390px model settings have no horizontal overflow",
+    "mobile touch sends a requirement into the existing run",
+    "accepted input survives page reload and appears in run history",
+    "saved engineer route and queued input reach the agent; follow-up completes within the same run"
+  ],
+  "desktop": [
+    1440,
+    1080
+  ],
+  "mobile": [
+    390,
+    844
+  ],
+  "modelRequests": [
+    {
+      "model": null,
+      "steered": false
+    },
+    {
+      "model": "code-fixture",
+      "steered": true
+    },
+    {
+      "model": "code-fixture",
+      "steered": true
+    }
+  ],
+  "runtimeErrors": [],
+  "consoleErrors": []
+}
