@@ -1,0 +1,17 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.test-tmp*/
+.venv/
+.validation/
+node_modules/
+dist/
+release/
+*.tsbuildinfo
+*.egg-info/
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+/storage/
