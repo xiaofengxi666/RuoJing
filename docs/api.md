@@ -50,7 +50,7 @@ type Settings = {
              browser_path: string; node_path: string; godot_source: string; cocos_source: string };
   concurrency: { tasks: number; llm: number; image: number; model3d: number; blender: number; engine: number };
   agent: { max_steps: number; max_fix_rounds: number; max_replans: number };
-  creation: { engine: "web"|"godot"|"cocos"|"unity"|"unreal"; dimension: "2d"|"3d"; mode: "team"|"expert"; quality: "high"|"medium"|"low" };
+  creation: { engine: "web"|"godot"|"cocos"|"unity"|"unreal"; dimension: "2d"|"3d"; mode: "team"|"expert"; quality: "high"|"medium"|"low"; project_directory: string };
   appearance: { theme: "light"|"dark"|"system"; reduce_motion: boolean };
   memory: { enabled: boolean; items: {id: string; text: string; enabled: boolean}[] };
 };
@@ -133,12 +133,13 @@ type Knowledge = KnowledgeVersion & { history: KnowledgeVersion[] };
 | 方法 | 路径 | 说明 |
 |---|---|---|
 | GET | `/api/projects` | `Project[]`（按更新时间倒序） |
-| POST | `/api/projects` | 新建 `{name, engine, dimension, description?, quality?}` → `Project` |
+| POST | `/api/projects` | 新建 `{name, engine, dimension, description?, quality?, parent_directory?}` → `Project` |
+| POST | `/api/projects/open` | 接入已有工程 `{name, engine, dimension, directory, description?, quality?}` → `Project`；不写入模板 |
 | GET | `/api/projects/{pid}` | `Project` |
 | PATCH | `/api/projects/{pid}` | `{name, description?}` 修改资料；不修改引擎或维度 |
 | GET | `/api/projects/{pid}/download` | 下载工程源码 ZIP；有活动制作任务时返回 409 |
 | GET | `/api/projects/{pid}/artifact?path=` | 下载相对 `game/` 的构建产物，目录及 `build/` 下的 HTML 所在目录打包 ZIP |
-| DELETE | `/api/projects/{pid}` | 删除 |
+| DELETE | `/api/projects/{pid}` | 删除内部项目数据；自选目录中的源码保留 |
 | GET | `/api/projects/{pid}/assets` | `Asset[]` |
 | GET | `/api/projects/{pid}/files` | 游戏工程文件树 `FileNode[]`（相对 `game/`） |
 | GET | `/api/projects/{pid}/file?path=` | `{path, content, revision, truncated}`（UTF-8 文本文件） |
@@ -149,7 +150,8 @@ type Knowledge = KnowledgeVersion & { history: KnowledgeVersion[] };
 
 ```ts
 type Project = { id: string; name: string; engine: string; dimension: "2d"|"3d"; description: string; quality?: "high"|"medium"|"low";
-                 created_at: string; updated_at: string; preview_url: string|null };
+                 created_at: string; updated_at: string; preview_url: string|null;
+                 directory: string; workspace_path?: string|null; source?: "created"|"existing" };
 type Asset = { id: string; kind: "image"|"model"|"audio"|"file"; name: string; path: string; url: string;
                preview_url: string|null; source: string; prompt: string; meta: Record<string, any>; created_at: string };
 type FileNode = { path: string; name: string; type: "file"|"dir"; size?: number; children?: FileNode[] };
@@ -158,6 +160,8 @@ type BuildResult = { ok: boolean; action: string; log: string; artifacts: string
 
 `url` / `preview_url` 是可直接访问的静态地址（`/files/{pid}/...`），对模型资产 `url` 指向 `.glb`，`preview_url` 指向渲染图（可能为空）。
 网页游戏预览地址：`Project.preview_url`（如 `/play/{pid}/index.html`）。
+
+`parent_directory` 省略/null 时使用 `creation.project_directory`，空字符串使用应用管理目录，非空时在所选父目录中新建独立子文件夹。`directory` 为响应中的实际工程位置，不能通过编辑资料接口修改。路径约束、外部源码移除及跨磁盘历史恢复见 [项目保存位置](project-locations.md)。
 
 `GET /api/projects/{pid}/preview` 返回 `{url}`，为当前工程发放独立 loopback 只读来源的临时访问地址；生产试玩界面使用此地址。旧的 `/play/` 地址以 307 跳转，游戏脚本不再在创作来源运行。预览 iframe 和响应同时启用 sandbox，日志经过校验后的 `postMessage` 桥传回创作页；`/files/` 产物响应禁止执行脚本。
 
@@ -172,6 +176,8 @@ type BuildResult = { ok: boolean; action: string; log: string; artifacts: string
 源码 ZIP 只含工程及已导入工程的资源，不含设置、运行历史、资产库原件和引擎缓存；跳过符号链接与 Windows junction。构建产物下载保留目录结构，HTML 导出连同同目录依赖打包，返回 attachment 响应。
 
 ## 运行（专家团队）
+
+专家团运行的详情还包含 `acceptance`（本次目标、范围、逐项方法与 Web 覆盖）、`acceptance_history`（用户补充要求前的清单）；QA 报告增加 `contract_hash` 和 `acceptance_results`，每项记录 `status`、`detail`、`evidence` 和 `revision`。事件 `acceptance.updated` 推送清单与修订历史，`plan.created` 同时携带最终 QA id。清单由制作人规划工具提交，不新增直接绕过验收的 API。详见[按制作任务验收](task-acceptance.md)。
 
 | 方法 | 路径 | 说明 |
 |---|---|---|

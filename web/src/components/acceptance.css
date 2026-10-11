@@ -1,0 +1,10 @@
+.acceptance-details { margin-top: 16px; border: 1px solid var(--line, #d9e3e2); border-radius: 12px; padding: 14px; min-width: 0; overflow-wrap: anywhere; }
+.acceptance-details summary { cursor: pointer; font-size: 13px; font-weight: 600; }
+.acceptance-details summary > span { display: inline-block; font-weight: 400; margin-left: 8px; }
+.acceptance-details > ul { padding-left: 20px; }
+.acceptance-details li { padding: 8px 0; }
+.acceptance-details p { font-size: 13px; white-space: pre-wrap; margin: 8px 0; }
+.acceptance-details small { font-size: 12px; }
+.acceptance-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13px; }
+.acceptance-heading strong { flex: 1 1 180px; }
+.acceptance-history { margin-top: 12px; }

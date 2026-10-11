@@ -4,6 +4,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+from ..acceptance import AcceptanceContract, CriterionReview, contract_hash, engine_actions, evaluate_criteria, normalize_contract
 from ..modeling.spec import ModelSpec
 from ..runtime.tools import ToolContext, ToolFailure, ToolOutput, registry
 from ..storage import TEXT_SUFFIXES, FileConflictError, content_revision, safe_join
@@ -24,6 +25,7 @@ async def read_project(ctx: ToolContext, _: NoArgs):
     return {"project": {**{k: project[k] for k in ("name", "engine", "dimension", "description")},
                         "quality": ctx.state.get("production", {}).get("id", project.get("quality", "high"))},
             "production": ctx.state.get("production"),
+            "acceptance": ctx.state.get("acceptance"),
             "files": files[:300], "file_count": len(files),
             "assets": [_asset_brief(a) for a in assets[:60]],
             "design_doc": "GDD.md" if "GDD.md" in files else None}
@@ -305,10 +307,17 @@ class PlannedTask(BaseModel):
 class PlanArgs(BaseModel):
     summary: str = Field(max_length=2000, description="制作方案概述：玩法、美术风格、技术路线")
     tasks: list[PlannedTask] = Field(min_length=1, max_length=24)
+    acceptance: AcceptanceContract | None = Field(None, description="初始计划必须提供本次目标与逐项验收；修复沿用原清单，用户补充要求时可修订")
 
 
 @registry.register("submit_plan", "提交制作计划（任务依赖图）。无依赖的任务会被并发执行。", PlanArgs, replay_safe=True)
 async def submit_plan(ctx: ToolContext, args: PlanArgs):
+    acceptance = normalize_contract(args.acceptance.model_dump(), ctx.project["engine"]) if args.acceptance else None
+    frozen = ctx.state.get("acceptance")
+    if frozen and not ctx.state.get("can_revise_acceptance") and acceptance is not None and acceptance != frozen:
+        raise ToolFailure("修复和重规划不能修改已固定的验收标准；请省略 acceptance 或原样保留")
+    if ctx.state.get("acceptance_required") and acceptance is None:
+        raise ToolFailure("初始计划必须提供 acceptance：明确本次修改目标、必须保留的行为与每项验证方法")
     roles = ctx.services.roles
     unknown = sorted({t.role for t in args.tasks} - set(roles))
     if unknown:
@@ -349,6 +358,7 @@ async def submit_plan(ctx: ToolContext, args: PlanArgs):
     except PlanError as error:
         raise ToolFailure(str(error)) from None
     ctx.state["plan"] = args.model_dump()
+    ctx.state["plan"]["acceptance"] = acceptance
     return f"计划已提交：{len(args.tasks)} 个任务"
 
 
@@ -440,21 +450,35 @@ class QAArgs(BaseModel):
     passed: bool
     summary: str = Field(max_length=1500)
     issues: list[QAIssue] = Field(default_factory=list, max_length=30)
+    criterion_reviews: list[CriterionReview] = Field(default_factory=list, max_length=24,
+        description="按固定验收项提交源码审查或未验证说明；引擎/试玩结果从真实记录自动计算")
 
 
-@registry.register("report_qa", "提交测试结论。通过必须有当前工程版本的 engine_validate 和 engine_run 成功记录，且无 blocker/major。", QAArgs, replay_safe=True)
+@registry.register("report_qa", "按固定验收清单逐项提交测试结论；游戏/增量通过需当前版本校验与运行，资产/演出按清单检查，必需项无证据或有严重问题不可通过。", QAArgs, replay_safe=True)
 async def report_qa(ctx: ToolContext, args: QAArgs):
     if args.passed and any(i.severity in {"blocker", "major"} for i in args.issues):
         raise ToolFailure("存在 blocker/major 问题时不能标记通过")
     checks = ctx.state.get("engine_checks", {})
+    contract = ctx.state.get("acceptance")
+    rows = evaluate_criteria(ctx, args.criterion_reviews)
+    unresolved = [row for row in rows if row["required"] and row["status"] != "passed"]
+    if args.passed and unresolved:
+        raise ToolFailure("必需验收项未通过：" + "；".join(f"{r['id']}（{r['status']}）：{r['detail']}" for r in unresolved))
     if args.passed:
         revision = ctx.services.storage.game_revision(ctx.project_id)
-        invalid = [action for action in ("validate", "run")
+        invalid = [action for action in engine_actions(contract)
                    if not checks.get(action, {}).get("ok") or checks[action].get("revision") != revision]
         if invalid:
             raise ToolFailure("缺少当前工程版本的成功检查：" + ", ".join(f"engine_{a}" for a in invalid)
                               + "。请实际调用检查工具；无法验证或仍有错误时应提交 passed=false 并说明问题。")
-    if not args.passed and not args.issues:
+    issues = [issue.model_dump() for issue in args.issues]
+    from ..capabilities import engineer_for
+    for row in unresolved:
+        issues.append(dict(severity="major", owner="human" if row["method"] == "human_review" else engineer_for(ctx.project["engine"]),
+            detail=f"验收项 {row['id']}：{row['description']}；{row['detail']}"[:1000]))
+    if not args.passed and not issues:
         raise ToolFailure("验收未通过时必须列出至少一个可执行的问题（包括无法运行或缺少测试条件）")
-    ctx.state["qa"] = {**args.model_dump(), "checks": {action: dict(value) for action, value in checks.items()}}
+    ctx.state["qa"] = {**args.model_dump(), "issues": issues, "checks": {action: dict(value) for action, value in checks.items()}}
+    if contract:
+        ctx.state["qa"].update(contract_hash=contract_hash(contract), acceptance_results=rows)
     return "测试结论已记录"

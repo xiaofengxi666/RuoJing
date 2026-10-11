@@ -141,8 +141,10 @@ export const api = {
   providers: () => request<Providers>('GET', '/api/providers'),
 
   projects: () => request<Project[]>('GET', '/api/projects'),
-  createProject: (body: { name: string; engine: string; dimension: Dimension; description?: string; quality?: GameQuality }) =>
+  createProject: (body: { name: string; engine: string; dimension: Dimension; description?: string; quality?: GameQuality; parent_directory?: string }) =>
     request<Project>('POST', '/api/projects', body),
+  openProject: (body: { name: string; engine: string; dimension: Dimension; description?: string; quality?: GameQuality; directory: string }) =>
+    request<Project>('POST', '/api/projects/open', body),
   project: (pid: string) => request<Project>('GET', `/api/projects/${enc(pid)}`),
   preview: (pid: string) => request<{ url: string }>('GET', `/api/projects/${enc(pid)}/preview`),
   previewConsole: (pid: string, body: { level: string; message: string; source: string; line: number }) =>

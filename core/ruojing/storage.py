@@ -9,6 +9,7 @@
 import hashlib
 import json
 import os
+import re
 import shutil
 import tempfile
 import threading
@@ -21,7 +22,8 @@ from .events import now
 TEXT_SUFFIXES = {".gd", ".tscn", ".tres", ".godot", ".cfg", ".js", ".mjs", ".ts", ".html", ".css", ".json", ".md",
                  ".txt", ".cs", ".cpp", ".h", ".uproject", ".ini", ".yaml", ".yml", ".py", ".shader", ".gdshader",
                  ".glsl", ".csv", ".xml", ".svg", ".meta", ".scene", ".prefab", ".asmdef", ".unity", ".asset"}
-IGNORED_DIRS = {".godot", ".import", "node_modules", "Library", "Temp", "Intermediate", "Saved", "build", "temp"}
+IGNORED_DIRS = {".godot", ".import", ".git", ".hg", ".svn", ".venv", "__pycache__", ".pytest_cache",
+                "node_modules", "Library", "Temp", "Intermediate", "Saved", "build", "temp"}
 _ANY_REVISION = object()
 
 
@@ -39,6 +41,25 @@ class FileConflictError(ValueError):
 
 def content_revision(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
+
+
+def checked_directory(value: str, *, must_exist: bool = True) -> Path:
+    """Resolve a user-selected directory without silently following junctions or links."""
+    value = value.strip().strip('"').strip()
+    if not value or len(value) > 2000 or any(ord(c) < 32 for c in value):
+        raise PathError("请填写有效的文件夹绝对路径")
+    path = Path(value).expanduser()
+    if not path.is_absolute():
+        raise PathError("文件夹位置必须是绝对路径")
+    for part in (path, *path.parents):
+        if part.is_symlink() or getattr(part, "is_junction", lambda: False)():
+            raise PathError("请选择实际文件夹，不支持符号链接或目录联接")
+    path = path.resolve()
+    if path.exists() and not path.is_dir():
+        raise PathError("所选位置不是文件夹")
+    if must_exist and not path.is_dir():
+        raise PathError("工程文件夹不存在或已移动，请恢复原位置后重试")
+    return path
 
 
 def safe_join(root: Path, relative: str) -> Path:
@@ -81,6 +102,8 @@ def write_archive(root: Path, destination: Path) -> int:
                              and not (folder / name).is_symlink()
                              and not getattr(folder / name, "is_junction", lambda: False)())
             for name in sorted(files):
+                if name in {".git", ".hg", ".svn"}:
+                    continue
                 path = folder / name
                 if path.is_symlink() or not path.is_file() or path.resolve() == destination.resolve():
                     continue
@@ -102,33 +125,82 @@ class Storage:
 
     # ---- projects -------------------------------------------------------------------------------
     def project_dir(self, pid: str) -> Path:
-        if not pid.startswith("prj_") or "/" in pid or "\\" in pid:
+        if not re.fullmatch(r"prj_[A-Za-z0-9_]+", pid):
             raise KeyError(pid)
         return self.root / pid
 
     def game_dir(self, pid: str) -> Path:
+        project = self.get_project(pid)
+        if project.get("workspace_path"):
+            # Never recreate a missing external drive/folder as an empty project.
+            return checked_directory(project["workspace_path"])
         path = safe_join(self.project_dir(pid), "game")
         path.mkdir(parents=True, exist_ok=True)
         return path
 
-    def create_project(self, name: str, engine: str, dimension: str, description: str = "", quality: str = "high") -> dict:
+    def _check_workspace_location(self, path: Path) -> None:
+        data_root = self.root.parent.resolve()
+        if path == Path(path.anchor) or path == Path.home().resolve():
+            raise PathError("请选择独立的游戏工程文件夹")
+        if path.is_relative_to(data_root) or data_root.is_relative_to(path):
+            raise PathError("自选工程目录不能包含或位于若境内部数据目录中")
+        for project in self.list_projects():
+            registered = Path(project["directory"]).resolve()
+            if path.is_relative_to(registered) or registered.is_relative_to(path):
+                raise PathError(f"所选目录与已有项目「{project['name']}」重叠，请直接打开已有项目")
+
+    def create_project(self, name: str, engine: str, dimension: str, description: str = "", quality: str = "high", *,
+                       parent_directory: str = "", source_directory: str = "") -> dict:
         if quality not in {"high", "medium", "low"}:
             raise ValueError("制作质量须为 high、medium 或 low")
-        pid = new_id("prj")
-        project = dict(id=pid, name=name, engine=engine, dimension=dimension, description=description, quality=quality,
-                       created_at=now(), updated_at=now(), preview_url=None)
-        directory = self.project_dir(pid)
-        for sub in ("assets/images", "assets/models", "game", "runs"):
-            (directory / sub).mkdir(parents=True, exist_ok=True)
-        _write_json(directory / "project.json", project)
-        _write_json(directory / "assets.json", [])
-        return project
+        with self._lock:
+            workspace = None
+            if source_directory:
+                workspace = checked_directory(source_directory)
+                self._check_workspace_location(workspace)
+                markers = {"web": ("index.html",), "godot": ("project.godot",), "unity": ("Assets", "ProjectSettings"),
+                           "cocos": ("package.json",)}
+                valid = any(workspace.glob("*.uproject")) if engine == "unreal" else all(
+                    (workspace / marker).exists() for marker in markers.get(engine, ()))
+                if not valid:
+                    raise PathError("所选目录缺少该引擎的工程入口，请选择工程根目录并核对引擎")
+            elif parent_directory:
+                parent = checked_directory(parent_directory, must_exist=False)
+                slug = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", name).strip(" .")[:80] or "game"
+                if re.fullmatch(r"(?i:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\..*)?", slug):
+                    slug = "game-" + slug
+                for suffix in range(1000):
+                    workspace = parent / (slug if not suffix else f"{slug}-{suffix + 1}")
+                    if workspace.exists():
+                        continue
+                    self._check_workspace_location(workspace)
+                    parent.mkdir(parents=True, exist_ok=True)
+                    try:
+                        workspace.mkdir()
+                        break
+                    except FileExistsError:
+                        continue
+                else:
+                    raise PathError("同名工程文件夹过多，请更换名称或保存位置")
+            pid = new_id("prj")
+            project = dict(id=pid, name=name, engine=engine, dimension=dimension, description=description, quality=quality,
+                           created_at=now(), updated_at=now(), preview_url=None, workspace_path=str(workspace) if workspace else None,
+                           source="existing" if source_directory else "created")
+            directory = self.project_dir(pid)
+            for sub in ("assets/images", "assets/models", "runs", *(() if workspace else ("game",))):
+                (directory / sub).mkdir(parents=True, exist_ok=True)
+            _write_json(directory / "project.json", project)
+            _write_json(directory / "assets.json", [])
+            return self.get_project(pid)
+
+    def _project_location(self, project: dict) -> dict:
+        return {**project, "directory": project.get("workspace_path") or str((self.project_dir(project["id"]) / "game").resolve())}
 
     def list_projects(self) -> list[dict]:
         projects = []
         for path in self.root.glob("prj_*/project.json"):
             try:
-                projects.append(json.loads(path.read_text("utf-8")))
+                projects.append(self._project_location(json.loads(path.read_text("utf-8"))))
             except (OSError, json.JSONDecodeError):
                 continue
         return sorted(projects, key=lambda p: p["updated_at"], reverse=True)
@@ -137,7 +209,7 @@ class Storage:
         path = self.project_dir(pid) / "project.json"
         if not path.is_file():
             raise KeyError(pid)
-        return json.loads(path.read_text("utf-8"))
+        return self._project_location(json.loads(path.read_text("utf-8")))
 
     def update_project(self, pid: str, **fields) -> dict:
         with self._lock:
@@ -150,13 +222,19 @@ class Storage:
         directory = self.project_dir(pid)
         if not (directory / "project.json").is_file():
             raise KeyError(pid)
+        if directory.is_symlink() or getattr(directory, "is_junction", lambda: False)() or directory.resolve().parent != self.root.resolve():
+            raise PathError("项目数据目录无效，已停止删除")
+        # External source is never underneath this metadata directory and is retained.
         shutil.rmtree(directory)
 
     # ---- assets ---------------------------------------------------------------------------------
     def url(self, pid: str, path: Path | None) -> str | None:
         if path is None:
             return None
-        return f"/files/{pid}/" + path.resolve().relative_to(self.project_dir(pid).resolve()).as_posix()
+        resolved = path.resolve()
+        game = self.game_dir(pid).resolve()
+        relative = "game/" + resolved.relative_to(game).as_posix() if resolved.is_relative_to(game) else resolved.relative_to(self.project_dir(pid).resolve()).as_posix()
+        return f"/files/{pid}/" + relative
 
     def list_assets(self, pid: str) -> list[dict]:
         path = self.project_dir(pid) / "assets.json"
@@ -199,6 +277,8 @@ class Storage:
         def walk(directory: Path) -> list[dict]:
             nodes = []
             for entry in sorted(directory.iterdir(), key=lambda p: (p.is_file(), p.name.lower())):
+                if entry.name in {".git", ".hg", ".svn"}:
+                    continue
                 if entry.is_symlink() or getattr(entry, "is_junction", lambda: False)():
                     continue
                 rel = entry.relative_to(root).as_posix()

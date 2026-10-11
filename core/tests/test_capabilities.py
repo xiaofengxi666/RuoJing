@@ -44,7 +44,7 @@ def test_team_crud_validation_conflict_and_restart(tmp_path, monkeypatch):
         assert http.delete(f"/api/teams/{item['id']}?version=2").status_code == 200
 
 
-def test_team_snapshot_prompts_and_fallback_respect_members(services):
+def test_team_snapshot_and_fallback_preserve_members_without_claiming_acceptance(services):
     def script(messages, tools):
         role = role_of(messages)
         if role.startswith('QA'):
@@ -65,7 +65,12 @@ def test_team_snapshot_prompts_and_fallback_respect_members(services):
         await runtime.active[run['id']]
         return run
     run = asyncio.run(main())
-    assert run['status'] == 'completed', run['error']
+    # The scripted producer never submits a plan. Fallback tasks preserve team
+    # membership, but cannot claim that the original requirements were verified.
+    assert run['status'] == 'incomplete', run['error']
+    assert run['acceptance']['criteria'][0]['method'] == 'human_review'
+    assert run['acceptance']['criteria'][0]['required']
+    assert 'requirements（unverified）' in run['error']
     assert {task['role'] for task in run['tasks']} == {'web_engineer', 'playtester', 'qa'}
     assert run['context']['team']['name'] == profile['name']
     systems = [request['messages'][0]['content'] for request in svc.model.requests]

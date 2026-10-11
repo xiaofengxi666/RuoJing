@@ -37,7 +37,7 @@ DEFAULTS = {
     "concurrency": {"tasks": 4, "llm": 4, "image": 2, "model3d": 2, "blender": 1, "engine": 1},
     "agent": {"max_steps": 24, "max_fix_rounds": 2, "max_replans": 1, "context_budget": 160000,
               "max_parallel_tools": 4, "llm_compaction": True, "max_context_retries": 3},
-    "creation": {"engine": "web", "dimension": "2d", "mode": "team", "quality": "high"},
+    "creation": {"engine": "web", "dimension": "2d", "mode": "team", "quality": "high", "project_directory": ""},
     "appearance": {"theme": "light", "reduce_motion": False},
     "memory": {"enabled": True, "items": []},
 }
@@ -69,6 +69,15 @@ class CreationSettings(BaseModel):
     dimension: Literal["2d", "3d"] = "2d"
     mode: Literal["team", "expert"] = "team"
     quality: Quality = "high"
+    project_directory: str = Field("", max_length=2000)
+
+    @field_validator("project_directory")
+    @classmethod
+    def directory(cls, value):
+        value = value.strip().strip('"').strip()
+        if value and (not Path(value).expanduser().is_absolute() or any(ord(c) < 32 for c in value)):
+            raise ValueError("默认项目目录必须是绝对路径，留空使用应用管理的位置")
+        return value
 
 
 class AppearanceSettings(BaseModel):

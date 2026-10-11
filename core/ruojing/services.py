@@ -47,6 +47,12 @@ class Services:
                 continue
             try:
                 self.storage.history.recover_restore(project["id"])
+                if project.get("history_error"):
+                    self.storage.update_project(project["id"], history_error="")
+            except (OSError, ValueError, KeyError) as error:
+                # An unavailable external drive or a conflicting recovery must not
+                # prevent opening every other project in the application.
+                self.storage.update_project(project["id"], history_error=str(error))
             finally:
                 lease.close()
         self.preview = PreviewServer(self.storage)
@@ -80,7 +86,8 @@ class Services:
     def ensure_scaffold(self, pid: str) -> None:
         project = self.storage.get_project(pid)
         game_dir = self.storage.game_dir(pid)
-        self.engine_for(project).scaffold(game_dir, project)
+        if project.get("source") != "existing":
+            self.engine_for(project).scaffold(game_dir, project)
         self.refresh_preview(pid)
 
     def refresh_preview(self, pid: str) -> dict:

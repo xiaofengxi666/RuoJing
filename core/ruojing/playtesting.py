@@ -34,6 +34,7 @@ KEYS = {"ArrowLeft": ("ArrowLeft", 37), "ArrowUp": ("ArrowUp", 38),
 class Expectation(BaseModel):
     model_config = ConfigDict(extra="forbid")
     area: Area
+    criterion_id: str | None = Field(None, pattern=r"^[a-z][a-z0-9_]{0,39}$", description="对应固定验收清单的 playtest 项 id")
     source: Literal["state", "text"] = "state"
     path: str = Field("phase", max_length=120, description="state 的点分隔字段，如 phase、player.x；text 忽略此字段")
     operator: Literal["equals", "not_equals", "greater_than", "less_than", "contains", "changed"] = "equals"
@@ -72,6 +73,18 @@ class PlayScenario(BaseModel):
         if sum(step.duration_ms + 150 for step in self.steps) > 60000:
             raise ValueError("单次试玩操作时长不能超过 60 秒，请拆分场景")
         return self
+
+
+def scenario_key(scenario: dict | None) -> str:
+    # Python considers True == 1; test replay must preserve the assertion's type.
+    # Numeric defaults may be ints before Pydantic revalidates them as floats.
+    def canonical(value):
+        if isinstance(value, dict):
+            return {key: canonical(item) for key, item in value.items()}
+        if isinstance(value, list):
+            return [canonical(item) for item in value]
+        return float(value) if type(value) is int else value
+    return json.dumps(canonical(scenario), ensure_ascii=False, sort_keys=True)
 
 
 def check_expectation(expect: Expectation, before: dict, after: dict) -> dict:

@@ -4,10 +4,11 @@ import { useMeta } from '../meta'
 import type { Dimension, GameQuality, Project } from '../types'
 import QualitySelector from './QualitySelector'
 import Modal from './Modal'
+import DirectoryField from './DirectoryField'
 
-type Props = { onClose: () => void; onCreated: (p: Project) => void }
+type Props = { onClose: () => void; onCreated: (p: Project) => void; initialMode?: 'create' | 'open' }
 
-export default function NewProjectDialog({ onClose, onCreated }: Props) {
+export default function NewProjectDialog({ onClose, onCreated, initialMode = 'create' }: Props) {
   const { engines, reloadMeta, settings } = useMeta()
   const [name, setName] = useState('')
   const [engineId, setEngineId] = useState('')
@@ -16,6 +17,17 @@ export default function NewProjectDialog({ onClose, onCreated }: Props) {
   const [description, setDescription] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [mode, setMode] = useState(initialMode)
+  const [directory, setDirectory] = useState('')
+  const [existingDirectory, setExistingDirectory] = useState('')
+  const [locationInitialized, setLocationInitialized] = useState(false)
+
+  useEffect(() => {
+    if (settings && !locationInitialized) {
+      setDirectory(settings.creation.project_directory ?? '')
+      setLocationInitialized(true)
+    }
+  }, [settings, locationInitialized])
 
   useEffect(reloadMeta, [reloadMeta])
 
@@ -35,17 +47,20 @@ export default function NewProjectDialog({ onClose, onCreated }: Props) {
   }, [dims, dimension])
 
   const submit = async () => {
-    if (busy || !name.trim() || !engineId) return
+    if (busy || !name.trim() || !engineId || (mode === 'open' && !existingDirectory.trim())) return
     setBusy(true)
     setError(null)
     try {
-      const p = await api.createProject({
+      const details = {
         name: name.trim(),
         engine: engineId,
         dimension,
         quality: engineId === 'web' ? quality : undefined,
         description: description.trim() || undefined,
-      })
+      }
+      const p = mode === 'open'
+        ? await api.openProject({ ...details, directory: existingDirectory.trim() })
+        : await api.createProject({ ...details, parent_directory: directory.trim() })
       onCreated(p)
     } catch (e) {
       setError(errMsg(e))
@@ -56,24 +71,39 @@ export default function NewProjectDialog({ onClose, onCreated }: Props) {
 
   return (
     <Modal
-      title="新建项目"
-      onClose={onClose}
+      title={mode === 'open' ? '打开已有项目' : '新建项目'}
+      onClose={() => { if (!busy) onClose() }}
       footer={
         <>
-          <button className="btn" onClick={onClose}>
+          <button className="btn" disabled={busy} onClick={onClose}>
             取消
           </button>
-          <button className="btn primary" disabled={busy || !name.trim() || !engineId} onClick={submit}>
-            {busy ? '创建中…' : '创建'}
+          <button className="btn primary" disabled={busy || !name.trim() || !engineId || !settings || (mode === 'open' && !existingDirectory.trim())} onClick={submit}>
+            {busy ? '处理中…' : mode === 'open' ? '打开项目' : '创建'}
           </button>
         </>
       }
     >
       <div className="form">
+        <div className="segmented project-dialog-mode" aria-label="项目来源">
+          <button type="button" disabled={busy} aria-pressed={mode === 'create'} className={mode === 'create' ? 'active' : ''} onClick={() => { setMode('create'); setError(null) }}>新建项目</button>
+          <button type="button" disabled={busy} aria-pressed={mode === 'open'} className={mode === 'open' ? 'active' : ''} onClick={() => { setMode('open'); setError(null) }}>打开已有项目</button>
+        </div>
         <label className="field">
           <span>项目名称</span>
           <input autoFocus maxLength={80} value={name} onChange={(e) => setName(e.target.value)} placeholder="例如：星海拾荒者" />
         </label>
+
+        <DirectoryField label={mode === 'open' ? '已有工程文件夹' : '保存位置（父文件夹）'}
+          value={mode === 'open' ? existingDirectory : directory} disabled={busy || !settings}
+          onChange={value => {
+            if (mode === 'open') {
+              setExistingDirectory(value)
+              if (!name.trim()) setName(value.replace(/[\\/]+$/, '').split(/[\\/]/).at(-1)?.slice(0, 80) ?? '')
+            } else { setDirectory(value); setLocationInitialized(true) }
+          }}
+          hint={mode === 'open' ? '选择包含游戏入口的工程根目录。直接使用现有源码，不创建模板；请核对下方引擎。'
+            : '已填入默认位置；可直接创建或更改。指定位置后会新建以项目命名的子文件夹，同名目录不会覆盖。留空使用应用管理的位置。'}/>
 
         <div className="field">
           <span>游戏引擎</span>

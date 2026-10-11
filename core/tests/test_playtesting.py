@@ -166,6 +166,8 @@ def test_experience_failure_triggers_engineer_fix_and_new_playtest(services, scr
         assert run["status"] == "completed", run["error"]
         experiences = [task for task in run["tasks"] if task["role"] == "playtester"]
         assert [task["experience"]["passed"] for task in experiences] == [False, True]
+        assert experiences[1]["regression_scenarios"] == [entry["scenario"] for entry in experiences[0]["experience"]["evidence"]]
+        assert experiences[1]["acceptance_hash"] == experiences[0]["acceptance_hash"]
         assert experiences[0]["experience"]["revision"] != experiences[1]["experience"]["revision"]
         assert run["recovery"]["fixes"] == 1
         assert any(task["termination_reason"] == "experience_gate" for task in run["tasks"])

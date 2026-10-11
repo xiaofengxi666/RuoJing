@@ -11,4 +11,5 @@ contextBridge.exposeInMainWorld('ruojing', {
   authToken: connection.authToken,
   platform: process.platform,
   openPath: (p) => ipcRenderer.invoke('ruojing:open-path', String(p)),
+  selectDirectory: (defaultPath = '') => ipcRenderer.invoke('ruojing:select-directory', String(defaultPath)),
 })

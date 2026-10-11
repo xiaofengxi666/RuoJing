@@ -7,6 +7,20 @@ const event = (type: string, task_id: string, data: Record<string, unknown>): Ru
   type, task_id, data, seq: 1, ts: '2026-10-10T10:00:00Z', project_id: 'p', run_id: 'r', agent: 'qa',
 })
 
+test('acceptance changes and final QA arrive live without losing the revised contract', () => {
+  const run = { tasks: [] } as unknown as Run
+  const acceptance = { goal: '保留移动，改善攻击', scope: 'increment', criteria: [] }
+  const history = [{ contract: acceptance, steering_revision: 1 }]
+  const changed = reduceRun(run, event('acceptance.updated', '', { acceptance, acceptance_history: history }))
+  assert.equal(changed.acceptance?.goal, acceptance.goal)
+  assert.equal(changed.acceptance_history?.length, 1)
+  const planned = reduceRun(changed, event('plan.created', '', { tasks: [{ id: 'qa2' }], final_qa_id: 'qa2' }))
+  assert.equal(planned.final_qa_id, 'qa2')
+  assert.deepEqual(planned.acceptance, acceptance)
+  const feed = reduceFeed([], event('acceptance.updated', '', { acceptance }), () => '')
+  assert.ok(feed[0].kind === 'status' && feed[0].text.includes('验收清单'))
+})
+
 test('playtest evidence and experience verdict arrive without reloading the run', () => {
   const run = { tasks: [{ id: 'experience', status: 'running' }] } as Run
   const experience = { passed: false, summary: '重开无效', evidence: [], issues: [], suggestions: [], unverified: [] }

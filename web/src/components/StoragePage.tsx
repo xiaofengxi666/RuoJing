@@ -117,6 +117,7 @@ export default function StoragePage() {
         </div>
 
         <div className="storage-data-path"><span>数据目录</span><code>{storage.data_path}</code></div>
+        <p className="storage-hint">仅统计若境数据目录；自选文件夹中的工程源码不计入此处，清理缓存也不会删除这些源码。</p>
         {storage.skipped_entries > 0 && <p className="storage-hint">统计已跳过 {storage.skipped_entries} 项链接或不可访问内容，占用为当前可读取的数据。</p>}
 
         <div className="storage-breakdown">

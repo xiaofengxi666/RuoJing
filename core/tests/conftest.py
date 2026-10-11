@@ -40,6 +40,12 @@ class FakeModel:
 
 
 def call(tool_name, **arguments):
+    # Infrastructure scenarios use build checks as their explicit acceptance.
+    # Behavioral tests supply their own contract; production has no such default.
+    if tool_name == "submit_plan" and "acceptance" not in arguments:
+        arguments["acceptance"] = dict(goal="测试夹具的工程验收", criteria=[
+            dict(id="build_check", description="工程校验成功", method="engine_validate", procedure="调用工程校验并检查结果"),
+            dict(id="run_check", description="工程运行成功", method="engine_run", procedure="调用运行并检查结果")])
     return ToolCall(id=f"call_{tool_name}_{len(json.dumps(arguments))}", name=tool_name, arguments=json.dumps(arguments, ensure_ascii=False))
 
 

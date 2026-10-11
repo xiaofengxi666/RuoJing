@@ -1,0 +1,246 @@
+"""Project locations exercise real files, authenticated APIs and restart-safe source restores."""
+import io
+import asyncio
+import json
+import zipfile
+from pathlib import Path
+from urllib.request import urlopen
+
+import pytest
+
+from conftest import creator_client, FakeModel, reply, call
+from ruojing.config import Settings
+from ruojing.storage import FileConflictError, PathError, Storage
+from test_storage_api import directory_link
+
+
+@pytest.fixture
+def http(tmp_path, monkeypatch):
+    monkeypatch.setenv("RUOJING_HOME", str(tmp_path / "app-data"))
+    with creator_client(monkeypatch) as client:
+        yield client
+
+
+def create(http, **extra):
+    response = http.post("/api/projects", json={"name": "我的游戏", "engine": "web", "dimension": "2d", **extra})
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def test_default_parent_per_project_override_and_legacy_location(http, tmp_path):
+    default = tmp_path / "默认工程"
+    result = http.put("/api/settings", json={"creation": {"project_directory": str(default)}})
+    assert result.status_code == 200, result.text
+    first = create(http)
+    assert Path(first["directory"]) == default / "我的游戏"
+    assert (default / "我的游戏/index.html").is_file()
+    second = create(http)
+    assert second["directory"] != first["directory"]
+    override = create(http, parent_directory=str(tmp_path / "other"))
+    assert Path(override["directory"]).parent == tmp_path / "other"
+    managed = create(http, parent_directory="")
+    store = http.app.state.services.storage
+    assert Path(managed["directory"]) == store.project_dir(managed["id"]) / "game"
+    assert not managed["workspace_path"]
+    restarted = Storage(store.root.parent)
+    assert restarted.game_dir(first["id"]) == Path(first["directory"])
+    assert len(restarted.list_projects()) == 4
+    # Old metadata without any location fields continues to resolve normally.
+    metadata = store.project_dir(managed["id"]) / "project.json"
+    old = json.loads(metadata.read_text("utf-8"))
+    for key in ("workspace_path", "directory", "source"):
+        old.pop(key, None)
+    metadata.write_text(json.dumps(old), "utf-8")
+    assert restarted.game_dir(managed["id"]) == Path(managed["directory"])
+
+
+def test_open_existing_never_scaffolds_and_rejects_overlaps(http, tmp_path):
+    folder = tmp_path / "existing"
+    folder.mkdir()
+    (folder / "index.html").write_text("<h1>original game</h1>", "utf-8")
+    body = dict(name="原有工程", engine="web", dimension="2d", directory=str(folder))
+    opened = http.post("/api/projects/open", json=body)
+    assert opened.status_code == 200, opened.text
+    project = opened.json()
+    http.app.state.services.ensure_scaffold(project["id"])
+    assert sorted(path.name for path in folder.iterdir()) == ["index.html"]
+    assert (folder / "index.html").read_text("utf-8") == "<h1>original game</h1>"
+    assert http.post("/api/projects/open", json=body).status_code == 400
+    assert http.post("/api/projects", json={"name": "nested", "engine": "web", "dimension": "2d",
+                                          "parent_directory": str(folder)}).status_code == 400
+    assert not (folder / "nested").exists()
+    assert http.post("/api/projects/open", json={**body, "engine": "godot", "directory": str(tmp_path)}).status_code == 400
+    assert http.post("/api/projects/open", json=body, headers={"Authorization": ""}).status_code == 401
+
+
+def test_external_preview_download_edit_import_and_removal(http, tmp_path):
+    project = create(http, parent_directory=str(tmp_path / "source"))
+    pid = project["id"]
+    store = http.app.state.services.storage
+    root = store.game_dir(pid)
+    original = http.get(f"/api/projects/{pid}/file", params={"path": "index.html"}).json()
+    result = http.put(f"/api/projects/{pid}/file?path=index.html", json={
+        "content": "<h1>external playable</h1>", "expected_revision": original["revision"]})
+    assert result.status_code == 200
+    download = http.get(f"/files/{pid}/game/index.html?download=true")
+    assert download.status_code == 200 and "external playable" in download.text
+    assert store.url(pid, root / "index.html") == f"/files/{pid}/game/index.html"
+    asset_path = store.new_asset_path(pid, "image", ".png")
+    asset_path.write_bytes(b"image bytes")
+    asset = store.add_asset(pid, "image", asset_path, name="image", source="test")
+    http.app.state.services.import_asset(pid, asset["id"], "assets/imported.png")
+    assert (root / "assets/imported.png").read_bytes() == b"image bytes"
+    with zipfile.ZipFile(io.BytesIO(http.get(f"/api/projects/{pid}/download").content)) as archive:
+        assert "external playable" in archive.read("index.html").decode()
+        assert "assets/imported.png" in archive.namelist()
+        assert "project.json" not in archive.namelist()
+    preview = http.get(f"/api/projects/{pid}/preview").json()["url"]
+    with urlopen(preview, timeout=5) as response:
+        assert "external playable" in response.read().decode()
+    assert http.delete(f"/api/projects/{pid}").status_code == 200
+    assert (root / "index.html").is_file() and (root / "assets/imported.png").is_file()
+    assert not store.project_dir(pid).exists()
+
+
+def test_invalid_paths_links_and_missing_external_directory(http, tmp_path):
+    store = http.app.state.services.storage
+    for location in ("relative/path", str(store.root), str(tmp_path / "app-data/nested")):
+        assert http.post("/api/projects", json=dict(name="test", engine="web", dimension="2d",
+                                                  parent_directory=location)).status_code == 400
+    outside = tmp_path / "ordinary"
+    outside.mkdir()
+    link = tmp_path / "linked"
+    directory_link(link, outside)
+    try:
+        assert http.post("/api/projects", json=dict(name="test", engine="web", dimension="2d",
+                                                  parent_directory=str(link))).status_code == 400
+    finally:
+        link.unlink() if link.is_symlink() else link.rmdir()
+    project = create(http, parent_directory=str(tmp_path / "source"))
+    original = Path(project["directory"])
+    moved = original.with_name("moved")
+    original.rename(moved)
+    with pytest.raises(PathError, match="不存在"):
+        store.game_dir(project["id"])
+    assert not original.exists()
+    assert http.get("/api/projects").status_code == 200
+    assert http.delete(f"/api/projects/{project['id']}").status_code == 200
+    assert (moved / "index.html").exists()
+
+
+@pytest.mark.parametrize("git_file", [False, True])
+def test_external_restore_retains_repository_cache_and_can_undo(http, tmp_path, git_file):
+    project = create(http, parent_directory=str(tmp_path / "source"))
+    pid = project["id"]
+    store = http.app.state.services.storage
+    root = store.game_dir(pid)
+    git = root / ".git"
+    if git_file:
+        git.write_text("gitdir: ../main/.git/worktrees/game", "utf-8")
+    else:
+        git.mkdir()
+        (git / "HEAD").write_text("keep repository", "utf-8")
+    cache = root / "node_modules/cache.bin"
+    cache.parent.mkdir()
+    cache.write_bytes(b"keep cache")
+    first = store.history.capture(pid, kind="run_start", label="first")
+    assert not any(name.startswith((".git", "node_modules")) for name in first["files"])
+    store.write_game_file(pid, "index.html", "modified")
+    store.write_game_file(pid, "extra.js", "added")
+    current = store.game_revision(pid)
+    response = http.post(f"/api/projects/{pid}/versions/{first['id']}/restore", json={"expected_revision": current})
+    assert response.status_code == 200, response.text
+    assert store.game_revision(pid) == first["revision"]
+    assert git.exists() and cache.read_bytes() == b"keep cache"
+    assert not (root / "extra.js").exists()
+    store.history.restore(pid, response.json()["backup_id"], first["revision"])
+    assert store.read_game_file(pid, "index.html") == "modified"
+    assert store.read_game_file(pid, "extra.js") == "added"
+
+
+def test_external_restore_recovers_after_partial_write_without_directory_swap(http, tmp_path, monkeypatch):
+    project = create(http, parent_directory=str(tmp_path / "source"))
+    store = http.app.state.services.storage
+    pid = project["id"]
+    store.write_game_file(pid, "a.txt", "old a")
+    store.write_game_file(pid, "b.txt", "old b")
+    version = store.history.capture(pid, kind="run_start", label="original")
+    store.write_game_file(pid, "a.txt", "new a")
+    store.write_game_file(pid, "b.txt", "new b")
+    write = store.write_game_bytes
+    def interrupted(project_id, name, content, **kwargs):
+        if name == "b.txt":
+            raise OSError("interrupted file write")
+        return write(project_id, name, content, **kwargs)
+    monkeypatch.setattr(store, "write_game_bytes", interrupted)
+    with pytest.raises(OSError):
+        store.history.restore(pid, version["id"], store.game_revision(pid))
+    assert (store.history.root(pid) / "restore.json").exists()
+    assert store.read_game_file(pid, "a.txt") == "old a"
+    restarted = Storage(store.root.parent)
+    restarted.history.recover_restore(pid)
+    assert restarted.game_revision(pid) == version["revision"]
+    assert not (restarted.history.root(pid) / "restore.json").exists()
+
+
+def test_default_directory_settings_validate_and_round_trip(tmp_path):
+    settings = Settings(tmp_path / "settings.json")
+    assert settings.get("creation.project_directory") == ""
+    with pytest.raises(ValueError):
+        settings.update({"creation": {"project_directory": "relative"}})
+    selected = str(tmp_path / "my projects")
+    settings.update({"creation": {"project_directory": f'"{selected}"'}})
+    assert Settings(settings.path).get("creation.project_directory") == selected
+
+
+def test_agent_run_writes_and_snapshots_the_existing_external_source(tmp_path):
+    from ruojing.runtime.team import Team
+    from ruojing.services import Services
+    root = tmp_path / "existing"
+    root.mkdir()
+    (root / "index.html").write_text("<h1>existing game</h1>", "utf-8")
+    def script(messages, tools):
+        return reply("done") if messages[-1]["role"] == "tool" else reply("", call("write_file", path="note.md", content="new task output"))
+    service = Services.create(tmp_path / "app-data", model=FakeModel(script))
+    project = service.storage.create_project("existing", "web", "2d", source_directory=str(root))
+    async def run():
+        team = Team(service)
+        result = team.start(project["id"], "write a note", mode="expert", role="web_engineer")
+        await team.active[result["id"]]
+        assert result["status"] == "completed", result.get("error")
+        before = service.storage.history.get(project["id"], result["base_version_id"])
+        assert set(before["files"]) == {"index.html"}
+        after = service.storage.history.get(project["id"], result["version_id"])
+        assert set(after["files"]) == {"index.html", "note.md"}
+    try:
+        asyncio.run(run())
+        assert (root / "note.md").read_text("utf-8") == "new task output"
+        assert (root / "index.html").read_text("utf-8") == "<h1>existing game</h1>"
+    finally:
+        service.preview.close()
+
+
+def test_interrupted_restore_preserves_new_external_edits_and_does_not_block_startup(http, tmp_path, monkeypatch):
+    from ruojing.services import Services
+    project = create(http, parent_directory=str(tmp_path / "source"))
+    store = http.app.state.services.storage
+    pid = project["id"]
+    original = store.history.capture(pid, kind="run_start", label="original")
+    store.write_game_file(pid, "index.html", "current")
+    write = store.write_game_bytes
+    def fail(*args, **kwargs):
+        raise OSError("drive unavailable")
+    monkeypatch.setattr(store, "write_game_bytes", fail)
+    with pytest.raises(OSError):
+        store.history.restore(pid, original["id"], store.game_revision(pid))
+    monkeypatch.setattr(store, "write_game_bytes", write)
+    store.write_game_file(pid, "index.html", "new external edit")
+    with pytest.raises(FileConflictError):
+        store.history.recover_restore(pid)
+    restarted = Services.create(store.root.parent, model=FakeModel(lambda *_: reply("unused")))
+    try:
+        assert restarted.storage.get_project(pid)["history_error"]
+        assert restarted.storage.read_game_file(pid, "index.html") == "new external edit"
+        assert restarted.storage.create_project("other", "web", "2d")["id"]
+    finally:
+        restarted.preview.close()

@@ -226,6 +226,16 @@ ipcMain.handle('ruojing:open-path', async (event, p) => {
   return shell.openPath(path.resolve(p))
 })
 
+ipcMain.handle('ruojing:select-directory', async (event, defaultPath) => {
+  if (!connectionPolicy.trustedSender(event, mainWindow, [coreBase, DEV_URL])) throw new Error('不允许的调用来源')
+  const result = await dialog.showOpenDialog(mainWindow, {
+    title: '选择项目文件夹',
+    properties: ['openDirectory', 'createDirectory'],
+    ...(typeof defaultPath === 'string' && path.isAbsolute(defaultPath) ? { defaultPath } : {}),
+  })
+  return result.canceled ? null : result.filePaths[0] ?? null
+})
+
 // ---------- lifecycle ----------
 
 async function main() {

@@ -8,7 +8,7 @@ const fixture = (): Settings => ({
   image: { default: 'openai', openai: { base_url: 'https://example.com/v1', api_key: 'image-key', model: 'image' }, dashscope: { base_url: 'https://example.com', api_key: 'dash-key', model: 'test' }, comfyui: { base_url: 'http://localhost:8188', checkpoint: 'test', workflow_path: '' } },
   model3d: { default: 'parametric', tripo: { api_key: 'tripo-key' }, meshy: { api_key: 'meshy-key' }, hunyuan3d_local: { base_url: 'http://localhost:8081' } },
   engines: { godot_path: '', blender_path: '', cocos_creator_path: '', unity_path: '', unreal_path: '', browser_path: '', node_path: '', godot_source: '', cocos_source: '' },
-  creation: { engine: 'web', dimension: '2d', mode: 'team', quality: 'high' }, appearance: { theme: 'light', reduce_motion: false },
+  creation: { engine: 'web', dimension: '2d', mode: 'team', quality: 'high', project_directory: '' }, appearance: { theme: 'light', reduce_motion: false },
   agent: { max_steps: 24, max_fix_rounds: 2, max_replans: 1, context_budget: 160000, max_parallel_tools: 4, llm_compaction: true, max_context_retries: 3 }, concurrency: { tasks: 4, llm: 4, image: 2, model3d: 2, blender: 1, engine: 1 },
   memory: { enabled: true, items: [{ id: 'sample', text: '中文界面', enabled: true }] },
 })

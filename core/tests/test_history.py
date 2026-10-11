@@ -151,7 +151,7 @@ def test_restore_does_not_swap_internal_folder_for_external_workspace(project, t
     external.mkdir()
     (external / "index.html").write_text("external source", "utf-8")
     store.update_project(pid, workspace_path=str(external))
-    with pytest.raises(HistoryError, match="外部工程"):
+    with pytest.raises(FileConflictError, match="工程已发生变化"):
         store.history.restore(pid, version["id"], version["revision"])
     assert (external / "index.html").read_text("utf-8") == "external source"
 

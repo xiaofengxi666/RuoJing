@@ -73,6 +73,7 @@ async def restore(request: Request, pid: str, vid: str, body: RestoreIn):
     try:
         lease = RunLease(store.project_dir(pid) / "runtime" / "project")
         result = store.history.restore(pid, vid, body.expected_revision)
+        store.update_project(pid, history_error="")
         services = request.app.state.services
         project = services.refresh_preview(pid)
         services.console.pop(pid, None)
@@ -83,6 +84,8 @@ async def restore(request: Request, pid: str, vid: str, body: RestoreIn):
         raise HTTPException(404, "版本不存在") from None
     except (FileConflictError, HistoryError, RecoveryRequired) as error:
         raise HTTPException(409, str(error)) from None
+    except OSError as error:
+        raise HTTPException(409, "恢复尚未完成，已保留恢复前备份；请检查工程目录的访问权限后重试") from error
     finally:
         if lease:
             lease.close()

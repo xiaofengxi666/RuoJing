@@ -19,11 +19,12 @@ type Props = {
   loadError: string | null
   onOpen: (pid: string) => void
   onNew: () => void
+  onImport: () => void
   onCreate: () => void
   onRetry: () => void
 }
 
-export default function ProjectsPage({ projects, loaded, loadError, onOpen, onNew, onCreate, onRetry }: Props) {
+export default function ProjectsPage({ projects, loaded, loadError, onOpen, onNew, onImport, onCreate, onRetry }: Props) {
   const [query, setQuery] = useState('')
   const search = query.trim().toLowerCase()
   const matching = projects
@@ -38,7 +39,7 @@ export default function ProjectsPage({ projects, loaded, loadError, onOpen, onNe
           <h1 id="projects-title">我的项目</h1>
           <p>所有游戏项目都在这里，随时回来继续制作。</p>
         </div>
-        <button className="primary" onClick={onNew}><Plus size={16} />新建项目</button>
+        <div className="header-actions"><button onClick={onImport}><FolderOpen size={16}/>打开已有项目</button><button className="primary" onClick={onNew}><Plus size={16} />新建项目</button></div>
       </header>
 
       <div className="projects-toolbar">

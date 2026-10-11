@@ -26,6 +26,7 @@ import RunContextDetails from './settings/RunContextDetails'
 import TeamSelector from './TeamSelector'
 import QualitySelector, { qualityLabel } from './QualitySelector'
 import SteeringComposer from './SteeringComposer'
+import AcceptanceDetails from './AcceptanceDetails'
 import type { CallResolution, GameQuality } from '../types'
 
 type Props = { project: Project; subscribe: Subscribe; onOpenTab: (tab: Tab) => void }
@@ -273,6 +274,8 @@ export default function TeamPanel({ project, subscribe, onOpenTab }: Props) {
                   <p>{run.summary}</p>
                 </div>
               )}
+              <AcceptanceDetails contract={run.acceptance} history={run.acceptance_history}
+                results={run.tasks.find(t => t.id === run.final_qa_id)?.qa?.acceptance_results}/>
               {run.error && <p className="job-error">{run.error}</p>}
               {run.status === 'interrupted' && (
                 <div className="run-block recovery-panel" ref={recoveryPanel}>
@@ -435,7 +438,7 @@ export default function TeamPanel({ project, subscribe, onOpenTab }: Props) {
               </button>
               <p>保留已有成果，核对后继续原任务</p>
             </>
-          ) : run?.status === 'completed' && project.preview_url ? (
+          ) : run?.status === 'completed' && project.preview_url && !['asset', 'presentation'].includes(run.acceptance?.scope ?? '') ? (
             <>
               <button className="primary full" onClick={() => onOpenTab('play')}>
                 <Gamepad2 size={16} />
@@ -451,7 +454,7 @@ export default function TeamPanel({ project, subscribe, onOpenTab }: Props) {
                 打开工程
                 <ArrowRight size={15} />
               </button>
-              <p>在工程页运行或导出 Web 版本即可试玩</p>
+              <p>{['asset', 'presentation'].includes(run.acceptance?.scope ?? '') ? '查看本轮成果及需要人工评审的项目' : '在工程页运行或导出 Web 版本即可试玩'}</p>
             </>
           ) : (
             <>

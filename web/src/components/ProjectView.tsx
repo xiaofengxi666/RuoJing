@@ -7,6 +7,7 @@ import {
   CheckCheck,
   Code2,
   ExternalLink,
+  FolderOpen,
   Download,
   PenLine,
   Gamepad2,
@@ -32,6 +33,7 @@ import PlayPanel from './PlayPanel'
 import ProjectDetailsDialog from './ProjectDetailsDialog'
 import CommercePanel from './CommercePanel'
 import HistoryPanel from './HistoryPanel'
+import './directory-field.css'
 
 const TABS: { id: Tab; label: string; icon: typeof Users }[] = [
   { id: 'team', label: '专家团', icon: Users },
@@ -74,6 +76,9 @@ function progressOf(run: Run | null, project: Project): Progress {
         current: qaBusy ? 3 : 2,
       }
     case 'completed':
+      if (run.acceptance && run.acceptance.scope !== 'game') {
+        return { title: '本轮制作完成', desc: run.summary || '本次修改已按清单验收，可查看成果与未验证项。', tone: 'done', done: 5, current: 5 }
+      }
       return project.preview_url
         ? { title: '制作完成，可以试玩了', desc: run.summary || '最新版本已生成预览，打开试玩页体验。', tone: 'done', done: 5, current: 5 }
         : {
@@ -153,13 +158,29 @@ export default function ProjectView({ project, tab, onTab, onProjectUpdated, onE
   })
 
   const remove = async () => {
-    if (!confirm(`确定删除项目「${project.name}」？该操作会删除全部工程文件与资产，无法恢复。`)) return
+    const message = project.workspace_path
+      ? `确定移除项目「${project.name}」？自选文件夹中的源码会保留，若境中的运行记录、版本历史和未导入工程的资产将被删除。`
+      : `确定删除项目「${project.name}」？该操作会删除全部工程文件与资产，无法恢复。`
+    if (!confirm(message)) return
     try {
       await api.deleteProject(project.id)
       onDeleted()
     } catch (e) {
       onError('删除失败：' + errMsg(e))
     }
+  }
+
+  const openDirectory = async () => {
+    if (!project.directory) return
+    try {
+      if (window.ruojing?.openPath) {
+        const error = await window.ruojing.openPath(project.directory)
+        if (error) throw new Error(error)
+      } else {
+        await navigator.clipboard.writeText(project.directory)
+        notify('工程路径已复制')
+      }
+    } catch (e) { onError('无法打开或复制工程路径：' + errMsg(e)) }
   }
 
   const download = async () => {
@@ -218,17 +239,19 @@ export default function ProjectView({ project, tab, onTab, onProjectUpdated, onE
               <i />
               <span>更新于 {fmtRelative(project.updated_at)}</span>
             </div>
+            {project.directory && <span className="project-directory" title={project.directory}>工程位置：{project.directory}</span>}
           </div>
         </div>
         <div className="header-actions">
           {/* 次要操作收进按钮组，主操作（试玩）单独突出 */}
           <div className="action-group" role="group" aria-label="项目操作">
             <button onClick={() => setEditing(true)}><PenLine size={15}/>编辑资料</button>
+            {project.directory && <button onClick={openDirectory}><FolderOpen size={15}/>{window.ruojing?.openPath ? '打开文件夹' : '复制路径'}</button>}
             <button onClick={download} disabled={downloading}>
               {downloading ? <LoaderCircle size={15} className="spin"/> : <Download size={15}/>}{downloading ? '打包中…' : '下载工程'}
             </button>
             <span className="action-divider" aria-hidden="true" />
-            <button className="icon-only danger-hover" aria-label="删除项目" title="删除项目" onClick={remove}>
+            <button className="icon-only danger-hover" aria-label={project.workspace_path ? '移除项目' : '删除项目'} title={project.workspace_path ? '移除项目（保留源码）' : '删除项目'} onClick={remove}>
               <Trash2 size={16} />
             </button>
           </div>
@@ -269,7 +292,7 @@ export default function ProjectView({ project, tab, onTab, onProjectUpdated, onE
             return (
               <li key={label} className={'step' + (done ? ' done' : current ? ' current' : '')} aria-current={current ? 'step' : undefined}>
                 <i aria-hidden="true" />
-                <span><b>{done ? <Check size={11} strokeWidth={3} /> : i + 1}</b>{label}</span>
+                <span><b>{done ? <Check size={11} strokeWidth={3} /> : i + 1}</b>{i === STEPS.length - 1 && latest?.acceptance?.scope !== undefined && latest.acceptance.scope !== 'game' ? '查看成果' : label}</span>
               </li>
             )
           })}

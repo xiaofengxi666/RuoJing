@@ -62,7 +62,7 @@ export type Settings = {
   }
   concurrency: { tasks: number; llm: number; image: number; model3d: number; blender: number; engine: number }
   agent: { max_steps: number; max_fix_rounds: number; max_replans: number; context_budget: number; max_parallel_tools: number; llm_compaction: boolean; max_context_retries: number }
-  creation: { engine: EngineId; dimension: Dimension; mode: RunMode; quality: GameQuality }
+  creation: { engine: EngineId; dimension: Dimension; mode: RunMode; quality: GameQuality; project_directory: string }
   appearance: { theme: 'light' | 'dark' | 'system'; reduce_motion: boolean }
   memory: { enabled: boolean; items: MemoryItem[] }
 }
@@ -94,10 +94,14 @@ export type ProjectVersion = {
 }
 export type VersionDetail = ProjectVersion & {
   changes: { path: string; status: 'added' | 'deleted' | 'modified'; before_size: number; after_size: number; diff: string; binary: boolean; truncated: boolean }[]
-  evidence: { accepted: boolean; summary?: string; error?: string; tasks: { id: string; title: string; qa?: { passed: boolean; summary: string }; experience?: ExperienceReport; playtests?: PlaytestEvidence[] }[] }
+  evidence: { accepted: boolean; summary?: string; error?: string; acceptance?: AcceptanceContract | null; acceptance_history?: { contract: AcceptanceContract; steering_revision: number }[]; tasks: { id: string; title: string; qa?: QAReport; experience?: ExperienceReport; playtests?: PlaytestEvidence[] }[] }
 }
 
 export type Project = {
+  directory?: string
+  workspace_path?: string | null
+  source?: 'created' | 'existing'
+  history_error?: string
   quality?: GameQuality
   id: string
   name: string
@@ -147,11 +151,24 @@ export type BuildResult = {
 export type TaskStatus = 'pending' | 'running' | 'completed' | 'incomplete' | 'failed' | 'cancelled' | 'skipped'
 
 export type EngineChecks = Record<string, BuildResult & { revision: string }>
+export type AcceptanceCriterion = {
+  id: string; description: string; procedure: string; required: boolean; regression: boolean
+  method: 'engine_validate' | 'engine_run' | 'playtest' | 'source_review' | 'human_review'
+}
+export type AcceptanceContract = {
+  goal: string; scope: 'game' | 'increment' | 'asset' | 'presentation'; criteria: AcceptanceCriterion[]
+  web_coverage?: { devices: ('desktop' | 'mobile')[]; areas: string[] } | null
+}
+export type AcceptanceResult = AcceptanceCriterion & {
+  status: 'passed' | 'failed' | 'unverified'; detail: string; evidence: string[]; revision: string
+}
 export type QAReport = {
   passed: boolean
   summary: string
   issues: { severity: 'blocker' | 'major' | 'minor'; owner: string; detail: string }[]
   checks?: EngineChecks
+  contract_hash?: string
+  acceptance_results?: AcceptanceResult[]
 }
 
 export type PlaytestEvidence = {
@@ -199,6 +216,8 @@ export type CallResolution = { session_id: string; key: string; decision: 'retry
 export type SteeringInput = { id: string; seq: number; text: string; created_at: string; status: 'queued' | 'scheduled'; tasks: string[] }
 
 export type Run = {
+  acceptance?: AcceptanceContract | null
+  acceptance_history?: { contract: AcceptanceContract; steering_revision: number }[]
   steering?: SteeringInput[]
   runtime_version?: number
   resume_count?: number
@@ -293,6 +312,7 @@ declare global {
       authToken?: string
       platform?: string
       openPath?: (p: string) => Promise<string> | void
+      selectDirectory?: (defaultPath?: string) => Promise<string | null>
     }
   }
 }

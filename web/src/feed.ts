@@ -76,6 +76,8 @@ export function reduceFeed(feed: FeedItem[], ev: RuoEvent, taskTitle: (id: strin
   const isOpenStream = (x: FeedItem) => x.kind === 'text' && x.streaming && x.task_id === ev.task_id
 
   switch (ev.type) {
+    case 'acceptance.updated':
+      return push(feed, { ...base, kind: 'status', tone: 'info', text: '本次验收清单已保存，后续制作与修复按此检查。' })
     case 'agent.delta': {
       const i = findLastIndex(feed, isOpenStream)
       if (i >= 0) {
@@ -182,6 +184,8 @@ export function reduceFeed(feed: FeedItem[], ev: RuoEvent, taskTitle: (id: strin
 export function reduceRun(run: Run, ev: RuoEvent): Run {
   const d = ev.data ?? {}
   switch (ev.type) {
+    case 'acceptance.updated':
+      return { ...run, acceptance: d.acceptance, acceptance_history: d.acceptance_history ?? [] }
     case 'run.steering':
       return { ...run, steering: Array.isArray(d.items) ? d.items : run.steering }
     case 'run.status': {
@@ -196,6 +200,8 @@ export function reduceRun(run: Run, ev: RuoEvent): Run {
     case 'plan.created':
       return {
         ...run,
+        final_qa_id: d.final_qa_id ?? run.final_qa_id,
+        acceptance: d.acceptance ?? run.acceptance,
         plan_summary: d.summary ?? run.plan_summary,
         tasks: Array.isArray(d.tasks) ? (d.tasks as Task[]) : run.tasks,
       }

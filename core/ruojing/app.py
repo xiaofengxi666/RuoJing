@@ -179,6 +179,14 @@ class ProjectIn(ProjectDetails):
     engine: Literal["godot", "web", "cocos", "unity", "unreal"]
     dimension: Literal["2d", "3d"]
     quality: Quality | None = None
+    parent_directory: str | None = Field(None, max_length=2000)
+
+
+class ProjectOpen(ProjectDetails):
+    engine: Literal["godot", "web", "cocos", "unity", "unreal"]
+    dimension: Literal["2d", "3d"]
+    quality: Quality | None = None
+    directory: str = Field(min_length=1, max_length=2000)
 
 
 @app.get("/api/projects")
@@ -191,10 +199,28 @@ async def create_project(request: Request, body: ProjectIn):
     svc = services(request)
     if body.dimension not in svc.engines[body.engine].dimensions:
         raise HTTPException(400, "该引擎不支持所选维度")
-    project = svc.storage.create_project(body.name, body.engine, body.dimension, body.description,
-                                         body.quality or svc.settings.get("creation.quality", "high"))
-    svc.ensure_scaffold(project["id"])
+    parent = body.parent_directory if body.parent_directory is not None else svc.settings.get("creation.project_directory", "")
+    try:
+        project = svc.storage.create_project(body.name, body.engine, body.dimension, body.description,
+                                             body.quality or svc.settings.get("creation.quality", "high"), parent_directory=parent)
+        svc.ensure_scaffold(project["id"])
+    except OSError as error:
+        raise HTTPException(400, "无法创建工程，请检查保存位置、磁盘空间与写入权限") from error
     return svc.storage.get_project(project["id"])
+
+
+@app.post("/api/projects/open")
+async def open_project(request: Request, body: ProjectOpen):
+    svc = services(request)
+    if body.dimension not in svc.engines[body.engine].dimensions:
+        raise HTTPException(400, "该引擎不支持所选维度")
+    try:
+        project = svc.storage.create_project(body.name, body.engine, body.dimension, body.description,
+            body.quality or svc.settings.get("creation.quality", "high"), source_directory=body.directory)
+        # Opening an existing project must not write a scaffold into user source.
+        return svc.refresh_preview(project["id"])
+    except OSError as error:
+        raise HTTPException(400, "无法打开工程，请检查文件夹位置与访问权限") from error
 
 
 @app.get("/api/projects/{pid}")
@@ -552,7 +578,9 @@ def _serve(root: Path, path: str) -> Path:
 async def project_file(request: Request, pid: str, path: str, download: bool = False):
     _project(request, pid)
     try:
-        target = ordinary_file(services(request).storage.project_dir(pid), path)
+        store = services(request).storage
+        normalized = path.replace("\\", "/")
+        target = ordinary_file(store.game_dir(pid), normalized[5:]) if normalized.startswith("game/") else ordinary_file(store.project_dir(pid), normalized)
     except (ValueError, OSError):
         raise HTTPException(404, "文件不存在") from None
     inline = target.suffix.lower() in {".png", ".jpg", ".jpeg", ".webp", ".gif", ".avif", ".ico", ".glb", ".mp3", ".ogg", ".wav"}

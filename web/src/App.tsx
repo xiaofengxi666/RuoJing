@@ -59,7 +59,7 @@ export default function App() {
   const [compact, setCompact] = useState(() => window.matchMedia('(max-width: 1100px)').matches)
   const [mobileNavOpen, setMobileNavOpen] = useState(false)
   const sidebarVisible = compact ? mobileNavOpen : !collapsed
-  const [showNew, setShowNew] = useState(false)
+  const [showNew, setShowNew] = useState<'create' | 'open' | null>(null)
   const [creating, setCreating] = useState(false)
   const [error, setError] = useState('')
   const [toast, setToast] = useState('')
@@ -285,7 +285,7 @@ export default function App() {
             loadError={loadError}
             onOpen={openProject}
             onProjects={() => setView({ kind: 'projects' })}
-            onNew={() => { setMobileNavOpen(false); setShowNew(true) }}
+            onNew={() => { setMobileNavOpen(false); setShowNew('create') }}
             onCollapse={() => compact ? setMobileNavOpen(false) : toggleSidebar(true)}
             onRetry={() => {
               reloadMeta()
@@ -346,7 +346,7 @@ export default function App() {
                   localStorage.removeItem(LAST_PROJECT_KEY)
                   setSelectedPid(null)
                   setView({ kind: 'projects' })
-                  notify('项目已删除')
+                  notify('项目已从列表移除')
                   await reloadProjects()
                 }}
               />
@@ -358,7 +358,8 @@ export default function App() {
                 loaded={loaded}
                 loadError={loadError}
                 onOpen={(pid) => openProject(pid, 'team')}
-                onNew={() => setShowNew(true)}
+                onNew={() => setShowNew('create')}
+                onImport={() => setShowNew('open')}
                 onCreate={() => setView({ kind: 'home' })}
                 onRetry={reloadProjects}
               />
@@ -370,7 +371,7 @@ export default function App() {
                 onStart={startCreation}
                 onOpenProject={(pid) => openProject(pid, 'team')}
                 onProjects={() => setView({ kind: 'projects' })}
-                onNewProject={() => setShowNew(true)}
+                onNewProject={() => setShowNew('create')}
                 onSettings={(tab) => setView({ kind: 'settings', tab })}
                 onGuide={() => setView({ kind: 'guide' })}
                 onCapability={(kind, section) => setView({ kind, section })}
@@ -383,12 +384,13 @@ export default function App() {
 
         {showNew && (
           <NewProjectDialog
-            onClose={() => setShowNew(false)}
+            initialMode={showNew}
+            onClose={() => setShowNew(null)}
             onCreated={(p) => {
-              setShowNew(false)
+              setShowNew(null)
               setProjects((ps) => [p, ...ps.filter((x) => x.id !== p.id)])
               openProject(p.id, 'team')
-              notify(`已创建项目「${p.name}」`)
+              notify(`已${p.source === 'existing' ? '打开' : '创建'}项目「${p.name}」`)
             }}
           />
         )}

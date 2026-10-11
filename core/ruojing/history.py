@@ -92,15 +92,21 @@ class ProjectHistory:
             return version
 
     def _evidence(self, run, revision):
+        from .acceptance import acceptance_error, contract_hash, engine_actions
         tasks = [t for t in run.get("tasks", []) if not t.get("superseded")]
         qa = next((t.get("qa") for t in tasks if t["id"] == run.get("final_qa_id")), None)
         experience = next((t.get("experience") for t in tasks if t["id"] == run.get("final_playtest_id")), None)
         accepted = run.get("status") == "completed" and bool(qa and qa.get("passed"))
         accepted = accepted and all(qa.get("checks", {}).get(action, {}).get("ok") and
-                                   qa["checks"][action].get("revision") == revision for action in ("validate", "run"))
-        if self.storage.get_project(run["project_id"])["engine"] == "web":
+                                   qa["checks"][action].get("revision") == revision for action in engine_actions(run.get("acceptance")))
+        accepted = accepted and not acceptance_error(run.get("acceptance"), qa, revision)
+        needs_play = run.get("playtest_version") if run.get("acceptance_version") else self.storage.get_project(run["project_id"])["engine"] == "web"
+        if needs_play:
             accepted = accepted and bool(experience and experience.get("passed") and experience.get("revision") == revision)
+            if run.get("acceptance"):
+                accepted = accepted and bool(experience and experience.get("contract_hash") == contract_hash(run["acceptance"]))
         return json.loads(json.dumps(dict(accepted=bool(accepted), summary=run.get("summary", ""), error=run.get("error", ""),
+            acceptance=run.get("acceptance"), acceptance_history=run.get("acceptance_history", []),
             tasks=[{k: t[k] for k in ("id", "title", "role", "qa", "experience", "playtests", "engine_checks") if k in t}
                    for t in tasks if t.get("qa") or t.get("experience") or t.get("playtests")]), ensure_ascii=False))
 
@@ -155,6 +161,10 @@ class ProjectHistory:
             if not marker.exists():
                 return
             state = json.loads(marker.read_text("utf-8"))
+            if state.get("mode") == "files":
+                self._finish_file_restore(pid, state)
+                marker.unlink()
+                return
             stage = safe_join(root, state["stage"])
             backup = safe_join(root, state["backup"])
             game = self.storage.project_dir(pid) / "game"
@@ -177,14 +187,24 @@ class ProjectHistory:
 
     def restore(self, pid, identity, expected_revision):
         with self.storage._lock:
-            # External workspaces require their own transaction semantics.
-            if self.storage.get_project(pid).get("workspace_path"):
-                raise HistoryError("外部工程可查看快照与差异，暂不支持原地恢复；恢复仅适用于应用管理的工程目录")
             self.recover_restore(pid)
             target = self.get(pid, identity)
             if self.storage.game_revision(pid) != expected_revision:
                 raise FileConflictError("工程已发生变化，请刷新版本历史后再恢复")
             root = self.root(pid)
+            if self.storage.get_project(pid).get("workspace_path"):
+                # Keep the registered folder, Git metadata and engine caches in place.
+                # Individual atomic writes work even when source and history are on different drives.
+                for entry in target["files"].values():
+                    self.blob(pid, entry)
+                before = self.capture(pid, kind="before_restore", label="恢复前自动备份")
+                if before["revision"] != expected_revision:
+                    raise FileConflictError("备份期间工程发生变化，请刷新后重试")
+                state = dict(mode="files", workspace=str(self.storage.game_dir(pid)), target_id=identity,
+                             label=target["label"], before_id=before["id"], after_id=new_id("ver"))
+                _write_json(root / "restore.json", state)
+                self.recover_restore(pid)
+                return {"version": self.public(self.get(pid, state["after_id"])), "backup_id": before["id"]}
             game = self.storage.project_dir(pid) / "game"
             if game.is_symlink() or getattr(game, "is_junction", lambda: False)():
                 raise PathError("链接工程目录不支持恢复")
@@ -215,3 +235,51 @@ class ProjectHistory:
             finally:
                 if not marker.exists() and stage.exists():
                     shutil.rmtree(stage)
+
+    def _finish_file_restore(self, pid, state):
+        """Resume a bounded manifest restore; never overwrite unrelated external edits."""
+        game = self.storage.game_dir(pid)
+        if str(game) != state["workspace"]:
+            raise HistoryError("工程位置与恢复事务不符，已停止恢复")
+        before = self.get(pid, state["before_id"])
+        target = self.get(pid, state["target_id"])
+        names = before["files"].keys() | target["files"].keys()
+        for name in names:
+            if {".git", ".hg", ".svn"}.intersection(PurePosixPath(name).parts):
+                raise HistoryError("旧快照含版本库数据，已停止原地恢复")
+            lexical = game / name
+            for part in (lexical, *lexical.parents):
+                if part == game:
+                    break
+                if part.is_symlink() or getattr(part, "is_junction", lambda: False)():
+                    raise PathError("恢复路径含链接，已停止恢复")
+            path = safe_join(game, name)
+            actual = content_revision(path.read_bytes()) if path.is_file() else None
+            old = before["files"].get(name, {}).get("hash")
+            new = target["files"].get(name, {}).get("hash")
+            if actual not in (old, new):
+                raise FileConflictError(f"恢复期间 {name} 被外部修改，已停止以保留修改")
+        # Validate every blob before changing any source file.
+        for entry in target["files"].values():
+            self.blob(pid, entry)
+        for name in sorted(before["files"].keys() - target["files"].keys(), reverse=True):
+            path = safe_join(game, name)
+            if path.is_file():
+                self.storage.delete_game_file(pid, name, expected_revision=before["files"][name]["hash"])
+                parent = path.parent
+                while parent != game:
+                    try:
+                        parent.rmdir()  # Only empty directories, never caches or Git metadata.
+                    except OSError:
+                        break
+                    parent = parent.parent
+        for name, entry in target["files"].items():
+            path = safe_join(game, name)
+            if path.is_file() and content_revision(path.read_bytes()) == entry["hash"]:
+                continue
+            expected = before["files"].get(name, {}).get("hash")
+            self.storage.write_game_bytes(pid, name, self.blob(pid, entry), expected_revision=expected)
+        if self.storage.game_revision(pid) != target["revision"]:
+            raise FileConflictError("恢复期间有新文件加入工程，已保留文件；请检查后继续恢复")
+        self.capture(pid, kind="restore", label="恢复：" + state["label"], parent_id=state["before_id"],
+                     identity=state["after_id"], restored_from=state["target_id"])

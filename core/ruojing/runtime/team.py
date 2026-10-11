@@ -7,11 +7,13 @@ import traceback
 from dataclasses import replace
 
 from ..events import now
+from ..acceptance import acceptance_error, contract_hash, contract_prompt, engine_actions, fallback_contract
 from ..llm import LLMError
 from ..library import context_prompt
 from ..capabilities import engineer_for
 from ..quality import quality_prompt, quality_snapshot
 from ..project_memory import memory_prompt
+from ..playtesting import scenario_key
 from ..storage import new_id, safe_join
 from ..tools.builtin import format_notes
 from .agent import Agent
@@ -88,6 +90,8 @@ class Team:
                    plan_summary="", tasks=[], notes=[], replans=[], summary="", error="", created_at=now(), finished_at=None,
                    usage={"prompt_tokens": 0, "completion_tokens": 0})
         run["context"] = context
+        if mode == "team":
+            run["acceptance_version"] = 1
         run["runtime_settings"] = self.services.settings.section("agent")
         run["steering"] = []
         run.update(runtime_version=1, phase="plan", resume_count=0, session_usage={}, recovery={"replans": 0, "fixes": 0})
@@ -355,6 +359,8 @@ class Team:
                 self._set_status(run, "planning")
                 plan = await self._plan(run, project)
                 run["plan_summary"] = plan["summary"]
+                if run.get("acceptance_version"):
+                    self._set_acceptance(run, plan.get("acceptance") or fallback_contract(run["prompt"], project["engine"]))
                 tasks = [self._task(t["id"], self._fit_role(t["role"], project), t["title"], t["instructions"],
                                     t.get("depends_on", []), t.get("required_artifacts", [])) for t in plan["tasks"]]
                 check_graph(tasks)
@@ -413,9 +419,18 @@ class Team:
             self._add_usage(run, result.usage, ctx.session_id)
             plan = ctx.state.get("plan")
         if plan:
+            if run.get("acceptance_version") and plan.get("acceptance"):
+                self._set_acceptance(run, plan["acceptance"], steering_revision=revision)
             tasks = [self._task(t["id"], self._fit_role(t["role"], project), t["title"], t["instructions"],
                                 t.get("depends_on", []), t.get("required_artifacts", [])) for t in plan["tasks"]]
         else:
+            if run.get("acceptance_version"):
+                # No revised plan means the new request has not been given verifiable
+                # acceptance. Preserve it explicitly rather than pass the old contract.
+                contract = json.loads(json.dumps(run["acceptance"]))
+                contract["criteria"].append(dict(id=f"steering_{revision}", description="补充要求尚未形成验收清单",
+                    method="human_review", procedure=instructions[:1000], required=True, regression=False))
+                self._set_acceptance(run, contract, steering_revision=revision)
             owner = run["role"] if run["mode"] == "expert" else engineer_for(project["engine"])
             tasks = [self._task(self._unique_id(run["tasks"], f"steer{revision}"), owner, "落实补充要求",
                                 instructions + "\n同时检查并完成原任务尚未完成的部分。")]
@@ -438,10 +453,12 @@ class Team:
         """Serialize a dedicated polish pass before final QA, including custom team plans."""
         if not run.get("production", {}).get("polish") or not any(t["role"] == "web_engineer" for t in tasks):
             return
+        if run.get("acceptance", {}).get("scope") in {"asset", "presentation"}:
+            return
         final = next(t for t in tasks if t["id"] == run["final_qa_id"])
         polish = self._task(self._unique_id(tasks, "web_polish"), "web_engineer", "高质量体验打磨",
-                            "在已有游戏上进行独立打磨，先读 GDD 和实现，不要另做无关演示。"
-                            "检查核心玩法与数值节奏、统一视觉层级、操作/命中/结算反馈、音效开关、"
+                            "按本次固定验收清单的范围在已有游戏上进行独立打磨，先读 GDD 和实现。"
+                            "增量任务聚焦所修改的体验及相关回归，不扩大为整款游戏改造。按范围检查玩法与数值节奏、统一视觉层级、操作/命中/结算反馈、音效开关、"
                             "手机触控与安全区、暂停恢复、重复重开及性能。修复缺项，避免只改标题或文字。"
                             "完成后实际调用 engine_validate、engine_run 并读取错误，向 QA 交接已检查与未实测事项。",
                             final["depends_on"])
@@ -467,7 +484,8 @@ class Team:
                     run["final_playtest_id"] = existing["id"]
                     return
         task = self._task(self._unique_id([*taken, *tasks], "playtest"), "playtester", "玩家体验与实际试玩",
-            "阅读用户需求与 GDD，用 play_game 分别实际操作桌面和手机游戏，验证开始、控制、进展、结算与重开。"
+            "阅读用户需求、固定验收清单与相关源码，用 play_game 实际操作清单要求的设备和流程；"
+            "没有清单的旧任务检查桌面/手机开始、控制、进展、结算与重开。每项 playtest 断言填写对应 criterion_id。"
             "用 review_playtest 检查实际截图，最后提交 report_experience。已有体验问题时按原复现步骤回归。"
             "未实际操作、没有状态证据或存在核心玩法问题时不得通过；主观建议与未验证项分别记录。",
             final["depends_on"])
@@ -495,9 +513,25 @@ class Team:
                 return task["id"]
         task_id = self._unique_id([*taken, *tasks], "final_qa")
         tasks.append(self._task(task_id, "qa", "最终交付验收",
-                                "验收全部制作成果：实际调用 engine_validate 和 engine_run，对照用户需求与 GDD 检查，"
+                                "按固定验收清单逐项验收本次制作成果；游戏/增量实际调用 engine_validate 和 engine_run，"
+                                "独立资产/演出执行清单所需检查。对照用户需求与相关设计文件，"
                                 "最后调用 report_qa。未能运行、存在错误或需求未实现时不得标记通过。", list(by_id)))
         return task_id
+
+    def _set_acceptance(self, run, contract, *, steering_revision=0):
+        if run.get("acceptance") == contract:
+            return
+        if previous := run.get("acceptance"):
+            run.setdefault("acceptance_history", []).append(dict(contract=previous, steering_revision=steering_revision))
+        run["acceptance"] = contract
+        if self.services.storage.get_project(run["project_id"])["engine"] == "web":
+            if contract.get("web_coverage"):
+                run["playtest_version"] = 1
+            else:
+                run.pop("playtest_version", None)
+                run.pop("final_playtest_id", None)
+        self._save(run)
+        self._emit(run, "acceptance.updated", {"acceptance": contract, "acceptance_history": run.get("acceptance_history", [])})
 
     @staticmethod
     def _unique_id(tasks: list[dict], base: str) -> str:
@@ -540,6 +574,8 @@ class Team:
                 return "incomplete", "游戏体验未通过：" + (verdict.get("summary", "") if verdict else "未提交体验报告")
             if verdict.get("revision") != self.services.storage.game_revision(run["project_id"]):
                 return "incomplete", "游戏体验证据不对应当前工程版本，请重新试玩"
+            if run.get("acceptance") and verdict.get("contract_hash") != contract_hash(run["acceptance"]):
+                return "incomplete", "游戏体验证据不对应当前验收清单"
         qa_tasks = [t for t in active if t["role"] == "qa"]
         if run["mode"] == "team":
             qa_tasks = [t for t in qa_tasks if t["id"] == run.get("final_qa_id")]
@@ -552,8 +588,10 @@ class Team:
             revision = self.services.storage.game_revision(run["project_id"])
             checks = verdict.get("checks", {})
             if any(not checks.get(action, {}).get("ok") or checks[action].get("revision") != revision
-                   for action in ("validate", "run")):
+                   for action in engine_actions(run.get("acceptance"))):
                 return "incomplete", "QA 缺少当前工程版本的校验或运行通过记录，请重新验收"
+            if error := acceptance_error(run.get("acceptance"), verdict, revision):
+                return "incomplete", error
         return "completed", ""
 
     async def _plan(self, run: dict, project: dict) -> dict:
@@ -562,7 +600,8 @@ class Team:
         agent = Agent(role, self.services.model, registry, ctx, system=self._system(role, project, run),
                       max_steps=8, stop_tools=frozenset({"submit_plan"}))
         brief = (f"用户需求：{run['prompt']}\n\n项目：{project['name']}（引擎 {project['engine']}，{project['dimension'].upper()}）\n"
-                 f"项目描述：{project.get('description') or '无'}\n请制定制作计划并调用 submit_plan。")
+                 f"项目描述：{project.get('description') or '无'}\n先 read_project 并阅读相关现有文件，制定计划并调用 submit_plan。"
+                 "acceptance 必须说明本次目标、已有行为的回归项和具体验证方法。局部修改不要规划为重做整个游戏。")
         result = await agent.run(brief)
         self._add_usage(run, result.usage, ctx.session_id)
         plan = ctx.state.get("plan")
@@ -598,6 +637,26 @@ class Team:
                 self._task_changed(run, task)
                 return
         ctx = self._ctx(run, task["id"], role.id)
+        if role.id == "playtester" and run.get("acceptance_version"):
+            # Freeze the previous attempts for this task. Recovery must not silently
+            # change its test suite; user steering is recorded as a new contract.
+            if "regression_scenarios" not in task:
+                scenarios = []
+                for earlier in run["tasks"]:
+                    if earlier["id"] == task["id"]:
+                        break
+                    if earlier.get("acceptance_hash") != contract_hash(run["acceptance"]):
+                        continue
+                    # Only scenarios actually cited in an experience report become
+                    # regression cases; exploratory misclicks are not requirements.
+                    for entry in (earlier.get("experience") or {}).get("evidence", []):
+                        scenario = entry.get("scenario")
+                        if scenario and scenario_key(scenario) not in {scenario_key(s) for s in scenarios}:
+                            scenarios.append(scenario)
+                task["regression_scenarios"] = scenarios
+                task["acceptance_hash"] = contract_hash(run["acceptance"])
+                self._save(run)
+            ctx.state["regression_scenarios"] = task["regression_scenarios"]
         agent = Agent(role, self.services.model, registry, ctx, system=self._system(role, project, run),
                       max_steps=run.get("production", {}).get("max_steps", int(run.get("runtime_settings", {}).get("max_steps", 24))),
                       stop_tools=frozenset({"report_qa", "report_experience"}))
@@ -745,7 +804,8 @@ class Team:
             verdict = experience
         if not verdict or verdict["passed"]:
             return False
-        issues = [i for i in verdict["issues"] if i["severity"] in {"blocker", "major"}] or verdict["issues"]
+        repairable = [i for i in verdict["issues"] if i["owner"] != "human"]
+        issues = [i for i in repairable if i["severity"] in {"blocker", "major"}] or repairable
         if not issues:
             return False
         by_owner: dict[str, list[dict]] = {}
@@ -803,6 +863,7 @@ class Team:
         if role.id == "producer":
             parts.append(self._roster(project, run))
         if run:
+            parts.append(contract_prompt(run.get("acceptance")))
             if production := run.get("production"):
                 parts.append(quality_prompt(production))
             parts.append(context_prompt(run.get("context", {}), role.id))
@@ -832,6 +893,10 @@ class Team:
         text = [f"# 任务：{task['title']}\n{task['instructions']}", f"# 用户原始需求\n{run['prompt']}"]
         if task.get("required_artifacts"):
             text.append("# 必须存在的产出文件\n" + "\n".join(task["required_artifacts"]))
+        if task.get("regression_scenarios"):
+            text.append("# 自动回归\n提交通过前，系统会按原步骤重新运行以下历史试玩；仍计入每任务 12 次试玩预算。"
+                        "可直接重跑同一场景并评审截图，系统复用本任务当前版本结果。\n" +
+                        "\n".join(f"- {s['device']}：{s['name']}" for s in task["regression_scenarios"]))
         if run["plan_summary"]:
             text.append(f"# 制作方案\n{run['plan_summary']}")
         if upstream:
@@ -876,6 +941,14 @@ class Team:
                           session_id=session_id or f"task:{task_id}")
         ctx.state["runtime_settings"] = run.get("runtime_settings", self.services.settings.section("agent"))
         ctx.steering = lambda: run.get("steering", [])
+        if run.get("acceptance_version"):
+            ctx.state["acceptance_required"] = role == "producer" and (session_id == "plan" or (session_id or "").startswith("steer:"))
+            ctx.state["can_revise_acceptance"] = (session_id or "").startswith("steer:")
+        if contract := run.get("acceptance"):
+            ctx.state["acceptance"] = json.loads(json.dumps(contract))
+        if role == "qa":
+            experience = next((t.get("experience") for t in run["tasks"] if t["id"] == run.get("final_playtest_id")), None)
+            ctx.state["acceptance_playtests"] = (experience or {}).get("evidence", [])
         if production := run.get("production"):
             ctx.state["production"] = production
         if profile := run.get("context", {}).get("team"):
@@ -886,6 +959,8 @@ class Team:
         return ctx
 
     def _emit(self, run, type, data, task_id=None, agent=None):
+        if type == "plan.created":
+            data = {**data, "final_qa_id": run.get("final_qa_id"), "acceptance": run.get("acceptance")}
         self.services.bus.publish(type, run["project_id"], data, run_id=run["id"], task_id=task_id, agent=agent)
 
     def _set_status(self, run, status):

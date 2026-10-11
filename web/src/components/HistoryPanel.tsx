@@ -4,6 +4,7 @@ import { api, errMsg } from '../api'
 import { useEvents, type Subscribe } from '../events'
 import type { Project, ProjectMemory, ProjectVersion, VersionDetail } from '../types'
 import ExperienceDetails from './ExperienceDetails'
+import AcceptanceDetails from './AcceptanceDetails'
 import './history.css'
 
 const kinds: Record<string, string> = { run_start: '运行前', run_end: '本轮产出', before_restore: '恢复前备份', restore: '恢复记录' }
@@ -70,6 +71,7 @@ export default function HistoryPanel({ project, subscribe, onRestored }: {
     <div className="panel-toolbar"><History size={18}/><strong>工程版本历史</strong><span className="grow"/>
       <button onClick={refresh} disabled={busy}><RefreshCw size={14}/>刷新版本</button></div>
     <p className="muted">每轮保存运行前后的工程，关联当轮验收与试玩记录。恢复前会自动备份当前状态。</p>
+    {project.history_error && <p className="history-error" role="alert">上次恢复尚未完成：{project.history_error}</p>}
     {error && <p className="history-error" role="alert">{error}</p>}
     {notice && <p role="status">{notice}</p>}
     <details className="project-memories"><summary>项目记忆 · {memories.filter(m => m.enabled).length} 条启用{!memoryEnabled ? ' · 全局记忆已关闭' : ''}</summary>
@@ -105,6 +107,8 @@ export default function HistoryPanel({ project, subscribe, onRestored }: {
           </div>}
           {detail.evidence.error && <p>{detail.evidence.error}</p>}
           {detail.evidence.summary && <details><summary>本轮交付说明</summary><p className="history-text">{detail.evidence.summary}</p></details>}
+          <AcceptanceDetails contract={detail.evidence.acceptance} history={detail.evidence.acceptance_history}
+            results={[...detail.evidence.tasks].reverse().find(t => t.qa?.acceptance_results)?.qa?.acceptance_results}/>
           {detail.evidence.tasks.map(t => <div key={t.id}>
             {t.qa && <p><b>{t.title} · {t.qa.passed ? 'QA 通过' : 'QA 未通过'}</b>：{t.qa.summary}</p>}
             <ExperienceDetails report={t.experience} attempts={t.playtests}/>
