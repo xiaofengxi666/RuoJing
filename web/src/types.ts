@@ -83,7 +83,19 @@ export type KnowledgeStatus = 'draft' | 'published' | 'archived'
 export type KnowledgeFields = { title: string; content: string; source: string; tags: string[]; project_id: string | null; status: KnowledgeStatus }
 export type KnowledgeVersion = KnowledgeFields & { id: string; version: number; created_at: string; updated_at: string }
 export type Knowledge = KnowledgeVersion & { history: KnowledgeVersion[] }
-export type RunContext = { captured_at: string; skills: Skill[]; memories: MemoryItem[]; knowledge: (KnowledgeVersion & { truncated?: boolean })[]; omitted_knowledge: number; omitted_skills: number; team?: TeamProfile }
+export type RunContext = { captured_at: string; skills: Skill[]; memories: MemoryItem[]; project_memories?: ProjectMemory[]; knowledge: (KnowledgeVersion & { truncated?: boolean })[]; omitted_knowledge: number; omitted_skills: number; team?: TeamProfile }
+
+export type ProjectMemory = { id: string; project_id: string; kind: 'decision' | 'rejected' | 'failure' | 'correction'; text: string; enabled: boolean; created_at: string; run_id: string; task_id: string | null; source: string; run_status: string; version_id: string | null }
+
+export type ProjectVersion = {
+  id: string; project_id: string; created_at: string; kind: string; label: string
+  run_id: string | null; run_status: string | null; parent_id: string | null
+  revision: string; file_count: number; size: number; accepted: boolean; restored_from: string | null
+}
+export type VersionDetail = ProjectVersion & {
+  changes: { path: string; status: 'added' | 'deleted' | 'modified'; before_size: number; after_size: number; diff: string; binary: boolean; truncated: boolean }[]
+  evidence: { accepted: boolean; summary?: string; error?: string; tasks: { id: string; title: string; qa?: { passed: boolean; summary: string }; experience?: ExperienceReport; playtests?: PlaytestEvidence[] }[] }
+}
 
 export type Project = {
   quality?: GameQuality
@@ -178,7 +190,7 @@ export type Task = {
   finished_at: string | null
 }
 
-export type TeamNote = { task_id: string; role: string; kind: 'decision' | 'interface' | 'issue' | 'handoff'; text: string; ts: string }
+export type TeamNote = { task_id: string; role: string; kind: 'decision' | 'interface' | 'issue' | 'handoff' | 'rejected'; text: string; ts: string }
 
 export type RunStatus = 'queued' | 'planning' | 'running' | 'completed' | 'incomplete' | 'failed' | 'cancelled' | 'interrupted'
 export type RunMode = 'team' | 'expert'

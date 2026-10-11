@@ -1,0 +1,27 @@
+.history-panel { padding: 20px; min-width: 0; }
+.history-layout { display: grid; grid-template-columns: minmax(220px, 300px) minmax(0, 1fr); gap: 24px; margin-top: 20px; }
+.version-list { display: flex; flex-direction: column; gap: 10px; max-height: 75vh; overflow: auto; }
+.version-card { display: flex; flex-direction: column; align-items: stretch; gap: 8px; padding: 14px; text-align: left; width: 100%; white-space: normal; overflow-wrap: anywhere; }
+.version-card > span:first-child { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.version-card.selected { border-color: var(--accent, #7061db); background: color-mix(in srgb, var(--accent, #7061db) 8%, transparent); }
+.version-card small, .version-link { font-size: 12px; opacity: .8; }
+.version-detail { min-width: 0; overflow-wrap: anywhere; }
+.version-detail h3 { margin-top: 0; }
+.version-detail > button { margin-bottom: 12px; }
+.version-change { border-top: 1px solid var(--border, #ddd); padding: 12px 0; }
+.version-change summary { cursor: pointer; }
+.version-change pre { max-height: 480px; max-width: 100%; overflow: auto; padding: 12px; font-size: 12px; background: color-mix(in srgb, currentColor 4%, transparent); }
+.restore-confirm { padding: 14px; border: 1px solid var(--border, #ddd); border-radius: 10px; margin-bottom: 16px; }
+.restore-confirm button { margin-right: 8px; }
+.history-error { color: var(--danger, #c23d3d); }
+.history-text { white-space: pre-wrap; }
+.project-memories { margin-top: 18px; padding: 14px; border: 1px solid var(--border, #ddd); border-radius: 10px; max-height: 440px; overflow: auto; overflow-wrap: anywhere; }
+.project-memories summary { cursor: pointer; font-weight: 600; }
+.project-memory { border-top: 1px solid var(--border, #ddd); padding: 14px 0; }
+.project-memory p { white-space: pre-wrap; }
+.project-memory > div { display: flex; flex-wrap: wrap; gap: 16px; margin-top: 8px; }
+@media (max-width: 760px) {
+  .history-panel { padding: 12px; }
+  .history-layout { grid-template-columns: minmax(0, 1fr); gap: 20px; }
+  .version-list { max-height: 300px; }
+}

@@ -357,8 +357,8 @@ NOTE_LIMIT = 60
 
 
 class NoteArgs(BaseModel):
-    kind: Literal["decision", "interface", "issue", "handoff"] = Field(
-        description="decision 设计/风格决定；interface 文件归属、函数/事件/数据约定；issue 踩过的坑或阻碍；handoff 给下游的交接")
+    kind: Literal["decision", "interface", "issue", "handoff", "rejected"] = Field(
+        description="decision 设计/风格决定；interface 文件归属、函数/事件/数据约定；issue 踩过的坑或阻碍；handoff 给下游的交接；rejected 被否定的方案及原因")
     text: str = Field(min_length=1, max_length=600, description="简洁、可执行的一条笔记，写清涉及的文件或数值")
 
 
@@ -386,7 +386,7 @@ async def read_notes(ctx: ToolContext, _: NoArgs):
 
 
 def format_notes(notes: list[dict], roles: dict) -> str:
-    labels = {"decision": "决定", "interface": "约定", "issue": "问题", "handoff": "交接"}
+    labels = {"decision": "决定", "interface": "约定", "issue": "问题", "handoff": "交接", "rejected": "否定方案"}
     return "\n".join(f"- [{labels.get(n['kind'], n['kind'])}] {roles[n['role']].name if n['role'] in roles else n['role']}"
                      f"（{n['task_id']}）：{n['text']}" for n in notes)
 

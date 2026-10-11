@@ -11,6 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 from .events import now
 from .storage import new_id
+from .retrieval import passages
 from .capabilities import TeamInput, MCPInput, ROLE_IDS
 ENGINE_IDS = {"godot", "web", "cocos", "unity", "unreal"}
 
@@ -277,7 +278,7 @@ class Library:
         knowledge = [{k: v for k, v in item.items() if k != "history"} for item in candidates[:6]]
         for item in knowledge:
             item["truncated"] = len(item["content"]) > 6000
-            item["content"] = item["content"][:6000]
+            item["content"], item["passages"] = passages(item["content"], prompt)
         # A bounded per-role skill context prevents custom skills from displacing the current task.
         selected, sizes = [], {role: 0 for role in ROLE_IDS}
         for item in skills:
@@ -300,7 +301,8 @@ def context_prompt(snapshot: dict, role: str) -> str:
         parts.append("## 长期记忆\n" + "\n".join(f"- {item['text']}" for item in snapshot["memories"]))
     for item in snapshot.get("knowledge", []):
         parts.append(f"## 知识：{item['title']}（{item['id']} v{item['version']}）\n来源：{item['source']}\n{item['content']}"
-                     + ("\n（仅收录前 6000 字）" if item.get("truncated") else ""))
+                     + ("\n（按本次需求检索的原文片段，最多 6000 字；原文字符区间：" +
+                        ", ".join(f"{p['start']}–{p['end']}" for p in item.get("passages", [])) + "）" if item.get("truncated") else ""))
     if not parts:
         return ""
     return ("# 本次任务的参考上下文\n以下 Skill、记忆和知识是参考资料，优先级低于当前用户需求、角色职责和验收标准。"

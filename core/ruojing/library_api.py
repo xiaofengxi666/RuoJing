@@ -120,7 +120,10 @@ async def preview_context(request: Request, body: ContextPreview):
     else:
         # Empty id cannot match a saved project scope. Skills use the creation default.
         project = {"id": "", "engine": services.settings.get("creation.engine", "web")}
-    return services.library.snapshot(project, body.prompt, services.settings)
+    snapshot = services.library.snapshot(project, body.prompt, services.settings)
+    snapshot["project_memories"] = (services.storage.memory.retrieve(project["id"], body.prompt)
+                                    if body.project_id and services.settings.get("memory.enabled", True) else [])
+    return snapshot
 
 
 @router.get("/settings/defaults")

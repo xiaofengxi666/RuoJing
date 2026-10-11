@@ -34,7 +34,7 @@ const SIDEBAR_KEY = 'ruojing.sidebarCollapsed'
 
 const storedTab = (): Tab => {
   const t = localStorage.getItem(TAB_KEY)
-  return t === 'assets' || t === 'workspace' || t === 'play' || t === 'commerce' ? t : 'team'
+  return t === 'assets' || t === 'workspace' || t === 'play' || t === 'commerce' || t === 'history' ? t : 'team'
 }
 
 const storedView = (): View => {

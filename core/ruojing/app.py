@@ -22,6 +22,7 @@ from .capability_api import router as capability_router
 from .model_api import router as model_router
 from .storage_api import router as storage_router
 from .commerce_api import router as commerce_router
+from .history_api import router as history_router
 from .providers import image as image_providers
 from .providers import model3d as model3d_providers
 from .runtime.team import Team
@@ -52,6 +53,7 @@ app.include_router(capability_router)
 app.include_router(model_router)
 app.include_router(storage_router)
 app.include_router(commerce_router)
+app.include_router(history_router)
 app.add_middleware(CreatorBoundary)
 
 
@@ -388,10 +390,18 @@ class BuildIn(BaseModel):
 @app.post("/api/projects/{pid}/build")
 async def build(request: Request, pid: str, body: BuildIn):
     _project(request, pid)
+    from .runtime.rollout import RecoveryRequired, RunLease
+    lease = None
     try:
+        lease = RunLease(services(request).storage.project_dir(pid) / "runtime" / "project")
         return await services(request).build(pid, body.action, body.target, str(request.base_url).rstrip("/"))
+    except RecoveryRequired as error:
+        raise HTTPException(409, "工程正在运行或恢复，请稍后再构建") from error
     except RuntimeError as error:
         return {"ok": False, "action": body.action, "log": str(error), "artifacts": [], "url": None}
+    finally:
+        if lease:
+            lease.close()
 
 
 class ConsoleIn(BaseModel):

@@ -21,7 +21,7 @@ export const RUN_STATUS_LABEL: Record<RunStatus, string> = {
   cancelled: '已取消',
 }
 
-export const NOTE_KIND_LABEL: Record<TeamNote['kind'], string> = { decision: '决定', interface: '约定', issue: '问题', handoff: '交接' }
+export const NOTE_KIND_LABEL: Record<TeamNote['kind'], string> = { decision: '决定', interface: '约定', issue: '问题', handoff: '交接', rejected: '否定方案' }
 
 export const byCreatedDesc = (a: Run, b: Run) => (a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0)
 

@@ -420,11 +420,12 @@ def test_team_notes_are_shared_with_other_experts(services):
     assert any(e["type"] == "team.note" for e in saved["events"])
 
 
-def test_expert_mode_has_no_team_notes(services):
+def test_expert_mode_can_record_notes_for_project_memory(services):
     svc = services(minimal_script)
     run = execute_run(svc, mode="expert", role="designer")
     assert run["status"] == "completed", run["error"]
-    assert all("post_note" not in r["tools"] for r in svc.model.requests)
+    assert all("post_note" in r["tools"] and "read_notes" in r["tools"] for r in svc.model.requests)
+    assert run["notes"] == []
 
 
 def test_producer_roster_is_generated_for_engine_and_team(services):

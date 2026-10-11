@@ -13,6 +13,7 @@ import type {
   FileNode,
   FileSnapshot,
   Project,
+  ProjectVersion, VersionDetail, ProjectMemory,
   Providers,
   Role,
   Run,
@@ -96,6 +97,11 @@ export async function downloadResource(path: string, filename: string) {
 }
 
 export const api = {
+  projectMemories: (pid: string) => request<{ enabled: boolean; items: ProjectMemory[] }>('GET', `/api/projects/${enc(pid)}/memories`),
+  toggleProjectMemory: (pid: string, mid: string, enabled: boolean) => request<ProjectMemory>('PATCH', `/api/projects/${enc(pid)}/memories/${enc(mid)}`, { enabled }),
+  versions: (pid: string) => request<{ versions: ProjectVersion[]; current_revision: string }>('GET', `/api/projects/${enc(pid)}/versions`),
+  version: (pid: string, vid: string) => request<VersionDetail>('GET', `/api/projects/${enc(pid)}/versions/${enc(vid)}`),
+  restoreVersion: (pid: string, vid: string, expected_revision: string) => request<{ version: ProjectVersion; backup_id: string }>('POST', `/api/projects/${enc(pid)}/versions/${enc(vid)}/restore`, { expected_revision }),
   health: () => request<{ ok: boolean; version: string }>('GET', '/api/health'),
   getSettings: () => request<Settings>('GET', '/api/settings'),
   defaultSettings: () => request<Settings>('GET', '/api/settings/defaults'),

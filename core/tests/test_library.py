@@ -247,7 +247,8 @@ def test_retrieval_bounds_and_relevance(tmp_path):
     snapshot = library.snapshot({'id': 'test', 'engine': 'web'}, '请实现碰撞', settings)
     assert len(snapshot['knowledge']) == 6 and snapshot['omitted_knowledge'] == 3
     assert snapshot['knowledge'][0]['id'] == target['id']
-    assert snapshot['knowledge'][0]['truncated'] and len(snapshot['knowledge'][0]['content']) == 6000
+    assert snapshot['knowledge'][0]['truncated'] and 0 < len(snapshot['knowledge'][0]['content']) <= 6000
+    assert snapshot['knowledge'][0]['passages']
     assert all('history' not in item for item in snapshot['knowledge'])
     json.dumps(snapshot, ensure_ascii=False)
 
@@ -348,6 +349,7 @@ def test_context_preview_matches_execution_rules_without_starting_a_run(tmp_path
         assert [item['id'] for item in preview['memories']] == ['active']
         assert all(item['id'] not in {'web-game', 'godot-game'} for item in preview['skills'])
         expected = http.app.state.services.library.snapshot(project, '制作像素游戏', http.app.state.services.settings)
+        expected['project_memories'] = http.app.state.services.storage.memory.retrieve(project['id'], '制作像素游戏')
         assert {key: value for key, value in preview.items() if key != 'captured_at'} == {
             key: value for key, value in expected.items() if key != 'captured_at'}
         assert not http.app.state.team.runs and 'private-test-key' not in response.text

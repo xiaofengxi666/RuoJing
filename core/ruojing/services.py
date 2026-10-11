@@ -39,6 +39,16 @@ class Services:
     base_url: str = "http://127.0.0.1:8765"  # where headless browsers reach this server
 
     def __post_init__(self):
+        from .runtime.rollout import RecoveryRequired, RunLease
+        for project in self.storage.list_projects():
+            try:
+                lease = RunLease(self.storage.project_dir(project["id"]) / "runtime" / "project")
+            except RecoveryRequired:
+                continue
+            try:
+                self.storage.history.recover_restore(project["id"])
+            finally:
+                lease.close()
         self.preview = PreviewServer(self.storage)
         self.library = Library(self.settings.path.parent)
         self.reload()

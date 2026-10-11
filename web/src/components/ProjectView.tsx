@@ -10,6 +10,7 @@ import {
   Download,
   PenLine,
   Gamepad2,
+  History,
   LoaderCircle,
   Play,
   Sparkles,
@@ -30,12 +31,14 @@ import WorkspacePanel from './WorkspacePanel'
 import PlayPanel from './PlayPanel'
 import ProjectDetailsDialog from './ProjectDetailsDialog'
 import CommercePanel from './CommercePanel'
+import HistoryPanel from './HistoryPanel'
 
 const TABS: { id: Tab; label: string; icon: typeof Users }[] = [
   { id: 'team', label: '专家团', icon: Users },
   { id: 'assets', label: '资产库', icon: Boxes },
   { id: 'workspace', label: '工程', icon: Code2 },
   { id: 'play', label: '试玩', icon: Gamepad2 },
+  { id: 'history', label: '版本历史', icon: History },
   { id: 'commerce', label: '商业化', icon: Store },
 ]
 
@@ -304,6 +307,7 @@ export default function ProjectView({ project, tab, onTab, onProjectUpdated, onE
         {tab === 'workspace' && <WorkspacePanel project={project} subscribe={subscribe} onBuilt={refreshProject} />}
         {tab === 'play' && <PlayPanel project={project} onRefresh={refreshProject} onOpenTab={onTab} />}
         {tab === 'commerce' && <CommercePanel key={project.id} project={project} active={active} />}
+        {tab === 'history' && <HistoryPanel key={project.id} project={project} subscribe={subscribe} onRestored={refreshProject} />}
       </div>
     </div>
   )

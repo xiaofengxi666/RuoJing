@@ -95,6 +95,10 @@ class Storage:
         self.root = root / "projects"
         self.root.mkdir(parents=True, exist_ok=True)
         self._lock = threading.RLock()
+        from .history import ProjectHistory
+        self.history = ProjectHistory(self)
+        from .project_memory import ProjectMemory
+        self.memory = ProjectMemory(self)
 
     # ---- projects -------------------------------------------------------------------------------
     def project_dir(self, pid: str) -> Path:

@@ -11,6 +11,7 @@ from ..llm import LLMError
 from ..library import context_prompt
 from ..capabilities import engineer_for
 from ..quality import quality_prompt, quality_snapshot
+from ..project_memory import memory_prompt
 from ..storage import new_id, safe_join
 from ..tools.builtin import format_notes
 from .agent import Agent
@@ -268,10 +269,25 @@ class Team:
     # ---- execution ------------------------------------------------------------------------------
     async def _execute(self, run: dict) -> None:
         pid = run["project_id"]
+        project_lock = self._project_locks.setdefault(pid, asyncio.Lock())
+        acquired = False
+        project_lease = None
         try:
             # Runs share one game directory; only tasks within the same run may overlap.
-            async with self._project_locks.setdefault(pid, asyncio.Lock()):
-                await self._execute_project(run)
+            await project_lock.acquire()
+            acquired = True
+            project_lease = RunLease(self.services.storage.project_dir(pid) / "runtime" / "project")
+            self.services.storage.history.recover_restore(pid)
+            if not run.get("base_version_id"):
+                base = self.services.storage.history.capture(pid, kind="run_start", label="运行前：" + run["prompt"][:100])
+                run["base_version_id"] = base["id"]
+                self._save(run)
+            if "project_memories" not in run.get("context", {}):
+                run.setdefault("context", {})["project_memories"] = (
+                    self.services.storage.memory.retrieve(pid, run["prompt"])
+                    if self.services.settings.get("memory.enabled", True) else [])
+                self._save(run)
+            await self._execute_project(run)
         except asyncio.CancelledError:
             if self._stopping:
                 run["error"] = "核心服务已停止，重新启动后从检查点恢复。"
@@ -296,12 +312,37 @@ class Team:
         finally:
             try:
                 run["finished_at"] = None if run["status"] == "interrupted" else now()
+                if project_lease and run["status"] != "interrupted":
+                    self._record_version(run)
+                    try:
+                        if self.services.settings.get("memory.enabled", True):
+                            self.services.storage.memory.collect(run)
+                            self.services.bus.publish("project.memory", pid, {})
+                    except (OSError, ValueError, KeyError) as error:
+                        run["memory_error"] = str(error)
+                        self._emit(run, "log", {"level": "error", "message": "项目记忆保存失败：" + str(error)})
                 self._save(run)
             finally:
+                if project_lease:
+                    project_lease.close()
+                if acquired:
+                    project_lock.release()
                 self.active.pop(run["id"], None)
                 if lease := self._leases.pop(run["id"], None):
                     lease.close()
             self.services.refresh_preview(pid)
+
+    def _record_version(self, run):
+        try:
+            # Save a stable identity first so restarting cannot duplicate this version.
+            run.setdefault("version_id", new_id("ver"))
+            self._save(run)
+            version = self.services.storage.history.capture(run["project_id"], kind="run_end", label=run["prompt"],
+                run=run, parent_id=run.get("base_version_id"), identity=run["version_id"])
+            self.services.bus.publish("project.version", run["project_id"], self.services.storage.history.public(version))
+        except (OSError, ValueError, KeyError) as error:
+            run["history_error"] = str(error)
+            self._emit(run, "log", {"level": "error", "message": "工程版本保存失败：" + str(error)})
 
     async def _execute_project(self, run: dict) -> None:
         pid = run["project_id"]
@@ -765,6 +806,7 @@ class Team:
             if production := run.get("production"):
                 parts.append(quality_prompt(production))
             parts.append(context_prompt(run.get("context", {}), role.id))
+            parts.append(memory_prompt(run.get("context", {}).get("project_memories", [])))
             if profile := run.get("context", {}).get("team"):
                 parts.append(f"# 自定义专家团：{profile['name']}\n{profile['description']}\n"
                              f"协作要求：{profile['instructions']}\n"
@@ -838,7 +880,7 @@ class Team:
             ctx.state["production"] = production
         if profile := run.get("context", {}).get("team"):
             ctx.state["allowed_roles"] = [member["role"] for member in profile["members"]]
-        if run["mode"] == "team" and task_id is not None:
+        if task_id is not None:
             # 共享同一个列表对象：并行任务写入的笔记彼此立即可见。
             ctx.state["team_notes"] = run.setdefault("notes", [])
         return ctx
