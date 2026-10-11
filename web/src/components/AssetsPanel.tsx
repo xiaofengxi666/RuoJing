@@ -1,6 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import { Box, ExternalLink, File, ImageIcon, LoaderCircle, Music, RefreshCw, Sparkles } from 'lucide-react'
-import { api, coreUrl, errMsg, fmtTime } from '../api'
+import { api, downloadResource, errMsg, fmtTime } from '../api'
+import { ResourceImage, ResourceLink } from './Resource'
 import { useEvents, type Subscribe } from '../events'
 import { useMeta } from '../meta'
 import type { Asset, AssetKind, Project } from '../types'
@@ -66,6 +67,7 @@ export default function AssetsPanel({ project, subscribe }: Props) {
   const addAsset = (a: Asset) => setAssets((as) => [a, ...as.filter((x) => x.id !== a.id)])
 
   useEvents(subscribe, (ev) => {
+    if (ev.type === 'connection.restored') load()
     if (ev.type === 'asset.created' && ev.data.asset) addAsset(ev.data.asset as Asset)
   })
 
@@ -78,7 +80,7 @@ export default function AssetsPanel({ project, subscribe }: Props) {
 
   const open = (a: Asset) => {
     if (a.kind === 'image' || a.kind === 'model') setViewing(a)
-    else window.open(coreUrl(a.url), '_blank')
+    else void downloadResource(a.url, a.name).catch(e => setError(errMsg(e)))
   }
 
   return (
@@ -119,7 +121,7 @@ export default function AssetsPanel({ project, subscribe }: Props) {
               return (
                 <button key={a.id} className="asset-card" onClick={() => open(a)} title={a.prompt || a.name}>
                   <div className="asset-thumb">
-                    {thumb ? <img src={coreUrl(thumb)} alt={a.name} loading="lazy" /> : <Icon size={30} strokeWidth={1.3} />}
+                    {thumb ? <ResourceImage src={thumb} alt={a.name} loading="lazy" /> : <Icon size={30} strokeWidth={1.3} />}
                     <span>
                       <Icon size={11} /> {KIND_LABEL[a.kind] ?? a.kind}
                     </span>
@@ -170,18 +172,18 @@ export default function AssetsPanel({ project, subscribe }: Props) {
           }
           onClose={() => setViewing(null)}
           footer={
-            <a className="secondary" href={coreUrl(viewing.url)} target="_blank" rel="noreferrer">
+            <ResourceLink className="secondary" href={viewing.url} target="_blank" rel="noreferrer">
               <ExternalLink size={14} /> 打开原文件
-            </a>
+            </ResourceLink>
           }
         >
           {viewing.kind === 'model' ? (
             <Suspense fallback={<div className="model-viewer" />}>
-              <ModelViewer url={coreUrl(viewing.url)} />
+              <ModelViewer url={viewing.url} />
             </Suspense>
           ) : (
             <div className="image-viewer">
-              <img src={coreUrl(viewing.url)} alt={viewing.name} />
+              <ResourceImage src={viewing.url} alt={viewing.name} />
             </div>
           )}
           {viewing.prompt && <div className="note asset-prompt">{viewing.prompt}</div>}
@@ -347,7 +349,7 @@ function ModelGenForm({
                 </option>
               ))}
             </select>
-            {selectedImage && <img className="ref-thumb" src={coreUrl(selectedImage.preview_url || selectedImage.url)} alt="" />}
+            {selectedImage && <ResourceImage className="ref-thumb" src={selectedImage.preview_url || selectedImage.url} alt="" />}
             {images.length === 0 && <small className="field-hint">资产库中还没有图片，可先生成一张。</small>}
           </label>
         )}

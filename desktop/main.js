@@ -6,6 +6,8 @@ const { spawn, spawnSync } = require('child_process')
 const path = require('path')
 const net = require('net')
 const fs = require('fs')
+const { randomBytes } = require('crypto')
+const connectionPolicy = require('./connection-policy')
 
 const IS_WIN = process.platform === 'win32'
 const DEV_URL = process.env.RUOJING_DEV_URL || ''
@@ -18,6 +20,7 @@ let mainWindow = null
 let coreProc = null
 let coreBase = ''
 let coreUrlForRenderer = ''
+let authToken = ''
 const coreLog = []
 
 if (!app.requestSingleInstanceLock()) {
@@ -92,6 +95,8 @@ function startCore(port) {
       ...process.env,
       RUOJING_WEB_DIST: webDistDir(),
       RUOJING_HOME: app.getPath('userData'),
+      RUOJING_AUTH_TOKEN: authToken,
+      RUOJING_CREATOR_ORIGINS: [coreBase, DEV_URL].filter(Boolean).join(','),
       PYTHONUNBUFFERED: '1',
       PYTHONIOENCODING: 'utf-8',
       PYTHONUTF8: '1',
@@ -157,13 +162,7 @@ font-family:'Microsoft YaHei UI','PingFang SC',sans-serif"><div style="font-size
 letter-spacing:.1em;color:#c9d4ff">若境</div><div style="margin-top:12px;font-size:13px">正在启动核心服务…</div></body>`
 
 function isAppUrl(url) {
-  try {
-    const u = new URL(url)
-    const allowed = [coreBase, DEV_URL].filter(Boolean).map((b) => new URL(b).origin)
-    return allowed.includes(u.origin)
-  } catch {
-    return false
-  }
+  return connectionPolicy.isAppUrl(url, [coreBase, DEV_URL])
 }
 
 function createWindow() {
@@ -197,6 +196,12 @@ function createWindow() {
     e.preventDefault()
     if (/^https?:/i.test(url)) shell.openExternal(url)
   })
+  mainWindow.webContents.on('will-redirect', (event, url, _inPlace, isMainFrame) => {
+    if (isMainFrame && !isAppUrl(url)) event.preventDefault()
+  })
+  mainWindow.webContents.session.setPermissionRequestHandler((_contents, permission, callback) => {
+    callback(permission === 'pointerLock')
+  })
   // DevTools: F12 / Ctrl+Shift+I.
   mainWindow.webContents.on('before-input-event', (_e, input) => {
     if (input.type !== 'keyDown') return
@@ -210,11 +215,13 @@ function createWindow() {
 
 // ---------- IPC ----------
 
-ipcMain.on('ruojing:get-core-url', (e) => {
-  e.returnValue = coreUrlForRenderer
+ipcMain.on('ruojing:get-connection', (e) => {
+  e.returnValue = connectionPolicy.trustedSender(e, mainWindow, [coreBase, DEV_URL])
+    ? { coreUrl: coreUrlForRenderer, authToken } : {}
 })
 
-ipcMain.handle('ruojing:open-path', async (_e, p) => {
+ipcMain.handle('ruojing:open-path', async (event, p) => {
+  if (!connectionPolicy.trustedSender(event, mainWindow, [coreBase, DEV_URL])) throw new Error('不允许的调用来源')
   if (typeof p !== 'string' || !p) return 'invalid path'
   return shell.openPath(path.resolve(p))
 })
@@ -226,12 +233,15 @@ async function main() {
   createWindow()
 
   try {
+    if (DEV_URL) connectionPolicy.localUrl(DEV_URL)
     if (EXTERNAL_CORE) {
-      coreBase = EXTERNAL_CORE
+      coreBase = connectionPolicy.localUrl(EXTERNAL_CORE)
+      authToken = process.env.RUOJING_AUTH_TOKEN || ''
     } else {
       // In dev the Vite proxy targets 8765 by default, so prefer it there.
       const port = Number(process.env.RUOJING_PORT) || (DEV_URL ? 8765 : await findFreePort())
       coreBase = `http://127.0.0.1:${port}`
+      authToken = randomBytes(32).toString('base64url')
       startCore(port)
     }
     await waitForHealth(coreBase)
@@ -243,8 +253,8 @@ async function main() {
     return
   }
 
-  // When served through the Vite dev server, API calls go through its proxy (relative URLs).
-  coreUrlForRenderer = DEV_URL ? '' : coreBase
+  // Use the actual backend port even with Vite or an externally managed core.
+  coreUrlForRenderer = coreBase
   if (mainWindow) mainWindow.loadURL(DEV_URL || `${coreBase}/`)
 }
 

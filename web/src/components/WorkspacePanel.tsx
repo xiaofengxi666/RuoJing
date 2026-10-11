@@ -16,9 +16,11 @@ import {
   X,
   XCircle,
 } from 'lucide-react'
-import { api, coreUrl, errMsg } from '../api'
+import { api, errMsg } from '../api'
+import { ResourceLink } from './Resource'
 import { useEvents, type Subscribe } from '../events'
 import { TERMINAL_TASK_STATUSES, type BuildAction, type BuildResult, type FileNode, type Project } from '../types'
+import FileEditor from './FileEditor'
 
 type Props = { project: Project; subscribe: Subscribe; onBuilt: () => void }
 
@@ -41,8 +43,6 @@ export default function WorkspacePanel({ project, subscribe, onBuilt }: Props) {
   const [loadingTree, setLoadingTree] = useState(false)
   const [openDirs, setOpenDirs] = useState<Set<string>>(new Set())
   const [selected, setSelected] = useState<string | null>(null)
-  const [content, setContent] = useState<string | null>(null)
-  const [fileError, setFileError] = useState<string | null>(null)
 
   const [building, setBuilding] = useState<BuildAction | null>(null)
   const [result, setResult] = useState<BuildResult | null>(null)
@@ -66,20 +66,9 @@ export default function WorkspacePanel({ project, subscribe, onBuilt }: Props) {
 
   // Agents write files during runs; refresh when a task or run finishes.
   useEvents(subscribe, (ev) => {
+    if (ev.type === 'connection.restored' || ev.type === 'file.updated') loadTree()
     if ((ev.type === 'task.status' || ev.type === 'run.status') && TERMINAL_TASK_STATUSES.includes(ev.data.status)) loadTree()
   })
-
-  const openFile = async (path: string) => {
-    setSelected(path)
-    setContent(null)
-    setFileError(null)
-    try {
-      const r = await api.file(project.id, path)
-      setContent(r.content)
-    } catch (e) {
-      setFileError(errMsg(e))
-    }
-  }
 
   const toggleDir = (path: string) =>
     setOpenDirs((s) => {
@@ -127,7 +116,7 @@ export default function WorkspacePanel({ project, subscribe, onBuilt }: Props) {
             key={n.path}
             className={'tree-row' + (selected === n.path ? ' active' : '')}
             style={pad}
-            onClick={() => openFile(n.path)}
+            onClick={() => setSelected(n.path)}
             title={`${n.path} ${fmtSize(n.size)}`}
           >
             <span style={{ width: 13 }} />
@@ -137,8 +126,6 @@ export default function WorkspacePanel({ project, subscribe, onBuilt }: Props) {
         )
       })
 
-  const lines = content?.split('\n') ?? []
-  const openPath = window.ruojing?.openPath
 
   return (
     <div className="workspace-panel">
@@ -163,9 +150,9 @@ export default function WorkspacePanel({ project, subscribe, onBuilt }: Props) {
               {result ? `${BUILD_ACTIONS.find((a) => a.id === result.action)?.label ?? result.action}${result.ok ? '成功' : '失败'}` : '构建请求失败'}
             </span>
             {result?.url && (
-              <a className="secondary small" href={coreUrl(result.url)} target="_blank" rel="noreferrer">
+              <ResourceLink className="secondary small" href={result.url} target="_blank" rel="noreferrer">
                 <ExternalLink size={12} /> 打开
-              </a>
+              </ResourceLink>
             )}
             <span className="grow" />
             <button className="icon-button" aria-label="关闭构建结果" onClick={() => (setResult(null), setBuildError(null))}>
@@ -178,11 +165,7 @@ export default function WorkspacePanel({ project, subscribe, onBuilt }: Props) {
               {result.artifacts.map((a) => (
                 <li key={a}>
                   {a}
-                  {openPath && (
-                    <button className="text-button" onClick={() => openPath(a)}>
-                      打开
-                    </button>
-                  )}
+                  <ResourceLink className="text-button" download href={`/api/projects/${encodeURIComponent(project.id)}/artifact?path=${encodeURIComponent(a)}`}>下载产物</ResourceLink>
                 </li>
               ))}
             </ul>
@@ -207,39 +190,14 @@ export default function WorkspacePanel({ project, subscribe, onBuilt }: Props) {
         </div>
         <div className="code-viewer">
           {selected ? (
-            <>
-              <div className="panel-head">
-                <FileText size={14} />
-                <span className="ellipsis">{selected}</span>
-                <span className="grow" />
-                <small>只读 · {lines.length} 行</small>
-              </div>
-              {fileError ? (
-                <p className="job-error pad">{fileError}</p>
-              ) : content === null ? (
-                <p className="side-empty">加载中…</p>
-              ) : (
-                <div className="code-scroll">
-                  <table className="code-table">
-                    <tbody>
-                      {lines.map((l, i) => (
-                        <tr key={i}>
-                          <td className="ln">{i + 1}</td>
-                          <td className="lc">{l || ' '}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </>
+            <FileEditor key={selected} projectId={project.id} path={selected} onSaved={() => { loadTree(); onBuilt() }}/>
           ) : (
             <div className="panel-empty">
               <Code2 size={30} />
               <p>
                 从左侧选择文件
                 <br />
-                查看专家团写下的代码
+                查看与编辑专家团写下的代码
               </p>
             </div>
           )}

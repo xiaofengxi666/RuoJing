@@ -4,13 +4,42 @@ import type { Settings } from '../src/types.ts'
 import { changedSettings, makeSettingsBackup, readSettingsBackup } from '../src/components/settings/settings-transfer.ts'
 
 const fixture = (): Settings => ({
-  llm: { base_url: 'https://example.com/v1', api_key: 'saved-test-key', model: 'test-model', vision_model: 'vision', temperature: 0.4, max_tokens: 8192 },
+  llm: { base_url: 'https://example.com/v1', api_key: 'saved-test-key', model: 'test-model', vision_model: 'vision', temperature: 0.4, max_tokens: 8192, max_retries: 3, role_models: { producer: '', engineer: '', qa: '', summary: '' } },
   image: { default: 'openai', openai: { base_url: 'https://example.com/v1', api_key: 'image-key', model: 'image' }, dashscope: { base_url: 'https://example.com', api_key: 'dash-key', model: 'test' }, comfyui: { base_url: 'http://localhost:8188', checkpoint: 'test', workflow_path: '' } },
   model3d: { default: 'parametric', tripo: { api_key: 'tripo-key' }, meshy: { api_key: 'meshy-key' }, hunyuan3d_local: { base_url: 'http://localhost:8081' } },
   engines: { godot_path: '', blender_path: '', cocos_creator_path: '', unity_path: '', unreal_path: '', browser_path: '', node_path: '', godot_source: '', cocos_source: '' },
-  creation: { engine: 'web', dimension: '2d', mode: 'team' }, appearance: { theme: 'light', reduce_motion: false },
-  agent: { max_steps: 24, max_fix_rounds: 2 }, concurrency: { tasks: 4, llm: 4, image: 2, model3d: 2, blender: 1, engine: 1 },
+  creation: { engine: 'web', dimension: '2d', mode: 'team', quality: 'high' }, appearance: { theme: 'light', reduce_motion: false },
+  agent: { max_steps: 24, max_fix_rounds: 2, max_replans: 1, context_budget: 160000, max_parallel_tools: 4, llm_compaction: true, max_context_retries: 3 }, concurrency: { tasks: 4, llm: 4, image: 2, model3d: 2, blender: 1, engine: 1 },
   memory: { enabled: true, items: [{ id: 'sample', text: '中文界面', enabled: true }] },
+})
+
+test('runtime recovery settings import with bounds and old backups retain new defaults', () => {
+  const current = fixture()
+  const old = readSettingsBackup(JSON.stringify({ agent: { max_steps: 12, max_fix_rounds: 1 } }), current).next
+  assert.equal(old.agent.context_budget, 160000)
+  assert.equal(old.agent.max_parallel_tools, 4)
+  assert.equal(old.agent.llm_compaction, true)
+  assert.equal(old.agent.max_context_retries, 3)
+  const next = readSettingsBackup(JSON.stringify({ agent: { context_budget: 48000, max_parallel_tools: 2 }, llm: { max_retries: 0 } }), current).next
+  assert.equal(next.agent.context_budget, 48000)
+  assert.equal(next.llm.max_retries, 0)
+  const recovery = readSettingsBackup(JSON.stringify({ agent: { llm_compaction: false, max_context_retries: 0 } }), current).next
+  assert.equal(recovery.agent.llm_compaction, false)
+  assert.equal(recovery.agent.max_context_retries, 0)
+  for (const patch of [{ agent: { context_budget: 15999 } }, { agent: { max_parallel_tools: 17 } }, { llm: { max_retries: 9 } }, { agent: { max_context_retries: 6 } }, { agent: { max_context_retries: -1 } }, { agent: { llm_compaction: 'yes' } }]) {
+    assert.throws(() => readSettingsBackup(JSON.stringify(patch), current))
+  }
+})
+
+test('role model settings round trip and old backups preserve route defaults', () => {
+  const current = fixture()
+  const old = readSettingsBackup(JSON.stringify({ llm: { model: 'legacy' } }), current).next
+  assert.deepEqual(old.llm.role_models, current.llm.role_models)
+  const next = readSettingsBackup(JSON.stringify({ llm: { role_models: { qa: 'small', summary: 'compact' } } }), current).next
+  assert.deepEqual(changedSettings(current, next), { llm: { role_models: { qa: 'small', summary: 'compact' } } })
+  assert.deepEqual(readSettingsBackup(JSON.stringify(makeSettingsBackup(next)), current).next, next)
+  assert.throws(() => readSettingsBackup(JSON.stringify({ llm: { role_models: { qa: 1 } } }), current))
+  assert.throws(() => readSettingsBackup(JSON.stringify({ llm: { role_models: { unknown: 'x' } } }), current))
 })
 
 test('backup omits every service credential and a round trip preserves settings', () => {
@@ -59,7 +88,7 @@ test('a changed memory list is sent intact and a changed endpoint includes its c
 test('invalid preferences, injection keys and unsupported versions are rejected', () => {
   for (const input of [
     '{"__proto__":{"polluted":true}}', '{"constructor":{}}', '{"llm":{"max_tokens":1}}',
-    '{"creation":{"engine":"unknown"}}', '{"appearance":{"reduce_motion":"yes"}}',
+    '{"creation":{"engine":"unknown"}}', '{"creation":{"quality":"ultra"}}', '{"appearance":{"reduce_motion":"yes"}}',
     '{"llm":{"base_url":"javascript:alert(1)"}}', '{"concurrency":{"llm":1.5}}',
     '{"format":"ruojing-settings","version":2,"settings":{}}',
   ]) assert.throws(() => readSettingsBackup(input, fixture()))
@@ -74,4 +103,14 @@ test('invalid or duplicated memories cannot replace a valid saved list', () => {
     Array.from({ length: 51 }, (_, i) => ({ id: String(i), text: String(i), enabled: true })),
   ]) assert.throws(() => readSettingsBackup(JSON.stringify({ memory: { items } }), current))
   assert.equal(current.memory.items[0].text, '中文界面')
+})
+
+test('older settings backups keep the default quality and valid quality choices round trip', () => {
+  const current = fixture()
+  assert.equal(readSettingsBackup('{"creation":{"engine":"web"}}', current).next.creation.quality, 'high')
+  for (const quality of ['high', 'medium', 'low']) {
+    const { next } = readSettingsBackup(JSON.stringify({ creation: { quality } }), current)
+    assert.equal(next.creation.quality, quality)
+    assert.deepEqual(readSettingsBackup(JSON.stringify(makeSettingsBackup(next)), current).next, next)
+  }
 })

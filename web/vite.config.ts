@@ -9,10 +9,10 @@ export default defineConfig({
   server: {
     port: 5173,
     strictPort: true,
+    headers: { 'Content-Security-Policy': "frame-ancestors 'none'; object-src 'none'; base-uri 'self'" },
     proxy: {
       '/api': { target: CORE, changeOrigin: true, ws: true },
       '/files': { target: CORE, changeOrigin: true },
-      '/play': { target: CORE, changeOrigin: true },
     },
   },
   build: {

@@ -1,8 +1,17 @@
 import { useState } from 'react'
-import { AlertCircle, ArrowUpRight, FolderOpen, LoaderCircle, Plus, RefreshCw, Search, Sparkles, X } from 'lucide-react'
+import { AlertCircle, ArrowUpRight, Clock3, FolderOpen, LoaderCircle, Play, Plus, RefreshCw, Search, Sparkles, X } from 'lucide-react'
 import type { Project } from '../types'
 import { engineIcon, fmtRelative, projectKind } from '../ui'
 import './projects.css'
+
+const COVER_TONES = 5
+
+/** 按项目 id 稳定地选择封面色调，同一项目每次显示一致 */
+const coverTone = (id: string): number => {
+  let hash = 0
+  for (const ch of id) hash = (hash * 31 + ch.charCodeAt(0)) | 0
+  return Math.abs(hash) % COVER_TONES
+}
 
 type Props = {
   projects: Project[]
@@ -70,16 +79,18 @@ export default function ProjectsPage({ projects, loaded, loadError, onOpen, onNe
             const Icon = engineIcon(project.engine)
             return (
               <button className="project-card" key={project.id} onClick={() => onOpen(project.id)} aria-label={`打开项目：${project.name}`}>
-                <div className="project-card-top">
-                  <span className="project-card-icon"><Icon size={23} strokeWidth={1.5} /></span>
-                  <span className="project-card-kind">{projectKind(project)}</span>
-                  {project.preview_url && <span className="project-card-preview">可试玩</span>}
+                <div className={`project-card-cover cover-${coverTone(project.id)}`}>
+                  <span className="project-card-icon"><Icon size={26} strokeWidth={1.5} /></span>
+                  {project.preview_url && <span className="project-card-preview"><Play size={11} fill="currentColor" />可试玩</span>}
                 </div>
-                <h2>{project.name}</h2>
-                <p>{project.description || '还没有项目描述，打开项目开始制作。'}</p>
-                <div className="project-card-footer">
-                  <span>更新于 {fmtRelative(project.updated_at)}</span>
-                  <span>打开项目<ArrowUpRight size={14} /></span>
+                <div className="project-card-body">
+                  <span className="project-card-kind">{projectKind(project)}</span>
+                  <h2>{project.name}</h2>
+                  <p>{project.description || '还没有项目描述，打开项目开始制作。'}</p>
+                  <div className="project-card-footer">
+                    <span><Clock3 size={13} />{fmtRelative(project.updated_at)}</span>
+                    <span className="project-card-open">打开<ArrowUpRight size={14} /></span>
+                  </div>
                 </div>
               </button>
             )

@@ -1,17 +1,23 @@
+import { accessHeaders, accessExpired } from './access.ts'
 import type {
+  CommerceProduct,
+  CommerceState,
   Asset,
   BuildAction,
   BuildResult,
   CommunityPost,
   Comment,
   Dimension,
+  GameQuality,
   Engine,
   FileNode,
+  FileSnapshot,
   Project,
   Providers,
   Role,
   Run,
   RunMode,
+  CallResolution,
   RuoEvent,
   Settings,
   SettingsPatch,
@@ -41,10 +47,11 @@ export class ApiError extends Error {
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
   const res = await fetch(API_BASE + path, {
     method,
-    headers: body !== undefined ? { 'Content-Type': 'application/json' } : undefined,
+    headers: { ...accessHeaders(), ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}) },
     body: body !== undefined ? JSON.stringify(body) : undefined,
   })
   if (!res.ok) {
+    if (res.status === 401) accessExpired()
     let msg = `${res.status} ${res.statusText}`
     try {
       const j = await res.json()
@@ -66,6 +73,27 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
 }
 
 const enc = encodeURIComponent
+
+/** Grant only this resource, never place the creator's bearer token in a URL. */
+export async function resourceUrl(path: string): Promise<{ url: string; expires_in: number }> {
+  const base = API_BASE || window.location.origin
+  const resolved = new URL(path, base)
+  if (resolved.origin !== new URL(base).origin || !/^\/(files|play|api)\//.test(resolved.pathname)) {
+    if (!['http:', 'https:', 'blob:'].includes(resolved.protocol)) throw new Error('不支持的资源地址')
+    return { url: resolved.href, expires_in: 3600 }
+  }
+  return request('POST', '/api/access/url', { path: resolved.pathname + resolved.search })
+}
+
+export async function downloadResource(path: string, filename: string) {
+  const grant = await resourceUrl(path)
+  const response = await fetch(grant.url)
+  if (!response.ok) throw new Error('文件下载失败')
+  const url = URL.createObjectURL(await response.blob())
+  const link = document.createElement('a')
+  link.href = url; link.download = filename; link.click()
+  window.setTimeout(() => URL.revokeObjectURL(url), 60000)
+}
 
 export const api = {
   health: () => request<{ ok: boolean; version: string }>('GET', '/api/health'),
@@ -107,14 +135,40 @@ export const api = {
   providers: () => request<Providers>('GET', '/api/providers'),
 
   projects: () => request<Project[]>('GET', '/api/projects'),
-  createProject: (body: { name: string; engine: string; dimension: Dimension; description?: string }) =>
+  createProject: (body: { name: string; engine: string; dimension: Dimension; description?: string; quality?: GameQuality }) =>
     request<Project>('POST', '/api/projects', body),
   project: (pid: string) => request<Project>('GET', `/api/projects/${enc(pid)}`),
+  preview: (pid: string) => request<{ url: string }>('GET', `/api/projects/${enc(pid)}/preview`),
+  previewConsole: (pid: string, body: { level: string; message: string; source: string; line: number }) =>
+    request('POST', `/api/projects/${enc(pid)}/console`, body),
+  commerce: (pid: string) => request<CommerceState>('GET', `/api/projects/${enc(pid)}/commerce`),
+  saveCommerce: (pid: string, product: Omit<CommerceProduct, 'id'>) =>
+    request<CommerceState>('PUT', `/api/projects/${enc(pid)}/commerce`, product),
+  downloadStorefront: async (pid: string): Promise<Blob> => {
+    const response = await fetch(coreUrl(`/api/projects/${enc(pid)}/commerce/download`), { headers: accessHeaders(), signal: AbortSignal.timeout(120000) })
+    if (!response.ok) {
+      const body = await response.json().catch(() => null)
+      throw new ApiError(response.status, body?.detail || '商店导出失败，请稍后重试')
+    }
+    return response.blob()
+  },
+  editProject: (pid: string, body: Pick<Project, 'name' | 'description'>) =>
+    request<Project>('PATCH', `/api/projects/${enc(pid)}`, body),
+  downloadProject: async (pid: string): Promise<Blob> => {
+    const response = await fetch(coreUrl(`/api/projects/${enc(pid)}/download`), { headers: accessHeaders(), signal: AbortSignal.timeout(120000) })
+    if (!response.ok) {
+      const body = await response.json().catch(() => null)
+      throw new ApiError(response.status, body?.detail || '下载失败，请稍后重试')
+    }
+    return response.blob()
+  },
   deleteProject: (pid: string) => request<void>('DELETE', `/api/projects/${enc(pid)}`),
   assets: (pid: string) => request<Asset[]>('GET', `/api/projects/${enc(pid)}/assets`),
   files: (pid: string) => request<FileNode[]>('GET', `/api/projects/${enc(pid)}/files`),
   file: (pid: string, path: string) =>
-    request<{ path: string; content: string }>('GET', `/api/projects/${enc(pid)}/file?path=${enc(path)}`),
+    request<FileSnapshot>('GET', `/api/projects/${enc(pid)}/file?path=${enc(path)}`),
+  saveFile: (pid: string, path: string, content: string, revision: string) =>
+    request<FileSnapshot>('PUT', `/api/projects/${enc(pid)}/file?path=${enc(path)}`, { content, expected_revision: revision }),
   generateImage: (pid: string, body: { prompt: string; purpose?: string; size?: string; provider?: string }) =>
     request<Asset>('POST', `/api/projects/${enc(pid)}/images`, body),
   generateModel: (
@@ -124,11 +178,13 @@ export const api = {
   build: (pid: string, action: BuildAction, target?: string) =>
     request<BuildResult>('POST', `/api/projects/${enc(pid)}/build`, { action, target }),
 
-  createRun: (pid: string, body: { prompt: string; mode: RunMode; role?: string; skill_ids?: string[]; team_id?: string }) =>
+  createRun: (pid: string, body: { prompt: string; mode: RunMode; role?: string; skill_ids?: string[]; team_id?: string; quality?: GameQuality }) =>
     request<Run>('POST', `/api/projects/${enc(pid)}/runs`, body),
   runs: (pid: string) => request<Run[]>('GET', `/api/projects/${enc(pid)}/runs`),
   run: (rid: string) => request<Run>('GET', `/api/runs/${enc(rid)}`),
   cancelRun: (rid: string) => request<unknown>('POST', `/api/runs/${enc(rid)}/cancel`),
+  steerRun: (rid: string, text: string, request_id: string) => request<unknown>('POST', `/api/runs/${enc(rid)}/steering`, { text, request_id }),
+  resumeRun: (rid: string, resolutions: CallResolution[] = []) => request<Run>('POST', `/api/runs/${enc(rid)}/resume`, { resolutions }),
 
   // Storage APIs
   getStorage: () => request<StorageInfo>('GET', '/api/storage'),
@@ -177,6 +233,7 @@ export class EventSocket {
   private retry = 0
   private pingTimer: number | undefined
   private reconnectTimer: number | undefined
+  private awaitingPong = false
   private projectId?: string
   private onEvent: Listener
   private onStatus?: (connected: boolean) => void
@@ -188,32 +245,43 @@ export class EventSocket {
     this.connect()
   }
 
-  private connect() {
+  private async connect() {
     if (this.closed) return
     let ws: WebSocket
     try {
-      ws = new WebSocket(wsUrl(this.projectId))
+      const ticket = await resourceUrl('/api/ws' + (this.projectId ? '?project=' + enc(this.projectId) : ''))
+      if (this.closed) return
+      ws = new WebSocket(ticket.url)
     } catch {
       this.scheduleReconnect()
       return
     }
     this.ws = ws
     ws.onopen = () => {
+      if (this.closed || this.ws !== ws) { ws.close(); return }
       this.retry = 0
+      this.awaitingPong = false
       this.onStatus?.(true)
       this.pingTimer = window.setInterval(() => {
-        if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'ping' }))
+        if (this.awaitingPong) { ws.close(); return }
+        if (ws.readyState === WebSocket.OPEN) {
+          this.awaitingPong = true
+          ws.send(JSON.stringify({ type: 'ping' }))
+        }
       }, 20000)
     }
     ws.onmessage = (msg) => {
+      if (this.closed || this.ws !== ws) return
       try {
         const data = JSON.parse(msg.data)
+        if (data?.type === 'pong') this.awaitingPong = false
         if (data && data.type && data.type !== 'pong') this.onEvent(data as RuoEvent)
       } catch {
         /* ignore malformed frame */
       }
     }
     ws.onclose = () => {
+      if (this.closed || this.ws !== ws) return
       window.clearInterval(this.pingTimer)
       this.onStatus?.(false)
       this.scheduleReconnect()
@@ -232,6 +300,9 @@ export class EventSocket {
     window.clearTimeout(this.reconnectTimer)
     window.clearInterval(this.pingTimer)
     if (this.ws) {
+      this.ws.onopen = null
+      this.ws.onmessage = null
+      this.ws.onerror = null
       this.ws.onclose = null
       this.ws.close()
     }

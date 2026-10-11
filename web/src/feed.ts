@@ -1,4 +1,4 @@
-import { TERMINAL_RUN_STATUSES, TERMINAL_TASK_STATUSES, type Run, type RunStatus, type RuoEvent, type Task, type TaskStatus } from './types'
+import { TERMINAL_RUN_STATUSES, TERMINAL_TASK_STATUSES, type Run, type RunStatus, type RuoEvent, type Task, type TaskStatus, type TeamNote } from './types.ts'
 
 export const TASK_STATUS_LABEL: Record<TaskStatus, string> = {
   pending: '等待',
@@ -11,6 +11,7 @@ export const TASK_STATUS_LABEL: Record<TaskStatus, string> = {
 }
 
 export const RUN_STATUS_LABEL: Record<RunStatus, string> = {
+  interrupted: '待恢复',
   queued: '排队中',
   planning: '规划中',
   running: '执行中',
@@ -19,6 +20,8 @@ export const RUN_STATUS_LABEL: Record<RunStatus, string> = {
   failed: '失败',
   cancelled: '已取消',
 }
+
+export const NOTE_KIND_LABEL: Record<TeamNote['kind'], string> = { decision: '决定', interface: '约定', issue: '问题', handoff: '交接' }
 
 export const byCreatedDesc = (a: Run, b: Run) => (a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0)
 
@@ -55,6 +58,15 @@ function push(feed: FeedItem[], item: FeedItem): FeedItem[] {
   const next = feed.length >= MAX_FEED ? feed.slice(feed.length - MAX_FEED + 1) : feed.slice()
   next.push(item)
   return next
+}
+
+function finishPending(feed: FeedItem[], taskId?: string | null): FeedItem[] {
+  return feed.map(item => {
+    if (taskId !== undefined && item.task_id !== taskId) return item
+    if (item.kind === 'text' && item.streaming) return { ...item, streaming: false }
+    if (item.kind === 'tool' && !item.done) return { ...item, done: true, ok: false, output: '任务已结束，未收到此工具的完成结果。' }
+    return item
+  })
 }
 
 /** Fold one event into the activity feed. Deltas are aggregated per task_id. */
@@ -95,7 +107,7 @@ export function reduceFeed(feed: FeedItem[], ev: RuoEvent, taskTitle: (id: strin
       })
     }
     case 'tool.completed': {
-      const i = findLastIndex(feed, (x) => x.kind === 'tool' && x.call_id === String(d.call_id))
+      const i = findLastIndex(feed, (x) => x.kind === 'tool' && !x.done && x.task_id === ev.task_id && x.call_id === String(d.call_id))
       if (i >= 0) {
         const it = feed[i] as Extract<FeedItem, { kind: 'tool' }>
         return replaceAt(feed, i, { ...it, done: true, ok: !!d.ok, output: d.output ?? '' })
@@ -111,13 +123,26 @@ export function reduceFeed(feed: FeedItem[], ev: RuoEvent, taskTitle: (id: strin
         output: d.output ?? '',
       })
     }
+    case 'agent.steered':
+      return push(feed, { ...base, kind: 'status', tone: 'info', text: `专家已收到第 ${d.revision} 条补充要求` })
     case 'log':
       return push(feed, { ...base, kind: 'log', level: d.level ?? 'info', message: String(d.message ?? '') })
+    case 'agent.retry':
+      if (d.kind === 'context_overflow') return push(feed, { ...base, kind: 'status', tone: 'warn', text: `上下文超限，已压缩历史并重新请求（${d.attempt}/${d.max_retries}）` })
+      return push(feed, { ...base, kind: 'status', tone: 'warn', text: `模型请求暂时失败，${d.delay_seconds ?? 0} 秒后重试（${d.attempt}/${d.max_retries}）` })
+    case 'agent.compacting':
+      return push(feed, { ...base, kind: 'status', tone: 'info', text: '正在整理任务进展与未完成事项，以便继续执行。' })
+    case 'agent.compacted':
+      return push(feed, { ...base, kind: 'status', tone: 'info', text: `已整理执行历史（${d.before_chars} → ${d.after_chars} 字符），完整记录已保存，可继续回读。${d.summary_mode === 'llm' ? '已生成进展摘要。' : d.summary_mode === 'fallback' && d.summary_error !== 'disabled' ? '模型摘要未能生成，已使用历史节选继续。' : ''}` })
+    case 'agent.recovery':
+      return push(feed, { ...base, kind: 'status', tone: 'warn', text: String(d.message ?? '') })
+    case 'agent.resumed':
+      return push(finishPending(feed), { ...base, kind: 'status', tone: 'info', text: `已恢复执行，继续第 ${d.step} 步。` })
     case 'run.status': {
       const st = d.status as RunStatus
       const tone = st === 'failed' ? 'bad' : st === 'incomplete' ? 'warn' : st === 'completed' ? 'ok' : 'info'
       const text = `运行状态：${RUN_STATUS_LABEL[st] ?? st}` + (d.error ? ` — ${d.error}` : '')
-      return push(feed, { ...base, kind: 'status', text, tone })
+      return push(TERMINAL_RUN_STATUSES.includes(st) ? finishPending(feed) : feed, { ...base, kind: 'status', text, tone })
     }
     case 'plan.created': {
       const n = Array.isArray(d.tasks) ? d.tasks.length : 0
@@ -133,7 +158,11 @@ export function reduceFeed(feed: FeedItem[], ev: RuoEvent, taskTitle: (id: strin
       const tone = st === 'failed' ? 'bad' : st === 'incomplete' ? 'warn' : st === 'completed' ? 'ok' : 'info'
       const title = ev.task_id ? taskTitle(ev.task_id) : ''
       const text = `任务「${title}」${TASK_STATUS_LABEL[st] ?? st}` + (d.error ? ` — ${d.error}` : '')
-      return push(feed, { ...base, kind: 'status', text, tone })
+      return push(TERMINAL_TASK_STATUSES.includes(st) ? finishPending(feed, ev.task_id) : feed, { ...base, kind: 'status', text, tone })
+    }
+    case 'team.note': {
+      const label = NOTE_KIND_LABEL[d.kind as TeamNote['kind']] ?? '笔记'
+      return push(feed, { ...base, kind: 'status', text: `团队笔记·${label}：${String(d.text ?? '')}`, tone: d.kind === 'issue' ? 'warn' : 'info' })
     }
     case 'asset.created': {
       const a = d.asset
@@ -153,13 +182,15 @@ export function reduceFeed(feed: FeedItem[], ev: RuoEvent, taskTitle: (id: strin
 export function reduceRun(run: Run, ev: RuoEvent): Run {
   const d = ev.data ?? {}
   switch (ev.type) {
+    case 'run.steering':
+      return { ...run, steering: Array.isArray(d.items) ? d.items : run.steering }
     case 'run.status': {
       const status = (d.status ?? run.status) as RunStatus
       return {
         ...run,
         status,
         error: d.error ?? run.error,
-        finished_at: TERMINAL_RUN_STATUSES.includes(status) ? ev.ts : run.finished_at,
+        finished_at: status === 'interrupted' || status === 'queued' ? null : TERMINAL_RUN_STATUSES.includes(status) ? ev.ts : run.finished_at,
       }
     }
     case 'plan.created':
@@ -182,8 +213,12 @@ export function reduceRun(run: Run, ev: RuoEvent): Run {
             error: d.error ?? t.error,
             artifacts: d.artifacts ?? t.artifacts,
             termination_reason: d.termination_reason ?? t.termination_reason,
+            steps: d.steps ?? t.steps,
+            diagnostics: d.diagnostics ?? t.diagnostics,
             engine_checks: d.engine_checks ?? t.engine_checks,
             qa: d.qa ?? t.qa,
+            experience: d.experience ?? t.experience,
+            playtests: d.playtests ?? t.playtests,
             started_at: status === 'running' && !t.started_at ? ev.ts : t.started_at,
             finished_at: TERMINAL_TASK_STATUSES.includes(status) ? ev.ts : t.finished_at,
           }

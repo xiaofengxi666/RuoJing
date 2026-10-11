@@ -26,7 +26,8 @@ import {
 } from 'lucide-react'
 import { useMeta } from '../meta'
 import { api, errMsg } from '../api'
-import type { Dimension, Project, RunMode, Skill, TeamProfile } from '../types'
+import type { Dimension, GameQuality, Project, RunMode, Skill, TeamProfile } from '../types'
+import QualitySelector from './QualitySelector'
 import { engineIcon, engineShort, fmtRelative } from '../ui'
 import type { SettingsTab } from './SettingsPage'
 import Mascot from './Mascot'
@@ -34,9 +35,11 @@ import { HomeSkillCards, HomeSkillMenu, matchesSkill, skillIcon, skillSample } f
 import './home-skills.css'
 import ModelSelector from './ModelSelector'
 import TeamSelector from './TeamSelector'
+import CreationSelect from './CreationSelect'
 import type { CapabilityKind, CapabilitySection } from './CapabilityPage'
 
 export type CreationRequest = {
+  quality?: GameQuality
   prompt: string
   engine: string
   dimension: Dimension
@@ -149,6 +152,8 @@ export default function HomePage({ projects, busy, onStart, onOpenProject, onPro
   const [teamId, setTeamId] = useState(initialTeam?.id ?? '')
   const [teamIssue, setTeamIssue] = useState(!!initialTeam)
   const [dimension, setDimension] = useState<Dimension>('2d')
+  const [quality, setQuality] = useState<GameQuality>('high')
+  const qualityInitialized = useRef(false)
   const [mode, setMode] = useState<RunMode>('team')
   const [role, setRole] = useState('')
   const loadId = useRef(0)
@@ -177,13 +182,19 @@ export default function HomePage({ projects, busy, onStart, onOpenProject, onPro
   useEffect(() => {
     if (!skillMenu) return
     const closeOutside = (event: PointerEvent) => {
-      if (!composer.current?.contains(event.target as Node)) setSkillMenu(null)
+      if (!composer.current?.contains(event.target as Node) || (event.target instanceof Element && event.target.closest('.creation-select-trigger, .model-picker-trigger'))) setSkillMenu(null)
     }
     document.addEventListener('pointerdown', closeOutside)
     return () => document.removeEventListener('pointerdown', closeOutside)
   }, [!!skillMenu])
 
   // Initialize once; a later metadata refresh must not overwrite an in-progress idea.
+  useEffect(() => {
+    if (!settings || qualityInitialized.current) return
+    setQuality(settings.creation.quality ?? 'high')
+    qualityInitialized.current = true
+  }, [settings])
+
   useEffect(() => {
     if (engineId || engines.length === 0 || !settings) return
     setEngineId(settings.creation.engine)
@@ -290,7 +301,7 @@ export default function HomePage({ projects, busy, onStart, onOpenProject, onPro
     e?.preventDefault()
     if (!canSend) return
     setSkillMenu(null)
-    onStart({ prompt: prompt.trim(), engine: engineId, dimension, mode, role: mode === 'expert' ? role : undefined, skill_ids: skillId ? [skillId] : undefined, team_id: mode === 'team' && teamId ? teamId : undefined })
+    onStart({ prompt: prompt.trim(), engine: engineId, dimension, mode, quality: engineId === 'web' ? quality : undefined, role: mode === 'expert' ? role : undefined, skill_ids: skillId ? [skillId] : undefined, team_id: mode === 'team' && teamId ? teamId : undefined })
   }
 
   const godot = engines.find((e) => e.id === 'godot')
@@ -347,56 +358,20 @@ export default function HomePage({ projects, busy, onStart, onOpenProject, onPro
         />
         <div className="composer-bar">
           <button type="button" className={'home-skill-trigger' + (skillMenu || skillId ? ' active' : '')} disabled={busy} aria-label="选择 Skill" aria-haspopup="listbox" aria-expanded={!!skillMenu} aria-controls={skillMenu ? 'home-skill-options' : undefined} onClick={() => { setSkillMenu(skillMenu ? null : { query: '', index: 0 }); input.current?.focus() }}><Blocks size={14}/>Skill<ChevronDown size={13}/></button>
-          <label className="chip-select" title="游戏引擎">
-            {(() => {
-              const Icon = engineIcon(engineId)
-              return <Icon size={14} />
-            })()}
-            <select aria-label="游戏引擎" disabled={busy || !engines.length} value={engineId} onChange={(e) => { setEngineId(e.target.value); setTeamId('') }}>
-              {!engines.length && <option value="">正在检测引擎…</option>}
-              {engines.map((e) => (
-                <option key={e.id} value={e.id}>
-                  {engineShort(e.id)}
-                  {e.available ? '' : '（未就绪）'}
-                </option>
-              ))}
-            </select>
-            <ChevronDown size={13} />
-          </label>
-          <label className="chip-select" title="维度">
-            <Layers3 size={14} />
-            <select aria-label="维度" disabled={busy} value={dimension} onChange={(e) => setDimension(e.target.value as Dimension)}>
-              {(['2d', '3d'] as Dimension[]).map((d) => (
-                <option key={d} value={d} disabled={!dims.includes(d)}>
-                  {d.toUpperCase()}
-                </option>
-              ))}
-            </select>
-            <ChevronDown size={13} />
-          </label>
-          <label className="chip-select" title="协作方式">
-            {mode === 'team' ? <Users size={14} /> : <User size={14} />}
-            <select aria-label="协作方式" disabled={busy} value={mode} onChange={(e) => setMode(e.target.value as RunMode)}>
-              <option value="team">专家团协作</option>
-              <option value="expert">单个专家</option>
-            </select>
-            <ChevronDown size={13} />
-          </label>
-          {mode === 'expert' && (
-            <label className="chip-select" title="指定专家">
-              <User size={14} />
-              <select aria-label="指定专家" disabled={busy} value={role} onChange={(e) => setRole(e.target.value)}>
-                {experts.map((r) => (
-                  <option key={r.id} value={r.id}>
-                    {r.name}
-                  </option>
-                ))}
-              </select>
-              <ChevronDown size={13} />
-            </label>
-          )}
+          <CreationSelect label="游戏引擎" hint="选择适合创意的制作引擎" icon={engineIcon(engineId)} value={engineId} placeholder="正在检测引擎…" disabled={busy || !engines.length}
+            onChange={value => { setEngineId(value); setTeamId('') }} options={engines.map(engine => ({ value: engine.id, label: engineShort(engine.id), icon: engineIcon(engine.id),
+              description: { web: '浏览器即开即玩，轻量分享', godot: '开源引擎，适合独立游戏', cocos: '轻量跨平台，适合小游戏', unity: '多平台开发，丰富的工具生态', unreal: '高品质画面，构建立体世界' }[engine.id],
+              badge: engine.available ? '已就绪' : '未就绪', tone: engine.available ? 'ready' : 'warning' }))}
+            actions={[{ label: '引擎与工具设置', description: '配置本机引擎与检测状态', icon: Settings2, onClick: () => onSettings('engines') }]}/>
+          <CreationSelect<Dimension> label="维度" hint="选择游戏的空间表现" icon={dimension === '3d' ? Box : Layers3} value={dimension} onChange={setDimension} disabled={busy}
+            options={([{ value: '2d', label: '2D', description: '平面世界 · 横版、俯视与像素玩法', icon: Layers3 }, { value: '3d', label: '3D', description: '立体空间 · 场景探索与空间交互', icon: Box }] as const).map(option => ({ ...option, disabled: !dims.includes(option.value), badge: !dims.includes(option.value) ? '引擎不支持' : undefined }))}/>
+          <CreationSelect<RunMode> label="协作方式" hint="让合适的专家参与这次创作" icon={mode === 'team' ? Users : User} value={mode} onChange={setMode} disabled={busy}
+            options={[{ value: 'team', label: '专家团协作', description: '制作人统筹，多位专家分工完成', icon: Users }, { value: 'expert', label: '单个专家', description: '指定一位专家，专注解决一项任务', icon: User }]}/>
+          {mode === 'expert' && <CreationSelect label="指定专家" hint="选择这次任务的负责专家" icon={User} value={role} onChange={setRole} disabled={busy || !experts.length} placeholder="正在读取专家…"
+            options={experts.map(expert => ({ value: expert.id, label: expert.name, description: expert.description || expert.title }))}/>}
           {mode === 'team' && <TeamSelector engine={engineId} value={teamId} onChange={setTeamId} onInvalid={setTeamIssue} disabled={busy}/>}
           <span className="composer-spacer" />
+          {engineId === 'web' && <QualitySelector value={quality} onChange={value => { qualityInitialized.current = true; setQuality(value) }} disabled={busy}/>}
           <ModelSelector compact disabled={busy} onSettings={() => onSettings('llm')} />
           <button className="send-button" aria-label="开始制作" title="开始制作（Ctrl + Enter）" disabled={!canSend}>
             {busy ? <LoaderCircle className="spin" size={17} /> : <ArrowUp size={18} />}

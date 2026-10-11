@@ -2,13 +2,14 @@ import { createContext, useContext } from 'react'
 import { Box, Gamepad2, Globe, Layers3, Mountain, type LucideIcon } from 'lucide-react'
 import type { Engine, Project } from './types'
 
-export type Tab = 'team' | 'assets' | 'workspace' | 'play'
+export type Tab = 'team' | 'assets' | 'workspace' | 'play' | 'commerce'
 
 export const TAB_LABEL: Record<Tab, string> = {
   team: '专家团',
   assets: '资产库',
   workspace: '工程',
   play: '试玩',
+  commerce: '商业化',
 }
 
 const ENGINE_SHORT: Record<string, string> = {

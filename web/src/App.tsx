@@ -34,7 +34,7 @@ const SIDEBAR_KEY = 'ruojing.sidebarCollapsed'
 
 const storedTab = (): Tab => {
   const t = localStorage.getItem(TAB_KEY)
-  return t === 'assets' || t === 'workspace' || t === 'play' ? t : 'team'
+  return t === 'assets' || t === 'workspace' || t === 'play' || t === 'commerce' ? t : 'team'
 }
 
 const storedView = (): View => {
@@ -207,11 +207,12 @@ export default function App() {
         name: nameFromPrompt(req.prompt),
         engine: req.engine,
         dimension: req.dimension,
-        description: req.prompt,
+        quality: req.quality,
+        description: req.prompt.slice(0, 4000),
       })
       setProjects((ps) => [p, ...ps.filter((x) => x.id !== p.id)])
       try {
-        await api.createRun(p.id, { prompt: req.prompt, mode: req.mode, role: req.role, skill_ids: req.skill_ids, team_id: req.team_id })
+        await api.createRun(p.id, { prompt: req.prompt, mode: req.mode, role: req.role, skill_ids: req.skill_ids, team_id: req.team_id, quality: req.quality })
         notify(req.mode === 'team' ? '项目已创建，制作人开始拆解需求' : '项目已创建，专家已接手任务')
       } catch (e) {
         setError('项目已创建，但专家团启动失败：' + errMsg(e))

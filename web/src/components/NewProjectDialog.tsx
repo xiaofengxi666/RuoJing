@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import { api, errMsg } from '../api'
 import { useMeta } from '../meta'
-import type { Dimension, Project } from '../types'
+import type { Dimension, GameQuality, Project } from '../types'
+import QualitySelector from './QualitySelector'
 import Modal from './Modal'
 
 type Props = { onClose: () => void; onCreated: (p: Project) => void }
@@ -11,6 +12,7 @@ export default function NewProjectDialog({ onClose, onCreated }: Props) {
   const [name, setName] = useState('')
   const [engineId, setEngineId] = useState('')
   const [dimension, setDimension] = useState<Dimension>('2d')
+  const [quality, setQuality] = useState<GameQuality>('high')
   const [description, setDescription] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -22,6 +24,7 @@ export default function NewProjectDialog({ onClose, onCreated }: Props) {
     if (engineId || engines.length === 0 || !settings) return
     setEngineId(settings.creation.engine)
     setDimension(settings.creation.dimension)
+    setQuality(settings.creation.quality ?? 'high')
   }, [engines, engineId, settings])
 
   const engine = engines.find((e) => e.id === engineId)
@@ -32,7 +35,7 @@ export default function NewProjectDialog({ onClose, onCreated }: Props) {
   }, [dims, dimension])
 
   const submit = async () => {
-    if (!name.trim() || !engineId) return
+    if (busy || !name.trim() || !engineId) return
     setBusy(true)
     setError(null)
     try {
@@ -40,6 +43,7 @@ export default function NewProjectDialog({ onClose, onCreated }: Props) {
         name: name.trim(),
         engine: engineId,
         dimension,
+        quality: engineId === 'web' ? quality : undefined,
         description: description.trim() || undefined,
       })
       onCreated(p)
@@ -68,7 +72,7 @@ export default function NewProjectDialog({ onClose, onCreated }: Props) {
       <div className="form">
         <label className="field">
           <span>项目名称</span>
-          <input autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="例如：星海拾荒者" />
+          <input autoFocus maxLength={80} value={name} onChange={(e) => setName(e.target.value)} placeholder="例如：星海拾荒者" />
         </label>
 
         <div className="field">
@@ -114,10 +118,13 @@ export default function NewProjectDialog({ onClose, onCreated }: Props) {
           </div>
         </div>
 
+        {engineId === 'web' && <div className="field"><span>制作质量</span><QualitySelector value={quality} onChange={setQuality} disabled={busy}/></div>}
+
         <label className="field">
           <span>项目描述（可选）</span>
           <textarea
             rows={3}
+            maxLength={4000}
             value={description}
             onChange={(e) => setDescription(e.target.value)}
             placeholder="简单描述玩法、风格、目标平台…"

@@ -13,6 +13,7 @@ export type Role = {
 
 export type EngineId = 'godot' | 'web' | 'cocos' | 'unity' | 'unreal'
 export type Dimension = '2d' | '3d'
+export type GameQuality = 'high' | 'medium' | 'low'
 
 export type Engine = {
   id: EngineId
@@ -33,6 +34,8 @@ export type Settings = {
     vision_model: string
     temperature: number
     max_tokens: number
+    max_retries: number
+    role_models: { producer: string; engineer: string; qa: string; summary: string }
   }
   image: {
     default: 'dashscope' | 'openai' | 'comfyui'
@@ -58,8 +61,8 @@ export type Settings = {
     cocos_source: string
   }
   concurrency: { tasks: number; llm: number; image: number; model3d: number; blender: number; engine: number }
-  agent: { max_steps: number; max_fix_rounds: number }
-  creation: { engine: EngineId; dimension: Dimension; mode: RunMode }
+  agent: { max_steps: number; max_fix_rounds: number; max_replans: number; context_budget: number; max_parallel_tools: number; llm_compaction: boolean; max_context_retries: number }
+  creation: { engine: EngineId; dimension: Dimension; mode: RunMode; quality: GameQuality }
   appearance: { theme: 'light' | 'dark' | 'system'; reduce_motion: boolean }
   memory: { enabled: boolean; items: MemoryItem[] }
 }
@@ -83,6 +86,7 @@ export type Knowledge = KnowledgeVersion & { history: KnowledgeVersion[] }
 export type RunContext = { captured_at: string; skills: Skill[]; memories: MemoryItem[]; knowledge: (KnowledgeVersion & { truncated?: boolean })[]; omitted_knowledge: number; omitted_skills: number; team?: TeamProfile }
 
 export type Project = {
+  quality?: GameQuality
   id: string
   name: string
   engine: string
@@ -92,6 +96,8 @@ export type Project = {
   updated_at: string
   preview_url: string | null
 }
+
+export type FileSnapshot = { path: string; content: string; revision: string; truncated: boolean }
 
 export type AssetKind = 'image' | 'model' | 'audio' | 'file'
 
@@ -136,6 +142,18 @@ export type QAReport = {
   checks?: EngineChecks
 }
 
+export type PlaytestEvidence = {
+  id: string; name: string; device: 'desktop' | 'mobile'; ok: boolean; revision: string
+  report_url: string; screenshots: { file: string; label: string; url: string }[]
+  checks: { area: string; label: string; passed: boolean; actual: unknown }[]
+  errors: string[]
+  visual_review?: { observations: string; issues: string[]; limitations: string }
+}
+export type ExperienceReport = {
+  passed: boolean; summary: string; revision: string; evidence: PlaytestEvidence[]
+  issues: QAReport['issues']; suggestions: string[]; unverified: string[]
+}
+
 export type Task = {
   id: string
   role: string
@@ -148,16 +166,35 @@ export type Task = {
   artifacts: string[]
   required_artifacts?: string[]
   termination_reason?: string
+  steps?: number
+  diagnostics?: { context_compactions: number; model_retries: number; peak_request_chars: number; context_overflow_retries?: number; summary_calls?: number; summary_fallbacks?: number }
   engine_checks?: EngineChecks
   qa?: QAReport
+  experience?: ExperienceReport
+  playtests?: PlaytestEvidence[]
+  /** 已被制作人的补救计划替代，不再计入交付 */
+  superseded?: boolean
   started_at: string | null
   finished_at: string | null
 }
 
-export type RunStatus = 'queued' | 'planning' | 'running' | 'completed' | 'incomplete' | 'failed' | 'cancelled'
+export type TeamNote = { task_id: string; role: string; kind: 'decision' | 'interface' | 'issue' | 'handoff'; text: string; ts: string }
+
+export type RunStatus = 'queued' | 'planning' | 'running' | 'completed' | 'incomplete' | 'failed' | 'cancelled' | 'interrupted'
 export type RunMode = 'team' | 'expert'
+export type CallResolution = { session_id: string; key: string; decision: 'retry' | 'skip' }
+
+export type SteeringInput = { id: string; seq: number; text: string; created_at: string; status: 'queued' | 'scheduled'; tasks: string[] }
 
 export type Run = {
+  steering?: SteeringInput[]
+  runtime_version?: number
+  resume_count?: number
+  recovery_error?: string
+  pending_calls?: { session_id: string; key: string; tool: string; arguments: string }[]
+  runtime_settings?: Settings['agent']
+  quality?: GameQuality
+  production?: { id: GameQuality; version: number; label: string; target: string; polish: boolean; max_steps: number; max_fix_rounds: number }
   id: string
   project_id: string
   prompt: string
@@ -176,6 +213,8 @@ export type Run = {
   events?: RuoEvent[]
   context?: RunContext
   final_qa_id?: string
+  notes?: TeamNote[]
+  replans?: { round: number; summary: string; replaced: string[]; tasks: string[] }[]
 }
 
 // Named RuoEvent to avoid clashing with the DOM Event type.
@@ -191,7 +230,8 @@ export type RuoEvent = {
 }
 
 export const ACTIVE_RUN_STATUSES: RunStatus[] = ['queued', 'planning', 'running']
-export const TERMINAL_RUN_STATUSES: RunStatus[] = ['completed', 'incomplete', 'failed', 'cancelled']
+// Suspended runs also stop streams and refresh their saved detail.
+export const TERMINAL_RUN_STATUSES: RunStatus[] = ['completed', 'incomplete', 'failed', 'cancelled', 'interrupted']
 export const TERMINAL_TASK_STATUSES: TaskStatus[] = ['completed', 'incomplete', 'failed', 'cancelled', 'skipped']
 
 // Storage types
@@ -238,8 +278,11 @@ declare global {
   interface Window {
     ruojing?: {
       coreUrl?: string
+      authToken?: string
       platform?: string
       openPath?: (p: string) => Promise<string> | void
     }
   }
 }
+export type CommerceProduct = { id: string; title: string; description: string; price_cents: number; support: string }
+export type CommerceState = { product: CommerceProduct | null; default_title: string; issues: string[]; trial: boolean }

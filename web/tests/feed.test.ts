@@ -1,0 +1,103 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { reduceFeed, reduceRun, type FeedItem } from '../src/feed.ts'
+import type { RuoEvent, Run } from '../src/types.ts'
+
+const event = (type: string, task_id: string, data: Record<string, unknown>): RuoEvent => ({
+  type, task_id, data, seq: 1, ts: '2026-10-10T10:00:00Z', project_id: 'p', run_id: 'r', agent: 'qa',
+})
+
+test('playtest evidence and experience verdict arrive without reloading the run', () => {
+  const run = { tasks: [{ id: 'experience', status: 'running' }] } as Run
+  const experience = { passed: false, summary: '重开无效', evidence: [], issues: [], suggestions: [], unverified: [] }
+  const playtests = [{ id: 'pt_a', ok: false, screenshots: [{ url: '/files/p/runtime/frame.png' }] }]
+  const updated = reduceRun(run, event('task.status', 'experience', { status: 'completed', experience, playtests }))
+  assert.deepEqual(updated.tasks[0].experience, experience)
+  assert.deepEqual(updated.tasks[0].playtests, playtests)
+  const later = reduceRun(updated, event('task.status', 'experience', { result: '已有记录' }))
+  assert.deepEqual(later.tasks[0].experience, experience)
+})
+
+test('interrupted runs stop streams without marking the run finished; resume is visible', () => {
+  let feed = reduceFeed([], event('agent.delta', 'task', { text: 'partial' }), () => '')
+  feed = reduceFeed(feed, event('run.status', 'task', { status: 'interrupted' }), () => '')
+  assert.ok(feed[0].kind === 'text' && !feed[0].streaming)
+  assert.ok(feed[1].kind === 'status' && feed[1].text.includes('待恢复'))
+  const run = { status: 'running', finished_at: null } as Run
+  const interrupted = reduceRun(run, event('run.status', 'task', { status: 'interrupted' }))
+  assert.equal(interrupted.finished_at, null)
+  feed = reduceFeed(feed, event('agent.resumed', 'task', { step: 7 }), () => '')
+  assert.ok(feed[2].kind === 'status' && feed[2].text.includes('第 7 步'))
+  assert.equal(reduceRun(interrupted, event('run.status', 'task', { status: 'queued' })).status, 'queued')
+})
+
+test('steering receipt and scheduling update in place while delivery stays visible', () => {
+  const run = { tasks: [], steering: [] } as unknown as Run
+  const item = { id: 'one', seq: 1, text: '新增键盘操作', status: 'queued', tasks: [] }
+  const received = reduceRun(run, event('run.steering', '', { items: [item] }))
+  assert.equal(received.steering?.length, 1)
+  const scheduled = reduceRun(received, event('run.steering', '', { items: [{ ...item, status: 'scheduled', tasks: ['fix'] }] }))
+  assert.equal(scheduled.steering?.length, 1)
+  assert.equal(scheduled.steering?.[0].status, 'scheduled')
+  assert.equal(received.steering?.[0].status, 'queued')
+  const feed = reduceFeed([], event('agent.steered', 'worker', { revision: 1 }), () => '')
+  assert.ok(feed[0].kind === 'status' && feed[0].text.includes('补充要求'))
+})
+
+test('tool results match the open call in the same task even when ids repeat', () => {
+  let feed: FeedItem[] = []
+  for (const task of ['first', 'second']) feed = reduceFeed(feed, event('tool.started', task, { call_id: 'same', tool: 'read_file' }), () => '')
+  feed = reduceFeed(feed, event('tool.completed', 'first', { call_id: 'same', ok: true, output: 'first result' }), () => '')
+  assert.equal(feed[0].kind === 'tool' && feed[0].output, 'first result')
+  assert.equal(feed[1].kind === 'tool' && feed[1].done, false)
+  feed = reduceFeed(feed, event('tool.started', 'first', { call_id: 'same', tool: 'read_file' }), () => '')
+  feed = reduceFeed(feed, event('tool.completed', 'first', { call_id: 'same', ok: false, output: 'later result' }), () => '')
+  assert.equal(feed[0].kind === 'tool' && feed[0].output, 'first result')
+  assert.equal(feed[2].kind === 'tool' && feed[2].output, 'later result')
+})
+
+test('recovery and compaction events are visible and diagnostics survive updates', () => {
+  let feed: FeedItem[] = []
+  for (const [type, data] of [
+    ['agent.retry', { delay_seconds: 2, attempt: 1, max_retries: 3 }],
+    ['agent.compacted', { before_chars: 170000, after_chars: 80000 }],
+    ['agent.recovery', { message: '换一种方法' }],
+  ] as const) feed = reduceFeed(feed, event(type, 'task', data), () => '')
+  assert.equal(feed.length, 3)
+  assert.ok(feed.every(item => item.kind === 'status'))
+  const diagnostics = { context_compactions: 1, model_retries: 2, peak_request_chars: 100000 }
+  const run = { tasks: [{ id: 'task', status: 'running' }] } as Run
+  const updated = reduceRun(run, event('task.status', 'task', { status: 'completed', steps: 8, diagnostics }))
+  assert.equal(updated.tasks[0].steps, 8)
+  assert.deepEqual(updated.tasks[0].diagnostics, diagnostics)
+})
+
+test('context recovery distinguishes inference retries and summary fallback', () => {
+  let feed: FeedItem[] = []
+  for (const [type, data] of [
+    ['agent.compacting', { phase: 'summary' }],
+    ['agent.compacted', { before_chars: 30000, after_chars: 12000, summary_mode: 'llm' }],
+    ['agent.retry', { kind: 'context_overflow', attempt: 2, max_retries: 3 }],
+    ['agent.compacted', { before_chars: 12000, after_chars: 6000, summary_mode: 'fallback', summary_error: 'context_limit' }],
+  ] as const) feed = reduceFeed(feed, event(type, 'task', data), () => '')
+  assert.ok(feed[0].kind === 'status' && feed[0].text.includes('未完成事项'))
+  assert.ok(feed[1].kind === 'status' && feed[1].text.includes('已生成进展摘要'))
+  assert.ok(feed[2].kind === 'status' && feed[2].text.includes('上下文超限') && feed[2].text.includes('2/3'))
+  assert.ok(feed[3].kind === 'status' && feed[3].text.includes('历史节选'))
+})
+
+test('cancelled tasks close pending streams and tool indicators without affecting another task', () => {
+  let feed: FeedItem[] = []
+  for (const task of ['first', 'second']) {
+    feed = reduceFeed(feed, event('tool.started', task, { call_id: 'same', tool: 'engine_run' }), () => '')
+    feed = reduceFeed(feed, event('agent.delta', task, { text: 'partial' }), () => '')
+  }
+  feed = reduceFeed(feed, event('task.status', 'first', { status: 'cancelled' }), id => id)
+  assert.equal(feed[0].kind === 'tool' && feed[0].done, true)
+  assert.equal(feed[1].kind === 'text' && feed[1].streaming, false)
+  assert.equal(feed[2].kind === 'tool' && feed[2].done, false)
+  assert.equal(feed[3].kind === 'text' && feed[3].streaming, true)
+  feed = reduceFeed(feed, event('run.status', '', { status: 'cancelled' }), () => '')
+  assert.ok(feed.every(item => item.kind !== 'tool' || item.done))
+  assert.ok(feed.every(item => item.kind !== 'text' || !item.streaming))
+})

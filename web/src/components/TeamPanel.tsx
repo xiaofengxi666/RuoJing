@@ -24,6 +24,9 @@ import TaskBoard from './TaskBoard'
 import ActivityFeed from './ActivityFeed'
 import RunContextDetails from './settings/RunContextDetails'
 import TeamSelector from './TeamSelector'
+import QualitySelector, { qualityLabel } from './QualitySelector'
+import SteeringComposer from './SteeringComposer'
+import type { CallResolution, GameQuality } from '../types'
 
 type Props = { project: Project; subscribe: Subscribe; onOpenTab: (tab: Tab) => void }
 
@@ -35,25 +38,32 @@ const RUN_TONE: Record<string, string> = {
   incomplete: 'warn',
   failed: 'bad',
   cancelled: 'warn',
+  interrupted: 'warn',
 }
 
 export default function TeamPanel({ project, subscribe, onOpenTab }: Props) {
   const { roles } = useMeta()
   const input = useRef<HTMLTextAreaElement>(null)
+  const recoveryPanel = useRef<HTMLDivElement>(null)
 
   // Composer
   const [prompt, setPrompt] = useState('')
   const [mode, setMode] = useState<RunMode>('team')
+  const [quality, setQuality] = useState<GameQuality>(project.quality ?? 'high')
   const [role, setRole] = useState('')
   const [teamId, setTeamId] = useState('')
   const [teamIssue, setTeamIssue] = useState(false)
   const [submitting, setSubmitting] = useState(false)
+  const [cancelling, setCancelling] = useState(false)
+  const [resuming, setResuming] = useState(false)
+  const [resolutions, setResolutions] = useState<CallResolution[]>([])
   const [error, setError] = useState<string | null>(null)
 
   // Runs
   const [runs, setRuns] = useState<Run[]>([])
   const [runId, setRunId] = useState<string | null>(null)
   const [run, setRun] = useState<Run | null>(null)
+  const [detailLoading, setDetailLoading] = useState(false)
   const [feed, setFeed] = useState<FeedItem[]>([])
   const [taskFilter, setTaskFilter] = useState<string | null>(null)
   const [side, setSide] = useState<'runs' | 'roles'>('runs')
@@ -63,6 +73,7 @@ export default function TeamPanel({ project, subscribe, onOpenTab }: Props) {
   const bufferRef = useRef<RuoEvent[]>([])
   const seenRef = useRef(new Set<number>())
   const runRef = useRef<Run | null>(null)
+  const selectionVersion = useRef(0)
   runRef.current = run
 
   useEffect(() => {
@@ -98,11 +109,15 @@ export default function TeamPanel({ project, subscribe, onOpenTab }: Props) {
   }
 
   const selectRun = async (rid: string | null) => {
+    const version = ++selectionVersion.current
     runIdRef.current = rid
     setRunId(rid)
     setTaskFilter(null)
+    setResolutions([])
     setFeed([])
     setRun(null)
+    setError(null)
+    setDetailLoading(!!rid)
     runRef.current = null
     seenRef.current = new Set()
     bufferRef.current = []
@@ -110,7 +125,7 @@ export default function TeamPanel({ project, subscribe, onOpenTab }: Props) {
     loadingRef.current = true
     try {
       const r = await api.run(rid)
-      if (runIdRef.current !== rid) return
+      if (runIdRef.current !== rid || version !== selectionVersion.current) return
       const { events = [], ...rest } = r
       runRef.current = { ...rest, events: undefined }
       let f: FeedItem[] = []
@@ -121,10 +136,11 @@ export default function TeamPanel({ project, subscribe, onOpenTab }: Props) {
       setRun(runRef.current)
       setFeed(f)
     } catch (e) {
-      setError(errMsg(e))
+      if (version === selectionVersion.current) setError(errMsg(e))
     } finally {
-      if (runIdRef.current === rid) {
+      if (runIdRef.current === rid && version === selectionVersion.current) {
         loadingRef.current = false
+        setDetailLoading(false)
         const buffered = bufferRef.current
         bufferRef.current = []
         buffered.forEach(applyEvent)
@@ -144,6 +160,13 @@ export default function TeamPanel({ project, subscribe, onOpenTab }: Props) {
   }
 
   useEvents(subscribe, (ev) => {
+    if (ev.type === 'connection.restored') {
+      loadRuns().then((list) => {
+        const selected = runIdRef.current ?? list[0]?.id
+        if (selected) selectRun(selected)
+      })
+      return
+    }
     if (!ev.run_id) return
     if (ev.type === 'run.status') {
       if (runs.some((r) => r.id === ev.run_id)) {
@@ -161,13 +184,13 @@ export default function TeamPanel({ project, subscribe, onOpenTab }: Props) {
   const submit = async (e?: React.FormEvent) => {
     e?.preventDefault()
     const text = prompt.trim()
-    if (!text || submitting) return
+    if (text.length < 2 || submitting) return
     if (mode === 'expert' && !role) return
     if (mode === 'team' && teamId && teamIssue) return
     setSubmitting(true)
     setError(null)
     try {
-      const r = await api.createRun(project.id, { prompt: text, mode, role: mode === 'expert' ? role : undefined, team_id: mode === 'team' && teamId ? teamId : undefined })
+      const r = await api.createRun(project.id, { prompt: text, mode, quality: project.engine === 'web' ? quality : undefined, role: mode === 'expert' ? role : undefined, team_id: mode === 'team' && teamId ? teamId : undefined })
       setRuns((rs) => [r, ...rs.filter((x) => x.id !== r.id)])
       setPrompt('')
       await selectRun(r.id)
@@ -179,15 +202,34 @@ export default function TeamPanel({ project, subscribe, onOpenTab }: Props) {
   }
 
   const cancel = async () => {
-    if (!run) return
+    if (!run || cancelling) return
+    setCancelling(true)
     try {
       await api.cancelRun(run.id)
+      await refreshRunDetail(run.id)
     } catch (e) {
       setError(errMsg(e))
+    } finally {
+      setCancelling(false)
     }
   }
 
   const active = run ? ACTIVE_RUN_STATUSES.includes(run.status) : false
+  const resume = async () => {
+    if (!run || resuming) return
+    setResuming(true)
+    setError(null)
+    try {
+      const restored = await api.resumeRun(run.id, resolutions)
+      setResolutions([])
+      if (runIdRef.current === restored.id) await selectRun(restored.id)
+      await loadRuns()
+    } catch (e) {
+      setError(errMsg(e))
+    } finally {
+      setResuming(false)
+    }
+  }
   const planning = run?.status === 'queued' || run?.status === 'planning'
   const busyRoles = new Set(run?.tasks.filter((t) => t.status === 'running').map((t) => t.role) ?? [])
   const done = run?.tasks.filter((t) => t.status === 'completed').length ?? 0
@@ -201,6 +243,7 @@ export default function TeamPanel({ project, subscribe, onOpenTab }: Props) {
             <section className="run-card">
               <div className="run-card-head">
                 <span className="note-shot">{run.mode === 'team' ? '专家团' : roleName(roles, run.role)}</span>
+                {project.engine === 'web' && <span className="note-shot">制作质量：{run.quality ? qualityLabel(run.quality) : '未记录'}</span>}
                 <strong>本次需求</strong>
                 <span className={'status-chip ' + (RUN_TONE[run.status] ?? '')}>
                   <i />
@@ -210,6 +253,13 @@ export default function TeamPanel({ project, subscribe, onOpenTab }: Props) {
                 <small className="muted">{fmtRelative(run.created_at)}</small>
               </div>
               <p className="run-prompt">{run.prompt}</p>
+              {!!run.steering?.length && <div className="run-block steering-history">
+                <span className="section-eyebrow">运行中补充</span>
+                {run.steering.map(item => <div key={item.id}>
+                  <small>#{item.seq} · {item.status === 'queued' ? '已接收，等待安排' : '已安排后续任务'}</small>
+                  <p>{item.text}</p>
+                </div>)}
+              </div>}
               <RunContextDetails context={run.context}/>
               {run.plan_summary && (
                 <div className="run-block">
@@ -224,6 +274,36 @@ export default function TeamPanel({ project, subscribe, onOpenTab }: Props) {
                 </div>
               )}
               {run.error && <p className="job-error">{run.error}</p>}
+              {run.status === 'interrupted' && (
+                <div className="run-block recovery-panel" ref={recoveryPanel}>
+                  <strong>继续本次运行</strong>
+                  <p>{run.pending_calls?.length ? '已完成的步骤会保留。以下调用的执行结果未确认，请先检查文件或外部服务中的实际结果。' : '已完成的步骤会保留，继续执行原任务中尚未完成的部分。'}</p>
+                  {(run.pending_calls ?? []).map((pending) => (
+                    <div className="recovery-call" key={`${pending.session_id}:${pending.key}`}>
+                      <strong>{pending.tool}</strong>
+                      <pre>{pending.arguments}</pre>
+                      <label>
+                        处理方式
+                        <select disabled={resuming} aria-label={`${pending.tool} ${pending.key} 处理方式`}
+                          value={resolutions.find((item) => item.session_id === pending.session_id && item.key === pending.key)?.decision ?? ''}
+                          onChange={(event) => setResolutions((items) => [
+                            ...items.filter((item) => item.session_id !== pending.session_id || item.key !== pending.key),
+                            ...(event.target.value ? [{ session_id: pending.session_id, key: pending.key, decision: event.target.value as CallResolution['decision'] }] : []),
+                          ])}>
+                          <option value="">请选择核对结果</option>
+                          <option value="skip">不重试，继续检查</option>
+                          <option value="retry">确认未执行，重试</option>
+                        </select>
+                      </label>
+                    </div>
+                  ))}
+                  {run.recovery_error && <p className="job-error">{run.recovery_error}</p>}
+                  <button className="primary" onClick={resume} disabled={resuming || cancelling || !!run.recovery_error || (run.pending_calls ?? []).some((pending) => !resolutions.some((item) => item.session_id === pending.session_id && item.key === pending.key))}>
+                    {resuming ? '正在恢复…' : '从中断处继续'}
+                  </button>
+                  <button className="secondary" onClick={cancel} disabled={resuming || cancelling}>取消本次运行</button>
+                </div>
+              )}
             </section>
             <TaskBoard
               tasks={run.tasks}
@@ -242,8 +322,13 @@ export default function TeamPanel({ project, subscribe, onOpenTab }: Props) {
         ) : (
           <div className="viewport">
             <div className="empty-viewport">
-              {runId ? (
+              {detailLoading ? (
                 <LoaderCircle size={28} className="spin" />
+              ) : runId ? (
+                <>
+                  <h2>运行记录暂时无法加载</h2>
+                  <button className="secondary" onClick={() => selectRun(runId)}>重新加载运行记录</button>
+                </>
               ) : (
                 <>
                   <div className="orbital">
@@ -268,7 +353,7 @@ export default function TeamPanel({ project, subscribe, onOpenTab }: Props) {
           </div>
         )}
 
-        <form className="composer revise-composer" onSubmit={submit}>
+        {active && run ? <SteeringComposer key={run.id} run={run} onSent={() => void refreshRunDetail(run.id)}/> : <form className="composer revise-composer" onSubmit={submit}>
           <textarea
             ref={input}
             aria-label="给专家团的需求"
@@ -312,12 +397,13 @@ export default function TeamPanel({ project, subscribe, onOpenTab }: Props) {
             )}
             <span className="composer-spacer" />
             {mode === 'team' && <TeamSelector engine={project.engine} value={teamId} onChange={setTeamId} onInvalid={setTeamIssue} disabled={submitting}/>}
+            {project.engine === 'web' && <QualitySelector value={quality} onChange={setQuality} disabled={submitting}/>}
             <span className="composer-hint">Ctrl + Enter 发送</span>
-            <button className="send-button" aria-label="发送给专家团" disabled={!prompt.trim() || submitting || (mode === 'team' && !!teamId && teamIssue)}>
+            <button className="send-button" aria-label="发送给专家团" disabled={prompt.trim().length < 2 || submitting || (mode === 'team' && !!teamId && teamIssue)}>
               {submitting ? <LoaderCircle className="spin" size={17} /> : <ArrowUp size={18} />}
             </button>
           </div>
-        </form>
+        </form>}
       </div>
 
       <aside className="inspector">
@@ -336,11 +422,18 @@ export default function TeamPanel({ project, subscribe, onOpenTab }: Props) {
                 <LoaderCircle size={15} className="spin" />
                 {planning ? '制作人正在规划任务…' : `${busyRoles.size} 位专家工作中 · ${done} / ${run!.tasks.length} 完成`}
               </div>
-              <button className="secondary full danger-hover" onClick={cancel}>
+              <button className="secondary full danger-hover" onClick={cancel} disabled={cancelling}>
                 <Square size={14} />
-                取消运行
+                {cancelling ? '正在取消…' : '取消运行'}
               </button>
               <p>已完成任务的产出会保留</p>
+            </>
+          ) : run?.status === 'interrupted' ? (
+            <>
+              <button className="primary full" onClick={() => recoveryPanel.current?.scrollIntoView({ block: 'center' })}>
+                查看恢复选项 <ArrowRight size={15} />
+              </button>
+              <p>保留已有成果，核对后继续原任务</p>
             </>
           ) : run?.status === 'completed' && project.preview_url ? (
             <>

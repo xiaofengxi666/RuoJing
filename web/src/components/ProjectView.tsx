@@ -7,28 +7,36 @@ import {
   CheckCheck,
   Code2,
   ExternalLink,
+  Download,
+  PenLine,
   Gamepad2,
   LoaderCircle,
+  Play,
   Sparkles,
+  Store,
   Trash2,
   Users,
 } from 'lucide-react'
-import { api, coreUrl, errMsg } from '../api'
+import { api, errMsg } from '../api'
+import { ResourceLink } from './Resource'
 import { useEvents, useProjectEvents } from '../events'
 import { byCreatedDesc, reduceRun } from '../feed'
 import { useMeta } from '../meta'
 import { ACTIVE_RUN_STATUSES, TERMINAL_RUN_STATUSES, type Project, type Run } from '../types'
-import { engineName, fmtRelative, useToast, type Tab } from '../ui'
+import { engineIcon, engineName, fmtRelative, useToast, type Tab } from '../ui'
 import TeamPanel from './TeamPanel'
 import AssetsPanel from './AssetsPanel'
 import WorkspacePanel from './WorkspacePanel'
 import PlayPanel from './PlayPanel'
+import ProjectDetailsDialog from './ProjectDetailsDialog'
+import CommercePanel from './CommercePanel'
 
 const TABS: { id: Tab; label: string; icon: typeof Users }[] = [
   { id: 'team', label: '专家团', icon: Users },
   { id: 'assets', label: '资产库', icon: Boxes },
   { id: 'workspace', label: '工程', icon: Code2 },
   { id: 'play', label: '试玩', icon: Gamepad2 },
+  { id: 'commerce', label: '商业化', icon: Store },
 ]
 
 const STEPS = ['描述需求', '制作人规划', '专家制作', 'QA 验收', '试玩发布']
@@ -84,6 +92,8 @@ function progressOf(run: Run | null, project: Project): Progress {
     }
     case 'failed':
       return { title: '本次运行失败', desc: run.error || '查看实时动态了解失败原因，修改需求后重新开始。', tone: 'bad', done: 1, current: 2 }
+    case 'interrupted':
+      return { title: '本次运行等待恢复', desc: run.error || '在制作记录中继续本次运行。', tone: 'warn', done: 1, current: 2 }
     case 'cancelled':
       return { title: '本次运行已取消', desc: '已完成的任务产出会保留，可以继续给专家团布置任务。', tone: 'bad', done: 1, current: 2 }
   }
@@ -103,6 +113,8 @@ export default function ProjectView({ project, tab, onTab, onProjectUpdated, onE
   const notify = useToast()
   const { subscribe, connected } = useProjectEvents(project.id)
   const [latest, setLatest] = useState<Run | null>(null)
+  const [editing, setEditing] = useState(false)
+  const [downloading, setDownloading] = useState(false)
   const latestRef = useRef<Run | null>(null)
   latestRef.current = latest
 
@@ -128,6 +140,8 @@ export default function ProjectView({ project, tab, onTab, onProjectUpdated, onE
   }, [loadLatest])
 
   useEvents(subscribe, (ev) => {
+    if (ev.type === 'connection.restored') { loadLatest(); refreshProject() }
+    if (ev.type === 'project.updated') refreshProject()
     // Runs and builds may change preview_url / updated_at.
     if (ev.type === 'run.status' && TERMINAL_RUN_STATUSES.includes(ev.data.status)) refreshProject()
     if (!ev.run_id) return
@@ -145,6 +159,22 @@ export default function ProjectView({ project, tab, onTab, onProjectUpdated, onE
     }
   }
 
+  const download = async () => {
+    if (downloading) return
+    setDownloading(true)
+    try {
+      const blob = await api.downloadProject(project.id)
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = `${project.name.replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_')}-source.zip`
+      link.click()
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+      notify('工程源码已打包下载')
+    } catch (e) { onError(errMsg(e)) }
+    finally { setDownloading(false) }
+  }
+
   const navigateTabs = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
     const next = event.key === 'ArrowRight' ? (index + 1) % TABS.length
       : event.key === 'ArrowLeft' ? (index - 1 + TABS.length) % TABS.length
@@ -160,48 +190,57 @@ export default function ProjectView({ project, tab, onTab, onProjectUpdated, onE
   const progress = progressOf(latest, project)
   const active = latest ? ACTIVE_RUN_STATUSES.includes(latest.status) : false
   const incomplete = latest?.status === 'incomplete'
+  const EngineIcon = engineIcon(project.engine)
   const SummaryIcon = progress.tone === 'bad' || progress.tone === 'warn' ? AlertCircle : progress.tone === 'busy' ? LoaderCircle : progress.tone === 'done' ? CheckCheck : Sparkles
 
   return (
     <div className="project-page">
       <header className="project-header">
-        <div>
-          <div className="title-line">
-            <h1>{project.name}</h1>
-            <span className="version-tag">{project.dimension.toUpperCase()}</span>
-            <span className={'status-chip ' + (active ? 'busy' : incomplete ? 'warn' : project.preview_url ? 'good' : '')}>
-              <i />
-              {active ? '制作中' : incomplete ? '未完成' : project.preview_url ? '可试玩' : latest ? '待继续' : '待开始'}
-            </span>
-          </div>
-          <div className="project-meta">
-            <span>{engineName(engines, project.engine)}</span>
-            <i />
-            <span>创建于 {fmtRelative(project.created_at)}</span>
-            <i />
-            <span>更新于 {fmtRelative(project.updated_at)}</span>
-            {project.description && (
-              <>
+        <div className="project-heading">
+          <span className="project-avatar" aria-hidden="true"><EngineIcon size={24} strokeWidth={1.6} /></span>
+          <div className="project-heading-text">
+            <div className="title-line">
+              <h1>{project.name}</h1>
+              <span className="version-tag">{project.dimension.toUpperCase()}</span>
+              <span className={'status-chip ' + (active ? 'busy' : incomplete ? 'warn' : project.preview_url ? 'good' : '')}>
                 <i />
-                <span className="ellipsis project-desc" title={project.description}>
-                  {project.description}
-                </span>
-              </>
-            )}
+                {active ? '制作中' : incomplete ? '未完成' : project.preview_url ? '可试玩' : latest ? '待继续' : '待开始'}
+              </span>
+            </div>
+            {project.description && <p className="project-lede" title={project.description}>{project.description}</p>}
+            <div className="project-meta">
+              <span>{engineName(engines, project.engine)}</span>
+              <i />
+              <span>创建于 {fmtRelative(project.created_at)}</span>
+              <i />
+              <span>更新于 {fmtRelative(project.updated_at)}</span>
+            </div>
           </div>
         </div>
         <div className="header-actions">
-          <button className="icon-button round danger-hover" aria-label="删除项目" title="删除项目" onClick={remove}>
-            <Trash2 size={16} />
-          </button>
+          {/* 次要操作收进按钮组，主操作（试玩）单独突出 */}
+          <div className="action-group" role="group" aria-label="项目操作">
+            <button onClick={() => setEditing(true)}><PenLine size={15}/>编辑资料</button>
+            <button onClick={download} disabled={downloading}>
+              {downloading ? <LoaderCircle size={15} className="spin"/> : <Download size={15}/>}{downloading ? '打包中…' : '下载工程'}
+            </button>
+            <span className="action-divider" aria-hidden="true" />
+            <button className="icon-only danger-hover" aria-label="删除项目" title="删除项目" onClick={remove}>
+              <Trash2 size={16} />
+            </button>
+          </div>
           {project.preview_url && (
-            <a className="secondary" href={coreUrl(project.preview_url)} target="_blank" rel="noreferrer" onClick={() => notify('已在新窗口打开试玩')}>
-              <ExternalLink size={15} />
+            <ResourceLink className="primary" href={project.preview_url} target="_blank" rel="noreferrer" onClick={() => notify('已在新窗口打开试玩')}>
+              <Play size={15} />
               新窗口试玩
-            </a>
+              <ExternalLink size={13} />
+            </ResourceLink>
           )}
         </div>
       </header>
+      {editing && <ProjectDetailsDialog project={project} onClose={() => setEditing(false)} onSaved={(updated) => {
+        onProjectUpdated(updated); setEditing(false); notify('项目资料已保存')
+      }}/>}
 
       <section className={'production-summary ' + progress.tone}>
         <div className="summary-main">
@@ -212,6 +251,7 @@ export default function ProjectView({ project, tab, onTab, onProjectUpdated, onE
             <strong>{progress.title}</strong>
             <p>{progress.desc}</p>
           </div>
+          <span className="summary-count">第 <b>{Math.min(progress.current + 1, STEPS.length)}</b> / {STEPS.length} 步</span>
           {tab !== 'team' && (
             <button className="text-button" onClick={() => onTab('team')}>
               查看制作过程
@@ -225,8 +265,8 @@ export default function ProjectView({ project, tab, onTab, onProjectUpdated, onE
             const current = !done && i === progress.current
             return (
               <li key={label} className={'step' + (done ? ' done' : current ? ' current' : '')} aria-current={current ? 'step' : undefined}>
-                <span>{done ? <Check size={12} /> : i + 1}</span>
-                {label}
+                <i aria-hidden="true" />
+                <span><b>{done ? <Check size={11} strokeWidth={3} /> : i + 1}</b>{label}</span>
               </li>
             )
           })}
@@ -263,6 +303,7 @@ export default function ProjectView({ project, tab, onTab, onProjectUpdated, onE
         {tab === 'assets' && <AssetsPanel project={project} subscribe={subscribe} />}
         {tab === 'workspace' && <WorkspacePanel project={project} subscribe={subscribe} onBuilt={refreshProject} />}
         {tab === 'play' && <PlayPanel project={project} onRefresh={refreshProject} onOpenTab={onTab} />}
+        {tab === 'commerce' && <CommercePanel key={project.id} project={project} active={active} />}
       </div>
     </div>
   )

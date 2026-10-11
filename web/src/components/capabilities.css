@@ -24,7 +24,7 @@
 .team-member-editor > div { padding: 13px; border: 1px solid var(--border); border-radius: 9px; background: var(--bg); }
 .team-member-editor > .selected { border-color: var(--brand-line); }
 .team-member-editor label { display: flex; align-items: center; gap: 10px; cursor: pointer; flex-wrap: wrap; }
-.team-member-editor input { width: 14px; height: 14px; }
+.team-member-editor input[type='checkbox'] { width: 14px; height: 14px; flex: 0 0 14px; padding: 0; margin: 0; accent-color: var(--brand-strong); }
 .team-member-editor strong { font-size: 12px; }
 .team-member-editor small { flex: 1; min-width: 120px; font-size: 10px; }
 .team-member-editor textarea { margin-top: 12px; min-height: 65px; }

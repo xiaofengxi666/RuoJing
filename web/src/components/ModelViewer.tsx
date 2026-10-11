@@ -3,11 +3,13 @@ import * as THREE from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
+import { useResourceUrl } from './Resource'
 
 type Props = { url: string }
 
 /** Minimal glTF/GLB viewer: orbit controls, studio lighting, auto-framing and a ground grid. */
-export default function ModelViewer({ url }: Props) {
+export default function ModelViewer({ url: path }: Props) {
+  const { url, error: resourceError } = useResourceUrl(path)
   const hostRef = useRef<HTMLDivElement>(null)
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
   const [error, setError] = useState('')
@@ -15,7 +17,7 @@ export default function ModelViewer({ url }: Props) {
 
   useEffect(() => {
     const host = hostRef.current
-    if (!host) return
+    if (!host || !url) return
     setStatus('loading')
 
     const renderer = new THREE.WebGLRenderer({ antialias: true })
@@ -134,8 +136,8 @@ export default function ModelViewer({ url }: Props) {
   return (
     <div className="model-viewer">
       <div className="model-viewer-canvas" ref={hostRef} />
-      {status === 'loading' && <div className="model-viewer-overlay">模型加载中…</div>}
-      {status === 'error' && <div className="model-viewer-overlay error">加载失败：{error}</div>}
+      {status === 'loading' && !resourceError && <div className="model-viewer-overlay">模型加载中…</div>}
+      {(status === 'error' || resourceError) && <div className="model-viewer-overlay error">加载失败：{resourceError || error}</div>}
       {status === 'ready' && <div className="model-viewer-stats">{stats} · 左键旋转 / 右键平移 / 滚轮缩放</div>}
     </div>
   )

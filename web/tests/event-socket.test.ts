@@ -1,0 +1,110 @@
+import assert from 'node:assert/strict'
+import { beforeEach, test } from 'node:test'
+
+const intervals = new Map<number, () => void>()
+const timeouts = new Map<number, () => void>()
+let timerId = 0
+Object.assign(globalThis, { window: {
+  location: { origin: 'http://127.0.0.1:8765' },
+  setInterval: (fn: () => void) => { intervals.set(++timerId, fn); return timerId },
+  clearInterval: (id: number) => intervals.delete(id),
+  setTimeout: (fn: () => void) => { timeouts.set(++timerId, fn); return timerId },
+  clearTimeout: (id: number) => timeouts.delete(id),
+} })
+
+class Socket {
+  static OPEN = 1
+  static all: Socket[] = []
+  readyState = 0
+  onopen: (() => void) | null = null
+  onclose: (() => void) | null = null
+  onerror: (() => void) | null = null
+  onmessage: ((message: { data: string }) => void) | null = null
+  sent: string[] = []
+  url: string
+  constructor(url: string) { this.url = url; Socket.all.push(this) }
+  open() { this.readyState = 1; this.onopen?.() }
+  message(data: unknown) { this.onmessage?.({ data: JSON.stringify(data) }) }
+  send(data: string) { this.sent.push(data) }
+  close() { this.readyState = 3; this.onclose?.() }
+}
+Object.assign(globalThis, { WebSocket: Socket })
+const { EventSocket, wsUrl } = await import('../src/api.ts')
+let grants = 0
+Object.assign(globalThis, { fetch: async (_url: string, options: RequestInit) => {
+  const path = JSON.parse(String(options.body)).path
+  const url = new URL(path, 'http://127.0.0.1:8765')
+  url.protocol = 'ws:'; url.searchParams.set('__ticket', 'fixture-' + (++grants))
+  return new Response(JSON.stringify({ url: url.href, expires_in: 30 }), { status: 200 })
+} })
+const settled = () => new Promise(resolve => setImmediate(resolve))
+
+beforeEach(() => { intervals.clear(); timeouts.clear(); Socket.all = [] })
+
+test('heartbeats detect a stalled connection and reconnect with a fresh ticket for the same project', async () => {
+  const status: boolean[] = []
+  const client = new EventSocket('prj_one', () => {}, (ready) => status.push(ready))
+  await settled()
+  const first = Socket.all[0]
+  first.open()
+  const tick = [...intervals.values()][0]
+  tick()
+  assert.deepEqual(JSON.parse(first.sent[0]), { type: 'ping' })
+  tick() // no pong: the old connection must close
+  assert.deepEqual(status, [true, false])
+  assert.equal(intervals.size, 0)
+  assert.equal(timeouts.size, 1)
+  const retry = [...timeouts.values()][0]
+  timeouts.clear()
+  retry()
+  await settled()
+  const second = Socket.all[1]
+  const granted = new URL(second.url)
+  granted.searchParams.delete('__ticket')
+  assert.equal(granted.href, wsUrl('prj_one'))
+  assert.notEqual(second.url, first.url)
+  second.open()
+  assert.deepEqual(status, [true, false, true])
+  client.close()
+  assert.equal(intervals.size, 0)
+  assert.equal(timeouts.size, 0)
+})
+
+test('pong acknowledges liveness and events continue to arrive', async () => {
+  const received: unknown[] = []
+  const client = new EventSocket('prj_one', (event) => received.push(event))
+  await settled()
+  const socket = Socket.all[0]
+  socket.open()
+  const tick = [...intervals.values()][0]
+  tick()
+  socket.message({ type: 'pong' })
+  tick()
+  assert.equal(socket.readyState, 1)
+  const event = { seq: 1, type: 'run.status', data: { status: 'completed' } }
+  socket.message(event)
+  assert.deepEqual(received, [event])
+  client.close()
+})
+
+test('closing a connecting socket ignores queued callbacks and leaves no retry timers', async () => {
+  const status: boolean[] = []
+  const client = new EventSocket('prj_one', () => assert.fail('event after disposal'), (ready) => status.push(ready))
+  await settled()
+  const socket = Socket.all[0]
+  const queuedOpen = socket.onopen
+  const queuedMessage = socket.onmessage
+  client.close()
+  queuedOpen?.()
+  queuedMessage?.({ data: JSON.stringify({ type: 'run.status' }) })
+  assert.deepEqual(status, [])
+  assert.equal(intervals.size + timeouts.size, 0)
+})
+
+test('disposing while the authentication ticket is pending never opens a socket', async () => {
+  const client = new EventSocket('prj_one', () => assert.fail('disposed event'))
+  client.close()
+  await settled()
+  assert.equal(Socket.all.length, 0)
+  assert.equal(intervals.size + timeouts.size, 0)
+})

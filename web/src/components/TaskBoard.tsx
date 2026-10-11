@@ -3,6 +3,7 @@ import { ChevronDown, ChevronRight, CornerDownRight, LoaderCircle } from 'lucide
 import { TASK_STATUS_LABEL } from '../feed'
 import { roleColor, roleOf, useMeta } from '../meta'
 import type { Task } from '../types'
+import ExperienceDetails from './ExperienceDetails'
 
 type Props = {
   tasks: Task[]
@@ -43,7 +44,8 @@ export default function TaskBoard({ tasks, selected, onSelect, planning }: Props
   const roleIds = [...groups.keys()].sort((a, b) => order(a) - order(b))
 
   const byId = new Map(tasks.map((t) => [t.id, t]))
-  const done = tasks.filter((t) => t.status === 'completed').length
+  const active = tasks.filter((t) => !t.superseded)
+  const done = active.filter((t) => t.status === 'completed').length
 
   const toggle = (id: string) =>
     setExpanded((s) => {
@@ -58,10 +60,10 @@ export default function TaskBoard({ tasks, selected, onSelect, planning }: Props
       <div className="board-heading">
         <strong>任务看板</strong>
         <span className="muted small">
-          {done} / {tasks.length} 完成 · 点击任务筛选动态
+          {done} / {active.length} 完成 · 点击任务筛选动态
         </span>
         <div className="progress">
-          <div style={{ width: `${(done / tasks.length) * 100}%` }} />
+          <div style={{ width: `${active.length ? (done / active.length) * 100 : 0}%` }} />
         </div>
       </div>
       {roleIds.map((rid) => {
@@ -79,7 +81,7 @@ export default function TaskBoard({ tasks, selected, onSelect, planning }: Props
                 return (
                   <div
                     key={t.id}
-                    className={'task-card status-' + t.status + (selected === t.id ? ' selected' : '')}
+                    className={'task-card status-' + t.status + (t.superseded ? ' superseded' : '') + (selected === t.id ? ' selected' : '')}
                     onClick={() => onSelect(t.id)}
                     title="点击筛选该任务的动态"
                   >
@@ -100,6 +102,8 @@ export default function TaskBoard({ tasks, selected, onSelect, planning }: Props
                         {t.status === 'running' ? <LoaderCircle size={11} className="spin" /> : <i />}
                         {TASK_STATUS_LABEL[t.status] ?? t.status}
                       </span>
+                      {t.superseded && <span className="status-chip" title="制作人已安排补救任务替代此任务"><i />已替代</span>}
+                      {t.experience && <span className={'status-chip ' + (t.experience.passed ? 'good' : 'warn')}>{t.experience.passed ? '体验通过' : '体验待修复'}</span>}
                     </div>
                     {t.depends_on.length > 0 && (
                       <div className="task-deps">
@@ -134,6 +138,8 @@ export default function TaskBoard({ tasks, selected, onSelect, planning }: Props
                           </>
                         )}
                         {t.error && <p className="job-error">{t.error}</p>}
+                        <ExperienceDetails report={t.experience} attempts={t.playtests}/>
+                        {t.diagnostics && <p className="muted small">执行 {t.steps ?? 0} 步 · 模型重试 {t.diagnostics.model_retries} 次 · 历史整理 {t.diagnostics.context_compactions} 次 · 超限恢复 {t.diagnostics.context_overflow_retries ?? 0} 次</p>}
                         {t.artifacts.length > 0 && (
                           <>
                             <span className="section-eyebrow">产出</span>

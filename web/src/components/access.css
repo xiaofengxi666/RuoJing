@@ -1,0 +1,6 @@
+.access-gate { min-height: 100dvh; display: grid; place-items: center; padding: 24px; }
+.access-gate form { display: grid; gap: 16px; width: min(100%, 420px); padding: 28px; border: 1px solid var(--border); border-radius: 16px; background: var(--panel); }
+.access-gate h1, .access-gate p { margin: 0; }
+.access-gate p { line-height: 1.6; }
+.access-gate input { min-width: 0; width: 100%; padding: 10px 12px; }
+.access-gate [role="alert"] { color: var(--danger); }

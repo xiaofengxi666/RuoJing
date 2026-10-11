@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Heart, MessageCircle, Eye, Plus, Tag, Send } from 'lucide-react'
-import { api, coreUrl, errMsg } from '../api'
+import { api, errMsg } from '../api'
+import { ResourceImage } from './Resource'
 import type { CommunityPost, Comment, Project } from '../types'
 import Modal from './Modal'
 import './community.css'
@@ -100,7 +101,7 @@ export default function CommunityPage({ projects }: { projects: Project[] }) {
           {posts.map((post) => (
             <div key={post.id} className="community-card" onClick={() => handleViewPost(post)}>
               {post.preview_url && (
-                <img src={coreUrl(post.preview_url)} alt={post.title} className="post-preview" />
+                <ResourceImage src={post.preview_url} alt={post.title} className="post-preview" />
               )}
               <div className="post-content">
                 <h3>{post.title}</h3>
@@ -306,7 +307,7 @@ function PostDetailDialog({
     <Modal title={post.title} onClose={onClose} wide>
       <div className="post-detail">
         {post.preview_url && (
-          <img src={coreUrl(post.preview_url)} alt={post.title} className="detail-preview" />
+          <ResourceImage src={post.preview_url} alt={post.title} className="detail-preview" />
         )}
         <div className="detail-content">
           <p className="detail-description">{post.description}</p>
