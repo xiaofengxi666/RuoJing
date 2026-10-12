@@ -150,10 +150,12 @@ class Services:
         if image_asset_id:
             image = self.storage.asset_path(pid, self.storage.get_asset(pid, image_asset_id))
         async with self.lanes.use("model3d"):
-            data = await backend.generate(prompt=prompt, image=image)
+            generated = await backend.generate(prompt=prompt, image=image)
         glb = self.storage.new_asset_path(pid, "model", ".glb", name or prompt[:24] or "model")
-        glb.write_bytes(data)
+        glb.write_bytes(generated.data)
         meta = {"mode": "image" if image else "text", "image_asset_id": image_asset_id}
+        if generated.task_id:
+            meta["provider_task_id"] = generated.task_id
         preview = None
         if self.blender.executable():
             try:

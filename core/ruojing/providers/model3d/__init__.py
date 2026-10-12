@@ -5,6 +5,7 @@ blockout geometry goes through the parametric Blender pipeline in ruojing.modeli
 import asyncio
 import base64
 import mimetypes
+from dataclasses import dataclass
 from pathlib import Path
 
 import httpx
@@ -12,6 +13,12 @@ import httpx
 
 class Model3DError(RuntimeError):
     pass
+
+
+@dataclass
+class GeneratedModel:
+    data: bytes
+    task_id: str | None = None  # 服务商侧的任务 id；绑骨/动画等后续任务凭它引用模型，本地后端没有
 
 
 def _data_uri(path: Path) -> str:
@@ -43,7 +50,7 @@ class Model3DProvider:
     def configured(self) -> bool:
         return bool(self.config.get("api_key"))
 
-    async def generate(self, *, prompt: str = "", image: Path | None = None) -> bytes:
+    async def generate(self, *, prompt: str = "", image: Path | None = None) -> GeneratedModel:
         raise NotImplementedError
 
 
@@ -95,7 +102,7 @@ class Tripo(Model3DProvider):
 
             url = await _poll(client, f"{self.base}/tasks/{task_id}", headers, read, interval=2)
             # 模型地址 5 分钟后过期，轮询成功后立即下载
-            return (await client.get(url, timeout=300)).content
+            return GeneratedModel((await client.get(url, timeout=300)).content, task_id)
 
 
 class Meshy(Model3DProvider):
@@ -119,7 +126,8 @@ class Meshy(Model3DProvider):
                                                    "enable_pbr": True})).json()
                 if "result" not in created:
                     raise Model3DError(f"Meshy 提交失败：{created}")
-                url = await _poll(client, f"{self.base}/v1/image-to-3d/{created['result']}", headers, read)
+                task_id = created["result"]
+                url = await _poll(client, f"{self.base}/v1/image-to-3d/{task_id}", headers, read)
             else:
                 preview = (await client.post(f"{self.base}/v2/text-to-3d", headers=headers,
                                              json={"mode": "preview", "prompt": prompt[:600], "art_style": "realistic"})).json()
@@ -128,10 +136,13 @@ class Meshy(Model3DProvider):
                 await _poll(client, f"{self.base}/v2/text-to-3d/{preview['result']}", headers, read)
                 refine = (await client.post(f"{self.base}/v2/text-to-3d", headers=headers,
                                             json={"mode": "refine", "preview_task_id": preview["result"], "enable_pbr": True})).json()
-                url = await _poll(client, f"{self.base}/v2/text-to-3d/{refine['result']}", headers, read)
+                if "result" not in refine:
+                    raise Model3DError(f"Meshy 提交失败：{refine}")
+                task_id = refine["result"]  # 绑骨要求带贴图的模型，引用 refine 任务而不是 preview
+                url = await _poll(client, f"{self.base}/v2/text-to-3d/{task_id}", headers, read)
             if not url:
                 raise Model3DError("Meshy 没有返回 glb 地址")
-            return (await client.get(url, timeout=300)).content
+            return GeneratedModel((await client.get(url, timeout=300)).content, task_id)
 
 
 class Hunyuan3DLocal(Model3DProvider):
@@ -156,7 +167,7 @@ class Hunyuan3DLocal(Model3DProvider):
                 raise Model3DError(f"无法连接混元3D 服务：{self.config['base_url']}") from None
             if response.status_code >= 400 or not response.content.startswith(b"glTF"):
                 raise Model3DError(f"混元3D 生成失败：{response.text[:300]}")
-            return response.content
+            return GeneratedModel(response.content)
 
 
 PROVIDERS: dict[str, type[Model3DProvider]] = {cls.id: cls for cls in (Tripo, Meshy, Hunyuan3DLocal)}
