@@ -48,39 +48,53 @@ class Model3DProvider:
 
 
 class Tripo(Model3DProvider):
+    """Tripo OpenAPI v3（v2 已于 2026-11-01 下线）：每种能力一个端点，文件与上游任务统一走 `input` 字段。"""
     id = "tripo"
     name = "Tripo3D"
-    base = "https://api.tripo3d.ai/v2/openapi"
+    base = "https://openapi.tripo3d.ai/v3"
+    model = "tripo-v3.1"  # 固定模型版本，保证同一项目的产出一致
+
+    async def _create(self, client: httpx.AsyncClient, headers: dict, endpoint: str, body: dict) -> dict:
+        response = await client.post(f"{self.base}/{endpoint}", headers=headers, json=body)
+        try:
+            return response.json()
+        except ValueError:
+            return {"code": response.status_code, "message": response.text[:300]}
 
     async def generate(self, *, prompt="", image=None):
         headers = {"Authorization": f"Bearer {self.config['api_key']}"}
         async with httpx.AsyncClient(timeout=120) as client:
             if image is not None:
-                upload = await client.post(f"{self.base}/upload", headers=headers,
+                upload = await client.post(f"{self.base}/files", headers=headers,
                                            files={"file": (image.name, image.read_bytes(), mimetypes.guess_type(image.name)[0] or "image/png")})
-                token = upload.json().get("data", {}).get("image_token")
+                token = (upload.json().get("data") or {}).get("file_token") if upload.status_code < 400 else None
                 if not token:
                     raise Model3DError(f"Tripo 上传图片失败：{upload.text[:300]}")
-                body = {"type": "image_to_model", "file": {"type": image.suffix.lstrip(".").replace("jpeg", "jpg") or "png", "file_token": token}}
+                created = await self._create(client, headers, "generation/image-to-model", {"input": token, "model": self.model})
+                if created.get("code") != 0:
+                    # 官方文档对图生模型的字段名前后不一（input / file_token）；创建失败不计费，换字段重试一次
+                    created = await self._create(client, headers, "generation/image-to-model",
+                                                 {"file_token": token, "model": self.model})
             else:
-                body = {"type": "text_to_model", "prompt": prompt[:1000]}
-            created = (await client.post(f"{self.base}/task", headers=headers, json=body)).json()
+                created = await self._create(client, headers, "generation/text-to-model", {"prompt": prompt[:1000], "model": self.model})
             if created.get("code") != 0:
                 raise Model3DError(f"Tripo 提交失败：{created.get('message', created)}")
             task_id = created["data"]["task_id"]
 
             def read(data):
-                task = data.get("data", {})
+                task = data.get("data") or {}
                 status = task.get("status")
                 if status in {"failed", "banned", "expired", "cancelled", "unknown"}:
                     return False, None, f"Tripo 任务失败：{status}"
                 if status == "success":
-                    output = task.get("output", {})
-                    model = output.get("pbr_model") or output.get("model") or output.get("base_model")
-                    return True, model.get("url") if isinstance(model, dict) else model, None
+                    url = (task.get("output") or {}).get("model_url")
+                    if not url:
+                        return False, None, "Tripo 没有返回模型地址"
+                    return True, url, None
                 return False, None, None
 
-            url = await _poll(client, f"{self.base}/task/{task_id}", headers, read)
+            url = await _poll(client, f"{self.base}/tasks/{task_id}", headers, read, interval=2)
+            # 模型地址 5 分钟后过期，轮询成功后立即下载
             return (await client.get(url, timeout=300)).content
 
 
