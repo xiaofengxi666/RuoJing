@@ -1,5 +1,6 @@
 """Process-wide services plus the asset operations shared by the REST API and the experts' tools."""
 import asyncio
+import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -36,7 +37,11 @@ class Services:
     library: Library = field(init=False)
     preview: PreviewServer = field(init=False)
     console: dict[str, list] = field(default_factory=dict)  # web game runtime errors per project
-    base_url: str = "http://127.0.0.1:8765"  # where headless browsers reach this server
+    # Origin of this creator service, used as the preview grant's parent origin when a
+    # check is not tied to an HTTP request (e.g. the agent's engine_run tool). The desktop
+    # shell passes it explicitly because it picks a random port; otherwise the first
+    # request records the real address (see app.services).
+    base_url: str = field(default_factory=lambda: os.environ.get("RUOJING_BASE_URL", "").strip().rstrip("/"))
 
     def __post_init__(self):
         from .runtime.rollout import RecoveryRequired, RunLease
@@ -231,7 +236,10 @@ class Services:
             static.action = "run"
             return static
         self.console[pid] = []
-        result = await engine.smoke(self.preview.grant(pid, "index.html", base_url or self.base_url))
+        # The headless probe loads the page top-level, so the parent origin only scopes the
+        # grant; fall back to a loopback origin when the service address is still unknown.
+        parent = base_url or self.base_url or "http://127.0.0.1"
+        result = await engine.smoke(self.preview.grant(pid, "index.html", parent))
         await asyncio.sleep(0.2)
         errors = [e for e in self.console.get(pid, []) if e.get("level") == "error"]
         if errors:

@@ -32,8 +32,8 @@ DEFAULTS = {
     "engines": {"godot_path": "", "blender_path": "", "cocos_creator_path": "", "unity_path": "", "unreal_path": "",
                 "browser_path": "", "node_path": "",
                 # Engine source trees are used as offline API references for the engineers.
-                "godot_source": "E:/Harmong_Zero/godot-master",
-                "cocos_source": "E:/Harmong_Zero/cocos4-4.0.0"},
+                # Optional; see source_dir() for the environment fallbacks.
+                "godot_source": "", "cocos_source": ""},
     "concurrency": {"tasks": 4, "llm": 4, "image": 2, "model3d": 2, "blender": 1, "engine": 1},
     "agent": {"max_steps": 24, "max_fix_rounds": 2, "max_replans": 1, "context_budget": 160000,
               "max_parallel_tools": 4, "llm_compaction": True, "max_context_retries": 3},
@@ -203,6 +203,15 @@ class Settings:
             os.replace(tmp, self.path)
             self._data = data
         return self.masked()
+
+
+def source_dir(settings: "Settings", key: str, env: str) -> Path | None:
+    """Explicit setting, then env var; None when neither names an existing directory."""
+    for value in (settings.get(key, ""), os.environ.get(env, "")):
+        value = (value or "").strip().strip('"').strip()
+        if value and Path(value).expanduser().is_dir():
+            return Path(value).expanduser()
+    return None
 
 
 def find_executable(configured: str, env: str, names: list[str], candidates: list[str] = ()) -> str | None:

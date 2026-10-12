@@ -1,5 +1,6 @@
 import asyncio
 import shutil
+import os
 from pathlib import Path
 
 import pytest
@@ -7,7 +8,8 @@ import pytest
 from ruojing.config import Settings
 from ruojing.engines import create_engines
 
-GODOT_SOURCE = Path("E:/Harmong_Zero/godot-master")
+# Point RUOJING_GODOT_SOURCE at a local godot checkout to run the API lookup test.
+GODOT_SOURCE = Path(os.environ.get("RUOJING_GODOT_SOURCE") or "/nonexistent")
 
 
 @pytest.fixture

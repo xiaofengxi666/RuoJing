@@ -7,7 +7,7 @@ import uuid
 from functools import lru_cache
 from pathlib import Path
 
-from ..config import find_executable
+from ..config import find_executable, source_dir
 from .base import BuildResult, Engine, error_lines, run_process, write_if_missing
 
 CANDIDATES = ["C:/ProgramData/cocos/editors/Creator/*/CocosCreator.exe",
@@ -66,10 +66,11 @@ class CocosEngine(Engine):
             {"extends": "./temp/tsconfig.cocos.json", "compilerOptions": {"strict": False}}, indent=2))
         write_if_missing(game_dir / "assets/scripts/GameRoot.ts", GAME_ROOT.replace("%s", json.dumps(f"[若境] {project['name']} 启动")))
         write_if_missing(game_dir / "assets/scripts/GameRoot.ts.meta", _meta("typescript", "4.0.24"))
-        source = Path(self.settings.get("engines.cocos_source", ""))
-        template = source / "editor/assets/default_file_content/scene" / f"{project.get('dimension', '2d')}.scene"
+        source = source_dir(self.settings, "engines.cocos_source", "RUOJING_COCOS_SOURCE")
+        template = (source / "editor/assets/default_file_content/scene" / f"{project.get('dimension', '2d')}.scene"
+                    if source else None)
         scene = game_dir / "assets/scenes/main.scene"
-        if template.is_file() and not scene.exists():
+        if template and template.is_file() and not scene.exists():
             scene.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(template, scene)
             scene.with_suffix(".scene.meta").write_text(_meta("scene", "1.1.50"), "utf-8")
@@ -102,9 +103,10 @@ class CocosEngine(Engine):
         return await self._build(game_dir, platform, "export")
 
     def lookup_api(self, query: str) -> str:
-        files = _ts_files(self.settings.get("engines.cocos_source", ""))
+        source = source_dir(self.settings, "engines.cocos_source", "RUOJING_COCOS_SOURCE")
+        files = _ts_files(str(source)) if source else []
         if not files:
-            return "未找到 Cocos 引擎源码（设置 engines.cocos_source）。"
+            return "未找到 Cocos 引擎源码。可在 设置 → 引擎 → Cocos 源码目录 中配置。"
         name = query.strip().split(".")[0]
         pattern = re.compile(rf"export\s+(?:abstract\s+)?(?:class|interface|enum|function|const)\s+{re.escape(name)}\b")
         for path in files:

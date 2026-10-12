@@ -96,6 +96,7 @@ function startCore(port) {
       RUOJING_WEB_DIST: webDistDir(),
       RUOJING_HOME: app.getPath('userData'),
       RUOJING_AUTH_TOKEN: authToken,
+      RUOJING_BASE_URL: coreBase,
       RUOJING_CREATOR_ORIGINS: [coreBase, DEV_URL].filter(Boolean).join(','),
       PYTHONUNBUFFERED: '1',
       PYTHONIOENCODING: 'utf-8',

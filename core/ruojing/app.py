@@ -58,7 +58,11 @@ app.add_middleware(CreatorBoundary)
 
 
 def services(request: Request) -> Services:
-    return request.app.state.services
+    svc = request.app.state.services
+    if not svc.base_url:
+        # Remember where this service actually listens (random port in the desktop app).
+        svc.base_url = str(request.base_url).rstrip("/")
+    return svc
 
 
 def _project(request: Request, pid: str) -> dict:

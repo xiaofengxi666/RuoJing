@@ -5,7 +5,7 @@ import xml.etree.ElementTree as ET
 from functools import lru_cache
 from pathlib import Path
 
-from ..config import find_executable
+from ..config import find_executable, source_dir
 from .base import BuildResult, Engine, error_lines, run_process, write_if_missing
 
 CANDIDATES = [
@@ -204,10 +204,11 @@ class GodotEngine(Engine):
         return BuildResult(ok, "export", log[-8000:], [output] if ok else [])
 
     def lookup_api(self, query: str) -> str:
-        source = Path(self.settings.get("engines.godot_source", ""))
-        index = _doc_index(str(source))
+        source = source_dir(self.settings, "engines.godot_source", "RUOJING_GODOT_SOURCE")
+        index = _doc_index(str(source)) if source else {}
         if not index:
-            return f"未找到 Godot 文档源（{source}/doc/classes）。可在设置 engines.godot_source 中配置 godot 源码路径。"
+            where = f"（{source}/doc/classes）" if source else ""
+            return f"未找到 Godot 文档源{where}。可在 设置 → 引擎 → Godot 源码目录 中配置 godot 源码路径。"
         name = query.strip().split(".")[0]
         member = query.strip().split(".")[1] if "." in query else ""
         match = next((path for cls, path in index.items() if cls.lower() == name.lower()), None)
