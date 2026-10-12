@@ -467,6 +467,7 @@ class RunIn(BaseModel):
     role: str | None = None
     team_id: str | None = Field(None, min_length=1, max_length=100)
     skill_ids: list[str] | None = Field(None, max_length=MAX_SELECTED_SKILLS)
+    review_plan: bool = False
 
 
 @app.post("/api/projects/{pid}/runs")
@@ -474,7 +475,7 @@ async def start_run(request: Request, pid: str, body: RunIn):
     _project(request, pid)
     try:
         return request.app.state.team.start(pid, body.prompt, body.mode, body.role, skill_ids=body.skill_ids,
-                                            team_id=body.team_id, quality=body.quality)
+                                            team_id=body.team_id, quality=body.quality, review_plan=body.review_plan)
     except ValueError as error:
         raise HTTPException(400, str(error)) from None
 
@@ -495,6 +496,7 @@ async def get_run(request: Request, rid: str):
         raise HTTPException(404, "运行不存在") from None
     if rid in request.app.state.team.runs:
         run["events"] = services(request).bus.history(rid)
+    run["plan_proposal"] = request.app.state.team.proposal_view(run)
     return run
 
 
@@ -537,6 +539,23 @@ async def steer_run(request: Request, rid: str, body: SteeringIn):
 
 class ResumeIn(BaseModel):
     resolutions: list[CallResolution] = Field(default_factory=list, max_length=100)
+
+
+class PlanDecisionIn(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    action: Literal["approve", "revise"]
+    feedback: str = Field("", max_length=2000)
+    answers: dict[str, int] = Field(default_factory=dict, max_length=3)
+
+
+@app.post("/api/runs/{rid}/plan")
+async def decide_plan(request: Request, rid: str, body: PlanDecisionIn):
+    try:
+        return request.app.state.team.decide_plan(rid, body.action, body.feedback, body.answers)
+    except KeyError:
+        raise HTTPException(404, "运行不存在") from None
+    except ValueError as error:
+        raise HTTPException(409, str(error)) from None
 
 
 @app.post("/api/runs/{rid}/resume")

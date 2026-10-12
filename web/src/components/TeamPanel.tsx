@@ -27,13 +27,22 @@ import TeamSelector from './TeamSelector'
 import QualitySelector, { qualityLabel } from './QualitySelector'
 import SteeringComposer from './SteeringComposer'
 import AcceptanceDetails from './AcceptanceDetails'
+import PlanReviewCard, { ReviewPlanToggle, useReviewPlanPreference } from './PlanReviewCard'
 import type { CallResolution, GameQuality } from '../types'
 
-type Props = { project: Project; subscribe: Subscribe; onOpenTab: (tab: Tab) => void }
+type Props = {
+  project: Project
+  subscribe: Subscribe
+  onOpenTab: (tab: Tab) => void
+  /** 来自试玩页等处的待发送文字（例如运行错误修复请求），放入合适的输入框后清除。 */
+  draft?: string
+  onDraftConsumed?: () => void
+}
 
 const RUN_TONE: Record<string, string> = {
   queued: 'busy',
   planning: 'busy',
+  awaiting_approval: 'warn',
   running: 'busy',
   completed: 'good',
   incomplete: 'warn',
@@ -42,7 +51,7 @@ const RUN_TONE: Record<string, string> = {
   interrupted: 'warn',
 }
 
-export default function TeamPanel({ project, subscribe, onOpenTab }: Props) {
+export default function TeamPanel({ project, subscribe, onOpenTab, draft, onDraftConsumed }: Props) {
   const { roles } = useMeta()
   const input = useRef<HTMLTextAreaElement>(null)
   const recoveryPanel = useRef<HTMLDivElement>(null)
@@ -59,6 +68,8 @@ export default function TeamPanel({ project, subscribe, onOpenTab }: Props) {
   const [resuming, setResuming] = useState(false)
   const [resolutions, setResolutions] = useState<CallResolution[]>([])
   const [error, setError] = useState<string | null>(null)
+  const [reviewPlan, setReviewPlan] = useReviewPlanPreference()
+  const [steerDraft, setSteerDraft] = useState('')
 
   // Runs
   const [runs, setRuns] = useState<Run[]>([])
@@ -68,6 +79,7 @@ export default function TeamPanel({ project, subscribe, onOpenTab }: Props) {
   const [feed, setFeed] = useState<FeedItem[]>([])
   const [taskFilter, setTaskFilter] = useState<string | null>(null)
   const [side, setSide] = useState<'runs' | 'roles'>('runs')
+  const [runsLoaded, setRunsLoaded] = useState(false)
 
   const runIdRef = useRef<string | null>(null)
   const loadingRef = useRef(false)
@@ -95,6 +107,7 @@ export default function TeamPanel({ project, subscribe, onOpenTab }: Props) {
   useEffect(() => {
     loadRuns().then((list) => {
       if (!runIdRef.current && list.length) selectRun(list[0].id)
+      setRunsLoaded(true)
     })
   }, [loadRuns])
 
@@ -191,7 +204,7 @@ export default function TeamPanel({ project, subscribe, onOpenTab }: Props) {
     setSubmitting(true)
     setError(null)
     try {
-      const r = await api.createRun(project.id, { prompt: text, mode, quality: project.engine === 'web' ? quality : undefined, role: mode === 'expert' ? role : undefined, team_id: mode === 'team' && teamId ? teamId : undefined })
+      const r = await api.createRun(project.id, { prompt: text, mode, quality: project.engine === 'web' ? quality : undefined, role: mode === 'expert' ? role : undefined, team_id: mode === 'team' && teamId ? teamId : undefined, review_plan: mode === 'team' && reviewPlan })
       setRuns((rs) => [r, ...rs.filter((x) => x.id !== r.id)])
       setPrompt('')
       await selectRun(r.id)
@@ -232,6 +245,20 @@ export default function TeamPanel({ project, subscribe, onOpenTab }: Props) {
     }
   }
   const planning = run?.status === 'queued' || run?.status === 'planning'
+  const awaiting = run?.status === 'awaiting_approval' && !!run.plan_proposal
+
+  // 外部传来的草稿：运行中（非待确认）放进补充要求，否则放进新任务输入框。
+  useEffect(() => {
+    if (!draft || !runsLoaded || detailLoading || (runId && !run)) return
+    if (run && ACTIVE_RUN_STATUSES.includes(run.status)) {
+      setSteerDraft(draft)
+    } else {
+      setPrompt(draft)
+      setMode('team')
+      window.setTimeout(() => input.current?.focus(), 0)
+    }
+    onDraftConsumed?.()
+  }, [draft, runsLoaded, detailLoading, runId, run, onDraftConsumed])
   const busyRoles = new Set(run?.tasks.filter((t) => t.status === 'running').map((t) => t.role) ?? [])
   const done = run?.tasks.filter((t) => t.status === 'completed').length ?? 0
   const focusComposer = () => input.current?.focus()
@@ -241,6 +268,8 @@ export default function TeamPanel({ project, subscribe, onOpenTab }: Props) {
       <div className="team-main">
         {run ? (
           <>
+            {awaiting && <PlanReviewCard key={run.id} run={run} proposal={run.plan_proposal!} initialFeedback={steerDraft}
+              cancelling={cancelling} onCancel={cancel} onDecided={() => { setSteerDraft(''); void refreshRunDetail(run.id) }} />}
             <section className="run-card">
               <div className="run-card-head">
                 <span className="note-shot">{run.mode === 'team' ? '专家团' : roleName(roles, run.role)}</span>
@@ -356,7 +385,7 @@ export default function TeamPanel({ project, subscribe, onOpenTab }: Props) {
           </div>
         )}
 
-        {active && run ? <SteeringComposer key={run.id} run={run} onSent={() => void refreshRunDetail(run.id)}/> : <form className="composer revise-composer" onSubmit={submit}>
+        {awaiting ? null : active && run ? <SteeringComposer key={run.id + (steerDraft ? ':draft' : '')} run={run} initialText={steerDraft} onSent={() => { setSteerDraft(''); void refreshRunDetail(run.id) }}/> : <form className="composer revise-composer" onSubmit={submit}>
           <textarea
             ref={input}
             aria-label="给专家团的需求"
@@ -401,6 +430,7 @@ export default function TeamPanel({ project, subscribe, onOpenTab }: Props) {
             <span className="composer-spacer" />
             {mode === 'team' && <TeamSelector engine={project.engine} value={teamId} onChange={setTeamId} onInvalid={setTeamIssue} disabled={submitting}/>}
             {project.engine === 'web' && <QualitySelector value={quality} onChange={setQuality} disabled={submitting}/>}
+            {mode === 'team' && <ReviewPlanToggle value={reviewPlan} onChange={setReviewPlan} disabled={submitting}/>}
             <span className="composer-hint">Ctrl + Enter 发送</span>
             <button className="send-button" aria-label="发送给专家团" disabled={prompt.trim().length < 2 || submitting || (mode === 'team' && !!teamId && teamIssue)}>
               {submitting ? <LoaderCircle className="spin" size={17} /> : <ArrowUp size={18} />}
@@ -422,8 +452,8 @@ export default function TeamPanel({ project, subscribe, onOpenTab }: Props) {
           {active ? (
             <>
               <div className="busy-label">
-                <LoaderCircle size={15} className="spin" />
-                {planning ? '制作人正在规划任务…' : `${busyRoles.size} 位专家工作中 · ${done} / ${run!.tasks.length} 完成`}
+                {awaiting ? <PenLine size={15} /> : <LoaderCircle size={15} className="spin" />}
+                {awaiting ? '计划已拟好，等待你确认' : planning ? '制作人正在规划任务…' : `${busyRoles.size} 位专家工作中 · ${done} / ${run!.tasks.length} 完成`}
               </div>
               <button className="secondary full danger-hover" onClick={cancel} disabled={cancelling}>
                 <Square size={14} />

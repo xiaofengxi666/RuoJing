@@ -2,7 +2,7 @@
 import json
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from ..acceptance import AcceptanceContract, CriterionReview, contract_hash, engine_actions, evaluate_criteria, normalize_contract
 from ..modeling.spec import ModelSpec
@@ -304,10 +304,28 @@ class PlannedTask(BaseModel):
                                          description="任务必须产出的工程相对文件路径；系统会检查文件确实存在。只读 QA 通过 report_qa 提交报告，此列表应为空")
 
 
+class PlanQuestion(BaseModel):
+    id: str = Field(pattern=r"^[a-z][a-z0-9_]{0,31}$")
+    question: str = Field(min_length=2, max_length=200, description="需要用户决定的关键取舍")
+    options: list[str] = Field(min_length=2, max_length=4, description="2–4 个互斥选项，每项不超过 60 字")
+    recommended: int = Field(ge=0, le=3, description="推荐选项的下标；计划须按推荐项制定")
+    reason: str = Field("", max_length=200, description="推荐理由")
+
+    @model_validator(mode="after")
+    def check_options(self):
+        if self.recommended >= len(self.options):
+            raise ValueError("recommended 超出选项范围")
+        if any(not 1 <= len(option.strip()) <= 60 for option in self.options) or len(set(self.options)) != len(self.options):
+            raise ValueError("选项须为 1–60 字且互不重复")
+        return self
+
+
 class PlanArgs(BaseModel):
     summary: str = Field(max_length=2000, description="制作方案概述：玩法、美术风格、技术路线")
     tasks: list[PlannedTask] = Field(min_length=1, max_length=24)
     acceptance: AcceptanceContract | None = Field(None, description="初始计划必须提供本次目标与逐项验收；修复沿用原清单，用户补充要求时可修订")
+    questions: list[PlanQuestion] = Field(default_factory=list, max_length=3,
+                                          description="仅在计划需用户确认时使用：最多 3 个关键取舍选择题，没有真正的取舍就留空")
 
 
 @registry.register("submit_plan", "提交制作计划（任务依赖图）。无依赖的任务会被并发执行。", PlanArgs, replay_safe=True)
@@ -359,6 +377,10 @@ async def submit_plan(ctx: ToolContext, args: PlanArgs):
         raise ToolFailure(str(error)) from None
     ctx.state["plan"] = args.model_dump()
     ctx.state["plan"]["acceptance"] = acceptance
+    if not ctx.state.get("plan_review"):
+        ctx.state["plan"]["questions"] = []  # Nobody is waiting to answer them outside plan review.
+    elif len({q.id for q in args.questions}) != len(args.questions):
+        raise ToolFailure("questions 的 id 不能重复")
     return f"计划已提交：{len(args.tasks)} 个任务"
 
 

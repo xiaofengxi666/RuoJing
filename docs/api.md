@@ -181,11 +181,12 @@ type BuildResult = { ok: boolean; action: string; log: string; artifacts: string
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| POST | `/api/projects/{pid}/runs` | `{prompt, mode:"team"|"expert", role?, skill_ids?: string[] | null}` → `Run` |
+| POST | `/api/projects/{pid}/runs` | `{prompt, mode:"team"|"expert", role?, skill_ids?: string[] | null, review_plan?: boolean}` → `Run`；`review_plan` 为 true 时制作人提交计划后进入 `awaiting_approval` |
 | GET | `/api/projects/{pid}/runs` | `Run[]`（不含 events） |
-| GET | `/api/runs/{rid}` | `Run`，含最近 500 条 `events` |
+| GET | `/api/runs/{rid}` | `Run`，含最近 500 条 `events`；等待确认时 `plan_proposal` 为 `{round, max_rounds, summary, tasks, acceptance, questions, history}`，否则为 null |
 | POST | `/api/runs/{rid}/cancel` | 取消 |
-| POST | `/api/runs/{rid}/steering` | `{text, request_id}` → `SteeringInput`；向当前运行补充要求 |
+| POST | `/api/runs/{rid}/steering` | `{text, request_id}` → `SteeringInput`；向当前运行补充要求（等待确认计划时返回 409） |
+| POST | `/api/runs/{rid}/plan` | `{action:"approve"|"revise", feedback?, answers?: {问题id: 选项下标}}`；选择非推荐选项或填写意见即重新规划，最多修改 3 次；非等待状态返回 409 |
 | POST | `/api/runs/{rid}/resume` | `{resolutions?: [{session_id, key, decision:"retry"|"skip"}]}` → `Run`；从检查点恢复 |
 
 ```ts

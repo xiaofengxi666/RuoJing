@@ -14,6 +14,7 @@ export const RUN_STATUS_LABEL: Record<RunStatus, string> = {
   interrupted: '待恢复',
   queued: '排队中',
   planning: '规划中',
+  awaiting_approval: '待确认计划',
   running: '执行中',
   completed: '已完成',
   incomplete: '未完成',
@@ -146,6 +147,10 @@ export function reduceFeed(feed: FeedItem[], ev: RuoEvent, taskTitle: (id: strin
       const text = `运行状态：${RUN_STATUS_LABEL[st] ?? st}` + (d.error ? ` — ${d.error}` : '')
       return push(TERMINAL_RUN_STATUSES.includes(st) ? finishPending(feed) : feed, { ...base, kind: 'status', text, tone })
     }
+    case 'plan.proposed':
+      return push(feed, { ...base, kind: 'status', tone: 'warn', text: `制作人提交了第 ${d.round} 版计划（${Array.isArray(d.tasks) ? d.tasks.length : 0} 个任务），等待你确认。` })
+    case 'plan.decided':
+      return push(feed, { ...base, kind: 'status', tone: 'info', text: d.action === 'approve' ? '你已批准计划，专家团开始制作。' : `你要求修改计划：${String(d.feedback ?? '')}` })
     case 'plan.created': {
       const n = Array.isArray(d.tasks) ? d.tasks.length : 0
       return push(feed, {
@@ -197,9 +202,12 @@ export function reduceRun(run: Run, ev: RuoEvent): Run {
         finished_at: status === 'interrupted' || status === 'queued' ? null : TERMINAL_RUN_STATUSES.includes(status) ? ev.ts : run.finished_at,
       }
     }
+    case 'plan.proposed':
+      return { ...run, plan_proposal: d as Run['plan_proposal'] }
     case 'plan.created':
       return {
         ...run,
+        plan_proposal: null,
         final_qa_id: d.final_qa_id ?? run.final_qa_id,
         acceptance: d.acceptance ?? run.acceptance,
         plan_summary: d.summary ?? run.plan_summary,

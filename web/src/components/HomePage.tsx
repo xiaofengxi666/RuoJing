@@ -37,6 +37,7 @@ import ModelSelector from './ModelSelector'
 import TeamSelector from './TeamSelector'
 import CreationSelect from './CreationSelect'
 import ExampleShelf from './ExampleShelf'
+import { ReviewPlanToggle, useReviewPlanPreference } from './PlanReviewCard'
 import type { CapabilityKind, CapabilitySection } from './CapabilityPage'
 
 export type CreationRequest = {
@@ -48,6 +49,7 @@ export type CreationRequest = {
   role?: string
   skill_ids?: string[]
   team_id?: string
+  review_plan?: boolean
 }
 
 type Props = {
@@ -297,13 +299,14 @@ export default function HomePage({ projects, busy, onStart, onOpenProject, onPro
     if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); submit() }
   }
 
+  const [reviewPlan, setReviewPlan] = useReviewPlanPreference()
   const manageSkills = () => { setSkillMenu(null); onCapability('skills', 'mine') }
 
   const submit = (e?: React.FormEvent) => {
     e?.preventDefault()
     if (!canSend) return
     setSkillMenu(null)
-    onStart({ prompt: prompt.trim(), engine: engineId, dimension, mode, quality: engineId === 'web' ? quality : undefined, role: mode === 'expert' ? role : undefined, skill_ids: skillId ? [skillId] : undefined, team_id: mode === 'team' && teamId ? teamId : undefined })
+    onStart({ prompt: prompt.trim(), engine: engineId, dimension, mode, quality: engineId === 'web' ? quality : undefined, role: mode === 'expert' ? role : undefined, skill_ids: skillId ? [skillId] : undefined, team_id: mode === 'team' && teamId ? teamId : undefined, review_plan: mode === 'team' && reviewPlan })
   }
 
   const godot = engines.find((e) => e.id === 'godot')
@@ -374,6 +377,7 @@ export default function HomePage({ projects, busy, onStart, onOpenProject, onPro
           {mode === 'team' && <TeamSelector engine={engineId} value={teamId} onChange={setTeamId} onInvalid={setTeamIssue} disabled={busy}/>}
           <span className="composer-spacer" />
           {engineId === 'web' && <QualitySelector value={quality} onChange={value => { qualityInitialized.current = true; setQuality(value) }} disabled={busy}/>}
+          {mode === 'team' && <ReviewPlanToggle value={reviewPlan} onChange={setReviewPlan} disabled={busy}/>}
           <ModelSelector compact disabled={busy} onSettings={() => onSettings('llm')} />
           <button className="send-button" aria-label="开始制作" title="开始制作（Ctrl + Enter）" disabled={!canSend}>
             {busy ? <LoaderCircle className="spin" size={17} /> : <ArrowUp size={18} />}

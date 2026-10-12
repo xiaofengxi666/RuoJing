@@ -1,16 +1,20 @@
 import { useEffect, useRef, useState } from 'react'
-import { Code2, ExternalLink, Gamepad2, Maximize2, RotateCw } from 'lucide-react'
+import { ChevronDown, Code2, ExternalLink, Gamepad2, Maximize2, RotateCw, Wrench, X } from 'lucide-react'
 import { api, errMsg } from '../api'
 import type { Project } from '../types'
 import type { Tab } from '../ui'
+import { addIssue, fixRequest, issueSource, MAX_ISSUES, type PreviewIssue } from '../preview-issues'
+import './play-issues.css'
 
-type Props = { project: Project; onRefresh: () => void; onOpenTab: (tab: Tab) => void }
+type Props = { project: Project; onRefresh: () => void; onOpenTab: (tab: Tab) => void; onAskFix?: (text: string) => void }
 
-export default function PlayPanel({ project, onRefresh, onOpenTab }: Props) {
+export default function PlayPanel({ project, onRefresh, onOpenTab, onAskFix }: Props) {
   const [nonce, setNonce] = useState(0)
   const frame = useRef<HTMLIFrameElement>(null)
   const [src, setSrc] = useState('')
   const [error, setError] = useState('')
+  const [issues, setIssues] = useState<PreviewIssue[]>([])
+  const [showIssues, setShowIssues] = useState(false)
 
   useEffect(() => {
     let active = true
@@ -22,6 +26,9 @@ export default function PlayPanel({ project, onRefresh, onOpenTab }: Props) {
     return () => { active = false }
   }, [project.id, project.preview_url, nonce])
 
+  // 每次重新加载都从干净的错误列表开始。
+  useEffect(() => { setIssues([]); setShowIssues(false) }, [src, nonce])
+
   useEffect(() => {
     if (!src) return
     let count = 0
@@ -30,11 +37,14 @@ export default function PlayPanel({ project, onRefresh, onOpenTab }: Props) {
       const data = event.data
       if (!data || data.type !== 'ruojing.preview.console' || !['error', 'warn'].includes(data.level)) return
       if (typeof data.message !== 'string' || count++ >= 200) return
-      void api.previewConsole(project.id, {
+      const entry = {
         level: data.level, message: data.message.slice(0, 2000),
         source: typeof data.source === 'string' ? data.source.slice(0, 500) : '',
         line: Number.isSafeInteger(data.line) && data.line >= 0 ? Math.min(data.line, 10_000_000) : 0,
-      }).catch(() => {})
+      }
+      void api.previewConsole(project.id, entry).catch(() => {})
+      if (entry.level !== 'error') return
+      setIssues((list) => addIssue(list, entry.message, issueSource(entry.source, src), entry.line))
     }
     window.addEventListener('message', receive)
     return () => window.removeEventListener('message', receive)
@@ -96,6 +106,29 @@ export default function PlayPanel({ project, onRefresh, onOpenTab }: Props) {
           <ExternalLink size={13} /> 新窗口打开
         </a>}
       </div>
+      {issues.length > 0 && (
+        <div className="play-issues" role="alert">
+          <div className="play-issues-bar">
+            <span className="play-issues-count">{issues.length >= MAX_ISSUES ? `${MAX_ISSUES}+` : issues.length} 个运行错误</span>
+            <span className="play-issues-first ellipsis">{issues[0].message}</span>
+            <button type="button" className="text-button" aria-expanded={showIssues} onClick={() => setShowIssues((v) => !v)}>
+              详情<ChevronDown size={13} className={showIssues ? 'flip' : ''} />
+            </button>
+            {onAskFix && <button type="button" className="primary small" onClick={() => onAskFix(fixRequest(issues))}>
+              <Wrench size={13} />让专家修复
+            </button>}
+            <button type="button" className="icon-button" aria-label="清除错误" onClick={() => setIssues([])}><X size={14} /></button>
+          </div>
+          {showIssues && <ol className="play-issues-list">
+            {issues.map((issue) => (
+              <li key={`${issue.message}|${issue.source}|${issue.line}`}>
+                <code>{issue.message}</code>
+                {issue.source && <small>{issue.source}{issue.line ? `:${issue.line}` : ''}{issue.count > 1 ? ` · ${issue.count} 次` : ''}</small>}
+              </li>
+            ))}
+          </ol>}
+        </div>
+      )}
       <div className="play-stage">
         {src ? <iframe
           ref={frame}

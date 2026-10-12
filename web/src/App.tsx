@@ -212,8 +212,8 @@ export default function App() {
       })
       setProjects((ps) => [p, ...ps.filter((x) => x.id !== p.id)])
       try {
-        await api.createRun(p.id, { prompt: req.prompt, mode: req.mode, role: req.role, skill_ids: req.skill_ids, team_id: req.team_id, quality: req.quality })
-        notify(req.mode === 'team' ? '项目已创建，制作人开始拆解需求' : '项目已创建，专家已接手任务')
+        await api.createRun(p.id, { prompt: req.prompt, mode: req.mode, role: req.role, skill_ids: req.skill_ids, team_id: req.team_id, quality: req.quality, review_plan: req.review_plan })
+        notify(req.mode !== 'team' ? '项目已创建，专家已接手任务' : req.review_plan ? '项目已创建，制作人拟好计划后会请你确认' : '项目已创建，制作人开始拆解需求')
       } catch (e) {
         setError('项目已创建，但专家团启动失败：' + errMsg(e))
       }

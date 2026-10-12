@@ -67,6 +67,8 @@ function progressOf(run: Run | null, project: Project): Progress {
     case 'queued':
     case 'planning':
       return { title: '制作人正在拆解需求、规划任务', desc: run.prompt, tone: 'busy', done: 1, current: 1 }
+    case 'awaiting_approval':
+      return { title: '计划已拟好，请在专家团页确认', desc: run.plan_proposal?.summary || run.prompt, tone: 'warn', done: 1, current: 1 }
     case 'running':
       return {
         title: `专家团制作中 · ${finished} / ${total} 个任务完成`,
@@ -124,6 +126,13 @@ export default function ProjectView({ project, tab, onTab, onProjectUpdated, onE
   const [editing, setEditing] = useState(false)
   const [downloading, setDownloading] = useState(false)
   const latestRef = useRef<Run | null>(null)
+  // 试玩页“让专家修复”生成的文字，交给专家团页放进输入框。
+  const [draft, setDraft] = useState('')
+  const clearDraft = useCallback(() => setDraft(''), [])
+  const askFix = useCallback((text: string) => {
+    setDraft(text)
+    onTab('team')
+  }, [onTab])
   latestRef.current = latest
 
   const refreshProject = useCallback(async () => {
@@ -325,10 +334,10 @@ export default function ProjectView({ project, tab, onTab, onProjectUpdated, onE
       </div>
 
       <div className="tab-body" id="project-view-panel" role="tabpanel" aria-labelledby={`project-tab-${tab}`}>
-        {tab === 'team' && <TeamPanel project={project} subscribe={subscribe} onOpenTab={onTab} />}
+        {tab === 'team' && <TeamPanel project={project} subscribe={subscribe} onOpenTab={onTab} draft={draft} onDraftConsumed={clearDraft} />}
         {tab === 'assets' && <AssetsPanel project={project} subscribe={subscribe} />}
         {tab === 'workspace' && <WorkspacePanel project={project} subscribe={subscribe} onBuilt={refreshProject} />}
-        {tab === 'play' && <PlayPanel project={project} onRefresh={refreshProject} onOpenTab={onTab} />}
+        {tab === 'play' && <PlayPanel project={project} onRefresh={refreshProject} onOpenTab={onTab} onAskFix={askFix} />}
         {tab === 'commerce' && <CommercePanel key={project.id} project={project} active={active} />}
         {tab === 'history' && <HistoryPanel key={project.id} project={project} subscribe={subscribe} onRestored={refreshProject} />}
       </div>

@@ -53,6 +53,9 @@ def default_plan(project: dict, prompt: str) -> dict:
          "instructions": "运行并对照 GDD 测试，提交测试结论。"}]}
 
 
+MAX_PLAN_REVISIONS = 3
+
+
 class Team:
     def __init__(self, services):
         self.services = services
@@ -61,11 +64,13 @@ class Team:
         self._project_locks: dict[str, asyncio.Lock] = {}
         self._leases: dict[str, RunLease] = {}
         self._stopping = False
+        self._decisions: dict[str, asyncio.Future] = {}
         self.services.storage.recover_interrupted_runs()
 
     # ---- lifecycle ------------------------------------------------------------------------------
     def start(self, pid: str, prompt: str, mode: str = "team", role: str | None = None,
-              skill_ids: list[str] | None = None, team_id: str | None = None, quality: str | None = None) -> dict:
+              skill_ids: list[str] | None = None, team_id: str | None = None, quality: str | None = None,
+              review_plan: bool = False) -> dict:
         project = self.services.storage.get_project(pid)
         selected_quality = quality if quality is not None else project.get("quality", "high")
         production = quality_snapshot(selected_quality, self.services.settings)
@@ -92,6 +97,8 @@ class Team:
         run["context"] = context
         if mode == "team":
             run["acceptance_version"] = 1
+            # 计划确认：制作人提交计划后暂停，等用户批准或提出修改意见再执行。
+            run["review_plan"] = bool(review_plan)
         run["runtime_settings"] = self.services.settings.section("agent")
         run["steering"] = []
         run.update(runtime_version=1, phase="plan", resume_count=0, session_usage={}, recovery={"replans": 0, "fixes": 0})
@@ -122,6 +129,8 @@ class Team:
                 raise ValueError("该发送标识已用于其他指令，请重新发送。")
             return previous
         task = self.active.get(rid)
+        if run.get("status") == "awaiting_approval":
+            raise ValueError("计划正在等待确认，请在计划卡片中填写修改意见。")
         if not task or task.done() or run["status"] not in {"queued", "planning", "running"}:
             raise ValueError("本次运行已停止或等待恢复，请恢复运行或发起新任务。")
         if not text.strip() or len(text) > 4000:
@@ -196,7 +205,7 @@ class Team:
         for run in runs:
             self.services.bus.restore(run["id"], run.get("events", []))
         for run in sorted(runs, key=lambda r: r["created_at"]):
-            if run.get("runtime_version") is not None and run["status"] in {"queued", "planning", "running", "interrupted"}:
+            if run.get("runtime_version") is not None and run["status"] in {"queued", "planning", "running", "awaiting_approval", "interrupted"}:
                 try:
                     self.resume(run["id"])
                 except RecoveryRequired:
@@ -209,13 +218,13 @@ class Team:
         lease = RunLease(rollout_dir(self.services.storage, initial["project_id"], rid))
         try:
             run = self.services.storage.find_run(rid)
-            if run["status"] not in {"queued", "planning", "running", "interrupted"}:
+            if run["status"] not in {"queued", "planning", "running", "awaiting_approval", "interrupted"}:
                 raise RecoveryRequired("只能恢复被中断的运行。")
             self.services.bus.restore(rid, run.get("events", []))
             self.runs[rid] = run
             if run.get("runtime_version") != 1:
                 raise JournalError("此运行没有兼容的检查点，不能自动恢复。")
-            if run.get("phase") not in {"plan", "tasks", "summary"}:
+            if run.get("phase") not in {"plan", "review", "tasks", "summary"}:
                 raise JournalError("运行阶段缺失或损坏，不能从头重放。")
             journals = self._journals(run)
             pending = [item for journal in journals for item in journal.pending(registry)]
@@ -354,21 +363,18 @@ class Team:
         project = self.services.storage.get_project(pid)
         if run["phase"] == "plan":
             if run["mode"] == "expert":
-                tasks = [self._task("task", run["role"], run["prompt"][:60], run["prompt"])]
+                run.update(tasks=[self._task("task", run["role"], run["prompt"][:60], run["prompt"])], phase="tasks")
+                self._emit(run, "plan.created", {"summary": run["plan_summary"], "tasks": run["tasks"]})
             else:
                 self._set_status(run, "planning")
                 plan = await self._plan(run, project)
-                run["plan_summary"] = plan["summary"]
-                if run.get("acceptance_version"):
-                    self._set_acceptance(run, plan.get("acceptance") or fallback_contract(run["prompt"], project["engine"]))
-                tasks = [self._task(t["id"], self._fit_role(t["role"], project), t["title"], t["instructions"],
-                                    t.get("depends_on", []), t.get("required_artifacts", [])) for t in plan["tasks"]]
-                check_graph(tasks)
-                run["final_qa_id"] = self._ensure_final_qa(tasks)
-                self._ensure_web_polish(run, tasks)
-                self._ensure_playtest(run, tasks)
-            run.update(tasks=tasks, phase="tasks")
-            self._emit(run, "plan.created", {"summary": run["plan_summary"], "tasks": tasks})
+                if run.get("review_plan"):
+                    run.update(proposal=dict(plan=plan, round=1, history=[]), phase="review")
+                    self._save(run)
+                else:
+                    self._adopt_plan(run, project, plan)
+        if run["phase"] == "review":
+            self._adopt_plan(run, project, await self._review_plan(run, project))
         self._set_status(run, "running")
         while True:
             if run["phase"] == "tasks":
@@ -594,14 +600,25 @@ class Team:
                 return "incomplete", error
         return "completed", ""
 
-    async def _plan(self, run: dict, project: dict) -> dict:
+    async def _plan(self, run: dict, project: dict, *, feedback: str = "", round_no: int = 1,
+                    previous: dict | None = None) -> dict:
         role = self.services.roles["producer"]
-        ctx = self._ctx(run, None, role.id, session_id="plan")
+        # Every revision is a new session, so restart recovery never replays an older plan.
+        ctx = self._ctx(run, None, role.id, session_id="plan" if round_no == 1 else f"plan:r{round_no}")
+        ctx.state["plan_review"] = bool(run.get("review_plan"))
         agent = Agent(role, self.services.model, registry, ctx, system=self._system(role, project, run),
                       max_steps=8, stop_tools=frozenset({"submit_plan"}))
         brief = (f"用户需求：{run['prompt']}\n\n项目：{project['name']}（引擎 {project['engine']}，{project['dimension'].upper()}）\n"
                  f"项目描述：{project.get('description') or '无'}\n先 read_project 并阅读相关现有文件，制定计划并调用 submit_plan。"
                  "acceptance 必须说明本次目标、已有行为的回归项和具体验证方法。局部修改不要规划为重做整个游戏。")
+        if run.get("review_plan"):
+            brief += ("\n\n本次计划会先交给用户确认再执行。若存在会显著改变方案的关键取舍（如核心玩法、美术风格、操作方式），"
+                      "可在 questions 中提出最多 3 个选择题，每题 2–4 个选项并标出 recommended，计划按推荐项制定；"
+                      "没有真正需要用户决定的取舍时不要提问。")
+        if previous:
+            brief += (f"\n\n这是第 {round_no} 版计划。上一版概述：{previous['summary']}\n"
+                      f"上一版任务：{'；'.join(t['title'] for t in previous['tasks'])}\n"
+                      f"{feedback}\n请据此修订后重新调用 submit_plan，未被提及的部分尽量保持不变。")
         result = await agent.run(brief)
         self._add_usage(run, result.usage, ctx.session_id)
         plan = ctx.state.get("plan")
@@ -617,6 +634,95 @@ class Team:
                         task["role"] = engineer
                 plan["summary"] = "按自定义团队分工执行默认流程：策划 → 制作 → 验收"
         return plan
+
+    def _adopt_plan(self, run: dict, project: dict, plan: dict) -> None:
+        run["plan_summary"] = plan["summary"]
+        if run.get("acceptance_version"):
+            self._set_acceptance(run, plan.get("acceptance") or fallback_contract(run["prompt"], project["engine"]))
+        tasks = [self._task(t["id"], self._fit_role(t["role"], project), t["title"], t["instructions"],
+                            t.get("depends_on", []), t.get("required_artifacts", [])) for t in plan["tasks"]]
+        check_graph(tasks)
+        run["final_qa_id"] = self._ensure_final_qa(tasks)
+        self._ensure_web_polish(run, tasks)
+        self._ensure_playtest(run, tasks)
+        run.update(tasks=tasks, phase="tasks")
+        run.pop("proposal", None)
+        self._emit(run, "plan.created", {"summary": run["plan_summary"], "tasks": tasks})
+
+    async def _review_plan(self, run: dict, project: dict) -> dict:
+        """Wait for the user's decision; each revision replans in a fresh producer session."""
+        while True:
+            proposal = run["proposal"]
+            decision = proposal.get("pending")  # A revision saved before a restart but not yet replanned.
+            if decision is None:
+                decision = await self._await_decision(run)
+                if decision["action"] == "approve":
+                    return proposal["plan"]
+                proposal["pending"] = decision
+                self._save(run)
+            self._set_status(run, "planning")
+            plan = await self._plan(run, project, feedback=decision["feedback"],
+                                    round_no=proposal["round"] + 1, previous=proposal["plan"])
+            proposal["history"].append(dict(round=proposal["round"], feedback=decision["feedback"],
+                                            summary=proposal["plan"]["summary"]))
+            proposal.update(plan=plan, round=proposal["round"] + 1)
+            proposal.pop("pending", None)
+            self._save(run)
+
+    async def _await_decision(self, run: dict) -> dict:
+        future = asyncio.get_running_loop().create_future()
+        self._decisions[run["id"]] = future
+        try:
+            self._set_status(run, "awaiting_approval")
+            self._emit(run, "plan.proposed", self.proposal_view(run))
+            return await future
+        finally:
+            self._decisions.pop(run["id"], None)
+
+    @staticmethod
+    def proposal_view(run: dict) -> dict | None:
+        proposal = run.get("proposal")
+        if not proposal:
+            return None
+        plan = proposal["plan"]
+        return dict(round=proposal["round"], max_rounds=MAX_PLAN_REVISIONS + 1, summary=plan["summary"],
+                    tasks=plan["tasks"], acceptance=plan.get("acceptance"), questions=plan.get("questions") or [],
+                    history=proposal["history"])
+
+    def decide_plan(self, rid: str, action: str, feedback: str = "", answers: dict[str, int] | None = None) -> dict:
+        run = self.get(rid)
+        future = self._decisions.get(rid)
+        if run.get("status") != "awaiting_approval" or future is None or future.done():
+            raise ValueError("当前没有等待确认的计划，请刷新运行详情。")
+        proposal = run["proposal"]
+        questions = {q["id"]: q for q in proposal["plan"].get("questions") or []}
+        answers = answers or {}
+        if set(answers) - set(questions):
+            raise ValueError("回答了不存在的问题，请刷新后重试。")
+        lines = []
+        for qid, choice in answers.items():
+            question = questions[qid]
+            if not 0 <= choice < len(question["options"]):
+                raise ValueError(f"问题「{question['question']}」的选项无效。")
+            if choice != question["recommended"]:
+                lines.append(f"关于「{question['question']}」，用户选择「{question['options'][choice]}」"
+                             f"（而不是推荐的「{question['options'][question['recommended']]}」）。")
+        feedback = feedback.strip()
+        if feedback:
+            lines.append("用户意见：" + feedback)
+        if action == "approve" and lines:
+            action = "revise"  # A non-recommended choice or a comment changes the plan, so replan first.
+        if action == "revise":
+            if not lines:
+                raise ValueError("请填写修改意见，或选择与推荐不同的选项。")
+            if proposal["round"] > MAX_PLAN_REVISIONS:
+                raise ValueError(f"计划已修改 {MAX_PLAN_REVISIONS} 次，请批准当前计划，或取消后重新描述需求。")
+        elif action != "approve":
+            raise ValueError("未知的计划操作。")
+        decision = dict(action=action, feedback="\n".join(lines), decided_at=now())
+        self._emit(run, "plan.decided", {"action": action, "feedback": decision["feedback"], "round": proposal["round"]})
+        future.set_result(decision)
+        return decision
 
     async def _run_tasks(self, run: dict) -> None:
         """Only pending tasks start; tasks finished in earlier rounds just satisfy dependencies."""
@@ -942,7 +1048,8 @@ class Team:
         ctx.state["runtime_settings"] = run.get("runtime_settings", self.services.settings.section("agent"))
         ctx.steering = lambda: run.get("steering", [])
         if run.get("acceptance_version"):
-            ctx.state["acceptance_required"] = role == "producer" and (session_id == "plan" or (session_id or "").startswith("steer:"))
+            ctx.state["acceptance_required"] = role == "producer" and (
+                session_id == "plan" or (session_id or "").startswith(("plan:", "steer:")))
             ctx.state["can_revise_acceptance"] = (session_id or "").startswith("steer:")
         if contract := run.get("acceptance"):
             ctx.state["acceptance"] = json.loads(json.dumps(contract))

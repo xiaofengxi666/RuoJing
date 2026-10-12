@@ -209,9 +209,22 @@ export type Task = {
 
 export type TeamNote = { task_id: string; role: string; kind: 'decision' | 'interface' | 'issue' | 'handoff' | 'rejected'; text: string; ts: string }
 
-export type RunStatus = 'queued' | 'planning' | 'running' | 'completed' | 'incomplete' | 'failed' | 'cancelled' | 'interrupted'
+export type RunStatus = 'queued' | 'planning' | 'awaiting_approval' | 'running' | 'completed' | 'incomplete' | 'failed' | 'cancelled' | 'interrupted'
 export type RunMode = 'team' | 'expert'
 export type CallResolution = { session_id: string; key: string; decision: 'retry' | 'skip' }
+
+export type PlanQuestion = { id: string; question: string; options: string[]; recommended: number; reason?: string }
+
+/** A producer plan waiting for the creator's approval (runs started with review_plan). */
+export type PlanProposal = {
+  round: number
+  max_rounds: number
+  summary: string
+  tasks: { id: string; role: string; title: string; instructions: string; depends_on: string[] }[]
+  acceptance: AcceptanceContract | null
+  questions: PlanQuestion[]
+  history: { round: number; feedback: string; summary: string }[]
+}
 
 export type SteeringInput = { id: string; seq: number; text: string; created_at: string; status: 'queued' | 'scheduled'; tasks: string[] }
 
@@ -219,6 +232,8 @@ export type Run = {
   acceptance?: AcceptanceContract | null
   acceptance_history?: { contract: AcceptanceContract; steering_revision: number }[]
   steering?: SteeringInput[]
+  review_plan?: boolean
+  plan_proposal?: PlanProposal | null
   runtime_version?: number
   resume_count?: number
   recovery_error?: string
@@ -260,7 +275,7 @@ export type RuoEvent = {
   data: Record<string, any>
 }
 
-export const ACTIVE_RUN_STATUSES: RunStatus[] = ['queued', 'planning', 'running']
+export const ACTIVE_RUN_STATUSES: RunStatus[] = ['queued', 'planning', 'awaiting_approval', 'running']
 // Suspended runs also stop streams and refresh their saved detail.
 export const TERMINAL_RUN_STATUSES: RunStatus[] = ['completed', 'incomplete', 'failed', 'cancelled', 'interrupted']
 export const TERMINAL_TASK_STATUSES: TaskStatus[] = ['completed', 'incomplete', 'failed', 'cancelled', 'skipped']

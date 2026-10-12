@@ -3,8 +3,8 @@ import { ArrowUp, LoaderCircle } from 'lucide-react'
 import { api, errMsg } from '../api'
 import type { Run } from '../types'
 
-export default function SteeringComposer({ run, onSent }: { run: Run; onSent: () => void }) {
-  const [text, setText] = useState('')
+export default function SteeringComposer({ run, onSent, initialText = '' }: { run: Run; onSent: () => void; initialText?: string }) {
+  const [text, setText] = useState(initialText)
   const [sending, setSending] = useState(false)
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')

@@ -1,0 +1,14 @@
+.play-issues { margin: 0 0 10px; border: 1px solid var(--danger-line); border-radius: 12px; background: var(--danger-soft); color: var(--text); }
+.play-issues-bar { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 6px 8px 6px 14px; font-size: 13px; }
+.play-issues-count { flex: none; color: var(--danger); font-weight: 600; }
+.play-issues-first { flex: 1; min-width: 0; color: var(--text-2); font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12px; }
+.play-issues-bar .primary.small { display: inline-flex; align-items: center; gap: 5px; flex: none; }
+.play-issues-bar .flip { transform: rotate(180deg); }
+.play-issues-list { display: flex; flex-direction: column; gap: 6px; max-height: 220px; overflow: auto; margin: 0; padding: 0 14px 12px 34px; }
+.play-issues-list li { font-size: 12px; }
+.play-issues-list code { display: block; white-space: pre-wrap; word-break: break-word; }
+.play-issues-list small { color: var(--text-dim); }
+@media (max-width: 640px) {
+  .play-issues-bar { flex-wrap: wrap; }
+  .play-issues-first { flex-basis: 100%; order: 5; }
+}
