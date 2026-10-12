@@ -331,7 +331,7 @@ export default function App() {
             ) : view.kind === 'storage' ? (
               <StoragePage />
             ) : view.kind === 'community' ? (
-              <CommunityPage projects={projects} />
+              <CommunityPage projects={projects} onOpenProject={openProject} />
             ) : view.kind === 'experts' || view.kind === 'skills' || view.kind === 'extensions' ? (
               <CapabilityPage key={`${view.kind}-${view.section ?? 'square'}`} kind={view.kind} initialSection={view.section} onUseTeam={team => setView({ kind: 'home', team })}/>
             ) : view.kind === 'project' && project ? (
@@ -375,6 +375,10 @@ export default function App() {
                 onSettings={(tab) => setView({ kind: 'settings', tab })}
                 onGuide={() => setView({ kind: 'guide' })}
                 onCapability={(kind, section) => setView({ kind, section })}
+                onExampleCreated={(p) => {
+                  setProjects((ps) => [p, ...ps.filter((x) => x.id !== p.id)])
+                  openProject(p.id, 'play')
+                }}
               />
             )}
 

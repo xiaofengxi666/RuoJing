@@ -1,0 +1,24 @@
+* { box-sizing: border-box; }
+html, body { margin: 0; min-height: 100%; background: linear-gradient(160deg, #fff4e6, #ffe3ec); color: #4a2c40; font-family: system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; }
+.app { min-height: 100dvh; display: flex; flex-direction: column; align-items: center; gap: 16px; padding: max(16px, env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom)); }
+.hud { width: min(100%, 560px); display: flex; gap: 16px; align-items: center; font-size: 15px; }
+.hud strong { color: #e8577a; font-variant-numeric: tabular-nums; }
+.hud button { margin-left: auto; min-width: 44px; min-height: 44px; border: 0; border-radius: 12px; background: rgba(255,255,255,.7); font-size: 18px; }
+.board { width: min(100%, 560px); display: grid; gap: 10px; grid-template-columns: repeat(var(--cols, 4), 1fr); }
+.card { position: relative; aspect-ratio: 3 / 4; min-height: 64px; border: 0; padding: 0; border-radius: 14px; background: transparent; perspective: 600px; cursor: pointer; }
+.card .face { position: absolute; inset: 0; display: grid; place-items: center; border-radius: 14px; backface-visibility: hidden; transition: transform .35s ease; font-size: clamp(28px, 8vw, 46px); box-shadow: 0 4px 12px rgba(232,87,122,.18); }
+.card .back { background: repeating-linear-gradient(45deg, #ff8fab 0 10px, #ffb3c6 10px 20px); }
+.card .front { background: #fff; transform: rotateY(180deg); }
+.card.open .back { transform: rotateY(180deg); }
+.card.open .front { transform: rotateY(0); }
+.card.matched .front { background: #d8f3dc; }
+.card.wrong .front { animation: shake .3s; }
+.card:focus-visible { outline: 3px solid #4361ee; outline-offset: 3px; }
+@keyframes shake { 25% { translate: -4px 0; } 75% { translate: 4px 0; } }
+@media (prefers-reduced-motion: reduce) { .card .face { transition: none; } .card.wrong .front { animation: none; } }
+.overlay { position: fixed; inset: 0; display: grid; place-content: center; justify-items: center; gap: 12px; padding: 24px; text-align: center; background: rgba(255,244,230,.88); }
+.overlay[hidden] { display: none; }
+.overlay h1 { margin: 0; font-size: clamp(30px, 8vw, 50px); color: #e8577a; }
+.overlay p { margin: 0; max-width: 420px; line-height: 1.6; }
+.overlay button { min-width: 160px; min-height: 48px; border: 0; border-radius: 24px; background: #e8577a; color: #fff; font-size: 18px; font-weight: 700; cursor: pointer; }
+.overlay button:focus-visible { outline: 3px solid #4361ee; outline-offset: 2px; }

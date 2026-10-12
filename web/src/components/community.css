@@ -234,3 +234,79 @@
   font-size: 12px;
   color: var(--text-dim);
 }
+
+/* Local posts: cover, store status and actions */
+.community-card { cursor: default; }
+.community-card:hover { transform: none; }
+
+.post-cover {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  aspect-ratio: 2.4;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  background: var(--surface);
+  color: var(--text-faint);
+  cursor: pointer;
+}
+.post-cover:hover { color: var(--brand-ink); background: var(--brand-wash); }
+
+.post-badge {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: var(--bg-panel);
+  color: var(--text-2);
+  font-size: 11px;
+  font-weight: 600;
+}
+.post-badge.ready { background: var(--brand-soft); color: var(--brand-ink); }
+.post-badge.muted { color: var(--text-faint); font-weight: 500; }
+
+.post-title {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.post-title:hover { color: var(--brand-ink); }
+
+.post-tags { margin-bottom: 12px; }
+.post-meta { margin-bottom: 0; }
+.post-play { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; }
+.stat-button.liked { color: var(--danger); }
+.stat-button.danger:hover { color: var(--danger); background: var(--danger-soft); }
+
+.detail-store {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+}
+.detail-store strong { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; }
+.detail-store p { margin: 6px 0 0; font-size: 13px; color: var(--text-2); }
+.detail-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.detail-actions button { display: inline-flex; align-items: center; gap: 5px; }
+.detail-footer { display: flex; justify-content: space-between; }
+
+.form-hint { margin: -4px 0 0; font-size: 12px; color: var(--text-dim); }
+.form-error { margin: 0; font-size: 13px; color: var(--danger); }
+
+@media (max-width: 640px) {
+  .community-grid { grid-template-columns: minmax(0, 1fr); }
+  .detail-actions { width: 100%; }
+  .detail-actions button { flex: 1; justify-content: center; }
+}

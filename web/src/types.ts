@@ -279,7 +279,19 @@ export type StorageInfo = {
   usage_by_project: { project_id: string; name: string; bytes: number }[]
 }
 
-// Community types
+// Built-in example games (core/ruojing/examples)
+export type ExampleGame = {
+  id: string
+  name: string
+  summary: string
+  description: string
+  tags: string[]
+  accent: string
+  icon: string
+  price_cents: number
+}
+
+// Community types: local posts plus live project and store status
 export type CommunityPost = {
   id: string
   author: string
@@ -290,10 +302,16 @@ export type CommunityPost = {
   preview_url: string | null
   tags: string[]
   likes: number
+  liked: boolean
   views: number
   comments: number
   created_at: string
   updated_at: string
+  project_available: boolean
+  engine: string | null
+  playable: boolean
+  price_cents: number | null
+  store_ready: boolean
 }
 
 export type Comment = {

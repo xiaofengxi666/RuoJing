@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>萌宠记忆翻牌</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main class="app">
+    <header class="hud">
+      <span>关卡 <strong id="level">1</strong></span>
+      <span>步数 <strong id="moves">0</strong></span>
+      <span>用时 <strong id="time">0</strong> 秒</span>
+      <button id="sound" type="button" aria-label="切换音效">🔊</button>
+    </header>
+    <div id="board" class="board" role="grid" aria-label="翻牌区"></div>
+  </main>
+  <div id="overlay" class="overlay">
+    <h1 id="title">萌宠记忆翻牌</h1>
+    <p id="message">点击或用 Tab + 回车翻开卡片，找出所有成对的小动物。步数越少越好！</p>
+    <button id="start" type="button">开始游戏</button>
+  </div>
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>

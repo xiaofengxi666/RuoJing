@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>流星闪避</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <canvas id="game" aria-label="流星闪避游戏画面"></canvas>
+  <div class="hud">
+    <span>得分 <strong id="score">0</strong></span>
+    <span>最高 <strong id="best">0</strong></span>
+    <button id="sound" type="button" aria-label="切换音效">🔊</button>
+    <button id="pause" type="button" aria-label="暂停">⏸</button>
+  </div>
+  <div id="overlay" class="overlay">
+    <h1 id="title">流星闪避</h1>
+    <p id="message">← → / A D 或拖动屏幕移动飞船，躲开坠落的流星。坚持越久得分越高。</p>
+    <button id="start" type="button">开始游戏</button>
+  </div>
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>

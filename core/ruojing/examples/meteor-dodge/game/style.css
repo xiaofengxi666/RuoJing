@@ -1,0 +1,13 @@
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: #0b1026; color: #f4f1ff; font-family: system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; overflow: hidden; touch-action: none; }
+canvas { position: fixed; inset: 0; width: 100vw; height: 100dvh; display: block; }
+.hud { position: fixed; top: max(12px, env(safe-area-inset-top)); left: 12px; right: 12px; display: flex; gap: 16px; align-items: center; font-size: 15px; pointer-events: none; }
+.hud strong { color: #ffd166; font-variant-numeric: tabular-nums; }
+.hud button { pointer-events: auto; margin-left: auto; min-width: 44px; min-height: 44px; border: 0; border-radius: 12px; background: rgba(255,255,255,.12); color: inherit; font-size: 18px; }
+.hud button + button { margin-left: 0; }
+.overlay { position: fixed; inset: 0; display: grid; place-content: center; justify-items: center; gap: 12px; padding: 24px; text-align: center; background: rgba(11,16,38,.78); }
+.overlay[hidden] { display: none; }
+.overlay h1 { margin: 0; font-size: clamp(32px, 8vw, 56px); letter-spacing: 4px; color: #ffd166; text-shadow: 0 0 24px rgba(255,209,102,.5); }
+.overlay p { margin: 0; max-width: 420px; line-height: 1.6; color: #c9c4e8; }
+.overlay button { min-width: 160px; min-height: 48px; border: 0; border-radius: 24px; background: linear-gradient(135deg, #ff6b6b, #ffd166); color: #1a1033; font-size: 18px; font-weight: 700; cursor: pointer; }
+.overlay button:focus-visible, .hud button:focus-visible { outline: 3px solid #7bdff2; outline-offset: 2px; }

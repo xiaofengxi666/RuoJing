@@ -49,6 +49,9 @@ export function fmtRelative(iso: string | null | undefined): string {
   return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
 }
 
+/** 300 → "¥3.00". */
+export const fmtPrice = (cents: number) => `¥${(cents / 100).toFixed(2)}`
+
 /** Derive a short project name from a free-text game idea. */
 export function nameFromPrompt(prompt: string): string {
   const head = prompt

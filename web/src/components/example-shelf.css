@@ -1,0 +1,22 @@
+.example-shelf { margin-top: 36px; padding-top: 25px; border-top: 1px solid var(--border); }
+.example-shelf-error { display: flex; align-items: center; gap: 12px; font-size: 12px; color: var(--text-dim); }
+.example-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.example-card { display: flex; flex-direction: column; min-width: 0; overflow: hidden; border: 1px solid var(--border); border-radius: 15px; background: var(--bg-panel); }
+.example-card:hover { border-color: var(--example-accent, var(--brand-line)); box-shadow: var(--shadow-sm); }
+.example-cover { display: grid; place-items: center; aspect-ratio: 2.2; font-size: 38px; background: linear-gradient(135deg, color-mix(in srgb, var(--example-accent) 28%, var(--bg-panel)), color-mix(in srgb, var(--example-accent) 8%, var(--bg-panel))); }
+.example-body { display: flex; flex-direction: column; gap: 6px; flex: 1; padding: 12px 14px 4px; }
+.example-body strong { font-size: 13px; font-weight: 600; }
+.example-body p { margin: 0; font-size: 11px; line-height: 1.5; color: var(--text-dim); }
+.example-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin-top: auto; padding-top: 4px; }
+.example-tag { padding: 2px 6px; border-radius: 5px; background: var(--surface); color: var(--text-2); font-size: 9px; }
+.example-price { margin-left: auto; color: var(--brand-ink); font-size: 10px; font-weight: 600; }
+.example-action { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 40px; margin: 10px 14px 14px; border: 1px solid var(--border-strong); border-radius: 10px; background: var(--bg-panel); color: var(--text); font-size: 12px; font-weight: 500; }
+.example-action:hover:not(:disabled) { border-color: var(--text); background: var(--text); color: var(--bg-panel); }
+.example-action:disabled { opacity: .55; cursor: not-allowed; }
+@media (max-width: 800px) {
+  .example-grid { grid-template-columns: minmax(0, 1fr); }
+  .example-card { flex-direction: row; flex-wrap: wrap; }
+  .example-cover { aspect-ratio: auto; width: 84px; font-size: 30px; }
+  .example-body { min-width: 0; flex: 1; padding: 12px 12px 4px; }
+  .example-action { flex-basis: 100%; margin: 4px 12px 12px; }
+}

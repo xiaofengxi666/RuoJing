@@ -7,7 +7,7 @@ import ExperienceDetails from './ExperienceDetails'
 import AcceptanceDetails from './AcceptanceDetails'
 import './history.css'
 
-const kinds: Record<string, string> = { run_start: '运行前', run_end: '本轮产出', before_restore: '恢复前备份', restore: '恢复记录' }
+const kinds: Record<string, string> = { run_start: '运行前', run_end: '本轮产出', before_restore: '恢复前备份', restore: '恢复记录', example: '示例初始版本' }
 const memoryKinds = { decision: '设计决定', rejected: '否定方案', failure: '历史问题', correction: '用户修正' }
 
 export default function HistoryPanel({ project, subscribe, onRestored }: {

@@ -36,6 +36,7 @@ import './home-skills.css'
 import ModelSelector from './ModelSelector'
 import TeamSelector from './TeamSelector'
 import CreationSelect from './CreationSelect'
+import ExampleShelf from './ExampleShelf'
 import type { CapabilityKind, CapabilitySection } from './CapabilityPage'
 
 export type CreationRequest = {
@@ -60,6 +61,7 @@ type Props = {
   onGuide: () => void
   initialTeam?: TeamProfile
   onCapability: (kind: CapabilityKind, section?: CapabilitySection) => void
+  onExampleCreated: (project: Project) => void
 }
 
 type Starter = {
@@ -136,7 +138,7 @@ const STARTERS: Starter[] = [
   },
 ]
 
-export default function HomePage({ projects, busy, onStart, onOpenProject, onProjects, onNewProject, onSettings, onGuide, initialTeam, onCapability }: Props) {
+export default function HomePage({ projects, busy, onStart, onOpenProject, onProjects, onNewProject, onSettings, onGuide, initialTeam, onCapability, onExampleCreated }: Props) {
   const { engines, roles, llm, blender, settings } = useMeta()
   const input = useRef<HTMLTextAreaElement>(null)
   const composer = useRef<HTMLFormElement>(null)
@@ -427,6 +429,8 @@ export default function HomePage({ projects, busy, onStart, onOpenProject, onPro
           ))}
         </div></>}
       </div>
+
+      <ExampleShelf busy={busy} onCreated={onExampleCreated} />
 
       <div className="quick-actions">
         <button className="quick" onClick={onNewProject}>

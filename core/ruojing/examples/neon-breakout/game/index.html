@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>霓虹打砖块</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <canvas id="game" aria-label="霓虹打砖块游戏画面"></canvas>
+  <div class="hud">
+    <span>关卡 <strong id="level">1</strong></span>
+    <span>得分 <strong id="score">0</strong></span>
+    <span>生命 <strong id="lives">3</strong></span>
+    <button id="sound" type="button" aria-label="切换音效">🔊</button>
+    <button id="pause" type="button" aria-label="暂停">⏸</button>
+  </div>
+  <div id="overlay" class="overlay">
+    <h1 id="title">霓虹打砖块</h1>
+    <p id="message">← → / A D 或拖动屏幕移动挡板，空格或点击发球。击碎全部砖块进入下一关。</p>
+    <button id="start" type="button">开始游戏</button>
+  </div>
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>

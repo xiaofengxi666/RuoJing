@@ -8,6 +8,7 @@ import type {
   CommunityPost,
   Comment,
   Dimension,
+  ExampleGame,
   GameQuality,
   Engine,
   FileNode,
@@ -62,9 +63,8 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
       /* not JSON */
     }
     if (res.status === 404 && msg === 'Not Found') {
-      const feature = path.startsWith('/api/teams') ? '专家团' : path.startsWith('/api/extensions/') ? '扩展' : path.startsWith('/api/storage') ? '存储管理' : ''
+      const feature = path.startsWith('/api/teams') ? '专家团' : path.startsWith('/api/extensions/') ? '扩展' : path.startsWith('/api/storage') ? '存储管理' : path.startsWith('/api/community/') ? '社区' : path.startsWith('/api/examples') ? '示例' : ''
       if (feature) msg = `当前后端尚未加载${feature}接口。请从当前项目的 core 目录重新启动后端，再点击重试。`
-      if (path.startsWith('/api/community/')) msg = '社区服务尚未接入，作品发布与浏览暂不可用。'
     }
     throw new ApiError(res.status, msg)
   }
@@ -198,7 +198,11 @@ export const api = {
   getStorage: () => request<StorageInfo>('GET', '/api/storage'),
   cleanCache: () => request<{ cleaned_bytes: number; skipped_entries: number; failed_entries: number }>('POST', '/api/storage/clean'),
 
-  // Community APIs
+  // Example games
+  examples: () => request<ExampleGame[]>('GET', '/api/examples'),
+  remixExample: (id: string) => request<Project>('POST', `/api/examples/${enc(id)}/remix`),
+
+  // Community APIs (local to this machine)
   getCommunityPosts: (params?: { tag?: string; limit?: number; offset?: number }) => {
     const query = new URLSearchParams()
     if (params?.tag) query.set('tag', params.tag)
@@ -214,7 +218,8 @@ export const api = {
     project_id: string
     tags: string[]
   }) => request<CommunityPost>('POST', '/api/community/posts', body),
-  likePost: (postId: string) => request<{ likes: number }>('POST', `/api/community/posts/${enc(postId)}/like`),
+  deletePost: (postId: string) => request<void>('DELETE', `/api/community/posts/${enc(postId)}`),
+  likePost: (postId: string) => request<{ likes: number; liked: boolean }>('POST', `/api/community/posts/${enc(postId)}/like`),
   getComments: (postId: string) => request<Comment[]>('GET', `/api/community/posts/${enc(postId)}/comments`),
   addComment: (postId: string, content: string) =>
     request<Comment>('POST', `/api/community/posts/${enc(postId)}/comments`, { content }),

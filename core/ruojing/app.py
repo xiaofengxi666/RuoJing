@@ -23,6 +23,8 @@ from .model_api import router as model_router
 from .storage_api import router as storage_router
 from .commerce_api import router as commerce_router
 from .history_api import router as history_router
+from .examples_api import router as examples_router
+from .community_api import router as community_router
 from .providers import image as image_providers
 from .providers import model3d as model3d_providers
 from .runtime.team import Team
@@ -54,6 +56,8 @@ app.include_router(model_router)
 app.include_router(storage_router)
 app.include_router(commerce_router)
 app.include_router(history_router)
+app.include_router(examples_router)
+app.include_router(community_router)
 app.add_middleware(CreatorBoundary)
 
 
