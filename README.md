@@ -26,13 +26,13 @@
 ## 环境准备
 
 ### 必需
-- **Python 3.12+**（已测试 3.12.8）
+- **Python 3.11+**（已测试 3.12.8）
 - **Node.js 24+**（已测试 24.14）
 - **LLM API**：需要支持工具调用的大模型（Qwen、DeepSeek、GLM、Kimi、Doubao 或兼容 OpenAI 的端点）
 
 ### 可选引擎
 - **Godot 4.x**：首选引擎，headless 模式完整支持（[下载](https://godotengine.org/download/archive/)）
-- **Blender 5.x**：参数化 3D 建模（[下载](https://www.blender.org/download/)）
+- **Blender 4.2+**：参数化 3D 建模（[下载](https://www.blender.org/download/)）
 - **Cocos Creator 4.x**：需本机安装编辑器
 - **Unity 2022.3+**：批处理模式编译
 - **Unreal Engine 5.x**：C++ 工程构建
@@ -201,6 +201,22 @@ Web 专家团自动包含「游戏体验官」，已有自定义 Web 团队在�
 若境/
 ├── core/                   # Python 后端
 │   ├── ruojing/
+│   │   ├── roles/          # 专家角色定义
+│   │   │   ├── producer.md
+│   │   │   ├── designer.md
+│   │   │   ├── artist.md
+│   │   │   ├── modeler.md
+│   │   │   ├── *_engineer.md
+│   │   │   └── qa.md
+│   │   ├── tools/          # 专家工具
+│   │   │   ├── builtin.py  # 内置工具
+│   │   │   └── playtest.py
+│   │   ├── acceptance.py    # 任务验收契约
+│   │   ├── history.py       # 工程版本历史
+│   │   ├── playtesting.py  # 体验官执行
+│   │   ├── preview.py       # 独立游戏预览服务
+│   │   ├── security.py      # 配对、票据与来源边界
+│   │   ├── payments/        # Vibe Pay 独立商店
 │   │   ├── app.py          # FastAPI 应用
 │   │   ├── llm.py          # LLM 客户端
 │   │   ├── events.py       # 事件总线
@@ -223,16 +239,7 @@ Web 专家团自动包含「游戏体验官」，已有自定义 Web 团队在�
 │   │   ├── providers/      # 生成式后端
 │   │   │   ├── image/
 │   │   │   └── model3d/
-│   │   └── tools/
-│   │       └── builtin.py  # 内置工具
-│   ├── roles/              # 专家角色定义
-│   │   ├── producer.md
-│   │   ├── designer.md
-│   │   ├── artist.md
-│   │   ├── modeler.md
-│   │   ├── *_engineer.md
-│   │   └── qa.md
-│   └── tests/              # 测试套件
+│   │   └── tests/          # 测试套件
 ├── web/                    # React 前端
 │   ├── src/
 │   │   ├── api.ts
@@ -268,17 +275,17 @@ cd desktop
 npm run dist  # 构建前端 → 打包 Electron（输出到 desktop/release/）
 ```
 
-生成的安装包在 `desktop/release/`。**注意**：安装后的应用需要系统已安装 Python 3.12+ 和 `uvicorn`、`fastapi` 等依赖，否则启动时会报错。
+生成的安装包在 `desktop/release/`。**注意**：安装后的应用需要系统已安装 Python 3.11+ 和 `uvicorn`、`fastapi` 等依赖，否则启动时会报错。
 
 ## 许可
 
-- **若境**：MIT License
-- **ModelSpec 与 Blender Worker**：改编自 [若灵](https://github.com/example/ruoling)（Apache-2.0），保留原作者署名
+- **若境**：Apache-2.0
+- **ModelSpec 与 Blender Worker**：改编自若灵 RuoLing（Apache-2.0），保留原作者署名
 - **Godot 引擎 API 文档**：MIT License（用于 `lookup_api` 工具）
 
 ## 致谢
 
-- Anthropic Claude：LLM 驱动的专家团队
+- Qwen、DeepSeek、GLM、Kimi、Doubao 等 OpenAI 兼容端点：LLM 驱动的专家团队
 - Godot、Cocos、Unity、Unreal：游戏引擎
 - Blender：参数化建模后端
 - 通义万相、Tripo、Meshy：生成式资产后端

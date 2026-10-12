@@ -1,28 +1,26 @@
 ---
 name: project-setup
-description: 若境项目的初始配置和技术栈信息
+description: 若境项目的技术栈、架构与开发命令
 metadata:
   type: project
 ---
 
 # 项目初始配置
 
-若境是一个参加支付宝黑客松比赛的 Web 应用项目。
+若境是参加支付宝黑客松（payathon-2026）的游戏开发 Agent 客户端：AI 专家团队把自然语言创意做成可玩游戏，并经 Vibe Pay（支付宝）售卖。
 
-**技术栈:**
-- Vite 5.x 作为构建工具
-- React 18 + TypeScript
-- 标准的 npm 包管理
+**技术栈（实际，2026-10 核对）:**
+- 后端 `core/`：Python 3.11+、FastAPI、Pydantic v2、httpx、uvicorn；无数据库，纯 JSON/文本文件存储
+- 前端 `web/`：React 19、Vite 6、TypeScript 5.9 strict；全局纯 CSS（无 Tailwind）；无路由库（App.tsx 的 View 联合类型）；状态用 useState + Context
+- 桌面 `desktop/`：Electron + NSIS（Windows x64）
+- LLM：仅 OpenAI 兼容客户端，默认 DashScope qwen-plus
 
-**项目目标:**
-参加支付宝黑客松竞赛，提供创新的 Web 应用解决方案。
+**Why:** CLAUDE.md 曾是通用模板（写成纯前端 React 18/Vite 5 项目），与实际的三层架构不符，会误导 AI 协作。
 
-**Why:** 这些技术选择为快速开发和现代化的用户体验提供了基础。
+**How to apply:**
+- 修改前先读 `.claude/CLAUDE.md`（已按实际架构重写）与 `docs/api.md`
+- 后端测试：`cd core && python -m pytest`；前端：`cd web && npm test && npm run build`
+- 引擎/工具路径一律走 `config.find_executable()` / `source_dir()`，禁止硬编码本机路径（已清除 E:/Harmong_Zero 等残留）
+- 提交信息中文，格式 `类型: 描述`
 
-**How to apply:** 
-- 所有新功能使用 TypeScript 编写
-- 遵循 React Hooks 模式
-- 使用 Vite 的 HMR 进行快速开发迭代
-- 组件化开发，提高代码复用性
-
-相关记忆: 无
+相关记忆: [[coding-standards]]

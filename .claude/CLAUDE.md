@@ -1,118 +1,101 @@
-# 若境 Web Application
+# 若境 (RuoJing)
 
-## 项目概述
-若境是一个参加支付宝黑客松比赛的创新 Web 应用项目，基于现代化的前端技术栈构建。
+游戏开发 Agent 客户端：AI 驱动的游戏制作专家团队，通过支付宝 Vibe Pay 帮助创作者售卖生成的 Web 游戏。
+参赛支付宝黑客松（payathon-2026）。
 
 ## 技术栈
-- **框架**: React 18 - 使用函数式组件和 Hooks
-- **构建工具**: Vite 5.x - 快速的开发体验和 HMR
-- **开发语言**: TypeScript - 类型安全
-- **包管理器**: npm
-- **样式方案**: 待定（建议 Tailwind CSS 或 CSS Modules）
-- **状态管理**: 待定（根据复杂度选择 Zustand/Context API）
-- **路由**: 待定（如需要可使用 React Router）
 
-## 项目结构
+- **后端 core/**：Python 3.11+、FastAPI、Pydantic v2（`extra="forbid"` 严格校验）、httpx、uvicorn。无数据库，全部数据为 JSON + 文本文件。
+- **前端 web/**：React 19、Vite 6、TypeScript 5.9（`strict`）、全局纯 CSS（无 Tailwind / CSS Modules）、lucide-react、three.js（glb 预览）。
+- **桌面 desktop/**：Electron，NSIS 打包（Windows x64），生产环境加载后端伺服的 `web/dist`。
+- **LLM**：仅 OpenAI 兼容流式客户端（`core/ruojing/llm.py`），默认 DashScope `qwen-plus`；视觉模型用于截图评审与建模质检。
+
+## 架构
+
+三层进程，全部本机运行：
+
+1. **Python core**（`core/ruojing/`）：REST API（约 70 个端点，见 `docs/api.md`）+ WebSocket `/api/ws`。
+   - `runtime/`：多 Agent 编排。`team.py`（制作人规划 → `scheduler.py` 按 DAG 并发执行 → 自动补 QA/试玩/打磨 → 修复轮/重规划）；`agent.py` 单专家采样循环（stop_tools、并行安全工具、连续错误纠正）；`context.py` 上下文压缩；`rollout.py` JSONL 检查点与重启恢复。
+   - `roles/`：10 个专家角色 Markdown（frontmatter 声明 tools/engines），`engines/guides/*.md` 引擎规范。
+   - `tools/`：`builtin.py` 文件/资产/引擎/协作工具，`playtest.py` CDP 真实浏览器试玩。写入带 sha256 revision 冲突检测。
+   - `engines/`：godot/web/cocos/unity/unreal 适配器，`BuildResult` 统一校验/运行/导出。
+   - `modeling/`：Blender headless 参数化建模（`spec.py` ModelSpec → `blender.py` 调 `blender_worker.py`，JSON 传参不拼接代码）。
+   - `acceptance.py` 验收契约（contract_hash）；`history.py` 工程快照/diff/恢复；`project_memory.py` 跨运行记忆；`preview.py` 独立只读预览服务（能力 URL + CSP sandbox + console hook）。
+   - `security.py`：一次性配对码 → session token → 短期资源票据；`CreatorBoundary` ASGI 中间件（Host/Origin/Sec-Fetch-Site 白名单、CSP、nosniff）。
+   - `payments/`：Vibe Pay 独立商店导出（支付宝网页收款、RSA2 验签、恢复码、退款撤权）。
+2. **React SPA**（`web/src/`）：无路由库——`App.tsx` 用 `View` 判别联合类型切换页面并持久化到 localStorage；状态只用 `useState` + Context。`api.ts` fetch + Bearer，`events.ts` WebSocket 指数退避重连。
+3. **Electron 壳**（`desktop/main.js`）：随机端口启动 uvicorn 子进程，token 走 `RUOJING_AUTH_TOKEN` 环境变量；IPC 仅 3 个通道，`connection-policy.js` 校验调用方。
+
+**通信**：HTTP REST + WebSocket + Electron IPC；游戏预览走独立 `ThreadingHTTPServer` 的能力 URL，与创作 API 隔离。
+
+## 目录结构
+
 ```
+core/
+├── ruojing/           # Python 包（app.py 入口，结构见上）
+├── tests/             # pytest 测试套件（~270 个用例）
+└── requirements.txt
 web/
-├── src/
-│   ├── components/    # 可复用组件
-│   ├── pages/         # 页面组件
-│   ├── hooks/         # 自定义 Hooks
-│   ├── utils/         # 工具函数
-│   ├── types/         # TypeScript 类型定义
-│   ├── assets/        # 静态资源（图片、字体等）
-│   ├── styles/        # 全局样式
-│   └── App.tsx        # 根组件
-├── public/            # 公共静态资源
-├── dist/              # 构建输出（不提交到 git）
-├── .claude/           # Claude 配置和记忆
-└── node_modules/      # 依赖包（不提交到 git）
+├── src/               # App.tsx、api.ts、types.ts 等平铺 + components/、components/settings/
+├── tests/             # node --test 回归测试（access、event-socket、feed、settings-transfer）
+└── dist/              # 构建产物（不提交，后端伺服此目录）
+desktop/               # Electron 壳（main.js、preload.js、connection-policy.js）
+docs/                  # 架构与验证文档（api.md、expert-runtime.md、evidence/）
+storage/               # 运行时数据（RUOJING_HOME，已 gitignore）
+.claude/               # 本文件
 ```
 
 ## 开发命令
+
 ```bash
-npm install          # 安装依赖
-npm run dev          # 启动开发服务器 (http://localhost:5173)
-npm run build        # 构建生产版本
-npm run preview      # 预览生产构建
-npm run lint         # 代码检查（如已配置）
+# 后端（core/）
+pip install -r requirements.txt
+python -m uvicorn ruojing.app:app --port 8765 --reload   # http://127.0.0.1:8765
+python -m pytest                                          # 全部测试
+python -m pytest -k team                                  # 按关键字过滤
+
+# 前端（web/）
+npm install
+npm run dev          # http://localhost:5173（Vite 代理 /api 到 8765）
+npm run build       # tsc -b 类型检查 + 生产构建（也是类型检查入口）
+npm test            # node --test tests/*.test.ts（需 Node 24+）
+
+# 桌面（desktop/）
+npm run dev        # 开发模式
+npm run dist       # 构建前端 + electron-builder 打包
+node --test connection-policy.test.js   # IPC 策略测试
 ```
 
+浏览器首次打开需输入后端终端打印的一次性配对码；桌面版自动连接。
+
 ## 代码规范
-### TypeScript
-- 优先使用接口（interface）定义对象类型
-- 避免使用 `any`，必要时使用 `unknown`
-- 为函数参数和返回值提供明确的类型
-- 使用类型推导，不需要显式声明所有类型
 
-### React 组件
-- 使用函数式组件，避免类组件
-- 自定义 Hook 以 `use` 开头
-- Props 接口以组件名 + `Props` 命名，如 `ButtonProps`
-- 组件文件使用 PascalCase 命名
-- 一个文件一个主要组件，辅助组件可以放在同一文件
+### Python（core/）
+- Pydantic 模型 `ConfigDict(extra="forbid", str_strip_whitespace=True)`；对外字段尽量收紧（min/max_length、Literal）。
+- 用户可见错误用中文 `HTTPException`；`PathError` 映射 400。
+- 文件写入一律 `storage.py` 的 `_atomic_write`（tmp + `os.replace`）。
+- 引擎/工具路径经 `config.find_executable()`（设置项 → 环境变量 → PATH → 固定候选路径），不要硬编码本机路径。
 
-### 命名约定
-- 组件：PascalCase（如 `UserProfile.tsx`）
-- 函数/变量：camelCase（如 `getUserData`）
-- 常量：UPPER_SNAKE_CASE（如 `API_BASE_URL`）
-- 文件夹：kebab-case（如 `user-profile/`）
+### TypeScript / React（web/）
+- 函数式组件 + Hooks；类型定义集中在 `src/types.ts`，与后端 Pydantic 模型一一对应。
+- 组件放 `src/components/`（settings 子目录），每个组件同名 `.css`；全局样式在 `styles.css`、`workspace.css`、`workbench.css`。
+- 不引入新状态管理库/路由库前先讨论；新增页面走 `App.tsx` 的 `View` 联合类型。
+- API 调用集中在 `api.ts`；错误提示已有统一映射，不要在组件里裸写 fetch。
 
-### 代码组织
-- 导入顺序：React → 第三方库 → 本地模块 → 样式
-- 组件内部顺序：Props → State → Effects → Handlers → Render
-- 保持函数简短，单一职责
-- 复杂逻辑提取为自定义 Hook
+### 命名与提交
+- 提交信息中文，格式 `类型: 描述`（feat / fix / refactor / style / docs）。
+- 注释与文档用中文说明关键逻辑。
 
-## Git 工作流
-- 主分支：`main`
-- 功能开发：创建特性分支 `feature/功能名`
-- 提交信息：使用中文，格式：`类型: 描述`
-  - `feat: 新功能`
-  - `fix: 修复问题`
-  - `refactor: 重构代码`
-  - `style: 样式调整`
-  - `docs: 文档更新`
+## 安全边界（改动前必读）
 
-## Claude 工作指南
-### 代码生成
-- 生成的代码要完整、可运行
-- 包含必要的导入语句和类型定义
-- 添加适当的中文注释说明关键逻辑
-- 考虑边界情况和错误处理
+- 密钥只存 `storage/settings.json`，API 返回时遮蔽为 `***`；变更 base_url 会清空旧 api_key。
+- 所有 REST 资源需 Bearer token 或短期票据；预览能力 URL 1 小时有效且绑定项目与来源。
+- 游戏预览只读、独立 origin、CSP sandbox，console hook 用 postMessage 单向回传——不要让游戏能访问创作 API。
+- `preview.py` 的能力 URL 不得写入日志；MCP stdio 会启动用户配置的可执行程序，属有意的高权限设计。
+- 相关测试：`core/tests/test_creator_auth.py`、`test_preview_security.py`、`desktop/connection-policy.test.js`。
 
-### 文件操作
-- 创建新组件时同时创建对应的类型文件（如需要）
-- 修改代码前先读取文件了解现有结构
-- 保持代码风格与项目一致
+## 验证与文档约定
 
-### 问题处理
-- 遇到错误时，先分析错误信息
-- 提供具体的解决方案，不只是建议
-- 如需要安装依赖，使用 npm 而非 yarn
-
-### 用户体验
-- 优先考虑交互体验和视觉呈现
-- 确保响应式设计，支持移动端
-- 注意加载状态和错误提示
-- 考虑无障碍访问（语义化 HTML、键盘导航）
-
-## 性能优化建议
-- 使用 `React.memo` 避免不必要的重渲染
-- 合理使用 `useMemo` 和 `useCallback`
-- 图片使用懒加载
-- 代码分割（React.lazy + Suspense）
-- 避免在渲染函数中创建新对象/数组
-
-## 安全注意事项
-- 不在前端代码中存储敏感信息
-- 对用户输入进行验证和清理
-- 使用 HTTPS 进行 API 通信
-- 实现适当的 CORS 策略
-
-## 支付宝黑客松相关
-- 关注创新性和实用性
-- 注重产品完成度和用户体验
-- 准备演示和展示材料
-- 考虑商业价值和可扩展性
+- 后端测试用 `conftest.py` 的 `FakeModel` 脚本化 LLM，不依赖真实端点；依赖外部工具（Blender、Chromium）的用例会 skip。
+- 浏览器端到端脚本是手动的（`core/scripts/verify_*.mjs`），证据存 `docs/evidence/`。
+- 重要机制变更请同步 `docs/`（api.md、expert-runtime.md、creator-security.md 等）。
