@@ -5,9 +5,10 @@ import httpx
 import pytest
 
 from ruojing.providers import model3d
+from ruojing.storage import content_revision
 
 GLB = b"glTF\x02\x00\x00\x00fake"
-PNG = bytes([0x89]) + b"PNG"
+PNG = b"\x89PNG"
 
 
 @pytest.fixture
@@ -167,6 +168,7 @@ def test_generate_model_records_provider_task_id(services, monkeypatch):
     monkeypatch.setattr(model3d.Tripo, "generate", fake_generate)
     asset = asyncio.run(svc.generate_model(pid, prompt="a knight", provider="tripo"))
     assert asset["meta"]["provider_task_id"] == "task_1"
+    assert asset["meta"]["provider_glb_sha256"] == content_revision(GLB)
     assert svc.storage.asset_path(pid, asset).read_bytes() == GLB
 
     async def local_generate(self, *, prompt="", image=None):
@@ -174,4 +176,108 @@ def test_generate_model_records_provider_task_id(services, monkeypatch):
 
     monkeypatch.setattr(model3d.Tripo, "generate", local_generate)
     asset = asyncio.run(svc.generate_model(pid, prompt="a knight", provider="tripo"))
-    assert "provider_task_id" not in asset["meta"]
+    assert "provider_task_id" not in asset["meta"] and "provider_glb_sha256" not in asset["meta"]
+
+
+def tripo_rig_handler(reject_task_input: bool):
+    """Tripo 绑骨链路：rig-check → rig → retarget；reject 时模拟任务 id 过期（提交被拒）。"""
+    submitted = []
+
+    def handle(request):
+        path = request.url.path
+        if request.method == "POST" and path == "/v3/files":
+            return httpx.Response(200, json={"code": 0, "data": {"file_token": "file_glb"}})
+        if request.method == "POST" and path.startswith("/v3/animations/"):
+            endpoint, body = path.rsplit("/", 1)[1], json.loads(request.content)
+            submitted.append((endpoint, body.get("input")))
+            if reject_task_input and body.get("input") == "gen_1":
+                return httpx.Response(400, json={"code": 2003, "message": "task expired"})
+            return httpx.Response(200, json={"code": 0, "data": {"task_id": endpoint + "_1"}})
+        if request.method == "GET" and path.startswith("/v3/tasks/"):
+            output = {"rig-check_1": {"riggable": True, "rig_type": "biped"},
+                      "retarget_1": {"model_url": "https://cdn.example/anim.glb"}}.get(path.rsplit("/", 1)[1], {})
+            return httpx.Response(200, json={"code": 0, "data": {"status": "success", "output": output}})
+        if request.method == "GET" and request.url.host == "cdn.example":
+            return httpx.Response(200, content=GLB)
+        return httpx.Response(404, json={"code": 404})
+
+    return handle, submitted
+
+
+@pytest.mark.parametrize("reject", [False, True])
+def test_tripo_rig_prefers_task_id_and_falls_back_to_upload(tripo, tmp_path, reject):
+    provider, install = tripo
+    handler, submitted = tripo_rig_handler(reject)
+    calls = install(handler)
+    glb = tmp_path / "hero.glb"
+    glb.write_bytes(GLB)
+    result = asyncio.run(provider.animate(model3d.RigSource("gen_1", glb), rig_type=None, motions=["idle"]))
+    uploads = [c for c in calls if c.url.path == "/v3/files"]
+    if reject:
+        assert result.input == "upload" and len(uploads) == 1
+        assert submitted == [("rig-check", "gen_1"), ("rig-check", "file_glb"), ("rig", "file_glb"),
+                             ("retarget", "rig_1")]
+    else:
+        assert result.input == "task_id" and not uploads
+        assert submitted == [("rig-check", "gen_1"), ("rig", "gen_1"), ("retarget", "rig_1")]
+    assert [f.motions for f in result.files] == [["idle"]]
+
+
+def test_tripo_rig_upload_failure_is_not_retried(tripo, tmp_path):
+    provider, install = tripo
+    handler, submitted = tripo_rig_handler(False)
+
+    def broken(request):
+        if request.url.path == "/v3/animations/rig-check":
+            submitted.append(("rig-check", json.loads(request.content).get("input")))
+            return httpx.Response(400, json={"code": 2003, "message": "bad model"})
+        return handler(request)
+
+    install(broken)
+    glb = tmp_path / "hero.glb"
+    glb.write_bytes(GLB)
+    with pytest.raises(model3d.Model3DError, match="bad model"):
+        asyncio.run(provider.animate(model3d.RigSource(None, glb), rig_type=None, motions=["idle"]))
+    assert submitted == [("rig-check", "file_glb")]
+
+
+@pytest.mark.parametrize("reject", [False, True])
+def test_meshy_rig_prefers_task_id_and_falls_back_to_data_uri(tripo, tmp_path, reject):
+    _, install = tripo
+    provider = model3d.Meshy({"api_key": "k"})
+    model3d.Meshy._action_cache.clear()
+    rigging = []
+
+    def handle(request):
+        path = request.url.path
+        if path == "/openapi/v1/animations/library":
+            return httpx.Response(200, json=[{"action_id": 7, "name": "idle"}])
+        if request.method == "POST" and path == "/openapi/v1/rigging":
+            body = json.loads(request.content)
+            rigging.append(body)
+            if reject and "input_task_id" in body:
+                return httpx.Response(404, json={"message": "Task not found"})
+            return httpx.Response(202, json={"result": "rig_1"})
+        if request.method == "POST" and path == "/openapi/v1/animations":
+            return httpx.Response(202, json={"result": "anim_1"})
+        if request.method == "GET" and path == "/openapi/v1/rigging/rig_1":
+            return httpx.Response(200, json={"status": "SUCCEEDED", "consumed_credits": 5})
+        if request.method == "GET" and path == "/openapi/v1/animations/anim_1":
+            return httpx.Response(200, json={"status": "SUCCEEDED", "consumed_credits": 3,
+                                             "result": {"animation_glb_url": "https://cdn.example/anim.glb"}})
+        if request.url.host == "cdn.example":
+            return httpx.Response(200, content=GLB)
+        return httpx.Response(404, json={"message": "?"})
+
+    install(handle)
+    glb = tmp_path / "hero.glb"
+    glb.write_bytes(GLB)
+    result = asyncio.run(provider.animate(model3d.RigSource("ref_1", glb), rig_type=None, motions=["idle"]))
+    assert rigging[0] == {"height_meters": 1.7, "input_task_id": "ref_1"}
+    if reject:
+        assert len(rigging) == 2 and result.input == "upload"
+        # glb 不能被猜成 image/png 发出去
+        assert rigging[1]["model_url"].startswith("data:application/octet-stream;base64,")
+    else:
+        assert len(rigging) == 1 and result.input == "task_id"
+    assert result.credits == 8 and result.task_ids == ["rig_1", "anim_1"]

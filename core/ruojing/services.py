@@ -192,9 +192,9 @@ class Services:
         if not backend.configured():
             raise model3d_providers.Model3DError(f"3D 后端 {backend.name} 尚未配置（设置 → 3D 生成）")
         source_glb = self.storage.asset_path(pid, asset)
-        task_id = None
-        if asset.get("source") == provider_id and asset["meta"].get("provider_task_id") and                 asset["meta"].get("provider_glb_sha256") == content_revision(source_glb.read_bytes()):
-            task_id = asset["meta"]["provider_task_id"]
+        # 只有同一服务商生成、且本地文件与生成时一致才凭任务 id 引用；旧资产没有指纹，一律上传
+        unchanged = asset["meta"].get("provider_glb_sha256") == content_revision(source_glb.read_bytes())
+        task_id = asset["meta"].get("provider_task_id") if asset.get("source") == provider_id and unchanged else None
         async with self.lanes.use("model3d"):
             animated = await backend.animate(model3d_providers.RigSource(task_id, source_glb), rig_type=rig_type,
                                              motions=motions, height=height)

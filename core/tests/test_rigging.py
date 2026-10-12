@@ -6,6 +6,7 @@ import pytest
 
 from ruojing.modeling import gltf
 from ruojing.providers import model3d
+from ruojing.storage import content_revision
 
 FIXTURE_SCRIPT = Path(__file__).parent / "blender" / "make_rigged_fixture.py"
 
@@ -71,7 +72,7 @@ def rigging(services, monkeypatch):
 def test_rig_single_file_renames_clips_and_records_lineage(rigging, monkeypatch):
     svc, pid, add_model = rigging
     monkeypatch.setattr(svc.blender, "executable", lambda: None)
-    hero = add_model(meta={"provider_task_id": "img_1"})
+    hero = add_model(meta={"provider_task_id": "img_1", "provider_glb_sha256": content_revision(make_glb())})
     FakeRigger.files = [model3d.AnimationFile(make_glb([("Idle_01", 2.0), ("Walking", 1.0)]), ["idle", "walk"])]
     asset = asyncio.run(svc.rig_and_animate(pid, hero["id"], motions=["idle", "walk", "death"], height=1.2))
     call = FakeRigger.calls[0]
@@ -79,7 +80,8 @@ def test_rig_single_file_renames_clips_and_records_lineage(rigging, monkeypatch)
     assert [c["name"] for c in asset["meta"]["clips"]] == ["idle", "walk"]
     assert asset["meta"] | {"clips": None} == {"parent_asset_id": hero["id"], "rig_type": "biped", "bones": 2,
                                                "clips": None, "unsupported_motions": ["death"],
-                                               "provider_task_ids": ["rig_1", "anim_1"], "credits": 14}
+                                               "provider_task_ids": ["rig_1", "anim_1"], "credits": 14,
+                                               "rig_input": "upload"}
     assert gltf.animation_names(svc.storage.asset_path(pid, asset).read_bytes()) == ["idle", "walk"]
     with pytest.raises(ValueError, match="已经带动画"):
         asyncio.run(svc.rig_and_animate(pid, asset["id"], motions=["idle"]))
@@ -91,6 +93,20 @@ def test_rig_from_other_provider_uploads_the_glb(rigging, monkeypatch):
     hero = add_model(source="tripo", meta={"provider_task_id": "task_1"})
     FakeRigger.files = [model3d.AnimationFile(make_glb([("a", 1.0)]), ["idle"])]
     asyncio.run(svc.rig_and_animate(pid, hero["id"], motions=["idle"], provider="meshy"))
+    source = FakeRigger.calls[0]["source"]
+    assert source.task_id is None and source.glb == svc.storage.asset_path(pid, hero)
+
+
+@pytest.mark.parametrize("meta", [
+    {"provider_task_id": "img_1"},  # 记录指纹之前生成的旧资产
+    {"provider_task_id": "img_1", "provider_glb_sha256": content_revision(b"original")},  # 生成后本地改过
+], ids=["legacy", "edited"])
+def test_rig_uploads_when_glb_may_differ_from_provider_copy(rigging, monkeypatch, meta):
+    svc, pid, add_model = rigging
+    monkeypatch.setattr(svc.blender, "executable", lambda: None)
+    hero = add_model(meta=meta)
+    FakeRigger.files = [model3d.AnimationFile(make_glb([("a", 1.0)]), ["idle"])]
+    asyncio.run(svc.rig_and_animate(pid, hero["id"], motions=["idle"]))
     source = FakeRigger.calls[0]["source"]
     assert source.task_id is None and source.glb == svc.storage.asset_path(pid, hero)
 
