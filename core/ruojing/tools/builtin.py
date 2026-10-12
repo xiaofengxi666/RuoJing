@@ -231,6 +231,34 @@ async def rig_and_animate(ctx: ToolContext, args: RigArgs):
                                   "credits": meta["credits"]}, ensure_ascii=False), [asset["id"]])
 
 
+class SpriteArgs(BaseModel):
+    asset_id: str = Field(description="带动画剪辑的模型资产（rig_and_animate 的结果）")
+    clips: list[Literal[MOTIONS]] | None = Field(None, min_length=1, max_length=9, description="要渲染的动作，默认全部")
+    view: Literal["side", "front", "three_quarter"] = Field(
+        "side", description="side 横版（角色朝右）、front 正面、three_quarter 斜 45° 俯视")
+    frame_height: int = Field(128, ge=16, le=512, description="单帧高度（像素），宽度按角色比例自动计算")
+    fps: int = Field(12, ge=4, le=30, description="采样帧率；横版动作游戏常用 10–15")
+    style: Literal["smooth", "pixel"] = Field("smooth", description="pixel 关闭抗锯齿并二值化透明度，配合小 frame_height 得到像素风")
+    name: str = Field("", max_length=60)
+
+
+@registry.register(
+    "render_sprites",
+    "用 Blender 固定正交机位把带动画的模型逐帧渲染成透明背景精灵图（每个动作一行），附帧信息 json；"
+    "所有帧脚底锚点一致，根运动已去除（位移见 advance_px）。",
+    SpriteArgs)
+async def render_sprites(ctx: ToolContext, args: SpriteArgs):
+    asset = await ctx.services.render_sprites(ctx.project_id, args.asset_id,
+                                              clips=list(dict.fromkeys(args.clips)) if args.clips else None,
+                                              view=args.view, frame_height=args.frame_height, fps=args.fps,
+                                              style=args.style, name=args.name)
+    ctx.services.publish_asset(ctx.project_id, asset, ctx.run_id, ctx.task_id, ctx.role)
+    sheet = asset["meta"]["sheet"]
+    return ToolOutput(json.dumps({"asset_id": asset["id"], **{k: sheet[k] for k in (
+        "frame_width", "frame_height", "anchor", "animations")}, "issues": asset["meta"]["issues"]},
+        ensure_ascii=False), [asset["id"]])
+
+
 class ReviewModelArgs(BaseModel):
     asset_id: str
     intent: str = Field(max_length=800, description="这个资产应该是什么样子")
@@ -253,10 +281,16 @@ async def import_asset(ctx: ToolContext, args: ImportAssetArgs):
     target = args.target or f"{ctx.services.engine_for(ctx.project).asset_root}/{source.name}"
     key = storage.game_file_key(ctx.project_id, target)
     versions = _file_versions(ctx)
-    reference, source_revision = ctx.services.import_asset_snapshot(ctx.project_id, args.asset_id, args.target,
-                                                                   expected_revision=versions.get(key))
+    sidecar_key = storage.game_file_key(ctx.project_id, target.rsplit(".", 1)[0] + ".json")
+    reference, source_revision, sidecar = ctx.services.import_asset_snapshot(
+        ctx.project_id, args.asset_id, args.target, expected_revision=versions.get(key),
+        sidecar_revision=versions.get(sidecar_key))
     versions[key] = source_revision
     ctx.emit("file.changed", {"path": reference})
+    if sidecar:
+        versions[sidecar_key] = sidecar[2]
+        ctx.emit("file.changed", {"path": sidecar[1]})
+        return f"已导入，引用路径：{reference}；帧信息：{sidecar[1]}（单帧尺寸、锚点、每个动作所在行与帧数）"
     return f"已导入，引用路径：{reference}"
 
 

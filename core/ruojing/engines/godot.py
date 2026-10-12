@@ -96,7 +96,7 @@ runnable=true
 dedicated_server=false
 custom_features=""
 export_filter="all_resources"
-include_filter=""
+include_filter="*.json"
 exclude_filter="build/*,*.md"
 export_path="build/web/index.html"
 
@@ -118,7 +118,7 @@ runnable=true
 dedicated_server=false
 custom_features=""
 export_filter="all_resources"
-include_filter=""
+include_filter="*.json"
 exclude_filter="build/*,*.md"
 export_path="build/windows/game.exe"
 

@@ -42,6 +42,12 @@ for index, clip in enumerate(clips):
         bone.rotation_mode = "XYZ"
         bone.rotation_euler = (angle, 0, 0)
         bone.keyframe_insert("rotation_euler", frame=frame)
+    if clip == "run":
+        # 根运动：髋骨沿正面（-Y）前进 1 米。竖直骨骼的局部 Z 轴对应世界 -Y
+        hips = arm.pose.bones["hips"]
+        for frame, distance in ((1, 0.0), (10 + index * 5, 1.0)):
+            hips.location = (0, 0, distance)
+            hips.keyframe_insert("location", frame=frame)
     bpy.ops.export_scene.gltf(filepath=str((out_dir / f"{clip}.glb").resolve()), export_format="GLB",
                               export_animation_mode="ACTIVE_ACTIONS")
 print("FIXTURE_OK")

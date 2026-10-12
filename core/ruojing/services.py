@@ -1,5 +1,6 @@
 """Process-wide services plus the asset operations shared by the REST API and the experts' tools."""
 import asyncio
+import json
 import os
 import tempfile
 from dataclasses import dataclass, field
@@ -18,7 +19,7 @@ from .providers import model3d as model3d_providers
 from .runtime.roles import Role, load_roles
 from .runtime.tools import Lanes
 from .preview import PreviewServer
-from .storage import Storage, content_revision
+from .storage import Storage, _atomic_write, content_revision
 
 CRITIQUE_PROMPT = """你是游戏美术质检。下面是同一个 3D 资产的四张检查视图（正视、侧视、俯视、透视）。
 资产意图：{intent}
@@ -235,6 +236,38 @@ class Services:
         return self.storage.add_asset(pid, "model", out, name=name or f"{asset['name']}（{animated.rig_type} 动画）",
                                       source=provider_id, prompt=asset.get("prompt", ""), preview=preview, meta=meta)
 
+    async def render_sprites(self, pid: str, asset_id: str, *, clips: list[str] | None = None, view: str = "side",
+                             frame_height: int = 128, fps: int = 12, style: str = "smooth", name: str = "") -> dict:
+        """把带动画的模型渲染成精灵图（每个动作一行）和帧信息；有空白帧时不入库。"""
+        asset = self.storage.get_asset(pid, asset_id)
+        available = [c["name"] for c in asset["meta"].get("clips", [])]
+        if asset["kind"] != "model" or not available:
+            raise ValueError("只能渲染带动画剪辑的模型，先用 rig_and_animate 绑骨")
+        clips = clips or available
+        unknown = [c for c in clips if c not in available]
+        if unknown:
+            raise ValueError(f"模型里没有这些动作：{'、'.join(unknown)}（可用：{'、'.join(available)}）")
+        png = self.storage.new_asset_path(pid, "image", ".png", name or f"{asset['name'][:20]}_{view}")
+        async with self.lanes.use("blender"):
+            result = await self.blender.call("sprites", timeout=1800, path=str(self.storage.asset_path(pid, asset)),
+                                             out_png=str(png), clips=clips, view=view, frame_height=frame_height,
+                                             fps=fps, style=style)
+        hard = [i["detail"] for i in result["issues"] if i["hard"]]
+        if hard:
+            png.unlink(missing_ok=True)
+            raise ValueError("精灵图未通过检查：" + "；".join(hard))
+        sheet = {"format": "ruojing-spritesheet", "version": 1, "image": png.name,
+                 "frame_width": result["frame_width"], "frame_height": result["frame_height"],
+                 "columns": result["columns"], "anchor": result["anchor"],
+                 "pixels_per_meter": result["pixels_per_meter"], "view": view, "style": style,
+                 "animations": [{**clip, "fps": fps} for clip in result["clips"]]}
+        _atomic_write(png.with_suffix(".json"), json.dumps(sheet, ensure_ascii=False, indent=1).encode("utf-8"))
+        return self.storage.add_asset(pid, "image", png, name=name or f"{asset['name']}（{view} 精灵图）",
+                                      source="blender", prompt=asset.get("prompt", ""), preview=png,
+                                      meta={"purpose": "spritesheet", "parent_asset_id": asset_id, "sheet": sheet,
+                                            "sheet_file": png.with_suffix(".json").name,
+                                            "issues": result["issues"]})
+
     async def _views(self, glb: Path) -> Path | None:
         out_dir = glb.with_name(glb.stem + "_views")
         try:
@@ -268,8 +301,10 @@ class Services:
         return self.import_asset_snapshot(pid, asset_id, target, expected_revision=expected_revision)[0]
 
     def import_asset_snapshot(self, pid: str, asset_id: str, target: str | None = None, *,
-                              expected_revision: str | None = None) -> tuple[str, str]:
-        """Return the reference and digest of exactly the bytes imported, without a second file read."""
+                              expected_revision: str | None = None, sidecar_revision: str | None = None
+                              ) -> tuple[str, str, tuple[str, str, str] | None]:
+        """Return the reference and digest of exactly the bytes imported, without a second file read.
+        精灵图同时导入同名 .json 帧信息（第三项为其相对路径、引用与摘要），两份文件先都通过版本检查再写入。"""
         project = self.storage.get_project(pid)
         engine = self.engine_for(project)
         asset = self.storage.get_asset(pid, asset_id)
@@ -278,9 +313,17 @@ class Services:
         if relative.startswith("res://"):
             relative = relative[len("res://"):]
         data = source.read_bytes()
-        self.storage.write_game_bytes(pid, relative, data, expected_revision=expected_revision,
-                                      allow_identical=True)
-        return engine.asset_reference(relative), content_revision(data)
+        files = [(relative, data, expected_revision)]
+        extra = None
+        sheet = asset["meta"].get("sheet")
+        if sheet:
+            sidecar = relative.rsplit(".", 1)[0] + ".json"
+            sidecar_data = json.dumps({**sheet, "image": relative.rsplit("/", 1)[-1]}, ensure_ascii=False,
+                                      indent=1).encode("utf-8")
+            files.append((sidecar, sidecar_data, sidecar_revision))
+            extra = (sidecar, engine.asset_reference(sidecar), content_revision(sidecar_data))
+        self.storage.write_game_files(pid, files, allow_identical=True)
+        return engine.asset_reference(relative), content_revision(data), extra
 
     # ---- builds ---------------------------------------------------------------------------------
     async def build(self, pid: str, action: str, target: str | None = None, base_url: str = "") -> dict:

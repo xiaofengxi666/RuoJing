@@ -345,6 +345,21 @@ class Storage:
             _atomic_write(path, content)
             return path
 
+    def write_game_files(self, pid: str, files: list[tuple[str, bytes, str | None]], *,
+                         allow_identical: bool = False) -> None:
+        """一组文件（如精灵图与帧信息）全部通过版本检查后才写入，避免只写了一半。"""
+        with self._lock:
+            pending = []
+            for relative, content, expected in files:
+                path = safe_join(self.game_dir(pid), relative)
+                current = path.read_bytes() if path.is_file() else None
+                if allow_identical and current == content:
+                    continue
+                self._check_revision(relative, current, expected)
+                pending.append((path, content))
+            for path, content in pending:
+                _atomic_write(path, content)
+
     @staticmethod
     def _check_revision(relative: str, current: bytes | None, expected: str | None | object) -> None:
         if expected is _ANY_REVISION:

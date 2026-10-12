@@ -51,6 +51,27 @@ shape = SubResource("shape_1")
 - 图片/模型先用 `import_asset` 复制进 `assets/`，得到 `res://assets/...` 路径。
 - `.glb` 模型：`var scene: PackedScene = load("res://assets/xxx.glb")`，`add_child(scene.instantiate())`。glTF 为 Y 轴向上、单位米。
 - 精灵图默认像素风过滤（Nearest）；需要平滑时设置 `texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR`。
+- `render_sprites` 生成的精灵图带同名 `.json` 帧信息（每个动作一行，`anchor` 是脚底在单帧内的像素坐标）。导出时 json 不是资源，`export_presets.cfg` 的 `include_filter` 必须包含 `*.json`（新工程已配置）。用代码构建 `SpriteFrames`：
+```gdscript
+func load_sheet(json_path: String) -> Dictionary:
+	var info: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(json_path))
+	var texture: Texture2D = load(json_path.get_base_dir().path_join(info.image))
+	var frames := SpriteFrames.new()
+	frames.remove_animation("default")
+	var w := int(info.frame_width)
+	var h := int(info.frame_height)
+	for anim in info.animations:
+		frames.add_animation(anim.name)
+		frames.set_animation_speed(anim.name, anim.fps)
+		frames.set_animation_loop(anim.name, anim.loop)
+		for i in int(anim.frames):
+			var atlas := AtlasTexture.new()
+			atlas.atlas = texture
+			atlas.region = Rect2(i * w, int(anim.row) * h, w, h)
+			frames.add_frame(anim.name, atlas)
+	return {"frames": frames, "anchor": Vector2(info.anchor[0], info.anchor[1])}
+```
+  `AnimatedSprite2D` 设 `sprite_frames = sheet.frames`、`centered = false`、`offset = -sheet.anchor`，节点原点即脚底。side 视角角色朝右；朝左时把精灵节点 `scale.x = -1`（以脚底为轴翻转，不要用 `flip_h`，它不随锚点翻转）。动作已原地播放，`advance_px / duration` 是动画对应的移动速度（像素/秒），角色速度按它设置可避免滑步。
 
 ## 自检流程
 写完后调用 `engine_validate`（headless 导入 + 运行），根据报错修改直到通过；不确定的 API 用 `lookup_api`（例如 `CharacterBody2D`、`Tween.tween_property`）查询本地 Godot 文档。

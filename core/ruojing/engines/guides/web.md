@@ -19,6 +19,22 @@
 - 使用 `requestAnimationFrame` + 固定上限的 `dt`（`Math.min(dt, 0.05)`）。
 - 按 `Math.min(devicePixelRatio || 1, 2)` 缩放画布；逻辑坐标使用 CSS 像素，输入坐标从画布 boundingClientRect 换算。限制像素比，避免手机高分屏产生不必要的 GPU 负担。
 - 图片加载：`const img = new Image(); img.src = './assets/x.png'; await img.decode();`，全部加载完成后再开始游戏。
+- `render_sprites` 生成的精灵图带同名 `.json` 帧信息（每个动作一行，`anchor` 是脚底在单帧内的像素坐标），按 (x, y) 为脚底位置绘制：
+```js
+const info = await (await fetch('./assets/hero_side.json')).json();
+const sheet = new Image(); sheet.src = './assets/' + info.image; await sheet.decode();
+const anims = Object.fromEntries(info.animations.map(a => [a.name, a]));
+function drawSprite(ctx, name, t, x, y, facing = 1, scale = 1) {
+  const a = anims[name];
+  const step = Math.floor(t * a.fps);
+  const i = a.loop ? step % a.frames : Math.min(a.frames - 1, step);
+  const { frame_width: w, frame_height: h, anchor: [ax, ay] } = info;
+  ctx.save(); ctx.translate(x, y); ctx.scale(facing * scale, scale);
+  ctx.drawImage(sheet, i * w, a.row * h, w, h, -ax, -ay, w, h);
+  ctx.restore();
+}
+```
+  side 视角角色朝右，`facing = -1` 以脚底为轴翻转；`style` 为 `pixel` 时设 `ctx.imageSmoothingEnabled = false`。动作已原地播放，`advance_px / duration` 是动画对应的移动速度（像素/秒），角色速度按它设置可避免滑步。
 - 碰撞用 AABB / 圆形检测即可；粒子、震屏、缓动能显著提升手感。
 
 ## 3D（three.js）

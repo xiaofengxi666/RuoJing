@@ -288,17 +288,11 @@ def aim(obj, target):
     obj.rotation_euler = (target - obj.location).to_track_quat("-Z", "Y").to_euler()
 
 
-def views(path, out_dir, px=512):
-    """Orthographic front (-Y), side (+X), top and a three-quarter perspective on a neutral backdrop."""
-    objects = load(path)
-    lo, hi = bounds(objects)
-    center, size = (lo + hi) / 2, max(max(hi - lo), 1e-3)
-    scene = bpy.context.scene
+def studio(scene, samples=16):
+    """Neutral world plus key/fill/rim sun lights shared by inspection views and sprite renders."""
     set_engine(scene)
-    scene.render.resolution_x = scene.render.resolution_y = px
-    scene.render.film_transparent = False
     if hasattr(scene, "eevee") and hasattr(scene.eevee, "taa_render_samples"):
-        scene.eevee.taa_render_samples = 16
+        scene.eevee.taa_render_samples = samples
     world = scene.world or bpy.data.worlds.new("RJ_World")
     scene.world = world
     world.use_nodes = True
@@ -310,6 +304,27 @@ def views(path, out_dir, px=512):
         light.data.energy = energy
         light.rotation_euler = rotation
         scene.collection.objects.link(light)
+
+
+def render_still(scene, target):
+    Path(target).parent.mkdir(parents=True, exist_ok=True)
+    scene.render.filepath = str(target)
+    try:
+        bpy.ops.render.render(write_still=True)
+    except RuntimeError:
+        scene.render.engine = "BLENDER_WORKBENCH"  # No GPU context for EEVEE: fall back.
+        bpy.ops.render.render(write_still=True)
+
+
+def views(path, out_dir, px=512):
+    """Orthographic front (-Y), side (+X), top and a three-quarter perspective on a neutral backdrop."""
+    objects = load(path)
+    lo, hi = bounds(objects)
+    center, size = (lo + hi) / 2, max(max(hi - lo), 1e-3)
+    scene = bpy.context.scene
+    scene.render.resolution_x = scene.render.resolution_y = px
+    scene.render.film_transparent = False
+    studio(scene)
     bpy.ops.mesh.primitive_plane_add(size=size * 8, location=(center.x, center.y, lo.z))
     floor = bpy.context.object
     floor.name = "RJ_Floor"
@@ -334,13 +349,7 @@ def views(path, out_dir, px=512):
             aim(cam, center)
         floor.hide_render = ortho
         target = Path(out_dir) / f"{name}.png"
-        target.parent.mkdir(parents=True, exist_ok=True)
-        scene.render.filepath = str(target)
-        try:
-            bpy.ops.render.render(write_still=True)
-        except RuntimeError:
-            scene.render.engine = "BLENDER_WORKBENCH"  # No GPU context for EEVEE: fall back.
-            bpy.ops.render.render(write_still=True)
+        render_still(scene, target)
         out[name] = str(target)
     return dict(views=out)
 
@@ -366,6 +375,26 @@ def action_fcurves(action):
     return curves
 
 
+SPRITE_VIEWS = {"side": (-1, 0, 0), "front": (0, -1, 0), "three_quarter": (-1, -1, 0.8)}
+LOOPING = {"idle", "walk", "run", "fall"}
+
+
+def clip_actions(clips):
+    """按标准动作名找骨骼动作：导入后的动作名为该名称或“名称_对象名”。"""
+    by_length = sorted(clips, key=len, reverse=True)
+    found = {}
+    for action in bpy.data.actions:
+        if not any(c.data_path.startswith("pose.bones") for c in action_fcurves(action)):
+            continue
+        clip = next((c for c in by_length if action.name == c or action.name.startswith(c + "_")), None)
+        if clip and clip not in found:
+            found[clip] = action
+    missing = [c for c in clips if c not in found]
+    if missing:
+        raise ValueError("模型里没有这些动作：" + "、".join(missing))
+    return found
+
+
 def merge_clips(paths, clips, out_glb):
     """把同一骨架的多份重定向结果合成一个 glb：第一份提供网格与骨架，其余只取动作，每个动作一条 NLA 轨道。
     各文件的剪辑已在 core 里改成标准动作名，导入后的动作名为该名称或“名称_对象名”。"""
@@ -379,17 +408,7 @@ def merge_clips(paths, clips, out_glb):
         bpy.ops.import_scene.gltf(filepath=str(Path(path).resolve()))
         for ob in set(bpy.data.objects) - before:
             bpy.data.objects.remove(ob, do_unlink=True)
-    by_length = sorted(clips, key=len, reverse=True)
-    actions = {}
-    for action in bpy.data.actions:
-        if not any(c.data_path.startswith("pose.bones") for c in action_fcurves(action)):
-            continue
-        clip = next((c for c in by_length if action.name == c or action.name.startswith(c + "_")), None)
-        if clip and clip not in actions:
-            actions[clip] = action
-    missing = [c for c in clips if c not in actions]
-    if missing:
-        raise ValueError("合并后缺少动作：" + "、".join(missing))
+    actions = clip_actions(clips)
     data = arm.animation_data or arm.animation_data_create()
     data.action = None
     for track in list(data.nla_tracks):
@@ -408,6 +427,154 @@ def merge_clips(paths, clips, out_glb):
     return dict(glb=out_glb, clips=clips)
 
 
+def world_vertices(meshes):
+    import numpy as np
+    dg = bpy.context.evaluated_depsgraph_get()
+    chunks = []
+    for ob in meshes:
+        ev = ob.evaluated_get(dg)
+        mesh = ev.to_mesh()
+        co = np.empty(len(mesh.vertices) * 3, dtype=np.float64)
+        mesh.vertices.foreach_get("co", co)
+        matrix = np.array(ev.matrix_world)
+        chunks.append(co.reshape(-1, 3) @ matrix[:3, :3].T + matrix[:3, 3])
+        ev.to_mesh_clear()
+    return np.concatenate(chunks) if chunks else np.zeros((0, 3))
+
+
+def sprites(path, out_png, clips, view, frame_height, fps, style):
+    """把带动画的模型按固定正交机位逐帧渲染成精灵图：每段动作一行。
+    相机水平跟随根骨骼（去掉根运动，原地播放，位移另报 advance_px）；所有动作所有帧共用一个包围盒，
+    所以每格画面里脚底锚点位置相同。side 视角下模型正面（-Y）朝向画面右侧。"""
+    import tempfile
+    import numpy as np
+    load(path)
+    scene = bpy.context.scene
+    armatures = [o for o in scene.objects if o.type == "ARMATURE"]
+    if not armatures:
+        raise ValueError("模型没有骨架，先用 rig_and_animate 绑骨")
+    arm = armatures[0]
+    for bone in arm.pose.bones:  # 导入器生成的骨骼显示形状不参与渲染
+        if bone.custom_shape:
+            bone.custom_shape.hide_render = True
+    meshes = [o for o in visible_meshes() if o.type == "MESH"]
+    actions = clip_actions(clips)
+    data = arm.animation_data or arm.animation_data_create()
+    for track in data.nla_tracks:
+        track.mute = True
+    root = next(b.name for b in arm.data.bones if b.parent is None)
+    scene_fps = scene.render.fps / scene.render.fps_base
+
+    def use(clip):
+        data.action = actions[clip]
+        if hasattr(data, "action_slot") and data.action_slot is None and actions[clip].slots:
+            data.action_slot = actions[clip].slots[0]
+
+    def goto(frame):
+        scene.frame_set(int(frame), subframe=frame - int(frame))
+        head = arm.matrix_world @ arm.pose.bones[root].head
+        return Vector((head.x, head.y, 0))
+
+    timeline = {}
+    for clip in clips:
+        start, end = actions[clip].frame_range
+        duration = (end - start) / scene_fps
+        count = max(1, round(duration * fps))
+        frames = [start + i * scene_fps / fps for i in range(count)]
+        if clip not in LOOPING and frames[-1] < end - 1e-3:
+            frames.append(end)  # 非循环动作保留最后一帧（如倒地）
+        timeline[clip] = (frames, duration, start, end)
+
+    cam = bpy.data.objects.new("RJ_Cam", bpy.data.cameras.new("RJ_Cam"))
+    scene.collection.objects.link(cam)
+    scene.camera = cam
+    direction = Vector(SPRITE_VIEWS[view]).normalized()
+    cam.data.type = "ORTHO"
+    cam.rotation_euler = (-direction).to_track_quat("-Z", "Y").to_euler()
+    bpy.context.view_layer.update()
+    basis = cam.matrix_world.to_3x3()
+    right, up = np.array(basis @ Vector((1, 0, 0))), np.array(basis @ Vector((0, 1, 0)))
+
+    lo_u = lo_v = ground = float("inf")
+    hi_u = hi_v = float("-inf")
+    for clip in clips:
+        use(clip)
+        for frame in timeline[clip][0]:
+            follow = np.array(goto(frame))
+            points = world_vertices(meshes)
+            if not len(points):
+                continue
+            local = points - follow
+            u, v = local @ right, local @ up
+            lo_u, hi_u = min(lo_u, u.min()), max(hi_u, u.max())
+            lo_v, hi_v = min(lo_v, v.min()), max(hi_v, v.max())
+            ground = min(ground, points[:, 2].min())
+    if lo_u == float("inf"):
+        raise ValueError("模型没有可渲染的网格")
+    pad = 0.04 * max(hi_u - lo_u, hi_v - lo_v)
+    lo_u, hi_u, lo_v, hi_v = lo_u - pad, hi_u + pad, lo_v - pad, hi_v + pad
+    height = int(frame_height)
+    ppm = height / (hi_v - lo_v)
+    width = max(8, math.ceil((hi_u - lo_u) * ppm / 2) * 2)
+    center_u, center_v = (lo_u + hi_u) / 2, (lo_v + hi_v) / 2
+    rows, cols = len(clips), max(len(timeline[c][0]) for c in clips)
+    if width > 1024 or width * cols > 8192 or height * rows > 8192:
+        raise ValueError(f"精灵图过大（单帧 {width}x{height}，{rows} 行 {cols} 列），请降低 frame_height 或 fps")
+    cam.data.ortho_scale = max(width, height) / ppm
+    span = max(hi_u - lo_u, hi_v - lo_v) * 4 + 10
+    cam.data.clip_end = span * 2
+    ground_point = np.array((0.0, 0.0, ground))
+    anchor = [round((ground_point @ right - center_u) * ppm + width / 2, 2),
+              round(height / 2 - (ground_point @ up - center_v) * ppm, 2)]
+
+    scene.render.resolution_x, scene.render.resolution_y, scene.render.resolution_percentage = width, height, 100
+    scene.render.film_transparent = True
+    scene.render.image_settings.file_format = "PNG"
+    scene.render.image_settings.color_mode = "RGBA"
+    scene.view_settings.view_transform = "Standard"  # 默认 AgX 会让贴图颜色发灰
+    studio(scene)
+    if style == "pixel" and hasattr(scene.render, "filter_size"):
+        scene.render.filter_size = 0.0  # 关闭抗锯齿，配合下面的 alpha 二值化得到硬边像素
+    sheet = np.zeros((rows * height, cols * width, 4), dtype=np.float32)
+    report, issues = [], []
+    with tempfile.TemporaryDirectory() as tmp:
+        for row, clip in enumerate(clips):
+            use(clip)
+            frames, duration, start, end = timeline[clip]
+            first, last = goto(start), goto(end)
+            for col, frame in enumerate(frames):
+                follow = goto(frame)
+                cam.location = (follow + Vector(tuple(right * center_u + up * center_v))
+                                + direction * span)
+                target = Path(tmp) / f"{row}_{col}.png"
+                render_still(scene, target)
+                image = bpy.data.images.load(str(target), check_existing=False)
+                pixels = np.empty(width * height * 4, dtype=np.float32)
+                image.pixels.foreach_get(pixels)
+                bpy.data.images.remove(image)
+                cell = pixels.reshape(height, width, 4)[::-1]  # Blender 像素自下而上
+                if style == "pixel":
+                    cell[..., 3] = (cell[..., 3] >= 0.5).astype(np.float32)
+                alpha = cell[..., 3]
+                if alpha.max() <= 0:
+                    issues.append(dict(kind="empty", hard=True, clip=clip, frame=col, detail=f"{clip} 第 {col} 帧是空白"))
+                elif max(alpha[0].max(), alpha[-1].max(), alpha[:, 0].max(), alpha[:, -1].max()) > 0.02:
+                    issues.append(dict(kind="clipped", hard=False, clip=clip, frame=col,
+                                       detail=f"{clip} 第 {col} 帧角色碰到画面边缘"))
+                sheet[row * height:(row + 1) * height, col * width:(col + 1) * width] = cell
+            report.append(dict(name=clip, row=row, frames=len(frames), duration=round(duration, 3),
+                               loop=clip in LOOPING, advance_px=round(float((np.array(last) - np.array(first)) @ right) * ppm, 1)))
+    out = bpy.data.images.new("RJ_Sheet", width=cols * width, height=rows * height, alpha=True)
+    out.alpha_mode = "STRAIGHT"
+    out.pixels.foreach_set(sheet[::-1].ravel())
+    Path(out_png).parent.mkdir(parents=True, exist_ok=True)
+    out.filepath_raw = str(Path(out_png).resolve())
+    out.file_format = "PNG"
+    out.save()
+    return dict(png=out_png, frame_width=width, frame_height=height, columns=cols, anchor=anchor,
+                pixels_per_meter=round(ppm, 3), clips=report, issues=issues)
+
+
 def main(args):
     op = args["operation"]
     if op == "model":
@@ -418,5 +585,8 @@ def main(args):
         emit(inspect(args["path"], args.get("out_glb")))
     elif op == "merge_clips":
         emit(merge_clips(args["paths"], args["clips"], args["out_glb"]))
+    elif op == "sprites":
+        emit(sprites(args["path"], args["out_png"], args["clips"], args["view"], args["frame_height"], args["fps"],
+                     args["style"]))
     else:
         raise ValueError("unknown operation " + op)
