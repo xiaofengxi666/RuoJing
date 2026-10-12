@@ -354,6 +354,60 @@ def inspect(path, out_glb=None):
     return info
 
 
+def action_fcurves(action):
+    """Blender 4.4+ 的分层动作没有 action.fcurves，需要从各层的 channelbag 里收集。"""
+    if hasattr(action, "fcurves"):
+        return list(action.fcurves)
+    curves = []
+    for layer in action.layers:
+        for strip in layer.strips:
+            for bag in strip.channelbags:
+                curves += list(bag.fcurves)
+    return curves
+
+
+def merge_clips(paths, clips, out_glb):
+    """把同一骨架的多份重定向结果合成一个 glb：第一份提供网格与骨架，其余只取动作，每个动作一条 NLA 轨道。
+    各文件的剪辑已在 core 里改成标准动作名，导入后的动作名为该名称或“名称_对象名”。"""
+    load(paths[0])
+    armatures = [o for o in bpy.context.scene.objects if o.type == "ARMATURE"]
+    if not armatures:
+        raise ValueError("第一份动画文件里没有骨架")
+    arm = armatures[0]
+    for path in paths[1:]:
+        before = set(bpy.data.objects)
+        bpy.ops.import_scene.gltf(filepath=str(Path(path).resolve()))
+        for ob in set(bpy.data.objects) - before:
+            bpy.data.objects.remove(ob, do_unlink=True)
+    by_length = sorted(clips, key=len, reverse=True)
+    actions = {}
+    for action in bpy.data.actions:
+        if not any(c.data_path.startswith("pose.bones") for c in action_fcurves(action)):
+            continue
+        clip = next((c for c in by_length if action.name == c or action.name.startswith(c + "_")), None)
+        if clip and clip not in actions:
+            actions[clip] = action
+    missing = [c for c in clips if c not in actions]
+    if missing:
+        raise ValueError("合并后缺少动作：" + "、".join(missing))
+    data = arm.animation_data or arm.animation_data_create()
+    data.action = None
+    for track in list(data.nla_tracks):
+        data.nla_tracks.remove(track)
+    for clip in clips:
+        action = actions[clip]
+        action.name = clip
+        track = data.nla_tracks.new()
+        track.name = clip
+        track.strips.new(clip, int(action.frame_range[0]), action)
+    Path(out_glb).parent.mkdir(parents=True, exist_ok=True)
+    bpy.ops.export_scene.gltf(filepath=str(Path(out_glb).resolve()), export_format="GLB",
+                              export_animation_mode="NLA_TRACKS", export_cameras=False, export_lights=False)
+    if not Path(out_glb).is_file():
+        raise ValueError("glb 导出失败")
+    return dict(glb=out_glb, clips=clips)
+
+
 def main(args):
     op = args["operation"]
     if op == "model":
@@ -362,5 +416,7 @@ def main(args):
         emit(views(args["path"], args["out_dir"], args.get("px", 512)))
     elif op == "inspect":
         emit(inspect(args["path"], args.get("out_glb")))
+    elif op == "merge_clips":
+        emit(merge_clips(args["paths"], args["clips"], args["out_glb"]))
     else:
         raise ValueError("unknown operation " + op)

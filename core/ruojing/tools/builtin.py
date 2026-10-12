@@ -6,6 +6,7 @@ from pydantic import BaseModel, Field, model_validator
 
 from ..acceptance import AcceptanceContract, CriterionReview, contract_hash, engine_actions, evaluate_criteria, normalize_contract
 from ..modeling.spec import ModelSpec
+from ..providers.model3d import MOTIONS, RIG_TYPES
 from ..runtime.tools import ToolContext, ToolFailure, ToolOutput, registry
 from ..storage import TEXT_SUFFIXES, FileConflictError, content_revision, safe_join
 
@@ -202,6 +203,32 @@ async def generate_3d_model(ctx: ToolContext, args: Generate3DArgs):
     ctx.services.publish_asset(ctx.project_id, asset, ctx.run_id, ctx.task_id, ctx.role)
     return ToolOutput(json.dumps({"asset_id": asset["id"], "stats": asset["meta"].get("stats")}, ensure_ascii=False),
                       [asset["id"]])
+
+
+class RigArgs(BaseModel):
+    asset_id: str = Field(description="要绑骨的 3D 模型资产（生成式 3D 的全身模型，A-pose/T-pose 最佳）")
+    motions: list[Literal[MOTIONS]] = Field(["idle", "walk", "run", "jump", "attack", "hurt"], min_length=1,
+                                            max_length=9, description="标准动作；服务商动作库里没有的会跳过并在结果里列出")
+    rig_type: Literal[RIG_TYPES] | None = Field(None, description="骨架类型；不填时人形按 biped，Tripo 会自动推荐")
+    provider: Literal["tripo", "meshy"] | None = Field(None, description="不填时优先用生成该模型的服务商")
+    height_m: float = Field(1.7, gt=0.05, le=50, description="角色身高（米），Meshy 用于骨骼比例")
+    name: str = Field("", max_length=60)
+
+
+@registry.register(
+    "rig_and_animate",
+    "调用 Tripo/Meshy 给 3D 模型自动绑骨并套用标准动作，产出带骨架和命名动画剪辑（idle/walk/…）的新 glb。"
+    "结果会验收蒙皮与每个动作的剪辑，按次计费（Meshy 约 5+3/动作，Tripo 约 25+10/动作 credits）。",
+    RigArgs)
+async def rig_and_animate(ctx: ToolContext, args: RigArgs):
+    asset = await ctx.services.rig_and_animate(ctx.project_id, args.asset_id, motions=list(dict.fromkeys(args.motions)),
+                                               rig_type=args.rig_type, provider=args.provider,
+                                               height=args.height_m, name=args.name)
+    ctx.services.publish_asset(ctx.project_id, asset, ctx.run_id, ctx.task_id, ctx.role)
+    meta = asset["meta"]
+    return ToolOutput(json.dumps({"asset_id": asset["id"], "rig_type": meta["rig_type"], "bones": meta["bones"],
+                                  "clips": meta["clips"], "unsupported_motions": meta["unsupported_motions"],
+                                  "credits": meta["credits"]}, ensure_ascii=False), [asset["id"]])
 
 
 class ReviewModelArgs(BaseModel):

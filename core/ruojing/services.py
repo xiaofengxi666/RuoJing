@@ -1,6 +1,7 @@
 """Process-wide services plus the asset operations shared by the REST API and the experts' tools."""
 import asyncio
 import os
+import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -9,6 +10,7 @@ from .engines import Engine, create_engines
 from .events import EventBus
 from .llm import ChatModel, OpenAICompatible, image_part, parse_json
 from .library import Library
+from .modeling import gltf
 from .modeling.blender import Blender
 from .modeling.spec import ModelSpec
 from .providers import image as image_providers
@@ -155,7 +157,8 @@ class Services:
         glb.write_bytes(generated.data)
         meta = {"mode": "image" if image else "text", "image_asset_id": image_asset_id}
         if generated.task_id:
-            meta["provider_task_id"] = generated.task_id
+            # 连同文件指纹一起记：绑骨时只有文件没改过才凭 id 引用，否则服务商绑的是旧版本
+            meta.update(provider_task_id=generated.task_id, provider_glb_sha256=content_revision(generated.data))
         preview = None
         if self.blender.executable():
             try:
@@ -166,6 +169,71 @@ class Services:
                 meta["inspect_error"] = str(error)
         return self.storage.add_asset(pid, "model", glb, name=name or prompt[:40] or "3D 模型", source=provider_id,
                                       prompt=prompt, preview=preview, meta=meta)
+
+    def _rig_provider(self, asset: dict, rig_type: str | None) -> str:
+        """优先用生成该模型的服务商（可直接引用任务 id）；人形其次 Meshy（便宜、单文件多剪辑），其他骨架只有 Tripo。"""
+        order = [asset.get("source"), "meshy", "tripo"] if rig_type in (None, "biped") else [asset.get("source"), "tripo"]
+        for provider_id in order:
+            cls = model3d_providers.PROVIDERS.get(provider_id)
+            if cls and (rig_type or "biped") in cls.rig_types and cls(self.settings.get(f"model3d.{provider_id}", {})).configured():
+                return provider_id
+        raise model3d_providers.Model3DError("自动绑骨需要先配置 Tripo 或 Meshy（设置 → 3D 生成）")
+
+    async def rig_and_animate(self, pid: str, asset_id: str, *, motions: list[str], rig_type: str | None = None,
+                              provider: str | None = None, height: float = 1.7, name: str = "") -> dict:
+        """服务商绑骨并套用标准动作 → 剪辑改成标准动作名 → 多文件时 Blender 合并 → 验收通过才入库。"""
+        asset = self.storage.get_asset(pid, asset_id)
+        if asset["kind"] != "model":
+            raise ValueError("只能给 3D 模型资产绑骨")
+        if asset["meta"].get("clips"):
+            raise ValueError(f"该模型已经带动画；要换动作请对原始模型 {asset['meta'].get('parent_asset_id')} 重新绑骨")
+        provider_id = provider or self._rig_provider(asset, rig_type)
+        backend = model3d_providers.create(provider_id, self.settings)
+        if not backend.configured():
+            raise model3d_providers.Model3DError(f"3D 后端 {backend.name} 尚未配置（设置 → 3D 生成）")
+        source_glb = self.storage.asset_path(pid, asset)
+        task_id = None
+        if asset.get("source") == provider_id and asset["meta"].get("provider_task_id") and                 asset["meta"].get("provider_glb_sha256") == content_revision(source_glb.read_bytes()):
+            task_id = asset["meta"]["provider_task_id"]
+        async with self.lanes.use("model3d"):
+            animated = await backend.animate(model3d_providers.RigSource(task_id, source_glb), rig_type=rig_type,
+                                             motions=motions, height=height)
+        clips = [m for f in animated.files for m in f.motions]
+        files = [gltf.rename_animations(f.data, f.motions) for f in animated.files]
+        out = self.storage.new_asset_path(pid, "model", ".glb", name or f"{asset['name'][:20]}_rigged")
+        if len(files) == 1:
+            out.write_bytes(files[0])
+        else:
+            if not self.blender.executable():
+                raise model3d_providers.Model3DError("服务商按动作分文件返回，合并需要 Blender（设置 → 引擎路径）")
+            with tempfile.TemporaryDirectory() as tmp:
+                parts = []
+                for index, data in enumerate(files):
+                    parts.append(Path(tmp) / f"part{index}.glb")
+                    parts[-1].write_bytes(data)
+                async with self.lanes.use("blender"):
+                    await self.blender.call("merge_clips", paths=[str(p) for p in parts], clips=clips, out_glb=str(out))
+        report = gltf.rig_report(out.read_bytes())
+        found = {c["name"]: c for c in report["clips"]}
+        problems = ([] if report["skinned"] else ["没有蒙皮骨架"]) + [
+            f"缺少动作 {m}" if m not in found else f"动作 {m} 时长为 0" for m in clips
+            if m not in found or found[m]["duration"] <= 0]
+        if problems:
+            out.unlink(missing_ok=True)
+            raise model3d_providers.Model3DError("绑骨结果未通过验收：" + "；".join(problems))
+        meta = {"parent_asset_id": asset_id, "rig_type": animated.rig_type, "bones": report["bones"],
+                "clips": report["clips"], "unsupported_motions": animated.unsupported,
+                "provider_task_ids": animated.task_ids, "credits": animated.credits, "rig_input": animated.input}
+        preview = None
+        if self.blender.executable():
+            try:
+                async with self.lanes.use("blender"):
+                    meta["stats"] = await self.blender.call("inspect", path=str(out))
+                preview = await self._views(out)
+            except Exception as error:  # noqa: BLE001 — 预览只是辅助，模型本身已通过验收
+                meta["inspect_error"] = str(error)
+        return self.storage.add_asset(pid, "model", out, name=name or f"{asset['name']}（{animated.rig_type} 动画）",
+                                      source=provider_id, prompt=asset.get("prompt", ""), preview=preview, meta=meta)
 
     async def _views(self, glb: Path) -> Path | None:
         out_dir = glb.with_name(glb.stem + "_views")
