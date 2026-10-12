@@ -136,4 +136,11 @@ def test_rig_then_render_sprites_in_blender(rigging, tmp_path):
     assert 0 < sheet["anchor"][0] < sheet["frame_width"] and sheet["frame_height"] * 0.8 < sheet["anchor"][1] <= 64
     alpha = {value for row in png_alpha(png) for value in row}
     assert alpha == {0, 255}  # pixel 风格：硬边透明度，没有半透明的抗锯齿边
+    # 评审总览图：铺灰底后不再透明，64 像素高的帧放大 2 倍到 128
+    contact = tmp_path / "contact.png"
+    result = asyncio.run(svc.blender.call("contact_sheet", png=str(png), out_png=str(contact),
+                                          frame_width=sheet["frame_width"], frame_height=64, rows=3,
+                                          columns=sheet["columns"]))
+    assert result["scale"] == 2 and png_size(contact) == (width * 2, height * 2)
+    assert {value for row in png_alpha(contact) for value in row} == {255}
     assert asset["meta"]["parent_asset_id"] == rigged["id"] and not any(i["hard"] for i in asset["meta"]["issues"])

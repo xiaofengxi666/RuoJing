@@ -12,6 +12,7 @@
 - **多引擎支持**：Godot 4、HTML5 网页小游戏、Cocos Creator、Unity、Unreal Engine 5
 - **参数化建模**：Blender headless 模式，从 ModelSpec 代数构建 3D 模型并导出 glb
 - **生成式资产**：图生图（通义万相、OpenAI DALL-E、ComfyUI）、生成式 3D（Tripo、Meshy、Hunyuan3D-2）
+- **角色动画**：生成式 3D 角色自动绑骨并套用标准动作（Tripo/Meshy），可用 Blender 渲染成锚点一致的 2D 精灵图与帧信息，再由视觉模型评审穿插与变形；详见 [角色动画管线](docs/character-animation.md)
 - **事件驱动**：WebSocket 实时推送任务进度和专家对话
 - **运行恢复**：逐会话 JSONL 检查点支持核心重启后续跑，已记录结果的工具不重复执行；未确认的写入由用户核对后继续，连接恢复后自动补齐项目、任务与执行动态
 - **工程交付**：项目资料编辑、源码 ZIP 下载、构建产物下载；在线编辑文本文件，支持草稿恢复、快捷保存与专家并发修改时的版本冲突保护
@@ -32,7 +33,7 @@
 
 ### 可选引擎
 - **Godot 4.x**：首选引擎，headless 模式完整支持（[下载](https://godotengine.org/download/archive/)）
-- **Blender 4.2+**：参数化 3D 建模（[下载](https://www.blender.org/download/)）
+- **Blender 4.2+**：参数化 3D 建模、动画合并与精灵图渲染（[下载](https://www.blender.org/download/)）
 - **Cocos Creator 4.x**：需本机安装编辑器
 - **Unity 2022.3+**：批处理模式编译
 - **Unreal Engine 5.x**：C++ 工程构建

@@ -575,6 +575,41 @@ def sprites(path, out_png, clips, view, frame_height, fps, style):
                 pixels_per_meter=round(ppm, 3), clips=report, issues=issues)
 
 
+def contact_sheet(png, out_png, frame_width, frame_height, rows, columns, min_frame_height=128):
+    """给视觉模型看的总览图：铺中灰底（透明区域在很多视觉模型里会变成黑色）、画格线分隔各帧，
+    小尺寸（像素风）按整数倍最近邻放大，单帧至少 min_frame_height 像素高。"""
+    import numpy as np
+    image = bpy.data.images.load(str(Path(png).resolve()), check_existing=False)
+    width, height = image.size
+    pixels = np.empty(width * height * 4, dtype=np.float32)
+    image.pixels.foreach_get(pixels)
+    bpy.data.images.remove(image)
+    sheet = pixels.reshape(height, width, 4)[::-1]
+    if (width, height) != (frame_width * columns, frame_height * rows):
+        raise ValueError(f"精灵图尺寸 {width}x{height} 与帧信息不符")
+    scale = max(1, math.ceil(min_frame_height / frame_height))
+    scale = max(1, min(scale, 2048 // max(width, 1)))
+    alpha = sheet[..., 3:4]
+    flat = sheet[..., :3] * alpha + 0.5 * (1 - alpha)
+    flat = flat.repeat(scale, 0).repeat(scale, 1)
+    line = max(1, scale)
+    for c in range(1, columns):
+        x = c * frame_width * scale
+        flat[:, max(0, x - line // 2 - 1):x + line // 2 + 1] = 0.12
+    for r in range(1, rows):
+        y = r * frame_height * scale
+        flat[max(0, y - line // 2 - 1):y + line // 2 + 1, :] = 0.12
+    h, w = flat.shape[:2]
+    rgba = np.concatenate([flat, np.ones((h, w, 1), dtype=np.float32)], axis=2)
+    out = bpy.data.images.new("RJ_Contact", width=w, height=h, alpha=True)
+    out.pixels.foreach_set(rgba[::-1].ravel())
+    Path(out_png).parent.mkdir(parents=True, exist_ok=True)
+    out.filepath_raw = str(Path(out_png).resolve())
+    out.file_format = "PNG"
+    out.save()
+    return dict(png=out_png, width=w, height=h, scale=scale)
+
+
 def main(args):
     op = args["operation"]
     if op == "model":
@@ -588,5 +623,8 @@ def main(args):
     elif op == "sprites":
         emit(sprites(args["path"], args["out_png"], args["clips"], args["view"], args["frame_height"], args["fps"],
                      args["style"]))
+    elif op == "contact_sheet":
+        emit(contact_sheet(args["png"], args["out_png"], args["frame_width"], args["frame_height"], args["rows"],
+                           args["columns"]))
     else:
         raise ValueError("unknown operation " + op)

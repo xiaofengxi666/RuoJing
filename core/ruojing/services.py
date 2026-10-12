@@ -26,6 +26,18 @@ CRITIQUE_PROMPT = """你是游戏美术质检。下面是同一个 3D 资产的�
 请评估：轮廓辨识度、比例、结构是否合理（悬空/穿插/缺件）、材质颜色是否符合意图、是否适合作为游戏资产。
 只输出 JSON：{{"score": 0~1, "decision": "accept"|"revise", "issues": [{{"severity": "high"|"medium"|"low", "detail": "...", "fix": "具体修改建议（引用零件 id）"}}], "summary": "一句话"}}"""
 
+ANIMATION_PROMPT = """你是游戏动画质检。下面是一个角色的动画总览图：灰色是背景，深色格线分隔各帧；每一行是一个动作，从左到右按时间顺序排列，空格子表示该动作帧数较少。
+视角：{view}（side 视角角色应朝向画面右侧）。角色意图：{intent}
+各行动作：
+{rows}
+逐行检查：
+1. 网格穿插：手臂、武器、衣摆穿进身体或地面，身体部件消失或断开。
+2. 变形：肢体被拉长、扭曲、折断，关节反向弯曲，体型在帧间忽大忽小。
+3. 动作是否符合名称（例如 attack 看得出攻击，hurt 看得出受击后仰），节奏是否突兀。
+4. 循环动作（loop=true）的首尾两帧是否接得上；非循环动作的最后一帧是否是合理的停止姿态。
+5. 各行之间的比例、朝向、配色是否一致；在游戏实际尺寸下轮廓是否清晰可辨。
+只输出 JSON：{{"score": 0~1, "decision": "accept"|"revise", "issues": [{{"severity": "high"|"medium"|"low", "clip": "动作名", "frame": 帧序号或 null, "detail": "...", "fix": "具体建议（换动作/重新生成更标准姿势的模型/调整视角或尺寸）"}}], "summary": "一句话"}}"""
+
 
 @dataclass
 class Services:
@@ -171,6 +183,20 @@ class Services:
         return self.storage.add_asset(pid, "model", glb, name=name or prompt[:40] or "3D 模型", source=provider_id,
                                       prompt=prompt, preview=preview, meta=meta)
 
+    def animation_pipeline_status(self) -> str:
+        """给制作人看的角色动画管线可用性：避免规划了绑骨/精灵图任务却在执行时才发现没有配置。"""
+        riggers = [cls.name for provider_id, cls in model3d_providers.PROVIDERS.items()
+                   if cls.rig_types and cls(self.settings.get(f"model3d.{provider_id}", {})).configured()]
+        blender = bool(self.blender.executable())
+        rig = (f"可用（{'、'.join(riggers)}；按次计费，人形约 20–90 credits/角色）" if riggers
+               else "不可用：未配置 Tripo 或 Meshy")
+        sprites = ("可用" if riggers and blender
+                   else "不可用：" + "、".join(x for x, ok in (("需要绑骨服务", riggers), ("未找到 Blender", blender)) if not ok))
+        return ("# 角色动画管线\n"
+                f"- 绑骨与标准动作（modeler · rig_and_animate）：{rig}\n"
+                f"- 3D 转精灵图与动画评审（modeler · render_sprites / review_animation）：{sprites}\n"
+                "不可用时不要安排这些任务，改用静态精灵/模型加代码动画（缩放、位移、闪烁），并在方案说明里告知用户。")
+
     def _rig_provider(self, asset: dict, rig_type: str | None) -> str:
         """优先用生成该模型的服务商（可直接引用任务 id）；人形其次 Meshy（便宜、单文件多剪辑），其他骨架只有 Tripo。"""
         order = [asset.get("source"), "meshy", "tripo"] if rig_type in (None, "biped") else [asset.get("source"), "tripo"]
@@ -293,6 +319,46 @@ class Services:
                                           model=self.settings.get("llm.vision_model") or None)
         verdict = parse_json(reply.content)
         verdict.setdefault("issues", [])
+        return verdict
+
+    async def critique_animation(self, pid: str, asset_id: str, intent: str) -> dict:
+        """动画视觉评审：精灵图直接用；带动画的模型先渲染一张斜 45° 的临时精灵图。都铺灰底画格线后交给视觉模型。"""
+        asset = self.storage.get_asset(pid, asset_id)
+        if not self.blender.executable():
+            raise ValueError("动画评审需要 Blender（设置 → 引擎路径）")
+        with tempfile.TemporaryDirectory() as tmp:
+            sheet, issues = asset["meta"].get("sheet"), []
+            if sheet:
+                png = self.storage.asset_path(pid, asset)
+            elif asset["kind"] == "model" and asset["meta"].get("clips"):
+                png = Path(tmp) / "review.png"
+                async with self.lanes.use("blender"):
+                    result = await self.blender.call(
+                        "sprites", timeout=1800, path=str(self.storage.asset_path(pid, asset)), out_png=str(png),
+                        clips=[c["name"] for c in asset["meta"]["clips"]], view="three_quarter", frame_height=160,
+                        fps=6, style="smooth")
+                sheet = {**result, "view": "three_quarter", "animations": result["clips"]}
+                issues = [{"severity": "high" if i["hard"] else "low", "clip": i["clip"], "frame": i["frame"],
+                           "detail": i["detail"], "fix": "检查该动作或重新绑骨", "source": "render"}
+                          for i in result["issues"]]
+            else:
+                raise ValueError("只能评审精灵图或带动画剪辑的模型")
+            contact = Path(tmp) / "contact.png"
+            async with self.lanes.use("blender"):
+                await self.blender.call("contact_sheet", png=str(png), out_png=str(contact),
+                                        frame_width=sheet["frame_width"], frame_height=sheet["frame_height"],
+                                        rows=len(sheet["animations"]), columns=sheet["columns"])
+            rows = "\n".join(f"- 第 {a['row'] + 1} 行 {a['name']}：{a['frames']} 帧，时长 {a['duration']} 秒，"
+                             f"loop={str(a['loop']).lower()}" for a in sheet["animations"])
+            prompt = ANIMATION_PROMPT.format(view=sheet["view"], intent=intent, rows=rows)
+            content = [{"type": "text", "text": prompt}, image_part(contact)]
+            async with self.lanes.use("llm"):
+                reply = await self.model.chat([{"role": "user", "content": content}],
+                                              model=self.settings.get("llm.vision_model") or None)
+        verdict = parse_json(reply.content)
+        verdict["issues"] = issues + list(verdict.get("issues") or [])
+        if any(i.get("severity") == "high" for i in issues):
+            verdict["decision"] = "revise"  # 渲染检查发现空白帧时，不论视觉模型怎么说都不能通过
         return verdict
 
     # ---- import into the game -------------------------------------------------------------------

@@ -990,8 +990,11 @@ class Team:
         lines = [f"- {r.id}（{r.name}·{r.title}）：{r.description}\n  可用工具：{', '.join(r.tools)}" for r in self.services.roles.values()
                  if r.id != "producer" and (not r.engines or project["engine"] in r.engines)
                  and (members is None or r.id in members)]
-        return (f"# 可用专家（role id）\n本项目引擎为 {project['engine']}，只能把任务分配给以下专家：\n"
-                + "\n".join(lines))
+        roster = (f"# 可用专家（role id）\n本项目引擎为 {project['engine']}，只能把任务分配给以下专家：\n"
+                  + "\n".join(lines))
+        if any(line.startswith("- modeler（") for line in lines):
+            roster += "\n\n" + self.services.animation_pipeline_status()
+        return roster
 
     def _brief(self, run: dict, task: dict) -> str:
         by_id = {t["id"]: t for t in run["tasks"]}

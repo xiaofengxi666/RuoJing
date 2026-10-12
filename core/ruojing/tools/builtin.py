@@ -269,6 +269,19 @@ async def review_model(ctx: ToolContext, args: ReviewModelArgs):
     return await ctx.services.critique_model(ctx.project_id, args.asset_id, args.intent)
 
 
+class ReviewAnimationArgs(BaseModel):
+    asset_id: str = Field(description="精灵图资产（render_sprites 的结果）或带动画剪辑的模型（rig_and_animate 的结果）")
+    intent: str = Field(max_length=800, description="角色应该是什么样子、各动作要表达什么")
+
+
+@registry.register(
+    "review_animation",
+    "把每个动作的各帧拼成总览图请视觉模型评审：网格穿插、肢体变形、动作是否符合名称、循环是否连贯、各动作比例是否一致。",
+    ReviewAnimationArgs)
+async def review_animation(ctx: ToolContext, args: ReviewAnimationArgs):
+    return await ctx.services.critique_animation(ctx.project_id, args.asset_id, args.intent)
+
+
 class ImportAssetArgs(BaseModel):
     asset_id: str
     target: str | None = Field(None, description="工程内目标路径，默认放到引擎的资源目录")
