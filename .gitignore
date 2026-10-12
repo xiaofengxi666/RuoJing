@@ -15,3 +15,8 @@ release/
 *.pem
 *.key
 /storage/
+
+# 安装包内置 Python（desktop/scripts/prepare-python.mjs 生成）
+desktop/python-runtime/
+desktop/.cache/
+desktop/.stage/

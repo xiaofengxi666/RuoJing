@@ -50,7 +50,7 @@ pip install -r requirements.txt
 cd ../web
 npm install
 
-# Electron（可选，仅打包桌面应用时需要）
+# Electron（可选，桌面应用开发与打包时需要）
 cd ../desktop
 npm install
 ```
@@ -281,10 +281,18 @@ npm run build             # TypeScript 检查与生产构建
 
 ```bash
 cd desktop
-npm run dist  # 构建前端 → 打包 Electron（输出到 desktop/release/）
+npm run dist      # 准备内置 Python → 构建前端 → 暂存 core → 打包 NSIS → 冒烟检查
+npm run dist:dir  # 同上，只生成未压缩的 release/win-unpacked，便于快速验证
 ```
 
-生成的安装包在 `desktop/release/`。**注意**：安装后的应用需要系统已安装 Python 3.11+ 和 `uvicorn`、`fastapi` 等依赖，否则启动时会报错。
+安装包自带 Python 运行时，**用户电脑无需安装 Python**：
+
+- `npm run prepare:python` 下载官方 Windows embeddable Python 3.12.8（SHA-256 锁定在 `scripts/prepare-python.mjs`），按 `python-constraints.txt` 锁定的版本安装 `core/requirements.txt` 的依赖，产物在 `desktop/python-runtime/`（约 58 MB），打包为 `resources/python`。构建机需要任意带 pip 的 Python，或用 `RUOJING_BUILD_PYTHON` 指定。升级依赖时运行 `node scripts/prepare-python.mjs --lock`，重新生成锁定文件。
+- `npm run stage:core` 只把 `ruojing/`、`benchmarks/`、`requirements.txt`、`pyproject.toml` 复制到 `desktop/.stage/core`，避免把测试临时目录、浏览器验收配置等开发数据打进安装包。
+- 打包完成后，`scripts/check-core.mjs --packaged` 会用安装包里的 Python 实际启动 core，检查健康接口、前端页面、鉴权与示例接口。也可以单独运行 `npm run check:core` 检查开发目录。
+- 桌面端按以下顺序选择 Python：环境变量 `RUOJING_PYTHON` → 内置运行时 → 系统 Python。开发时运行一次 `npm run prepare:python`，`npm run dev` 也会使用内置运行时。
+
+生成的安装包在 `desktop/release/`（`若境 Setup <版本>.exe`，约 125 MB）。国内网络可设置 `ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/` 和 `ELECTRON_BUILDER_BINARIES_MIRROR=https://npmmirror.com/mirrors/electron-builder-binaries/`。
 
 ## 许可
 

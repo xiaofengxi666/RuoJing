@@ -24,7 +24,9 @@
    - `security.py`：一次性配对码 → session token → 短期资源票据；`CreatorBoundary` ASGI 中间件（Host/Origin/Sec-Fetch-Site 白名单、CSP、nosniff）。
    - `payments/`：Vibe Pay 独立商店导出（支付宝网页收款、RSA2 验签、恢复码、退款撤权）。
 2. **React SPA**（`web/src/`）：无路由库——`App.tsx` 用 `View` 判别联合类型切换页面并持久化到 localStorage；状态只用 `useState` + Context。`api.ts` fetch + Bearer，`events.ts` WebSocket 指数退避重连。
-3. **Electron 壳**（`desktop/main.js`）：随机端口启动 uvicorn 子进程，token 走 `RUOJING_AUTH_TOKEN` 环境变量；IPC 仅 3 个通道，`connection-policy.js` 校验调用方。
+3. **Electron 壳**（`desktop/main.js`）：随机端口启动 uvicorn 子进程（优先用安装包内置的 embeddable Python 3.12，见 `desktop/scripts/prepare-python.mjs`），token 走 `RUOJING_AUTH_TOKEN` 环境变量；IPC 仅 3 个通道，`connection-policy.js` 校验调用方。
+   - 内置 Python 的 `sys.path` 只由 `python312._pth` 决定（不含当前目录），core 通过 `uvicorn --app-dir` 加载；core 代码不要依赖 `python -c` 时当前目录在 `sys.path` 里。
+   - 新增 core 运行时依赖：同时更新 `core/requirements.txt`，并运行 `node scripts/prepare-python.mjs --lock` 刷新 `desktop/python-constraints.txt`。
 
 **通信**：HTTP REST + WebSocket + Electron IPC；游戏预览走独立 `ThreadingHTTPServer` 的能力 URL，与创作 API 隔离。
 
@@ -62,7 +64,9 @@ npm test            # node --test tests/*.test.ts（需 Node 24+）
 
 # 桌面（desktop/）
 npm run dev        # 开发模式
-npm run dist       # 构建前端 + electron-builder 打包
+npm run prepare:python   # 准备内置 Python 运行时（desktop/python-runtime，需联网）
+npm run dist       # 内置 Python + 构建前端 + 暂存 core + NSIS 打包 + 冒烟检查
+npm run check:core # 用内置 Python 启动 core 做冒烟检查
 node --test connection-policy.test.js   # IPC 策略测试
 ```
 

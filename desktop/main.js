@@ -40,6 +40,13 @@ function coreDir() {
   return app.isPackaged ? path.join(process.resourcesPath, 'core') : path.join(__dirname, '..', 'core')
 }
 
+/** 安装包内置的 Python（scripts/prepare-python.mjs 生成）；开发时使用 desktop/python-runtime。 */
+function bundledPython() {
+  const dir = app.isPackaged ? path.join(process.resourcesPath, 'python') : path.join(__dirname, 'python-runtime')
+  const exe = path.join(dir, IS_WIN ? 'python.exe' : 'python3')
+  return fs.existsSync(exe) ? exe : null
+}
+
 function webDistDir() {
   return app.isPackaged ? path.join(process.resourcesPath, 'web', 'dist') : path.join(__dirname, '..', 'web', 'dist')
 }
@@ -58,9 +65,11 @@ function findFreePort() {
   })
 }
 
-/** Resolve the python command as [cmd, ...prefixArgs]. */
+/** Resolve the python command as [cmd, ...prefixArgs]: override → bundled runtime → system Python. */
 function findPython() {
   if (process.env.RUOJING_PYTHON) return [process.env.RUOJING_PYTHON]
+  const bundled = bundledPython()
+  if (bundled) return [bundled]
   const candidates = IS_WIN ? [['python'], ['py', '-3']] : [['python3'], ['python']]
   for (const [cmd, ...args] of candidates) {
     try {
@@ -81,18 +90,30 @@ function pushLog(chunk) {
 
 function startCore(port) {
   const py = findPython()
-  if (!py) throw new Error('未找到 Python。请安装 Python 3.11+，或设置环境变量 RUOJING_PYTHON 指向 python 可执行文件。')
+  if (!py) {
+    throw new Error(app.isPackaged
+      ? '安装包内置的 Python 运行时缺失，请重新安装若境；也可设置环境变量 RUOJING_PYTHON 指向已安装依赖的 Python 3.11+。'
+      : '未找到 Python。请运行 npm run prepare:python 准备内置运行时，或安装 Python 3.11+，或设置环境变量 RUOJING_PYTHON。')
+  }
   const [cmd, ...prefix] = py
   const cwd = coreDir()
   if (!fs.existsSync(cwd)) throw new Error(`核心目录不存在：${cwd}`)
 
-  const args = [...prefix, '-m', 'uvicorn', 'ruojing.app:app', '--host', '127.0.0.1', '--port', String(port)]
+  // --app-dir 把 core 加入 sys.path：内置的 embeddable Python 不会自动加入当前目录。
+  const args = [...prefix, '-m', 'uvicorn', 'ruojing.app:app', '--app-dir', cwd, '--host', '127.0.0.1', '--port', String(port)]
+  const env = { ...process.env }
+  if (cmd === bundledPython()) {
+    // 不让用户机器上的 Python 环境变量干扰内置运行时。
+    delete env.PYTHONPATH
+    delete env.PYTHONHOME
+    env.PYTHONNOUSERSITE = '1'
+  }
   coreProc = spawn(cmd, args, {
     cwd,
     windowsHide: true,
     detached: !IS_WIN, // own process group on POSIX so we can kill the whole tree
     env: {
-      ...process.env,
+      ...env,
       RUOJING_WEB_DIST: webDistDir(),
       RUOJING_HOME: app.getPath('userData'),
       RUOJING_AUTH_TOKEN: authToken,

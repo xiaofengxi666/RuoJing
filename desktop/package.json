@@ -9,7 +9,11 @@
     "start": "electron .",
     "dev": "node -e \"require('child_process').spawn(require('electron'),['.'],{stdio:'inherit',env:{...process.env,RUOJING_DEV_URL:process.env.RUOJING_DEV_URL||'http://localhost:5173'}}).on('exit',c=>process.exit(c))\"",
     "build:web": "npm --prefix ../web run build",
-    "dist": "npm run build:web && electron-builder --win nsis"
+    "dist": "npm run prepare:python && npm run build:web && npm run stage:core && electron-builder --win nsis && node scripts/check-core.mjs --packaged release/win-unpacked/resources",
+    "prepare:python": "node scripts/prepare-python.mjs",
+    "check:core": "node scripts/check-core.mjs",
+    "dist:dir": "npm run prepare:python && npm run build:web && npm run stage:core && electron-builder --win dir && node scripts/check-core.mjs --packaged release/win-unpacked/resources",
+    "stage:core": "node scripts/stage-core.mjs"
   },
   "devDependencies": {
     "electron": "^44.0.0",
@@ -29,20 +33,16 @@
     ],
     "extraResources": [
       {
-        "from": "../core",
-        "to": "core",
-        "filter": [
-          "**/*",
-          "!tests/**",
-          "!**/__pycache__/**",
-          "!**/*.pyc",
-          "!**/.pytest_cache/**",
-          "!**/.venv/**"
-        ]
+        "from": ".stage/core",
+        "to": "core"
       },
       {
         "from": "../web/dist",
         "to": "web/dist"
+      },
+      {
+        "from": "python-runtime",
+        "to": "python"
       }
     ],
     "win": {
