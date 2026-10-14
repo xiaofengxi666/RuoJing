@@ -91,11 +91,11 @@ type KnowledgeVersion = KnowledgeFields & { id: string; version: number; created
 type Knowledge = KnowledgeVersion & { history: KnowledgeVersion[] };
 ```
 
-每类自定义内容最多 100 条。Skill 指令最多 8000 字，`roles` / `engines` 为空时适用全部；`activation` 默认 `on_demand`，列表中内置 Skill 固定为 `always`、插件 Skill 固定为 `on_demand`。保存或启用常驻 Skill 后，若某位专家在某引擎下的常驻正文合计超过 6000 字，返回 422 并拒绝修改；知识正文最多 16000 字，标签最多 12 个。发布知识须填写来源；`project_id: null` 适用于全部项目，指定 ID 必须对应现有项目。编辑与删除的版本不匹配返回 409，未知内容返回 404。
+每类自定义内容最多 100 条。Skill 指令最多 8000 字，`roles` / `engines` 为空时适用全部；`activation` 默认 `on_demand`，列表中内置 Skill 固定为 `always`、插件 Skill 固定为 `on_demand`。保存或启用常驻 Skill 后，若某位专家在某引擎下的常驻正文合计超过 6000 字，返回 422 并拒绝修改；知识正文最多 16000 字，标签最多 12 个，`roles` / `engines` 为空时适用全部专家与引擎（旧数据没有这两个字段时按空处理）。发布知识须填写来源；`project_id: null` 适用于全部项目，指定 ID 必须对应现有项目。编辑与删除的版本不匹配返回 409，未知内容返回 404。
 
-检索预览使用已保存配置：未指定项目时采用默认创作引擎，仅检索全局文档；指定项目时也包含该项目已发布的文档。全局文档须与需求关键词相关，项目文档作为项目规范参与排序。预览结果包含 Skill、记忆、知识正文和节选标记；选择特定 Skill 的实际任务会进一步限制技能范围。恢复历史版本也验证原项目是否仍存在，已删除的项目范围须通过编辑重新选择，恢复不会改写旧任务快照。
+检索预览使用已保存配置：未指定项目时采用默认创作引擎，仅检索全局文档；指定项目时也包含该项目已发布的文档。全局文档须与需求关键词相关，项目文档作为项目规范优先。预览结果与实际任务的快照一致，包含 Skill、记忆、整段提供的本项目知识（`knowledge`）与知识目录（`knowledge_catalog`）；选择特定 Skill 的实际任务会进一步限制技能范围。恢复历史版本也验证原项目是否仍存在，已删除的项目范围须通过编辑重新选择，恢复不会改写旧任务快照。
 
-运行新增 `context: {captured_at, skills, skill_catalog?, memories, knowledge, omitted_knowledge, omitted_skills}`：显式选择或专家团绑定的 Skill 放入 `skills` 整段注入；未选择时 `skills` 为已启用且适用于引擎的常驻 Skill，按需 Skill 冻结进 `skill_catalog`（最多 60 条，`omitted_skills` 为舍弃数），专家通过 `use_skill` 工具按需加载，加载记录见运行的 `skill_loads` 与 `skill.loaded` 事件（详见 expert-runtime.md）。按关键词匹配标题、标签和正文对已发布且适用的知识排序，最多引用 6 条、每条前 6000 字。每个专家会话的 Skill 指令预算为 24000 字。上下文随运行持久化，并传入制作人与专家提示词；不改变现有工具权限。后续知识或设置修改不影响已有快照。`knowledge` 快照不携带修订历史，节选条目标记 `truncated: true`。
+运行新增 `context: {captured_at, skills, skill_catalog?, memories, knowledge, knowledge_catalog, omitted_knowledge, omitted_skills}`：显式选择或专家团绑定的 Skill 放入 `skills` 整段注入；未选择时 `skills` 为已启用且适用于引擎的常驻 Skill，按需 Skill 冻结进 `skill_catalog`（最多 60 条，`omitted_skills` 为舍弃数），专家通过 `use_skill` 工具按需加载，加载记录见运行的 `skill_loads` 与 `skill.loaded` 事件（详见 expert-runtime.md）。已发布且适用于项目与引擎的知识按 BM25（标题、标签加权）排序：本项目知识合计 6000 字内整段放入 `knowledge`，其余（含超出额度的本项目知识）连同正文冻结进 `knowledge_catalog`（最多 20 条，附 `digest` 摘要），提示词只列目录，专家用 `search_knowledge` / `read_knowledge` 按需读取，读取记录见运行的 `knowledge_reads` 与 `knowledge.read` 事件（详见 expert-runtime.md）。每个专家会话的 Skill 指令预算为 24000 字，知识读取预算另计 24000 字。上下文随运行持久化，并传入制作人与专家提示词；不改变现有工具权限。后续知识或设置修改不影响已有快照。知识快照不携带修订历史；旧版运行的 `knowledge` 是按需求截取的片段，节选条目标记 `truncated: true`。
 
 ## 专家团与扩展
 
@@ -112,7 +112,7 @@ type Knowledge = KnowledgeVersion & { history: KnowledgeVersion[] };
 
 `TeamInput`：`{name, description, engine, instructions, members: [{role, instructions}], skill_ids: string[], enabled, expected_version?}`。角色不可重复，只允许适用于所选引擎的成员，必须包含 `producer`、`qa` 及对应工程师。Web 团队自动补齐只读试玩角色 `playtester`，其他引擎不接受该角色。绑定 Skill 必须存在且与引擎及成员兼容。
 
-`MCPInput`：`{name, description, enabled: false, transport: "http"|"stdio", url, command, args: string[], env: Record<string,string>, headers: Record<string,string>, roles: string[], expected_version?}`。`roles` 为空表示所有专家。保存不连接服务；鉴权值 `***` 仅在目标未变且已有该配置项时保留原值，清空字典移除鉴权。HTTP 使用 Streamable HTTP，stdio 直接运行可执行程序；每次操作独立连接，超时 60 秒。工具执行时再次检查启用状态与专家范围。
+`MCPInput`：`{name, description, enabled: false, transport: "http"|"stdio", url, command, args: string[], env: Record<string,string>, headers: Record<string,string>, roles: string[], expected_version?}`。`roles` 为空表示所有专家。保存不连接服务；鉴权值 `***` 仅在目标未变且已有该配置项时保留原值，清空字典移除鉴权。HTTP 使用 Streamable HTTP，stdio 直接运行可执行程序（按 PATH/PATHEXT 解析，Windows 上可直接填 `npx`、`uvx`），跳过 stdout 中的非 JSON 日志行，结束时清理整个进程树；每次操作独立连接，超时 60 秒。工具执行时再次检查启用状态与专家范围。
 
 插件清单：`{name, description, version: string, skills: SkillFields[]}`；最多 30 个插件，每包 1–20 个 Skill。未知字段拒绝，安装后的技能携带 `plugin_id` / `plugin_name`，`builtin: true` 表示只读、可复制。插件条目的 `version` 为整数编辑版本，清单版本保存在 `manifest_version`。插件不运行任意代码。
 
@@ -161,6 +161,7 @@ type Knowledge = KnowledgeVersion & { history: KnowledgeVersion[] };
 | GET | `/api/projects/{pid}/files` | 游戏工程文件树 `FileNode[]`（相对 `game/`） |
 | GET | `/api/projects/{pid}/file?path=` | `{path, content, revision, truncated}`（UTF-8 文本文件） |
 | PUT | `/api/projects/{pid}/file?path=` | `{content, expected_revision}` 保存已存在的文本文件，返回最新文件快照 |
+| POST | `/api/projects/{pid}/uploads` | 用户附件 `{name, data}`（`data` 为 base64，≤ 20 MB；仅图片 png/jpg/webp/gif、模型 glb/obj/fbx、音频 mp3/wav/ogg、文本 txt/md/json/csv，其他类型 415）→ `Asset`（`source: "upload"`），同时推送 `asset.created` |
 | POST | `/api/projects/{pid}/images` | 直接生图 `{prompt, purpose?, size?, provider?}` → `Asset` |
 | POST | `/api/projects/{pid}/models` | 直接建模 `{mode:"parametric"|"text"|"image", prompt, image_asset_id?, provider?}` → `Asset` |
 | POST | `/api/projects/{pid}/build` | `{action:"validate"|"run"|"export", target?}` → `BuildResult` |
@@ -198,7 +199,7 @@ type BuildResult = { ok: boolean; action: string; log: string; artifacts: string
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| POST | `/api/projects/{pid}/runs` | `{prompt, mode:"team"|"expert", role?, skill_ids?: string[] | null, review_plan?: boolean}` → `Run`；`review_plan` 为 true 时制作人提交计划后进入 `awaiting_approval` |
+| POST | `/api/projects/{pid}/runs` | `{prompt, mode:"team"|"expert", role?, skill_ids?: string[] | null, review_plan?: boolean, goal_mode?: boolean, attachments?: {kind:"asset"|"file", ref}[]}` → `Run`；`review_plan` 为 true 时制作人提交计划后进入 `awaiting_approval`；`attachments` 最多 10 个，`asset` 引用资产 id、`file` 引用工程内相对路径，不存在或越界返回 400，运行快照为 `{kind, ref, name, asset_kind?, source?}` 并写入每位专家的系统提示「用户附件」 |
 | GET | `/api/projects/{pid}/runs` | `Run[]`（不含 events） |
 | GET | `/api/runs/{rid}` | `Run`，含最近 500 条 `events`；等待确认时 `plan_proposal` 为 `{round, max_rounds, summary, tasks, acceptance, questions, history}`，否则为 null |
 | POST | `/api/runs/{rid}/cancel` | 取消 |
@@ -324,7 +325,7 @@ type Event = { seq: number; ts: string; project_id: string; run_id: string|null;
 | `team.note` | `{task_id, role, kind: "decision"|"interface"|"issue"|"handoff", text, ts}` 专家写入团队笔记 |
 | `agent.delta` | `{text}` 模型流式文本增量 |
 | `agent.message` | `{text}` 一步结束时的完整助手消息 |
-| `agent.retry` | `{attempt, max_retries, delay_seconds, reason?, kind?, purpose?}` 暂时故障重试；`kind=context_overflow` 表示压缩后的推理重试，`purpose=summary` 表示摘要请求的故障重试 |
+| `agent.retry` | `{attempt, max_retries, delay_seconds, reason?, kind?, reset?, purpose?}` 暂时故障重试；`kind=context_overflow` 表示压缩后的推理重试，`kind=stream` 表示输出中途断开后整段重新生成（`reset=true` 时界面丢弃该任务未完成的流式文本），`purpose=summary` 表示摘要请求的故障重试 |
 | `agent.compacting` | `{phase: "summary"}` 正在生成历史交接摘要，不是任务完成消息 |
 | `agent.compacted` | `{before_chars, after_chars, archived_messages, pruned_outputs, reference, stages, summary_mode, summary_error?}`；`stages` 包含 `prune/offload/summary`，`summary_mode` 为 `none/llm/fallback` |
 | `agent.resumed` | `{step}`；已从持久检查点恢复，继续原步数 |
@@ -345,10 +346,11 @@ type Event = { seq: number; ts: string; project_id: string; run_id: string|null;
 - `agent.max_parallel_tools`：每任务独立读取工具的并行上限，默认 4，范围 1–16；修改工具仍按顺序执行。
 - `agent.llm_compaction`：是否启用模型交接摘要，默认 `true`。廉价裁剪/归档仍不能满足预算时才调用当前模型，摘要用量计入任务 `usage`；关闭后仍可生成带原文引用的确定性记录。
 - `agent.max_context_retries`：每次推理遇到明确上下文超限后，额外压缩并重试的上限，默认 3，范围 0–5。0 关闭提供方超限重试，不关闭采样前预算检查；每次重试必须缩小请求，不消耗 Agent 步数，不重放工具。
-- `llm.max_retries`：暂时故障的额外请求次数，默认 3，范围 0–8；连接测试固定为 0。已收到文本或工具调用后中断不会自动重放。
+- `llm.max_retries`：尚未输出时暂时故障的额外请求次数，默认 3，范围 0–8；连接测试固定为 0。余额或额度耗尽（如 `insufficient_quota`、欠费）以 `quota_exceeded` 结束，不重试。
+- `llm.max_stream_retries`：已开始输出后流中断、缺少结束标记或服务流错误时整段重新生成的次数，默认 2，范围 0–5，与上一项分开计数；连接测试与基准测试固定为 0。工具只在完整响应后执行，重新生成不会重放工具。
 
 专家团运行新增 `notes: TeamNote[]` 和 `replans: {round, summary, replaced, tasks}[]`；被补救计划替代的任务带 `superseded: true`，不再计入交付。补救轮次的 `plan.created` 携带完整任务列表。
 
-运行的 `runtime_settings` 保存启动时的 Agent 设置，包括摘要开关与上下文恢复上限。任务及 `task.status` 的 `diagnostics` 包含 `context_compactions`（完成的历史整理次数）、`model_retries`（暂时故障重试）、`peak_request_chars`（主推理峰值）、`context_overflow_retries`（超限恢复）、`summary_calls`（摘要尝试）、`summary_fallbacks`（启用模型摘要但回退到确定性记录的次数）、`resumptions`（从检查点恢复次数）。历史记录可能缺少新增字段。上下文恢复耗尽或没有可压缩空间时，以 `incomplete/context_limit` 结束；新增终止原因还包括 `incomplete_stream`、`invalid_stream`、`stream_error` 和 `repeated_tool_errors`。
+运行的 `runtime_settings` 保存启动时的 Agent 设置，包括摘要开关与上下文恢复上限。任务及 `task.status` 的 `diagnostics` 包含 `context_compactions`（完成的历史整理次数）、`model_retries`（暂时故障重试）、`peak_request_chars`（主推理峰值）、`context_overflow_retries`（超限恢复）、`summary_calls`（摘要尝试）、`summary_fallbacks`（启用模型摘要但回退到确定性记录的次数）、`resumptions`（从检查点恢复次数）。历史记录可能缺少新增字段。上下文恢复耗尽或没有可压缩空间时，以 `incomplete/context_limit` 结束；新增终止原因还包括 `incomplete_stream`、`invalid_stream`、`stream_error`、`quota_exceeded` 和 `repeated_tool_errors`。`nudges` 记录输出截断、内容审核拦截或未调用必需提交工具时追加纠正提示的次数。
 
 所有专家额外获得只读工具 `read_tool_output({reference, offset?: 0, limit?: 4000})`。offset/limit 使用字符位置，返回 JSON `{reference, offset, total_chars, content, next_offset}`；`next_offset=null` 表示读完。只允许回读本任务获得的引用，不能读取其他任务的记录。原文保存在项目 `runtime/out_*.txt`，不计入游戏产出，不进入源码导出；随项目保留，不由缓存清理删除。新格式运行的检查点恢复会同时恢复引用授权，压缩后的会话可以继续回读原文。

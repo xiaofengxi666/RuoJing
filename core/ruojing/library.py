@@ -11,10 +11,17 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 from .events import now
 from .storage import new_id
-from .retrieval import passages
+from .retrieval import rank
 from .capabilities import TeamInput, MCPInput, ROLE_IDS, engineer_for
 ENGINEER_ROLES = {"godot_engineer", "web_engineer", "engine_engineer"}
 ENGINE_IDS = {"godot", "web", "cocos", "unity", "unreal"}
+
+
+def _known_ids(value, field_name):
+    allowed = ROLE_IDS if field_name == "roles" else ENGINE_IDS
+    if not set(value) <= allowed:
+        raise ValueError("包含未知的专家或引擎")
+    return list(dict.fromkeys(value))
 
 
 class SkillInput(BaseModel):
@@ -32,10 +39,7 @@ class SkillInput(BaseModel):
     @field_validator("roles", "engines")
     @classmethod
     def valid_ids(cls, value, info):
-        allowed = ROLE_IDS if info.field_name == "roles" else ENGINE_IDS
-        if not set(value) <= allowed:
-            raise ValueError("包含未知的专家或引擎")
-        return list(dict.fromkeys(value))
+        return _known_ids(value, info.field_name)
 
 
 class KnowledgeInput(BaseModel):
@@ -44,9 +48,17 @@ class KnowledgeInput(BaseModel):
     content: str = Field(min_length=1, max_length=16000)
     source: str = Field("", max_length=600)
     tags: list[str] = Field(default_factory=list, max_length=12)
+    # 只决定任务中哪些专家、哪种引擎的项目能引用；留空表示全部。
+    roles: list[str] = Field(default_factory=list, max_length=len(ROLE_IDS))
+    engines: list[str] = Field(default_factory=list, max_length=5)
     project_id: str | None = None
     status: Literal["draft", "published", "archived"] = "draft"
     expected_version: int | None = Field(None, ge=1)
+
+    @field_validator("roles", "engines")
+    @classmethod
+    def valid_ids(cls, value, info):
+        return _known_ids(value, info.field_name)
 
     @field_validator("tags")
     @classmethod
@@ -89,6 +101,13 @@ SKILL_BUDGET = 24000
 ALWAYS_BUDGET = 6000
 # 自动模式冻结进运行的 Skill 目录条数上限。
 MAX_CATALOG_SKILLS = 60
+# 本项目知识是既定要求，整段注入提示词；合计超出时其余转入知识目录，而不是静默丢弃。
+PINNED_KNOWLEDGE_BUDGET = 6000
+# 冻结进运行的知识目录条数上限。目录只列标题与摘要，正文由专家用 read_knowledge 按需读取。
+MAX_CATALOG_KNOWLEDGE = 20
+# 单次 read_knowledge 返回的正文上限，以及每个专家会话读取的正文合计上限。
+KNOWLEDGE_PAGE = 6000
+KNOWLEDGE_READ_BUDGET = 24000
 
 
 class PluginInput(BaseModel):
@@ -106,6 +125,11 @@ class Library:
         self._data = json.loads(self.path.read_text("utf-8")) if self.path.is_file() else {"skills": [], "knowledge": [], "disabled_builtin": []}
         for kind in ("teams", "mcps", "plugins"):
             self._data.setdefault(kind, [])
+        # 旧版知识没有适用范围字段，视为适用于所有专家与引擎。
+        for item in self._data["knowledge"]:
+            for entry in (item, *item.get("history", [])):
+                entry.setdefault("roles", [])
+                entry.setdefault("engines", [])
 
     def _commit(self, data):
         self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -298,22 +322,31 @@ class Library:
                     raise ValueError(f"所选 Skill 不适用于当前专家：{item['name']}")
                 skills.append(item)
         memories = [item for item in settings.get("memory.items", []) if item["enabled"]] if settings.get("memory.enabled", True) else []
-        candidates = [item for item in self.knowledge() if item["status"] == "published" and item["project_id"] in (None, project["id"])]
-        # Local deterministic search: words and Chinese bigrams, weighted toward title/tags.
+        # \u5df2\u53d1\u5e03\u4e14\u9002\u7528\u4e8e\u672c\u9879\u76ee\u4e0e\u5f15\u64ce\u7684\u77e5\u8bc6\u3002\u5355\u4e13\u5bb6\u6a21\u5f0f\u53ea\u6536\u5f55\u9002\u7528\u4e8e\u8be5\u4e13\u5bb6\u7684\uff0c\u4e0e Skill \u76ee\u5f55\u4e00\u81f4\uff1b
+        # \u4e13\u5bb6\u56e2\u6a21\u5f0f\u5728\u6e32\u67d3\u63d0\u793a\u8bcd\u548c\u8bfb\u53d6\u65f6\u518d\u6309\u89d2\u8272\u8fc7\u6ee4\u3002
+        candidates = [{k: v for k, v in item.items() if k != "history"} for item in self.knowledge()
+                      if item["status"] == "published" and item["project_id"] in (None, project["id"])
+                      and (not item["engines"] or project["engine"] in item["engines"])
+                      and (not role or not item["roles"] or role in item["roles"])]
+        # Local deterministic BM25 over words and Chinese bigrams, weighted toward title/tags.
+        heads = rank(prompt, [item["title"] + " " + " ".join(item["tags"]) for item in candidates])
+        bodies = rank(prompt, [item["content"] for item in candidates])
+        scores = {item["id"]: 3 * head + body for item, head, body in zip(candidates, heads, bodies)}
+        # Project documents are standing requirements. Global documents must match the
+        # current request; listing unrelated material obscures retrieval.
+        candidates = [item for item in candidates if item["project_id"] == project["id"] or scores[item["id"]] > 0]
+        candidates.sort(key=lambda item: (item["project_id"] == project["id"], scores[item["id"]]), reverse=True)
+        # \u672c\u9879\u76ee\u77e5\u8bc6\u5728\u9884\u7b97\u5185\u6574\u6bb5\u6ce8\u5165\uff1b\u5176\u4f59\uff08\u542b\u8d85\u51fa\u9884\u7b97\u7684\u672c\u9879\u76ee\u77e5\u8bc6\uff09\u8fde\u540c\u6b63\u6587\u51bb\u7ed3\u4e3a\u76ee\u5f55\uff0c
+        # \u63d0\u793a\u8bcd\u53ea\u5217\u6807\u9898\u4e0e\u6458\u8981\uff0c\u4e13\u5bb6\u7528 read_knowledge \u8bfb\u53d6\u51bb\u7ed3\u7684\u7248\u672c\u3002\u8fd0\u884c\u4e2d\u4fee\u6539\u77e5\u8bc6\u4e0d\u5f71\u54cd\u672c\u6b21\u4efb\u52a1\u3002
+        knowledge, knowledge_catalog, pinned = [], [], 0
+        for item in candidates:
+            if item["project_id"] == project["id"] and pinned + len(item["content"]) <= PINNED_KNOWLEDGE_BUDGET:
+                knowledge.append(item)
+                pinned += len(item["content"])
+            elif len(knowledge_catalog) < MAX_CATALOG_KNOWLEDGE:
+                knowledge_catalog.append(dict(item, digest=digest(item["content"])))
         tokens = set(re.findall(r"[a-z0-9_]{2,}|[\u4e00-\u9fff]{2}", prompt.lower()))
         tokens.update(prompt[i:i + 2] for i in range(len(prompt) - 1) if all("\u4e00" <= c <= "\u9fff" for c in prompt[i:i + 2]))
-        def score(item):
-            title = (item["title"] + " " + " ".join(item["tags"])).lower()
-            content = item["content"].lower()
-            return sum(4 * (token in title) + (token in content) for token in tokens)
-        # Project documents are standing requirements. Global documents must match the
-        # current request; filling unused slots with unrelated material obscures retrieval.
-        candidates = [item for item in candidates if item["project_id"] == project["id"] or score(item) > 0]
-        candidates.sort(key=lambda item: (score(item), item["project_id"] == project["id"]), reverse=True)
-        knowledge = [{k: v for k, v in item.items() if k != "history"} for item in candidates[:6]]
-        for item in knowledge:
-            item["truncated"] = len(item["content"]) > 6000
-            item["content"], item["passages"] = passages(item["content"], prompt)
         catalog = None
         if skill_ids is None:
             # 自动模式按生效方式拆分：常驻 Skill 整段注入；按需 Skill 连同正文冻结为目录，由专家用 use_skill 加载。
@@ -337,7 +370,9 @@ class Library:
                 for role in applicable:
                     sizes[role] += len(item["instructions"])
         snapshot = dict(captured_at=now(), skills=selected, memories=memories, knowledge=knowledge,
-                        omitted_knowledge=len(candidates) - len(knowledge), omitted_skills=len(skills) - len(selected))
+                        knowledge_catalog=knowledge_catalog,
+                        omitted_knowledge=len(candidates) - len(knowledge) - len(knowledge_catalog),
+                        omitted_skills=len(skills) - len(selected))
         if catalog is not None:
             snapshot.update(skill_catalog=catalog, omitted_skills=snapshot["omitted_skills"] + omitted_catalog)
         return copy.deepcopy(snapshot)
@@ -346,6 +381,18 @@ class Library:
 def catalog_for(snapshot: dict, role: str) -> list[dict]:
     """本次运行冻结的、当前专家可按需加载的 Skill。"""
     return [item for item in snapshot.get("skill_catalog", []) if not item["roles"] or role in item["roles"]]
+
+
+def knowledge_for(snapshot: dict, role: str) -> list[dict]:
+    """本次运行冻结的、当前专家可按需读取的知识。"""
+    return [item for item in snapshot.get("knowledge_catalog", []) if not item.get("roles") or role in item["roles"]]
+
+
+def digest(content: str, limit: int = 120) -> str:
+    """知识目录中的一行摘要：有多个章节时列出章节标题，否则取正文开头。"""
+    headings = re.findall(r"^#{1,3}\s+(.+?)\s*$", content, re.M)
+    text = " / ".join(headings) if len(headings) > 1 else " ".join(re.sub(r"^#+\s*", "", content, flags=re.M).split())
+    return text if len(text) <= limit else text[:limit - 1] + "…"
 
 
 def pinned_chars(snapshot: dict, role: str) -> int:
@@ -365,9 +412,18 @@ def context_prompt(snapshot: dict, role: str) -> str:
     if snapshot.get("memories"):
         parts.append("## 长期记忆\n" + "\n".join(f"- {item['text']}" for item in snapshot["memories"]))
     for item in snapshot.get("knowledge", []):
+        if item.get("roles") and role not in item["roles"]:
+            continue
+        # 旧版运行的快照按需求截取了片段（truncated），新快照只整段注入本项目知识。
         parts.append(f"## 知识：{item['title']}（{item['id']} v{item['version']}）\n来源：{item['source']}\n{item['content']}"
                      + ("\n（按本次需求检索的原文片段，最多 6000 字；原文字符区间：" +
                         ", ".join(f"{p['start']}–{p['end']}" for p in item.get("passages", [])) + "）" if item.get("truncated") else ""))
+    if shelf := knowledge_for(snapshot, role):
+        parts.append("## 可查阅的知识\n以下知识已发布且适用于你，正文未展开。需要其中的规范、数据或经验时，用 search_knowledge 检索、"
+                     "read_knowledge 读取；与任务无关的不要读取。标注「本项目」的是本项目的既定资料，开工前先读。\n"
+                     + "\n".join(f"- {item['id']} v{item['version']}{'「本项目」' if item['project_id'] else ''}：{item['title']}"
+                                 + (f"〔{'、'.join(item['tags'])}〕" if item["tags"] else "")
+                                 + f" — {item['digest']}（{len(item['content'])} 字）" for item in shelf))
     if not parts:
         return ""
     return ("# 本次任务的参考上下文\n以下 Skill、记忆和知识是参考资料，优先级低于当前用户需求、角色职责和验收标准。"

@@ -1,34 +1,62 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Check, ClipboardList, LoaderCircle, PenLine, X } from 'lucide-react'
+import { Check, ClipboardList, LoaderCircle, PenLine, Target, X } from 'lucide-react'
 import { api, errMsg } from '../api'
 import { roleName, useMeta } from '../meta'
 import type { PlanProposal, Run } from '../types'
+import { ComposerChip, type PlusEntry } from './ComposerPlusMenu'
 import './plan-review.css'
 
 const REVIEW_KEY = 'ruojing.reviewPlan'
+const GOAL_KEY = 'ruojing.goalMode'
 
-/** 「先确认计划」偏好：默认开启，按浏览器记住。 */
+/** 「计划模式（先确认计划）」偏好：默认开启，按浏览器记住。 */
 export function useReviewPlanPreference(): [boolean, (value: boolean) => void] {
   const [value, setValue] = useState(() => {
-    try { return localStorage.getItem(REVIEW_KEY) !== '0' } catch { return true }
+    try { return localStorage.getItem(REVIEW_KEY) !== '0' && localStorage.getItem(GOAL_KEY) !== '1' } catch { return true }
   })
   const update = (next: boolean) => {
     setValue(next)
-    try { localStorage.setItem(REVIEW_KEY, next ? '1' : '0') } catch { /* 存储受限时只在本页生效 */ }
+    try {
+      localStorage.setItem(REVIEW_KEY, next ? '1' : '0')
+      if (next) localStorage.setItem(GOAL_KEY, '0')
+    } catch { /* 存储受限时只在本页生效 */ }
   }
   return [value, update]
 }
 
-type ReviewPlanToggleProps = { value: boolean; onChange: (value: boolean) => void; disabled?: boolean }
+/** 「目标模式（追求目标）」偏好：与计划模式互斥，按浏览器记住。 */
+export function useGoalModePreference(): [boolean, (value: boolean) => void] {
+  const [value, setValue] = useState(() => {
+    try { return localStorage.getItem(GOAL_KEY) === '1' } catch { return false }
+  })
+  const update = (next: boolean) => {
+    setValue(next)
+    try {
+      localStorage.setItem(GOAL_KEY, next ? '1' : '0')
+      if (next) localStorage.setItem(REVIEW_KEY, '0')
+    } catch { /* 存储受限时只在本页生效 */ }
+  }
+  return [value, update]
+}
 
-export function ReviewPlanToggle({ value, onChange, disabled }: ReviewPlanToggleProps) {
-  return (
-    <label className={'review-toggle' + (value ? ' on' : '')} title="制作人拟好计划后先给你确认，可回答关键问题或提修改意见，再开始制作">
-      <input type="checkbox" checked={value} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
-      <ClipboardList size={14} />
-      先确认计划
-    </label>
-  )
+/** 「+」菜单里的计划/目标模式开关（互斥，仅专家团协作可用），以及输入框里对应的标签。 */
+export function useRunModeMenu(teamMode: boolean, disabled?: boolean) {
+  const [reviewPlan, setReviewPlan] = useReviewPlanPreference()
+  const [goalMode, setGoalMode] = useGoalModePreference()
+  const plan = (on: boolean) => { setReviewPlan(on); if (on) setGoalMode(false) }
+  const goal = (on: boolean) => { setGoalMode(on); if (on) setReviewPlan(false) }
+  const unavailable = teamMode ? undefined : '仅专家团协作可用'
+  const entries: PlusEntry[] = [
+    { kind: 'toggle', id: 'plan', label: '计划模式', icon: ClipboardList, checked: teamMode && reviewPlan, disabled: disabled || !teamMode, onChange: plan,
+      description: unavailable ?? '制作人拟好计划先给你确认，再开始制作' },
+    { kind: 'toggle', id: 'goal', label: '目标模式', icon: Target, checked: teamMode && goalMode, disabled: disabled || !teamMode, onChange: goal,
+      description: unavailable ?? '以目标为导向持续修复，直到验收全部达成' },
+  ]
+  const chips = teamMode && <>
+    {reviewPlan && <ComposerChip icon={ClipboardList} label="计划" disabled={disabled} onRemove={() => plan(false)}/>}
+    {goalMode && <ComposerChip icon={Target} label="目标" disabled={disabled} onRemove={() => goal(false)}/>}
+  </>
+  return { entries, chips, reviewPlan: teamMode && reviewPlan && !goalMode, goalMode: teamMode && goalMode }
 }
 
 type PlanReviewCardProps = {

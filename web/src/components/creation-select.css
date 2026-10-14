@@ -32,12 +32,8 @@
 .creation-select-actions button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 10px 9px; border-radius: 10px; color: var(--brand-ink); text-align: left; }
 .creation-select-actions button:hover:not(:disabled) { background: var(--brand-soft); }
 .creation-select-action-icon { display: grid; place-items: center; flex-shrink: 0; width: 32px; height: 32px; border: 1px dashed var(--brand-line); border-radius: 9px; background: var(--brand-wash); }
-.hero-composer .home-skill-trigger { min-height: 34px; border: 1px solid var(--border); border-radius: 10px; background: var(--side); padding: 6px 10px; color: var(--text-2); }
-.hero-composer .home-skill-trigger:hover, .hero-composer .home-skill-trigger.active { border-color: var(--brand-line); background: var(--brand-soft); color: var(--brand-ink); }
-.hero-composer .model-picker-compact { min-height: 34px; border-radius: 10px; }
 @media (max-width: 600px) {
   .creation-select-trigger { max-width: 180px; min-height: 34px; padding: 6px 8px; gap: 5px; font-size: 10px; }
-  .hero-composer .home-skill-trigger { padding: 6px 8px; }
 }
 @media (prefers-reduced-motion: reduce) { .creation-select-chevron { transition: none; } }
 :root[data-reduce-motion='true'] .creation-select-chevron { transition: none; }

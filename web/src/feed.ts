@@ -1,4 +1,4 @@
-import { TERMINAL_RUN_STATUSES, TERMINAL_TASK_STATUSES, type Run, type RunStatus, type RuoEvent, type SkillLoad, type Task, type TaskStatus, type TeamNote } from './types.ts'
+import { TERMINAL_RUN_STATUSES, TERMINAL_TASK_STATUSES, type KnowledgeRead, type Run, type RunStatus, type RuoEvent, type SkillLoad, type Task, type TaskStatus, type TeamNote } from './types.ts'
 
 export const TASK_STATUS_LABEL: Record<TaskStatus, string> = {
   pending: '等待',
@@ -132,6 +132,12 @@ export function reduceFeed(feed: FeedItem[], ev: RuoEvent, taskTitle: (id: strin
       return push(feed, { ...base, kind: 'log', level: d.level ?? 'info', message: String(d.message ?? '') })
     case 'agent.retry':
       if (d.kind === 'context_overflow') return push(feed, { ...base, kind: 'status', tone: 'warn', text: `上下文超限，已压缩历史并重新请求（${d.attempt}/${d.max_retries}）` })
+      if (d.kind === 'stream') {
+        // 输出中途断开会整段重新生成：丢弃未完成的流式文本，避免与重试结果重复。
+        const i = d.reset ? findLastIndex(feed, isOpenStream) : -1
+        const f = i >= 0 ? feed.filter((_, j) => j !== i) : feed
+        return push(f, { ...base, kind: 'status', tone: 'warn', text: `模型输出中断，${d.delay_seconds ?? 0} 秒后重新生成（${d.attempt}/${d.max_retries}）` })
+      }
       return push(feed, { ...base, kind: 'status', tone: 'warn', text: `模型请求暂时失败，${d.delay_seconds ?? 0} 秒后重试（${d.attempt}/${d.max_retries}）` })
     case 'agent.compacting':
       return push(feed, { ...base, kind: 'status', tone: 'info', text: '正在整理任务进展与未完成事项，以便继续执行。' })
@@ -169,6 +175,8 @@ export function reduceFeed(feed: FeedItem[], ev: RuoEvent, taskTitle: (id: strin
     }
     case 'skill.loaded':
       return push(feed, { ...base, kind: 'status', tone: 'info', text: `加载技能：${String(d.name ?? d.skill_id ?? '')} · v${String(d.version ?? '')}` })
+    case 'knowledge.read':
+      return push(feed, { ...base, kind: 'status', tone: 'info', text: `查阅知识：${String(d.title ?? d.knowledge_id ?? '')} · v${String(d.version ?? '')} · ${String(d.chars ?? 0)} 字` })
     case 'team.note': {
       const label = NOTE_KIND_LABEL[d.kind as TeamNote['kind']] ?? '笔记'
       return push(feed, { ...base, kind: 'status', text: `团队笔记·${label}：${String(d.text ?? '')}`, tone: d.kind === 'issue' ? 'warn' : 'info' })
@@ -198,6 +206,12 @@ export function reduceRun(run: Run, ev: RuoEvent): Run {
     case 'skill.loaded': {
       const loads = run.skill_loads ?? []
       return loads.some(item => item.session_id === d.session_id && item.skill_id === d.skill_id) ? run : { ...run, skill_loads: [...loads, d as SkillLoad] }
+    }
+    case 'knowledge.read': {
+      // 同一会话重复读取同一段不会产生新事件；重连回放时按会话、知识与区间去重。
+      const reads = run.knowledge_reads ?? []
+      const same = (item: KnowledgeRead) => item.session_id === d.session_id && item.knowledge_id === d.knowledge_id && JSON.stringify(item.ranges) === JSON.stringify(d.ranges)
+      return reads.some(same) ? run : { ...run, knowledge_reads: [...reads, d as KnowledgeRead] }
     }
     case 'run.status': {
       const status = (d.status ?? run.status) as RunStatus

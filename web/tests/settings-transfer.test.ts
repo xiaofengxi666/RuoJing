@@ -4,7 +4,7 @@ import type { Settings } from '../src/types.ts'
 import { changedSettings, makeSettingsBackup, readSettingsBackup } from '../src/components/settings/settings-transfer.ts'
 
 const fixture = (): Settings => ({
-  llm: { base_url: 'https://example.com/v1', api_key: 'saved-test-key', model: 'test-model', vision_model: 'vision', temperature: 0.4, max_tokens: 8192, max_retries: 3, role_models: { producer: '', engineer: '', qa: '', summary: '' } },
+  llm: { base_url: 'https://example.com/v1', api_key: 'saved-test-key', model: 'test-model', vision_model: 'vision', temperature: 0.4, max_tokens: 8192, max_retries: 3, max_stream_retries: 2, role_models: { producer: '', engineer: '', qa: '', summary: '' } },
   image: { default: 'openai', openai: { base_url: 'https://example.com/v1', api_key: 'image-key', model: 'image' }, dashscope: { base_url: 'https://example.com', api_key: 'dash-key', model: 'test' }, comfyui: { base_url: 'http://localhost:8188', checkpoint: 'test', workflow_path: '' } },
   model3d: { default: 'parametric', tripo: { api_key: 'tripo-key' }, meshy: { api_key: 'meshy-key' }, hunyuan3d_local: { base_url: 'http://localhost:8081' } },
   engines: { godot_path: '', blender_path: '', cocos_creator_path: '', unity_path: '', unreal_path: '', browser_path: '', node_path: '', godot_source: '', cocos_source: '' },

@@ -443,3 +443,9 @@ def test_producer_roster_is_generated_for_engine_and_team(services):
     assert "- web_engineer（" in roster and "- qa（" in roster and "designer" not in roster
     godot = svc.storage.create_project("引擎", "godot", "3d")
     assert "- godot_engineer（" in team._roster(godot, None) and "web_engineer" not in team._roster(godot, None)
+
+
+def test_generation_roles_rank_as_longer_tasks(services):
+    team = Team(services(minimal_script))
+    rank = {role: team._expected_duration({"role": role}) for role in ("modeler", "artist", "sound_designer", "web_engineer")}
+    assert rank["modeler"] > rank["artist"] > rank["sound_designer"] == rank["web_engineer"] == 0

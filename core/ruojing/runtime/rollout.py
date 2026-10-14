@@ -53,14 +53,14 @@ class RunLease:
 
 def saved_state(ctx):
     # These are runtime facts, never provider settings/secrets or executable objects.
-    keys = ("file_revisions", "output_references", "engine_checks", "plan", "qa", "team_notes", "skill_loads", "playtests",
-            "experience")
+    keys = ("file_revisions", "output_references", "engine_checks", "plan", "qa", "team_notes", "skill_loads",
+            "knowledge_reads", "playtests", "experience")
     return {key: ctx.state[key] for key in keys if key in ctx.state}
 
 
 def restore_state(ctx, state):
     for key, value in state.items():
-        if key in {"team_notes", "skill_loads"}:
+        if key in {"team_notes", "skill_loads", "knowledge_reads"}:
             if key in ctx.state:
                 merge_notes(ctx.state[key], value)
         elif key in {"file_revisions", "output_references", "engine_checks", "plan", "qa", "playtests", "experience"}:

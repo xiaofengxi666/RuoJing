@@ -1,5 +1,7 @@
 """HTTP + WebSocket surface of the core (see docs/api.md)."""
 import asyncio
+import base64
+import binascii
 import os
 import tempfile
 from contextlib import asynccontextmanager
@@ -28,12 +30,12 @@ from .community_api import router as community_router
 from .canvas_api import router as canvas_router
 from .providers import image as image_providers
 from .providers import model3d as model3d_providers
-from .runtime.team import Team
+from .runtime.team import MAX_ATTACHMENTS, Team
 from .quality import Quality
 from .services import Services
 from .security import Access, CreatorBoundary, RESOURCE_API
 from .preview import ordinary_file
-from .storage import FileConflictError, PathError, TEXT_SUFFIXES, safe_join, write_archive
+from .storage import FileConflictError, PathError, TEXT_SUFFIXES, _atomic_write, safe_join, write_archive
 from .tools import builtin as _builtin  # noqa: F401
 
 @asynccontextmanager
@@ -47,6 +49,8 @@ async def lifespan(app: FastAPI):
         yield
     finally:
         await app.state.team.shutdown()
+        if close := getattr(services.model, "aclose", None):
+            await close()
         await asyncio.to_thread(services.preview.close)
 
 
@@ -395,6 +399,46 @@ async def create_image(request: Request, pid: str, body: ImageIn):
     return created[0]
 
 
+UPLOAD_LIMIT = 20 * 1024 * 1024
+# 只收可直接作为参考或导入工程的格式；不收 html/svg 等可执行内容。
+UPLOAD_KINDS = {".png": "image", ".jpg": "image", ".jpeg": "image", ".webp": "image", ".gif": "image",
+                ".glb": "model", ".obj": "model", ".fbx": "model",
+                ".mp3": "audio", ".wav": "audio", ".ogg": "audio",
+                ".txt": "file", ".md": "file", ".json": "file", ".csv": "file"}
+
+
+class UploadIn(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    name: str = Field(min_length=1, max_length=120)
+    data: str = Field(min_length=1, max_length=(UPLOAD_LIMIT + 2) // 3 * 4)  # base64
+
+
+@app.post("/api/projects/{pid}/uploads")
+async def upload_asset(request: Request, pid: str, body: UploadIn):
+    """用户附件存入项目资产库（来源 upload），专家可用 list_assets / import_asset 使用。"""
+    _project(request, pid)
+    name = Path(body.name.replace("\\", "/")).name
+    suffix = Path(name).suffix.lower()
+    kind = UPLOAD_KINDS.get(suffix)
+    if not kind:
+        raise HTTPException(415, "暂不支持该类型的附件，可上传图片、3D 模型（glb/obj/fbx）、音频与文本资料")
+    try:
+        content = base64.b64decode(body.data, validate=True)
+    except (binascii.Error, ValueError):
+        raise HTTPException(400, "附件内容无法解析，请重新选择文件") from None
+    if not content:
+        raise HTTPException(400, "附件是空文件")
+    if len(content) > UPLOAD_LIMIT:
+        raise HTTPException(413, "附件超过 20 MB")
+    svc = services(request)
+    path = svc.storage.new_asset_path(pid, kind, suffix, Path(name).stem)
+    _atomic_write(path, content)
+    asset = svc.storage.add_asset(pid, kind, path, name=name, source="upload", meta={"bytes": len(content)})
+    svc.publish_asset(pid, asset)
+    return asset
+
+
 class ModelIn(BaseModel):
     mode: Literal["parametric", "text", "image"]
     prompt: str = Field("", max_length=4000)
@@ -470,6 +514,13 @@ async def console(request: Request, pid: str, body: ConsoleIn):
 
 # ---- runs ---------------------------------------------------------------------------------------
 
+class AttachmentIn(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    kind: Literal["asset", "file"]
+    ref: str = Field(min_length=1, max_length=300)
+
+
 class RunIn(BaseModel):
     quality: Quality | None = None
     model_config = ConfigDict(str_strip_whitespace=True)
@@ -480,6 +531,8 @@ class RunIn(BaseModel):
     team_id: str | None = Field(None, min_length=1, max_length=100)
     skill_ids: list[str] | None = Field(None, max_length=MAX_SELECTED_SKILLS)
     review_plan: bool = False
+    goal_mode: bool = False
+    attachments: list[AttachmentIn] = Field(default_factory=list, max_length=MAX_ATTACHMENTS)
 
 
 @app.post("/api/projects/{pid}/runs")
@@ -487,7 +540,9 @@ async def start_run(request: Request, pid: str, body: RunIn):
     _project(request, pid)
     try:
         return request.app.state.team.start(pid, body.prompt, body.mode, body.role, skill_ids=body.skill_ids,
-                                            team_id=body.team_id, quality=body.quality, review_plan=body.review_plan)
+                                            team_id=body.team_id, quality=body.quality, review_plan=body.review_plan,
+                                            goal_mode=body.goal_mode,
+                                            attachments=[item.model_dump() for item in body.attachments])
     except ValueError as error:
         raise HTTPException(400, str(error)) from None
 

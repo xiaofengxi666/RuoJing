@@ -6,10 +6,14 @@ effect on the next call and cancelled tasks do not leave a server process behind
 import asyncio
 import json
 import os
+import shutil
+import signal
 import subprocess
 from contextlib import asynccontextmanager
 
 import httpx
+
+from .engines.base import _kill_tree
 
 LIMIT = 2_000_000
 PROTOCOL = "2025-03-26"
@@ -26,25 +30,53 @@ def checked(message):
     return message.get("result", {})
 
 
+async def _stop(process) -> None:
+    """先礼后兵：POSIX 给整个进程组 3 秒正常退出，Windows 直接结束进程树（父进程退出后就找不到子进程了）。"""
+    if os.name == "nt":
+        if process.returncode is None:
+            _kill_tree(process.pid)
+    else:
+        try:
+            os.killpg(process.pid, signal.SIGTERM)
+        except OSError:
+            pass
+        try:
+            await asyncio.wait_for(process.wait(), 3)
+        except TimeoutError:
+            pass
+        _kill_tree(process.pid)  # 主进程已退出时，仍清理留在进程组里的孙进程
+    await process.wait()
+
+
 @asynccontextmanager
 async def peer(config):
     if config["transport"] == "stdio":
-        options = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
+        # 独立进程组，结束时连同 npx → node 这类孙进程一起清理。
+        options = ({"creationflags": subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP}
+                   if os.name == "nt" else {"start_new_session": True})
+        env = {**os.environ, **config["env"]}
+        # Windows 上 npx/uvx 是 .cmd，需按 PATHEXT 解析成完整路径才能直接启动。
+        command = shutil.which(config["command"], path=env.get("PATH")) or config["command"]
         process = await asyncio.create_subprocess_exec(
-            config["command"], *config["args"], stdin=asyncio.subprocess.PIPE,
+            command, *config["args"], stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
-            env={**os.environ, **config["env"]}, limit=LIMIT, **options)
+            env=env, limit=LIMIT, **options)
 
         async def send(message):
             process.stdin.write((json.dumps(message) + "\n").encode())
             await process.stdin.drain()
             if "id" not in message:
                 return {}
-            for _ in range(200):
+            for _ in range(1000):
                 line = await process.stdout.readline()
                 if not line:
                     raise MCPError("MCP 进程已退出，请检查命令与参数")
-                response = json.loads(line)
+                try:
+                    response = json.loads(line)
+                except ValueError:
+                    continue  # 服务把日志或空行打到 stdout 时跳过，而不是让整次调用失败
+                if not isinstance(response, dict):
+                    continue
                 if "method" in response and "id" in response:
                     process.stdin.write((json.dumps({"jsonrpc": "2.0", "id": response["id"],
                         "error": {"code": -32601, "message": "Client capability not supported"}}) + "\n").encode())
@@ -55,13 +87,7 @@ async def peer(config):
         try:
             yield send
         finally:
-            if process.returncode is None:
-                process.terminate()
-                try:
-                    await asyncio.wait_for(process.wait(), 3)
-                except TimeoutError:
-                    process.kill()
-                    await process.wait()
+            await _stop(process)
     else:
         headers = {**config["headers"], "Accept": "application/json, text/event-stream"}
         async with httpx.AsyncClient(timeout=30, follow_redirects=False) as client:

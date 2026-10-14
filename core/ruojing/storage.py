@@ -22,7 +22,8 @@ from .events import now
 TEXT_SUFFIXES = {".gd", ".tscn", ".tres", ".godot", ".cfg", ".js", ".mjs", ".ts", ".html", ".css", ".json", ".md",
                  ".txt", ".cs", ".cpp", ".h", ".uproject", ".ini", ".yaml", ".yml", ".py", ".shader", ".gdshader",
                  ".glsl", ".csv", ".xml", ".svg", ".meta", ".scene", ".prefab", ".asmdef", ".unity", ".asset"}
-IGNORED_DIRS = {".godot", ".import", ".git", ".hg", ".svn", ".venv", "__pycache__", ".pytest_cache",
+VCS_DIRS = frozenset({".git", ".hg", ".svn"})
+IGNORED_DIRS = {".godot", ".import", *VCS_DIRS, ".venv", "__pycache__", ".pytest_cache",
                 "node_modules", "Library", "Temp", "Intermediate", "Saved", "build", "temp"}
 _ANY_REVISION = object()
 
@@ -102,7 +103,7 @@ def write_archive(root: Path, destination: Path) -> int:
                              and not (folder / name).is_symlink()
                              and not getattr(folder / name, "is_junction", lambda: False)())
             for name in sorted(files):
-                if name in {".git", ".hg", ".svn"}:
+                if name in VCS_DIRS:
                     continue
                 path = folder / name
                 if path.is_symlink() or not path.is_file() or path.resolve() == destination.resolve():
@@ -277,7 +278,7 @@ class Storage:
         def walk(directory: Path) -> list[dict]:
             nodes = []
             for entry in sorted(directory.iterdir(), key=lambda p: (p.is_file(), p.name.lower())):
-                if entry.name in {".git", ".hg", ".svn"}:
+                if entry.name in VCS_DIRS:
                     continue
                 if entry.is_symlink() or getattr(entry, "is_junction", lambda: False)():
                     continue
@@ -337,7 +338,7 @@ class Storage:
                          allow_identical: bool = False) -> Path:
         """None means create-only; a digest means compare-and-swap. Omission keeps API compatibility."""
         with self._lock:
-            path = safe_join(self.game_dir(pid), relative)
+            path = self._writable_game_path(pid, relative)
             current = path.read_bytes() if path.is_file() else None
             if allow_identical and current == content:
                 return path
@@ -351,7 +352,7 @@ class Storage:
         with self._lock:
             pending = []
             for relative, content, expected in files:
-                path = safe_join(self.game_dir(pid), relative)
+                path = self._writable_game_path(pid, relative)
                 current = path.read_bytes() if path.is_file() else None
                 if allow_identical and current == content:
                     continue
@@ -370,9 +371,17 @@ class Storage:
                 raise FileConflictError(f"文件已存在：{relative}。请先 read_file 读取当前版本再修改；资产可改用新的目标路径。")
             raise FileConflictError(f"文件版本冲突：{relative} 在上次读取后已改变或删除。请重新 read_file 并合并最新内容后重试。")
 
+    def _writable_game_path(self, pid: str, relative: str) -> Path:
+        """版本库元数据不可由创作流程改写：写入 .git/hooks 等于下次 git 操作时执行任意代码。"""
+        root = self.game_dir(pid)
+        path = safe_join(root, relative)
+        if any(part.lower() in VCS_DIRS for part in path.relative_to(root.resolve()).parts):
+            raise PathError(f"不能修改版本库元数据：{relative}")
+        return path
+
     def delete_game_file(self, pid: str, relative: str, *, expected_revision: str | None) -> None:
         with self._lock:
-            path = safe_join(self.game_dir(pid), relative)
+            path = self._writable_game_path(pid, relative)
             current = path.read_bytes() if path.is_file() else None
             self._check_revision(relative, current, expected_revision)
             if current is None:

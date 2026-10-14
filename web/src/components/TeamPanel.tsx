@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   ArrowRight,
   ArrowUp,
-  ChevronDown,
   Code2,
   Gamepad2,
   History,
@@ -10,7 +9,7 @@ import {
   PenLine,
   Sparkles,
   Square,
-  User,
+  Target,
   Users,
   X,
 } from 'lucide-react'
@@ -23,11 +22,13 @@ import { fmtRelative, type Tab } from '../ui'
 import TaskBoard from './TaskBoard'
 import ActivityFeed from './ActivityFeed'
 import RunContextDetails from './settings/RunContextDetails'
-import TeamSelector from './TeamSelector'
+import { useExpertMenu } from './ExpertMenu'
+import ComposerPlusMenu from './ComposerPlusMenu'
+import { useAttachments } from './ComposerAttachments'
 import QualitySelector, { qualityLabel } from './QualitySelector'
 import SteeringComposer from './SteeringComposer'
 import AcceptanceDetails from './AcceptanceDetails'
-import PlanReviewCard, { ReviewPlanToggle, useReviewPlanPreference } from './PlanReviewCard'
+import PlanReviewCard, { useRunModeMenu } from './PlanReviewCard'
 import type { CallResolution, GameQuality } from '../types'
 
 type Props = {
@@ -62,13 +63,11 @@ export default function TeamPanel({ project, subscribe, onOpenTab, draft, onDraf
   const [quality, setQuality] = useState<GameQuality>(project.quality ?? 'high')
   const [role, setRole] = useState('')
   const [teamId, setTeamId] = useState('')
-  const [teamIssue, setTeamIssue] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [cancelling, setCancelling] = useState(false)
   const [resuming, setResuming] = useState(false)
   const [resolutions, setResolutions] = useState<CallResolution[]>([])
   const [error, setError] = useState<string | null>(null)
-  const [reviewPlan, setReviewPlan] = useReviewPlanPreference()
   const [steerDraft, setSteerDraft] = useState('')
 
   // Runs
@@ -92,6 +91,9 @@ export default function TeamPanel({ project, subscribe, onOpenTab, draft, onDraf
   useEffect(() => {
     if (!role && roles.length) setRole(roles[0].id)
   }, [roles, role])
+  const expertMenu = useExpertMenu({ engine: project.engine, mode, role, teamId, experts: roles, disabled: submitting, onMode: setMode, onRole: setRole, onTeam: setTeamId })
+  const runMode = useRunModeMenu(mode === 'team', submitting)
+  const attachments = useAttachments({ project, disabled: submitting })
 
   const loadRuns = useCallback(async () => {
     try {
@@ -200,13 +202,15 @@ export default function TeamPanel({ project, subscribe, onOpenTab, draft, onDraf
     const text = prompt.trim()
     if (text.length < 2 || submitting) return
     if (mode === 'expert' && !role) return
-    if (mode === 'team' && teamId && teamIssue) return
+    if (mode === 'team' && expertMenu.teamIssue) return
     setSubmitting(true)
     setError(null)
     try {
-      const r = await api.createRun(project.id, { prompt: text, mode, quality: project.engine === 'web' ? quality : undefined, role: mode === 'expert' ? role : undefined, team_id: mode === 'team' && teamId ? teamId : undefined, review_plan: mode === 'team' && reviewPlan })
+      const refs = attachments.items.length ? await attachments.resolve(project.id) : undefined
+      const r = await api.createRun(project.id, { attachments: refs, prompt: text, mode, quality: project.engine === 'web' ? quality : undefined, role: mode === 'expert' ? role : undefined, team_id: mode === 'team' && teamId ? teamId : undefined, review_plan: runMode.reviewPlan, goal_mode: runMode.goalMode })
       setRuns((rs) => [r, ...rs.filter((x) => x.id !== r.id)])
       setPrompt('')
+      attachments.clear()
       await selectRun(r.id)
     } catch (e) {
       setError(errMsg(e))
@@ -273,6 +277,7 @@ export default function TeamPanel({ project, subscribe, onOpenTab, draft, onDraf
             <section className="run-card">
               <div className="run-card-head">
                 <span className="note-shot">{run.mode === 'team' ? '专家团' : roleName(roles, run.role)}</span>
+                {run.goal_mode && <span className="note-shot"><Target size={12}/> 目标模式</span>}
                 {project.engine === 'web' && <span className="note-shot">制作质量：{run.quality ? qualityLabel(run.quality) : '未记录'}</span>}
                 <strong>本次需求</strong>
                 <span className={'status-chip ' + (RUN_TONE[run.status] ?? '')}>
@@ -290,7 +295,11 @@ export default function TeamPanel({ project, subscribe, onOpenTab, draft, onDraf
                   <p>{item.text}</p>
                 </div>)}
               </div>}
-              <RunContextDetails context={run.context} loads={run.skill_loads}/>
+              {!!run.attachments?.length && <div className="run-block">
+                <span className="section-eyebrow">附件</span>
+                <p>{run.attachments.map(item => item.kind === 'file' ? item.ref : item.name).join('、')}</p>
+              </div>}
+              <RunContextDetails context={run.context} loads={run.skill_loads} reads={run.knowledge_reads}/>
               {run.plan_summary && (
                 <div className="run-block">
                   <span className="section-eyebrow">制作人规划</span>
@@ -385,10 +394,13 @@ export default function TeamPanel({ project, subscribe, onOpenTab, draft, onDraf
           </div>
         )}
 
-        {awaiting ? null : active && run ? <SteeringComposer key={run.id + (steerDraft ? ':draft' : '')} run={run} initialText={steerDraft} onSent={() => { setSteerDraft(''); void refreshRunDetail(run.id) }}/> : <form className="composer revise-composer" onSubmit={submit}>
+        {awaiting ? null : active && run ? <SteeringComposer key={run.id + (steerDraft ? ':draft' : '')} run={run} initialText={steerDraft} onSent={() => { setSteerDraft(''); void refreshRunDetail(run.id) }}/> : <form className="composer revise-composer" onSubmit={submit} {...attachments.dropProps}>
+          {attachments.input}
+          {attachments.chips}
           <textarea
             ref={input}
             aria-label="给专家团的需求"
+            onPaste={attachments.onPaste}
             value={prompt}
             maxLength={8000}
             onChange={(e) => setPrompt(e.target.value)}
@@ -405,37 +417,17 @@ export default function TeamPanel({ project, subscribe, onOpenTab, draft, onDraf
             }}
           />
           <div className="composer-bar">
-            <label className="chip-select" title="协作方式">
-              {mode === 'team' ? <Users size={14} /> : <User size={14} />}
-              <select aria-label="协作方式" value={mode} onChange={(e) => setMode(e.target.value as RunMode)}>
-                <option value="team">专家团协作</option>
-                <option value="expert">单个专家</option>
-              </select>
-              <ChevronDown size={13} />
-            </label>
-            {mode === 'expert' && (
-              <label className="chip-select" title="指定专家">
-                <User size={14} />
-                <select aria-label="指定专家" value={role} onChange={(e) => setRole(e.target.value)}>
-                  {roles.map((r) => (
-                    <option key={r.id} value={r.id} title={r.description}>
-                      {r.name}
-                      {r.title ? ` · ${r.title}` : ''}
-                    </option>
-                  ))}
-                </select>
-                <ChevronDown size={13} />
-              </label>
-            )}
+            <ComposerPlusMenu onOpen={attachments.refresh} entries={[...attachments.entries, { kind: 'divider', id: 'attachments' }, expertMenu.entry, { kind: 'divider', id: 'modes' }, ...runMode.entries]} disabled={submitting}/>
+            {expertMenu.chip}
+            {runMode.chips}
             <span className="composer-spacer" />
-            {mode === 'team' && <TeamSelector engine={project.engine} value={teamId} onChange={setTeamId} onInvalid={setTeamIssue} disabled={submitting}/>}
             {project.engine === 'web' && <QualitySelector value={quality} onChange={setQuality} disabled={submitting}/>}
-            {mode === 'team' && <ReviewPlanToggle value={reviewPlan} onChange={setReviewPlan} disabled={submitting}/>}
             <span className="composer-hint">Ctrl + Enter 发送</span>
-            <button className="send-button" aria-label="发送给专家团" disabled={prompt.trim().length < 2 || submitting || (mode === 'team' && !!teamId && teamIssue)}>
+            <button className="send-button" aria-label="发送给专家团" disabled={prompt.trim().length < 2 || submitting || (mode === 'team' && expertMenu.teamIssue)}>
               {submitting ? <LoaderCircle className="spin" size={17} /> : <ArrowUp size={18} />}
             </button>
           </div>
+          {expertMenu.dialog}
         </form>}
       </div>
 

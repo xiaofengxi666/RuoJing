@@ -164,7 +164,7 @@ async def test_model(request: Request, body: ModelTest):
     cfg.update(temperature=0, max_tokens=32)
     started = time.perf_counter()
     try:
-        model = OpenAICompatible(lambda: cfg, retries=0, timeout=20)
+        model = OpenAICompatible(lambda: cfg, retries=0, stream_retries=0, timeout=20)
         response = await asyncio.wait_for(model.chat([{"role": "user", "content": "Reply with OK."}]), timeout=25)
         if not response.content.strip():
             raise HTTPException(400, "连接成功，但模型未返回文本；请检查模型是否支持 Chat Completions 流式输出")

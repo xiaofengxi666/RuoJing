@@ -3,20 +3,55 @@ from types import SimpleNamespace
 
 import pytest
 
-from ruojing.benchmark import MeteredModel, estimate_cost, evaluate, regression, run_case, seed_game, suite, summarize
+from ruojing.benchmark import MeteredModel, estimate_cost, evaluate, regression, run_case, seed_game, seed_knowledge, suite, summarize
 from ruojing.llm import ChatResult, LLMError
+from ruojing.services import Services
 
 
 def test_suite_fixed_tasks_and_seed_fault(tmp_path):
     spec = suite()
     assert {case['kind'] for case in spec['cases']} == {'create', 'feature', 'fix'}
+    assert any(case.get('knowledge_case') and 'shield' in case['acceptance'] for case in spec['cases'])
     assert len(spec['sha256']) == 64 and suite()['sha256'] == spec['sha256']
     seed_game(tmp_path / 'good', 'base')
     seed_game(tmp_path / 'bad', 'broken-restart')
+    seed_game(tmp_path / 'shield', 'shield-oracle')
     good = (tmp_path / 'good/src/main.js').read_text('utf-8')
     bad = (tmp_path / 'bad/src/main.js').read_text('utf-8')
-    assert good != bad
+    shield = (tmp_path / 'shield/src/main.js').read_text('utf-8')
+    assert good != bad and 'shield' in shield
     assert 'moves = 0; render();' in good and 'moves = 0; render();' not in bad
+
+
+def test_knowledge_seeding_and_comparison_summary(tmp_path):
+    spec = suite()
+    svc = Services.create(tmp_path / 'home')
+    try:
+        pid = svc.storage.create_project('knowledge-test', 'web', '2d')['id']
+        assert seed_knowledge(svc, pid, spec, False) == []
+        seeded = seed_knowledge(svc, pid, spec, True)
+        assert len(seeded) == len(spec['knowledge'])
+        case = next(c for c in spec['cases'] if c['id'] == 'add-shield-hazard')
+        snap = svc.library.snapshot(svc.storage.get_project(pid), case['prompt'], svc.settings)
+        # 项目约定常驻注入；护盾规范进入按需目录首位；无关的贸易与 Godot 知识被过滤。
+        assert len(snap['knowledge']) == 1 and '项目交互与命名基准' in snap['knowledge'][0]['title']
+        assert len(snap['knowledge_catalog']) == 1 and '护盾补给与裂隙机关规范' in snap['knowledge_catalog'][0]['title']
+    finally:
+        svc.preview.close()
+
+    rows = [
+        dict(mode='live', kind='feature', knowledge_mode='off', success=False, model_requests=12,
+             usage=dict(prompt_tokens=10000, completion_tokens=2000), usage_complete=True,
+             knowledge_reads_count=0, knowledge_read_chars=0, estimated_cost=0.1),
+        dict(mode='live', kind='feature', knowledge_mode='on', success=True, model_requests=15,
+             usage=dict(prompt_tokens=14000, completion_tokens=2500), usage_complete=True,
+             knowledge_reads_count=2, knowledge_read_chars=3200, estimated_cost=0.14),
+    ]
+    totals = summarize(rows)
+    comp = totals['knowledge_comparison']
+    assert comp['success_rate_delta'] == 1.0
+    assert comp['prompt_tokens_delta'] == 4000 and comp['completion_tokens_delta'] == 500
+    assert comp['total_tokens_delta'] == 4500 and comp['knowledge_reads_delta'] == 2
 
 
 def test_missing_after_checks_are_regressions_and_empty_denominators_are_unknown():

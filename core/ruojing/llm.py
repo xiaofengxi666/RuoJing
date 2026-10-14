@@ -12,6 +12,7 @@ from email.utils import parsedate_to_datetime
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Awaitable, Callable, Protocol
+import weakref
 
 import httpx
 
@@ -82,41 +83,75 @@ def parse_json(text: str):
     raise LLMError("模型返回的 JSON 不完整")
 
 
+# OpenAI 推理模型（o 系列、gpt-5）只接受 max_completion_tokens，且不接受自定义 temperature。
+_REASONING_MODEL = re.compile(r"(?:.*/)?(?:o\d|gpt-5)")
+# GLM 用 sensitive 表示内容审核拦截。
+_FINISH_ALIASES = {"sensitive": "content_filter"}
+
+
 class OpenAICompatible:
-    def __init__(self, config: Callable[[], dict], retries: int | None = None, timeout: float = 300):
+    def __init__(self, config: Callable[[], dict], retries: int | None = None, timeout: float = 300,
+                 stream_retries: int | None = None):
         self._config = config
         self._retries = retries
+        self._stream_retries = stream_retries
         self._timeout = timeout
+        # 同一事件循环内复用连接池，避免每一步都重新建立 TCP/TLS 连接。
+        self._clients: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
+
+    def _client(self) -> httpx.AsyncClient:
+        loop = asyncio.get_running_loop()
+        client = self._clients.get(loop)
+        if client is None or client.is_closed:
+            client = self._clients[loop] = httpx.AsyncClient(timeout=httpx.Timeout(self._timeout, connect=20))
+        return client
+
+    async def aclose(self) -> None:
+        if client := self._clients.pop(asyncio.get_running_loop(), None):
+            await client.aclose()
 
     async def chat(self, messages, tools=None, *, on_delta=None, model=None, on_retry=None, max_tokens=None) -> ChatResult:
         cfg = self._config()
         if not cfg.get("api_key") and "127.0.0.1" not in cfg.get("base_url", "") and "localhost" not in cfg.get("base_url", ""):
             raise LLMError("尚未配置 LLM API Key（设置 → 大模型）")
-        body = {"model": model or cfg["model"], "messages": messages, "stream": True,
-                "temperature": cfg.get("temperature", 0.4),
-                "max_tokens": min(cfg.get("max_tokens", 8192), max_tokens) if max_tokens is not None else cfg.get("max_tokens", 8192),
-                "stream_options": {"include_usage": True}}
+        name = model or cfg["model"]
+        limit = min(cfg.get("max_tokens", 8192), max_tokens) if max_tokens is not None else cfg.get("max_tokens", 8192)
+        body = {"model": name, "messages": messages, "stream": True, "stream_options": {"include_usage": True}}
+        if _REASONING_MODEL.match(name.lower()):
+            body["max_completion_tokens"] = limit
+        else:
+            body["temperature"] = cfg.get("temperature", 0.4)
+            body["max_tokens"] = limit
         if tools:
             body["tools"] = tools
             body["tool_choice"] = "auto"
         headers = {"Authorization": f"Bearer {cfg.get('api_key', '')}"}
         url = cfg["base_url"].rstrip("/") + "/chat/completions"
-        retries = self._retries if self._retries is not None else int(cfg.get("max_retries", 3))
-        for attempt in range(retries + 1):
+        limits = {False: self._retries if self._retries is not None else int(cfg.get("max_retries", 3)),
+                  True: self._stream_retries if self._stream_retries is not None else int(cfg.get("max_stream_retries", 2))}
+        # 连接/限流失败与输出中途断开分开计数：前者尚无输出，后者需要丢弃已推送的文本片段。
+        used = {False: 0, True: 0}
+        while True:
             try:
                 result = await self._stream(url, headers, body, on_delta)
-                result.retries = attempt
+                result.retries = used[False] + used[True]
                 return result
             except _Retryable as error:
-                if attempt == retries:
-                    raise LLMError(str(error)) from None
+                if used[error.stream] >= limits[error.stream]:
+                    raise LLMError(str(error), code=error.code) from None
                 # A long server delay must not be shortened into an early retry.
                 if error.retry_after is not None and error.retry_after > 60:
-                    raise LLMError(f"{error}；服务要求等待超过 60 秒，请稍后继续。") from None
-                delay = error.retry_after if error.retry_after is not None else min(30, 2 ** (attempt + 1) * random.uniform(0.9, 1.1))
+                    raise LLMError(f"{error}；服务要求等待超过 60 秒，请稍后继续。", code=error.code) from None
+                used[error.stream] += 1
+                attempt = used[error.stream]
+                delay = error.retry_after if error.retry_after is not None else min(30, 2 ** attempt * random.uniform(0.9, 1.1))
                 if on_retry:
-                    pending = on_retry({"attempt": attempt + 1, "max_retries": retries,
-                                        "delay_seconds": round(delay, 2), "reason": str(error)})
+                    data = {"attempt": attempt, "max_retries": limits[error.stream],
+                            "delay_seconds": round(delay, 2), "reason": str(error)}
+                    if error.stream:
+                        # 工具在完整响应前从不执行，重新采样是安全的；界面需丢弃未完成的流式文本。
+                        data.update(kind="stream", reset=error.emitted)
+                    pending = on_retry(data)
                     if asyncio.iscoroutine(pending):
                         await pending
                 await asyncio.sleep(delay)
@@ -124,62 +159,83 @@ class OpenAICompatible:
     async def _stream(self, url, headers, body, on_delta) -> ChatResult:
         result = ChatResult()
         calls: dict[int, dict] = {}
-        async with httpx.AsyncClient(timeout=httpx.Timeout(self._timeout, connect=20)) as client:
-            try:
-                async with client.stream("POST", url, headers=headers, json=body) as response:
-                    if response.status_code in {408, 429} or response.status_code >= 500:
-                        raise _Retryable(f"LLM 服务暂时不可用 HTTP {response.status_code}",
-                                         retry_after=_retry_after(response.headers.get("retry-after")))
-                    if response.status_code >= 400:
-                        text = (await response.aread()).decode("utf-8", "replace")
-                        code = "context_limit" if response.status_code in {400, 413} and _context_error(text) else "model_error"
-                        raise LLMError(f"LLM 请求失败 HTTP {response.status_code}: {text[:500]}", code=code)
-                    async for payload in _sse_payloads(response):
-                        if payload == "[DONE]":
-                            break
-                        try:
-                            chunk = json.loads(payload)
-                        except json.JSONDecodeError:
-                            raise LLMError("LLM 流返回了无效 JSON，已停止执行本批工具。", code="invalid_stream") from None
-                        if not isinstance(chunk, dict):
-                            raise LLMError("LLM 流格式无效。", code="invalid_stream")
-                        if chunk.get("error"):
-                            if not result.content and not calls and _context_error(json.dumps(chunk["error"])):
-                                raise LLMError("LLM 服务报告上下文超限。", code="context_limit")
-                            raise LLMError("LLM 流返回服务错误，已停止执行本批工具。", code="stream_error")
-                        if chunk.get("usage"):
-                            result.usage = chunk["usage"]
-                        for choice in chunk.get("choices") or []:
-                            if choice.get("index", 0) != 0:
-                                continue
-                            delta = choice.get("delta") or {}
-                            if delta.get("content"):
-                                result.content += delta["content"]
-                                if on_delta:
-                                    maybe = on_delta(delta["content"])
-                                    if asyncio.iscoroutine(maybe):
-                                        await maybe
-                            for call in delta.get("tool_calls") or []:
-                                index = call.get("index", 0)
-                                if not isinstance(index, int) or index < 0:
-                                    raise LLMError("LLM 工具调用索引无效。", code="invalid_stream")
-                                slot = calls.setdefault(index, {"id": "", "name": "", "arguments": ""})
-                                slot["id"] = call.get("id") or slot["id"]
-                                function = call.get("function") or {}
-                                slot["name"] += function.get("name") or ""
-                                slot["arguments"] += function.get("arguments") or ""
-                            if choice.get("finish_reason"):
-                                result.finish_reason = choice["finish_reason"]
-            except httpx.TransportError as error:
-                if not result.content and not calls:
-                    raise _Retryable(f"无法连接 LLM 服务：{type(error).__name__}") from None
-                raise LLMError(f"LLM 流中断：{type(error).__name__}；未执行本批工具。", code="incomplete_stream") from None
-            except (TypeError, AttributeError, KeyError):
-                raise LLMError("LLM 流数据结构无效，已停止执行本批工具。", code="invalid_stream") from None
+        try:
+            async with self._client().stream("POST", url, headers=headers, json=body) as response:
+                if response.status_code in {408, 429} or response.status_code >= 500:
+                    text = (await response.aread()).decode("utf-8", "replace")
+                    if response.status_code == 429 and _quota_error(text):
+                        raise LLMError(f"LLM 账户额度或余额不足（HTTP 429），请充值或更换 API Key 后继续：{text[:300]}",
+                                       code="quota_exceeded")
+                    raise _Retryable(f"LLM 服务暂时不可用 HTTP {response.status_code}",
+                                     retry_after=_retry_hint(response.headers, text))
+                if response.status_code >= 400:
+                    text = (await response.aread()).decode("utf-8", "replace")
+                    code = ("context_limit" if response.status_code in {400, 413} and _context_error(text)
+                            else "quota_exceeded" if _quota_error(text) else "model_error")
+                    raise LLMError(f"LLM 请求失败 HTTP {response.status_code}: {text[:500]}", code=code)
+                async for payload in _sse_payloads(response):
+                    if payload == "[DONE]":
+                        break
+                    try:
+                        chunk = json.loads(payload)
+                    except json.JSONDecodeError:
+                        raise LLMError("LLM 流返回了无效 JSON，已停止执行本批工具。", code="invalid_stream") from None
+                    if not isinstance(chunk, dict):
+                        raise LLMError("LLM 流格式无效。", code="invalid_stream")
+                    if chunk.get("error"):
+                        error = json.dumps(chunk["error"], ensure_ascii=False)
+                        if not result.content and not calls and _context_error(error):
+                            raise LLMError("LLM 服务报告上下文超限。", code="context_limit")
+                        if _quota_error(error):
+                            raise LLMError(f"LLM 账户额度或余额不足，请充值或更换 API Key 后继续：{error[:300]}",
+                                           code="quota_exceeded")
+                        raise _Retryable("LLM 流返回服务错误，未执行本批工具。", stream=True,
+                                         code="stream_error", emitted=bool(result.content))
+                    if chunk.get("usage"):
+                        result.usage = chunk["usage"]
+                    for choice in chunk.get("choices") or []:
+                        if choice.get("index", 0) != 0:
+                            continue
+                        delta = choice.get("delta") or {}
+                        if delta.get("content"):
+                            result.content += delta["content"]
+                            if on_delta:
+                                maybe = on_delta(delta["content"])
+                                if asyncio.iscoroutine(maybe):
+                                    await maybe
+                        for call in delta.get("tool_calls") or []:
+                            index = call.get("index")
+                            if index is None:
+                                # 个别服务不发 index：出现新的 id 才开新槽位，否则续写最后一个。
+                                last = max(calls, default=None)
+                                fresh = bool(call.get("id")) and last is not None and calls[last]["id"] not in {"", call["id"]}
+                                index = 0 if last is None else last + 1 if fresh else last
+                            if not isinstance(index, int) or index < 0:
+                                raise LLMError("LLM 工具调用索引无效。", code="invalid_stream")
+                            slot = calls.setdefault(index, {"id": "", "name": "", "arguments": ""})
+                            slot["id"] = call.get("id") or slot["id"]
+                            function = call.get("function") or {}
+                            # 有的服务在每个分片里重复完整函数名，不能拼成 "write_filewrite_file"。
+                            if (name := function.get("name") or "") and name != slot["name"]:
+                                slot["name"] += name
+                            slot["arguments"] += function.get("arguments") or ""
+                        if choice.get("finish_reason"):
+                            result.finish_reason = _FINISH_ALIASES.get(choice["finish_reason"], choice["finish_reason"])
+        except httpx.TransportError as error:
+            if not result.content and not calls:
+                raise _Retryable(f"无法连接 LLM 服务：{type(error).__name__}") from None
+            raise _Retryable(f"LLM 流中断：{type(error).__name__}；未执行本批工具。", stream=True,
+                             code="incomplete_stream", emitted=bool(result.content)) from None
+        except (TypeError, AttributeError, KeyError):
+            raise LLMError("LLM 流数据结构无效，已停止执行本批工具。", code="invalid_stream") from None
         if result.finish_reason is None:
             if not result.content and not calls:
                 raise _Retryable("LLM 未返回有效响应")
-            raise LLMError("LLM 流缺少结束标记，未执行本批工具。", code="incomplete_stream")
+            raise _Retryable("LLM 流缺少结束标记，未执行本批工具。", stream=True,
+                             code="incomplete_stream", emitted=bool(result.content))
+        if result.finish_reason == "network_error":  # GLM：服务端推理中断
+            raise _Retryable("LLM 服务推理中断，未执行本批工具。", stream=True,
+                             code="incomplete_stream", emitted=bool(result.content))
         if result.finish_reason not in {"stop", "tool_calls", "length", "content_filter"}:
             raise LLMError(f"LLM 返回未知结束原因：{result.finish_reason}", code="invalid_stream")
         if calls and (any(not c["id"] or not c["name"] for c in calls.values())
@@ -193,20 +249,21 @@ class OpenAICompatible:
 
 
 class _Retryable(Exception):
-    def __init__(self, message: str, *, retry_after: float | None = None):
+    def __init__(self, message: str, *, retry_after: float | None = None, stream: bool = False,
+                 code: str = "model_error", emitted: bool = False):
         super().__init__(message)
         self.retry_after = retry_after
+        self.stream = stream  # 输出中途失败，按流重试预算计数
+        self.code = code
+        self.emitted = emitted  # 已向界面推送过文本片段
 
 
 def _retry_after(value: str | None) -> float | None:
     if not value:
         return None
     value = value.strip()
-    if value.isascii() and value.isdigit():
-        try:
-            return float(value)
-        except ValueError:
-            return None
+    if re.fullmatch(r"\d+(?:\.\d+)?", value):
+        return float(value)
     try:
         date = parsedate_to_datetime(value)
         return max(0, (date - datetime.now(timezone.utc)).total_seconds())
@@ -214,9 +271,33 @@ def _retry_after(value: str | None) -> float | None:
         return None
 
 
+def _retry_hint(headers, text: str) -> float | None:
+    """Retry-After 头（含 OpenAI 的 retry-after-ms），其次是正文里的 "try again in 1.5s"。"""
+    millis = (headers.get("retry-after-ms") or "").strip()
+    if re.fullmatch(r"\d+(?:\.\d+)?", millis):
+        return float(millis) / 1000
+    if (seconds := _retry_after(headers.get("retry-after"))) is not None:
+        return seconds
+    match = re.search(r"(?:try again|retry)\s+(?:in|after)\s+(\d+(?:\.\d+)?)\s*(ms|milliseconds?|s|secs?|seconds?)\b",
+                      text, re.I)
+    if not match:
+        return None
+    return float(match.group(1)) / (1000 if match.group(2).lower().startswith("m") else 1)
+
+
 def _context_error(text: str) -> bool:
     return any(marker in text.lower() for marker in (
-        "context_length_exceeded", "maximum context length", "context window", "context_length_error"))
+        "context_length_exceeded", "maximum context length", "context window", "context_length_error",
+        "range of input length",  # DashScope
+        "exceeded model token limit",  # Moonshot
+        "prompt is too long", "input is too long", "prompt 超长"))
+
+
+def _quota_error(text: str) -> bool:
+    """余额或额度耗尽时重试只会白等。不能误伤 DashScope 的 Throttling.RateQuota 等限流。"""
+    return any(marker in text.lower() for marker in (
+        "insufficient_quota", "exceeded_current_quota", "usage_limit_reached", "insufficient balance",
+        "insufficient_balance", "arrearage", "billing_hard_limit", "credit balance", "余额不足", "欠费"))
 
 
 async def _sse_payloads(response):

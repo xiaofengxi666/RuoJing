@@ -4,12 +4,23 @@ import json
 from dataclasses import asdict, dataclass, field
 from typing import Literal
 
-from ..library import catalog_for
+from ..library import catalog_for, knowledge_for
 from ..llm import ChatModel, LLMError, ToolCall
 from .roles import Role
 from .tools import ToolContext, ToolOutput, ToolRegistry
 from .context import ContextLimitError, ContextWindow, request_size
 from .rollout import JournalError, RecoveryRequired, SessionJournal, restore_state, rollout_dir, saved_state
+
+
+TRUNCATED_REPLY = "（上一条回复未完整结束，其中的工具调用没有执行。）"
+# 可纠正的结束方式：先追加一次提示让模型重来，超过次数才判为未完成/失败。
+NUDGES = {
+    "model_length": (2, "上一条回复超出输出长度上限被截断，其中的工具调用均未执行。请把大文件拆成多次较小的写入"
+                        "（先写骨架，再用 edit_file 分段补充），每次回复只做一小步。"),
+    "model_content_filter": (1, "上一条回复被服务方内容审核拦截，未执行任何工具。请换用中性、专业的表述继续完成当前任务，"
+                                "避免可能被判为敏感的措辞。"),
+    "missing_stop_tool": (1, "本任务必须调用 {tools} 提交结构化结果后才算完成，仅回复文字无效。请现在调用该工具提交。"),
+}
 
 
 @dataclass
@@ -42,12 +53,15 @@ class Agent:
         self.allowed_tools = list(role.tools)
         if "read_tool_output" in registry.names() and "read_tool_output" not in self.allowed_tools:
             self.allowed_tools.append("read_tool_output")
-        # 专家团任务共享团队笔记；单专家模式与规划阶段没有笔记。
+        # 有任务的运行（含单专家）共享团队笔记，笔记会沉淀进项目记忆；规划阶段没有笔记。
         if "team_notes" in ctx.state:
             self.allowed_tools.extend(name for name in ("read_notes", "post_note")
                                       if name in registry.names() and name not in self.allowed_tools)
         if "use_skill" in registry.names() and "use_skill" not in self.allowed_tools and catalog_for(ctx.state, role.id):
             self.allowed_tools.append("use_skill")
+        if knowledge_for(ctx.state, role.id):
+            self.allowed_tools.extend(name for name in ("search_knowledge", "read_knowledge")
+                                      if name in registry.names() and name not in self.allowed_tools)
         settings = ctx.state.get("runtime_settings") or ctx.services.settings.section("agent")
         self.context = ContextWindow(int(settings.get("context_budget", 160_000)))
         self.max_parallel_tools = int(settings.get("max_parallel_tools", 4))
@@ -155,15 +169,23 @@ class Agent:
                     # Requirements changed during inference. No proposed tool has run yet.
                     self.ctx.emit("agent.message", {"text": "已收到补充要求，正在重新考虑下一步。"})
                     continue
+                truncated = reply.finish_reason in {"length", "content_filter"}
                 assistant = {"role": "assistant", "content": reply.content or None}
-                if reply.tool_calls:
+                if truncated:
+                    # 截断的工具调用不会执行，也不能留在历史里（协议要求每个调用都有结果）；
+                    # 被审核拦截的原文不再回传，免得下一轮再次触发。
+                    assistant["content"] = (TRUNCATED_REPLY if reply.finish_reason == "content_filter"
+                                            else reply.content or TRUNCATED_REPLY)
+                elif reply.tool_calls:
                     assistant["tool_calls"] = [{"id": c.id, "type": "function",
                                                 "function": {"name": c.name, "arguments": c.arguments}}
                                                for c in reply.tool_calls]
                 messages.append(assistant)
                 if reply.content:
                     self.ctx.emit("agent.message", {"text": reply.content})
-                if reply.finish_reason in {"length", "content_filter"}:
+                if truncated:
+                    if self._nudge(f"model_{reply.finish_reason}"):
+                        continue
                     if reply.finish_reason == "length":
                         result.text = ("模型输出达到长度上限，本批工具未执行。请将文档或代码拆成多次较小写入；"
                                        "必要时提高模型最大输出 Token。")
@@ -179,7 +201,9 @@ class Agent:
                     if not result.text:
                         result.text = "模型未返回任务结果。"
                         result.termination_reason = "empty_response"
-                    elif self.stop_tools.intersection(self.role.tools):
+                    elif self.stop_tools.intersection(self.allowed_tools):
+                        if self._nudge("missing_stop_tool"):
+                            continue
                         result.termination_reason = "missing_stop_tool"
                     else:
                         result.status = "completed"
@@ -254,6 +278,20 @@ class Agent:
         except (LLMError, ContextLimitError) as error:
             result.text = f"已达到步数上限，生成总结失败：{error}"
         return result
+
+    def _nudge(self, reason: str) -> bool:
+        """追加一次纠正提示并进入下一步；次数用完或已到最后一步时返回 False。"""
+        limit, text = NUDGES[reason]
+        used = self.execution.setdefault("nudges", {})
+        if used.get(reason, 0) >= limit or self.execution["step"] >= self.max_steps:
+            return False
+        used[reason] = used.get(reason, 0) + 1
+        text = text.format(tools="、".join(sorted(self.stop_tools.intersection(self.allowed_tools))))
+        self.messages.append({"role": "user", "content": text})
+        self.result.diagnostics["nudges"] = self.result.diagnostics.get("nudges", 0) + 1
+        self.ctx.emit("agent.recovery", {"message": text})
+        self.execution.update(phase="sample", step=self.execution["step"] + 1)
+        return True
 
     def _parallel_safe(self, call) -> bool:
         return call.name not in self.stop_tools and self.registry.supports_parallel(call.name)

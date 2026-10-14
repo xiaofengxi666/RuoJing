@@ -127,3 +127,26 @@ test('on-demand skill loads show in the feed and are recorded once per session',
   const other = reduceRun(twice, event('skill.loaded', 'qa', { ...load, role: 'qa', task_id: 'qa', session_id: 'task:qa' }))
   assert.equal(other.skill_loads?.length, 2)
 })
+
+test('on-demand knowledge reads show in the feed and are recorded once per session and range', () => {
+  const read = { knowledge_id: 'kn_1', title: '关卡数值', version: 2, role: 'web_engineer', task_id: 'build', session_id: 'task:build', ranges: [[0, 6000]], chars: 6000, ts: '2026-10-14T10:00:00Z' }
+  const feed = reduceFeed([], event('knowledge.read', 'build', read), () => '')
+  assert.ok(feed[0].kind === 'status' && feed[0].text === '查阅知识：关卡数值 · v2 · 6000 字')
+  const run = { tasks: [] } as unknown as Run
+  const once = reduceRun(run, event('knowledge.read', 'build', read))
+  const twice = reduceRun(once, event('knowledge.read', 'build', read))
+  assert.deepEqual(twice.knowledge_reads, [read])
+  const next = reduceRun(twice, event('knowledge.read', 'build', { ...read, ranges: [[6000, 12000]] }))
+  assert.equal(next.knowledge_reads?.length, 2)
+})
+
+test('a stream retry drops the unfinished text of its own task so the regenerated reply is not duplicated', () => {
+  let feed = reduceFeed([], event('agent.delta', 'other', { text: '别的任务' }), () => '')
+  feed = reduceFeed(feed, event('agent.delta', 'task', { text: '一半的回' }), () => '')
+  feed = reduceFeed(feed, event('agent.retry', 'task', { kind: 'stream', reset: true, attempt: 1, max_retries: 2, delay_seconds: 2 }), () => '')
+  assert.deepEqual(feed.map((item) => item.kind), ['text', 'status'])
+  assert.ok(feed[0].kind === 'text' && feed[0].text === '别的任务')
+  assert.ok(feed[1].kind === 'status' && feed[1].text.includes('重新生成（1/2）'))
+  feed = reduceFeed(feed, event('agent.delta', 'task', { text: '完整回复' }), () => '')
+  assert.ok(feed[2].kind === 'text' && feed[2].text === '完整回复')
+})

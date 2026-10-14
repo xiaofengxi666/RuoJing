@@ -1,5 +1,3 @@
-.home-skill-trigger { display: inline-flex; align-items: center; gap: 6px; min-height: 31px; padding: 0 10px; border: 1px solid var(--border); border-radius: 999px; color: var(--text-2); font-size: 11px; }
-.home-skill-trigger:hover:not(:disabled), .home-skill-trigger.active { background: var(--brand-soft); border-color: var(--brand-line); color: var(--brand-ink); }
 .skill-tag-kind { font-size: 9px; opacity: .7; }
 .home .skill-tag { min-width: 0; max-width: 100%; }
 .home .skill-tag > svg, .home .skill-tag > button, .home .skill-tag-kind { flex-shrink: 0; }
@@ -45,7 +43,6 @@
 .home-skills-empty { display: flex; align-items: center; justify-content: center; gap: 10px; margin: 0; padding: 24px 12px; color: var(--text-dim); font-size: 11px; }
 .home-skills-more { display: block; margin: 16px auto 0; padding: 5px 12px; color: var(--brand-ink); font-size: 11px; }
 @media (max-width: 640px) {
-  .home-skill-trigger { min-height: 28px; font-size: 10px; padding: 0 8px; }
   .home-launcher-tabs { gap: 12px; }
   .home-launcher-tabs button { font-size: 11px; gap: 4px; }
   .home-skills-manage { font-size: 9px; gap: 4px; }

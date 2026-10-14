@@ -81,6 +81,9 @@ async def write_file(ctx: ToolContext, args: WriteFileArgs):
     return ToolOutput(f"已写入 {args.path}（{len(args.content)} 字符）", [path.name])
 
 
+EDIT_LIMIT = 10_000_000
+
+
 class EditFileArgs(BaseModel):
     path: str
     old: str = Field(min_length=1, description="要替换的原文（必须与文件内容完全一致）")
@@ -96,17 +99,31 @@ async def edit_file(ctx: ToolContext, args: EditFileArgs):
     expected = versions.get(key)
     if expected is None:
         raise ToolFailure(f"修改 {args.path} 前必须先 read_file 读取当前版本")
-    text, revision = storage.read_game_file_snapshot(ctx.project_id, args.path, limit=10_000_000)
+    if safe_join(storage.game_dir(ctx.project_id), args.path).suffix.lower() not in TEXT_SUFFIXES:
+        raise ToolFailure(f"不是文本文件：{args.path}")
+    data, revision = storage.read_game_bytes_snapshot(ctx.project_id, args.path)
     if revision != expected:
         raise FileConflictError(f"文件版本冲突：{args.path} 在上次读取后已改变。请重新 read_file 并合并最新内容后重试。")
-    count = text.count(args.old)
+    if len(data) > EDIT_LIMIT:
+        raise ToolFailure(f"{args.path} 超过 {EDIT_LIMIT // 1_000_000} MB，不能用 edit_file 修改")
+    try:
+        raw = data.decode("utf-8")
+    except UnicodeDecodeError:
+        raise ToolFailure(f"{args.path} 不是 UTF-8 编码，edit_file 无法在不损坏原有字符的前提下修改；"
+                          "请向用户说明，或在确认内容后用 write_file 以 UTF-8 整体重写") from None
+    # read_file 给模型看的是 LF；匹配在 LF 上做，写回时保留文件原本以 CRLF 为主的换行。
+    crlf = raw.count("\r\n") * 2 > raw.count("\n")
+    text = raw.replace("\r\n", "\n")
+    old, new = args.old.replace("\r\n", "\n"), args.new.replace("\r\n", "\n")
+    count = text.count(old)
     if count == 0:
         raise ToolFailure("没有找到 old 文本，请先 read_file 确认原文（注意缩进与空白）")
     if count > 1 and not args.replace_all:
         raise ToolFailure(f"old 文本出现了 {count} 次，请提供更多上下文使其唯一，或设置 replace_all")
-    updated = text.replace(args.old, args.new)
-    storage.write_game_file(ctx.project_id, args.path, updated, expected_revision=expected)
-    versions[key] = content_revision(updated.encode("utf-8"))
+    updated = text.replace(old, new)
+    content = (updated.replace("\n", "\r\n") if crlf else updated).encode("utf-8")
+    storage.write_game_bytes(ctx.project_id, args.path, content, expected_revision=expected)
+    versions[key] = content_revision(content)
     ctx.emit("file.changed", {"path": args.path})
     return f"已修改 {args.path}（替换 {count if args.replace_all else 1} 处）"
 
@@ -402,6 +419,31 @@ class PlanArgs(BaseModel):
                                           description="仅在计划需用户确认时使用：最多 3 个关键取舍选择题，没有真正的取舍就留空")
 
 
+def _artifact_clash(ctx: ToolContext, tasks: list[PlannedTask]) -> tuple[str, str, str] | None:
+    """Find two tasks declaring the same output with no dependency path between them; the graph is acyclic here."""
+    planned = {t.id: t for t in tasks}
+    upstream: dict[str, set[str]] = {}
+
+    def ancestors(task_id: str) -> set[str]:
+        if task_id not in upstream:
+            found: set[str] = set()
+            for dep in planned[task_id].depends_on:
+                if dep in planned:  # 补救计划里的旧任务已完成，不会与新任务并发
+                    found |= {dep} | ancestors(dep)
+            upstream[task_id] = found
+        return upstream[task_id]
+
+    claims: dict[str, list[str]] = {}
+    for task in tasks:
+        for path in task.required_artifacts:
+            owners = claims.setdefault(ctx.services.storage.game_file_key(ctx.project_id, path), [])
+            for other in owners:
+                if other != task.id and other not in ancestors(task.id) and task.id not in ancestors(other):
+                    return other, task.id, path
+            owners.append(task.id)
+    return None
+
+
 @registry.register("submit_plan", "提交制作计划（任务依赖图）。无依赖的任务会被并发执行。", PlanArgs, replay_safe=True)
 async def submit_plan(ctx: ToolContext, args: PlanArgs):
     acceptance = normalize_contract(args.acceptance.model_dump(), ctx.project["engine"]) if args.acceptance else None
@@ -449,6 +491,12 @@ async def submit_plan(ctx: ToolContext, args: PlanArgs):
         check_graph([t.model_dump() for t in args.tasks] + [{"id": task_id, "depends_on": []} for task_id in done])
     except PlanError as error:
         raise ToolFailure(str(error)) from None
+    # 声明相同产出的任务必须有先后依赖：执行顺序确定，后做的任务也能拿到前者的完整交接。
+    clash = _artifact_clash(ctx, args.tasks)
+    if clash:
+        first, second, path = clash
+        raise ToolFailure(f"任务 {first} 与 {second} 都声明产出 {path}，但两者之间没有依赖关系，并发执行会互相覆盖。"
+                          "请让后做的任务 depends_on 先做的任务，或重新划分文件归属")
     ctx.state["plan"] = args.model_dump()
     ctx.state["plan"]["acceptance"] = acceptance
     if not ctx.state.get("plan_review"):
@@ -473,10 +521,15 @@ async def post_note(ctx: ToolContext, args: NoteArgs):
     notes = ctx.state.get("team_notes")
     if notes is None:
         raise ToolFailure("当前不是专家团协作运行，没有团队笔记")
+    text = args.text.strip()
+    # 崩溃恢复会重放这次调用（replay_safe）：同一任务的同一条笔记只记一次。
+    for index, existing in enumerate(notes, 1):
+        if (existing.get("task_id"), existing.get("kind"), existing.get("text")) == (ctx.task_id, args.kind, text):
+            return f"第 {index} 条团队笔记已记录相同内容"
     if len(notes) >= NOTE_LIMIT:
         raise ToolFailure(f"团队笔记已达 {NOTE_LIMIT} 条上限，请把剩余内容写进任务总结")
     from ..events import now
-    note = {"task_id": ctx.task_id, "role": ctx.role, "kind": args.kind, "text": args.text.strip(), "ts": now()}
+    note = {"task_id": ctx.task_id, "role": ctx.role, "kind": args.kind, "text": text, "ts": now()}
     notes.append(note)
     ctx.emit("team.note", note)
     return f"已记录第 {len(notes)} 条团队笔记"

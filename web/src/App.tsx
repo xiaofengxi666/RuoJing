@@ -12,6 +12,7 @@ import SettingsPage, { type SettingsTab } from './components/SettingsPage'
 import GuidePage from './components/GuidePage'
 import NewProjectDialog from './components/NewProjectDialog'
 import HomePage, { type CreationRequest } from './components/HomePage'
+import { uploadAttachments } from './components/ComposerAttachments'
 import CommunityPage from './components/CommunityPage'
 import CanvasPage from './components/CanvasPage'
 import ModelSelector from './components/ModelSelector'
@@ -213,8 +214,9 @@ export default function App() {
       })
       setProjects((ps) => [p, ...ps.filter((x) => x.id !== p.id)])
       try {
-        await api.createRun(p.id, { prompt: req.prompt, mode: req.mode, role: req.role, skill_ids: req.skill_ids, team_id: req.team_id, quality: req.quality, review_plan: req.review_plan })
-        notify(req.mode !== 'team' ? '项目已创建，专家已接手任务' : req.review_plan ? '项目已创建，制作人拟好计划后会请你确认' : '项目已创建，制作人开始拆解需求')
+        const attachments = req.attachments ? await uploadAttachments(p.id, req.attachments) : undefined
+        await api.createRun(p.id, { prompt: req.prompt, mode: req.mode, role: req.role, skill_ids: req.skill_ids, team_id: req.team_id, quality: req.quality, review_plan: req.review_plan, goal_mode: req.goal_mode, attachments })
+        notify(req.mode !== 'team' ? '项目已创建，专家已接手任务' : req.review_plan ? '项目已创建，制作人拟好计划后会请你确认' : req.goal_mode ? '项目已创建，专家团将持续推进直到目标达成' : '项目已创建，制作人开始拆解需求')
       } catch (e) {
         setError('项目已创建，但专家团启动失败：' + errMsg(e))
       }

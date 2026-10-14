@@ -1,6 +1,6 @@
 # Web 真实任务基准
 
-入口为 `core/scripts/benchmark_web.py`，固定任务定义在 `core/benchmarks/web-v1.json`。首版包含三个独立任务：新建《星格寻路》、在已知可运行版本上追加暂停/继续、修复重开后计步不清零。追加与修复从固定夹具出发，避免前一个生成失败导致后续任务无法比较。
+入口为 `core/scripts/benchmark_web.py`，固定任务定义在 `core/benchmarks/web-v1.json`。包含四个独立任务：新建《星格寻路》、在已知可运行版本上追加暂停/继续、修复重开后计步不清零、以及按项目知识库实装护盾补给与中央裂隙抵消机制（`add-shield-hazard`）。追加与修复从固定夹具出发，避免前一个生成失败导致后续任务无法比较。
 
 这是小规模功能基准，不代表多题材、复杂工程、趣味性或竞品排名。真实模型运行与判定器自检分别记录，不能混算成功率。
 
@@ -14,14 +14,23 @@ python -B scripts/benchmark_web.py --mode self-check --output ../.validation/web
 
 自动查找已安装的 Chromium、Edge 或 Chrome；也可指定 `--browser '<浏览器路径>'`。浏览器保留自身沙箱，不使用 `--no-sandbox`。
 
-自检使用基础参考夹具、暂停功能参考夹具和故意损坏的重开夹具，验证判定器既能通过正常流程，也能发现不抛错的行为缺陷。它不使用模型，报告的真实任务次数为 0，成功率和费用保持未知。
+自检使用基础参考夹具、暂停功能参考夹具、护盾参考夹具和故意损坏的重开夹具，验证判定器既能通过正常流程，也能发现不抛错的行为缺陷。它不使用模型，报告的真实任务次数为 0，成功率和费用保持未知。
 
-## 真实模型任务
+## 真实模型任务与知识开/关对照
 
 通过运行环境提供 `RJ_TEST_URL`、`RJ_TEST_MODEL`、`RJ_TEST_KEY`，再执行：
 
 ```powershell
 python -B scripts/benchmark_web.py --mode live --output ../.validation/web-live-new --max-requests 90 --timeout 900
+```
+
+支持通过 `--knowledge off|on|compare` 控制知识库注入：
+- `off`（默认）：不写入知识库，测试无参考资料时的基准表现。
+- `on`：写入套件定义的项目级常驻约定、按需查阅的《星格寻路 · 护盾补给与裂隙机关规范》及无关领域/引擎干扰项。
+- `compare`：对选定题目依次在 `off` 与 `on` 两个独立隔离工程中运行，并在 `report.json` / `report.md` 的 `knowledge_comparison` 中汇总成功率变化、请求数变化、输入/输出/总 Token 变化及 `read_knowledge` 实际查阅次数：
+
+```powershell
+python -B scripts/benchmark_web.py --mode live --knowledge compare --case add-shield-hazard --output ../.validation/web-knowledge-compare
 ```
 
 执行器不读取或改写用户保存的服务密钥。新建隔离的 Services、工程、团队运行和证据目录；调用生产 Team、工程师、体验官、视觉模型及 QA 流程。选定的模型须支持工具调用和图像输入，视觉请求也经过同一个请求账本。

@@ -62,7 +62,7 @@ export function readSettingsBackup(text: string, current: Settings): { next: Set
       } else {
         if (typeof value !== typeof original) throw new Error(`${name} 的数据类型不正确。`)
         if (typeof value === 'number') {
-          const ranges: Record<string, [number, number]> = { 'llm.temperature': [0, 2], 'llm.max_tokens': [256, 131072], 'llm.max_retries': [0, 8], 'agent.max_steps': [1, 100], 'agent.max_fix_rounds': [0, 5], 'agent.max_replans': [0, 3], 'agent.context_budget': [16000, 2000000], 'agent.max_context_retries': [0, 5] }
+          const ranges: Record<string, [number, number]> = { 'llm.temperature': [0, 2], 'llm.max_tokens': [256, 131072], 'llm.max_retries': [0, 8], 'llm.max_stream_retries': [0, 5], 'agent.max_steps': [1, 100], 'agent.max_fix_rounds': [0, 5], 'agent.max_replans': [0, 3], 'agent.context_budget': [16000, 2000000], 'agent.max_context_retries': [0, 5] }
           const range = ranges[name] ?? [1, 16]
           if (!Number.isFinite(value) || value < range[0] || value > range[1] || (name !== 'llm.temperature' && !Number.isInteger(value))) throw new Error(`${name} 必须在 ${range[0]}–${range[1]} 之间。`)
         }

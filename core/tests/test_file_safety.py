@@ -41,6 +41,41 @@ def test_agents_must_read_and_merge_after_another_agent_changes_a_file(services)
     assert svc.storage.read_game_file(pid, "src/main.js") == "const a = 2;\nconst b = 4;\n"
 
 
+def test_edit_file_keeps_crlf_and_refuses_to_corrupt_non_utf8_files(services):
+    svc = services(lambda m, t: None)
+    pid = svc.storage.create_project("encodings", "web", "2d")["id"]
+    game = svc.storage.game_dir(pid)
+    (game / "win.cs").write_bytes("﻿class A {\r\n  int hp = 1;\r\n}\r\n".encode("utf-8"))
+    (game / "gbk.csv").write_bytes("名称,数值\r\n生命,1\r\n".encode("gbk"))
+    ctx = ToolContext(svc, pid)
+    assert invoke(ctx, "read_file", path="win.cs")[0]
+    ok, output = invoke(ctx, "edit_file", path="win.cs", old="  int hp = 1;\n}", new="  int hp = 2;\n  int mp = 3;\n}")
+    assert ok, output.text
+    assert (game / "win.cs").read_bytes() == "﻿class A {\r\n  int hp = 2;\r\n  int mp = 3;\r\n}\r\n".encode("utf-8")
+    assert invoke(ctx, "edit_file", path="win.cs", old="mp = 3", new="mp = 4")[0]  # 记录的版本与写入内容一致
+
+    assert invoke(ctx, "read_file", path="gbk.csv")[0]
+    ok, output = invoke(ctx, "edit_file", path="gbk.csv", old="1", new="2")
+    assert not ok and "UTF-8" in output.text
+    assert (game / "gbk.csv").read_bytes() == "名称,数值\r\n生命,1\r\n".encode("gbk")
+
+
+def test_version_control_metadata_cannot_be_written_or_deleted(services):
+    svc = services(lambda m, t: None)
+    pid = svc.storage.create_project("vcs", "web", "2d")["id"]
+    hook = svc.storage.game_dir(pid) / ".git" / "hooks" / "pre-commit"
+    hook.parent.mkdir(parents=True)
+    hook.write_text("#!/bin/sh\n")
+    ctx = ToolContext(svc, pid)
+    for path in (".git/hooks/post-checkout", "src/../.GIT/config"):
+        ok, output = invoke(ctx, "write_file", path=path, content="rm -rf ~")
+        assert not ok and "版本库元数据" in output.text
+    revision = svc.storage.read_game_bytes_snapshot(pid, ".git/hooks/pre-commit")[1]
+    with pytest.raises(Exception, match="版本库元数据"):
+        svc.storage.delete_game_file(pid, ".git/hooks/pre-commit", expected_revision=revision)
+    assert hook.read_text() == "#!/bin/sh\n" and not (hook.parent / "post-checkout").exists()
+
+
 @pytest.mark.parametrize("existing", [False, True])
 def test_concurrent_guarded_writers_only_one_wins(tmp_path, existing):
     storage = Storage(tmp_path)

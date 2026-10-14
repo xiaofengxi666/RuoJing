@@ -114,3 +114,54 @@ def test_cancel_marks_unfinished_tasks():
 
     asyncio.run(main())
     assert [t["status"] for t in tasks] == ["cancelled", "cancelled"]
+
+
+def test_critical_path_tasks_take_slots_first():
+    # leaf 排在列表前面，但 hub 能解锁 d1、d2 两个下游任务；只有一个槽位时 hub 先执行。
+    tasks = [
+        task("leaf"),
+        task("hub"),
+        task("d1", "hub"),
+        task("d2", "hub"),
+    ]
+    order = []
+
+    async def worker(t):
+        order.append(t["id"])
+        t["status"] = "completed"
+
+    asyncio.run(execute(tasks, worker, limit=1))
+    assert order[0] == "hub"
+
+
+def test_same_role_tasks_share_slots():
+    # 同角色任务（如分别负责主角与敌人的两个美术任务）照常并发；产出冲突由 submit_plan 在规划阶段拦截。
+    tasks = [{**task("art_player"), "role": "artist"}, {**task("art_enemy"), "role": "artist"}]
+    running, peak = 0, 0
+
+    async def worker(t):
+        nonlocal running, peak
+        running += 1
+        peak = max(peak, running)
+        await asyncio.sleep(0.05)
+        running -= 1
+        t["status"] = "completed"
+
+    asyncio.run(execute(tasks, worker, limit=2))
+    assert peak == 2
+    assert all(t["status"] == "completed" for t in tasks)
+
+
+def test_longer_tasks_start_first_among_equal_downstream():
+    # model 与 audio 下游数相同，预计耗时长的 model 先开工；下游数仍优先于耗时，hub 排在 slow 之前。
+    tasks = [task("audio"), task("model"), task("build", "audio", "model"), task("slow"), task("hub"), task("d", "hub")]
+    weights = {"model": 2, "slow": 2}
+    order = []
+
+    async def worker(t):
+        order.append(t["id"])
+        t["status"] = "completed"
+
+    asyncio.run(execute(tasks, worker, limit=1, duration=lambda t: weights.get(t["id"], 0)))
+    assert order.index("model") < order.index("audio")
+    assert order.index("hub") < order.index("slow")

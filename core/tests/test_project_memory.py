@@ -1,9 +1,11 @@
 import asyncio
+import json
 
 from conftest import call, creator_client, reply, tool_results
 from ruojing.library import KnowledgeInput, context_prompt
 from ruojing.project_memory import memory_prompt
 from ruojing.runtime.team import Team
+from ruojing.runtime.tools import ToolContext, registry
 from ruojing.storage import Storage
 
 
@@ -61,13 +63,18 @@ def test_knowledge_retrieves_relevant_passage_beyond_first_6000(services):
     service = services(lambda *_: reply("done"))
     project = service.storage.create_project("memory", "web", "2d")
     content = "无关的美术参考。" * 1100 + "\n暂停时必须冻结物理步进，保留 pauseState 并在继续时复位计时器。"
-    service.library.save("knowledge", KnowledgeInput(title="设计笔记", content=content,
+    item = service.library.save("knowledge", KnowledgeInput(title="设计笔记", content=content,
         source="测试", status="published", project_id=project["id"]))
     snapshot = service.library.snapshot(project, "修复暂停 pauseState", service.settings, [])
-    item = snapshot["knowledge"][0]
-    assert "冻结物理步进" in item["content"]
-    assert len(item["content"]) <= 6000 and any(p["start"] > 6000 for p in item["passages"])
-    assert "原文字符区间" in context_prompt(snapshot, "web_engineer")
+    # 超出常驻预算的本项目知识转入目录，专家按关注点读取原文任意位置的相关段落。
+    assert snapshot["knowledge"] == [] and snapshot["knowledge_catalog"][0]["id"] == item["id"]
+    assert f"- {item['id']} v1「本项目」：设计笔记" in context_prompt(snapshot, "web_engineer")
+    ctx = ToolContext(service, project["id"], task_id="fix", role="web_engineer", session_id="task:fix")
+    ctx.state.update(knowledge_catalog=snapshot["knowledge_catalog"])
+    ok, output = asyncio.run(registry.call(ctx, "read_knowledge", json.dumps(
+        {"knowledge_id": item["id"], "focus": "暂停 pauseState"}), ["read_knowledge"]))
+    assert ok and "冻结物理步进" in output.text and len(ctx.state["knowledge_reads"][0]["ranges"]) > 1
+    assert any(start > 6000 for start, _ in ctx.state["knowledge_reads"][0]["ranges"])
 
 
 def test_next_queued_run_receives_prior_run_memory_and_records_rejected(services):

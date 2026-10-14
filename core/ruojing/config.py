@@ -15,7 +15,7 @@ SECRET_KEYS = {"api_key"}
 
 DEFAULTS = {
     "llm": {"base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1", "api_key": "", "model": "qwen-plus",
-            "vision_model": "qwen-vl-max", "temperature": 0.4, "max_tokens": 8192, "max_retries": 3,
+            "vision_model": "qwen-vl-max", "temperature": 0.4, "max_tokens": 8192, "max_retries": 3, "max_stream_retries": 2,
             "role_models": {"producer": "", "engineer": "", "qa": "", "summary": ""}},
     "image": {
         "default": "dashscope",
@@ -34,7 +34,7 @@ DEFAULTS = {
                 # Engine source trees are used as offline API references for the engineers.
                 # Optional; see source_dir() for the environment fallbacks.
                 "godot_source": "", "cocos_source": ""},
-    "concurrency": {"tasks": 4, "llm": 4, "image": 2, "model3d": 2, "blender": 1, "engine": 1},
+    "concurrency": {"tasks": 2, "llm": 4, "image": 2, "model3d": 2, "blender": 1, "engine": 1},
     "agent": {"max_steps": 24, "max_fix_rounds": 2, "max_replans": 1, "context_budget": 160000,
               "max_parallel_tools": 4, "llm_compaction": True, "max_context_retries": 3},
     "creation": {"engine": "web", "dimension": "2d", "mode": "team", "quality": "high", "project_directory": ""},
@@ -118,7 +118,7 @@ def validate_settings(data: dict) -> dict:
                                     ("agent", "max_replans", 0, 3),
                                     ("agent", "context_budget", 16000, 2000000), ("agent", "max_parallel_tools", 1, 16),
                                     ("agent", "max_context_retries", 0, 5),
-                                    ("llm", "max_retries", 0, 8),
+                                    ("llm", "max_retries", 0, 8), ("llm", "max_stream_retries", 0, 5),
                                     ("llm", "temperature", 0, 2), ("llm", "max_tokens", 256, 131072)):
         if not low <= data[section][key] <= high:
             raise ValueError(f"{section}.{key} 必须在 {low}–{high} 之间")

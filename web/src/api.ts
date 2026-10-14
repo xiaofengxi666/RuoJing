@@ -4,6 +4,7 @@ import type {
   CommerceProduct,
   CommerceState,
   Asset,
+  AttachmentRef,
   BuildAction,
   BuildResult,
   CommunityPost,
@@ -176,6 +177,8 @@ export const api = {
   deleteProject: (pid: string) => request<void>('DELETE', `/api/projects/${enc(pid)}`),
   assets: (pid: string) => request<Asset[]>('GET', `/api/projects/${enc(pid)}/assets`),
   files: (pid: string) => request<FileNode[]>('GET', `/api/projects/${enc(pid)}/files`),
+  /** data 为 base64（不含 data: 前缀）。 */
+  uploadAsset: (pid: string, name: string, data: string) => request<Asset>('POST', `/api/projects/${enc(pid)}/uploads`, { name, data }),
   file: (pid: string, path: string) =>
     request<FileSnapshot>('GET', `/api/projects/${enc(pid)}/file?path=${enc(path)}`),
   saveFile: (pid: string, path: string, content: string, revision: string) =>
@@ -189,7 +192,7 @@ export const api = {
   build: (pid: string, action: BuildAction, target?: string) =>
     request<BuildResult>('POST', `/api/projects/${enc(pid)}/build`, { action, target }),
 
-  createRun: (pid: string, body: { prompt: string; mode: RunMode; role?: string; skill_ids?: string[]; team_id?: string; quality?: GameQuality; review_plan?: boolean }) =>
+  createRun: (pid: string, body: { prompt: string; mode: RunMode; role?: string; skill_ids?: string[]; team_id?: string; quality?: GameQuality; review_plan?: boolean; goal_mode?: boolean; attachments?: AttachmentRef[] }) =>
     request<Run>('POST', `/api/projects/${enc(pid)}/runs`, body),
   runs: (pid: string) => request<Run[]>('GET', `/api/projects/${enc(pid)}/runs`),
   run: (rid: string) => request<Run>('GET', `/api/runs/${enc(rid)}`),

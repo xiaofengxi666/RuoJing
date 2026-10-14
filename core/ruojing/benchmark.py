@@ -10,6 +10,7 @@ import shutil
 import time
 from pathlib import Path
 
+from .library import KnowledgeInput
 from .llm import LLMError, OpenAICompatible
 from .playtesting import PlayScenario, run_scenario
 from .runtime.team import Team
@@ -18,6 +19,7 @@ from .storage import _atomic_write
 
 SUITE_PATH = Path(__file__).resolve().parents[1] / "benchmarks/web-v1.json"
 FIXTURE = SUITE_PATH.parent / "fixtures/grid"
+KNOWLEDGE_MODES = ("off", "on")
 
 
 def save(path, data):
@@ -53,6 +55,58 @@ def seed_game(root, variant):
 document.querySelector('[data-action=pause]').onclick = () => { if(phase==='playing'){phase='paused';render();} };
 document.querySelector('[data-action=resume]').onclick = () => { if(phase==='paused'){phase='playing';render();} };
 ''', encoding="utf-8")
+    elif variant == "shield-oracle":
+        # Positive fixture for the shield oracle, never used as input to the model's knowledge task.
+        script = root / "src/main.js"
+        script.write_text('''let phase = 'menu', x = 0, y = 0, moves = 0, shield = 0, picked = false;
+function render() {
+  document.querySelector('#phase').textContent = phase;
+  document.querySelector('#moves').textContent = String(moves);
+  document.querySelector('#feedback').textContent = (phase === 'won' ? '抵达星球！' : phase === 'lost' ? '撞上障碍！' : '航行中') + ` 护盾:${shield}`;
+  const board = document.querySelector('#board');
+  board.replaceChildren();
+  for (let row = 0; row < 3; row++) for (let col = 0; col < 3; col++) {
+    const cell = document.createElement('div');
+    cell.className = 'cell' + (row === 1 && col === 1 ? ' wall' : '') + (row === y && col === x ? ' player' : '');
+    cell.textContent = row === y && col === x ? '🚀' : row === 1 && col === 1 ? '✕' : row === 1 && col === 0 && !picked ? '🛡' : row === 2 && col === 2 ? '★' : '·';
+    board.append(cell);
+  }
+}
+function reset() { phase = 'playing'; x = 0; y = 0; moves = 0; shield = 0; picked = false; render(); }
+function move(dx, dy) {
+  if (phase !== 'playing') return;
+  const nx = x + dx, ny = y + dy;
+  if (nx < 0 || nx > 2 || ny < 0 || ny > 2) return;
+  x = nx; y = ny; moves++;
+  if (x === 0 && y === 1 && !picked) { shield = 1; picked = true; }
+  if (x === 1 && y === 1) { if (shield > 0) shield = 0; else phase = 'lost'; }
+  if (x === 2 && y === 2) phase = 'won';
+  render();
+}
+const directions = { up: [0,-1], down: [0,1], left: [-1,0], right: [1,0] };
+for (const [action, delta] of Object.entries(directions)) document.querySelector(`[data-action=${action}]`).onclick = () => move(...delta);
+document.querySelector('[data-action=start]').onclick = reset;
+document.querySelector('[data-action=restart]').onclick = reset;
+addEventListener('keydown', event => {
+  const delta = directions[event.key.replace('Arrow', '').toLowerCase()];
+  if (delta) { event.preventDefault(); move(...delta); }
+});
+window.__ruojingInspect = () => ({ phase, x, y, moves, shield });
+render();
+''', encoding="utf-8")
+
+
+def seed_knowledge(svc, pid, spec, enabled):
+    if not enabled:
+        return []
+    saved = []
+    for entry in spec.get("knowledge", []):
+        item = svc.library.save("knowledge", KnowledgeInput(
+            title=entry["title"], content=entry["content"], source=entry["source"],
+            tags=entry.get("tags", []), roles=entry.get("roles", []), engines=entry.get("engines", []),
+            project_id=pid if entry.get("scope") == "project" else None, status="published"))
+        saved.append(item["id"])
+    return saved
 
 
 def scenarios(device, groups):
@@ -100,6 +154,21 @@ def scenarios(device, groups):
             button("resume", "resume", "controls", value="playing"),
             move("right", "continue", "progress", "x", 2), move("down", "down", path="y", value=1),
             move("down", "win-after-resume", "ending", "phase", "won")]))
+    if "shield" in groups:
+        result.append(PlayScenario(name="shield", device=device, steps=[
+            button("start", "start", "start", value="playing"),
+            inspect("initial-shield", "start", "shield", 0),
+            move("down", "pickup-cell", "progress", "y", 1),
+            inspect("shield-charged", "progress", "shield", 1),
+            dict(action="inspect", label="visible-shield", duration_ms=0,
+                 expect=dict(area="feedback", source="text", operator="contains", value="护盾:1")),
+            move("right", "absorb-hazard", "progress", "phase", "playing"),
+            inspect("shield-consumed", "progress", "shield", 0),
+            inspect("hazard-x", "progress", "x", 1),
+            move("right", "leave-hazard", "progress", "x", 2),
+            move("down", "win-after-absorb", "ending", "phase", "won"),
+            button("restart", "restart-shield", "restart", value="playing"),
+            inspect("reset-shield", "restart", "shield", 0)]))
     return result
 
 
@@ -139,7 +208,7 @@ def regression(before, after):
 
 class MeteredModel:
     def __init__(self, config, limit):
-        self.client = OpenAICompatible(lambda: config, retries=0, timeout=120)
+        self.client = OpenAICompatible(lambda: config, retries=0, stream_retries=0, timeout=120)
         self.limit, self.calls, self.responses = limit, 0, 0
         self.usage = {"prompt_tokens": 0, "completion_tokens": 0}
         self.usage_complete = True
@@ -169,24 +238,57 @@ def estimate_cost(usage, complete, input_price, output_price):
     return round((usage["prompt_tokens"] * input_price + usage["completion_tokens"] * output_price) / 1_000_000, 8)
 
 
-def summarize(records):
-    attempts = [r for r in records if r.get("mode") == "live"]
-    modifications = [r for r in attempts if r["kind"] != "create" and r.get("regression", {}).get("eligible_checks")]
-    costs = [r.get("estimated_cost") for r in attempts]
-    return {"attempts": len(attempts), "successes": sum(bool(r.get("success")) for r in attempts),
-            "success_rate": sum(bool(r.get("success")) for r in attempts) / len(attempts) if attempts else None,
+def _rollup(rows):
+    modifications = [r for r in rows if r["kind"] != "create" and r.get("regression", {}).get("eligible_checks")]
+    costs = [r.get("estimated_cost") for r in rows]
+    usage_rows = [r for r in rows if r.get("usage_complete") and isinstance(r.get("usage"), dict)]
+    prompt_tokens = sum(r["usage"].get("prompt_tokens", 0) for r in usage_rows) if len(usage_rows) == len(rows) and rows else None
+    completion_tokens = sum(r["usage"].get("completion_tokens", 0) for r in usage_rows) if len(usage_rows) == len(rows) and rows else None
+    total_tokens = (prompt_tokens + completion_tokens) if prompt_tokens is not None and completion_tokens is not None else None
+    return {"attempts": len(rows), "successes": sum(bool(r.get("success")) for r in rows),
+            "success_rate": sum(bool(r.get("success")) for r in rows) / len(rows) if rows else None,
             "modification_attempts_with_baseline": len(modifications),
             "regression_rate": sum(bool(r["regression"]["regressed_checks"]) for r in modifications) / len(modifications) if modifications else None,
-            "human_interventions": sum(r.get("human_interventions", 0) for r in attempts),
-            "model_requests": sum(r.get("model_requests", 0) for r in attempts),
-            "elapsed_seconds": round(sum(r.get("elapsed_seconds", 0) for r in attempts), 3),
+            "human_interventions": sum(r.get("human_interventions", 0) for r in rows),
+            "model_requests": sum(r.get("model_requests", 0) for r in rows),
+            "prompt_tokens": prompt_tokens, "completion_tokens": completion_tokens, "total_tokens": total_tokens,
+            "knowledge_reads": sum(r.get("knowledge_reads_count", 0) for r in rows),
+            "knowledge_read_chars": sum(r.get("knowledge_read_chars", 0) for r in rows),
+            "elapsed_seconds": round(sum(r.get("elapsed_seconds", 0) for r in rows), 3),
             "estimated_cost": round(sum(costs), 8) if costs and all(c is not None for c in costs) else None,
-            "cost_coverage": sum(c is not None for c in costs),
+            "cost_coverage": sum(c is not None for c in costs)}
+
+
+def summarize(records):
+    attempts = [r for r in records if r.get("mode") == "live"]
+    base = _rollup(attempts)
+    by_knowledge = {mode: _rollup(rows) for mode in KNOWLEDGE_MODES
+                    if (rows := [r for r in attempts if r.get("knowledge_mode") == mode])}
+    comparison = None
+    if "off" in by_knowledge and "on" in by_knowledge:
+        off, on = by_knowledge["off"], by_knowledge["on"]
+        comparison = {
+            "success_rate_delta": round(on["success_rate"] - off["success_rate"], 4)
+            if on["success_rate"] is not None and off["success_rate"] is not None else None,
+            "model_requests_delta": on["model_requests"] - off["model_requests"],
+            "prompt_tokens_delta": (on["prompt_tokens"] - off["prompt_tokens"])
+            if on["prompt_tokens"] is not None and off["prompt_tokens"] is not None else None,
+            "completion_tokens_delta": (on["completion_tokens"] - off["completion_tokens"])
+            if on["completion_tokens"] is not None and off["completion_tokens"] is not None else None,
+            "total_tokens_delta": (on["total_tokens"] - off["total_tokens"])
+            if on["total_tokens"] is not None and off["total_tokens"] is not None else None,
+            "total_tokens_ratio": round(on["total_tokens"] / off["total_tokens"], 4)
+            if on["total_tokens"] is not None and off["total_tokens"] else None,
+            "knowledge_reads_delta": on["knowledge_reads"] - off["knowledge_reads"],
+        }
+    return {**base,
             "by_kind": {kind: {"attempts": len(rows), "successes": sum(bool(r.get("success")) for r in rows)}
-                        for kind in ("create", "feature", "fix") if (rows := [r for r in attempts if r["kind"] == kind])}}
+                        for kind in ("create", "feature", "fix") if (rows := [r for r in attempts if r["kind"] == kind])},
+            "by_knowledge": by_knowledge,
+            "knowledge_comparison": comparison}
 
 
-async def run_case(case, spec, output, browser, config, args):
+async def run_case(case, spec, output, browser, config, args, knowledge_mode="off"):
     started = time.monotonic()
     model = MeteredModel(config, args.max_requests)
     svc = Services.create(output / "home", model=model)
@@ -196,8 +298,9 @@ async def run_case(case, spec, output, browser, config, args):
                          "engines": {"browser_path": browser}, "agent": {"max_steps": 20}})
     svc.reload()
     team = Team(svc)
-    record = {"case": case["id"], "kind": case["kind"], "mode": "live", "success": False,
-              "model": config["model"], "currency": args.currency, "human_interventions": 0,
+    record = {"case": case["id"], "kind": case["kind"], "mode": "live", "knowledge_mode": knowledge_mode,
+              "success": False, "model": config["model"], "currency": args.currency, "human_interventions": 0,
+              "knowledge_reads_count": 0, "knowledge_read_chars": 0,
               "prices_per_million": {"input": args.input_price, "output": args.output_price}}
     before = None
     try:
@@ -213,6 +316,7 @@ async def run_case(case, spec, output, browser, config, args):
                 record["error_type"] = "InvalidBaseline"
                 return record
         record["project_id"] = pid
+        record["seeded_knowledge_ids"] = seed_knowledge(svc, pid, spec, knowledge_mode == "on")
         record["before_revision"] = svc.storage.game_revision(pid)
         prompt = case["prompt"] + "\n固定验收规格：\n" + spec["contract"]
         run = team.start(pid, prompt, quality="medium")
@@ -226,6 +330,11 @@ async def run_case(case, spec, output, browser, config, args):
         record["generation_seconds"] = round(time.monotonic() - generation_started, 3)
         record["run_status"] = run["status"]
         record["human_interventions"] = len(run.get("steering", []))
+        reads = run.get("knowledge_reads", [])
+        record["knowledge_reads_count"] = len(reads)
+        record["knowledge_read_chars"] = sum(item.get("chars", 0) for item in reads)
+        record["context_knowledge_count"] = len(run.get("context", {}).get("knowledge", []))
+        record["context_catalog_count"] = len(run.get("context", {}).get("knowledge_catalog", []))
         record["after_revision"] = svc.storage.game_revision(pid)
         static = await svc.engine_for(project).validate(root)
         after = await evaluate(browser, root, output / "after", case["acceptance"])
@@ -248,10 +357,26 @@ async def run_case(case, spec, output, browser, config, args):
 def markdown(report):
     summary = report["summary"]
     lines = ["# Web 真实任务基准", "", f"套件：`{report['suite']['id']}`，摘要：`{report['suite']['sha256']}`。", "",
-             f"模式：{report['mode']}。真实任务次数：{summary['attempts']}；成功率：{summary['success_rate']}。",
-             "", "| 任务 | 类型 | 模式 | 结果 | 耗时（秒） | 模型请求 | 估算费用 |", "| --- | --- | --- | --- | ---: | ---: | ---: |"]
+             f"模式：{report['mode']}（知识设置：{report.get('knowledge', 'off')}）。真实任务次数：{summary['attempts']}；成功率：{summary['success_rate']}。",
+             "", "| 任务 | 类型 | 知识 | 模式 | 结果 | 耗时（秒） | 模型请求 | 总 Token | 知识查阅 | 估算费用 |",
+             "| --- | --- | --- | --- | --- | ---: | ---: | ---: | ---: | ---: |"]
     for r in report["records"]:
-        lines.append(f"| {r['case']} | {r['kind']} | {r['mode']} | {r.get('success', r.get('expected_result_verified', False))} | {r.get('elapsed_seconds', '—')} | {r.get('model_requests', 0)} | {r.get('estimated_cost', '未知')} |")
+        usage = r.get("usage") or {}
+        total_tok = (usage.get("prompt_tokens", 0) + usage.get("completion_tokens", 0)) if r.get("usage_complete") else "—"
+        lines.append(f"| {r['case']} | {r['kind']} | {r.get('knowledge_mode', '—')} | {r['mode']} | "
+                     f"{r.get('success', r.get('expected_result_verified', False))} | {r.get('elapsed_seconds', '—')} | "
+                     f"{r.get('model_requests', 0)} | {total_tok} | {r.get('knowledge_reads_count', 0)} | {r.get('estimated_cost', '未知')} |")
+    if comp := summary.get("knowledge_comparison"):
+        off, on = summary["by_knowledge"]["off"], summary["by_knowledge"]["on"]
+        lines += ["", "## 知识开/关对照汇总", "",
+                  "| 维度 | 知识关闭 (off) | 知识开启 (on) | 变化 (on - off) |",
+                  "| --- | ---: | ---: | ---: |",
+                  f"| 成功率 | {off['success_rate']} | {on['success_rate']} | {comp['success_rate_delta']} |",
+                  f"| 模型请求数 | {off['model_requests']} | {on['model_requests']} | {comp['model_requests_delta']} |",
+                  f"| 输入 Token | {off['prompt_tokens']} | {on['prompt_tokens']} | {comp['prompt_tokens_delta']} |",
+                  f"| 输出 Token | {off['completion_tokens']} | {on['completion_tokens']} | {comp['completion_tokens_delta']} |",
+                  f"| 总 Token | {off['total_tokens']} | {on['total_tokens']} | {comp['total_tokens_delta']} |",
+                  f"| 知识按需查阅次数 | {off['knowledge_reads']} | {on['knowledge_reads']} | {comp['knowledge_reads_delta']} |"]
     lines += ["", "self-check 仅验证固定夹具和浏览器判定器，不计入真实模型成功率。费用缺失保持未知，不按零计算。",
               "状态断言结合真实输入、可见文本与截图；本套件不测量真人趣味性、复杂项目能力或竞品排名。",
               "人工介入统计仅覆盖本执行器记录的补充指令；该入口无人值守，不接受外部修改工程。"]
@@ -266,15 +391,26 @@ def expected_seed_result(result, broken):
         not result["checks"].get(f"{device}/core/reset-moves", True) for device in ("desktop", "mobile"))
 
 
+def _oracle_variant(case):
+    if "shield" in case["acceptance"]:
+        return "shield-oracle"
+    if "pause" in case["acceptance"]:
+        return "pause-oracle"
+    return case["seed"] or "base"
+
+
 async def execute(args, config=None):
     spec = suite()
     cases = [case for case in spec["cases"] if not args.case or case["id"] in args.case]
     unknown = set(args.case or []) - {case["id"] for case in spec["cases"]}
     if unknown:
         raise ValueError("未知任务：" + ", ".join(sorted(unknown)))
+    knowledge_setting = getattr(args, "knowledge", "off") or "off"
+    modes = KNOWLEDGE_MODES if knowledge_setting == "compare" and args.mode == "live" else (
+        ("on",) if knowledge_setting == "on" else ("off",))
     output = Path(args.output).resolve()
     output.mkdir(parents=True, exist_ok=False)
-    report = {"schema_version": 1, "mode": args.mode, "suite": spec,
+    report = {"schema_version": 1, "mode": args.mode, "knowledge": knowledge_setting, "suite": spec,
               "environment": {"python": platform.python_version(), "system": platform.system(), "browser": Path(args.browser).name},
               "limits": {"requests_per_case": args.max_requests, "seconds_per_case": args.timeout},
               "records": [], "summary": summarize([])}
@@ -287,21 +423,23 @@ async def execute(args, config=None):
     checkpoint()
     for repetition in range(args.repeat):
         for case in cases:
-            folder = output / f"{case['id']}-{repetition + 1}"
-            folder.mkdir()
-            if args.mode == "self-check":
-                root = folder / "game"
-                seed_game(root, "pause-oracle" if case["kind"] == "feature" else case["seed"] or "base")
-                result = await evaluate(args.browser, root, folder / "evidence", case["acceptance"])
-                broken = case["seed"] == "broken-restart"
-                expected = expected_seed_result(result, broken)
-                record = {"case": case["id"], "kind": case["kind"], "mode": "self-check",
-                          "expected_result_verified": bool(expected), "oracle": result,
-                          "limitation": "使用参考夹具验证判定器；未调用模型，不计入任务成功率"}
-                save(folder / "result.json", record)
-            else:
-                record = await run_case(case, spec, folder, args.browser, config, args)
-            record["repetition"] = repetition + 1
-            report["records"].append(record)
-            checkpoint()
+            for k_mode in modes:
+                suffix = f"-knowledge-{k_mode}" if len(modes) > 1 else ""
+                folder = output / f"{case['id']}{suffix}-{repetition + 1}"
+                folder.mkdir()
+                if args.mode == "self-check":
+                    root = folder / "game"
+                    seed_game(root, _oracle_variant(case))
+                    result = await evaluate(args.browser, root, folder / "evidence", case["acceptance"])
+                    broken = case["seed"] == "broken-restart"
+                    expected = expected_seed_result(result, broken)
+                    record = {"case": case["id"], "kind": case["kind"], "mode": "self-check",
+                              "expected_result_verified": bool(expected), "oracle": result,
+                              "limitation": "使用参考夹具验证判定器；未调用模型，不计入任务成功率"}
+                    save(folder / "result.json", record)
+                else:
+                    record = await run_case(case, spec, folder, args.browser, config, args, knowledge_mode=k_mode)
+                record["repetition"] = repetition + 1
+                report["records"].append(record)
+                checkpoint()
     return report

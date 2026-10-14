@@ -154,10 +154,13 @@ def test_mcp_config_masks_secrets_preserves_and_clears_credentials(tmp_path, mon
 
 def test_mcp_stdio_discovery_calls_and_role_enforcement(tmp_path, services):
     server = tmp_path / 'server.py'
+    # 服务把日志和空行打到 stdout 时，客户端应跳过而不是整次调用失败。
     server.write_text('''import sys,json
+print('server starting...', flush=True)
 for line in sys.stdin:
     msg=json.loads(line)
     if 'id' not in msg: continue
+    print('', flush=True)
     method=msg['method']
     result={'protocolVersion':'2025-03-26','capabilities':{'tools':{}},'serverInfo':{'name':'test','version':'1'}} if method=='initialize' else {'tools':[{'name':'echo','description':'Echo','inputSchema':{'type':'object'}}]} if method=='tools/list' else {'content':[{'type':'text','text':msg['params']['arguments']['text']}]}
     print(json.dumps({'jsonrpc':'2.0','id':msg['id'],'result':result}),flush=True)

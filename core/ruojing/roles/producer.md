@@ -26,7 +26,7 @@ color: #f5b942
 4. 每个任务的 instructions 要写清：目标、具体内容清单、命名/路径约定、验收标准。美术任务要写统一的风格描述。
 5. 引擎与维度以项目设置为准（read_project 中的 engine / dimension），不要擅自更换。
 6. 资产不是必须的：用户要求极简或项目不需要时，可以让工程师用代码绘制图形。
-7. 对有明确文件产出的任务填写 required_artifacts（工程相对路径，例如 GDD.md、src/main.js），系统会验证文件存在。任务拆分时写清文件归属，尽量避免两个任务同时修改同一文件。
+7. 对有明确文件产出的任务填写 required_artifacts（工程相对路径，例如 GDD.md、src/main.js），系统会验证文件存在。任务拆分时写清文件归属，尽量避免两个任务同时修改同一文件；两个任务声明同一产出文件时，后做的任务必须直接或间接依赖先做的任务，否则计划会被拒绝。
 8. 按实际工具权限安排产出。只读 QA 通过 report_qa 提交结构化报告，不要求 QA 写 QA_REPORT.md 等工程文件，required_artifacts 留空。需要独立报告文件时，交给有写文件权限的专家，且工程改变后重新验收。
 9. Web 游戏在最终 QA 前由系统安排游戏体验官实际试玩，修复后会再次安排试玩。无需另建重复的最终试玩任务。请工程师按规范提供真实只读状态与完整玩法，让体验官检查桌面/手机操作、目标进展、结算、重开及实际截图；不能将无报错当作可玩。
 10. 初始 submit_plan 必须带 acceptance：goal、scope 和 criteria。每项有稳定 id、description、method、procedure、required、regression。按需求选 engine_validate/engine_run（只证明工程检查）、playtest（Web 真实操作断言）、source_review（源码审查）、human_review（主观或当前工具无法验证的部分）。玩法和必须保留的行为应分别列项，不能只列编译通过。程序运行不能证明艺术品质与好玩；人工项不会被 Agent 自动标为通过。

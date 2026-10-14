@@ -378,19 +378,158 @@ def test_explicit_selection_keeps_context_budget_and_other_reference_types(tmp_p
     assert empty['knowledge'][0]['content'] == '保留知识'
 
 
-def test_retrieval_bounds_and_relevance(tmp_path):
+def test_knowledge_catalog_bounds_relevance_and_scope(tmp_path):
+    from ruojing.library import MAX_CATALOG_KNOWLEDGE, PINNED_KNOWLEDGE_BUDGET
     library = Library(tmp_path)
-    for index in range(8):
+    for index in range(MAX_CATALOG_KNOWLEDGE + 3):
         library.save('knowledge', KnowledgeInput(title=f'通用规范 {index}', content='碰撞规则', source='文档', status='published'))
-    target = library.save('knowledge', KnowledgeInput(title='碰撞设计', content='碰撞检测规则' * 1500, source='测试规范', status='published'))
-    settings = Settings(tmp_path / 'settings.json')
-    snapshot = library.snapshot({'id': 'test', 'engine': 'web'}, '请实现碰撞', settings)
-    assert len(snapshot['knowledge']) == 6 and snapshot['omitted_knowledge'] == 3
-    assert snapshot['knowledge'][0]['id'] == target['id']
-    assert snapshot['knowledge'][0]['truncated'] and 0 < len(snapshot['knowledge'][0]['content']) <= 6000
-    assert snapshot['knowledge'][0]['passages']
-    assert all('history' not in item for item in snapshot['knowledge'])
+    target = library.save('knowledge', KnowledgeInput(title='碰撞设计', content='## 检测\n碰撞检测规则\n## 响应\n' + '反弹' * 7000,
+                                                      source='测试规范', status='published'))
+    godot = library.save('knowledge', KnowledgeInput(title='碰撞层', content='Godot 碰撞层', source='文档', status='published', engines=['godot']))
+    library.save('knowledge', KnowledgeInput(title='食谱', content='番茄炒蛋', source='食谱文档', status='published'))
+    long_rule = library.save('knowledge', KnowledgeInput(title='项目长规范', content='规' * PINNED_KNOWLEDGE_BUDGET, source='用户要求',
+                                                         status='published', project_id='test'))
+    art_rule = library.save('knowledge', KnowledgeInput(title='配色约定', content='主色使用暖橙', source='用户要求',
+                                                        status='published', project_id='test', roles=['artist']))
+    rule = library.save('knowledge', KnowledgeInput(title='项目约定', content='按钮使用圆角', source='用户要求',
+                                                    status='published', project_id='test'))
+    snapshot = library.snapshot({'id': 'test', 'engine': 'web'}, '请实现碰撞', Settings(tmp_path / 'settings.json'))
+    # 本项目知识在预算内整段注入；超出预算的转入目录并排在最前，不会被丢弃。
+    assert [item['id'] for item in snapshot['knowledge']] == [rule['id'], art_rule['id']]
+    catalog = snapshot['knowledge_catalog']
+    assert [item['id'] for item in catalog[:2]] == [long_rule['id'], target['id']]
+    # 全局知识只收录与需求相关、适用于当前引擎的；目录有条数上限，舍弃数如实记录。
+    assert len(catalog) == MAX_CATALOG_KNOWLEDGE and snapshot['omitted_knowledge'] == 5
+    assert godot['id'] not in {item['id'] for item in catalog} and all(item['title'] != '食谱' for item in catalog)
+    # 目录冻结完整正文供按需读取，提示词只列标题与摘要。
+    assert catalog[1]['content'] == target['content'] and catalog[1]['digest'] == '检测 / 响应'
+    assert all('history' not in item for item in [*snapshot['knowledge'], *catalog])
+    text = context_prompt(snapshot, 'web_engineer')
+    assert '按钮使用圆角' in text and '主色使用暖橙' not in text and '反弹' not in text and '规' * 200 not in text
+    assert f"- {long_rule['id']} v1「本项目」：项目长规范 — " in text
+    assert f"- {target['id']} v1：碰撞设计 — 检测 / 响应（{len(target['content'])} 字）" in text
+    assert '主色使用暖橙' in context_prompt(snapshot, 'artist')
     json.dumps(snapshot, ensure_ascii=False)
+    # 单专家模式只冻结适用于该专家的知识，不让读不到的条目占用目录名额。
+    solo = library.snapshot({'id': 'test', 'engine': 'web'}, '请实现碰撞', Settings(tmp_path / 'settings.json'), role='web_engineer')
+    assert [item['id'] for item in solo['knowledge']] == [rule['id']]
+    assert art_rule['id'] not in {item['id'] for item in solo['knowledge_catalog']}
+
+
+def test_knowledge_tools_read_frozen_applicable_entries_within_budget(services):
+    from ruojing.library import KNOWLEDGE_PAGE, KNOWLEDGE_READ_BUDGET
+    from ruojing.runtime.tools import ToolContext, registry
+    svc = services(lambda messages, tools: reply('已完成'))
+    project = svc.storage.create_project('按需查阅', 'web', '2d')
+    levels = svc.library.save('knowledge', KnowledgeInput(
+        title='关卡数值', content='## 第一关\n' + '敌人' * 3000 + '\n## 第五关\nBOSS 血量 900\n' + '平台' * 3000,
+        source='策划案', status='published'))
+    art = svc.library.save('knowledge', KnowledgeInput(title='关卡配色', content='关卡使用暖色', source='美术规范',
+                                                       status='published', roles=['artist']))
+    rule = svc.library.save('knowledge', KnowledgeInput(title='项目约定', content='按钮使用圆角', source='用户要求',
+                                                        status='published', project_id=project['id']))
+    snapshot = svc.library.snapshot(project, '制作关卡', svc.settings)
+    assert [item['id'] for item in snapshot['knowledge']] == [rule['id']]
+    assert {item['id'] for item in snapshot['knowledge_catalog']} == {levels['id'], art['id']}
+    svc.library.save('knowledge', KnowledgeInput(title='关卡数值', content='运行中修改', source='策划案', status='published',
+                                                 expected_version=1), levels['id'])
+    ctx = ToolContext(svc, project['id'], task_id='build', role='web_engineer', session_id='task:build')
+    ctx.state.update(knowledge=snapshot['knowledge'], knowledge_catalog=snapshot['knowledge_catalog'], knowledge_reads=[])
+
+    async def use(name, context=ctx, **args):
+        return await registry.call(context, name, json.dumps(args), [name])
+
+    async def main():
+        for item_id in (art['id'], 'missing'):
+            ok, output = await use('read_knowledge', knowledge_id=item_id)
+            assert not ok and '不在本次任务的目录中' in output.text
+        ok, output = await use('read_knowledge', knowledge_id=rule['id'])
+        assert ok and '无需读取' in output.text
+        ok, output = await use('search_knowledge', query='BOSS 血量')
+        assert ok and output.text.startswith(f"- {levels['id']} v1「关卡数值」") and art['id'] not in output.text
+        # 长文档按关注点节选，读到的是运行开始时冻结的版本。
+        ok, output = await use('read_knowledge', knowledge_id=levels['id'], focus='BOSS 血量')
+        assert ok and 'BOSS 血量 900' in output.text and '运行中修改' not in output.text and '按「BOSS 血量」节选' in output.text
+        ok, output = await use('read_knowledge', knowledge_id=levels['id'])
+        assert ok and f'续读请用 start={KNOWLEDGE_PAGE}' in output.text
+        # 重复读取同一段不重复计入预算、不重复记录。
+        assert (await use('read_knowledge', knowledge_id=levels['id']))[0]
+        assert len(ctx.state['knowledge_reads']) == 2
+        used, start = sum(item['chars'] for item in ctx.state['knowledge_reads']), 1
+        while used + KNOWLEDGE_PAGE <= KNOWLEDGE_READ_BUDGET:
+            assert (await use('read_knowledge', knowledge_id=levels['id'], start=start))[0]
+            used, start = used + KNOWLEDGE_PAGE, start + 1
+        ok, output = await use('read_knowledge', knowledge_id=levels['id'], start=start)
+        assert not ok and f'剩余 {KNOWLEDGE_READ_BUDGET - used} 字' in output.text
+        # 预算按专家会话计算；并行任务共享同一份读取记录。
+        other = ToolContext(svc, project['id'], task_id='fix', role='web_engineer', session_id='task:fix', state=dict(ctx.state))
+        assert (await use('read_knowledge', other, knowledge_id=levels['id'], start=start))[0]
+    asyncio.run(main())
+    reads = ctx.state['knowledge_reads']
+    assert {(item['knowledge_id'], item['version'], item['role']) for item in reads} == {(levels['id'], 1, 'web_engineer')}
+    assert reads[-1]['session_id'] == 'task:fix' and reads[0]['ranges'] != reads[1]['ranges']
+
+
+def test_run_reads_knowledge_on_demand_and_records_survive_restart(services):
+    def script(messages, tools):
+        if tool_results(messages):
+            return reply('已完成')
+        return reply('', call('read_knowledge', knowledge_id=guide['id']))
+
+    svc = services(script)
+    pid = svc.storage.create_project('按需读取知识', 'web', '2d')['id']
+    guide = svc.library.save('knowledge', KnowledgeInput(
+        title='存档规范', content='# 存档规范\n## 存储\n写入 SAVE_SLOT_KEY 键\n## 版本\n存档带版本号',
+        source='技术文档', status='published'))
+
+    async def scenario():
+        ready = asyncio.Event()
+        original = svc.model.chat
+
+        async def wait_after_read(messages, *args, **kwargs):
+            if tool_results(messages):
+                ready.set()
+                await asyncio.Event().wait()
+            return await original(messages, *args, **kwargs)
+
+        svc.model.chat = wait_after_read
+        team = Team(svc)
+        run = team.start(pid, '制作存档功能', 'expert', 'web_engineer')
+        await asyncio.wait_for(ready.wait(), 2)
+        first = svc.model.requests[0]
+        # 提示词只有目录，正文要读取才出现。
+        assert f"- {guide['id']} v1：存档规范" in first['messages'][0]['content']
+        assert 'SAVE_SLOT_KEY' not in first['messages'][0]['content']
+        assert {'search_knowledge', 'read_knowledge'} <= set(first['tools'])
+        await team.shutdown()
+        assert run['status'] == 'interrupted'
+        new_svc = services(script)
+        restarted = Team(new_svc)
+        await restarted.restore()
+        await asyncio.gather(*list(restarted.active.values()))
+        result = restarted.get(run['id'])
+        assert result['status'] == 'completed', result['error']
+        # 已完成的读取从日志回放，不再请求模型，记录也不重复。
+        assert len(new_svc.model.requests) == 1
+        assert 'SAVE_SLOT_KEY' in tool_results(new_svc.model.requests[0]['messages'])[0]
+        assert [(item['knowledge_id'], item['role']) for item in result['knowledge_reads']] == [(guide['id'], 'web_engineer')]
+        assert new_svc.storage.find_run(run['id'])['knowledge_reads'] == result['knowledge_reads']
+
+    asyncio.run(scenario())
+
+
+def test_legacy_knowledge_without_scope_applies_everywhere(tmp_path):
+    (tmp_path / 'library.json').write_text(json.dumps({'skills': [], 'disabled_builtin': [], 'knowledge': [dict(
+        id='kn_old', title='旧版碰撞文档', content='碰撞使用 AABB', source='旧文档', tags=[], project_id=None,
+        status='published', version=1, created_at='2026-01-01T00:00:00', updated_at='2026-01-01T00:00:00', history=[])]}), 'utf-8')
+    library = Library(tmp_path)
+    assert library.knowledge()[0]['roles'] == [] and library.knowledge()[0]['engines'] == []
+    snapshot = library.snapshot({'id': 'test', 'engine': 'godot'}, '实现碰撞', Settings(tmp_path / 'settings.json'))
+    assert [item['id'] for item in snapshot['knowledge_catalog']] == ['kn_old']
+    # 旧版运行快照里按需求截取的知识照旧整段渲染。
+    legacy = {'knowledge': [dict(id='kn_old', title='旧版碰撞文档', version=1, source='旧文档', content='片段',
+                                 truncated=True, passages=[{'start': 0, 'end': 2}])]}
+    assert '片段\n（按本次需求检索的原文片段' in context_prompt(legacy, 'qa')
 
 
 def test_model_test_uses_draft_and_keeps_secrets_private(tmp_path, monkeypatch):
@@ -515,7 +654,8 @@ def test_context_preview_excludes_unrelated_global_knowledge_but_keeps_project_r
         project_rule = http.post('/api/knowledge', json=dict(title='项目约定', content='所有按钮使用圆角',
             source='用户要求', status='published', project_id=project['id'])).json()
         global_preview = http.post('/api/context/preview', json={'project_id': None, 'prompt': '请增加跳跃高度'}).json()
-        assert global_preview['knowledge'] == [] and global_preview['omitted_knowledge'] == 0
+        assert global_preview['knowledge'] == [] and global_preview['knowledge_catalog'] == []
+        assert global_preview['omitted_knowledge'] == 0
         project_preview = http.post('/api/context/preview', json={'project_id': project['id'], 'prompt': '请增加跳跃高度'}).json()
         assert [item['id'] for item in project_preview['knowledge']] == [project_rule['id']]
 

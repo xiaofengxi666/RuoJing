@@ -1,5 +1,6 @@
-"""Dependency-aware concurrent task execution: every task whose dependencies completed starts at once,
-bounded by a global limit; tasks downstream of a failure are skipped instead of guessing."""
+"""Dependency-aware concurrent task execution: ready tasks fill a bounded number of slots, those unlocking
+the most downstream work first and then the longest-running, and a slot refills as soon as any expert
+finishes; tasks downstream of a failure are skipped instead of guessing."""
 import asyncio
 from typing import Awaitable, Callable
 
@@ -38,16 +39,41 @@ def check_graph(tasks: list[dict]) -> None:
         visit(node, [])
 
 
+def _downstream_counts(tasks: list[dict]) -> dict[str, int]:
+    """Count transitive dependents so tasks unlocking more downstream work take free slots first."""
+    dependents: dict[str, list[str]] = {t["id"]: [] for t in tasks}
+    for task in tasks:
+        for dep in task.get("depends_on", []):
+            dependents[dep].append(task["id"])
+    memo: dict[str, set[str]] = {}
+
+    def reach(node: str) -> set[str]:
+        if node not in memo:
+            seen = set(dependents[node])
+            for child in dependents[node]:
+                seen |= reach(child)
+            memo[node] = seen
+        return memo[node]
+
+    return {node: len(reach(node)) for node in dependents}
+
+
 async def execute(tasks: list[dict], worker: Callable[[dict], Awaitable[None]], *, limit: int,
                   on_change: Callable[[dict], None] = lambda task: None,
-                  preserve_on_cancel: bool = False) -> None:
-    """Run `worker(task)` for each task; only completed dependencies unlock downstream work."""
+                  preserve_on_cancel: bool = False, duration: Callable[[dict], int] = lambda task: 0) -> None:
+    """Run `worker(task)` for each task; only completed dependencies unlock downstream work.
+    `duration` ranks expected run time: among ready tasks unlocking equal work, longer ones start first."""
     check_graph(tasks)
     by_id = {t["id"]: t for t in tasks}
+    order = {t["id"]: idx for idx, t in enumerate(tasks)}
+    downstream = _downstream_counts(tasks)
+    expected = {t["id"]: duration(t) for t in tasks}
+    max_slots = max(1, limit)
     running: dict[asyncio.Task, dict] = {}
     try:
         while True:
             skipped = False
+            ready: list[dict] = []
             for task in tasks:
                 if task["status"] != "pending":
                     continue
@@ -57,10 +83,13 @@ async def execute(tasks: list[dict], worker: Callable[[dict], Awaitable[None]], 
                     task["error"] = "上游任务未成功：" + ", ".join(d["id"] for d in deps if d["status"] != "completed")
                     on_change(task)
                     skipped = True
-                elif all(d["status"] == "completed" for d in deps) and len(running) < max(1, limit):
-                    task["status"] = "running"
-                    on_change(task)
-                    running[asyncio.create_task(worker(task), name=task["id"])] = task
+                elif all(d["status"] == "completed" for d in deps):
+                    ready.append(task)
+            ready.sort(key=lambda t: (-downstream[t["id"]], -expected[t["id"]], order[t["id"]]))
+            for task in ready[:max_slots - len(running)]:
+                task["status"] = "running"
+                on_change(task)
+                running[asyncio.create_task(worker(task), name=task["id"])] = task
             if not running:
                 if all(t["status"] in TERMINAL for t in tasks):
                     return

@@ -16,6 +16,8 @@ from ruojing.engines.web import WebEngine
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--mode", choices=["self-check", "live"], default="self-check")
+    parser.add_argument("--knowledge", choices=["off", "on", "compare"], default="off",
+                        help="知识库模式：off 不注入知识；on 注入知识库；compare 对每题分别运行 off 与 on 对照")
     parser.add_argument("--output", required=True, help="全新输出目录，不覆盖已有数据")
     parser.add_argument("--browser", default=os.environ.get("RUOJING_BROWSER", ""))
     parser.add_argument("--case", action="append", choices=[case["id"] for case in suite()["cases"]])

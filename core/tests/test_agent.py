@@ -117,6 +117,62 @@ def test_incomplete_model_stream_does_not_execute_partial_tool_batch(services, r
         assert "本批工具未执行" in result.text and "拆成多次" in result.text
 
 
+@pytest.mark.parametrize("reason", ["length", "content_filter"])
+def test_truncated_reply_gets_one_corrective_turn_without_its_tool_calls(services, reason):
+    def script(messages, tools):
+        if any("被截断" in str(m["content"]) or "内容审核" in str(m["content"]) for m in messages if m["role"] == "user"):
+            return reply("", call("write_file", path="small.txt", content="ok")) if not tool_results(messages) else reply("分块写完")
+        response = reply("敏感片段" if reason == "content_filter" else "写到一半", call("write_file", path="huge.txt", content="x"))
+        response.finish_reason = reason
+        return response
+
+    svc = services(script)
+    project = svc.storage.create_project("测试", "web", "2d")
+    role = svc.roles["web_engineer"]
+    result = asyncio.run(Agent(role, svc.model, registry, ToolContext(svc, project["id"]), system="s").run("x"))
+    assert result.status == "completed" and result.text == "分块写完"
+    assert result.diagnostics["nudges"] == 1
+    game = svc.storage.game_dir(project["id"])
+    assert (game / "small.txt").is_file() and not (game / "huge.txt").exists()
+    history = svc.model.requests[1]["messages"]
+    truncated = history[-2]
+    # 未执行的调用不留在历史里；被拦截的原文不回传。
+    assert truncated["role"] == "assistant" and "tool_calls" not in truncated
+    assert ("敏感片段" not in truncated["content"]) if reason == "content_filter" else truncated["content"] == "写到一半"
+
+
+def test_missing_stop_tool_is_nudged_once_before_giving_up(services):
+    local = ToolRegistry()
+
+    class Args(BaseModel):
+        summary: str = ""
+
+    @local.register("report", "report", Args)
+    async def report(ctx, args):
+        return "已提交"
+
+    svc = services(lambda messages, tools: reply("", call("report", summary="ok"))
+                   if any("必须调用 report" in str(m["content"]) for m in messages) else reply("我测完了"))
+    project = svc.storage.create_project("测试", "web", "2d")
+    role = Role("checker", "checker", "checker", "", ["report"])
+    result = asyncio.run(Agent(role, svc.model, local, ToolContext(svc, project["id"]), system="s",
+                               stop_tools=frozenset({"report"})).run("x"))
+    assert result.status == "completed" and result.termination_reason == "stop_tool"
+    assert len(svc.model.requests) == 2
+
+
+def test_replayed_post_note_is_recorded_once(services):
+    svc = services(lambda m, t: None)
+    project = svc.storage.create_project("测试", "web", "2d")
+    notes = []
+    ctx = ToolContext(svc, project["id"], task_id="t1", role="designer")
+    ctx.state["team_notes"] = notes
+    for _ in range(2):
+        ok, _ = asyncio.run(registry.call(ctx, "post_note", {"kind": "interface", "text": "主角 hero.png "}, ["post_note"]))
+        assert ok
+    assert [note["text"] for note in notes] == ["主角 hero.png"]
+
+
 def test_model_error_preserves_partial_artifacts_and_usage(services):
     def script(messages, tools):
         if not tool_results(messages):

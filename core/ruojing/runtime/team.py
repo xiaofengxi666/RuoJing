@@ -25,6 +25,11 @@ from .tools import ToolContext, ToolRegistry, registry
 ENGINE_ROLES = {"godot_engineer", "web_engineer", "engine_engineer", "sound_designer", "vfx_engineer", "motion_designer",
                 "qa", "playtester"}
 RESULT_LIMIT = 3000
+# 调用外部生成服务或 Blender 的工具耗时远超普通推理；下游数相同时这类任务先开工，与较短的任务重叠执行。
+SLOW_TOOLS = {"generate_3d_model": 2, "rig_and_animate": 2, "render_sprites": 2, "build_parametric_model": 2,
+              "generate_image": 1}
+MAX_ATTACHMENTS = 10
+ASSET_KIND_LABEL = {"image": "图片", "model": "3D 模型", "audio": "音频", "file": "资料"}
 PROGRESS_LIMIT = 400  # 非直接上游的已完成任务只给摘要
 NOTES_IN_BRIEF = 20
 
@@ -81,8 +86,9 @@ class Team:
     # ---- lifecycle ------------------------------------------------------------------------------
     def start(self, pid: str, prompt: str, mode: str = "team", role: str | None = None,
               skill_ids: list[str] | None = None, team_id: str | None = None, quality: str | None = None,
-              review_plan: bool = False) -> dict:
+              review_plan: bool = False, goal_mode: bool = False, attachments: list[dict] | None = None) -> dict:
         project = self.services.storage.get_project(pid)
+        attached = self._attachments(pid, attachments or [])
         selected_quality = quality if quality is not None else project.get("quality", "high")
         production = quality_snapshot(selected_quality, self.services.settings)
         if team_id and mode != "team":
@@ -102,14 +108,14 @@ class Team:
             context["team"] = profile
         run = dict(id=new_id("run"), project_id=pid, prompt=prompt, mode=mode, role=role, status="queued",
                    skill_ids=list(dict.fromkeys(skill_ids)) if skill_ids is not None else None,
-                   team_id=team_id, quality=selected_quality,
+                   team_id=team_id, quality=selected_quality, goal_mode=bool(goal_mode), attachments=attached,
                    plan_summary="", tasks=[], notes=[], replans=[], summary="", error="", created_at=now(), finished_at=None,
                    usage={"prompt_tokens": 0, "completion_tokens": 0})
         run["context"] = context
         if mode == "team":
             run["acceptance_version"] = 1
-            # 计划确认：制作人提交计划后暂停，等用户批准或提出修改意见再执行。
-            run["review_plan"] = bool(review_plan)
+            # 计划确认：制作人提交计划后暂停，等用户批准或提出修改意见再执行；目标模式下自动持续执行。
+            run["review_plan"] = bool(review_plan) and not bool(goal_mode)
         run["runtime_settings"] = self.services.settings.section("agent")
         run["steering"] = []
         run.update(runtime_version=1, phase="plan", resume_count=0, session_usage={}, recovery={"replans": 0, "fixes": 0})
@@ -253,8 +259,9 @@ class Team:
             for journal in journals:
                 for event in journal.events:
                     merge_notes(run.setdefault("notes", []), event["data"].get("state", {}).get("team_notes", []))
-                    if loads := event["data"].get("state", {}).get("skill_loads"):
-                        merge_notes(run.setdefault("skill_loads", []), loads)
+                    for key in ("skill_loads", "knowledge_reads"):
+                        if loads := event["data"].get("state", {}).get(key):
+                            merge_notes(run.setdefault(key, []), loads)
             if pending:
                 run["error"] = "中断时有工具执行结果未确认，请核对后继续。"
                 self._set_status(run, "interrupted")
@@ -739,9 +746,15 @@ class Team:
 
     async def _run_tasks(self, run: dict) -> None:
         """Only pending tasks start; tasks finished in earlier rounds just satisfy dependencies."""
-        limit = int(self.services.settings.get("concurrency.tasks", 4))
+        limit = int(self.services.settings.get("concurrency.tasks", 2))
         await execute(run["tasks"], lambda task: self._work(run, task), limit=limit,
-                      on_change=lambda task: self._task_changed(run, task), preserve_on_cancel=True)
+                      on_change=lambda task: self._task_changed(run, task), preserve_on_cancel=True,
+                      duration=self._expected_duration)
+
+    def _expected_duration(self, task: dict) -> int:
+        """Rank by the slowest generation tool the role can use; plain reasoning roles rank 0."""
+        role = self.services.roles.get(task["role"])
+        return max((SLOW_TOOLS.get(tool, 0) for tool in role.tools), default=0) if role else 0
 
     async def _work(self, run: dict, task: dict) -> None:
         project = self.services.storage.get_project(run["project_id"])
@@ -817,6 +830,9 @@ class Team:
         settings = run.get("runtime_settings") or self.services.settings.section("agent")
         max_replans = int(settings.get("max_replans", 1))
         max_fixes = run.get("production", {}).get("max_fix_rounds", int(settings.get("max_fix_rounds", 2)))
+        if run.get("goal_mode"):
+            max_replans = max(max_replans, 3)
+            max_fixes = max(max_fixes, 4)
         recovery = run.setdefault("recovery", {"replans": 0, "fixes": 0})
         while True:
             if self._pending_steering(run):
@@ -984,6 +1000,28 @@ class Team:
         self._add_usage(run, result.usage, ctx.session_id)
         return result.text if result.status == "completed" else digest
 
+    def _attachments(self, pid: str, items: list[dict]) -> list[dict]:
+        """校验用户附上的资产与工程文件，冻结为运行快照（名称、类型），供各专家的系统提示引用。"""
+        storage = self.services.storage
+        resolved, seen = [], set()
+        for item in items[:MAX_ATTACHMENTS]:
+            if item["kind"] == "asset":
+                try:
+                    asset = storage.get_asset(pid, item["ref"])
+                except KeyError:
+                    raise ValueError(f"附件资产不存在：{item['ref']}") from None
+                entry = dict(kind="asset", ref=asset["id"], name=asset["name"], asset_kind=asset["kind"], source=asset["source"])
+            else:
+                root = storage.game_dir(pid).resolve()
+                path = safe_join(root, item["ref"])
+                if not path.is_file():
+                    raise ValueError(f"附件文件不存在：{item['ref']}")
+                entry = dict(kind="file", ref=path.relative_to(root).as_posix(), name=path.name)
+            if (entry["kind"], entry["ref"]) not in seen:
+                seen.add((entry["kind"], entry["ref"]))
+                resolved.append(entry)
+        return resolved
+
     # ---- prompts --------------------------------------------------------------------------------
     def _system(self, role, project: dict, run: dict | None = None) -> str:
         parts = [shared_prompt(), f"# 你的角色：{role.title}\n{role.prompt}",
@@ -994,6 +1032,9 @@ class Team:
         if role.id == "producer":
             parts.append(self._roster(project, run))
         if run:
+            if run.get("goal_mode"):
+                parts.append("# 目标模式（Goal Mode）\n本次运行以最终目标为导向持续推进。请严格对照目标与验收标准自检、修复，直到所有目标条件全部达成。")
+            parts.append(attachments_prompt(run.get("attachments") or []))
             parts.append(contract_prompt(run.get("acceptance")))
             if production := run.get("production"):
                 parts.append(quality_prompt(production))
@@ -1093,6 +1134,10 @@ class Team:
             ctx.state["skills"] = run["context"].get("skills", [])  # 已整段注入的部分，与按需加载共用预算
             # 与团队笔记一样共享列表：并行专家的加载记录都写入同一运行。
             ctx.state["skill_loads"] = run.setdefault("skill_loads", [])
+        if shelf := run.get("context", {}).get("knowledge_catalog"):
+            ctx.state["knowledge_catalog"] = shelf
+            ctx.state["knowledge"] = run["context"].get("knowledge", [])  # 已整段注入的本项目知识，无需再读
+            ctx.state["knowledge_reads"] = run.setdefault("knowledge_reads", [])
         if task_id is not None:
             # 共享同一个列表对象：并行任务写入的笔记彼此立即可见。
             ctx.state["team_notes"] = run.setdefault("notes", [])
@@ -1130,3 +1175,17 @@ class Team:
             self.services.storage.save_run(json.loads(json.dumps(snapshot, ensure_ascii=False)))
         except KeyError:
             pass  # project deleted while running
+
+
+def attachments_prompt(items: list[dict]) -> str:
+    if not items:
+        return ""
+    lines = ["# 用户附件", "用户随需求附上了以下资料，请结合需求使用，不要忽略："]
+    for item in items:
+        if item["kind"] == "asset":
+            origin = "用户上传" if item.get("source") == "upload" else "项目已有产物"
+            lines.append(f"- 资产 {item['ref']}「{item['name']}」（{ASSET_KIND_LABEL.get(item.get('asset_kind'), '资料')}，{origin}）")
+        else:
+            lines.append(f"- 工程文件 {item['ref']}")
+    lines.append("资产用 list_assets 查看详情、import_asset 导入工程，图片可作为 generate_3d_model 的 image_asset_id；工程文件用 read_file 查看。")
+    return "\n".join(lines)

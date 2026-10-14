@@ -1,20 +1,30 @@
-import type { RunContext, SkillLoad } from '../../types'
+import type { KnowledgeRead, RunContext, SkillLoad } from '../../types'
 import { fmtTime } from '../../api'
+import { roleName, useMeta } from '../../meta'
 
-export default function RunContextDetails({ context, loads = [] }: { context?: RunContext; loads?: SkillLoad[] }) {
+export default function RunContextDetails({ context, loads = [], reads = [] }: { context?: RunContext; loads?: SkillLoad[]; reads?: KnowledgeRead[] }) {
+  const { roles } = useMeta()
   if (!context) return null
   const catalog = context.skill_catalog ?? []
+  const shelf = context.knowledge_catalog ?? []
   const loadedIds = new Set(loads.map(item => item.skill_id))
+  const readIds = new Set(reads.map(item => item.knowledge_id))
   const skillCount = `${context.skills.length} 个 Skill` + (catalog.length ? ` · 按需加载 ${loadedIds.size}/${catalog.length}` : '')
-  return <details className="run-context"><summary>本次参考 · {skillCount} · {context.memories.length} 条记忆 · {context.knowledge.length} 条知识</summary><div className="run-context-body"><p>在 {fmtTime(context.captured_at)} 保存的参考内容，后续修改不影响本次任务。</p>
+  const knowledgeCount = `${context.knowledge.length} 条知识` + (shelf.length ? ` · 按需查阅 ${readIds.size}/${shelf.length}` : '')
+  return <details className="run-context"><summary>本次参考 · {skillCount} · {context.memories.length} 条记忆 · {knowledgeCount}</summary><div className="run-context-body"><p>在 {fmtTime(context.captured_at)} 保存的参考内容，后续修改不影响本次任务。</p>
     {context.team && <div><h4>专家团 · {context.team.name} · v{context.team.version}</h4><p>{context.team.description}</p><pre>{context.team.instructions}</pre>{context.team.members.map(member => <details key={member.role}><summary>{member.role}</summary><pre>{member.instructions || '使用默认职责'}</pre></details>)}</div>}
     {!!context.skills.length && <div><h4>Skill 技能</h4>{context.skills.map(skill => <details key={skill.id}><summary>{skill.name} · v{skill.version}</summary><pre>{skill.instructions}</pre></details>)}</div>}
     {!!catalog.length && <div><h4>Skill 目录 · 专家按需加载</h4>{catalog.map(skill => {
-      const who = [...new Set(loads.filter(item => item.skill_id === skill.id).map(item => item.role))]
+      const who = [...new Set(loads.filter(item => item.skill_id === skill.id).map(item => roleName(roles, item.role)))]
       return <details key={skill.id}><summary>{skill.name} · v{skill.version} · {who.length ? `已加载（${who.join('、')}）` : '未加载'}</summary><pre>{skill.instructions}</pre></details>
     })}</div>}
     {!!context.memories.length && <div><h4>长期记忆</h4>{context.memories.map(item => <p key={item.id}>{item.text}</p>)}</div>}
     {!!context.knowledge.length && <div><h4>引用的知识</h4>{context.knowledge.map(item => <details key={item.id}><summary>{item.title} · v{item.version}{item.truncated ? ' · 节选' : ''}</summary><p>来源：{item.source}</p><pre>{item.content}</pre></details>)}</div>}
+    {!!shelf.length && <div><h4>知识目录 · 专家按需查阅</h4>{shelf.map(item => {
+      const mine = reads.filter(read => read.knowledge_id === item.id)
+      const who = [...new Set(mine.map(read => roleName(roles, read.role)))]
+      return <details key={item.id}><summary>{item.title} · v{item.version}{item.project_id ? ' · 本项目' : ''} · {who.length ? `已查阅（${who.join('、')}）· ${mine.reduce((sum, read) => sum + read.chars, 0)} 字` : '未查阅'}</summary><p>来源：{item.source} · 摘要：{item.digest}</p><pre>{item.content}</pre></details>
+    })}</div>}
     {!!(context.omitted_knowledge || context.omitted_skills) && <p>受上下文长度限制，另有 {context.omitted_skills} 个 Skill 和 {context.omitted_knowledge} 条知识未加入本次任务。</p>}
   </div></details>
 }

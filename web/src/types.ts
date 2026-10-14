@@ -35,6 +35,7 @@ export type Settings = {
     temperature: number
     max_tokens: number
     max_retries: number
+    max_stream_retries: number
     role_models: { producer: string; engineer: string; qa: string; summary: string }
   }
   image: {
@@ -85,12 +86,15 @@ export type MCPDiscovery = { tools: { name: string; description?: string; inputS
 export type PluginManifest = { name: string; description: string; version: string; skills: Omit<SkillFields, 'activation'>[] }
 export type Plugin = Omit<PluginManifest, 'version'> & { id: string; version: number; manifest_version: string; enabled: boolean }
 export type KnowledgeStatus = 'draft' | 'published' | 'archived'
-export type KnowledgeFields = { title: string; content: string; source: string; tags: string[]; project_id: string | null; status: KnowledgeStatus }
+// roles / engines 为空表示适用于所有专家与引擎。
+export type KnowledgeFields = { title: string; content: string; source: string; tags: string[]; roles: string[]; engines: string[]; project_id: string | null; status: KnowledgeStatus }
 export type KnowledgeVersion = KnowledgeFields & { id: string; version: number; created_at: string; updated_at: string }
 export type Knowledge = KnowledgeVersion & { history: KnowledgeVersion[] }
 // skills 为预先选定、整段注入的 Skill；skill_catalog 为自动模式下冻结、由专家按需加载的目录。
-export type RunContext = { captured_at: string; skills: Skill[]; skill_catalog?: Skill[]; memories: MemoryItem[]; project_memories?: ProjectMemory[]; knowledge: (KnowledgeVersion & { truncated?: boolean })[]; omitted_knowledge: number; omitted_skills: number; team?: TeamProfile }
+// knowledge 为整段注入的本项目知识（旧版运行为按需求截取的片段）；knowledge_catalog 为冻结、由专家按需读取的知识目录。
+export type RunContext = { captured_at: string; skills: Skill[]; skill_catalog?: Skill[]; memories: MemoryItem[]; project_memories?: ProjectMemory[]; knowledge: (KnowledgeVersion & { truncated?: boolean })[]; knowledge_catalog?: (KnowledgeVersion & { digest: string })[]; omitted_knowledge: number; omitted_skills: number; team?: TeamProfile }
 export type SkillLoad = { skill_id: string; name: string; version: number; role: string; task_id: string | null; session_id: string; ts: string }
+export type KnowledgeRead = { knowledge_id: string; title: string; version: number; role: string; task_id: string | null; session_id: string; ranges: [number, number][]; chars: number; ts: string }
 
 export type ProjectMemory = { id: string; project_id: string; kind: 'decision' | 'rejected' | 'failure' | 'correction'; text: string; enabled: boolean; created_at: string; run_id: string; task_id: string | null; source: string; run_status: string; version_id: string | null }
 
@@ -235,11 +239,17 @@ export type PlanProposal = {
 
 export type SteeringInput = { id: string; seq: number; text: string; created_at: string; status: 'queued' | 'scheduled'; tasks: string[] }
 
+/** 运行引用的用户附件：资产库条目或工程文件，创建运行时冻结名称与类型。 */
+export type AttachmentRef = { kind: 'asset' | 'file'; ref: string }
+export type RunAttachment = AttachmentRef & { name: string; asset_kind?: AssetKind; source?: string }
+
 export type Run = {
   acceptance?: AcceptanceContract | null
   acceptance_history?: { contract: AcceptanceContract; steering_revision: number }[]
   steering?: SteeringInput[]
   review_plan?: boolean
+  goal_mode?: boolean
+  attachments?: RunAttachment[]
   plan_proposal?: PlanProposal | null
   runtime_version?: number
   resume_count?: number
@@ -268,6 +278,7 @@ export type Run = {
   final_qa_id?: string
   notes?: TeamNote[]
   skill_loads?: SkillLoad[]
+  knowledge_reads?: KnowledgeRead[]
   replans?: { round: number; summary: string; replaced: string[]; tasks: string[] }[]
 }
 

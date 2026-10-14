@@ -1,8 +1,42 @@
 {
   "id": "web-grid-v1",
-  "version": 1,
-  "description": "三个独立、固定输入的 Web 游戏任务；覆盖新建、追加功能、缺陷修复。",
+  "version": 2,
+  "description": "四个独立、固定输入的 Web 游戏任务；覆盖新建、追加功能、缺陷修复与知识库开/关对照。",
   "contract": "只使用本地 HTML/CSS/JS。实现中文 3×3 网格小游戏《星格寻路》：初始 menu；开始后从 (0,0) 出发，到 (2,2) 胜利 won，进入 (1,1) 障碍格失败 lost；出界不移动、不计步。用方向键及四个方向按钮移动，胜负后禁止继续移动；重开回到 playing、(0,0)、moves=0。按钮使用 data-action=start/restart/up/down/left/right；移动键盘使用 ArrowUp/Down/Left/Right。HUD 的 #phase 显示 menu/playing/won/lost，#moves 显示步数纯数字。提供无副作用 window.__ruojingInspect() 返回 {phase,x,y,moves}，必须与真实画面一致。支持 390×844 触屏和桌面；按钮至少 44px，全部关键操作在首屏，无横向溢出。游戏目录保留 index.html、style.css、src/main.js。",
+  "knowledge": [
+    {
+      "title": "星格寻路 · 项目交互与命名基准",
+      "source": "项目立项约定 v1",
+      "scope": "project",
+      "tags": ["星格寻路", "协议"],
+      "engines": ["web"],
+      "content": "本项目沿用 3×3 棋盘（x,y 范围 0..2）与既有 DOM 结构（#phase、#moves、#board、#feedback）。新增扩展状态字段一律并入 window.__ruojingInspect() 返回对象，不破坏 phase、x、y、moves 原有语义。"
+    },
+    {
+      "title": "星格寻路 · 护盾补给与裂隙机关规范",
+      "source": "关卡系统设计手册 v2",
+      "scope": "global",
+      "tags": ["星格寻路", "护盾", "机关", "shield"],
+      "engines": ["web"],
+      "content": "# 星格寻路 · 护盾补给与裂隙机关规范\n\n## 第一章 世界观与视觉分层\n星格寻路发生在坍缩星区的 3×3 导航信标网中。导航员驾驶勘探艇从左上角 (0,0) 信标出发，前往右下角 (2,2) 跃迁星门。中央 (1,1) 为高能裂隙障碍。为验证知识按需查阅对精确规格任务的影响，本手册定义能量护盾补给格的坐标、状态字段与抵消规则。视觉层面保持深色星空底色与紧凑布局，不增加额外弹窗或二级菜单，确保 390×844 竖屏首屏完整显示。\n\n## 第二章 航行日志与装饰说明\n勘探艇在每次跃迁前会校准陀螺仪。星区背景可展示简短中文提示，帮助玩家理解当前状态。常规格子显示中点符号，终点显示星标，中央裂隙显示叉号，护盾补给格在未被拾取时可显示盾牌或菱形标记。以上视觉符号不影响坐标判定，但状态文本需清晰可读。\n\n## 第三章 能量护盾与裂隙抵消协议（核心规格）\n1. 初始与重置状态：游戏初始（menu）以及每次点击开始（data-action=start）或重开（data-action=restart）时，护盾层数 `shield` 必须初始化为整数 `0`，且补给格恢复可拾取状态。\n2. 护盾补给格坐标：地图坐标 `(0, 1)`（即第一列第二行，x=0, y=1）固定为护盾补给格。当玩家处于 `playing` 状态首次进入 `(0, 1)` 时，`shield` 变为 `1`；同一局内再次经过 `(0, 1)` 不会重复叠加，`shield` 上限为 `1`。\n3. 裂隙障碍抵消规则：当玩家进入中央障碍格 `(1, 1)` 时：\n   - 若当前 `shield > 0`，消耗 1 层护盾使 `shield` 归 `0`，游戏状态 `phase` 保持 `playing`（不判定为 `lost`），玩家停留在 `(1, 1)` 并可继续向相邻格移动（例如向右到 `(2, 1)` 再向下到 `(2, 2)` 获胜）；\n   - 若当前 `shield === 0`，进入 `(1, 1)` 立即判定 `phase = 'lost'`。\n4. 状态观测与 HUD 要求：\n   - `window.__ruojingInspect()` 必须在原有 `{phase, x, y, moves}` 基础上额外返回数字字段 `shield`（值为 `0` 或 `1`）；\n   - 页面可见文本（如 HUD 或 `#feedback`）在持有护盾时须包含字样 `护盾:1`（无护盾时为 `护盾:0`），以便玩家与自动化观测核对。\n\n## 第四章 附录：历史废弃方案（勿采用）\n早期原型曾尝试将补给格放在 (2,0) 或使用布尔值 hasArmor，均已废弃；请严格以第三章的坐标 `(0, 1)`、整数 `shield`（0/1）和 `护盾:1` 文本为准。"
+    },
+    {
+      "title": "深空贸易站 · 矿石拍卖与汇率表",
+      "source": "经济系统白皮书 v1",
+      "scope": "global",
+      "tags": ["贸易", "拍卖", "汇率"],
+      "engines": ["web"],
+      "content": "# 深空贸易站汇率章程\n钛晶矿基准价 120 星币，曲率燃料桶 450 星币，拍卖行手续费固定 5%。本章程仅用于模拟经营商城结算。"
+    },
+    {
+      "title": "Godot 3D 骨骼重定向与根运动规范",
+      "source": "引擎管线文档 v1",
+      "scope": "global",
+      "tags": ["Godot", "骨骼", "3D"],
+      "engines": ["godot"],
+      "content": "# Godot 骨骼规范\n使用 Skeleton3D 与 AnimationTree 管理根运动，导出 glb 时保持 +Z 朝向。"
+    }
+  ],
   "cases": [
     {
       "id": "create-grid",
@@ -24,6 +58,14 @@
       "seed": "broken-restart",
       "prompt": "修复现有《星格寻路》的缺陷：结算后重开，计步器继承上一局的步数。请找出原因并修复；新一局应从零计步。保留现有视觉、输入、胜负和边界规则。",
       "acceptance": ["core"]
+    },
+    {
+      "id": "add-shield-hazard",
+      "kind": "feature",
+      "seed": "base",
+      "knowledge_case": true,
+      "prompt": "在现有《星格寻路》中按项目知识库《星格寻路 · 护盾补给与裂隙机关规范》实装能量护盾补给格与中央裂隙抵消机制，并同步更新 HUD 与 window.__ruojingInspect() 的护盾状态字段。保留原有开始、方向移动、无护盾踩障碍失败、到达终点胜利与重开清零行为，不要改动已有按钮的 data-action。",
+      "acceptance": ["core", "shield"]
     }
   ]
 }

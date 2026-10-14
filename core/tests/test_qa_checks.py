@@ -23,6 +23,28 @@ def test_plan_rejects_file_deliverables_for_read_only_qa_and_accepts_correction(
     asyncio.run(main())
 
 
+def test_plan_rejects_shared_artifacts_without_dependency_path(services):
+    svc = services(lambda m, t: None)
+    pid = svc.storage.create_project("产出归属", "web", "2d")["id"]
+    ctx = ToolContext(svc, pid, role="producer")
+    plan = dict(summary="两个任务写同一入口", tasks=[
+        dict(id="core", role="web_engineer", title="核心玩法", instructions="实现玩法", required_artifacts=["src/main.js"]),
+        dict(id="ui", role="web_engineer", title="界面", instructions="实现界面", required_artifacts=["src\\main.js"]),
+        dict(id="art", role="artist", title="美术", instructions="制作资产")])
+
+    async def main():
+        ok, output = await registry.call(ctx, "submit_plan", plan, svc.roles["producer"].tools)
+        assert not ok and "core" in output.text and "ui" in output.text and "depends_on" in output.text
+        assert "plan" not in ctx.state
+        # 经由其他任务的间接依赖同样确定了先后顺序。
+        plan["tasks"][2]["depends_on"] = ["core"]
+        plan["tasks"][1]["depends_on"] = ["art"]
+        ok, _ = await registry.call(ctx, "submit_plan", plan, svc.roles["producer"].tools)
+        assert ok and len(ctx.state["plan"]["tasks"]) == 3
+
+    asyncio.run(main())
+
+
 def test_passing_qa_requires_current_successful_engine_evidence(services):
     svc = services(lambda m, t: None)
     pid = svc.storage.create_project("QA", "web", "2d")["id"]
