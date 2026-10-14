@@ -1,0 +1,31 @@
+[package]
+name = "ruojing"
+version = "0.2.0"
+description = "若境 RuoJing — AI 游戏开发专家团桌面客户端"
+edition = "2021"
+publish = false
+
+[lib]
+name = "ruojing_lib"
+crate-type = ["rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["devtools"] }
+tauri-plugin-dialog = "2"
+tauri-plugin-opener = "2"
+tauri-plugin-single-instance = "2"
+getrandom = "0.3"
+url = "2"
+
+[target.'cfg(windows)'.dependencies]
+win32job = "2"
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+panic = "abort"
+strip = true

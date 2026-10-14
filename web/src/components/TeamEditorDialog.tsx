@@ -4,14 +4,13 @@ import { Trash2 } from 'lucide-react'
 import { api, errMsg } from '../api'
 import { useMeta } from '../meta'
 import type { EngineId, Skill, TeamFields, TeamProfile } from '../types'
-import { engineShort } from '../ui'
+import { engineShort, engineerFor } from '../ui'
 import Modal from './Modal'
 import { Failure, Field, Toggle, useUnsaved } from './settings/controls'
 import './capabilities.css'
 
-const engineerFor = (engine: string) => engine === 'web' ? 'web_engineer' : engine === 'godot' ? 'godot_engineer' : 'engine_engineer'
 const requiredRoles = (engine: string) => ['producer', engineerFor(engine), ...(engine === 'web' ? ['playtester'] : []), 'qa']
-export const blankTeam = (engine: EngineId = 'web'): TeamFields => ({ name: '', description: '', engine, instructions: '', members: requiredRoles(engine).map(role => ({ role, instructions: '' })), skill_ids: [], enabled: true })
+export const blankTeam = (engine: EngineId = 'web'): TeamFields => ({ name: '', description: '', engine, instructions: '', members: ['producer', 'sound_designer', ...requiredRoles(engine).filter(role => role !== 'producer')].map(role => ({ role, instructions: '' })), skill_ids: [], enabled: true })
 const fields = (item: TeamFields): TeamFields => ({ name: item.name, description: item.description, engine: item.engine, instructions: item.instructions, members: [...item.members.map(member => ({ ...member })), ...(item.engine === 'web' && !item.members.some(m => m.role === 'playtester') ? [{ role: 'playtester', instructions: '' }] : [])], skill_ids: [...item.skill_ids], enabled: item.enabled })
 
 type Props = { initial: TeamFields; item?: TeamProfile; lockEngine?: boolean; useAfterSave?: boolean; onClose: () => void; onSaved: (team: TeamProfile) => void; onDeleted?: (team: TeamProfile) => void }

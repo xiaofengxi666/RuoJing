@@ -1,5 +1,6 @@
 import { accessHeaders, accessExpired } from './access.ts'
 import type {
+  CanvasApplyResult, CanvasDoc, CanvasExtract, CanvasNode, CanvasProposal,
   CommerceProduct,
   CommerceState,
   Asset,
@@ -11,6 +12,7 @@ import type {
   ExampleGame,
   GameQuality,
   Engine,
+  EnginePaths,
   FileNode,
   FileSnapshot,
   Project,
@@ -63,7 +65,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
       /* not JSON */
     }
     if (res.status === 404 && msg === 'Not Found') {
-      const feature = path.startsWith('/api/teams') ? '专家团' : path.startsWith('/api/extensions/') ? '扩展' : path.startsWith('/api/storage') ? '存储管理' : path.startsWith('/api/community/') ? '社区' : path.startsWith('/api/examples') ? '示例' : ''
+      const feature = path.startsWith('/api/teams') ? '专家团' : path.startsWith('/api/extensions/') ? '扩展' : path.startsWith('/api/storage') ? '存储管理' : path.startsWith('/api/community/') ? '社区' : path.startsWith('/api/examples') ? '示例' : /^\/api\/projects\/[^/]+\/canvas/.test(path) ? '画布' : ''
       if (feature) msg = `当前后端尚未加载${feature}接口。请从当前项目的 core 目录重新启动后端，再点击重试。`
     }
     throw new ApiError(res.status, msg)
@@ -138,6 +140,7 @@ export const api = {
   previewContext: (body: { project_id: string | null; prompt: string }) => request<RunContext>('POST', '/api/context/preview', body),
   roles: () => request<Role[]>('GET', '/api/roles'),
   engines: () => request<Engine[]>('GET', '/api/engines'),
+  enginePaths: () => request<EnginePaths>('GET', '/api/engines/paths'),
   providers: () => request<Providers>('GET', '/api/providers'),
 
   projects: () => request<Project[]>('GET', '/api/projects'),
@@ -199,6 +202,16 @@ export const api = {
   // Storage APIs
   getStorage: () => request<StorageInfo>('GET', '/api/storage'),
   cleanCache: () => request<{ cleaned_bytes: number; skipped_entries: number; failed_entries: number }>('POST', '/api/storage/clean'),
+
+  // Game rule canvas
+  canvas: (pid: string) => request<{ doc: CanvasDoc | null; revision: string | null }>('GET', `/api/projects/${enc(pid)}/canvas`),
+  saveCanvas: (pid: string, doc: CanvasDoc, expected_revision: string | null) =>
+    request<{ revision: string }>('PUT', `/api/projects/${enc(pid)}/canvas`, { doc, expected_revision }),
+  extractCanvas: (pid: string) => request<CanvasExtract>('POST', `/api/projects/${enc(pid)}/canvas/extract`),
+  applyCanvas: (pid: string, changes: { id: string; file: string; anchor: string; kind: 'number' | 'boolean'; value: number | boolean }[], label?: string) =>
+    request<CanvasApplyResult>('POST', `/api/projects/${enc(pid)}/canvas/apply`, { changes, label }),
+  assistCanvas: (pid: string, body: { instruction: string; nodes: CanvasNode[]; context: string }) =>
+    request<CanvasProposal>('POST', `/api/projects/${enc(pid)}/canvas/assist`, body),
 
   // Example games
   examples: () => request<ExampleGame[]>('GET', '/api/examples'),

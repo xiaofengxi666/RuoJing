@@ -7,7 +7,7 @@
 
 - **后端 core/**：Python 3.11+、FastAPI、Pydantic v2（`extra="forbid"` 严格校验）、httpx、uvicorn。无数据库，全部数据为 JSON + 文本文件。
 - **前端 web/**：React 19、Vite 6、TypeScript 5.9（`strict`）、全局纯 CSS（无 Tailwind / CSS Modules）、lucide-react、three.js（glb 预览）。
-- **桌面 desktop/**：Electron，NSIS 打包（Windows x64），生产环境加载后端伺服的 `web/dist`。
+- **桌面 desktop/**：Tauri 2（Rust）+ 系统 WebView2，NSIS 打包（Windows x64，内置 WebView2 引导程序），生产环境加载后端伺服的 `web/dist`。
 - **LLM**：仅 OpenAI 兼容流式客户端（`core/ruojing/llm.py`），默认 DashScope `qwen-plus`；视觉模型用于截图评审与建模质检。
 
 ## 架构
@@ -24,11 +24,11 @@
    - `security.py`：一次性配对码 → session token → 短期资源票据；`CreatorBoundary` ASGI 中间件（Host/Origin/Sec-Fetch-Site 白名单、CSP、nosniff）。
    - `payments/`：Vibe Pay 独立商店导出（支付宝网页收款、RSA2 验签、恢复码、退款撤权）。
 2. **React SPA**（`web/src/`）：无路由库——`App.tsx` 用 `View` 判别联合类型切换页面并持久化到 localStorage；状态只用 `useState` + Context。`api.ts` fetch + Bearer，`events.ts` WebSocket 指数退避重连。
-3. **Electron 壳**（`desktop/main.js`）：随机端口启动 uvicorn 子进程（优先用安装包内置的 embeddable Python 3.12，见 `desktop/scripts/prepare-python.mjs`），token 走 `RUOJING_AUTH_TOKEN` 环境变量；IPC 仅 3 个通道，`connection-policy.js` 校验调用方。
+3. **Tauri 壳**（`desktop/src-tauri/src/`）：`core.rs` 随机端口启动 uvicorn 子进程（优先用安装包内置的 embeddable Python 3.12，见 `desktop/scripts/prepare-python.mjs`），子进程放入 KILL_ON_JOB_CLOSE 的 Job Object，日志写 `%APPDATA%\若境\logs\core.log`；token 走 `RUOJING_AUTH_TOKEN` 环境变量，并由 `lib.rs` 的 `initialization_script` 在页面脚本前注入 `window.ruojing`（只给应用文档本身）。桌面命令仅 `open_path`（只开目录）与 `select_directory`，capability 在运行时按 core 的确切端口下发，命令内再用 `policy.rs` 校验调用方；外链与 `_blank` 交给系统浏览器。数据目录沿用 Electron 时代的 `%APPDATA%\若境`。
    - 内置 Python 的 `sys.path` 只由 `python312._pth` 决定（不含当前目录），core 通过 `uvicorn --app-dir` 加载；core 代码不要依赖 `python -c` 时当前目录在 `sys.path` 里。
    - 新增 core 运行时依赖：同时更新 `core/requirements.txt`，并运行 `node scripts/prepare-python.mjs --lock` 刷新 `desktop/python-constraints.txt`。
 
-**通信**：HTTP REST + WebSocket + Electron IPC；游戏预览走独立 `ThreadingHTTPServer` 的能力 URL，与创作 API 隔离。
+**通信**：HTTP REST + WebSocket + Tauri 命令；游戏预览走独立 `ThreadingHTTPServer` 的能力 URL，与创作 API 隔离。
 
 ## 目录结构
 
@@ -41,7 +41,7 @@ web/
 ├── src/               # App.tsx、api.ts、types.ts 等平铺 + components/、components/settings/
 ├── tests/             # node --test 回归测试（access、event-socket、feed、settings-transfer）
 └── dist/              # 构建产物（不提交，后端伺服此目录）
-desktop/               # Electron 壳（main.js、preload.js、connection-policy.js）
+desktop/               # Tauri 壳（src-tauri/、splash/、scripts/）
 docs/                  # 架构与验证文档（api.md、expert-runtime.md、evidence/）
 storage/               # 运行时数据（RUOJING_HOME，已 gitignore）
 .claude/               # 本文件
@@ -63,11 +63,11 @@ npm run build       # tsc -b 类型检查 + 生产构建（也是类型检查入
 npm test            # node --test tests/*.test.ts（需 Node 24+）
 
 # 桌面（desktop/）
-npm run dev        # 开发模式
+npm run dev        # 开发模式（界面连 Vite 5173，core 固定 8765）；npm start 用已构建的 web/dist
 npm run prepare:python   # 准备内置 Python 运行时（desktop/python-runtime，需联网）
-npm run dist       # 内置 Python + 构建前端 + 暂存 core + NSIS 打包 + 冒烟检查
+npm run dist       # 内置 Python + 构建前端 + 暂存并预编译 core + tauri build（NSIS）+ 冒烟检查（需 Rust 工具链）
 npm run check:core # 用内置 Python 启动 core 做冒烟检查
-node --test connection-policy.test.js   # IPC 策略测试
+npm test           # cargo test：来源策略（policy.rs）
 ```
 
 浏览器首次打开需输入后端终端打印的一次性配对码；桌面版自动连接。
@@ -96,7 +96,7 @@ node --test connection-policy.test.js   # IPC 策略测试
 - 所有 REST 资源需 Bearer token 或短期票据；预览能力 URL 1 小时有效且绑定项目与来源。
 - 游戏预览只读、独立 origin、CSP sandbox，console hook 用 postMessage 单向回传——不要让游戏能访问创作 API。
 - `preview.py` 的能力 URL 不得写入日志；MCP stdio 会启动用户配置的可执行程序，属有意的高权限设计。
-- 相关测试：`core/tests/test_creator_auth.py`、`test_preview_security.py`、`desktop/connection-policy.test.js`。
+- 相关测试：`core/tests/test_creator_auth.py`、`test_preview_security.py`、`desktop/src-tauri/src/policy.rs`（`npm test`）。
 
 ## 验证与文档约定
 

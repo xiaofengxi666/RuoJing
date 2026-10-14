@@ -1,9 +1,9 @@
 // 冒烟检查：用内置 Python 真正启动 core，确认 /api/health 和前端页面可访问。
 // 用法：
 //   node scripts/check-core.mjs                                        开发目录（python-runtime + ../core + ../web/dist）
-//   node scripts/check-core.mjs --packaged release/win-unpacked/resources  打包产物
+//   node scripts/check-core.mjs --packaged src-tauri/target/release    tauri build 产物（ruojing.exe 旁的资源目录）
 import { spawn } from 'node:child_process'
-import { existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs'
 import net from 'node:net'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -25,6 +25,13 @@ function fail(message) {
 for (const [label, file] of [['内置 Python', python], ['core', path.join(core, 'ruojing', 'app.py')], ['前端', path.join(web, 'index.html')]]) {
   if (!existsSync(file)) fail(`${label}不存在：${file}`)
 }
+if (resources) {
+  if (!existsSync(path.join(resources, 'ruojing.exe'))) fail(`桌面壳不存在：${path.join(resources, 'ruojing.exe')}`)
+  const nsis = path.join(resources, 'bundle', 'nsis')
+  for (const name of existsSync(nsis) ? readdirSync(nsis).filter((n) => n.endsWith('.exe')) : []) {
+    console.log(`安装包 ${name}：${(statSync(path.join(nsis, name)).size / 1024 / 1024).toFixed(1)} MB`)
+  }
+}
 
 const port = await new Promise((resolve, reject) => {
   const server = net.createServer().on('error', reject)
@@ -33,7 +40,7 @@ const port = await new Promise((resolve, reject) => {
 const home = mkdtempSync(path.join(tmpdir(), 'ruojing-check-'))
 const token = randomBytes(32).toString('base64url')
 const log = []
-// 与 main.js 相同的启动方式；清空 PATH 中的 Python 相关变量，确保不会借用构建机环境。
+// 与桌面壳（src-tauri/src/core.rs）相同的启动方式；清空 PATH 中的 Python 相关变量，确保不会借用构建机环境。
 const env = { ...process.env, RUOJING_HOME: home, RUOJING_AUTH_TOKEN: token, RUOJING_WEB_DIST: web,
   RUOJING_BASE_URL: `http://127.0.0.1:${port}`, PYTHONNOUSERSITE: '1', PYTHONUNBUFFERED: '1', PYTHONUTF8: '1' }
 delete env.PYTHONPATH

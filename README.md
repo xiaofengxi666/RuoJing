@@ -4,7 +4,7 @@
 
 ## 特性
 
-- **专家团队协作**：制作人规划、策划写 GDD、美术/建模师制作资产、程序员实现游戏、QA 测试验收，多任务并发执行
+- **专家团队协作**：制作人规划、策划写 GDD、美术/建模师制作资产、音效师制作声音反馈与音频模块、动作设计师调校手感、特效工程师制作视觉反馈、程序员实现游戏、QA 测试验收，多任务并发执行
 - **交付可靠性**：区分完成/未完成/失败，强制最终 QA 与实际检查记录，文件版本冲突保护；详见 [专家团执行与验收](docs/expert-runtime.md)
 - **按任务验收与修复回归**：制作前固定本次目标、检查方法与必须保留的行为，支持完整游戏、增量修改、资产和演出；分别记录真实运行、试玩、源码审查及人工未验证项。Web 修复后自动重跑本轮保存的试玩场景。详见 [按制作任务验收](docs/task-acceptance.md)。
 - **游戏体验官**：Web 专家团在最终 QA 前实际试玩桌面与手机游戏，保存输入、玩法断言和截图，再调用视觉模型检查布局与反馈。体验问题进入修复与重新试玩，缺少证据或代码更新后不能沿用旧结论；主观建议、未验证项单独展示。
@@ -22,7 +22,7 @@
 - **Skill 与长期记忆**：6 个内置游戏制作技能、可复制定制的制作模板、Markdown 导入/导出、角色与引擎筛选，以及支持 JSON/TXT 导入和去重的长期偏好
 - **首页 Skill 选择**：通过技能卡片、输入框 Skill 菜单或 `/关键词` 选择本次使用的技能；支持自定义技能、键盘选择和移除，保留已填写的创意。未指定时自动匹配，选定后仅使用该技能，并在任务中保存内容快照。
 - **本地知识库**：Markdown 阅读与导出、文档模板、项目/标签筛选、草稿/发布/归档、历史版本恢复与任务检索预览；任务保存所引用内容的版本快照
-- **开源架构**：FastAPI + React 19 + Electron，纯文本工程文件，方便 Agent 读写
+- **开源架构**：FastAPI + React 19 + Tauri 2，纯文本工程文件，方便 Agent 读写
 
 ## 环境准备
 
@@ -51,16 +51,12 @@ pip install -r requirements.txt
 cd ../web
 npm install
 
-# Electron（可选，桌面应用开发与打包时需要）
+# 桌面壳（可选，桌面应用开发与打包时需要）
 cd ../desktop
 npm install
 ```
 
-> **注意**：Electron 44 首次运行时会下载二进制文件。国内镜像加速：
-> ```bash
-> export ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/
-> node node_modules/electron/install.js
-> ```
+> **注意**：桌面壳基于 Tauri 2，需要 [Rust 工具链](https://rustup.rs/)（stable）。界面使用系统自带的 WebView2（Windows 11 已内置，Windows 10 由安装包自动安装）。国内拉取 crates 较慢时，可在 `~/.cargo/config.toml` 配置 [rsproxy](https://rsproxy.cn/) 镜像。
 
 ### 2. 配置 LLM
 
@@ -102,14 +98,15 @@ npm run dev
 
 浏览器打开 http://localhost:5173
 
-**方式 B：Electron 桌面应用**
+**方式 B：桌面应用**
 
 ```bash
 cd desktop
-npm run dev  # 自动启动后端并打开窗口
+npm run dev    # 自动启动后端（8765）并打开窗口，界面连接 Vite（需先在 web/ 运行 npm run dev）
+npm start      # 同上，但界面使用已构建的 web/dist
 ```
 
-> 如果你已经在终端 1 中启动了后端，设置 `RUOJING_CORE_URL=http://127.0.0.1:8765` 让 Electron 直接连接它。
+> 如果你已经在终端 1 中启动了后端，设置 `RUOJING_CORE_URL=http://127.0.0.1:8765` 让桌面壳直接连接它。core 日志写在 `%APPDATA%\若境\logs\core.log`。
 
 ## 使用示例
 
@@ -136,6 +133,12 @@ npm run dev  # 自动启动后端并打开窗口
 - 实时查看任务进度、专家对话和资产生成
 
 Web 专家团自动包含「游戏体验官」，已有自定义 Web 团队在新运行的快照中补齐。制作和打磨后，体验官使用真实键盘、鼠标与触屏操作，分别检查开始、控制、目标进展、结算与重开；工程师按只读观测规范提供真实状态。展开体验任务可查看问题、截图、完整操作记录、主观建议和未验证内容。严重问题修复后重新试玩，最后由 QA 做工程验收。
+
+「音效师」适用于所有引擎，可单独调用，也可加入自定义专家团。新建团队默认选中音效师，三套内置团队模板均包含该角色；已有自定义团队可在编辑中添加。制作人按需求安排音效任务，音效师交付独立音频模块与 `AUDIO.md`，工程师接入玩法事件、音量和静音控制。Web 优先使用本地 WebAudio 合成，无需额外音频服务；听感与混音仍需实际试听确认。
+
+「动作设计师」与「特效工程师」同样适用于所有引擎，可在专家广场查看，并通过内置模板「动作打击工坊」或自定义专家团加入。动作设计师交付手感参数、输入容错、动作帧数据与动画状态机（`MOTION.md`，Web 为 `src/motion.js`）；特效工程师交付粒子、闪白、拖尾、震屏等特效模块（`VFX.md`，Web 为 `src/vfx.js`）。两者都由工程师接入玩法事件；手感与观感无法由工具证明，保留为人工确认项。
+
+界面与交互不设单独专家：策划在 GDD 中写「界面与交互规格」（安全区、触控热区尺寸、首屏引导、文字对比度、暂停与结算按钮），工程师按规格实现，体验官对照规格检查。界面问题按归属派发：规格缺失或不合理交给策划，实现不符合规格交给工程师，UI 素材问题交给原画师；同一轮修复中工程师任务排在策划修订之后，只有规格问题时也会自动安排工程师落实。负责人不在自定义团队中时改派给对应引擎工程师。
 
 实际试玩需要已安装的 Edge/Chrome/Chromium，可在「设置 → 引擎」配置浏览器路径；截图评审使用「设置 → 大语言模型」的视觉模型，须支持图像输入且可由同一服务地址调用，相关 Token 计入运行用量。单次试玩最多 40 步、60 秒操作时间，每个任务最多 12 次；每次从空存储开始。当前覆盖 Web 基础玩法与视觉，不替代真人对长期趣味性、音频和操作手感的评价。详情见 [游戏体验官](docs/playtester.md)。
 
@@ -257,9 +260,10 @@ Web 专家团自动包含「游戏体验官」，已有自定义 Web 团队在�
 │   │   ├── feed.ts
 │   │   └── components/
 │   └── dist/               # 构建产物（后端会伺服这个目录）
-└── desktop/                # Electron 壳
-    ├── main.js
-    └── preload.js
+└── desktop/                # Tauri 2 桌面壳
+    ├── src-tauri/          # Rust：启动 core、窗口、桌面命令、NSIS 配置
+    ├── splash/             # 启动画面
+    └── scripts/            # 内置 Python、暂存 core、冒烟检查
 ```
 
 ## 测试
@@ -282,18 +286,18 @@ npm run build             # TypeScript 检查与生产构建
 
 ```bash
 cd desktop
-npm run dist      # 准备内置 Python → 构建前端 → 暂存 core → 打包 NSIS → 冒烟检查
-npm run dist:dir  # 同上，只生成未压缩的 release/win-unpacked，便于快速验证
+npm run dist      # 准备内置 Python → 构建前端 → 暂存并预编译 core → tauri build（NSIS）→ 冒烟检查
+npm test          # 桌面壳的来源策略单元测试（cargo test）
 ```
 
 安装包自带 Python 运行时，**用户电脑无需安装 Python**：
 
-- `npm run prepare:python` 下载官方 Windows embeddable Python 3.12.8（SHA-256 锁定在 `scripts/prepare-python.mjs`），按 `python-constraints.txt` 锁定的版本安装 `core/requirements.txt` 的依赖，产物在 `desktop/python-runtime/`（约 58 MB），打包为 `resources/python`。构建机需要任意带 pip 的 Python，或用 `RUOJING_BUILD_PYTHON` 指定。升级依赖时运行 `node scripts/prepare-python.mjs --lock`，重新生成锁定文件。
-- `npm run stage:core` 只把 `ruojing/`、`benchmarks/`、`requirements.txt`、`pyproject.toml` 复制到 `desktop/.stage/core`，避免把测试临时目录、浏览器验收配置等开发数据打进安装包。
+- `npm run prepare:python` 下载官方 Windows embeddable Python 3.12.8（SHA-256 锁定在 `scripts/prepare-python.mjs`），按 `python-constraints.txt` 锁定的版本安装 `core/requirements.txt` 的依赖，产物在 `desktop/python-runtime/`（约 58 MB），打包为安装目录下的 `python/`。构建机需要任意带 pip 的 Python，或用 `RUOJING_BUILD_PYTHON` 指定。升级依赖时运行 `node scripts/prepare-python.mjs --lock`，重新生成锁定文件。
+- `npm run stage:core` 只把 `ruojing/`、`benchmarks/`、`requirements.txt`、`pyproject.toml` 复制到 `desktop/.stage/core`，避免把测试临时目录、浏览器验收配置等开发数据打进安装包；并用内置 Python 预编译字节码，加快首次启动。
 - 打包完成后，`scripts/check-core.mjs --packaged` 会用安装包里的 Python 实际启动 core，检查健康接口、前端页面、鉴权与示例接口。也可以单独运行 `npm run check:core` 检查开发目录。
 - 桌面端按以下顺序选择 Python：环境变量 `RUOJING_PYTHON` → 内置运行时 → 系统 Python。开发时运行一次 `npm run prepare:python`，`npm run dev` 也会使用内置运行时。
 
-生成的安装包在 `desktop/release/`（`若境 Setup <版本>.exe`，约 125 MB）。国内网络可设置 `ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/` 和 `ELECTRON_BUILDER_BINARIES_MIRROR=https://npmmirror.com/mirrors/electron-builder-binaries/`。
+生成的安装包在 `desktop/src-tauri/target/release/bundle/nsis/`（`若境_<版本>_x64-setup.exe`，约 20 MB；界面使用系统 WebView2，缺失时安装程序会自动静默安装）。首次打包时，tauri 会从 GitHub 下载 NSIS 工具（带哈希校验），国内网络可为该命令设置 `HTTPS_PROXY`。数据目录为 `%APPDATA%\若境`；从旧版 Electron 安装包升级时，会自动卸载旧程序并保留数据。
 
 ## 许可
 

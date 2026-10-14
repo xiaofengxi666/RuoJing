@@ -4,6 +4,7 @@ import json
 from dataclasses import asdict, dataclass, field
 from typing import Literal
 
+from ..library import catalog_for
 from ..llm import ChatModel, LLMError, ToolCall
 from .roles import Role
 from .tools import ToolContext, ToolOutput, ToolRegistry
@@ -45,6 +46,8 @@ class Agent:
         if "team_notes" in ctx.state:
             self.allowed_tools.extend(name for name in ("read_notes", "post_note")
                                       if name in registry.names() and name not in self.allowed_tools)
+        if "use_skill" in registry.names() and "use_skill" not in self.allowed_tools and catalog_for(ctx.state, role.id):
+            self.allowed_tools.append("use_skill")
         settings = ctx.state.get("runtime_settings") or ctx.services.settings.section("agent")
         self.context = ContextWindow(int(settings.get("context_budget", 160_000)))
         self.max_parallel_tools = int(settings.get("max_parallel_tools", 4))

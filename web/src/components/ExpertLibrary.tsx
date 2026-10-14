@@ -9,9 +9,10 @@ import TeamEditorDialog, { blankTeam as blank } from './TeamEditorDialog'
 import { Failure, Loading } from './settings/controls'
 
 const templates: (TeamFields & { tag: string })[] = [
-  { ...blank(), tag: '轻量原型', name: '网页游戏小队', description: '从玩法验证到实际试玩与可玩原型。', members: ['producer', 'designer', 'web_engineer', 'playtester', 'qa'].map(role => ({ role, instructions: '' })), instructions: '先明确核心循环，完成实现后由体验官实际试玩桌面与手机版本，修复问题后再交 QA 验收。' },
-  { ...blank('godot'), tag: '2D 制作', name: '像素冒险工作室', description: '为 Godot 2D 游戏组合策划、美术、程序与验收。', members: ['producer', 'designer', 'artist', 'godot_engineer', 'qa'].map(role => ({ role, instructions: '' })), instructions: '统一像素网格与视觉风格。先完成角色移动和关卡循环，再补齐美术、音效与异常场景。' },
-  { ...blank('godot'), tag: '3D 探索', name: '三维世界创作组', description: '让关卡设计、建模和工程实现顺畅衔接。', members: ['producer', 'designer', 'modeler', 'godot_engineer', 'qa'].map(role => ({ role, instructions: '' })), instructions: '先用灰盒验证比例、角色控制和镜头，再替换模型资产。每次导入后检查比例、碰撞与运行表现。' },
+  { ...blank(), tag: '轻量原型', name: '网页游戏小队', description: '从玩法、音效制作到实际试玩与可玩原型。', members: ['producer', 'designer', 'sound_designer', 'web_engineer', 'playtester', 'qa'].map(role => ({ role, instructions: '' })), instructions: '先明确核心循环，由音效师制作音频模块、工程师接入玩法反馈与静音控制。完成后由体验官实际试玩桌面与手机版本，修复问题后再交 QA 验收。' },
+  { ...blank('godot'), tag: '2D 制作', name: '像素冒险工作室', description: '为 Godot 2D 游戏组合策划、美术、音效、程序与验收。', members: ['producer', 'designer', 'artist', 'sound_designer', 'godot_engineer', 'qa'].map(role => ({ role, instructions: '' })), instructions: '统一像素网格与视觉风格。音效师负责声音反馈和混音约定，工程师接入玩法。先完成角色移动和关卡循环，再补齐美术、音效与异常场景。' },
+  { ...blank('godot'), tag: '3D 探索', name: '三维世界创作组', description: '让关卡设计、建模、音效和工程实现顺畅衔接。', members: ['producer', 'designer', 'modeler', 'sound_designer', 'godot_engineer', 'qa'].map(role => ({ role, instructions: '' })), instructions: '先用灰盒验证比例、角色控制和镜头，再替换模型资产。音效师制作环境与交互声音，工程师接入。每次导入后检查比例、碰撞、音频生命周期与运行表现。' },
+  { ...blank(), tag: '动作手感', name: '动作打击工坊', description: '为横版动作与平台跳跃打磨手感、特效与打击反馈。', members: ['producer', 'designer', 'artist', 'motion_designer', 'vfx_engineer', 'sound_designer', 'web_engineer', 'playtester', 'qa'].map(role => ({ role, instructions: '' })), instructions: '策划在 GDD 写清界面与交互规格和动作清单。动作设计师交付手感参数与帧数据，特效工程师和音效师按命中时机制作反馈，工程师统一接入。体验官对照规格检查手机热区、安全区与首屏引导，手感留给人工确认。' },
 ]
 
 type Editor = { form: TeamFields; item?: TeamProfile }

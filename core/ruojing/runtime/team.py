@@ -22,7 +22,8 @@ from .rollout import JournalError, RecoveryRequired, RunLease, SessionJournal, m
 from .scheduler import check_graph, execute
 from .tools import ToolContext, ToolRegistry, registry
 
-ENGINE_ROLES = {"godot_engineer", "web_engineer", "engine_engineer", "qa", "playtester"}
+ENGINE_ROLES = {"godot_engineer", "web_engineer", "engine_engineer", "sound_designer", "vfx_engineer", "motion_designer",
+                "qa", "playtester"}
 RESULT_LIMIT = 3000
 PROGRESS_LIMIT = 400  # 非直接上游的已完成任务只给摘要
 NOTES_IN_BRIEF = 20
@@ -31,24 +32,34 @@ NOTES_IN_BRIEF = 20
 def default_plan(project: dict, prompt: str) -> dict:
     engineer = engineer_for(project["engine"])
     if project["engine"] == "web":
-        return {"summary": "网页游戏：玩法与视觉设计 → 完整实现 → 按所选质量打磨与验收", "tasks": [
+        return {"summary": "网页游戏：玩法与视觉设计 → 音效制作 → 完整实现 → 按所选质量打磨与验收", "tasks": [
             {"id": "design", "role": "designer", "title": "玩法与视觉设计", "depends_on": [],
              "instructions": f"根据需求与本次质量标准编写 GDD.md，包含核心循环、操作、胜负、视觉规范、难度与验收清单：{prompt}",
              "required_artifacts": ["GDD.md"]},
-            {"id": "build", "role": engineer, "title": "实现完整网页游戏", "depends_on": ["design"],
+            {"id": "audio", "role": "sound_designer", "title": "音效设计与制作", "depends_on": ["design"],
+             "instructions": "先读 GDD 和现有音频模块，在 src/audio.js 中制作与玩法匹配的 WebAudio 合成音效，"
+                             "在 AUDIO.md 说明事件接口、音量/静音、用户交互解锁、失败降级与暂停/重开处理。"
+                             "只负责音频模块，交由工程师接入玩法；用户要求静音时保留无声接口并说明。",
+             "required_artifacts": ["src/audio.js", "AUDIO.md"]},
+            {"id": "build", "role": engineer, "title": "实现完整网页游戏", "depends_on": ["design", "audio"],
              "instructions": "先读 GDD 和现有代码，实现需求中的玩法。复用已导入资产，缺少资源时用程序化美术；"
-                             "无需依赖未配置的图像或建模服务。完成键盘/触控、开始/结算/重开、暂停与适配，自测并修复。",
+                             "无需依赖未配置的图像或建模服务。按 AUDIO.md 接入音效模块与静音控制。"
+                             "完成键盘/触控、开始/结算/重开、暂停与适配，自测并修复。",
              "required_artifacts": ["index.html", "src/main.js", "style.css"]},
             {"id": "qa", "role": "qa", "title": "质量与可玩性验收", "depends_on": ["build"],
              "instructions": "对照本次质量标准、用户需求与 GDD 检查工程，执行校验和运行，读取错误并提交 report_qa。"}]}
     art = "modeler" if project["dimension"] == "3d" else "artist"
-    return {"summary": "默认流程：策划 → 美术与程序 → 测试", "tasks": [
+    return {"summary": "默认流程：策划 → 美术与音效 → 程序接入 → 测试", "tasks": [
         {"id": "design", "role": "designer", "title": "游戏设计文档", "depends_on": [],
          "instructions": f"根据需求编写 GDD.md：{prompt}", "required_artifacts": ["GDD.md"]},
         {"id": "art", "role": art, "title": "美术资产", "depends_on": ["design"],
          "instructions": "按 GDD 资产清单制作资产并导入工程。"},
-        {"id": "build", "role": engineer, "title": "实现游戏", "depends_on": ["design", "art"],
-         "instructions": "按 GDD 实现完整可玩的游戏，并通过引擎校验。"},
+        {"id": "audio", "role": "sound_designer", "title": "音效设计与制作", "depends_on": ["design"],
+         "instructions": "按 GDD 和当前引擎制作独立音频模块，复用真实本地音频资产或引擎支持的程序化合成。"
+                         "在 AUDIO.md 记录实际产出、事件接口、音量/静音、暂停与重开处理，交给工程师接入；"
+                         "用户要求静音时说明无声方案。", "required_artifacts": ["AUDIO.md"]},
+        {"id": "build", "role": engineer, "title": "实现游戏", "depends_on": ["design", "art", "audio"],
+         "instructions": "按 GDD 实现完整可玩的游戏，按 AUDIO.md 接入音效与静音控制，并通过引擎校验。"},
         {"id": "qa", "role": "qa", "title": "测试验收", "depends_on": ["build"],
          "instructions": "运行并对照 GDD 测试，提交测试结论。"}]}
 
@@ -242,6 +253,8 @@ class Team:
             for journal in journals:
                 for event in journal.events:
                     merge_notes(run.setdefault("notes", []), event["data"].get("state", {}).get("team_notes", []))
+                    if loads := event["data"].get("state", {}).get("skill_loads"):
+                        merge_notes(run.setdefault("skill_loads", []), loads)
             if pending:
                 run["error"] = "中断时有工具执行结果未确认，请核对后继续。"
                 self._set_status(run, "interrupted")
@@ -926,7 +939,19 @@ class Team:
                             "测试发现以下问题，请逐一修复并自测：\n" + "\n".join(
                                 f"- [{i['severity']}] {i['detail']}" for i in found))
                  for owner, found in by_owner.items()]
-        recheck = self._task(self._unique_id(run["tasks"] + fixes, f"qa{round_no}"), "qa", f"第 {round_no} 轮回归测试",
+        # 策划修订的是 GDD 中的规格（如界面与交互规格），其他修复按修订后的规格实现；
+        # 只有规格问题时也要让工程师落实修订，否则回归测试仍看到旧界面。
+        spec = [fix["id"] for fix in fixes if fix["role"] == "designer"]
+        engineer = engineer_for(project["engine"])
+        if spec and engineer not in by_owner:
+            fixes.append(self._task(self._unique_id(run["tasks"] + fixes, f"fix{round_no}_{engineer}"), engineer,
+                                    f"第 {round_no} 轮修复（落实修订后的 GDD）",
+                                    "策划正在按以下问题修订 GDD，请读取修订后的 GDD.md 并在工程中落实相应规格，自测后提交：\n"
+                                    + "\n".join(f"- [{i['severity']}] {i['detail']}" for i in by_owner["designer"])))
+        for fix in fixes:
+            if fix["role"] != "designer":
+                fix["depends_on"] = spec
+        recheck =self._task(self._unique_id(run["tasks"] + fixes, f"qa{round_no}"), "qa", f"第 {round_no} 轮回归测试",
                              "回归测试：确认上一轮问题已修复，并检查是否引入新问题。上一轮问题：\n"
                              + "\n".join(f"- {i['detail']}" for i in issues), [f["id"] for f in fixes])
         run["final_qa_id"] = recheck["id"]
@@ -1063,6 +1088,11 @@ class Team:
             ctx.state["production"] = production
         if profile := run.get("context", {}).get("team"):
             ctx.state["allowed_roles"] = [member["role"] for member in profile["members"]]
+        if catalog := run.get("context", {}).get("skill_catalog"):
+            ctx.state["skill_catalog"] = catalog
+            ctx.state["skills"] = run["context"].get("skills", [])  # 已整段注入的部分，与按需加载共用预算
+            # 与团队笔记一样共享列表：并行专家的加载记录都写入同一运行。
+            ctx.state["skill_loads"] = run.setdefault("skill_loads", [])
         if task_id is not None:
             # 共享同一个列表对象：并行任务写入的笔记彼此立即可见。
             ctx.state["team_notes"] = run.setdefault("notes", [])

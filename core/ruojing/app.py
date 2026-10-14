@@ -25,6 +25,7 @@ from .commerce_api import router as commerce_router
 from .history_api import router as history_router
 from .examples_api import router as examples_router
 from .community_api import router as community_router
+from .canvas_api import router as canvas_router
 from .providers import image as image_providers
 from .providers import model3d as model3d_providers
 from .runtime.team import Team
@@ -58,6 +59,7 @@ app.include_router(commerce_router)
 app.include_router(history_router)
 app.include_router(examples_router)
 app.include_router(community_router)
+app.include_router(canvas_router)
 app.add_middleware(CreatorBoundary)
 
 
@@ -160,6 +162,16 @@ async def roles(request: Request):
 @app.get("/api/engines")
 async def engines(request: Request):
     return [engine.public() for engine in services(request).engines.values()]
+
+
+@app.get("/api/engines/paths")
+def engine_paths(request: Request):
+    svc = services(request)
+    paths = {f"{engine_id if engine_id != 'cocos' else 'cocos_creator'}_path": svc.engines[engine_id].executable()
+             for engine_id in ("godot", "cocos", "unity", "unreal")}
+    paths.update(blender_path=svc.blender.executable(), browser_path=svc.engines["web"].browser(),
+                 node_path=svc.engines["web"].node())
+    return {key: str(Path(value).resolve()) if value else None for key, value in paths.items()}
 
 
 @app.get("/api/providers")

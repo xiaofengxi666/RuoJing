@@ -1,0 +1,69 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "examples",
+      "runtimeExecutable": "python",
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "8790",
+        "--bind",
+        "127.0.0.1",
+        "--directory",
+        "core/ruojing/examples"
+      ],
+      "port": 8790
+    },
+    {
+      "name": "core-ui-check",
+      "runtimeExecutable": "python",
+      "runtimeArgs": [
+        "-c",
+        "import os, sys, tempfile; os.environ['RUOJING_HOME'] = tempfile.mkdtemp(prefix='ruojing-ui-'); sys.path.insert(0, 'core'); import uvicorn; uvicorn.run('ruojing.app:app', host='127.0.0.1', port=8791)"
+      ],
+      "port": 8791
+    },
+    {
+      "name": "canvas-core",
+      "runtimeExecutable": "python",
+      "runtimeArgs": [
+        "-c",
+        "import os, sys, tempfile; os.environ['RUOJING_HOME'] = tempfile.mkdtemp(prefix='ruojing-canvas-'); os.environ['RUOJING_CREATOR_ORIGINS'] = 'http://127.0.0.1:5181,http://localhost:5181'; sys.path.insert(0, 'core'); import uvicorn; uvicorn.run('ruojing.app:app', host='127.0.0.1', port=8792)"
+      ],
+      "port": 8792
+    },
+    {
+      "name": "canvas-web",
+      "runtimeExecutable": "python",
+      "runtimeArgs": [
+        "-c",
+        "import os, subprocess; os.environ['RUOJING_CORE_URL'] = 'http://127.0.0.1:8792'; subprocess.run('npx vite --port 5181 --host 127.0.0.1', shell=True, cwd='web')"
+      ],
+      "port": 5181
+    },
+    {
+      "name": "plan-review-fixture",
+      "runtimeExecutable": "python",
+      "runtimeArgs": [
+        "-c",
+        "import os, subprocess, sys, tempfile; out = os.path.join(tempfile.mkdtemp(prefix='ruojing-plan-'), 'data'); sys.exit(subprocess.call([sys.executable, '-B', 'scripts/serve_plan_review_acceptance.py', '--output', out], cwd='core'))"
+      ],
+      "port": 18879
+    },
+    {
+      "name": "splash",
+      "runtimeExecutable": "python",
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "8793",
+        "--bind",
+        "127.0.0.1",
+        "--directory",
+        "desktop/splash"
+      ],
+      "port": 8793
+    }
+  ]
+}

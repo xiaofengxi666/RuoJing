@@ -26,6 +26,10 @@ def test_library_crud_version_conflicts_and_restart(tmp_path, monkeypatch):
         assert http.delete(f"/api/skills/{item['id']}?version=1").status_code == 409
         assert http.put('/api/skills/web-game', json={**body, 'expected_version': 1}).status_code == 404
         assert http.post('/api/skills', json={**body, 'roles': ['unknown']}).status_code == 422
+        assert http.post('/api/skills', json={**body, 'activation': 'sometimes'}).status_code == 422
+        too_long = http.post('/api/skills', json={**body, 'instructions': '规' * 6000, 'activation': 'always'})
+        assert too_long.status_code == 422 and '常驻 Skill 超出上限' in too_long.json()['detail']
+        assert {s['activation'] for s in http.get('/api/skills').json()} == {'always', 'on_demand'}
         assert http.patch('/api/skills/missing', json={'enabled': False}).status_code == 404
     restarted = Library(tmp_path)
     assert not next(item for item in restarted.skills() if item['id'] == 'web-game')['enabled']
@@ -82,12 +86,20 @@ def test_preferences_and_memories_persist_without_resetting_active_lanes(tmp_pat
 
 
 def test_run_freezes_context_and_passes_it_to_the_actual_model(services):
-    svc = services(lambda messages, tools: reply('已完成'))
+    loaded = {}
+    def script(messages, tools):
+        # 自动模式：正文不在提示词里，专家按目录用 use_skill 加载。
+        if not tool_results(messages):
+            return reply('', call('use_skill', skill_id=loaded['id']))
+        return reply('已完成')
+    svc = services(script)
     project = svc.storage.create_project('测试游戏', 'web', '2d')
     other = svc.storage.create_project('另一项目', 'web', '2d')
     svc.settings.update({'memory': {'items': [{'id': 'one', 'text': '始终提供中文操作说明', 'enabled': True},
                                               {'id': 'two', 'text': '不应引用这条暂停记忆', 'enabled': False}]}})
-    skill = svc.library.save('skills', SkillInput(name='碰撞规范', description='检查碰撞', instructions='输出碰撞调试结果', roles=['web_engineer'], engines=['web']))
+    skill_body = dict(name='碰撞规范', description='检查碰撞', instructions='输出碰撞调试结果', roles=['web_engineer'], engines=['web'])
+    skill = svc.library.save('skills', SkillInput(**skill_body))
+    loaded['id'] = skill['id']
     knowledge = svc.library.save('knowledge', KnowledgeInput(title='像素规范', content='角色采用 32 像素网格', source='已核验文档', status='published', project_id=project['id']))
     svc.library.save('knowledge', KnowledgeInput(title='其他项目机密', content='不适用内容', source='另一文档', status='published', project_id=other['id']))
     svc.library.save('knowledge', KnowledgeInput(title='草稿规范', content='未完成'))
@@ -96,30 +108,40 @@ def test_run_freezes_context_and_passes_it_to_the_actual_model(services):
         team = Team(svc)
         run = team.start(project['id'], '制作像素游戏', 'expert', 'web_engineer')
         svc.settings.update({'memory': {'enabled': False}})
+        svc.library.save('skills', SkillInput(**{**skill_body, 'instructions': '运行中修改的正文'}, expected_version=1), skill['id'])
         svc.library.toggle_skill(skill['id'], False)
         svc.library.save('knowledge', KnowledgeInput(title='像素规范', content='新的规范', status='archived', expected_version=1), knowledge['id'])
         await team.active[run['id']]
         next_snapshot = svc.library.snapshot(project, '制作像素游戏', svc.settings)
         assert not next_snapshot['memories'] and not next_snapshot['knowledge']
-        assert skill['id'] not in {item['id'] for item in next_snapshot['skills']}
+        assert skill['id'] not in {item['id'] for item in next_snapshot['skill_catalog']}
         return run
     run = asyncio.run(main())
     assert run['status'] == 'completed'
-    text = svc.model.requests[0]['messages'][0]['content']
-    assert '始终提供中文操作说明' in text and '输出碰撞调试结果' in text and '角色采用 32 像素网格' in text
+    first = svc.model.requests[0]
+    text = first['messages'][0]['content']
+    assert '始终提供中文操作说明' in text and '角色采用 32 像素网格' in text
+    assert f"- {skill['id']}：碰撞规范 — 检查碰撞" in text and '输出碰撞调试结果' not in text
+    assert 'use_skill' in first['tools']
     assert '不应引用' not in text and '其他项目机密' not in text and '草稿规范' not in text and '归档规范' not in text
+    # 运行开始后的修改与停用都不影响本次加载到的版本。
+    output = tool_results(svc.model.requests[1]['messages'])[0]
+    assert '输出碰撞调试结果' in output and '运行中修改的正文' not in output
+    assert [(item['skill_id'], item['version'], item['role']) for item in run['skill_loads']] == [(skill['id'], 1, 'web_engineer')]
     assert run['context']['knowledge'][0]['version'] == 1
-    assert svc.storage.find_run(run['id'])['context'] == run['context']
-    assert '输出碰撞调试结果' not in context_prompt(run['context'], 'artist')
+    saved = svc.storage.find_run(run['id'])
+    assert saved['context'] == run['context'] and saved['skill_loads'] == run['skill_loads']
+    assert skill['id'] not in context_prompt(run['context'], 'artist')
 
 
-@pytest.mark.parametrize('selection, expected', [
-    ({}, {'game-design', 'web-game', 'game-art', 'game-modeling', 'game-qa'}),
-    ({'skill_ids': None}, {'game-design', 'web-game', 'game-art', 'game-modeling', 'game-qa'}),
-    ({'skill_ids': []}, set()),
-    ({'skill_ids': ['web-game', 'web-game']}, {'web-game'}),
+@pytest.mark.parametrize('selection, expected, catalog', [
+    # 自动模式：内置 Skill 照旧整段注入，用户与插件 Skill 进目录（此处没有）；显式选择不提供目录。
+    ({}, {'game-design', 'web-game', 'game-art', 'game-modeling', 'game-qa'}, set()),
+    ({'skill_ids': None}, {'game-design', 'web-game', 'game-art', 'game-modeling', 'game-qa'}, set()),
+    ({'skill_ids': []}, set(), None),
+    ({'skill_ids': ['web-game', 'web-game']}, {'web-game'}, None),
 ])
-def test_run_skill_selection_api_preserves_automatic_and_explicit_modes(tmp_path, monkeypatch, selection, expected):
+def test_run_skill_selection_api_preserves_automatic_and_explicit_modes(tmp_path, monkeypatch, selection, expected, catalog):
     with client(tmp_path, monkeypatch) as http:
         http.app.state.services.model = FakeModel(lambda messages, tools: reply('已完成'))
         project = http.post('/api/projects', json={'name': '选择 Skill', 'engine': 'web', 'dimension': '2d'}).json()
@@ -130,7 +152,125 @@ def test_run_skill_selection_api_preserves_automatic_and_explicit_modes(tmp_path
         run = result.json()
         assert {item['id'] for item in run['context']['skills']} == expected
         assert len(run['context']['skills']) == len(expected)
+        if catalog is None:
+            assert 'skill_catalog' not in run['context']
+        else:
+            assert {item['id'] for item in run['context']['skill_catalog']} == catalog
         assert run['skill_ids'] == (None if selection.get('skill_ids') is None else list(dict.fromkeys(selection['skill_ids'])))
+
+
+def test_use_skill_only_loads_frozen_applicable_entries_within_budget(services):
+    from ruojing.library import SKILL_BUDGET, PluginInput, pinned_chars
+    from ruojing.runtime.tools import ToolContext, registry
+    svc = services(lambda messages, tools: reply('已完成'))
+    project = svc.storage.create_project('按需加载', 'web', '2d')
+    big = [svc.library.save('skills', SkillInput(name=f'长规范 {index}', description='长指令', instructions='规' * 7000,
+                                                 roles=['web_engineer'])) for index in range(4)]
+    art = svc.library.save('skills', SkillInput(name='美术专用', description='只给原画师', instructions='ART_ONLY', roles=['artist']))
+    rule = svc.library.save('skills', SkillInput(name='项目规则', description='常驻', instructions='ALWAYS_RULE', activation='always'))
+    # 插件清单即使声明常驻，也固定按需加载。
+    plugin = svc.library.install_plugin(PluginInput(name='插件包', description='第三方方法', skills=[
+        SkillInput(name='插件规范', description='插件提供', instructions='PLUGIN_RULE', activation='always')]))
+    assert next(item for item in svc.library.skills() if item['id'] == f"{plugin['id']}-0")['activation'] == 'on_demand'
+    snapshot = svc.library.snapshot(project, '制作网页', svc.settings)
+    # 常驻（内置与标记常驻的自定义）整段注入，按需的只进目录。
+    assert {item['id'] for item in snapshot['skills']} == {'game-design', 'web-game', 'game-art', 'game-modeling', 'game-qa', rule['id']}
+    assert {item['id'] for item in snapshot['skill_catalog']} == {*(item['id'] for item in big), art['id'], f"{plugin['id']}-0"}
+    late = svc.library.save('skills', SkillInput(name='运行后新增', description='不在目录', instructions='LATE'))
+    ctx = ToolContext(svc, project['id'], run_id=None, task_id='build', role='web_engineer', session_id='task:build')
+    ctx.state.update(skills=snapshot['skills'], skill_catalog=snapshot['skill_catalog'], skill_loads=[])
+    pinned = pinned_chars(snapshot, 'web_engineer')
+    assert pinned > 0
+
+    async def use(skill_id):
+        return await registry.call(ctx, 'use_skill', json.dumps({'skill_id': skill_id}), ['use_skill'])
+
+    async def main():
+        for item_id in ('godot-game', art['id'], late['id'], 'missing'):
+            ok, output = await use(item_id)
+            assert not ok and '不在本次任务的目录中' in output.text
+        for item_id in ('web-game', rule['id']):
+            ok, output = await use(item_id)
+            assert ok and '无需加载' in output.text
+        results = [await use(item['id']) for item in big]
+        assert [ok for ok, _ in results] == [True, True, True, False]
+        assert '接近上限' in results[3][1].text and f'剩余 {SKILL_BUDGET - pinned - 3 * 7000} 字' in results[3][1].text
+        assert 'PLUGIN_RULE' in (await use(f"{plugin['id']}-0"))[1].text
+        # 重复加载不重复计费、不重复记录。
+        assert (await use(big[0]['id']))[0]
+    asyncio.run(main())
+    assert [item['skill_id'] for item in ctx.state['skill_loads']] == [*(item['id'] for item in big[:3]), f"{plugin['id']}-0"]
+
+
+def test_skill_activation_defaults_legacy_data_and_always_budget(tmp_path):
+    from ruojing.library import ALWAYS_BUDGET
+    library = Library(tmp_path)
+    body = dict(name='常驻规则', description='每次生效', instructions='规' * (ALWAYS_BUDGET - 300), roles=['qa'], activation='always')
+    assert library.save('skills', SkillInput(name='默认', description='未指定', instructions='按需'))['activation'] == 'on_demand'
+    first = library.save('skills', SkillInput(**body))
+    # qa 已有内置常驻正文；再加一条会超出，保存被拒绝且不落盘。
+    with pytest.raises(ValueError, match='常驻 Skill 超出上限'):
+        library.save('skills', SkillInput(**{**body, 'name': '第二条'}))
+    assert len(Library(tmp_path).entries('skills')) == 2
+    # 改为按需即可保存；不适用的引擎、专家与停用的条目不计入。
+    second = library.save('skills', SkillInput(**{**body, 'name': '第二条', 'activation': 'on_demand'}))
+    library.save('skills', SkillInput(**{**body, 'name': '只给原画', 'roles': ['artist']}))
+    library.save('skills', SkillInput(**{**body, 'name': 'Godot 工程', 'roles': ['godot_engineer'], 'engines': ['godot']}))
+    with pytest.raises(ValueError, match='常驻 Skill 超出上限'):
+        library.save('skills', SkillInput(**{**body, 'activation': 'always', 'expected_version': 1}), second['id'])
+    library.toggle_skill(first['id'], False)
+    library.save('skills', SkillInput(**{**body, 'name': '第二条', 'expected_version': 1}), second['id'])
+    # 重新启用会超出上限：拒绝，且停用状态保持不变。
+    with pytest.raises(ValueError, match='常驻 Skill 超出上限'):
+        library.toggle_skill(first['id'], True)
+    assert not next(item for item in Library(tmp_path).skills() if item['id'] == first['id'])['enabled']
+    assert library.toggle_skill(second['id'], False)['enabled'] is False
+    # 旧版数据没有 activation 字段时按需加载。
+    data = json.loads((tmp_path / 'library.json').read_text('utf-8'))
+    for item in data['skills']:
+        item.pop('activation')
+    (tmp_path / 'library.json').write_text(json.dumps(data, ensure_ascii=False), 'utf-8')
+    assert {item['activation'] for item in Library(tmp_path).skills() if not item['builtin']} == {'on_demand'}
+    assert {item['activation'] for item in Library(tmp_path).skills() if item['builtin']} == {'always'}
+
+
+def test_skill_loads_survive_restart_without_reloading(services):
+    def script(messages, tools):
+        return reply('已完成') if tool_results(messages) else reply('', call('use_skill', skill_id=custom['id']))
+
+    svc = services(script)
+    pid = svc.storage.create_project('重启后保留加载记录', 'web', '2d')['id']
+    custom = svc.library.save('skills', SkillInput(name='存档规范', description='检查存档', instructions='SAVE_RULE'))
+
+    async def scenario():
+        ready = asyncio.Event()
+        original = svc.model.chat
+
+        async def wait_after_load(messages, *args, **kwargs):
+            if tool_results(messages):
+                ready.set()
+                await asyncio.Event().wait()
+            return await original(messages, *args, **kwargs)
+
+        svc.model.chat = wait_after_load
+        team = Team(svc)
+        run = team.start(pid, '制作网页游戏', 'expert', 'web_engineer')
+        await asyncio.wait_for(ready.wait(), 2)
+        await team.shutdown()
+        assert run['status'] == 'interrupted'
+        new_svc = services(script)
+        restarted = Team(new_svc)
+        await restarted.restore()
+        await asyncio.gather(*list(restarted.active.values()))
+        result = restarted.get(run['id'])
+        assert result['status'] == 'completed', result['error']
+        # 已完成的 use_skill 从日志回放，不再请求模型重新加载，记录也不重复。
+        assert len(new_svc.model.requests) == 1
+        assert 'SAVE_RULE' in tool_results(new_svc.model.requests[0]['messages'])[0]
+        assert [item['skill_id'] for item in result['skill_loads']] == [custom['id']]
+        assert new_svc.storage.find_run(run['id'])['skill_loads'] == result['skill_loads']
+
+    asyncio.run(scenario())
 
 
 @pytest.mark.parametrize('skill_ids, disabled, expected_status, detail', [

@@ -290,7 +290,7 @@ export default function TeamPanel({ project, subscribe, onOpenTab, draft, onDraf
                   <p>{item.text}</p>
                 </div>)}
               </div>}
-              <RunContextDetails context={run.context}/>
+              <RunContextDetails context={run.context} loads={run.skill_loads}/>
               {run.plan_summary && (
                 <div className="run-block">
                   <span className="section-eyebrow">制作人规划</span>

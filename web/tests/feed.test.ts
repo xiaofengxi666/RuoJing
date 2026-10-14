@@ -115,3 +115,15 @@ test('cancelled tasks close pending streams and tool indicators without affectin
   assert.ok(feed.every(item => item.kind !== 'tool' || item.done))
   assert.ok(feed.every(item => item.kind !== 'text' || !item.streaming))
 })
+
+test('on-demand skill loads show in the feed and are recorded once per session', () => {
+  const load = { skill_id: 'web-game', name: '网页小游戏', version: 1, role: 'web_engineer', task_id: 'build', session_id: 'task:build', ts: '2026-10-10T10:00:00Z' }
+  const feed = reduceFeed([], event('skill.loaded', 'build', load), () => '')
+  assert.ok(feed[0].kind === 'status' && feed[0].text === '加载技能：网页小游戏 · v1')
+  const run = { tasks: [] } as unknown as Run
+  const once = reduceRun(run, event('skill.loaded', 'build', load))
+  const twice = reduceRun(once, event('skill.loaded', 'build', load))
+  assert.deepEqual(twice.skill_loads, [load])
+  const other = reduceRun(twice, event('skill.loaded', 'qa', { ...load, role: 'qa', task_id: 'qa', session_id: 'task:qa' }))
+  assert.equal(other.skill_loads?.length, 2)
+})

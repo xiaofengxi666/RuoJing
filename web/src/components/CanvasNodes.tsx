@@ -1,0 +1,170 @@
+import { useEffect, useState } from 'react'
+import type { ReactNode } from 'react'
+import { ChevronDown, ChevronRight, Flag, Gamepad2, Link2, Map as MapIcon, Plus, ScrollText, Settings2, SlidersHorizontal, StickyNote, Trash2, Users, X } from 'lucide-react'
+import type { LucideIcon } from 'lucide-react'
+import { NODE_SPECS, hasPorts, hasItems, newItem } from '../canvas'
+import type { CanvasItem, CanvasNode, CanvasNodeData, CanvasNodeType } from '../types'
+
+export const NODE_ICONS: Record<CanvasNodeType, LucideIcon> = {
+  game: Gamepad2, params: SlidersHorizontal, entity: Users, level: MapIcon, rule: ScrollText, note: StickyNote,
+}
+export const NODE_GROUPS: { label: string; types: CanvasNodeType[] }[] = [
+  { label: '数值', types: ['params', 'entity', 'level'] },
+  { label: '玩法', types: ['rule', 'game'] },
+  { label: '其他', types: ['note'] },
+]
+
+/** 文本承载的数字输入：输入到一半的 "-"、"0." 保持可编辑，直到能解析为止。 */
+export function NumberInput({ value, onChange, step = 1, min, max, label }: { value: number; onChange: (v: number) => void; step?: number; min?: number | null; max?: number | null; label: string }) {
+  const [text, setText] = useState(String(value))
+  const [focused, setFocused] = useState(false)
+  useEffect(() => { if (!focused) setText(String(value)) }, [value, focused])
+  const clamp = (v: number) => Math.min(max ?? Infinity, Math.max(min ?? -Infinity, v))
+  return (
+    <input className="cv-num" inputMode="decimal" aria-label={label} value={text} onFocus={() => setFocused(true)}
+      onBlur={() => { setFocused(false); setText(String(value)) }}
+      onChange={e => { setText(e.target.value); const v = Number(e.target.value); if (e.target.value.trim() !== '' && Number.isFinite(v)) onChange(clamp(v)) }}
+      onKeyDown={e => {
+        if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return
+        e.preventDefault()
+        const next = clamp(Math.round((value + (e.key === 'ArrowUp' ? 1 : -1) * step * (e.shiftKey ? 10 : 1)) * 1e6) / 1e6)
+        setText(String(next)); onChange(next)
+      }} />
+  )
+}
+
+const optional = (text: string) => text.trim() === '' || !Number.isFinite(Number(text)) ? null : Number(text)
+
+function ItemRow({ item, before, set, remove }: { item: CanvasItem; before?: CanvasItem; set: (patch: Partial<CanvasItem>) => void; remove: () => void }) {
+  const [open, setOpen] = useState(false)
+  const dirty = !before || before.value !== item.value
+  const ranged = item.kind === 'number' && item.min != null && item.max != null && item.max > item.min
+  return (
+    <div className={'cv-item' + (dirty ? ' dirty' : '')}>
+      <div className="cv-item-row">
+        <i className="cv-item-mark" title={!before ? '新数值，尚未进入游戏' : dirty ? `已修改（原值 ${String(before.value)}），待同步` : '与游戏一致'} />
+        <input className="cv-item-label" aria-label="数值名称" value={item.label} maxLength={60} onChange={e => set({ label: e.target.value })} />
+        {item.kind === 'number' ? (
+          <NumberInput label={item.label} value={item.value as number} step={item.step ?? 1} min={item.min} max={item.max} onChange={value => set({ value })} />
+        ) : item.kind === 'boolean' ? (
+          <button type="button" role="switch" aria-checked={item.value === true} aria-label={item.label} className={'cv-switch' + (item.value ? ' on' : '')}
+            onClick={() => set({ value: !item.value })}><i /></button>
+        ) : (
+          <input className="cv-text" aria-label={item.label} value={String(item.value)} maxLength={500} onChange={e => set({ value: e.target.value })} />
+        )}
+        {item.unit && <em className="cv-unit">{item.unit}</em>}
+        {item.binding
+          ? <span className="cv-bound" title={`直接写入 ${item.binding.file}：${item.binding.anchor}`}><Link2 size={12} /></span>
+          : <span className="cv-bound none" title="未关联源码，同步时交给专家修改" />}
+        <button type="button" className="cv-item-btn" aria-label="数值设置" aria-expanded={open} onClick={() => setOpen(!open)}><Settings2 size={12} /></button>
+      </div>
+      {ranged && <input type="range" className="cv-range" aria-label={`${item.label}滑块`} min={item.min!} max={item.max!} step={item.step ?? (item.max! - item.min!) / 100}
+        value={item.value as number} onChange={e => set({ value: Number(e.target.value) })} />}
+      {open && (
+        <div className="cv-item-more">
+          <label>类型<select value={item.kind} disabled={!!item.binding} onChange={e => {
+            const kind = e.target.value as CanvasItem['kind']
+            set({ kind, value: kind === 'number' ? Number(item.value) || 0 : kind === 'boolean' ? !!item.value : String(item.value) })
+          }}><option value="number">数字</option><option value="boolean">开关</option><option value="text">文字</option></select></label>
+          <label>单位<input value={item.unit ?? ''} maxLength={12} onChange={e => set({ unit: e.target.value })} /></label>
+          {item.kind === 'number' && <>
+            <label>最小<input inputMode="decimal" defaultValue={item.min ?? ''} onBlur={e => set({ min: optional(e.target.value) })} /></label>
+            <label>最大<input inputMode="decimal" defaultValue={item.max ?? ''} onBlur={e => set({ max: optional(e.target.value) })} /></label>
+            <label>步长<input inputMode="decimal" defaultValue={item.step ?? ''} onBlur={e => { const v = optional(e.target.value); set({ step: v && v > 0 ? v : null }) }} /></label>
+          </>}
+          <label className="wide">说明<input value={item.hint ?? ''} maxLength={200} placeholder="给 AI 的提示，例如：越大越难" onChange={e => set({ hint: e.target.value })} /></label>
+          {item.binding && <p className="cv-hint">源码位置：{item.binding.file} · <code>{item.binding.anchor}</code>
+            <button type="button" onClick={() => set({ binding: null })}>解除关联</button></p>}
+          <button type="button" className="cv-item-remove" onClick={remove}><Trash2 size={12} />删除这一项</button>
+        </div>
+      )}
+    </div>
+  )
+}
+
+function Items({ items, before, set }: { items: CanvasItem[]; before?: CanvasItem[]; set: (items: CanvasItem[]) => void }) {
+  const old = new Map((before ?? []).map(i => [i.id, i]))
+  return (
+    <div className="cv-items">
+      {items.map(item => <ItemRow key={item.id} item={item} before={old.get(item.id)}
+        set={patch => set(items.map(i => i.id === item.id ? { ...i, ...patch } : i))} remove={() => set(items.filter(i => i.id !== item.id))} />)}
+      {!items.length && <p className="cv-hint">还没有数值。点击下方添加，或用「从游戏读取」自动整理。</p>}
+      {items.length < 60 && <button type="button" className="cv-add-item" onClick={() => set([...items, newItem()])}><Plus size={13} />添加数值</button>}
+    </div>
+  )
+}
+
+function Field({ label, children }: { label: string; children: ReactNode }) {
+  return <label className="cv-field"><span>{label}</span>{children}</label>
+}
+
+type Props = {
+  node: CanvasNode
+  selected: boolean
+  dirty: number
+  inputLinked: boolean
+  outputLinked: boolean
+  connecting: boolean
+  proposed: boolean
+  set: (data: Partial<CanvasNodeData[CanvasNodeType]>, key?: string) => void
+  rename: (name: string) => void
+  remove: () => void
+  toggle: () => void
+  measure: (el: HTMLElement | null) => void
+}
+
+export function NodeCard({ node, selected, dirty, inputLinked, outputLinked, connecting, proposed, set, rename, remove, toggle, measure }: Props) {
+  const spec = NODE_SPECS[node.type]
+  const Icon = NODE_ICONS[node.type]
+  const [editing, setEditing] = useState(false)
+  const status = node.type === 'note' ? null : !node.synced ? { cls: 'new', text: '新增' } : dirty ? { cls: 'dirty', text: `${dirty} 处待同步` } : null
+  const body = (() => {
+    if (node.collapsed) return <p className="cv-collapsed">{hasItems(node) ? `${node.data.items.length} 个数值` : '已折叠'}</p>
+    switch (node.type) {
+      case 'game': return <>
+        <Field label="核心玩法"><textarea rows={3} maxLength={2000} value={node.data.summary} placeholder="例如：左右移动飞船，躲避越来越密的流星" onChange={e => set({ summary: e.target.value }, 'summary')} /></Field>
+        <Field label="胜负条件"><textarea rows={2} maxLength={1000} value={node.data.goal} placeholder="例如：被流星击中即失败，坚持越久分数越高" onChange={e => set({ goal: e.target.value }, 'goal')} /></Field>
+      </>
+      case 'rule': return <>
+        <Field label="当"><textarea rows={2} maxLength={600} value={node.data.when} placeholder="触发条件，例如：玩家连续躲过 10 颗流星" onChange={e => set({ when: e.target.value }, 'when')} /></Field>
+        <Field label="则"><textarea rows={3} maxLength={1200} value={node.data.then} placeholder="结果，例如：进入 5 秒双倍得分" onChange={e => set({ then: e.target.value }, 'then')} /></Field>
+        <label className="cv-check"><input type="checkbox" checked={node.data.enabled} onChange={e => set({ enabled: e.target.checked })} />启用这条规则</label>
+      </>
+      case 'note': return <textarea className="cv-note-text" rows={4} maxLength={3000} value={node.data.text} placeholder="写点什么…" onChange={e => set({ text: e.target.value }, 'text')} />
+      case 'params': return <Items items={node.data.items} before={node.synced?.items} set={items => set({ items }, 'items')} />
+      default: return <>
+        <Field label="说明"><textarea rows={2} maxLength={1500} value={node.data.description} onChange={e => set({ description: e.target.value }, 'description')} /></Field>
+        <Items items={node.data.items} before={node.synced?.items} set={items => set({ items }, 'items')} />
+      </>
+    }
+  })()
+  return (
+    <div ref={measure} className={`cv-node cv-${node.type}${selected ? ' selected' : ''}${proposed ? ' proposed' : ''}`} data-node={node.id}
+      style={{ left: node.x, top: node.y, width: spec.width }}>
+      <div className="cv-node-head" data-node-drag={node.id} onDoubleClick={() => setEditing(true)}>
+        <button type="button" className="cv-node-toggle" aria-label={node.collapsed ? '展开' : '折叠'} onPointerDown={e => e.stopPropagation()} onClick={toggle}>
+          {node.collapsed ? <ChevronRight size={14} /> : <ChevronDown size={14} />}
+        </button>
+        <span className="cv-node-icon"><Icon size={14} /></span>
+        {editing
+          ? <input className="cv-rename" autoFocus defaultValue={node.name} maxLength={40} onPointerDown={e => e.stopPropagation()}
+              onBlur={e => { rename(e.target.value.trim() || node.name); setEditing(false) }}
+              onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') setEditing(false) }} />
+          : <strong title="双击重命名">{node.name}</strong>}
+        {status && <small className={`cv-status ${status.cls}`}>{status.text}</small>}
+        {!status && node.type !== 'note' && <small className="cv-type">{spec.label}</small>}
+        <button type="button" className="cv-node-close" aria-label={`删除${node.name}`} onPointerDown={e => e.stopPropagation()} onClick={remove}><X size={13} /></button>
+      </div>
+      {hasPorts(node.type) && (
+        <div className="cv-ports">
+          {spec.input && <span className={'cv-port-in' + (connecting ? ' can-drop' : '')} data-port-in={node.id}>
+            <i className={'cv-dot' + (inputLinked ? ' filled' : '')} />{node.type === 'game' ? '组成' : '基于'}</span>}
+          {spec.output && <span className="cv-port-out" data-port-out={node.id}>{node.type === 'rule' ? '影响' : '用于'}
+            <i className={'cv-dot' + (outputLinked ? ' filled' : '')} /></span>}
+        </div>
+      )}
+      <div className="cv-node-body">{body}</div>
+      {node.type === 'game' && !node.collapsed && <p className="cv-node-foot"><Flag size={12} />所有连入的节点共同组成这个游戏</p>}
+    </div>
+  )
+}

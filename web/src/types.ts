@@ -67,23 +67,30 @@ export type Settings = {
   memory: { enabled: boolean; items: MemoryItem[] }
 }
 
+export type EnginePathKey = Exclude<keyof Settings['engines'], 'godot_source' | 'cocos_source'>
+export type EnginePaths = Record<EnginePathKey, string | null>
+
 type DeepPartial<T> = T extends readonly unknown[] ? T : T extends object ? { [K in keyof T]?: DeepPartial<T[K]> } : T
 export type SettingsPatch = DeepPartial<Settings>
 export type MemoryItem = { id: string; text: string; enabled: boolean }
-export type SkillFields = { name: string; description: string; instructions: string; roles: string[]; engines: string[]; enabled: boolean }
+// always：每次任务整段注入；on_demand：列入目录，由专家按需加载。内置固定常驻，插件固定按需。
+export type SkillActivation = 'always' | 'on_demand'
+export type SkillFields = { name: string; description: string; instructions: string; roles: string[]; engines: string[]; enabled: boolean; activation: SkillActivation }
 export type Skill = SkillFields & { id: string; builtin: boolean; version: number; updated_at?: string; plugin_id?: string; plugin_name?: string }
 export type TeamFields = { name: string; description: string; engine: EngineId; instructions: string; members: { role: string; instructions: string }[]; skill_ids: string[]; enabled: boolean }
 export type TeamProfile = TeamFields & { id: string; version: number; updated_at: string }
 export type MCPFields = { name: string; description: string; enabled: boolean; transport: 'http' | 'stdio'; url: string; command: string; args: string[]; env: Record<string, string>; headers: Record<string, string>; roles: string[] }
 export type MCPServer = MCPFields & { id: string; version: number; updated_at: string }
 export type MCPDiscovery = { tools: { name: string; description?: string; inputSchema?: Record<string, unknown> }[]; truncated: boolean; protocol: string }
-export type PluginManifest = { name: string; description: string; version: string; skills: SkillFields[] }
+export type PluginManifest = { name: string; description: string; version: string; skills: Omit<SkillFields, 'activation'>[] }
 export type Plugin = Omit<PluginManifest, 'version'> & { id: string; version: number; manifest_version: string; enabled: boolean }
 export type KnowledgeStatus = 'draft' | 'published' | 'archived'
 export type KnowledgeFields = { title: string; content: string; source: string; tags: string[]; project_id: string | null; status: KnowledgeStatus }
 export type KnowledgeVersion = KnowledgeFields & { id: string; version: number; created_at: string; updated_at: string }
 export type Knowledge = KnowledgeVersion & { history: KnowledgeVersion[] }
-export type RunContext = { captured_at: string; skills: Skill[]; memories: MemoryItem[]; project_memories?: ProjectMemory[]; knowledge: (KnowledgeVersion & { truncated?: boolean })[]; omitted_knowledge: number; omitted_skills: number; team?: TeamProfile }
+// skills 为预先选定、整段注入的 Skill；skill_catalog 为自动模式下冻结、由专家按需加载的目录。
+export type RunContext = { captured_at: string; skills: Skill[]; skill_catalog?: Skill[]; memories: MemoryItem[]; project_memories?: ProjectMemory[]; knowledge: (KnowledgeVersion & { truncated?: boolean })[]; omitted_knowledge: number; omitted_skills: number; team?: TeamProfile }
+export type SkillLoad = { skill_id: string; name: string; version: number; role: string; task_id: string | null; session_id: string; ts: string }
 
 export type ProjectMemory = { id: string; project_id: string; kind: 'decision' | 'rejected' | 'failure' | 'correction'; text: string; enabled: boolean; created_at: string; run_id: string; task_id: string | null; source: string; run_status: string; version_id: string | null }
 
@@ -260,6 +267,7 @@ export type Run = {
   context?: RunContext
   final_qa_id?: string
   notes?: TeamNote[]
+  skill_loads?: SkillLoad[]
   replans?: { round: number; summary: string; replaced: string[]; tasks: string[] }[]
 }
 
@@ -351,3 +359,58 @@ declare global {
 }
 export type CommerceProduct = { id: string; title: string; description: string; price_cents: number; support: string }
 export type CommerceState = { product: CommerceProduct | null; default_title: string; issues: string[]; trial: boolean }
+
+// Game rule canvas (core/ruojing/canvas_api.py): one game as a workflow of rule / value nodes
+export type CanvasNodeType = 'game' | 'params' | 'entity' | 'level' | 'rule' | 'note'
+export type CanvasItemKind = 'number' | 'boolean' | 'text'
+/** Where a value lives in the game source: `anchor` is a unique snippet whose last literal is the value. */
+export type CanvasBinding = { file: string; anchor: string }
+export type CanvasItem = {
+  id: string
+  key: string
+  label: string
+  kind: CanvasItemKind
+  value: number | boolean | string
+  unit?: string
+  min?: number | null
+  max?: number | null
+  step?: number | null
+  binding?: CanvasBinding | null
+  hint?: string
+}
+export type CanvasNodeData = {
+  game: { summary: string; goal: string }
+  params: { items: CanvasItem[] }
+  entity: { description: string; items: CanvasItem[] }
+  level: { description: string; items: CanvasItem[] }
+  rule: { when: string; then: string; enabled: boolean }
+  note: { text: string }
+}
+type CanvasNodeOf<T extends CanvasNodeType> = {
+  id: string
+  type: T
+  name: string
+  x: number
+  y: number
+  collapsed?: boolean
+  data: CanvasNodeData[T]
+  /** Data as of the last sync with the game; null/absent = a new node the game does not have yet. */
+  synced?: CanvasNodeData[T] | null
+}
+export type CanvasNode = { [T in CanvasNodeType]: CanvasNodeOf<T> }[CanvasNodeType]
+export type CanvasEdge = { id: string; from: string; to: string }
+export type CanvasViewport = { x: number; y: number; zoom: number }
+export type CanvasRemoved = { type: CanvasNodeType; name: string; summary: string }
+export type CanvasDoc = {
+  version: 1
+  nodes: CanvasNode[]
+  edges: CanvasEdge[]
+  viewport?: CanvasViewport | null
+  /** Synced nodes the user deleted; the next sync asks the expert to remove them from the game. */
+  removed: CanvasRemoved[]
+}
+/** A node proposed by the model, before it gets an id and a position. */
+export type CanvasDraftNode = { type: CanvasNodeType; name: string; data: CanvasNodeData[CanvasNodeType] }
+export type CanvasExtract = { nodes: CanvasDraftNode[]; edges: [number, number][]; source: 'ai' | 'scan'; warning: string }
+export type CanvasApplyResult = { results: { id: string; ok: boolean; anchor?: string; error?: string }[]; files: string[]; version_id: string | null }
+export type CanvasProposal = { summary: string; changes: { id: string; name: string; data: CanvasNodeData[CanvasNodeType] }[]; new_nodes: CanvasDraftNode[] }

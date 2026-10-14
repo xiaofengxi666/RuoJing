@@ -1,5 +1,5 @@
 // 准备安装包内置的 Python 运行时：官方 Windows embeddable Python + core 依赖。
-// 产物在 desktop/python-runtime/，由 electron-builder 作为 resources/python 打包。
+// 产物在 desktop/python-runtime/，由 tauri build 作为资源 python/ 打包。
 // 用法：node scripts/prepare-python.mjs [--lock]
 //   --lock  按 core/requirements.txt 重新解析依赖并写回 python-constraints.txt（升级依赖时用）
 import { spawnSync } from 'node:child_process'

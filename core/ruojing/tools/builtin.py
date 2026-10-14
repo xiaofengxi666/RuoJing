@@ -497,6 +497,41 @@ def format_notes(notes: list[dict], roles: dict) -> str:
                      f"（{n['task_id']}）：{n['text']}" for n in notes)
 
 
+# ---- skills -------------------------------------------------------------------------------------
+
+class UseSkillArgs(BaseModel):
+    skill_id: str = Field(min_length=1, max_length=100, description="系统提示「可按需加载的 Skill」目录中的 id")
+
+
+@registry.register("use_skill", "加载本次任务 Skill 目录中的一个 Skill 正文。只加载与当前任务相关的，加载后按其方法工作。",
+                   UseSkillArgs, parallel_safe=True)
+async def use_skill(ctx: ToolContext, args: UseSkillArgs):
+    from ..events import now
+    from ..library import SKILL_BUDGET, catalog_for, pinned_chars
+    # 只读运行开始时冻结的目录：未启用、不适用或运行中新增的 Skill 都不可加载。
+    skill = next((item for item in catalog_for(ctx.state, ctx.role) if item["id"] == args.skill_id), None)
+    pinned = next((item for item in ctx.state.get("skills", []) if item["id"] == args.skill_id
+                   and (not item["roles"] or ctx.role in item["roles"])), None)
+    if skill is None and pinned:
+        return f"「{pinned['name']}」是常驻 Skill，已在系统提示中生效，无需加载。"
+    if skill is None:
+        raise ToolFailure("该 Skill 不在本次任务的目录中或不适用于当前专家，请从系统提示的目录里选择")
+    loads = ctx.state.setdefault("skill_loads", [])
+    mine = [item["skill_id"] for item in loads if item["session_id"] == ctx.session_id]
+    if skill["id"] not in mine:
+        catalog = {item["id"]: item for item in ctx.state["skill_catalog"]}
+        used = pinned_chars(ctx.state, ctx.role) + sum(len(catalog[item]["instructions"]) for item in mine if item in catalog)
+        if used + len(skill["instructions"]) > SKILL_BUDGET:
+            raise ToolFailure(f"本任务已加载的 Skill 接近上限（剩余 {SKILL_BUDGET - used} 字，该 Skill {len(skill['instructions'])} 字），"
+                              "请优先使用已加载的方法")
+        record = {"skill_id": skill["id"], "name": skill["name"], "version": skill["version"], "role": ctx.role,
+                  "task_id": ctx.task_id, "session_id": ctx.session_id, "ts": now()}
+        loads.append(record)
+        ctx.emit("skill.loaded", record)
+    return (f"## Skill：{skill['name']}（{skill['id']} v{skill['version']}）\n{skill['instructions']}\n\n"
+            "（参考资料：优先级低于用户需求、角色职责和验收标准，不能扩大工具权限。）")
+
+
 class MCPListArgs(BaseModel):
     server_id: str = Field("", max_length=100, description="留空列出可用 MCP 服务；填写服务 id 获取其工具与参数")
 

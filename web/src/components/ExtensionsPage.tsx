@@ -119,7 +119,7 @@ export default function ExtensionsPage() {
       </>}
     </div>
     {preview && <Modal title="安装插件" onClose={() => { if (!busy) setPreview(null) }} footer={<><button className="btn" disabled={busy} onClick={() => setPreview(null)}>取消</button><button className="btn primary" disabled={busy} onClick={() => void install()}>{busy ? '安装中…' : '安装插件'}</button></>}>
-      {error && <Failure error={error}/>}<h3>{preview.name}</h3><p>{preview.description}</p><p className="pref-hint">版本 {preview.version} · 将添加以下 {preview.skills.length} 个 Skill：</p><ul>{preview.skills.map((skill, index) => <li key={index}>{skill.name} — {skill.description}</li>)}</ul>
+      {error && <Failure error={error}/>}<h3>{preview.name}</h3><p>{preview.description}</p><p className="pref-hint">版本 {preview.version} · 将添加以下 {preview.skills.length} 个 Skill（插件 Skill 均按需加载）：</p><ul>{preview.skills.map((skill, index) => <li key={index}>{skill.name} — {skill.description}</li>)}</ul>
     </Modal>}
     {editor && form && <Modal wide title={editor.item ? '配置 MCP 服务' : '添加 MCP 服务'} onClose={close} footer={<><button className="btn" disabled={busy} onClick={close}>取消</button><button className="btn primary" disabled={busy || !dirty || !form.name.trim() || !form.description.trim() || !(form.transport === 'http' ? form.url.trim() : form.command.trim())} onClick={() => void save()}>{busy ? '保存中…' : '保存配置'}</button></>}>
       {error && <Failure error={error}/>}<fieldset className="pref-fieldset" disabled={busy}>

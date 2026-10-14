@@ -1,6 +1,6 @@
 # 若境 Core API 约定
 
-Core 是一个本地 FastAPI 服务（默认 `http://127.0.0.1:8765`），前端（Electron 渲染进程 / 浏览器）通过 REST + WebSocket 与其通信。所有 JSON 字段均为 snake_case，时间为 ISO-8601 字符串。
+Core 是一个本地 FastAPI 服务（默认 `http://127.0.0.1:8765`），前端（桌面壳 WebView2 / 浏览器）通过 REST + WebSocket 与其通信。所有 JSON 字段均为 snake_case，时间为 ISO-8601 字符串。
 
 ## 本机鉴权
 
@@ -26,6 +26,7 @@ Core 是一个本地 FastAPI 服务（默认 `http://127.0.0.1:8765`），前端
 | POST | `/api/settings/model/test` | 用当前表单 `{base_url, api_key, model}` 测试流式连接；返回 `{ok, latency_ms, model}`，不保存配置 |
 | GET | `/api/roles` | 专家列表 `Role[]` |
 | GET | `/api/engines` | 引擎列表 `Engine[]` |
+| GET | `/api/engines/paths` | 返回 Godot、Blender、Cocos Creator、Unity、Unreal、浏览器与 Node.js 的实际可执行文件绝对路径；键对应 `settings.engines` 的 `*_path`，未检测到为 `null`，不修改配置 |
 | GET | `/api/providers` | `{image: ProviderInfo[], model3d: ProviderInfo[]}` |
 
 ```ts
@@ -82,7 +83,7 @@ type Settings = {
 
 ```ts
 type SkillFields = { name: string; description: string; instructions: string;
-  roles: string[]; engines: string[]; enabled: boolean };
+  roles: string[]; engines: string[]; enabled: boolean; activation?: "always"|"on_demand" };
 type Skill = SkillFields & { id: string; builtin: boolean; version: number; updated_at?: string };
 type KnowledgeFields = { title: string; content: string; source: string; tags: string[];
   project_id: string|null; status: "draft"|"published"|"archived" };
@@ -90,11 +91,11 @@ type KnowledgeVersion = KnowledgeFields & { id: string; version: number; created
 type Knowledge = KnowledgeVersion & { history: KnowledgeVersion[] };
 ```
 
-每类自定义内容最多 100 条。Skill 指令最多 8000 字，`roles` / `engines` 为空时适用全部；知识正文最多 16000 字，标签最多 12 个。发布知识须填写来源；`project_id: null` 适用于全部项目，指定 ID 必须对应现有项目。编辑与删除的版本不匹配返回 409，未知内容返回 404。
+每类自定义内容最多 100 条。Skill 指令最多 8000 字，`roles` / `engines` 为空时适用全部；`activation` 默认 `on_demand`，列表中内置 Skill 固定为 `always`、插件 Skill 固定为 `on_demand`。保存或启用常驻 Skill 后，若某位专家在某引擎下的常驻正文合计超过 6000 字，返回 422 并拒绝修改；知识正文最多 16000 字，标签最多 12 个。发布知识须填写来源；`project_id: null` 适用于全部项目，指定 ID 必须对应现有项目。编辑与删除的版本不匹配返回 409，未知内容返回 404。
 
 检索预览使用已保存配置：未指定项目时采用默认创作引擎，仅检索全局文档；指定项目时也包含该项目已发布的文档。全局文档须与需求关键词相关，项目文档作为项目规范参与排序。预览结果包含 Skill、记忆、知识正文和节选标记；选择特定 Skill 的实际任务会进一步限制技能范围。恢复历史版本也验证原项目是否仍存在，已删除的项目范围须通过编辑重新选择，恢复不会改写旧任务快照。
 
-运行新增 `context: {captured_at, skills, memories, knowledge, omitted_knowledge, omitted_skills}`：启动时按引擎和启用状态选取 Skill，按关键词匹配标题、标签和正文对已发布且适用的知识排序，最多引用 6 条、每条前 6000 字。每个专家的 Skill 指令预算为 24000 字。上下文随运行持久化，并传入制作人与专家提示词；不改变现有工具权限。后续知识或设置修改不影响已有快照。`knowledge` 快照不携带修订历史，节选条目标记 `truncated: true`。
+运行新增 `context: {captured_at, skills, skill_catalog?, memories, knowledge, omitted_knowledge, omitted_skills}`：显式选择或专家团绑定的 Skill 放入 `skills` 整段注入；未选择时 `skills` 为已启用且适用于引擎的常驻 Skill，按需 Skill 冻结进 `skill_catalog`（最多 60 条，`omitted_skills` 为舍弃数），专家通过 `use_skill` 工具按需加载，加载记录见运行的 `skill_loads` 与 `skill.loaded` 事件（详见 expert-runtime.md）。按关键词匹配标题、标签和正文对已发布且适用的知识排序，最多引用 6 条、每条前 6000 字。每个专家会话的 Skill 指令预算为 24000 字。上下文随运行持久化，并传入制作人与专家提示词；不改变现有工具权限。后续知识或设置修改不影响已有快照。`knowledge` 快照不携带修订历史，节选条目标记 `truncated: true`。
 
 ## 专家团与扩展
 
@@ -127,6 +128,22 @@ type Knowledge = KnowledgeVersion & { history: KnowledgeVersion[] };
 统计返回 `total_bytes` / `available_bytes`（数据目录所在磁盘的总容量 / 可用空间）、`used_bytes`（若境目录内文件大小之和）、`project_bytes`（项目文件与运行记录，不含 assets）、`asset_bytes`（各项目 assets 目录）、`cache_bytes`（应用 cache 目录）、`other_bytes`（设置、能力库等）；四项分类互不重叠且合计等于 `used_bytes`。按文件逻辑大小统计，不包含目录元数据。`usage_by_project: [{project_id, name, bytes}]` 包含每个项目的资源，按占用降序排列；元数据损坏或缺失时仍统计文件夹，以项目 ID 显示名称。`data_path` 为实际数据目录，`skipped_entries` 为跳过的链接或不可访问项数；统计期间文件可能变化。
 
 清理不跟随符号链接或 Windows junction，不处理项目文件、生成资源、运行记录、设置、引擎缓存或其他位置的临时文件；不存在缓存目录时返回 0，不删除空目录。清理失败的文件保留并计入 `failed_entries`，未访问的项计入 `skipped_entries`，`cleaned_bytes` 只计入成功删除文件的逻辑大小。有专家任务运行时返回 409；磁盘信息不可读时统计接口返回 503。
+
+## 规则画布
+
+菜单「画布」把一个游戏表示为节点工作流：`game`（玩法与胜负条件，终点）、`params`（数值表）、`entity`（角色 / 道具）、`level`（关卡）、`rule`（当…则…）与 `note`（便签，不同步）。数值项可带 `binding: {file, anchor}`，`anchor` 是源码中唯一出现的一段原文，其最后一个数字 / 布尔字面量就是该值。
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/api/projects/{pid}/canvas` | `{doc, revision}`；未建过画布时 `doc` 为 null。文档存于项目目录 `canvas.json`，不属于游戏工程、不随游戏导出 |
+| PUT | `/api/projects/{pid}/canvas` | `{doc, expected_revision}` 比较交换保存；版本不符返回 409，避免两个窗口互相覆盖 |
+| POST | `/api/projects/{pid}/canvas/extract` | 模型读主游戏源码（跳过 `trial/`）生成节点 `{nodes, edges: [[from, to]], source, warning}`；每个 binding 都在源码中重新校验，值以源码为准。模型不可用或输出无效时退回扫描顶层大写常量（`source: "scan"`） |
+| POST | `/api/projects/{pid}/canvas/apply` | `{changes: [{id, file, anchor, kind, value}], label}` 按锚点改写字面量，不经过模型；每个文件一次比较交换写入，锚点不唯一或找不到的项逐项返回错误。有写入时发布 `file.updated` 并记录 `kind: "canvas"` 的版本 |
+| POST | `/api/projects/{pid}/canvas/assist` | `{instruction, nodes, context}` 让模型只修改选中的节点，返回 `{summary, changes, new_nodes}` 供用户确认；数值项的 binding 只保留原节点已有的，模型不能把数值指向其他源码 |
+
+前端「同步到游戏」先用 `/apply` 写入带锚点的数值，再把规则、描述、新增 / 删除节点与未关联源码的数值整理成任务说明，通过 `POST /api/projects/{pid}/runs` 交给与项目引擎对应的工程师（`mode: expert`，`web_engineer` / `godot_engineer` / `engine_engineer`）或专家团。
+
+右侧栏的「预览台」复用 `GET /api/projects/{pid}/preview` 的能力地址试玩游戏（404 表示尚无可试玩页面），并订阅项目 WebSocket 决定何时刷新：`file.updated` / `project.restored`（直写数值、恢复版本）立即重载；专家运行中的 `file.changed` 只标记为待刷新，等 `run.status` 进入终态后统一重载一次。试玩中的运行错误与项目试玩页一样经 `POST /api/projects/{pid}/console` 记入日志，可一键交给工程师修复。侧栏宽度可拖动，宽度、画面比例与自动刷新开关保存在 localStorage。
 
 ## 项目
 

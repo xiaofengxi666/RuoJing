@@ -1,0 +1,377 @@
+// 游戏规则画布：节点目录、连线、视口几何，以及“画布改了什么 → 怎样同步进游戏”。
+// 不依赖 React，node --test 直接测（tests/canvas.test.ts）。
+// 视口、连线曲线与交互手感参考若灵的节点画布。
+import { TERMINAL_RUN_STATUSES } from './types.ts'
+import type {
+  CanvasDoc, CanvasDraftNode, CanvasEdge, CanvasItem, CanvasNode, CanvasNodeData, CanvasNodeType, CanvasProposal, CanvasRemoved, CanvasViewport,
+  RunStatus,
+} from './types.ts'
+
+export type NodeSpec = { label: string; desc: string; input: boolean; output: boolean; width: number }
+/** 只有一种连线：箭头表示“组成 / 影响”，所有节点最终汇入「游戏」。 */
+export const NODE_SPECS: Record<CanvasNodeType, NodeSpec> = {
+  game: { label: '游戏', desc: '整体玩法与胜负条件，工作流的终点', input: true, output: false, width: 288 },
+  params: { label: '数值表', desc: '全局数值：时长、上限、分数等', input: false, output: true, width: 288 },
+  entity: { label: '角色 / 道具', desc: '玩家、敌人、道具的属性', input: false, output: true, width: 288 },
+  level: { label: '关卡', desc: '关卡与难度曲线', input: false, output: true, width: 288 },
+  rule: { label: '规则', desc: '一条玩法规则：当…则…', input: true, output: true, width: 300 },
+  note: { label: '便签', desc: '记录想法，不会同步到游戏', input: false, output: false, width: 240 },
+}
+export const NODE_TYPES = Object.keys(NODE_SPECS) as CanvasNodeType[]
+export const hasItems = (node: CanvasNode): node is Extract<CanvasNode, { type: 'params' | 'entity' | 'level' }> =>
+  node.type === 'params' || node.type === 'entity' || node.type === 'level'
+
+// 端口行紧贴标题下方，连线端点不随节点内容高度变化。
+export const HEADER_H = 42
+export const PORT_ROW = 26
+export const inputAnchor = (node: CanvasNode) => ({ x: node.x, y: node.y + HEADER_H + PORT_ROW / 2 })
+export const outputAnchor = (node: CanvasNode) => ({ x: node.x + NODE_SPECS[node.type].width, y: node.y + HEADER_H + PORT_ROW / 2 })
+export const hasPorts = (type: CanvasNodeType) => NODE_SPECS[type].input || NODE_SPECS[type].output
+export function estimateHeight(node: CanvasNode) {
+  const ports = hasPorts(node.type) ? PORT_ROW : 0
+  if (node.collapsed) return HEADER_H + ports + 34
+  if (hasItems(node)) return HEADER_H + ports + 90 + node.data.items.length * 40
+  return HEADER_H + ports + ({ game: 170, rule: 170, note: 110 } as Record<string, number>)[node.type]
+}
+
+let counter = 0
+/** 满足后端 id 规则 ^[A-Za-z0-9_-]{1,48}$。 */
+export function newId(prefix = 'n') {
+  counter = (counter + 1) % 1296
+  return prefix + Date.now().toString(36).slice(-5) + counter.toString(36).padStart(2, '0') + Math.random().toString(36).slice(2, 5)
+}
+
+export function defaultData<T extends CanvasNodeType>(type: T): CanvasNodeData[T] {
+  const data: CanvasNodeData = {
+    game: { summary: '', goal: '' },
+    params: { items: [] },
+    entity: { description: '', items: [] },
+    level: { description: '', items: [] },
+    rule: { when: '', then: '', enabled: true },
+    note: { text: '' },
+  }
+  return structuredClone(data[type])
+}
+
+export function createNode(type: CanvasNodeType, x: number, y: number, name?: string, data?: CanvasNodeData[CanvasNodeType]): CanvasNode {
+  return { id: newId(), type, name: (name || NODE_SPECS[type].label).slice(0, 40), x: Math.round(x), y: Math.round(y),
+    data: structuredClone(data ?? defaultData(type)), synced: null } as CanvasNode
+}
+
+export function newItem(kind: CanvasItem['kind'] = 'number'): CanvasItem {
+  return { id: newId('i'), key: '', label: '新数值', kind, value: kind === 'number' ? 1 : kind === 'boolean' ? false : '', unit: '', binding: null }
+}
+
+export const emptyDoc = (): CanvasDoc => ({ version: 1, nodes: [], edges: [], viewport: null, removed: [] })
+
+/** 新游戏的起点：一个游戏节点 + 一张数值表 + 一条规则，演示工作流的样子。 */
+export function starterGraph(cx: number, cy: number, title: string): { nodes: CanvasNode[]; edges: CanvasEdge[] } {
+  const params = createNode('params', cx - 680, cy - 220, '基础数值', { items: [
+    { ...newItem(), label: '每局时长', key: 'ROUND_SECONDS', value: 60, unit: '秒', min: 10, max: 300, step: 5 },
+    { ...newItem(), label: '初始生命', key: 'START_LIVES', value: 3, min: 1, max: 9, step: 1 },
+  ] })
+  const rule = createNode('rule', cx - 320, cy - 160, '得分', { when: '玩家收集到一个金币', then: '分数 +10，并播放收集音效', enabled: true })
+  const game = createNode('game', cx + 60, cy - 160, title, { summary: '', goal: '' })
+  return { nodes: [params, rule, game], edges: [{ id: newId('e'), from: params.id, to: rule.id }, { id: newId('e'), from: rule.id, to: game.id }] }
+}
+
+// --- 连线 ---------------------------------------------------------------------------------------
+export function connectionError(nodes: CanvasNode[], edges: CanvasEdge[], from: string, to: string): string | null {
+  const source = nodes.find(n => n.id === from), target = nodes.find(n => n.id === to)
+  if (!source || !target) return '节点不存在'
+  if (from === to) return '不能连接到自身'
+  if (!NODE_SPECS[source.type].output) return `「${NODE_SPECS[source.type].label}」不能作为连线起点`
+  if (!NODE_SPECS[target.type].input) return `「${NODE_SPECS[target.type].label}」不接收连线，请连到规则或游戏节点`
+  if (edges.some(e => e.from === from && e.to === to)) return '已经连接'
+  // 目标已能沿连线走回来源即成环。
+  const seen = new Set<string>()
+  const stack = [to]
+  while (stack.length) {
+    const id = stack.pop()!
+    if (id === from) return '不能创建循环连接'
+    if (seen.has(id)) continue
+    seen.add(id)
+    for (const e of edges) if (e.from === id) stack.push(e.to)
+  }
+  return null
+}
+
+/** 水平切线的三次贝塞尔：输出在右，输入在左。 */
+export function edgePath(sx: number, sy: number, tx: number, ty: number) {
+  const dx = Math.abs(tx - sx), dist = Math.hypot(tx - sx, ty - sy)
+  const bend = Math.max(Math.min(36, dist / 2), Math.min(240, dx * 0.5, dist * 0.5))
+  return `M ${sx} ${sy} C ${sx + bend} ${sy}, ${tx - bend} ${ty}, ${tx} ${ty}`
+}
+
+// --- 视口 ---------------------------------------------------------------------------------------
+export const MIN_ZOOM = 0.25
+export const MAX_ZOOM = 3
+export const WHEEL_STEP = 1.08
+export const BUTTON_STEP = 1.25
+const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v))
+export const screenToWorld = (v: CanvasViewport, sx: number, sy: number) => ({ x: (sx - v.x) / v.zoom, y: (sy - v.y) / v.zoom })
+/** 以 (fx, fy) 为中心缩放，光标下的世界坐标保持不动。 */
+export function zoomAt(v: CanvasViewport, next: number, fx: number, fy: number): CanvasViewport {
+  const zoom = clamp(next, MIN_ZOOM, MAX_ZOOM)
+  const wx = (fx - v.x) / v.zoom, wy = (fy - v.y) / v.zoom
+  return { x: fx - wx * zoom, y: fy - wy * zoom, zoom }
+}
+export type Rect = { x: number; y: number; w: number; h: number }
+export const intersects = (a: Rect, b: Rect) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
+export function normalizeRect(x1: number, y1: number, x2: number, y2: number): Rect {
+  return { x: Math.min(x1, x2), y: Math.min(y1, y2), w: Math.abs(x2 - x1), h: Math.abs(y2 - y1) }
+}
+export function unionRects(rects: Rect[]): Rect | null {
+  if (!rects.length) return null
+  const left = Math.min(...rects.map(r => r.x)), top = Math.min(...rects.map(r => r.y))
+  const right = Math.max(...rects.map(r => r.x + r.w)), bottom = Math.max(...rects.map(r => r.y + r.h))
+  return { x: left, y: top, w: right - left, h: bottom - top }
+}
+/** 把内容居中放进屏幕区域；小图最多放大到 100%，保持可读。 */
+export function fitBounds(bounds: Rect | null, target: Rect): CanvasViewport {
+  if (!bounds || target.w <= 0 || target.h <= 0) return { x: target.x + target.w / 2, y: target.y + target.h / 2, zoom: 1 }
+  const zoom = clamp(Math.min(target.w / Math.max(1, bounds.w), target.h / Math.max(1, bounds.h)), MIN_ZOOM, 1)
+  return { x: target.x + target.w / 2 - (bounds.x + bounds.w / 2) * zoom, y: target.y + target.h / 2 - (bounds.y + bounds.h / 2) * zoom, zoom }
+}
+/** 点阵间距：屏幕上过密时加倍。 */
+export function gridStep(base: number, zoom: number, minPx: number) {
+  let step = base
+  while (step * zoom < minPx) step *= 2
+  return step * zoom
+}
+
+// --- 从游戏读取 / AI 建议落到画布 ------------------------------------------------------------------
+/** 自左向右分层：数值与角色在左，规则居中，游戏在右；有连线时按依赖深度分列。 */
+export function layoutDrafts(drafts: CanvasDraftNode[], edges: [number, number][], origin = { x: 0, y: 0 }): { nodes: CanvasNode[]; edges: CanvasEdge[] } {
+  const depth = (index: number, seen: Set<number> = new Set()): number => {
+    if (seen.has(index)) return 0
+    seen.add(index)
+    const parents = edges.filter(([, b]) => b === index).map(([a]) => a)
+    return parents.length ? 1 + Math.max(...parents.map(p => depth(p, new Set(seen)))) : 0
+  }
+  const base: Record<CanvasNodeType, number> = { params: 0, entity: 0, level: 0, note: 0, rule: 1, game: 2 }
+  const columns = drafts.map((d, i) => d.type === 'game' ? -1 : Math.min(3, Math.max(base[d.type], depth(i))))
+  const last = Math.max(1, ...columns) + 1
+  const rows: Record<number, number> = {}
+  const nodes = drafts.map((d, i) => {
+    const col = columns[i] < 0 ? last : columns[i]
+    const node = createNode(d.type, 0, 0, d.name, d.data)
+    const y = rows[col] ?? 0
+    rows[col] = y + estimateHeight(node) + 36
+    node.x = Math.round(origin.x + col * 380)
+    node.y = Math.round(origin.y + y)
+    return node
+  })
+  // 游戏节点放在最后一列的竖直中间。
+  const tallest = Math.max(...Object.values(rows), 0)
+  for (const node of nodes) if (node.type === 'game') node.y = Math.round(origin.y + Math.max(0, tallest / 2 - 120))
+  return { nodes, edges: edges.map(([a, b]) => ({ id: newId('e'), from: nodes[a].id, to: nodes[b].id })) }
+}
+
+/** 读取的节点代表游戏现状，所以直接视为已同步。 */
+export function markAllSynced(nodes: CanvasNode[]): CanvasNode[] {
+  return nodes.map(n => n.type === 'note' ? n : { ...n, synced: structuredClone(n.data) } as CanvasNode)
+}
+
+/** 采纳 AI 建议：改动选中节点，新节点放在选区右侧并接到游戏节点。 */
+export function applyProposal(doc: CanvasDoc, proposal: CanvasProposal, at: { x: number; y: number }): { doc: CanvasDoc; added: string[] } {
+  const changes = new Map(proposal.changes.map(c => [c.id, c]))
+  const nodes = doc.nodes.map(n => {
+    const change = changes.get(n.id)
+    return change ? { ...n, name: change.name || n.name, data: structuredClone(change.data) } as CanvasNode : n
+  })
+  const created = proposal.new_nodes.map((d, i) => createNode(d.type, at.x, at.y + i * 220, d.name, d.data))
+  const game = nodes.find(n => n.type === 'game')
+  const edges = [...doc.edges, ...(game ? created.filter(n => NODE_SPECS[n.type].output).map(n => ({ id: newId('e'), from: n.id, to: game.id })) : [])]
+  return { doc: { ...doc, nodes: [...nodes, ...created], edges }, added: created.map(n => n.id) }
+}
+
+// --- 改动检测与同步 ----------------------------------------------------------------------------------
+export type Diff =
+  | { kind: 'value'; item: CanvasItem; from: CanvasItem['value'] }
+  | { kind: 'item-added'; item: CanvasItem }
+  | { kind: 'item-removed'; item: CanvasItem }
+  | { kind: 'text'; field: string; label: string; from: string; to: string }
+const TEXT_FIELDS: Record<string, string> = { summary: '核心玩法', goal: '胜负条件', description: '说明', when: '触发条件', then: '结果', enabled: '是否启用' }
+
+/** 两份同类型 data 的差异；只看会影响游戏的内容（标签、范围等编辑辅助信息不算）。 */
+export function diffData(before: CanvasNodeData[CanvasNodeType], after: CanvasNodeData[CanvasNodeType]): Diff[] {
+  const diffs: Diff[] = []
+  const a = before as Record<string, unknown>, b = after as Record<string, unknown>
+  for (const field of Object.keys(TEXT_FIELDS)) {
+    if (!(field in b) || a[field] === b[field]) continue
+    const show = (v: unknown) => typeof v === 'boolean' ? (v ? '启用' : '停用') : String(v ?? '')
+    diffs.push({ kind: 'text', field, label: TEXT_FIELDS[field], from: show(a[field]), to: show(b[field]) })
+  }
+  if (Array.isArray(b.items)) {
+    const old = new Map(((a.items as CanvasItem[]) ?? []).map(i => [i.id, i]))
+    for (const item of b.items as CanvasItem[]) {
+      const prev = old.get(item.id)
+      if (!prev) diffs.push({ kind: 'item-added', item })
+      else if (prev.value !== item.value) diffs.push({ kind: 'value', item, from: prev.value })
+      old.delete(item.id)
+    }
+    for (const item of old.values()) diffs.push({ kind: 'item-removed', item })
+  }
+  return diffs
+}
+
+export type Pending =
+  | { kind: 'node'; node: CanvasNode; diffs: Diff[] }
+  | { kind: 'added'; node: CanvasNode }
+  | { kind: 'removed'; removed: CanvasRemoved }
+
+export function pendingChanges(doc: CanvasDoc): Pending[] {
+  const out: Pending[] = []
+  for (const node of doc.nodes) {
+    if (node.type === 'note') continue
+    if (!node.synced) { out.push({ kind: 'added', node }); continue }
+    const diffs = diffData(node.synced, node.data)
+    if (diffs.length) out.push({ kind: 'node', node, diffs })
+  }
+  for (const removed of doc.removed) out.push({ kind: 'removed', removed })
+  return out
+}
+export const pendingCount = (pending: Pending[]) => pending.reduce((n, p) => n + (p.kind === 'node' ? p.diffs.length : 1), 0)
+
+/** 能直接改写源码的改动：带锚点、类型未变的数字 / 开关。 */
+export type DirectChange = { id: string; nodeId: string; itemId: string; file: string; anchor: string; kind: 'number' | 'boolean'; value: number | boolean }
+export function directChanges(pending: Pending[]): DirectChange[] {
+  const out: DirectChange[] = []
+  for (const p of pending) {
+    if (p.kind !== 'node') continue
+    for (const d of p.diffs) {
+      if (d.kind !== 'value' || !d.item.binding || (d.item.kind !== 'number' && d.item.kind !== 'boolean') || typeof d.from !== typeof d.item.value) continue
+      out.push({ id: `${p.node.id}.${d.item.id}`, nodeId: p.node.id, itemId: d.item.id, file: d.item.binding.file, anchor: d.item.binding.anchor,
+        kind: d.item.kind, value: d.item.value as number | boolean })
+    }
+  }
+  return out
+}
+
+/** 与后端 replace_in_anchor 一致：改写锚点里最后一个数字 / 布尔字面量。 */
+export function rewriteAnchor(anchor: string, kind: 'number' | 'boolean', value: number | boolean): string {
+  const pattern = kind === 'number' ? /-?\d+(?:\.\d+)?/g : /\b(?:true|false|True|False)\b/g
+  const matches = [...anchor.matchAll(pattern)]
+  const last = matches.at(-1)
+  if (!last || last.index === undefined) return anchor
+  let text: string
+  if (kind === 'boolean') text = last[0][0] === last[0][0].toUpperCase() ? (value ? 'True' : 'False') : String(value)
+  else {
+    const n = Number(value)
+    text = Number.isInteger(n) && !last[0].includes('.') ? String(n) : (() => { const t = n.toFixed(6).replace(/0+$/, ''); return t.endsWith('.') ? t + '0' : t })()
+  }
+  return anchor.slice(0, last.index) + text + anchor.slice(last.index + last[0].length)
+}
+
+/**
+ * 标记已同步。`anchors` 是直接写入成功的项（id → 新锚点）；`all` 表示其余改动也已交给专家，
+ * 这时带锚点的数值按目标值预先改写锚点，专家照清单改完后下次仍能直接写入。
+ */
+export function markSynced(doc: CanvasDoc, anchors: Record<string, string>, all: boolean): CanvasDoc {
+  const nodes = doc.nodes.map(node => {
+    if (node.type === 'note') return node
+    if (!hasItems(node)) return all ? { ...node, synced: structuredClone(node.data) } as CanvasNode : node
+    const synced = node.synced as CanvasNodeData['params'] | null | undefined
+    const items = node.data.items.map(item => {
+      const anchor = anchors[`${node.id}.${item.id}`]
+      if (anchor && item.binding) return { ...item, binding: { ...item.binding, anchor } }
+      const before = synced?.items.find(i => i.id === item.id)
+      if (all && item.binding && before && before.value !== item.value && (item.kind === 'number' || item.kind === 'boolean'))
+        return { ...item, binding: { ...item.binding, anchor: rewriteAnchor(item.binding.anchor, item.kind, item.value as number | boolean) } }
+      return item
+    })
+    const data = { ...node.data, items }
+    if (all || !synced) return all ? { ...node, data, synced: structuredClone(data) } as CanvasNode : { ...node, data } as CanvasNode
+    // 只同步了部分数值：已写入的项在 synced 中更新为当前值，其余保持待同步。
+    const syncedItems = synced.items.map(s => {
+      const current = items.find(i => i.id === s.id)
+      return current && anchors[`${node.id}.${s.id}`] ? structuredClone(current) : s
+    })
+    return { ...node, data, synced: { ...synced, items: syncedItems } } as CanvasNode
+  })
+  return { ...doc, nodes, removed: all ? [] : doc.removed }
+}
+
+const fmt = (item: CanvasItem, value: CanvasItem['value'] = item.value) =>
+  typeof value === 'boolean' ? (value ? '开启' : '关闭') : `${value}${item.unit ? ' ' + item.unit : ''}`
+const where = (item: CanvasItem) => item.binding ? `（${item.binding.file} 中的 \`${item.binding.anchor}\`）` : item.key ? `（源码名 ${item.key}）` : ''
+
+/** 节点的一行说明，供 AI 理解上下文。 */
+export function nodeSummary(node: CanvasNode): string {
+  const d = node.data as Record<string, unknown>
+  const items = hasItems(node) ? node.data.items.map(i => `${i.label}=${fmt(i)}`).join('，') : ''
+  const text = node.type === 'rule' ? `当 ${node.data.when} 则 ${node.data.then}${node.data.enabled ? '' : '（已停用）'}`
+    : node.type === 'game' ? `${node.data.summary} ${node.data.goal}` : String(d.description ?? d.text ?? '')
+  return `[${NODE_SPECS[node.type].label}] ${node.name}：${[text.trim(), items].filter(Boolean).join('；')}`.slice(0, 400)
+}
+
+function describeDiff(d: Diff): string {
+  if (d.kind === 'value') return `把「${d.item.label}」从 ${fmt(d.item, d.from)} 改为 ${fmt(d.item)}${where(d.item)}`
+  if (d.kind === 'item-added') return `新增数值「${d.item.label}」= ${fmt(d.item)}${d.item.hint ? `，${d.item.hint}` : ''}`
+  if (d.kind === 'item-removed') return `移除数值「${d.item.label}」${where(d.item)}的作用`
+  return `${d.label}：「${d.from || '（空）'}」→「${d.to || '（空）'}」`
+}
+
+/** 把待同步的改动写成给专家的任务说明；excluded 是已经直接写入源码的项。 */
+export function syncPrompt(gameName: string, pending: Pending[], excluded: Set<string>, extra = ''): string {
+  const lines: string[] = []
+  for (const p of pending) {
+    if (p.kind === 'added') {
+      const n = p.node
+      if (n.type === 'rule') lines.push(`新增规则「${n.name}」：当 ${n.data.when || '（未写）'}，则 ${n.data.then || '（未写）'}${n.data.enabled ? '' : '（先不启用）'}`)
+      else if (hasItems(n)) lines.push(`新增「${n.name}」（${NODE_SPECS[n.type].label}）${'description' in n.data && n.data.description ? '：' + n.data.description : ''}，数值：${n.data.items.map(i => `${i.label}=${fmt(i)}`).join('，') || '无'}`)
+      else lines.push(`新增：${nodeSummary(n)}`)
+    } else if (p.kind === 'removed') {
+      lines.push(`删除${NODE_SPECS[p.removed.type].label}「${p.removed.name}」${p.removed.summary ? `（原内容：${p.removed.summary}）` : ''}`)
+    } else {
+      const diffs = p.diffs.filter(d => !(d.kind === 'value' && excluded.has(`${p.node.id}.${d.item.id}`)))
+      if (!diffs.length) continue
+      lines.push(`「${p.node.name}」（${NODE_SPECS[p.node.type].label}）：\n${diffs.map(d => '   - ' + describeDiff(d)).join('\n')}`)
+    }
+  }
+  if (!lines.length) return ''
+  return [
+    `请按「规则画布」上的修改调整游戏「${gameName}」。`,
+    '只做下面清单里的改动，其余玩法、手感和界面保持不变；数值请写在原来的位置（不要拆成新的配置文件），改完自测确保游戏可正常运行。',
+    '',
+    ...lines.map((l, i) => `${i + 1}. ${l}`),
+    ...(extra.trim() ? ['', `补充要求：${extra.trim()}`] : []),
+  ].join('\n').slice(0, 7900)
+}
+
+// --- 预览台 ---------------------------------------------------------------------------------------
+export type PreviewSize = 'fill' | 'landscape' | 'portrait' | 'square'
+/** ratio 为宽高比；fill 铺满侧栏，交给游戏自己适配。 */
+export const PREVIEW_SIZES: Record<PreviewSize, { label: string; ratio: number | null }> = {
+  fill: { label: '铺满', ratio: null },
+  landscape: { label: '横屏 16:9', ratio: 16 / 9 },
+  portrait: { label: '竖屏 9:16', ratio: 9 / 16 },
+  square: { label: '方形 1:1', ratio: 1 },
+}
+export const isPreviewSize = (v: unknown): v is PreviewSize => typeof v === 'string' && Object.hasOwn(PREVIEW_SIZES, v)
+
+export const SIDE_MIN = 280
+export const SIDE_MAX = 760
+export const SIDE_DEFAULT = 320
+export const SIDE_WIDE = 520
+/** 侧栏宽度：至少留给画布 360px。 */
+export const clampSide = (w: number, viewport: number) => Math.round(clamp(w, SIDE_MIN, Math.max(SIDE_MIN, Math.min(SIDE_MAX, viewport - 360))))
+
+/**
+ * 项目事件对预览台的影响。用户直写数值、恢复版本后立即刷新；专家运行中的写入先记为待刷新，
+ * 等运行结束（任意终态）统一刷新一次，避免玩到一半的游戏被反复重载。
+ */
+export function previewEffect(ev: { type: string; data: Record<string, unknown> }, running: boolean): 'reload' | 'stale' | null {
+  if (ev.type === 'file.changed') return 'stale'
+  if (ev.type === 'file.updated' || ev.type === 'project.restored') return running ? 'stale' : 'reload'
+  if (ev.type === 'run.status' && TERMINAL_RUN_STATUSES.includes(ev.data.status as RunStatus)) return 'reload'
+  return null
+}
+
+/** 删除节点时记下已进入游戏的那些，下次同步告诉专家移除。 */
+export function rememberRemoved(doc: CanvasDoc, ids: Set<string>): CanvasRemoved[] {
+  const gone = doc.nodes.filter(n => ids.has(n.id) && n.synced && n.type !== 'note')
+    .map(n => ({ type: n.type, name: n.name, summary: nodeSummary(n).slice(0, 600) }))
+  return [...doc.removed, ...gone].slice(-100)
+}

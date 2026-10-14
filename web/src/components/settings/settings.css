@@ -136,21 +136,21 @@
 .theme-options button.active { border-color: var(--brand-deep); box-shadow: 0 0 0 2px var(--brand-soft); }
 .theme-options button > span:last-child { display: flex; align-items: center; gap: 7px; margin-top: 12px; font-size: 11px; }
 .theme-options button > span:last-child svg:last-child { margin-left: auto; }
-.theme-sample { background: #f7f7f6; height: 88px; display: grid; grid-template-columns: 24% 1fr; gap: 7px; padding: 10px; border: 1px solid #e8e8e5; border-radius: 5px; }
-.theme-sample i { grid-row: span 2; background: #ecece8; border-radius: 3px; }
-.theme-sample b { background: #fff; border-radius: 3px; border: 1px solid #eee; }
-.theme-sample.dark { background: #20231f; border-color: #353932; }
-.theme-sample.dark i { background: #30372c; }
-.theme-sample.dark b { background: #3b4137; border-color: #464d42; }
-.theme-sample.system { background: linear-gradient(110deg, #f7f7f6 50%, #20231f 50%); }
+.theme-sample { background: #f8f7fd; height: 88px; display: grid; grid-template-columns: 24% 1fr; gap: 7px; padding: 10px; border: 1px solid #e6e2f3; border-radius: 5px; }
+.theme-sample i { grid-row: span 2; background: #ece8f9; border-radius: 3px; }
+.theme-sample b { background: #fff; border-radius: 3px; border: 1px solid #ece9f6; }
+.theme-sample.dark { background: #1d1b37; border-color: #34305a; }
+.theme-sample.dark i { background: #2c2952; }
+.theme-sample.dark b { background: #37335f; border-color: #46416f; }
+.theme-sample.system { background: linear-gradient(110deg, #f8f7fd 50%, #1d1b37 50%); }
 .run-context { border: 1px solid var(--border); border-radius: 10px; padding: 12px 15px; margin: 12px 0; background: var(--bg-panel); font-size: 12px; }
 .run-context summary { cursor: pointer; color: var(--text-dim); }
 .run-context-body { padding-top: 12px; display: grid; gap: 10px; }
 .run-context-body h4 { margin: 6px 0; font-size: 12px; }
 .run-context-body p { color: var(--text-dim); margin: 4px 0; line-height: 1.7; }
 .run-context-body pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 240px; overflow-y: auto; font-family: inherit; line-height: 1.8; }
-:root[data-theme='dark'] { color-scheme: dark; --bg: #181c19; --bg-elev: #282f29; --bg-panel: #212722; --bg-hover: #2b332c; --bg-input: #1c221d; --surface: #181c19; --surface-2: #282f29; --raised: #212722; --control: #212722; --border: #303831; --border-strong: #414b42; --border-hover: #556256; --text: #edf0e9; --text-2: #c5cec1; --text-dim: #9aa793; --text-faint: #6c7c68; --brand-soft: #303e25; --brand-wash: #222d20; --brand-line: #415731; --brand-ink: #b4da82; --brand-glow: #293d21; --ok: #87c19a; --ok-soft: #233b2a; --warn: #ddb474; --warn-soft: #392f22; --danger: #f19c8b; --danger-soft: #3d2925; --danger-line: #69453d; }
-:root[data-theme='dark'] .btn.primary { color: #182015; }
+:root[data-theme='dark'] { color-scheme: dark; --bg: #15142a; --bg-elev: #29264b; --bg-panel: #1f1d3b; --bg-hover: #2e2b54; --bg-input: #1b1934; --surface: #15142a; --surface-2: #29264b; --raised: #1f1d3b; --control: #1f1d3b; --border: #2f2c51; --border-strong: #433f6b; --border-hover: #575286; --text: #ecebf7; --text-2: #c7c4de; --text-dim: #9f9bbd; --text-faint: #7a76a0; --brand-soft: #2e2a5e; --brand-wash: #201e42; --brand-line: #463f88; --brand-ink: #c4b9ff; --brand-glow: #2b2759; --ok: #87c19a; --ok-soft: #233b2a; --warn: #ddb474; --warn-soft: #392f22; --danger: #f19c8b; --danger-soft: #3d2925; --danger-line: #69453d; }
+:root[data-theme='dark'] .btn.primary { color: #1c1a38; }
 :root[data-reduce-motion='true'] *, :root[data-reduce-motion='true'] *::before, :root[data-reduce-motion='true'] *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
 @media (max-width: 1150px) { .preferences-page { padding: 26px 24px 30px; } .preferences-layout { grid-template-columns: 155px minmax(0, 1fr); gap: 22px; } .preferences-save { bottom: -30px; } .preferences-fields { padding: 18px; } .preferences-group-head { padding: 18px 18px 0; } }
 @media (max-width: 950px) { .skill-grid, .pref-form-grid { grid-template-columns: 1fr; } .knowledge-card { flex-wrap: wrap; } .knowledge-card > .btn { margin-left: 59px; } .pref-shortcuts { grid-template-columns: 1fr; } .pref-shortcuts button { grid-template-columns: 24px 1fr; gap: 8px 14px; } .pref-shortcuts span { grid-column: 2; } }

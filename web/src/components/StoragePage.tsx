@@ -61,12 +61,7 @@ export default function StoragePage() {
   const usageLabel = usagePercent > 0 && usagePercent < 0.1 ? '< 0.1%' : `${usagePercent.toFixed(1)}%`
 
   return (
-    <section className="page storage-page">
-      <div className="page-head">
-        <h1>存储管理</h1>
-        <p>查看本机磁盘空间与若境数据占用</p>
-      </div>
-
+    <section className="storage-page" aria-label="存储管理">
       {error && (
         <div className="storage-message is-error" role="alert">
           <AlertCircle size={18} />

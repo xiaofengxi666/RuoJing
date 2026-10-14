@@ -20,3 +20,7 @@ release/
 desktop/python-runtime/
 desktop/.cache/
 desktop/.stage/
+
+# Tauri 桌面壳构建产物
+desktop/src-tauri/target/
+desktop/src-tauri/gen/

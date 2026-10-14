@@ -1,4 +1,4 @@
-import { TERMINAL_RUN_STATUSES, TERMINAL_TASK_STATUSES, type Run, type RunStatus, type RuoEvent, type Task, type TaskStatus, type TeamNote } from './types.ts'
+import { TERMINAL_RUN_STATUSES, TERMINAL_TASK_STATUSES, type Run, type RunStatus, type RuoEvent, type SkillLoad, type Task, type TaskStatus, type TeamNote } from './types.ts'
 
 export const TASK_STATUS_LABEL: Record<TaskStatus, string> = {
   pending: '等待',
@@ -167,6 +167,8 @@ export function reduceFeed(feed: FeedItem[], ev: RuoEvent, taskTitle: (id: strin
       const text = `任务「${title}」${TASK_STATUS_LABEL[st] ?? st}` + (d.error ? ` — ${d.error}` : '')
       return push(TERMINAL_TASK_STATUSES.includes(st) ? finishPending(feed, ev.task_id) : feed, { ...base, kind: 'status', text, tone })
     }
+    case 'skill.loaded':
+      return push(feed, { ...base, kind: 'status', tone: 'info', text: `加载技能：${String(d.name ?? d.skill_id ?? '')} · v${String(d.version ?? '')}` })
     case 'team.note': {
       const label = NOTE_KIND_LABEL[d.kind as TeamNote['kind']] ?? '笔记'
       return push(feed, { ...base, kind: 'status', text: `团队笔记·${label}：${String(d.text ?? '')}`, tone: d.kind === 'issue' ? 'warn' : 'info' })
@@ -193,6 +195,10 @@ export function reduceRun(run: Run, ev: RuoEvent): Run {
       return { ...run, acceptance: d.acceptance, acceptance_history: d.acceptance_history ?? [] }
     case 'run.steering':
       return { ...run, steering: Array.isArray(d.items) ? d.items : run.steering }
+    case 'skill.loaded': {
+      const loads = run.skill_loads ?? []
+      return loads.some(item => item.session_id === d.session_id && item.skill_id === d.skill_id) ? run : { ...run, skill_loads: [...loads, d as SkillLoad] }
+    }
     case 'run.status': {
       const status = (d.status ?? run.status) as RunStatus
       return {

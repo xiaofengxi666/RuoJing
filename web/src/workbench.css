@@ -1,9 +1,9 @@
 /* Keep the workbench overlays inside their own stacking context. */
 .app-shell { isolation: isolate; }
 
-/* 若境 × 若灵: quiet surfaces, lime accents and a conversation-first canvas. */
-:root { --bg: #fff; --rail: #f1f2ef; --side: #f7f7f5; --ink: #20231c; --on-ink: #fff; --input-bg: var(--bg-input); --rail-w: 72px; --sidebar-w: 244px; }
-:root[data-theme='dark'] { --bg: #181a17; --rail: #141612; --side: #1d1f1a; --bg-panel: #22251f; --bg-elev: #2b2f27; --bg-hover: #30352b; --bg-input: #20231c; --surface: #22251f; --surface-2: #2b2f27; --raised: #252820; --control: #252820; --ink: #e9eddf; --on-ink: #1b2015; --border: #32372c; --border-strong: #464d3e; --text: #e9eddf; --text-2: #c4cab9; --text-dim: #a0a792; --text-faint: #879076; }
+/* 若境：安静的月白底面、薰衣草紫点缀（取自首页星灵），以对话为中心的画布。 */
+:root { --bg: #fff; --rail: #f3f1fb; --side: #f9f8fe; --ink: #25214b; --on-ink: #fff; --input-bg: var(--bg-input); --rail-w: 72px; --sidebar-w: 244px; }
+:root[data-theme='dark'] { --bg: #15142a; --rail: #110f24; --side: #1a1833; --bg-panel: #1f1d3b; --bg-elev: #29264b; --bg-hover: #2e2b54; --bg-input: #1b1934; --surface: #1f1d3b; --surface-2: #29264b; --raised: #23213f; --control: #23213f; --ink: #ebe8fb; --on-ink: #1c1a38; --border: #2f2c51; --border-strong: #433f6b; --text: #ecebf7; --text-2: #c7c4de; --text-dim: #9f9bbd; --text-faint: #7a76a0; }
 body { min-width: 360px; }
 h1, h2, h3, h4, p { margin: 0; }
 button svg, a svg { flex-shrink: 0; }
@@ -40,8 +40,10 @@ button:focus-visible, a:focus-visible, summary:focus-visible { outline: 2px soli
 .app-shell { grid-template-columns: var(--rail-w) var(--sidebar-w) minmax(0, 1fr); }
 .app-shell.sidebar-collapsed { grid-template-columns: var(--rail-w) minmax(0, 1fr); }
 .rail { gap: 5px; padding: 20px 8px 15px; background: var(--rail); scrollbar-width: none; }
-.rail-logo { width: 40px; height: 40px; margin-bottom: 21px; flex-shrink: 0; border-radius: 13px; box-shadow: 0 4px 14px #a1c54b30; }
-.rail-logo img { display: block; }
+.rail-logo { width: 44px; height: 44px; margin-bottom: 17px; flex-shrink: 0; border-radius: 13px; }
+/* 透明底头像：阴影沿轮廓投射，不用方块 box-shadow */
+.rail-logo img { display: block; filter: drop-shadow(0 3px 7px #8270e340); transition: transform .2s ease; }
+.rail-logo:hover img { transform: translateY(-1px) scale(1.04); }
 .rail-item { gap: 5px; width: 54px; min-height: 55px; padding: 7px 4px; border-radius: 14px; line-height: 1.3; flex-shrink: 0; }
 .rail-item:hover:not(:disabled) { color: var(--text); background: var(--bg-elev); }
 .rail-item.active { background: var(--brand-soft); color: var(--brand-ink); font-weight: 650; }
@@ -106,8 +108,7 @@ button:focus-visible, a:focus-visible, summary:focus-visible { outline: 2px soli
 .hero-eyebrow > span { width: 6px; height: 6px; background: var(--brand-strong); border-radius: 50%; }
 .home h1 { color: var(--text); font-size: clamp(28px, 2.65vw, 43px); font-weight: 750; letter-spacing: -1.5px; line-height: 1.4; }
 .hero-title > p { color: var(--text-dim); font-size: 12px; margin-top: 14px; letter-spacing: .5px; }
-.mascot { position: absolute; right: 19px; bottom: -66px; width: 113px; height: 106px; pointer-events: none; }
-.home .hero-composer { position: relative; z-index: 1; width: min(100%, 960px); margin-top: 0; margin-bottom: 0; padding: 20px 18px 15px; gap: 12px; border: 1px solid var(--border); border-radius: 23px; background: var(--bg-panel); box-shadow: 0 3px 7px #171b1203, 0 13px 40px #171b1209; }
+.home .hero-composer { position: relative; z-index: 1; width: min(100%, 960px); margin-top: 0; margin-bottom: 0; padding: 20px 18px 15px; gap: 12px; border: 1px solid var(--border); border-radius: 23px; background: var(--bg-panel); box-shadow: 0 3px 7px #241c5804, 0 13px 40px #241c580d; }
 .composer:focus-within { border-color: var(--brand-deep); box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand) 12%, transparent), var(--shadow-sm); }
 .home .hero-composer textarea { display: block; width: 100%; min-height: 98px; padding: 3px 5px; font-size: 14px; line-height: 1.9; border-radius: 8px; color: var(--text); }
 .composer textarea::placeholder { color: var(--text-faint); opacity: 1; }
@@ -367,7 +368,7 @@ button.foot-warning:hover { text-decoration: underline; }
   .app-shell, .app-shell.sidebar-collapsed { grid-template-columns: var(--rail-w) minmax(0, 1fr); }
   .app-shell > .sidebar { position: fixed; z-index: 50; top: 0; bottom: 0; left: var(--rail-w); width: 270px; box-shadow: var(--shadow-lg); }
   .app-shell.sidebar-open > .sidebar { display: flex; }
-  .sidebar-open .sidebar-backdrop { display: block; position: fixed; z-index: 40; inset: 0; background: #11170d50; backdrop-filter: blur(3px); }
+  .sidebar-open .sidebar-backdrop { display: block; position: fixed; z-index: 40; inset: 0; background: #15123450; backdrop-filter: blur(3px); }
   .sidebar-open > .rail, .sidebar-open > .main-workspace { pointer-events: none; }
   .home { padding-top: 55px; }
   .home h1 { font-size: 36px; }
@@ -382,7 +383,6 @@ button.foot-warning:hover { text-decoration: underline; }
   .composer-foot > :last-child { margin-left: 0; width: 100%; }
   .hero-title > p { font-size: 11px; }
   .home .hero-title { margin-bottom: 40px; }
-  .mascot { width: 86px; height: 81px; bottom: -57px; right: 0; }
   .assets-panel { flex-direction: column; height: auto; }
   .assets-side { width: 100%; }
   /* 窄屏只保留当前步骤的文字，其余步骤显示序号 */
@@ -411,7 +411,6 @@ button.foot-warning:hover { text-decoration: underline; }
   .hero-eyebrow { font-size: 9px; letter-spacing: 1px; margin-bottom: 16px; }
   .home h1 { font-size: clamp(23px, 5.8vw, 31px); letter-spacing: -.9px; }
   .hero-title > p { font-size: 10px; line-height: 1.9; padding: 0 10px; margin-top: 10px; }
-  .mascot { display: none; }
   .home .hero-composer { padding: 15px 12px 12px; border-radius: 18px; }
   .home .hero-composer textarea { font-size: 12px; min-height: 112px; padding: 0 2px; }
   .composer-bar { gap: 4px; }

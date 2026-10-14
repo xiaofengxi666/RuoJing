@@ -1,0 +1,409 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>若境</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #03040b; }
+  body { color: #7d84a3; font-family: 'Microsoft YaHei UI', 'PingFang SC', sans-serif; user-select: none; cursor: default; }
+  #sky { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+
+  .center { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; flex-direction: column;
+    transition: opacity .35s ease, transform .6s cubic-bezier(.5, 0, .9, .4); }
+  /* 入场依次浮现；只用 backwards 填充，结束后交还给静态样式，离场过渡与提示切换才生效 */
+  .center > * { animation: rise .9s cubic-bezier(.2, .7, .2, 1) backwards; }
+  .center > .orbit { animation-delay: .1s; }
+  .center > .name { animation-delay: .25s; }
+  .center > .tag { animation-delay: .35s; }
+  .center > .bar { animation-delay: .45s; }
+  .center > .hint { animation-delay: .5s; }
+
+  .orbit { position: relative; width: 168px; height: 168px; display: flex; align-items: center; justify-content: center;
+    isolation: isolate; }
+  .orbit::before { content: ''; position: absolute; inset: -40px; border-radius: 50%;
+    background: radial-gradient(circle, rgba(190, 176, 255, .22), rgba(120, 110, 255, .08) 45%, transparent 70%);
+    animation: breathe 4s ease-in-out infinite; }
+  .ring { position: absolute; inset: 0; border-radius: 50%; border: 1px solid rgba(190, 176, 255, .18);
+    transform: rotateX(68deg); }
+  .ring.outer { inset: -22px; border-color: rgba(150, 170, 255, .12); }
+  /* 把圆周轨迹压扁成与光环一致的椭圆（cos 68° ≈ .375） */
+  .tilt { position: absolute; inset: 0; z-index: 0; transform: scaleY(.375); }
+  .spin { position: absolute; inset: 0; }
+  .spin.outer { inset: -22px; }
+  /* 轨道上半圈在 Logo 后方、下半圈在前方：内圈顺时针 7s，外圈逆时针 13s，同一组关键帧反向播放即可 */
+  .tilt.inner { animation: depth 7s linear infinite; }
+  .tilt.inner .spin { animation: spin 7s linear infinite; }
+  .tilt.inner .moon { animation: moon 7s linear infinite; }
+  .tilt.outer { animation: depth 13s linear infinite reverse; }
+  .tilt.outer .spin { animation: spin 13s linear infinite reverse; }
+  .tilt.outer .moon { animation: moon 13s linear infinite reverse; }
+  /* 卫星反向旋转并抵消压扁，保持正圆；转到前方时略大略亮 */
+  .moon { position: absolute; top: 50%; left: -4px; width: 8px; height: 8px; margin-top: -4px; border-radius: 50%;
+    background: #f6e3a6; box-shadow: 0 0 10px 3px rgba(226, 185, 85, .7); transform: scaleY(2.667); }
+  .tilt.outer .moon { width: 5px; height: 5px; margin-top: -2.5px; left: -2.5px; background: #c9d4ff;
+    box-shadow: 0 0 8px 2px rgba(150, 170, 255, .6); }
+  .logo { position: relative; z-index: 1; width: 92px; height: 92px; filter: drop-shadow(0 0 18px rgba(190, 176, 255, .45));
+    animation: float 5s ease-in-out infinite; }
+
+  .name { margin-top: 14px; font-size: 30px; font-weight: 700; letter-spacing: .32em; text-indent: .32em; color: #eeebff;
+    text-shadow: 0 0 22px rgba(190, 176, 255, .35); }
+  .tag { margin-top: 8px; font-size: 12px; letter-spacing: .42em; text-indent: .42em; color: rgba(201, 191, 255, .62); }
+  .tag b { font-weight: 400; letter-spacing: .08em; }
+  .bar { position: relative; margin-top: 26px; width: 180px; height: 2px; border-radius: 2px; overflow: hidden;
+    background: rgba(255, 255, 255, .08); }
+  .bar::after { content: ''; position: absolute; top: 0; bottom: 0; width: 45%; border-radius: 2px;
+    background: linear-gradient(90deg, transparent, #c9bfff 70%, #fff);
+    box-shadow: 0 0 10px #c9bfff; animation: comet 1.6s cubic-bezier(.45, 0, .25, 1) infinite; }
+  .hint { margin-top: 12px; font-size: 12px; letter-spacing: .06em; transition: opacity .3s ease; }
+  .hint.swap { opacity: 0; }
+
+  /* 入场：从窗口底色（浅色）揭开星空；离场：跃迁后淡回工作台浅色，切页不闪。 */
+  .veil { position: fixed; inset: 0; background: #f8f7fd; pointer-events: none; opacity: 0; }
+  .veil.in { animation: reveal .7s ease both; }
+  body.leaving .center { opacity: 0; transform: scale(1.6); }
+  body.leaving .veil { animation: cover .45s ease .45s both; }
+
+  @keyframes rise { from { opacity: 0; transform: translateY(10px); } }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @keyframes depth { 0%, 49.9% { z-index: 0; } 50%, 100% { z-index: 2; } }
+  @keyframes moon {
+    0%    { transform: rotate(0deg) scaleY(2.667) scale(1); opacity: 1; }
+    12.5% { transform: rotate(-45deg) scaleY(2.667) scale(.84); opacity: .8; }
+    25%   { transform: rotate(-90deg) scaleY(2.667) scale(.74); opacity: .62; }
+    37.5% { transform: rotate(-135deg) scaleY(2.667) scale(.84); opacity: .8; }
+    50%   { transform: rotate(-180deg) scaleY(2.667) scale(1); opacity: 1; }
+    62.5% { transform: rotate(-225deg) scaleY(2.667) scale(1.16); opacity: 1; }
+    75%   { transform: rotate(-270deg) scaleY(2.667) scale(1.26); opacity: 1; }
+    87.5% { transform: rotate(-315deg) scaleY(2.667) scale(1.16); opacity: 1; }
+    100%  { transform: rotate(-360deg) scaleY(2.667) scale(1); opacity: 1; }
+  }
+  @keyframes float { 50% { transform: translateY(-5px); } }
+  @keyframes breathe { 50% { opacity: .55; transform: scale(.92); } }
+  @keyframes comet { from { left: -45%; } to { left: 100%; } }
+  @keyframes reveal { from { opacity: 1; } to { opacity: 0; } }
+  @keyframes cover { from { opacity: 0; } to { opacity: 1; } }
+
+  @media (prefers-reduced-motion: reduce) {
+    .center > *, .tilt, .spin, .moon, .logo, .orbit::before { animation: none !important; }
+    .veil.in { animation-duration: .2s; }
+  }
+</style>
+</head>
+<body>
+  <canvas id="sky"></canvas>
+  <div class="center">
+    <div class="orbit">
+      <div class="ring outer"></div>
+      <div class="ring"></div>
+      <div class="tilt outer"><div class="spin outer"><span class="moon"></span></div></div>
+      <div class="tilt inner"><div class="spin"><span class="moon"></span></div></div>
+      <!-- 同 web/public/logo.png -->
+      <img class="logo" src="logo.png" alt="" draggable="false">
+    </div>
+    <div class="name">若境</div>
+    <div class="tag"><b>AI</b> 游戏开发专家团</div>
+    <div class="bar"></div>
+    <div class="hint">正在启动核心服务…</div>
+  </div>
+  <div class="veil in"></div>
+<script>
+(function () {
+  'use strict';
+  var canvas = document.getElementById('sky');
+  var ctx = canvas.getContext('2d');
+  var hint = document.querySelector('.hint');
+  var veil = document.querySelector('.veil');
+  var still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  var W = 0, H = 0, DPR = 1, bg = null, nebula = null, nebulaSize = 0, repaint = 0;
+  var IDLE_SPEED = 0.05;   // 每秒前进的深度，缓慢漂移
+  var WARP_SPEED = 2.6;    // 跃迁时的深度速度
+  var speed = still ? 0 : IDLE_SPEED;
+  var warpAt = 0;          // 开始跃迁的时间戳，0 表示未开始
+  var stars = [], meteors = [], nextMeteor = 0;
+  // 鼠标视差：相机随指针轻移，近处的星位移更大
+  var aimX = 0, aimY = 0, camX = 0, camY = 0;
+
+  // 星星颜色：以冷白为主，点缀品牌薰衣草紫与暖金
+  var PALETTE = ['226,230,255', '226,230,255', '255,255,255', '201,191,255', '246,227,166', '186,204,255'];
+
+  function rand(a, b) { return a + Math.random() * (b - a); }
+
+  // 每种星色一张柔光贴图，逐帧 drawImage 即可，不必每帧新建渐变
+  var GLOW = {};
+  PALETTE.forEach(function (rgb) {
+    if (GLOW[rgb]) return;
+    var c = document.createElement('canvas');
+    c.width = c.height = 64;
+    var g = c.getContext('2d');
+    var grad = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+    grad.addColorStop(0, 'rgba(' + rgb + ',1)');
+    grad.addColorStop(0.25, 'rgba(' + rgb + ',.35)');
+    grad.addColorStop(1, 'rgba(' + rgb + ',0)');
+    g.fillStyle = grad;
+    g.fillRect(0, 0, 64, 64);
+    GLOW[rgb] = c;
+  });
+
+  function spawn(star, anywhere) {
+    star.x = rand(-1, 1);
+    star.y = rand(-1, 1);
+    star.z = anywhere ? rand(0.05, 1) : 1;
+    star.pz = star.z;
+    star.hero = Math.random() < 0.035;   // 少数亮星带十字星芒
+    star.size = star.hero ? rand(1.3, 1.8) : rand(0.35, 1.2);
+    star.color = PALETTE[(Math.random() * PALETTE.length) | 0];
+    star.tw = rand(0.6, 2.4);
+    star.phase = rand(0, Math.PI * 2);
+    return star;
+  }
+
+  // 固定种子：缩放窗口重绘时银河形状不变
+  function seeded(seed) {
+    return function () {
+      seed = (seed + 0x6D2B79F5) | 0;
+      var t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  // 星云与银河只在尺寸变化时离屏绘制一次，逐帧仅做缓慢平移/旋转/缩放。
+  function paintNebula() {
+    var size = Math.ceil(Math.hypot(W, H) * 1.15);
+    var scale = Math.min(DPR, 1.5, 4096 / size);
+    var c = document.createElement('canvas');
+    c.width = c.height = Math.ceil(size * scale);
+    var g = c.getContext('2d');
+    g.scale(scale, scale);
+    var rnd = seeded(20261013);
+    function gauss() { return Math.sqrt(-2 * Math.log(1 - rnd())) * Math.cos(2 * Math.PI * rnd()); }
+    function blob(x, y, r, rgb, a) {
+      var grad = g.createRadialGradient(x, y, 0, x, y, r);
+      grad.addColorStop(0, 'rgba(' + rgb + ',' + a + ')');
+      grad.addColorStop(0.45, 'rgba(' + rgb + ',' + a * 0.4 + ')');
+      grad.addColorStop(1, 'rgba(' + rgb + ',0)');
+      g.fillStyle = grad;
+      g.fillRect(x - r, y - r, r * 2, r * 2);
+    }
+    // 银河带：斜穿画面并略带弯曲；spread 为相对带宽的离散度，shift 为偏离中线的距离
+    var mid = size / 2, band = size * 0.075, ux = Math.cos(-0.45), uy = Math.sin(-0.45);
+    function onBand(spread, shift) {
+      var t = (rnd() * 2 - 1) * size * 0.55;
+      var off = gauss() * band * spread + Math.sin(t / size * 6) * band * 0.7 + shift;
+      return [mid + ux * t - uy * off, mid + uy * t + ux * off];
+    }
+    var i, p;
+
+    g.globalCompositeOperation = 'lighter';
+    [[0.28, 0.32, 0.42, '104,80,224', 0.16], [0.78, 0.28, 0.36, '64,112,236', 0.11],
+     [0.68, 0.76, 0.40, '140,104,236', 0.10], [0.20, 0.80, 0.30, '224,108,168', 0.06]].forEach(function (n) {
+      blob(n[0] * size, n[1] * size, n[2] * size, n[3], n[4]);
+    });
+    var tints = ['150,128,255', '120,148,255', '201,191,255', '232,140,200', '246,214,150'];
+    for (i = 0; i < 180; i++) {
+      p = onBand(0.8, 0);
+      blob(p[0], p[1], size * (0.015 + rnd() * 0.06), tints[(rnd() * tints.length) | 0], 0.02 + rnd() * 0.05);
+    }
+    // 微尘星点：大半聚在银河带里
+    var dust = Math.min(14000, Math.round(size * size / 600));
+    for (i = 0; i < dust; i++) {
+      var inBand = rnd() < 0.65;
+      p = inBand ? onBand(1.1, 0) : [rnd() * size, rnd() * size];
+      var d = rnd() < 0.06 ? 1.6 : 1;
+      g.fillStyle = 'rgba(' + PALETTE[(rnd() * PALETTE.length) | 0] + ',' + (inBand ? 0.12 + rnd() * 0.5 : 0.08 + rnd() * 0.4) + ')';
+      g.fillRect(p[0], p[1], d, d);
+    }
+    // 暗尘带：沿中线挖掉部分光，形成银河裂谷
+    g.globalCompositeOperation = 'destination-out';
+    for (i = 0; i < 90; i++) {
+      p = onBand(0.22, band * 0.2);
+      blob(p[0], p[1], size * (0.01 + rnd() * 0.025), '0,0,0', 0.2 + rnd() * 0.3);
+    }
+    nebula = c;
+    nebulaSize = size;
+  }
+
+  function resize() {
+    W = window.innerWidth; H = window.innerHeight;
+    // 窗口还没显示出来（尺寸为 0）时先不画，等它真正有尺寸后的 resize 再来
+    if (!W || !H) return;
+    DPR = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = Math.round(W * DPR); canvas.height = Math.round(H * DPR);
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    var cx = W / 2, cy = H / 2;
+    bg = ctx.createRadialGradient(cx, cy, 0, cx, cy, Math.hypot(cx, cy));
+    bg.addColorStop(0, '#0d0f2a');
+    bg.addColorStop(0.6, '#06071b');
+    bg.addColorStop(1, '#020309');
+    // 星星数量随窗口面积变化，大屏也不稀疏
+    var want = Math.round(Math.min(1100, Math.max(480, W * H / 1700)));
+    while (stars.length < want) stars.push(spawn({}, true));
+    stars.length = want;
+    // 拖动窗口时延后重绘星云，期间沿用旧图
+    clearTimeout(repaint);
+    if (nebula) repaint = setTimeout(paintNebula, 150);
+    else paintNebula();
+  }
+
+  function launchMeteor(now) {
+    var fromLeft = Math.random() < 0.5;
+    var angle = rand(0.35, 0.6);
+    var v = rand(900, 1400);
+    meteors.push({
+      x: fromLeft ? rand(-0.1, 0.5) * W : rand(0.5, 1.1) * W,
+      y: rand(-0.1, 0.35) * H,
+      vx: (fromLeft ? 1 : -1) * Math.cos(angle) * v,
+      vy: Math.sin(angle) * v,
+      born: now, life: rand(700, 1100)
+    });
+    nextMeteor = now + rand(2200, 5200);
+  }
+
+  function frame(now, dt) {
+    if (!bg) return;
+    var t = now / 1000;
+    var cx = W / 2, cy = H / 2, f = Math.max(W, H) * 0.55;
+    if (!still) {
+      var follow = Math.min(1, dt * 2.5);
+      camX += (aimX - camX) * follow;
+      camY += (aimY - camY) * follow;
+    }
+
+    // 跃迁：0.7 秒内由漂移加速到光速
+    var warp = 0;
+    if (warpAt) {
+      warp = Math.min(1, (now - warpAt) / 700);
+      warp = warp * warp * warp;
+      speed = IDLE_SPEED + (WARP_SPEED - IDLE_SPEED) * warp;
+    }
+
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, W, H);
+
+    if (nebula) {
+      var zoom = 1 + warp * 0.35;
+      ctx.save();
+      ctx.globalAlpha = 0.95 - warp * 0.5;
+      ctx.translate(cx + Math.sin(t * 0.05) * W * 0.02 - camX * f * 0.25,
+                    cy + Math.cos(t * 0.04) * H * 0.02 - camY * f * 0.25);
+      ctx.rotate(t * 0.008);
+      ctx.scale(zoom, zoom);
+      ctx.drawImage(nebula, -nebulaSize / 2, -nebulaSize / 2, nebulaSize, nebulaSize);
+      ctx.restore();
+    }
+
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.lineCap = 'round';
+    for (var i = 0; i < stars.length; i++) {
+      var s = stars[i];
+      s.pz = s.z;
+      s.z -= speed * dt;
+      if (s.z <= 0.02) { spawn(s, false); continue; }
+      var wx = s.x - camX, wy = s.y - camY;
+      var sx = cx + (wx / s.z) * f, sy = cy + (wy / s.z) * f;
+      if (sx < -50 || sx > W + 50 || sy < -50 || sy > H + 50) { spawn(s, false); continue; }
+
+      var depth = 1 - s.z;
+      var twinkle = still ? 1 : 0.65 + 0.35 * Math.sin(t * s.tw * 3 + s.phase);
+      var alpha = Math.min(1, depth * 1.4) * (twinkle + (1 - twinkle) * warp);
+      var r = s.size * (0.4 + depth * 1.8);
+      var rgba = 'rgba(' + s.color + ',';
+
+      // 拖尾长度随速度变长：漂移时是点，跃迁时拉成光线
+      var tail = Math.max(s.pz, s.z + speed * 0.06 * (1 + warp * 4));
+      var px = cx + (wx / tail) * f, py = cy + (wy / tail) * f;
+      if (Math.abs(px - sx) + Math.abs(py - sy) > 1.5) {
+        ctx.strokeStyle = rgba + alpha + ')';
+        ctx.lineWidth = r;
+        ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(sx, sy); ctx.stroke();
+        continue;
+      }
+      ctx.fillStyle = rgba + alpha + ')';
+      ctx.beginPath(); ctx.arc(sx, sy, r, 0, Math.PI * 2); ctx.fill();
+      if (r > 1.6) {
+        var R = r * 5;
+        ctx.globalAlpha = alpha * 0.3;
+        ctx.drawImage(GLOW[s.color], sx - R, sy - R, R * 2, R * 2);
+        ctx.globalAlpha = 1;
+      }
+      if (s.hero && warp < 0.05) {
+        var L = r * 5.5;
+        ctx.strokeStyle = rgba + alpha * 0.45 + ')';
+        ctx.lineWidth = 0.7;
+        ctx.beginPath();
+        ctx.moveTo(sx - L, sy); ctx.lineTo(sx + L, sy);
+        ctx.moveTo(sx, sy - L); ctx.lineTo(sx, sy + L);
+        ctx.stroke();
+      }
+    }
+
+    if (!still && !warpAt) {
+      if (!nextMeteor) nextMeteor = now + 1200;
+      if (now >= nextMeteor) launchMeteor(now);
+    }
+    meteors = meteors.filter(function (m) {
+      var age = now - m.born;
+      if (age > m.life) return false;
+      m.x += m.vx * dt; m.y += m.vy * dt;
+      var a = Math.sin((age / m.life) * Math.PI);
+      var tx = m.x - m.vx * 0.14, ty = m.y - m.vy * 0.14;
+      var grad = ctx.createLinearGradient(tx, ty, m.x, m.y);
+      grad.addColorStop(0, 'rgba(201,191,255,0)');
+      grad.addColorStop(1, 'rgba(255,255,255,' + a + ')');
+      ctx.strokeStyle = grad;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath(); ctx.moveTo(tx, ty); ctx.lineTo(m.x, m.y); ctx.stroke();
+      ctx.fillStyle = 'rgba(255,255,255,' + a + ')';
+      ctx.beginPath(); ctx.arc(m.x, m.y, 1.5, 0, Math.PI * 2); ctx.fill();
+      return true;
+    });
+
+    // 跃迁中心的光晕
+    if (warp > 0) {
+      var glow = ctx.createRadialGradient(cx, cy, 0, cx, cy, Math.max(W, H) * 0.5 * warp + 1);
+      glow.addColorStop(0, 'rgba(240,236,255,' + 0.5 * warp + ')');
+      glow.addColorStop(1, 'rgba(240,236,255,0)');
+      ctx.fillStyle = glow;
+      ctx.fillRect(0, 0, W, H);
+    }
+  }
+
+  resize();
+  window.addEventListener('resize', resize);
+  window.addEventListener('pointermove', function (e) {
+    aimX = (e.clientX / W - 0.5) * 0.05;
+    aimY = (e.clientY / H - 0.5) * 0.05;
+  });
+
+  var last = performance.now();
+  function loop(now) {
+    var dt = Math.min(0.05, (now - last) / 1000);
+    last = now;
+    frame(now, dt);
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+
+  // 首次启动（解压、预编译）可能偏慢，过一会儿换一句说明，免得以为卡住
+  setTimeout(function () {
+    if (document.body.classList.contains('leaving')) return;
+    hint.classList.add('swap');
+    setTimeout(function () {
+      hint.textContent = '首次启动需要多一点时间，请稍候…';
+      hint.classList.remove('swap');
+    }, 300);
+  }, 8000);
+
+  // 桌面壳在核心服务就绪、切到工作台前调用：跃迁并淡回浅色底，约 0.9 秒结束。
+  window.ruojingSplashLeave = function () {
+    if (document.body.classList.contains('leaving')) return;
+    warpAt = performance.now();
+    veil.classList.remove('in');
+    document.body.classList.add('leaving');
+  };
+})();
+</script>
+</body>
+</html>

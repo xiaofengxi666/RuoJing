@@ -3,7 +3,8 @@ import { ChevronDown, Code2, ExternalLink, Gamepad2, Maximize2, RotateCw, Wrench
 import { api, errMsg } from '../api'
 import type { Project } from '../types'
 import type { Tab } from '../ui'
-import { addIssue, fixRequest, issueSource, MAX_ISSUES, type PreviewIssue } from '../preview-issues'
+import { fixRequest, MAX_ISSUES } from '../preview-issues'
+import { usePreviewIssues } from '../preview-frame'
 import './play-issues.css'
 
 type Props = { project: Project; onRefresh: () => void; onOpenTab: (tab: Tab) => void; onAskFix?: (text: string) => void }
@@ -13,7 +14,7 @@ export default function PlayPanel({ project, onRefresh, onOpenTab, onAskFix }: P
   const frame = useRef<HTMLIFrameElement>(null)
   const [src, setSrc] = useState('')
   const [error, setError] = useState('')
-  const [issues, setIssues] = useState<PreviewIssue[]>([])
+  const [issues, setIssues] = usePreviewIssues(project.id, src, nonce, frame)
   const [showIssues, setShowIssues] = useState(false)
 
   useEffect(() => {
@@ -27,28 +28,7 @@ export default function PlayPanel({ project, onRefresh, onOpenTab, onAskFix }: P
   }, [project.id, project.preview_url, nonce])
 
   // 每次重新加载都从干净的错误列表开始。
-  useEffect(() => { setIssues([]); setShowIssues(false) }, [src, nonce])
-
-  useEffect(() => {
-    if (!src) return
-    let count = 0
-    const receive = (event: MessageEvent) => {
-      if (event.source !== frame.current?.contentWindow || event.origin !== new URL(src).origin) return
-      const data = event.data
-      if (!data || data.type !== 'ruojing.preview.console' || !['error', 'warn'].includes(data.level)) return
-      if (typeof data.message !== 'string' || count++ >= 200) return
-      const entry = {
-        level: data.level, message: data.message.slice(0, 2000),
-        source: typeof data.source === 'string' ? data.source.slice(0, 500) : '',
-        line: Number.isSafeInteger(data.line) && data.line >= 0 ? Math.min(data.line, 10_000_000) : 0,
-      }
-      void api.previewConsole(project.id, entry).catch(() => {})
-      if (entry.level !== 'error') return
-      setIssues((list) => addIssue(list, entry.message, issueSource(entry.source, src), entry.line))
-    }
-    window.addEventListener('message', receive)
-    return () => window.removeEventListener('message', receive)
-  }, [src, project.id, nonce])
+  useEffect(() => { setShowIssues(false) }, [src, nonce])
 
   // Pick up a preview_url that may have appeared since the project was loaded.
   useEffect(() => {

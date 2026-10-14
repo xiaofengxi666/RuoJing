@@ -1,6 +1,7 @@
 import pytest
 
 from ruojing.runtime.roles import RoleFileError, load_roles
+from ruojing.capabilities import ROLE_IDS
 from ruojing.runtime.tools import registry
 from ruojing.tools import builtin  # noqa: F401 — registers every tool
 
@@ -13,7 +14,7 @@ def write(tmp_path, name="tester", extra="", role_id=None, text=None):
 
 def test_builtin_roles_load_and_only_use_registered_tools():
     roles = load_roles()
-    assert {"producer", "designer", "qa", "web_engineer"} <= set(roles)
+    assert set(roles) == ROLE_IDS
     for role in roles.values():
         assert set(role.tools) <= set(registry.names()), role.id
     assert roles["artist"].color == "#ff7eb6"

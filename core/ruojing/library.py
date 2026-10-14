@@ -12,7 +12,8 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from .events import now
 from .storage import new_id
 from .retrieval import passages
-from .capabilities import TeamInput, MCPInput, ROLE_IDS
+from .capabilities import TeamInput, MCPInput, ROLE_IDS, engineer_for
+ENGINEER_ROLES = {"godot_engineer", "web_engineer", "engine_engineer"}
 ENGINE_IDS = {"godot", "web", "cocos", "unity", "unreal"}
 
 
@@ -21,9 +22,11 @@ class SkillInput(BaseModel):
     name: str = Field(min_length=1, max_length=80)
     description: str = Field(min_length=1, max_length=300)
     instructions: str = Field(min_length=1, max_length=8000)
-    roles: list[str] = Field(default_factory=list, max_length=9)
+    roles: list[str] = Field(default_factory=list, max_length=len(ROLE_IDS))
     engines: list[str] = Field(default_factory=list, max_length=5)
     enabled: bool = True
+    # always：每次任务整段注入（适合必须遵守的规则）；on_demand：列入目录，由专家按需加载。
+    activation: Literal["always", "on_demand"] = "on_demand"
     expected_version: int | None = Field(None, ge=1)
 
     @field_validator("roles", "engines")
@@ -80,6 +83,12 @@ BUILTIN_SKILLS = [
 ]
 
 MAX_SELECTED_SKILLS = len(BUILTIN_SKILLS) + 100
+# 每个专家会话的 Skill 正文上限：预先选定的与按需加载的合计。
+SKILL_BUDGET = 24000
+# 每位专家在同一引擎下常驻 Skill 正文合计上限，保存或启用超出时拒绝，而不是运行时静默丢弃。
+ALWAYS_BUDGET = 6000
+# 自动模式冻结进运行的 Skill 目录条数上限。
+MAX_CATALOG_SKILLS = 60
 
 
 class PluginInput(BaseModel):
@@ -107,13 +116,36 @@ class Library:
 
     def skills(self):
         with self._lock:
-            builtins = [dict(item, builtin=True, version=1, enabled=item["id"] not in self._data["disabled_builtin"])
-                        for item in BUILTIN_SKILLS]
-            plugins = [dict(skill, id=f"{plugin['id']}-{index}", builtin=True, plugin_id=plugin["id"],
-                            plugin_name=plugin["name"], version=plugin["version"],
-                            enabled=plugin["enabled"] and skill["enabled"] and f"{plugin['id']}-{index}" not in self._data["disabled_builtin"])
-                       for plugin in self._data["plugins"] for index, skill in enumerate(plugin["skills"])]
-            return copy.deepcopy(builtins + self._data["skills"] + plugins)
+            return self._skills(self._data)
+
+    @staticmethod
+    def _skills(data):
+        # 内置 Skill 固定常驻；插件 Skill 来自第三方，固定按需；旧版自定义 Skill 没有该字段时按需。
+        builtins = [dict(item, builtin=True, version=1, activation="always", enabled=item["id"] not in data["disabled_builtin"])
+                    for item in BUILTIN_SKILLS]
+        custom = [{"activation": "on_demand", **item} for item in data["skills"]]
+        plugins = [dict(skill, id=f"{plugin['id']}-{index}", builtin=True, plugin_id=plugin["id"],
+                        plugin_name=plugin["name"], version=plugin["version"], activation="on_demand",
+                        enabled=plugin["enabled"] and skill["enabled"] and f"{plugin['id']}-{index}" not in data["disabled_builtin"])
+                   for plugin in data["plugins"] for index, skill in enumerate(plugin["skills"])]
+        return copy.deepcopy(builtins + custom + plugins)
+
+    def _check_always_budget(self, data, item_id: str):
+        """保存或启用常驻 Skill 前，检查它适用的每位专家、每个引擎下常驻正文合计不超限。"""
+        skills = self._skills(data)
+        item = next((skill for skill in skills if skill["id"] == item_id), None)
+        if not item or not item["enabled"] or item["activation"] != "always":
+            return
+        pinned = [skill for skill in skills if skill["enabled"] and skill["activation"] == "always"]
+        for engine in item["engines"] or sorted(ENGINE_IDS):
+            for role in item["roles"] or sorted(ROLE_IDS):
+                if role in ENGINEER_ROLES and role != engineer_for(engine):
+                    continue
+                total = sum(len(skill["instructions"]) for skill in pinned
+                            if (not skill["engines"] or engine in skill["engines"]) and (not skill["roles"] or role in skill["roles"]))
+                if total > ALWAYS_BUDGET:
+                    raise ValueError(f"常驻 Skill 超出上限：{role} 专家在 {engine} 项目中的常驻正文合计 {total} 字，"
+                                     f"上限 {ALWAYS_BUDGET} 字。请改为按需加载，或精简内容")
 
     def entries(self, kind: str):
         with self._lock:
@@ -134,7 +166,7 @@ class Library:
             data = copy.deepcopy(self._data)
             item = dict(body.model_dump(exclude={"version"}), id=new_id("plug"), manifest_version=body.version,
                         version=1, enabled=True, created_at=now(), updated_at=now())
-            item["skills"] = [skill.model_dump(exclude={"expected_version"}) for skill in body.skills]
+            item["skills"] = [dict(skill.model_dump(exclude={"expected_version"}), activation="on_demand") for skill in body.skills]
             data["plugins"].insert(0, item)
             self._commit(data)
             return copy.deepcopy(item)
@@ -200,6 +232,8 @@ class Library:
             elif kind == "knowledge":
                 item["history"] = ((old.get("history", []) + [{k: v for k, v in old.items() if k != "history"}])[-20:] if old else [])
             data[kind] = [item if entry["id"] == item_id else entry for entry in items] if old else [item, *items]
+            if kind == "skills":
+                self._check_always_budget(data, item["id"])
             self._commit(data)
             return copy.deepcopy(item)
 
@@ -226,6 +260,7 @@ class Library:
                 if item is None:
                     raise KeyError(item_id)
                 item.update(enabled=enabled, version=item["version"] + 1, updated_at=now())
+            self._check_always_budget(data, item_id)
             self._commit(data)
             return next(item for item in self.skills() if item["id"] == item_id)
 
@@ -244,7 +279,7 @@ class Library:
                  role: str | None = None):
         available = self.skills()
         if skill_ids is None:
-            # Existing clients continue to receive every enabled, engine-compatible skill.
+            # 未指定时取所有已启用且适用于引擎的 Skill，下方再按生效方式分为常驻与按需两部分。
             skills = [item for item in available if item["enabled"] and (not item["engines"] or project["engine"] in item["engines"])]
         else:
             if len(skill_ids) > MAX_SELECTED_SKILLS:
@@ -279,17 +314,43 @@ class Library:
         for item in knowledge:
             item["truncated"] = len(item["content"]) > 6000
             item["content"], item["passages"] = passages(item["content"], prompt)
+        catalog = None
+        if skill_ids is None:
+            # 自动模式按生效方式拆分：常驻 Skill 整段注入；按需 Skill 连同正文冻结为目录，由专家用 use_skill 加载。
+            # 运行中修改或停用 Skill 不影响本次任务。目录过长时按与需求的相关度保留。
+            catalog = [item for item in skills if item["activation"] != "always"
+                       and (not role or not item["roles"] or role in item["roles"])]
+            skills = [item for item in skills if item["activation"] == "always"]
+            def relevance(item):
+                text = (item["name"] + " " + item["description"]).lower()
+                return sum(token in text for token in tokens)
+            kept = {item["id"] for item in sorted(catalog, key=relevance, reverse=True)[:MAX_CATALOG_SKILLS]}
+            omitted_catalog = len(catalog) - len(kept)
+            catalog = [item for item in catalog if item["id"] in kept]
         # A bounded per-role skill context prevents custom skills from displacing the current task.
         selected, sizes = [], {role: 0 for role in ROLE_IDS}
         for item in skills:
             roles = item["roles"] or sorted(ROLE_IDS)
-            applicable = [role for role in roles if sizes[role] + len(item["instructions"]) <= 24000]
+            applicable = [role for role in roles if sizes[role] + len(item["instructions"]) <= SKILL_BUDGET]
             if applicable:
                 selected.append(dict(item, roles=applicable))
                 for role in applicable:
                     sizes[role] += len(item["instructions"])
-        return copy.deepcopy(dict(captured_at=now(), skills=selected, memories=memories, knowledge=knowledge,
-                                  omitted_knowledge=len(candidates) - len(knowledge), omitted_skills=len(skills) - len(selected)))
+        snapshot = dict(captured_at=now(), skills=selected, memories=memories, knowledge=knowledge,
+                        omitted_knowledge=len(candidates) - len(knowledge), omitted_skills=len(skills) - len(selected))
+        if catalog is not None:
+            snapshot.update(skill_catalog=catalog, omitted_skills=snapshot["omitted_skills"] + omitted_catalog)
+        return copy.deepcopy(snapshot)
+
+
+def catalog_for(snapshot: dict, role: str) -> list[dict]:
+    """本次运行冻结的、当前专家可按需加载的 Skill。"""
+    return [item for item in snapshot.get("skill_catalog", []) if not item["roles"] or role in item["roles"]]
+
+
+def pinned_chars(snapshot: dict, role: str) -> int:
+    """当前专家已整段注入的 Skill 正文字数，与按需加载共用 SKILL_BUDGET。"""
+    return sum(len(item["instructions"]) for item in snapshot.get("skills", []) if not item["roles"] or role in item["roles"])
 
 
 def context_prompt(snapshot: dict, role: str) -> str:
@@ -297,6 +358,10 @@ def context_prompt(snapshot: dict, role: str) -> str:
     for skill in snapshot.get("skills", []):
         if not skill["roles"] or role in skill["roles"]:
             parts.append(f"## Skill：{skill['name']}（{skill['id']} v{skill['version']}）\n{skill['instructions']}")
+    if catalog := catalog_for(snapshot, role):
+        parts.append("## 可按需加载的 Skill\n以下 Skill 已启用且适用于你，正文未展开。开始工作前对照任务挑选相关的，"
+                     "用 use_skill 加载后再动手；与任务无关的不要加载。\n"
+                     + "\n".join(f"- {item['id']}：{item['name']} — {item['description']}" for item in catalog))
     if snapshot.get("memories"):
         parts.append("## 长期记忆\n" + "\n".join(f"- {item['text']}" for item in snapshot["memories"]))
     for item in snapshot.get("knowledge", []):

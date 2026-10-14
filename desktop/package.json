@@ -1,66 +1,21 @@
 {
   "name": "ruojing-desktop",
   "productName": "若境",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "若境 RuoJing — AI 游戏开发专家团桌面客户端",
   "private": true,
-  "main": "main.js",
   "scripts": {
-    "start": "electron .",
-    "dev": "node -e \"require('child_process').spawn(require('electron'),['.'],{stdio:'inherit',env:{...process.env,RUOJING_DEV_URL:process.env.RUOJING_DEV_URL||'http://localhost:5173'}}).on('exit',c=>process.exit(c))\"",
+    "start": "tauri dev --config src-tauri/tauri.dev.conf.json",
+    "dev": "node -e \"require('child_process').spawn('npx',['tauri','dev','--config','src-tauri/tauri.dev.conf.json'],{stdio:'inherit',shell:true,env:{...process.env,RUOJING_DEV_URL:process.env.RUOJING_DEV_URL||'http://localhost:5173'}}).on('exit',c=>process.exit(c))\"",
     "build:web": "npm --prefix ../web run build",
-    "dist": "npm run prepare:python && npm run build:web && npm run stage:core && electron-builder --win nsis && node scripts/check-core.mjs --packaged release/win-unpacked/resources",
     "prepare:python": "node scripts/prepare-python.mjs",
+    "stage:core": "node scripts/stage-core.mjs",
+    "icons": "tauri icon app-icon.png",
+    "dist": "npm run prepare:python && npm run build:web && npm run stage:core && tauri build && node scripts/check-core.mjs --packaged src-tauri/target/release",
     "check:core": "node scripts/check-core.mjs",
-    "dist:dir": "npm run prepare:python && npm run build:web && npm run stage:core && electron-builder --win dir && node scripts/check-core.mjs --packaged release/win-unpacked/resources",
-    "stage:core": "node scripts/stage-core.mjs"
+    "test": "cargo test --manifest-path src-tauri/Cargo.toml"
   },
   "devDependencies": {
-    "electron": "^44.0.0",
-    "electron-builder": "^26.0.0"
-  },
-  "build": {
-    "appId": "com.ruojing.studio",
-    "productName": "若境",
-    "directories": {
-      "output": "release"
-    },
-    "files": [
-      "main.js",
-      "preload.js",
-      "connection-policy.js",
-      "package.json"
-    ],
-    "extraResources": [
-      {
-        "from": ".stage/core",
-        "to": "core"
-      },
-      {
-        "from": "../web/dist",
-        "to": "web/dist"
-      },
-      {
-        "from": "python-runtime",
-        "to": "python"
-      }
-    ],
-    "win": {
-      "target": [
-        {
-          "target": "nsis",
-          "arch": [
-            "x64"
-          ]
-        }
-      ]
-    },
-    "nsis": {
-      "oneClick": false,
-      "perMachine": false,
-      "allowToChangeInstallationDirectory": true,
-      "createDesktopShortcut": true,
-      "shortcutName": "若境"
-    }
+    "@tauri-apps/cli": "^2.12.2"
   }
 }

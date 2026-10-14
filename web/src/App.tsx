@@ -12,8 +12,8 @@ import SettingsPage, { type SettingsTab } from './components/SettingsPage'
 import GuidePage from './components/GuidePage'
 import NewProjectDialog from './components/NewProjectDialog'
 import HomePage, { type CreationRequest } from './components/HomePage'
-import StoragePage from './components/StoragePage'
 import CommunityPage from './components/CommunityPage'
+import CanvasPage from './components/CanvasPage'
 import ModelSelector from './components/ModelSelector'
 import CapabilityPage, { type CapabilityKind, type CapabilitySection } from './components/CapabilityPage'
 
@@ -24,8 +24,8 @@ export type View =
   | { kind: 'project'; tab: Tab }
   | { kind: 'settings'; tab?: SettingsTab }
   | { kind: 'guide' }
-  | { kind: 'storage' }
   | { kind: 'community' }
+  | { kind: 'canvas' }
 
 const LAST_PROJECT_KEY = 'ruojing.lastProject'
 const TAB_KEY = 'ruojing.tab'
@@ -42,7 +42,8 @@ const storedView = (): View => {
   if (kind === 'project') {
     return localStorage.getItem(LAST_PROJECT_KEY) ? { kind, tab: storedTab() } : { kind: 'projects' }
   }
-  if (kind === 'projects' || kind === 'settings' || kind === 'guide' || kind === 'storage' || kind === 'community' || kind === 'experts' || kind === 'skills' || kind === 'extensions') {
+  if (kind === 'storage') return { kind: 'settings', tab: 'storage' }
+  if (kind === 'projects' || kind === 'settings' || kind === 'guide' || kind === 'community' || kind === 'canvas' || kind === 'experts' || kind === 'skills' || kind === 'extensions') {
     return { kind }
   }
   // Remembering a project alone must not bypass the creation home page.
@@ -257,7 +258,7 @@ export default function App() {
       <>
         <button onClick={() => setView({ kind: 'home' })}>创作首页</button>
         <ChevronRight size={12} />
-        <span>{view.kind === 'settings' ? '设置' : view.kind === 'experts' ? '专家中心' : view.kind === 'skills' ? '技能中心' : view.kind === 'extensions' ? '扩展中心' : view.kind === 'storage' ? '存储管理' : view.kind === 'community' ? '社区' : '使用指南'}</span>
+        <span>{view.kind === 'settings' ? '设置' : view.kind === 'experts' ? '专家中心' : view.kind === 'skills' ? '技能中心' : view.kind === 'extensions' ? '扩展中心' : view.kind === 'community' ? '社区' : view.kind === 'canvas' ? '规则画布' : '使用指南'}</span>
       </>
     )
   }
@@ -265,15 +266,15 @@ export default function App() {
   return (
     <MetaContext.Provider value={meta}>
       <ToastContext.Provider value={notify}>
-        <div className={'app-shell' + (!sidebarVisible ? ' sidebar-collapsed' : '') + (compact && mobileNavOpen ? ' sidebar-open' : '')}>
+        <div className={'app-shell' + (view.kind === 'canvas' ? ' canvas-mode' : '') + (!sidebarVisible ? ' sidebar-collapsed' : '') + (compact && mobileNavOpen ? ' sidebar-open' : '')}>
           <Rail
             view={view}
             onHome={() => setView({ kind: 'home' })}
             onProjects={() => setView({ kind: 'projects' })}
             onSettings={() => setView({ kind: 'settings' })}
             onGuide={() => setView({ kind: 'guide' })}
-            onStorage={() => setView({ kind: 'storage' })}
             onCommunity={() => setView({ kind: 'community' })}
+            onCanvas={() => setView({ kind: 'canvas' })}
             onCapability={kind => setView({ kind })}
           />
           {compact && mobileNavOpen && <button className="sidebar-backdrop" tabIndex={-1} aria-label="关闭项目导航" onClick={() => setMobileNavOpen(false)} />}
@@ -292,10 +293,10 @@ export default function App() {
               reloadProjects()
             }}
           />
-          <main className={'main-workspace' + (view.kind === 'home' ? ' is-home' : '')}>
+          <main className={'main-workspace' + (view.kind === 'home' ? ' is-home' : view.kind === 'canvas' ? ' is-canvas' : '')}>
             <div className="main-top">
               <div className="main-top-left">
-                {(!sidebarVisible || compact) && (
+                {(!sidebarVisible || compact) && view.kind !== 'canvas' && (
                   <button className="icon-button sidebar-toggle" aria-label={sidebarVisible ? '收起侧栏' : '展开侧栏'} title={sidebarVisible ? '收起侧栏' : '展开侧栏'} aria-controls="workspace-sidebar" aria-expanded={sidebarVisible} onClick={() => compact ? setMobileNavOpen(open => !open) : toggleSidebar(false)}>
                     <PanelLeft size={18} />
                   </button>
@@ -328,10 +329,10 @@ export default function App() {
               <SettingsPage key={view.tab ?? 'default'} initialTab={view.tab} onSaved={reloadMeta} />
             ) : view.kind === 'guide' ? (
               <GuidePage onStart={() => setView({ kind: 'home' })} onSettings={(tab) => setView({ kind: 'settings', tab })} />
-            ) : view.kind === 'storage' ? (
-              <StoragePage />
             ) : view.kind === 'community' ? (
               <CommunityPage projects={projects} onOpenProject={openProject} />
+            ) : view.kind === 'canvas' ? (
+              <CanvasPage projects={projects} loaded={loaded} initialPid={selectedPid} onOpenProject={openProject} onCreate={() => setView({ kind: 'home' })} />
             ) : view.kind === 'experts' || view.kind === 'skills' || view.kind === 'extensions' ? (
               <CapabilityPage key={`${view.kind}-${view.section ?? 'square'}`} kind={view.kind} initialSection={view.section} onUseTeam={team => setView({ kind: 'home', team })}/>
             ) : view.kind === 'project' && project ? (
@@ -382,7 +383,7 @@ export default function App() {
               />
             )}
 
-            <footer className="workspace-footer">内容由 AI 生成，仅供参考 · 若境 RUOJING 让游戏创意，成为现实</footer>
+            {view.kind !== 'canvas' && <footer className="workspace-footer">内容由 AI 生成，仅供参考 · 若境 RUOJING 让游戏创意，成为现实</footer>}
           </main>
         </div>
 

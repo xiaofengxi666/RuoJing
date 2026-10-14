@@ -44,18 +44,25 @@ def test_team_crud_validation_conflict_and_restart(tmp_path, monkeypatch):
         assert http.delete(f"/api/teams/{item['id']}?version=2").status_code == 200
 
 
-def test_team_snapshot_and_fallback_preserve_members_without_claiming_acceptance(services):
+@pytest.mark.parametrize('with_sound_designer', [False, True])
+def test_team_snapshot_and_fallback_preserve_members_without_claiming_acceptance(services, with_sound_designer):
     def script(messages, tools):
         role = role_of(messages)
         if role.startswith('QA'):
             return reply('', call('report_qa', passed=True, summary='通过', issues=[])) if tool_results(messages) else reply('', call('engine_validate'), call('engine_run'))
+        if '音效设计与制作' in messages[1]['content'].splitlines()[0] and not tool_results(messages):
+            return reply('', call('write_file', path='src/audio.js', content='export function play() {}'),
+                         call('write_file', path='AUDIO.md', content='# 音频接口\nplay()'))
         if role.startswith('HTML5') and 'GDD.md' in messages[1]['content'] and not tool_results(messages):
             return reply('', call('write_file', path='GDD.md', content='# 原型'))
         return reply('完成')
     svc = services(script)
     svc.build = passing_build
     skill = svc.library.save('skills', SkillInput(name='团队规范', description='要求', instructions='团队绑定技能指令', roles=['web_engineer']))
-    profile = svc.library.save('teams', TeamInput(**team_body(skill_ids=[skill['id']])))
+    body = team_body(skill_ids=[skill['id']])
+    if with_sound_designer:
+        body['members'].append({'role': 'sound_designer', 'instructions': '保持声音克制'})
+    profile = svc.library.save('teams', TeamInput(**body))
     project = svc.storage.create_project('示例', 'web', '2d')
     async def main():
         runtime = Team(svc)
@@ -71,7 +78,12 @@ def test_team_snapshot_and_fallback_preserve_members_without_claiming_acceptance
     assert run['acceptance']['criteria'][0]['method'] == 'human_review'
     assert run['acceptance']['criteria'][0]['required']
     assert 'requirements（unverified）' in run['error']
-    assert {task['role'] for task in run['tasks']} == {'web_engineer', 'playtester', 'qa'}
+    expected_roles = {'web_engineer', 'playtester', 'qa'} | ({'sound_designer'} if with_sound_designer else set())
+    assert {task['role'] for task in run['tasks']} == expected_roles
+    audio = next(task for task in run['tasks'] if task['id'] == 'audio')
+    build = next(task for task in run['tasks'] if task['id'] == 'build')
+    assert audio['status'] == 'completed' and 'audio' in build['depends_on']
+    assert (svc.storage.game_dir(project['id']) / 'src/audio.js').is_file()
     assert run['context']['team']['name'] == profile['name']
     systems = [request['messages'][0]['content'] for request in svc.model.requests]
     assert any('先完成核心循环' in system and 'producer 专属要求' in system for system in systems)

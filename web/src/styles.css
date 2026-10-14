@@ -1,6 +1,6 @@
 /* ==========================================================================
    若境 RUO REALM · 游戏创作工作台
-   设计方向：浅灰底 + 白色卡片凸起 + 青柠绿克制点缀
+   设计方向：月白底 + 白色卡片凸起 + 星辉薰衣草紫点缀（取自首页星灵）
    结构：design tokens → 基础 → 布局 → 组件
    ========================================================================== */
 
@@ -9,37 +9,38 @@
   color-scheme: light;
 
   /* 背景层级 */
-  --bg: #f7f7f6;
-  --bg-elev: #efefed;
+  --bg: #f8f7fd;
+  --bg-elev: #efedf8;
   --bg-panel: #ffffff;
-  --bg-hover: #f2f2f1;
+  --bg-hover: #f3f1fa;
   --bg-input: #ffffff;
-  --surface: #f7f7f6;
-  --surface-2: #efefed;
+  --surface: #f8f7fd;
+  --surface-2: #efedf8;
   --raised: #ffffff;
   --control: #ffffff;
 
   /* 边框 */
-  --border: #ececea;
-  --border-strong: #dcdcd9;
-  --border-hover: #cfcfcb;
+  --border: #ebe8f4;
+  --border-strong: #dcd8eb;
+  --border-hover: #cbc5e2;
 
   /* 文字 */
-  --text: #151515;
-  --text-2: #454545;
-  --text-dim: #777774;
-  --text-faint: #a3a3a0;
+  --text: #1b1930;
+  --text-2: #47445e;
+  --text-dim: #74708d;
+  --text-faint: #a4a0b9;
 
-  /* 品牌色 - 青柠绿，只用于强调和点缀 */
-  --brand: #c8ec6c;
-  --brand-deep: #9fd03a;
-  --brand-strong: #7fb522;
-  --brand-ink: #3f7a0c;
-  --brand-soft: #f2f9e1;
-  --brand-line: #d9eeaa;
-  --brand-glow: #eef8d6;
-  --brand-wash: #fbfdf5;
-  --on-brand: #1f2b0d;
+  /* 品牌色 - 星辉薰衣草紫，只用于强调和点缀；--star 为月金辅助色 */
+  --brand: #c9bfff;
+  --brand-deep: #a596f2;
+  --brand-strong: #8270e3;
+  --brand-ink: #5b47c7;
+  --brand-soft: #f2effe;
+  --brand-line: #ddd5fb;
+  --brand-glow: #ece7fe;
+  --brand-wash: #fbfaff;
+  --on-brand: #231b58;
+  --star: #e2b955;
 
   /* 状态色 */
   --ok: #2f7a4e;
@@ -74,15 +75,15 @@
   --radius: var(--radius-sm);
 
   /* 阴影 */
-  --shadow-sm: 0 1px 2px rgba(17, 17, 17, .05);
-  --shadow-md: 0 2px 6px rgba(17, 17, 17, .04), 0 12px 32px rgba(17, 17, 17, .06);
-  --shadow-lg: 0 4px 12px rgba(17, 17, 17, .05), 0 24px 64px rgba(17, 17, 17, .10);
+  --shadow-sm: 0 1px 2px rgba(36, 28, 88, .05);
+  --shadow-md: 0 2px 6px rgba(36, 28, 88, .04), 0 12px 32px rgba(36, 28, 88, .07);
+  --shadow-lg: 0 4px 12px rgba(36, 28, 88, .05), 0 24px 64px rgba(36, 28, 88, .12);
 
   /* 字体 */
   --font: 'PingFang SC', 'Microsoft YaHei UI', 'Microsoft YaHei', 'HarmonyOS Sans SC', system-ui, -apple-system, sans-serif;
   --mono: 'JetBrains Mono', 'Cascadia Code', 'SF Mono', Consolas, Menlo, monospace;
 
-  --role: #777774;
+  --role: #74708d;
 }
 
 /* --- Base Styles ------------------------------------------------------ */

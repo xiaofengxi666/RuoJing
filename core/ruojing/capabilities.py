@@ -4,7 +4,8 @@ from urllib.parse import urlparse
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-ROLE_IDS = {"producer", "designer", "artist", "modeler", "godot_engineer", "web_engineer", "engine_engineer", "qa", "playtester"}
+ROLE_IDS = {"producer", "designer", "artist", "modeler", "sound_designer", "vfx_engineer", "motion_designer",
+            "godot_engineer", "web_engineer", "engine_engineer", "qa", "playtester"}
 ENGINE_IDS = {"godot", "web", "cocos", "unity", "unreal"}
 
 
@@ -29,7 +30,7 @@ class TeamMember(BaseModel):
 class TeamInput(Definition):
     engine: Literal["godot", "web", "cocos", "unity", "unreal"] = "web"
     instructions: str = Field("", max_length=8000)
-    members: list[TeamMember] = Field(min_length=3, max_length=9)
+    members: list[TeamMember] = Field(min_length=3, max_length=len(ROLE_IDS))
     skill_ids: list[str] = Field(default_factory=list, max_length=100)
 
     @model_validator(mode="after")
@@ -57,7 +58,7 @@ class MCPInput(Definition):
     args: list[str] = Field(default_factory=list, max_length=50)
     env: dict[str, str] = Field(default_factory=dict, max_length=30)
     headers: dict[str, str] = Field(default_factory=dict, max_length=30)
-    roles: list[str] = Field(default_factory=list, max_length=9)
+    roles: list[str] = Field(default_factory=list, max_length=len(ROLE_IDS))
 
     @model_validator(mode="after")
     def validate_connection(self):

@@ -53,15 +53,16 @@ class RunLease:
 
 def saved_state(ctx):
     # These are runtime facts, never provider settings/secrets or executable objects.
-    keys = ("file_revisions", "output_references", "engine_checks", "plan", "qa", "team_notes", "playtests", "experience")
+    keys = ("file_revisions", "output_references", "engine_checks", "plan", "qa", "team_notes", "skill_loads", "playtests",
+            "experience")
     return {key: ctx.state[key] for key in keys if key in ctx.state}
 
 
 def restore_state(ctx, state):
     for key, value in state.items():
-        if key == "team_notes":
-            if "team_notes" in ctx.state:
-                merge_notes(ctx.state["team_notes"], value)
+        if key in {"team_notes", "skill_loads"}:
+            if key in ctx.state:
+                merge_notes(ctx.state[key], value)
         elif key in {"file_revisions", "output_references", "engine_checks", "plan", "qa", "playtests", "experience"}:
             ctx.state[key] = json.loads(json.dumps(value))
 
