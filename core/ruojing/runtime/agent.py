@@ -1,6 +1,7 @@
 """One expert working one task, with explicit outcomes and opt-in tool parallelism."""
 import asyncio
 import json
+import time
 from dataclasses import asdict, dataclass, field
 from typing import Literal
 
@@ -29,6 +30,7 @@ class AgentResult:
     artifacts: list[str] = field(default_factory=list)
     steps: int = 0
     usage: dict = field(default_factory=lambda: {"prompt_tokens": 0, "completion_tokens": 0})
+    model_calls: list[dict] = field(default_factory=list)
     status: Literal["completed", "incomplete", "failed"] = "incomplete"
     termination_reason: str = "not_started"
     tool_errors: list[dict] = field(default_factory=list)
@@ -331,8 +333,7 @@ class Agent:
             result.diagnostics["peak_request_chars"] = max(result.diagnostics["peak_request_chars"], size)
             try:
                 async with self.ctx.lane("llm"):
-                    reply = await self.model.chat(messages, tools or None, on_retry=retry,
-                                                  model=self.ctx.services.model_name(self.role.id, purpose or self.model_purpose),
+                    reply = await self._chat(messages, tools or None, result, purpose or self.model_purpose, on_retry=retry,
                                                   on_delta=lambda text: self.ctx.emit("agent.delta", {"text": text}))
                 break
             except LLMError as error:
@@ -351,6 +352,29 @@ class Agent:
         for key in ("prompt_tokens", "completion_tokens"):
             result.usage[key] += int(reply.usage.get(key, 0) or 0)
         return reply
+
+    async def _chat(self, messages, tools, result, purpose, **kwargs):
+        tier = self.ctx.state.get("model_tier")
+        selected = self.ctx.services.model_name(self.role.id, purpose, tier=tier)
+        record = dict(model=selected or self.ctx.services.settings.get("llm.model"), purpose=purpose,
+                      role=self.role.id, tier=tier, status="interrupted", prompt_tokens=None,
+                      completion_tokens=None, retries=0)
+        started = time.monotonic()
+        try:
+            reply = await self.model.chat(messages, tools, model=selected, **kwargs)
+            record.update(status="completed", retries=reply.retries)
+            for key in ("prompt_tokens", "completion_tokens"):
+                value = reply.usage.get(key)
+                if type(value) is int and value >= 0:
+                    record[key] = value
+            return reply
+        except LLMError as error:
+            record.update(status="failed", error_code=error.code)
+            raise
+        finally:
+            record["elapsed_ms"] = round((time.monotonic() - started) * 1000)
+            result.model_calls.append(record)
+            self.ctx.emit("agent.model_call", record)
 
     async def _call(self, call, key):
         recorded = self.journal.tool_record(key) if self.journal else None
@@ -390,8 +414,7 @@ class Agent:
             # emits no task deltas and cannot execute a provider's stray tool call.
             async with asyncio.timeout(60):
                 async with self.ctx.lane("llm"):
-                    reply = await self.model.chat(history, None, max_tokens=max_tokens, on_retry=retry,
-                                                  model=self.ctx.services.model_name(self.role.id, "summary"))
+                    reply = await self._chat(history, None, result, "summary", max_tokens=max_tokens, on_retry=retry)
             for key in ("prompt_tokens", "completion_tokens"):
                 result.usage[key] += int(reply.usage.get(key, 0) or 0)
             return reply

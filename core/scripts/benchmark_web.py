@@ -27,11 +27,25 @@ def main():
     parser.add_argument("--input-price", type=float, help="每百万输入 token 单价")
     parser.add_argument("--output-price", type=float, help="每百万输出 token 单价")
     parser.add_argument("--currency", default="CNY")
+    parser.add_argument("--execution-mode", choices=["team", "auto"], default="team")
+    for tier in ("routing", "focused", "complex"):
+        parser.add_argument("--" + tier + "-model", default="", help="自动模式的模型名称，留空沿用主模型")
+    parser.add_argument("--model-price", nargs=3, action="append", metavar=("MODEL", "INPUT", "OUTPUT"),
+                        help="指定模型每百万输入/输出 token 单价，可重复；未指定的其他模型费用保持未知")
     args = parser.parse_args()
     if not 1 <= args.repeat <= 20 or not 1 <= args.max_requests <= 500 or not 1 <= args.timeout <= 3600:
         parser.error("repeat: 1–20；max-requests: 1–500；timeout: 1–3600")
     if any(price is not None and (not math.isfinite(price) or price < 0) for price in [args.input_price, args.output_price]):
         parser.error("价格须为非负有限数")
+    args.model_prices = {}
+    for name, raw_input, raw_output in args.model_price or []:
+        try:
+            incoming, outgoing = float(raw_input), float(raw_output)
+        except ValueError:
+            parser.error("模型单价须为非负有限数")
+        if not name.strip() or any(not math.isfinite(p) or p < 0 for p in (incoming, outgoing)):
+            parser.error("模型名称不能为空，单价须为非负有限数")
+        args.model_prices[name.strip()] = {"input": incoming, "output": outgoing}
     if Path(args.output).exists():
         parser.error("输出目录必须不存在")
     # Discover installed browser without reading or modifying the user's settings.

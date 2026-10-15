@@ -7,6 +7,15 @@ const event = (type: string, task_id: string, data: Record<string, unknown>): Ru
   type, task_id, data, seq: 1, ts: '2026-10-10T10:00:00Z', project_id: 'p', run_id: 'r', agent: 'qa',
 })
 
+test('automatic route upgrades are visible and survive event replay', () => {
+  const routing = { version: 1, strategy: 'team', reason: '验收未通过，升级修复', escalated: true, history: [] }
+  const ev = event('run.routing', '', { routing })
+  const run = reduceRun({ tasks: [] } as unknown as Run, ev)
+  assert.deepEqual(reduceRun(run, ev).routing, routing)
+  const feed = reduceFeed([], ev, () => '')
+  assert.ok(feed[0].kind === 'status' && feed[0].text === routing.reason)
+})
+
 test('acceptance changes and final QA arrive live without losing the revised contract', () => {
   const run = { tasks: [] } as unknown as Run
   const acceptance = { goal: '保留移动，改善攻击', scope: 'increment', criteria: [] }

@@ -212,24 +212,47 @@ class MeteredModel:
         self.limit, self.calls, self.responses = limit, 0, 0
         self.usage = {"prompt_tokens": 0, "completion_tokens": 0}
         self.usage_complete = True
+        self.default_model = config.get("model", "unknown")
+        self.by_model = {}
 
     async def chat(self, messages, tools=None, **kwargs):
         if self.calls >= self.limit:
             raise LLMError("真实任务基准达到模型请求上限")
         self.calls += 1
+        name = kwargs.get("model") or self.default_model
+        bucket = self.by_model.setdefault(name, dict(requests=0, responses=0, elapsed_seconds=0,
+            usage={"prompt_tokens": 0, "completion_tokens": 0}, usage_complete=True))
+        bucket["requests"] += 1
+        started = time.monotonic()
         try:
             result = await self.client.chat(messages, tools, **kwargs)
         except BaseException:
             self.usage_complete = False
+            bucket["usage_complete"] = False
             raise
+        finally:
+            bucket["elapsed_seconds"] += round(time.monotonic() - started, 3)
         self.responses += 1
+        bucket["responses"] += 1
         for key in self.usage:
             value = result.usage.get(key)
             if type(value) is not int or value < 0:
                 self.usage_complete = False
+                bucket["usage_complete"] = False
             else:
                 self.usage[key] += value
+                bucket["usage"][key] += value
         return result
+
+    def costs(self, input_price, output_price, model_prices=None):
+        prices = {self.default_model: {"input": input_price, "output": output_price}, **(model_prices or {})}
+        result = {}
+        for name, bucket in self.by_model.items():
+            rate = prices.get(name, {})
+            result[name] = {**bucket, "prices_per_million": rate,
+                "estimated_cost": estimate_cost(bucket["usage"], bucket["usage_complete"], rate.get("input"), rate.get("output"))}
+        costs = [bucket["estimated_cost"] for bucket in result.values()]
+        return result, round(sum(costs), 8) if costs and all(cost is not None for cost in costs) else None
 
 
 def estimate_cost(usage, complete, input_price, output_price):
@@ -293,12 +316,14 @@ async def run_case(case, spec, output, browser, config, args, knowledge_mode="of
     model = MeteredModel(config, args.max_requests)
     svc = Services.create(output / "home", model=model)
     # Credentials stay in memory; the isolated settings file contains no model key.
-    svc.settings.update({"llm": {"model": config["model"], "vision_model": config["model"]},
+    task_models = {key: getattr(args, key + "_model", "") or "" for key in ("routing", "focused", "complex")}
+    svc.settings.update({"llm": {"model": config["model"], "vision_model": config["model"], "task_models": task_models},
                          "concurrency": {"tasks": 1, "llm": 1},
                          "engines": {"browser_path": browser}, "agent": {"max_steps": 20}})
     svc.reload()
     team = Team(svc)
     record = {"case": case["id"], "kind": case["kind"], "mode": "live", "knowledge_mode": knowledge_mode,
+              "execution_mode": getattr(args, "execution_mode", "team"), "task_models": task_models,
               "success": False, "model": config["model"], "currency": args.currency, "human_interventions": 0,
               "knowledge_reads_count": 0, "knowledge_read_chars": 0,
               "prices_per_million": {"input": args.input_price, "output": args.output_price}}
@@ -319,7 +344,7 @@ async def run_case(case, spec, output, browser, config, args, knowledge_mode="of
         record["seeded_knowledge_ids"] = seed_knowledge(svc, pid, spec, knowledge_mode == "on")
         record["before_revision"] = svc.storage.game_revision(pid)
         prompt = case["prompt"] + "\n固定验收规格：\n" + spec["contract"]
-        run = team.start(pid, prompt, quality="medium")
+        run = team.start(pid, prompt, mode=record["execution_mode"], quality="medium")
         record["run_id"] = run["id"]
         generation_started = time.monotonic()
         try:
@@ -329,6 +354,7 @@ async def run_case(case, spec, output, browser, config, args, knowledge_mode="of
             record["timed_out"] = True
         record["generation_seconds"] = round(time.monotonic() - generation_started, 3)
         record["run_status"] = run["status"]
+        record["routing"] = run.get("routing")
         record["human_interventions"] = len(run.get("steering", []))
         reads = run.get("knowledge_reads", [])
         record["knowledge_reads_count"] = len(reads)
@@ -347,9 +373,10 @@ async def run_case(case, spec, output, browser, config, args, knowledge_mode="of
     finally:
         await team.shutdown()
         await asyncio.to_thread(svc.preview.close)
+        models, cost = model.costs(args.input_price, args.output_price, getattr(args, "model_prices", None))
         record.update(elapsed_seconds=round(time.monotonic() - started, 3), model_requests=model.calls,
                       model_responses=model.responses, usage=model.usage, usage_complete=model.usage_complete,
-                      estimated_cost=estimate_cost(model.usage, model.usage_complete, args.input_price, args.output_price))
+                      models=models, estimated_cost=cost)
         save(output / "result.json", record)
     return record
 
@@ -411,6 +438,7 @@ async def execute(args, config=None):
     output = Path(args.output).resolve()
     output.mkdir(parents=True, exist_ok=False)
     report = {"schema_version": 1, "mode": args.mode, "knowledge": knowledge_setting, "suite": spec,
+              "execution_mode": getattr(args, "execution_mode", "team"),
               "environment": {"python": platform.python_version(), "system": platform.system(), "browser": Path(args.browser).name},
               "limits": {"requests_per_case": args.max_requests, "seconds_per_case": args.timeout},
               "records": [], "summary": summarize([])}

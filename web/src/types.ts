@@ -37,6 +37,7 @@ export type Settings = {
     max_retries: number
     max_stream_retries: number
     role_models: { producer: string; engineer: string; qa: string; summary: string }
+    task_models: { routing: string; focused: string; complex: string }
   }
   image: {
     default: 'dashscope' | 'openai' | 'comfyui'
@@ -221,7 +222,7 @@ export type Task = {
 export type TeamNote = { task_id: string; role: string; kind: 'decision' | 'interface' | 'issue' | 'handoff' | 'rejected'; text: string; ts: string }
 
 export type RunStatus = 'queued' | 'planning' | 'awaiting_approval' | 'running' | 'completed' | 'incomplete' | 'failed' | 'cancelled' | 'interrupted'
-export type RunMode = 'team' | 'expert'
+export type RunMode = 'auto' | 'team' | 'expert'
 export type CallResolution = { session_id: string; key: string; decision: 'retry' | 'skip' }
 
 export type PlanQuestion = { id: string; question: string; options: string[]; recommended: number; reason?: string }
@@ -244,6 +245,11 @@ export type AttachmentRef = { kind: 'asset' | 'file'; ref: string }
 export type RunAttachment = AttachmentRef & { name: string; asset_kind?: AssetKind; source?: string }
 
 export type Run = {
+  requested_mode?: RunMode
+  routing?: { version: number; strategy: 'pending' | 'focused' | 'team'; reason: string; escalated?: boolean;
+    history: { strategy: string; reason: string; at: string }[] }
+  session_model_calls?: Record<string, { model: string; purpose: string; role: string; tier: string | null;
+    status: string; prompt_tokens: number | null; completion_tokens: number | null; retries: number; elapsed_ms: number }[]>
   acceptance?: AcceptanceContract | null
   acceptance_history?: { contract: AcceptanceContract; steering_revision: number }[]
   steering?: SteeringInput[]

@@ -18,6 +18,8 @@ python -B scripts/benchmark_web.py --mode self-check --output ../.validation/web
 
 ## 真实模型任务与知识开/关对照
 
+支持 `--execution-mode auto` 与默认 `team` 做执行路径对照，并通过 `--model-price` 记录不同模型的费用；具体参数和边界见 [自动安排与评测](automatic-routing.md#调用记录与评测)。
+
 通过运行环境提供 `RJ_TEST_URL`、`RJ_TEST_MODEL`、`RJ_TEST_KEY`，再执行：
 
 ```powershell

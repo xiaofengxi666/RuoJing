@@ -526,7 +526,7 @@ class RunIn(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True)
 
     prompt: str = Field(min_length=2, max_length=8000)
-    mode: Literal["team", "expert"] = "team"
+    mode: Literal["auto", "team", "expert"] = "team"
     role: str | None = None
     team_id: str | None = Field(None, min_length=1, max_length=100)
     skill_ids: list[str] | None = Field(None, max_length=MAX_SELECTED_SKILLS)

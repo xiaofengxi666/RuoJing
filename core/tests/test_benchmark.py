@@ -112,3 +112,27 @@ def test_live_runner_cannot_accept_models_unverified_completion(tmp_path, monkey
     assert result['model_requests'] <= 4
     assert not result['after']['passed']
     assert (tmp_path / 'result.json').is_file() and (tmp_path / 'run.json').is_file()
+
+
+def test_mixed_model_prices_and_failures_cannot_be_counted_as_free(monkeypatch):
+    async def chat(self, messages, tools=None, **kwargs):
+        if kwargs.get("model") == "failed":
+            raise LLMError("service unavailable")
+        return ChatResult("done", usage=dict(prompt_tokens=1000, completion_tokens=200))
+
+    monkeypatch.setattr('ruojing.llm.OpenAICompatible.chat', chat)
+    model = MeteredModel({"model": "primary"}, 4)
+
+    async def main():
+        await model.chat([])
+        await model.chat([], model="small")
+        buckets, cost = model.costs(2, 8)
+        assert buckets["primary"]["estimated_cost"] == .0036
+        assert buckets["small"]["estimated_cost"] is None and cost is None
+        buckets, cost = model.costs(2, 8, {"small": {"input": 1, "output": 2}})
+        assert cost == .005 and buckets["small"]["requests"] == 1
+        with pytest.raises(LLMError):
+            await model.chat([], model="failed")
+        buckets, cost = model.costs(2, 8, {"small": {"input": 1, "output": 2}, "failed": {"input": 1, "output": 2}})
+        assert not buckets["failed"]["usage_complete"] and cost is None
+    asyncio.run(main())

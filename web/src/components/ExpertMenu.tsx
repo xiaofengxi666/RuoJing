@@ -50,8 +50,12 @@ export function useExpertMenu({ engine, mode, role, teamId, experts, disabled, o
 
   const entry: PlusEntry = {
     kind: 'submenu', id: 'experts', label: '专家', icon: Users, searchPlaceholder: '搜索专家团或专家…',
-    value: mode === 'expert' ? expertName : team?.name ?? '默认专家团',
+    value: mode === 'auto' ? '自动安排' : mode === 'expert' ? expertName : team?.name ?? '默认专家团',
     groups: [
+      { title: '按需求安排', options: [
+        { id: 'auto', label: '自动安排', description: '局部任务交给一名专家，复杂制作安排专家团；保留验收', icon: Sparkles,
+          checked: mode === 'auto', onSelect: () => { onMode('auto'); onTeam('') } },
+      ] },
       { title: '专家团协作', options: [
         { id: 'team:', label: '默认专家团', description: '由制作人按任务需要协调专家', icon: Sparkles, checked: mode === 'team' && !teamId, onSelect: () => chooseTeam('') },
         ...available.map(item => ({ id: `team:${item.id}`, label: item.name, icon: Users, badge: `${item.members.length} 人`, disabled: loading || !!error,
@@ -68,7 +72,9 @@ export function useExpertMenu({ engine, mode, role, teamId, experts, disabled, o
     ],
   }
 
-  const chip = mode === 'expert'
+  const chip = mode === 'auto'
+    ? <ComposerChip icon={Sparkles} kind="协作" label="自动安排" disabled={disabled} onRemove={() => onMode('team')}/>
+    : mode === 'expert'
     ? <ComposerChip icon={User} kind="专家" label={expertName || '未选择'} disabled={disabled} onRemove={() => onMode('team')}/>
     : teamId ? <ComposerChip icon={Users} kind="专家团" label={team?.name ?? (loading ? '读取中…' : '所选专家团不可用')} warning={!loading && (missing || !!error)} disabled={disabled} onRemove={() => onTeam('')}/>
     : null

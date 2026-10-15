@@ -14,6 +14,7 @@ import {
   X,
 } from 'lucide-react'
 import { api, errMsg } from '../api'
+import { localIntent } from '../intent'
 import { useEvents, type Subscribe } from '../events'
 import { byCreatedDesc, reduceFeed, reduceRun, RUN_STATUS_LABEL, type FeedItem } from '../feed'
 import { roleName, useMeta } from '../meta'
@@ -59,7 +60,7 @@ export default function TeamPanel({ project, subscribe, onOpenTab, draft, onDraf
 
   // Composer
   const [prompt, setPrompt] = useState('')
-  const [mode, setMode] = useState<RunMode>('team')
+  const [mode, setMode] = useState<RunMode>('auto')
   const [quality, setQuality] = useState<GameQuality>(project.quality ?? 'high')
   const [role, setRole] = useState('')
   const [teamId, setTeamId] = useState('')
@@ -92,7 +93,7 @@ export default function TeamPanel({ project, subscribe, onOpenTab, draft, onDraf
     if (!role && roles.length) setRole(roles[0].id)
   }, [roles, role])
   const expertMenu = useExpertMenu({ engine: project.engine, mode, role, teamId, experts: roles, disabled: submitting, onMode: setMode, onRole: setRole, onTeam: setTeamId })
-  const runMode = useRunModeMenu(mode === 'team', submitting)
+  const runMode = useRunModeMenu(mode !== 'expert', submitting)
   const attachments = useAttachments({ project, disabled: submitting })
 
   const loadRuns = useCallback(async () => {
@@ -203,6 +204,12 @@ export default function TeamPanel({ project, subscribe, onOpenTab, draft, onDraf
     if (text.length < 2 || submitting) return
     if (mode === 'expert' && !role) return
     if (mode === 'team' && expertMenu.teamIssue) return
+    const action = mode === 'auto' && !attachments.items.length ? localIntent(text) : null
+    if (action) {
+      setPrompt('')
+      onOpenTab(action)
+      return
+    }
     setSubmitting(true)
     setError(null)
     try {
@@ -276,7 +283,7 @@ export default function TeamPanel({ project, subscribe, onOpenTab, draft, onDraf
               cancelling={cancelling} onCancel={cancel} onDecided={() => { setSteerDraft(''); void refreshRunDetail(run.id) }} />}
             <section className="run-card">
               <div className="run-card-head">
-                <span className="note-shot">{run.mode === 'team' ? '专家团' : roleName(roles, run.role)}</span>
+                <span className="note-shot">{run.requested_mode === 'auto' ? '自动安排' : run.mode === 'team' ? '专家团' : roleName(roles, run.role)}</span>
                 {run.goal_mode && <span className="note-shot"><Target size={12}/> 目标模式</span>}
                 {project.engine === 'web' && <span className="note-shot">制作质量：{run.quality ? qualityLabel(run.quality) : '未记录'}</span>}
                 <strong>本次需求</strong>
@@ -288,6 +295,18 @@ export default function TeamPanel({ project, subscribe, onOpenTab, draft, onDraf
                 <small className="muted">{fmtRelative(run.created_at)}</small>
               </div>
               <p className="run-prompt">{run.prompt}</p>
+              {run.routing && <div className="run-block" role="status">
+                <span className="section-eyebrow">{run.routing.strategy === 'pending' ? '正在安排' : run.routing.strategy === 'focused' ? '局部制作 · 保留验收' : run.routing.escalated ? '已升级为专家团' : '专家团协作'}</span>
+                <p>{run.routing.reason}</p>
+              </div>}
+              {!!run.session_model_calls && <details className="run-block">
+                <summary>专家推理记录 · {Object.values(run.session_model_calls).flat().length} 次</summary>
+                <p className="muted">记录规划、制作与验收的模型请求。视觉评审和资产生成服务不包含在此列表中。</p>
+                {Object.entries(run.session_model_calls).map(([session, calls]) => <div key={session}>
+                  <small className="muted">{session.startsWith('plan') ? '规划' : session.startsWith('summary') ? '交付总结' : roleName(roles, calls[0]?.role)}</small>
+                  {calls.map((call, index) => <p key={index}>{call.model} · {(call.elapsed_ms / 1000).toFixed(1)} 秒 · {call.status === 'completed' ? '已返回' : '未完成'} · {call.prompt_tokens === null || call.completion_tokens === null ? '用量未知' : `${call.prompt_tokens + call.completion_tokens} Tokens`}{call.retries > 0 ? ` · 重试 ${call.retries} 次` : ''}</p>)}
+                </div>)}
+              </details>}
               {!!run.steering?.length && <div className="run-block steering-history">
                 <span className="section-eyebrow">运行中补充</span>
                 {run.steering.map(item => <div key={item.id}>
@@ -405,7 +424,7 @@ export default function TeamPanel({ project, subscribe, onOpenTab, draft, onDraf
             maxLength={8000}
             onChange={(e) => setPrompt(e.target.value)}
             placeholder={
-              mode === 'team'
+              mode !== 'expert'
                 ? run
                   ? '继续给专家团布置任务…（例如：把主角换成像素风小狐狸，再加一个 Boss 关）'
                   : '描述你想做的游戏…（例如：一个像素风横版平台跳跃游戏，主角是一只会二段跳的猫）'
@@ -531,7 +550,7 @@ export default function TeamPanel({ project, subscribe, onOpenTab, draft, onDraf
                       <span className={'version-dot ' + (RUN_TONE[r.status] ?? '')} />
                       <span className="version-content">
                         <span className="label-row">
-                          <strong>{r.mode === 'team' ? '专家团协作' : roleName(roles, r.role)}</strong>
+                          <strong>{r.requested_mode === 'auto' ? '自动安排' : r.mode === 'team' ? '专家团协作' : roleName(roles, r.role)}</strong>
                           <small>{fmtRelative(r.created_at)}</small>
                         </span>
                         <span className="version-prompt">{r.prompt}</span>

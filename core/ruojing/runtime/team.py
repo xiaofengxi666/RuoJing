@@ -20,6 +20,7 @@ from .agent import Agent
 from .roles import shared_prompt
 from .rollout import JournalError, RecoveryRequired, RunLease, SessionJournal, merge_notes, rollout_dir
 from .scheduler import check_graph, execute
+from .routing import AUTO_PLANNING, CAPACITY_FAILURES, needs_escalation, plan_route
 from .tools import ToolContext, ToolRegistry, registry
 
 ENGINE_ROLES = {"godot_engineer", "web_engineer", "engine_engineer", "sound_designer", "vfx_engineer", "motion_designer",
@@ -88,6 +89,13 @@ class Team:
               skill_ids: list[str] | None = None, team_id: str | None = None, quality: str | None = None,
               review_plan: bool = False, goal_mode: bool = False, attachments: list[dict] | None = None) -> dict:
         project = self.services.storage.get_project(pid)
+        if mode not in {"auto", "team", "expert"}:
+            raise ValueError("制作模式须为 auto、team 或 expert")
+        requested_mode = mode
+        if mode == "auto":
+            if role:
+                raise ValueError("指定专家时请使用单专家模式")
+            mode = "team"  # Automatic production shares every team acceptance/recovery gate.
         attached = self._attachments(pid, attachments or [])
         selected_quality = quality if quality is not None else project.get("quality", "high")
         production = quality_snapshot(selected_quality, self.services.settings)
@@ -112,6 +120,9 @@ class Team:
                    plan_summary="", tasks=[], notes=[], replans=[], summary="", error="", created_at=now(), finished_at=None,
                    usage={"prompt_tokens": 0, "completion_tokens": 0})
         run["context"] = context
+        run["requested_mode"] = requested_mode
+        if requested_mode == "auto":
+            run["routing"] = dict(version=1, strategy="pending", reason="正在读取工程并确定制作范围", history=[])
         if mode == "team":
             run["acceptance_version"] = 1
             # 计划确认：制作人提交计划后暂停，等用户批准或提出修改意见再执行；目标模式下自动持续执行。
@@ -420,6 +431,7 @@ class Team:
             break
 
     async def _apply_steering(self, run, project):
+        self._escalate_route(run, "用户追加了要求，重新评估范围并安排后续任务")
         pending = self._pending_steering(run)
         revision = pending[-1]["seq"]
         active = self._active_tasks(run)
@@ -442,7 +454,7 @@ class Team:
                      "\n".join(f"- {t['id']} ({t['role']}) [{t['status']}] {t['title']}: "
                                f"{(t['result'] or t['error'])[:PROGRESS_LIMIT]}" for t in active))
             result = await agent.run(brief)
-            self._add_usage(run, result.usage, ctx.session_id)
+            self._add_usage(run, result.usage, ctx.session_id, result.model_calls)
             plan = ctx.state.get("plan")
         if plan:
             if run.get("acceptance_version") and plan.get("acceptance"):
@@ -477,6 +489,8 @@ class Team:
 
     def _ensure_web_polish(self, run: dict, tasks: list[dict]) -> None:
         """Serialize a dedicated polish pass before final QA, including custom team plans."""
+        if run.get("routing", {}).get("strategy") == "focused":
+            return  # The single maker owns the requested polish; verification remains mandatory.
         if not run.get("production", {}).get("polish") or not any(t["role"] == "web_engineer" for t in tasks):
             return
         if run.get("acceptance", {}).get("scope") in {"asset", "presentation"}:
@@ -621,13 +635,17 @@ class Team:
         return "completed", ""
 
     async def _plan(self, run: dict, project: dict, *, feedback: str = "", round_no: int = 1,
-                    previous: dict | None = None) -> dict:
+                    previous: dict | None = None, complex_retry: bool = False) -> dict:
         role = self.services.roles["producer"]
+        automatic = run.get("requested_mode") == "auto"
+        complex_retry = complex_retry or bool(run.get("routing", {}).get("escalated"))
         # Every revision is a new session, so restart recovery never replays an older plan.
-        ctx = self._ctx(run, None, role.id, session_id="plan" if round_no == 1 else f"plan:r{round_no}")
+        session_id = "plan" if round_no == 1 else f"plan:r{round_no}"
+        ctx = self._ctx(run, None, role.id, session_id=session_id + (":complex" if complex_retry else ""))
         ctx.state["plan_review"] = bool(run.get("review_plan"))
         agent = Agent(role, self.services.model, registry, ctx, system=self._system(role, project, run),
-                      max_steps=8, stop_tools=frozenset({"submit_plan"}))
+                      max_steps=8, stop_tools=frozenset({"submit_plan"}),
+                      model_purpose="routing" if automatic and not complex_retry else "task")
         brief = (f"用户需求：{run['prompt']}\n\n项目：{project['name']}（引擎 {project['engine']}，{project['dimension'].upper()}）\n"
                  f"项目描述：{project.get('description') or '无'}\n先 read_project 并阅读相关现有文件，制定计划并调用 submit_plan。"
                  "acceptance 必须说明本次目标、已有行为的回归项和具体验证方法。局部修改不要规划为重做整个游戏。")
@@ -640,8 +658,18 @@ class Team:
                       f"上一版任务：{'；'.join(t['title'] for t in previous['tasks'])}\n"
                       f"{feedback}\n请据此修订后重新调用 submit_plan，未被提及的部分尽量保持不变。")
         result = await agent.run(brief)
-        self._add_usage(run, result.usage, ctx.session_id)
+        self._add_usage(run, result.usage, ctx.session_id, result.model_calls)
         plan = ctx.state.get("plan")
+        if not plan and automatic:
+            primary = self.services.model_name(role.id, "routing") or self.services.settings.get("llm.model")
+            stronger = self.services.settings.get("llm.task_models.complex", "").strip()
+            if not complex_retry and result.termination_reason in CAPACITY_FAILURES and stronger and stronger != primary:
+                self._set_route(run, "team", "初始规划未提交有效计划，使用复杂制作模型重试一次", escalated=True)
+                return await self._plan(run, project, feedback=feedback, round_no=round_no,
+                                        previous=previous, complex_retry=True)
+            # An unavailable router or an invalid contract is not permission to start
+            # a guessed production plan. Credentials/quota/policy failures never switch models.
+            raise LLMError(result.text or "自动规划未提交有效的任务与验收清单", code=result.termination_reason)
         if not plan:
             self._emit(run, "log", {"level": "warning", "message": "制作人未提交计划，使用默认流程"})
             plan = default_plan(project, run["prompt"])
@@ -653,7 +681,27 @@ class Team:
                     if task["role"] not in allowed:
                         task["role"] = engineer
                 plan["summary"] = "按自定义团队分工执行默认流程：策划 → 制作 → 验收"
+        if run.get("requested_mode") == "auto":
+            strategy, reason = plan_route(plan)
+            if run.get("team_id"):
+                strategy, reason = "team", "使用指定专家团的协作流程"
+            self._set_route(run, strategy, reason)
         return plan
+
+    def _set_route(self, run, strategy, reason, *, escalated=False):
+        previous = run.get("routing", {})
+        if previous.get("escalated"):
+            return  # A repaired/expanded task never silently returns to the lighter path.
+        if previous.get("strategy") == strategy and previous.get("reason") == reason:
+            return
+        history = [*previous.get("history", []), dict(strategy=strategy, reason=reason, at=now())]
+        run["routing"] = dict(version=1, strategy=strategy, reason=reason, escalated=escalated, history=history)
+        self._save(run)
+        self._emit(run, "run.routing", {"routing": run["routing"]})
+
+    def _escalate_route(self, run, reason):
+        if run.get("routing", {}).get("strategy") == "focused":
+            self._set_route(run, "team", reason, escalated=True)
 
     def _adopt_plan(self, run: dict, project: dict, plan: dict) -> None:
         run["plan_summary"] = plan["summary"]
@@ -798,7 +846,7 @@ class Team:
             task.update(status="failed", error=str(error), finished_at=now())
             self._task_changed(run, task)
             return
-        self._add_usage(run, result.usage, ctx.session_id)
+        self._add_usage(run, result.usage, ctx.session_id, result.model_calls)
         task.update(status=result.status, termination_reason=result.termination_reason, result=result.text,
                     artifacts=result.artifacts, steps=result.steps, tool_errors=result.tool_errors,
                     diagnostics=result.diagnostics, finished_at=now())
@@ -840,6 +888,8 @@ class Team:
             if any(t["status"] != "completed" for t in self._active_tasks(run)):
                 if recovery["replans"] >= max_replans:
                     return
+                if needs_escalation(self._active_tasks(run)):
+                    self._escalate_route(run, "局部任务未能完成，升级后在现有成果上重新规划")
                 if not await self._replan(run, project, recovery["replans"] + 1):
                     return
             elif recovery["fixes"] < max_fixes and self._fix_round(run, project, recovery["fixes"] + 1):
@@ -863,7 +913,7 @@ class Team:
         agent = Agent(role, self.services.model, registry, ctx, system=self._system(role, project, run),
                       max_steps=8, stop_tools=frozenset({"submit_plan"}))
         result = await agent.run(self._replan_brief(run, project, done))
-        self._add_usage(run, result.usage, ctx.session_id)
+        self._add_usage(run, result.usage, ctx.session_id, result.model_calls)
         run["recovery"]["replans"] = round_no
         plan = ctx.state.get("plan")
         if not plan:
@@ -941,6 +991,11 @@ class Team:
             return False
         repairable = [i for i in verdict["issues"] if i["owner"] != "human"]
         issues = [i for i in repairable if i["severity"] in {"blocker", "major"}] or repairable
+        # 轻微问题先由局部路径自行修复；严重问题或上一轮修复后仍未通过才升级，避免小瑕疵就切到复杂模型。
+        if any(i["severity"] in {"blocker", "major"} for i in issues):
+            self._escalate_route(run, "验收发现严重问题，进入专家团修复并重新验证")
+        elif issues and round_no > 1:
+            self._escalate_route(run, "上一轮修复后验收仍未通过，进入专家团修复并重新验证")
         if not issues:
             return False
         by_owner: dict[str, list[dict]] = {}
@@ -978,7 +1033,8 @@ class Team:
         return True
 
     async def _summarize(self, run: dict, project: dict) -> str:
-        lines = [f"- [{t['status']}{'，已由补救任务替代' if t.get('superseded') else ''}] "
+        labels = {"completed": "完成", "incomplete": "未完成", "failed": "失败", "cancelled": "取消", "skipped": "跳过"}
+        lines = [f"- [{labels.get(t['status'], t['status'])}{'，已由补救任务替代' if t.get('superseded') else ''}] "
                  f"{self.services.roles[t['role']].name}·{t['title']}：{(t['result'] or t['error'])[:400]}"
                  for t in run["tasks"]]
         lines.extend(f"- QA {t['title']}：{'通过' if t['qa']['passed'] else '未通过'}；{t['qa']['summary']}"
@@ -989,6 +1045,8 @@ class Team:
         digest = "\n".join(lines)
         if run["mode"] == "expert":
             return digest if len(run["tasks"]) > 1 else run["tasks"][0]["result"] or run["tasks"][0]["error"]
+        if run.get("routing", {}).get("strategy") == "focused":
+            return digest  # Already grounded in task and verification results; no extra summary call.
         revision = max((item["seq"] for item in run.get("steering", []) if item["status"] == "scheduled"), default=0)
         ctx = self._ctx(run, None, "producer", session_id=f"summary:{revision}" if revision else "summary")
         agent = Agent(replace(self.services.roles["producer"], tools=[]), self.services.model, ToolRegistry(), ctx,
@@ -997,7 +1055,7 @@ class Team:
                       "程序给出未完成原因时，明确说明未完成，不能宣称已通过验收或可交付。")
         result = await agent.run(f"用户需求：{run['prompt']}\n引擎：{project['engine']}\n方案：{run['plan_summary']}\n"
                                  f"未完成原因：{run.get('error') or '无'}\n任务成果：\n{digest}")
-        self._add_usage(run, result.usage, ctx.session_id)
+        self._add_usage(run, result.usage, ctx.session_id, result.model_calls)
         return result.text if result.status == "completed" else digest
 
     def _attachments(self, pid: str, items: list[dict]) -> list[dict]:
@@ -1032,6 +1090,8 @@ class Team:
         if role.id == "producer":
             parts.append(self._roster(project, run))
         if run:
+            if run.get("requested_mode") == "auto" and role.id == "producer":
+                parts.append(AUTO_PLANNING)
             if run.get("goal_mode"):
                 parts.append("# 目标模式（Goal Mode）\n本次运行以最终目标为导向持续推进。请严格对照目标与验收标准自检、修复，直到所有目标条件全部达成。")
             parts.append(attachments_prompt(run.get("attachments") or []))
@@ -1115,6 +1175,8 @@ class Team:
         ctx = ToolContext(self.services, run["project_id"], run_id=run["id"], task_id=task_id, role=role,
                           session_id=session_id or f"task:{task_id}")
         ctx.state["runtime_settings"] = run.get("runtime_settings", self.services.settings.section("agent"))
+        if route := run.get("routing"):
+            ctx.state["model_tier"] = "focused" if route["strategy"] == "focused" else "complex"
         ctx.steering = lambda: run.get("steering", [])
         if run.get("acceptance_version"):
             ctx.state["acceptance_required"] = role == "producer" and (
@@ -1163,7 +1225,8 @@ class Team:
                    task_id=task["id"], agent=task["role"])
         self._save(run)
 
-    def _add_usage(self, run, usage, session_id):
+    def _add_usage(self, run, usage, session_id, model_calls=()):
+        run.setdefault("session_model_calls", {})[session_id] = list(model_calls)
         ledger = run.setdefault("session_usage", {})
         ledger[session_id] = usage.copy()
         for key in ("prompt_tokens", "completion_tokens"):

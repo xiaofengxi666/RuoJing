@@ -16,7 +16,8 @@ SECRET_KEYS = {"api_key"}
 DEFAULTS = {
     "llm": {"base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1", "api_key": "", "model": "qwen-plus",
             "vision_model": "qwen-vl-max", "temperature": 0.4, "max_tokens": 8192, "max_retries": 3, "max_stream_retries": 2,
-            "role_models": {"producer": "", "engineer": "", "qa": "", "summary": ""}},
+            "role_models": {"producer": "", "engineer": "", "qa": "", "summary": ""},
+            "task_models": {"routing": "", "focused": "", "complex": ""}},
     "image": {
         "default": "dashscope",
         "dashscope": {"api_key": "", "model": "wanx2.1-t2i-turbo", "base_url": "https://dashscope.aliyuncs.com"},
@@ -37,7 +38,7 @@ DEFAULTS = {
     "concurrency": {"tasks": 2, "llm": 4, "image": 2, "model3d": 2, "blender": 1, "engine": 1},
     "agent": {"max_steps": 24, "max_fix_rounds": 2, "max_replans": 1, "context_budget": 160000,
               "max_parallel_tools": 4, "llm_compaction": True, "max_context_retries": 3},
-    "creation": {"engine": "web", "dimension": "2d", "mode": "team", "quality": "high", "project_directory": ""},
+    "creation": {"engine": "web", "dimension": "2d", "mode": "auto", "quality": "high", "project_directory": ""},
     "appearance": {"theme": "light", "reduce_motion": False},
     "memory": {"enabled": True, "items": []},
 }
@@ -67,7 +68,7 @@ class CreationSettings(BaseModel):
     model_config = ConfigDict(extra="forbid")
     engine: Literal["web", "godot", "cocos", "unity", "unreal"] = "web"
     dimension: Literal["2d", "3d"] = "2d"
-    mode: Literal["team", "expert"] = "team"
+    mode: Literal["auto", "team", "expert"] = "auto"
     quality: Quality = "high"
     project_directory: str = Field("", max_length=2000)
 
@@ -124,10 +125,11 @@ def validate_settings(data: dict) -> dict:
             raise ValueError(f"{section}.{key} 必须在 {low}–{high} 之间")
     if not data["llm"]["model"].strip():
         raise ValueError("请填写大模型名称")
-    for role, model in data["llm"]["role_models"].items():
-        if len(model) > 200 or any(ord(c) < 32 for c in model):
-            raise ValueError(f"llm.role_models.{role} 须为不超过 200 字的模型名称")
-        data["llm"]["role_models"][role] = model.strip()
+    for group in ("role_models", "task_models"):
+        for role, model in data["llm"][group].items():
+            if len(model) > 200 or any(ord(c) < 32 for c in model):
+                raise ValueError(f"llm.{group}.{role} 须为不超过 200 字的模型名称")
+            data["llm"][group][role] = model.strip()
     # Windows Explorer's “copy as path” adds quotes; these are not part of the path.
     for key, value in data["engines"].items():
         data["engines"][key] = value.strip().strip('"').strip()

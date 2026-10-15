@@ -77,6 +77,8 @@ export function reduceFeed(feed: FeedItem[], ev: RuoEvent, taskTitle: (id: strin
   const isOpenStream = (x: FeedItem) => x.kind === 'text' && x.streaming && x.task_id === ev.task_id
 
   switch (ev.type) {
+    case 'run.routing':
+      return push(feed, { ...base, kind: 'status', tone: 'info', text: d.routing.reason })
     case 'acceptance.updated':
       return push(feed, { ...base, kind: 'status', tone: 'info', text: '本次验收清单已保存，后续制作与修复按此检查。' })
     case 'agent.delta': {
@@ -199,6 +201,8 @@ export function reduceFeed(feed: FeedItem[], ev: RuoEvent, taskTitle: (id: strin
 export function reduceRun(run: Run, ev: RuoEvent): Run {
   const d = ev.data ?? {}
   switch (ev.type) {
+    case 'run.routing':
+      return { ...run, routing: d.routing }
     case 'acceptance.updated':
       return { ...run, acceptance: d.acceptance, acceptance_history: d.acceptance_history ?? [] }
     case 'run.steering':

@@ -159,7 +159,7 @@ export default function HomePage({ projects, busy, onStart, onOpenProject, onPro
   const [dimension, setDimension] = useState<Dimension>('2d')
   const [quality, setQuality] = useState<GameQuality>('high')
   const qualityInitialized = useRef(false)
-  const [mode, setMode] = useState<RunMode>('team')
+  const [mode, setMode] = useState<RunMode>('auto')
   const [role, setRole] = useState('')
   const loadId = useRef(0)
 
@@ -236,9 +236,9 @@ export default function HomePage({ projects, busy, onStart, onOpenProject, onPro
     : mode === 'expert' && skill.roles.length && !skill.roles.includes(effectiveRole) ? `「${skill.name}」不适用于当前引擎下的${roles.find(item => item.id === effectiveRole)?.name || '专家'}，请调整引擎、专家或 Skill。` : ''
   const slashQuery = /^\/[^\s]*$/.test(prompt)
   const expertMenu = useExpertMenu({ engine: engineId, mode, role, teamId, experts, disabled: busy, onMode: setMode, onRole: setRole, onTeam: setTeamId })
-  const runMode = useRunModeMenu(mode === 'team', busy)
+  const runMode = useRunModeMenu(mode !== 'expert', busy)
   const attachments = useAttachments({ disabled: busy })
-  const canSend = !busy && !slashQuery && !skillIssue && !(mode === 'team' && expertMenu.teamIssue) && (!skillId || (!skillsLoading && !skillsError)) && prompt.trim().length >= 2 && !!engineId && (mode === 'team' || !!role)
+  const canSend = !busy && !slashQuery && !skillIssue && !(mode === 'team' && expertMenu.teamIssue) && (!skillId || (!skillsLoading && !skillsError)) && prompt.trim().length >= 2 && !!engineId && (mode !== 'expert' || !!role)
 
   const chooseStarter = (s: Starter) => {
     setStarterId(s.id)
