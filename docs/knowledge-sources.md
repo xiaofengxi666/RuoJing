@@ -96,3 +96,4 @@
 
 2026-10-15 实网验证了 GitHub `octocat/Spoon-Knife`、指定掘金文章及掘金作者最近文章的增量幂等。飞书和 AtomGit 已通过接口模拟与浏览器流程，尚无真实账号凭据完成授权文档导入验证。新增规则整理测试见 `test_knowledge_space.py`，新来源见 `test_knowledge_feeds.py`，公开链接访问边界见 `test_public_http.py`。详见 [升级验收记录](evidence/knowledge-space-validation.md) 与 [原来源验收](evidence/knowledge-sources-validation.md)。
 
+已用用户指定的模型执行三轮、共 14 次真实游戏修改任务，保留全部失败与限额中止结果，含规则采集整理成本。前两轮提示直接给出规范路径，Agent 未调用知识工具，不能说明检索效果。第三轮规范只在知识库：开启组 3/3 通过，两道依赖规范的题都实际读到目标规范；关闭组 1/3，失败在于不知道团队约定的坐标与按钮接口。每组每题仅 1 次，开启组 token 也未更少，不宣称稳定的通过率或效率提升。详见 [真实对照评测](evidence/knowledge-model-comparison.md)。

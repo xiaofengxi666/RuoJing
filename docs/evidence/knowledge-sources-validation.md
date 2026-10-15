@@ -2,7 +2,7 @@
 
 日期：2026-10-15。范围：本地 Markdown/TXT、GitHub、稀土掘金、AtomGit 适配、手动/定时增量同步、停止采集、来源使用开关、单次任务开关、冲突处理、来源追溯及固定版本扩展索引。
 
-本文保留最初来源功能的验收范围；同日后续的飞书、掘金作者、去重、主题与引用升级见 [知识空间升级验收](knowledge-space-validation.md)。
+本文保留最初来源功能的验收范围；同日后续的飞书、掘金作者、去重、主题与引用升级见 [知识空间升级验收](knowledge-space-validation.md)，真实模型结果见 [游戏对照评测](knowledge-model-comparison.md)。
 
 ## 自动回归
 
