@@ -1,6 +1,7 @@
 import asyncio
 import copy
 import json
+from pathlib import Path
 
 import httpx
 import pytest
@@ -71,6 +72,26 @@ def test_playtest_origin_cannot_read_creator_files_or_accept_writes(tmp_path):
         assert client.get(origin + "/%2e%2e/settings.json").status_code == 404
         assert client.put(origin + "/index.html", content="bad").status_code == 501
         assert (root / "index.html").read_text() == "<h1>game</h1>"
+
+
+def test_real_browser_waits_for_temporarily_locked_debugger_file(tmp_path, monkeypatch):
+    browser = WebEngine(Settings(tmp_path / "settings.json")).browser()
+    if not browser:
+        pytest.skip("需要已安装的 Chromium/Edge/Chrome")
+    root = tmp_path / "game"
+    root.mkdir()
+    (root / "index.html").write_text(GAME.replace("RESTART", "start"), encoding="utf-8")
+    original, locked = Path.read_text, []
+
+    def read(path, *args, **kwargs):
+        if path.name == "DevToolsActivePort" and path.exists() and not locked:
+            locked.append(path)
+            raise PermissionError("simulated temporary Chromium write lock")
+        return original(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", read)
+    result = asyncio.run(run_scenario(browser, root, tmp_path / "evidence", scenario("desktop")))
+    assert len(locked) == 1 and result["ok"] and not result["errors"], result
 
 
 @pytest.mark.parametrize("device,broken", [("desktop", False), ("mobile", False), ("desktop", True)])

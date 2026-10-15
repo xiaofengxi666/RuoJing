@@ -318,10 +318,14 @@ async def run_scenario(browser: str, game_dir: Path, output: Path, scenario: Pla
             async with asyncio.timeout(90):
                 active_port = Path(profile) / "DevToolsActivePort"
                 for _ in range(150):
-                    if active_port.is_file():
+                    try:
                         lines = active_port.read_text().splitlines()
-                        if len(lines) >= 2:
-                            break
+                    except (FileNotFoundError, PermissionError):
+                        # Chromium may briefly hold this file while publishing its port
+                        # on Windows. Keep the existing bounded startup deadline.
+                        lines = []
+                    if len(lines) >= 2:
+                        break
                     if process.returncode is not None:
                         raise ValueError("试玩浏览器启动失败")
                     await asyncio.sleep(0.1)
