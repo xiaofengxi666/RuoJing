@@ -1,14 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { History, RefreshCw, RotateCcw } from 'lucide-react'
+import { History, Moon, RefreshCw, RotateCcw } from 'lucide-react'
 import { api, errMsg } from '../api'
 import { useEvents, type Subscribe } from '../events'
-import type { Project, ProjectMemory, ProjectVersion, VersionDetail } from '../types'
+import type { MemoryDream, Project, ProjectMemory, ProjectVersion, VersionDetail } from '../types'
 import ExperienceDetails from './ExperienceDetails'
 import AcceptanceDetails from './AcceptanceDetails'
 import './history.css'
+import './workspace-settings.css'
 
 const kinds: Record<string, string> = { run_start: '运行前', run_end: '本轮产出', before_restore: '恢复前备份', restore: '恢复记录', example: '示例初始版本', canvas: '画布同步' }
 const memoryKinds = { decision: '设计决定', rejected: '否定方案', failure: '历史问题', correction: '用户修正' }
+const memoryStates: Record<string, string> = { resolved: ' · 已解决', superseded: ' · 已被取代', merged: ' · 已合并' }
 
 export default function HistoryPanel({ project, subscribe, onRestored }: {
   project: Project; subscribe: Subscribe; onRestored: () => void
@@ -23,16 +25,20 @@ export default function HistoryPanel({ project, subscribe, onRestored }: {
   const [busy, setBusy] = useState(false)
   const [loading, setLoading] = useState(false)
   const [confirming, setConfirming] = useState(false)
+  const [editingMemory, setEditingMemory] = useState<{ item: ProjectMemory; text: string } | null>(null)
+  const [newMemory, setNewMemory] = useState('')
+  const [newKind, setNewKind] = useState<ProjectMemory['kind']>('decision')
+  const [dreams, setDreams] = useState<{ auto_dream: boolean; last_scan_at: string | null; batches: MemoryDream[] }>({ auto_dream: true, last_scan_at: null, batches: [] })
   const selection = useRef(0)
   const mounted = useRef(true)
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; selection.current++ } }, [])
 
   const refresh = useCallback(async () => {
     try {
-      const [result, memory] = await Promise.all([api.versions(project.id), api.projectMemories(project.id)])
+      const [result, memory, dream] = await Promise.all([api.versions(project.id), api.projectMemories(project.id), api.memoryDreams(project.id)])
       if (!mounted.current) return
       setVersions(result.versions); setRevision(result.current_revision); setError('')
-      setMemories(memory.items); setMemoryEnabled(memory.enabled)
+      setMemories(memory.items); setMemoryEnabled(memory.enabled); setDreams(dream)
     } catch (e) { if (mounted.current) setError(errMsg(e)) }
   }, [project.id])
   useEffect(() => { refresh() }, [refresh])
@@ -66,6 +72,27 @@ export default function HistoryPanel({ project, subscribe, onRestored }: {
     catch (e) { setError(errMsg(e)) }
     finally { setBusy(false) }
   }
+  const changeMemoryState = async (item: ProjectMemory) => {
+    setBusy(true); setError('')
+    const state = item.state && item.state !== 'active' ? 'active' : item.kind === 'failure' ? 'resolved' : 'superseded'
+    try { await api.setProjectMemoryState(project.id, item.id, state); await refresh() }
+    catch (e) { setError(errMsg(e)) }
+    finally { setBusy(false) }
+  }
+  const dream = async (action: () => Promise<MemoryDream>, done: (batch: MemoryDream) => string) => {
+    setBusy(true); setError(''); setNotice('')
+    try { const batch = await action(); setNotice(done(batch)); await refresh() }
+    catch (e) { setError(errMsg(e)) }
+    finally { setBusy(false) }
+  }
+  const saveMemory = async (item: ProjectMemory, change: { text?: string; restore_revision?: number }) => {
+    setBusy(true); setError(''); setNotice('')
+    try {
+      await api.editProjectMemory(project.id, item.id, { ...change, expected_revision: item.revision ?? 1 })
+      setEditingMemory(null); setNotice('记忆已保存为新修订，历史运行中的引用保持不变。'); await refresh()
+    } catch (e) { setError(errMsg(e)) }
+    finally { setBusy(false) }
+  }
 
   return <section className="history-panel" aria-label="工程版本历史">
     <div className="panel-toolbar"><History size={18}/><strong>工程版本历史</strong><span className="grow"/>
@@ -74,14 +101,48 @@ export default function HistoryPanel({ project, subscribe, onRestored }: {
     {project.history_error && <p className="history-error" role="alert">上次恢复尚未完成：{project.history_error}</p>}
     {error && <p className="history-error" role="alert">{error}</p>}
     {notice && <p role="status">{notice}</p>}
-    <details className="project-memories"><summary>项目记忆 · {memories.filter(m => m.enabled).length} 条启用{!memoryEnabled ? ' · 全局记忆已关闭' : ''}</summary>
-      <p className="muted">自动保留设计决定、用户修正、否定方案与失败经验，后续任务按需引用。可以停用过时内容；已开始的运行保留当时引用的记录。</p>
+    <details className="project-memories"><summary>项目记忆 · {memories.filter(m => m.enabled && (!m.state || m.state === 'active')).length} 条可参考{!memoryEnabled ? ' · 全局记忆已关闭' : ''}</summary>
+      <p className="muted">自动保留设计决定、用户修正、否定方案与失败经验。已解决的问题和已被取代的决定不再用于新任务；已开始的运行保留当时引用的记录。</p>
+      <div className="memory-dream" aria-label="Dream 记忆整理">
+        <div className="workspace-actions">
+          <button disabled={busy} onClick={() => dream(() => api.dreamMemories(project.id), batch => batch.changes.length ? `已合并 ${batch.changes.length} 条重复记忆，可在下方整理记录中一键回滚。` : '没有需要合并的重复记忆。')}><Moon size={14}/>立即整理</button>
+          <small>Dream 合并同类重复记忆，手动记录与修订过的记忆始终保留。{dreams.auto_dream ? '项目空闲 10 分钟后自动整理。' : '自动整理已在工作空间关闭。'}{dreams.last_scan_at ? ` 上次检查 ${new Date(dreams.last_scan_at).toLocaleString()}` : ''}</small>
+        </div>
+        {dreams.batches.slice(0, 5).map(batch => <details key={batch.id}>
+          <summary>{new Date(batch.at).toLocaleString()} · {batch.trigger === 'idle' ? '空闲整理' : '手动整理'} · 合并 {batch.changes.length} 条{batch.undone_at ? ' · 已回滚' : ''}</summary>
+          {batch.changes.map(change => <p key={change.memory_id}><small>「{change.text}」→ 保留「{change.kept_text}」</small></p>)}
+          {batch.undone_at
+            ? !!batch.skipped.length && <p className="muted">{batch.skipped.length} 条在整理后已被修改，回滚时保留了修改。</p>
+            : <button disabled={busy} onClick={() => dream(() => api.undoDream(project.id, batch.id), result => `已回滚这次整理，恢复 ${result.restored.length} 条记忆${result.skipped.length ? `；${result.skipped.length} 条在整理后被修改，保留了修改` : ''}。`)}><RotateCcw size={14}/>回滚这次整理</button>}
+        </details>)}
+      </div>
+      <form className="workspace-form" aria-label="新增项目记忆" onSubmit={async event => {
+        event.preventDefault(); setBusy(true); setError('')
+        try { await api.addProjectMemory(project.id, newMemory, newKind); setNewMemory(''); await refresh() }
+        catch (e) { setError(errMsg(e)) } finally { setBusy(false) }
+      }}>
+        <label>记忆类别<select value={newKind} onChange={e => setNewKind(e.target.value as ProjectMemory['kind'])}>{Object.entries(memoryKinds).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
+        <label>项目约定<textarea required maxLength={1200} value={newMemory} onChange={e => setNewMemory(e.target.value)} placeholder="记录本项目需要保留的决定或修正"/></label>
+        <div><button type="submit" disabled={busy || !newMemory.trim()}>添加项目记忆</button></div>
+      </form>
       {!memories.length && <p className="muted">暂无项目记忆。专家记录决定或遇到问题后，会在本轮结束时沉淀。</p>}
       {[...memories].reverse().map(item => <article key={item.id} className="project-memory">
-        <strong>{memoryKinds[item.kind]}{!item.enabled ? ' · 已停用' : ''}</strong><p>{item.text}</p>
-        <small>{new Date(item.created_at).toLocaleString()} · 来源 {item.run_id}{item.task_id ? ` / ${item.task_id}` : ''}</small>
+        <strong>{memoryKinds[item.kind]} · 修订 {item.revision ?? 1}{memoryStates[item.state ?? 'active'] ?? ''}{!item.enabled ? ' · 已停用' : ''}</strong><p>{item.text}</p>
+        <small>{new Date(item.created_at).toLocaleString()} · 来源 {item.source === 'user' ? '手动记录' : item.run_id}{item.task_id ? ` / ${item.task_id}` : ''}</small>
+        {item.state === 'merged' && item.merged_into && <small className="memory-merged">已合并到：{memories.find(other => other.id === item.merged_into)?.text.slice(0, 80) ?? item.merged_into}</small>}
+        {editingMemory?.item.id === item.id && <form className="memory-editor" aria-label="修订项目记忆" onSubmit={event => { event.preventDefault(); saveMemory(editingMemory.item, { text: editingMemory.text }) }}>
+          <label>修订内容<textarea maxLength={1200} required value={editingMemory.text} onChange={e => setEditingMemory({ ...editingMemory, text: e.target.value })}/></label>
+          <button disabled={busy} type="submit">保存修订</button><button disabled={busy} type="button" onClick={() => setEditingMemory(null)}>取消</button>
+        </form>}
         <div>{item.version_id && <button className="text-button" disabled={busy} onClick={() => view(item.version_id!)}>查看来源版本</button>}
-          <button className="text-button" disabled={busy} onClick={() => toggleMemory(item)}>{item.enabled ? '停用这条记忆' : '启用这条记忆'}</button></div>
+          <button className="text-button" disabled={busy} onClick={() => setEditingMemory({ item, text: item.text })}>修订内容</button>
+          <button className="text-button" disabled={busy} onClick={() => changeMemoryState(item)}>{item.state && item.state !== 'active' ? '重新作为参考' : item.kind === 'failure' ? '标记为已解决' : '标记为已被取代'}</button>
+          {(!item.state || item.state === 'active') && <button className="text-button" disabled={busy} onClick={() => toggleMemory(item)}>{item.enabled ? '停用这条记忆' : '启用这条记忆'}</button>}</div>
+        {!!item.history?.length && <details><summary>修订历史与回滚</summary>{[...item.history].reverse().map(revision => <div key={revision.revision}>
+          <small>修订 {revision.revision} · {revision.enabled ? '已启用' : '已停用'}</small><p>{revision.text}</p>
+          <button disabled={busy} onClick={() => saveMemory(item, { restore_revision: revision.revision })}>恢复修订 {revision.revision}</button>
+        </div>)}</details>}
+        {!!item.used_by?.length && <details><summary>引用记录 · {item.used_by.length} 次</summary>{item.used_by.map(use => <p key={use.run_id}><small>{use.run_id} · 引用修订 {use.revision}</small></p>)}</details>}
       </article>)}
     </details>
     <div className="history-layout">

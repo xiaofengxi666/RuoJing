@@ -1,10 +1,13 @@
 """Creator-authenticated project history. Restores preserve a backup and use compare-and-swap."""
 from fastapi import APIRouter, HTTPException, Request
-from pydantic import BaseModel, Field
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from .history import HistoryError
 from .runtime.rollout import RecoveryRequired, RunLease
 from .storage import FileConflictError
+from .library import LibraryConflict
 
 router = APIRouter(prefix="/api/projects/{pid}", tags=["history"])
 
@@ -45,22 +48,87 @@ class RestoreIn(BaseModel):
 @router.get("/memories")
 async def memories(request: Request, pid: str):
     store = storage(request, pid)
-    return {"enabled": request.app.state.services.settings.get("memory.enabled", True), "items": store.memory.list(pid)}
+    uses = {}
+    for run in store.list_runs(pid):
+        for item in run.get("context", {}).get("project_memories", []):
+            uses.setdefault(item["id"], []).append(dict(run_id=run["id"], revision=item.get("revision", 1),
+                                                       captured_at=run.get("context", {}).get("captured_at")))
+    return {"enabled": request.app.state.services.settings.get("memory.enabled", True),
+            "items": [dict(item, used_by=uses.get(item["id"], [])) for item in store.memory.list(pid)]}
 
 
 class MemoryIn(BaseModel):
-    enabled: bool
+    model_config = ConfigDict(extra="forbid")
+    enabled: bool | None = None
+    state: Literal["active", "resolved", "superseded"] | None = None
+    text: str | None = Field(None, min_length=1, max_length=1200)
+    expected_revision: int | None = Field(None, ge=1)
+    restore_revision: int | None = Field(None, ge=1)
+
+    @model_validator(mode="after")
+    def has_change(self):
+        if all(value is None for value in (self.enabled, self.state, self.text, self.restore_revision)):
+            raise ValueError("请提供记忆修改内容")
+        if self.restore_revision is not None and any(value is not None for value in (self.enabled, self.state, self.text)):
+            raise ValueError("回滚不能同时修改内容")
+        return self
+
+
+class MemoryCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    text: str = Field(min_length=1, max_length=1200)
+    kind: Literal["decision", "correction", "failure", "rejected"] = "decision"
+
+
+@router.post("/memories", status_code=201)
+async def add_memory(request: Request, pid: str, body: MemoryCreate):
+    item = storage(request, pid).memory.add(pid, body.text, body.kind)
+    request.app.state.services.bus.publish("project.memory", pid, {})
+    return item
 
 
 @router.patch("/memories/{mid}")
 async def edit_memory(request: Request, pid: str, mid: str, body: MemoryIn):
     store = storage(request, pid)
     try:
-        item = store.memory.toggle(pid, mid, body.enabled)
+        item = store.memory.update(pid, mid, **body.model_dump(exclude_none=True))
         request.app.state.services.bus.publish("project.memory", pid, {})
         return item
     except KeyError:
         raise HTTPException(404, "项目记忆不存在") from None
+    except LibraryConflict as error:
+        raise HTTPException(409, str(error)) from None
+    except ValueError as error:
+        raise HTTPException(400, str(error)) from None
+
+
+@router.get("/memories/dreams")
+async def dreams(request: Request, pid: str):
+    store = storage(request, pid)
+    log = store.memory.dream_log(pid)
+    workspace = request.app.state.services.workspaces.get(pid)
+    return {"auto_dream": workspace["auto_dream"], "last_scan_at": log["last_scan_at"],
+            "batches": list(reversed(log["batches"]))}
+
+
+@router.post("/memories/dream")
+async def dream(request: Request, pid: str):
+    batch = storage(request, pid).memory.dream(pid)
+    if batch["changes"]:
+        request.app.state.services.bus.publish("project.memory", pid, {"dream": batch["id"]})
+    return batch
+
+
+@router.post("/memories/dreams/{did}/undo")
+async def undo_dream(request: Request, pid: str, did: str):
+    try:
+        batch = storage(request, pid).memory.undo_dream(pid, did)
+    except KeyError:
+        raise HTTPException(404, "整理记录不存在") from None
+    except ValueError as error:
+        raise HTTPException(409, str(error)) from None
+    request.app.state.services.bus.publish("project.memory", pid, {"dream": did})
+    return batch
 
 
 @router.post("/versions/{vid}/restore")

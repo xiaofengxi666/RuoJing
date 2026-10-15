@@ -107,6 +107,7 @@ class ContextPreview(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     project_id: str | None = Field(default=None, min_length=1, max_length=100)
     prompt: str = Field(min_length=1, max_length=12000)
+    knowledge_enabled: bool = True
 
 
 @router.post("/context/preview")
@@ -120,7 +121,7 @@ async def preview_context(request: Request, body: ContextPreview):
     else:
         # Empty id cannot match a saved project scope. Skills use the creation default.
         project = {"id": "", "engine": services.settings.get("creation.engine", "web")}
-    snapshot = services.library.snapshot(project, body.prompt, services.settings)
+    snapshot = services.context_snapshot(project, body.prompt, knowledge_enabled=body.knowledge_enabled)
     snapshot["project_memories"] = (services.storage.memory.retrieve(project["id"], body.prompt)
                                     if body.project_id and services.settings.get("memory.enabled", True) else [])
     return snapshot

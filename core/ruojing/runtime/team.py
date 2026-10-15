@@ -83,11 +83,14 @@ class Team:
         self._stopping = False
         self._decisions: dict[str, asyncio.Future] = {}
         self.services.storage.recover_interrupted_runs()
+        from ..submissions import TaskGateway
+        self.gateway = TaskGateway(services, self)
 
     # ---- lifecycle ------------------------------------------------------------------------------
     def start(self, pid: str, prompt: str, mode: str = "team", role: str | None = None,
               skill_ids: list[str] | None = None, team_id: str | None = None, quality: str | None = None,
-              review_plan: bool = False, goal_mode: bool = False, attachments: list[dict] | None = None) -> dict:
+              review_plan: bool = False, goal_mode: bool = False, attachments: list[dict] | None = None,
+              knowledge_enabled: bool = True, submission: dict | None = None, identity: str | None = None) -> dict:
         project = self.services.storage.get_project(pid)
         if mode not in {"auto", "team", "expert"}:
             raise ValueError("制作模式须为 auto、team 或 expert")
@@ -110,16 +113,19 @@ class Team:
             if role not in self.services.roles:
                 raise ValueError(f"未知的专家：{role}")
             role = self._fit_role(role, project)
-        context = self.services.library.snapshot(project, prompt, self.services.settings, skill_ids,
-                                                 role=role if mode == "expert" else None)
+        context = self.services.context_snapshot(project, prompt, skill_ids,
+                                                 role=role if mode == "expert" else None, knowledge_enabled=knowledge_enabled)
         if profile:
             context["team"] = profile
-        run = dict(id=new_id("run"), project_id=pid, prompt=prompt, mode=mode, role=role, status="queued",
+        run = dict(id=identity or new_id("run"), project_id=pid, prompt=prompt, mode=mode, role=role, status="queued",
                    skill_ids=list(dict.fromkeys(skill_ids)) if skill_ids is not None else None,
                    team_id=team_id, quality=selected_quality, goal_mode=bool(goal_mode), attachments=attached,
+                   knowledge_enabled=knowledge_enabled,
                    plan_summary="", tasks=[], notes=[], replans=[], summary="", error="", created_at=now(), finished_at=None,
                    usage={"prompt_tokens": 0, "completion_tokens": 0})
         run["context"] = context
+        if submission:
+            run["submission"] = submission
         run["requested_mode"] = requested_mode
         if requested_mode == "auto":
             run["routing"] = dict(version=1, strategy="pending", reason="正在读取工程并确定制作范围", history=[])
@@ -1175,6 +1181,8 @@ class Team:
         ctx = ToolContext(self.services, run["project_id"], run_id=run["id"], task_id=task_id, role=role,
                           session_id=session_id or f"task:{task_id}")
         ctx.state["runtime_settings"] = run.get("runtime_settings", self.services.settings.section("agent"))
+        if workspace := run.get("context", {}).get("workspace"):
+            ctx.state["workspace"] = workspace
         if route := run.get("routing"):
             ctx.state["model_tier"] = "focused" if route["strategy"] == "focused" else "complex"
         ctx.steering = lambda: run.get("steering", [])

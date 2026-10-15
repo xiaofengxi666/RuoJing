@@ -7,6 +7,7 @@ from ruojing.project_memory import memory_prompt
 from ruojing.runtime.team import Team
 from ruojing.runtime.tools import ToolContext, registry
 from ruojing.storage import Storage
+import pytest
 
 
 def history_run(pid):
@@ -117,3 +118,41 @@ def test_memory_api_preview_and_disable(tmp_path, monkeypatch):
         assert all(m["id"] != entry["id"] for m in selected)
         assert any("重置 moves" in m["text"] for m in selected)
         assert client.get(url, headers={"Authorization": ""}).status_code == 401
+
+
+def test_memory_lifecycle_preserves_history_and_reactivation(tmp_path):
+    store = Storage(tmp_path)
+    pid = store.create_project("memory states", "web", "2d")["id"]
+    items = store.memory.collect(history_run(pid))
+    decision = next(m for m in items if m["kind"] == "decision")
+    failure = next(m for m in items if "重置 moves" in m["text"])
+    snapshot = store.memory.retrieve(pid, "蓝色 重开计步")
+    store.memory.update(pid, decision["id"], state="superseded")
+    store.memory.update(pid, failure["id"], state="resolved")
+    store.memory.collect(history_run(pid))  # An old run cannot reactivate retired memories.
+    selected = Storage(tmp_path).memory.retrieve(pid, "蓝色 重开计步")
+    assert not {decision["id"], failure["id"]} & {m["id"] for m in selected}
+    assert len(store.memory.list(pid)) == len(items)
+    assert all(m.get("state", "active") == "active" for m in snapshot)
+    assert {decision["id"], failure["id"]} <= {m["id"] for m in snapshot}
+    store.memory.update(pid, failure["id"], state="active")
+    assert failure["id"] in {m["id"] for m in store.memory.retrieve(pid, "重开计步")}
+    with pytest.raises(ValueError, match="历史问题"):
+        store.memory.update(pid, decision["id"], state="resolved")
+
+
+def test_memory_lifecycle_api_validation_and_preview(tmp_path, monkeypatch):
+    monkeypatch.setenv("RUOJING_HOME", str(tmp_path))
+    with creator_client(monkeypatch) as client:
+        store = client.app.state.services.storage
+        pid = store.create_project("memory api", "web", "2d")["id"]
+        items = store.memory.collect(history_run(pid))
+        entry = next(m for m in items if m["kind"] == "decision")
+        url = f"/api/projects/{pid}/memories/{entry['id']}"
+        assert client.patch(url, json={}).status_code == 422
+        assert client.patch(url, json={"state": "deleted"}).status_code == 422
+        assert client.patch(url, json={"state": "resolved"}).status_code == 400
+        assert client.patch(url, json={"state": "superseded"}).status_code == 200
+        selected = client.post("/api/context/preview", json=dict(project_id=pid, prompt="蓝色棋盘")).json()["project_memories"]
+        assert entry["id"] not in {m["id"] for m in selected}
+        assert client.patch(url, json={"state": "active", "enabled": True}).json()["state"] == "active"

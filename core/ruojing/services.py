@@ -77,7 +77,13 @@ class Services:
                 lease.close()
         self.preview = PreviewServer(self.storage)
         self.library = Library(self.settings.path.parent)
+        from .workspaces import Workspaces
+        self.workspaces = Workspaces(self.storage, self.library)
         self.reload()
+
+    def context_snapshot(self, project, prompt, skill_ids=None, **kwargs):
+        workspace = self.workspaces.get(project["id"]) if project.get("id") else None
+        return self.library.snapshot(project, prompt, self.settings, skill_ids, workspace=workspace, **kwargs)
 
     def reload(self) -> None:
         limits = self.settings.section("concurrency")

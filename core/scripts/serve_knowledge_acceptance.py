@@ -42,8 +42,15 @@ async def lifespan(application):
     svc = Services.create(root, model=Model())
     team = Team(svc)
     application.state.services, application.state.team = svc, team
+    from ruojing.submissions import TaskGateway
+    from ruojing.always_on import AlwaysOn
+    application.state.gateway = TaskGateway(svc, team)
+    application.state.always_on = AlwaysOn(svc, application.state.gateway)
     project = svc.storage.create_project("知识按需查阅验收 · 平台跳跃", "web", "2d")
     pid = project["id"]
+    from ruojing.workspaces import WorkspaceUpdate
+    workspace = svc.workspaces.get(pid)
+    svc.workspaces.update(pid, WorkspaceUpdate(expected_version=workspace['version'], shared_knowledge=True))
     save = lambda **body: svc.library.save("knowledge", KnowledgeInput(status="published", **body))
     save(title="项目约定", content="按钮使用圆角，主色暖橙。", source="用户要求", project_id=pid)
     jump = save(title="平台跳跃手感规范", tags=["跳跃", "手感"], source="策划案 v3", engines=["web", "godot"],

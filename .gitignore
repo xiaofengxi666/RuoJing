@@ -9,6 +9,7 @@ dist/
 release/
 *.tsbuildinfo
 *.egg-info/
+core/build/
 .env
 .env.*
 !.env.example

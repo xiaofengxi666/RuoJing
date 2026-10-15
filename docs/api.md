@@ -193,6 +193,10 @@ type BuildResult = { ok: boolean; action: string; log: string; artifacts: string
 
 源码 ZIP 只含工程及已导入工程的资源，不含设置、运行历史、资产库原件和引擎缓存；跳过符号链接与 Windows junction。构建产物下载保留目录结构，HTML 导出连同同目录依赖打包，返回 attachment 响应。
 
+## 工作空间、白盒记忆与 Always-on
+
+项目边界、专属技能、项目记忆（含 Dream 整理与回滚）、常驻任务、成果汇报及 IM 桥接接口见 [工作空间与长周期创作](workspace-runtime.md#api-与验证)。相关 WebSocket 事件：`project.memory`（记忆新增、修订或 Dream 整理 / 回滚，`{dream?}`）、`workspace.schedule`（常驻任务状态变化）、`workspace.report`（新汇报落地，载荷为汇报索引条目）。
+
 ## 运行（专家团队）
 
 专家团运行的详情还包含 `acceptance`（本次目标、范围、逐项方法与 Web 覆盖）、`acceptance_history`（用户补充要求前的清单）；QA 报告增加 `contract_hash` 和 `acceptance_results`，每项记录 `status`、`detail`、`evidence` 和 `revision`。事件 `acceptance.updated` 推送清单与修订历史，`plan.created` 同时携带最终 QA id。清单由制作人规划工具提交，不新增直接绕过验收的 API。详见[按制作任务验收](task-acceptance.md)。

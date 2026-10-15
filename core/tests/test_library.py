@@ -5,7 +5,7 @@ import pytest
 
 pytestmark = pytest.mark.usefixtures("scripted_playtesting")
 
-from conftest import FakeModel, call, reply, role_of, tool_results
+from conftest import enable_shared_context, FakeModel, call, reply, role_of, tool_results
 from test_api import client
 from ruojing.config import Settings
 from ruojing.library import MAX_SELECTED_SKILLS, KnowledgeInput, Library, SkillInput, context_prompt
@@ -94,6 +94,7 @@ def test_run_freezes_context_and_passes_it_to_the_actual_model(services):
         return reply('已完成')
     svc = services(script)
     project = svc.storage.create_project('测试游戏', 'web', '2d')
+    enable_shared_context(svc, project['id'])
     other = svc.storage.create_project('另一项目', 'web', '2d')
     svc.settings.update({'memory': {'items': [{'id': 'one', 'text': '始终提供中文操作说明', 'enabled': True},
                                               {'id': 'two', 'text': '不应引用这条暂停记忆', 'enabled': False}]}})
@@ -240,6 +241,7 @@ def test_skill_loads_survive_restart_without_reloading(services):
 
     svc = services(script)
     pid = svc.storage.create_project('重启后保留加载记录', 'web', '2d')['id']
+    enable_shared_context(svc, pid)
     custom = svc.library.save('skills', SkillInput(name='存档规范', description='检查存档', instructions='SAVE_RULE'))
 
     async def scenario():
@@ -478,6 +480,7 @@ def test_run_reads_knowledge_on_demand_and_records_survive_restart(services):
 
     svc = services(script)
     pid = svc.storage.create_project('按需读取知识', 'web', '2d')['id']
+    enable_shared_context(svc, pid)
     guide = svc.library.save('knowledge', KnowledgeInput(
         title='存档规范', content='# 存档规范\n## 存储\n写入 SAVE_SLOT_KEY 键\n## 版本\n存档带版本号',
         source='技术文档', status='published'))
@@ -612,6 +615,7 @@ def test_restore_rechecks_deleted_project_scope(tmp_path, monkeypatch):
 def test_context_preview_matches_execution_rules_without_starting_a_run(tmp_path, monkeypatch):
     with client(tmp_path, monkeypatch) as http:
         project = http.post('/api/projects', json={'name': '像素游戏', 'engine': 'web', 'dimension': '2d'}).json()
+        enable_shared_context(http.app.state.services, project['id'])
         other = http.post('/api/projects', json={'name': '另一个项目', 'engine': 'web', 'dimension': '2d'}).json()
         http.put('/api/settings', json={'llm': {'api_key': 'private-test-key'}, 'memory': {'items': [
             {'id': 'active', 'text': '界面使用中文'}, {'id': 'disabled', 'text': '此记忆已暂停', 'enabled': False}]}})
@@ -627,7 +631,7 @@ def test_context_preview_matches_execution_rules_without_starting_a_run(tmp_path
         assert [item['id'] for item in preview['knowledge']] == [knowledge['id']]
         assert [item['id'] for item in preview['memories']] == ['active']
         assert all(item['id'] not in {'web-game', 'godot-game'} for item in preview['skills'])
-        expected = http.app.state.services.library.snapshot(project, '制作像素游戏', http.app.state.services.settings)
+        expected = http.app.state.services.context_snapshot(project, '制作像素游戏')
         expected['project_memories'] = http.app.state.services.storage.memory.retrieve(project['id'], '制作像素游戏')
         assert {key: value for key, value in preview.items() if key != 'captured_at'} == {
             key: value for key, value in expected.items() if key != 'captured_at'}

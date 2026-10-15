@@ -18,7 +18,7 @@ from starlette.background import BackgroundTask
 from . import __version__
 from . import tools as _tools  # noqa: F401 — registers the built-in tools
 from .modeling.spec import ModelSpec
-from .library import MAX_SELECTED_SKILLS
+from .library import LibraryConflict
 from .library_api import router as library_router
 from .capability_api import router as capability_router
 from .model_api import router as model_router
@@ -28,9 +28,12 @@ from .history_api import router as history_router
 from .examples_api import router as examples_router
 from .community_api import router as community_router
 from .canvas_api import router as canvas_router
+from .workspace_api import router as workspace_router
+from .submissions import Submission as RunIn
+from .always_on import AlwaysOn
 from .providers import image as image_providers
 from .providers import model3d as model3d_providers
-from .runtime.team import MAX_ATTACHMENTS, Team
+from .runtime.team import Team
 from .quality import Quality
 from .services import Services
 from .security import Access, CreatorBoundary, RESOURCE_API
@@ -44,10 +47,14 @@ async def lifespan(app: FastAPI):
     services = Services.create()
     app.state.services = services
     app.state.team = Team(services)
+    app.state.gateway = app.state.team.gateway
+    app.state.always_on = AlwaysOn(services, app.state.gateway)
     await app.state.team.restore()
+    app.state.always_on.start()
     try:
         yield
     finally:
+        await app.state.always_on.close()
         await app.state.team.shutdown()
         if close := getattr(services.model, "aclose", None):
             await close()
@@ -64,6 +71,7 @@ app.include_router(history_router)
 app.include_router(examples_router)
 app.include_router(community_router)
 app.include_router(canvas_router)
+app.include_router(workspace_router)
 app.add_middleware(CreatorBoundary)
 
 
@@ -514,35 +522,13 @@ async def console(request: Request, pid: str, body: ConsoleIn):
 
 # ---- runs ---------------------------------------------------------------------------------------
 
-class AttachmentIn(BaseModel):
-    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
-
-    kind: Literal["asset", "file"]
-    ref: str = Field(min_length=1, max_length=300)
-
-
-class RunIn(BaseModel):
-    quality: Quality | None = None
-    model_config = ConfigDict(str_strip_whitespace=True)
-
-    prompt: str = Field(min_length=2, max_length=8000)
-    mode: Literal["auto", "team", "expert"] = "team"
-    role: str | None = None
-    team_id: str | None = Field(None, min_length=1, max_length=100)
-    skill_ids: list[str] | None = Field(None, max_length=MAX_SELECTED_SKILLS)
-    review_plan: bool = False
-    goal_mode: bool = False
-    attachments: list[AttachmentIn] = Field(default_factory=list, max_length=MAX_ATTACHMENTS)
-
-
 @app.post("/api/projects/{pid}/runs")
 async def start_run(request: Request, pid: str, body: RunIn):
     _project(request, pid)
     try:
-        return request.app.state.team.start(pid, body.prompt, body.mode, body.role, skill_ids=body.skill_ids,
-                                            team_id=body.team_id, quality=body.quality, review_plan=body.review_plan,
-                                            goal_mode=body.goal_mode,
-                                            attachments=[item.model_dump() for item in body.attachments])
+        return request.app.state.team.gateway.submit(pid, body, channel=body.channel, request_id=body.request_id)
+    except LibraryConflict as error:
+        raise HTTPException(409, str(error)) from None
     except ValueError as error:
         raise HTTPException(400, str(error)) from None
 

@@ -13,6 +13,10 @@ from ruojing import storage_api
 @pytest.fixture
 def http(tmp_path, monkeypatch):
     monkeypatch.setenv("RUOJING_HOME", str(tmp_path))
+    # These fixtures lay out exact byte counts, including intentionally malformed
+    # projects. Resident scheduling has its own lifecycle tests and stays idle here.
+    from ruojing.always_on import AlwaysOn
+    monkeypatch.setattr(AlwaysOn, "start", lambda self: None)
     with creator_client(monkeypatch) as client:
         yield client
 

@@ -12,6 +12,14 @@ from ruojing.llm import ChatResult, ToolCall  # noqa: E402
 TEST_AUTH_TOKEN = "fixture-creator-token-only-for-tests-0123456789"
 
 
+def enable_shared_context(service, pid):
+    """Legacy library scenarios explicitly opt into the new project's shared context."""
+    from ruojing.workspaces import WorkspaceUpdate
+    current = service.workspaces.get(pid)
+    service.workspaces.update(pid, WorkspaceUpdate(expected_version=current['version'],
+        shared_skills=True, shared_memory=True, shared_knowledge=True))
+
+
 def creator_client(monkeypatch, **kwargs):
     """Use production authentication with an explicit fixture credential, never bypass it."""
     from fastapi.testclient import TestClient

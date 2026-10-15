@@ -596,6 +596,9 @@ class MCPCallArgs(BaseModel):
 
 
 def available_mcps(ctx):
+    workspace = ctx.state.get("workspace") or ctx.services.workspaces.get(ctx.project_id)
+    if not workspace["policy"]["shared_mcps"]:
+        return []
     return [item for item in ctx.services.library.entries("mcps")
             if item["enabled"] and (not item["roles"] or ctx.role in item["roles"])]
 

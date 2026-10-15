@@ -192,6 +192,8 @@ class Storage:
                 (directory / sub).mkdir(parents=True, exist_ok=True)
             _write_json(directory / "project.json", project)
             _write_json(directory / "assets.json", [])
+            from .workspaces import initial_workspace
+            _write_json(directory / "workspace.json", initial_workspace())
             return self.get_project(pid)
 
     def _project_location(self, project: dict) -> dict:

@@ -1,0 +1,88 @@
+"""按工作空间汇总模型用量：运行 → 任务（会话）→ 模型，只读已有调用记录。
+
+Core 不保存模型单价，这里只汇总请求、Token 与耗时；未知用量单独计数，不按 0 估算。
+"""
+import json
+
+from .events import now
+from .storage import _write_json, safe_join
+
+MAX_EXTRA = 500
+
+
+def bucket():
+    return dict(calls=0, failed=0, prompt_tokens=0, completion_tokens=0, unknown_calls=0, elapsed_ms=0)
+
+
+def add(target, call):
+    target["calls"] += 1
+    target["failed"] += call.get("status") != "completed"
+    target["elapsed_ms"] += call.get("elapsed_ms") or 0
+    if type(call.get("prompt_tokens")) is int and type(call.get("completion_tokens")) is int:
+        target["prompt_tokens"] += call["prompt_tokens"]
+        target["completion_tokens"] += call["completion_tokens"]
+    else:
+        target["unknown_calls"] += 1
+
+
+def by_model(calls):
+    models = {}
+    for call in calls:
+        add(models.setdefault(call.get("model") or "未知模型", bucket()), call)
+    return models
+
+
+def session_label(session, titles):
+    head, _, rest = session.partition(":")
+    if head == "task":
+        identity = rest.split(":")[0]
+        return titles.get(identity, identity) + ("（复杂模型重试）" if rest.endswith(":complex") else "")
+    return {"plan": "制作人规划", "summary": "交付总结", "steer": "运行中补充", "replan": "补救规划"}.get(head, session)
+
+
+class UsageLedger:
+    """运行之外的模型调用（如技能提炼）记入项目自己的用量账本。"""
+
+    def __init__(self, storage):
+        self.storage = storage
+
+    def path(self, pid):
+        self.storage.get_project(pid)
+        return safe_join(self.storage.project_dir(pid), "usage_extra.json")
+
+    def list(self, pid):
+        path = self.path(pid)
+        return json.loads(path.read_text("utf-8")) if path.exists() else []
+
+    def record(self, pid, purpose, call, **details):
+        with self.storage._lock:
+            entry = dict(call, purpose=purpose, at=now(), **details)
+            _write_json(self.path(pid), [*self.list(pid), entry][-MAX_EXTRA:])
+            return entry
+
+    def summary(self, pid, *, limit=50):
+        runs, totals, models = [], bucket(), {}
+        for run in sorted(self.storage.list_runs(pid), key=lambda r: r.get("created_at", ""), reverse=True):
+            titles = {t["id"]: t.get("title") or t["id"] for t in run.get("tasks", [])}
+            sessions = run.get("session_model_calls") or {}
+            row = dict(run_id=run["id"], prompt=run["prompt"][:120], status=run["status"],
+                       channel=(run.get("submission") or {}).get("channel", "web"), created_at=run.get("created_at"),
+                       strategy=(run.get("routing") or {}).get("strategy"), **bucket(), tasks=[],
+                       models=by_model(call for calls in sessions.values() for call in calls))
+            for session, calls in sessions.items():
+                item = dict(session=session, label=session_label(session, titles), **bucket())
+                for call in calls:
+                    add(item, call)
+                    add(row, call)
+                    add(totals, call)
+                    add(models.setdefault(call.get("model") or "未知模型", bucket()), call)
+                row["tasks"].append(item)
+            # 旧运行没有逐次调用记录，只能给出合计 Token。
+            row["legacy_usage"] = None if sessions else run.get("usage")
+            runs.append(row)
+        extra = self.list(pid)
+        for call in extra:
+            add(totals, call)
+            add(models.setdefault(call.get("model") or "未知模型", bucket()), call)
+        return dict(totals=totals, models=models, run_count=len(runs), runs=runs[:limit],
+                    extra=list(reversed(extra))[:limit], legacy_runs=sum(1 for r in runs if r["legacy_usage"]))

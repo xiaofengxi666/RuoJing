@@ -1,0 +1,201 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { Clock3, FileText, FolderLock, Gauge, Plus, RefreshCw, Sparkles } from 'lucide-react'
+import { api, errMsg } from '../api'
+import { useEvents, type Subscribe } from '../events'
+import type { Project, Skill, SkillFields, UsageBucket, WorkspaceContext, WorkspacePolicy, WorkspaceReport, WorkspaceSchedule, WorkspaceSkillFields, WorkspaceUsage } from '../types'
+import './workspace-settings.css'
+
+const policies: { key: keyof WorkspacePolicy; title: string; description: string }[] = [
+  { key: 'shared_skills', title: '共享技能库', description: '自动参考设置中心的自定义技能与插件技能。内置制作规范始终可用。' },
+  { key: 'shared_memory', title: '个人长期偏好', description: '引用设置中心的全局偏好；本项目历史记忆始终单独保存。' },
+  { key: 'shared_knowledge', title: '公共知识资料', description: '检索未绑定项目的已发布资料；其他项目的专属资料始终不可用。' },
+  { key: 'shared_mcps', title: 'MCP 扩展工具', description: '允许专家发现并调用扩展中心已启用的 MCP 服务。' },
+]
+const blankSkill = (): SkillFields => ({ name: '', description: '', instructions: '', roles: [], engines: [], enabled: true, activation: 'on_demand' })
+const statusLabel: Record<string, string> = { scheduled: '待执行', queued: '排队中', planning: '规划中', running: '执行中', completed: '已完成', failed: '失败', incomplete: '未完成', cancelled: '已取消', interrupted: '等待恢复', awaiting_approval: '等待确认', blocked: '需要处理' }
+const purposeLabel: Record<string, string> = { skill_distill: '技能提炼' }
+const channelLabel: Record<string, string> = { web: '网页', cli: 'CLI', mcp: 'MCP', im: 'IM', automation: '常驻任务' }
+const tokens = (b: UsageBucket) => `${b.prompt_tokens.toLocaleString()} / ${b.completion_tokens.toLocaleString()}${b.unknown_calls ? `（${b.unknown_calls} 次未知）` : ''}`
+const UsageTable = ({ rows, first }: { rows: [string, UsageBucket][]; first: string }) => <div className="workspace-usage-table"><table>
+  <thead><tr><th>{first}</th><th>请求</th><th>失败</th><th>输入 / 输出 Token</th><th>调用耗时</th></tr></thead>
+  <tbody>{rows.map(([name, b]) => <tr key={name}><td>{name}</td><td>{b.calls}</td><td>{b.failed}</td><td>{tokens(b)}</td><td>{(b.elapsed_ms / 1000).toFixed(1)} 秒</td></tr>)}</tbody>
+</table></div>
+const localTime = () => {
+  const date = new Date(Date.now() + 15 * 60000)
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16)
+}
+
+export default function WorkspaceSettingsPanel({ project, subscribe, onHistory, onRuns }: {
+  project: Project; subscribe: Subscribe; onHistory: () => void; onRuns: () => void
+}) {
+  const [workspace, setWorkspace] = useState<WorkspaceContext | null>(null)
+  const [jobs, setJobs] = useState<WorkspaceSchedule[]>([])
+  const [reports, setReports] = useState<{ directory: string; items: WorkspaceReport[] }>({ directory: '', items: [] })
+  const [report, setReport] = useState<{ name: string; content: string } | null>(null)
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [skill, setSkill] = useState<WorkspaceSkillFields | Skill | null>(null)
+  const [draftNote, setDraftNote] = useState('')
+  const [usage, setUsage] = useState<WorkspaceUsage | null>(null)
+  const [distillRun, setDistillRun] = useState('')
+  const [showSchedule, setShowSchedule] = useState(false)
+  const [name, setName] = useState('')
+  const [prompt, setPrompt] = useState('')
+  const [startAt, setStartAt] = useState(localTime)
+  const [interval, setInterval] = useState(0)
+  const [count, setCount] = useState(3)
+  const [review, setReview] = useState(false)
+  const mounted = useRef(true)
+  const generation = useRef(0)
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; generation.current++ } }, [])
+  const refresh = useCallback(async () => {
+    const request = ++generation.current
+    try {
+      const [context, schedules, landed, spent] = await Promise.all([api.workspaceContext(project.id), api.workspaceSchedules(project.id), api.workspaceReports(project.id), api.workspaceUsage(project.id)])
+      if (mounted.current && request === generation.current) { setWorkspace(context); setJobs(schedules); setReports(landed); setUsage(spent) }
+    } catch (e) { if (mounted.current && request === generation.current) setError(errMsg(e)) }
+  }, [project.id])
+  useEffect(() => { refresh() }, [refresh])
+  useEvents(subscribe, event => {
+    if (['workspace.schedule', 'workspace.report', 'connection.restored', 'run.status'].includes(event.type)) refresh()
+  })
+  const act = async (action: () => Promise<unknown>, message: string, after?: () => void) => {
+    if (busy) return
+    setBusy(true); setError(''); setNotice('')
+    try { await action(); if (mounted.current) { setNotice(message); after?.() }; await refresh() }
+    catch (e) { if (mounted.current) setError(errMsg(e)); await refresh() }
+    finally { if (mounted.current) setBusy(false) }
+  }
+
+  const openReport = async (name: string) => {
+    if (report?.name === name) { setReport(null); return }
+    setError('')
+    try { const result = await api.workspaceReport(project.id, name); if (mounted.current) setReport({ name, content: result.content }) }
+    catch (e) { if (mounted.current) setError(errMsg(e)) }
+  }
+
+  const completed = usage?.runs.filter(run => run.status === 'completed').slice(0, 20) ?? []
+  const distill = () => act(async () => {
+    const result = await api.distillSkill(project.id, distillRun || completed[0].run_id)
+    if (!mounted.current) return
+    if (result.draft) {
+      setSkill({ engines: [], enabled: true, ...result.draft, source_run_id: result.source_run_id })
+      setDraftNote(`草稿提炼自 ${result.source_run_id}：${result.reason}。请核对内容后保存，保存前不会生效。`)
+    } else setDraftNote(`没有生成草稿：${result.reason}`)
+  }, '技能提炼已完成。')
+
+  return <section className="workspace-settings" aria-label="项目工作空间">
+    <header className="panel-toolbar"><FolderLock size={20}/><strong>项目工作空间</strong><span className="grow"/>
+      <button onClick={refresh} disabled={busy}><RefreshCw size={14}/>刷新</button></header>
+    <p className="muted">「{project.name}」的文件、记忆、专属技能与常驻任务在此独立沉淀。多个项目可同时制作，同一项目的制作按顺序执行。</p>
+    {error && <p className="workspace-error" role="alert">{error}</p>}
+    {notice && <p className="workspace-notice" role="status">{notice}</p>}
+    {!workspace ? <p>正在读取工作空间…</p> : <>
+      <section className="workspace-card"><h3>资料边界</h3>
+        {workspace.legacy && <p className="muted">这是升级前的项目，保留原有共享行为。关闭以下选项即可收紧本项目的资料范围。</p>}
+        <p className="muted">共享设置影响新任务。手动选定的共享技能仅供当次任务使用；已开始的任务保留当时的内容快照。</p>
+        <div className="workspace-policies">{policies.map(policy => <label key={policy.key}>
+          <input type="checkbox" checked={workspace.policy[policy.key]} disabled={busy}
+            onChange={() => act(() => api.updateWorkspace(project.id, { ...workspace.policy, [policy.key]: !workspace.policy[policy.key] }, workspace.version), '资料边界已保存，将用于新任务。')}/>
+          <span><strong>{policy.title}</strong><small>{policy.description}</small></span>
+        </label>)}</div>
+        <div className="workspace-dream"><label>
+          <input type="checkbox" checked={workspace.auto_dream ?? true} disabled={busy}
+            onChange={() => act(() => api.updateWorkspace(project.id, workspace.policy, workspace.version, !(workspace.auto_dream ?? true)), 'Dream 记忆整理设置已保存。')}/>
+          <span><strong>Dream 记忆整理</strong><small>项目空闲 10 分钟后自动合并重复记忆，不调用模型；每次整理都可在白盒记忆中一键回滚。</small></span>
+        </label></div>
+        <button className="text-button" onClick={onHistory}>查看与修订白盒记忆 →</button>
+      </section>
+      <section className="workspace-card"><div className="panel-toolbar"><h3>项目专属技能 · {workspace.skills.length}</h3><span className="grow"/>
+        <button onClick={() => setSkill(blankSkill())} disabled={busy}><Plus size={14}/>新建专属技能</button></div>
+        <p className="muted">仅供本项目使用，可将反复验证有效的制作方法整理在这里。编辑技能不会改写历史任务。</p>
+        {!!completed.length && <div className="workspace-distill">
+          <label>从已完成的制作沉淀<select value={distillRun || completed[0].run_id} disabled={busy} onChange={e => setDistillRun(e.target.value)}>
+            {completed.map(run => <option key={run.run_id} value={run.run_id}>{new Date(run.created_at).toLocaleString()} · {run.prompt.slice(0, 40)}</option>)}</select></label>
+          <button disabled={busy} onClick={distill}><Sparkles size={14}/>提炼技能草稿</button>
+          <small>调用一次总结模型生成草稿，核对并保存后才会生效；用量计入本项目。</small>
+        </div>}
+        {draftNote && <p className="workspace-notice" role="status">{draftNote}</p>}
+        {skill && <form className="workspace-form" aria-label="专属技能编辑" onSubmit={event => {
+          event.preventDefault()
+          act(() => 'id' in skill ? api.editWorkspaceSkill(project.id, skill) : api.createWorkspaceSkill(project.id, skill), '项目专属技能已保存。', () => { setSkill(null); setDraftNote('') })
+        }}>
+          <label>技能名称<input value={skill.name} required maxLength={80} onChange={e => setSkill({ ...skill, name: e.target.value })}/></label>
+          <label>适用场景<input value={skill.description} required maxLength={300} onChange={e => setSkill({ ...skill, description: e.target.value })}/></label>
+          <label>制作方法<textarea value={skill.instructions} required maxLength={8000} rows={5} onChange={e => setSkill({ ...skill, instructions: e.target.value })}/></label>
+          <label>使用方式<select value={skill.activation} onChange={e => setSkill({ ...skill, activation: e.target.value as SkillFields['activation'] })}><option value="on_demand">专家按需加载</option><option value="always">每次任务参考</option></select></label>
+          <div className="workspace-actions"><button className="primary" disabled={busy} type="submit">保存技能</button><button type="button" disabled={busy} onClick={() => { setSkill(null); setDraftNote('') }}>取消</button></div>
+        </form>}
+        {!workspace.skills.length && !skill && <p className="muted">还没有专属技能。可以从本项目的验收方法、美术规范或实现约定开始。</p>}
+        <div className="workspace-items">{workspace.skills.map(item => <article key={item.id}>
+          <strong>{item.name} <small>v{item.version} · {item.enabled ? item.activation === 'always' ? '每次参考' : '按需加载' : '已停用'}</small></strong>
+          <p>{item.description}</p>{item.source_run_id && <small className="muted">沉淀自运行 {item.source_run_id}</small>}<details><summary>查看制作方法</summary><pre>{item.instructions}</pre></details>
+          <div className="workspace-actions"><button disabled={busy} onClick={() => setSkill(item)}>编辑</button>
+            <button disabled={busy} onClick={() => act(() => api.editWorkspaceSkill(project.id, { ...item, enabled: !item.enabled }), '技能状态已保存。')}>{item.enabled ? '停用' : '启用'}</button>
+            <button disabled={busy} onClick={() => act(() => api.deleteWorkspaceSkill(project.id, item), '专属技能已移除。')}>移除</button></div>
+        </article>)}</div>
+      </section>
+      <section className="workspace-card"><div className="panel-toolbar"><Clock3 size={18}/><h3>Always-on 常驻任务</h3><span className="grow"/>
+        <button disabled={busy} onClick={() => setShowSchedule(!showSchedule)}><Plus size={14}/>安排任务</button></div>
+        <p className="muted">核心服务保持运行时按时执行，关闭网页后仍会继续。服务重启会恢复记录；错过的周期合并为一次执行。失败或需要确认时暂停后续派发。</p>
+        {workspace.scheduler?.error && <p className="workspace-error" role="alert">{workspace.scheduler.error}</p>}
+        {workspace.scheduler && !workspace.scheduler.running && !workspace.scheduler.error && <p role="status">调度器尚未启动</p>}
+        {showSchedule && <form className="workspace-form" aria-label="安排常驻任务" onSubmit={event => {
+          event.preventDefault()
+          const date = new Date(startAt)
+          if (!Number.isFinite(date.getTime())) { setError('请填写有效的本地执行时间'); return }
+          act(() => api.createSchedule(project.id, { name, task: { prompt, mode: 'auto', review_plan: review }, start_at: date.toISOString(), interval_seconds: interval, max_runs: interval ? count : 1 }),
+            '常驻任务已安排。', () => { setShowSchedule(false); setName(''); setPrompt('') })
+        }}>
+          <label>任务名称<input required maxLength={80} value={name} onChange={e => setName(e.target.value)}/></label>
+          <label>执行要求<textarea required minLength={2} maxLength={8000} rows={3} value={prompt} onChange={e => setPrompt(e.target.value)} placeholder="例如：检查项目现有关卡的回归问题，修复后重新验收"/></label>
+          <div className="workspace-columns"><label>首次执行（本地时间）<input required type="datetime-local" value={startAt} onChange={e => setStartAt(e.target.value)}/></label>
+            <label>重复周期<select value={interval} onChange={e => setInterval(Number(e.target.value))}><option value={0}>仅一次</option><option value={3600}>每小时</option><option value={86400}>每天</option><option value={604800}>每周</option></select></label>
+            {!!interval && <label>最多执行次数<input type="number" min={1} max={1000} required value={count} onChange={e => setCount(Number(e.target.value))}/></label>}</div>
+          <label className="workspace-checkbox"><input type="checkbox" checked={review} onChange={e => setReview(e.target.checked)}/>每次先确认计划（届时暂停等待确认）</label>
+          <div className="workspace-actions"><button className="primary" disabled={busy} type="submit">保存并启用</button><button type="button" disabled={busy} onClick={() => setShowSchedule(false)}>取消</button><small>执行使用已配置的模型与制作预算。</small></div>
+        </form>}
+        {!jobs.length && <p className="muted">暂无常驻任务。安排一次验收或周期维护，让项目持续推进。</p>}
+        <div className="workspace-items">{jobs.map(job => <article key={job.id}>
+          <strong>{job.name} <small>{job.enabled ? '已启用' : '已暂停'} · {statusLabel[job.last_status] || job.last_status}</small></strong>
+          <p>{job.task.prompt}</p><small>已派发 {job.run_count} / {job.max_runs} 次{job.enabled && job.run_count < job.max_runs ? ` · 下次 ${new Date(job.next_run_at).toLocaleString()}` : ''}</small>
+          {job.last_error && <p className="workspace-error">{job.last_error}</p>}
+          <div className="workspace-actions"><button disabled={busy || (!job.enabled && job.run_count >= job.max_runs)} onClick={() => act(() => api.toggleSchedule(project.id, job), job.enabled ? '已暂停后续派发，当前运行会继续。' : '已恢复后续派发。')}>{job.enabled ? '暂停' : '恢复'}</button>
+            {job.last_run_id && <button onClick={onRuns}>查看制作记录</button>}
+            {!job.active_run_id && <button disabled={busy} onClick={() => act(() => api.deleteSchedule(project.id, job), '常驻任务已移除。')}>移除</button>}</div>
+          {!!job.history.length && <details><summary>执行记录</summary>{[...job.history].reverse().map(record => <p key={record.run_id}><small>{new Date(record.at).toLocaleString()} · {statusLabel[record.status] || record.status} · {record.run_id}</small>
+            {record.report && <button className="text-button" onClick={() => openReport(record.report!)}>查看汇报</button>}</p>)}</details>}
+        </article>)}</div>
+        <div className="workspace-reports" aria-label="成果汇报">
+          <h4><FileText size={14}/> 成果汇报 · {reports.items.length}</h4>
+          <p className="muted">每次常驻运行结束或暂停时，整理结果、验收、工程改动与模型用量，保存为 Markdown 文件。{reports.directory && <><br/><small>保存位置：{reports.directory}</small></>}</p>
+          {!reports.items.length && <p className="muted">暂无汇报。常驻任务执行后会在这里出现。</p>}
+          <div className="workspace-items">{reports.items.slice(0, 10).map(item => <article key={item.name}>
+            <strong>{item.schedule_name} <small>第 {item.occurrence} 次 · {statusLabel[item.status] || item.status} · {new Date(item.created_at).toLocaleString()}</small></strong>
+            <div className="workspace-actions"><button onClick={() => openReport(item.name)} aria-expanded={report?.name === item.name}>{report?.name === item.name ? '收起汇报' : '查看汇报'}</button>
+              <button onClick={onRuns}>查看制作记录</button></div>
+            {report?.name === item.name && <pre className="workspace-report" tabIndex={0}>{report.content}</pre>}
+          </article>)}</div>
+          {report && !reports.items.slice(0, 10).some(item => item.name === report.name) && <pre className="workspace-report" tabIndex={0}>{report.content}</pre>}
+        </div>
+      </section>
+      <section className="workspace-card" aria-label="用量与成本"><div className="panel-toolbar"><Gauge size={18}/><h3>用量与成本</h3></div>
+        <p className="muted">按运行、任务和模型统计请求、Token 与调用耗时，便于评估常驻推进的开销。Core 不保存模型单价，费用请按服务商价格换算；不含视觉评审与资产生成调用。</p>
+        {!usage ? <p>正在读取用量…</p> : <>
+          <p><strong>合计</strong> {usage.run_count} 次运行 · {usage.totals.calls} 次模型请求 · 输入 / 输出 {tokens(usage.totals)} Token{usage.legacy_runs ? ` · ${usage.legacy_runs} 次旧运行只有合计用量` : ''}</p>
+          {!!Object.keys(usage.models).length && <UsageTable first="模型" rows={Object.entries(usage.models).sort((a, b) => b[1].prompt_tokens + b[1].completion_tokens - a[1].prompt_tokens - a[1].completion_tokens)}/>}
+          {!usage.runs.length && <p className="muted">暂无运行。制作开始后会在这里按任务列出用量。</p>}
+          <div className="workspace-items">{usage.runs.slice(0, 10).map(run => <details key={run.run_id} className="workspace-usage-run">
+            <summary><strong>{run.prompt.slice(0, 60) || run.run_id}</strong> <small>{new Date(run.created_at).toLocaleString()} · {channelLabel[run.channel] || run.channel} · {statusLabel[run.status] || run.status} · {run.calls} 次请求 · {run.legacy_usage ? `${run.legacy_usage.prompt_tokens} / ${run.legacy_usage.completion_tokens}` : tokens(run)} Token</small></summary>
+            {run.tasks.length ? <UsageTable first="任务" rows={run.tasks.map(task => [task.label, task] as [string, UsageBucket])}/> : <p className="muted">这次运行没有逐次调用记录。</p>}
+            {Object.keys(run.models).length > 1 && <UsageTable first="模型" rows={Object.entries(run.models)}/>}
+          </details>)}</div>
+          {!!usage.extra.length && <details className="workspace-usage-run"><summary>运行之外的调用 · {usage.extra.length} 次</summary>
+            {usage.extra.map(entry => <p key={entry.at}><small>{new Date(entry.at).toLocaleString()} · {purposeLabel[entry.purpose] || entry.purpose} · {entry.model} · {entry.status === 'completed' ? `${entry.prompt_tokens ?? '未知'} / ${entry.completion_tokens ?? '未知'} Token` : '失败'}{entry.run_id ? ` · 来源 ${entry.run_id}` : ''}</small></p>)}
+          </details>}
+        </>}
+      </section>
+    </>}
+  </section>
+}

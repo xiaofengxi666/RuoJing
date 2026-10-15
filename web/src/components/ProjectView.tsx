@@ -8,6 +8,7 @@ import {
   Code2,
   ExternalLink,
   FolderOpen,
+  FolderLock,
   Download,
   PenLine,
   Gamepad2,
@@ -33,6 +34,7 @@ import PlayPanel from './PlayPanel'
 import ProjectDetailsDialog from './ProjectDetailsDialog'
 import CommercePanel from './CommercePanel'
 import HistoryPanel from './HistoryPanel'
+import WorkspaceSettingsPanel from './WorkspaceSettingsPanel'
 import './directory-field.css'
 
 const TABS: { id: Tab; label: string; icon: typeof Users }[] = [
@@ -41,6 +43,7 @@ const TABS: { id: Tab; label: string; icon: typeof Users }[] = [
   { id: 'workspace', label: '工程', icon: Code2 },
   { id: 'play', label: '试玩', icon: Gamepad2 },
   { id: 'history', label: '版本历史', icon: History },
+  { id: 'context', label: '工作空间', icon: FolderLock },
   { id: 'commerce', label: '商业化', icon: Store },
 ]
 
@@ -126,6 +129,21 @@ export default function ProjectView({ project, tab, onTab, onProjectUpdated, onE
   const [editing, setEditing] = useState(false)
   const [downloading, setDownloading] = useState(false)
   const latestRef = useRef<Run | null>(null)
+  const tabsRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const keepVisible = () => {
+      const strip = tabsRef.current
+      const selected = strip?.querySelector<HTMLButtonElement>('[aria-selected="true"]')
+      if (!strip || !selected) return
+      const outer = strip.getBoundingClientRect(), inner = selected.getBoundingClientRect()
+      if (inner.left < outer.left) strip.scrollLeft -= outer.left - inner.left
+      else if (inner.right > outer.right) strip.scrollLeft += inner.right - outer.right
+    }
+    keepVisible()
+    const observer = new ResizeObserver(keepVisible)
+    if (tabsRef.current) observer.observe(tabsRef.current)
+    return () => observer.disconnect()
+  }, [tab])
   // 试玩页“让专家修复”生成的文字，交给专家团页放进输入框。
   const [draft, setDraft] = useState('')
   const clearDraft = useCallback(() => setDraft(''), [])
@@ -309,7 +327,7 @@ export default function ProjectView({ project, tab, onTab, onProjectUpdated, onE
       </section>
 
       <div className="project-toolbar">
-        <div className="project-tabs" role="tablist" aria-label="项目视图">
+        <div ref={tabsRef} className="project-tabs" role="tablist" aria-label="项目视图">
           {TABS.map(({ id, label, icon: Icon }, index) => (
             <button
               key={id}
@@ -340,6 +358,7 @@ export default function ProjectView({ project, tab, onTab, onProjectUpdated, onE
         {tab === 'play' && <PlayPanel project={project} onRefresh={refreshProject} onOpenTab={onTab} onAskFix={askFix} />}
         {tab === 'commerce' && <CommercePanel key={project.id} project={project} active={active} />}
         {tab === 'history' && <HistoryPanel key={project.id} project={project} subscribe={subscribe} onRestored={refreshProject} />}
+        {tab === 'context' && <WorkspaceSettingsPanel key={project.id} project={project} subscribe={subscribe} onHistory={() => onTab('history')} onRuns={() => onTab('team')}/>}
       </div>
     </div>
   )

@@ -70,7 +70,8 @@ class Agent:
         self.llm_compaction = bool(settings.get("llm_compaction", True))
         self.max_context_retries = int(settings.get("max_context_retries", 3))
         library = getattr(ctx.services, "library", None)
-        if library and any(item["enabled"] and (not item["roles"] or role.id in item["roles"]) for item in library.entries("mcps")):
+        from ..tools.builtin import available_mcps
+        if library and available_mcps(ctx):
             self.allowed_tools.extend(["mcp_list_tools", "mcp_call_tool"])
 
     async def run(self, task: str) -> AgentResult:

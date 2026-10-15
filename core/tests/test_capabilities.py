@@ -169,6 +169,8 @@ for line in sys.stdin:
     item = svc.library.save('mcps', MCPInput(name='本地测试', description='回声工具', transport='stdio', command=sys.executable, args=[str(server)], enabled=True, roles=['qa']))
     project = svc.storage.create_project('示例', 'web', '2d')
     ctx = ToolContext(svc, project['id'], role='qa')
+    from ruojing.workspaces import WorkspaceUpdate
+    svc.workspaces.update(project['id'], WorkspaceUpdate(expected_version=1, shared_mcps=True))
     async def main():
         listing = await mcp_list_tools(ctx, MCPListArgs(server_id=item['id']))
         assert listing['tools'][0]['name'] == 'echo'

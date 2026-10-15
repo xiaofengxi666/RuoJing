@@ -300,9 +300,15 @@ class Library:
             self._commit(data)
 
     def snapshot(self, project: dict, prompt: str, settings, skill_ids: list[str] | None = None,
-                 role: str | None = None):
+                 role: str | None = None, knowledge_enabled: bool = True, workspace: dict | None = None):
         available = self.skills()
+        policy = workspace["policy"] if workspace else {}
+        if workspace:
+            available += workspace["skills"]
         if skill_ids is None:
+            if policy.get("shared_skills") is False:
+                available = [s for s in available if s.get("project_id") == project["id"]
+                             or s["builtin"] and not s.get("plugin_id")]
             # 未指定时取所有已启用且适用于引擎的 Skill，下方再按生效方式分为常驻与按需两部分。
             skills = [item for item in available if item["enabled"] and (not item["engines"] or project["engine"] in item["engines"])]
         else:
@@ -322,10 +328,15 @@ class Library:
                     raise ValueError(f"所选 Skill 不适用于当前专家：{item['name']}")
                 skills.append(item)
         memories = [item for item in settings.get("memory.items", []) if item["enabled"]] if settings.get("memory.enabled", True) else []
+        if policy.get("shared_memory") is False:
+            memories = []
         # \u5df2\u53d1\u5e03\u4e14\u9002\u7528\u4e8e\u672c\u9879\u76ee\u4e0e\u5f15\u64ce\u7684\u77e5\u8bc6\u3002\u5355\u4e13\u5bb6\u6a21\u5f0f\u53ea\u6536\u5f55\u9002\u7528\u4e8e\u8be5\u4e13\u5bb6\u7684\uff0c\u4e0e Skill \u76ee\u5f55\u4e00\u81f4\uff1b
         # \u4e13\u5bb6\u56e2\u6a21\u5f0f\u5728\u6e32\u67d3\u63d0\u793a\u8bcd\u548c\u8bfb\u53d6\u65f6\u518d\u6309\u89d2\u8272\u8fc7\u6ee4\u3002
-        candidates = [{k: v for k, v in item.items() if k != "history"} for item in self.knowledge()
+        with self._lock:
+            documents = self.knowledge() if knowledge_enabled else []
+        candidates = [{k: v for k, v in item.items() if k != "history"} for item in documents
                       if item["status"] == "published" and item["project_id"] in (None, project["id"])
+                      and (policy.get("shared_knowledge", True) or item["project_id"] == project["id"])
                       and (not item["engines"] or project["engine"] in item["engines"])
                       and (not role or not item["roles"] or role in item["roles"])]
         # Local deterministic BM25 over words and Chinese bigrams, weighted toward title/tags.
@@ -370,11 +381,14 @@ class Library:
                 for role in applicable:
                     sizes[role] += len(item["instructions"])
         snapshot = dict(captured_at=now(), skills=selected, memories=memories, knowledge=knowledge,
+                        knowledge_enabled=knowledge_enabled,
                         knowledge_catalog=knowledge_catalog,
                         omitted_knowledge=len(candidates) - len(knowledge) - len(knowledge_catalog),
                         omitted_skills=len(skills) - len(selected))
         if catalog is not None:
             snapshot.update(skill_catalog=catalog, omitted_skills=snapshot["omitted_skills"] + omitted_catalog)
+        if workspace:
+            snapshot["workspace"] = {key: workspace[key] for key in ("project_id", "version", "policy", "legacy")}
         return copy.deepcopy(snapshot)
 
 
