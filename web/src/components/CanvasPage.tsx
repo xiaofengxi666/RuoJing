@@ -17,7 +17,8 @@ import type { CanvasDoc, CanvasEdge, CanvasNode, CanvasNodeData, CanvasNodeType,
 import { engineShort, engineerFor, useToast, type Tab } from '../ui'
 import Modal from './Modal'
 import { NODE_GROUPS, NODE_ICONS, NodeCard } from './CanvasNodes'
-import { PreviewPane, useGameWatch } from './CanvasPreview'
+import { PreviewFullView, PreviewPane, useGameWatch } from './CanvasPreview'
+import type { PreviewContext } from './CanvasPreview'
 import './canvas.css'
 
 const PROJECT_KEY = 'ruojing.canvasProject'
@@ -122,6 +123,7 @@ function CanvasEditor({ project, initial, revision, onReload, onOpenProject }: E
   const [spaceDown, setSpaceDown] = useState(false)
   const [help, setHelp] = useState(false)
   const [panel, setPanel] = useState<'ai' | 'sync' | 'preview'>('ai')
+  const [stageOpen, setStageOpen] = useState(false)
   // 只按上下限恢复；窗口变窄时由 CSS 临时让位，不改写用户选的宽度。
   const [sideW, setSideW] = useState(() => clampSide(Number(localStorage.getItem(SIDE_KEY)) || SIDE_DEFAULT, Infinity))
   const [resizing, setResizing] = useState(false)
@@ -396,6 +398,13 @@ function CanvasEditor({ project, initial, revision, onReload, onOpenProject }: E
     const down = (e: KeyboardEvent) => {
       if (editable(e.target) || document.querySelector('.modal-backdrop')) return
       const mod = e.ctrlKey || e.metaKey, k = e.key.toLowerCase()
+      // 工程台打开时接管键盘：只保留撤销/重做，Esc 返回画布。
+      if (stageOpen) {
+        if (mod && k === 'z') { e.preventDefault(); if (e.shiftKey) redo(); else undo() }
+        else if (mod && k === 'y') { e.preventDefault(); redo() }
+        else if (k === 'escape') setStageOpen(false)
+        return
+      }
       if (k === ' ') { e.preventDefault(); setSpaceDown(true); return }
       if (mod && k === 'z') { e.preventDefault(); if (e.shiftKey) redo(); else undo(); return }
       if (mod && k === 'y') { e.preventDefault(); redo(); return }
@@ -557,20 +566,44 @@ function CanvasEditor({ project, initial, revision, onReload, onOpenProject }: E
   const pending = useMemo(() => pendingChanges({ version: 1, ...doc }), [doc])
   const pendingTotal = pendingCount(pending)
   const dirtyOf = useMemo(() => Object.fromEntries(pending.flatMap(p => p.kind === 'node' ? [[p.node.id, p.diffs.length]] : [])), [pending])
-  async function sync(mode: RunMode, extra: string) {
-    setBusy('sync'); setNotice(null)
+  /** 把关联源码的数值直接写入游戏，返回写入成功的新锚点与失败原因。 */
+  async function writeDirect(): Promise<{ anchors: Record<string, string>; failures: string[] }> {
     const direct = directChanges(pending)
     const anchors: Record<string, string> = {}
     const failures: string[] = []
+    if (!direct.length) return { anchors, failures }
+    const result = await api.applyCanvas(project.id, direct.map(({ id, file, anchor, kind, value }) => ({ id, file, anchor, kind, value })),
+      `画布数值同步（${direct.length} 项）`)
+    for (const r of result.results) {
+      if (r.ok && r.anchor) anchors[r.id] = r.anchor
+      else failures.push(r.error ?? '写入失败')
+    }
+    return { anchors, failures }
+  }
+  /** 工程台的「直写」：只写入可直写的数值，其余改动继续留在待同步里。 */
+  async function quickApply() {
+    setBusy('sync'); setNotice(null)
     try {
-      if (direct.length) {
-        const result = await api.applyCanvas(project.id, direct.map(({ id, file, anchor, kind, value }) => ({ id, file, anchor, kind, value })),
-          `画布数值同步（${direct.length} 项）`)
-        for (const r of result.results) {
-          if (r.ok && r.anchor) anchors[r.id] = r.anchor
-          else failures.push(r.error ?? '写入失败')
-        }
+      const { anchors, failures } = await writeDirect()
+      const written = Object.keys(anchors).length
+      if (written) {
+        // 与 sync 相同：写入后的锚点不进入撤销栈。
+        setDoc(markSynced({ version: 1, ...docRef.current }, anchors, false))
+        history.current = { past: [], future: [] }
+        setTick(t => t + 1)
+        toast(`${written} 个数值已直接写入游戏`)
       }
+      if (failures.length) setNotice({ text: `未完成：${[...new Set(failures)].join('；')}` })
+    } catch (e) {
+      setNotice({ text: '写入失败：' + errMsg(e) })
+    } finally {
+      setBusy('')
+    }
+  }
+  async function sync(mode: RunMode, extra: string) {
+    setBusy('sync'); setNotice(null)
+    try {
+      const { anchors, failures } = await writeDirect()
       const prompt = syncPrompt(project.name, pending, new Set(Object.keys(anchors)), extra)
       let started = false
       if (prompt) {
@@ -610,6 +643,28 @@ function CanvasEditor({ project, initial, revision, onReload, onOpenProject }: E
   const menuTypes = menu?.from ? (Object.keys(NODE_SPECS) as CanvasNodeType[]).filter(t => NODE_SPECS[t].input) : null
   const canUndo = history.current.past.length > 0, canRedo = history.current.future.length > 0
   const proposed = new Set(proposal?.changes.map(c => c.id) ?? [])
+
+  // --- 试玩工程台：与画布共用文档、撤销栈与运行监听 ---------------------------------------------------
+  const openProjectPage = () => onOpenProject(project.id, project.engine === 'web' ? 'team' : 'workspace')
+  const stageContext: PreviewContext = {
+    project, nodes: doc.nodes, pending, pendingTotal, dirtyOf, watch, busy: !!busy, canUndo, canRedo, undo, redo,
+    selected: selection.size === 1 ? byId.get([...selection][0]) ?? null : null,
+    notice: notice?.text ?? null,
+    dismissNotice: () => setNotice(null),
+    pick: id => { setSelection(id ? new Set([id]) : new Set()); setSelectedEdge(null) },
+    locate: id => {
+      setStageOpen(false)
+      setSelection(new Set([id])); setSelectedEdge(null)
+      requestAnimationFrame(() => fit(new Set([id])))
+    },
+    update: updateNode,
+    rename: (id, name) => mutate(d => ({ ...d, nodes: d.nodes.map(n => n.id === id ? { ...n, name } : n) })),
+    sync: () => setSyncing(true),
+    quickApply: () => void quickApply(),
+    extract: requestExtract,
+    fix: prompt => void fixFromPreview(prompt),
+    openProject: openProjectPage,
+  }
 
   function onDrop(e: ReactDragEvent) {
     const type = e.dataTransfer.getData(MIME) as CanvasNodeType
@@ -748,9 +803,12 @@ function CanvasEditor({ project, initial, revision, onReload, onOpenProject }: E
           </div>
         )}
         {panel === 'preview' ? (
-          <PreviewPane project={project} watch={watch} pendingTotal={pendingTotal} busy={!!busy} wide={wide}
-            onWide={() => resizeSide(wide ? SIDE_DEFAULT : SIDE_WIDE)} onSync={() => setSyncing(true)} onFix={fixFromPreview}
-            onOpenProject={() => onOpenProject(project.id, project.engine === 'web' ? 'team' : 'workspace')} />
+          // 工程台打开时卸载侧栏试玩，避免同一个游戏跑两份（声音、性能、错误重复上报）。
+          stageOpen ? null : (
+            <PreviewPane project={project} watch={watch} pendingTotal={pendingTotal} busy={!!busy} wide={wide}
+              onWide={() => resizeSide(wide ? SIDE_DEFAULT : SIDE_WIDE)} onSync={() => setSyncing(true)} onFix={fixFromPreview}
+              onOpenProject={openProjectPage} onOpenStage={() => setStageOpen(true)} />
+          )
         ) : panel === 'ai' ? (
           <div className="cv-side-body">
             {proposal ? (
@@ -797,6 +855,7 @@ function CanvasEditor({ project, initial, revision, onReload, onOpenProject }: E
         )}
       </aside>
 
+      {stageOpen && <PreviewFullView context={stageContext} close={() => setStageOpen(false)} />}
       {confirmExtract && (
         <Modal title="从游戏重新读取" onClose={() => setConfirmExtract(false)}
           footer={<><button className="btn" onClick={() => setConfirmExtract(false)}>取消</button><button className="btn primary" onClick={extract}>重新读取</button></>}>

@@ -113,31 +113,35 @@ type Props = {
   measure: (el: HTMLElement | null) => void
 }
 
+/** 节点可编辑字段：画布卡片与试玩工程台的检查器共用。 */
+export function NodeFields({ node, set }: { node: CanvasNode; set: (data: Partial<CanvasNodeData[CanvasNodeType]>, key?: string) => void }) {
+  switch (node.type) {
+    case 'game': return <>
+      <Field label="核心玩法"><textarea rows={3} maxLength={2000} value={node.data.summary} placeholder="例如：左右移动飞船，躲避越来越密的流星" onChange={e => set({ summary: e.target.value }, 'summary')} /></Field>
+      <Field label="胜负条件"><textarea rows={2} maxLength={1000} value={node.data.goal} placeholder="例如：被流星击中即失败，坚持越久分数越高" onChange={e => set({ goal: e.target.value }, 'goal')} /></Field>
+    </>
+    case 'rule': return <>
+      <Field label="当"><textarea rows={2} maxLength={600} value={node.data.when} placeholder="触发条件，例如：玩家连续躲过 10 颗流星" onChange={e => set({ when: e.target.value }, 'when')} /></Field>
+      <Field label="则"><textarea rows={3} maxLength={1200} value={node.data.then} placeholder="结果，例如：进入 5 秒双倍得分" onChange={e => set({ then: e.target.value }, 'then')} /></Field>
+      <label className="cv-check"><input type="checkbox" checked={node.data.enabled} onChange={e => set({ enabled: e.target.checked })} />启用这条规则</label>
+    </>
+    case 'note': return <textarea className="cv-note-text" rows={4} maxLength={3000} value={node.data.text} placeholder="写点什么…" onChange={e => set({ text: e.target.value }, 'text')} />
+    case 'params': return <Items items={node.data.items} before={node.synced?.items} set={items => set({ items }, 'items')} />
+    default: return <>
+      <Field label="说明"><textarea rows={2} maxLength={1500} value={node.data.description} onChange={e => set({ description: e.target.value }, 'description')} /></Field>
+      <Items items={node.data.items} before={node.synced?.items} set={items => set({ items }, 'items')} />
+    </>
+  }
+}
+
 export function NodeCard({ node, selected, dirty, inputLinked, outputLinked, connecting, proposed, set, rename, remove, toggle, measure }: Props) {
   const spec = NODE_SPECS[node.type]
   const Icon = NODE_ICONS[node.type]
   const [editing, setEditing] = useState(false)
   const status = node.type === 'note' ? null : !node.synced ? { cls: 'new', text: '新增' } : dirty ? { cls: 'dirty', text: `${dirty} 处待同步` } : null
-  const body = (() => {
-    if (node.collapsed) return <p className="cv-collapsed">{hasItems(node) ? `${node.data.items.length} 个数值` : '已折叠'}</p>
-    switch (node.type) {
-      case 'game': return <>
-        <Field label="核心玩法"><textarea rows={3} maxLength={2000} value={node.data.summary} placeholder="例如：左右移动飞船，躲避越来越密的流星" onChange={e => set({ summary: e.target.value }, 'summary')} /></Field>
-        <Field label="胜负条件"><textarea rows={2} maxLength={1000} value={node.data.goal} placeholder="例如：被流星击中即失败，坚持越久分数越高" onChange={e => set({ goal: e.target.value }, 'goal')} /></Field>
-      </>
-      case 'rule': return <>
-        <Field label="当"><textarea rows={2} maxLength={600} value={node.data.when} placeholder="触发条件，例如：玩家连续躲过 10 颗流星" onChange={e => set({ when: e.target.value }, 'when')} /></Field>
-        <Field label="则"><textarea rows={3} maxLength={1200} value={node.data.then} placeholder="结果，例如：进入 5 秒双倍得分" onChange={e => set({ then: e.target.value }, 'then')} /></Field>
-        <label className="cv-check"><input type="checkbox" checked={node.data.enabled} onChange={e => set({ enabled: e.target.checked })} />启用这条规则</label>
-      </>
-      case 'note': return <textarea className="cv-note-text" rows={4} maxLength={3000} value={node.data.text} placeholder="写点什么…" onChange={e => set({ text: e.target.value }, 'text')} />
-      case 'params': return <Items items={node.data.items} before={node.synced?.items} set={items => set({ items }, 'items')} />
-      default: return <>
-        <Field label="说明"><textarea rows={2} maxLength={1500} value={node.data.description} onChange={e => set({ description: e.target.value }, 'description')} /></Field>
-        <Items items={node.data.items} before={node.synced?.items} set={items => set({ items }, 'items')} />
-      </>
-    }
-  })()
+  const body = node.collapsed
+    ? <p className="cv-collapsed">{hasItems(node) ? `${node.data.items.length} 个数值` : '已折叠'}</p>
+    : <NodeFields node={node} set={set} />
   return (
     <div ref={measure} className={`cv-node cv-${node.type}${selected ? ' selected' : ''}${proposed ? ' proposed' : ''}`} data-node={node.id}
       style={{ left: node.x, top: node.y, width: spec.width }}>
