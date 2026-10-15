@@ -28,7 +28,7 @@ def test_local_context_isolated_persistent_and_explicit_sharing(services):
     assert [s['id'] for s in snap['skill_catalog']] == [a_skill['id']]
     assert snap['memories'] == []
     assert [k['id'] for k in snap['knowledge']] == [local['id']]
-    assert not snap['knowledge_catalog']
+    assert not snap['knowledge_catalog'] and not snap['knowledge_index']
     assert b_skill['id'] not in json.dumps(snap)
     with pytest.raises(ValueError, match='不存在'):
         svc.context_snapshot(a, '任务', [b_skill['id']])

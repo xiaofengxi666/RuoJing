@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from .config import DEFAULTS, SECRET_KEYS
 from .library import KnowledgeInput, LibraryConflict, SkillInput
+from .knowledge_sources import SourceInput, SourcePatch, SyncInput, ResolveInput
 from .llm import OpenAICompatible
 
 router = APIRouter(prefix="/api")
@@ -26,6 +27,8 @@ def mutate(action):
         raise HTTPException(409, str(error)) from None
     except ValueError as error:
         raise HTTPException(422, str(error)) from None
+    except OSError:
+        raise HTTPException(503, "无法读写本地资料存储，请检查磁盘空间和访问权限后重试") from None
 
 
 @router.get("/skills")
@@ -61,6 +64,58 @@ async def delete_skill(request: Request, item_id: str, version: int = Query(ge=1
 @router.get("/knowledge")
 async def knowledge(request: Request):
     return library(request).knowledge()
+
+
+@router.get("/knowledge-space")
+async def knowledge_space(request: Request):
+    return await asyncio.to_thread(library(request).knowledge_space)
+
+
+class CitationCheckIn(BaseModel):
+    expected_version: int = Field(ge=1)
+
+
+@router.post("/knowledge/{item_id}/check-citations")
+async def check_citations(request: Request, item_id: str, body: CitationCheckIn):
+    from .knowledge_space import check_external_citations
+    return await asyncio.to_thread(mutate, lambda: check_external_citations(library(request), item_id, body.expected_version))
+
+
+@router.get("/knowledge-sources")
+async def knowledge_sources(request: Request):
+    return library(request).sources.list()
+
+
+@router.post("/knowledge-sources", status_code=201)
+async def create_knowledge_source(request: Request, body: SourceInput):
+    check_project(request, body)
+    return mutate(lambda: library(request).sources.create(body))
+
+
+@router.patch("/knowledge-sources/{source_id}")
+async def patch_knowledge_source(request: Request, source_id: str, body: SourcePatch):
+    return mutate(lambda: library(request).sources.patch(source_id, body))
+
+
+@router.delete("/knowledge-sources/{source_id}")
+async def delete_knowledge_source(request: Request, source_id: str, version: int = Query(ge=1)):
+    mutate(lambda: library(request).sources.delete(source_id, version))
+    return {"ok": True}
+
+
+@router.post("/knowledge-sources/{source_id}/sync")
+async def sync_knowledge_source(request: Request, source_id: str, body: SyncInput):
+    return await asyncio.to_thread(mutate, lambda: library(request).sources.sync(source_id, body.expected_version))
+
+
+@router.post("/knowledge-sources/{source_id}/resolve")
+async def resolve_knowledge_source(request: Request, source_id: str, body: ResolveInput):
+    return await asyncio.to_thread(mutate, lambda: library(request).sources.sync(source_id, body.expected_version, body))
+
+
+@router.post("/knowledge-sources/{source_id}/stop")
+async def stop_knowledge_source(request: Request, source_id: str):
+    return mutate(lambda: library(request).sources.cancel(source_id))
 
 
 def check_project(request, body):

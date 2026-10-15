@@ -37,6 +37,7 @@ import { useExpertMenu } from './ExpertMenu'
 import { useAttachments, type DraftAttachment } from './ComposerAttachments'
 import CreationSelect from './CreationSelect'
 import ExampleShelf from './ExampleShelf'
+import { useKnowledgeToggle } from './KnowledgeToggle'
 import { useRunModeMenu } from './PlanReviewCard'
 import type { CapabilityKind, CapabilitySection } from './CapabilityPage'
 
@@ -51,6 +52,7 @@ export type CreationRequest = {
   team_id?: string
   review_plan?: boolean
   goal_mode?: boolean
+  knowledge_enabled?: boolean
   attachments?: DraftAttachment[]
 }
 
@@ -237,6 +239,7 @@ export default function HomePage({ projects, busy, onStart, onOpenProject, onPro
   const slashQuery = /^\/[^\s]*$/.test(prompt)
   const expertMenu = useExpertMenu({ engine: engineId, mode, role, teamId, experts, disabled: busy, onMode: setMode, onRole: setRole, onTeam: setTeamId })
   const runMode = useRunModeMenu(mode !== 'expert', busy)
+  const knowledge = useKnowledgeToggle(busy)
   const attachments = useAttachments({ disabled: busy })
   const canSend = !busy && !slashQuery && !skillIssue && !(mode === 'team' && expertMenu.teamIssue) && (!skillId || (!skillsLoading && !skillsError)) && prompt.trim().length >= 2 && !!engineId && (mode !== 'expert' || !!role)
 
@@ -317,14 +320,14 @@ export default function HomePage({ projects, busy, onStart, onOpenProject, onPro
       actions: [...(skillsError ? [{ label: '重新加载 Skill', icon: RefreshCw, onClick: () => void loadSkills() }] : []), { label: '管理 Skill', icon: Settings2, onClick: manageSkills }] },
     expertMenu.entry,
     { kind: 'divider', id: 'modes' },
-    ...runMode.entries,
+    ...runMode.entries, knowledge.entry,
   ]
 
   const submit = (e?: React.FormEvent) => {
     e?.preventDefault()
     if (!canSend) return
     setSkillMenu(null)
-    onStart({ prompt: prompt.trim(), engine: engineId, dimension, mode, quality: engineId === 'web' ? quality : undefined, role: mode === 'expert' ? role : undefined, skill_ids: skillId ? [skillId] : undefined, team_id: mode === 'team' && teamId ? teamId : undefined, review_plan: runMode.reviewPlan, goal_mode: runMode.goalMode, attachments: attachments.items.length ? attachments.items : undefined })
+    onStart({ prompt: prompt.trim(), engine: engineId, dimension, mode, quality: engineId === 'web' ? quality : undefined, role: mode === 'expert' ? role : undefined, skill_ids: skillId ? [skillId] : undefined, team_id: mode === 'team' && teamId ? teamId : undefined, review_plan: runMode.reviewPlan, goal_mode: runMode.goalMode, knowledge_enabled: knowledge.enabled, attachments: attachments.items.length ? attachments.items : undefined })
   }
 
   const godot = engines.find((e) => e.id === 'godot')
@@ -385,7 +388,7 @@ export default function HomePage({ projects, busy, onStart, onOpenProject, onPro
         <div className="composer-bar">
           <ComposerPlusMenu entries={plusEntries} disabled={busy}/>
           {expertMenu.chip}
-          {runMode.chips}
+          {runMode.chips}{knowledge.chip}
           <CreationSelect label="游戏引擎" hint="选择适合创意的制作引擎" icon={engineIcon(engineId)} value={engineId} placeholder="正在检测引擎…" disabled={busy || !engines.length}
             onChange={value => { setEngineId(value); setTeamId('') }} options={engines.map(engine => ({ value: engine.id, label: engineShort(engine.id), icon: engineIcon(engine.id),
               description: { web: '浏览器即开即玩，轻量分享', godot: '开源引擎，适合独立游戏', cocos: '轻量跨平台，适合小游戏', unity: '多平台开发，丰富的工具生态', unreal: '高品质画面，构建立体世界' }[engine.id],

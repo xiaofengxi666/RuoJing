@@ -51,10 +51,12 @@ async def lifespan(app: FastAPI):
     app.state.always_on = AlwaysOn(services, app.state.gateway)
     await app.state.team.restore()
     app.state.always_on.start()
+    services.library.sources.start()
     try:
         yield
     finally:
         await app.state.always_on.close()
+        await services.library.sources.close()
         await app.state.team.shutdown()
         if close := getattr(services.model, "aclose", None):
             await close()

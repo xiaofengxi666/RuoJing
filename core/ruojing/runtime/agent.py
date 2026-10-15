@@ -5,7 +5,7 @@ import time
 from dataclasses import asdict, dataclass, field
 from typing import Literal
 
-from ..library import catalog_for, knowledge_for
+from ..library import catalog_for, knowledge_for, indexed_knowledge_for
 from ..llm import ChatModel, LLMError, ToolCall
 from .roles import Role
 from .tools import ToolContext, ToolOutput, ToolRegistry
@@ -61,7 +61,7 @@ class Agent:
                                       if name in registry.names() and name not in self.allowed_tools)
         if "use_skill" in registry.names() and "use_skill" not in self.allowed_tools and catalog_for(ctx.state, role.id):
             self.allowed_tools.append("use_skill")
-        if knowledge_for(ctx.state, role.id):
+        if knowledge_for(ctx.state, role.id) or indexed_knowledge_for(ctx.state, role.id):
             self.allowed_tools.extend(name for name in ("search_knowledge", "read_knowledge")
                                       if name in registry.names() and name not in self.allowed_tools)
         settings = ctx.state.get("runtime_settings") or ctx.services.settings.section("agent")

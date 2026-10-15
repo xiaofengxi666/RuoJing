@@ -2,7 +2,7 @@
 from pydantic import BaseModel, Field
 
 from ..events import now
-from ..library import KNOWLEDGE_PAGE, KNOWLEDGE_READ_BUDGET, knowledge_for
+from ..library import KNOWLEDGE_PAGE, KNOWLEDGE_READ_BUDGET, knowledge_for, indexed_knowledge_for
 from ..retrieval import passages, rank
 from ..runtime.tools import ToolContext, ToolFailure, registry
 
@@ -21,19 +21,28 @@ class ReadKnowledgeArgs(BaseModel):
 
 def _shelf(ctx: ToolContext) -> list[dict]:
     # 只读运行开始时冻结的目录：未发布、不适用或运行中新增修改的知识都不可读取。
-    shelf = knowledge_for(ctx.state, ctx.role)
+    shelf = [*knowledge_for(ctx.state, ctx.role), *indexed_knowledge_for(ctx.state, ctx.role)]
     if not shelf:
         raise ToolFailure("本次任务没有可查阅的知识目录")
     return shelf
 
 
+def _content(ctx, item):
+    try:
+        return ctx.services.library.frozen_content(item)
+    except ValueError as error:
+        raise ToolFailure(str(error)) from error
+
+
 @registry.register("search_knowledge", "在本次任务可查阅的知识中检索，返回相关片段的位置与摘录；需要完整内容时再用 read_knowledge 读取。",
                    SearchKnowledgeArgs, parallel_safe=True)
 async def search_knowledge(ctx: ToolContext, args: SearchKnowledgeArgs):
-    chunks = [(item, start, item["content"][start:start + 1200]) for item in _shelf(ctx)
+    shelf = [dict(item, content=_content(ctx, item)) for item in _shelf(ctx)]
+    chunks = [(item, start, item["content"][start:start + 1200]) for item in shelf
               for start in range(0, len(item["content"]), 1050)]
     # 标题与标签计入每个片段，命中标题的文档整体靠前。
-    scores = rank(args.query, [f"{item['title']} {' '.join(item['tags'])}\n{text}" for item, _, text in chunks])
+    scores = rank(args.query, [f"{item['title']} {' '.join(item['tags'])} " +
+                              " ".join(ref['title'] for ref in item.get('references', [])) + f"\n{text}" for item, _, text in chunks])
     hits = sorted((i for i in range(len(chunks)) if scores[i] > 0), key=lambda i: -scores[i])[:6]
     if not hits:
         return "没有找到相关片段。换用知识中可能出现的关键词，或按目录标题直接用 read_knowledge 读取。"
@@ -49,12 +58,13 @@ async def search_knowledge(ctx: ToolContext, args: SearchKnowledgeArgs):
 @registry.register("read_knowledge", "读取本次任务知识目录中的一篇知识。短文档返回全文；长文档按 focus 节选相关段落，或从 start 起顺序读取。",
                    ReadKnowledgeArgs, parallel_safe=True)
 async def read_knowledge(ctx: ToolContext, args: ReadKnowledgeArgs):
-    item = next((item for item in _shelf(ctx) if item["id"] == args.knowledge_id), None)
+    item = next((item for item in _shelf(ctx) if item["id"] == args.knowledge_id or args.knowledge_id in item.get("aliases", [])), None)
     if item is None:
-        if any(pinned["id"] == args.knowledge_id for pinned in ctx.state.get("knowledge", [])):
+        if any(pinned["id"] == args.knowledge_id or args.knowledge_id in pinned.get('aliases', []) for pinned in ctx.state.get("knowledge", [])):
             return "该知识已在系统提示中完整提供，无需读取。"
         raise ToolFailure("该知识不在本次任务的目录中或不适用于当前专家，请从系统提示的目录或 search_knowledge 结果里选择")
-    content, total = item["content"], len(item["content"])
+    content = _content(ctx, item)
+    total = len(content)
     if args.start >= total:
         raise ToolFailure(f"start 超出文档长度（共 {total} 字）")
     if args.focus and not args.start:
@@ -82,5 +92,10 @@ async def read_knowledge(ctx: ToolContext, args: ReadKnowledgeArgs):
         tail = f"\n\n（按「{args.focus}」节选；需要其他部分可换 focus，或用 start 顺序读取）"
     else:
         tail = f"\n\n（未读完：续读请用 start={ranges[-1][1]}）" if ranges[-1][1] < total else ""
-    return (f"## 知识：{item['title']}（{item['id']} v{item['version']}）\n来源：{item['source']}\n"
+    provenance = ""
+    if refs := item.get("references"):
+        provenance = "\n相同正文的出处：\n" + "\n".join(f"- {ref['id']} v{ref['version']}「{ref['title']}」：{ref['source']}" for ref in refs[:8])
+        if len(refs) > 8:
+            provenance += f"\n另有 {len(refs) - 8} 个出处保存在本次任务快照。"
+    return (f"## 知识：{item['title']}（{item['id']} v{item['version']}）\n来源：{item['source']}{provenance}\n"
             f"全文 {total} 字，本次返回字符区间 {covered}\n\n{text}{tail}\n\n{NOTICE}")

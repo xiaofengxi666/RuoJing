@@ -1204,8 +1204,9 @@ class Team:
             ctx.state["skills"] = run["context"].get("skills", [])  # 已整段注入的部分，与按需加载共用预算
             # 与团队笔记一样共享列表：并行专家的加载记录都写入同一运行。
             ctx.state["skill_loads"] = run.setdefault("skill_loads", [])
-        if shelf := run.get("context", {}).get("knowledge_catalog"):
-            ctx.state["knowledge_catalog"] = shelf
+        if run.get("context", {}).get("knowledge_catalog") or run.get("context", {}).get("knowledge_index"):
+            ctx.state["knowledge_catalog"] = run["context"].get("knowledge_catalog", [])
+            ctx.state["knowledge_index"] = run["context"].get("knowledge_index", [])
             ctx.state["knowledge"] = run["context"].get("knowledge", [])  # 已整段注入的本项目知识，无需再读
             ctx.state["knowledge_reads"] = run.setdefault("knowledge_reads", [])
         if task_id is not None:

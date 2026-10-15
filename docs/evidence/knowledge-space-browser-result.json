@@ -1,0 +1,19 @@
+{
+  "checks": [
+    "knowledge cards show role/engine scope with display names; unscoped items stay uncluttered",
+    "retrieval preview separates pinned project knowledge from the on-demand catalog and hides other engines",
+    "editor shows saved scope and persists a new role selection as a new version",
+    "folder import defaults to draft, unchanged sync is idempotent, and disabled agent use still permits updates",
+    "conflicts require explicit resolution, history survives adoption, missing files pause use, and detached files can resume",
+    "source controls fit mobile; removing a source archives knowledge and leaves original files intact",
+    "GitHub, Juejin and AtomGit forms import through adapters; scheduled sync is visible and credentials stay masked",
+    "Juejin author and Feishu app credentials create and sync successfully; mobile form fits and secrets are not returned",
+    "duplicate views collapse and expand; topic filtering, multiple provenance and internal/external citation states are visible",
+    "run details count on-demand reads and show the frozen v1 catalog entry the expert actually read",
+    "390px layout has no page overflow with the knowledge catalog open",
+    "composer knowledge toggle persists an empty knowledge context while preserving other task capabilities"
+  ],
+  "errors": [],
+  "consoleErrors": [],
+  "note": "scripted model fixture; not live model acceptance"
+}

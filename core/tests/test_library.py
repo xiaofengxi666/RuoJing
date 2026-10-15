@@ -384,7 +384,7 @@ def test_knowledge_catalog_bounds_relevance_and_scope(tmp_path):
     from ruojing.library import MAX_CATALOG_KNOWLEDGE, PINNED_KNOWLEDGE_BUDGET
     library = Library(tmp_path)
     for index in range(MAX_CATALOG_KNOWLEDGE + 3):
-        library.save('knowledge', KnowledgeInput(title=f'通用规范 {index}', content='碰撞规则', source='文档', status='published'))
+        library.save('knowledge', KnowledgeInput(title=f'通用规范 {index}', content=f'碰撞规则 {index}', source='文档', status='published'))
     target = library.save('knowledge', KnowledgeInput(title='碰撞设计', content='## 检测\n碰撞检测规则\n## 响应\n' + '反弹' * 7000,
                                                       source='测试规范', status='published'))
     godot = library.save('knowledge', KnowledgeInput(title='碰撞层', content='Godot 碰撞层', source='文档', status='published', engines=['godot']))

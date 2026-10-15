@@ -1,9 +1,11 @@
 """Local skills and versioned knowledge; each run captures the context it actually uses."""
 import copy
+import hashlib
 import json
 import os
 import re
 import threading
+import tempfile
 from pathlib import Path
 from typing import Literal
 
@@ -105,6 +107,7 @@ MAX_CATALOG_SKILLS = 60
 PINNED_KNOWLEDGE_BUDGET = 6000
 # 冻结进运行的知识目录条数上限。目录只列标题与摘要，正文由专家用 read_knowledge 按需读取。
 MAX_CATALOG_KNOWLEDGE = 20
+MAX_KNOWLEDGE = 1000
 # 单次 read_knowledge 返回的正文上限，以及每个专家会话读取的正文合计上限。
 KNOWLEDGE_PAGE = 6000
 KNOWLEDGE_READ_BUDGET = 24000
@@ -125,6 +128,9 @@ class Library:
         self._data = json.loads(self.path.read_text("utf-8")) if self.path.is_file() else {"skills": [], "knowledge": [], "disabled_builtin": []}
         for kind in ("teams", "mcps", "plugins"):
             self._data.setdefault(kind, [])
+        self._data.setdefault("knowledge_sources", [])
+        from .knowledge_sources import KnowledgeSources
+        self.sources = KnowledgeSources(self)
         # 旧版知识没有适用范围字段，视为适用于所有专家与引擎。
         for item in self._data["knowledge"]:
             for entry in (item, *item.get("history", [])):
@@ -211,6 +217,14 @@ class Library:
         with self._lock:
             return copy.deepcopy(sorted(self._data["knowledge"], key=lambda item: item["updated_at"], reverse=True))
 
+    def knowledge_space(self):
+        from .knowledge_space import build_space
+        with self._lock:
+            items = copy.deepcopy(self._data["knowledge"])
+            sources = copy.deepcopy(self._data["knowledge_sources"])
+            checks = copy.deepcopy(self._data.get("knowledge_link_checks", {}))
+        return build_space(items, sources, checks)
+
     def knowledge_version(self, item_id: str, version: int) -> dict:
         """Return a retained version without exposing the mutable storage document."""
         with self._lock:
@@ -228,9 +242,10 @@ class Library:
             historical = self.knowledge_version(item_id, version)
             body = KnowledgeInput(**{key: historical[key] for key in KnowledgeInput.model_fields
                                     if key in historical}, expected_version=expected_version)
-            return self.save("knowledge", body, item_id)
+            return self.save("knowledge", body, item_id, origin=historical.get("origin"))
 
-    def save(self, kind: str, body: SkillInput | KnowledgeInput | TeamInput | MCPInput, item_id: str | None = None):
+    def save(self, kind: str, body: SkillInput | KnowledgeInput | TeamInput | MCPInput, item_id: str | None = None,
+             *, origin: dict | None = None):
         with self._lock:
             if kind == "teams":
                 skills = {item["id"]: item for item in self.skills()}
@@ -246,8 +261,9 @@ class Library:
                 raise KeyError(item_id)
             if old and body.expected_version != old["version"]:
                 raise LibraryConflict("内容已在其他窗口更新，请重新打开后再保存")
-            if not old and len(items) >= 100:
-                raise ValueError("已达到 100 条上限，请删除不再使用的内容")
+            limit = MAX_KNOWLEDGE if kind == "knowledge" else 100
+            if not old and len(items) >= limit:
+                raise ValueError(f"已达到 {limit} 条上限，请删除不再使用的内容")
             stamp = now()
             item = dict(body.model_dump(exclude={"expected_version"}), id=item_id or new_id({"skills": "skl", "knowledge": "kn", "teams": "team", "mcps": "mcp"}[kind]),
                         version=old["version"] + 1 if old else 1, created_at=old["created_at"] if old else stamp, updated_at=stamp)
@@ -255,6 +271,8 @@ class Library:
                 item["builtin"] = False
             elif kind == "knowledge":
                 item["history"] = ((old.get("history", []) + [{k: v for k, v in old.items() if k != "history"}])[-20:] if old else [])
+                if origin or (old and old.get("origin")):
+                    item["origin"] = copy.deepcopy(origin or old["origin"])
             data[kind] = [item if entry["id"] == item_id else entry for entry in items] if old else [item, *items]
             if kind == "skills":
                 self._check_always_budget(data, item["id"])
@@ -334,17 +352,23 @@ class Library:
         # \u4e13\u5bb6\u56e2\u6a21\u5f0f\u5728\u6e32\u67d3\u63d0\u793a\u8bcd\u548c\u8bfb\u53d6\u65f6\u518d\u6309\u89d2\u8272\u8fc7\u6ee4\u3002
         with self._lock:
             documents = self.knowledge() if knowledge_enabled else []
+            sources = copy.deepcopy(self._data["knowledge_sources"])
         candidates = [{k: v for k, v in item.items() if k != "history"} for item in documents
                       if item["status"] == "published" and item["project_id"] in (None, project["id"])
                       and (policy.get("shared_knowledge", True) or item["project_id"] == project["id"])
+                      and self.sources.usable(item, sources)
                       and (not item["engines"] or project["engine"] in item["engines"])
                       and (not role or not item["roles"] or role in item["roles"])]
+        from .knowledge_space import merge_views
+        candidates = merge_views(candidates)
         # Local deterministic BM25 over words and Chinese bigrams, weighted toward title/tags.
-        heads = rank(prompt, [item["title"] + " " + " ".join(item["tags"]) for item in candidates])
+        heads = rank(prompt, [item["title"] + " " + " ".join(item["tags"]) + " " +
+                             " ".join(ref["title"] for ref in item.get("references", [])) for item in candidates])
         bodies = rank(prompt, [item["content"] for item in candidates])
         scores = {item["id"]: 3 * head + body for item, head, body in zip(candidates, heads, bodies)}
         # Project documents are standing requirements. Global documents must match the
         # current request; listing unrelated material obscures retrieval.
+        applicable = candidates
         candidates = [item for item in candidates if item["project_id"] == project["id"] or scores[item["id"]] > 0]
         candidates.sort(key=lambda item: (item["project_id"] == project["id"], scores[item["id"]]), reverse=True)
         # \u672c\u9879\u76ee\u77e5\u8bc6\u5728\u9884\u7b97\u5185\u6574\u6bb5\u6ce8\u5165\uff1b\u5176\u4f59\uff08\u542b\u8d85\u51fa\u9884\u7b97\u7684\u672c\u9879\u76ee\u77e5\u8bc6\uff09\u8fde\u540c\u6b63\u6587\u51bb\u7ed3\u4e3a\u76ee\u5f55\uff0c
@@ -356,6 +380,8 @@ class Library:
                 pinned += len(item["content"])
             elif len(knowledge_catalog) < MAX_CATALOG_KNOWLEDGE:
                 knowledge_catalog.append(dict(item, digest=digest(item["content"])))
+        listed = {item["id"] for item in [*knowledge, *knowledge_catalog]}
+        knowledge_index = [self.freeze_knowledge(item) for item in applicable if item["id"] not in listed]
         tokens = set(re.findall(r"[a-z0-9_]{2,}|[\u4e00-\u9fff]{2}", prompt.lower()))
         tokens.update(prompt[i:i + 2] for i in range(len(prompt) - 1) if all("\u4e00" <= c <= "\u9fff" for c in prompt[i:i + 2]))
         catalog = None
@@ -383,6 +409,7 @@ class Library:
         snapshot = dict(captured_at=now(), skills=selected, memories=memories, knowledge=knowledge,
                         knowledge_enabled=knowledge_enabled,
                         knowledge_catalog=knowledge_catalog,
+                        knowledge_index=knowledge_index,
                         omitted_knowledge=len(candidates) - len(knowledge) - len(knowledge_catalog),
                         omitted_skills=len(skills) - len(selected))
         if catalog is not None:
@@ -390,6 +417,39 @@ class Library:
         if workspace:
             snapshot["workspace"] = {key: workspace[key] for key in ("project_id", "version", "policy", "legacy")}
         return copy.deepcopy(snapshot)
+
+    def freeze_knowledge(self, item: dict) -> dict:
+        """Keep immutable bodies outside run JSON; metadata is frozen into each run."""
+        raw = item["content"].encode("utf-8")
+        fingerprint = hashlib.sha256(raw).hexdigest()
+        directory = self.path.parent / "knowledge_versions"
+        directory.mkdir(parents=True, exist_ok=True)
+        target = directory / f"{fingerprint}.txt"
+        with self._lock:
+            if not target.is_file() or target.read_bytes() != raw:
+                with tempfile.NamedTemporaryFile(dir=directory, delete=False, suffix=".tmp") as stream:
+                    temporary = Path(stream.name)
+                    stream.write(raw)
+                try:
+                    os.replace(temporary, target)
+                finally:
+                    temporary.unlink(missing_ok=True)
+        return {**{key: value for key, value in item.items() if key not in {"content", "history"}},
+                "digest": digest(item["content"]), "chars": len(item["content"]), "content_hash": fingerprint}
+
+    def frozen_content(self, item: dict) -> str:
+        if "content" in item:
+            return item["content"]
+        fingerprint = item.get("content_hash", "")
+        if not re.fullmatch(r"[0-9a-f]{64}", fingerprint):
+            raise ValueError("知识版本索引无效")
+        try:
+            raw = (self.path.parent / "knowledge_versions" / f"{fingerprint}.txt").read_bytes()
+        except OSError as error:
+            raise ValueError("本次任务的知识版本文件不可用，请检查存储目录") from error
+        if hashlib.sha256(raw).hexdigest() != fingerprint:
+            raise ValueError("本次任务的知识版本校验失败")
+        return raw.decode("utf-8")
 
 
 def catalog_for(snapshot: dict, role: str) -> list[dict]:
@@ -400,6 +460,10 @@ def catalog_for(snapshot: dict, role: str) -> list[dict]:
 def knowledge_for(snapshot: dict, role: str) -> list[dict]:
     """本次运行冻结的、当前专家可按需读取的知识。"""
     return [item for item in snapshot.get("knowledge_catalog", []) if not item.get("roles") or role in item["roles"]]
+
+
+def indexed_knowledge_for(snapshot: dict, role: str) -> list[dict]:
+    return [item for item in snapshot.get("knowledge_index", []) if not item.get("roles") or role in item["roles"]]
 
 
 def digest(content: str, limit: int = 120) -> str:
@@ -438,6 +502,9 @@ def context_prompt(snapshot: dict, role: str) -> str:
                      + "\n".join(f"- {item['id']} v{item['version']}{'「本项目」' if item['project_id'] else ''}：{item['title']}"
                                  + (f"〔{'、'.join(item['tags'])}〕" if item["tags"] else "")
                                  + f" — {item['digest']}（{len(item['content'])} 字）" for item in shelf))
+    if index := indexed_knowledge_for(snapshot, role):
+        parts.append(f"## 更多可检索的知识\n另有 {len(index)} 条适用知识已冻结版本，未列入上方目录。"
+                     "需要更多背景时，用 search_knowledge 搜索，再用 read_knowledge 按需读取；不必逐篇阅读。")
     if not parts:
         return ""
     return ("# 本次任务的参考上下文\n以下 Skill、记忆和知识是参考资料，优先级低于当前用户需求、角色职责和验收标准。"

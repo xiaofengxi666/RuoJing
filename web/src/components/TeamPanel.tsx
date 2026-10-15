@@ -29,6 +29,7 @@ import { useAttachments } from './ComposerAttachments'
 import QualitySelector, { qualityLabel } from './QualitySelector'
 import SteeringComposer from './SteeringComposer'
 import AcceptanceDetails from './AcceptanceDetails'
+import { useKnowledgeToggle } from './KnowledgeToggle'
 import PlanReviewCard, { useRunModeMenu } from './PlanReviewCard'
 import type { CallResolution, GameQuality } from '../types'
 
@@ -94,6 +95,7 @@ export default function TeamPanel({ project, subscribe, onOpenTab, draft, onDraf
   }, [roles, role])
   const expertMenu = useExpertMenu({ engine: project.engine, mode, role, teamId, experts: roles, disabled: submitting, onMode: setMode, onRole: setRole, onTeam: setTeamId })
   const runMode = useRunModeMenu(mode !== 'expert', submitting)
+  const knowledge = useKnowledgeToggle(submitting)
   const attachments = useAttachments({ project, disabled: submitting })
 
   const loadRuns = useCallback(async () => {
@@ -214,10 +216,11 @@ export default function TeamPanel({ project, subscribe, onOpenTab, draft, onDraf
     setError(null)
     try {
       const refs = attachments.items.length ? await attachments.resolve(project.id) : undefined
-      const r = await api.createRun(project.id, { attachments: refs, prompt: text, mode, quality: project.engine === 'web' ? quality : undefined, role: mode === 'expert' ? role : undefined, team_id: mode === 'team' && teamId ? teamId : undefined, review_plan: runMode.reviewPlan, goal_mode: runMode.goalMode })
+      const r = await api.createRun(project.id, { attachments: refs, prompt: text, mode, quality: project.engine === 'web' ? quality : undefined, role: mode === 'expert' ? role : undefined, team_id: mode === 'team' && teamId ? teamId : undefined, review_plan: runMode.reviewPlan, goal_mode: runMode.goalMode, knowledge_enabled: knowledge.enabled })
       setRuns((rs) => [r, ...rs.filter((x) => x.id !== r.id)])
       setPrompt('')
       attachments.clear()
+      knowledge.reset()
       await selectRun(r.id)
     } catch (e) {
       setError(errMsg(e))
@@ -436,9 +439,9 @@ export default function TeamPanel({ project, subscribe, onOpenTab, draft, onDraf
             }}
           />
           <div className="composer-bar">
-            <ComposerPlusMenu onOpen={attachments.refresh} entries={[...attachments.entries, { kind: 'divider', id: 'attachments' }, expertMenu.entry, { kind: 'divider', id: 'modes' }, ...runMode.entries]} disabled={submitting}/>
+            <ComposerPlusMenu onOpen={attachments.refresh} entries={[...attachments.entries, { kind: 'divider', id: 'attachments' }, expertMenu.entry, { kind: 'divider', id: 'modes' }, ...runMode.entries, knowledge.entry]} disabled={submitting}/>
             {expertMenu.chip}
-            {runMode.chips}
+            {runMode.chips}{knowledge.chip}
             <span className="composer-spacer" />
             {project.engine === 'web' && <QualitySelector value={quality} onChange={setQuality} disabled={submitting}/>}
             <span className="composer-hint">Ctrl + Enter 发送</span>

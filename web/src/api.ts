@@ -28,7 +28,7 @@ import type {
   Settings,
   SettingsPatch,
   StorageInfo,
-  Skill, SkillFields, Knowledge, KnowledgeFields, RunContext,
+  Skill, SkillFields, Knowledge, KnowledgeFields, RunContext, KnowledgeSource, KnowledgeSourceFields, KnowledgeSpace,
   TeamFields, TeamProfile, MCPFields, MCPServer, MCPDiscovery, PluginManifest, Plugin,
 } from './types'
 
@@ -153,6 +153,15 @@ export const api = {
   toggleSkill: (id: string, enabled: boolean) => request<Skill>('PATCH', `/api/skills/${enc(id)}`, { enabled }),
   deleteSkill: (item: Skill) => request('DELETE', `/api/skills/${enc(item.id)}?version=${item.version}`),
   knowledge: () => request<Knowledge[]>('GET', '/api/knowledge'),
+  knowledgeSpace: () => request<KnowledgeSpace>('GET', '/api/knowledge-space'),
+  checkKnowledgeCitations: (item: Knowledge) => request<{ checked: number; remaining: number }>('POST', `/api/knowledge/${enc(item.id)}/check-citations`, { expected_version: item.version }),
+  knowledgeSources: () => request<KnowledgeSource[]>('GET', '/api/knowledge-sources'),
+  createKnowledgeSource: (body: KnowledgeSourceFields) => request<KnowledgeSource>('POST', '/api/knowledge-sources', body),
+  patchKnowledgeSource: (item: KnowledgeSource, body: { use_enabled?: boolean; auto_publish?: boolean; interval_seconds?: number; token?: string; app_id?: string; app_secret?: string }) => request<KnowledgeSource>('PATCH', `/api/knowledge-sources/${enc(item.id)}`, { ...body, expected_version: item.version }),
+  stopKnowledgeSource: (item: KnowledgeSource) => request<KnowledgeSource>('POST', `/api/knowledge-sources/${enc(item.id)}/stop`),
+  syncKnowledgeSource: (item: KnowledgeSource) => request<KnowledgeSource>('POST', `/api/knowledge-sources/${enc(item.id)}/sync`, { expected_version: item.version }),
+  resolveKnowledgeSource: (item: KnowledgeSource, path: string, action: 'use_source' | 'keep_local' | 'resume') => request<KnowledgeSource>('POST', `/api/knowledge-sources/${enc(item.id)}/resolve`, { expected_version: item.version, path, action }),
+  deleteKnowledgeSource: (item: KnowledgeSource) => request('DELETE', `/api/knowledge-sources/${enc(item.id)}?version=${item.version}`),
   saveKnowledge: (body: KnowledgeFields, item?: Knowledge) => item
     ? request<Knowledge>('PUT', `/api/knowledge/${enc(item.id)}`, { ...body, expected_version: item.version })
     : request<Knowledge>('POST', '/api/knowledge', body),
@@ -212,7 +221,7 @@ export const api = {
   build: (pid: string, action: BuildAction, target?: string) =>
     request<BuildResult>('POST', `/api/projects/${enc(pid)}/build`, { action, target }),
 
-  createRun: (pid: string, body: { prompt: string; mode: RunMode; role?: string; skill_ids?: string[]; team_id?: string; quality?: GameQuality; review_plan?: boolean; goal_mode?: boolean; attachments?: AttachmentRef[] }) =>
+  createRun: (pid: string, body: { prompt: string; mode: RunMode; role?: string; skill_ids?: string[]; team_id?: string; quality?: GameQuality; review_plan?: boolean; goal_mode?: boolean; knowledge_enabled?: boolean; attachments?: AttachmentRef[] }) =>
     request<Run>('POST', `/api/projects/${enc(pid)}/runs`, body),
   runs: (pid: string) => request<Run[]>('GET', `/api/projects/${enc(pid)}/runs`),
   run: (rid: string) => request<Run>('GET', `/api/runs/${enc(rid)}`),

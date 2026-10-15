@@ -95,11 +95,19 @@ export type Plugin = Omit<PluginManifest, 'version'> & { id: string; version: nu
 export type KnowledgeStatus = 'draft' | 'published' | 'archived'
 // roles / engines 为空表示适用于所有专家与引擎。
 export type KnowledgeFields = { title: string; content: string; source: string; tags: string[]; roles: string[]; engines: string[]; project_id: string | null; status: KnowledgeStatus }
-export type KnowledgeVersion = KnowledgeFields & { id: string; version: number; created_at: string; updated_at: string }
+export type KnowledgeOrigin = { source_id: string; path: string; sha256: string; collected_at: string; part: number; total_parts: number }
+export type KnowledgeCitation = { knowledge_id: string; version: number; valid: boolean; issues: { kind: string; message: string }[]; references: { label: string; target: string; state: string; message: string; targets: string[]; checked_at?: string }[] }
+export type KnowledgeSpace = { revision: string; generated_at: string; record_count: number; merged_count: number; nodes: { id: string; title: string; version: number; status: KnowledgeStatus; topics: string[]; keywords: string[]; content_key: string; members: string[]; source: string }[]; edges: { source: string; target: string; kind: string; label: string; score?: number }[]; topics: { id: string; name: string; documents: string[] }[]; citations: KnowledgeCitation[] }
+export type KnowledgeVersion = KnowledgeFields & { id: string; version: number; created_at: string; updated_at: string; origin?: KnowledgeOrigin }
 export type Knowledge = KnowledgeVersion & { history: KnowledgeVersion[] }
+export type KnowledgeIndexEntry = Omit<KnowledgeVersion, 'content'> & { content_hash: string; chars: number; digest: string }
+export type KnowledgeProvider = 'local' | 'github' | 'juejin' | 'atomgit' | 'feishu'
+export type KnowledgeSourceFields = { name: string; provider: KnowledgeProvider; root_dir: string; url: string; ref: string; subdir: string; article_urls: string[]; author_url: string; max_articles: number; app_id: string; app_secret?: string; token?: string; interval_seconds: number; project_id: string | null; roles: string[]; engines: string[]; tags: string[]; auto_publish: boolean; use_enabled: boolean }
+export type KnowledgeSourceIssue = { path: string; kind: 'conflict' | 'missing' | 'error'; message: string }
+export type KnowledgeSource = Omit<KnowledgeSourceFields, 'token' | 'app_secret'> & { id: string; version: number; created_at: string; running: boolean; has_token: boolean; has_app_secret: boolean; next_sync_at: string | null; last_status: 'idle' | 'completed' | 'cancelled' | 'failed'; last_attempt_at?: string; detached_paths: string[]; last_error: string; file_count: number; document_count: number; last_result: { at: string; trigger?: 'manual' | 'scheduled'; created: number; updated: number; unchanged: number; detached: number; retained?: number; issues: KnowledgeSourceIssue[] } | null }
 // skills 为预先选定、整段注入的 Skill；skill_catalog 为自动模式下冻结、由专家按需加载的目录。
 // knowledge 为整段注入的本项目知识（旧版运行为按需求截取的片段）；knowledge_catalog 为冻结、由专家按需读取的知识目录。
-export type RunContext = { captured_at: string; workspace?: Pick<WorkspaceContext, 'project_id' | 'version' | 'policy' | 'legacy'>; skills: Skill[]; skill_catalog?: Skill[]; memories: MemoryItem[]; project_memories?: ProjectMemory[]; knowledge: (KnowledgeVersion & { truncated?: boolean })[]; knowledge_catalog?: (KnowledgeVersion & { digest: string })[]; omitted_knowledge: number; omitted_skills: number; team?: TeamProfile }
+export type RunContext = { captured_at: string; workspace?: Pick<WorkspaceContext, 'project_id' | 'version' | 'policy' | 'legacy'>; knowledge_enabled?: boolean; skills: Skill[]; skill_catalog?: Skill[]; memories: MemoryItem[]; project_memories?: ProjectMemory[]; knowledge: (KnowledgeVersion & { truncated?: boolean })[]; knowledge_catalog?: (KnowledgeVersion & { digest: string })[]; knowledge_index?: KnowledgeIndexEntry[]; omitted_knowledge: number; omitted_skills: number; team?: TeamProfile }
 export type SkillLoad = { skill_id: string; name: string; version: number; role: string; task_id: string | null; session_id: string; ts: string }
 export type KnowledgeRead = { knowledge_id: string; title: string; version: number; role: string; task_id: string | null; session_id: string; ranges: [number, number][]; chars: number; ts: string }
 
@@ -270,6 +278,7 @@ export type Run = {
   steering?: SteeringInput[]
   review_plan?: boolean
   goal_mode?: boolean
+  knowledge_enabled?: boolean
   attachments?: RunAttachment[]
   plan_proposal?: PlanProposal | null
   runtime_version?: number
