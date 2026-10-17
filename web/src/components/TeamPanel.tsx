@@ -1,10 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
+  AlertCircle,
   ArrowRight,
   ArrowUp,
+  Check,
+  CheckCheck,
   Code2,
   Gamepad2,
   History,
+  Lightbulb,
   LoaderCircle,
   PenLine,
   Sparkles,
@@ -18,6 +22,7 @@ import { localIntent } from '../intent'
 import { useEvents, type Subscribe } from '../events'
 import { byCreatedDesc, reduceFeed, reduceRun, RUN_STATUS_LABEL, type FeedItem } from '../feed'
 import { roleName, useMeta } from '../meta'
+import { progressOf, STEPS } from '../progress'
 import { ACTIVE_RUN_STATUSES, TERMINAL_RUN_STATUSES, type Project, type Run, type RunMode, type RuoEvent } from '../types'
 import { fmtRelative, type Tab } from '../ui'
 import TaskBoard from './TaskBoard'
@@ -27,7 +32,7 @@ import { useExpertMenu } from './ExpertMenu'
 import ComposerPlusMenu from './ComposerPlusMenu'
 import { useAttachments } from './ComposerAttachments'
 import QualitySelector, { qualityLabel } from './QualitySelector'
-import SteeringComposer from './SteeringComposer'
+import SteeringComposer, { SteeringHistory } from './SteeringComposer'
 import AcceptanceDetails from './AcceptanceDetails'
 import { useKnowledgeToggle } from './KnowledgeToggle'
 import PlanReviewCard, { useRunModeMenu } from './PlanReviewCard'
@@ -276,24 +281,39 @@ export default function TeamPanel({ project, subscribe, onOpenTab, draft, onDraf
   const busyRoles = new Set(run?.tasks.filter((t) => t.status === 'running').map((t) => t.role) ?? [])
   const done = run?.tasks.filter((t) => t.status === 'completed').length ?? 0
   const focusComposer = () => input.current?.focus()
+  // 详情加载完成前先用列表里的摘要显示进度，切换运行时不闪回空闲状态。
+  const shown = run ?? runs.find((r) => r.id === runId) ?? null
+  const progress = progressOf(shown, project)
+  const SummaryIcon = progress.tone === 'bad' || progress.tone === 'warn' ? AlertCircle : progress.tone === 'busy' ? LoaderCircle : progress.tone === 'done' ? CheckCheck : Sparkles
+  // 空项目一键把项目简介放进输入框；已有输入时追加在后面，不覆盖。
+  const startFromBrief = () => {
+    const brief = project.description.trim()
+    setPrompt((current) => !current.trim() ? brief : current.includes(brief) ? current : `${current.trimEnd()}\n${brief}`)
+    window.setTimeout(() => {
+      const el = input.current
+      if (!el) return
+      el.focus()
+      el.setSelectionRange(el.value.length, el.value.length)
+    }, 0)
+  }
 
   return (
     <div className="team-layout">
       <div className="team-main">
         {run ? (
-          <>
+          <div className="team-stream">
             {awaiting && <PlanReviewCard key={run.id} run={run} proposal={run.plan_proposal!} initialFeedback={steerDraft}
               cancelling={cancelling} onCancel={cancel} onDecided={() => { setSteerDraft(''); void refreshRunDetail(run.id) }} />}
             <section className="run-card">
               <div className="run-card-head">
-                <span className="note-shot">{run.requested_mode === 'auto' ? '自动安排' : run.mode === 'team' ? '专家团' : roleName(roles, run.role)}</span>
-                {run.goal_mode && <span className="note-shot"><Target size={12}/> 目标模式</span>}
-                {project.engine === 'web' && <span className="note-shot">制作质量：{run.quality ? qualityLabel(run.quality) : '未记录'}</span>}
                 <strong>本次需求</strong>
                 <span className={'status-chip ' + (RUN_TONE[run.status] ?? '')}>
                   <i />
                   {RUN_STATUS_LABEL[run.status] ?? run.status}
                 </span>
+                <span className="note-shot">{run.requested_mode === 'auto' ? '自动安排' : run.mode === 'team' ? '专家团' : roleName(roles, run.role)}</span>
+                {run.goal_mode && <span className="note-shot"><Target size={12}/> 目标模式</span>}
+                {project.engine === 'web' && <span className="note-shot">制作质量：{run.quality ? qualityLabel(run.quality) : '未记录'}</span>}
                 <span className="grow" />
                 <small className="muted">{fmtRelative(run.created_at)}</small>
               </div>
@@ -307,16 +327,10 @@ export default function TeamPanel({ project, subscribe, onOpenTab, draft, onDraf
                 <p className="muted">记录规划、制作与验收的模型请求。视觉评审和资产生成服务不包含在此列表中。</p>
                 {Object.entries(run.session_model_calls).map(([session, calls]) => <div key={session}>
                   <small className="muted">{session.startsWith('plan') ? '规划' : session.startsWith('summary') ? '交付总结' : roleName(roles, calls[0]?.role)}</small>
-                  {calls.map((call, index) => <p key={index}>{call.model} · {(call.elapsed_ms / 1000).toFixed(1)} 秒 · {call.status === 'completed' ? '已返回' : '未完成'} · {call.prompt_tokens === null || call.completion_tokens === null ? '用量未知' : `${call.prompt_tokens + call.completion_tokens} Tokens`}{call.retries > 0 ? ` · 重试 ${call.retries} 次` : ''}</p>)}
+                  {calls.map((call, index) => <p key={index}>{call.model} · {(call.elapsed_ms / 1000).toFixed(1)} 秒 · {call.status === 'completed' ? '已返回' : '未完成'} · {call.prompt_tokens === null || call.completion_tokens === null ? '用量未知' : `${call.prompt_tokens + call.completion_tokens} Tokens`}{call.cached_tokens ? ` · 缓存命中 ${call.cached_tokens}` : ''}{call.retries > 0 ? ` · 重试 ${call.retries} 次` : ''}</p>)}
                 </div>)}
               </details>}
-              {!!run.steering?.length && <div className="run-block steering-history">
-                <span className="section-eyebrow">运行中补充</span>
-                {run.steering.map(item => <div key={item.id}>
-                  <small>#{item.seq} · {item.status === 'queued' ? '已接收，等待安排' : '已安排后续任务'}</small>
-                  <p>{item.text}</p>
-                </div>)}
-              </div>}
+              {!!run.steering?.length && <SteeringHistory run={run} active={active} onChanged={() => void refreshRunDetail(run.id)} />}
               {!!run.attachments?.length && <div className="run-block">
                 <span className="section-eyebrow">附件</span>
                 <p>{run.attachments.map(item => item.kind === 'file' ? item.ref : item.name).join('、')}</p>
@@ -381,7 +395,7 @@ export default function TeamPanel({ project, subscribe, onOpenTab, draft, onDraf
               active={active}
               onClearFilter={() => setTaskFilter(null)}
             />
-          </>
+          </div>
         ) : (
           <div className="viewport">
             <div className="empty-viewport">
@@ -394,202 +408,241 @@ export default function TeamPanel({ project, subscribe, onOpenTab, draft, onDraf
                 </>
               ) : (
                 <>
-                  <div className="orbital">
-                    <Users size={34} strokeWidth={1.6} />
-                    <span />
-                    <span />
-                  </div>
+                  <div className="orbital" aria-hidden="true"><Users size={30} strokeWidth={1.6} /></div>
                   <h2>让专家团，为你造一个游戏。</h2>
-                  <p>在下方描述玩法、风格与目标平台。制作人会拆解任务，调度策划、原画、建模、程序与 QA 并行协作。</p>
+                  <p>在下方描述你的想法，制作人会拆解任务，调度策划、原画、程序与 QA 并行协作。</p>
+                  {project.description.trim() && (
+                    <button type="button" className="brief-starter" onClick={startFromBrief} disabled={submitting}>
+                      <span className="brief-starter-icon" aria-hidden="true"><Sparkles size={16} /></span>
+                      <span className="brief-starter-text">
+                        <strong>从项目简介开始</strong>
+                        <small>把项目简介填进输入框，补充细节后发送</small>
+                      </span>
+                      <ArrowRight size={16} aria-hidden="true" />
+                    </button>
+                  )}
+                  <p className="prompt-tip"><Lightbulb size={13} aria-hidden="true" />写清核心玩法、操作方式、画面风格和胜负条件，专家团会更快理解你的想法。</p>
                 </>
               )}
             </div>
           </div>
         )}
 
-        {error && (
-          <div className="error-banner" role="alert">
-            <span>{error}</span>
-            <button className="icon-button" aria-label="关闭错误提示" onClick={() => setError(null)}>
-              <X size={16} />
-            </button>
-          </div>
-        )}
-
-        {awaiting ? null : active && run ? <SteeringComposer key={run.id + (steerDraft ? ':draft' : '')} run={run} initialText={steerDraft} onSent={() => { setSteerDraft(''); void refreshRunDetail(run.id) }}/> : <form className="composer revise-composer" onSubmit={submit} {...attachments.dropProps}>
-          {attachments.input}
-          {attachments.chips}
-          <textarea
-            ref={input}
-            aria-label="给专家团的需求"
-            onPaste={attachments.onPaste}
-            value={prompt}
-            maxLength={8000}
-            onChange={(e) => setPrompt(e.target.value)}
-            placeholder={
-              mode !== 'expert'
-                ? run
-                  ? '继续给专家团布置任务…（例如：把主角换成像素风小狐狸，再加一个 Boss 关）'
-                  : '描述你想做的游戏…（例如：一个像素风横版平台跳跃游戏，主角是一只会二段跳的猫）'
-                : '给这位专家布置任务…'
-            }
-            rows={2}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) submit()
-            }}
-          />
-          <div className="composer-bar">
-            <ComposerPlusMenu onOpen={attachments.refresh} entries={[...attachments.entries, { kind: 'divider', id: 'attachments' }, expertMenu.entry, { kind: 'divider', id: 'modes' }, ...runMode.entries, knowledge.entry]} disabled={submitting}/>
-            {expertMenu.chip}
-            {runMode.chips}{knowledge.chip}
-            <span className="composer-spacer" />
-            {project.engine === 'web' && <QualitySelector value={quality} onChange={setQuality} disabled={submitting}/>}
-            <span className="composer-hint">Ctrl + Enter 发送</span>
-            <button className="send-button" aria-label="发送给专家团" disabled={prompt.trim().length < 2 || submitting || (mode === 'team' && expertMenu.teamIssue)}>
-              {submitting ? <LoaderCircle className="spin" size={17} /> : <ArrowUp size={18} />}
-            </button>
-          </div>
-          {expertMenu.dialog}
-        </form>}
-      </div>
-
-      <aside className="inspector">
-        <div className="inspector-heading">
-          <span>
-            <Sparkles size={16} />
-            制作面板
-          </span>
-          <span className="panel-indicator">{run ? (RUN_STATUS_LABEL[run.status] ?? run.status) : '空闲'}</span>
-        </div>
-        <div className="inspector-bottom">
-          <div className="action-caption">下一步</div>
-          {active ? (
-            <>
-              <div className="busy-label">
-                {awaiting ? <PenLine size={15} /> : <LoaderCircle size={15} className="spin" />}
-                {awaiting ? '计划已拟好，等待你确认' : planning ? '制作人正在规划任务…' : `${busyRoles.size} 位专家工作中 · ${done} / ${run!.tasks.length} 完成`}
-              </div>
-              <button className="secondary full danger-hover" onClick={cancel} disabled={cancelling}>
-                <Square size={14} />
-                {cancelling ? '正在取消…' : '取消运行'}
+        {/* 输入框停靠在底部：内容很长时随页面滚动保持可见 */}
+        {(error || !awaiting) && <div className="composer-dock">
+          {error && (
+            <div className="error-banner" role="alert">
+              <span>{error}</span>
+              <button className="icon-button" aria-label="关闭错误提示" onClick={() => setError(null)}>
+                <X size={16} />
               </button>
-              <p>已完成任务的产出会保留</p>
-            </>
-          ) : run?.status === 'interrupted' ? (
-            <>
-              <button className="primary full" onClick={() => recoveryPanel.current?.scrollIntoView({ block: 'center' })}>
-                查看恢复选项 <ArrowRight size={15} />
-              </button>
-              <p>保留已有成果，核对后继续原任务</p>
-            </>
-          ) : run?.status === 'completed' && project.preview_url && !['asset', 'presentation'].includes(run.acceptance?.scope ?? '') ? (
-            <>
-              <button className="primary full" onClick={() => onOpenTab('play')}>
-                <Gamepad2 size={16} />
-                去试玩
-                <ArrowRight size={15} />
-              </button>
-              <p>不满意？在左侧继续给专家团提修改意见</p>
-            </>
-          ) : run?.status === 'completed' ? (
-            <>
-              <button className="primary full" onClick={() => onOpenTab('workspace')}>
-                <Code2 size={16} />
-                打开工程
-                <ArrowRight size={15} />
-              </button>
-              <p>{['asset', 'presentation'].includes(run.acceptance?.scope ?? '') ? '查看本轮成果及需要人工评审的项目' : '在工程页运行或导出 Web 版本即可试玩'}</p>
-            </>
-          ) : (
-            <>
-              <button className="primary full" onClick={focusComposer}>
-                <PenLine size={16} />
-                {run?.status === 'incomplete' ? '继续完善' : run ? '调整需求，重新开始' : '描述游戏创意'}
-                <ArrowRight size={15} />
-              </button>
-              <p>{run?.status === 'incomplete' ? '查看未完成任务或验收问题，补充要求后继续制作' : '制作人拆解 · 专家并行 · QA 验收'}</p>
-            </>
-          )}
-        </div>
-        <div className="inspector-tabs">
-          <button className={side === 'runs' ? 'active' : ''} aria-pressed={side === 'runs'} onClick={() => setSide('runs')}>
-            运行记录
-          </button>
-          <button className={side === 'roles' ? 'active' : ''} aria-pressed={side === 'roles'} onClick={() => setSide('roles')}>
-            专家团
-          </button>
-        </div>
-        <div className="inspector-body">
-          {side === 'runs' ? (
-            <>
-              {run && (
-                <div className="brief-stats">
-                  <div>
-                    <span>任务</span>
-                    <strong>
-                      {done}
-                      <small> / {run.tasks.length}</small>
-                    </strong>
-                  </div>
-                  <div>
-                    <span>输入 Tokens</span>
-                    <strong>{compact(run.usage?.prompt_tokens)}</strong>
-                  </div>
-                  <div>
-                    <span>输出 Tokens</span>
-                    <strong>{compact(run.usage?.completion_tokens)}</strong>
-                  </div>
-                </div>
-              )}
-              {runs.length ? (
-                <div className="version-list">
-                  {runs.map((r) => (
-                    <button
-                      key={r.id}
-                      className={'version-item' + (r.id === runId ? ' current-version' : '')}
-                      aria-pressed={r.id === runId}
-                      onClick={() => r.id !== runId && selectRun(r.id)}
-                    >
-                      <span className={'version-dot ' + (RUN_TONE[r.status] ?? '')} />
-                      <span className="version-content">
-                        <span className="label-row">
-                          <strong>{r.requested_mode === 'auto' ? '自动安排' : r.mode === 'team' ? '专家团协作' : roleName(roles, r.role)}</strong>
-                          <small>{fmtRelative(r.created_at)}</small>
-                        </span>
-                        <span className="version-prompt">{r.prompt}</span>
-                        <small>{RUN_STATUS_LABEL[r.status] ?? r.status}</small>
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              ) : (
-                <div className="panel-empty">
-                  <History size={30} />
-                  <p>
-                    提交的每一次需求
-                    <br />
-                    都会记录在这里
-                  </p>
-                </div>
-              )}
-            </>
-          ) : (
-            <div className="role-list">
-              {roles.map((r) => (
-                <div key={r.id} className="role-row" style={{ ['--role' as string]: r.color }} title={r.tools.join(' · ')}>
-                  <span className="role-avatar">{r.name.slice(0, 1)}</span>
-                  <span>
-                    <strong>
-                      {r.name}
-                      {busyRoles.has(r.id) && <em>工作中</em>}
-                    </strong>
-                    <small>{r.title}</small>
-                    <p>{r.description}</p>
-                  </span>
-                </div>
-              ))}
             </div>
           )}
+
+          {awaiting ? null : active && run ? <SteeringComposer key={run.id + (steerDraft ? ':draft' : '')} run={run} initialText={steerDraft} onSent={() => { setSteerDraft(''); void refreshRunDetail(run.id) }}/> : <form className="composer revise-composer" onSubmit={submit} {...attachments.dropProps}>
+            {attachments.input}
+            {attachments.chips}
+            <textarea
+              ref={input}
+              aria-label="给专家团的需求"
+              onPaste={attachments.onPaste}
+              value={prompt}
+              maxLength={8000}
+              onChange={(e) => setPrompt(e.target.value)}
+              placeholder={
+                mode !== 'expert'
+                  ? run
+                    ? '继续给专家团布置任务…（例如：把主角换成像素风小狐狸，再加一个 Boss 关）'
+                    : '描述你想做的游戏…（例如：一个像素风横版平台跳跃游戏，主角是一只会二段跳的猫）'
+                  : '给这位专家布置任务…'
+              }
+              rows={2}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) submit()
+              }}
+            />
+            <div className="composer-bar">
+              <ComposerPlusMenu onOpen={attachments.refresh} entries={[...attachments.entries, { kind: 'divider', id: 'attachments' }, expertMenu.entry, { kind: 'divider', id: 'modes' }, ...runMode.entries, knowledge.entry]} disabled={submitting}/>
+              {expertMenu.chip}
+              {runMode.chips}{knowledge.chip}
+              <span className="composer-spacer" />
+              {project.engine === 'web' && <QualitySelector value={quality} onChange={setQuality} disabled={submitting}/>}
+              <span className="composer-hint">Ctrl + Enter 发送</span>
+              <button className="send-button" aria-label="发送给专家团" disabled={prompt.trim().length < 2 || submitting || (mode === 'team' && expertMenu.teamIssue)}>
+                {submitting ? <LoaderCircle className="spin" size={17} /> : <ArrowUp size={18} />}
+              </button>
+            </div>
+            {expertMenu.dialog}
+          </form>}
+        </div>}
+      </div>
+
+      <aside className="inspector" aria-label="制作面板">
+        <div className="inspector-inner">
+          <div className="inspector-heading">
+            <span>
+              <Sparkles size={15} />
+              制作面板
+            </span>
+            <span className={'panel-indicator ' + (shown ? RUN_TONE[shown.status] ?? '' : '')}>
+              <i />
+              {shown ? (RUN_STATUS_LABEL[shown.status] ?? shown.status) : '空闲'}
+            </span>
+          </div>
+
+          {/* 五步制作流程：跟随当前查看的运行 */}
+          <section className={'production-summary ' + progress.tone} aria-label="制作进度">
+            {shown && (
+              <div className="summary-main" aria-live="polite">
+                <span className="summary-icon">
+                  <SummaryIcon size={16} className={progress.tone === 'busy' ? 'spin' : ''} />
+                </span>
+                <div>
+                  <strong>{progress.title}</strong>
+                  <p title={progress.desc}>{progress.desc}</p>
+                </div>
+              </div>
+            )}
+            <ol className="workflow" aria-label="制作流程">
+              {STEPS.map((label, i) => {
+                const stepDone = i < progress.done
+                const current = !stepDone && i === progress.current
+                return (
+                  <li key={label} className={'step' + (stepDone ? ' done' : current ? ' current' : '')} aria-current={current ? 'step' : undefined}>
+                    <b aria-hidden="true">{stepDone ? <Check size={11} strokeWidth={3} /> : i + 1}</b>
+                    <span>
+                      {i === STEPS.length - 1 && shown?.acceptance && shown.acceptance.scope !== 'game' ? '查看成果' : label}
+                      {stepDone && <span className="sr-only">（已完成）</span>}
+                    </span>
+                    {current && !shown && <small>{progress.desc}</small>}
+                  </li>
+                )
+              })}
+            </ol>
+            {run && (
+              <dl className="brief-stats">
+                <div>
+                  <dt>任务</dt>
+                  <dd>{run.tasks.length ? <>{done}<small> / {run.tasks.length}</small></> : '—'}</dd>
+                </div>
+                <div>
+                  <dt>输入 Tokens</dt>
+                  <dd>{compact(run.usage?.prompt_tokens)}</dd>
+                </div>
+                <div>
+                  <dt>输出 Tokens</dt>
+                  <dd>{compact(run.usage?.completion_tokens)}</dd>
+                </div>
+              </dl>
+            )}
+          </section>
+
+          {run && (
+            <div className="inspector-bottom">
+              <div className="action-caption">下一步</div>
+              {active ? (
+                <>
+                  <button className="secondary full danger-hover" onClick={cancel} disabled={cancelling}>
+                    <Square size={14} />
+                    {cancelling ? '正在取消…' : '取消运行'}
+                  </button>
+                  <p>已完成任务的产出会保留</p>
+                </>
+              ) : run.status === 'interrupted' ? (
+                <>
+                  <button className="primary full" onClick={() => recoveryPanel.current?.scrollIntoView({ block: 'center' })}>
+                    查看恢复选项 <ArrowRight size={15} />
+                  </button>
+                  <p>保留已有成果，核对后继续原任务</p>
+                </>
+              ) : run.status === 'completed' && project.preview_url && !['asset', 'presentation'].includes(run.acceptance?.scope ?? '') ? (
+                <>
+                  <button className="primary full" onClick={() => onOpenTab('play')}>
+                    <Gamepad2 size={16} />
+                    去试玩
+                    <ArrowRight size={15} />
+                  </button>
+                  <p>不满意？在输入框继续提修改意见</p>
+                </>
+              ) : run.status === 'completed' ? (
+                <>
+                  <button className="primary full" onClick={() => onOpenTab('workspace')}>
+                    <Code2 size={16} />
+                    打开工程
+                    <ArrowRight size={15} />
+                  </button>
+                  <p>{['asset', 'presentation'].includes(run.acceptance?.scope ?? '') ? '查看本轮成果及需要人工评审的项目' : '在工程页运行或导出 Web 版本即可试玩'}</p>
+                </>
+              ) : (
+                <>
+                  <button className="primary full" onClick={focusComposer}>
+                    <PenLine size={16} />
+                    {run.status === 'incomplete' ? '继续完善' : '调整需求，重新开始'}
+                    <ArrowRight size={15} />
+                  </button>
+                  <p>{run.status === 'incomplete' ? '查看未完成任务或验收问题，补充要求后继续制作' : '修改或补充需求后重新提交'}</p>
+                </>
+              )}
+            </div>
+          )}
+
+          <div className="inspector-tabs">
+            <button className={side === 'runs' ? 'active' : ''} aria-pressed={side === 'runs'} onClick={() => setSide('runs')}>
+              运行记录{runs.length > 0 && <small>{runs.length}</small>}
+            </button>
+            <button className={side === 'roles' ? 'active' : ''} aria-pressed={side === 'roles'} onClick={() => setSide('roles')}>
+              专家团{roles.length > 0 && <small>{roles.length}</small>}
+            </button>
+          </div>
+          <div className="inspector-body">
+            {side === 'runs' ? (
+              <>
+                {runs.length ? (
+                  <div className="version-list">
+                    {runs.map((r) => (
+                      <button
+                        key={r.id}
+                        className={'version-item' + (r.id === runId ? ' current-version' : '')}
+                        aria-pressed={r.id === runId}
+                        onClick={() => r.id !== runId && selectRun(r.id)}
+                      >
+                        <span className={'version-dot ' + (RUN_TONE[r.status] ?? '')} />
+                        <span className="version-content">
+                          <span className="label-row">
+                            <strong>{r.requested_mode === 'auto' ? '自动安排' : r.mode === 'team' ? '专家团协作' : roleName(roles, r.role)}</strong>
+                            <small>{fmtRelative(r.created_at)}</small>
+                          </span>
+                          <span className="version-prompt">{r.prompt}</span>
+                          <small>{RUN_STATUS_LABEL[r.status] ?? r.status}</small>
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="panel-empty">
+                    <History size={20} />
+                    <p>提交的每一次需求都会记录在这里，可随时切回查看</p>
+                  </div>
+                )}
+              </>
+            ) : (
+              <div className="role-list">
+                {roles.map((r) => (
+                  <div key={r.id} className="role-row" style={{ ['--role' as string]: r.color }} title={r.tools.join(' · ')}>
+                    <span className="role-avatar">{r.name.slice(0, 1)}</span>
+                    <span>
+                      <strong>
+                        {r.name}
+                        {busyRoles.has(r.id) && <em>工作中</em>}
+                      </strong>
+                      <small>{r.title}</small>
+                      <p>{r.description}</p>
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
       </aside>
     </div>

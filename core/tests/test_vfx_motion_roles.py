@@ -6,7 +6,11 @@ from ruojing.capabilities import ENGINE_IDS, engineer_for
 from ruojing.runtime.team import Team
 
 
-@pytest.mark.parametrize('role, name', [('vfx_engineer', '特效工程师'), ('motion_designer', '动作设计师')])
+@pytest.mark.parametrize('role, name', [
+    ('vfx_engineer', '特效工程师'),
+    ('motion_designer', '动作设计师'),
+    ('architect', '架构设计师'),
+])
 def test_new_experts_are_listed_and_join_teams_for_every_engine(tmp_path, monkeypatch, role, name):
     with client(tmp_path, monkeypatch) as http:
         roles = {item['id']: item for item in http.get('/api/roles').json()}
@@ -24,9 +28,16 @@ def test_new_experts_get_the_engine_guide_and_appear_in_the_roster(services, eng
     project = svc.storage.create_project('手感', engine, '2d' if engine != 'unreal' else '3d')
     runtime = Team(svc)
     guide = svc.engine_for(project).guide(project['dimension'])
-    for role in ('vfx_engineer', 'motion_designer'):
+    for role in ('vfx_engineer', 'motion_designer', 'architect'):
         assert guide in runtime._system(svc.roles[role], project)
         assert f'- {role}（' in runtime._roster(project, None)
+
+
+def test_architect_prompt_requires_architecture_doc_and_diagrams(services):
+    svc = services(lambda messages, tools: reply('完成'))
+    prompt = svc.roles['architect'].prompt
+    for term in ('ARCHITECTURE.md', 'Mermaid', '模块', '接口'):
+        assert term in prompt
 
 
 def test_designer_prompt_requires_ui_interaction_spec(services):

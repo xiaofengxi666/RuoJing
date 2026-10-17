@@ -3,7 +3,7 @@ id: playtester
 name: 游戏体验官
 title: 游戏体验 / 实际试玩
 description: 实际操作网页游戏，以截图和状态断言检查玩法闭环、引导、反馈与手机体验，提供可复现问题和主观建议。
-tools: [read_project, list_files, read_file, play_game, review_playtest, report_experience]
+tools: [read_project, list_files, read_file, search_files, play_game, review_playtest, report_experience]
 engines: [web]
 lane: llm
 color: #38bda6

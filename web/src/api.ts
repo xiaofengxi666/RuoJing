@@ -27,6 +27,7 @@ import type {
   RuoEvent,
   Settings,
   SettingsPatch,
+  SteeringInput,
   StorageInfo,
   Skill, SkillFields, Knowledge, KnowledgeFields, RunContext, KnowledgeSource, KnowledgeSourceFields, KnowledgeSpace,
   TeamFields, TeamProfile, MCPFields, MCPServer, MCPDiscovery, PluginManifest, Plugin,
@@ -121,6 +122,7 @@ export const api = {
   toggleSchedule: (pid: string, job: WorkspaceSchedule) => request<WorkspaceSchedule>('PATCH', `/api/projects/${enc(pid)}/schedules/${enc(job.id)}`, { enabled: !job.enabled, expected_version: job.version }),
   deleteSchedule: (pid: string, job: WorkspaceSchedule) => request<{ ok: boolean }>('DELETE', `/api/projects/${enc(pid)}/schedules/${enc(job.id)}?version=${job.version}`),
   toggleProjectMemory: (pid: string, mid: string, enabled: boolean) => request<ProjectMemory>('PATCH', `/api/projects/${enc(pid)}/memories/${enc(mid)}`, { enabled }),
+  confirmProjectMemory: (pid: string, mid: string) => request<ProjectMemory>('PATCH', `/api/projects/${enc(pid)}/memories/${enc(mid)}`, { confirm: true }),
   setProjectMemoryState: (pid: string, mid: string, state: NonNullable<ProjectMemory['state']>) => request<ProjectMemory>('PATCH', `/api/projects/${enc(pid)}/memories/${enc(mid)}`, state === 'active' ? { state, enabled: true } : { state }),
   versions: (pid: string) => request<{ versions: ProjectVersion[]; current_revision: string }>('GET', `/api/projects/${enc(pid)}/versions`),
   version: (pid: string, vid: string) => request<VersionDetail>('GET', `/api/projects/${enc(pid)}/versions/${enc(vid)}`),
@@ -151,6 +153,7 @@ export const api = {
     ? request<Skill>('PUT', `/api/skills/${enc(item.id)}`, { ...body, expected_version: item.version })
     : request<Skill>('POST', '/api/skills', body),
   toggleSkill: (id: string, enabled: boolean) => request<Skill>('PATCH', `/api/skills/${enc(id)}`, { enabled }),
+  togglePackSkills: (ids: string[], enabled: boolean) => request<Skill[]>('PATCH', '/api/skills', { ids, enabled }),
   deleteSkill: (item: Skill) => request('DELETE', `/api/skills/${enc(item.id)}?version=${item.version}`),
   knowledge: () => request<Knowledge[]>('GET', '/api/knowledge'),
   knowledgeSpace: () => request<KnowledgeSpace>('GET', '/api/knowledge-space'),
@@ -228,7 +231,9 @@ export const api = {
   cancelRun: (rid: string) => request<unknown>('POST', `/api/runs/${enc(rid)}/cancel`),
   decidePlan: (rid: string, body: { action: 'approve' | 'revise'; feedback?: string; answers?: Record<string, number> }) =>
     request<{ action: 'approve' | 'revise'; feedback: string }>('POST', `/api/runs/${enc(rid)}/plan`, body),
-  steerRun: (rid: string, text: string, request_id: string) => request<unknown>('POST', `/api/runs/${enc(rid)}/steering`, { text, request_id }),
+  steerRun: (rid: string, text: string, request_id: string) => request<SteeringInput>('POST', `/api/runs/${enc(rid)}/steering`, { text, request_id }),
+  updateSteering: (rid: string, sid: string, text: string) => request<SteeringInput>('PATCH', `/api/runs/${enc(rid)}/steering/${enc(sid)}`, { text }),
+  withdrawSteering: (rid: string, sid: string) => request<SteeringInput>('DELETE', `/api/runs/${enc(rid)}/steering/${enc(sid)}`),
   resumeRun: (rid: string, resolutions: CallResolution[] = []) => request<Run>('POST', `/api/runs/${enc(rid)}/resume`, { resolutions }),
 
   // Storage APIs

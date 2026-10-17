@@ -14,7 +14,7 @@ from ruojing.runtime.team import Team
 
 def test_library_crud_version_conflicts_and_restart(tmp_path, monkeypatch):
     with client(tmp_path, monkeypatch) as http:
-        builtins = http.get('/api/skills').json()
+        builtins = [item for item in http.get('/api/skills').json() if not item.get('pack')]
         assert len(builtins) == 6 and all(item['builtin'] for item in builtins)
         assert http.patch('/api/skills/web-game', json={'enabled': False}).json()['enabled'] is False
         body = dict(name='项目测试方法', description='专属检查流程', instructions='先检查存档重开', roles=['qa'], engines=['web'])
@@ -232,7 +232,7 @@ def test_skill_activation_defaults_legacy_data_and_always_budget(tmp_path):
         item.pop('activation')
     (tmp_path / 'library.json').write_text(json.dumps(data, ensure_ascii=False), 'utf-8')
     assert {item['activation'] for item in Library(tmp_path).skills() if not item['builtin']} == {'on_demand'}
-    assert {item['activation'] for item in Library(tmp_path).skills() if item['builtin']} == {'always'}
+    assert {item['activation'] for item in Library(tmp_path).skills() if item['builtin'] and not item.get('pack')} == {'always'}
 
 
 def test_skill_loads_survive_restart_without_reloading(services):

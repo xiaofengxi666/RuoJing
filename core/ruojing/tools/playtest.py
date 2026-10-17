@@ -34,6 +34,7 @@ async def play_game(ctx: ToolContext, args: PlayScenario):
     relative = f"runtime/playtests/{identity}"
     output = safe_join(storage.project_dir(ctx.project_id), relative)
     async with ctx.lane("engine"):
+        ctx.progress(f"正在启动隔离浏览器试玩：{args.name}（{args.device}，共 {len(args.steps)} 步）")
         result = await run_scenario(browser, storage.game_dir(ctx.project_id), output, args)
     result.update(id=identity, revision=revision, scenario=args.model_dump())
     if storage.game_revision(ctx.project_id) != revision:

@@ -1,0 +1,75 @@
+import type { Project, Run } from './types.ts'
+
+export const STEPS = ['描述需求', '制作人规划', '专家制作', 'QA 验收', '试玩发布']
+
+export type Progress = { title: string; desc: string; tone: 'idle' | 'busy' | 'done' | 'warn' | 'bad'; done: number; current: number }
+
+/** 把一次运行映射到五步制作流程（专家团页右侧制作面板）。 */
+export function progressOf(run: Run | null, project: Project): Progress {
+  if (!run) {
+    return { title: '等待你的游戏创意', desc: '在输入框描述玩法与风格', tone: 'idle', done: 0, current: 0 }
+  }
+  const total = run.tasks.length
+  const finished = run.tasks.filter((t) => t.status === 'completed').length
+  const running = run.tasks.filter((t) => t.status === 'running')
+  const qaBusy = running.some((t) => t.role === 'qa')
+  switch (run.status) {
+    case 'queued':
+    case 'planning':
+      return { title: '制作人正在拆解需求、规划任务', desc: run.prompt, tone: 'busy', done: 1, current: 1 }
+    case 'awaiting_approval':
+      return { title: '计划已拟好，等待你确认', desc: run.plan_proposal?.summary || run.prompt, tone: 'warn', done: 1, current: 1 }
+    case 'running':
+      return {
+        title: `专家团制作中 · ${finished} / ${total} 个任务完成`,
+        desc: running.length ? `正在进行：${running.map((t) => t.title).join('、')}` : run.plan_summary || run.prompt,
+        tone: 'busy',
+        done: qaBusy ? 3 : 2,
+        current: qaBusy ? 3 : 2,
+      }
+    case 'completed':
+      if (run.acceptance && run.acceptance.scope !== 'game') {
+        return { title: '本轮制作完成', desc: run.summary || '本次修改已按清单验收，可查看成果与未验证项。', tone: 'done', done: 5, current: 5 }
+      }
+      return project.preview_url
+        ? { title: '制作完成，可以试玩了', desc: run.summary || '最新版本已生成预览，打开试玩页体验。', tone: 'done', done: 5, current: 5 }
+        : { title: '制作完成', desc: run.summary || '可在工程页运行或导出 Web 版本，生成试玩预览。', tone: 'done', done: 4, current: 4 }
+    case 'incomplete': {
+      const unfinishedWork = run.tasks.some((t) => t.role !== 'qa' && t.status !== 'completed')
+      return {
+        title: '本次制作未完成',
+        desc: run.error || '仍有任务或验收未通过，请查看制作记录后继续完善。',
+        tone: 'warn',
+        done: unfinishedWork ? 2 : 3,
+        current: unfinishedWork ? 2 : 3,
+      }
+    }
+    case 'failed':
+      return { title: '本次运行失败', desc: run.error || '查看制作记录了解失败原因，修改需求后重新开始。', tone: 'bad', done: 1, current: 2 }
+    case 'interrupted':
+      return { title: '本次运行等待恢复', desc: run.error || '核对未确认的调用后，从中断处继续。', tone: 'warn', done: 1, current: 2 }
+    case 'cancelled':
+      return { title: '本次运行已取消', desc: '已完成的任务产出会保留，可以继续给专家团布置任务。', tone: 'bad', done: 1, current: 2 }
+  }
+}
+
+/** 项目标题旁的状态：以最近一次运行为准，没有进行中的运行时看是否已有试玩页。 */
+export function projectStatus(latest: Run | null, project: Project): { label: string; tone: '' | 'good' | 'busy' | 'warn' } {
+  switch (latest?.status) {
+    case 'queued':
+    case 'planning':
+      return { label: '规划中', tone: 'busy' }
+    case 'awaiting_approval':
+      return { label: '待确认计划', tone: 'warn' }
+    case 'running': {
+      const total = latest.tasks.filter((t) => !t.superseded).length
+      const done = latest.tasks.filter((t) => !t.superseded && t.status === 'completed').length
+      return { label: total ? `制作中 ${done}/${total}` : '制作中', tone: 'busy' }
+    }
+    case 'interrupted':
+      return { label: '待恢复', tone: 'warn' }
+    case 'incomplete':
+      return { label: '未完成', tone: 'warn' }
+  }
+  return project.preview_url ? { label: '可试玩', tone: 'good' } : { label: latest ? '待继续' : '待开始', tone: '' }
+}

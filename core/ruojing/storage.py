@@ -18,6 +18,7 @@ import zipfile
 from pathlib import Path
 
 from .events import now
+from .paths import filesystem_path
 
 TEXT_SUFFIXES = {".gd", ".tscn", ".tres", ".godot", ".cfg", ".js", ".mjs", ".ts", ".html", ".css", ".json", ".md",
                  ".txt", ".cs", ".cpp", ".h", ".uproject", ".ini", ".yaml", ".yml", ".py", ".shader", ".gdshader",
@@ -76,6 +77,7 @@ def safe_join(root: Path, relative: str) -> Path:
 
 def _atomic_write(path: Path, content: bytes) -> None:
     """Publish a complete file; unique temporary paths also protect concurrent JSON saves."""
+    path = filesystem_path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, name = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=path.parent)
     tmp = Path(name)
@@ -95,6 +97,7 @@ def _write_json(path: Path, data) -> None:
 
 def write_archive(root: Path, destination: Path) -> int:
     """Package ordinary files only, excluding engine caches and the archive itself."""
+    root, destination = filesystem_path(root), filesystem_path(destination)
     count = 0
     with zipfile.ZipFile(destination, "w", zipfile.ZIP_DEFLATED) as archive:
         for directory, dirs, files in os.walk(root, followlinks=False):
@@ -119,6 +122,8 @@ class Storage:
         self.root = root / "projects"
         self.root.mkdir(parents=True, exist_ok=True)
         self._lock = threading.RLock()
+        self._event_cursors: dict[str, int] = {}
+        self._stat_hash_cache: dict[str, tuple[int, int, str]] = {}
         from .history import ProjectHistory
         self.history = ProjectHistory(self)
         from .project_memory import ProjectMemory
@@ -275,7 +280,7 @@ class Storage:
 
     # ---- game files -----------------------------------------------------------------------------
     def file_tree(self, pid: str) -> list[dict]:
-        root = self.game_dir(pid)
+        root = filesystem_path(self.game_dir(pid))
 
         def walk(directory: Path) -> list[dict]:
             nodes = []
@@ -317,11 +322,32 @@ class Storage:
 
     def read_game_bytes_snapshot(self, pid: str, relative: str) -> tuple[bytes, str]:
         with self._lock:
-            path = safe_join(self.game_dir(pid), relative)
+            target = safe_join(self.game_dir(pid), relative)
+            path = filesystem_path(target)
             if not path.is_file():
                 raise FileNotFoundError(relative)
+            stat = path.stat()
             data = path.read_bytes()
-            return data, content_revision(data)
+            digest = content_revision(data)
+            self._stat_hash_cache[os.path.normcase(str(target))] = (stat.st_mtime_ns, stat.st_size, digest)
+            return data, digest
+
+    def game_file_digest(self, pid: str, relative: str) -> tuple[str, int]:
+        """Fast (mtime_ns, size)-cached SHA-256 lookup; reads file bytes only on cache miss or stat change."""
+        with self._lock:
+            target = safe_join(self.game_dir(pid), relative)
+            path = filesystem_path(target)
+            if not path.is_file():
+                raise FileNotFoundError(relative)
+            stat = path.stat()
+            cache_key = os.path.normcase(str(target))
+            cached = self._stat_hash_cache.get(cache_key)
+            if cached and cached[0] == stat.st_mtime_ns and cached[1] == stat.st_size:
+                return cached[2], stat.st_size
+            data = path.read_bytes()
+            digest = content_revision(data)
+            self._stat_hash_cache[cache_key] = (stat.st_mtime_ns, len(data), digest)
+            return digest, len(data)
 
     def read_game_file_snapshot(self, pid: str, relative: str, limit: int = 200_000) -> tuple[str, str]:
         path = safe_join(self.game_dir(pid), relative)
@@ -341,11 +367,14 @@ class Storage:
         """None means create-only; a digest means compare-and-swap. Omission keeps API compatibility."""
         with self._lock:
             path = self._writable_game_path(pid, relative)
-            current = path.read_bytes() if path.is_file() else None
+            io_path = filesystem_path(path)
+            current = io_path.read_bytes() if io_path.is_file() else None
             if allow_identical and current == content:
                 return path
             self._check_revision(relative, current, expected_revision)
             _atomic_write(path, content)
+            stat = io_path.stat()
+            self._stat_hash_cache[os.path.normcase(str(path))] = (stat.st_mtime_ns, len(content), content_revision(content))
             return path
 
     def write_game_files(self, pid: str, files: list[tuple[str, bytes, str | None]], *,
@@ -355,13 +384,16 @@ class Storage:
             pending = []
             for relative, content, expected in files:
                 path = self._writable_game_path(pid, relative)
-                current = path.read_bytes() if path.is_file() else None
+                io_path = filesystem_path(path)
+                current = io_path.read_bytes() if io_path.is_file() else None
                 if allow_identical and current == content:
                     continue
                 self._check_revision(relative, current, expected)
-                pending.append((path, content))
-            for path, content in pending:
+                pending.append((path, io_path, content))
+            for path, io_path, content in pending:
                 _atomic_write(path, content)
+                stat = io_path.stat()
+                self._stat_hash_cache[os.path.normcase(str(path))] = (stat.st_mtime_ns, len(content), content_revision(content))
 
     @staticmethod
     def _check_revision(relative: str, current: bytes | None, expected: str | None | object) -> None:
@@ -383,32 +415,83 @@ class Storage:
 
     def delete_game_file(self, pid: str, relative: str, *, expected_revision: str | None) -> None:
         with self._lock:
-            path = self._writable_game_path(pid, relative)
+            target = self._writable_game_path(pid, relative)
+            path = filesystem_path(target)
             current = path.read_bytes() if path.is_file() else None
             self._check_revision(relative, current, expected_revision)
             if current is None:
                 raise FileNotFoundError(relative)
             path.unlink()
+            self._stat_hash_cache.pop(os.path.normcase(str(target)), None)
 
     def game_revision(self, pid: str) -> str:
         """Content identity for QA evidence; generated engine caches/build outputs are excluded."""
         with self._lock:
-            root = self.game_dir(pid)
             digest = hashlib.sha256()
             for relative in self.list_game_files(pid):
                 digest.update(relative.encode("utf-8") + b"\0")
-                digest.update(hashlib.sha256(safe_join(root, relative).read_bytes()).digest())
+                file_hash, _ = self.game_file_digest(pid, relative)
+                digest.update(bytes.fromhex(file_hash))
             return digest.hexdigest()
 
     # ---- runs -----------------------------------------------------------------------------------
+    def _events_log_path(self, pid: str, rid: str) -> Path:
+        return filesystem_path(self.project_dir(pid) / "runs" / f"{rid}.events.jsonl")
+
+    def _read_events_log(self, pid: str, rid: str) -> list[dict]:
+        log_path = self._events_log_path(pid, rid)
+        if not log_path.is_file():
+            return []
+        events = []
+        try:
+            with log_path.open("r", encoding="utf-8") as stream:
+                for line in stream:
+                    line = line.strip()
+                    if line:
+                        events.append(json.loads(line))
+        except (OSError, json.JSONDecodeError):
+            pass
+        return events
+
     def save_run(self, run: dict) -> None:
-        _write_json(self.project_dir(run["project_id"]) / "runs" / f"{run['id']}.json", run)
+        pid = run["project_id"]
+        rid = run["id"]
+        events = run.get("events")
+        body = {k: v for k, v in run.items() if k != "events"}
+        with self._lock:
+            if isinstance(events, list):
+                log_path = self._events_log_path(pid, rid)
+                log_path.parent.mkdir(parents=True, exist_ok=True)
+                last_seq = self._event_cursors.get(rid)
+                if last_seq is None:
+                    existing = self._read_events_log(pid, rid)
+                    last_seq = max((e.get("seq", 0) for e in existing), default=0)
+                new_events = [e for e in events if e.get("seq", 0) > last_seq]
+                if not log_path.exists() and events:
+                    content = "".join(json.dumps(e, ensure_ascii=False) + "\n" for e in events)
+                    _atomic_write(log_path, content.encode("utf-8"))
+                    self._event_cursors[rid] = max((e.get("seq", 0) for e in events), default=0)
+                elif new_events:
+                    with log_path.open("a", encoding="utf-8") as stream:
+                        for e in new_events:
+                            stream.write(json.dumps(e, ensure_ascii=False) + "\n")
+                        stream.flush()
+                    self._event_cursors[rid] = max((e.get("seq", 0) for e in new_events), default=last_seq)
+            _write_json(self.project_dir(pid) / "runs" / f"{rid}.json", body)
+
+    def _load_run_file(self, path: Path, *, include_events: bool = True) -> dict:
+        data = json.loads(path.read_text("utf-8"))
+        if include_events and "events" not in data:
+            pid = data.get("project_id") or path.parent.parent.name
+            rid = data.get("id") or path.stem
+            data["events"] = self._read_events_log(pid, rid)[-500:]
+        return data
 
     def list_runs(self, pid: str) -> list[dict]:
         runs = []
         for path in (self.project_dir(pid) / "runs").glob("run_*.json"):
             try:
-                runs.append(json.loads(path.read_text("utf-8")))
+                runs.append(self._load_run_file(path, include_events=True))
             except (OSError, json.JSONDecodeError):
                 continue
         return sorted(runs, key=lambda r: r["created_at"], reverse=True)
@@ -417,7 +500,7 @@ class Storage:
         if not rid.startswith("run_") or any(c not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_" for c in rid):
             raise KeyError(rid)
         for path in self.root.glob(f"prj_*/runs/{rid}.json"):
-            return json.loads(path.read_text("utf-8"))
+            return self._load_run_file(path, include_events=True)
         raise KeyError(rid)
 
     def recover_interrupted_runs(self) -> None:

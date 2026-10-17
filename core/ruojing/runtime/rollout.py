@@ -7,6 +7,7 @@ import uuid
 from pathlib import Path
 
 from ..events import now
+from ..paths import filesystem_path
 from ..storage import _atomic_write, safe_join
 
 
@@ -23,12 +24,13 @@ class RecoveryRequired(RuntimeError):
 def rollout_dir(storage, project_id, run_id):
     if not re.fullmatch(r"[A-Za-z0-9_-]{1,100}", run_id):
         raise JournalError("运行标识无效，无法保存执行日志")
-    return safe_join(storage.project_dir(project_id), f"runtime/rollouts/{run_id}")
+    return filesystem_path(safe_join(storage.project_dir(project_id), f"runtime/rollouts/{run_id}"))
 
 
 class RunLease:
     """OS-held lock; process death releases it without a stale-lock timeout."""
     def __init__(self, root: Path):
+        root = filesystem_path(root)
         root.mkdir(parents=True, exist_ok=True)
         self.stream = (root / ".lock").open("a+b")
         try:
@@ -54,13 +56,13 @@ class RunLease:
 def saved_state(ctx):
     # These are runtime facts, never provider settings/secrets or executable objects.
     keys = ("file_revisions", "output_references", "engine_checks", "plan", "qa", "team_notes", "skill_loads",
-            "knowledge_reads", "playtests", "experience")
+            "skill_reference_reads", "knowledge_reads", "playtests", "experience")
     return {key: ctx.state[key] for key in keys if key in ctx.state}
 
 
 def restore_state(ctx, state):
     for key, value in state.items():
-        if key in {"team_notes", "skill_loads", "knowledge_reads"}:
+        if key in {"team_notes", "skill_loads", "skill_reference_reads", "knowledge_reads"}:
             if key in ctx.state:
                 merge_notes(ctx.state[key], value)
         elif key in {"file_revisions", "output_references", "engine_checks", "plan", "qa", "playtests", "experience"}:
@@ -81,7 +83,7 @@ class SessionJournal:
 
     def __init__(self, root: Path, identity: dict):
         self.identity = identity
-        self.path = root / (hashlib.sha256(identity["session_id"].encode()).hexdigest() + ".jsonl")
+        self.path = filesystem_path(root / (hashlib.sha256(identity["session_id"].encode()).hexdigest() + ".jsonl"))
         self.events = []
         self._tail = b""
         self._valid = b""
@@ -92,6 +94,7 @@ class SessionJournal:
 
     @classmethod
     def existing(cls, path):
+        path = filesystem_path(path)
         try:
             with path.open("rb") as stream:
                 first = json.loads(stream.readline())
@@ -165,6 +168,31 @@ class SessionJournal:
 
     def latest(self, kind):
         return next((event["data"] for event in reversed(self.events) if event["type"] == kind), None)
+
+    def snapshot(self):
+        """最近检查点，messages 由各检查点依次折叠而成。
+
+        检查点只记录与上一个检查点不同的消息后缀（base 之前不变，tail 替换其后全部），日志随对话线性增长；
+        旧日志每个检查点保存完整 messages，同样按此折叠。"""
+        messages, latest = [], None
+        for event in self.events:
+            if event["type"] != "checkpoint":
+                continue
+            data = event["data"]
+            if "messages" in data:
+                messages = data["messages"]
+            else:
+                base, tail = data.get("base"), data.get("tail")
+                if type(base) is not int or not 0 <= base <= len(messages) or not isinstance(tail, list):
+                    raise JournalError(f"执行日志第 {event['seq']} 条检查点不连续，无法恢复")
+                messages = messages[:base] + tail
+            latest = data
+        if latest is None:
+            return None
+        snapshot = {key: value for key, value in latest.items() if key not in {"base", "tail"}}
+        # 深拷贝：恢复后的对话会被原地修改，不能改动日志里已校验的事件。
+        snapshot["messages"] = json.loads(json.dumps(messages, ensure_ascii=False))
+        return snapshot
 
     def tool_record(self, key):
         return next((event for event in reversed(self.events)

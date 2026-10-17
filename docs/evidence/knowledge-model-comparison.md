@@ -77,4 +77,8 @@
 - 本地原始项目、日志和验收证据在 `.validation/knowledge-live-comparison-v1/`、`-v2/` 与 `-v3/`；文档中的汇总从这些已有证据生成，没有重跑模型或改变判定。
 - 执行器：`core/scripts/benchmark_knowledge.py`。API Key 从标准输入读取，仅用于本次调用；不保存到脚本、报告或桌面默认设置。`--design path` 复现前两轮，`--design library` 复现第三轮；通过 `--output` 指定新目录，通过 `--max-requests`、`--max-steps`、`--token-limit`、`--total-token-limit`、`--timeout` 限制规模。原始报告的套件摘要保留运行当时值。
 
+2026-10-15 补充复核：第三轮公开 JSON 与本地原始报告、六份 `result.json` 一致；逐条核对了 `run.json` 的完成状态、知识读取与目标命中，以及 rollout 中的实际工具调用数。浏览器结论与逐项断言一致，重新汇总仍为 73 次请求、737,125 token。此次只复核已有记录，未新增模型调用或浏览器验收。
+
+修正了报告生成器和第三轮表格开头的实验条件：`library` 模式不再声称两组拥有相同规范，旧报告缺少 `design` 时按原有 `path` 模式解释。另修复读取记录缺少标题时，按实际的 `knowledge_id` 从冻结目录或扩展索引恢复标题的逻辑，避免漏算目标命中；已有第三轮记录均带标题，原始结果不变。相关联合回归为 **199 passed，1 skipped**；跳过项仍为 Windows 无权限创建真实符号链接。测试范围沿用 [升级验收记录](knowledge-space-validation.md) 的联合命令，本次临时目录为 `.test-tmp-knowledge-audit-20261015-01`。
+
 后续若要给出可信的通过率，需要每题多次重复（建议每组 ≥5 次）、增加跨项目复用与缺失事实题，并加入「知识库中有冲突或过期规范」的场景；本轮没有继续扩大付费调用，也不对外承诺通过率、速度或费用改善。

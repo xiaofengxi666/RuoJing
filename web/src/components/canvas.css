@@ -206,6 +206,43 @@
 .cv-seg { display: flex; gap: 2px; padding-right: 4px; margin-right: 2px; border-right: 1px solid var(--border); }
 .cv-seg button.active { background: var(--text); color: var(--bg-panel); }
 .cv-zoom { min-width: 50px !important; font-family: var(--mono); font-size: 11px; }
+.cv-toolbar > button.on { color: var(--brand-deep); }
+.cv-zoom-wrap { position: relative; display: flex; }
+.cv-zoom-wrap > .cv-zoom { display: grid; place-items: center; height: 30px; padding: 0 6px; border-radius: 8px; color: var(--text-2); }
+.cv-zoom-wrap > .cv-zoom:hover, .cv-zoom-wrap > .cv-zoom[aria-expanded=true] { background: var(--bg-hover); color: var(--text); }
+
+/* 右键菜单与缩放菜单（交互参考 Dify 工作流画布） */
+.cv-ctx { position: absolute; z-index: 22; min-width: 200px; padding: 5px; border: 1px solid var(--border); border-radius: 11px; background: var(--bg-panel); box-shadow: var(--shadow-lg); font-size: 12.5px; }
+.cv-ctx button[role=menuitem] { display: flex; align-items: center; gap: 9px; width: 100%; padding: 6px 8px; border-radius: 7px; text-align: left; color: var(--text); white-space: nowrap; }
+.cv-ctx button[role=menuitem]:hover:not(:disabled), .cv-ctx button[role=menuitem]:focus-visible { background: var(--bg-hover); outline: none; }
+.cv-ctx button[role=menuitem]:disabled { opacity: .4; }
+.cv-ctx button[role=menuitem] svg { flex: none; color: var(--text-dim); }
+.cv-ctx button[role=menuitem] span { flex: 1; }
+.cv-ctx button.danger, .cv-ctx button.danger svg { color: var(--danger); }
+.cv-ctx kbd { margin-left: 18px; color: var(--text-faint); }
+.cv-ctx-sep { display: block; height: 1px; margin: 4px 2px; background: var(--border); }
+.cv-ctx-blank { width: 14px; flex: none; }
+.cv-ctx-label { display: block; padding: 4px 8px 4px; font-size: 10.5px; color: var(--text-faint); }
+.cv-ctx-align { display: grid; grid-template-columns: repeat(4, 1fr); gap: 2px; padding: 0 2px 2px; }
+.cv-ctx .cv-ctx-align button[role=menuitem] { justify-content: center; padding: 6px 0; }
+.cv-zoom-menu { left: 50%; bottom: calc(100% + 10px); transform: translateX(-50%); }
+
+/* 拖动对齐辅助线、连线插入按钮、小地图 */
+.cv-guides line { stroke: var(--brand-deep); stroke-width: 1; stroke-dasharray: 4 3; vector-effect: non-scaling-stroke; }
+.cv-edge-insert { position: absolute; z-index: 3; display: grid; place-items: center; width: 22px; height: 22px; transform: translate(-50%, -50%); border: 1px solid var(--brand-strong); border-radius: 50%; background: var(--bg-panel); color: var(--brand-deep); box-shadow: var(--shadow-md); }
+.cv-edge-insert:hover { background: var(--brand-deep); color: var(--bg-panel); }
+.cv-minimap { position: absolute; z-index: 9; right: 14px; bottom: 64px; overflow: hidden; border: 1px solid var(--border); border-radius: 10px; background: var(--bg-panel); box-shadow: var(--shadow-md); }
+.cv-minimap svg { display: block; cursor: pointer; touch-action: none; }
+.cv-mini-node { fill: color-mix(in srgb, var(--hue, var(--cv-edge)) 45%, var(--bg-panel)); }
+.cv-mini-node[data-type=game] { --hue: var(--cv-hue-game); }
+.cv-mini-node[data-type=params] { --hue: var(--cv-hue-params); }
+.cv-mini-node[data-type=entity] { --hue: var(--cv-hue-entity); }
+.cv-mini-node[data-type=level] { --hue: var(--cv-hue-level); }
+.cv-mini-node[data-type=rule] { --hue: var(--cv-hue-rule); }
+.cv-mini-node[data-type=note] { fill: var(--cv-note-head); }
+.cv-mini-node.selected { fill: var(--brand-deep); }
+.cv-mini-mask { fill: color-mix(in srgb, var(--cv-stage-bg) 55%, transparent); pointer-events: none; }
+.cv-mini-view { fill: none; stroke: var(--brand-deep); stroke-width: 1.5; pointer-events: none; }
 .cv-save { display: inline-flex; align-items: center; gap: 5px; margin-left: 4px; padding: 3px 9px; border-radius: 999px; background: var(--surface); font-size: 11px; color: var(--text-dim); white-space: nowrap; }
 .cv-save i { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
 .cv-save-saved { color: var(--ok); background: var(--ok-soft); }

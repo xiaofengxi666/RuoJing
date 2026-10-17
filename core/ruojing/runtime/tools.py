@@ -11,6 +11,7 @@ from typing import Any, Awaitable, Callable
 from pydantic import BaseModel, Field, ValidationError
 
 from ..storage import _atomic_write, safe_join
+from ..paths import filesystem_path
 from .context import excerpt
 
 MAX_OUTPUT = 12_000
@@ -49,6 +50,8 @@ class ToolContext:
     state: dict = field(default_factory=dict)  # per-agent scratch space (e.g. the submitted plan)
     session_id: str | None = None
     steering: Callable[[], list[dict]] | None = None
+    active_call_id: str | None = None
+    active_tool: str | None = None
 
     @property
     def project(self) -> dict:
@@ -57,6 +60,17 @@ class ToolContext:
     def emit(self, type: str, data: dict | None = None):
         return self.services.bus.publish(type, self.project_id, data, run_id=self.run_id, task_id=self.task_id,
                                          agent=self.role)
+
+    def progress(self, message: str, *, percent: int | None = None, call_id: str | None = None,
+                 tool: str | None = None):
+        payload: dict[str, Any] = {"message": str(message or "").strip()[:300]}
+        if cid := (call_id or self.active_call_id):
+            payload["call_id"] = cid
+        if tname := (tool or self.active_tool):
+            payload["tool"] = tname
+        if percent is not None:
+            payload["percent"] = max(0, min(100, int(percent)))
+        return self.emit("tool.progress", payload)
 
     def lane(self, name: str):
         return self.services.lanes.use(name)
@@ -73,7 +87,7 @@ class ToolContext:
         relative = self.state.get("output_references", {}).get(reference)
         if relative is None:
             raise ToolFailure("该输出引用不属于当前任务或不存在，请使用当前任务返回的 reference。")
-        path = safe_join(self.services.storage.project_dir(self.project_id), relative)
+        path = filesystem_path(safe_join(self.services.storage.project_dir(self.project_id), relative))
         # Preserve CRLF and lone CR too: offsets and recovery must address the
         # canonical output, not a platform-normalized version of it.
         with path.open("r", encoding="utf-8", newline="") as saved:

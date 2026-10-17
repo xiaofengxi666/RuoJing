@@ -21,6 +21,7 @@
 .project-memory p { white-space: pre-wrap; }
 .project-memory > div { display: flex; flex-wrap: wrap; gap: 16px; margin-top: 8px; }
 .project-memory .memory-merged { display: block; color: var(--text-dim); margin-top: 4px; }
+.project-memory .memory-stale { display: block; color: var(--warn); margin-top: 4px; }
 .memory-dream { margin: 12px 0; padding: 12px 14px; border: 1px dashed var(--border, #ddd); border-radius: 10px; }
 .memory-dream .workspace-actions { margin-top: 0; }
 .memory-dream small { color: var(--text-dim); line-height: 1.6; }

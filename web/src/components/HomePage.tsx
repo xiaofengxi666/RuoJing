@@ -79,6 +79,8 @@ type Starter = {
   dimension: Dimension
   roles: string
   sample: string
+  /** 选中时星灵说的话 */
+  cheer: string
 }
 
 const STARTERS: Starter[] = [
@@ -91,6 +93,7 @@ const STARTERS: Starter[] = [
     dimension: '2d',
     roles: '策划、原画师、网页工程师、QA',
     sample: '做一个像素风横版跳跃小游戏：主角是一只会二段跳的猫，收集星星、躲避尖刺，三关后通关。',
+    cheer: '网页小游戏！做好就能发链接给朋友玩～',
   },
   {
     id: 'godot-2d',
@@ -101,6 +104,7 @@ const STARTERS: Starter[] = [
     dimension: '2d',
     roles: '策划、Godot 工程师、QA',
     sample: '用 Godot 做一个俯视角射击小游戏：WASD 移动、鼠标瞄准射击，敌人一波波刷新，坚持 3 分钟获胜。',
+    cheer: 'Godot 2D，手感交给工程师慢慢调～',
   },
   {
     id: 'godot-3d',
@@ -111,6 +115,7 @@ const STARTERS: Starter[] = [
     dimension: '3d',
     roles: '策划、建模师、Godot 工程师',
     sample: '做一个 3D 低多边形小岛探索 demo：第三人称控制角色，岛上有 5 颗可拾取的宝石，全部收集后显示胜利。',
+    cheer: '去 3D 世界冒险啦，镜头我帮你盯着～',
   },
   {
     id: 'art',
@@ -121,6 +126,7 @@ const STARTERS: Starter[] = [
     dimension: '2d',
     roles: '原画师',
     sample: '为一款蒸汽朋克风格的横版游戏生成美术资源：主角精灵、3 种敌人、两张关卡背景和一套 UI 按钮。',
+    cheer: '原画师上场！整套风格会保持统一哦～',
   },
   {
     id: 'props',
@@ -131,6 +137,7 @@ const STARTERS: Starter[] = [
     dimension: '3d',
     roles: '建模师',
     sample: '建模一组低多边形风格的地牢道具：木质宝箱、火把、石柱和铁门，导出 glb 供游戏使用。',
+    cheer: '建模师在磨刻刀了，道具马上成形～',
   },
   {
     id: 'full',
@@ -141,6 +148,7 @@ const STARTERS: Starter[] = [
     dimension: '2d',
     roles: '制作人统筹全部专家',
     sample: '做一个完整的塔防游戏：先写 GDD，再制作美术、5 种防御塔与 3 种敌人、10 波关卡，最后由 QA 验收。',
+    cheer: '完整项目！制作人会先写好 GDD 再开工～',
   },
 ]
 
@@ -163,6 +171,8 @@ export default function HomePage({ projects, busy, onStart, onOpenProject, onPro
   const qualityInitialized = useRef(false)
   const [mode, setMode] = useState<RunMode>('auto')
   const [role, setRole] = useState('')
+  // 本次提交是否还在进行：成功会离开首页，留在首页时 busy 结束即没能出发（星灵据此反应）
+  const [launched, setLaunched] = useState(false)
   const loadId = useRef(0)
 
   const loadSkills = useCallback(async () => {
@@ -208,6 +218,8 @@ export default function HomePage({ projects, busy, onStart, onOpenProject, onPro
     setDimension(settings.creation.dimension)
     setMode(settings.creation.mode)
   }, [engines, engineId, settings])
+
+  useEffect(() => { if (!busy) setLaunched(false) }, [busy])
 
   const experts = useMemo(() => roles.filter((r) => r.id !== 'producer'), [roles])
   useEffect(() => {
@@ -327,6 +339,7 @@ export default function HomePage({ projects, busy, onStart, onOpenProject, onPro
     e?.preventDefault()
     if (!canSend) return
     setSkillMenu(null)
+    setLaunched(true)
     onStart({ prompt: prompt.trim(), engine: engineId, dimension, mode, quality: engineId === 'web' ? quality : undefined, role: mode === 'expert' ? role : undefined, skill_ids: skillId ? [skillId] : undefined, team_id: mode === 'team' && teamId ? teamId : undefined, review_plan: runMode.reviewPlan, goal_mode: runMode.goalMode, knowledge_enabled: knowledge.enabled, attachments: attachments.items.length ? attachments.items : undefined })
   }
 
@@ -344,7 +357,10 @@ export default function HomePage({ projects, busy, onStart, onOpenProject, onPro
         <div className="hero-eyebrow"><span />你的 AI 游戏工作室</div>
         <h1>让游戏创意，成为现实。</h1>
         <p>一个想法，一支专家团。一起做出下一个好玩的世界。</p>
-        <Mascot />
+        <Mascot
+          pick={skill ? { key: `skill:${skill.id}`, line: `「${skill.name}」，好眼光！我记住啦～` } : starter ? { key: `starter:${starter.id}`, line: starter.cheer } : null}
+          draft={prompt} ready={canSend} launching={launched && busy}
+        />
       </div>
 
       <form ref={composer} className="composer hero-composer" onSubmit={submit} {...attachments.dropProps}>

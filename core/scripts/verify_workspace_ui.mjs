@@ -40,6 +40,11 @@ try {
   const { project_id: pid, other_project_id: other } = JSON.parse(await readFile(path.join(output, 'data/manifest.json'), 'utf8'))
   browser = await openBrowser({ executable: process.argv[2] || 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', profile: path.join(output, 'edge') })
   const { evaluate, waitFor, click, send } = browser
+  const workspaceFits = async () => {
+    assert.ok(await evaluate(`document.documentElement.scrollWidth <= innerWidth + 1`))
+    assert.ok(await evaluate(`[...document.querySelectorAll('.workspace-settings, .workspace-card')].every(el => el.getBoundingClientRect().right <= innerWidth + 1)`), '工作空间卡片不能超出手机视口')
+    assert.ok(await evaluate(`document.querySelector('.workspace-policies').scrollWidth <= document.querySelector('.workspace-policies').clientWidth + 1`), '资料边界不能在内部横向裁切')
+  }
   await send('Page.addScriptToEvaluateOnNewDocument', { source: `sessionStorage.setItem('ruojing.session:'+location.origin,${JSON.stringify(token)});localStorage.setItem('ruojing.lastProject',${JSON.stringify(pid)});localStorage.setItem('ruojing.view','project');localStorage.setItem('ruojing.tab','context')` })
   await send('Page.navigate', { url: base })
   await waitFor(`!!document.querySelector('.workspace-policies')`)
@@ -84,7 +89,7 @@ try {
   await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true })
   await send('Emulation.setTouchEmulationEnabled', { enabled: true })
   await sleep(200)
-  assert.ok(await evaluate(`document.documentElement.scrollWidth <= innerWidth + 1`))
+  await workspaceFits()
   await browser.screenshot(path.join(output, 'workspace-mobile.png'))
   mark('桌面与 390px 手机布局无页面横向溢出')
   await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false })
@@ -132,7 +137,7 @@ try {
   await browser.screenshot(path.join(output, 'workspace-report.png'))
   await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true })
   await sleep(200)
-  assert.ok(await evaluate(`document.documentElement.scrollWidth <= innerWidth + 1`))
+  await workspaceFits()
   await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false })
   mark('常驻任务结束后落地 Markdown 汇报，界面可查看，手机布局无溢出')
   await sleep(200)
@@ -154,7 +159,7 @@ try {
   await browser.screenshot(path.join(output, 'workspace-usage.png'))
   await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true })
   await sleep(200)
-  assert.ok(await evaluate(`document.documentElement.scrollWidth <= innerWidth + 1`))
+  await workspaceFits()
   await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false })
   mark('用量按运行、任务与模型分项展示，技能提炼计入本项目，手机布局无溢出')
   assert.deepEqual(browser.errors, [])

@@ -38,6 +38,8 @@ export type FeedItem =
       done: boolean
       ok?: boolean
       output?: string
+      progress?: string
+      percent?: number
     })
   | (Base & { kind: 'log'; level: string; message: string })
   | (Base & { kind: 'status'; text: string; tone: 'info' | 'ok' | 'warn' | 'bad' })
@@ -110,6 +112,17 @@ export function reduceFeed(feed: FeedItem[], ev: RuoEvent, taskTitle: (id: strin
         arguments: d.arguments,
         done: false,
       })
+    }
+    case 'tool.progress': {
+      const msg = String(d.message ?? '').trim()
+      if (!msg) return feed
+      const pct = typeof d.percent === 'number' ? d.percent : undefined
+      const i = findLastIndex(feed, (x) => x.kind === 'tool' && !x.done && x.task_id === ev.task_id && (!d.call_id || x.call_id === String(d.call_id)))
+      if (i >= 0) {
+        const it = feed[i] as Extract<FeedItem, { kind: 'tool' }>
+        return replaceAt(feed, i, { ...it, progress: msg, percent: pct })
+      }
+      return push(feed, { ...base, kind: 'status', tone: 'info', text: pct !== undefined ? `${msg} (${pct}%)` : msg })
     }
     case 'tool.completed': {
       const i = findLastIndex(feed, (x) => x.kind === 'tool' && !x.done && x.task_id === ev.task_id && x.call_id === String(d.call_id))

@@ -1,4 +1,4 @@
-"""Small paired real-game evaluation; identical raw sources in both arms, isolated homes.
+"""Small paired real-game evaluation with isolated homes and explicit information access.
 
 --design path：任务给出项目内规范路径（v1/v2，用于复现）。
 --design library：规范只存在于知识库（模拟沿用上个项目/外部来源的资料），任务不给路径；
@@ -97,8 +97,12 @@ def aggregate(records, preparation):
 
 
 def report_markdown(report):
+    design = report.get('design', 'path')
+    setup = ('两组游戏起点相同；规范只在开启组可用的知识库中，关闭组没有规范原文，任务提示不提供路径。'
+             if design == 'library' else
+             '两组拥有完全相同的原始 Markdown 资料及游戏起点，仅知识库开关不同。')
     lines = ['# 若境个人知识空间：真实游戏任务配对评测', '',
-             '两组拥有完全相同的原始 Markdown 资料及游戏起点，仅知识库开关不同；无人工补救。验收由独立浏览器输入和状态/可见文本断言完成。', '',
+             setup + '无人工补救。验收由独立浏览器输入和状态/可见文本断言完成。', '',
              f"模型：{report['model']}；套件摘要：{report['suite_hash']}。", '',
              f"限额：{report['limits']}（token 是下次调用前检查的软截止线，最后一次响应可能超过该数值）。", '',
              '| 任务 | 知识库 | 任务通过 | 浏览器验收 | 运行状态 | 调用数 | 任务耗时（秒） | 输入 token | 输出 token | 知识读取 | 命中目标 |',
@@ -117,7 +121,7 @@ def report_markdown(report):
               '每题每组仅一次，样本很小，不能推断稳定的通过率提升或推广到其他游戏、模型、来源。浏览器验收耗时另记，不计入模型任务耗时。',
               '限额中止、运行失败均计为未通过，保留记录。任务通过要求正常结束且独立浏览器验收通过；两项分别报告。该评测使用规则整理，不代表大模型预处理的成本。',
               '任务提示已给出原始规范路径，模型可以直接读文件。若未调用知识读取工具，不能将 token 差异归因于知识复用。'
-              if report.get('design') == 'path' else
+              if design == 'path' else
               '规范只存在于知识库，关闭组无从获得护盾等精确规格；衡量的是「资料能否被找到并正确使用」，而非信息对等下的效率。'
               '命中目标表示开启组实际读取了对应规范；无关修复题用于观察知识目录带来的干扰与额外开销。']
     return '\n'.join(lines) + '\n'
@@ -126,7 +130,8 @@ def report_markdown(report):
 def knowledge_trace(run, target):
     context = run.get('context', {})
     titles = {item['id']: item.get('title', '') for key in ('knowledge_catalog', 'knowledge_index') for item in context.get(key, []) if 'id' in item}
-    reads = [item.get('title') or titles.get(item.get('id'), '') for item in run.get('knowledge_reads', [])]
+    reads = [item.get('title') or titles.get(item.get('knowledge_id') or item.get('id'), '')
+             for item in run.get('knowledge_reads', [])]
     return reads, None if target is None else any(target in title for title in reads)
 
 

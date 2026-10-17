@@ -72,9 +72,15 @@ export default function HistoryPanel({ project, subscribe, onRestored }: {
     catch (e) { setError(errMsg(e)) }
     finally { setBusy(false) }
   }
-  const changeMemoryState = async (item: ProjectMemory) => {
+  const confirmMemory = async (item: ProjectMemory) => {
+    setBusy(true); setError(''); setNotice('')
+    try { await api.confirmProjectMemory(project.id, item.id); setNotice('已确认这条记忆在当前工程版本上仍然有效。'); await refresh() }
+    catch (e) { setError(errMsg(e)) }
+    finally { setBusy(false) }
+  }
+  const changeMemoryState = async (item: ProjectMemory, state: NonNullable<ProjectMemory['state']> =
+    item.state && item.state !== 'active' ? 'active' : item.kind === 'failure' ? 'resolved' : 'superseded') => {
     setBusy(true); setError('')
-    const state = item.state && item.state !== 'active' ? 'active' : item.kind === 'failure' ? 'resolved' : 'superseded'
     try { await api.setProjectMemoryState(project.id, item.id, state); await refresh() }
     catch (e) { setError(errMsg(e)) }
     finally { setBusy(false) }
@@ -94,6 +100,12 @@ export default function HistoryPanel({ project, subscribe, onRestored }: {
     finally { setBusy(false) }
   }
 
+  const active = (item: ProjectMemory) => item.enabled && (!item.state || item.state === 'active')
+  // 可能复发的历史问题照常参考；已解决的若修复版本被撤回，也重新用于新任务。
+  const recurring = (item: ProjectMemory) => item.enabled && !!item.may_recur
+  const staleCount = memories.filter(m => active(m) && m.stale).length
+  const recurCount = memories.filter(recurring).length
+
   return <section className="history-panel" aria-label="工程版本历史">
     <div className="panel-toolbar"><History size={18}/><strong>工程版本历史</strong><span className="grow"/>
       <button onClick={refresh} disabled={busy}><RefreshCw size={14}/>刷新版本</button></div>
@@ -101,8 +113,8 @@ export default function HistoryPanel({ project, subscribe, onRestored }: {
     {project.history_error && <p className="history-error" role="alert">上次恢复尚未完成：{project.history_error}</p>}
     {error && <p className="history-error" role="alert">{error}</p>}
     {notice && <p role="status">{notice}</p>}
-    <details className="project-memories"><summary>项目记忆 · {memories.filter(m => m.enabled && (!m.state || m.state === 'active')).length} 条可参考{!memoryEnabled ? ' · 全局记忆已关闭' : ''}</summary>
-      <p className="muted">自动保留设计决定、用户修正、否定方案与失败经验。已解决的问题和已被取代的决定不再用于新任务；已开始的运行保留当时引用的记录。</p>
+    <details className="project-memories"><summary>项目记忆 · {memories.filter(m => active(m) || recurring(m)).length} 条可参考{staleCount ? ` · ${staleCount} 条待核对` : ''}{recurCount ? ` · ${recurCount} 条可能复发` : ''}{!memoryEnabled ? ' · 全局记忆已关闭' : ''}</summary>
+      <p className="muted">自动保留设计决定、用户修正、否定方案与失败经验。已解决的问题和已被取代的决定不再用于新任务；已开始的运行保留当时引用的记录。工程恢复到更早版本后，被撤回改动中的设计决定标为待核对，只在相关时附注引用；历史问题照常参考，若记录或解决它的版本被撤回，则提示可能复发，已解决的也重新参考。恢复回来或确认后自动解除。</p>
       <div className="memory-dream" aria-label="Dream 记忆整理">
         <div className="workspace-actions">
           <button disabled={busy} onClick={() => dream(() => api.dreamMemories(project.id), batch => batch.changes.length ? `已合并 ${batch.changes.length} 条重复记忆，可在下方整理记录中一键回滚。` : '没有需要合并的重复记忆。')}><Moon size={14}/>立即整理</button>
@@ -127,14 +139,18 @@ export default function HistoryPanel({ project, subscribe, onRestored }: {
       </form>
       {!memories.length && <p className="muted">暂无项目记忆。专家记录决定或遇到问题后，会在本轮结束时沉淀。</p>}
       {[...memories].reverse().map(item => <article key={item.id} className="project-memory">
-        <strong>{memoryKinds[item.kind]} · 修订 {item.revision ?? 1}{memoryStates[item.state ?? 'active'] ?? ''}{!item.enabled ? ' · 已停用' : ''}</strong><p>{item.text}</p>
+        <strong>{memoryKinds[item.kind]} · 修订 {item.revision ?? 1}{memoryStates[item.state ?? 'active'] ?? ''}{active(item) && item.stale ? ' · 待核对' : ''}{recurring(item) ? ' · 可能复发' : ''}{!item.enabled ? ' · 已停用' : ''}</strong><p>{item.text}</p>
         <small>{new Date(item.created_at).toLocaleString()} · 来源 {item.source === 'user' ? '手动记录' : item.run_id}{item.task_id ? ` / ${item.task_id}` : ''}</small>
+        {active(item) && item.stale && <small className="memory-stale">待核对：工程已恢复到更早的版本，这条记录产生于被撤回的改动，当前文件可能已不包含它。</small>}
+        {recurring(item) && <small className="memory-stale">可能复发：{item.state === 'resolved' ? '标记已解决' : '记录这个问题'}时所在的版本已被撤回，当时的修复可能随之撤回。新任务会照常参考，并提醒专家动手前先检查。</small>}
         {item.state === 'merged' && item.merged_into && <small className="memory-merged">已合并到：{memories.find(other => other.id === item.merged_into)?.text.slice(0, 80) ?? item.merged_into}</small>}
         {editingMemory?.item.id === item.id && <form className="memory-editor" aria-label="修订项目记忆" onSubmit={event => { event.preventDefault(); saveMemory(editingMemory.item, { text: editingMemory.text }) }}>
           <label>修订内容<textarea maxLength={1200} required value={editingMemory.text} onChange={e => setEditingMemory({ ...editingMemory, text: e.target.value })}/></label>
           <button disabled={busy} type="submit">保存修订</button><button disabled={busy} type="button" onClick={() => setEditingMemory(null)}>取消</button>
         </form>}
         <div>{item.version_id && <button className="text-button" disabled={busy} onClick={() => view(item.version_id!)}>查看来源版本</button>}
+          {active(item) && item.stale && <button className="text-button" disabled={busy} onClick={() => confirmMemory(item)}>确认仍然有效</button>}
+          {recurring(item) && item.state === 'resolved' && <button className="text-button" disabled={busy} onClick={() => changeMemoryState(item, 'resolved')}>确认当前版本已解决</button>}
           <button className="text-button" disabled={busy} onClick={() => setEditingMemory({ item, text: item.text })}>修订内容</button>
           <button className="text-button" disabled={busy} onClick={() => changeMemoryState(item)}>{item.state && item.state !== 'active' ? '重新作为参考' : item.kind === 'failure' ? '标记为已解决' : '标记为已被取代'}</button>
           {(!item.state || item.state === 'active') && <button className="text-button" disabled={busy} onClick={() => toggleMemory(item)}>{item.enabled ? '停用这条记忆' : '启用这条记忆'}</button>}</div>

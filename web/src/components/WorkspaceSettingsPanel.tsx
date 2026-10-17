@@ -16,9 +16,11 @@ const statusLabel: Record<string, string> = { scheduled: '待执行', queued: '�
 const purposeLabel: Record<string, string> = { skill_distill: '技能提炼' }
 const channelLabel: Record<string, string> = { web: '网页', cli: 'CLI', mcp: 'MCP', im: 'IM', automation: '常驻任务' }
 const tokens = (b: UsageBucket) => `${b.prompt_tokens.toLocaleString()} / ${b.completion_tokens.toLocaleString()}${b.unknown_calls ? `（${b.unknown_calls} 次未知）` : ''}`
+// 服务商未报告缓存命中时显示 —，不当作 0%。
+const cacheRate = (b: UsageBucket) => b.cached_tokens && b.prompt_tokens ? `${Math.round(b.cached_tokens / b.prompt_tokens * 100)}%` : '—'
 const UsageTable = ({ rows, first }: { rows: [string, UsageBucket][]; first: string }) => <div className="workspace-usage-table"><table>
-  <thead><tr><th>{first}</th><th>请求</th><th>失败</th><th>输入 / 输出 Token</th><th>调用耗时</th></tr></thead>
-  <tbody>{rows.map(([name, b]) => <tr key={name}><td>{name}</td><td>{b.calls}</td><td>{b.failed}</td><td>{tokens(b)}</td><td>{(b.elapsed_ms / 1000).toFixed(1)} 秒</td></tr>)}</tbody>
+  <thead><tr><th>{first}</th><th>请求</th><th>失败</th><th>输入 / 输出 Token</th><th>缓存命中</th><th>调用耗时</th></tr></thead>
+  <tbody>{rows.map(([name, b]) => <tr key={name}><td>{name}</td><td>{b.calls}</td><td>{b.failed}</td><td>{tokens(b)}</td><td>{cacheRate(b)}</td><td>{(b.elapsed_ms / 1000).toFixed(1)} 秒</td></tr>)}</tbody>
 </table></div>
 const localTime = () => {
   const date = new Date(Date.now() + 15 * 60000)
@@ -181,9 +183,9 @@ export default function WorkspaceSettingsPanel({ project, subscribe, onHistory, 
         </div>
       </section>
       <section className="workspace-card" aria-label="用量与成本"><div className="panel-toolbar"><Gauge size={18}/><h3>用量与成本</h3></div>
-        <p className="muted">按运行、任务和模型统计请求、Token 与调用耗时，便于评估常驻推进的开销。Core 不保存模型单价，费用请按服务商价格换算；不含视觉评审与资产生成调用。</p>
+        <p className="muted">按运行、任务和模型统计请求、Token、提示词缓存命中与调用耗时，便于评估常驻推进的开销；命中缓存的输入通常按更低单价计费。Core 不保存模型单价，费用请按服务商价格换算；不含视觉评审与资产生成调用。</p>
         {!usage ? <p>正在读取用量…</p> : <>
-          <p><strong>合计</strong> {usage.run_count} 次运行 · {usage.totals.calls} 次模型请求 · 输入 / 输出 {tokens(usage.totals)} Token{usage.legacy_runs ? ` · ${usage.legacy_runs} 次旧运行只有合计用量` : ''}</p>
+          <p><strong>合计</strong> {usage.run_count} 次运行 · {usage.totals.calls} 次模型请求 · 输入 / 输出 {tokens(usage.totals)} Token{usage.totals.cached_tokens ? ` · 缓存命中 ${cacheRate(usage.totals)}` : ''}{usage.legacy_runs ? ` · ${usage.legacy_runs} 次旧运行只有合计用量` : ''}</p>
           {!!Object.keys(usage.models).length && <UsageTable first="模型" rows={Object.entries(usage.models).sort((a, b) => b[1].prompt_tokens + b[1].completion_tokens - a[1].prompt_tokens - a[1].completion_tokens)}/>}
           {!usage.runs.length && <p className="muted">暂无运行。制作开始后会在这里按任务列出用量。</p>}
           <div className="workspace-items">{usage.runs.slice(0, 10).map(run => <details key={run.run_id} className="workspace-usage-run">

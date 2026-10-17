@@ -27,7 +27,8 @@
     "resources": {
       "../.stage/core/": "core/",
       "../../web/dist/": "web/dist/",
-      "../python-runtime/": "python/"
+      "../python-runtime/": "python/",
+      "../.stage/legal/": "legal/"
     },
     "windows": {
       "webviewInstallMode": {

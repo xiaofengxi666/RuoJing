@@ -8,7 +8,7 @@ from dataclasses import replace
 
 from ..events import now
 from ..acceptance import acceptance_error, contract_hash, contract_prompt, engine_actions, fallback_contract
-from ..llm import LLMError
+from ..llm import LLMError, SYSTEM_CACHE_SPLIT
 from ..library import context_prompt
 from ..capabilities import engineer_for
 from ..quality import quality_prompt, quality_snapshot
@@ -23,8 +23,8 @@ from .scheduler import check_graph, execute
 from .routing import AUTO_PLANNING, CAPACITY_FAILURES, needs_escalation, plan_route
 from .tools import ToolContext, ToolRegistry, registry
 
-ENGINE_ROLES = {"godot_engineer", "web_engineer", "engine_engineer", "sound_designer", "vfx_engineer", "motion_designer",
-                "qa", "playtester"}
+ENGINE_ROLES = {"godot_engineer", "web_engineer", "engine_engineer", "architect", "sound_designer", "vfx_engineer",
+                "motion_designer", "qa", "playtester"}
 RESULT_LIMIT = 3000
 # 调用外部生成服务或 Blender 的工具耗时远超普通推理；下游数相同时这类任务先开工，与较短的任务重叠执行。
 SLOW_TOOLS = {"generate_3d_model": 2, "rig_and_animate": 2, "render_sprites": 2, "build_parametric_model": 2,
@@ -169,7 +169,8 @@ class Team:
             raise ValueError("本次运行已停止或等待恢复，请恢复运行或发起新任务。")
         if not text.strip() or len(text) > 4000:
             raise ValueError("补充要求须为 1–4000 字。")
-        if len(items) >= 20 or sum(len(item["text"]) for item in items) + len(text) > 32000:
+        active_items = [item for item in items if item.get("status") != "withdrawn"]
+        if len(active_items) >= 20 or sum(len(item["text"]) for item in active_items) + len(text) > 32000:
             raise ValueError("本次运行的补充要求已达上限，请等待结束后发起新任务。")
         item = dict(id=request_id, seq=len(items) + 1, text=text, created_at=now(), status="queued", tasks=[])
         items.append(item)
@@ -177,6 +178,54 @@ class Team:
             self._save(run)  # Acknowledge only after the input is durably saved.
         except BaseException:
             items.pop()
+            raise
+        self._emit(run, "run.steering", {"items": items})
+        return item
+
+    def update_steering(self, rid: str, sid: str, text: str) -> dict:
+        run = self.get(rid)
+        task = self.active.get(rid)
+        if not task or task.done() or run["status"] not in {"queued", "planning", "running"}:
+            raise ValueError("本次运行已停止或等待恢复，无法修改补充要求。")
+        items = run.get("steering", [])
+        item = next((entry for entry in items if entry["id"] == sid), None)
+        if item is None:
+            raise KeyError(sid)
+        if item.get("status") != "queued" or item.get("received"):
+            raise ValueError("该补充要求已被专家读取或安排，无法直接修改，请追加一条新要求。")
+        if not text.strip() or len(text) > 4000:
+            raise ValueError("补充要求须为 1–4000 字。")
+        old_text = item["text"]
+        item["text"] = text
+        item["updated_at"] = now()
+        try:
+            self._save(run)
+        except BaseException:
+            item["text"] = old_text
+            item.pop("updated_at", None)
+            raise
+        self._emit(run, "run.steering", {"items": items})
+        return item
+
+    def withdraw_steering(self, rid: str, sid: str) -> dict:
+        run = self.get(rid)
+        task = self.active.get(rid)
+        if not task or task.done() or run["status"] not in {"queued", "planning", "running"}:
+            raise ValueError("本次运行已停止或等待恢复，无法撤回补充要求。")
+        items = run.get("steering", [])
+        item = next((entry for entry in items if entry["id"] == sid), None)
+        if item is None:
+            raise KeyError(sid)
+        if item.get("status") != "queued" or item.get("received"):
+            raise ValueError("该补充要求已被专家读取或安排，无法撤回。")
+        old_status = item["status"]
+        item["status"] = "withdrawn"
+        item["updated_at"] = now()
+        try:
+            self._save(run)
+        except BaseException:
+            item["status"] = old_status
+            item.pop("updated_at", None)
             raise
         self._emit(run, "run.steering", {"items": items})
         return item
@@ -276,7 +325,7 @@ class Team:
             for journal in journals:
                 for event in journal.events:
                     merge_notes(run.setdefault("notes", []), event["data"].get("state", {}).get("team_notes", []))
-                    for key in ("skill_loads", "knowledge_reads"):
+                    for key in ("skill_loads", "skill_reference_reads", "knowledge_reads"):
                         if loads := event["data"].get("state", {}).get(key):
                             merge_notes(run.setdefault(key, []), loads)
             if pending:
@@ -1016,17 +1065,18 @@ class Team:
                             "测试发现以下问题，请逐一修复并自测：\n" + "\n".join(
                                 f"- [{i['severity']}] {i['detail']}" for i in found))
                  for owner, found in by_owner.items()]
-        # 策划修订的是 GDD 中的规格（如界面与交互规格），其他修复按修订后的规格实现；
-        # 只有规格问题时也要让工程师落实修订，否则回归测试仍看到旧界面。
-        spec = [fix["id"] for fix in fixes if fix["role"] == "designer"]
+        # 策划或架构师修订的是 GDD / ARCHITECTURE 中的规格，其他修复按修订后的规格实现；
+        # 只有规格问题时也要让工程师落实修订，否则回归测试仍看到旧实现。
+        spec = [fix["id"] for fix in fixes if fix["role"] in {"designer", "architect"}]
         engineer = engineer_for(project["engine"])
         if spec and engineer not in by_owner:
+            spec_issues = [*(by_owner.get("designer") or []), *(by_owner.get("architect") or [])]
             fixes.append(self._task(self._unique_id(run["tasks"] + fixes, f"fix{round_no}_{engineer}"), engineer,
                                     f"第 {round_no} 轮修复（落实修订后的 GDD）",
                                     "策划正在按以下问题修订 GDD，请读取修订后的 GDD.md 并在工程中落实相应规格，自测后提交：\n"
-                                    + "\n".join(f"- [{i['severity']}] {i['detail']}" for i in by_owner["designer"])))
+                                    + "\n".join(f"- [{i['severity']}] {i['detail']}" for i in spec_issues)))
         for fix in fixes:
-            if fix["role"] != "designer":
+            if fix["role"] not in {"designer", "architect"}:
                 fix["depends_on"] = spec
         recheck =self._task(self._unique_id(run["tasks"] + fixes, f"qa{round_no}"), "qa", f"第 {round_no} 轮回归测试",
                              "回归测试：确认上一轮问题已修复，并检查是否引入新问题。上一轮问题：\n"
@@ -1088,32 +1138,35 @@ class Team:
 
     # ---- prompts --------------------------------------------------------------------------------
     def _system(self, role, project: dict, run: dict | None = None) -> str:
-        parts = [shared_prompt(), f"# 你的角色：{role.title}\n{role.prompt}",
-                 f"# 当前项目\n名称：{project['name']}\n引擎：{project['engine']}\n维度：{project['dimension'].upper()}\n"
-                 f"描述：{project.get('description') or '无'}"]
+        # 稳定前缀：通用规范、角色定义与引擎指南放最前，便于跨任务/跨步命中 Prompt Cache。
+        stable = [shared_prompt(), f"# 你的角色：{role.title}\n{role.prompt}"]
         if role.id in ENGINE_ROLES:
-            parts.append(self.services.engine_for(project).guide(project["dimension"]))
+            stable.append(self.services.engine_for(project).guide(project["dimension"]))
+        dynamic = [f"# 当前项目\n名称：{project['name']}\n引擎：{project['engine']}\n维度：{project['dimension'].upper()}\n"
+                   f"描述：{project.get('description') or '无'}"]
         if role.id == "producer":
-            parts.append(self._roster(project, run))
+            dynamic.append(self._roster(project, run))
         if run:
             if run.get("requested_mode") == "auto" and role.id == "producer":
-                parts.append(AUTO_PLANNING)
+                dynamic.append(AUTO_PLANNING)
             if run.get("goal_mode"):
-                parts.append("# 目标模式（Goal Mode）\n本次运行以最终目标为导向持续推进。请严格对照目标与验收标准自检、修复，直到所有目标条件全部达成。")
-            parts.append(attachments_prompt(run.get("attachments") or []))
-            parts.append(contract_prompt(run.get("acceptance")))
+                dynamic.append("# 目标模式（Goal Mode）\n本次运行以最终目标为导向持续推进。请严格对照目标与验收标准自检、修复，直到所有目标条件全部达成。")
+            dynamic.append(attachments_prompt(run.get("attachments") or []))
+            dynamic.append(contract_prompt(run.get("acceptance")))
             if production := run.get("production"):
-                parts.append(quality_prompt(production))
-            parts.append(context_prompt(run.get("context", {}), role.id))
-            parts.append(memory_prompt(run.get("context", {}).get("project_memories", [])))
+                dynamic.append(quality_prompt(production))
+            dynamic.append(context_prompt(run.get("context", {}), role.id))
+            dynamic.append(memory_prompt(run.get("context", {}).get("project_memories", [])))
             if profile := run.get("context", {}).get("team"):
-                parts.append(f"# 自定义专家团：{profile['name']}\n{profile['description']}\n"
-                             f"协作要求：{profile['instructions']}\n"
-                             "只向以下成员分配任务：" + ", ".join(member["role"] for member in profile["members"]))
+                dynamic.append(f"# 自定义专家团：{profile['name']}\n{profile['description']}\n"
+                               f"协作要求：{profile['instructions']}\n"
+                               "只向以下成员分配任务：" + ", ".join(member["role"] for member in profile["members"]))
                 member = next((member for member in profile["members"] if member["role"] == role.id), None)
                 if member and member["instructions"]:
-                    parts.append("# 本团队对你的补充要求\n" + member["instructions"])
-        return "\n\n".join(p for p in parts if p)
+                    dynamic.append("# 本团队对你的补充要求\n" + member["instructions"])
+        head = "\n\n".join(p for p in stable if p)
+        tail = "\n\n".join(p for p in dynamic if p)
+        return f"{head}{SYSTEM_CACHE_SPLIT}{tail}" if head and tail else (head or tail)
 
     def _roster(self, project: dict, run: dict | None) -> str:
         """The producer's assignable experts, generated from the loaded roles, the engine and the custom team."""
@@ -1204,6 +1257,10 @@ class Team:
             ctx.state["skills"] = run["context"].get("skills", [])  # 已整段注入的部分，与按需加载共用预算
             # 与团队笔记一样共享列表：并行专家的加载记录都写入同一运行。
             ctx.state["skill_loads"] = run.setdefault("skill_loads", [])
+        if any(item.get("references") for item in run.get("context", {}).get("skills", [])):
+            ctx.state.setdefault("skills", run["context"]["skills"])  # 预先选定的技能包 Skill 也可读取其资料
+        if "skills" in ctx.state or "skill_catalog" in ctx.state:
+            ctx.state["skill_reference_reads"] = run.setdefault("skill_reference_reads", [])
         if run.get("context", {}).get("knowledge_catalog") or run.get("context", {}).get("knowledge_index"):
             ctx.state["knowledge_catalog"] = run["context"].get("knowledge_catalog", [])
             ctx.state["knowledge_index"] = run["context"].get("knowledge_index", [])

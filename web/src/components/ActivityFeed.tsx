@@ -117,7 +117,11 @@ export default function ActivityFeed({ items, tasks, taskFilter, active, onClear
                       <Wrench size={12} className="faint" />
                       <strong>{w.name}</strong>
                       <code>{it.tool}</code>
-                      <span className="ellipsis">{argHint(it.arguments)}</span>
+                      <span className="ellipsis">
+                        {!it.done && it.progress
+                          ? `${it.progress}${it.percent !== undefined ? ` (${it.percent}%)` : ''}`
+                          : argHint(it.arguments)}
+                      </span>
                       <time>{clock(it.ts)}</time>
                     </summary>
                     {it.arguments !== undefined && (

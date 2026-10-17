@@ -1,7 +1,8 @@
 __pycache__/
 *.py[cod]
 .pytest_cache/
-.test-tmp*/
+.test-tmp*
+**/.test-tmp*
 .venv/
 .validation/
 node_modules/

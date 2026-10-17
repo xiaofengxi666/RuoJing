@@ -47,6 +47,7 @@ def test_web_3d_scaffold_vendors_three_when_available(engines, tmp_path):
     if three_source():
         assert (tmp_path / "vendor/three/three.module.js").is_file()
         assert (tmp_path / "vendor/three/addons/loaders/GLTFLoader.js").is_file()
+        assert "three.js authors" in (tmp_path / "vendor/three/LICENSE").read_text("utf-8")
         assert "./vendor/three/three.module.js" in html
     else:
         assert "unpkg.com" in html

@@ -69,9 +69,10 @@ type Settings = {
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| GET | `/api/skills` | 内置及自定义技能列表，含指令、启用状态与版本 |
+| GET | `/api/skills` | 内置、自定义、插件及技能包技能列表，含指令、启用状态与版本。技能包条目另有 `pack: {id, name, label, license, homepage}`、`category`、`category_label`、`upstream`、`references` |
 | POST | `/api/skills` | 创建自定义技能，返回 201 |
 | PUT | `/api/skills/{id}` | 更新自定义技能，须提供 `expected_version` |
+| PATCH | `/api/skills` | `{ids: string[], enabled: boolean}` 批量启停技能包中的技能（1–200 个），返回更新后的条目；包含其他技能时返回 422 |
 | PATCH | `/api/skills/{id}` | `{enabled: boolean}` 启停技能，内置技能也支持 |
 | DELETE | `/api/skills/{id}?version=N` | 删除自定义技能，内置技能不可删除 |
 | GET | `/api/knowledge` | 知识列表，包含最近 20 次历史修订 |
@@ -95,7 +96,7 @@ type Knowledge = KnowledgeVersion & { history: KnowledgeVersion[] };
 
 检索预览使用已保存配置：未指定项目时采用默认创作引擎，仅检索全局文档；指定项目时也包含该项目已发布的文档。全局文档须与需求关键词相关，项目文档作为项目规范优先。预览结果与实际任务的快照一致，包含 Skill、记忆、整段提供的本项目知识（`knowledge`）与知识目录（`knowledge_catalog`）；选择特定 Skill 的实际任务会进一步限制技能范围。恢复历史版本也验证原项目是否仍存在，已删除的项目范围须通过编辑重新选择，恢复不会改写旧任务快照。
 
-运行新增 `context: {captured_at, skills, skill_catalog?, memories, knowledge, knowledge_catalog, omitted_knowledge, omitted_skills}`：显式选择或专家团绑定的 Skill 放入 `skills` 整段注入；未选择时 `skills` 为已启用且适用于引擎的常驻 Skill，按需 Skill 冻结进 `skill_catalog`（最多 60 条，`omitted_skills` 为舍弃数），专家通过 `use_skill` 工具按需加载，加载记录见运行的 `skill_loads` 与 `skill.loaded` 事件（详见 expert-runtime.md）。已发布且适用于项目与引擎的知识按 BM25（标题、标签加权）排序：本项目知识合计 6000 字内整段放入 `knowledge`，其余（含超出额度的本项目知识）连同正文冻结进 `knowledge_catalog`（最多 20 条，附 `digest` 摘要），提示词只列目录，专家用 `search_knowledge` / `read_knowledge` 按需读取，读取记录见运行的 `knowledge_reads` 与 `knowledge.read` 事件（详见 expert-runtime.md）。每个专家会话的 Skill 指令预算为 24000 字，知识读取预算另计 24000 字。上下文随运行持久化，并传入制作人与专家提示词；不改变现有工具权限。后续知识或设置修改不影响已有快照。知识快照不携带修订历史；旧版运行的 `knowledge` 是按需求截取的片段，节选条目标记 `truncated: true`。
+运行新增 `context: {captured_at, skills, skill_catalog?, memories, knowledge, knowledge_catalog, omitted_knowledge, omitted_skills}`：显式选择或专家团绑定的 Skill 放入 `skills` 整段注入；未选择时 `skills` 为已启用且适用于引擎的常驻 Skill，按需 Skill 冻结进 `skill_catalog`（最多 60 条，`omitted_skills` 为舍弃数），专家通过 `use_skill` 工具按需加载，加载记录见运行的 `skill_loads` 与 `skill.loaded` 事件。技能包 Skill 附带的资料用 `use_skill` 的 `reference` / `offset` 参数读取，读取记录见运行的 `skill_reference_reads`（详见 expert-runtime.md）。已发布且适用于项目与引擎的知识按 BM25（标题、标签加权）排序：本项目知识合计 6000 字内整段放入 `knowledge`，其余（含超出额度的本项目知识）连同正文冻结进 `knowledge_catalog`（最多 20 条，附 `digest` 摘要），提示词只列目录，专家用 `search_knowledge` / `read_knowledge` 按需读取，读取记录见运行的 `knowledge_reads` 与 `knowledge.read` 事件（详见 expert-runtime.md）。每个专家会话的 Skill 指令预算为 24000 字，知识读取预算另计 24000 字。上下文随运行持久化，并传入制作人与专家提示词；不改变现有工具权限。后续知识或设置修改不影响已有快照。知识快照不携带修订历史；旧版运行的 `knowledge` 是按需求截取的片段，节选条目标记 `truncated: true`。
 
 ## 专家团与扩展
 
@@ -144,6 +145,8 @@ type Knowledge = KnowledgeVersion & { history: KnowledgeVersion[] };
 前端「同步到游戏」先用 `/apply` 写入带锚点的数值，再把规则、描述、新增 / 删除节点与未关联源码的数值整理成任务说明，通过 `POST /api/projects/{pid}/runs` 交给与项目引擎对应的工程师（`mode: expert`，`web_engineer` / `godot_engineer` / `engine_engineer`）或专家团。
 
 右侧栏的「预览台」复用 `GET /api/projects/{pid}/preview` 的能力地址试玩游戏（404 表示尚无可试玩页面），并订阅项目 WebSocket 决定何时刷新：`file.updated` / `project.restored`（直写数值、恢复版本）立即重载；专家运行中的 `file.changed` 只标记为待刷新，等 `run.status` 进入终态后统一重载一次。试玩中的运行错误与项目试玩页一样经 `POST /api/projects/{pid}/console` 记入日志，可一键交给工程师修复。侧栏宽度可拖动，宽度、画面比例与自动刷新开关保存在 localStorage。
+
+画布编辑交互参考 Dify 工作流画布的设计（未复制代码），全部在前端完成、只改节点坐标与连线，经同一个 PUT 自动保存，均可撤销：右键菜单（空白处 / 节点选区 / 连线）、多选对齐与等距分布、拖动吸附辅助线（Alt 关闭）、方向键微移、「整理布局」（Ctrl+O，按依赖深度分列，游戏节点在最右，便签放到图下方）、选中连线后在中点插入规则、缩放菜单与预设（Shift+1 / Shift+5 / Ctrl+1）、可开关的小地图（`ruojing.canvasMinimap`）。纯逻辑在 `web/src/canvas.ts`（`snapMove`、`alignRects`、`organize`、`insertOnEdge`、`minimapFrame`），由 `web/tests/canvas.test.ts` 覆盖；浏览器验收脚本为 `core/scripts/verify_canvas_ui.mjs`，截图见 `docs/evidence/canvas-*.png`。
 
 ## 项目
 
@@ -203,13 +206,13 @@ type BuildResult = { ok: boolean; action: string; log: string; artifacts: string
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| POST | `/api/projects/{pid}/runs` | `{prompt, mode:"team"|"expert", role?, skill_ids?: string[] | null, review_plan?: boolean, goal_mode?: boolean, attachments?: {kind:"asset"|"file", ref}[]}` → `Run`；`review_plan` 为 true 时制作人提交计划后进入 `awaiting_approval`；`attachments` 最多 10 个，`asset` 引用资产 id、`file` 引用工程内相对路径，不存在或越界返回 400，运行快照为 `{kind, ref, name, asset_kind?, source?}` 并写入每位专家的系统提示「用户附件」 |
+| POST | `/api/projects/{pid}/runs` | 接受 `prompt`、`mode`（auto/team/expert）、`role`、`team_id`、`skill_ids`、`quality`、`review_plan`、`goal_mode`、`knowledge_enabled`、`attachments`，及可选的 `request_id`、`channel` → `Run`。团队/自动模式开启计划确认且未开启目标模式时进入 `awaiting_approval`；附件最多 10 个，`asset` 引用资产 id、`file` 引用工程内相对路径，不存在或越界返回 400；保存版本快照并注入专家上下文 |
 | GET | `/api/projects/{pid}/runs` | `Run[]`（不含 events） |
 | GET | `/api/runs/{rid}` | `Run`，含最近 500 条 `events`；等待确认时 `plan_proposal` 为 `{round, max_rounds, summary, tasks, acceptance, questions, history}`，否则为 null |
 | POST | `/api/runs/{rid}/cancel` | 取消 |
 | POST | `/api/runs/{rid}/steering` | `{text, request_id}` → `SteeringInput`；向当前运行补充要求（等待确认计划时返回 409） |
 | POST | `/api/runs/{rid}/plan` | `{action:"approve"|"revise", feedback?, answers?: {问题id: 选项下标}}`；选择非推荐选项或填写意见即重新规划，最多修改 3 次；非等待状态返回 409 |
-| POST | `/api/runs/{rid}/resume` | `{resolutions?: [{session_id, key, decision:"retry"|"skip"}]}` → `Run`；从检查点恢复 |
+| POST | `/api/runs/{rid}/resume` | `{resolutions?: [{session_id, key, decision}]}` → `Run`；`decision` 为 retry 或 skip。从检查点恢复，仍有未核对调用时返回 interrupted 状态与 pending_calls；不会推测重做决定 |
 
 ```ts
 type Task = { id: string; role: string; title: string; instructions: string; depends_on: string[];

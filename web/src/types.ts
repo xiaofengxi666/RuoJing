@@ -78,10 +78,14 @@ export type MemoryItem = { id: string; text: string; enabled: boolean }
 // always：每次任务整段注入；on_demand：列入目录，由专家按需加载。内置固定常驻，插件固定按需。
 export type SkillActivation = 'always' | 'on_demand'
 export type SkillFields = { name: string; description: string; instructions: string; roles: string[]; engines: string[]; enabled: boolean; activation: SkillActivation }
-export type Skill = SkillFields & { id: string; builtin: boolean; version: number; updated_at?: string; plugin_id?: string; plugin_name?: string; source_run_id?: string }
+// pack：随安装包内置的第三方技能包（默认不启用、固定按需加载）；references 为可用 use_skill 读取的资料路径。
+export type SkillPack = { id: string; name: string; label: string; license: string; homepage: string }
+export type Skill = SkillFields & { id: string; builtin: boolean; version: number; updated_at?: string; plugin_id?: string; plugin_name?: string; source_run_id?: string
+  pack?: SkillPack; category?: string; category_label?: string; upstream?: string; references?: string[] }
 export type WorkspaceSkillFields = SkillFields & { source_run_id?: string }
 export type SkillDraft = { draft: Omit<SkillFields, 'engines' | 'enabled'> & Partial<SkillFields> | null; reason: string; source_run_id: string }
-export type UsageBucket = { calls: number; failed: number; prompt_tokens: number; completion_tokens: number; unknown_calls: number; elapsed_ms: number }
+// cached_tokens：服务商报告的提示词缓存命中输入 Token，已含在 prompt_tokens 内
+export type UsageBucket = { calls: number; failed: number; prompt_tokens: number; completion_tokens: number; cached_tokens: number; unknown_calls: number; elapsed_ms: number }
 export type WorkspaceUsage = { totals: UsageBucket; models: Record<string, UsageBucket>; run_count: number; legacy_runs: number
   runs: (UsageBucket & { run_id: string; prompt: string; status: string; channel: string; created_at: string; strategy: string | null; models: Record<string, UsageBucket>; tasks: (UsageBucket & { session: string; label: string })[]; legacy_usage: { prompt_tokens: number; completion_tokens: number } | null })[]
   extra: { purpose: string; model: string; status: string; at: string; run_id?: string; prompt_tokens: number | null; completion_tokens: number | null }[] }
@@ -113,7 +117,7 @@ export type KnowledgeRead = { knowledge_id: string; title: string; version: numb
 
 export type MemoryState = 'active' | 'resolved' | 'superseded' | 'merged'
 export type MemoryRevision = { revision: number; text: string; enabled: boolean; state?: MemoryState; updated_at?: string }
-export type ProjectMemory = { id: string; project_id: string; kind: 'decision' | 'rejected' | 'failure' | 'correction'; text: string; enabled: boolean; state?: MemoryState; merged_into?: string; dream_id?: string; state_updated_at?: string; created_at: string; run_id: string; task_id: string | null; source: string; run_status: string; version_id: string | null; revision?: number; history?: MemoryRevision[]; used_by?: { run_id: string; revision: number; captured_at: string }[] }
+export type ProjectMemory = { id: string; project_id: string; kind: 'decision' | 'rejected' | 'failure' | 'correction'; text: string; enabled: boolean; state?: MemoryState; merged_into?: string; dream_id?: string; state_updated_at?: string; created_at: string; run_id: string; task_id: string | null; source: string; run_status: string; version_id: string | null; confirmed_versions?: string[]; resolved_version?: string; stale?: boolean; may_recur?: boolean; revision?: number; history?: MemoryRevision[]; used_by?: { run_id: string; revision: number; captured_at: string }[] }
 
 export type WorkspacePolicy = { shared_skills: boolean; shared_memory: boolean; shared_knowledge: boolean; shared_mcps: boolean }
 export type MemoryDream = { id: string; trigger: 'manual' | 'idle'; at: string; scanned: number; changes: { memory_id: string; merged_into: string; revision: number; text: string; kept_text: string }[]; undone_at: string | null; restored: string[]; skipped: string[] }
@@ -261,7 +265,16 @@ export type PlanProposal = {
   history: { round: number; feedback: string; summary: string }[]
 }
 
-export type SteeringInput = { id: string; seq: number; text: string; created_at: string; status: 'queued' | 'scheduled'; tasks: string[] }
+export type SteeringInput = {
+  id: string
+  seq: number
+  text: string
+  created_at: string
+  updated_at?: string
+  status: 'queued' | 'scheduled' | 'withdrawn'
+  received?: boolean
+  tasks: string[]
+}
 
 /** 运行引用的用户附件：资产库条目或工程文件，创建运行时冻结名称与类型。 */
 export type AttachmentRef = { kind: 'asset' | 'file'; ref: string }
@@ -272,7 +285,7 @@ export type Run = {
   routing?: { version: number; strategy: 'pending' | 'focused' | 'team'; reason: string; escalated?: boolean;
     history: { strategy: string; reason: string; at: string }[] }
   session_model_calls?: Record<string, { model: string; purpose: string; role: string; tier: string | null;
-    status: string; prompt_tokens: number | null; completion_tokens: number | null; retries: number; elapsed_ms: number }[]>
+    status: string; prompt_tokens: number | null; completion_tokens: number | null; cached_tokens?: number; retries: number; elapsed_ms: number }[]>
   acceptance?: AcceptanceContract | null
   acceptance_history?: { contract: AcceptanceContract; steering_revision: number }[]
   steering?: SteeringInput[]

@@ -52,3 +52,14 @@ def test_library_design_keeps_specs_out_of_prompts_and_tracks_target_reads():
     assert knowledge_trace(run, '护盾补给') == (['护盾补给与裂隙机关规范'], True)
     assert knowledge_trace({'knowledge_reads': []}, '护盾补给') == ([], False)
     assert knowledge_trace(run, None)[1] is None
+
+
+def test_target_reads_resolve_saved_knowledge_ids_from_frozen_catalog_and_index():
+    from scripts.benchmark_knowledge import knowledge_trace
+    run = {'context': {
+        'knowledge_catalog': [{'id': 'kn_shield', 'title': '护盾补给与裂隙机关规范'}],
+        'knowledge_index': [{'id': 'kn_pause', 'title': '暂停规范'}]},
+        'knowledge_reads': [{'knowledge_id': 'kn_shield'}, {'knowledge_id': 'kn_pause'}]}
+    assert knowledge_trace(run, '护盾补给') == (['护盾补给与裂隙机关规范', '暂停规范'], True)
+    assert knowledge_trace(run, '暂停规范')[1] is True
+    assert knowledge_trace(run, '素材授权')[1] is False

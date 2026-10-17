@@ -1,12 +1,14 @@
 """One expert working one task, with explicit outcomes and opt-in tool parallelism."""
 import asyncio
+import contextlib
+import hashlib
 import json
 import time
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from typing import Literal
 
 from ..library import catalog_for, knowledge_for, indexed_knowledge_for
-from ..llm import ChatModel, LLMError, ToolCall
+from ..llm import ChatModel, LLMError, ToolCall, cached_tokens
 from .roles import Role
 from .tools import ToolContext, ToolOutput, ToolRegistry
 from .context import ContextLimitError, ContextWindow, request_size
@@ -22,6 +24,14 @@ NUDGES = {
                                 "避免可能被判为敏感的措辞。"),
     "missing_stop_tool": (1, "本任务必须调用 {tools} 提交结构化结果后才算完成，仅回复文字无效。请现在调用该工具提交。"),
 }
+# 参考 DeepSeek Harness 的 repeat-tool-reminder（未复制代码）：同一工具以完全相同的参数连续调用
+# 达到这些次数时追加一条建议性提醒；不阻止调用，失败重复仍由 repeated_failures 纠正与终止。
+REPEAT_THRESHOLDS = (3, 5, 8)
+REPEAT_REMINDER = ("你在用完全相同的参数重复调用同一个工具。再次调用前请先分析上一次的结果："
+                   "任务尚未完成时换一种方法或不同参数，不要重复同一调用。")
+REPEAT_DETAILED = ("工具 {tool} 已连续 {count} 次以完全相同的参数调用，参数：{arguments}\n"
+                   "重复调用不会得到新结果。请检查最近的工具输出，决定改用其他方法、收集不同的证据，"
+                   "或如实说明阻碍并结束任务。")
 
 
 @dataclass
@@ -51,6 +61,7 @@ class Agent:
         self.ctx = ctx
         self.system = system
         self.max_steps = max_steps
+        self.base_max_steps = max_steps
         self.stop_tools = stop_tools
         self.allowed_tools = list(role.tools)
         if "read_tool_output" in registry.names() and "read_tool_output" not in self.allowed_tools:
@@ -59,7 +70,9 @@ class Agent:
         if "team_notes" in ctx.state:
             self.allowed_tools.extend(name for name in ("read_notes", "post_note")
                                       if name in registry.names() and name not in self.allowed_tools)
-        if "use_skill" in registry.names() and "use_skill" not in self.allowed_tools and catalog_for(ctx.state, role.id):
+        # 有按需目录，或预先选定的 Skill 附带资料时，才提供 use_skill。
+        pinned_refs = any(item.get("references") and (not item["roles"] or role.id in item["roles"]) for item in ctx.state.get("skills", []))
+        if "use_skill" in registry.names() and "use_skill" not in self.allowed_tools and (catalog_for(ctx.state, role.id) or pinned_refs):
             self.allowed_tools.append("use_skill")
         if knowledge_for(ctx.state, role.id) or indexed_knowledge_for(ctx.state, role.id):
             self.allowed_tools.extend(name for name in ("search_knowledge", "read_knowledge")
@@ -69,6 +82,7 @@ class Agent:
         self.max_parallel_tools = int(settings.get("max_parallel_tools", 4))
         self.llm_compaction = bool(settings.get("llm_compaction", True))
         self.max_context_retries = int(settings.get("max_context_retries", 3))
+        self._prewarmed: dict[str, asyncio.Task] = {}
         library = getattr(ctx.services, "library", None)
         from ..tools.builtin import available_mcps
         if library and available_mcps(ctx):
@@ -85,14 +99,16 @@ class Agent:
         self.execution = {"phase": "sample", "step": 1, "next_call": 0, "calls": [],
                           "failures": [], "successes": 0, "previous_failures": None, "repeated_failures": 0}
         self.messages = [{"role": "system", "content": self.system}, {"role": "user", "content": task}]
+        self._journaled: list[str] = []  # 已写入日志的消息（逐条序列化），用于只追加变化的后缀
         if self.journal:
             finished = self.journal.latest("finished")
             if finished:
                 restore_state(self.ctx, finished["state"])
                 return AgentResult(**finished["result"])
-            snapshot = self.journal.latest("checkpoint")
+            snapshot = self.journal.snapshot()
             if snapshot:
                 self.messages = snapshot["messages"]
+                self._journaled = [self._encode(message) for message in self.messages]
                 self.execution = snapshot["execution"]
                 result = AgentResult(**snapshot["result"])
                 self.max_steps = snapshot["max_steps"]
@@ -122,26 +138,40 @@ class Agent:
             result.termination_reason = "context_limit"
         except LLMError as error:
             result.text = str(error)
-            result.status = "failed"
+            # 空响应在模型层已重试过；与循环内的空回复一致，记为未完成以便按能力不足升级模型。
+            result.status = "incomplete" if error.code == "empty_response" else "failed"
             result.termination_reason = error.code
+        finally:
+            await self._cancel_prewarmed()
         if self.journal:
             self.journal.append("finished", {"result": asdict(result), "state": saved_state(self.ctx)})
         return result
 
+    @staticmethod
+    def _encode(message: dict) -> str:
+        return json.dumps(message, ensure_ascii=False, sort_keys=True)
+
     def _checkpoint(self):
         if self.journal:
+            # 只记录与上次检查点不同的消息后缀：追加只写新消息，压缩改写历史时从首个变化处整段替换。
+            encoded = [self._encode(message) for message in self.messages]
+            base, shared = 0, min(len(encoded), len(self._journaled))
+            while base < shared and encoded[base] == self._journaled[base]:
+                base += 1
             self.journal.append("checkpoint", {
-                "messages": self.messages, "execution": self.execution, "result": asdict(self.result),
+                "base": base, "tail": self.messages[base:], "execution": self.execution, "result": asdict(self.result),
                 "state": saved_state(self.ctx), "summary": self.context.summary,
                 "checkpoint_index": next((i for i, message in enumerate(self.messages)
                                           if message is self.context.checkpoint), None),
                 "max_steps": self.max_steps, "allowed_tools": self.allowed_tools,
                 "stop_tools": sorted(self.stop_tools),
             })
+            self._journaled = encoded
 
     def _receive_steering(self) -> bool:
         pending = [item for item in (self.ctx.steering() if self.ctx.steering else [])
-                   if item["seq"] > self.execution.get("steering_seen", 0)]
+                   if item.get("status", "queued") != "withdrawn"
+                   and item["seq"] > self.execution.get("steering_seen", 0)]
         if not pending:
             return False
         self.messages.append({"role": "user", "content":
@@ -149,15 +179,34 @@ class Agent:
             "先检查已有成果，在当前职责内调整工作，不能仅在总结中复述要求。\n\n" +
             "\n\n".join(f"[{item['seq']}] {item['text']}" for item in pending)})
         self.execution["steering_seen"] = pending[-1]["seq"]
+        for item in pending:
+            item["received"] = True
+        self.execution.pop("repeat", None)  # 新要求下再次调用同一工具不算原地打转
+        self.execution["repeated_failures"] = 0
+        self.execution["previous_failures"] = None
+        step = int(self.execution.get("step", 1))
+        cap = max(self.max_steps, self.base_max_steps * 2, step + 12)
+        bonus = max(12, self.base_max_steps // 2)
+        self.max_steps = min(cap, max(self.max_steps + bonus, step + self.base_max_steps - 1))
         self.result.diagnostics["steering_revision"] = pending[-1]["seq"]
         self._checkpoint()  # The cursor and messages are persisted together before inference.
         self.ctx.emit("agent.steered", {"ids": [item["id"] for item in pending],
-                                       "revision": pending[-1]["seq"]})
+                                       "revision": pending[-1]["seq"], "max_steps": self.max_steps})
         return True
 
     def _has_steering(self) -> bool:
-        return any(item["seq"] > self.execution.get("steering_seen", 0)
+        return any(item.get("status", "queued") != "withdrawn"
+                   and item["seq"] > self.execution.get("steering_seen", 0)
                    for item in (self.ctx.steering() if self.ctx.steering else []))
+
+    async def _cancel_prewarmed(self):
+        if not self._prewarmed:
+            return
+        tasks = list(self._prewarmed.values())
+        self._prewarmed.clear()
+        for t in tasks:
+            t.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
 
     async def _run(self, task: str, result: AgentResult) -> AgentResult:
         messages, state = self.messages, self.execution
@@ -170,9 +219,12 @@ class Agent:
                 reply = await self._sample(messages, tools, result)
                 if self._has_steering():
                     # Requirements changed during inference. No proposed tool has run yet.
+                    await self._cancel_prewarmed()
                     self.ctx.emit("agent.message", {"text": "已收到补充要求，正在重新考虑下一步。"})
                     continue
                 truncated = reply.finish_reason in {"length", "content_filter"}
+                if truncated:
+                    await self._cancel_prewarmed()
                 assistant = {"role": "assistant", "content": reply.content or None}
                 if truncated:
                     # 截断的工具调用不会执行，也不能留在历史里（协议要求每个调用都有结果）；
@@ -183,6 +235,9 @@ class Agent:
                     assistant["tool_calls"] = [{"id": c.id, "type": "function",
                                                 "function": {"name": c.name, "arguments": c.arguments}}
                                                for c in reply.tool_calls]
+                    if reply.reasoning:
+                        # DeepSeek 等思考模式要求工具调用轮次回传推理内容，缺失会被拒绝；新一轮用户消息后再清除。
+                        assistant["reasoning_content"] = reply.reasoning
                 messages.append(assistant)
                 if reply.content:
                     self.ctx.emit("agent.message", {"text": reply.content})
@@ -223,6 +278,10 @@ class Agent:
                 if self._has_steering() and not (self.journal and self.journal.tool_record(current_key)):
                     # Complete the protocol exchange without starting stale decisions.
                     # Durable calls still replay their real results after a restart.
+                    if prewarmed := self._prewarmed.pop(calls[index].id, None):
+                        prewarmed.cancel()
+                        with contextlib.suppress(BaseException):
+                            await prewarmed
                     messages.append({"role": "tool", "tool_call_id": calls[index].id,
                                      "content": "未执行：用户已追加要求，请先处理新要求后重新决定是否调用此工具。"})
                     state["next_call"] += 1
@@ -240,12 +299,13 @@ class Agent:
                         result.usage[key] += int(output.usage.get(key, 0) or 0)
                     result.artifacts.extend(a for a in output.artifacts if a not in result.artifacts)
                     state["next_call"] += 1
+                    try:
+                        args = json.dumps(json.loads(call.arguments), sort_keys=True, ensure_ascii=False)
+                    except (ValueError, TypeError):
+                        args = call.arguments
+                    self._track_repeat(call.name, args)
                     if not ok:
                         result.tool_errors.append({"call_id": call.id, "tool": call.name, "error": output.text})
-                        try:
-                            args = json.dumps(json.loads(call.arguments), sort_keys=True, ensure_ascii=False)
-                        except (ValueError, TypeError):
-                            args = call.arguments
                         state["failures"].append([call.name, args, output.text])
                     else:
                         state["successes"] += 1
@@ -268,6 +328,9 @@ class Agent:
                 result.text = "相同工具调用在纠错提示后仍重复失败，任务未完成。最后错误：" + failures[-1][2][:1000]
                 result.termination_reason = "repeated_tool_errors"
                 return result
+            due = state.pop("repeat_due", None)
+            if due and state["repeated_failures"] < 3:  # 失败重复已有更强的纠错提示
+                self._remind_repeat(due)
             state.update(phase="sample", step=state["step"] + 1, calls=[], next_call=0)
         result.termination_reason = "max_steps"
         if state["phase"] != "final_summary":
@@ -296,6 +359,29 @@ class Agent:
         self.execution.update(phase="sample", step=self.execution["step"] + 1)
         return True
 
+    def _track_repeat(self, tool: str, arguments: str):
+        """按模型顺序累计「同一工具 + 规范化参数」的连续次数；换成其他调用即重新计数。"""
+        key = hashlib.sha256(f"{tool}\0{arguments}".encode()).hexdigest()
+        chain = self.execution.get("repeat") or {}
+        count = chain.get("count", 0) + 1 if chain.get("key") == key else 1
+        self.execution["repeat"] = {"key": key, "count": count}
+        if count in REPEAT_THRESHOLDS:
+            self.execution["repeat_due"] = {"tool": tool, "count": count, "arguments": arguments[:500]}
+
+    def _remind_repeat(self, due: dict):
+        text = REPEAT_REMINDER if due["count"] == REPEAT_THRESHOLDS[0] else REPEAT_DETAILED.format(**due)
+        # 追加在本步全部工具结果之后，不改写已有历史，保持提示词缓存前缀稳定。
+        self.messages.append({"role": "user", "content": text})
+        self.result.diagnostics["repeat_reminders"] = self.result.diagnostics.get("repeat_reminders", 0) + 1
+        self.ctx.emit("agent.recovery", {"message": f"已连续 {due['count']} 次以相同参数调用 {due['tool']}，已提醒专家换用其他方法。"})
+
+    @staticmethod
+    def _drop_stale_reasoning(messages: list[dict]):
+        """推理内容只需在当前工具调用链内回传；其后出现用户消息即进入新一轮，旧推理不再发送。"""
+        last_user = next(i for i in range(len(messages) - 1, -1, -1) if messages[i]["role"] == "user")
+        for message in messages[:last_user]:
+            message.pop("reasoning_content", None)
+
     def _parallel_safe(self, call) -> bool:
         return call.name not in self.stop_tools and self.registry.supports_parallel(call.name)
 
@@ -321,10 +407,30 @@ class Agent:
             raise
 
     async def _sample(self, messages, tools, result: AgentResult, *, purpose=None):
-        def retry(data):
+        async def retry(data):
+            await self._cancel_prewarmed()
+            nonlocal prewarm_barrier
+            prewarm_barrier = False
             result.diagnostics["model_retries"] += 1
             self.ctx.emit("agent.retry", data)
 
+        prewarm_barrier = False
+
+        def on_tool_call(tc: ToolCall, _index: int):
+            nonlocal prewarm_barrier
+            if prewarm_barrier or not tools or self._has_steering():
+                return
+            if not self._parallel_safe(tc) or tc.name not in self.allowed_tools:
+                prewarm_barrier = True
+                return
+            if len(self._prewarmed) >= self.max_parallel_tools or tc.id in self._prewarmed:
+                return
+            call_ctx = replace(self.ctx, active_call_id=tc.id, active_tool=tc.name)
+            self._prewarmed[tc.id] = asyncio.create_task(
+                self.registry.call(call_ctx, tc.name, tc.arguments, self.allowed_tools)
+            )
+
+        self._drop_stale_reasoning(messages)
         await self._compact(messages, tools, result)
         if self.execution.get("context_attempt", 0) > self.max_context_retries:
             raise ContextLimitError("保存的上下文恢复次数已超过当前上限。")
@@ -335,20 +441,27 @@ class Agent:
             try:
                 async with self.ctx.lane("llm"):
                     reply = await self._chat(messages, tools or None, result, purpose or self.model_purpose, on_retry=retry,
-                                                  on_delta=lambda text: self.ctx.emit("agent.delta", {"text": text}))
+                                             on_delta=lambda text: self.ctx.emit("agent.delta", {"text": text}),
+                                             on_tool_call=on_tool_call if tools else None)
                 break
             except LLMError as error:
+                await self._cancel_prewarmed()
+                prewarm_barrier = False
                 if error.code != "context_limit":
                     raise
                 if attempt == self.max_context_retries:
                     raise ContextLimitError(f"模型上下文仍超限，已达到 {self.max_context_retries} 次压缩重试上限。") from error
                 # Retry only inference, never the tool batch that produced history.
                 # compact requires a strict size reduction or stops immediately.
-                await self._compact(messages, tools, result, force=True)
+                await self._compact(messages, tools, result, force=True, shrink_step=attempt)
                 self.execution["context_attempt"] = attempt + 1
                 result.diagnostics["context_overflow_retries"] += 1
                 self.ctx.emit("agent.retry", {"kind": "context_overflow", "attempt": attempt + 1,
                                               "max_retries": self.max_context_retries, "delay_seconds": 0})
+            except BaseException:
+                await self._cancel_prewarmed()
+                prewarm_barrier = False
+                raise
         self.execution.pop("context_attempt", None)
         for key in ("prompt_tokens", "completion_tokens"):
             result.usage[key] += int(reply.usage.get(key, 0) or 0)
@@ -368,6 +481,8 @@ class Agent:
                 value = reply.usage.get(key)
                 if type(value) is int and value >= 0:
                     record[key] = value
+            if (cached := cached_tokens(reply.usage)) is not None:
+                record["cached_tokens"] = cached
             return reply
         except LLMError as error:
             record.update(status="failed", error_code=error.code)
@@ -392,9 +507,18 @@ class Agent:
             self.journal.append("tool.started", {"key": key, "call": asdict(call)})
         self.ctx.emit("tool.started", {"call_id": call.id, "tool": call.name, "arguments": call.arguments[:2000]})
         if skip:
+            if prewarmed := self._prewarmed.pop(call.id, None):
+                prewarmed.cancel()
+                with contextlib.suppress(BaseException):
+                    await prewarmed
             ok, output = False, ToolOutput("错误：用户选择不重放中断调用，执行结果未确认。先检查实际状态，不得假定成功或原样重复操作。")
+        elif prewarmed := self._prewarmed.pop(call.id, None):
+            ok, output = await prewarmed
+            result_diag = self.result.diagnostics
+            result_diag["prewarmed_tools"] = result_diag.get("prewarmed_tools", 0) + 1
         else:
-            ok, output = await self.registry.call(self.ctx, call.name, call.arguments, self.allowed_tools)
+            call_ctx = replace(self.ctx, active_call_id=call.id, active_tool=call.name)
+            ok, output = await self.registry.call(call_ctx, call.name, call.arguments, self.allowed_tools)
         if self.journal:
             self.journal.append("tool.completed", {"key": key, "ok": ok, "text": output.text,
                                                    "artifacts": output.artifacts, "usage": output.usage, "state": saved_state(self.ctx)})
@@ -402,7 +526,7 @@ class Agent:
                                          "artifacts": output.artifacts})
         return ok, output
 
-    async def _compact(self, messages, tools, result, *, force=False):
+    async def _compact(self, messages, tools, result, *, force=False, shrink_step: int = 0):
         async def summarize(history, max_tokens):
             self.ctx.emit("agent.compacting", {"phase": "summary"})
             result.diagnostics["summary_calls"] += 1
@@ -420,9 +544,12 @@ class Agent:
                 result.usage[key] += int(reply.usage.get(key, 0) or 0)
             return reply
 
+        tier = self.ctx.state.get("model_tier")
+        selected = self.ctx.services.model_name(self.role.id, self.model_purpose, tier=tier)
         try:
             data = await self.context.compact(messages, tools, self.ctx, result.artifacts, force=force,
-                                              summarize=summarize if self.llm_compaction else None)
+                                              summarize=summarize if self.llm_compaction else None,
+                                              model=selected, shrink_step=shrink_step)
         except (OSError, ValueError) as error:
             raise ContextLimitError(f"历史记录无法保存，已停止压缩以保留原始信息：{type(error).__name__}") from error
         if data:

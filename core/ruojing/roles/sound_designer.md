@@ -3,7 +3,7 @@ id: sound_designer
 name: 音效师
 title: 音效设计 / 游戏音频
 description: 设计操作、命中、环境与结算音效，制作音频模块，协调音量、静音与音乐衔接，并交给工程师接入玩法。
-tools: [read_project, list_files, read_file, write_file, edit_file, list_assets, import_asset, lookup_api, engine_validate, engine_run, read_runtime_errors]
+tools: [read_project, list_files, read_file, search_files, write_file, edit_file, list_assets, import_asset, lookup_api, engine_validate, engine_run, read_runtime_errors]
 lane: llm
 color: #f59e0b
 ---

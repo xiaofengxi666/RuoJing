@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
-  SIDE_MAX, SIDE_MIN, applyProposal, clampSide, connectionError, createNode, directChanges, emptyDoc, isPreviewSize, layoutDrafts,
-  markAllSynced, markSynced, pendingChanges, pendingCount, previewEffect, rememberRemoved, rewriteAnchor, syncPrompt, zoomAt,
+  NODE_SPECS, SIDE_MAX, SIDE_MIN, alignRects, applyProposal, clampSide, connectionError, createNode, directChanges, emptyDoc, insertOnEdge,
+  isPreviewSize, layoutDrafts, markAllSynced, markSynced, minimapFrame, organize, pendingChanges, pendingCount, previewEffect, rememberRemoved,
+  rewriteAnchor, snapMove, syncPrompt, zoomAt,
 } from '../src/canvas.ts'
 import type { CanvasDoc, CanvasItem, CanvasNode } from '../src/types.ts'
 
@@ -130,4 +131,79 @@ test('preview options and the side panel width stay in range', () => {
   // 画布至少保留 360px；空间不够时退到最小宽度。
   assert.equal(clampSide(600, 800), 440)
   assert.equal(clampSide(600, 500), SIDE_MIN)
+})
+
+test('dragging snaps to the nearest edge or centre and reports the guide', () => {
+  const other = { x: 0, y: 0, w: 200, h: 100 }
+  const near = snapMove({ x: 4, y: 300, w: 200, h: 80 }, [other], 6)
+  assert.equal(near.dx, -4)
+  assert.equal(near.dy, 0)
+  assert.ok(near.guides.some(g => g.vertical && g.at === 0 && g.from === 0 && g.to === 380))
+  const centre = snapMove({ x: 500, y: 13, w: 100, h: 70 }, [other], 6)
+  assert.equal(centre.dy, 2)
+  assert.ok(centre.guides.some(g => !g.vertical && g.at === 50))
+  assert.deepEqual(snapMove({ x: 30, y: 300, w: 120, h: 80 }, [other], 6), { dx: 0, dy: 0, guides: [] })
+})
+
+test('align and distribute selected nodes', () => {
+  const items = [
+    { id: 'a', rect: { x: 0, y: 0, w: 100, h: 50 } },
+    { id: 'b', rect: { x: 300, y: 40, w: 100, h: 90 } },
+    { id: 'c', rect: { x: 120, y: 200, w: 100, h: 50 } },
+  ]
+  assert.deepEqual(alignRects(items, 'top'), { a: { x: 0, y: 0 }, b: { x: 300, y: 0 }, c: { x: 120, y: 0 } })
+  assert.deepEqual(alignRects(items, 'right'), { a: { x: 300, y: 0 }, b: { x: 300, y: 40 }, c: { x: 300, y: 200 } })
+  assert.equal(alignRects(items, 'middle').b.y, 80)
+  // 左右两端不动，中间的移到等距位置。
+  assert.deepEqual(alignRects(items, 'distribute-x'), { a: { x: 0, y: 0 }, c: { x: 150, y: 200 }, b: { x: 300, y: 40 } })
+  assert.deepEqual(alignRects(items.slice(0, 2), 'distribute-x'), {})
+})
+
+test('organize lays the graph out left to right with the game last', () => {
+  const params = createNode('params', 900, 500), entity = createNode('entity', 50, 40)
+  const rule = createNode('rule', 10, 10), game = createNode('game', 0, 900), note = createNode('note', 3000, 3000)
+  const edges = [
+    { id: 'e1', from: params.id, to: rule.id }, { id: 'e2', from: rule.id, to: game.id }, { id: 'e3', from: entity.id, to: game.id },
+  ]
+  const size = (n: { type: keyof typeof NODE_SPECS }) => ({ w: NODE_SPECS[n.type].width, h: 200 })
+  const pos = organize([params, entity, rule, game, note], edges, size)
+  assert.equal(pos[params.id].x, 0)
+  assert.equal(pos[entity.id].x, 0)
+  assert.equal(pos[rule.id].x, 288 + 96)
+  assert.equal(pos[game.id].x, 288 + 96 + 300 + 96)
+  // 同列按原来的上下顺序；便签不参与连线，放在图下方。
+  assert.ok(pos[entity.id].y < pos[params.id].y)
+  assert.ok(pos[note.id].y > pos[params.id].y + 200)
+  assert.equal(Math.min(...Object.values(pos).map(p => p.y)), 10)
+})
+
+test('inserting a rule on an edge splits it and makes room downstream', () => {
+  const params = createNode('params', 0, 0), game = createNode('game', 400, 0), after = createNode('note', 900, 0)
+  const doc = { nodes: [params, game, after], edges: [{ id: 'e1', from: params.id, to: game.id }] }
+  const result = insertOnEdge(doc, 'e1')!
+  assert.equal(result.node.type, 'rule')
+  assert.deepEqual(result.edges.map(e => [e.from, e.to]), [[params.id, result.node.id], [result.node.id, game.id]])
+  const moved = result.nodes.find(n => n.id === game.id)!
+  assert.equal(moved.x - 288, 300 + 64 * 2)
+  assert.ok(result.node.x > 288 && result.node.x + 300 < moved.x)
+  assert.equal(result.node.y, 0)
+  assert.equal(result.nodes.find(n => n.id === after.id)!.x, 900)
+  assert.equal(insertOnEdge(doc, 'missing'), null)
+})
+
+test('the minimap fits content and the viewport together', () => {
+  const f = minimapFrame({ x: 0, y: 0, w: 1000, h: 500 }, { x: 800, y: 0, w: 1000, h: 500 }, { w: 200, h: 100 })
+  const map = (x: number, y: number) => [x * f.scale + f.ox, y * f.scale + f.oy]
+  const [l, t] = map(-108, -108), [r, b] = map(1908, 608)
+  assert.ok(l >= -0.01 && t >= -0.01 && r <= 200.01 && b <= 100.01)
+  assert.ok(Math.abs(r - l - 200) < 0.01 || Math.abs(b - t - 100) < 0.01)
+})
+
+test('an inserted node steps down past nodes already in the way', () => {
+  const params = createNode('params', 0, 0), blocker = createNode('rule', 400, -40), game = createNode('game', 1200, 0)
+  const doc = { nodes: [params, blocker, game], edges: [{ id: 'e1', from: params.id, to: game.id }] }
+  const size = (n: { x: number; y: number; type: keyof typeof NODE_SPECS }) => ({ x: n.x, y: n.y, w: NODE_SPECS[n.type].width, h: 240 })
+  const { node, nodes } = insertOnEdge(doc, 'e1', size)!
+  assert.equal(nodes.find(n => n.id === game.id)!.x, 1200)
+  assert.ok(node.y >= -40 + 240 + 24)
 })

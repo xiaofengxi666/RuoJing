@@ -16,7 +16,7 @@ export default function RunContextDetails({ context, loads = [], reads = [] }: {
     {context.workspace && <p>工作空间 {context.workspace.project_id} · 配置 v{context.workspace.version} · 已共享：{([
       ['shared_skills', '技能'], ['shared_memory', '个人偏好'], ['shared_knowledge', '知识'], ['shared_mcps', 'MCP'],
     ] as const).filter(([key]) => context.workspace!.policy[key]).map(([, label]) => label).join('、') || '仅本项目资料'}</p>}
-    {!!context.project_memories?.length && <div><h4>本项目记忆 · {context.project_memories.length} 条</h4>{context.project_memories.map(item => <details key={item.id}><summary>修订 {item.revision ?? 1} · {item.text.slice(0, 60)}</summary><p>{item.text}</p><small>来源：{item.run_id} / {item.task_id || item.source}</small></details>)}</div>}
+    {!!context.project_memories?.length && <div><h4>本项目记忆 · {context.project_memories.length} 条</h4>{context.project_memories.map(item => <details key={item.id}><summary>修订 {item.revision ?? 1}{item.stale ? ' · 待核对' : ''}{item.may_recur ? ' · 可能复发' : ''} · {item.text.slice(0, 60)}</summary><p>{item.text}</p><small>来源：{item.run_id} / {item.task_id || item.source}</small></details>)}</div>}
     {context.team && <div><h4>专家团 · {context.team.name} · v{context.team.version}</h4><p>{context.team.description}</p><pre>{context.team.instructions}</pre>{context.team.members.map(member => <details key={member.role}><summary>{member.role}</summary><pre>{member.instructions || '使用默认职责'}</pre></details>)}</div>}
     {!!context.skills.length && <div><h4>Skill 技能</h4>{context.skills.map(skill => <details key={skill.id}><summary>{skill.name} · v{skill.version}</summary><pre>{skill.instructions}</pre></details>)}</div>}
     {!!catalog.length && <div><h4>Skill 目录 · 专家按需加载</h4>{catalog.map(skill => {

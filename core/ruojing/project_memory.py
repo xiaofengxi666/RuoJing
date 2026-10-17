@@ -91,11 +91,37 @@ class ProjectMemory:
             _write_json(self.path(run["project_id"]), items)
             return items
 
+    def version_flags(self, pid, items):
+        """按当前版本继承链即时判断受版本恢复影响的记忆，返回 (待核对, 可能复发) 两组 id。
+
+        设计决定依附于工程内容：产生它的版本被撤回且用户尚未确认时待核对，当前文件很可能不再包含它。
+        历史问题是经验而非现状：记录它或标记解决时的版本被撤回，修复可能随之撤回、问题可能复发，
+        因此不降权，已解决的也重新提示。否定方案与用户修正是判断和意图，不随源码回退。
+        不改写记忆：再恢复回去或用户确认后自动解除。锚定版本不在历史中（未保存或保存失败）的无从判断，不标记。
+        """
+        def anchor(item):
+            if item["kind"] == "decision" and item["state"] == "active":
+                return item.get("version_id")
+            if item["kind"] == "failure" and item["state"] in {"active", "resolved"}:
+                return item.get("resolved_version") if item["state"] == "resolved" else item.get("version_id")
+            return None
+        anchors = {item["id"]: anchor(item) for item in items}
+        if not any(anchors.values()):
+            return set(), set()
+        try:
+            _, chain, known = self.storage.history.lineage(pid)
+        except (OSError, ValueError, KeyError):
+            return set(), set()
+        undone = {i for i, version in anchors.items() if version in known and version not in chain}
+        stale = {item["id"] for item in items if item["id"] in undone and item["kind"] == "decision"
+                 and not chain.intersection(item.get("confirmed_versions", []))}
+        return stale, {item["id"] for item in items if item["id"] in undone and item["kind"] == "failure"}
+
     def toggle(self, pid, identity, enabled):
         return self.update(pid, identity, enabled=enabled)
 
     def update(self, pid, identity, *, enabled=None, state=None, text=None, expected_revision=None,
-               restore_revision=None):
+               restore_revision=None, confirm=False):
         if state is not None and state not in {"active", "resolved", "superseded"}:
             raise ValueError("记忆状态无效")
         with self.storage._lock:
@@ -107,13 +133,17 @@ class ProjectMemory:
                 raise ValueError("修改或回滚记忆需要当前修订号")
             if expected_revision is not None and expected_revision != item["revision"]:
                 raise LibraryConflict("记忆已被修改，请刷新后核对再保存")
-            action = "edit"
+            if confirm and item["kind"] != "decision":
+                raise ValueError("只有设计决定需要确认是否仍然有效")
+            action, resolved_version = "edit", None
+            # 用户确认或亲自改写设计决定，视为在当前工程版本上重新认可；回滚旧修订不算。
+            reassert = item["kind"] == "decision" and (confirm or (text is not None and restore_revision is None))
             if restore_revision is not None:
                 previous = next((h for h in item["history"] if h["revision"] == restore_revision), None)
                 if previous is None:
                     raise ValueError("该修订不在可回滚的最近 50 个版本内")
                 text, enabled, state = previous["text"], previous["enabled"], previous.get("state", "active")
-                merged_into = previous.get("merged_into")
+                merged_into, resolved_version = previous.get("merged_into"), previous.get("resolved_version")
                 action = "restore"
             if text is not None and (not text.strip() or len(text.strip()) > 1200):
                 raise ValueError("记忆内容须为 1–1200 字")
@@ -121,13 +151,33 @@ class ProjectMemory:
                 raise ValueError("仅历史问题可以标记为已解决")
             if state == "superseded" and item["kind"] == "failure":
                 raise ValueError("历史问题请标记为已解决")
+            if state == "resolved" and restore_revision is None:
+                # 记下标记解决时的工程版本：之后恢复到更早的版本，修复可能随之撤回。版本历史不可读时不锚定。
+                try:
+                    resolved_version, _, _ = self.storage.history.lineage(pid)
+                except (OSError, ValueError, KeyError):
+                    resolved_version = None
+            if reassert:
+                try:
+                    head, _, _ = self.storage.history.lineage(pid)
+                except (OSError, ValueError, KeyError) as error:
+                    raise ValueError("版本历史暂不可读，无法确认记忆，请稍后重试") from error
+                confirmed = item.get("confirmed_versions", [])
+                if head and head not in confirmed:
+                    confirmed = [*confirmed, head][-20:]
             before = {k: v for k, v in item.items() if k != "history"}
+            if reassert:
+                item["confirmed_versions"] = confirmed
+                action = "edit" if text is not None else "confirm"
             if text is not None:
                 item["text"] = text.strip()
             if enabled is not None:
                 item["enabled"] = enabled
             if state is not None:
                 item.update(state=state, state_updated_at=now())
+                item.pop("resolved_version", None)
+                if state == "resolved" and resolved_version:
+                    item["resolved_version"] = resolved_version
             if item["state"] == "merged" and restore_revision is not None and merged_into:
                 item["merged_into"] = merged_into
             elif item["state"] != "merged":
@@ -158,7 +208,9 @@ class ProjectMemory:
         with self.storage._lock:
             items = self.list(pid)
             log = self.dream_log(pid)
-            candidates = [i for i in items if i["enabled"] and i["state"] == "active"]
+            # 待核对的记忆可能已不符合当前工程，不参与合并，以免把仍然有效的记录并入其中。
+            stale, _ = self.version_flags(pid, items)
+            candidates = [i for i in items if i["enabled"] and i["state"] == "active" and i["id"] not in stale]
             # 保留优先级：用户明确意图 > 更新的事实 > 更完整的表述。
             candidates.sort(key=lambda i: (_pinned(i), i["created_at"], len(i["text"])), reverse=True)
             survivors, changes, stamp = [], [], now()
@@ -226,12 +278,18 @@ class ProjectMemory:
         return self.dream(pid, trigger="idle")
 
     def retrieve(self, pid, query, *, limit=8, budget=6000):
-        items = [item for item in self.list(pid) if item["enabled"] and item.get("state", "active") == "active"]
+        items = [item for item in self.list(pid) if item["enabled"] and item["state"] in {"active", "resolved"}]
+        stale, recur = self.version_flags(pid, items)
+        # 已解决的问题若修复所在的版本已被撤回，可能复发，按原有优先级重新参与检索。
+        items = [item for item in items if item["state"] == "active" or item["id"] in recur]
         scores = rank(query, [item["text"] for item in items])
-        standing = set(sorted((i for i, item in enumerate(items) if item["kind"] in {"correction", "decision"}),
+        # 待核对的设计决定不作为常驻约束，只在与需求相关时排在有效记忆之后；可能复发的问题不降权。
+        standing = set(sorted((i for i, item in enumerate(items) if item["kind"] in {"correction", "decision"}
+                               and item["id"] not in stale),
                               key=lambda i: (items[i]["created_at"], i), reverse=True)[:3])
         order = sorted((i for i in range(len(items)) if scores[i] > 0 or i in standing),
-                       key=lambda i: (i in standing, scores[i], items[i]["created_at"], i), reverse=True)
+                       key=lambda i: (i in standing, items[i]["id"] not in stale, scores[i], items[i]["created_at"], i),
+                       reverse=True)
         result, seen = [], set()
         for index in order:
             item = items[index]
@@ -240,6 +298,10 @@ class ProjectMemory:
                 continue
             seen.add(key)
             result.append({k: copy.deepcopy(v) for k, v in item.items() if k != "history"})
+            if item["id"] in stale:
+                result[-1]["stale"] = True
+            if item["id"] in recur:
+                result[-1]["may_recur"] = True
             budget -= len(item["text"])
             if len(result) >= limit:
                 break
@@ -255,4 +317,9 @@ def memory_prompt(items):
             "\n".join(f"- [{LABELS[item['kind']]}] {item['text']}\n"
                        f"  来源：{item['run_id']} / {item.get('task_id') or item['source']}；"
                        f"运行结果：{item['run_status']}；版本：{item.get('version_id') or '未保存'}"
+                       + ("\n  待核对：工程已恢复到更早版本，此条产生于被撤回的改动，当前文件很可能不再包含它，"
+                          "不要据此还原被撤回的内容。" if item.get("stale") else "")
+                       + (f"\n  可能复发：工程已恢复到更早版本，{'标记已解决' if item.get('state') == 'resolved' else '记录此问题'}"
+                          "时所在的版本已被撤回，当时的修复可能随之撤回；动手前先检查当前文件是否仍有此问题，不要假定已经解决。"
+                          if item.get("may_recur") else "")
                        for item in items))

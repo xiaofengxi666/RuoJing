@@ -45,7 +45,7 @@ def test_usage_summary_splits_runs_tasks_models_and_ledger(services):
     assert row['calls'] == len(calls) and row['prompt_tokens'] == sum(c['prompt_tokens'] for c in calls)
     assert {t['label'] for t in row['tasks']} <= {t['title'] for t in run['tasks']} | {'制作人规划', '交付总结'}
     assert summary['models']['qwen-max'] == dict(calls=2, failed=1, prompt_tokens=100, completion_tokens=40,
-                                                 unknown_calls=1, elapsed_ms=910)
+                                                 cached_tokens=0, unknown_calls=1, elapsed_ms=910)
     assert summary['totals']['calls'] == row['calls'] + 2
     assert summary['extra'][0]['status'] == 'failed' and summary['run_count'] == 1
 

@@ -196,3 +196,34 @@ def test_history_api_checks_busy_revision_auth_and_project_scope(tmp_path, monke
         assert client.post(target, json=dict(expected_revision=version["revision"])).status_code == 409
         assert client.post(target, json=dict(expected_revision=current)).status_code == 200
         assert store.read_game_file(pid, "index.html") == "old"
+
+
+def test_run_events_split_jsonl_and_stat_hash_cache(project):
+    store, pid = project
+    run = dict(
+        id="run_split_test",
+        project_id=pid,
+        status="running",
+        created_at="2026-10-17T00:00:00Z",
+        events=[dict(seq=1, type="run.status", data={"status": "running"})],
+    )
+    store.save_run(run)
+    run_json_path = store.project_dir(pid) / "runs" / "run_split_test.json"
+    events_log_path = store.project_dir(pid) / "runs" / "run_split_test.events.jsonl"
+    raw_run = json.loads(run_json_path.read_text("utf-8"))
+    assert "events" not in raw_run
+    assert events_log_path.is_file()
+
+    # Append a second event incrementally
+    run["events"].append(dict(seq=2, type="run.status", data={"status": "completed"}))
+    store.save_run(run)
+    loaded = store.find_run("run_split_test")
+    assert [e["seq"] for e in loaded["events"]] == [1, 2]
+
+    # Verify (mtime_ns, size) stat hash cache is populated and invalidated on modification
+    d1, s1 = store.game_file_digest(pid, "index.html")
+    assert len(store._stat_hash_cache) >= 1
+    store.write_game_file(pid, "index.html", "modified content\n")
+    d2, s2 = store.game_file_digest(pid, "index.html")
+    assert d1 != d2 and s1 != s2
+

@@ -1,21 +1,24 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, DragEvent as ReactDragEvent, KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from 'react'
 import {
-  AlertCircle, Check, CircleHelp, Download, FolderOpen, Hand, Link2, LoaderCircle, Maximize, Minus, MonitorPlay, MousePointer2, Plus, Redo2,
-  RefreshCw, Send, Sparkles, Trash2, Undo2, Wand2, Workflow, X,
+  AlertCircle, Check, ChevronsDownUp, ChevronsUpDown, CircleHelp, ClipboardPaste, Copy, CopyPlus, Download, FolderOpen, GitBranchPlus, Hand,
+  Link2, LoaderCircle, Map as MapIcon, Maximize, Minus, MonitorPlay, MousePointer2, Network, Plus, Redo2, RefreshCw, Scan, Send, Sparkles,
+  SquareDashedMousePointer, StickyNote, Trash2, Undo2, Wand2, Workflow, X,
 } from 'lucide-react'
 import { api, errMsg } from '../api'
 import {
-  BUTTON_STEP, NODE_SPECS, SIDE_DEFAULT, SIDE_WIDE, WHEEL_STEP, applyProposal, clampSide, connectionError, createNode, diffData, directChanges,
-  edgePath, emptyDoc, estimateHeight, fitBounds, gridStep, hasItems, inputAnchor, intersects, layoutDrafts, markAllSynced, markSynced, newId,
-  nodeSummary, normalizeRect, outputAnchor, pendingChanges, pendingCount, rememberRemoved, screenToWorld, starterGraph, syncPrompt,
-  unionRects, zoomAt,
+  BUTTON_STEP, NODE_SPECS, SIDE_DEFAULT, SIDE_WIDE, SNAP_PX, WHEEL_STEP, alignRects, applyProposal, clampSide, connectionError, createNode,
+  diffData, directChanges, edgePath, emptyDoc, estimateHeight, fitBounds, gridStep, hasItems, inputAnchor, insertOnEdge, intersects,
+  layoutDrafts, markAllSynced, markSynced, newId, nodeSummary, normalizeRect, organize, outputAnchor, pendingChanges, pendingCount,
+  rememberRemoved, screenToWorld, snapMove, starterGraph, syncPrompt, unionRects, zoomAt,
 } from '../canvas'
-import type { Diff, Pending, Rect } from '../canvas'
+import type { AlignMode, Diff, Guide, Pending, Rect } from '../canvas'
 import { RUN_STATUS_LABEL } from '../feed'
 import type { CanvasDoc, CanvasEdge, CanvasNode, CanvasNodeData, CanvasNodeType, CanvasProposal, CanvasViewport, Project, RunMode } from '../types'
 import { engineShort, engineerFor, useToast, type Tab } from '../ui'
 import Modal from './Modal'
+import { AlignGrid, FloatingMenu, MenuItems, Minimap, ZoomMenu } from './CanvasMenus'
+import type { MenuEntry } from './CanvasMenus'
 import { NODE_GROUPS, NODE_ICONS, NodeCard } from './CanvasNodes'
 import { PreviewFullView, PreviewPane, useGameWatch } from './CanvasPreview'
 import type { PreviewContext } from './CanvasPreview'
@@ -23,6 +26,7 @@ import './canvas.css'
 
 const PROJECT_KEY = 'ruojing.canvasProject'
 const SIDE_KEY = 'ruojing.canvasSideWidth'
+const MINIMAP_KEY = 'ruojing.canvasMinimap'
 const MIME = 'application/x-ruojing-node'
 
 type Props = {
@@ -92,10 +96,12 @@ export default function CanvasPage({ projects, loaded, initialPid, onOpenProject
 type Doc = Pick<CanvasDoc, 'nodes' | 'edges' | 'removed'>
 type Drag =
   | { kind: 'pan'; x: number; y: number; start: CanvasViewport }
-  | { kind: 'nodes'; x: number; y: number; origin: Record<string, { x: number; y: number }>; before: Doc; moved: boolean }
+  | { kind: 'nodes'; x: number; y: number; origin: Record<string, { x: number; y: number }>; box: Rect; others: Rect[]; before: Doc; moved: boolean }
   | { kind: 'connect'; from: string }
   | { kind: 'marquee'; x: number; y: number; additive: Set<string> }
 type Menu = { sx: number; sy: number; wx: number; wy: number; from?: string }
+/** 右键菜单：空白处、节点（作用于当前选区）或连线。 */
+type ContextMenu = { sx: number; sy: number; wx: number; wy: number; kind: 'pane' | 'node' | 'edge'; id?: string }
 type SaveState = 'saved' | 'pending' | 'saving' | 'error' | 'conflict'
 
 const editable = (target: EventTarget | null) => target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))
@@ -117,6 +123,11 @@ function CanvasEditor({ project, initial, revision, onReload, onOpenProject }: E
   const [selectedEdge, setSelectedEdge] = useState<string | null>(null)
   const [tool, setTool] = useState<'select' | 'pan'>('pan')
   const [menu, setMenu] = useState<Menu | null>(null)
+  const [ctx, setCtx] = useState<ContextMenu | null>(null)
+  const [zoomOpen, setZoomOpen] = useState(false)
+  const [minimap, setMinimap] = useState(() => localStorage.getItem(MINIMAP_KEY) !== 'off')
+  const [guides, setGuides] = useState<Guide[]>([])
+  const [stageSize, setStageSize] = useState({ w: 0, h: 0 })
   const [pendingLink, setPendingLink] = useState<{ from: string; x: number; y: number } | null>(null)
   const [marquee, setMarquee] = useState<Rect | null>(null)
   const [sizes, setSizes] = useState<Record<string, number>>({})
@@ -254,6 +265,50 @@ function CanvasEditor({ project, initial, revision, onReload, onOpenProject }: E
     const r = stageRect()
     setViewport(v => zoomAt(v, v.zoom * factor, r.width / 2, r.height / 2))
   }
+  function zoomTo(zoom: number) {
+    const r = stageRect()
+    setViewport(v => zoomAt(v, zoom, r.width / 2, r.height / 2))
+  }
+
+  // --- 整理与对齐 -----------------------------------------------------------------------------------
+  function moveTo(pos: Record<string, { x: number; y: number }>, key?: string) {
+    mutate(d => {
+      let changed = false
+      const nodes = d.nodes.map(n => {
+        const p = pos[n.id]
+        if (!p || (p.x === n.x && p.y === n.y)) return n
+        changed = true
+        return { ...n, x: p.x, y: p.y }
+      })
+      return changed ? { ...d, nodes } : d
+    }, key)
+  }
+  function organizeAll() {
+    const d = docRef.current
+    if (d.nodes.length < 2) return
+    moveTo(organize(d.nodes, d.edges, rectOf))
+    requestAnimationFrame(() => fit())
+  }
+  function align(mode: AlignMode) {
+    const ids = selRef.current
+    moveTo(alignRects(docRef.current.nodes.filter(n => ids.has(n.id)).map(n => ({ id: n.id, rect: rectOf(n) })), mode))
+  }
+  /** 方向键微移；连续按键合并为一步撤销。 */
+  function nudge(dx: number, dy: number) {
+    const ids = selRef.current
+    moveTo(Object.fromEntries(docRef.current.nodes.filter(n => ids.has(n.id)).map(n => [n.id, { x: n.x + dx, y: n.y + dy }])), 'nudge')
+  }
+  function collapseSelection(collapsed: boolean) {
+    const ids = selRef.current
+    mutate(d => ({ ...d, nodes: d.nodes.map(n => ids.has(n.id) ? { ...n, collapsed } : n) }))
+  }
+  function insertRule(edgeId: string) {
+    // 下游被右移的节点高度不变，按原 id 量取即可。
+    const result = insertOnEdge(docRef.current, edgeId, rectOf)
+    if (!result) return
+    mutate(d => ({ ...d, nodes: result.nodes, edges: result.edges }))
+    setSelection(new Set([result.node.id])); setSelectedEdge(null)
+  }
   function addNode(type: CanvasNodeType, wx: number, wy: number, from?: string) {
     const node = createNode(type, wx - NODE_SPECS[type].width / 2, wy - 20)
     mutate(d => {
@@ -324,7 +379,9 @@ function CanvasEditor({ project, initial, revision, onReload, onOpenProject }: E
       if (!head || !ids.has(id) || (target.closest('button, input'))) return
       e.preventDefault()
       const d = docRef.current
-      start({ kind: 'nodes', x: e.clientX, y: e.clientY, origin: Object.fromEntries(d.nodes.filter(n => ids.has(n.id)).map(n => [n.id, { x: n.x, y: n.y }])), before: d, moved: false })
+      const moving = d.nodes.filter(n => ids.has(n.id))
+      start({ kind: 'nodes', x: e.clientX, y: e.clientY, origin: Object.fromEntries(moving.map(n => [n.id, { x: n.x, y: n.y }])),
+        box: unionRects(moving.map(rectOf))!, others: d.nodes.filter(n => !ids.has(n.id)).map(rectOf), before: d, moved: false })
       return
     }
     e.preventDefault()
@@ -343,7 +400,14 @@ function CanvasEditor({ project, initial, revision, onReload, onOpenProject }: E
       if (!d.moved && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 3) return
       d.moved = true
       const zoom = viewRef.current.zoom
-      const dx = (e.clientX - d.x) / zoom, dy = (e.clientY - d.y) / zoom
+      let dx = (e.clientX - d.x) / zoom, dy = (e.clientY - d.y) / zoom
+      // 靠近其他节点的边缘或中线时吸附并显示辅助线；按住 Alt 临时关闭。
+      if (e.altKey) setGuides([])
+      else {
+        const snap = snapMove({ ...d.box, x: d.box.x + dx, y: d.box.y + dy }, d.others, SNAP_PX / zoom)
+        dx += snap.dx; dy += snap.dy
+        setGuides(snap.guides)
+      }
       setDoc({ ...docRef.current, nodes: docRef.current.nodes.map(n => d.origin[n.id] ? { ...n, x: Math.round(d.origin[n.id].x + dx), y: Math.round(d.origin[n.id].y + dy) } : n) })
     } else if (d.kind === 'connect') setPendingLink(old => old && { ...old, ...screenToWorld(viewRef.current, p.x, p.y) })
     else if (d.kind === 'marquee') {
@@ -359,7 +423,7 @@ function CanvasEditor({ project, initial, revision, onReload, onOpenProject }: E
     const d = drag.current
     drag.current = null
     if (!d || !stage.current) return
-    if (d.kind === 'nodes' && d.moved) remember(d.before)
+    if (d.kind === 'nodes') { setGuides([]); if (d.moved) remember(d.before) }
     if (d.kind === 'marquee') setMarquee(null)
     if (d.kind !== 'connect') return
     setPendingLink(null)
@@ -370,8 +434,26 @@ function CanvasEditor({ project, initial, revision, onReload, onOpenProject }: E
     const target = hit ? docRef.current.nodes.find(n => n.id === hit.dataset.node)
       : [...docRef.current.nodes].reverse().find(n => intersects({ x: world.x - 16, y: world.y - 16, w: 32, h: 32 }, rectOf(n)))
     if (target) { if (target.id !== d.from) link(d.from, target.id); return }
-    const r = stageRect()
-    setMenu({ sx: Math.min(p.x, r.width - 250), sy: Math.min(p.y, r.height - 260), wx: world.x, wy: world.y, from: d.from })
+    setMenu({ sx: p.x, sy: p.y, wx: world.x, wy: world.y, from: d.from })
+  }
+  function onContextMenu(e: ReactMouseEvent) {
+    const target = e.target as HTMLElement
+    if (target.closest('input, textarea')) return
+    e.preventDefault()
+    if (target.closest('.cv-ui')) return
+    const p = local(e)
+    const w = screenToWorld(viewRef.current, p.x, p.y)
+    const card = target.closest<HTMLElement>('[data-node]'), edge = target.closest<SVGElement>('[data-edge]')
+    setMenu(null); setZoomOpen(false)
+    if (edge) {
+      setSelectedEdge(edge.dataset.edge!); setSelection(new Set())
+      setCtx({ sx: p.x, sy: p.y, wx: w.x, wy: w.y, kind: 'edge', id: edge.dataset.edge })
+    } else if (card) {
+      // 右键不在选区内的节点时改为只选它；在选区内则作用于整个选区。
+      if (!selRef.current.has(card.dataset.node!)) setSelection(new Set([card.dataset.node!]))
+      setSelectedEdge(null)
+      setCtx({ sx: p.x, sy: p.y, wx: w.x, wy: w.y, kind: 'node', id: card.dataset.node })
+    } else setCtx({ sx: p.x, sy: p.y, wx: w.x, wy: w.y, kind: 'pane' })
   }
   useEffect(() => () => {
     window.removeEventListener('pointermove', onPointerMove)
@@ -389,9 +471,26 @@ function CanvasEditor({ project, initial, revision, onReload, onOpenProject }: E
       const factor = e.ctrlKey ? Math.exp(-e.deltaY * 0.01) : e.deltaY > 0 ? 1 / WHEEL_STEP : WHEEL_STEP
       setViewport(v => zoomAt(v, v.zoom * factor, p.x, p.y))
     }
+    // 焦点移到视野外节点里的输入框时，浏览器会滚动这个 overflow:hidden 的容器，
+    // 让工具栏与点阵错位；改为等量平移画布，容器始终保持在原点。
+    const scroll = () => {
+      const dx = el.scrollLeft, dy = el.scrollTop
+      if (!dx && !dy) return
+      el.scrollLeft = 0; el.scrollTop = 0
+      setViewport(v => ({ ...v, x: v.x - dx, y: v.y - dy }))
+    }
     el.addEventListener('wheel', wheel, { passive: false })
-    return () => el.removeEventListener('wheel', wheel)
+    el.addEventListener('scroll', scroll)
+    return () => { el.removeEventListener('wheel', wheel); el.removeEventListener('scroll', scroll) }
   }, [])
+  // 画布尺寸：菜单收边与小地图的视野框都要用。
+  useEffect(() => {
+    const el = stage.current!
+    const observer = new ResizeObserver(() => setStageSize({ w: el.clientWidth, h: el.clientHeight }))
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [])
+  useEffect(() => { localStorage.setItem(MINIMAP_KEY, minimap ? 'on' : 'off') }, [minimap])
 
   // --- 键盘 ---------------------------------------------------------------------------------------
   useEffect(() => {
@@ -412,9 +511,23 @@ function CanvasEditor({ project, initial, revision, onReload, onOpenProject }: E
       if (mod && k === 'c') { clipboard.current = copySelection(); return }
       if (mod && k === 'v' && clipboard.current) { e.preventDefault(); paste(clipboard.current, screenToWorld(viewRef.current, pointer.current.x, pointer.current.y)); return }
       if (mod && k === 'd') { e.preventDefault(); paste(copySelection()); return }
+      if (mod && k === 'o') { e.preventDefault(); organizeAll(); return }
+      if (mod && e.code === 'Digit1') { e.preventDefault(); fit(); return }
+      if (mod && (k === '=' || k === '+')) { e.preventDefault(); zoomBy(BUTTON_STEP); return }
+      if (mod && k === '-') { e.preventDefault(); zoomBy(1 / BUTTON_STEP); return }
       if (mod) return
+      if (e.shiftKey && e.code === 'Digit1') { zoomTo(1); return }
+      if (e.shiftKey && e.code === 'Digit5') { zoomTo(0.5); return }
+      // 方向键微移选中节点（Shift 加大步长）；焦点在侧栏等画布外的控件时不接管。
+      const arrow = ({ arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1] } as Record<string, number[]>)[k]
+      if (arrow && selRef.current.size && (e.target === document.body || (e.target instanceof Element && e.target.closest('.cv-stage')))) {
+        e.preventDefault()
+        const step = e.shiftKey ? 20 : 4
+        nudge(arrow[0] * step, arrow[1] * step)
+        return
+      }
       if (k === 'delete' || k === 'backspace') { e.preventDefault(); removeSelection() }
-      else if (k === 'escape') { setSelection(new Set()); setSelectedEdge(null); setMenu(null) }
+      else if (k === 'escape') { setSelection(new Set()); setSelectedEdge(null); setMenu(null); setCtx(null); setZoomOpen(false) }
       else if (k === 'f') fit(selRef.current)
       else if (k === 'v') setTool('select')
       else if (k === 'h') setTool('pan')
@@ -678,9 +791,34 @@ function CanvasEditor({ project, initial, revision, onReload, onOpenProject }: E
     if ((e.target as HTMLElement).closest('[data-node], .cv-ui, [data-edge]')) return
     const p = local(e)
     const w = screenToWorld(viewRef.current, p.x, p.y)
-    const r = stageRect()
-    setMenu({ sx: Math.min(Math.max(12, p.x - 20), r.width - 250), sy: Math.min(Math.max(12, p.y - 16), r.height - 330), wx: w.x, wy: w.y })
+    setMenu({ sx: p.x - 20, sy: p.y - 16, wx: w.x, wy: w.y })
   }
+
+  // --- 右键菜单 -------------------------------------------------------------------------------------
+  const closeCtx = () => setCtx(null)
+  const ctxItems: MenuEntry[] = !ctx ? [] : ctx.kind === 'edge' ? [
+    { label: '在中间插入规则', icon: GitBranchPlus, run: () => insertRule(ctx.id!) },
+    'sep',
+    { label: '删除连线', icon: Trash2, keys: 'Delete', danger: true, run: () => { mutate(d => ({ ...d, edges: d.edges.filter(e => e.id !== ctx.id) })); setSelectedEdge(null) } },
+  ] : ctx.kind === 'node' ? [
+    { label: '复制', icon: Copy, keys: 'Ctrl C', run: () => { clipboard.current = copySelection() } },
+    { label: '创建副本', icon: CopyPlus, keys: 'Ctrl D', run: () => paste(copySelection()) },
+    selectedNodes.some(n => !n.collapsed)
+      ? { label: '折叠', icon: ChevronsDownUp, run: () => collapseSelection(true) }
+      : { label: '展开', icon: ChevronsUpDown, run: () => collapseSelection(false) },
+    { label: '让 AI 修改', icon: Sparkles, disabled: !selectedNodes.some(n => n.type !== 'note'), run: () => setPanel('ai') },
+    { label: '聚焦所选', icon: Scan, keys: 'F', run: () => fit(selRef.current) },
+    'sep',
+    { label: selectedNodes.length > 1 ? `删除 ${selectedNodes.length} 个节点` : '删除', icon: Trash2, keys: 'Delete', danger: true, run: () => removeNodes(selRef.current) },
+  ] : [
+    { label: '添加节点…', icon: Plus, run: () => setMenu({ sx: ctx.sx, sy: ctx.sy, wx: ctx.wx, wy: ctx.wy }) },
+    { label: '在这里添加便签', icon: StickyNote, run: () => addNode('note', ctx.wx + NODE_SPECS.note.width / 2, ctx.wy + 20) },
+    { label: '粘贴到这里', icon: ClipboardPaste, keys: 'Ctrl V', disabled: !clipboard.current?.nodes.length, run: () => paste(clipboard.current!, { x: ctx.wx, y: ctx.wy }) },
+    'sep',
+    { label: '全选', icon: SquareDashedMousePointer, keys: 'Ctrl A', disabled: !doc.nodes.length, run: () => setSelection(new Set(docRef.current.nodes.map(n => n.id))) },
+    { label: '整理布局', icon: Network, keys: 'Ctrl O', disabled: doc.nodes.length < 2, run: organizeAll },
+    { label: '适配视图', icon: Maximize, keys: 'Ctrl 1', disabled: !doc.nodes.length, run: () => fit() },
+  ]
 
   return (
     <div className={'cv-editor' + (resizing ? ' resizing' : '')} style={{ '--cv-side-w': `${sideW}px` } as CSSProperties}>
@@ -703,7 +841,7 @@ function CanvasEditor({ project, initial, revision, onReload, onOpenProject }: E
 
       <div ref={stage} className={`cv-stage tool-${spaceDown ? 'pan' : tool}`} onPointerDown={onPointerDown} onDoubleClick={onDoubleClick}
         onDragOver={e => { if (e.dataTransfer.types.includes(MIME)) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy' } }} onDrop={onDrop}
-        onContextMenu={e => { if (!(e.target as HTMLElement).closest('input, textarea')) e.preventDefault() }}>
+        onContextMenu={onContextMenu}>
         <div className="cv-grid" style={{ backgroundSize: `${minor}px ${minor}px, ${major}px ${major}px`, backgroundPosition: `${viewport.x}px ${viewport.y}px, ${viewport.x}px ${viewport.y}px` }} />
         <div className="cv-world" style={{ transform: `translate(${viewport.x}px, ${viewport.y}px) scale(${viewport.zoom})` }}>
           <svg className="cv-edges" width="1" height="1">
@@ -727,10 +865,31 @@ function CanvasEditor({ project, initial, revision, onReload, onOpenProject }: E
               toggle={() => mutate(d => ({ ...d, nodes: d.nodes.map(n => n.id === node.id ? { ...n, collapsed: !n.collapsed } : n) }))}
               measure={measure(node.id)} />
           ))}
+          {(() => {
+            // 选中连线时在中点给出「插入规则」按钮；对称控制点的贝塞尔中点正好是两端中点。
+            const edge = selectedEdge ? doc.edges.find(e => e.id === selectedEdge) : null
+            const a = edge && byId.get(edge.from), b = edge && byId.get(edge.to)
+            if (!edge || !a || !b) return null
+            const s = outputAnchor(a), t = inputAnchor(b)
+            return <button type="button" className="cv-edge-insert cv-ui" style={{ left: (s.x + t.x) / 2, top: (s.y + t.y) / 2 }} title="在中间插入规则"
+              aria-label="在连线中间插入规则" onClick={() => insertRule(edge.id)}><Plus size={13} /></button>
+          })()}
+          {guides.length > 0 && (
+            <svg className="cv-edges cv-guides" width="1" height="1" aria-hidden="true">
+              {guides.map((g, i) => <line key={i} x1={g.vertical ? g.at : g.from} x2={g.vertical ? g.at : g.to} y1={g.vertical ? g.from : g.at} y2={g.vertical ? g.to : g.at} />)}
+            </svg>
+          )}
         </div>
         {marquee && <div className="cv-marquee" style={{ left: marquee.x, top: marquee.y, width: marquee.w, height: marquee.h }} />}
+        {ctx && (
+          <FloatingMenu x={ctx.sx} y={ctx.sy} bounds={stageSize} onClose={closeCtx}
+            label={ctx.kind === 'edge' ? '连线操作' : ctx.kind === 'node' ? '节点操作' : '画布操作'}>
+            {ctx.kind === 'node' && selection.size > 1 && <AlignGrid count={selection.size} onAlign={mode => { closeCtx(); align(mode) }} />}
+            <MenuItems items={ctxItems} close={closeCtx} />
+          </FloatingMenu>
+        )}
         {menu && (
-          <div className="cv-add-menu cv-ui" style={{ left: menu.sx, top: menu.sy }} role="menu">
+          <FloatingMenu x={menu.sx} y={menu.sy} bounds={stageSize} className="cv-add-menu" label={menu.from ? '连接到新节点' : '添加节点'} onClose={() => setMenu(null)}>
             <div className="cv-add-head"><span>{menu.from ? '连接到新节点' : '添加节点'}</span><button aria-label="关闭" onClick={() => setMenu(null)}><X size={14} /></button></div>
             {NODE_GROUPS.map(group => {
               const types = group.types.filter(t => !menuTypes || menuTypes.includes(t))
@@ -742,7 +901,7 @@ function CanvasEditor({ project, initial, revision, onReload, onOpenProject }: E
                 })}
               </div> : null
             })}
-          </div>
+          </FloatingMenu>
         )}
         {!doc.nodes.length && (
           <div className="cv-empty">
@@ -760,10 +919,16 @@ function CanvasEditor({ project, initial, revision, onReload, onOpenProject }: E
             <button aria-pressed={tool === 'select'} className={tool === 'select' ? 'active' : ''} title="框选工具 (V)" onClick={() => setTool('select')}><MousePointer2 size={15} /></button>
             <button aria-pressed={tool === 'pan'} className={tool === 'pan' ? 'active' : ''} title="平移工具 (H)，按住 Shift 框选" onClick={() => setTool('pan')}><Hand size={15} /></button>
           </div>
-          <button title="缩小" aria-label="缩小" onClick={() => zoomBy(1 / BUTTON_STEP)}><Minus size={15} /></button>
-          <button className="cv-zoom" title="恢复 100%" onClick={() => setViewport(v => { const r = stageRect(); return zoomAt(v, 1, r.width / 2, r.height / 2) })}>{Math.round(viewport.zoom * 100)}%</button>
-          <button title="放大" aria-label="放大" onClick={() => zoomBy(BUTTON_STEP)}><Plus size={15} /></button>
-          <button title="适配视图 (F)" aria-label="适配视图" onClick={() => fit(selection)}><Maximize size={15} /></button><i />
+          <button title="缩小 (Ctrl -)" aria-label="缩小" onClick={() => zoomBy(1 / BUTTON_STEP)}><Minus size={15} /></button>
+          <span className="cv-zoom-wrap">
+            <button className="cv-zoom" title="缩放选项" aria-haspopup="menu" aria-expanded={zoomOpen} onClick={() => setZoomOpen(o => !o)}>{Math.round(viewport.zoom * 100)}%</button>
+            {zoomOpen && <ZoomMenu zoom={viewport.zoom} onClose={() => setZoomOpen(false)} onStep={dir => zoomBy(dir > 0 ? BUTTON_STEP : 1 / BUTTON_STEP)}
+              onZoom={z => { zoomTo(z); setZoomOpen(false) }} onFit={() => { fit(); setZoomOpen(false) }} />}
+          </span>
+          <button title="放大 (Ctrl +)" aria-label="放大" onClick={() => zoomBy(BUTTON_STEP)}><Plus size={15} /></button>
+          <button title="适配视图 (F)" aria-label="适配视图" onClick={() => fit(selection)}><Maximize size={15} /></button>
+          <button title="整理布局 (Ctrl+O)" aria-label="整理布局" disabled={doc.nodes.length < 2} onClick={organizeAll}><Network size={15} /></button>
+          <button title={minimap ? '隐藏小地图' : '显示小地图'} aria-label="小地图" aria-pressed={minimap} className={minimap ? 'on' : ''} onClick={() => setMinimap(!minimap)}><MapIcon size={15} /></button><i />
           <button title="撤销 (Ctrl+Z)" aria-label="撤销" disabled={!canUndo} onClick={undo}><Undo2 size={15} /></button>
           <button title="重做 (Ctrl+Shift+Z)" aria-label="重做" disabled={!canRedo} onClick={redo}><Redo2 size={15} /></button>
           <button title="删除所选 (Delete)" aria-label="删除所选" disabled={!selection.size && !selectedEdge} onClick={removeSelection}><Trash2 size={15} /></button><i />
@@ -773,11 +938,15 @@ function CanvasEditor({ project, initial, revision, onReload, onOpenProject }: E
         {help && (
           <div className="cv-help cv-ui">
             <strong>画布操作</strong>
-            <p><kbd>双击</kbd> 空白处添加节点 · 从右侧圆点拖出连线，松开在空白处可直接新建</p>
-            <p><kbd>滚轮</kbd> 缩放 · <kbd>空格</kbd>/中键拖动 平移 · <kbd>Shift</kbd>+拖动 框选</p>
-            <p><kbd>Ctrl Z</kbd> 撤销 · <kbd>Ctrl C/V/D</kbd> 复制/粘贴/再制 · <kbd>Delete</kbd> 删除 · <kbd>F</kbd> 适配</p>
+            <p><kbd>双击</kbd> 空白处添加节点 · 从右侧圆点拖出连线，松开在空白处可直接新建 · <kbd>右键</kbd> 节点、连线或空白处查看更多操作</p>
+            <p><kbd>滚轮</kbd> 缩放 · <kbd>空格</kbd>/中键拖动 平移 · <kbd>Shift</kbd>+拖动 框选 · <kbd>Shift 1</kbd>/<kbd>Shift 5</kbd> 缩放到 100%/50%</p>
+            <p><kbd>Ctrl Z</kbd> 撤销 · <kbd>Ctrl C/V/D</kbd> 复制/粘贴/再制 · <kbd>Delete</kbd> 删除 · <kbd>F</kbd> 聚焦所选 · <kbd>Ctrl 1</kbd> 适配全部</p>
+            <p>拖动节点会吸附对齐（按住 <kbd>Alt</kbd> 关闭）· <kbd>方向键</kbd> 微移 · <kbd>Ctrl O</kbd> 整理布局 · 多选后右键可对齐与等距分布</p>
             <p>数值旁的 <Link2 size={11} /> 链接图标表示可直接写回源码；其他改动在同步时交给专家。</p>
           </div>
+        )}
+        {minimap && doc.nodes.length > 0 && stageSize.w >= 520 && stageSize.h >= 360 && (
+          <Minimap nodes={doc.nodes} rectOf={rectOf} selection={selection} viewport={viewport} stage={stageSize} onViewport={setViewport} />
         )}
         {save === 'conflict' && (
           <div className="cv-conflict cv-ui" role="alert"><AlertCircle size={14} />画布已在其他窗口修改，当前修改不会再保存。

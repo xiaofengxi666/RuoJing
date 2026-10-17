@@ -185,7 +185,8 @@ Web 专家团自动包含「游戏体验官」，已有自定义 Web 团队在�
 ### 6. 专家广场、技能广场与扩展
 
 - **专家菜单**：专家广场展示内置角色与团队模板；复制模板或创建专家团，配置成员、协作说明、各成员的补充指令和绑定 Skill。制作人、对应引擎工程师和 QA 为必选成员。保存后可从「我的专家团」点击使用，也可在首页和项目的需求输入框中选择；团队须匹配项目引擎。每次任务保存独立团队快照，后续编辑不影响已启动的任务。
-- **技能菜单**：技能广场浏览内置精选与插件技能；查看指令后可复制定制。「我的 Skill」和「创建 Skill」复用现有编辑、导入导出及范围筛选。首页同时提供专家、技能和扩展的快捷入口。
+- **技能菜单**：技能广场浏览若境内置、游戏开发精选与插件技能，可按来源与分类（通用技术、玩法类型、Godot、Unity、Unreal、网页 three.js、制作流程）筛选；查看指令后可复制定制。「我的 Skill」和「创建 Skill」复用现有编辑、导入导出及范围筛选。首页同时提供专家、技能和扩展的快捷入口。
+- **游戏开发精选**：内置 [awesome-gamedev-agent-skills](https://github.com/gamedev-skills/awesome-gamedev-agent-skills)（Apache-2.0）中的 52 个技能，配有中文名称与简介，并按若境的专家和引擎设定适用范围。正文保留英文原文，加载时附加若境使用约定：引擎规范优先，不运行命令行，相关技能与资料通过 `use_skill` 读取。与若境引擎规范冲突的技能不收录，例如 Unreal 蓝图/Niagara、Unity Input System、Phaser/PixiJS、Godot C#、itch/Steam 上传以及若境不支持的引擎；清单与原因见 `core/ruojing/skillpacks/awesome_gamedev/pack.json`。精选技能默认不启用，可在广场中单个或按当前筛选整组启用，启用后固定按需加载。更新上游时运行 `python scripts/import_skillpack.py <上游仓库目录>`。
 - **扩展 → 插件**：支持若境 JSON 技能包，下载示例后填写 `name`、`description`、`version` 和 `skills` 列表再导入。安装前可预览；支持启停与卸载。插件技能加入技能广场，复制出的自定义 Skill 独立保留。当前插件格式用于打包技能，不执行任意插件代码。
 - **扩展 → MCP 服务**：支持 Streamable HTTP 地址和 stdio 可执行程序；可配置参数、环境变量、鉴权请求头及允许使用的专家。保存不会连接；「测试连接」执行 MCP 初始化与工具发现，stdio 测试会启动填写的程序。启用后专家获得 `mcp_list_tools` / `mcp_call_tool`，每次调用重新校验服务启用状态和专家范围。HTTP 不跟随重定向，单次连接/调用超时 60 秒；不支持旧式 HTTP+SSE 端点。stdio 使用可执行程序（如 `node.exe` / `python.exe`）与逐行参数，不解析 shell 命令。
 
@@ -307,9 +308,12 @@ npm test          # 桌面壳的来源策略单元测试（cargo test）
 
 ## 许可
 
-- **若境**：Apache-2.0
-- **ModelSpec 与 Blender Worker**：改编自若灵 RuoLing（Apache-2.0），保留原作者署名
-- **Godot 引擎 API 文档**：MIT License（用于 `lookup_api` 工具）
+若境采用 [Apache-2.0](LICENSE) 许可。包含的第三方作品与设计参考见 [NOTICE](NOTICE)。
+
+- **ModelSpec 与 Blender Worker**：改编自妹妹产品若灵 RuoLing（Apache-2.0，与若境同属一个团队的姊妹产品），文件开头保留出处与改动说明
+- **游戏开发精选技能包**：收录 awesome-gamedev-agent-skills（Apache-2.0），原文未修改，随附上游 LICENSE 与 NOTICE
+- **Godot 引擎 API 文档**：MIT License。`lookup_api` 在运行时读取本机 Godot 源码中的文档，若境不随附该文档
+- **第三方依赖**：`npm run dist` 时由 `desktop/scripts/third-party-notices.mjs` 收集前端、内置 Python 和 Rust 依赖的许可证文本，与 LICENSE、NOTICE 一起放入安装目录的 `legal/`。生成的网页游戏会复制 three.js，并附带其许可证 `vendor/three/LICENSE`
 
 ## 致谢
 
@@ -317,3 +321,8 @@ npm test          # 桌面壳的来源策略单元测试（cargo test）
 - Godot、Cocos、Unity、Unreal：游戏引擎
 - Blender：参数化建模后端
 - 通义万相、Tripo、Meshy：生成式资产后端
+- [awesome-gamedev-agent-skills](https://github.com/gamedev-skills/awesome-gamedev-agent-skills)：技能广场中的游戏开发精选技能
+- 若灵 RuoLing（若境的妹妹产品）：参数化建模契约与 Blender Worker
+- Codex、DeepSeek Harness、jiuwenswarm：专家运行时的工具并发、文件修改匹配与代码搜索、上下文压缩、重试、重复调用提醒、思考内容回传、缓存命中统计与完成条件设计（只参考设计，见 [expert-runtime.md](docs/expert-runtime.md)）
+- PilotDeck：工作空间、白盒记忆与常驻任务的产品设计（只参考 README，见 [workspace-runtime.md](docs/workspace-runtime.md)）
+- Dify：规则画布的右键菜单、对齐分布、吸附辅助线、一键整理、连线插入与小地图等编辑交互（只参考设计，未复制代码，见 [api.md](docs/api.md)「规则画布」）

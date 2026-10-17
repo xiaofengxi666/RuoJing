@@ -54,7 +54,8 @@ export default function TeamEditorDialog({ initial, item, lockEngine, useAfterSa
     finally { pending.current = false; setBusy(false) }
   }
   const chooseEngine = (engine: EngineId) => change({ engine, members: [...form.members.filter(member => member.role !== 'playtester').map(member => member.role === engineerFor(form.engine) ? { ...member, role: engineerFor(engine) } : member), ...(engine === 'web' ? [{ role: 'playtester', instructions: '' }] : [])], skill_ids: [] })
-  const eligibleSkills = skills.filter(skill => (!skill.engines.length || skill.engines.includes(form.engine)) && (!skill.roles.length || form.members.some(member => skill.roles.includes(member.role))))
+  // 技能包默认不启用，未启用的不列出，以免淹没已启用的方法。
+  const eligibleSkills = skills.filter(skill => (!skill.pack || skill.enabled || form.skill_ids.includes(skill.id)) && (!skill.engines.length || skill.engines.includes(form.engine)) && (!skill.roles.length || form.members.some(member => skill.roles.includes(member.role))))
 
   return createPortal(<Modal wide title={item ? '编辑专家团' : '创建专家团'} onClose={close} footer={<>
     {item && onDeleted && <button type="button" className="btn danger" disabled={busy} onClick={() => void remove()}><Trash2 size={14}/>删除</button>}

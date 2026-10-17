@@ -487,3 +487,65 @@ def test_resume_does_not_reset_context_overflow_retry_budget(services):
     assert result.status == "incomplete" and result.termination_reason == "context_limit"
     assert result.diagnostics["context_overflow_retries"] == len(summaries) == 1
     assert writes == list(range(1, 7)) and len(requests) == 9
+
+
+def test_snapshot_folds_legacy_and_incremental_checkpoints_and_rejects_gaps(tmp_path):
+    journal = SessionJournal(tmp_path, IDENTITY)
+    journal.append("checkpoint", {"messages": [{"n": 0}, {"n": 1}], "execution": {"step": 1}})  # 旧格式整段保存
+    journal.append("checkpoint", {"base": 2, "tail": [{"n": 2}], "execution": {"step": 2}})
+    journal.append("checkpoint", {"base": 1, "tail": [{"n": "压缩后"}], "execution": {"step": 3}})
+    snapshot = SessionJournal.existing(journal.path).snapshot()
+    assert snapshot == {"messages": [{"n": 0}, {"n": "压缩后"}], "execution": {"step": 3}}
+    snapshot["messages"][0]["n"] = "已修改"  # 恢复后的原地修改不能改动日志事件
+    assert journal.snapshot()["messages"][0] == {"n": 0}
+    journal.append("checkpoint", {"base": 5, "tail": [], "execution": {"step": 4}})
+    with pytest.raises(JournalError, match="不连续"):
+        SessionJournal.existing(journal.path).snapshot()
+
+
+def test_checkpoints_append_only_changed_messages_and_resume_from_folded_history(services, monkeypatch):
+    reg = ToolRegistry()
+
+    class Args(BaseModel):
+        index: int
+        content: str
+
+    writes = []
+
+    @reg.register("write", "mutation", Args)
+    async def write(ctx, args):
+        writes.append(args.index)
+        return f"written {args.index}"
+
+    def script(messages, tools):
+        done = len(tool_results(messages))
+        return reply("done") if done == 5 else reply(f"step {done}", call("write", index=done, content="x" * 3000))
+
+    svc = services(script)
+    pid = svc.storage.create_project("增量检查点", "web", "2d")["id"]
+    append = SessionJournal.append
+
+    def crash(self, kind, data):
+        append(self, kind, data)
+        if kind == "tool.completed" and data["key"] == "4:0":
+            raise asyncio.CancelledError
+
+    monkeypatch.setattr(SessionJournal, "append", crash)
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(make_agent(svc, pid, reg, max_steps=10).run("task"))
+    monkeypatch.setattr(SessionJournal, "append", append)
+    seen = svc.model.requests[-1]["messages"]
+    journal = SessionJournal(rollout_dir(svc.storage, pid, "run_resume"),
+                             {**IDENTITY, "project_id": pid, "run_id": "run_resume"})
+    checkpoints = [e["data"] for e in journal.events if e["type"] == "checkpoint"]
+    assert checkpoints[0]["base"] == 0 and len(checkpoints[0]["tail"]) == 2
+    # 之后的检查点只追加新消息，不再重复整段历史（每步约 3000 字符的参数只写入一次）。
+    assert all(c["base"] >= 2 for c in checkpoints[1:])
+    assert sum(len(json.dumps(c["tail"])) for c in checkpoints) < 2 * len(json.dumps(seen))
+    assert journal.snapshot()["messages"][:len(seen)] == seen
+    result = asyncio.run(make_agent(svc, pid, reg, max_steps=10).run("task"))
+    assert result.status == "completed" and result.text == "done"
+    # 恢复后的请求与中断前的历史逐字一致，已持久的第 5 次调用按记录回放而不重新执行。
+    resumed = svc.model.requests[-1]["messages"]
+    assert resumed[:len(seen)] == seen and resumed[-1]["content"] == "written 4"
+    assert resumed[-1]["tool_call_id"] == resumed[-2]["tool_calls"][0]["id"] and writes == [0, 1, 2, 3, 4]

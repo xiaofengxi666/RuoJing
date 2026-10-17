@@ -522,3 +522,132 @@ def test_non_context_model_error_does_not_trigger_summary_or_recovery(services):
     assert result.status == "failed" and result.termination_reason == "model_error"
     assert attempts == 2 and result.diagnostics["summary_calls"] == 0
     assert not ctx.state.get("output_references")
+
+
+def test_identical_successful_calls_get_advisory_reminders(services):
+    # 成功的重复调用不会终止任务，只在第 3、5 次后追加提醒；换成其他调用会重新计数。
+    def script(messages, tools):
+        done = len(tool_results(messages))
+        if done == 2:
+            return reply("", call("list_files"))
+        return reply("", call("read_file", path="a.js")) if done < 8 else reply("看完了")
+
+    svc = services(script)
+    project = svc.storage.create_project("repeat", "web", "2d")
+    svc.storage.write_game_file(project["id"], "a.js", "let a = 1;\n")
+    ctx = ToolContext(svc, project["id"], run_id="run_reminder")
+    result = asyncio.run(Agent(svc.roles["web_engineer"], svc.model, registry, ctx, system="s").run("x"))
+    assert result.status == "completed" and result.diagnostics["repeat_reminders"] == 2
+    users = [m["content"] for m in svc.model.requests[-1]["messages"] if m["role"] == "user"][1:]
+    assert users[0].startswith("你在用完全相同的参数重复调用同一个工具")
+    assert "已连续 5 次" in users[1] and '"path": "a.js"' in users[1]
+    # 重置后第 3 次 read_file 是第 6 个结果：提醒紧跟在它之后，之前的请求没有提醒。
+    assert svc.model.requests[5]["messages"][-1]["role"] == "tool"
+    sixth = svc.model.requests[6]["messages"]
+    assert sixth[-1]["role"] == "user" and sixth[-2]["role"] == "tool"
+    assert [e["type"] for e in svc.bus.history("run_reminder")].count("agent.recovery") == 2
+
+
+def test_steering_resets_repeat_chain(services):
+    steering = []
+
+    def script(messages, tools):
+        done = len(tool_results(messages))
+        if done == 2 and not steering:
+            steering.append({"id": "s1", "seq": 1, "text": "顺便检查 a.js"})
+        return reply("", call("read_file", path="a.js")) if done < 4 else reply("好了")
+
+    svc = services(script)
+    project = svc.storage.create_project("repeat steer", "web", "2d")
+    svc.storage.write_game_file(project["id"], "a.js", "let a = 1;\n")
+    ctx = ToolContext(svc, project["id"])
+    ctx.steering = lambda: steering
+    result = asyncio.run(Agent(svc.roles["web_engineer"], svc.model, registry, ctx, system="s").run("x"))
+    assert result.status == "completed" and "repeat_reminders" not in result.diagnostics
+
+
+def test_reasoning_is_replayed_within_a_tool_chain_and_dropped_after_user_turns(services):
+    def script(messages, tools):
+        done = len(tool_results(messages))
+        if done < 2:
+            response = reply("", call("list_files"))
+            response.reasoning = f"思考{done}"
+            return response
+        return reply("完成")
+
+    svc = services(script)
+    project = svc.storage.create_project("reasoning", "web", "2d")
+    steering = []
+    ctx = ToolContext(svc, project["id"])
+    ctx.steering = lambda: steering
+
+    original = svc.model.script
+
+    def steer_after_first(messages, tools):
+        if len(tool_results(messages)) == 1 and not steering:
+            steering.append({"id": "s1", "seq": 1, "text": "补充"})
+        return original(messages, tools)
+
+    svc.model.script = steer_after_first
+    result = asyncio.run(Agent(svc.roles["web_engineer"], svc.model, registry, ctx, system="s").run("x"))
+    assert result.status == "completed"
+    second = svc.model.requests[1]["messages"]
+    assert [m.get("reasoning_content") for m in second if m["role"] == "assistant"] == ["思考0"]
+    # 补充要求作为新一轮用户消息出现后，之前的推理内容不再回传。
+    later = svc.model.requests[-1]["messages"]
+    assistants = [m for m in later if m["role"] == "assistant"]
+    assert "reasoning_content" not in assistants[0] and assistants[-1]["reasoning_content"] == "思考1"
+
+
+def test_model_call_records_cache_hits_and_empty_response_stays_incomplete(services):
+    def script(messages, tools):
+        if not tool_results(messages):
+            response = reply("", call("list_files"))
+            response.usage = {"prompt_tokens": 100, "completion_tokens": 5, "prompt_cache_hit_tokens": 64}
+            return response
+        raise LLMError("LLM 返回了空响应", code="empty_response")
+
+    svc = services(script)
+    project = svc.storage.create_project("cache", "web", "2d")
+    result = asyncio.run(Agent(svc.roles["web_engineer"], svc.model, registry, ToolContext(svc, project["id"]),
+                               system="s").run("x"))
+    assert result.status == "incomplete" and result.termination_reason == "empty_response"
+    assert result.model_calls[0]["cached_tokens"] == 64
+    assert "cached_tokens" not in result.model_calls[1]
+
+
+def test_tool_progress_and_parallel_safe_prewarming(services):
+    local = ToolRegistry()
+
+    class Args(BaseModel):
+        label: str = ""
+
+    @local.register("slow_read", "slow read", Args, parallel_safe=True)
+    async def slow_read(ctx, args):
+        ctx.progress(f"正在读取 {args.label}", percent=50)
+        return f"content:{args.label}"
+
+    @local.register("mutate", "mutate", Args)
+    async def mutate(ctx, args):
+        ctx.progress("正在写入", percent=80)
+        return "mutated"
+
+    def script(messages, tools):
+        if tool_results(messages):
+            return reply("完成")
+        return reply("", call("slow_read", label="a"), call("mutate", label="b"), call("slow_read", label="c"))
+
+    svc = services(script)
+    project = svc.storage.create_project("prewarm", "web", "2d")
+    role = Role("worker", "worker", "worker", "", ["slow_read", "mutate"])
+    ctx = ToolContext(svc, project["id"], run_id="run_prewarm")
+    result = asyncio.run(Agent(role, svc.model, local, ctx, system="s").run("x"))
+    assert result.status == "completed"
+    # Only the first parallel_safe prefix before a mutation barrier is prewarmed during streaming.
+    assert result.diagnostics.get("prewarmed_tools") == 1
+    progress_events = [e for e in svc.bus.history("run_prewarm") if e["type"] == "tool.progress"]
+    assert len(progress_events) == 3
+    assert progress_events[0]["data"]["message"] == "正在读取 a"
+    assert progress_events[0]["data"]["percent"] == 50
+    assert progress_events[0]["data"]["tool"] == "slow_read"
+

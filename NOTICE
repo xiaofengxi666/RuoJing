@@ -1,0 +1,77 @@
+若境 RuoJing
+Copyright 2026 若境 RuoJing contributors
+
+本产品依据 Apache License 2.0 授权，许可证全文见 LICENSE。
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+===============================================================================
+本产品包含的第三方作品 / Third-party works included in this product
+===============================================================================
+
+1. 若灵 RuoLing — Apache-2.0
+   Copyright 2026 RuoLing contributors
+
+   若灵（3D 产品创作工作台）与若境是同一团队开发的姊妹产品：若境是姐姐，若灵是妹妹。
+   core/ruojing/modeling/spec.py 改编自若灵的 modeling.py，
+   core/ruojing/modeling/blender_worker.py 改编自若灵的 blender_worker.py。
+   两个文件开头注明了出处与改动内容。
+
+   若灵 NOTICE 中与上述文件相关的部分原文：
+
+   | RuoLing - 3D Product Creation Workbench
+   | Copyright 2026 RuoLing contributors.
+   |
+   | This project is licensed under the Apache License, Version 2.0.
+
+   若灵 NOTICE 中还列出了 img2threejs（Copyright 2026 hoainho，Apache-2.0）。这部分随若灵的
+   ruoling/vendor/img2threejs/ 分发，用于材质证据分析。若境改编的两个文件没有用到它，若境也没有
+   收录 img2threejs 的任何文件，因此这里不再转载那一段。
+
+2. awesome-gamedev-agent-skills — Apache-2.0
+   Copyright 2026 Abhishek Barali and the awesome-gamedev-agent-skills contributors
+   https://github.com/gamedev-skills/awesome-gamedev-agent-skills
+
+   core/ruojing/skillpacks/awesome_gamedev/ 收录了其中 52 个技能的 SKILL.md 及 references/、assets/
+   资料，原文未修改；同目录附有上游的 LICENSE 与 NOTICE。若境加载时为每个技能补充中文名称、
+   描述和适配说明，并排除了与若境引擎规范冲突的技能，清单与原因见同目录的 pack.json。
+
+   上游 NOTICE 原文：
+
+   | awesome-gamedev-agent-skills
+   | Copyright 2026 Abhishek Barali and the awesome-gamedev-agent-skills contributors
+   |
+   | This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+   |
+   | All skills in this repository are original works. They were authored from primary
+   | documentation (engine and framework docs, language references, and platform
+   | specifications). Third-party sources and other skill collections were studied for
+   | general patterns only; no text or code was copied from them.
+   |
+   | Game engine, framework, and platform names referenced in this repository
+   | (including but not limited to Godot, Unity, Unreal Engine, Phaser, PixiJS,
+   | three.js, Babylon.js, Bevy, GameMaker, LÖVE, and MonoGame) are trademarks of
+   | their respective owners and are used for identification and descriptive purposes
+   | only. Their use does not imply any affiliation with or endorsement by those owners.
+
+===============================================================================
+设计参考（未包含其代码）/ Design references (no code included)
+===============================================================================
+
+以下项目只参考了设计思路，若境中没有复制或包含它们的代码，按各自的说明致谢：
+
+- Codex（Apache-2.0）：工具并行声明、修改前校验、宽松行匹配与多段修改、代码搜索、上下文压缩、请求重试与会话记录。
+  参考的源码位置见 docs/expert-runtime.md。
+- DeepSeek Harness：上下文压缩、工具输出溢出归档、重试与 JSONL 会话持久化（含增量检查点）、重复工具调用提醒、思考内容回传与缓存命中统计。
+  参考的源码位置见 docs/expert-runtime.md。
+- jiuwenswarm（Apache-2.0）：迭代上限作为独立终止原因、团队完成条件、仅成功的依赖放行下游。
+  参考的源码位置见 docs/expert-runtime.md。
+- PilotDeck（AGPL-3.0）：只参考了其 README 中 WorkSpace、白盒记忆、智能路由与 Always-on 的产品说明，
+  未读取、复制或依赖其实现，见 docs/workspace-runtime.md。
+- Dify（Dify Open Source License，基于 Apache-2.0 修改）：规则画布的编辑交互参考其工作流画布的设计——右键菜单、
+  多选对齐与分布、拖动对齐辅助线、一键整理、连线中间插入节点、缩放预设与小地图。若境的画布不使用 React Flow，
+  相关逻辑独立实现，未复制其代码，见 docs/api.md「规则画布」。
+
+Godot、Unity、Unreal Engine、Cocos Creator、Blender、three.js 等名称是其各自所有者的商标，
+仅用于说明兼容性，不代表与其所有者存在关联或获得其认可。
+
+安装包中随附分发的第三方软件及其许可证文本见 THIRD_PARTY_NOTICES.txt。

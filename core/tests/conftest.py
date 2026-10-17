@@ -37,13 +37,19 @@ class FakeModel:
         self.script = script
         self.requests = []
 
-    async def chat(self, messages, tools=None, *, on_delta=None, model=None, on_retry=None, max_tokens=None):
+    async def chat(self, messages, tools=None, *, on_delta=None, model=None, on_retry=None, max_tokens=None,
+                   on_tool_call=None):
         self.requests.append({"messages": json.loads(json.dumps(messages)),
                               "tools": [t["function"]["name"] for t in tools or []], "max_tokens": max_tokens,
                               "model": model})
         result = self.script(messages, tools or [])
         if on_delta and result.content:
             on_delta(result.content)
+        if on_tool_call and result.tool_calls:
+            for idx, tc in enumerate(result.tool_calls):
+                maybe = on_tool_call(tc, idx)
+                if hasattr(maybe, "__await__"):
+                    await maybe
         return result
 
 

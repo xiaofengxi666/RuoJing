@@ -1,12 +1,14 @@
 {
   "name": "ruojing-web",
   "private": true,
+  "license": "Apache-2.0",
   "version": "0.1.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
     "typecheck": "tsc -b",
+    "generate:types": "python ../core/scripts/export_openapi_types.py",
     "test": "node --test tests/*.test.ts",
     "test:settings": "node --test tests/settings-transfer.test.ts",
     "preview": "vite preview"

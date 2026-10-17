@@ -50,6 +50,17 @@ class SkillToggle(BaseModel):
     enabled: bool
 
 
+class PackSkillToggle(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    ids: list[str] = Field(min_length=1, max_length=200)
+    enabled: bool
+
+
+@router.patch("/skills")
+async def toggle_pack_skills(request: Request, body: PackSkillToggle):
+    return mutate(lambda: library(request).toggle_pack_skills(body.ids, body.enabled))
+
+
 @router.patch("/skills/{item_id}")
 async def toggle_skill(request: Request, item_id: str, body: SkillToggle):
     return mutate(lambda: library(request).toggle_skill(item_id, body.enabled))

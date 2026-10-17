@@ -53,8 +53,11 @@ async def memories(request: Request, pid: str):
         for item in run.get("context", {}).get("project_memories", []):
             uses.setdefault(item["id"], []).append(dict(run_id=run["id"], revision=item.get("revision", 1),
                                                        captured_at=run.get("context", {}).get("captured_at")))
+    items = store.memory.list(pid)
+    stale, recur = store.memory.version_flags(pid, items)
     return {"enabled": request.app.state.services.settings.get("memory.enabled", True),
-            "items": [dict(item, used_by=uses.get(item["id"], [])) for item in store.memory.list(pid)]}
+            "items": [dict(item, used_by=uses.get(item["id"], []), stale=item["id"] in stale,
+                           may_recur=item["id"] in recur) for item in items]}
 
 
 class MemoryIn(BaseModel):
@@ -64,12 +67,14 @@ class MemoryIn(BaseModel):
     text: str | None = Field(None, min_length=1, max_length=1200)
     expected_revision: int | None = Field(None, ge=1)
     restore_revision: int | None = Field(None, ge=1)
+    # 确认设计决定在当前工程版本上仍然有效（解除版本恢复后的待核对）。
+    confirm: Literal[True] | None = None
 
     @model_validator(mode="after")
     def has_change(self):
-        if all(value is None for value in (self.enabled, self.state, self.text, self.restore_revision)):
+        if all(value is None for value in (self.enabled, self.state, self.text, self.restore_revision, self.confirm)):
             raise ValueError("请提供记忆修改内容")
-        if self.restore_revision is not None and any(value is not None for value in (self.enabled, self.state, self.text)):
+        if self.restore_revision is not None and any(value is not None for value in (self.enabled, self.state, self.text, self.confirm)):
             raise ValueError("回滚不能同时修改内容")
         return self
 

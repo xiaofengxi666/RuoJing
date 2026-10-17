@@ -9,7 +9,7 @@ from datetime import datetime
 from .events import now
 from .history import HistoryError
 from .storage import _atomic_write, _write_json, safe_join
-from .usage import by_model
+from .usage import by_model, cache_rate
 
 MAX_REPORTS = 200
 NAME = re.compile(r"\d{8}-\d{6}-sched_[a-z0-9]+-\d+(-[a-z_]+)?\.md")
@@ -128,11 +128,12 @@ class Reports:
         lines += ["", "## 模型用量", ""]
         models = by_model(call for calls in (run.get("session_model_calls") or {}).values() for call in calls)
         if models:
-            lines += ["| 模型 | 请求 | 失败 | 输入 Token | 输出 Token | 调用耗时 |", "| --- | --- | --- | --- | --- | --- |"]
+            lines += ["| 模型 | 请求 | 失败 | 输入 Token | 缓存命中 | 输出 Token | 调用耗时 |",
+                      "| --- | --- | --- | --- | --- | --- | --- |"]
             for model, b in sorted(models.items()):
                 unknown = f"（{b['unknown_calls']} 次未知）" if b["unknown_calls"] else ""
                 lines.append(f"| {cell(model, 60)} | {b['calls']} | {b['failed']} | {b['prompt_tokens']}{unknown} | "
-                             f"{b['completion_tokens']}{unknown} | {b['elapsed_ms'] / 1000:.1f} 秒 |")
+                             f"{cache_rate(b)} | {b['completion_tokens']}{unknown} | {b['elapsed_ms'] / 1000:.1f} 秒 |")
         usage = run.get("usage") or {}
         lines += ["", f"合计：输入 {usage.get('prompt_tokens', 0)} Token，输出 {usage.get('completion_tokens', 0)} Token。"
                   "不含视觉评审与资产生成调用；Core 不保存模型单价，费用请以服务商账单为准。", ""]

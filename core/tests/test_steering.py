@@ -10,7 +10,7 @@ from ruojing.runtime.agent import Agent
 from ruojing.runtime.roles import Role
 from ruojing.runtime.rollout import SessionJournal, rollout_dir
 from ruojing.runtime.team import Team
-from ruojing.runtime.tools import ToolContext, ToolRegistry
+from ruojing.runtime.tools import ToolContext, ToolRegistry, registry
 
 
 def test_input_arriving_during_inference_discards_unexecuted_tool_decision(services):
@@ -254,3 +254,54 @@ def test_steering_api_validation_retry_and_terminal_conflict(tmp_path, monkeypat
         assert http.post("/api/runs/missing/steering", json=body).status_code == 404
         http.post(f"/api/runs/{run['id']}/cancel")
         assert http.post(url, json={**body, "request_id": "late"}).status_code == 409
+
+
+def test_steering_extends_agent_max_steps_budget(services):
+    steering = []
+
+    def script(messages, tools):
+        done = len(tool_results(messages))
+        if done == 2 and not steering:
+            steering.append({"id": "s1", "seq": 1, "text": "继续补充更多步骤", "status": "queued"})
+        return reply("", call("list_files")) if done < 6 else reply("顺利完成")
+
+    svc = services(script)
+    project = svc.storage.create_project("step bonus", "web", "2d")
+    ctx = ToolContext(svc, project["id"], run_id="run_bonus")
+    ctx.steering = lambda: steering
+    # 初始 max_steps=3 在第 2 步收到 steering 后会自动扩充步数配额，顺利跑完 6 步。
+    agent = Agent(svc.roles["web_engineer"], svc.model, registry, ctx, system="s", max_steps=3)
+    result = asyncio.run(agent.run("x"))
+    assert result.status == "completed" and result.steps == 7
+    assert agent.max_steps > 3
+
+
+def test_steering_edit_and_withdraw_api(tmp_path, monkeypatch):
+    from test_api import client
+    with client(tmp_path, monkeypatch) as http:
+        entered = asyncio.Event()
+
+        async def blocked(*args, **kwargs):
+            entered.set()
+            await asyncio.Event().wait()
+
+        http.app.state.services.model.chat = blocked
+        pid = http.post("/api/projects", json=dict(name="steer edit", engine="web", dimension="2d")).json()["id"]
+        run = http.post(f"/api/projects/{pid}/runs", json=dict(prompt="设计建议", mode="expert", role="designer")).json()
+        rid = run["id"]
+        item = http.post(f"/api/runs/{rid}/steering", json=dict(text="初始补充", request_id="req-edit")).json()
+        assert item["status"] == "queued"
+
+        updated = http.patch(f"/api/runs/{rid}/steering/req-edit", json=dict(text="修改后的补充要求"))
+        assert updated.status_code == 200
+        assert updated.json()["text"] == "修改后的补充要求"
+
+        withdrawn = http.delete(f"/api/runs/{rid}/steering/req-edit")
+        assert withdrawn.status_code == 200
+        assert withdrawn.json()["status"] == "withdrawn"
+
+        # 撤回后不能再次编辑或撤回
+        assert http.patch(f"/api/runs/{rid}/steering/req-edit", json=dict(text="再改")).status_code == 409
+        assert http.delete(f"/api/runs/{rid}/steering/req-edit").status_code == 409
+        http.post(f"/api/runs/{rid}/cancel")
+

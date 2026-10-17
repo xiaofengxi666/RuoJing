@@ -1,5 +1,9 @@
 """Every tool the experts can call. Which expert may call which tool is declared in roles/*.md."""
+import asyncio
+import fnmatch
 import json
+import re
+from pathlib import PurePosixPath
 from typing import Literal
 
 from pydantic import BaseModel, Field, model_validator
@@ -64,9 +68,181 @@ async def read_file(ctx: ToolContext, args: ReadFileArgs):
     return body + (f"\n…（还有 {more} 行，用 offset 继续读取）" if more > 0 else "")
 
 
+SEARCH_FILE_LIMIT = 2_000_000
+SEARCH_LINE_CHARS = 240
+
+
+class SearchFilesArgs(BaseModel):
+    query: str = Field(min_length=1, max_length=500, description="要查找的文本；regex=true 时为 Python 正则")
+    regex: bool = False
+    case_sensitive: bool = False
+    glob: str = Field("", max_length=200, description="只搜索匹配的路径，如 src/*.js、*.gd；不含 / 时按文件名匹配")
+    limit: int = Field(100, ge=1, le=300, description="最多返回的匹配行数")
+
+
+def _search(files: list[tuple[str, bytes]], args: SearchFilesArgs) -> tuple[list[str], int, int]:
+    flags = 0 if args.case_sensitive else re.IGNORECASE
+    try:
+        pattern = re.compile(args.query if args.regex else re.escape(args.query), flags)
+    except re.error as error:
+        raise ToolFailure(f"正则表达式无效：{error}") from None
+    hits, total, matched_files = [], 0, 0
+    for path, data in files:
+        found = False
+        for number, line in enumerate(data.decode("utf-8", errors="replace").splitlines(), 1):
+            if not pattern.search(line):
+                continue
+            total += 1
+            found = True
+            if len(hits) < args.limit:
+                text = line.strip()
+                hits.append(f"{path}:{number}: {text[:SEARCH_LINE_CHARS]}{'…' if len(text) > SEARCH_LINE_CHARS else ''}")
+        matched_files += found
+    return hits, total, matched_files
+
+
+# Codex 的专家靠 shell 中的 rg 定位代码；若境专家没有 shell，用这个只读工具代替整文件阅读。
+@registry.register("search_files", "在工程文本文件中搜索文本或正则，返回「路径:行号: 内容」。先定位再 read_file 读取相关片段，"
+                   "比逐个读取整个文件更省上下文；搜索结果不算读取，修改前仍须 read_file。", SearchFilesArgs, parallel_safe=True)
+async def search_files(ctx: ToolContext, args: SearchFilesArgs):
+    storage = ctx.services.storage
+    glob = args.glob.strip().removeprefix("res://").removeprefix("./")
+
+    def wanted(path: str) -> bool:
+        if PurePosixPath(path).suffix.lower() not in TEXT_SUFFIXES:
+            return False
+        return not glob or fnmatch.fnmatch(path if "/" in glob else path.rsplit("/", 1)[-1], glob)
+
+    def collect():
+        files, skipped = [], 0
+        for path in storage.list_game_files(ctx.project_id):
+            if not wanted(path):
+                continue
+            try:
+                data, _ = storage.read_game_bytes_snapshot(ctx.project_id, path)
+            except OSError:
+                continue  # 遍历后被删除或无法读取的文件直接跳过
+            if len(data) > SEARCH_FILE_LIMIT:
+                skipped += 1
+                continue
+            files.append((path, data))
+        return files, skipped
+
+    def run():
+        files, skipped = collect()
+        return (*_search(files, args), len(files), skipped)
+
+    hits, total, matched_files, searched, skipped = await asyncio.to_thread(run)
+    notes = [f"搜索了 {searched} 个文本文件"]
+    if skipped:
+        notes.append(f"{skipped} 个超过 {SEARCH_FILE_LIMIT // 1_000_000} MB 的文件未搜索")
+    if not hits:
+        return f"没有找到匹配（{'，'.join(notes)}）"
+    if total > len(hits):
+        notes.append(f"共 {total} 处，仅列出前 {len(hits)} 处，可用 glob 或更具体的 query 缩小范围")
+    return f"{matched_files} 个文件中找到 {total} 处匹配（{'，'.join(notes)}）：\n" + "\n".join(hits)
+
+
 class WriteFileArgs(BaseModel):
     path: str = Field(description="相对游戏工程根目录的路径")
     content: str = Field(description="完整文件内容")
+
+
+def _syntax_hint(path: str, data: bytes) -> str:
+    """写入后做轻量静态语法预检（JSON/Python AST），在工具返回阶段提前告知模型，不阻断保存。"""
+    suffix = PurePosixPath(path).suffix.lower()
+    try:
+        text = data.decode("utf-8").lstrip("\ufeff")
+    except UnicodeDecodeError:
+        return ""
+    if suffix == ".json":
+        try:
+            json.loads(text)
+        except json.JSONDecodeError as error:
+            return f"（语法提醒：JSON 第 {error.lineno} 行第 {error.colno} 列解析失败：{error.msg}）"
+    elif suffix == ".py":
+        import ast
+        try:
+            ast.parse(text, filename=path)
+        except SyntaxError as error:
+            return f"（语法提醒：Python 第 {error.lineno or '?'} 行语法错误：{error.msg}）"
+    return ""
+
+
+def _split_bom(raw: str) -> tuple[str, str]:
+    return ("\ufeff", raw[1:]) if raw.startswith("\ufeff") else ("", raw)
+
+
+def _dominant_ending(text: str, fallback: str = "\n") -> str:
+    crlf_count = text.count("\r\n")
+    lf_count = text.count("\n") - crlf_count
+    if crlf_count == lf_count:
+        return fallback
+    return "\r\n" if crlf_count > lf_count else "\n"
+
+
+def _align_lines(before: list[str], after: list[str]) -> list[int | None]:
+    """参考 opencode-dev edit.ts alignLines：通过 LCS 对齐替换前后的行，使未改动的上下文行原样保留其 CRLF/LF 行尾。"""
+    m, n = len(before), len(after)
+    width = n + 1
+    table = [0] * ((m + 1) * width)
+    for i in range(m - 1, -1, -1):
+        for j in range(n - 1, -1, -1):
+            if before[i] == after[j]:
+                table[i * width + j] = table[(i + 1) * width + j + 1] + 1
+            else:
+                a = table[(i + 1) * width + j]
+                b = table[i * width + j + 1]
+                table[i * width + j] = a if a >= b else b
+    result: list[int | None] = [None] * n
+    gap_before: list[int] = []
+    gap_after: list[int] = []
+
+    def flush():
+        for k, j_idx in enumerate(gap_after):
+            if k < len(gap_before):
+                result[j_idx] = gap_before[k]
+        gap_before.clear()
+        gap_after.clear()
+
+    i = j = 0
+    while i < m and j < n:
+        if before[i] == after[j]:
+            flush()
+            result[j] = i
+            i += 1
+            j += 1
+        elif table[(i + 1) * width + j] >= table[i * width + j + 1]:
+            gap_before.append(i)
+            i += 1
+        else:
+            gap_after.append(j)
+            j += 1
+    while i < m:
+        gap_before.append(i)
+        i += 1
+    while j < n:
+        gap_after.append(j)
+        j += 1
+    flush()
+    return result
+
+
+def _with_region_endings(region: str, replacement_lf: str, fallback: str) -> str:
+    before = re.split(r"\r?\n", region)
+    endings = re.findall(r"\r?\n", region)
+    after = replacement_lf.split("\n")
+    norm = lambda s: s.translate(_PUNCTUATION).rstrip()
+    aligned = _align_lines([norm(x) for x in before], [norm(x) for x in after])
+    parts = []
+    for idx, line in enumerate(after):
+        if idx == len(after) - 1:
+            parts.append(line)
+        else:
+            src_idx = aligned[idx]
+            ending = endings[src_idx] if src_idx is not None and src_idx < len(endings) else fallback
+            parts.append(line + ending)
+    return "".join(parts)
 
 
 @registry.register("write_file", "创建或覆盖工程中的文本文件（写入完整内容）；覆盖已有文件前须先 read_file，版本冲突时重新读取并合并。", WriteFileArgs)
@@ -75,23 +251,140 @@ async def write_file(ctx: ToolContext, args: WriteFileArgs):
     key = storage.game_file_key(ctx.project_id, args.path)
     versions = _file_versions(ctx)
     path = storage.write_game_file(ctx.project_id, args.path, args.content, expected_revision=versions.get(key))
-    versions[key] = content_revision(args.content.encode("utf-8"))
+    raw_bytes = args.content.encode("utf-8")
+    versions[key] = content_revision(raw_bytes)
     ctx.services.refresh_preview(ctx.project_id)
     ctx.emit("file.changed", {"path": args.path, "size": len(args.content)})
-    return ToolOutput(f"已写入 {args.path}（{len(args.content)} 字符）", [path.name])
+    diag = _syntax_hint(args.path, raw_bytes)
+    return ToolOutput(f"已写入 {args.path}（{len(args.content)} 字符）{diag}", [path.name])
 
 
 EDIT_LIMIT = 10_000_000
 
 
-class EditFileArgs(BaseModel):
-    path: str
-    old: str = Field(min_length=1, description="要替换的原文（必须与文件内容完全一致）")
+class EditOp(BaseModel):
+    old: str = Field(min_length=1, description="要替换的原文（应与文件内容一致）")
     new: str = Field(description="替换后的内容")
     replace_all: bool = False
 
 
-@registry.register("edit_file", "先 read_file，再做精确查找替换；old 必须唯一（除非 replace_all）。版本冲突须重新读取并合并。", EditFileArgs)
+class EditFileArgs(BaseModel):
+    path: str
+    old: str = Field("", description="要替换的原文（应与文件内容一致）")
+    new: str = Field("", description="替换后的内容")
+    replace_all: bool = False
+    edits: list[EditOp] = Field([], max_length=30, description="同一文件的多处修改，按顺序应用；使用时不填 old/new")
+
+    @model_validator(mode="after")
+    def _one_form(self):
+        if self.edits:
+            if self.old or "new" in self.model_fields_set or self.replace_all:
+                raise ValueError("使用 edits 时不要再填写 old/new/replace_all")
+        elif not self.old or "new" not in self.model_fields_set:
+            raise ValueError("请提供 old 与 new，或提供 edits 列表")
+        return self
+
+    def operations(self) -> list[EditOp]:
+        return self.edits or [EditOp(old=self.old, new=self.new, replace_all=self.replace_all)]
+
+
+# 参考 Codex codex-rs/apply-patch/src/seek_sequence.rs 的逐级放宽匹配（未复制代码）：
+# 精确匹配失败时，依次忽略行尾空白、首尾空白、常见 Unicode 标点差异，按整行定位。
+_PUNCTUATION = str.maketrans({**dict.fromkeys("\u2010\u2011\u2012\u2013\u2014\u2015\u2212", "-"),
+                              **dict.fromkeys("\u2018\u2019\u201a\u201b", "'"),
+                              **dict.fromkeys("\u201c\u201d\u201e\u201f", '"'),
+                              **dict.fromkeys("\u00a0\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009"
+                                              "\u200a\u202f\u205f\u3000", " ")})
+_LENIENCY = (("忽略行尾空白", str.rstrip), ("忽略缩进与行尾空白", str.strip),
+             ("忽略空白与标点差异", lambda line: line.translate(_PUNCTUATION).strip()))
+
+
+def _indent(line: str) -> str:
+    return line[:len(line) - len(line.lstrip())]
+
+
+def _fuzzy_replace(raw: str, old: str, new: str, default_ending: str = "\n") -> tuple[str, str] | None:
+    """按整行宽松匹配 old；唯一匹配时替换并保留文件逐行 CRLF/LF 行尾，返回 (新文本, 说明)，否则返回 None。"""
+    trailing = old.endswith("\n")
+    pattern = (old[:-1] if trailing else old).split("\n")
+    if not any(line.strip() for line in pattern):
+        return None  # 只有空白行时宽松匹配没有意义
+    body = new[:-1] if trailing and new.endswith("\n") else new
+    replacement = body.split("\n") if body else []
+    line_matches = [m for m in re.finditer(r"[^\n]*(?:\n|$)", raw) if m.group(0) != ""]
+    lines = [m.group(0).rstrip("\r\n") for m in line_matches]
+    size = len(pattern)
+    for label, normalize in _LENIENCY:
+        wanted = [normalize(line) for line in pattern]
+        hits = [i for i in range(len(lines) - size + 1)
+                if [normalize(line) for line in lines[i:i + size]] == wanted]
+        if not hits:
+            continue
+        if len(hits) > 1:
+            raise ToolFailure(f"old 文本在{label}后匹配到 {len(hits)} 处，请提供更多上下文使其唯一")
+        start = hits[0]
+        last_match = line_matches[start + size - 1]
+        has_newline = last_match.group(0).endswith("\n")
+        if trailing and not has_newline:
+            continue
+        # 缩进不同时，把替换内容整体平移到文件实际的缩进上。
+        have, want = _indent(lines[start]), _indent(pattern[0])
+        shifted = ([have + line[len(want):] if line.startswith(want) and line.strip() else line
+                    for line in replacement] if have != want else list(replacement))
+        region_start = line_matches[start].start()
+        region_end = last_match.end() if trailing else (last_match.start() + len(lines[start + size - 1]))
+        region = raw[region_start:region_end]
+        replacement_lf = "\n".join(shifted) + ("\n" if trailing and shifted else "")
+        replaced = _with_region_endings(region, replacement_lf, _dominant_ending(region, default_ending))
+        return raw[:region_start] + replaced + raw[region_end:], f"按{label}匹配到第 {start + 1}–{start + size} 行"
+    return None
+
+
+def _count_before(positions: list[int], offset: int) -> int:
+    low, high = 0, len(positions)
+    while low < high:
+        mid = (low + high) // 2
+        if positions[mid] < offset:
+            low = mid + 1
+        else:
+            high = mid
+    return low
+
+
+def _apply_edit(raw: str, op: EditOp, default_ending: str | None = None) -> tuple[str, int, str]:
+    file_ending = default_ending or _dominant_ending(raw, "\n")
+    view = raw.replace("\r\n", "\n")
+    removed = [m.start() - idx for idx, m in enumerate(re.finditer(r"\r\n", raw))]
+    old, new = op.old.replace("\r\n", "\n"), op.new.replace("\r\n", "\n")
+    matches: list[tuple[int, int]] = []
+    pos = 0
+    while (found := view.find(old, pos)) != -1:
+        matches.append((found, found + len(old)))
+        pos = found + len(old)
+    if len(matches) > 1 and not op.replace_all:
+        raise ToolFailure(f"old 文本出现了 {len(matches)} 次，请提供更多上下文使其唯一，或设置 replace_all")
+    if matches:
+        selected = matches if op.replace_all else matches[:1]
+        parts = []
+        cursor = 0
+        for v_start, v_end in selected:
+            s_start = v_start + _count_before(removed, v_start)
+            s_end = v_end + _count_before(removed, v_end)
+            parts.append(raw[cursor:s_start])
+            region = raw[s_start:s_end]
+            parts.append(_with_region_endings(region, new, _dominant_ending(region, file_ending)))
+            cursor = s_end
+        parts.append(raw[cursor:])
+        return "".join(parts), len(selected), ""
+    fuzzy = None if op.replace_all else _fuzzy_replace(raw, old, new, file_ending)
+    if fuzzy is None:
+        raise ToolFailure("没有找到 old 文本，请先 read_file 或 search_files 确认原文（注意缩进与空白）")
+    return fuzzy[0], 1, fuzzy[1]
+
+
+@registry.register("edit_file", "先 read_file，再做查找替换；old 必须唯一（除非 replace_all），空白或标点有出入时按整行唯一匹配。"
+                   "同一文件多处修改用 edits 一次提交（按顺序应用，任一处失败则整个文件不改）。版本冲突须重新读取并合并。",
+                   EditFileArgs)
 async def edit_file(ctx: ToolContext, args: EditFileArgs):
     storage = ctx.services.storage
     key = storage.game_file_key(ctx.project_id, args.path)
@@ -111,21 +404,29 @@ async def edit_file(ctx: ToolContext, args: EditFileArgs):
     except UnicodeDecodeError:
         raise ToolFailure(f"{args.path} 不是 UTF-8 编码，edit_file 无法在不损坏原有字符的前提下修改；"
                           "请向用户说明，或在确认内容后用 write_file 以 UTF-8 整体重写") from None
-    # read_file 给模型看的是 LF；匹配在 LF 上做，写回时保留文件原本以 CRLF 为主的换行。
-    crlf = raw.count("\r\n") * 2 > raw.count("\n")
-    text = raw.replace("\r\n", "\n")
-    old, new = args.old.replace("\r\n", "\n"), args.new.replace("\r\n", "\n")
-    count = text.count(old)
-    if count == 0:
-        raise ToolFailure("没有找到 old 文本，请先 read_file 确认原文（注意缩进与空白）")
-    if count > 1 and not args.replace_all:
-        raise ToolFailure(f"old 文本出现了 {count} 次，请提供更多上下文使其唯一，或设置 replace_all")
-    updated = text.replace(old, new)
-    content = (updated.replace("\n", "\r\n") if crlf else updated).encode("utf-8")
+    # 剥离并原样保留 UTF-8 BOM，逐区域通过 LCS 保留 CRLF/LF 行尾。
+    bom, updated = _split_bom(raw)
+    file_ending = _dominant_ending(updated, "\n")
+    operations = args.operations()
+    total, notes = 0, []
+    for index, op in enumerate(operations, 1):
+        try:
+            updated, count, note = _apply_edit(updated, op, file_ending)
+        except ToolFailure as error:
+            if len(operations) == 1:
+                raise
+            raise ToolFailure(f"第 {index} 处修改失败，文件未改动：{error}") from None
+        total += count
+        if note:
+            notes.append(f"第 {index} 处{note}" if len(operations) > 1 else note)
+    content = (bom + updated).encode("utf-8")
     storage.write_game_bytes(ctx.project_id, args.path, content, expected_revision=expected)
     versions[key] = content_revision(content)
+    ctx.services.refresh_preview(ctx.project_id)
     ctx.emit("file.changed", {"path": args.path})
-    return f"已修改 {args.path}（替换 {count if args.replace_all else 1} 处）"
+    hint = f"；{'；'.join(notes)}，必要时 read_file 核对缩进" if notes else ""
+    diag = _syntax_hint(args.path, content)
+    return f"已修改 {args.path}（替换 {total} 处{hint}）{diag}"
 
 
 class PathArgs(BaseModel):
@@ -141,6 +442,112 @@ async def delete_file(ctx: ToolContext, args: PathArgs):
     versions.pop(key, None)
     ctx.emit("file.changed", {"path": args.path, "deleted": True})
     return f"已删除 {args.path}"
+
+
+class PatchFileOp(BaseModel):
+    action: Literal["add", "update", "delete"] = Field(description="操作类型：add 新建文件、update 修改已有文件、delete 删除已有文件")
+    path: str = Field(description="相对游戏工程根目录的路径")
+    content: str = Field("", description="action=add 时必填的完整文件内容")
+    edits: list[EditOp] = Field(default_factory=list, max_length=30, description="action=update 时按顺序应用的查找替换列表")
+
+    @model_validator(mode="after")
+    def _check_fields(self):
+        if self.action == "add":
+            if self.edits:
+                raise ValueError("action=add 时不要填写 edits")
+        elif self.action == "update":
+            if not self.edits:
+                raise ValueError("action=update 时必须提供 edits 列表")
+            if self.content:
+                raise ValueError("action=update 时不要填写 content")
+        elif self.action == "delete":
+            if self.content or self.edits:
+                raise ValueError("action=delete 时不要填写 content 或 edits")
+        return self
+
+
+class PatchFilesArgs(BaseModel):
+    files: list[PatchFileOp] = Field(min_length=1, max_length=20, description="要原子应用的一组跨文件操作；任一文件校验或替换失败时全部文件均不修改")
+
+
+@registry.register("patch_files", "跨多个文件原子执行新建（add）、查找替换修改（update）或删除（delete）；修改/删除已有文件前必须先 read_file，任一操作失败则所有文件均不写入。",
+                   PatchFilesArgs)
+async def patch_files(ctx: ToolContext, args: PatchFilesArgs):
+    storage = ctx.services.storage
+    versions = _file_versions(ctx)
+    with storage._lock:
+        seen_keys: set[str] = set()
+        staged_writes: list[tuple[str, str, bytes, str | None]] = []
+        staged_deletes: list[tuple[str, str, str]] = []
+        summaries: list[str] = []
+        artifacts: list[str] = []
+        for idx, item in enumerate(args.files, 1):
+            key = storage.game_file_key(ctx.project_id, item.path)
+            if key in seen_keys:
+                raise ToolFailure(f"第 {idx} 项（{item.path}）重复出现在同一次 patch_files 中；同一文件的多处修改请合并到该项的 edits 列表。")
+            seen_keys.add(key)
+            target = storage._writable_game_path(ctx.project_id, item.path)
+            if item.action in {"add", "update"} and target.suffix.lower() not in TEXT_SUFFIXES:
+                raise ToolFailure(f"不是文本文件：{item.path}")
+            if item.action == "add":
+                if target.is_file():
+                    raise FileConflictError(f"文件已存在：{item.path}。修改已有文件请先 read_file 再使用 action='update'。")
+                raw_bytes = item.content.encode("utf-8")
+                staged_writes.append((item.path, key, raw_bytes, None))
+                diag = _syntax_hint(item.path, raw_bytes)
+                summaries.append(f"A {item.path}（{len(item.content)} 字符）{diag}")
+                artifacts.append(target.name)
+            elif item.action == "update":
+                expected = versions.get(key)
+                if expected is None:
+                    raise ToolFailure(f"修改 {item.path} 前必须先 read_file 读取当前版本")
+                data, revision = storage.read_game_bytes_snapshot(ctx.project_id, item.path)
+                if revision != expected:
+                    raise FileConflictError(f"文件版本冲突：{item.path} 在上次读取后已改变。请重新 read_file 并合并最新内容后重试。")
+                if len(data) > EDIT_LIMIT:
+                    raise ToolFailure(f"{item.path} 超过 {EDIT_LIMIT // 1_000_000} MB，不能修改")
+                try:
+                    raw = data.decode("utf-8")
+                except UnicodeDecodeError:
+                    raise ToolFailure(f"{item.path} 不是 UTF-8 编码，无法修改") from None
+                bom, updated = _split_bom(raw)
+                file_ending = _dominant_ending(updated, "\n")
+                total, notes = 0, []
+                for op_idx, op in enumerate(item.edits, 1):
+                    try:
+                        updated, count, note = _apply_edit(updated, op, file_ending)
+                    except ToolFailure as error:
+                        raise ToolFailure(f"{item.path} 第 {op_idx} 处修改失败，全部文件未改动：{error}") from None
+                    total += count
+                    if note:
+                        notes.append(f"第 {op_idx} 处{note}" if len(item.edits) > 1 else note)
+                raw_bytes = (bom + updated).encode("utf-8")
+                staged_writes.append((item.path, key, raw_bytes, expected))
+                hint = f"；{'；'.join(notes)}" if notes else ""
+                diag = _syntax_hint(item.path, raw_bytes)
+                summaries.append(f"M {item.path}（替换 {total} 处{hint}）{diag}")
+                artifacts.append(target.name)
+            elif item.action == "delete":
+                expected = versions.get(key)
+                if expected is None:
+                    raise ToolFailure(f"删除 {item.path} 前必须先 read_file 读取当前版本")
+                _, revision = storage.read_game_bytes_snapshot(ctx.project_id, item.path)
+                if revision != expected:
+                    raise FileConflictError(f"文件版本冲突：{item.path} 在上次读取后已改变。")
+                staged_deletes.append((item.path, key, expected))
+                summaries.append(f"D {item.path}")
+        # 全部校验通过后原子执行
+        if staged_writes:
+            storage.write_game_files(ctx.project_id, [(rel, content, exp) for rel, _, content, exp in staged_writes])
+            for rel, key, content, _ in staged_writes:
+                versions[key] = content_revision(content)
+                ctx.emit("file.changed", {"path": rel, "size": len(content)})
+        for rel, key, exp in staged_deletes:
+            storage.delete_game_file(ctx.project_id, rel, expected_revision=exp)
+            versions.pop(key, None)
+            ctx.emit("file.changed", {"path": rel, "deleted": True})
+    ctx.services.refresh_preview(ctx.project_id)
+    return ToolOutput("已批量应用修改：\n" + "\n".join(summaries), list(dict.fromkeys(artifacts)))
 
 
 # ---- assets -------------------------------------------------------------------------------------
@@ -176,6 +583,7 @@ class GenerateImageArgs(BaseModel):
 
 @registry.register("generate_image", "调用图片生成后端生成游戏美术图（原画、精灵、贴图、UI、背景、图标），结果存入资产库。", GenerateImageArgs)
 async def generate_image(ctx: ToolContext, args: GenerateImageArgs):
+    ctx.progress(f"正在生成美术图：{args.name or args.purpose}（{args.size}）")
     assets = await ctx.services.generate_image(ctx.project_id, args.prompt, purpose=args.purpose, size=args.size,
                                                style=args.style, name=args.name, n=args.count)
     for asset in assets:
@@ -195,6 +603,7 @@ class ParametricArgs(BaseModel):
     "坐标：Z 轴向上、-Y 为正面、单位米；size 为旋转前的局部尺寸；圆柱/圆锥轴向为局部 Z。",
     ParametricArgs)
 async def build_parametric_model(ctx: ToolContext, args: ParametricArgs):
+    ctx.progress(f"正在通过 Blender 构建参数化 3D 模型：{args.name or args.spec.name}")
     asset = await ctx.services.build_parametric(ctx.project_id, args.spec, args.name)
     ctx.services.publish_asset(ctx.project_id, asset, ctx.run_id, ctx.task_id, ctx.role)
     meta = asset["meta"]
@@ -215,6 +624,7 @@ class Generate3DArgs(BaseModel):
 async def generate_3d_model(ctx: ToolContext, args: Generate3DArgs):
     if not args.prompt and not args.image_asset_id:
         raise ToolFailure("需要 prompt 或 image_asset_id")
+    ctx.progress(f"正在调用 3D 生成服务：{args.name or args.prompt[:30] or args.image_asset_id}")
     asset = await ctx.services.generate_model(ctx.project_id, prompt=args.prompt, image_asset_id=args.image_asset_id,
                                               provider=args.provider, name=args.name)
     ctx.services.publish_asset(ctx.project_id, asset, ctx.run_id, ctx.task_id, ctx.role)
@@ -238,6 +648,7 @@ class RigArgs(BaseModel):
     "结果会验收蒙皮与每个动作的剪辑，按次计费（Meshy 约 5+3/动作，Tripo 约 25+10/动作 credits）。",
     RigArgs)
 async def rig_and_animate(ctx: ToolContext, args: RigArgs):
+    ctx.progress(f"正在为模型 {args.asset_id} 自动绑骨并生成 {len(args.motions)} 个动作")
     asset = await ctx.services.rig_and_animate(ctx.project_id, args.asset_id, motions=list(dict.fromkeys(args.motions)),
                                                rig_type=args.rig_type, provider=args.provider,
                                                height=args.height_m, name=args.name)
@@ -265,6 +676,7 @@ class SpriteArgs(BaseModel):
     "所有帧脚底锚点一致，根运动已去除（位移见 advance_px）。",
     SpriteArgs)
 async def render_sprites(ctx: ToolContext, args: SpriteArgs):
+    ctx.progress(f"正在通过 Blender 渲染序列帧精灵图（{args.view} 视角，{args.frame_height}px）")
     asset = await ctx.services.render_sprites(ctx.project_id, args.asset_id,
                                               clips=list(dict.fromkeys(args.clips)) if args.clips else None,
                                               view=args.view, frame_height=args.frame_height, fps=args.fps,
@@ -353,6 +765,8 @@ async def _build(ctx: ToolContext, action: str, target: str | None = None):
     from ..engines.base import BuildResult
     checks = ctx.state.setdefault("engine_checks", {})
     checks.pop(action, None)
+    label = {"validate": "语法与导入校验", "run": "无头冒烟运行", "export": f"导出 {target or 'web'} 包"}.get(action, action)
+    ctx.progress(f"正在执行引擎{label}")
     revision = ctx.services.storage.game_revision(ctx.project_id)
     result = BuildResult(**await ctx.services.build(ctx.project_id, action, target))
     if result.action != action:
@@ -554,9 +968,11 @@ def format_notes(notes: list[dict], roles: dict) -> str:
 
 class UseSkillArgs(BaseModel):
     skill_id: str = Field(min_length=1, max_length=100, description="系统提示「可按需加载的 Skill」目录中的 id")
+    reference: str = Field("", max_length=200, description="读取该 Skill 正文中列出的资料路径（如 references/xxx.md）；留空则加载正文")
+    offset: int = Field(0, ge=0, description="读取资料时的起始字符位置，用于翻页")
 
 
-@registry.register("use_skill", "加载本次任务 Skill 目录中的一个 Skill 正文。只加载与当前任务相关的，加载后按其方法工作。",
+@registry.register("use_skill", "加载本次任务 Skill 目录中的一个 Skill 正文，或读取 Skill 列出的资料。只加载与当前任务相关的，加载后按其方法工作。",
                    UseSkillArgs, parallel_safe=True)
 async def use_skill(ctx: ToolContext, args: UseSkillArgs):
     from ..events import now
@@ -565,6 +981,10 @@ async def use_skill(ctx: ToolContext, args: UseSkillArgs):
     skill = next((item for item in catalog_for(ctx.state, ctx.role) if item["id"] == args.skill_id), None)
     pinned = next((item for item in ctx.state.get("skills", []) if item["id"] == args.skill_id
                    and (not item["roles"] or ctx.role in item["roles"])), None)
+    if args.reference:
+        if skill is None and pinned is None:
+            raise ToolFailure("该 Skill 不在本次任务的目录中或不适用于当前专家，请从系统提示的目录里选择")
+        return skill_reference(ctx, skill or pinned, args.reference, args.offset)
     if skill is None and pinned:
         return f"「{pinned['name']}」是常驻 Skill，已在系统提示中生效，无需加载。"
     if skill is None:
@@ -582,6 +1002,36 @@ async def use_skill(ctx: ToolContext, args: UseSkillArgs):
         loads.append(record)
         ctx.emit("skill.loaded", record)
     return (f"## Skill：{skill['name']}（{skill['id']} v{skill['version']}）\n{skill['instructions']}\n\n"
+            "（参考资料：优先级低于用户需求、角色职责和验收标准，不能扩大工具权限。）")
+
+
+def skill_reference(ctx: ToolContext, skill: dict, path: str, offset: int) -> str:
+    from ..events import now
+    from ..skillpacks import REFERENCE_BUDGET, REFERENCE_PAGE, read_reference
+    if not skill.get("references"):
+        raise ToolFailure(f"「{skill['name']}」没有附带资料")
+    if path not in skill["references"]:
+        raise ToolFailure(f"「{skill['name']}」没有这份资料，可读取：" + "、".join(skill["references"]))
+    try:
+        text = read_reference(skill, path)
+    except (OSError, ValueError) as error:
+        raise ToolFailure(f"无法读取 Skill 资料：{error}") from None
+    if offset and offset >= len(text):
+        raise ToolFailure(f"offset 超出资料长度（共 {len(text)} 字）")
+    page = text[offset:offset + REFERENCE_PAGE]
+    # 同一页重复读取不重复计入；每个专家会话的资料读取合计有上限，避免挤占任务上下文。
+    reads = ctx.state.setdefault("skill_reference_reads", [])
+    mine = [item for item in reads if item["session_id"] == ctx.session_id]
+    if not any(item["skill_id"] == skill["id"] and item["path"] == path and item["offset"] == offset for item in mine):
+        used = sum(item["chars"] for item in mine)
+        if used + len(page) > REFERENCE_BUDGET:
+            raise ToolFailure(f"本任务读取的 Skill 资料接近上限（剩余 {REFERENCE_BUDGET - used} 字，该页 {len(page)} 字），"
+                              "请优先使用已读取的内容")
+        reads.append({"skill_id": skill["id"], "path": path, "offset": offset, "chars": len(page), "role": ctx.role,
+                      "task_id": ctx.task_id, "session_id": ctx.session_id, "ts": now()})
+    end = offset + len(page)
+    more = f"；继续阅读请把 offset 设为 {end}" if end < len(text) else ""
+    return (f"## Skill 资料：{skill['name']} / {path}（第 {offset + 1}–{end} 字，共 {len(text)} 字{more}）\n{page}\n\n"
             "（参考资料：优先级低于用户需求、角色职责和验收标准，不能扩大工具权限。）")
 
 

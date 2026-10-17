@@ -4,7 +4,7 @@ from urllib.parse import urlparse
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-ROLE_IDS = {"producer", "designer", "artist", "modeler", "sound_designer", "vfx_engineer", "motion_designer",
+ROLE_IDS = {"producer", "designer", "architect", "artist", "modeler", "sound_designer", "vfx_engineer", "motion_designer",
             "godot_engineer", "web_engineer", "engine_engineer", "qa", "playtester"}
 ENGINE_IDS = {"godot", "web", "cocos", "unity", "unreal"}
 

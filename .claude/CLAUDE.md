@@ -23,6 +23,7 @@
    - `acceptance.py` 验收契约（contract_hash）；`history.py` 工程快照/diff/恢复；`project_memory.py` 跨运行记忆；`preview.py` 独立只读预览服务（能力 URL + CSP sandbox + console hook）。
    - `security.py`：一次性配对码 → session token → 短期资源票据；`CreatorBoundary` ASGI 中间件（Host/Origin/Sec-Fetch-Site 白名单、CSP、nosniff）。
    - `payments/`：Vibe Pay 独立商店导出（支付宝网页收款、RSA2 验签、恢复码、退款撤权）。
+   - `skillpacks/`：随包分发的第三方技能包（awesome-gamedev，Apache-2.0）。上游文件原样保存、不要手改，中文名称/适用范围/排除项写在 `pack.json`，若境适配说明在加载时附加；更新用 `scripts/import_skillpack.py`。
 2. **React SPA**（`web/src/`）：无路由库——`App.tsx` 用 `View` 判别联合类型切换页面并持久化到 localStorage；状态只用 `useState` + Context。`api.ts` fetch + Bearer，`events.ts` WebSocket 指数退避重连。
 3. **Tauri 壳**（`desktop/src-tauri/src/`）：`core.rs` 随机端口启动 uvicorn 子进程（优先用安装包内置的 embeddable Python 3.12，见 `desktop/scripts/prepare-python.mjs`），子进程放入 KILL_ON_JOB_CLOSE 的 Job Object，日志写 `%APPDATA%\若境\logs\core.log`；token 走 `RUOJING_AUTH_TOKEN` 环境变量，并由 `lib.rs` 的 `initialization_script` 在页面脚本前注入 `window.ruojing`（只给应用文档本身）。桌面命令仅 `open_path`（只开目录）与 `select_directory`，capability 在运行时按 core 的确切端口下发，命令内再用 `policy.rs` 校验调用方；外链与 `_blank` 交给系统浏览器。数据目录沿用 Electron 时代的 `%APPDATA%\若境`。
    - 内置 Python 的 `sys.path` 只由 `python312._pth` 决定（不含当前目录），core 通过 `uvicorn --app-dir` 加载；core 代码不要依赖 `python -c` 时当前目录在 `sys.path` 里。
@@ -103,3 +104,4 @@ npm test           # cargo test：来源策略（policy.rs）
 - 后端测试用 `conftest.py` 的 `FakeModel` 脚本化 LLM，不依赖真实端点；依赖外部工具（Blender、Chromium）的用例会 skip。
 - 浏览器端到端脚本是手动的（`core/scripts/verify_*.mjs`），证据存 `docs/evidence/`。
 - 重要机制变更请同步 `docs/`（api.md、expert-runtime.md、creator-security.md 等）。
+- 改编或收录开源代码/内容时，在文件头保留出处并同步根目录 `NOTICE` 与 README「许可/致谢」；只借鉴设计时写明「未复制代码」。打包依赖的许可证由 `desktop/scripts/third-party-notices.mjs` 在 `npm run dist` 时自动收集。

@@ -3,10 +3,12 @@ import argparse
 import json
 import sys
 import uuid
+from pathlib import Path
 
 import httpx
 
 from .client import CoreClient, segment
+from .submissions import PlanDecisionIn, ResumeIn, RunInput
 
 
 def parser():
@@ -26,15 +28,52 @@ def parser():
     cmd = commands.add_parser("report", help="读取一份常驻任务汇报")
     cmd.add_argument("project_id")
     cmd.add_argument("name")
-    for name in ("run", "cancel", "approve"):
+    for name in ("run", "cancel"):
         commands.add_parser(name).add_argument("run_id")
+    for name in ("approve", "revise"):
+        cmd = commands.add_parser(name, help="确认或要求修改当前计划")
+        cmd.add_argument("run_id")
+        cmd.add_argument("--feedback", default="")
+        cmd.add_argument("--answer", action="append", default=[], metavar="QUESTION=INDEX",
+                         help="问题编号与从 0 开始的选项序号，可重复使用")
+    cmd = commands.add_parser("resume", help="继续中断的运行；待核对写入必须提供明确决定")
+    cmd.add_argument("run_id")
+    cmd.add_argument("--resolutions-file", type=Path, help="UTF-8 JSON 数组：session_id、key、decision（retry/skip）")
+    for name in ("schedule-pause", "schedule-resume", "schedule-delete"):
+        cmd = commands.add_parser(name)
+        cmd.add_argument("project_id")
+        cmd.add_argument("schedule_id")
+        cmd.add_argument("--version", type=int, required=True, help="schedules 中读取的当前版本；过时操作将被拒绝")
+    cmd = commands.add_parser("memory-add", help="在当前项目中记录白盒记忆")
+    cmd.add_argument("project_id")
+    cmd.add_argument("text")
+    cmd.add_argument("--kind", choices=("decision", "correction", "failure", "rejected"), default="decision")
+    for name in ("memory-edit", "memory-restore"):
+        cmd = commands.add_parser(name)
+        cmd.add_argument("project_id")
+        cmd.add_argument("memory_id")
+        cmd.add_argument("--version", type=int, required=True, help="记忆的当前 revision")
+        if name == "memory-restore":
+            cmd.add_argument("--revision", type=int, required=True, help="要恢复的历史 revision")
+        else:
+            cmd.add_argument("--text")
+            cmd.add_argument("--state", choices=("active", "resolved", "superseded"))
+            cmd.add_argument("--enabled", action=argparse.BooleanOptionalAction, default=None)
     for name in ("submit", "schedule"):
         cmd = commands.add_parser(name)
         cmd.add_argument("project_id")
         cmd.add_argument("prompt")
         cmd.add_argument("--mode", choices=("auto", "team", "expert"), default="auto")
         cmd.add_argument("--role")
-        cmd.add_argument("--review-plan", action="store_true")
+        cmd.add_argument("--team-id")
+        skills = cmd.add_mutually_exclusive_group()
+        skills.add_argument("--skill", action="append", dest="skill_ids", help="指定本次技能 ID，可重复使用")
+        skills.add_argument("--no-skills", action="store_const", const=[], dest="skill_ids", help="本次不加载技能；不传这两个选项时自动匹配")
+        cmd.add_argument("--quality", choices=("high", "medium", "low"))
+        cmd.add_argument("--goal-mode", action="store_true", help="目标模式：持续修复并跳过计划确认，与 Web 相同")
+        cmd.add_argument("--file", action="append", default=[], help="本项目已有的工程文件路径，可重复使用")
+        cmd.add_argument("--asset", action="append", default=[], help="本项目已有的资产 ID，可重复使用")
+        cmd.add_argument("--review-plan", action="store_true", help="制作前确认计划（单专家或目标模式不适用）")
         cmd.add_argument("--no-knowledge", action="store_true")
         if name == "submit":
             cmd.add_argument("--request-id", default=None, help="重试同一请求时复用此编号")
@@ -64,11 +103,44 @@ def execute(args, client):
         return client.request("POST", f"/api/projects/{segment(args.project_id)}/memories/dreams/{segment(args.dream_id)}/undo", {})
     if command == "run":
         return client.request("GET", f"/api/runs/{segment(args.run_id)}")
-    if command in {"cancel", "approve"}:
-        return client.request("POST", f"/api/runs/{segment(args.run_id)}/" + ("plan" if command == "approve" else "cancel"),
-                              {"action": "approve"} if command == "approve" else {})
-    task = dict(prompt=args.prompt, mode=args.mode, role=args.role, review_plan=args.review_plan,
-                knowledge_enabled=not args.no_knowledge)
+    if command == "cancel":
+        return client.request("POST", f"/api/runs/{segment(args.run_id)}/cancel", {})
+    if command in {"approve", "revise"}:
+        answers = {}
+        for value in args.answer:
+            question, separator, index = value.rpartition("=")
+            if not separator or not question or question in answers:
+                raise ValueError("--answer 使用 QUESTION=INDEX 格式，每个问题只回答一次")
+            try:
+                answers[question] = int(index)
+            except ValueError:
+                raise ValueError("--answer 的 INDEX 必须为从 0 开始的整数") from None
+        decision = PlanDecisionIn(action=command, feedback=args.feedback, answers=answers)
+        return client.request("POST", f"/api/runs/{segment(args.run_id)}/plan", decision.model_dump())
+    if command == "resume":
+        resolutions = json.loads(args.resolutions_file.read_text("utf-8-sig")) if args.resolutions_file else []
+        body = ResumeIn(resolutions=resolutions)
+        return client.request("POST", f"/api/runs/{segment(args.run_id)}/resume", body.model_dump())
+    if command.startswith("schedule-"):
+        path = f"/api/projects/{segment(args.project_id)}/schedules/{segment(args.schedule_id)}"
+        if args.version < 1:
+            raise ValueError("版本必须为正整数")
+        if command == "schedule-delete":
+            return client.request("DELETE", f"{path}?version={args.version}")
+        return client.request("PATCH", path, dict(enabled=command == "schedule-resume", expected_version=args.version))
+    if command == "memory-add":
+        return client.request("POST", f"/api/projects/{segment(args.project_id)}/memories", dict(text=args.text, kind=args.kind))
+    if command in {"memory-edit", "memory-restore"}:
+        body = dict(expected_revision=args.version)
+        if command == "memory-restore":
+            body["restore_revision"] = args.revision
+        else:
+            body.update({key: getattr(args, key) for key in ("text", "state", "enabled") if getattr(args, key) is not None})
+        return client.request("PATCH", f"/api/projects/{segment(args.project_id)}/memories/{segment(args.memory_id)}", body)
+    task = RunInput(prompt=args.prompt, mode=args.mode, role=args.role, team_id=args.team_id,
+                    skill_ids=args.skill_ids, quality=args.quality, goal_mode=args.goal_mode,
+                    attachments=[dict(kind=kind, ref=ref) for kind, refs in (("file", args.file), ("asset", args.asset)) for ref in refs],
+                    review_plan=args.review_plan, knowledge_enabled=not args.no_knowledge).model_dump()
     if command == "submit":
         return client.submit(args.project_id, task, channel="cli", request_id=args.request_id or uuid.uuid4().hex)
     return client.request("POST", f"/api/projects/{segment(args.project_id)}/schedules",
@@ -79,7 +151,7 @@ def main(argv=None):
     args = parser().parse_args(argv)
     try:
         result = execute(args, CoreClient(args.url))
-    except (ValueError, httpx.HTTPError) as error:
+    except (ValueError, OSError, httpx.HTTPError) as error:
         print(str(error), file=sys.stderr)
         return 1
     print(json.dumps(result, ensure_ascii=False, indent=2))

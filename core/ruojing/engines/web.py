@@ -17,8 +17,9 @@ from .base import BuildResult, Engine, run_process, write_if_missing
 
 ROOT = Path(__file__).resolve().parents[3]
 THREE_SOURCES = [Path(__file__).with_name("vendor") / "three", ROOT / "web" / "node_modules" / "three"]
+# LICENSE 随游戏一起复制：扩展文件没有版权头，MIT 要求随副本保留许可声明（游戏可能被售卖分发）。
 THREE_FILES = ["build/three.module.js", "build/three.core.js", "examples/jsm/loaders/GLTFLoader.js",
-               "examples/jsm/utils/BufferGeometryUtils.js", "examples/jsm/controls/OrbitControls.js"]
+               "examples/jsm/utils/BufferGeometryUtils.js", "examples/jsm/controls/OrbitControls.js", "LICENSE"]
 BROWSERS = ["C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe",
             "C:/Program Files/Microsoft/Edge/Application/msedge.exe",
             "C:/Program Files/Google/Chrome/Application/chrome.exe",

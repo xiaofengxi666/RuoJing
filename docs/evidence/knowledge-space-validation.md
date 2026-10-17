@@ -17,7 +17,7 @@
 
 ## 自动回归
 
-最终完整联合回归：**197 passed，1 skipped**。跳过项为 Windows 无权限创建真实符号链接，没有计为通过。
+升级实现时的完整联合回归：**197 passed，1 skipped**。2026-10-15 补充评测报告与读取统计修复后的同范围回归：**199 passed，1 skipped**，新增覆盖见 `test_knowledge_benchmark.py`，复核过程见 [对照评测](knowledge-model-comparison.md)。跳过项为 Windows 无权限创建真实符号链接，没有计为通过。
 
 联合命令（从 `core` 执行）：
 

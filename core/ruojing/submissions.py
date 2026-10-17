@@ -34,6 +34,23 @@ class Submission(RunInput):
     channel: Literal["web", "cli", "im", "mcp"] = "web"
 
 
+class CallResolution(BaseModel):
+    session_id: str = Field(min_length=1, max_length=200)
+    key: str = Field(min_length=1, max_length=100)
+    decision: Literal["retry", "skip"]
+
+
+class ResumeIn(BaseModel):
+    resolutions: list[CallResolution] = Field(default_factory=list, max_length=100)
+
+
+class PlanDecisionIn(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    action: Literal["approve", "revise"]
+    feedback: str = Field("", max_length=2000)
+    answers: dict[str, int] = Field(default_factory=dict, max_length=3)
+
+
 class TaskGateway:
     def __init__(self, services, team):
         self.services, self.team = services, team

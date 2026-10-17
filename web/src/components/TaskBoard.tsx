@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ChevronDown, ChevronRight, CornerDownRight, LoaderCircle } from 'lucide-react'
+import { ChevronDown, LoaderCircle } from 'lucide-react'
 import { TASK_STATUS_LABEL } from '../feed'
 import { roleColor, roleOf, useMeta } from '../meta'
 import type { Task } from '../types'
@@ -34,15 +34,6 @@ export default function TaskBoard({ tasks, selected, onSelect, planning }: Props
     )
   }
 
-  // Group by role, ordered by the role list (unknown roles last).
-  const order = (id: string) => {
-    const i = roles.findIndex((r) => r.id === id)
-    return i < 0 ? 999 : i
-  }
-  const groups = new Map<string, Task[]>()
-  for (const t of tasks) groups.set(t.role, [...(groups.get(t.role) ?? []), t])
-  const roleIds = [...groups.keys()].sort((a, b) => order(a) - order(b))
-
   const byId = new Map(tasks.map((t) => [t.id, t]))
   const active = tasks.filter((t) => !t.superseded)
   const done = active.filter((t) => t.status === 'completed').length
@@ -66,48 +57,28 @@ export default function TaskBoard({ tasks, selected, onSelect, planning }: Props
           <div style={{ width: `${active.length ? (done / active.length) * 100 : 0}%` }} />
         </div>
       </div>
-      {roleIds.map((rid) => {
-        const role = roleOf(roles, rid)
-        return (
-          <div key={rid} className="role-group" style={{ ['--role' as string]: roleColor(roles, rid) }}>
-            <div className="role-group-head">
-              <span className="role-dot" />
-              <strong>{role?.name ?? rid}</strong>
-              {role?.title && <small>{role.title}</small>}
-            </div>
-            <div className="task-cards">
-              {groups.get(rid)!.map((t) => {
-                const open = expanded.has(t.id)
-                return (
-                  <div
-                    key={t.id}
-                    className={'task-card status-' + t.status + (t.superseded ? ' superseded' : '') + (selected === t.id ? ' selected' : '')}
-                    onClick={() => onSelect(t.id)}
-                    title="点击筛选该任务的动态"
-                  >
-                    <div className="task-card-head">
-                      <button
-                        className="icon-button tiny"
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          toggle(t.id)
-                        }}
-                        aria-label={open ? '收起' : '展开详情'}
-                        title={open ? '收起' : '展开详情'}
-                      >
-                        {open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-                      </button>
-                      <span className="task-title">{t.title}</span>
-                      <span className={'status-chip ' + (TASK_TONE[t.status] ?? '')}>
-                        {t.status === 'running' ? <LoaderCircle size={11} className="spin" /> : <i />}
-                        {TASK_STATUS_LABEL[t.status] ?? t.status}
-                      </span>
-                      {t.superseded && <span className="status-chip" title="制作人已安排补救任务替代此任务"><i />已替代</span>}
-                      {t.experience && <span className={'status-chip ' + (t.experience.passed ? 'good' : 'warn')}>{t.experience.passed ? '体验通过' : '体验待修复'}</span>}
-                    </div>
+      {/* 按制作人规划的顺序平铺，每行标出负责的专家 */}
+      <ol className="task-list">
+        {tasks.map((t) => {
+          const open = expanded.has(t.id)
+          const role = roleOf(roles, t.role)
+          const roleLabel = role?.name ?? t.role
+          return (
+            <li
+              key={t.id}
+              className={'task-card status-' + t.status + (t.superseded ? ' superseded' : '') + (selected === t.id ? ' selected' : '')}
+              style={{ ['--role' as string]: roleColor(roles, t.role) }}
+              onClick={() => onSelect(t.id)}
+              title="点击筛选该任务的动态"
+            >
+              <div className="task-card-head">
+                <span className="role-avatar small" aria-hidden="true">{roleLabel.slice(0, 1)}</span>
+                <span className="task-main">
+                  <span className="task-title">{t.title}</span>
+                  <span className="task-sub">
+                    <span className="task-role" title={role?.title}>{roleLabel}</span>
                     {t.depends_on.length > 0 && (
-                      <div className="task-deps">
-                        <CornerDownRight size={12} />
+                      <span className="task-deps">
                         依赖
                         {t.depends_on.map((d) => {
                           const dep = byId.get(d)
@@ -121,44 +92,64 @@ export default function TaskBoard({ tasks, selected, onSelect, planning }: Props
                             </span>
                           )
                         })}
-                      </div>
+                      </span>
                     )}
-                    {open && (
-                      <div className="task-detail" onClick={(e) => e.stopPropagation()}>
-                        {t.instructions && (
-                          <>
-                            <span className="section-eyebrow">说明</span>
-                            <p>{t.instructions}</p>
-                          </>
-                        )}
-                        {t.result && (
-                          <>
-                            <span className="section-eyebrow">结果</span>
-                            <p>{t.result}</p>
-                          </>
-                        )}
-                        {t.error && <p className="job-error">{t.error}</p>}
-                        <ExperienceDetails report={t.experience} attempts={t.playtests}/>
-                        {t.diagnostics && <p className="muted small">执行 {t.steps ?? 0} 步 · 模型重试 {t.diagnostics.model_retries} 次 · 历史整理 {t.diagnostics.context_compactions} 次 · 超限恢复 {t.diagnostics.context_overflow_retries ?? 0} 次</p>}
-                        {t.artifacts.length > 0 && (
-                          <>
-                            <span className="section-eyebrow">产出</span>
-                            <ul className="artifact-list">
-                              {t.artifacts.map((a) => (
-                                <li key={a}>{a}</li>
-                              ))}
-                            </ul>
-                          </>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                )
-              })}
-            </div>
-          </div>
-        )
-      })}
+                  </span>
+                </span>
+                <span className="task-chips">
+                  {t.superseded && <span className="status-chip" title="制作人已安排补救任务替代此任务"><i />已替代</span>}
+                  {t.experience && <span className={'status-chip ' + (t.experience.passed ? 'good' : 'warn')}>{t.experience.passed ? '体验通过' : '体验待修复'}</span>}
+                  <span className={'status-chip ' + (TASK_TONE[t.status] ?? '')}>
+                    {t.status === 'running' ? <LoaderCircle size={11} className="spin" /> : <i />}
+                    {TASK_STATUS_LABEL[t.status] ?? t.status}
+                  </span>
+                </span>
+                <button
+                  className={'icon-button tiny task-toggle' + (open ? ' open' : '')}
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    toggle(t.id)
+                  }}
+                  aria-expanded={open}
+                  aria-label={open ? '收起' : '展开详情'}
+                  title={open ? '收起' : '展开详情'}
+                >
+                  <ChevronDown size={14} />
+                </button>
+              </div>
+              {open && (
+                <div className="task-detail" onClick={(e) => e.stopPropagation()}>
+                  {t.instructions && (
+                    <>
+                      <span className="section-eyebrow">说明</span>
+                      <p>{t.instructions}</p>
+                    </>
+                  )}
+                  {t.result && (
+                    <>
+                      <span className="section-eyebrow">结果</span>
+                      <p>{t.result}</p>
+                    </>
+                  )}
+                  {t.error && <p className="job-error">{t.error}</p>}
+                  <ExperienceDetails report={t.experience} attempts={t.playtests}/>
+                  {t.diagnostics && <p className="muted small">执行 {t.steps ?? 0} 步 · 模型重试 {t.diagnostics.model_retries} 次 · 历史整理 {t.diagnostics.context_compactions} 次 · 超限恢复 {t.diagnostics.context_overflow_retries ?? 0} 次</p>}
+                  {t.artifacts.length > 0 && (
+                    <>
+                      <span className="section-eyebrow">产出</span>
+                      <ul className="artifact-list">
+                        {t.artifacts.map((a) => (
+                          <li key={a}>{a}</li>
+                        ))}
+                      </ul>
+                    </>
+                  )}
+                </div>
+              )}
+            </li>
+          )
+        })}
+      </ol>
     </section>
   )
 }

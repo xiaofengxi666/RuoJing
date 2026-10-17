@@ -6,7 +6,9 @@ from email.utils import format_datetime
 import httpx
 import pytest
 
-from ruojing.llm import LLMError, OpenAICompatible, _context_error, _retry_after, _retry_hint
+from ruojing.llm import (
+    LLMError, OpenAICompatible, SYSTEM_CACHE_SPLIT, _context_error, _retry_after, _retry_hint, apply_cache_policy, cached_tokens
+)
 
 
 def event(delta=None, finish=None, index=0):
@@ -271,3 +273,74 @@ def test_cancelling_backoff_does_not_start_another_request(monkeypatch):
         assert len(requests) == 1
 
     asyncio.run(main())
+
+
+def test_reasoning_content_is_collected_but_not_streamed_as_text(monkeypatch):
+    stream = event({"reasoning_content": "先读文件"}) + event({"reasoning_content": "再修改"})
+    stream += event({"content": "", "tool_calls": [{"index": 0, "id": "c1", "function": {"name": "read_file", "arguments": "{}"}}]}, "tool_calls")
+    model, _ = client(monkeypatch, [httpx.Response(200, text=stream)])
+    deltas = []
+    result = asyncio.run(model.chat([], on_delta=deltas.append))
+    assert result.reasoning == "先读文件再修改" and result.content == "" and deltas == []
+    assert result.tool_calls[0].name == "read_file"
+
+
+@pytest.mark.parametrize("usage,expected", [
+    ({"prompt_tokens": 100, "prompt_cache_hit_tokens": 80, "prompt_cache_miss_tokens": 20}, 80),  # DeepSeek
+    ({"prompt_tokens": 100, "prompt_tokens_details": {"cached_tokens": 64}}, 64),  # OpenAI / DashScope
+    ({"prompt_tokens": 100, "cached_tokens": 32}, 32),  # 早期 Moonshot
+    ({"prompt_tokens": 100, "prompt_tokens_details": None}, None),
+    ({"prompt_tokens": 100, "prompt_cache_hit_tokens": -1}, None),
+])
+def test_cached_tokens_across_vendor_usage_shapes(usage, expected):
+    assert cached_tokens(usage) == expected
+
+
+@pytest.mark.parametrize("empty", [event(finish="stop"), event({"content": " \n"}, "stop"),
+                                   event({"reasoning_content": "只想不答"}) + event(finish="stop")])
+def test_empty_stop_response_is_resampled_then_reported(monkeypatch, no_sleep, empty):
+    responses = [httpx.Response(200, text=empty), httpx.Response(200, text=event({"content": "ok"}, "stop"))]
+    model, requests = client(monkeypatch, responses, retries=1)
+    assert asyncio.run(model.chat([])).content == "ok" and len(requests) == 2
+    responses.extend(httpx.Response(200, text=empty) for _ in range(2))
+    with pytest.raises(LLMError) as caught:
+        asyncio.run(model.chat([]))
+    assert caught.value.code == "empty_response" and len(requests) == 4
+
+
+def test_explicit_cache_breakpoints_for_dashscope_and_claude():
+    original_messages = [
+        {"role": "system", "content": f"稳定角色说明{SYSTEM_CACHE_SPLIT}动态项目上下文"},
+        {"role": "user", "content": "初始任务"},
+        {"role": "assistant", "content": None, "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "read_file", "arguments": "{}"}}]},
+        {"role": "tool", "tool_call_id": "c1", "content": "文件内容"},
+    ]
+    tools = [{"type": "function", "function": {"name": "read_file"}}, {"type": "function", "function": {"name": "write_file"}}]
+
+    # DashScope Qwen: system 拆分为两段 ephemeral + 尾部消息 ephemeral，tools 不加断点
+    qwen_msgs, qwen_tools = apply_cache_policy(
+        original_messages, tools, base_url="https://dashscope.aliyuncs.com/compatible-mode/v1", model="qwen-plus"
+    )
+    assert qwen_tools == tools
+    assert qwen_msgs[0]["content"] == [
+        {"type": "text", "text": "稳定角色说明", "cache_control": {"type": "ephemeral"}},
+        {"type": "text", "text": "动态项目上下文", "cache_control": {"type": "ephemeral"}},
+    ]
+    assert qwen_msgs[-1]["content"] == [{"type": "text", "text": "文件内容", "cache_control": {"type": "ephemeral"}}]
+    # 原始消息未被修改
+    assert isinstance(original_messages[0]["content"], str)
+    assert isinstance(original_messages[-1]["content"], str)
+
+    # Claude / Anthropic: 最后一个 tool + system 两段 + 尾部消息 = 4 个断点
+    claude_msgs, claude_tools = apply_cache_policy(
+        original_messages, tools, base_url="https://openrouter.ai/api/v1", model="anthropic/claude-sonnet-4"
+    )
+    assert "cache_control" not in claude_tools[0]
+    assert claude_tools[-1]["cache_control"] == {"type": "ephemeral"}
+    assert len(claude_msgs[0]["content"]) == 2
+    assert claude_msgs[-1]["content"][0]["cache_control"] == {"type": "ephemeral"}
+
+    # 普通本地或 OpenAI 端点：保持原样不注入内联 cache_control
+    plain_msgs, plain_tools = apply_cache_policy(original_messages, tools, base_url="https://api.openai.com/v1", model="gpt-4o")
+    assert plain_msgs == original_messages and plain_tools == tools
+

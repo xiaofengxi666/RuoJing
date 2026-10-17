@@ -139,6 +139,165 @@ export function gridStep(base: number, zoom: number, minPx: number) {
   while (step * zoom < minPx) step *= 2
   return step * zoom
 }
+export const ZOOM_PRESETS = [0.25, 0.5, 0.75, 1, 1.5, 2]
+
+// --- 对齐、整理与小地图（交互设计参考 Dify 工作流画布，未复制代码） ------------------------------------
+/** 辅助线：vertical 为竖线（x = at），from/to 是线段在另一轴上的起止。 */
+export type Guide = { vertical: boolean; at: number; from: number; to: number }
+export const SNAP_PX = 6
+const xs = (r: Rect) => [r.x, r.x + r.w / 2, r.x + r.w]
+const ys = (r: Rect) => [r.y, r.y + r.h / 2, r.y + r.h]
+/**
+ * 拖动吸附：移动框的左/中/右（上/中/下）与其他节点最近的对齐位置相差不超过 threshold 时，
+ * 修正位移，并给出与之对齐的辅助线。端口在标题下方固定高度，顶边对齐即连线水平。
+ */
+export function snapMove(box: Rect, others: Rect[], threshold: number): { dx: number; dy: number; guides: Guide[] } {
+  const nearest = (mine: number[], pick: (r: Rect) => number[]) => {
+    let delta = Infinity
+    for (const o of others) for (const a of pick(o)) for (const m of mine) if (Math.abs(a - m) < Math.abs(delta)) delta = a - m
+    return Math.abs(delta) <= threshold ? delta : 0
+  }
+  const dx = nearest(xs(box), xs), dy = nearest(ys(box), ys)
+  const moved = { ...box, x: box.x + dx, y: box.y + dy }
+  const guides: Guide[] = []
+  const collect = (vertical: boolean) => {
+    const pick = vertical ? xs : ys
+    for (const at of pick(moved)) {
+      const hits = others.filter(o => pick(o).some(v => Math.abs(v - at) < 1))
+      if (!hits.length) continue
+      const span = [moved, ...hits].map(r => vertical ? [r.y, r.y + r.h] : [r.x, r.x + r.w])
+      guides.push({ vertical, at, from: Math.min(...span.map(s => s[0])), to: Math.max(...span.map(s => s[1])) })
+    }
+  }
+  collect(true); collect(false)
+  return { dx, dy, guides }
+}
+
+export type AlignMode = 'left' | 'center' | 'right' | 'top' | 'middle' | 'bottom' | 'distribute-x' | 'distribute-y'
+/** 多选对齐 / 等距分布，返回需要移动的节点新坐标。分布至少需要 3 个节点。 */
+export function alignRects(items: { id: string; rect: Rect }[], mode: AlignMode): Record<string, { x: number; y: number }> {
+  const out: Record<string, { x: number; y: number }> = {}
+  const box = unionRects(items.map(i => i.rect))
+  if (!box || items.length < 2) return out
+  if (mode === 'distribute-x' || mode === 'distribute-y') {
+    if (items.length < 3) return out
+    const h = mode === 'distribute-x'
+    const sorted = [...items].sort((a, b) => h ? a.rect.x - b.rect.x : a.rect.y - b.rect.y)
+    const used = sorted.reduce((n, i) => n + (h ? i.rect.w : i.rect.h), 0)
+    const gap = ((h ? box.w : box.h) - used) / (sorted.length - 1)
+    let at = h ? box.x : box.y
+    for (const { id, rect } of sorted) {
+      out[id] = h ? { x: Math.round(at), y: rect.y } : { x: rect.x, y: Math.round(at) }
+      at += (h ? rect.w : rect.h) + gap
+    }
+    return out
+  }
+  for (const { id, rect } of items) {
+    const x = mode === 'left' ? box.x : mode === 'center' ? box.x + (box.w - rect.w) / 2 : mode === 'right' ? box.x + box.w - rect.w : rect.x
+    const y = mode === 'top' ? box.y : mode === 'middle' ? box.y + (box.h - rect.h) / 2 : mode === 'bottom' ? box.y + box.h - rect.h : rect.y
+    out[id] = { x: Math.round(x), y: Math.round(y) }
+  }
+  return out
+}
+
+/**
+ * 一键整理：有连线的节点按最长依赖路径分列（游戏节点固定在最右列），列内按上游的平均次序排，
+ * 减少交叉；没有连线的节点（含便签）排在下方一行。整体保持原来的左上角，视野不会跳走。
+ */
+export function organize(nodes: CanvasNode[], edges: CanvasEdge[], sizeOf: (n: CanvasNode) => { w: number; h: number },
+  gap = { x: 96, y: 40 }): Record<string, { x: number; y: number }> {
+  const out: Record<string, { x: number; y: number }> = {}
+  if (!nodes.length) return out
+  const ids = new Set(nodes.map(n => n.id))
+  const live = edges.filter(e => ids.has(e.from) && ids.has(e.to))
+  const linked = nodes.filter(n => live.some(e => e.from === n.id || e.to === n.id))
+  const loose = nodes.filter(n => !linked.includes(n)).sort((a, b) => a.x - b.x || a.y - b.y)
+  const parents = (id: string) => live.filter(e => e.to === id).map(e => e.from)
+  const layer = new Map<string, number>()
+  const depth = (id: string, path: Set<string>): number => {
+    if (layer.has(id)) return layer.get(id)!
+    if (path.has(id)) return 0
+    path.add(id)
+    const ps = parents(id)
+    const d = ps.length ? 1 + Math.max(...ps.map(p => depth(p, path))) : 0
+    path.delete(id)
+    layer.set(id, d)
+    return d
+  }
+  for (const n of linked) depth(n.id, new Set())
+  const last = Math.max(0, ...linked.filter(n => n.type !== 'game').map(n => layer.get(n.id)! + 1))
+  for (const n of linked) if (n.type === 'game') layer.set(n.id, Math.max(last, layer.get(n.id)!))
+  const columns: CanvasNode[][] = Array.from({ length: Math.max(-1, ...layer.values()) + 1 }, () => [])
+  for (const n of linked) columns[layer.get(n.id)!].push(n)
+  const order = new Map<string, number>()
+  columns.forEach((col, c) => {
+    const key = (n: CanvasNode) => {
+      const ps = parents(n.id).filter(p => order.has(p))
+      return c === 0 || !ps.length ? n.y / 1e4 : ps.reduce((s, p) => s + order.get(p)!, 0) / ps.length
+    }
+    col.sort((a, b) => key(a) - key(b) || a.y - b.y)
+    col.forEach((n, i) => order.set(n.id, i))
+  })
+  const left = Math.min(...nodes.map(n => n.x)), top = Math.min(...nodes.map(n => n.y))
+  const heights = columns.map(col => col.reduce((s, n) => s + sizeOf(n).h, 0) + Math.max(0, col.length - 1) * gap.y)
+  const tallest = Math.max(0, ...heights)
+  let x = left
+  columns.forEach((col, c) => {
+    if (!col.length) return
+    let y = top + (tallest - heights[c]) / 2
+    for (const n of col) { out[n.id] = { x: Math.round(x), y: Math.round(y) }; y += sizeOf(n).h + gap.y }
+    x += Math.max(...col.map(n => sizeOf(n).w)) + gap.x
+  })
+  let lx = left
+  const ly = top + (linked.length ? tallest + gap.y * 2 : 0)
+  for (const n of loose) { out[n.id] = { x: Math.round(lx), y: Math.round(ly) }; lx += sizeOf(n).w + gap.y }
+  return out
+}
+
+/**
+ * 在连线中间插入节点（默认一条规则）：拆成 来源 → 新节点 → 目标。两端间距不够时，
+ * 把目标及其下游整体右移，给新节点让出位置；落点被其他节点占用时向下避让。
+ */
+export function insertOnEdge(doc: Pick<CanvasDoc, 'nodes' | 'edges'>, edgeId: string,
+  rectOf: (n: CanvasNode) => Rect = n => ({ x: n.x, y: n.y, w: NODE_SPECS[n.type].width, h: estimateHeight(n) }), type: CanvasNodeType = 'rule', gap = 64):
+  { nodes: CanvasNode[]; edges: CanvasEdge[]; node: CanvasNode } | null {
+  const edge = doc.edges.find(e => e.id === edgeId)
+  const from = edge && doc.nodes.find(n => n.id === edge.from), to = edge && doc.nodes.find(n => n.id === edge.to)
+  if (!edge || !from || !to || !NODE_SPECS[type].input || !NODE_SPECS[type].output) return null
+  const width = NODE_SPECS[type].width
+  const room = to.x - (from.x + NODE_SPECS[from.type].width)
+  const shift = Math.max(0, width + gap * 2 - room)
+  const downstream = new Set<string>()
+  if (shift) {
+    const stack = [to.id]
+    while (stack.length) {
+      const id = stack.pop()!
+      if (downstream.has(id) || id === from.id) continue
+      downstream.add(id)
+      for (const e of doc.edges) if (e.from === id) stack.push(e.to)
+    }
+  }
+  const nodes = doc.nodes.map(n => downstream.has(n.id) ? { ...n, x: n.x + shift } : n)
+  const s = outputAnchor(from), t = inputAnchor({ ...to, x: to.x + shift })
+  const node = createNode(type, (s.x + t.x - width) / 2, (s.y + t.y) / 2 - HEADER_H - PORT_ROW / 2)
+  const others = nodes.map(rectOf), h = estimateHeight(node), margin = 24
+  for (let i = 0; i < nodes.length; i++) {
+    const hit = others.find(r => intersects({ x: node.x - margin, y: node.y - margin, w: width + margin * 2, h: h + margin * 2 }, r))
+    if (!hit) break
+    node.y = Math.round(hit.y + hit.h + margin + 1)
+  }
+  const edges = [...doc.edges.filter(e => e.id !== edgeId), { id: newId('e'), from: from.id, to: node.id }, { id: newId('e'), from: node.id, to: to.id }]
+  return { nodes: [...nodes, node], edges, node }
+}
+
+/** 小地图：把内容与当前视野一起缩放进 box，mini = world * scale + offset。 */
+export function minimapFrame(content: Rect | null, view: Rect, box: { w: number; h: number }) {
+  const b = unionRects(content ? [content, view] : [view])!
+  const pad = Math.max(b.w, b.h) * 0.06
+  const bounds = { x: b.x - pad, y: b.y - pad, w: b.w + pad * 2, h: b.h + pad * 2 }
+  const scale = Math.min(box.w / bounds.w, box.h / bounds.h)
+  return { scale, ox: (box.w - bounds.w * scale) / 2 - bounds.x * scale, oy: (box.h - bounds.h * scale) / 2 - bounds.y * scale }
+}
 
 // --- 从游戏读取 / AI 建议落到画布 ------------------------------------------------------------------
 /** 自左向右分层：数值与角色在左，规则居中，游戏在右；有连线时按依赖深度分列。 */

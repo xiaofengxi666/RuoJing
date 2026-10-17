@@ -1,0 +1,36 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { progressOf, projectStatus } from '../src/progress.ts'
+import type { Project, Run, Task } from '../src/types.ts'
+
+const project = (preview_url: string | null = null) => ({ preview_url } as Project)
+const task = (id: string, role: string, status: Task['status'], superseded = false) => ({ id, role, status, title: id, superseded } as Task)
+const run = (status: Run['status'], tasks: Task[] = [], extra: Partial<Run> = {}) => ({ status, tasks, prompt: '做一个游戏', ...extra } as Run)
+
+test('production steps follow the run through planning, experts and QA', () => {
+  assert.deepEqual([progressOf(null, project()).current, progressOf(null, project()).tone], [0, 'idle'])
+  assert.equal(progressOf(run('planning'), project()).current, 1)
+  const making = progressOf(run('running', [task('a', 'designer', 'completed'), task('b', 'web_engineer', 'running')]), project())
+  assert.equal(making.current, 2)
+  assert.ok(making.title.includes('1 / 2'))
+  assert.ok(making.desc.includes('b'))
+  assert.equal(progressOf(run('running', [task('qa', 'qa', 'running')]), project()).current, 3)
+})
+
+test('completion only claims the playtest step when there is a game to play', () => {
+  assert.equal(progressOf(run('completed'), project('/play/p/index.html')).done, 5)
+  assert.equal(progressOf(run('completed'), project()).done, 4)
+  const asset = run('completed', [], { acceptance: { goal: '换图', scope: 'asset', criteria: [] } })
+  assert.equal(progressOf(asset, project('/play/p/index.html')).title, '本轮制作完成')
+})
+
+test('project status names the state that needs the creator', () => {
+  assert.equal(projectStatus(null, project()).label, '待开始')
+  assert.deepEqual(projectStatus(null, project('/play/p/index.html')), { label: '可试玩', tone: 'good' })
+  assert.deepEqual(projectStatus(run('awaiting_approval'), project()), { label: '待确认计划', tone: 'warn' })
+  // 被补救计划替代的任务不计入进度
+  const tasks = [task('a', 'designer', 'completed'), task('b', 'web_engineer', 'failed', true), task('c', 'web_engineer', 'running')]
+  assert.deepEqual(projectStatus(run('running', tasks), project()), { label: '制作中 1/2', tone: 'busy' })
+  assert.equal(projectStatus(run('interrupted'), project('/play/p/index.html')).label, '待恢复')
+  assert.equal(projectStatus(run('failed'), project()).label, '待继续')
+})

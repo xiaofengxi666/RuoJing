@@ -175,3 +175,121 @@ def test_binary_asset_imports_are_idempotent_and_reject_unread_or_stale_overwrit
     assert invoke(second, "read_file", path=target)[0]
     assert invoke(second, "import_asset", asset_id=stale, target=target)[0]
     assert (svc.storage.game_dir(pid) / target).read_bytes() == b"stale"
+
+
+def test_edit_file_tolerates_whitespace_and_punctuation_but_only_unique_lines(services):
+    svc = services(lambda m, t: None)
+    pid = svc.storage.create_project("fuzzy", "web", "2d")["id"]
+    svc.storage.write_game_file(pid, "main.js", "function tick() {\n    hp -= 1;  \n    label = \u201cHP\u2014low\u201d;\n}\n"
+                                                "function draw() {\n    hp -= 1;\n}\n")
+    ctx = ToolContext(svc, pid)
+    assert invoke(ctx, "read_file", path="main.js")[0]
+    # 模型写错了缩进和标点：按整行唯一匹配，替换内容平移到文件实际缩进
+    ok, output = invoke(ctx, "edit_file", path="main.js", old="hp -= 1;\nlabel = \"HP-low\";", new="hp -= 2;\nlabel = \"HP\";")
+    assert ok and "第 2–3 行" in output.text, output.text
+    assert svc.storage.read_game_file(pid, "main.js").startswith("function tick() {\n    hp -= 2;\n    label = \"HP\";\n}\n")
+    # 宽松匹配到多处时拒绝修改
+    ok, output = invoke(ctx, "edit_file", path="main.js", old="  hp -= 1;", new="hp = 0;")
+    assert ok, output.text  # 精确子串只出现一次（draw 中），不进入宽松匹配
+    ok, output = invoke(ctx, "edit_file", path="main.js", old="}", new="};")
+    assert not ok and "出现了" in output.text
+    svc.storage.write_game_file(pid, "dup.js", "a  \nb\na \n", expected_revision=None)
+    assert invoke(ctx, "read_file", path="dup.js")[0]
+    ok, output = invoke(ctx, "edit_file", path="dup.js", old="a\n", new="c\n")
+    assert not ok and "匹配到 2 处" in output.text
+    assert svc.storage.read_game_file(pid, "dup.js") == "a  \nb\na \n"
+
+
+def test_edit_file_applies_multiple_edits_atomically(services):
+    svc = services(lambda m, t: None)
+    pid = svc.storage.create_project("multi", "web", "2d")["id"]
+    svc.storage.write_game_file(pid, "cfg.js", "const speed = 1;\nconst jump = 2;\n")
+    ctx = ToolContext(svc, pid)
+    assert invoke(ctx, "read_file", path="cfg.js")[0]
+    ok, output = invoke(ctx, "edit_file", path="cfg.js", edits=[{"old": "speed = 1", "new": "speed = 3"},
+                                                                 {"old": "missing", "new": "x"}])
+    assert not ok and "第 2 处修改失败" in output.text
+    assert svc.storage.read_game_file(pid, "cfg.js") == "const speed = 1;\nconst jump = 2;\n"
+    ok, output = invoke(ctx, "edit_file", path="cfg.js", edits=[{"old": "speed = 1", "new": "speed = 3"},
+                                                                 {"old": "speed = 3;\nconst jump = 2", "new": "speed = 3;\nconst jump = 5"}])
+    assert ok and "替换 2 处" in output.text, output.text
+    assert svc.storage.read_game_file(pid, "cfg.js") == "const speed = 3;\nconst jump = 5;\n"
+    for arguments in ({"old": "a", "edits": [{"old": "a", "new": "b"}]}, {"old": "speed"}, {}):
+        ok, output = invoke(ctx, "edit_file", path="cfg.js", **arguments)
+        assert not ok and "参数校验失败" in output.text
+
+
+def test_search_files_finds_lines_with_glob_regex_and_limits(services):
+    svc = services(lambda m, t: None)
+    pid = svc.storage.create_project("search", "web", "2d")["id"]
+    svc.storage.write_game_file(pid, "src/player.js", "let Score = 0;\nfunction addScore(n) { score += n; }\n")
+    svc.storage.write_game_file(pid, "src/ui/hud.js", "draw(score);\n")
+    svc.storage.write_game_file(pid, "notes.md", "score 规则\n")
+    (svc.storage.game_dir(pid) / "logo.png").write_bytes(b"score")
+    ctx = ToolContext(svc, pid)
+
+    ok, output = invoke(ctx, "search_files", query="score")
+    assert ok and "3 个文件中找到 4 处" in output.text, output.text
+    assert "src/player.js:2: function addScore" in output.text and "logo.png" not in output.text
+    ok, output = invoke(ctx, "search_files", query="score", case_sensitive=True, glob="*.js")
+    assert ok and "notes.md" not in output.text and "player.js:1" not in output.text and "hud.js:1" in output.text
+    ok, output = invoke(ctx, "search_files", query=r"add\w+\(", regex=True, glob="src/*.js")
+    assert ok and "1 个文件中找到 1 处" in output.text
+    ok, output = invoke(ctx, "search_files", query="score", limit=1)
+    assert ok and "仅列出前 1 处" in output.text
+    ok, output = invoke(ctx, "search_files", query="(", regex=True)
+    assert not ok and "正则表达式无效" in output.text
+    assert invoke(ctx, "search_files", query="nothing-here")[1].text.startswith("没有找到匹配")
+    # 搜索不等于读取：直接修改仍要求先 read_file
+    ok, output = invoke(ctx, "edit_file", path="src/ui/hud.js", old="score", new="hp")
+    assert not ok and "read_file" in output.text
+
+
+def test_edit_file_preserves_mixed_line_endings_and_bom_via_lcs(services):
+    svc = services(lambda m, t: None)
+    pid = svc.storage.create_project("mixed_eol", "web", "2d")["id"]
+    game = svc.storage.game_dir(pid)
+    # 混合换行符 + BOM：第1行 CRLF，第2行 LF，第3行 CRLF
+    (game / "mixed.js").write_bytes("\ufeffconst a = 1;\r\nconst b = 2;\nconst c = 3;\r\n".encode("utf-8"))
+    ctx = ToolContext(svc, pid)
+    assert invoke(ctx, "read_file", path="mixed.js")[0]
+    ok, output = invoke(ctx, "edit_file", path="mixed.js", old="const a = 1;\nconst b = 2;", new="const a = 1;\nconst b = 20;")
+    assert ok, output.text
+    # 未改动的第1行仍保持 \r\n，第2行保持 \n，第3行保持 \r\n，BOM 仍保留
+    assert (game / "mixed.js").read_bytes() == "\ufeffconst a = 1;\r\nconst b = 20;\nconst c = 3;\r\n".encode("utf-8")
+
+
+def test_patch_files_atomic_multi_file_add_update_delete_and_syntax_hint(services):
+    svc = services(lambda m, t: None)
+    pid = svc.storage.create_project("patch_test", "web", "2d")["id"]
+    svc.storage.write_game_file(pid, "src/old.js", "const x = 1;\n")
+    svc.storage.write_game_file(pid, "src/remove.js", "obsolete();\n")
+    ctx = ToolContext(svc, pid)
+    assert invoke(ctx, "read_file", path="src/old.js")[0]
+    assert invoke(ctx, "read_file", path="src/remove.js")[0]
+
+    # 任一文件替换失败时，所有文件均不改动
+    ok, output = invoke(ctx, "patch_files", files=[
+        {"action": "add", "path": "src/new.js", "content": "export const y = 2;\n"},
+        {"action": "update", "path": "src/old.js", "edits": [{"old": "nonexistent", "new": "3"}]},
+        {"action": "delete", "path": "src/remove.js"},
+    ])
+    assert not ok and "全部文件未改动" in output.text
+    assert not (svc.storage.game_dir(pid) / "src/new.js").exists()
+    assert svc.storage.read_game_file(pid, "src/old.js") == "const x = 1;\n"
+    assert (svc.storage.game_dir(pid) / "src/remove.js").exists()
+
+    # 全部合法时一次性原子完成，并对 JSON 提供轻量语法检查提醒
+    ok, output = invoke(ctx, "patch_files", files=[
+        {"action": "add", "path": "src/new.js", "content": "export const y = 2;\n"},
+        {"action": "add", "path": "config.json", "content": "{broken json"},
+        {"action": "update", "path": "src/old.js", "edits": [{"old": "x = 1", "new": "x = 10"}]},
+        {"action": "delete", "path": "src/remove.js"},
+    ])
+    assert ok, output.text
+    assert "A src/new.js" in output.text and "M src/old.js" in output.text and "D src/remove.js" in output.text
+    assert "语法提醒：JSON" in output.text
+    assert svc.storage.read_game_file(pid, "src/new.js") == "export const y = 2;\n"
+    assert svc.storage.read_game_file(pid, "src/old.js") == "const x = 10;\n"
+    assert not (svc.storage.game_dir(pid) / "src/remove.js").exists()
+

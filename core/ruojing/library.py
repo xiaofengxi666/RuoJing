@@ -15,6 +15,7 @@ from .events import now
 from .storage import new_id
 from .retrieval import rank
 from .capabilities import TeamInput, MCPInput, ROLE_IDS, engineer_for
+from .skillpacks import pack_skills
 ENGINEER_ROLES = {"godot_engineer", "web_engineer", "engine_engineer"}
 ENGINE_IDS = {"godot", "web", "cocos", "unity", "unreal"}
 
@@ -96,7 +97,7 @@ BUILTIN_SKILLS = [
          roles=["qa", "producer"], engines=[], instructions="根据用户需求与 GDD 逐条核验核心玩法、胜负、重开、输入、资源加载与运行错误。每个问题提供复现步骤、实际结果、预期结果与严重程度。无法运行的项目明确说明未验证部分，不把静态检查描述成试玩通过。"),
 ]
 
-MAX_SELECTED_SKILLS = len(BUILTIN_SKILLS) + 100
+MAX_SELECTED_SKILLS = len(BUILTIN_SKILLS) + len(pack_skills()) + 100
 # 每个专家会话的 Skill 正文上限：预先选定的与按需加载的合计。
 SKILL_BUDGET = 24000
 # 每位专家在同一引擎下常驻 Skill 正文合计上限，保存或启用超出时拒绝，而不是运行时静默丢弃。
@@ -129,6 +130,8 @@ class Library:
         for kind in ("teams", "mcps", "plugins"):
             self._data.setdefault(kind, [])
         self._data.setdefault("knowledge_sources", [])
+        # 内置技能包默认不启用，这里记录创作者在技能广场中启用的。
+        self._data.setdefault("enabled_pack_skills", [])
         from .knowledge_sources import KnowledgeSources
         self.sources = KnowledgeSources(self)
         # 旧版知识没有适用范围字段，视为适用于所有专家与引擎。
@@ -150,15 +153,17 @@ class Library:
 
     @staticmethod
     def _skills(data):
-        # 内置 Skill 固定常驻；插件 Skill 来自第三方，固定按需；旧版自定义 Skill 没有该字段时按需。
+        # 内置 Skill 固定常驻；技能包与插件 Skill 来自第三方，固定按需；旧版自定义 Skill 没有该字段时按需。
         builtins = [dict(item, builtin=True, version=1, activation="always", enabled=item["id"] not in data["disabled_builtin"])
                     for item in BUILTIN_SKILLS]
+        enabled_packs = set(data.get("enabled_pack_skills", []))
+        packs = [dict(item, builtin=True, activation="on_demand", enabled=item["id"] in enabled_packs) for item in pack_skills()]
         custom = [{"activation": "on_demand", **item} for item in data["skills"]]
         plugins = [dict(skill, id=f"{plugin['id']}-{index}", builtin=True, plugin_id=plugin["id"],
                         plugin_name=plugin["name"], version=plugin["version"], activation="on_demand",
                         enabled=plugin["enabled"] and skill["enabled"] and f"{plugin['id']}-{index}" not in data["disabled_builtin"])
                    for plugin in data["plugins"] for index, skill in enumerate(plugin["skills"])]
-        return copy.deepcopy(builtins + custom + plugins)
+        return copy.deepcopy(builtins + custom + plugins) + packs
 
     def _check_always_budget(self, data, item_id: str):
         """保存或启用常驻 Skill 前，检查它适用的每位专家、每个引擎下常驻正文合计不超限。"""
@@ -287,7 +292,9 @@ class Library:
                 if not plugin["enabled"]:
                     raise ValueError("所属插件已停用，请先在扩展中心启用插件")
             data = copy.deepcopy(self._data)
-            if item_id in {item["id"] for item in self.skills() if item["builtin"]}:
+            if skill and skill.get("pack"):
+                self._set_pack_enabled(data, [item_id], enabled)
+            elif item_id in {item["id"] for item in self.skills() if item["builtin"]}:
                 if skill.get("plugin_id"):
                     plugin = next(item for item in data["plugins"] if item["id"] == skill["plugin_id"])
                     for index, definition in enumerate(plugin["skills"]):
@@ -305,6 +312,24 @@ class Library:
             self._check_always_budget(data, item_id)
             self._commit(data)
             return next(item for item in self.skills() if item["id"] == item_id)
+
+    def toggle_pack_skills(self, item_ids: list[str], enabled: bool):
+        """在技能广场中整组启停技能包 Skill，一次写入。"""
+        with self._lock:
+            known = {item["id"] for item in pack_skills()}
+            if not set(item_ids) <= known:
+                raise ValueError("只能批量启停内置技能包中的 Skill，请刷新后重试")
+            data = copy.deepcopy(self._data)
+            self._set_pack_enabled(data, item_ids, enabled)
+            self._commit(data)
+            chosen = set(item_ids)
+            return [item for item in self.skills() if item["id"] in chosen]
+
+    @staticmethod
+    def _set_pack_enabled(data, item_ids, enabled):
+        current = set(data.setdefault("enabled_pack_skills", []))
+        current = current | set(item_ids) if enabled else current - set(item_ids)
+        data["enabled_pack_skills"] = sorted(current)
 
     def delete(self, kind: str, item_id: str, version: int):
         with self._lock:

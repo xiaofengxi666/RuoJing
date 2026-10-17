@@ -1,6 +1,7 @@
 """按工作空间汇总模型用量：运行 → 任务（会话）→ 模型，只读已有调用记录。
 
 Core 不保存模型单价，这里只汇总请求、Token 与耗时；未知用量单独计数，不按 0 估算。
+cached_tokens 是服务商报告的提示词缓存命中输入 Token（已含在 prompt_tokens 内），未报告的调用按 0 计。
 """
 import json
 
@@ -11,7 +12,7 @@ MAX_EXTRA = 500
 
 
 def bucket():
-    return dict(calls=0, failed=0, prompt_tokens=0, completion_tokens=0, unknown_calls=0, elapsed_ms=0)
+    return dict(calls=0, failed=0, prompt_tokens=0, completion_tokens=0, cached_tokens=0, unknown_calls=0, elapsed_ms=0)
 
 
 def add(target, call):
@@ -21,8 +22,17 @@ def add(target, call):
     if type(call.get("prompt_tokens")) is int and type(call.get("completion_tokens")) is int:
         target["prompt_tokens"] += call["prompt_tokens"]
         target["completion_tokens"] += call["completion_tokens"]
+        if type(call.get("cached_tokens")) is int:
+            target["cached_tokens"] += call["cached_tokens"]
     else:
         target["unknown_calls"] += 1
+
+
+def cache_rate(target) -> str:
+    """缓存命中占已知输入 Token 的比例；服务商未报告命中时显示 —。"""
+    if not target["cached_tokens"] or not target["prompt_tokens"]:
+        return "—"
+    return f"{target['cached_tokens'] / target['prompt_tokens']:.0%}"
 
 
 def by_model(calls):

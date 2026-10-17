@@ -29,7 +29,7 @@ from .examples_api import router as examples_router
 from .community_api import router as community_router
 from .canvas_api import router as canvas_router
 from .workspace_api import router as workspace_router
-from .submissions import Submission as RunIn
+from .submissions import PlanDecisionIn, ResumeIn, Submission as RunIn
 from .always_on import AlwaysOn
 from .providers import image as image_providers
 from .providers import model3d as model3d_providers
@@ -568,16 +568,15 @@ async def cancel_run(request: Request, rid: str):
         raise HTTPException(409, str(error)) from None
 
 
-class CallResolution(BaseModel):
-    session_id: str = Field(min_length=1, max_length=200)
-    key: str = Field(min_length=1, max_length=100)
-    decision: Literal["retry", "skip"]
-
-
 class SteeringIn(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     text: str = Field(min_length=1, max_length=4000)
     request_id: str = Field(min_length=1, max_length=80, pattern=r"^[A-Za-z0-9_-]+$")
+
+
+class SteeringUpdateIn(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    text: str = Field(min_length=1, max_length=4000)
 
 
 @app.post("/api/runs/{rid}/steering")
@@ -592,15 +591,28 @@ async def steer_run(request: Request, rid: str, body: SteeringIn):
         raise HTTPException(503, "补充要求尚未保存，请稍后重试。") from None
 
 
-class ResumeIn(BaseModel):
-    resolutions: list[CallResolution] = Field(default_factory=list, max_length=100)
+@app.patch("/api/runs/{rid}/steering/{sid}")
+async def update_steering(request: Request, rid: str, sid: str, body: SteeringUpdateIn):
+    try:
+        return request.app.state.team.update_steering(rid, sid, body.text)
+    except KeyError:
+        raise HTTPException(404, "运行或补充要求不存在") from None
+    except ValueError as error:
+        raise HTTPException(409, str(error)) from None
+    except OSError:
+        raise HTTPException(503, "补充要求修改尚未保存，请稍后重试。") from None
 
 
-class PlanDecisionIn(BaseModel):
-    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
-    action: Literal["approve", "revise"]
-    feedback: str = Field("", max_length=2000)
-    answers: dict[str, int] = Field(default_factory=dict, max_length=3)
+@app.delete("/api/runs/{rid}/steering/{sid}")
+async def withdraw_steering(request: Request, rid: str, sid: str):
+    try:
+        return request.app.state.team.withdraw_steering(rid, sid)
+    except KeyError:
+        raise HTTPException(404, "运行或补充要求不存在") from None
+    except ValueError as error:
+        raise HTTPException(409, str(error)) from None
+    except OSError:
+        raise HTTPException(503, "补充要求撤回尚未保存，请稍后重试。") from None
 
 
 @app.post("/api/runs/{rid}/plan")

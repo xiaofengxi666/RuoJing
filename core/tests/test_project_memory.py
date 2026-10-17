@@ -156,3 +156,134 @@ def test_memory_lifecycle_api_validation_and_preview(tmp_path, monkeypatch):
         selected = client.post("/api/context/preview", json=dict(project_id=pid, prompt="蓝色棋盘")).json()["project_memories"]
         assert entry["id"] not in {m["id"] for m in selected}
         assert client.patch(url, json={"state": "active", "enabled": True}).json()["state"] == "active"
+
+
+def restored_project(store):
+    """v0 → 运行 run_previous 产出 v1（带记忆）→ 恢复到 v0。返回 (pid, v0, 恢复结果, 记忆)。"""
+    pid = store.create_project("memory lineage", "web", "2d")["id"]
+    store.write_game_file(pid, "index.html", "v0\n")
+    base = store.history.capture(pid, kind="run_start", label="运行前")
+    store.memory.add(pid, "棋盘必须保留高对比度配色", "decision")
+    store.write_game_file(pid, "index.html", "v1\n")
+    run = history_run(pid)
+    run["version_id"] = store.history.capture(pid, kind="run_end", label="蓝色棋盘", parent_id=base["id"])["id"]
+    items = store.memory.collect(run)
+    assert store.memory.version_flags(pid, items) == (set(), set())
+    result = store.history.restore(pid, base["id"], store.game_revision(pid))
+    return pid, base, result, items
+
+
+def test_restore_marks_undone_decisions_stale_and_failures_may_recur(tmp_path):
+    store = Storage(tmp_path)
+    pid, base, result, items = restored_project(store)
+    stale, recur = store.memory.version_flags(pid, store.memory.list(pid))
+    previous = [m for m in items if m["run_id"] == "run_previous"]
+    # 被撤回版本的设计决定待核对，历史问题可能复发；否定方案、用户修正和手动记录不随源码回退。
+    assert stale == {m["id"] for m in previous if m["kind"] == "decision"}
+    assert recur == {m["id"] for m in previous if m["kind"] == "failure"}
+    decision = next(m for m in items if m["text"].startswith("棋盘使用蓝色"))
+    failure = next(m for m in items if "重置 moves" in m["text"])
+    selected = store.memory.retrieve(pid, "棋盘蓝色")
+    ids = [m["id"] for m in selected]
+    assert decision["id"] in ids and next(m for m in selected if m["id"] == decision["id"])["stale"]
+    # 不作为常驻约束，排在有效记忆之后，并在提示词中注明待核对。
+    assert all(not m.get("stale") for m in selected[:ids.index(decision["id"])])
+    assert decision["id"] not in {m["id"] for m in store.memory.retrieve(pid, "无关需求")}
+    assert "待核对" in memory_prompt(selected)
+    assert "待核对" not in memory_prompt([m for m in selected if not m.get("stale")])
+    # 历史问题保持原有优先级：紧随常驻约束、排在相关记忆最前，只提示可能复发。
+    selected = store.memory.retrieve(pid, "修复重开计步")
+    index = [m["id"] for m in selected].index(failure["id"])
+    assert selected[index]["may_recur"] and not selected[index].get("stale")
+    assert all(m["kind"] in {"correction", "decision"} and not m.get("stale") for m in selected[:index])
+    prompt = memory_prompt([selected[index]])
+    assert "可能复发" in prompt and "记录此问题时所在的版本已被撤回" in prompt and "待核对" not in prompt
+    # 恢复回撤回前的状态，标记自动解除，不改写 memory.json。
+    store.history.restore(pid, result["backup_id"], store.game_revision(pid))
+    assert store.memory.version_flags(pid, store.memory.list(pid)) == (set(), set())
+    assert all(m["revision"] == 1 for m in store.memory.list(pid))
+
+
+def test_confirm_reanchors_stale_decision_and_dream_skips_it(tmp_path):
+    store = Storage(tmp_path)
+    pid, base, result, items = restored_project(store)
+    decision = next(m for m in items if m["text"].startswith("棋盘使用蓝色"))
+    failure = next(m for m in items if "重置 moves" in m["text"])
+    store.memory.add(pid, "棋盘使用蓝色，保留高对比度", "decision")  # 与待核对记录近似重复
+    batch = store.memory.dream(pid)
+    assert decision["id"] not in {c["memory_id"] for c in batch["changes"]}
+    # 历史问题不待核对，无需确认；改写内容也不解除可能复发。
+    with pytest.raises(ValueError, match="设计决定"):
+        store.memory.update(pid, failure["id"], confirm=True)
+    rewritten = store.memory.update(pid, failure["id"], text="重开后计步需归零", expected_revision=failure["revision"])
+    assert "confirmed_versions" not in rewritten
+    assert failure["id"] in store.memory.version_flags(pid, store.memory.list(pid))[1]
+    confirmed = store.memory.update(pid, decision["id"], confirm=True)
+    assert confirmed["action"] == "confirm" and confirmed["confirmed_versions"] == [result["version"]["id"]]
+    edited = store.memory.update(pid, decision["id"], text="棋盘使用蓝色", expected_revision=confirmed["revision"])
+    assert edited["confirmed_versions"] == [result["version"]["id"]]
+    assert decision["id"] not in store.memory.version_flags(pid, store.memory.list(pid))[0]
+    # 回滚到更早修订不算重新认可。
+    rolled = store.memory.update(pid, decision["id"], restore_revision=1, expected_revision=edited["revision"])
+    assert rolled["action"] == "restore"
+    # 再恢复到比确认时更早的版本，确认随之失效。
+    store.write_game_file(pid, "index.html", "v2\n")
+    later = store.history.capture(pid, kind="run_end", label="之后")
+    store.history.restore(pid, base["id"], later["revision"])
+    assert decision["id"] in store.memory.version_flags(pid, store.memory.list(pid))[0]
+
+
+def test_resolved_failure_resurfaces_when_fix_version_is_undone(tmp_path):
+    store = Storage(tmp_path)
+    pid = store.create_project("memory recur", "web", "2d")["id"]
+    store.write_game_file(pid, "index.html", "bug\n")
+    base = store.history.capture(pid, kind="run_start", label="修复前")
+    failure = store.memory.add(pid, "重开后计步未归零", "failure")
+    store.write_game_file(pid, "index.html", "fixed\n")
+    fixed = store.history.capture(pid, kind="run_end", label="修复计步", parent_id=base["id"])
+    resolved = store.memory.update(pid, failure["id"], state="resolved")
+    assert resolved["resolved_version"] == fixed["id"]
+    assert store.memory.retrieve(pid, "重开计步") == []
+    # 恢复到修复之前：修复随之撤回，已解决的问题按原有优先级重新参与检索。
+    result = store.history.restore(pid, base["id"], store.game_revision(pid))
+    selected = store.memory.retrieve(pid, "重开计步")
+    assert [m["id"] for m in selected] == [failure["id"]] and selected[0]["may_recur"]
+    assert "标记已解决时所在的版本已被撤回" in memory_prompt(selected)
+    # 恢复回修复后的版本自动解除；在当前版本上再次标记已解决也会解除。
+    store.history.restore(pid, result["backup_id"], store.game_revision(pid))
+    assert store.memory.retrieve(pid, "重开计步") == []
+    store.history.restore(pid, base["id"], store.game_revision(pid))
+    assert failure["id"] in store.memory.version_flags(pid, store.memory.list(pid))[1]
+    again = store.memory.update(pid, failure["id"], state="resolved")
+    assert again["resolved_version"] not in {None, fixed["id"]}
+    assert store.memory.retrieve(pid, "重开计步") == []
+    # 重新作为参考时清除解决版本；回滚到已解决的修订会恢复当时的锚点。
+    reopened = store.memory.update(pid, failure["id"], state="active")
+    assert "resolved_version" not in reopened
+    rolled = store.memory.update(pid, failure["id"], restore_revision=resolved["revision"],
+                                 expected_revision=reopened["revision"])
+    assert rolled["state"] == "resolved" and rolled["resolved_version"] == fixed["id"]
+    assert failure["id"] in store.memory.version_flags(pid, store.memory.list(pid))[1]
+
+
+def test_memory_api_reports_version_flags_and_confirms(tmp_path, monkeypatch):
+    monkeypatch.setenv("RUOJING_HOME", str(tmp_path))
+    with creator_client(monkeypatch) as client:
+        store = client.app.state.services.storage
+        pid, _, _, items = restored_project(store)
+        url = f"/api/projects/{pid}/memories"
+        listed = {m["id"]: m for m in client.get(url).json()["items"]}
+        decision = next(m for m in items if m["text"].startswith("棋盘使用蓝色"))
+        failure = next(m for m in items if "重置 moves" in m["text"])
+        assert listed[decision["id"]]["stale"] and not listed[decision["id"]]["may_recur"]
+        assert listed[failure["id"]]["may_recur"] and not listed[failure["id"]]["stale"]
+        assert not all(m["stale"] or m["may_recur"] for m in listed.values())
+        assert client.patch(f"{url}/{failure['id']}", json={"confirm": True}).status_code == 400
+        preview = client.post("/api/context/preview", json=dict(project_id=pid, prompt="重开计步")).json()
+        assert next(m for m in preview["project_memories"] if m["id"] == failure["id"])["may_recur"]
+        assert client.patch(f"{url}/{decision['id']}", json={"confirm": False}).status_code == 422
+        assert client.patch(f"{url}/{decision['id']}", json={"confirm": True, "restore_revision": 1}).status_code == 422
+        assert client.patch(f"{url}/{decision['id']}", json={"confirm": True}).status_code == 200
+        assert not {m["id"]: m["stale"] for m in client.get(url).json()["items"]}[decision["id"]]
+        preview = client.post("/api/context/preview", json=dict(project_id=pid, prompt="棋盘蓝色")).json()
+        assert not any(m.get("stale") for m in preview["project_memories"] if m["id"] == decision["id"])
