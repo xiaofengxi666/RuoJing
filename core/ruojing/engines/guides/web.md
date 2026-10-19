@@ -38,7 +38,18 @@ function drawSprite(ctx, name, t, x, y, facing = 1, scale = 1) {
 - 碰撞用 AABB / 圆形检测即可；粒子、震屏、缓动能显著提升手感。
 
 ## 3D（three.js）
-- 已配置 importmap：`import * as THREE from 'three'`，扩展用 `import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'`、`'three/addons/controls/OrbitControls.js'`。
+- **必须本地化 three.js**：试玩环境禁止外网访问，不得使用 unpkg.com 或其他 CDN。方案二选一：
+  - 方案 A：用 `import_asset` 把 three.min.js 和插件（GLTFLoader 等）导入到 `assets/lib/`，用相对路径 importmap：`{ "three": "./assets/lib/three.min.js" }`。
+  - 方案 B：用原生 WebGL2 自建渲染器（`src/engine/`），无需 three.js。
+- importmap 示例（方案 A）：
+  ```json
+  {
+    "imports": {
+      "three": "./assets/lib/three.min.js",
+      "three/addons/": "./assets/lib/three-addons/"
+    }
+  }
+  ```
 - `renderer.setAnimationLoop(loop)`；监听 resize 更新相机与渲染尺寸。
 - 加载 glb：`const gltf = await new GLTFLoader().loadAsync('./assets/x.glb'); scene.add(gltf.scene);`（Y 轴向上，单位米）。
 
@@ -49,7 +60,7 @@ function drawSprite(ctx, name, t, x, y, facing = 1, scale = 1) {
 - 音频需在首次用户交互后再 `AudioContext.resume()`；可以用 WebAudio 合成简单音效，无需音频文件。
 - 最高分可存 `localStorage`，读写须 try/catch，校验数值；浏览器限制存储时游戏仍能运行。音效有开关，音频启动失败时静音继续。
 - 只保留一个游戏循环。重开时重置输入、分数、实体、计时器和难度，不重复绑定监听或启动额外循环。实体和粒子设数量上限；尊重 prefers-reduced-motion，降低震屏/闪烁。
-- 不要访问外部网络（three.js 已本地化）。
+- 不要访问外部网络（必须本地化 three.js 或用原生 WebGL2）。
 
 ## 自检流程
 写完调用 `engine_validate`（引用文件检查 + 脚本语法检查），再调用 `engine_run`（无头浏览器加载并收集运行时错误）与 `read_runtime_errors`，有错误就修复后重试。

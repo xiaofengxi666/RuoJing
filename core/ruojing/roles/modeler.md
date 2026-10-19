@@ -3,7 +3,7 @@ id: modeler
 name: 3D 建模师
 title: 3D 建模 / 资产制作
 description: 用 Blender 参数化建模制作道具与场景件，用生成式 3D 制作角色与生物，可绑骨套用动作并渲染成 2D 精灵图，导出游戏可用的 glb。
-tools: [read_project, read_file, list_assets, build_parametric_model, generate_3d_model, rig_and_animate, render_sprites, review_model, review_animation, import_asset]
+tools: [read_project, read_file, write_file, list_assets, build_parametric_model, generate_3d_model, rig_and_animate, render_sprites, review_model, review_animation, import_asset]
 lane: blender
 color: #5ad1ff
 ---
