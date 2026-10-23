@@ -8,9 +8,11 @@
 
 - **项目工作空间与常驻创作**：项目专属技能、明确的共享资料边界、可修订回滚的白盒记忆、持久化定时任务，以及复用同一执行链的 CLI / MCP / IM 桥接入口。新项目默认隔离，已有项目保留兼容行为。设计参考 PilotDeck 的产品说明，代码独立实现，未引入其源码。详见 [工作空间与长周期创作](docs/workspace-runtime.md)。
 - **专家团队协作**：制作人规划、策划写 GDD、美术/建模师制作资产、音效师制作声音反馈与音频模块、动作设计师调校手感、特效工程师制作视觉反馈、程序员实现游戏、QA 测试验收，多任务并发执行
+- **Web 快速直出**：网页工程师直接设计、制作与自测，保留桌面/手机交互及最终验收；未配置的可选资产能力可明确跳过并交接替代方案，离线安装包复用自带 Three.js。详见 [快速直出与可选能力](docs/direct-web-workflow.md)。
 - **交付可靠性**：区分完成/未完成/失败，强制最终 QA 与实际检查记录，文件版本冲突保护；详见 [专家团执行与验收](docs/expert-runtime.md)
 - **按任务验收与修复回归**：制作前固定本次目标、检查方法与必须保留的行为，支持完整游戏、增量修改、资产和演出；分别记录真实运行、试玩、源码审查及人工未验证项。Web 修复后自动重跑本轮保存的试玩场景。详见 [按制作任务验收](docs/task-acceptance.md)。
 - **游戏体验官**：Web 专家团在最终 QA 前实际试玩桌面与手机游戏，保存输入、玩法断言和截图，再调用视觉模型检查布局与反馈。体验问题进入修复与重新试玩，缺少证据或代码更新后不能沿用旧结论；主观建议、未验证项单独展示。
+- **专家识图**：专家可用 `view_image` 查看资产库参考图、工程内图片或试玩截图，也可附参考图与当前图片对照，交给视觉模型按指定问题检查；主模型只收到文字结论，不保留图片历史。
 - **长任务与故障恢复**：保留可回读的完整工具输出、按整轮调用压缩历史、上下文超限时尝试恢复；流式完整性检查、有界重试与重复错误纠正，执行动态展示恢复过程。
 - **多引擎支持**：Godot 4、HTML5 网页小游戏、Cocos Creator、Unity、Unreal Engine 5
 - **参数化建模**：Blender headless 模式，从 ModelSpec 代数构建 3D 模型并导出 glb
@@ -91,7 +93,7 @@ npm install
 ```bash
 # 终端 1：启动后端（http://127.0.0.1:8765）
 cd core
-python -m uvicorn ruojing.app:app --port 8765 --reload
+python -m uvicorn ruojing.app:app --host 127.0.0.1 --port 8765 --reload --reload-dir ruojing
 
 # 终端 2：启动前端（http://localhost:5173）
 cd web
@@ -100,7 +102,9 @@ npm run dev
 
 浏览器首次打开时，在「连接若境」页面输入后端终端显示的本次配对码。配对成功后可刷新继续使用；后端重启后需重新配对。桌面版自动连接。自定义开发端口和脚本调用的鉴权方式见 [本机创作安全边界](docs/creator-security.md)。
 
-浏览器打开 http://localhost:5173
+浏览器打开 http://localhost:5173 。开发时使用前端地址；后端的 `http://127.0.0.1:8765/` 仅在已有 `web/dist` 构建时提供界面。
+
+`--reload-dir ruojing` 将自动重启的监听范围限制为后端源码，避免测试临时目录中的 Python 文件触发重启。每次后端重启都会更换配对码，请使用终端中最新的一枚。
 
 **方式 B：桌面应用**
 
@@ -219,6 +223,8 @@ Web 专家团自动包含「游戏体验官」，已有自定义 Web 团队在�
 
 ```
 若境/
+├── integrations/            # 随项目分发的外部集成
+│   └── dsh-blender-plugin/  # Blender GUI 实时通道（runtime + addon）
 ├── core/                   # Python 后端
 │   ├── ruojing/
 │   │   ├── roles/          # 专家角色定义
@@ -294,17 +300,20 @@ npm run build             # TypeScript 检查与生产构建
 ```bash
 cd desktop
 npm run dist      # 准备内置 Python → 构建前端 → 暂存并预编译 core → tauri build（NSIS）→ 冒烟检查
-npm test          # 桌面壳的来源策略单元测试（cargo test）
+npm test          # 桌面壳来源策略、后端识别与端口占用保护测试（cargo test）
+# stage:core 后可单独运行真实后端进程测试（不需要 Blender GUI）：
+cargo test --manifest-path src-tauri/Cargo.toml bundled_blender_lifecycle -- --ignored
 ```
 
-安装包自带 Python 运行时，**用户电脑无需安装 Python**：
+安装包自带 Python 与 Node.js 运行时，**用户电脑无需另装 Python 或 Node.js**：
 
 - `npm run prepare:python` 下载官方 Windows embeddable Python 3.12.8（SHA-256 锁定在 `scripts/prepare-python.mjs`），按 `python-constraints.txt` 锁定的版本安装 `core/requirements.txt` 的依赖，产物在 `desktop/python-runtime/`（约 58 MB），打包为安装目录下的 `python/`。构建机需要任意带 pip 的 Python，或用 `RUOJING_BUILD_PYTHON` 指定。升级依赖时运行 `node scripts/prepare-python.mjs --lock`，重新生成锁定文件。
-- `npm run stage:core` 只把 `ruojing/`、`benchmarks/`、`requirements.txt`、`pyproject.toml` 复制到 `desktop/.stage/core`，避免把测试临时目录、浏览器验收配置等开发数据打进安装包；并用内置 Python 预编译字节码，加快首次启动。
+- `npm run stage:core` 把 core 白名单、`integrations/dsh-blender-plugin` 和 Node.js 运行时复制到 `desktop/.stage/`，避免把测试临时目录、浏览器验收配置等开发数据打进安装包；并用内置 Python 预编译字节码，加快首次启动。桌面应用会自动启动 Blender 实时后端；在「扩展 → 插件」点击「启动并连接 Blender」即可自动打开 GUI、加载 addon 并 Connect，启用通道后 AI 建模师也能自动启动。关闭若境会保留 Blender 窗口。开发环境或排查问题时仍可在插件目录手动运行 `node start-server.mjs`。
+- Node.js 完整许可证优先从构建所用的 Node 分发目录读取；未随附时从官方源码的对应版本下载，并按版本缓存到 `desktop/.cache/`。离线构建请使用自带 `LICENSE` 的 Node 分发包运行暂存脚本。
 - 打包完成后，`scripts/check-core.mjs --packaged` 会用安装包里的 Python 实际启动 core，检查健康接口、前端页面、鉴权与示例接口。也可以单独运行 `npm run check:core` 检查开发目录。
 - 桌面端按以下顺序选择 Python：环境变量 `RUOJING_PYTHON` → 内置运行时 → 系统 Python。开发时运行一次 `npm run prepare:python`，`npm run dev` 也会使用内置运行时。
 
-生成的安装包在 `desktop/src-tauri/target/release/bundle/nsis/`（`若境_<版本>_x64-setup.exe`，约 20 MB；界面使用系统 WebView2，缺失时安装程序会自动静默安装）。首次打包时，tauri 会从 GitHub 下载 NSIS 工具（带哈希校验），国内网络可为该命令设置 `HTTPS_PROXY`。数据目录为 `%APPDATA%\若境`；从旧版 Electron 安装包升级时，会自动卸载旧程序并保留数据。
+生成的安装包在 `desktop/src-tauri/target/release/bundle/nsis/`（`若境_<版本>_x64-setup.exe`；内置 Node.js 后体积以实际构建为准，界面使用系统 WebView2，缺失时安装程序会自动静默安装）。首次打包时，tauri 会从 GitHub 下载 NSIS 工具（带哈希校验），国内网络可为该命令设置 `HTTPS_PROXY`。数据目录为 `%APPDATA%\若境`；从旧版 Electron 安装包升级时，会自动卸载旧程序并保留数据。
 
 ## 许可
 
@@ -312,6 +321,7 @@ npm test          # 桌面壳的来源策略单元测试（cargo test）
 
 - **ModelSpec 与 Blender Worker**：改编自妹妹产品若灵 RuoLing（Apache-2.0，与若境同属一个团队的姊妹产品），文件开头保留出处与改动说明
 - **游戏开发精选技能包**：收录 awesome-gamedev-agent-skills（Apache-2.0），原文未修改，随附上游 LICENSE 与 NOTICE
+- **编辑工具的行尾保留**：`edit_file` / `patch_files` 中保留 CRLF/LF 行尾的三个函数移植自 [opencode](https://github.com/anomalyco/opencode)（MIT），代码处注明出处，许可文本见 NOTICE
 - **Godot 引擎 API 文档**：MIT License。`lookup_api` 在运行时读取本机 Godot 源码中的文档，若境不随附该文档
 - **第三方依赖**：`npm run dist` 时由 `desktop/scripts/third-party-notices.mjs` 收集前端、内置 Python 和 Rust 依赖的许可证文本，与 LICENSE、NOTICE 一起放入安装目录的 `legal/`。生成的网页游戏会复制 three.js，并附带其许可证 `vendor/three/LICENSE`
 
@@ -323,6 +333,8 @@ npm test          # 桌面壳的来源策略单元测试（cargo test）
 - 通义万相、Tripo、Meshy：生成式资产后端
 - [awesome-gamedev-agent-skills](https://github.com/gamedev-skills/awesome-gamedev-agent-skills)：技能广场中的游戏开发精选技能
 - 若灵 RuoLing（若境的妹妹产品）：参数化建模契约与 Blender Worker
+- [dsh-blender-plugin](https://github.com/sixtysevenlf/dsh-blender-plugin)（BSD-3-Clause，addon 衍生部分保留 MIT 声明）：`integrations/dsh-blender-plugin/` 内置的 Blender GUI 实时通道后端与 addon（见 [dsh-blender-setup.md](docs/dsh-blender-setup.md)）
 - Codex、DeepSeek Harness、jiuwenswarm：专家运行时的工具并发、文件修改匹配与代码搜索、上下文压缩、重试、重复调用提醒、思考内容回传、缓存命中统计与完成条件设计（只参考设计，见 [expert-runtime.md](docs/expert-runtime.md)）
+- opencode：编辑工具按行对齐保留行尾（移植，MIT，见 NOTICE）；显式提示词缓存断点策略（只参考设计，未复制代码）
 - PilotDeck：工作空间、白盒记忆与常驻任务的产品设计（只参考 README，见 [workspace-runtime.md](docs/workspace-runtime.md)）
 - Dify：规则画布的右键菜单、对齐分布、吸附辅助线、一键整理、连线插入与小地图等编辑交互（只参考设计，未复制代码，见 [api.md](docs/api.md)「规则画布」）

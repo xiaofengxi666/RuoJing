@@ -1010,6 +1010,8 @@ select option {
   color: var(--text-dim);
   word-break: break-all;
 }
+.change-list li { display: flex; justify-content: space-between; gap: 8px; }
+.change-list li.change-deleted { color: var(--danger); }
 
 /* ---------- activity feed ---------- */
 .feed {

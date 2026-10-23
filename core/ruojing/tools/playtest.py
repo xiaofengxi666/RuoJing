@@ -94,7 +94,7 @@ async def review_playtest(ctx: ToolContext, args: VisualReviewArgs):
     for frame in selected:
         content += [{"type": "text", "text": frame["label"]}, image_part(safe_join(root, frame["file"]))]
     async with asyncio.timeout(60), ctx.lane("llm"):
-        reply = await ctx.services.model.chat([{"role": "user", "content": content}],
+        reply = await ctx.chat([{"role": "user", "content": content}], budget_defer_safe=True,
             model=ctx.services.settings.get("llm.vision_model") or None, max_tokens=1800)
     try:
         if reply.finish_reason in {"length", "content_filter"}:

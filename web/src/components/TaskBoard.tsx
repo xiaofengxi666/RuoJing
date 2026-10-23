@@ -4,8 +4,10 @@ import { TASK_STATUS_LABEL } from '../feed'
 import { roleColor, roleOf, useMeta } from '../meta'
 import type { Task } from '../types'
 import ExperienceDetails from './ExperienceDetails'
+import TaskDiffPanel from './TaskDiffPanel'
 
 type Props = {
+  runId?: string
   tasks: Task[]
   selected: string | null
   onSelect: (taskId: string) => void
@@ -14,7 +16,7 @@ type Props = {
 
 const TASK_TONE: Record<string, string> = { running: 'busy', completed: 'good', incomplete: 'warn', failed: 'bad', cancelled: 'warn' }
 
-export default function TaskBoard({ tasks, selected, onSelect, planning }: Props) {
+export default function TaskBoard({ tasks, selected, onSelect, planning, runId }: Props) {
   const { roles } = useMeta()
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
 
@@ -98,6 +100,7 @@ export default function TaskBoard({ tasks, selected, onSelect, planning }: Props
                 </span>
                 <span className="task-chips">
                   {t.superseded && <span className="status-chip" title="制作人已安排补救任务替代此任务"><i />已替代</span>}
+                  {!!t.changes?.length && <span className="status-chip" title="该任务改动过的文件">{t.changes.length} 个文件</span>}
                   {t.experience && <span className={'status-chip ' + (t.experience.passed ? 'good' : 'warn')}>{t.experience.passed ? '体验通过' : '体验待修复'}</span>}
                   <span className={'status-chip ' + (TASK_TONE[t.status] ?? '')}>
                     {t.status === 'running' ? <LoaderCircle size={11} className="spin" /> : <i />}
@@ -144,6 +147,20 @@ export default function TaskBoard({ tasks, selected, onSelect, planning }: Props
                       </ul>
                     </>
                   )}
+                  {!!t.changes?.length && (
+                    <>
+                      <span className="section-eyebrow">文件变更</span>
+                      <ul className="artifact-list change-list">
+                        {t.changes.map((change) => (
+                          <li key={change.path} className={change.deleted ? 'change-deleted' : ''}>
+                            <span>{change.deleted ? 'D' : 'M'} {change.path}</span>
+                            {change.edits > 1 && <span className="muted"> · {change.edits} 次</span>}
+                          </li>
+                        ))}
+                      </ul>
+                    </>
+                  )}
+                  {runId && <TaskDiffPanel key={`${runId}:${t.id}`} runId={runId} taskId={t.id}/>}
                 </div>
               )}
             </li>

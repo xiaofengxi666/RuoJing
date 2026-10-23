@@ -1,0 +1,218 @@
+/** Pure event-log playback. No API, model, tool or file mutation is reachable here. */
+import { reduceFeed, RUN_STATUS_LABEL, TASK_STATUS_LABEL, type FeedItem } from './feed.ts'
+import type { ReplayMetadata, RuoEvent, RunStatus, Task, TaskStatus } from './types.ts'
+
+export const MAX_REPLAY_BYTES = 32 * 1024 * 1024
+export const MAX_REPLAY_EVENTS = 50_000
+export const REPLAY_SPEEDS = [0.5, 1, 2, 4, 8, 16] as const
+const object = (value: unknown): Record<string, unknown> =>
+  value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {}
+const text = (value: unknown, fallback = '') => typeof value === 'string' ? value : fallback
+const strings = (value: unknown): string[] => Array.isArray(value) ? value.filter((s): s is string => typeof s === 'string') : []
+const number = (value: unknown): number => typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : 0
+const has = (value: object, key: string) => Object.prototype.hasOwnProperty.call(value, key)
+const taskStatus = (value: unknown): TaskStatus => typeof value === 'string' && has(TASK_STATUS_LABEL, value) ? value as TaskStatus : 'pending'
+
+export type ReplayDocument = {
+  metadata: ReplayMetadata
+  events: RuoEvent[]
+  offsets: number[]
+  duration: number
+  warnings: string[]
+}
+export type PlaybackPosition = { cursor: number; time: number }
+export type ReplayBudget = { used: number; limit: number; reserved: number; estimated: number; blocked: boolean }
+export type ReplayFrame = {
+  cursor: number
+  status: RunStatus | null
+  error: string
+  tasks: Task[]
+  feed: FeedItem[]
+  plan: string
+  budget: ReplayBudget | null
+  modelCalls: number
+}
+
+/** Timestamps need not increase: durable sequence is authoritative after clock adjustments. */
+export function parseReplay(jsonl: string, metadata?: ReplayMetadata): ReplayDocument {
+  if (new TextEncoder().encode(jsonl).byteLength > MAX_REPLAY_BYTES) throw new Error('日志超过 32 MB，暂不支持回放。')
+  const lines = jsonl.replace(/^\uFEFF/, '').split(/\r?\n/)
+  const events: RuoEvent[] = []
+  const seen = new Map<number, string>()
+  let identity: ReplayMetadata | undefined = metadata ? { id: metadata.id, project_id: metadata.project_id,
+    prompt: metadata.prompt, created_at: metadata.created_at } : undefined
+  let invalid = 0, duplicates = 0, reordered = false
+  for (let i = 0; i < lines.length; i++) {
+    if (!lines[i].trim()) continue
+    let raw: unknown
+    try { raw = JSON.parse(lines[i]) } catch { invalid++; continue }
+    const value = object(raw)
+    if (!Number.isSafeInteger(value.seq) || (value.seq as number) < 1 || typeof value.type !== 'string' || !value.type
+      || typeof value.ts !== 'string' || !Number.isFinite(Date.parse(value.ts))
+      || typeof value.run_id !== 'string' || !value.run_id || typeof value.project_id !== 'string' || !value.project_id
+      || value.data === null || typeof value.data !== 'object' || Array.isArray(value.data)
+      || (value.task_id != null && typeof value.task_id !== 'string') || (value.agent != null && typeof value.agent !== 'string')) {
+      invalid++
+      continue
+    }
+    const event: RuoEvent = { seq: value.seq as number, ts: value.ts, type: value.type,
+      run_id: value.run_id, project_id: value.project_id, task_id: text(value.task_id) || null,
+      agent: text(value.agent) || null, data: object(value.data) }
+    identity ??= { id: event.run_id!, project_id: event.project_id }
+    if (event.run_id !== identity.id || event.project_id !== identity.project_id) {
+      throw new Error(`第 ${i + 1} 行属于另一运行；请导入单次运行的 events.jsonl。`)
+    }
+    const encoded = canonical(event)
+    if (seen.has(event.seq)) {
+      if (seen.get(event.seq) !== encoded) throw new Error(`事件序号 ${event.seq} 存在冲突，无法确定回放顺序。`)
+      duplicates++
+      continue
+    }
+    if (events.length >= MAX_REPLAY_EVENTS) throw new Error(`日志超过 ${MAX_REPLAY_EVENTS.toLocaleString()} 条事件，暂不支持回放。`)
+    reordered ||= events.length > 0 && event.seq < events[events.length - 1].seq
+    seen.set(event.seq, encoded)
+    events.push(event)
+  }
+  if (!identity || (!events.length && invalid)) throw new Error('未找到有效的运行事件，请选择 UTF-8 格式的 events.jsonl。')
+  events.sort((a, b) => a.seq - b.seq)
+  const start = events.length ? Date.parse(events[0].ts) : 0
+  const offsets: number[] = []
+  let clockReversed = false
+  for (const event of events) {
+    const elapsed = Date.parse(event.ts) - start
+    const previous = offsets.at(-1) ?? 0
+    clockReversed ||= elapsed < previous
+    offsets.push(Math.max(previous, elapsed))
+  }
+  const warnings: string[] = []
+  if (invalid) warnings.push(`已跳过 ${invalid} 行损坏或格式不符的记录，回放可能不完整。`)
+  if (duplicates) warnings.push(`已合并 ${duplicates} 条完全相同的重复事件。`)
+  if (reordered) warnings.push('日志行存在乱序，已按事件序号排列。')
+  if (clockReversed) warnings.push('记录时间曾回退，时间线按事件顺序对齐。')
+  if (events.length && !(events[0].type === 'run.status' && events[0].data.status === 'queued')) {
+    warnings.push('日志可能缺少开头，仅展示已记录的状态。')
+  }
+  return { metadata: identity, events, offsets, duration: offsets.at(-1) ?? 0, warnings }
+}
+
+function canonical(value: unknown): string {
+  // Property order does not make otherwise identical JSON events conflict.
+  if (Array.isArray(value)) return '[' + value.map(canonical).join(',') + ']'
+  if (value !== null && typeof value === 'object') {
+    return '{' + Object.keys(value).sort().map(key => JSON.stringify(key) + ':' + canonical(object(value)[key])).join(',') + '}'
+  }
+  return JSON.stringify(value)
+}
+
+export function seekReplay(doc: ReplayDocument, cursor: number): PlaybackPosition {
+  const clamped = Math.min(doc.events.length, Math.max(0, Number.isFinite(cursor) ? Math.floor(cursor) : 0))
+  return { cursor: clamped, time: clamped ? doc.offsets[clamped - 1] : 0 }
+}
+
+export function advanceReplay(doc: ReplayDocument, position: PlaybackPosition, elapsed: number, speed: number): PlaybackPosition {
+  const time = Math.min(doc.duration, position.time + Math.max(0, elapsed) * (REPLAY_SPEEDS.includes(speed as 1) ? speed : 1))
+  // Include all events at the same timestamp, preserving sequence order.
+  let low = position.cursor, high = doc.events.length
+  while (low < high) {
+    const mid = Math.floor((low + high) / 2)
+    if (doc.offsets[mid] <= time) low = mid + 1
+    else high = mid
+  }
+  return { cursor: low, time }
+}
+
+export function replayTime(milliseconds: number): string {
+  const seconds = Math.floor(milliseconds / 1000)
+  const hours = Math.floor(seconds / 3600)
+  return (hours ? `${hours}:` : '') + `${Math.floor(seconds / 60) % 60}`.padStart(2, '0') + ':' + `${seconds % 60}`.padStart(2, '0')
+}
+
+function replayTask(raw: unknown, fallback?: Task): Task {
+  const d = object(raw)
+  return { id: text(d.id, fallback?.id), title: text(d.title, fallback?.title ?? text(d.id)),
+    role: text(d.role, fallback?.role ?? 'unknown'), instructions: text(d.instructions, fallback?.instructions),
+    depends_on: has(d, 'depends_on') ? strings(d.depends_on) : fallback?.depends_on ?? [],
+    status: has(d, 'status') ? taskStatus(d.status) : fallback?.status ?? 'pending',
+    result: text(d.result, fallback?.result), error: text(d.error, fallback?.error),
+    artifacts: has(d, 'artifacts') ? strings(d.artifacts) : fallback?.artifacts ?? [],
+    started_at: text(d.started_at, fallback?.started_at ?? '') || null,
+    finished_at: text(d.finished_at, fallback?.finished_at ?? '') || null,
+    superseded: typeof d.superseded === 'boolean' ? d.superseded : fallback?.superseded,
+    changes: Array.isArray(d.changes) ? d.changes.map(item => {
+      const c = object(item)
+      return { path: text(c.path), deleted: c.deleted === true, edits: number(c.edits), size: number(c.size) }
+    }).filter(c => c.path) : fallback?.changes,
+  }
+}
+
+function safeFeedEvent(event: RuoEvent): RuoEvent {
+  const d = event.data
+  const data: Record<string, unknown> = Object.fromEntries(Object.entries(d).map(([key, value]) =>
+    [key, value !== null && typeof value === 'object' && !['arguments', 'tasks'].includes(key) ? '' : value]))
+  // Logs can be imported from disk; arbitrary JSON must never become React children.
+  for (const key of ['text', 'tool', 'output', 'message', 'level', 'error', 'summary', 'status', 'kind', 'action']) {
+    if (has(d, key)) data[key] = text(d[key])
+  }
+  data.routing = { reason: text(object(d.routing).reason) }
+  data.asset = { name: text(object(d.asset).name), kind: text(object(d.asset).kind) }
+  return { ...event, data }
+}
+
+function fold(frame: ReplayFrame, event: RuoEvent): ReplayFrame {
+  const d = event.data
+  let next = { ...frame, cursor: frame.cursor + 1 }
+  if (event.type === 'run.status' && typeof d.status === 'string' && has(RUN_STATUS_LABEL, d.status)) {
+    next.status = d.status as RunStatus
+    next.error = text(d.error)
+  }
+  if (event.type === 'plan.created') {
+    next.plan = text(d.summary)
+    if (Array.isArray(d.tasks)) {
+      const seen = new Set<string>()
+      next.tasks = d.tasks.map(t => replayTask(t)).filter(t => t.id && !seen.has(t.id) && !!seen.add(t.id))
+    }
+  }
+  if (event.type === 'plan.proposed') next.plan = text(d.summary)
+  if (event.task_id && event.type === 'task.status') {
+    const previous = next.tasks.find(t => t.id === event.task_id)
+    const task = replayTask({ ...d, id: event.task_id, role: event.agent ?? previous?.role }, previous)
+    task.started_at = task.status === 'running' ? task.started_at || event.ts : task.started_at
+    task.finished_at = ['pending', 'running'].includes(task.status) ? null : event.ts
+    next.tasks = previous ? next.tasks.map(t => t.id === task.id ? task : t) : [...next.tasks, task]
+  }
+  if (event.type === 'run.budget') next.budget = { used: number(d.used), limit: number(d.limit),
+    reserved: number(d.reserved), estimated: number(d.estimated_tokens), blocked: d.blocked === true || d.action === 'paused' }
+  if (event.type === 'agent.model_call') next.modelCalls++
+  next = { ...next, feed: reduceFeed(frame.feed, safeFeedEvent(event), id => next.tasks.find(t => t.id === id)?.title ?? id) }
+  if (event.type === 'file.changed' || event.type === 'agent.model_call') {
+    next.feed = reduceFeed(next.feed, { ...event, type: 'log', data: { level: 'info', message:
+      event.type === 'file.changed' ? `${d.deleted ? '删除' : '修改'}文件：${text(d.path)}` :
+        `模型请求：${text(d.model)} · ${text(d.purpose)} · ${text(d.status)} · ${number(d.elapsed_ms)} ms` } }, () => '')
+  }
+  return next
+}
+
+/** Bounded checkpoints make backward seeks deterministic without retaining every frame. */
+export class ReplayProjector {
+  private readonly doc: ReplayDocument
+  private readonly empty: ReplayFrame = { cursor: 0, status: null, error: '', tasks: [], feed: [], plan: '', budget: null, modelCalls: 0 }
+  private checkpoints = new Map<number, ReplayFrame>()
+  private last: ReplayFrame = this.empty
+
+  constructor(doc: ReplayDocument) { this.doc = doc }
+
+  at(cursor: number): ReplayFrame {
+    const target = seekReplay(this.doc, cursor).cursor
+    let frame = this.last.cursor <= target ? this.last : this.empty
+    for (const [index, saved] of this.checkpoints) if (index <= target && index > frame.cursor) frame = saved
+    while (frame.cursor < target) {
+      frame = fold(frame, this.doc.events[frame.cursor])
+      if (frame.cursor % 250 === 0) {
+        this.checkpoints.set(frame.cursor, frame)
+        if (this.checkpoints.size > 24) this.checkpoints.delete(this.checkpoints.keys().next().value!)
+      }
+    }
+    this.last = frame
+    return frame
+  }
+}

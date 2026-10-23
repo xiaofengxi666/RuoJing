@@ -3,10 +3,11 @@ import hashlib
 import json
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from .library import MAX_SELECTED_SKILLS, LibraryConflict
 from .quality import Quality
+from .runtime.production_routes import ProductionRoute
 
 
 class AttachmentIn(BaseModel):
@@ -27,6 +28,19 @@ class RunInput(BaseModel):
     goal_mode: bool = False
     knowledge_enabled: bool = True
     attachments: list[AttachmentIn] = Field(default_factory=list, max_length=10)
+    workflow: Literal["auto", "direct", "default", "custom"] = "auto"
+    workflow_steps: list[Literal["design", "model", "viewer", "audio"]] = Field(default_factory=list, max_length=4)
+    production_route: ProductionRoute | None = None
+
+    @model_validator(mode="after")
+    def validate_workflow(self):
+        if self.workflow == "direct" and (self.mode == "expert" or self.role or self.team_id):
+            raise ValueError("快速直出使用网页工程师与验收流程，请取消指定专家或自定义专家团")
+        if self.workflow == "custom" and not self.workflow_steps:
+            raise ValueError("自定义制作流程至少选择一项")
+        if len(set(self.workflow_steps)) != len(self.workflow_steps):
+            raise ValueError("制作流程不能重复选择")
+        return self
 
 
 class Submission(RunInput):
@@ -37,11 +51,13 @@ class Submission(RunInput):
 class CallResolution(BaseModel):
     session_id: str = Field(min_length=1, max_length=200)
     key: str = Field(min_length=1, max_length=100)
-    decision: Literal["retry", "skip"]
+    decision: Literal["retry", "skip", "answer"]
+    value: str = Field("", max_length=4000)
 
 
 class ResumeIn(BaseModel):
     resolutions: list[CallResolution] = Field(default_factory=list, max_length=100)
+    max_run_tokens: int | None = Field(None, strict=True, ge=1, le=100_000_000)
 
 
 class PlanDecisionIn(BaseModel):

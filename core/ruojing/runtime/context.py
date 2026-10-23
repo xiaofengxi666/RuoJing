@@ -4,6 +4,7 @@ import re
 from typing import Awaitable, Callable
 
 from ..llm import ChatResult, LLMError, parse_json
+from ..model_policy import model_profile as _model_limit
 
 
 class ContextLimitError(RuntimeError):
@@ -61,11 +62,26 @@ MODEL_CONTEXT_WINDOWS = (
 )
 
 
-def model_context_window(model: str | None, default: int = 128_000) -> int:
+def model_context_window(model: str | None, default: int = 128_000, overrides=()) -> int:
+    if override := _model_limit(model, overrides):
+        try:
+            return max(4_096, int(override["context_window"]))
+        except (KeyError, TypeError, ValueError):
+            pass
     name = (model or "").lower()
     for pattern, limit in MODEL_CONTEXT_WINDOWS:
         if pattern in name:
             return limit
+    return default
+
+
+def model_output_limit(model: str | None, default: int, overrides=()) -> int:
+    """A user-declared output cap for this model; unknown models keep the configured default."""
+    if override := _model_limit(model, overrides):
+        try:
+            return max(256, int(override["max_output"]))
+        except (KeyError, TypeError, ValueError):
+            pass
     return default
 
 
@@ -78,8 +94,9 @@ def estimate_text_tokens(text: str) -> int:
     return max(1, round(ascii_chars / 4 + non_ascii / 1.5))
 
 
-def estimate_tokens(messages: list[dict], tools: list[dict] | None = None) -> int:
-    """估算请求总 Token（含消息文本、工具调用参数、工具定义 Schema 及多模态图片估算 1500 tokens/张）。"""
+def estimate_tokens(messages: list[dict], tools: list[dict] | None = None, factor: float = 1.0) -> int:
+    """估算请求总 Token（含消息文本、工具调用参数、工具定义 Schema 及多模态图片估算 1500 tokens/张）。
+    `factor` 是服务商实际 prompt_tokens 与本地估算的校准系数，由 Agent 在调用后更新。"""
     total = 0
     for msg in messages:
         total += 4
@@ -100,7 +117,7 @@ def estimate_tokens(messages: list[dict], tools: list[dict] | None = None) -> in
             total += estimate_text_tokens(str(fn.get("name", ""))) + estimate_text_tokens(str(fn.get("arguments", "")))
     if tools:
         total += estimate_text_tokens(json.dumps(tools, ensure_ascii=False))
-    return total
+    return max(1, round(total * max(0.1, float(factor)))) if total else 0
 
 
 def parse_summary_output(text: str) -> dict[str, str]:
@@ -171,8 +188,10 @@ def _groups(messages: list[dict]) -> list[list[dict]]:
 
 
 class ContextWindow:
-    def __init__(self, budget: int):
+    def __init__(self, budget: int, model_limits=()):
         self.budget = budget
+        self.model_limits = tuple(model_limits or ())
+        self.token_factor = 1.0
         self.checkpoint: dict | None = None
         self.summary: dict[str, str] = {}
 
@@ -180,8 +199,9 @@ class ContextWindow:
                       summarize: Summarizer | None = None, model: str | None = None,
                       shrink_step: int = 0) -> dict | None:
         before = request_size(messages, tools)
-        before_tokens = estimate_tokens(messages, tools)
-        token_limit = max(4096, model_context_window(model) - RESERVE_MIN_TOKENS) if model else None
+        before_tokens = estimate_tokens(messages, tools, factor=self.token_factor)
+        token_limit = (max(4096, model_context_window(model, overrides=self.model_limits) - RESERVE_MIN_TOKENS)
+                       if model else None)
         over_tokens = bool(token_limit and before_tokens > token_limit)
         if before <= self.budget and not over_tokens and not force:
             return None
@@ -228,7 +248,7 @@ class ContextWindow:
             if request_size(candidate, tools) <= target:
                 messages[:] = candidate
                 return {"before_chars": before, "after_chars": request_size(messages, tools),
-                        "before_tokens": before_tokens, "after_tokens": estimate_tokens(messages, tools),
+                        "before_tokens": before_tokens, "after_tokens": estimate_tokens(messages, tools, factor=self.token_factor),
                         "archived_messages": 0, "pruned_outputs": len(references), "stages": stages,
                         "summary_mode": "none", "reference": next(iter(references.values()))}
 
@@ -289,7 +309,7 @@ class ContextWindow:
         self.checkpoint = checkpoint
         messages[:] = candidate
         return {"before_chars": before, "after_chars": request_size(messages, tools),
-                "before_tokens": before_tokens, "after_tokens": estimate_tokens(messages, tools),
+                "before_tokens": before_tokens, "after_tokens": estimate_tokens(messages, tools, factor=self.token_factor),
                 "archived_messages": len(removed), "pruned_outputs": len(references),
                 "reference": reference, "stages": stages + ["summary"],
                 "summary_mode": summary_mode, "summary_error": summary_error}

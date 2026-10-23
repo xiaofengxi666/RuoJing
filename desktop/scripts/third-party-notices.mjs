@@ -1,5 +1,5 @@
 // 生成安装包随附的许可文件：desktop/.stage/legal/ 下的 LICENSE、NOTICE 与 THIRD_PARTY_NOTICES.txt。
-// 第三方部分按实际打包的内容收集：web/dist 的生产依赖、内置 Python 及其依赖、桌面壳链接的 Rust crate。
+// 第三方部分按实际打包的内容收集：web/dist 的生产依赖、内置 Python、Rust crate、Node.js 与 Blender 实时插件。
 // MIT、BSD、ISC 等许可证要求随副本保留版权与许可文本，Apache-2.0 还要求附带上游 NOTICE。
 import { spawnSync } from 'node:child_process'
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
@@ -9,6 +9,8 @@ import { fileURLToPath } from 'node:url'
 const desktop = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const root = path.join(desktop, '..')
 const target = path.join(desktop, '.stage', 'legal')
+const blenderPlugin = path.join(root, 'integrations', 'dsh-blender-plugin')
+const nodeInstall = path.join(desktop, '.stage', 'node')
 const LEGAL_FILE = /^(licen[cs]e|copying|notice)(\.|-|$)/i
 
 const read = file => readFileSync(file, 'utf8').replace(/^\uFEFF/, '').replace(/\r\n/g, '\n').trim()
@@ -95,6 +97,18 @@ rmSync(target, { recursive: true, force: true })
 mkdirSync(target, { recursive: true })
 for (const name of ['LICENSE', 'NOTICE']) copyFileSync(path.join(root, name), path.join(target, name))
 const sections = [section('前端界面（web/dist）', webPackages()), section('内置 Python 运行时与 core 依赖', pythonPackages()),
-  section('桌面程序（Tauri / Rust）', rustPackages())]
+  section('桌面程序（Tauri / Rust）', rustPackages()),
+  section('Node.js 运行时（桌面内置）', [{
+    name: 'Node.js', version: JSON.parse(readFileSync(path.join(nodeInstall, 'runtime.json'), 'utf8')).version,
+    license: 'MIT + bundled dependencies', files: [path.join(nodeInstall, 'LICENSE')]
+  }]),
+  section('Blender 实时通道（项目内置）', [
+    { name: 'dsh-blender-plugin runtime', version: '2.1.0', license: 'BSD-3-Clause', files: [path.join(blenderPlugin, 'LICENSE')] },
+    { name: 'DSH Blender Bridge addon', version: '1.7', license: 'MIT', files: [path.join(blenderPlugin, 'THIRD_PARTY_NOTICES.md')] },
+  ]),
+  section('Blender MCP 扩展（随安装包）', [{
+    name: 'mcp-for-blender', version: '2.2.2', license: 'MIT', source: 'https://github.com/ahujasid/mcp-for-blender',
+    files: [path.join(root, 'integrations', 'mcp-for-blender', 'LICENSE')],
+  }])]
 writeFileSync(path.join(target, 'THIRD_PARTY_NOTICES.txt'), `${header}\n\n${sections.join('\n\n\n')}\n`)
 console.log(`许可文件已生成到 ${path.relative(desktop, target)}`)

@@ -17,6 +17,10 @@ def http(tmp_path, monkeypatch):
     # projects. Resident scheduling has its own lifecycle tests and stays idle here.
     from ruojing.always_on import AlwaysOn
     monkeypatch.setattr(AlwaysOn, "start", lambda self: None)
+    # A source checkout with the bundled Blender launcher seeds library.json at
+    # startup. These exact-byte fixtures model an installation without that bundle.
+    from ruojing import library
+    monkeypatch.setattr(library, "mcp_for_blender", lambda: None)
     with creator_client(monkeypatch) as client:
         yield client
 

@@ -4,12 +4,12 @@ import type { Settings } from '../src/types.ts'
 import { changedSettings, makeSettingsBackup, readSettingsBackup } from '../src/components/settings/settings-transfer.ts'
 
 const fixture = (): Settings => ({
-  llm: { base_url: 'https://example.com/v1', api_key: 'saved-test-key', model: 'test-model', vision_model: 'vision', temperature: 0.4, max_tokens: 8192, max_retries: 3, max_stream_retries: 2, role_models: { producer: '', engineer: '', qa: '', summary: '' }, task_models: { routing: '', focused: '', complex: '' } },
+  llm: { base_url: 'https://example.com/v1', api_key: 'saved-test-key', model: 'test-model', vision_model: 'vision', temperature: 0.4, max_tokens: 8192, max_retries: 3, max_stream_retries: 2, explicit_cache: false, reasoning_effort: 'auto', role_models: { producer: '', engineer: '', qa: '', summary: '', canvas: '' }, task_models: { routing: '', focused: '', complex: '' }, model_limits: [], model_prices: [] },
   image: { default: 'openai', openai: { base_url: 'https://example.com/v1', api_key: 'image-key', model: 'image' }, dashscope: { base_url: 'https://example.com', api_key: 'dash-key', model: 'test' }, comfyui: { base_url: 'http://localhost:8188', checkpoint: 'test', workflow_path: '' } },
   model3d: { default: 'parametric', tripo: { api_key: 'tripo-key' }, meshy: { api_key: 'meshy-key' }, hunyuan3d_local: { base_url: 'http://localhost:8081' } },
   engines: { godot_path: '', blender_path: '', cocos_creator_path: '', unity_path: '', unreal_path: '', browser_path: '', node_path: '', godot_source: '', cocos_source: '' },
   creation: { engine: 'web', dimension: '2d', mode: 'team', quality: 'high', project_directory: '' }, appearance: { theme: 'light', reduce_motion: false },
-  agent: { max_steps: 24, max_fix_rounds: 2, max_replans: 1, context_budget: 160000, max_parallel_tools: 4, llm_compaction: true, max_context_retries: 3 }, concurrency: { tasks: 4, llm: 4, image: 2, model3d: 2, blender: 1, engine: 1 },
+  agent: { max_steps: 24, max_fix_rounds: 2, max_replans: 1, context_budget: 160000, max_parallel_tools: 4, llm_compaction: true, max_context_retries: 3, max_continuations: 1, max_task_output_tokens: 262144, max_task_seconds: 1800, max_run_tokens: 0 }, concurrency: { tasks: 4, llm: 4, image: 2, model3d: 2, blender: 1, engine: 1 },
   memory: { enabled: true, items: [{ id: 'sample', text: '中文界面', enabled: true }] },
 })
 
@@ -29,6 +29,20 @@ test('runtime recovery settings import with bounds and old backups retain new de
   for (const patch of [{ agent: { context_budget: 15999 } }, { agent: { max_parallel_tools: 17 } }, { llm: { max_retries: 9 } }, { agent: { max_context_retries: 6 } }, { agent: { max_context_retries: -1 } }, { agent: { llm_compaction: 'yes' } }]) {
     assert.throws(() => readSettingsBackup(JSON.stringify(patch), current))
   }
+})
+
+test('reasoning and task budgets survive backup with strict bounds', () => {
+  const current = fixture()
+  const next = readSettingsBackup(JSON.stringify({ llm: { reasoning_effort: 'low' }, agent: { max_continuations: 0, max_task_seconds: 120, max_task_output_tokens: 16384 } }), current).next
+  assert.equal(next.llm.reasoning_effort, 'low')
+  assert.equal(next.agent.max_continuations, 0)
+  assert.deepEqual(readSettingsBackup(JSON.stringify(makeSettingsBackup(next)), current).next, next)
+  for (const patch of [{ llm: { reasoning_effort: 'unknown' } }, { agent: { max_continuations: 4 } }, { agent: { max_task_seconds: 0 } }, { agent: { max_task_output_tokens: 0 } }]) {
+    assert.throws(() => readSettingsBackup(JSON.stringify(patch), current))
+  }
+  const old = readSettingsBackup(JSON.stringify({ llm: { max_tokens: 8192 } }), current).next
+  assert.equal(old.llm.reasoning_effort, 'auto')
+  assert.equal(old.agent.max_continuations, 1)
 })
 
 test('role model settings round trip and old backups preserve route defaults', () => {
@@ -125,4 +139,44 @@ test('automatic execution and model tiers survive backup without overriding manu
   assert.deepEqual(readSettingsBackup(JSON.stringify(makeSettingsBackup(next)), current).next, next)
   assert.equal(readSettingsBackup(JSON.stringify({ llm: { model: 'new' } }), current).next.creation.mode, 'team')
   assert.throws(() => readSettingsBackup(JSON.stringify({ llm: { task_models: { arbitrary: 'model' } } }), current))
+})
+
+test('model limits round trip with strict bounds', () => {
+  const current = fixture()
+  const limits = [{ pattern: 'qwen', context_window: 32000, max_output: 4096, vision: true }]
+  const next = readSettingsBackup(JSON.stringify({ llm: { model_limits: limits } }), current).next
+  assert.deepEqual(next.llm.model_limits, limits)
+  assert.deepEqual(readSettingsBackup(JSON.stringify(makeSettingsBackup(next)), current).next, next)
+  for (const patch of [
+    { llm: { model_limits: [{ pattern: '', context_window: 32000, max_output: 4096, vision: false }] } },
+    { llm: { model_limits: [{ pattern: 'qwen', context_window: 1000, max_output: 4096, vision: false }] } },
+    { llm: { model_limits: [{ pattern: 'qwen', context_window: 32000, max_output: 1, vision: false }] } },
+    { llm: { model_limits: [{ pattern: 'qwen', context_window: 32000, max_output: 4096, tools: 'false' }] } },
+  ]) assert.throws(() => readSettingsBackup(JSON.stringify(patch), current))
+})
+
+test('model capabilities preserve unknown, supported and unsupported across backups', () => {
+  const current = fixture()
+  const limits = [{ pattern: 'example', context_window: 32000, max_output: 4096, vision: null, tools: false, reasoning: true }]
+  const next = readSettingsBackup(JSON.stringify({ llm: { model_limits: limits } }), current).next
+  assert.deepEqual(next.llm.model_limits, limits)
+  assert.deepEqual(readSettingsBackup(JSON.stringify(makeSettingsBackup(next)), current).next, next)
+  const missing = [{ pattern: 'legacy', context_window: 32000, max_output: 4096 }]
+  assert.deepEqual(readSettingsBackup(JSON.stringify({ llm: { model_limits: missing } }), current).next.llm.model_limits, missing)
+})
+
+test('prices round trip with separate currencies and zero distinct from missing', () => {
+  const current = fixture()
+  const price = { model: 'example', base_url: 'https://example.com/v1', currency: 'CNY', input: 2, output: 0, cache_read: 0, cache_write: null, source: 'account quote' }
+  const prices = [price, { ...price, model: 'another', currency: 'USD' }]
+  const next = readSettingsBackup(JSON.stringify({ llm: { model_prices: prices } }), current).next
+  assert.deepEqual(next.llm.model_prices, prices)
+  assert.deepEqual(changedSettings(current, next), { llm: { model_prices: prices } })
+  assert.deepEqual(readSettingsBackup(JSON.stringify(makeSettingsBackup(next)), current).next, next)
+  assert.deepEqual(readSettingsBackup('{"llm":{"model":"legacy"}}', current).next.llm.model_prices, [])
+  for (const patch of [{ input: null }, { output: '2' }, { cache_read: -1 }, { cache_write: true }, { currency: 'usd' },
+    { base_url: 'https://user:secret@example.com/v1' }, { base_url: 'https://example.com/v1?key=secret' }, { extra: 1 }]) {
+    assert.throws(() => readSettingsBackup(JSON.stringify({ llm: { model_prices: [{ ...price, ...patch }] } }), current))
+  }
+  assert.throws(() => readSettingsBackup(JSON.stringify({ llm: { model_prices: [price, { ...price, base_url: price.base_url + '/' }] } }), current))
 })

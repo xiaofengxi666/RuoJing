@@ -15,6 +15,7 @@ import {
   Square,
   Target,
   Users,
+  Workflow,
   X,
 } from 'lucide-react'
 import { api, errMsg } from '../api'
@@ -23,10 +24,14 @@ import { useEvents, type Subscribe } from '../events'
 import { byCreatedDesc, reduceFeed, reduceRun, RUN_STATUS_LABEL, type FeedItem } from '../feed'
 import { roleName, useMeta } from '../meta'
 import { progressOf, STEPS } from '../progress'
-import { ACTIVE_RUN_STATUSES, TERMINAL_RUN_STATUSES, type Project, type Run, type RunMode, type RuoEvent } from '../types'
+import { ACTIVE_RUN_STATUSES, TERMINAL_RUN_STATUSES, type Project, type ProductionRoute, type Run, type RunMode, type RuoEvent, type WorkflowMode } from '../types'
+import { PRODUCTION_ROUTE_LABELS, productionRouteIssue } from '../production-route'
+import ProductionRouteSelect from './ProductionRouteSelect'
+import WorkflowSteps from './WorkflowSteps'
 import { fmtRelative, type Tab } from '../ui'
 import TaskBoard from './TaskBoard'
 import ActivityFeed from './ActivityFeed'
+import RunReplayPlayer from './RunReplayPlayer'
 import RunContextDetails from './settings/RunContextDetails'
 import { useExpertMenu } from './ExpertMenu'
 import ComposerPlusMenu from './ComposerPlusMenu'
@@ -36,6 +41,7 @@ import SteeringComposer, { SteeringHistory } from './SteeringComposer'
 import AcceptanceDetails from './AcceptanceDetails'
 import { useKnowledgeToggle } from './KnowledgeToggle'
 import PlanReviewCard, { useRunModeMenu } from './PlanReviewCard'
+import CreationSelect from './CreationSelect'
 import type { CallResolution, GameQuality } from '../types'
 
 type Props = {
@@ -45,6 +51,21 @@ type Props = {
   /** 来自试玩页等处的待发送文字（例如运行错误修复请求），放入合适的输入框后清除。 */
   draft?: string
   onDraftConsumed?: () => void
+}
+
+function parseAskUser(argumentsText: string): { question: string; options: string[] } | null {
+  try {
+    const value: unknown = JSON.parse(argumentsText)
+    if (!value || typeof value !== 'object') return null
+    const data = value as { question?: unknown; options?: unknown }
+    if (typeof data.question !== 'string' || !data.question.trim()) return null
+    return {
+      question: data.question,
+      options: Array.isArray(data.options) ? data.options.filter((item): item is string => typeof item === 'string') : [],
+    }
+  } catch {
+    return null
+  }
 }
 
 const RUN_TONE: Record<string, string> = {
@@ -60,7 +81,7 @@ const RUN_TONE: Record<string, string> = {
 }
 
 export default function TeamPanel({ project, subscribe, onOpenTab, draft, onDraftConsumed }: Props) {
-  const { roles } = useMeta()
+  const { roles, blender } = useMeta()
   const input = useRef<HTMLTextAreaElement>(null)
   const recoveryPanel = useRef<HTMLDivElement>(null)
 
@@ -70,10 +91,17 @@ export default function TeamPanel({ project, subscribe, onOpenTab, draft, onDraf
   const [quality, setQuality] = useState<GameQuality>(project.quality ?? 'high')
   const [role, setRole] = useState('')
   const [teamId, setTeamId] = useState('')
+  const [workflow, setWorkflow] = useState<WorkflowMode>('auto')
+  const [workflowSteps, setWorkflowSteps] = useState<string[]>(['viewer'])
+  const [productionRoute, setProductionRoute] = useState<ProductionRoute>(project.production_route ?? (project.engine === 'web' ? 'html' : 'auto'))
+  const routeTouched = useRef(false)
+  const routeIssue = productionRouteIssue(productionRoute, mode, role)
   const [submitting, setSubmitting] = useState(false)
   const [cancelling, setCancelling] = useState(false)
   const [resuming, setResuming] = useState(false)
   const [resolutions, setResolutions] = useState<CallResolution[]>([])
+  const [budgetTotal, setBudgetTotal] = useState('')
+  const [replayRunId, setReplayRunId] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [steerDraft, setSteerDraft] = useState('')
 
@@ -98,7 +126,9 @@ export default function TeamPanel({ project, subscribe, onOpenTab, draft, onDraf
   useEffect(() => {
     if (!role && roles.length) setRole(roles[0].id)
   }, [roles, role])
-  const expertMenu = useExpertMenu({ engine: project.engine, mode, role, teamId, experts: roles, disabled: submitting, onMode: setMode, onRole: setRole, onTeam: setTeamId })
+  const expertMenu = useExpertMenu({ engine: project.engine, mode, role, teamId, experts: roles, disabled: submitting,
+    onMode: value => { setMode(value); if (value === 'expert' && workflow === 'direct') setWorkflow('auto') },
+    onRole: setRole, onTeam: value => { setTeamId(value); if (value && workflow === 'direct') setWorkflow('auto') } })
   const runMode = useRunModeMenu(mode !== 'expert', submitting)
   const knowledge = useKnowledgeToggle(submitting)
   const attachments = useAttachments({ project, disabled: submitting })
@@ -107,6 +137,7 @@ export default function TeamPanel({ project, subscribe, onOpenTab, draft, onDraf
     try {
       const list = (await api.runs(project.id)).sort(byCreatedDesc)
       setRuns(list)
+      if (!routeTouched.current && list[0]?.production_route) setProductionRoute(list[0].production_route)
       return list
     } catch (e) {
       setError(errMsg(e))
@@ -138,6 +169,7 @@ export default function TeamPanel({ project, subscribe, onOpenTab, draft, onDraf
     setRunId(rid)
     setTaskFilter(null)
     setResolutions([])
+    setBudgetTotal('')
     setFeed([])
     setRun(null)
     setError(null)
@@ -209,6 +241,7 @@ export default function TeamPanel({ project, subscribe, onOpenTab, draft, onDraf
     e?.preventDefault()
     const text = prompt.trim()
     if (text.length < 2 || submitting) return
+    if (routeIssue) { setError(routeIssue); return }
     if (mode === 'expert' && !role) return
     if (mode === 'team' && expertMenu.teamIssue) return
     const action = mode === 'auto' && !attachments.items.length ? localIntent(text) : null
@@ -221,7 +254,7 @@ export default function TeamPanel({ project, subscribe, onOpenTab, draft, onDraf
     setError(null)
     try {
       const refs = attachments.items.length ? await attachments.resolve(project.id) : undefined
-      const r = await api.createRun(project.id, { attachments: refs, prompt: text, mode, quality: project.engine === 'web' ? quality : undefined, role: mode === 'expert' ? role : undefined, team_id: mode === 'team' && teamId ? teamId : undefined, review_plan: runMode.reviewPlan, goal_mode: runMode.goalMode, knowledge_enabled: knowledge.enabled })
+      const r = await api.createRun(project.id, { attachments: refs, prompt: text, mode, quality: project.engine === 'web' ? quality : undefined, role: mode === 'expert' ? role : undefined, team_id: mode === 'team' && teamId ? teamId : undefined, review_plan: runMode.reviewPlan, goal_mode: runMode.goalMode, knowledge_enabled: knowledge.enabled, workflow, workflow_steps: workflow === 'custom' ? workflowSteps : undefined, production_route: productionRoute })
       setRuns((rs) => [r, ...rs.filter((x) => x.id !== r.id)])
       setPrompt('')
       attachments.clear()
@@ -248,12 +281,20 @@ export default function TeamPanel({ project, subscribe, onOpenTab, draft, onDraf
   }
 
   const active = run ? ACTIVE_RUN_STATUSES.includes(run.status) : false
+  const budgetPaused = run?.pause_reason === 'run_token_budget' || !!run?.token_budget?.blocked
+  const minimumBudget = run?.token_budget
+    ? Math.max(run.token_budget.limit + 1, run.token_budget.used + Math.max(1, run.token_budget.required)) : 1
+  const validBudget = Number.isSafeInteger(Number(budgetTotal)) && Number(budgetTotal) >= minimumBudget && Number(budgetTotal) <= 100_000_000
   const resume = async () => {
     if (!run || resuming) return
+    if (budgetPaused && !validBudget) {
+      setError(`请输入 ${minimumBudget.toLocaleString()}–100,000,000 之间的整数作为新总预算。`)
+      return
+    }
     setResuming(true)
     setError(null)
     try {
-      const restored = await api.resumeRun(run.id, resolutions)
+      const restored = await api.resumeRun(run.id, resolutions, budgetPaused ? Number(budgetTotal) : undefined)
       setResolutions([])
       if (runIdRef.current === restored.id) await selectRun(restored.id)
       await loadRuns()
@@ -263,6 +304,12 @@ export default function TeamPanel({ project, subscribe, onOpenTab, draft, onDraf
       setResuming(false)
     }
   }
+  const resolveCall = (pending: NonNullable<Run['pending_calls']>[number],
+                       patch: { decision: CallResolution['decision']; value?: string }) =>
+    setResolutions((items) => [
+      ...items.filter((item) => item.session_id !== pending.session_id || item.key !== pending.key),
+      { session_id: pending.session_id, key: pending.key, ...patch },
+    ])
   const planning = run?.status === 'queued' || run?.status === 'planning'
   const awaiting = run?.status === 'awaiting_approval' && !!run.plan_proposal
 
@@ -315,9 +362,17 @@ export default function TeamPanel({ project, subscribe, onOpenTab, draft, onDraf
                 {run.goal_mode && <span className="note-shot"><Target size={12}/> 目标模式</span>}
                 {project.engine === 'web' && <span className="note-shot">制作质量：{run.quality ? qualityLabel(run.quality) : '未记录'}</span>}
                 <span className="grow" />
+                <button className="secondary small" onClick={() => setReplayRunId(run.id)}><History size={13} />运行回放</button>
                 <small className="muted">{fmtRelative(run.created_at)}</small>
               </div>
               <p className="run-prompt">{run.prompt}</p>
+              {run.token_budget && <div className="run-block" role="status">
+                <span className="section-eyebrow">本次运行 Token 预算</span>
+                <p>已用 {run.token_budget.used.toLocaleString()} / {run.token_budget.limit.toLocaleString()}
+                  {run.token_budget.reserved > 0 && ` · 请求中预留 ${run.token_budget.reserved.toLocaleString()}`}</p>
+                <p className="muted">请求前按估算检查额度，实际 Token 用量可能超过上限。</p>
+                {run.token_budget.estimated_tokens > 0 && <p className="muted">部分请求未报告完整用量，已保守计入预算。</p>}
+              </div>}
               {run.routing && <div className="run-block" role="status">
                 <span className="section-eyebrow">{run.routing.strategy === 'pending' ? '正在安排' : run.routing.strategy === 'focused' ? '局部制作 · 保留验收' : run.routing.escalated ? '已升级为专家团' : '专家团协作'}</span>
                 <p>{run.routing.reason}</p>
@@ -327,7 +382,7 @@ export default function TeamPanel({ project, subscribe, onOpenTab, draft, onDraf
                 <p className="muted">记录规划、制作与验收的模型请求。视觉评审和资产生成服务不包含在此列表中。</p>
                 {Object.entries(run.session_model_calls).map(([session, calls]) => <div key={session}>
                   <small className="muted">{session.startsWith('plan') ? '规划' : session.startsWith('summary') ? '交付总结' : roleName(roles, calls[0]?.role)}</small>
-                  {calls.map((call, index) => <p key={index}>{call.model} · {(call.elapsed_ms / 1000).toFixed(1)} 秒 · {call.status === 'completed' ? '已返回' : '未完成'} · {call.prompt_tokens === null || call.completion_tokens === null ? '用量未知' : `${call.prompt_tokens + call.completion_tokens} Tokens`}{call.cached_tokens ? ` · 缓存命中 ${call.cached_tokens}` : ''}{call.retries > 0 ? ` · 重试 ${call.retries} 次` : ''}</p>)}
+                  {calls.map((call, index) => <p key={index}>{call.model} · {(call.elapsed_ms / 1000).toFixed(1)} 秒 · {call.status === 'completed' ? '已返回' : '未完成'} · {call.prompt_tokens === null || call.completion_tokens === null ? '用量未知' : `${call.prompt_tokens + call.completion_tokens} Tokens`}{call.cached_tokens ? ` · 缓存命中 ${call.cached_tokens}` : ''}{call.cache_creation_tokens ? ` · 缓存写入 ${call.cache_creation_tokens}` : ''}{call.retries > 0 ? ` · 重试 ${call.retries} 次` : ''}</p>)}
                 </div>)}
               </details>}
               {!!run.steering?.length && <SteeringHistory run={run} active={active} onChanged={() => void refreshRunDetail(run.id)} />}
@@ -351,38 +406,61 @@ export default function TeamPanel({ project, subscribe, onOpenTab, draft, onDraf
               <AcceptanceDetails contract={run.acceptance} history={run.acceptance_history}
                 results={run.tasks.find(t => t.id === run.final_qa_id)?.qa?.acceptance_results}/>
               {run.error && <p className="job-error">{run.error}</p>}
-              {run.status === 'interrupted' && (
-                <div className="run-block recovery-panel" ref={recoveryPanel}>
-                  <strong>继续本次运行</strong>
-                  <p>{run.pending_calls?.length ? '已完成的步骤会保留。以下调用的执行结果未确认，请先检查文件或外部服务中的实际结果。' : '已完成的步骤会保留，继续执行原任务中尚未完成的部分。'}</p>
-                  {(run.pending_calls ?? []).map((pending) => (
-                    <div className="recovery-call" key={`${pending.session_id}:${pending.key}`}>
-                      <strong>{pending.tool}</strong>
-                      <pre>{pending.arguments}</pre>
-                      <label>
-                        处理方式
-                        <select disabled={resuming} aria-label={`${pending.tool} ${pending.key} 处理方式`}
-                          value={resolutions.find((item) => item.session_id === pending.session_id && item.key === pending.key)?.decision ?? ''}
-                          onChange={(event) => setResolutions((items) => [
-                            ...items.filter((item) => item.session_id !== pending.session_id || item.key !== pending.key),
-                            ...(event.target.value ? [{ session_id: pending.session_id, key: pending.key, decision: event.target.value as CallResolution['decision'] }] : []),
-                          ])}>
-                          <option value="">请选择核对结果</option>
-                          <option value="skip">不重试，继续检查</option>
-                          <option value="retry">确认未执行，重试</option>
-                        </select>
-                      </label>
+              {run.status === 'interrupted' && (() => {
+                const pending = run.pending_calls ?? []
+                const asks = pending.filter(item => item.tool === 'ask_user' && parseAskUser(item.arguments))
+                return <div className="run-block recovery-panel" ref={recoveryPanel}>
+                  <strong>{budgetPaused ? 'Token 预算不足，已暂停' : '继续本次运行'}</strong>
+                  {budgetPaused && <>
+                    <p>已完成的工作和检查点已保存。输入新的总预算后继续，也可以结束本次运行。</p>
+                    <label>新的总预算（Tokens）<input type="number" min={minimumBudget} max={100_000_000} step={1}
+                      value={budgetTotal} onChange={event => setBudgetTotal(event.target.value)} disabled={resuming || cancelling}
+                      placeholder={`至少 ${minimumBudget.toLocaleString()}`} /></label>
+                    <p className="muted">这是本次运行的总上限，包含已用额度；不修改其他运行的设置。</p>
+                  </>}
+                  <p>{asks.length ? '专家需要你确认一个决定；回答后会从中断处继续，已完成的步骤会保留。' : pending.length ? '请逐项处理下方请求，已完成的步骤会保留。' : '已完成的步骤会保留，继续执行原任务中尚未完成的部分。'}</p>
+                  {pending.map((pending) => {
+                    const ask = pending.tool === 'ask_user' ? parseAskUser(pending.arguments) : null
+                    const resolution = resolutions.find((item) => item.session_id === pending.session_id && item.key === pending.key)
+                    return <div className="recovery-call" key={`${pending.session_id}:${pending.key}`}>
+                      {ask ? <>
+                        <strong>专家提问</strong>
+                        <p>{ask.question}</p>
+                        {!!ask.options.length && <div className="recovery-options">{ask.options.map((option) => <button type="button" key={option} className={resolution?.decision === 'answer' && resolution.value === option ? 'btn small primary' : 'btn small'} disabled={resuming} onClick={() => resolveCall(pending, { decision: 'answer', value: option })}>{option}</button>)}</div>}
+                        <label>你的回答<textarea rows={3} maxLength={4000} value={resolution?.decision === 'answer' ? resolution.value ?? '' : ''} placeholder="选择上面的选项，或直接输入回答" onChange={(event) => resolveCall(pending, { decision: 'answer', value: event.target.value })}/></label>
+                        <button type="button" className={resolution?.decision === 'skip' ? 'btn small primary' : 'btn small'} disabled={resuming} onClick={() => resolveCall(pending, { decision: 'skip' })}>跳过问题</button>
+                      </> : <>
+                        <strong>{pending.tool}</strong>
+                        <p>{pending.reason === 'approval' ? '此调用尚未执行。请检查服务、工具与参数，再决定是否允许本次调用。' : '执行结果未确认，请先检查文件或外部服务中的实际状态。'}</p>
+                        <pre>{pending.arguments}</pre>
+                        <label>
+                          处理方式
+                          <select disabled={resuming} aria-label={`${pending.tool} ${pending.key} 处理方式`}
+                            value={resolution?.decision ?? ''}
+                            onChange={(event) => event.target.value
+                              ? resolveCall(pending, { decision: event.target.value as CallResolution['decision'] })
+                              : setResolutions((items) => items.filter((item) => item.session_id !== pending.session_id || item.key !== pending.key))}>
+                            <option value="">{pending.reason === 'approval' ? '请选择是否允许' : '请选择核对结果'}</option>
+                            <option value="skip">{pending.reason === 'approval' ? '拒绝本次调用' : '不重试，继续检查'}</option>
+                            <option value="retry">{pending.reason === 'approval' ? '允许本次调用' : '确认未执行，重试'}</option>
+                          </select>
+                        </label>
+                      </>}
                     </div>
-                  ))}
+                  })}
                   {run.recovery_error && <p className="job-error">{run.recovery_error}</p>}
-                  <button className="primary" onClick={resume} disabled={resuming || cancelling || !!run.recovery_error || (run.pending_calls ?? []).some((pending) => !resolutions.some((item) => item.session_id === pending.session_id && item.key === pending.key))}>
-                    {resuming ? '正在恢复…' : '从中断处继续'}
+                  <button className="primary" onClick={resume} disabled={resuming || cancelling || !!run.recovery_error || (budgetPaused && !validBudget) || pending.some((pending) => {
+                    const item = resolutions.find((entry) => entry.session_id === pending.session_id && entry.key === pending.key)
+                    return !item || (item.decision === 'answer' && !item.value?.trim())
+                  })}>
+                    {resuming ? '正在恢复…' : budgetPaused ? '提高预算并继续' : '从中断处继续'}
                   </button>
-                  <button className="secondary" onClick={cancel} disabled={resuming || cancelling}>取消本次运行</button>
+                  <button className="secondary" onClick={cancel} disabled={resuming || cancelling}>结束本次运行</button>
                 </div>
-              )}
+              })()}
             </section>
             <TaskBoard
+              runId={run.id}
               tasks={run.tasks}
               selected={taskFilter}
               onSelect={(id) => setTaskFilter((cur) => (cur === id ? null : id))}
@@ -465,14 +543,23 @@ export default function TeamPanel({ project, subscribe, onOpenTab, draft, onDraf
               <ComposerPlusMenu onOpen={attachments.refresh} entries={[...attachments.entries, { kind: 'divider', id: 'attachments' }, expertMenu.entry, { kind: 'divider', id: 'modes' }, ...runMode.entries, knowledge.entry]} disabled={submitting}/>
               {expertMenu.chip}
               {runMode.chips}{knowledge.chip}
+              <ProductionRouteSelect engine={project.engine} value={productionRoute} blender={blender} disabled={submitting} issue={routeIssue}
+                onChange={value => { routeTouched.current = true; setProductionRoute(value) }}/>
+              <CreationSelect<WorkflowMode> label="制作流程" hint="选择自动、快速直出或自定义步骤" icon={Workflow} value={workflow} onChange={setWorkflow} disabled={submitting}
+                options={[{ value: 'auto', label: '自动安排', description: '根据需求选择最小充分流程', icon: Sparkles },
+                  { value: 'direct', label: '快速直出', description: productionRoute === 'blender' ? 'Blender 建模后接入网页，保留实际验收' : '网页工程师直接制作、自测并验收', icon: Sparkles,
+                    disabled: project.engine !== 'web' || mode === 'expert' || !!teamId, badge: project.engine !== 'web' ? '仅 Web' : mode === 'expert' || teamId ? '使用内置流程' : undefined },
+                  { value: 'default', label: '默认流程', description: '按项目类型安排标准步骤', icon: Workflow }, { value: 'custom', label: '自定义流程', description: '只执行你勾选的步骤', icon: Check }]}/>
+              {workflow === 'custom' && <WorkflowSteps value={workflowSteps} onChange={setWorkflowSteps} productionRoute={productionRoute} disabled={submitting}/>}
               <span className="composer-spacer" />
               {project.engine === 'web' && <QualitySelector value={quality} onChange={setQuality} disabled={submitting}/>}
               <span className="composer-hint">Ctrl + Enter 发送</span>
-              <button className="send-button" aria-label="发送给专家团" disabled={prompt.trim().length < 2 || submitting || (mode === 'team' && expertMenu.teamIssue)}>
+              <button className="send-button" aria-label="发送给专家团" disabled={!!routeIssue || prompt.trim().length < 2 || submitting || (mode === 'team' && expertMenu.teamIssue) || (workflow === 'custom' && workflowSteps.length === 0)}>
                 {submitting ? <LoaderCircle className="spin" size={17} /> : <ArrowUp size={18} />}
               </button>
             </div>
             {expertMenu.dialog}
+            {routeIssue && <p role="alert">{routeIssue}</p>}
           </form>}
         </div>}
       </div>
@@ -491,6 +578,7 @@ export default function TeamPanel({ project, subscribe, onOpenTab, draft, onDraf
           </div>
 
           {/* 五步制作流程：跟随当前查看的运行 */}
+          {shown?.production_route && <p className="composer-hint">制作方式：{PRODUCTION_ROUTE_LABELS[shown.production_route]}</p>}
           <section className={'production-summary ' + progress.tone} aria-label="制作进度">
             {shown && (
               <div className="summary-main" aria-live="polite">
@@ -645,6 +733,7 @@ export default function TeamPanel({ project, subscribe, onOpenTab, draft, onDraf
           </div>
         </div>
       </aside>
+      {replayRunId && <RunReplayPlayer key={replayRunId} runId={replayRunId} onClose={() => setReplayRunId(null)} />}
     </div>
   )
 }

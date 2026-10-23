@@ -32,9 +32,9 @@ const SIZES = ['', '1024x1024', '1280x720', '720x1280', '1536x1024', '1024x1536'
 
 type ModelMode = 'parametric' | 'text' | 'image'
 const MODEL_MODES: { id: ModelMode; label: string }[] = [
-  { id: 'parametric', label: '参数化（Blender）' },
-  { id: 'text', label: '文生 3D' },
   { id: 'image', label: '图生 3D' },
+  { id: 'text', label: '文生 3D' },
+  { id: 'parametric', label: '低模参数化（Blender）' },
 ]
 
 const KIND_ICON = { image: ImageIcon, model: Box, audio: Music, file: File }
@@ -279,7 +279,9 @@ function ModelGenForm({
   onCreated: (a: Asset) => void
 }) {
   const { providers } = useMeta()
-  const [mode, setMode] = useState<ModelMode>('parametric')
+  // Reference-conditioned generation is the safe default for character assets.
+  // Parametric Blender output is intentionally opt-in because it only produces primitives.
+  const [mode, setMode] = useState<ModelMode>(() => images.length > 0 ? 'image' : 'text')
   const [prompt, setPrompt] = useState('')
   const [imageId, setImageId] = useState('')
   const [provider, setProvider] = useState('')
@@ -290,6 +292,10 @@ function ModelGenForm({
   useEffect(() => {
     if (provider && !modeProviders.some((p) => p.id === provider)) setProvider('')
   }, [mode, provider, modeProviders])
+
+  useEffect(() => {
+    if (images.length > 0 && mode === 'text' && !prompt.trim() && !imageId) setMode('image')
+  }, [images.length, mode, prompt, imageId])
 
   const canSubmit = !busy && (mode === 'image' ? !!imageId : !!prompt.trim())
 
@@ -370,7 +376,7 @@ function ModelGenForm({
         {mode === 'parametric' && (
           <div className="note">
             <Box size={14} />
-            <span>由 Blender 无头模式根据描述代数建模并导出 glb，无需联网服务。</span>
+            <span>仅适合硬表面或低多边形道具。角色、头发和服装请使用图生 3D；此模式会调用 Blender，不能还原参考图细节。</span>
           </div>
         )}
         {error && <p className="job-error">{error}</p>}

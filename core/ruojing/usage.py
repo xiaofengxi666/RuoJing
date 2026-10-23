@@ -1,29 +1,34 @@
 """按工作空间汇总模型用量：运行 → 任务（会话）→ 模型，只读已有调用记录。
 
-Core 不保存模型单价，这里只汇总请求、Token 与耗时；未知用量单独计数，不按 0 估算。
-cached_tokens 是服务商报告的提示词缓存命中输入 Token（已含在 prompt_tokens 内），未报告的调用按 0 计。
+按请求时保存的单价估算费用；不同币种分开汇总，缺失用量或单价不按 0 估算。
+cached_tokens 是服务商报告的提示词缓存命中输入 Token（已含在 prompt_tokens 内），未报告的调用按 0 计；
+cache_creation_tokens 是显式缓存新写入的输入 Token（同样含在 prompt_tokens 内），用于对比开启显式缓存前后的实际效果。
 """
 import json
 
 from .events import now
 from .storage import _write_json, safe_join
+from .pricing import cost_bucket, add_cost
 
 MAX_EXTRA = 500
 
 
 def bucket():
-    return dict(calls=0, failed=0, prompt_tokens=0, completion_tokens=0, cached_tokens=0, unknown_calls=0, elapsed_ms=0)
+    return dict(calls=0, failed=0, prompt_tokens=0, completion_tokens=0, cached_tokens=0, cache_creation_tokens=0, unknown_calls=0,
+                elapsed_ms=0, costs=cost_bucket())
 
 
 def add(target, call):
+    add_cost(target["costs"], call)
     target["calls"] += 1
     target["failed"] += call.get("status") != "completed"
     target["elapsed_ms"] += call.get("elapsed_ms") or 0
     if type(call.get("prompt_tokens")) is int and type(call.get("completion_tokens")) is int:
         target["prompt_tokens"] += call["prompt_tokens"]
         target["completion_tokens"] += call["completion_tokens"]
-        if type(call.get("cached_tokens")) is int:
-            target["cached_tokens"] += call["cached_tokens"]
+        for key in ("cached_tokens", "cache_creation_tokens"):
+            if type(call.get(key)) is int:
+                target[key] += call[key]
     else:
         target["unknown_calls"] += 1
 

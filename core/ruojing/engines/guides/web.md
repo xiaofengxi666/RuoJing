@@ -3,6 +3,7 @@
 目标：在桌面和手机浏览器中通过 HTTP 预览 `index.html` 即可游玩，无需构建步骤，单个文件夹可部署到任意静态服务器。ES Module 不保证支持双击 file:// 打开。
 
 ## 制作质量与设计
+- 纯展示页面以 presentation 验收清单为准：检查加载状态、旋转/缩放/光照、桌面与手机布局，不强加游戏循环、分数、胜负、重开或音效。快速直出不强制新增设计文档，工程师负责设计与实现。
 - 以本次任务保存的制作质量为准：高档精修玩法、视觉、手感与重玩体验；中档完成玩法与基础反馈；低档精简内容快速验证。所有档位都必须可玩，不以减少质量检查换速度。
 - 开工先读用户需求、现有代码、GDD 与资产；已有脚手架只是技术演示，必须实现用户指定的玩法，不能只修改名称后交付。
 - 先确定 3–5 个主题色、字体层级、角色轮廓、场景层次和 HUD 位置。资源缺失时制作符合主题的程序化美术，不把所有对象画成同色方块。
@@ -38,15 +39,13 @@ function drawSprite(ctx, name, t, x, y, facing = 1, scale = 1) {
 - 碰撞用 AABB / 圆形检测即可；粒子、震屏、缓动能显著提升手感。
 
 ## 3D（three.js）
-- **必须本地化 three.js**：试玩环境禁止外网访问，不得使用 unpkg.com 或其他 CDN。方案二选一：
-  - 方案 A：用 `import_asset` 把 three.min.js 和插件（GLTFLoader 等）导入到 `assets/lib/`，用相对路径 importmap：`{ "three": "./assets/lib/three.min.js" }`。
-  - 方案 B：用原生 WebGL2 自建渲染器（`src/engine/`），无需 three.js。
-- importmap 示例（方案 A）：
+- **优先复用本地 three.js**：新建 3D 工程自带 `vendor/three/three.module.js`、`three.core.js`、`addons/loaders/GLTFLoader.js`、`addons/controls/OrbitControls.js` 和 `addons/utils/BufferGeometryUtils.js`。先检查现有 importmap 与文件，不重新造渲染器或解析器。仅确实缺库时导入本地资产或自建 WebGL2；试玩禁止外网和 CDN。
+- importmap 示例：
   ```json
   {
     "imports": {
-      "three": "./assets/lib/three.min.js",
-      "three/addons/": "./assets/lib/three-addons/"
+      "three": "./vendor/three/three.module.js",
+      "three/addons/": "./vendor/three/addons/"
     }
   }
   ```

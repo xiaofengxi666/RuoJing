@@ -50,7 +50,52 @@ def test_web_3d_scaffold_vendors_three_when_available(engines, tmp_path):
         assert "three.js authors" in (tmp_path / "vendor/three/LICENSE").read_text("utf-8")
         assert "./vendor/three/three.module.js" in html
     else:
-        assert "unpkg.com" in html
+        assert "unpkg.com" not in html
+        assert "importmap" not in html
+        assert "webgl2" in (tmp_path / "src/main.js").read_text("utf-8").lower()
+
+
+@pytest.mark.parametrize("layout", ["npm", "bundled"])
+def test_web_3d_scaffold_resolves_complete_offline_runtime(engines, tmp_path, monkeypatch, layout):
+    from ruojing.engines import web
+
+    source = tmp_path / "source"
+    for relative in web.THREE_FILES:
+        target = relative.replace("examples/jsm/", "addons/").removeprefix("build/")
+        file = source / (relative if layout == "npm" else target)
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text(f"// {relative}", "utf-8")
+    monkeypatch.setattr(web, "THREE_SOURCES", [source])
+    game = tmp_path / "game"
+    engines["web"].scaffold(game, {"name": "Offline", "dimension": "3d"})
+    assert web.three_source() == source
+    for src, target in web._three_files(source):
+        assert (game / "vendor/three" / target).read_bytes() == src.read_bytes()
+    assert "./vendor/three/three.module.js" in (game / "index.html").read_text("utf-8")
+    assert "from 'three'" in (game / "src/main.js").read_text("utf-8")
+
+
+def test_web_3d_runtime_rejects_partial_bundle(tmp_path, monkeypatch):
+    from ruojing.engines import web
+
+    source = tmp_path / "partial"
+    source.mkdir()
+    (source / "three.module.js").write_text("import './three.core.js';", "utf-8")
+    monkeypatch.setattr(web, "THREE_SOURCES", [source])
+    assert web.three_source() is None
+    assert not web.vendor_three(tmp_path / "game")
+    assert not (tmp_path / "game/vendor").exists()
+
+
+def test_web_3d_scaffold_falls_back_to_local_webgl2(engines, tmp_path, monkeypatch):
+    monkeypatch.setattr("ruojing.engines.web.vendor_three", lambda _: False)
+    engines["web"].scaffold(tmp_path, {"name": "Offline", "dimension": "3d"})
+    html = (tmp_path / "index.html").read_text("utf-8")
+    script = (tmp_path / "src/main.js").read_text("utf-8")
+    assert "http://" not in html and "https://" not in html
+    assert "importmap" not in html
+    assert "from 'three'" not in script and 'from "three"' not in script
+    assert "webgl2" in script.lower()
 
 
 @pytest.mark.skipif(not (GODOT_SOURCE / "doc/classes").is_dir(), reason="godot source not present")

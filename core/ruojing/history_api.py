@@ -49,7 +49,7 @@ class RestoreIn(BaseModel):
 async def memories(request: Request, pid: str):
     store = storage(request, pid)
     uses = {}
-    for run in store.list_runs(pid):
+    for run in store.list_runs(pid, include_events=False):
         for item in run.get("context", {}).get("project_memories", []):
             uses.setdefault(item["id"], []).append(dict(run_id=run["id"], revision=item.get("revision", 1),
                                                        captured_at=run.get("context", {}).get("captured_at")))
@@ -140,7 +140,7 @@ async def undo_dream(request: Request, pid: str, did: str):
 async def restore(request: Request, pid: str, vid: str, body: RestoreIn):
     store = storage(request, pid)
     # An interrupted run still owns checkpoints for this source; require ending it first.
-    if any(r["status"] in {"queued", "planning", "running", "interrupted"} for r in store.list_runs(pid)):
+    if any(r["status"] in {"queued", "planning", "running", "interrupted"} for r in store.list_runs(pid, include_events=False)):
         raise HTTPException(409, "请先结束或取消本项目的运行，再恢复工程版本")
     lease = None
     try:

@@ -2,7 +2,7 @@
 // 用法：
 //   node scripts/check-core.mjs                                        开发目录（python-runtime + ../core + ../web/dist）
 //   node scripts/check-core.mjs --packaged src-tauri/target/release    tauri build 产物（ruojing.exe 旁的资源目录）
-import { spawn } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { existsSync, mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs'
 import net from 'node:net'
 import { tmpdir } from 'node:os'
@@ -16,6 +16,9 @@ const resources = index >= 0 ? path.resolve(process.argv[index + 1] ?? '') : nul
 const python = resources ? path.join(resources, 'python', 'python.exe') : path.join(desktop, 'python-runtime', 'python.exe')
 const core = resources ? path.join(resources, 'core') : path.join(desktop, '..', 'core')
 const web = resources ? path.join(resources, 'web', 'dist') : path.join(desktop, '..', 'web', 'dist')
+const blenderPlugin = resources ? path.join(resources, 'dsh-blender-plugin') : path.join(desktop, '..', 'integrations', 'dsh-blender-plugin')
+const blenderMcp = resources ? path.join(resources, 'mcp-for-blender') : path.join(desktop, '..', 'integrations', 'mcp-for-blender')
+const bundledNode = resources ? path.join(resources, 'node', 'node.exe') : null
 
 function fail(message) {
   console.error('✗ ' + message)
@@ -25,7 +28,25 @@ function fail(message) {
 for (const [label, file] of [['内置 Python', python], ['core', path.join(core, 'ruojing', 'app.py')], ['前端', path.join(web, 'index.html')]]) {
   if (!existsSync(file)) fail(`${label}不存在：${file}`)
 }
+for (const name of ['blender_backend.py', 'blender_gui.py', 'blender_gui_bootstrap.py']) {
+  if (!existsSync(path.join(core, 'ruojing', 'modeling', name))) fail(`Blender GUI 启动模块缺失：${name}`)
+}
+if (!existsSync(path.join(blenderPlugin, 'runtime', 'server.mjs')) ||
+    !existsSync(path.join(blenderPlugin, 'start-server.mjs')) ||
+    !existsSync(path.join(blenderPlugin, 'addon', 'dsh_blender_bridge.py'))) {
+  fail(`Blender 实时插件不完整：${blenderPlugin}`)
+}
+for (const name of ['mcp_server.py', 'LICENSE', 'blender_mcp/server.py', 'blender_mcp/config.py',
+  'blender_mcp/bundled/addon.py']) {
+  if (!existsSync(path.join(blenderMcp, name))) fail(`Blender MCP 扩展不完整：缺少 ${name}`)
+}
+const mcpSdk = spawnSync(python, ['-c', 'import mcp'], { windowsHide: true })  // 扩展的服务端依赖
+if (mcpSdk.status !== 0) fail('内置 Python 缺少 mcp SDK，请重新运行 npm run prepare:python')
 if (resources) {
+  if (!existsSync(bundledNode)) fail(`内置 Node.js 不存在：${bundledNode}`)
+  for (const name of ['LICENSE', 'runtime.json']) {
+    if (!existsSync(path.join(resources, 'node', name))) fail(`内置 Node.js 缺少 ${name}`)
+  }
   if (!existsSync(path.join(resources, 'ruojing.exe'))) fail(`桌面壳不存在：${path.join(resources, 'ruojing.exe')}`)
   const nsis = path.join(resources, 'bundle', 'nsis')
   for (const name of existsSync(nsis) ? readdirSync(nsis).filter((n) => n.endsWith('.exe')) : []) {
@@ -42,6 +63,7 @@ const token = randomBytes(32).toString('base64url')
 const log = []
 // 与桌面壳（src-tauri/src/core.rs）相同的启动方式；清空 PATH 中的 Python 相关变量，确保不会借用构建机环境。
 const env = { ...process.env, RUOJING_HOME: home, RUOJING_AUTH_TOKEN: token, RUOJING_WEB_DIST: web,
+  RUOJING_BLENDER_PLUGIN: blenderPlugin,
   RUOJING_BASE_URL: `http://127.0.0.1:${port}`, PYTHONNOUSERSITE: '1', PYTHONUNBUFFERED: '1', PYTHONUTF8: '1' }
 delete env.PYTHONPATH
 delete env.PYTHONHOME
@@ -67,11 +89,42 @@ try {
   console.log('✓ 前端页面可访问')
   const denied = await fetch(base + '/api/projects')
   if (denied.status !== 401) fail(`未带凭据的请求应返回 401，实际 ${denied.status}`)
+  const launchDenied = await fetch(base + '/api/extensions/blender-rt/start', { method: 'POST' })
+  if (launchDenied.status !== 401) fail(`Blender GUI 启动接口应要求鉴权，实际 ${launchDenied.status}`)
   const projects = await fetch(base + '/api/projects', { headers: { Authorization: 'Bearer ' + token } })
   if (!projects.ok) fail(`带凭据访问项目列表失败：HTTP ${projects.status}`)
   const examples = await fetch(base + '/api/examples', { headers: { Authorization: 'Bearer ' + token } })
   if (!examples.ok || !(await examples.json()).length) fail(`示例游戏列表不可用：HTTP ${examples.status}`)
+  const mcpList = await fetch(base + '/api/extensions/mcp', { headers: { Authorization: 'Bearer ' + token } })
+  if (!mcpList.ok) fail(`读取 MCP 扩展失败：HTTP ${mcpList.status}`)
+  const bundledMcp = (await mcpList.json()).find((item) => item.id === 'mcp-blender')
+  if (!bundledMcp) fail('随包的 Blender MCP 未注册到扩展列表')
+  if (bundledMcp.transport !== 'stdio' || bundledMcp.args[0] !== path.join(blenderMcp, 'mcp_server.py')) {
+    fail(`Blender MCP 启动配置异常：${JSON.stringify({ transport: bundledMcp.transport, args: bundledMcp.args })}`)
+  }
+  console.log('✓ 随包 Blender MCP 已注册')
   console.log('✓ 鉴权、项目与示例接口正常')
+  const created = await fetch(base + '/api/projects', { method: 'POST',
+    headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: '离线 3D 检查', engine: 'web', dimension: '3d' }) })
+  if (!created.ok) fail(`创建离线 3D 工程失败：HTTP ${created.status}`)
+  const project = await created.json()
+  for (const file of ['index.html', 'vendor/three/three.module.js', 'vendor/three/three.core.js',
+    'vendor/three/addons/loaders/GLTFLoader.js', 'vendor/three/addons/controls/OrbitControls.js',
+    'vendor/three/addons/utils/BufferGeometryUtils.js']) {
+    const response = await fetch(base + `/api/projects/${project.id}/file?path=${encodeURIComponent(file)}`,
+      { headers: { Authorization: 'Bearer ' + token } })
+    if (!response.ok) fail(`离线 3D 工程缺少 ${file}：HTTP ${response.status}`)
+    const { content } = await response.json()
+    if (file === 'index.html' && !content.includes('./vendor/three/three.module.js')) fail('离线 3D 工程未使用本地 Three.js')
+  }
+  // LICENSE has no text-editor extension; verify it through the file tree instead.
+  const treeResponse = await fetch(base + `/api/projects/${project.id}/files`, { headers: { Authorization: 'Bearer ' + token } })
+  if (!treeResponse.ok) fail(`读取离线 3D 工程文件列表失败：HTTP ${treeResponse.status}`)
+  const containsLicense = nodes => nodes.some(node => node.path === 'vendor/three/LICENSE' ||
+    (Array.isArray(node.children) && containsLicense(node.children)))
+  if (!containsLicense(await treeResponse.json())) fail('离线 3D 工程缺少 Three.js LICENSE')
+  console.log('✓ 离线 3D 脚手架及 GLTFLoader / OrbitControls 完整')
 } finally {
   child.kill()
   await new Promise((r) => (child.exitCode !== null ? r() : child.once('exit', r)))

@@ -17,7 +17,8 @@ export function Failure({ error, retry }: { error: string; retry?: () => void })
 export function Loading() { return <div className="pref-empty" role="status"><LoaderCircle className="spin" size={22}/>正在读取…</div> }
 export function Secret({ value, onChange, 'aria-labelledby': labelledBy }: { value: string; onChange: (v: string) => void; 'aria-labelledby'?: string }) {
   const [show, setShow] = useState(false)
-  return <div className="pref-secret"><input aria-labelledby={labelledBy} type={show ? 'text' : 'password'} autoComplete="off" value={value === '***' ? '' : value} placeholder={value === '***' ? '已保存密钥，输入以替换' : '输入 API Key'} onChange={e => onChange(e.target.value)} /><button type="button" aria-label={show ? '隐藏密钥' : '显示密钥'} onClick={() => setShow(!show)}>{show ? <EyeOff size={16}/> : <Eye size={16}/>}</button>{value && <button type="button" onClick={() => onChange('')}>清除</button>}</div>
+  const masked = value === '***'
+  return <div className="pref-secret"><input aria-labelledby={labelledBy} type={show ? 'text' : 'password'} autoComplete="off" value={masked ? '' : value} placeholder={masked ? '已保存密钥，输入以替换' : '输入 API Key'} onChange={e => onChange(e.target.value)} />{masked && <span className="pref-secret-status">已保存</span>}<button type="button" aria-label={show ? '隐藏密钥' : '显示密钥'} onClick={() => setShow(!show)}>{show ? <EyeOff size={16}/> : <Eye size={16}/>}</button>{value && <button type="button" onClick={() => onChange('')}>清除</button>}</div>
 }
 const guardedClicks = new WeakSet<Event>()
 export function useUnsaved(dirty: boolean, guardCategories = false) {

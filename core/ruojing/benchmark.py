@@ -10,6 +10,7 @@ import shutil
 import time
 from pathlib import Path
 
+from .cassette import CassetteModel
 from .library import KnowledgeInput
 from .llm import LLMError, OpenAICompatible
 from .playtesting import PlayScenario, run_scenario
@@ -283,7 +284,7 @@ def _rollup(rows):
 
 
 def summarize(records):
-    attempts = [r for r in records if r.get("mode") == "live"]
+    attempts = [r for r in records if r.get("mode") == "live" and not r.get("replayed")]
     base = _rollup(attempts)
     by_knowledge = {mode: _rollup(rows) for mode in KNOWLEDGE_MODES
                     if (rows := [r for r in attempts if r.get("knowledge_mode") == mode])}
@@ -314,6 +315,10 @@ def summarize(records):
 async def run_case(case, spec, output, browser, config, args, knowledge_mode="off"):
     started = time.monotonic()
     model = MeteredModel(config, args.max_requests)
+    cassette = getattr(args, "cassette_path", None)
+    if cassette:
+        model = CassetteModel(model, cassette, mode=getattr(args, "cassette_mode", "replay"),
+                              default_model=config.get("model", ""), bindings={"output": output.resolve()})
     svc = Services.create(output / "home", model=model)
     # Credentials stay in memory; the isolated settings file contains no model key.
     task_models = {key: getattr(args, key + "_model", "") or "" for key in ("routing", "focused", "complex")}
@@ -322,15 +327,20 @@ async def run_case(case, spec, output, browser, config, args, knowledge_mode="of
                          "engines": {"browser_path": browser}, "agent": {"max_steps": 20}})
     svc.reload()
     team = Team(svc)
+    replayed = getattr(args, "cassette_mode", "") == "replay"
     record = {"case": case["id"], "kind": case["kind"], "mode": "live", "knowledge_mode": knowledge_mode,
               "execution_mode": getattr(args, "execution_mode", "team"), "task_models": task_models,
               "success": False, "model": config["model"], "currency": args.currency, "human_interventions": 0,
-              "knowledge_reads_count": 0, "knowledge_read_chars": 0,
+              "knowledge_reads_count": 0, "knowledge_read_chars": 0, "replayed": replayed,
+              "cassette": ({"mode": getattr(args, "cassette_mode", "replay"), "path": str(cassette)}
+                           if cassette else None),
               "prices_per_million": {"input": args.input_price, "output": args.output_price}}
     before = None
     try:
         project = svc.storage.create_project(case["id"], "web", "2d")
         pid = project["id"]
+        if isinstance(model, CassetteModel):
+            model.bind("project", pid)
         svc.ensure_scaffold(pid)
         root = svc.storage.game_dir(pid)
         if case["seed"]:
@@ -345,6 +355,8 @@ async def run_case(case, spec, output, browser, config, args, knowledge_mode="of
         record["before_revision"] = svc.storage.game_revision(pid)
         prompt = case["prompt"] + "\n固定验收规格：\n" + spec["contract"]
         run = team.start(pid, prompt, mode=record["execution_mode"], quality="medium")
+        if isinstance(model, CassetteModel):
+            model.bind("run", run["id"])
         record["run_id"] = run["id"]
         generation_started = time.monotonic()
         try:
@@ -383,8 +395,11 @@ async def run_case(case, spec, output, browser, config, args, knowledge_mode="of
 
 def markdown(report):
     summary = report["summary"]
+    cassette = report.get("cassette")
+    mode = f"{report['mode']}（cassette {cassette['mode']}）" if cassette else report['mode']
     lines = ["# Web 真实任务基准", "", f"套件：`{report['suite']['id']}`，摘要：`{report['suite']['sha256']}`。", "",
-             f"模式：{report['mode']}（知识设置：{report.get('knowledge', 'off')}）。真实任务次数：{summary['attempts']}；成功率：{summary['success_rate']}。",
+             f"模式：{mode}（知识设置：{report.get('knowledge', 'off')}）。真实任务次数：{summary['attempts']}；成功率：{summary['success_rate']}。"
+             + (" cassette 回放不计入真实任务汇总。" if cassette and cassette.get("mode") == "replay" else ""),
              "", "| 任务 | 类型 | 知识 | 模式 | 结果 | 耗时（秒） | 模型请求 | 总 Token | 知识查阅 | 估算费用 |",
              "| --- | --- | --- | --- | --- | ---: | ---: | ---: | ---: | ---: |"]
     for r in report["records"]:
@@ -439,6 +454,9 @@ async def execute(args, config=None):
     output.mkdir(parents=True, exist_ok=False)
     report = {"schema_version": 1, "mode": args.mode, "knowledge": knowledge_setting, "suite": spec,
               "execution_mode": getattr(args, "execution_mode", "team"),
+              "cassette": ({"mode": getattr(args, "cassette_mode", "replay"),
+                            "path": str(getattr(args, "cassette_path", ""))}
+                           if getattr(args, "cassette_path", None) else None),
               "environment": {"python": platform.python_version(), "system": platform.system(), "browser": Path(args.browser).name},
               "limits": {"requests_per_case": args.max_requests, "seconds_per_case": args.timeout},
               "records": [], "summary": summarize([])}

@@ -303,6 +303,72 @@ async def perform(cdp: CDP, step: PlayStep):
     await asyncio.sleep(0.1)
 
 
+# Chromium 在 Windows 上可能把真正的浏览器进程移交给一个脱离父进程的新进程：
+# 启动器随即以退出码 0 结束，既不继承 stderr 也不发布调试端口，端口稍后才由
+# 被移交的进程写出。因此“启动器已退出”不能直接判为启动失败。
+BROWSER_START_TIMEOUT = 15
+BROWSER_EXIT_GRACE = 10
+BROWSER_ARGS = ["--headless=new", "--remote-debugging-port=0", "--no-first-run", "--no-default-browser-check",
+                "--disable-background-networking", "--disable-component-update", "--disable-extensions",
+                "--no-proxy-server", "--disable-sync", "--enable-logging=stderr", "--v=0", "about:blank"]
+PROBE_ARGS = ["--disable-gpu", "--use-angle=swiftshader", "--enable-unsafe-swiftshader",
+              "--autoplay-policy=no-user-gesture-required"]
+
+
+def _launch_args(browser: str, profile: str, extra: tuple[str, ...] = ()) -> list[str]:
+    return [browser, *extra, f"--user-data-dir={profile}", *BROWSER_ARGS]
+
+
+def _spawn_options() -> dict:
+    if os.name == "nt":
+        return {"creationflags": subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP}
+    return {"start_new_session": True}
+
+
+async def _debug_port(profile: Path, process, browser: str, log: Path) -> list[str]:
+    """Wait for DevToolsActivePort, tolerating a launcher that hands off and exits first."""
+    loop = asyncio.get_running_loop()
+    alive_deadline = loop.time() + BROWSER_START_TIMEOUT
+    exited_at = None
+    while True:
+        try:
+            lines = (profile / "DevToolsActivePort").read_text().splitlines()
+        except (FileNotFoundError, PermissionError):
+            # Chromium may briefly hold this file while publishing its port on Windows.
+            lines = []
+        if len(lines) >= 2:
+            if exited_at is not None:
+                # Keep this visible in core.log: it explains otherwise puzzling exit codes.
+                print(f"[playtest] 浏览器启动器以退出码 {process.returncode} 结束，"
+                      f"移交后的浏览器在 {loop.time() - exited_at:.1f}s 后发布调试端口", flush=True)
+            return lines
+        now = loop.time()
+        if process.returncode is not None:
+            if process.returncode != 0:
+                # 非零退出是真失败，保持原来的快速报错。
+                raise ValueError(_browser_start_error(browser, log, process.returncode))
+            if exited_at is None:
+                exited_at = now
+            elif now - exited_at >= BROWSER_EXIT_GRACE:
+                raise ValueError(_browser_start_error(browser, log, process.returncode))
+        elif now >= alive_deadline:
+            raise ValueError(_browser_start_error(browser, log, None))
+        await asyncio.sleep(0.1)
+
+
+def _browser_start_error(browser: str, log: Path, code: int | None) -> str:
+    try:
+        with log.open("rb") as stream:
+            stream.seek(0, 2)
+            stream.seek(max(0, stream.tell() - 3000))
+            tail = stream.read().decode("utf-8", "replace").strip()
+    except OSError:
+        tail = ""
+    status = f"退出码 {code}" if code is not None else "等待调试端口超时"
+    return (f"试玩浏览器启动失败（{status}）；浏览器：{browser}。\n"
+            + (tail or "浏览器未输出诊断日志；请检查浏览器路径、系统权限及安全软件拦截。"))
+
+
 async def run_scenario(browser: str, game_dir: Path, output: Path, scenario: PlayScenario) -> dict:
     output.mkdir(parents=True, exist_ok=True)
     result = {"name": scenario.name, "device": scenario.device, "ok": False, "steps": [], "checks": [],
@@ -310,27 +376,11 @@ async def run_scenario(browser: str, game_dir: Path, output: Path, scenario: Pla
     process = None
     with tempfile.TemporaryDirectory(prefix="ruojing-play-", ignore_cleanup_errors=True) as profile, game_server(game_dir) as origin, (output / "browser.log").open("wb") as browser_log:
         try:
-            options = {"creationflags": subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt" else {"start_new_session": True}
-            process = await asyncio.create_subprocess_exec(browser, "--headless=new", "--remote-debugging-port=0",
-                f"--user-data-dir={profile}", "--no-first-run", "--no-default-browser-check", "--disable-background-networking",
-                "--disable-component-update", "--disable-extensions", "--no-proxy-server", "--disable-sync", "about:blank",
-                stdout=asyncio.subprocess.DEVNULL, stderr=browser_log, **options)
+            process = await asyncio.create_subprocess_exec(
+                *_launch_args(browser, profile), stdout=asyncio.subprocess.DEVNULL, stderr=browser_log,
+                **_spawn_options())
             async with asyncio.timeout(90):
-                active_port = Path(profile) / "DevToolsActivePort"
-                for _ in range(150):
-                    try:
-                        lines = active_port.read_text().splitlines()
-                    except (FileNotFoundError, PermissionError):
-                        # Chromium may briefly hold this file while publishing its port
-                        # on Windows. Keep the existing bounded startup deadline.
-                        lines = []
-                    if len(lines) >= 2:
-                        break
-                    if process.returncode is not None:
-                        raise ValueError("试玩浏览器启动失败")
-                    await asyncio.sleep(0.1)
-                else:
-                    raise ValueError("试玩浏览器启动超时")
+                lines = await _debug_port(Path(profile), process, browser, output / "browser.log")
                 async with connect(f"ws://127.0.0.1:{int(lines[0])}{lines[1]}", max_size=16_000_000, proxy=None) as socket:
                     cdp = CDP(socket)
                     cdp.origin = origin
@@ -407,3 +457,56 @@ async def run_scenario(browser: str, game_dir: Path, output: Path, scenario: Pla
                     _kill_tree(process.pid)
                     await process.wait()
     return result
+
+
+async def probe_document(browser: str, url: str, seconds: float = 6) -> tuple[str, str]:
+    """Load one page in a throwaway headless browser; return (DOM HTML, diagnostics).
+
+    Used when the dump-dom probe cannot see the page: a handed-off browser does not
+    inherit the caller's stdout, so the DOM has to be read over CDP instead.
+    """
+    with tempfile.TemporaryDirectory(prefix="ruojing-probe-", ignore_cleanup_errors=True) as folder:
+        profile = Path(folder)
+        log = profile / "browser.log"
+        process = None
+        html, details = "", ""
+        try:
+            with log.open("wb") as browser_log:
+                process = await asyncio.create_subprocess_exec(
+                    *_launch_args(browser, folder, tuple(PROBE_ARGS)), stdout=asyncio.subprocess.DEVNULL,
+                    stderr=browser_log, **_spawn_options())
+                async with asyncio.timeout(seconds + 60):
+                    lines = await _debug_port(profile, process, browser, log)
+                    parts = urlsplit(url)
+                    async with connect(f"ws://127.0.0.1:{int(lines[0])}{lines[1]}", max_size=16_000_000, proxy=None) as socket:
+                        cdp = CDP(socket)
+                        cdp.origin = f"{parts.scheme}://{parts.netloc}"
+                        try:
+                            target = await cdp.send("Target.createTarget", {"url": "about:blank"}, session=False)
+                            session = await cdp.send("Target.attachToTarget",
+                                                     {"targetId": target["targetId"], "flatten": True}, session=False)
+                            cdp.session = session["sessionId"]
+                            for domain in ("Page", "Runtime", "Network"):
+                                await cdp.send(domain + ".enable")
+                            await cdp.send("Page.navigate", {"url": url})
+                            for _ in range(max(10, int(seconds * 10))):
+                                if await cdp.evaluate("document.readyState") == "complete":
+                                    break
+                                await asyncio.sleep(0.1)
+                            else:
+                                raise ValueError("页面未能完成加载")
+                            await asyncio.sleep(0.25)
+                            html = await cdp.evaluate("document.documentElement.outerHTML") or ""
+                            details = "\n".join(cdp.errors[:80])
+                        finally:
+                            with contextlib.suppress(Exception):
+                                await cdp.send("Browser.close", session=False)
+                            await cdp.close()
+        finally:
+            if process and process.returncode is None:
+                try:
+                    await asyncio.wait_for(process.wait(), 3)
+                except TimeoutError:
+                    _kill_tree(process.pid)
+                    await process.wait()
+        return html, details

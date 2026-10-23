@@ -7,6 +7,30 @@ const event = (type: string, task_id: string, data: Record<string, unknown>): Ru
   type, task_id, data, seq: 1, ts: '2026-10-10T10:00:00Z', project_id: 'p', run_id: 'r', agent: 'qa',
 })
 
+test('run budget events update usage without feed noise and survive pause/resume replay', () => {
+  const budget = { limit: 1000, used: 800, reserved: 0, remaining: 200, exhausted: false,
+    blocked: true, required: 356, estimated_tokens: 0, unknown_requests: 0 }
+  const usage = { prompt_tokens: 600, completion_tokens: 200 }
+  const ev = event('run.budget', '', { ...budget, action: 'usage', usage })
+  let run = reduceRun({ tasks: [], usage: {} } as unknown as Run, ev)
+  assert.deepEqual(run.token_budget, budget)
+  assert.deepEqual(reduceRun(run, ev).usage, usage)
+  assert.deepEqual(reduceFeed([], ev, () => ''), [])
+  const paused = event('run.budget', '', { ...budget, action: 'paused', message: '预算不足' })
+  run = reduceRun(run, paused)
+  assert.equal(run.pause_reason, 'run_token_budget')
+  assert.equal(reduceFeed([], paused, () => '').length, 1)
+  const increased = event('run.budget', '', { ...budget, limit: 2000, blocked: false, remaining: 1200,
+    required: 0, action: 'increased', message: '已提高预算' })
+  run = reduceRun(run, increased)
+  assert.equal(run.pause_reason, null)
+  assert.equal(run.token_budget?.limit, 2000)
+  assert.deepEqual(run.usage, usage)
+  run = reduceRun(run, event('run.status', '', { status: 'queued', pause_reason: null }))
+  assert.equal(run.finished_at, null)
+  assert.equal(run.status, 'queued')
+})
+
 test('automatic route upgrades are visible and survive event replay', () => {
   const routing = { version: 1, strategy: 'team', reason: '验收未通过，升级修复', escalated: true, history: [] }
   const ev = event('run.routing', '', { routing })
@@ -125,6 +149,11 @@ test('cancelled tasks close pending streams and tool indicators without affectin
   assert.ok(feed.every(item => item.kind !== 'text' || !item.streaming))
 })
 
+test('remaining step reminders are visible in the task feed', () => {
+  const feed = reduceFeed([], event('agent.budget', 'build', { message: '本阶段还剩 4 步。', remaining_steps: 4 }), () => '')
+  assert.ok(feed[0].kind === 'status' && feed[0].text === '本阶段还剩 4 步。')
+})
+
 test('on-demand skill loads show in the feed and are recorded once per session', () => {
   const load = { skill_id: 'web-game', name: '网页小游戏', version: 1, role: 'web_engineer', task_id: 'build', session_id: 'task:build', ts: '2026-10-10T10:00:00Z' }
   const feed = reduceFeed([], event('skill.loaded', 'build', load), () => '')
@@ -158,4 +187,13 @@ test('a stream retry drops the unfinished text of its own task so the regenerate
   assert.ok(feed[1].kind === 'status' && feed[1].text.includes('重新生成（1/2）'))
   feed = reduceFeed(feed, event('agent.delta', 'task', { text: '完整回复' }), () => '')
   assert.ok(feed[2].kind === 'text' && feed[2].text === '完整回复')
+})
+
+test('steering read by an expert is marked received so edit/withdraw disable immediately', () => {
+  const item = (id: string, seq: number) => ({ id, seq, text: id, created_at: '', status: 'queued' as const, tasks: [] })
+  const run = { tasks: [], steering: [item('s1', 1), item('s2', 2)] } as unknown as Run
+  const next = reduceRun(run, event('agent.steered', 't1', { ids: ['s1'], revision: 1 }))
+  assert.deepEqual(next.steering?.map(entry => !!entry.received), [true, false])
+  // 重复回放不产生新对象
+  assert.equal(reduceRun(next, event('agent.steered', 't1', { ids: ['s1'], revision: 1 })), next)
 })

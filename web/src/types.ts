@@ -36,8 +36,14 @@ export type Settings = {
     max_tokens: number
     max_retries: number
     max_stream_retries: number
-    role_models: { producer: string; engineer: string; qa: string; summary: string }
+    /** 白名单模型的显式提示词缓存断点（默认关闭，与隐式缓存互斥） */
+    explicit_cache: boolean
+    reasoning_effort: 'auto' | 'off' | 'low' | 'high' | 'max'
+    role_models: { producer: string; engineer: string; qa: string; summary: string; canvas: string }
     task_models: { routing: string; focused: string; complex: string }
+    /** 用户维护的模型能力表；pattern 按模型名包含匹配，先匹配先生效 */
+    model_limits: ModelLimit[]
+    model_prices: ModelPrice[]
   }
   image: {
     default: 'dashscope' | 'openai' | 'comfyui'
@@ -63,7 +69,7 @@ export type Settings = {
     cocos_source: string
   }
   concurrency: { tasks: number; llm: number; image: number; model3d: number; blender: number; engine: number }
-  agent: { max_steps: number; max_fix_rounds: number; max_replans: number; context_budget: number; max_parallel_tools: number; llm_compaction: boolean; max_context_retries: number }
+  agent: { max_steps: number; max_fix_rounds: number; max_replans: number; context_budget: number; max_parallel_tools: number; llm_compaction: boolean; max_context_retries: number; max_continuations: number; max_task_output_tokens: number; max_task_seconds: number; max_run_tokens: number }
   creation: { engine: EngineId; dimension: Dimension; mode: RunMode; quality: GameQuality; project_directory: string }
   appearance: { theme: 'light' | 'dark' | 'system'; reduce_motion: boolean }
   memory: { enabled: boolean; items: MemoryItem[] }
@@ -84,18 +90,28 @@ export type Skill = SkillFields & { id: string; builtin: boolean; version: numbe
   pack?: SkillPack; category?: string; category_label?: string; upstream?: string; references?: string[] }
 export type WorkspaceSkillFields = SkillFields & { source_run_id?: string }
 export type SkillDraft = { draft: Omit<SkillFields, 'engines' | 'enabled'> & Partial<SkillFields> | null; reason: string; source_run_id: string }
-// cached_tokens：服务商报告的提示词缓存命中输入 Token，已含在 prompt_tokens 内
-export type UsageBucket = { calls: number; failed: number; prompt_tokens: number; completion_tokens: number; cached_tokens: number; unknown_calls: number; elapsed_ms: number }
+// cached_tokens：服务商报告的提示词缓存命中输入 Token；cache_creation_tokens：显式缓存新写入的输入 Token。两者都已含在 prompt_tokens 内
+export type UsageBucket = { costs?: CostEstimate; calls: number; failed: number; prompt_tokens: number; completion_tokens: number; cached_tokens: number; cache_creation_tokens?: number; unknown_calls: number; elapsed_ms: number }
 export type WorkspaceUsage = { totals: UsageBucket; models: Record<string, UsageBucket>; run_count: number; legacy_runs: number
   runs: (UsageBucket & { run_id: string; prompt: string; status: string; channel: string; created_at: string; strategy: string | null; models: Record<string, UsageBucket>; tasks: (UsageBucket & { session: string; label: string })[]; legacy_usage: { prompt_tokens: number; completion_tokens: number } | null })[]
   extra: { purpose: string; model: string; status: string; at: string; run_id?: string; prompt_tokens: number | null; completion_tokens: number | null }[] }
 export type TeamFields = { name: string; description: string; engine: EngineId; instructions: string; members: { role: string; instructions: string }[]; skill_ids: string[]; enabled: boolean }
 export type TeamProfile = TeamFields & { id: string; version: number; updated_at: string }
-export type MCPFields = { name: string; description: string; enabled: boolean; transport: 'http' | 'stdio'; url: string; command: string; args: string[]; env: Record<string, string>; headers: Record<string, string>; roles: string[] }
+export type ModelLimit = { pattern: string; context_window: number; max_output: number; vision?: boolean | null; tools?: boolean | null; reasoning?: boolean | null }
+export type ModelPrice = { model: string; base_url: string; currency: string; input: number | null; output: number | null; cache_read: number | null; cache_write: number | null; source: string }
+export type CostEstimate = { currencies: Record<string, { amount: number; calls: number }>; unpriced_calls: number; reasons: Record<string, number> }
+export type TaskDiff = { index: number; path: string; status: 'added' | 'deleted' | 'modified'; before_size: number; after_size: number;
+  before_revision: string | null; after_revision: string | null; diff: string; binary: boolean; truncated: boolean; reason: string | null; tool: string; at: string }
+export type TaskDiffs = { run_id: string; task_id: string; changes: TaskDiff[]; incomplete: boolean; limited: boolean }
+export type MCPFields = { name: string; description: string; enabled: boolean; trusted: boolean; transport: 'http' | 'stdio'; url: string; command: string; args: string[]; env: Record<string, string>; headers: Record<string, string>; roles: string[] }
 export type MCPServer = MCPFields & { id: string; version: number; updated_at: string }
 export type MCPDiscovery = { tools: { name: string; description?: string; inputSchema?: Record<string, unknown> }[]; truncated: boolean; protocol: string }
 export type PluginManifest = { name: string; description: string; version: string; skills: Omit<SkillFields, 'activation'>[] }
 export type Plugin = Omit<PluginManifest, 'version'> & { id: string; version: number; manifest_version: string; enabled: boolean }
+// Blender 实时通道（dsh-blender-plugin）：启用后 3D 建模师才获得 blender_rt_* 工具。
+export type BlenderRTExtension = { enabled: boolean; version: number; updated_at: string | null; backend_url: string }
+export type BlenderRTStatus = { summary: string; protocol: string | null; ping_ms: number | null }
+export type BlenderRTLaunch = BlenderRTStatus & { launched: boolean; pid: number | null }
 export type KnowledgeStatus = 'draft' | 'published' | 'archived'
 // roles / engines 为空表示适用于所有专家与引擎。
 export type KnowledgeFields = { title: string; content: string; source: string; tags: string[]; roles: string[]; engines: string[]; project_id: string | null; status: KnowledgeStatus }
@@ -137,6 +153,7 @@ export type VersionDetail = ProjectVersion & {
 }
 
 export type Project = {
+  production_route?: ProductionRoute
   directory?: string
   workspace_path?: string | null
   source?: 'created' | 'existing'
@@ -222,6 +239,8 @@ export type ExperienceReport = {
   issues: QAReport['issues']; suggestions: string[]; unverified: string[]
 }
 
+export type TaskChange = { path: string; deleted: boolean; size: number; edits: number }
+
 export type Task = {
   id: string
   role: string
@@ -232,7 +251,11 @@ export type Task = {
   result: string
   error: string
   artifacts: string[]
+  changes?: TaskChange[]
   required_artifacts?: string[]
+  optional?: boolean
+  requires_capabilities?: ('image' | 'model3d' | 'blender')[]
+  fallback?: string
   termination_reason?: string
   steps?: number
   diagnostics?: { context_compactions: number; model_retries: number; peak_request_chars: number; context_overflow_retries?: number; summary_calls?: number; summary_fallbacks?: number }
@@ -250,7 +273,9 @@ export type TeamNote = { task_id: string; role: string; kind: 'decision' | 'inte
 
 export type RunStatus = 'queued' | 'planning' | 'awaiting_approval' | 'running' | 'completed' | 'incomplete' | 'failed' | 'cancelled' | 'interrupted'
 export type RunMode = 'auto' | 'team' | 'expert'
-export type CallResolution = { session_id: string; key: string; decision: 'retry' | 'skip' }
+export type WorkflowMode = 'auto' | 'direct' | 'default' | 'custom'
+export type ProductionRoute = 'auto' | 'html' | 'blender'
+export type CallResolution = { session_id: string; key: string; decision: 'retry' | 'skip' | 'answer'; value?: string }
 
 export type PlanQuestion = { id: string; question: string; options: string[]; recommended: number; reason?: string }
 
@@ -281,11 +306,14 @@ export type AttachmentRef = { kind: 'asset' | 'file'; ref: string }
 export type RunAttachment = AttachmentRef & { name: string; asset_kind?: AssetKind; source?: string }
 
 export type Run = {
+  production_route?: ProductionRoute
+  workflow?: WorkflowMode
+  workflow_steps?: string[]
   requested_mode?: RunMode
   routing?: { version: number; strategy: 'pending' | 'focused' | 'team'; reason: string; escalated?: boolean;
     history: { strategy: string; reason: string; at: string }[] }
   session_model_calls?: Record<string, { model: string; purpose: string; role: string; tier: string | null;
-    status: string; prompt_tokens: number | null; completion_tokens: number | null; cached_tokens?: number; retries: number; elapsed_ms: number }[]>
+    status: string; prompt_tokens: number | null; completion_tokens: number | null; cached_tokens?: number; cache_creation_tokens?: number; retries: number; elapsed_ms: number }[]>
   acceptance?: AcceptanceContract | null
   acceptance_history?: { contract: AcceptanceContract; steering_revision: number }[]
   steering?: SteeringInput[]
@@ -297,8 +325,11 @@ export type Run = {
   runtime_version?: number
   resume_count?: number
   recovery_error?: string
-  pending_calls?: { session_id: string; key: string; tool: string; arguments: string }[]
+  pending_calls?: { session_id: string; key: string; tool: string; arguments: string; reason?: 'approval' | 'question' | 'uncertain' }[]
   runtime_settings?: Settings['agent']
+  pause_reason?: 'run_token_budget' | null
+  token_budget?: { limit: number; used: number; reserved: number; remaining: number;
+    exhausted: boolean; blocked: boolean; required: number; estimated_tokens: number; unknown_requests: number }
   quality?: GameQuality
   production?: { id: GameQuality; version: number; label: string; target: string; polish: boolean; max_steps: number; max_fix_rounds: number }
   id: string
@@ -326,6 +357,9 @@ export type Run = {
 }
 
 // Named RuoEvent to avoid clashing with the DOM Event type.
+export type ReplayMetadata = { id: string; project_id: string; prompt?: string; created_at?: string }
+export type RunReplaySource = { version: 1; run: ReplayMetadata; source: 'events.jsonl' | 'legacy' | 'missing'; jsonl: string }
+
 export type RuoEvent = {
   seq: number
   ts: string
@@ -407,6 +441,7 @@ declare global {
       authToken?: string
       platform?: string
       openPath?: (p: string) => Promise<string> | void
+      openUrl?: (url: string) => Promise<void>
       selectDirectory?: (defaultPath?: string) => Promise<string | null>
     }
   }
@@ -417,6 +452,20 @@ export type CommerceState = { product: CommerceProduct | null; default_title: st
 // Game rule canvas (core/ruojing/canvas_api.py): one game as a workflow of rule / value nodes
 export type CanvasNodeType = 'game' | 'params' | 'entity' | 'level' | 'rule' | 'note'
 export type CanvasItemKind = 'number' | 'boolean' | 'text'
+/** 节点的执行意图：谁来做、带哪些技能/工具、是否单独成组。 */
+export type CanvasNodeExec = {
+  role?: string | null
+  skill_ids?: string[]
+  model?: string | null
+  tools?: string[]
+  group?: string | null
+  retries?: number
+  approval?: boolean
+}
+export type CanvasUsage = { model: string; status: string; prompt_tokens: number | null; completion_tokens: number | null
+  cached_tokens?: number; cache_creation_tokens?: number; elapsed_ms: number }
+/** 画布 AI 的模型档：快速 / 均衡 / 高质量，映射到设置中的任务模型档。 */
+export type CanvasModelPolicy = 'fast' | 'balanced' | 'quality'
 /** Where a value lives in the game source: `anchor` is a unique snippet whose last literal is the value. */
 export type CanvasBinding = { file: string; anchor: string }
 export type CanvasItem = {
@@ -450,6 +499,8 @@ type CanvasNodeOf<T extends CanvasNodeType> = {
   data: CanvasNodeData[T]
   /** Data as of the last sync with the game; null/absent = a new node the game does not have yet. */
   synced?: CanvasNodeData[T] | null
+  /** 编译成工作流时使用的执行设置；为空沿用项目默认。 */
+  exec?: CanvasNodeExec | null
 }
 export type CanvasNode = { [T in CanvasNodeType]: CanvasNodeOf<T> }[CanvasNodeType]
 export type CanvasEdge = { id: string; from: string; to: string }
@@ -465,6 +516,16 @@ export type CanvasDoc = {
 }
 /** A node proposed by the model, before it gets an id and a position. */
 export type CanvasDraftNode = { type: CanvasNodeType; name: string; data: CanvasNodeData[CanvasNodeType] }
-export type CanvasExtract = { nodes: CanvasDraftNode[]; edges: [number, number][]; source: 'ai' | 'scan'; warning: string }
+export type CanvasExtract = { nodes: CanvasDraftNode[]; edges: [number, number][]; source: 'ai' | 'scan'; warning: string; usage?: CanvasUsage | null }
 export type CanvasApplyResult = { results: { id: string; ok: boolean; anchor?: string; error?: string }[]; files: string[]; version_id: string | null }
-export type CanvasProposal = { summary: string; changes: { id: string; name: string; data: CanvasNodeData[CanvasNodeType] }[]; new_nodes: CanvasDraftNode[] }
+export type CanvasProposal = { summary: string; changes: { id: string; name: string; data: CanvasNodeData[CanvasNodeType] }[]; new_nodes: CanvasDraftNode[]; usage?: CanvasUsage | null }
+/** 画布编译出的工作流预览；tasks 与运行时 task 形状一致。 */
+export type CanvasCompileTask = { id: string; role: string; title: string; instructions: string; depends_on: string[]
+  canvas_node_ids: string[]; skill_ids: string[]; model: string; tools: string[]; retries: number; approval: boolean
+  required_artifacts: string[]; status: string }
+export type CanvasCompile = { tasks: CanvasCompileTask[]; groups: { task_id: string; node_ids: string[]; group: string | null }[]
+  warnings: string[]; doc_revision: string | null; node_ids: string[]; game_node_id: string | null }
+export type CanvasRunMeta = { doc_revision: string | null; node_ids: string[]; game_node_id: string | null
+  groups: { task_id: string; node_ids: string[]; group: string | null }[]; warnings: string[]
+  tasks: { id: string; node_ids: string[] }[] }
+export type CanvasRunResult = { run_id: string; canvas: CanvasRunMeta; warnings: string[] }

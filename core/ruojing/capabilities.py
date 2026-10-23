@@ -52,6 +52,9 @@ class TeamInput(Definition):
 
 class MCPInput(Definition):
     enabled: bool = False
+    # Annotations are self-reported hints, not a security boundary. Untrusted servers
+    # need a user decision or an explicit canvas grant before tools/call.
+    trusted: bool = False
     transport: Literal["http", "stdio"] = "http"
     url: str = Field("", max_length=2000)
     command: str = Field("", max_length=1000)

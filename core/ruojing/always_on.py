@@ -201,7 +201,7 @@ class AlwaysOn:
                 if not job["pending"] and utc(job["next_run_at"]) > stamp:
                     continue
                 # Do not build an unbounded queue behind a long task or a pending approval.
-                if not job["pending"] and any(r["status"] not in TERMINAL for r in self.storage.list_runs(pid)):
+                if not job["pending"] and any(r["status"] not in TERMINAL for r in self.storage.list_runs(pid, include_events=False)):
                     continue
                 if not job["pending"]:
                     job["pending"] = dict(request_id=f"{job['id']}:{job['run_count'] + 1}", at=stamp.isoformat(),
@@ -243,7 +243,7 @@ class AlwaysOn:
         if not self.services.workspaces.get(pid).get("auto_dream", True):
             return
         # 只在项目空闲时整理：运行中、待确认或待恢复的项目不动它的记忆。
-        if any(r["status"] not in TERMINAL for r in self.storage.list_runs(pid)):
+        if any(r["status"] not in TERMINAL for r in self.storage.list_runs(pid, include_events=False)):
             return
         batch = self.storage.memory.idle_dream(pid, stamp)
         if batch and batch["changes"]:

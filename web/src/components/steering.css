@@ -1,0 +1,17 @@
+/* 运行中补充要求：输入框与历史列表（编辑 / 撤回） */
+/* 组件样式先于全局 workbench.css 加载，提高优先级以覆盖 .revise-composer 的内边距（含窄屏） */
+.steering-composer.revise-composer { padding: 12px 12px 10px 14px; }
+.steering-composer label { display: block; font-size: 13px; }
+.steering-composer .composer-bar { display: flex; align-items: center; gap: 10px; }
+.steering-composer .steering-hint { flex: 1; min-width: 0; color: var(--text-dim); font-size: 12px; }
+.steering-composer .composer-spacer { display: none; }
+.steering-composer .composer-bar > small { color: var(--text-faint); font-size: 11px; font-variant-numeric: tabular-nums; }
+.steering-composer > p { font-size: 12px; }
+.steering-history p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.steering-history small { color: var(--text-dim); }
+.steering-history > div + div { margin-top: 12px; }
+.steering-history .faint p { text-decoration: line-through; }
+.steering-item-head { display: flex; align-items: center; gap: 8px; }
+.steering-item-actions { display: inline-flex; gap: 4px; margin-left: auto; }
+.steering-edit { display: flex; align-items: center; gap: 6px; margin-top: 4px; }
+.steering-edit input { flex: 1; min-width: 0; }

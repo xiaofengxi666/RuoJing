@@ -40,6 +40,8 @@ type ProviderInfo = { id: string; name: string; configured: boolean; modes?: str
 ```ts
 type Settings = {
   llm: { base_url: string; api_key: string; model: string; vision_model: string; temperature: number; max_tokens: number;
+         max_retries: number; max_stream_retries: number; explicit_cache: boolean;
+         model_limits: ModelLimit[]; model_prices: ModelPrice[];
          role_models: { producer: string; engineer: string; qa: string; summary: string } };
   image: { default: "dashscope"|"openai"|"comfyui";
            dashscope: { api_key: string; model: string; base_url: string };
@@ -58,6 +60,21 @@ type Settings = {
 ```
 
 配置在校验通过后原子写入；无效值返回 422，磁盘和运行中配置均保持原值。并发范围 1–16、步数 1–100、修复轮数 0–5；记忆最多 50 条，每条 500 字，不允许重复 ID 或重复正文。旧配置自动合并新增字段的默认值。
+
+模型能力表与价格表均默认空列表、最多 50 行；备份导入/导出保留它们：
+
+```ts
+type ModelLimit = { pattern: string; context_window: number; max_output: number;
+                    vision?: boolean|null; tools?: boolean|null; reasoning?: boolean|null };
+type ModelPrice = { base_url: string; model: string; currency: string;
+                    input: number; output: number; cache_read?: number|null; cache_write?: number|null; source?: string };
+```
+
+能力 `null`/省略为未声明，`false` 在发送前拦截不兼容请求。能力表以不区分大小写的模型名子串匹配，第一条生效；同一匹配串不可重复。上下文窗口为 4096–4000000 整数，输出上限为 256–1000000 整数。旧记录中的显式 `vision=false` 会开始限制图片输入。
+
+价格按模型完整名称和服务地址精确匹配（忽略末尾 `/`），相同地址/模型不得重复。地址须为不含凭据、查询参数、fragment 的 HTTP(S) URL；币种为三个大写字母。单价为每百万 Token 的有限数字 0–1000000，0 表示明确免费；缓存单价留空为未知。服务不提供内置报价，不换汇，也不实施硬性费用上限。每次调用保存 `pricing: ModelPrice|null`，后续改价不影响历史。
+
+`GET /api/projects/{pid}/usage` 的合计、运行、任务会话、模型 bucket 新增 `costs: {currencies: {[currency]: {amount, calls}}, unpriced_calls, reasons}`。不同币种独立累计；`reasons` 为无法估算的请求数，键包括 `price_missing`、`request_unconfirmed`、`usage_missing`、`usage_invalid`、`cache_usage_missing`、`cache_price_missing`。计价口径与统计范围见 [用量与成本](workspace-runtime.md#用量与成本)。
 
 前端只提交实际变化的字段，避免调整温度或记忆总开关时覆盖其他窗口修改的模型与记忆列表。手动修改服务地址、应用服务商预设或导入不同服务地址时，会清空对应表单密钥。连接测试中的 `api_key: "***"` 只能用于已保存的同一服务地址（忽略末尾斜杠），不同地址返回 422，且不会发出模型请求。记忆列表本身仍按完整列表更新。
 
@@ -110,6 +127,9 @@ type Knowledge = KnowledgeVersion & { history: KnowledgeVersion[] };
 | GET / POST | `/api/extensions/plugins` | 列出 / 导入若境 JSON 技能包 |
 | PATCH | `/api/extensions/plugins/{id}` | `{enabled, expected_version}` 启停插件及其技能 |
 | DELETE | `/api/extensions/plugins/{id}?version=N` | 卸载插件；已复制的自定义技能与历史任务不受影响 |
+| GET / PATCH | `/api/extensions/blender-rt` | 读取 / 启停 Blender 实时通道 `{enabled, expected_version}`，返回 `{enabled, version, updated_at, backend_url}`；默认关闭，启用后 3D 建模师才获得 `blender_rt_*` 工具 |
+| POST | `/api/extensions/blender-rt/test` | 只读调用 dsh-blender-plugin 后端 `/doctor`，返回 `{summary, protocol, ping_ms}`；Blender 未就绪时 400 并给出修法，允许在启用前检测 |
+| POST | `/api/extensions/blender-rt/start` | 需 creator 鉴权。后端连接被拒绝时先自动补启动内置 Node 后端（最多约 12 秒），再启动 Blender GUI、加载内置 addon 并 Connect（最多约 90 秒）；已有健康连接则复用。返回 `{summary, protocol, ping_ms, launched, pid}`，失败为 400，不改变 AI 启用状态。超时保留 GUI，重复请求不会重复启动；检测接口仍不会启动进程 |
 
 `TeamInput`：`{name, description, engine, instructions, members: [{role, instructions}], skill_ids: string[], enabled, expected_version?}`。角色不可重复，只允许适用于所选引擎的成员，必须包含 `producer`、`qa` 及对应工程师。Web 团队自动补齐只读试玩角色 `playtester`，其他引擎不接受该角色。绑定 Skill 必须存在且与引擎及成员兼容。
 
@@ -138,9 +158,15 @@ type Knowledge = KnowledgeVersion & { history: KnowledgeVersion[] };
 | --- | --- | --- |
 | GET | `/api/projects/{pid}/canvas` | `{doc, revision}`；未建过画布时 `doc` 为 null。文档存于项目目录 `canvas.json`，不属于游戏工程、不随游戏导出 |
 | PUT | `/api/projects/{pid}/canvas` | `{doc, expected_revision}` 比较交换保存；版本不符返回 409，避免两个窗口互相覆盖 |
-| POST | `/api/projects/{pid}/canvas/extract` | 模型读主游戏源码（跳过 `trial/`）生成节点 `{nodes, edges: [[from, to]], source, warning}`；每个 binding 都在源码中重新校验，值以源码为准。模型不可用或输出无效时退回扫描顶层大写常量（`source: "scan"`） |
+| POST | `/api/projects/{pid}/canvas/extract` | `{model_policy?}`；模型读主游戏源码（跳过 `trial/`）生成节点 `{nodes, edges: [[from, to]], source, warning, usage}`；每个 binding 都在源码中重新校验，值以源码为准。模型不可用或输出无效时退回扫描顶层大写常量（`source: "scan"`） |
 | POST | `/api/projects/{pid}/canvas/apply` | `{changes: [{id, file, anchor, kind, value}], label}` 按锚点改写字面量，不经过模型；每个文件一次比较交换写入，锚点不唯一或找不到的项逐项返回错误。有写入时发布 `file.updated` 并记录 `kind: "canvas"` 的版本 |
-| POST | `/api/projects/{pid}/canvas/assist` | `{instruction, nodes, context}` 让模型只修改选中的节点，返回 `{summary, changes, new_nodes}` 供用户确认；数值项的 binding 只保留原节点已有的，模型不能把数值指向其他源码 |
+| POST | `/api/projects/{pid}/canvas/assist` | `{instruction, nodes, context, skill_ids?, knowledge_enabled?, model_policy?}` 让模型只修改选中的节点，返回 `{summary, changes, new_nodes, usage}` 供用户确认；数值项的 binding 只保留原节点已有的，模型不能把数值指向其他源码。Skill、长期记忆与知识库经运行上下文冻结后注入 |
+| POST | `/api/projects/{pid}/canvas/compile` | `{node_ids?}` 干跑：按连线与节点 `exec.group` 把画布编译成 `{tasks, groups, warnings, doc_revision, node_ids, game_node_id}`，复用运行时 task 形状并校验依赖环；不调用模型、不启动运行 |
+| POST | `/api/projects/{pid}/canvas/run` | `{node_ids?, prompt?, team_id?, skill_ids?, quality?, knowledge_enabled?, review_plan?}` 编译并启动专家团运行；返回 `{run_id, canvas: {doc_revision, node_ids, groups, tasks: [{id, node_ids}]}, warnings}`。节点级重跑也调用此端点（只传失败节点的 `node_ids`） |
+
+节点可带可选 `exec: {role?, skill_ids?, model?, tools?, group?, retries?, approval?}`：`role` 指定执行专家，`group` 把同一连线分组再拆成任务，`skill_ids` / `tools` 记录该节点所需的扩展能力。画布 AI 调用使用 `llm.role_models.canvas`（留空沿用主模型）与 `model_policy`（fast / balanced / quality → `task_models.routing` / `focused` / `complex`），用量记入项目 `usage_extra.json`（`canvas_extract` / `canvas_assist`）。
+
+`/canvas/run` 生成的任务保留 `canvas_node_ids`；运行时 `task.status` 事件会带上该字段，前端据此更新节点上的排队 / 运行 / 完成 / 失败状态。运行完成或失败后，前端只把任务成功且运行期间未被编辑的节点回填为 `synced`，避免把失败或并发编辑误标为已同步。
 
 前端「同步到游戏」先用 `/apply` 写入带锚点的数值，再把规则、描述、新增 / 删除节点与未关联源码的数值整理成任务说明，通过 `POST /api/projects/{pid}/runs` 交给与项目引擎对应的工程师（`mode: expert`，`web_engineer` / `godot_engineer` / `engine_engineer`）或专家团。
 
@@ -207,12 +233,14 @@ type BuildResult = { ok: boolean; action: string; log: string; artifacts: string
 | 方法 | 路径 | 说明 |
 |---|---|---|
 | POST | `/api/projects/{pid}/runs` | 接受 `prompt`、`mode`（auto/team/expert）、`role`、`team_id`、`skill_ids`、`quality`、`review_plan`、`goal_mode`、`knowledge_enabled`、`attachments`，及可选的 `request_id`、`channel` → `Run`。团队/自动模式开启计划确认且未开启目标模式时进入 `awaiting_approval`；附件最多 10 个，`asset` 引用资产 id、`file` 引用工程内相对路径，不存在或越界返回 400；保存版本快照并注入专家上下文 |
-| GET | `/api/projects/{pid}/runs` | `Run[]`（不含 events） |
+| GET | `/api/projects/{pid}/runs` | `Run[]`（不含 events，也不读取各运行的事件日志） |
 | GET | `/api/runs/{rid}` | `Run`，含最近 500 条 `events`；等待确认时 `plan_proposal` 为 `{round, max_rounds, summary, tasks, acceptance, questions, history}`，否则为 null |
 | POST | `/api/runs/{rid}/cancel` | 取消 |
 | POST | `/api/runs/{rid}/steering` | `{text, request_id}` → `SteeringInput`；向当前运行补充要求（等待确认计划时返回 409） |
+| PATCH | `/api/runs/{rid}/steering/{sid}` | `{text}` → `SteeringInput`；修改尚未被专家读取、也未安排任务的补充要求 |
+| DELETE | `/api/runs/{rid}/steering/{sid}` | → `SteeringInput`（`status: "withdrawn"`）；撤回尚未被读取或安排的补充要求 |
 | POST | `/api/runs/{rid}/plan` | `{action:"approve"|"revise", feedback?, answers?: {问题id: 选项下标}}`；选择非推荐选项或填写意见即重新规划，最多修改 3 次；非等待状态返回 409 |
-| POST | `/api/runs/{rid}/resume` | `{resolutions?: [{session_id, key, decision}]}` → `Run`；`decision` 为 retry 或 skip。从检查点恢复，仍有未核对调用时返回 interrupted 状态与 pending_calls；不会推测重做决定 |
+| POST | `/api/runs/{rid}/resume` | `{resolutions?: [{session_id, key, decision, value?}], max_run_tokens?: integer}` → `Run`；`decision` 为 retry、skip 或 answer。`answer` 只用于 `ask_user` 且必须带非空 `value`。预算暂停须显式提高 `max_run_tokens` 总上限（1–100000000），新值须满足 `token_budget.used + token_budget.required`，未增加/过时/不足返回 409。仍有未核对调用时返回 interrupted 与 pending_calls，不启动任务 |
 
 ```ts
 type Task = { id: string; role: string; title: string; instructions: string; depends_on: string[];
@@ -220,19 +248,20 @@ type Task = { id: string; role: string; title: string; instructions: string; dep
               required_artifacts?: string[]; termination_reason?: string; steps?: number;
               tool_errors?: {call_id: string; tool: string; error: string}[];
               playtests?: PlaytestEvidence[]; experience?: ExperienceReport;
+              changes?: {path: string; deleted: boolean; size: number; edits: number}[];
               result: string; error: string; artifacts: string[]; started_at: string|null; finished_at: string|null };
 type Run = { id: string; project_id: string; prompt: string; mode: "team"|"expert"; role: string|null;
              skill_ids: string[]|null;
              status: "queued"|"planning"|"running"|"completed"|"incomplete"|"failed"|"cancelled"|"interrupted";
              runtime_version?: number; resume_count?: number; recovery_error?: string;
-             pending_calls?: {session_id: string; key: string; tool: string; arguments: string}[];
+             pending_calls?: {session_id: string; key: string; tool: string; arguments: string; reason?: 'approval' | 'question' | 'uncertain'}[]; // 完整调用参数；旧记录可无 reason
              steering?: SteeringInput[];
              final_qa_id?: string;
              plan_summary: string; tasks: Task[]; summary: string; error: string;
              created_at: string; finished_at: string|null; usage: {prompt_tokens: number; completion_tokens: number};
              events?: Event[] };
-type SteeringInput = { id: string; seq: number; text: string; created_at: string;
-                       status: "queued"|"scheduled"; tasks: string[] };
+type SteeringInput = { id: string; seq: number; text: string; created_at: string; updated_at?: string;
+                       status: "queued"|"scheduled"|"withdrawn"; received?: boolean; tasks: string[] };
 ```
 
 `skill_ids` 省略或为 `null` 时沿用自动匹配；`[]` 表示本次不使用 Skill；非空列表仅使用所选技能，按顺序去重，最多 106 项。已删除、停用、引擎不兼容或不适用于本次专家的选择返回 400。任务保存选择及技能内容版本快照，后续修改不影响已创建的任务。
@@ -243,7 +272,9 @@ type SteeringInput = { id: string; seq: number; text: string; created_at: string
 
 追加指令只接受当前核心正在执行的 `queued/planning/running` 运行。`text` 去除首尾空白后为 1–4000 字；`request_id` 为 1–80 个英文字母、数字、下划线或连字符，客户端重试同一次发送必须复用此值。同 id 同文本返回已有条目（包括运行已结束后）；同 id 不同文本、非活动运行或超过单次运行 20 条/累计 32000 字返回 409。未知运行 404，格式错误 422，保存失败 503；保存成功才返回接收确认。
 
-`queued` 表示已保存但尚未安排补充任务；`scheduled` 表示已纳入 `tasks` 所列的后续任务，不代表已经实现或通过验收。当前专家在推理/工具边界读取新指令，未来任务也能读取全部补充；已开始的工具完成，尚未开始的旧决策跳过。制作人对已完成工作安排必要的增量任务，团队重新进行最终 QA，Web 项目沿用体验验收。补充在交付总结阶段到达也会继续安排工作。输入与各会话消费游标持久保存；重启不重复注入已记录的消息或重放已完成工具。`run.steering` 事件携带 `{items: SteeringInput[]}` 更新列表，`agent.steered` 携带 `{ids: string[], revision: number}` 表示某专家已接收。
+`queued` 表示已保存但尚未安排补充任务；`scheduled` 表示已纳入 `tasks` 所列的后续任务，不代表已经实现或通过验收。当前专家在推理/工具边界读取新指令，未来任务也能读取全部补充；已开始的工具完成，尚未开始的旧决策跳过。制作人对已完成工作安排必要的增量任务，团队重新进行最终 QA，Web 项目沿用体验验收。补充在交付总结阶段到达也会继续安排工作。输入与各会话消费游标持久保存；重启不重复注入已记录的消息或重放已完成工具。`run.steering` 事件携带 `{items: SteeringInput[]}` 更新列表，`agent.steered` 携带 `{ids: string[], revision: number}` 表示某专家已接收；客户端收到后把这些条目标记为 `received`，编辑与撤回按钮随即不可用。
+
+修改与撤回只针对 `status: "queued"` 且 `received` 不为 true 的条目：专家一旦在推理边界读取（`received: true`）或制作人已安排任务（`scheduled`），只能追加新要求。修改沿用 1–4000 字限制并记录 `updated_at`；撤回后条目保留在列表中，状态为 `withdrawn`，不注入任何专家、不安排任务，也不计入 20 条/32000 字的上限。两者同样只接受活动运行：未知运行或条目 404，非活动运行、已读取或已安排返回 409，保存失败 503。
 
 ### 网页游戏制作质量
 
@@ -305,14 +336,47 @@ type ExperienceReport = {
 
 除支付宝通知外，所有 POST 要求同源及 `X-Ruojing-Store: 1` 请求头。沙箱与生产 cookie 必须走 HTTPS。支付状态只接受验签通知或验签查单；`TRADE_CLOSED` 为终态并撤权，迟到成功通知不能重新解锁。模式、应用、收款账户及商品 ID 共同隔离数据库。
 
+## 按任务行级差异
+
+`GET /api/runs/{rid}/tasks/{tid}/changes` 要求创作鉴权，只读已持久化的任务修改记录。运行或任务不属于该记录时返回 404，日志无法读取返回 422：
+
+```ts
+type TaskDiffs = {run_id: string; task_id: string; incomplete: boolean; limited: boolean; changes: {
+  index: number; task_id: string; role: string|null; tool: string|null; call_key: string|null; at: string;
+  path: string; status: 'added'|'modified'|'deleted'; before_revision: string|null; after_revision: string|null;
+  before_size: number; after_size: number; diff: string; binary: boolean; truncated: boolean; reason: string|null;
+}[]};
+```
+
+`diff` 为每次成功修改的 unified diff，不是整个任务前后的工程快照。二进制、非 UTF-8、大文件及截断记录分别用 `binary / encoding / file_limit / line_limit / diff_limit` 说明；日志损坏或尾部撕裂为 `incomplete`，达到任务保存上限为 `limited`。上限与捕获范围见 [专家运行时](expert-runtime.md#按任务审阅行级差异)。接口不会调用工具或应用补丁，历史任务不补录。
+
+## 只读运行回放
+
+`GET /api/runs/{rid}/replay` 使用创作鉴权，返回读取时刻的完整事件日志快照，不受运行详情最近 500 条事件的限制，不调用模型、恢复运行或修改文件：
+
+```ts
+type RunReplaySource = {
+  version: 1;
+  run: { id: string; project_id: string; prompt?: string; created_at?: string };
+  source: "events.jsonl" | "legacy" | "missing";
+  jsonl: string;
+};
+```
+
+优先读取 `runs/{rid}.events.jsonl`，固定本次打开文件时的字节边界；正在运行时新增的事件须再次读取才能看到。缺少日志时回退到旧版运行 JSON 内的事件（`legacy`），两者都没有则为 `missing` 和空字符串。返回的运行元数据不含最终状态、任务结果和用量，前端只按播放位置之前的事件重建画面。
+
+日志上限为 32 MiB，超出返回 413；未知运行返回 404，非 UTF-8 或无法读取返回 422。有效 UTF-8 中的损坏 JSON 行与未完成尾行原样返回，由前端跳过并提示；同一序号内容冲突或混入其他运行的日志拒绝播放。前端另限制 50,000 条去重后事件，按 `seq` 排序（序号可以有间隔），对回退的时间戳作单调对齐。
+
+界面入口、播放控制及本地导入说明见 [运行回放](run-replay.md)。这是历史查看功能，不能恢复当时的工程文件，也不执行记录中的工具调用。
+
 ## WebSocket 事件
 
 `incomplete` 是终态：表示步数耗尽、缺少必要产出、未提交 QA 或最终验收未通过；已有产出保留。
 `failed` 表示至少一个任务发生执行错误。团队只有全部任务执行成功、必要文件存在、最终 QA 通过当前工程版本的校验和运行检查才会 `completed`。
 同一项目的多次运行按队列执行，不同项目及同一次运行中无依赖的任务可以并发。
-运行和任务状态更新时，将最近 500 条非 `agent.delta` 事件随运行快照保存。重启后导入历史并推进序号；旧版运行没有事件时不补造历史。没有 `runtime_version` 的遗留 queued/planning/running 运行仍置为 incomplete，运行中任务置为 incomplete，等待任务置为 skipped，记录 service_restarted。
+运行和任务状态更新时，非 `agent.delta` 事件追加写入 `runs/{rid}.events.jsonl`（每行一个事件），运行快照 `runs/{rid}.json` 不再内嵌事件；`GET /api/runs/{rid}` 返回日志中最近 500 条，列表接口与状态检查不读取日志。读取时逐行容错：进程在写一行的中途退出时只丢弃这半行，追加前若文件不以换行结尾会先补换行，之后的事件不受影响。重启后导入历史并推进序号；旧版运行没有事件时不补造历史。没有 `runtime_version` 的遗留 queued/planning/running 运行仍置为 incomplete，运行中任务置为 incomplete，等待任务置为 skipped，记录 service_restarted。
 
-新运行保存版本化 JSONL 会话日志。服务关闭时进入 `interrupted`，`finished_at=null`；启动后自动恢复没有未确认副作用的新格式运行。已完成任务及已记录结果的工具不重放。工具结果未确认时保留 `pending_calls` 等待核对；API 参数只显示前 2000 字，完整参数在本地会话日志内。`resume` 可先传 `{}` 获取待核对状态，也可以提交其中一部分或全部决策：`retry` 表示确认未执行、允许重试，`skip` 表示不重放并向模型报告结果未确认。仍有待核对项时返回 interrupted，不启动任务。记录损坏/版本不兼容返回 interrupted 和 `recovery_error`，不能从头重放。未知运行返回 404，已在运行、终态或决策过期返回 409，参数无效返回 422。`cancel` 可终止 interrupted 运行；用户取消后不能恢复。运行锁冲突返回 409，不改写另一核心的快照。
+新运行保存版本化 JSONL 会话日志。服务关闭时进入 `interrupted`，`finished_at=null`；启动后自动恢复未因预算暂停且没有未确认副作用的新格式运行。已完成任务及已确认结果的工具不重放。工具结果未知、等待调用授权或提问时保留 `pending_calls`，`reason` 分别为 `uncertain`、`approval`、`question`，参数完整展示以供核对。`resume` 在非预算暂停时可先传 `{}` 获取待核对状态，也可以提交其中一部分或全部决策：结果未知时 `retry` 表示确认未执行、允许重试，`skip` 表示不重放并向模型报告结果未确认；等待授权时 `retry` 只允许这一次操作，`skip` 表示拒绝，该调用不会执行。单次许可绑定当前工具、参数和连接配置，连接变化后须重新确认。对 `ask_user` 使用 `answer` 并带 `value`，答案会作为工具结果返回，`skip` 则让专家基于现有信息继续。仍有待核对项时返回 interrupted，不启动任务。超时仍记录 `tool.completed`；其中 `uncertain=true` 的调用不会被视为已确认成功。记录损坏/版本不兼容返回 interrupted 和 `recovery_error`，不能从头重放。未知运行返回 404，已在运行、终态或决策过期返回 409，参数无效返回 422。`cancel` 可终止 interrupted 运行；用户取消后不能恢复。运行锁冲突返回 409，不改写另一核心的快照。
 
 客户端 WebSocket 心跳无回应时会重建连接，连接建立后重新读取项目、运行、文件树与资产快照，补齐断线期间的变化。服务端 WebSocket 本身不重放历史帧，任务详情的持久化事件用于恢复动态面板。
 详见 [专家团执行与验收](expert-runtime.md)。
@@ -328,7 +392,7 @@ type Event = { seq: number; ts: string; project_id: string; run_id: string|null;
 |---|---|
 | `run.status` | `{status, error?}` |
 | `plan.created` | `{summary, tasks: Task[]}` |
-| `task.status` | `{status, result?, error?}` |
+| `task.status` | `{status, result?, error?, changes?}`；`changes` 是该任务触及的文件路径，按首次出现排序，最多 200 项 |
 | `team.note` | `{task_id, role, kind: "decision"|"interface"|"issue"|"handoff", text, ts}` 专家写入团队笔记 |
 | `agent.delta` | `{text}` 模型流式文本增量 |
 | `agent.message` | `{text}` 一步结束时的完整助手消息 |
@@ -336,9 +400,13 @@ type Event = { seq: number; ts: string; project_id: string; run_id: string|null;
 | `agent.compacting` | `{phase: "summary"}` 正在生成历史交接摘要，不是任务完成消息 |
 | `agent.compacted` | `{before_chars, after_chars, archived_messages, pruned_outputs, reference, stages, summary_mode, summary_error?}`；`stages` 包含 `prune/offload/summary`，`summary_mode` 为 `none/llm/fallback` |
 | `agent.resumed` | `{step}`；已从持久检查点恢复，继续原步数 |
+| `agent.budget` | `{message, remaining_steps}`；本阶段剩余步数提醒 |
 | `agent.recovery` | `{message}` 连续相同工具错误后的纠错提示 |
 | `tool.started` | `{call_id, tool, arguments}` |
+| `tool.progress` | `{message, call_id?, tool?, percent?}` 长耗时工具的中间进度；`message` 最多 300 字，`percent` 为 0–100 |
 | `tool.completed` | `{call_id, tool, ok, output}`（output 为截断后的字符串） |
+| `agent.steered` | `{ids, revision, max_steps}` 专家已读取这些补充要求 |
+| `agent.model_call` | `{model, purpose, role, tier?, status, prompt_tokens, completion_tokens, cached_tokens?, cache_creation_tokens?, retries?, elapsed_ms, error_code?, pricing, source?, request_id?}` 一次模型请求结束；工具内请求的 `source="tool"`，复用响应保留原价格和请求身份 |
 | `tool.output_saved` | `{tool, reference}` 完整工具输出已归档 |
 | `asset.created` | `{asset: Asset}` |
 | `project.updated` | `{project: Project}` 项目资料或用户文件保存后更新 |
@@ -350,14 +418,28 @@ type Event = { seq: number; ts: string; project_id: string; run_id: string|null;
 ### 长任务运行配置
 
 - `agent.context_budget`：模型请求的字符预算（包括消息、工具参数和工具定义），默认 160000，范围 16000–2000000；不是 Token 数。
-- `agent.max_parallel_tools`：每任务独立读取工具的并行上限，默认 4，范围 1–16；修改工具仍按顺序执行。
+- `agent.max_parallel_tools`：每任务独立读取工具的并行上限，默认 4，范围 1–16；修改工具仍按顺序执行。模型流式输出时，排在第一个修改工具之前的只读调用会提前开始执行（预热），数量同受此上限约束。预热结果只有在模型最终给出的工具名与参数和预热时完全一致时才采用，否则丢弃后按最终参数重新执行；预热期间 `read_file` 记下的文件版本先暂存，结果被采用后才生效，因此推理被补充要求打断、重试或参数改变时，不会被当成“已读取”而绕过修改前必须读取的检查。
+- `llm.explicit_cache`：显式提示词缓存，默认 `false`。只对阿里云百炼上文档列出的千问模型（`qwen-plus`、`qwen-flash`、`qwen3.5/3.6/3.7-plus`、`qwen3.5–3.8-flash`、`qwen3.7/3.8-max`、`qwen3-coder-flash`、`qwen3-vl-plus` 及其日期快照）和 OpenRouter 的 `anthropic/*` 生效；同一服务托管的 DeepSeek、Kimi、GLM 等不受影响。开启后最多加 2 个 `cache_control: {type: "ephemeral"}` 断点：System 中角色说明与引擎指南这段稳定内容的末尾，以及多步循环中最后一条消息；只有 system + user 的一次性请求（摘要、路由）不在尾部写缓存。百炼的显式缓存与隐式缓存互斥，缓存写入、命中价格与有效期应按实际账户和模型的服务商约定确认，因此默认关闭；可在「用量与成本」对比开启前后的 `cached_tokens` 与 `cache_creation_tokens` 再决定。无论是否开启，System 中的内部分界标记 `<!-- ruojing:dynamic-context -->` 都会在发送前替换为空行。
 - `agent.llm_compaction`：是否启用模型交接摘要，默认 `true`。廉价裁剪/归档仍不能满足预算时才调用当前模型，摘要用量计入任务 `usage`；关闭后仍可生成带原文引用的确定性记录。
 - `agent.max_context_retries`：每次推理遇到明确上下文超限后，额外压缩并重试的上限，默认 3，范围 0–5。0 关闭提供方超限重试，不关闭采样前预算检查；每次重试必须缩小请求，不消耗 Agent 步数，不重放工具。
+- `llm.reasoning_effort`：`auto`（默认）/`off`/`low`/`high`/`max`；当前适配官方 DeepSeek `deepseek-flash`，自动策略与截断恢复见 `expert-runtime.md`。
+- `agent.max_continuations`：有近期成功产出时额外续跑次数，默认 1，范围 0–3；0 关闭，不覆盖质量档位上限。
+- `agent.max_task_output_tokens`：单任务累计输出预算，默认 262144，范围 1024–2000000。
+- `agent.max_task_seconds`：单任务运行时长预算，默认 1800 秒，范围 60–14400；模型请求受超时约束，工具在安全边界停止。
+- `agent.max_run_tokens`：运行的输入加输出 Token 总预算，默认 0 表示关闭，最大 100000000。并发专家、摘要、视觉工具共享请求预留和持久账本。额度不足时以 `interrupted`、`pause_reason="run_token_budget"` 暂停，保留任务和检查点，重启不自动恢复。`Run.token_budget` 提供 `limit`、`used`、`reserved`、`remaining`、`exhausted`、`blocked`、`required`（待发请求最低预留）、`estimated_tokens`（含估算的请求总用量）及 `unknown_requests`。`used` 不包含尚在途的 `reserved`；结果未知或用量缺失按预留保守结算。输入估算及未报告的服务商内部重试可能导致实际账单超出额度，图片/3D 生成费用不属于此 Token 限额。
+- `run.budget` 事件携带上述预算字段及 `action=usage|paused|increased`；`usage` 更新还带运行 `usage`，不逐条添加活动提示。CLI：`ruojing resume <run_id> --max-run-tokens 200000`；MCP：`resume_run(run_id, max_run_tokens=200000)`。参数是用户选择的**新总上限**，不改变全局设置，也不隐含工具执行授权。
 - `llm.max_retries`：尚未输出时暂时故障的额外请求次数，默认 3，范围 0–8；连接测试固定为 0。余额或额度耗尽（如 `insufficient_quota`、欠费）以 `quota_exceeded` 结束，不重试。
 - `llm.max_stream_retries`：已开始输出后流中断、缺少结束标记或服务流错误时整段重新生成的次数，默认 2，范围 0–5，与上一项分开计数；连接测试与基准测试固定为 0。工具只在完整响应后执行，重新生成不会重放工具。
 
 专家团运行新增 `notes: TeamNote[]` 和 `replans: {round, summary, replaced, tasks}[]`；被补救计划替代的任务带 `superseded: true`，不再计入交付。补救轮次的 `plan.created` 携带完整任务列表。
 
 运行的 `runtime_settings` 保存启动时的 Agent 设置，包括摘要开关与上下文恢复上限。任务及 `task.status` 的 `diagnostics` 包含 `context_compactions`（完成的历史整理次数）、`model_retries`（暂时故障重试）、`peak_request_chars`（主推理峰值）、`context_overflow_retries`（超限恢复）、`summary_calls`（摘要尝试）、`summary_fallbacks`（启用模型摘要但回退到确定性记录的次数）、`resumptions`（从检查点恢复次数）。历史记录可能缺少新增字段。上下文恢复耗尽或没有可压缩空间时，以 `incomplete/context_limit` 结束；新增终止原因还包括 `incomplete_stream`、`invalid_stream`、`stream_error`、`quota_exceeded` 和 `repeated_tool_errors`。`nudges` 记录输出截断、内容审核拦截或未调用必需提交工具时追加纠正提示的次数。
+
+### 工程文件工具
+
+- `read_file` 记录文件内容摘要；`write_file` 覆盖、`edit_file`、`delete_file` 与 `patch_files` 的修改/删除都要求先读取，摘要与磁盘不一致时返回版本冲突。
+- `edit_file` 精确查找替换失败时按整行宽松匹配（忽略行尾空白、缩进、常见 Unicode 标点差异，须唯一），保留 BOM 与逐行 CRLF/LF 行尾。
+- `patch_files({files: [{action: "add"|"update"|"delete", path, content?, edits?}]})` 一次最多 20 个文件，同一文件只能出现一次。先完成全部校验与替换计算，任一项失败则所有文件都不修改；存储层在锁内再核对一次版本后逐个写入/删除，中途出错（如 Windows 上文件被其他程序占用）会把已写入的文件恢复为原内容、删除新建的文件，再把原错误返回给模型。回滚本身也失败时，错误信息会列出未能恢复的文件。
+- 写入后附带轻量语法预检，结果以「（语法提醒：…）」附在工具输出中，不阻断保存：JSON（`tsconfig*.json`、`jsconfig*.json`、`.vscode/` 下的配置和 `.jsonc` 允许注释与尾逗号）、Python（AST）、JavaScript（找到 node 时用 `node --check`，`.js/.mjs` 按 ES 模块）、GDScript（缩进字符前后一致 + 括号配对）、C#（括号配对）。完整校验仍以引擎的 `validate` 为准。
 
 所有专家额外获得只读工具 `read_tool_output({reference, offset?: 0, limit?: 4000})`。offset/limit 使用字符位置，返回 JSON `{reference, offset, total_chars, content, next_offset}`；`next_offset=null` 表示读完。只允许回读本任务获得的引用，不能读取其他任务的记录。原文保存在项目 `runtime/out_*.txt`，不计入游戏产出，不进入源码导出；随项目保留，不由缓存清理删除。新格式运行的检查点恢复会同时恢复引用授权，压缩后的会话可以继续回读原文。

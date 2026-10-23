@@ -13,6 +13,7 @@ from .llm import ChatModel, OpenAICompatible, image_part, parse_json
 from .library import Library
 from .modeling import gltf
 from .modeling.blender import Blender
+from .modeling.blender_gui import BlenderGUI
 from .modeling.spec import ModelSpec
 from .providers import image as image_providers
 from .providers import model3d as model3d_providers
@@ -48,6 +49,7 @@ class Services:
     lanes: Lanes = field(init=False)
     engines: dict[str, Engine] = field(init=False)
     blender: Blender = field(init=False)
+    blender_gui: BlenderGUI = field(init=False)
     roles: dict[str, Role] = field(init=False)
     library: Library = field(init=False)
     preview: PreviewServer = field(init=False)
@@ -76,6 +78,7 @@ class Services:
             finally:
                 lease.close()
         self.preview = PreviewServer(self.storage)
+        self.blender_gui = BlenderGUI(self.settings)
         self.library = Library(self.settings.path.parent)
         from .workspaces import Workspaces
         self.workspaces = Workspaces(self.storage, self.library)
@@ -112,7 +115,8 @@ class Services:
             if category in {"routing", "focused", "complex"}:
                 if name := self.settings.get(f"llm.task_models.{category}", "").strip():
                     return name
-        group = ("summary" if purpose == "summary" else "engineer" if role.endswith("_engineer")
+        group = ("summary" if purpose == "summary" else "canvas" if purpose == "canvas"
+                 else "engineer" if role.endswith("_engineer")
                  else "qa" if role in {"qa", "playtester"} else role)
         return self.settings.get(f"llm.role_models.{group}", "").strip() or None
 
@@ -170,7 +174,16 @@ class Services:
                              provider: str | None = None, name: str = "") -> dict:
         provider_id = provider or self.settings.get("model3d.default")
         if provider_id == "parametric":
-            raise ValueError("参数化建模请提交 ModelSpec（build_parametric_model）")
+            # Parametric Blender is a separate low-poly path. For a generative
+            # request, choose a configured provider instead of silently falling
+            # back to primitives when the default setting is still parametric.
+            provider_id = next((candidate for candidate, cls in model3d_providers.PROVIDERS.items()
+                                if cls(self.settings.get(f"model3d.{candidate}", {})).configured()), None)
+            if provider_id is None:
+                raise model3d_providers.Model3DError(
+                    "未配置生成式 3D 服务。请在设置 → 3D 生成配置 Tripo、Meshy 或混元 3D；"
+                    "参数化 Blender 仅适合低模道具，不能替代角色模型。"
+                )
         backend = model3d_providers.create(provider_id, self.settings)
         if not backend.configured():
             raise model3d_providers.Model3DError(f"3D 后端 {backend.name} 尚未配置（设置 → 3D 生成）")

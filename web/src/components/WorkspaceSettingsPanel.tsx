@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Clock3, FileText, FolderLock, Gauge, Plus, RefreshCw, Sparkles } from 'lucide-react'
 import { api, errMsg } from '../api'
+import { formatCosts } from '../costs'
 import { useEvents, type Subscribe } from '../events'
 import type { Project, Skill, SkillFields, UsageBucket, WorkspaceContext, WorkspacePolicy, WorkspaceReport, WorkspaceSchedule, WorkspaceSkillFields, WorkspaceUsage } from '../types'
 import './workspace-settings.css'
@@ -18,9 +19,11 @@ const channelLabel: Record<string, string> = { web: '网页', cli: 'CLI', mcp: '
 const tokens = (b: UsageBucket) => `${b.prompt_tokens.toLocaleString()} / ${b.completion_tokens.toLocaleString()}${b.unknown_calls ? `（${b.unknown_calls} 次未知）` : ''}`
 // 服务商未报告缓存命中时显示 —，不当作 0%。
 const cacheRate = (b: UsageBucket) => b.cached_tokens && b.prompt_tokens ? `${Math.round(b.cached_tokens / b.prompt_tokens * 100)}%` : '—'
+// 开启显式缓存后写入的 Token 按更高单价计费，与命中率一起看才能判断是否划算。
+const cacheCell = (b: UsageBucket) => cacheRate(b) + (b.cache_creation_tokens ? `（写入 ${b.cache_creation_tokens.toLocaleString()}）` : '')
 const UsageTable = ({ rows, first }: { rows: [string, UsageBucket][]; first: string }) => <div className="workspace-usage-table"><table>
-  <thead><tr><th>{first}</th><th>请求</th><th>失败</th><th>输入 / 输出 Token</th><th>缓存命中</th><th>调用耗时</th></tr></thead>
-  <tbody>{rows.map(([name, b]) => <tr key={name}><td>{name}</td><td>{b.calls}</td><td>{b.failed}</td><td>{tokens(b)}</td><td>{cacheRate(b)}</td><td>{(b.elapsed_ms / 1000).toFixed(1)} 秒</td></tr>)}</tbody>
+  <thead><tr><th>{first}</th><th>请求</th><th>失败</th><th>输入 / 输出 Token</th><th>缓存命中</th><th>估算费用</th><th>调用耗时</th></tr></thead>
+  <tbody>{rows.map(([name, b]) => <tr key={name}><td>{name}</td><td>{b.calls}</td><td>{b.failed}</td><td>{tokens(b)}</td><td>{cacheCell(b)}</td><td>{formatCosts(b.costs)}</td><td>{(b.elapsed_ms / 1000).toFixed(1)} 秒</td></tr>)}</tbody>
 </table></div>
 const localTime = () => {
   const date = new Date(Date.now() + 15 * 60000)
@@ -183,13 +186,15 @@ export default function WorkspaceSettingsPanel({ project, subscribe, onHistory, 
         </div>
       </section>
       <section className="workspace-card" aria-label="用量与成本"><div className="panel-toolbar"><Gauge size={18}/><h3>用量与成本</h3></div>
-        <p className="muted">按运行、任务和模型统计请求、Token、提示词缓存命中与调用耗时，便于评估常驻推进的开销；命中缓存的输入通常按更低单价计费。Core 不保存模型单价，费用请按服务商价格换算；不含视觉评审与资产生成调用。</p>
+        <p className="muted">费用按每次请求保存的单价及缓存用量估算，各币种分别汇总；缺失用量或单价的调用不按零计算。单价在设置 → 大语言模型中填写，修改只影响新请求。统计包含已记录的专家与工具视觉请求，不含未报告用量的内部重试、图片及 3D 资产生成等外部费用。估算仅供参考，以服务商账单为准；它不会限制支出。</p>
         {!usage ? <p>正在读取用量…</p> : <>
+          <p><strong>估算费用</strong> {formatCosts(usage.totals.costs)}</p>
           <p><strong>合计</strong> {usage.run_count} 次运行 · {usage.totals.calls} 次模型请求 · 输入 / 输出 {tokens(usage.totals)} Token{usage.totals.cached_tokens ? ` · 缓存命中 ${cacheRate(usage.totals)}` : ''}{usage.legacy_runs ? ` · ${usage.legacy_runs} 次旧运行只有合计用量` : ''}</p>
           {!!Object.keys(usage.models).length && <UsageTable first="模型" rows={Object.entries(usage.models).sort((a, b) => b[1].prompt_tokens + b[1].completion_tokens - a[1].prompt_tokens - a[1].completion_tokens)}/>}
           {!usage.runs.length && <p className="muted">暂无运行。制作开始后会在这里按任务列出用量。</p>}
           <div className="workspace-items">{usage.runs.slice(0, 10).map(run => <details key={run.run_id} className="workspace-usage-run">
             <summary><strong>{run.prompt.slice(0, 60) || run.run_id}</strong> <small>{new Date(run.created_at).toLocaleString()} · {channelLabel[run.channel] || run.channel} · {statusLabel[run.status] || run.status} · {run.calls} 次请求 · {run.legacy_usage ? `${run.legacy_usage.prompt_tokens} / ${run.legacy_usage.completion_tokens}` : tokens(run)} Token</small></summary>
+            <p className="muted">估算费用：{formatCosts(run.costs)}</p>
             {run.tasks.length ? <UsageTable first="任务" rows={run.tasks.map(task => [task.label, task] as [string, UsageBucket])}/> : <p className="muted">这次运行没有逐次调用记录。</p>}
             {Object.keys(run.models).length > 1 && <UsageTable first="模型" rows={Object.entries(run.models)}/>}
           </details>)}</div>

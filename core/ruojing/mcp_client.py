@@ -4,8 +4,10 @@ Connections are scoped to one discovery/call, so disabling an extension takes
 effect on the next call and cancelled tasks do not leave a server process behind.
 """
 import asyncio
+import hashlib
 import json
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -17,16 +19,43 @@ from .engines.base import _kill_tree
 
 LIMIT = 2_000_000
 PROTOCOL = "2025-03-26"
+# Third-party tool servers must not inherit creator or cloud credentials from the
+# shell that launched the desktop app. Explicit config["env"] values still win.
+SENSITIVE_ENV = re.compile(r"KEY|SECRET|TOKEN|PASSWORD|PASSWD|CREDENTIAL|PRIVATE", re.IGNORECASE)
+SENSITIVE_ENV_NAMES = {"SSH_AUTH_SOCK", "GPG_AGENT_INFO", "KRB5CCNAME"}
 
 
 class MCPError(ValueError):
     pass
 
 
+class MCPTimeout(MCPError, TimeoutError):
+    """Keep timeouts typed through API and tool-registry boundaries."""
+
+
+def approval_fingerprint(config, name, arguments):
+    # Bind a one-call decision to both the operation and the actual connection,
+    # including auth changes. Only the digest is persisted; never the credentials.
+    target = {key: config.get(key) for key in ("id", "transport", "url", "command", "args", "env", "headers")}
+    payload = json.dumps([target, name, arguments], ensure_ascii=False, sort_keys=True)
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+def child_env(config: dict) -> dict:
+    env = {key: value for key, value in os.environ.items()
+           if key.upper() not in SENSITIVE_ENV_NAMES and not SENSITIVE_ENV.search(key)}
+    env.update(config.get("env") or {})
+    return env
+
+
 def checked(message):
     if "error" in message:
-        # A server error may echo credentials. Keep it out of API responses and logs.
-        raise MCPError("MCP 服务返回错误，请检查服务配置和工具参数")
+        # A server error may echo credentials. Keep the message out of API responses and logs,
+        # but keep the numeric JSON-RPC code so the model can correct its arguments.
+        error = message.get("error")
+        code = error.get("code") if isinstance(error, dict) else None
+        suffix = f"（错误码 {code}）" if type(code) is int else ""
+        raise MCPError(f"MCP 服务返回协议错误{suffix}，请检查工具参数或服务配置")
     return message.get("result", {})
 
 
@@ -54,7 +83,7 @@ async def peer(config):
         # 独立进程组，结束时连同 npx → node 这类孙进程一起清理。
         options = ({"creationflags": subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP}
                    if os.name == "nt" else {"start_new_session": True})
-        env = {**os.environ, **config["env"]}
+        env = child_env(config)
         # Windows 上 npx/uvx 是 .cmd，需按 PATHEXT 解析成完整路径才能直接启动。
         command = shutil.which(config["command"], path=env.get("PATH")) or config["command"]
         process = await asyncio.create_subprocess_exec(
@@ -163,5 +192,13 @@ async def exchange(config, method, params=None):
         raise
     except MCPError:
         raise
+    except TimeoutError:
+        raise MCPTimeout("MCP 调用超时（上限 60 秒），执行结果未确认，请先检查实际状态") from None
+    except httpx.TimeoutException:
+        raise MCPTimeout("MCP 传输超时，执行结果未确认，请先检查实际状态与网络") from None
+    except httpx.HTTPStatusError as error:
+        raise MCPError(f"MCP 服务返回 HTTP {error.response.status_code}，请检查服务地址与鉴权") from None
+    except httpx.HTTPError as error:
+        raise MCPError(f"MCP 传输失败（{type(error).__name__}），请检查服务地址、命令、鉴权和网络") from None
     except Exception:
         raise MCPError("MCP 连接或调用失败，请检查服务地址、命令、鉴权和网络（超时上限 60 秒）") from None

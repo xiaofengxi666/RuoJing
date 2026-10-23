@@ -9,7 +9,7 @@ from test_api import client
 from ruojing.config import Settings
 from ruojing.engines.web import WebEngine
 from ruojing.quality import quality_snapshot
-from ruojing.runtime.team import Team, default_plan
+from ruojing.runtime.team import Team, _is_model_asset_request, _workflow_plan, default_plan
 
 pytestmark = pytest.mark.usefixtures("scripted_playtesting")
 
@@ -120,6 +120,42 @@ def test_legacy_project_defaults_high_and_other_engines_keep_original_flow(servi
     asyncio.run(main())
     plan = default_plan(project, "制作小游戏")
     assert not any(task["role"] in {"artist", "modeler"} for task in plan["tasks"])
+
+
+def test_model_viewer_request_uses_asset_flow_without_audio():
+    project = {"engine": "web", "dimension": "3d"}
+    plan = default_plan(project, "请用 HTML 制作终末地洛茜这个人物 3D 建模并展示")
+
+    assert [task["role"] for task in plan["tasks"]] == ["modeler", "web_engineer"]
+    assert not any(task["role"] == "sound_designer" for task in plan["tasks"])
+    assert plan["acceptance"]["scope"] == "presentation"
+    assert plan["tasks"][1]["depends_on"] == ["model"]
+
+
+def test_custom_workflow_can_deliver_viewer_without_model_task():
+    plan = _workflow_plan({"engine": "web", "dimension": "3d"}, "展示洛茜的 3D 模型网页", ["viewer"])
+    assert [task["id"] for task in plan["tasks"]] == ["viewer"]
+    assert plan["tasks"][0]["depends_on"] == []
+    assert plan["acceptance"]["scope"] == "presentation"
+
+
+def test_custom_workflow_preserves_only_selected_dependencies():
+    plan = _workflow_plan({"engine": "web", "dimension": "3d"}, "展示洛茜", ["design", "viewer"])
+    assert [task["id"] for task in plan["tasks"]] == ["design", "viewer"]
+    assert plan["tasks"][1]["depends_on"] == ["design"]
+
+
+def test_negated_game_terms_do_not_turn_a_model_viewer_into_a_game_request():
+    prompt = "展示洛茜的 3D 模型，一个 Web 页面，可以旋转缩放；不需要游戏玩法、不需要音效、不需要敌人。"
+    assert _is_model_asset_request(prompt)
+
+
+def test_web_game_request_keeps_audio_flow():
+    project = {"engine": "web", "dimension": "3d"}
+    plan = default_plan(project, "制作一个 HTML 3D 游戏，包含角色战斗和关卡")
+
+    assert any(task["role"] == "sound_designer" for task in plan["tasks"])
+    assert any(task["role"] == "web_engineer" for task in plan["tasks"])
 
 
 @pytest.mark.skipif(not shutil.which("node"), reason="node not installed")

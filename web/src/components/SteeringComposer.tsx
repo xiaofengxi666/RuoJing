@@ -2,6 +2,7 @@ import { useRef, useState } from 'react'
 import { ArrowUp, Check, LoaderCircle, PenLine, Undo2, X } from 'lucide-react'
 import { api, errMsg } from '../api'
 import type { Run, SteeringInput } from '../types'
+import './steering.css'
 
 export function SteeringHistory({ run, active, onChanged }: { run: Run; active: boolean; onChanged: () => void }) {
   const [editingId, setEditingId] = useState<string | null>(null)
@@ -63,10 +64,10 @@ export function SteeringHistory({ run, active, onChanged }: { run: Run; active: 
             : '已安排后续任务'
         return (
           <div key={item.id} className={item.status === 'withdrawn' ? 'faint' : undefined}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <div className="steering-item-head">
               <small>#{item.seq} · {statusLabel}</small>
               {editable && !isEditing && (
-                <span style={{ display: 'inline-flex', gap: 4, marginLeft: 'auto' }}>
+                <span className="steering-item-actions">
                   <button type="button" className="icon-button tiny" title="编辑补充要求" aria-label="编辑补充要求"
                     disabled={!!busyId} onClick={() => startEdit(item)}>
                     <PenLine size={12} />
@@ -79,14 +80,13 @@ export function SteeringHistory({ run, active, onChanged }: { run: Run; active: 
               )}
             </div>
             {isEditing ? (
-              <div style={{ display: 'flex', gap: 6, marginTop: 4, alignItems: 'center' }}>
+              <div className="steering-edit">
                 <input
                   type="text"
                   value={editText}
                   maxLength={4000}
                   disabled={busyId === item.id}
                   onChange={e => setEditText(e.target.value)}
-                  style={{ flex: 1, minWidth: 0 }}
                 />
                 <button type="button" className="icon-button tiny" title="保存修改" aria-label="保存修改"
                   disabled={busyId === item.id || !editText.trim()} onClick={() => void saveEdit(item.id)}>
@@ -98,7 +98,7 @@ export function SteeringHistory({ run, active, onChanged }: { run: Run; active: 
                 </button>
               </div>
             ) : (
-              <p style={item.status === 'withdrawn' ? { textDecoration: 'line-through' } : undefined}>{item.text}</p>
+              <p>{item.text}</p>
             )}
           </div>
         )

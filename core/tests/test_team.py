@@ -69,6 +69,8 @@ def test_team_plans_runs_concurrently_and_fixes_qa_findings(services):
     assert tasks["playtest_1"]["depends_on"] == ["fix1_web_engineer"]
     assert set(tasks["web_polish"]["depends_on"]) == {"game", "art"}
     assert all(t["status"] == "completed" for t in tasks.values())
+    assert any(change["path"] == "GDD.md" for change in tasks["design"].get("changes", []))
+    assert any(change["path"] == "src/main.js" for change in tasks["game"].get("changes", []))
     assert tasks["qa1"]["qa"]["passed"] is True
     assert "没有重开按钮" in tasks["fix1_web_engineer"]["instructions"]
     assert run["summary"].startswith("## 交付说明")
@@ -449,3 +451,24 @@ def test_generation_roles_rank_as_longer_tasks(services):
     team = Team(services(minimal_script))
     rank = {role: team._expected_duration({"role": role}) for role in ("modeler", "artist", "sound_designer", "web_engineer")}
     assert rank["modeler"] > rank["artist"] > rank["sound_designer"] == rank["web_engineer"] == 0
+
+
+def test_run_token_budget_pauses_before_first_request(services):
+    svc = services(script)
+    svc.build = passing_build
+    svc.settings.update({"agent": {"max_run_tokens": 1}})
+    project = svc.storage.create_project("运行预算", "web", "2d")
+
+    async def main():
+        team = Team(svc)
+        run = team.start(project["id"], "做一个躲避方块的网页小游戏")
+        await team.active[run["id"]]
+        return run
+
+    run = asyncio.run(main())
+    assert run["pause_reason"] == "run_token_budget"
+    assert run["token_budget"]["used"] == 0
+    assert run["status"] == "interrupted" and run["finished_at"] is None
+    assert svc.model.requests == []
+    assert not any(task["status"] == "skipped" for task in run["tasks"])
+    assert not any(task["status"] == "completed" for task in run["tasks"])

@@ -16,9 +16,10 @@ class JournalError(RuntimeError):
 
 
 class RecoveryRequired(RuntimeError):
-    def __init__(self, message, pending=()):
+    def __init__(self, message, pending=(), *, approval_target=None):
         super().__init__(message)
         self.pending = list(pending)
+        self.approval_target = approval_target
 
 
 def rollout_dir(storage, project_id, run_id):
@@ -56,7 +57,8 @@ class RunLease:
 def saved_state(ctx):
     # These are runtime facts, never provider settings/secrets or executable objects.
     keys = ("file_revisions", "output_references", "engine_checks", "plan", "qa", "team_notes", "skill_loads",
-            "skill_reference_reads", "knowledge_reads", "playtests", "experience")
+            "skill_reference_reads", "knowledge_reads", "playtests", "experience", "blender_artifacts",
+            "file_changes", "mcp_annotations")
     return {key: ctx.state[key] for key in keys if key in ctx.state}
 
 
@@ -65,7 +67,8 @@ def restore_state(ctx, state):
         if key in {"team_notes", "skill_loads", "skill_reference_reads", "knowledge_reads"}:
             if key in ctx.state:
                 merge_notes(ctx.state[key], value)
-        elif key in {"file_revisions", "output_references", "engine_checks", "plan", "qa", "playtests", "experience"}:
+        elif key in {"file_revisions", "output_references", "engine_checks", "plan", "qa", "playtests", "experience",
+                     "blender_artifacts", "file_changes", "mcp_annotations"}:
             ctx.state[key] = json.loads(json.dumps(value))
 
 
@@ -124,7 +127,8 @@ class SessionJournal:
                 checksum = event.pop("checksum")
                 if checksum != self._checksum(event):
                     raise ValueError("checksum mismatch")
-                if event["type"] not in {"header", "checkpoint", "tool.started", "tool.completed", "tool.resolved", "finished"}:
+                if event["type"] not in {"header", "checkpoint", "tool.started", "tool.completed", "tool.resolved",
+                                         "tool.uncertain", "tool.approval_required", "tool.deferred", "model.call", "finished"}:
                     raise ValueError("unknown event")
                 if not self.events and event["type"] != "header":
                     raise ValueError("missing header")
@@ -198,6 +202,11 @@ class SessionJournal:
         return next((event for event in reversed(self.events)
                      if event["type"].startswith("tool.") and event["data"]["key"] == key), None)
 
+    @staticmethod
+    def unresolved(event):
+        return event["type"] in {"tool.started", "tool.uncertain", "tool.approval_required"} or (
+            event["type"] == "tool.completed" and event["data"].get("uncertain", False))
+
     def pending(self, registry):
         latest = {}
         for event in self.events:
@@ -206,13 +215,24 @@ class SessionJournal:
         return [
             {"session_id": self.identity["session_id"], "key": key,
              "tool": event["data"]["call"]["name"],
-             "arguments": event["data"]["call"]["arguments"][:2000]}
+             # Keep the full proposed operation so the user can review what they authorize.
+             "arguments": event["data"]["call"]["arguments"],
+             "reason": "approval" if event["type"] == "tool.approval_required" else
+                       "question" if event["data"]["call"]["name"] == "ask_user" else "uncertain"}
             for key, event in latest.items()
-            if event["type"] == "tool.started" and not registry.replay_safe(event["data"]["call"]["name"])
+            if self.unresolved(event)
+            and (event["type"] != "tool.started" or not registry.replay_safe(event["data"]["call"]["name"]))
         ]
 
-    def resolve(self, key, decision):
+    def resolve(self, key, decision, value=""):
         event = self.tool_record(key)
-        if not event or event["type"] != "tool.started" or decision not in {"retry", "skip"}:
+        if not event or not self.unresolved(event) or decision not in {"retry", "skip", "answer"}:
             raise RecoveryRequired("待核对调用已改变，请刷新运行详情后重试")
-        self.append("tool.resolved", {"key": key, "decision": decision})
+        if decision == "answer":
+            if event["data"]["call"]["name"] != "ask_user" or not str(value or "").strip():
+                raise RecoveryRequired("只有待回答的问题可以提交回答，且回答不能为空")
+        elif str(value or "").strip():
+            raise RecoveryRequired("重试或跳过不需要回答内容")
+        self.append("tool.resolved", {"key": key, "decision": decision, "value": str(value or "")[:4000],
+                                      "approval_target": event["data"].get("approval_target") if decision == "retry" else None,
+                                      "reason": "approval" if event["type"] == "tool.approval_required" else "uncertain"})

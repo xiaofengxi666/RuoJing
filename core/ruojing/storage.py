@@ -19,6 +19,7 @@ from pathlib import Path
 
 from .events import now
 from .paths import filesystem_path
+from .task_changes import notify as notify_game_change
 
 TEXT_SUFFIXES = {".gd", ".tscn", ".tres", ".godot", ".cfg", ".js", ".mjs", ".ts", ".html", ".css", ".json", ".md",
                  ".txt", ".cs", ".cpp", ".h", ".uproject", ".ini", ".yaml", ".yml", ".py", ".shader", ".gdshader",
@@ -375,25 +376,72 @@ class Storage:
             _atomic_write(path, content)
             stat = io_path.stat()
             self._stat_hash_cache[os.path.normcase(str(path))] = (stat.st_mtime_ns, len(content), content_revision(content))
+            notify_game_change(pid, path.relative_to(self.game_dir(pid).resolve()).as_posix(), current, content)
             return path
 
     def write_game_files(self, pid: str, files: list[tuple[str, bytes, str | None]], *,
                          allow_identical: bool = False) -> None:
         """一组文件（如精灵图与帧信息）全部通过版本检查后才写入，避免只写了一半。"""
+        self.apply_game_changes(pid, files, [], allow_identical=allow_identical)
+
+    def apply_game_changes(self, pid: str, writes: list[tuple[str, bytes, str | None]],
+                           deletes: list[tuple[str, str]], *, allow_identical: bool = False) -> None:
+        """先对全部写入/删除做版本检查，再逐个执行；中途出错（如 Windows 上文件被占用）时把已改动的文件
+        恢复为原内容、删掉新建的文件，再抛出原错误。回滚本身也失败时抛出 OSError 并列出未能恢复的文件。"""
         with self._lock:
-            pending = []
-            for relative, content, expected in files:
+            pending: list[tuple[str, Path, Path, bytes | None, bytes | None]] = []
+            for relative, content, expected in writes:
                 path = self._writable_game_path(pid, relative)
                 io_path = filesystem_path(path)
                 current = io_path.read_bytes() if io_path.is_file() else None
                 if allow_identical and current == content:
                     continue
                 self._check_revision(relative, current, expected)
-                pending.append((path, io_path, content))
-            for path, io_path, content in pending:
-                _atomic_write(path, content)
-                stat = io_path.stat()
-                self._stat_hash_cache[os.path.normcase(str(path))] = (stat.st_mtime_ns, len(content), content_revision(content))
+                pending.append((relative, path, io_path, current, content))
+            for relative, expected in deletes:
+                path = self._writable_game_path(pid, relative)
+                io_path = filesystem_path(path)
+                current = io_path.read_bytes() if io_path.is_file() else None
+                self._check_revision(relative, current, expected)
+                if current is None:
+                    raise FileNotFoundError(relative)
+                pending.append((relative, path, io_path, current, None))
+            done = []
+            try:
+                for item in pending:
+                    _, path, io_path, _, content = item
+                    if content is None:
+                        io_path.unlink()
+                        self._stat_hash_cache.pop(os.path.normcase(str(path)), None)
+                    else:
+                        _atomic_write(path, content)
+                        stat = io_path.stat()
+                        self._stat_hash_cache[os.path.normcase(str(path))] = (stat.st_mtime_ns, len(content),
+                                                                              content_revision(content))
+                    done.append(item)
+            except BaseException as error:
+                failed = []
+                for relative, path, io_path, original, _ in reversed(done):
+                    self._stat_hash_cache.pop(os.path.normcase(str(path)), None)
+                    try:
+                        if original is None:
+                            io_path.unlink(missing_ok=True)
+                        else:
+                            _atomic_write(path, original)
+                    except OSError:
+                        failed.append(relative)
+                if failed:
+                    for relative, path, io_path, original, _ in done:
+                        if relative in failed:
+                            try:
+                                notify_game_change(pid, path.relative_to(self.game_dir(pid).resolve()).as_posix(),
+                                                   original, io_path.read_bytes() if io_path.is_file() else None)
+                            except OSError:
+                                pass  # Preserve the original rollback failure when the file is unreadable.
+                    raise OSError(f"批量修改中途失败，且以下文件未能恢复原内容：{'、'.join(reversed(failed))}") from error
+                raise
+            for _, path, _, original, content in done:
+                notify_game_change(pid, path.relative_to(self.game_dir(pid).resolve()).as_posix(), original, content)
 
     @staticmethod
     def _check_revision(relative: str, current: bytes | None, expected: str | None | object) -> None:
@@ -423,6 +471,7 @@ class Storage:
                 raise FileNotFoundError(relative)
             path.unlink()
             self._stat_hash_cache.pop(os.path.normcase(str(target)), None)
+            notify_game_change(pid, target.relative_to(self.game_dir(pid).resolve()).as_posix(), current, None)
 
     def game_revision(self, pid: str) -> str:
         """Content identity for QA evidence; generated engine caches/build outputs are excluded."""
@@ -444,14 +493,26 @@ class Storage:
             return []
         events = []
         try:
-            with log_path.open("r", encoding="utf-8") as stream:
-                for line in stream:
-                    line = line.strip()
-                    if line:
-                        events.append(json.loads(line))
-        except (OSError, json.JSONDecodeError):
+            with log_path.open("rb") as stream:
+                for raw in stream:
+                    # 逐行容错：崩溃时写了一半的行只丢弃这一行，不影响之后追加的事件。
+                    try:
+                        event = json.loads(raw.decode("utf-8"))
+                    except (UnicodeDecodeError, json.JSONDecodeError):
+                        continue
+                    if isinstance(event, dict):
+                        events.append(event)
+        except OSError:
             pass
         return events
+
+    @staticmethod
+    def _ends_with_newline(path: Path) -> bool:
+        with path.open("rb") as stream:
+            if stream.seek(0, os.SEEK_END) == 0:
+                return True
+            stream.seek(-1, os.SEEK_END)
+            return stream.read(1) == b"\n"
 
     def save_run(self, run: dict) -> None:
         pid = run["project_id"]
@@ -472,9 +533,11 @@ class Storage:
                     _atomic_write(log_path, content.encode("utf-8"))
                     self._event_cursors[rid] = max((e.get("seq", 0) for e in events), default=0)
                 elif new_events:
-                    with log_path.open("a", encoding="utf-8") as stream:
-                        for e in new_events:
-                            stream.write(json.dumps(e, ensure_ascii=False) + "\n")
+                    # 上次写入若中断在行中间，先补换行，避免新事件与残行拼成一行一起丢失。
+                    lead = b"" if self._ends_with_newline(log_path) else b"\n"
+                    content = "".join(json.dumps(e, ensure_ascii=False) + "\n" for e in new_events)
+                    with log_path.open("ab") as stream:
+                        stream.write(lead + content.encode("utf-8"))
                         stream.flush()
                     self._event_cursors[rid] = max((e.get("seq", 0) for e in new_events), default=last_seq)
             _write_json(self.project_dir(pid) / "runs" / f"{rid}.json", body)
@@ -487,20 +550,21 @@ class Storage:
             data["events"] = self._read_events_log(pid, rid)[-500:]
         return data
 
-    def list_runs(self, pid: str) -> list[dict]:
+    def list_runs(self, pid: str, *, include_events: bool = True) -> list[dict]:
+        """只看状态/元数据的调用方传 include_events=False，免得逐个读取事件日志。"""
         runs = []
         for path in (self.project_dir(pid) / "runs").glob("run_*.json"):
             try:
-                runs.append(self._load_run_file(path, include_events=True))
+                runs.append(self._load_run_file(path, include_events=include_events))
             except (OSError, json.JSONDecodeError):
                 continue
         return sorted(runs, key=lambda r: r["created_at"], reverse=True)
 
-    def find_run(self, rid: str) -> dict:
+    def find_run(self, rid: str, *, include_events: bool = True) -> dict:
         if not rid.startswith("run_") or any(c not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_" for c in rid):
             raise KeyError(rid)
         for path in self.root.glob(f"prj_*/runs/{rid}.json"):
-            return self._load_run_file(path, include_events=True)
+            return self._load_run_file(path, include_events=include_events)
         raise KeyError(rid)
 
     def recover_interrupted_runs(self) -> None:

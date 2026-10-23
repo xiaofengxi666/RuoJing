@@ -5,8 +5,20 @@ import asyncio
 from typing import Awaitable, Callable
 
 from .rollout import JournalError, RecoveryRequired
+from .budget import RunBudgetPause
 
 TERMINAL = {"completed", "incomplete", "failed", "cancelled", "skipped"}
+
+
+def optional_skip(task: dict) -> bool:
+    """Only an explicit, preflighted optional capability skip unlocks dependents."""
+    return (task.get("status") == "skipped" and task.get("optional") is True
+            and task.get("termination_reason") == "capability_unavailable"
+            and bool(task.get("requires_capabilities")) and bool(task.get("fallback")))
+
+
+def dependency_satisfied(task: dict) -> bool:
+    return task["status"] == "completed" or optional_skip(task)
 
 
 class PlanError(ValueError):
@@ -61,7 +73,7 @@ def _downstream_counts(tasks: list[dict]) -> dict[str, int]:
 async def execute(tasks: list[dict], worker: Callable[[dict], Awaitable[None]], *, limit: int,
                   on_change: Callable[[dict], None] = lambda task: None,
                   preserve_on_cancel: bool = False, duration: Callable[[dict], int] = lambda task: 0) -> None:
-    """Run `worker(task)` for each task; only completed dependencies unlock downstream work.
+    """Run each task after completed dependencies or explicit optional capability skips.
     `duration` ranks expected run time: among ready tasks unlocking equal work, longer ones start first."""
     check_graph(tasks)
     by_id = {t["id"]: t for t in tasks}
@@ -70,20 +82,23 @@ async def execute(tasks: list[dict], worker: Callable[[dict], Awaitable[None]], 
     expected = {t["id"]: duration(t) for t in tasks}
     max_slots = max(1, limit)
     running: dict[asyncio.Task, dict] = {}
+    budget_pause = None
     try:
         while True:
             skipped = False
             ready: list[dict] = []
             for task in tasks:
+                if budget_pause:
+                    break
                 if task["status"] != "pending":
                     continue
                 deps = [by_id[d] for d in task.get("depends_on", [])]
-                if any(d["status"] in TERMINAL - {"completed"} for d in deps):
+                if any(d["status"] in TERMINAL and not dependency_satisfied(d) for d in deps):
                     task["status"] = "skipped"
-                    task["error"] = "上游任务未成功：" + ", ".join(d["id"] for d in deps if d["status"] != "completed")
+                    task["error"] = "上游任务未成功：" + ", ".join(d["id"] for d in deps if not dependency_satisfied(d))
                     on_change(task)
                     skipped = True
-                elif all(d["status"] == "completed" for d in deps):
+                elif all(dependency_satisfied(d) for d in deps):
                     ready.append(task)
             ready.sort(key=lambda t: (-downstream[t["id"]], -expected[t["id"]], order[t["id"]]))
             for task in ready[:max_slots - len(running)]:
@@ -91,6 +106,8 @@ async def execute(tasks: list[dict], worker: Callable[[dict], Awaitable[None]], 
                 on_change(task)
                 running[asyncio.create_task(worker(task), name=task["id"])] = task
             if not running:
+                if budget_pause:
+                    raise budget_pause
                 if all(t["status"] in TERMINAL for t in tasks):
                     return
                 if skipped:
@@ -105,6 +122,12 @@ async def execute(tasks: list[dict], worker: Callable[[dict], Awaitable[None]], 
                     task["status"] = "cancelled"
                     on_change(task)
                 elif future.exception() is not None:
+                    if isinstance(future.exception(), RunBudgetPause):
+                        task["status"] = "pending"
+                        task["finished_at"] = None
+                        budget_pause = future.exception()
+                        on_change(task)
+                        continue
                     if isinstance(future.exception(), (JournalError, RecoveryRequired)):
                         task["status"] = "pending"
                         raise future.exception()

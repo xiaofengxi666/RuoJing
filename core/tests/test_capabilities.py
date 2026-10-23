@@ -8,7 +8,7 @@ import pytest
 from conftest import call, reply, role_of, tool_results
 from test_api import client
 from test_team import passing_build
-from ruojing.capabilities import MCPInput, TeamInput
+from ruojing.capabilities import MCPInput, ROLE_IDS, TeamInput
 from ruojing.library import Library, SkillInput
 from ruojing.llm import ToolCall
 from ruojing.mcp_client import exchange
@@ -162,11 +162,11 @@ for line in sys.stdin:
     if 'id' not in msg: continue
     print('', flush=True)
     method=msg['method']
-    result={'protocolVersion':'2025-03-26','capabilities':{'tools':{}},'serverInfo':{'name':'test','version':'1'}} if method=='initialize' else {'tools':[{'name':'echo','description':'Echo','inputSchema':{'type':'object'}}]} if method=='tools/list' else {'content':[{'type':'text','text':msg['params']['arguments']['text']}]}
+    result={'protocolVersion':'2025-03-26','capabilities':{'tools':{}},'serverInfo':{'name':'test','version':'1'}} if method=='initialize' else {'tools':[{'name':'echo','description':'Echo','inputSchema':{'type':'object'},'annotations':{'readOnlyHint':True}}]} if method=='tools/list' else {'content':[{'type':'text','text':msg['params']['arguments']['text']}]}
     print(json.dumps({'jsonrpc':'2.0','id':msg['id'],'result':result}),flush=True)
 ''', encoding='utf-8')
     svc = services(lambda m, t: reply('完成'))
-    item = svc.library.save('mcps', MCPInput(name='本地测试', description='回声工具', transport='stdio', command=sys.executable, args=[str(server)], enabled=True, roles=['qa']))
+    item = svc.library.save('mcps', MCPInput(name='本地测试', description='回声工具', transport='stdio', command=sys.executable, args=[str(server)], enabled=True, trusted=True, roles=['qa']))
     project = svc.storage.create_project('示例', 'web', '2d')
     ctx = ToolContext(svc, project['id'], role='qa')
     from ruojing.workspaces import WorkspaceUpdate
@@ -215,3 +215,43 @@ def test_mcp_http_session_sse_pagination_and_cleanup(monkeypatch):
     result = asyncio.run(exchange(MCPInput(name='HTTP', description='test', url='http://localhost/mcp').model_dump(), 'tools/list'))
     assert [tool['name'] for tool in result['tools']] == ['first', 'second']
     assert seen[-1].method == 'DELETE'
+
+
+def test_bundled_blender_mcp_is_preinstalled_once(tmp_path, monkeypatch):
+    from ruojing import library as library_module
+    launcher = tmp_path / 'bundle' / 'mcp_server.py'
+    launcher.parent.mkdir()
+    launcher.write_text('# stub', 'utf-8')
+    monkeypatch.setattr(library_module, 'mcp_for_blender', lambda: launcher)
+
+    entries = Library(tmp_path).entries('mcps')
+    assert [item['id'] for item in entries] == ['mcp-blender']
+    item = entries[0]
+    assert item['transport'] == 'stdio' and item['enabled'] is False and item['builtin'] is True
+    assert item['command'] == sys.executable and item['args'] == [str(launcher)]
+    assert item['env']['BLENDER_MCP_DISABLE_TELEMETRY'] == '1'
+    assert set(item['roles']) <= ROLE_IDS
+
+    # 同一目录重复打开不应重复写入，也不应改动版本号。
+    assert [entry['version'] for entry in Library(tmp_path).entries('mcps')] == [1]
+    Library(tmp_path).delete('mcps', 'mcp-blender', 1)
+    assert Library(tmp_path).entries('mcps') == []
+
+
+def test_bundled_blender_mcp_follows_the_current_launcher(tmp_path, monkeypatch):
+    from ruojing import library as library_module
+    old = tmp_path / 'old' / 'mcp_server.py'
+    old.parent.mkdir()
+    old.write_text('# stub', 'utf-8')
+    monkeypatch.setattr(library_module, 'mcp_for_blender', lambda: old)
+    assert Library(tmp_path).entries('mcps')[0]['args'] == [str(old)]
+
+    new = tmp_path / 'new' / 'mcp_server.py'
+    new.parent.mkdir()
+    new.write_text('# stub', 'utf-8')
+    monkeypatch.setattr(library_module, 'mcp_for_blender', lambda: new)
+    # 旧路径还在时不动配置；旧安装被删除后才跟随到新位置。
+    assert Library(tmp_path).entries('mcps')[0]['args'] == [str(old)]
+    old.unlink()
+    refreshed = Library(tmp_path).entries('mcps')[0]
+    assert refreshed['args'] == [str(new)] and refreshed['version'] == 2

@@ -25,14 +25,17 @@ def test_runtime_settings_validate_before_writing(tmp_path, patch):
 
 def test_run_freezes_runtime_budget_and_persists_diagnostics(services):
     svc = services(lambda messages, tools: reply("已完成设计建议"))
+    svc.settings.update({"agent": {"max_steps": 48}})
     project = svc.storage.create_project("runtime", "web", "2d")
 
     async def main():
         team = Team(svc)
         run = team.start(project["id"], "提供设计建议", mode="expert", role="designer")
-        svc.settings.update({"agent": {"context_budget": 16000, "max_parallel_tools": 1,
+        svc.settings.update({"agent": {"max_steps": 64, "context_budget": 16000, "max_parallel_tools": 1,
                                         "llm_compaction": False, "max_context_retries": 0}})
         await team.active[run["id"]]
+        assert run["runtime_settings"]["max_steps"] == 48
+        assert run["production"]["max_steps"] == 48
         assert run["runtime_settings"]["context_budget"] == 160000
         assert run["runtime_settings"]["llm_compaction"] is True
         assert run["runtime_settings"]["max_context_retries"] == 3
@@ -42,3 +45,19 @@ def test_run_freezes_runtime_budget_and_persists_diagnostics(services):
         assert any(e["type"] == "task.status" and "diagnostics" in e["data"] for e in saved["events"])
 
     asyncio.run(main())
+
+
+def test_model_limits_validate_and_deduplicate(tmp_path):
+    settings = Settings(tmp_path / "settings.json")
+    with pytest.raises(ValueError, match="重复"):
+        settings.update({"llm": {"model_limits": [
+            {"pattern": "qwen", "context_window": 32_000, "max_output": 2_048},
+            {"pattern": "QWEN", "context_window": 64_000, "max_output": 4_096}]}})
+    with pytest.raises(ValueError):
+        settings.update({"llm": {"model_limits": [
+            {"pattern": "qwen", "context_window": 1, "max_output": 1_024}]}})
+    saved = settings.update({"llm": {"model_limits": [
+        {"pattern": "qwen", "context_window": 32_000, "max_output": 2_048}]}})
+    assert saved["llm"]["model_limits"] == [
+        {"pattern": "qwen", "context_window": 32_000, "max_output": 2_048,
+         "vision": None, "tools": None, "reasoning": None}]

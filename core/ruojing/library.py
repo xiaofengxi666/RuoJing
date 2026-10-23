@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 import re
+import sys
 import threading
 import tempfile
 from pathlib import Path
@@ -11,6 +12,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from .bundled import mcp_for_blender
 from .events import now
 from .storage import new_id
 from .retrieval import rank
@@ -18,6 +20,10 @@ from .capabilities import TeamInput, MCPInput, ROLE_IDS, engineer_for
 from .skillpacks import pack_skills
 ENGINEER_ROLES = {"godot_engineer", "web_engineer", "engine_engineer"}
 ENGINE_IDS = {"godot", "web", "cocos", "unity", "unreal"}
+BLENDER_MCP_ID = "mcp-blender"
+BLENDER_MCP_DESCRIPTION = ("在 Blender 中提示式建模、改材质与场景（随安装包的第三方 MIT 组件，默认关闭）。"
+                           "需先在 Blender 首选项→插件中安装安装目录下 mcp-for-blender\\blender_mcp\\bundled\\addon.py。")
+BLENDER_MCP_ENV = {"PYTHONUNBUFFERED": "1", "BLENDER_MCP_DISABLE_TELEMETRY": "1"}
 
 
 def _known_ids(value, field_name):
@@ -114,12 +120,51 @@ KNOWLEDGE_PAGE = 6000
 KNOWLEDGE_READ_BUDGET = 24000
 
 
+TOOL_SPEC = re.compile(r"^(?:[a-z][a-z0-9_]{1,60}|mcp:[A-Za-z0-9_.-]{1,64}(?:/[A-Za-z0-9_.*-]{1,100})?)$")
+
+
+class CanvasPreset(BaseModel):
+    """插件提供的画布节点模板；只声明能力与默认数据，不执行插件代码。"""
+    model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
+    name: str = Field(min_length=1, max_length=60)
+    description: str = Field(default="", max_length=300)
+    kind: Literal["rule", "params", "entity", "level"] = "rule"
+    role: str | None = Field(default=None, max_length=40)
+    skill_names: list[str] = Field(default_factory=list, max_length=20)
+    skill_ids: list[str] = Field(default_factory=list, max_length=20)
+    tools: list[str] = Field(default_factory=list, max_length=20)
+    model: str | None = Field(default=None, max_length=200)
+    group: str | None = Field(default=None, max_length=60)
+    data: dict = Field(default_factory=dict)
+
+    @field_validator("role")
+    @classmethod
+    def known_role(cls, value):
+        if value and value not in ROLE_IDS:
+            raise ValueError("包含未知的专家")
+        return value
+
+    @field_validator("tools")
+    @classmethod
+    def known_tools(cls, value):
+        if any(not TOOL_SPEC.match(item) for item in value):
+            raise ValueError("工具须为工具名，或 mcp:服务/工具")
+        return list(dict.fromkeys(value))
+
+    @model_validator(mode="after")
+    def limited_data(self):
+        if len(json.dumps(self.data, ensure_ascii=False)) > 4000:
+            raise ValueError("节点模板数据过大")
+        return self
+
+
 class PluginInput(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
     name: str = Field(min_length=1, max_length=80)
     description: str = Field(min_length=1, max_length=300)
     version: str = Field(default="1.0.0", min_length=1, max_length=40)
     skills: list[SkillInput] = Field(min_length=1, max_length=20)
+    canvas: list[CanvasPreset] = Field(default_factory=list, max_length=20)
 
 
 class Library:
@@ -132,6 +177,8 @@ class Library:
         self._data.setdefault("knowledge_sources", [])
         # 内置技能包默认不启用，这里记录创作者在技能广场中启用的。
         self._data.setdefault("enabled_pack_skills", [])
+        # Blender 实时通道会在用户的 Blender 中执行代码，默认关闭；不放进 settings，避免随设置备份迁移被带开。
+        self._data.setdefault("blender_rt", {"enabled": False, "version": 1, "updated_at": None})
         from .knowledge_sources import KnowledgeSources
         self.sources = KnowledgeSources(self)
         # 旧版知识没有适用范围字段，视为适用于所有专家与引擎。
@@ -139,6 +186,42 @@ class Library:
             for entry in (item, *item.get("history", [])):
                 entry.setdefault("roles", [])
                 entry.setdefault("engines", [])
+        self._seed_bundled_mcps()
+
+    def _seed_bundled_mcps(self):
+        """把安装包随附的 MCP 写进扩展列表。
+
+        bundled_mcps 记录已随包安装过的 id：用户删掉后不再补回，但升级或换目录
+        导致启动器路径失效时会自动改到当前安装位置。
+        """
+        launcher = mcp_for_blender()
+        if launcher is None:
+            return
+        seeded = set(self._data.setdefault("bundled_mcps", []))
+        entry = next((item for item in self._data["mcps"] if item["id"] == BLENDER_MCP_ID), None)
+        if entry is None:
+            if BLENDER_MCP_ID in seeded:
+                return
+            stamp = now()
+            item = {"id": BLENDER_MCP_ID, "name": "Blender MCP", "description": BLENDER_MCP_DESCRIPTION,
+                    "enabled": False, "transport": "stdio", "url": "", "command": sys.executable,
+                    "args": [str(launcher)], "env": dict(BLENDER_MCP_ENV), "headers": {},
+                    "roles": ["modeler", "artist", "vfx_engineer", "motion_designer"],
+                    "version": 1, "created_at": stamp, "updated_at": stamp, "builtin": True}
+            data = copy.deepcopy(self._data)
+            data["mcps"] = [*data["mcps"], item]
+            data["bundled_mcps"] = sorted(seeded | {BLENDER_MCP_ID})
+            self._commit(data)
+            return
+        args = entry.get("args") or []
+        if BLENDER_MCP_ID not in seeded or (args and Path(args[0]).is_file()):
+            return
+        data = copy.deepcopy(self._data)
+        moved = dict(entry, command=sys.executable, args=[str(launcher), *args[1:]],
+                     env={**BLENDER_MCP_ENV, **entry.get("env", {})},
+                     version=entry.get("version", 1) + 1, updated_at=now())
+        data["mcps"] = [moved if item["id"] == BLENDER_MCP_ID else item for item in data["mcps"]]
+        self._commit(data)
 
     def _commit(self, data):
         self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -199,9 +282,19 @@ class Library:
             if len(self._data["plugins"]) >= 30:
                 raise ValueError("最多安装 30 个插件")
             data = copy.deepcopy(self._data)
-            item = dict(body.model_dump(exclude={"version"}), id=new_id("plug"), manifest_version=body.version,
+            item = dict(body.model_dump(exclude={"version", "canvas"}), id=new_id("plug"), manifest_version=body.version,
                         version=1, enabled=True, created_at=now(), updated_at=now())
             item["skills"] = [dict(skill.model_dump(exclude={"expected_version"}), activation="on_demand") for skill in body.skills]
+            # 插件清单用 Skill 名称引用模板所需技能；安装后固化成实际生成的 Skill id。
+            item["canvas"] = []
+            for preset in body.canvas:
+                template = preset.model_dump(exclude={"skill_names"})
+                template["skill_ids"] = list(dict.fromkeys([
+                    *preset.skill_ids,
+                    *(f"{item['id']}-{index}" for index, skill in enumerate(item["skills"])
+                      if skill["name"] in preset.skill_names),
+                ]))
+                item["canvas"].append(template)
             data["plugins"].insert(0, item)
             self._commit(data)
             return copy.deepcopy(item)
@@ -214,6 +307,20 @@ class Library:
                 raise KeyError(item_id)
             if item["version"] != version:
                 raise LibraryConflict("插件已更新，请刷新后重试")
+            item.update(enabled=enabled, version=version + 1, updated_at=now())
+            self._commit(data)
+            return copy.deepcopy(item)
+
+    def blender_rt(self) -> dict:
+        with self._lock:
+            return copy.deepcopy(self._data["blender_rt"])
+
+    def toggle_blender_rt(self, enabled: bool, version: int) -> dict:
+        with self._lock:
+            data = copy.deepcopy(self._data)
+            item = data["blender_rt"]
+            if item["version"] != version:
+                raise LibraryConflict("Blender 实时通道设置已更新，请刷新后重试")
             item.update(enabled=enabled, version=version + 1, updated_at=now())
             self._commit(data)
             return copy.deepcopy(item)

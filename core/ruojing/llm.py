@@ -12,6 +12,7 @@ from email.utils import parsedate_to_datetime
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Awaitable, Callable, Protocol
+from urllib.parse import urlparse
 import weakref
 
 import httpx
@@ -57,11 +58,23 @@ def cached_tokens(usage: dict) -> int | None:
     return None
 
 
+def cache_creation_tokens(usage: dict) -> int | None:
+    """显式缓存新写入的输入 Token：百炼放在 prompt_tokens_details，
+    Anthropic 风格放在顶层 cache_creation_input_tokens；未上报时返回 None。"""
+    details = usage.get("prompt_tokens_details")
+    for value in (details.get("cache_creation_input_tokens") if isinstance(details, dict) else None,
+                  usage.get("cache_creation_input_tokens")):
+        if type(value) is int and value >= 0:
+            return value
+    return None
+
+
 class ChatModel(Protocol):
     async def chat(self, messages: list[dict], tools: list[dict] | None = None, *,
                    on_delta: DeltaCallback | None = None, model: str | None = None,
                    on_retry: RetryCallback | None = None, max_tokens: int | None = None,
-                   on_tool_call: ToolCallCallback | None = None) -> ChatResult: ...
+                   on_tool_call: ToolCallCallback | None = None,
+                   reasoning_effort: str | None = None) -> ChatResult: ...
 
 
 def image_part(path: Path) -> dict:
@@ -103,80 +116,78 @@ def parse_json(text: str):
 _REASONING_MODEL = re.compile(r"(?:.*/)?(?:o\d|gpt-5)")
 # GLM 用 sensitive 表示内容审核拦截。
 _FINISH_ALIASES = {"sensitive": "content_filter"}
-# 稳定角色/工程指南与项目动态状态的分界标记，供支持显式断点的服务商拆分为前后两段缓存块。
+# 稳定角色/工程指南与项目动态状态的分界标记：启用显式缓存时只在其前面的稳定段打断点，发送前总会移除。
 SYSTEM_CACHE_SPLIT = "\n\n<!-- ruojing:dynamic-context -->\n\n"
 _CACHE_EPHEMERAL = {"type": "ephemeral"}
+# 百炼显式缓存支持的模型（2026-10 文档，取华北2/新加坡部署范围并只收千问系列）；不在名单内的模型
+# 走默认的隐式缓存。显式与隐式互斥，缓存写入另有计价，因此默认关闭，由 llm.explicit_cache 开启。
+_DASHSCOPE_EXPLICIT_CACHE = frozenset({
+    "qwen-plus", "qwen-flash", "qwen3.5-plus", "qwen3.6-plus", "qwen3.7-plus", "qwen3.5-flash", "qwen3.6-flash",
+    "qwen3.7-flash", "qwen3.8-flash", "qwen3.7-max", "qwen3.8-max", "qwen3-coder-flash", "qwen3-vl-plus",
+})
+_MODEL_SNAPSHOT = re.compile(r"-(?:\d{4}-\d{2}-\d{2}|\d{4})$")
 
 
 def supports_explicit_cache(base_url: str, model: str) -> bool:
-    """判断服务端点与模型是否支持显式 cache_control: {"type": "ephemeral"} 断点注入。"""
+    """只对确认支持 cache_control: {"type": "ephemeral"} 的服务与模型返回 True：百炼上的千问白名单，
+    以及 OpenRouter 转发的 Anthropic 模型。同一服务上托管的 DeepSeek/Kimi/GLM 等不在其列。"""
     url = (base_url or "").lower()
-    m = (model or "").lower().lstrip("~")
-    if "dashscope.aliyuncs.com" in url or "anthropic.com" in url:
-        return True
-    if "openrouter.ai" in url or "ai-gateway" in url:
-        return m.startswith(("anthropic/", "claude-", "qwen/", "alibaba/qwen"))
-    return m.startswith(("claude-", "anthropic/"))
+    name = (model or "").strip().lower()
+    if "dashscope" in url and "aliyuncs.com" in url:
+        return _MODEL_SNAPSHOT.sub("", name) in _DASHSCOPE_EXPLICIT_CACHE
+    if "openrouter.ai" in url:
+        return name.startswith("anthropic/")
+    return False
 
 
-def _with_cache_part(content, *, split_system: bool = False) -> list[dict]:
-    if isinstance(content, list):
-        parts = [dict(part) for part in content]
-        for index in range(len(parts) - 1, -1, -1):
-            if parts[index].get("type") == "text":
-                parts[index].setdefault("cache_control", dict(_CACHE_EPHEMERAL))
-                return parts
-        if parts:
-            parts[-1].setdefault("cache_control", dict(_CACHE_EPHEMERAL))
-        return parts
-    text = str(content or "")
-    if split_system and SYSTEM_CACHE_SPLIT in text:
-        head, tail = text.split(SYSTEM_CACHE_SPLIT, 1)
-        return [
-            {"type": "text", "text": head, "cache_control": dict(_CACHE_EPHEMERAL)},
-            {"type": "text", "text": tail, "cache_control": dict(_CACHE_EPHEMERAL)},
-        ]
-    return [{"type": "text", "text": text, "cache_control": dict(_CACHE_EPHEMERAL)}]
+def _strip_split(messages: list[dict]) -> list[dict]:
+    """不使用显式缓存时，分界标记只是内部约定，不能原样发给模型。"""
+    if not any(isinstance(m.get("content"), str) and SYSTEM_CACHE_SPLIT in m["content"] for m in messages):
+        return messages
+    return [{**m, "content": m["content"].replace(SYSTEM_CACHE_SPLIT, "\n\n")}
+            if isinstance(m.get("content"), str) and SYSTEM_CACHE_SPLIT in m["content"] else m for m in messages]
 
 
-def apply_cache_policy(messages: list[dict], tools: list[dict] | None = None, *,
-                       base_url: str = "", model: str = "") -> tuple[list[dict], list[dict] | None]:
-    """参考 opencode-dev 的 applyCachePolicy：针对支持显式缓存断点的协议（DashScope Qwen / Anthropic / OpenRouter），
-    在不修改调用方原始消息的前提下，为工具定义尾部、System 首尾稳定/动态边界及对话尾部注入最多 4 个 ephemeral 断点。"""
-    if not supports_explicit_cache(base_url, model):
-        return messages, tools
-    budget = 4
-    m_lower = (model or "").lower().lstrip("~")
-    is_qwen = "dashscope.aliyuncs.com" in (base_url or "").lower() or "qwen" in m_lower
-    out_tools = tools
-    # Anthropic / Claude 支持在最后一个 tool 定义上打断点；Qwen 将 tools 与 system 一并缓存，忽略 tool 上的断点。
-    if tools and not is_qwen and budget > 0:
-        out_tools = [dict(t) for t in tools]
-        out_tools[-1] = {**out_tools[-1], "cache_control": dict(_CACHE_EPHEMERAL)}
-        budget -= 1
-    out_messages = [dict(msg) for msg in messages]
-    # 1. System 首尾边界（若包含稳定角色与动态项目上下文分界，则拆成两段分别打断点）
-    for idx, msg in enumerate(out_messages):
-        if msg.get("role") == "system" and msg.get("content") and budget > 0:
-            parts = _with_cache_part(msg["content"], split_system=budget >= 2)
-            used = sum(1 for p in parts if "cache_control" in p)
-            if used > budget:
-                parts = _with_cache_part(str(msg["content"]).replace(SYSTEM_CACHE_SPLIT, "\n\n"), split_system=False)
-                used = 1
-            out_messages[idx] = {**msg, "content": parts}
-            budget -= used
+def _marked(content) -> list[dict]:
+    """把消息内容转成 content 数组，并在最后一个片段上打断点（不修改调用方的对象）。"""
+    parts = [dict(part) for part in content] if isinstance(content, list) else [{"type": "text", "text": str(content)}]
+    if parts:
+        parts[-1] = {**parts[-1], "cache_control": dict(_CACHE_EPHEMERAL)}
+    return parts
+
+
+def apply_cache_policy(messages: list[dict], tools: list[dict] | None = None, *, base_url: str = "",
+                       model: str = "", enabled: bool = False) -> tuple[list[dict], list[dict] | None]:
+    """按需注入显式缓存断点（思路参考 opencode packages/ai/src/cache-policy.ts，未复制代码），最多 2 个：
+    1. System 稳定段（角色说明与引擎指南）末尾：同角色的不同任务/运行可复用；工具定义随 System 一起缓存，
+       百炼会忽略打在 tools 上的标记，所以 tools 原样发送。
+    2. 最后一条消息：同一任务的下一步命中上一步写入的前缀。只在已有助手回复的多步循环里打，
+       摘要、路由等一次性请求（只有 system + user）通常不会复用缓存，不主动产生缓存写入费用。
+    未启用或模型不在白名单时不加断点（服务商按隐式缓存处理），只移除分界标记。"""
+    if not enabled or not supports_explicit_cache(base_url, model):
+        return _strip_split(messages), tools
+    out = [dict(message) for message in messages]
+    for index, message in enumerate(out):
+        if message.get("role") == "system":
+            content = message.get("content")
+            if isinstance(content, str) and SYSTEM_CACHE_SPLIT in content:
+                head, tail = content.split(SYSTEM_CACHE_SPLIT, 1)
+                out[index] = {**message, "content": [
+                    {"type": "text", "text": head, "cache_control": dict(_CACHE_EPHEMERAL)},
+                    {"type": "text", "text": tail}]}
             break
-    # 2. 对话尾部（最后一条非 system 消息，推进多步工具调用的前缀复用）
-    if budget > 0 and out_messages:
-        last_idx = len(out_messages) - 1
-        last = out_messages[last_idx]
-        if last.get("role") in {"user", "tool"} and last.get("content"):
-            out_messages[last_idx] = {**last, "content": _with_cache_part(last["content"])}
-            budget -= 1
-        elif last.get("role") == "assistant" and last.get("content") and not last.get("tool_calls"):
-            out_messages[last_idx] = {**last, "content": _with_cache_part(last["content"])}
-            budget -= 1
-    return out_messages, out_tools
+    last = out[-1] if out else {}
+    multi_step = any(message.get("role") == "assistant" for message in out[:-1])
+    if multi_step and last.get("content") and (last.get("role") in {"user", "tool"}
+                                or (last.get("role") == "assistant" and not last.get("tool_calls"))):
+        out[-1] = {**last, "content": _marked(last["content"])}
+    return out, tools
+
+
+def supports_reasoning_control(base_url: str, model: str) -> bool:
+    # Verified Chat Completions schema: api-docs.deepseek.com/guides/thinking_mode/
+    # Do not send provider-specific fields to proxies or legacy model aliases.
+    return urlparse(base_url).hostname == "api.deepseek.com" and model.lower() == "deepseek-flash"
 
 
 class OpenAICompatible:
@@ -201,20 +212,35 @@ class OpenAICompatible:
             await client.aclose()
 
     async def chat(self, messages, tools=None, *, on_delta=None, model=None, on_retry=None, max_tokens=None,
-                   on_tool_call=None) -> ChatResult:
+                   on_tool_call=None, reasoning_effort=None) -> ChatResult:
         cfg = self._config()
+        from .model_policy import ModelCapabilityError, prepare_request
+        try:
+            limit, effective_effort = prepare_request(cfg, messages, tools, model=model,
+                max_tokens=max_tokens, reasoning_effort=reasoning_effort)
+        except ModelCapabilityError as error:
+            raise LLMError(str(error), code="model_capability") from None
         if not cfg.get("api_key") and "127.0.0.1" not in cfg.get("base_url", "") and "localhost" not in cfg.get("base_url", ""):
             raise LLMError("尚未配置 LLM API Key（设置 → 大模型）")
         name = model or cfg["model"]
-        limit = min(cfg.get("max_tokens", 8192), max_tokens) if max_tokens is not None else cfg.get("max_tokens", 8192)
         base_url = cfg.get("base_url", "")
-        cached_messages, cached_tools = apply_cache_policy(messages, tools, base_url=base_url, model=name)
+        cached_messages, cached_tools = apply_cache_policy(messages, tools, base_url=base_url, model=name,
+                                                           enabled=cfg.get("explicit_cache") is True)
         body = {"model": name, "messages": cached_messages, "stream": True, "stream_options": {"include_usage": True}}
         if _REASONING_MODEL.match(name.lower()):
             body["max_completion_tokens"] = limit
         else:
             body["temperature"] = cfg.get("temperature", 0.4)
             body["max_tokens"] = limit
+        if supports_reasoning_control(base_url, name):
+            effort = effective_effort
+            if effort != "auto":
+                if effort not in {"off", "low", "high", "max"}:
+                    raise LLMError("不支持的思考强度", code="invalid_reasoning_effort")
+                body["thinking"] = {"type": "disabled" if effort == "off" else "enabled"}
+                if effort != "off":
+                    body["reasoning_effort"] = effort
+                    body.pop("temperature", None)
         if cached_tools:
             body["tools"] = cached_tools
             body["tool_choice"] = "auto"

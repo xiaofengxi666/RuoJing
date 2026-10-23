@@ -38,7 +38,8 @@ def parser():
                          help="问题编号与从 0 开始的选项序号，可重复使用")
     cmd = commands.add_parser("resume", help="继续中断的运行；待核对写入必须提供明确决定")
     cmd.add_argument("run_id")
-    cmd.add_argument("--resolutions-file", type=Path, help="UTF-8 JSON 数组：session_id、key、decision（retry/skip）")
+    cmd.add_argument("--resolutions-file", type=Path, help="UTF-8 JSON 数组：session_id、key、decision（retry/skip/answer）；answer 需带 value")
+    cmd.add_argument("--max-run-tokens", type=int, help="提高本次运行的 Token 总预算（不是追加额度）")
     for name in ("schedule-pause", "schedule-resume", "schedule-delete"):
         cmd = commands.add_parser(name)
         cmd.add_argument("project_id")
@@ -119,7 +120,7 @@ def execute(args, client):
         return client.request("POST", f"/api/runs/{segment(args.run_id)}/plan", decision.model_dump())
     if command == "resume":
         resolutions = json.loads(args.resolutions_file.read_text("utf-8-sig")) if args.resolutions_file else []
-        body = ResumeIn(resolutions=resolutions)
+        body = ResumeIn(resolutions=resolutions, max_run_tokens=args.max_run_tokens)
         return client.request("POST", f"/api/runs/{segment(args.run_id)}/resume", body.model_dump())
     if command.startswith("schedule-"):
         path = f"/api/projects/{segment(args.project_id)}/schedules/{segment(args.schedule_id)}"

@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Check, Download, FlaskConical, Pencil, Plug, Plus, Puzzle, Trash2, Upload } from 'lucide-react'
+import { Box, Check, Download, FlaskConical, Pencil, Play, Plug, Plus, Puzzle, Trash2, Upload } from 'lucide-react'
 import { api, errMsg } from '../api'
 import { useMeta } from '../meta'
-import type { MCPDiscovery, MCPFields, MCPServer, Plugin, PluginManifest } from '../types'
+import type { BlenderRTExtension, MCPDiscovery, MCPFields, MCPServer, Plugin, PluginManifest } from '../types'
 import Modal from './Modal'
 import { Failure, Field, Loading, Toggle, useUnsaved } from './settings/controls'
 
-const blank = (): MCPFields => ({ name: '', description: '', enabled: false, transport: 'http', url: '', command: '', args: [], env: {}, headers: {}, roles: [] })
-const fields = (item: MCPFields): MCPFields => ({ name: item.name, description: item.description, enabled: item.enabled, transport: item.transport, url: item.url, command: item.command, args: [...item.args], env: { ...item.env }, headers: { ...item.headers }, roles: [...item.roles] })
+const blank = (): MCPFields => ({ name: '', description: '', enabled: false, trusted: false, transport: 'http', url: '', command: '', args: [], env: {}, headers: {}, roles: [] })
+const fields = (item: MCPFields): MCPFields => ({ name: item.name, description: item.description, enabled: item.enabled, trusted: item.trusted ?? false, transport: item.transport, url: item.url, command: item.command, args: [...item.args], env: { ...item.env }, headers: { ...item.headers }, roles: [...item.roles] })
 type Form = { values: MCPFields; argsText: string; envText: string; headersText: string }
 const formFor = (item: MCPFields): Form => ({ values: fields(item), argsText: item.args.join('\n'), envText: JSON.stringify(item.env, null, 2), headersText: JSON.stringify(item.headers, null, 2) })
 type Editor = { item?: MCPServer; form: Form; initial: string }
@@ -25,6 +25,7 @@ export default function ExtensionsPage() {
   const [tab, setTab] = useState<'plugins' | 'mcp'>('plugins')
   const [plugins, setPlugins] = useState<Plugin[] | null>(null)
   const [servers, setServers] = useState<MCPServer[] | null>(null)
+  const [blender, setBlender] = useState<BlenderRTExtension | null>(null)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
@@ -36,7 +37,7 @@ export default function ExtensionsPage() {
   useUnsaved(dirty, true)
   const load = useCallback(() => {
     setError('')
-    Promise.all([api.plugins(), api.mcps()]).then(([packs, connections]) => { setPlugins(packs); setServers(connections) }).catch(e => setError(errMsg(e)))
+    Promise.all([api.plugins(), api.mcps(), api.blenderRt()]).then(([packs, connections, channel]) => { setPlugins(packs); setServers(connections); setBlender(channel) }).catch(e => setError(errMsg(e)))
   }, [])
   useEffect(load, [load])
   const edit = (item?: MCPServer) => { const form = formFor(item ?? blank()); setError(''); setEditor({ item, form, initial: JSON.stringify(form) }) }
@@ -94,6 +95,22 @@ export default function ExtensionsPage() {
     setBusy(true); setError('')
     try { await api.deletePlugin(item); setPlugins(items => items?.filter(entry => entry.id !== item.id) ?? []) } catch (e) { setError(errMsg(e)) } finally { setBusy(false) }
   }
+  const toggleBlender = async (item: BlenderRTExtension, enabled: boolean) => {
+    if (enabled && !window.confirm('启用后，3D 建模师可以在你打开的 Blender 中执行 Python 代码，这些代码拥有你的文件和网络权限。确定启用？')) return
+    setBusy(true); setError(''); setNotice('')
+    try { setBlender(await api.toggleBlenderRt(item, enabled)); setNotice(enabled ? 'Blender 实时通道已启用，新任务中的 3D 建模师可以使用。' : 'Blender 实时通道已停用。') } catch (e) { setError(errMsg(e)) } finally { setBusy(false) }
+  }
+  const testBlender = async () => {
+    setTesting('blender-rt'); setError(''); setNotice('')
+    try { const status = await api.testBlenderRt(); setNotice(`Blender 连接正常：${status.summary}${status.protocol ? `（协议 ${status.protocol}）` : ''}`) } catch (e) { setError(errMsg(e)) } finally { setTesting(null) }
+  }
+  const startBlender = async () => {
+    setTesting('blender-start'); setError(''); setNotice('')
+    try {
+      const status = await api.startBlenderRt()
+      setNotice(`${status.summary}。${blender?.enabled ? '3D 建模师现在可以使用实时通道。' : '打开下方启用开关后，3D 建模师即可使用。'}`)
+    } catch (e) { setError(errMsg(e)) } finally { setTesting(null) }
+  }
   const download = () => {
     const url = URL.createObjectURL(new Blob([JSON.stringify(sample, null, 2)], { type: 'application/json' }))
     const anchor = document.createElement('a'); anchor.href = url; anchor.download = 'ruojing-plugin-example.json'; anchor.click(); setTimeout(() => URL.revokeObjectURL(url), 1000)
@@ -106,6 +123,18 @@ export default function ExtensionsPage() {
       {notice && <p className="pref-success" role="status"><Check size={15}/>{notice}</p>}
       {tab === 'plugins' ? <>
         <div className="pref-callout"><Puzzle size={22}/><div><strong>把一组好方法，装进工作室</strong><p>导入若境 JSON 技能包插件，批量添加 Skill。可启停、卸载，也可在技能广场复制后定制。</p></div></div>
+        {blender && <div className="capability-grid"><article className="capability-card">
+          <div className="capability-card-meta"><Box size={21}/><span className="pref-tag">内置</span></div>
+          <h3>Blender 实时通道</h3>
+          <p>一键打开 Blender、加载内置插件并连接。启用后，3D 建模师可自动启动 Blender，执行 Python 逐步建模、截图检查，并导出 glb 到资产库。</p>
+          <small>已有连接会直接复用；关闭若境后 Blender 窗口仍保留。首次启动可能需要约 90 秒。</small>
+          <Toggle label="启用 Blender 实时通道" checked={blender.enabled} disabled={busy || !!testing} onChange={enabled => void toggleBlender(blender, enabled)}/>
+          <div className="capability-card-actions">
+            <button className="btn small primary" disabled={busy || !!testing} onClick={() => void startBlender()}><Play size={14}/>{testing === 'blender-start' ? '正在启动并连接…' : '启动并连接 Blender'}</button>
+            <button className="btn small" disabled={busy || !!testing} onClick={() => void testBlender()}><FlaskConical size={14}/>{testing === 'blender-rt' ? '检测中…' : '检测连接'}</button>
+          </div>
+          {testing === 'blender-start' && <small role="status">正在打开 Blender 并等待连接，请稍候…</small>}
+        </article></div>}
         <div className="extension-toolbar"><span>已安装 {plugins?.length ?? 0} 个插件</span><button className="btn" onClick={download}><Download size={15}/>下载插件示例</button><button className="btn primary" disabled={busy} onClick={() => file.current?.click()}><Upload size={15}/>添加插件</button><input ref={file} type="file" accept=".json" hidden onChange={e => { const input = e.target.files?.[0]; if (input) void readPlugin(input); e.target.value = '' }}/></div>
         {!plugins && !error && <Loading/>}
         <div className="capability-grid">{plugins?.map(item => <article className="capability-card" key={item.id}><div className="capability-card-meta"><Puzzle size={21}/><span className="pref-tag">v{item.manifest_version}</span></div><h3>{item.name}</h3><p>{item.description}</p><small>{item.skills.length} 个 Skill</small><Toggle label={`启用 ${item.name}`} checked={item.enabled} disabled={busy} onChange={enabled => void togglePlugin(item, enabled)}/><button className="btn small danger" disabled={busy} onClick={() => void removePlugin(item)}><Trash2 size={14}/>卸载</button></article>)}</div>
@@ -114,7 +143,7 @@ export default function ExtensionsPage() {
         <div className="pref-callout"><Plug size={22}/><div><strong>连接专家可以调用的外部工具</strong><p>支持 Streamable HTTP 与本地 stdio 服务。测试连接会连接服务或启动填写的命令；启用后，指定专家可在任务中调用服务提供的工具。</p></div></div>
         <div className="extension-toolbar"><span>已配置 {servers?.length ?? 0} 个服务</span><button className="btn primary" disabled={busy || !!testing} onClick={() => edit()}><Plus size={15}/>添加 MCP</button></div>
         {!servers && !error && <Loading/>}
-        <div className="capability-grid">{servers?.map(item => <article className="capability-card" key={item.id}><div className="capability-card-meta"><Plug size={21}/><span className="pref-tag">{item.transport === 'http' ? 'HTTP' : 'stdio'}</span></div><h3>{item.name}</h3><p>{item.description}</p><small>{item.roles.length ? item.roles.map(id => roles.find(role => role.id === id)?.name ?? id).join(' · ') : '所有专家'}</small><Toggle label={`启用 ${item.name}`} checked={item.enabled} disabled={busy || !!testing} onChange={enabled => void toggleMcp(item, enabled)}/><div className="capability-card-actions"><button className="btn small" disabled={busy || !!testing} onClick={() => edit(item)}><Pencil size={14}/>配置</button><button className="btn small" disabled={busy || !!testing} onClick={() => void test(item)}><FlaskConical size={14}/>{testing === item.id ? '连接中…' : '测试连接'}</button><button className="btn small danger" aria-label={`移除 ${item.name}`} disabled={busy || !!testing} onClick={() => void removeMcp(item)}><Trash2 size={14}/></button></div>{results[item.id] && <details className="mcp-tools"><summary>连接成功 · {results[item.id].tools.length} 个工具{results[item.id].truncated && '（仅显示前 100 个）'}</summary>{results[item.id].tools.map((tool, index) => <div key={`${tool.name}-${index}`}><strong>{tool.name}</strong><p>{tool.description}</p></div>)}{!results[item.id].tools.length && <p>服务连接正常，未提供可调用工具。</p>}</details>}</article>)}</div>
+        <div className="capability-grid">{servers?.map(item => <article className="capability-card" key={item.id}><div className="capability-card-meta"><Plug size={21}/><span className="pref-tag">{item.transport === 'http' ? 'HTTP' : 'stdio'}</span><span className="pref-tag">{item.trusted ? '已信任' : '需确认'}</span></div><h3>{item.name}</h3><p>{item.description}</p><small>{item.roles.length ? item.roles.map(id => roles.find(role => role.id === id)?.name ?? id).join(' · ') : '所有专家'}</small><Toggle label={`启用 ${item.name}`} checked={item.enabled} disabled={busy || !!testing} onChange={enabled => void toggleMcp(item, enabled)}/><div className="capability-card-actions"><button className="btn small" disabled={busy || !!testing} onClick={() => edit(item)}><Pencil size={14}/>配置</button><button className="btn small" disabled={busy || !!testing} onClick={() => void test(item)}><FlaskConical size={14}/>{testing === item.id ? '连接中…' : '测试连接'}</button><button className="btn small danger" aria-label={`移除 ${item.name}`} disabled={busy || !!testing} onClick={() => void removeMcp(item)}><Trash2 size={14}/></button></div>{results[item.id] && <details className="mcp-tools"><summary>连接成功 · {results[item.id].tools.length} 个工具{results[item.id].truncated && '（仅显示前 100 个）'}</summary>{results[item.id].tools.map((tool, index) => <div key={`${tool.name}-${index}`}><strong>{tool.name}</strong><p>{tool.description}</p></div>)}{!results[item.id].tools.length && <p>服务连接正常，未提供可调用工具。</p>}</details>}</article>)}</div>
         {servers?.length === 0 && <div className="pref-empty"><Plug size={32}/><strong>连接第一个 MCP 服务</strong><p>填写服务地址，或本地可执行程序与参数。</p><button className="btn" onClick={() => edit()}><Plus size={15}/>添加 MCP</button></div>}
       </>}
     </div>
@@ -128,6 +157,10 @@ export default function ExtensionsPage() {
         {form.transport === 'http' ? <><Field label="MCP 服务地址"><input type="url" value={form.url} placeholder="https://example.com/mcp" onChange={e => change({ url: e.target.value })}/></Field><Field label="请求头（JSON）" hint={'例如 {"Authorization":"Bearer …"}；已保存的值显示为 ***。'}><textarea rows={3} value={editor.form.headersText} onChange={e => textChange('headersText', e.target.value)}/></Field></> : <><Field label="可执行程序" hint="填写程序完整路径或命令名称；保存不会运行，测试连接与任务调用时才会启动。"><input value={form.command} placeholder="例如：C:\tools\mcp-server.exe" onChange={e => change({ command: e.target.value })}/></Field><Field label="启动参数" hint="每行一个参数，含空格的参数也无需加引号。"><textarea rows={3} value={editor.form.argsText} onChange={e => textChange('argsText', e.target.value)}/></Field><Field label="环境变量（JSON）" hint="已保存的值显示为 ***；修改启动目标后需重新填写。"><textarea rows={3} value={editor.form.envText} onChange={e => textChange('envText', e.target.value)}/></Field></>}
         <Field label="允许使用的专家（不选表示全部）"><div className="pref-checks">{roles.map(role => <label key={role.id}><input type="checkbox" checked={form.roles.includes(role.id)} onChange={e => change({ roles: e.target.checked ? [...form.roles, role.id] : form.roles.filter(id => id !== role.id) })}/>{role.name}</label>)}</div></Field>
         <Toggle label="启用 MCP 服务" hint="启用后，所选专家可在新任务中发现和调用该服务的工具。" checked={form.enabled} onChange={enabled => change({ enabled })}/>
+        <Toggle label="信任此服务" hint="未信任时，工具调用需逐次确认或由画布明确授权；服务自行声明只读不能免除确认。" checked={form.trusted} onChange={trusted => {
+          if (trusted && !window.confirm('信任后，该服务的非只读工具可直接执行，可能创建、修改或删除外部数据。确定信任？')) return
+          change({ trusted })
+        }}/>
       </fieldset>
     </Modal>}
   </>

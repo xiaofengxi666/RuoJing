@@ -6,6 +6,7 @@ from pydantic import Field
 from .always_on import ScheduleInput, SchedulePatch
 from .client import CoreClient, segment
 from .quality import Quality
+from .runtime.production_routes import ProductionRoute
 from .submissions import AttachmentIn, CallResolution, PlanDecisionIn, ResumeIn, RunInput
 
 Revision = Annotated[int, Field(ge=1)]
@@ -66,7 +67,10 @@ def create_server(client=None):
                     role: str | None = None, review_plan: bool = True, knowledge_enabled: bool = True,
                     team_id: str | None = None, skill_ids: list[str] | None = None,
                     quality: Quality | None = None, goal_mode: bool = False,
-                    attachments: list[AttachmentIn] | None = None) -> dict:
+                    attachments: list[AttachmentIn] | None = None,
+                    workflow: Literal["auto", "direct", "default", "custom"] = "auto",
+                    workflow_steps: list[Literal["design", "model", "viewer", "audio"]] | None = None,
+                    production_route: ProductionRoute | None = None) -> dict:
         """Start work that may modify project files. Reuse request_id only to retry identical content.
 
         Read get_run, then decide_plan after the user approves. References are existing project files/assets.
@@ -75,7 +79,8 @@ def create_server(client=None):
         """
         task = RunInput(prompt=prompt, mode=mode, role=role, review_plan=review_plan,
                         knowledge_enabled=knowledge_enabled, team_id=team_id, skill_ids=skill_ids,
-                        quality=quality, goal_mode=goal_mode, attachments=attachments or [])
+                        quality=quality, goal_mode=goal_mode, attachments=attachments or [],
+                        workflow=workflow, workflow_steps=workflow_steps or [], production_route=production_route)
         return core.submit(project_id, task.model_dump(), channel="mcp", request_id=request_id)
 
     @server.tool(annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False))
@@ -93,11 +98,15 @@ def create_server(client=None):
         return core.request("POST", f"/api/runs/{segment(run_id)}/plan", decision.model_dump())
 
     @server.tool(annotations=execute)
-    def resume_run(run_id: str, resolutions: list[CallResolution] | None = None) -> dict:
+    def resume_run(run_id: str, resolutions: list[CallResolution] | None = None,
+                   max_run_tokens: Annotated[int, Field(strict=True, ge=1, le=100_000_000)] | None = None) -> dict:
         """Resume interrupted work after inspecting get_run. Unconfirmed writes require the user's
-        explicit retry/skip decision for each session_id and key; omitting decisions never approves them.
+        explicit retry/skip decision for each session_id and key; an ask_user pause needs
+        decision="answer" plus the user's value. Omitting decisions never approves them.
+        A Token budget pause requires max_run_tokens: a new TOTAL allowance explicitly chosen
+        by the user, greater than the current limit. Never infer permission to increase spending.
         """
-        body = ResumeIn(resolutions=resolutions or [])
+        body = ResumeIn(resolutions=resolutions or [], max_run_tokens=max_run_tokens)
         return core.request("POST", f"/api/runs/{segment(run_id)}/resume", body.model_dump())
 
     @server.tool(annotations=read)

@@ -1,4 +1,4 @@
-"""Team library, skill-pack plugins and MCP configuration endpoints."""
+"""Team library, skill-pack plugins, MCP configuration and the Blender real-time channel endpoints."""
 from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
@@ -6,6 +6,7 @@ from .capabilities import MCPInput, TeamInput
 from .library import PluginInput
 from .library_api import library, mutate
 from .mcp_client import MCPError, exchange
+from .modeling.blender_rt import BlenderRT, BlenderRTError, backend_url
 
 router = APIRouter(prefix="/api")
 
@@ -103,3 +104,34 @@ async def toggle_plugin(request: Request, item_id: str, body: PluginToggle):
 async def delete_plugin(request: Request, item_id: str, version: int = Query(ge=1)):
     mutate(lambda: library(request).delete("plugins", item_id, version))
     return {"ok": True}
+
+
+@router.get("/extensions/blender-rt")
+async def blender_rt_state(request: Request):
+    return {**library(request).blender_rt(), "backend_url": backend_url()}
+
+
+@router.patch("/extensions/blender-rt")
+async def toggle_blender_rt(request: Request, body: PluginToggle):
+    item = mutate(lambda: library(request).toggle_blender_rt(body.enabled, body.expected_version))
+    return {**item, "backend_url": backend_url()}
+
+
+@router.post("/extensions/blender-rt/test")
+async def test_blender_rt(request: Request):
+    """允许在启用前检测：只读 /doctor，不会在 Blender 中执行代码。"""
+    try:
+        addon = await BlenderRT().doctor()
+    except BlenderRTError as error:
+        raise HTTPException(400, str(error)) from None
+    return {"summary": addon.get("summary") or "通道健康", "protocol": addon.get("protocol_label") or addon.get("protocol"),
+            "ping_ms": addon.get("ping_ms")}
+
+
+@router.post("/extensions/blender-rt/start")
+async def start_blender_rt(request: Request):
+    """Explicit creator action; launching a GUI does not grant AI execution access."""
+    try:
+        return await request.app.state.services.blender_gui.start()
+    except BlenderRTError as error:
+        raise HTTPException(400, str(error)) from None

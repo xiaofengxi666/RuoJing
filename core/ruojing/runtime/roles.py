@@ -85,8 +85,10 @@ def load_roles(directory: Path = ROLES_DIR) -> dict[str, Role]:
                 raise RoleFileError("缺少角色提示词正文")
         except RoleFileError as error:
             raise RoleFileError(f"角色文件 {path.name}：{error}") from None
+        # Asking the user and inspecting images are cross-role primitives, not craft-specific permissions.
+        tools = list(dict.fromkeys([*meta["tools"], "ask_user", "view_image"]))
         roles[meta["id"]] = Role(id=meta["id"], name=meta["name"], title=meta.get("title", meta["name"]),
-                                 description=meta.get("description", ""), tools=meta["tools"],
+                                 description=meta.get("description", ""), tools=tools,
                                  lane=meta.get("lane", "llm"), color=meta.get("color", "#8b9bb4"),
                                  engines=meta.get("engines", []), prompt=body)
     return roles

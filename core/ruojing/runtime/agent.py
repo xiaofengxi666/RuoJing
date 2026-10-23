@@ -8,18 +8,25 @@ from dataclasses import asdict, dataclass, field, replace
 from typing import Literal
 
 from ..library import catalog_for, knowledge_for, indexed_knowledge_for
-from ..llm import ChatModel, LLMError, ToolCall, cached_tokens
+from ..llm import ChatModel, LLMError, ToolCall, cache_creation_tokens, cached_tokens, supports_reasoning_control
+from ..model_policy import ModelCapabilityError, prepare_request
+from ..pricing import price_snapshot
+from ..quality import PROFILES
 from .roles import Role
 from .tools import ToolContext, ToolOutput, ToolRegistry
-from .context import ContextLimitError, ContextWindow, request_size
+from .budget import RunBudgetPause
+from .context import ContextLimitError, ContextWindow, estimate_tokens, model_output_limit, request_size
+from .production_routes import route_allows_tool
 from .rollout import JournalError, RecoveryRequired, SessionJournal, restore_state, rollout_dir, saved_state
 
 
 TRUNCATED_REPLY = "（上一条回复未完整结束，其中的工具调用没有执行。）"
 # 可纠正的结束方式：先追加一次提示让模型重来，超过次数才判为未完成/失败。
 NUDGES = {
-    "model_length": (2, "上一条回复超出输出长度上限被截断，其中的工具调用均未执行。请把大文件拆成多次较小的写入"
-                        "（先写骨架，再用 edit_file 分段补充），每次回复只做一小步。"),
+    "model_length": (2, "上一条回复超出输出长度上限被截断，其中的工具调用均未执行。"
+                        "请减少本批调用和参数长度，先交付一个完整的小章节或可运行模块，再分段补充。"
+                        "已有内容用小范围 edit_file 修改，不重复重写整份文件；不要留下大量占位符。"
+                        "若 submit_plan 被截断，精简任务数量与说明，但保留必需依赖和验收项。"),
     "model_content_filter": (1, "上一条回复被服务方内容审核拦截，未执行任何工具。请换用中性、专业的表述继续完成当前任务，"
                                 "避免可能被判为敏感的措辞。"),
     "missing_stop_tool": (1, "本任务必须调用 {tools} 提交结构化结果后才算完成，仅回复文字无效。请现在调用该工具提交。"),
@@ -78,15 +85,42 @@ class Agent:
             self.allowed_tools.extend(name for name in ("search_knowledge", "read_knowledge")
                                       if name in registry.names() and name not in self.allowed_tools)
         settings = ctx.state.get("runtime_settings") or ctx.services.settings.section("agent")
-        self.context = ContextWindow(int(settings.get("context_budget", 160_000)))
+        self.model_limits = tuple(ctx.services.settings.get("llm.model_limits", ()) or ())
+        self.context = ContextWindow(int(settings.get("context_budget", 160_000)), model_limits=self.model_limits)
+        self.token_factor = 1.0
         self.max_parallel_tools = int(settings.get("max_parallel_tools", 4))
         self.llm_compaction = bool(settings.get("llm_compaction", True))
         self.max_context_retries = int(settings.get("max_context_retries", 3))
-        self._prewarmed: dict[str, asyncio.Task] = {}
+        self.max_continuations = int(settings.get("max_continuations", 1))
+        self.max_task_output_tokens = int(settings.get("max_task_output_tokens", 262144))
+        self.max_task_seconds = int(settings.get("max_task_seconds", 1800))
+        quality = ctx.state.get("production", {}).get("id")
+        self.continuation_step_cap = int(PROFILES.get(quality, {}).get("step_cap", 100))
+        # call_id → (预热时的调用, 暂存的 state 写入, 任务)
+        self._prewarmed: dict[str, tuple[ToolCall, dict, asyncio.Task]] = {}
         library = getattr(ctx.services, "library", None)
         from ..tools.builtin import available_mcps
         if library and available_mcps(ctx):
             self.allowed_tools.extend(["mcp_list_tools", "mcp_call_tool"])
+        # Blender 实时通道在「扩展」中启用后才下发给角色。
+        if not (library and library.blender_rt()["enabled"]):
+            self.allowed_tools = [name for name in self.allowed_tools if not name.startswith("blender_rt_")]
+        self.allowed_tools = [name for name in self.allowed_tools
+                              if route_allows_tool(ctx.state.get("production_route", "auto"), name)]
+        # 画布节点可以收窄 MCP 授权：空列表表示本任务不授权 MCP，mcp:服务/工具 限定到具体工具。
+        if (task_tools := ctx.state.get("task_tools")) is not None:
+            allow: dict[str, set[str]] = {}
+            for spec in task_tools:
+                if not spec.startswith("mcp:"):
+                    continue
+                server, _, tool = spec[4:].partition("/")
+                if server:
+                    allow.setdefault(server, set())
+                    if tool and tool != "*":
+                        allow[server].add(tool)
+            ctx.state["mcp_allowlist"] = allow
+            if not allow:
+                self.allowed_tools = [name for name in self.allowed_tools if not name.startswith("mcp_")]
 
     async def run(self, task: str) -> AgentResult:
         self.journal = None
@@ -125,33 +159,62 @@ class Agent:
                 for event in self.journal.events:
                     if event["seq"] > last_checkpoint and event["type"] == "tool.completed":
                         restore_state(self.ctx, event["data"]["state"])
+                    elif event["seq"] > last_checkpoint and event["type"] == "model.call":
+                        result.model_calls.append(json.loads(json.dumps(event["data"])))
                 self.ctx.emit("agent.resumed", {"step": self.execution["step"]})
             elif self.journal.events:
                 raise JournalError("执行日志缺少初始检查点，无法推断已执行步骤")
         self.result = result
+        self.ctx.record_model_call = self._record_tool_model_call
+        self._elapsed_base = float(self.execution.get("elapsed_seconds", 0))
+        self._started = time.monotonic()
         if self.journal and (pending := self.journal.pending(self.registry)):
             raise RecoveryRequired("中断时有工具尚未确认执行结果，请核对后选择重试或跳过。", pending)
         try:
             result = await self._run(task, result)
+        except RunBudgetPause:
+            self._checkpoint()
+            raise
         except ContextLimitError as error:
             result.text = str(error)
             result.termination_reason = "context_limit"
         except LLMError as error:
             result.text = str(error)
             # 空响应在模型层已重试过；与循环内的空回复一致，记为未完成以便按能力不足升级模型。
-            result.status = "incomplete" if error.code == "empty_response" else "failed"
+            result.status = "incomplete" if error.code in {"empty_response", "task_token_budget", "task_time_budget"} else "failed"
             result.termination_reason = error.code
         finally:
             await self._cancel_prewarmed()
+            result.diagnostics["elapsed_seconds"] = round(self._elapsed(), 2)
+            if self.ctx.report_usage:
+                self.ctx.report_usage(result.usage, result.model_calls)
+        if self.journal and (pending := self.journal.pending(self.registry)):
+            result.diagnostics["pending_calls"] = pending
+            if result.status == "completed":
+                result.status = "incomplete"
+                result.termination_reason = "uncertain_tool"
+                notice = "有工具执行结果未确认，本次任务不能标记为完成；请先检查实际状态，由后续修复任务处理。"
+                result.text = (result.text + "\n\n" + notice).strip() if result.text else notice
         if self.journal:
             self.journal.append("finished", {"result": asdict(result), "state": saved_state(self.ctx)})
         return result
+
+    def _record_tool_model_call(self, record):
+        # A cached budget response may be replayed after the tool's journal entry
+        # was lost. Its stable request ID prevents charging the same request twice.
+        if any(call.get("request_id") == record["request_id"] for call in self.result.model_calls):
+            return
+        if self.journal:
+            self.journal.append("model.call", record)
+        self.result.model_calls.append(record)
 
     @staticmethod
     def _encode(message: dict) -> str:
         return json.dumps(message, ensure_ascii=False, sort_keys=True)
 
     def _checkpoint(self):
+        if hasattr(self, "_started"):
+            self.execution["elapsed_seconds"] = self._elapsed()
         if self.journal:
             # 只记录与上次检查点不同的消息后缀：追加只写新消息，压缩改写历史时从首个变化处整段替换。
             encoded = [self._encode(message) for message in self.messages]
@@ -202,19 +265,29 @@ class Agent:
     async def _cancel_prewarmed(self):
         if not self._prewarmed:
             return
-        tasks = list(self._prewarmed.values())
+        tasks = [task for _, _, task in self._prewarmed.values()]
         self._prewarmed.clear()
         for t in tasks:
             t.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
 
+    async def _discard_prewarmed(self, call_id: str):
+        if entry := self._prewarmed.pop(call_id, None):
+            entry[2].cancel()
+            with contextlib.suppress(BaseException):
+                await entry[2]
+
     async def _run(self, task: str, result: AgentResult) -> AgentResult:
         messages, state = self.messages, self.execution
         tools = self.registry.specs(self.allowed_tools)
-        while state["step"] <= self.max_steps:
+        while True:
+            if state["step"] > self.max_steps and not self._continue_budget():
+                break
             result.steps = state["step"]
             if state["phase"] == "sample":
                 self._receive_steering()
+                self._check_budget()
+                self._remind_budget()
                 self._checkpoint()
                 reply = await self._sample(messages, tools, result)
                 if self._has_steering():
@@ -272,16 +345,25 @@ class Agent:
                 # The complete model decision lands BEFORE any tool starts.
                 self._checkpoint()
             calls = [ToolCall(**call) for call in state["calls"]]
+            if self.journal:
+                completed = [
+                    record for index in range(len(calls))
+                    if (record := self.journal.tool_record(f"{state['step']}:{index}"))
+                    and record["type"] == "tool.completed" and record["data"].get("state")
+                ]
+                if completed:
+                    # A batch can contain a completed write followed by a paused tool. The
+                    # checkpoint predates the write, so the latest completed state (file
+                    # revisions and task changes) must be restored before replaying outputs.
+                    latest = max(completed, key=lambda record: record.get("seq", 0))
+                    restore_state(self.ctx, latest["data"]["state"])
             while state["next_call"] < len(calls):
                 index = state["next_call"]
                 current_key = f"{state['step']}:{index}"
                 if self._has_steering() and not (self.journal and self.journal.tool_record(current_key)):
                     # Complete the protocol exchange without starting stale decisions.
                     # Durable calls still replay their real results after a restart.
-                    if prewarmed := self._prewarmed.pop(calls[index].id, None):
-                        prewarmed.cancel()
-                        with contextlib.suppress(BaseException):
-                            await prewarmed
+                    await self._discard_prewarmed(calls[index].id)
                     messages.append({"role": "tool", "tool_call_id": calls[index].id,
                                      "content": "未执行：用户已追加要求，请先处理新要求后重新决定是否调用此工具。"})
                     state["next_call"] += 1
@@ -309,6 +391,17 @@ class Agent:
                         state["failures"].append([call.name, args, output.text])
                     else:
                         state["successes"] += 1
+                        self._note_progress(call, args, output)
+                    if output.uncertain:
+                        result.text = output.text
+                        result.status = "incomplete"
+                        result.termination_reason = "uncertain_tool"
+                        return result
+                    if output.error_code == "TASK_TIME_BUDGET":
+                        result.text = output.text
+                        result.status = "incomplete"
+                        result.termination_reason = "task_time_budget"
+                        return result
                     if ok and call.name in self.stop_tools and not self._has_steering():
                         result.text = (state.get("reply_text") or "").strip() or output.text
                         result.status = "completed"
@@ -345,6 +438,79 @@ class Agent:
             result.text = f"已达到步数上限，生成总结失败：{error}"
         return result
 
+    def _elapsed(self) -> float:
+        return self._elapsed_base + time.monotonic() - self._started
+
+    def _tool_deadline(self) -> float:
+        return asyncio.get_running_loop().time() + max(0.0, self.max_task_seconds - self._elapsed())
+
+    def _output_spent(self) -> int:
+        # Missing provider usage is conservatively charged at the request limit.
+        return int(self.result.usage.get("completion_tokens", 0)) + sum(
+            int(item.get("unreported_output_reserve", 0)) for item in self.result.model_calls)
+
+    def _calibrate_tokens(self, messages, tools, reply):
+        """Learn the gap between the local character estimate and provider-reported prompt tokens."""
+        reported = reply.usage.get("prompt_tokens")
+        if type(reported) is not int or reported <= 0:
+            return
+        estimated = estimate_tokens(messages, tools)
+        if estimated < 200:
+            return  # Too little text for a stable ratio.
+        ratio = reported / estimated
+        if not 0.25 <= ratio <= 4.0:
+            return  # Implausible sample (fake transport or a provider counting bug) must not poison the estimate.
+        self.token_factor = round(0.7 * self.token_factor + 0.3 * min(2.0, max(0.5, ratio)), 3)
+        self.context.token_factor = self.token_factor
+
+    def _check_budget(self):
+        if self._elapsed() >= self.max_task_seconds:
+            raise LLMError("达到单任务运行时长预算，已保留成果，任务未完成。", code="task_time_budget")
+        if self._output_spent() >= self.max_task_output_tokens:
+            raise LLMError("达到单任务累计输出 Token 预算，已保留成果，任务未完成。", code="task_token_budget")
+
+    def _remind_budget(self):
+        remaining = self.max_steps - self.execution["step"] + 1
+        if self.base_max_steps < 8 or remaining > 4 or self.execution.get("budget_reminded") == self.max_steps:
+            return
+        text = (f"本阶段还剩 {remaining} 步。优先完成可运行的最小成果并验证；已有文件只做局部修改。"
+                "不要继续大范围读取或重写，不得省略本任务要求的验收或结构化报告。")
+        self.messages.append({"role": "user", "content": text})
+        self.execution["budget_reminded"] = self.max_steps
+        self.ctx.emit("agent.budget", {"message": text, "remaining_steps": remaining})
+
+    def _note_progress(self, call, arguments, output):
+        # Reads and repeated identical writes cannot renew a task's budget.
+        if self.registry.supports_parallel(call.name):
+            return
+        if not output.artifacts and call.name not in {"edit_file", "patch_files", "delete_file", "import_asset"}:
+            return
+        key = hashlib.sha256(f"{call.name}\0{arguments}".encode()).hexdigest()
+        seen = self.execution.setdefault("progress_calls", [])
+        if key not in seen:
+            seen.append(key)
+            self.execution["last_progress_step"] = self.execution["step"]
+
+    def _continue_budget(self) -> bool:
+        state = self.execution
+        used = int(state.get("continuations", 0))
+        # Validation roles must submit their report; extensions cannot waive it.
+        if (self.base_max_steps < 8 or used >= self.max_continuations or self.max_steps >= self.continuation_step_cap
+                or state.get("phase") != "sample" or state.get("failures")
+                or state["step"] - state.get("last_progress_step", -100) > 3
+                or state.get("repeat", {}).get("count", 0) >= 3):
+            return False
+        self._check_budget()
+        extra = min(self.base_max_steps, self.continuation_step_cap - self.max_steps)
+        self.max_steps += extra
+        state["continuations"] = used + 1
+        self.result.diagnostics["continuations"] = used + 1
+        text = f"检测到近期有效产出，自动续跑 {extra} 步（第 {used + 1}/{self.max_continuations} 次）；继续现有成果并完成验证。"
+        self.messages.append({"role": "user", "content": text})
+        self.ctx.emit("agent.recovery", {"message": text, "kind": "continuation", "max_steps": self.max_steps})
+        self._checkpoint()
+        return True
+
     def _nudge(self, reason: str) -> bool:
         """追加一次纠正提示并进入下一步；次数用完或已到最后一步时返回 False。"""
         limit, text = NUDGES[reason]
@@ -352,6 +518,14 @@ class Agent:
         if used.get(reason, 0) >= limit or self.execution["step"] >= self.max_steps:
             return False
         used[reason] = used.get(reason, 0) + 1
+        if reason == "model_length":
+            self.execution["length_recoveries"] = self.execution.get("length_recoveries", 0) + 1
+            cfg = self.ctx.services.settings.section("llm")
+            selected = (self.ctx.state.get("model_override")
+                        or self.ctx.services.model_name(self.role.id, self.model_purpose, tier=self.ctx.state.get("model_tier"))
+                        or cfg["model"])
+            if cfg.get("reasoning_effort", "auto") == "auto" and supports_reasoning_control(cfg["base_url"], selected):
+                text += "自动模式已降低下一次请求的思考强度，优先生成完整工具参数。"
         text = text.format(tools="、".join(sorted(self.stop_tools.intersection(self.allowed_tools))))
         self.messages.append({"role": "user", "content": text})
         self.result.diagnostics["nudges"] = self.result.diagnostics.get("nudges", 0) + 1
@@ -399,6 +573,13 @@ class Agent:
             # gather preserves MODEL order even when completion events arrive in
             # reverse order. Mutations/stop tools remain barriers in the caller.
             return await asyncio.gather(*running)
+        except RunBudgetPause:
+            # Already started tools finish and journal their results before pausing.
+            outcomes = await asyncio.gather(*running, return_exceptions=True)
+            for outcome in outcomes:
+                if isinstance(outcome, JournalError):
+                    raise outcome
+            raise
         except BaseException:
             # A failed/cancelled batch must not leave tool handlers writing after its task ends.
             for future in running:
@@ -418,17 +599,24 @@ class Agent:
 
         def on_tool_call(tc: ToolCall, _index: int):
             nonlocal prewarm_barrier
+            if self.ctx.token_budget is not None:
+                # Speculative model-backed tools must not reserve against an
+                # uncommitted response or hold a lane while its parent is waiting.
+                return
             if prewarm_barrier or not tools or self._has_steering():
                 return
-            if not self._parallel_safe(tc) or tc.name not in self.allowed_tools:
+            if (not self._parallel_safe(tc) or not self.registry.replay_safe(tc.name)
+                    or tc.name not in self.allowed_tools):
                 prewarm_barrier = True
                 return
             if len(self._prewarmed) >= self.max_parallel_tools or tc.id in self._prewarmed:
                 return
-            call_ctx = replace(self.ctx, active_call_id=tc.id, active_tool=tc.name)
-            self._prewarmed[tc.id] = asyncio.create_task(
+            staged: dict = {}
+            call_ctx = replace(self.ctx, active_call_id=tc.id, active_tool=tc.name, staged_state=staged,
+                               deadline=self._tool_deadline())
+            self._prewarmed[tc.id] = (replace(tc), staged, asyncio.create_task(
                 self.registry.call(call_ctx, tc.name, tc.arguments, self.allowed_tools)
-            )
+            ))
 
         self._drop_stale_reasoning(messages)
         await self._compact(messages, tools, result)
@@ -468,62 +656,170 @@ class Agent:
         return reply
 
     async def _chat(self, messages, tools, result, purpose, **kwargs):
+        self._check_budget()
         tier = self.ctx.state.get("model_tier")
-        selected = self.ctx.services.model_name(self.role.id, purpose, tier=tier)
+        selected = self.ctx.state.get("model_override") or self.ctx.services.model_name(self.role.id, purpose, tier=tier)
+        cfg = self.ctx.services.settings.section("llm")
+        remaining = self.max_task_output_tokens - self._output_spent()
+        limit = min(int(kwargs.get("max_tokens") or cfg.get("max_tokens", 8192)), remaining)
+        limit = min(limit, model_output_limit(selected or cfg["model"], limit, self.model_limits))
+        try:
+            limit, effort = prepare_request(cfg, messages, tools, model=selected, max_tokens=limit)
+        except ModelCapabilityError as error:
+            raise LLMError(str(error), code="model_capability") from None
+        kwargs["max_tokens"] = limit
+        if supports_reasoning_control(cfg["base_url"], selected or cfg["model"]):
+            if effort == "auto":
+                recoveries = self.execution.get("length_recoveries", 0)
+                effort = "high" if self.role.id in {"producer", "qa", "playtester"} or tier == "complex" else "low"
+                if purpose == "summary" or recoveries >= 2 or (recoveries and effort == "low"):
+                    effort = "off"
+                elif recoveries:
+                    effort = "low"
+            kwargs["reasoning_effort"] = effort
         record = dict(model=selected or self.ctx.services.settings.get("llm.model"), purpose=purpose,
                       role=self.role.id, tier=tier, status="interrupted", prompt_tokens=None,
-                      completion_tokens=None, retries=0)
+                      completion_tokens=None, retries=0, pricing=price_snapshot(cfg, selected or cfg["model"]))
         started = time.monotonic()
+        paused = False
+        output_reserve = 0 if self.ctx.token_budget is not None else limit
+
+        def admitted(output):
+            nonlocal output_reserve
+            output_reserve = output
+
         try:
-            reply = await self.model.chat(messages, tools, model=selected, **kwargs)
-            record.update(status="completed", retries=reply.retries)
+            async with asyncio.timeout(max(0.001, self.max_task_seconds - self._elapsed())):
+                if self.ctx.token_budget is None:
+                    reply = await self.model.chat(messages, tools, model=selected, **kwargs)
+                else:
+                    reply = await self.ctx.token_budget.chat(self.model, messages, tools,
+                        identity=[self.ctx.session_id, "agent",
+                                  sum(call.get("source") != "tool" for call in result.model_calls), purpose],
+                        factor=self.token_factor, on_admitted=admitted,
+                        accounting=lambda: price_snapshot(self.ctx.services.settings.section("llm"), record["model"]),
+                        on_accounting=record.update, model=selected or cfg["model"], **kwargs)
+            self._calibrate_tokens(messages, tools, reply)
+            record.update(status="completed", retries=reply.retries, finish_reason=reply.finish_reason,
+                          reasoning_chars=len(reply.reasoning))
+            if "reasoning_effort" in kwargs:
+                record["reasoning_effort"] = kwargs["reasoning_effort"]
             for key in ("prompt_tokens", "completion_tokens"):
                 value = reply.usage.get(key)
                 if type(value) is int and value >= 0:
                     record[key] = value
+            if record["completion_tokens"] is None:
+                record["unreported_output_reserve"] = output_reserve
             if (cached := cached_tokens(reply.usage)) is not None:
                 record["cached_tokens"] = cached
+            if (created := cache_creation_tokens(reply.usage)) is not None:
+                record["cache_creation_tokens"] = created
             return reply
+        except RunBudgetPause:
+            paused = True
+            raise
+        except TimeoutError:
+            record.update(status="failed", error_code="task_time_budget", unreported_output_reserve=output_reserve)
+            raise LLMError("达到单任务运行时长预算，已停止模型请求并保留成果。", code="task_time_budget") from None
         except LLMError as error:
             record.update(status="failed", error_code=error.code)
             raise
         finally:
-            record["elapsed_ms"] = round((time.monotonic() - started) * 1000)
-            result.model_calls.append(record)
-            self.ctx.emit("agent.model_call", record)
+            if not paused:
+                record["elapsed_ms"] = round((time.monotonic() - started) * 1000)
+                result.model_calls.append(record)
+                self.ctx.emit("agent.model_call", record)
 
     async def _call(self, call, key):
         recorded = self.journal.tool_record(key) if self.journal else None
-        if recorded and recorded["type"] == "tool.completed":
+        if recorded and recorded["type"] == "tool.completed" and not recorded["data"].get("uncertain"):
             data = recorded["data"]
-            output = ToolOutput(data["text"], data["artifacts"], data.get("usage", {}))
+            output = ToolOutput(data["text"], data["artifacts"], data.get("usage", {}),
+                                data.get("timed_out", False), data.get("error_code"))
             self.ctx.emit("tool.completed", {"call_id": call.id, "tool": call.name, "ok": data["ok"],
-                                            "output": output.text[:4000], "artifacts": output.artifacts, "replayed": True})
+                                            "output": output.text[:4000], "artifacts": output.artifacts, "replayed": True,
+                                            "timed_out": output.timed_out, "error_code": output.error_code})
             return data["ok"], output
-        if recorded and recorded["type"] == "tool.started" and not self.registry.replay_safe(call.name):
-            raise RecoveryRequired("工具执行状态尚未核对。", self.journal.pending(self.registry))
+        if recorded and recorded["type"] == "tool.resolved" and recorded["data"]["decision"] == "answer":
+            output = ToolOutput(str(recorded["data"].get("value") or ""))
+            if self.journal:
+                self.journal.append("tool.completed", {"key": key, "ok": True, "text": output.text,
+                                                       "artifacts": [], "usage": {}, "timed_out": False,
+                                                       "state": saved_state(self.ctx)})
+            self.ctx.emit("tool.completed", {"call_id": call.id, "tool": call.name, "ok": True,
+                                             "output": output.text[:4000], "artifacts": [], "replayed": True})
+            return True, output
+        if (recorded and self.journal.unresolved(recorded)
+                and (recorded["type"] != "tool.started" or not self.registry.replay_safe(call.name))):
+            raise RecoveryRequired("工具执行状态尚未核对。",
+                                   self.journal.pending(self.registry) if self.journal else [])
         skip = recorded and recorded["type"] == "tool.resolved" and recorded["data"]["decision"] == "skip"
+        approval_target = (recorded["data"].get("approval_target")
+                           if recorded and recorded["type"] == "tool.resolved" else None)
+        if not skip and call.id not in self._prewarmed and self._elapsed() >= self.max_task_seconds:
+            raise LLMError("达到单任务运行时长预算，该工具未执行，已保留成果。", code="task_time_budget")
         if self.journal and not skip:
-            self.journal.append("tool.started", {"key": key, "call": asdict(call)})
+            self.journal.append("tool.started", {"key": key, "call": asdict(call), "approval_target": approval_target})
         self.ctx.emit("tool.started", {"call_id": call.id, "tool": call.name, "arguments": call.arguments[:2000]})
+        prewarmed = self._prewarmed.get(call.id)
+        if prewarmed and (skip or (prewarmed[0].name, prewarmed[0].arguments) != (call.name, call.arguments)):
+            # 最终参数与预热时不一致（或用户选择跳过）：丢弃预热结果及其暂存状态，按最终参数执行。
+            await self._discard_prewarmed(call.id)
+            prewarmed = None
         if skip:
-            if prewarmed := self._prewarmed.pop(call.id, None):
-                prewarmed.cancel()
-                with contextlib.suppress(BaseException):
-                    await prewarmed
-            ok, output = False, ToolOutput("错误：用户选择不重放中断调用，执行结果未确认。先检查实际状态，不得假定成功或原样重复操作。")
-        elif prewarmed := self._prewarmed.pop(call.id, None):
-            ok, output = await prewarmed
+            if call.name == "ask_user":
+                ok, output = True, ToolOutput("用户选择跳过该问题。请基于现有信息继续，不要重复询问同一问题。")
+            elif recorded["data"].get("reason") == "approval":
+                ok, output = False, ToolOutput("用户拒绝了本次调用，工具未执行。请在已有授权范围内继续，不要重复申请同一操作。")
+            else:
+                ok, output = False, ToolOutput("错误：用户选择不重放中断调用，执行结果未确认。先检查实际状态，不得假定成功或原样重复操作。")
+        elif prewarmed:
+            del self._prewarmed[call.id]
+            ok, output = await prewarmed[2]
+            for state_key, value in prewarmed[1].items():
+                if isinstance(value, dict):
+                    self.ctx.state.setdefault(state_key, {}).update(value)
+                else:
+                    self.ctx.state[state_key] = value
             result_diag = self.result.diagnostics
             result_diag["prewarmed_tools"] = result_diag.get("prewarmed_tools", 0) + 1
         else:
-            call_ctx = replace(self.ctx, active_call_id=call.id, active_tool=call.name)
-            ok, output = await self.registry.call(call_ctx, call.name, call.arguments, self.allowed_tools)
+            call_ctx = replace(self.ctx, active_call_id=call.id, active_tool=call.name,
+                               deadline=self._tool_deadline(), approval_target=approval_target, active_call_key=key)
+            try:
+                ok, output = await self.registry.call(call_ctx, call.name, call.arguments, self.allowed_tools)
+            except RunBudgetPause as error:
+                if self.journal and (self.registry.replay_safe(call.name)
+                                     or getattr(error, "deferred_tool", None) == call.name):
+                    self.journal.append("tool.deferred", {"key": key, "call": asdict(call),
+                                                          "reason": "run_token_budget"})
+                raise
+            except RecoveryRequired as error:
+                if self.journal and error.approval_target:
+                    self.journal.append("tool.approval_required", {"key": key, "call": asdict(call),
+                                                                   "approval_target": error.approval_target})
+                if self.journal and not error.pending:
+                    error.pending = self.journal.pending(self.registry)
+                raise
+        uncertain = output.uncertain
+        if output.timed_out:
+            diagnostics = self.result.diagnostics
+            diagnostics["tool_timeouts"] = diagnostics.get("tool_timeouts", 0) + 1
         if self.journal:
-            self.journal.append("tool.completed", {"key": key, "ok": ok, "text": output.text,
-                                                   "artifacts": output.artifacts, "usage": output.usage, "state": saved_state(self.ctx)})
+            self.journal.append("tool.completed", {"key": key, "call": asdict(call), "ok": ok, "text": output.text,
+                                                   "artifacts": output.artifacts, "usage": output.usage,
+                                                   "timed_out": output.timed_out, "error_code": output.error_code,
+                                                   "uncertain": uncertain, "approval_target": approval_target,
+                                                   "state": saved_state(self.ctx)})
         self.ctx.emit("tool.completed", {"call_id": call.id, "tool": call.name, "ok": ok, "output": output.text[:4000],
-                                         "artifacts": output.artifacts})
+                                         "artifacts": output.artifacts, "timed_out": output.timed_out,
+                                         "uncertain": uncertain, "error_code": output.error_code})
+        if uncertain and self.journal:
+            # The timeout outcome is durable, but its external effects still need a decision.
+            # Pause before another tool/model call; never finalize this session as unresumable.
+            self._checkpoint()
+            raise RecoveryRequired("工具已超时，执行结果未确认；请核对实际状态后选择重试或跳过。",
+                                   self.journal.pending(self.registry))
         return ok, output
 
     async def _compact(self, messages, tools, result, *, force=False, shrink_step: int = 0):
@@ -545,7 +841,10 @@ class Agent:
             return reply
 
         tier = self.ctx.state.get("model_tier")
-        selected = self.ctx.services.model_name(self.role.id, self.model_purpose, tier=tier)
+        # 与 _chat 一致：未单独配置角色模型时实际请求的是默认模型，Token 预算也按它估算。
+        selected = (self.ctx.state.get("model_override")
+                    or self.ctx.services.model_name(self.role.id, self.model_purpose, tier=tier)
+                    or self.ctx.services.settings.get("llm.model"))
         try:
             data = await self.context.compact(messages, tools, self.ctx, result.artifacts, force=force,
                                               summarize=summarize if self.llm_compaction else None,

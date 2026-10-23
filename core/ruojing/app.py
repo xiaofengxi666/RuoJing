@@ -29,6 +29,8 @@ from .examples_api import router as examples_router
 from .community_api import router as community_router
 from .canvas_api import router as canvas_router
 from .workspace_api import router as workspace_router
+from .replay_api import router as replay_router
+from .task_changes_api import router as task_changes_router
 from .submissions import PlanDecisionIn, ResumeIn, Submission as RunIn
 from .always_on import AlwaysOn
 from .providers import image as image_providers
@@ -61,9 +63,12 @@ async def lifespan(app: FastAPI):
         if close := getattr(services.model, "aclose", None):
             await close()
         await asyncio.to_thread(services.preview.close)
+        await asyncio.to_thread(services.blender_gui.backend.close)
 
 
 app = FastAPI(title="若境 Core", version=__version__, lifespan=lifespan)
+app.include_router(replay_router)
+app.include_router(task_changes_router)
 app.include_router(library_router)
 app.include_router(capability_router)
 app.include_router(model_router)
@@ -539,8 +544,8 @@ async def start_run(request: Request, pid: str, body: RunIn):
 async def list_runs(request: Request, pid: str):
     _project(request, pid)
     live = {rid: run for rid, run in request.app.state.team.runs.items() if run["project_id"] == pid}
-    runs = [live.get(run["id"], run) for run in services(request).storage.list_runs(pid)]
-    return [{k: v for k, v in run.items() if k != "events"} for run in runs]
+    runs = [live.get(run["id"], run) for run in services(request).storage.list_runs(pid, include_events=False)]
+    return [{k: v for k, v in run.items() if k not in {"events", "canvas_plan"}} for run in runs]
 
 
 @app.get("/api/runs/{rid}")
@@ -551,6 +556,7 @@ async def get_run(request: Request, rid: str):
         raise HTTPException(404, "运行不存在") from None
     if rid in request.app.state.team.runs:
         run["events"] = services(request).bus.history(rid)
+    run.pop("canvas_plan", None)
     run["plan_proposal"] = request.app.state.team.proposal_view(run)
     return run
 
@@ -629,7 +635,8 @@ async def decide_plan(request: Request, rid: str, body: PlanDecisionIn):
 async def resume_run(request: Request, rid: str, body: ResumeIn):
     from .runtime.rollout import RecoveryRequired
     try:
-        return request.app.state.team.resume(rid, [item.model_dump() for item in body.resolutions])
+        return request.app.state.team.resume(rid, [item.model_dump() for item in body.resolutions],
+                                             max_run_tokens=body.max_run_tokens)
     except KeyError:
         raise HTTPException(404, "运行不存在") from None
     except RecoveryRequired as error:

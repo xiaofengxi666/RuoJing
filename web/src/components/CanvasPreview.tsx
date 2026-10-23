@@ -44,7 +44,8 @@ export type GameWatch = {
 }
 
 /** 订阅项目事件：跟踪进行中的运行与游戏文件变化，供预览台决定何时刷新。切换侧栏页签时不丢状态。 */
-export function useGameWatch(pid: string, onRunEnd: (runId: string, status: RunStatus) => void): GameWatch {
+export function useGameWatch(pid: string, onRunEnd: (runId: string, status: RunStatus) => void,
+                             onTask?: (runId: string, task: { status: string; canvas_node_ids?: string[] }) => void): GameWatch {
   const { subscribe } = useProjectEvents(pid)
   const runs = useRef(new Set<string>())
   const [running, setRunning] = useState(0)
@@ -69,6 +70,7 @@ export function useGameWatch(pid: string, onRunEnd: (runId: string, status: RunS
       setRunning(runs.current.size)
       if (ended) onRunEnd(ev.run_id, ev.data.status)
     }
+    if (ev.type === 'task.status' && ev.run_id) onTask?.(ev.run_id, ev.data as { status: string; canvas_node_ids?: string[] })
     const effect = previewEffect(ev, runs.current.size > 0)
     if (effect === 'stale') setChange(c => c.pending ? c : { ...c, pending: true })
     else if (effect === 'reload') {

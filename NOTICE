@@ -53,6 +53,49 @@ This product is licensed under the Apache License, Version 2.0 (see LICENSE).
    | their respective owners and are used for identification and descriptive purposes
    | only. Their use does not imply any affiliation with or endorsement by those owners.
 
+3. opencode — MIT
+   Copyright (c) 2025 opencode
+   https://github.com/anomalyco/opencode
+
+   core/ruojing/tools/builtin.py 中的 _dominant_ending、_align_lines、_with_region_endings 移植自
+   opencode packages/core/src/tool/plugin/edit.ts 的 lineEnding、alignLines、withRegionEndings
+   （按 LCS 对齐替换前后的行，让未改动的行保留原来的 CRLF/LF 行尾），代码处注明了出处。
+   core/ruojing/llm.py 的显式缓存断点只参考了 packages/ai/src/cache-policy.ts 的思路，未复制代码。
+
+   上游许可证原文：
+
+   | MIT License
+   |
+   | Copyright (c) 2025 opencode
+   |
+   | Permission is hereby granted, free of charge, to any person obtaining a copy
+   | of this software and associated documentation files (the "Software"), to deal
+   | in the Software without restriction, including without limitation the rights
+   | to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+   | copies of the Software, and to permit persons to whom the Software is
+   | furnished to do so, subject to the following conditions:
+   |
+   | The above copyright notice and this permission notice shall be included in all
+   | copies or substantial portions of the Software.
+   |
+   | THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+   | IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+   | FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+   | AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+   | LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+   | OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+   | SOFTWARE.
+
+4. dsh-blender-plugin — BSD-3-Clause; Blender addon derivative — MIT
+   https://github.com/sixtysevenlf/dsh-blender-plugin
+
+   The project includes the upstream dsh-blender-plugin runtime and the
+   `DSH Blender Bridge` addon under `integrations/dsh-blender-plugin/`.
+   The runtime keeps its BSD-3-Clause license in that directory. The addon is
+   derived from ahujasid/blender-mcp and retains Siddharth Ahuja's MIT
+   copyright notice; the complete MIT text is in
+   `integrations/dsh-blender-plugin/THIRD_PARTY_NOTICES.md`.
+
 ===============================================================================
 设计参考（未包含其代码）/ Design references (no code included)
 ===============================================================================

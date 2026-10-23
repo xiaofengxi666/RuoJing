@@ -106,6 +106,9 @@ type Props = {
   outputLinked: boolean
   connecting: boolean
   proposed: boolean
+  /** 画布工作流中该节点的运行状态；普通运行不传。 */
+  runState?: string
+  retry?: () => void
   set: (data: Partial<CanvasNodeData[CanvasNodeType]>, key?: string) => void
   rename: (name: string) => void
   remove: () => void
@@ -134,11 +137,17 @@ export function NodeFields({ node, set }: { node: CanvasNode; set: (data: Partia
   }
 }
 
-export function NodeCard({ node, selected, dirty, inputLinked, outputLinked, connecting, proposed, set, rename, remove, toggle, measure }: Props) {
+const RUN_LABELS: Record<string, string> = {
+  queued: '排队中', running: '运行中', completed: '已完成', failed: '失败', incomplete: '未完成', cancelled: '已取消', skipped: '已跳过',
+}
+
+export function NodeCard({ node, selected, dirty, inputLinked, outputLinked, connecting, proposed, runState, retry, set, rename, remove, toggle, measure }: Props) {
   const spec = NODE_SPECS[node.type]
   const Icon = NODE_ICONS[node.type]
   const [editing, setEditing] = useState(false)
   const status = node.type === 'note' ? null : !node.synced ? { cls: 'new', text: '新增' } : dirty ? { cls: 'dirty', text: `${dirty} 处待同步` } : null
+  const run = runState ? { cls: `run-${runState}`, text: RUN_LABELS[runState] ?? runState } : null
+  const badge = runState === 'completed' && status ? status : run ?? status
   const body = node.collapsed
     ? <p className="cv-collapsed">{hasItems(node) ? `${node.data.items.length} 个数值` : '已折叠'}</p>
     : <NodeFields node={node} set={set} />
@@ -155,8 +164,11 @@ export function NodeCard({ node, selected, dirty, inputLinked, outputLinked, con
               onBlur={e => { rename(e.target.value.trim() || node.name); setEditing(false) }}
               onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') setEditing(false) }} />
           : <strong title="双击重命名">{node.name}</strong>}
-        {status && <small className={`cv-status ${status.cls}`}>{status.text}</small>}
-        {!status && node.type !== 'note' && <small className="cv-type">{spec.label}</small>}
+        {badge && <small className={`cv-status ${badge.cls}`}>{badge.text}</small>}
+        {!badge && node.type !== 'note' && <small className="cv-type">{spec.label}</small>}
+        {retry && (runState === 'failed' || runState === 'incomplete') && (
+          <button type="button" className="cv-node-retry" title="只重跑这个节点" onPointerDown={event => event.stopPropagation()} onClick={retry}>重跑</button>
+        )}
         <button type="button" className="cv-node-close" aria-label={`删除${node.name}`} onPointerDown={e => e.stopPropagation()} onClick={remove}><X size={13} /></button>
       </div>
       {hasPorts(node.type) && (

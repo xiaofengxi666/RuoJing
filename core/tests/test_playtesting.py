@@ -74,6 +74,78 @@ def test_playtest_origin_cannot_read_creator_files_or_accept_writes(tmp_path):
         assert (root / "index.html").read_text() == "<h1>game</h1>"
 
 
+@pytest.mark.parametrize("stderr", [b"", b"GPU subprocess permission denied"])
+def test_browser_start_failure_reports_exit_code_and_bounded_log(tmp_path, monkeypatch, stderr):
+    from types import SimpleNamespace
+
+    async def failed_browser(*args, **kwargs):
+        assert "--enable-logging=stderr" in args and "--no-sandbox" not in args
+        kwargs["stderr"].write(b"x" * 4000 + stderr if stderr else b"")
+        kwargs["stderr"].flush()
+        return SimpleNamespace(returncode=23)
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", failed_browser)
+    root = tmp_path / "game"
+    root.mkdir()
+    result = asyncio.run(run_scenario("fixture-browser.exe", root, tmp_path / "evidence", scenario("desktop")))
+    assert not result["ok"] and not result["screenshots"]
+    message = result["errors"][0]
+    assert "23" in message and "fixture-browser.exe" in message and len(message) < 3400
+    assert ("GPU subprocess permission denied" in message) if stderr else ("未输出诊断日志" in message)
+
+
+def test_launcher_exit_is_not_a_browser_start_failure(tmp_path):
+    from types import SimpleNamespace
+    from ruojing import playtesting
+
+    log = tmp_path / "browser.log"
+    log.write_bytes(b"")
+    profile = tmp_path / "profile"
+    profile.mkdir()
+
+    async def test():
+        # 启动器先以 0 退出，被移交的浏览器随后才发布调试端口：仍应连上浏览器。
+        waiting = asyncio.create_task(playtesting._debug_port(profile, SimpleNamespace(returncode=0), "fixture.exe", log))
+        await asyncio.sleep(0.3)
+        (profile / "DevToolsActivePort").write_text("9222\n/devtools/browser/fixture", encoding="utf-8")
+        assert await asyncio.wait_for(waiting, 5) == ["9222", "/devtools/browser/fixture"]
+
+    asyncio.run(test())
+
+
+def test_launcher_exit_without_port_still_reports_a_bounded_failure(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from ruojing import playtesting
+
+    monkeypatch.setattr(playtesting, "BROWSER_EXIT_GRACE", 0.3)
+    log = tmp_path / "browser.log"
+    log.write_bytes(b"")
+    profile = tmp_path / "profile"
+    profile.mkdir()
+
+    async def test():
+        with pytest.raises(ValueError, match="退出码 0"):
+            await playtesting._debug_port(profile, SimpleNamespace(returncode=0), "fixture.exe", log)
+
+    asyncio.run(test())
+
+
+def test_nonzero_launcher_exit_fails_without_waiting(tmp_path):
+    from types import SimpleNamespace
+    from ruojing import playtesting
+
+    log = tmp_path / "browser.log"
+    log.write_bytes(b"")
+    profile = tmp_path / "profile"
+    profile.mkdir()
+
+    async def test():
+        with pytest.raises(ValueError, match="退出码 7"):
+            await playtesting._debug_port(profile, SimpleNamespace(returncode=7), "fixture.exe", log)
+
+    asyncio.run(test())
+
+
 def test_real_browser_waits_for_temporarily_locked_debugger_file(tmp_path, monkeypatch):
     browser = WebEngine(Settings(tmp_path / "settings.json")).browser()
     if not browser:

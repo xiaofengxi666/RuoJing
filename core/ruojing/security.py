@@ -102,8 +102,13 @@ class CreatorBoundary:
         except ValueError:
             host_denied = True
         denied = host_denied or bool(request_origin) and origin(request_origin) not in allowed
-        # Forms, images and navigations may omit Origin. Check their source as well.
-        if not request_origin and headers.get(b"sec-fetch-site") in {b"cross-site", b"same-site"}:
+        # The public entry page can be opened from another site; this grants no API access.
+        entry_navigation = (scope["type"] == "http" and scope["method"] in {"GET", "HEAD"}
+            and scope["path"] in {"/", "/index.html"}
+            and headers.get(b"sec-fetch-mode") == b"navigate"
+            and headers.get(b"sec-fetch-dest") == b"document")
+        # Forms, images, frames and protected navigations may omit Origin. Check their source too.
+        if not request_origin and not entry_navigation and headers.get(b"sec-fetch-site") in {b"cross-site", b"same-site"}:
             denied = denied or origin(headers.get(b"referer", b"").decode("latin1")) not in allowed
         access = getattr(scope["app"].state, "access", None)
         if access is None:

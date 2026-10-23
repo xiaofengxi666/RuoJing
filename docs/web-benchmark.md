@@ -37,6 +37,31 @@ python -B scripts/benchmark_web.py --mode live --knowledge compare --case add-sh
 
 执行器不读取或改写用户保存的服务密钥。新建隔离的 Services、工程、团队运行和证据目录；调用生产 Team、工程师、体验官、视觉模型及 QA 流程。选定的模型须支持工具调用和图像输入，视觉请求也经过同一个请求账本。
 
+### Cassette 录制与回放
+
+可以把一次 live 运行的模型响应录成 JSONL，之后在没有 API Key 的情况下回放。录制：
+
+```powershell
+python -B scripts/benchmark_web.py --mode live --case add-pause \
+  --record-cassette ../.validation/cassettes/add-pause.jsonl --output ../.validation/record-add-pause
+```
+
+回放：
+
+```powershell
+python -B scripts/benchmark_web.py --mode live --case add-pause \
+  --replay-cassette ../.validation/cassettes/add-pause.jsonl --output ../.validation/replay-add-pause
+```
+
+- 录制文件包含元数据和成功响应；请求只保存哈希，不保存完整提示词或 API Key。视觉模型的响应也会被录制。
+- 新录制使用 v2 格式，按规范化后的“消息、工具定义、模型名、输出上限、采样参数”哈希匹配；v1 文件继续使用原始哈希。协议 JSON 的键序和空白、调用 ID、工具结果中的运行/资产/试玩标识及顶层元数据时间不影响匹配；benchmark 显式绑定输出目录、项目和运行 ID。响应引用映射到本次运行后才交给 Agent 和流式回调，不会拿旧证据 ID 执行工具。并发的不同请求可换序，相同请求按发起顺序取响应，不按返回先后排序。
+- 规范化不会忽略文件内容哈希 `revision`、源码、工具定义、业务状态或采样参数。任一项变化仍报告 cassette mismatch；未知目录、未声明的临时数据及真实浏览器随机状态不会被自动抹平。确定性测试需固定工具适配器、时钟和任务调度；仅有模型 cassette 不能保证真实浏览器逐帧重现。
+- 工具副作用不会录制，回放时仍会真实执行工具、浏览器和工程操作；回放结果适合做流程回归，不计入真实模型成功率和费用汇总。
+- 录制不会覆盖已有文件。一个 cassette 只对应一个 `--case`、`--repeat 1` 和单一 `--knowledge off|on`；回放应复用录制时的 case、执行方式、知识设置、角色模型与任务模型参数，否则请求哈希可能不同。回放不读取 `RJ_TEST_*`。
+- JSONL 可读，删除或手工修改前请保留备份；不要把含敏感生成内容的 cassette 提交到公共仓库。
+
+运行时另有可读的协议快照：`core/tests/snapshots/` 保存网页工程师完整 system prompt、关键工具 schema、写入/回读事件及模型消息。`python -m pytest tests/test_runtime_snapshots.py tests/test_cassette.py -q` 离线验证这些契约和真实 Agent 往返。快照测试固定事件时钟并只归零真实耗时；默认不更新文件。确定修改契约后可临时设置 `RUOJING_UPDATE_SNAPSHOTS=1` 重新生成，检查快照 diff 后移除环境变量。
+
 默认每题最多 90 次模型请求、生成阶段 900 秒，三题共最多 270 次。禁用传输自动重试，失败和中断请求也计入上限。`--case add-pause` 可单独运行一题；`--repeat 3` 对每题重复三次，每次都使用独立工程。修改类任务先验证基准输入，输入或浏览器异常时不调用模型。
 
 `--input-price`、`--output-price` 分别是每百万输入/输出 token 的单价，`--currency` 默认为 CNY。请按实际服务价格填写；未填写、服务未返回完整 token 用量、请求中断时，费用记为未知。估算不等于账单，不包含缓存折扣或其他服务费用。

@@ -22,7 +22,7 @@ def test_old_settings_and_partial_route_updates(tmp_path):
     settings.update({"llm": {"role_models": {"producer": " big-model ", "qa": "small-model"}}})
     settings.update({"llm": {"role_models": {"producer": ""}}})
     restored = Settings(path)
-    assert restored.get("llm.role_models") == dict(producer="", engineer="", qa="small-model", summary="")
+    assert restored.get("llm.role_models") == dict(producer="", engineer="", qa="small-model", summary="", canvas="")
     assert restored.masked()["llm"]["api_key"] == "***"
     for invalid in ({"unknown": "x"}, {"qa": None}, {"qa": 123}, {"qa": "x" * 201}, {"qa": "bad\nname"}):
         before = path.read_bytes()

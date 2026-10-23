@@ -7,7 +7,8 @@ from pydantic import BaseModel
 from conftest import reply
 from ruojing.llm import LLMError
 from ruojing.runtime.context import (
-    ContextLimitError, ContextWindow, SUMMARY_FIELDS, estimate_tokens, model_context_window, parse_summary_output, request_size
+    ContextLimitError, ContextWindow, SUMMARY_FIELDS, estimate_tokens, model_context_window, model_output_limit,
+    parse_summary_output, request_size
 )
 from ruojing.runtime.tools import MAX_OUTPUT, ToolContext, ToolOutput, ToolRegistry, registry
 
@@ -16,6 +17,21 @@ def context(services):
     svc = services(lambda messages, tools: reply("ok"))
     project = svc.storage.create_project("context", "web", "2d")
     return ToolContext(svc, project["id"], run_id="run_context", task_id="t1")
+
+
+def test_user_model_limits_override_builtin_windows_and_output_caps():
+    overrides = [{"pattern": "qwen", "context_window": 32_000, "max_output": 2_048, "vision": True}]
+    assert model_context_window("qwen-plus", overrides=overrides) == 32_000
+    assert model_context_window("deepseek-chat", overrides=overrides) == 64_000
+    assert model_output_limit("qwen-plus", 8_192, overrides) == 2_048
+    assert model_output_limit("unknown-model", 8_192, overrides) == 8_192
+
+
+def test_token_estimate_accepts_a_calibration_factor():
+    messages = [{"role": "user", "content": "abcd" * 100}]
+    base = estimate_tokens(messages)
+    assert estimate_tokens(messages, factor=1.0) == base
+    assert estimate_tokens(messages, factor=1.5) == round(base * 1.5)
 
 
 def exchange(index, size):

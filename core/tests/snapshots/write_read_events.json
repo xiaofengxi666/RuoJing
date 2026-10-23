@@ -1,0 +1,188 @@
+[
+  {
+    "agent": "web_engineer",
+    "data": {
+      "completion_tokens": 5,
+      "elapsed_ms": 0,
+      "finish_reason": null,
+      "model": "qwen-plus",
+      "pricing": null,
+      "prompt_tokens": 10,
+      "purpose": "task",
+      "reasoning_chars": 0,
+      "retries": 0,
+      "role": "web_engineer",
+      "status": "completed",
+      "tier": null
+    },
+    "project_id": "prj_snapshot",
+    "run_id": "run_snapshot",
+    "seq": 2,
+    "task_id": "t1",
+    "ts": "2026-10-23T00:00:00.000+00:00",
+    "type": "agent.model_call"
+  },
+  {
+    "agent": "web_engineer",
+    "data": {
+      "text": "写入文件"
+    },
+    "project_id": "prj_snapshot",
+    "run_id": "run_snapshot",
+    "seq": 3,
+    "task_id": "t1",
+    "ts": "2026-10-23T00:00:00.000+00:00",
+    "type": "agent.message"
+  },
+  {
+    "agent": "web_engineer",
+    "data": {
+      "arguments": "{\"path\": \"note.txt\", \"content\": \"可回放的内容\"}",
+      "call_id": "call_write_file_71",
+      "tool": "write_file"
+    },
+    "project_id": "prj_snapshot",
+    "run_id": "run_snapshot",
+    "seq": 4,
+    "task_id": "t1",
+    "ts": "2026-10-23T00:00:00.000+00:00",
+    "type": "tool.started"
+  },
+  {
+    "agent": "web_engineer",
+    "data": {
+      "path": "note.txt",
+      "size": 6
+    },
+    "project_id": "prj_snapshot",
+    "run_id": "run_snapshot",
+    "seq": 5,
+    "task_id": "t1",
+    "ts": "2026-10-23T00:00:00.000+00:00",
+    "type": "file.changed"
+  },
+  {
+    "agent": "web_engineer",
+    "data": {
+      "artifacts": [
+        "note.txt"
+      ],
+      "call_id": "call_write_file_71",
+      "error_code": null,
+      "ok": true,
+      "output": "已写入 note.txt（6 字符）",
+      "timed_out": false,
+      "tool": "write_file",
+      "uncertain": false
+    },
+    "project_id": "prj_snapshot",
+    "run_id": "run_snapshot",
+    "seq": 6,
+    "task_id": "t1",
+    "ts": "2026-10-23T00:00:00.000+00:00",
+    "type": "tool.completed"
+  },
+  {
+    "agent": "web_engineer",
+    "data": {
+      "completion_tokens": 5,
+      "elapsed_ms": 0,
+      "finish_reason": null,
+      "model": "qwen-plus",
+      "pricing": null,
+      "prompt_tokens": 10,
+      "purpose": "task",
+      "reasoning_chars": 0,
+      "retries": 0,
+      "role": "web_engineer",
+      "status": "completed",
+      "tier": null
+    },
+    "project_id": "prj_snapshot",
+    "run_id": "run_snapshot",
+    "seq": 8,
+    "task_id": "t1",
+    "ts": "2026-10-23T00:00:00.000+00:00",
+    "type": "agent.model_call"
+  },
+  {
+    "agent": "web_engineer",
+    "data": {
+      "text": "检查文件"
+    },
+    "project_id": "prj_snapshot",
+    "run_id": "run_snapshot",
+    "seq": 9,
+    "task_id": "t1",
+    "ts": "2026-10-23T00:00:00.000+00:00",
+    "type": "agent.message"
+  },
+  {
+    "agent": "web_engineer",
+    "data": {
+      "arguments": "{\"path\": \"note.txt\"}",
+      "call_id": "call_read_file_20",
+      "tool": "read_file"
+    },
+    "project_id": "prj_snapshot",
+    "run_id": "run_snapshot",
+    "seq": 10,
+    "task_id": "t1",
+    "ts": "2026-10-23T00:00:00.000+00:00",
+    "type": "tool.started"
+  },
+  {
+    "agent": "web_engineer",
+    "data": {
+      "artifacts": [],
+      "call_id": "call_read_file_20",
+      "error_code": null,
+      "ok": true,
+      "output": "    1| 可回放的内容",
+      "timed_out": false,
+      "tool": "read_file",
+      "uncertain": false
+    },
+    "project_id": "prj_snapshot",
+    "run_id": "run_snapshot",
+    "seq": 11,
+    "task_id": "t1",
+    "ts": "2026-10-23T00:00:00.000+00:00",
+    "type": "tool.completed"
+  },
+  {
+    "agent": "web_engineer",
+    "data": {
+      "completion_tokens": 5,
+      "elapsed_ms": 0,
+      "finish_reason": null,
+      "model": "qwen-plus",
+      "pricing": null,
+      "prompt_tokens": 10,
+      "purpose": "task",
+      "reasoning_chars": 0,
+      "retries": 0,
+      "role": "web_engineer",
+      "status": "completed",
+      "tier": null
+    },
+    "project_id": "prj_snapshot",
+    "run_id": "run_snapshot",
+    "seq": 13,
+    "task_id": "t1",
+    "ts": "2026-10-23T00:00:00.000+00:00",
+    "type": "agent.model_call"
+  },
+  {
+    "agent": "web_engineer",
+    "data": {
+      "text": "文件已经写入并回读确认。"
+    },
+    "project_id": "prj_snapshot",
+    "run_id": "run_snapshot",
+    "seq": 14,
+    "task_id": "t1",
+    "ts": "2026-10-23T00:00:00.000+00:00",
+    "type": "agent.message"
+  }
+]

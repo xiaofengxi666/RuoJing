@@ -293,3 +293,73 @@ def test_patch_files_atomic_multi_file_add_update_delete_and_syntax_hint(service
     assert svc.storage.read_game_file(pid, "src/old.js") == "const x = 10;\n"
     assert not (svc.storage.game_dir(pid) / "src/remove.js").exists()
 
+
+
+def test_patch_files_rolls_back_when_a_write_fails_midway(services, monkeypatch):
+    import ruojing.storage as storage_module
+    svc = services(lambda m, t: None)
+    pid = svc.storage.create_project("patch_rollback", "web", "2d")["id"]
+    svc.storage.write_game_file(pid, "a.js", "const a = 1;\n")
+    svc.storage.write_game_file(pid, "b.js", "const b = 1;\n")
+    svc.storage.write_game_file(pid, "gone.js", "old();\n")
+    ctx = ToolContext(svc, pid)
+    for path in ("a.js", "b.js", "gone.js"):
+        assert invoke(ctx, "read_file", path=path)[0]
+    real_write = storage_module._atomic_write
+
+    def flaky(path, content):
+        if path.name == "b.js":
+            raise PermissionError("文件被其他程序占用")  # Windows 上常见的中途失败
+        real_write(path, content)
+
+    monkeypatch.setattr(storage_module, "_atomic_write", flaky)
+    ok, output = invoke(ctx, "patch_files", files=[
+        {"action": "add", "path": "new.js", "content": "const n = 1;\n"},
+        {"action": "update", "path": "a.js", "edits": [{"old": "a = 1", "new": "a = 2"}]},
+        {"action": "update", "path": "b.js", "edits": [{"old": "b = 1", "new": "b = 2"}]},
+        {"action": "delete", "path": "gone.js"},
+    ])
+    assert not ok and "占用" in output.text
+    game = svc.storage.game_dir(pid)
+    assert not (game / "new.js").exists()
+    assert svc.storage.read_game_file(pid, "a.js") == "const a = 1;\n"
+    assert svc.storage.read_game_file(pid, "b.js") == "const b = 1;\n"
+    assert (game / "gone.js").exists()
+    # 回滚后版本表仍对应原内容，修复占用后可以直接重试
+    monkeypatch.setattr(storage_module, "_atomic_write", real_write)
+    ok, output = invoke(ctx, "patch_files", files=[
+        {"action": "update", "path": "a.js", "edits": [{"old": "a = 1", "new": "a = 2"}]},
+        {"action": "delete", "path": "gone.js"},
+    ])
+    assert ok, output.text
+    assert svc.storage.read_game_file(pid, "a.js") == "const a = 2;\n" and not (game / "gone.js").exists()
+
+
+@pytest.mark.parametrize("path,content,expected", [
+    ("tsconfig.json", '{\n  // 编译选项\n  "compilerOptions": {"strict": true, /* 严格 */ "target": "es2022",},\n}\n', ""),
+    (".vscode/settings.json", '{"editor.tabSize": 2, // 注释\n}', ""),
+    ("data/levels.json", '{"a": 1,}', "JSON 第 1 行"),
+    ("player.gd", 'extends Node2D\n\nfunc _ready():\n\tvar s = "(" # )\n\tprint(s)\n', ""),
+    ("player.gd", 'extends Node2D\n\nfunc _ready():\n\tprint(Vector2(1, 2)\n\nfunc b():\n\tpass\n', "GDScript 第 4 行的「(」没有闭合"),
+    ("player.gd", 'func a():\n\tpass\n\nfunc b():\n    pass\n', "GDScript 第 5 行用空格缩进，而文件前面用的是制表符"),
+    ("player.gd", 'var d = {\n    "k": 1,\n}\nfunc a():\n\tpass\n', ""),  # 括号内的对齐不算缩进
+    ("Player.cs", 'class P {\n  string s = @"a""}"; // }\n  char c = \'{\';\n  void M() { }\n}\n', ""),
+    ("Player.cs", 'class P {\n  void M() {\n    if (x) { }\n}\n', "C# 第 1 行的「{」没有闭合"),
+    ("Player.cs", 'class P {\n  void M() { var a = (1 + 2]; }\n}\n', "C# 第 2 行的「]」与第 2 行的「(」不匹配"),
+])
+def test_syntax_hint_languages(services, path, content, expected):
+    from ruojing.tools.syntax import syntax_hint
+    svc = services(lambda m, t: None)
+    hint = asyncio.run(syntax_hint(svc, path, content.encode("utf-8")))
+    assert (expected in hint and hint) if expected else hint == ""
+
+
+def test_javascript_syntax_hint_uses_node(services):
+    from ruojing.config import find_executable
+    from ruojing.tools.syntax import syntax_hint
+    if not find_executable("", "NODE", ["node"]):
+        pytest.skip("未找到 node")
+    svc = services(lambda m, t: None)
+    assert asyncio.run(syntax_hint(svc, "src/main.js", b"import x from './x.js';\nexport const a = 1;\n")) == ""
+    hint = asyncio.run(syntax_hint(svc, "src/main.js", b"const a = 1;\nconst = 2;\nconst b = 3;\n"))
+    assert "JavaScript 第 2 行语法错误" in hint and "SyntaxError" in hint

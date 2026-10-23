@@ -11,7 +11,8 @@ from pydantic import ValidationError
 
 from .capabilities import ROLE_IDS
 from .library import SkillInput
-from .llm import LLMError, cached_tokens, parse_json
+from .llm import LLMError, cache_creation_tokens, cached_tokens, parse_json
+from .pricing import price_snapshot
 
 PROMPT = """你在为一个游戏项目沉淀「专属技能」：可以在本项目后续任务中反复使用的制作方法、规范或验收流程。
 阅读下面这次已完成运行的记录，判断其中是否有值得复用的方法。只提炼本项目特有、经过本轮验证的做法；
@@ -87,18 +88,22 @@ async def distill(services, ledger, pid, run_id):
     existing = [s["name"] for s in services.workspaces.get(pid)["skills"]]
     prompt = PROMPT.format(roles="、".join(ROLE_IDS), existing="、".join(existing) or "无", record=run_record(run))
     model = services.model_name("producer", "summary") or services.settings.get("llm.model")
-    call = dict(model=model, status="interrupted", prompt_tokens=None, completion_tokens=None)
+    call = dict(model=model, status="interrupted", prompt_tokens=None, completion_tokens=None,
+                pricing=price_snapshot(services.settings.section("llm"), model))
     started = time.monotonic()
     try:
         async with services.lanes.use("llm"):
+            call["pricing"] = price_snapshot(services.settings.section("llm"), model)
             reply = await asyncio.wait_for(services.model.chat([{"role": "user", "content": prompt}],
-                                                               model=services.model_name("producer", "summary")), timeout=180)
+                                                               model=model), timeout=180)
         call["status"] = "completed"
         for key in ("prompt_tokens", "completion_tokens"):
             if type(reply.usage.get(key)) is int:
                 call[key] = reply.usage[key]
         if (cached := cached_tokens(reply.usage)) is not None:
             call["cached_tokens"] = cached
+        if (created := cache_creation_tokens(reply.usage)) is not None:
+            call["cache_creation_tokens"] = created
     except (LLMError, TimeoutError) as error:
         call["status"] = "failed"
         raise ValueError(str(error) if isinstance(error, LLMError) else "模型响应超时，请稍后重试") from None

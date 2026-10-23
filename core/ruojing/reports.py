@@ -132,8 +132,9 @@ class Reports:
                       "| --- | --- | --- | --- | --- | --- | --- |"]
             for model, b in sorted(models.items()):
                 unknown = f"（{b['unknown_calls']} 次未知）" if b["unknown_calls"] else ""
+                written = f"（写入 {b['cache_creation_tokens']}）" if b["cache_creation_tokens"] else ""
                 lines.append(f"| {cell(model, 60)} | {b['calls']} | {b['failed']} | {b['prompt_tokens']}{unknown} | "
-                             f"{cache_rate(b)} | {b['completion_tokens']}{unknown} | {b['elapsed_ms'] / 1000:.1f} 秒 |")
+                             f"{cache_rate(b)}{written} | {b['completion_tokens']}{unknown} | {b['elapsed_ms'] / 1000:.1f} 秒 |")
         usage = run.get("usage") or {}
         lines += ["", f"合计：输入 {usage.get('prompt_tokens', 0)} Token，输出 {usage.get('completion_tokens', 0)} Token。"
                   "不含视觉评审与资产生成调用；Core 不保存模型单价，费用请以服务商账单为准。", ""]

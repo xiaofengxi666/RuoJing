@@ -1,6 +1,6 @@
 import { accessHeaders, accessExpired } from './access.ts'
 import type {
-  CanvasApplyResult, CanvasDoc, CanvasExtract, CanvasNode, CanvasProposal,
+  CanvasApplyResult, CanvasCompile, CanvasDoc, CanvasExtract, CanvasModelPolicy, CanvasNode, CanvasProposal, CanvasRunResult,
   CommerceProduct,
   CommerceState,
   Asset,
@@ -22,7 +22,10 @@ import type {
   Providers,
   Role,
   Run,
+  RunReplaySource,
   RunMode,
+  WorkflowMode,
+  ProductionRoute,
   CallResolution,
   RuoEvent,
   Settings,
@@ -30,8 +33,9 @@ import type {
   SteeringInput,
   StorageInfo,
   Skill, SkillFields, Knowledge, KnowledgeFields, RunContext, KnowledgeSource, KnowledgeSourceFields, KnowledgeSpace,
-  TeamFields, TeamProfile, MCPFields, MCPServer, MCPDiscovery, PluginManifest, Plugin,
+  TeamFields, TeamProfile, MCPFields, MCPServer, MCPDiscovery, PluginManifest, Plugin, BlenderRTExtension, BlenderRTStatus, BlenderRTLaunch,
 } from './types'
+import type { TaskDiffs } from './types'
 
 /** Base URL of the core. Empty string = same origin (served by core or proxied by Vite). */
 export const API_BASE: string = (window.ruojing?.coreUrl ?? '').replace(/\/+$/, '')
@@ -148,6 +152,10 @@ export const api = {
   plugins: () => request<Plugin[]>('GET', '/api/extensions/plugins'),
   installPlugin: (body: PluginManifest) => request<Plugin>('POST', '/api/extensions/plugins', body),
   togglePlugin: (item: Plugin, enabled: boolean) => request<Plugin>('PATCH', `/api/extensions/plugins/${enc(item.id)}`, { enabled, expected_version: item.version }),
+  blenderRt: () => request<BlenderRTExtension>('GET', '/api/extensions/blender-rt'),
+  toggleBlenderRt: (item: BlenderRTExtension, enabled: boolean) => request<BlenderRTExtension>('PATCH', '/api/extensions/blender-rt', { enabled, expected_version: item.version }),
+  testBlenderRt: () => request<BlenderRTStatus>('POST', '/api/extensions/blender-rt/test'),
+  startBlenderRt: () => request<BlenderRTLaunch>('POST', '/api/extensions/blender-rt/start'),
   deletePlugin: (item: Plugin) => request('DELETE', `/api/extensions/plugins/${enc(item.id)}?version=${item.version}`),
   saveSkill: (body: SkillFields, item?: Skill) => item
     ? request<Skill>('PUT', `/api/skills/${enc(item.id)}`, { ...body, expected_version: item.version })
@@ -224,7 +232,7 @@ export const api = {
   build: (pid: string, action: BuildAction, target?: string) =>
     request<BuildResult>('POST', `/api/projects/${enc(pid)}/build`, { action, target }),
 
-  createRun: (pid: string, body: { prompt: string; mode: RunMode; role?: string; skill_ids?: string[]; team_id?: string; quality?: GameQuality; review_plan?: boolean; goal_mode?: boolean; knowledge_enabled?: boolean; attachments?: AttachmentRef[] }) =>
+  createRun: (pid: string, body: { prompt: string; mode: RunMode; role?: string; skill_ids?: string[]; team_id?: string; quality?: GameQuality; review_plan?: boolean; goal_mode?: boolean; knowledge_enabled?: boolean; attachments?: AttachmentRef[]; workflow?: WorkflowMode; workflow_steps?: string[]; production_route?: ProductionRoute }) =>
     request<Run>('POST', `/api/projects/${enc(pid)}/runs`, body),
   runs: (pid: string) => request<Run[]>('GET', `/api/projects/${enc(pid)}/runs`),
   run: (rid: string) => request<Run>('GET', `/api/runs/${enc(rid)}`),
@@ -234,7 +242,9 @@ export const api = {
   steerRun: (rid: string, text: string, request_id: string) => request<SteeringInput>('POST', `/api/runs/${enc(rid)}/steering`, { text, request_id }),
   updateSteering: (rid: string, sid: string, text: string) => request<SteeringInput>('PATCH', `/api/runs/${enc(rid)}/steering/${enc(sid)}`, { text }),
   withdrawSteering: (rid: string, sid: string) => request<SteeringInput>('DELETE', `/api/runs/${enc(rid)}/steering/${enc(sid)}`),
-  resumeRun: (rid: string, resolutions: CallResolution[] = []) => request<Run>('POST', `/api/runs/${enc(rid)}/resume`, { resolutions }),
+  resumeRun: (rid: string, resolutions: CallResolution[] = [], maxRunTokens?: number) => request<Run>('POST', `/api/runs/${enc(rid)}/resume`, { resolutions, max_run_tokens: maxRunTokens }),
+  runReplay: (rid: string) => request<RunReplaySource>('GET', `/api/runs/${enc(rid)}/replay`),
+  taskChanges: (rid: string, tid: string) => request<TaskDiffs>('GET', `/api/runs/${enc(rid)}/tasks/${enc(tid)}/changes`),
 
   // Storage APIs
   getStorage: () => request<StorageInfo>('GET', '/api/storage'),
@@ -244,11 +254,18 @@ export const api = {
   canvas: (pid: string) => request<{ doc: CanvasDoc | null; revision: string | null }>('GET', `/api/projects/${enc(pid)}/canvas`),
   saveCanvas: (pid: string, doc: CanvasDoc, expected_revision: string | null) =>
     request<{ revision: string }>('PUT', `/api/projects/${enc(pid)}/canvas`, { doc, expected_revision }),
-  extractCanvas: (pid: string) => request<CanvasExtract>('POST', `/api/projects/${enc(pid)}/canvas/extract`),
+  extractCanvas: (pid: string, model_policy?: CanvasModelPolicy) =>
+    request<CanvasExtract>('POST', `/api/projects/${enc(pid)}/canvas/extract`, model_policy ? { model_policy } : undefined),
   applyCanvas: (pid: string, changes: { id: string; file: string; anchor: string; kind: 'number' | 'boolean'; value: number | boolean }[], label?: string) =>
     request<CanvasApplyResult>('POST', `/api/projects/${enc(pid)}/canvas/apply`, { changes, label }),
-  assistCanvas: (pid: string, body: { instruction: string; nodes: CanvasNode[]; context: string }) =>
+  assistCanvas: (pid: string, body: { instruction: string; nodes: CanvasNode[]; context: string; model_policy?: CanvasModelPolicy
+    skill_ids?: string[]; knowledge_enabled?: boolean }) =>
     request<CanvasProposal>('POST', `/api/projects/${enc(pid)}/canvas/assist`, body),
+  compileCanvas: (pid: string, node_ids: string[] = []) =>
+    request<CanvasCompile>('POST', `/api/projects/${enc(pid)}/canvas/compile`, { node_ids }),
+  runCanvas: (pid: string, body: { node_ids?: string[]; prompt?: string; team_id?: string; skill_ids?: string[]
+    quality?: 'low' | 'medium' | 'high'; knowledge_enabled?: boolean; review_plan?: boolean }) =>
+    request<CanvasRunResult>('POST', `/api/projects/${enc(pid)}/canvas/run`, body),
 
   // Example games
   examples: () => request<ExampleGame[]>('GET', '/api/examples'),

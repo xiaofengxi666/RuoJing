@@ -227,3 +227,20 @@ def test_run_events_split_jsonl_and_stat_hash_cache(project):
     d2, s2 = store.game_file_digest(pid, "index.html")
     assert d1 != d2 and s1 != s2
 
+
+def test_run_events_log_survives_torn_line_after_restart(project):
+    from ruojing.storage import Storage
+    store, pid = project
+    run = dict(id="run_torn", project_id=pid, status="running", created_at="2026-10-17T00:00:00Z",
+               events=[dict(seq=1, type="a"), dict(seq=2, type="b")])
+    store.save_run(run)
+    log = store.project_dir(pid) / "runs" / "run_torn.events.jsonl"
+    with log.open("ab") as stream:
+        stream.write(b'{"seq": 3, "type": "half-wri')  # 进程在写一行的中途崩溃
+    restarted = Storage(store.root.parent)
+    run["events"] += [dict(seq=3, type="c"), dict(seq=4, type="d")]
+    restarted.save_run(run)
+    assert [e["seq"] for e in restarted.find_run("run_torn")["events"]] == [1, 2, 3, 4]
+    # 只看状态的列表不读取事件日志
+    listed = next(r for r in restarted.list_runs(pid, include_events=False) if r["id"] == "run_torn")
+    assert "events" not in listed
