@@ -9,6 +9,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from ruojing.benchmark import execute, suite
+from ruojing.cassette import CassetteError, cassette_path, read_cassette_model
 from ruojing.config import Settings
 from ruojing.engines.web import WebEngine
 
@@ -27,11 +28,47 @@ def main():
     parser.add_argument("--input-price", type=float, help="每百万输入 token 单价")
     parser.add_argument("--output-price", type=float, help="每百万输出 token 单价")
     parser.add_argument("--currency", default="CNY")
+    parser.add_argument("--execution-mode", choices=["team", "auto"], default="team")
+    for tier in ("routing", "focused", "complex"):
+        parser.add_argument("--" + tier + "-model", default="", help="自动模式的模型名称，留空沿用主模型")
+    parser.add_argument("--model-price", nargs=3, action="append", metavar=("MODEL", "INPUT", "OUTPUT"),
+                        help="指定模型每百万输入/输出 token 单价，可重复；未指定的其他模型费用保持未知")
+    cassette = parser.add_mutually_exclusive_group()
+    cassette.add_argument("--record-cassette", metavar="PATH", help="把模型响应录制到 JSONL cassette；不能覆盖已有文件")
+    cassette.add_argument("--replay-cassette", metavar="PATH", help="从 JSONL cassette 回放，不调用真实模型")
     args = parser.parse_args()
+    if (args.record_cassette or args.replay_cassette) and args.mode != "live":
+        parser.error("cassette 只能用于 live 模式")
+    args.cassette_path = args.record_cassette or args.replay_cassette
+    args.cassette_mode = "record" if args.record_cassette else "replay" if args.replay_cassette else ""
+    if args.cassette_path:
+        if args.repeat != 1:
+            parser.error("cassette 仅支持 --repeat 1")
+        if args.knowledge == "compare":
+            parser.error("cassette 仅支持 --knowledge off 或 on")
+        if len(set(args.case or [])) != 1:
+            parser.error("cassette 需要且只能指定一个 --case")
+    if args.record_cassette and cassette_path(args.record_cassette).exists():
+        parser.error("录制 cassette 已存在，不能覆盖")
+    recorded_model = ""
+    if args.replay_cassette:
+        try:
+            recorded_model = read_cassette_model(args.replay_cassette)
+        except CassetteError as error:
+            parser.error(str(error))
     if not 1 <= args.repeat <= 20 or not 1 <= args.max_requests <= 500 or not 1 <= args.timeout <= 3600:
         parser.error("repeat: 1–20；max-requests: 1–500；timeout: 1–3600")
     if any(price is not None and (not math.isfinite(price) or price < 0) for price in [args.input_price, args.output_price]):
         parser.error("价格须为非负有限数")
+    args.model_prices = {}
+    for name, raw_input, raw_output in args.model_price or []:
+        try:
+            incoming, outgoing = float(raw_input), float(raw_output)
+        except ValueError:
+            parser.error("模型单价须为非负有限数")
+        if not name.strip() or any(not math.isfinite(p) or p < 0 for p in (incoming, outgoing)):
+            parser.error("模型名称不能为空，单价须为非负有限数")
+        args.model_prices[name.strip()] = {"input": incoming, "output": outgoing}
     if Path(args.output).exists():
         parser.error("输出目录必须不存在")
     # Discover installed browser without reading or modifying the user's settings.
@@ -41,10 +78,16 @@ def main():
         parser.error("未找到 Chromium，请通过 --browser 指定")
     config = None
     if args.mode == "live":
-        if not all(os.environ.get(key) for key in ("RJ_TEST_URL", "RJ_TEST_MODEL", "RJ_TEST_KEY")):
-            parser.error("live 模式需要 RJ_TEST_URL、RJ_TEST_MODEL、RJ_TEST_KEY；不会读取用户已保存的密钥")
-        config = {"base_url": os.environ["RJ_TEST_URL"], "model": os.environ["RJ_TEST_MODEL"],
-                  "api_key": os.environ["RJ_TEST_KEY"], "max_tokens": 10000, "temperature": .2}
+        if args.replay_cassette:
+            # Replay never opens a provider connection; the recorded model name keeps
+            # request hashes consistent with the recording run.
+            config = {"base_url": "", "model": recorded_model or "cassette", "api_key": "",
+                      "max_tokens": 10000, "temperature": .2}
+        else:
+            if not all(os.environ.get(key) for key in ("RJ_TEST_URL", "RJ_TEST_MODEL", "RJ_TEST_KEY")):
+                parser.error("live 模式需要 RJ_TEST_URL、RJ_TEST_MODEL、RJ_TEST_KEY；不会读取用户已保存的密钥")
+            config = {"base_url": os.environ["RJ_TEST_URL"], "model": os.environ["RJ_TEST_MODEL"],
+                      "api_key": os.environ["RJ_TEST_KEY"], "max_tokens": 10000, "temperature": .2}
     try:
         report = asyncio.run(execute(args, config))
     except (OSError, ValueError) as error:

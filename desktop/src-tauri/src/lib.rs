@@ -61,14 +61,18 @@ fn layout(app: &AppHandle) -> Result<Layout, String> {
             core: desktop.join("../core"),
             web_dist: desktop.join("../web/dist"),
             bundled_python: desktop.join("python-runtime/python.exe"),
+            blender_plugin: desktop.join("../integrations/dsh-blender-plugin"),
+            bundled_node: desktop.join(".stage/node/node.exe"),
             home,
         });
     }
-    let resources = app.path().resource_dir().map_err(|e| format!("无法定位安装目录：{e}"))?;
+    let resources = core::process_path(&app.path().resource_dir().map_err(|e| format!("无法定位安装目录：{e}"))?);
     Ok(Layout {
         core: resources.join("core"),
         web_dist: resources.join("web").join("dist"),
         bundled_python: resources.join("python").join("python.exe"),
+        blender_plugin: resources.join("dsh-blender-plugin"),
+        bundled_node: resources.join("node").join("node.exe"),
         home,
     })
 }
@@ -110,6 +114,7 @@ fn bridge_script(core_url: &str, token: &str, sources: &[String]) -> String {
     authToken: {token},
     platform: 'win32',
     openPath: function (p) {{ return invoke('open_path', {{ path: String(p) }}); }},
+    openUrl: function (u) {{ return invoke('open_external_url', {{ url: String(u) }}); }},
     selectDirectory: function (d) {{ return invoke('select_directory', {{ defaultPath: String(d || '') }}); }}
   }}) }});
 }})();"#,
@@ -118,10 +123,24 @@ fn bridge_script(core_url: &str, token: &str, sources: &[String]) -> String {
     )
 }
 
-fn open_external(url: &Url) {
-    if matches!(url.scheme(), "http" | "https") {
-        let _ = tauri_plugin_opener::open_url(url.as_str(), None::<&str>);
+/// 打开外链。失败必须返回原因交给调用方记录，不能再像以前一样静默吞掉。
+fn open_external(url: &Url) -> Result<(), String> {
+    if !matches!(url.scheme(), "http" | "https") {
+        return Err(format!("拒绝打开非 HTTP(S) 地址：{url}"));
     }
+    if let Err(error) = tauri_plugin_opener::open_url(url.as_str(), None::<&str>) {
+        // 默认浏览器关联损坏时 opener 会失败；explorer 走同一套关联，但失败面更小。
+        #[cfg(windows)]
+        {
+            return match std::process::Command::new("explorer").arg(url.as_str()).spawn() {
+                Ok(_) => Ok(()),
+                Err(fallback) => Err(format!("无法打开 {url}（默认浏览器：{error}；explorer：{fallback}）")),
+            };
+        }
+        #[cfg(not(windows))]
+        return Err(format!("无法打开 {url}：{error}"));
+    }
+    Ok(())
 }
 
 fn is_splash(url: &Url) -> bool {
@@ -168,6 +187,14 @@ async fn select_directory(
     Ok(dialog.blocking_pick_folder().and_then(|p| p.into_path().ok()).map(|p| p.display().to_string()))
 }
 
+/// 前端点击资源链接时直接唤起系统浏览器，不再依赖 WebView2 的新窗口事件。
+#[tauri::command]
+async fn open_external_url(webview: tauri::Webview, shell: tauri::State<'_, Shell>, url: String) -> Result<(), String> {
+    trusted(&webview, &shell)?;
+    let parsed = Url::parse(&url).map_err(|e| format!("无效地址：{e}"))?;
+    open_external(&parsed)
+}
+
 fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let handle = app.handle().clone();
     let plan = match plan(&handle) {
@@ -185,6 +212,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let mut capability = tauri::ipc::CapabilityBuilder::new("app-commands")
         .window("main")
         .permission("allow-open-path")
+        .permission("allow-open-external-url")
         .permission("allow-select-directory");
     for source in &sources {
         capability = capability.remote(format!("{source}/*"));
@@ -192,6 +220,8 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     app.add_capability(capability)?;
 
     let nav_sources = sources.clone();
+    let nav_shell = app.handle().clone();
+    let new_window_shell = app.handle().clone();
     let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
         .title("若境")
         .inner_size(1440.0, 900.0)
@@ -203,13 +233,17 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         .on_navigation(move |url| {
             let allowed = is_splash(url) || policy::is_app_url(url, &nav_sources);
             if !allowed {
-                open_external(url);
+                if let Err(error) = open_external(&url) {
+                    nav_shell.state::<Shell>().core.push_log(format!("[desktop] {error}"));
+                }
             }
             allowed
         })
         // 新窗口 / target=_blank 链接在默认浏览器中打开。
-        .on_new_window(|url, _features| {
-            open_external(&url);
+        .on_new_window(move |url, _features| {
+            if let Err(error) = open_external(&url) {
+                new_window_shell.state::<Shell>().core.push_log(format!("[desktop] {error}"));
+            }
             NewWindowResponse::Deny
         })
         .build()?;
@@ -234,6 +268,13 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         };
         if let Err(message) = started {
             return fail(&handle, message);
+        }
+        match &plan.layout {
+            Some(layout) => shell.core.start_blender(layout),
+            None => match layout(&handle) {
+                Ok(layout) => shell.core.start_blender(&layout),
+                Err(error) => shell.core.push_log(format!("[desktop] 无法定位 Blender 后端：{error}")),
+            },
         }
         thread::sleep(SPLASH_MIN.saturating_sub(shown.elapsed()));
         // 先在启动页播放跃迁离场，淡回浅色底后再切到工作台。
@@ -267,7 +308,7 @@ pub fn run() {
         }))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![open_path, select_directory])
+        .invoke_handler(tauri::generate_handler![open_path, select_directory, open_external_url])
         .setup(setup)
         .build(tauri::generate_context!())
         .expect("若境启动失败");

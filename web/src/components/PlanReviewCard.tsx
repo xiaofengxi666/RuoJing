@@ -45,7 +45,7 @@ export function useRunModeMenu(teamMode: boolean, disabled?: boolean) {
   const [goalMode, setGoalMode] = useGoalModePreference()
   const plan = (on: boolean) => { setReviewPlan(on); if (on) setGoalMode(false) }
   const goal = (on: boolean) => { setGoalMode(on); if (on) setReviewPlan(false) }
-  const unavailable = teamMode ? undefined : '仅专家团协作可用'
+  const unavailable = teamMode ? undefined : '仅自动安排或专家团协作可用'
   const entries: PlusEntry[] = [
     { kind: 'toggle', id: 'plan', label: '计划模式', icon: ClipboardList, checked: teamMode && reviewPlan, disabled: disabled || !teamMode, onChange: plan,
       description: unavailable ?? '制作人拟好计划先给你确认，再开始制作' },

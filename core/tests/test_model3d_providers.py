@@ -179,6 +179,28 @@ def test_generate_model_records_provider_task_id(services, monkeypatch):
     assert "provider_task_id" not in asset["meta"] and "provider_glb_sha256" not in asset["meta"]
 
 
+def test_generate_model_auto_selects_configured_provider_when_default_is_parametric(services, monkeypatch):
+    svc = services([])
+    pid = svc.storage.create_project("自动选择", "web", "3d")["id"]
+    svc.settings.update({"model3d": {"default": "parametric", "tripo": {"api_key": "k"}}})
+    monkeypatch.setattr(svc.blender, "executable", lambda: None)
+
+    async def fake_generate(self, *, prompt="", image=None):
+        return model3d.GeneratedModel(GLB)
+
+    monkeypatch.setattr(model3d.Tripo, "generate", fake_generate)
+    asset = asyncio.run(svc.generate_model(pid, prompt="a character"))
+    assert asset["source"] == "tripo"
+
+
+def test_generate_model_reports_missing_generative_provider(services):
+    svc = services([])
+    pid = svc.storage.create_project("缺少服务", "web", "3d")["id"]
+    svc.settings.update({"model3d": {"hunyuan3d_local": {"base_url": ""}}})
+    with pytest.raises(model3d.Model3DError, match="未配置生成式 3D 服务"):
+        asyncio.run(svc.generate_model(pid, prompt="a character"))
+
+
 def tripo_rig_handler(reject_task_input: bool):
     """Tripo 绑骨链路：rig-check → rig → retarget；reject 时模拟任务 id 过期（提交被拒）。"""
     submitted = []

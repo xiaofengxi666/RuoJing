@@ -4,13 +4,28 @@ version = "0.1.0"
 description = "若境 — 游戏开发专家团 Agent 核心"
 requires-python = ">=3.11"
 license = "Apache-2.0"
-dependencies = ["fastapi>=0.115", "uvicorn[standard]>=0.30", "httpx>=0.27", "pydantic>=2.8", "cryptography>=43", "websockets>=15"]
+dependencies = ["fastapi>=0.115", "uvicorn[standard]>=0.30", "httpx>=0.27", "pydantic>=2.8", "cryptography>=43", "websockets>=15", "pillow>=12.0"]
 
 [project.optional-dependencies]
 dev = ["pytest>=8"]
+mcp = ["mcp>=1.12,<2"]
+
+[project.scripts]
+ruojing = "ruojing.cli:main"
+ruojing-mcp = "ruojing.mcp_server:main"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 
 [tool.setuptools.package-data]
 "ruojing.payments" = ["*.html", "*.md", "env.example"]
+"ruojing.skillpacks" = ["*/pack.json", "*/LICENSE", "*/NOTICE", "*/skills/**/*.md", "*/skills/**/*.json", "*/skills/**/*.txt"]
+"ruojing" = ["roles/*.md", "engines/guides/*.md", "engines/vendor/three/three.module.js", "engines/vendor/three/three.core.js", "engines/vendor/three/LICENSE", "engines/vendor/three/addons/**/*.js", "examples/*/example.json", "examples/*/game/*", "examples/*/game/src/*"]
+
+[tool.setuptools.packages.find]
+include = ["ruojing*"]
+namespaces = false
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"

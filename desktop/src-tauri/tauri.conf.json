@@ -26,8 +26,12 @@
     ],
     "resources": {
       "../.stage/core/": "core/",
+      "../.stage/dsh-blender-plugin/": "dsh-blender-plugin/",
+      "../.stage/mcp-for-blender/": "mcp-for-blender/",
+      "../.stage/node/": "node/",
       "../../web/dist/": "web/dist/",
-      "../python-runtime/": "python/"
+      "../python-runtime/": "python/",
+      "../.stage/legal/": "legal/"
     },
     "windows": {
       "webviewInstallMode": {

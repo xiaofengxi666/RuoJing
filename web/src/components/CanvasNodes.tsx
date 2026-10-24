@@ -106,38 +106,54 @@ type Props = {
   outputLinked: boolean
   connecting: boolean
   proposed: boolean
+  /** 画布工作流中该节点的运行状态；普通运行不传。 */
+  runState?: string
+  retry?: () => void
   set: (data: Partial<CanvasNodeData[CanvasNodeType]>, key?: string) => void
   rename: (name: string) => void
   remove: () => void
   toggle: () => void
+  setApproval: (enabled: boolean) => void
+  setReview: (enabled: boolean) => void
+  setBudget: (tokens: number) => void
   measure: (el: HTMLElement | null) => void
 }
 
-export function NodeCard({ node, selected, dirty, inputLinked, outputLinked, connecting, proposed, set, rename, remove, toggle, measure }: Props) {
+/** 节点可编辑字段：画布卡片与试玩工程台的检查器共用。 */
+export function NodeFields({ node, set }: { node: CanvasNode; set: (data: Partial<CanvasNodeData[CanvasNodeType]>, key?: string) => void }) {
+  switch (node.type) {
+    case 'game': return <>
+      <Field label="核心玩法"><textarea rows={3} maxLength={2000} value={node.data.summary} placeholder="例如：左右移动飞船，躲避越来越密的流星" onChange={e => set({ summary: e.target.value }, 'summary')} /></Field>
+      <Field label="胜负条件"><textarea rows={2} maxLength={1000} value={node.data.goal} placeholder="例如：被流星击中即失败，坚持越久分数越高" onChange={e => set({ goal: e.target.value }, 'goal')} /></Field>
+    </>
+    case 'rule': return <>
+      <Field label="当"><textarea rows={2} maxLength={600} value={node.data.when} placeholder="触发条件，例如：玩家连续躲过 10 颗流星" onChange={e => set({ when: e.target.value }, 'when')} /></Field>
+      <Field label="则"><textarea rows={3} maxLength={1200} value={node.data.then} placeholder="结果，例如：进入 5 秒双倍得分" onChange={e => set({ then: e.target.value }, 'then')} /></Field>
+      <label className="cv-check"><input type="checkbox" checked={node.data.enabled} onChange={e => set({ enabled: e.target.checked })} />启用这条规则</label>
+    </>
+    case 'note': return <textarea className="cv-note-text" rows={4} maxLength={3000} value={node.data.text} placeholder="写点什么…" onChange={e => set({ text: e.target.value }, 'text')} />
+    case 'params': return <Items items={node.data.items} before={node.synced?.items} set={items => set({ items }, 'items')} />
+    default: return <>
+      <Field label="说明"><textarea rows={2} maxLength={1500} value={node.data.description} onChange={e => set({ description: e.target.value }, 'description')} /></Field>
+      <Items items={node.data.items} before={node.synced?.items} set={items => set({ items }, 'items')} />
+    </>
+  }
+}
+
+const RUN_LABELS: Record<string, string> = {
+  queued: '排队中', running: '运行中', completed: '已完成', failed: '失败', incomplete: '未完成', cancelled: '已取消', skipped: '已跳过',
+}
+
+export function NodeCard({ node, selected, dirty, inputLinked, outputLinked, connecting, proposed, runState, retry, set, rename, remove, toggle, setApproval, setReview, setBudget, measure }: Props) {
   const spec = NODE_SPECS[node.type]
   const Icon = NODE_ICONS[node.type]
   const [editing, setEditing] = useState(false)
   const status = node.type === 'note' ? null : !node.synced ? { cls: 'new', text: '新增' } : dirty ? { cls: 'dirty', text: `${dirty} 处待同步` } : null
-  const body = (() => {
-    if (node.collapsed) return <p className="cv-collapsed">{hasItems(node) ? `${node.data.items.length} 个数值` : '已折叠'}</p>
-    switch (node.type) {
-      case 'game': return <>
-        <Field label="核心玩法"><textarea rows={3} maxLength={2000} value={node.data.summary} placeholder="例如：左右移动飞船，躲避越来越密的流星" onChange={e => set({ summary: e.target.value }, 'summary')} /></Field>
-        <Field label="胜负条件"><textarea rows={2} maxLength={1000} value={node.data.goal} placeholder="例如：被流星击中即失败，坚持越久分数越高" onChange={e => set({ goal: e.target.value }, 'goal')} /></Field>
-      </>
-      case 'rule': return <>
-        <Field label="当"><textarea rows={2} maxLength={600} value={node.data.when} placeholder="触发条件，例如：玩家连续躲过 10 颗流星" onChange={e => set({ when: e.target.value }, 'when')} /></Field>
-        <Field label="则"><textarea rows={3} maxLength={1200} value={node.data.then} placeholder="结果，例如：进入 5 秒双倍得分" onChange={e => set({ then: e.target.value }, 'then')} /></Field>
-        <label className="cv-check"><input type="checkbox" checked={node.data.enabled} onChange={e => set({ enabled: e.target.checked })} />启用这条规则</label>
-      </>
-      case 'note': return <textarea className="cv-note-text" rows={4} maxLength={3000} value={node.data.text} placeholder="写点什么…" onChange={e => set({ text: e.target.value }, 'text')} />
-      case 'params': return <Items items={node.data.items} before={node.synced?.items} set={items => set({ items }, 'items')} />
-      default: return <>
-        <Field label="说明"><textarea rows={2} maxLength={1500} value={node.data.description} onChange={e => set({ description: e.target.value }, 'description')} /></Field>
-        <Items items={node.data.items} before={node.synced?.items} set={items => set({ items }, 'items')} />
-      </>
-    }
-  })()
+  const run = runState ? { cls: `run-${runState}`, text: RUN_LABELS[runState] ?? runState } : null
+  const badge = runState === 'completed' && status ? status : run ?? status
+  const body = node.collapsed
+    ? <p className="cv-collapsed">{hasItems(node) ? `${node.data.items.length} 个数值` : '已折叠'}</p>
+    : <NodeFields node={node} set={set} />
   return (
     <div ref={measure} className={`cv-node cv-${node.type}${selected ? ' selected' : ''}${proposed ? ' proposed' : ''}`} data-node={node.id}
       style={{ left: node.x, top: node.y, width: spec.width }}>
@@ -151,8 +167,11 @@ export function NodeCard({ node, selected, dirty, inputLinked, outputLinked, con
               onBlur={e => { rename(e.target.value.trim() || node.name); setEditing(false) }}
               onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') setEditing(false) }} />
           : <strong title="双击重命名">{node.name}</strong>}
-        {status && <small className={`cv-status ${status.cls}`}>{status.text}</small>}
-        {!status && node.type !== 'note' && <small className="cv-type">{spec.label}</small>}
+        {badge && <small className={`cv-status ${badge.cls}`}>{badge.text}</small>}
+        {!badge && node.type !== 'note' && <small className="cv-type">{spec.label}</small>}
+        {retry && (runState === 'failed' || runState === 'incomplete') && (
+          <button type="button" className="cv-node-retry" title="只重跑这个节点" onPointerDown={event => event.stopPropagation()} onClick={retry}>重跑</button>
+        )}
         <button type="button" className="cv-node-close" aria-label={`删除${node.name}`} onPointerDown={e => e.stopPropagation()} onClick={remove}><X size={13} /></button>
       </div>
       {hasPorts(node.type) && (
@@ -163,7 +182,17 @@ export function NodeCard({ node, selected, dirty, inputLinked, outputLinked, con
             <i className={'cv-dot' + (outputLinked ? ' filled' : '')} /></span>}
         </div>
       )}
-      <div className="cv-node-body">{body}</div>
+      <div className="cv-node-body">{body}
+        {!node.collapsed && node.type !== 'game' && node.type !== 'note' && <label className="cv-check">
+          <input type="checkbox" checked={!!node.exec?.approval} onChange={event => setApproval(event.target.checked)} />
+          专家开始前需要我确认
+        </label>}
+        {!node.collapsed && node.type !== 'game' && node.type !== 'note' && <>
+          <label className="cv-check"><input type="checkbox" checked={!!node.exec?.review_after} onChange={event => setReview(event.target.checked)}/>产出后由我确认，再继续下游</label>
+          <Field label="本阶段 Token 上限（0 为不设）"><input type="number" min={0} max={100000000} step={1} value={node.exec?.max_stage_tokens ?? 0}
+            onChange={event => { const n = Number(event.target.value); if (Number.isSafeInteger(n) && n >= 0 && n <= 100000000) setBudget(n) }}/></Field>
+        </>}
+      </div>
       {node.type === 'game' && !node.collapsed && <p className="cv-node-foot"><Flag size={12} />所有连入的节点共同组成这个游戏</p>}
     </div>
   )

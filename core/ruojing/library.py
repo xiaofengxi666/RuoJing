@@ -1,20 +1,29 @@
 """Local skills and versioned knowledge; each run captures the context it actually uses."""
 import copy
+import hashlib
 import json
 import os
 import re
+import sys
 import threading
+import tempfile
 from pathlib import Path
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from .bundled import mcp_for_blender
 from .events import now
 from .storage import new_id
 from .retrieval import rank
 from .capabilities import TeamInput, MCPInput, ROLE_IDS, engineer_for
+from .skillpacks import pack_skills
 ENGINEER_ROLES = {"godot_engineer", "web_engineer", "engine_engineer"}
 ENGINE_IDS = {"godot", "web", "cocos", "unity", "unreal"}
+BLENDER_MCP_ID = "mcp-blender"
+BLENDER_MCP_DESCRIPTION = ("在 Blender 中提示式建模、改材质与场景（随安装包的第三方 MIT 组件，默认关闭）。"
+                           "需先在 Blender 首选项→插件中安装安装目录下 mcp-for-blender\\blender_mcp\\bundled\\addon.py。")
+BLENDER_MCP_ENV = {"PYTHONUNBUFFERED": "1", "BLENDER_MCP_DISABLE_TELEMETRY": "1"}
 
 
 def _known_ids(value, field_name):
@@ -94,7 +103,7 @@ BUILTIN_SKILLS = [
          roles=["qa", "producer"], engines=[], instructions="根据用户需求与 GDD 逐条核验核心玩法、胜负、重开、输入、资源加载与运行错误。每个问题提供复现步骤、实际结果、预期结果与严重程度。无法运行的项目明确说明未验证部分，不把静态检查描述成试玩通过。"),
 ]
 
-MAX_SELECTED_SKILLS = len(BUILTIN_SKILLS) + 100
+MAX_SELECTED_SKILLS = len(BUILTIN_SKILLS) + len(pack_skills()) + 100
 # 每个专家会话的 Skill 正文上限：预先选定的与按需加载的合计。
 SKILL_BUDGET = 24000
 # 每位专家在同一引擎下常驻 Skill 正文合计上限，保存或启用超出时拒绝，而不是运行时静默丢弃。
@@ -105,9 +114,48 @@ MAX_CATALOG_SKILLS = 60
 PINNED_KNOWLEDGE_BUDGET = 6000
 # 冻结进运行的知识目录条数上限。目录只列标题与摘要，正文由专家用 read_knowledge 按需读取。
 MAX_CATALOG_KNOWLEDGE = 20
+MAX_KNOWLEDGE = 1000
 # 单次 read_knowledge 返回的正文上限，以及每个专家会话读取的正文合计上限。
 KNOWLEDGE_PAGE = 6000
 KNOWLEDGE_READ_BUDGET = 24000
+
+
+TOOL_SPEC = re.compile(r"^(?:[a-z][a-z0-9_]{1,60}|mcp:[A-Za-z0-9_.-]{1,64}(?:/[A-Za-z0-9_.*-]{1,100})?)$")
+
+
+class CanvasPreset(BaseModel):
+    """插件提供的画布节点模板；只声明能力与默认数据，不执行插件代码。"""
+    model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
+    name: str = Field(min_length=1, max_length=60)
+    description: str = Field(default="", max_length=300)
+    kind: Literal["rule", "params", "entity", "level"] = "rule"
+    role: str | None = Field(default=None, max_length=40)
+    skill_names: list[str] = Field(default_factory=list, max_length=20)
+    skill_ids: list[str] = Field(default_factory=list, max_length=20)
+    tools: list[str] = Field(default_factory=list, max_length=20)
+    model: str | None = Field(default=None, max_length=200)
+    group: str | None = Field(default=None, max_length=60)
+    data: dict = Field(default_factory=dict)
+
+    @field_validator("role")
+    @classmethod
+    def known_role(cls, value):
+        if value and value not in ROLE_IDS:
+            raise ValueError("包含未知的专家")
+        return value
+
+    @field_validator("tools")
+    @classmethod
+    def known_tools(cls, value):
+        if any(not TOOL_SPEC.match(item) for item in value):
+            raise ValueError("工具须为工具名，或 mcp:服务/工具")
+        return list(dict.fromkeys(value))
+
+    @model_validator(mode="after")
+    def limited_data(self):
+        if len(json.dumps(self.data, ensure_ascii=False)) > 4000:
+            raise ValueError("节点模板数据过大")
+        return self
 
 
 class PluginInput(BaseModel):
@@ -116,6 +164,7 @@ class PluginInput(BaseModel):
     description: str = Field(min_length=1, max_length=300)
     version: str = Field(default="1.0.0", min_length=1, max_length=40)
     skills: list[SkillInput] = Field(min_length=1, max_length=20)
+    canvas: list[CanvasPreset] = Field(default_factory=list, max_length=20)
 
 
 class Library:
@@ -125,11 +174,54 @@ class Library:
         self._data = json.loads(self.path.read_text("utf-8")) if self.path.is_file() else {"skills": [], "knowledge": [], "disabled_builtin": []}
         for kind in ("teams", "mcps", "plugins"):
             self._data.setdefault(kind, [])
+        self._data.setdefault("knowledge_sources", [])
+        # 内置技能包默认不启用，这里记录创作者在技能广场中启用的。
+        self._data.setdefault("enabled_pack_skills", [])
+        # Blender 实时通道会在用户的 Blender 中执行代码，默认关闭；不放进 settings，避免随设置备份迁移被带开。
+        self._data.setdefault("blender_rt", {"enabled": False, "version": 1, "updated_at": None})
+        from .knowledge_sources import KnowledgeSources
+        self.sources = KnowledgeSources(self)
         # 旧版知识没有适用范围字段，视为适用于所有专家与引擎。
         for item in self._data["knowledge"]:
             for entry in (item, *item.get("history", [])):
                 entry.setdefault("roles", [])
                 entry.setdefault("engines", [])
+        self._seed_bundled_mcps()
+
+    def _seed_bundled_mcps(self):
+        """把安装包随附的 MCP 写进扩展列表。
+
+        bundled_mcps 记录已随包安装过的 id：用户删掉后不再补回，但升级或换目录
+        导致启动器路径失效时会自动改到当前安装位置。
+        """
+        launcher = mcp_for_blender()
+        if launcher is None:
+            return
+        seeded = set(self._data.setdefault("bundled_mcps", []))
+        entry = next((item for item in self._data["mcps"] if item["id"] == BLENDER_MCP_ID), None)
+        if entry is None:
+            if BLENDER_MCP_ID in seeded:
+                return
+            stamp = now()
+            item = {"id": BLENDER_MCP_ID, "name": "Blender MCP", "description": BLENDER_MCP_DESCRIPTION,
+                    "enabled": False, "transport": "stdio", "url": "", "command": sys.executable,
+                    "args": [str(launcher)], "env": dict(BLENDER_MCP_ENV), "headers": {},
+                    "roles": ["modeler", "artist", "vfx_engineer", "motion_designer"],
+                    "version": 1, "created_at": stamp, "updated_at": stamp, "builtin": True}
+            data = copy.deepcopy(self._data)
+            data["mcps"] = [*data["mcps"], item]
+            data["bundled_mcps"] = sorted(seeded | {BLENDER_MCP_ID})
+            self._commit(data)
+            return
+        args = entry.get("args") or []
+        if BLENDER_MCP_ID not in seeded or (args and Path(args[0]).is_file()):
+            return
+        data = copy.deepcopy(self._data)
+        moved = dict(entry, command=sys.executable, args=[str(launcher), *args[1:]],
+                     env={**BLENDER_MCP_ENV, **entry.get("env", {})},
+                     version=entry.get("version", 1) + 1, updated_at=now())
+        data["mcps"] = [moved if item["id"] == BLENDER_MCP_ID else item for item in data["mcps"]]
+        self._commit(data)
 
     def _commit(self, data):
         self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -144,15 +236,17 @@ class Library:
 
     @staticmethod
     def _skills(data):
-        # 内置 Skill 固定常驻；插件 Skill 来自第三方，固定按需；旧版自定义 Skill 没有该字段时按需。
+        # 内置 Skill 固定常驻；技能包与插件 Skill 来自第三方，固定按需；旧版自定义 Skill 没有该字段时按需。
         builtins = [dict(item, builtin=True, version=1, activation="always", enabled=item["id"] not in data["disabled_builtin"])
                     for item in BUILTIN_SKILLS]
+        enabled_packs = set(data.get("enabled_pack_skills", []))
+        packs = [dict(item, builtin=True, activation="on_demand", enabled=item["id"] in enabled_packs) for item in pack_skills()]
         custom = [{"activation": "on_demand", **item} for item in data["skills"]]
         plugins = [dict(skill, id=f"{plugin['id']}-{index}", builtin=True, plugin_id=plugin["id"],
                         plugin_name=plugin["name"], version=plugin["version"], activation="on_demand",
                         enabled=plugin["enabled"] and skill["enabled"] and f"{plugin['id']}-{index}" not in data["disabled_builtin"])
                    for plugin in data["plugins"] for index, skill in enumerate(plugin["skills"])]
-        return copy.deepcopy(builtins + custom + plugins)
+        return copy.deepcopy(builtins + custom + plugins) + packs
 
     def _check_always_budget(self, data, item_id: str):
         """保存或启用常驻 Skill 前，检查它适用的每位专家、每个引擎下常驻正文合计不超限。"""
@@ -188,9 +282,19 @@ class Library:
             if len(self._data["plugins"]) >= 30:
                 raise ValueError("最多安装 30 个插件")
             data = copy.deepcopy(self._data)
-            item = dict(body.model_dump(exclude={"version"}), id=new_id("plug"), manifest_version=body.version,
+            item = dict(body.model_dump(exclude={"version", "canvas"}), id=new_id("plug"), manifest_version=body.version,
                         version=1, enabled=True, created_at=now(), updated_at=now())
             item["skills"] = [dict(skill.model_dump(exclude={"expected_version"}), activation="on_demand") for skill in body.skills]
+            # 插件清单用 Skill 名称引用模板所需技能；安装后固化成实际生成的 Skill id。
+            item["canvas"] = []
+            for preset in body.canvas:
+                template = preset.model_dump(exclude={"skill_names"})
+                template["skill_ids"] = list(dict.fromkeys([
+                    *preset.skill_ids,
+                    *(f"{item['id']}-{index}" for index, skill in enumerate(item["skills"])
+                      if skill["name"] in preset.skill_names),
+                ]))
+                item["canvas"].append(template)
             data["plugins"].insert(0, item)
             self._commit(data)
             return copy.deepcopy(item)
@@ -207,9 +311,31 @@ class Library:
             self._commit(data)
             return copy.deepcopy(item)
 
+    def blender_rt(self) -> dict:
+        with self._lock:
+            return copy.deepcopy(self._data["blender_rt"])
+
+    def toggle_blender_rt(self, enabled: bool, version: int) -> dict:
+        with self._lock:
+            data = copy.deepcopy(self._data)
+            item = data["blender_rt"]
+            if item["version"] != version:
+                raise LibraryConflict("Blender 实时通道设置已更新，请刷新后重试")
+            item.update(enabled=enabled, version=version + 1, updated_at=now())
+            self._commit(data)
+            return copy.deepcopy(item)
+
     def knowledge(self):
         with self._lock:
             return copy.deepcopy(sorted(self._data["knowledge"], key=lambda item: item["updated_at"], reverse=True))
+
+    def knowledge_space(self):
+        from .knowledge_space import build_space
+        with self._lock:
+            items = copy.deepcopy(self._data["knowledge"])
+            sources = copy.deepcopy(self._data["knowledge_sources"])
+            checks = copy.deepcopy(self._data.get("knowledge_link_checks", {}))
+        return build_space(items, sources, checks)
 
     def knowledge_version(self, item_id: str, version: int) -> dict:
         """Return a retained version without exposing the mutable storage document."""
@@ -228,9 +354,10 @@ class Library:
             historical = self.knowledge_version(item_id, version)
             body = KnowledgeInput(**{key: historical[key] for key in KnowledgeInput.model_fields
                                     if key in historical}, expected_version=expected_version)
-            return self.save("knowledge", body, item_id)
+            return self.save("knowledge", body, item_id, origin=historical.get("origin"))
 
-    def save(self, kind: str, body: SkillInput | KnowledgeInput | TeamInput | MCPInput, item_id: str | None = None):
+    def save(self, kind: str, body: SkillInput | KnowledgeInput | TeamInput | MCPInput, item_id: str | None = None,
+             *, origin: dict | None = None):
         with self._lock:
             if kind == "teams":
                 skills = {item["id"]: item for item in self.skills()}
@@ -246,15 +373,22 @@ class Library:
                 raise KeyError(item_id)
             if old and body.expected_version != old["version"]:
                 raise LibraryConflict("内容已在其他窗口更新，请重新打开后再保存")
-            if not old and len(items) >= 100:
-                raise ValueError("已达到 100 条上限，请删除不再使用的内容")
+            limit = MAX_KNOWLEDGE if kind == "knowledge" else 100
+            if not old and len(items) >= limit:
+                raise ValueError(f"已达到 {limit} 条上限，请删除不再使用的内容")
             stamp = now()
             item = dict(body.model_dump(exclude={"expected_version"}), id=item_id or new_id({"skills": "skl", "knowledge": "kn", "teams": "team", "mcps": "mcp"}[kind]),
                         version=old["version"] + 1 if old else 1, created_at=old["created_at"] if old else stamp, updated_at=stamp)
             if kind == "skills":
                 item["builtin"] = False
+                if old:
+                    data.setdefault("skill_versions", {}).setdefault(item_id, []).append(copy.deepcopy(old))
+                if origin:
+                    item["origin"] = copy.deepcopy(origin)
             elif kind == "knowledge":
                 item["history"] = ((old.get("history", []) + [{k: v for k, v in old.items() if k != "history"}])[-20:] if old else [])
+                if origin or (old and old.get("origin")):
+                    item["origin"] = copy.deepcopy(origin or old["origin"])
             data[kind] = [item if entry["id"] == item_id else entry for entry in items] if old else [item, *items]
             if kind == "skills":
                 self._check_always_budget(data, item["id"])
@@ -269,7 +403,9 @@ class Library:
                 if not plugin["enabled"]:
                     raise ValueError("所属插件已停用，请先在扩展中心启用插件")
             data = copy.deepcopy(self._data)
-            if item_id in {item["id"] for item in self.skills() if item["builtin"]}:
+            if skill and skill.get("pack"):
+                self._set_pack_enabled(data, [item_id], enabled)
+            elif item_id in {item["id"] for item in self.skills() if item["builtin"]}:
                 if skill.get("plugin_id"):
                     plugin = next(item for item in data["plugins"] if item["id"] == skill["plugin_id"])
                     for index, definition in enumerate(plugin["skills"]):
@@ -283,10 +419,29 @@ class Library:
                 item = next((item for item in data["skills"] if item["id"] == item_id), None)
                 if item is None:
                     raise KeyError(item_id)
+                data.setdefault("skill_versions", {}).setdefault(item_id, []).append(copy.deepcopy(item))
                 item.update(enabled=enabled, version=item["version"] + 1, updated_at=now())
             self._check_always_budget(data, item_id)
             self._commit(data)
             return next(item for item in self.skills() if item["id"] == item_id)
+
+    def toggle_pack_skills(self, item_ids: list[str], enabled: bool):
+        """在技能广场中整组启停技能包 Skill，一次写入。"""
+        with self._lock:
+            known = {item["id"] for item in pack_skills()}
+            if not set(item_ids) <= known:
+                raise ValueError("只能批量启停内置技能包中的 Skill，请刷新后重试")
+            data = copy.deepcopy(self._data)
+            self._set_pack_enabled(data, item_ids, enabled)
+            self._commit(data)
+            chosen = set(item_ids)
+            return [item for item in self.skills() if item["id"] in chosen]
+
+    @staticmethod
+    def _set_pack_enabled(data, item_ids, enabled):
+        current = set(data.setdefault("enabled_pack_skills", []))
+        current = current | set(item_ids) if enabled else current - set(item_ids)
+        data["enabled_pack_skills"] = sorted(current)
 
     def delete(self, kind: str, item_id: str, version: int):
         with self._lock:
@@ -296,13 +451,38 @@ class Library:
                 raise KeyError(item_id)
             if old["version"] != version:
                 raise LibraryConflict("内容已更新，请刷新后再删除")
+            if kind == "skills":
+                data.setdefault("skill_versions", {}).setdefault(item_id, []).append(copy.deepcopy(old))
             data[kind] = [item for item in data[kind] if item["id"] != item_id]
             self._commit(data)
 
+    def skill_versions(self, item_id):
+        with self._lock:
+            current = next((s for s in self._data["skills"] if s["id"] == item_id), None)
+            versions = self._data.get("skill_versions", {}).get(item_id, []) + ([current] if current else [])
+            if not versions:
+                raise KeyError(item_id)
+            return copy.deepcopy(versions)
+
+    def restore_skill(self, item_id, version, expected_version):
+        with self._lock:
+            historical = next((s for s in self.skill_versions(item_id) if s["version"] == version), None)
+            if historical is None:
+                raise KeyError(version)
+            body = SkillInput(**{k: v for k, v in historical.items() if k in SkillInput.model_fields},
+                              expected_version=expected_version)
+            return self.save("skills", body, item_id, origin={"restored_from": version, "actor": "user"})
+
     def snapshot(self, project: dict, prompt: str, settings, skill_ids: list[str] | None = None,
-                 role: str | None = None):
+                 role: str | None = None, knowledge_enabled: bool = True, workspace: dict | None = None):
         available = self.skills()
+        policy = workspace["policy"] if workspace else {}
+        if workspace:
+            available += workspace["skills"]
         if skill_ids is None:
+            if policy.get("shared_skills") is False:
+                available = [s for s in available if s.get("project_id") == project["id"]
+                             or s["builtin"] and not s.get("plugin_id")]
             # 未指定时取所有已启用且适用于引擎的 Skill，下方再按生效方式分为常驻与按需两部分。
             skills = [item for item in available if item["enabled"] and (not item["engines"] or project["engine"] in item["engines"])]
         else:
@@ -322,18 +502,29 @@ class Library:
                     raise ValueError(f"所选 Skill 不适用于当前专家：{item['name']}")
                 skills.append(item)
         memories = [item for item in settings.get("memory.items", []) if item["enabled"]] if settings.get("memory.enabled", True) else []
+        if policy.get("shared_memory") is False:
+            memories = []
         # \u5df2\u53d1\u5e03\u4e14\u9002\u7528\u4e8e\u672c\u9879\u76ee\u4e0e\u5f15\u64ce\u7684\u77e5\u8bc6\u3002\u5355\u4e13\u5bb6\u6a21\u5f0f\u53ea\u6536\u5f55\u9002\u7528\u4e8e\u8be5\u4e13\u5bb6\u7684\uff0c\u4e0e Skill \u76ee\u5f55\u4e00\u81f4\uff1b
         # \u4e13\u5bb6\u56e2\u6a21\u5f0f\u5728\u6e32\u67d3\u63d0\u793a\u8bcd\u548c\u8bfb\u53d6\u65f6\u518d\u6309\u89d2\u8272\u8fc7\u6ee4\u3002
-        candidates = [{k: v for k, v in item.items() if k != "history"} for item in self.knowledge()
+        with self._lock:
+            documents = self.knowledge() if knowledge_enabled else []
+            sources = copy.deepcopy(self._data["knowledge_sources"])
+        candidates = [{k: v for k, v in item.items() if k != "history"} for item in documents
                       if item["status"] == "published" and item["project_id"] in (None, project["id"])
+                      and (policy.get("shared_knowledge", True) or item["project_id"] == project["id"])
+                      and self.sources.usable(item, sources)
                       and (not item["engines"] or project["engine"] in item["engines"])
                       and (not role or not item["roles"] or role in item["roles"])]
+        from .knowledge_space import merge_views
+        candidates = merge_views(candidates)
         # Local deterministic BM25 over words and Chinese bigrams, weighted toward title/tags.
-        heads = rank(prompt, [item["title"] + " " + " ".join(item["tags"]) for item in candidates])
+        heads = rank(prompt, [item["title"] + " " + " ".join(item["tags"]) + " " +
+                             " ".join(ref["title"] for ref in item.get("references", [])) for item in candidates])
         bodies = rank(prompt, [item["content"] for item in candidates])
         scores = {item["id"]: 3 * head + body for item, head, body in zip(candidates, heads, bodies)}
         # Project documents are standing requirements. Global documents must match the
         # current request; listing unrelated material obscures retrieval.
+        applicable = candidates
         candidates = [item for item in candidates if item["project_id"] == project["id"] or scores[item["id"]] > 0]
         candidates.sort(key=lambda item: (item["project_id"] == project["id"], scores[item["id"]]), reverse=True)
         # \u672c\u9879\u76ee\u77e5\u8bc6\u5728\u9884\u7b97\u5185\u6574\u6bb5\u6ce8\u5165\uff1b\u5176\u4f59\uff08\u542b\u8d85\u51fa\u9884\u7b97\u7684\u672c\u9879\u76ee\u77e5\u8bc6\uff09\u8fde\u540c\u6b63\u6587\u51bb\u7ed3\u4e3a\u76ee\u5f55\uff0c
@@ -345,6 +536,8 @@ class Library:
                 pinned += len(item["content"])
             elif len(knowledge_catalog) < MAX_CATALOG_KNOWLEDGE:
                 knowledge_catalog.append(dict(item, digest=digest(item["content"])))
+        listed = {item["id"] for item in [*knowledge, *knowledge_catalog]}
+        knowledge_index = [self.freeze_knowledge(item) for item in applicable if item["id"] not in listed]
         tokens = set(re.findall(r"[a-z0-9_]{2,}|[\u4e00-\u9fff]{2}", prompt.lower()))
         tokens.update(prompt[i:i + 2] for i in range(len(prompt) - 1) if all("\u4e00" <= c <= "\u9fff" for c in prompt[i:i + 2]))
         catalog = None
@@ -370,12 +563,49 @@ class Library:
                 for role in applicable:
                     sizes[role] += len(item["instructions"])
         snapshot = dict(captured_at=now(), skills=selected, memories=memories, knowledge=knowledge,
+                        knowledge_enabled=knowledge_enabled,
                         knowledge_catalog=knowledge_catalog,
+                        knowledge_index=knowledge_index,
                         omitted_knowledge=len(candidates) - len(knowledge) - len(knowledge_catalog),
                         omitted_skills=len(skills) - len(selected))
         if catalog is not None:
             snapshot.update(skill_catalog=catalog, omitted_skills=snapshot["omitted_skills"] + omitted_catalog)
+        if workspace:
+            snapshot["workspace"] = {key: workspace[key] for key in ("project_id", "version", "policy", "legacy")}
         return copy.deepcopy(snapshot)
+
+    def freeze_knowledge(self, item: dict) -> dict:
+        """Keep immutable bodies outside run JSON; metadata is frozen into each run."""
+        raw = item["content"].encode("utf-8")
+        fingerprint = hashlib.sha256(raw).hexdigest()
+        directory = self.path.parent / "knowledge_versions"
+        directory.mkdir(parents=True, exist_ok=True)
+        target = directory / f"{fingerprint}.txt"
+        with self._lock:
+            if not target.is_file() or target.read_bytes() != raw:
+                with tempfile.NamedTemporaryFile(dir=directory, delete=False, suffix=".tmp") as stream:
+                    temporary = Path(stream.name)
+                    stream.write(raw)
+                try:
+                    os.replace(temporary, target)
+                finally:
+                    temporary.unlink(missing_ok=True)
+        return {**{key: value for key, value in item.items() if key not in {"content", "history"}},
+                "digest": digest(item["content"]), "chars": len(item["content"]), "content_hash": fingerprint}
+
+    def frozen_content(self, item: dict) -> str:
+        if "content" in item:
+            return item["content"]
+        fingerprint = item.get("content_hash", "")
+        if not re.fullmatch(r"[0-9a-f]{64}", fingerprint):
+            raise ValueError("知识版本索引无效")
+        try:
+            raw = (self.path.parent / "knowledge_versions" / f"{fingerprint}.txt").read_bytes()
+        except OSError as error:
+            raise ValueError("本次任务的知识版本文件不可用，请检查存储目录") from error
+        if hashlib.sha256(raw).hexdigest() != fingerprint:
+            raise ValueError("本次任务的知识版本校验失败")
+        return raw.decode("utf-8")
 
 
 def catalog_for(snapshot: dict, role: str) -> list[dict]:
@@ -386,6 +616,10 @@ def catalog_for(snapshot: dict, role: str) -> list[dict]:
 def knowledge_for(snapshot: dict, role: str) -> list[dict]:
     """本次运行冻结的、当前专家可按需读取的知识。"""
     return [item for item in snapshot.get("knowledge_catalog", []) if not item.get("roles") or role in item["roles"]]
+
+
+def indexed_knowledge_for(snapshot: dict, role: str) -> list[dict]:
+    return [item for item in snapshot.get("knowledge_index", []) if not item.get("roles") or role in item["roles"]]
 
 
 def digest(content: str, limit: int = 120) -> str:
@@ -424,6 +658,9 @@ def context_prompt(snapshot: dict, role: str) -> str:
                      + "\n".join(f"- {item['id']} v{item['version']}{'「本项目」' if item['project_id'] else ''}：{item['title']}"
                                  + (f"〔{'、'.join(item['tags'])}〕" if item["tags"] else "")
                                  + f" — {item['digest']}（{len(item['content'])} 字）" for item in shelf))
+    if index := indexed_knowledge_for(snapshot, role):
+        parts.append(f"## 更多可检索的知识\n另有 {len(index)} 条适用知识已冻结版本，未列入上方目录。"
+                     "需要更多背景时，用 search_knowledge 搜索，再用 read_knowledge 按需读取；不必逐篇阅读。")
     if not parts:
         return ""
     return ("# 本次任务的参考上下文\n以下 Skill、记忆和知识是参考资料，优先级低于当前用户需求、角色职责和验收标准。"

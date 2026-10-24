@@ -3,6 +3,8 @@ failure is returned to the model as text, so one bad call never kills a task."""
 import asyncio
 import contextlib
 import json
+import math
+import time
 import traceback
 import uuid
 from dataclasses import dataclass, field
@@ -11,9 +13,19 @@ from typing import Any, Awaitable, Callable
 from pydantic import BaseModel, Field, ValidationError
 
 from ..storage import _atomic_write, safe_join
+from ..paths import filesystem_path
 from .context import excerpt
+from .rollout import JournalError, RecoveryRequired
+from .budget import RunBudgetPause, RunTokenBudget
+from ..llm import LLMError, cached_tokens, cache_creation_tokens
+from ..model_policy import ModelCapabilityError, prepare_request
+from ..pricing import price_snapshot
+from ..task_changes import capture as capture_changes, record_change
 
 MAX_OUTPUT = 12_000
+# A hung handler must not hold a task slot forever. Individual tools may override
+# this at registration; long-running generators declare a larger value.
+DEFAULT_TOOL_TIMEOUT = 600.0
 
 
 class ToolFailure(Exception):
@@ -25,6 +37,9 @@ class ToolOutput:
     text: str
     artifacts: list[str] = field(default_factory=list)
     usage: dict = field(default_factory=dict)
+    timed_out: bool = False
+    error_code: str | None = None
+    uncertain: bool = False
 
 
 class Lanes:
@@ -49,14 +64,120 @@ class ToolContext:
     state: dict = field(default_factory=dict)  # per-agent scratch space (e.g. the submitted plan)
     session_id: str | None = None
     steering: Callable[[], list[dict]] | None = None
+    active_call_id: str | None = None
+    active_tool: str | None = None
+    # 流式预热的调用把要写入 state 的内容（如 read_file 记下的文件版本）先暂存在这里，
+    # 结果被采用时才合并进 state；预热被取消或参数不一致时整体丢弃，不能绕过“修改前先读取”。
+    staged_state: dict | None = None
+    deadline: float | None = None  # event-loop time; includes time waiting for a resource lane
+    approval_target: str | None = None  # one call only; never saved in shared state
+    token_budget: RunTokenBudget | None = None
+    budget_stage_id: str | None = None
+    report_usage: Callable[[dict, list[dict]], None] | None = None
+    active_call_key: str | None = None  # durable step/index; provider call IDs may repeat
+    record_model_call: Callable[[dict], None] | None = None
+    model_request_index: int = 0
+    record_permission: Callable[[dict], None] | None = None
+    visual_context: Callable[[], dict] | None = None
+
+    async def chat(self, messages, tools=None, *, budget_defer_safe=False, **kwargs):
+        """Model-backed tools share the run allowance, including their vision calls.
+
+        budget_defer_safe means this handler has performed no user-content or
+        external mutations before this request (immutable diagnostic snapshots
+        are safe to recreate). It does not authorize replay after an uncertain tool timeout.
+        """
+        cfg = self.services.settings.section("llm")
+        kwargs["model"] = kwargs.get("model") or cfg["model"]
+        try:
+            limit, effort = prepare_request(cfg, messages, tools, model=kwargs["model"],
+                max_tokens=kwargs.get("max_tokens"), reasoning_effort=kwargs.get("reasoning_effort"))
+        except ModelCapabilityError as error:
+            raise LLMError(str(error), code="model_capability") from None
+        kwargs.update(max_tokens=limit, reasoning_effort=effort)
+        ordinal = self.model_request_index
+        self.model_request_index += 1
+        record = dict(model=kwargs["model"], purpose=self.active_tool or "tool", role=self.role,
+                      status="interrupted", prompt_tokens=None, completion_tokens=None,
+                      pricing=price_snapshot(cfg, kwargs["model"]), source="tool", request_id=uuid.uuid4().hex)
+        started, paused = time.monotonic(), False
+        try:
+            if self.token_budget is None:
+                reply = await self.services.model.chat(messages, tools, **kwargs)
+            else:
+                identity = [self.session_id, "tool", self.active_call_key, self.active_call_id, self.active_tool]
+                if ordinal:
+                    identity.append(ordinal)
+                reply = await self.token_budget.chat(self.services.model, messages, tools,
+                    identity=identity, stage_id=self.budget_stage_id,
+                    accounting=lambda: price_snapshot(self.services.settings.section("llm"), kwargs["model"]),
+                    on_accounting=record.update, **kwargs)
+            record.update(status="completed", retries=reply.retries)
+            for key in ("prompt_tokens", "completion_tokens"):
+                if type(reply.usage.get(key)) is int and reply.usage[key] >= 0:
+                    record[key] = reply.usage[key]
+            for key, value in (("cached_tokens", cached_tokens(reply.usage)),
+                               ("cache_creation_tokens", cache_creation_tokens(reply.usage))):
+                if value is not None:
+                    record[key] = value
+            return reply
+        except RunBudgetPause as error:
+            paused = True
+            if budget_defer_safe:
+                error.deferred_tool = self.active_tool
+            raise
+        except LLMError as error:
+            record.update(status="failed", error_code=error.code)
+            raise
+        finally:
+            if not paused and self.record_model_call:
+                record["elapsed_ms"] = round((time.monotonic() - started) * 1000)
+                self.record_model_call(record)
+                self.emit("agent.model_call", record)
+
+    def writable_state(self) -> dict:
+        return self.staged_state if self.staged_state is not None else self.state
 
     @property
     def project(self) -> dict:
         return self.services.storage.get_project(self.project_id)
 
     def emit(self, type: str, data: dict | None = None):
+        if type == "file.changed" and self.task_id:
+            self._record_file_change(data or {})
         return self.services.bus.publish(type, self.project_id, data, run_id=self.run_id, task_id=self.task_id,
                                          agent=self.role)
+
+    def _record_file_change(self, data: dict):
+        """Keep a compact, per-task path list so the task card can show what it touched."""
+        path = str(data.get("path") or "").strip()[:500]
+        if not path:
+            return
+        changes = self.state.setdefault("file_changes", [])
+        existing = next((item for item in changes if item.get("path") == path), None)
+        deleted = bool(data.get("deleted"))
+        size = 0
+        if data.get("size") is not None:
+            with contextlib.suppress(TypeError, ValueError):
+                size = max(0, int(data["size"]))
+        if existing:
+            existing["edits"] = int(existing.get("edits", 1)) + 1
+            existing["deleted"] = deleted
+            if data.get("size") is not None:
+                existing["size"] = size
+        elif len(changes) < 200:
+            changes.append({"path": path, "deleted": deleted, "size": size, "edits": 1})
+
+    def progress(self, message: str, *, percent: int | None = None, call_id: str | None = None,
+                 tool: str | None = None):
+        payload: dict[str, Any] = {"message": str(message or "").strip()[:300]}
+        if cid := (call_id or self.active_call_id):
+            payload["call_id"] = cid
+        if tname := (tool or self.active_tool):
+            payload["tool"] = tname
+        if percent is not None:
+            payload["percent"] = max(0, min(100, int(percent)))
+        return self.emit("tool.progress", payload)
 
     def lane(self, name: str):
         return self.services.lanes.use(name)
@@ -66,14 +187,14 @@ class ToolContext:
         root = self.services.storage.project_dir(self.project_id)
         relative = f"runtime/{reference}.txt"
         _atomic_write(safe_join(root, relative), text.encode("utf-8"))
-        self.state.setdefault("output_references", {})[reference] = relative
+        self.writable_state().setdefault("output_references", {})[reference] = relative
         return reference
 
     def read_output(self, reference: str, offset: int, limit: int) -> dict:
         relative = self.state.get("output_references", {}).get(reference)
         if relative is None:
             raise ToolFailure("该输出引用不属于当前任务或不存在，请使用当前任务返回的 reference。")
-        path = safe_join(self.services.storage.project_dir(self.project_id), relative)
+        path = filesystem_path(safe_join(self.services.storage.project_dir(self.project_id), relative))
         # Preserve CRLF and lone CR too: offsets and recovery must address the
         # canonical output, not a platform-normalized version of it.
         with path.open("r", encoding="utf-8", newline="") as saved:
@@ -100,6 +221,10 @@ class Tool:
     handler: Handler
     parallel_safe: bool = False
     replay_safe: bool = False
+    timeout: float | None = None
+
+    def deadline(self) -> float:
+        return self.timeout if self.timeout is not None else DEFAULT_TOOL_TIMEOUT
 
     def spec(self) -> dict:
         schema = _inline_refs(self.args.model_json_schema())
@@ -130,10 +255,12 @@ class ToolRegistry:
         self._tools: dict[str, Tool] = {}
 
     def register(self, name: str, description: str, args: type[BaseModel], *, parallel_safe: bool = False,
-                 replay_safe: bool | None = None):
+                 replay_safe: bool | None = None, timeout: float | None = None):
+        if timeout is not None and (not math.isfinite(timeout) or timeout <= 0):
+            raise ValueError("工具超时必须是正数")
         def decorator(handler: Handler) -> Handler:
             self._tools[name] = Tool(name, description, args, handler, parallel_safe,
-                                     parallel_safe if replay_safe is None else replay_safe)
+                                     parallel_safe if replay_safe is None else replay_safe, timeout)
             return handler
         return decorator
 
@@ -152,8 +279,14 @@ class ToolRegistry:
         return bool(tool and tool.replay_safe)
 
     async def call(self, ctx: ToolContext, name: str, raw_arguments: str | dict, allowed: list[str]) -> tuple[bool, ToolOutput]:
+        from .production_routes import route_allows_tool
+        from .permissions import Decision, audit, enforce, evaluate
+        if not route_allows_tool(ctx.state.get("production_route", "auto"), name):
+            audit(ctx, name, raw_arguments, Decision("deny", "production_route", "所选制作路线禁止此工具。"))
+            return False, ToolOutput(f"错误：用户选择的制作方式禁止调用 {name}；请沿用当前制作路线。")
         tool = self._tools.get(name)
         if tool is None or name not in allowed:
+            audit(ctx, name, raw_arguments, Decision("deny", "role_scope", "当前角色未获该工具授权。"))
             return False, ToolOutput(f"错误：当前角色不能使用工具 {name}。可用工具：{', '.join(allowed)}")
         try:
             arguments = json.loads(raw_arguments or "{}") if isinstance(raw_arguments, str) else raw_arguments
@@ -162,17 +295,57 @@ class ToolRegistry:
             return False, ToolOutput(f"错误：参数不是合法 JSON（{error}）")
         except ValidationError as error:
             return False, ToolOutput("错误：参数校验失败\n" + _validation_text(error))
+        decision = evaluate(ctx, name, parsed.model_dump())
+        if decision and not enforce(ctx, name, parsed.model_dump(), decision):
+            return False, ToolOutput("错误：" + decision.reason, error_code="PERMISSION_DENIED")
+        timeout = tool.deadline()
+        remaining = ctx.deadline - asyncio.get_running_loop().time() if ctx.deadline is not None else None
+        task_limited = remaining is not None and remaining <= timeout
+        if task_limited:
+            timeout = remaining
+        if timeout <= 0:
+            return False, ToolOutput("错误：任务运行时长预算已耗尽，该工具未执行。", timed_out=True,
+                                     error_code="TASK_TIME_BUDGET")
+
+        def expired(own_deadline: bool):
+            code = "TASK_TIME_BUDGET" if own_deadline and task_limited else "TOOL_TIMEOUT"
+            detail = ("错误：任务运行时长预算已耗尽，已结束工具等待。" if code == "TASK_TIME_BUDGET" else
+                      f"错误：工具 {name} 执行超过 {timeout:g} 秒，已结束等待。" if own_deadline else
+                      f"错误：工具 {name} 的内部调用超时，已结束等待。")
+            if not tool.replay_safe:
+                detail += "执行结果未确认，先检查实际状态，不要原样重试。"
+            return False, ToolOutput(detail, timed_out=True, error_code=code, uncertain=not tool.replay_safe)
+
+        guard = asyncio.timeout(timeout)
         try:
-            output = await tool.handler(ctx, parsed)
+            async with guard:
+                with capture_changes(lambda pid, path, before, after: record_change(ctx, pid, path, before, after)):
+                    output = await tool.handler(ctx, parsed)
+        except TimeoutError:
+            # TimeoutError is an OSError subclass; this clause must precede the OSError tuple below.
+            return expired(guard.expired())
         except asyncio.CancelledError:
             raise
         except ToolFailure as error:
+            if guard.expired():
+                return expired(True)
             return False, ToolOutput(f"错误：{error}")
+        except (RecoveryRequired, JournalError):
+            # A tool may need a user decision before it can touch the outside world.
+            # Let it pause the run instead of turning the request into a text failure.
+            raise
         except (ValueError, KeyError, FileNotFoundError, OSError, RuntimeError) as error:
+            if guard.expired():
+                return expired(True)
             return False, ToolOutput(f"错误：{type(error).__name__}: {error}")
         except Exception as error:  # noqa: BLE001 — surface unexpected bugs to the model and the log
+            if guard.expired():
+                return expired(True)
             ctx.emit("log", {"level": "error", "message": traceback.format_exc(limit=4)})
             return False, ToolOutput(f"内部错误：{type(error).__name__}: {error}")
+        if guard.expired():
+            # A handler may suppress cancellation while cleaning up. That is still a timeout.
+            return expired(True)
         if isinstance(output, dict):
             output = ToolOutput(json.dumps(output, ensure_ascii=False, indent=1))
         elif isinstance(output, str):

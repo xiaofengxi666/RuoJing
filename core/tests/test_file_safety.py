@@ -175,3 +175,191 @@ def test_binary_asset_imports_are_idempotent_and_reject_unread_or_stale_overwrit
     assert invoke(second, "read_file", path=target)[0]
     assert invoke(second, "import_asset", asset_id=stale, target=target)[0]
     assert (svc.storage.game_dir(pid) / target).read_bytes() == b"stale"
+
+
+def test_edit_file_tolerates_whitespace_and_punctuation_but_only_unique_lines(services):
+    svc = services(lambda m, t: None)
+    pid = svc.storage.create_project("fuzzy", "web", "2d")["id"]
+    svc.storage.write_game_file(pid, "main.js", "function tick() {\n    hp -= 1;  \n    label = \u201cHP\u2014low\u201d;\n}\n"
+                                                "function draw() {\n    hp -= 1;\n}\n")
+    ctx = ToolContext(svc, pid)
+    assert invoke(ctx, "read_file", path="main.js")[0]
+    # 模型写错了缩进和标点：按整行唯一匹配，替换内容平移到文件实际缩进
+    ok, output = invoke(ctx, "edit_file", path="main.js", old="hp -= 1;\nlabel = \"HP-low\";", new="hp -= 2;\nlabel = \"HP\";")
+    assert ok and "第 2–3 行" in output.text, output.text
+    assert svc.storage.read_game_file(pid, "main.js").startswith("function tick() {\n    hp -= 2;\n    label = \"HP\";\n}\n")
+    # 宽松匹配到多处时拒绝修改
+    ok, output = invoke(ctx, "edit_file", path="main.js", old="  hp -= 1;", new="hp = 0;")
+    assert ok, output.text  # 精确子串只出现一次（draw 中），不进入宽松匹配
+    ok, output = invoke(ctx, "edit_file", path="main.js", old="}", new="};")
+    assert not ok and "出现了" in output.text
+    svc.storage.write_game_file(pid, "dup.js", "a  \nb\na \n", expected_revision=None)
+    assert invoke(ctx, "read_file", path="dup.js")[0]
+    ok, output = invoke(ctx, "edit_file", path="dup.js", old="a\n", new="c\n")
+    assert not ok and "匹配到 2 处" in output.text
+    assert svc.storage.read_game_file(pid, "dup.js") == "a  \nb\na \n"
+
+
+def test_edit_file_applies_multiple_edits_atomically(services):
+    svc = services(lambda m, t: None)
+    pid = svc.storage.create_project("multi", "web", "2d")["id"]
+    svc.storage.write_game_file(pid, "cfg.js", "const speed = 1;\nconst jump = 2;\n")
+    ctx = ToolContext(svc, pid)
+    assert invoke(ctx, "read_file", path="cfg.js")[0]
+    ok, output = invoke(ctx, "edit_file", path="cfg.js", edits=[{"old": "speed = 1", "new": "speed = 3"},
+                                                                 {"old": "missing", "new": "x"}])
+    assert not ok and "第 2 处修改失败" in output.text
+    assert svc.storage.read_game_file(pid, "cfg.js") == "const speed = 1;\nconst jump = 2;\n"
+    ok, output = invoke(ctx, "edit_file", path="cfg.js", edits=[{"old": "speed = 1", "new": "speed = 3"},
+                                                                 {"old": "speed = 3;\nconst jump = 2", "new": "speed = 3;\nconst jump = 5"}])
+    assert ok and "替换 2 处" in output.text, output.text
+    assert svc.storage.read_game_file(pid, "cfg.js") == "const speed = 3;\nconst jump = 5;\n"
+    for arguments in ({"old": "a", "edits": [{"old": "a", "new": "b"}]}, {"old": "speed"}, {}):
+        ok, output = invoke(ctx, "edit_file", path="cfg.js", **arguments)
+        assert not ok and "参数校验失败" in output.text
+
+
+def test_search_files_finds_lines_with_glob_regex_and_limits(services):
+    svc = services(lambda m, t: None)
+    pid = svc.storage.create_project("search", "web", "2d")["id"]
+    svc.storage.write_game_file(pid, "src/player.js", "let Score = 0;\nfunction addScore(n) { score += n; }\n")
+    svc.storage.write_game_file(pid, "src/ui/hud.js", "draw(score);\n")
+    svc.storage.write_game_file(pid, "notes.md", "score 规则\n")
+    (svc.storage.game_dir(pid) / "logo.png").write_bytes(b"score")
+    ctx = ToolContext(svc, pid)
+
+    ok, output = invoke(ctx, "search_files", query="score")
+    assert ok and "3 个文件中找到 4 处" in output.text, output.text
+    assert "src/player.js:2: function addScore" in output.text and "logo.png" not in output.text
+    ok, output = invoke(ctx, "search_files", query="score", case_sensitive=True, glob="*.js")
+    assert ok and "notes.md" not in output.text and "player.js:1" not in output.text and "hud.js:1" in output.text
+    ok, output = invoke(ctx, "search_files", query=r"add\w+\(", regex=True, glob="src/*.js")
+    assert ok and "1 个文件中找到 1 处" in output.text
+    ok, output = invoke(ctx, "search_files", query="score", limit=1)
+    assert ok and "仅列出前 1 处" in output.text
+    ok, output = invoke(ctx, "search_files", query="(", regex=True)
+    assert not ok and "正则表达式无效" in output.text
+    assert invoke(ctx, "search_files", query="nothing-here")[1].text.startswith("没有找到匹配")
+    # 搜索不等于读取：直接修改仍要求先 read_file
+    ok, output = invoke(ctx, "edit_file", path="src/ui/hud.js", old="score", new="hp")
+    assert not ok and "read_file" in output.text
+
+
+def test_edit_file_preserves_mixed_line_endings_and_bom_via_lcs(services):
+    svc = services(lambda m, t: None)
+    pid = svc.storage.create_project("mixed_eol", "web", "2d")["id"]
+    game = svc.storage.game_dir(pid)
+    # 混合换行符 + BOM：第1行 CRLF，第2行 LF，第3行 CRLF
+    (game / "mixed.js").write_bytes("\ufeffconst a = 1;\r\nconst b = 2;\nconst c = 3;\r\n".encode("utf-8"))
+    ctx = ToolContext(svc, pid)
+    assert invoke(ctx, "read_file", path="mixed.js")[0]
+    ok, output = invoke(ctx, "edit_file", path="mixed.js", old="const a = 1;\nconst b = 2;", new="const a = 1;\nconst b = 20;")
+    assert ok, output.text
+    # 未改动的第1行仍保持 \r\n，第2行保持 \n，第3行保持 \r\n，BOM 仍保留
+    assert (game / "mixed.js").read_bytes() == "\ufeffconst a = 1;\r\nconst b = 20;\nconst c = 3;\r\n".encode("utf-8")
+
+
+def test_patch_files_atomic_multi_file_add_update_delete_and_syntax_hint(services):
+    svc = services(lambda m, t: None)
+    pid = svc.storage.create_project("patch_test", "web", "2d")["id"]
+    svc.storage.write_game_file(pid, "src/old.js", "const x = 1;\n")
+    svc.storage.write_game_file(pid, "src/remove.js", "obsolete();\n")
+    ctx = ToolContext(svc, pid)
+    assert invoke(ctx, "read_file", path="src/old.js")[0]
+    assert invoke(ctx, "read_file", path="src/remove.js")[0]
+
+    # 任一文件替换失败时，所有文件均不改动
+    ok, output = invoke(ctx, "patch_files", files=[
+        {"action": "add", "path": "src/new.js", "content": "export const y = 2;\n"},
+        {"action": "update", "path": "src/old.js", "edits": [{"old": "nonexistent", "new": "3"}]},
+        {"action": "delete", "path": "src/remove.js"},
+    ])
+    assert not ok and "全部文件未改动" in output.text
+    assert not (svc.storage.game_dir(pid) / "src/new.js").exists()
+    assert svc.storage.read_game_file(pid, "src/old.js") == "const x = 1;\n"
+    assert (svc.storage.game_dir(pid) / "src/remove.js").exists()
+
+    # 全部合法时一次性原子完成，并对 JSON 提供轻量语法检查提醒
+    ok, output = invoke(ctx, "patch_files", files=[
+        {"action": "add", "path": "src/new.js", "content": "export const y = 2;\n"},
+        {"action": "add", "path": "config.json", "content": "{broken json"},
+        {"action": "update", "path": "src/old.js", "edits": [{"old": "x = 1", "new": "x = 10"}]},
+        {"action": "delete", "path": "src/remove.js"},
+    ])
+    assert ok, output.text
+    assert "A src/new.js" in output.text and "M src/old.js" in output.text and "D src/remove.js" in output.text
+    assert "语法提醒：JSON" in output.text
+    assert svc.storage.read_game_file(pid, "src/new.js") == "export const y = 2;\n"
+    assert svc.storage.read_game_file(pid, "src/old.js") == "const x = 10;\n"
+    assert not (svc.storage.game_dir(pid) / "src/remove.js").exists()
+
+
+
+def test_patch_files_rolls_back_when_a_write_fails_midway(services, monkeypatch):
+    import ruojing.storage as storage_module
+    svc = services(lambda m, t: None)
+    pid = svc.storage.create_project("patch_rollback", "web", "2d")["id"]
+    svc.storage.write_game_file(pid, "a.js", "const a = 1;\n")
+    svc.storage.write_game_file(pid, "b.js", "const b = 1;\n")
+    svc.storage.write_game_file(pid, "gone.js", "old();\n")
+    ctx = ToolContext(svc, pid)
+    for path in ("a.js", "b.js", "gone.js"):
+        assert invoke(ctx, "read_file", path=path)[0]
+    real_write = storage_module._atomic_write
+
+    def flaky(path, content):
+        if path.name == "b.js":
+            raise PermissionError("文件被其他程序占用")  # Windows 上常见的中途失败
+        real_write(path, content)
+
+    monkeypatch.setattr(storage_module, "_atomic_write", flaky)
+    ok, output = invoke(ctx, "patch_files", files=[
+        {"action": "add", "path": "new.js", "content": "const n = 1;\n"},
+        {"action": "update", "path": "a.js", "edits": [{"old": "a = 1", "new": "a = 2"}]},
+        {"action": "update", "path": "b.js", "edits": [{"old": "b = 1", "new": "b = 2"}]},
+        {"action": "delete", "path": "gone.js"},
+    ])
+    assert not ok and "占用" in output.text
+    game = svc.storage.game_dir(pid)
+    assert not (game / "new.js").exists()
+    assert svc.storage.read_game_file(pid, "a.js") == "const a = 1;\n"
+    assert svc.storage.read_game_file(pid, "b.js") == "const b = 1;\n"
+    assert (game / "gone.js").exists()
+    # 回滚后版本表仍对应原内容，修复占用后可以直接重试
+    monkeypatch.setattr(storage_module, "_atomic_write", real_write)
+    ok, output = invoke(ctx, "patch_files", files=[
+        {"action": "update", "path": "a.js", "edits": [{"old": "a = 1", "new": "a = 2"}]},
+        {"action": "delete", "path": "gone.js"},
+    ])
+    assert ok, output.text
+    assert svc.storage.read_game_file(pid, "a.js") == "const a = 2;\n" and not (game / "gone.js").exists()
+
+
+@pytest.mark.parametrize("path,content,expected", [
+    ("tsconfig.json", '{\n  // 编译选项\n  "compilerOptions": {"strict": true, /* 严格 */ "target": "es2022",},\n}\n', ""),
+    (".vscode/settings.json", '{"editor.tabSize": 2, // 注释\n}', ""),
+    ("data/levels.json", '{"a": 1,}', "JSON 第 1 行"),
+    ("player.gd", 'extends Node2D\n\nfunc _ready():\n\tvar s = "(" # )\n\tprint(s)\n', ""),
+    ("player.gd", 'extends Node2D\n\nfunc _ready():\n\tprint(Vector2(1, 2)\n\nfunc b():\n\tpass\n', "GDScript 第 4 行的「(」没有闭合"),
+    ("player.gd", 'func a():\n\tpass\n\nfunc b():\n    pass\n', "GDScript 第 5 行用空格缩进，而文件前面用的是制表符"),
+    ("player.gd", 'var d = {\n    "k": 1,\n}\nfunc a():\n\tpass\n', ""),  # 括号内的对齐不算缩进
+    ("Player.cs", 'class P {\n  string s = @"a""}"; // }\n  char c = \'{\';\n  void M() { }\n}\n', ""),
+    ("Player.cs", 'class P {\n  void M() {\n    if (x) { }\n}\n', "C# 第 1 行的「{」没有闭合"),
+    ("Player.cs", 'class P {\n  void M() { var a = (1 + 2]; }\n}\n', "C# 第 2 行的「]」与第 2 行的「(」不匹配"),
+])
+def test_syntax_hint_languages(services, path, content, expected):
+    from ruojing.tools.syntax import syntax_hint
+    svc = services(lambda m, t: None)
+    hint = asyncio.run(syntax_hint(svc, path, content.encode("utf-8")))
+    assert (expected in hint and hint) if expected else hint == ""
+
+
+def test_javascript_syntax_hint_uses_node(services):
+    from ruojing.config import find_executable
+    from ruojing.tools.syntax import syntax_hint
+    if not find_executable("", "NODE", ["node"]):
+        pytest.skip("未找到 node")
+    svc = services(lambda m, t: None)
+    assert asyncio.run(syntax_hint(svc, "src/main.js", b"import x from './x.js';\nexport const a = 1;\n")) == ""
+    hint = asyncio.run(syntax_hint(svc, "src/main.js", b"const a = 1;\nconst = 2;\nconst b = 3;\n"))
+    assert "JavaScript 第 2 行语法错误" in hint and "SyntaxError" in hint

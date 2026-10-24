@@ -4,11 +4,14 @@ import copy
 import time
 
 from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi.responses import Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from .config import DEFAULTS, SECRET_KEYS
 from .library import KnowledgeInput, LibraryConflict, SkillInput
+from .knowledge_sources import SourceInput, SourcePatch, SyncInput, ResolveInput
 from .llm import OpenAICompatible
+from .skillhub import SkillHubExport, export_skill_package
 
 router = APIRouter(prefix="/api")
 
@@ -26,6 +29,8 @@ def mutate(action):
         raise HTTPException(409, str(error)) from None
     except ValueError as error:
         raise HTTPException(422, str(error)) from None
+    except OSError:
+        raise HTTPException(503, "无法读写本地资料存储，请检查磁盘空间和访问权限后重试") from None
 
 
 @router.get("/skills")
@@ -38,6 +43,13 @@ async def create_skill(request: Request, body: SkillInput):
     return mutate(lambda: library(request).save("skills", body))
 
 
+@router.post("/skills/skillhub-export")
+def export_skillhub(body: SkillHubExport):
+    return Response(export_skill_package(body), media_type="application/zip", headers={
+        "Content-Disposition": f'attachment; filename="{body.filename}"',
+    })
+
+
 @router.put("/skills/{item_id}")
 async def update_skill(request: Request, item_id: str, body: SkillInput):
     return mutate(lambda: library(request).save("skills", body, item_id))
@@ -45,6 +57,33 @@ async def update_skill(request: Request, item_id: str, body: SkillInput):
 
 class SkillToggle(BaseModel):
     enabled: bool
+
+
+class SkillRestore(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    version: int = Field(ge=1)
+    expected_version: int = Field(ge=1)
+
+
+@router.get("/skills/{item_id}/versions")
+def skill_versions(request: Request, item_id: str):
+    return mutate(lambda: library(request).skill_versions(item_id))
+
+
+@router.post("/skills/{item_id}/restore")
+def restore_skill(request: Request, item_id: str, body: SkillRestore):
+    return mutate(lambda: library(request).restore_skill(item_id, body.version, body.expected_version))
+
+
+class PackSkillToggle(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    ids: list[str] = Field(min_length=1, max_length=200)
+    enabled: bool
+
+
+@router.patch("/skills")
+async def toggle_pack_skills(request: Request, body: PackSkillToggle):
+    return mutate(lambda: library(request).toggle_pack_skills(body.ids, body.enabled))
 
 
 @router.patch("/skills/{item_id}")
@@ -61,6 +100,58 @@ async def delete_skill(request: Request, item_id: str, version: int = Query(ge=1
 @router.get("/knowledge")
 async def knowledge(request: Request):
     return library(request).knowledge()
+
+
+@router.get("/knowledge-space")
+async def knowledge_space(request: Request):
+    return await asyncio.to_thread(library(request).knowledge_space)
+
+
+class CitationCheckIn(BaseModel):
+    expected_version: int = Field(ge=1)
+
+
+@router.post("/knowledge/{item_id}/check-citations")
+async def check_citations(request: Request, item_id: str, body: CitationCheckIn):
+    from .knowledge_space import check_external_citations
+    return await asyncio.to_thread(mutate, lambda: check_external_citations(library(request), item_id, body.expected_version))
+
+
+@router.get("/knowledge-sources")
+async def knowledge_sources(request: Request):
+    return library(request).sources.list()
+
+
+@router.post("/knowledge-sources", status_code=201)
+async def create_knowledge_source(request: Request, body: SourceInput):
+    check_project(request, body)
+    return mutate(lambda: library(request).sources.create(body))
+
+
+@router.patch("/knowledge-sources/{source_id}")
+async def patch_knowledge_source(request: Request, source_id: str, body: SourcePatch):
+    return mutate(lambda: library(request).sources.patch(source_id, body))
+
+
+@router.delete("/knowledge-sources/{source_id}")
+async def delete_knowledge_source(request: Request, source_id: str, version: int = Query(ge=1)):
+    mutate(lambda: library(request).sources.delete(source_id, version))
+    return {"ok": True}
+
+
+@router.post("/knowledge-sources/{source_id}/sync")
+async def sync_knowledge_source(request: Request, source_id: str, body: SyncInput):
+    return await asyncio.to_thread(mutate, lambda: library(request).sources.sync(source_id, body.expected_version))
+
+
+@router.post("/knowledge-sources/{source_id}/resolve")
+async def resolve_knowledge_source(request: Request, source_id: str, body: ResolveInput):
+    return await asyncio.to_thread(mutate, lambda: library(request).sources.sync(source_id, body.expected_version, body))
+
+
+@router.post("/knowledge-sources/{source_id}/stop")
+async def stop_knowledge_source(request: Request, source_id: str):
+    return mutate(lambda: library(request).sources.cancel(source_id))
 
 
 def check_project(request, body):
@@ -107,6 +198,7 @@ class ContextPreview(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     project_id: str | None = Field(default=None, min_length=1, max_length=100)
     prompt: str = Field(min_length=1, max_length=12000)
+    knowledge_enabled: bool = True
 
 
 @router.post("/context/preview")
@@ -120,7 +212,7 @@ async def preview_context(request: Request, body: ContextPreview):
     else:
         # Empty id cannot match a saved project scope. Skills use the creation default.
         project = {"id": "", "engine": services.settings.get("creation.engine", "web")}
-    snapshot = services.library.snapshot(project, body.prompt, services.settings)
+    snapshot = services.context_snapshot(project, body.prompt, knowledge_enabled=body.knowledge_enabled)
     snapshot["project_memories"] = (services.storage.memory.retrieve(project["id"], body.prompt)
                                     if body.project_id and services.settings.get("memory.enabled", True) else [])
     return snapshot

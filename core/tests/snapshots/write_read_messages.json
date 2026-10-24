@@ -1,0 +1,52 @@
+[
+  {
+    "content": "固定测试系统提示",
+    "role": "system"
+  },
+  {
+    "content": "写文件并检查",
+    "role": "user"
+  },
+  {
+    "content": "写入文件",
+    "role": "assistant",
+    "tool_calls": [
+      {
+        "function": {
+          "arguments": "{\"path\": \"note.txt\", \"content\": \"可回放的内容\"}",
+          "name": "write_file"
+        },
+        "id": "call_write_file_71",
+        "type": "function"
+      }
+    ]
+  },
+  {
+    "content": "已写入 note.txt（6 字符）",
+    "role": "tool",
+    "tool_call_id": "call_write_file_71"
+  },
+  {
+    "content": "检查文件",
+    "role": "assistant",
+    "tool_calls": [
+      {
+        "function": {
+          "arguments": "{\"path\": \"note.txt\"}",
+          "name": "read_file"
+        },
+        "id": "call_read_file_20",
+        "type": "function"
+      }
+    ]
+  },
+  {
+    "content": "    1| 可回放的内容",
+    "role": "tool",
+    "tool_call_id": "call_read_file_20"
+  },
+  {
+    "content": "文件已经写入并回读确认。",
+    "role": "assistant"
+  }
+]

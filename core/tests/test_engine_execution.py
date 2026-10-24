@@ -92,6 +92,25 @@ def test_services_do_not_upgrade_failed_page_execution_to_success(services, monk
     assert "页面加载并运行无报错" not in result["log"]
 
 
+def test_web_smoke_uses_separate_temporary_profiles(tmp_path, monkeypatch):
+    from pathlib import Path
+
+    engine = WebEngine(Settings(tmp_path / "settings.json"))
+    monkeypatch.setattr(engine, "browser", lambda: "browser")
+    profiles = []
+
+    async def process(args, **kwargs):
+        profile = Path(next(arg.split("=", 1)[1] for arg in args if arg.startswith("--user-data-dir=")))
+        assert profile.is_dir() and "--no-sandbox" not in args
+        profiles.append(profile)
+        return 1, "controlled failure"
+
+    monkeypatch.setattr("ruojing.engines.web.run_process", process)
+    for _ in range(2):
+        assert not asyncio.run(engine.smoke("http://localhost/index.html")).ok
+    assert profiles[0] != profiles[1] and all(not path.exists() for path in profiles)
+
+
 @pytest.mark.skipif(not shutil.which("node"), reason="node not installed")
 def test_preview_hook_marks_loaded_execution_and_keeps_errors_without_console_transport():
     from ruojing.preview import CONSOLE_HOOK

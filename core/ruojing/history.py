@@ -9,6 +9,7 @@ import tempfile
 from pathlib import Path, PurePosixPath
 
 from .events import now
+from .paths import filesystem_path
 from .storage import FileConflictError, PathError, _atomic_write, _write_json, content_revision, new_id, safe_join
 
 
@@ -30,7 +31,7 @@ class ProjectHistory:
 
     def root(self, pid):
         self.storage.get_project(pid)
-        return safe_join(self.storage.project_dir(pid), "history")
+        return filesystem_path(safe_join(self.storage.project_dir(pid), "history"))
 
     def get(self, pid, identity):
         if not re.fullmatch(r"ver_[a-f0-9]{12}", identity):
@@ -59,6 +60,27 @@ class ProjectHistory:
         versions = [self.public(self.get(pid, path.stem)) for path in (self.root(pid) / "versions").glob("ver_*.json")]
         return sorted(versions, key=lambda v: (v["created_at"], v["id"]), reverse=True)
 
+    def lineage(self, pid):
+        """当前工程内容继承自哪些版本：返回 (最新版本, 继承链, 全部版本)。
+
+        恢复记录的内容等于目标版本，因此沿 restored_from 回溯；其余版本沿 parent_id。
+        被恢复撤回的版本（含恢复前备份）不在链上；再恢复回去时又重新回到链上。
+        """
+        versions = {v["id"]: v for v in self.list(pid)}
+        if not versions:
+            return None, set(), set()
+        latest = max(v["created_at"] for v in versions.values())
+        parents = {v["parent_id"] for v in versions.values()}
+        # 恢复前备份与恢复记录可能同一毫秒写入，取不是任何版本父节点的那个。
+        tied = sorted((v for v in versions.values() if v["created_at"] == latest), key=lambda v: v["id"])
+        head = next((v for v in tied if v["id"] not in parents), tied[0])["id"]
+        chain, cursor = set(), head
+        while cursor in versions and cursor not in chain:
+            chain.add(cursor)
+            version = versions[cursor]
+            cursor = version["restored_from"] if version["kind"] == "restore" and version.get("restored_from") else version["parent_id"]
+        return head, chain, set(versions)
+
     def capture(self, pid, *, kind, label, run=None, parent_id=None, identity=None, restored_from=None):
         with self.storage._lock:
             root = self.root(pid)
@@ -69,13 +91,16 @@ class ProjectHistory:
                 return self.get(pid, identity)
             files = {}
             for name in self.storage.list_game_files(pid):
-                data, digest = self.storage.read_game_bytes_snapshot(pid, name)
+                digest, size = self.storage.game_file_digest(pid, name)
                 blob = safe_join(root, f"objects/{digest}")
                 if not blob.exists():
+                    data, digest = self.storage.read_game_bytes_snapshot(pid, name)
+                    size = len(data)
+                    blob = safe_join(root, f"objects/{digest}")
                     _atomic_write(blob, data)
                 elif content_revision(blob.read_bytes()) != digest:
                     raise HistoryError("已有快照文件损坏，不能保存新版本")
-                files[name] = {"hash": digest, "size": len(data)}
+                files[name] = {"hash": digest, "size": size}
             revision = manifest_revision(files)
             if revision != self.storage.game_revision(pid):
                 raise FileConflictError("快照期间工程发生变化，请停止外部编辑后重试")
@@ -107,6 +132,7 @@ class ProjectHistory:
                 accepted = accepted and bool(experience and experience.get("contract_hash") == contract_hash(run["acceptance"]))
         return json.loads(json.dumps(dict(accepted=bool(accepted), summary=run.get("summary", ""), error=run.get("error", ""),
             acceptance=run.get("acceptance"), acceptance_history=run.get("acceptance_history", []),
+            steering=run.get("steering", []),
             tasks=[{k: t[k] for k in ("id", "title", "role", "qa", "experience", "playtests", "engine_checks") if k in t}
                    for t in tasks if t.get("qa") or t.get("experience") or t.get("playtests")]), ensure_ascii=False))
 
@@ -208,7 +234,7 @@ class ProjectHistory:
             game = self.storage.project_dir(pid) / "game"
             if game.is_symlink() or getattr(game, "is_junction", lambda: False)():
                 raise PathError("链接工程目录不支持恢复")
-            for directory, dirs, files in os.walk(game, followlinks=False):
+            for directory, dirs, files in os.walk(filesystem_path(game), followlinks=False):
                 if {".git", ".hg", ".svn"}.intersection([*dirs, *files]):
                     raise HistoryError("工程内含版本库数据，请通过原版本控制工具恢复，已停止覆盖")
                 dirs[:] = [name for name in dirs if not (Path(directory) / name).is_symlink()
@@ -251,9 +277,10 @@ class ProjectHistory:
             for part in (lexical, *lexical.parents):
                 if part == game:
                     break
-                if part.is_symlink() or getattr(part, "is_junction", lambda: False)():
+                io_part = filesystem_path(part)
+                if io_part.is_symlink() or getattr(io_part, "is_junction", lambda: False)():
                     raise PathError("恢复路径含链接，已停止恢复")
-            path = safe_join(game, name)
+            path = filesystem_path(safe_join(game, name))
             actual = content_revision(path.read_bytes()) if path.is_file() else None
             old = before["files"].get(name, {}).get("hash")
             new = target["files"].get(name, {}).get("hash")
@@ -264,17 +291,17 @@ class ProjectHistory:
             self.blob(pid, entry)
         for name in sorted(before["files"].keys() - target["files"].keys(), reverse=True):
             path = safe_join(game, name)
-            if path.is_file():
+            if filesystem_path(path).is_file():
                 self.storage.delete_game_file(pid, name, expected_revision=before["files"][name]["hash"])
                 parent = path.parent
                 while parent != game:
                     try:
-                        parent.rmdir()  # Only empty directories, never caches or Git metadata.
+                        filesystem_path(parent).rmdir()  # Only empty directories, never caches or Git metadata.
                     except OSError:
                         break
                     parent = parent.parent
         for name, entry in target["files"].items():
-            path = safe_join(game, name)
+            path = filesystem_path(safe_join(game, name))
             if path.is_file() and content_revision(path.read_bytes()) == entry["hash"]:
                 continue
             expected = before["files"].get(name, {}).get("hash")

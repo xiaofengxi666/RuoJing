@@ -1,0 +1,190 @@
+# 工作空间与长周期创作
+
+若境以现有项目 ID 作为 WorkSpace 标识，不另建一套项目体系。工程文件、资产、运行检查点、项目记忆、专属技能及常驻任务归属于同一个项目。不同项目可以并行制作，同一项目的运行通过现有项目锁顺序执行。
+
+本设计参考本地 PilotDeck 的 `README.zh.md` 中 WorkSpace、白盒记忆、智能路由与 Always-on 的产品说明。未读取、复制、移植或依赖其实现源码；这里的 Python / React 实现基于若境原有的 Storage、Team、Library 和恢复日志独立编写。MCP 服务端使用通用的官方 Python 协议 SDK，与 PilotDeck 无运行依赖。
+
+## 项目边界
+
+在项目详情的「工作空间」管理共享范围、专属技能与常驻任务。
+
+| 资料 | 保存与使用规则 |
+| --- | --- |
+| 工程文件与资产 | 沿用项目自己的源码位置、资产目录及版本历史，不改变外部工程位置 |
+| 专属技能 | 保存于项目 `workspace.json`，支持新建、修订、启停、删除、按需或常驻加载；不进入其他项目的候选目录 |
+| 白盒记忆 | 保存于项目 `memory.json`，记录原始来源、修订、启用状态、生命周期及使用记录 |
+| 常驻任务 | 保存于项目 `automations.json`，包含执行次数、待派发记录、运行关联和最近 50 次结果 |
+| 共享资料 | 项目分别选择是否自动引用共享技能、个人偏好、公共知识及已启用的 MCP 工具 |
+
+**新项目默认关闭四类共享。** 内置游戏制作规范仍然可用。明确为一次任务选择的共享技能会冻结到该任务快照中；这不会打开项目的自动共享，也不会读取另一项目的专属技能。知识仍然遵守原有发布状态、引擎、角色、来源启用及本次知识开关。
+
+升级前没有 `workspace.json` 的项目按原有共享规则读取，界面显示迁移说明。保存项目边界后转为明确的项目配置。不会自动复制全局资料或改写旧运行的参考内容。
+
+工作空间是应用内的资料和调度边界，不是操作系统容器。启用外部 MCP 后，第三方服务仍按其自身文件与网络权限工作；若境不声称能隔离第三方进程。
+
+Windows 下的执行日志、运行锁和原子写入使用系统扩展路径格式访问磁盘，不截短项目目录、文件名或运行编号。工程深层文件的读写、冲突检查、版本快照、恢复和 ZIP 导出同样支持超过传统 260 字符限制的路径；界面和存储记录仍保留原有位置。第三方引擎的路径限制由其自身实现决定。
+
+### 技能沉淀
+
+「工作空间 → 项目专属技能 → 从已完成的制作沉淀」选择一次已完成的运行，点击「提炼技能草稿」：
+
+- 用总结模型调用一次，材料只取这次运行的需求、计划、验收标准、任务与验收结论、团队记录、用户在运行中的修正和交付说明（最多 12000 字），并附本项目已有技能名称以避免重复。不读取其他项目或共享资料。
+- 模型可以判断没有值得沉淀的方法，此时只显示原因。返回内容经与手动技能相同的校验，未知专家 id 会被丢弃。
+- **草稿不会自动生效**：填入技能编辑器，由用户核对、修改后保存。保存时记录 `source_run_id`，界面显示「沉淀自运行 …」；之后编辑技能保留来源，来源必须是本项目的运行。
+- 只能从状态为「已完成」的运行提炼；失败、未完成或其他项目的运行在调用模型之前即被拒绝。
+- 不在后台自动调用模型，避免产生用户不知情的费用。提炼调用的用量记入项目的 `usage_extra.json`，在「用量与成本」中显示。
+
+## 可追溯记忆
+
+「版本历史 → 项目记忆」支持手动记录、修改正文、停用、标记解决或被取代，以及恢复历史修订。修订与回滚均追加版本，不改写原始来源与已经执行的运行快照；保留最近 50 个可回滚修订。
+
+每条记忆可以查看被哪些运行引用，以及引用的修订号。任务的「本次参考」同时显示工作空间配置版本、项目记忆版本和技能/知识快照。修改正文或回滚须提交 `expected_revision`，过时写入返回 409。自动归纳仍使用现有的带来源运行事实，不额外调用模型猜测用户偏好。
+
+### Dream 记忆整理
+
+长周期项目会反复沉淀相近的决定与问题。Dream 在项目空闲时整理记忆，也可在「项目记忆 → 立即整理」手动触发：
+
+- **只合并同类近似重复**：同一类别（设计决定、用户修正、否定方案、历史问题）中，中文双字词 / 标识符集合的 Jaccard 相似度 ≥ 0.8，或一条完整包含另一条，视为重复。不跨类别合并，不改写任何正文，不调用模型。
+- **保留优先级**：用户手动记录或亲自修订、回滚过的记忆体现明确意图，只会作为保留条目，永远不会被合并掉；其余按较新、较完整的条目保留。
+- **可追溯**：被合并的条目状态变为 `merged`，记录 `merged_into` 与 `dream_id`，作为新修订追加到历史中；不再参与新任务检索，已开始运行的快照不变。单条可以「重新作为参考」。
+- **一键回滚**：每次整理生成一个批次（保存在项目 `memory_dreams.json`，保留最近 20 批）。回滚以追加修订的方式恢复整理前状态；整理后又被用户改过的条目会跳过并在结果中列出，不覆盖用户的新修改。
+- **空闲触发**：常驻调度器每分钟最多检查一次；仅当全局记忆开启、工作空间的「Dream 记忆整理」开启（默认开启）、项目没有进行中 / 待确认 / 待恢复的运行、记忆自上次检查后有变化且最近 10 分钟没有新增或修改时才整理。与常驻任务一样只在 Core 运行期间执行。
+
+## 路由与恢复
+
+智能路由复用若境已有自动安排能力：先读取项目并形成验收计划，按任务范围选择单一制作专家或多专家协作，再按现有任务模型配置选择规划、局部制作和复杂制作模型。能力不足时可升级执行路径；保留试玩、QA、失败恢复与用量记录。详见 [自动安排](automatic-routing.md)。
+
+所有入口进入同一 `TaskGateway → Team` 链路，使用相同的项目边界、上下文快照、路由与验收规则。幂等键由项目、入口和请求编号共同确定；相同编号和内容返回原运行，不重复开始制作；相同编号但不同内容返回 409。没有提供编号的旧 Web 请求保持原行为。
+
+## Always-on
+
+常驻任务在 Core 的生命周期内每 5 秒检查到期工作，关闭网页不影响它。Core 退出或电脑休眠时不会执行；重启后读取磁盘状态并恢复。它不自动安装系统服务，也不自动启动电脑。
+
+- 支持指定含时区的首次执行时间、一次性任务或 60 秒至 7 天的固定间隔。
+- 每项任务最多派发 1–1000 次，默认一次；每个项目最多 50 项常驻任务。每轮继续遵守现有 Agent 步数与修复预算。
+- 项目已有运行、等待批准或待恢复工作时，不继续堆积队列。错过多个周期合并为一次到期执行，不补发每一个旧周期。
+- 派发前写入待执行记录；运行保存后才确认派发。中间重启会复用同一个幂等编号，避免重复创建运行。工具副作用继续由原有恢复日志处理，无法确认的写入仍需要用户核对。
+- 失败、未完成、取消、等待计划确认或需要人工恢复时暂停后续派发。处理关联运行后可恢复未达次数上限的任务。
+- 暂停常驻任务只影响后续派发；停止当前制作需要取消对应运行。
+- 调度器以操作系统文件锁选出一个所有者。共享同一数据目录时，应使用一个 Core 承接所有前端写入，不将 JSON 存储当作多节点数据库。
+
+### 成果汇报
+
+常驻任务的每次运行结束（完成、失败、未完成、取消）或进入需要人工处理的状态（等待确认计划、等待恢复）时，Core 在项目数据目录的 `reports/` 下写入一份 Markdown 汇报，并在常驻任务的执行记录中关联文件名。汇报只整理运行记录中已有的事实，不调用模型：
+
+- 运行编号、第几次执行、结果、起止时间与后续安排（下次执行 / 暂停原因 / 已达上限）；自动安排时附执行路径。
+- 执行要求、交付说明、需要处理的错误。
+- 各任务状态及 QA / 体验验收结论，未解决的验收问题（最多列 20 项）。
+- 本轮工程版本相对上一版本的文件改动列表（最多列 50 个文件，完整差异在版本历史中）。
+- 按模型汇总的请求数、失败数、输入 / 输出 Token 与调用耗时；用量未知的调用单独标注。Markdown 汇报仍只展示用量，金额估算见工作空间的「用量与成本」。
+
+每个项目最多保留 200 份汇报，超出时删除最旧的文件。汇报写入失败只记录日志，不影响调度推进。读取接口只接受索引中登记的文件名，不能借此读取项目目录中的其他文件。「工作空间 → Always-on 常驻任务 → 成果汇报」可查看全文与保存位置。
+
+定时记录不含模型密钥，每次实际派发才读取当时的项目资料及模型配置并冻结运行快照。新建常驻任务不会调用模型，实际执行会使用配置的模型额度。
+
+## 用量与成本
+
+「工作空间 → 用量与成本」及 `GET /api/projects/{pid}/usage` 按工作空间汇总已有的模型调用记录：
+
+- 项目合计与按模型合计：请求数、失败数、输入 / 输出 Token、提示词缓存命中、调用耗时，以及分币种费用估算。
+- 每次运行（最近 50 次，可用 `limit` 调整到 200）：入口（网页、CLI、MCP、IM、常驻任务）、状态、执行路径，并按任务会话拆分；制作人规划、交付总结、运行中补充、补救规划和复杂模型重试分别列出。
+- 运行之外的技能提炼、画布调用单独列出并计入合计。
+
+`cached_tokens` 为服务商报告的缓存命中输入 Token（DeepSeek 的 `prompt_cache_hit_tokens`，OpenAI 兼容接口的 `prompt_tokens_details.cached_tokens` 等），`cache_creation_tokens` 为显式缓存写入 Token。计价约定两者均已包含在 `prompt_tokens`，服务商返回其他口径时须先适配；不支持把缓存 Token 另计于 prompt 之外的原生协议。未报告缓存数量的 Token 展示仍为 —，费用能否估算则按下面的规则判断。
+
+在「设置 → 大语言模型 → 模型单价与币种」录入服务商或账户可信报价，默认不预填价格。地址与模型完整名称精确匹配；同一模型在不同端点可用不同价格。币种为三个大写字母，单价按每百万 Token，0 表示明确免费，留空表示未配置。普通输入和输出必填，缓存读写可选，填写的是完整单价而非折扣比例。
+
+费用公式：`((prompt − cached − cache_creation) × input + cached × cache_read + cache_creation × cache_write + completion × output) / 1000000`。请求时保存单价快照，后来改价不会重算历史。CNY、USD 等各自汇总，不自动换汇。缺少价格、请求未确认、缺少输入/输出用量或计数不合法时记为无法估算；配置了缓存价格却没有报告相应数量，或报告了非零缓存用量却未配置其价格，也无法估算。没有缓存单价且没有相应缓存计数时按普通输入估算；明确报告为 0 时不要求该缓存单价。
+
+统计覆盖已记录的专家、摘要、通过 `ToolContext.chat` 发起的看图/试玩截图评审，以及画布和技能提炼调用。图片、3D 生成费用及部分直接服务层评审、服务商内部重试的未报告用量不在完整统计范围；进程在持久化响应前崩溃也可能丢失用量。没有逐次记录的旧运行仅显示合计 Token，不用当前价格补算。估算不是服务商账单，也不是硬性费用上限；运行 Token 预算独立控制，金额不会触发停止。
+
+## Web / CLI / IM / MCP
+
+Core 仍使用已有创作鉴权。启动 Core 与外部客户端时，在各自进程环境中设置同一个 `RUOJING_AUTH_TOKEN`（至少 32 个 ASCII 字符）；客户端通过 `RUOJING_CORE_URL` 指定 Core 地址，默认 `http://127.0.0.1:8765`。不要把凭据放入项目文件或 IM 消息。
+
+在 `core` 目录直接运行：
+
+```powershell
+python -m ruojing.cli workspaces
+python -m ruojing.cli workspace prj_xxx
+python -m ruojing.cli submit prj_xxx "检查本项目配色规范" --mode auto --review-plan --request-id review-001
+python -m ruojing.cli submit prj_xxx "检查配色文件" --mode expert --role designer --skill wsk_xxx --quality low --file palette.json --no-knowledge --request-id palette-001
+python -m ruojing.cli run run_xxx
+python -m ruojing.cli approve run_xxx
+python -m ruojing.cli revise run_xxx --feedback "保留蓝色配色和键盘操作"
+python -m ruojing.cli resume run_xxx --resolutions-file resolutions.json
+python -m ruojing.cli cancel run_xxx
+python -m ruojing.cli schedule prj_xxx "按项目规范进行回归验收" --name "每日验收" --at "2026-10-16T09:00:00+08:00" --every 86400 --count 3
+python -m ruojing.cli schedules prj_xxx
+python -m ruojing.cli schedule-pause prj_xxx sched_xxx --version 1
+python -m ruojing.cli schedule-resume prj_xxx sched_xxx --version 2
+python -m ruojing.cli schedule-delete prj_xxx sched_xxx --version 3
+python -m ruojing.cli memory-add prj_xxx "保留键盘操作" --kind decision
+python -m ruojing.cli memory-edit prj_xxx mem_xxx --text "同时保留键盘和触屏操作" --version 1
+python -m ruojing.cli memory-restore prj_xxx mem_xxx --revision 1 --version 2
+python -m ruojing.cli reports prj_xxx
+python -m ruojing.cli report prj_xxx 20261016-090412-sched_xxx-1.md
+python -m ruojing.cli dream prj_xxx
+python -m ruojing.cli dreams prj_xxx
+python -m ruojing.cli dream-undo prj_xxx dream_xxx
+python -m ruojing.cli usage prj_xxx
+python -m ruojing.cli distill prj_xxx run_xxx
+```
+
+命令返回 JSON，可由其他工具消费；它不会启动第二个执行引擎。安装核心包后也可直接使用 `ruojing` 命令。
+
+`submit` 与 `schedule` 均接受完整的任务选项：`--team-id`、可重复的 `--skill`、`--no-skills`、`--quality`、`--goal-mode`、`--review-plan`、`--no-knowledge`、可重复的 `--file` 和 `--asset`。不指定技能选项时自动匹配，`--no-skills` 对应显式空列表，不能与 `--skill` 同时使用。附件引用本项目已有的工程文件或资产，不上传客户端磁盘文件；跨项目技能和无效附件仍由 Core 拒绝。指定专家团须使用 `team` 或 `auto` 模式。目标模式与 Web 一致，会跳过计划确认并提高修复轮次；单专家模式直接执行。
+
+`approve` / `revise` 支持 `--feedback` 和可重复的 `--answer 问题编号=选项序号`，选项从 0 开始。有修改意见或选择非推荐选项时会重新规划，随后仍需确认新计划。恢复前先用 `run` 查看 `pending_calls`；只有用户核对后才填写 UTF-8 JSON 数组，例如 `[{"session_id":"task:build","key":"从待核对调用读取的 key","decision":"skip"}]`。`retry` 表示重新执行，`skip` 表示不重做该调用；未提供决定的调用继续停在中断状态。
+
+常驻任务的 `--version` 来自 `schedules` 的 `version`；记忆的 `--version` 来自 `memories` 的 `revision`。过时修改返回 409，客户端不会自动用新版本重试覆盖。记忆编辑还可使用 `--state active|resolved|superseded` 和 `--enabled` / `--no-enabled`；回滚追加新修订，保留来源与旧任务快照。
+
+IM 提供可信桥接接口 `POST /api/projects/{pid}/messages`，使用同一 Bearer 鉴权，必须携带稳定的 `request_id`。桥接层须验证平台消息签名、用户身份和会话到项目的绑定，再转发同样的任务字段。当前没有绑定微信、飞书或 Telegram 等具体平台，也不主动向外发送消息；外部平台上线需要自己的接入层与凭据。
+
+MCP 可选安装及启动：
+
+```powershell
+python -m pip install ".[mcp]"
+python -m ruojing.mcp_server
+```
+
+在 MCP 宿主中将 `command` 设为安装了该包的 Python 路径，`args` 设为 `["-m", "ruojing.mcp_server"]`，通过宿主的环境配置传入 Core 地址及凭据。服务使用 stdio，协议由官方 SDK 处理，不向 stdout 输出业务日志。当前提供 22 个工具：
+
+| 范围 | 工具 |
+| --- | --- |
+| 工作空间、运行与用量 | `list_workspaces`、`get_workspace`、`list_runs`、`get_run`、`get_usage` |
+| 制作与恢复 | `submit_task`、`decide_plan`、`resume_run`、`cancel_run` |
+| 白盒记忆与 Dream | `get_memories`、`add_memory`、`update_memory`、`list_dreams`、`dream_memories`、`undo_dream` |
+| 常驻任务与汇报 | `list_schedules`、`create_schedule`、`set_schedule_enabled`、`delete_schedule`、`list_reports`、`read_report` |
+| 技能沉淀 | `distill_skill`（调用一次模型，仅返回待确认草稿） |
+
+写操作带有修改性标注，模型调用与可能访问外部工具的执行操作声明开放世界属性。`submit_task` 接受与 Web 相同的全部任务字段；`create_schedule` 的 `schedule.task` 复用 Core 的 `RunInput`，包含相同的验证与上限。MCP 提交默认要求计划确认，可以在本入口经用户确认后调用 `decide_plan`；单专家与明确开启的目标模式沿用直接执行行为。记忆修改及常驻任务管理必须提供观察到的修订号或版本号。
+
+若境作为 MCP 客户端的能力仍保留，项目必须先启用「MCP 扩展工具」，并遵守服务启停与专家角色限制。
+
+## API 与验证
+
+| 接口 | 用途 |
+| --- | --- |
+| `GET/PUT /api/projects/{pid}/workspace` | 项目边界、`auto_dream` 开关（可省略）、版本冲突检查及调度状态 |
+| `POST /api/projects/{pid}/workspace/skills` | 创建专属技能 |
+| `PUT/DELETE /api/projects/{pid}/workspace/skills/{id}` | 修订或移除专属技能；创建与修订可带 `source_run_id` |
+| `POST /api/projects/{pid}/workspace/skills/distill` | 从已完成的运行提炼技能草稿（`{run_id}`，调用一次模型，不保存） |
+| `GET /api/projects/{pid}/usage` | 按运行、任务会话与模型汇总的用量 |
+| `GET/POST /api/projects/{pid}/memories` | 来源、修订、引用记录及手动记忆 |
+| `PATCH /api/projects/{pid}/memories/{id}` | 修改、状态切换或回滚 |
+| `GET /api/projects/{pid}/memories/dreams` | Dream 开关、上次检查时间与最近 20 次整理批次 |
+| `POST /api/projects/{pid}/memories/dream` | 立即整理；无重复时返回空的 `changes` |
+| `POST /api/projects/{pid}/memories/dreams/{id}/undo` | 回滚一次整理；重复回滚返回 409 |
+| `GET/POST /api/projects/{pid}/schedules` | 查看或创建常驻任务 |
+| `PATCH/DELETE /api/projects/{pid}/schedules/{id}` | 暂停、恢复或移除 |
+| `GET /api/projects/{pid}/reports` | 成果汇报列表（新到旧）与保存目录 |
+| `GET /api/projects/{pid}/reports/{name}` | 读取一份汇报的 Markdown 全文 |
+| `POST /api/projects/{pid}/messages` | 可信 IM 消息接入 |
+| `POST /api/projects/{pid}/runs` | Web、CLI、MCP 的统一任务入口 |
+
+新增回归位于 `core/tests/test_workspace_runtime.py`、`core/tests/test_dream_reports.py` 与 `core/tests/test_skill_distill_usage.py`；生产界面的隔离浏览器夹具为 `core/scripts/verify_workspace_ui.mjs`，会创建独立临时数据并使用受控模型，覆盖桌面、手机、技能、记忆、Dream 整理与回滚、常驻任务、成果汇报、技能沉淀和用量视图。设置 `RUOJING_MCP_PYTHON` 为装有 MCP SDK 的 Python 后，浏览器夹具额外验证真实 CLI、MCP stdio 握手与工具调用、IM 去重和共同执行结果。验证不使用真实模型密钥。
+
+`core/tests/test_workspace_transports.py` 继续验证四个入口的参数与项目快照一致、重试去重、跨入口计划修改与确认、版本冲突，以及未核对写入不能自行重做。`core/tests/test_long_paths.py` 使用真实的长目录验证日志恢复、文件锁、原子写入、工程文件读写、历史恢复和导出。跨入口补齐与长路径修复的实测结果见 [跨入口与长路径验收](evidence/workspace-transports-validation.md)。
+
+本次测试结果与界面截图见 [工作空间验收记录](evidence/workspace-validation.md)。

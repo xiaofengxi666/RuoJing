@@ -3,7 +3,7 @@ id: motion_designer
 name: 动作设计师
 title: 动作设计 / 操作手感
 description: 设计角色移动与战斗的手感参数、动作时序、命中判定与动画状态机，交付可调的动作配置和 MOTION.md，由工程师接入。
-tools: [read_project, list_files, read_file, write_file, edit_file, list_assets, lookup_api, engine_validate, engine_run, read_runtime_errors]
+tools: [read_project, list_files, read_file, search_files, write_file, edit_file, list_assets, lookup_api, engine_validate, engine_run, read_runtime_errors]
 lane: llm
 color: #ff8a3d
 ---

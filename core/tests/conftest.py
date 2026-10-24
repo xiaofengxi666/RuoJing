@@ -12,6 +12,14 @@ from ruojing.llm import ChatResult, ToolCall  # noqa: E402
 TEST_AUTH_TOKEN = "fixture-creator-token-only-for-tests-0123456789"
 
 
+def enable_shared_context(service, pid):
+    """Legacy library scenarios explicitly opt into the new project's shared context."""
+    from ruojing.workspaces import WorkspaceUpdate
+    current = service.workspaces.get(pid)
+    service.workspaces.update(pid, WorkspaceUpdate(expected_version=current['version'],
+        shared_skills=True, shared_memory=True, shared_knowledge=True))
+
+
 def creator_client(monkeypatch, **kwargs):
     """Use production authentication with an explicit fixture credential, never bypass it."""
     from fastapi.testclient import TestClient
@@ -29,13 +37,19 @@ class FakeModel:
         self.script = script
         self.requests = []
 
-    async def chat(self, messages, tools=None, *, on_delta=None, model=None, on_retry=None, max_tokens=None):
+    async def chat(self, messages, tools=None, *, on_delta=None, model=None, on_retry=None, max_tokens=None,
+                   on_tool_call=None, reasoning_effort=None):
         self.requests.append({"messages": json.loads(json.dumps(messages)),
                               "tools": [t["function"]["name"] for t in tools or []], "max_tokens": max_tokens,
-                              "model": model})
+                              "model": model, "reasoning_effort": reasoning_effort})
         result = self.script(messages, tools or [])
         if on_delta and result.content:
             on_delta(result.content)
+        if on_tool_call and result.tool_calls:
+            for idx, tc in enumerate(result.tool_calls):
+                maybe = on_tool_call(tc, idx)
+                if hasattr(maybe, "__await__"):
+                    await maybe
         return result
 
 
@@ -97,7 +111,7 @@ def scripted_playtesting(monkeypatch):
     async def browser(_browser, game_dir, output, scenario):
         output.mkdir(parents=True, exist_ok=True)
         (output / "frame.png").write_bytes(base64.b64decode(
-            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII="))
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC"))
         return dict(name=scenario.name, device=scenario.device, ok=True, steps=[], initial={},
             checks=[dict(area=area, label=area, passed=True, actual="observed") for area in ("start", "controls", "progress", "ending", "restart")],
             screenshots=[dict(file="frame.png", label="受控浏览器夹具")], errors=[], blocked_requests=[],

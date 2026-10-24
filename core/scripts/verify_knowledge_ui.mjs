@@ -1,7 +1,7 @@
 // Production UI + authenticated API, scripted model: knowledge scope fields, retrieval preview and on-demand reads.
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, writeFile, unlink } from 'node:fs/promises'
 import { createServer } from 'node:net'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -102,6 +102,198 @@ try {
   assert.deepEqual(saved.history[0].roles, [])
   mark('editor shows saved scope and persists a new role selection as a new version')
 
+  // Exercise local sources against real files in this isolated fixture directory.
+  await clickText('.modal-header button', '')
+  const inputFolder = path.join(output, 'input')
+  const inputFile = path.join(inputFolder, 'style.md')
+  await mkdir(inputFolder)
+  await writeFile(inputFile, '# 同步美术规范\n主色暖橙', 'utf8')
+  await clickText('.knowledge-source-heading button', '添加来源')
+  await setValue('.modal input[placeholder="例如：像素游戏制作资料"]', '本地制作资料')
+  await setValue('.modal .directory-picker input', inputFolder)
+  await clickText('.modal button', '添加来源')
+  await waitFor('document.querySelectorAll(".knowledge-source-card").length === 1')
+  const sync = async expected => {
+    await clickText('.knowledge-source-controls button', '立即同步')
+    await waitFor(`!document.querySelector('.knowledge-source-controls button').disabled && ${text('.knowledge-source-card')}.includes(${JSON.stringify(expected)})`)
+  }
+  await sync('新增 1 篇')
+  let imported = (await json('/api/knowledge')).find(item => item.title === '同步美术规范')
+  assert.equal(imported.status, 'draft')
+  assert.match(imported.source, /style\.md$/)
+  await sync('未变化 1 个文件')
+  assert.equal((await json('/api/knowledge')).find(item => item.id === imported.id).version, 1)
+  const saveImported = async patch => {
+    const current = (await json('/api/knowledge')).find(item => item.id === imported.id)
+    const fields = Object.fromEntries(['title', 'content', 'source', 'tags', 'roles', 'engines', 'project_id', 'status'].map(key => [key, current[key]]))
+    return json(`/api/knowledge/${current.id}`, 'PUT', { ...fields, ...patch, expected_version: current.version })
+  }
+  imported = await saveImported({ status: 'published' })
+  const references = async () => {
+    const result = await json('/api/context/preview', 'POST', { prompt: '同步美术规范' })
+    return [...result.knowledge, ...result.knowledge_catalog, ...result.knowledge_index].map(item => item.id)
+  }
+  assert.ok((await references()).includes(imported.id))
+  await click('.knowledge-source-controls input')
+  await waitFor('!document.querySelector(".knowledge-source-controls button").disabled && !document.querySelector(".knowledge-source-controls input").checked')
+  assert.ok(!(await references()).includes(imported.id))
+  await writeFile(inputFile, '# 同步美术规范\n主色深蓝', 'utf8')
+  await sync('更新 1 篇')
+  assert.match((await json('/api/knowledge')).find(item => item.id === imported.id).content, /深蓝/)
+  assert.ok(!(await references()).includes(imported.id))
+  await click('.knowledge-source-controls input')
+  await waitFor('!document.querySelector(".knowledge-source-controls button").disabled && document.querySelector(".knowledge-source-controls input").checked')
+  assert.ok((await references()).includes(imported.id))
+  mark('folder import defaults to draft, unchanged sync is idempotent, and disabled agent use still permits updates')
+
+  await saveImported({ content: '# 同步美术规范\n人工调整为紫色' })
+  await writeFile(inputFile, '# 同步美术规范\n源文件改为绿色', 'utf8')
+  await sync('知识已手工修改或删除')
+  assert.ok(!(await references()).includes(imported.id))
+  await evaluate(`document.querySelector('.knowledge-sources').scrollIntoView({block:'start'})`)
+  await browser.screenshot(path.join(output, 'knowledge-sources-conflict.png'))
+  const confirmClick = async (selector, label) => {
+    const pending = clickText(selector, label)
+    await sleep(150)
+    await send('Page.handleJavaScriptDialog', { accept: true })
+    await pending
+  }
+  await confirmClick('.knowledge-source-issue button', '采用源文件')
+  await waitFor('!document.querySelector(".knowledge-source-controls button").disabled && !document.querySelector(".knowledge-source-issue")')
+  const adopted = (await json('/api/knowledge')).find(item => item.id === imported.id)
+  assert.match(adopted.content, /绿色/)
+  assert.match(adopted.history.at(-1).content, /紫色/)
+  await unlink(inputFile)
+  await sync('源文件已移除')
+  assert.ok(!(await references()).includes(imported.id))
+  await confirmClick('.knowledge-source-issue button', '保留知识并停止同步此文件')
+  await waitFor(`${text('.knowledge-source-card')}.includes('1 个文件已停止同步')`)
+  assert.ok((await references()).includes(imported.id))
+  await evaluate(`document.querySelectorAll('.knowledge-source-card details').forEach(el => el.open = true)`)
+  await clickText('.knowledge-source-issue button', '重新纳入同步')
+  await waitFor(`${text('.knowledge-sources')}.includes('文件已重新纳入同步')`)
+  await writeFile(inputFile, '# 同步美术规范\n恢复后的文档', 'utf8')
+  await sync('更新 1 篇')
+  mark('conflicts require explicit resolution, history survives adoption, missing files pause use, and detached files can resume')
+
+  await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true })
+  await evaluate(`document.querySelector('.knowledge-sources').scrollIntoView({block:'start'})`)
+  await sleep(200)
+  assert.equal(await evaluate('document.documentElement.scrollWidth <= window.innerWidth'), true)
+  await browser.screenshot(path.join(output, 'knowledge-sources-mobile.png'))
+  await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1080, deviceScaleFactor: 1, mobile: false })
+  await evaluate(`document.querySelector('.knowledge-sources').scrollIntoView({block:'start'})`)
+  await sleep(200)
+  await browser.screenshot(path.join(output, 'knowledge-sources-desktop.png'))
+  await confirmClick('.knowledge-source-card header button', '')
+  await waitFor('!document.querySelector(".knowledge-source-card")')
+  assert.equal((await json('/api/knowledge')).find(item => item.id === imported.id).status, 'archived')
+  assert.match(await readFile(inputFile, 'utf8'), /恢复后的文档/)
+  mark('source controls fit mobile; removing a source archives knowledge and leaves original files intact')
+
+  // All three external providers use the actual adapter pipeline with deterministic HTTP fixtures.
+  for (const [provider, label] of [['github', 'GitHub 资料'], ['juejin', '掘金制作经验'], ['atomgit', 'AtomGit 资料']]) {
+    await clickText('.knowledge-source-heading button', '添加来源')
+    await setValue('.modal input[placeholder="例如：像素游戏制作资料"]', label)
+    await setValue('.modal select', provider)
+    if (provider === 'juejin') {
+      await setValue('.modal textarea', 'https://juejin.cn/post/6844904116339261447')
+    } else {
+      await setValue(`.modal input[placeholder="https://${provider === 'github' ? 'github.com' : 'atomgit.com'}/owner/repo"]`, `https://${provider === 'github' ? 'github.com' : 'atomgit.com'}/fixture/docs`)
+      if (provider === 'atomgit') {
+        await setValue('.modal input[placeholder="main / master"]', 'main')
+        await setValue('.modal input[type="password"]', 'fixture-read-only-token')
+      }
+    }
+    await clickText('.modal button', '添加来源')
+    await waitFor(`!document.querySelector('.modal') && ${text('.knowledge-sources')}.includes(${JSON.stringify(label)})`)
+    await evaluate(`(() => { const card = [...document.querySelectorAll('.knowledge-source-card')].find(el => el.querySelector('strong').textContent === ${JSON.stringify(label)}); [...card.querySelectorAll('button')].find(el => el.textContent.includes('立即同步')).click() })()`)
+    await waitFor(`[...document.querySelectorAll('.knowledge-source-card')].find(el => el.querySelector('strong').textContent === ${JSON.stringify(label)}).innerText.includes('新增 1 篇')`)
+  }
+  let remotes = await json('/api/knowledge-sources')
+  assert.deepEqual(remotes.map(source => source.provider), ['github', 'juejin', 'atomgit'])
+  assert.equal(remotes[2].has_token, true)
+  assert.ok(!JSON.stringify(remotes).includes('fixture-read-only-token'))
+  await setValue('select[aria-label="GitHub 资料 自动同步"]', '900')
+  await waitFor(`${text('.knowledge-sources')}.includes('下次同步')`)
+  await json('/api/fixture/knowledge/advance', 'POST')
+  await waitFor(`${text('.knowledge-sources')}.includes('未变化 1 个文件')`)
+  remotes = await json('/api/knowledge-sources')
+  assert.equal(remotes[0].last_result.trigger, 'scheduled')
+  assert.equal(remotes[0].last_result.unchanged, 1)
+  await evaluate(`document.querySelector('.knowledge-sources').scrollIntoView({block:'start'})`)
+  await browser.screenshot(path.join(output, 'knowledge-remote-desktop.png'))
+  await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true })
+  await sleep(200)
+  assert.equal(await evaluate('document.documentElement.scrollWidth <= window.innerWidth'), true)
+  await browser.screenshot(path.join(output, 'knowledge-remote-mobile.png'))
+  await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1080, deviceScaleFactor: 1, mobile: false })
+  mark('GitHub, Juejin and AtomGit forms import through adapters; scheduled sync is visible and credentials stay masked')
+
+  // Recent author articles and Feishu wiki/docx share the production source manager.
+  const field = async (label, value) => {
+    const selector = await evaluate(`(() => { const el = [...document.querySelectorAll('.modal .pref-field')].find(el => el.textContent.includes(${JSON.stringify(label)}))?.querySelector('input,select,textarea'); if (!el) throw Error('Missing field: ' + ${JSON.stringify(label)}); el.setAttribute('data-probe','field'); return '[data-probe="field"]' })()`)
+    await setValue(selector, value)
+    await evaluate(`document.querySelector('[data-probe="field"]').removeAttribute('data-probe')`)
+  }
+  for (const [provider, label] of [['juejin', '掘金作者经验'], ['feishu', '飞书团队规范']]) {
+    await clickText('.knowledge-source-heading button', '添加来源')
+    await setValue('.modal input[placeholder="例如：像素游戏制作资料"]', label)
+    await setValue('.modal select', provider)
+    if (provider === 'juejin') {
+      await field('掘金采集范围', 'author')
+      await field('掘金作者主页', 'https://juejin.cn/user/413072099914717/posts')
+      await field('每轮最近文章数量', '2')
+    } else {
+      await setValue('.modal textarea', 'https://team.feishu.cn/wiki/WikiToken')
+      await field('飞书 App ID', 'cli_fixture')
+      await field('飞书 App Secret', 'fixture-secret')
+      await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true })
+      await sleep(100)
+      assert.equal(await evaluate('document.documentElement.scrollWidth <= window.innerWidth'), true)
+      await browser.screenshot(path.join(output, 'knowledge-feishu-mobile.png'))
+      await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1080, deviceScaleFactor: 1, mobile: false })
+    }
+    await clickText('.modal button', '添加来源')
+    await waitFor(`!document.querySelector('.modal') && ${text('.knowledge-sources')}.includes(${JSON.stringify(label)})`)
+    await evaluate(`(() => { const card = [...document.querySelectorAll('.knowledge-source-card')].find(el => el.querySelector('strong').textContent === ${JSON.stringify(label)}); [...card.querySelectorAll('button')].find(el => el.textContent.includes('立即同步')).click() })()`)
+    await waitFor(`[...document.querySelectorAll('.knowledge-source-card')].find(el => el.querySelector('strong').textContent === ${JSON.stringify(label)}).innerText.includes('新增 1 篇')`)
+  }
+  remotes = await json('/api/knowledge-sources')
+  assert.equal(remotes.at(-1).has_app_secret, true)
+  assert.ok(!JSON.stringify(remotes).includes('fixture-secret'))
+  assert.equal(remotes.at(-2).max_articles, 2)
+  mark('Juejin author and Feishu app credentials create and sync successfully; mobile form fits and secrets are not returned')
+
+  const space = await json('/api/knowledge-space')
+  assert.equal(space.merged_count, 2)
+  await waitFor(`${text('.knowledge-organization')}.includes('份资料整理为')`)
+  const mergedCards = await evaluate('document.querySelectorAll(".knowledge-card").length')
+  await click('.knowledge-organization input')
+  await waitFor(`document.querySelectorAll('.knowledge-card').length === ${mergedCards + 2}`)
+  await click('.knowledge-organization input')
+  await waitFor(`document.querySelectorAll('.knowledge-card').length === ${mergedCards}`)
+  await clickText('.knowledge-topic-buttons button', '素材授权')
+  await waitFor(`${text('.knowledge-list-caption')}.includes('匹配')`)
+  await clickText('.knowledge-card button', '飞书素材授权')
+  await waitFor('!!document.querySelector(".knowledge-citations")')
+  await evaluate(`document.querySelector('.knowledge-citations').open = true`)
+  assert.match(await evaluate(text('.knowledge-citations')), /失效.*缺失页/)
+  await clickText('.knowledge-citations button', '检查外链可用性')
+  await waitFor(`${text('.knowledge-citations')}.includes('可访问且页面包含目标锚点')`)
+  await browser.screenshot(path.join(output, 'knowledge-citations-desktop.png'))
+  await clickText('.modal-header button', '')
+  await clickText('.knowledge-topic-buttons button', '全部主题')
+  await clickText('.knowledge-card button', '仓库制作规范')
+  await waitFor(`${text('.knowledge-relations')}.includes('2 份资料合并为相同正文')`)
+  await evaluate(`document.querySelectorAll('.knowledge-relations details').forEach(el => el.open = true)`)
+  assert.match(await evaluate(text('.knowledge-relations')), /github.com/)
+  assert.match(await evaluate(text('.knowledge-relations')), /atomgit.com/)
+  await sleep(300)
+  await browser.screenshot(path.join(output, 'knowledge-merged-desktop.png'))
+  await clickText('.modal-header button', '')
+  mark('duplicate views collapse and expand; topic filtering, multiple provenance and internal/external citation states are visible')
+
   await evaluate(`localStorage.setItem('ruojing.view','project');localStorage.setItem('ruojing.tab','team');localStorage.setItem('ruojing.lastProject',${JSON.stringify(manifest.project_id)})`)
   await send('Page.reload')
   // WebSocket 连上时面板会重新拉取运行详情（connection.restored），先等详情稳定再断言。
@@ -132,6 +324,21 @@ try {
   assert.equal(await evaluate('document.documentElement.scrollWidth <= window.innerWidth'), true)
   await browser.screenshot(path.join(output, 'run-context-mobile.png'))
   mark('390px layout has no page overflow with the knowledge catalog open')
+
+  await click('.revise-composer .plus-trigger')
+  await clickText('[role="menuitemcheckbox"]', '使用知识库')
+  assert.equal(await evaluate(`!!document.querySelector('.revise-composer button[aria-label="移除 知识库"]')`), false)
+  await setValue('textarea[aria-label="给专家团的需求"]', '介绍已有制作规范，本次不使用知识库')
+  await click('button[aria-label="发送给专家团"]')
+  await waitFor(`${text('details.run-context')}.includes('本次未启用知识库')`)
+  const latest = (await json(`/api/projects/${manifest.project_id}/runs`))[0]
+  const optedOut = await json(`/api/runs/${latest.id}`)
+  assert.equal(optedOut.knowledge_enabled, false)
+  assert.deepEqual(optedOut.context.knowledge_catalog, [])
+  assert.deepEqual(optedOut.context.knowledge_index, [])
+  assert.ok(!optedOut.knowledge_reads?.length)
+  await browser.screenshot(path.join(output, 'knowledge-task-toggle.png'))
+  mark('composer knowledge toggle persists an empty knowledge context while preserving other task capabilities')
   assert.deepEqual(browser.errors, [])
   await writeFile(path.join(output, 'result.json'), JSON.stringify({ checks, errors: browser.errors, consoleErrors: browser.consoleErrors,
     note: 'scripted model fixture; not live model acceptance' }, null, 2))

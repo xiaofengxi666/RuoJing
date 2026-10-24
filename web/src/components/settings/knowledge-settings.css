@@ -1,4 +1,45 @@
 .knowledge-settings { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
+.knowledge-organization { border: 1px solid var(--border); border-radius: 12px; padding: 16px; background: var(--bg-panel); }
+.knowledge-organization header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+.knowledge-organization h3, .knowledge-organization label { display: flex; align-items: center; gap: 7px; font-size: 12px; margin: 0; }
+.knowledge-organization p, .knowledge-relations p { font-size: 11px; color: var(--text-dim); line-height: 1.8; }
+.knowledge-topic-buttons { display: flex; gap: 8px; flex-wrap: wrap; }
+.knowledge-topic-buttons button { border: 1px solid var(--border); border-radius: 7px; background: var(--bg); color: var(--text-dim); font-size: 12px; padding: 7px 10px; }
+.knowledge-topic-buttons button.active { background: var(--brand-wash); border-color: var(--brand-line); color: var(--brand-ink); }
+.knowledge-topic-buttons small { margin-left: 7px; }
+.knowledge-relations { margin: 16px 0; border-block: 1px solid var(--border); padding: 12px 0; }
+.knowledge-relations summary { font-size: 12px; cursor: pointer; color: var(--brand-ink); padding: 7px 0; }
+.knowledge-relation, .knowledge-citation { display: grid; gap: 5px; border-top: 1px solid var(--border); padding: 9px 0; font-size: 11px; overflow-wrap: anywhere; }
+.knowledge-relation button { text-align: left; color: var(--brand-ink); border: 0; background: none; cursor: pointer; }
+.knowledge-relation span, .knowledge-citation span { color: var(--text-dim); }
+.knowledge-citation code { white-space: pre-wrap; }
+.knowledge-sources { padding: 18px; border: 1px solid var(--border); border-radius: 12px; background: var(--bg-panel); display: grid; gap: 14px; }
+.knowledge-source-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.knowledge-source-heading h3 { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; font-size: 14px; }
+.knowledge-source-heading h3 > svg { color: var(--brand-ink); }
+.knowledge-source-heading small { color: var(--text-faint); font-size: 11px; font-weight: 400; }
+.knowledge-source-heading p, .knowledge-source-result p { color: var(--text-dim); font-size: 11px; line-height: 1.8; margin: 7px 0 0; }
+.knowledge-source-heading > button { flex-shrink: 0; }
+.knowledge-source-card { padding: 14px; border: 1px solid var(--border); border-radius: 9px; background: var(--bg); min-width: 0; }
+.knowledge-source-card header { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.knowledge-source-card header > div { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+.knowledge-source-card strong { font-size: 12px; overflow-wrap: anywhere; }
+.knowledge-source-card header span { color: var(--text-faint); font-size: 11px; }
+.knowledge-source-path { overflow-wrap: anywhere; font-size: 11px; color: var(--text-dim); margin: 8px 0 14px; }
+.knowledge-source-controls { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.knowledge-source-controls label, .knowledge-source-option { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-2); }
+.knowledge-source-controls > button { margin-left: auto; }
+.knowledge-source-result { margin-top: 10px; }
+.knowledge-source-result summary { color: var(--brand-ink); cursor: pointer; font-size: 12px; margin-top: 12px; line-height: 1.7; }
+.knowledge-source-issue { border-top: 1px solid var(--border); padding-top: 12px; margin-top: 12px; }
+.knowledge-source-issue > div { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.knowledge-origin { font-size: 11px; color: var(--text-dim); line-height: 1.8; overflow-wrap: anywhere; }
+@media (max-width: 600px) {
+  .knowledge-sources { padding: 13px; }
+  .knowledge-source-heading { flex-direction: column; }
+  .knowledge-source-controls { gap: 12px 8px; }
+  .knowledge-source-controls > button { margin-left: 0; }
+}
 .knowledge-templates { border: 1px solid var(--border); border-radius: 12px; background: var(--bg-panel); overflow: hidden; }
 .knowledge-templates > summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 9px; padding: 15px 17px; color: var(--text-2); font-size: 12px; }
 .knowledge-templates > summary::-webkit-details-marker, .knowledge-retrieval-results summary::-webkit-details-marker { display: none; }

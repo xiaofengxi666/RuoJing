@@ -11,6 +11,8 @@
 
 后端只绑定 loopback 使用。`RUOJING_CREATOR_ORIGINS` 是逗号分隔的准确应用来源；默认开发来源为 `http://localhost:5173` 和 `http://127.0.0.1:5173`。自定义 Vite 端口时须显式配置；不支持 `*`。Host 必须属于本机允许名称且端口匹配实际监听端口。`RUOJING_CREATOR_HOSTS` 是受信任部署配置，正常使用不需修改。
 
+公开入口 `/` 和 `/index.html` 允许从其他页面通过浏览器顶层 GET/HEAD 导航打开，即使没有 Referer。此例外只适用于没有 Origin 的顶层文档导航，仍校验 Host 与端口；iframe、子资源请求和创作 API 仍执行来源检查，进入界面后仍需配对。
+
 ## API、事件与文件
 
 创作 HTTP API 使用 `Authorization: Bearer <token>`。公开例外只有最小健康检查和一次性配对入口，二者仍受来源及 Host 检查。缺少或无效凭据返回 401；不受信任来源或 Host 返回 403。WebSocket 在订阅事件之前鉴权。
@@ -23,6 +25,10 @@
 - `/files` 下的 HTML、SVG、脚本及其他非媒体文件以 `application/octet-stream` 附件下载，并禁止 MIME 嗅探，避免作为脚本子资源执行；所有项目文件响应还携带禁止脚本的 CSP sandbox。路径越界、隐藏路径、符号链接和 junction 被拒绝。
 
 服务地址和密钥在后端绑定：更改 LLM、OpenAI 图片或 DashScope 图片的 `base_url`，且没有明确提供新密钥时，清空旧 `api_key`。传 `***` 也不能继承旧密钥。相同地址（忽略首尾空白和末尾斜杠）可保留密钥。这一规则也覆盖直接 API 更新，不依赖设置表单。
+
+Blender 实时通道（`blender_rt_*`）是有意的高权限设计，与 MCP stdio 同级：`blender_rt_do` 会把建模师生成的 Python 送进 Blender 执行，Blender 的 Python 拥有用户的全部文件与网络权限。通道默认关闭，用户需在「扩展 → 插件」中确认启用（状态存于 `library.json`，不进入设置备份）。「启动并连接 Blender」按钮可自动打开 GUI、加载内置 addon 并 Connect，但不会自动授予 AI 权限；其 `/start` 接口经过与其他 creator API 相同的鉴权。启用后，3D 建模师也可以使用 `blender_rt_start` 完成启动。未启用时，Agent 运行时会从工具列表移除 `blender_rt_*`，工具本身也会再次检查启用状态。
+
+桌面应用自动启动内置 `dsh-blender-plugin` HTTP 后端（仅监听 `127.0.0.1`）。GUI 通过参数列表和独立 bootstrap 启动，采用默认场景、禁用文件自动执行，只在当前会话启用 addon，不保存用户偏好或场景。Windows 上，仅交互式 GUI 使用显式 Job breakaway；关闭若境仍回收 core、后端及普通子进程，但保留 Blender 和未保存的工作。启用开关控制 AI 工具访问，不负责关闭 Blender 内的本地 Bridge；需要关闭 Bridge 时可在 Blender 的 N 面板 Disconnect 或退出 Blender。「检测连接」调用后端 `/doctor` 进行只读诊断。headless 参数化建模（`build_parametric_model`）仍只接受 JSON 参数；`blender_rt_export` 的导出路径以 JSON 字符串字面量传入，不拼接代码。
 
 ## 游戏预览
 

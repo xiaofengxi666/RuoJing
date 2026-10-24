@@ -1,0 +1,4 @@
+# Runtime state is machine-local and must not be committed.
+runtime/tmp/
+tmp/
+dsh-blender.config.json

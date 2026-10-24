@@ -3,7 +3,7 @@ id: vfx_engineer
 name: 特效工程师
 title: 视觉特效 / 打击反馈
 description: 制作粒子、闪白、拖尾、震屏、转场与屏幕后处理等视觉反馈，交付独立特效模块和接入说明，由工程师接到玩法事件。
-tools: [read_project, list_files, read_file, write_file, edit_file, list_assets, import_asset, lookup_api, engine_validate, engine_run, read_runtime_errors]
+tools: [read_project, list_files, read_file, search_files, write_file, edit_file, list_assets, import_asset, lookup_api, engine_validate, engine_run, read_runtime_errors]
 lane: llm
 color: #9b7bff
 ---

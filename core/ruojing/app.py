@@ -18,7 +18,7 @@ from starlette.background import BackgroundTask
 from . import __version__
 from . import tools as _tools  # noqa: F401 — registers the built-in tools
 from .modeling.spec import ModelSpec
-from .library import MAX_SELECTED_SKILLS
+from .library import LibraryConflict
 from .library_api import router as library_router
 from .capability_api import router as capability_router
 from .model_api import router as model_router
@@ -28,11 +28,17 @@ from .history_api import router as history_router
 from .examples_api import router as examples_router
 from .community_api import router as community_router
 from .canvas_api import router as canvas_router
+from .workspace_api import router as workspace_router
+from .replay_api import router as replay_router
+from .task_changes_api import router as task_changes_router
+from .submissions import PlanDecisionIn, ResumeIn, Submission as RunIn
+from .always_on import AlwaysOn
 from .providers import image as image_providers
 from .providers import model3d as model3d_providers
-from .runtime.team import MAX_ATTACHMENTS, Team
+from .runtime.team import Team
 from .quality import Quality
 from .services import Services
+from .visual import VisualDecision
 from .security import Access, CreatorBoundary, RESOURCE_API
 from .preview import ordinary_file
 from .storage import FileConflictError, PathError, TEXT_SUFFIXES, _atomic_write, safe_join, write_archive
@@ -44,17 +50,27 @@ async def lifespan(app: FastAPI):
     services = Services.create()
     app.state.services = services
     app.state.team = Team(services)
+    app.state.gateway = app.state.team.gateway
+    app.state.always_on = AlwaysOn(services, app.state.gateway)
     await app.state.team.restore()
+    app.state.always_on.start()
+    services.library.sources.start()
     try:
         yield
     finally:
+        await app.state.always_on.close()
+        await services.library.sources.close()
+        await services.skilldev.shutdown()
         await app.state.team.shutdown()
         if close := getattr(services.model, "aclose", None):
             await close()
         await asyncio.to_thread(services.preview.close)
+        await asyncio.to_thread(services.blender_gui.backend.close)
 
 
 app = FastAPI(title="若境 Core", version=__version__, lifespan=lifespan)
+app.include_router(replay_router)
+app.include_router(task_changes_router)
 app.include_router(library_router)
 app.include_router(capability_router)
 app.include_router(model_router)
@@ -64,6 +80,7 @@ app.include_router(history_router)
 app.include_router(examples_router)
 app.include_router(community_router)
 app.include_router(canvas_router)
+app.include_router(workspace_router)
 app.add_middleware(CreatorBoundary)
 
 
@@ -514,35 +531,13 @@ async def console(request: Request, pid: str, body: ConsoleIn):
 
 # ---- runs ---------------------------------------------------------------------------------------
 
-class AttachmentIn(BaseModel):
-    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
-
-    kind: Literal["asset", "file"]
-    ref: str = Field(min_length=1, max_length=300)
-
-
-class RunIn(BaseModel):
-    quality: Quality | None = None
-    model_config = ConfigDict(str_strip_whitespace=True)
-
-    prompt: str = Field(min_length=2, max_length=8000)
-    mode: Literal["team", "expert"] = "team"
-    role: str | None = None
-    team_id: str | None = Field(None, min_length=1, max_length=100)
-    skill_ids: list[str] | None = Field(None, max_length=MAX_SELECTED_SKILLS)
-    review_plan: bool = False
-    goal_mode: bool = False
-    attachments: list[AttachmentIn] = Field(default_factory=list, max_length=MAX_ATTACHMENTS)
-
-
 @app.post("/api/projects/{pid}/runs")
 async def start_run(request: Request, pid: str, body: RunIn):
     _project(request, pid)
     try:
-        return request.app.state.team.start(pid, body.prompt, body.mode, body.role, skill_ids=body.skill_ids,
-                                            team_id=body.team_id, quality=body.quality, review_plan=body.review_plan,
-                                            goal_mode=body.goal_mode,
-                                            attachments=[item.model_dump() for item in body.attachments])
+        return request.app.state.team.gateway.submit(pid, body, channel=body.channel, request_id=body.request_id)
+    except LibraryConflict as error:
+        raise HTTPException(409, str(error)) from None
     except ValueError as error:
         raise HTTPException(400, str(error)) from None
 
@@ -551,8 +546,8 @@ async def start_run(request: Request, pid: str, body: RunIn):
 async def list_runs(request: Request, pid: str):
     _project(request, pid)
     live = {rid: run for rid, run in request.app.state.team.runs.items() if run["project_id"] == pid}
-    runs = [live.get(run["id"], run) for run in services(request).storage.list_runs(pid)]
-    return [{k: v for k, v in run.items() if k != "events"} for run in runs]
+    runs = [live.get(run["id"], run) for run in services(request).storage.list_runs(pid, include_events=False)]
+    return [{k: v for k, v in run.items() if k not in {"events", "canvas_plan"}} for run in runs]
 
 
 @app.get("/api/runs/{rid}")
@@ -563,6 +558,7 @@ async def get_run(request: Request, rid: str):
         raise HTTPException(404, "运行不存在") from None
     if rid in request.app.state.team.runs:
         run["events"] = services(request).bus.history(rid)
+    run.pop("canvas_plan", None)
     run["plan_proposal"] = request.app.state.team.proposal_view(run)
     return run
 
@@ -580,22 +576,23 @@ async def cancel_run(request: Request, rid: str):
         raise HTTPException(409, str(error)) from None
 
 
-class CallResolution(BaseModel):
-    session_id: str = Field(min_length=1, max_length=200)
-    key: str = Field(min_length=1, max_length=100)
-    decision: Literal["retry", "skip"]
-
-
 class SteeringIn(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     text: str = Field(min_length=1, max_length=4000)
     request_id: str = Field(min_length=1, max_length=80, pattern=r"^[A-Za-z0-9_-]+$")
+    visual_decision: VisualDecision | None = None
+
+
+class SteeringUpdateIn(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    text: str = Field(min_length=1, max_length=4000)
 
 
 @app.post("/api/runs/{rid}/steering")
 async def steer_run(request: Request, rid: str, body: SteeringIn):
     try:
-        return request.app.state.team.steer(rid, body.text, body.request_id)
+        return request.app.state.team.steer(rid, body.text, body.request_id,
+            visual_decision=body.visual_decision.model_dump() if body.visual_decision else None)
     except KeyError:
         raise HTTPException(404, "运行不存在") from None
     except ValueError as error:
@@ -604,15 +601,28 @@ async def steer_run(request: Request, rid: str, body: SteeringIn):
         raise HTTPException(503, "补充要求尚未保存，请稍后重试。") from None
 
 
-class ResumeIn(BaseModel):
-    resolutions: list[CallResolution] = Field(default_factory=list, max_length=100)
+@app.patch("/api/runs/{rid}/steering/{sid}")
+async def update_steering(request: Request, rid: str, sid: str, body: SteeringUpdateIn):
+    try:
+        return request.app.state.team.update_steering(rid, sid, body.text)
+    except KeyError:
+        raise HTTPException(404, "运行或补充要求不存在") from None
+    except ValueError as error:
+        raise HTTPException(409, str(error)) from None
+    except OSError:
+        raise HTTPException(503, "补充要求修改尚未保存，请稍后重试。") from None
 
 
-class PlanDecisionIn(BaseModel):
-    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
-    action: Literal["approve", "revise"]
-    feedback: str = Field("", max_length=2000)
-    answers: dict[str, int] = Field(default_factory=dict, max_length=3)
+@app.delete("/api/runs/{rid}/steering/{sid}")
+async def withdraw_steering(request: Request, rid: str, sid: str):
+    try:
+        return request.app.state.team.withdraw_steering(rid, sid)
+    except KeyError:
+        raise HTTPException(404, "运行或补充要求不存在") from None
+    except ValueError as error:
+        raise HTTPException(409, str(error)) from None
+    except OSError:
+        raise HTTPException(503, "补充要求撤回尚未保存，请稍后重试。") from None
 
 
 @app.post("/api/runs/{rid}/plan")
@@ -629,10 +639,24 @@ async def decide_plan(request: Request, rid: str, body: PlanDecisionIn):
 async def resume_run(request: Request, rid: str, body: ResumeIn):
     from .runtime.rollout import RecoveryRequired
     try:
-        return request.app.state.team.resume(rid, [item.model_dump() for item in body.resolutions])
+        return request.app.state.team.resume(rid, [item.model_dump() for item in body.resolutions],
+                                             max_run_tokens=body.max_run_tokens, stage_tokens=body.stage_tokens)
     except KeyError:
         raise HTTPException(404, "运行不存在") from None
     except RecoveryRequired as error:
+        raise HTTPException(409, str(error)) from None
+
+
+@app.get("/api/runs/{rid}/permissions")
+def run_permissions(request: Request, rid: str):
+    from .runtime.permissions import read_audit
+    from .runtime.rollout import JournalError
+    try:
+        storage = request.app.state.services.storage
+        return read_audit(storage, storage.find_run(rid))
+    except KeyError:
+        raise HTTPException(404, "运行不存在") from None
+    except JournalError as error:
         raise HTTPException(409, str(error)) from None
 
 

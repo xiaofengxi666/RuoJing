@@ -12,6 +12,7 @@ import os
 import subprocess
 import tempfile
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Literal
@@ -62,16 +63,32 @@ class PlayStep(BaseModel):
         return self
 
 
+class VisualSetup(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    scene: str = Field(min_length=1, max_length=100, description="项目定义的场景标识")
+    state: str = Field(min_length=1, max_length=100, description="项目定义的状态预设，如菜单或受伤反馈")
+    camera: str = Field(min_length=1, max_length=100, description="项目定义的固定镜头标识")
+    time_ms: int = Field(ge=0, le=3600000, description="项目模拟/动画时间点，毫秒")
+
+
 class PlayScenario(BaseModel):
     model_config = ConfigDict(extra="forbid")
     name: str = Field(min_length=2, max_length=120)
     device: Literal["desktop", "mobile"] = "desktop"
     steps: list[PlayStep] = Field(min_length=1, max_length=40)
+    seed: int | None = Field(None, ge=0, le=4294967295, description="可选随机种子，仅用于受控视觉回归；不保证动画或物理时序一致")
+    width: int | None = Field(None, ge=320, le=1920, description="可选视口宽度；默认桌面1440、手机390")
+    height: int | None = Field(None, ge=320, le=1200, description="可选视口高度；默认桌面900、手机844")
+    visual_setup: VisualSetup | None = Field(None, description="仅供支持 __ruojingVisualCheckpoint 的可控项目固定场景/状态/镜头/时点；需 seed，不可用作真实操作验收证据")
 
     @model_validator(mode="after")
     def bounded(self):
+        if self.visual_setup is not None and self.seed is None:
+            raise ValueError("受控视觉场景必须提供 seed")
         if sum(step.duration_ms + 150 for step in self.steps) > 60000:
             raise ValueError("单次试玩操作时长不能超过 60 秒，请拆分场景")
+        if len({len(self.steps) - 1, *(i for i, step in enumerate(self.steps) if step.capture)}) > 7:
+            raise ValueError("显式关键帧加结束画面最多七张（另保留初始画面），请拆分场景")
         return self
 
 
@@ -84,7 +101,16 @@ def scenario_key(scenario: dict | None) -> str:
         if isinstance(value, list):
             return [canonical(item) for item in value]
         return float(value) if type(value) is int else value
-    return json.dumps(canonical(scenario), ensure_ascii=False, sort_keys=True)
+    normalized = dict(scenario) if scenario else scenario
+    if normalized:
+        for key in ("seed", "width", "height", "visual_setup"):
+            if normalized.get(key) is None:
+                normalized.pop(key, None)
+    return json.dumps(canonical(normalized), ensure_ascii=False, sort_keys=True)
+
+
+def is_controlled_visual(entry: dict) -> bool:
+    return bool(entry.get("capture_environment", {}).get("visual_setup") or (entry.get("scenario") or {}).get("visual_setup"))
 
 
 def check_expectation(expect: Expectation, before: dict, after: dict) -> dict:
@@ -238,8 +264,11 @@ class CDP:
                 if not future.done():
                     future.set_exception(ValueError(failure))
 
-    async def evaluate(self, expression):
-        result = await self.send("Runtime.evaluate", {"expression": expression, "returnByValue": True})
+    async def evaluate(self, expression, *, await_promise=False):
+        params = {"expression": expression, "returnByValue": True}
+        if await_promise:
+            params["awaitPromise"] = True
+        result = await self.send("Runtime.evaluate", params)
         if result.get("exceptionDetails"):
             raise ValueError("页面观测失败：" + result["exceptionDetails"].get("text", "脚本异常"))
         return result.get("result", {}).get("value")
@@ -303,6 +332,72 @@ async def perform(cdp: CDP, step: PlayStep):
     await asyncio.sleep(0.1)
 
 
+# Chromium 在 Windows 上可能把真正的浏览器进程移交给一个脱离父进程的新进程：
+# 启动器随即以退出码 0 结束，既不继承 stderr 也不发布调试端口，端口稍后才由
+# 被移交的进程写出。因此“启动器已退出”不能直接判为启动失败。
+BROWSER_START_TIMEOUT = 15
+BROWSER_EXIT_GRACE = 10
+BROWSER_ARGS = ["--headless=new", "--remote-debugging-port=0", "--no-first-run", "--no-default-browser-check",
+                "--disable-background-networking", "--disable-component-update", "--disable-extensions",
+                "--no-proxy-server", "--disable-sync", "--enable-logging=stderr", "--v=0", "about:blank"]
+PROBE_ARGS = ["--disable-gpu", "--use-angle=swiftshader", "--enable-unsafe-swiftshader",
+              "--autoplay-policy=no-user-gesture-required"]
+
+
+def _launch_args(browser: str, profile: str, extra: tuple[str, ...] = ()) -> list[str]:
+    return [browser, *extra, f"--user-data-dir={profile}", *BROWSER_ARGS]
+
+
+def _spawn_options() -> dict:
+    if os.name == "nt":
+        return {"creationflags": subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP}
+    return {"start_new_session": True}
+
+
+async def _debug_port(profile: Path, process, browser: str, log: Path) -> list[str]:
+    """Wait for DevToolsActivePort, tolerating a launcher that hands off and exits first."""
+    loop = asyncio.get_running_loop()
+    alive_deadline = loop.time() + BROWSER_START_TIMEOUT
+    exited_at = None
+    while True:
+        try:
+            lines = (profile / "DevToolsActivePort").read_text().splitlines()
+        except (FileNotFoundError, PermissionError):
+            # Chromium may briefly hold this file while publishing its port on Windows.
+            lines = []
+        if len(lines) >= 2:
+            if exited_at is not None:
+                # Keep this visible in core.log: it explains otherwise puzzling exit codes.
+                print(f"[playtest] 浏览器启动器以退出码 {process.returncode} 结束，"
+                      f"移交后的浏览器在 {loop.time() - exited_at:.1f}s 后发布调试端口", flush=True)
+            return lines
+        now = loop.time()
+        if process.returncode is not None:
+            if process.returncode != 0:
+                # 非零退出是真失败，保持原来的快速报错。
+                raise ValueError(_browser_start_error(browser, log, process.returncode))
+            if exited_at is None:
+                exited_at = now
+            elif now - exited_at >= BROWSER_EXIT_GRACE:
+                raise ValueError(_browser_start_error(browser, log, process.returncode))
+        elif now >= alive_deadline:
+            raise ValueError(_browser_start_error(browser, log, None))
+        await asyncio.sleep(0.1)
+
+
+def _browser_start_error(browser: str, log: Path, code: int | None) -> str:
+    try:
+        with log.open("rb") as stream:
+            stream.seek(0, 2)
+            stream.seek(max(0, stream.tell() - 3000))
+            tail = stream.read().decode("utf-8", "replace").strip()
+    except OSError:
+        tail = ""
+    status = f"退出码 {code}" if code is not None else "等待调试端口超时"
+    return (f"试玩浏览器启动失败（{status}）；浏览器：{browser}。\n"
+            + (tail or "浏览器未输出诊断日志；请检查浏览器路径、系统权限及安全软件拦截。"))
+
+
 async def run_scenario(browser: str, game_dir: Path, output: Path, scenario: PlayScenario) -> dict:
     output.mkdir(parents=True, exist_ok=True)
     result = {"name": scenario.name, "device": scenario.device, "ok": False, "steps": [], "checks": [],
@@ -310,23 +405,11 @@ async def run_scenario(browser: str, game_dir: Path, output: Path, scenario: Pla
     process = None
     with tempfile.TemporaryDirectory(prefix="ruojing-play-", ignore_cleanup_errors=True) as profile, game_server(game_dir) as origin, (output / "browser.log").open("wb") as browser_log:
         try:
-            options = {"creationflags": subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt" else {"start_new_session": True}
-            process = await asyncio.create_subprocess_exec(browser, "--headless=new", "--remote-debugging-port=0",
-                f"--user-data-dir={profile}", "--no-first-run", "--no-default-browser-check", "--disable-background-networking",
-                "--disable-component-update", "--disable-extensions", "--no-proxy-server", "--disable-sync", "about:blank",
-                stdout=asyncio.subprocess.DEVNULL, stderr=browser_log, **options)
+            process = await asyncio.create_subprocess_exec(
+                *_launch_args(browser, profile), stdout=asyncio.subprocess.DEVNULL, stderr=browser_log,
+                **_spawn_options())
             async with asyncio.timeout(90):
-                active_port = Path(profile) / "DevToolsActivePort"
-                for _ in range(150):
-                    if active_port.is_file():
-                        lines = active_port.read_text().splitlines()
-                        if len(lines) >= 2:
-                            break
-                    if process.returncode is not None:
-                        raise ValueError("试玩浏览器启动失败")
-                    await asyncio.sleep(0.1)
-                else:
-                    raise ValueError("试玩浏览器启动超时")
+                lines = await _debug_port(Path(profile), process, browser, output / "browser.log")
                 async with connect(f"ws://127.0.0.1:{int(lines[0])}{lines[1]}", max_size=16_000_000, proxy=None) as socket:
                     cdp = CDP(socket)
                     cdp.origin = origin
@@ -340,9 +423,14 @@ async def run_scenario(browser: str, game_dir: Path, output: Path, scenario: Pla
                         await cdp.send("Fetch.enable", {"patterns": [{"urlPattern": "*"}]})
                         mobile = scenario.device == "mobile"
                         width, height = (390, 844) if mobile else (1440, 900)
+                        width, height = scenario.width or width, scenario.height or height
+                        result["capture_environment"] = dict(width=width, height=height, device_scale_factor=1, seed=scenario.seed)
                         await cdp.send("Emulation.setDeviceMetricsOverride", {"width": width, "height": height,
                             "deviceScaleFactor": 1, "mobile": mobile})
                         await cdp.send("Emulation.setTouchEmulationEnabled", {"enabled": True, "maxTouchPoints": 1})
+                        if scenario.seed is not None:
+                            await cdp.send("Page.addScriptToEvaluateOnNewDocument", {"source":
+                                "(() => { let s=" + str(scenario.seed) + "; Math.random=()=>{s=(Math.imul(s,1664525)+1013904223)>>>0;return s/4294967296;}; })();"})
                         await cdp.send("Page.navigate", {"url": origin + "/index.html"})
                         for _ in range(100):
                             if await cdp.evaluate("document.readyState") == "complete" and await cdp.evaluate("location.origin") == origin:
@@ -350,20 +438,54 @@ async def run_scenario(browser: str, game_dir: Path, output: Path, scenario: Pla
                             await asyncio.sleep(0.1)
                         else:
                             raise ValueError("游戏页面未能完成加载")
-                        await asyncio.sleep(0.25)
+                        async def wait_ready():
+                            for _ in range(100):
+                                ready = await cdp.evaluate("document.fonts.status === 'loaded' && Array.from(document.images).every(i => i.complete && i.naturalWidth > 0) && window.__ruojingReady !== false")
+                                if ready:
+                                    return
+                                await asyncio.sleep(0.1)
+                            raise ValueError("字体、图片或项目资源尚未准备完成，不能把加载中画面当作视觉证据")
+                        await wait_ready()
+                        if scenario.visual_setup is not None:
+                            checkpoint = {**scenario.visual_setup.model_dump(), "seed": scenario.seed}
+                            result["capture_environment"]["visual_setup"] = checkpoint
+                            async with asyncio.timeout(10):
+                                applied = await cdp.evaluate(
+                                    "(async()=>{const hook=window.__ruojingVisualCheckpoint;"
+                                    "if(typeof hook!=='function') return null;"
+                                    "const value=await hook.call(window," + json.dumps(checkpoint, ensure_ascii=True) + ");"
+                                    "const text=JSON.stringify(value);"
+                                    "return text&&text.length<=8000?JSON.parse(text):null;})()", await_promise=True)
+                            if not isinstance(applied, dict) or any(type(applied.get(key)) is not type(value) or applied.get(key) != value for key, value in checkpoint.items()) or applied.get("frozen") is not True:
+                                raise ValueError("项目未确认受控视觉场景、状态、镜头、时点与冻结状态，请实现 __ruojingVisualCheckpoint 后重试")
+                            result["capture_environment"]["checkpoint_ack"] = {**checkpoint, "frozen": True}
+                            await wait_ready()
+                        started = time.monotonic()
+                        await asyncio.sleep(0.1)
                         before = await cdp.evaluate(OBSERVE)
                         result["initial"] = before
 
-                        async def capture(label, final=False):
+                        async def capture(label, final=False, step_index=-1):
                             if len(result["screenshots"]) >= (8 if final else 7):
                                 return None
                             name = f"frame-{len(result['screenshots']):02}.png"
+                            await wait_ready()
+                            observation = await cdp.evaluate(OBSERVE)
                             frame = await cdp.send("Page.captureScreenshot", {"format": "png"})
                             (output / name).write_bytes(base64.b64decode(frame["data"]))
-                            result["screenshots"].append({"file": name, "label": label})
+                            result["screenshots"].append({"file": name, "label": label,
+                                "elapsed_ms": round((time.monotonic() - started) * 1000), "width": width, "height": height,
+                                "state": observation.get("state"), "state_error": observation.get("stateError", ""),
+                                "step_index": step_index})
                             return name
 
                         await capture("初始画面")
+                        # Reserve explicit keyframes before allocating incidental
+                        # assertion screenshots; an early busy scene must not crowd them out.
+                        capture_indices = {len(scenario.steps) - 1, *(i for i, step in enumerate(scenario.steps) if step.capture)}
+                        for i, step in enumerate(scenario.steps):
+                            if step.expect and len(capture_indices) < 7:
+                                capture_indices.add(i)
                         for index, step in enumerate(scenario.steps):
                             entry = {"index": index, "action": step.model_dump()}
                             result["steps"].append(entry)
@@ -377,13 +499,13 @@ async def run_scenario(browser: str, game_dir: Path, output: Path, scenario: Pla
                                     check = check_expectation(step.expect, before, after)
                                     result["checks"].append({"step": index, "label": step.label, **check})
                                     entry["check"] = check
-                                if step.capture or step.expect or index == len(scenario.steps) - 1:
-                                    entry["screenshot"] = await capture(step.label, final=index == len(scenario.steps) - 1)
+                                if index in capture_indices:
+                                    entry["screenshot"] = await capture(step.label, final=index == len(scenario.steps) - 1, step_index=index)
                                 before = after
                             except (ValueError, TimeoutError) as error:
                                 entry["error"] = str(error)
                                 result["errors"].append(str(error))
-                                await capture("操作失败：" + step.label, final=True)
+                                await capture("操作失败：" + step.label, final=True, step_index=index)
                                 break
                         result["errors"].extend(cdp.errors[:30])
                         result["blocked_requests"] = cdp.blocked[:20]
@@ -403,3 +525,56 @@ async def run_scenario(browser: str, game_dir: Path, output: Path, scenario: Pla
                     _kill_tree(process.pid)
                     await process.wait()
     return result
+
+
+async def probe_document(browser: str, url: str, seconds: float = 6) -> tuple[str, str]:
+    """Load one page in a throwaway headless browser; return (DOM HTML, diagnostics).
+
+    Used when the dump-dom probe cannot see the page: a handed-off browser does not
+    inherit the caller's stdout, so the DOM has to be read over CDP instead.
+    """
+    with tempfile.TemporaryDirectory(prefix="ruojing-probe-", ignore_cleanup_errors=True) as folder:
+        profile = Path(folder)
+        log = profile / "browser.log"
+        process = None
+        html, details = "", ""
+        try:
+            with log.open("wb") as browser_log:
+                process = await asyncio.create_subprocess_exec(
+                    *_launch_args(browser, folder, tuple(PROBE_ARGS)), stdout=asyncio.subprocess.DEVNULL,
+                    stderr=browser_log, **_spawn_options())
+                async with asyncio.timeout(seconds + 60):
+                    lines = await _debug_port(profile, process, browser, log)
+                    parts = urlsplit(url)
+                    async with connect(f"ws://127.0.0.1:{int(lines[0])}{lines[1]}", max_size=16_000_000, proxy=None) as socket:
+                        cdp = CDP(socket)
+                        cdp.origin = f"{parts.scheme}://{parts.netloc}"
+                        try:
+                            target = await cdp.send("Target.createTarget", {"url": "about:blank"}, session=False)
+                            session = await cdp.send("Target.attachToTarget",
+                                                     {"targetId": target["targetId"], "flatten": True}, session=False)
+                            cdp.session = session["sessionId"]
+                            for domain in ("Page", "Runtime", "Network"):
+                                await cdp.send(domain + ".enable")
+                            await cdp.send("Page.navigate", {"url": url})
+                            for _ in range(max(10, int(seconds * 10))):
+                                if await cdp.evaluate("document.readyState") == "complete":
+                                    break
+                                await asyncio.sleep(0.1)
+                            else:
+                                raise ValueError("页面未能完成加载")
+                            await asyncio.sleep(0.25)
+                            html = await cdp.evaluate("document.documentElement.outerHTML") or ""
+                            details = "\n".join(cdp.errors[:80])
+                        finally:
+                            with contextlib.suppress(Exception):
+                                await cdp.send("Browser.close", session=False)
+                            await cdp.close()
+        finally:
+            if process and process.returncode is None:
+                try:
+                    await asyncio.wait_for(process.wait(), 3)
+                except TimeoutError:
+                    _kill_tree(process.pid)
+                    await process.wait()
+        return html, details

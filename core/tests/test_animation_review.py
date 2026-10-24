@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 from conftest import reply
+from test_view_image import PNG
 from ruojing.runtime.team import Team
 
 SHEET = {"format": "ruojing-spritesheet", "version": 1, "image": "hero.png", "frame_width": 48, "frame_height": 96,
@@ -26,10 +27,11 @@ def review(services, monkeypatch):
     async def fake_call(operation, timeout=600, **arguments):
         calls.append((operation, arguments))
         if operation == "contact_sheet":
-            Path(arguments["out_png"]).write_bytes(b"\x89PNG contact")
+            Path(arguments["out_png"]).write_bytes(PNG)
             return {"png": arguments["out_png"]}
-        Path(arguments["out_png"]).write_bytes(b"\x89PNG sheet")
+        Path(arguments["out_png"]).write_bytes(PNG)
         return {"frame_width": 64, "frame_height": 160, "columns": 3, "anchor": [30, 150], "pixels_per_meter": 90,
+                "render_manifest": {"camera": {"lens": 50}, "frames": [{"clip": "idle", "frame": 1, "time_seconds": 0}]},
                 "clips": [{"name": "idle", "row": 0, "frames": 3, "duration": 0.5, "loop": True, "advance_px": 0}],
                 "issues": [{"kind": "empty", "hard": True, "clip": "idle", "frame": 1, "detail": "idle 第 1 帧是空白"}]}
 
@@ -47,13 +49,16 @@ def test_spritesheet_review_sends_contact_sheet_and_row_legend(review):
     svc, pid, add, calls = review
     sheet = add("image", {"purpose": "spritesheet", "sheet": SHEET})
     verdict = asyncio.run(svc.critique_animation(pid, sheet["id"], "黑衣骑士，攻击干脆"))
-    assert verdict == VERDICT
+    assert {key: value for key, value in verdict.items() if key != "evidence"} == VERDICT
+    saved = svc.storage.project_dir(pid) / verdict["evidence"]["frames"][0]["path"]
+    assert saved.is_file()  # Contact sheet survives the temporary render directory.
     assert [op for op, _ in calls] == ["contact_sheet"]
     assert calls[0][1] | {"png": None, "out_png": None} == {"png": None, "out_png": None, "frame_width": 48,
                                                              "frame_height": 96, "rows": 2, "columns": 4}
     request = svc.model.requests[-1]
     assert request["model"] == "vision-x"
-    text_part, image = request["messages"][0]["content"]
+    text_part, label, image = request["messages"][0]["content"]
+    assert label["text"] == "动作总览"
     text = text_part["text"]
     assert "黑衣骑士" in text and "视角：side" in text
     assert "第 1 行 idle：4 帧，时长 0.375 秒，loop=true" in text and "第 2 行 death：6 帧" in text
@@ -69,6 +74,8 @@ def test_animated_model_review_renders_first_and_hard_render_issues_force_revise
     assert verdict["decision"] == "revise"  # 视觉模型说 accept，但渲染发现空白帧
     assert verdict["issues"][0]["source"] == "render" and verdict["issues"][0]["severity"] == "high"
     assert verdict["issues"][1] == VERDICT["issues"][0]
+    assert verdict["evidence"]["render_manifest"]["camera"]["lens"] == 50
+    assert verdict["evidence"]["render_manifest"]["frames"][0]["clip"] == "idle"
     assert "视角：three_quarter" in svc.model.requests[-1]["messages"][0]["content"][0]["text"]
 
 

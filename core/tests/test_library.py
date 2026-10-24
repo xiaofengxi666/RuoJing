@@ -5,7 +5,7 @@ import pytest
 
 pytestmark = pytest.mark.usefixtures("scripted_playtesting")
 
-from conftest import FakeModel, call, reply, role_of, tool_results
+from conftest import enable_shared_context, FakeModel, call, reply, role_of, tool_results
 from test_api import client
 from ruojing.config import Settings
 from ruojing.library import MAX_SELECTED_SKILLS, KnowledgeInput, Library, SkillInput, context_prompt
@@ -14,7 +14,7 @@ from ruojing.runtime.team import Team
 
 def test_library_crud_version_conflicts_and_restart(tmp_path, monkeypatch):
     with client(tmp_path, monkeypatch) as http:
-        builtins = http.get('/api/skills').json()
+        builtins = [item for item in http.get('/api/skills').json() if not item.get('pack')]
         assert len(builtins) == 6 and all(item['builtin'] for item in builtins)
         assert http.patch('/api/skills/web-game', json={'enabled': False}).json()['enabled'] is False
         body = dict(name='项目测试方法', description='专属检查流程', instructions='先检查存档重开', roles=['qa'], engines=['web'])
@@ -77,7 +77,7 @@ def test_preferences_and_memories_persist_without_resetting_active_lanes(tmp_pat
         body = {'creation': {'engine': 'godot', 'dimension': '3d'}, 'appearance': {'theme': 'dark'},
                 'memory': {'items': [{'id': 'one', 'text': '  使用中文界面  ', 'enabled': True}]}}
         saved = http.put('/api/settings', json=body).json()
-        assert saved['creation']['engine'] == 'godot' and saved['creation']['mode'] == 'team'
+        assert saved['creation']['engine'] == 'godot' and saved['creation']['mode'] == 'auto'
         assert saved['memory']['items'][0]['text'] == '使用中文界面'
         assert http.app.state.services.lanes is lanes
     restored = Settings(tmp_path / 'settings.json')
@@ -94,6 +94,7 @@ def test_run_freezes_context_and_passes_it_to_the_actual_model(services):
         return reply('已完成')
     svc = services(script)
     project = svc.storage.create_project('测试游戏', 'web', '2d')
+    enable_shared_context(svc, project['id'])
     other = svc.storage.create_project('另一项目', 'web', '2d')
     svc.settings.update({'memory': {'items': [{'id': 'one', 'text': '始终提供中文操作说明', 'enabled': True},
                                               {'id': 'two', 'text': '不应引用这条暂停记忆', 'enabled': False}]}})
@@ -231,7 +232,7 @@ def test_skill_activation_defaults_legacy_data_and_always_budget(tmp_path):
         item.pop('activation')
     (tmp_path / 'library.json').write_text(json.dumps(data, ensure_ascii=False), 'utf-8')
     assert {item['activation'] for item in Library(tmp_path).skills() if not item['builtin']} == {'on_demand'}
-    assert {item['activation'] for item in Library(tmp_path).skills() if item['builtin']} == {'always'}
+    assert {item['activation'] for item in Library(tmp_path).skills() if item['builtin'] and not item.get('pack')} == {'always'}
 
 
 def test_skill_loads_survive_restart_without_reloading(services):
@@ -240,6 +241,7 @@ def test_skill_loads_survive_restart_without_reloading(services):
 
     svc = services(script)
     pid = svc.storage.create_project('重启后保留加载记录', 'web', '2d')['id']
+    enable_shared_context(svc, pid)
     custom = svc.library.save('skills', SkillInput(name='存档规范', description='检查存档', instructions='SAVE_RULE'))
 
     async def scenario():
@@ -382,7 +384,7 @@ def test_knowledge_catalog_bounds_relevance_and_scope(tmp_path):
     from ruojing.library import MAX_CATALOG_KNOWLEDGE, PINNED_KNOWLEDGE_BUDGET
     library = Library(tmp_path)
     for index in range(MAX_CATALOG_KNOWLEDGE + 3):
-        library.save('knowledge', KnowledgeInput(title=f'通用规范 {index}', content='碰撞规则', source='文档', status='published'))
+        library.save('knowledge', KnowledgeInput(title=f'通用规范 {index}', content=f'碰撞规则 {index}', source='文档', status='published'))
     target = library.save('knowledge', KnowledgeInput(title='碰撞设计', content='## 检测\n碰撞检测规则\n## 响应\n' + '反弹' * 7000,
                                                       source='测试规范', status='published'))
     godot = library.save('knowledge', KnowledgeInput(title='碰撞层', content='Godot 碰撞层', source='文档', status='published', engines=['godot']))
@@ -478,6 +480,7 @@ def test_run_reads_knowledge_on_demand_and_records_survive_restart(services):
 
     svc = services(script)
     pid = svc.storage.create_project('按需读取知识', 'web', '2d')['id']
+    enable_shared_context(svc, pid)
     guide = svc.library.save('knowledge', KnowledgeInput(
         title='存档规范', content='# 存档规范\n## 存储\n写入 SAVE_SLOT_KEY 键\n## 版本\n存档带版本号',
         source='技术文档', status='published'))
@@ -612,6 +615,7 @@ def test_restore_rechecks_deleted_project_scope(tmp_path, monkeypatch):
 def test_context_preview_matches_execution_rules_without_starting_a_run(tmp_path, monkeypatch):
     with client(tmp_path, monkeypatch) as http:
         project = http.post('/api/projects', json={'name': '像素游戏', 'engine': 'web', 'dimension': '2d'}).json()
+        enable_shared_context(http.app.state.services, project['id'])
         other = http.post('/api/projects', json={'name': '另一个项目', 'engine': 'web', 'dimension': '2d'}).json()
         http.put('/api/settings', json={'llm': {'api_key': 'private-test-key'}, 'memory': {'items': [
             {'id': 'active', 'text': '界面使用中文'}, {'id': 'disabled', 'text': '此记忆已暂停', 'enabled': False}]}})
@@ -627,7 +631,7 @@ def test_context_preview_matches_execution_rules_without_starting_a_run(tmp_path
         assert [item['id'] for item in preview['knowledge']] == [knowledge['id']]
         assert [item['id'] for item in preview['memories']] == ['active']
         assert all(item['id'] not in {'web-game', 'godot-game'} for item in preview['skills'])
-        expected = http.app.state.services.library.snapshot(project, '制作像素游戏', http.app.state.services.settings)
+        expected = http.app.state.services.context_snapshot(project, '制作像素游戏')
         expected['project_memories'] = http.app.state.services.storage.memory.retrieve(project['id'], '制作像素游戏')
         assert {key: value for key, value in preview.items() if key != 'captured_at'} == {
             key: value for key, value in expected.items() if key != 'captured_at'}

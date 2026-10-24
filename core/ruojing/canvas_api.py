@@ -10,13 +10,19 @@ import asyncio
 import json
 import re
 import threading
+import time
 from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
-from .llm import LLMError, parse_json
+from .capabilities import engineer_for
+from .library import context_prompt
+from .llm import LLMError, cache_creation_tokens, cached_tokens, parse_json
+from .runtime.scheduler import PlanError, check_graph
 from .storage import FileConflictError, PathError, _write_json, content_revision
+from .usage import UsageLedger
+from .pricing import price_snapshot
 
 router = APIRouter(prefix="/api/projects/{pid}/canvas", tags=["canvas"])
 _lock = threading.Lock()
@@ -29,6 +35,8 @@ SOURCE_BUDGET = 60_000
 CODE_SUFFIXES = {".js", ".mjs", ".ts", ".html", ".json", ".gd", ".cs", ".cpp", ".h", ".py", ".lua", ".cfg", ".ini", ".yaml", ".yml", ".csv"}
 NUMBER = re.compile(r"-?\d+(?:\.\d+)?")
 BOOLEAN = re.compile(r"\b(?:true|false|True|False)\b")
+MODEL_POLICIES = {"fast": "routing", "balanced": "focused", "quality": "complex"}
+NODE_LABELS = {"game": "游戏", "params": "数值表", "entity": "角色 / 道具", "level": "关卡", "rule": "规则", "note": "便签"}
 
 
 # ---- 文档模型 -------------------------------------------------------------------------------------
@@ -100,6 +108,19 @@ def _data(type_: str, data: Any) -> dict:
     return DATA_MODELS[type_].model_validate(data).model_dump()
 
 
+class Exec(Strict):
+    """节点的执行意图；只有显式填写时才影响编译出的任务。"""
+    role: str | None = Field(default=None, max_length=40)
+    skill_ids: list[str] = Field(default_factory=list, max_length=100)
+    model: str | None = Field(default=None, max_length=200)
+    tools: list[str] = Field(default_factory=list, max_length=30)
+    group: str | None = Field(default=None, max_length=60)
+    retries: int = Field(default=0, ge=0, le=3)
+    approval: bool = False
+    review_after: bool = False
+    max_stage_tokens: int = Field(0, strict=True, ge=0, le=100_000_000)
+
+
 class Node(Strict):
     id: str = Field(pattern=ID)
     type: NodeType
@@ -110,6 +131,8 @@ class Node(Strict):
     data: dict
     # 上次与游戏同步时的 data；为空表示新节点，尚未进入游戏。
     synced: dict | None = None
+    # 谁来做、带哪些技能与工具、是否单独成组；为空时沿用项目默认。
+    exec: Exec | None = None
 
     @model_validator(mode="after")
     def _typed(self):
@@ -210,6 +233,230 @@ def save_canvas(request: Request, pid: str, body: SaveIn):
             raise HTTPException(409, "画布已在其他窗口修改，请重新加载后再编辑")
         _write_json(path, payload)
     return {"revision": content_revision(encoded)}
+
+
+# ---- 编译成工作流 -----------------------------------------------------------------------------------
+class CompileIn(Strict):
+    node_ids: list[str] = Field(default_factory=list, max_length=200)
+
+
+def _fmt_value(item: dict) -> str:
+    value = item.get("value")
+    if isinstance(value, bool):
+        return "开启" if value else "关闭"
+    if isinstance(value, float) and value.is_integer():
+        value = int(value)
+    unit = str(item.get("unit") or "").strip()
+    return f"{value}{(' ' + unit) if unit else ''}"
+
+
+def _node_brief(node: dict) -> str:
+    """给任务说明的一行节点摘要，与前端 nodeSummary 保持同样的信息层级。"""
+    data, type_ = node.get("data") or {}, node["type"]
+    if type_ == "game":
+        text = " ".join(str(x) for x in (data.get("summary"), data.get("goal")) if x)
+    elif type_ == "rule":
+        text = f"当 {data.get('when') or '（未写）'}，则 {data.get('then') or '（未写）'}"
+        if not data.get("enabled", True):
+            text += "（先不启用）"
+    elif type_ == "note":
+        text = str(data.get("text") or "")
+    else:
+        text = str(data.get("description") or "")
+    items = data.get("items") or []
+    if items:
+        summary = "，".join(f"{item.get('label') or item.get('key')}={_fmt_value(item)}" for item in items)
+        text = (text.strip() + "；" if text.strip() else "") + "数值：" + summary
+    exec_ = node.get("exec") or {}
+    hints = []
+    if exec_.get("role"):
+        hints.append(f"由 {exec_['role']} 执行")
+    if exec_.get("model"):
+        hints.append(f"模型 {exec_['model']}")
+    if exec_.get("skill_ids"):
+        hints.append("技能 " + "、".join(exec_["skill_ids"]))
+    if exec_.get("tools"):
+        hints.append("工具 " + "、".join(exec_["tools"]))
+    if hints:
+        text += "（" + "；".join(hints) + "）"
+    return text.strip()
+
+
+def _components(nodes: list[dict], edges: list[dict]) -> list[list[dict]]:
+    """按无向连线分组；同一组默认由一个专家任务完成，组内可用 exec.group 再拆。"""
+    ids = {node["id"] for node in nodes}
+    graph = {node_id: set() for node_id in ids}
+    for edge in edges:
+        source, target = edge.get("from", edge.get("source")), edge.get("to", edge.get("target"))
+        if source in ids and target in ids:
+            graph[source].add(target)
+            graph[target].add(source)
+    seen, result = set(), []
+    for node in nodes:
+        if node["id"] in seen:
+            continue
+        stack, found = [node["id"]], set()
+        while stack:
+            current = stack.pop()
+            if current in seen:
+                continue
+            seen.add(current)
+            found.add(current)
+            stack.extend(graph[current] - seen)
+        result.append([node for node in nodes if node["id"] in found])
+    return result
+
+
+def _compile_canvas(svc, storage, project: dict, node_ids: list[str] | None = None) -> dict:
+    """把画布节点编译成现有专家任务图；只读画布，不调用模型、不启动运行。"""
+    doc, revision = _read(storage, project["id"])
+    if not doc:
+        raise HTTPException(400, "画布还没有内容，请先从游戏读取或添加节点")
+    selected = set(node_ids) if node_ids else None
+    nodes = [node for node in doc["nodes"] if node["type"] != "note" and (selected is None or node["id"] in selected)]
+    if not nodes:
+        raise HTTPException(400, "没有可编译的节点")
+    known = {node["id"] for node in doc["nodes"]}
+    warnings = []
+    if selected:
+        missing = sorted(selected - known)
+        if missing:
+            warnings.append("部分节点已不存在：" + "、".join(missing[:5]))
+    notes = sum(1 for node in doc["nodes"] if node["type"] == "note" and (selected is None or node["id"] in selected))
+    if notes:
+        warnings.append(f"{notes} 个便签不会进入工作流")
+    game = next((node for node in doc["nodes"] if node["type"] == "game"), None)
+    executable_ids = {node["id"] for node in nodes if node["type"] != "game"}
+    edges = [edge for edge in doc["edges"]
+             if edge.get("from", edge.get("source")) in executable_ids and edge.get("to", edge.get("target")) in executable_ids]
+
+    workspace = svc.workspaces.get(project["id"])
+    skill_map = {skill["id"]: skill for skill in [*svc.library.skills(), *workspace.get("skills", [])]}
+    tasks, groups, node_group = [], [], {}
+    for ci, component in enumerate(_components([node for node in nodes if node["type"] != "game"], edges)):
+        buckets: dict[str, list[dict]] = {}
+        for node in component:
+            key = str((node.get("exec") or {}).get("group") or "")
+            buckets.setdefault(key, []).append(node)
+        for gi, (key, members) in enumerate(buckets.items()):
+            task_id = f"canvas-{ci}-{gi}"
+            roles = [str((node.get("exec") or {}).get("role")) for node in members if (node.get("exec") or {}).get("role")]
+            role = roles[0] if roles else engineer_for(project["engine"])
+            if role not in svc.roles:
+                warnings.append(f"节点「{members[0]['name']}」的执行角色「{role}」不存在，已改用 {engineer_for(project['engine'])}")
+                role = engineer_for(project["engine"])
+            if len(set(roles)) > 1:
+                warnings.append(f"「{members[0]['name']}」组包含多个角色，任务按 {role} 执行")
+            skill_ids = list(dict.fromkeys(skill for node in members for skill in ((node.get("exec") or {}).get("skill_ids") or [])))
+            valid_skills = []
+            for skill_id in skill_ids:
+                skill = skill_map.get(skill_id)
+                if (skill is None or not skill.get("enabled") or (skill.get("engines") and project["engine"] not in skill["engines"])
+                        or (skill.get("roles") and role not in skill["roles"])):
+                    warnings.append(f"节点「{members[0]['name']}」引用的 Skill {skill_id} 不存在或不适用于 {role}，已忽略")
+                else:
+                    valid_skills.append(skill_id)
+            skill_ids = valid_skills
+            tools = list(dict.fromkeys(tool for node in members for tool in ((node.get("exec") or {}).get("tools") or [])))
+            role_tools = set(svc.roles[role].tools) if role in svc.roles else set()
+            valid_tools = []
+            for tool in tools:
+                if tool.startswith("mcp:") or tool in role_tools:
+                    valid_tools.append(tool)
+                else:
+                    warnings.append(f"节点「{members[0]['name']}」声明的工具 {tool} 不在 {role} 的角色工具中，已忽略")
+            tools = valid_tools
+            model = next((str((node.get("exec") or {}).get("model")) for node in members if (node.get("exec") or {}).get("model")), "")
+            retries = max(int((node.get("exec") or {}).get("retries") or 0) for node in members)
+            approval = any(bool((node.get("exec") or {}).get("approval")) for node in members)
+            review_after = any(bool((node.get("exec") or {}).get("review_after")) for node in members)
+            limits = [int((node.get("exec") or {}).get("max_stage_tokens") or 0) for node in members]
+            max_stage_tokens = min((n for n in limits if n > 0), default=0)
+            lines = [f"请按「规则画布」调整游戏「{project['name']}」（{project['engine']}）。",
+                     "只做下面这些节点相关的改动，其余玩法、手感和界面保持不变；数值写在原来的位置，改完自测确保游戏可正常运行。"]
+            if game and (game["data"].get("summary") or game["data"].get("goal")):
+                goal = "；".join(part for part in (game["data"].get("summary"), game["data"].get("goal")) if part)
+                lines += ["", f"游戏目标：{goal}"]
+            lines += ["", "本次任务节点："]
+            lines += [f"- [{NODE_LABELS[node['type']]}] {node['name']}：{_node_brief(node)}" for node in members]
+            others = [node for node in nodes if node["type"] != "game" and node not in members]
+            if others:
+                lines += ["", "画布其他节点（只读参考）："]
+                lines += [f"- [{NODE_LABELS[node['type']]}] {node['name']}：{_node_brief(node)}" for node in others[:16]]
+            title = f"画布：{members[0]['name']}" + (f" 等 {len(members)} 个节点" if len(members) > 1 else "")
+            task = dict(id=task_id, role=role, title=title, instructions="\n".join(lines)[:7800],
+                        depends_on=[], required_artifacts=[], optional=False, requires_capabilities=[],
+                        fallback="", status="pending", canvas_node_ids=[node["id"] for node in members],
+                        skill_ids=skill_ids, model=model, tools=tools, retries=retries, approval=approval,
+                        review_after=review_after, max_stage_tokens=max_stage_tokens)
+            tasks.append(task)
+            groups.append(dict(task_id=task_id, node_ids=[node["id"] for node in members], group=key or None))
+            for node in members:
+                node_group[node["id"]] = task_id
+    if not tasks:
+        warnings.append("没有需要拆分的执行节点，只会同步游戏描述")
+    for edge in edges:
+        source = node_group.get(edge.get("from", edge.get("source")))
+        target = node_group.get(edge.get("to", edge.get("target")))
+        if source and target and source != target:
+            task = next(item for item in tasks if item["id"] == target)
+            if source not in task["depends_on"]:
+                task["depends_on"].append(source)
+    try:
+        check_graph(tasks)
+    except PlanError as e:
+        raise HTTPException(422, f"工作流依赖不合法：{e}") from None
+    return {"tasks": tasks, "groups": groups, "warnings": warnings, "doc_revision": revision,
+            "node_ids": [node["id"] for node in nodes], "game_node_id": game["id"] if game else None}
+
+
+@router.post("/compile")
+def compile_canvas(request: Request, pid: str, body: CompileIn | None = None):
+    """干跑：把画布节点编译成现有专家任务图，不调用模型、不启动运行。"""
+    svc = request.app.state.services
+    storage = _storage(request, pid)
+    return _compile_canvas(svc, storage, storage.get_project(pid), body.node_ids if body else None)
+
+
+class CanvasRunIn(Strict):
+    node_ids: list[str] = Field(default_factory=list, max_length=200)
+    prompt: str = Field(default="", max_length=8000)
+    team_id: str | None = Field(default=None, max_length=100)
+    skill_ids: list[str] | None = Field(default=None, max_length=200)
+    quality: Literal["low", "medium", "high"] | None = None
+    knowledge_enabled: bool = True
+    review_plan: bool = False
+
+
+@router.post("/run")
+async def run_canvas(request: Request, pid: str, body: CanvasRunIn | None = None):
+    """把编译出的任务图交给现有专家团运行时执行；节点级重跑也走这里。"""
+    svc = request.app.state.services
+    storage = _storage(request, pid)
+    project = storage.get_project(pid)
+    body = body or CanvasRunIn()
+    compiled = _compile_canvas(svc, storage, project, body.node_ids)
+    tasks = compiled["tasks"]
+    if not tasks:
+        raise HTTPException(400, "画布中没有可执行节点，请先添加规则、数值或角色节点")
+    skill_ids = list(dict.fromkeys([
+        *(body.skill_ids or []),
+        *(skill for task in tasks for skill in task.get("skill_ids", [])),
+    ])) or None
+    prompt = body.prompt.strip() or ("按规则画布同步：" + "、".join(
+        task["title"].removeprefix("画布：") for task in tasks[:8]))
+    plan = {"summary": "按规则画布执行：" + "；".join(task["title"] for task in tasks[:6]), "tasks": tasks}
+    meta = dict(doc_revision=compiled["doc_revision"], node_ids=compiled["node_ids"],
+                game_node_id=compiled["game_node_id"], groups=compiled["groups"], warnings=compiled["warnings"],
+                tasks=[{"id": task["id"], "node_ids": task["canvas_node_ids"]} for task in tasks])
+    try:
+        run = request.app.state.team.start(
+            pid, prompt, mode="team", skill_ids=skill_ids, team_id=body.team_id, quality=body.quality,
+            review_plan=body.review_plan, knowledge_enabled=body.knowledge_enabled, workflow="default",
+            canvas_plan=plan, canvas=meta)
+    except ValueError as error:
+        raise HTTPException(400, str(error)) from None
+    return {"run_id": run["id"], "canvas": meta, "warnings": compiled["warnings"]}
 
 
 # ---- 源码锚点 -------------------------------------------------------------------------------------
@@ -494,15 +741,46 @@ def _with_game_node(project: dict, nodes: list[dict], edges: list[list[int]]) ->
     return [{"type": n["type"], "name": n["name"], "data": n["data"]} for n in nodes], edges
 
 
-async def _ask(svc, prompt: str) -> dict:
-    async with svc.lanes.use("llm"):
-        reply = await asyncio.wait_for(svc.model.chat([{"role": "user", "content": prompt}],
-                                                      model=svc.model_name("designer")), timeout=180)
-    return parse_json(reply.content)
+async def _ask(svc, pid: str, prompt: str, *, purpose: str, model_policy: str | None = None) -> tuple[dict, dict]:
+    """一次画布模型调用；记录用量，模型档只影响本次请求。"""
+    tier = MODEL_POLICIES.get(model_policy or "")
+    selected = svc.model_name("designer", purpose="canvas", tier=tier)
+    call = dict(model=selected or svc.settings.get("llm.model"), status="interrupted",
+                prompt_tokens=None, completion_tokens=None,
+                pricing=price_snapshot(svc.settings.section("llm"), selected or svc.settings.get("llm.model")))
+    started = time.monotonic()
+    try:
+        async with svc.lanes.use("llm"):
+            call["pricing"] = price_snapshot(svc.settings.section("llm"), call["model"])
+            reply = await asyncio.wait_for(
+                svc.model.chat([{"role": "user", "content": prompt}], model=call["model"]), timeout=180)
+        call["status"] = "completed"
+        usage = reply.usage or {}
+        for key in ("prompt_tokens", "completion_tokens"):
+            if type(usage.get(key)) is int:
+                call[key] = usage[key]
+        if (cached := cached_tokens(usage)) is not None:
+            call["cached_tokens"] = cached
+        if (created := cache_creation_tokens(usage)) is not None:
+            call["cache_creation_tokens"] = created
+        return parse_json(reply.content), call
+    except (LLMError, TimeoutError, asyncio.TimeoutError):
+        call["status"] = "failed"
+        raise
+    finally:
+        call["elapsed_ms"] = round((time.monotonic() - started) * 1000)
+        try:
+            UsageLedger(svc.storage).record(pid, purpose, call)
+        except OSError:
+            pass
+
+
+class ExtractIn(Strict):
+    model_policy: Literal["fast", "balanced", "quality"] | None = None
 
 
 @router.post("/extract")
-async def extract(request: Request, pid: str):
+async def extract(request: Request, pid: str, body: ExtractIn | None = None):
     svc = request.app.state.services
     storage = _storage(request, pid)
     project = storage.get_project(pid)
@@ -511,10 +789,12 @@ async def extract(request: Request, pid: str):
         raise HTTPException(400, "游戏工程里还没有源码，请先让专家制作游戏")
     texts = dict(sources)
     warning = ""
+    usage = None
     try:
-        reply = await _ask(svc, EXTRACT_PROMPT.format(name=project["name"], engine=project["engine"],
-                                                      description=project.get("description", "")[:800],
-                                                      sources=_source_block(sources)))
+        reply, usage = await _ask(svc, pid, EXTRACT_PROMPT.format(name=project["name"], engine=project["engine"],
+                                                                  description=project.get("description", "")[:800],
+                                                                  sources=_source_block(sources)),
+                                  purpose="canvas_extract", model_policy=body.model_policy if body else None)
         nodes = clean_nodes(reply.get("nodes"), texts)
         edges = _edges(reply.get("edges"), nodes)
         if not any(n["type"] != "game" for n in nodes):
@@ -526,7 +806,7 @@ async def extract(request: Request, pid: str):
         if not nodes:
             raise HTTPException(422, warning.replace("已改为扫描源码常量", "源码中也没有找到可调的常量")) from None
     nodes, edges = _with_game_node(project, nodes, edges)
-    return {"nodes": nodes, "edges": edges, "source": source, "warning": warning}
+    return {"nodes": nodes, "edges": edges, "source": source, "warning": warning, "usage": usage}
 
 
 # ---- AI 修改选中节点 ------------------------------------------------------------------------------
@@ -536,6 +816,9 @@ ASSIST_PROMPT = """你是资深游戏数值与玩法策划。用户在规则画�
 游戏：{name}（{engine}）{description}
 画布中其他节点（只读参考）：
 {context}
+
+可用的技能与项目资料（可能为空）：
+{skill_context}
 
 选中的节点（JSON）：
 {selected}
@@ -552,6 +835,9 @@ class AssistIn(Strict):
     instruction: str = Field(min_length=1, max_length=1000)
     nodes: list[Node] = Field(min_length=1, max_length=30)
     context: str = Field(default="", max_length=6000)
+    skill_ids: list[str] | None = Field(default=None, max_length=100)
+    knowledge_enabled: bool = True
+    model_policy: Literal["fast", "balanced", "quality"] | None = None
 
 
 @router.post("/assist")
@@ -562,11 +848,18 @@ async def assist(request: Request, pid: str, body: AssistIn):
     selected = [{"id": n.id, "type": n.type, "name": n.name, "data": n.data} for n in body.nodes if n.type != "note"]
     if not selected:
         raise HTTPException(400, "便签不能交给 AI 修改，请选择规则、数值或角色节点")
+    try:
+        snapshot = svc.context_snapshot(project, body.instruction, skill_ids=body.skill_ids,
+                                        knowledge_enabled=body.knowledge_enabled)
+    except ValueError as e:
+        raise HTTPException(422, str(e)) from None
+    skill_context = context_prompt(snapshot, "designer")[:8000]
     prompt = ASSIST_PROMPT.format(instruction=body.instruction, name=project["name"], engine=project["engine"],
                                   description=("\n描述：" + project["description"][:600]) if project.get("description") else "",
-                                  context=body.context or "（无）", selected=json.dumps(selected, ensure_ascii=False)[:24_000])
+                                  context=body.context or "（无）", skill_context=skill_context or "（无）",
+                                  selected=json.dumps(selected, ensure_ascii=False)[:24_000])
     try:
-        reply = await _ask(svc, prompt)
+        reply, usage = await _ask(svc, pid, prompt, purpose="canvas_assist", model_policy=body.model_policy)
     except LLMError as e:
         raise HTTPException(502, f"AI 暂时无法给出建议：{e}") from None
     except (TimeoutError, asyncio.TimeoutError):
@@ -591,4 +884,4 @@ async def assist(request: Request, pid: str, body: AssistIn):
                  for n in clean_nodes(reply.get("new_nodes"), {}, limit=3) if n["type"] != "game"]
     if not changes and not new_nodes:
         raise HTTPException(422, "AI 没有给出有效的修改，换个说法再试试")
-    return {"summary": str(reply.get("summary") or "")[:600], "changes": changes, "new_nodes": new_nodes}
+    return {"summary": str(reply.get("summary") or "")[:600], "changes": changes, "new_nodes": new_nodes, "usage": usage}

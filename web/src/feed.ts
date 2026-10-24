@@ -38,6 +38,8 @@ export type FeedItem =
       done: boolean
       ok?: boolean
       output?: string
+      progress?: string
+      percent?: number
     })
   | (Base & { kind: 'log'; level: string; message: string })
   | (Base & { kind: 'status'; text: string; tone: 'info' | 'ok' | 'warn' | 'bad' })
@@ -77,6 +79,8 @@ export function reduceFeed(feed: FeedItem[], ev: RuoEvent, taskTitle: (id: strin
   const isOpenStream = (x: FeedItem) => x.kind === 'text' && x.streaming && x.task_id === ev.task_id
 
   switch (ev.type) {
+    case 'run.routing':
+      return push(feed, { ...base, kind: 'status', tone: 'info', text: d.routing.reason })
     case 'acceptance.updated':
       return push(feed, { ...base, kind: 'status', tone: 'info', text: '本次验收清单已保存，后续制作与修复按此检查。' })
     case 'agent.delta': {
@@ -108,6 +112,17 @@ export function reduceFeed(feed: FeedItem[], ev: RuoEvent, taskTitle: (id: strin
         arguments: d.arguments,
         done: false,
       })
+    }
+    case 'tool.progress': {
+      const msg = String(d.message ?? '').trim()
+      if (!msg) return feed
+      const pct = typeof d.percent === 'number' ? d.percent : undefined
+      const i = findLastIndex(feed, (x) => x.kind === 'tool' && !x.done && x.task_id === ev.task_id && (!d.call_id || x.call_id === String(d.call_id)))
+      if (i >= 0) {
+        const it = feed[i] as Extract<FeedItem, { kind: 'tool' }>
+        return replaceAt(feed, i, { ...it, progress: msg, percent: pct })
+      }
+      return push(feed, { ...base, kind: 'status', tone: 'info', text: pct !== undefined ? `${msg} (${pct}%)` : msg })
     }
     case 'tool.completed': {
       const i = findLastIndex(feed, (x) => x.kind === 'tool' && !x.done && x.task_id === ev.task_id && x.call_id === String(d.call_id))
@@ -143,8 +158,12 @@ export function reduceFeed(feed: FeedItem[], ev: RuoEvent, taskTitle: (id: strin
       return push(feed, { ...base, kind: 'status', tone: 'info', text: '正在整理任务进展与未完成事项，以便继续执行。' })
     case 'agent.compacted':
       return push(feed, { ...base, kind: 'status', tone: 'info', text: `已整理执行历史（${d.before_chars} → ${d.after_chars} 字符），完整记录已保存，可继续回读。${d.summary_mode === 'llm' ? '已生成进展摘要。' : d.summary_mode === 'fallback' && d.summary_error !== 'disabled' ? '模型摘要未能生成，已使用历史节选继续。' : ''}` })
+    case 'agent.budget':
     case 'agent.recovery':
       return push(feed, { ...base, kind: 'status', tone: 'warn', text: String(d.message ?? '') })
+    case 'run.budget':
+      return d.action === 'usage' ? feed : push(feed, { ...base, kind: 'status',
+        tone: d.action === 'increased' ? 'info' : 'warn', text: String(d.message ?? '') })
     case 'agent.resumed':
       return push(finishPending(feed), { ...base, kind: 'status', tone: 'info', text: `已恢复执行，继续第 ${d.step} 步。` })
     case 'run.status': {
@@ -199,10 +218,18 @@ export function reduceFeed(feed: FeedItem[], ev: RuoEvent, taskTitle: (id: strin
 export function reduceRun(run: Run, ev: RuoEvent): Run {
   const d = ev.data ?? {}
   switch (ev.type) {
+    case 'run.routing':
+      return { ...run, routing: d.routing }
     case 'acceptance.updated':
       return { ...run, acceptance: d.acceptance, acceptance_history: d.acceptance_history ?? [] }
     case 'run.steering':
       return { ...run, steering: Array.isArray(d.items) ? d.items : run.steering }
+    case 'agent.steered': {
+      // 专家读取后不能再编辑或撤回；后端只在读取时推送这条事件，这里同步标记，按钮立即变灰而不是等 409。
+      const ids = new Set(Array.isArray(d.ids) ? d.ids.map(String) : [])
+      if (!run.steering?.some(item => ids.has(item.id) && !item.received)) return run
+      return { ...run, steering: run.steering.map(item => ids.has(item.id) ? { ...item, received: true } : item) }
+    }
     case 'skill.loaded': {
       const loads = run.skill_loads ?? []
       return loads.some(item => item.session_id === d.session_id && item.skill_id === d.skill_id) ? run : { ...run, skill_loads: [...loads, d as SkillLoad] }
@@ -219,9 +246,16 @@ export function reduceRun(run: Run, ev: RuoEvent): Run {
         ...run,
         status,
         error: d.error ?? run.error,
+        pause_reason: d.pause_reason === undefined ? run.pause_reason : d.pause_reason,
         finished_at: status === 'interrupted' || status === 'queued' ? null : TERMINAL_RUN_STATUSES.includes(status) ? ev.ts : run.finished_at,
       }
     }
+    case 'run.budget':
+      return { ...run, token_budget: { limit: d.limit, used: d.used, reserved: d.reserved,
+        remaining: d.remaining, exhausted: d.exhausted, blocked: d.blocked, required: d.required,
+        estimated_tokens: d.estimated_tokens, unknown_requests: d.unknown_requests },
+        usage: d.usage ?? run.usage,
+        pause_reason: d.action === 'paused' ? 'run_token_budget' : d.action === 'increased' ? null : run.pause_reason }
     case 'plan.proposed':
       return { ...run, plan_proposal: d as Run['plan_proposal'] }
     case 'plan.created':
@@ -246,6 +280,7 @@ export function reduceRun(run: Run, ev: RuoEvent): Run {
             result: d.result ?? t.result,
             error: d.error ?? t.error,
             artifacts: d.artifacts ?? t.artifacts,
+            changes: d.changes ?? t.changes,
             termination_reason: d.termination_reason ?? t.termination_reason,
             steps: d.steps ?? t.steps,
             diagnostics: d.diagnostics ?? t.diagnostics,

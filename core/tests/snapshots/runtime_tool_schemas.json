@@ -1,0 +1,376 @@
+[
+  {
+    "function": {
+      "description": "读取工程文件：文本带行号，二进制返回大小和版本。修改已有文件前必须读取。",
+      "name": "read_file",
+      "parameters": {
+        "properties": {
+          "limit": {
+            "default": 800,
+            "description": "最多读取行数",
+            "maximum": 4000,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "offset": {
+            "default": 0,
+            "description": "起始行（0 开始）",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "path": {
+            "description": "相对游戏工程根目录的路径，如 scripts/player.gd",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "type": "object"
+      }
+    },
+    "type": "function"
+  },
+  {
+    "function": {
+      "description": "创建或覆盖工程中的文本文件（写入完整内容）；覆盖已有文件前须先 read_file，版本冲突时重新读取并合并。",
+      "name": "write_file",
+      "parameters": {
+        "properties": {
+          "content": {
+            "description": "完整文件内容",
+            "type": "string"
+          },
+          "path": {
+            "description": "相对游戏工程根目录的路径",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "content"
+        ],
+        "type": "object"
+      }
+    },
+    "type": "function"
+  },
+  {
+    "function": {
+      "description": "先 read_file，再做查找替换；old 必须唯一（除非 replace_all），空白或标点有出入时按整行唯一匹配。同一文件多处修改用 edits 一次提交（按顺序应用，任一处失败则整个文件不改）。版本冲突须重新读取并合并。",
+      "name": "edit_file",
+      "parameters": {
+        "properties": {
+          "edits": {
+            "default": [],
+            "description": "同一文件的多处修改，按顺序应用；使用时不填 old/new",
+            "items": {
+              "properties": {
+                "new": {
+                  "description": "替换后的内容",
+                  "type": "string"
+                },
+                "old": {
+                  "description": "要替换的原文（应与文件内容一致）",
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "replace_all": {
+                  "default": false,
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "old",
+                "new"
+              ],
+              "type": "object"
+            },
+            "maxItems": 30,
+            "type": "array"
+          },
+          "new": {
+            "default": "",
+            "description": "替换后的内容",
+            "type": "string"
+          },
+          "old": {
+            "default": "",
+            "description": "要替换的原文（应与文件内容一致）",
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "replace_all": {
+            "default": false,
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "type": "object"
+      }
+    },
+    "type": "function"
+  },
+  {
+    "function": {
+      "description": "跨多个文件一次完成新建（add）、查找替换修改（update）或删除（delete）；修改/删除已有文件前必须先 read_file。全部校验通过后才写入，任一操作失败则所有文件均不修改；写入中途出错时恢复已改动的文件。",
+      "name": "patch_files",
+      "parameters": {
+        "properties": {
+          "files": {
+            "description": "一次提交的一组跨文件操作；任一文件校验或替换失败时全部文件均不修改",
+            "items": {
+              "properties": {
+                "action": {
+                  "description": "操作类型：add 新建文件、update 修改已有文件、delete 删除已有文件",
+                  "enum": [
+                    "add",
+                    "update",
+                    "delete"
+                  ],
+                  "type": "string"
+                },
+                "content": {
+                  "default": "",
+                  "description": "action=add 时必填的完整文件内容",
+                  "type": "string"
+                },
+                "edits": {
+                  "description": "action=update 时按顺序应用的查找替换列表",
+                  "items": {
+                    "properties": {
+                      "new": {
+                        "description": "替换后的内容",
+                        "type": "string"
+                      },
+                      "old": {
+                        "description": "要替换的原文（应与文件内容一致）",
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "replace_all": {
+                        "default": false,
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "old",
+                      "new"
+                    ],
+                    "type": "object"
+                  },
+                  "maxItems": 30,
+                  "type": "array"
+                },
+                "path": {
+                  "description": "相对游戏工程根目录的路径",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "action",
+                "path"
+              ],
+              "type": "object"
+            },
+            "maxItems": 20,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "files"
+        ],
+        "type": "object"
+      }
+    },
+    "type": "function"
+  },
+  {
+    "function": {
+      "description": "在缺少关键决定时暂停运行，向用户提出一个带选项的问题；用户回答后本工具返回其回答。",
+      "name": "ask_user",
+      "parameters": {
+        "properties": {
+          "options": {
+            "description": "可选项 2–6 个；留空表示自由回答",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 6,
+            "type": "array"
+          },
+          "question": {
+            "description": "需要用户决定的问题",
+            "maxLength": 2000,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "question"
+        ],
+        "type": "object"
+      }
+    },
+    "type": "function"
+  },
+  {
+    "function": {
+      "description": "查看项目资产图片或工程内截图，交给视觉模型回答指定问题；可附参考图对照当前图片。",
+      "name": "view_image",
+      "parameters": {
+        "properties": {
+          "asset_id": {
+            "default": "",
+            "description": "待检查图片的资产库 id；与 path 二选一",
+            "maxLength": 100,
+            "type": "string"
+          },
+          "path": {
+            "default": "",
+            "description": "待检查图片的工程路径，或 runtime/playtests/ 截图；与 asset_id 二选一",
+            "maxLength": 500,
+            "type": "string"
+          },
+          "question": {
+            "default": "",
+            "description": "希望视觉模型检查什么；留空则描述或对照画面",
+            "maxLength": 600,
+            "type": "string"
+          },
+          "reference_asset_id": {
+            "default": "",
+            "description": "可选参考图的资产库 id；与 reference_path 二选一",
+            "maxLength": 100,
+            "type": "string"
+          },
+          "reference_path": {
+            "default": "",
+            "description": "可选参考图的工程路径；与 reference_asset_id 二选一",
+            "maxLength": 500,
+            "type": "string"
+          },
+          "reference_region": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "height": {
+                    "exclusiveMinimum": 0,
+                    "maximum": 1,
+                    "type": "number"
+                  },
+                  "width": {
+                    "exclusiveMinimum": 0,
+                    "maximum": 1,
+                    "type": "number"
+                  },
+                  "x": {
+                    "exclusiveMaximum": 1,
+                    "minimum": 0,
+                    "type": "number"
+                  },
+                  "y": {
+                    "exclusiveMaximum": 1,
+                    "minimum": 0,
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "x",
+                  "y",
+                  "width",
+                  "height"
+                ],
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "可选：参考图的局部放大，坐标与尺寸为0到1比例"
+          },
+          "region": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "height": {
+                    "exclusiveMinimum": 0,
+                    "maximum": 1,
+                    "type": "number"
+                  },
+                  "width": {
+                    "exclusiveMinimum": 0,
+                    "maximum": 1,
+                    "type": "number"
+                  },
+                  "x": {
+                    "exclusiveMaximum": 1,
+                    "minimum": 0,
+                    "type": "number"
+                  },
+                  "y": {
+                    "exclusiveMaximum": 1,
+                    "minimum": 0,
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "x",
+                  "y",
+                  "width",
+                  "height"
+                ],
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "可选：当前图片的局部放大，坐标与尺寸为0到1比例"
+          }
+        },
+        "type": "object"
+      }
+    },
+    "type": "function"
+  },
+  {
+    "function": {
+      "description": "调用已启用的 MCP 扩展工具；仅用于用户当前任务授权的操作。",
+      "name": "mcp_call_tool",
+      "parameters": {
+        "properties": {
+          "arguments": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "name": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "server_id": {
+            "maxLength": 100,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "server_id",
+          "name"
+        ],
+        "type": "object"
+      }
+    },
+    "type": "function"
+  }
+]

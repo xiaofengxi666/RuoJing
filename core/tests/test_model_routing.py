@@ -22,7 +22,7 @@ def test_old_settings_and_partial_route_updates(tmp_path):
     settings.update({"llm": {"role_models": {"producer": " big-model ", "qa": "small-model"}}})
     settings.update({"llm": {"role_models": {"producer": ""}}})
     restored = Settings(path)
-    assert restored.get("llm.role_models") == dict(producer="", engineer="", qa="small-model", summary="")
+    assert restored.get("llm.role_models") == dict(producer="", engineer="", qa="small-model", summary="", canvas="")
     assert restored.masked()["llm"]["api_key"] == "***"
     for invalid in ({"unknown": "x"}, {"qa": None}, {"qa": 123}, {"qa": "x" * 201}, {"qa": "bad\nname"}):
         before = path.read_bytes()
@@ -100,3 +100,21 @@ def test_step_limit_summary_uses_summary_model_without_claiming_completion(servi
     result = asyncio.run(Agent(svc.roles["web_engineer"], svc.model, registry, ToolContext(svc, pid), system="s", max_steps=1).run("task"))
     assert result.status == "incomplete" and result.termination_reason == "max_steps"
     assert [r["model"] for r in svc.model.requests] == ["code", "compact"]
+
+
+def test_concurrent_task_tiers_preserve_manual_qa_and_summary_models(services):
+    svc = services(lambda *_: reply("done"))
+    svc.settings.update({"llm": {"role_models": {"engineer": "manual", "qa": "verify", "summary": "compact"},
+        "task_models": {"routing": "route", "focused": "small", "complex": "strong"}}})
+    pid = svc.storage.create_project("task tiers", "web", "2d")["id"]
+
+    async def run(role, tier=None, purpose="task"):
+        return await Agent(replace(svc.roles[role], tools=[]), svc.model, ToolRegistry(),
+            ToolContext(svc, pid, state={"model_tier": tier}), system="s", model_purpose=purpose).run(f"{role}:{tier}:{purpose}")
+
+    async def main():
+        results = await asyncio.gather(run("web_engineer", "focused"), run("web_engineer", "complex"),
+            run("web_engineer"), run("qa", "focused"), run("producer", "complex", "routing"),
+            run("web_engineer", "complex", "summary"))
+        assert [r.model_calls[0]["model"] for r in results] == ["small", "strong", "manual", "verify", "route", "compact"]
+    asyncio.run(main())

@@ -9,3 +9,29 @@
 .playtest-shots a { display: grid; gap: 4px; text-decoration: none; min-width: 0; }
 .playtest-shots img { width: 100%; max-height: 160px; object-fit: contain; background: #172026; border-radius: 6px; }
 .playtest-shots span { font-size: 11px; }
+.visual-review { margin-top: 12px; padding-top: 8px; border-top: 1px solid var(--line, #d9e3e2); min-width: 0; }
+.visual-controls { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin: 12px 0; }
+.visual-controls label { display: grid; gap: 6px; font-size: 12px; min-width: 0; max-width: 100%; }
+.visual-controls select { max-width: 100%; min-width: 0; }
+.visual-controls .visual-check { display: flex; align-items: center; }
+.visual-pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
+.visual-pair > div { min-width: 0; }
+.visual-pair strong { display: block; font-size: 12px; margin-bottom: 6px; }
+.visual-single { grid-template-columns: minmax(0, 1fr); }
+.visual-scroll { max-height: 420px; overflow: auto; border: 1px solid var(--line, #d9e3e2); border-radius: 6px; background: #172026; }
+.visual-image { position: relative; min-width: 100%; }
+.visual-image img { display: block; width: 100%; height: auto; max-width: none; }
+.visual-image .visual-overlay { position: absolute; inset: 0; height: 100%; }
+.visual-region { position: absolute; border: 3px solid #f59e0b; background: #f59e0b22; box-sizing: border-box; pointer-events: none; }
+.visual-opacity { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; font-size: 12px; margin-bottom: 8px; }
+.visual-issues p { margin: 4px 0; }
+.visual-issue-button { display: block; text-align: left; width: 100%; white-space: normal; overflow-wrap: anywhere; border: 1px solid transparent; padding: 6px; border-radius: 5px; background: transparent; color: inherit; cursor: pointer; }
+.visual-issue-button[aria-pressed="true"] { border-color: #d98d12; background: #f59e0b12; }
+.visual-dismissed { opacity: .7; }
+.visual-feedback { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.visual-feedback label { display: grid; gap: 4px; flex: 1 1 100%; min-width: 0; }
+.visual-feedback input { width: 100%; min-width: 0; box-sizing: border-box; }
+.visual-feedback small { flex-basis: 100%; }
+.visual-feedback button { padding: 7px 10px; border: 1px solid var(--line, #d9e3e2); border-radius: 6px; cursor: pointer; }
+.visual-feedback button:disabled { opacity: .6; cursor: wait; }
+@media (max-width: 600px) { .visual-pair { grid-template-columns: minmax(0, 1fr); } .visual-scroll { max-height: 300px; } }

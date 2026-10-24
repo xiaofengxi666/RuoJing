@@ -8,7 +8,7 @@ from conftest import call, reply, tool_results
 
 from ruojing.llm import LLMError
 from ruojing.runtime.agent import Agent
-from ruojing.runtime.context import SUMMARY_FIELDS, SUMMARY_INSTRUCTION, request_size
+from ruojing.runtime.context import SUMMARY_FIELDS, SUMMARY_INSTRUCTION, estimate_tokens, request_size
 from ruojing.runtime.roles import Role
 from ruojing.runtime.tools import ToolContext, ToolRegistry, registry
 
@@ -68,7 +68,8 @@ def test_paths_cannot_escape_the_project(services):
     assert "路径越界" in tool_results(svc.model.requests[1]["messages"])[0]
 
 
-def test_step_exhaustion_remains_incomplete_despite_success_summary(services):
+@pytest.mark.parametrize("configured_steps", [24, 48])
+def test_step_exhaustion_remains_incomplete_despite_success_summary(services, configured_steps):
     def script(messages, tools):
         if tools:
             return reply("", call("write_file", path="partial.js", content="// partial"))
@@ -76,9 +77,12 @@ def test_step_exhaustion_remains_incomplete_despite_success_summary(services):
         return reply("全部完成", call("write_file", path="too_late.js", content="no"))
 
     svc = services(script)
+    svc.settings.update({"agent": {"max_steps": configured_steps}})
     project = svc.storage.create_project("测试", "web", "2d")
     role = svc.roles["web_engineer"]
-    result = asyncio.run(Agent(role, svc.model, registry, ToolContext(svc, project["id"], role=role.id),
+    ctx = ToolContext(svc, project["id"], role=role.id,
+                      state={"runtime_settings": svc.settings.section("agent")})
+    result = asyncio.run(Agent(role, svc.model, registry, ctx,
                                system="sys", max_steps=1).run("实现游戏"))
     assert result.status == "incomplete"
     assert result.termination_reason == "max_steps"
@@ -87,6 +91,31 @@ def test_step_exhaustion_remains_incomplete_despite_success_summary(services):
     assert result.usage == {"prompt_tokens": 20, "completion_tokens": 10}
     assert "partial.js" in result.artifacts
     assert not (svc.storage.game_dir(project["id"]) / "too_late.js").exists()
+
+
+def test_failed_engine_runs_trigger_recovery_and_preserve_check_evidence(services):
+    svc = services(lambda messages, tools: reply("", call("engine_run")))
+    project = svc.storage.create_project("browser failure", "web", "2d")
+    role = svc.roles["web_engineer"]
+    ctx = ToolContext(svc, project["id"], run_id="run_browser_failure", role=role.id)
+
+    async def failed_build(pid, action, target=None):
+        return {"ok": False, "action": action, "log": "浏览器启动失败（退出码 1）",
+                "artifacts": [], "url": "/play/fixture/index.html"}
+
+    svc.build = failed_build
+    result = asyncio.run(Agent(role, svc.model, registry, ctx, system="sys").run("验证页面"))
+    assert result.status == "incomplete"
+    assert result.termination_reason == "repeated_tool_errors"
+    assert result.steps == 4
+    assert len(result.tool_errors) == 4
+    assert all(error["tool"] == "engine_run" for error in result.tool_errors)
+    assert "浏览器启动失败" in result.text
+    assert ctx.state["engine_checks"]["run"]["ok"] is False
+    assert ctx.state["engine_checks"]["run"]["revision"] == svc.storage.game_revision(project["id"])
+    events = svc.bus.history("run_browser_failure")
+    assert any(event["type"] == "agent.recovery" for event in events)
+    assert all(not event["data"]["ok"] for event in events if event["type"] == "tool.completed")
 
 
 @pytest.mark.parametrize("content", ["", "  \n", None])
@@ -522,3 +551,247 @@ def test_non_context_model_error_does_not_trigger_summary_or_recovery(services):
     assert result.status == "failed" and result.termination_reason == "model_error"
     assert attempts == 2 and result.diagnostics["summary_calls"] == 0
     assert not ctx.state.get("output_references")
+
+
+def test_identical_successful_calls_get_advisory_reminders(services):
+    # 成功的重复调用不会终止任务，只在第 3、5 次后追加提醒；换成其他调用会重新计数。
+    def script(messages, tools):
+        done = len(tool_results(messages))
+        if done == 2:
+            return reply("", call("list_files"))
+        return reply("", call("read_file", path="a.js")) if done < 8 else reply("看完了")
+
+    svc = services(script)
+    project = svc.storage.create_project("repeat", "web", "2d")
+    svc.storage.write_game_file(project["id"], "a.js", "let a = 1;\n")
+    ctx = ToolContext(svc, project["id"], run_id="run_reminder")
+    result = asyncio.run(Agent(svc.roles["web_engineer"], svc.model, registry, ctx, system="s").run("x"))
+    assert result.status == "completed" and result.diagnostics["repeat_reminders"] == 2
+    users = [m["content"] for m in svc.model.requests[-1]["messages"] if m["role"] == "user"][1:]
+    assert users[0].startswith("你在用完全相同的参数重复调用同一个工具")
+    assert "已连续 5 次" in users[1] and '"path": "a.js"' in users[1]
+    # 重置后第 3 次 read_file 是第 6 个结果：提醒紧跟在它之后，之前的请求没有提醒。
+    assert svc.model.requests[5]["messages"][-1]["role"] == "tool"
+    sixth = svc.model.requests[6]["messages"]
+    assert sixth[-1]["role"] == "user" and sixth[-2]["role"] == "tool"
+    assert [e["type"] for e in svc.bus.history("run_reminder")].count("agent.recovery") == 2
+
+
+def test_steering_resets_repeat_chain(services):
+    steering = []
+
+    def script(messages, tools):
+        done = len(tool_results(messages))
+        if done == 2 and not steering:
+            steering.append({"id": "s1", "seq": 1, "text": "顺便检查 a.js"})
+        return reply("", call("read_file", path="a.js")) if done < 4 else reply("好了")
+
+    svc = services(script)
+    project = svc.storage.create_project("repeat steer", "web", "2d")
+    svc.storage.write_game_file(project["id"], "a.js", "let a = 1;\n")
+    ctx = ToolContext(svc, project["id"])
+    ctx.steering = lambda: steering
+    result = asyncio.run(Agent(svc.roles["web_engineer"], svc.model, registry, ctx, system="s").run("x"))
+    assert result.status == "completed" and "repeat_reminders" not in result.diagnostics
+
+
+def test_reasoning_is_replayed_within_a_tool_chain_and_dropped_after_user_turns(services):
+    def script(messages, tools):
+        done = len(tool_results(messages))
+        if done < 2:
+            response = reply("", call("list_files"))
+            response.reasoning = f"思考{done}"
+            return response
+        return reply("完成")
+
+    svc = services(script)
+    project = svc.storage.create_project("reasoning", "web", "2d")
+    steering = []
+    ctx = ToolContext(svc, project["id"])
+    ctx.steering = lambda: steering
+
+    original = svc.model.script
+
+    def steer_after_first(messages, tools):
+        if len(tool_results(messages)) == 1 and not steering:
+            steering.append({"id": "s1", "seq": 1, "text": "补充"})
+        return original(messages, tools)
+
+    svc.model.script = steer_after_first
+    result = asyncio.run(Agent(svc.roles["web_engineer"], svc.model, registry, ctx, system="s").run("x"))
+    assert result.status == "completed"
+    second = svc.model.requests[1]["messages"]
+    assert [m.get("reasoning_content") for m in second if m["role"] == "assistant"] == ["思考0"]
+    # 补充要求作为新一轮用户消息出现后，之前的推理内容不再回传。
+    later = svc.model.requests[-1]["messages"]
+    assistants = [m for m in later if m["role"] == "assistant"]
+    assert "reasoning_content" not in assistants[0] and assistants[-1]["reasoning_content"] == "思考1"
+
+
+def test_model_call_records_cache_hits_and_empty_response_stays_incomplete(services):
+    def script(messages, tools):
+        if not tool_results(messages):
+            response = reply("", call("list_files"))
+            response.usage = {"prompt_tokens": 100, "completion_tokens": 5, "prompt_cache_hit_tokens": 64}
+            return response
+        raise LLMError("LLM 返回了空响应", code="empty_response")
+
+    svc = services(script)
+    project = svc.storage.create_project("cache", "web", "2d")
+    result = asyncio.run(Agent(svc.roles["web_engineer"], svc.model, registry, ToolContext(svc, project["id"]),
+                               system="s").run("x"))
+    assert result.status == "incomplete" and result.termination_reason == "empty_response"
+    assert result.model_calls[0]["cached_tokens"] == 64
+    assert "cached_tokens" not in result.model_calls[1]
+
+
+def test_tool_progress_and_parallel_safe_prewarming(services):
+    local = ToolRegistry()
+
+    class Args(BaseModel):
+        label: str = ""
+
+    @local.register("slow_read", "slow read", Args, parallel_safe=True)
+    async def slow_read(ctx, args):
+        ctx.progress(f"正在读取 {args.label}", percent=50)
+        return f"content:{args.label}"
+
+    @local.register("mutate", "mutate", Args)
+    async def mutate(ctx, args):
+        ctx.progress("正在写入", percent=80)
+        return "mutated"
+
+    def script(messages, tools):
+        if tool_results(messages):
+            return reply("完成")
+        return reply("", call("slow_read", label="a"), call("mutate", label="b"), call("slow_read", label="c"))
+
+    svc = services(script)
+    project = svc.storage.create_project("prewarm", "web", "2d")
+    role = Role("worker", "worker", "worker", "", ["slow_read", "mutate"])
+    ctx = ToolContext(svc, project["id"], run_id="run_prewarm")
+    result = asyncio.run(Agent(role, svc.model, local, ctx, system="s").run("x"))
+    assert result.status == "completed"
+    # Only the first parallel_safe prefix before a mutation barrier is prewarmed during streaming.
+    assert result.diagnostics.get("prewarmed_tools") == 1
+    progress_events = [e for e in svc.bus.history("run_prewarm") if e["type"] == "tool.progress"]
+    assert len(progress_events) == 3
+    assert progress_events[0]["data"]["message"] == "正在读取 a"
+    assert progress_events[0]["data"]["percent"] == 50
+    assert progress_events[0]["data"]["tool"] == "slow_read"
+
+
+def test_token_budget_uses_default_model_when_no_role_model_is_configured(services):
+    """未配置角色模型时按默认模型的上下文窗口估算 Token；字符预算未超也要压缩中文长历史。"""
+    local = ToolRegistry()
+
+    class Args(BaseModel):
+        n: int = 0
+
+    @local.register("dump", "dump", Args, parallel_safe=True)
+    async def dump(ctx, args):
+        return "中" * 11_000
+
+    def script(messages, tools):
+        if len(tool_results(messages)) < 7:
+            return reply("", call("dump", n=len(messages)))
+        return reply("完成")
+
+    svc = services(script)
+    # deepseek 窗口 64k，扣除预留后约 48k Tokens；7×11k 个汉字≈51k Tokens，但只有 77k 字符，低于 16 万字符预算。
+    svc.settings.update({"llm": {"model": "deepseek-chat"}, "agent": {"llm_compaction": False}})
+    project = svc.storage.create_project("token budget", "web", "2d")
+    role = Role("worker", "worker", "worker", "", ["dump"])
+    result = asyncio.run(Agent(role, svc.model, local, ToolContext(svc, project["id"]), system="s").run("x"))
+    assert result.status == "completed"
+    assert result.diagnostics["context_compactions"] >= 1
+
+
+class PrewarmingModel:
+    """先按 announced 回调工具调用并让预热任务跑完，再返回 final 中的调用（可以与预热时的参数不同）。"""
+
+    def __init__(self, turns):
+        self.turns = turns
+        self.requests = []
+
+    async def chat(self, messages, tools=None, *, on_tool_call=None, **_):
+        self.requests.append(json.loads(json.dumps(messages)))
+        announced, final, before_return = self.turns[len(self.requests) - 1]
+        for index, tc in enumerate(announced):
+            if on_tool_call:
+                on_tool_call(tc, index)
+        for _ in range(20):
+            await asyncio.sleep(0)
+        if before_return:
+            before_return()
+        return final
+
+
+def test_prewarmed_result_is_discarded_when_final_arguments_differ(services):
+    from ruojing.llm import ToolCall
+    svc = services(lambda m, t: reply("unused"))
+    project = svc.storage.create_project("prewarm args", "web", "2d")
+    svc.storage.write_game_file(project["id"], "a.js", "const a = 1;\n")
+    svc.storage.write_game_file(project["id"], "b.js", "const b = 2;\n")
+    early = ToolCall(id="c1", name="read_file", arguments=json.dumps({"path": "a.js"}))
+    final = ToolCall(id="c1", name="read_file", arguments=json.dumps({"path": "b.js"}))
+    model = PrewarmingModel([([early], reply("", final), None), ([], reply("完成"), None)])
+    ctx = ToolContext(svc, project["id"])
+    result = asyncio.run(Agent(svc.roles["web_engineer"], model, registry, ctx, system="s").run("x"))
+    assert result.status == "completed" and "prewarmed_tools" not in result.diagnostics
+    assert "const b = 2;" in tool_results(model.requests[1])[0]
+    # 只有实际采用的读取记入版本表
+    revisions = ctx.state["file_revisions"]
+    assert list(revisions) == [svc.storage.game_file_key(project["id"], "b.js")]
+
+
+def test_cancelled_prewarm_does_not_count_as_reading_the_file(services):
+    from ruojing.llm import ToolCall
+    svc = services(lambda m, t: reply("unused"))
+    project = svc.storage.create_project("prewarm cancel", "web", "2d")
+    svc.storage.write_game_file(project["id"], "a.js", "const a = 1;\n")
+    steering = []
+    read = ToolCall(id="r1", name="read_file", arguments=json.dumps({"path": "a.js"}))
+    edit = call("edit_file", path="a.js", old="const a = 1;", new="const a = 2;")
+    model = PrewarmingModel([
+        # 预热的 read_file 已执行完，但推理期间用户追加了要求，这批工具作废
+        ([read], reply("", read), lambda: steering.append({"id": "s1", "seq": 1, "text": "改成 2"})),
+        ([], reply("", edit), None),
+        ([], reply("完成"), None),
+    ])
+    ctx = ToolContext(svc, project["id"])
+    ctx.steering = lambda: steering
+    result = asyncio.run(Agent(svc.roles["web_engineer"], model, registry, ctx, system="s").run("x"))
+    assert result.status == "completed"
+    assert "必须先 read_file" in tool_results(model.requests[2])[-1]
+    assert svc.storage.read_game_file(project["id"], "a.js") == "const a = 1;\n"
+    assert not ctx.state.get("file_revisions")
+
+
+def test_user_model_output_limit_caps_each_request(services):
+    svc = services(lambda messages, tools: reply("完成"))
+    svc.settings.update({"llm": {"model_limits": [
+        {"pattern": "qwen", "context_window": 32_000, "max_output": 1_024, "vision": False}]}})
+    project = svc.storage.create_project("模型上限", "web", "2d")
+    role = svc.roles["web_engineer"]
+    ctx = ToolContext(svc, project["id"], role=role.id)
+    result = asyncio.run(Agent(role, svc.model, registry, ctx, system="sys").run("做点事"))
+    assert result.status == "completed"
+    assert svc.model.requests[0]["max_tokens"] == 1_024
+
+
+def test_agent_calibrates_token_estimate_from_reported_usage(services):
+    def script(messages, tools):
+        result = reply("完成")
+        result.usage["prompt_tokens"] = int(estimate_tokens(messages, tools) * 0.4)
+        return result
+
+    svc = services(script)
+    project = svc.storage.create_project("Token 校准", "web", "2d")
+    role = svc.roles["web_engineer"]
+    ctx = ToolContext(svc, project["id"], role=role.id)
+    agent = Agent(role, svc.model, registry, ctx, system="sys" * 500)
+    result = asyncio.run(agent.run("做点事"))
+    assert result.status == "completed"
+    assert agent.token_factor < 1.0
+    assert agent.context.token_factor == agent.token_factor

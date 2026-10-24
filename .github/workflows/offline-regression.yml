@@ -1,0 +1,63 @@
+name: Offline regression
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  core:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: core
+    env:
+      PYTHONUTF8: '1'
+      RUOJING_UPDATE_SNAPSHOTS: '0'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: core/requirements.txt
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: python -m pip install -r requirements.txt pytest
+      - name: Runtime, security and cassette regression (no provider credentials)
+        run: >-
+          python -m pytest -q
+          tests/test_permissions.py tests/test_task_approval.py
+          tests/test_stage_budgets.py tests/test_skill_evolution.py
+          tests/test_skill_distill_usage.py tests/test_library.py
+          tests/test_workspace_runtime.py tests/test_benchmark.py
+          tests/test_file_safety.py tests/test_mcp_trust.py tests/test_ask_user.py
+          tests/test_rollout.py tests/test_scheduler.py tests/test_run_token_budget.py
+          tests/test_cassette.py tests/test_runtime_snapshots.py
+          tests/test_direct_workflow.py tests/test_canvas.py
+          tests/test_long_paths.py tests/test_view_image.py tests/test_visual_review.py
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - run: npm run build

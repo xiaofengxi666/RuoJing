@@ -6,6 +6,7 @@ import re
 import html
 import json
 import shutil
+import tempfile
 import uuid
 from html.parser import HTMLParser
 from pathlib import Path
@@ -17,8 +18,9 @@ from .base import BuildResult, Engine, run_process, write_if_missing
 
 ROOT = Path(__file__).resolve().parents[3]
 THREE_SOURCES = [Path(__file__).with_name("vendor") / "three", ROOT / "web" / "node_modules" / "three"]
+# LICENSE 随游戏一起复制：扩展文件没有版权头，MIT 要求随副本保留许可声明（游戏可能被售卖分发）。
 THREE_FILES = ["build/three.module.js", "build/three.core.js", "examples/jsm/loaders/GLTFLoader.js",
-               "examples/jsm/utils/BufferGeometryUtils.js", "examples/jsm/controls/OrbitControls.js"]
+               "examples/jsm/utils/BufferGeometryUtils.js", "examples/jsm/controls/OrbitControls.js", "LICENSE"]
 BROWSERS = ["C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe",
             "C:/Program Files/Microsoft/Edge/Application/msedge.exe",
             "C:/Program Files/Google/Chrome/Application/chrome.exe",
@@ -181,21 +183,99 @@ renderer.setAnimationLoop(() => {{
 }});
 """
 
+# Keep the generated 3D starter runnable in an offline install when no local
+# three.js package is available. The fallback deliberately has no imports so
+# validation and preview do not depend on a network or a hidden CDN.
+MAIN_WEBGL2 = """// __GAME_NAME__ — 原生 WebGL2 3D 小游戏入口。
+const canvas = document.createElement('canvas');
+canvas.id = 'game';
+document.body.appendChild(canvas);
+const gl = canvas.getContext('webgl2', {{ antialias: true }});
+if (!gl) {{
+  document.body.textContent = '当前浏览器不支持 WebGL2';
+  throw new Error('WebGL2 is unavailable');
+}}
+
+const vertexSource = `#version 300 es
+in vec2 position;
+uniform float time;
+void main() {{
+  float c = cos(time), s = sin(time);
+  vec2 p = vec2(position.x * c - position.y * s, position.x * s + position.y * c);
+  gl_Position = vec4(p, 0.0, 1.0);
+}}`;
+const fragmentSource = `#version 300 es
+precision highp float;
+uniform float time;
+out vec4 color;
+void main() {{
+  color = vec4(0.18 + 0.12 * sin(time), 0.62, 0.92, 1.0);
+}}`;
+function compile(type, source) {{
+  const shader = gl.createShader(type);
+  gl.shaderSource(shader, source);
+  gl.compileShader(shader);
+  if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(shader));
+  return shader;
+}}
+const program = gl.createProgram();
+gl.attachShader(program, compile(gl.VERTEX_SHADER, vertexSource));
+gl.attachShader(program, compile(gl.FRAGMENT_SHADER, fragmentSource));
+gl.linkProgram(program);
+if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program));
+const buffer = gl.createBuffer();
+gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-0.6, -0.45, 0.6, -0.45, 0.0, 0.65]), gl.STATIC_DRAW);
+const position = gl.getAttribLocation(program, 'position');
+const time = gl.getUniformLocation(program, 'time');
+function resize() {{
+  const ratio = Math.min(devicePixelRatio || 1, 2);
+  canvas.width = Math.round(innerWidth * ratio);
+  canvas.height = Math.round(innerHeight * ratio);
+  canvas.style.width = '100vw';
+  canvas.style.height = '100vh';
+}}
+addEventListener('resize', resize);
+resize();
+window.__ruojingInspect = () => ({{ phase: 'playing', score: 0 }});
+function frame(now) {{
+  resize();
+  gl.viewport(0, 0, canvas.width, canvas.height);
+  gl.clearColor(0.06, 0.075, 0.1, 1.0);
+  gl.clear(gl.COLOR_BUFFER_BIT);
+  gl.useProgram(program);
+  gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+  gl.enableVertexAttribArray(position);
+  gl.vertexAttribPointer(position, 2, gl.FLOAT, false, 0, 0);
+  gl.uniform1f(time, now / 1000);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  requestAnimationFrame(frame);
+}}
+requestAnimationFrame(frame);
+"""
+
+
+def _three_files(source: Path) -> list[tuple[Path, str]]:
+    """Resolve both the npm layout and the flattened, bundled runtime."""
+    packaged = (source / "build/three.module.js").is_file()
+    return [(source / (relative if packaged else target), target)
+            for relative in THREE_FILES
+            for target in [relative.replace("examples/jsm/", "addons/").removeprefix("build/")]]
+
 
 def three_source() -> Path | None:
-    return next((p for p in THREE_SOURCES if (p / "build/three.module.js").is_file()), None)
+    # A partial install must not generate a page with broken local imports.
+    return next((p for p in THREE_SOURCES if all(src.is_file() for src, _ in _three_files(p))), None)
 
 
 def vendor_three(game_dir: Path) -> bool:
     source = three_source()
     if source is None:
         return False
-    for relative in THREE_FILES:
-        src = source / relative
-        if src.is_file():
-            dst = game_dir / "vendor/three" / relative.replace("examples/jsm/", "addons/").replace("build/", "")
-            dst.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(src, dst)
+    for src, relative in _three_files(source):
+        dst = game_dir / "vendor/three" / relative
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(src, dst)
     return True
 
 
@@ -221,10 +301,14 @@ class WebEngine(Engine):
         name = project["name"].replace("\r", " ").replace("\n", " ").replace("\u2028", " ").replace("\u2029", " ")
         if project.get("dimension") == "3d":
             local = vendor_three(game_dir)
-            three = "./vendor/three/three.module.js" if local else "https://unpkg.com/three@0.180.0/build/three.module.js"
-            addons = "./vendor/three/addons/" if local else "https://unpkg.com/three@0.180.0/examples/jsm/"
-            write_if_missing(game_dir / "index.html", INDEX_3D.format(name=html.escape(name), three=three, addons=addons))
-            write_if_missing(game_dir / "src/main.js", MAIN_3D.format(name=name))
+            if local:
+                write_if_missing(game_dir / "index.html", INDEX_3D.format(
+                    name=html.escape(name), three="./vendor/three/three.module.js",
+                    addons="./vendor/three/addons/"))
+                write_if_missing(game_dir / "src/main.js", MAIN_3D.format(name=name))
+            else:
+                write_if_missing(game_dir / "index.html", INDEX_2D.format(name=html.escape(name)))
+                write_if_missing(game_dir / "src/main.js", MAIN_WEBGL2.format().replace("__GAME_NAME__", name))
         else:
             write_if_missing(game_dir / "index.html", INDEX_2D.format(name=html.escape(name)))
             write_if_missing(game_dir / "src/main.js", MAIN_2D.format(name=name, name_literal=json.dumps(name)))
@@ -287,16 +371,34 @@ class WebEngine(Engine):
                  if key != "__ruojing_smoke"]
         query.append(("__ruojing_smoke", token))
         probe_url = urlunsplit(parts._replace(query=urlencode(query)))
-        args = [browser, "--headless=new", "--disable-gpu", "--no-first-run", "--no-default-browser-check",
-                "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--autoplay-policy=no-user-gesture-required",
-                "--enable-logging=stderr", "--v=0", f"--virtual-time-budget={int(seconds * 1000)}", "--dump-dom", probe_url]
-        code, log = await run_process(args, timeout=seconds + 60)
-        console = [line for line in log.splitlines() if "CONSOLE" in line or "Uncaught" in line]
-        details = "\n".join(console[-80:])
-        if code != 0:
-            return BuildResult(False, "run", f"浏览器运行失败（退出码 {code}）。\n" + (details or log[-3000:]))
+        # 优先用 CDP 按真实时间等页面加载完成。--dump-dom + --virtual-time-budget 会让页面
+        # 在预算内尽量快进：3D 页面（软件渲染）要渲染的帧数远超 6 秒真实负载，进程可能
+        # 一直不退出，最终被外层超时终止，表现为“浏览器运行失败（退出码 -1）/进程超时”。
+        from ..playtesting import probe_document
+        details = ""
         document = _SmokeDocument()
-        document.feed(log)
+        try:
+            document_html, notes = await probe_document(browser, probe_url, seconds)
+            details = notes[-3000:]
+            document.feed(document_html)
+        except (ValueError, OSError, TimeoutError) as error:
+            # CDP 探测不可用时退回 --dump-dom（会快进虚拟时间，慢但可用）。
+            args = [browser, "--headless=new", "--disable-gpu", "--no-first-run", "--no-default-browser-check",
+                    "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--autoplay-policy=no-user-gesture-required",
+                    "--enable-logging=stderr", "--v=0", f"--virtual-time-budget={int(seconds * 1000)}", "--dump-dom", probe_url]
+            # A fresh profile prevents an existing desktop browser from swallowing
+            # this headless invocation and returning without rendering our page.
+            with tempfile.TemporaryDirectory(prefix="ruojing-smoke-", ignore_cleanup_errors=True) as profile:
+                args.insert(1, f"--user-data-dir={profile}")
+                code, log = await run_process(args, timeout=seconds + 60)
+            console = [line for line in log.splitlines() if "CONSOLE" in line or "Uncaught" in line]
+            details = "\n".join(console[-80:]) or f"CDP 探测失败（{error}），已退回 --dump-dom"
+            if code != 0:
+                return BuildResult(False, "run", f"浏览器运行失败（退出码 {code}）。\n" + (details or log[-3000:]))
+            if not log.strip():
+                return BuildResult(False, "run", "浏览器没有返回页面内容。\n" + details)
+            document = _SmokeDocument()
+            document.feed(log)
         attrs = document.attributes
         if attrs.get("data-ruojing-smoke") != token or attrs.get("data-ruojing-smoke-url") != probe_url:
             return BuildResult(False, "run", "未取得当前页面的加载和脚本执行凭据；请检查预览地址是否可达、页面是否完成加载。\n" + details)

@@ -4,7 +4,7 @@ from urllib.parse import urlparse
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-ROLE_IDS = {"producer", "designer", "artist", "modeler", "sound_designer", "vfx_engineer", "motion_designer",
+ROLE_IDS = {"producer", "designer", "architect", "artist", "modeler", "sound_designer", "vfx_engineer", "motion_designer",
             "godot_engineer", "web_engineer", "engine_engineer", "qa", "playtester"}
 ENGINE_IDS = {"godot", "web", "cocos", "unity", "unreal"}
 
@@ -52,6 +52,9 @@ class TeamInput(Definition):
 
 class MCPInput(Definition):
     enabled: bool = False
+    # Annotations are self-reported hints, not a security boundary. Untrusted servers
+    # need a user decision or an explicit canvas grant before tools/call.
+    trusted: bool = False
     transport: Literal["http", "stdio"] = "http"
     url: str = Field("", max_length=2000)
     command: str = Field("", max_length=1000)

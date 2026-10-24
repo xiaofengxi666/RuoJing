@@ -6,7 +6,10 @@ from email.utils import format_datetime
 import httpx
 import pytest
 
-from ruojing.llm import LLMError, OpenAICompatible, _context_error, _retry_after, _retry_hint
+from ruojing.llm import (
+    LLMError, OpenAICompatible, SYSTEM_CACHE_SPLIT, _context_error, _retry_after, _retry_hint, apply_cache_policy, cache_creation_tokens,
+    cached_tokens
+)
 
 
 def event(delta=None, finish=None, index=0):
@@ -271,3 +274,104 @@ def test_cancelling_backoff_does_not_start_another_request(monkeypatch):
         assert len(requests) == 1
 
     asyncio.run(main())
+
+
+def test_reasoning_content_is_collected_but_not_streamed_as_text(monkeypatch):
+    stream = event({"reasoning_content": "先读文件"}) + event({"reasoning_content": "再修改"})
+    stream += event({"content": "", "tool_calls": [{"index": 0, "id": "c1", "function": {"name": "read_file", "arguments": "{}"}}]}, "tool_calls")
+    model, _ = client(monkeypatch, [httpx.Response(200, text=stream)])
+    deltas = []
+    result = asyncio.run(model.chat([], on_delta=deltas.append))
+    assert result.reasoning == "先读文件再修改" and result.content == "" and deltas == []
+    assert result.tool_calls[0].name == "read_file"
+
+
+@pytest.mark.parametrize("usage,expected", [
+    ({"prompt_tokens": 100, "prompt_cache_hit_tokens": 80, "prompt_cache_miss_tokens": 20}, 80),  # DeepSeek
+    ({"prompt_tokens": 100, "prompt_tokens_details": {"cached_tokens": 64}}, 64),  # OpenAI / DashScope
+    ({"prompt_tokens": 100, "cached_tokens": 32}, 32),  # 早期 Moonshot
+    ({"prompt_tokens": 100, "prompt_tokens_details": None}, None),
+    ({"prompt_tokens": 100, "prompt_cache_hit_tokens": -1}, None),
+])
+def test_cached_tokens_across_vendor_usage_shapes(usage, expected):
+    assert cached_tokens(usage) == expected
+
+
+@pytest.mark.parametrize("empty", [event(finish="stop"), event({"content": " \n"}, "stop"),
+                                   event({"reasoning_content": "只想不答"}) + event(finish="stop")])
+def test_empty_stop_response_is_resampled_then_reported(monkeypatch, no_sleep, empty):
+    responses = [httpx.Response(200, text=empty), httpx.Response(200, text=event({"content": "ok"}, "stop"))]
+    model, requests = client(monkeypatch, responses, retries=1)
+    assert asyncio.run(model.chat([])).content == "ok" and len(requests) == 2
+    responses.extend(httpx.Response(200, text=empty) for _ in range(2))
+    with pytest.raises(LLMError) as caught:
+        asyncio.run(model.chat([]))
+    assert caught.value.code == "empty_response" and len(requests) == 4
+
+
+DASHSCOPE = "https://dashscope.aliyuncs.com/compatible-mode/v1"
+CACHE_MESSAGES = [
+    {"role": "system", "content": f"稳定角色说明{SYSTEM_CACHE_SPLIT}动态项目上下文"},
+    {"role": "user", "content": "初始任务"},
+    {"role": "assistant", "content": None, "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "read_file", "arguments": "{}"}}]},
+    {"role": "tool", "tool_call_id": "c1", "content": "文件内容"},
+]
+CACHE_TOOLS = [{"type": "function", "function": {"name": "read_file"}}, {"type": "function", "function": {"name": "write_file"}}]
+
+
+def test_explicit_cache_marks_stable_system_and_tail_for_whitelisted_qwen():
+    for model in ("qwen-plus", "qwen3.6-plus", "qwen3.7-plus-2026-05-26"):
+        messages, tools = apply_cache_policy(CACHE_MESSAGES, CACHE_TOOLS, base_url=DASHSCOPE, model=model, enabled=True)
+        # 百炼忽略 tools 上的标记，工具定义随 System 一起缓存
+        assert tools is CACHE_TOOLS
+        assert messages[0]["content"] == [
+            {"type": "text", "text": "稳定角色说明", "cache_control": {"type": "ephemeral"}},
+            {"type": "text", "text": "动态项目上下文"},
+        ]
+        assert messages[-1]["content"] == [{"type": "text", "text": "文件内容", "cache_control": {"type": "ephemeral"}}]
+        assert sum("cache_control" in part for m in messages if isinstance(m["content"], list) for part in m["content"]) == 2
+    # 原始消息未被修改
+    assert isinstance(CACHE_MESSAGES[0]["content"], str) and isinstance(CACHE_MESSAGES[-1]["content"], str)
+    messages, _ = apply_cache_policy(CACHE_MESSAGES, None, base_url="https://openrouter.ai/api/v1",
+                                     model="anthropic/claude-sonnet-4", enabled=True)
+    assert messages[0]["content"][0]["cache_control"] == {"type": "ephemeral"}
+
+
+@pytest.mark.parametrize("base_url,model,enabled", [
+    (DASHSCOPE, "qwen-plus", False),               # 默认关闭：保持隐式缓存
+    (DASHSCOPE, "deepseek-v4-pro", True),          # 百炼托管的第三方模型不在白名单
+    (DASHSCOPE, "kimi-k2.5", True),
+    (DASHSCOPE, "glm-5.1", True),
+    (DASHSCOPE, "qwen-max", True),                 # 文档未列出的千问模型
+    ("https://api.openai.com/v1", "gpt-4o", True),
+    ("https://api.deepseek.com/v1", "deepseek-chat", True),
+    ("https://openrouter.ai/api/v1", "qwen/qwen-plus", True),
+])
+def test_cache_split_marker_is_removed_without_explicit_cache(base_url, model, enabled):
+    messages, tools = apply_cache_policy(CACHE_MESSAGES, CACHE_TOOLS, base_url=base_url, model=model, enabled=enabled)
+    assert tools is CACHE_TOOLS
+    assert messages[0]["content"] == "稳定角色说明\n\n动态项目上下文"
+    assert messages[1:] == CACHE_MESSAGES[1:]
+    assert not any(SYSTEM_CACHE_SPLIT in str(m["content"]) for m in messages)
+
+
+def test_explicit_cache_setting_controls_request_body(monkeypatch):
+    model, requests = client(monkeypatch, [httpx.Response(200, text=event({"content": "ok"}, "stop"))] * 2)
+    model._config = lambda: {"base_url": DASHSCOPE, "api_key": "k", "model": "qwen-plus"}
+    asyncio.run(model.chat([dict(m) for m in CACHE_MESSAGES[:2]]))
+    model._config = lambda: {"base_url": DASHSCOPE, "api_key": "k", "model": "qwen-plus", "explicit_cache": True}
+    asyncio.run(model.chat([dict(m) for m in CACHE_MESSAGES[:2]]))
+    plain, cached = (r["messages"] for r in requests)
+    assert plain[0]["content"] == "稳定角色说明\n\n动态项目上下文" and plain[1]["content"] == "初始任务"
+    assert cached[0]["content"][0]["cache_control"] == {"type": "ephemeral"}
+    # 只有 system + user 的一次性请求不在尾部写缓存
+    assert cached[1]["content"] == "初始任务"
+
+
+@pytest.mark.parametrize("usage,expected", [
+    ({"prompt_tokens": 2000, "prompt_tokens_details": {"cached_tokens": 0, "cache_creation_input_tokens": 1500}}, 1500),
+    ({"input_tokens": 2000, "cache_creation_input_tokens": 1200}, 1200),
+    ({"prompt_tokens": 100, "prompt_tokens_details": {"cached_tokens": 64}}, None),
+])
+def test_cache_creation_tokens_usage_shapes(usage, expected):
+    assert cache_creation_tokens(usage) == expected

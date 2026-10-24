@@ -16,7 +16,12 @@ SECRET_KEYS = {"api_key"}
 DEFAULTS = {
     "llm": {"base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1", "api_key": "", "model": "qwen-plus",
             "vision_model": "qwen-vl-max", "temperature": 0.4, "max_tokens": 8192, "max_retries": 3, "max_stream_retries": 2,
-            "role_models": {"producer": "", "engineer": "", "qa": "", "summary": ""}},
+            # 百炼千问等白名单模型的显式缓存断点；与隐式缓存互斥且写入按 125% 计费，对比实际命中后再决定是否开启。
+            "explicit_cache": False, "reasoning_effort": "auto",
+            "role_models": {"producer": "", "engineer": "", "qa": "", "summary": "", "canvas": ""},
+            "task_models": {"routing": "", "focused": "", "complex": ""},
+            # 用户维护的模型能力表；pattern 按模型名包含匹配，先匹配先生效。
+            "model_limits": [], "model_prices": []},
     "image": {
         "default": "dashscope",
         "dashscope": {"api_key": "", "model": "wanx2.1-t2i-turbo", "base_url": "https://dashscope.aliyuncs.com"},
@@ -36,8 +41,11 @@ DEFAULTS = {
                 "godot_source": "", "cocos_source": ""},
     "concurrency": {"tasks": 2, "llm": 4, "image": 2, "model3d": 2, "blender": 1, "engine": 1},
     "agent": {"max_steps": 24, "max_fix_rounds": 2, "max_replans": 1, "context_budget": 160000,
-              "max_parallel_tools": 4, "llm_compaction": True, "max_context_retries": 3},
-    "creation": {"engine": "web", "dimension": "2d", "mode": "team", "quality": "high", "project_directory": ""},
+              "max_parallel_tools": 4, "llm_compaction": True, "max_context_retries": 3,
+              "max_continuations": 1, "max_task_output_tokens": 262144, "max_task_seconds": 1800,
+              # 0 disables the run-level cap; prompt + completion tokens across the whole run.
+              "max_run_tokens": 0},
+    "creation": {"engine": "web", "dimension": "2d", "mode": "auto", "quality": "high", "project_directory": ""},
     "appearance": {"theme": "light", "reduce_motion": False},
     "memory": {"enabled": True, "items": []},
 }
@@ -48,6 +56,38 @@ class MemoryItem(BaseModel):
     id: str = Field(min_length=1, max_length=80)
     text: str = Field(min_length=1, max_length=500)
     enabled: bool = True
+
+
+class ModelLimit(BaseModel):
+    """User-supplied limits for models the built-in table does not know."""
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    pattern: str = Field(min_length=1, max_length=200)
+    context_window: int = Field(ge=4_096, le=4_000_000, strict=True)
+    max_output: int = Field(ge=256, le=1_000_000, strict=True)
+    vision: bool | None = Field(None, strict=True)
+    tools: bool | None = Field(None, strict=True)
+    reasoning: bool | None = Field(None, strict=True)
+
+
+class ModelPrice(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    model: str = Field(min_length=1, max_length=200)
+    base_url: str = Field(min_length=1, max_length=2000)
+    currency: str = Field(pattern=r"^[A-Z]{3}$")
+    input: float = Field(ge=0, le=1_000_000, allow_inf_nan=False, strict=True)
+    output: float = Field(ge=0, le=1_000_000, allow_inf_nan=False, strict=True)
+    cache_read: float | None = Field(None, ge=0, le=1_000_000, allow_inf_nan=False, strict=True)
+    cache_write: float | None = Field(None, ge=0, le=1_000_000, allow_inf_nan=False, strict=True)
+    source: str = Field("", max_length=500)
+
+    @field_validator("base_url")
+    @classmethod
+    def endpoint(cls, value):
+        from urllib.parse import urlsplit
+        parsed = urlsplit(value)
+        if parsed.scheme not in {"http", "https"} or not parsed.hostname or parsed.username or parsed.password or parsed.query or parsed.fragment:
+            raise ValueError("单价服务地址须为不含凭据、查询参数的 HTTP(S) 地址")
+        return value.rstrip("/")
 
 
 class MemorySettings(BaseModel):
@@ -67,7 +107,7 @@ class CreationSettings(BaseModel):
     model_config = ConfigDict(extra="forbid")
     engine: Literal["web", "godot", "cocos", "unity", "unreal"] = "web"
     dimension: Literal["2d", "3d"] = "2d"
-    mode: Literal["team", "expert"] = "team"
+    mode: Literal["auto", "team", "expert"] = "auto"
     quality: Quality = "high"
     project_directory: str = Field("", max_length=2000)
 
@@ -118,16 +158,46 @@ def validate_settings(data: dict) -> dict:
                                     ("agent", "max_replans", 0, 3),
                                     ("agent", "context_budget", 16000, 2000000), ("agent", "max_parallel_tools", 1, 16),
                                     ("agent", "max_context_retries", 0, 5),
+                                    ("agent", "max_continuations", 0, 3),
+                                    ("agent", "max_task_output_tokens", 1024, 2000000),
+                                    ("agent", "max_task_seconds", 60, 14400),
+                                    ("agent", "max_run_tokens", 0, 100000000),
                                     ("llm", "max_retries", 0, 8), ("llm", "max_stream_retries", 0, 5),
                                     ("llm", "temperature", 0, 2), ("llm", "max_tokens", 256, 131072)):
         if not low <= data[section][key] <= high:
             raise ValueError(f"{section}.{key} 必须在 {low}–{high} 之间")
+    limits = []
+    if len(data["llm"].get("model_limits", [])) > 50 or len(data["llm"].get("model_prices", [])) > 50:
+        raise ValueError("模型能力表与价格表各最多 50 条")
+    seen_patterns = set()
+    for item in data["llm"].get("model_limits", []):
+        if not isinstance(item, dict):
+            raise ValueError("模型能力表的每一项必须是对象")
+        limit = ModelLimit.model_validate(item)
+        key = limit.pattern.casefold()
+        if key in seen_patterns:
+            raise ValueError(f"模型匹配串重复：{limit.pattern}")
+        seen_patterns.add(key)
+        limits.append(limit.model_dump())
+    data["llm"]["model_limits"] = limits
+    prices, seen_prices = [], set()
+    for item in data["llm"].get("model_prices", []):
+        price = ModelPrice.model_validate(item)
+        key = (price.base_url, price.model)
+        if key in seen_prices:
+            raise ValueError("同一服务和模型只能配置一条价格")
+        seen_prices.add(key)
+        prices.append(price.model_dump())
+    data["llm"]["model_prices"] = prices
     if not data["llm"]["model"].strip():
         raise ValueError("请填写大模型名称")
-    for role, model in data["llm"]["role_models"].items():
-        if len(model) > 200 or any(ord(c) < 32 for c in model):
-            raise ValueError(f"llm.role_models.{role} 须为不超过 200 字的模型名称")
-        data["llm"]["role_models"][role] = model.strip()
+    if data["llm"]["reasoning_effort"] not in {"auto", "off", "low", "high", "max"}:
+        raise ValueError("思考强度须为 auto / off / low / high / max")
+    for group in ("role_models", "task_models"):
+        for role, model in data["llm"][group].items():
+            if len(model) > 200 or any(ord(c) < 32 for c in model):
+                raise ValueError(f"llm.{group}.{role} 须为不超过 200 字的模型名称")
+            data["llm"][group][role] = model.strip()
     # Windows Explorer's “copy as path” adds quotes; these are not part of the path.
     for key, value in data["engines"].items():
         data["engines"][key] = value.strip().strip('"').strip()

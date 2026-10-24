@@ -11,6 +11,7 @@ type Props = {
   taskFilter: string | null
   active: boolean
   onClearFilter: () => void
+  replay?: boolean
 }
 
 function fmtArgs(args: unknown): string {
@@ -36,7 +37,7 @@ function argHint(args: unknown): string {
 /** "15:40:02" — the feed is per-run, so the date part is noise. */
 const clock = (iso: string) => fmtTime(iso).split(' ')[1] ?? ''
 
-export default function ActivityFeed({ items, tasks, taskFilter, active, onClearFilter }: Props) {
+export default function ActivityFeed({ items, tasks, taskFilter, active, onClearFilter, replay = false }: Props) {
   const { roles } = useMeta()
   const [open, setOpen] = useState(true)
   const scrollRef = useRef<HTMLDivElement>(null)
@@ -70,7 +71,7 @@ export default function ActivityFeed({ items, tasks, taskFilter, active, onClear
       <div className="activity-heading">
         <button className="activity-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
           <span className={'activity-dot' + (active ? ' pulse' : ' idle')} />
-          {active ? '实时动态' : '制作记录'}
+          {replay ? '回放动态' : active ? '实时动态' : '制作记录'}
           <small>{visible.length} 条</small>
         </button>
         {filterTask && (
@@ -117,7 +118,11 @@ export default function ActivityFeed({ items, tasks, taskFilter, active, onClear
                       <Wrench size={12} className="faint" />
                       <strong>{w.name}</strong>
                       <code>{it.tool}</code>
-                      <span className="ellipsis">{argHint(it.arguments)}</span>
+                      <span className="ellipsis">
+                        {!it.done && it.progress
+                          ? `${it.progress}${it.percent !== undefined ? ` (${it.percent}%)` : ''}`
+                          : argHint(it.arguments)}
+                      </span>
                       <time>{clock(it.ts)}</time>
                     </summary>
                     {it.arguments !== undefined && (

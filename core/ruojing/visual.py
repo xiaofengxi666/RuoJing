@@ -1,0 +1,259 @@
+"""Shared image evidence and bounded visual-review contracts."""
+import copy
+import hashlib
+import io
+from pathlib import Path
+from typing import Literal
+
+from PIL import Image, ImageOps
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from .paths import filesystem_path
+from .storage import _atomic_write, safe_join
+
+MAX_IMAGE_BYTES = 8 * 1024 * 1024
+ROLE_FOCUS = {
+    "designer": "重点检查信息层级、目标表达、界面流程与设计规格。",
+    "artist": "重点检查轮廓、配色、构图、素材清晰度与风格一致性。",
+    "modeler": "重点检查轮廓、比例、材质、穿插和参考图可见的造型细节。",
+    "web_engineer": "重点检查布局偏移、缩放、裁切、资源加载和实现与规格的差异。",
+    "godot_engineer": "重点检查布局、锚点、缩放、裁切、资源加载和实现与规格的差异。",
+    "engine_engineer": "重点检查镜头、裁切、缩放、布局、资源加载和实现与规格的差异。",
+    "vfx_engineer": "重点检查反馈时机、特效遮挡、强度与风格一致性；静态图无法判断时序时明确说明。",
+    "motion_designer": "重点检查姿态、重心、肢体变形和动作表达；静态图无法判断节奏时明确说明。",
+    "qa": "重点检查验收标准、证据覆盖、缺陷复现和修复后回归。",
+    "playtester": "重点检查操作引导、可读性、遮挡、反馈和关键状态的变化。",
+}
+
+
+class ImageRegion(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    x: float = Field(ge=0, lt=1)
+    y: float = Field(ge=0, lt=1)
+    width: float = Field(gt=0, le=1)
+    height: float = Field(gt=0, le=1)
+
+    @model_validator(mode="after")
+    def within_image(self):
+        if self.x + self.width > 1.000001 or self.y + self.height > 1.000001:
+            raise ValueError("区域必须位于图片内，坐标和尺寸使用 0–1 比例")
+        return self
+
+
+class VisualTarget(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    criterion_id: str = Field(pattern=r"^[a-z][a-z0-9_]{0,39}$")
+    reference_asset_id: str = Field("", max_length=100)
+    reference_path: str = Field("", max_length=500)
+    purpose: str = Field(min_length=2, max_length=300, description="参考用途：布局、配色、造型、材质或氛围")
+    must_match: list[str] = Field(min_length=1, max_length=12)
+    allowed_differences: list[str] = Field(default_factory=list, max_length=12)
+    frame_labels: list[str] = Field(default_factory=list, max_length=8, description="须评审的截图标签；留空覆盖所选画面")
+    reference_sha256: str = Field("", pattern=r"^(?:[a-f0-9]{64})?$", description="运行时记录的参考图哈希，首次规划留空")
+
+    @model_validator(mode="after")
+    def source(self):
+        if bool(self.reference_asset_id) == bool(self.reference_path):
+            raise ValueError("参考图必须且只能提供 reference_asset_id 或 reference_path")
+        if any(not text.strip() or len(text) > 500 for text in self.must_match + self.allowed_differences + self.frame_labels):
+            raise ValueError("视觉要求须为非空文本，每项不超过 500 字")
+        return self
+
+
+class VisualIssue(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    severity: Literal["blocker", "major", "minor"]
+    owner: Literal["designer", "artist", "modeler", "web_engineer", "vfx_engineer", "motion_designer"] = "web_engineer"
+    detail: str = Field(min_length=2, max_length=1000)
+    expected: str = Field("", max_length=600)
+    fix: str = Field("", max_length=600)
+    frame: str = Field("", max_length=120, description="实际查看的截图文件名")
+    region: ImageRegion | None = None
+    criterion_id: str = Field("", max_length=40)
+    kind: Literal["defect", "suggestion"] = "defect"
+
+    @model_validator(mode="after")
+    def suggestions_are_minor(self):
+        if self.kind == "suggestion":
+            self.severity = "minor"
+        return self
+
+
+class VisualAssessment(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    criterion_id: str
+    status: Literal["passed", "failed", "unverified"]
+    detail: str = Field(min_length=2, max_length=1000)
+
+
+class VisualDismissal(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    issue_id: str
+    frame: str
+    reason: str = Field(min_length=10, max_length=1000)
+
+
+class VisualReview(BaseModel):
+    observations: str = Field(min_length=1, max_length=2500)
+    issues: list[VisualIssue | str] = Field(default_factory=list, max_length=12)
+    limitations: str = Field(min_length=1, max_length=1000)
+    assessments: list[VisualAssessment] = Field(default_factory=list, max_length=24)
+    dismissals: list[VisualDismissal] = Field(default_factory=list, max_length=12)
+    resolutions: list[VisualDismissal] = Field(default_factory=list, max_length=48,
+        description="修复后逐项复验：历史问题 ID、对应新截图和可见修复证据")
+
+
+class VisualDecision(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    evidence_id: str = Field(pattern=r"^pt_[a-f0-9]{32}$")
+    issue_id: str = Field(min_length=1, max_length=100)
+    action: Literal["accept_difference", "request_change"]
+    reason: str = Field(min_length=2, max_length=1000)
+
+
+def digest(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def image_source(storage, pid, *, asset_id="", path="") -> Path:
+    if bool(asset_id) == bool(path):
+        raise ValueError("必须且只能指定图片资产或工程路径")
+    if asset_id:
+        try:
+            asset = storage.get_asset(pid, asset_id)
+        except KeyError:
+            raise ValueError("找不到该图片资产") from None
+        if asset.get("kind") != "image":
+            raise ValueError("该资产不是图片")
+        source = storage.asset_path(pid, asset)
+    else:
+        relative = path.replace("\\", "/")
+        root = storage.project_dir(pid) if relative.startswith(("runtime/playtests/", "runtime/visual/")) else storage.game_dir(pid)
+        try:
+            source = safe_join(root, relative)
+            if relative.startswith(("runtime/playtests/", "runtime/visual/")):
+                allowed = root / ("runtime/playtests" if relative.startswith("runtime/playtests/") else "runtime/visual")
+                if not source.resolve().is_relative_to(allowed.resolve()):
+                    raise ValueError()
+            if not filesystem_path(source).is_file():
+                raise ValueError()
+        except (OSError, ValueError):
+            raise ValueError("找不到图片文件；请使用工程内图片或运行截图") from None
+    if source.suffix.lower() not in {".png", ".jpg", ".jpeg", ".webp", ".gif"}:
+        raise ValueError("只支持 PNG/JPEG/WebP/GIF 图片")
+    return source
+
+
+def read_image(path: Path) -> tuple[bytes, dict]:
+    with filesystem_path(path).open("rb") as handle:
+        data = handle.read(MAX_IMAGE_BYTES + 1)
+    if len(data) > MAX_IMAGE_BYTES:
+        raise ValueError("图片超过 8 MB，请先压缩")
+    try:
+        with Image.open(io.BytesIO(data)) as im:
+            if im.width * im.height > 40_000_000:
+                raise ValueError("图片像素超过 4000 万，请先缩小")
+            if im.format not in {"PNG", "JPEG", "WEBP", "GIF"}:
+                raise ValueError("图片内容格式不受支持")
+            width, height = im.size
+            im.verify()
+        with Image.open(io.BytesIO(data)) as im:
+            if im.getexif().get(274) in {5, 6, 7, 8}:
+                width, height = height, width
+        return data, dict(sha256=digest(data), width=width, height=height)
+    except (OSError, SyntaxError, Image.DecompressionBombError) as error:
+        raise ValueError("图片无法解码") from error
+
+
+def snapshot_image(storage, pid, path, directory, name, *, region=None):
+    data, meta = read_image(path)
+    target = directory / (name + path.suffix.lower())
+    _atomic_write(target, data)
+    relative = target.relative_to(storage.project_dir(pid)).as_posix()
+    meta.update(file=target.name, url=f"/files/{pid}/{relative}", path=relative)
+    with Image.open(io.BytesIO(data)) as im:
+        normalized = ImageOps.exif_transpose(im).convert("RGBA")
+        if region:
+            w, h = normalized.size
+            normalized = normalized.crop((int(region.x * w), int(region.y * h),
+                max(int((region.x + region.width) * w), int(region.x * w) + 1),
+                max(int((region.y + region.height) * h), int(region.y * h) + 1)))
+            meta["region"] = region.model_dump()
+        normalized.thumbnail((2048, 2048))
+        prepared = directory / (name + "-input.png")
+        normalized.save(filesystem_path(prepared))
+        meta["input_width"], meta["input_height"] = normalized.size
+    return prepared, meta
+
+
+def bind_visual_targets(storage, pid, contract):
+    for target in contract.get("visual_targets", []):
+        source = image_source(storage, pid, asset_id=target["reference_asset_id"], path=target["reference_path"])
+        _, meta = read_image(source)
+        if target.get("reference_sha256") and target["reference_sha256"] != meta["sha256"]:
+            raise ValueError("参考图已改变，请由用户补充要求后重新固定视觉验收清单")
+        target["reference_sha256"] = meta["sha256"]
+    return contract
+
+
+def active_visual_issues(review):
+    for index, item in enumerate((review or {}).get("issues", [])):
+        if isinstance(item, str):
+            yield dict(id=f"legacy_{index}", severity="major", owner="web_engineer", detail=item, status="open")
+        elif item.get("status", "open") == "open" and item.get("kind") != "suggestion":
+            yield item
+
+
+def issue_origin(entry, issue, acceptance_hash=""):
+    frame = next((f for f in entry.get("screenshots", []) if f["file"] == issue.get("frame")), {})
+    return dict(evidence_id=entry["id"], revision=entry["revision"], device=entry["device"],
+        scenario=entry.get("scenario"), frame=issue.get("frame", ""), label=frame.get("label", ""),
+        step_index=frame.get("step_index"),
+        path=f"{entry.get('directory', '')}/{issue.get('frame', '')}", sha256=frame.get("sha256", ""),
+        contract_hash=acceptance_hash)
+
+
+def visual_ledger(entries, inherited=(), acceptance_hash=""):
+    """Keep identities across evidence, including findings omitted from later reviews."""
+    ledger = {item["id"]: copy.deepcopy(item) for item in inherited}
+    for entry in entries:
+        for index, item in enumerate((entry.get("visual_review") or {}).get("issues", [])):
+            if isinstance(item, str):
+                item = dict(id=f"{entry['id']}_legacy_{index}", severity="major", owner="web_engineer", detail=item, status="open")
+            if not isinstance(item, dict) or not item.get("id"):
+                continue
+            item = copy.deepcopy(item)
+            item.setdefault("origin", issue_origin(entry, item, acceptance_hash))
+            # A later independent review with no explicit recheck cannot undo a
+            # resolution on these same bytes. New findings have new identities.
+            old = ledger.get(item["id"], {})
+            if old.get("resolution") and old.get("status") != "open" and item.get("status", "open") == "open":
+                continue
+            ledger[item["id"]] = item
+    return list(ledger.values())
+
+
+def pending_visual_obligations(tasks, until):
+    ledger = {}
+    for task in tasks:
+        if task["id"] == until:
+            break
+        experience = task.get("experience") or {}
+        entries = list({entry["id"]: entry for entry in [*task.get("playtests", []), *experience.get("evidence", [])]}.values())
+        for item in visual_ledger(entries, experience.get("visual_ledger", task.get("visual_obligations", [])), task.get("acceptance_hash", "")):
+            ledger[item["id"]] = item
+    return [item for item in ledger.values() if item.get("status", "open") == "open" and item.get("kind") != "suggestion"]
+
+
+def validate_visual_sources(storage, pid, review):
+    review = review or {}
+    # Both the original inputs and the copies shown in the comparison panel are
+    # evidence. A copied image cannot be swapped while retaining a valid verdict.
+    copies = [item for item in [*review.get("frames", []), *review.get("references", []),
+                               *[c["heatmap"] for c in review.get("pixel_comparisons", []) if c.get("heatmap")]]
+              if item.get("path") and item.get("sha256")]
+    for source in [*review.get("sources", []), *copies]:
+        path = image_source(storage, pid, asset_id=source.get("asset_id", ""), path=source.get("path", ""))
+        data, _ = read_image(path)
+        if digest(data) != source["sha256"]:
+            raise ValueError("图片内容已改变")

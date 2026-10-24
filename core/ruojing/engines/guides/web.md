@@ -3,6 +3,7 @@
 目标：在桌面和手机浏览器中通过 HTTP 预览 `index.html` 即可游玩，无需构建步骤，单个文件夹可部署到任意静态服务器。ES Module 不保证支持双击 file:// 打开。
 
 ## 制作质量与设计
+- 纯展示页面以 presentation 验收清单为准：检查加载状态、旋转/缩放/光照、桌面与手机布局，不强加游戏循环、分数、胜负、重开或音效。快速直出不强制新增设计文档，工程师负责设计与实现。
 - 以本次任务保存的制作质量为准：高档精修玩法、视觉、手感与重玩体验；中档完成玩法与基础反馈；低档精简内容快速验证。所有档位都必须可玩，不以减少质量检查换速度。
 - 开工先读用户需求、现有代码、GDD 与资产；已有脚手架只是技术演示，必须实现用户指定的玩法，不能只修改名称后交付。
 - 先确定 3–5 个主题色、字体层级、角色轮廓、场景层次和 HUD 位置。资源缺失时制作符合主题的程序化美术，不把所有对象画成同色方块。
@@ -19,6 +20,7 @@
 - 使用 `requestAnimationFrame` + 固定上限的 `dt`（`Math.min(dt, 0.05)`）。
 - 按 `Math.min(devicePixelRatio || 1, 2)` 缩放画布；逻辑坐标使用 CSS 像素，输入坐标从画布 boundingClientRect 换算。限制像素比，避免手机高分屏产生不必要的 GPU 负担。
 - 图片加载：`const img = new Image(); img.src = './assets/x.png'; await img.decode();`，全部加载完成后再开始游戏。
+- 异步资源较多时，加载前设置 `window.__ruojingReady=false`，资源与首屏准备好后设为 `true`。截图工具等待字体、DOM 图片和这个可选标记；它不是游戏正确性的证明。视觉回归可固定随机种子，但仍需按同一操作流程和状态截图。
 - `render_sprites` 生成的精灵图带同名 `.json` 帧信息（每个动作一行，`anchor` 是脚底在单帧内的像素坐标），按 (x, y) 为脚底位置绘制：
 ```js
 const info = await (await fetch('./assets/hero_side.json')).json();
@@ -38,7 +40,16 @@ function drawSprite(ctx, name, t, x, y, facing = 1, scale = 1) {
 - 碰撞用 AABB / 圆形检测即可；粒子、震屏、缓动能显著提升手感。
 
 ## 3D（three.js）
-- 已配置 importmap：`import * as THREE from 'three'`，扩展用 `import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'`、`'three/addons/controls/OrbitControls.js'`。
+- **优先复用本地 three.js**：新建 3D 工程自带 `vendor/three/three.module.js`、`three.core.js`、`addons/loaders/GLTFLoader.js`、`addons/controls/OrbitControls.js` 和 `addons/utils/BufferGeometryUtils.js`。先检查现有 importmap 与文件，不重新造渲染器或解析器。仅确实缺库时导入本地资产或自建 WebGL2；试玩禁止外网和 CDN。
+- importmap 示例：
+  ```json
+  {
+    "imports": {
+      "three": "./vendor/three/three.module.js",
+      "three/addons/": "./vendor/three/addons/"
+    }
+  }
+  ```
 - `renderer.setAnimationLoop(loop)`；监听 resize 更新相机与渲染尺寸。
 - 加载 glb：`const gltf = await new GLTFLoader().loadAsync('./assets/x.glb'); scene.add(gltf.scene);`（Y 轴向上，单位米）。
 
@@ -49,7 +60,7 @@ function drawSprite(ctx, name, t, x, y, facing = 1, scale = 1) {
 - 音频需在首次用户交互后再 `AudioContext.resume()`；可以用 WebAudio 合成简单音效，无需音频文件。
 - 最高分可存 `localStorage`，读写须 try/catch，校验数值；浏览器限制存储时游戏仍能运行。音效有开关，音频启动失败时静音继续。
 - 只保留一个游戏循环。重开时重置输入、分数、实体、计时器和难度，不重复绑定监听或启动额外循环。实体和粒子设数量上限；尊重 prefers-reduced-motion，降低震屏/闪烁。
-- 不要访问外部网络（three.js 已本地化）。
+- 不要访问外部网络（必须本地化 three.js 或用原生 WebGL2）。
 
 ## 自检流程
 写完调用 `engine_validate`（引用文件检查 + 脚本语法检查），再调用 `engine_run`（无头浏览器加载并收集运行时错误）与 `read_runtime_errors`，有错误就修复后重试。

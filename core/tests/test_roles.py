@@ -27,7 +27,7 @@ def test_quotes_bom_crlf_and_colons_in_values(tmp_path):
     role = load_roles(tmp_path)["tester"]
     assert role.name == "测试: 专家"
     assert role.description == "一个: 带冒号的描述"
-    assert role.tools == ["read_file", "list_files"]
+    assert role.tools == ["read_file", "list_files", "ask_user", "view_image"]
 
 
 @pytest.mark.parametrize("extra, role_id, message", [

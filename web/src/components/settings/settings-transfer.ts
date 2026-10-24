@@ -1,4 +1,5 @@
 import type { Settings, SettingsPatch } from '../../types'
+import { readModelLimits, readModelPrices } from './model-tables.ts'
 
 export const SETTING_LABELS: Record<keyof Settings, string> = {
   creation: '创作偏好', appearance: '外观', llm: '大语言模型', image: '图片生成', model3d: '3D 生成', engines: '引擎与工具', agent: 'Agent 运行', concurrency: '并发控制', memory: '长期记忆',
@@ -27,8 +28,9 @@ export function makeSettingsBackup(settings: Settings) {
 }
 
 const enums: Record<string, string[]> = {
+  'llm.reasoning_effort': ['auto', 'off', 'low', 'high', 'max'],
   'creation.quality': ['high', 'medium', 'low'],
-  'creation.engine': ['web', 'godot', 'cocos', 'unity', 'unreal'], 'creation.dimension': ['2d', '3d'], 'creation.mode': ['team', 'expert'],
+  'creation.engine': ['web', 'godot', 'cocos', 'unity', 'unreal'], 'creation.dimension': ['2d', '3d'], 'creation.mode': ['auto', 'team', 'expert'],
   'appearance.theme': ['light', 'dark', 'system'], 'image.default': ['dashscope', 'openai', 'comfyui'], 'model3d.default': ['parametric', 'tripo', 'meshy', 'hunyuan3d_local'],
 }
 
@@ -50,19 +52,26 @@ export function readSettingsBackup(text: string, current: Settings): { next: Set
         if (!object(value)) throw new Error(`${name} 必须为对象。`)
         result[key] = merge(original, value, name)
       } else if (Array.isArray(original)) {
-        if (name !== 'memory.items' || !Array.isArray(value) || value.length > 50) throw new Error('记忆必须为列表，且不超过 50 条。')
-        const ids = new Set<string>(), texts = new Set<string>()
-        result[key] = value.map(item => {
-          if (!object(item) || typeof item.id !== 'string' || !item.id.trim() || item.id.length > 80 || typeof item.text !== 'string' || !item.text.trim() || item.text.trim().length > 500 || typeof item.enabled !== 'boolean') throw new Error('记忆格式无效：每条需要 id、text 与 enabled，内容为 1–500 字。')
-          const normalized = item.text.trim().toLocaleLowerCase()
-          if (ids.has(item.id) || texts.has(normalized)) throw new Error('备份中包含重复的记忆。')
-          ids.add(item.id); texts.add(normalized)
-          return { id: item.id, text: item.text.trim(), enabled: item.enabled }
-        })
+        if (!Array.isArray(value)) throw new Error(`${name} 必须是列表。`)
+        if (name === 'llm.model_limits') {
+          result[key] = readModelLimits(value)
+        } else if (name === 'llm.model_prices') {
+          result[key] = readModelPrices(value)
+        } else {
+          if (name !== 'memory.items' || value.length > 50) throw new Error('记忆必须为列表，且不超过 50 条。')
+          const ids = new Set<string>(), texts = new Set<string>()
+          result[key] = value.map(item => {
+            if (!object(item) || typeof item.id !== 'string' || !item.id.trim() || item.id.length > 80 || typeof item.text !== 'string' || !item.text.trim() || item.text.trim().length > 500 || typeof item.enabled !== 'boolean') throw new Error('记忆格式无效：每条需要 id、text 与 enabled，内容为 1–500 字。')
+            const normalized = item.text.trim().toLocaleLowerCase()
+            if (ids.has(item.id) || texts.has(normalized)) throw new Error('备份中包含重复的记忆。')
+            ids.add(item.id); texts.add(normalized)
+            return { id: item.id, text: item.text.trim(), enabled: item.enabled }
+          })
+        }
       } else {
         if (typeof value !== typeof original) throw new Error(`${name} 的数据类型不正确。`)
         if (typeof value === 'number') {
-          const ranges: Record<string, [number, number]> = { 'llm.temperature': [0, 2], 'llm.max_tokens': [256, 131072], 'llm.max_retries': [0, 8], 'llm.max_stream_retries': [0, 5], 'agent.max_steps': [1, 100], 'agent.max_fix_rounds': [0, 5], 'agent.max_replans': [0, 3], 'agent.context_budget': [16000, 2000000], 'agent.max_context_retries': [0, 5] }
+          const ranges: Record<string, [number, number]> = { 'llm.temperature': [0, 2], 'llm.max_tokens': [256, 131072], 'llm.max_retries': [0, 8], 'llm.max_stream_retries': [0, 5], 'agent.max_steps': [1, 100], 'agent.max_fix_rounds': [0, 5], 'agent.max_replans': [0, 3], 'agent.context_budget': [16000, 2000000], 'agent.max_context_retries': [0, 5], 'agent.max_continuations': [0, 3], 'agent.max_task_output_tokens': [1024, 2000000], 'agent.max_task_seconds': [60, 14400], 'agent.max_run_tokens': [0, 100000000] }
           const range = ranges[name] ?? [1, 16]
           if (!Number.isFinite(value) || value < range[0] || value > range[1] || (name !== 'llm.temperature' && !Number.isInteger(value))) throw new Error(`${name} 必须在 ${range[0]}–${range[1]} 之间。`)
         }

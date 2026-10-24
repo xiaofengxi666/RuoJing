@@ -5,6 +5,7 @@ import {
   Blocks,
   Box,
   CircleHelp,
+  Check,
   Cpu,
   FolderPlus,
   Gamepad2,
@@ -20,12 +21,16 @@ import {
   Sparkles,
   Users,
   Wrench,
+  Workflow,
   X,
   type LucideIcon,
 } from 'lucide-react'
 import { useMeta } from '../meta'
 import { api, errMsg } from '../api'
-import type { Dimension, GameQuality, Project, RunMode, Skill, TeamProfile } from '../types'
+import type { Dimension, GameQuality, Project, ProductionRoute, RunMode, Skill, TeamProfile, WorkflowMode } from '../types'
+import { productionRouteIssue, routeForEngine } from '../production-route'
+import ProductionRouteSelect from './ProductionRouteSelect'
+import WorkflowSteps from './WorkflowSteps'
 import QualitySelector from './QualitySelector'
 import { engineIcon, engineShort, fmtRelative } from '../ui'
 import type { SettingsTab } from './SettingsPage'
@@ -37,6 +42,7 @@ import { useExpertMenu } from './ExpertMenu'
 import { useAttachments, type DraftAttachment } from './ComposerAttachments'
 import CreationSelect from './CreationSelect'
 import ExampleShelf from './ExampleShelf'
+import { useKnowledgeToggle } from './KnowledgeToggle'
 import { useRunModeMenu } from './PlanReviewCard'
 import type { CapabilityKind, CapabilitySection } from './CapabilityPage'
 
@@ -46,11 +52,15 @@ export type CreationRequest = {
   engine: string
   dimension: Dimension
   mode: RunMode
+  workflow?: WorkflowMode
+  workflow_steps?: string[]
+  production_route?: ProductionRoute
   role?: string
   skill_ids?: string[]
   team_id?: string
   review_plan?: boolean
   goal_mode?: boolean
+  knowledge_enabled?: boolean
   attachments?: DraftAttachment[]
 }
 
@@ -77,6 +87,8 @@ type Starter = {
   dimension: Dimension
   roles: string
   sample: string
+  /** 选中时星灵说的话 */
+  cheer: string
 }
 
 const STARTERS: Starter[] = [
@@ -89,6 +101,7 @@ const STARTERS: Starter[] = [
     dimension: '2d',
     roles: '策划、原画师、网页工程师、QA',
     sample: '做一个像素风横版跳跃小游戏：主角是一只会二段跳的猫，收集星星、躲避尖刺，三关后通关。',
+    cheer: '网页小游戏！做好就能发链接给朋友玩～',
   },
   {
     id: 'godot-2d',
@@ -99,6 +112,7 @@ const STARTERS: Starter[] = [
     dimension: '2d',
     roles: '策划、Godot 工程师、QA',
     sample: '用 Godot 做一个俯视角射击小游戏：WASD 移动、鼠标瞄准射击，敌人一波波刷新，坚持 3 分钟获胜。',
+    cheer: 'Godot 2D，手感交给工程师慢慢调～',
   },
   {
     id: 'godot-3d',
@@ -109,6 +123,7 @@ const STARTERS: Starter[] = [
     dimension: '3d',
     roles: '策划、建模师、Godot 工程师',
     sample: '做一个 3D 低多边形小岛探索 demo：第三人称控制角色，岛上有 5 颗可拾取的宝石，全部收集后显示胜利。',
+    cheer: '去 3D 世界冒险啦，镜头我帮你盯着～',
   },
   {
     id: 'art',
@@ -119,6 +134,7 @@ const STARTERS: Starter[] = [
     dimension: '2d',
     roles: '原画师',
     sample: '为一款蒸汽朋克风格的横版游戏生成美术资源：主角精灵、3 种敌人、两张关卡背景和一套 UI 按钮。',
+    cheer: '原画师上场！整套风格会保持统一哦～',
   },
   {
     id: 'props',
@@ -129,6 +145,7 @@ const STARTERS: Starter[] = [
     dimension: '3d',
     roles: '建模师',
     sample: '建模一组低多边形风格的地牢道具：木质宝箱、火把、石柱和铁门，导出 glb 供游戏使用。',
+    cheer: '建模师在磨刻刀了，道具马上成形～',
   },
   {
     id: 'full',
@@ -139,14 +156,22 @@ const STARTERS: Starter[] = [
     dimension: '2d',
     roles: '制作人统筹全部专家',
     sample: '做一个完整的塔防游戏：先写 GDD，再制作美术、5 种防御塔与 3 种敌人、10 波关卡，最后由 QA 验收。',
+    cheer: '完整项目！制作人会先写好 GDD 再开工～',
   },
 ]
+
+const DRAFT_KEY = 'ruojing.homeDraft'
+const HOME_ENGINE_KEY = 'ruojing.homeEngine'
+const HOME_DIMENSION_KEY = 'ruojing.homeDimension'
+const HOME_MODE_KEY = 'ruojing.homeMode'
+const HOME_QUALITY_KEY = 'ruojing.homeQuality'
+const HOME_ROUTE_KEY = 'ruojing.homeProductionRoute'
 
 export default function HomePage({ projects, busy, onStart, onOpenProject, onProjects, onNewProject, onSettings, onGuide, initialTeam, onCapability, onExampleCreated }: Props) {
   const { engines, roles, llm, blender, settings } = useMeta()
   const input = useRef<HTMLTextAreaElement>(null)
   const composer = useRef<HTMLFormElement>(null)
-  const [prompt, setPrompt] = useState('')
+  const [prompt, setPrompt] = useState(() => localStorage.getItem(DRAFT_KEY) ?? '')
   const [starterId, setStarterId] = useState<string | null>(null)
   const [skillId, setSkillId] = useState<string | null>(null)
   const [skills, setSkills] = useState<Skill[] | null>(null)
@@ -154,13 +179,23 @@ export default function HomePage({ projects, busy, onStart, onOpenProject, onPro
   const [skillsError, setSkillsError] = useState('')
   const [skillMenu, setSkillMenu] = useState<{ query: string; index: number } | null>(null)
   const [launcher, setLauncher] = useState<'skills' | 'starters'>('skills')
-  const [engineId, setEngineId] = useState(initialTeam?.engine ?? '')
+  const [engineId, setEngineId] = useState(() => initialTeam?.engine ?? localStorage.getItem(HOME_ENGINE_KEY) ?? '')
   const [teamId, setTeamId] = useState(initialTeam?.id ?? '')
-  const [dimension, setDimension] = useState<Dimension>('2d')
-  const [quality, setQuality] = useState<GameQuality>('high')
+  const [dimension, setDimension] = useState<Dimension>(() => (localStorage.getItem(HOME_DIMENSION_KEY) as Dimension | null) ?? '2d')
+  const [quality, setQuality] = useState<GameQuality>(() => (localStorage.getItem(HOME_QUALITY_KEY) as GameQuality | null) ?? 'high')
+  const hasSavedQuality = useRef(localStorage.getItem(HOME_QUALITY_KEY) !== null)
   const qualityInitialized = useRef(false)
-  const [mode, setMode] = useState<RunMode>('team')
+  const [mode, setMode] = useState<RunMode>(() => (localStorage.getItem(HOME_MODE_KEY) as RunMode | null) ?? 'auto')
+  const [workflow, setWorkflow] = useState<WorkflowMode>('auto')
+  const [workflowSteps, setWorkflowSteps] = useState<string[]>(['viewer'])
+  const [routePreference, setRoutePreference] = useState<ProductionRoute>(() => {
+    const saved = localStorage.getItem(HOME_ROUTE_KEY)
+    return saved === 'auto' || saved === 'blender' ? saved : 'html'
+  })
+  const productionRoute = routeForEngine(routePreference, engineId)
   const [role, setRole] = useState('')
+  // 本次提交是否还在进行：成功会离开首页，留在首页时 busy 结束即没能出发（星灵据此反应）
+  const [launched, setLaunched] = useState(false)
   const loadId = useRef(0)
 
   const loadSkills = useCallback(async () => {
@@ -196,16 +231,42 @@ export default function HomePage({ projects, busy, onStart, onOpenProject, onPro
   // Initialize once; a later metadata refresh must not overwrite an in-progress idea.
   useEffect(() => {
     if (!settings || qualityInitialized.current) return
-    setQuality(settings.creation.quality ?? 'high')
+    if (!hasSavedQuality.current) setQuality(settings.creation.quality ?? 'high')
     qualityInitialized.current = true
   }, [settings])
 
   useEffect(() => {
     if (engineId || engines.length === 0 || !settings) return
-    setEngineId(settings.creation.engine)
-    setDimension(settings.creation.dimension)
-    setMode(settings.creation.mode)
+    const savedEngine = localStorage.getItem(HOME_ENGINE_KEY)
+    if (!savedEngine) {
+      setEngineId(settings.creation.engine)
+      setDimension(settings.creation.dimension)
+      setMode(settings.creation.mode)
+    }
   }, [engines, engineId, settings])
+
+  // 自动保存草稿和配置项到 localStorage
+  useEffect(() => {
+    localStorage.setItem(DRAFT_KEY, prompt)
+  }, [prompt])
+
+  useEffect(() => {
+    if (engineId) localStorage.setItem(HOME_ENGINE_KEY, engineId)
+  }, [engineId])
+
+  useEffect(() => {
+    localStorage.setItem(HOME_DIMENSION_KEY, dimension)
+  }, [dimension])
+
+  useEffect(() => {
+    localStorage.setItem(HOME_MODE_KEY, mode)
+  }, [mode])
+
+  useEffect(() => {
+    localStorage.setItem(HOME_QUALITY_KEY, quality)
+  }, [quality])
+
+  useEffect(() => { if (!busy) setLaunched(false) }, [busy])
 
   const experts = useMemo(() => roles.filter((r) => r.id !== 'producer'), [roles])
   useEffect(() => {
@@ -235,10 +296,14 @@ export default function HomePage({ projects, busy, onStart, onOpenProject, onPro
     : skill.engines.length && !skill.engines.includes(engineId) ? `「${skill.name}」适用于 ${skill.engines.map(engineShort).join('、')}，请调整引擎或重新选择 Skill。`
     : mode === 'expert' && skill.roles.length && !skill.roles.includes(effectiveRole) ? `「${skill.name}」不适用于当前引擎下的${roles.find(item => item.id === effectiveRole)?.name || '专家'}，请调整引擎、专家或 Skill。` : ''
   const slashQuery = /^\/[^\s]*$/.test(prompt)
-  const expertMenu = useExpertMenu({ engine: engineId, mode, role, teamId, experts, disabled: busy, onMode: setMode, onRole: setRole, onTeam: setTeamId })
-  const runMode = useRunModeMenu(mode === 'team', busy)
+  const expertMenu = useExpertMenu({ engine: engineId, mode, role, teamId, experts, disabled: busy,
+    onMode: value => { setMode(value); if (value === 'expert' && workflow === 'direct') setWorkflow('auto') },
+    onRole: setRole, onTeam: value => { setTeamId(value); if (value && workflow === 'direct') setWorkflow('auto') } })
+  const runMode = useRunModeMenu(mode !== 'expert', busy)
+  const knowledge = useKnowledgeToggle(busy)
   const attachments = useAttachments({ disabled: busy })
-  const canSend = !busy && !slashQuery && !skillIssue && !(mode === 'team' && expertMenu.teamIssue) && (!skillId || (!skillsLoading && !skillsError)) && prompt.trim().length >= 2 && !!engineId && (mode === 'team' || !!role)
+  const routeIssue = productionRouteIssue(productionRoute, mode, role)
+  const canSend = !busy && !routeIssue && !slashQuery && !skillIssue && !(mode === 'team' && expertMenu.teamIssue) && (!skillId || (!skillsLoading && !skillsError)) && prompt.trim().length >= 2 && !!engineId && (mode !== 'expert' || !!role) && (workflow !== 'custom' || workflowSteps.length > 0)
 
   const chooseStarter = (s: Starter) => {
     setStarterId(s.id)
@@ -317,14 +382,17 @@ export default function HomePage({ projects, busy, onStart, onOpenProject, onPro
       actions: [...(skillsError ? [{ label: '重新加载 Skill', icon: RefreshCw, onClick: () => void loadSkills() }] : []), { label: '管理 Skill', icon: Settings2, onClick: manageSkills }] },
     expertMenu.entry,
     { kind: 'divider', id: 'modes' },
-    ...runMode.entries,
+    ...runMode.entries, knowledge.entry,
   ]
 
   const submit = (e?: React.FormEvent) => {
     e?.preventDefault()
     if (!canSend) return
     setSkillMenu(null)
-    onStart({ prompt: prompt.trim(), engine: engineId, dimension, mode, quality: engineId === 'web' ? quality : undefined, role: mode === 'expert' ? role : undefined, skill_ids: skillId ? [skillId] : undefined, team_id: mode === 'team' && teamId ? teamId : undefined, review_plan: runMode.reviewPlan, goal_mode: runMode.goalMode, attachments: attachments.items.length ? attachments.items : undefined })
+    setLaunched(true)
+    // 提交成功后清空草稿
+    localStorage.removeItem(DRAFT_KEY)
+    onStart({ prompt: prompt.trim(), engine: engineId, dimension, mode, workflow, production_route: productionRoute, workflow_steps: workflow === 'custom' ? workflowSteps : undefined, quality: engineId === 'web' ? quality : undefined, role: mode === 'expert' ? role : undefined, skill_ids: skillId ? [skillId] : undefined, team_id: mode === 'team' && teamId ? teamId : undefined, review_plan: runMode.reviewPlan, goal_mode: runMode.goalMode, knowledge_enabled: knowledge.enabled, attachments: attachments.items.length ? attachments.items : undefined })
   }
 
   const godot = engines.find((e) => e.id === 'godot')
@@ -341,7 +409,10 @@ export default function HomePage({ projects, busy, onStart, onOpenProject, onPro
         <div className="hero-eyebrow"><span />你的 AI 游戏工作室</div>
         <h1>让游戏创意，成为现实。</h1>
         <p>一个想法，一支专家团。一起做出下一个好玩的世界。</p>
-        <Mascot />
+        <Mascot
+          pick={skill ? { key: `skill:${skill.id}`, line: `「${skill.name}」，好眼光！我记住啦～` } : starter ? { key: `starter:${starter.id}`, line: starter.cheer } : null}
+          draft={prompt} ready={canSend} launching={launched && busy}
+        />
       </div>
 
       <form ref={composer} className="composer hero-composer" onSubmit={submit} {...attachments.dropProps}>
@@ -385,14 +456,22 @@ export default function HomePage({ projects, busy, onStart, onOpenProject, onPro
         <div className="composer-bar">
           <ComposerPlusMenu entries={plusEntries} disabled={busy}/>
           {expertMenu.chip}
-          {runMode.chips}
+          {runMode.chips}{knowledge.chip}
           <CreationSelect label="游戏引擎" hint="选择适合创意的制作引擎" icon={engineIcon(engineId)} value={engineId} placeholder="正在检测引擎…" disabled={busy || !engines.length}
-            onChange={value => { setEngineId(value); setTeamId('') }} options={engines.map(engine => ({ value: engine.id, label: engineShort(engine.id), icon: engineIcon(engine.id),
+            onChange={value => { setEngineId(value); setTeamId(''); if (value !== 'web' && workflow === 'direct') setWorkflow('auto') }} options={engines.map(engine => ({ value: engine.id, label: engineShort(engine.id), icon: engineIcon(engine.id),
               description: { web: '浏览器即开即玩，轻量分享', godot: '开源引擎，适合独立游戏', cocos: '轻量跨平台，适合小游戏', unity: '多平台开发，丰富的工具生态', unreal: '高品质画面，构建立体世界' }[engine.id],
               badge: engine.available ? '已就绪' : '未就绪', tone: engine.available ? 'ready' : 'warning' }))}
             actions={[{ label: '引擎与工具设置', description: '配置本机引擎与检测状态', icon: Settings2, onClick: () => onSettings('engines') }]}/>
           <CreationSelect<Dimension> label="维度" hint="选择游戏的空间表现" icon={dimension === '3d' ? Box : Layers3} value={dimension} onChange={setDimension} disabled={busy}
             options={([{ value: '2d', label: '2D', description: '平面世界 · 横版、俯视与像素玩法', icon: Layers3 }, { value: '3d', label: '3D', description: '立体空间 · 场景探索与空间交互', icon: Box }] as const).map(option => ({ ...option, disabled: !dims.includes(option.value), badge: !dims.includes(option.value) ? '引擎不支持' : undefined }))}/>
+          <ProductionRouteSelect engine={engineId} value={productionRoute} blender={blender} disabled={busy} issue={routeIssue}
+            onChange={value => { setRoutePreference(value); localStorage.setItem(HOME_ROUTE_KEY, value) }}/>
+          <CreationSelect<WorkflowMode> label="制作流程" hint="选择自动、快速直出或自定义步骤" icon={Workflow} value={workflow} onChange={setWorkflow} disabled={busy}
+            options={[{ value: 'auto', label: '自动安排', description: '根据需求选择最小充分流程', icon: Sparkles },
+              { value: 'direct', label: '快速直出', description: productionRoute === 'blender' ? 'Blender 建模后接入网页，保留实际验收' : '网页工程师直接制作、自测并验收', icon: Sparkles,
+                disabled: engineId !== 'web' || mode === 'expert' || !!teamId, badge: engineId !== 'web' ? '仅 Web' : mode === 'expert' || teamId ? '使用内置流程' : undefined },
+              { value: 'default', label: '默认流程', description: '按项目类型安排标准步骤', icon: Workflow }, { value: 'custom', label: '自定义流程', description: '只执行你勾选的步骤', icon: Check }]}/>
+          {workflow === 'custom' && <WorkflowSteps value={workflowSteps} onChange={setWorkflowSteps} productionRoute={productionRoute} disabled={busy}/>}
           <span className="composer-spacer" />
           {engineId === 'web' && <QualitySelector value={quality} onChange={value => { qualityInitialized.current = true; setQuality(value) }} disabled={busy}/>}
           <button className="send-button" aria-label="开始制作" title="开始制作（Ctrl + Enter）" disabled={!canSend}>
@@ -400,6 +479,7 @@ export default function HomePage({ projects, busy, onStart, onOpenProject, onPro
           </button>
         </div>
         {expertMenu.dialog}
+        {routeIssue && <p role="alert">{routeIssue}</p>}
         {skillMenu && <HomeSkillMenu skills={skillMatches} loading={skillsLoading} error={skillsError} selectedId={skillId} busy={busy} onSelect={s => chooseSkill(s)} onRetry={() => void loadSkills()} query={skillMenu.query} index={skillIndex} onQuery={query => setSkillMenu({ query, index: 0 })} onIndex={index => setSkillMenu(current => current ? { ...current, index } : null)} onKeys={skillKeys} onAuto={autoSkills} onManage={manageSkills}/>}
       </form>
       <div className="composer-foot" id="creation-hint">

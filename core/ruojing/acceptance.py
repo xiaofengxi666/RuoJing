@@ -5,14 +5,15 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from .playtesting import Area, CORE_AREAS
+from .playtesting import Area, CORE_AREAS, is_controlled_visual
+from .visual import VisualTarget, active_visual_issues, validate_visual_sources
 
 
 class Criterion(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     id: str = Field(pattern=r"^[a-z][a-z0-9_]{0,39}$")
     description: str = Field(min_length=2, max_length=600)
-    method: Literal["engine_validate", "engine_run", "playtest", "source_review", "human_review"]
+    method: Literal["engine_validate", "engine_run", "playtest", "visual_review", "source_review", "human_review"]
     procedure: str = Field(min_length=2, max_length=1000, description="具体检查步骤和可观察的预期结果")
     required: bool = True
     regression: bool = Field(False, description="是否为本次修改必须保留的已有行为")
@@ -31,6 +32,8 @@ class AcceptanceContract(BaseModel):
         "increment", description="完整游戏 / 已有项目增量 / 资产 / 演出")
     criteria: list[Criterion] = Field(min_length=1, max_length=24)
     web_coverage: WebCoverage | None = Field(None, description="Web 游戏/增量默认桌面与手机全流程；按需求明确选择适用设备和流程")
+    visual_targets: list[VisualTarget] = Field(default_factory=list, max_length=8,
+        description="参考图对照标准；criterion_id 对应 visual_review 验收项，首次提交由运行时固定图片哈希")
 
     @model_validator(mode="after")
     def unique_criteria(self):
@@ -39,6 +42,10 @@ class AcceptanceContract(BaseModel):
             raise ValueError("验收项 id 不能重复")
         if not any(item.required for item in self.criteria):
             raise ValueError("至少需要一个必需验收项")
+        visual_ids = {item.id for item in self.criteria if item.method == "visual_review"}
+        target_ids = [target.criterion_id for target in self.visual_targets]
+        if len(target_ids) != len(set(target_ids)) or set(target_ids) - visual_ids:
+            raise ValueError("视觉参考目标必须唯一对应 visual_review 验收项")
         return self
 
 
@@ -52,12 +59,16 @@ class CriterionReview(BaseModel):
 
 def normalize_contract(contract: dict, engine: str) -> dict:
     value = AcceptanceContract.model_validate(contract).model_dump()
-    needs_play = value["scope"] in {"game", "increment"} or any(c["method"] == "playtest" for c in value["criteria"])
+    needs_play = value["scope"] in {"game", "increment"} or any(c["method"] in {"playtest", "visual_review"} for c in value["criteria"])
     if engine != "web":
-        if value["web_coverage"] or any(c["method"] == "playtest" for c in value["criteria"]):
+        if value["web_coverage"] or any(c["method"] in {"playtest", "visual_review"} for c in value["criteria"]):
             raise ValueError("当前实际试玩仅支持 Web；其他引擎请选择可执行的检查或标记 human_review")
     elif needs_play and value["web_coverage"] is None:
-        value["web_coverage"] = WebCoverage().model_dump()
+        value["web_coverage"] = (WebCoverage(areas=["layout"]) if value["scope"] in {"asset", "presentation"}
+                                 and not any(c["method"] == "playtest" for c in value["criteria"])
+                                 else WebCoverage()).model_dump()
+    if not value["visual_targets"]:
+        value.pop("visual_targets")  # Preserve hashes of pre-visual contracts.
     return value
 
 
@@ -113,7 +124,7 @@ def evaluate_criteria(ctx, reviews: list[CriterionReview]) -> list[dict]:
                 evidence = [method]
         elif method == "playtest":
             devices = (contract.get("web_coverage") or {}).get("devices", ["desktop", "mobile"])
-            matched = [entry for entry in entries if entry.get("revision") == revision and any(
+            matched = [entry for entry in entries if entry.get("revision") == revision and not is_controlled_visual(entry) and any(
                 check.get("criterion_id") == identity for check in entry["checks"])]
             if matched:
                 good = {entry["device"] for entry in matched if entry["ok"] and all(
@@ -123,6 +134,24 @@ def evaluate_criteria(ctx, reviews: list[CriterionReview]) -> list[dict]:
                 status = "failed" if bad else "passed" if set(devices) <= good else "unverified"
                 detail = "实际试玩断言；已通过设备：" + (", ".join(sorted(good)) or "无")
                 evidence = [entry["report_url"] for entry in matched]
+        elif method == "visual_review":
+            devices = (contract.get("web_coverage") or {}).get("devices", ["desktop", "mobile"])
+            matched = [entry for entry in entries if entry.get("revision") == revision and any(
+                check["criterion_id"] == identity for check in entry.get("visual_review", {}).get("assessments", []))]
+            checks = [(entry, check) for entry in matched for check in entry["visual_review"]["assessments"]
+                      if check["criterion_id"] == identity]
+            good = {entry["device"] for entry, check in checks if check["status"] == "passed"}
+            bad = any(check["status"] == "failed" for _, check in checks) or any(
+                issue.get("severity") in {"blocker", "major"} for entry in matched
+                for issue in active_visual_issues(entry.get("visual_review")))
+            status = "failed" if bad else "passed" if set(devices) <= good else "unverified"
+            detail = "实际截图视觉验收；已通过设备：" + (", ".join(sorted(good)) or "无")
+            evidence = [entry["report_url"] for entry in matched]
+            try:
+                for entry in matched:
+                    validate_visual_sources(storage, ctx.project_id, entry.get("visual_review"))
+            except (ValueError, OSError):
+                status, detail = "unverified", "视觉证据图片已改变或无法读取，请重新截图评审"
         elif method == "source_review" and identity in submitted:
             review = submitted[identity]
             status, detail = review.status, review.detail

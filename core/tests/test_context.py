@@ -6,7 +6,10 @@ from pydantic import BaseModel
 
 from conftest import reply
 from ruojing.llm import LLMError
-from ruojing.runtime.context import ContextLimitError, ContextWindow, SUMMARY_FIELDS, request_size
+from ruojing.runtime.context import (
+    ContextLimitError, ContextWindow, SUMMARY_FIELDS, estimate_tokens, model_context_window, model_output_limit,
+    parse_summary_output, request_size
+)
 from ruojing.runtime.tools import MAX_OUTPUT, ToolContext, ToolOutput, ToolRegistry, registry
 
 
@@ -14,6 +17,21 @@ def context(services):
     svc = services(lambda messages, tools: reply("ok"))
     project = svc.storage.create_project("context", "web", "2d")
     return ToolContext(svc, project["id"], run_id="run_context", task_id="t1")
+
+
+def test_user_model_limits_override_builtin_windows_and_output_caps():
+    overrides = [{"pattern": "qwen", "context_window": 32_000, "max_output": 2_048, "vision": True}]
+    assert model_context_window("qwen-plus", overrides=overrides) == 32_000
+    assert model_context_window("deepseek-chat", overrides=overrides) == 64_000
+    assert model_output_limit("qwen-plus", 8_192, overrides) == 2_048
+    assert model_output_limit("unknown-model", 8_192, overrides) == 8_192
+
+
+def test_token_estimate_accepts_a_calibration_factor():
+    messages = [{"role": "user", "content": "abcd" * 100}]
+    base = estimate_tokens(messages)
+    assert estimate_tokens(messages, factor=1.0) == base
+    assert estimate_tokens(messages, factor=1.5) == round(base * 1.5)
 
 
 def exchange(index, size):
@@ -327,3 +345,36 @@ def test_summary_request_that_cannot_fit_falls_back_without_a_model_call(service
     assert stats["summary_error"] == "input_budget"
     assert stats["after_chars"] <= 5000
     assert messages[:2] == prefix
+
+
+def test_markdown_summary_template_and_token_estimation(services):
+    # Markdown 二级标题模板直接解析为 7 段结构化摘要，无需严格 JSON 转义
+    md_text = (
+        "## 任务目标\n制作太空射击小游戏\n\n"
+        "## 约束与用户修正\n保留双摇杆触控与路径 `C:\\Games\\Space\"1\"`\n\n"
+        "## 已执行工作与证据\n已完成 `src/main.js` 飞船移动\n\n"
+        "## 未完成工作与下一步\n调用 engine_validate 校验"
+    )
+    parsed = parse_summary_output(md_text)
+    assert parsed["goal"] == "制作太空射击小游戏"
+    assert 'C:\\Games\\Space"1"' in parsed["constraints"]
+    assert parsed["decisions"] == "未记录"
+    assert parsed["pending"] == "调用 engine_validate 校验"
+
+    # CJK、ASCII 与多模态图片 Token 估算
+    tokens_ascii = estimate_tokens([{"role": "user", "content": "abcd" * 100}])
+    tokens_cjk = estimate_tokens([{"role": "user", "content": "中文测试" * 100}])
+    tokens_img = estimate_tokens([{"role": "user", "content": [{"type": "image_url", "image_url": {"url": "data:image/png;base64,xxx"}}]}])
+    assert tokens_cjk > tokens_ascii
+    assert tokens_img >= 1500
+    assert model_context_window("deepseek-chat") == 64_000
+    assert model_context_window("qwen-plus") == 128_000
+
+    # 在 ContextWindow.compact 中使用 Markdown 二级标题回复同样标记为 summary_mode="llm"
+    ctx = context(services)
+    messages = [{"role": "system", "content": "rules"}, {"role": "user", "content": "task"}] + exchange(1, 12000)
+    stats = asyncio.run(ContextWindow(5000).compact(messages, None, ctx, ["src/main.js"], summarize=lambda h, m: asyncio.sleep(0, reply(md_text))))
+    assert stats["summary_mode"] == "llm" and stats["summary_error"] is None
+    assert "制作太空射击小游戏" in messages[2]["content"]
+    assert stats["before_tokens"] > stats["after_tokens"]
+

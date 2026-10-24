@@ -10,8 +10,10 @@ import shutil
 import time
 from pathlib import Path
 
-from .library import KnowledgeInput
-from .llm import LLMError, OpenAICompatible
+from .cassette import CassetteModel
+from .library import KnowledgeInput, SkillInput
+from .llm import LLMError, OpenAICompatible, cache_creation_tokens, cached_tokens
+from .pricing import price_snapshot
 from .playtesting import PlayScenario, run_scenario
 from .runtime.team import Team
 from .services import Services
@@ -207,29 +209,68 @@ def regression(before, after):
 
 
 class MeteredModel:
-    def __init__(self, config, limit):
+    def __init__(self, config, limit, *, on_call=None):
         self.client = OpenAICompatible(lambda: config, retries=0, stream_retries=0, timeout=120)
         self.limit, self.calls, self.responses = limit, 0, 0
         self.usage = {"prompt_tokens": 0, "completion_tokens": 0}
         self.usage_complete = True
+        self.default_model = config.get("model", "unknown")
+        self.by_model = {}
+        self.config, self.on_call, self.call_records = config, on_call, []
 
     async def chat(self, messages, tools=None, **kwargs):
         if self.calls >= self.limit:
             raise LLMError("真实任务基准达到模型请求上限")
         self.calls += 1
+        name = kwargs.get("model") or self.default_model
+        bucket = self.by_model.setdefault(name, dict(requests=0, responses=0, elapsed_seconds=0,
+            usage={"prompt_tokens": 0, "completion_tokens": 0}, usage_complete=True))
+        bucket["requests"] += 1
+        record = dict(model=name, status="interrupted", prompt_tokens=None, completion_tokens=None,
+                      pricing=price_snapshot(self.config, name))
+        started = time.monotonic()
         try:
             result = await self.client.chat(messages, tools, **kwargs)
+            record["status"] = "completed"
+            for key in ("prompt_tokens", "completion_tokens"):
+                value = result.usage.get(key)
+                if type(value) is int and value >= 0:
+                    record[key] = value
+            if (cached := cached_tokens(result.usage)) is not None:
+                record["cached_tokens"] = cached
+            if (created := cache_creation_tokens(result.usage)) is not None:
+                record["cache_creation_tokens"] = created
         except BaseException:
             self.usage_complete = False
+            bucket["usage_complete"] = False
             raise
+        finally:
+            record["elapsed_ms"] = round((time.monotonic() - started) * 1000)
+            bucket["elapsed_seconds"] += record["elapsed_ms"] / 1000
+            self.call_records.append(record)
+            if self.on_call is not None:
+                self.on_call(record)
         self.responses += 1
+        bucket["responses"] += 1
         for key in self.usage:
             value = result.usage.get(key)
             if type(value) is not int or value < 0:
                 self.usage_complete = False
+                bucket["usage_complete"] = False
             else:
                 self.usage[key] += value
+                bucket["usage"][key] += value
         return result
+
+    def costs(self, input_price, output_price, model_prices=None):
+        prices = {self.default_model: {"input": input_price, "output": output_price}, **(model_prices or {})}
+        result = {}
+        for name, bucket in self.by_model.items():
+            rate = prices.get(name, {})
+            result[name] = {**bucket, "prices_per_million": rate,
+                "estimated_cost": estimate_cost(bucket["usage"], bucket["usage_complete"], rate.get("input"), rate.get("output"))}
+        costs = [bucket["estimated_cost"] for bucket in result.values()]
+        return result, round(sum(costs), 8) if costs and all(cost is not None for cost in costs) else None
 
 
 def estimate_cost(usage, complete, input_price, output_price):
@@ -260,7 +301,7 @@ def _rollup(rows):
 
 
 def summarize(records):
-    attempts = [r for r in records if r.get("mode") == "live"]
+    attempts = [r for r in records if r.get("mode") == "live" and not r.get("replayed")]
     base = _rollup(attempts)
     by_knowledge = {mode: _rollup(rows) for mode in KNOWLEDGE_MODES
                     if (rows := [r for r in attempts if r.get("knowledge_mode") == mode])}
@@ -288,24 +329,37 @@ def summarize(records):
             "knowledge_comparison": comparison}
 
 
-async def run_case(case, spec, output, browser, config, args, knowledge_mode="off"):
+async def run_case(case, spec, output, browser, config, args, knowledge_mode="off", *, skill=None, on_model_call=None):
     started = time.monotonic()
-    model = MeteredModel(config, args.max_requests)
+    meter = model = MeteredModel(config, args.max_requests, on_call=on_model_call)
+    cassette = getattr(args, "cassette_path", None)
+    if cassette:
+        model = CassetteModel(model, cassette, mode=getattr(args, "cassette_mode", "replay"),
+                              default_model=config.get("model", ""), bindings={"output": output.resolve()})
     svc = Services.create(output / "home", model=model)
     # Credentials stay in memory; the isolated settings file contains no model key.
-    svc.settings.update({"llm": {"model": config["model"], "vision_model": config["model"]},
+    task_models = {key: getattr(args, key + "_model", "") or "" for key in ("routing", "focused", "complex")}
+    model_options = {key: config[key] for key in ("temperature", "max_tokens", "reasoning_effort", "explicit_cache", "model_limits") if key in config}
+    svc.settings.update({"llm": {**model_options, "model": config["model"], "vision_model": config["model"], "task_models": task_models},
                          "concurrency": {"tasks": 1, "llm": 1},
-                         "engines": {"browser_path": browser}, "agent": {"max_steps": 20}})
+                         "engines": {"browser_path": browser}, "agent": {"max_steps": 20,
+                         "max_run_tokens": getattr(args, "max_run_tokens", 0)}})
     svc.reload()
     team = Team(svc)
+    replayed = getattr(args, "cassette_mode", "") == "replay"
     record = {"case": case["id"], "kind": case["kind"], "mode": "live", "knowledge_mode": knowledge_mode,
+              "execution_mode": getattr(args, "execution_mode", "team"), "task_models": task_models,
               "success": False, "model": config["model"], "currency": args.currency, "human_interventions": 0,
-              "knowledge_reads_count": 0, "knowledge_read_chars": 0,
+              "knowledge_reads_count": 0, "knowledge_read_chars": 0, "replayed": replayed,
+              "cassette": ({"mode": getattr(args, "cassette_mode", "replay"), "path": str(cassette)}
+                           if cassette else None),
               "prices_per_million": {"input": args.input_price, "output": args.output_price}}
     before = None
     try:
         project = svc.storage.create_project(case["id"], "web", "2d")
         pid = project["id"]
+        if isinstance(model, CassetteModel):
+            model.bind("project", pid)
         svc.ensure_scaffold(pid)
         root = svc.storage.game_dir(pid)
         if case["seed"]:
@@ -318,8 +372,11 @@ async def run_case(case, spec, output, browser, config, args, knowledge_mode="of
         record["project_id"] = pid
         record["seeded_knowledge_ids"] = seed_knowledge(svc, pid, spec, knowledge_mode == "on")
         record["before_revision"] = svc.storage.game_revision(pid)
+        installed = svc.workspaces.save_skill(pid, SkillInput.model_validate(skill)) if skill else None
         prompt = case["prompt"] + "\n固定验收规格：\n" + spec["contract"]
-        run = team.start(pid, prompt, quality="medium")
+        run = team.start(pid, prompt, mode=record["execution_mode"], quality="medium")
+        if isinstance(model, CassetteModel):
+            model.bind("run", run["id"])
         record["run_id"] = run["id"]
         generation_started = time.monotonic()
         try:
@@ -329,6 +386,13 @@ async def run_case(case, spec, output, browser, config, args, knowledge_mode="of
             record["timed_out"] = True
         record["generation_seconds"] = round(time.monotonic() - generation_started, 3)
         record["run_status"] = run["status"]
+        if installed:
+            frozen = run.get("context", {})
+            record["skill_used"] = (any(s["id"] == installed["id"] and
+                (not s["roles"] or any(t["role"] in s["roles"] and t["status"] != "pending" for t in run["tasks"]))
+                for s in frozen.get("skills", [])) or
+                any(s["skill_id"] == installed["id"] for s in run.get("skill_loads", [])))
+        record["routing"] = run.get("routing")
         record["human_interventions"] = len(run.get("steering", []))
         reads = run.get("knowledge_reads", [])
         record["knowledge_reads_count"] = len(reads)
@@ -347,17 +411,21 @@ async def run_case(case, spec, output, browser, config, args, knowledge_mode="of
     finally:
         await team.shutdown()
         await asyncio.to_thread(svc.preview.close)
+        models, cost = model.costs(args.input_price, args.output_price, getattr(args, "model_prices", None))
         record.update(elapsed_seconds=round(time.monotonic() - started, 3), model_requests=model.calls,
                       model_responses=model.responses, usage=model.usage, usage_complete=model.usage_complete,
-                      estimated_cost=estimate_cost(model.usage, model.usage_complete, args.input_price, args.output_price))
+                      models=models, estimated_cost=cost, model_calls=meter.call_records)
         save(output / "result.json", record)
     return record
 
 
 def markdown(report):
     summary = report["summary"]
+    cassette = report.get("cassette")
+    mode = f"{report['mode']}（cassette {cassette['mode']}）" if cassette else report['mode']
     lines = ["# Web 真实任务基准", "", f"套件：`{report['suite']['id']}`，摘要：`{report['suite']['sha256']}`。", "",
-             f"模式：{report['mode']}（知识设置：{report.get('knowledge', 'off')}）。真实任务次数：{summary['attempts']}；成功率：{summary['success_rate']}。",
+             f"模式：{mode}（知识设置：{report.get('knowledge', 'off')}）。真实任务次数：{summary['attempts']}；成功率：{summary['success_rate']}。"
+             + (" cassette 回放不计入真实任务汇总。" if cassette and cassette.get("mode") == "replay" else ""),
              "", "| 任务 | 类型 | 知识 | 模式 | 结果 | 耗时（秒） | 模型请求 | 总 Token | 知识查阅 | 估算费用 |",
              "| --- | --- | --- | --- | --- | ---: | ---: | ---: | ---: | ---: |"]
     for r in report["records"]:
@@ -411,6 +479,10 @@ async def execute(args, config=None):
     output = Path(args.output).resolve()
     output.mkdir(parents=True, exist_ok=False)
     report = {"schema_version": 1, "mode": args.mode, "knowledge": knowledge_setting, "suite": spec,
+              "execution_mode": getattr(args, "execution_mode", "team"),
+              "cassette": ({"mode": getattr(args, "cassette_mode", "replay"),
+                            "path": str(getattr(args, "cassette_path", ""))}
+                           if getattr(args, "cassette_path", None) else None),
               "environment": {"python": platform.python_version(), "system": platform.system(), "browser": Path(args.browser).name},
               "limits": {"requests_per_case": args.max_requests, "seconds_per_case": args.timeout},
               "records": [], "summary": summarize([])}

@@ -3,8 +3,8 @@ import { FolderOpen, LoaderCircle } from 'lucide-react'
 import { errMsg } from '../api'
 import './directory-field.css'
 
-export default function DirectoryField({ label, value, onChange, hint, disabled = false }: {
-  label: string; value: string; onChange: (value: string) => void; hint?: string; disabled?: boolean
+export default function DirectoryField({ label, value, onChange, hint, disabled = false, placeholder = '留空使用应用管理的位置' }: {
+  label: string; value: string; onChange: (value: string) => void; hint?: string; disabled?: boolean; placeholder?: string
 }) {
   const id = useId()
   const [choosing, setChoosing] = useState(false)
@@ -23,7 +23,7 @@ export default function DirectoryField({ label, value, onChange, hint, disabled 
     <label htmlFor={id}>{label}</label>
     <div className="directory-picker">
       <input id={id} value={value} disabled={disabled || choosing} maxLength={2000} spellCheck={false}
-        aria-describedby={`${id}-hint`} placeholder="留空使用应用管理的位置"
+        aria-describedby={`${id}-hint`} placeholder={placeholder}
         onChange={event => { onChange(event.target.value); setError('') }}/>
       {nativePicker && <button type="button" disabled={disabled || choosing} onClick={choose}>
         {choosing ? <LoaderCircle size={15} className="spin"/> : <FolderOpen size={15}/>}选择文件夹

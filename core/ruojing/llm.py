@@ -12,12 +12,16 @@ from email.utils import parsedate_to_datetime
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Awaitable, Callable, Protocol
+from urllib.parse import urlparse
 import weakref
 
 import httpx
 
+from .paths import filesystem_path
+
 DeltaCallback = Callable[[str], Awaitable[None] | None]
 RetryCallback = Callable[[dict], Awaitable[None] | None]
+ToolCallCallback = Callable[["ToolCall", int], Awaitable[None] | None]
 
 
 class LLMError(RuntimeError):
@@ -40,17 +44,44 @@ class ChatResult:
     usage: dict = field(default_factory=dict)
     finish_reason: str | None = None
     retries: int = 0
+    # 思考模式（DeepSeek/Kimi/GLM/Qwen 等）的推理过程；工具调用轮次需原样回传。
+    reasoning: str = ""
+
+
+def cached_tokens(usage: dict) -> int | None:
+    """命中提示词缓存的输入 Token：DeepSeek 用 prompt_cache_hit_tokens，OpenAI/DashScope/Kimi 等用
+    prompt_tokens_details.cached_tokens，早期 Moonshot 放在顶层 cached_tokens；未上报时返回 None。"""
+    details = usage.get("prompt_tokens_details")
+    for value in (usage.get("prompt_cache_hit_tokens"),
+                  details.get("cached_tokens") if isinstance(details, dict) else None,
+                  usage.get("cached_tokens")):
+        if type(value) is int and value >= 0:
+            return value
+    return None
+
+
+def cache_creation_tokens(usage: dict) -> int | None:
+    """显式缓存新写入的输入 Token：百炼放在 prompt_tokens_details，
+    Anthropic 风格放在顶层 cache_creation_input_tokens；未上报时返回 None。"""
+    details = usage.get("prompt_tokens_details")
+    for value in (details.get("cache_creation_input_tokens") if isinstance(details, dict) else None,
+                  usage.get("cache_creation_input_tokens")):
+        if type(value) is int and value >= 0:
+            return value
+    return None
 
 
 class ChatModel(Protocol):
     async def chat(self, messages: list[dict], tools: list[dict] | None = None, *,
                    on_delta: DeltaCallback | None = None, model: str | None = None,
-                   on_retry: RetryCallback | None = None, max_tokens: int | None = None) -> ChatResult: ...
+                   on_retry: RetryCallback | None = None, max_tokens: int | None = None,
+                   on_tool_call: ToolCallCallback | None = None,
+                   reasoning_effort: str | None = None) -> ChatResult: ...
 
 
 def image_part(path: Path) -> dict:
     mime = mimetypes.guess_type(path.name)[0] or "image/png"
-    data = base64.b64encode(path.read_bytes()).decode()
+    data = base64.b64encode(filesystem_path(path).read_bytes()).decode()
     return {"type": "image_url", "image_url": {"url": f"data:{mime};base64,{data}"}}
 
 
@@ -87,6 +118,78 @@ def parse_json(text: str):
 _REASONING_MODEL = re.compile(r"(?:.*/)?(?:o\d|gpt-5)")
 # GLM 用 sensitive 表示内容审核拦截。
 _FINISH_ALIASES = {"sensitive": "content_filter"}
+# 稳定角色/工程指南与项目动态状态的分界标记：启用显式缓存时只在其前面的稳定段打断点，发送前总会移除。
+SYSTEM_CACHE_SPLIT = "\n\n<!-- ruojing:dynamic-context -->\n\n"
+_CACHE_EPHEMERAL = {"type": "ephemeral"}
+# 百炼显式缓存支持的模型（2026-10 文档，取华北2/新加坡部署范围并只收千问系列）；不在名单内的模型
+# 走默认的隐式缓存。显式与隐式互斥，缓存写入另有计价，因此默认关闭，由 llm.explicit_cache 开启。
+_DASHSCOPE_EXPLICIT_CACHE = frozenset({
+    "qwen-plus", "qwen-flash", "qwen3.5-plus", "qwen3.6-plus", "qwen3.7-plus", "qwen3.5-flash", "qwen3.6-flash",
+    "qwen3.7-flash", "qwen3.8-flash", "qwen3.7-max", "qwen3.8-max", "qwen3-coder-flash", "qwen3-vl-plus",
+})
+_MODEL_SNAPSHOT = re.compile(r"-(?:\d{4}-\d{2}-\d{2}|\d{4})$")
+
+
+def supports_explicit_cache(base_url: str, model: str) -> bool:
+    """只对确认支持 cache_control: {"type": "ephemeral"} 的服务与模型返回 True：百炼上的千问白名单，
+    以及 OpenRouter 转发的 Anthropic 模型。同一服务上托管的 DeepSeek/Kimi/GLM 等不在其列。"""
+    url = (base_url or "").lower()
+    name = (model or "").strip().lower()
+    if "dashscope" in url and "aliyuncs.com" in url:
+        return _MODEL_SNAPSHOT.sub("", name) in _DASHSCOPE_EXPLICIT_CACHE
+    if "openrouter.ai" in url:
+        return name.startswith("anthropic/")
+    return False
+
+
+def _strip_split(messages: list[dict]) -> list[dict]:
+    """不使用显式缓存时，分界标记只是内部约定，不能原样发给模型。"""
+    if not any(isinstance(m.get("content"), str) and SYSTEM_CACHE_SPLIT in m["content"] for m in messages):
+        return messages
+    return [{**m, "content": m["content"].replace(SYSTEM_CACHE_SPLIT, "\n\n")}
+            if isinstance(m.get("content"), str) and SYSTEM_CACHE_SPLIT in m["content"] else m for m in messages]
+
+
+def _marked(content) -> list[dict]:
+    """把消息内容转成 content 数组，并在最后一个片段上打断点（不修改调用方的对象）。"""
+    parts = [dict(part) for part in content] if isinstance(content, list) else [{"type": "text", "text": str(content)}]
+    if parts:
+        parts[-1] = {**parts[-1], "cache_control": dict(_CACHE_EPHEMERAL)}
+    return parts
+
+
+def apply_cache_policy(messages: list[dict], tools: list[dict] | None = None, *, base_url: str = "",
+                       model: str = "", enabled: bool = False) -> tuple[list[dict], list[dict] | None]:
+    """按需注入显式缓存断点（思路参考 opencode packages/ai/src/cache-policy.ts，未复制代码），最多 2 个：
+    1. System 稳定段（角色说明与引擎指南）末尾：同角色的不同任务/运行可复用；工具定义随 System 一起缓存，
+       百炼会忽略打在 tools 上的标记，所以 tools 原样发送。
+    2. 最后一条消息：同一任务的下一步命中上一步写入的前缀。只在已有助手回复的多步循环里打，
+       摘要、路由等一次性请求（只有 system + user）通常不会复用缓存，不主动产生缓存写入费用。
+    未启用或模型不在白名单时不加断点（服务商按隐式缓存处理），只移除分界标记。"""
+    if not enabled or not supports_explicit_cache(base_url, model):
+        return _strip_split(messages), tools
+    out = [dict(message) for message in messages]
+    for index, message in enumerate(out):
+        if message.get("role") == "system":
+            content = message.get("content")
+            if isinstance(content, str) and SYSTEM_CACHE_SPLIT in content:
+                head, tail = content.split(SYSTEM_CACHE_SPLIT, 1)
+                out[index] = {**message, "content": [
+                    {"type": "text", "text": head, "cache_control": dict(_CACHE_EPHEMERAL)},
+                    {"type": "text", "text": tail}]}
+            break
+    last = out[-1] if out else {}
+    multi_step = any(message.get("role") == "assistant" for message in out[:-1])
+    if multi_step and last.get("content") and (last.get("role") in {"user", "tool"}
+                                or (last.get("role") == "assistant" and not last.get("tool_calls"))):
+        out[-1] = {**last, "content": _marked(last["content"])}
+    return out, tools
+
+
+def supports_reasoning_control(base_url: str, model: str) -> bool:
+    # Verified Chat Completions schema: api-docs.deepseek.com/guides/thinking_mode/
+    # Do not send provider-specific fields to proxies or legacy model aliases.
+    return urlparse(base_url).hostname == "api.deepseek.com" and model.lower() == "deepseek-flash"
 
 
 class OpenAICompatible:
@@ -110,20 +213,38 @@ class OpenAICompatible:
         if client := self._clients.pop(asyncio.get_running_loop(), None):
             await client.aclose()
 
-    async def chat(self, messages, tools=None, *, on_delta=None, model=None, on_retry=None, max_tokens=None) -> ChatResult:
+    async def chat(self, messages, tools=None, *, on_delta=None, model=None, on_retry=None, max_tokens=None,
+                   on_tool_call=None, reasoning_effort=None) -> ChatResult:
         cfg = self._config()
+        from .model_policy import ModelCapabilityError, prepare_request
+        try:
+            limit, effective_effort = prepare_request(cfg, messages, tools, model=model,
+                max_tokens=max_tokens, reasoning_effort=reasoning_effort)
+        except ModelCapabilityError as error:
+            raise LLMError(str(error), code="model_capability") from None
         if not cfg.get("api_key") and "127.0.0.1" not in cfg.get("base_url", "") and "localhost" not in cfg.get("base_url", ""):
             raise LLMError("尚未配置 LLM API Key（设置 → 大模型）")
         name = model or cfg["model"]
-        limit = min(cfg.get("max_tokens", 8192), max_tokens) if max_tokens is not None else cfg.get("max_tokens", 8192)
-        body = {"model": name, "messages": messages, "stream": True, "stream_options": {"include_usage": True}}
+        base_url = cfg.get("base_url", "")
+        cached_messages, cached_tools = apply_cache_policy(messages, tools, base_url=base_url, model=name,
+                                                           enabled=cfg.get("explicit_cache") is True)
+        body = {"model": name, "messages": cached_messages, "stream": True, "stream_options": {"include_usage": True}}
         if _REASONING_MODEL.match(name.lower()):
             body["max_completion_tokens"] = limit
         else:
             body["temperature"] = cfg.get("temperature", 0.4)
             body["max_tokens"] = limit
-        if tools:
-            body["tools"] = tools
+        if supports_reasoning_control(base_url, name):
+            effort = effective_effort
+            if effort != "auto":
+                if effort not in {"off", "low", "high", "max"}:
+                    raise LLMError("不支持的思考强度", code="invalid_reasoning_effort")
+                body["thinking"] = {"type": "disabled" if effort == "off" else "enabled"}
+                if effort != "off":
+                    body["reasoning_effort"] = effort
+                    body.pop("temperature", None)
+        if cached_tools:
+            body["tools"] = cached_tools
             body["tool_choice"] = "auto"
         headers = {"Authorization": f"Bearer {cfg.get('api_key', '')}"}
         url = cfg["base_url"].rstrip("/") + "/chat/completions"
@@ -133,7 +254,10 @@ class OpenAICompatible:
         used = {False: 0, True: 0}
         while True:
             try:
-                result = await self._stream(url, headers, body, on_delta)
+                if on_tool_call is not None:
+                    result = await self._stream(url, headers, body, on_delta, on_tool_call)
+                else:
+                    result = await self._stream(url, headers, body, on_delta)
                 result.retries = used[False] + used[True]
                 return result
             except _Retryable as error:
@@ -156,9 +280,24 @@ class OpenAICompatible:
                         await pending
                 await asyncio.sleep(delay)
 
-    async def _stream(self, url, headers, body, on_delta) -> ChatResult:
+    async def _stream(self, url, headers, body, on_delta, on_tool_call=None) -> ChatResult:
         result = ChatResult()
         calls: dict[int, dict] = {}
+        dispatched: set[int] = set()
+
+        async def flush_ready(before_index: int | None = None):
+            if not on_tool_call:
+                return
+            for idx, slot in sorted(calls.items()):
+                if idx in dispatched or (before_index is not None and idx >= before_index):
+                    continue
+                if slot["id"] and slot["name"]:
+                    dispatched.add(idx)
+                    maybe = on_tool_call(ToolCall(id=slot["id"], name=slot["name"],
+                                                  arguments=slot["arguments"] or "{}"), idx)
+                    if asyncio.iscoroutine(maybe):
+                        await maybe
+
         try:
             async with self._client().stream("POST", url, headers=headers, json=body) as response:
                 if response.status_code in {408, 429} or response.status_code >= 500:
@@ -197,6 +336,8 @@ class OpenAICompatible:
                         if choice.get("index", 0) != 0:
                             continue
                         delta = choice.get("delta") or {}
+                        if isinstance(delta.get("reasoning_content"), str):
+                            result.reasoning += delta["reasoning_content"]
                         if delta.get("content"):
                             result.content += delta["content"]
                             if on_delta:
@@ -212,6 +353,8 @@ class OpenAICompatible:
                                 index = 0 if last is None else last + 1 if fresh else last
                             if not isinstance(index, int) or index < 0:
                                 raise LLMError("LLM 工具调用索引无效。", code="invalid_stream")
+                            if index > 0:
+                                await flush_ready(before_index=index)
                             slot = calls.setdefault(index, {"id": "", "name": "", "arguments": ""})
                             slot["id"] = call.get("id") or slot["id"]
                             function = call.get("function") or {}
@@ -221,6 +364,8 @@ class OpenAICompatible:
                             slot["arguments"] += function.get("arguments") or ""
                         if choice.get("finish_reason"):
                             result.finish_reason = _FINISH_ALIASES.get(choice["finish_reason"], choice["finish_reason"])
+                            if result.finish_reason == "tool_calls":
+                                await flush_ready()
         except httpx.TransportError as error:
             if not result.content and not calls:
                 raise _Retryable(f"无法连接 LLM 服务：{type(error).__name__}") from None
@@ -243,6 +388,9 @@ class OpenAICompatible:
             raise LLMError("LLM 工具调用缺少名称、标识或标识重复，未执行本批工具。", code="invalid_stream")
         if result.finish_reason == "tool_calls" and not calls:
             raise LLMError("LLM 声明工具调用但没有返回工具。", code="invalid_stream")
+        if result.finish_reason == "stop" and not result.content.strip() and not calls:
+            # 正常结束却没有正文和工具调用（思考模型偶发只输出推理）：尚未推送正文，按请求预算重新采样。
+            raise _Retryable("LLM 返回了空响应", code="empty_response")
         result.tool_calls = [ToolCall(id=c["id"], name=c["name"], arguments=c["arguments"] or "{}")
                              for i, c in sorted(calls.items())]
         return result

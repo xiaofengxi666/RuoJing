@@ -24,6 +24,14 @@
 
 记忆保存在项目的 `memory.json`，按来源去重，重启后可检索。新任务真正开始执行时选取相关记忆，因此排队任务可引用前一轮刚沉淀的内容；已开始的运行保留其上下文快照。最近的决定和修正作为常驻约束，失败与否定方案按查询相关度选取，最多 8 条、6000 字。资料明确低于当前用户需求，历史问题不代表仍未修复，恢复版本后也必须重新核对当前文件。
 
+记忆按工程版本锚定。版本按 `parent_id` 相连，恢复记录沿 `restored_from` 回到目标版本，由此得到当前工程内容的继承链。各类记忆受版本恢复的影响不同：
+
+- 「设计决定」依附于工程内容。来源版本不在继承链上时标为待核对（`stale: true`）：不再作为常驻约束，只在与需求相关时排在有效记忆之后，提示词中注明不得据此还原被撤回的内容。用户点「确认仍然有效」或改写内容时，把当前版本记入 `confirmed_versions`；之后再恢复到更早的版本会重新待核对。
+- 「历史问题」是经验而非现状，撤回版本不会让它过时；相反，恢复到修复之前的版本，问题可能重新出现。因此它保持原有优先级，不标待核对。记录它的版本（`version_id`）或标记已解决时的版本（`resolved_version`）不在继承链上时标为可能复发（`may_recur: true`），提示词提醒专家修复可能随之撤回、动手前先检查。已解决的问题若被标记为可能复发，会重新参与检索；在当前版本上再次标记已解决即可解除。
+- 否定方案与用户修正是判断和意图，不随源码回退。手动记录没有来源版本，只有手动记录的历史问题被标记为已解决后，才按 `resolved_version` 判断。锚定版本未保存的记忆无从判断，不标记。
+
+这两种标记都即时计算，不改写 `memory.json`，恢复回撤回前的版本后自动解除。Dream 不合并待核对的记忆。
+
 「版本历史 → 项目记忆」可查看来源并启用/停用单条内容；全局关闭记忆会同时停止新轮次的项目记忆采集与注入。旧条目不会因关闭开关而删除。已结束的旧运行暂不自动回填。
 
 知识库仍使用离线、本地检索，无向量服务依赖。长文按段落窗口与 BM25 相关度提取片段，中文使用重叠双字词；每篇最多 6000 字，并保留原文字符区间，因此文末的重要条款也能进入上下文。
@@ -37,8 +45,8 @@
 | `GET /api/projects/{pid}/versions` | 版本列表及 `current_revision` |
 | `GET /api/projects/{pid}/versions/{vid}` | 相对父版本的 `changes` 和 `evidence` |
 | `POST /api/projects/{pid}/versions/{vid}/restore` | 请求体 `{ "expected_revision": "当前工程 SHA-256" }`；返回恢复记录和 `backup_id` |
-| `GET /api/projects/{pid}/memories` | 全局开关及记忆条目 |
-| `PATCH /api/projects/{pid}/memories/{mid}` | 请求体 `{ "enabled": false }`，停用过时条目 |
+| `GET /api/projects/{pid}/memories` | 全局开关及记忆条目，每条附 `stale`（设计决定因版本恢复待核对）与 `may_recur`（历史问题因版本恢复可能复发） |
+| `PATCH /api/projects/{pid}/memories/{mid}` | 请求体 `{ "enabled": false }` 停用过时条目；`{ "confirm": true }` 确认设计决定在当前工程版本上仍然有效（其他类别返回 400）；`{ "state": "resolved" }` 在当前版本上标记问题已解决并记录 `resolved_version` |
 | `POST /api/context/preview` | 新增 `project_memories`，预览相关历史资料 |
 
 恢复冲突、忙碌或不支持的目录返回 409；不存在的项目/版本/记忆返回 404。事件新增 `project.version`、`project.restored`、`project.memory`。

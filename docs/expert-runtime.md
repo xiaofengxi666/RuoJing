@@ -54,7 +54,16 @@ Agent 返回结构化 `status`、`termination_reason`、`steps`、`artifacts`、
 - 只能加载本次冻结目录中适用于自己的条目；未启用、引擎或专家不适用、运行开始后新增的 Skill 都不可加载。请求加载常驻 Skill 时返回"已生效，无需加载"，不产生加载记录。运行中修改或停用 Skill 不影响本次已冻结的内容。
 - 每个专家会话的 Skill 正文合计不超过 24000 字，常驻 Skill 与按需加载的共用此额度；超出时工具返回剩余额度，同一会话重复加载不重复计入。
 - 每次加载写入运行级 `run.skill_loads`（`skill_id`、`name`、`version`、`role`、`task_id`、`session_id`、`ts`），并发布 `skill.loaded` 事件。加载记录与团队笔记一样随检查点保存，重启后已完成的加载从日志回放，不会重复记录。
-- 显式选择或专家团绑定 Skill 时沿用整段注入，不提供目录与 `use_skill`。
+- 显式选择或专家团绑定 Skill 时沿用整段注入，不提供目录；只有选中的技能包 Skill 附带资料时，才提供 `use_skill`，用于读取这些资料。
+
+### 内置技能包
+
+`core/ruojing/skillpacks/` 存放随安装包分发的第三方技能包，目前是 awesome-gamedev-agent-skills（Apache-2.0）的 52 个技能，id 以 `gamedev-` 开头。上游的 `SKILL.md`、`references/`、`assets/` 原样保存，并附带上游 LICENSE 与 NOTICE。`pack.json` 记录每个技能的中文名称、简介、适用专家与引擎、若境补充说明，以及排除的技能和原因。
+
+- 加载时去掉上游的英文 frontmatter，在正文前附加若境使用约定：引擎规范、角色职责与用户需求优先；不运行命令行、不安装依赖、不联网；正文提到的其他技能对应 `gamedev-` 加原名；还会附加对应引擎的补充说明。正文中的编辑器操作要改为在工程文件中实现，例如 Unreal 只写 C++，Unity 用代码搭建场景并使用旧输入系统，网页项目只使用本地化的 three.js 及其三个扩展。
+- 技能包 Skill 标记为 `builtin`，并带有 `pack`、`category`、`upstream` 和 `references` 字段。它们默认不启用，启用状态保存在 `library.json` 的 `enabled_pack_skills` 中；启用后固定按需加载，不能删除。正文超过自定义 Skill 的 8000 字上限时，界面不提供「复制为自定义」，可导出精简后再导入。
+- `use_skill` 传入 `reference`（`references/…` 或 `assets/…`）时读取该 Skill 附带的资料。只能读取冻结在本次快照 `references` 中的路径，并且会校验文件仍在技能包目录内；每页最多 8000 字，用 `offset` 翻页。每个专家会话的资料读取合计不超过 24000 字，与 Skill 正文额度分开计算，同一页重复读取不重复计入。读取记录写入 `run.skill_reference_reads`，随检查点保存，重启后合并恢复。资料正文随应用版本更新，不冻结进运行。
+- `scripts/` 中的脚本不随包分发。更新上游时运行 `python scripts/import_skillpack.py <上游仓库目录>`。脚本会按 `pack.json` 重新复制文件，并列出上游新增但尚未登记收录或排除的技能。
 
 单专家模式不强制插入团队 QA；选择 QA 专家时，其通过结论仍需实际检查。已有预览文件不代表本轮验收通过，界面会分别显示未完成和失败。
 
@@ -71,11 +80,13 @@ Agent 返回结构化 `status`、`termination_reason`、`steps`、`artifacts`、
 
 ## 并发与文件保护
 
+可选资产任务可声明能力依赖和替代方案。仅在能力未配置时，运行时记录 `skipped / capability_unavailable` 并放行下游；必要任务失败、真实执行失败或缺少必需产出仍会阻断。跳过记录保留在任务和摘要中，不降低固定验收要求。Web 的「快速直出」省去文档交接，保留实际操作与 QA，详见 [快速直出与可选能力](direct-web-workflow.md)。
+
 - 同一项目的运行按队列执行，避免两轮制作互相干扰；不同项目以及同轮内无依赖的任务保留并发。
 - 同轮任务最多占用 `concurrency.tasks` 个槽位（默认 2），任一专家结束立即补位。多个任务同时就绪时，直接或间接下游任务多的先执行；数量相同时，能调用外部生成服务或 Blender 的角色先开工（建模师先于原画师，其余角色最后），与较短的任务重叠执行以缩短整轮用时，再相同按计划顺序。同角色任务照常并发；模型与资产 API 的压力由全局并发通道约束，文件冲突由规划阶段的产出归属校验和下述版本检查负责。
 - 工具默认按模型给出的顺序执行。只有明确标记 `parallel_safe=True` 的独立读取工具允许并行；写入后才校验，检查后才提交报告。
 - 并行工具的完成事件可以乱序到达；模型历史通过 `asyncio.gather` 按原始调用顺序追加结果。串行工具和停止工具是执行屏障，取消会等待已经启动的工具清理结束。
-- 修改或删除现有文件必须先 `read_file`。工具记录规范化路径和完整内容的 SHA-256，写入时比较版本；版本不同会拒绝修改，要求重新读取并合并。
+- 修改或删除现有文件必须先 `read_file`（`search_files` 只定位、不算读取）。工具记录规范化路径和完整内容的 SHA-256，写入时比较版本；版本不同会拒绝修改，要求重新读取并合并。
 - 创建文件采用“目标不存在”条件，两个专家争抢同一路径时只有一个成功。资产导入支持相同内容的重复导入，替换不同内容也需先读取目标。
 - 写入使用同目录临时文件和原子替换，避免读到只写了一半的文件。已有 REST 编辑器写入接口保持兼容；它的修改会使专家持有的旧版本失效。
 
@@ -89,6 +100,11 @@ Agent 返回结构化 `status`、`termination_reason`、`steps`、`artifacts`、
 | --- | --- | --- |
 | Codex | `codex-rs/core/src/tools/parallel.rs` | 工具显式声明是否可并行，修改和控制操作按序执行 |
 | Codex | `codex-rs/apply-patch/src/file_update.rs` | 修改前验证原内容；若境使用文件内容摘要防止陈旧写入 |
+| Codex | `codex-rs/apply-patch/src/seek_sequence.rs` | `edit_file` 精确匹配失败时，依次忽略行尾空白、缩进、常见 Unicode 标点差异按整行定位；须唯一匹配，缩进不同时把替换内容平移到文件实际缩进 |
+| Codex | `codex-rs/apply-patch/src/file_update.rs`（`derive_new_contents_from_chunks`） | `edit_file` 的 `edits` 列表对同一文件按顺序应用多处修改，任一处失败整个文件不改，减少步数与半成品写入 |
+| opencode（MIT，移植） | `packages/core/src/tool/plugin/edit.ts`（`lineEnding`、`alignLines`、`withRegionEndings`） | `edit_file` / `patch_files` 按 LCS 对齐替换前后的行，未改动的行保留原来的 CRLF/LF 行尾；许可文本见 NOTICE |
+| opencode（只参考设计） | `packages/ai/src/cache-policy.ts` | 显式提示词缓存只对白名单模型加断点、工具定义不加标记；若境默认关闭，见 api.md `llm.explicit_cache` |
+| Codex（shell 中的 `rg`） | `codex-rs/core/src/tools/handlers/unified_exec.rs` | 专家没有 shell，改为只读的 `search_files`：文本/正则、glob 过滤、`路径:行号` 结果、匹配数上限；搜索结果不算读取，修改前仍须 `read_file` |
 | jiuwenswarm | `jiuwenswarm/runtime/iteration_limit.py` | 达到迭代上限作为独立终止原因，不当作成功 |
 | jiuwenswarm | `jiuwenswarm/common/cron_team_completion.py` | 区分任务执行结束与整个团队满足结束条件 |
 | jiuwenswarm | `jiuwenswarm/extensions/video_duplex/backend/tasks/service.py` | 仅成功完成的依赖可以放行下游 |
@@ -97,16 +113,31 @@ Agent 返回结构化 `status`、`termination_reason`、`steps`、`artifacts`、
 
 ## 长上下文、工具输出与恢复
 
-参考 DeepSeek Harness 的 `packages/compaction/compaction-basic/src/summarizer.ts`、`packages/compaction/compaction-tool-result-pruner/src/index.ts`、`packages/spill/spill-policy`、`packages/llm/llm-retry`，以及 Codex 的 `codex-rs/core/src/compact.rs`、`codex-rs/core/src/tools/parallel.rs`、`codex-rs/core/src/session/turn.rs` 和 `codex-rs/http-client/src/retry_after.rs`，若境采用以下机制。实现沿用 Python 运行时，未引入参考项目的依赖或复制其整个执行循环。
+参考 DeepSeek Harness 的 `packages/compaction/compaction-basic/src/summarizer.ts`、`packages/compaction/compaction-tool-result-pruner/src/index.ts`、`packages/spill/spill-policy`、`packages/llm/llm-retry`、`packages/guard/repeat-tool-reminder`、`packages/llm/token-meter`、`packages/llm/llm-deepseek/src/translate.ts`，以及 Codex 的 `codex-rs/core/src/compact.rs`、`codex-rs/core/src/tools/parallel.rs`、`codex-rs/core/src/session/turn.rs` 和 `codex-rs/http-client/src/retry_after.rs`，若境采用以下机制。实现沿用 Python 运行时，未引入参考项目的依赖或复制其整个执行循环。
 
 - **完整输出可回读**：超过 12000 字符的工具结果先保存原文，再向模型提供首尾节选与 `read_tool_output` 引用。分页回读只限当前任务；归档失败不会把已成功写入的工具误判为失败并诱发重放。
 - **三层历史削减**：预算同时计算消息、工具参数、工具定义和 JSON 转义。先把较早的大工具结果归档并保留首尾，再将较早结果缩成回读引用，仍超限时才归档完整交互并生成摘要。前两层保留最近两组交互；摘要层按最旧优先、整组移除调用与全部结果，必要时也可压缩近期交互。原始角色提示和任务保持不变；正常整理尽量缩到预算的 80%，给后续交互留空间。没有完整配对的工具历史会被拒绝压缩。
 - **七段交接摘要**：当前模型总结任务目标、约束与用户修正、关键决定、已执行工作与证据、错误与修复、未完成工作与下一步、文件与回读线索。每轮合并上次摘要与新增历史；原文先归档，连续压缩通过前一次记录引用回溯。辅助请求沿用原始前两条消息，但没有工具定义；数据字段按预算节选，输入最多 48000 字符且不超过本轮缩减目标，输出最多 2048 Token 且不超过用户配置，含排队在内限时 60 秒。使用同一全局 LLM 并发通道，用量计入任务；摘要不输出任务正文、不执行工具、不改变验收结论。无法生成有效七段摘要、服务错误、截断或超时会降级到保留前次状态的确定性记录；用户取消仍向上传播。这里只复用稳定消息前缀，不保证提供方 KV 缓存命中。
 - **上下文超限恢复**：每次采样前检查字符预算；提供方明确报告超限时，默认最多额外压缩并重试 3 次，可设为 0–5。每次强制缩减尽量降到上次请求的 65%；只重发推理请求，不重放工具、不额外消耗 Agent 步数。请求不再缩小、固定提示过大或达到上限时返回 `incomplete/context_limit`。普通模型错误不会触发强制历史削减。该机制不提供跨模型精确 Token 估算。
+- **模型能力表与估算校准**：设置 → 大语言模型 → 模型能力表按 `pattern` 包含匹配覆盖 `context_window / max_output`，先匹配先生效；未配置的模型沿用内置常见窗口，图片/工具/思考控制三态能力在请求前校验，详见下文。每次模型返回 `prompt_tokens` 后，用实际值/本地估算的 EMA（0.5–2.0）校准字符→Token 估算，供压缩阈值使用；估算不含 Tokenizer，仍是近似值。
 - **流式完整性**：支持分段工具参数和多行 SSE，要求明确的 `finish_reason`。静默断流、无效 JSON、重复或缺失工具标识、服务流错误均不能执行该批工具。已收到正文或工具调用后发生中断、缺少结束标记或服务流错误时，按 `llm.max_stream_retries`（默认 2）整段重新生成，并通知界面丢弃未完成的文本；无效 JSON 等协议错误不重试。GLM 的 `sensitive` 视为 `content_filter`，`network_error` 视为流中断。分片中重复的函数名不会被拼接，缺少 `index` 的并行调用按新的调用 id 分开。
 - **可纠正的结束**：模型以 `length` 结束时，截断的工具调用不执行也不写入历史，专家收到“拆成多次较小写入”的提示后继续，最多 2 次；以 `content_filter` 结束时不回传被拦截原文，提示换用中性表述后继续 1 次；需要提交工具（如 `report_qa`、`submit_plan`）却只回复文字时提示 1 次。每次提示消耗一步，最后一步不再提示。用完后仍分别以 `incomplete/model_length`、`failed/model_content_filter`、`incomplete/missing_stop_tool` 结束，`model_length` 的结果明确提示“本批工具未执行”。制作人的补救计划会收到这个具体原因；不会把截断参数当作可执行调用。策划先交付简洁骨架，再分章节补充。
-- **有界重试**：对未产生正文/工具调用的传输故障、空流和 HTTP 408/429/5xx 重试；429 正文表明余额或额度耗尽时直接以 `quota_exceeded` 结束。支持 `Retry-After`（秒数含小数、HTTP 日期）、`retry-after-ms` 和正文中的 “try again in 1.5s”，否则采用指数退避和小幅随机延迟。同一事件循环内复用 HTTP 连接池；OpenAI o 系列与 gpt-5 改用 `max_completion_tokens` 且不发送 temperature。上下文超限识别覆盖 OpenAI、DashScope、Moonshot 等常见报错。服务器要求等待超过 60 秒时结束本次请求并提示稍后继续，避免提前重试。取消会中断等待。重试不会额外消耗 Agent 步数，但可能产生模型费用。
+- **思考模式**：流中的 `reasoning_content` 单独收集，不作为正文推送。带工具调用的回复把推理内容随 assistant 消息回传（DeepSeek 等思考模式在工具调用轮次要求回传，缺失会被拒绝）；之后出现用户消息（运行中补充、纠错或重复提醒）即视为新一轮，此前的推理不再发送，以免占用上下文。只有服务商返回过推理内容时才会回传该字段。
+- **思考强度**：`llm.reasoning_effort` 为 `auto / off / low / high / max`，默认 `auto`。目前仅对官方 `api.deepseek.com` 的 `deepseek-flash` 发送已核实的 Chat Completions 参数：`thinking.type` 与 `reasoning_effort`，不发送 Messages API 的 `output_config`。自动模式下，普通制作使用低强度，制作人、复杂制作、QA 与体验官使用高强度，摘要关闭思考；发生输出截断后按高→低→关闭降低，最多两次纠正。手动设置保持原强度。其他端点和未核实模型不注入参数。协议依据：[DeepSeek Thinking Mode](https://api-docs.deepseek.com/guides/thinking_mode/)（2026-10-20 核对）。模型调用记录新增 `finish_reason`、`reasoning_chars` 和实际发送的 `reasoning_effort`，不展示思考正文。
+- **有界自动续跑**：初始预算不少于 8 步时，剩余 4 步提醒收尾；阶段结束前最近 3 步内有新的成功写入/产出、最近一批无失败且没有连续重复调用时，最多续跑 `agent.max_continuations` 次（默认 1，范围 0–3，0 关闭）。每次增加初始步数，总步数受质量档位上限约束（高 100、中 20、低 12）。新参数默认 24 步可延至 48 步，不能保证完成。相同参数的重复产出和只读操作不续期，QA 等仍须提交报告，失败依赖仍阻断。续跑计数、进展指纹和已用时间随检查点保存，重启不重置。
+- **任务用量与时长**：`agent.max_task_output_tokens` 默认 262144（1024–2000000），`agent.max_task_seconds` 默认 1800（60–14400）。预算按单个专家会话累计，包含摘要和工具报告的模型输出；主模型请求的输出上限缩至剩余额度，缺失输出用量时按该次请求上限预留。时长包含本次执行中的排队/工具等待，恢复时不计服务停机时间；模型请求可超时取消；工具另有注册表级超时（见下条），执行中的工具在超时或完成本批后的安全边界停止。
+- **运行级 Token 预算**：`agent.max_run_tokens` 按 prompt + completion 累计，默认 0 表示关闭。启用后，规划、专家、上下文摘要、交付总结及工具视觉请求共用一个额度；请求前原子预留估算输入和输出上限，必要时缩小输出上限（至少保留 min(256, 原上限)）。余额不足时等待已发出的请求结算；仍不足则停止启动后续任务，让已启动的工具和专家收尾，以 `interrupted` / `pause_reason=run_token_budget` 暂停。已完成任务保持完成，其他任务保留检查点，不因预算不足标为跳过或进入修复轮次。界面可提高**总预算**并继续，或结束运行；API/CLI/MCP 使用 `max_run_tokens`，新值必须高于旧上限且满足待发请求的最低估算额度。服务重启、全局设置变更不会自动放行预算暂停。历史已终止的 `incomplete` 运行不会因升级自动重启。
+- **预算恢复与精度**：有限预算运行在 `runtime/rollouts/{run_id}/budget.json` 持久保存请求预留、实际用量和响应；响应在 Agent 检查点之前落盘，恢复时复用匹配请求的响应，不重复计费。进程中断时结果未知的请求、缺失用量的响应按预留值保守计入，并在界面标注。调用准入依赖输入 Token 估算，不保证服务商实际账单绝不超限；低估输入、服务商未报告的内部传输重试及外部图片/3D 资产费用无法精确限制。启用有限预算时关闭流式工具预热，避免未提交模型决策提前占用额度。单任务输出/时长限制仍独立生效，耗尽时以 `incomplete/task_token_budget` 或 `incomplete/task_time_budget` 结束。
+- **向用户提问**：`ask_user` 在缺少关键决定时暂停运行，问题与选项写入 `pending_calls`；运行详情可点选选项或自由回答。提交 `decision="answer" + value` 后从检查点继续，答案作为工具结果返回；`skip` 表示不回答，按现有信息继续。`answer` 只允许用于 `ask_user` 且不能为空；`retry|skip` 不接受 `value`。
+- **图片查看与对照**：`view_image` 接受资产库图片 `asset_id`，或游戏工程内图片 / `runtime/playtests/` 截图路径，交给 `llm.vision_model` 按 `question` 检查，主模型只收到文字结论，不保留图片历史。可再传 `reference_asset_id` 或 `reference_path` 附一张参考图；请求顺序是参考图在前、当前图片在后，提示词要求逐项说明轮廓、比例、颜色、材质、布局和明显瑕疵的一致与差异。支持 PNG/JPEG/WebP/GIF，单图上限 8 MB，两图合计上限 12 MB，视觉请求含排队限时 90 秒；图片中的文字按不可信资料处理。无法判断的细节要求明确说明，不能臆测参考图相似度或玩法质量。
+- **按任务文件变更**：工具写、删或导入文件时，除发 `file.changed` 外还在任务状态里维护 `changes`（path / deleted / size / edits，最多 200 个路径）；任务结束时写入 `task.changes`，随 `task.status` 事件推给前端。该清单表示任务实际触及的文件，不代表后续回滚或补救任务后的最终工程状态；独立的行级差异记录见下文「按任务审阅行级差异」。同一批里先完成写入、后被暂停时，恢复会先还原最新已完成调用的运行时状态，再继续回答或执行，避免丢失文件修订与变更记录。
+- **工具级超时**：`ToolRegistry.call` 用 `asyncio.timeout` 包住每个 handler，实际等待上限取工具超时与任务剩余时长的较小值；普通调用、资源通道等待、流式预热都受约束，时长耗尽后不启动下一工具。工具注册时可声明有限正数 `timeout`，默认 600 秒；图片生成 360、3D 生成/绑骨 1900、引擎校验/运行 700、导出 1200、Blender 导出/渲染 900、Blender 实时执行 660。超时统一记录 `tool.completed`，包含 `timed_out`、`error_code=TOOL_TIMEOUT|TASK_TIME_BUDGET` 和 `uncertain`；内部超时不会被误报成外层超时。`replay_safe=False` 的已启动调用超时后标记结果未知，立即进入可恢复的 `interrupted`，核对后通过 `journal.resolve(retry|skip)` 继续，不自动重放或进入修复轮；旧 `tool.uncertain` 日志仍可恢复。没有运行日志的独立 Agent 以 `incomplete/uncertain_tool` 停止。外部取消仍传播 `CancelledError`，保留原始未确认调用。超时是协作式的：同步阻塞可卡住事件循环，后台线程或远端 Blender 代码可能继续执行，不能把“结束等待”视为副作用已终止。
+- **MCP 子进程边界**：stdio 服务只继承不含 `KEY / SECRET / TOKEN / PASSWORD / PASSWD / CREDENTIAL / PRIVATE` 的环境变量（另排除 SSH/GPG/Kerberos 代理变量），显式配置的 `env` 优先；协议错误只回传 JSON-RPC 错误码，不回显服务端 message；超时、HTTP 状态和传输错误分别提示。
+- **MCP 信任边界**：服务默认未被信任。工具清单的 `annotations` 是服务自述，包含 `readOnlyHint=true` 也不能自行授予执行权限。未信任且未被画布明确授权的 `tools/call` 写入 `tool.approval_required` 并暂停；运行详情区分“尚未执行、等待授权”和“执行结果未知”。`retry` 表示允许本次调用，`skip` 表示拒绝且不执行；单次许可绑定工具、完整参数及连接配置的哈希，重启后可用，连接变化须重新确认，后续调用不继承。用户可开启“信任此服务”免除逐次确认。MCP 内部和传输超时保留超时类型，进入相同的结果未知处理，不提示盲目重试。已启用 stdio 服务的发现仍会启动本地服务，调用确认不等于 OS 沙箱。
+- **浏览器失败证据**：网页冒烟每次使用独立临时配置目录，避免与现有浏览器实例冲突；试玩启动失败记录浏览器路径、退出码及最多 3000 字节日志尾部。`engine_validate/run/export` 的失败先保存检查证据，再返回真正的工具失败，使重复失败保护可生效。浏览器安全沙箱保持开启，静态检查不能替代实际试玩。
+- **有界重试**：对未产生正文/工具调用的传输故障、空流、正常结束却没有正文和工具调用的空响应，以及 HTTP 408/429/5xx 重试；空响应用完重试次数后仍以 `incomplete/empty_response` 结束并可升级模型。429 正文表明余额或额度耗尽时直接以 `quota_exceeded` 结束。支持 `Retry-After`（秒数含小数、HTTP 日期）、`retry-after-ms` 和正文中的 “try again in 1.5s”，否则采用指数退避和小幅随机延迟。同一事件循环内复用 HTTP 连接池；OpenAI o 系列与 gpt-5 改用 `max_completion_tokens` 且不发送 temperature。上下文超限识别覆盖 OpenAI、DashScope、Moonshot 等常见报错。服务器要求等待超过 60 秒时结束本次请求并提示稍后继续，避免提前重试。取消会中断等待。重试不会额外消耗 Agent 步数，但可能产生模型费用。
 - **防止重复失败**：整批调用相同且全部失败连续出现 3 次后插入纠错提示，再次原样失败则以 `repeated_tool_errors` 结束为未完成。正常成功读取、修正参数和成功修改不触发此保护。
+- **重复调用提醒**：同一工具以完全相同的参数（忽略键顺序）按模型顺序连续调用第 3、5、8 次时，在本步全部工具结果之后追加一条提醒，第 3 次为简短提醒，之后列出工具与参数节选。提醒只是建议，不阻止调用、不结束任务；换成其他调用即重新计数，运行中补充要求会清零计数，计数随检查点保存。同一步已触发上面的失败纠错时不再重复提醒。
 - **可观察性**：动态面板显示重试、压缩、纠错和恢复过程，任务详情显示步数及恢复次数。输出原文保存在项目 `runtime/` 下，与项目同生命周期；执行检查点与工具结果另存逐会话日志，支持服务重启续跑。
 
 设置 → Agent 运行中可以调整字符预算、每任务并行读取数、模型故障重试次数、上下文超限恢复次数，以及是否自动生成进展摘要。Agent 配置在运行启动时快照；模型连接与传输重试配置在每个请求开始时读取。现有配置与备份缺少新增字段时沿用默认值。工具并行上限只限制当前任务，模型、引擎和资产 API 仍受全局并发通道约束。
@@ -115,13 +146,15 @@ Agent 返回结构化 `status`、`termination_reason`、`steps`、`artifacts`、
 
 `core/tests/test_agent.py`、`test_scheduler.py`、`test_team.py`、`test_qa_checks.py`、`test_file_safety.py` 覆盖终止原因、依赖阻断、最终 QA 补齐、修复失败、重新规划与重试回退、团队笔记、版本过期、同项目排队和并发写入冲突。测试中的模型与引擎证据使用可控适配器，避免依赖付费 API。
 
-`test_llm.py`、`test_context.py`、`test_runtime_settings.py` 额外覆盖流式协议、重试与取消、分层历史削减、跨轮摘要继承、无效摘要回退、摘要取消、转义预算、整轮历史配对、完整输出回读与任务隔离、归档失败、预算快照与诊断持久化。`test_agent.py` 验证多次超限恢复不重放写入、恢复上限、摘要用量、不泄漏摘要正文，以及工具逆序完成时的模型历史顺序；前端 `feed.test.ts` 验证并发任务结果匹配及摘要/恢复动态。
+`test_llm.py`、`test_context.py`、`test_runtime_settings.py` 额外覆盖流式协议、推理内容收集、各服务商缓存命中字段、空响应重试、重试与取消、分层历史削减、跨轮摘要继承、无效摘要回退、摘要取消、转义预算、整轮历史配对、完整输出回读与任务隔离、归档失败、预算快照与诊断持久化。`test_agent.py` 验证多次超限恢复不重放写入、恢复上限、摘要用量、不泄漏摘要正文、工具逆序完成时的模型历史顺序、重复调用提醒与清零、推理内容的回传与清除；`test_rollout.py` 验证增量检查点的折叠、断档拒绝与中断后逐字一致的续跑；前端 `feed.test.ts` 验证并发任务结果匹配及摘要/恢复动态。
 
 `test_engine_execution.py` 验证未实现运行能力的适配器不能假通过、网页冒烟需要当前页面执行凭据，并用 Node 执行注入脚本验证错误计数与加载时序。恢复回归与真实模型隔离验收见 [会话恢复验收记录](evidence/agent-recovery-validation.md)，该验收不代替具体游戏的完整玩法测试。
 
 后续 [真实游戏团队验收](evidence/agent-game-workflow-validation.md) 使用真实模型完成《星际配对》，覆盖核心进程强制重启、QA 运行错误、自动修复与回归，并以独立浏览器补充键盘、触屏、胜负、暂停、存储与音频降级检查，附源码包与截图。
 
 ## 按角色模型路由
+
+自动安排可在角色模型之上，按初始规划、局部制作和复杂制作选择模型；局部路径仍保留验收并支持有界升级。入口、兼容性、记忆状态与评测说明见 [自动安排](automatic-routing.md)。
 
 设置 → 大语言模型 → 按角色选择模型，分别配置制作人、工程师、QA、摘要。模型名称为空时使用主模型，其他角色也沿用主模型；共用现有连接、鉴权与生成参数。工程师覆盖各引擎工程师，QA 包含体验官的文本推理；视觉请求继续使用视觉模型。摘要路由覆盖历史压缩、步数耗尽后的总结和团队交付总结。
 
@@ -142,11 +175,29 @@ Agent 返回结构化 `status`、`termination_reason`、`steps`、`artifacts`、
 参考 Codex 的 `codex-rs/rollout/src/recorder.rs`、`writer_lock.rs`，以及 DeepSeek Harness 的 `packages/session/session-persistence-jsonl`。若境沿用 Python，并使用自己的版本化日志格式，不读取参考项目的会话文件。
 
 - 每个新运行保存 `runtime_version=1`、执行阶段、修复/重新规划轮次及会话用量账本。规划、每个任务、每轮重新规划和交付总结分别使用独立会话标识。恢复不重建已完成任务，也不重置步数或修复预算。
-- 会话日志位于 `projects/<pid>/runtime/rollouts/<rid>/<会话标识 SHA-256>.jsonl`。检查点记录消息、压缩摘要、原文引用、执行游标和工具权限；工具执行前保存 `tool.started`，执行后保存 `tool.completed` 和运行时事实。记录附带序号及校验和，每次追加 flush/fsync。
+- 会话日志位于 `projects/<pid>/runtime/rollouts/<rid>/<会话标识 SHA-256>.jsonl`。检查点记录消息、压缩摘要、原文引用、执行游标和工具权限；消息只写入与上一个检查点不同的后缀（`base` 之前不变，`tail` 替换其后全部），恢复时依次折叠，日志随对话线性增长而不是每次重写整段历史，旧格式的整段 `messages` 检查点仍可恢复；工具执行前保存 `tool.started`，执行后保存 `tool.completed` 和运行时事实。记录附带序号及校验和，每次追加 flush/fsync。
 - 恢复已记录结果的工具时只读取保存结果，不再执行工具。并行工具按实际完成顺序恢复运行时状态，再按模型调用顺序重建消息。文件版本、原文引用、团队笔记、计划和真实 QA 证据恢复后仍接受原有权限与版本检查。
 - 没有完成记录的只读调用可重试；修改文件、资产生成、引擎运行和外部 MCP 等操作结果不确定时，整个运行进入 `interrupted`。制作记录会列出工具及参数：选择“不重试，继续检查”，模型会收到未确认的失败结果；只有核实未执行后才选“确认未执行，重试”。不会把跳过的调用伪造成成功或 QA 证据。
-- 正常关闭服务将运行挂起；服务启动后自动恢复可以安全继续的新格式运行。用户取消为终态，不自动续跑。旧格式记录没有检查点，仍标为 `incomplete/service_restarted` 并保留产出。
+- 正常关闭服务将运行挂起；服务启动后自动恢复可以安全继续且未因运行预算暂停的新格式运行。用户取消为终态，不自动续跑。旧格式记录没有检查点，仍标为 `incomplete/service_restarted` 并保留产出。
 - 仅未换行的最后一条记录允许视为撕裂写入；修复前保存尾部原始字节。中间损坏、校验和不匹配、缺少检查点或未知版本会停止恢复，界面显示原因。操作系统持有运行锁，进程退出后释放，第二个核心不能改写正在执行的运行。
+- 日志逐行读取和校验，按已确认事件维护最近记录及工具状态索引；不再同时保留整份原始字节及分行副本。增量检查点在独立消息列表中折叠，保留旧整段 `messages` 格式，日志版本仍为 1。审计和恢复仍需保留解析后的事件，内存会随历史增长。
+- 写入、flush/fsync、残缺尾行备份或修复失败后，该日志实例拒绝后续追加；文件长度与加载时的已知长度不符时也停止，避免旧实例追加重复序号或修复时覆盖更新的记录。恢复重新打开并校验日志，再核对未确认调用。尾行原始字节持久备份后只截断尾行，完整记录前缀保持原样；长度检查不替代运行锁，也不是对外部编辑的完整性保护。
 - 已确认的模型用量按会话累计，恢复缓存结果不会重复计数。模型已计费但响应/检查点尚未保存时，仍可能需要重新推理，该部分费用无法从本地日志准确还原。外部有副作用操作不具备通用的“恰好一次”事务保证，未确认结果必须核对。
 
-日志包含任务提示、工具参数和结果，应随本地项目数据妥善保管；不保存模型连接配置或 API Key。历史日志暂不轮转，不计入游戏源码导出或缓存清理。重连时先导入历史事件并推进事件序号，避免客户端把恢复事件当成重复消息。
+日志包含任务提示、工具参数、结果和非密钥的价格快照（服务地址、模型、币种、报价来源），应随本地项目数据妥善保管；不保存 API Key。历史日志暂不轮转，不计入游戏源码导出或缓存清理。重连时先导入历史事件并推进事件序号，避免客户端把恢复事件当成重复消息。
+
+## 模型能力与费用边界
+
+`llm.model_limits` 按不区分大小写的模型名子串匹配，第一条生效。`vision / tools / reasoning` 为支持、不支持、未声明三态。显式 `vision=false` 拒绝图片输入，`tools=false` 拒绝工具定义及工具协议历史；`reasoning=false` 在自动模式下不主动请求思考（已核实适配器发送关闭参数），手动指定强度时报 `model_capability`。支持声明只允许现有协议，不会向未核实服务发送特殊参数。所有请求仍受全局、模型、请求自身输出上限的最小值限制，Agent 另受剩余任务与运行预算限制。
+
+旧能力表的显式 `vision=false` 不再只是备注；不确定支持情况时请改为未声明。能力检查不会自动选择另一个付费模型，也不把未配置等同于支持。上下文字符估算与实际 Token 校准仍沿用原机制。
+
+价格由 `llm.model_prices` 配置，默认空表；地址（忽略末尾 `/`）和模型完整名称精确匹配。每次请求记录价格快照，工具视觉请求另有 `model.call` 日志，在工具完成与下次检查点之间中断仍可恢复。预算账本复用响应时保留原价格和请求身份，同一响应不重复计费。跨币种分别汇总，不换汇，不按费用金额停止运行；已有 Token 预算是独立机制。完整计价公式和未知情况见 [用量与成本](workspace-runtime.md#用量与成本)。
+
+## 按任务审阅行级差异
+
+任务详情的「查看行级差异」按实际修改顺序显示新增、修改、删除及 unified diff。捕获发生在工具执行范围内的 `Storage` 写锁中，保存每次修改当时的前后字节、SHA-256、大小、任务、角色和工具。不是在任务开始/结束时比较整个工程，因此同一文件被其他任务交错修改时不会混淆归属。
+
+记录位于 `runtime/changes/<运行 ID 的 SHA-256>/<任务 ID 的 SHA-256>.jsonl`，只读接口校验运行与任务关系，并要求创作鉴权。批量修改全部成功后记录；完整回滚的内容不进入记录。重复写相同字节不新增差异，恢复已完成工具直接使用原记录。日志保存失败只发警告，不将已完成写入变成可自动重试的失败。
+
+文本 diff 上限：单文件 128000 字节、4000 行、差异 24000 字符；每任务最多 500 条、8 MiB 日志。超限、二进制和非 UTF-8 文件展示元数据与原因，损坏或撕裂日志标记不完整。外部引擎、Blender、MCP 直接写盘及运行外手动编辑不在捕获范围内；历史任务不补录。这不是 worktree、系统沙箱、跨进程事务或可直接应用的回滚补丁。
