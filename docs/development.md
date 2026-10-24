@@ -1,0 +1,200 @@
+# 源码开发与桌面打包
+
+[返回项目首页](../README.md) · [贡献与提交规范](../CONTRIBUTING.md)
+
+以下保留完整的源码配置、开发启动、项目结构、测试和打包说明。独立终端与独立代码块均从仓库根目录开始，再按块内的 `cd` 切换目录。
+
+## 环境准备
+
+### 必需
+- **Python 3.11+**（已测试 3.12.8）
+- **Node.js 24+**（已测试 24.14）
+- **LLM API**：需要支持工具调用的大模型（Qwen、DeepSeek、GLM、Kimi、Doubao 或兼容 OpenAI 的端点）
+
+### 可选引擎
+- **Godot 4.x**：首选引擎，headless 模式完整支持（[下载](https://godotengine.org/download/archive/)）
+- **Blender 4.2+**：参数化 3D 建模、动画合并与精灵图渲染（[下载](https://www.blender.org/download/)）
+- **Cocos Creator 4.x**：需本机安装编辑器
+- **Unity 2022.3+**：批处理模式编译
+- **Unreal Engine 5.x**：C++ 工程构建
+
+## 快速开始
+
+### 1. 安装依赖
+
+```bash
+# 后端
+cd core
+pip install -r requirements.txt
+
+# 前端
+cd ../web
+npm install
+
+# 桌面壳（可选，桌面应用开发与打包时需要）
+cd ../desktop
+npm install
+```
+
+> **注意**：桌面壳基于 Tauri 2，需要 [Rust 工具链](https://rustup.rs/)（stable）。界面使用系统自带的 WebView2（Windows 11 已内置，Windows 10 由安装包自动安装）。国内拉取 crates 较慢时，可在 `~/.cargo/config.toml` 配置 [rsproxy](https://rsproxy.cn/) 镜像。
+
+### 2. 配置 LLM
+
+启动后在「设置 → 大语言模型」填写服务地址、API Key 和模型名称，测试连接后保存。配置默认保存在项目的 `storage/settings.json`，也可用 `RUOJING_HOME` 指定存储目录。手动配置示例：
+
+```json
+{
+  "llm": {
+    "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+    "api_key": "sk-your-key",
+    "model": "qwen-max"
+  }
+}
+```
+
+支持的端点：
+- **通义千问**：`https://dashscope.aliyuncs.com/compatible-mode/v1` + `qwen-max` / `qwen-plus`
+- **DeepSeek**：`https://api.deepseek.com` + `deepseek-chat`
+- **智谱 GLM**：`https://open.bigmodel.cn/api/paas/v4` + `glm-4-plus` / `glm-4-flash`
+- **Kimi**：`https://api.moonshot.cn/v1` + `moonshot-v1-128k`
+- **豆包**：`https://ark.cn-beijing.volces.com/api/v3` + endpoint ID
+- **本地模型（vLLM/Ollama）**：`http://localhost:8000/v1` + 模型名
+
+### 3. 运行开发环境
+
+**方式 A：分别启动前后端**
+
+```bash
+# 终端 1：启动后端（http://127.0.0.1:8765）
+cd core
+python -m uvicorn ruojing.app:app --host 127.0.0.1 --port 8765 --reload --reload-dir ruojing
+
+# 终端 2：启动前端（http://localhost:5173）
+cd web
+npm run dev
+```
+
+浏览器首次打开时，在「连接若境」页面输入后端终端显示的本次配对码。配对成功后可刷新继续使用；后端重启后需重新配对。桌面版自动连接。自定义开发端口和脚本调用的鉴权方式见 [本机创作安全边界](creator-security.md)。
+
+浏览器打开 http://localhost:5173 。开发时使用前端地址；后端的 `http://127.0.0.1:8765/` 仅在已有 `web/dist` 构建时提供界面。
+
+`--reload-dir ruojing` 将自动重启的监听范围限制为后端源码，避免测试临时目录中的 Python 文件触发重启。每次后端重启都会更换配对码，请使用终端中最新的一枚。
+
+**方式 B：桌面应用**
+
+```bash
+cd desktop
+npm run dev    # 自动启动后端（8765）并打开窗口，界面连接 Vite（需先在 web/ 运行 npm run dev）
+npm start      # 同上，但界面使用已构建的 web/dist
+```
+
+> 如果你已经在终端 1 中启动了后端，设置 `RUOJING_CORE_URL=http://127.0.0.1:8765` 让桌面壳直接连接它。core 日志写在 `%APPDATA%\若境\logs\core.log`。
+
+## 项目结构
+
+```
+若境/
+├── CHANGELOG.md            # 按开发快照整理的更新记录
+├── CONTRIBUTING.md         # 开发、验证与提交规范
+├── docs/                   # 功能说明、API 与验证记录
+├── integrations/            # 随项目分发的外部集成
+│   └── dsh-blender-plugin/  # Blender GUI 实时通道（runtime + addon）
+├── core/                   # Python 后端
+│   ├── ruojing/
+│   │   ├── roles/          # 专家角色定义
+│   │   │   ├── producer.md
+│   │   │   ├── designer.md
+│   │   │   ├── artist.md
+│   │   │   ├── modeler.md
+│   │   │   ├── *_engineer.md
+│   │   │   └── qa.md
+│   │   ├── tools/          # 专家工具
+│   │   │   ├── builtin.py  # 内置工具
+│   │   │   └── playtest.py
+│   │   ├── acceptance.py    # 任务验收契约
+│   │   ├── visual.py        # 视觉问题、证据与复验
+│   │   ├── visual_context.py # 专家看图上下文
+│   │   ├── visual_diff.py   # 同条件截图像素变化
+│   │   ├── skilldev.py      # Skill 候选评测与发布
+│   │   ├── skillhub.py      # Agentic Hub 技能包导出
+│   │   ├── history.py       # 工程版本历史
+│   │   ├── playtesting.py  # 体验官执行
+│   │   ├── preview.py       # 独立游戏预览服务
+│   │   ├── security.py      # 配对、票据与来源边界
+│   │   ├── payments/        # Vibe Pay 独立商店
+│   │   ├── app.py          # FastAPI 应用
+│   │   ├── llm.py          # LLM 客户端
+│   │   ├── events.py       # 事件总线
+│   │   ├── storage.py      # 项目存储
+│   │   ├── services.py     # 全局服务
+│   │   ├── runtime/        # Agent 运行时
+│   │   │   ├── agent.py    # 采样循环
+│   │   │   ├── team.py     # 专家团队编排
+│   │   │   ├── tools.py    # 工具系统
+│   │   │   ├── budget.py   # 运行与阶段 Token 预算
+│   │   │   ├── permissions.py # 工具权限与审计
+│   │   │   ├── task_approval.py # 阶段与产出确认
+│   │   │   ├── roles.py    # 角色管理
+│   │   │   └── scheduler.py # 任务调度器
+│   │   ├── engines/        # 引擎适配器
+│   │   │   ├── godot.py
+│   │   │   ├── web.py
+│   │   │   └── guides/     # 工程规范文档
+│   │   ├── modeling/       # 参数化建模
+│   │   │   ├── spec.py
+│   │   │   ├── blender_worker.py
+│   │   │   └── blender.py
+│   │   └── providers/      # 生成式后端
+│   │       ├── image/
+│   │       └── model3d/
+│   └── tests/             # 后端测试与协议快照
+├── web/                    # React 前端
+│   ├── src/
+│   │   ├── api.ts
+│   │   ├── events.ts
+│   │   ├── feed.ts
+│   │   └── components/
+│   └── dist/               # 构建产物（后端会伺服这个目录）
+└── desktop/                # Tauri 2 桌面壳
+    ├── src-tauri/          # Rust：启动 core、窗口、桌面命令、NSIS 配置
+    ├── splash/             # 启动画面
+    └── scripts/            # 内置 Python、暂存 core、冒烟检查
+```
+
+## 测试
+
+```bash
+cd core
+python -m pytest          # 运行全部测试
+python -m pytest -k team  # 只测试团队编排
+python -m pytest -v       # 详细输出
+```
+
+```bash
+cd web
+npm test                 # 前端单元与回归测试（Node.js 24+）
+npm run test:settings     # 设置备份、密钥隔离与导入校验（Node.js 24+）
+npm run build             # TypeScript 检查与生产构建
+```
+
+仓库提供 [离线回归 CI 配置](../.github/workflows/offline-regression.yml)，覆盖 Windows/Linux 后端定向回归及前端测试、构建。模型相关离线用例使用受控响应；通过这些测试不代表真实生成质量、付费交易或所有 Blender/GPU 组合已验证。提交前按改动范围选择检查，要求见 [贡献与提交规范](../CONTRIBUTING.md)。
+
+## 打包桌面应用
+
+```bash
+cd desktop
+npm run dist      # 准备内置 Python → 构建前端 → 暂存并预编译 core → tauri build（NSIS）→ 冒烟检查
+npm test          # 桌面壳来源策略、后端识别与端口占用保护测试（cargo test）
+# stage:core 后可单独运行真实后端进程测试（不需要 Blender GUI）：
+cargo test --manifest-path src-tauri/Cargo.toml bundled_blender_lifecycle -- --ignored
+```
+
+安装包自带 Python 与 Node.js 运行时，**用户电脑无需另装 Python 或 Node.js**：
+
+- `npm run prepare:python` 下载官方 Windows embeddable Python 3.12.8（SHA-256 锁定在 `scripts/prepare-python.mjs`），按 `python-constraints.txt` 锁定的版本安装 `core/requirements.txt` 的依赖，产物在 `desktop/python-runtime/`（约 58 MB），打包为安装目录下的 `python/`。构建机需要任意带 pip 的 Python，或用 `RUOJING_BUILD_PYTHON` 指定。升级依赖时运行 `node scripts/prepare-python.mjs --lock`，重新生成锁定文件。
+- `npm run stage:core` 把 core 白名单、`integrations/dsh-blender-plugin` 和 Node.js 运行时复制到 `desktop/.stage/`，避免把测试临时目录、浏览器验收配置等开发数据打进安装包；并用内置 Python 预编译字节码，加快首次启动。桌面应用会自动启动 Blender 实时后端；在「扩展 → 插件」点击「启动并连接 Blender」即可自动打开 GUI、加载 addon 并 Connect，启用通道后 AI 建模师也能自动启动。关闭若境会保留 Blender 窗口。开发环境或排查问题时仍可在插件目录手动运行 `node start-server.mjs`。
+- Node.js 完整许可证优先从构建所用的 Node 分发目录读取；未随附时从官方源码的对应版本下载，并按版本缓存到 `desktop/.cache/`。离线构建请使用自带 `LICENSE` 的 Node 分发包运行暂存脚本。
+- 打包完成后，`scripts/check-core.mjs --packaged` 会用安装包里的 Python 实际启动 core，检查健康接口、前端页面、鉴权与示例接口。也可以单独运行 `npm run check:core` 检查开发目录。
+- 桌面端按以下顺序选择 Python：环境变量 `RUOJING_PYTHON` → 内置运行时 → 系统 Python。开发时运行一次 `npm run prepare:python`，`npm run dev` 也会使用内置运行时。
+
+生成的安装包在 `desktop/src-tauri/target/release/bundle/nsis/`（`若境_<版本>_x64-setup.exe`；内置 Node.js 后体积以实际构建为准，界面使用系统 WebView2，缺失时安装程序会自动静默安装）。首次打包时，tauri 会从 GitHub 下载 NSIS 工具（带哈希校验），国内网络可为该命令设置 `HTTPS_PROXY`。数据目录为 `%APPDATA%\若境`；从旧版 Electron 安装包升级时，会自动卸载旧程序并保留数据。

@@ -1,0 +1,35 @@
+{
+  "source": "项目维护者在本次 README 更新中提供并指定使用的原始图片",
+  "added_on": "2026-10-24",
+  "note": "added_on 为收录日期，不表示截图采集日期；图片未裁剪、重绘或改变像素。",
+  "images": [
+    {
+      "file": "ui-home.png",
+      "description": "创作首页",
+      "width": 2549,
+      "height": 1403,
+      "sha256": "086e58bc175f806e0a8b76b4487e70dfecf0ec6449aa5d5e849dbdc13d7ec9bb"
+    },
+    {
+      "file": "ui-team.png",
+      "description": "项目专家团",
+      "width": 2549,
+      "height": 1403,
+      "sha256": "d2ec0b8d815d7546b577a505cc3fc19bf9e987f022cd02bcd9b1509fcd18b327"
+    },
+    {
+      "file": "ui-canvas.png",
+      "description": "规则画布",
+      "width": 1440,
+      "height": 1000,
+      "sha256": "1944e39aedcf47584139fcea44844a19b55872fedc7afde906bffe3448179743"
+    },
+    {
+      "file": "logo.png",
+      "description": "若境标志",
+      "width": 192,
+      "height": 192,
+      "sha256": "c0c5b08a30e837c06f845bf63aabaf2ade29f9c415ac3be36876571f8f6c7ac5"
+    }
+  ]
+}
