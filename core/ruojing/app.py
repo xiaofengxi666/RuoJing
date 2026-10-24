@@ -195,6 +195,13 @@ def engine_paths(request: Request):
     return {key: str(Path(value).resolve()) if value else None for key, value in paths.items()}
 
 
+@app.get("/api/engines/toolchains")
+def toolchain_environments(request: Request):
+    from .engines.toolchain import LocalToolchain
+    return {key: engine.environment() for key, engine in services(request).engines.items()
+            if isinstance(engine, LocalToolchain)}
+
+
 @app.get("/api/providers")
 async def providers(request: Request):
     settings = services(request).settings
@@ -217,14 +224,14 @@ class ProjectDetails(BaseModel):
 
 
 class ProjectIn(ProjectDetails):
-    engine: Literal["godot", "web", "aot", "cocos", "unity", "unreal"]
+    engine: Literal["godot", "web", "aot", "wechat", "android", "cocos", "unity", "unreal"]
     dimension: Literal["2d", "3d"]
     quality: Quality | None = None
     parent_directory: str | None = Field(None, max_length=2000)
 
 
 class ProjectOpen(ProjectDetails):
-    engine: Literal["godot", "web", "aot", "cocos", "unity", "unreal"]
+    engine: Literal["godot", "web", "aot", "wechat", "android", "cocos", "unity", "unreal"]
     dimension: Literal["2d", "3d"]
     quality: Quality | None = None
     directory: str = Field(min_length=1, max_length=2000)
@@ -490,7 +497,7 @@ async def create_model(request: Request, pid: str, body: ModelIn):
 
 
 class BuildIn(BaseModel):
-    action: Literal["validate", "run", "export"]
+    action: Literal["detect", "open", "validate", "run", "export"]
     target: str | None = None
 
 

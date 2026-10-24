@@ -146,6 +146,7 @@ def test_auto_regression_cannot_be_skipped_by_submitting_only_new_successes(serv
         if scenario.name == baseline["name"]:
             result["ok"] = False
             result["checks"][-1]["passed"] = False
+            result["console_logs"] = [dict(level="warning", text="restart handler returned early", elapsed_ms=120)]
         return result
 
     monkeypatch.setattr(playtest, "run_scenario", browser)
@@ -157,14 +158,18 @@ def test_auto_regression_cannot_be_skipped_by_submitting_only_new_successes(serv
             identity = json.loads(result.text)["id"]
             ids.append(identity)
             ctx.state["playtests"][identity]["visual_review"] = {"observations": "夹具"}
-        with pytest.raises(ToolFailure, match="保留重开功能"):
+        with pytest.raises(ToolFailure, match="保留重开功能") as failure:
             await report_experience(ctx, ExperienceArgs(passed=True, summary="试图遗漏旧行为", evidence_ids=ids))
+        failed = json.loads(str(failure.value).split("回归失败记录：", 1)[1])
+        assert failed[0]["console_logs"] == [dict(level="warning", text="restart handler returned early", elapsed_ms=120)]
+        assert failed[0]["report_url"].endswith("/report.json")
         with pytest.raises(ToolFailure):
             await report_experience(ctx, ExperienceArgs(passed=True, summary="重复提交", evidence_ids=ids))
         assert calls.count("保留重开功能") == 1  # Current results are reused, not repeated without bound.
         await report_experience(ctx, ExperienceArgs(passed=False, summary="旧功能退化", evidence_ids=ids,
             issues=[dict(severity="major", owner="web_engineer", detail="重开后状态没有重置")]))
         assert any(not entry["ok"] for entry in ctx.state["experience"]["evidence"])
+        assert next(entry for entry in ctx.state["experience"]["evidence"] if not entry["ok"])["console_logs"] == failed[0]["console_logs"]
 
     asyncio.run(run())
 

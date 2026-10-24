@@ -9,7 +9,7 @@ from .rollout import RecoveryRequired, SessionJournal, rollout_dir
 
 POLICY_VERSION = 1
 FILE_TOOLS = {"read_file", "write_file", "edit_file", "delete_file", "patch_files", "import_asset"}
-ENGINE_TOOLS = {"engine_validate", "engine_run", "engine_export"}
+ENGINE_TOOLS = {"engine_validate", "engine_run", "engine_export", "engine_open"}
 
 
 def fingerprint(value):

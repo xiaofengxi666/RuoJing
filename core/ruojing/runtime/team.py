@@ -43,6 +43,17 @@ def default_plan(project: dict, prompt: str) -> dict:
     engineer = engineer_for(project["engine"])
     if _is_model_asset_request(prompt):
         return _model_asset_plan(project, prompt)
+    if project["engine"] in {"wechat", "android"}:
+        return {"summary": "平台应用：需求与交互 → 平台工程实现 → 构建与设备验收", "tasks": [
+            {"id": "design", "role": "designer", "title": "需求与页面交互", "depends_on": [],
+             "instructions": f"按用户目标在 GDD.md 记录应用页面、功能、导航、输入反馈与验收步骤；需要游戏时再规划玩法。需求：{prompt}",
+             "required_artifacts": ["GDD.md"]},
+            {"id": "build", "role": engineer, "title": "实现平台工程", "depends_on": ["design"],
+             "instructions": "阅读 GDD 和平台指南，用 engine_detect 检测工具链，按需求修改平台源码并执行校验。"
+                             "按需调用素材能力；环境缺失时写明具体缺失项，可先导出源码供用户打开。"},
+            {"id": "qa", "role": "qa", "title": "构建与设备验收", "depends_on": ["build"],
+             "instructions": "对照需求执行平台校验与运行，检查日志和截图并提交 report_qa；区分源码检查、编译、打开工具和运行。"
+                             "无设备或未登录时明确标记尚未验证，完整交互仍需逐项复核。"}]}
     if project["engine"] == "web":
         return {"summary": "网页游戏：玩法与视觉设计 → 音效制作 → 完整实现 → 按所选质量打磨与验收", "tasks": [
             {"id": "design", "role": "designer", "title": "玩法与视觉设计", "depends_on": [],

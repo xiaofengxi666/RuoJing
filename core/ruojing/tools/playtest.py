@@ -57,6 +57,11 @@ async def play_game(ctx: ToolContext, args: PlayScenario):
     summary["directory"] = relative
     summary["scenario"] = args.model_dump()
     summary["capture_environment"] = result.get("capture_environment", {})
+    summary["performance"] = result.get("performance", {})
+    if result.get("profile_cleanup", {}).get("removed") is False:
+        summary["profile_cleanup"] = result["profile_cleanup"]
+    if not result["ok"]:
+        summary["console_logs"] = result.get("console_logs", [])
     evidence[identity] = summary
     observation = next((step["observation"] for step in reversed(result["steps"]) if "observation" in step), result.get("initial"))
     return ToolOutput(json.dumps({**summary, "last_observation": observation,
@@ -359,7 +364,7 @@ async def report_experience(ctx: ToolContext, args: ExperienceArgs):
         if any(issue.severity in {"blocker", "major"} for issue in args.issues):
             raise ToolFailure("存在 blocker/major 体验问题时不能通过")
         if not entries or any(not entry["ok"] for entry in entries):
-            failed = [{key: entry.get(key) for key in ("id", "name", "device", "checks", "errors", "report_url")}
+            failed = [{key: entry.get(key) for key in ("id", "name", "device", "checks", "errors", "console_logs", "report_url")}
                       for entry in entries if not entry["ok"]]
             raise ToolFailure("通过需要实际成功的试玩记录，不能使用失败或缺失的证据；回归失败记录：" + json.dumps(failed, ensure_ascii=False))
         if not set(coverage["devices"]) <= {entry["device"] for entry in entries}:

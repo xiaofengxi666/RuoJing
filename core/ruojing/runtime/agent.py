@@ -31,6 +31,17 @@ NUDGES = {
                                 "避免可能被判为敏感的措辞。"),
     "missing_stop_tool": (1, "本任务必须调用 {tools} 提交结构化结果后才算完成，仅回复文字无效。请现在调用该工具提交。"),
 }
+MULTIPART_WRITE_NUDGE = (
+    "回复再次超出输出长度上限被截断，本批工具调用均未执行。若正在生成长文件，请改用以下分段写入流程：\n"
+    "1. 新文件先用 write_file 写最小合法骨架，只放一个独占一行的唯一续写标记，例如 JS 的 /* PART-1 */，"
+    "HTML 则用 <!-- PART-1 -->。已有文件先 read_file，保留现有内容，用 edit_file 在合适位置插入标记，不能覆盖成空骨架。\n"
+    "2. 每轮只提交一次小范围 edit_file：old 精确匹配当前标记，new 为一小段完整实现及下一个唯一标记。"
+    "例如替换 PART-1 所在注释为本段代码和 PART-2 注释；不要一次提交所有分段。"
+    "等待本轮工具成功后才继续；发生版本冲突时先 read_file，再合并最新内容重试。\n"
+    "3. 最后一段移除续写标记，read_file 核对没有 PART- 标记或未实现占位，再执行适用的校验；"
+    "骨架或未填完的文件不能算交付完成。\n"
+    "若截断的是 submit_plan 或其他结构化结果，请精简本批参数，保留必需依赖和验收项。"
+)
 # 参考 DeepSeek Harness 的 repeat-tool-reminder（未复制代码）：同一工具以完全相同的参数连续调用
 # 达到这些次数时追加一条建议性提醒；不阻止调用，失败重复仍由 repeated_failures 纠正与终止。
 REPEAT_THRESHOLDS = (3, 5, 8)
@@ -520,6 +531,8 @@ class Agent:
             return False
         used[reason] = used.get(reason, 0) + 1
         if reason == "model_length":
+            if used[reason] == 2 and {"read_file", "write_file", "edit_file"}.issubset(self.allowed_tools):
+                text = MULTIPART_WRITE_NUDGE
             self.execution["length_recoveries"] = self.execution.get("length_recoveries", 0) + 1
             cfg = self.ctx.services.settings.section("llm")
             selected = (self.ctx.state.get("model_override")

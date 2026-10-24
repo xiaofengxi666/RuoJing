@@ -24,10 +24,10 @@ from .task_changes import notify as notify_game_change
 TEXT_SUFFIXES = {".gd", ".tscn", ".tres", ".godot", ".cfg", ".js", ".mjs", ".ts", ".html", ".css", ".json", ".md",
                  ".txt", ".cs", ".cpp", ".h", ".uproject", ".ini", ".yaml", ".yml", ".py", ".shader", ".gdshader",
                  ".glsl", ".csv", ".xml", ".svg", ".meta", ".scene", ".prefab", ".asmdef", ".unity", ".asset",
-                 ".rs", ".toml", ".lock"}
+                 ".rs", ".toml", ".lock", ".java", ".kt", ".kts", ".gradle", ".properties", ".wxml", ".wxss", ".wxs", ".log"}
 VCS_DIRS = frozenset({".git", ".hg", ".svn"})
 IGNORED_DIRS = {".godot", ".import", *VCS_DIRS, ".venv", "__pycache__", ".pytest_cache",
-                "node_modules", "Library", "Temp", "Intermediate", "Saved", "build", "temp"}
+                "node_modules", "Library", "Temp", "Intermediate", "Saved", "build", "temp", ".gradle", ".idea"}
 _ANY_REVISION = object()
 
 
@@ -97,7 +97,7 @@ def _write_json(path: Path, data) -> None:
     _atomic_write(path, json.dumps(data, ensure_ascii=False, indent=2).encode("utf-8"))
 
 
-def write_archive(root: Path, destination: Path) -> int:
+def write_archive(root: Path, destination: Path, *, exclude: tuple[str, ...] = ()) -> int:
     """Package ordinary files only, excluding engine caches and the archive itself."""
     root, destination = filesystem_path(root), filesystem_path(destination)
     count = 0
@@ -108,7 +108,7 @@ def write_archive(root: Path, destination: Path) -> int:
                              and not (folder / name).is_symlink()
                              and not getattr(folder / name, "is_junction", lambda: False)())
             for name in sorted(files):
-                if name in VCS_DIRS:
+                if name in VCS_DIRS or name in exclude or Path(name).suffix.lower() in exclude:
                     continue
                 path = folder / name
                 if path.is_symlink() or not path.is_file() or path.resolve() == destination.resolve():
@@ -167,9 +167,12 @@ class Storage:
                 workspace = checked_directory(source_directory)
                 self._check_workspace_location(workspace)
                 markers = {"web": ("index.html",), "godot": ("project.godot",), "unity": ("Assets", "ProjectSettings"),
-                           "cocos": ("package.json",), "aot": ("Cargo.toml", "src/lib.rs", "src/main.rs", "web/index.html")}
+                           "cocos": ("package.json",), "aot": ("Cargo.toml", "src/lib.rs", "src/main.rs", "web/index.html"),
+                           "wechat": ("project.config.json",), "android": ("app/src/main/AndroidManifest.xml",)}
                 valid = any(workspace.glob("*.uproject")) if engine == "unreal" else all(
                     (workspace / marker).exists() for marker in markers.get(engine, ()))
+                if engine == "android":
+                    valid = valid and any((workspace / marker).is_file() for marker in ("settings.gradle", "settings.gradle.kts"))
                 if not valid:
                     raise PathError("所选目录缺少该引擎的工程入口，请选择工程根目录并核对引擎")
             elif parent_directory:

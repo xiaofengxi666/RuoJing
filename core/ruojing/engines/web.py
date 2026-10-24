@@ -15,6 +15,7 @@ from urllib.parse import parse_qsl, unquote, urlencode, urlsplit, urlunsplit
 from ..config import find_executable
 from ..storage import write_archive
 from .base import BuildResult, Engine, run_process, write_if_missing
+from .web_markers import residual_warnings, unfinished_parts
 
 ROOT = Path(__file__).resolve().parents[3]
 THREE_SOURCES = [Path(__file__).with_name("vendor") / "three", ROOT / "web" / "node_modules" / "three"]
@@ -319,7 +320,7 @@ class WebEngine(Engine):
         return "index.html" if (game_dir / "index.html").is_file() else None
 
     async def validate(self, game_dir: Path) -> BuildResult:
-        problems: list[str] = []
+        problems = unfinished_parts(game_dir)
         index = game_dir / "index.html"
         if not index.is_file():
             return BuildResult(False, "validate", "缺少 index.html")
@@ -358,7 +359,7 @@ class WebEngine(Engine):
                     problems.append(f"{relative} 语法错误：\n{log.strip()[-1500:]}")
         log = "\n".join(problems) if problems else f"静态检查通过：{len(scripts) + len(document.scripts)} 个脚本" + (
             f"，{checked} 个已做语法检查" if checked else "；未找到 Node，未执行脚本语法检查")
-        return BuildResult(not problems, "validate", log)
+        return BuildResult(not problems, "validate", "\n".join([log, *residual_warnings(game_dir)]))
 
     async def smoke(self, url: str, seconds: float = 6, ready_marker: str | None = None) -> BuildResult:
         """Require current-page execution and, for compiled runtimes, an explicit initialized marker."""
@@ -410,10 +411,13 @@ class WebEngine(Engine):
         return BuildResult(True, "run", "已确认目标页面加载完成并执行了 JavaScript，冒烟期间未记录运行时错误。\n" + details)
 
     async def export(self, game_dir: Path, target: str | None = None) -> BuildResult:
+        if problems := unfinished_parts(game_dir):
+            return BuildResult(False, "export", "Web 发布包未导出：\n" + "\n".join(problems))
         out = game_dir / "build" / "web.zip"
         out.parent.mkdir(parents=True, exist_ok=True)
         count = write_archive(game_dir, out)
-        return BuildResult(True, "export", f"已打包 {count} 个文件，可直接部署到任意静态服务器", ["build/web.zip"])
+        log = "\n".join([f"已打包 {count} 个文件，可直接部署到任意静态服务器", *residual_warnings(game_dir)])
+        return BuildResult(True, "export", log, ["build/web.zip"])
 
 
 class _WebDocument(HTMLParser):

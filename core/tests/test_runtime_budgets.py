@@ -75,6 +75,79 @@ def test_truncation_changes_auto_effort_only_and_never_writes_partial_tools(serv
     assert "reasoning" not in result.model_calls[0]
 
 
+@pytest.mark.parametrize("existing", [False, True])
+def test_second_truncation_guides_incremental_writes_without_losing_existing_content(services, existing):
+    attempts = 0
+    original = "export const kept = 7;\n" if existing else "// module\n"
+    setup = ([call("read_file", path="module.js"),
+              call("edit_file", path="module.js", old=original, new=original + "/* PART-1 */\n")]
+             if existing else [call("write_file", path="module.js", content=original + "/* PART-1 */\n")])
+    commands = [*setup,
+        call("edit_file", path="module.js", old="/* PART-1 */", new="export const a = 1;\n/* PART-2 */"),
+        call("edit_file", path="module.js", old="/* PART-2 */", new="export const b = 2;"),
+        call("read_file", path="module.js")]
+
+    def script(messages, tools):
+        nonlocal attempts
+        attempts += 1
+        if attempts == 2:
+            assert "PART-1" not in messages[-1]["content"]
+        if attempts <= 2:
+            return ChatResult(tool_calls=[call("write_file", path="module.js", content="incomplete overwrite")],
+                              finish_reason="length", usage={"completion_tokens": 100})
+        if attempts == 3:
+            assert "PART-1" in messages[-1]["content"] and "edit_file" in messages[-1]["content"]
+            assert target.read_text(encoding="utf-8") == original if existing else not target.exists()
+            assert not tool_results(messages)
+        done = len(tool_results(messages))
+        return reply("completed") if done == len(commands) else reply("", commands[done])
+
+    svc = services(script)
+    agent = expert(svc, steps=12)
+    target = svc.storage.game_dir(agent.ctx.project_id) / "module.js"
+    if existing:
+        target.write_text(original, encoding="utf-8")
+    result = asyncio.run(agent.run("完成长文件，保留已有实现"))
+    assert result.status == "completed" and not result.tool_errors
+    assert result.diagnostics["nudges"] == 2
+    assert target.read_text(encoding="utf-8") == original + "export const a = 1;\nexport const b = 2;\n"
+
+
+@pytest.mark.parametrize("missing_tool", ["read_file", "write_file", "edit_file"])
+def test_multipart_recovery_requires_file_tools_and_keeps_retry_limit(services, missing_tool):
+    svc = services(lambda *_: ChatResult(finish_reason="length", usage={"completion_tokens": 100}))
+    agent = expert(svc)
+    agent.allowed_tools.remove(missing_tool)
+    result = asyncio.run(agent.run("结构化结果"))
+    assert result.status == "incomplete" and result.termination_reason == "model_length"
+    assert len(svc.model.requests) == 3 and result.diagnostics["nudges"] == 2
+    assert all("PART-1" not in request["messages"][-1]["content"] for request in svc.model.requests)
+
+
+def test_second_truncation_escalates_after_journal_resume(services):
+    attempts = 0
+
+    def script(messages, tools):
+        nonlocal attempts
+        attempts += 1
+        if attempts == 2:
+            raise asyncio.CancelledError()
+        if attempts < 4:
+            return ChatResult(finish_reason="length", usage={"completion_tokens": 100})
+        assert "PART-1" in messages[-1]["content"]
+        return reply("completed")
+
+    svc = services(script)
+    agent = expert(svc, run_id="run_truncation")
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(agent.run("long module"))
+    resumed = Agent(agent.role, svc.model, registry, agent.ctx, system="sys", max_steps=8)
+    result = asyncio.run(resumed.run("long module"))
+    assert result.status == "completed" and result.diagnostics["nudges"] == 2
+    assert result.diagnostics["resumptions"] == 1
+    assert resumed.execution["length_recoveries"] == 2
+
+
 def test_recent_writes_extend_budget_and_engineer_stop_tools_do_not_block_completion(services):
     def script(messages, tools):
         done = len(tool_results(messages))

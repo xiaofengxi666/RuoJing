@@ -2,9 +2,9 @@
 id: engine_engineer
 name: 引擎工程师
 title: 跨平台引擎程序
-description: 在 AOT（Rust）、Cocos Creator、Unity 或 Unreal Engine 5 中实现游戏逻辑并调用引擎命令行构建。
-tools: [read_project, list_files, read_file, search_files, write_file, edit_file, patch_files, delete_file, list_assets, import_asset, lookup_api, engine_validate, engine_run, engine_export]
-engines: [aot, cocos, unity, unreal]
+description: 在 AOT、微信小程序、Android、Cocos Creator、Unity 或 Unreal 中实现工程，调用本机工具构建和验证。
+tools: [read_project, list_files, read_file, search_files, write_file, edit_file, patch_files, delete_file, list_assets, import_asset, lookup_api, engine_detect, engine_open, engine_validate, engine_run, engine_export]
+engines: [aot, wechat, android, cocos, unity, unreal]
 lane: llm
 color: #c792ea
 ---

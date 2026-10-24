@@ -11,7 +11,14 @@ export type Role = {
   engines?: string[]
 }
 
-export type EngineId = 'godot' | 'web' | 'aot' | 'cocos' | 'unity' | 'unreal'
+export type EngineId = 'godot' | 'web' | 'aot' | 'wechat' | 'android' | 'cocos' | 'unity' | 'unreal'
+export type ToolchainEnvironment = {
+  platform: string
+  execution_host: 'backend'
+  components: Record<string, { name: string; configured: boolean; path: string | null; help: string; download_url: string }>
+  ready: Record<string, boolean>
+  notes: string[]
+}
 export type OperationObservation = {
   operation: string
   target: string | null
@@ -107,6 +114,14 @@ export type Settings = {
     unreal_path: string
     browser_path: string
     node_path: string
+    wechat_cli_path: string
+    wechat_automator_path: string
+    android_sdk_path: string
+    android_java_path: string
+    android_gradle_path: string
+    android_studio_path: string
+    android_serial: string
+    android_avd: string
     godot_source: string
     cocos_source: string
   }
@@ -117,7 +132,7 @@ export type Settings = {
   memory: { enabled: boolean; items: MemoryItem[] }
 }
 
-export type EnginePathKey = Exclude<keyof Settings['engines'], 'godot_source' | 'cocos_source'>
+export type EnginePathKey = 'godot_path' | 'blender_path' | 'cocos_creator_path' | 'unity_path' | 'unreal_path' | 'browser_path' | 'node_path'
 export type EnginePaths = Record<EnginePathKey, string | null>
 
 type DeepPartial<T> = T extends readonly unknown[] ? T : T extends object ? { [K in keyof T]?: DeepPartial<T[K]> } : T
@@ -238,7 +253,7 @@ export type FileNode = {
   children?: FileNode[]
 }
 
-export type BuildAction = 'validate' | 'run' | 'export'
+export type BuildAction = 'detect' | 'open' | 'validate' | 'run' | 'export'
 
 export type BuildResult = {
   ok: boolean
@@ -249,6 +264,7 @@ export type BuildResult = {
   target?: string | null
   error_code?: string | null
   usage?: { elapsed_ms?: number; processes?: number }
+  details?: { verification?: string; environment?: ToolchainEnvironment; device?: string; page?: string }
 }
 
 export type TaskStatus = 'pending' | 'running' | 'completed' | 'incomplete' | 'failed' | 'cancelled' | 'skipped'

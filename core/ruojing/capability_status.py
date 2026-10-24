@@ -64,6 +64,7 @@ def snapshot(services):
         operations = {"validate": type(engine).validate is not Engine.validate,
                       "run": engine_id == "web" or type(engine).run is not Engine.run,
                       "export": type(engine).export is not Engine.export}
+        operations.update(public.get("operations", {}))
         add(f"engine.{engine_id}", engine.name, "engine", configured, operations,
             settings.section("engines"), targets=targets)
     return {"capabilities": items, "connection_ttl_seconds": 300,

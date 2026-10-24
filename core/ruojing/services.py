@@ -509,7 +509,7 @@ class Services:
 
     # ---- builds ---------------------------------------------------------------------------------
     async def build(self, pid: str, action: str, target: str | None = None, base_url: str = "", *, before_execute=None) -> dict:
-        if action not in {"validate", "run", "export"}:
+        if action not in {"detect", "open", "validate", "run", "export"}:
             raise ValueError("未知引擎操作")
         project = self.storage.get_project(pid)
         with self.operations.track(f"engine.{project['engine']}", action, self.settings.section("engines"),
@@ -533,7 +533,13 @@ class Services:
                 before_execute()
             if observation is not None:
                 observation["invoked"] = True
-            if action == "validate":
+            from .engines.toolchain import LocalToolchain
+            if isinstance(engine, LocalToolchain):
+                result = await engine.execute(action, game_dir, target)
+            elif action in {"detect", "open"}:
+                from .engines.base import BuildResult
+                result = BuildResult(False, action, "该引擎尚未实现此操作。", error_code="UNSUPPORTED_OPERATION")
+            elif action == "validate":
                 result = await engine.validate(game_dir)
             elif action == "export":
                 result = await engine.export(game_dir, target)

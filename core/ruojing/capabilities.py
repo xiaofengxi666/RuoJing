@@ -6,7 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 ROLE_IDS = {"producer", "designer", "architect", "artist", "modeler", "sound_designer", "vfx_engineer", "motion_designer",
             "godot_engineer", "web_engineer", "engine_engineer", "qa", "playtester"}
-ENGINE_IDS = {"godot", "web", "aot", "cocos", "unity", "unreal"}
+ENGINE_IDS = {"godot", "web", "aot", "wechat", "android", "cocos", "unity", "unreal"}
 
 
 def engineer_for(engine: str) -> str:
@@ -28,7 +28,7 @@ class TeamMember(BaseModel):
 
 
 class TeamInput(Definition):
-    engine: Literal["godot", "web", "aot", "cocos", "unity", "unreal"] = "web"
+    engine: Literal["godot", "web", "aot", "wechat", "android", "cocos", "unity", "unreal"] = "web"
     instructions: str = Field("", max_length=8000)
     members: list[TeamMember] = Field(min_length=3, max_length=len(ROLE_IDS))
     skill_ids: list[str] = Field(default_factory=list, max_length=100)

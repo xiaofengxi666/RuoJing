@@ -19,7 +19,7 @@
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-5b67d6" alt="License: Apache-2.0"></a>
-  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-0.3.0-5b67d6" alt="Version: 0.3.0"></a>
+  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-0.3.1-5b67d6" alt="Version: 0.3.1"></a>
   <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/status-development-8b5cf6" alt="Status: development"></a>
   <img src="https://img.shields.io/badge/Python-3.11%2B-3776ab" alt="Python: 3.11+">
   <img src="https://img.shields.io/badge/Node.js-24%2B-339933" alt="Node.js: 24+">
@@ -44,21 +44,21 @@
 | 可选制作流程 | Web 可选择快速直出；制作方式独立选择自动、HTML 程序化或 Blender 建模，后续修复沿用你的选择。 |
 | 规则画布 | 用数值、角色、关卡和规则节点表达设计，查看待同步变化，并设置阶段确认、产出确认及 Token 额度。 |
 | 实际试玩与视觉验收 | 保存桌面/手机输入、玩法断言、关键截图与视觉问题；按负责人修复并复验，查看参考图和前后版本对照。 |
-| 多引擎与游戏资产 | 支持 Web、Godot、Cocos、Unity、Unreal 的对应适配，以及 AOT 首期 Web + Windows 运行验证；提供图像生成、3D 资产、Blender 实时建模和角色动画管线。 |
+| 多引擎与游戏资产 | 支持 Web、Godot、Cocos、Unity、Unreal、微信小程序、Android 的对应适配，以及 AOT 首期 Web + Windows 运行验证；提供图像生成、3D 资产、Blender 实时建模和角色动画管线。 |
 | Skill、知识与项目记忆 | 选择或定制制作方法，引用有来源和版本的知识，保留项目决定；自定义技能支持历史、候选评测与人工发布。 |
 | 可追溯的制作过程 | 查看任务文件差异、运行预算与估算费用；中断后核对并恢复，通过只读回放查看当时的任务与工具动态。 |
 | 从交付到变现 | 导出源码、构建产物与独立商店；支持试玩、支付宝网页收款、付费访问、购买恢复和退款撤权。 |
 
 ## 最新动态
 
-当前文档对应 `develop/project-package-20261024` 开发分支。功能快照与修复记录见 [CHANGELOG](CHANGELOG.md)，开发快照不等于新的正式安装包已经发布。
+当前版本为 **0.3.1**，对应 `develop/project-package-20261024` 分支的本地打包版本。功能范围见 [CHANGELOG](CHANGELOG.md)，安装包信息、回归结果及未验证项见 [0.3.1 验证记录](docs/evidence/release-0.3.1.md)；本地打包不代表已经公开发布。
 
-**2026-10-24 开发快照**
+**0.3.1 · 2026-10-24**
 
-- 视觉对照验收：参考图、关键截图、结构化问题、修复前后对照与受控场景像素变化图。
-- 权限与阶段控制：工具单次审批、开始前/产出后确认、阶段 Token 预算和审计记录。
-- Skill 演进：自定义技能历史与回滚、Web 固定任务真实 A/B、人工发布，以及 Agentic Hub 普通 Skill ZIP 导出。
-- 运行可靠性：会话日志恢复、文件行尾保留、Windows 深目录图片处理，以及离线回归配置。
+- 本机工具链：[微信开发者工具与 Android 适配器](docs/local-toolchains.md)共用环境检测、工程写入、构建、运行和结果回传；设置中提供路径检测与官方安装入口。
+- 平台交付：微信支持源码与预览二维码，Android 支持源码与 debug APK；运行记录区分源码检查、编译、打开请求与实际运行证据。缺少工具时提示安装步骤，已有 AVD 可自动启动。
+- 运行可靠性：长文件分段写入与未完成标记检查、[试玩失败日志及探针预检](docs/playtester.md)。
+- 试玩维护：命令行导出与跨版本重放场景、短场景性能诊断、临时浏览器目录统计，以及不阻断交付的调试残留提示。[用法与边界](docs/playtester.md#场景导出与跨版本重放)
 
 此前已接入 Web 快速直出、Blender GUI 实时通道、只读运行回放、模型能力与价格配置、任务行级差异。完整范围、对应提交和限制见 [更新记录](CHANGELOG.md)。
 
@@ -73,7 +73,7 @@
 | Node.js | 前端开发与构建使用 24+；桌面安装包随附 Blender 实时通道所需的 Node.js。 |
 | 模型服务 | Agent 制作需要支持工具调用的模型；图片评审还需要可用的视觉模型。内置示例试玩不需要模型 API Key。 |
 | 浏览器 | 实际 Web 试玩需要 Edge、Chrome 或 Chromium，可在设置中指定可执行文件。 |
-| 可选引擎 | 按项目安装 Godot 4.x、Blender 4.2+、Cocos Creator、Unity 或 Unreal；Web 项目不要求全部安装。 |
+| 可选引擎与平台 | 按项目安装 Godot 4.x、Blender 4.2+、Cocos Creator、Unity、Unreal、微信开发者工具或 Android 工具链；Web 项目不要求全部安装。 |
 | 桌面开发工具 | 从源码运行或构建 Tauri 桌面壳，需要 Rust stable、Windows C++ 构建工具及 WebView2。 |
 
 ### 桌面版
@@ -115,6 +115,8 @@ npm --prefix web run build
 在「设置 → 引擎」核对浏览器和所用引擎的路径。需要实时 Blender 建模时，到「扩展 → 插件」点击「启动并连接 Blender」，再开启通道供建模专家使用。详见 [Blender 实时通道](docs/dsh-blender-setup.md)。
 
 需要同一 Rust 核心在 Web 与 Windows 上运行时，可选择 AOT（2D）。浏览器和 Windows 原生窗口均支持移动、计分、暂停与重开；工程页可选择平台导出，下载 EXE 后双击试玩。工具链要求、运行步骤和当前范围见 [AOT 桥接说明](docs/aot-bridge.md)。
+
+制作微信小程序或 Android 应用时，选择对应项目类型，在「设置 → 引擎」检测环境并保存路径，在工程工具栏打开开发工具、校验、运行或导出。Android 模板需要 JDK 17+、Gradle 9.2.1 与 API 36；微信运行检查还需要登录开发者工具、开启服务端口并配置自动化组件。安装入口、设备选择和验证范围见 [本机工具链说明](docs/local-toolchains.md)。
 
 ### 3. 描述创意，确认制作目标
 
@@ -173,6 +175,7 @@ npm --prefix web run build
 | [项目位置](docs/project-locations.md) · [版本历史](docs/project-history.md) · [工作空间](docs/workspace-runtime.md) | 源码位置、回滚、项目记忆、常驻任务与入口。 |
 | [Skill 演进](docs/skill-evolution.md) · [知识来源](docs/knowledge-sources.md) · [Agentic Hub 对接](docs/openjiuwen-integration.md) | 技能版本、候选评测、来源同步与技能包导出。 |
 | [图像生成](docs/image-generation-setup.md) · [Blender 实时通道](docs/dsh-blender-setup.md) · [角色动画](docs/character-animation.md) | 外部生成能力、实时建模、绑骨与精灵图管线。 |
+| [本机工具链](docs/local-toolchains.md) · [0.3.1 验证记录](docs/evidence/release-0.3.1.md) | 微信与 Android 配置、构建运行、安装包与验证范围。 |
 | [Web 任务基准](docs/web-benchmark.md) · [API 文档](docs/api.md) | 重复评测、cassette、接口与数据协议。 |
 | [申报说明](docs/submission-disclosure.md) · [NOTICE](NOTICE) | 组件来源、使用范围、数据与算法说明、许可和署名。 |
 

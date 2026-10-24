@@ -24,6 +24,7 @@ class BuildResult:
     target: str | None = None
     error_code: str | None = None
     usage: dict = field(default_factory=dict)
+    details: dict = field(default_factory=dict)
 
     def public(self) -> dict:
         return asdict(self)

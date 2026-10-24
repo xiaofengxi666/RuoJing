@@ -10,6 +10,8 @@ flowchart TD
     D --> E[素材服务与 Blender]
     D --> F[工程与引擎适配]
     F --> G[AOT：共享 Rust 核心]
+    F --> P[本机平台工具链：微信 / Android]
+    P --> J
     G --> H[WebAssembly 与 Windows 原生宿主]
     E --> I[游戏工程与资产]
     F --> I
@@ -20,6 +22,8 @@ flowchart TD
 ```
 
 ## 四种状态分开呈现
+
+微信与 Android 的接口、配置与验证范围见 [本机工具链](local-toolchains.md)。平台适配器复用现有工具注册表，不要求普通应用经过 AOT。
 
 「设置 → 设置总览 → 能力与执行状态」及 `GET /api/capabilities/status` 提供相同的只读视图。
 

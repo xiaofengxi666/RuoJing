@@ -15,6 +15,7 @@ import type {
   GameQuality,
   Engine,
   EnginePaths,
+  ToolchainEnvironment,
   FileNode,
   FileSnapshot,
   Project,
@@ -203,6 +204,7 @@ export const api = {
   engines: () => request<Engine[]>('GET', '/api/engines'),
   capabilityStatus: () => request<CapabilityInventory>('GET', '/api/capabilities/status'),
   enginePaths: () => request<EnginePaths>('GET', '/api/engines/paths'),
+  toolchains: () => request<Record<string, ToolchainEnvironment>>('GET', '/api/engines/toolchains'),
   providers: () => request<Providers>('GET', '/api/providers'),
 
   projects: () => request<Project[]>('GET', '/api/projects'),

@@ -146,6 +146,127 @@ def test_nonzero_launcher_exit_fails_without_waiting(tmp_path):
     asyncio.run(test())
 
 
+@pytest.mark.parametrize("long_messages", [False, True])
+def test_console_tail_is_bounded_and_continues_after_error_limit(long_messages):
+    from ruojing.playtesting import CDP
+
+    class Socket:
+        async def __aiter__(self):
+            for i in range(100):
+                yield json.dumps({"method": "Runtime.consoleAPICalled", "params": {
+                    "type": "error" if i < 40 else "log",
+                    "args": [{"value": str(i) + ("x" * 2000 if long_messages else "")}]}})
+            yield json.dumps({"method": "Runtime.consoleAPICalled", "params": {
+                "type": "warning", "args": [{"description": "Object"}, {"unserializableValue": "NaN"}]}})
+
+    async def test():
+        cdp = CDP(Socket())
+        await cdp.reader
+        entries = list(cdp.console_logs)
+        assert len(cdp.errors) == 30 and all(len(error) <= 1500 for error in cdp.errors)
+        assert entries[-1]["level"] == "warning" and entries[-1]["text"] == "Object NaN"
+        assert entries[-2]["text"].startswith("99")
+        assert all(0 <= entry["elapsed_ms"] <= entries[-1]["elapsed_ms"] for entry in entries)
+        assert len(entries) <= 50 and sum(len(entry["text"]) for entry in entries) <= 8000
+        assert all(len(entry["text"]) <= 500 for entry in entries)
+        if not long_messages:
+            assert len(entries) == 50 and entries[0]["text"] == "51"
+        await cdp.close()
+
+    asyncio.run(test())
+
+
+@pytest.mark.parametrize("outcome", ["passed", "assertion", "error", "timeout"])
+def test_real_browser_failure_response_includes_console_tail(services, monkeypatch, outcome):
+    from ruojing import playtesting
+    from ruojing.tools.playtest import play_game
+
+    svc = services(lambda *_: reply(""))
+    project = svc.storage.create_project("console diagnostics", "web", "2d")
+    browser = svc.engine_for(project).browser()
+    if not browser:
+        pytest.skip("需要已安装的 Chromium/Edge/Chrome")
+    ctx = ToolContext(svc, project["id"], role="playtester")
+    code = "console.error('fatal diagnostic');" if outcome == "error" else ""
+    svc.storage.write_game_file(project["id"], "index.html", """<!doctype html><h1>ready</h1><script>
+        for(let i=0;i<60;i++) console.log('boot '+i);
+        console.warn('restart pending');
+        window.__ruojingInspect=()=>({phase:'ready'});
+        """ + code + "</script>")
+    if outcome == "timeout":
+        original = playtesting.CDP.evaluate
+
+        async def timeout_observation(self, expression, **kwargs):
+            result = await original(self, expression, **kwargs)
+            if expression == playtesting.OBSERVE:
+                raise TimeoutError("fixture observation timeout")
+            return result
+
+        monkeypatch.setattr(playtesting.CDP, "evaluate", timeout_observation)
+    steps = PlayScenario(name="console evidence", steps=[dict(action="inspect", label="初始状态", duration_ms=0,
+        expect=dict(area="start", path="phase", value="playing" if outcome == "assertion" else "ready"))])
+    output = asyncio.run(play_game(ctx, steps))
+    summary = json.loads(output.text)
+    report = json.loads((svc.storage.project_dir(project["id"]) / summary["directory"] / "report.json").read_text(encoding="utf-8"))
+    assert summary["ok"] is (outcome == "passed")
+    assert len(report["console_logs"]) == 50
+    assert any(entry["text"] == "boot 59" for entry in report["console_logs"])
+    assert any(entry["level"] == "warning" and entry["text"] == "restart pending" for entry in report["console_logs"])
+    if outcome == "passed":
+        assert "console_logs" not in summary
+    else:
+        assert summary["console_logs"] == report["console_logs"]
+        assert ctx.state["playtests"][summary["id"]]["console_logs"] == report["console_logs"]
+    if outcome == "assertion":
+        assert not summary["errors"] and not summary["checks"][0]["passed"]
+    elif outcome == "error":
+        assert "fatal diagnostic" in summary["errors"]
+    elif outcome == "timeout":
+        assert "fixture observation timeout" in summary["errors"] and not summary["screenshots"]
+
+
+@pytest.mark.parametrize("mode", ["missing", "non_callable", "text", "inspect", "delayed"])
+def test_real_browser_checks_required_probe_after_initialization_before_inputs(tmp_path, monkeypatch, mode):
+    from ruojing import playtesting
+
+    browser = WebEngine(Settings(tmp_path / "settings.json")).browser()
+    if not browser:
+        pytest.skip("需要已安装的 Chromium/Edge/Chrome")
+    root = tmp_path / "game"
+    root.mkdir()
+    hook = {
+        "non_callable": "window.__ruojingInspect=42;",
+        "delayed": "window.__ruojingReady=false; setTimeout(()=>{window.__ruojingInspect=()=>({phase}); window.__ruojingReady=true;},400);",
+    }.get(mode, "")
+    (root / "index.html").write_text("""<!doctype html><button id="start">start</button><script>
+        let phase='ready'; console.warn('probe initialization');
+        document.querySelector('button').onclick=()=>{phase='done';document.querySelector('button').textContent=phase;};
+        """ + hook + "</script>", encoding="utf-8")
+    expectation = dict(area="start", value="done", **(
+        dict(source="text", operator="contains") if mode == "text" else dict(path="phase")))
+    steps = PlayScenario(name="预检观测接口", steps=[
+        dict(action="click", label="开始操作", selector="#start", duration_ms=0),
+        dict(action="inspect", label="检查结果", duration_ms=0, **({} if mode == "inspect" else dict(expect=expectation))),
+    ])
+    performed = []
+    original = playtesting.perform
+
+    async def track(cdp, step):
+        performed.append(step.label)
+        await original(cdp, step)
+
+    monkeypatch.setattr(playtesting, "perform", track)
+    result = asyncio.run(run_scenario(browser, root, tmp_path / "evidence", steps))
+    if mode in {"missing", "non_callable"}:
+        assert not result["ok"] and not performed and not result["steps"] and not result["screenshots"]
+        assert any("__ruojingInspect" in error and "state 断言" in error for error in result["errors"])
+        assert any(entry["text"] == "probe initialization" for entry in result["console_logs"])
+    else:
+        assert result["ok"] and len(performed) == 2, result
+        assert result["input_actions"] == ["click"]
+        assert all(check["passed"] for check in result["checks"])
+
+
 def test_real_browser_waits_for_temporarily_locked_debugger_file(tmp_path, monkeypatch):
     browser = WebEngine(Settings(tmp_path / "settings.json")).browser()
     if not browser:

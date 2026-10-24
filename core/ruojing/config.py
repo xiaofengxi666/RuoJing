@@ -36,6 +36,9 @@ DEFAULTS = {
     },
     "engines": {"godot_path": "", "blender_path": "", "cocos_creator_path": "", "unity_path": "", "unreal_path": "",
                 "browser_path": "", "node_path": "",
+                "wechat_cli_path": "", "wechat_automator_path": "",
+                "android_sdk_path": "", "android_java_path": "", "android_gradle_path": "", "android_studio_path": "",
+                "android_serial": "", "android_avd": "",
                 # Engine source trees are used as offline API references for the engineers.
                 # Optional; see source_dir() for the environment fallbacks.
                 "godot_source": "", "cocos_source": ""},
@@ -105,7 +108,7 @@ class MemorySettings(BaseModel):
 
 class CreationSettings(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    engine: Literal["web", "godot", "aot", "cocos", "unity", "unreal"] = "web"
+    engine: Literal["web", "godot", "aot", "wechat", "android", "cocos", "unity", "unreal"] = "web"
     dimension: Literal["2d", "3d"] = "2d"
     mode: Literal["auto", "team", "expert"] = "auto"
     quality: Quality = "high"

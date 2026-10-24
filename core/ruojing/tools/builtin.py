@@ -1021,6 +1021,19 @@ async def import_asset(ctx: ToolContext, args: ImportAssetArgs):
 
 # ---- engine -------------------------------------------------------------------------------------
 
+@registry.register("engine_detect", "检测当前平台工具链、缺失组件与安装入口；Android 同时枚举设备和 AVD，不代表应用运行通过。", NoArgs,
+                   parallel_safe=True, timeout=90)
+async def engine_detect(ctx: ToolContext, _: NoArgs):
+    result = await ctx.services.build(ctx.project_id, "detect")
+    if not result["ok"]:
+        raise ToolFailure(result["log"], error_code=result.get("error_code"), artifacts=result.get("artifacts", []))
+    return result
+
+
+@registry.register("engine_open", "在微信开发者工具或 Android Studio 中打开当前工程；打开工具不作为运行验收。", NoArgs, timeout=120)
+async def engine_open(ctx: ToolContext, _: NoArgs):
+    return await _build(ctx, "open")
+
 @registry.register("engine_validate", "用引擎校验工程（导入/编译/语法检查），返回错误列表。", NoArgs, timeout=700)
 async def engine_validate(ctx: ToolContext, _: NoArgs):
     return await _build(ctx, "validate")
@@ -1037,10 +1050,10 @@ async def engine_run(ctx: ToolContext, _: RunArgs):
 
 
 class ExportArgs(BaseModel):
-    target: Literal["web", "windows", "android"] = "web"
+    target: Literal["web", "windows", "android", "source", "preview"] | None = None
 
 
-@registry.register("engine_export", "导出可发布的游戏包（Web/Windows/Android）。", ExportArgs, timeout=1200)
+@registry.register("engine_export", "导出平台产物；默认由引擎选择。Android 为调试 APK，微信为源码；preview 为微信预览二维码，source 为工具链源码。", ExportArgs, timeout=1200)
 async def engine_export(ctx: ToolContext, args: ExportArgs):
     return await _build(ctx, "export", args.target)
 

@@ -3,7 +3,7 @@
 //   node scripts/check-core.mjs                                        开发目录（python-runtime + ../core + ../web/dist）
 //   node scripts/check-core.mjs --packaged src-tauri/target/release    tauri build 产物（ruojing.exe 旁的资源目录）
 import { spawn, spawnSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
 import net from 'node:net'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -11,6 +11,7 @@ import { randomBytes } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 
 const desktop = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+const expectedVersion = JSON.parse(readFileSync(path.join(desktop, 'package.json'), 'utf8')).version
 const index = process.argv.indexOf('--packaged')
 const resources = index >= 0 ? path.resolve(process.argv[index + 1] ?? '') : null
 const python = resources ? path.join(resources, 'python', 'python.exe') : path.join(desktop, 'python-runtime', 'python.exe')
@@ -30,6 +31,10 @@ for (const [label, file] of [['内置 Python', python], ['core', path.join(core,
 }
 for (const name of ['blender_backend.py', 'blender_gui.py', 'blender_gui_bootstrap.py']) {
   if (!existsSync(path.join(core, 'ruojing', 'modeling', name))) fail(`Blender GUI 启动模块缺失：${name}`)
+}
+for (const name of ['toolchain.py', 'wechat.py', 'android.py', 'guides/wechat.md',
+  'guides/android.md', 'scripts/wechat_probe.cjs']) {
+  if (!existsSync(path.join(core, 'ruojing', 'engines', name))) fail(`本机工具链资源缺失：${name}`)
 }
 if (!existsSync(path.join(blenderPlugin, 'runtime', 'server.mjs')) ||
     !existsSync(path.join(blenderPlugin, 'start-server.mjs')) ||
@@ -89,6 +94,7 @@ try {
     await new Promise((r) => setTimeout(r, 300))
   }
   if (!health) fail(`core 未能在 60 秒内启动（退出码 ${child.exitCode}）\n${log.join('').slice(-3000)}`)
+  if (health.version !== expectedVersion) fail(`Core 版本不一致：期望 ${expectedVersion}，实际 ${health.version}`)
   console.log(`✓ core 已启动（${((Date.now() - started) / 1000).toFixed(1)} 秒）：${JSON.stringify(health)}`)
   const page = await fetch(base + '/')
   if (!page.ok || !(await page.text()).includes('<div id="root">')) fail(`前端页面不可用：HTTP ${page.status}`)
@@ -132,6 +138,35 @@ try {
   if (!containsLicense(await treeResponse.json())) fail('离线 3D 工程缺少 Three.js LICENSE')
   console.log('✓ 离线 3D 脚手架及 GLTFLoader / OrbitControls 完整')
   const auth = { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }
+  const toolchainsDenied = await fetch(base + '/api/engines/toolchains')
+  if (toolchainsDenied.status !== 401) fail(`工具链检测接口应要求鉴权：HTTP ${toolchainsDenied.status}`)
+  const toolchainsResponse = await fetch(base + '/api/engines/toolchains', { headers: auth })
+  if (!toolchainsResponse.ok) fail(`工具链检测失败：HTTP ${toolchainsResponse.status}`)
+  const toolchains = await toolchainsResponse.json()
+  for (const [engine, files] of Object.entries({
+    wechat: ['project.config.json', 'app.js', 'app.json', 'pages/index/index.wxml'],
+    android: ['settings.gradle', 'build.gradle', 'app/build.gradle', 'app/src/main/AndroidManifest.xml'],
+  })) {
+    if (toolchains[engine]?.platform !== engine || !toolchains[engine]?.ready?.source_export) {
+      fail(`本机工具链未注册或缺少源码导出能力：${engine}`)
+    }
+    const response = await fetch(base + '/api/projects', { method: 'POST', headers: auth,
+      body: JSON.stringify({ name: `${engine} 安装资源检查`, engine, dimension: '2d' }) })
+    if (!response.ok) fail(`创建 ${engine} 工程失败：HTTP ${response.status}`)
+    const project = await response.json()
+    for (const file of files) {
+      const fileResponse = await fetch(base + `/api/projects/${project.id}/file?path=${encodeURIComponent(file)}`, { headers: auth })
+      if (!fileResponse.ok || !(await fileResponse.json()).content) fail(`${engine} 工程缺少 ${file}`)
+    }
+    const exported = await fetch(base + `/api/projects/${project.id}/build`, { method: 'POST', headers: auth,
+      body: JSON.stringify({ action: 'export', target: 'source' }) })
+    if (!exported.ok) fail(`${engine} 源码导出失败：HTTP ${exported.status}`)
+    const result = await exported.json()
+    if (!result.ok || result.details?.verification !== 'source_exported' || !result.artifacts?.length) {
+      fail(`${engine} 源码导出结果异常：${JSON.stringify(result)}`)
+    }
+    console.log(`✓ ${engine} 工具链、工程模板与源码导出完整（未执行平台编译或运行）`)
+  }
   const aotCreated = await fetch(base + '/api/projects', { method: 'POST', headers: auth,
     body: JSON.stringify({ name: 'AOT 桌面模板检查', engine: 'aot', dimension: '2d' }) })
   if (!aotCreated.ok) fail(`创建 AOT 工程失败：HTTP ${aotCreated.status}`)

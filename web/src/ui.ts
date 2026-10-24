@@ -18,6 +18,8 @@ const ENGINE_SHORT: Record<string, string> = {
   godot: 'Godot',
   web: 'HTML5',
   aot: 'AOT',
+  wechat: '微信小程序',
+  android: 'Android',
   cocos: 'Cocos',
   unity: 'Unity',
   unreal: 'UE5',
