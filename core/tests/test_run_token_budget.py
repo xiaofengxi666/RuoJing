@@ -362,6 +362,7 @@ def test_visual_review_budget_deferral_is_safe_without_mutation_approval(service
     report.write_text("{}", "utf-8")
     stamp = report.stat().st_mtime_ns
     evidence = dict(directory="runtime/playtests/ev1", device="desktop", checks=[],
+                    revision=svc.storage.game_revision(pid),
                     screenshots=[dict(file="frame.png", label="start")])
     monkeypatch.setattr(playtest, "get_evidence", lambda *args: evidence)
 

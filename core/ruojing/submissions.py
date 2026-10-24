@@ -1,7 +1,7 @@
 """One validated submission contract for every frontend and scheduled occurrence."""
 import hashlib
 import json
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -58,6 +58,7 @@ class CallResolution(BaseModel):
 class ResumeIn(BaseModel):
     resolutions: list[CallResolution] = Field(default_factory=list, max_length=100)
     max_run_tokens: int | None = Field(None, strict=True, ge=1, le=100_000_000)
+    stage_tokens: dict[str, Annotated[int, Field(strict=True, ge=1, le=100_000_000)]] = Field(default_factory=dict, max_length=100)
 
 
 class PlanDecisionIn(BaseModel):

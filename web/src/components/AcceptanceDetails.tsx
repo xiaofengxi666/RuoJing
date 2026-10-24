@@ -1,7 +1,7 @@
 import type { AcceptanceContract, AcceptanceResult } from '../types'
 import './acceptance.css'
 
-const methods = { engine_validate: '工程校验', engine_run: '实际运行', playtest: '实际试玩', source_review: '源码审查', human_review: '人工评审' }
+const methods = { engine_validate: '工程校验', engine_run: '实际运行', playtest: '实际试玩', visual_review: '截图视觉验收', source_review: '源码审查', human_review: '人工评审' }
 const scopes = { game: '完整游戏', increment: '已有项目修改', asset: '资产制作', presentation: '演出制作' }
 const states = { passed: '通过', failed: '未通过', unverified: '未验证' }
 
@@ -33,6 +33,13 @@ export default function AcceptanceDetails({ contract, results = [], history = []
         {result && <p>{result.detail}</p>}
       </li>
     })}</ul>
+    {!!contract.visual_targets?.length && <details open><summary>固定参考图与视觉要求</summary>
+      {contract.visual_targets.map(target => <div key={target.criterion_id}>
+        <strong>{target.purpose}</strong><p>必须匹配：{target.must_match.join('；')}</p>
+        {!!target.allowed_differences.length && <p>允许变化：{target.allowed_differences.join('；')}</p>}
+        {!!target.frame_labels.length && <p>对应画面：{target.frame_labels.join('、')}</p>}
+      </div>)}
+    </details>}
     <small className="muted">源码审查、实际试玩与人工评审分别记录；人工评审项不会由 Agent 自动通过。</small>
     {!!history.length && <details className="acceptance-history">
       <summary>查看 {history.length} 份修订前清单</summary>

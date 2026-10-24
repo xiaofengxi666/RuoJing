@@ -241,6 +241,46 @@ def test_canvas_run_starts_team_plan_and_keeps_node_mapping(creator):
     assert creator.post(f"/api/runs/{rid}/cancel").status_code == 200
 
 
+def test_canvas_approval_compiles_and_stops_before_agent_execution(creator, monkeypatch):
+    import time
+    from ruojing.app import app
+    async def never(*args, **kwargs):
+        pytest.fail("画布阶段尚未获批，不得调用模型")
+    monkeypatch.setattr(app.state.services.model, "chat", never)
+    pid = remix(creator)
+    doc = {"nodes": [
+        node("one", "rule", "风格", {"when": "开始", "then": "显示暖色界面"}, exec={"group": "style", "approval": True, "max_stage_tokens": 1}),
+        node("two", "rule", "反馈", {"when": "点击", "then": "高亮"}, exec={"group": "style", "review_after": True, "max_stage_tokens": 1000}),
+    ], "edges": [{"id": "style-link", "from": "one", "to": "two"}]}
+    assert creator.put(f"/api/projects/{pid}/canvas", json={"doc": doc}).status_code == 200
+    compiled = creator.post(f"/api/projects/{pid}/canvas/compile", json={}).json()
+    assert len(compiled["tasks"]) == 1 and compiled["tasks"][0]["approval"] is True
+    assert compiled["tasks"][0]["max_stage_tokens"] == 1 and compiled["tasks"][0]["review_after"]
+    response = creator.post(f"/api/projects/{pid}/canvas/run", json={})
+    assert response.status_code == 200
+    rid = response.json()["run_id"]
+    for _ in range(100):
+        run = creator.get(f"/api/runs/{rid}").json()
+        if run["status"] == "interrupted":
+            break
+        time.sleep(0.02)
+    assert run["status"] == "interrupted", run
+    assert run["pending_calls"][0]["tool"] == "approve_task"
+    assert all(task["status"] == "pending" for task in run["tasks"])
+    pending = run["pending_calls"][0]
+    resumed = creator.post(f"/api/runs/{rid}/resume", json={"resolutions": [
+        {"session_id": pending["session_id"], "key": pending["key"], "decision": "retry"}]})
+    assert resumed.status_code == 200, resumed.text
+    for _ in range(100):
+        run = creator.get(f"/api/runs/{rid}").json()
+        if run.get("pause_reason") == "run_token_budget":
+            break
+        time.sleep(0.02)
+    assert run.get("pause_reason") == "run_token_budget" and run["status"] == "interrupted", {k: run.get(k) for k in ("status", "error", "pending_calls", "token_budget")}
+    assert run["token_budget"]["stages"][compiled["tasks"][0]["id"]]["blocked"]
+    assert creator.post(f"/api/runs/{rid}/cancel").status_code == 200
+
+
 def test_compile_rejects_empty_canvas_and_unknown_role_falls_back(creator):
     pid = remix(creator)
     assert creator.post(f"/api/projects/{pid}/canvas/compile").status_code == 400

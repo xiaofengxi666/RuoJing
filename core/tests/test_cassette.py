@@ -12,6 +12,22 @@ TOOLS = [{"type": "function", "function": {"name": "read_file", "parameters": {"
 MESSAGES = [{"role": "user", "content": "看看文件"}]
 
 
+def test_visual_review_runtime_ids_rebind_but_image_hashes_remain_significant():
+    from ruojing.cassette_normalize import RequestNormalizer
+    def messages(mark):
+        return [dict(role="tool", tool_call_id="call", content=json.dumps(dict(
+            id="vr_" + mark * 32, evidence_id="pt_" + mark * 32,
+            issues=[dict(id="vi_" + mark * 32, review_id="vr_" + mark * 32, detail="button blocked")],
+            frames=[dict(sha256="1" * 64)])))]
+    first, second = messages("a"), messages("b")
+    one, two = RequestNormalizer(first), RequestNormalizer(second)
+    assert one.request(first, None, {}, "test") == two.request(second, None, {}, "test")
+    altered = json.loads(second[0]["content"])
+    altered["frames"][0]["sha256"] = "2" * 64
+    second[0]["content"] = json.dumps(altered)
+    assert one.request(first, None, {}, "test") != RequestNormalizer(second).request(second, None, {}, "test")
+
+
 def run_chat(model, messages=MESSAGES, *, model_name="model-a"):
     deltas, tool_calls = [], []
 

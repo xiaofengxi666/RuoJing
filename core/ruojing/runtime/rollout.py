@@ -16,10 +16,11 @@ class JournalError(RuntimeError):
 
 
 class RecoveryRequired(RuntimeError):
-    def __init__(self, message, pending=(), *, approval_target=None):
+    def __init__(self, message, pending=(), *, approval_target=None, permission=None):
         super().__init__(message)
         self.pending = list(pending)
         self.approval_target = approval_target
+        self.permission = permission
 
 
 def rollout_dir(storage, project_id, run_id):
@@ -58,7 +59,7 @@ def saved_state(ctx):
     # These are runtime facts, never provider settings/secrets or executable objects.
     keys = ("file_revisions", "output_references", "engine_checks", "plan", "qa", "team_notes", "skill_loads",
             "skill_reference_reads", "knowledge_reads", "playtests", "experience", "blender_artifacts",
-            "file_changes", "mcp_annotations")
+            "file_changes", "mcp_annotations", "visual_reviews")
     return {key: ctx.state[key] for key in keys if key in ctx.state}
 
 
@@ -68,7 +69,7 @@ def restore_state(ctx, state):
             if key in ctx.state:
                 merge_notes(ctx.state[key], value)
         elif key in {"file_revisions", "output_references", "engine_checks", "plan", "qa", "playtests", "experience",
-                     "blender_artifacts", "file_changes", "mcp_annotations"}:
+                     "blender_artifacts", "file_changes", "mcp_annotations", "visual_reviews"}:
             ctx.state[key] = json.loads(json.dumps(value))
 
 
@@ -82,14 +83,18 @@ def merge_notes(notes, additions):
 
 
 class SessionJournal:
+    """Append under the run lease; a failed or stale writer must be reopened."""
     VERSION = 1
 
     def __init__(self, root: Path, identity: dict):
         self.identity = identity
         self.path = filesystem_path(root / (hashlib.sha256(identity["session_id"].encode()).hexdigest() + ".jsonl"))
         self.events = []
+        self._latest = {}
+        self._tools = {}
         self._tail = b""
-        self._valid = b""
+        self._valid_bytes = 0
+        self._failed = False
         if self.path.exists():
             self._read()
         if self.events and self.events[0]["data"] != {"version": self.VERSION, **identity}:
@@ -111,49 +116,67 @@ class SessionJournal:
 
     def _read(self):
         try:
-            raw = self.path.read_bytes()
+            with self.path.open("rb") as stream:
+                for index, line in enumerate(stream, 1):
+                    if not line.endswith(b"\n"):
+                        self._tail = line  # Only an unterminated final record may be discarded.
+                        break
+                    try:
+                        event = json.loads(line)
+                        if (type(event["seq"]) is not int or event["seq"] != len(self.events) + 1
+                                or not isinstance(event["data"], dict)):
+                            raise ValueError("invalid sequence")
+                        checksum = event.pop("checksum")
+                        if checksum != self._checksum(event):
+                            raise ValueError("checksum mismatch")
+                        if event["type"] not in {"header", "checkpoint", "tool.started", "tool.completed", "tool.resolved",
+                                                 "tool.uncertain", "tool.approval_required", "tool.deferred", "model.call", "finished",
+                                                 "permission.decided"}:
+                            raise ValueError("unknown event")
+                        if not self.events and event["type"] != "header":
+                            raise ValueError("missing header")
+                        if self.events and event["type"] == "header":
+                            raise ValueError("duplicate header")
+                        event["checksum"] = checksum
+                        self._remember(event)
+                    except (ValueError, TypeError, KeyError) as error:
+                        raise JournalError(f"执行日志第 {index} 行损坏，不能跳过执行记录") from error
+                    self._valid_bytes += len(line)
         except OSError as error:
             raise JournalError("无法读取执行日志，已停止恢复") from error
-        lines = raw.splitlines(keepends=True)
-        valid = []
-        for index, line in enumerate(lines):
-            if index == len(lines) - 1 and not line.endswith(b"\n"):
-                self._tail = line  # Only an unterminated final record may be discarded.
-                break
-            try:
-                event = json.loads(line)
-                if event["seq"] != len(self.events) + 1 or not isinstance(event["data"], dict):
-                    raise ValueError("invalid sequence")
-                checksum = event.pop("checksum")
-                if checksum != self._checksum(event):
-                    raise ValueError("checksum mismatch")
-                if event["type"] not in {"header", "checkpoint", "tool.started", "tool.completed", "tool.resolved",
-                                         "tool.uncertain", "tool.approval_required", "tool.deferred", "model.call", "finished"}:
-                    raise ValueError("unknown event")
-                if not self.events and event["type"] != "header":
-                    raise ValueError("missing header")
-                if self.events and event["type"] == "header":
-                    raise ValueError("duplicate header")
-                event["checksum"] = checksum
-            except (ValueError, TypeError, KeyError) as error:
-                raise JournalError(f"执行日志第 {index + 1} 行损坏，不能跳过执行记录") from error
-            self.events.append(event)
-            valid.append(line)
-        self._valid = b"".join(valid)
+
+    def _remember(self, event):
+        if event["type"].startswith("tool."):
+            self._tools[event["data"]["key"]] = event
+        self._latest[event["type"]] = event
+        self.events.append(event)
+
+    def _check_size(self, stream):
+        # The run lease owns exclusion; this also rejects an outdated in-process handle.
+        if stream.seek(0, os.SEEK_END) != self._valid_bytes + len(self._tail):
+            self._failed = True
+            raise JournalError("执行日志已被其他写入修改，已停止执行，请重新读取并核对后恢复")
 
     @staticmethod
     def _checksum(event):
         return hashlib.sha256(json.dumps(event, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
 
     def append(self, kind, data):
+        if self._failed:
+            raise JournalError("执行日志上次写入状态未确认，不能继续追加，请重新读取并核对后恢复")
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             if self._tail:
-                # Keep forensic bytes; normal journal writes never overwrite records.
-                _atomic_write(self.path.with_suffix(f".torn-{uuid.uuid4().hex}.bin"), self._tail)
-                _atomic_write(self.path, self._valid)
+                with self.path.open("r+b") as stream:
+                    self._check_size(stream)
+                    # Preserve the torn bytes durably before touching the tail; the valid prefix stays in place.
+                    _atomic_write(self.path.with_suffix(f".torn-{uuid.uuid4().hex}.bin"), self._tail)
+                    stream.truncate(self._valid_bytes)
+                    stream.flush()
+                    os.fsync(stream.fileno())
                 self._tail = b""
         except OSError as error:
+            self._failed = True
             raise JournalError("无法准备执行日志，已停止执行") from error
         if not self.events and kind != "header":
             self.append("header", {"version": self.VERSION, **self.identity})
@@ -162,16 +185,21 @@ class SessionJournal:
         encoded = (json.dumps(event, ensure_ascii=False) + "\n").encode()
         try:
             with self.path.open("ab") as stream:
-                stream.write(encoded)
+                self._check_size(stream)
+                if stream.write(encoded) != len(encoded):
+                    raise OSError("incomplete journal write")
                 stream.flush()
                 os.fsync(stream.fileno())
         except OSError as error:
             # Do not retry in this instance: the last append may have partially landed.
+            self._failed = True
             raise JournalError("执行日志未能持久保存，已停止执行，重启后需核对最后一次调用") from error
-        self.events.append(json.loads(encoded))
+        self._valid_bytes += len(encoded)
+        self._remember(json.loads(encoded))
 
     def latest(self, kind):
-        return next((event["data"] for event in reversed(self.events) if event["type"] == kind), None)
+        event = self._latest.get(kind)
+        return event["data"] if event else None
 
     def snapshot(self):
         """最近检查点，messages 由各检查点依次折叠而成。
@@ -184,12 +212,14 @@ class SessionJournal:
                 continue
             data = event["data"]
             if "messages" in data:
-                messages = data["messages"]
+                if not isinstance(data["messages"], list):
+                    raise JournalError(f"执行日志第 {event['seq']} 条检查点消息无效，无法恢复")
+                messages = list(data["messages"])
             else:
                 base, tail = data.get("base"), data.get("tail")
                 if type(base) is not int or not 0 <= base <= len(messages) or not isinstance(tail, list):
                     raise JournalError(f"执行日志第 {event['seq']} 条检查点不连续，无法恢复")
-                messages = messages[:base] + tail
+                messages[base:] = tail
             latest = data
         if latest is None:
             return None
@@ -199,8 +229,17 @@ class SessionJournal:
         return snapshot
 
     def tool_record(self, key):
-        return next((event for event in reversed(self.events)
-                     if event["type"].startswith("tool.") and event["data"]["key"] == key), None)
+        key = key.split("@approval:", 1)[0]
+        return self._tools.get(key)
+
+    @staticmethod
+    def decision_key(event):
+        key = event["data"]["key"]
+        if event["type"] == "tool.approval_required":
+            # The public recovery key binds the user's selection to the exact
+            # proposal displayed. The Agent's durable step/index remains stable.
+            key += "@approval:" + str(event["data"].get("approval_target") or "")
+        return key
 
     @staticmethod
     def unresolved(event):
@@ -208,31 +247,36 @@ class SessionJournal:
             event["type"] == "tool.completed" and event["data"].get("uncertain", False))
 
     def pending(self, registry):
-        latest = {}
-        for event in self.events:
-            if event["type"].startswith("tool."):
-                latest[event["data"]["key"]] = event
         return [
-            {"session_id": self.identity["session_id"], "key": key,
+            {"session_id": self.identity["session_id"], "key": self.decision_key(event),
              "tool": event["data"]["call"]["name"],
              # Keep the full proposed operation so the user can review what they authorize.
              "arguments": event["data"]["call"]["arguments"],
+             "message": event["data"].get("message", ""),
              "reason": "approval" if event["type"] == "tool.approval_required" else
                        "question" if event["data"]["call"]["name"] == "ask_user" else "uncertain"}
-            for key, event in latest.items()
+            for event in self._tools.values()
             if self.unresolved(event)
             and (event["type"] != "tool.started" or not registry.replay_safe(event["data"]["call"]["name"]))
         ]
 
     def resolve(self, key, decision, value=""):
         event = self.tool_record(key)
-        if not event or not self.unresolved(event) or decision not in {"retry", "skip", "answer"}:
+        if (not event or not self.unresolved(event) or key != self.decision_key(event)
+                or decision not in {"retry", "skip", "answer"}):
             raise RecoveryRequired("待核对调用已改变，请刷新运行详情后重试")
+        key = event["data"]["key"]
         if decision == "answer":
             if event["data"]["call"]["name"] != "ask_user" or not str(value or "").strip():
                 raise RecoveryRequired("只有待回答的问题可以提交回答，且回答不能为空")
         elif str(value or "").strip():
             raise RecoveryRequired("重试或跳过不需要回答内容")
+        if event["type"] == "tool.approval_required":
+            self.append("permission.decided", {**(event["data"].get("permission") or {}),
+                "tool": event["data"]["call"]["name"], "call_key": key,
+                "target": event["data"].get("approval_target"), "actor": "user", "rule": "human_decision",
+                "decision": "allow" if decision == "retry" else "deny",
+                "reason": "用户允许本次操作。" if decision == "retry" else "用户拒绝本次操作。"})
         self.append("tool.resolved", {"key": key, "decision": decision, "value": str(value or "")[:4000],
                                       "approval_target": event["data"].get("approval_target") if decision == "retry" else None,
                                       "reason": "approval" if event["type"] == "tool.approval_required" else "uncertain"})

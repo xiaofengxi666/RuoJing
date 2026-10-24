@@ -111,7 +111,7 @@ def scripted_playtesting(monkeypatch):
     async def browser(_browser, game_dir, output, scenario):
         output.mkdir(parents=True, exist_ok=True)
         (output / "frame.png").write_bytes(base64.b64decode(
-            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII="))
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC"))
         return dict(name=scenario.name, device=scenario.device, ok=True, steps=[], initial={},
             checks=[dict(area=area, label=area, passed=True, actual="observed") for area in ("start", "controls", "progress", "ending", "restart")],
             screenshots=[dict(file="frame.png", label="受控浏览器夹具")], errors=[], blocked_requests=[],

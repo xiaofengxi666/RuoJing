@@ -19,9 +19,12 @@ from .rollout import JournalError, RecoveryRequired
 
 class RunBudgetPause(RecoveryRequired):
     def __init__(self, budget):
+        if budget.get("stages") and not budget.get("global_blocked"):
+            budget = next((s for s in budget["stages"].values() if s["blocked"]), budget)
         self.budget = budget
-        super().__init__(f"本次运行 Token 预算不足（已用 {budget['used']} / 上限 {budget['limit']}），"
-                         "已保留成果和检查点。请提高总预算后继续，或结束本次运行。")
+        label = f"阶段 {budget['stage_id']}" if budget.get("stage_id") else "本次运行"
+        super().__init__(f"{label} Token 预算不足（已用 {budget['used']} / 上限 {budget['limit']}），"
+                         "已保留成果和检查点。请提高对应预算后继续，或结束本次运行。")
 
 
 class RunTokenBudget:
@@ -36,8 +39,11 @@ class RunTokenBudget:
                 data = envelope["data"]
                 if envelope["checksum"] != self._digest(data) or data["version"] != 1:
                     raise ValueError("invalid budget ledger")
-                if type(data["limit"]) is not int or not 0 < data["limit"] <= 100_000_000:
+                if type(data["limit"]) is not int or not 0 <= data["limit"] <= 100_000_000:
                     raise ValueError("invalid limit")
+                for stage in data.get("stages", {}).values():
+                    if type(stage["limit"]) is not int or not 0 < stage["limit"] <= 100_000_000:
+                        raise ValueError("invalid stage limit")
                 for entry in data["entries"]:
                     if entry["status"] not in {"inflight", "completed", "unknown"}:
                         raise ValueError("invalid request state")
@@ -61,16 +67,35 @@ class RunTokenBudget:
             entry[key] for entry in self.data["entries"] if entry["status"] != "inflight"
         ) for key in ("prompt_tokens", "completion_tokens")}
 
-    def snapshot(self):
-        used = sum(self.usage().values())
-        reserved = sum(e["prompt_tokens"] + e["completion_tokens"] for e in self.data["entries"]
+    def snapshot(self, stage_id=None):
+        entries = [e for e in self.data["entries"] if stage_id is None or e.get("stage_id") == stage_id]
+        scope = self.data if stage_id is None else self.data["stages"][stage_id]
+        used = (sum(self.usage().values()) if stage_id is None else
+                sum(e["prompt_tokens"] + e["completion_tokens"] for e in entries if e["status"] != "inflight"))
+        reserved = sum(e["prompt_tokens"] + e["completion_tokens"] for e in entries
                        if e["status"] == "inflight")
-        limit = self.data["limit"]
-        return dict(limit=limit, used=used, reserved=reserved, remaining=max(0, limit - used - reserved),
-                    exhausted=used >= limit, blocked=self.data["blocked"], required=self.data["required"],
-                    estimated_tokens=sum(e["prompt_tokens"] + e["completion_tokens"] for e in self.data["entries"]
+        limit = scope["limit"]
+        result = dict(limit=limit, used=used, reserved=reserved, remaining=max(0, limit - used - reserved),
+                    exhausted=bool(limit and used >= limit), blocked=scope["blocked"], required=scope["required"],
+                    estimated_tokens=sum(e["prompt_tokens"] + e["completion_tokens"] for e in entries
                                          if e.get("estimated") and e["status"] != "inflight"),
-                    unknown_requests=sum(e["status"] == "unknown" for e in self.data["entries"]))
+                    unknown_requests=sum(e["status"] == "unknown" for e in entries))
+        if stage_id is not None:
+            result["stage_id"] = stage_id
+        elif self.data.get("stages"):
+            result["stages"] = {key: self.snapshot(key) for key in self.data["stages"]}
+            result["global_blocked"] = result["blocked"]
+            result["blocked"] = result["blocked"] or any(s["blocked"] for s in result["stages"].values())
+        return result
+
+    def add_stage(self, stage_id, limit):
+        """Declare once; recovery and task retries cannot reset a consumed allowance."""
+        if type(limit) is not int or not 0 < limit <= 100_000_000:
+            raise ValueError("阶段预算须为 1–100000000 之间的整数")
+        stages = self.data.setdefault("stages", {})
+        if stage_id not in stages:
+            stages[stage_id] = dict(limit=limit, blocked=False, required=0)
+            self._persist()
 
     def _persist(self):
         try:
@@ -80,8 +105,10 @@ class RunTokenBudget:
         except (OSError, ValueError) as error:
             raise JournalError("无法持久保存运行预算，已停止模型请求。") from error
 
-    def validate_increase(self, limit):
-        snapshot = self.snapshot()
+    def validate_increase(self, limit, stage_id=None):
+        if stage_id is not None and stage_id not in self.data.get("stages", {}):
+            raise RecoveryRequired("阶段预算不存在，请刷新后重试。")
+        snapshot = self.snapshot(stage_id)
         if type(limit) is not int or not 0 < limit <= 100_000_000:
             raise RecoveryRequired("新的总预算须为 1–100000000 之间的整数。")
         if limit <= snapshot["limit"]:
@@ -89,16 +116,21 @@ class RunTokenBudget:
         if limit < snapshot["used"] + max(1, snapshot["required"]):
             raise RecoveryRequired(f"新的总预算至少需要 {snapshot['used'] + max(1, snapshot['required'])} Tokens。")
 
-    def increase(self, limit):
-        self.validate_increase(limit)
-        self.data.update(limit=limit, blocked=False, required=0)
+    def increase(self, limit, stage_id=None):
+        self.validate_increase(limit, stage_id)
+        scope = self.data if stage_id is None else self.data["stages"][stage_id]
+        scope.update(limit=limit, blocked=False, required=0)
         self._persist()
 
-    async def chat(self, provider, messages, tools=None, *, identity, factor=1.0,
+    async def chat(self, provider, messages, tools=None, *, identity, factor=1.0, stage_id=None,
                    on_admitted=lambda output: None, accounting=None, on_accounting=lambda data: None, **kwargs):
         # Store only a request hash and the response. Credentials/callbacks are never part of the ledger.
         request = {key: value for key, value in kwargs.items() if not key.startswith("on_")}
         key = self._digest(dict(identity=identity, messages=messages, tools=tools, options=request))
+        if stage_id is not None:
+            if stage_id not in self.data.get("stages", {}):
+                raise JournalError("阶段预算记录缺失，已停止请求。")
+            key = self._digest(dict(request=key, stage_id=stage_id))
         prompt = estimate_tokens(messages, tools, factor=factor)
         output = max(1, int(kwargs["max_tokens"]))
         required = prompt + min(256, output)
@@ -115,16 +147,27 @@ class RunTokenBudget:
                     value = json.loads(json.dumps(cached["reply"]))
                     value["tool_calls"] = [ToolCall(**call) for call in value["tool_calls"]]
                     return ChatResult(**value)
-                snapshot = self.snapshot()
-                if self.data["blocked"] or (snapshot["remaining"] < required and not snapshot["reserved"]):
-                    self.data.update(blocked=True, required=max(required, self.data["required"]))
-                    self._persist()
-                    raise RunBudgetPause(self.snapshot())
-                if snapshot["remaining"] >= required:
-                    output = min(output, snapshot["remaining"] - prompt)
+                scopes = [(None, self.data)]
+                if stage_id is not None:
+                    scopes.append((stage_id, self.data["stages"][stage_id]))
+                available = []
+                for name, scope in scopes:
+                    if not scope["limit"]:
+                        continue  # A phase-only ledger has no aggregate run cap.
+                    snapshot = self.snapshot(name)
+                    if scope["blocked"] or (snapshot["remaining"] < required and not snapshot["reserved"]):
+                        scope.update(blocked=True, required=max(required, scope["required"]))
+                        self._persist()
+                        raise RunBudgetPause(self.snapshot(name))
+                    available.append(snapshot["remaining"])
+                remaining = min(available) if available else prompt + output
+                if remaining >= required:
+                    output = min(output, remaining - prompt)
                     break
                 await self.condition.wait()
             entry = dict(key=key, status="inflight", prompt_tokens=prompt, completion_tokens=output, output_limit=output)
+            if stage_id is not None:
+                entry["stage_id"] = stage_id
             entry["accounting"] = {"request_id": uuid.uuid4().hex,
                                    "pricing": deepcopy(accounting() if callable(accounting) else accounting)}
             self.data["entries"].append(entry)

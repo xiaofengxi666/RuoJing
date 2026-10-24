@@ -2,12 +2,14 @@ import { useState } from 'react'
 import { ChevronDown, LoaderCircle } from 'lucide-react'
 import { TASK_STATUS_LABEL } from '../feed'
 import { roleColor, roleOf, useMeta } from '../meta'
-import type { Task } from '../types'
+import type { Task, SteeringInput } from '../types'
 import ExperienceDetails from './ExperienceDetails'
 import TaskDiffPanel from './TaskDiffPanel'
 
 type Props = {
   runId?: string
+  feedbackEnabled?: boolean
+  decisions?: SteeringInput[]
   tasks: Task[]
   selected: string | null
   onSelect: (taskId: string) => void
@@ -16,7 +18,7 @@ type Props = {
 
 const TASK_TONE: Record<string, string> = { running: 'busy', completed: 'good', incomplete: 'warn', failed: 'bad', cancelled: 'warn' }
 
-export default function TaskBoard({ tasks, selected, onSelect, planning, runId }: Props) {
+export default function TaskBoard({ tasks, selected, onSelect, planning, runId, feedbackEnabled = false, decisions }: Props) {
   const { roles } = useMeta()
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
 
@@ -135,7 +137,9 @@ export default function TaskBoard({ tasks, selected, onSelect, planning, runId }
                     </>
                   )}
                   {t.error && <p className="job-error">{t.error}</p>}
-                  <ExperienceDetails report={t.experience} attempts={t.playtests}/>
+                  <ExperienceDetails report={t.experience} attempts={t.playtests} runId={runId}
+                    feedbackEnabled={feedbackEnabled} decisions={decisions}
+                    earlier={tasks.slice(0, tasks.indexOf(t)).flatMap(item => item.experience?.evidence ?? [])}/>
                   {t.diagnostics && <p className="muted small">执行 {t.steps ?? 0} 步 · 模型重试 {t.diagnostics.model_retries} 次 · 历史整理 {t.diagnostics.context_compactions} 次 · 超限恢复 {t.diagnostics.context_overflow_retries ?? 0} 次</p>}
                   {t.artifacts.length > 0 && (
                     <>

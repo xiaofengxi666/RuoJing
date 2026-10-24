@@ -51,6 +51,18 @@ def test_image_uses_frame_for_viewport_and_view_for_custom_camera():
     assert seen[1] == ("POST", "/view", {"from": "0,-4,1", "look_at": "0,0,1", "max_size": 560})
 
 
+def test_capture_evidence_pairs_metadata_with_the_exact_image_response():
+    from urllib.parse import quote
+    def handler(request):
+        assert request.url.params["evidence"] == "1"
+        return httpx.Response(200, content=PNG, headers={"content-type": "image/png",
+            "x-dsh-evidence": quote(json.dumps(dict(scene="角色", lens=50, shading="MATERIAL", view_matrix=[[1, 0, 0, 0]])))})
+    data, meta = asyncio.run(backend(handler).capture_evidence())
+    assert data == PNG and meta["scene"] == "角色" and meta["lens"] == 50
+    missing = backend(lambda request: httpx.Response(200, content=PNG, headers={"content-type": "image/png"}))
+    assert asyncio.run(missing.capture_evidence())[1]["available"] is False
+
+
 def test_act_sends_holder_and_keeps_execution_errors_as_data():
     def handler(request):
         body = json.loads(request.content)
@@ -110,7 +122,12 @@ def test_tool_failure_tells_agent_to_fall_back(services, monkeypatch):
         raise BlenderRTError("无法连接")
 
     monkeypatch.setattr(BlenderRT, "act", unavailable)
-    ok, output = asyncio.run(registry.call(ToolContext(svc, pid), "blender_rt_do", {"code": "pass"}, ["blender_rt_do"]))
+    from ruojing.runtime.permissions import evaluate
+    ctx = ToolContext(svc, pid)
+    # This tests the authorized transport failure; approval itself is covered by
+    # test_permissions. No native code is executed by the mocked transport.
+    ctx.approval_target = evaluate(ctx, "blender_rt_do", {"code": "pass", "timeout_s": 120}).target
+    ok, output = asyncio.run(registry.call(ctx, "blender_rt_do", {"code": "pass"}, ["blender_rt_do"]))
     assert not ok and "build_parametric_model" in output.text
 
 

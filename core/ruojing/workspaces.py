@@ -79,9 +79,9 @@ class Workspaces:
             if sum(len(s["instructions"]) for s in skills if not s["roles"] or role in s["roles"]) > ALWAYS_BUDGET:
                 raise ValueError(f"本项目 {role} 的常驻技能超过 {ALWAYS_BUDGET} 字，请改为按需加载")
 
-    def save_skill(self, pid, body: SkillInput, identity=None):
+    def save_skill(self, pid, body: SkillInput, identity=None, *, origin=None, data=None):
         with self.storage._lock:
-            data = self.get(pid)
+            data = self.get(pid) if data is None else copy.deepcopy(data)
             old = next((s for s in data["skills"] if s["id"] == identity), None)
             if identity and old is None:
                 raise KeyError(identity)
@@ -98,6 +98,10 @@ class Workspaces:
                          created_at=old["created_at"] if old else stamp, updated_at=stamp)
             if source or (old and old.get("source_run_id")):
                 skill["source_run_id"] = source or old["source_run_id"]
+            if origin:
+                skill["origin"] = copy.deepcopy(origin)
+            if old:
+                data.setdefault("skill_versions", {}).setdefault(identity, []).append(copy.deepcopy(old))
             data["skills"] = [s for s in data["skills"] if s["id"] != identity] + [skill]
             self.check_budget(pid, data)
             self.save(pid, data)
@@ -111,5 +115,24 @@ class Workspaces:
                 raise KeyError(identity)
             if old["version"] != version:
                 raise LibraryConflict("项目技能已更新，请刷新后再删除")
+            data.setdefault("skill_versions", {}).setdefault(identity, []).append(copy.deepcopy(old))
             data["skills"] = [s for s in data["skills"] if s["id"] != identity]
             self.save(pid, data)
+
+    def skill_versions(self, pid, identity):
+        with self.storage._lock:
+            data = self.get(pid)
+            current = next((s for s in data["skills"] if s["id"] == identity), None)
+            versions = data.get("skill_versions", {}).get(identity, []) + ([current] if current else [])
+            if not versions:
+                raise KeyError(identity)
+            return copy.deepcopy(versions)
+
+    def restore_skill(self, pid, identity, version, expected_version):
+        with self.storage._lock:
+            historical = next((s for s in self.skill_versions(pid, identity) if s["version"] == version), None)
+            if historical is None:
+                raise KeyError(version)
+            body = WorkspaceSkillInput(**{k: v for k, v in historical.items() if k in WorkspaceSkillInput.model_fields},
+                                       expected_version=expected_version)
+            return self.save_skill(pid, body, identity, origin={"restored_from": version, "actor": "user"})

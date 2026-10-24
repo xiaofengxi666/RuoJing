@@ -4,12 +4,14 @@ import copy
 import time
 
 from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi.responses import Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from .config import DEFAULTS, SECRET_KEYS
 from .library import KnowledgeInput, LibraryConflict, SkillInput
 from .knowledge_sources import SourceInput, SourcePatch, SyncInput, ResolveInput
 from .llm import OpenAICompatible
+from .skillhub import SkillHubExport, export_skill_package
 
 router = APIRouter(prefix="/api")
 
@@ -41,6 +43,13 @@ async def create_skill(request: Request, body: SkillInput):
     return mutate(lambda: library(request).save("skills", body))
 
 
+@router.post("/skills/skillhub-export")
+def export_skillhub(body: SkillHubExport):
+    return Response(export_skill_package(body), media_type="application/zip", headers={
+        "Content-Disposition": f'attachment; filename="{body.filename}"',
+    })
+
+
 @router.put("/skills/{item_id}")
 async def update_skill(request: Request, item_id: str, body: SkillInput):
     return mutate(lambda: library(request).save("skills", body, item_id))
@@ -48,6 +57,22 @@ async def update_skill(request: Request, item_id: str, body: SkillInput):
 
 class SkillToggle(BaseModel):
     enabled: bool
+
+
+class SkillRestore(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    version: int = Field(ge=1)
+    expected_version: int = Field(ge=1)
+
+
+@router.get("/skills/{item_id}/versions")
+def skill_versions(request: Request, item_id: str):
+    return mutate(lambda: library(request).skill_versions(item_id))
+
+
+@router.post("/skills/{item_id}/restore")
+def restore_skill(request: Request, item_id: str, body: SkillRestore):
+    return mutate(lambda: library(request).restore_skill(item_id, body.version, body.expected_version))
 
 
 class PackSkillToggle(BaseModel):

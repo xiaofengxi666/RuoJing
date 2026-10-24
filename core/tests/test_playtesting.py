@@ -166,6 +166,101 @@ def test_real_browser_waits_for_temporarily_locked_debugger_file(tmp_path, monke
     assert len(locked) == 1 and result["ok"] and not result["errors"], result
 
 
+def test_real_browser_visual_capture_waits_for_assets_and_reuses_seed(tmp_path):
+    browser = WebEngine(Settings(tmp_path / "settings.json")).browser()
+    if not browser:
+        pytest.skip("需要已安装的 Chromium/Edge/Chrome")
+    root = tmp_path / "game"
+    root.mkdir()
+    (root / "index.html").write_text('''<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
+        <h1>Visual fixture</h1><script>
+        const sample = Math.random(); let phase='loading'; window.__ruojingReady=false;
+        window.__ruojingInspect=()=>({phase,sample,width:innerWidth,height:innerHeight});
+        setTimeout(()=>{phase='ready';window.__ruojingReady=true;},350);
+        </script>''', encoding="utf-8")
+    steps = PlayScenario(name="受控视觉截图", seed=17, width=800, height=600,
+                         steps=[dict(action="inspect", label="资源就绪", expect=dict(area="layout", path="phase", value="ready"))])
+    first = asyncio.run(run_scenario(browser, root, tmp_path / "first", steps))
+    second = asyncio.run(run_scenario(browser, root, tmp_path / "second", steps))
+    assert first["ok"] and second["ok"], (first, second)
+    assert first["initial"]["state"]["phase"] == "ready"
+    assert first["initial"]["state"]["sample"] == second["initial"]["state"]["sample"]
+    assert first["capture_environment"] == dict(width=800, height=600, device_scale_factor=1, seed=17)
+    assert first["screenshots"][0]["width"] == 800 and first["screenshots"][0]["height"] == 600
+
+
+def test_explicit_keyframes_are_bounded_before_browser_start():
+    with pytest.raises(ValueError, match="关键帧"):
+        PlayScenario(name="关键画面", steps=[dict(action="inspect", label=str(i), capture=True) for i in range(8)])
+
+
+def test_controlled_setup_requires_seed_and_preserves_old_scenario_keys():
+    from ruojing.playtesting import scenario_key
+    setup = dict(scene="room", state="hurt", camera="front", time_ms=400)
+    old = dict(name="受伤画面", steps=[dict(action="inspect", label="受伤")])
+    assert scenario_key(old) == scenario_key({**old, "visual_setup": None})
+    with pytest.raises(ValueError, match="seed"):
+        PlayScenario(**old, visual_setup=setup)
+    assert scenario_key({**old, "seed": 1, "visual_setup": setup}) != scenario_key({**old, "seed": 1})
+
+
+def test_real_browser_controlled_checkpoint_fixes_state_camera_and_time(tmp_path):
+    from ruojing.visual import digest
+    browser = WebEngine(Settings(tmp_path / "settings.json")).browser()
+    if not browser:
+        pytest.skip("需要已安装的 Chromium/Edge/Chrome")
+    root = tmp_path / "game"
+    root.mkdir()
+    (root / "index.html").write_text('''<!doctype html><h1>受控场景</h1><script>
+        let state={phase:'menu'};
+        window.__ruojingInspect=()=>state;
+        window.__ruojingVisualCheckpoint=async function(setup){
+          await new Promise(resolve=>setTimeout(resolve,120));
+          state={...setup,frozen:true,sample:Math.random()};
+          document.querySelector('h1').textContent=JSON.stringify(state);
+          return state;
+        };
+        </script>''', encoding="utf-8")
+    setup = dict(scene='room";window.injected=true;//', state="hurt", camera="front", time_ms=400)
+    scenario = PlayScenario(name="固定受伤画面", seed=23, visual_setup=setup,
+        steps=[dict(action="inspect", label="受伤", expect=dict(area="feedback", path="state", value="hurt"))])
+    first = asyncio.run(run_scenario(browser, root, tmp_path / "first", scenario))
+    second = asyncio.run(run_scenario(browser, root, tmp_path / "second", scenario))
+    assert first["ok"] and second["ok"], (first["errors"], second["errors"])
+    assert first["initial"]["state"] == second["initial"]["state"]
+    assert first["capture_environment"]["checkpoint_ack"] == {**setup, "seed": 23, "frozen": True}
+    assert digest((tmp_path / "first" / first["screenshots"][0]["file"]).read_bytes()) == digest((tmp_path / "second" / second["screenshots"][0]["file"]).read_bytes())
+    # Unsupported projects must fail explicitly, never silently use the default scene.
+    (root / "index.html").write_text("<!doctype html><h1>No checkpoint hook</h1>", encoding="utf-8")
+    unsupported = asyncio.run(run_scenario(browser, root, tmp_path / "unsupported", scenario))
+    assert not unsupported["ok"] and not unsupported["screenshots"]
+    assert any("未确认受控视觉" in error for error in unsupported["errors"])
+
+
+def test_real_browser_keeps_late_keyframes_and_waits_for_new_scene_resources(tmp_path):
+    browser = WebEngine(Settings(tmp_path / "settings.json")).browser()
+    if not browser:
+        pytest.skip("需要已安装的 Chromium/Edge/Chrome")
+    root = tmp_path / "game"
+    root.mkdir()
+    (root / "index.html").write_text('''<!doctype html><button id="scene">展开菜单</button><script>
+        let phase='ready'; window.__ruojingInspect=()=>({phase});
+        document.querySelector('button').onclick=()=>{window.__ruojingReady=false;phase='loading';
+          setTimeout(()=>{phase='menu';window.__ruojingReady=true;},400);};
+        </script>''', encoding="utf-8")
+    scenario = PlayScenario(name="后段关键画面", steps=[
+        *[dict(action="inspect", label=f"普通断言{i}", duration_ms=0,
+               expect=dict(area="layout", path="phase", value="ready")) for i in range(9)],
+        dict(action="click", selector="#scene", duration_ms=0, label="菜单展开", capture=True),
+        dict(action="inspect", label="完成", duration_ms=0)])
+    result = asyncio.run(run_scenario(browser, root, tmp_path / "evidence", scenario))
+    assert result["ok"], result["errors"]
+    assert len(result["screenshots"]) == 8
+    frame = next(item for item in result["screenshots"] if item["label"] == "菜单展开")
+    assert frame["state"]["phase"] == "menu" and frame["step_index"] == 9
+    assert result["screenshots"][-1]["label"] == "完成"
+
+
 @pytest.mark.parametrize("device,broken", [("desktop", False), ("mobile", False), ("desktop", True)])
 def test_real_browser_finds_broken_restart_without_script_errors(tmp_path, device, broken):
     engine = WebEngine(Settings(tmp_path / "settings.json"))
@@ -221,6 +316,25 @@ def test_experience_gate_rejects_missing_failed_stale_and_partial_evidence(servi
         assert ctx.state["experience"]["passed"]
 
     asyncio.run(test())
+
+
+def test_controlled_visual_evidence_never_proves_real_gameplay(services):
+    from ruojing.acceptance import evaluate_criteria, normalize_contract
+    svc = services(lambda *_: reply(""))
+    pid = svc.storage.create_project("预设不能替代实测", "web", "2d")["id"]
+    ctx = ToolContext(svc, pid, role="playtester")
+    records = [evidence(ctx, device) for device in ("desktop", "mobile")]
+    for entry in records:
+        entry["scenario"] = dict(visual_setup=dict(scene="level", state="won", camera="front", time_ms=0))
+        for check in entry["checks"]:
+            check["criterion_id"] = "ending"
+    ctx.state["playtests"] = {entry["id"]: entry for entry in records}
+    with pytest.raises(ToolFailure, match="缺少成功的玩法断言"):
+        asyncio.run(report_experience(ctx, ExperienceArgs(passed=True, summary="声称预设过关", evidence_ids=list(ctx.state["playtests"]))))
+    ctx.state["acceptance"] = normalize_contract(dict(goal="真实过关", criteria=[dict(
+        id="ending", description="真实过关", method="playtest", procedure="正常操作到达结算")]), "web")
+    ctx.state["acceptance_playtests"] = records
+    assert evaluate_criteria(ctx, [])[0]["status"] == "unverified"
 
 
 def test_experience_failure_triggers_engineer_fix_and_new_playtest(services, scripted_playtesting, monkeypatch):

@@ -20,6 +20,7 @@
 - 使用 `requestAnimationFrame` + 固定上限的 `dt`（`Math.min(dt, 0.05)`）。
 - 按 `Math.min(devicePixelRatio || 1, 2)` 缩放画布；逻辑坐标使用 CSS 像素，输入坐标从画布 boundingClientRect 换算。限制像素比，避免手机高分屏产生不必要的 GPU 负担。
 - 图片加载：`const img = new Image(); img.src = './assets/x.png'; await img.decode();`，全部加载完成后再开始游戏。
+- 异步资源较多时，加载前设置 `window.__ruojingReady=false`，资源与首屏准备好后设为 `true`。截图工具等待字体、DOM 图片和这个可选标记；它不是游戏正确性的证明。视觉回归可固定随机种子，但仍需按同一操作流程和状态截图。
 - `render_sprites` 生成的精灵图带同名 `.json` 帧信息（每个动作一行，`anchor` 是脚底在单帧内的像素坐标），按 (x, y) 为脚底位置绘制：
 ```js
 const info = await (await fetch('./assets/hero_side.json')).json();

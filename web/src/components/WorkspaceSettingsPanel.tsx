@@ -5,6 +5,8 @@ import { formatCosts } from '../costs'
 import { useEvents, type Subscribe } from '../events'
 import type { Project, Skill, SkillFields, UsageBucket, WorkspaceContext, WorkspacePolicy, WorkspaceReport, WorkspaceSchedule, WorkspaceSkillFields, WorkspaceUsage } from '../types'
 import './workspace-settings.css'
+import SkillVersions from './SkillVersions'
+import SkillCandidates from './SkillCandidates'
 
 const policies: { key: keyof WorkspacePolicy; title: string; description: string }[] = [
   { key: 'shared_skills', title: '共享技能库', description: '自动参考设置中心的自定义技能与插件技能。内置制作规范始终可用。' },
@@ -14,7 +16,7 @@ const policies: { key: keyof WorkspacePolicy; title: string; description: string
 ]
 const blankSkill = (): SkillFields => ({ name: '', description: '', instructions: '', roles: [], engines: [], enabled: true, activation: 'on_demand' })
 const statusLabel: Record<string, string> = { scheduled: '待执行', queued: '排队中', planning: '规划中', running: '执行中', completed: '已完成', failed: '失败', incomplete: '未完成', cancelled: '已取消', interrupted: '等待恢复', awaiting_approval: '等待确认', blocked: '需要处理' }
-const purposeLabel: Record<string, string> = { skill_distill: '技能提炼' }
+const purposeLabel: Record<string, string> = { skill_distill: '技能提炼', skill_evaluation: '技能 A/B 评测' }
 const channelLabel: Record<string, string> = { web: '网页', cli: 'CLI', mcp: 'MCP', im: 'IM', automation: '常驻任务' }
 const tokens = (b: UsageBucket) => `${b.prompt_tokens.toLocaleString()} / ${b.completion_tokens.toLocaleString()}${b.unknown_calls ? `（${b.unknown_calls} 次未知）` : ''}`
 // 服务商未报告缓存命中时显示 —，不当作 0%。
@@ -42,6 +44,7 @@ export default function WorkspaceSettingsPanel({ project, subscribe, onHistory, 
   const [busy, setBusy] = useState(false)
   const [skill, setSkill] = useState<WorkspaceSkillFields | Skill | null>(null)
   const [draftNote, setDraftNote] = useState('')
+  const [asCandidate, setAsCandidate] = useState(false)
   const [usage, setUsage] = useState<WorkspaceUsage | null>(null)
   const [distillRun, setDistillRun] = useState('')
   const [showSchedule, setShowSchedule] = useState(false)
@@ -86,7 +89,8 @@ export default function WorkspaceSettingsPanel({ project, subscribe, onHistory, 
     if (!mounted.current) return
     if (result.draft) {
       setSkill({ engines: [], enabled: true, ...result.draft, source_run_id: result.source_run_id })
-      setDraftNote(`草稿提炼自 ${result.source_run_id}：${result.reason}。请核对内容后保存，保存前不会生效。`)
+      setAsCandidate(true)
+      setDraftNote(`草稿提炼自 ${result.source_run_id}：${result.reason}。保存候选后执行评测，由你确认发布。`)
     } else setDraftNote(`没有生成草稿：${result.reason}`)
   }, '技能提炼已完成。')
 
@@ -113,34 +117,40 @@ export default function WorkspaceSettingsPanel({ project, subscribe, onHistory, 
         <button className="text-button" onClick={onHistory}>查看与修订白盒记忆 →</button>
       </section>
       <section className="workspace-card"><div className="panel-toolbar"><h3>项目专属技能 · {workspace.skills.length}</h3><span className="grow"/>
-        <button onClick={() => setSkill(blankSkill())} disabled={busy}><Plus size={14}/>新建专属技能</button></div>
+        <button onClick={() => { setSkill(blankSkill()); setAsCandidate(false) }} disabled={busy}><Plus size={14}/>新建专属技能</button></div>
         <p className="muted">仅供本项目使用，可将反复验证有效的制作方法整理在这里。编辑技能不会改写历史任务。</p>
         {!!completed.length && <div className="workspace-distill">
           <label>从已完成的制作沉淀<select value={distillRun || completed[0].run_id} disabled={busy} onChange={e => setDistillRun(e.target.value)}>
             {completed.map(run => <option key={run.run_id} value={run.run_id}>{new Date(run.created_at).toLocaleString()} · {run.prompt.slice(0, 40)}</option>)}</select></label>
           <button disabled={busy} onClick={distill}><Sparkles size={14}/>提炼技能草稿</button>
-          <small>调用一次总结模型生成草稿，核对并保存后才会生效；用量计入本项目。</small>
+          <small>调用一次总结模型生成草稿，保存为候选后需评测与人工发布；用量计入本项目。</small>
         </div>}
         {draftNote && <p className="workspace-notice" role="status">{draftNote}</p>}
         {skill && <form className="workspace-form" aria-label="专属技能编辑" onSubmit={event => {
           event.preventDefault()
-          act(() => 'id' in skill ? api.editWorkspaceSkill(project.id, skill) : api.createWorkspaceSkill(project.id, skill), '项目专属技能已保存。', () => { setSkill(null); setDraftNote('') })
+          act(() => asCandidate ? api.createSkillCandidate(project.id, skill, 'id' in skill ? skill : undefined)
+            : 'id' in skill ? api.editWorkspaceSkill(project.id, skill) : api.createWorkspaceSkill(project.id, skill),
+            asCandidate ? '候选已保存，尚未生效。' : '项目专属技能已保存。', () => { setSkill(null); setDraftNote('') })
         }}>
           <label>技能名称<input value={skill.name} required maxLength={80} onChange={e => setSkill({ ...skill, name: e.target.value })}/></label>
           <label>适用场景<input value={skill.description} required maxLength={300} onChange={e => setSkill({ ...skill, description: e.target.value })}/></label>
           <label>制作方法<textarea value={skill.instructions} required maxLength={8000} rows={5} onChange={e => setSkill({ ...skill, instructions: e.target.value })}/></label>
           <label>使用方式<select value={skill.activation} onChange={e => setSkill({ ...skill, activation: e.target.value as SkillFields['activation'] })}><option value="on_demand">专家按需加载</option><option value="always">每次任务参考</option></select></label>
-          <div className="workspace-actions"><button className="primary" disabled={busy} type="submit">保存技能</button><button type="button" disabled={busy} onClick={() => { setSkill(null); setDraftNote('') }}>取消</button></div>
+          <label className="workspace-checkbox"><input type="checkbox" checked={asCandidate} onChange={e => setAsCandidate(e.target.checked)}/>保存为候选，评测后再发布</label>
+          <div className="workspace-actions"><button className="primary" disabled={busy} type="submit">{asCandidate ? '保存候选' : '保存手工技能'}</button><button type="button" disabled={busy} onClick={() => { setSkill(null); setDraftNote('') }}>取消</button></div>
         </form>}
         {!workspace.skills.length && !skill && <p className="muted">还没有专属技能。可以从本项目的验收方法、美术规范或实现约定开始。</p>}
         <div className="workspace-items">{workspace.skills.map(item => <article key={item.id}>
           <strong>{item.name} <small>v{item.version} · {item.enabled ? item.activation === 'always' ? '每次参考' : '按需加载' : '已停用'}</small></strong>
           <p>{item.description}</p>{item.source_run_id && <small className="muted">沉淀自运行 {item.source_run_id}</small>}<details><summary>查看制作方法</summary><pre>{item.instructions}</pre></details>
-          <div className="workspace-actions"><button disabled={busy} onClick={() => setSkill(item)}>编辑</button>
+          <SkillVersions item={item} pid={project.id} onRestored={() => void refresh()}/>
+          <div className="workspace-actions"><button disabled={busy} onClick={() => { setSkill(item); setAsCandidate(false) }}>编辑</button>
+            <button disabled={busy} onClick={() => { setSkill(item); setAsCandidate(true) }}>创建改进候选</button>
             <button disabled={busy} onClick={() => act(() => api.editWorkspaceSkill(project.id, { ...item, enabled: !item.enabled }), '技能状态已保存。')}>{item.enabled ? '停用' : '启用'}</button>
             <button disabled={busy} onClick={() => act(() => api.deleteWorkspaceSkill(project.id, item), '专属技能已移除。')}>移除</button></div>
         </article>)}</div>
       </section>
+      <SkillCandidates project={project} revision={workspace.version} onPublished={() => void refresh()}/>
       <section className="workspace-card"><div className="panel-toolbar"><Clock3 size={18}/><h3>Always-on 常驻任务</h3><span className="grow"/>
         <button disabled={busy} onClick={() => setShowSchedule(!showSchedule)}><Plus size={14}/>安排任务</button></div>
         <p className="muted">核心服务保持运行时按时执行，关闭网页后仍会继续。服务重启会恢复记录；错过的周期合并为一次执行。失败或需要确认时暂停后续派发。</p>

@@ -381,6 +381,10 @@ class Library:
                         version=old["version"] + 1 if old else 1, created_at=old["created_at"] if old else stamp, updated_at=stamp)
             if kind == "skills":
                 item["builtin"] = False
+                if old:
+                    data.setdefault("skill_versions", {}).setdefault(item_id, []).append(copy.deepcopy(old))
+                if origin:
+                    item["origin"] = copy.deepcopy(origin)
             elif kind == "knowledge":
                 item["history"] = ((old.get("history", []) + [{k: v for k, v in old.items() if k != "history"}])[-20:] if old else [])
                 if origin or (old and old.get("origin")):
@@ -415,6 +419,7 @@ class Library:
                 item = next((item for item in data["skills"] if item["id"] == item_id), None)
                 if item is None:
                     raise KeyError(item_id)
+                data.setdefault("skill_versions", {}).setdefault(item_id, []).append(copy.deepcopy(item))
                 item.update(enabled=enabled, version=item["version"] + 1, updated_at=now())
             self._check_always_budget(data, item_id)
             self._commit(data)
@@ -446,8 +451,27 @@ class Library:
                 raise KeyError(item_id)
             if old["version"] != version:
                 raise LibraryConflict("内容已更新，请刷新后再删除")
+            if kind == "skills":
+                data.setdefault("skill_versions", {}).setdefault(item_id, []).append(copy.deepcopy(old))
             data[kind] = [item for item in data[kind] if item["id"] != item_id]
             self._commit(data)
+
+    def skill_versions(self, item_id):
+        with self._lock:
+            current = next((s for s in self._data["skills"] if s["id"] == item_id), None)
+            versions = self._data.get("skill_versions", {}).get(item_id, []) + ([current] if current else [])
+            if not versions:
+                raise KeyError(item_id)
+            return copy.deepcopy(versions)
+
+    def restore_skill(self, item_id, version, expected_version):
+        with self._lock:
+            historical = next((s for s in self.skill_versions(item_id) if s["version"] == version), None)
+            if historical is None:
+                raise KeyError(version)
+            body = SkillInput(**{k: v for k, v in historical.items() if k in SkillInput.model_fields},
+                              expected_version=expected_version)
+            return self.save("skills", body, item_id, origin={"restored_from": version, "actor": "user"})
 
     def snapshot(self, project: dict, prompt: str, settings, skill_ids: list[str] | None = None,
                  role: str | None = None, knowledge_enabled: bool = True, workspace: dict | None = None):

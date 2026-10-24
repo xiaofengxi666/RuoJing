@@ -17,6 +17,8 @@ import weakref
 
 import httpx
 
+from .paths import filesystem_path
+
 DeltaCallback = Callable[[str], Awaitable[None] | None]
 RetryCallback = Callable[[dict], Awaitable[None] | None]
 ToolCallCallback = Callable[["ToolCall", int], Awaitable[None] | None]
@@ -79,7 +81,7 @@ class ChatModel(Protocol):
 
 def image_part(path: Path) -> dict:
     mime = mimetypes.guess_type(path.name)[0] or "image/png"
-    data = base64.b64encode(path.read_bytes()).decode()
+    data = base64.b64encode(filesystem_path(path).read_bytes()).decode()
     return {"type": "image_url", "image_url": {"url": f"data:{mime};base64,{data}"}}
 
 

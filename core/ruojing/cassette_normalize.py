@@ -10,7 +10,7 @@ import re
 
 PREFIX = "<ruojing-cassette:"
 TOKEN = re.compile(r"<ruojing-cassette:[a-zA-Z0-9_.:-]+>")
-RUNTIME_ID = re.compile(r"(?<![\w-])(?:prj|run|asset|ast|pt|out|kn|note)_(?:[a-f0-9]{32}|[a-f0-9]{12})(?![\w-])")
+RUNTIME_ID = re.compile(r"(?<![\w-])(?:prj|run|asset|ast|pt|out|kn|note|vi|vr)_(?:[a-f0-9]{32}|[a-f0-9]{12})(?![\w-])")
 TIMESTAMP = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})")
 TIME_FIELDS = {"created_at", "updated_at", "timestamp", "ts"}
 JSON_STRING = re.compile(r'"(?:[^"\\]|\\.)*"')
@@ -87,7 +87,7 @@ class RequestNormalizer:
         if isinstance(value, dict):
             for key in sorted(value):
                 item = value[key]
-                if key in {"id", "project_id", "run_id", "asset_id", "evidence_id", "reference"} and isinstance(item, str):
+                if key in {"id", "project_id", "run_id", "asset_id", "evidence_id", "reference", "review_id", "visual_issue_id", "issue_id"} and isinstance(item, str):
                     if RUNTIME_ID.fullmatch(item):
                         self._numbered(item, item.split("_", 1)[0])
                 # Only top-level result metadata is ignored; dates or elapsed
@@ -97,6 +97,11 @@ class RequestNormalizer:
                     self.metadata_aliases.add(self.aliases[item])
             # Asset/evidence lists are common tool results. Do not recursively
             # treat arbitrary nested game state as runtime metadata.
+            if isinstance(value.get("id"), str) and re.fullmatch(r"vr_[a-f0-9]{32}", value["id"]):
+                # Only the known visual-review envelope introduces nested issue IDs.
+                self._discover(value.get("issues", []))
+            if isinstance(value.get("id"), str) and re.fullmatch(r"vi_[a-f0-9]{32}", value["id"]):
+                self._discover(value.get("resolution", {}))
         elif isinstance(value, list):
             for item in value:
                 self._discover(item)

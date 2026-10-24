@@ -20,11 +20,13 @@
 - **角色动画**：生成式 3D 角色自动绑骨并套用标准动作（Tripo/Meshy），可用 Blender 渲染成锚点一致的 2D 精灵图与帧信息，再由视觉模型评审穿插与变形；详见 [角色动画管线](docs/character-animation.md)
 - **事件驱动**：WebSocket 实时推送任务进度和专家对话
 - **运行恢复**：逐会话 JSONL 检查点支持核心重启后续跑，已记录结果的工具不重复执行；未确认的写入由用户核对后继续，连接恢复后自动补齐项目、任务与执行动态
+- **权限与阶段确认**：Blender 实时操作与原生引擎执行支持单次批准，画布任务可设置执行前确认；权限决定和人工操作保留审计记录。详见 [权限说明](docs/permissions.md)。
 - **工程交付**：项目资料编辑、源码 ZIP 下载、构建产物下载；在线编辑文本文件，支持草稿恢复、快捷保存与专家并发修改时的版本冲突保护
 - **版本历史与项目记忆**：每轮工程快照、文件差异、关联验收与试玩证据、恢复前自动备份；跨运行保留设计决定、用户修正、否定方案与失败经验，可按需检索和停用。详见 [工程版本历史](docs/project-history.md)。
 - **Vibe Pay 游戏变现**：商品定价与独立商店导出，支付宝网页收款、订单查验、付款后游戏访问、购买恢复码、退款撤权；试玩与完整游戏分离，支持无需凭证的本地演示
 - **设置中心**：配置总览、分类搜索、创作默认参数、浅色/深色主题、模型连接测试、生成服务、引擎路径、Agent 并发配置，以及无 API Key 的设置备份与迁移
 - **Skill 与长期记忆**：6 个内置游戏制作技能、可复制定制的制作模板、Markdown 导入/导出、角色与引擎筛选，以及支持 JSON/TXT 导入和去重的长期偏好
+- **Skill 版本与评测发布**：自定义技能历史与回滚、独立候选、Web 固定任务真实 A/B 与人工发布；画布支持产出确认及阶段 Token 额度。详见 [Skill 演进说明](docs/skill-evolution.md) 与 [阶段权限与预算](docs/permissions.md)。
 - **首页 Skill 选择**：通过技能卡片、输入框 Skill 菜单或 `/关键词` 选择本次使用的技能；支持自定义技能、键盘选择和移除，保留已填写的创意。未指定时自动匹配，选定后仅使用该技能，并在任务中保存内容快照。
 - **本地知识库**：Markdown 阅读与导出、文档模板、项目/标签筛选、草稿/发布/归档、历史版本恢复与任务检索预览；任务保存所引用内容的版本快照
 - **个人知识来源**：支持 GitHub、稀土掘金文章/作者、AtomGit、飞书指定文档与本地 Markdown/TXT 文件夹；手动或定时增量同步、相同正文去重、主题目录、文档关联和引用检查，保留出处与版本；采集与任务使用独立控制。详见 [个人知识来源](docs/knowledge-sources.md)。
@@ -190,6 +192,7 @@ Web 专家团自动包含「游戏体验官」，已有自定义 Web 团队在�
 
 - **专家菜单**：专家广场展示内置角色与团队模板；复制模板或创建专家团，配置成员、协作说明、各成员的补充指令和绑定 Skill。制作人、对应引擎工程师和 QA 为必选成员。保存后可从「我的专家团」点击使用，也可在首页和项目的需求输入框中选择；团队须匹配项目引擎。每次任务保存独立团队快照，后续编辑不影响已启动的任务。
 - **技能菜单**：技能广场浏览若境内置、游戏开发精选与插件技能，可按来源与分类（通用技术、玩法类型、Godot、Unity、Unreal、网页 three.js、制作流程）筛选；查看指令后可复制定制。「我的 Skill」和「创建 Skill」复用现有编辑、导入导出及范围筛选。首页同时提供专家、技能和扩展的快捷入口。
+- **Agentic Hub 技能包导出**：自定义 Skill 编辑器可导出与 openJiuwen skillhub 兼容的普通 Skill ZIP，填写发布标识、作者和版本后下载，供对外发布使用。仅打包当前指令，不自动上传；所需工具、附加文件和内容许可由作者补齐。接入范围与三个仓库的评估见 [openJiuwen 组件接入](docs/openjiuwen-integration.md)。
 - **游戏开发精选**：内置 [awesome-gamedev-agent-skills](https://github.com/gamedev-skills/awesome-gamedev-agent-skills)（Apache-2.0）中的 52 个技能，配有中文名称与简介，并按若境的专家和引擎设定适用范围。正文保留英文原文，加载时附加若境使用约定：引擎规范优先，不运行命令行，相关技能与资料通过 `use_skill` 读取。与若境引擎规范冲突的技能不收录，例如 Unreal 蓝图/Niagara、Unity Input System、Phaser/PixiJS、Godot C#、itch/Steam 上传以及若境不支持的引擎；清单与原因见 `core/ruojing/skillpacks/awesome_gamedev/pack.json`。精选技能默认不启用，可在广场中单个或按当前筛选整组启用，启用后固定按需加载。更新上游时运行 `python scripts/import_skillpack.py <上游仓库目录>`。
 - **扩展 → 插件**：支持若境 JSON 技能包，下载示例后填写 `name`、`description`、`version` 和 `skills` 列表再导入。安装前可预览；支持启停与卸载。插件技能加入技能广场，复制出的自定义 Skill 独立保留。当前插件格式用于打包技能，不执行任意插件代码。
 - **扩展 → MCP 服务**：支持 Streamable HTTP 地址和 stdio 可执行程序；可配置参数、环境变量、鉴权请求头及允许使用的专家。保存不会连接；「测试连接」执行 MCP 初始化与工具发现，stdio 测试会启动填写的程序。启用后专家获得 `mcp_list_tools` / `mcp_call_tool`，每次调用重新校验服务启用状态和专家范围。HTTP 不跟随重定向，单次连接/调用超时 60 秒；不支持旧式 HTTP+SSE 端点。stdio 使用可执行程序（如 `node.exe` / `python.exe`）与逐行参数，不解析 shell 命令。
@@ -318,6 +321,8 @@ cargo test --manifest-path src-tauri/Cargo.toml bundled_blender_lifecycle -- --i
 ## 许可
 
 若境采用 [Apache-2.0](LICENSE) 许可。包含的第三方作品与设计参考见 [NOTICE](NOTICE)。
+
+参赛申报所需的组件版本、用途与代码占比、数据来源和算法原理见 [申报说明](docs/submission-disclosure.md)，其中区分了 openJiuwen 的设计参考、格式对接与实际源码复用。
 
 - **ModelSpec 与 Blender Worker**：改编自妹妹产品若灵 RuoLing（Apache-2.0，与若境同属一个团队的姊妹产品），文件开头保留出处与改动说明
 - **游戏开发精选技能包**：收录 awesome-gamedev-agent-skills（Apache-2.0），原文未修改，随附上游 LICENSE 与 NOTICE

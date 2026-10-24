@@ -55,3 +55,7 @@
 .skill-pack-banner p { margin: 5px 0 0; color: var(--text-dim); font-size: 11px; line-height: 1.8; }
 .skill-pack-banner a { color: var(--brand-ink); display: inline-flex; gap: 3px; align-items: center; }
 .skill-pack-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.skillhub-export { margin-top: 20px; border-top: 1px solid var(--border); padding-top: 14px; }
+.skillhub-export summary { cursor: pointer; color: var(--text-2); font-size: 12px; font-weight: 550; }
+.skillhub-export .pref-actions { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+.skillhub-export a { display: inline-flex; align-items: center; gap: 5px; color: var(--brand-ink); font-size: 12px; }

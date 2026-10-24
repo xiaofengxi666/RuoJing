@@ -594,9 +594,12 @@ const server = http.createServer(async (req, res) => {
       const areaIndex = Number(url.searchParams.get('area') || 0);
       const t0 = Date.now();
       try {
-        const out = full ? await engine.frameArea(areaIndex) : await engine.frame(size);
+        const evidence = url.searchParams.get('evidence') === '1';
+        const out = evidence ? await engine.hostCapture({ maxSize: size }) : full ? await engine.frameArea(areaIndex) : await engine.frame(size);
         stats.frames++; stats.lastFrameMs = Date.now() - t0; pushRtt('frame', stats.lastFrameMs); stats.lastError = null;
-        res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'no-store' });
+        const headers = { 'content-type': 'image/png', 'cache-control': 'no-store' };
+        if (evidence) headers['x-dsh-evidence'] = encodeURIComponent(JSON.stringify(out.meta));
+        res.writeHead(200, headers);
         res.end(out.png);
       } catch (e) {
         stats.lastError = String((e && e.message) || e);
@@ -773,6 +776,8 @@ const server = http.createServer(async (req, res) => {
         stats.views++; stats.lastViewMs = Date.now() - t0; pushRtt('view', stats.lastViewMs); stats.lastError = null;
         if (payload.asJson) { json(res, 200, { ok: true, ms: Date.now() - t0, meta: out.meta }); return; }
         res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'no-store',
+          'x-dsh-evidence': encodeURIComponent(JSON.stringify({ spec: out.meta.spec, matrix: out.meta.matrix,
+            mode: out.meta.mode, viewport: out.meta.meta, width: out.meta.width, height: out.meta.height })),
           // ⚠ 实测坑（v0.9.1）：HTTP 头值不能含非 ASCII —— warning 里有中文，直接塞会 502 "Invalid character in header content"。
           // 所以整段 URL 编码后再放头里（客户端 decodeURIComponent 还原）。
           'x-dsh-view': encodeURIComponent(JSON.stringify({

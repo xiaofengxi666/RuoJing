@@ -132,6 +132,7 @@ class ProjectHistory:
                 accepted = accepted and bool(experience and experience.get("contract_hash") == contract_hash(run["acceptance"]))
         return json.loads(json.dumps(dict(accepted=bool(accepted), summary=run.get("summary", ""), error=run.get("error", ""),
             acceptance=run.get("acceptance"), acceptance_history=run.get("acceptance_history", []),
+            steering=run.get("steering", []),
             tasks=[{k: t[k] for k in ("id", "title", "role", "qa", "experience", "playtests", "engine_checks") if k in t}
                    for t in tasks if t.get("qa") or t.get("experience") or t.get("playtests")]), ensure_ascii=False))
 

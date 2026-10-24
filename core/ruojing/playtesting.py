@@ -12,6 +12,7 @@ import os
 import subprocess
 import tempfile
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Literal
@@ -62,16 +63,32 @@ class PlayStep(BaseModel):
         return self
 
 
+class VisualSetup(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    scene: str = Field(min_length=1, max_length=100, description="项目定义的场景标识")
+    state: str = Field(min_length=1, max_length=100, description="项目定义的状态预设，如菜单或受伤反馈")
+    camera: str = Field(min_length=1, max_length=100, description="项目定义的固定镜头标识")
+    time_ms: int = Field(ge=0, le=3600000, description="项目模拟/动画时间点，毫秒")
+
+
 class PlayScenario(BaseModel):
     model_config = ConfigDict(extra="forbid")
     name: str = Field(min_length=2, max_length=120)
     device: Literal["desktop", "mobile"] = "desktop"
     steps: list[PlayStep] = Field(min_length=1, max_length=40)
+    seed: int | None = Field(None, ge=0, le=4294967295, description="可选随机种子，仅用于受控视觉回归；不保证动画或物理时序一致")
+    width: int | None = Field(None, ge=320, le=1920, description="可选视口宽度；默认桌面1440、手机390")
+    height: int | None = Field(None, ge=320, le=1200, description="可选视口高度；默认桌面900、手机844")
+    visual_setup: VisualSetup | None = Field(None, description="仅供支持 __ruojingVisualCheckpoint 的可控项目固定场景/状态/镜头/时点；需 seed，不可用作真实操作验收证据")
 
     @model_validator(mode="after")
     def bounded(self):
+        if self.visual_setup is not None and self.seed is None:
+            raise ValueError("受控视觉场景必须提供 seed")
         if sum(step.duration_ms + 150 for step in self.steps) > 60000:
             raise ValueError("单次试玩操作时长不能超过 60 秒，请拆分场景")
+        if len({len(self.steps) - 1, *(i for i, step in enumerate(self.steps) if step.capture)}) > 7:
+            raise ValueError("显式关键帧加结束画面最多七张（另保留初始画面），请拆分场景")
         return self
 
 
@@ -84,7 +101,16 @@ def scenario_key(scenario: dict | None) -> str:
         if isinstance(value, list):
             return [canonical(item) for item in value]
         return float(value) if type(value) is int else value
-    return json.dumps(canonical(scenario), ensure_ascii=False, sort_keys=True)
+    normalized = dict(scenario) if scenario else scenario
+    if normalized:
+        for key in ("seed", "width", "height", "visual_setup"):
+            if normalized.get(key) is None:
+                normalized.pop(key, None)
+    return json.dumps(canonical(normalized), ensure_ascii=False, sort_keys=True)
+
+
+def is_controlled_visual(entry: dict) -> bool:
+    return bool(entry.get("capture_environment", {}).get("visual_setup") or (entry.get("scenario") or {}).get("visual_setup"))
 
 
 def check_expectation(expect: Expectation, before: dict, after: dict) -> dict:
@@ -238,8 +264,11 @@ class CDP:
                 if not future.done():
                     future.set_exception(ValueError(failure))
 
-    async def evaluate(self, expression):
-        result = await self.send("Runtime.evaluate", {"expression": expression, "returnByValue": True})
+    async def evaluate(self, expression, *, await_promise=False):
+        params = {"expression": expression, "returnByValue": True}
+        if await_promise:
+            params["awaitPromise"] = True
+        result = await self.send("Runtime.evaluate", params)
         if result.get("exceptionDetails"):
             raise ValueError("页面观测失败：" + result["exceptionDetails"].get("text", "脚本异常"))
         return result.get("result", {}).get("value")
@@ -394,9 +423,14 @@ async def run_scenario(browser: str, game_dir: Path, output: Path, scenario: Pla
                         await cdp.send("Fetch.enable", {"patterns": [{"urlPattern": "*"}]})
                         mobile = scenario.device == "mobile"
                         width, height = (390, 844) if mobile else (1440, 900)
+                        width, height = scenario.width or width, scenario.height or height
+                        result["capture_environment"] = dict(width=width, height=height, device_scale_factor=1, seed=scenario.seed)
                         await cdp.send("Emulation.setDeviceMetricsOverride", {"width": width, "height": height,
                             "deviceScaleFactor": 1, "mobile": mobile})
                         await cdp.send("Emulation.setTouchEmulationEnabled", {"enabled": True, "maxTouchPoints": 1})
+                        if scenario.seed is not None:
+                            await cdp.send("Page.addScriptToEvaluateOnNewDocument", {"source":
+                                "(() => { let s=" + str(scenario.seed) + "; Math.random=()=>{s=(Math.imul(s,1664525)+1013904223)>>>0;return s/4294967296;}; })();"})
                         await cdp.send("Page.navigate", {"url": origin + "/index.html"})
                         for _ in range(100):
                             if await cdp.evaluate("document.readyState") == "complete" and await cdp.evaluate("location.origin") == origin:
@@ -404,20 +438,54 @@ async def run_scenario(browser: str, game_dir: Path, output: Path, scenario: Pla
                             await asyncio.sleep(0.1)
                         else:
                             raise ValueError("游戏页面未能完成加载")
-                        await asyncio.sleep(0.25)
+                        async def wait_ready():
+                            for _ in range(100):
+                                ready = await cdp.evaluate("document.fonts.status === 'loaded' && Array.from(document.images).every(i => i.complete && i.naturalWidth > 0) && window.__ruojingReady !== false")
+                                if ready:
+                                    return
+                                await asyncio.sleep(0.1)
+                            raise ValueError("字体、图片或项目资源尚未准备完成，不能把加载中画面当作视觉证据")
+                        await wait_ready()
+                        if scenario.visual_setup is not None:
+                            checkpoint = {**scenario.visual_setup.model_dump(), "seed": scenario.seed}
+                            result["capture_environment"]["visual_setup"] = checkpoint
+                            async with asyncio.timeout(10):
+                                applied = await cdp.evaluate(
+                                    "(async()=>{const hook=window.__ruojingVisualCheckpoint;"
+                                    "if(typeof hook!=='function') return null;"
+                                    "const value=await hook.call(window," + json.dumps(checkpoint, ensure_ascii=True) + ");"
+                                    "const text=JSON.stringify(value);"
+                                    "return text&&text.length<=8000?JSON.parse(text):null;})()", await_promise=True)
+                            if not isinstance(applied, dict) or any(type(applied.get(key)) is not type(value) or applied.get(key) != value for key, value in checkpoint.items()) or applied.get("frozen") is not True:
+                                raise ValueError("项目未确认受控视觉场景、状态、镜头、时点与冻结状态，请实现 __ruojingVisualCheckpoint 后重试")
+                            result["capture_environment"]["checkpoint_ack"] = {**checkpoint, "frozen": True}
+                            await wait_ready()
+                        started = time.monotonic()
+                        await asyncio.sleep(0.1)
                         before = await cdp.evaluate(OBSERVE)
                         result["initial"] = before
 
-                        async def capture(label, final=False):
+                        async def capture(label, final=False, step_index=-1):
                             if len(result["screenshots"]) >= (8 if final else 7):
                                 return None
                             name = f"frame-{len(result['screenshots']):02}.png"
+                            await wait_ready()
+                            observation = await cdp.evaluate(OBSERVE)
                             frame = await cdp.send("Page.captureScreenshot", {"format": "png"})
                             (output / name).write_bytes(base64.b64decode(frame["data"]))
-                            result["screenshots"].append({"file": name, "label": label})
+                            result["screenshots"].append({"file": name, "label": label,
+                                "elapsed_ms": round((time.monotonic() - started) * 1000), "width": width, "height": height,
+                                "state": observation.get("state"), "state_error": observation.get("stateError", ""),
+                                "step_index": step_index})
                             return name
 
                         await capture("初始画面")
+                        # Reserve explicit keyframes before allocating incidental
+                        # assertion screenshots; an early busy scene must not crowd them out.
+                        capture_indices = {len(scenario.steps) - 1, *(i for i, step in enumerate(scenario.steps) if step.capture)}
+                        for i, step in enumerate(scenario.steps):
+                            if step.expect and len(capture_indices) < 7:
+                                capture_indices.add(i)
                         for index, step in enumerate(scenario.steps):
                             entry = {"index": index, "action": step.model_dump()}
                             result["steps"].append(entry)
@@ -431,13 +499,13 @@ async def run_scenario(browser: str, game_dir: Path, output: Path, scenario: Pla
                                     check = check_expectation(step.expect, before, after)
                                     result["checks"].append({"step": index, "label": step.label, **check})
                                     entry["check"] = check
-                                if step.capture or step.expect or index == len(scenario.steps) - 1:
-                                    entry["screenshot"] = await capture(step.label, final=index == len(scenario.steps) - 1)
+                                if index in capture_indices:
+                                    entry["screenshot"] = await capture(step.label, final=index == len(scenario.steps) - 1, step_index=index)
                                 before = after
                             except (ValueError, TimeoutError) as error:
                                 entry["error"] = str(error)
                                 result["errors"].append(str(error))
-                                await capture("操作失败：" + step.label, final=True)
+                                await capture("操作失败：" + step.label, final=True, step_index=index)
                                 break
                         result["errors"].extend(cdp.errors[:30])
                         result["blocked_requests"] = cdp.blocked[:20]

@@ -11,8 +11,9 @@ import time
 from pathlib import Path
 
 from .cassette import CassetteModel
-from .library import KnowledgeInput
-from .llm import LLMError, OpenAICompatible
+from .library import KnowledgeInput, SkillInput
+from .llm import LLMError, OpenAICompatible, cache_creation_tokens, cached_tokens
+from .pricing import price_snapshot
 from .playtesting import PlayScenario, run_scenario
 from .runtime.team import Team
 from .services import Services
@@ -208,13 +209,14 @@ def regression(before, after):
 
 
 class MeteredModel:
-    def __init__(self, config, limit):
+    def __init__(self, config, limit, *, on_call=None):
         self.client = OpenAICompatible(lambda: config, retries=0, stream_retries=0, timeout=120)
         self.limit, self.calls, self.responses = limit, 0, 0
         self.usage = {"prompt_tokens": 0, "completion_tokens": 0}
         self.usage_complete = True
         self.default_model = config.get("model", "unknown")
         self.by_model = {}
+        self.config, self.on_call, self.call_records = config, on_call, []
 
     async def chat(self, messages, tools=None, **kwargs):
         if self.calls >= self.limit:
@@ -224,15 +226,30 @@ class MeteredModel:
         bucket = self.by_model.setdefault(name, dict(requests=0, responses=0, elapsed_seconds=0,
             usage={"prompt_tokens": 0, "completion_tokens": 0}, usage_complete=True))
         bucket["requests"] += 1
+        record = dict(model=name, status="interrupted", prompt_tokens=None, completion_tokens=None,
+                      pricing=price_snapshot(self.config, name))
         started = time.monotonic()
         try:
             result = await self.client.chat(messages, tools, **kwargs)
+            record["status"] = "completed"
+            for key in ("prompt_tokens", "completion_tokens"):
+                value = result.usage.get(key)
+                if type(value) is int and value >= 0:
+                    record[key] = value
+            if (cached := cached_tokens(result.usage)) is not None:
+                record["cached_tokens"] = cached
+            if (created := cache_creation_tokens(result.usage)) is not None:
+                record["cache_creation_tokens"] = created
         except BaseException:
             self.usage_complete = False
             bucket["usage_complete"] = False
             raise
         finally:
-            bucket["elapsed_seconds"] += round(time.monotonic() - started, 3)
+            record["elapsed_ms"] = round((time.monotonic() - started) * 1000)
+            bucket["elapsed_seconds"] += record["elapsed_ms"] / 1000
+            self.call_records.append(record)
+            if self.on_call is not None:
+                self.on_call(record)
         self.responses += 1
         bucket["responses"] += 1
         for key in self.usage:
@@ -312,9 +329,9 @@ def summarize(records):
             "knowledge_comparison": comparison}
 
 
-async def run_case(case, spec, output, browser, config, args, knowledge_mode="off"):
+async def run_case(case, spec, output, browser, config, args, knowledge_mode="off", *, skill=None, on_model_call=None):
     started = time.monotonic()
-    model = MeteredModel(config, args.max_requests)
+    meter = model = MeteredModel(config, args.max_requests, on_call=on_model_call)
     cassette = getattr(args, "cassette_path", None)
     if cassette:
         model = CassetteModel(model, cassette, mode=getattr(args, "cassette_mode", "replay"),
@@ -322,9 +339,11 @@ async def run_case(case, spec, output, browser, config, args, knowledge_mode="of
     svc = Services.create(output / "home", model=model)
     # Credentials stay in memory; the isolated settings file contains no model key.
     task_models = {key: getattr(args, key + "_model", "") or "" for key in ("routing", "focused", "complex")}
-    svc.settings.update({"llm": {"model": config["model"], "vision_model": config["model"], "task_models": task_models},
+    model_options = {key: config[key] for key in ("temperature", "max_tokens", "reasoning_effort", "explicit_cache", "model_limits") if key in config}
+    svc.settings.update({"llm": {**model_options, "model": config["model"], "vision_model": config["model"], "task_models": task_models},
                          "concurrency": {"tasks": 1, "llm": 1},
-                         "engines": {"browser_path": browser}, "agent": {"max_steps": 20}})
+                         "engines": {"browser_path": browser}, "agent": {"max_steps": 20,
+                         "max_run_tokens": getattr(args, "max_run_tokens", 0)}})
     svc.reload()
     team = Team(svc)
     replayed = getattr(args, "cassette_mode", "") == "replay"
@@ -353,6 +372,7 @@ async def run_case(case, spec, output, browser, config, args, knowledge_mode="of
         record["project_id"] = pid
         record["seeded_knowledge_ids"] = seed_knowledge(svc, pid, spec, knowledge_mode == "on")
         record["before_revision"] = svc.storage.game_revision(pid)
+        installed = svc.workspaces.save_skill(pid, SkillInput.model_validate(skill)) if skill else None
         prompt = case["prompt"] + "\n固定验收规格：\n" + spec["contract"]
         run = team.start(pid, prompt, mode=record["execution_mode"], quality="medium")
         if isinstance(model, CassetteModel):
@@ -366,6 +386,12 @@ async def run_case(case, spec, output, browser, config, args, knowledge_mode="of
             record["timed_out"] = True
         record["generation_seconds"] = round(time.monotonic() - generation_started, 3)
         record["run_status"] = run["status"]
+        if installed:
+            frozen = run.get("context", {})
+            record["skill_used"] = (any(s["id"] == installed["id"] and
+                (not s["roles"] or any(t["role"] in s["roles"] and t["status"] != "pending" for t in run["tasks"]))
+                for s in frozen.get("skills", [])) or
+                any(s["skill_id"] == installed["id"] for s in run.get("skill_loads", [])))
         record["routing"] = run.get("routing")
         record["human_interventions"] = len(run.get("steering", []))
         reads = run.get("knowledge_reads", [])
@@ -388,7 +414,7 @@ async def run_case(case, spec, output, browser, config, args, knowledge_mode="of
         models, cost = model.costs(args.input_price, args.output_price, getattr(args, "model_prices", None))
         record.update(elapsed_seconds=round(time.monotonic() - started, 3), model_requests=model.calls,
                       model_responses=model.responses, usage=model.usage, usage_complete=model.usage_complete,
-                      models=models, estimated_cost=cost)
+                      models=models, estimated_cost=cost, model_calls=meter.call_records)
         save(output / "result.json", record)
     return record
 

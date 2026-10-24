@@ -18,7 +18,7 @@ import type {
   FileSnapshot,
   Project,
   ProjectVersion, VersionDetail, ProjectMemory, WorkspaceContext, WorkspacePolicy, WorkspaceSchedule, ScheduleFields,
-  MemoryDream, WorkspaceReport, WorkspaceSkillFields, SkillDraft, WorkspaceUsage,
+  MemoryDream, WorkspaceReport, WorkspaceSkillFields, SkillDraft, SkillCandidate, WorkspaceUsage,
   Providers,
   Role,
   Run,
@@ -119,6 +119,13 @@ export const api = {
   distillSkill: (pid: string, run_id: string) => request<SkillDraft>('POST', `/api/projects/${enc(pid)}/workspace/skills/distill`, { run_id }),
   workspaceUsage: (pid: string) => request<WorkspaceUsage>('GET', `/api/projects/${enc(pid)}/usage`),
   createWorkspaceSkill: (pid: string, skill: WorkspaceSkillFields) => request<Skill>('POST', `/api/projects/${enc(pid)}/workspace/skills`, skill),
+  skillVersions: (item: Skill, pid?: string) => request<Skill[]>('GET', `${pid ? `/api/projects/${enc(pid)}/workspace` : '/api'}/skills/${enc(item.id)}/versions`),
+  restoreSkill: (item: Skill, version: number, pid?: string) => request<Skill>('POST', `${pid ? `/api/projects/${enc(pid)}/workspace` : '/api'}/skills/${enc(item.id)}/restore`, { version, expected_version: item.version }),
+  skillCandidates: (pid: string) => request<SkillCandidate[]>('GET', `/api/projects/${enc(pid)}/workspace/skill-candidates`),
+  createSkillCandidate: (pid: string, skill: WorkspaceSkillFields, target?: Skill) => request<SkillCandidate>('POST', `/api/projects/${enc(pid)}/workspace/skill-candidates`, { skill: { name: skill.name, description: skill.description, instructions: skill.instructions, roles: skill.roles, engines: skill.engines, enabled: skill.enabled, activation: skill.activation, source_run_id: skill.source_run_id }, target_id: target?.id, expected_version: target?.version }),
+  evaluateSkillCandidate: (pid: string, item: SkillCandidate, limits: { repeat: number; max_requests: number; max_run_tokens: number; timeout: number }) => request<SkillCandidate>('POST', `/api/projects/${enc(pid)}/workspace/skill-candidates/${enc(item.id)}/evaluate`, { expected_version: item.version, ...limits }),
+  skillCandidateReport: (pid: string, cid: string) => request<Record<string, unknown>>('GET', `/api/projects/${enc(pid)}/workspace/skill-candidates/${enc(cid)}/report`),
+  publishSkillCandidate: (pid: string, item: SkillCandidate) => request<Skill>('POST', `/api/projects/${enc(pid)}/workspace/skill-candidates/${enc(item.id)}/publish`, { expected_version: item.version }),
   editWorkspaceSkill: (pid: string, skill: Skill) => request<Skill>('PUT', `/api/projects/${enc(pid)}/workspace/skills/${enc(skill.id)}`, { name: skill.name, description: skill.description, instructions: skill.instructions, roles: skill.roles, engines: skill.engines, enabled: skill.enabled, activation: skill.activation, expected_version: skill.version }),
   deleteWorkspaceSkill: (pid: string, skill: Skill) => request<{ ok: boolean }>('DELETE', `/api/projects/${enc(pid)}/workspace/skills/${enc(skill.id)}?version=${skill.version}`),
   workspaceSchedules: (pid: string) => request<WorkspaceSchedule[]>('GET', `/api/projects/${enc(pid)}/schedules`),
@@ -138,6 +145,18 @@ export const api = {
   putSettings: (patch: SettingsPatch) => request<Settings>('PUT', '/api/settings', patch),
   testModel: (body: Pick<Settings['llm'], 'base_url' | 'api_key' | 'model'>) => request<{ ok: boolean; latency_ms: number; model: string }>('POST', '/api/settings/model/test', body),
   skills: () => request<Skill[]>('GET', '/api/skills'),
+  exportSkillHub: async (body: { skill: SkillFields; slug: string; author: string; version: string }): Promise<Blob> => {
+    const response = await fetch(coreUrl('/api/skills/skillhub-export'), {
+      method: 'POST', headers: { ...accessHeaders(), 'Content-Type': 'application/json' },
+      body: JSON.stringify(body), signal: AbortSignal.timeout(30000),
+    })
+    if (!response.ok) {
+      if (response.status === 401) accessExpired()
+      const result = await response.json().catch(() => null)
+      throw new ApiError(response.status, typeof result?.detail === 'string' ? result.detail : '技能包导出失败，请检查技能内容和发布信息')
+    }
+    return response.blob()
+  },
   teams: () => request<TeamProfile[]>('GET', '/api/teams'),
   saveTeam: (body: TeamFields, item?: TeamProfile) => item
     ? request<TeamProfile>('PUT', `/api/teams/${enc(item.id)}`, { ...body, expected_version: item.version })
@@ -239,11 +258,12 @@ export const api = {
   cancelRun: (rid: string) => request<unknown>('POST', `/api/runs/${enc(rid)}/cancel`),
   decidePlan: (rid: string, body: { action: 'approve' | 'revise'; feedback?: string; answers?: Record<string, number> }) =>
     request<{ action: 'approve' | 'revise'; feedback: string }>('POST', `/api/runs/${enc(rid)}/plan`, body),
-  steerRun: (rid: string, text: string, request_id: string) => request<SteeringInput>('POST', `/api/runs/${enc(rid)}/steering`, { text, request_id }),
+  steerRun: (rid: string, text: string, request_id: string, visual_decision?: Pick<NonNullable<SteeringInput['visual_decision']>, 'evidence_id' | 'issue_id' | 'action' | 'reason'>) => request<SteeringInput>('POST', `/api/runs/${enc(rid)}/steering`, { text, request_id, visual_decision }),
   updateSteering: (rid: string, sid: string, text: string) => request<SteeringInput>('PATCH', `/api/runs/${enc(rid)}/steering/${enc(sid)}`, { text }),
   withdrawSteering: (rid: string, sid: string) => request<SteeringInput>('DELETE', `/api/runs/${enc(rid)}/steering/${enc(sid)}`),
-  resumeRun: (rid: string, resolutions: CallResolution[] = [], maxRunTokens?: number) => request<Run>('POST', `/api/runs/${enc(rid)}/resume`, { resolutions, max_run_tokens: maxRunTokens }),
+  resumeRun: (rid: string, resolutions: CallResolution[] = [], maxRunTokens?: number, stageTokens?: Record<string, number>) => request<Run>('POST', `/api/runs/${enc(rid)}/resume`, { resolutions, max_run_tokens: maxRunTokens, stage_tokens: stageTokens }),
   runReplay: (rid: string) => request<RunReplaySource>('GET', `/api/runs/${enc(rid)}/replay`),
+  runPermissions: (rid: string) => request<{ records: import('./types').PermissionRecord[]; total: number }>('GET', `/api/runs/${enc(rid)}/permissions`),
   taskChanges: (rid: string, tid: string) => request<TaskDiffs>('GET', `/api/runs/${enc(rid)}/tasks/${enc(tid)}/changes`),
 
   // Storage APIs

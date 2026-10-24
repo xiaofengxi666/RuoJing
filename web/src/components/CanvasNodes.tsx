@@ -113,6 +113,9 @@ type Props = {
   rename: (name: string) => void
   remove: () => void
   toggle: () => void
+  setApproval: (enabled: boolean) => void
+  setReview: (enabled: boolean) => void
+  setBudget: (tokens: number) => void
   measure: (el: HTMLElement | null) => void
 }
 
@@ -141,7 +144,7 @@ const RUN_LABELS: Record<string, string> = {
   queued: '排队中', running: '运行中', completed: '已完成', failed: '失败', incomplete: '未完成', cancelled: '已取消', skipped: '已跳过',
 }
 
-export function NodeCard({ node, selected, dirty, inputLinked, outputLinked, connecting, proposed, runState, retry, set, rename, remove, toggle, measure }: Props) {
+export function NodeCard({ node, selected, dirty, inputLinked, outputLinked, connecting, proposed, runState, retry, set, rename, remove, toggle, setApproval, setReview, setBudget, measure }: Props) {
   const spec = NODE_SPECS[node.type]
   const Icon = NODE_ICONS[node.type]
   const [editing, setEditing] = useState(false)
@@ -179,7 +182,17 @@ export function NodeCard({ node, selected, dirty, inputLinked, outputLinked, con
             <i className={'cv-dot' + (outputLinked ? ' filled' : '')} /></span>}
         </div>
       )}
-      <div className="cv-node-body">{body}</div>
+      <div className="cv-node-body">{body}
+        {!node.collapsed && node.type !== 'game' && node.type !== 'note' && <label className="cv-check">
+          <input type="checkbox" checked={!!node.exec?.approval} onChange={event => setApproval(event.target.checked)} />
+          专家开始前需要我确认
+        </label>}
+        {!node.collapsed && node.type !== 'game' && node.type !== 'note' && <>
+          <label className="cv-check"><input type="checkbox" checked={!!node.exec?.review_after} onChange={event => setReview(event.target.checked)}/>产出后由我确认，再继续下游</label>
+          <Field label="本阶段 Token 上限（0 为不设）"><input type="number" min={0} max={100000000} step={1} value={node.exec?.max_stage_tokens ?? 0}
+            onChange={event => { const n = Number(event.target.value); if (Number.isSafeInteger(n) && n >= 0 && n <= 100000000) setBudget(n) }}/></Field>
+        </>}
+      </div>
       {node.type === 'game' && !node.collapsed && <p className="cv-node-foot"><Flag size={12} />所有连入的节点共同组成这个游戏</p>}
     </div>
   )

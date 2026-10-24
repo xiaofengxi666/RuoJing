@@ -11,6 +11,7 @@ Blender GUI + DSH Blender Bridge addon（TCP 9876）← server.mjs（HTTP 9877�
 """
 import json
 import os
+from urllib.parse import unquote
 
 import httpx
 
@@ -89,6 +90,21 @@ class BlenderRT:
             return response.content
         data = self._json(response)
         raise BlenderRTError(f"截图失败：{data.get('error') or response.status_code}")
+
+    async def capture_evidence(self, *, size: int = 768, view: dict | None = None) -> tuple[bytes, dict]:
+        """Get image and observed view metadata from the same capture, avoiding a latest-frame race."""
+        response = await self._request("POST", "/view", json={**view, "max_size": size}, timeout=120) if view else await self._request(
+            "GET", "/frame.png", params={"size": size, "evidence": "1"}, timeout=120)
+        if response.status_code != 200 or not response.headers.get("content-type", "").startswith("image/png"):
+            data = self._json(response)
+            raise BlenderRTError(f"截图失败：{data.get('error') or response.status_code}")
+        try:
+            meta = json.loads(unquote(response.headers.get("x-dsh-evidence", "{}")))
+            if not isinstance(meta, dict):
+                raise ValueError()
+        except (ValueError, TypeError):
+            meta = {}
+        return response.content, meta or {"available": False, "reason": "实时后端未返回实际相机参数，请更新后端"}
 
     async def act(self, code: str, *, timeout_s: float = 120) -> dict:
         """在 Blender 主线程执行代码；执行异常以 error/traceback 字段返回，由调用方决定如何呈现。"""

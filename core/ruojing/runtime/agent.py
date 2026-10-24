@@ -165,6 +165,7 @@ class Agent:
             elif self.journal.events:
                 raise JournalError("执行日志缺少初始检查点，无法推断已执行步骤")
         self.result = result
+        self.ctx.record_permission = (lambda record: self.journal.append("permission.decided", record)) if self.journal else None
         self.ctx.record_model_call = self._record_tool_model_call
         self._elapsed_base = float(self.execution.get("elapsed_seconds", 0))
         self._started = time.monotonic()
@@ -696,7 +697,7 @@ class Agent:
                     reply = await self.ctx.token_budget.chat(self.model, messages, tools,
                         identity=[self.ctx.session_id, "agent",
                                   sum(call.get("source") != "tool" for call in result.model_calls), purpose],
-                        factor=self.token_factor, on_admitted=admitted,
+                        factor=self.token_factor, on_admitted=admitted, stage_id=self.ctx.budget_stage_id,
                         accounting=lambda: price_snapshot(self.ctx.services.settings.section("llm"), record["model"]),
                         on_accounting=record.update, model=selected or cfg["model"], **kwargs)
             self._calibrate_tokens(messages, tools, reply)
@@ -797,7 +798,7 @@ class Agent:
             except RecoveryRequired as error:
                 if self.journal and error.approval_target:
                     self.journal.append("tool.approval_required", {"key": key, "call": asdict(call),
-                                                                   "approval_target": error.approval_target})
+                        "approval_target": error.approval_target, "message": str(error), "permission": error.permission})
                 if self.journal and not error.pending:
                     error.pending = self.journal.pending(self.registry)
                 raise

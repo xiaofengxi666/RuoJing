@@ -68,10 +68,10 @@ export function SteeringHistory({ run, active, onChanged }: { run: Run; active: 
               <small>#{item.seq} · {statusLabel}</small>
               {editable && !isEditing && (
                 <span className="steering-item-actions">
-                  <button type="button" className="icon-button tiny" title="编辑补充要求" aria-label="编辑补充要求"
+                  {!item.visual_decision && <button type="button" className="icon-button tiny" title="编辑补充要求" aria-label="编辑补充要求"
                     disabled={!!busyId} onClick={() => startEdit(item)}>
                     <PenLine size={12} />
-                  </button>
+                  </button>}
                   <button type="button" className="icon-button tiny" title="撤回补充要求" aria-label="撤回补充要求"
                     disabled={!!busyId} onClick={() => void withdraw(item.id)}>
                     <Undo2 size={12} />

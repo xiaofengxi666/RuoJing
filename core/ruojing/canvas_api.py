@@ -117,6 +117,8 @@ class Exec(Strict):
     group: str | None = Field(default=None, max_length=60)
     retries: int = Field(default=0, ge=0, le=3)
     approval: bool = False
+    review_after: bool = False
+    max_stage_tokens: int = Field(0, strict=True, ge=0, le=100_000_000)
 
 
 class Node(Strict):
@@ -367,6 +369,9 @@ def _compile_canvas(svc, storage, project: dict, node_ids: list[str] | None = No
             model = next((str((node.get("exec") or {}).get("model")) for node in members if (node.get("exec") or {}).get("model")), "")
             retries = max(int((node.get("exec") or {}).get("retries") or 0) for node in members)
             approval = any(bool((node.get("exec") or {}).get("approval")) for node in members)
+            review_after = any(bool((node.get("exec") or {}).get("review_after")) for node in members)
+            limits = [int((node.get("exec") or {}).get("max_stage_tokens") or 0) for node in members]
+            max_stage_tokens = min((n for n in limits if n > 0), default=0)
             lines = [f"请按「规则画布」调整游戏「{project['name']}」（{project['engine']}）。",
                      "只做下面这些节点相关的改动，其余玩法、手感和界面保持不变；数值写在原来的位置，改完自测确保游戏可正常运行。"]
             if game and (game["data"].get("summary") or game["data"].get("goal")):
@@ -382,7 +387,8 @@ def _compile_canvas(svc, storage, project: dict, node_ids: list[str] | None = No
             task = dict(id=task_id, role=role, title=title, instructions="\n".join(lines)[:7800],
                         depends_on=[], required_artifacts=[], optional=False, requires_capabilities=[],
                         fallback="", status="pending", canvas_node_ids=[node["id"] for node in members],
-                        skill_ids=skill_ids, model=model, tools=tools, retries=retries, approval=approval)
+                        skill_ids=skill_ids, model=model, tools=tools, retries=retries, approval=approval,
+                        review_after=review_after, max_stage_tokens=max_stage_tokens)
             tasks.append(task)
             groups.append(dict(task_id=task_id, node_ids=[node["id"] for node in members], group=key or None))
             for node in members:

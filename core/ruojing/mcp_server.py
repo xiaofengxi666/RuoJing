@@ -99,15 +99,17 @@ def create_server(client=None):
 
     @server.tool(annotations=execute)
     def resume_run(run_id: str, resolutions: list[CallResolution] | None = None,
-                   max_run_tokens: Annotated[int, Field(strict=True, ge=1, le=100_000_000)] | None = None) -> dict:
+                   max_run_tokens: Annotated[int, Field(strict=True, ge=1, le=100_000_000)] | None = None,
+                   stage_tokens: dict[str, Annotated[int, Field(strict=True, ge=1, le=100_000_000)]] | None = None) -> dict:
         """Resume interrupted work after inspecting get_run. Unconfirmed writes require the user's
         explicit retry/skip decision for each session_id and key; an ask_user pause needs
         decision="answer" plus the user's value. Omitting decisions never approves them.
         A Token budget pause requires max_run_tokens: a new TOTAL allowance explicitly chosen
         by the user, greater than the current limit. Never infer permission to increase spending.
+        For a stage pause, stage_tokens maps task IDs to the user's new TOTAL phase limits.
         """
-        body = ResumeIn(resolutions=resolutions or [], max_run_tokens=max_run_tokens)
-        return core.request("POST", f"/api/runs/{segment(run_id)}/resume", body.model_dump())
+        body = ResumeIn(resolutions=resolutions or [], max_run_tokens=max_run_tokens, stage_tokens=stage_tokens or {})
+        return core.request("POST", f"/api/runs/{segment(run_id)}/resume", body.model_dump(exclude={"stage_tokens"} if not stage_tokens else set()))
 
     @server.tool(annotations=read)
     def list_schedules(project_id: str) -> list:

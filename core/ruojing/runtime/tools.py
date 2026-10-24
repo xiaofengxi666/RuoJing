@@ -72,16 +72,20 @@ class ToolContext:
     deadline: float | None = None  # event-loop time; includes time waiting for a resource lane
     approval_target: str | None = None  # one call only; never saved in shared state
     token_budget: RunTokenBudget | None = None
+    budget_stage_id: str | None = None
     report_usage: Callable[[dict, list[dict]], None] | None = None
     active_call_key: str | None = None  # durable step/index; provider call IDs may repeat
     record_model_call: Callable[[dict], None] | None = None
     model_request_index: int = 0
+    record_permission: Callable[[dict], None] | None = None
+    visual_context: Callable[[], dict] | None = None
 
     async def chat(self, messages, tools=None, *, budget_defer_safe=False, **kwargs):
         """Model-backed tools share the run allowance, including their vision calls.
 
-        budget_defer_safe means this handler has performed no mutations before
-        this request. It does not authorize replay after an uncertain tool timeout.
+        budget_defer_safe means this handler has performed no user-content or
+        external mutations before this request (immutable diagnostic snapshots
+        are safe to recreate). It does not authorize replay after an uncertain tool timeout.
         """
         cfg = self.services.settings.section("llm")
         kwargs["model"] = kwargs.get("model") or cfg["model"]
@@ -105,7 +109,7 @@ class ToolContext:
                 if ordinal:
                     identity.append(ordinal)
                 reply = await self.token_budget.chat(self.services.model, messages, tools,
-                    identity=identity,
+                    identity=identity, stage_id=self.budget_stage_id,
                     accounting=lambda: price_snapshot(self.services.settings.section("llm"), kwargs["model"]),
                     on_accounting=record.update, **kwargs)
             record.update(status="completed", retries=reply.retries)
@@ -276,10 +280,13 @@ class ToolRegistry:
 
     async def call(self, ctx: ToolContext, name: str, raw_arguments: str | dict, allowed: list[str]) -> tuple[bool, ToolOutput]:
         from .production_routes import route_allows_tool
+        from .permissions import Decision, audit, enforce, evaluate
         if not route_allows_tool(ctx.state.get("production_route", "auto"), name):
+            audit(ctx, name, raw_arguments, Decision("deny", "production_route", "所选制作路线禁止此工具。"))
             return False, ToolOutput(f"错误：用户选择的制作方式禁止调用 {name}；请沿用当前制作路线。")
         tool = self._tools.get(name)
         if tool is None or name not in allowed:
+            audit(ctx, name, raw_arguments, Decision("deny", "role_scope", "当前角色未获该工具授权。"))
             return False, ToolOutput(f"错误：当前角色不能使用工具 {name}。可用工具：{', '.join(allowed)}")
         try:
             arguments = json.loads(raw_arguments or "{}") if isinstance(raw_arguments, str) else raw_arguments
@@ -288,6 +295,9 @@ class ToolRegistry:
             return False, ToolOutput(f"错误：参数不是合法 JSON（{error}）")
         except ValidationError as error:
             return False, ToolOutput("错误：参数校验失败\n" + _validation_text(error))
+        decision = evaluate(ctx, name, parsed.model_dump())
+        if decision and not enforce(ctx, name, parsed.model_dump(), decision):
+            return False, ToolOutput("错误：" + decision.reason, error_code="PERMISSION_DENIED")
         timeout = tool.deadline()
         remaining = ctx.deadline - asyncio.get_running_loop().time() if ctx.deadline is not None else None
         task_limited = remaining is not None and remaining <= timeout

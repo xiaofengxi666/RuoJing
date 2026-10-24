@@ -1010,6 +1010,9 @@ function CanvasEditor({ project, initial, revision, onReload, onOpenProject }: E
               runState={nodeRun[node.id]} retry={() => void retryNodes([node.id])}
               inputLinked={targets.has(node.id)} outputLinked={sources.has(node.id)} connecting={!!pendingLink && pendingLink.from !== node.id}
               set={(patch, key) => updateNode(node.id, patch, key)}
+              setApproval={approval => mutate(d => ({ ...d, nodes: d.nodes.map(n => n.id === node.id ? { ...n, exec: { ...n.exec, approval } } : n) }))}
+              setReview={review_after => mutate(d => ({ ...d, nodes: d.nodes.map(n => n.id === node.id ? { ...n, exec: { ...n.exec, review_after } } : n) }))}
+              setBudget={max_stage_tokens => mutate(d => ({ ...d, nodes: d.nodes.map(n => n.id === node.id ? { ...n, exec: { ...n.exec, max_stage_tokens } } : n) }))}
               rename={name => mutate(d => ({ ...d, nodes: d.nodes.map(n => n.id === node.id ? { ...n, name } : n) }))}
               remove={() => removeNodes(new Set([node.id]))}
               toggle={() => mutate(d => ({ ...d, nodes: d.nodes.map(n => n.id === node.id ? { ...n, collapsed: !n.collapsed } : n) }))}

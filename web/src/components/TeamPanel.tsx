@@ -39,6 +39,7 @@ import { useAttachments } from './ComposerAttachments'
 import QualitySelector, { qualityLabel } from './QualitySelector'
 import SteeringComposer, { SteeringHistory } from './SteeringComposer'
 import AcceptanceDetails from './AcceptanceDetails'
+import PermissionAudit from './PermissionAudit'
 import { useKnowledgeToggle } from './KnowledgeToggle'
 import PlanReviewCard, { useRunModeMenu } from './PlanReviewCard'
 import CreationSelect from './CreationSelect'
@@ -101,6 +102,7 @@ export default function TeamPanel({ project, subscribe, onOpenTab, draft, onDraf
   const [resuming, setResuming] = useState(false)
   const [resolutions, setResolutions] = useState<CallResolution[]>([])
   const [budgetTotal, setBudgetTotal] = useState('')
+  const [stageTotals, setStageTotals] = useState<Record<string, string>>({})
   const [replayRunId, setReplayRunId] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [steerDraft, setSteerDraft] = useState('')
@@ -170,6 +172,7 @@ export default function TeamPanel({ project, subscribe, onOpenTab, draft, onDraf
     setTaskFilter(null)
     setResolutions([])
     setBudgetTotal('')
+    setStageTotals({})
     setFeed([])
     setRun(null)
     setError(null)
@@ -282,19 +285,23 @@ export default function TeamPanel({ project, subscribe, onOpenTab, draft, onDraf
 
   const active = run ? ACTIVE_RUN_STATUSES.includes(run.status) : false
   const budgetPaused = run?.pause_reason === 'run_token_budget' || !!run?.token_budget?.blocked
+  const blockedStages = Object.entries(run?.token_budget?.stages ?? {}).filter(([, stage]) => stage.blocked)
+  const globalBudgetPaused = budgetPaused && (run?.token_budget?.global_blocked ?? !blockedStages.length)
   const minimumBudget = run?.token_budget
     ? Math.max(run.token_budget.limit + 1, run.token_budget.used + Math.max(1, run.token_budget.required)) : 1
-  const validBudget = Number.isSafeInteger(Number(budgetTotal)) && Number(budgetTotal) >= minimumBudget && Number(budgetTotal) <= 100_000_000
+  const validBudget = (!globalBudgetPaused || (Number.isSafeInteger(Number(budgetTotal)) && Number(budgetTotal) >= minimumBudget && Number(budgetTotal) <= 100_000_000))
+    && blockedStages.every(([id, stage]) => Number.isSafeInteger(Number(stageTotals[id])) && Number(stageTotals[id]) >= Math.max(stage.limit + 1, stage.used + Math.max(1, stage.required)) && Number(stageTotals[id]) <= 100_000_000)
   const resume = async () => {
     if (!run || resuming) return
     if (budgetPaused && !validBudget) {
-      setError(`请输入 ${minimumBudget.toLocaleString()}–100,000,000 之间的整数作为新总预算。`)
+      setError('请按每项最低额度填写需要提高的运行或阶段预算。')
       return
     }
     setResuming(true)
     setError(null)
     try {
-      const restored = await api.resumeRun(run.id, resolutions, budgetPaused ? Number(budgetTotal) : undefined)
+      const restored = await api.resumeRun(run.id, resolutions, globalBudgetPaused ? Number(budgetTotal) : undefined,
+        Object.fromEntries(blockedStages.map(([id]) => [id, Number(stageTotals[id])])))
       setResolutions([])
       if (runIdRef.current === restored.id) await selectRun(restored.id)
       await loadRuns()
@@ -368,8 +375,11 @@ export default function TeamPanel({ project, subscribe, onOpenTab, draft, onDraf
               <p className="run-prompt">{run.prompt}</p>
               {run.token_budget && <div className="run-block" role="status">
                 <span className="section-eyebrow">本次运行 Token 预算</span>
-                <p>已用 {run.token_budget.used.toLocaleString()} / {run.token_budget.limit.toLocaleString()}
+                <p>已用 {run.token_budget.used.toLocaleString()} / {run.token_budget.limit ? run.token_budget.limit.toLocaleString() : '未设总上限'}
                   {run.token_budget.reserved > 0 && ` · 请求中预留 ${run.token_budget.reserved.toLocaleString()}`}</p>
+                {Object.entries(run.token_budget.stages ?? {}).map(([id, stage]) => <p key={id}>
+                  {run.tasks.find(task => task.id === id)?.title ?? id}：已用 {stage.used.toLocaleString()} / {stage.limit.toLocaleString()}
+                  {stage.blocked ? ' · 等待提高阶段预算' : ''}</p>)}
                 <p className="muted">请求前按估算检查额度，实际 Token 用量可能超过上限。</p>
                 {run.token_budget.estimated_tokens > 0 && <p className="muted">部分请求未报告完整用量，已保守计入预算。</p>}
               </div>}
@@ -379,7 +389,7 @@ export default function TeamPanel({ project, subscribe, onOpenTab, draft, onDraf
               </div>}
               {!!run.session_model_calls && <details className="run-block">
                 <summary>专家推理记录 · {Object.values(run.session_model_calls).flat().length} 次</summary>
-                <p className="muted">记录规划、制作与验收的模型请求。视觉评审和资产生成服务不包含在此列表中。</p>
+                <p className="muted">记录规划、制作、验收及视觉工具的模型请求；资产生成服务调用见对应工具记录。</p>
                 {Object.entries(run.session_model_calls).map(([session, calls]) => <div key={session}>
                   <small className="muted">{session.startsWith('plan') ? '规划' : session.startsWith('summary') ? '交付总结' : roleName(roles, calls[0]?.role)}</small>
                   {calls.map((call, index) => <p key={index}>{call.model} · {(call.elapsed_ms / 1000).toFixed(1)} 秒 · {call.status === 'completed' ? '已返回' : '未完成'} · {call.prompt_tokens === null || call.completion_tokens === null ? '用量未知' : `${call.prompt_tokens + call.completion_tokens} Tokens`}{call.cached_tokens ? ` · 缓存命中 ${call.cached_tokens}` : ''}{call.cache_creation_tokens ? ` · 缓存写入 ${call.cache_creation_tokens}` : ''}{call.retries > 0 ? ` · 重试 ${call.retries} 次` : ''}</p>)}
@@ -406,17 +416,23 @@ export default function TeamPanel({ project, subscribe, onOpenTab, draft, onDraf
               <AcceptanceDetails contract={run.acceptance} history={run.acceptance_history}
                 results={run.tasks.find(t => t.id === run.final_qa_id)?.qa?.acceptance_results}/>
               {run.error && <p className="job-error">{run.error}</p>}
+              <PermissionAudit key={run.id} runId={run.id} status={run.status} />
               {run.status === 'interrupted' && (() => {
                 const pending = run.pending_calls ?? []
                 const asks = pending.filter(item => item.tool === 'ask_user' && parseAskUser(item.arguments))
                 return <div className="run-block recovery-panel" ref={recoveryPanel}>
                   <strong>{budgetPaused ? 'Token 预算不足，已暂停' : '继续本次运行'}</strong>
                   {budgetPaused && <>
-                    <p>已完成的工作和检查点已保存。输入新的总预算后继续，也可以结束本次运行。</p>
-                    <label>新的总预算（Tokens）<input type="number" min={minimumBudget} max={100_000_000} step={1}
+                    <p>已完成的工作和检查点已保存。提高不足的预算后继续，也可以结束本次运行。</p>
+                    {globalBudgetPaused && <label>新的总预算（Tokens）<input type="number" min={minimumBudget} max={100_000_000} step={1}
                       value={budgetTotal} onChange={event => setBudgetTotal(event.target.value)} disabled={resuming || cancelling}
-                      placeholder={`至少 ${minimumBudget.toLocaleString()}`} /></label>
-                    <p className="muted">这是本次运行的总上限，包含已用额度；不修改其他运行的设置。</p>
+                      placeholder={`至少 ${minimumBudget.toLocaleString()}`} /></label>}
+                    {blockedStages.map(([id, stage]) => <label key={id}>{run.tasks.find(task => task.id === id)?.title ?? id} · 新阶段上限（Tokens）
+                      <input type="number" min={Math.max(stage.limit + 1, stage.used + Math.max(1, stage.required))} max={100000000} step={1}
+                        placeholder={`至少 ${Math.max(stage.limit + 1, stage.used + Math.max(1, stage.required)).toLocaleString()}`}
+                        value={stageTotals[id] ?? ''} disabled={resuming || cancelling} onChange={e => setStageTotals({ ...stageTotals, [id]: e.target.value })}/>
+                    </label>)}
+                    <p className="muted">新上限包含已用额度；阶段额度与运行总额度同时约束，不修改其他运行。</p>
                   </>}
                   <p>{asks.length ? '专家需要你确认一个决定；回答后会从中断处继续，已完成的步骤会保留。' : pending.length ? '请逐项处理下方请求，已完成的步骤会保留。' : '已完成的步骤会保留，继续执行原任务中尚未完成的部分。'}</p>
                   {pending.map((pending) => {
@@ -431,7 +447,7 @@ export default function TeamPanel({ project, subscribe, onOpenTab, draft, onDraf
                         <button type="button" className={resolution?.decision === 'skip' ? 'btn small primary' : 'btn small'} disabled={resuming} onClick={() => resolveCall(pending, { decision: 'skip' })}>跳过问题</button>
                       </> : <>
                         <strong>{pending.tool}</strong>
-                        <p>{pending.reason === 'approval' ? '此调用尚未执行。请检查服务、工具与参数，再决定是否允许本次调用。' : '执行结果未确认，请先检查文件或外部服务中的实际状态。'}</p>
+                        <p>{pending.message || (pending.reason === 'approval' ? '此调用尚未执行。请检查工具与参数，再决定是否允许本次调用。' : '执行结果未确认，请先检查文件或外部服务中的实际状态。')}</p>
                         <pre>{pending.arguments}</pre>
                         <label>
                           处理方式
@@ -441,8 +457,8 @@ export default function TeamPanel({ project, subscribe, onOpenTab, draft, onDraf
                               ? resolveCall(pending, { decision: event.target.value as CallResolution['decision'] })
                               : setResolutions((items) => items.filter((item) => item.session_id !== pending.session_id || item.key !== pending.key))}>
                             <option value="">{pending.reason === 'approval' ? '请选择是否允许' : '请选择核对结果'}</option>
-                            <option value="skip">{pending.reason === 'approval' ? '拒绝本次调用' : '不重试，继续检查'}</option>
-                            <option value="retry">{pending.reason === 'approval' ? '允许本次调用' : '确认未执行，重试'}</option>
+                            <option value="skip">{pending.tool.startsWith('approve_task') ? '拒绝此阶段并结束运行' : pending.reason === 'approval' ? '拒绝本次调用' : '不重试，继续检查'}</option>
+                            <option value="retry">{pending.tool === 'approve_task_result' ? '确认阶段产出，继续下游' : pending.tool === 'approve_task' ? '批准此阶段' : pending.reason === 'approval' ? '允许本次调用' : '确认未执行，重试'}</option>
                           </select>
                         </label>
                       </>}
@@ -461,6 +477,8 @@ export default function TeamPanel({ project, subscribe, onOpenTab, draft, onDraf
             </section>
             <TaskBoard
               runId={run.id}
+              decisions={run.steering}
+              feedbackEnabled={['queued', 'planning', 'running'].includes(run.status)}
               tasks={run.tasks}
               selected={taskFilter}
               onSelect={(id) => setTaskFilter((cur) => (cur === id ? null : id))}

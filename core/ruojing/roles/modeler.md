@@ -22,6 +22,7 @@ color: #5ad1ff
 - `blender_rt_start`：自动打开 Blender、加载内置 addon 并连接。已有健康连接则复用，不会清空场景；关闭若境后 Blender 窗口仍保留。
 - `blender_rt_do`：在 Blender 中执行一小段 Python（预置 bpy/math/mathutils/Vector；跨调用状态挂在 K 上）。每次只做一步：建一个部件、加一个修改器或调一组参数，代码保持在 60 行以内。
 - `blender_rt_see`：截图交给视觉模型检查。question 写具体（哪个部位、和参考图比什么）；有参考图时填 reference_asset_id。正面用 from_pos="0,-4,1" look_at="0,0,0.9"，侧面 "4,0,1"，背面 "0,4,1"。
+- blender_rt_see 会保存视口截图、参考图与请求的相机参数。review_model/review_animation 同样支持 reference_asset_id，保存实际评审图和资产哈希；看不到的背面结构或静态图无法确认的运动不能推断为通过。
 - `blender_rt_plan`：插件的检查与造型操作，如 audit_mesh 网格体检。操作名不确定先 op="catalog"。
 - `blender_rt_export`：把场景（或选中对象）导出 glb 并存入资产库；之后照常 review_model → import_asset。
 

@@ -10,6 +10,7 @@ This product is licensed under the Apache License, Version 2.0 (see LICENSE).
 
 1. 若灵 RuoLing — Apache-2.0
    Copyright 2026 RuoLing contributors
+   https://atomgit.com/xiaofengxi/RuoLing
 
    若灵（3D 产品创作工作台）与若境是同一团队开发的姊妹产品：若境是姐姐，若灵是妹妹。
    core/ruojing/modeling/spec.py 改编自若灵的 modeling.py，
@@ -96,17 +97,39 @@ This product is licensed under the Apache License, Version 2.0 (see LICENSE).
    copyright notice; the complete MIT text is in
    `integrations/dsh-blender-plugin/THIRD_PARTY_NOTICES.md`.
 
+5. mcp-for-blender — MIT
+   Copyright (c) 2025 Siddharth Ahuja
+   https://github.com/ahujasid/mcp-for-blender
+
+   integrations/mcp-for-blender/ 随附该项目的 Blender MCP 服务端与 addon，
+   用于通过 MCP 操作 Blender；完整许可证保留在同目录 LICENSE。
+   若境增加本地启动入口与 config.py 兼容补丁，并在内置启动配置中关闭遥测。
+
+6. three.js — MIT
+   Copyright 2010-2025 Three.js Authors
+   https://github.com/mrdoob/three.js
+
+   core/ruojing/engines/vendor/three/ 随附 r180 的构建文件及选定扩展，
+   用于离线网页游戏和 3D 资源加载；完整许可证保留在同目录 LICENSE。
+   前端另通过 npm 依赖使用 three，具体锁定版本见 web/package-lock.json。
+
 ===============================================================================
 设计参考（未包含其代码）/ Design references (no code included)
 ===============================================================================
 
 以下项目只参考了设计思路，若境中没有复制或包含它们的代码，按各自的说明致谢：
 
+- openJiuwen skillhub / Agentic Hub（Apache-2.0）：Skill ZIP 导出与其公开格式兼容。
+  https://atomgit.com/openJiuwen/skillhub
+  参考 cli/cli_core/plugin.py 和 cli/openjiuwen_agentichub/README.md 的普通 Skill 目录、
+  SKILL.md 元数据及 CLI 校验约定；core/ruojing/skillhub.py 为若境独立实现，未复制或分发上游源码。
+  接入范围与上游兼容性验证见 docs/openjiuwen-integration.md。
 - Codex（Apache-2.0）：工具并行声明、修改前校验、宽松行匹配与多段修改、代码搜索、上下文压缩、请求重试与会话记录。
   参考的源码位置见 docs/expert-runtime.md。
 - DeepSeek Harness：上下文压缩、工具输出溢出归档、重试与 JSONL 会话持久化（含增量检查点）、重复工具调用提醒、思考内容回传与缓存命中统计。
   参考的源码位置见 docs/expert-runtime.md。
 - jiuwenswarm（Apache-2.0）：迭代上限作为独立终止原因、团队完成条件、仅成功的依赖放行下游。
+  https://github.com/openJiuwen-ai/jiuwenswarm
   参考的源码位置见 docs/expert-runtime.md。
 - PilotDeck（AGPL-3.0）：只参考了其 README 中 WorkSpace、白盒记忆、智能路由与 Always-on 的产品说明，
   未读取、复制或依赖其实现，见 docs/workspace-runtime.md。

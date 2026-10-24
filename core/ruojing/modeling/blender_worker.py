@@ -335,7 +335,7 @@ def views(path, out_dir, px=512):
     cam = bpy.data.objects.new("RJ_Cam", bpy.data.cameras.new("RJ_Cam"))
     scene.collection.objects.link(cam)
     scene.camera = cam
-    out = {}
+    out, manifest = {}, {}
     for name, direction, ortho in (("front", (0, -1, 0), True), ("side", (1, 0, 0), True),
                                    ("top", (0, 0, 1), True), ("perspective", (0.85, -1.15, 0.75), False)):
         cam.data.type = "ORTHO" if ortho else "PERSP"
@@ -351,7 +351,32 @@ def views(path, out_dir, px=512):
         target = Path(out_dir) / f"{name}.png"
         render_still(scene, target)
         out[name] = str(target)
-    return dict(views=out)
+        manifest[name] = dict(camera=dict(location=list(cam.location), rotation_euler=list(cam.rotation_euler),
+            matrix_world=[list(row) for row in cam.matrix_world], type=cam.data.type, lens=cam.data.lens,
+            ortho_scale=cam.data.ortho_scale, clip_start=cam.data.clip_start, clip_end=cam.data.clip_end,
+            sensor_width=cam.data.sensor_width, sensor_fit=cam.data.sensor_fit),
+            engine=scene.render.engine, resolution=[scene.render.resolution_x, scene.render.resolution_y],
+            resolution_percentage=scene.render.resolution_percentage, film_transparent=scene.render.film_transparent,
+            color_management=dict(view_transform=scene.view_settings.view_transform, look=scene.view_settings.look,
+                exposure=scene.view_settings.exposure, gamma=scene.view_settings.gamma),
+            shading=dict(light=scene.display.shading.light, color_type=scene.display.shading.color_type),
+            floor_visible=not floor.hide_render,
+            lights=[dict(name=o.name, type=o.data.type, energy=o.data.energy, color=list(o.data.color),
+                rotation_euler=list(o.rotation_euler)) for o in scene.objects if o.type == "LIGHT"])
+    return dict(views=out, render_manifest=dict(blender_version=bpy.app.version_string, views=manifest))
+
+
+def capture_render_settings(scene, cam):
+    return dict(blender_version=bpy.app.version_string,
+        camera=dict(location=list(cam.location), rotation_euler=list(cam.rotation_euler),
+            matrix_world=[list(row) for row in cam.matrix_world], type=cam.data.type,
+            lens=cam.data.lens, ortho_scale=cam.data.ortho_scale,
+            clip_start=cam.data.clip_start, clip_end=cam.data.clip_end),
+        engine=scene.render.engine, resolution=[scene.render.resolution_x, scene.render.resolution_y],
+        resolution_percentage=scene.render.resolution_percentage, film_transparent=scene.render.film_transparent,
+        color_management=dict(view_transform=scene.view_settings.view_transform, look=scene.view_settings.look,
+            exposure=scene.view_settings.exposure, gamma=scene.view_settings.gamma),
+        shading=dict(light=scene.display.shading.light, color_type=scene.display.shading.color_type))
 
 
 def inspect(path, out_glb=None):
@@ -536,7 +561,7 @@ def sprites(path, out_png, clips, view, frame_height, fps, style):
     if style == "pixel" and hasattr(scene.render, "filter_size"):
         scene.render.filter_size = 0.0  # 关闭抗锯齿，配合下面的 alpha 二值化得到硬边像素
     sheet = np.zeros((rows * height, cols * width, 4), dtype=np.float32)
-    report, issues = [], []
+    report, issues, captured_frames = [], [], []
     with tempfile.TemporaryDirectory() as tmp:
         for row, clip in enumerate(clips):
             use(clip)
@@ -548,6 +573,9 @@ def sprites(path, out_png, clips, view, frame_height, fps, style):
                                 + direction * span)
                 target = Path(tmp) / f"{row}_{col}.png"
                 render_still(scene, target)
+                captured_frames.append(dict(clip=clip, row=row, column=col, frame=float(frame),
+                    time_seconds=float((frame - start) / scene_fps), camera_location=list(cam.location),
+                    camera_matrix_world=[list(matrix_row) for matrix_row in cam.matrix_world]))
                 image = bpy.data.images.load(str(target), check_existing=False)
                 pixels = np.empty(width * height * 4, dtype=np.float32)
                 image.pixels.foreach_get(pixels)
@@ -572,7 +600,9 @@ def sprites(path, out_png, clips, view, frame_height, fps, style):
     out.file_format = "PNG"
     out.save()
     return dict(png=out_png, frame_width=width, frame_height=height, columns=cols, anchor=anchor,
-                pixels_per_meter=round(ppm, 3), clips=report, issues=issues)
+                pixels_per_meter=round(ppm, 3), clips=report, issues=issues,
+                render_manifest={**capture_render_settings(scene, cam), "view": view, "style": style,
+                    "sample_fps": fps, "scene_fps": scene_fps, "frames": captured_frames})
 
 
 def contact_sheet(png, out_png, frame_width, frame_height, rows, columns, min_frame_height=128):

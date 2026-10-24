@@ -114,6 +114,48 @@ def test_live_runner_cannot_accept_models_unverified_completion(tmp_path, monkey
     assert (tmp_path / 'result.json').is_file() and (tmp_path / 'run.json').is_file()
 
 
+def test_skill_trial_uses_live_prompt_and_independent_oracle_in_isolated_home(tmp_path, monkeypatch):
+    import json
+    seen, calls = [], []
+    async def model(self, messages, tools=None, **kwargs):
+        seen.append(json.dumps(messages, ensure_ascii=False))
+        return ChatResult(content="全部通过", usage={"prompt_tokens": 20, "completion_tokens": 4})
+    async def oracle(*args):
+        return {"passed": False, "checks": {"independent-win": False}, "scenarios": []}
+    monkeypatch.setattr("ruojing.llm.OpenAICompatible.chat", model)
+    monkeypatch.setattr("ruojing.benchmark.evaluate", oracle)
+    args = SimpleNamespace(max_requests=4, timeout=10, currency="CNY", input_price=None, output_price=None, max_run_tokens=100000)
+    skill = dict(name="trial", description="trial", instructions="CANDIDATE_MARKER", activation="always")
+    spec = suite()
+    result = asyncio.run(run_case(spec["cases"][0], spec, tmp_path, "unused", {"model": "test"}, args,
+                                  skill=skill, on_model_call=calls.append))
+    assert any("CANDIDATE_MARKER" in prompt for prompt in seen)
+    assert result["skill_used"] and not result["success"] and result["mode"] == "live" and not result["replayed"]
+    assert len(calls) == result["model_requests"] and calls == result["model_calls"]
+    assert json.loads((tmp_path / "home/settings.json").read_text("utf-8"))["llm"]["api_key"] == ""
+
+
+def test_meter_records_each_failed_or_cached_call_without_credentials(monkeypatch):
+    import json
+    rows = []
+    model = MeteredModel({"model": "test", "api_key": "private-marker"}, 2, on_call=rows.append)
+    async def cached(*args, **kwargs):
+        return ChatResult(content="ok", usage={"prompt_tokens": 20, "completion_tokens": 3,
+            "prompt_tokens_details": {"cached_tokens": 12}})
+    async def failure(*args, **kwargs):
+        raise LLMError("private-marker")
+    async def scenario():
+        monkeypatch.setattr(model.client, "chat", cached)
+        await model.chat([])
+        monkeypatch.setattr(model.client, "chat", failure)
+        with pytest.raises(LLMError):
+            await model.chat([])
+    asyncio.run(scenario())
+    assert len(rows) == 2 and rows[0]["cached_tokens"] == 12
+    assert rows[1]["status"] != "completed" and rows[1]["prompt_tokens"] is None
+    assert "private-marker" not in json.dumps(rows)
+
+
 def test_mixed_model_prices_and_failures_cannot_be_counted_as_free(monkeypatch):
     async def chat(self, messages, tools=None, **kwargs):
         if kwargs.get("model") == "failed":

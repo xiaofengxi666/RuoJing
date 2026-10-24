@@ -186,9 +186,10 @@ export default function HistoryPanel({ project, subscribe, onRestored }: {
           {detail.evidence.summary && <details><summary>本轮交付说明</summary><p className="history-text">{detail.evidence.summary}</p></details>}
           <AcceptanceDetails contract={detail.evidence.acceptance} history={detail.evidence.acceptance_history}
             results={[...detail.evidence.tasks].reverse().find(t => t.qa?.acceptance_results)?.qa?.acceptance_results}/>
-          {detail.evidence.tasks.map(t => <div key={t.id}>
+          {detail.evidence.tasks.map((t, index) => <div key={t.id}>
             {t.qa && <p><b>{t.title} · {t.qa.passed ? 'QA 通过' : 'QA 未通过'}</b>：{t.qa.summary}</p>}
-            <ExperienceDetails report={t.experience} attempts={t.playtests}/>
+            <ExperienceDetails report={t.experience} attempts={t.playtests} decisions={detail.evidence.steering}
+              earlier={detail.evidence.tasks.slice(0, index).flatMap(item => item.experience?.evidence ?? [])}/>
           </div>)}
           <div className="version-changes">{!detail.changes.length && <p className="muted">工程内容没有变化。</p>}
             {detail.changes.map(change => <details key={change.path} className="version-change">

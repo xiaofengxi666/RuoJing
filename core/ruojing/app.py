@@ -38,6 +38,7 @@ from .providers import model3d as model3d_providers
 from .runtime.team import Team
 from .quality import Quality
 from .services import Services
+from .visual import VisualDecision
 from .security import Access, CreatorBoundary, RESOURCE_API
 from .preview import ordinary_file
 from .storage import FileConflictError, PathError, TEXT_SUFFIXES, _atomic_write, safe_join, write_archive
@@ -59,6 +60,7 @@ async def lifespan(app: FastAPI):
     finally:
         await app.state.always_on.close()
         await services.library.sources.close()
+        await services.skilldev.shutdown()
         await app.state.team.shutdown()
         if close := getattr(services.model, "aclose", None):
             await close()
@@ -578,6 +580,7 @@ class SteeringIn(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     text: str = Field(min_length=1, max_length=4000)
     request_id: str = Field(min_length=1, max_length=80, pattern=r"^[A-Za-z0-9_-]+$")
+    visual_decision: VisualDecision | None = None
 
 
 class SteeringUpdateIn(BaseModel):
@@ -588,7 +591,8 @@ class SteeringUpdateIn(BaseModel):
 @app.post("/api/runs/{rid}/steering")
 async def steer_run(request: Request, rid: str, body: SteeringIn):
     try:
-        return request.app.state.team.steer(rid, body.text, body.request_id)
+        return request.app.state.team.steer(rid, body.text, body.request_id,
+            visual_decision=body.visual_decision.model_dump() if body.visual_decision else None)
     except KeyError:
         raise HTTPException(404, "运行不存在") from None
     except ValueError as error:
@@ -636,10 +640,23 @@ async def resume_run(request: Request, rid: str, body: ResumeIn):
     from .runtime.rollout import RecoveryRequired
     try:
         return request.app.state.team.resume(rid, [item.model_dump() for item in body.resolutions],
-                                             max_run_tokens=body.max_run_tokens)
+                                             max_run_tokens=body.max_run_tokens, stage_tokens=body.stage_tokens)
     except KeyError:
         raise HTTPException(404, "运行不存在") from None
     except RecoveryRequired as error:
+        raise HTTPException(409, str(error)) from None
+
+
+@app.get("/api/runs/{rid}/permissions")
+def run_permissions(request: Request, rid: str):
+    from .runtime.permissions import read_audit
+    from .runtime.rollout import JournalError
+    try:
+        storage = request.app.state.services.storage
+        return read_audit(storage, storage.find_run(rid))
+    except KeyError:
+        raise HTTPException(404, "运行不存在") from None
+    except JournalError as error:
         raise HTTPException(409, str(error)) from None
 
 

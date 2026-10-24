@@ -24,7 +24,8 @@ from .scheduler import check_graph, execute, optional_skip
 from .routing import AUTO_PLANNING, CAPACITY_FAILURES, needs_escalation, plan_route
 from .workflows import CAPABILITY_LABELS, direct_plan
 from .production_routes import blender_criterion, blender_model_task, route_allows_tool, route_prompt, route_task_error
-from .tools import ToolContext, ToolRegistry, registry
+from .tools import ToolContext, ToolFailure, ToolRegistry, registry
+from .task_approval import TaskApprovalDenied, require_task_approval
 
 ENGINE_ROLES = {"godot_engineer", "web_engineer", "engine_engineer", "architect", "sound_designer", "vfx_engineer",
                 "motion_designer", "qa", "playtester"}
@@ -346,12 +347,12 @@ class Team:
     def get(self, rid: str) -> dict:
         return self.runs.get(rid) or self.services.storage.find_run(rid)
 
-    def steer(self, rid: str, text: str, request_id: str) -> dict:
+    def steer(self, rid: str, text: str, request_id: str, *, visual_decision=None) -> dict:
         run = self.get(rid)
         items = run.setdefault("steering", [])
         previous = next((item for item in items if item["id"] == request_id), None)
         if previous:
-            if previous["text"] != text:
+            if previous["text"] != text or previous.get("visual_decision_input") != visual_decision:
                 raise ValueError("该发送标识已用于其他指令，请重新发送。")
             return previous
         task = self.active.get(rid)
@@ -365,6 +366,24 @@ class Team:
         if len(active_items) >= 20 or sum(len(item["text"]) for item in active_items) + len(text) > 32000:
             raise ValueError("本次运行的补充要求已达上限，请等待结束后发起新任务。")
         item = dict(id=request_id, seq=len(items) + 1, text=text, created_at=now(), status="queued", tasks=[])
+        if visual_decision is not None:
+            from ..visual import VisualDecision
+            decision = VisualDecision.model_validate(visual_decision).model_dump()
+            evidence = next((entry for task in run["tasks"] for entry in
+                [*(task.get("experience") or {}).get("evidence", []), *task.get("playtests", [])]
+                if entry["id"] == decision["evidence_id"]), None)
+            issue = next((issue for issue in (evidence or {}).get("visual_review", {}).get("issues", [])
+                if isinstance(issue, dict) and issue.get("id") == decision["issue_id"]), None)
+            if issue is None:
+                raise ValueError("视觉问题不属于本次运行的已保存证据")
+            frame = next((frame for frame in evidence.get("screenshots", []) if frame["file"] == issue.get("frame")), {})
+            item["visual_decision_input"] = decision
+            item["visual_decision"] = {**decision, "revision": evidence["revision"], "frame": issue.get("frame", ""),
+                "frame_sha256": frame.get("sha256", ""), "criterion_id": issue.get("criterion_id", ""),
+                "contract_hash": evidence.get("visual_review", {}).get("contract_hash", ""),
+                "current_contract_hash": contract_hash(run["acceptance"]) if run.get("acceptance") else "",
+                "reference_hashes": {ref["criterion_id"]: ref["sha256"] for ref in evidence.get("visual_review", {}).get("references", [])},
+                "actor": "user", "effect": "replan_and_recheck"}
         items.append(item)
         try:
             self._save(run)  # Acknowledge only after the input is durably saved.
@@ -385,6 +404,8 @@ class Team:
             raise KeyError(sid)
         if item.get("status") != "queued" or item.get("received"):
             raise ValueError("该补充要求已被专家读取或安排，无法直接修改，请追加一条新要求。")
+        if item.get("visual_decision"):
+            raise ValueError("视觉决定保留原始问题与理由；请撤回后重新提交或追加新决定。")
         if not text.strip() or len(text) > 4000:
             raise ValueError("补充要求须为 1–4000 字。")
         old_text = item["text"]
@@ -486,7 +507,9 @@ class Team:
                 except RecoveryRequired:
                     pass  # Another live process owns the run; do not change its snapshot.
 
-    def resume(self, rid: str, resolutions: list[dict] = (), *, max_run_tokens: int | None = None) -> dict:
+    def resume(self, rid: str, resolutions: list[dict] = (), *, max_run_tokens: int | None = None,
+               stage_tokens: dict[str, int] | None = None) -> dict:
+        stage_tokens = stage_tokens or {}
         if rid in self.active:
             raise RecoveryRequired("本次运行正在执行。")
         initial = self.services.storage.find_run(rid)
@@ -507,10 +530,20 @@ class Team:
                 if budget is None:
                     raise RecoveryRequired("本次运行未设置 Token 上限，无需增加预算。")
                 budget.validate_increase(max_run_tokens)
-            elif budget and (budget.snapshot()["blocked"] or run.get("pause_reason") == "run_token_budget"):
+            elif not stage_tokens and budget and (budget.snapshot()["blocked"] or run.get("pause_reason") == "run_token_budget"):
                 run.update(pause_reason="run_token_budget", error=str(RunBudgetPause(budget.snapshot())))
                 self._set_status(run, "interrupted")
                 raise RunBudgetPause(budget.snapshot())
+            if stage_tokens and budget is None:
+                raise RecoveryRequired("本次运行没有阶段预算。")
+            for stage_id, limit in stage_tokens.items():
+                budget.validate_increase(limit, stage_id)
+            if budget:
+                if budget.data["blocked"] and max_run_tokens is None:
+                    raise RunBudgetPause(budget.snapshot())
+                for stage_id, value in budget.data.get("stages", {}).items():
+                    if value["blocked"] and stage_id not in stage_tokens:
+                        raise RunBudgetPause(budget.snapshot(stage_id))
             journals = self._journals(run)
             pending = [item for journal in journals for item in journal.pending(registry)]
             known = {(item["session_id"], item["key"]) for item in pending}
@@ -535,6 +568,12 @@ class Team:
                 run.pop("budget_exhausted", None)
                 self._emit(run, "run.budget", {**budget.snapshot(), "action": "increased",
                                                "message": f"本次运行总预算已提高到 {max_run_tokens} Tokens"})
+            for stage_id, limit in stage_tokens.items():
+                budget.increase(limit, stage_id)
+                self._emit(run, "run.budget", {**budget.snapshot(stage_id), "action": "increased",
+                                               "message": f"阶段 {stage_id} 预算已提高到 {limit} Tokens"})
+            if stage_tokens:
+                run.pop("pause_reason", None)
             pending = [item for journal in journals for item in journal.pending(registry)]
             run["pending_calls"] = pending
             run.pop("recovery_error", None)
@@ -613,6 +652,10 @@ class Team:
                 self._cancel_tasks(run)
                 run["error"] = "已取消"
                 self._set_status(run, "cancelled")
+        except TaskApprovalDenied as error:
+            self._cancel_tasks(run)
+            run.update(error=str(error), pending_calls=[])
+            self._set_status(run, "incomplete")
         except (RecoveryRequired, JournalError) as error:
             run["error"] = str(error)
             if isinstance(error, RunBudgetPause):
@@ -848,7 +891,9 @@ class Team:
         return task_id
 
     def _set_acceptance(self, run, contract, *, steering_revision=0):
+        from ..visual import bind_visual_targets
         contract = normalize_contract(contract, self.services.storage.get_project(run["project_id"])["engine"])
+        contract = bind_visual_targets(self.services.storage, run["project_id"], contract)
         if run.get("acceptance") == contract:
             return
         if previous := run.get("acceptance"):
@@ -909,6 +954,14 @@ class Team:
                 return "incomplete", "游戏体验证据不对应当前工程版本，请重新试玩"
             if run.get("acceptance") and verdict.get("contract_hash") != contract_hash(run["acceptance"]):
                 return "incomplete", "游戏体验证据不对应当前验收清单"
+            from ..tools.playtest import get_evidence
+            try:
+                context = ToolContext(self.services, run["project_id"], role="playtester")
+                context.state["playtests"] = {entry["id"]: entry for entry in verdict.get("evidence", [])}
+                for identity in context.state["playtests"]:
+                    get_evidence(context, identity)
+            except (ValueError, OSError, ToolFailure) as error:
+                return "incomplete", "视觉交付证据失效：" + str(error)
         qa_tasks = [t for t in active if t["role"] == "qa"]
         if run["mode"] == "team":
             qa_tasks = [t for t in qa_tasks if t["id"] == run.get("final_qa_id")]
@@ -1178,6 +1231,12 @@ class Team:
         return max((SLOW_TOOLS.get(tool, 0) for tool in role.tools), default=0) if role else 0
 
     async def _work(self, run: dict, task: dict) -> None:
+        require_task_approval(self.services.storage, run, task)
+        if task.get("review_pending"):
+            require_task_approval(self.services.storage, run, task, after=True)
+            task.update(status="completed", review_pending=False)
+            self._task_changed(run, task)
+            return
         project = self.services.storage.get_project(run["project_id"])
         route = run.get("production_route", "auto")
         if error := route_task_error(route, task):
@@ -1206,6 +1265,12 @@ class Team:
                 self._task_changed(run, task)
                 return
         ctx = self._ctx(run, task["id"], role.id)
+        if role.id == "playtester":
+            from ..visual import pending_visual_obligations
+            if "visual_obligations" not in task:
+                task["visual_obligations"] = pending_visual_obligations(run["tasks"], task["id"])
+                self._save(run)
+            ctx.state["visual_obligations"] = json.loads(json.dumps(task["visual_obligations"]))
         if role.id == "playtester" and run.get("acceptance_version"):
             # Freeze the previous attempts for this task. Recovery must not silently
             # change its test suite; user steering is recorded as a new contract.
@@ -1234,11 +1299,12 @@ class Team:
         except RunBudgetPause:
             task.update(status="pending", finished_at=None, steps=agent.result.steps,
                         artifacts=list(agent.result.artifacts), diagnostics=agent.result.diagnostics,
-                        changes=list(ctx.state.get("file_changes") or []))
+                        changes=list(ctx.state.get("file_changes") or []), visual_reviews=ctx.state.get("visual_reviews", []))
             self._task_changed(run, task)
             raise
         except LLMError as error:
             task["changes"] = list(ctx.state.get("file_changes") or [])
+            task["visual_reviews"] = ctx.state.get("visual_reviews", [])
             task.update(status="failed", error=str(error), finished_at=now())
             self._task_changed(run, task)
             return
@@ -1260,6 +1326,8 @@ class Team:
             task["experience"] = ctx.state["experience"]
         if "playtests" in ctx.state:
             task["playtests"] = list(ctx.state["playtests"].values())
+        if "visual_reviews" in ctx.state:
+            task["visual_reviews"] = ctx.state["visual_reviews"]
         if task["status"] == "completed":
             missing = self._missing_artifacts(run, task)
             if route == "blender" and role.id == "modeler" and not ctx.state.get("blender_artifacts"):
@@ -1272,11 +1340,20 @@ class Team:
                 task.update(status="incomplete", error="QA 未提交测试报告", termination_reason="missing_qa_report")
             elif role.id == "playtester" and "experience" not in task:
                 task.update(status="incomplete", error="体验官未提交体验报告", termination_reason="missing_experience_report")
+        if task["status"] == "completed" and task.get("review_after"):
+            task.update(status="pending", review_pending=True)
+            self._task_changed(run, task)
+            require_task_approval(self.services.storage, run, task, after=True)
+            task.update(status="completed", review_pending=False)
         self._task_changed(run, task)
 
     async def _recover(self, run: dict, project: dict) -> None:
         """Unfinished work goes back to the producer; a failed final QA verdict becomes fix tasks.
         Each path has its own budget, so a failed fix round can still be replanned."""
+        if any(t.get("max_stage_tokens") or t.get("review_after") for t in run["tasks"]):
+            # An automatic replacement graph has no user-approved phase allocation.
+            # Preserve the declared graph; failures stay visible for a new user task.
+            return
         settings = run.get("runtime_settings") or self.services.settings.section("agent")
         max_replans = int(settings.get("max_replans", 1))
         max_fixes = run.get("production", {}).get("max_fix_rounds", int(settings.get("max_fix_rounds", 2)))
@@ -1555,6 +1632,10 @@ class Team:
             text.append("# 自动回归\n提交通过前，系统会按原步骤重新运行以下历史试玩；仍计入每任务 12 次试玩预算。"
                         "可直接重跑同一场景并评审截图，系统复用本任务当前版本结果。\n" +
                         "\n".join(f"- {s['device']}：{s['name']}" for s in task["regression_scenarios"]))
+        if task.get("visual_obligations"):
+            text.append("# 视觉问题逐项复验\n历史问题不会因新报告未提及而消失。重跑下列原场景，"
+                        "review_playtest 会按相同设备、场景和截图标签逐项确认修复；修改验收清单也不会自动清除问题。\n"
+                        + json.dumps(task["visual_obligations"], ensure_ascii=False))
         if run["plan_summary"]:
             text.append(f"# 制作方案\n{run['plan_summary']}")
         if upstream:
@@ -1598,7 +1679,7 @@ class Team:
                             task.get("depends_on", []), task.get("required_artifacts", []))
         result.update(optional=task.get("optional", False), requires_capabilities=task.get("requires_capabilities", []),
                       fallback=task.get("fallback", ""))
-        for key in ("canvas_node_ids", "skill_ids", "model", "tools", "retries", "approval"):
+        for key in ("canvas_node_ids", "skill_ids", "model", "tools", "retries", "approval", "review_after", "max_stage_tokens"):
             if key in task:
                 result[key] = task[key]
         return result
@@ -1619,9 +1700,15 @@ class Team:
                     error="", artifacts=[], started_at=None, finished_at=None)
 
     def _ctx(self, run, task_id, role, *, session_id=None) -> ToolContext:
+        from ..visual_context import run_visual_context
         ctx = ToolContext(self.services, run["project_id"], run_id=run["id"], task_id=task_id, role=role,
                           session_id=session_id or f"task:{task_id}")
+        ctx.visual_context = lambda: run_visual_context(run, task_id)
         ctx.token_budget = self._budget(run)
+        task = next((t for t in run["tasks"] if t["id"] == task_id), None)
+        if task and task.get("max_stage_tokens"):
+            ctx.token_budget.add_stage(task_id, task["max_stage_tokens"])
+            ctx.budget_stage_id = task_id
         ctx.report_usage = lambda usage, calls: self._add_usage(run, usage, ctx.session_id, calls)
         ctx.state["runtime_settings"] = run.get("runtime_settings", self.services.settings.section("agent"))
         ctx.state["production_route"] = run.get("production_route", "auto")
@@ -1645,6 +1732,13 @@ class Team:
         if role == "qa":
             experience = next((t.get("experience") for t in run["tasks"] if t["id"] == run.get("final_playtest_id")), None)
             ctx.state["acceptance_playtests"] = (experience or {}).get("evidence", [])
+        if role == "playtester":
+            baselines = []
+            for earlier in run["tasks"]:
+                if earlier["id"] == task_id:
+                    break
+                baselines.extend((earlier.get("experience") or {}).get("evidence", []))
+            ctx.state["visual_baselines"] = baselines
         if production := run.get("production"):
             ctx.state["production"] = production
         if profile := run.get("context", {}).get("team"):
@@ -1731,7 +1825,8 @@ class Team:
         limit = int(settings.get("max_run_tokens", 0) or 0)
         if "reserved" in run.get("token_budget", {}) and not (root / "budget.json").exists():
             raise JournalError("运行预算记录缺失，已停止恢复以避免重置已用额度。")
-        if limit <= 0 and not (root / "budget.json").exists():
+        stage_limited = any(t.get("max_stage_tokens") for t in run["tasks"])
+        if limit <= 0 and not stage_limited and not (root / "budget.json").exists():
             return None
 
         def changed(snapshot, usage):
@@ -1745,8 +1840,10 @@ class Team:
         if not (root / "budget.json").exists():
             sessions = dict(run.get("session_usage", {}))
             for journal in self._journals(run):
+                if journal.identity["role"] == "human":
+                    continue  # Approval checkpoints have no Agent conversation or model usage.
                 latest = journal.latest("finished") or journal.snapshot()
-                if latest:
+                if latest and latest.get("result", {}).get("usage") is not None:
                     sessions[journal.identity["session_id"]] = latest["result"]["usage"]
             if sessions:
                 baseline = {key: sum(int(item.get(key, 0) or 0) for item in sessions.values())

@@ -243,6 +243,7 @@ def _capture_viewport(s):
                 off.draw_view3d(scene, vl, space, reg, vm, pm,
                                 do_color_management=bool(s["color_management"]),
                                 draw_background=bool(s["background"]))
+                shading_used = space.shading.type
                 buf = off.texture_color.read()
                 rgba = bytes(memoryview(buf))
         finally:
@@ -262,7 +263,8 @@ def _capture_viewport(s):
             except Exception:
                 pass
     return rgba, {"region": [reg.x, reg.y, reg.width, reg.height], "area": [area.x, area.y, area.width, area.height],
-                  "shading_used": space.shading.type}
+                  "shading_used": shading_used, "file": str(bpy.data.filepath or ""),
+                  "scene": str(scene.name), "frame": int(scene.frame_current)}
 
 
 def _capture_render(s):
@@ -291,7 +293,7 @@ def _capture_render(s):
         r = scene.render
         saved = {"camera": scene.camera, "engine": r.engine, "rx": r.resolution_x, "ry": r.resolution_y,
                  "pct": r.resolution_percentage, "fp": r.filepath, "fmt": r.image_settings.file_format,
-                 "color_mode": r.image_settings.color_mode}
+                 "color_mode": r.image_settings.color_mode, "shading": scene.display.shading.type}
         scene.camera = cam
         r.engine = s["engine"]
         r.resolution_x = s["width"]; r.resolution_y = s["height"]; r.resolution_percentage = 100
@@ -302,6 +304,7 @@ def _capture_render(s):
             except Exception:
                 pass
         bpy.ops.render.opengl(write_still=True, view_context=False)
+        shading_used = scene.display.shading.type
     finally:
         try:
             if saved.get("camera") is None and scene.camera is not None:
@@ -315,6 +318,7 @@ def _capture_render(s):
                 scene.render.filepath = saved["fp"]
                 scene.render.image_settings.file_format = saved["fmt"]
                 scene.render.image_settings.color_mode = saved["color_mode"]
+                scene.display.shading.type = saved["shading"]
         except Exception:
             pass
         try:
@@ -322,7 +326,9 @@ def _capture_render(s):
             bpy.data.cameras.remove(cam_data)
         except Exception:
             pass
-    return None, {"method": "render.opengl", "engine": s["engine"], "output": s["path"]}
+    return None, {"method": "render.opengl", "engine": s["engine"], "output": s["path"],
+                  "shading_used": shading_used, "file": str(bpy.data.filepath or ""),
+                  "scene": str(scene.name), "frame": int(scene.frame_current)}
 
 
 # ---------------------------------------------------------------- v0.9.1（93-D1/D2）：GUI 原语 + 自定义视角自诊断
@@ -597,6 +603,8 @@ def host_capture(spec_json):
                "scene_count": int(len(bpy.data.scenes)),
                "region": [int(reg.x), int(reg.y), int(reg.width), int(reg.height)],
                "perspective": bool(r3d.is_perspective), "method": "region_3d/offscreen",
+               "lens": float(space.lens), "shading": str(space.shading.type),
+               "camera_position": list(vm.inverted().translation), "frame": int(bpy.context.scene.frame_current),
                "ms": int((time.perf_counter() - t0) * 1000)})
 
 

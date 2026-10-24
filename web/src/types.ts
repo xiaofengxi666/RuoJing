@@ -89,6 +89,8 @@ export type SkillPack = { id: string; name: string; label: string; license: stri
 export type Skill = SkillFields & { id: string; builtin: boolean; version: number; updated_at?: string; plugin_id?: string; plugin_name?: string; source_run_id?: string
   pack?: SkillPack; category?: string; category_label?: string; upstream?: string; references?: string[] }
 export type WorkspaceSkillFields = SkillFields & { source_run_id?: string }
+export type SkillCandidate = { id: string; version: number; status: 'draft' | 'evaluating' | 'interrupted' | 'failed' | 'evaluated' | 'published'; skill: WorkspaceSkillFields; target_id: string | null; baseline: Skill | null; gate?: { eligible: boolean; reasons: string[]; metrics?: Record<string, { attempts: number; successes: number; model_requests: number; total_tokens: number | null }> }; evaluations: { id: string }[] }
+export type TokenBudget = { limit: number; used: number; reserved: number; remaining: number; exhausted: boolean; blocked: boolean; required: number; estimated_tokens: number; unknown_requests: number; global_blocked?: boolean; stages?: Record<string, TokenBudget> }
 export type SkillDraft = { draft: Omit<SkillFields, 'engines' | 'enabled'> & Partial<SkillFields> | null; reason: string; source_run_id: string }
 // cached_tokens：服务商报告的提示词缓存命中输入 Token；cache_creation_tokens：显式缓存新写入的输入 Token。两者都已含在 prompt_tokens 内
 export type UsageBucket = { costs?: CostEstimate; calls: number; failed: number; prompt_tokens: number; completion_tokens: number; cached_tokens: number; cache_creation_tokens?: number; unknown_calls: number; elapsed_ms: number }
@@ -149,7 +151,7 @@ export type ProjectVersion = {
 }
 export type VersionDetail = ProjectVersion & {
   changes: { path: string; status: 'added' | 'deleted' | 'modified'; before_size: number; after_size: number; diff: string; binary: boolean; truncated: boolean }[]
-  evidence: { accepted: boolean; summary?: string; error?: string; acceptance?: AcceptanceContract | null; acceptance_history?: { contract: AcceptanceContract; steering_revision: number }[]; tasks: { id: string; title: string; qa?: QAReport; experience?: ExperienceReport; playtests?: PlaytestEvidence[] }[] }
+  evidence: { accepted: boolean; summary?: string; error?: string; acceptance?: AcceptanceContract | null; acceptance_history?: { contract: AcceptanceContract; steering_revision: number }[]; steering?: SteeringInput[]; tasks: { id: string; title: string; qa?: QAReport; experience?: ExperienceReport; playtests?: PlaytestEvidence[] }[] }
 }
 
 export type Project = {
@@ -209,11 +211,12 @@ export type TaskStatus = 'pending' | 'running' | 'completed' | 'incomplete' | 'f
 export type EngineChecks = Record<string, BuildResult & { revision: string }>
 export type AcceptanceCriterion = {
   id: string; description: string; procedure: string; required: boolean; regression: boolean
-  method: 'engine_validate' | 'engine_run' | 'playtest' | 'source_review' | 'human_review'
+  method: 'engine_validate' | 'engine_run' | 'playtest' | 'visual_review' | 'source_review' | 'human_review'
 }
 export type AcceptanceContract = {
   goal: string; scope: 'game' | 'increment' | 'asset' | 'presentation'; criteria: AcceptanceCriterion[]
   web_coverage?: { devices: ('desktop' | 'mobile')[]; areas: string[] } | null
+  visual_targets?: { criterion_id: string; reference_asset_id: string; reference_path: string; purpose: string; must_match: string[]; allowed_differences: string[]; frame_labels: string[]; reference_sha256: string }[]
 }
 export type AcceptanceResult = AcceptanceCriterion & {
   status: 'passed' | 'failed' | 'unverified'; detail: string; evidence: string[]; revision: string
@@ -227,12 +230,35 @@ export type QAReport = {
   acceptance_results?: AcceptanceResult[]
 }
 
+export type ImageRegion = { x: number; y: number; width: number; height: number }
+export type VisualFrame = { file: string; label?: string; url: string; sha256?: string; width?: number; height?: number; elapsed_ms?: number; step_index?: number | null }
+export type VisualIssue = {
+  id: string; severity: 'blocker' | 'major' | 'minor'; owner: string; detail: string; expected?: string; fix?: string
+  frame?: string; region?: ImageRegion | null; criterion_id?: string; kind?: 'defect' | 'suggestion'; status?: 'open' | 'dismissed' | 'fixed'
+  resolution?: { reason: string; review_id: string }
+}
+export type VisualReview = {
+  id?: string; observations: string; issues: (VisualIssue | string)[]; limitations: string; revision?: string
+  frames?: VisualFrame[]
+  references?: (VisualFrame & { criterion_id: string; purpose: string; must_match: string[]; allowed_differences: string[] })[]
+  assessments?: { criterion_id: string; status: 'passed' | 'failed' | 'unverified'; detail: string }[]
+  pixel_comparisons?: PixelComparison[]
+}
+export type PixelComparison = {
+  frame: string; before_evidence_id: string; before_revision: string; before_frame: string; available: boolean; reason?: string
+  threshold?: number; before_sha256?: string; current_sha256?: string; changed_ratio?: number
+  changed_pixels?: number; total_pixels?: number; mean_absolute_error?: number; heatmap?: VisualFrame; limitation?: string
+}
+export type VisualSetup = { scene: string; state: string; camera: string; time_ms: number }
 export type PlaytestEvidence = {
   id: string; name: string; device: 'desktop' | 'mobile'; ok: boolean; revision: string
-  report_url: string; screenshots: { file: string; label: string; url: string }[]
+  report_url: string; screenshots: (VisualFrame & { label: string })[]
   checks: { area: string; label: string; passed: boolean; actual: unknown }[]
   errors: string[]
-  visual_review?: { observations: string; issues: string[]; limitations: string }
+  visual_review?: VisualReview
+  visual_review_history?: VisualReview[]
+  scenario?: { name: string; device: string; steps: unknown[]; seed?: number | null; width?: number | null; height?: number | null; visual_setup?: VisualSetup | null }
+  capture_environment?: { width?: number; height?: number; device_scale_factor?: number; seed?: number | null; visual_setup?: VisualSetup }
 }
 export type ExperienceReport = {
   passed: boolean; summary: string; revision: string; evidence: PlaytestEvidence[]
@@ -276,6 +302,11 @@ export type RunMode = 'auto' | 'team' | 'expert'
 export type WorkflowMode = 'auto' | 'direct' | 'default' | 'custom'
 export type ProductionRoute = 'auto' | 'html' | 'blender'
 export type CallResolution = { session_id: string; key: string; decision: 'retry' | 'skip' | 'answer'; value?: string }
+export type PermissionRecord = {
+  ts: string; seq: number; session_id: string; task_id?: string; tool: string
+  decision: 'allow' | 'deny' | 'ask'; actor: 'policy' | 'user'; rule: string; reason: string
+  policy_version?: number; arguments_hash?: string; target?: string | null
+}
 
 export type PlanQuestion = { id: string; question: string; options: string[]; recommended: number; reason?: string }
 
@@ -299,6 +330,8 @@ export type SteeringInput = {
   status: 'queued' | 'scheduled' | 'withdrawn'
   received?: boolean
   tasks: string[]
+  visual_decision?: { evidence_id: string; issue_id: string; action: 'accept_difference' | 'request_change'; reason: string;
+    revision?: string; frame_sha256?: string; actor?: 'user'; effect?: 'replan_and_recheck' }
 }
 
 /** 运行引用的用户附件：资产库条目或工程文件，创建运行时冻结名称与类型。 */
@@ -325,11 +358,10 @@ export type Run = {
   runtime_version?: number
   resume_count?: number
   recovery_error?: string
-  pending_calls?: { session_id: string; key: string; tool: string; arguments: string; reason?: 'approval' | 'question' | 'uncertain' }[]
+  pending_calls?: { session_id: string; key: string; tool: string; arguments: string; message?: string; reason?: 'approval' | 'question' | 'uncertain' }[]
   runtime_settings?: Settings['agent']
   pause_reason?: 'run_token_budget' | null
-  token_budget?: { limit: number; used: number; reserved: number; remaining: number;
-    exhausted: boolean; blocked: boolean; required: number; estimated_tokens: number; unknown_requests: number }
+  token_budget?: TokenBudget
   quality?: GameQuality
   production?: { id: GameQuality; version: number; label: string; target: string; polish: boolean; max_steps: number; max_fix_rounds: number }
   id: string
@@ -461,6 +493,8 @@ export type CanvasNodeExec = {
   group?: string | null
   retries?: number
   approval?: boolean
+  review_after?: boolean
+  max_stage_tokens?: number
 }
 export type CanvasUsage = { model: string; status: string; prompt_tokens: number | null; completion_tokens: number | null
   cached_tokens?: number; cache_creation_tokens?: number; elapsed_ms: number }

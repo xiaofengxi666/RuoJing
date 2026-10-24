@@ -1,0 +1,60 @@
+import { useCallback, useEffect, useState } from 'react'
+import { api, errMsg } from '../api'
+import type { Project, SkillCandidate } from '../types'
+
+const labels: Record<SkillCandidate['status'], string> = { draft: '待评测', evaluating: '评测中', interrupted: '评测已中断', failed: '评测失败', evaluated: '评测结束', published: '已人工发布' }
+
+export default function SkillCandidates({ project, revision, onPublished }: { project: Project; revision: number; onPublished: () => void }) {
+  const [items, setItems] = useState<SkillCandidate[]>([])
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [report, setReport] = useState<Record<string, unknown> | null>(null)
+  const [limits, setLimits] = useState({ repeat: 1, max_requests: 12, max_run_tokens: 80000, timeout: 180 })
+  const refresh = useCallback(async () => { setItems(await api.skillCandidates(project.id)) }, [project.id])
+  useEffect(() => {
+    let alive = true
+    const load = () => api.skillCandidates(project.id).then(rows => { if (alive) setItems(rows) }).catch(e => { if (alive) setError(errMsg(e)) })
+    void load()
+    const timer = window.setInterval(() => { if (document.visibilityState === 'visible') void load() }, 5000)
+    return () => { alive = false; window.clearInterval(timer) }
+  }, [project.id, revision])
+  const act = async (action: () => Promise<unknown>) => {
+    setBusy(true); setError('')
+    try { await action(); await refresh() }
+    catch (e) { setError(errMsg(e)) }
+    finally { setBusy(false) }
+  }
+  if (!items.length && !error) return null
+  const running = items.some(item => item.status === 'evaluating')
+  const validLimits = Number.isInteger(limits.repeat) && limits.repeat >= 1 && limits.repeat <= 3
+    && Number.isInteger(limits.max_requests) && limits.max_requests >= 2 && limits.max_requests <= 40
+    && Number.isInteger(limits.max_run_tokens) && limits.max_run_tokens >= 10000 && limits.max_run_tokens <= 1000000
+    && Number.isInteger(limits.timeout) && limits.timeout >= 30 && limits.timeout <= 600
+  return <section className="workspace-card" aria-label="技能候选与评测">
+    <h3>候选技能与发布</h3>
+    <p className="muted">候选不会用于日常任务。真实 A/B 使用独立工程，运行 1 道开发任务与 2 道留出任务；通过后仍需人工发布。当前仅支持 Web。</p>
+    <div className="workspace-form">
+      <label>每组重复次数<input type="number" min={1} max={3} value={limits.repeat} onChange={e => setLimits({ ...limits, repeat: Number(e.target.value) })}/></label>
+      <label>每次任务请求上限<input type="number" min={2} max={40} value={limits.max_requests} onChange={e => setLimits({ ...limits, max_requests: Number(e.target.value) })}/></label>
+      <label>每次任务 Token 上限<input type="number" min={10000} max={1000000} value={limits.max_run_tokens} onChange={e => setLimits({ ...limits, max_run_tokens: Number(e.target.value) })}/></label>
+      <label>每次任务时限（秒）<input type="number" min={30} max={600} value={limits.timeout} onChange={e => setLimits({ ...limits, timeout: Number(e.target.value) })}/></label>
+    </div>
+    <p>开始评测将调用已配置的模型，最多 {6 * limits.repeat * limits.max_requests} 次请求。Token 为估算准入上限，实际费用按服务商计费。</p>
+    {error && <p role="alert" className="workspace-error">{error}</p>}
+    <div className="workspace-items">{items.map(item => <article key={item.id}>
+      <strong>{item.skill.name} · {labels[item.status]}</strong>
+      <p>{item.baseline ? `对照现有 v${item.baseline.version}` : '对照未安装此技能'} · {item.id}</p>
+      <details><summary>查看候选方法</summary><pre style={{ whiteSpace: 'pre-wrap' }}>{item.skill.instructions}</pre></details>
+      {item.gate && <p>{item.gate.eligible ? '达到发布门槛；这不代表在其他任务上有效。' : item.gate.reasons.join('；')}</p>}
+      {item.gate?.metrics && <div className="workspace-usage-table"><table><thead><tr><th>组别</th><th>任务通过</th><th>模型请求</th><th>Token</th></tr></thead><tbody>
+        {Object.entries(item.gate.metrics).map(([arm, row]) => <tr key={arm}><td>{arm === 'baseline' ? '基线' : '候选'}</td><td>{row.successes}/{row.attempts}</td><td>{row.model_requests}</td><td>{row.total_tokens ?? '未知'}</td></tr>)}
+      </tbody></table></div>}
+      <div className="workspace-actions">
+        {item.status !== 'published' && <button disabled={busy || running || !validLimits || project.engine !== 'web'} onClick={() => void act(() => api.evaluateSkillCandidate(project.id, item, limits))}>开始真实 A/B</button>}
+        {!!item.evaluations.length && <button disabled={busy} onClick={() => void act(async () => { setReport(await api.skillCandidateReport(project.id, item.id)) })}>查看评测报告</button>}
+        {item.status === 'evaluated' && <button disabled={busy || !item.gate?.eligible} onClick={() => void act(async () => { await api.publishSkillCandidate(project.id, item); onPublished() })}>确认发布到本项目</button>}
+      </div>
+    </article>)}</div>
+    {report && <details open><summary>评测报告</summary><pre style={{ whiteSpace: 'pre-wrap', maxHeight: 420, overflow: 'auto' }}>{JSON.stringify(report, null, 2)}</pre></details>}
+  </section>
+}

@@ -1,0 +1,111 @@
+"""Deterministic tool permissions. Approval authorizes one operation, not a sandbox."""
+import hashlib
+import json
+from dataclasses import dataclass
+from pathlib import PurePosixPath
+
+from ..storage import safe_join
+from .rollout import RecoveryRequired, SessionJournal, rollout_dir
+
+POLICY_VERSION = 1
+FILE_TOOLS = {"read_file", "write_file", "edit_file", "delete_file", "patch_files", "import_asset"}
+ENGINE_TOOLS = {"engine_validate", "engine_run", "engine_export"}
+
+
+def fingerprint(value):
+    return hashlib.sha256(json.dumps(value, ensure_ascii=False, sort_keys=True, default=str).encode()).hexdigest()
+
+
+@dataclass(frozen=True)
+class Decision:
+    action: str
+    rule: str
+    reason: str
+    target: str | None = None
+
+
+def audit(ctx, name, arguments, decision):
+    """Persist before execution; omit arguments, code, connection details and secrets."""
+    record = dict(policy_version=POLICY_VERSION, tool=name, decision=decision.action,
+                  rule=decision.rule, reason=decision.reason, target=decision.target,
+                  arguments_hash=fingerprint(arguments), call_key=ctx.active_call_key,
+                  task_id=ctx.task_id, actor="policy")
+    if ctx.record_permission:
+        ctx.record_permission(record)
+    else:
+        # Direct tool callers have no Agent checkpoint. Keep their audit outside
+        # the recoverable rollout directory so it cannot masquerade as a session.
+        storage = ctx.services.storage
+        with storage._lock:
+            journal = SessionJournal(storage.project_dir(ctx.project_id) / "runtime" / "permissions",
+                dict(project_id=ctx.project_id, run_id=ctx.run_id,
+                     session_id=f"direct:{ctx.run_id}:{ctx.session_id}:{ctx.role}", role=ctx.role))
+            journal.append("permission.decided", record)
+    return record
+
+
+def enforce(ctx, name, arguments, decision):
+    record = audit(ctx, name, arguments, decision)
+    if decision.action == "ask":
+        raise RecoveryRequired(decision.reason, approval_target=decision.target, permission=record)
+    return decision.action == "allow"
+
+
+def evaluate(ctx, name, arguments):
+    if name == "mcp_call_tool":
+        return None  # Connection trust and node scopes are checked immediately before exchange.
+    if name in FILE_TOOLS:
+        paths = ([item["path"] for item in arguments["files"]] if name == "patch_files" else
+                 [arguments.get("target") if name == "import_asset" else arguments.get("path")])
+        for path in filter(None, paths):
+            try:
+                target = safe_join(ctx.services.storage.game_dir(ctx.project_id), path)
+                relative = target.relative_to(ctx.services.storage.game_dir(ctx.project_id).resolve()).as_posix()
+            except (ValueError, OSError):
+                return Decision("deny", "project_path", "路径越界或不可用；只能访问当前工程内的文件。")
+            parts = PurePosixPath(relative.lower()).parts
+            if any(part in {".git", ".hg", ".svn"} for part in parts):
+                return Decision("deny", "protected_path", "不能通过工具访问版本库元数据。")
+            if any(":" in part for part in parts):
+                return Decision("deny", "protected_path", "不允许访问文件的替代数据流。")
+            if any((part == ".env" or part.startswith(".env."))
+                   and part not in {".env.example", ".env.sample", ".env.template"} for part in parts):
+                return Decision("deny", "protected_path", "环境凭据文件不允许通过 Agent 文件工具读写。")
+            if PurePosixPath(relative).suffix.lower() in {".key", ".pem", ".p12", ".pfx"}:
+                return Decision("deny", "protected_path", "密钥和凭据文件不允许通过 Agent 文件工具读写。")
+    if name in {"blender_rt_do", "blender_rt_plan"}:
+        from ..modeling.blender_rt import backend_url
+        config = ctx.services.library.blender_rt()
+        if not config["enabled"]:
+            return Decision("deny", "blender_disabled", "Blender 实时通道未在扩展中启用。")
+        if name == "blender_rt_plan" and arguments.get("op") == "catalog" and not arguments.get("args"):
+            return Decision("allow", "blender_catalog", "读取已启用通道的操作目录。")
+        scope = {"connection": backend_url(), "config": config}
+        reason = "此 Blender 操作尚未执行。实时通道拥有本机权限，请检查具体代码或操作参数后允许本次调用。"
+        rule = "native_blender"
+    elif name in ENGINE_TOOLS and ctx.project["engine"] != "web":
+        scope = {"engine": ctx.project["engine"], "settings": ctx.services.settings.section("engines"),
+                 "revision": ctx.services.storage.game_revision(ctx.project_id)}
+        reason = "此引擎操作尚未执行，可能运行工程脚本并访问本机资源。请检查当前工程后允许本次调用；工程变化后须重新确认。"
+        rule = "native_engine"
+    else:
+        return Decision("allow", "task_scope", "当前任务授权范围内的工具操作。")
+    target = fingerprint([POLICY_VERSION, ctx.project_id, str(ctx.services.storage.game_dir(ctx.project_id).resolve()),
+                          ctx.run_id, ctx.session_id, ctx.task_id, ctx.active_call_key, name, arguments, scope])
+    return Decision("allow" if ctx.approval_target == target else "ask", rule, reason, target)
+
+
+def read_audit(storage, run, limit=200):
+    records = []
+    root = rollout_dir(storage, run["project_id"], run["id"])
+    for path in root.glob("*.jsonl"):
+        journal = SessionJournal.existing(path)
+        if journal.identity["project_id"] != run["project_id"] or journal.identity["run_id"] != run["id"]:
+            from .rollout import JournalError
+            raise JournalError("权限日志不属于当前运行。")
+        for event in journal.events:
+            if event["type"] == "permission.decided":
+                records.append({**event["data"], "ts": event["ts"], "seq": event["seq"],
+                                "session_id": journal.identity["session_id"]})
+    records.sort(key=lambda item: (item["ts"], item["session_id"], item["seq"]))
+    return {"records": records[-limit:], "total": len(records)}
