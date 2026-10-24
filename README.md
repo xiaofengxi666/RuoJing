@@ -19,6 +19,7 @@
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-5b67d6" alt="License: Apache-2.0"></a>
+  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-0.3.0-5b67d6" alt="Version: 0.3.0"></a>
   <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/status-development-8b5cf6" alt="Status: development"></a>
   <img src="https://img.shields.io/badge/Python-3.11%2B-3776ab" alt="Python: 3.11+">
   <img src="https://img.shields.io/badge/Node.js-24%2B-339933" alt="Node.js: 24+">
@@ -43,7 +44,7 @@
 | 可选制作流程 | Web 可选择快速直出；制作方式独立选择自动、HTML 程序化或 Blender 建模，后续修复沿用你的选择。 |
 | 规则画布 | 用数值、角色、关卡和规则节点表达设计，查看待同步变化，并设置阶段确认、产出确认及 Token 额度。 |
 | 实际试玩与视觉验收 | 保存桌面/手机输入、玩法断言、关键截图与视觉问题；按负责人修复并复验，查看参考图和前后版本对照。 |
-| 多引擎与游戏资产 | 支持 Web、Godot、Cocos、Unity、Unreal 的对应适配；提供图像生成、3D 资产、Blender 实时建模和角色动画管线。 |
+| 多引擎与游戏资产 | 支持 Web、Godot、Cocos、Unity、Unreal 的对应适配，以及 AOT 首期 Web + Windows 运行验证；提供图像生成、3D 资产、Blender 实时建模和角色动画管线。 |
 | Skill、知识与项目记忆 | 选择或定制制作方法，引用有来源和版本的知识，保留项目决定；自定义技能支持历史、候选评测与人工发布。 |
 | 可追溯的制作过程 | 查看任务文件差异、运行预算与估算费用；中断后核对并恢复，通过只读回放查看当时的任务与工具动态。 |
 | 从交付到变现 | 导出源码、构建产物与独立商店；支持试玩、支付宝网页收款、付费访问、购买恢复和退款撤权。 |
@@ -113,6 +114,8 @@ npm --prefix web run build
 
 在「设置 → 引擎」核对浏览器和所用引擎的路径。需要实时 Blender 建模时，到「扩展 → 插件」点击「启动并连接 Blender」，再开启通道供建模专家使用。详见 [Blender 实时通道](docs/dsh-blender-setup.md)。
 
+需要同一 Rust 核心在 Web 与 Windows 上运行时，可选择 AOT（2D）。浏览器和 Windows 原生窗口均支持移动、计分、暂停与重开；工程页可选择平台导出，下载 EXE 后双击试玩。工具链要求、运行步骤和当前范围见 [AOT 桥接说明](docs/aot-bridge.md)。
+
 ### 3. 描述创意，确认制作目标
 
 在首页选择引擎、2D/3D、制作方式与质量，可从 Skill 卡片或 `/` 菜单选择方法。写清玩法、输入方式、画面风格和胜负条件，例如：
@@ -166,6 +169,7 @@ npm --prefix web run build
 | [任务验收](docs/task-acceptance.md) · [游戏体验官](docs/playtester.md) · [视觉对照](docs/visual-review.md) | 目标、真实操作、截图证据、问题修复与复验。 |
 | [权限与阶段预算](docs/permissions.md) · [运行时补强](docs/runtime-hardening.md) | 工具审批、阶段控制、模型能力、Token 与估算费用。 |
 | [专家运行时](docs/expert-runtime.md) · [运行回放](docs/run-replay.md) | 协作、上下文、故障恢复与只读时间线。 |
+| [能力状态与交付](docs/capabilities-and-delivery.md) · [AOT 桥接](docs/aot-bridge.md) | 配置、连接、操作支持与执行结果分离；Web + Windows 共享核心验证。 |
 | [项目位置](docs/project-locations.md) · [版本历史](docs/project-history.md) · [工作空间](docs/workspace-runtime.md) | 源码位置、回滚、项目记忆、常驻任务与入口。 |
 | [Skill 演进](docs/skill-evolution.md) · [知识来源](docs/knowledge-sources.md) · [Agentic Hub 对接](docs/openjiuwen-integration.md) | 技能版本、候选评测、来源同步与技能包导出。 |
 | [图像生成](docs/image-generation-setup.md) · [Blender 实时通道](docs/dsh-blender-setup.md) · [角色动画](docs/character-animation.md) | 外部生成能力、实时建模、绑骨与精灵图管线。 |

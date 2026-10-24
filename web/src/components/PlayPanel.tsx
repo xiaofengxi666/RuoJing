@@ -48,7 +48,7 @@ export default function PlayPanel({ project, onRefresh, onOpenTab, onAskFix }: P
           <p>
             {project.engine === 'web'
               ? '网页小游戏会在网页工程师完成后自动生成预览。'
-              : 'Godot 项目请在工程页运行或导出 Web 版本，导出后即可在这里试玩。'}
+              : '请在工程页运行或导出 Web 版本，导出后即可在这里试玩。'}
           </p>
           <div className="empty-actions">
             <button className="secondary" onClick={onRefresh}>

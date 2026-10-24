@@ -28,12 +28,22 @@ Core 是一个本地 FastAPI 服务（默认 `http://127.0.0.1:8765`），前端
 | GET | `/api/engines` | 引擎列表 `Engine[]` |
 | GET | `/api/engines/paths` | 返回 Godot、Blender、Cocos Creator、Unity、Unreal、浏览器与 Node.js 的实际可执行文件绝对路径；键对应 `settings.engines` 的 `*_path`，未检测到为 `null`，不修改配置 |
 | GET | `/api/providers` | `{image: ProviderInfo[], model3d: ProviderInfo[]}` |
+| GET | `/api/capabilities/status` | 只读能力与执行概览；不发送模型或素材生成请求，字段见下方 |
 
 ```ts
 type Role = { id: string; name: string; title: string; description: string; lane: string; tools: string[]; color: string };
-type Engine = { id: "godot"|"web"|"cocos"|"unity"|"unreal"; name: string; dimensions: ("2d"|"3d")[]; available: boolean; detail: string };
+type Engine = { id: "godot"|"web"|"aot"|"cocos"|"unity"|"unreal"; name: string; dimensions: ("2d"|"3d")[]; available: boolean; detail: string; targets?: Record<string, EngineTargetStatus> };
+type EngineTargetStatus = { supported: boolean; configured: boolean; connection: "not_required"; available: boolean; detail: string; actions: { validate: boolean; run: boolean; export: boolean } };
 type ProviderInfo = { id: string; name: string; configured: boolean; modes?: string[] };
 ```
+
+### 能力与执行概览
+
+`GET /api/capabilities/status` 返回 `{capabilities, connection_ttl_seconds: 300, execution_scope: "current_process", checked_without_generation: true}`。每项包含 `id / name / kind / configured / operations / connection / connection_checked_at / last_execution / executions`，AOT 另有 `targets`。
+
+`operations` 的值为 `true / false / null`，分别表示支持、不支持、未声明；`connection` 为 `unknown / reachable / unreachable / not_required`。连接观察过期或配置改变后不沿用旧成功状态。执行记录按能力、操作、目标和配置区分，后台重启后概览清空，原有任务日志仍保留。
+
+`last_execution` 可以为 `null`；非空时包含 `operation / target / project_id / dispatched / status / error_code / error_category / uncertain / artifacts / usage / elapsed_ms / finished_at`。`status` 为 `succeeded / failed / cancelled`。配置、连接、操作支持与最近结果相互独立，不能用这些记录代替当前工程版本的 QA 证据。详见 [能力状态与交付](capabilities-and-delivery.md)。
 
 ### Settings 结构
 
@@ -202,7 +212,7 @@ type Project = { id: string; name: string; engine: string; dimension: "2d"|"3d";
 type Asset = { id: string; kind: "image"|"model"|"audio"|"file"; name: string; path: string; url: string;
                preview_url: string|null; source: string; prompt: string; meta: Record<string, any>; created_at: string };
 type FileNode = { path: string; name: string; type: "file"|"dir"; size?: number; children?: FileNode[] };
-type BuildResult = { ok: boolean; action: string; log: string; artifacts: string[]; url?: string|null };
+type BuildResult = { ok: boolean; action: string; log: string; artifacts: string[]; url?: string|null; target?: string|null; error_code?: string|null; usage?: Record<string, number> };
 ```
 
 `url` / `preview_url` 是可直接访问的静态地址（`/files/{pid}/...`），对模型资产 `url` 指向 `.glb`，`preview_url` 指向渲染图（可能为空）。
@@ -404,7 +414,8 @@ type Event = { seq: number; ts: string; project_id: string; run_id: string|null;
 | `agent.recovery` | `{message}` 连续相同工具错误后的纠错提示 |
 | `tool.started` | `{call_id, tool, arguments}` |
 | `tool.progress` | `{message, call_id?, tool?, percent?}` 长耗时工具的中间进度；`message` 最多 300 字，`percent` 为 0–100 |
-| `tool.completed` | `{call_id, tool, ok, output}`（output 为截断后的字符串） |
+| `tool.completed` | `{call_id, tool, ok, output, artifacts, usage, error_code, error_category, elapsed_ms, timed_out, uncertain}`（output 为截断后的字符串；旧记录可能没有新增字段） |
+| `tool.cancelled` | `{call_id, tool, error_code: "CANCELLED", error_category: "cancelled", elapsed_ms, uncertain}`；取消继续向下传递，远端作业可能仍在执行 |
 | `agent.steered` | `{ids, revision, max_steps}` 专家已读取这些补充要求 |
 | `agent.model_call` | `{model, purpose, role, tier?, status, prompt_tokens, completion_tokens, cached_tokens?, cache_creation_tokens?, retries?, elapsed_ms, error_code?, pricing, source?, request_id?}` 一次模型请求结束；工具内请求的 `source="tool"`，复用响应保留原价格和请求身份 |
 | `tool.output_saved` | `{tool, reference}` 完整工具输出已归档 |

@@ -10,6 +10,8 @@ from pathlib import Path
 
 import httpx
 
+from ...operations import OperationError, http_error_code
+
 PURPOSE_HINTS = {
     "concept": "game concept art, cohesive art direction, detailed, high quality",
     "sprite": "single game sprite, centered, full body, plain flat solid background, clean silhouette, no text",
@@ -21,7 +23,7 @@ PURPOSE_HINTS = {
 NEGATIVE = "text, watermark, signature, logo, blurry, low quality, deformed"
 
 
-class ImageError(RuntimeError):
+class ImageError(OperationError):
     pass
 
 
@@ -78,6 +80,8 @@ class DashScopeImages(ImageProvider):
                 "parameters": {"size": size.replace("x", "*"), "n": max(1, min(n, 4))}}
         async with httpx.AsyncClient(timeout=60) as client:
             response = await client.post(f"{base}/api/v1/services/aigc/text2image/image-synthesis", headers=headers, json=body)
+            if response.status_code >= 400:
+                raise ImageError(f"通义万相提交失败 HTTP {response.status_code}", error_code=http_error_code(response.status_code))
             data = response.json()
             if response.status_code >= 400 or "output" not in data:
                 raise ImageError(f"通义万相提交失败：{data.get('message') or response.text[:300]}")
@@ -93,7 +97,7 @@ class DashScopeImages(ImageProvider):
                     return [await _download(client, url) for url in urls]
                 if status in {"FAILED", "CANCELED", "UNKNOWN"}:
                     raise ImageError(f"通义万相任务失败：{poll.get('output', {}).get('message', status)}")
-        raise ImageError("通义万相任务超时")
+        raise ImageError("通义万相任务超时", error_code="TIMEOUT", uncertain=True)
 
 
 class OpenAIImages(ImageProvider):
@@ -108,7 +112,8 @@ class OpenAIImages(ImageProvider):
             response = await client.post(f"{base}/images/generations", json=body,
                                          headers={"Authorization": f"Bearer {self.config['api_key']}"})
             if response.status_code >= 400:
-                raise ImageError(f"图片接口失败 HTTP {response.status_code}: {response.text[:300]}")
+                raise ImageError(f"图片接口失败 HTTP {response.status_code}",
+                    error_code=http_error_code(response.status_code))
             images = []
             for item in response.json().get("data", []):
                 if item.get("b64_json"):
@@ -117,7 +122,7 @@ class OpenAIImages(ImageProvider):
                 elif item.get("url"):
                     images.append(await _download(client, item["url"]))
             if not images:
-                raise ImageError("图片接口没有返回结果")
+                raise ImageError("图片接口没有返回结果", error_code="ARTIFACT_MISSING")
             return images
 
 
@@ -168,9 +173,9 @@ class ComfyUIImages(ImageProvider):
                 response = await client.post(f"{base}/prompt", json={"prompt": self._workflow(prompt, negative, width, height),
                                                                       "client_id": uuid.uuid4().hex})
             except httpx.ConnectError:
-                raise ImageError(f"无法连接 ComfyUI：{base}") from None
+                raise ImageError("无法连接 ComfyUI", error_code="CONNECTION_FAILED") from None
             if response.status_code >= 400:
-                raise ImageError(f"ComfyUI 拒绝工作流：{response.text[:400]}")
+                raise ImageError(f"ComfyUI 拒绝工作流 HTTP {response.status_code}", error_code=http_error_code(response.status_code))
             prompt_id = response.json()["prompt_id"]
             for _ in range(600):
                 await asyncio.sleep(1)
@@ -190,7 +195,7 @@ class ComfyUIImages(ImageProvider):
                                                      {"comfy_file": image["filename"]}))
                 if images:
                     return images
-        raise ImageError("ComfyUI 生成超时")
+        raise ImageError("ComfyUI 生成超时", error_code="TIMEOUT", uncertain=True)
 
 
 PROVIDERS: dict[str, type[ImageProvider]] = {cls.id: cls for cls in (DashScopeImages, OpenAIImages, ComfyUIImages)}

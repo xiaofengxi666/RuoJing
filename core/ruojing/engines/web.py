@@ -360,8 +360,8 @@ class WebEngine(Engine):
             f"，{checked} 个已做语法检查" if checked else "；未找到 Node，未执行脚本语法检查")
         return BuildResult(not problems, "validate", log)
 
-    async def smoke(self, url: str, seconds: float = 6) -> BuildResult:
-        """Require the preview hook to prove this specific page loaded and executed JavaScript."""
+    async def smoke(self, url: str, seconds: float = 6, ready_marker: str | None = None) -> BuildResult:
+        """Require current-page execution and, for compiled runtimes, an explicit initialized marker."""
         browser = self.browser()
         if not browser:
             return BuildResult(False, "run", "未找到 Edge/Chrome，无法进行无头冒烟测试（可在设置中配置 browser_path）")
@@ -402,6 +402,8 @@ class WebEngine(Engine):
         attrs = document.attributes
         if attrs.get("data-ruojing-smoke") != token or attrs.get("data-ruojing-smoke-url") != probe_url:
             return BuildResult(False, "run", "未取得当前页面的加载和脚本执行凭据；请检查预览地址是否可达、页面是否完成加载。\n" + details)
+        if ready_marker and attrs.get(f"data-{ready_marker}") != "true":
+            return BuildResult(False, "run", f"页面已加载，但未取得 {ready_marker} 初始化完成凭据；不能认定编译后核心已在浏览器运行。\n" + details)
         errors = attrs.get("data-ruojing-smoke-errors")
         if errors != "0":
             return BuildResult(False, "run", f"页面运行检查失败（运行时错误数：{errors or '未知'}）。\n" + details)

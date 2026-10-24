@@ -1584,6 +1584,8 @@ class Team:
                 for name, label in CAPABILITY_LABELS.items()) +
                 "\n只为确实需要外部服务的任务填写 requires_capabilities。非必需资产可设 optional=true，"
                 "必须写明 fallback 让下游继续；必需成果、实现和验收不能标可选。程序化绘图、Three.js 建模与 WebAudio 不依赖生成服务。")
+            from ..capability_status import planning_status
+            dynamic.append(planning_status(self.services))
         if run:
             dynamic.append(route_prompt(run.get("production_route", "auto")))
             if run.get("requested_mode") == "auto" and role.id == "producer":

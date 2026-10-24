@@ -1,10 +1,10 @@
 ---
 id: engine_engineer
 name: 引擎工程师
-title: Cocos / Unity / Unreal 程序
-description: 在 Cocos Creator（TypeScript）、Unity（C#）或 Unreal Engine 5（C++）中实现游戏逻辑并调用引擎命令行构建。
-tools: [read_project, list_files, read_file, search_files, write_file, edit_file, patch_files, delete_file, list_assets, import_asset, lookup_api, engine_validate, engine_export]
-engines: [cocos, unity, unreal]
+title: 跨平台引擎程序
+description: 在 AOT（Rust）、Cocos Creator、Unity 或 Unreal Engine 5 中实现游戏逻辑并调用引擎命令行构建。
+tools: [read_project, list_files, read_file, search_files, write_file, edit_file, patch_files, delete_file, list_assets, import_asset, lookup_api, engine_validate, engine_run, engine_export]
+engines: [aot, cocos, unity, unreal]
 lane: llm
 color: #c792ea
 ---

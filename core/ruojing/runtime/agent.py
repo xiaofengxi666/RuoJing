@@ -736,10 +736,13 @@ class Agent:
         if recorded and recorded["type"] == "tool.completed" and not recorded["data"].get("uncertain"):
             data = recorded["data"]
             output = ToolOutput(data["text"], data["artifacts"], data.get("usage", {}),
-                                data.get("timed_out", False), data.get("error_code"))
+                                data.get("timed_out", False), data.get("error_code"),
+                                error_category=data.get("error_category"), elapsed_ms=data.get("elapsed_ms", 0))
             self.ctx.emit("tool.completed", {"call_id": call.id, "tool": call.name, "ok": data["ok"],
                                             "output": output.text[:4000], "artifacts": output.artifacts, "replayed": True,
-                                            "timed_out": output.timed_out, "error_code": output.error_code})
+                                            "timed_out": output.timed_out, "error_code": output.error_code,
+                                            "error_category": output.error_category, "elapsed_ms": output.elapsed_ms,
+                                            "usage": output.usage})
             return data["ok"], output
         if recorded and recorded["type"] == "tool.resolved" and recorded["data"]["decision"] == "answer":
             output = ToolOutput(str(recorded["data"].get("value") or ""))
@@ -810,11 +813,14 @@ class Agent:
             self.journal.append("tool.completed", {"key": key, "call": asdict(call), "ok": ok, "text": output.text,
                                                    "artifacts": output.artifacts, "usage": output.usage,
                                                    "timed_out": output.timed_out, "error_code": output.error_code,
+                                                   "error_category": output.error_category, "elapsed_ms": output.elapsed_ms,
                                                    "uncertain": uncertain, "approval_target": approval_target,
                                                    "state": saved_state(self.ctx)})
         self.ctx.emit("tool.completed", {"call_id": call.id, "tool": call.name, "ok": ok, "output": output.text[:4000],
                                          "artifacts": output.artifacts, "timed_out": output.timed_out,
-                                         "uncertain": uncertain, "error_code": output.error_code})
+                                         "uncertain": uncertain, "error_code": output.error_code,
+                                         "error_category": output.error_category, "elapsed_ms": output.elapsed_ms,
+                                         "usage": output.usage})
         if uncertain and self.journal:
             # The timeout outcome is durable, but its external effects still need a decision.
             # Pause before another tool/model call; never finalize this session as unresumable.

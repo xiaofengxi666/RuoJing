@@ -185,6 +185,8 @@ npm run build             # TypeScript 检查与生产构建
 cd desktop
 npm run dist      # 准备内置 Python → 构建前端 → 暂存并预编译 core → tauri build（NSIS）→ 冒烟检查
 npm test          # 桌面壳来源策略、后端识别与端口占用保护测试（cargo test）
+node scripts/check-core.mjs --packaged src-tauri/target/release --without-toolchains
+# 上一命令用隔离 PATH 验证安装资源及缺少 Rust 时的明确提示，不改变本机环境。
 # stage:core 后可单独运行真实后端进程测试（不需要 Blender GUI）：
 cargo test --manifest-path src-tauri/Cargo.toml bundled_blender_lifecycle -- --ignored
 ```

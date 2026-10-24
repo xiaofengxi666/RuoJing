@@ -11,6 +11,12 @@ from .modeling.blender_rt import BlenderRT, BlenderRTError, backend_url
 router = APIRouter(prefix="/api")
 
 
+@router.get("/capabilities/status")
+def capability_status(request: Request):
+    from .capability_status import snapshot
+    return snapshot(request.app.state.services)
+
+
 @router.get("/teams")
 async def teams(request: Request):
     return library(request).entries("teams")

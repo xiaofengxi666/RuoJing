@@ -11,6 +11,8 @@ import sys
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
+from ..operations import OperationError
+
 
 @dataclass
 class BuildResult:
@@ -19,6 +21,9 @@ class BuildResult:
     log: str = ""
     artifacts: list[str] = field(default_factory=list)
     url: str | None = None
+    target: str | None = None
+    error_code: str | None = None
+    usage: dict = field(default_factory=dict)
 
     def public(self) -> dict:
         return asdict(self)
@@ -33,8 +38,9 @@ class BuildResult:
         return head + ("\n日志：\n" + log if log else "")
 
 
-class EngineUnavailable(RuntimeError):
-    pass
+class EngineUnavailable(OperationError):
+    def __init__(self, message):
+        super().__init__(message, error_code="NOT_CONFIGURED")
 
 
 async def run_process(args: list[str], cwd: Path | None = None, timeout: float = 600,
@@ -109,7 +115,8 @@ class Engine:
         raise NotImplementedError
 
     async def run(self, game_dir: Path, seconds: float = 8) -> BuildResult:
-        return BuildResult(False, "run", f"{self.name} 暂未实现自动运行冒烟测试；静态校验或编译通过不能证明游戏已运行。")
+        return BuildResult(False, "run", f"{self.name} 暂未实现自动运行冒烟测试；静态校验或编译通过不能证明游戏已运行。",
+                           error_code="UNSUPPORTED_OPERATION")
 
     async def export(self, game_dir: Path, target: str | None = None) -> BuildResult:
         raise NotImplementedError

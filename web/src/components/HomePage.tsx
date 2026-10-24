@@ -459,7 +459,7 @@ export default function HomePage({ projects, busy, onStart, onOpenProject, onPro
           {runMode.chips}{knowledge.chip}
           <CreationSelect label="游戏引擎" hint="选择适合创意的制作引擎" icon={engineIcon(engineId)} value={engineId} placeholder="正在检测引擎…" disabled={busy || !engines.length}
             onChange={value => { setEngineId(value); setTeamId(''); if (value !== 'web' && workflow === 'direct') setWorkflow('auto') }} options={engines.map(engine => ({ value: engine.id, label: engineShort(engine.id), icon: engineIcon(engine.id),
-              description: { web: '浏览器即开即玩，轻量分享', godot: '开源引擎，适合独立游戏', cocos: '轻量跨平台，适合小游戏', unity: '多平台开发，丰富的工具生态', unreal: '高品质画面，构建立体世界' }[engine.id],
+              description: { web: '浏览器即开即玩，轻量分享', aot: '同一 Rust 核心，构建 Web 与 Windows', godot: '开源引擎，适合独立游戏', cocos: '轻量跨平台，适合小游戏', unity: '多平台开发，丰富的工具生态', unreal: '高品质画面，构建立体世界' }[engine.id],
               badge: engine.available ? '已就绪' : '未就绪', tone: engine.available ? 'ready' : 'warning' }))}
             actions={[{ label: '引擎与工具设置', description: '配置本机引擎与检测状态', icon: Settings2, onClick: () => onSettings('engines') }]}/>
           <CreationSelect<Dimension> label="维度" hint="选择游戏的空间表现" icon={dimension === '3d' ? Box : Layers3} value={dimension} onChange={setDimension} disabled={busy}

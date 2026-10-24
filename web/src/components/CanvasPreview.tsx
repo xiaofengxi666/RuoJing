@@ -314,14 +314,14 @@ export function PreviewFullView({ context, close }: { context: PreviewContext; c
   // 点选节点时切回属性页直接调参（除非当前正在看检查页且无选中变化）。
   useEffect(() => { if (selected) setTab(t => t === 'check' ? t : 'props') }, [selected?.id])
 
-  async function runBuild(action: BuildAction) {
+  async function runBuild(action: BuildAction, target?: string) {
     if (building) return
     setBuilding(action)
     setBuildError(null)
     setBuildResult(null)
     setTab('check')
     try {
-      const res = await api.build(project.id, action)
+      const res = await api.build(project.id, action, target)
       setBuildResult(res)
       if (res.ok && action === 'export') void rt.load()
     } catch (e) {
@@ -636,10 +636,11 @@ function StageChecks({
   building: BuildAction | null
   buildResult: BuildResult | null
   buildError: string | null
-  onBuild: (action: BuildAction) => void
+  onBuild: (action: BuildAction, target?: string) => void
   onSelectNode: (id: string) => void
 }) {
   const { project, pending, pendingTotal, busy } = context
+  const [exportTarget, setExportTarget] = useState('web')
   const directCount = directChanges(pending).length
 
   return (
@@ -647,8 +648,11 @@ function StageChecks({
       <section className="st-card">
         <h3>工程校验与导出</h3>
         <div className="st-build-actions">
+          {project.engine === 'aot' && <select aria-label="导出平台" value={exportTarget} disabled={building !== null} onChange={event => setExportTarget(event.target.value)}>
+            <option value="web">Web 浏览器</option><option value="windows">Windows 原生窗口</option>
+          </select>}
           {BUILD_ACTIONS.map(({ id, label, icon: Icon, hint }) => (
-            <button key={id} type="button" className="st-secondary" disabled={building !== null} title={hint} onClick={() => onBuild(id)}>
+            <button key={id} type="button" className="st-secondary" disabled={building !== null} title={id === 'export' && project.engine === 'aot' ? `导出 ${exportTarget}` : hint} onClick={() => onBuild(id, id === 'export' && project.engine === 'aot' ? exportTarget : undefined)}>
               {building === id ? <LoaderCircle size={14} className="spin" /> : <Icon size={14} />}{building === id ? `${label}中…` : label}
             </button>
           ))}
@@ -658,6 +662,7 @@ function StageChecks({
             <div className="st-build-head">
               {buildResult?.ok ? <Check size={14} /> : <AlertCircle size={14} />}
               <strong>{buildResult ? `${BUILD_ACTIONS.find(a => a.id === buildResult.action)?.label ?? buildResult.action}${buildResult.ok ? '通过' : '未通过'}` : '请求失败'}</strong>
+              {buildResult?.target && <span>{buildResult.target === 'all' ? 'Web + Windows' : buildResult.target}</span>}
             </div>
             {buildError && <p>{buildError}</p>}
             {buildResult && buildResult.artifacts.length > 0 && (

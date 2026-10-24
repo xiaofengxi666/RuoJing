@@ -15,6 +15,7 @@ from contextlib import asynccontextmanager
 
 import httpx
 
+from . import __version__
 from .engines.base import _kill_tree
 
 LIMIT = 2_000_000
@@ -170,7 +171,7 @@ async def exchange(config, method, params=None):
     try:
         async with asyncio.timeout(60), peer(config) as send:
             initial = await send({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
-                "protocolVersion": PROTOCOL, "capabilities": {}, "clientInfo": {"name": "ruojing", "version": "0.1.0"}}})
+                "protocolVersion": PROTOCOL, "capabilities": {}, "clientInfo": {"name": "ruojing", "version": __version__}}})
             if initial.get("protocolVersion") not in {"2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25"}:
                 raise MCPError("MCP 协议版本不受支持")
             config_version = initial["protocolVersion"]

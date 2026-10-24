@@ -22,6 +22,7 @@ from .runtime.roles import Role, load_roles
 from .runtime.tools import Lanes
 from .preview import PreviewServer
 from .storage import Storage, _atomic_write, content_revision, safe_join
+from .operations import ObservedModel, OperationMonitor
 
 CRITIQUE_PROMPT = """你是游戏美术质检。下面是同一个 3D 资产的四张检查视图（正视、侧视、俯视、透视）。
 资产意图：{intent}
@@ -55,6 +56,7 @@ class Services:
     library: Library = field(init=False)
     preview: PreviewServer = field(init=False)
     console: dict[str, list] = field(default_factory=dict)  # web game runtime errors per project
+    operations: OperationMonitor = field(default_factory=OperationMonitor)
     # Origin of this creator service, used as the preview grant's parent origin when a
     # check is not tied to an HTTP request (e.g. the agent's engine_run tool). The desktop
     # shell passes it explicitly because it picks a random port; otherwise the first
@@ -62,6 +64,7 @@ class Services:
     base_url: str = field(default_factory=lambda: os.environ.get("RUOJING_BASE_URL", "").strip().rstrip("/"))
 
     def __post_init__(self):
+        self.model = ObservedModel(self.model, self.settings, self.operations)
         from .runtime.rollout import RecoveryRequired, RunLease
         for project in self.storage.list_projects():
             try:
@@ -96,7 +99,7 @@ class Services:
         if not hasattr(self, "lanes") or self.lanes._limits != limits:
             self.lanes = Lanes(limits)
         self.engines = create_engines(self.settings)
-        self.blender = Blender(self.settings)
+        self.blender = Blender(self.settings, self.operations)
         self.roles = load_roles()
 
     @classmethod
@@ -146,19 +149,29 @@ class Services:
                              style: str = "", provider: str | None = None, name: str = "", n: int = 1) -> list[dict]:
         provider_id = provider or self.settings.get("image.default")
         backend = image_providers.create(provider_id, self.settings)
-        if not backend.configured():
-            raise image_providers.ImageError(f"图片后端 {backend.name} 尚未配置（设置 → 图片生成）")
-        full_prompt = image_providers.build_prompt(prompt, purpose, style)
-        async with self.lanes.use("image"):
-            images = await backend.generate(full_prompt, size=size, n=n)
-        assets = []
-        for image in images:
-            path = self.storage.new_asset_path(pid, "image", image.suffix, name or purpose)
-            path.write_bytes(image.data)
-            assets.append(self.storage.add_asset(pid, "image", path, name=name or prompt[:40], source=provider_id,
-                                                 prompt=full_prompt, preview=path,
-                                                 meta={"purpose": purpose, "size": size, **image.meta}))
-        return assets
+        with self.operations.track(f"image.{provider_id}", "generate", self.settings.get(f"image.{provider_id}"),
+                                   remote=True, project_id=pid) as observation:
+            if not backend.configured():
+                raise image_providers.ImageError(f"图片后端 {backend.name} 尚未配置（设置 → 图片生成）",
+                                                 error_code="NOT_CONFIGURED")
+            full_prompt = image_providers.build_prompt(prompt, purpose, style)
+            async with self.lanes.use("image"):
+                observation["invoked"] = True
+                images = await backend.generate(full_prompt, size=size, n=n)
+                observation["connected"] = True
+            assets = []
+            if not images:
+                raise image_providers.ImageError("图片接口没有返回结果", error_code="ARTIFACT_MISSING")
+            observation["usage"]["images"] = len(images)
+            for image in images:
+                path = self.storage.new_asset_path(pid, "image", image.suffix, name or purpose)
+                path.write_bytes(image.data)
+                asset = self.storage.add_asset(pid, "image", path, name=name or prompt[:40], source=provider_id,
+                                               prompt=full_prompt, preview=path,
+                                               meta={"purpose": purpose, "size": size, **image.meta})
+                assets.append(asset)
+                observation["artifacts"].append(asset["id"])
+            return assets
 
     # ---- 3D models ------------------------------------------------------------------------------
     async def build_parametric(self, pid: str, spec: ModelSpec, name: str = "") -> dict:
@@ -185,16 +198,31 @@ class Services:
             if provider_id is None:
                 raise model3d_providers.Model3DError(
                     "未配置生成式 3D 服务。请在设置 → 3D 生成配置 Tripo、Meshy 或混元 3D；"
-                    "参数化 Blender 仅适合低模道具，不能替代角色模型。"
+                    "参数化 Blender 仅适合低模道具，不能替代角色模型。", error_code="NOT_CONFIGURED"
                 )
+        with self.operations.track(f"model3d.{provider_id}", "image_to_3d" if image_asset_id else "text_to_3d",
+                                   self.settings.get(f"model3d.{provider_id}"), remote=True,
+                                   project_id=pid) as observation:
+            return await self._generate_model(pid, prompt=prompt, image_asset_id=image_asset_id,
+                                             provider_id=provider_id, name=name, observation=observation)
+
+    async def _generate_model(self, pid, *, prompt, image_asset_id, provider_id, name, observation):
         backend = model3d_providers.create(provider_id, self.settings)
         if not backend.configured():
-            raise model3d_providers.Model3DError(f"3D 后端 {backend.name} 尚未配置（设置 → 3D 生成）")
+            raise model3d_providers.Model3DError(f"3D 后端 {backend.name} 尚未配置（设置 → 3D 生成）",
+                                               error_code="NOT_CONFIGURED")
+        if ("image" if image_asset_id else "text") not in backend.modes:
+            raise model3d_providers.Model3DError("该后端不支持所请求的生成方式", error_code="UNSUPPORTED_OPERATION")
         image = None
         if image_asset_id:
             image = self.storage.asset_path(pid, self.storage.get_asset(pid, image_asset_id))
         async with self.lanes.use("model3d"):
+            observation["invoked"] = True
             generated = await backend.generate(prompt=prompt, image=image)
+            observation["connected"] = True
+        if not generated.data:
+            raise model3d_providers.Model3DError("3D 服务没有返回模型", error_code="ARTIFACT_MISSING")
+        observation["usage"]["models"] = 1
         glb = self.storage.new_asset_path(pid, "model", ".glb", name or prompt[:24] or "model")
         glb.write_bytes(generated.data)
         meta = {"mode": "image" if image else "text", "image_asset_id": image_asset_id}
@@ -209,8 +237,10 @@ class Services:
                 preview = await self._views(glb)
             except Exception as error:  # noqa: BLE001 — the model is still usable without a preview
                 meta["inspect_error"] = str(error)
-        return self.storage.add_asset(pid, "model", glb, name=name or prompt[:40] or "3D 模型", source=provider_id,
-                                      prompt=prompt, preview=preview, meta=meta)
+        asset = self.storage.add_asset(pid, "model", glb, name=name or prompt[:40] or "3D 模型", source=provider_id,
+                                       prompt=prompt, preview=preview, meta=meta)
+        observation["artifacts"].append(asset["id"])
+        return asset
 
     def animation_pipeline_status(self) -> str:
         """给制作人看的角色动画管线可用性：避免规划了绑骨/精灵图任务却在执行时才发现没有配置。"""
@@ -244,16 +274,27 @@ class Services:
         if asset["meta"].get("clips"):
             raise ValueError(f"该模型已经带动画；要换动作请对原始模型 {asset['meta'].get('parent_asset_id')} 重新绑骨")
         provider_id = provider or self._rig_provider(asset, rig_type)
+        with self.operations.track(f"model3d.{provider_id}", "animate", self.settings.get(f"model3d.{provider_id}"),
+                                   remote=True, project_id=pid) as observation:
+            return await self._animate(pid, asset_id, asset=asset, provider_id=provider_id, motions=motions,
+                                       rig_type=rig_type, height=height, name=name, observation=observation)
+
+    async def _animate(self, pid, asset_id, *, asset, provider_id, motions, rig_type, height, name, observation):
         backend = model3d_providers.create(provider_id, self.settings)
         if not backend.configured():
-            raise model3d_providers.Model3DError(f"3D 后端 {backend.name} 尚未配置（设置 → 3D 生成）")
+            raise model3d_providers.Model3DError(f"3D 后端 {backend.name} 尚未配置（设置 → 3D 生成）", error_code="NOT_CONFIGURED")
+        if not backend.rig_types:
+            raise model3d_providers.Model3DError(f"{backend.name} 不支持绑骨动画", error_code="UNSUPPORTED_OPERATION")
         source_glb = self.storage.asset_path(pid, asset)
         # 只有同一服务商生成、且本地文件与生成时一致才凭任务 id 引用；旧资产没有指纹，一律上传
         unchanged = asset["meta"].get("provider_glb_sha256") == content_revision(source_glb.read_bytes())
         task_id = asset["meta"].get("provider_task_id") if asset.get("source") == provider_id and unchanged else None
         async with self.lanes.use("model3d"):
+            observation["invoked"] = True
             animated = await backend.animate(model3d_providers.RigSource(task_id, source_glb), rig_type=rig_type,
                                              motions=motions, height=height)
+            observation["connected"] = True
+        observation["usage"] = {"credits": animated.credits, "animations": len(animated.files)}
         clips = [m for f in animated.files for m in f.motions]
         files = [gltf.rename_animations(f.data, f.motions) for f in animated.files]
         out = self.storage.new_asset_path(pid, "model", ".glb", name or f"{asset['name'][:20]}_rigged")
@@ -288,8 +329,10 @@ class Services:
                 preview = await self._views(out)
             except Exception as error:  # noqa: BLE001 — 预览只是辅助，模型本身已通过验收
                 meta["inspect_error"] = str(error)
-        return self.storage.add_asset(pid, "model", out, name=name or f"{asset['name']}（{animated.rig_type} 动画）",
-                                      source=provider_id, prompt=asset.get("prompt", ""), preview=preview, meta=meta)
+        result = self.storage.add_asset(pid, "model", out, name=name or f"{asset['name']}（{animated.rig_type} 动画）",
+                                        source=provider_id, prompt=asset.get("prompt", ""), preview=preview, meta=meta)
+        observation["artifacts"].append(result["id"])
+        return result
 
     async def render_sprites(self, pid: str, asset_id: str, *, clips: list[str] | None = None, view: str = "side",
                              frame_height: int = 128, fps: int = 12, style: str = "smooth", name: str = "") -> dict:
@@ -466,12 +509,30 @@ class Services:
 
     # ---- builds ---------------------------------------------------------------------------------
     async def build(self, pid: str, action: str, target: str | None = None, base_url: str = "", *, before_execute=None) -> dict:
+        if action not in {"validate", "run", "export"}:
+            raise ValueError("未知引擎操作")
+        project = self.storage.get_project(pid)
+        with self.operations.track(f"engine.{project['engine']}", action, self.settings.section("engines"),
+                                   project_id=pid, target=target) as observation:
+            result = await self._build(pid, action, target, base_url, before_execute=before_execute, observation=observation)
+            if not result["ok"]:
+                result["error_code"] = result.get("error_code") or "ENGINE_ACTION_FAILED"
+            observation.update(status="succeeded" if result["ok"] else "failed",
+                               error_code=result.get("error_code"), target=result.get("target") or target,
+                               artifacts=list(result.get("artifacts", [])), usage=dict(result.get("usage", {})))
+            return result
+
+    async def _build(self, pid: str, action: str, target: str | None = None, base_url: str = "", *, before_execute=None,
+                     observation=None) -> dict:
+        started = asyncio.get_running_loop().time()
         project = self.storage.get_project(pid)
         engine = self.engine_for(project)
         game_dir = self.storage.game_dir(pid)
         async with self.lanes.use("engine"):
             if before_execute:
                 before_execute()
+            if observation is not None:
+                observation["invoked"] = True
             if action == "validate":
                 result = await engine.validate(game_dir)
             elif action == "export":
@@ -480,8 +541,18 @@ class Services:
                 result = await self._smoke_web(pid, engine, base_url)
             else:
                 result = await engine.run(game_dir)
+                if result.ok and getattr(engine, "browser_smoke", False):
+                    native = result
+                    result = await self._browser_smoke(pid, engine, base_url, engine.preview_path(game_dir))
+                    result.log = native.log + "\n\n" + result.log
+                    result.target = native.target
+                    result.artifacts = list(dict.fromkeys(native.artifacts + result.artifacts))
+                    processes = native.usage.get("processes", 0) + result.usage.get("processes", 0)
+                    result.usage = {**native.usage, **result.usage}
+                    result.usage["processes"] = processes
         project = self.refresh_preview(pid)
         result.url = project.get("preview_url")
+        result.usage = {**result.usage, "elapsed_ms": round((asyncio.get_running_loop().time() - started) * 1000)}
         return result.public()
 
     async def _smoke_web(self, pid: str, engine, base_url: str):
@@ -489,15 +560,19 @@ class Services:
         if not static.ok:
             static.action = "run"
             return static
+        return await self._browser_smoke(pid, engine, base_url, "index.html")
+
+    async def _browser_smoke(self, pid: str, engine, base_url: str, relative: str):
         self.console[pid] = []
         # The headless probe loads the page top-level, so the parent origin only scopes the
         # grant; fall back to a loopback origin when the service address is still unknown.
         parent = base_url or self.base_url or "http://127.0.0.1"
-        result = await engine.smoke(self.preview.grant(pid, "index.html", parent))
+        result = await engine.smoke(self.preview.grant(pid, relative, parent))
         await asyncio.sleep(0.2)
         errors = [e for e in self.console.get(pid, []) if e.get("level") == "error"]
         if errors:
             result.ok = False
+            result.error_code = result.error_code or "ENGINE_RUNTIME_FAILED"
             result.log = "运行时错误：\n" + "\n".join(f"- {e['message']} ({e.get('source', '')}:{e.get('line', '')})"
                                                   for e in errors[:30]) + "\n\n" + result.log
         elif result.ok:

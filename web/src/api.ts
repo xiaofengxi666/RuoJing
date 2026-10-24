@@ -1,5 +1,6 @@
 import { accessHeaders, accessExpired } from './access.ts'
 import type {
+  CapabilityInventory,
   CanvasApplyResult, CanvasCompile, CanvasDoc, CanvasExtract, CanvasModelPolicy, CanvasNode, CanvasProposal, CanvasRunResult,
   CommerceProduct,
   CommerceState,
@@ -200,6 +201,7 @@ export const api = {
   previewContext: (body: { project_id: string | null; prompt: string }) => request<RunContext>('POST', '/api/context/preview', body),
   roles: () => request<Role[]>('GET', '/api/roles'),
   engines: () => request<Engine[]>('GET', '/api/engines'),
+  capabilityStatus: () => request<CapabilityInventory>('GET', '/api/capabilities/status'),
   enginePaths: () => request<EnginePaths>('GET', '/api/engines/paths'),
   providers: () => request<Providers>('GET', '/api/providers'),
 

@@ -23,7 +23,8 @@ from .task_changes import notify as notify_game_change
 
 TEXT_SUFFIXES = {".gd", ".tscn", ".tres", ".godot", ".cfg", ".js", ".mjs", ".ts", ".html", ".css", ".json", ".md",
                  ".txt", ".cs", ".cpp", ".h", ".uproject", ".ini", ".yaml", ".yml", ".py", ".shader", ".gdshader",
-                 ".glsl", ".csv", ".xml", ".svg", ".meta", ".scene", ".prefab", ".asmdef", ".unity", ".asset"}
+                 ".glsl", ".csv", ".xml", ".svg", ".meta", ".scene", ".prefab", ".asmdef", ".unity", ".asset",
+                 ".rs", ".toml", ".lock"}
 VCS_DIRS = frozenset({".git", ".hg", ".svn"})
 IGNORED_DIRS = {".godot", ".import", *VCS_DIRS, ".venv", "__pycache__", ".pytest_cache",
                 "node_modules", "Library", "Temp", "Intermediate", "Saved", "build", "temp"}
@@ -166,7 +167,7 @@ class Storage:
                 workspace = checked_directory(source_directory)
                 self._check_workspace_location(workspace)
                 markers = {"web": ("index.html",), "godot": ("project.godot",), "unity": ("Assets", "ProjectSettings"),
-                           "cocos": ("package.json",)}
+                           "cocos": ("package.json",), "aot": ("Cargo.toml", "src/lib.rs", "src/main.rs", "web/index.html")}
                 valid = any(workspace.glob("*.uproject")) if engine == "unreal" else all(
                     (workspace / marker).exists() for marker in markers.get(engine, ()))
                 if not valid:

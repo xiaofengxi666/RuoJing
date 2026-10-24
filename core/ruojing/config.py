@@ -105,7 +105,7 @@ class MemorySettings(BaseModel):
 
 class CreationSettings(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    engine: Literal["web", "godot", "cocos", "unity", "unreal"] = "web"
+    engine: Literal["web", "godot", "aot", "cocos", "unity", "unreal"] = "web"
     dimension: Literal["2d", "3d"] = "2d"
     mode: Literal["auto", "team", "expert"] = "auto"
     quality: Quality = "high"

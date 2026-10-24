@@ -11,9 +11,50 @@ export type Role = {
   engines?: string[]
 }
 
-export type EngineId = 'godot' | 'web' | 'cocos' | 'unity' | 'unreal'
+export type EngineId = 'godot' | 'web' | 'aot' | 'cocos' | 'unity' | 'unreal'
+export type OperationObservation = {
+  operation: string
+  target: string | null
+  project_id: string | null
+  status: 'succeeded' | 'failed' | 'cancelled'
+  error_code: string | null
+  error_category: string | null
+  uncertain: boolean
+  dispatched: boolean
+  artifacts: string[]
+  usage: Record<string, number>
+  elapsed_ms: number
+  finished_at: string
+}
+export type CapabilityStatus = {
+  id: string
+  name: string
+  kind: 'llm' | 'image' | 'model3d' | 'blender' | 'engine'
+  configured: boolean
+  connection: 'unknown' | 'reachable' | 'unreachable' | 'not_required'
+  connection_checked_at: string | null
+  operations: Record<string, boolean | null>
+  last_execution: OperationObservation | null
+  executions: OperationObservation[]
+  targets?: Record<string, EngineTargetStatus>
+}
+export type CapabilityInventory = {
+  capabilities: CapabilityStatus[]
+  connection_ttl_seconds: number
+  execution_scope: 'current_process'
+  checked_without_generation: boolean
+}
 export type Dimension = '2d' | '3d'
 export type GameQuality = 'high' | 'medium' | 'low'
+
+export type EngineTargetStatus = {
+  supported: boolean
+  configured: boolean
+  connection: 'not_required'
+  available: boolean
+  detail: string
+  actions: Partial<Record<BuildAction, boolean>>
+}
 
 export type Engine = {
   id: EngineId
@@ -21,6 +62,7 @@ export type Engine = {
   dimensions: Dimension[]
   available: boolean
   detail: string
+  targets?: Record<string, EngineTargetStatus>
 }
 
 export type ProviderInfo = { id: string; name: string; configured: boolean; modes?: string[] }
@@ -204,6 +246,9 @@ export type BuildResult = {
   log: string
   artifacts: string[]
   url?: string | null
+  target?: string | null
+  error_code?: string | null
+  usage?: { elapsed_ms?: number; processes?: number }
 }
 
 export type TaskStatus = 'pending' | 'running' | 'completed' | 'incomplete' | 'failed' | 'cancelled' | 'skipped'

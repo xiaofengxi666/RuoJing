@@ -217,14 +217,14 @@ class ProjectDetails(BaseModel):
 
 
 class ProjectIn(ProjectDetails):
-    engine: Literal["godot", "web", "cocos", "unity", "unreal"]
+    engine: Literal["godot", "web", "aot", "cocos", "unity", "unreal"]
     dimension: Literal["2d", "3d"]
     quality: Quality | None = None
     parent_directory: str | None = Field(None, max_length=2000)
 
 
 class ProjectOpen(ProjectDetails):
-    engine: Literal["godot", "web", "cocos", "unity", "unreal"]
+    engine: Literal["godot", "web", "aot", "cocos", "unity", "unreal"]
     dimension: Literal["2d", "3d"]
     quality: Quality | None = None
     directory: str = Field(min_length=1, max_length=2000)
@@ -505,7 +505,10 @@ async def build(request: Request, pid: str, body: BuildIn):
     except RecoveryRequired as error:
         raise HTTPException(409, "工程正在运行或恢复，请稍后再构建") from error
     except RuntimeError as error:
-        return {"ok": False, "action": body.action, "log": str(error), "artifacts": [], "url": None}
+        from .operations import error_code
+        return {"ok": False, "action": body.action, "log": str(error), "target": body.target,
+                "artifacts": getattr(error, "operation_artifacts", []), "url": None,
+                "error_code": error_code(error), "usage": getattr(error, "operation_usage", {})}
     finally:
         if lease:
             lease.close()

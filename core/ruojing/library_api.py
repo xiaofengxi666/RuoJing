@@ -255,14 +255,26 @@ async def test_model(request: Request, body: ModelTest):
         cfg["api_key"] = settings.get("llm.api_key", "")
     cfg.update(temperature=0, max_tokens=32)
     started = time.perf_counter()
+    svc = request.app.state.services
+    saved = svc.settings.section("llm")
+    # Unsaved form tests must never validate the currently saved endpoint/model.
+    observed_config = saved if all(cfg[key] == saved[key] for key in ("base_url", "api_key", "model")) else cfg
+    model = OpenAICompatible(lambda: cfg, retries=0, stream_retries=0, timeout=20)
     try:
-        model = OpenAICompatible(lambda: cfg, retries=0, stream_retries=0, timeout=20)
-        response = await asyncio.wait_for(model.chat([{"role": "user", "content": "Reply with OK."}]), timeout=25)
-        if not response.content.strip():
-            raise HTTPException(400, "连接成功，但模型未返回文本；请检查模型是否支持 Chat Completions 流式输出")
+        with svc.operations.track("llm", "connection_test", observed_config, remote=True, target=body.model) as observation:
+            observation["invoked"] = True
+            response = await asyncio.wait_for(model.chat([{"role": "user", "content": "Reply with OK."}]), timeout=25)
+            observation["connected"] = True
+            observation["usage"] = {key: value for key, value in response.usage.items()
+                                    if key in {"prompt_tokens", "completion_tokens", "total_tokens"}
+                                    and type(value) is int and value >= 0}
+            if not response.content.strip():
+                raise HTTPException(400, "连接成功，但模型未返回文本；请检查模型是否支持 Chat Completions 流式输出")
     except HTTPException:
         raise
     except Exception:
         # Provider errors may echo credentials or request bodies: do not send them to the UI.
         raise HTTPException(400, "连接测试失败，请检查服务地址、API Key、模型名称和网络（超时上限 25 秒）") from None
+    finally:
+        await model.aclose()
     return {"ok": True, "latency_ms": round((time.perf_counter() - started) * 1000), "model": body.model}

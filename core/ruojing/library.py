@@ -19,7 +19,7 @@ from .retrieval import rank
 from .capabilities import TeamInput, MCPInput, ROLE_IDS, engineer_for
 from .skillpacks import pack_skills
 ENGINEER_ROLES = {"godot_engineer", "web_engineer", "engine_engineer"}
-ENGINE_IDS = {"godot", "web", "cocos", "unity", "unreal"}
+ENGINE_IDS = {"godot", "web", "aot", "cocos", "unity", "unreal"}
 BLENDER_MCP_ID = "mcp-blender"
 BLENDER_MCP_DESCRIPTION = ("在 Blender 中提示式建模、改材质与场景（随安装包的第三方 MIT 组件，默认关闭）。"
                            "需先在 Blender 首选项→插件中安装安装目录下 mcp-for-blender\\blender_mcp\\bundled\\addon.py。")

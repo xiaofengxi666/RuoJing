@@ -1,4 +1,5 @@
 """Engine adapters keyed by id."""
+from .aot import AOTEngine
 from .base import BuildResult, Engine, EngineUnavailable
 from .cocos import CocosEngine
 from .godot import GodotEngine
@@ -6,7 +7,9 @@ from .unity import UnityEngine
 from .unreal import UnrealEngine
 from .web import WebEngine
 
-ENGINE_TYPES: dict[str, type[Engine]] = {cls.id: cls for cls in (GodotEngine, WebEngine, CocosEngine, UnityEngine, UnrealEngine)}
+ENGINE_TYPES: dict[str, type[Engine]] = {
+    cls.id: cls for cls in (GodotEngine, WebEngine, AOTEngine, CocosEngine, UnityEngine, UnrealEngine)
+}
 
 
 def create_engines(settings) -> dict[str, Engine]:

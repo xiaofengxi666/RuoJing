@@ -689,7 +689,7 @@ async def generate_image(ctx: ToolContext, args: GenerateImageArgs):
     for asset in assets:
         ctx.services.publish_asset(ctx.project_id, asset, ctx.run_id, ctx.task_id, ctx.role)
     return ToolOutput("已生成图片：" + json.dumps([_asset_brief(a) for a in assets], ensure_ascii=False),
-                      [a["id"] for a in assets])
+                      [a["id"] for a in assets], usage={"images": len(assets)})
 
 
 class ParametricArgs(BaseModel):
@@ -715,7 +715,7 @@ async def build_parametric_model(ctx: ToolContext, args: ParametricArgs):
     report = meta["geometry_report"]
     verdict = "存在硬性问题，必须修改后重新构建" if report.get("hard") else "几何质检通过"
     return ToolOutput(json.dumps({"asset_id": asset["id"], "verdict": verdict, "geometry_report": report,
-                                  "stats": meta["stats"]}, ensure_ascii=False, indent=1), [asset["id"]])
+                                  "stats": meta["stats"]}, ensure_ascii=False, indent=1), [asset["id"]], usage={"models": 1})
 
 
 class Generate3DArgs(BaseModel):
@@ -735,7 +735,7 @@ async def generate_3d_model(ctx: ToolContext, args: Generate3DArgs):
                                               provider=args.provider, name=args.name)
     ctx.services.publish_asset(ctx.project_id, asset, ctx.run_id, ctx.task_id, ctx.role)
     return ToolOutput(json.dumps({"asset_id": asset["id"], "stats": asset["meta"].get("stats")}, ensure_ascii=False),
-                      [asset["id"]])
+                      [asset["id"]], usage={"models": 1})
 
 
 # ---- Blender GUI 实时通道（dsh-blender-plugin，桌面应用自动启动后端）-------------------------------
@@ -1030,7 +1030,7 @@ class RunArgs(BaseModel):
     pass
 
 
-@registry.register("engine_run", "实际运行游戏做冒烟测试（Godot 无头运行 / 网页游戏无头浏览器加载），收集运行时错误。",
+@registry.register("engine_run", "实际运行游戏做冒烟测试（Godot 无头 / 网页浏览器 / AOT 原生与 WebAssembly 一致性），收集运行时错误。",
                    RunArgs, timeout=700)
 async def engine_run(ctx: ToolContext, _: RunArgs):
     return await _build(ctx, "run")
@@ -1074,8 +1074,9 @@ async def _build(ctx: ToolContext, action: str, target: str | None = None):
     checks[action] = {**result.public(), "revision": revision}
     ctx.emit("build.completed", {"action": action, "ok": result.ok})
     if not result.ok:
-        raise ToolFailure(result.for_model())
-    return ToolOutput(result.for_model(), result.artifacts)
+        raise ToolFailure(result.for_model(), error_code=result.error_code or "ENGINE_ACTION_FAILED",
+                          artifacts=result.artifacts, usage=result.usage)
+    return ToolOutput(result.for_model(), result.artifacts, usage=result.usage)
 
 
 class LookupArgs(BaseModel):

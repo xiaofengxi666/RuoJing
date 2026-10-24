@@ -1,5 +1,5 @@
 import { createContext, useContext } from 'react'
-import { Box, Gamepad2, Globe, Layers3, Mountain, type LucideIcon } from 'lucide-react'
+import { Box, Cpu, Gamepad2, Globe, Layers3, Mountain, type LucideIcon } from 'lucide-react'
 import type { Engine, Project } from './types'
 
 export type Tab = 'team' | 'assets' | 'workspace' | 'play' | 'commerce' | 'history' | 'context'
@@ -17,6 +17,7 @@ export const TAB_LABEL: Record<Tab, string> = {
 const ENGINE_SHORT: Record<string, string> = {
   godot: 'Godot',
   web: 'HTML5',
+  aot: 'AOT',
   cocos: 'Cocos',
   unity: 'Unity',
   unreal: 'UE5',
@@ -25,6 +26,7 @@ const ENGINE_SHORT: Record<string, string> = {
 const ENGINE_ICON: Record<string, LucideIcon> = {
   godot: Gamepad2,
   web: Globe,
+  aot: Cpu,
   cocos: Layers3,
   unity: Box,
   unreal: Mountain,

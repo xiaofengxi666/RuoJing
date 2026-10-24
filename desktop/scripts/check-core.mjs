@@ -67,6 +67,12 @@ const env = { ...process.env, RUOJING_HOME: home, RUOJING_AUTH_TOKEN: token, RUO
   RUOJING_BASE_URL: `http://127.0.0.1:${port}`, PYTHONNOUSERSITE: '1', PYTHONUNBUFFERED: '1', PYTHONUTF8: '1' }
 delete env.PYTHONPATH
 delete env.PYTHONHOME
+const withoutToolchains = process.argv.includes('--without-toolchains')
+if (withoutToolchains) {
+  // Check a fresh user's missing-toolchain experience without modifying this machine.
+  env.PATH = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32')
+  for (const key of ['RUOJING_CARGO', 'RUOJING_RUSTC', 'RUOJING_RUSTUP']) delete env[key]
+}
 const child = spawn(python, ['-m', 'uvicorn', 'ruojing.app:app', '--app-dir', core, '--host', '127.0.0.1', '--port', String(port)],
   { cwd: core, env, windowsHide: true })
 for (const stream of [child.stdout, child.stderr]) stream.on('data', (chunk) => log.push(chunk.toString('utf8')))
@@ -125,6 +131,29 @@ try {
     (Array.isArray(node.children) && containsLicense(node.children)))
   if (!containsLicense(await treeResponse.json())) fail('离线 3D 工程缺少 Three.js LICENSE')
   console.log('✓ 离线 3D 脚手架及 GLTFLoader / OrbitControls 完整')
+  const auth = { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }
+  const aotCreated = await fetch(base + '/api/projects', { method: 'POST', headers: auth,
+    body: JSON.stringify({ name: 'AOT 桌面模板检查', engine: 'aot', dimension: '2d' }) })
+  if (!aotCreated.ok) fail(`创建 AOT 工程失败：HTTP ${aotCreated.status}`)
+  const aot = await aotCreated.json()
+  for (const file of ['src/lib.rs', 'src/main.rs', 'src/windows.rs', '.cargo/config.toml', 'web/main.js']) {
+    const response = await fetch(base + `/api/projects/${aot.id}/file?path=${encodeURIComponent(file)}`, { headers: auth })
+    if (!response.ok) fail(`AOT 工程缺少 ${file}：HTTP ${response.status}`)
+    const { content } = await response.json()
+    if (file === 'src/windows.rs' && !content.includes('CreateWindowExW')) fail('AOT Windows 窗口模板缺失')
+    if (file === 'src/main.rs' && !content.includes('--window-smoke')) fail('AOT 主入口仍为旧控制台模板')
+  }
+  console.log('✓ 安装资源中的 AOT 共享核心、Windows 窗口宿主与 Web 模板完整')
+  if (withoutToolchains) {
+    const response = await fetch(base + `/api/projects/${aot.id}/build`, { method: 'POST', headers: auth,
+      body: JSON.stringify({ action: 'export', target: 'windows' }) })
+    if (!response.ok) fail(`缺少工具链时未返回构建结果：HTTP ${response.status}`)
+    const result = await response.json()
+    if (result.ok || result.error_code !== 'AOT_TOOLCHAIN_UNAVAILABLE' || !result.log.includes('Cargo')) {
+      fail(`缺少 Rust 时应明确报告先决条件不足：${JSON.stringify(result)}`)
+    }
+    console.log('✓ 隔离 PATH 后明确提示缺少 Rust 工具链，不会误报导出成功')
+  }
 } finally {
   child.kill()
   await new Promise((r) => (child.exitCode !== null ? r() : child.once('exit', r)))
