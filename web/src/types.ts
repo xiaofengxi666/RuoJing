@@ -211,10 +211,25 @@ export type ProjectVersion = {
 }
 export type VersionDetail = ProjectVersion & {
   changes: { path: string; status: 'added' | 'deleted' | 'modified'; before_size: number; after_size: number; diff: string; binary: boolean; truncated: boolean }[]
-  evidence: { accepted: boolean; summary?: string; error?: string; acceptance?: AcceptanceContract | null; acceptance_history?: { contract: AcceptanceContract; steering_revision: number }[]; steering?: SteeringInput[]; tasks: { id: string; title: string; qa?: QAReport; experience?: ExperienceReport; playtests?: PlaytestEvidence[] }[] }
+  evidence: { accepted: boolean; summary?: string; error?: string; creation_stage?: CreationStage | null; validation_brief?: ValidationBrief | null; feedback_id?: string | null; acceptance?: AcceptanceContract | null; acceptance_history?: { contract: AcceptanceContract; steering_revision: number }[]; steering?: SteeringInput[]; tasks: { id: string; title: string; qa?: QAReport; experience?: ExperienceReport; playtests?: PlaytestEvidence[] }[] }
 }
 
+export type CreationStage = 'prototype' | 'refine' | 'deliver'
+export type ValidationBrief = { question: string; features: string[]; excluded: string; keep_if: string; change_if: string; max_tokens: number | null }
+export type IterationFeedbackInput = {
+  request_id: string; expected_revision: string; reviewer: string; player: 'self' | 'other'
+  understanding: 'yes' | 'with_help' | 'no' | 'unknown'; replay: 'yes' | 'no' | 'unknown'
+  observations: string; highlights: string; decision: 'keep' | 'adjust' | 'stop'; reason: string; next_change: string; confirmed: true
+}
+export type IterationFeedback = Omit<IterationFeedbackInput, 'expected_revision'> & {
+  memory_warning?: string
+  id: string; project_id: string; revision: string; version_id: string | null; run_id: string | null; created_at: string
+  creation_stage?: CreationStage | null; validation_brief?: ValidationBrief | null; stale?: boolean
+}
+export type IterationDraft = { text: string; feedback_id: string }
 export type Project = {
+  creation_stage?: CreationStage
+  validation_brief?: ValidationBrief | null
   production_route?: ProductionRoute
   directory?: string
   workspace_path?: string | null
@@ -407,6 +422,10 @@ export type AttachmentRef = { kind: 'asset' | 'file'; ref: string }
 export type RunAttachment = AttachmentRef & { name: string; asset_kind?: AssetKind; source?: string }
 
 export type Run = {
+  creation_stage?: CreationStage | null
+  validation_brief?: ValidationBrief | null
+  feedback_id?: string | null
+  iteration_feedback?: IterationFeedback | null
   production_route?: ProductionRoute
   workflow?: WorkflowMode
   workflow_steps?: string[]

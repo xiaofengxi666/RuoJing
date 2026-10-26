@@ -1,18 +1,20 @@
 import { useEffect, useRef, useState } from 'react'
 import { ChevronDown, Code2, ExternalLink, Gamepad2, Maximize2, RotateCw, Wrench, X } from 'lucide-react'
 import { api, errMsg } from '../api'
-import type { Project } from '../types'
+import type { Project, IterationDraft } from '../types'
+import IterationPanel from './IterationPanel'
 import type { Tab } from '../ui'
 import { fixRequest, MAX_ISSUES } from '../preview-issues'
 import { usePreviewIssues } from '../preview-frame'
 import './play-issues.css'
 
-type Props = { project: Project; onRefresh: () => void; onOpenTab: (tab: Tab) => void; onAskFix?: (text: string) => void }
+type Props = { project: Project; onRefresh: () => void; onOpenTab: (tab: Tab) => void; onAskFix?: (text: string) => void; onIterationDraft?: (draft: IterationDraft) => void }
 
-export default function PlayPanel({ project, onRefresh, onOpenTab, onAskFix }: Props) {
+export default function PlayPanel({ project, onRefresh, onOpenTab, onAskFix, onIterationDraft }: Props) {
   const [nonce, setNonce] = useState(0)
   const frame = useRef<HTMLIFrameElement>(null)
   const [src, setSrc] = useState('')
+  const [previewRevision, setPreviewRevision] = useState('')
   const [error, setError] = useState('')
   const [issues, setIssues] = usePreviewIssues(project.id, src, nonce, frame)
   const [showIssues, setShowIssues] = useState(false)
@@ -20,10 +22,15 @@ export default function PlayPanel({ project, onRefresh, onOpenTab, onAskFix }: P
   useEffect(() => {
     let active = true
     setSrc('')
+    setPreviewRevision('')
     setError('')
-    if (project.preview_url) api.preview(project.id).then(result => {
-      if (active) setSrc(result.url)
-    }).catch(e => { if (active) setError(errMsg(e)) })
+    if (project.preview_url) (async () => {
+      const before = await api.iterations(project.id)
+      const result = await api.preview(project.id)
+      const after = await api.iterations(project.id)
+      if (before.current_revision !== after.current_revision) throw new Error('工程正在变化，请结束制作后重新加载试玩')
+      if (active) { setSrc(result.url); setPreviewRevision(before.current_revision) }
+    })().catch(e => { if (active) setError(errMsg(e)) })
     return () => { active = false }
   }, [project.id, project.preview_url, nonce])
 
@@ -122,6 +129,7 @@ export default function PlayPanel({ project, onRefresh, onOpenTab, onAskFix }: P
           allowFullScreen
         /> : <p role="status">{error || '正在准备试玩…'}</p>}
       </div>
+      <IterationPanel key={project.id} project={project} revision={previewRevision} onDraft={onIterationDraft}/>
     </div>
   )
 }

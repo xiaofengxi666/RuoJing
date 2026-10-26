@@ -1,4 +1,5 @@
 import { accessHeaders, accessExpired } from './access.ts'
+import type { CreationStage, ValidationBrief, IterationFeedback, IterationFeedbackInput, IterationDraft } from './types'
 import type {
   CapabilityInventory,
   CanvasApplyResult, CanvasCompile, CanvasDoc, CanvasExtract, CanvasModelPolicy, CanvasNode, CanvasProposal, CanvasRunResult,
@@ -210,9 +211,12 @@ export const api = {
   providers: () => request<Providers>('GET', '/api/providers'),
 
   projects: () => request<Project[]>('GET', '/api/projects'),
-  createProject: (body: { name: string; engine: string; dimension: Dimension; description?: string; quality?: GameQuality; parent_directory?: string }) =>
+  iterations: (pid: string) => request<{ current_revision: string; items: IterationFeedback[] }>('GET', '/api/projects/' + enc(pid) + '/iterations'),
+  addIteration: (pid: string, body: IterationFeedbackInput) => request<IterationFeedback>('POST', '/api/projects/' + enc(pid) + '/iterations', body),
+  iterationDraft: (pid: string, id: string) => request<IterationDraft>('GET', '/api/projects/' + enc(pid) + '/iterations/' + enc(id) + '/draft'),
+  createProject: (body: { name: string; engine: string; dimension: Dimension; description?: string; quality?: GameQuality; parent_directory?: string; creation_stage?: CreationStage; validation_brief?: ValidationBrief | null }) =>
     request<Project>('POST', '/api/projects', body),
-  openProject: (body: { name: string; engine: string; dimension: Dimension; description?: string; quality?: GameQuality; directory: string }) =>
+  openProject: (body: { name: string; engine: string; dimension: Dimension; description?: string; quality?: GameQuality; directory: string; creation_stage?: CreationStage }) =>
     request<Project>('POST', '/api/projects/open', body),
   project: (pid: string) => request<Project>('GET', `/api/projects/${enc(pid)}`),
   preview: (pid: string) => request<{ url: string }>('GET', `/api/projects/${enc(pid)}/preview`),
@@ -257,7 +261,7 @@ export const api = {
   build: (pid: string, action: BuildAction, target?: string) =>
     request<BuildResult>('POST', `/api/projects/${enc(pid)}/build`, { action, target }),
 
-  createRun: (pid: string, body: { prompt: string; mode: RunMode; expected_canvas_revision?: string | null; role?: string; skill_ids?: string[]; team_id?: string; quality?: GameQuality; review_plan?: boolean; goal_mode?: boolean; knowledge_enabled?: boolean; attachments?: AttachmentRef[]; workflow?: WorkflowMode; workflow_steps?: string[]; production_route?: ProductionRoute }) =>
+  createRun: (pid: string, body: { prompt: string; mode: RunMode; expected_canvas_revision?: string | null; role?: string; skill_ids?: string[]; team_id?: string; quality?: GameQuality; review_plan?: boolean; goal_mode?: boolean; knowledge_enabled?: boolean; attachments?: AttachmentRef[]; workflow?: WorkflowMode; workflow_steps?: string[]; production_route?: ProductionRoute; creation_stage?: CreationStage; validation_brief?: ValidationBrief | null; feedback_id?: string }) =>
     request<Run>('POST', `/api/projects/${enc(pid)}/runs`, body),
   runs: (pid: string) => request<Run[]>('GET', `/api/projects/${enc(pid)}/runs`),
   run: (rid: string) => request<Run>('GET', `/api/runs/${enc(rid)}`),

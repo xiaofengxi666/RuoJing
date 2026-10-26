@@ -37,6 +37,10 @@ import { useExpertMenu } from './ExpertMenu'
 import ComposerPlusMenu from './ComposerPlusMenu'
 import { useAttachments } from './ComposerAttachments'
 import QualitySelector, { qualityLabel } from './QualitySelector'
+import CreationStageSelect from './CreationStageSelect'
+import ValidationBriefEditor, { ValidationBriefSummary } from './ValidationBriefEditor'
+import { briefError, normalizeBrief } from '../iteration'
+import type { CreationStage, ValidationBrief, IterationDraft } from '../types'
 import SteeringComposer, { SteeringHistory } from './SteeringComposer'
 import AcceptanceDetails from './AcceptanceDetails'
 import PermissionAudit from './PermissionAudit'
@@ -51,6 +55,7 @@ type Props = {
   onOpenTab: (tab: Tab) => void
   /** 来自试玩页等处的待发送文字（例如运行错误修复请求），放入合适的输入框后清除。 */
   draft?: string
+  iterationDraft?: IterationDraft | null
   onDraftConsumed?: () => void
 }
 
@@ -81,7 +86,7 @@ const RUN_TONE: Record<string, string> = {
   interrupted: 'warn',
 }
 
-export default function TeamPanel({ project, subscribe, onOpenTab, draft, onDraftConsumed }: Props) {
+export default function TeamPanel({ project, subscribe, onOpenTab, draft, iterationDraft, onDraftConsumed }: Props) {
   const { roles, blender } = useMeta()
   const input = useRef<HTMLTextAreaElement>(null)
   const recoveryPanel = useRef<HTMLDivElement>(null)
@@ -90,6 +95,10 @@ export default function TeamPanel({ project, subscribe, onOpenTab, draft, onDraf
   const [prompt, setPrompt] = useState('')
   const [mode, setMode] = useState<RunMode>('auto')
   const [quality, setQuality] = useState<GameQuality>(project.quality ?? 'high')
+  const [creationStage, setCreationStage] = useState<CreationStage>(project.creation_stage ?? 'refine')
+  const [validationBrief, setValidationBrief] = useState<ValidationBrief | null>(project.validation_brief ?? null)
+  const [feedbackId, setFeedbackId] = useState<string | undefined>()
+  const validationError = briefError(validationBrief)
   const [role, setRole] = useState('')
   const [teamId, setTeamId] = useState('')
   const [workflow, setWorkflow] = useState<WorkflowMode>('auto')
@@ -244,10 +253,11 @@ export default function TeamPanel({ project, subscribe, onOpenTab, draft, onDraf
     e?.preventDefault()
     const text = prompt.trim()
     if (text.length < 2 || submitting) return
+    if (validationError) { setError(validationError); return }
     if (routeIssue) { setError(routeIssue); return }
     if (mode === 'expert' && !role) return
     if (mode === 'team' && expertMenu.teamIssue) return
-    const action = mode === 'auto' && !attachments.items.length ? localIntent(text) : null
+    const action = mode === 'auto' && !attachments.items.length && !feedbackId ? localIntent(text) : null
     if (action) {
       setPrompt('')
       onOpenTab(action)
@@ -257,10 +267,11 @@ export default function TeamPanel({ project, subscribe, onOpenTab, draft, onDraf
     setError(null)
     try {
       const refs = attachments.items.length ? await attachments.resolve(project.id) : undefined
-      const r = await api.createRun(project.id, { attachments: refs, prompt: text, mode, quality: project.engine === 'web' ? quality : undefined, role: mode === 'expert' ? role : undefined, team_id: mode === 'team' && teamId ? teamId : undefined, review_plan: runMode.reviewPlan, goal_mode: runMode.goalMode, knowledge_enabled: knowledge.enabled, workflow, workflow_steps: workflow === 'custom' ? workflowSteps : undefined, production_route: productionRoute })
+      const r = await api.createRun(project.id, { attachments: refs, prompt: text, creation_stage: creationStage, validation_brief: normalizeBrief(validationBrief), feedback_id: feedbackId, mode, quality: project.engine === 'web' ? quality : undefined, role: mode === 'expert' ? role : undefined, team_id: mode === 'team' && teamId ? teamId : undefined, review_plan: runMode.reviewPlan, goal_mode: runMode.goalMode, knowledge_enabled: knowledge.enabled, workflow, workflow_steps: workflow === 'custom' ? workflowSteps : undefined, production_route: productionRoute })
       setRuns((rs) => [r, ...rs.filter((x) => x.id !== r.id)])
       setPrompt('')
       attachments.clear()
+      setFeedbackId(undefined)
       knowledge.reset()
       await selectRun(r.id)
     } catch (e) {
@@ -322,16 +333,23 @@ export default function TeamPanel({ project, subscribe, onOpenTab, draft, onDraf
 
   // 外部传来的草稿：运行中（非待确认）放进补充要求，否则放进新任务输入框。
   useEffect(() => {
-    if (!draft || !runsLoaded || detailLoading || (runId && !run)) return
+    if ((!draft && !iterationDraft) || !runsLoaded || detailLoading || (runId && !run)) return
+    const text = iterationDraft?.text ?? draft ?? ''
+    if (iterationDraft && runs.some(r => ACTIVE_RUN_STATUSES.includes(r.status) || r.status === 'interrupted')) {
+      setError('本项目已有任务正在执行或等待恢复，请先结束任务，再从试玩记录生成草稿。')
+      onDraftConsumed?.()
+      return
+    }
     if (run && ACTIVE_RUN_STATUSES.includes(run.status)) {
-      setSteerDraft(draft)
+      setSteerDraft(text)
     } else {
-      setPrompt(draft)
+      setPrompt(text)
+      setFeedbackId(iterationDraft?.feedback_id)
       setMode('team')
       window.setTimeout(() => input.current?.focus(), 0)
     }
     onDraftConsumed?.()
-  }, [draft, runsLoaded, detailLoading, runId, run, onDraftConsumed])
+  }, [draft, iterationDraft, runs, runsLoaded, detailLoading, runId, run, onDraftConsumed])
   const busyRoles = new Set(run?.tasks.filter((t) => t.status === 'running').map((t) => t.role) ?? [])
   const done = run?.tasks.filter((t) => t.status === 'completed').length ?? 0
   const focusComposer = () => input.current?.focus()
@@ -571,12 +589,16 @@ export default function TeamPanel({ project, subscribe, onOpenTab, draft, onDraf
                   { value: 'default', label: '默认流程', description: '按项目类型安排标准步骤', icon: Workflow }, { value: 'custom', label: '自定义流程', description: '只执行你勾选的步骤', icon: Check }]}/>
               {workflow === 'custom' && <WorkflowSteps value={workflowSteps} onChange={setWorkflowSteps} productionRoute={productionRoute} disabled={submitting}/>}
               <span className="composer-spacer" />
+              <CreationStageSelect value={creationStage} onChange={setCreationStage} disabled={submitting}/>
               {project.engine === 'web' && <QualitySelector value={quality} onChange={setQuality} disabled={submitting}/>}
               <span className="composer-hint">Ctrl + Enter 发送</span>
               <button className="send-button" aria-label="发送给专家团" disabled={!!routeIssue || prompt.trim().length < 2 || submitting || (mode === 'team' && expertMenu.teamIssue) || (workflow === 'custom' && workflowSteps.length === 0)}>
                 {submitting ? <LoaderCircle className="spin" size={17} /> : <ArrowUp size={18} />}
               </button>
             </div>
+            <ValidationBriefEditor value={validationBrief} onChange={setValidationBrief} disabled={submitting}/>
+            {validationError && <p role="status" className="iteration-source">{validationError}</p>}
+            {feedbackId && <div className="iteration-source">来源试玩反馈：{feedbackId}<button type="button" className="text-button" onClick={() => setFeedbackId(undefined)}>移除关联</button></div>}
             {expertMenu.dialog}
             {routeIssue && <p role="alert">{routeIssue}</p>}
           </form>}
@@ -598,6 +620,7 @@ export default function TeamPanel({ project, subscribe, onOpenTab, draft, onDraf
 
           {/* 五步制作流程：跟随当前查看的运行 */}
           {shown?.production_route && <p className="composer-hint">制作方式：{PRODUCTION_ROUTE_LABELS[shown.production_route]}</p>}
+          {shown && <ValidationBriefSummary stage={shown.creation_stage} brief={shown.validation_brief} feedbackId={shown.feedback_id}/>}
           <section className={'production-summary ' + progress.tone} aria-label="制作进度">
             {shown && (
               <div className="summary-main" aria-live="polite">

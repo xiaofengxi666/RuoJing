@@ -55,6 +55,24 @@ class ProjectMemory:
             _write_json(self.path(pid), [*items, item])
             return item
 
+    def record_iteration(self, pid, feedback):
+        """Persist an attributable user decision once; retries preserve later user edits."""
+        from .iteration import DECISIONS
+        identity = "mem_" + hashlib.sha256(feedback["id"].encode()).hexdigest()[:20]
+        with self.storage._lock:
+            items = self.list(pid)
+            if any(item["id"] == identity for item in items):
+                return
+            stamp = now()
+            text = (f"真人试玩决定 {feedback['id']}：{DECISIONS[feedback['decision']]}。"
+                    f"理由：{feedback['reason'][:700]}。下一轮：{feedback['next_change'][:300]}。"
+                    "这是用户记录的判断，不能代替自动验收；应用前核对当前工程。")
+            item = dict(id=identity, project_id=pid, kind="rejected" if feedback["decision"] == "stop" else "decision",
+                        text=text, enabled=True, state="active", revision=1, history=[], created_at=stamp, updated_at=stamp,
+                        run_id=feedback.get("run_id") or "manual", task_id=None, source="user",
+                        feedback_id=feedback["id"], run_status="manual", version_id=feedback["version_id"])
+            _write_json(self.path(pid), [*items, item])
+
     def collect(self, run):
         candidates = []
         for note in run.get("notes", []):

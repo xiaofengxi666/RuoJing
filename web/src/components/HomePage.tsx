@@ -32,6 +32,10 @@ import { productionRouteIssue, routeForEngine } from '../production-route'
 import ProductionRouteSelect from './ProductionRouteSelect'
 import WorkflowSteps from './WorkflowSteps'
 import QualitySelector from './QualitySelector'
+import CreationStageSelect from './CreationStageSelect'
+import ValidationBriefEditor from './ValidationBriefEditor'
+import { briefError, normalizeBrief } from '../iteration'
+import type { CreationStage, ValidationBrief } from '../types'
 import { engineIcon, engineShort, fmtRelative } from '../ui'
 import type { SettingsTab } from './SettingsPage'
 import Mascot from './Mascot'
@@ -47,6 +51,8 @@ import { useRunModeMenu } from './PlanReviewCard'
 import type { CapabilityKind, CapabilitySection } from './CapabilityPage'
 
 export type CreationRequest = {
+  creation_stage?: CreationStage
+  validation_brief?: ValidationBrief | null
   quality?: GameQuality
   prompt: string
   engine: string
@@ -172,6 +178,9 @@ export default function HomePage({ projects, busy, onStart, onOpenProject, onPro
   const input = useRef<HTMLTextAreaElement>(null)
   const composer = useRef<HTMLFormElement>(null)
   const [prompt, setPrompt] = useState(() => localStorage.getItem(DRAFT_KEY) ?? '')
+  const [creationStage, setCreationStage] = useState<CreationStage>('prototype')
+  const [validationBrief, setValidationBrief] = useState<ValidationBrief | null>(null)
+  const validationError = briefError(validationBrief)
   const [starterId, setStarterId] = useState<string | null>(null)
   const [skillId, setSkillId] = useState<string | null>(null)
   const [skills, setSkills] = useState<Skill[] | null>(null)
@@ -387,12 +396,12 @@ export default function HomePage({ projects, busy, onStart, onOpenProject, onPro
 
   const submit = (e?: React.FormEvent) => {
     e?.preventDefault()
-    if (!canSend) return
+    if (!canSend || validationError) return
     setSkillMenu(null)
     setLaunched(true)
     // 提交成功后清空草稿
     localStorage.removeItem(DRAFT_KEY)
-    onStart({ prompt: prompt.trim(), engine: engineId, dimension, mode, workflow, production_route: productionRoute, workflow_steps: workflow === 'custom' ? workflowSteps : undefined, quality: engineId === 'web' ? quality : undefined, role: mode === 'expert' ? role : undefined, skill_ids: skillId ? [skillId] : undefined, team_id: mode === 'team' && teamId ? teamId : undefined, review_plan: runMode.reviewPlan, goal_mode: runMode.goalMode, knowledge_enabled: knowledge.enabled, attachments: attachments.items.length ? attachments.items : undefined })
+    onStart({ prompt: prompt.trim(), creation_stage: creationStage, validation_brief: normalizeBrief(validationBrief), engine: engineId, dimension, mode, workflow, production_route: productionRoute, workflow_steps: workflow === 'custom' ? workflowSteps : undefined, quality: engineId === 'web' ? quality : undefined, role: mode === 'expert' ? role : undefined, skill_ids: skillId ? [skillId] : undefined, team_id: mode === 'team' && teamId ? teamId : undefined, review_plan: runMode.reviewPlan, goal_mode: runMode.goalMode, knowledge_enabled: knowledge.enabled, attachments: attachments.items.length ? attachments.items : undefined })
   }
 
   const godot = engines.find((e) => e.id === 'godot')
@@ -473,11 +482,14 @@ export default function HomePage({ projects, busy, onStart, onOpenProject, onPro
               { value: 'default', label: '默认流程', description: '按项目类型安排标准步骤', icon: Workflow }, { value: 'custom', label: '自定义流程', description: '只执行你勾选的步骤', icon: Check }]}/>
           {workflow === 'custom' && <WorkflowSteps value={workflowSteps} onChange={setWorkflowSteps} productionRoute={productionRoute} disabled={busy}/>}
           <span className="composer-spacer" />
+          <CreationStageSelect value={creationStage} onChange={setCreationStage} disabled={busy}/>
           {engineId === 'web' && <QualitySelector value={quality} onChange={value => { qualityInitialized.current = true; setQuality(value) }} disabled={busy}/>}
-          <button className="send-button" aria-label="开始制作" title="开始制作（Ctrl + Enter）" disabled={!canSend}>
+          <button className="send-button" aria-label="开始制作" title="开始制作（Ctrl + Enter）" disabled={!canSend || !!validationError}>
             {busy ? <LoaderCircle className="spin" size={17} /> : <ArrowUp size={18} />}
           </button>
         </div>
+        <ValidationBriefEditor value={validationBrief} onChange={setValidationBrief} disabled={busy}/>
+        {validationError && <p role="status" className="iteration-source">{validationError}</p>}
         {expertMenu.dialog}
         {routeIssue && <p role="alert">{routeIssue}</p>}
         {skillMenu && <HomeSkillMenu skills={skillMatches} loading={skillsLoading} error={skillsError} selectedId={skillId} busy={busy} onSelect={s => chooseSkill(s)} onRetry={() => void loadSkills()} query={skillMenu.query} index={skillIndex} onQuery={query => setSkillMenu({ query, index: 0 })} onIndex={index => setSkillMenu(current => current ? { ...current, index } : null)} onKeys={skillKeys} onAuto={autoSkills} onManage={manageSkills}/>}

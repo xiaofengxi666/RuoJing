@@ -12,6 +12,7 @@ from ..llm import LLMError, SYSTEM_CACHE_SPLIT
 from ..library import context_prompt
 from ..capabilities import engineer_for
 from ..quality import quality_prompt, quality_snapshot
+from ..iteration import STAGES, ValidationBrief, ensure_idle, iteration_prompt, resolve_feedback
 from ..project_memory import memory_prompt
 from ..playtesting import scenario_key
 from ..storage import new_id, safe_join
@@ -269,8 +270,17 @@ class Team:
               knowledge_enabled: bool = True, workflow: str = "auto", workflow_steps: list[str] | None = None,
               production_route: str | None = None, canvas_plan: dict | None = None, canvas: dict | None = None,
               submission: dict | None = None, identity: str | None = None, harness_id: str = "default",
-              harness_snapshot: HarnessSnapshot | None = None) -> dict:
+              harness_snapshot: HarnessSnapshot | None = None, creation_stage: str | None = None,
+              validation_brief: dict | None = None, feedback_id: str | None = None) -> dict:
         project = self.services.storage.get_project(pid)
+        creation_stage = creation_stage if creation_stage is not None else project.get("creation_stage")
+        if creation_stage is not None and creation_stage not in STAGES:
+            raise ValueError("请选择有效的创作阶段")
+        brief = ValidationBrief.model_validate(validation_brief).model_dump() if validation_brief is not None else None
+        feedback = None
+        if feedback_id:
+            ensure_idle(self.services.storage, pid)
+            feedback = resolve_feedback(self.services.storage, pid, feedback_id)
         production_route = production_route or project.get("production_route", "auto")
         if production_route not in {"auto", "html", "blender"}:
             raise ValueError("制作方式须为 auto、html 或 blender")
@@ -296,7 +306,7 @@ class Team:
             mode = "team"  # Automatic production shares every team acceptance/recovery gate.
         attached = self._attachments(pid, attachments or [])
         selected_quality = quality if quality is not None else project.get("quality", "high")
-        production = quality_snapshot(selected_quality, self.services.settings)
+        production = quality_snapshot(selected_quality, self.services.settings, stage=creation_stage)
         if team_id and mode != "team":
             raise ValueError("自定义专家团只能用于专家团协作模式")
         profile = self.services.library.team_snapshot(team_id, project["engine"]) if team_id else None
@@ -329,6 +339,9 @@ class Team:
                    plan_summary="", tasks=[], notes=[], replans=[], summary="", error="", created_at=now(), finished_at=None,
                    usage={"prompt_tokens": 0, "completion_tokens": 0})
         run["context"] = context
+        if creation_stage is not None or brief is not None or feedback is not None:
+            run.update(creation_stage=creation_stage, validation_brief=brief,
+                       feedback_id=feedback_id, iteration_feedback=feedback)
         run.update(harness=harness.to_dict(), harness_id=harness.id, harness_sha=harness.sha256,
                    runtime_sha=runtime_fingerprint(), tool_schema_sha=harness_digest(registry.specs(registry.names())))
         if canvas_plan:
@@ -336,7 +349,10 @@ class Team:
             run["plan_summary"] = str(canvas_plan.get("summary") or "")
         if canvas:
             run["canvas"] = canvas
-        self.services.storage.update_project(pid, production_route=production_route)
+        project_updates = dict(production_route=production_route)
+        if creation_stage is not None:
+            project_updates.update(creation_stage=creation_stage, validation_brief=brief)
+        self.services.storage.update_project(pid, **project_updates)
         if submission:
             run["submission"] = submission
         run["requested_mode"] = requested_mode
@@ -347,6 +363,9 @@ class Team:
             # 计划确认：制作人提交计划后暂停，等用户批准或提出修改意见再执行；目标模式下自动持续执行。
             run["review_plan"] = bool(review_plan) and not bool(goal_mode)
         run["runtime_settings"] = self.services.settings.section("agent")
+        if brief and brief.get("max_tokens"):
+            configured = int(run["runtime_settings"].get("max_run_tokens", 0) or 0)
+            run["runtime_settings"]["max_run_tokens"] = min(configured, brief["max_tokens"]) if configured else brief["max_tokens"]
         run["steering"] = []
         run.update(runtime_version=1, phase="plan", resume_count=0, session_usage={}, recovery={"replans": 0, "fixes": 0})
         if project["engine"] == "web":
@@ -661,6 +680,9 @@ class Team:
             acquired = True
             project_lease = RunLease(self.services.storage.project_dir(pid) / "runtime" / "project")
             self.services.storage.history.recover_restore(pid)
+            if run.get("iteration_feedback") and not run.get("base_version_id"):
+                # A queued task must not apply feedback to a version changed before execution.
+                resolve_feedback(self.services.storage, pid, run["iteration_feedback"]["id"])
             if not run.get("base_version_id"):
                 base = self.services.storage.history.capture(pid, kind="run_start", label="运行前：" + run["prompt"][:100])
                 run["base_version_id"] = base["id"]
@@ -1689,6 +1711,7 @@ class Team:
             dynamic.append(contract_prompt(run.get("acceptance")))
             if production := run.get("production"):
                 dynamic.append(quality_prompt(production))
+            dynamic.append(iteration_prompt(run))
             dynamic.append(context_prompt(run.get("context", {}), role.id))
             dynamic.append(memory_prompt(run.get("context", {}).get("project_memories", [])))
             if profile := run.get("context", {}).get("team"):
@@ -1825,6 +1848,9 @@ class Team:
         ctx.report_usage = lambda usage, calls: self._add_usage(run, usage, ctx.session_id, calls)
         ctx.state["runtime_settings"] = run.get("runtime_settings", self.services.settings.section("agent"))
         ctx.state["production_route"] = run.get("production_route", "auto")
+        if "creation_stage" in run or "validation_brief" in run:
+            ctx.state["iteration"] = json.loads(json.dumps({key: run.get(key) for key in
+                ("creation_stage", "validation_brief", "feedback_id")}))
         ctx.state["has_blender_artifacts"] = any(t["status"] == "completed" and t.get("blender_artifacts")
                                                for t in run["tasks"])
         if role == "modeler" and _requires_reference_model(run["prompt"]):

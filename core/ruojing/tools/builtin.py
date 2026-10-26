@@ -33,7 +33,8 @@ async def read_project(ctx: ToolContext, _: NoArgs):
     project = ctx.project
     assets = storage.list_assets(ctx.project_id)
     files = storage.list_game_files(ctx.project_id)
-    return {"project": {**{k: project[k] for k in ("name", "engine", "dimension", "description")},
+    return {**({"iteration": ctx.state["iteration"]} if "iteration" in ctx.state else {}),
+            "project": {**{k: project[k] for k in ("name", "engine", "dimension", "description")},
                         "quality": ctx.state.get("production", {}).get("id", project.get("quality", "high"))},
             "production": ctx.state.get("production"),
             "acceptance": ctx.state.get("acceptance"),

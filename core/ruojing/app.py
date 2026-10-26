@@ -31,12 +31,14 @@ from .canvas_api import require_canvas_revision, router as canvas_router
 from .workspace_api import router as workspace_router
 from .replay_api import router as replay_router
 from .task_changes_api import router as task_changes_router
+from .iteration_api import router as iteration_router
 from .submissions import PlanDecisionIn, ResumeIn, Submission as RunIn
 from .always_on import AlwaysOn
 from .providers import image as image_providers
 from .providers import model3d as model3d_providers
 from .runtime.team import Team
 from .quality import Quality
+from .iteration import CreationStage, ValidationBrief
 from .services import Services
 from .visual import VisualDecision
 from .security import Access, CreatorBoundary, RESOURCE_API
@@ -71,6 +73,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="若境 Core", version=__version__, lifespan=lifespan)
 app.include_router(replay_router)
 app.include_router(task_changes_router)
+app.include_router(iteration_router)
 app.include_router(library_router)
 app.include_router(capability_router)
 app.include_router(model_router)
@@ -228,6 +231,8 @@ class ProjectIn(ProjectDetails):
     dimension: Literal["2d", "3d"]
     quality: Quality | None = None
     parent_directory: str | None = Field(None, max_length=2000)
+    creation_stage: CreationStage = "prototype"
+    validation_brief: ValidationBrief | None = None
 
 
 class ProjectOpen(ProjectDetails):
@@ -235,6 +240,7 @@ class ProjectOpen(ProjectDetails):
     dimension: Literal["2d", "3d"]
     quality: Quality | None = None
     directory: str = Field(min_length=1, max_length=2000)
+    creation_stage: CreationStage = "refine"
 
 
 @app.get("/api/projects")
@@ -250,7 +256,9 @@ async def create_project(request: Request, body: ProjectIn):
     parent = body.parent_directory if body.parent_directory is not None else svc.settings.get("creation.project_directory", "")
     try:
         project = svc.storage.create_project(body.name, body.engine, body.dimension, body.description,
-                                             body.quality or svc.settings.get("creation.quality", "high"), parent_directory=parent)
+                                             body.quality or svc.settings.get("creation.quality", "high"), parent_directory=parent,
+                                             creation_stage=body.creation_stage,
+                                             validation_brief=body.validation_brief.model_dump() if body.validation_brief else None)
         svc.ensure_scaffold(project["id"])
     except OSError as error:
         raise HTTPException(400, "无法创建工程，请检查保存位置、磁盘空间与写入权限") from error
@@ -264,7 +272,8 @@ async def open_project(request: Request, body: ProjectOpen):
         raise HTTPException(400, "该引擎不支持所选维度")
     try:
         project = svc.storage.create_project(body.name, body.engine, body.dimension, body.description,
-            body.quality or svc.settings.get("creation.quality", "high"), source_directory=body.directory)
+            body.quality or svc.settings.get("creation.quality", "high"), source_directory=body.directory,
+            creation_stage=body.creation_stage)
         # Opening an existing project must not write a scaffold into user source.
         return svc.refresh_preview(project["id"])
     except OSError as error:

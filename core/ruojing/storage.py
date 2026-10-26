@@ -158,9 +158,14 @@ class Storage:
                 raise PathError(f"所选目录与已有项目「{project['name']}」重叠，请直接打开已有项目")
 
     def create_project(self, name: str, engine: str, dimension: str, description: str = "", quality: str = "high", *,
-                       parent_directory: str = "", source_directory: str = "") -> dict:
+                       parent_directory: str = "", source_directory: str = "", creation_stage: str | None = None,
+                       validation_brief: dict | None = None) -> dict:
         if quality not in {"high", "medium", "low"}:
             raise ValueError("制作质量须为 high、medium 或 low")
+        from .iteration import STAGES, ValidationBrief
+        if creation_stage is not None and creation_stage not in STAGES:
+            raise ValueError("请选择有效的创作阶段")
+        brief = ValidationBrief.model_validate(validation_brief).model_dump() if validation_brief is not None else None
         with self._lock:
             workspace = None
             if source_directory:
@@ -197,6 +202,10 @@ class Storage:
             project = dict(id=pid, name=name, engine=engine, dimension=dimension, description=description, quality=quality,
                            created_at=now(), updated_at=now(), preview_url=None, workspace_path=str(workspace) if workspace else None,
                            source="existing" if source_directory else "created")
+            if creation_stage is not None:
+                project["creation_stage"] = creation_stage
+            if brief is not None:
+                project["validation_brief"] = brief
             directory = self.project_dir(pid)
             for sub in ("assets/images", "assets/models", "runs", *(() if workspace else ("game",))):
                 (directory / sub).mkdir(parents=True, exist_ok=True)

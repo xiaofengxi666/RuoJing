@@ -24,14 +24,20 @@ PROFILES = {
 }
 
 
-def quality_snapshot(quality: str, settings) -> dict:
+def quality_snapshot(quality: str, settings, *, stage: str | None = None) -> dict:
     if quality not in PROFILES:
         raise ValueError("制作质量须为 high、medium 或 low")
     profile = PROFILES[quality]
-    return {"id": quality, "version": 1, "label": profile["label"], "target": profile["target"],
+    snapshot = {"id": quality, "version": 1, "label": profile["label"], "target": profile["target"],
             "polish": profile["polish"],
             "max_steps": min(int(settings.get("agent.max_steps", 24)), profile["step_cap"]),
             "max_fix_rounds": min(int(settings.get("agent.max_fix_rounds", 2)), profile["fix_cap"])}
+    if stage == "prototype":
+        presentation = {"high": "精细表现", "medium": "标准表现", "low": "简洁表现"}[quality]
+        snapshot.update(version=2, polish=False, label=presentation + " · 验证玩法",
+                        target="按本轮验证卡或用户要求完成最小可玩范围。使用" + presentation +
+                        "，仅制作验证问题需要的画面与反馈，不扩展关卡数量、系统或独立打磨。")
+    return snapshot
 
 
 def quality_prompt(profile: dict) -> str:

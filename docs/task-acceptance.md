@@ -26,6 +26,8 @@
 
 游戏和增量任务仍强制 `engine_validate`、`engine_run`；资产和演出按清单选择检查。清单不会给引擎适配器增加其本来没有的能力，不代表 Unity/Unreal 已具备原生交互试玩或 3A 品质评估。
 
+真人试玩的观察、保留/调整/停止决定与后续任务草稿可通过 [创作验证与真人试玩](iteration-workflow.md) 记录。该流程保留原验收结果，不提供人工验收项的正式签署，也不使未完成运行自动晋级。
+
 ## 按需选择 Web 覆盖
 
 `web_coverage.devices` 可选 `desktop`、`mobile`；`areas` 从 `start`、`controls`、`progress`、`ending`、`restart`、`layout`、`feedback` 中选取。默认游戏/增量仍覆盖两个设备与五个基础流程，实际任务可明确裁剪：例如沙盒可以检查控制和进展，无需人为增加胜利结算。

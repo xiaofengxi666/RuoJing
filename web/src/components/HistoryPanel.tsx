@@ -5,10 +5,12 @@ import { useEvents, type Subscribe } from '../events'
 import type { MemoryDream, Project, ProjectMemory, ProjectVersion, VersionDetail } from '../types'
 import ExperienceDetails from './ExperienceDetails'
 import AcceptanceDetails from './AcceptanceDetails'
+import IterationPanel from './IterationPanel'
+import { ValidationBriefSummary } from './ValidationBriefEditor'
 import './history.css'
 import './workspace-settings.css'
 
-const kinds: Record<string, string> = { run_start: '运行前', run_end: '本轮产出', before_restore: '恢复前备份', restore: '恢复记录', example: '示例初始版本', canvas: '画布同步' }
+const kinds: Record<string, string> = { run_start: '运行前', run_end: '本轮产出', before_restore: '恢复前备份', restore: '恢复记录', example: '示例初始版本', canvas: '画布同步', playtest: '真人试玩版本' }
 const memoryKinds = { decision: '设计决定', rejected: '否定方案', failure: '历史问题', correction: '用户修正' }
 const memoryStates: Record<string, string> = { resolved: ' · 已解决', superseded: ' · 已被取代', merged: ' · 已合并' }
 
@@ -184,6 +186,8 @@ export default function HistoryPanel({ project, subscribe, onRestored }: {
           </div>}
           {detail.evidence.error && <p>{detail.evidence.error}</p>}
           {detail.evidence.summary && <details><summary>本轮交付说明</summary><p className="history-text">{detail.evidence.summary}</p></details>}
+          <ValidationBriefSummary stage={detail.evidence.creation_stage} brief={detail.evidence.validation_brief} feedbackId={detail.evidence.feedback_id}/>
+          <IterationPanel project={project} filterRevision={detail.revision} readOnly/>
           <AcceptanceDetails contract={detail.evidence.acceptance} history={detail.evidence.acceptance_history}
             results={[...detail.evidence.tasks].reverse().find(t => t.qa?.acceptance_results)?.qa?.acceptance_results}/>
           {detail.evidence.tasks.map((t, index) => <div key={t.id}>

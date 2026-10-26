@@ -174,6 +174,7 @@ npm --prefix web run build
 | [更新记录](CHANGELOG.md) · [贡献与提交规范](CONTRIBUTING.md) | 开发快照、实际变化、提交类型与验证要求。 |
 | [快速直出](docs/direct-web-workflow.md) · [自动分流](docs/automatic-routing.md) | 制作流程、可选能力与任务选择。 |
 | [任务验收](docs/task-acceptance.md) · [游戏体验官](docs/playtester.md) · [视觉对照](docs/visual-review.md) | 目标、真实操作、截图证据、问题修复与复验。 |
+| [创作验证与真人试玩](docs/iteration-workflow.md) | 创作阶段、本轮验证卡、真人反馈与下一轮任务草稿。 |
 | [权限与阶段预算](docs/permissions.md) · [运行时补强](docs/runtime-hardening.md) | 工具审批、阶段控制、模型能力、Token 与估算费用。 |
 | [专家运行时](docs/expert-runtime.md) · [运行回放](docs/run-replay.md) | 协作、上下文、故障恢复与只读时间线。 |
 | [能力状态与交付](docs/capabilities-and-delivery.md) · [AOT 桥接](docs/aot-bridge.md) | 配置、连接、操作支持与执行结果分离；Web + Windows 共享核心验证。 |
