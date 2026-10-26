@@ -44,6 +44,7 @@ class RunInput(BaseModel):
 
 
 class Submission(RunInput):
+    expected_canvas_revision: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
     request_id: str | None = Field(None, min_length=1, max_length=120, pattern=r"^[A-Za-z0-9_.:-]+$")
     channel: Literal["web", "cli", "im", "mcp"] = "web"
 

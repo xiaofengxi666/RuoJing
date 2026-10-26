@@ -7,16 +7,20 @@ import {
 } from 'lucide-react'
 import { api, errMsg } from '../api'
 import {
-  BUTTON_STEP, NODE_SPECS, SIDE_DEFAULT, SIDE_WIDE, SNAP_PX, WHEEL_STEP, alignRects, applyProposal, clampSide, connectionError, createNode,
+  BUTTON_STEP, NODE_SPECS, SIDE_DEFAULT, SIDE_WIDE, SNAP_PX, WHEEL_STEP, acknowledgeSync, alignRects, applyProposal, clampSide, connectionError, createNode,
   diffData, directChanges, edgePath, emptyDoc, estimateHeight, fitBounds, gridStep, hasItems, inputAnchor, insertOnEdge, intersects,
-  layoutDrafts, markAllSynced, markSynced, newId, nodeSummary, normalizeRect, organize, outputAnchor, pendingChanges, pendingCount,
+  newId, nodeSummary, normalizeRect, organize, outputAnchor, pendingChanges, pendingCount,
   rememberRemoved, screenToWorld, snapMove, starterGraph, syncPrompt, unionRects, zoomAt,
 } from '../canvas'
 import type { AlignMode, Diff, Guide, Pending, Rect } from '../canvas'
+import { CanvasSaver, canvasRunProgress, draftKey, mergeDocuments, readDrafts, same, type CanvasDraft, type MergeChoices, type MergeConflict, type SaveState } from '../canvas-reliability'
 import { RUN_STATUS_LABEL } from '../feed'
+import { appendGraph, findCanvasNodes, mergeExtraction, viewportNodes, type CanvasFilter } from '../canvas-workbench'
+import CanvasInspector from './CanvasInspector'
+import CanvasLibrary from './CanvasLibrary'
 import type {
-  CanvasCompile, CanvasDoc, CanvasEdge, CanvasModelPolicy, CanvasNode, CanvasNodeData, CanvasNodeType, CanvasProposal, CanvasViewport,
-  GameQuality, Project, RunMode, Skill, TeamProfile, WorkflowMode,
+  CanvasCompile, CanvasDoc, CanvasEdge, CanvasExtract, CanvasModelPolicy, CanvasNode, CanvasNodeData, CanvasNodeType, CanvasProposal, CanvasViewport,
+  GameQuality, Project, Run, RunMode, Skill, TeamProfile, WorkflowMode,
 } from '../types'
 import { engineShort, engineerFor, useToast, type Tab } from '../ui'
 import Modal from './Modal'
@@ -85,10 +89,15 @@ export default function CanvasPage({ projects, loaded, initialPid, onOpenProject
         <div className="cv-top-spacer" />
       </div>
       {error ? (
-        <div className="cv-banner"><AlertCircle size={14} /><span>读取画布失败：{error}</span><button onClick={() => setReload(n => n + 1)}>重试</button></div>
+        <div className="cv-banner"><AlertCircle size={14} /><span>读取画布失败：{error}</span><button onClick={() => setReload(n => n + 1)}>重试</button>
+          <button onClick={() => {
+            const draft = readDrafts(localStorage, project.id)[0]
+            if (draft) { setState({ pid: project.id, doc: draft.base, revision: draft.revision }); setError('') }
+            else setError('本机没有可恢复的草稿，请联网后重试')
+          }}>打开本地草稿</button></div>
       ) : state && state.pid === project.id ? (
         <CanvasEditor key={project.id + ':' + reload} project={project} initial={state.doc} revision={state.revision}
-          onReload={() => setReload(n => n + 1)} onOpenProject={onOpenProject} />
+          onOpenProject={onOpenProject} />
       ) : (
         <div className="cv-loading"><LoaderCircle size={16} className="spin" />正在打开画布…</div>
       )}
@@ -105,7 +114,6 @@ type Drag =
 type Menu = { sx: number; sy: number; wx: number; wy: number; from?: string }
 /** 右键菜单：空白处、节点（作用于当前选区）或连线。 */
 type ContextMenu = { sx: number; sy: number; wx: number; wy: number; kind: 'pane' | 'node' | 'edge'; id?: string }
-type SaveState = 'saved' | 'pending' | 'saving' | 'error' | 'conflict'
 
 const editable = (target: EventTarget | null) => target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))
 const QUICK = ['平衡数值，让难度曲线更平滑', '提高挑战性，但保持公平', '降低上手门槛，前 30 秒更友好', '让节奏更爽快、反馈更强', '检查规则漏洞并补全']
@@ -114,7 +122,6 @@ type EditorProps = {
   project: Project
   initial: CanvasDoc
   revision: string | null
-  onReload: () => void
   onOpenProject: (pid: string, tab?: Tab) => void
 }
 
@@ -131,7 +138,7 @@ type RunOptions = {
 }
 type SyncOptions = RunOptions & { extra: string }
 
-function CanvasEditor({ project, initial, revision, onReload, onOpenProject }: EditorProps) {
+function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps) {
   const toast = useToast()
   const [doc, setDocState] = useState<Doc>({ nodes: initial.nodes, edges: initial.edges, removed: initial.removed })
   const [viewport, setViewport] = useState<CanvasViewport>(initial.viewport?.zoom ? initial.viewport : { x: 0, y: 0, zoom: 1 })
@@ -149,20 +156,34 @@ function CanvasEditor({ project, initial, revision, onReload, onOpenProject }: E
   const [sizes, setSizes] = useState<Record<string, number>>({})
   const [spaceDown, setSpaceDown] = useState(false)
   const [help, setHelp] = useState(false)
-  const [panel, setPanel] = useState<'ai' | 'sync' | 'preview'>('ai')
+  const [panel, setPanel] = useState<'ai' | 'sync' | 'preview' | 'inspect' | 'library'>('ai')
+  const [query, setQuery] = useState(''), [filter, setFilter] = useState<CanvasFilter>('all')
+  const [edgeKind, setEdgeKind] = useState<'influence' | 'dependency'>('influence')
+  const edgeKindRef = useRef(edgeKind); edgeKindRef.current = edgeKind
   const [stageOpen, setStageOpen] = useState(false)
   // 只按上下限恢复；窗口变窄时由 CSS 临时让位，不改写用户选的宽度。
   const [sideW, setSideW] = useState(() => clampSide(Number(localStorage.getItem(SIDE_KEY)) || SIDE_DEFAULT, Infinity))
   const [resizing, setResizing] = useState(false)
   const [save, setSave] = useState<SaveState>('saved')
+  const [saveError, setSaveError] = useState('')
+  const [draftError, setDraftError] = useState('')
+  const [drafts, setDrafts] = useState(() => readDrafts(localStorage, project.id).filter(d => !same(d.doc, initial)))
+  const [comparison, setComparison] = useState<{ base: CanvasDoc; remote: CanvasDoc; revision: string | null; draft?: CanvasDraft } | null>(null)
+  const [mergeChoices, setMergeChoices] = useState<MergeChoices>({})
+  const [merging, setMerging] = useState(false)
+  const [proposalChoices, setProposalChoices] = useState<MergeChoices>({})
   const [busy, setBusy] = useState<'' | 'extract' | 'assist' | 'run' | 'sync'>('')
-  const [confirmExtract, setConfirmExtract] = useState(false)
+  const [extraction, setExtraction] = useState<CanvasExtract | null>(null)
+  const [extractChoices, setExtractChoices] = useState<MergeChoices>({})
   const [syncing, setSyncing] = useState(false)
   const [instruction, setInstruction] = useState('')
   const [modelPolicy, setModelPolicy] = useState<CanvasModelPolicy>('balanced')
   const [proposal, setProposal] = useState<(CanvasProposal & { base: Record<string, CanvasNode> }) | null>(null)
+  const [proposalSelection, setProposalSelection] = useState<Set<string>>(new Set())
+  const [aiFailures, setAiFailures] = useState<{ id: string; name: string; instruction: string; error: string }[]>([])
   const [notice, setNotice] = useState<{ text: string; run?: boolean; extract?: boolean; retry?: string[] } | null>(null)
   const [nodeRun, setNodeRun] = useState<Record<string, string>>({})
+  const [executionRefresh, setExecutionRefresh] = useState({ version: 0, changedAt: 0 })
   const [, setTick] = useState(0)
   const stage = useRef<HTMLDivElement>(null)
   const side = useRef<HTMLElement>(null)
@@ -171,34 +192,88 @@ function CanvasEditor({ project, initial, revision, onReload, onOpenProject }: E
   const history = useRef<{ past: { doc: Doc; key?: string; at: number }[]; future: Doc[] }>({ past: [], future: [] })
   const clipboard = useRef<Doc | null>(null)
   const drag = useRef<Drag | null>(null)
+  const moveFrame = useRef<number | undefined>(undefined), pendingMove = useRef<PointerEvent | null>(null), dragDraftAt = useRef(0)
   const pointer = useRef({ x: 0, y: 0 })
   const observers = useRef(new Map<string, ResizeObserver>())
 
   // --- 自动保存：串行写入，携带上次版本防止两个窗口互相覆盖 ------------------------------------
-  const revisionRef = useRef(revision)
-  const first = useRef(true)
-  const saving = useRef<Promise<void>>(Promise.resolve())
-  const conflict = useRef(false)
+  const [writer] = useState(() => crypto.randomUUID())
+  const [saver] = useState(() => new CanvasSaver({ ...initial, viewport }, revision,
+    (payload, expected) => api.saveCanvas(project.id, payload, expected),
+    (state, error) => { setSave(state); setSaveError(error ? errMsg(error) : '') },
+    (latest, base, expected) => {
+      try {
+        const key = draftKey(project.id, writer)
+        if (same(latest, base)) localStorage.removeItem(key)
+        else localStorage.setItem(key, JSON.stringify({ version: 1, pid: project.id, writer, updatedAt: Date.now(), revision: expected, base, doc: latest } satisfies CanvasDraft))
+        setDraftError('')
+      } catch { setDraftError('本地草稿保存失败，请导出备份后再关闭页面') }
+    }))
+  const fullDoc = (): CanvasDoc => ({ version: 1, ...docRef.current, viewport: viewRef.current })
   useEffect(() => {
-    if (first.current) { first.current = false; return }
-    if (conflict.current) return
-    setSave('pending')
-    const timer = window.setTimeout(() => {
-      const payload: CanvasDoc = { version: 1, ...docRef.current, viewport: viewRef.current }
-      saving.current = saving.current.then(async () => {
-        if (conflict.current) return
-        setSave('saving')
-        try {
-          revisionRef.current = (await api.saveCanvas(project.id, payload, revisionRef.current)).revision
-          setSave('saved')
-        } catch (e) {
-          if ((e as { status?: number }).status === 409) { conflict.current = true; setSave('conflict') }
-          else setSave('error')
-        }
-      })
-    }, 700)
-    return () => window.clearTimeout(timer)
-  }, [doc, viewport, project.id])
+    if (!drafts.length && !comparison && !drag.current) saver.update(fullDoc())
+  }, [doc, viewport, drafts, comparison, saver])
+  useEffect(() => {
+    saver.resume()
+    const online = () => { if (saver.state === 'error') void saver.flush().catch(() => {}) }
+    const leave = (event: BeforeUnloadEvent) => {
+      if (!recovering.current) saver.update(fullDoc())
+      if (!same(saver.doc, saver.base)) { event.preventDefault(); event.returnValue = '' }
+    }
+    window.addEventListener('online', online)
+    window.addEventListener('beforeunload', leave)
+    return () => { if (!recovering.current) saver.update(fullDoc()); saver.stop(); window.removeEventListener('online', online); window.removeEventListener('beforeunload', leave) }
+  }, [saver])
+  async function flushSave() {
+    if (drafts.length || comparison) throw new Error('请先处理草稿恢复或版本冲突')
+    saver.update(fullDoc())
+    return saver.flush()
+  }
+  const flushRef = useRef(flushSave)
+  flushRef.current = flushSave
+  const compileSaved = useCallback(async (ids: string[]) => {
+    const saved = await flushRef.current()
+    return api.compileCanvas(project.id, ids, saved.revision).catch(e => {
+      if ((e as { status?: number }).status === 409) saver.blockConflict(e)
+      throw e
+    })
+  }, [project.id, saver])
+  async function compareRemote() {
+    try {
+      const remote = await api.canvas(project.id)
+      setMergeChoices({}); setComparison({ base: saver.base, remote: remote.doc ?? emptyDoc(), revision: remote.revision })
+    } catch (e) { setSaveError(errMsg(e)) }
+  }
+  function exportDraft() {
+    const url = URL.createObjectURL(new Blob([JSON.stringify({ doc: fullDoc(), base: saver.base, revision: saver.revision }, null, 2)], { type: 'application/json' }))
+    const link = document.createElement('a'); link.href = url; link.download = `canvas-${project.id}-draft.json`; link.click()
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
+  }
+  const merged = comparison ? mergeDocuments(comparison.base, comparison.draft?.doc ?? fullDoc(), comparison.remote, mergeChoices) : null
+  async function acceptMerge() {
+    if (!comparison || !merged || merging || merged.conflicts.some(c => !mergeChoices[c.path])) return
+    setMerging(true)
+    try {
+      saver.rebase(comparison.remote, comparison.revision, merged.value)
+      setDoc(merged.value)
+      viewRef.current = merged.value.viewport ?? { x: 0, y: 0, zoom: 1 }
+      setViewport(viewRef.current)
+      history.current = { past: [], future: [] }
+      // Finish this save before offering another draft: its comparison must use the
+      // new server revision. Keep the original recovery copy if saving fails.
+      const saved = await saver.flush()
+      const restored = comparison.draft
+      if (restored) {
+        const current = readDrafts(localStorage, project.id).find(d => d.writer === restored.writer)
+        if (same(current, restored)) localStorage.removeItem(draftKey(project.id, restored.writer))
+      }
+      setDrafts(readDrafts(localStorage, project.id).filter(d => d.writer !== writer && !same(d.doc, saved.doc)))
+    } catch (e) {
+      setNotice({ text: '合并尚未保存，草稿已保留：' + errMsg(e) })
+      setDrafts([])
+    } finally { setComparison(null); setMerging(false) }
+  }
+  useEffect(() => { setProposalChoices({}); setMergeChoices({}) }, [doc])
 
   // --- 文档与撤销 ---------------------------------------------------------------------------------
   function remember(before: Doc, key?: string) {
@@ -211,11 +286,15 @@ function CanvasEditor({ project, initial, revision, onReload, onOpenProject }: E
     h.future = []
     setTick(t => t + 1)
   }
-  function setDoc(next: Doc) { docRef.current = next; setDocState(next) }
+  function setDoc(next: Doc, persist = true) {
+    docRef.current = next; setDocState(next)
+    if (persist && !recovering.current) saver.update({ version: 1, ...next, viewport: viewRef.current })
+  }
   function mutate(fn: (d: Doc) => Doc, key?: string) {
     const before = docRef.current
     const next = fn(before)
     if (next === before) return
+    if (next.nodes.length > 400 || next.edges.length > 1200) { toast('画布最多支持 400 个节点、1200 条连线'); return }
     remember(before, key)
     setDoc(next)
   }
@@ -231,6 +310,13 @@ function CanvasEditor({ project, initial, revision, onReload, onOpenProject }: E
   }
   const updateNode = useCallback((id: string, patch: Partial<CanvasNodeData[CanvasNodeType]>, key?: string) =>
     mutate(d => ({ ...d, nodes: d.nodes.map(n => n.id === id ? { ...n, data: { ...n.data, ...patch } } as CanvasNode : n) }), key ? `${id}:${key}` : undefined), [])
+  function editNode(id: string, fn: (node: CanvasNode) => CanvasNode) { mutate(d => ({ ...d, nodes: d.nodes.map(n => n.id === id ? fn(n) : n) }), `inspect:${id}`) }
+  function locateNode(id: string) {
+    const node = docRef.current.nodes.find(n => n.id === id)
+    if (node?.layout_group && node.group_collapsed) mutate(d => ({ ...d, nodes: d.nodes.map(n => n.layout_group === node.layout_group ? { ...n, group_collapsed: false } : n) }))
+    setQuery(''); setFilter('all'); setSelection(new Set([id])); setSelectedEdge(null)
+    requestAnimationFrame(() => fit(new Set([id])))
+  }
   function removeNodes(ids: Set<string>) {
     if (!ids.size) return
     mutate(d => ({ nodes: d.nodes.filter(n => !ids.has(n.id)), edges: d.edges.filter(e => !ids.has(e.from) && !ids.has(e.to)),
@@ -248,11 +334,11 @@ function CanvasEditor({ project, initial, revision, onReload, onOpenProject }: E
     const ids = new Map(source.nodes.map(n => [n.id, newId()]))
     // 副本是新节点：不带同步状态，也不占用原数值的源码位置。
     const nodes = source.nodes.map(n => {
-      const copy = { ...structuredClone(n), id: ids.get(n.id)!, x: Math.round(n.x + dx), y: Math.round(n.y + dy), synced: null } as CanvasNode
+      const copy = { ...structuredClone(n), id: ids.get(n.id)!, x: Math.round(n.x + dx), y: Math.round(n.y + dy), synced: null, source_key: null, evidence: null } as CanvasNode
       if (hasItems(copy)) copy.data.items = copy.data.items.map(i => ({ ...i, binding: null }))
       return copy
     })
-    const edges = source.edges.filter(e => ids.has(e.from) && ids.has(e.to)).map(e => ({ id: newId('e'), from: ids.get(e.from)!, to: ids.get(e.to)! }))
+    const edges = source.edges.filter(e => ids.has(e.from) && ids.has(e.to)).map(e => ({ ...e, id: newId('e'), from: ids.get(e.from)!, to: ids.get(e.to)! }))
     mutate(d => ({ ...d, nodes: [...d.nodes, ...nodes], edges: [...d.edges, ...edges] }))
     setSelection(new Set(nodes.map(n => n.id)))
   }
@@ -330,8 +416,8 @@ function CanvasEditor({ project, initial, revision, onReload, onOpenProject }: E
   function addNode(type: CanvasNodeType, wx: number, wy: number, from?: string) {
     const node = createNode(type, wx - NODE_SPECS[type].width / 2, wy - 20)
     mutate(d => {
-      const ok = from && !connectionError([...d.nodes, node], d.edges, from, node.id)
-      return { ...d, nodes: [...d.nodes, node], edges: ok ? [...d.edges, { id: newId('e'), from: from!, to: node.id }] : d.edges }
+      const ok = from && !connectionError([...d.nodes, node], d.edges, from, node.id, edgeKindRef.current)
+      return { ...d, nodes: [...d.nodes, node], edges: ok ? [...d.edges, { id: newId('e'), from: from!, to: node.id, kind: edgeKindRef.current }] : d.edges }
     })
     setSelection(new Set([node.id])); setSelectedEdge(null); setMenu(null)
     return node
@@ -351,9 +437,9 @@ function CanvasEditor({ project, initial, revision, onReload, onOpenProject }: E
     return addNode(type, x, y)
   }
   function link(from: string, to: string) {
-    const error = connectionError(docRef.current.nodes, docRef.current.edges, from, to)
+    const error = connectionError(docRef.current.nodes, docRef.current.edges, from, to, edgeKindRef.current)
     if (error) { if (error !== '已经连接') toast(error); return }
-    mutate(d => ({ ...d, edges: [...d.edges, { id: newId('e'), from, to }] }))
+    mutate(d => ({ ...d, edges: [...d.edges, { id: newId('e'), from, to, kind: edgeKindRef.current }] }))
   }
 
   // --- 指针交互 -------------------------------------------------------------------------------------
@@ -370,6 +456,7 @@ function CanvasEditor({ project, initial, revision, onReload, onOpenProject }: E
       drag.current = next
       window.addEventListener('pointermove', onPointerMove)
       window.addEventListener('pointerup', onPointerUp, { once: true })
+      window.addEventListener('pointercancel', onPointerUp, { once: true })
     }
     if (e.button === 1 || spaceDown || (!portOut && !card && !edge && tool === 'pan' && !e.shiftKey)) {
       e.preventDefault()
@@ -384,7 +471,7 @@ function CanvasEditor({ project, initial, revision, onReload, onOpenProject }: E
       start({ kind: 'connect', from: portOut.dataset.portOut! })
       return
     }
-    if (edge) { setSelectedEdge(edge.dataset.edge!); setSelection(new Set()); return }
+    if (edge) { setSelectedEdge(edge.dataset.edge!); setSelection(new Set()); setPanel('inspect'); return }
     if (head || card) {
       const id = (head?.dataset.nodeDrag || card!.dataset.node)!
       let ids = selRef.current
@@ -392,7 +479,10 @@ function CanvasEditor({ project, initial, revision, onReload, onOpenProject }: E
         ids = new Set(ids)
         if (ids.has(id)) ids.delete(id)
         else ids.add(id)
-      } else if (!ids.has(id)) ids = new Set([id])
+      } else if (!ids.has(id)) {
+        const group = card?.dataset.group
+        ids = group ? new Set(docRef.current.nodes.filter(n => n.layout_group === group).map(n => n.id)) : new Set([id])
+      }
       setSelection(ids); setSelectedEdge(null)
       if (!head || !ids.has(id) || (target.closest('button, input'))) return
       e.preventDefault()
@@ -409,6 +499,14 @@ function CanvasEditor({ project, initial, revision, onReload, onOpenProject }: E
     start({ kind: 'marquee', x: p.x, y: p.y, additive })
   }
   function onPointerMove(e: PointerEvent) {
+    pendingMove.current = e
+    if (moveFrame.current === undefined) moveFrame.current = requestAnimationFrame(() => {
+      moveFrame.current = undefined
+      const next = pendingMove.current; pendingMove.current = null
+      if (next) applyPointerMove(next)
+    })
+  }
+  function applyPointerMove(e: PointerEvent) {
     const d = drag.current
     if (!d || !stage.current) return
     const p = local(e)
@@ -426,7 +524,8 @@ function CanvasEditor({ project, initial, revision, onReload, onOpenProject }: E
         dx += snap.dx; dy += snap.dy
         setGuides(snap.guides)
       }
-      setDoc({ ...docRef.current, nodes: docRef.current.nodes.map(n => d.origin[n.id] ? { ...n, x: Math.round(d.origin[n.id].x + dx), y: Math.round(d.origin[n.id].y + dy) } : n) })
+      setDoc({ ...docRef.current, nodes: docRef.current.nodes.map(n => d.origin[n.id] ? { ...n, x: Math.round(d.origin[n.id].x + dx), y: Math.round(d.origin[n.id].y + dy) } : n) }, false)
+      if (Date.now() - dragDraftAt.current >= 250) { dragDraftAt.current = Date.now(); saver.update(fullDoc()) }
     } else if (d.kind === 'connect') setPendingLink(old => old && { ...old, ...screenToWorld(viewRef.current, p.x, p.y) })
     else if (d.kind === 'marquee') {
       const rect = normalizeRect(d.x, d.y, p.x, p.y)
@@ -437,14 +536,21 @@ function CanvasEditor({ project, initial, revision, onReload, onOpenProject }: E
     }
   }
   function onPointerUp(e: PointerEvent) {
+    if (moveFrame.current !== undefined) cancelAnimationFrame(moveFrame.current)
+    moveFrame.current = undefined
+    if (pendingMove.current) { applyPointerMove(pendingMove.current); pendingMove.current = null }
     window.removeEventListener('pointermove', onPointerMove)
+    window.removeEventListener('pointerup', onPointerUp)
+    window.removeEventListener('pointercancel', onPointerUp)
     const d = drag.current
     drag.current = null
     if (!d || !stage.current) return
-    if (d.kind === 'nodes') { setGuides([]); if (d.moved) remember(d.before) }
+    if (d.kind === 'pan') saver.update(fullDoc())
+    if (d.kind === 'nodes') { setGuides([]); if (d.moved) { remember(d.before); saver.update(fullDoc()) } }
     if (d.kind === 'marquee') setMarquee(null)
     if (d.kind !== 'connect') return
     setPendingLink(null)
+    if (e.type === 'pointercancel') return
     const p = local(e)
     const world = screenToWorld(viewRef.current, p.x, p.y)
     const hit = (document.elementFromPoint(e.clientX, e.clientY) as HTMLElement | null)?.closest<HTMLElement>('[data-node]')
@@ -474,7 +580,10 @@ function CanvasEditor({ project, initial, revision, onReload, onOpenProject }: E
     } else setCtx({ sx: p.x, sy: p.y, wx: w.x, wy: w.y, kind: 'pane' })
   }
   useEffect(() => () => {
+    if (moveFrame.current !== undefined) cancelAnimationFrame(moveFrame.current)
     window.removeEventListener('pointermove', onPointerMove)
+    window.removeEventListener('pointerup', onPointerUp)
+    window.removeEventListener('pointercancel', onPointerUp)
     observers.current.forEach(o => o.disconnect())
   }, [])
 
@@ -589,42 +698,117 @@ function CanvasEditor({ project, initial, revision, onReload, onOpenProject }: E
   const wide = sideW > (SIDE_DEFAULT + SIDE_WIDE) / 2
 
   // --- 交给专家：记下画布发起的运行，结束时提示并刷新预览台 -----------------------------------------------
-  const started = useRef(new Set<string>())
-  const canvasRuns = useRef(new Set<string>())
-  const runDone = useRef(new Map<string, Set<string>>())
-  const runFailed = useRef(new Map<string, Set<string>>())
-  const runSnapshots = useRef(new Map<string, Map<string, string>>())
+  type TrackedRun = { snapshot: CanvasDoc; ids: string[]; all: boolean }
+  const runKey = (id: string) => `ruojing.canvasRun:${project.id}:${id}`
+  const [tracked] = useState(() => {
+    const records = new Map<string, TrackedRun>()
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i)
+      if (!key?.startsWith(`ruojing.canvasRun:${project.id}:`)) continue
+      try {
+        const record = JSON.parse(localStorage.getItem(key) || '') as TrackedRun
+        if (record.snapshot?.version === 1 && Array.isArray(record.ids)) records.set(key.split(':').at(-1)!, record)
+      } catch { /* Preserve unreadable recovery records. */ }
+    }
+    return records
+  })
+  const reconciling = useRef(new Set<string>())
+  const finalizing = useRef(new Set<string>())
+  const editorLive = useRef(true)
+  const recovering = useRef(false)
+  recovering.current = !!drafts.length || !!comparison
+  function trackRun(id: string, record: TrackedRun) {
+    tracked.set(id, record)
+    setDoc({ ...docRef.current, nodes: docRef.current.nodes.map(n => record.ids.includes(n.id) ? { ...n, evidence: { run_id: id, task_ids: [] } } : n) })
+    try { localStorage.setItem(runKey(id), JSON.stringify(record)) }
+    catch { setDraftError('运行恢复记录保存失败，请保持页面打开直到执行结束') }
+    setNodeRun(current => ({ ...current, ...Object.fromEntries(record.ids.map(id => [id, 'queued'])) }))
+    // Let the submit handler finish its notice before reconciling a very fast run.
+    window.setTimeout(() => { if (editorLive.current) void reconcileRef.current(id) }, 0)
+  }
+  function applyRunResult(run: Run, record: TrackedRun) {
+    const { states, settled, suspended, done, acknowledgeAll } = canvasRunProgress(run, record.ids, record.all)
+    const tasks = run.tasks ?? []
+    setNodeRun(current => ({ ...current, ...states }))
+    if (suspended) {
+      setNotice({ text: '执行待恢复，修改仍待同步。请在制作记录中处理中断并继续，恢复记录已保留。', run: true })
+      return
+    }
+    if (!settled) return
+    if (acknowledgeAll || done.size) {
+      const next = acknowledgeSync(fullDoc(), record.snapshot, {}, done, acknowledgeAll)
+      setDoc(next)
+      history.current = { past: [], future: [] }
+    }
+    setDoc({ ...docRef.current, nodes: docRef.current.nodes.map(n => record.ids.includes(n.id) ? { ...n, evidence: { run_id: run.id,
+      task_ids: tasks.filter(t => !t.superseded && (record.all || t.canvas_node_ids?.includes(n.id))).map(t => t.id) } } : n) })
+    finalizing.current.add(run.id)
+    // Keep the execution journal until its acknowledgement has reached the server.
+    // If saving fails, reload can safely reconcile this same immutable snapshot again.
+    void finishAcknowledgement(run.id)
+    setExecutionRefresh(v => ({ version: v.version + 1, changedAt: Date.now() }))
+    const failed = record.ids.filter(id => !done.has(id))
+    if (failed.length || run.status !== 'completed') {
+      setNotice({ text: `执行${RUN_STATUS_LABEL[run.status]}，未完成的修改仍待同步。可查看原因后重试。`, retry: record.all ? undefined : failed, run: true })
+    } else {
+      toast('修改已生效，可以开始试玩验证')
+      setNotice({ text: '修改已生效。请在预览台试玩确认；修改完成不代表试玩验证通过。', extract: true })
+    }
+  }
+  async function finishAcknowledgement(id: string) {
+    try {
+      await flushRef.current()
+      localStorage.removeItem(runKey(id))
+      finalizing.current.delete(id); tracked.delete(id)
+      setTick(t => t + 1)
+    } catch { /* Keep the journal and prevent another run until the acknowledgement is saved. */ }
+  }
+  async function reconcileRun(id: string) {
+    if (recovering.current || !tracked.has(id) || reconciling.current.has(id)) return
+    if (finalizing.current.has(id)) { await finishAcknowledgement(id); return }
+    reconciling.current.add(id)
+    try {
+      const run = await api.run(id)
+      const record = tracked.get(id)
+      if (editorLive.current && !recovering.current && record) applyRunResult(run, record)
+    } catch { /* Network recovery and polling retry without acknowledging changes. */ }
+    finally { reconciling.current.delete(id) }
+  }
+  const reconcileRef = useRef(reconcileRun)
+  reconcileRef.current = reconcileRun
+  useEffect(() => {
+    editorLive.current = true
+    const refresh = () => { for (const id of tracked.keys()) void reconcileRef.current(id) }
+    refresh()
+    const timer = window.setInterval(refresh, 3000)
+    window.addEventListener('online', refresh)
+    return () => { editorLive.current = false; window.clearInterval(timer); window.removeEventListener('online', refresh) }
+  }, [tracked])
 
-  /** 画布工作流：交给后端编译出的任务图执行，并记住每个节点在运行开始时的数据，防止回填覆盖运行中的编辑。 */
-  async function startCanvasRun(prompt: string, options: RunOptions, nodeIds?: string[]) {
-    const ids = nodeIds ?? pending.filter(item => item.kind !== 'removed').map(item => item.node.id)
-    const before = new Map(docRef.current.nodes.filter(node => ids.includes(node.id))
-      .map(node => [node.id, JSON.stringify(node.data)]))
+  /** Save first; the server compiles exactly the acknowledged revision. */
+  async function startCanvasRun(prompt: string, options: RunOptions, nodeIds?: string[], submitted?: CanvasDoc) {
+    if (tracked.size) throw new Error('请等待当前执行完成后再运行')
+    const saved = await flushSave()
+    if (submitted && !same(saved.doc, submitted)) throw new Error('保存期间画布又有修改，请检查最新内容后重新同步')
+    const ids = nodeIds ?? pendingChanges(saved.doc).flatMap(item => item.kind === 'removed' ? [] : [item.node.id])
     const result = await api.runCanvas(project.id, {
-      node_ids: ids,
-      prompt,
+      node_ids: ids, expected_revision: saved.revision, prompt,
       team_id: options.mode === 'team' ? options.teamId : undefined,
       skill_ids: options.skillIds?.length ? options.skillIds : undefined,
       quality: project.engine === 'web' ? options.quality : undefined,
       knowledge_enabled: options.knowledgeEnabled ?? true,
       review_plan: options.reviewPlan ?? false,
-    })
-    started.current.add(result.run_id)
-    canvasRuns.current.add(result.run_id)
-    const mapped = new Set(result.canvas.tasks.flatMap(task => task.node_ids))
-    runSnapshots.current.set(result.run_id, new Map([...mapped].filter(id => before.has(id)).map(id => [id, before.get(id)!])))
-    setNodeRun(current => {
-      const next = { ...current }
-      for (const task of result.canvas.tasks) for (const id of task.node_ids) if (!next[id]) next[id] = 'queued'
-      return next
-    })
+    }).catch(e => { if ((e as { status?: number }).status === 409) saver.blockConflict(e); throw e })
+    trackRun(result.run_id, { snapshot: saved.doc, ids: [...new Set(result.canvas.tasks.flatMap(task => task.node_ids))], all: false })
     return result
   }
 
-  async function startRun(prompt: string, options: RunOptions) {
+  async function startRun(prompt: string, options: RunOptions, submitted?: CanvasDoc) {
+    if (tracked.size) throw new Error('请等待当前执行完成后再运行')
+    const saved = await flushSave()
+    if (submitted && !same(saved.doc, submitted)) throw new Error('保存期间画布又有修改，请检查最新内容后重新同步')
     const run = await api.createRun(project.id, {
-      prompt,
-      mode: options.mode,
+      prompt, mode: options.mode, expected_canvas_revision: saved.revision,
       role: options.mode === 'expert' ? engineerFor(project.engine) : undefined,
       team_id: options.mode === 'team' && options.teamId ? options.teamId : undefined,
       skill_ids: options.skillIds?.length ? options.skillIds : undefined,
@@ -633,71 +817,14 @@ function CanvasEditor({ project, initial, revision, onReload, onOpenProject }: E
       workflow_steps: options.workflow === 'custom' ? options.workflowSteps : undefined,
       knowledge_enabled: options.knowledgeEnabled ?? true,
       review_plan: options.reviewPlan ?? false,
-    })
-    started.current.add(run.id)
+    }).catch(e => { if ((e as { status?: number }).status === 409) saver.blockConflict(e); throw e })
+    // Free-form requests don't acknowledge edits; expert sync only tracks nodes awaiting execution.
+    trackRun(run.id, { snapshot: submitted ?? emptyDoc(), ids: submitted
+      ? pendingChanges(submitted).flatMap(item => item.kind === 'removed' ? [] : [item.node.id]) : [], all: !!submitted })
   }
-  const watch = useGameWatch(project.id, (id, status) => {
-    const claimed = started.current.delete(id)
-    const isCanvas = canvasRuns.current.delete(id)
-    if (!claimed && !isCanvas) return
-    const done = runDone.current.get(id) ?? new Set<string>()
-    const failed = runFailed.current.get(id) ?? new Set<string>()
-    runDone.current.delete(id); runFailed.current.delete(id)
-    const snapshot = runSnapshots.current.get(id)
-    runSnapshots.current.delete(id)
-    if (isCanvas && snapshot) {
-      setNodeRun(current => {
-        const next = { ...current }
-        for (const nodeId of snapshot.keys()) if (next[nodeId] === 'queued' || next[nodeId] === 'running') delete next[nodeId]
-        return next
-      })
-    }
-    // 只回填运行开始时没有变化的节点，避免把运行中的编辑误标为已同步。
-    if (isCanvas && done.size && snapshot) {
-      let filled = 0
-      mutate(d => ({
-        ...d, nodes: d.nodes.map(node => {
-          if (!done.has(node.id) || snapshot.get(node.id) !== JSON.stringify(node.data)) return node
-          filled += 1
-          return { ...node, synced: structuredClone(node.data) } as CanvasNode
-        }),
-      }))
-      if (filled) toast(`已回填 ${filled} 个画布节点的同步状态`)
-    }
-    const retry = [...failed]
-    if (isCanvas && retry.length) {
-      setNotice({ text: `画布工作流有 ${retry.length} 个节点没有执行成功，可以单独重跑。`, retry, run: true })
-      return
-    }
-    if (status === 'completed') {
-      toast('专家已完成修改，预览台已刷新')
-      setNotice({ text: '专家已按要求改好游戏，可以在预览台试玩。若改动了数值，点「从游戏读取」把最新数值同步回画布。', extract: true })
-    } else {
-      setNotice({ text: `专家运行${RUN_STATUS_LABEL[status] ?? '已结束'}，游戏可能只改了一部分，可在项目中查看原因。`, run: true })
-    }
-  }, (runId, task) => {
-    const ids = task.canvas_node_ids ?? []
-    if (!ids.length) return
-    // 后端可能在 HTTP 响应到达前就发出第一条 task.status；画布任务自带节点映射，可据此认领。
-    if (!canvasRuns.current.has(runId)) {
-      canvasRuns.current.add(runId)
-      started.current.add(runId)
-    }
-    if (task.status === 'completed') {
-      const set = runDone.current.get(runId) ?? new Set<string>()
-      for (const id of ids) set.add(id)
-      runDone.current.set(runId, set)
-    } else if (['failed', 'incomplete', 'cancelled', 'skipped'].includes(task.status)) {
-      const set = runFailed.current.get(runId) ?? new Set<string>()
-      for (const id of ids) set.add(id)
-      runFailed.current.set(runId, set)
-    }
-    setNodeRun(current => {
-      const next = { ...current }
-      for (const id of ids) next[id] = task.status
-      return next
-    })
-  })
+  const watched = useGameWatch(project.id, id => { void reconcileRun(id) }, id => { void reconcileRun(id) })
+  const watch = { ...watched, running: Math.max(watched.running, tracked.size), version: watched.version + executionRefresh.version,
+    changedAt: Math.max(watched.changedAt, executionRefresh.changedAt) }
   async function retryNodes(ids: string[]) {
     if (!ids.length) return
     setBusy('run'); setNotice(null)
@@ -723,23 +850,13 @@ function CanvasEditor({ project, initial, revision, onReload, onOpenProject }: E
   }
 
   // --- 读取游戏 / 模板 -----------------------------------------------------------------------------
-  const requestExtract = () => docRef.current.nodes.some(n => n.type !== 'note') ? setConfirmExtract(true) : void extract()
+  const requestExtract = () => void extract()
   async function extract() {
-    setConfirmExtract(false)
+    if (tracked.size) { setNotice({ text: '请等待当前执行完成，再从游戏增量读取' }); return }
     setBusy('extract')
     try {
       const result = await api.extractCanvas(project.id, modelPolicy)
-      const notes = docRef.current.nodes.filter(n => n.type === 'note')
-      const right = unionRects(notes.map(rectOf))
-      const graph = layoutDrafts(result.nodes, result.edges, right ? { x: right.x + right.w + 140, y: right.y } : { x: 0, y: 0 })
-      const nodes = markAllSynced(graph.nodes)
-      const keep = new Set(notes.map(n => n.id))
-      mutate(d => ({ nodes: [...notes, ...nodes], edges: [...d.edges.filter(e => keep.has(e.from) && keep.has(e.to)), ...graph.edges], removed: [] }))
-      setSelection(new Set()); setProposal(null)
-      requestAnimationFrame(() => fit(undefined, [...notes, ...nodes]))
-      const bound = nodes.reduce((n, node) => n + (hasItems(node) ? node.data.items.filter(i => i.binding).length : 0), 0)
-      toast(`已读取 ${nodes.length} 个节点，其中 ${bound} 个数值可直接写回源码`)
-      if (result.warning) setNotice({ text: result.warning })
+      setExtractChoices({}); setExtraction(result)
     } catch (e) {
       setNotice({ text: '从游戏读取失败：' + errMsg(e) })
     } finally {
@@ -757,14 +874,36 @@ function CanvasEditor({ project, initial, revision, onReload, onOpenProject }: E
   // --- AI 修改选中节点 ------------------------------------------------------------------------------
   const selectedNodes = doc.nodes.filter(n => selection.has(n.id))
   const aiNodes = selectedNodes.filter(n => n.type !== 'note')
-  async function askAI() {
-    if (!aiNodes.length || !instruction.trim()) return
+  async function askAI(retry = false) {
+    if (busy) return
+    const jobs = retry ? aiFailures.map(f => ({ node: docRef.current.nodes.find(n => n.id === f.id), instruction: f.instruction }))
+      : aiNodes.map(node => ({ node, instruction: instruction.trim() }))
+    if (!jobs.length || jobs.some(j => !j.instruction)) return
+    if (jobs.length > 30) { setNotice({ text: '每次最多对 30 个节点生成建议，请缩小选区' }); return }
     setBusy('assist'); setNotice(null)
+    const failures: typeof aiFailures = []
+    const results: { proposal: CanvasProposal; node: CanvasNode }[] = []
     try {
-      const ids = new Set(aiNodes.map(n => n.id))
-      const context = docRef.current.nodes.filter(n => !ids.has(n.id) && n.type !== 'note').map(nodeSummary).join('\n').slice(0, 6000)
-      const result = await api.assistCanvas(project.id, { instruction: instruction.trim(), nodes: aiNodes, context, model_policy: modelPolicy })
-      setProposal({ ...result, base: Object.fromEntries(aiNodes.map(n => [n.id, n])) })
+      // Bounded per-node requests preserve successful suggestions when another node fails.
+      let next = 0
+      await Promise.all(Array.from({ length: Math.min(3, jobs.length) }, async () => {
+        while (next < jobs.length) {
+          const job = jobs[next++], node = job.node && structuredClone(job.node)
+          if (!node) continue
+          const context = docRef.current.nodes.filter(n => n.id !== node.id && n.type !== 'note').map(nodeSummary).join('\n').slice(0, 6000)
+          try { results.push({ node, proposal: await api.assistCanvas(project.id, { instruction: job.instruction, nodes: [node], context, model_policy: modelPolicy }) }) }
+          catch (e) { failures.push({ id: node.id, name: node.name, instruction: job.instruction, error: errMsg(e) }) }
+        }
+      }))
+      const previous = retry ? proposal : null
+      const changes = [...(previous?.changes ?? []), ...results.flatMap(r => r.proposal.changes)]
+      const new_nodes = [...(previous?.new_nodes ?? []), ...results.flatMap(r => r.proposal.new_nodes)]
+      const base = { ...(previous?.base ?? {}), ...Object.fromEntries(results.map(r => [r.node.id, r.node])) }
+      setProposal(changes.length || new_nodes.length ? { summary: results.map(r => r.proposal.summary).join('；').slice(0, 1000), changes, new_nodes, base,
+        usage: results.length === 1 ? results[0].proposal.usage : undefined } : previous)
+      setProposalSelection(new Set([...(retry ? proposalSelection : []), ...results.flatMap(r => r.proposal.changes.map(c => c.id)), ...new_nodes.slice(previous?.new_nodes.length ?? 0).map((_,i) => `new:${i + (previous?.new_nodes.length ?? 0)}`)]))
+      setAiFailures(failures)
+      setProposalChoices({})
     } catch (e) {
       setNotice({ text: errMsg(e) })
     } finally {
@@ -772,17 +911,21 @@ function CanvasEditor({ project, initial, revision, onReload, onOpenProject }: E
     }
   }
   function acceptProposal() {
-    if (!proposal) return
+    if (!proposal || !selectedProposal || busy) return
+    if (proposalConflicts.some(c => !proposalChoices[c.path])) return
+    if (docRef.current.nodes.length + selectedProposal.new_nodes.length > 400) { setNotice({ text: '采纳后会超过 400 个节点，请减少新增建议' }); return }
     const chosen = docRef.current.nodes.filter(n => proposal.base[n.id])
     const box = unionRects(chosen.map(rectOf))
     let added: string[] = []
     mutate(d => {
-      const result = applyProposal({ version: 1, ...d }, proposal, box ? { x: box.x + box.w + 80, y: box.y } : { x: 0, y: 0 })
+      const result = applyProposal({ version: 1, ...d }, selectedProposal, box ? { x: box.x + box.w + 80, y: box.y } : { x: 0, y: 0 }, proposalChoices)
       added = result.added
       return { nodes: result.doc.nodes, edges: result.doc.edges, removed: result.doc.removed }
     })
     setSelection(new Set([...Object.keys(proposal.base), ...added]))
-    setProposal(null)
+    const remaining = { ...proposal, changes: proposal.changes.filter(c => !proposalSelection.has(c.id)), new_nodes: proposal.new_nodes.filter((_,i) => !proposalSelection.has(`new:${i}`)) }
+    setProposal(remaining.changes.length || remaining.new_nodes.length ? remaining : null)
+    setProposalSelection(new Set())
     toast('已采纳 AI 建议，点「同步到游戏」生效')
   }
   async function runDirect(mode: RunMode) {
@@ -805,13 +948,14 @@ function CanvasEditor({ project, initial, revision, onReload, onOpenProject }: E
   const pendingTotal = pendingCount(pending)
   const dirtyOf = useMemo(() => Object.fromEntries(pending.flatMap(p => p.kind === 'node' ? [[p.node.id, p.diffs.length]] : [])), [pending])
   /** 把关联源码的数值直接写入游戏，返回写入成功的新锚点与失败原因。 */
-  async function writeDirect(): Promise<{ anchors: Record<string, string>; failures: string[] }> {
-    const direct = directChanges(pending)
+  async function writeDirect(snapshot: CanvasDoc, expectedRevision: string | null): Promise<{ anchors: Record<string, string>; failures: string[] }> {
+    const direct = directChanges(pendingChanges(snapshot))
     const anchors: Record<string, string> = {}
     const failures: string[] = []
     if (!direct.length) return { anchors, failures }
     const result = await api.applyCanvas(project.id, direct.map(({ id, file, anchor, kind, value }) => ({ id, file, anchor, kind, value })),
-      `画布数值同步（${direct.length} 项）`)
+      `画布数值同步（${direct.length} 项）`, expectedRevision)
+      .catch(e => { if ((e as { status?: number }).status === 409) saver.blockConflict(e); throw e })
     for (const r of result.results) {
       if (r.ok && r.anchor) anchors[r.id] = r.anchor
       else failures.push(r.error ?? '写入失败')
@@ -822,11 +966,13 @@ function CanvasEditor({ project, initial, revision, onReload, onOpenProject }: E
   async function quickApply() {
     setBusy('sync'); setNotice(null)
     try {
-      const { anchors, failures } = await writeDirect()
+      if (tracked.size) throw new Error('请等待当前执行完成后再同步')
+      const { doc: snapshot, revision: expectedRevision } = await flushSave()
+      const { anchors, failures } = await writeDirect(snapshot, expectedRevision)
       const written = Object.keys(anchors).length
       if (written) {
         // 与 sync 相同：写入后的锚点不进入撤销栈。
-        setDoc(markSynced({ version: 1, ...docRef.current }, anchors, false))
+        setDoc(acknowledgeSync(fullDoc(), snapshot, anchors))
         history.current = { past: [], future: [] }
         setTick(t => t + 1)
         toast(`${written} 个数值已直接写入游戏`)
@@ -841,41 +987,47 @@ function CanvasEditor({ project, initial, revision, onReload, onOpenProject }: E
   async function sync(options: SyncOptions) {
     setBusy('sync'); setNotice(null)
     try {
+      if (tracked.size) throw new Error('请等待当前执行完成后再同步')
       const { extra, ...runOptions } = options
-      const { anchors, failures } = await writeDirect()
-      const prompt = syncPrompt(project.name, pending, new Set(Object.keys(anchors)), extra)
+      const { doc: snapshot, revision: expectedRevision } = await flushSave()
+      const changes = pendingChanges(snapshot)
+      const { anchors, failures } = await writeDirect(snapshot, expectedRevision)
+      // Acknowledge only the values actually written, before attempting any expert run.
+      const submitted = acknowledgeSync(snapshot, snapshot, anchors)
+      setDoc(acknowledgeSync(fullDoc(), snapshot, anchors))
+      history.current = { past: [], future: [] }
       // 只有真正需要专家处理的节点才进入画布工作流；直写成功的数值不再单独排任务。
-      const expertIds = pending.flatMap(item => {
+      const expertIds = changes.flatMap(item => {
         if (item.kind === 'removed') return []
         if (item.kind === 'added') return [item.node.id]
         return item.diffs.some(diff => !(diff.kind === 'value' && Object.hasOwn(anchors, `${item.node.id}.${diff.item.id}`)))
           ? [item.node.id] : []
       })
-      const hasRemoved = pending.some(item => item.kind === 'removed')
+      const hasRemoved = changes.some(item => item.kind === 'removed')
+      const canvasWorkflow = runOptions.mode === 'team' && expertIds.some(id => snapshot.nodes.find(n => n.id === id)?.type !== 'game') && !hasRemoved
+      // The workflow carries the complete design in each compiled task. Avoid
+      // duplicating/truncating a large canvas in the run's short summary prompt.
+      const prompt = canvasWorkflow ? `按已保存的规则画布执行选中的 ${expertIds.length} 个节点。${extra.trim() ? '\n补充要求：' + extra.trim() : ''}`
+        : syncPrompt(project.name, changes, new Set(Object.keys(anchors)), extra)
       let started = false
-      let canvasScheduled = false
       if (prompt) {
         try {
-          if (runOptions.mode === 'team' && expertIds.length && !hasRemoved) {
+          if (canvasWorkflow) {
             try {
-              await startCanvasRun(prompt, runOptions, expertIds)
-              canvasScheduled = true
-            } catch {
+              await startCanvasRun(prompt, runOptions, expertIds, submitted)
+            } catch (e) {
               // 画布里只剩游戏描述等无法编译的节点时，退回原来的专家团同步。
-              await startRun(prompt, runOptions)
+              if ((e as { status?: number }).status !== 400 || !errMsg(e).includes('没有可执行节点')) throw e
+              await startRun(prompt, runOptions, submitted)
             }
           } else {
-            await startRun(prompt, runOptions)
+            await startRun(prompt, runOptions, submitted)
           }
           started = true
         } catch (e) {
           failures.push('启动专家失败：' + errMsg(e))
         }
       }
-      // 同步后的状态不进入撤销栈：撤回会让锚点与源码对不上。
-      // 画布工作流要等节点任务真正完成后再回填，不能一启动就把所有节点标成已同步。
-      setDoc(markSynced({ version: 1, ...docRef.current }, anchors, (started && !canvasScheduled) || !prompt))
-      history.current = { past: [], future: [] }
       setTick(t => t + 1)
       setSyncing(false)
       const written = Object.keys(anchors).length
@@ -905,6 +1057,35 @@ function CanvasEditor({ project, initial, revision, onReload, onOpenProject }: E
   const menuTypes = menu?.from ? (Object.keys(NODE_SPECS) as CanvasNodeType[]).filter(t => NODE_SPECS[t].input) : null
   const canUndo = history.current.past.length > 0, canRedo = history.current.future.length > 0
   const proposed = new Set(proposal?.changes.map(c => c.id) ?? [])
+  const selectedProposal = proposal ? { ...proposal, changes: proposal.changes.filter(c => proposalSelection.has(c.id)), new_nodes: proposal.new_nodes.filter((_,i) => proposalSelection.has(`new:${i}`)) } : null
+  const proposalConflicts = selectedProposal ? applyProposal(fullDoc(), { ...selectedProposal, new_nodes: [] }, { x: 0, y: 0 }).conflicts : []
+  const extracted = extraction ? mergeExtraction(fullDoc(), extraction, extractChoices) : null
+  const matchingNodes = useMemo(() => findCanvasNodes(doc.nodes, query, filter, nodeRun), [doc.nodes, query, filter, nodeRun])
+  const collapsedGroups = new Map<string, CanvasNode[]>()
+  for (const node of matchingNodes) if (node.layout_group && node.group_collapsed) collapsedGroups.set(node.layout_group, [...(collapsedGroups.get(node.layout_group) ?? []), node])
+  const groupedNodes = matchingNodes.filter(n => !n.layout_group || !n.group_collapsed || collapsedGroups.get(n.layout_group)?.[0].id === n.id)
+  const representatives = new Map(matchingNodes.map(n => [n.id, n.layout_group && n.group_collapsed ? collapsedGroups.get(n.layout_group)![0] : n]))
+  const focusedId = document.activeElement?.closest<HTMLElement>('[data-node]')?.dataset.node
+  const visibleNodes = viewportNodes(groupedNodes, viewport, stageSize, sizes, new Set(focusedId ? [focusedId] : []))
+  const visibleIds = new Set(visibleNodes.map(n => n.id))
+  const matchingIds = new Set(groupedNodes.map(n => n.id))
+  function changeEdge(id: string, kind: CanvasEdge['kind']) {
+    const edge = docRef.current.edges.find(e => e.id === id)
+    if (!edge) return
+    const error = connectionError(docRef.current.nodes, docRef.current.edges.filter(e => e.id !== id), edge.from, edge.to, kind)
+    if (error) { toast(error); return }
+    mutate(d => ({ ...d, edges: d.edges.map(e => e.id === id ? { ...e, kind } : e) }))
+  }
+  async function restoreCanvasVersion(id: string, expected: string) {
+    if (tracked.size) throw Error('请先结束当前画布运行')
+    await flushSave()
+    await api.restoreVersion(project.id, id, expected)
+    setDoc({ ...docRef.current, nodes: docRef.current.nodes.map(n => n.type === 'note' ? n : { ...n, synced: null }) })
+    history.current = { past: [], future: [] }
+    setExecutionRefresh(v => ({ version: v.version + 1, changedAt: Date.now() }))
+    await flushSave()
+    setNotice({ text: '工程版本已恢复并备份恢复前源码。画布设计已保留，请从游戏增量读取核对。' })
+  }
 
   // --- 试玩工程台：与画布共用文档、撤销栈与运行监听 ---------------------------------------------------
   const openProjectPage = () => onOpenProject(project.id, project.engine === 'web' ? 'team' : 'workspace')
@@ -956,6 +1137,7 @@ function CanvasEditor({ project, initial, revision, onReload, onOpenProject }: E
       ? { label: '折叠', icon: ChevronsDownUp, run: () => collapseSelection(true) }
       : { label: '展开', icon: ChevronsUpDown, run: () => collapseSelection(false) },
     { label: '让 AI 修改', icon: Sparkles, disabled: !selectedNodes.some(n => n.type !== 'note'), run: () => setPanel('ai') },
+    { label: '节点检查器', icon: Workflow, run: () => setPanel('inspect') },
     { label: '聚焦所选', icon: Scan, keys: 'F', run: () => fit(selRef.current) },
     'sep',
     { label: selectedNodes.length > 1 ? `删除 ${selectedNodes.length} 个节点` : '删除', icon: Trash2, keys: 'Delete', danger: true, run: () => removeNodes(selRef.current) },
@@ -986,26 +1168,40 @@ function CanvasEditor({ project, initial, revision, onReload, onOpenProject }: E
           <button disabled={!!busy} onClick={requestExtract}>
             {busy === 'extract' ? <LoaderCircle size={16} className="spin" /> : <Download size={16} />}<strong>从游戏读取</strong></button>
         </div>
+        <div className="cv-palette-group"><span>管理</span><button title="搜索、分组、模板与导入导出" onClick={() => setPanel('library')}><Scan size={16} /><strong>搜索与复用</strong></button>
+          <button title="节点执行配置与试玩证据" onClick={() => setPanel('inspect')}><Workflow size={16} /><strong>节点检查器</strong></button>
+        </div>
       </aside>
 
       <div ref={stage} className={`cv-stage tool-${spaceDown ? 'pan' : tool}`} onPointerDown={onPointerDown} onDoubleClick={onDoubleClick}
         onDragOver={e => { if (e.dataTransfer.types.includes(MIME)) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy' } }} onDrop={onDrop}
         onContextMenu={onContextMenu}>
         <div className="cv-grid" style={{ backgroundSize: `${minor}px ${minor}px, ${major}px ${major}px`, backgroundPosition: `${viewport.x}px ${viewport.y}px, ${viewport.x}px ${viewport.y}px` }} />
+        <div className="cv-edge-mode cv-ui"><label>新连线 <select aria-label="新连线类型" value={edgeKind} onChange={e => setEdgeKind(e.target.value as typeof edgeKind)}><option value="influence">玩法影响</option><option value="dependency">任务依赖</option></select></label>
+          {(query || filter !== 'all') && <button onClick={() => { setQuery(''); setFilter('all') }}>清除筛选 · {matchingNodes.length} 个节点</button>}</div>
         <div className="cv-world" style={{ transform: `translate(${viewport.x}px, ${viewport.y}px) scale(${viewport.zoom})` }}>
           <svg className="cv-edges" width="1" height="1">
             {doc.edges.map((edge: CanvasEdge) => {
-              const a = byId.get(edge.from), b = byId.get(edge.to)
-              if (!a || !b) return null
+              const a = representatives.get(edge.from), b = representatives.get(edge.to)
+              if (!a || !b || a.id === b.id) return null
+              if (!matchingIds.has(a.id) || !matchingIds.has(b.id)) return null
+              if (!visibleIds.has(a.id) && !visibleIds.has(b.id)) {
+                const view = { x: -viewport.x / viewport.zoom, y: -viewport.y / viewport.zoom, w: stageSize.w / viewport.zoom, h: stageSize.h / viewport.zoom }
+                if (!intersects({ x: Math.min(a.x,b.x)-300, y: Math.min(a.y,b.y)-60, w: Math.abs(a.x-b.x)+600, h: Math.abs(a.y-b.y)+120 }, view)) return null
+              }
               const s = outputAnchor(a), t = inputAnchor(b)
               const path = edgePath(s.x, s.y, t.x, t.y)
-              return <g key={edge.id} className={`cv-edge ${selectedEdge === edge.id ? 'selected' : ''} ${selection.has(a.id) || selection.has(b.id) ? 'active' : ''}`} data-edge={edge.id}>
+              return <g key={edge.id} className={`cv-edge cv-edge-${edge.kind ?? 'legacy'} ${selectedEdge === edge.id ? 'selected' : ''} ${selection.has(a.id) || selection.has(b.id) ? 'active' : ''}`} data-edge={edge.id}>
+                <title>{edge.kind === 'influence' ? '玩法影响：不控制任务顺序' : edge.kind === 'dependency' ? '任务依赖：前项完成后执行' : '旧版：分组与任务依赖'}</title>
                 <path className="cv-edge-hit" d={path} /><path className="cv-edge-line" d={path} /><path className="cv-edge-flow" d={path} />
               </g>
             })}
             {pendingLink && (() => { const a = byId.get(pendingLink.from); if (!a) return null; const s = outputAnchor(a); return <path className="cv-edge-pending" d={edgePath(s.x, s.y, pendingLink.x, pendingLink.y)} /> })()}
           </svg>
-          {doc.nodes.map(node => (
+          {visibleNodes.map(node => node.layout_group && node.group_collapsed ? <div className="cv-group-card" data-node={node.id} data-group={node.layout_group} key={node.id} style={{ left:node.x,top:node.y,width:NODE_SPECS[node.type].width }}>
+            <div data-node-drag={node.id}><strong>{node.layout_group}</strong><span>{collapsedGroups.get(node.layout_group)?.length} 个节点</span></div>
+            <button onPointerDown={e => e.stopPropagation()} onClick={() => mutate(d => ({ ...d, nodes:d.nodes.map(n => n.layout_group === node.layout_group ? { ...n, group_collapsed:false } : n) }))}>展开分组</button>
+          </div> : (
             <NodeCard key={node.id} node={node} selected={selection.has(node.id)} dirty={dirtyOf[node.id] ?? 0} proposed={proposed.has(node.id)}
               runState={nodeRun[node.id]} retry={() => void retryNodes([node.id])}
               inputLinked={targets.has(node.id)} outputLinked={sources.has(node.id)} connecting={!!pendingLink && pendingLink.from !== node.id}
@@ -1101,9 +1297,12 @@ function CanvasEditor({ project, initial, revision, onReload, onOpenProject }: E
         {minimap && doc.nodes.length > 0 && stageSize.w >= 520 && stageSize.h >= 360 && (
           <Minimap nodes={doc.nodes} rectOf={rectOf} selection={selection} viewport={viewport} stage={stageSize} onViewport={setViewport} />
         )}
-        {save === 'conflict' && (
-          <div className="cv-conflict cv-ui" role="alert"><AlertCircle size={14} />画布已在其他窗口修改，当前修改不会再保存。
-            <button onClick={onReload}><RefreshCw size={13} />重新加载</button></div>
+        {(save === 'conflict' || save === 'error' || draftError) && (
+          <div className="cv-conflict cv-ui" role="alert"><AlertCircle size={14} />
+            <span>{draftError || (save === 'conflict' ? '其他窗口已修改画布，本地修改已保留。' : `保存失败，本地修改已保留。${saveError}`)}</span>
+            {save === 'conflict' ? <button onClick={() => void compareRemote()}>比较并合并</button>
+              : <button onClick={() => void flushSave().catch(() => {})}><RefreshCw size={13} />重试保存</button>}
+            <button onClick={exportDraft}>导出草稿</button></div>
         )}
       </div>
 
@@ -1115,6 +1314,8 @@ function CanvasEditor({ project, initial, revision, onReload, onOpenProject }: E
           <button role="tab" aria-selected={panel === 'sync'} className={panel === 'sync' ? 'active' : ''} onClick={() => setPanel('sync')}><Send size={14} />待同步{pendingTotal ? <b>{pendingTotal}</b> : null}</button>
           <button role="tab" aria-selected={panel === 'preview'} className={panel === 'preview' ? 'active' : ''} onClick={() => setPanel('preview')}>
             <MonitorPlay size={14} />预览台{watch.running ? <i className="cv-tab-live" title="专家正在修改游戏" /> : null}</button>
+          <button role="tab" aria-selected={panel === 'inspect'} className={panel === 'inspect' ? 'active' : ''} onClick={() => setPanel('inspect')}>节点</button>
+          <button role="tab" aria-selected={panel === 'library'} className={panel === 'library' ? 'active' : ''} onClick={() => setPanel('library')}>画布</button>
         </div>
         {notice && (
           <div className={'cv-notice' + (notice.run || notice.extract ? ' run' : '')}>
@@ -1125,7 +1326,16 @@ function CanvasEditor({ project, initial, revision, onReload, onOpenProject }: E
             <button aria-label="关闭提示" onClick={() => setNotice(null)}><X size={13} /></button>
           </div>
         )}
-        {panel === 'preview' ? (
+        {panel === 'inspect' ? <CanvasInspector project={project} doc={fullDoc()} sourceState={`${watch.version}:${watch.pending}:${watch.running}`} sourcePending={watch.pending || !!watch.running} node={selection.size === 1 ? byId.get([...selection][0]) : undefined}
+          edge={doc.edges.find(e => e.id === selectedEdge)} update={editNode} updateEdge={changeEdge} locate={locateNode}
+          dependency={(from,to) => { const error = connectionError(docRef.current.nodes,docRef.current.edges,from,to,'dependency'); if (error) { toast(error); return } mutate(d => ({ ...d,edges:[...d.edges,{id:newId('e'),from,to,kind:'dependency'}] })) }}
+          compile={() => compileSaved(docRef.current.nodes.filter(n => n.type !== 'note').map(n => n.id))} flush={flushSave} restore={restoreCanvasVersion} />
+          : panel === 'library' ? <CanvasLibrary pid={project.id} doc={fullDoc()} selection={selection} query={query} filter={filter} matches={matchingNodes} runs={nodeRun}
+            setQuery={setQuery} setFilter={setFilter} locate={locateNode}
+            group={name => mutate(d => ({ ...d,nodes:d.nodes.map(n => selection.has(n.id) ? { ...n,layout_group:name || null,group_collapsed:false } : n) }))}
+            collapse={(name,collapsed) => mutate(d => ({ ...d,nodes:d.nodes.map(n => n.layout_group === name ? { ...n,group_collapsed:collapsed } : n) }))}
+            insert={source => { const before = new Set(docRef.current.nodes.map(n => n.id)); const r = stageRect(); const at = screenToWorld(viewRef.current, r.width/2, r.height/2); const next = appendGraph(fullDoc(),source,at); mutate(() => next); setSelection(new Set(next.nodes.filter(n => !before.has(n.id)).map(n => n.id))); requestAnimationFrame(() => fit()) }} />
+          : panel === 'preview' ? (
           // 工程台打开时卸载侧栏试玩，避免同一个游戏跑两份（声音、性能、错误重复上报）。
           stageOpen ? null : (
             <PreviewPane project={project} watch={watch} pendingTotal={pendingTotal} busy={!!busy} wide={wide}
@@ -1134,8 +1344,11 @@ function CanvasEditor({ project, initial, revision, onReload, onOpenProject }: E
           )
         ) : panel === 'ai' ? (
           <div className="cv-side-body">
+            {!!aiFailures.length && <div className="cv-ai-failures" role="status"><strong>{aiFailures.length} 项建议生成失败</strong>{aiFailures.map(f => <p key={f.id}>{f.name}：{f.error}</p>)}<button className="btn" disabled={!!busy} onClick={() => void askAI(true)}>只重试失败项</button></div>}
             {proposal ? (
-              <ProposalView proposal={proposal} onAccept={acceptProposal} onDiscard={() => setProposal(null)} />
+              <ProposalView proposal={proposal} conflicts={proposalConflicts} choices={proposalChoices} onChoice={(path, value) => setProposalChoices(c => ({ ...c, [path]: value }))}
+                selected={proposalSelection} busy={!!busy} onToggle={key => setProposalSelection(old => { const next = new Set(old); if (next.has(key)) next.delete(key); else next.add(key); return next })}
+                onAccept={acceptProposal} onDiscard={() => setProposal(null)} />
             ) : aiNodes.length ? (
               <>
                 <p className="cv-side-lead">让 AI 修改选中的 <b>{aiNodes.length}</b> 个节点</p>
@@ -1153,9 +1366,9 @@ function CanvasEditor({ project, initial, revision, onReload, onOpenProject }: E
                 <div className="cv-quick">{QUICK.map(q => <button key={q} className={instruction === q ? 'active' : ''} onClick={() => setInstruction(q)}>{q}</button>)}</div>
                 <textarea className="cv-instruction" rows={4} maxLength={1000} value={instruction} placeholder="描述你想要的效果，例如：敌人前期慢一点，30 秒后逐渐加速"
                   onChange={e => setInstruction(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) askAI() }} />
-                <button className="btn primary block" disabled={!!busy || !instruction.trim()} onClick={askAI}>
+                <button className="btn primary block" disabled={!!busy || !instruction.trim()} onClick={() => void askAI()}>
                   {busy === 'assist' ? <LoaderCircle size={15} className="spin" /> : <Wand2 size={15} />}生成修改建议</button>
-                <p className="cv-hint">建议先在画布上预览，采纳后再同步到游戏。</p>
+                <p className="cv-hint">每个节点单独生成建议，最多选择 30 个节点、同时处理 3 项，用量随节点数增加。可逐项采纳，再同步到游戏。</p>
                 <div className="cv-or"><span>或</span></div>
                 <button className="btn block" disabled={!!busy || !instruction.trim()} onClick={() => runDirect('expert')}>
                   {busy === 'run' ? <LoaderCircle size={15} className="spin" /> : <Send size={15} />}直接让专家按要求改游戏</button>
@@ -1188,13 +1401,32 @@ function CanvasEditor({ project, initial, revision, onReload, onOpenProject }: E
       </aside>
 
       {stageOpen && <PreviewFullView context={stageContext} close={() => setStageOpen(false)} />}
-      {confirmExtract && (
-        <Modal title="从游戏重新读取" onClose={() => setConfirmExtract(false)}
-          footer={<><button className="btn" onClick={() => setConfirmExtract(false)}>取消</button><button className="btn primary" onClick={extract}>重新读取</button></>}>
-          <p className="cv-modal-text">将根据当前游戏源码重新生成节点，替换画布上除便签外的所有节点{pendingTotal ? `，其中 ${pendingTotal} 处尚未同步的修改会丢失` : ''}。可以用撤销恢复。</p>
-        </Modal>
-      )}
-      {syncing && <SyncDialog project={project} pending={pending} busy={busy === 'sync'} onClose={() => setSyncing(false)} onSync={sync} />}
+      {extraction && extracted && <Modal title="从游戏增量读取 · 修改预览" onClose={() => setExtraction(null)} footer={<><button className="btn" onClick={() => setExtraction(null)}>取消</button><button className="btn primary" disabled={extracted.doc.nodes.length > 400 || extracted.doc.edges.length > 1200 || extracted.conflicts.some(c => !extractChoices[c.path])} onClick={() => {
+        mutate(() => extracted.doc); setExtraction(null); setSelection(new Set([...extracted.updated,...extracted.added])); toast('已增量更新，手工节点、布局和执行配置已保留'); requestAnimationFrame(() => fit())
+      }}>应用增量更新</button></>}>
+        <p>新增 {extracted.added.length} 个节点，更新 {extracted.updated.length} 个节点，保留 {extracted.retained} 个其他节点。布局和执行配置保持原样；源码中未再次识别的节点不会自动删除。</p>
+        {extraction.warning && <p>{extraction.warning}</p>}
+        <ConflictFields conflicts={extracted.conflicts} choices={extractChoices} nodes={doc.nodes} incomingLabel="游戏源码当前值" onChoice={(path,value) => setExtractChoices(old => ({...old,[path]:value}))} />
+        <ul>{[...extracted.updated,...extracted.added].map(id => <li key={id}>{extracted.doc.nodes.find(n => n.id === id)?.name} · {extracted.added.includes(id) ? '新增' : '更新'}</li>)}</ul>
+      </Modal>}
+      {!!drafts.length && !comparison && <Modal title="发现本地草稿" onClose={() => setDrafts([])} footer={<button className="btn" onClick={() => setDrafts([])}>暂不恢复（保留草稿）</button>}>
+        <p>以下修改尚未确认保存。恢复前会与服务器版本比较，保留其他窗口的新内容。</p>
+        <ul className="cv-pending">{drafts.map(d => <li key={d.writer}>
+          <strong>{new Date(d.updatedAt).toLocaleString()} · {d.doc.nodes.length} 个节点</strong>
+          <button className="btn" onClick={() => { setMergeChoices({}); setComparison({ base: d.base, remote: fullDoc(), revision: saver.revision, draft: d }) }}>比较并恢复</button>
+        </li>)}</ul>
+      </Modal>}
+      {comparison && merged && <Modal title={comparison.draft ? '恢复草稿 · 比较修改' : '其他窗口修改 · 比较并合并'} onClose={() => { if (!merging) setComparison(null) }} footer={<>
+        <button className="btn" onClick={exportDraft}>导出当前草稿</button>
+        <button className="btn primary" disabled={merging || merged.conflicts.some(c => !mergeChoices[c.path])} onClick={() => void acceptMerge()}>{merging ? '合并保存中…' : '合并并保存'}</button>
+      </>}>
+        <p>互不冲突的字段会自动合并。同一字段的冲突需要逐项选择。</p>
+        <ConflictFields conflicts={merged.conflicts} choices={mergeChoices} nodes={[...(comparison.draft?.doc.nodes ?? doc.nodes), ...comparison.base.nodes]} incomingLabel="服务器版本" onChoice={(path, value) => setMergeChoices(c => ({ ...c, [path]: value }))} />
+        <details><summary>查看完整差异（本地 / 服务器）</summary>
+          <div className="cv-compare"><pre>{JSON.stringify(comparison.draft?.doc ?? fullDoc(), null, 2)}</pre><pre>{JSON.stringify(comparison.remote, null, 2)}</pre></div>
+        </details>
+      </Modal>}
+      {syncing && <SyncDialog project={project} pending={pending} busy={busy === 'sync'} onCompile={compileSaved} onClose={() => setSyncing(false)} onSync={sync} />}
     </div>
   )
 }
@@ -1228,11 +1460,37 @@ function PendingList({ pending }: { pending: Pending[] }) {
   )
 }
 
-function ProposalView({ proposal, onAccept, onDiscard }: { proposal: CanvasProposal & { base: Record<string, CanvasNode> }; onAccept: () => void; onDiscard: () => void }) {
+function ConflictFields({ conflicts, choices, onChoice, incomingLabel, nodes }: { conflicts: MergeConflict[]; choices: MergeChoices; onChoice: (path: string, value: 'local' | 'incoming') => void; incomingLabel: string; nodes: CanvasNode[] }) {
+  const show = (value: unknown) => value === undefined ? '（已删除）' : typeof value === 'string' ? value : JSON.stringify(value)
+  const label = (path: string) => {
+    const parts = path.split('.').filter(p => !['nodes', 'data', 'items'].includes(p))
+    const node = nodes.find(n => n.id === parts[0])
+    const names: Record<string, string> = { name: '名称', when: '触发条件', then: '结果', enabled: '启用状态', summary: '核心玩法', goal: '胜负条件', description: '说明', value: '数值', min: '最小值', max: '最大值', label: '显示名称', binding: '源码关联', x: '横向位置', y: '纵向位置', viewport: '视图', removed: '待删除节点', exec: '执行配置', synced: '已生效内容' }
+    if (node) {
+      names[node.id] = node.name
+      if (hasItems(node)) for (const item of node.data.items) names[item.id] = item.label
+    }
+    return parts.map(p => names[p] ?? p).join(' / ')
+  }
+  return <div className="cv-merge-fields">{conflicts.length ? <p role="alert">有 {conflicts.length} 处冲突，请选择要保留的内容。</p> : <p>没有字段冲突，可直接合并。</p>}
+    {conflicts.map(c => <fieldset key={c.path}><legend>{label(c.path)}</legend>
+      <small>修改前：{show(c.base)}</small>
+      <label><input type="radio" name={c.path} checked={choices[c.path] === 'local'} onChange={() => onChoice(c.path, 'local')} /><span>保留本地：<code>{show(c.local)}</code></span></label>
+      <label><input type="radio" name={c.path} checked={choices[c.path] === 'incoming'} onChange={() => onChoice(c.path, 'incoming')} /><span>{incomingLabel}：<code>{show(c.incoming)}</code></span></label>
+    </fieldset>)}
+  </div>
+}
+
+function ProposalView({ proposal, conflicts, choices, onChoice, onAccept, onDiscard, selected, onToggle, busy }: {
+  proposal: CanvasProposal & { base: Record<string, CanvasNode> }; conflicts: MergeConflict[]; choices: MergeChoices
+  onChoice: (path: string, value: 'local' | 'incoming') => void; onAccept: () => void; onDiscard: () => void
+  selected: Set<string>; onToggle: (key: string) => void; busy: boolean
+}) {
   return (
     <div className="cv-proposal">
       <p className="cv-side-lead"><Sparkles size={14} />AI 建议</p>
       {proposal.summary && <p className="cv-proposal-summary">{proposal.summary}</p>}
+      <p className="cv-hint">涉及 {proposal.changes.length} 个已有节点、{proposal.new_nodes.length} 个新节点。勾选后只采纳所选建议，其余保留。</p>
       {proposal.usage && <p className="cv-hint">
         模型 {proposal.usage.model || '默认'} · {((proposal.usage.prompt_tokens ?? 0) + (proposal.usage.completion_tokens ?? 0))} tokens · {(proposal.usage.elapsed_ms / 1000).toFixed(1)} 秒
       </p>}
@@ -1241,24 +1499,26 @@ function ProposalView({ proposal, onAccept, onDiscard }: { proposal: CanvasPropo
           const base = proposal.base[c.id]
           if (!base) return null
           const diffs = diffData(base.data, c.data)
-          return <li key={c.id}><strong>{c.name !== base.name ? `${base.name} → ${c.name}` : base.name}</strong>
+          return <li key={c.id}><label className="cv-check"><input type="checkbox" aria-label={`采纳${base.name}`} disabled={busy} checked={selected.has(c.id)} onChange={() => onToggle(c.id)} /><strong>{c.name !== base.name ? `${base.name} → ${c.name}` : base.name}</strong></label>
             {diffs.length ? <ul className="cv-diff">{diffs.map((d, i) => <DiffLine key={i} d={d} />)}</ul> : <p className="cv-hint">只调整了显示信息</p>}</li>
         })}
-        {proposal.new_nodes.map((n, i) => <li key={'n' + i}><strong>新增{NODE_SPECS[n.type].label}「{n.name}」</strong>
+        {proposal.new_nodes.map((n, i) => <li key={'n' + i}><label className="cv-check"><input type="checkbox" aria-label={`采纳新节点${n.name}`} disabled={busy} checked={selected.has(`new:${i}`)} onChange={() => onToggle(`new:${i}`)} /><strong>新增{NODE_SPECS[n.type].label}「{n.name}」</strong></label>
           <p className="cv-hint">{nodeSummary({ ...createNode(n.type, 0, 0, n.name, n.data) }).replace(/^\[[^\]]+\] [^：]+：/, '')}</p></li>)}
       </ul>
+      {!!conflicts.length && <ConflictFields conflicts={conflicts} choices={choices} onChoice={onChoice} nodes={Object.values(proposal.base)} incomingLabel="采用 AI 建议" />}
       <div className="cv-proposal-actions">
-        <button className="btn" onClick={onDiscard}>放弃</button>
-        <button className="btn primary" onClick={onAccept}><Check size={15} />采纳到画布</button>
+        <button className="btn" disabled={busy} onClick={onDiscard}>放弃剩余建议</button>
+        <button className="btn primary" disabled={busy || !selected.size || conflicts.some(c => !choices[c.path])} onClick={onAccept}><Check size={15} />采纳到画布（{selected.size}）</button>
       </div>
     </div>
   )
 }
 
-function SyncDialog({ project, pending, busy, onClose, onSync }: {
+function SyncDialog({ project, pending, busy, onCompile, onClose, onSync }: {
   project: Project
   pending: Pending[]
   busy: boolean
+  onCompile: (ids: string[]) => Promise<CanvasCompile>
   onClose: () => void
   onSync: (options: SyncOptions) => void
 }) {
@@ -1288,12 +1548,12 @@ function SyncDialog({ project, pending, busy, onClose, onSync }: {
     Promise.all([api.teams(), api.skills()])
       .then(([teamList, skillList]) => { if (live) { setTeams(teamList); setSkills(skillList) } })
       .catch(() => undefined)
-    const ids = pending.flatMap(item => item.kind === 'removed' ? [] : [item.node.id]).slice(0, 200)
-    api.compileCanvas(project.id, ids)
+    const ids = pending.flatMap(item => item.kind === 'removed' ? [] : [item.node.id]).slice(0, 400)
+    onCompile(ids)
       .then(result => { if (live) { setCompile(result); setCompileError('') } })
       .catch(error => { if (live) setCompileError(errMsg(error)) })
     return () => { live = false }
-  }, [project.id])
+  }, [project.id, pending, onCompile])
 
   return (
     <Modal title="同步到游戏" onClose={onClose} footer={<>
@@ -1368,6 +1628,7 @@ function SyncDialog({ project, pending, busy, onClose, onSync }: {
             {compile && <details><summary>查看任务与依赖</summary>
               <ul>{compile.tasks.map(task => <li key={task.id}>
                 <b>{task.title}</b><small>{task.role}{task.depends_on.length ? ` · 依赖 ${task.depends_on.length} 项` : ' · 无前置任务'}</small>
+                <small>合并节点：{task.canvas_node_ids.map(id => pending.find(p => p.kind !== 'removed' && p.node.id === id)).map(p => p && p.kind !== 'removed' ? p.node.name : '其他节点').join('、')}</small>
               </li>)}</ul>
             </details>}
             <p className="cv-hint">{mode === 'team' ? '本次同步会按这份任务图执行。' : '工程师快速模式会合并成一次修改；专家团模式按这份任务图执行。'}</p>

@@ -330,6 +330,7 @@ export type TaskChange = { path: string; deleted: boolean; size: number; edits: 
 
 export type Task = {
   id: string
+  canvas_node_ids?: string[]
   role: string
   title: string
   instructions: string
@@ -443,6 +444,7 @@ export type Run = {
   events?: RuoEvent[]
   context?: RunContext
   final_qa_id?: string
+  final_playtest_id?: string
   notes?: TeamNote[]
   skill_loads?: SkillLoad[]
   knowledge_reads?: KnowledgeRead[]
@@ -576,12 +578,18 @@ export type CanvasItem = {
   binding?: CanvasBinding | null
   hint?: string
 }
+export type CanvasRuleStructure = {
+  event: { kind: 'custom' | 'start' | 'collision' | 'timer' | 'input'; subject: string; detail: string }
+  match: 'all' | 'any'
+  conditions: { id: string; field: string; operator: '==' | '!=' | '>' | '>=' | '<' | '<='; value: string }[]
+  actions: { id: string; kind: 'custom' | 'set' | 'add' | 'spawn' | 'destroy' | 'notify'; target: string; value: string }[]
+}
 export type CanvasNodeData = {
   game: { summary: string; goal: string }
   params: { items: CanvasItem[] }
   entity: { description: string; items: CanvasItem[] }
   level: { description: string; items: CanvasItem[] }
-  rule: { when: string; then: string; enabled: boolean }
+  rule: { when: string; then: string; enabled: boolean; structure?: CanvasRuleStructure | null }
   note: { text: string }
 }
 type CanvasNodeOf<T extends CanvasNodeType> = {
@@ -596,11 +604,15 @@ type CanvasNodeOf<T extends CanvasNodeType> = {
   synced?: CanvasNodeData[T] | null
   /** 编译成工作流时使用的执行设置；为空沿用项目默认。 */
   exec?: CanvasNodeExec | null
+  source_key?: string | null
+  layout_group?: string | null
+  group_collapsed?: boolean
+  evidence?: { run_id: string; task_ids: string[] } | null
 }
 export type CanvasNode = { [T in CanvasNodeType]: CanvasNodeOf<T> }[CanvasNodeType]
-export type CanvasEdge = { id: string; from: string; to: string }
+export type CanvasEdge = { id: string; from: string; to: string; kind?: 'legacy' | 'influence' | 'dependency' }
 export type CanvasViewport = { x: number; y: number; zoom: number }
-export type CanvasRemoved = { type: CanvasNodeType; name: string; summary: string }
+export type CanvasRemoved = { id?: string | null; type: CanvasNodeType; name: string; summary: string }
 export type CanvasDoc = {
   version: 1
   nodes: CanvasNode[]
@@ -624,3 +636,5 @@ export type CanvasRunMeta = { doc_revision: string | null; node_ids: string[]; g
   groups: { task_id: string; node_ids: string[]; group: string | null }[]; warnings: string[]
   tasks: { id: string; node_ids: string[] }[] }
 export type CanvasRunResult = { run_id: string; canvas: CanvasRunMeta; warnings: string[] }
+export type CanvasBindingCheck = { node_id: string; item_id: string; ok: boolean; error: string; value?: number | boolean
+  candidates: { binding: CanvasBinding; value: number | boolean; key: string }[] }

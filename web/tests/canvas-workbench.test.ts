@@ -1,0 +1,119 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { appendGraph, findCanvasNodes, mergeExtraction, ruleStructure, ruleText, verificationState, viewportNodes } from '../src/canvas-workbench.ts'
+import { connectionError, createNode, emptyDoc, hasItems, insertOnEdge, pendingChanges, syncPrompt } from '../src/canvas.ts'
+import type { CanvasDoc, CanvasExtract, CanvasItem, Run } from '../src/types.ts'
+
+const speed: CanvasItem = { id:'speed', key:'SPEED', label:'速度',kind:'number',value:10,binding:{file:'main.js',anchor:'const SPEED = 10'} }
+function fixture() {
+  const p = createNode('params',123,456,'参数',{items:[speed]})
+  p.synced = structuredClone(p.data); p.exec = {group:'tuning',model:'chosen'}; p.layout_group='测试组'
+  return { ...emptyDoc(), nodes:[p,createNode('note',20,30,'手工便签',{text:'保留设计'})] }
+}
+const extraction = (value:number):CanvasExtract => ({nodes:[{type:'params',name:'参数',data:{items:[{...speed,id:'new-extraction-id',value,binding:{file:'main.js',anchor:`const SPEED = ${value}`}}]}}],edges:[],warnings:[]})
+
+test('incremental refresh updates source values while preserving layout, item IDs, config and manual nodes', () => {
+  const doc=fixture(), original=structuredClone(doc)
+  const result=mergeExtraction(doc,extraction(20))
+  assert.equal(result.doc.nodes.length,2); assert.equal(result.conflicts.length,0)
+  const p=result.doc.nodes[0]; assert.ok(hasItems(p)); assert.equal(p.data.items[0].id,'speed'); assert.equal(p.data.items[0].value,20)
+  assert.equal(p.x,123); assert.equal(p.y,456); assert.deepEqual(p.exec,doc.nodes[0].exec); assert.equal(p.layout_group,'测试组')
+  assert.equal(pendingChanges(result.doc).length,0); assert.deepEqual(doc,original)
+  assert.equal(mergeExtraction(result.doc,extraction(30)).doc.nodes.length,2)
+})
+
+test('refresh conflicts are resolved per field and do not resurrect removed items', () => {
+  const doc=fixture(), n=doc.nodes[0]; assert.ok(hasItems(n)); n.data.items[0].value=15
+  const preview=mergeExtraction(doc,extraction(20)); assert.equal(preview.conflicts.length,1)
+  const path=preview.conflicts[0].path
+  const local=mergeExtraction(doc,extraction(20),{[path]:'local'}); assert.ok(hasItems(local.doc.nodes[0])); assert.equal(local.doc.nodes[0].data.items[0].value,15)
+  assert.equal(pendingChanges(local.doc).length,1)
+  const incoming=mergeExtraction(doc,extraction(20),{[path]:'incoming'}); assert.equal(pendingChanges(incoming.doc).length,0)
+  n.data.items=[]
+  const deletion=mergeExtraction(doc,extraction(10)); assert.ok(hasItems(deletion.doc.nodes[0])); assert.equal(deletion.doc.nodes[0].data.items.length,0)
+})
+
+test('refresh preserves omitted source items and nodes and ignores a deliberate source-node deletion', () => {
+  const doc=fixture(); doc.removed=[{id:'deleted',name:'旧规则',type:'rule',summary:''}]
+  const r=mergeExtraction(doc,{nodes:[{type:'rule',name:'旧规则',data:{when:'x',then:'y',enabled:true}}],edges:[],warnings:[]})
+  assert.equal(r.added.length,0); assert.deepEqual(r.doc.nodes,doc.nodes)
+  const x=extraction(20); if('items' in x.nodes[0].data)x.nodes[0].data.items=[]
+  assert.deepEqual(mergeExtraction(doc,x).doc.nodes[0].data,doc.nodes[0].data)
+})
+
+test('legacy read nodes migrate without duplication; text extraction cannot silently discard a structured rule', () => {
+  const r=createNode('rule',1,2,'碰撞',{when:'碰撞',then:'扣分',enabled:true}); r.synced=structuredClone(r.data)
+  const doc={...emptyDoc(),nodes:[r]}
+  const x:CanvasExtract={nodes:[{type:'rule',name:'碰撞',data:{when:'碰撞',then:'扣分',enabled:true}}],edges:[],warnings:[]}
+  assert.equal(mergeExtraction(doc,x).doc.nodes.length,1)
+  r.data.structure=ruleStructure('碰撞','扣分'); r.synced=structuredClone(r.data)
+  assert.deepEqual(mergeExtraction(doc,x).doc.nodes[0].data,r.data)
+  if('then' in x.nodes[0].data)x.nodes[0].data.then='源码已变'
+  const p=mergeExtraction(doc,x); assert.equal(p.conflicts.length,1)
+  const kept=mergeExtraction(doc,x,{[p.conflicts[0].path]:'local'}); assert.deepEqual(kept.doc.nodes[0].data,r.data); assert.equal(pendingChanges(kept.doc).length,1)
+  assert.deepEqual(mergeExtraction(doc,x,{[p.conflicts[0].path]:'incoming'}).doc.nodes[0].data,x.nodes[0].data)
+})
+
+test('influence cycles do not create execution cycles, dependencies can target parameter nodes and split preserves type', () => {
+  const a=createNode('params',0,0), b=createNode('rule',400,0)
+  const influence={id:'i',from:a.id,to:b.id,kind:'influence' as const}
+  assert.equal(connectionError([a,b],[influence],b.id,a.id,'dependency'),null)
+  assert.equal(connectionError([a,b],[{...influence,kind:'dependency'}],b.id,a.id,'dependency')?.includes('循环'),true)
+  assert.equal(connectionError([a,b],[influence],a.id,b.id,'dependency'),null)
+  const split=insertOnEdge({nodes:[a,b],edges:[{...influence,kind:'dependency'}]},'i')!
+  assert.deepEqual(split.edges.map(e=>e.kind),['dependency','dependency'])
+})
+
+test('template reuse remaps graph identity and removes project-specific state, with atomic size limits', () => {
+  const source=fixture(); source.nodes[0].evidence={run_id:'run_old',task_ids:['old']}; source.nodes[0].source_key='old'
+  source.edges=[{id:'edge',from:source.nodes[0].id,to:source.nodes[1].id,kind:'influence'}]
+  const next=appendGraph(emptyDoc(),source,{x:100,y:200})
+  assert.equal(next.edges[0].from,next.nodes[0].id); assert.notEqual(next.nodes[0].id,source.nodes[0].id)
+  assert.equal(next.nodes[0].synced,null); assert.equal(next.nodes[0].evidence,null); assert.equal(next.nodes[0].source_key,null)
+  assert.deepEqual(next.nodes[0].exec,source.nodes[0].exec); assert.ok(hasItems(next.nodes[0])); assert.equal(next.nodes[0].data.items[0].binding,null)
+  assert.throws(()=>appendGraph({...emptyDoc(),nodes:Array(399).fill(source.nodes[0])},source,{x:0,y:0}),/400/)
+  assert.equal(source.nodes[0].source_key,'old')
+})
+
+test('search and status filtering keep matching names, content and groups independent from the document', () => {
+  const doc=fixture(); const id=doc.nodes[0].id
+  assert.equal(findCanvasNodes(doc.nodes,'速度','applied',{}).length,1)
+  assert.equal(findCanvasNodes(doc.nodes,'测试组','running',{[id]:'running'}).length,1)
+  assert.equal(findCanvasNodes(doc.nodes,'','failed',{[id]:'failed'}).length,1)
+  assert.equal(findCanvasNodes(doc.nodes,'missing','all',{}).length,0)
+})
+
+test('400-node culling includes overscan and the editing focus even outside the viewport', () => {
+  const nodes=Array.from({length:400},(_,i)=>createNode('rule',i*400,0,String(i)))
+  const seen=viewportNodes(nodes,{x:0,y:0,zoom:1},{w:1000,h:600},{},new Set([nodes[399].id]))
+  assert.ok(seen.length<10); assert.ok(seen.some(n=>n.id===nodes[399].id)); assert.ok(seen.some(n=>n.id===nodes[0].id))
+  assert.equal(viewportNodes(nodes,{x:0,y:0,zoom:1},{w:0,h:0},{}).length,400)
+})
+
+test('structured rules generate readable summaries and retain the full expression in execution requests', () => {
+  const structure=ruleStructure('开始','初始化'); structure.conditions=[{id:'c',field:'score',operator:'>=',value:'10'}]
+  structure.actions.push({id:'bonus',kind:'add',target:'score',value:'20'})
+  const text=ruleText(structure); assert.match(text.when,/score >= 10/); assert.match(text.then,/增减数值/)
+  const node=createNode('rule',0,0,'奖励',{...text,structure,enabled:true})
+  assert.match(syncPrompt('游戏',pendingChanges({...emptyDoc(),nodes:[node]}),new Set()),/"target":"score","value":"20"/)
+  assert.throws(()=>syncPrompt('游戏',Array(50).fill({kind:'added',node}),new Set()),/单次上限/)
+})
+
+test('verification requires current successful playtest evidence and final QA; completion alone is insufficient', () => {
+  const run={status:'completed',final_qa_id:'qa',tasks:[{id:'qa',qa:{passed:true},experience:{passed:true,revision:'r',evidence:[{ok:true,revision:'r',errors:[]}],unverified:[]}}]} as unknown as Run
+  assert.equal(verificationState(run,'r',false),'passed')
+  assert.equal(verificationState(run,'different',false),'stale'); assert.equal(verificationState(run,'r',true),'stale')
+  run.tasks[0].qa!.passed=false; assert.equal(verificationState(run,'r',false),'failed')
+  delete run.tasks[0].experience; assert.equal(verificationState(run,'r',false),'unverified')
+})
+
+test('the final playtest supersedes historical failures, and a playtest alone cannot replace QA', () => {
+  const run={status:'completed',final_qa_id:'qa',final_playtest_id:'final',tasks:[
+    {id:'old',experience:{passed:false,revision:'before',evidence:[],unverified:[]}},
+    {id:'final',experience:{passed:true,revision:'r',evidence:[{ok:true,revision:'r',errors:[]}],unverified:[]}},
+    {id:'qa',qa:{passed:true,issues:[]}},
+  ]} as unknown as Run
+  assert.equal(verificationState(run,'r',false),'passed')
+  delete run.tasks[2].qa
+  assert.equal(verificationState(run,'r',false),'unverified')
+})

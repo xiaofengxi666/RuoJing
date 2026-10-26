@@ -255,7 +255,7 @@ export const api = {
   build: (pid: string, action: BuildAction, target?: string) =>
     request<BuildResult>('POST', `/api/projects/${enc(pid)}/build`, { action, target }),
 
-  createRun: (pid: string, body: { prompt: string; mode: RunMode; role?: string; skill_ids?: string[]; team_id?: string; quality?: GameQuality; review_plan?: boolean; goal_mode?: boolean; knowledge_enabled?: boolean; attachments?: AttachmentRef[]; workflow?: WorkflowMode; workflow_steps?: string[]; production_route?: ProductionRoute }) =>
+  createRun: (pid: string, body: { prompt: string; mode: RunMode; expected_canvas_revision?: string | null; role?: string; skill_ids?: string[]; team_id?: string; quality?: GameQuality; review_plan?: boolean; goal_mode?: boolean; knowledge_enabled?: boolean; attachments?: AttachmentRef[]; workflow?: WorkflowMode; workflow_steps?: string[]; production_route?: ProductionRoute }) =>
     request<Run>('POST', `/api/projects/${enc(pid)}/runs`, body),
   runs: (pid: string) => request<Run[]>('GET', `/api/projects/${enc(pid)}/runs`),
   run: (rid: string) => request<Run>('GET', `/api/runs/${enc(rid)}`),
@@ -278,16 +278,19 @@ export const api = {
   canvas: (pid: string) => request<{ doc: CanvasDoc | null; revision: string | null }>('GET', `/api/projects/${enc(pid)}/canvas`),
   saveCanvas: (pid: string, doc: CanvasDoc, expected_revision: string | null) =>
     request<{ revision: string }>('PUT', `/api/projects/${enc(pid)}/canvas`, { doc, expected_revision }),
+  validateCanvas: (pid: string, doc: unknown) => request<{ doc: CanvasDoc }>('POST', `/api/projects/${enc(pid)}/canvas/validate`, { doc }),
+  canvasBindings: (pid: string, expected_revision: string | null) => request<{ items: import('./types').CanvasBindingCheck[] }>('POST', `/api/projects/${enc(pid)}/canvas/bindings`, { expected_revision }),
+  validateCanvasBinding: (pid: string, binding: import('./types').CanvasBinding, kind: 'number' | 'boolean') => request<{ binding: import('./types').CanvasBinding; value: number | boolean }>('POST', `/api/projects/${enc(pid)}/canvas/binding`, { binding, kind }),
   extractCanvas: (pid: string, model_policy?: CanvasModelPolicy) =>
     request<CanvasExtract>('POST', `/api/projects/${enc(pid)}/canvas/extract`, model_policy ? { model_policy } : undefined),
-  applyCanvas: (pid: string, changes: { id: string; file: string; anchor: string; kind: 'number' | 'boolean'; value: number | boolean }[], label?: string) =>
-    request<CanvasApplyResult>('POST', `/api/projects/${enc(pid)}/canvas/apply`, { changes, label }),
+  applyCanvas: (pid: string, changes: { id: string; file: string; anchor: string; kind: 'number' | 'boolean'; value: number | boolean }[], label?: string, expected_revision?: string | null) =>
+    request<CanvasApplyResult>('POST', `/api/projects/${enc(pid)}/canvas/apply`, { changes, label, expected_revision }),
   assistCanvas: (pid: string, body: { instruction: string; nodes: CanvasNode[]; context: string; model_policy?: CanvasModelPolicy
     skill_ids?: string[]; knowledge_enabled?: boolean }) =>
     request<CanvasProposal>('POST', `/api/projects/${enc(pid)}/canvas/assist`, body),
-  compileCanvas: (pid: string, node_ids: string[] = []) =>
-    request<CanvasCompile>('POST', `/api/projects/${enc(pid)}/canvas/compile`, { node_ids }),
-  runCanvas: (pid: string, body: { node_ids?: string[]; prompt?: string; team_id?: string; skill_ids?: string[]
+  compileCanvas: (pid: string, node_ids: string[] = [], expected_revision?: string | null) =>
+    request<CanvasCompile>('POST', `/api/projects/${enc(pid)}/canvas/compile`, { node_ids, expected_revision }),
+  runCanvas: (pid: string, body: { node_ids?: string[]; expected_revision?: string | null; prompt?: string; team_id?: string; skill_ids?: string[]
     quality?: 'low' | 'medium' | 'high'; knowledge_enabled?: boolean; review_plan?: boolean }) =>
     request<CanvasRunResult>('POST', `/api/projects/${enc(pid)}/canvas/run`, body),
 

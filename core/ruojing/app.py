@@ -27,7 +27,7 @@ from .commerce_api import router as commerce_router
 from .history_api import router as history_router
 from .examples_api import router as examples_router
 from .community_api import router as community_router
-from .canvas_api import router as canvas_router
+from .canvas_api import require_canvas_revision, router as canvas_router
 from .workspace_api import router as workspace_router
 from .replay_api import router as replay_router
 from .task_changes_api import router as task_changes_router
@@ -544,6 +544,8 @@ async def console(request: Request, pid: str, body: ConsoleIn):
 @app.post("/api/projects/{pid}/runs")
 async def start_run(request: Request, pid: str, body: RunIn):
     _project(request, pid)
+    if "expected_canvas_revision" in body.model_fields_set:
+        require_canvas_revision(request, pid, body.expected_canvas_revision)
     try:
         return request.app.state.team.gateway.submit(pid, body, channel=body.channel, request_id=body.request_id)
     except LibraryConflict as error:
