@@ -13,6 +13,7 @@ from ..model_policy import ModelCapabilityError, prepare_request
 from ..pricing import price_snapshot
 from ..quality import PROFILES
 from .roles import Role
+from .hooks import HookBlocked, dispatch as dispatch_hook, remember_notes, require as require_hook
 from .tools import ToolContext, ToolOutput, ToolRegistry
 from .budget import RunBudgetPause
 from .context import ContextLimitError, ContextWindow, estimate_tokens, model_output_limit, request_size
@@ -132,6 +133,9 @@ class Agent:
             ctx.state["mcp_allowlist"] = allow
             if not allow:
                 self.allowed_tools = [name for name in self.allowed_tools if not name.startswith("mcp_")]
+        if ctx.state.get("peer_review_target"):
+            from .peer_review import REVIEW_TOOLS
+            self.allowed_tools = [name for name in self.allowed_tools if name in {*REVIEW_TOOLS, "read_tool_output"}]
 
     async def run(self, task: str) -> AgentResult:
         self.journal = None
@@ -184,12 +188,31 @@ class Agent:
             raise RecoveryRequired("中断时有工具尚未确认执行结果，请核对后选择重试或跳过。", pending)
         try:
             result = await self._run(task, result)
+            for correction in range(2):
+                if result.status != "completed":
+                    break
+                check = self.ctx.state.get("engine_checks", {}).get("validate", {})
+                outcome = await dispatch_hook(self.ctx, "before_finish", status=result.status,
+                    changed_files=[item["path"] for item in self.ctx.state.get("file_changes", [])],
+                    validation_current=bool(check.get("ok") and check.get("revision") ==
+                                            self.ctx.services.storage.game_revision(self.ctx.project_id)))
+                if not outcome.blocked:
+                    break
+                result.status, result.termination_reason = "incomplete", "hook_blocked"
+                result.text = "；".join(outcome.notes)
+                if correction or self.execution["step"] >= self.max_steps:
+                    break
+                self.messages.append({"role": "user", "content": "完成前检查：" + result.text})
+                self.execution.update(phase="sample", step=self.execution["step"] + 1)
+                result = await self._run(task, result)
         except RunBudgetPause:
             self._checkpoint()
             raise
         except ContextLimitError as error:
             result.text = str(error)
             result.termination_reason = "context_limit"
+        except HookBlocked as error:
+            result.status, result.termination_reason, result.text = "incomplete", "hook_blocked", str(error)
         except LLMError as error:
             result.text = str(error)
             # 空响应在模型层已重试过；与循环内的空回复一致，记为未完成以便按能力不足升级模型。
@@ -291,7 +314,12 @@ class Agent:
 
     async def _run(self, task: str, result: AgentResult) -> AgentResult:
         messages, state = self.messages, self.execution
-        tools = self.registry.specs(self.allowed_tools)
+        tools = self.registry.specs(self.allowed_tools, guides=self.ctx.harness.tool_guides if self.ctx.harness else None)
+        system_messages = [message for message in messages if message.get("role") == "system"]
+        result.diagnostics["prompt_budget"] = dict(
+            system_chars=sum(len(str(message.get("content", ""))) for message in system_messages),
+            system_tokens=estimate_tokens(system_messages), tool_schema_tokens=estimate_tokens([], tools),
+            system_and_tools_tokens=estimate_tokens(system_messages, tools), tool_count=len(tools), estimated=True)
         while True:
             if state["step"] > self.max_steps and not self._continue_budget():
                 break
@@ -613,6 +641,8 @@ class Agent:
 
         def on_tool_call(tc: ToolCall, _index: int):
             nonlocal prewarm_barrier
+            if self.ctx.harness is not None and self.ctx.harness.content.get("hooks"):
+                return  # Configured lifecycle observers see committed calls only.
             if self.ctx.token_budget is not None:
                 # Speculative model-backed tools must not reserve against an
                 # uncommitted response or hold a lane while its parent is waiting.
@@ -671,6 +701,13 @@ class Agent:
 
     async def _chat(self, messages, tools, result, purpose, **kwargs):
         self._check_budget()
+        outcome = await dispatch_hook(self.ctx, "before_model", purpose=purpose, message_count=len(messages),
+                                      tool_count=len(tools or []))
+        require_hook(outcome)
+        notes = [*self.ctx.state.pop("hook_notes", []), *outcome.notes]
+        if notes:
+            messages.append({"role": "user", "content": "运行时检查提醒：\n" + "\n".join(notes[-8:])})
+            self._drop_stale_reasoning(messages)
         tier = self.ctx.state.get("model_tier")
         selected = self.ctx.state.get("model_override") or self.ctx.services.model_name(self.role.id, purpose, tier=tier)
         cfg = self.ctx.services.settings.section("llm")
@@ -743,6 +780,8 @@ class Agent:
                 record["elapsed_ms"] = round((time.monotonic() - started) * 1000)
                 result.model_calls.append(record)
                 self.ctx.emit("agent.model_call", record)
+                remember_notes(self.ctx, await dispatch_hook(self.ctx, "after_model", purpose=purpose,
+                    status=record["status"], model=record["model"], elapsed_ms=record["elapsed_ms"]))
 
     async def _call(self, call, key):
         recorded = self.journal.tool_record(key) if self.journal else None

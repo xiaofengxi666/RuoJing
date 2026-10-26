@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "hooks": [],
+  "peer_review": {
+    "enabled": false,
+    "max_reviews_per_round": 3,
+    "policies": [
+      {"id": "web-interface-review", "author_roles": ["web_engineer"], "reviewer_role": "architect", "engines": ["web"], "focus": "针对本任务改动复核模块接口、状态转换与输入边界。对照用户明确要求和固定验收清单，重点检查新增功能是否破坏原行为、需保留的文件是否被改动；只报告有当前源码证据的具体问题，不扩大重构范围或代替真实试玩。", "paths": [], "max_steps": 8}
+    ]
+  }
+}

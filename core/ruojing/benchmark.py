@@ -3,6 +3,7 @@
 Run via scripts/benchmark_web.py. Oracle code and fixtures live outside agent projects.
 """
 import asyncio
+import copy
 import hashlib
 import json
 import platform
@@ -11,16 +12,20 @@ import time
 from pathlib import Path
 
 from .cassette import CassetteModel
+from .harness_benchmark import comparison, conditions, execution_order, freeze, markdown as harness_markdown, provenance
 from .library import KnowledgeInput, SkillInput
 from .llm import LLMError, OpenAICompatible, cache_creation_tokens, cached_tokens
 from .pricing import price_snapshot
 from .playtesting import PlayScenario, run_scenario
 from .runtime.team import Team
+from .runtime.failures import refresh as refresh_failures
+from .runtime.harness import digest as harness_digest
 from .services import Services
 from .storage import _atomic_write
 
 SUITE_PATH = Path(__file__).resolve().parents[1] / "benchmarks/web-v1.json"
 FIXTURE = SUITE_PATH.parent / "fixtures/grid"
+INPUT_FIXTURE = SUITE_PATH.parent / "fixtures/input-module"
 KNOWLEDGE_MODES = ("off", "on")
 
 
@@ -31,9 +36,9 @@ def save(path, data):
 def suite():
     data = json.loads(SUITE_PATH.read_text("utf-8"))
     digest = hashlib.sha256(SUITE_PATH.read_bytes())
-    for path in sorted(FIXTURE.rglob("*")):
+    for path in sorted((SUITE_PATH.parent / "fixtures").rglob("*")):
         if path.is_file():
-            digest.update(path.relative_to(FIXTURE).as_posix().encode())
+            digest.update(path.relative_to(SUITE_PATH.parent / "fixtures").as_posix().encode())
             digest.update(path.read_bytes())
     digest.update(Path(__file__).read_bytes())
     data["sha256"] = digest.hexdigest()
@@ -47,6 +52,17 @@ def seed_game(root, variant):
         source = path.read_text("utf-8")
         source = source.replace("x = 0; y = 0; moves = 0; render();", "x = 0; y = 0; render();")
         path.write_text(source, encoding="utf-8")
+    elif variant == "broken-mobile-layout":
+        path = root / "style.css"
+        path.write_text(path.read_text("utf-8") + "\n@media(max-width:480px){main{width:440px;max-width:none}"
+                        "button{min-width:28px;min-height:28px;padding:2px;font-size:12px}}\n", encoding="utf-8")
+    elif variant in {"modular-input", "wasd-oracle"}:
+        shutil.copytree(INPUT_FIXTURE, root, dirs_exist_ok=True)
+        if variant == "wasd-oracle":
+            # A positive oracle fixture; never copied into an agent's input project.
+            path = root / "src/input.js"
+            path.write_text(path.read_text("utf-8").replace("const keys = {", "const keys = { w: 'up', a: 'left', s: 'down', d: 'right',"),
+                            encoding="utf-8")
     elif variant == "pause-oracle":
         # Positive fixture for the pause oracle, never used as input to the model's feature task.
         page = root / "index.html"
@@ -101,6 +117,13 @@ render();
 def seed_knowledge(svc, pid, spec, enabled):
     if not enabled:
         return []
+    # Each benchmark owns an isolated Services home. Enable only its seeded
+    # shared knowledge; new workspaces otherwise hide these on-demand fixtures.
+    from .workspaces import WorkspaceUpdate
+    workspace = svc.workspaces.get(pid)
+    if not workspace["policy"]["shared_knowledge"]:
+        svc.workspaces.update(pid, WorkspaceUpdate(expected_version=workspace["version"],
+            **{**workspace["policy"], "shared_knowledge": True}))
     saved = []
     for entry in spec.get("knowledge", []):
         item = svc.library.save("knowledge", KnowledgeInput(
@@ -171,6 +194,21 @@ def scenarios(device, groups):
             move("down", "win-after-absorb", "ending", "phase", "won"),
             button("restart", "restart-shield", "restart", value="playing"),
             inspect("reset-shield", "restart", "shield", 0)]))
+    if "wasd" in groups and device == "desktop":
+        def key(letter, label, path, value):
+            return dict(action="key", key="Key" + letter, label=label, duration_ms=30,
+                        expect=dict(area="controls", path=path, value=value))
+        result.append(PlayScenario(name="wasd", device=device, steps=[
+            key("D", "menu-frozen", "moves", 0), button("start", "start", "start", value="playing"),
+            key("D", "right", "x", 1), key("A", "left", "x", 0),
+            key("W", "boundary", "moves", 2), key("S", "down", "y", 1), key("W", "up", "y", 0),
+            key("D", "advance-one", "x", 1), key("D", "advance-two", "x", 2),
+            key("S", "approach-goal", "y", 1), key("S", "win", "phase", "won"),
+            key("A", "won-frozen", "x", 2), button("restart", "restart-win", "restart", value="playing"),
+            inspect("reset-moves", "restart", "moves", 0), key("D", "next-round", "x", 1),
+            key("S", "lose", "phase", "lost"), key("D", "lost-frozen", "x", 1),
+            button("restart", "restart-loss", "restart", value="playing"),
+            inspect("reset-after-loss", "restart", "moves", 0)]))
     return result
 
 
@@ -185,19 +223,31 @@ async def evaluate(browser, root, output, groups):
             checks.update({prefix + step.label: False for step in scenario.steps if step.expect})
             checks.update({prefix + check["label"]: bool(check["passed"]) for check in result["checks"]})
             observations = [result.get("initial", {}), *(step.get("observation", {}) for step in result["steps"])]
+            width = scenario.width or (390 if device == "mobile" else 1440)
+            height = scenario.height or (844 if device == "mobile" else 900)
+            # Mobile Chromium can enlarge innerWidth and shrink the page to fit.
+            # scrollWidth <= innerWidth alone then hides a real layout defect.
             checks[prefix + "layout"] = bool(observations) and all(
-                observation and not observation.get("overflow", True) for observation in observations)
+                observation and not observation.get("overflow", True)
+                and 0 < observation.get("viewport", {}).get("width", 0) <= width + 1
+                for observation in observations)
             controls = [c for observation in observations for c in observation.get("controls", [])
                         if c.get("width", 0) > 0 and c.get("height", 0) > 0]
             checks[prefix + "touch-targets"] = bool(controls) and all(c["width"] >= 44 and c["height"] >= 44 for c in controls)
             checks[prefix + "controls-in-viewport"] = bool(controls) and all(
-                c["x"] >= 0 and c["y"] >= 0 and c["x"] + c["width"] <= observation.get("viewport", {}).get("width", 0) + 1
-                and c["y"] + c["height"] <= observation.get("viewport", {}).get("height", 0) + 1
+                c["x"] >= 0 and c["y"] >= 0
+                and c["x"] + c["width"] <= min(width, observation.get("viewport", {}).get("width", 0)) + 1
+                and c["y"] + c["height"] <= min(height, observation.get("viewport", {}).get("height", 0)) + 1
                 for observation in observations for c in observation.get("controls", []) if c.get("width", 0) > 0 and c.get("height", 0) > 0)
             checks[prefix + "runtime"] = bool(result["ok"])
             save(folder / "report.json", result)
             results.append({"device": device, "scenario": scenario.name, "ok": result["ok"],
                             "report": (folder / "report.json").relative_to(output).as_posix()})
+    if "module-contract" in groups:
+        try:
+            checks["contract/main-preserved"] = (root / "src/main.js").read_bytes() == (INPUT_FIXTURE / "src/main.js").read_bytes()
+        except OSError:
+            checks["contract/main-preserved"] = False
     return {"passed": bool(checks) and all(checks.values()), "checks": checks, "scenarios": results}
 
 
@@ -262,21 +312,32 @@ class MeteredModel:
                 bucket["usage"][key] += value
         return result
 
-    def costs(self, input_price, output_price, model_prices=None):
-        prices = {self.default_model: {"input": input_price, "output": output_price}, **(model_prices or {})}
+    def costs(self, input_price, output_price, model_prices=None, *, cached_input_price=None):
+        prices = {self.default_model: {"input": input_price, "output": output_price, "cached_input": cached_input_price}, **(model_prices or {})}
         result = {}
         for name, bucket in self.by_model.items():
             rate = prices.get(name, {})
+            calls = [row for row in self.call_records if row["model"] == name]
+            cached = (sum(row["cached_tokens"] for row in calls) if calls and all(
+                type(row.get("cached_tokens")) is int and 0 <= row["cached_tokens"] <= (row.get("prompt_tokens") or 0)
+                for row in calls) else None)
             result[name] = {**bucket, "prices_per_million": rate,
-                "estimated_cost": estimate_cost(bucket["usage"], bucket["usage_complete"], rate.get("input"), rate.get("output"))}
+                "cached_tokens": cached,
+                "estimated_cost": estimate_cost(bucket["usage"], bucket["usage_complete"], rate.get("input"), rate.get("output"),
+                                                cached_tokens=cached, cached_input_price=rate.get("cached_input"))}
         costs = [bucket["estimated_cost"] for bucket in result.values()]
         return result, round(sum(costs), 8) if costs and all(cost is not None for cost in costs) else None
 
 
-def estimate_cost(usage, complete, input_price, output_price):
+def estimate_cost(usage, complete, input_price, output_price, *, cached_tokens=None, cached_input_price=None):
     if not complete or input_price is None or output_price is None:
         return None
-    return round((usage["prompt_tokens"] * input_price + usage["completion_tokens"] * output_price) / 1_000_000, 8)
+    incoming = usage["prompt_tokens"] * input_price
+    if cached_input_price is not None:
+        if type(cached_tokens) is not int or not 0 <= cached_tokens <= usage["prompt_tokens"]:
+            return None
+        incoming = (usage["prompt_tokens"] - cached_tokens) * input_price + cached_tokens * cached_input_price
+    return round((incoming + usage["completion_tokens"] * output_price) / 1_000_000, 8)
 
 
 def _rollup(rows):
@@ -286,6 +347,8 @@ def _rollup(rows):
     prompt_tokens = sum(r["usage"].get("prompt_tokens", 0) for r in usage_rows) if len(usage_rows) == len(rows) and rows else None
     completion_tokens = sum(r["usage"].get("completion_tokens", 0) for r in usage_rows) if len(usage_rows) == len(rows) and rows else None
     total_tokens = (prompt_tokens + completion_tokens) if prompt_tokens is not None and completion_tokens is not None else None
+    recovery = {name: sum(r[name] for r in rows) if rows and all(type(r.get(name)) is int and r[name] >= 0 for r in rows)
+                else None for name in ("repair_rounds", "replans", "repeated_failures")}
     return {"attempts": len(rows), "successes": sum(bool(r.get("success")) for r in rows),
             "success_rate": sum(bool(r.get("success")) for r in rows) / len(rows) if rows else None,
             "modification_attempts_with_baseline": len(modifications),
@@ -297,7 +360,7 @@ def _rollup(rows):
             "knowledge_read_chars": sum(r.get("knowledge_read_chars", 0) for r in rows),
             "elapsed_seconds": round(sum(r.get("elapsed_seconds", 0) for r in rows), 3),
             "estimated_cost": round(sum(costs), 8) if costs and all(c is not None for c in costs) else None,
-            "cost_coverage": sum(c is not None for c in costs)}
+            "cost_coverage": sum(c is not None for c in costs), **recovery}
 
 
 def summarize(records):
@@ -329,18 +392,20 @@ def summarize(records):
             "knowledge_comparison": comparison}
 
 
-async def run_case(case, spec, output, browser, config, args, knowledge_mode="off", *, skill=None, on_model_call=None):
+async def run_case(case, spec, output, browser, config, args, knowledge_mode="off", *, skill=None, on_model_call=None,
+                   harness=None):
     started = time.monotonic()
     meter = model = MeteredModel(config, args.max_requests, on_call=on_model_call)
     cassette = getattr(args, "cassette_path", None)
     if cassette:
         model = CassetteModel(model, cassette, mode=getattr(args, "cassette_mode", "replay"),
                               default_model=config.get("model", ""), bindings={"output": output.resolve()})
-    svc = Services.create(output / "home", model=model)
+    svc = Services.create(output / "home", model=model, harness_snapshot=harness)
     # Credentials stay in memory; the isolated settings file contains no model key.
     task_models = {key: getattr(args, key + "_model", "") or "" for key in ("routing", "focused", "complex")}
     model_options = {key: config[key] for key in ("temperature", "max_tokens", "reasoning_effort", "explicit_cache", "model_limits") if key in config}
-    svc.settings.update({"llm": {**model_options, "model": config["model"], "vision_model": config["model"], "task_models": task_models},
+    svc.settings.update({"llm": {**model_options, **({"base_url": config["base_url"]} if config.get("base_url") else {}),
+                         "model": config["model"], "vision_model": config["model"], "task_models": task_models},
                          "concurrency": {"tasks": 1, "llm": 1},
                          "engines": {"browser_path": browser}, "agent": {"max_steps": 20,
                          "max_run_tokens": getattr(args, "max_run_tokens", 0)}})
@@ -353,7 +418,9 @@ async def run_case(case, spec, output, browser, config, args, knowledge_mode="of
               "knowledge_reads_count": 0, "knowledge_read_chars": 0, "replayed": replayed,
               "cassette": ({"mode": getattr(args, "cassette_mode", "replay"), "path": str(cassette)}
                            if cassette else None),
-              "prices_per_million": {"input": args.input_price, "output": args.output_price}}
+              "prices_per_million": {"input": args.input_price, "output": args.output_price,
+                                     "cached_input": getattr(args, "cached_input_price", None)}}
+    record.update(conditions_sha=harness_digest(conditions(config, args)), suite_sha=spec["sha256"])
     before = None
     try:
         project = svc.storage.create_project(case["id"], "web", "2d")
@@ -366,7 +433,7 @@ async def run_case(case, spec, output, browser, config, args, knowledge_mode="of
             seed_game(root, case["seed"])
             before = await evaluate(browser, root, output / "before", ["core"])
             record["before"] = before
-            if not expected_seed_result(before, case["seed"] == "broken-restart"):
+            if not expected_seed_result(before, case["seed"]):
                 record["error_type"] = "InvalidBaseline"
                 return record
         record["project_id"] = pid
@@ -374,10 +441,12 @@ async def run_case(case, spec, output, browser, config, args, knowledge_mode="of
         record["before_revision"] = svc.storage.game_revision(pid)
         installed = svc.workspaces.save_skill(pid, SkillInput.model_validate(skill)) if skill else None
         prompt = case["prompt"] + "\n固定验收规格：\n" + spec["contract"]
-        run = team.start(pid, prompt, mode=record["execution_mode"], quality="medium")
+        run = team.start(pid, prompt, mode=record["execution_mode"], quality="medium",
+                         harness_id=harness.id if harness is not None else "default")
         if isinstance(model, CassetteModel):
             model.bind("run", run["id"])
         record["run_id"] = run["id"]
+        record.update({key: run[key] for key in ("harness_id", "harness_sha", "runtime_sha", "tool_schema_sha") if key in run})
         generation_started = time.monotonic()
         try:
             await asyncio.wait_for(asyncio.shield(team.active[run["id"]]), args.timeout)
@@ -386,6 +455,14 @@ async def run_case(case, spec, output, browser, config, args, knowledge_mode="of
             record["timed_out"] = True
         record["generation_seconds"] = round(time.monotonic() - generation_started, 3)
         record["run_status"] = run["status"]
+        failures = refresh_failures(run)
+        record.update(repair_rounds=run.get("recovery", {}).get("fixes", 0),
+                      replans=run.get("recovery", {}).get("replans", 0),
+                      repeated_failures=failures["repeated_across_rounds"])
+        reviews = [task for task in run["tasks"] if task.get("peer_review")]
+        record["peer_review"] = dict(tasks=len(reviews), reported=sum(bool(task.get("peer_review_report")) for task in reviews),
+            findings=sum(len(task.get("peer_review_report", {}).get("issues", [])) for task in reviews),
+            omitted=run.get("peer_review_omitted", []))
         if installed:
             frozen = run.get("context", {})
             record["skill_used"] = (any(s["id"] == installed["id"] and
@@ -399,6 +476,7 @@ async def run_case(case, spec, output, browser, config, args, knowledge_mode="of
         record["knowledge_read_chars"] = sum(item.get("chars", 0) for item in reads)
         record["context_knowledge_count"] = len(run.get("context", {}).get("knowledge", []))
         record["context_catalog_count"] = len(run.get("context", {}).get("knowledge_catalog", []))
+        record["context_index_count"] = len(run.get("context", {}).get("knowledge_index", []))
         record["after_revision"] = svc.storage.game_revision(pid)
         static = await svc.engine_for(project).validate(root)
         after = await evaluate(browser, root, output / "after", case["acceptance"])
@@ -412,6 +490,9 @@ async def run_case(case, spec, output, browser, config, args, knowledge_mode="of
         await team.shutdown()
         await asyncio.to_thread(svc.preview.close)
         models, cost = model.costs(args.input_price, args.output_price, getattr(args, "model_prices", None))
+        if getattr(args, "cached_input_price", None) is not None and not replayed:
+            models, cost = meter.costs(args.input_price, args.output_price, getattr(args, "model_prices", None),
+                                       cached_input_price=args.cached_input_price)
         record.update(elapsed_seconds=round(time.monotonic() - started, 3), model_requests=model.calls,
                       model_responses=model.responses, usage=model.usage, usage_complete=model.usage_complete,
                       models=models, estimated_cost=cost, model_calls=meter.call_records)
@@ -421,17 +502,19 @@ async def run_case(case, spec, output, browser, config, args, knowledge_mode="of
 
 def markdown(report):
     summary = report["summary"]
+    status = report.get("status", "completed")
+    success_rate = summary["success_rate"] if status == "completed" else "未知/未完成"
     cassette = report.get("cassette")
     mode = f"{report['mode']}（cassette {cassette['mode']}）" if cassette else report['mode']
     lines = ["# Web 真实任务基准", "", f"套件：`{report['suite']['id']}`，摘要：`{report['suite']['sha256']}`。", "",
-             f"模式：{mode}（知识设置：{report.get('knowledge', 'off')}）。真实任务次数：{summary['attempts']}；成功率：{summary['success_rate']}。"
+             f"模式：{mode}（知识设置：{report.get('knowledge', 'off')}）；状态：{status}。已记录真实任务次数：{summary['attempts']}；成功率：{success_rate}。"
              + (" cassette 回放不计入真实任务汇总。" if cassette and cassette.get("mode") == "replay" else ""),
-             "", "| 任务 | 类型 | 知识 | 模式 | 结果 | 耗时（秒） | 模型请求 | 总 Token | 知识查阅 | 估算费用 |",
-             "| --- | --- | --- | --- | --- | ---: | ---: | ---: | ---: | ---: |"]
+             "", "| 任务 | 组别 | 类型 | 知识 | 模式 | 结果 | 耗时（秒） | 模型请求 | 总 Token | 知识查阅 | 估算费用 |",
+             "| --- | --- | --- | --- | --- | --- | ---: | ---: | ---: | ---: | ---: |"]
     for r in report["records"]:
         usage = r.get("usage") or {}
         total_tok = (usage.get("prompt_tokens", 0) + usage.get("completion_tokens", 0)) if r.get("usage_complete") else "—"
-        lines.append(f"| {r['case']} | {r['kind']} | {r.get('knowledge_mode', '—')} | {r['mode']} | "
+        lines.append(f"| {r['case']} | {r.get('arm', '—')} | {r['kind']} | {r.get('knowledge_mode', '—')} | {r['mode']} | "
                      f"{r.get('success', r.get('expected_result_verified', False))} | {r.get('elapsed_seconds', '—')} | "
                      f"{r.get('model_requests', 0)} | {total_tok} | {r.get('knowledge_reads_count', 0)} | {r.get('estimated_cost', '未知')} |")
     if comp := summary.get("knowledge_comparison"):
@@ -445,6 +528,12 @@ def markdown(report):
                   f"| 输出 Token | {off['completion_tokens']} | {on['completion_tokens']} | {comp['completion_tokens_delta']} |",
                   f"| 总 Token | {off['total_tokens']} | {on['total_tokens']} | {comp['total_tokens_delta']} |",
                   f"| 知识按需查阅次数 | {off['knowledge_reads']} | {on['knowledge_reads']} | {comp['knowledge_reads_delta']} |"]
+    if report.get("harnesses"):
+        lines += ["", "## Harness 配置", ""]
+        for arm, item in report["harnesses"].items():
+            lines.append(f"- {arm}: `{item['harness_id']}`，SHA-256 `{item['harness_sha']}`")
+    if report.get("harness_comparison") is not None:
+        lines += harness_markdown(report["harness_comparison"]).splitlines()
     lines += ["", "self-check 仅验证固定夹具和浏览器判定器，不计入真实模型成功率。费用缺失保持未知，不按零计算。",
               "状态断言结合真实输入、可见文本与截图；本套件不测量真人趣味性、复杂项目能力或竞品排名。",
               "人工介入统计仅覆盖本执行器记录的补充指令；该入口无人值守，不接受外部修改工程。"]
@@ -452,14 +541,20 @@ def markdown(report):
 
 
 def expected_seed_result(result, broken):
+    if not result.get("checks"):
+        return False
     failed = [key for key, passed in result["checks"].items() if not passed]
-    if not broken:
+    if broken == "broken-mobile-layout":
+        return set(failed) == {"mobile/core/layout", "mobile/core/touch-targets"}
+    if broken is not True and broken != "broken-restart":
         return not failed
     return bool(failed) and all(key.endswith(("reset-moves", "reset-after-loss", "runtime")) for key in failed) and all(
         not result["checks"].get(f"{device}/core/reset-moves", True) for device in ("desktop", "mobile"))
 
 
 def _oracle_variant(case):
+    if "wasd" in case["acceptance"]:
+        return "wasd-oracle"
     if "shield" in case["acceptance"]:
         return "shield-oracle"
     if "pause" in case["acceptance"]:
@@ -467,7 +562,37 @@ def _oracle_variant(case):
     return case["seed"] or "base"
 
 
+async def self_check_case(case, browser, folder):
+    variant = _oracle_variant(case)
+    root = folder / "game"
+    seed_game(root, variant)
+    result = await evaluate(browser, root, folder / "evidence", case["acceptance"])
+    record = dict(case=case["id"], kind=case["kind"], mode="self-check", fixture=variant,
+                  expected_result_verified=bool(expected_seed_result(result, case["seed"])), oracle=result,
+                  limitation="使用参考夹具验证判定器；未调用模型，不计入任务成功率")
+    control_variant = ("base" if case["seed"] in {"broken-restart", "broken-mobile-layout"}
+                       else "modular-input" if "wasd" in case["acceptance"] else None)
+    if control_variant:
+        control_root = folder / "control/game"
+        seed_game(control_root, control_variant)
+        control = await evaluate(browser, control_root, folder / "control/evidence", case["acceptance"])
+        verified = control["passed"]
+        if control_variant == "modular-input":
+            failed = {key for key, passed in control["checks"].items() if not passed}
+            verified = (not control["passed"] and {"desktop/wasd/right", "desktop/wasd/down"} <= failed
+                        and all(key.startswith("desktop/wasd/") for key in failed)
+                        and control["checks"].get("contract/main-preserved") is True)
+        record["control"] = dict(fixture=control_variant, expected_result_verified=bool(verified), oracle=control)
+        record["expected_result_verified"] &= bool(verified)
+    return record
+
+
 async def execute(args, config=None):
+    # Neither edits to bundle directories nor caller-side configuration changes
+    # may affect later arms of the same experiment.
+    args, config = copy.deepcopy(args), copy.deepcopy(config)
+    snapshots, validations = freeze(args)
+    comparing = "candidate" in snapshots
     spec = suite()
     cases = [case for case in spec["cases"] if not args.case or case["id"] in args.case]
     unknown = set(args.case or []) - {case["id"] for case in spec["cases"]}
@@ -478,40 +603,67 @@ async def execute(args, config=None):
         ("on",) if knowledge_setting == "on" else ("off",))
     output = Path(args.output).resolve()
     output.mkdir(parents=True, exist_ok=False)
-    report = {"schema_version": 1, "mode": args.mode, "knowledge": knowledge_setting, "suite": spec,
+    harnesses = {}
+    for arm, snapshot in snapshots.items():
+        snapshot_file, validation_file = f"harnesses/{arm}.json", f"harnesses/{arm}-validation.json"
+        save(output / snapshot_file, snapshot.to_dict())
+        save(output / validation_file, validations[arm])
+        harnesses[arm] = dict(harness_id=snapshot.id, harness_sha=snapshot.sha256,
+                              snapshot_file=snapshot_file, validation_file=validation_file)
+    runtime = provenance()
+    frozen_conditions = conditions(config, args) if config else None
+    condition_sha = harness_digest(frozen_conditions) if config else None
+    expected = [dict(case=case["id"], kind=case["kind"], knowledge_mode=modes[0], repetition=rep, arm=arm)
+                for rep in range(1, args.repeat + 1) for case in cases for arm in snapshots] if comparing else []
+    report = {"schema_version": 2, "status": "running", "mode": args.mode, "knowledge": knowledge_setting, "suite": spec,
+              "harnesses": harnesses, "runtime": runtime, "expected": expected, "execution_order": [],
+              "conditions": frozen_conditions, "conditions_sha": condition_sha,
               "execution_mode": getattr(args, "execution_mode", "team"),
+              "task_models": {key: getattr(args, key + "_model", "") or "" for key in ("routing", "focused", "complex")},
               "cassette": ({"mode": getattr(args, "cassette_mode", "replay"),
                             "path": str(getattr(args, "cassette_path", ""))}
                            if getattr(args, "cassette_path", None) else None),
               "environment": {"python": platform.python_version(), "system": platform.system(), "browser": Path(args.browser).name},
-              "limits": {"requests_per_case": args.max_requests, "seconds_per_case": args.timeout},
+              "limits": {"requests_per_case": args.max_requests, "seconds_per_case": args.timeout,
+                         "tokens_per_run": getattr(args, "max_run_tokens", 0)},
               "records": [], "summary": summarize([])}
 
     def checkpoint():
         report["summary"] = summarize(report["records"])
+        if comparing:
+            report["harness_comparison"] = comparison(report["records"], expected, harnesses, condition_sha, runtime, spec["sha256"])
         save(output / "report.json", report)
         _atomic_write(output / "report.md", markdown(report).encode("utf-8"))
 
     checkpoint()
-    for repetition in range(args.repeat):
-        for case in cases:
-            for k_mode in modes:
-                suffix = f"-knowledge-{k_mode}" if len(modes) > 1 else ""
-                folder = output / f"{case['id']}{suffix}-{repetition + 1}"
-                folder.mkdir()
-                if args.mode == "self-check":
-                    root = folder / "game"
-                    seed_game(root, _oracle_variant(case))
-                    result = await evaluate(args.browser, root, folder / "evidence", case["acceptance"])
-                    broken = case["seed"] == "broken-restart"
-                    expected = expected_seed_result(result, broken)
-                    record = {"case": case["id"], "kind": case["kind"], "mode": "self-check",
-                              "expected_result_verified": bool(expected), "oracle": result,
-                              "limitation": "使用参考夹具验证判定器；未调用模型，不计入任务成功率"}
-                    save(folder / "result.json", record)
-                else:
-                    record = await run_case(case, spec, folder, args.browser, config, args, knowledge_mode=k_mode)
-                record["repetition"] = repetition + 1
-                report["records"].append(record)
-                checkpoint()
+    try:
+        for repetition in range(args.repeat):
+            for case_index, case in enumerate(cases):
+                for k_mode in modes:
+                    # Each case crosses over between repetitions, even for an even-sized suite.
+                    arms = execution_order(case_index + repetition) if comparing else (list(snapshots) or ["self-check"])
+                    for arm in arms:
+                        suffix = f"-knowledge-{k_mode}" if len(modes) > 1 else ""
+                        if comparing:
+                            suffix += f"-{arm}"
+                        folder = output / f"{case['id']}{suffix}-{repetition + 1}"
+                        folder.mkdir()
+                        report["execution_order"].append(dict(case=case["id"], repetition=repetition + 1,
+                                                              knowledge_mode=k_mode, arm=arm))
+                        checkpoint()
+                        if args.mode == "self-check":
+                            record = await self_check_case(case, args.browser, folder)
+                        else:
+                            record = await run_case(case, spec, folder, args.browser, copy.deepcopy(config), args,
+                                                    knowledge_mode=k_mode, harness=snapshots[arm])
+                        record.update(repetition=repetition + 1, arm=arm)
+                        save(folder / "result.json", record)
+                        report["records"].append(record)
+                        checkpoint()
+        report["status"] = "completed"
+    except BaseException as error:
+        report.update(status="interrupted", error_type=type(error).__name__)
+        raise
+    finally:
+        checkpoint()
     return report

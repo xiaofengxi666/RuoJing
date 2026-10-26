@@ -1,14 +1,31 @@
 # Skill 历史、候选评测与人工发布
 
-此版本提供人工触发的闭环：保存候选 → 真实模型 A/B → 独立判定 → 人工发布 → 必要时回滚。没有自动失败触发、自动改写提示词或自动激活技能。
+此版本提供人工触发的闭环：检查失败证据或编辑方法 → 保存候选 → 真实模型 A/B → 独立判定 → 人工发布 → 必要时回滚。失败记录可以生成待验证的方法草稿，没有自动改写运行提示词或自动激活技能。
 
 ## 使用入口
 
 在「项目工作空间」中编辑技能时勾选「保存为候选，评测后再发布」，或对已有技能选择「创建改进候选」。从已完成运行提炼的草稿默认采用候选路径。候选内容在创建时冻结，修改方法需要创建另一个候选。
 
-「候选技能与发布」显示评测次数、每次任务请求数、Token 上限和时限。点击「开始真实 A/B」会调用已配置的模型，并使用本机 Chromium 运行独立判定器。当前一次比较包含 3 道任务、基线与候选两组，重复 1–3 次。默认每组任务最多 12 个模型请求、80,000 个准入 Token、180 秒制作时间。截图与独立判定另外使用浏览器工具自身的时限。
+「候选技能与发布」显示评测次数、每次任务请求数、Token 上限和时限。点击「开始真实 A/B」会调用已配置的模型，并使用本机 Chromium 运行独立判定器。当前一次比较包含 5 道任务、基线与候选两组，每次重复共 10 次独立执行，重复 1–3 次。默认每组任务最多 12 个模型请求、80,000 个准入 Token、180 秒制作时间，即一次重复共最多 120 次模型请求。界面从后端题集信息计算请求总上限。截图与独立判定另外使用浏览器工具自身的时限。
 
 评测完成后，查看两组的通过数、模型请求数和 Token，再决定是否「确认发布到本项目」。未通过门禁时发布接口也会拒绝；前端按钮不是唯一防线。手工直接维护技能的原有入口继续保留，其内容不被标记为“已评测”。
+
+## 从失败证据创建候选
+
+「失败经验与改进候选」按角色与问题类别归纳本项目最近 100 次 `completed`、`failed`、`incomplete` 运行。活跃和取消的运行不参与。来源包括失败、未完成或被替代任务的错误，以及 QA/体验报告中的 major/blocker 问题；重复报告项去重。已完成运行中的历史失败仍保留，因此“曾经发生”不等于“目前未修复”。
+
+最多展示 30 类问题、每类 12 条证据，额外数量明确显示。每条证据保留运行/任务 id、状态、来源、时间和可用的 Harness 摘要。分类是观察假设，不宣称已定位根因。工具失败、交付缺项、报告缺项、预算、上下文与验收类使用固定方法模板；能力配置与未知执行错误只展示证据，不生成候选。归纳和创建均不调用模型。
+
+先查看来源及建议方法，再点击「创建待评测候选」。保存时重新核对证据摘要；过期证据返回冲突，需刷新后检查。同一问题和摘要重复创建返回已有候选。来源快照写入 `source_evidence`，后续运行不会改变它；不占用专门表示已完成运行提炼来源的 `source_run_id`。原始错误文本只作为证据保留，不拼入方法指令。
+
+生成方法按本项目、引擎和责任角色限定，采用按需加载。创建后仍为 `draft`，不会进入日常运行上下文；须经过真实 A/B 和人工发布。非 Web 项目可以查看观察和保存候选，但当前不能使用此判定器评测发布。这里没有跨项目自动经验共享，也没有从失败自动发布教训。
+
+在 `core` 目录也可通过 CLI 操作：
+
+```powershell
+python -m ruojing.cli failure-patterns prj_xxx
+python -m ruojing.cli failure-candidate prj_xxx fp_xxx --digest '返回的64位摘要'
+```
 
 ## 历史版本与回滚
 
@@ -22,7 +39,7 @@
 
 ## A/B 的范围与发布门禁
 
-首版仅支持 Web。固定题取自 Web 基准：`fix-restart` 为开发题，`create-grid` 与 `add-pause` 为留出题；从项目运行提炼草稿时不提供这些题的答案或评测结果。
+当前仅支持 Web。固定题取自 Web 基准：`fix-restart` 为开发题，`create-grid`、`add-pause`、`fix-mobile-layout`、`extend-input-module` 为四道留出题，身份为 `skill-web-ab-v2`。从项目运行提炼或归纳失败时不提供这些题的答案或评测结果。
 
 每组每题创建独立工程和独立 Services；使用相同脚手架、模型、设置、执行链和内置规范，不复制用户项目的文件、知识、记忆、其他自定义技能或 MCP。更新已有技能时基线安装冻结的旧版；新建技能时基线不安装该技能。候选保持自己的生效方式，按需技能如果未被实际加载，报告不能用于发布。重复实验交替两组先后顺序。
 
@@ -54,6 +71,8 @@ cassette 仍用于协议和运行时回归。增加 Skill 会改变请求，不�
 | 项目 Skill 版本 | `GET /api/projects/{pid}/workspace/skills/{id}/versions` |
 | 项目 Skill 回滚 | `POST /api/projects/{pid}/workspace/skills/{id}/restore`，`version`、`expected_version` |
 | 共享自定义 Skill 版本/回滚 | `GET /api/skills/{id}/versions`、`POST /api/skills/{id}/restore` |
+| 失败观察与来源 | `GET /api/projects/{pid}/workspace/failure-patterns` |
+| 从失败创建候选 | `POST /api/projects/{pid}/workspace/failure-patterns/{id}/candidate`，`expected_digest` |
 | 候选列表/创建 | `GET/POST /api/projects/{pid}/workspace/skill-candidates` |
 | 开始评测 | `POST /api/projects/{pid}/workspace/skill-candidates/{id}/evaluate`，`expected_version` 及额度参数 |
 | 读取报告 | `GET /api/projects/{pid}/workspace/skill-candidates/{id}/report` |

@@ -161,6 +161,11 @@ export function reduceFeed(feed: FeedItem[], ev: RuoEvent, taskTitle: (id: strin
     case 'agent.budget':
     case 'agent.recovery':
       return push(feed, { ...base, kind: 'status', tone: 'warn', text: String(d.message ?? '') })
+    case 'harness.hook':
+      return d.action === 'continue' ? feed : push(feed, { ...base, kind: 'status', tone: 'warn', text: String(d.message ?? '') })
+    case 'peer_review.report':
+      return push(feed, { ...base, kind: 'status', tone: d.passed ? 'ok' : 'warn',
+        text: `专家交叉复核${d.passed ? '通过' : '发现待修复问题'}：${String(d.summary ?? '')}` })
     case 'run.budget':
       return d.action === 'usage' ? feed : push(feed, { ...base, kind: 'status',
         tone: d.action === 'increased' ? 'info' : 'warn', text: String(d.message ?? '') })
@@ -286,6 +291,7 @@ export function reduceRun(run: Run, ev: RuoEvent): Run {
             diagnostics: d.diagnostics ?? t.diagnostics,
             engine_checks: d.engine_checks ?? t.engine_checks,
             qa: d.qa ?? t.qa,
+            peer_review_report: d.peer_review_report ?? t.peer_review_report,
             experience: d.experience ?? t.experience,
             playtests: d.playtests ?? t.playtests,
             started_at: status === 'running' && !t.started_at ? ev.ts : t.started_at,

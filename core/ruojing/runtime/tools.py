@@ -18,6 +18,7 @@ from ..paths import filesystem_path
 from .context import excerpt
 from .rollout import JournalError, RecoveryRequired
 from .budget import RunBudgetPause, RunTokenBudget
+from .hooks import dispatch as dispatch_hook, remember_notes, require as require_hook
 from ..llm import LLMError, cached_tokens, cache_creation_tokens
 from ..model_policy import ModelCapabilityError, prepare_request
 from ..pricing import price_snapshot
@@ -91,6 +92,11 @@ class ToolContext:
     model_request_index: int = 0
     record_permission: Callable[[dict], None] | None = None
     visual_context: Callable[[], dict] | None = None
+    harness: Any = None  # Immutable run configuration, kept outside mutable journal state.
+
+    @property
+    def roles(self):
+        return self.harness.roles if self.harness is not None else self.services.roles
 
     async def chat(self, messages, tools=None, *, budget_defer_safe=False, **kwargs):
         """Model-backed tools share the run allowance, including their vision calls.
@@ -99,6 +105,11 @@ class ToolContext:
         external mutations before this request (immutable diagnostic snapshots
         are safe to recreate). It does not authorize replay after an uncertain tool timeout.
         """
+        outcome = await dispatch_hook(self, "before_model", purpose=self.active_tool or "tool",
+                                      message_count=len(messages), tool_count=len(tools or []))
+        require_hook(outcome)
+        if outcome.notes:
+            messages = [*messages, {"role": "user", "content": "运行时检查提醒：\n" + "\n".join(outcome.notes)}]
         cfg = self.services.settings.section("llm")
         kwargs["model"] = kwargs.get("model") or cfg["model"]
         try:
@@ -142,10 +153,13 @@ class ToolContext:
             record.update(status="failed", error_code=error.code)
             raise
         finally:
-            if not paused and self.record_model_call:
+            if not paused:
                 record["elapsed_ms"] = round((time.monotonic() - started) * 1000)
-                self.record_model_call(record)
-                self.emit("agent.model_call", record)
+                if self.record_model_call:
+                    self.record_model_call(record)
+                    self.emit("agent.model_call", record)
+                remember_notes(self, await dispatch_hook(self, "after_model", purpose=self.active_tool or "tool",
+                    status=record["status"], model=record["model"], elapsed_ms=record["elapsed_ms"]))
 
     def writable_state(self) -> dict:
         return self.staged_state if self.staged_state is not None else self.state
@@ -279,8 +293,10 @@ class ToolRegistry:
     def names(self) -> list[str]:
         return sorted(self._tools)
 
-    def specs(self, names: list[str]) -> list[dict]:
-        return [self._tools[n].spec() for n in names if n in self._tools]
+    def specs(self, names: list[str], *, guides=None) -> list[dict]:
+        from .tool_guides import apply_guides
+        result = [self._tools[n].spec() for n in names if n in self._tools]
+        return apply_guides(result, guides) if guides else result
 
     def supports_parallel(self, name: str) -> bool:
         tool = self._tools.get(name)
@@ -305,6 +321,8 @@ class ToolRegistry:
         output.error_category = error_category(output.error_code)
         output.timed_out = output.timed_out or output.error_category == "timeout"
         output.elapsed_ms = round((time.monotonic() - started) * 1000)
+        remember_notes(ctx, await dispatch_hook(ctx, "after_tool", tool=name, ok=ok,
+            error_code=output.error_code, uncertain=output.uncertain, elapsed_ms=output.elapsed_ms))
         return ok, output
 
     async def _call(self, ctx: ToolContext, name: str, raw_arguments: str | dict, allowed: list[str]) -> tuple[bool, ToolOutput]:
@@ -327,6 +345,10 @@ class ToolRegistry:
         decision = evaluate(ctx, name, parsed.model_dump())
         if decision and not enforce(ctx, name, parsed.model_dump(), decision):
             return False, ToolOutput("错误：" + decision.reason, error_code="PERMISSION_DENIED")
+        outcome = await dispatch_hook(ctx, "before_tool", tool=name, arguments=parsed.model_dump())
+        if outcome.blocked:
+            return False, ToolOutput("操作前检查未通过：" + "；".join(outcome.notes), error_code="HOOK_BLOCKED")
+        remember_notes(ctx, outcome)
         timeout = tool.deadline()
         remaining = ctx.deadline - asyncio.get_running_loop().time() if ctx.deadline is not None else None
         task_limited = remaining is not None and remaining <= timeout

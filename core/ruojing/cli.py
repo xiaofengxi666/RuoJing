@@ -25,6 +25,11 @@ def parser():
     cmd = commands.add_parser("distill", help="从已完成的运行提炼专属技能草稿（调用一次模型，不保存）")
     cmd.add_argument("project_id")
     cmd.add_argument("run_id")
+    commands.add_parser("failure-patterns", help="读取本项目失败类型与来源证据（不调用模型）").add_argument("project_id")
+    cmd = commands.add_parser("failure-candidate", help="从已检查的失败证据创建待评测技能候选（不调用模型）")
+    cmd.add_argument("project_id")
+    cmd.add_argument("pattern_id")
+    cmd.add_argument("--digest", required=True, help="failure-patterns 返回的证据摘要")
     cmd = commands.add_parser("report", help="读取一份常驻任务汇报")
     cmd.add_argument("project_id")
     cmd.add_argument("name")
@@ -68,6 +73,7 @@ def parser():
         cmd.add_argument("--mode", choices=("auto", "team", "expert"), default="auto")
         cmd.add_argument("--role")
         cmd.add_argument("--team-id")
+        cmd.add_argument("--harness-id", default="default", help="Core 数据目录 harnesses/ 下的变体 id，默认使用内置配置")
         skills = cmd.add_mutually_exclusive_group()
         skills.add_argument("--skill", action="append", dest="skill_ids", help="指定本次技能 ID，可重复使用")
         skills.add_argument("--no-skills", action="store_const", const=[], dest="skill_ids", help="本次不加载技能；不传这两个选项时自动匹配")
@@ -97,6 +103,11 @@ def execute(args, client):
         return client.request("GET", f"/api/projects/{segment(args.project_id)}/reports/{segment(args.name)}")
     if command == "distill":
         return client.request("POST", f"/api/projects/{segment(args.project_id)}/workspace/skills/distill", {"run_id": args.run_id})
+    if command == "failure-patterns":
+        return client.request("GET", f"/api/projects/{segment(args.project_id)}/workspace/failure-patterns")
+    if command == "failure-candidate":
+        return client.request("POST", f"/api/projects/{segment(args.project_id)}/workspace/failure-patterns/{segment(args.pattern_id)}/candidate",
+                              {"expected_digest": args.digest})
     if command == "dreams":
         return client.request("GET", f"/api/projects/{segment(args.project_id)}/memories/dreams")
     if command == "dream":
@@ -146,6 +157,7 @@ def execute(args, client):
             body.update({key: getattr(args, key) for key in ("text", "state", "enabled") if getattr(args, key) is not None})
         return client.request("PATCH", f"/api/projects/{segment(args.project_id)}/memories/{segment(args.memory_id)}", body)
     task = RunInput(prompt=args.prompt, mode=args.mode, role=args.role, team_id=args.team_id,
+                    harness_id=args.harness_id,
                     skill_ids=args.skill_ids, quality=args.quality, goal_mode=args.goal_mode,
                     attachments=[dict(kind=kind, ref=ref) for kind, refs in (("file", args.file), ("asset", args.asset)) for ref in refs],
                     review_plan=args.review_plan, knowledge_enabled=not args.no_knowledge).model_dump()

@@ -29,6 +29,9 @@ function fail(message) {
 for (const [label, file] of [['内置 Python', python], ['core', path.join(core, 'ruojing', 'app.py')], ['前端', path.join(web, 'index.html')]]) {
   if (!existsSync(file)) fail(`${label}不存在：${file}`)
 }
+for (const name of ['tool-guides.json', 'lifecycle.json']) {
+  if (!existsSync(path.join(core, 'ruojing', name))) fail(`Harness 默认配置缺失：${name}`)
+}
 for (const name of ['blender_backend.py', 'blender_gui.py', 'blender_gui_bootstrap.py']) {
   if (!existsSync(path.join(core, 'ruojing', 'modeling', name))) fail(`Blender GUI 启动模块缺失：${name}`)
 }

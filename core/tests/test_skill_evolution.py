@@ -99,11 +99,11 @@ def test_candidates_isolated_real_runner_contract_publish_and_rollback(services,
             svc.skilldev.start(pid, item["id"], EvaluationInput(expected_version=2))
         await asyncio.gather(*list(svc.skilldev.jobs.values()))
     asyncio.run(exercise())
-    assert len(folders) == len(set(folders)) == 6 and seen == ["original", "candidate"] * 3
+    assert len(folders) == len(set(folders)) == 10 and seen == ["original", "candidate"] * 5
     evaluated = svc.skilldev.list(pid)[0]
     assert evaluated["gate"]["eligible"] and evaluated["status"] == "evaluated"
     report = svc.skilldev.report(pid, item["id"])
-    assert len(report["harness"]["holdout"]) == 2 and len(report["records"]) == 6
+    assert len(report["harness"]["holdout"]) == 4 and len(report["records"]) == 10
     assert svc.workspaces.get(pid)["skills"][0]["instructions"] == "original"
     released = svc.skilldev.publish(pid, item["id"], evaluated["version"])
     assert released["instructions"] == "candidate" and released["version"] == 2

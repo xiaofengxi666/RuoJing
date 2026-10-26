@@ -19,6 +19,7 @@ from .modeling.spec import ModelSpec
 from .providers import image as image_providers
 from .providers import model3d as model3d_providers
 from .runtime.roles import Role, load_roles
+from .runtime.harness import HarnessSnapshot
 from .runtime.tools import Lanes
 from .preview import PreviewServer
 from .storage import Storage, _atomic_write, content_revision, safe_join
@@ -57,6 +58,9 @@ class Services:
     preview: PreviewServer = field(init=False)
     console: dict[str, list] = field(default_factory=dict)  # web game runtime errors per project
     operations: OperationMonitor = field(default_factory=OperationMonitor)
+    # Isolated evaluations pin their configuration for the whole experiment.
+    # Ordinary services continue loading the selected bundle at submission time.
+    harness_snapshot: HarnessSnapshot | None = field(default=None, repr=False)
     # Origin of this creator service, used as the preview grant's parent origin when a
     # check is not tied to an HTTP request (e.g. the agent's engine_run tool). The desktop
     # shell passes it explicitly because it picks a random port; otherwise the first
@@ -102,12 +106,35 @@ class Services:
         self.blender = Blender(self.settings, self.operations)
         self.roles = load_roles()
 
+    def load_harness(self, identity="default"):
+        from .runtime.harness import HarnessManifest, load_harness
+        HarnessManifest(id=identity)
+        directory = None if identity == "default" else self.settings.path.parent / "harnesses" / identity
+        try:
+            if self.harness_snapshot is not None:
+                snapshot = HarnessSnapshot.restore(self.harness_snapshot.to_dict())
+                if snapshot.id != identity:
+                    raise ValueError("此隔离运行只能使用已冻结的 harness")
+            else:
+                snapshot = load_harness(identity, directory=directory, roles=self.roles, engines=self.engines)
+        except OSError as error:
+            raise ValueError(f"harness {identity} 不存在或配置文件不完整") from error
+        if directory is not None or self.harness_snapshot is not None:
+            from .runtime.tools import registry
+            unknown = {tool for role in snapshot.roles.values() for tool in role.tools} - set(registry.names())
+            unknown |= set(snapshot.tool_guides) - set(registry.names())
+            unknown |= {tool for rule in snapshot.content.get("hooks", []) for tool in rule["tools"]} - set(registry.names())
+            if unknown:
+                raise ValueError("harness 包含未注册工具：" + ", ".join(sorted(unknown)))
+        return snapshot
+
     @classmethod
-    def create(cls, root: Path | None = None, model: ChatModel | None = None) -> "Services":
+    def create(cls, root: Path | None = None, model: ChatModel | None = None, *,
+               harness_snapshot: HarnessSnapshot | None = None) -> "Services":
         root = root or config.home()
         settings = config.Settings(root / "settings.json")
         return cls(settings=settings, storage=Storage(root), bus=EventBus(),
-                   model=model or OpenAICompatible(lambda: settings.section("llm")))
+                   model=model or OpenAICompatible(lambda: settings.section("llm")), harness_snapshot=harness_snapshot)
 
     def engine_for(self, project: dict) -> Engine:
         return self.engines[project["engine"]]

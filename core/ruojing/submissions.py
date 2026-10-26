@@ -22,6 +22,7 @@ class RunInput(BaseModel):
     mode: Literal["auto", "team", "expert"] = "team"
     role: str | None = None
     team_id: str | None = Field(None, min_length=1, max_length=100)
+    harness_id: str = Field("default", pattern=r"^[a-z][a-z0-9_-]{0,63}$")
     skill_ids: list[str] | None = Field(None, max_length=MAX_SELECTED_SKILLS)
     quality: Quality | None = None
     review_plan: bool = False
@@ -80,7 +81,10 @@ class TaskGateway:
     def submit(self, pid, body: RunInput, *, channel="web", request_id=None):
         self.services.storage.get_project(pid)
         payload = RunInput.model_validate(body.model_dump(include=set(RunInput.model_fields))).model_dump()
-        fingerprint = hashlib.sha256(json.dumps(payload, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+        # Preserve idempotency for requests saved before harness selection existed.
+        fingerprint_payload = {key: value for key, value in payload.items()
+                               if not (key == "harness_id" and value == "default")}
+        fingerprint = hashlib.sha256(json.dumps(fingerprint_payload, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
         identity = None
         if request_id:
             identity = self.identity(pid, channel, request_id)

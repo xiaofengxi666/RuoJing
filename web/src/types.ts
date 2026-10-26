@@ -146,7 +146,10 @@ export type SkillPack = { id: string; name: string; label: string; license: stri
 export type Skill = SkillFields & { id: string; builtin: boolean; version: number; updated_at?: string; plugin_id?: string; plugin_name?: string; source_run_id?: string
   pack?: SkillPack; category?: string; category_label?: string; upstream?: string; references?: string[] }
 export type WorkspaceSkillFields = SkillFields & { source_run_id?: string }
-export type SkillCandidate = { id: string; version: number; status: 'draft' | 'evaluating' | 'interrupted' | 'failed' | 'evaluated' | 'published'; skill: WorkspaceSkillFields; target_id: string | null; baseline: Skill | null; gate?: { eligible: boolean; reasons: string[]; metrics?: Record<string, { attempts: number; successes: number; model_requests: number; total_tokens: number | null }> }; evaluations: { id: string }[] }
+export type FailureEvidence = { run_id: string; task_id: string | null; source: string; run_status: string; task_status: string | null; detail: string; termination_reason: string; harness_sha: string | null; at: string }
+export type FailurePattern = { id: string; digest: string; project_id: string; engine: string; role: string; category: string; title: string; occurrences: number; run_count: number; latest_at: string; evidence: FailureEvidence[]; evidence_omitted: number; draft: SkillFields | null }
+export type FailurePatternsReport = { project_id: string; scanned_runs: number; omitted_runs: number; omitted_patterns: number; patterns: FailurePattern[] }
+export type SkillCandidate = { id: string; version: number; status: 'draft' | 'evaluating' | 'interrupted' | 'failed' | 'evaluated' | 'published'; skill: WorkspaceSkillFields; target_id: string | null; baseline: Skill | null; source_evidence?: Omit<FailurePattern, 'draft'>; evaluation_scope?: { development: string[]; holdout: string[] }; gate?: { eligible: boolean; reasons: string[]; metrics?: Record<string, { attempts: number; successes: number; model_requests: number; total_tokens: number | null }> }; evaluations: { id: string }[] }
 export type TokenBudget = { limit: number; used: number; reserved: number; remaining: number; exhausted: boolean; blocked: boolean; required: number; estimated_tokens: number; unknown_requests: number; global_blocked?: boolean; stages?: Record<string, TokenBudget> }
 export type SkillDraft = { draft: Omit<SkillFields, 'engines' | 'enabled'> & Partial<SkillFields> | null; reason: string; source_run_id: string }
 // cached_tokens：服务商报告的提示词缓存命中输入 Token；cache_creation_tokens：显式缓存新写入的输入 Token。两者都已含在 prompt_tokens 内
@@ -349,6 +352,9 @@ export type Task = {
   diagnostics?: { context_compactions: number; model_retries: number; peak_request_chars: number; context_overflow_retries?: number; summary_calls?: number; summary_fallbacks?: number }
   engine_checks?: EngineChecks
   qa?: QAReport
+  peer_review_report?: { not_applicable?: boolean; reason?: string; passed?: boolean; summary?: string; focus?: string
+    author_task_id?: string; reviewer_role?: string; files?: Record<string, string>; limitations?: string[]
+    issues?: { severity: 'minor' | 'major' | 'blocker'; owner: string; path: string; line?: number | null; detail: string }[] }
   experience?: ExperienceReport
   playtests?: PlaytestEvidence[]
   /** 已被制作人的补救计划替代，不再计入交付 */

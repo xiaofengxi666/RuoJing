@@ -81,6 +81,11 @@ def test_team_plans_runs_concurrently_and_fixes_qa_findings(services):
     assert "实现完成" in qa_brief
     saved = svc.storage.find_run(run["id"])
     assert saved["status"] == "completed" and len(saved["tasks"]) == 9
+    finding = next(item for item in saved["failure_evidence"]["issues"] if item["detail"] == "没有重开按钮")
+    assert finding["id"] in tasks["fix1_web_engineer"]["failure_ids"]
+    assert any(attempt["task_id"] == "fix1_web_engineer" for attempt in finding["attempts"])
+    assert any("跨轮修复证据" in request["messages"][1]["content"] for request in svc.model.requests
+               if len(request["messages"]) > 1 and isinstance(request["messages"][1].get("content"), str))
     assert svc.storage.get_project(project["id"])["preview_url"] == f"/play/{project['id']}/index.html"
 
 

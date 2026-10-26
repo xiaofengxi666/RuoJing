@@ -105,6 +105,9 @@ export default function TaskBoard({ tasks, selected, onSelect, onOpenRunLog, pla
                   {t.superseded && <span className="status-chip" title="制作人已安排补救任务替代此任务"><i />已替代</span>}
                   {!!t.changes?.length && <span className="status-chip" title="该任务改动过的文件">{t.changes.length} 个文件</span>}
                   {t.experience && <span className={'status-chip ' + (t.experience.passed ? 'good' : 'warn')}>{t.experience.passed ? '体验通过' : '体验待修复'}</span>}
+                  {t.peer_review_report && <span className={'status-chip ' + (t.peer_review_report.passed ? 'good' : 'warn')}>
+                    {t.peer_review_report.not_applicable ? '无匹配复核产出' : t.peer_review_report.passed ? '互评通过' : '互评待修复'}
+                  </span>}
                   {runId && onOpenRunLog && (
                     <button
                       type="button"
@@ -152,6 +155,17 @@ export default function TaskBoard({ tasks, selected, onSelect, onOpenRunLog, pla
                     </>
                   )}
                   {t.error && <p className="job-error">{t.error}</p>}
+                  {t.peer_review_report && <section aria-label="专家交叉复核报告">
+                    <span className="section-eyebrow">交叉复核</span>
+                    <p>{t.peer_review_report.summary || '没有匹配的源码产出，未开展评审。'}</p>
+                    {t.peer_review_report.focus && <p>关注点：{t.peer_review_report.focus}</p>}
+                    {!!t.peer_review_report.issues?.length && <ul>{t.peer_review_report.issues.map((issue, index) =>
+                      <li key={index}>[{issue.severity}] {issue.path}{issue.line ? `:${issue.line}` : ''}：{issue.detail}</li>)}</ul>}
+                    {!!Object.keys(t.peer_review_report.files ?? {}).length && <p className="muted small">
+                      已核对源码：{Object.keys(t.peer_review_report.files ?? {}).join('、')}。互评不能替代实际运行与试玩。
+                    </p>}
+                    {t.peer_review_report.limitations?.map((item, index) => <p key={index} className="muted small">未验证：{item}</p>)}
+                  </section>}
                   <ExperienceDetails report={t.experience} attempts={t.playtests} runId={runId}
                     feedbackEnabled={feedbackEnabled} decisions={decisions}
                     earlier={tasks.slice(0, tasks.indexOf(t)).flatMap(item => item.experience?.evidence ?? [])}/>

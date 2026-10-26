@@ -21,7 +21,7 @@ testpaths = ["tests"]
 "ruojing.engines" = ["templates/aot/*.rs", "scripts/*.cjs"]
 "ruojing.payments" = ["*.html", "*.md", "env.example"]
 "ruojing.skillpacks" = ["*/pack.json", "*/LICENSE", "*/NOTICE", "*/skills/**/*.md", "*/skills/**/*.json", "*/skills/**/*.txt"]
-"ruojing" = ["roles/*.md", "engines/guides/*.md", "engines/vendor/three/three.module.js", "engines/vendor/three/three.core.js", "engines/vendor/three/LICENSE", "engines/vendor/three/addons/**/*.js", "examples/*/example.json", "examples/*/game/*", "examples/*/game/src/*"]
+"ruojing" = ["tool-guides.json", "lifecycle.json", "roles/*.md", "engines/guides/*.md", "engines/vendor/three/three.module.js", "engines/vendor/three/three.core.js", "engines/vendor/three/LICENSE", "engines/vendor/three/addons/**/*.js", "examples/*/example.json", "examples/*/game/*", "examples/*/game/src/*"]
 
 [tool.setuptools.packages.find]
 include = ["ruojing*"]

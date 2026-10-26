@@ -1212,7 +1212,7 @@ async def submit_plan(ctx: ToolContext, args: PlanArgs):
         raise ToolFailure("修复和重规划不能修改已固定的验收标准；请省略 acceptance 或原样保留")
     if ctx.state.get("acceptance_required") and acceptance is None:
         raise ToolFailure("初始计划必须提供 acceptance：明确本次修改目标、必须保留的行为与每项验证方法")
-    roles = ctx.services.roles
+    roles = ctx.roles
     unknown = sorted({t.role for t in args.tasks} - set(roles))
     if unknown:
         raise ToolFailure(f"未知的专家：{', '.join(unknown)}；可用：{', '.join(r for r in roles if r != 'producer')}")
@@ -1307,7 +1307,7 @@ async def read_notes(ctx: ToolContext, _: NoArgs):
     notes = ctx.state.get("team_notes")
     if not notes:
         return "暂无团队笔记"
-    return format_notes(notes, ctx.services.roles)
+    return format_notes(notes, ctx.roles)
 
 
 def format_notes(notes: list[dict], roles: dict) -> str:
