@@ -482,6 +482,7 @@ export default function TeamPanel({ project, subscribe, onOpenTab, draft, onDraf
               tasks={run.tasks}
               selected={taskFilter}
               onSelect={(id) => setTaskFilter((cur) => (cur === id ? null : id))}
+              onOpenRunLog={() => setReplayRunId(run.id)}
               planning={planning}
             />
             <ActivityFeed

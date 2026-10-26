@@ -209,3 +209,5 @@ cargo test --manifest-path src-tauri/Cargo.toml bundled_blender_lifecycle -- --i
 生成的安装包在 `desktop/src-tauri/target/release/bundle/nsis/`（`若境_<版本>_x64-setup.exe`；内置 Node.js 后体积以实际构建为准，界面使用系统 WebView2，缺失时安装程序会自动静默安装）。首次打包时，tauri 会从 GitHub 下载 NSIS 工具（带哈希校验），国内网络可为该命令设置 `HTTPS_PROXY`。数据目录为 `%APPDATA%\若境`；从旧版 Electron 安装包升级时，会自动卸载旧程序并保留数据。
 
 0.3.1 的安装包大小、SHA-256、实际回归结果及环境限制见 [本次打包验证记录](evidence/release-0.3.1.md)。构建目录不提交到 Git；交付时以对应源码提交和校验值核对安装包。
+
+包含建模首图预览、交付报告与运行记录入口的后续本地重建见 [P1/P2 交付验收记录](evidence/model-delivery-validation.md)。版本同为 `0.3.1`，需按该记录的安装包目录及 SHA-256 区分。

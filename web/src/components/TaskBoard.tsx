@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ChevronDown, LoaderCircle } from 'lucide-react'
+import { ChevronDown, History, LoaderCircle } from 'lucide-react'
 import { TASK_STATUS_LABEL } from '../feed'
 import { roleColor, roleOf, useMeta } from '../meta'
 import type { Task, SteeringInput } from '../types'
@@ -13,12 +13,13 @@ type Props = {
   tasks: Task[]
   selected: string | null
   onSelect: (taskId: string) => void
+  onOpenRunLog?: (taskId: string) => void
   planning: boolean
 }
 
 const TASK_TONE: Record<string, string> = { running: 'busy', completed: 'good', incomplete: 'warn', failed: 'bad', cancelled: 'warn' }
 
-export default function TaskBoard({ tasks, selected, onSelect, planning, runId, feedbackEnabled = false, decisions }: Props) {
+export default function TaskBoard({ tasks, selected, onSelect, onOpenRunLog, planning, runId, feedbackEnabled = false, decisions }: Props) {
   const { roles } = useMeta()
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
 
@@ -104,6 +105,20 @@ export default function TaskBoard({ tasks, selected, onSelect, planning, runId, 
                   {t.superseded && <span className="status-chip" title="制作人已安排补救任务替代此任务"><i />已替代</span>}
                   {!!t.changes?.length && <span className="status-chip" title="该任务改动过的文件">{t.changes.length} 个文件</span>}
                   {t.experience && <span className={'status-chip ' + (t.experience.passed ? 'good' : 'warn')}>{t.experience.passed ? '体验通过' : '体验待修复'}</span>}
+                  {runId && onOpenRunLog && (
+                    <button
+                      type="button"
+                      className="status-chip run-log-chip"
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        onOpenRunLog(t.id)
+                      }}
+                      title="打开本次运行的完整记录"
+                    >
+                      <History size={11} />
+                      运行记录
+                    </button>
+                  )}
                   <span className={'status-chip ' + (TASK_TONE[t.status] ?? '')}>
                     {t.status === 'running' ? <LoaderCircle size={11} className="spin" /> : <i />}
                     {TASK_STATUS_LABEL[t.status] ?? t.status}

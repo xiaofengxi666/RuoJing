@@ -59,7 +59,10 @@ def stats(objects):
 def make_material(spec):
     mat = bpy.data.materials.new(spec["id"])
     mat.use_nodes = True
-    bsdf = mat.node_tree.nodes.get("Principled BSDF")
+    # 节点名随界面语言本地化（中文界面是“原理化 BSDF”），只能按 type 查。
+    bsdf = next((node for node in mat.node_tree.nodes if node.type == "BSDF_PRINCIPLED"), None)
+    if bsdf is None:
+        raise ValueError("材质缺少 Principled BSDF 节点：" + spec["id"])
     color = [srgb_to_linear(c) for c in spec["color"]]
     bsdf.inputs["Base Color"].default_value = (*color, 1)
     bsdf.inputs["Roughness"].default_value = spec.get("roughness", 0.5)
@@ -166,7 +169,8 @@ def build_model(spec, out_blend, out_glb):
     bpy.context.scene["ruojing_model_spec"] = json.dumps(spec, ensure_ascii=True)
     save(out_blend)
     export_glb(out_glb)
-    return dict(blend=out_blend, glb=out_glb, geometry_report=report, stats=stats(visible_meshes()))
+    return dict(blend=out_blend, glb=out_glb, geometry_report=report, stats=stats(visible_meshes()),
+                blender_version=bpy.app.version_string)
 
 
 def recenter(origin):
@@ -296,8 +300,11 @@ def studio(scene, samples=16):
     world = scene.world or bpy.data.worlds.new("RJ_World")
     scene.world = world
     world.use_nodes = True
-    world.node_tree.nodes["Background"].inputs["Color"].default_value = (0.2, 0.21, 0.23, 1)
-    world.node_tree.nodes["Background"].inputs["Strength"].default_value = 0.8
+    background = next((node for node in world.node_tree.nodes if node.type == "BACKGROUND"), None)
+    if background is None:
+        raise ValueError("世界环境缺少 Background 节点，无法设置背景色")
+    background.inputs["Color"].default_value = (0.2, 0.21, 0.23, 1)
+    background.inputs["Strength"].default_value = 0.8
     for name, rotation, energy in (("RJ_Key", (0.9, 0.2, 0.6), 3.5), ("RJ_Fill", (1.1, -0.3, -2.2), 1.2),
                                    ("RJ_Rim", (-0.6, 0, 3.0), 2.0)):
         light = bpy.data.objects.new(name, bpy.data.lights.new(name, "SUN"))
@@ -316,13 +323,15 @@ def render_still(scene, target):
         bpy.ops.render.render(write_still=True)
 
 
-def views(path, out_dir, px=512):
-    """Orthographic front (-Y), side (+X), top and a three-quarter perspective on a neutral backdrop."""
+def views(path, out_dir, px=512, names=None):
+    """Render selected views; defaults to front (-Y), side (+X), top and three-quarter perspective."""
     objects = load(path)
     lo, hi = bounds(objects)
     center, size = (lo + hi) / 2, max(max(hi - lo), 1e-3)
     scene = bpy.context.scene
     scene.render.resolution_x = scene.render.resolution_y = px
+    scene.render.resolution_percentage = 100
+    scene.render.image_settings.file_format = "PNG"
     scene.render.film_transparent = False
     studio(scene)
     bpy.ops.mesh.primitive_plane_add(size=size * 8, location=(center.x, center.y, lo.z))
@@ -330,14 +339,19 @@ def views(path, out_dir, px=512):
     floor.name = "RJ_Floor"
     floor_mat = bpy.data.materials.new("RJ_Floor")
     floor_mat.use_nodes = True
-    floor_mat.node_tree.nodes["Principled BSDF"].inputs["Base Color"].default_value = (0.35, 0.36, 0.38, 1)
+    floor_bsdf = next((node for node in floor_mat.node_tree.nodes if node.type == "BSDF_PRINCIPLED"), None)
+    if floor_bsdf is not None:
+        floor_bsdf.inputs["Base Color"].default_value = (0.35, 0.36, 0.38, 1)
     floor.data.materials.append(floor_mat)
     cam = bpy.data.objects.new("RJ_Cam", bpy.data.cameras.new("RJ_Cam"))
     scene.collection.objects.link(cam)
     scene.camera = cam
     out, manifest = {}, {}
+    requested = None if names is None else set(names)
     for name, direction, ortho in (("front", (0, -1, 0), True), ("side", (1, 0, 0), True),
                                    ("top", (0, 0, 1), True), ("perspective", (0.85, -1.15, 0.75), False)):
+        if requested is not None and name not in requested:
+            continue
         cam.data.type = "ORTHO" if ortho else "PERSP"
         cam.data.ortho_scale = size * 1.35
         distance = size * (3.0 if ortho else 2.7)
@@ -382,6 +396,7 @@ def capture_render_settings(scene, cam):
 def inspect(path, out_glb=None):
     objects = load(path)
     info = stats(objects)
+    info["blender_version"] = bpy.app.version_string
     if out_glb:
         export_glb(out_glb)
         info["glb"] = out_glb
@@ -645,7 +660,7 @@ def main(args):
     if op == "model":
         emit(build_model(args["spec"], args["out_blend"], args["out_glb"]))
     elif op == "views":
-        emit(views(args["path"], args["out_dir"], args.get("px", 512)))
+        emit(views(args["path"], args["out_dir"], args.get("px", 512), args.get("names")))
     elif op == "inspect":
         emit(inspect(args["path"], args.get("out_glb")))
     elif op == "merge_clips":

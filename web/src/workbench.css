@@ -384,6 +384,8 @@ button.foot-warning:hover { text-decoration: underline; }
 .dep-chip.bad { color: var(--danger); }
 .task-chips { display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
 .task-chips .status-chip { font-size: 11px; }
+.run-log-chip { border: 0; cursor: pointer; color: var(--brand-ink); background: var(--brand-soft); }
+.run-log-chip:hover { background: color-mix(in srgb, var(--brand) 24%, var(--surface)); }
 .task-toggle svg { transition: transform .16s; }
 .task-toggle.open svg { transform: rotate(180deg); }
 .task-detail { margin: 10px 2px 2px 33px; padding-top: 10px; border-top: 1px dashed var(--border-strong); cursor: default; }

@@ -1,13 +1,15 @@
 import asyncio
 import json
+from pathlib import Path
 
 import httpx
 import pytest
 
 from ruojing.providers import model3d
+from ruojing.modeling.gltf import write_glb
 from ruojing.storage import content_revision
 
-GLB = b"glTF\x02\x00\x00\x00fake"
+GLB = write_glb({"asset": {"version": "2.0"}}, None)
 PNG = b"\x89PNG"
 
 
@@ -177,6 +179,43 @@ def test_generate_model_records_provider_task_id(services, monkeypatch):
     monkeypatch.setattr(model3d.Tripo, "generate", local_generate)
     asset = asyncio.run(svc.generate_model(pid, prompt="a knight", provider="tripo"))
     assert "provider_task_id" not in asset["meta"] and "provider_glb_sha256" not in asset["meta"]
+
+
+def test_generate_model_uses_single_fast_preview_and_writes_validation(services, monkeypatch):
+    svc = services([])
+    pid = svc.storage.create_project("生成模型预览", "godot", "3d")["id"]
+    svc.settings.update({"model3d": {"tripo": {"api_key": "k"}}})
+    monkeypatch.setattr(svc.blender, "executable", lambda: "blender")
+    calls = []
+
+    async def render(operation, **arguments):
+        calls.append((operation, arguments))
+        if operation == "inspect":
+            return {"triangles": 3, "blender_version": "5.2.0"}
+        assert operation == "views"
+        out_dir = Path(arguments["out_dir"])
+        out_dir.mkdir(parents=True, exist_ok=True)
+        (out_dir / "perspective.png").write_bytes(PNG)
+        return {"views": {"perspective": str(out_dir / "perspective.png")}}
+
+    async def fake_generate(self, *, prompt="", image=None):
+        return model3d.GeneratedModel(GLB)
+
+    monkeypatch.setattr(svc.blender, "call", render)
+    monkeypatch.setattr(model3d.Tripo, "generate", fake_generate)
+    asset = asyncio.run(svc.generate_model(pid, prompt="a knight", provider="tripo"))
+    assert [operation for operation, _ in calls] == ["inspect", "views"]
+    assert calls[1][1]["px"] == 384 and calls[1][1]["names"] == ["perspective"]
+    assert asset["preview_url"].endswith("perspective.png")
+    glb_path = svc.storage.asset_path(pid, asset)
+    validation = json.loads(glb_path.with_name(glb_path.stem + "_validation.json").read_text("utf-8"))
+    assert validation["source"] == "generated" and validation["deterministic"] is False
+    assert validation["external_assets"] == 0 and validation["errors"] == []
+    assert validation["checks"]["inspect"]["status"] == "passed"
+    assert validation["checks"]["preview"]["status"] == "passed"
+    assert validation["checks"]["external_assets"]["status"] == "passed"
+    assert validation["stats"]["blender_version"] == "5.2.0"
+    assert asset["meta"]["validation_report"]["url"].endswith("_validation.json")
 
 
 def test_generate_model_auto_selects_configured_provider_when_default_is_parametric(services, monkeypatch):

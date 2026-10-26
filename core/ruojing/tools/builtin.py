@@ -699,7 +699,7 @@ class ParametricArgs(BaseModel):
 
 @registry.register(
     "build_parametric_model",
-    "用基础形体组合（ModelSpec）在 Blender 中构建硬表面/低多边形 3D 模型，导出 glb 并返回几何质检报告与面数。"
+    "用基础形体组合（ModelSpec）在 Blender 中构建硬表面/低多边形 3D 模型，导出 glb 并返回几何质检报告、面数与透视预览地址。"
     "坐标：Z 轴向上、-Y 为正面、单位米；size 为旋转前的局部尺寸；圆柱/圆锥轴向为局部 Z。",
     ParametricArgs)
 async def build_parametric_model(ctx: ToolContext, args: ParametricArgs):
@@ -707,15 +707,21 @@ async def build_parametric_model(ctx: ToolContext, args: ParametricArgs):
         if ctx.state.get("production_route") == "blender":
             raise ToolFailure("当前要求高精度参考图建模；请启用 Blender 实时通道进行曲面精修，不能用基础体拼块冒充完成，也不能切换到生成式 3D。")
         raise ToolFailure("当前需求要求参考图角色的高保真模型，已禁止 Blender 参数化低模；请配置 Tripo、Meshy 或混元 3D 后调用 generate_3d_model。")
-    ctx.progress(f"正在通过 Blender 构建参数化 3D 模型：{args.name or args.spec.name}")
+    ctx.progress(f"正在通过 Blender 构建参数化 3D 模型：{args.name or args.spec.title}")
     asset = await ctx.services.build_parametric(ctx.project_id, args.spec, args.name)
     ctx.state.setdefault("blender_artifacts", []).append(asset["id"])
     ctx.services.publish_asset(ctx.project_id, asset, ctx.run_id, ctx.task_id, ctx.role)
     meta = asset["meta"]
     report = meta["geometry_report"]
     verdict = "存在硬性问题，必须修改后重新构建" if report.get("hard") else "几何质检通过"
-    return ToolOutput(json.dumps({"asset_id": asset["id"], "verdict": verdict, "geometry_report": report,
-                                  "stats": meta["stats"]}, ensure_ascii=False, indent=1), [asset["id"]], usage={"models": 1})
+    preview_url = asset.get("preview_url")
+    result = {"asset_id": asset["id"], "preview_url": preview_url,
+              "validation_report_url": (meta.get("validation_report") or {}).get("url"),
+              "verdict": verdict, "geometry_report": report, "stats": meta["stats"]}
+    if not preview_url:
+        result["preview_warning"] = "模型已生成，但快速预览未生成；可调用 review_model 重新渲染检查，当前尚未完成视觉评审。"
+    return ToolOutput(json.dumps(result, ensure_ascii=False, indent=1),
+                      [asset["id"], *([preview_url] if preview_url else [])], usage={"models": 1})
 
 
 class Generate3DArgs(BaseModel):
@@ -734,7 +740,9 @@ async def generate_3d_model(ctx: ToolContext, args: Generate3DArgs):
     asset = await ctx.services.generate_model(ctx.project_id, prompt=args.prompt, image_asset_id=args.image_asset_id,
                                               provider=args.provider, name=args.name)
     ctx.services.publish_asset(ctx.project_id, asset, ctx.run_id, ctx.task_id, ctx.role)
-    return ToolOutput(json.dumps({"asset_id": asset["id"], "stats": asset["meta"].get("stats")}, ensure_ascii=False),
+    return ToolOutput(json.dumps({"asset_id": asset["id"], "preview_url": asset.get("preview_url"),
+                                  "validation_report_url": (asset["meta"].get("validation_report") or {}).get("url"),
+                                  "stats": asset["meta"].get("stats")}, ensure_ascii=False),
                       [asset["id"]], usage={"models": 1})
 
 

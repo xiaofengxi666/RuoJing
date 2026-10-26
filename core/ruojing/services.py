@@ -9,7 +9,7 @@ from pathlib import Path
 
 from . import config
 from .engines import Engine, create_engines
-from .events import EventBus
+from .events import EventBus, now
 from .llm import ChatModel, OpenAICompatible, image_part, parse_json
 from .library import Library
 from .modeling import gltf
@@ -180,11 +180,21 @@ class Services:
         blend = glb.with_suffix(".blend")
         async with self.lanes.use("blender"):
             result = await self.blender.call("model", spec=spec.model_dump(), out_blend=str(blend), out_glb=str(glb))
-        preview = await self._views(glb)
+        preview = await self._views(glb, px=384, names=["perspective"])
+        report = result["geometry_report"]
+        stats = dict(result["stats"], blender_version=result.get("blender_version"))
+        hard = [issue for issue in report.get("issues", []) if issue.get("hard")]
+        validation = self._write_validation_report(
+            pid, glb, source="parametric", stats=stats, errors=hard,
+            extra={"geometry_report": report,
+                   "checks": {"geometry": {"status": "failed" if report.get("hard") or hard else "passed"},
+                              "preview": {"status": "passed" if preview else "failed"}},
+                   "spec_sha256": content_revision(json.dumps(spec.model_dump(), ensure_ascii=True, sort_keys=True).encode())})
         return self.storage.add_asset(pid, "model", glb, name=stem, source="parametric", prompt=spec.description,
                                       preview=preview, meta={"spec": spec.model_dump(), "blend": blend.name,
-                                                             "geometry_report": result["geometry_report"],
-                                                             "stats": result["stats"]})
+                                                             "geometry_report": report,
+                                                             "validation_report": validation,
+                                                             "stats": stats})
 
     async def generate_model(self, pid: str, *, prompt: str = "", image_asset_id: str | None = None,
                              provider: str | None = None, name: str = "") -> dict:
@@ -230,13 +240,24 @@ class Services:
             # 连同文件指纹一起记：绑骨时只有文件没改过才凭 id 引用，否则服务商绑的是旧版本
             meta.update(provider_task_id=generated.task_id, provider_glb_sha256=content_revision(generated.data))
         preview = None
+        inspect_status, preview_status = "not_run", "not_run"
         if self.blender.executable():
             try:
                 async with self.lanes.use("blender"):
                     meta["stats"] = await self.blender.call("inspect", path=str(glb))
-                preview = await self._views(glb)
+                inspect_status = "passed" if meta["stats"] else "unknown"
+                preview = await self._views(glb, px=384, names=["perspective"])
+                preview_status = "passed" if preview else "failed"
             except Exception as error:  # noqa: BLE001 — the model is still usable without a preview
                 meta["inspect_error"] = str(error)
+                inspect_status = "failed"
+        errors = [dict(kind="inspect", detail=meta["inspect_error"])] if meta.get("inspect_error") else []
+        validation = self._write_validation_report(
+            pid, glb, source="generated", stats=meta.get("stats") or {}, errors=errors,
+            extra={"provider": provider_id, "provider_task_id": generated.task_id,
+                   "provider_glb_sha256": meta.get("provider_glb_sha256"),
+                   "checks": {"inspect": {"status": inspect_status}, "preview": {"status": preview_status}}})
+        meta["validation_report"] = validation
         asset = self.storage.add_asset(pid, "model", glb, name=name or prompt[:40] or "3D 模型", source=provider_id,
                                        prompt=prompt, preview=preview, meta=meta)
         observation["artifacts"].append(asset["id"])
@@ -368,15 +389,41 @@ class Services:
                                             "sheet_file": png.with_suffix(".json").name,
                                             "issues": result["issues"]})
 
-    async def _views(self, glb: Path) -> Path | None:
+    async def _views(self, glb: Path, *, px: int = 512, names: list[str] | None = None) -> Path | None:
         out_dir = glb.with_name(glb.stem + "_views")
         try:
             async with self.lanes.use("blender"):
-                await self.blender.call("views", path=str(glb), out_dir=str(out_dir), px=512)
+                await self.blender.call("views", path=str(glb), out_dir=str(out_dir), px=px, names=names)
         except Exception:  # noqa: BLE001 — previews are optional
             return None
         perspective = out_dir / "perspective.png"
         return perspective if perspective.is_file() else None
+
+    def _write_validation_report(self, pid: str, glb: Path, *, source: str, stats: dict,
+                                 errors: list[dict] | None = None, extra: dict | None = None) -> dict:
+        """写实际检查结果；未执行或无法确认的检查不能等同于通过。"""
+        from .modeling.validation import audit_glb
+
+        audit = audit_glb(glb)
+        # 两条链路都没有可注入的随机种子：参数化由 spec 唯一决定，生成式由服务商决定。
+        report = dict(schema=2, source=source, asset=glb.name, created_at=now(),
+                      seed=None, deterministic=source == "parametric",
+                      seed_status="not_applicable" if source == "parametric" else "not_exposed",
+                      reproducibility="deterministic_spec" if source == "parametric" else "provider_generation",
+                      reproducibility_note="参数化复现依赖相同 ModelSpec 和 Blender 版本，不保证导出文件逐字节一致；生成式服务未暴露种子",
+                      stats=stats)
+        report.update(extra or {})
+        checks = {**report.get("checks", {}), **audit.pop("checks")}
+        report.update(audit)
+        report["checks"] = checks
+        report["errors"] = [*(errors or []), *report["errors"]]
+        if checks.get("preview", {}).get("status") != "passed":
+            report["warnings"].append(dict(kind="preview", detail="预览未生成或未检查，不代表视觉验收通过"))
+        report["scope"] = "结构检查与预览文件生成；不替代视觉评审"
+        path = glb.with_name(glb.stem + "_validation.json")
+        _atomic_write(path, json.dumps(report, ensure_ascii=False, indent=2).encode())
+        return dict(path=path.relative_to(self.storage.project_dir(pid)).as_posix(),
+                    url=self.storage.url(pid, path), errors=len(report["errors"]))
 
     async def _visual_critique(self, pid, asset, prompt, views, *, chat=None, reference_asset_id="", source_hash=None, render_manifest=None, reference_view="unspecified", review_context=None):
         from .visual import image_source, snapshot_image
