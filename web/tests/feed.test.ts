@@ -7,6 +7,17 @@ const event = (type: string, task_id: string, data: Record<string, unknown>): Ru
   type, task_id, data, seq: 1, ts: '2026-10-10T10:00:00Z', project_id: 'p', run_id: 'r', agent: 'qa',
 })
 
+test('peer review evidence survives live updates and hook audits stay quiet unless actionable', () => {
+  const report = { passed: false, summary: '接口需修复', files: { 'src/input.js': 'revision' },
+    issues: [{ severity: 'major', owner: 'web_engineer', path: 'src/input.js', detail: '导出名称与调用方不一致' }] }
+  const run = { tasks: [{ id: 'review', status: 'running' }] } as unknown as Run
+  const updated = reduceRun(run, event('task.status', 'review', { status: 'completed', peer_review_report: report }))
+  assert.deepEqual(updated.tasks[0].peer_review_report, report)
+  assert.deepEqual(reduceFeed([], event('harness.hook', 'review', { action: 'continue' }), () => ''), [])
+  assert.equal(reduceFeed([], event('harness.hook', 'review', { action: 'block', message: '需要当前版本校验' }), () => '').length, 1)
+  assert.equal(reduceFeed([], event('peer_review.report', 'review', report), () => '').length, 1)
+})
+
 test('run budget events update usage without feed noise and survive pause/resume replay', () => {
   const budget = { limit: 1000, used: 800, reserved: 0, remaining: 200, exhausted: false,
     blocked: true, required: 356, estimated_tokens: 0, unknown_requests: 0 }

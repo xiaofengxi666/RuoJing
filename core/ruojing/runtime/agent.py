@@ -13,6 +13,7 @@ from ..model_policy import ModelCapabilityError, prepare_request
 from ..pricing import price_snapshot
 from ..quality import PROFILES
 from .roles import Role
+from .hooks import HookBlocked, dispatch as dispatch_hook, remember_notes, require as require_hook
 from .tools import ToolContext, ToolOutput, ToolRegistry
 from .budget import RunBudgetPause
 from .context import ContextLimitError, ContextWindow, estimate_tokens, model_output_limit, request_size
@@ -31,6 +32,17 @@ NUDGES = {
                                 "避免可能被判为敏感的措辞。"),
     "missing_stop_tool": (1, "本任务必须调用 {tools} 提交结构化结果后才算完成，仅回复文字无效。请现在调用该工具提交。"),
 }
+MULTIPART_WRITE_NUDGE = (
+    "回复再次超出输出长度上限被截断，本批工具调用均未执行。若正在生成长文件，请改用以下分段写入流程：\n"
+    "1. 新文件先用 write_file 写最小合法骨架，只放一个独占一行的唯一续写标记，例如 JS 的 /* PART-1 */，"
+    "HTML 则用 <!-- PART-1 -->。已有文件先 read_file，保留现有内容，用 edit_file 在合适位置插入标记，不能覆盖成空骨架。\n"
+    "2. 每轮只提交一次小范围 edit_file：old 精确匹配当前标记，new 为一小段完整实现及下一个唯一标记。"
+    "例如替换 PART-1 所在注释为本段代码和 PART-2 注释；不要一次提交所有分段。"
+    "等待本轮工具成功后才继续；发生版本冲突时先 read_file，再合并最新内容重试。\n"
+    "3. 最后一段移除续写标记，read_file 核对没有 PART- 标记或未实现占位，再执行适用的校验；"
+    "骨架或未填完的文件不能算交付完成。\n"
+    "若截断的是 submit_plan 或其他结构化结果，请精简本批参数，保留必需依赖和验收项。"
+)
 # 参考 DeepSeek Harness 的 repeat-tool-reminder（未复制代码）：同一工具以完全相同的参数连续调用
 # 达到这些次数时追加一条建议性提醒；不阻止调用，失败重复仍由 repeated_failures 纠正与终止。
 REPEAT_THRESHOLDS = (3, 5, 8)
@@ -121,6 +133,9 @@ class Agent:
             ctx.state["mcp_allowlist"] = allow
             if not allow:
                 self.allowed_tools = [name for name in self.allowed_tools if not name.startswith("mcp_")]
+        if ctx.state.get("peer_review_target"):
+            from .peer_review import REVIEW_TOOLS
+            self.allowed_tools = [name for name in self.allowed_tools if name in {*REVIEW_TOOLS, "read_tool_output"}]
 
     async def run(self, task: str) -> AgentResult:
         self.journal = None
@@ -173,12 +188,31 @@ class Agent:
             raise RecoveryRequired("中断时有工具尚未确认执行结果，请核对后选择重试或跳过。", pending)
         try:
             result = await self._run(task, result)
+            for correction in range(2):
+                if result.status != "completed":
+                    break
+                check = self.ctx.state.get("engine_checks", {}).get("validate", {})
+                outcome = await dispatch_hook(self.ctx, "before_finish", status=result.status,
+                    changed_files=[item["path"] for item in self.ctx.state.get("file_changes", [])],
+                    validation_current=bool(check.get("ok") and check.get("revision") ==
+                                            self.ctx.services.storage.game_revision(self.ctx.project_id)))
+                if not outcome.blocked:
+                    break
+                result.status, result.termination_reason = "incomplete", "hook_blocked"
+                result.text = "；".join(outcome.notes)
+                if correction or self.execution["step"] >= self.max_steps:
+                    break
+                self.messages.append({"role": "user", "content": "完成前检查：" + result.text})
+                self.execution.update(phase="sample", step=self.execution["step"] + 1)
+                result = await self._run(task, result)
         except RunBudgetPause:
             self._checkpoint()
             raise
         except ContextLimitError as error:
             result.text = str(error)
             result.termination_reason = "context_limit"
+        except HookBlocked as error:
+            result.status, result.termination_reason, result.text = "incomplete", "hook_blocked", str(error)
         except LLMError as error:
             result.text = str(error)
             # 空响应在模型层已重试过；与循环内的空回复一致，记为未完成以便按能力不足升级模型。
@@ -280,7 +314,12 @@ class Agent:
 
     async def _run(self, task: str, result: AgentResult) -> AgentResult:
         messages, state = self.messages, self.execution
-        tools = self.registry.specs(self.allowed_tools)
+        tools = self.registry.specs(self.allowed_tools, guides=self.ctx.harness.tool_guides if self.ctx.harness else None)
+        system_messages = [message for message in messages if message.get("role") == "system"]
+        result.diagnostics["prompt_budget"] = dict(
+            system_chars=sum(len(str(message.get("content", ""))) for message in system_messages),
+            system_tokens=estimate_tokens(system_messages), tool_schema_tokens=estimate_tokens([], tools),
+            system_and_tools_tokens=estimate_tokens(system_messages, tools), tool_count=len(tools), estimated=True)
         while True:
             if state["step"] > self.max_steps and not self._continue_budget():
                 break
@@ -520,6 +559,8 @@ class Agent:
             return False
         used[reason] = used.get(reason, 0) + 1
         if reason == "model_length":
+            if used[reason] == 2 and {"read_file", "write_file", "edit_file"}.issubset(self.allowed_tools):
+                text = MULTIPART_WRITE_NUDGE
             self.execution["length_recoveries"] = self.execution.get("length_recoveries", 0) + 1
             cfg = self.ctx.services.settings.section("llm")
             selected = (self.ctx.state.get("model_override")
@@ -600,6 +641,8 @@ class Agent:
 
         def on_tool_call(tc: ToolCall, _index: int):
             nonlocal prewarm_barrier
+            if self.ctx.harness is not None and self.ctx.harness.content.get("hooks"):
+                return  # Configured lifecycle observers see committed calls only.
             if self.ctx.token_budget is not None:
                 # Speculative model-backed tools must not reserve against an
                 # uncommitted response or hold a lane while its parent is waiting.
@@ -658,6 +701,13 @@ class Agent:
 
     async def _chat(self, messages, tools, result, purpose, **kwargs):
         self._check_budget()
+        outcome = await dispatch_hook(self.ctx, "before_model", purpose=purpose, message_count=len(messages),
+                                      tool_count=len(tools or []))
+        require_hook(outcome)
+        notes = [*self.ctx.state.pop("hook_notes", []), *outcome.notes]
+        if notes:
+            messages.append({"role": "user", "content": "运行时检查提醒：\n" + "\n".join(notes[-8:])})
+            self._drop_stale_reasoning(messages)
         tier = self.ctx.state.get("model_tier")
         selected = self.ctx.state.get("model_override") or self.ctx.services.model_name(self.role.id, purpose, tier=tier)
         cfg = self.ctx.services.settings.section("llm")
@@ -730,16 +780,21 @@ class Agent:
                 record["elapsed_ms"] = round((time.monotonic() - started) * 1000)
                 result.model_calls.append(record)
                 self.ctx.emit("agent.model_call", record)
+                remember_notes(self.ctx, await dispatch_hook(self.ctx, "after_model", purpose=purpose,
+                    status=record["status"], model=record["model"], elapsed_ms=record["elapsed_ms"]))
 
     async def _call(self, call, key):
         recorded = self.journal.tool_record(key) if self.journal else None
         if recorded and recorded["type"] == "tool.completed" and not recorded["data"].get("uncertain"):
             data = recorded["data"]
             output = ToolOutput(data["text"], data["artifacts"], data.get("usage", {}),
-                                data.get("timed_out", False), data.get("error_code"))
+                                data.get("timed_out", False), data.get("error_code"),
+                                error_category=data.get("error_category"), elapsed_ms=data.get("elapsed_ms", 0))
             self.ctx.emit("tool.completed", {"call_id": call.id, "tool": call.name, "ok": data["ok"],
                                             "output": output.text[:4000], "artifacts": output.artifacts, "replayed": True,
-                                            "timed_out": output.timed_out, "error_code": output.error_code})
+                                            "timed_out": output.timed_out, "error_code": output.error_code,
+                                            "error_category": output.error_category, "elapsed_ms": output.elapsed_ms,
+                                            "usage": output.usage})
             return data["ok"], output
         if recorded and recorded["type"] == "tool.resolved" and recorded["data"]["decision"] == "answer":
             output = ToolOutput(str(recorded["data"].get("value") or ""))
@@ -810,11 +865,14 @@ class Agent:
             self.journal.append("tool.completed", {"key": key, "call": asdict(call), "ok": ok, "text": output.text,
                                                    "artifacts": output.artifacts, "usage": output.usage,
                                                    "timed_out": output.timed_out, "error_code": output.error_code,
+                                                   "error_category": output.error_category, "elapsed_ms": output.elapsed_ms,
                                                    "uncertain": uncertain, "approval_target": approval_target,
                                                    "state": saved_state(self.ctx)})
         self.ctx.emit("tool.completed", {"call_id": call.id, "tool": call.name, "ok": ok, "output": output.text[:4000],
                                          "artifacts": output.artifacts, "timed_out": output.timed_out,
-                                         "uncertain": uncertain, "error_code": output.error_code})
+                                         "uncertain": uncertain, "error_code": output.error_code,
+                                         "error_category": output.error_category, "elapsed_ms": output.elapsed_ms,
+                                         "usage": output.usage})
         if uncertain and self.journal:
             # The timeout outcome is durable, but its external effects still need a decision.
             # Pause before another tool/model call; never finalize this session as unresumable.

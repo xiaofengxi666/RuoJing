@@ -10,6 +10,7 @@ import uuid
 from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable
 
+import httpx
 from pydantic import BaseModel, Field, ValidationError
 
 from ..storage import _atomic_write, safe_join
@@ -17,10 +18,12 @@ from ..paths import filesystem_path
 from .context import excerpt
 from .rollout import JournalError, RecoveryRequired
 from .budget import RunBudgetPause, RunTokenBudget
+from .hooks import dispatch as dispatch_hook, remember_notes, require as require_hook
 from ..llm import LLMError, cached_tokens, cache_creation_tokens
 from ..model_policy import ModelCapabilityError, prepare_request
 from ..pricing import price_snapshot
 from ..task_changes import capture as capture_changes, record_change
+from ..operations import error_code, error_category
 
 MAX_OUTPUT = 12_000
 # A hung handler must not hold a task slot forever. Individual tools may override
@@ -31,6 +34,14 @@ DEFAULT_TOOL_TIMEOUT = 600.0
 class ToolFailure(Exception):
     """Expected failure with a message meant for the model."""
 
+    def __init__(self, message: str, *, error_code: str | None = None, artifacts: list[str] | None = None,
+                 usage: dict | None = None, uncertain: bool = False):
+        super().__init__(message)
+        self.error_code = error_code
+        self.artifacts = artifacts or []
+        self.usage = usage or {}
+        self.uncertain = uncertain
+
 
 @dataclass
 class ToolOutput:
@@ -40,6 +51,8 @@ class ToolOutput:
     timed_out: bool = False
     error_code: str | None = None
     uncertain: bool = False
+    error_category: str | None = None
+    elapsed_ms: int = 0
 
 
 class Lanes:
@@ -79,6 +92,11 @@ class ToolContext:
     model_request_index: int = 0
     record_permission: Callable[[dict], None] | None = None
     visual_context: Callable[[], dict] | None = None
+    harness: Any = None  # Immutable run configuration, kept outside mutable journal state.
+
+    @property
+    def roles(self):
+        return self.harness.roles if self.harness is not None else self.services.roles
 
     async def chat(self, messages, tools=None, *, budget_defer_safe=False, **kwargs):
         """Model-backed tools share the run allowance, including their vision calls.
@@ -87,6 +105,11 @@ class ToolContext:
         external mutations before this request (immutable diagnostic snapshots
         are safe to recreate). It does not authorize replay after an uncertain tool timeout.
         """
+        outcome = await dispatch_hook(self, "before_model", purpose=self.active_tool or "tool",
+                                      message_count=len(messages), tool_count=len(tools or []))
+        require_hook(outcome)
+        if outcome.notes:
+            messages = [*messages, {"role": "user", "content": "运行时检查提醒：\n" + "\n".join(outcome.notes)}]
         cfg = self.services.settings.section("llm")
         kwargs["model"] = kwargs.get("model") or cfg["model"]
         try:
@@ -130,10 +153,13 @@ class ToolContext:
             record.update(status="failed", error_code=error.code)
             raise
         finally:
-            if not paused and self.record_model_call:
+            if not paused:
                 record["elapsed_ms"] = round((time.monotonic() - started) * 1000)
-                self.record_model_call(record)
-                self.emit("agent.model_call", record)
+                if self.record_model_call:
+                    self.record_model_call(record)
+                    self.emit("agent.model_call", record)
+                remember_notes(self, await dispatch_hook(self, "after_model", purpose=self.active_tool or "tool",
+                    status=record["status"], model=record["model"], elapsed_ms=record["elapsed_ms"]))
 
     def writable_state(self) -> dict:
         return self.staged_state if self.staged_state is not None else self.state
@@ -267,8 +293,10 @@ class ToolRegistry:
     def names(self) -> list[str]:
         return sorted(self._tools)
 
-    def specs(self, names: list[str]) -> list[dict]:
-        return [self._tools[n].spec() for n in names if n in self._tools]
+    def specs(self, names: list[str], *, guides=None) -> list[dict]:
+        from .tool_guides import apply_guides
+        result = [self._tools[n].spec() for n in names if n in self._tools]
+        return apply_guides(result, guides) if guides else result
 
     def supports_parallel(self, name: str) -> bool:
         tool = self._tools.get(name)
@@ -279,25 +307,48 @@ class ToolRegistry:
         return bool(tool and tool.replay_safe)
 
     async def call(self, ctx: ToolContext, name: str, raw_arguments: str | dict, allowed: list[str]) -> tuple[bool, ToolOutput]:
+        started = time.monotonic()
+        try:
+            ok, output = await self._call(ctx, name, raw_arguments, allowed)
+        except asyncio.CancelledError:
+            ctx.emit("tool.cancelled", {"call_id": ctx.active_call_id, "tool": name,
+                "error_code": "CANCELLED", "error_category": "cancelled",
+                "uncertain": not self.replay_safe(name),
+                "elapsed_ms": round((time.monotonic() - started) * 1000)})
+            raise
+        if not ok:
+            output.error_code = output.error_code or "EXECUTION_FAILED"
+        output.error_category = error_category(output.error_code)
+        output.timed_out = output.timed_out or output.error_category == "timeout"
+        output.elapsed_ms = round((time.monotonic() - started) * 1000)
+        remember_notes(ctx, await dispatch_hook(ctx, "after_tool", tool=name, ok=ok,
+            error_code=output.error_code, uncertain=output.uncertain, elapsed_ms=output.elapsed_ms))
+        return ok, output
+
+    async def _call(self, ctx: ToolContext, name: str, raw_arguments: str | dict, allowed: list[str]) -> tuple[bool, ToolOutput]:
         from .production_routes import route_allows_tool
         from .permissions import Decision, audit, enforce, evaluate
         if not route_allows_tool(ctx.state.get("production_route", "auto"), name):
             audit(ctx, name, raw_arguments, Decision("deny", "production_route", "所选制作路线禁止此工具。"))
-            return False, ToolOutput(f"错误：用户选择的制作方式禁止调用 {name}；请沿用当前制作路线。")
+            return False, ToolOutput(f"错误：用户选择的制作方式禁止调用 {name}；请沿用当前制作路线。", error_code="PERMISSION_DENIED")
         tool = self._tools.get(name)
         if tool is None or name not in allowed:
             audit(ctx, name, raw_arguments, Decision("deny", "role_scope", "当前角色未获该工具授权。"))
-            return False, ToolOutput(f"错误：当前角色不能使用工具 {name}。可用工具：{', '.join(allowed)}")
+            return False, ToolOutput(f"错误：当前角色不能使用工具 {name}。可用工具：{', '.join(allowed)}", error_code="PERMISSION_DENIED")
         try:
             arguments = json.loads(raw_arguments or "{}") if isinstance(raw_arguments, str) else raw_arguments
             parsed = tool.args.model_validate(arguments)
         except json.JSONDecodeError as error:
-            return False, ToolOutput(f"错误：参数不是合法 JSON（{error}）")
+            return False, ToolOutput(f"错误：参数不是合法 JSON（{error}）", error_code="INVALID_ARGUMENTS")
         except ValidationError as error:
-            return False, ToolOutput("错误：参数校验失败\n" + _validation_text(error))
+            return False, ToolOutput("错误：参数校验失败\n" + _validation_text(error), error_code="INVALID_ARGUMENTS")
         decision = evaluate(ctx, name, parsed.model_dump())
         if decision and not enforce(ctx, name, parsed.model_dump(), decision):
             return False, ToolOutput("错误：" + decision.reason, error_code="PERMISSION_DENIED")
+        outcome = await dispatch_hook(ctx, "before_tool", tool=name, arguments=parsed.model_dump())
+        if outcome.blocked:
+            return False, ToolOutput("操作前检查未通过：" + "；".join(outcome.notes), error_code="HOOK_BLOCKED")
+        remember_notes(ctx, outcome)
         timeout = tool.deadline()
         remaining = ctx.deadline - asyncio.get_running_loop().time() if ctx.deadline is not None else None
         task_limited = remaining is not None and remaining <= timeout
@@ -307,42 +358,49 @@ class ToolRegistry:
             return False, ToolOutput("错误：任务运行时长预算已耗尽，该工具未执行。", timed_out=True,
                                      error_code="TASK_TIME_BUDGET")
 
-        def expired(own_deadline: bool):
+        def expired(own_deadline: bool, error=None):
             code = "TASK_TIME_BUDGET" if own_deadline and task_limited else "TOOL_TIMEOUT"
             detail = ("错误：任务运行时长预算已耗尽，已结束工具等待。" if code == "TASK_TIME_BUDGET" else
                       f"错误：工具 {name} 执行超过 {timeout:g} 秒，已结束等待。" if own_deadline else
                       f"错误：工具 {name} 的内部调用超时，已结束等待。")
             if not tool.replay_safe:
                 detail += "执行结果未确认，先检查实际状态，不要原样重试。"
-            return False, ToolOutput(detail, timed_out=True, error_code=code, uncertain=not tool.replay_safe)
+            source = getattr(error, "__cause__", None) or error
+            return False, ToolOutput(detail, timed_out=True, error_code=code, uncertain=not tool.replay_safe,
+                artifacts=getattr(source, "operation_artifacts", []), usage=getattr(source, "operation_usage", {}))
 
         guard = asyncio.timeout(timeout)
         try:
             async with guard:
                 with capture_changes(lambda pid, path, before, after: record_change(ctx, pid, path, before, after)):
                     output = await tool.handler(ctx, parsed)
-        except TimeoutError:
+        except TimeoutError as error:
             # TimeoutError is an OSError subclass; this clause must precede the OSError tuple below.
-            return expired(guard.expired())
+            return expired(guard.expired(), error)
         except asyncio.CancelledError:
             raise
         except ToolFailure as error:
             if guard.expired():
                 return expired(True)
-            return False, ToolOutput(f"错误：{error}")
+            return False, ToolOutput(f"错误：{error}", artifacts=error.artifacts, usage=error.usage,
+                                     error_code=error.error_code, uncertain=error.uncertain)
         except (RecoveryRequired, JournalError):
             # A tool may need a user decision before it can touch the outside world.
             # Let it pause the run instead of turning the request into a text failure.
             raise
-        except (ValueError, KeyError, FileNotFoundError, OSError, RuntimeError) as error:
+        except (ValueError, KeyError, FileNotFoundError, OSError, RuntimeError, httpx.HTTPError) as error:
             if guard.expired():
                 return expired(True)
-            return False, ToolOutput(f"错误：{type(error).__name__}: {error}")
+            return False, ToolOutput(f"错误：{type(error).__name__}: {error}", error_code=error_code(error),
+                artifacts=getattr(error, "operation_artifacts", []), usage=getattr(error, "operation_usage", {}),
+                uncertain=bool(getattr(error, "uncertain", False) or getattr(error, "operation_uncertain", False)))
         except Exception as error:  # noqa: BLE001 — surface unexpected bugs to the model and the log
             if guard.expired():
                 return expired(True)
             ctx.emit("log", {"level": "error", "message": traceback.format_exc(limit=4)})
-            return False, ToolOutput(f"内部错误：{type(error).__name__}: {error}")
+            return False, ToolOutput(f"内部错误：{type(error).__name__}: {error}", error_code=error_code(error),
+                artifacts=getattr(error, "operation_artifacts", []), usage=getattr(error, "operation_usage", {}),
+                uncertain=bool(getattr(error, "operation_uncertain", False)))
         if guard.expired():
             # A handler may suppress cancellation while cleaning up. That is still a timeout.
             return expired(True)

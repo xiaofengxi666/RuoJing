@@ -10,8 +10,10 @@ from pathlib import Path
 
 import httpx
 
+from ...operations import OperationError, http_error_code
 
-class Model3DError(RuntimeError):
+
+class Model3DError(OperationError):
     pass
 
 
@@ -58,13 +60,16 @@ async def _poll(client: httpx.AsyncClient, url: str, headers: dict, read, interv
     """`read(json)` returns (done, url_or_None, error_or_None)."""
     for _ in range(attempts):
         response = await client.get(url, headers=headers)
+        if response.status_code >= 400:
+            raise Model3DError(f"3D 状态查询失败 HTTP {response.status_code}",
+                               error_code=http_error_code(response.status_code), uncertain=True)
         done, result, error = read(response.json())
         if error:
             raise Model3DError(error)
         if done:
             return result
         await asyncio.sleep(interval)
-    raise Model3DError("3D 生成超时")
+    raise Model3DError("3D 生成超时", error_code="TIMEOUT", uncertain=True)
 
 
 class Model3DProvider:
@@ -85,7 +90,7 @@ class Model3DProvider:
 
     async def animate(self, source: RigSource, *, rig_type: str | None, motions: list[str],
                       height: float = 1.7) -> AnimatedModel:
-        raise Model3DError(f"{self.name} 不支持自动绑骨与动画")
+        raise Model3DError(f"{self.name} 不支持自动绑骨与动画", error_code="UNSUPPORTED_OPERATION")
 
 
 class Tripo(Model3DProvider):
@@ -111,9 +116,16 @@ class Tripo(Model3DProvider):
     async def _create(self, client: httpx.AsyncClient, endpoint: str, body: dict) -> dict:
         response = await client.post(f"{self.base}/{endpoint}", headers=self._headers(), json=body)
         try:
-            return response.json()
+            data = response.json()
         except ValueError:
-            return {"code": response.status_code, "message": response.text[:300]}
+            data = {"code": response.status_code, "message": response.text[:300]}
+        if response.status_code in {401, 403, 429} or response.status_code >= 500:
+            detail = str(data.get("message", ""))[:300] if isinstance(data, dict) else ""
+            if self.config.get("api_key"):
+                detail = detail.replace(self.config["api_key"], "***")
+            raise Model3DError(f"Tripo 请求失败 HTTP {response.status_code}：{detail}",
+                               error_code=http_error_code(response.status_code))
+        return data
 
     async def _submit(self, client: httpx.AsyncClient, endpoint: str, body: dict) -> str:
         created = await self._create(client, endpoint, body)
@@ -258,6 +270,8 @@ class Meshy(Model3DProvider):
 
     async def _submit(self, client: httpx.AsyncClient, path: str, body: dict) -> str:
         response = await client.post(f"{self.base}/{path}", headers=self._headers(), json=body)
+        if response.status_code in {401, 403, 429} or response.status_code >= 500:
+            raise Model3DError(f"Meshy 请求失败 HTTP {response.status_code}", error_code=http_error_code(response.status_code))
         try:
             created = response.json()
         except ValueError:
@@ -369,9 +383,10 @@ class Hunyuan3DLocal(Model3DProvider):
             try:
                 response = await client.post(self.config["base_url"].rstrip("/") + "/generate", json=body)
             except httpx.ConnectError:
-                raise Model3DError(f"无法连接混元3D 服务：{self.config['base_url']}") from None
+                raise Model3DError("无法连接混元3D 服务", error_code="CONNECTION_FAILED") from None
             if response.status_code >= 400 or not response.content.startswith(b"glTF"):
-                raise Model3DError(f"混元3D 生成失败：{response.text[:300]}")
+                raise Model3DError(f"混元3D 生成失败 HTTP {response.status_code}",
+                                   error_code=http_error_code(response.status_code) if response.status_code >= 400 else "ARTIFACT_INVALID")
             return GeneratedModel(response.content)
 
 

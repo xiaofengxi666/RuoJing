@@ -1,0 +1,98 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { api, errMsg } from '../api'
+import type { IterationDraft, IterationFeedback, IterationFeedbackInput, Project } from '../types'
+import { DECISION_LABELS } from '../iteration'
+import { ValidationBriefSummary } from './ValidationBriefEditor'
+import './iteration.css'
+
+type Form = Omit<IterationFeedbackInput, 'request_id' | 'expected_revision' | 'confirmed'>
+const blank = (): Form => ({ reviewer: '', player: 'self', understanding: 'unknown', replay: 'unknown',
+  observations: '', highlights: '', decision: 'adjust', reason: '', next_change: '' })
+
+export default function IterationPanel({ project, revision, onDraft, readOnly = false, filterRevision }: {
+  project: Project; revision?: string; onDraft?: (draft: IterationDraft) => void; readOnly?: boolean; filterRevision?: string
+}) {
+  const [items, setItems] = useState<IterationFeedback[]>([])
+  const [currentRevision, setCurrentRevision] = useState('')
+  const [form, setForm] = useState<Form>(blank)
+  const [confirmed, setConfirmed] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [loaded, setLoaded] = useState(false)
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+  const request = useRef<{ payload: string; id: string } | null>(null)
+  const refresh = useCallback(async () => {
+    const result = await api.iterations(project.id)
+    setItems(result.items); setCurrentRevision(result.current_revision); setLoaded(true)
+  }, [project.id])
+  useEffect(() => { let live = true
+    api.iterations(project.id).then(result => { if (live) { setItems(result.items); setCurrentRevision(result.current_revision); setLoaded(true) } })
+      .catch(e => { if (live) setError(errMsg(e)) })
+    return () => { live = false }
+  }, [project.id, revision, filterRevision])
+  useEffect(() => { setConfirmed(false); request.current = null }, [revision])
+  const update = <K extends keyof Form>(key: K, value: Form[K]) => { setForm(prev => ({ ...prev, [key]: value })); setNotice('') }
+  const stale = !!revision && !!currentRevision && revision !== currentRevision
+  const save = async (event: React.FormEvent) => {
+    event.preventDefault()
+    if (busy || !confirmed || !revision || stale) return
+    const payload = { ...form, reviewer: form.reviewer.trim(), observations: form.observations.trim(), reason: form.reason.trim(),
+      highlights: form.highlights.trim(), next_change: form.decision === 'stop' ? '' : form.next_change.trim(), expected_revision: revision, confirmed: true as const }
+    const serialized = JSON.stringify(payload)
+    if (request.current?.payload !== serialized) request.current = { payload: serialized, id: crypto.randomUUID() }
+    setBusy(true); setError(''); setNotice('')
+    try {
+      const saved = await api.addIteration(project.id, { ...payload, request_id: request.current.id })
+      setItems(prev => [saved, ...prev.filter(item => item.id !== saved.id)])
+      setNotice(saved.memory_warning || '反馈与决定已保存。生成草稿后仍可编辑，发送才开始制作。')
+      setForm(prev => ({ ...blank(), reviewer: prev.reviewer, player: prev.player })); setConfirmed(false); request.current = null
+    } catch (e) { setError(errMsg(e)); void refresh().catch(() => {}) }
+    finally { setBusy(false) }
+  }
+  const draft = async (id: string) => {
+    if (busy) return
+    setBusy(true); setError('')
+    try { onDraft?.(await api.iterationDraft(project.id, id)) }
+    catch (e) { setError(errMsg(e)) }
+    finally { setBusy(false) }
+  }
+  const visibleItems = filterRevision ? items.filter(item => item.revision === filterRevision) : items
+  return <details className="iteration-panel" open={readOnly}>
+    <summary>{readOnly ? '真人试玩与迭代决定' : '记录真人试玩与下一轮决定'}{loaded ? ' · ' + visibleItems.length + ' 条记录' : ''}</summary>
+    <p>记录观察，再决定保留、调整或停止。反馈独立于工程与自动试玩验收，不会把未通过项改为通过。</p>
+    {!readOnly && <>
+      <ValidationBriefSummary stage={project.creation_stage} brief={project.validation_brief}/>
+      {stale && <p role="alert">工程已变化，请点击试玩区“重新加载”，再次试玩后提交。</p>}
+      {!revision && <p role="status">等待当前工程试玩准备完成。</p>}
+      <form onSubmit={save}>
+        <fieldset className="iteration-fields" disabled={busy || !loaded || !revision || stale}>
+          <div className="iteration-grid">
+            <label>记录人（自行填写）<input name="reviewer" required maxLength={80} value={form.reviewer} onChange={e => update('reviewer', e.target.value)} placeholder="姓名或昵称"/></label>
+            <label>谁进行了试玩<select name="player" value={form.player} onChange={e => update('player', e.target.value as Form['player'])}><option value="self">我自己</option><option value="other">其他玩家，我记录观察</option></select></label>
+            <label>玩家是否理解目标和操作<select name="understanding" value={form.understanding} onChange={e => update('understanding', e.target.value as Form['understanding'])}><option value="unknown">尚未判断</option><option value="yes">无需解释即可理解</option><option value="with_help">需要解释或帮助</option><option value="no">仍不理解</option></select></label>
+            <label>是否主动重玩<select name="replay" value={form.replay} onChange={e => update('replay', e.target.value as Form['replay'])}><option value="unknown">未观察到</option><option value="yes">是</option><option value="no">否</option></select></label>
+          </div>
+          <label>观察到什么<input name="observations" required minLength={2} maxLength={2000} value={form.observations} onChange={e => update('observations', e.target.value)} placeholder="卡住、失败或退出的具体位置，以及玩家的反应"/></label>
+          <label>值得保留的瞬间<textarea name="highlights" rows={2} maxLength={1000} value={form.highlights} onChange={e => update('highlights', e.target.value)}/></label>
+          <label>本轮决定<select name="decision" value={form.decision} onChange={e => update('decision', e.target.value as Form['decision'])}>{Object.entries(DECISION_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
+          <label>决定的理由<textarea name="reason" required minLength={2} rows={2} maxLength={1000} value={form.reason} onChange={e => update('reason', e.target.value)}/></label>
+          {form.decision !== 'stop' && <label>下一轮具体修改{form.decision === 'keep' ? '（可选）' : ''}<textarea name="next_change" required={form.decision === 'adjust'} minLength={2} rows={2} maxLength={1000} value={form.next_change} onChange={e => update('next_change', e.target.value)} placeholder="只写下一轮最值得验证的修改"/></label>}
+          <label className="iteration-confirm"><input name="confirmed" type="checkbox" required checked={confirmed} onChange={e => setConfirmed(e.target.checked)}/>我确认以上来自对本次加载版本的真实试玩，决定由我作出。</label>
+          <small>对应工程：{revision?.slice(0, 12)}。记录人由填写者声明；系统不推断玩家身份或趣味性。</small>
+          <div className="iteration-actions"><button type="submit" className="primary" disabled={!confirmed}>{busy ? '保存中…' : '保存试玩反馈与决定'}</button></div>
+        </fieldset>
+      </form>
+    </>}
+    {error && <p className="job-error" role="alert">{error} <button className="text-button" disabled={busy} onClick={() => void refresh().then(() => setError('')).catch(e => setError(errMsg(e)))}>刷新记录</button></p>}
+    {notice && <p role="status">{notice}</p>}
+    <div className="iteration-records">{visibleItems.map(item => <details className="iteration-record" key={item.id}>
+      <summary><strong>{DECISION_LABELS[item.decision]}</strong><span>{item.reviewer} · {new Date(item.created_at).toLocaleString()}</span><span>{item.revision === currentRevision ? '当前工程版本' : '历史版本 · 需重新试玩'}</span></summary>
+      <p>来源：{item.id} · 工程 {item.revision.slice(0, 12)}</p>
+      <p>试玩者：{item.player === 'self' ? '记录人自己' : '其他玩家'}；目标理解：{{ yes: '无需解释', with_help: '需要帮助', no: '仍不理解', unknown: '未判断' }[item.understanding]}；主动重玩：{{ yes: '是', no: '否', unknown: '未观察到' }[item.replay]}</p>
+      <ValidationBriefSummary stage={item.creation_stage} brief={item.validation_brief}/>
+      <p>观察：{item.observations}</p>{item.highlights && <p>值得保留：{item.highlights}</p>}<p>决定理由：{item.reason}</p>
+      {item.next_change && <p>下一轮修改：{item.next_change}</p>}
+      {onDraft && item.decision !== 'stop' && item.next_change.length >= 2 && <button type="button" className="secondary" disabled={busy || item.revision !== currentRevision} onClick={() => void draft(item.id)}>生成下一轮任务草稿</button>}
+    </details>)}{loaded && !visibleItems.length && <p className="muted">还没有真人试玩记录。</p>}</div>
+  </details>
+}

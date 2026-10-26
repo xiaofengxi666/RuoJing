@@ -21,6 +21,7 @@ import {
 import { engineShort, projectKind } from '../ui'
 import { NODE_ICONS, NodeFields } from './CanvasNodes'
 import { ResourceLink } from './Resource'
+import { exportTargets, isLocalToolchain, verificationLabel } from '../toolchains'
 
 const AUTO_KEY = 'ruojing.canvasPreviewAuto'
 const SIZE_KEY = 'ruojing.canvasPreviewSize'
@@ -28,8 +29,8 @@ const SIZE_ICONS: Record<PreviewSize, LucideIcon> = { fill: Scan, landscape: Rec
 const SIZE_SHORT: Record<PreviewSize, string> = { fill: '铺满', landscape: '横屏', portrait: '竖屏', square: '方形' }
 const BUILD_ACTIONS: { id: BuildAction; label: string; icon: LucideIcon; hint: string }[] = [
   { id: 'validate', label: '校验', icon: ShieldCheck, hint: '校验工程语法与配置' },
-  { id: 'run', label: '冒烟', icon: Play, hint: '无头运行冒烟测试' },
-  { id: 'export', label: '导出', icon: Gamepad2, hint: '导出 Web 试玩版本' },
+  { id: 'run', label: '运行', icon: Play, hint: '执行当前平台的运行检查' },
+  { id: 'export', label: '导出', icon: Gamepad2, hint: '导出当前平台产物' },
 ]
 
 export type GameWatch = {
@@ -314,14 +315,14 @@ export function PreviewFullView({ context, close }: { context: PreviewContext; c
   // 点选节点时切回属性页直接调参（除非当前正在看检查页且无选中变化）。
   useEffect(() => { if (selected) setTab(t => t === 'check' ? t : 'props') }, [selected?.id])
 
-  async function runBuild(action: BuildAction) {
+  async function runBuild(action: BuildAction, target?: string) {
     if (building) return
     setBuilding(action)
     setBuildError(null)
     setBuildResult(null)
     setTab('check')
     try {
-      const res = await api.build(project.id, action)
+      const res = await api.build(project.id, action, target)
       setBuildResult(res)
       if (res.ok && action === 'export') void rt.load()
     } catch (e) {
@@ -396,10 +397,10 @@ export function PreviewFullView({ context, close }: { context: PreviewContext; c
             <div className="st-stage-empty">
               <Gamepad2 size={28} />
               <strong>还没有可试玩的页面</strong>
-              <p>{project.engine === 'web' ? '让专家把游戏做出来后，这里会自动出现试玩画面。' : '引擎项目可点左侧「导出」生成 Web 版本，导出后即可在这里试玩。'}</p>
+              <p>{isLocalToolchain(project.engine) ? '此项目在对应开发工具、模拟器或真机中运行。左侧可检测环境、运行和下载产物。' : project.engine === 'web' ? '让专家把游戏做出来后，这里会自动出现试玩画面。' : '引擎项目可点左侧「导出」生成 Web 版本，导出后即可在这里试玩。'}</p>
               <div>
                 <button type="button" className="st-chip active" onClick={() => void rt.load()}><RotateCw size={13} />重新检查</button>
-                {project.engine !== 'web' && (
+                {project.engine !== 'web' && !isLocalToolchain(project.engine) && (
                   <button type="button" className="st-primary" disabled={building !== null} onClick={() => void runBuild('export')}>
                     {building === 'export' ? <LoaderCircle size={14} className="spin" /> : <Gamepad2 size={14} />}导出 Web 试玩
                   </button>
@@ -636,10 +637,16 @@ function StageChecks({
   building: BuildAction | null
   buildResult: BuildResult | null
   buildError: string | null
-  onBuild: (action: BuildAction) => void
+  onBuild: (action: BuildAction, target?: string) => void
   onSelectNode: (id: string) => void
 }) {
   const { project, pending, pendingTotal, busy } = context
+  const targets = exportTargets(project.engine)
+  const actions = [...(isLocalToolchain(project.engine) ? [
+    { id: 'detect' as const, label: '检测环境', icon: RefreshCw, hint: '检测工具和设备' },
+    { id: 'open' as const, label: '打开开发工具', icon: ExternalLink, hint: '打开本机开发环境' },
+  ] : []), ...BUILD_ACTIONS]
+  const [exportTarget, setExportTarget] = useState(targets[0]?.[0] ?? 'web')
   const directCount = directChanges(pending).length
 
   return (
@@ -647,8 +654,11 @@ function StageChecks({
       <section className="st-card">
         <h3>工程校验与导出</h3>
         <div className="st-build-actions">
-          {BUILD_ACTIONS.map(({ id, label, icon: Icon, hint }) => (
-            <button key={id} type="button" className="st-secondary" disabled={building !== null} title={hint} onClick={() => onBuild(id)}>
+          {targets.length > 0 && <select aria-label="导出平台" value={exportTarget} disabled={building !== null} onChange={event => setExportTarget(event.target.value)}>
+            {targets.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+          </select>}
+          {actions.map(({ id, label, icon: Icon, hint }) => (
+            <button key={id} type="button" className="st-secondary" disabled={building !== null} title={id === 'export' && targets.length ? `导出 ${exportTarget}` : hint} onClick={() => onBuild(id, id === 'export' && targets.length ? exportTarget : undefined)}>
               {building === id ? <LoaderCircle size={14} className="spin" /> : <Icon size={14} />}{building === id ? `${label}中…` : label}
             </button>
           ))}
@@ -657,7 +667,9 @@ function StageChecks({
           <div className={`st-build-result ${buildResult?.ok ? 'ok' : 'bad'}`}>
             <div className="st-build-head">
               {buildResult?.ok ? <Check size={14} /> : <AlertCircle size={14} />}
-              <strong>{buildResult ? `${BUILD_ACTIONS.find(a => a.id === buildResult.action)?.label ?? buildResult.action}${buildResult.ok ? '通过' : '未通过'}` : '请求失败'}</strong>
+              <strong>{buildResult ? `${actions.find(a => a.id === buildResult.action)?.label ?? buildResult.action}${buildResult.ok ? '通过' : '未通过'}` : '请求失败'}</strong>
+              {buildResult?.details?.verification && <span>{verificationLabel(buildResult.details.verification)}</span>}
+              {buildResult?.target && <span>{buildResult.target === 'all' ? 'Web + Windows' : buildResult.target}</span>}
             </div>
             {buildError && <p>{buildError}</p>}
             {buildResult && buildResult.artifacts.length > 0 && (

@@ -68,12 +68,15 @@
         "note.txt"
       ],
       "call_id": "call_write_file_71",
+      "elapsed_ms": 0,
+      "error_category": null,
       "error_code": null,
       "ok": true,
       "output": "已写入 note.txt（6 字符）",
       "timed_out": false,
       "tool": "write_file",
-      "uncertain": false
+      "uncertain": false,
+      "usage": {}
     },
     "project_id": "prj_snapshot",
     "run_id": "run_snapshot",
@@ -136,12 +139,15 @@
     "data": {
       "artifacts": [],
       "call_id": "call_read_file_20",
+      "elapsed_ms": 0,
+      "error_category": null,
       "error_code": null,
       "ok": true,
       "output": "    1| 可回放的内容",
       "timed_out": false,
       "tool": "read_file",
-      "uncertain": false
+      "uncertain": false,
+      "usage": {}
     },
     "project_id": "prj_snapshot",
     "run_id": "run_snapshot",

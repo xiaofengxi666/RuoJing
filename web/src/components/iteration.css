@@ -1,0 +1,28 @@
+.validation-brief-editor { padding: 10px 16px; border-top: 1px solid var(--border); }
+.iteration-toggle { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font-size: 13px; cursor: pointer; }
+.iteration-toggle input { width: 16px; height: 16px; flex: 0 0 16px; padding: 0; margin: 0; }
+.iteration-toggle small, .iteration-fields small { color: var(--text-dim); }
+.iteration-fields { border: 0; padding: 12px 0 4px; margin: 0; display: grid; gap: 12px; min-width: 0; }
+.iteration-fields label { display: grid; gap: 6px; font-size: 13px; min-width: 0; }
+.iteration-fields input, .iteration-fields textarea, .iteration-fields select { width: 100%; box-sizing: border-box; min-width: 0; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; color: var(--text); background: var(--bg-panel); font: inherit; }
+.iteration-fields textarea { resize: vertical; }
+.iteration-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.iteration-feature-list { display: grid; gap: 6px; font-size: 13px; }
+.iteration-feature-list > div { display: flex; gap: 8px; }
+.iteration-feature-list > button { justify-self: start; }
+.validation-brief-summary { padding: 12px; border: 1px solid var(--border); border-radius: 10px; margin: 10px 0; font-size: 13px; overflow-wrap: anywhere; }
+.validation-brief-summary summary { cursor: pointer; font-weight: 600; }
+.validation-brief-summary p { margin: 8px 0; white-space: pre-wrap; }
+.iteration-panel { border-top: 1px solid var(--border); padding: 18px; min-width: 0; }
+.iteration-panel > summary { cursor: pointer; font-weight: 600; }
+.iteration-panel > p { color: var(--text-dim); font-size: 13px; }
+.iteration-panel .iteration-confirm { display: flex; align-items: flex-start; gap: 8px; }
+.iteration-panel .iteration-confirm input { width: 16px; height: 16px; flex: 0 0 16px; margin: 3px 0 0; padding: 0; }
+.iteration-records { display: grid; gap: 10px; margin-top: 16px; }
+.iteration-record { border: 1px solid var(--border); padding: 12px; border-radius: 10px; overflow-wrap: anywhere; }
+.iteration-record > summary { cursor: pointer; display: flex; flex-wrap: wrap; gap: 8px; }
+.iteration-record p { white-space: pre-wrap; font-size: 13px; margin: 8px 0; }
+.iteration-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.iteration-source { padding: 8px 14px; font-size: 12px; color: var(--text-dim); display: flex; align-items: center; gap: 8px; overflow-wrap: anywhere; }
+@media (max-width: 640px) { .iteration-grid { grid-template-columns: minmax(0, 1fr); } .iteration-panel { padding: 12px; } }
+.home .hero-composer .iteration-fields textarea, .revise-composer .iteration-fields textarea { min-height: 62px; padding: 8px 10px; font-size: 13px; line-height: 1.5; border: 1px solid var(--border); border-radius: 8px; }

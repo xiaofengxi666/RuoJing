@@ -1,6 +1,6 @@
 [package]
 name = "ruojing"
-version = "0.2.0"
+version = "0.3.1"
 description = "若境 RuoJing — AI 游戏开发专家团桌面客户端"
 edition = "2021"
 license = "Apache-2.0"

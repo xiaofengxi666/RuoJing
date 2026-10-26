@@ -4,6 +4,10 @@
 
 以下保留完整的源码配置、开发启动、项目结构、测试和打包说明。独立终端与独立代码块均从仓库根目录开始，再按块内的 `cd` 切换目录。
 
+Agent 配置变体、运行快照、离线校验与提示词预算见 [Harness 开发说明](harness.md)。
+
+2026-10-26 重建包含创作验证、真人试玩、画布、Harness 与模型交付改动，版本仍为 0.3.1。最新本地交付位置、校验值和全量回归见 [本次打包记录](evidence/package-20261026.md)。
+
 ## 环境准备
 
 ### 必需
@@ -17,6 +21,8 @@
 - **Cocos Creator 4.x**：需本机安装编辑器
 - **Unity 2022.3+**：批处理模式编译
 - **Unreal Engine 5.x**：C++ 工程构建
+- **微信开发者工具**：CLI 打开、预览编译；运行检查另需登录、服务端口与 `miniprogram-automator@0.13.0`
+- **Android 工具链**：JDK 17+、Gradle 9.2.1、SDK API 36；Android Studio 用于打开工程，ADB / 已有 AVD 用于运行。配置见 [本机工具链](local-toolchains.md)
 
 ## 快速开始
 
@@ -139,6 +145,9 @@ npm start      # 同上，但界面使用已构建的 web/dist
 │   │   ├── engines/        # 引擎适配器
 │   │   │   ├── godot.py
 │   │   │   ├── web.py
+│   │   │   ├── toolchain.py # 微信 / Android 共用本机工具链接口
+│   │   │   ├── wechat.py
+│   │   │   ├── android.py
 │   │   │   └── guides/     # 工程规范文档
 │   │   ├── modeling/       # 参数化建模
 │   │   │   ├── spec.py
@@ -181,10 +190,14 @@ npm run build             # TypeScript 检查与生产构建
 
 ## 打包桌面应用
 
+当前版本为 `0.3.1`。升级时同步 `core/pyproject.toml`、`core/ruojing/__init__.py`、`web/package.json`、`desktop/package.json` 及对应 npm 锁文件、`desktop/src-tauri/Cargo.toml` 与 Cargo 锁文件中若境自身的版本。Tauri 从 `desktop/package.json` 读取版本；第三方依赖与历史验证记录保持其实际版本。
+
 ```bash
 cd desktop
 npm run dist      # 准备内置 Python → 构建前端 → 暂存并预编译 core → tauri build（NSIS）→ 冒烟检查
 npm test          # 桌面壳来源策略、后端识别与端口占用保护测试（cargo test）
+node scripts/check-core.mjs --packaged src-tauri/target/release --without-toolchains
+# 上一命令用隔离 PATH 验证安装资源及缺少 Rust 时的明确提示，不改变本机环境。
 # stage:core 后可单独运行真实后端进程测试（不需要 Blender GUI）：
 cargo test --manifest-path src-tauri/Cargo.toml bundled_blender_lifecycle -- --ignored
 ```
@@ -194,7 +207,11 @@ cargo test --manifest-path src-tauri/Cargo.toml bundled_blender_lifecycle -- --i
 - `npm run prepare:python` 下载官方 Windows embeddable Python 3.12.8（SHA-256 锁定在 `scripts/prepare-python.mjs`），按 `python-constraints.txt` 锁定的版本安装 `core/requirements.txt` 的依赖，产物在 `desktop/python-runtime/`（约 58 MB），打包为安装目录下的 `python/`。构建机需要任意带 pip 的 Python，或用 `RUOJING_BUILD_PYTHON` 指定。升级依赖时运行 `node scripts/prepare-python.mjs --lock`，重新生成锁定文件。
 - `npm run stage:core` 把 core 白名单、`integrations/dsh-blender-plugin` 和 Node.js 运行时复制到 `desktop/.stage/`，避免把测试临时目录、浏览器验收配置等开发数据打进安装包；并用内置 Python 预编译字节码，加快首次启动。桌面应用会自动启动 Blender 实时后端；在「扩展 → 插件」点击「启动并连接 Blender」即可自动打开 GUI、加载 addon 并 Connect，启用通道后 AI 建模师也能自动启动。关闭若境会保留 Blender 窗口。开发环境或排查问题时仍可在插件目录手动运行 `node start-server.mjs`。
 - Node.js 完整许可证优先从构建所用的 Node 分发目录读取；未随附时从官方源码的对应版本下载，并按版本缓存到 `desktop/.cache/`。离线构建请使用自带 `LICENSE` 的 Node 分发包运行暂存脚本。
-- 打包完成后，`scripts/check-core.mjs --packaged` 会用安装包里的 Python 实际启动 core，检查健康接口、前端页面、鉴权与示例接口。也可以单独运行 `npm run check:core` 检查开发目录。
+- 打包完成后，`scripts/check-core.mjs --packaged` 会用安装资源里的 Python 实际启动 core，核对健康接口版本、前端页面、鉴权、示例和微信 / Android 模板与源码导出。该检查不启动外部开发工具或设备；平台编译与运行需单独验证。也可以单独运行 `npm run check:core` 检查开发目录。
 - 桌面端按以下顺序选择 Python：环境变量 `RUOJING_PYTHON` → 内置运行时 → 系统 Python。开发时运行一次 `npm run prepare:python`，`npm run dev` 也会使用内置运行时。
 
 生成的安装包在 `desktop/src-tauri/target/release/bundle/nsis/`（`若境_<版本>_x64-setup.exe`；内置 Node.js 后体积以实际构建为准，界面使用系统 WebView2，缺失时安装程序会自动静默安装）。首次打包时，tauri 会从 GitHub 下载 NSIS 工具（带哈希校验），国内网络可为该命令设置 `HTTPS_PROXY`。数据目录为 `%APPDATA%\若境`；从旧版 Electron 安装包升级时，会自动卸载旧程序并保留数据。
+
+0.3.1 的安装包大小、SHA-256、实际回归结果及环境限制见 [本次打包验证记录](evidence/release-0.3.1.md)。构建目录不提交到 Git；交付时以对应源码提交和校验值核对安装包。
+
+包含建模首图预览、交付报告与运行记录入口的后续本地重建见 [P1/P2 交付验收记录](evidence/model-delivery-validation.md)。版本同为 `0.3.1`，需按该记录的安装包目录及 SHA-256 区分。

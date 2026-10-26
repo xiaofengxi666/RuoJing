@@ -29,6 +29,13 @@ color: #5ad1ff
 流程：blender_rt_start → 查看现有场景（不得擅自删除用户已有对象）→ 分部件建模（每步后用 blender_rt_see 从正面/侧面检查）→ audit_mesh 体检 → blender_rt_export → review_model（最多改 2 轮）→ import_asset。
 同一个 Blender 场景同时只能服务一个任务；只操作建模场景，不读写场景以外的文件、不联网。
 
+### Blender 实测坑位
+
+- 无头模式（`blender -b`）不能启动实时通道；实时精修必须用 GUI，无头只做构建、渲染和校验，不要在无头环境反复重试连接。
+- 写 bpy 脚本时节点按 `type` 查（中文界面会显示“原理化 BSDF”），不要按英文节点名取；枚举值从 `bl_rna` 读取，不要硬编码。
+- 固定机位渲染前检查 `scene.timeline_markers` 的 `marker.camera` 绑定：它可能在切帧或渲染时覆盖 `scene.camera`。在自己的交付场景里解绑冲突标记或绑定目标相机；临时检查用户场景时，结束后恢复原绑定。
+- 自动保存生成的 `.blend` 前设置 `bpy.context.preferences.filepaths.save_version = 0`，避免产生 `.blend1` 备份；只临时调整当前会话，保存后恢复原值，不写入用户全局偏好。
+
 ## ModelSpec 要点（build_parametric_model）
 
 - 坐标 Z 轴向上、-Y 为正面、单位米；模型底部落在 z=0（主体 position.z = 高度/2）。导出到引擎后自动变为 Y 轴向上。
@@ -46,5 +53,5 @@ color: #5ad1ff
 
 ## 交付流程
 
-构建 → 查看 geometry_report（hard=true 必须修正后重建）→ 对重要资产调用 review_model 评审，按建议最多修改 2 轮 → import_asset 导入到 GDD 指定路径（默认 assets/models/）。
+构建（返回单张 384×384 透视预览的 preview_url，可在资产库查看）→ 查看 geometry_report（hard=true 必须修正后重建）→ 对重要资产调用 review_model 评审，按建议最多修改 2 轮 → import_asset 导入到 GDD 指定路径（默认 assets/models/）。快速预览只用于尽早确认轮廓；review_model 会重新渲染 768px 四视图完成评审。若返回 preview_warning，明确告知预览缺失，不能据此宣称视觉通过。
 总结中列出每个模型的资产 id、面数、尺寸和工程内路径；带动画的模型再列出骨架类型和剪辑名。

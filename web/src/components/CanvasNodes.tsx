@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import CanvasRuleEditor from './CanvasRuleEditor'
 import type { ReactNode } from 'react'
 import { ChevronDown, ChevronRight, Flag, Gamepad2, Link2, Map as MapIcon, Plus, ScrollText, Settings2, SlidersHorizontal, StickyNote, Trash2, Users, X } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
@@ -40,7 +41,7 @@ function ItemRow({ item, before, set, remove }: { item: CanvasItem; before?: Can
   const dirty = !before || before.value !== item.value
   const ranged = item.kind === 'number' && item.min != null && item.max != null && item.max > item.min
   return (
-    <div className={'cv-item' + (dirty ? ' dirty' : '')}>
+    <div className={'cv-item' + (dirty ? ' dirty' : '')} data-item={item.id}>
       <div className="cv-item-row">
         <i className="cv-item-mark" title={!before ? '新数值，尚未进入游戏' : dirty ? `已修改（原值 ${String(before.value)}），待同步` : '与游戏一致'} />
         <input className="cv-item-label" aria-label="数值名称" value={item.label} maxLength={60} onChange={e => set({ label: e.target.value })} />
@@ -127,8 +128,11 @@ export function NodeFields({ node, set }: { node: CanvasNode; set: (data: Partia
       <Field label="胜负条件"><textarea rows={2} maxLength={1000} value={node.data.goal} placeholder="例如：被流星击中即失败，坚持越久分数越高" onChange={e => set({ goal: e.target.value }, 'goal')} /></Field>
     </>
     case 'rule': return <>
+      <CanvasRuleEditor data={node.data} set={patch => set(patch, 'structure')} />
+      {!node.data.structure && <>
       <Field label="当"><textarea rows={2} maxLength={600} value={node.data.when} placeholder="触发条件，例如：玩家连续躲过 10 颗流星" onChange={e => set({ when: e.target.value }, 'when')} /></Field>
       <Field label="则"><textarea rows={3} maxLength={1200} value={node.data.then} placeholder="结果，例如：进入 5 秒双倍得分" onChange={e => set({ then: e.target.value }, 'then')} /></Field>
+      </>}
       <label className="cv-check"><input type="checkbox" checked={node.data.enabled} onChange={e => set({ enabled: e.target.checked })} />启用这条规则</label>
     </>
     case 'note': return <textarea className="cv-note-text" rows={4} maxLength={3000} value={node.data.text} placeholder="写点什么…" onChange={e => set({ text: e.target.value }, 'text')} />
@@ -141,16 +145,18 @@ export function NodeFields({ node, set }: { node: CanvasNode; set: (data: Partia
 }
 
 const RUN_LABELS: Record<string, string> = {
-  queued: '排队中', running: '运行中', completed: '已完成', failed: '失败', incomplete: '未完成', cancelled: '已取消', skipped: '已跳过',
+  queued: '执行中·排队', planning: '执行中·规划', awaiting_approval: '执行中·待确认', running: '执行中', completed: '已生效', failed: '失败', incomplete: '失败·未完成', cancelled: '失败·已取消', skipped: '失败·已跳过', interrupted: '执行暂停',
 }
 
 export function NodeCard({ node, selected, dirty, inputLinked, outputLinked, connecting, proposed, runState, retry, set, rename, remove, toggle, setApproval, setReview, setBudget, measure }: Props) {
   const spec = NODE_SPECS[node.type]
   const Icon = NODE_ICONS[node.type]
   const [editing, setEditing] = useState(false)
-  const status = node.type === 'note' ? null : !node.synced ? { cls: 'new', text: '新增' } : dirty ? { cls: 'dirty', text: `${dirty} 处待同步` } : null
+  const status = node.type === 'note' ? null : !node.synced ? { cls: 'new', text: '待同步·新增' } : dirty ? { cls: 'dirty', text: `${dirty} 处待同步` } : null
   const run = runState ? { cls: `run-${runState}`, text: RUN_LABELS[runState] ?? runState } : null
-  const badge = runState === 'completed' && status ? status : run ?? status
+  const badge = runState === 'completed' && status ? status
+    : run && status ? { cls: run.cls, text: `${run.text} · ${status.text}` }
+      : run ?? status ?? (node.type !== 'note' ? { cls: 'run-completed', text: '已生效' } : null)
   const body = node.collapsed
     ? <p className="cv-collapsed">{hasItems(node) ? `${node.data.items.length} 个数值` : '已折叠'}</p>
     : <NodeFields node={node} set={set} />

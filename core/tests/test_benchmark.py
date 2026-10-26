@@ -3,7 +3,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from ruojing.benchmark import MeteredModel, estimate_cost, evaluate, regression, run_case, seed_game, seed_knowledge, suite, summarize
+from ruojing.benchmark import MeteredModel, estimate_cost, evaluate, expected_seed_result, regression, run_case, scenarios, seed_game, seed_knowledge, self_check_case, suite, summarize
 from ruojing.llm import ChatResult, LLMError
 from ruojing.services import Services
 
@@ -23,16 +23,71 @@ def test_suite_fixed_tasks_and_seed_fault(tmp_path):
     assert 'moves = 0; render();' in good and 'moves = 0; render();' not in bad
 
 
+def test_mobile_and_module_tasks_have_independent_inputs_and_assertions(tmp_path):
+    spec = suite()
+    cases = {item['id']: item for item in spec['cases']}
+    assert len(cases) == 6 and spec['version'] == 3
+    assert cases['fix-mobile-layout']['seed'] == 'broken-mobile-layout'
+    seed_game(tmp_path / 'mobile', 'broken-mobile-layout')
+    assert 'min-height:28px' in (tmp_path / 'mobile/style.css').read_text('utf-8')
+    assert expected_seed_result({'checks': {'mobile/core/layout': False, 'mobile/core/touch-targets': False}}, 'broken-mobile-layout')
+    assert not expected_seed_result({'checks': {'mobile/core/layout': False}}, 'broken-mobile-layout')
+    seed_game(tmp_path / 'input', 'modular-input')
+    seed_game(tmp_path / 'oracle', 'wasd-oracle')
+    assert (tmp_path / 'input/src/main.js').read_bytes() == (tmp_path / 'oracle/src/main.js').read_bytes()
+    assert "w: 'up'" not in (tmp_path / 'input/src/input.js').read_text('utf-8')
+    assert "w: 'up'" in (tmp_path / 'oracle/src/input.js').read_text('utf-8')
+    assert {step.key for scene in scenarios('desktop', ['wasd']) for step in scene.steps if step.action == 'key'} == {'KeyW', 'KeyA', 'KeyS', 'KeyD'}
+    assert not scenarios('mobile', ['wasd'])
+    result = asyncio.run(evaluate('unused', tmp_path / 'oracle', tmp_path / 'checks', ['module-contract']))
+    assert result['checks']['contract/main-preserved']
+    (tmp_path / 'oracle/src/main.js').write_text('// changed main module', encoding='utf-8')
+    result = asyncio.run(evaluate('unused', tmp_path / 'oracle', tmp_path / 'checks', ['module-contract']))
+    assert not result['passed']
+
+
+def test_mobile_viewport_expansion_cannot_hide_layout_or_offscreen_controls(tmp_path, monkeypatch):
+    async def expanded(_browser, _root, _folder, scenario):
+        observation = dict(overflow=False, viewport=dict(width=441, height=953),
+                           controls=[dict(x=0, y=850, width=64, height=48)])
+        return dict(initial=observation, steps=[], ok=True,
+                    checks=[dict(label=step.label, passed=True) for step in scenario.steps if step.expect])
+    monkeypatch.setattr('ruojing.benchmark.run_scenario', expanded)
+    result = asyncio.run(evaluate('unused', tmp_path, tmp_path / 'results', ['core']))
+    assert result['checks']['desktop/core/layout']
+    assert result['checks']['desktop/core/controls-in-viewport']
+    assert not result['checks']['mobile/core/layout']
+    assert not result['checks']['mobile/core/controls-in-viewport']
+
+
+def test_module_self_check_rejects_always_passing_grader(tmp_path, monkeypatch):
+    async def always_passes(*_):
+        return dict(passed=True, checks={'contract/main-preserved': True}, scenarios=[])
+    monkeypatch.setattr('ruojing.benchmark.evaluate', always_passes)
+    case = next(item for item in suite()['cases'] if item['id'] == 'extend-input-module')
+    record = asyncio.run(self_check_case(case, 'unused', tmp_path))
+    assert record['oracle']['passed']
+    assert not record['control']['expected_result_verified']
+    assert not record['expected_result_verified']
+
+
 def test_knowledge_seeding_and_comparison_summary(tmp_path):
     spec = suite()
     svc = Services.create(tmp_path / 'home')
     try:
         pid = svc.storage.create_project('knowledge-test', 'web', '2d')['id']
+        other = svc.storage.create_project('untouched', 'web', '2d')['id']
+        initial_policy = svc.workspaces.get(pid)['policy']
         assert seed_knowledge(svc, pid, spec, False) == []
+        assert svc.workspaces.get(pid)['policy'] == initial_policy
         seeded = seed_knowledge(svc, pid, spec, True)
+        assert svc.workspaces.get(pid)['policy'] == {**initial_policy, 'shared_knowledge': True}
+        assert svc.workspaces.get(other)['policy'] == initial_policy
         assert len(seeded) == len(spec['knowledge'])
         case = next(c for c in spec['cases'] if c['id'] == 'add-shield-hazard')
-        snap = svc.library.snapshot(svc.storage.get_project(pid), case['prompt'], svc.settings)
+        # Use the same project-policy-aware path as Team.start, not Library's
+        # legacy fallback that permits global knowledge when no workspace exists.
+        snap = svc.context_snapshot(svc.storage.get_project(pid), case['prompt'])
         # 项目约定常驻注入；护盾规范进入按需目录首位；无关的贸易与 Godot 知识被过滤。
         assert len(snap['knowledge']) == 1 and '项目交互与命名基准' in snap['knowledge'][0]['title']
         assert len(snap['knowledge_catalog']) == 1 and '护盾补给与裂隙机关规范' in snap['knowledge_catalog'][0]['title']
@@ -88,6 +143,20 @@ def test_model_budget_includes_failed_requests_and_missing_usage(monkeypatch):
     asyncio.run(exercise())
 
 
+def test_cache_pricing_uses_reported_hit_tokens_and_keeps_missing_usage_unknown(monkeypatch):
+    model = MeteredModel({"model": "priced"}, 2)
+    async def cached(*args, **kwargs):
+        return ChatResult(content="ok", usage={"prompt_tokens": 1000, "completion_tokens": 100,
+            "prompt_cache_hit_tokens": 600, "prompt_cache_miss_tokens": 400})
+    monkeypatch.setattr(model.client, "chat", cached)
+    asyncio.run(model.chat([]))
+    buckets, price = model.costs(2, 8, cached_input_price=.04)
+    assert buckets['priced']['cached_tokens'] == 600 and price == .001624
+    assert model.costs(1, 4, cached_input_price=.02)[1] == price / 2
+    assert estimate_cost(model.usage, True, 2, 8, cached_input_price=.04) is None
+    assert estimate_cost(model.usage, True, 2, 8, cached_input_price=.04, cached_tokens=1001) is None
+
+
 def test_browser_crash_cannot_reduce_oracle_denominator(tmp_path, monkeypatch):
     async def crash(*args):
         return dict(initial={}, steps=[], checks=[], errors=['browser crash'], ok=False)
@@ -132,6 +201,9 @@ def test_skill_trial_uses_live_prompt_and_independent_oracle_in_isolated_home(tm
     assert any("CANDIDATE_MARKER" in prompt for prompt in seen)
     assert result["skill_used"] and not result["success"] and result["mode"] == "live" and not result["replayed"]
     assert len(calls) == result["model_requests"] and calls == result["model_calls"]
+    saved_run = json.loads((tmp_path / "run.json").read_text("utf-8"))
+    for key in ("harness_id", "harness_sha", "runtime_sha", "tool_schema_sha"):
+        assert result[key] == saved_run[key]
     assert json.loads((tmp_path / "home/settings.json").read_text("utf-8"))["llm"]["api_key"] == ""
 
 

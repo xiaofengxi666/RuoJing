@@ -12,6 +12,7 @@ from ..llm import LLMError, SYSTEM_CACHE_SPLIT
 from ..library import context_prompt
 from ..capabilities import engineer_for
 from ..quality import quality_prompt, quality_snapshot
+from ..iteration import STAGES, ValidationBrief, ensure_idle, iteration_prompt, resolve_feedback
 from ..project_memory import memory_prompt
 from ..playtesting import scenario_key
 from ..storage import new_id, safe_join
@@ -19,6 +20,8 @@ from ..tools.builtin import format_notes
 from .agent import Agent
 from .budget import RunBudgetPause, RunTokenBudget
 from .roles import shared_prompt
+from .harness import ENGINE_ROLES, HarnessSnapshot, digest as harness_digest, runtime_fingerprint
+from .failures import brief as failure_brief, ids_for_tasks, issue_identity, refresh as refresh_failures
 from .rollout import JournalError, RecoveryRequired, RunLease, SessionJournal, merge_notes, rollout_dir
 from .scheduler import check_graph, execute, optional_skip
 from .routing import AUTO_PLANNING, CAPACITY_FAILURES, needs_escalation, plan_route
@@ -26,9 +29,9 @@ from .workflows import CAPABILITY_LABELS, direct_plan
 from .production_routes import blender_criterion, blender_model_task, route_allows_tool, route_prompt, route_task_error
 from .tools import ToolContext, ToolFailure, ToolRegistry, registry
 from .task_approval import TaskApprovalDenied, require_task_approval
+from .hooks import HookBlocked, dispatch as dispatch_hook, remember_notes, require as require_hook
+from .peer_review import REVIEW_TOOLS, open_findings as peer_findings, review_scope, schedule_reviews
 
-ENGINE_ROLES = {"godot_engineer", "web_engineer", "engine_engineer", "architect", "sound_designer", "vfx_engineer",
-                "motion_designer", "qa", "playtester"}
 RESULT_LIMIT = 3000
 # 调用外部生成服务或 Blender 的工具耗时远超普通推理；下游数相同时这类任务先开工，与较短的任务重叠执行。
 SLOW_TOOLS = {"generate_3d_model": 2, "rig_and_animate": 2, "render_sprites": 2, "build_parametric_model": 2,
@@ -43,6 +46,17 @@ def default_plan(project: dict, prompt: str) -> dict:
     engineer = engineer_for(project["engine"])
     if _is_model_asset_request(prompt):
         return _model_asset_plan(project, prompt)
+    if project["engine"] in {"wechat", "android"}:
+        return {"summary": "平台应用：需求与交互 → 平台工程实现 → 构建与设备验收", "tasks": [
+            {"id": "design", "role": "designer", "title": "需求与页面交互", "depends_on": [],
+             "instructions": f"按用户目标在 GDD.md 记录应用页面、功能、导航、输入反馈与验收步骤；需要游戏时再规划玩法。需求：{prompt}",
+             "required_artifacts": ["GDD.md"]},
+            {"id": "build", "role": engineer, "title": "实现平台工程", "depends_on": ["design"],
+             "instructions": "阅读 GDD 和平台指南，用 engine_detect 检测工具链，按需求修改平台源码并执行校验。"
+                             "按需调用素材能力；环境缺失时写明具体缺失项，可先导出源码供用户打开。"},
+            {"id": "qa", "role": "qa", "title": "构建与设备验收", "depends_on": ["build"],
+             "instructions": "对照需求执行平台校验与运行，检查日志和截图并提交 report_qa；区分源码检查、编译、打开工具和运行。"
+                             "无设备或未登录时明确标记尚未验证，完整交互仍需逐项复核。"}]}
     if project["engine"] == "web":
         return {"summary": "网页游戏：玩法与视觉设计 → 音效制作 → 完整实现 → 按所选质量打磨与验收", "tasks": [
             {"id": "design", "role": "designer", "title": "玩法与视觉设计", "depends_on": [],
@@ -255,8 +269,18 @@ class Team:
               review_plan: bool = False, goal_mode: bool = False, attachments: list[dict] | None = None,
               knowledge_enabled: bool = True, workflow: str = "auto", workflow_steps: list[str] | None = None,
               production_route: str | None = None, canvas_plan: dict | None = None, canvas: dict | None = None,
-              submission: dict | None = None, identity: str | None = None) -> dict:
+              submission: dict | None = None, identity: str | None = None, harness_id: str = "default",
+              harness_snapshot: HarnessSnapshot | None = None, creation_stage: str | None = None,
+              validation_brief: dict | None = None, feedback_id: str | None = None) -> dict:
         project = self.services.storage.get_project(pid)
+        creation_stage = creation_stage if creation_stage is not None else project.get("creation_stage")
+        if creation_stage is not None and creation_stage not in STAGES:
+            raise ValueError("请选择有效的创作阶段")
+        brief = ValidationBrief.model_validate(validation_brief).model_dump() if validation_brief is not None else None
+        feedback = None
+        if feedback_id:
+            ensure_idle(self.services.storage, pid)
+            feedback = resolve_feedback(self.services.storage, pid, feedback_id)
         production_route = production_route or project.get("production_route", "auto")
         if production_route not in {"auto", "html", "blender"}:
             raise ValueError("制作方式须为 auto、html 或 blender")
@@ -282,7 +306,7 @@ class Team:
             mode = "team"  # Automatic production shares every team acceptance/recovery gate.
         attached = self._attachments(pid, attachments or [])
         selected_quality = quality if quality is not None else project.get("quality", "high")
-        production = quality_snapshot(selected_quality, self.services.settings)
+        production = quality_snapshot(selected_quality, self.services.settings, stage=creation_stage)
         if team_id and mode != "team":
             raise ValueError("自定义专家团只能用于专家团协作模式")
         profile = self.services.library.team_snapshot(team_id, project["engine"]) if team_id else None
@@ -294,10 +318,14 @@ class Team:
             profile = {**profile, "members": [*profile["members"], {"role": "playtester", "instructions": ""}]}
         if profile and profile["skill_ids"]:
             skill_ids = list(dict.fromkeys([*profile["skill_ids"], *(skill_ids or [])]))
+        harness = harness_snapshot if harness_snapshot is not None else self.services.load_harness(harness_id)
+        if harness.id != harness_id:
+            raise ValueError("指定的 harness id 与冻结快照不一致")
+        role_scope = {"harness": harness.to_dict()}
         if mode == "expert":
-            if role not in self.services.roles:
+            if role not in harness.roles:
                 raise ValueError(f"未知的专家：{role}")
-            role = self._fit_role(role, project)
+            role = self._fit_role(role, project, role_scope)
         context = self.services.context_snapshot(project, prompt, skill_ids,
                                                  role=role if mode == "expert" else None, knowledge_enabled=knowledge_enabled)
         if profile:
@@ -311,12 +339,20 @@ class Team:
                    plan_summary="", tasks=[], notes=[], replans=[], summary="", error="", created_at=now(), finished_at=None,
                    usage={"prompt_tokens": 0, "completion_tokens": 0})
         run["context"] = context
+        if creation_stage is not None or brief is not None or feedback is not None:
+            run.update(creation_stage=creation_stage, validation_brief=brief,
+                       feedback_id=feedback_id, iteration_feedback=feedback)
+        run.update(harness=harness.to_dict(), harness_id=harness.id, harness_sha=harness.sha256,
+                   runtime_sha=runtime_fingerprint(), tool_schema_sha=harness_digest(registry.specs(registry.names())))
         if canvas_plan:
             run["canvas_plan"] = canvas_plan
             run["plan_summary"] = str(canvas_plan.get("summary") or "")
         if canvas:
             run["canvas"] = canvas
-        self.services.storage.update_project(pid, production_route=production_route)
+        project_updates = dict(production_route=production_route)
+        if creation_stage is not None:
+            project_updates.update(creation_stage=creation_stage, validation_brief=brief)
+        self.services.storage.update_project(pid, **project_updates)
         if submission:
             run["submission"] = submission
         run["requested_mode"] = requested_mode
@@ -327,6 +363,9 @@ class Team:
             # 计划确认：制作人提交计划后暂停，等用户批准或提出修改意见再执行；目标模式下自动持续执行。
             run["review_plan"] = bool(review_plan) and not bool(goal_mode)
         run["runtime_settings"] = self.services.settings.section("agent")
+        if brief and brief.get("max_tokens"):
+            configured = int(run["runtime_settings"].get("max_run_tokens", 0) or 0)
+            run["runtime_settings"]["max_run_tokens"] = min(configured, brief["max_tokens"]) if configured else brief["max_tokens"]
         run["steering"] = []
         run.update(runtime_version=1, phase="plan", resume_count=0, session_usage={}, recovery={"replans": 0, "fixes": 0})
         if project["engine"] == "web":
@@ -522,6 +561,14 @@ class Team:
             self.runs[rid] = run
             if run.get("runtime_version") != 1:
                 raise JournalError("此运行没有兼容的检查点，不能自动恢复。")
+            try:
+                snapshot = self._harness(run)  # Restore from saved content, never from today's bundle.
+                if snapshot is not None and (
+                        run.get("runtime_sha") != runtime_fingerprint()
+                        or run.get("tool_schema_sha") != harness_digest(registry.specs(registry.names()))):
+                    raise ValueError("运行时代码或工具定义已变化；请使用原版本恢复，或基于现有成果启动新运行")
+            except ValueError as error:
+                raise JournalError(str(error)) from error
             if run.get("phase") not in {"plan", "review", "tasks", "summary"}:
                 raise JournalError("运行阶段缺失或损坏，不能从头重放。")
             self._budgets.pop(rid, None)
@@ -633,6 +680,9 @@ class Team:
             acquired = True
             project_lease = RunLease(self.services.storage.project_dir(pid) / "runtime" / "project")
             self.services.storage.history.recover_restore(pid)
+            if run.get("iteration_feedback") and not run.get("base_version_id"):
+                # A queued task must not apply feedback to a version changed before execution.
+                resolve_feedback(self.services.storage, pid, run["iteration_feedback"]["id"])
             if not run.get("base_version_id"):
                 base = self.services.storage.history.capture(pid, kind="run_start", label="运行前：" + run["prompt"][:100])
                 run["base_version_id"] = base["id"]
@@ -643,6 +693,8 @@ class Team:
                     if self.services.settings.get("memory.enabled", True) else [])
                 self._save(run)
             self._budget(run)
+            require_hook(await dispatch_hook(self._ctx(run, None, "producer"), "run_start", phase=run["phase"],
+                                              status=run["status"]))
             await self._execute_project(run)
         except asyncio.CancelledError:
             if self._stopping:
@@ -676,6 +728,7 @@ class Team:
         finally:
             try:
                 run["finished_at"] = None if run["status"] == "interrupted" else now()
+                await dispatch_hook(self._ctx(run, None, "producer"), "run_end", phase=run["phase"], status=run["status"])
                 if project_lease and run["status"] != "interrupted":
                     self._record_version(run)
                     try:
@@ -772,7 +825,7 @@ class Team:
         plan = None
         if run["mode"] == "team":
             self._set_status(run, "planning")
-            role = self.services.roles["producer"]
+            role = self._roles(run)["producer"]
             ctx = self._ctx(run, None, role.id, session_id=f"steer:{revision}")
             ctx.state["recovery"] = {"done": done, "taken": [t["id"] for t in run["tasks"]]}
             agent = Agent(role, self.services.model, registry, ctx, system=self._system(role, project, run),
@@ -789,7 +842,7 @@ class Team:
         if plan:
             if run.get("acceptance_version") and plan.get("acceptance"):
                 self._set_acceptance(run, plan["acceptance"], steering_revision=revision)
-            tasks = [self._planned_task(t, project) for t in plan["tasks"]]
+            tasks = [self._planned_task(t, project, run) for t in plan["tasks"]]
         else:
             if run.get("acceptance_version"):
                 # No revised plan means the new request has not been given verifiable
@@ -936,6 +989,8 @@ class Team:
             missing = self._missing_artifacts(run, task)
             if missing:
                 return "incomplete", "缺少必要产出：" + ", ".join(missing)
+        if findings := peer_findings(run, self.services.storage):
+            return "incomplete", "交叉复核尚有未闭环问题：" + "；".join(item["detail"] for item in findings)
         if run.get("production_route") == "blender" and run.get("blender_required"):
             if not any(t["status"] == "completed" and t.get("blender_artifacts") for t in run["tasks"]):
                 return "incomplete", "所选 Blender 路线缺少成功的实际建模或导出记录"
@@ -982,7 +1037,7 @@ class Team:
 
     async def _plan(self, run: dict, project: dict, *, feedback: str = "", round_no: int = 1,
                     previous: dict | None = None, complex_retry: bool = False) -> dict:
-        role = self.services.roles["producer"]
+        role = self._roles(run)["producer"]
         automatic = run.get("requested_mode") == "auto"
         complex_retry = complex_retry or bool(run.get("routing", {}).get("escalated"))
         if not previous and run.get("workflow") == "direct":
@@ -1132,7 +1187,7 @@ class Team:
         run["plan_summary"] = plan["summary"]
         if run.get("acceptance_version"):
             self._set_acceptance(run, plan.get("acceptance") or fallback_contract(run["prompt"], project["engine"]))
-        tasks = [self._planned_task(t, project) for t in plan["tasks"]]
+        tasks = [self._planned_task(t, project, run) for t in plan["tasks"]]
         if run.get("production_route") == "blender" and any(t["role"] == "modeler" for t in tasks):
             run["blender_required"] = True
         check_graph(tasks)
@@ -1220,18 +1275,35 @@ class Team:
 
     async def _run_tasks(self, run: dict) -> None:
         """Only pending tasks start; tasks finished in earlier rounds just satisfy dependencies."""
+        if schedule_reviews(self, run):
+            check_graph(run["tasks"])
+            self._emit(run, "plan.created", {"summary": "已安排针对性专家交叉复核", "tasks": run["tasks"]})
+            self._save(run)
         limit = int(self.services.settings.get("concurrency.tasks", 2))
         await execute(run["tasks"], lambda task: self._work(run, task), limit=limit,
                       on_change=lambda task: self._task_changed(run, task), preserve_on_cancel=True,
-                      duration=self._expected_duration)
+                       duration=lambda task: self._expected_duration(task, run))
 
-    def _expected_duration(self, task: dict) -> int:
+    def _expected_duration(self, task: dict, run: dict | None = None) -> int:
         """Rank by the slowest generation tool the role can use; plain reasoning roles rank 0."""
-        role = self.services.roles.get(task["role"])
+        role = self._roles(run).get(task["role"])
         return max((SLOW_TOOLS.get(tool, 0) for tool in role.tools), default=0) if role else 0
 
     async def _work(self, run: dict, task: dict) -> None:
         require_task_approval(self.services.storage, run, task)
+        ctx = self._ctx(run, task["id"], task["role"])
+        try:
+            outcome = await dispatch_hook(ctx, "task_start", status=task["status"], title=task["title"])
+            require_hook(outcome)
+            remember_notes(ctx, outcome)
+            await self._work_impl(run, task, ctx)
+        except HookBlocked as error:
+            task.update(status="incomplete", termination_reason="hook_blocked", error=str(error), finished_at=now())
+            self._task_changed(run, task)
+        finally:
+            await dispatch_hook(ctx, "task_end", status=task["status"], termination_reason=task.get("termination_reason", ""))
+
+    async def _work_impl(self, run: dict, task: dict, ctx: ToolContext) -> None:
         if task.get("review_pending"):
             require_task_approval(self.services.storage, run, task, after=True)
             task.update(status="completed", review_pending=False)
@@ -1244,7 +1316,19 @@ class Team:
                         result=error, finished_at=now())
             self._task_changed(run, task)
             return
-        role = self.services.roles[task["role"]]
+        role = self._roles(run)[task["role"]]
+        if task.get("peer_review"):
+            if "review_scope" not in task:
+                task["review_scope"] = review_scope(run, task, self.services.storage)
+                self._save(run)
+            ctx.state["peer_review_target"] = task["review_scope"]
+            if not task["review_scope"]["required_paths"]:
+                task.update(status="completed", termination_reason="review_not_applicable",
+                    result="此任务没有匹配复核范围的源码产出，未调用评审模型。", finished_at=now(),
+                    peer_review_report=dict(not_applicable=True, reason="no_matching_source_files"))
+                self._task_changed(run, task)
+                return
+            role = replace(role, tools=REVIEW_TOOLS)
         task["started_at"] = task.get("started_at") or now()
         missing = [name for name in task.get("requires_capabilities", []) if not self._capability_available(name)]
         if missing:
@@ -1264,7 +1348,6 @@ class Team:
                     qa={"passed": False, "summary": "游戏体验验收未通过", "issues": issues, "checks": {}}, finished_at=now())
                 self._task_changed(run, task)
                 return
-        ctx = self._ctx(run, task["id"], role.id)
         if role.id == "playtester":
             from ..visual import pending_visual_obligations
             if "visual_obligations" not in task:
@@ -1291,11 +1374,17 @@ class Team:
                 task["acceptance_hash"] = contract_hash(run["acceptance"])
                 self._save(run)
             ctx.state["regression_scenarios"] = task["regression_scenarios"]
-        agent = Agent(role, self.services.model, registry, ctx, system=self._system(role, project, run),
-                      max_steps=run.get("production", {}).get("max_steps", int(run.get("runtime_settings", {}).get("max_steps", 24))),
-                      stop_tools=frozenset({"report_qa", "report_experience"}))
+        system = self._system(role, project, run)
+        brief = self._brief(run, task)
+        max_steps = run.get("production", {}).get("max_steps", int(run.get("runtime_settings", {}).get("max_steps", 24)))
+        if task.get("peer_review"):
+            system += "\n\n本次职责覆盖普通制作职责：仅独立交叉复核已完成产出，禁止修改工程。先读取下列范围的当前源码，按关注点提交 report_peer_review；不另写设计文件、不执行最终 QA。"
+            brief += "\n\n# 冻结的互评范围与先前问题\n" + json.dumps(task["review_scope"], ensure_ascii=False)
+            max_steps = task["peer_review"]["policy"]["max_steps"]
+        agent = Agent(role, self.services.model, registry, ctx, system=system, max_steps=max_steps,
+                      stop_tools=frozenset({"report_qa", "report_experience", "report_peer_review"}))
         try:
-            result = await agent.run(self._brief(run, task))
+            result = await agent.run(brief)
         except RunBudgetPause:
             task.update(status="pending", finished_at=None, steps=agent.result.steps,
                         artifacts=list(agent.result.artifacts), diagnostics=agent.result.diagnostics,
@@ -1324,6 +1413,8 @@ class Team:
             task["qa"] = ctx.state["qa"]
         if "experience" in ctx.state:
             task["experience"] = ctx.state["experience"]
+        if "peer_review_report" in ctx.state:
+            task["peer_review_report"] = ctx.state["peer_review_report"]
         if "playtests" in ctx.state:
             task["playtests"] = list(ctx.state["playtests"].values())
         if "visual_reviews" in ctx.state:
@@ -1340,6 +1431,8 @@ class Team:
                 task.update(status="incomplete", error="QA 未提交测试报告", termination_reason="missing_qa_report")
             elif role.id == "playtester" and "experience" not in task:
                 task.update(status="incomplete", error="体验官未提交体验报告", termination_reason="missing_experience_report")
+            elif task.get("peer_review") and "peer_review_report" not in task:
+                task.update(status="incomplete", error="交叉复核未提交来源报告", termination_reason="missing_peer_review_report")
         if task["status"] == "completed" and task.get("review_after"):
             task.update(status="pending", review_pending=True)
             self._task_changed(run, task)
@@ -1386,7 +1479,7 @@ class Team:
         self._set_status(run, "planning")
         self._emit(run, "log", {"level": "warning",
                                 "message": f"{len(unfinished)} 个任务未完成，制作人正在进行第 {round_no} 轮重新规划"})
-        role = self.services.roles["producer"]
+        role = self._roles(run)["producer"]
         ctx = self._ctx(run, None, role.id, session_id=f"replan:{round_no}")
         ctx.state["recovery"] = {"done": done, "taken": [t["id"] for t in run["tasks"]]}
         agent = Agent(role, self.services.model, registry, ctx, system=self._system(role, project, run),
@@ -1403,11 +1496,14 @@ class Team:
                 return False
             self._emit(run, "log", {"level": "warning", "message": "制作人未提交补救计划，按原任务重试未完成部分"})
             plan = self._retry_plan(run, unfinished, round_no)
-        tasks = [self._planned_task(t, project) for t in plan["tasks"]]
+        tasks = [self._planned_task(t, project, run) for t in plan["tasks"]]
+        failure_ids = ids_for_tasks(run, unfinished)
         for task in unfinished:
             task["superseded"] = True
         run["final_qa_id"] = self._ensure_final_qa(tasks, run["tasks"])
         self._ensure_playtest(run, tasks, run["tasks"])
+        for task in tasks:
+            task.update(failure_ids=list(failure_ids), recovery_round=f"replan:{round_no}")
         run["tasks"].extend(tasks)
         run.setdefault("replans", []).append({"round": round_no, "summary": plan["summary"],
                                               "replaced": [t["id"] for t in unfinished], "tasks": [t["id"] for t in tasks]})
@@ -1416,6 +1512,7 @@ class Team:
         return True
 
     def _replan_brief(self, run: dict, project: dict, done: list[str]) -> str:
+        refresh_failures(run)
         lines = []
         for t in self._active_tasks(run):
             line = f"- [{t['status']}] {t['id']}（{t['role']}）{t['title']}"
@@ -1434,7 +1531,9 @@ class Team:
                 f"项目：{project['name']}（引擎 {project['engine']}，{project['dimension'].upper()}）",
                 f"原制作方案：{run['plan_summary']}", "# 本次运行的任务现状\n" + "\n".join(lines)]
         if run.get("notes"):
-            text.append("# 团队笔记\n" + format_notes(run["notes"][-NOTES_IN_BRIEF:], self.services.roles))
+            text.append("# 团队笔记\n" + format_notes(run["notes"][-NOTES_IN_BRIEF:], self._roles(run)))
+        if evidence := failure_brief(run):
+            text.append(evidence)
         text.append("# 请重新规划\n部分任务没有完成。请分析原因后调用 submit_plan 提交补救计划：\n"
                     "- 只为未完成的部分新增任务，使用新的任务 id，不要重做已完成的工作；工程文件和资产都会保留。\n"
                     f"- 可以依赖已完成的任务：{', '.join(done) or '无'}；不能依赖未成功的任务，需要时新建替代任务。\n"
@@ -1457,6 +1556,9 @@ class Team:
                  depends_on=[renamed.get(d, d) for d in t["depends_on"]],
                  optional=t.get("optional", False), requires_capabilities=t.get("requires_capabilities", []),
                  fallback=t.get("fallback", ""),
+                 **({"peer_review": {**t["peer_review"], "author_task_id": renamed.get(t["peer_review"]["author_task_id"], t["peer_review"]["author_task_id"])}}
+                    if t.get("peer_review") else {}),
+                 **({"peer_review_budget_stage": t["peer_review_budget_stage"]} if t.get("peer_review_budget_stage") else {}),
                  required_artifacts=t.get("required_artifacts", []))
             for t in unfinished]}
 
@@ -1467,6 +1569,8 @@ class Team:
         experience = next((t.get("experience") for t in run["tasks"] if t["id"] == run.get("final_playtest_id")), None)
         if experience and not experience.get("passed"):
             verdict = experience
+        if findings := peer_findings(run, self.services.storage):
+            verdict = {"passed": False, "issues": [*findings, *((verdict or {}).get("issues", []) if not (verdict or {}).get("passed") else [])]}
         if not verdict or verdict["passed"]:
             return False
         repairable = [i for i in verdict["issues"] if i["owner"] != "human"]
@@ -1478,20 +1582,23 @@ class Team:
             self._escalate_route(run, "上一轮修复后验收仍未通过，进入专家团修复并重新验证")
         if not issues:
             return False
+        refresh_failures(run)
         by_owner: dict[str, list[dict]] = {}
         for issue in issues:
-            owner = issue["owner"] if issue["owner"] in self.services.roles and issue["owner"] not in {"qa", "producer", "playtester"} \
+            owner = issue["owner"] if issue["owner"] in self._roles(run) and issue["owner"] not in {"qa", "producer", "playtester"} \
                 else engineer_for(project["engine"])
             if run.get("production_route") == "html" and owner == "modeler":
                 owner = "web_engineer"
             if profile := run.get("context", {}).get("team"):
-                if self._fit_role(owner, project) not in {member["role"] for member in profile["members"]}:
+                if self._fit_role(owner, project, run) not in {member["role"] for member in profile["members"]}:
                     owner = engineer_for(project["engine"])
-            by_owner.setdefault(self._fit_role(owner, project), []).append(issue)
+            by_owner.setdefault(self._fit_role(owner, project, run), []).append(issue)
         fixes = [self._task(self._unique_id(run["tasks"], f"fix{round_no}_{owner}"), owner, f"第 {round_no} 轮修复（{len(found)} 个问题）",
                             "测试发现以下问题，请逐一修复并自测：\n" + "\n".join(
                                 f"- [{i['severity']}] {i['detail']}" for i in found))
                  for owner, found in by_owner.items()]
+        for fix, found in zip(fixes, by_owner.values()):
+            fix["failure_ids"] = sorted({issue_identity(issue) for issue in found})
         # 策划或架构师修订的是 GDD / ARCHITECTURE 中的规格，其他修复按修订后的规格实现；
         # 只有规格问题时也要让工程师落实修订，否则回归测试仍看到旧实现。
         spec = [fix["id"] for fix in fixes if fix["role"] in {"designer", "architect"}]
@@ -1513,6 +1620,10 @@ class Team:
         run["final_qa_id"] = recheck["id"]
         followup = fixes + [recheck]
         self._ensure_playtest(run, followup, run["tasks"])
+        failure_ids = sorted({issue_identity(issue) for issue in issues})
+        for task in followup:
+            task.setdefault("failure_ids", list(failure_ids))
+            task["recovery_round"] = f"fix:{round_no}"
         run["tasks"].extend(followup)
         self._emit(run, "plan.created", {"summary": run["plan_summary"], "tasks": run["tasks"]})
         return True
@@ -1520,7 +1631,7 @@ class Team:
     async def _summarize(self, run: dict, project: dict) -> str:
         labels = {"completed": "完成", "incomplete": "未完成", "failed": "失败", "cancelled": "取消", "skipped": "跳过"}
         lines = [f"- [{labels.get(t['status'], t['status'])}{'，已由补救任务替代' if t.get('superseded') else ''}] "
-                 f"{self.services.roles[t['role']].name}·{t['title']}：{(t['result'] or t['error'])[:400]}"
+                  f"{self._roles(run)[t['role']].name}·{t['title']}：{(t['result'] or t['error'])[:400]}"
                  for t in run["tasks"]]
         lines.extend(f"- QA {t['title']}：{'通过' if t['qa']['passed'] else '未通过'}；{t['qa']['summary']}"
                      for t in run["tasks"] if t.get("qa"))
@@ -1534,7 +1645,7 @@ class Team:
             return digest  # Already grounded in task and verification results; no extra summary call.
         revision = max((item["seq"] for item in run.get("steering", []) if item["status"] == "scheduled"), default=0)
         ctx = self._ctx(run, None, "producer", session_id=f"summary:{revision}" if revision else "summary")
-        agent = Agent(replace(self.services.roles["producer"], tools=[]), self.services.model, ToolRegistry(), ctx,
+        agent = Agent(replace(self._roles(run)["producer"], tools=[]), self.services.model, ToolRegistry(), ctx,
                       max_steps=1, model_purpose="summary", system="你是游戏制作人，请向用户写一份简洁的交付说明（中文 Markdown）：完成了什么、怎么玩、"
                       "主要文件与资产、已知问题与下一步建议。不要编造未在任务成果中出现的内容。"
                       "程序给出未完成原因时，明确说明未完成，不能宣称已通过验收或可交付。")
@@ -1572,9 +1683,13 @@ class Team:
     # ---- prompts --------------------------------------------------------------------------------
     def _system(self, role, project: dict, run: dict | None = None) -> str:
         # 稳定前缀：通用规范、角色定义与引擎指南放最前，便于跨任务/跨步命中 Prompt Cache。
-        stable = [shared_prompt(), f"# 你的角色：{role.title}\n{role.prompt}"]
+        harness = self._harness(run)
+        if harness is not None:
+            role = harness.roles[role.id]
+        stable = [harness.shared_md if harness is not None else shared_prompt(), f"# 你的角色：{role.title}\n{role.prompt}"]
         if role.id in ENGINE_ROLES:
-            stable.append(self.services.engine_for(project).guide(project["dimension"]))
+            stable.append(harness.guide(project["engine"], project["dimension"]) if harness is not None
+                          else self.services.engine_for(project).guide(project["dimension"]))
         dynamic = [f"# 当前项目\n名称：{project['name']}\n引擎：{project['engine']}\n维度：{project['dimension'].upper()}\n"
                    f"描述：{project.get('description') or '无'}"]
         if role.id == "producer":
@@ -1584,6 +1699,8 @@ class Team:
                 for name, label in CAPABILITY_LABELS.items()) +
                 "\n只为确实需要外部服务的任务填写 requires_capabilities。非必需资产可设 optional=true，"
                 "必须写明 fallback 让下游继续；必需成果、实现和验收不能标可选。程序化绘图、Three.js 建模与 WebAudio 不依赖生成服务。")
+            from ..capability_status import planning_status
+            dynamic.append(planning_status(self.services))
         if run:
             dynamic.append(route_prompt(run.get("production_route", "auto")))
             if run.get("requested_mode") == "auto" and role.id == "producer":
@@ -1594,6 +1711,7 @@ class Team:
             dynamic.append(contract_prompt(run.get("acceptance")))
             if production := run.get("production"):
                 dynamic.append(quality_prompt(production))
+            dynamic.append(iteration_prompt(run))
             dynamic.append(context_prompt(run.get("context", {}), role.id))
             dynamic.append(memory_prompt(run.get("context", {}).get("project_memories", [])))
             if profile := run.get("context", {}).get("team"):
@@ -1612,7 +1730,7 @@ class Team:
         profile = (run or {}).get("context", {}).get("team")
         members = {member["role"] for member in profile["members"]} if profile else None
         route = (run or {}).get("production_route", "auto")
-        lines = [f"- {r.id}（{r.name}·{r.title}）：{r.description}\n  可用工具：{', '.join(t for t in r.tools if route_allows_tool(route, t))}" for r in self.services.roles.values()
+        lines = [f"- {r.id}（{r.name}·{r.title}）：{r.description}\n  可用工具：{', '.join(t for t in r.tools if route_allows_tool(route, t))}" for r in self._roles(run).values()
                  if r.id != "producer" and (not r.engines or project["engine"] in r.engines)
                  and not (route == "html" and r.id == "modeler")
                  and (members is None or r.id in members)]
@@ -1626,6 +1744,8 @@ class Team:
         by_id = {t["id"]: t for t in run["tasks"]}
         upstream = [by_id[d] for d in task["depends_on"] if d in by_id]
         text = [f"# 任务：{task['title']}\n{task['instructions']}", f"# 用户原始需求\n{run['prompt']}"]
+        if task.get("failure_ids") and (evidence := failure_brief(run, task)):
+            text.append(evidence)
         if task.get("required_artifacts"):
             text.append("# 必须存在的产出文件\n" + "\n".join(task["required_artifacts"]))
         if task.get("regression_scenarios"):
@@ -1640,7 +1760,7 @@ class Team:
             text.append(f"# 制作方案\n{run['plan_summary']}")
         if upstream:
             text.append("# 上游任务成果\n" + "\n\n".join(
-                f"## {self.services.roles[t['role']].name}·{t['title']}\n{t['result'][:RESULT_LIMIT]}"
+                f"## {self._roles(run)[t['role']].name}·{t['title']}\n{t['result'][:RESULT_LIMIT]}"
                 + (f"\n产出：{', '.join(t['artifacts'][:20])}" if t["artifacts"] else "")
                 + ("\n测试报告：" + json.dumps(t["qa"], ensure_ascii=False)[:RESULT_LIMIT] if t.get("qa") else "")
                 + ("\n体验报告：" + json.dumps(t["experience"], ensure_ascii=False)[:RESULT_LIMIT] if t.get("experience") else "")
@@ -1654,15 +1774,28 @@ class Team:
                       if t["status"] == "completed" and t["id"] not in task["depends_on"]]
             if others:
                 text.append("# 团队其他已完成工作\n" + "\n".join(
-                    f"- {self.services.roles[t['role']].name}·{t['title']}：{t['result'][:PROGRESS_LIMIT]}"
+                    f"- {self._roles(run)[t['role']].name}·{t['title']}：{t['result'][:PROGRESS_LIMIT]}"
                     + (f"（产出：{', '.join(t['artifacts'][:10])}）" if t["artifacts"] else "") for t in others))
             notes = run.get("notes", [])[-NOTES_IN_BRIEF:]
-            text.append("# 团队笔记\n" + (format_notes(notes, self.services.roles) if notes else "暂无。")
+            text.append("# 团队笔记\n" + (format_notes(notes, self._roles(run)) if notes else "暂无。")
                         + "\n工作中用 read_notes 查看并行同伴的最新笔记。确定了其他专家需要遵守的文件归属、接口、"
                           "数值或风格，或遇到会影响他人的问题时，用 post_note 记录。")
         return "\n\n".join(text)
 
     # ---- helpers --------------------------------------------------------------------------------
+    def _harness(self, run):
+        # Legacy runs retain their previous loading behavior; do not invent a historical hash.
+        if run is None or "harness" not in run:
+            return None
+        snapshot = HarnessSnapshot.restore(run["harness"])
+        if run.get("harness_id", snapshot.id) != snapshot.id or run.get("harness_sha", snapshot.sha256) != snapshot.sha256:
+            raise ValueError("运行的 harness 标识与快照不一致")
+        return snapshot
+
+    def _roles(self, run=None):
+        harness = self._harness(run)
+        return harness.roles if harness is not None else self.services.roles
+
     def _capability_available(self, name: str) -> bool:
         if name == "model3d":
             return self._has_configured_model3d()
@@ -1674,19 +1807,20 @@ class Team:
             return provider in image.PROVIDERS and image.create(provider, self.services.settings).configured()
         return False
 
-    def _planned_task(self, task: dict, project: dict) -> dict:
-        result = self._task(task["id"], self._fit_role(task["role"], project), task["title"], task["instructions"],
+    def _planned_task(self, task: dict, project: dict, run: dict | None = None) -> dict:
+        result = self._task(task["id"], self._fit_role(task["role"], project, run), task["title"], task["instructions"],
                             task.get("depends_on", []), task.get("required_artifacts", []))
         result.update(optional=task.get("optional", False), requires_capabilities=task.get("requires_capabilities", []),
                       fallback=task.get("fallback", ""))
-        for key in ("canvas_node_ids", "skill_ids", "model", "tools", "retries", "approval", "review_after", "max_stage_tokens"):
+        for key in ("canvas_node_ids", "skill_ids", "model", "tools", "retries", "approval", "review_after", "max_stage_tokens",
+                    "peer_review", "peer_review_budget_stage"):
             if key in task:
                 result[key] = task[key]
         return result
 
-    def _fit_role(self, role: str, project: dict) -> str:
+    def _fit_role(self, role: str, project: dict, run: dict | None = None) -> str:
         """Engine-specific engineers are swapped for the one matching the project's engine."""
-        spec = self.services.roles.get(role)
+        spec = self._roles(run).get(role)
         if spec and spec.engines and project["engine"] not in spec.engines:
             if role not in {"godot_engineer", "web_engineer", "engine_engineer"}:
                 raise ValueError(f"{spec.name} 暂不支持当前项目引擎")
@@ -1702,16 +1836,21 @@ class Team:
     def _ctx(self, run, task_id, role, *, session_id=None) -> ToolContext:
         from ..visual_context import run_visual_context
         ctx = ToolContext(self.services, run["project_id"], run_id=run["id"], task_id=task_id, role=role,
-                          session_id=session_id or f"task:{task_id}")
+                          session_id=session_id or f"task:{task_id}", harness=self._harness(run))
         ctx.visual_context = lambda: run_visual_context(run, task_id)
         ctx.token_budget = self._budget(run)
         task = next((t for t in run["tasks"] if t["id"] == task_id), None)
         if task and task.get("max_stage_tokens"):
             ctx.token_budget.add_stage(task_id, task["max_stage_tokens"])
             ctx.budget_stage_id = task_id
+        if task and task.get("peer_review_budget_stage"):
+            ctx.budget_stage_id = task["peer_review_budget_stage"]
         ctx.report_usage = lambda usage, calls: self._add_usage(run, usage, ctx.session_id, calls)
         ctx.state["runtime_settings"] = run.get("runtime_settings", self.services.settings.section("agent"))
         ctx.state["production_route"] = run.get("production_route", "auto")
+        if "creation_stage" in run or "validation_brief" in run:
+            ctx.state["iteration"] = json.loads(json.dumps({key: run.get(key) for key in
+                ("creation_stage", "validation_brief", "feedback_id")}))
         ctx.state["has_blender_artifacts"] = any(t["status"] == "completed" and t.get("blender_artifacts")
                                                for t in run["tasks"])
         if role == "modeler" and _requires_reference_model(run["prompt"]):
@@ -1797,9 +1936,11 @@ class Team:
     def _task_changed(self, run, task):
         if task["status"] in {"completed", "incomplete", "failed", "cancelled", "skipped"} and not task["finished_at"]:
             task["finished_at"] = now()
+        if task["status"] in {"completed", "incomplete", "failed", "cancelled", "skipped"}:
+            refresh_failures(run)
         data = {k: task[k] for k in ("status", "result", "error", "artifacts", "termination_reason",
                                      "engine_checks", "qa", "experience", "playtests", "steps", "diagnostics",
-                                     "changes") if k in task}
+                                     "changes", "failure_ids", "recovery_round", "peer_review_report") if k in task}
         if task.get("canvas_node_ids"):
             data["canvas_node_ids"] = task["canvas_node_ids"]
         self._emit(run, "task.status", data, task_id=task["id"], agent=task["role"])

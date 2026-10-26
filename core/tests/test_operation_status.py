@@ -1,0 +1,184 @@
+import asyncio
+import json
+
+import httpx
+import pytest
+from pydantic import BaseModel
+
+from conftest import creator_client, reply
+from ruojing.capability_status import snapshot
+from ruojing.engines.base import BuildResult
+from ruojing.operations import OperationError, OperationMonitor
+from ruojing.providers.image import GeneratedImage, ImageError
+from ruojing.runtime.rollout import RecoveryRequired
+from ruojing.runtime.tools import ToolContext, ToolRegistry
+
+
+def item(svc, key):
+    return next(row for row in snapshot(svc)["capabilities"] if row["id"] == key)
+
+
+def test_inventory_never_calls_a_provider_and_does_not_claim_unsupported_runtime(services):
+    svc = services(lambda *_: pytest.fail("inventory cannot call a model"))
+    svc.settings.update({"llm": {"api_key": "private-key"}})
+    llm = item(svc, "llm")
+    assert llm["configured"] and llm["connection"] == "unknown" and llm["last_execution"] is None
+    assert llm["operations"] == {"chat": True, "tools": None, "vision": None}
+    for engine in ("unity", "unreal", "cocos"):
+        assert item(svc, f"engine.{engine}")["operations"]["run"] is False
+    assert not item(svc, "model3d.hunyuan3d_local")["operations"]["animate"]
+    assert item(svc, "model3d.hunyuan3d_local")["operations"]["text_to_3d"] is None
+    assert "private-key" not in json.dumps(snapshot(svc))
+
+
+def test_model_observation_invalidates_on_settings_change_without_double_accounting(services):
+    svc = services(lambda *_: reply("ok"))
+    result = asyncio.run(svc.model.chat([{"role": "user", "content": "secret prompt"}]))
+    status = item(svc, "llm")
+    assert status["connection"] == "reachable"
+    assert status["last_execution"]["usage"] == result.usage
+    assert "secret prompt" not in json.dumps(status)
+    assert len(svc.model.requests) == 1
+    svc.settings.update({"llm": {"model": "different-model"}})
+    assert item(svc, "llm")["last_execution"] is None
+    assert item(svc, "llm")["connection"] == "unknown"
+
+
+def test_late_old_configuration_cannot_overwrite_current_evidence():
+    monitor = OperationMonitor()
+    old, new = {"api_key": "old"}, {"api_key": "new"}
+    with monitor.track("image", "generate", old, remote=True) as first:
+        first["invoked"] = True
+        with monitor.track("image", "generate", new, remote=True) as second:
+            second["invoked"] = True
+            second["artifacts"] = ["new-asset"]
+    assert monitor.view("image", new, remote=True)["last_execution"]["artifacts"] == ["new-asset"]
+
+
+def test_connection_expires_but_execution_history_remains(monkeypatch):
+    clock = [1000.0]
+    monkeypatch.setattr("ruojing.operations.time.monotonic", lambda: clock[0])
+    monitor = OperationMonitor()
+    with monitor.track("image", "generate", {}, remote=True) as observation:
+        observation["invoked"] = True
+    assert monitor.view("image", {}, remote=True)["connection"] == "reachable"
+    clock[0] += 301
+    status = monitor.view("image", {}, remote=True)
+    assert status["connection"] == "unknown" and status["last_execution"]["status"] == "succeeded"
+
+
+def test_generation_records_artifacts_then_failure_without_reusing_success(services, monkeypatch):
+    svc = services(lambda *_: reply())
+    svc.settings.update({"image": {"openai": {"api_key": "secret"}}})
+    pid = svc.storage.create_project("images", "web", "2d")["id"]
+
+    async def generate(*_, **__):
+        return [GeneratedImage(b"test image")]
+
+    monkeypatch.setattr("ruojing.providers.image.OpenAIImages.generate", generate)
+    assets = asyncio.run(svc.generate_image(pid, "prompt", provider="openai"))
+    last = item(svc, "image.openai")["last_execution"]
+    assert last["artifacts"] == [assets[0]["id"]] and last["usage"] == {"images": 1}
+
+    async def reject(*_, **__):
+        raise ImageError("denied body with secret", error_code="AUTHENTICATION_FAILED")
+
+    monkeypatch.setattr("ruojing.providers.image.OpenAIImages.generate", reject)
+    with pytest.raises(ImageError):
+        asyncio.run(svc.generate_image(pid, "prompt", provider="openai"))
+    status = item(svc, "image.openai")
+    assert status["connection"] == "reachable"  # HTTP response, not authorization or delivery
+    assert status["last_execution"]["status"] == "failed"
+    assert status["last_execution"]["artifacts"] == []
+    assert "secret" not in json.dumps(status)
+
+
+@pytest.mark.parametrize("invoked", [False, True])
+def test_cancel_propagates_and_remote_uncertainty_depends_on_dispatch(invoked):
+    monitor = OperationMonitor()
+    with pytest.raises(asyncio.CancelledError):
+        with monitor.track("image", "generate", {}, remote=True) as observation:
+            observation["invoked"] = invoked
+            raise asyncio.CancelledError
+    last = monitor.view("image", {}, remote=True)["last_execution"]
+    assert last["status"] == "cancelled" and last["uncertain"] == invoked
+
+
+def test_pending_approval_is_not_a_failed_execution():
+    monitor = OperationMonitor()
+    with pytest.raises(RecoveryRequired):
+        with monitor.track("engine.web", "run", {}):
+            raise RecoveryRequired("approval")
+    assert monitor.view("engine.web", {})["last_execution"] is None
+
+
+def test_engine_failed_action_preserves_metadata_and_target(services, monkeypatch):
+    svc = services(lambda *_: reply())
+    pid = svc.storage.create_project("aot failure", "aot", "2d")["id"]
+    async def export(*_, **__):
+        return BuildResult(False, "export", "failed", artifacts=["build/web/index.html"],
+                           target="windows", error_code="AOT_BUILD_FAILED", usage={"processes": 1})
+    monkeypatch.setattr(svc.engines["aot"], "export", export)
+    result = asyncio.run(svc.build(pid, "export", "windows"))
+    last = item(svc, "engine.aot")["last_execution"]
+    assert not result["ok"] and last["status"] == "failed" and last["target"] == "windows"
+    assert last["artifacts"] == result["artifacts"] and last["usage"] == result["usage"]
+
+
+def test_unconfigured_image_is_not_dispatched(services, monkeypatch):
+    svc = services(lambda *_: reply())
+    monkeypatch.setattr("ruojing.providers.image.OpenAIImages.generate", lambda *_: pytest.fail("not configured"))
+    pid = svc.storage.create_project("missing", "web", "2d")["id"]
+    with pytest.raises(ImageError):
+        asyncio.run(svc.generate_image(pid, "prompt", provider="openai"))
+    last = item(svc, "image.openai")["last_execution"]
+    assert last["error_code"] == "NOT_CONFIGURED" and last["error_category"] == "configuration"
+    assert not last["uncertain"]
+
+
+def test_registry_classifies_errors_and_preserves_partial_remote_result(services):
+    svc = services(lambda *_: reply())
+    pid = svc.storage.create_project("contract", "web", "2d")["id"]
+    registry = ToolRegistry()
+
+    class Args(BaseModel):
+        count: int
+
+    @registry.register("generate", "test", Args)
+    async def generate(ctx, args):
+        with svc.operations.track("image", "generate", {}, remote=True) as observation:
+            observation["invoked"] = True
+            observation["artifacts"] = ["already-saved"]
+            observation["usage"] = {"images": 1}
+            raise httpx.ReadTimeout("provider stalled")
+
+    ctx = ToolContext(svc, pid)
+    ok, output = asyncio.run(registry.call(ctx, "generate", {}, ["generate"]))
+    assert not ok and output.error_code == "INVALID_ARGUMENTS" and output.error_category == "input"
+    ok, output = asyncio.run(registry.call(ctx, "generate", {"count": 1}, ["generate"]))
+    assert not ok and output.error_category == "timeout" and output.timed_out and output.uncertain
+    assert output.artifacts == ["already-saved"] and output.usage == {"images": 1}
+
+
+def test_capabilities_endpoint_is_authenticated_and_read_only(tmp_path, monkeypatch):
+    monkeypatch.setenv("RUOJING_HOME", str(tmp_path))
+    with creator_client(monkeypatch) as client:
+        response = client.get("/api/capabilities/status")
+        assert response.status_code == 200
+        data = response.json()
+        assert data["checked_without_generation"] and data["execution_scope"] == "current_process"
+        assert client.get("/api/capabilities/status", headers={"Authorization": "Bearer invalid"}).status_code == 401
+
+
+@pytest.mark.parametrize("status", [401, 429, 503])
+def test_poll_failure_does_not_claim_a_remote_generation_was_stopped(status):
+    from ruojing.providers.model3d import Model3DError, _poll
+
+    async def scenario():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(lambda _: httpx.Response(status))) as client:
+            await _poll(client, "https://example.test/task", {}, lambda _: pytest.fail("HTTP failure cannot be success"))
+
+    with pytest.raises(Model3DError) as caught:
+        asyncio.run(scenario())
+    assert caught.value.uncertain
+    assert caught.value.error_code in {"AUTHENTICATION_FAILED", "RATE_LIMITED", "PROVIDER_FAILED"}

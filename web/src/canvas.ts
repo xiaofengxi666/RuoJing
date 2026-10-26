@@ -2,13 +2,14 @@
 // 不依赖 React，node --test 直接测（tests/canvas.test.ts）。
 // 视口、连线曲线与交互手感参考若灵的节点画布。
 import { TERMINAL_RUN_STATUSES } from './types.ts'
+import { mergeValues, same, type MergeChoices, type MergeConflict } from './canvas-reliability.ts'
 import type {
   CanvasDoc, CanvasDraftNode, CanvasEdge, CanvasItem, CanvasNode, CanvasNodeData, CanvasNodeType, CanvasProposal, CanvasRemoved, CanvasViewport,
   RunStatus,
 } from './types.ts'
 
 export type NodeSpec = { label: string; desc: string; input: boolean; output: boolean; width: number }
-/** 只有一种连线：箭头表示“组成 / 影响”，所有节点最终汇入「游戏」。 */
+/** 新连线区分玩法影响与专家依赖；未标记的旧连线兼容原有语义。 */
 export const NODE_SPECS: Record<CanvasNodeType, NodeSpec> = {
   game: { label: '游戏', desc: '整体玩法与胜负条件，工作流的终点', input: true, output: false, width: 288 },
   params: { label: '数值表', desc: '全局数值：时长、上限、分数等', input: false, output: true, width: 288 },
@@ -72,17 +73,22 @@ export function starterGraph(cx: number, cy: number, title: string): { nodes: Ca
   ] })
   const rule = createNode('rule', cx - 320, cy - 160, '得分', { when: '玩家收集到一个金币', then: '分数 +10，并播放收集音效', enabled: true })
   const game = createNode('game', cx + 60, cy - 160, title, { summary: '', goal: '' })
-  return { nodes: [params, rule, game], edges: [{ id: newId('e'), from: params.id, to: rule.id }, { id: newId('e'), from: rule.id, to: game.id }] }
+  return { nodes: [params, rule, game], edges: [{ id: newId('e'), from: params.id, to: rule.id, kind: 'influence' }, { id: newId('e'), from: rule.id, to: game.id, kind: 'influence' }] }
 }
 
 // --- 连线 ---------------------------------------------------------------------------------------
-export function connectionError(nodes: CanvasNode[], edges: CanvasEdge[], from: string, to: string): string | null {
+export function connectionError(nodes: CanvasNode[], edges: CanvasEdge[], from: string, to: string, kind: CanvasEdge['kind'] = 'legacy'): string | null {
   const source = nodes.find(n => n.id === from), target = nodes.find(n => n.id === to)
   if (!source || !target) return '节点不存在'
   if (from === to) return '不能连接到自身'
-  if (!NODE_SPECS[source.type].output) return `「${NODE_SPECS[source.type].label}」不能作为连线起点`
-  if (!NODE_SPECS[target.type].input) return `「${NODE_SPECS[target.type].label}」不接收连线，请连到规则或游戏节点`
-  if (edges.some(e => e.from === from && e.to === to)) return '已经连接'
+  if (kind === 'dependency') {
+    if (['note', 'game'].includes(source.type) || ['note', 'game'].includes(target.type)) return '任务依赖只能连接可执行节点'
+  } else {
+    if (!NODE_SPECS[source.type].output) return `「${NODE_SPECS[source.type].label}」不能作为连线起点`
+    if (!NODE_SPECS[target.type].input) return `「${NODE_SPECS[target.type].label}」不接收连线，请连到规则或游戏节点`
+  }
+  if (edges.some(e => e.from === from && e.to === to && (e.kind ?? 'legacy') === kind)) return '已经连接'
+  if (kind === 'influence') return null
   // 目标已能沿连线走回来源即成环。
   const seen = new Set<string>()
   const stack = [to]
@@ -91,7 +97,7 @@ export function connectionError(nodes: CanvasNode[], edges: CanvasEdge[], from: 
     if (id === from) return '不能创建循环连接'
     if (seen.has(id)) continue
     seen.add(id)
-    for (const e of edges) if (e.from === id) stack.push(e.to)
+    for (const e of edges) if (e.from === id && e.kind !== 'influence') stack.push(e.to)
   }
   return null
 }
@@ -286,7 +292,7 @@ export function insertOnEdge(doc: Pick<CanvasDoc, 'nodes' | 'edges'>, edgeId: st
     if (!hit) break
     node.y = Math.round(hit.y + hit.h + margin + 1)
   }
-  const edges = [...doc.edges.filter(e => e.id !== edgeId), { id: newId('e'), from: from.id, to: node.id }, { id: newId('e'), from: node.id, to: to.id }]
+  const edges = [...doc.edges.filter(e => e.id !== edgeId), { id: newId('e'), from: from.id, to: node.id, kind: edge.kind }, { id: newId('e'), from: node.id, to: to.id, kind: edge.kind }]
   return { nodes: [...nodes, node], edges, node }
 }
 
@@ -324,7 +330,7 @@ export function layoutDrafts(drafts: CanvasDraftNode[], edges: [number, number][
   // 游戏节点放在最后一列的竖直中间。
   const tallest = Math.max(...Object.values(rows), 0)
   for (const node of nodes) if (node.type === 'game') node.y = Math.round(origin.y + Math.max(0, tallest / 2 - 120))
-  return { nodes, edges: edges.map(([a, b]) => ({ id: newId('e'), from: nodes[a].id, to: nodes[b].id })) }
+  return { nodes, edges: edges.map(([a, b]) => ({ id: newId('e'), from: nodes[a].id, to: nodes[b].id, kind: 'influence' })) }
 }
 
 /** 读取的节点代表游戏现状，所以直接视为已同步。 */
@@ -333,16 +339,31 @@ export function markAllSynced(nodes: CanvasNode[]): CanvasNode[] {
 }
 
 /** 采纳 AI 建议：改动选中节点，新节点放在选区右侧并接到游戏节点。 */
-export function applyProposal(doc: CanvasDoc, proposal: CanvasProposal, at: { x: number; y: number }): { doc: CanvasDoc; added: string[] } {
-  const changes = new Map(proposal.changes.map(c => [c.id, c]))
-  const nodes = doc.nodes.map(n => {
-    const change = changes.get(n.id)
-    return change ? { ...n, name: change.name || n.name, data: structuredClone(change.data) } as CanvasNode : n
-  })
+export function applyProposal(doc: CanvasDoc, proposal: CanvasProposal & { base: Record<string, CanvasNode> }, at: { x: number; y: number }, choices: MergeChoices = {}): { doc: CanvasDoc; added: string[]; conflicts: MergeConflict[] } {
+  const nodes = [...doc.nodes]
+  const removed = [...doc.removed]
+  const conflicts: MergeConflict[] = []
+  for (const change of proposal.changes) {
+    const base = proposal.base[change.id]
+    if (!base) continue
+    const index = nodes.findIndex(n => n.id === change.id)
+    const current = index < 0 ? undefined : nodes[index]
+    const incoming = { ...base, name: change.name || base.name, data: change.data } as CanvasNode
+    const result = mergeValues<CanvasNode | undefined>(base, current, incoming, choices, change.id)
+    conflicts.push(...result.conflicts)
+    if (result.value) {
+      if (index < 0) {
+        nodes.push(result.value)
+        const deletion = removed.findIndex(r => r.id ? r.id === change.id
+          : r.type === base.type && r.name === base.name && r.summary === nodeSummary(base).slice(0, 600))
+        if (deletion >= 0) removed.splice(deletion, 1)
+      } else nodes[index] = result.value
+    }
+  }
   const created = proposal.new_nodes.map((d, i) => createNode(d.type, at.x, at.y + i * 220, d.name, d.data))
   const game = nodes.find(n => n.type === 'game')
-  const edges = [...doc.edges, ...(game ? created.filter(n => NODE_SPECS[n.type].output).map(n => ({ id: newId('e'), from: n.id, to: game.id })) : [])]
-  return { doc: { ...doc, nodes: [...nodes, ...created], edges }, added: created.map(n => n.id) }
+  const edges: CanvasEdge[] = [...doc.edges, ...(game ? created.filter(n => NODE_SPECS[n.type].output).map(n => ({ id: newId('e'), from: n.id, to: game.id, kind: 'influence' as const })) : [])]
+  return { doc: { ...doc, nodes: [...nodes, ...created], edges, removed }, added: created.map(n => n.id), conflicts }
 }
 
 // --- 改动检测与同步 ----------------------------------------------------------------------------------
@@ -357,6 +378,7 @@ const TEXT_FIELDS: Record<string, string> = { summary: '核心玩法', goal: '�
 export function diffData(before: CanvasNodeData[CanvasNodeType], after: CanvasNodeData[CanvasNodeType]): Diff[] {
   const diffs: Diff[] = []
   const a = before as Record<string, unknown>, b = after as Record<string, unknown>
+  if (!same(a.structure ?? null, b.structure ?? null)) diffs.push({ kind: 'text', field: 'structure', label: '事件 / 条件 / 动作', from: a.structure ? JSON.stringify(a.structure) : '文字规则', to: b.structure ? JSON.stringify(b.structure) : '文字规则' })
   for (const field of Object.keys(TEXT_FIELDS)) {
     if (!(field in b) || a[field] === b[field]) continue
     const show = (v: unknown) => typeof v === 'boolean' ? (v ? '启用' : '停用') : String(v ?? '')
@@ -424,8 +446,7 @@ export function rewriteAnchor(anchor: string, kind: 'number' | 'boolean', value:
 }
 
 /**
- * 标记已同步。`anchors` 是直接写入成功的项（id → 新锚点）；`all` 表示其余改动也已交给专家，
- * 这时带锚点的数值按目标值预先改写锚点，专家照清单改完后下次仍能直接写入。
+ * 标记已同步。仅用于已确认写入的快照；all 只能在专家成功完成后传入。
  */
 export function markSynced(doc: CanvasDoc, anchors: Record<string, string>, all: boolean): CanvasDoc {
   const nodes = doc.nodes.map(node => {
@@ -450,6 +471,38 @@ export function markSynced(doc: CanvasDoc, anchors: Record<string, string>, all:
     return { ...node, data, synced: { ...synced, items: syncedItems } } as CanvasNode
   })
   return { ...doc, nodes, removed: all ? [] : doc.removed }
+}
+
+/** Acknowledge the submitted values, keeping edits made while execution was in flight pending. */
+export function acknowledgeSync(current: CanvasDoc, submitted: CanvasDoc, anchors: Record<string, string>, completed?: Set<string>, all = false): CanvasDoc {
+  const acknowledged = markSynced(submitted, anchors, all || !!completed)
+  const nodes = current.nodes.map(node => {
+    const before = submitted.nodes.find(n => n.id === node.id)
+    const applied = acknowledged.nodes.find(n => n.id === node.id)
+    if (!before || !applied || node.type === 'note' || (completed && !completed.has(node.id))) return node
+    let data = node.data
+    if (hasItems(node) && hasItems(before) && hasItems(applied)) {
+      data = { ...node.data, items: node.data.items.map(item => {
+        const old = before.data.items.find(i => i.id === item.id)
+        const next = applied.data.items.find(i => i.id === item.id)
+        return old && next && same(item.binding, old.binding) ? { ...item, binding: next.binding } : item
+      }) }
+    }
+    return { ...node, data, synced: applied.synced } as CanvasNode
+  })
+  // Multiset subtraction preserves deletions made after submission, even with identical labels.
+  const toRemove = all ? [...submitted.removed] : []
+  const removed = current.removed.filter(r => {
+    const i = toRemove.findIndex(s => same(s, r))
+    if (i < 0) return true
+    toRemove.splice(i, 1); return false
+  })
+  for (const node of submitted.nodes) {
+    if (node.type === 'note' || (!all && !completed?.has(node.id)) || current.nodes.some(n => n.id === node.id)) continue
+    const entry = { id: node.id, type: node.type, name: node.name, summary: nodeSummary(node).slice(0, 600) }
+    if (!removed.some(r => r.id ? r.id === node.id : r.type === entry.type && r.name === entry.name && r.summary === entry.summary)) removed.push(entry)
+  }
+  return { ...current, nodes, removed }
 }
 
 const fmt = (item: CanvasItem, value: CanvasItem['value'] = item.value) =>
@@ -478,7 +531,7 @@ export function syncPrompt(gameName: string, pending: Pending[], excluded: Set<s
   for (const p of pending) {
     if (p.kind === 'added') {
       const n = p.node
-      if (n.type === 'rule') lines.push(`新增规则「${n.name}」：当 ${n.data.when || '（未写）'}，则 ${n.data.then || '（未写）'}${n.data.enabled ? '' : '（先不启用）'}`)
+      if (n.type === 'rule') lines.push(`新增规则「${n.name}」：当 ${n.data.when || '（未写）'}，则 ${n.data.then || '（未写）'}${n.data.enabled ? '' : '（先不启用）'}${n.data.structure ? '\n结构化事件/条件/动作（以此为准）：' + JSON.stringify(n.data.structure) : ''}`)
       else if (hasItems(n)) lines.push(`新增「${n.name}」（${NODE_SPECS[n.type].label}）${'description' in n.data && n.data.description ? '：' + n.data.description : ''}，数值：${n.data.items.map(i => `${i.label}=${fmt(i)}`).join('，') || '无'}`)
       else lines.push(`新增：${nodeSummary(n)}`)
     } else if (p.kind === 'removed') {
@@ -490,13 +543,15 @@ export function syncPrompt(gameName: string, pending: Pending[], excluded: Set<s
     }
   }
   if (!lines.length) return ''
-  return [
+  const prompt = [
     `请按「规则画布」上的修改调整游戏「${gameName}」。`,
     '只做下面清单里的改动，其余玩法、手感和界面保持不变；数值请写在原来的位置（不要拆成新的配置文件），改完自测确保游戏可正常运行。',
     '',
     ...lines.map((l, i) => `${i + 1}. ${l}`),
     ...(extra.trim() ? ['', `补充要求：${extra.trim()}`] : []),
-  ].join('\n').slice(0, 7900)
+  ].join('\n')
+  if (prompt.length > 7900) throw Error('修改内容超过普通专家单次上限，请选择画布工作流或分批同步')
+  return prompt
 }
 
 // --- 预览台 ---------------------------------------------------------------------------------------
@@ -531,6 +586,6 @@ export function previewEffect(ev: { type: string; data: Record<string, unknown> 
 /** 删除节点时记下已进入游戏的那些，下次同步告诉专家移除。 */
 export function rememberRemoved(doc: CanvasDoc, ids: Set<string>): CanvasRemoved[] {
   const gone = doc.nodes.filter(n => ids.has(n.id) && n.synced && n.type !== 'note')
-    .map(n => ({ type: n.type, name: n.name, summary: nodeSummary(n).slice(0, 600) }))
+    .map(n => ({ id: n.id, type: n.type, name: n.name, summary: nodeSummary(n).slice(0, 600) }))
   return [...doc.removed, ...gone].slice(-100)
 }

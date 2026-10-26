@@ -9,7 +9,7 @@ from pathlib import Path
 
 from . import config
 from .engines import Engine, create_engines
-from .events import EventBus
+from .events import EventBus, now
 from .llm import ChatModel, OpenAICompatible, image_part, parse_json
 from .library import Library
 from .modeling import gltf
@@ -19,9 +19,11 @@ from .modeling.spec import ModelSpec
 from .providers import image as image_providers
 from .providers import model3d as model3d_providers
 from .runtime.roles import Role, load_roles
+from .runtime.harness import HarnessSnapshot
 from .runtime.tools import Lanes
 from .preview import PreviewServer
 from .storage import Storage, _atomic_write, content_revision, safe_join
+from .operations import ObservedModel, OperationMonitor
 
 CRITIQUE_PROMPT = """你是游戏美术质检。下面是同一个 3D 资产的四张检查视图（正视、侧视、俯视、透视）。
 资产意图：{intent}
@@ -55,6 +57,10 @@ class Services:
     library: Library = field(init=False)
     preview: PreviewServer = field(init=False)
     console: dict[str, list] = field(default_factory=dict)  # web game runtime errors per project
+    operations: OperationMonitor = field(default_factory=OperationMonitor)
+    # Isolated evaluations pin their configuration for the whole experiment.
+    # Ordinary services continue loading the selected bundle at submission time.
+    harness_snapshot: HarnessSnapshot | None = field(default=None, repr=False)
     # Origin of this creator service, used as the preview grant's parent origin when a
     # check is not tied to an HTTP request (e.g. the agent's engine_run tool). The desktop
     # shell passes it explicitly because it picks a random port; otherwise the first
@@ -62,6 +68,7 @@ class Services:
     base_url: str = field(default_factory=lambda: os.environ.get("RUOJING_BASE_URL", "").strip().rstrip("/"))
 
     def __post_init__(self):
+        self.model = ObservedModel(self.model, self.settings, self.operations)
         from .runtime.rollout import RecoveryRequired, RunLease
         for project in self.storage.list_projects():
             try:
@@ -96,15 +103,38 @@ class Services:
         if not hasattr(self, "lanes") or self.lanes._limits != limits:
             self.lanes = Lanes(limits)
         self.engines = create_engines(self.settings)
-        self.blender = Blender(self.settings)
+        self.blender = Blender(self.settings, self.operations)
         self.roles = load_roles()
 
+    def load_harness(self, identity="default"):
+        from .runtime.harness import HarnessManifest, load_harness
+        HarnessManifest(id=identity)
+        directory = None if identity == "default" else self.settings.path.parent / "harnesses" / identity
+        try:
+            if self.harness_snapshot is not None:
+                snapshot = HarnessSnapshot.restore(self.harness_snapshot.to_dict())
+                if snapshot.id != identity:
+                    raise ValueError("此隔离运行只能使用已冻结的 harness")
+            else:
+                snapshot = load_harness(identity, directory=directory, roles=self.roles, engines=self.engines)
+        except OSError as error:
+            raise ValueError(f"harness {identity} 不存在或配置文件不完整") from error
+        if directory is not None or self.harness_snapshot is not None:
+            from .runtime.tools import registry
+            unknown = {tool for role in snapshot.roles.values() for tool in role.tools} - set(registry.names())
+            unknown |= set(snapshot.tool_guides) - set(registry.names())
+            unknown |= {tool for rule in snapshot.content.get("hooks", []) for tool in rule["tools"]} - set(registry.names())
+            if unknown:
+                raise ValueError("harness 包含未注册工具：" + ", ".join(sorted(unknown)))
+        return snapshot
+
     @classmethod
-    def create(cls, root: Path | None = None, model: ChatModel | None = None) -> "Services":
+    def create(cls, root: Path | None = None, model: ChatModel | None = None, *,
+               harness_snapshot: HarnessSnapshot | None = None) -> "Services":
         root = root or config.home()
         settings = config.Settings(root / "settings.json")
         return cls(settings=settings, storage=Storage(root), bus=EventBus(),
-                   model=model or OpenAICompatible(lambda: settings.section("llm")))
+                   model=model or OpenAICompatible(lambda: settings.section("llm")), harness_snapshot=harness_snapshot)
 
     def engine_for(self, project: dict) -> Engine:
         return self.engines[project["engine"]]
@@ -146,19 +176,29 @@ class Services:
                              style: str = "", provider: str | None = None, name: str = "", n: int = 1) -> list[dict]:
         provider_id = provider or self.settings.get("image.default")
         backend = image_providers.create(provider_id, self.settings)
-        if not backend.configured():
-            raise image_providers.ImageError(f"图片后端 {backend.name} 尚未配置（设置 → 图片生成）")
-        full_prompt = image_providers.build_prompt(prompt, purpose, style)
-        async with self.lanes.use("image"):
-            images = await backend.generate(full_prompt, size=size, n=n)
-        assets = []
-        for image in images:
-            path = self.storage.new_asset_path(pid, "image", image.suffix, name or purpose)
-            path.write_bytes(image.data)
-            assets.append(self.storage.add_asset(pid, "image", path, name=name or prompt[:40], source=provider_id,
-                                                 prompt=full_prompt, preview=path,
-                                                 meta={"purpose": purpose, "size": size, **image.meta}))
-        return assets
+        with self.operations.track(f"image.{provider_id}", "generate", self.settings.get(f"image.{provider_id}"),
+                                   remote=True, project_id=pid) as observation:
+            if not backend.configured():
+                raise image_providers.ImageError(f"图片后端 {backend.name} 尚未配置（设置 → 图片生成）",
+                                                 error_code="NOT_CONFIGURED")
+            full_prompt = image_providers.build_prompt(prompt, purpose, style)
+            async with self.lanes.use("image"):
+                observation["invoked"] = True
+                images = await backend.generate(full_prompt, size=size, n=n)
+                observation["connected"] = True
+            assets = []
+            if not images:
+                raise image_providers.ImageError("图片接口没有返回结果", error_code="ARTIFACT_MISSING")
+            observation["usage"]["images"] = len(images)
+            for image in images:
+                path = self.storage.new_asset_path(pid, "image", image.suffix, name or purpose)
+                path.write_bytes(image.data)
+                asset = self.storage.add_asset(pid, "image", path, name=name or prompt[:40], source=provider_id,
+                                               prompt=full_prompt, preview=path,
+                                               meta={"purpose": purpose, "size": size, **image.meta})
+                assets.append(asset)
+                observation["artifacts"].append(asset["id"])
+            return assets
 
     # ---- 3D models ------------------------------------------------------------------------------
     async def build_parametric(self, pid: str, spec: ModelSpec, name: str = "") -> dict:
@@ -167,11 +207,21 @@ class Services:
         blend = glb.with_suffix(".blend")
         async with self.lanes.use("blender"):
             result = await self.blender.call("model", spec=spec.model_dump(), out_blend=str(blend), out_glb=str(glb))
-        preview = await self._views(glb)
+        preview = await self._views(glb, px=384, names=["perspective"])
+        report = result["geometry_report"]
+        stats = dict(result["stats"], blender_version=result.get("blender_version"))
+        hard = [issue for issue in report.get("issues", []) if issue.get("hard")]
+        validation = self._write_validation_report(
+            pid, glb, source="parametric", stats=stats, errors=hard,
+            extra={"geometry_report": report,
+                   "checks": {"geometry": {"status": "failed" if report.get("hard") or hard else "passed"},
+                              "preview": {"status": "passed" if preview else "failed"}},
+                   "spec_sha256": content_revision(json.dumps(spec.model_dump(), ensure_ascii=True, sort_keys=True).encode())})
         return self.storage.add_asset(pid, "model", glb, name=stem, source="parametric", prompt=spec.description,
                                       preview=preview, meta={"spec": spec.model_dump(), "blend": blend.name,
-                                                             "geometry_report": result["geometry_report"],
-                                                             "stats": result["stats"]})
+                                                             "geometry_report": report,
+                                                             "validation_report": validation,
+                                                             "stats": stats})
 
     async def generate_model(self, pid: str, *, prompt: str = "", image_asset_id: str | None = None,
                              provider: str | None = None, name: str = "") -> dict:
@@ -185,16 +235,31 @@ class Services:
             if provider_id is None:
                 raise model3d_providers.Model3DError(
                     "未配置生成式 3D 服务。请在设置 → 3D 生成配置 Tripo、Meshy 或混元 3D；"
-                    "参数化 Blender 仅适合低模道具，不能替代角色模型。"
+                    "参数化 Blender 仅适合低模道具，不能替代角色模型。", error_code="NOT_CONFIGURED"
                 )
+        with self.operations.track(f"model3d.{provider_id}", "image_to_3d" if image_asset_id else "text_to_3d",
+                                   self.settings.get(f"model3d.{provider_id}"), remote=True,
+                                   project_id=pid) as observation:
+            return await self._generate_model(pid, prompt=prompt, image_asset_id=image_asset_id,
+                                             provider_id=provider_id, name=name, observation=observation)
+
+    async def _generate_model(self, pid, *, prompt, image_asset_id, provider_id, name, observation):
         backend = model3d_providers.create(provider_id, self.settings)
         if not backend.configured():
-            raise model3d_providers.Model3DError(f"3D 后端 {backend.name} 尚未配置（设置 → 3D 生成）")
+            raise model3d_providers.Model3DError(f"3D 后端 {backend.name} 尚未配置（设置 → 3D 生成）",
+                                               error_code="NOT_CONFIGURED")
+        if ("image" if image_asset_id else "text") not in backend.modes:
+            raise model3d_providers.Model3DError("该后端不支持所请求的生成方式", error_code="UNSUPPORTED_OPERATION")
         image = None
         if image_asset_id:
             image = self.storage.asset_path(pid, self.storage.get_asset(pid, image_asset_id))
         async with self.lanes.use("model3d"):
+            observation["invoked"] = True
             generated = await backend.generate(prompt=prompt, image=image)
+            observation["connected"] = True
+        if not generated.data:
+            raise model3d_providers.Model3DError("3D 服务没有返回模型", error_code="ARTIFACT_MISSING")
+        observation["usage"]["models"] = 1
         glb = self.storage.new_asset_path(pid, "model", ".glb", name or prompt[:24] or "model")
         glb.write_bytes(generated.data)
         meta = {"mode": "image" if image else "text", "image_asset_id": image_asset_id}
@@ -202,15 +267,28 @@ class Services:
             # 连同文件指纹一起记：绑骨时只有文件没改过才凭 id 引用，否则服务商绑的是旧版本
             meta.update(provider_task_id=generated.task_id, provider_glb_sha256=content_revision(generated.data))
         preview = None
+        inspect_status, preview_status = "not_run", "not_run"
         if self.blender.executable():
             try:
                 async with self.lanes.use("blender"):
                     meta["stats"] = await self.blender.call("inspect", path=str(glb))
-                preview = await self._views(glb)
+                inspect_status = "passed" if meta["stats"] else "unknown"
+                preview = await self._views(glb, px=384, names=["perspective"])
+                preview_status = "passed" if preview else "failed"
             except Exception as error:  # noqa: BLE001 — the model is still usable without a preview
                 meta["inspect_error"] = str(error)
-        return self.storage.add_asset(pid, "model", glb, name=name or prompt[:40] or "3D 模型", source=provider_id,
-                                      prompt=prompt, preview=preview, meta=meta)
+                inspect_status = "failed"
+        errors = [dict(kind="inspect", detail=meta["inspect_error"])] if meta.get("inspect_error") else []
+        validation = self._write_validation_report(
+            pid, glb, source="generated", stats=meta.get("stats") or {}, errors=errors,
+            extra={"provider": provider_id, "provider_task_id": generated.task_id,
+                   "provider_glb_sha256": meta.get("provider_glb_sha256"),
+                   "checks": {"inspect": {"status": inspect_status}, "preview": {"status": preview_status}}})
+        meta["validation_report"] = validation
+        asset = self.storage.add_asset(pid, "model", glb, name=name or prompt[:40] or "3D 模型", source=provider_id,
+                                       prompt=prompt, preview=preview, meta=meta)
+        observation["artifacts"].append(asset["id"])
+        return asset
 
     def animation_pipeline_status(self) -> str:
         """给制作人看的角色动画管线可用性：避免规划了绑骨/精灵图任务却在执行时才发现没有配置。"""
@@ -244,16 +322,27 @@ class Services:
         if asset["meta"].get("clips"):
             raise ValueError(f"该模型已经带动画；要换动作请对原始模型 {asset['meta'].get('parent_asset_id')} 重新绑骨")
         provider_id = provider or self._rig_provider(asset, rig_type)
+        with self.operations.track(f"model3d.{provider_id}", "animate", self.settings.get(f"model3d.{provider_id}"),
+                                   remote=True, project_id=pid) as observation:
+            return await self._animate(pid, asset_id, asset=asset, provider_id=provider_id, motions=motions,
+                                       rig_type=rig_type, height=height, name=name, observation=observation)
+
+    async def _animate(self, pid, asset_id, *, asset, provider_id, motions, rig_type, height, name, observation):
         backend = model3d_providers.create(provider_id, self.settings)
         if not backend.configured():
-            raise model3d_providers.Model3DError(f"3D 后端 {backend.name} 尚未配置（设置 → 3D 生成）")
+            raise model3d_providers.Model3DError(f"3D 后端 {backend.name} 尚未配置（设置 → 3D 生成）", error_code="NOT_CONFIGURED")
+        if not backend.rig_types:
+            raise model3d_providers.Model3DError(f"{backend.name} 不支持绑骨动画", error_code="UNSUPPORTED_OPERATION")
         source_glb = self.storage.asset_path(pid, asset)
         # 只有同一服务商生成、且本地文件与生成时一致才凭任务 id 引用；旧资产没有指纹，一律上传
         unchanged = asset["meta"].get("provider_glb_sha256") == content_revision(source_glb.read_bytes())
         task_id = asset["meta"].get("provider_task_id") if asset.get("source") == provider_id and unchanged else None
         async with self.lanes.use("model3d"):
+            observation["invoked"] = True
             animated = await backend.animate(model3d_providers.RigSource(task_id, source_glb), rig_type=rig_type,
                                              motions=motions, height=height)
+            observation["connected"] = True
+        observation["usage"] = {"credits": animated.credits, "animations": len(animated.files)}
         clips = [m for f in animated.files for m in f.motions]
         files = [gltf.rename_animations(f.data, f.motions) for f in animated.files]
         out = self.storage.new_asset_path(pid, "model", ".glb", name or f"{asset['name'][:20]}_rigged")
@@ -288,8 +377,10 @@ class Services:
                 preview = await self._views(out)
             except Exception as error:  # noqa: BLE001 — 预览只是辅助，模型本身已通过验收
                 meta["inspect_error"] = str(error)
-        return self.storage.add_asset(pid, "model", out, name=name or f"{asset['name']}（{animated.rig_type} 动画）",
-                                      source=provider_id, prompt=asset.get("prompt", ""), preview=preview, meta=meta)
+        result = self.storage.add_asset(pid, "model", out, name=name or f"{asset['name']}（{animated.rig_type} 动画）",
+                                        source=provider_id, prompt=asset.get("prompt", ""), preview=preview, meta=meta)
+        observation["artifacts"].append(result["id"])
+        return result
 
     async def render_sprites(self, pid: str, asset_id: str, *, clips: list[str] | None = None, view: str = "side",
                              frame_height: int = 128, fps: int = 12, style: str = "smooth", name: str = "") -> dict:
@@ -325,15 +416,41 @@ class Services:
                                             "sheet_file": png.with_suffix(".json").name,
                                             "issues": result["issues"]})
 
-    async def _views(self, glb: Path) -> Path | None:
+    async def _views(self, glb: Path, *, px: int = 512, names: list[str] | None = None) -> Path | None:
         out_dir = glb.with_name(glb.stem + "_views")
         try:
             async with self.lanes.use("blender"):
-                await self.blender.call("views", path=str(glb), out_dir=str(out_dir), px=512)
+                await self.blender.call("views", path=str(glb), out_dir=str(out_dir), px=px, names=names)
         except Exception:  # noqa: BLE001 — previews are optional
             return None
         perspective = out_dir / "perspective.png"
         return perspective if perspective.is_file() else None
+
+    def _write_validation_report(self, pid: str, glb: Path, *, source: str, stats: dict,
+                                 errors: list[dict] | None = None, extra: dict | None = None) -> dict:
+        """写实际检查结果；未执行或无法确认的检查不能等同于通过。"""
+        from .modeling.validation import audit_glb
+
+        audit = audit_glb(glb)
+        # 两条链路都没有可注入的随机种子：参数化由 spec 唯一决定，生成式由服务商决定。
+        report = dict(schema=2, source=source, asset=glb.name, created_at=now(),
+                      seed=None, deterministic=source == "parametric",
+                      seed_status="not_applicable" if source == "parametric" else "not_exposed",
+                      reproducibility="deterministic_spec" if source == "parametric" else "provider_generation",
+                      reproducibility_note="参数化复现依赖相同 ModelSpec 和 Blender 版本，不保证导出文件逐字节一致；生成式服务未暴露种子",
+                      stats=stats)
+        report.update(extra or {})
+        checks = {**report.get("checks", {}), **audit.pop("checks")}
+        report.update(audit)
+        report["checks"] = checks
+        report["errors"] = [*(errors or []), *report["errors"]]
+        if checks.get("preview", {}).get("status") != "passed":
+            report["warnings"].append(dict(kind="preview", detail="预览未生成或未检查，不代表视觉验收通过"))
+        report["scope"] = "结构检查与预览文件生成；不替代视觉评审"
+        path = glb.with_name(glb.stem + "_validation.json")
+        _atomic_write(path, json.dumps(report, ensure_ascii=False, indent=2).encode())
+        return dict(path=path.relative_to(self.storage.project_dir(pid)).as_posix(),
+                    url=self.storage.url(pid, path), errors=len(report["errors"]))
 
     async def _visual_critique(self, pid, asset, prompt, views, *, chat=None, reference_asset_id="", source_hash=None, render_manifest=None, reference_view="unspecified", review_context=None):
         from .visual import image_source, snapshot_image
@@ -466,13 +583,37 @@ class Services:
 
     # ---- builds ---------------------------------------------------------------------------------
     async def build(self, pid: str, action: str, target: str | None = None, base_url: str = "", *, before_execute=None) -> dict:
+        if action not in {"detect", "open", "validate", "run", "export"}:
+            raise ValueError("未知引擎操作")
+        project = self.storage.get_project(pid)
+        with self.operations.track(f"engine.{project['engine']}", action, self.settings.section("engines"),
+                                   project_id=pid, target=target) as observation:
+            result = await self._build(pid, action, target, base_url, before_execute=before_execute, observation=observation)
+            if not result["ok"]:
+                result["error_code"] = result.get("error_code") or "ENGINE_ACTION_FAILED"
+            observation.update(status="succeeded" if result["ok"] else "failed",
+                               error_code=result.get("error_code"), target=result.get("target") or target,
+                               artifacts=list(result.get("artifacts", [])), usage=dict(result.get("usage", {})))
+            return result
+
+    async def _build(self, pid: str, action: str, target: str | None = None, base_url: str = "", *, before_execute=None,
+                     observation=None) -> dict:
+        started = asyncio.get_running_loop().time()
         project = self.storage.get_project(pid)
         engine = self.engine_for(project)
         game_dir = self.storage.game_dir(pid)
         async with self.lanes.use("engine"):
             if before_execute:
                 before_execute()
-            if action == "validate":
+            if observation is not None:
+                observation["invoked"] = True
+            from .engines.toolchain import LocalToolchain
+            if isinstance(engine, LocalToolchain):
+                result = await engine.execute(action, game_dir, target)
+            elif action in {"detect", "open"}:
+                from .engines.base import BuildResult
+                result = BuildResult(False, action, "该引擎尚未实现此操作。", error_code="UNSUPPORTED_OPERATION")
+            elif action == "validate":
                 result = await engine.validate(game_dir)
             elif action == "export":
                 result = await engine.export(game_dir, target)
@@ -480,8 +621,18 @@ class Services:
                 result = await self._smoke_web(pid, engine, base_url)
             else:
                 result = await engine.run(game_dir)
+                if result.ok and getattr(engine, "browser_smoke", False):
+                    native = result
+                    result = await self._browser_smoke(pid, engine, base_url, engine.preview_path(game_dir))
+                    result.log = native.log + "\n\n" + result.log
+                    result.target = native.target
+                    result.artifacts = list(dict.fromkeys(native.artifacts + result.artifacts))
+                    processes = native.usage.get("processes", 0) + result.usage.get("processes", 0)
+                    result.usage = {**native.usage, **result.usage}
+                    result.usage["processes"] = processes
         project = self.refresh_preview(pid)
         result.url = project.get("preview_url")
+        result.usage = {**result.usage, "elapsed_ms": round((asyncio.get_running_loop().time() - started) * 1000)}
         return result.public()
 
     async def _smoke_web(self, pid: str, engine, base_url: str):
@@ -489,15 +640,19 @@ class Services:
         if not static.ok:
             static.action = "run"
             return static
+        return await self._browser_smoke(pid, engine, base_url, "index.html")
+
+    async def _browser_smoke(self, pid: str, engine, base_url: str, relative: str):
         self.console[pid] = []
         # The headless probe loads the page top-level, so the parent origin only scopes the
         # grant; fall back to a loopback origin when the service address is still unknown.
         parent = base_url or self.base_url or "http://127.0.0.1"
-        result = await engine.smoke(self.preview.grant(pid, "index.html", parent))
+        result = await engine.smoke(self.preview.grant(pid, relative, parent))
         await asyncio.sleep(0.2)
         errors = [e for e in self.console.get(pid, []) if e.get("level") == "error"]
         if errors:
             result.ok = False
+            result.error_code = result.error_code or "ENGINE_RUNTIME_FAILED"
             result.log = "运行时错误：\n" + "\n".join(f"- {e['message']} ({e.get('source', '')}:{e.get('line', '')})"
                                                   for e in errors[:30]) + "\n\n" + result.log
         elif result.ok:

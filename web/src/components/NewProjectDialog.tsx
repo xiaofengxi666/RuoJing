@@ -3,6 +3,8 @@ import { api, errMsg } from '../api'
 import { useMeta } from '../meta'
 import type { Dimension, GameQuality, Project } from '../types'
 import QualitySelector from './QualitySelector'
+import CreationStageSelect from './CreationStageSelect'
+import type { CreationStage } from '../types'
 import Modal from './Modal'
 import DirectoryField from './DirectoryField'
 
@@ -18,6 +20,7 @@ export default function NewProjectDialog({ onClose, onCreated, initialMode = 'cr
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [mode, setMode] = useState(initialMode)
+  const [creationStage, setCreationStage] = useState<CreationStage>(initialMode === 'open' ? 'refine' : 'prototype')
   const [directory, setDirectory] = useState('')
   const [existingDirectory, setExistingDirectory] = useState('')
   const [locationInitialized, setLocationInitialized] = useState(false)
@@ -55,6 +58,7 @@ export default function NewProjectDialog({ onClose, onCreated, initialMode = 'cr
         name: name.trim(),
         engine: engineId,
         dimension,
+        creation_stage: creationStage,
         quality: engineId === 'web' ? quality : undefined,
         description: description.trim() || undefined,
       }
@@ -86,8 +90,8 @@ export default function NewProjectDialog({ onClose, onCreated, initialMode = 'cr
     >
       <div className="form">
         <div className="segmented project-dialog-mode" aria-label="项目来源">
-          <button type="button" disabled={busy} aria-pressed={mode === 'create'} className={mode === 'create' ? 'active' : ''} onClick={() => { setMode('create'); setError(null) }}>新建项目</button>
-          <button type="button" disabled={busy} aria-pressed={mode === 'open'} className={mode === 'open' ? 'active' : ''} onClick={() => { setMode('open'); setError(null) }}>打开已有项目</button>
+          <button type="button" disabled={busy} aria-pressed={mode === 'create'} className={mode === 'create' ? 'active' : ''} onClick={() => { setMode('create'); setCreationStage('prototype'); setError(null) }}>新建项目</button>
+          <button type="button" disabled={busy} aria-pressed={mode === 'open'} className={mode === 'open' ? 'active' : ''} onClick={() => { setMode('open'); setCreationStage('refine'); setError(null) }}>打开已有项目</button>
         </div>
         <label className="field">
           <span>项目名称</span>
@@ -148,7 +152,8 @@ export default function NewProjectDialog({ onClose, onCreated, initialMode = 'cr
           </div>
         </div>
 
-        {engineId === 'web' && <div className="field"><span>制作质量</span><QualitySelector value={quality} onChange={setQuality} disabled={busy}/></div>}
+        <div className="field"><span>创作阶段</span><CreationStageSelect value={creationStage} onChange={setCreationStage} disabled={busy}/></div>
+        {engineId === 'web' && <div className="field"><span>制作投入</span><QualitySelector value={quality} onChange={setQuality} disabled={busy}/></div>}
 
         <label className="field">
           <span>项目描述（可选）</span>

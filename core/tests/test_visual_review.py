@@ -240,6 +240,7 @@ def test_model_review_uses_run_budget_and_keeps_reference_evidence(visual, monke
     async def render(operation, **args):
         from pathlib import Path
         assert operation == "views"
+        assert args["px"] == 768 and args.get("names") is None
         for name in ("front", "side", "top", "perspective"):
             _atomic_write(Path(args["out_dir"]) / (name + ".png"), png("blue"))
         return dict(render_manifest=dict(blender_version="test", views={"front": {"camera": {"lens": 50}}}))

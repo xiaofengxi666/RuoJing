@@ -19,6 +19,9 @@ from .storage import _write_json, new_id, safe_join
 from .usage import UsageLedger
 from .workspaces import WorkspaceSkillInput
 
+DEVELOPMENT_CASES = ("fix-restart",)
+HOLDOUT_CASES = ("create-grid", "add-pause", "fix-mobile-layout", "extend-input-module")
+
 
 class CandidateInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -54,8 +57,8 @@ def harness():
             if path.is_file() and path.suffix in {".py", ".md"}:
                 code.update(path.relative_to(root).as_posix().encode())
                 code.update(path.read_bytes())
-    return {"id": "skill-web-ab-v1", "sha256": code.hexdigest(), "suite": spec["sha256"],
-            "development": ["fix-restart"], "holdout": ["create-grid", "add-pause"]}, spec
+    return {"id": "skill-web-ab-v2", "sha256": code.hexdigest(), "suite": spec["sha256"],
+            "development": list(DEVELOPMENT_CASES), "holdout": list(HOLDOUT_CASES)}, spec
 
 
 def gate(records, expected):
@@ -99,6 +102,7 @@ class SkillDevelopment:
     def list(self, pid):
         items = copy.deepcopy(self.workspaces.get(pid).get("skill_candidates", []))
         for item in items:
+            item["evaluation_scope"] = dict(development=list(DEVELOPMENT_CASES), holdout=list(HOLDOUT_CASES))
             if item["status"] == "evaluating" and (pid, item["id"]) not in self.jobs:
                 item["status"] = "interrupted"
         return items
@@ -112,7 +116,7 @@ class SkillDevelopment:
             raise LibraryConflict("候选状态已更新，请刷新后重试")
         return item
 
-    def create(self, pid, body):
+    def create(self, pid, body, *, source_evidence=None):
         with self.services.storage._lock:
             data = self.workspaces.get(pid)
             if len(data.get("skill_candidates", [])) >= 100:
@@ -130,9 +134,28 @@ class SkillDevelopment:
             item = dict(id=new_id("evo"), version=1, status="draft", created_at=now(),
                 skill=body.skill.model_dump(exclude={"expected_version"}), baseline=copy.deepcopy(baseline),
                 target_id=body.target_id, evaluations=[], actor="user")
+            if source_evidence is not None:
+                item["source_evidence"] = copy.deepcopy(source_evidence)
             data.setdefault("skill_candidates", []).append(item)
             self.workspaces.save(pid, data)
             return copy.deepcopy(item)
+
+    def create_from_failure(self, pid, pattern_id, expected_digest):
+        from .failure_patterns import analyze
+        with self.services.storage._lock:
+            pattern = next((item for item in analyze(self.services.storage, pid)["patterns"] if item["id"] == pattern_id), None)
+            if pattern is None:
+                raise KeyError(pattern_id)
+            if pattern["digest"] != expected_digest:
+                raise LibraryConflict("失败证据已变化，请刷新后重新检查")
+            if pattern["draft"] is None:
+                raise ValueError("该问题需要先检查配置或执行原因，暂不自动生成技能候选")
+            for item in self.workspaces.get(pid).get("skill_candidates", []):
+                source = item.get("source_evidence") or {}
+                if source.get("id") == pattern_id and source.get("digest") == expected_digest:
+                    return copy.deepcopy(item)
+            evidence = {key: value for key, value in pattern.items() if key != "draft"}
+            return self.create(pid, CandidateInput(skill=WorkspaceSkillInput(**pattern["draft"])), source_evidence=evidence)
 
     def _root(self, pid, cid):
         return safe_join(self.services.storage.project_dir(pid), "skilldev/" + cid)

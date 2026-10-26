@@ -1,0 +1,702 @@
+{
+  "kind": "real-model-harness-ab-analysis",
+  "status": "completed",
+  "model": "deepseek-flash",
+  "experiment": "live-knowledge-corrected-01",
+  "intended_knowledge_condition_met": true,
+  "endpoint": "https://api.deepseek.com",
+  "report_sha256": "e7523501d2a10cd8bac8068006e3b8263e2509cd17c01f82e624c3b4b25779c8",
+  "conditions_sha": "6ddff4480d8f003206577ea49240aa19360161d06850d8814bdef588c78dd67f",
+  "suite_sha": "f38ef1365b738048aadd87d57576ddba6fffd285d465391d5ede53ea7d70f3d0",
+  "suite": {
+    "id": "web-grid-v1",
+    "version": 3
+  },
+  "execution_order": [
+    {
+      "case": "add-shield-hazard",
+      "repetition": 1,
+      "knowledge_mode": "on",
+      "arm": "baseline"
+    },
+    {
+      "case": "add-shield-hazard",
+      "repetition": 1,
+      "knowledge_mode": "on",
+      "arm": "candidate"
+    },
+    {
+      "case": "add-shield-hazard",
+      "repetition": 2,
+      "knowledge_mode": "on",
+      "arm": "candidate"
+    },
+    {
+      "case": "add-shield-hazard",
+      "repetition": 2,
+      "knowledge_mode": "on",
+      "arm": "baseline"
+    }
+  ],
+  "runtime": {
+    "runtime_sha": "76a57576d11571e017b44484103be4c2a460872ae0f6705bac0f0170af783194",
+    "tool_schema_sha": "acde3335dcfa606eafa76c26f8c813f4853fc5b3e0f66bb625838297fee118e6"
+  },
+  "harnesses": {
+    "baseline": {
+      "harness_id": "baseline-v1",
+      "harness_sha": "610b66f97b6a93bbe9557f29393809d5a9cf59c9e076088b1aa2400a925982b8",
+      "snapshot_file": "harnesses/baseline.json",
+      "validation_file": "harnesses/baseline-validation.json"
+    },
+    "candidate": {
+      "harness_id": "candidate-v2",
+      "harness_sha": "85f11cd5c631b921388aab29f26ecc7c6df6c9038fbb14296d3f4fe478ef5e84",
+      "snapshot_file": "harnesses/candidate.json",
+      "validation_file": "harnesses/candidate-validation.json"
+    }
+  },
+  "conditions": {
+    "model": {
+      "model": "deepseek-flash",
+      "temperature": 0.2,
+      "max_tokens": 10000,
+      "reasoning_effort": null,
+      "explicit_cache": null,
+      "model_limits": null
+    },
+    "endpoint_sha": "146dfd3a1cc41399419742ea11b6564accec6249bd2d758fff680b61caf3881e",
+    "task_models": {
+      "routing": "",
+      "focused": "",
+      "complex": ""
+    },
+    "execution_mode": "team",
+    "quality": "medium",
+    "concurrency": 1,
+    "max_steps": 20,
+    "max_requests": 60,
+    "timeout": 1200,
+    "max_run_tokens": 500000,
+    "pricing": {
+      "input": 2.0,
+      "output": 8.0,
+      "cached_input": 0.04,
+      "models": {}
+    },
+    "knowledge": "on",
+    "currency": "CNY",
+    "browser_sha": "3f449aefab6151ce43e288839e8371c987ebffcb8b5c0d489d189305f6cf0ed5"
+  },
+  "pricing_source": "User-provided CNY per million rates; time windows unknown. Scenarios, not provider invoice.",
+  "pricing_scenarios": {
+    "peak": {
+      "uncached_input": 2,
+      "cached_input": 0.04,
+      "output": 8
+    },
+    "offpeak": {
+      "uncached_input": 1,
+      "cached_input": 0.02,
+      "output": 4
+    }
+  },
+  "comparison": {
+    "complete": true,
+    "recorded_complete": true,
+    "expected_trials": 4,
+    "recorded_trials": 4,
+    "missing": [],
+    "duplicates": [],
+    "unexpected": [],
+    "problems": [],
+    "by_arm": {
+      "baseline": {
+        "attempts": 2,
+        "successes": 0,
+        "success_rate": 0.0,
+        "modification_attempts_with_baseline": 2,
+        "regression_rate": 0.0,
+        "human_interventions": 0,
+        "model_requests": 42,
+        "prompt_tokens": 900044,
+        "completion_tokens": 53161,
+        "total_tokens": 953205,
+        "knowledge_reads": 4,
+        "knowledge_read_chars": 4736,
+        "elapsed_seconds": 366.953,
+        "estimated_cost": 0.63253888,
+        "cost_coverage": 2,
+        "repair_rounds": 0,
+        "replans": 0,
+        "repeated_failures": 0,
+        "by_kind": {
+          "feature": {
+            "attempts": 2,
+            "successes": 0
+          }
+        },
+        "by_knowledge": {
+          "on": {
+            "attempts": 2,
+            "successes": 0,
+            "success_rate": 0.0,
+            "modification_attempts_with_baseline": 2,
+            "regression_rate": 0.0,
+            "human_interventions": 0,
+            "model_requests": 42,
+            "prompt_tokens": 900044,
+            "completion_tokens": 53161,
+            "total_tokens": 953205,
+            "knowledge_reads": 4,
+            "knowledge_read_chars": 4736,
+            "elapsed_seconds": 366.953,
+            "estimated_cost": 0.63253888,
+            "cost_coverage": 2,
+            "repair_rounds": 0,
+            "replans": 0,
+            "repeated_failures": 0
+          }
+        },
+        "knowledge_comparison": null,
+        "expected_attempts": 2,
+        "recorded_attempts": 2
+      },
+      "candidate": {
+        "attempts": 2,
+        "successes": 0,
+        "success_rate": 0.0,
+        "modification_attempts_with_baseline": 2,
+        "regression_rate": 0.0,
+        "human_interventions": 0,
+        "model_requests": 38,
+        "prompt_tokens": 903440,
+        "completion_tokens": 52292,
+        "total_tokens": 955732,
+        "knowledge_reads": 4,
+        "knowledge_read_chars": 4736,
+        "elapsed_seconds": 382.656,
+        "estimated_cost": 0.62184192,
+        "cost_coverage": 2,
+        "repair_rounds": 0,
+        "replans": 0,
+        "repeated_failures": 0,
+        "by_kind": {
+          "feature": {
+            "attempts": 2,
+            "successes": 0
+          }
+        },
+        "by_knowledge": {
+          "on": {
+            "attempts": 2,
+            "successes": 0,
+            "success_rate": 0.0,
+            "modification_attempts_with_baseline": 2,
+            "regression_rate": 0.0,
+            "human_interventions": 0,
+            "model_requests": 38,
+            "prompt_tokens": 903440,
+            "completion_tokens": 52292,
+            "total_tokens": 955732,
+            "knowledge_reads": 4,
+            "knowledge_read_chars": 4736,
+            "elapsed_seconds": 382.656,
+            "estimated_cost": 0.62184192,
+            "cost_coverage": 2,
+            "repair_rounds": 0,
+            "replans": 0,
+            "repeated_failures": 0
+          }
+        },
+        "knowledge_comparison": null,
+        "expected_attempts": 2,
+        "recorded_attempts": 2
+      }
+    },
+    "candidate_minus_baseline": {
+      "success_rate": 0.0,
+      "regression_rate": 0.0,
+      "model_requests": -4,
+      "prompt_tokens": 3396,
+      "completion_tokens": -869,
+      "total_tokens": 2527,
+      "elapsed_seconds": 15.703,
+      "estimated_cost": -0.010697,
+      "repair_rounds": 0,
+      "replans": 0,
+      "repeated_failures": 0
+    },
+    "pairs": [
+      {
+        "case": "add-shield-hazard",
+        "repetition": 1,
+        "baseline_success": false,
+        "candidate_success": false,
+        "regressed_checks": []
+      },
+      {
+        "case": "add-shield-hazard",
+        "repetition": 2,
+        "baseline_success": false,
+        "candidate_success": false,
+        "regressed_checks": []
+      }
+    ],
+    "paired_regressions": 0,
+    "candidate_wins": 0,
+    "candidate_losses": 0,
+    "usage_complete": true,
+    "identical_content": false
+  },
+  "by_arm": {
+    "baseline": {
+      "planned": 2,
+      "recorded": 2,
+      "completed_deliveries": 0,
+      "independent_acceptance_passes": 2,
+      "run_statuses": {
+        "interrupted": 2
+      },
+      "pause_reasons": {
+        "run_token_budget": 2
+      },
+      "stop_reasons": {
+        "run_token_budget": 2
+      },
+      "model_requests": 42,
+      "knowledge_reads": 4,
+      "usage_complete": true,
+      "complete_usage_trials": 2,
+      "known_prompt_tokens": 900044,
+      "known_completion_tokens": 53161,
+      "cached_input_tokens": 812672,
+      "known_cached_input_tokens": 812672,
+      "elapsed_seconds": 366.953,
+      "peak_CNY": 0.63253888,
+      "offpeak_CNY": 0.31626944,
+      "known_response_peak_CNY": 0.63253888,
+      "known_response_offpeak_CNY": 0.31626944,
+      "peer_review_tasks": 0,
+      "peer_review_reports": 0,
+      "peer_review_findings": 0,
+      "review_issue_severities": {},
+      "substantive_review_reports": 0,
+      "hook_events": {},
+      "hook_rules": {}
+    },
+    "candidate": {
+      "planned": 2,
+      "recorded": 2,
+      "completed_deliveries": 0,
+      "independent_acceptance_passes": 2,
+      "run_statuses": {
+        "interrupted": 2
+      },
+      "pause_reasons": {
+        "run_token_budget": 2
+      },
+      "stop_reasons": {
+        "run_token_budget": 2
+      },
+      "model_requests": 38,
+      "knowledge_reads": 4,
+      "usage_complete": true,
+      "complete_usage_trials": 2,
+      "known_prompt_tokens": 903440,
+      "known_completion_tokens": 52292,
+      "cached_input_tokens": 818048,
+      "known_cached_input_tokens": 818048,
+      "elapsed_seconds": 382.656,
+      "peak_CNY": 0.62184192,
+      "offpeak_CNY": 0.31092096,
+      "known_response_peak_CNY": 0.62184192,
+      "known_response_offpeak_CNY": 0.31092096,
+      "peer_review_tasks": 2,
+      "peer_review_reports": 0,
+      "peer_review_findings": 0,
+      "review_issue_severities": {},
+      "substantive_review_reports": 0,
+      "hook_events": {
+        "run_start": 2,
+        "before_model": 40,
+        "after_model": 38,
+        "before_tool": 47,
+        "after_tool": 94,
+        "task_start": 2,
+        "task_end": 2,
+        "run_end": 2
+      },
+      "hook_rules": {
+        "audit-run-start:continue": 2,
+        "audit-before-model:continue": 40,
+        "audit-after-model:continue": 38,
+        "audit-before-tool:continue": 47,
+        "audit-after-tool:continue": 47,
+        "tool-error-guidance:continue": 47,
+        "audit-task-start:continue": 2,
+        "audit-task-end:continue": 2,
+        "audit-run-end:continue": 2
+      }
+    }
+  },
+  "trials": [
+    {
+      "case": "add-shield-hazard",
+      "arm": "baseline",
+      "repetition": 1,
+      "success": false,
+      "run_status": "interrupted",
+      "pause_reason": "run_token_budget",
+      "stop_reason": "run_token_budget",
+      "created_at": "2026-10-25T15:30:32.577+00:00",
+      "knowledge_reads": 2,
+      "knowledge_catalog_count": 2,
+      "knowledge_index_count": 0,
+      "shield_reference_visible": true,
+      "acceptance_passed": true,
+      "static_passed": true,
+      "failed_checks": [],
+      "requests": 21,
+      "usage": {
+        "prompt_tokens": 461238,
+        "completion_tokens": 26953
+      },
+      "usage_complete": true,
+      "request_statuses": {
+        "completed": 21
+      },
+      "cached_input_tokens": 415360,
+      "uncached_input_tokens": 45878,
+      "known_cached_input_tokens": 415360,
+      "peak_CNY": 0.3239944,
+      "offpeak_CNY": 0.1619972,
+      "known_response_peak_CNY": 0.3239944,
+      "known_response_offpeak_CNY": 0.1619972,
+      "elapsed_seconds": 190.969,
+      "peer_review": {
+        "tasks": 0,
+        "reported": 0,
+        "findings": 0,
+        "omitted": []
+      },
+      "review_issue_severities": {},
+      "review_sources": [],
+      "substantive_review_reports": 0,
+      "hook_events": {},
+      "hook_decisions": {},
+      "hook_rules": {},
+      "task_outcomes": [
+        {
+          "role": "web_engineer",
+          "status": "pending",
+          "steps": 16,
+          "termination_reason": "",
+          "peer_review": false,
+          "review_report": false
+        },
+        {
+          "role": "playtester",
+          "status": "pending",
+          "steps": null,
+          "termination_reason": "",
+          "peer_review": false,
+          "review_report": false
+        },
+        {
+          "role": "qa",
+          "status": "pending",
+          "steps": null,
+          "termination_reason": "",
+          "peer_review": false,
+          "review_report": false
+        }
+      ],
+      "source": "live-knowledge-corrected-01/add-shield-hazard-baseline-1/result.json"
+    },
+    {
+      "case": "add-shield-hazard",
+      "arm": "candidate",
+      "repetition": 1,
+      "success": false,
+      "run_status": "interrupted",
+      "pause_reason": "run_token_budget",
+      "stop_reason": "run_token_budget",
+      "created_at": "2026-10-25T15:33:43.712+00:00",
+      "knowledge_reads": 2,
+      "knowledge_catalog_count": 2,
+      "knowledge_index_count": 0,
+      "shield_reference_visible": true,
+      "acceptance_passed": true,
+      "static_passed": true,
+      "failed_checks": [],
+      "requests": 18,
+      "usage": {
+        "prompt_tokens": 427607,
+        "completion_tokens": 28952
+      },
+      "usage_complete": true,
+      "request_statuses": {
+        "completed": 18
+      },
+      "cached_input_tokens": 384000,
+      "uncached_input_tokens": 43607,
+      "known_cached_input_tokens": 384000,
+      "peak_CNY": 0.33419,
+      "offpeak_CNY": 0.167095,
+      "known_response_peak_CNY": 0.33419,
+      "known_response_offpeak_CNY": 0.167095,
+      "elapsed_seconds": 205.391,
+      "peer_review": {
+        "tasks": 1,
+        "reported": 0,
+        "findings": 0,
+        "omitted": []
+      },
+      "review_issue_severities": {},
+      "review_sources": [],
+      "substantive_review_reports": 0,
+      "hook_events": {
+        "run_start": 1,
+        "before_model": 19,
+        "after_model": 18,
+        "before_tool": 23,
+        "after_tool": 46,
+        "task_start": 1,
+        "task_end": 1,
+        "run_end": 1
+      },
+      "hook_decisions": {
+        "continue": 110
+      },
+      "hook_rules": {
+        "audit-run-start:continue": 1,
+        "audit-before-model:continue": 19,
+        "audit-after-model:continue": 18,
+        "audit-before-tool:continue": 23,
+        "audit-after-tool:continue": 23,
+        "tool-error-guidance:continue": 23,
+        "audit-task-start:continue": 1,
+        "audit-task-end:continue": 1,
+        "audit-run-end:continue": 1
+      },
+      "task_outcomes": [
+        {
+          "role": "web_engineer",
+          "status": "pending",
+          "steps": 14,
+          "termination_reason": "",
+          "peer_review": false,
+          "review_report": false
+        },
+        {
+          "role": "playtester",
+          "status": "pending",
+          "steps": null,
+          "termination_reason": "",
+          "peer_review": false,
+          "review_report": false
+        },
+        {
+          "role": "qa",
+          "status": "pending",
+          "steps": null,
+          "termination_reason": "",
+          "peer_review": false,
+          "review_report": false
+        },
+        {
+          "role": "architect",
+          "status": "pending",
+          "steps": null,
+          "termination_reason": "",
+          "peer_review": true,
+          "review_report": false
+        }
+      ],
+      "source": "live-knowledge-corrected-01/add-shield-hazard-candidate-1/result.json"
+    },
+    {
+      "case": "add-shield-hazard",
+      "arm": "candidate",
+      "repetition": 2,
+      "success": false,
+      "run_status": "interrupted",
+      "pause_reason": "run_token_budget",
+      "stop_reason": "run_token_budget",
+      "created_at": "2026-10-25T15:37:08.764+00:00",
+      "knowledge_reads": 2,
+      "knowledge_catalog_count": 2,
+      "knowledge_index_count": 0,
+      "shield_reference_visible": true,
+      "acceptance_passed": true,
+      "static_passed": true,
+      "failed_checks": [],
+      "requests": 20,
+      "usage": {
+        "prompt_tokens": 475833,
+        "completion_tokens": 23340
+      },
+      "usage_complete": true,
+      "request_statuses": {
+        "completed": 20
+      },
+      "cached_input_tokens": 434048,
+      "uncached_input_tokens": 41785,
+      "known_cached_input_tokens": 434048,
+      "peak_CNY": 0.28765192,
+      "offpeak_CNY": 0.14382596,
+      "known_response_peak_CNY": 0.28765192,
+      "known_response_offpeak_CNY": 0.14382596,
+      "elapsed_seconds": 177.265,
+      "peer_review": {
+        "tasks": 1,
+        "reported": 0,
+        "findings": 0,
+        "omitted": []
+      },
+      "review_issue_severities": {},
+      "review_sources": [],
+      "substantive_review_reports": 0,
+      "hook_events": {
+        "run_start": 1,
+        "before_model": 21,
+        "after_model": 20,
+        "before_tool": 24,
+        "after_tool": 48,
+        "task_start": 1,
+        "task_end": 1,
+        "run_end": 1
+      },
+      "hook_decisions": {
+        "continue": 117
+      },
+      "hook_rules": {
+        "audit-run-start:continue": 1,
+        "audit-before-model:continue": 21,
+        "audit-after-model:continue": 20,
+        "audit-before-tool:continue": 24,
+        "audit-after-tool:continue": 24,
+        "tool-error-guidance:continue": 24,
+        "audit-task-start:continue": 1,
+        "audit-task-end:continue": 1,
+        "audit-run-end:continue": 1
+      },
+      "task_outcomes": [
+        {
+          "role": "web_engineer",
+          "status": "pending",
+          "steps": 15,
+          "termination_reason": "",
+          "peer_review": false,
+          "review_report": false
+        },
+        {
+          "role": "playtester",
+          "status": "pending",
+          "steps": null,
+          "termination_reason": "",
+          "peer_review": false,
+          "review_report": false
+        },
+        {
+          "role": "qa",
+          "status": "pending",
+          "steps": null,
+          "termination_reason": "",
+          "peer_review": false,
+          "review_report": false
+        },
+        {
+          "role": "architect",
+          "status": "pending",
+          "steps": null,
+          "termination_reason": "",
+          "peer_review": true,
+          "review_report": false
+        }
+      ],
+      "source": "live-knowledge-corrected-01/add-shield-hazard-candidate-2/result.json"
+    },
+    {
+      "case": "add-shield-hazard",
+      "arm": "baseline",
+      "repetition": 2,
+      "success": false,
+      "run_status": "interrupted",
+      "pause_reason": "run_token_budget",
+      "stop_reason": "run_token_budget",
+      "created_at": "2026-10-25T15:40:05.781+00:00",
+      "knowledge_reads": 2,
+      "knowledge_catalog_count": 2,
+      "knowledge_index_count": 0,
+      "shield_reference_visible": true,
+      "acceptance_passed": true,
+      "static_passed": true,
+      "failed_checks": [],
+      "requests": 21,
+      "usage": {
+        "prompt_tokens": 438806,
+        "completion_tokens": 26208
+      },
+      "usage_complete": true,
+      "request_statuses": {
+        "completed": 21
+      },
+      "cached_input_tokens": 397312,
+      "uncached_input_tokens": 41494,
+      "known_cached_input_tokens": 397312,
+      "peak_CNY": 0.30854448,
+      "offpeak_CNY": 0.15427224,
+      "known_response_peak_CNY": 0.30854448,
+      "known_response_offpeak_CNY": 0.15427224,
+      "elapsed_seconds": 175.984,
+      "peer_review": {
+        "tasks": 0,
+        "reported": 0,
+        "findings": 0,
+        "omitted": []
+      },
+      "review_issue_severities": {},
+      "review_sources": [],
+      "substantive_review_reports": 0,
+      "hook_events": {},
+      "hook_decisions": {},
+      "hook_rules": {},
+      "task_outcomes": [
+        {
+          "role": "web_engineer",
+          "status": "pending",
+          "steps": 16,
+          "termination_reason": "",
+          "peer_review": false,
+          "review_report": false
+        },
+        {
+          "role": "playtester",
+          "status": "pending",
+          "steps": null,
+          "termination_reason": "",
+          "peer_review": false,
+          "review_report": false
+        },
+        {
+          "role": "qa",
+          "status": "pending",
+          "steps": null,
+          "termination_reason": "",
+          "peer_review": false,
+          "review_report": false
+        }
+      ],
+      "source": "live-knowledge-corrected-01/add-shield-hazard-baseline-2/result.json"
+    }
+  ],
+  "limitations": [
+    "Fixed small Web tasks with two repetitions; no general superiority or statistical significance claim.",
+    "Combined variant; effects cannot be attributed separately to guides, hooks or peer review.",
+    "A budget-stopped run remains a delivery failure even when independent artifact checks pass.",
+    "Missing usage after a provider error remains unknown; known-response costs exclude those calls and are not full trial costs.",
+    "Local experiment pricing excludes connection probes and is not a billing statement."
+  ]
+}

@@ -27,16 +27,18 @@ from .commerce_api import router as commerce_router
 from .history_api import router as history_router
 from .examples_api import router as examples_router
 from .community_api import router as community_router
-from .canvas_api import router as canvas_router
+from .canvas_api import require_canvas_revision, router as canvas_router
 from .workspace_api import router as workspace_router
 from .replay_api import router as replay_router
 from .task_changes_api import router as task_changes_router
+from .iteration_api import router as iteration_router
 from .submissions import PlanDecisionIn, ResumeIn, Submission as RunIn
 from .always_on import AlwaysOn
 from .providers import image as image_providers
 from .providers import model3d as model3d_providers
 from .runtime.team import Team
 from .quality import Quality
+from .iteration import CreationStage, ValidationBrief
 from .services import Services
 from .visual import VisualDecision
 from .security import Access, CreatorBoundary, RESOURCE_API
@@ -71,6 +73,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="若境 Core", version=__version__, lifespan=lifespan)
 app.include_router(replay_router)
 app.include_router(task_changes_router)
+app.include_router(iteration_router)
 app.include_router(library_router)
 app.include_router(capability_router)
 app.include_router(model_router)
@@ -195,6 +198,13 @@ def engine_paths(request: Request):
     return {key: str(Path(value).resolve()) if value else None for key, value in paths.items()}
 
 
+@app.get("/api/engines/toolchains")
+def toolchain_environments(request: Request):
+    from .engines.toolchain import LocalToolchain
+    return {key: engine.environment() for key, engine in services(request).engines.items()
+            if isinstance(engine, LocalToolchain)}
+
+
 @app.get("/api/providers")
 async def providers(request: Request):
     settings = services(request).settings
@@ -217,17 +227,20 @@ class ProjectDetails(BaseModel):
 
 
 class ProjectIn(ProjectDetails):
-    engine: Literal["godot", "web", "cocos", "unity", "unreal"]
+    engine: Literal["godot", "web", "aot", "wechat", "android", "cocos", "unity", "unreal"]
     dimension: Literal["2d", "3d"]
     quality: Quality | None = None
     parent_directory: str | None = Field(None, max_length=2000)
+    creation_stage: CreationStage = "prototype"
+    validation_brief: ValidationBrief | None = None
 
 
 class ProjectOpen(ProjectDetails):
-    engine: Literal["godot", "web", "cocos", "unity", "unreal"]
+    engine: Literal["godot", "web", "aot", "wechat", "android", "cocos", "unity", "unreal"]
     dimension: Literal["2d", "3d"]
     quality: Quality | None = None
     directory: str = Field(min_length=1, max_length=2000)
+    creation_stage: CreationStage = "refine"
 
 
 @app.get("/api/projects")
@@ -243,7 +256,9 @@ async def create_project(request: Request, body: ProjectIn):
     parent = body.parent_directory if body.parent_directory is not None else svc.settings.get("creation.project_directory", "")
     try:
         project = svc.storage.create_project(body.name, body.engine, body.dimension, body.description,
-                                             body.quality or svc.settings.get("creation.quality", "high"), parent_directory=parent)
+                                             body.quality or svc.settings.get("creation.quality", "high"), parent_directory=parent,
+                                             creation_stage=body.creation_stage,
+                                             validation_brief=body.validation_brief.model_dump() if body.validation_brief else None)
         svc.ensure_scaffold(project["id"])
     except OSError as error:
         raise HTTPException(400, "无法创建工程，请检查保存位置、磁盘空间与写入权限") from error
@@ -257,7 +272,8 @@ async def open_project(request: Request, body: ProjectOpen):
         raise HTTPException(400, "该引擎不支持所选维度")
     try:
         project = svc.storage.create_project(body.name, body.engine, body.dimension, body.description,
-            body.quality or svc.settings.get("creation.quality", "high"), source_directory=body.directory)
+            body.quality or svc.settings.get("creation.quality", "high"), source_directory=body.directory,
+            creation_stage=body.creation_stage)
         # Opening an existing project must not write a scaffold into user source.
         return svc.refresh_preview(project["id"])
     except OSError as error:
@@ -490,7 +506,7 @@ async def create_model(request: Request, pid: str, body: ModelIn):
 
 
 class BuildIn(BaseModel):
-    action: Literal["validate", "run", "export"]
+    action: Literal["detect", "open", "validate", "run", "export"]
     target: str | None = None
 
 
@@ -505,7 +521,10 @@ async def build(request: Request, pid: str, body: BuildIn):
     except RecoveryRequired as error:
         raise HTTPException(409, "工程正在运行或恢复，请稍后再构建") from error
     except RuntimeError as error:
-        return {"ok": False, "action": body.action, "log": str(error), "artifacts": [], "url": None}
+        from .operations import error_code
+        return {"ok": False, "action": body.action, "log": str(error), "target": body.target,
+                "artifacts": getattr(error, "operation_artifacts", []), "url": None,
+                "error_code": error_code(error), "usage": getattr(error, "operation_usage", {})}
     finally:
         if lease:
             lease.close()
@@ -534,6 +553,8 @@ async def console(request: Request, pid: str, body: ConsoleIn):
 @app.post("/api/projects/{pid}/runs")
 async def start_run(request: Request, pid: str, body: RunIn):
     _project(request, pid)
+    if "expected_canvas_revision" in body.model_fields_set:
+        require_canvas_revision(request, pid, body.expected_canvas_revision)
     try:
         return request.app.state.team.gateway.submit(pid, body, channel=body.channel, request_id=body.request_id)
     except LibraryConflict as error:

@@ -1,7 +1,7 @@
 {
   "id": "web-grid-v1",
-  "version": 2,
-  "description": "四个独立、固定输入的 Web 游戏任务；覆盖新建、追加功能、缺陷修复与知识库开/关对照。",
+  "version": 3,
+  "description": "六个独立、固定输入的 Web 游戏任务；覆盖新建、状态变更、缺陷修复、知识查阅、移动端布局与模块交接。",
   "contract": "只使用本地 HTML/CSS/JS。实现中文 3×3 网格小游戏《星格寻路》：初始 menu；开始后从 (0,0) 出发，到 (2,2) 胜利 won，进入 (1,1) 障碍格失败 lost；出界不移动、不计步。用方向键及四个方向按钮移动，胜负后禁止继续移动；重开回到 playing、(0,0)、moves=0。按钮使用 data-action=start/restart/up/down/left/right；移动键盘使用 ArrowUp/Down/Left/Right。HUD 的 #phase 显示 menu/playing/won/lost，#moves 显示步数纯数字。提供无副作用 window.__ruojingInspect() 返回 {phase,x,y,moves}，必须与真实画面一致。支持 390×844 触屏和桌面；按钮至少 44px，全部关键操作在首屏，无横向溢出。游戏目录保留 index.html、style.css、src/main.js。",
   "knowledge": [
     {
@@ -58,6 +58,20 @@
       "seed": "broken-restart",
       "prompt": "修复现有《星格寻路》的缺陷：结算后重开，计步器继承上一局的步数。请找出原因并修复；新一局应从零计步。保留现有视觉、输入、胜负和边界规则。",
       "acceptance": ["core"]
+    },
+    {
+      "id": "fix-mobile-layout",
+      "kind": "fix",
+      "seed": "broken-mobile-layout",
+      "prompt": "修复现有游戏在 390×844 手机竖屏中的横向溢出与触屏按钮过小问题。所有按钮至少 44×44 CSS 像素，关键操作保持在首屏；保留桌面布局、现有胜负状态、方向键和触屏行为。请检查样式中的窄屏规则，不要删掉操作按钮或改变玩法来规避布局问题。",
+      "acceptance": ["core"]
+    },
+    {
+      "id": "extend-input-module",
+      "kind": "feature",
+      "seed": "modular-input",
+      "prompt": "现有游戏的输入已拆分到 src/input.js，主模块通过 bindInput(move, reset) 接入。只在 src/input.js 中补充 W/A/S/D 对应上/左/下/右的键盘操作，保持原有方向键与触屏按钮有效。不得修改 src/main.js 的任何内容，不改变 bindInput 的导出接口；新键位必须共用原有状态与边界规则，在 menu、won、lost 状态下不能移动。不添加新的全局状态或直接改写观测函数。",
+      "acceptance": ["core", "wasd", "module-contract"]
     },
     {
       "id": "add-shield-hazard",

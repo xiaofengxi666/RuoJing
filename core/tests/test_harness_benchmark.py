@@ -1,0 +1,241 @@
+"""Isolated synthetic evaluation fixtures; no provider calls or real benchmark claims."""
+import asyncio
+import copy
+import json
+from types import SimpleNamespace
+
+import pytest
+
+from ruojing.benchmark import execute
+from ruojing.harness_benchmark import comparison, freeze
+from ruojing.llm import ChatResult
+from ruojing.runtime.harness import export_default, load_harness
+
+
+def options(tmp_path, **changes):
+    return SimpleNamespace(**dict(dict(mode="live", output=tmp_path / "results", browser="unused-browser",
+        case=["create-grid"], repeat=1, max_requests=4, timeout=10, max_run_tokens=80000,
+        currency="CNY", input_price=None, output_price=None, knowledge="off", execution_mode="team"), **changes))
+
+
+def bundle(tmp_path, folder, marker):
+    path = tmp_path / folder
+    # Equal display ids are valid: each arm owns a separate immutable snapshot.
+    export_default(path, "trial")
+    shared = path / "roles/_shared.md"
+    shared.write_text(shared.read_text("utf-8") + "\n" + marker, encoding="utf-8")
+    return path
+
+
+def test_full_runner_uses_frozen_variants_in_isolated_arms(tmp_path, monkeypatch):
+    base = bundle(tmp_path, "base", "BASE_ONLY")
+    candidate = bundle(tmp_path, "candidate", "CANDIDATE_ONLY")
+    expected_hashes = {"baseline": load_harness("trial", directory=base).sha256,
+                       "candidate": load_harness("trial", directory=candidate).sha256}
+    prompts = []
+
+    async def controlled_model(self, messages, tools=None, **kwargs):
+        prompts.append(json.dumps(messages, ensure_ascii=False))
+        # Edit the original candidate before it ever runs. All repetitions must
+        # continue using the configuration captured before the first baseline.
+        (candidate / "roles/_shared.md").write_text("EDITED_DURING_EXPERIMENT", encoding="utf-8")
+        return ChatResult(content="受控测试响应", usage={"prompt_tokens": 30, "completion_tokens": 8})
+
+    async def independent_failure(*args):
+        return {"passed": False, "checks": {"independent-win": False}, "scenarios": []}
+
+    monkeypatch.setattr("ruojing.llm.OpenAICompatible.chat", controlled_model)
+    monkeypatch.setattr("ruojing.benchmark.evaluate", independent_failure)
+    args = options(tmp_path, harness=base, compare_harness=candidate, repeat=2)
+    report = asyncio.run(execute(args, {"model": "test-model", "api_key": "test-private-marker"}))
+    assert report["status"] == "completed"
+    assert [row["arm"] for row in report["records"]] == ["baseline", "candidate", "candidate", "baseline"]
+    assert any("BASE_ONLY" in p for p in prompts) and any("CANDIDATE_ONLY" in p for p in prompts)
+    assert all("EDITED_DURING_EXPERIMENT" not in p for p in prompts)
+    assert all(not ("BASE_ONLY" in p and "CANDIDATE_ONLY" in p) for p in prompts)
+    assert len({row["before_revision"] for row in report["records"]}) == 1
+    assert len({row["project_id"] for row in report["records"]}) == 4
+    comparison = report["harness_comparison"]
+    assert comparison["complete"], comparison["problems"]
+    assert not comparison["identical_content"]
+    assert comparison["candidate_minus_baseline"]["success_rate"] == 0
+    assert comparison["candidate_minus_baseline"]["estimated_cost"] is None
+    for row in report["records"]:
+        assert row["harness_sha"] == expected_hashes[row["arm"]]
+        assert not row["success"]  # The independent failure is never replaced by a model claim.
+        folder = args.output / f"create-grid-{row['arm']}-{row['repetition']}"
+        saved_run = json.loads((folder / "run.json").read_text("utf-8"))
+        assert saved_run["harness"]["sha256"] == row["harness_sha"]
+        assert row["repair_rounds"] == saved_run.get("recovery", {}).get("fixes", 0)
+        assert row["replans"] == saved_run.get("recovery", {}).get("replans", 0)
+        assert row["repeated_failures"] == saved_run["failure_evidence"]["repeated_across_rounds"]
+        assert json.loads((folder / "result.json").read_text("utf-8"))["arm"] == row["arm"]
+        assert json.loads((folder / "home/settings.json").read_text("utf-8"))["llm"]["api_key"] == ""
+    public = (args.output / "report.json").read_text("utf-8")
+    assert "test-private-marker" not in public
+    assert "Harness 配对对照" in (args.output / "report.md").read_text("utf-8")
+    assert json.loads(public)["limits"]["tokens_per_run"] == 80000
+    for arm in ("baseline", "candidate"):
+        assert json.loads((args.output / f"harnesses/{arm}.json").read_text("utf-8"))["sha256"] == expected_hashes[arm]
+
+
+def synthetic_comparison_inputs():
+    """Explicitly synthetic records used only to exercise aggregation contracts."""
+    variants = {arm: {"harness_id": arm, "harness_sha": arm + "-sha"} for arm in ("baseline", "candidate")}
+    runtime = dict(runtime_sha="test-runtime", tool_schema_sha="test-tools")
+    rows = [dict(case="fixture", repetition=1, arm=arm, kind="fix", mode="live", replayed=False,
+                 harness_id=arm, harness_sha=arm + "-sha", **runtime, before_revision="same-fixture",
+                 model="test", execution_mode="team", task_models={}, knowledge_mode="off", currency="CNY",
+                 success=arm == "baseline", after={"passed": arm == "baseline", "checks": {"old": arm == "baseline", "new": True}},
+                 before={"checks": {"old": True}}, static={"ok": True}, run_status="completed",
+                 conditions_sha="test-conditions", suite_sha="test-suite",
+                 model_requests=2, model_responses=2, usage={"prompt_tokens": 10, "completion_tokens": 2}, usage_complete=True,
+                 elapsed_seconds=1.0, estimated_cost=None,
+                 regression={"eligible_checks": 1, "regressed_checks": [] if arm == "baseline" else ["old"]})
+            for arm in variants]
+    expected = [{key: row[key] for key in ("case", "repetition", "arm", "knowledge_mode", "kind")} for row in rows]
+    return rows, expected, variants, runtime
+
+
+def compare(rows, expected, variants, runtime):
+    return comparison(rows, expected, variants, "test-conditions", runtime, "test-suite")
+
+
+def test_comparison_counts_failures_and_preserves_unknown_costs():
+    rows, expected, variants, runtime = synthetic_comparison_inputs()
+    result = compare(rows, expected, variants, runtime)
+    assert result["complete"] and result["candidate_minus_baseline"]["success_rate"] == -1
+    assert result["candidate_losses"] == 1 and result["paired_regressions"] == 1
+    assert result["candidate_minus_baseline"]["estimated_cost"] is None
+    rows[1]["usage_complete"] = False
+    result = compare(rows, expected, variants, runtime)
+    assert result["complete"] and result["candidate_minus_baseline"]["total_tokens"] is None
+    assert result["by_arm"]["candidate"]["expected_attempts"] == 1
+
+
+def test_recovery_metrics_are_paired_and_missing_history_is_unknown():
+    rows, expected, variants, runtime = synthetic_comparison_inputs()
+    rows[0].update(repair_rounds=3, replans=1, repeated_failures=2)
+    rows[1].update(repair_rounds=1, replans=0, repeated_failures=0)
+    result = compare(rows, expected, variants, runtime)
+    assert result["candidate_minus_baseline"]["repair_rounds"] == -2
+    assert result["candidate_minus_baseline"]["replans"] == -1
+    assert result["candidate_minus_baseline"]["repeated_failures"] == -2
+    del rows[1]["repeated_failures"]
+    result = compare(rows, expected, variants, runtime)
+    assert result["candidate_minus_baseline"]["repeated_failures"] is None
+    assert result["by_arm"]["candidate"]["repeated_failures"] is None
+
+
+@pytest.mark.parametrize("field,value", [
+    ("harness_sha", "different"), ("runtime_sha", "different"), ("tool_schema_sha", "different"),
+    ("before_revision", "different"), ("model", "different"), ("knowledge_mode", "on"),
+    ("replayed", True), ("error_type", "InvalidBaseline"), ("after", {}),
+    ("conditions_sha", "different"), ("suite_sha", "different"), ("timed_out", True),
+])
+def test_incompatible_trials_cannot_produce_improvement_delta(field, value):
+    rows, expected, variants, runtime = synthetic_comparison_inputs()
+    rows[1][field] = value
+    result = compare(rows, expected, variants, runtime)
+    assert result["recorded_complete"] and not result["complete"] and result["problems"]
+    assert all(value is None for value in result["candidate_minus_baseline"].values())
+
+
+def test_partial_duplicate_and_identical_configuration_comparisons():
+    rows, expected, variants, runtime = synthetic_comparison_inputs()
+    for incomplete in ([], rows[:1], rows + rows[:1]):
+        result = compare(incomplete, expected, variants, runtime)
+        assert not result["complete"] and result["candidate_wins"] is None
+        assert result["by_arm"]["baseline"]["success_rate"] is None
+    variants["candidate"]["harness_sha"] = variants["baseline"]["harness_sha"]
+    rows[1]["harness_sha"] = rows[0]["harness_sha"]
+    assert compare(rows, expected, variants, runtime)["identical_content"]
+
+
+@pytest.mark.parametrize("changes,match", [
+    ({"mode": "self-check", "harness": "unused"}, "self-check"),
+    ({"compare_harness": "unused", "cassette_path": "unused"}, "cassette"),
+    ({"compare_harness": "unused", "knowledge": "compare"}, "knowledge"),
+])
+def test_invalid_combinations_fail_before_creating_output(tmp_path, changes, match):
+    args = options(tmp_path, **changes)
+    with pytest.raises(ValueError, match=match):
+        asyncio.run(execute(args, {"model": "unused"}))
+    assert not args.output.exists()
+
+
+def test_invalid_candidate_is_validated_before_any_trials(tmp_path):
+    candidate = bundle(tmp_path, "candidate", "TEST_CANDIDATE")
+    manifest = json.loads((candidate / "harness.json").read_text("utf-8"))
+    manifest["caps"]["static_chars"] = 1
+    (candidate / "harness.json").write_text(json.dumps(manifest), encoding="utf-8")
+    args = options(tmp_path, compare_harness=candidate)
+    with pytest.raises(ValueError, match="candidate Harness 校验失败"):
+        asyncio.run(execute(args, {"model": "unused"}))
+    assert not args.output.exists()
+
+
+def test_interruption_persists_planned_denominator_and_partial_evidence(tmp_path, monkeypatch):
+    candidate = bundle(tmp_path, "candidate", "TEST_CANDIDATE")
+    calls = []
+
+    async def interrupted_runner(case, spec, output, browser, config, args, **kwargs):
+        calls.append(kwargs["harness"].id)
+        if len(calls) == 2:
+            raise asyncio.CancelledError()
+        return dict(case=case["id"], kind=case["kind"], mode="live", success=False)
+
+    monkeypatch.setattr("ruojing.benchmark.run_case", interrupted_runner)
+    args = options(tmp_path, compare_harness=candidate)
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(execute(args, {"model": "unused"}))
+    report = json.loads((args.output / "report.json").read_text("utf-8"))
+    assert report["status"] == "interrupted" and len(report["records"]) == 1
+    assert len(report["expected"]) == 2 and len(report["execution_order"]) == 2
+    assert not report["harness_comparison"]["complete"]
+    assert report["harness_comparison"]["candidate_minus_baseline"]["success_rate"] is None
+
+
+def test_single_variant_and_self_check_remain_separate(tmp_path, monkeypatch):
+    candidate = bundle(tmp_path, "candidate", "SINGLE_ONLY")
+    seen = []
+
+    async def controlled_runner(case, spec, output, browser, config, args, **kwargs):
+        seen.append(kwargs["harness"])
+        return dict(case=case["id"], kind=case["kind"], mode="live", success=False)
+
+    monkeypatch.setattr("ruojing.benchmark.run_case", controlled_runner)
+    args = options(tmp_path, harness=candidate)
+    report = asyncio.run(execute(args, {"model": "unused"}))
+    assert len(seen) == 1 and "SINGLE_ONLY" in seen[0].shared_md
+    assert "harness_comparison" not in report and list(report["harnesses"]) == ["baseline"]
+    assert (args.output / "create-grid-1/result.json").exists()
+    assert list(freeze(options(tmp_path))[0]) == ["baseline"]
+
+    async def fixture_oracle(*args):
+        return {"passed": True, "checks": {"test-fixture": True}, "scenarios": []}
+
+    monkeypatch.setattr("ruojing.benchmark.evaluate", fixture_oracle)
+    report = asyncio.run(execute(options(tmp_path, mode="self-check", output=tmp_path / "self-check")))
+    assert len(seen) == 1  # Self-check must never use the model-backed runner.
+    assert report["summary"]["attempts"] == 0 and report["summary"]["success_rate"] is None
+    assert report["harnesses"] == {} and "harness_comparison" not in report
+
+
+def test_cli_wires_harness_directories_and_shared_budget(tmp_path, monkeypatch):
+    from scripts import benchmark_web
+
+    captured = []
+    async def controlled_execute(args, config):
+        captured.append((copy.deepcopy(args), config))
+        return {"records": [{"success": True}], "harness_comparison": {"complete": True}}
+
+    monkeypatch.setattr(benchmark_web, "execute", controlled_execute)
+    for name in ("URL", "MODEL", "KEY"):
+        monkeypatch.setenv("RJ_TEST_" + name, "test-only")
+    result = benchmark_web.main(["--mode", "live", "--output", str(tmp_path / "out"), "--browser", "unused",
+        "--harness", str(tmp_path / "base"), "--compare-harness", str(tmp_path / "candidate"),
+        "--max-run-tokens", "100000", "--case", "create-grid"])
+    assert result == 0
+    assert captured[0][0].harness == tmp_path / "base" and captured[0][0].compare_harness == tmp_path / "candidate"
+    assert captured[0][0].max_run_tokens == 100000

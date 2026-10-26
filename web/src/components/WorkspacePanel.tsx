@@ -21,6 +21,7 @@ import { ResourceLink } from './Resource'
 import { useEvents, type Subscribe } from '../events'
 import { TERMINAL_TASK_STATUSES, type BuildAction, type BuildResult, type FileNode, type Project } from '../types'
 import FileEditor from './FileEditor'
+import { exportTargets, isLocalToolchain, verificationLabel } from '../toolchains'
 
 type Props = { project: Project; subscribe: Subscribe; onBuilt: () => void }
 
@@ -47,6 +48,13 @@ export default function WorkspacePanel({ project, subscribe, onBuilt }: Props) {
   const [building, setBuilding] = useState<BuildAction | null>(null)
   const [result, setResult] = useState<BuildResult | null>(null)
   const [buildError, setBuildError] = useState<string | null>(null)
+  const targets = exportTargets(project.engine)
+  const localToolchain = isLocalToolchain(project.engine)
+  const actions = [...(localToolchain ? [
+    { id: 'detect' as const, label: '检测环境', icon: RefreshCw },
+    { id: 'open' as const, label: '打开开发工具', icon: ExternalLink },
+  ] : []), ...BUILD_ACTIONS]
+  const [exportTarget, setExportTarget] = useState(targets[0]?.[0] ?? 'web')
 
   const loadTree = useCallback(async () => {
     setLoadingTree(true)
@@ -83,7 +91,7 @@ export default function WorkspacePanel({ project, subscribe, onBuilt }: Props) {
     setBuildError(null)
     setResult(null)
     try {
-      setResult(await api.build(project.id, action))
+      setResult(await api.build(project.id, action, action === 'export' && targets.length ? exportTarget : undefined))
       onBuilt()
       loadTree()
     } catch (e) {
@@ -130,12 +138,17 @@ export default function WorkspacePanel({ project, subscribe, onBuilt }: Props) {
   return (
     <div className="workspace-panel">
       <div className="panel-toolbar">
-        {BUILD_ACTIONS.map(({ id, label, icon: Icon }) => (
+        {targets.length > 0 && (
+          <select aria-label="导出平台" value={exportTarget} disabled={building !== null} onChange={event => setExportTarget(event.target.value)}>
+            {targets.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+          </select>
+        )}
+        {actions.map(({ id, label, icon: Icon }) => (
           <button key={id} className="secondary pill-button" disabled={building !== null} onClick={() => build(id)}>
             {building === id ? <LoaderCircle size={14} className="spin" /> : <Icon size={14} />} {building === id ? `${label}中…` : label}
           </button>
         ))}
-        <span className="toolbar-hint">校验语法 · 无头运行冒烟测试 · 导出 Web 版本</span>
+        <span className="toolbar-hint">{localToolchain ? '检测本机工具 · 编译与设备运行 · 下载工程或平台产物' : project.engine === 'aot' ? '双端校验与运行验证 · 选择平台导出 · 下载后独立试玩' : '校验语法 · 无头运行冒烟测试 · 导出 Web 版本'}</span>
         <span className="grow" />
         <button className="text-button" onClick={loadTree} disabled={loadingTree}>
           <RefreshCw size={13} className={loadingTree ? 'spin' : ''} /> 刷新文件
@@ -147,11 +160,13 @@ export default function WorkspacePanel({ project, subscribe, onBuilt }: Props) {
           <div className="build-result-head">
             {result?.ok ? <CheckCircle2 size={15} /> : <XCircle size={15} />}
             <span>
-              {result ? `${BUILD_ACTIONS.find((a) => a.id === result.action)?.label ?? result.action}${result.ok ? '成功' : '失败'}` : '构建请求失败'}
+              {result ? `${actions.find((a) => a.id === result.action)?.label ?? result.action}${result.ok ? '成功' : '失败'}` : '构建请求失败'}
+              {result?.details?.verification && ` · ${verificationLabel(result.details.verification)}`}
+              {result?.target && ` · ${result.target === 'all' ? 'Web + Windows' : result.target}`}
             </span>
             {result?.url && (
               <ResourceLink className="secondary small" href={result.url} target="_blank" rel="noreferrer">
-                <ExternalLink size={12} /> 打开
+                <ExternalLink size={12} /> {project.engine === 'aot' ? '打开 Web 试玩' : '打开'}
               </ResourceLink>
             )}
             <span className="grow" />

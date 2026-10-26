@@ -54,6 +54,22 @@ def skill_candidates(request: Request, pid: str):
     return mutate(lambda: request.app.state.services.skilldev.list(pid))
 
 
+@router.get("/workspace/failure-patterns")
+def failure_patterns(request: Request, pid: str):
+    from .failure_patterns import analyze
+    return mutate(lambda: analyze(request.app.state.services.storage, pid))
+
+
+class FailureCandidateInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    expected_digest: str = Field(pattern=r"^[a-f0-9]{64}$")
+
+
+@router.post("/workspace/failure-patterns/{identity}/candidate", status_code=201)
+def failure_candidate(request: Request, pid: str, identity: str, body: FailureCandidateInput):
+    return mutate(lambda: request.app.state.services.skilldev.create_from_failure(pid, identity, body.expected_digest))
+
+
 @router.post("/workspace/skill-candidates", status_code=201)
 def create_candidate(request: Request, pid: str, body: CandidateInput):
     return mutate(lambda: request.app.state.services.skilldev.create(pid, body))

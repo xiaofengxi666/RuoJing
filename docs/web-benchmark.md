@@ -1,6 +1,17 @@
 # Web 真实任务基准
 
-入口为 `core/scripts/benchmark_web.py`，固定任务定义在 `core/benchmarks/web-v1.json`。包含四个独立任务：新建《星格寻路》、在已知可运行版本上追加暂停/继续、修复重开后计步不清零、以及按项目知识库实装护盾补给与中央裂隙抵消机制（`add-shield-hazard`）。追加与修复从固定夹具出发，避免前一个生成失败导致后续任务无法比较。
+入口为 `core/scripts/benchmark_web.py`，固定任务定义在 `core/benchmarks/web-v1.json`。套件 id 保持 `web-grid-v1`，内容版本为 3，包含六个独立任务：
+
+| 任务 | 验证能力 |
+| --- | --- |
+| `create-grid` | 从脚手架新建《星格寻路》 |
+| `add-pause` | 增加暂停/继续并保留已有行为 |
+| `fix-restart` | 修复重开后计步不清零 |
+| `fix-mobile-layout` | 修复 390×844 手机布局溢出和过小按钮，保留桌面与玩法 |
+| `extend-input-module` | 在独立输入模块增加 WASD，保持主模块字节不变及 `bindInput(move, reset)` 接口 |
+| `add-shield-hazard` | 按项目知识库实装护盾补给与裂隙抵消 |
+
+追加与修复从固定夹具出发，避免前一个生成失败导致后续任务无法比较。模块任务模拟既有接口的交接约束，不等于已测量多 Agent 协作或复杂工程能力。
 
 这是小规模功能基准，不代表多题材、复杂工程、趣味性或竞品排名。真实模型运行与判定器自检分别记录，不能混算成功率。
 
@@ -14,7 +25,7 @@ python -B scripts/benchmark_web.py --mode self-check --output ../.validation/web
 
 自动查找已安装的 Chromium、Edge 或 Chrome；也可指定 `--browser '<浏览器路径>'`。浏览器保留自身沙箱，不使用 `--no-sandbox`。
 
-自检使用基础参考夹具、暂停功能参考夹具、护盾参考夹具和故意损坏的重开夹具，验证判定器既能通过正常流程，也能发现不抛错的行为缺陷。它不使用模型，报告的真实任务次数为 0，成功率和费用保持未知。
+自检使用基础、暂停、护盾和 WASD 参考夹具，以及故意损坏的重开和手机布局夹具。修复题同时检查正常基础夹具；模块题同时检查尚未支持 WASD 的输入夹具，要求只在 WASD 场景失败。正反结果全部符合预期才算自检通过，附加对照保存在各任务的 `control/` 目录及记录的 `control` 字段。参考答案不复制进 Agent 的输入工程。它不使用模型，报告的真实任务次数为 0，成功率和费用保持未知。
 
 ## 真实模型任务与知识开/关对照
 
@@ -36,6 +47,20 @@ python -B scripts/benchmark_web.py --mode live --knowledge compare --case add-sh
 ```
 
 执行器不读取或改写用户保存的服务密钥。新建隔离的 Services、工程、团队运行和证据目录；调用生产 Team、工程师、体验官、视觉模型及 QA 流程。选定的模型须支持工具调用和图像输入，视觉请求也经过同一个请求账本。
+
+`--knowledge on` 会显式开启这个隔离项目对自带共享知识夹具的访问；其他共享选项和用户项目设置保持原值。新项目默认关闭共享知识，仅把夹具存进库不代表已进入 Agent 上下文。报告中的 `context_catalog_count`、`context_index_count` 和运行快照用于核对实际可见性，`knowledge_reads_count` 用于核对实际读取；两者须分别检查。
+
+## Harness 配置对照
+
+`--harness <目录>` 选择一份完整配置，`--compare-harness <目录>` 添加候选，与指定基线（省略 `--harness` 时为内置默认配置）进行真实模型 A/B。两份配置在实验开始前校验并冻结，各任务使用独立工程，按任务对交替执行顺序。`--max-run-tokens` 为每次团队运行设置相同的 Token 准入上限，默认 0 不另设上限。
+
+```powershell
+python -B scripts/benchmark_web.py --mode live --compare-harness ../storage/harnesses/concise --case create-grid --repeat 2 --max-requests 40 --max-run-tokens 160000 --timeout 600 --output ../.validation/harness-ab-new
+```
+
+候选目录须先导出并编辑，完整步骤见 [Harness 配置 A/B](harness.md#harness-配置-ab-对照)。对照须固定 `--knowledge off|on`，不与知识开关对照、cassette 或 `self-check` 混用。新增的报告 schema 版本为 2；`harnesses` 保存配置身份和快照位置，`conditions` 保存不含凭据的模型/预算条件，`expected` 与 `harness_comparison` 保存计划分母和配对结果。单变体运行沿用原任务目录名称。
+
+完整报告比较成功率、修改退化率、请求数、Token、耗时和费用，并列出候选丢失的基线断言。未完成、超时、来源或初始工程不一致的试验不计算改善差值；已完成验收的失败任务仍在分母内。不会自动发布候选；费用未知仍保持未知。重复运行不保证外部模型确定性，也不代表统计显著性。
 
 ### Cassette 录制与回放
 
@@ -62,9 +87,11 @@ python -B scripts/benchmark_web.py --mode live --case add-pause \
 
 运行时另有可读的协议快照：`core/tests/snapshots/` 保存网页工程师完整 system prompt、关键工具 schema、写入/回读事件及模型消息。`python -m pytest tests/test_runtime_snapshots.py tests/test_cassette.py -q` 离线验证这些契约和真实 Agent 往返。快照测试固定事件时钟并只归零真实耗时；默认不更新文件。确定修改契约后可临时设置 `RUOJING_UPDATE_SNAPSHOTS=1` 重新生成，检查快照 diff 后移除环境变量。
 
-默认每题最多 90 次模型请求、生成阶段 900 秒，三题共最多 270 次。禁用传输自动重试，失败和中断请求也计入上限。`--case add-pause` 可单独运行一题；`--repeat 3` 对每题重复三次，每次都使用独立工程。修改类任务先验证基准输入，输入或浏览器异常时不调用模型。
+默认每题最多 90 次模型请求、生成阶段 900 秒，当前六题单组单次重复共最多 540 次；Harness A/B 有两组，共最多 1,080 次，重复次数另行相乘。禁用传输自动重试，失败和中断请求也计入上限。`--case add-pause` 可单独运行一题；`--repeat 3` 对每题重复三次，每次都使用独立工程。修改类任务先验证基准输入，输入或浏览器异常时不调用模型。
 
-`--input-price`、`--output-price` 分别是每百万输入/输出 token 的单价，`--currency` 默认为 CNY。请按实际服务价格填写；未填写、服务未返回完整 token 用量、请求中断时，费用记为未知。估算不等于账单，不包含缓存折扣或其他服务费用。
+`--input-price`、`--output-price` 分别是每百万输入/输出 token 的单价，`--currency` 默认为 CNY。服务商提供缓存命中用量时，可增加 `--cached-input-price`；此时输入费用按未命中与命中数量分别计价。指定缓存价但缺少缓存数量时费用保持未知，不假设命中数为零。未填价格、缺少完整用量或请求中断时也保持未知；估算不等于账单，不含其他服务费用。按时段计价但不知道实际时段时，应分别报告价格情景。
+
+Harness A/B 将价格也写入条件指纹，同一题在下一次重复中交换两组先后顺序，并记录互评任务及问题数。实际付费对照与受控测试、合成界面验收须分别说明；互评未执行的任务不能计为已验证互评效果。
 
 ## 独立验收与统计
 
@@ -73,6 +100,8 @@ python -B scripts/benchmark_web.py --mode live --case add-pause \
 - 桌面通过原生键盘与鼠标操作，手机通过实际 CDP 触屏输入；CSS 选择器只用于定位屏幕坐标，不调用游戏处理函数。
 - 检查开始、边界约束、目标进展、胜利、失败、结算后冻结、两种结算后的重开与清零；追加任务还检查暂停阻止输入、恢复后保持进度并获胜。
 - 检查页面可见的胜利状态、只读状态快照、运行错误、横向溢出、按钮最小尺寸与是否位于视口；保存实际截图和逐步观测。
+- 手机布局同时核对预定的 390px 宽度，避免 Chromium 自动扩大布局视口、缩小页面后漏报溢出。按钮须至少 44×44 CSS 像素，关键操作须位于预定首屏内。
+- 模块题额外使用真实 W/A/S/D 键检查四向移动、边界、菜单/胜负冻结和重开，并逐字节核对 `src/main.js`；方向键与触屏继续由核心场景复验。
 - 所有预定断言均进入分母；浏览器崩溃、步骤缺失或字段不存在记为失败。
 - 成功要求团队状态为 completed、独立静态检查通过、全部独立玩法断言通过。
 - 修改退化率按“修改前通过的断言，修改后是否失败或缺失”计算；汇总报告同时记录有基准的修改任务数。新增断言不混入退化率分母。
@@ -102,4 +131,4 @@ node scripts/verify_preview_isolation.mjs --browser '<Chromium 路径>' --output
 
 该脚本启动独立本地后端，通过实际生产界面验证嵌入与新窗口、模块和存储、父页面隔离、日志转发、API/WebSocket 边界、产物链接及 QA 冒烟，不调用模型。
 
-本轮结果见 [基准与隔离验收记录](evidence/web-benchmark-isolation-validation.md)。
+既有结果见 [基准与隔离验收记录](evidence/web-benchmark-isolation-validation.md)；扩充套件的结果见 [Harness 后续能力验收](evidence/harness-followup-validation.md)；v2 功能及真实模型 A/B 状态见 [Harness v2 验收记录](evidence/harness-v2-validation.md)。

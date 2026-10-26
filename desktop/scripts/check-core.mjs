@@ -3,7 +3,7 @@
 //   node scripts/check-core.mjs                                        开发目录（python-runtime + ../core + ../web/dist）
 //   node scripts/check-core.mjs --packaged src-tauri/target/release    tauri build 产物（ruojing.exe 旁的资源目录）
 import { spawn, spawnSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
 import net from 'node:net'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -11,6 +11,7 @@ import { randomBytes } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 
 const desktop = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+const expectedVersion = JSON.parse(readFileSync(path.join(desktop, 'package.json'), 'utf8')).version
 const index = process.argv.indexOf('--packaged')
 const resources = index >= 0 ? path.resolve(process.argv[index + 1] ?? '') : null
 const python = resources ? path.join(resources, 'python', 'python.exe') : path.join(desktop, 'python-runtime', 'python.exe')
@@ -28,8 +29,15 @@ function fail(message) {
 for (const [label, file] of [['内置 Python', python], ['core', path.join(core, 'ruojing', 'app.py')], ['前端', path.join(web, 'index.html')]]) {
   if (!existsSync(file)) fail(`${label}不存在：${file}`)
 }
+for (const name of ['tool-guides.json', 'lifecycle.json']) {
+  if (!existsSync(path.join(core, 'ruojing', name))) fail(`Harness 默认配置缺失：${name}`)
+}
 for (const name of ['blender_backend.py', 'blender_gui.py', 'blender_gui_bootstrap.py']) {
   if (!existsSync(path.join(core, 'ruojing', 'modeling', name))) fail(`Blender GUI 启动模块缺失：${name}`)
+}
+for (const name of ['toolchain.py', 'wechat.py', 'android.py', 'guides/wechat.md',
+  'guides/android.md', 'scripts/wechat_probe.cjs']) {
+  if (!existsSync(path.join(core, 'ruojing', 'engines', name))) fail(`本机工具链资源缺失：${name}`)
 }
 if (!existsSync(path.join(blenderPlugin, 'runtime', 'server.mjs')) ||
     !existsSync(path.join(blenderPlugin, 'start-server.mjs')) ||
@@ -67,6 +75,12 @@ const env = { ...process.env, RUOJING_HOME: home, RUOJING_AUTH_TOKEN: token, RUO
   RUOJING_BASE_URL: `http://127.0.0.1:${port}`, PYTHONNOUSERSITE: '1', PYTHONUNBUFFERED: '1', PYTHONUTF8: '1' }
 delete env.PYTHONPATH
 delete env.PYTHONHOME
+const withoutToolchains = process.argv.includes('--without-toolchains')
+if (withoutToolchains) {
+  // Check a fresh user's missing-toolchain experience without modifying this machine.
+  env.PATH = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32')
+  for (const key of ['RUOJING_CARGO', 'RUOJING_RUSTC', 'RUOJING_RUSTUP']) delete env[key]
+}
 const child = spawn(python, ['-m', 'uvicorn', 'ruojing.app:app', '--app-dir', core, '--host', '127.0.0.1', '--port', String(port)],
   { cwd: core, env, windowsHide: true })
 for (const stream of [child.stdout, child.stderr]) stream.on('data', (chunk) => log.push(chunk.toString('utf8')))
@@ -83,6 +97,7 @@ try {
     await new Promise((r) => setTimeout(r, 300))
   }
   if (!health) fail(`core 未能在 60 秒内启动（退出码 ${child.exitCode}）\n${log.join('').slice(-3000)}`)
+  if (health.version !== expectedVersion) fail(`Core 版本不一致：期望 ${expectedVersion}，实际 ${health.version}`)
   console.log(`✓ core 已启动（${((Date.now() - started) / 1000).toFixed(1)} 秒）：${JSON.stringify(health)}`)
   const page = await fetch(base + '/')
   if (!page.ok || !(await page.text()).includes('<div id="root">')) fail(`前端页面不可用：HTTP ${page.status}`)
@@ -125,6 +140,93 @@ try {
     (Array.isArray(node.children) && containsLicense(node.children)))
   if (!containsLicense(await treeResponse.json())) fail('离线 3D 工程缺少 Three.js LICENSE')
   console.log('✓ 离线 3D 脚手架及 GLTFLoader / OrbitControls 完整')
+  const auth = { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }
+  // Isolated fixture only: verify bundled APIs without a model call or a real-player verdict.
+  const iterationRequest = async (url, method = 'GET', body) => {
+    const response = await fetch(base + url, { method, headers: auth,
+      ...(body ? { body: JSON.stringify(body) } : {}) })
+    if (!response.ok) fail('创作迭代接口失败：' + method + ' ' + url + ' HTTP ' + response.status)
+    return response.json()
+  }
+  const validationBrief = { question: '玩家是否理解资源选择', features: ['收集与消耗资源'],
+    excluded: '商店与装备', keep_if: '愿意主动尝试不同选择', change_if: '无法理解操作提示', max_tokens: 12000 }
+  const iterationProject = await iterationRequest('/api/projects', 'POST', {
+    name: '创作迭代安装检查（合成夹具）', engine: 'web', dimension: '2d',
+    creation_stage: 'prototype', validation_brief: validationBrief,
+  })
+  if (iterationProject.creation_stage !== 'prototype' ||
+      JSON.stringify(iterationProject.validation_brief) !== JSON.stringify(validationBrief)) {
+    fail('安装资源未保存创作阶段或验证卡')
+  }
+  const iterationPath = '/api/projects/' + iterationProject.id + '/iterations'
+  const iterationDenied = await fetch(base + iterationPath)
+  if (iterationDenied.status !== 401) fail('真人反馈接口未要求鉴权')
+  const iterationBefore = await iterationRequest(iterationPath)
+  const iterationBody = { request_id: 'packaged-iteration-smoke', expected_revision: iterationBefore.current_revision,
+    reviewer: '安装检查合成夹具', player: 'self', understanding: 'unknown', replay: 'unknown',
+    observations: '仅用于验证安装资源的持久化流程，不代表实际玩家观察', highlights: '',
+    decision: 'adjust', reason: '检查反馈来源是否保留', next_change: '增加资源提示并重新验证', confirmed: true }
+  const iterationSaved = await iterationRequest(iterationPath, 'POST', iterationBody)
+  const iterationRetry = await iterationRequest(iterationPath, 'POST', iterationBody)
+  const iterationList = await iterationRequest(iterationPath)
+  const iterationDraft = await iterationRequest(iterationPath + '/' + iterationSaved.id + '/draft')
+  const iterationRuns = await iterationRequest('/api/projects/' + iterationProject.id + '/runs')
+  if (iterationSaved.revision !== iterationBefore.current_revision || !iterationSaved.version_id ||
+      iterationRetry.id !== iterationSaved.id || iterationList.items.length !== 1 ||
+      iterationDraft.feedback_id !== iterationSaved.id || !iterationDraft.text.includes(iterationBody.next_change) ||
+      iterationRuns.length !== 0) fail('安装资源的反馈保存、幂等重试或任务草稿不符合预期')
+  console.log('✓ 创作阶段、验证卡、版本绑定反馈与任务草稿完整（合成夹具，未调用模型）')
+  const toolchainsDenied = await fetch(base + '/api/engines/toolchains')
+  if (toolchainsDenied.status !== 401) fail(`工具链检测接口应要求鉴权：HTTP ${toolchainsDenied.status}`)
+  const toolchainsResponse = await fetch(base + '/api/engines/toolchains', { headers: auth })
+  if (!toolchainsResponse.ok) fail(`工具链检测失败：HTTP ${toolchainsResponse.status}`)
+  const toolchains = await toolchainsResponse.json()
+  for (const [engine, files] of Object.entries({
+    wechat: ['project.config.json', 'app.js', 'app.json', 'pages/index/index.wxml'],
+    android: ['settings.gradle', 'build.gradle', 'app/build.gradle', 'app/src/main/AndroidManifest.xml'],
+  })) {
+    if (toolchains[engine]?.platform !== engine || !toolchains[engine]?.ready?.source_export) {
+      fail(`本机工具链未注册或缺少源码导出能力：${engine}`)
+    }
+    const response = await fetch(base + '/api/projects', { method: 'POST', headers: auth,
+      body: JSON.stringify({ name: `${engine} 安装资源检查`, engine, dimension: '2d' }) })
+    if (!response.ok) fail(`创建 ${engine} 工程失败：HTTP ${response.status}`)
+    const project = await response.json()
+    for (const file of files) {
+      const fileResponse = await fetch(base + `/api/projects/${project.id}/file?path=${encodeURIComponent(file)}`, { headers: auth })
+      if (!fileResponse.ok || !(await fileResponse.json()).content) fail(`${engine} 工程缺少 ${file}`)
+    }
+    const exported = await fetch(base + `/api/projects/${project.id}/build`, { method: 'POST', headers: auth,
+      body: JSON.stringify({ action: 'export', target: 'source' }) })
+    if (!exported.ok) fail(`${engine} 源码导出失败：HTTP ${exported.status}`)
+    const result = await exported.json()
+    if (!result.ok || result.details?.verification !== 'source_exported' || !result.artifacts?.length) {
+      fail(`${engine} 源码导出结果异常：${JSON.stringify(result)}`)
+    }
+    console.log(`✓ ${engine} 工具链、工程模板与源码导出完整（未执行平台编译或运行）`)
+  }
+  const aotCreated = await fetch(base + '/api/projects', { method: 'POST', headers: auth,
+    body: JSON.stringify({ name: 'AOT 桌面模板检查', engine: 'aot', dimension: '2d' }) })
+  if (!aotCreated.ok) fail(`创建 AOT 工程失败：HTTP ${aotCreated.status}`)
+  const aot = await aotCreated.json()
+  for (const file of ['src/lib.rs', 'src/main.rs', 'src/windows.rs', '.cargo/config.toml', 'web/main.js']) {
+    const response = await fetch(base + `/api/projects/${aot.id}/file?path=${encodeURIComponent(file)}`, { headers: auth })
+    if (!response.ok) fail(`AOT 工程缺少 ${file}：HTTP ${response.status}`)
+    const { content } = await response.json()
+    if (file === 'src/windows.rs' && !content.includes('CreateWindowExW')) fail('AOT Windows 窗口模板缺失')
+    if (file === 'src/main.rs' && !content.includes('--window-smoke')) fail('AOT 主入口仍为旧控制台模板')
+  }
+  console.log('✓ 安装资源中的 AOT 共享核心、Windows 窗口宿主与 Web 模板完整')
+  if (withoutToolchains) {
+    const response = await fetch(base + `/api/projects/${aot.id}/build`, { method: 'POST', headers: auth,
+      body: JSON.stringify({ action: 'export', target: 'windows' }) })
+    if (!response.ok) fail(`缺少工具链时未返回构建结果：HTTP ${response.status}`)
+    const result = await response.json()
+    if (result.ok || result.error_code !== 'AOT_TOOLCHAIN_UNAVAILABLE' || !result.log.includes('Cargo')) {
+      fail(`缺少 Rust 时应明确报告先决条件不足：${JSON.stringify(result)}`)
+    }
+    console.log('✓ 隔离 PATH 后明确提示缺少 Rust 工具链，不会误报导出成功')
+  }
 } finally {
   child.kill()
   await new Promise((r) => (child.exitCode !== null ? r() : child.once('exit', r)))

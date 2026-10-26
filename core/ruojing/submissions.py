@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from .library import MAX_SELECTED_SKILLS, LibraryConflict
 from .quality import Quality
+from .iteration import CreationStage, ValidationBrief
 from .runtime.production_routes import ProductionRoute
 
 
@@ -22,6 +23,7 @@ class RunInput(BaseModel):
     mode: Literal["auto", "team", "expert"] = "team"
     role: str | None = None
     team_id: str | None = Field(None, min_length=1, max_length=100)
+    harness_id: str = Field("default", pattern=r"^[a-z][a-z0-9_-]{0,63}$")
     skill_ids: list[str] | None = Field(None, max_length=MAX_SELECTED_SKILLS)
     quality: Quality | None = None
     review_plan: bool = False
@@ -31,6 +33,9 @@ class RunInput(BaseModel):
     workflow: Literal["auto", "direct", "default", "custom"] = "auto"
     workflow_steps: list[Literal["design", "model", "viewer", "audio"]] = Field(default_factory=list, max_length=4)
     production_route: ProductionRoute | None = None
+    creation_stage: CreationStage | None = None
+    validation_brief: ValidationBrief | None = None
+    feedback_id: str | None = Field(None, pattern=r"^feedback_[a-f0-9]{12}$")
 
     @model_validator(mode="after")
     def validate_workflow(self):
@@ -44,6 +49,7 @@ class RunInput(BaseModel):
 
 
 class Submission(RunInput):
+    expected_canvas_revision: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
     request_id: str | None = Field(None, min_length=1, max_length=120, pattern=r"^[A-Za-z0-9_.:-]+$")
     channel: Literal["web", "cli", "im", "mcp"] = "web"
 
@@ -79,7 +85,11 @@ class TaskGateway:
     def submit(self, pid, body: RunInput, *, channel="web", request_id=None):
         self.services.storage.get_project(pid)
         payload = RunInput.model_validate(body.model_dump(include=set(RunInput.model_fields))).model_dump()
-        fingerprint = hashlib.sha256(json.dumps(payload, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+        # Preserve idempotency for requests saved before harness selection existed.
+        fingerprint_payload = {key: value for key, value in payload.items()
+                               if not (key == "harness_id" and value == "default")
+                               and not (key in {"creation_stage", "validation_brief", "feedback_id"} and value is None)}
+        fingerprint = hashlib.sha256(json.dumps(fingerprint_payload, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
         identity = None
         if request_id:
             identity = self.identity(pid, channel, request_id)

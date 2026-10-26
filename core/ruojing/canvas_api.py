@@ -89,10 +89,45 @@ class DescribedData(Strict):
     items: list[Item] = Field(default_factory=list, max_length=60)
 
 
+class RuleEvent(Strict):
+    kind: Literal['custom', 'start', 'collision', 'timer', 'input'] = 'custom'
+    subject: str = Field(default='', max_length=100)
+    detail: str = Field(default='', max_length=400)
+
+
+class RuleCondition(Strict):
+    id: str = Field(pattern=ID)
+    field: str = Field(max_length=100)
+    operator: Literal['==', '!=', '>', '>=', '<', '<='] = '=='
+    value: str = Field(default='', max_length=200)
+
+
+class RuleAction(Strict):
+    id: str = Field(pattern=ID)
+    kind: Literal['custom', 'set', 'add', 'spawn', 'destroy', 'notify'] = 'custom'
+    target: str = Field(default='', max_length=100)
+    value: str = Field(default='', max_length=400)
+
+
+class RuleStructure(Strict):
+    event: RuleEvent
+    match: Literal['all', 'any'] = 'all'
+    conditions: list[RuleCondition] = Field(default_factory=list, max_length=20)
+    actions: list[RuleAction] = Field(default_factory=list, max_length=20)
+
+    @model_validator(mode='after')
+    def _unique_ids(self):
+        for items in (self.conditions, self.actions):
+            if len({item.id for item in items}) != len(items):
+                raise ValueError('条件或动作 id 重复')
+        return self
+
+
 class RuleData(Strict):
     when: str = Field(default="", max_length=600)
     then: str = Field(default="", max_length=1200)
     enabled: bool = True
+    structure: RuleStructure | None = None
 
 
 class NoteData(Strict):
@@ -105,7 +140,10 @@ DATA_MODELS: dict[str, type[Strict]] = {
 
 
 def _data(type_: str, data: Any) -> dict:
-    return DATA_MODELS[type_].model_validate(data).model_dump()
+    value = DATA_MODELS[type_].model_validate(data).model_dump()
+    if type_ == 'rule' and value.get('structure') is None:
+        value.pop('structure', None)
+    return value
 
 
 class Exec(Strict):
@@ -133,6 +171,10 @@ class Node(Strict):
     synced: dict | None = None
     # 谁来做、带哪些技能与工具、是否单独成组；为空时沿用项目默认。
     exec: Exec | None = None
+    source_key: str | None = Field(default=None, max_length=300)
+    layout_group: str | None = Field(default=None, max_length=60)
+    group_collapsed: bool = False
+    evidence: 'NodeEvidence | None' = None
 
     @model_validator(mode="after")
     def _typed(self):
@@ -142,11 +184,20 @@ class Node(Strict):
         return self
 
 
+class NodeEvidence(Strict):
+    run_id: str = Field(pattern=r'^[A-Za-z0-9_-]{1,120}$')
+    task_ids: list[str] = Field(default_factory=list, max_length=400)
+
+
+Node.model_rebuild()
+
+
 class Edge(Strict):
     model_config = ConfigDict(extra="forbid", populate_by_name=True)
     id: str = Field(pattern=ID)
     source: str = Field(alias="from", pattern=ID)
     target: str = Field(alias="to", pattern=ID)
+    kind: Literal['legacy', 'influence', 'dependency'] = 'legacy'
 
 
 class Viewport(Strict):
@@ -156,6 +207,7 @@ class Viewport(Strict):
 
 
 class Removed(Strict):
+    id: str | None = Field(default=None, pattern=ID)
     type: NodeType
     name: str = Field(min_length=1, max_length=40)
     summary: str = Field(default="", max_length=600)
@@ -173,6 +225,8 @@ class CanvasDoc(Strict):
         ids = [n.id for n in self.nodes]
         if len(set(ids)) != len(ids):
             raise ValueError("节点 id 重复")
+        if len({e.id for e in self.edges}) != len(self.edges):
+            raise ValueError('连线 id 重复')
         known = set(ids)
         self.edges = [e for e in self.edges if e.source in known and e.target in known and e.source != e.target]
         return self
@@ -214,9 +268,24 @@ def get_canvas(request: Request, pid: str):
     return {"doc": doc, "revision": revision}
 
 
+def require_canvas_revision(request: Request, pid: str, expected: str | None):
+    _, revision = _read(_storage(request, pid), pid)
+    if revision != expected:
+        raise HTTPException(409, "画布已在其他窗口修改，请比较并合并后重新执行")
+
+
 class SaveIn(Strict):
     doc: CanvasDoc
     expected_revision: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
+
+
+@router.post('/validate')
+def validate_document(request: Request, pid: str, body: SaveIn):
+    _storage(request, pid)
+    value = dump(body.doc)
+    if len(json.dumps(value, ensure_ascii=False, indent=2).encode('utf-8')) > DOC_LIMIT:
+        raise HTTPException(413, '画布内容过大')
+    return {'doc': value}
 
 
 @router.put("")
@@ -229,15 +298,26 @@ def save_canvas(request: Request, pid: str, body: SaveIn):
     with _lock:
         path = _canvas_path(storage, pid)
         current = content_revision(path.read_bytes()) if path.is_file() else None
+        # A response can be lost after the write committed. Retrying identical content
+        # is safe and must not turn that successful save into a version conflict.
+        if current == content_revision(encoded):
+            return {"revision": current}
         if current != body.expected_revision:
-            raise HTTPException(409, "画布已在其他窗口修改，请重新加载后再编辑")
+            raise HTTPException(409, "画布已在其他窗口修改，请保留本地草稿并比较合并")
         _write_json(path, payload)
     return {"revision": content_revision(encoded)}
 
 
 # ---- 编译成工作流 -----------------------------------------------------------------------------------
 class CompileIn(Strict):
-    node_ids: list[str] = Field(default_factory=list, max_length=200)
+    node_ids: list[str] = Field(default_factory=list, max_length=400)
+    expected_revision: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
+
+
+def _check_revision(revision: str | None, body):
+    # Compare against the exact document snapshot used to compile, not a separate read.
+    if body and "expected_revision" in body.model_fields_set and revision != body.expected_revision:
+        raise HTTPException(409, "画布已在其他窗口修改，请比较并合并后重新执行")
 
 
 def _fmt_value(item: dict) -> str:
@@ -257,6 +337,8 @@ def _node_brief(node: dict) -> str:
         text = " ".join(str(x) for x in (data.get("summary"), data.get("goal")) if x)
     elif type_ == "rule":
         text = f"当 {data.get('when') or '（未写）'}，则 {data.get('then') or '（未写）'}"
+        if data.get('structure'):
+            text += '；结构化事件/条件/动作（以此为准）：' + json.dumps(data['structure'], ensure_ascii=False)
         if not data.get("enabled", True):
             text += "（先不启用）"
     elif type_ == "note":
@@ -307,9 +389,10 @@ def _components(nodes: list[dict], edges: list[dict]) -> list[list[dict]]:
     return result
 
 
-def _compile_canvas(svc, storage, project: dict, node_ids: list[str] | None = None) -> dict:
+def _compile_canvas(svc, storage, project: dict, node_ids: list[str] | None = None, *, guard=None) -> dict:
     """把画布节点编译成现有专家任务图；只读画布，不调用模型、不启动运行。"""
     doc, revision = _read(storage, project["id"])
+    _check_revision(revision, guard)
     if not doc:
         raise HTTPException(400, "画布还没有内容，请先从游戏读取或添加节点")
     selected = set(node_ids) if node_ids else None
@@ -333,12 +416,25 @@ def _compile_canvas(svc, storage, project: dict, node_ids: list[str] | None = No
     workspace = svc.workspaces.get(project["id"])
     skill_map = {skill["id"]: skill for skill in [*svc.library.skills(), *workspace.get("skills", [])]}
     tasks, groups, node_group = [], [], {}
-    for ci, component in enumerate(_components([node for node in nodes if node["type"] != "game"], edges)):
+    # Legacy links retain the old grouping/order; new influence links never impose
+    # execution order. Explicit task groups can merge disconnected nodes.
+    components = _components([node for node in nodes if node["type"] != "game"], [e for e in edges if e.get('kind', 'legacy') == 'legacy'])
+    explicit: dict[str, list[dict]] = {}
+    for node in nodes:
+        if node['type'] != 'game' and (key := (node.get('exec') or {}).get('group')):
+            explicit.setdefault(key, []).append(node)
+    grouped = set()
+    for ci, component in enumerate(components):
         buckets: dict[str, list[dict]] = {}
         for node in component:
             key = str((node.get("exec") or {}).get("group") or "")
             buckets.setdefault(key, []).append(node)
         for gi, (key, members) in enumerate(buckets.items()):
+            if key:
+                if key in grouped:
+                    continue
+                grouped.add(key)
+                members = explicit[key]
             task_id = f"canvas-{ci}-{gi}"
             roles = [str((node.get("exec") or {}).get("role")) for node in members if (node.get("exec") or {}).get("role")]
             role = roles[0] if roles else engineer_for(project["engine"])
@@ -367,6 +463,9 @@ def _compile_canvas(svc, storage, project: dict, node_ids: list[str] | None = No
                     warnings.append(f"节点「{members[0]['name']}」声明的工具 {tool} 不在 {role} 的角色工具中，已忽略")
             tools = valid_tools
             model = next((str((node.get("exec") or {}).get("model")) for node in members if (node.get("exec") or {}).get("model")), "")
+            models = {(node.get('exec') or {}).get('model') for node in members if (node.get('exec') or {}).get('model')}
+            if len(models) > 1:
+                warnings.append(f"「{members[0]['name']}」组包含不同模型，任务按 {model} 执行")
             retries = max(int((node.get("exec") or {}).get("retries") or 0) for node in members)
             approval = any(bool((node.get("exec") or {}).get("approval")) for node in members)
             review_after = any(bool((node.get("exec") or {}).get("review_after")) for node in members)
@@ -379,6 +478,8 @@ def _compile_canvas(svc, storage, project: dict, node_ids: list[str] | None = No
                 lines += ["", f"游戏目标：{goal}"]
             lines += ["", "本次任务节点："]
             lines += [f"- [{NODE_LABELS[node['type']]}] {node['name']}：{_node_brief(node)}" for node in members]
+            if len('\n'.join(lines)) > 7600:
+                raise HTTPException(422, f"任务「{members[0]['name']}」内容过长，请缩小任务分组或精简规则，避免遗漏修改")
             others = [node for node in nodes if node["type"] != "game" and node not in members]
             if others:
                 lines += ["", "画布其他节点（只读参考）："]
@@ -396,8 +497,12 @@ def _compile_canvas(svc, storage, project: dict, node_ids: list[str] | None = No
     if not tasks:
         warnings.append("没有需要拆分的执行节点，只会同步游戏描述")
     for edge in edges:
+        if edge.get('kind') == 'influence':
+            continue
         source = node_group.get(edge.get("from", edge.get("source")))
         target = node_group.get(edge.get("to", edge.get("target")))
+        if source and source == target and edge.get('kind') == 'dependency':
+            raise HTTPException(422, '任务依赖的两端已合并到同一任务，请使用不同任务分组或改为玩法影响')
         if source and target and source != target:
             task = next(item for item in tasks if item["id"] == target)
             if source not in task["depends_on"]:
@@ -415,11 +520,12 @@ def compile_canvas(request: Request, pid: str, body: CompileIn | None = None):
     """干跑：把画布节点编译成现有专家任务图，不调用模型、不启动运行。"""
     svc = request.app.state.services
     storage = _storage(request, pid)
-    return _compile_canvas(svc, storage, storage.get_project(pid), body.node_ids if body else None)
+    return _compile_canvas(svc, storage, storage.get_project(pid), body.node_ids if body else None, guard=body)
 
 
 class CanvasRunIn(Strict):
-    node_ids: list[str] = Field(default_factory=list, max_length=200)
+    node_ids: list[str] = Field(default_factory=list, max_length=400)
+    expected_revision: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
     prompt: str = Field(default="", max_length=8000)
     team_id: str | None = Field(default=None, max_length=100)
     skill_ids: list[str] | None = Field(default=None, max_length=200)
@@ -435,7 +541,7 @@ async def run_canvas(request: Request, pid: str, body: CanvasRunIn | None = None
     storage = _storage(request, pid)
     project = storage.get_project(pid)
     body = body or CanvasRunIn()
-    compiled = _compile_canvas(svc, storage, project, body.node_ids)
+    compiled = _compile_canvas(svc, storage, project, body.node_ids, guard=body)
     tasks = compiled["tasks"]
     if not tasks:
         raise HTTPException(400, "画布中没有可执行节点，请先添加规则、数值或角色节点")
@@ -514,10 +620,19 @@ class ChangeIn(Strict):
 class ApplyIn(Strict):
     changes: list[ChangeIn] = Field(min_length=1, max_length=200)
     label: str = Field(default="画布数值同步", max_length=120)
+    expected_revision: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
 
 
 @router.post("/apply")
 def apply_values(request: Request, pid: str, body: ApplyIn):
+    # Serialize the revision check and direct writes with canvas saves from other windows.
+    with _lock:
+        if "expected_revision" in body.model_fields_set:
+            require_canvas_revision(request, pid, body.expected_revision)
+        return _apply_values(request, pid, body)
+
+
+def _apply_values(request: Request, pid: str, body: ApplyIn):
     """按锚点改写源码中的字面量。每个文件一次比较交换写入；锚点失效的项返回错误交给 AI 处理。"""
     svc = request.app.state.services
     storage = _storage(request, pid)
@@ -568,6 +683,58 @@ def apply_values(request: Request, pid: str, body: ApplyIn):
 
 
 # ---- 读取游戏 -------------------------------------------------------------------------------------
+class BindingIn(Strict):
+    binding: Binding
+    kind: Literal['number', 'boolean']
+
+
+@router.post('/binding')
+def validate_binding(request: Request, pid: str, body: BindingIn):
+    storage = _storage(request, pid)
+    try:
+        text, _ = storage.read_game_file_snapshot(pid, body.binding.file, limit=2_000_000)
+    except (FileNotFoundError, PathError):
+        raise HTTPException(422, '找不到源码文件') from None
+    if not check_binding(text, body.binding.model_dump(), body.kind):
+        raise HTTPException(422, '锚点必须在文件中唯一存在，且最后一个字面量与数值类型一致')
+    literal = literal_of(body.binding.anchor, body.kind).group()
+    return {'binding': body.binding.model_dump(), 'value': literal.lower() == 'true' if body.kind == 'boolean' else float(literal)}
+
+
+@router.post('/bindings')
+def check_bindings(request: Request, pid: str, body: CompileIn | None = None):
+    storage = _storage(request, pid)
+    doc, revision = _read(storage, pid)
+    _check_revision(revision, body)
+    sources = dict(_sources(storage, pid))
+    candidates = [i for n in scan_constants(list(sources.items())) for i in n['data']['items']]
+    results = []
+    for node in (doc or {}).get('nodes', []):
+        if body and body.node_ids and node['id'] not in body.node_ids:
+            continue
+        for item in node['data'].get('items', []):
+            if item['kind'] == 'text':
+                continue
+            binding = item.get('binding')
+            text = sources.get((binding or {}).get('file', ''))
+            if binding and text is None:
+                try:
+                    text, _ = storage.read_game_file_snapshot(pid, binding['file'], limit=2_000_000)
+                except (FileNotFoundError, PathError):
+                    text = ''
+            ok = bool(binding and check_binding(text or '', binding, item['kind']))
+            matches = [i for i in candidates if i['kind'] == item['kind']]
+            matches.sort(key=lambda i: (i.get('key') != item.get('key'), i['binding']['file'] != (binding or {}).get('file')))
+            result = {'node_id': node['id'], 'item_id': item['id'], 'ok': ok,
+                      'error': '' if ok else '源码绑定失效' if binding else '未关联源码',
+                      'candidates': [{'binding': i['binding'], 'value': i['value'], 'key': i.get('key', '')} for i in matches[:12]]}
+            if ok:
+                literal = literal_of(binding['anchor'], item['kind']).group()
+                result['value'] = literal.lower() == 'true' if item['kind'] == 'boolean' else float(literal)
+            results.append(result)
+    return {'items': results, 'revision': revision}
+
+
 def _sources(storage, pid: str) -> list[tuple[str, str]]:
     """主游戏的源码，小文件优先；跳过试玩副本与依赖目录。"""
     files = []
@@ -627,7 +794,7 @@ EXTRACT_PROMPT = """你是游戏策划，正在把一个已有游戏整理成“
 "min": 合理下限, "max": 合理上限, "step": 步长, "binding": {{"file": "文件路径", "anchor": "源码原文片段"}} 或 null}}
 binding.anchor 必须逐字复制源码里包含该值的一小段（例如 "speed: 420" 或 "const START_LIVES = 3"），并且在该文件中只出现一次，
 值必须是片段里最后一个数字 / 布尔；找不到唯一片段就写 null。只提取影响玩法与手感的数值（速度、血量、时间、数量、分数、概率等），
-忽略 UI 坐标、颜色和技术常量。edges 表示依赖：角色、关卡、数值表连到相关规则，所有节点最终连到 game 节点。
+忽略 UI 坐标、颜色和技术常量。edges 表示玩法影响（不代表专家任务执行顺序）：角色、关卡、数值表连到相关规则，所有节点最终连到 game 节点。
 节点总数不超过 16 个。
 
 游戏：{name}（{engine}）
@@ -828,7 +995,8 @@ ASSIST_PROMPT = """你是资深游戏数值与玩法策划。用户在规则画�
  "changes": [{{"id": "节点 id", "name": "可选的新名称", "data": 修改后的完整 data}}],
  "new_nodes": [{{"type": "rule|params|entity|level", "name": "名称", "data": {{...}}}}]}}
 规则：只能修改选中的节点，data 结构与输入保持一致；数值项保留原 id、key、kind 与 binding，只调整 value（以及必要的 min/max）；
-可以修改规则文字、描述，可以新增数值项（新项不写 binding）；确有必要时才新增节点，最多 3 个；未改动的节点不要出现在 changes 中。"""
+可以修改规则文字、描述，可以新增数值项（新项不写 binding）；如果规则有 structure，必须同步修改结构化事件、条件和动作，与 when/then 一致；
+确有必要时才新增节点，最多 3 个；未改动的节点不要出现在 changes 中。"""
 
 
 class AssistIn(Strict):

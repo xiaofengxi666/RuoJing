@@ -7,6 +7,7 @@ import type { Project, Skill, SkillFields, UsageBucket, WorkspaceContext, Worksp
 import './workspace-settings.css'
 import SkillVersions from './SkillVersions'
 import SkillCandidates from './SkillCandidates'
+import FailurePatterns from './FailurePatterns'
 
 const policies: { key: keyof WorkspacePolicy; title: string; description: string }[] = [
   { key: 'shared_skills', title: '共享技能库', description: '自动参考设置中心的自定义技能与插件技能。内置制作规范始终可用。' },
@@ -150,6 +151,7 @@ export default function WorkspaceSettingsPanel({ project, subscribe, onHistory, 
             <button disabled={busy} onClick={() => act(() => api.deleteWorkspaceSkill(project.id, item), '专属技能已移除。')}>移除</button></div>
         </article>)}</div>
       </section>
+      <FailurePatterns key={project.id} project={project} revision={workspace.version} subscribe={subscribe} onCreated={() => void refresh()}/>
       <SkillCandidates project={project} revision={workspace.version} onPublished={() => void refresh()}/>
       <section className="workspace-card"><div className="panel-toolbar"><Clock3 size={18}/><h3>Always-on 常驻任务</h3><span className="grow"/>
         <button disabled={busy} onClick={() => setShowSchedule(!showSchedule)}><Plus size={14}/>安排任务</button></div>

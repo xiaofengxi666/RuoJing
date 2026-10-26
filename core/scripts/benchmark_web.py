@@ -12,9 +12,10 @@ from ruojing.benchmark import execute, suite
 from ruojing.cassette import CassetteError, cassette_path, read_cassette_model
 from ruojing.config import Settings
 from ruojing.engines.web import WebEngine
+from ruojing.harness_benchmark import check_options
 
 
-def main():
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--mode", choices=["self-check", "live"], default="self-check")
     parser.add_argument("--knowledge", choices=["off", "on", "compare"], default="off",
@@ -25,8 +26,13 @@ def main():
     parser.add_argument("--repeat", type=int, default=1)
     parser.add_argument("--max-requests", type=int, default=90)
     parser.add_argument("--timeout", type=int, default=900)
+    parser.add_argument("--max-run-tokens", type=int, default=0, help="每次团队运行的 Token 准入上限；0 不另设上限")
+    parser.add_argument("--harness", type=Path, metavar="DIRECTORY", help="使用指定 Harness 配置目录；省略时使用内置默认配置")
+    parser.add_argument("--compare-harness", type=Path, metavar="DIRECTORY",
+                        help="将指定候选与 --harness（默认内置配置）做隔离的真实模型 A/B 对照")
     parser.add_argument("--input-price", type=float, help="每百万输入 token 单价")
     parser.add_argument("--output-price", type=float, help="每百万输出 token 单价")
+    parser.add_argument("--cached-input-price", type=float, help="每百万缓存命中输入 Token 单价；使用时必须有服务商缓存用量，缺失费用保持未知")
     parser.add_argument("--currency", default="CNY")
     parser.add_argument("--execution-mode", choices=["team", "auto"], default="team")
     for tier in ("routing", "focused", "complex"):
@@ -36,7 +42,11 @@ def main():
     cassette = parser.add_mutually_exclusive_group()
     cassette.add_argument("--record-cassette", metavar="PATH", help="把模型响应录制到 JSONL cassette；不能覆盖已有文件")
     cassette.add_argument("--replay-cassette", metavar="PATH", help="从 JSONL cassette 回放，不调用真实模型")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
+    try:
+        check_options(args)
+    except ValueError as error:
+        parser.error(str(error))
     if (args.record_cassette or args.replay_cassette) and args.mode != "live":
         parser.error("cassette 只能用于 live 模式")
     args.cassette_path = args.record_cassette or args.replay_cassette
@@ -58,7 +68,9 @@ def main():
             parser.error(str(error))
     if not 1 <= args.repeat <= 20 or not 1 <= args.max_requests <= 500 or not 1 <= args.timeout <= 3600:
         parser.error("repeat: 1–20；max-requests: 1–500；timeout: 1–3600")
-    if any(price is not None and (not math.isfinite(price) or price < 0) for price in [args.input_price, args.output_price]):
+    if not 0 <= args.max_run_tokens <= 100000000:
+        parser.error("max-run-tokens: 0–100000000，0 表示不另设上限")
+    if any(price is not None and (not math.isfinite(price) or price < 0) for price in [args.input_price, args.output_price, args.cached_input_price]):
         parser.error("价格须为非负有限数")
     args.model_prices = {}
     for name, raw_input, raw_output in args.model_price or []:
@@ -94,6 +106,8 @@ def main():
         parser.error(str(error))
     print(str(Path(args.output).resolve() / "report.md"))
     passed = all(record.get("success") if args.mode == "live" else record["expected_result_verified"] for record in report["records"])
+    if args.compare_harness:
+        passed = passed and report["harness_comparison"]["complete"]
     return 0 if passed else 1
 
 

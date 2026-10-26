@@ -94,6 +94,7 @@ test('accepting an AI proposal edits the selection and links new nodes to the ga
   const doc = syncedDoc()
   const ship = doc.nodes[0]
   const { doc: next, added } = applyProposal(doc, {
+    base: { [ship.id]: ship },
     summary: '', changes: [{ id: ship.id, name: '快速飞船', data: { description: '玩家', items: [{ ...speed, value: 600 }, lives] } }],
     new_nodes: [{ type: 'rule', name: '护盾', data: { when: '吃到护盾', then: '免疫一次碰撞', enabled: true } }],
   }, { x: 0, y: 500 })

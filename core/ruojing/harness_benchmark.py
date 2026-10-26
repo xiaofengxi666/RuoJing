@@ -1,0 +1,196 @@
+"""Frozen two-arm Web comparisons using the existing benchmark runner and metrics."""
+import copy
+from collections import Counter
+from pathlib import Path
+
+from .harness_check import validate
+from .runtime.harness import HarnessManifest, digest, load_harness, runtime_fingerprint
+
+ARMS = ("baseline", "candidate")
+MODEL_FIELDS = ("model", "temperature", "max_tokens", "reasoning_effort", "explicit_cache", "model_limits")
+
+
+def conditions(config, args):
+    """Comparable settings without credentials or provider error text."""
+    return dict(model={key: copy.deepcopy(config.get(key)) for key in MODEL_FIELDS},
+                endpoint_sha=digest(config.get("base_url", "")),
+                task_models={tier: getattr(args, tier + "_model", "") or "" for tier in ("routing", "focused", "complex")},
+                execution_mode=getattr(args, "execution_mode", "team"), quality="medium", concurrency=1,
+                max_steps=20, max_requests=args.max_requests, timeout=args.timeout,
+                max_run_tokens=getattr(args, "max_run_tokens", 0),
+                pricing=dict(input=args.input_price, output=args.output_price,
+                             cached_input=getattr(args, "cached_input_price", None), models=getattr(args, "model_prices", {})),
+                knowledge=getattr(args, "knowledge", "off"), currency=args.currency,
+                browser_sha=digest(str(getattr(args, "browser", ""))))
+
+
+def check_options(args):
+    selected = getattr(args, "harness", None)
+    candidate = getattr(args, "compare_harness", None)
+    if (selected or candidate) and args.mode != "live":
+        raise ValueError("Harness 选择或对照需要 --mode live；self-check 不执行 Agent")
+    if candidate and getattr(args, "knowledge", "off") == "compare":
+        raise ValueError("Harness 对照须固定 --knowledge off 或 on，不能同时改变知识设置")
+    if candidate and (getattr(args, "cassette_path", None) or getattr(args, "record_cassette", None)
+                      or getattr(args, "replay_cassette", None)):
+        raise ValueError("Harness 对照不支持 cassette 录制或回放；请单独进行协议回归")
+
+
+def freeze(args):
+    """Load and lint both arms before any task/model call; later disk edits are irrelevant."""
+    check_options(args)
+    if args.mode != "live":
+        return {}, {}
+    sources = {"baseline": getattr(args, "harness", None)}
+    if getattr(args, "compare_harness", None):
+        sources["candidate"] = args.compare_harness
+    snapshots, checks = {}, {}
+    for arm, source in sources.items():
+        directory = Path(source).resolve() if source else None
+        identity = (HarnessManifest.model_validate_json((directory / "harness.json").read_text("utf-8-sig")).id
+                    if directory else "default")
+        snapshot = load_harness(identity, directory=directory)
+        check = validate(snapshot, directory=directory)
+        if not check["ok"]:
+            errors = "; ".join(item["source"] + ": " + item["message"] for item in check["issues"] if item["level"] == "error")
+            raise ValueError(f"{arm} Harness 校验失败：{errors}")
+        snapshots[arm], checks[arm] = snapshot, check
+    return snapshots, checks
+
+
+def execution_order(pair_index):
+    return ARMS if pair_index % 2 == 0 else tuple(reversed(ARMS))
+
+
+def provenance():
+    from .tools import builtin, knowledge, playtest  # noqa: F401
+    from .runtime.tools import registry
+    return dict(runtime_sha=runtime_fingerprint(), tool_schema_sha=digest(registry.specs(registry.names())))
+
+
+def comparison(records, expected, harnesses, condition_sha, runtime, suite_sha):
+    """Pair only declared trials; incomplete evidence never becomes an improvement claim."""
+    from .benchmark import summarize
+
+    def key(row):
+        return row.get("case"), row.get("repetition"), row.get("arm")
+
+    wanted = {key(row) for row in expected}
+    counts = Counter(key(row) for row in records)
+    indexed = {key(row): row for row in records if counts[key(row)] == 1 and key(row) in wanted}
+    missing = [list(k) for k in sorted(wanted - indexed.keys())]
+    duplicates = [list(k) for k, count in counts.items() if count > 1]
+    unexpected = [list(k) for k in counts if k not in wanted]
+    problems, usable, pairs = [], set(), []
+
+    def valid_outcome(row):
+        checks = (row.get("after") or {}).get("checks")
+        return (isinstance(checks, dict) and bool(checks) and all(type(value) is bool for value in checks.values())
+                and type((row.get("after") or {}).get("passed")) is bool
+                and type((row.get("static") or {}).get("ok")) is bool
+                and type(row.get("success")) is bool
+                and (not row["success"] or (row.get("run_status") == "completed" and row["static"]["ok"]
+                                             and row["after"]["passed"] and all(checks.values()))))
+
+    def valid_usage(row):
+        usage = row.get("usage") or {}
+        return row.get("usage_complete") is True and all(type(usage.get(k)) is int and usage[k] >= 0
+                                                        for k in ("prompt_tokens", "completion_tokens"))
+
+    for trial_key, row in indexed.items():
+        arm = row["arm"]
+        expected_row = next(item for item in expected if key(item) == trial_key)
+        reasons = []
+        if row.get("mode") != "live" or row.get("replayed"):
+            reasons.append("非真实执行或为回放")
+        if row.get("error_type") or row.get("timed_out") or not row.get("model_responses"):
+            reasons.append("执行失败、中断或没有模型响应")
+        if any(row.get(field) != harnesses[arm][field] for field in ("harness_id", "harness_sha")):
+            reasons.append("Harness 身份不匹配")
+        if any(row.get(field) != value for field, value in runtime.items()):
+            reasons.append("运行时代码或工具定义不匹配")
+        if row.get("conditions_sha") != condition_sha or row.get("suite_sha") != suite_sha:
+            reasons.append("模型、预算或评测条件不匹配")
+        if row.get("knowledge_mode") != expected_row["knowledge_mode"]:
+            reasons.append("知识条件不匹配")
+        if not row.get("before_revision") or not valid_outcome(row):
+            reasons.append("缺少初始工程或独立验收结果")
+        if row.get("kind") != expected_row["kind"]:
+            reasons.append("任务类型不匹配")
+        if row.get("kind") != "create" and not (row.get("before") or {}).get("checks"):
+            reasons.append("修改任务缺少原工程验收结果")
+        if reasons:
+            problems.append(dict(trial=list(trial_key), reasons=reasons))
+        else:
+            usable.add(trial_key)
+
+    for case, repetition in sorted({(item["case"], item["repetition"]) for item in expected}):
+        keys = [(case, repetition, arm) for arm in ARMS]
+        if not all(k in usable for k in keys):
+            continue
+        base, candidate = (indexed[k] for k in keys)
+        if base["before_revision"] != candidate["before_revision"]:
+            problems.append(dict(trial=[case, repetition], reasons=["两组初始工程内容不同"]))
+            continue
+        if any(base.get(field) != candidate.get(field) for field in
+               ("model", "execution_mode", "task_models", "knowledge_mode", "currency")):
+            problems.append(dict(trial=[case, repetition], reasons=["两组模型、执行方式、知识或计价条件不同"]))
+            continue
+        checks = candidate["after"]["checks"]
+        regressed = [name for name, passed in base["after"]["checks"].items() if passed and checks.get(name) is not True]
+        pairs.append(dict(case=case, repetition=repetition, baseline_success=base["success"],
+                          candidate_success=candidate["success"], regressed_checks=regressed))
+
+    complete = bool(expected) and not (missing or duplicates or unexpected or problems)
+    by_arm = {}
+    for arm in ARMS:
+        rows = [indexed[k] for k in indexed if k[2] == arm]
+        metrics = summarize(rows)
+        planned = sum(item["arm"] == arm for item in expected)
+        metrics.update(expected_attempts=planned, recorded_attempts=len(rows))
+        if not complete:
+            metrics["success_rate"] = metrics["regression_rate"] = None
+        if len(rows) != planned or not all(valid_usage(row) and row.get("mode") == "live" and not row.get("replayed") for row in rows):
+            metrics["prompt_tokens"] = metrics["completion_tokens"] = metrics["total_tokens"] = None
+            metrics["estimated_cost"] = None
+        by_arm[arm] = metrics
+    differences = {}
+    for metric in ("success_rate", "regression_rate", "model_requests", "prompt_tokens", "completion_tokens", "total_tokens",
+                   "elapsed_seconds", "estimated_cost", "repair_rounds", "replans", "repeated_failures"):
+        a, b = (by_arm[arm].get(metric) for arm in ARMS)
+        differences[metric] = round(b - a, 6) if complete and a is not None and b is not None else None
+    return dict(complete=complete, recorded_complete=bool(expected) and not (missing or duplicates or unexpected),
+                expected_trials=len(expected), recorded_trials=len(records),
+                missing=missing, duplicates=duplicates, unexpected=unexpected, problems=problems,
+                by_arm=by_arm, candidate_minus_baseline=differences, pairs=pairs,
+                paired_regressions=sum(bool(pair["regressed_checks"]) for pair in pairs),
+                candidate_wins=sum(p["candidate_success"] and not p["baseline_success"] for p in pairs) if complete else None,
+                candidate_losses=sum(p["baseline_success"] and not p["candidate_success"] for p in pairs) if complete else None,
+                usage_complete=complete and all(valid_usage(row) for row in indexed.values()),
+                identical_content=harnesses["baseline"]["harness_sha"] == harnesses["candidate"]["harness_sha"])
+
+
+def markdown(result):
+    rows = result["by_arm"]
+    def show(value):
+        return "未知/未完成" if value is None else str(value)
+    lines = ["", "## Harness 配对对照", "",
+             f"固定计划 {result['expected_trials']} 次，已记录 {result['recorded_trials']} 次；完整可比较：{result['complete']}。",
+             "", "| 指标 | baseline | candidate | candidate − baseline |", "| --- | ---: | ---: | ---: |"]
+    labels = dict(success_rate="交付成功率", regression_rate="修改退化率", model_requests="模型请求数", total_tokens="总 Token",
+                  elapsed_seconds="总耗时（秒）", estimated_cost="估算费用", repair_rounds="修复轮数",
+                  replans="重新规划轮数", repeated_failures="跨轮重复问题计数")
+    for key, label in labels.items():
+        lines.append(f"| {label} | {show(rows['baseline'].get(key))} | {show(rows['candidate'].get(key))} | "
+                     f"{show(result['candidate_minus_baseline'][key])} |")
+    lines += ["", f"已完成可比任务对：{len(result['pairs'])}；候选丢失基线已通过断言的任务对：{result['paired_regressions']}。",
+              "两组都成功也可能发生断言退化，请检查配对明细。未知用量不按零计算；不完整或回放结果不用于改善结论。"]
+    if result["identical_content"]:
+        lines.append("两组 Harness 内容相同，本次仅观察重复执行波动。")
+    for pair in result["pairs"]:
+        if pair["regressed_checks"]:
+            lines.append(f"- {pair['case']} / 第 {pair['repetition']} 次退化：" + ", ".join(pair["regressed_checks"]))
+    if not result["complete"]:
+        lines.append(f"缺失或重复任务：{len(result['missing'])}；条件/证据问题：{len(result['problems'])}。详见 report.json。")
+    lines.append("这是固定 Web 任务上的观察结果，不自动发布候选，也不代表其他任务或真人体验的质量。")
+    return "\n".join(lines)

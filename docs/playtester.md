@@ -21,7 +21,49 @@
 
 每个场景最多保存八张截图，保留最终或失败画面。JSON 记录含操作、实际观测、断言、运行错误和截图索引；后续视觉评审也写入该记录。任务详情展示结果、建议与未验证项，可查看截图、下载完整记录。证据位于项目 `runtime/playtests/`，不进入游戏源码导出，不计入普通缓存清理。
 
+完整记录中的 `console_logs` 保存近期控制台输出（包括 log / warn / error），每条包含 `level`、`text` 和自浏览器调试连接建立起的 `elapsed_ms`。最多保留最近 50 条，每条文本最多 500 字符，总文本最多 8000 字符，超限时移除最早记录。仅在试玩失败时将这些日志附入 `play_game` 的工具响应；断言失败、操作或加载超时也保留已采集日志。普通日志和警告不会单独导致失败，`console.error` 仍计入运行错误。
+
+`report_experience` 自动重跑场景失败时，拒绝通过的摘要也包含对应的近期控制台日志和完整报告地址，避免自动回归丢失诊断线索。
+
+场景包含 `source="state"` 断言时，页面加载、资源准备及受控视觉初始化完成后，会在执行任何场景步骤前检查 `window.__ruojingInspect` 是否可调用。缺失时直接返回实现提示，保留已采集日志，不继续点击或等待。只有文字断言或无状态断言的场景不要求该接口；异步初始化须在开始时设置 `window.__ruojingReady=false`，完成后改为 `true`，避免将未准备好的页面提交预检。探针存在不代表字段齐全或数据可信，仍需逐步断言和实际输入证据。
+
 首版按模型编排的短场景回放操作，再读取结果和截图调整下一次场景；不保留跨工具调用的连续浏览器会话，也不是逐帧观察和决策的实时玩家。
+
+## 场景导出与跨版本重放
+
+命令行功能沿用 `PlayScenario`，不增加任意脚本执行接口。从已通过的完整 `report.json` 导出定义后，可以纳入版本管理；资产的 `schema_version` 当前为整数 `1`。也兼容原有直接保存的场景 JSON。
+
+在仓库的 `core` 目录运行（路径替换为本机实际位置）：
+
+```powershell
+python -m ruojing.playtest_cli export --report ../evidence/passed/report.json --output ../scenarios/restart.json
+python -m ruojing.playtest_cli run --game ../my-game --scenario ../scenarios/restart.json --output ../evidence/revision-b
+python -m ruojing.playtest_cli compare ../evidence/revision-a/report.json ../evidence/revision-b/report.json
+```
+
+导出文件只保存场景及来源版本/证据编号，不携带旧通过结果；来源字段用于追踪，不是签名或真实性认证。导出拒绝覆盖已有文件。重放输出目录必须全新且位于游戏源码目录之外，每次重新采集输入、断言、日志和截图，并记录当前源码摘要；运行期间源码变化会判为失败。源码摘要按存储层的路径及文件内容计算，排除依赖、构建产物、VCS 元数据和链接。
+
+重放报告标记为 `standalone_playtest` / `evidence_scope=standalone`，不会自动导入当前 Agent 的验收证据。当前提供 CLI，尚无前端的导出/加载按钮。`--browser` 可显式指定 Edge/Chrome 路径；省略时使用现有发现逻辑。运行通过返回退出码 `0`，试玩失败为 `1`，输入/文件错误为 `2`；性能比较是否可比由 JSON 的 `comparable` 表示。
+
+## 性能和临时目录诊断
+
+完整试玩记录的 `performance` 为辅助诊断，不影响玩法通过判定。采样从初始观测后开始，覆盖输入、等待和截图；在 CDP 隔离执行上下文中观察 `requestAnimationFrame`，最多保留最后 300 个帧间隔，给出平均值、最近秩 P95、超过 50 ms 的间隔数。少于 60 个间隔标记为不足；达到 60 也不能证明长时稳定性或真实玩家帧率。另记录 JS 堆内存字节数、Task/Script 时长增量（秒）及布局/样式重算次数增量。
+
+采样初始化及结束各限时 3 秒，单独计时，不挤占玩法阶段的 90 秒预算。不支持或采样失败会留下原因，仍保留玩法结果及清理流程。环境记录包含主机标识摘要、系统、架构、浏览器版本及默认无头渲染模式；正常 `run_scenario` 没有强制使用 SwiftShader，冒烟探测的附加软件渲染参数不能套用于所有试玩。
+
+`compare` 要求两次均通过、帧样本足够、固定相同 seed、场景定义和视口/截图条件相同，以及记录的环境相同。满足条件也只输出诊断差值，不设置自动通过阈值。请在稳定负载下重复运行，同一 seed 不能固定浏览器调度、动画或物理时序。
+
+`profile_cleanup` 记录每次临时浏览器配置目录是否移除；失败时记录有界的文件数、已统计字节及访问错误，并将清理问题附入工具摘要。以下命令只读盘点系统临时目录中匹配 `ruojing-play-*` 的目录，也可用 `--root` 指定统计根目录：
+
+```powershell
+python -m ruojing.playtest_cli profiles
+```
+
+最多报告 200 个目录，每个目录有遍历上限；权限错误或截断时大小是不完整统计。匹配目录可能属于活跃浏览器，时间戳也不能证明可安全删除，因此不自动清理历史目录。
+
+Web 校验与发布包导出还会提示项目 HTML/JS/CSS 源码中的 TODO 注释、`console.log`、`debugger` 和 `__dbg`，最多列 30 处。这是启发式扫描，排除依赖、构建目录及常见字符串/模板示例；不覆盖全部 JS 语法，也不将命中直接判为失败。约定的未完成 PART 注释仍阻止校验和发布包导出。
+
+本轮实测、复现命令和限制见 [试玩优化验证记录](evidence/playtest-optimizations-validation.md)。
 
 ## 运行条件与边界
 

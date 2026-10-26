@@ -33,12 +33,16 @@ jobs:
         with:
           node-version: '22'
       - run: python -m pip install -r requirements.txt pytest
+      - name: Harness configuration and prompt budgets (offline)
+        run: python -m ruojing.harness_check validate
       - name: Runtime, security and cassette regression (no provider credentials)
         run: >-
           python -m pytest -q
           tests/test_permissions.py tests/test_task_approval.py
           tests/test_stage_budgets.py tests/test_skill_evolution.py
-          tests/test_skill_distill_usage.py tests/test_library.py
+          tests/test_harness.py tests/test_harness_benchmark.py tests/test_harness_extensions.py tests/test_roles.py
+          tests/test_failure_evidence.py tests/test_team.py
+          tests/test_skill_distill_usage.py tests/test_failure_patterns.py tests/test_library.py
           tests/test_workspace_runtime.py tests/test_benchmark.py
           tests/test_file_safety.py tests/test_mcp_trust.py tests/test_ask_user.py
           tests/test_rollout.py tests/test_scheduler.py tests/test_run_token_budget.py

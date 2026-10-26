@@ -23,10 +23,11 @@ from .task_changes import notify as notify_game_change
 
 TEXT_SUFFIXES = {".gd", ".tscn", ".tres", ".godot", ".cfg", ".js", ".mjs", ".ts", ".html", ".css", ".json", ".md",
                  ".txt", ".cs", ".cpp", ".h", ".uproject", ".ini", ".yaml", ".yml", ".py", ".shader", ".gdshader",
-                 ".glsl", ".csv", ".xml", ".svg", ".meta", ".scene", ".prefab", ".asmdef", ".unity", ".asset"}
+                 ".glsl", ".csv", ".xml", ".svg", ".meta", ".scene", ".prefab", ".asmdef", ".unity", ".asset",
+                 ".rs", ".toml", ".lock", ".java", ".kt", ".kts", ".gradle", ".properties", ".wxml", ".wxss", ".wxs", ".log"}
 VCS_DIRS = frozenset({".git", ".hg", ".svn"})
 IGNORED_DIRS = {".godot", ".import", *VCS_DIRS, ".venv", "__pycache__", ".pytest_cache",
-                "node_modules", "Library", "Temp", "Intermediate", "Saved", "build", "temp"}
+                "node_modules", "Library", "Temp", "Intermediate", "Saved", "build", "temp", ".gradle", ".idea"}
 _ANY_REVISION = object()
 
 
@@ -96,7 +97,7 @@ def _write_json(path: Path, data) -> None:
     _atomic_write(path, json.dumps(data, ensure_ascii=False, indent=2).encode("utf-8"))
 
 
-def write_archive(root: Path, destination: Path) -> int:
+def write_archive(root: Path, destination: Path, *, exclude: tuple[str, ...] = ()) -> int:
     """Package ordinary files only, excluding engine caches and the archive itself."""
     root, destination = filesystem_path(root), filesystem_path(destination)
     count = 0
@@ -107,7 +108,7 @@ def write_archive(root: Path, destination: Path) -> int:
                              and not (folder / name).is_symlink()
                              and not getattr(folder / name, "is_junction", lambda: False)())
             for name in sorted(files):
-                if name in VCS_DIRS:
+                if name in VCS_DIRS or name in exclude or Path(name).suffix.lower() in exclude:
                     continue
                 path = folder / name
                 if path.is_symlink() or not path.is_file() or path.resolve() == destination.resolve():
@@ -157,18 +158,26 @@ class Storage:
                 raise PathError(f"所选目录与已有项目「{project['name']}」重叠，请直接打开已有项目")
 
     def create_project(self, name: str, engine: str, dimension: str, description: str = "", quality: str = "high", *,
-                       parent_directory: str = "", source_directory: str = "") -> dict:
+                       parent_directory: str = "", source_directory: str = "", creation_stage: str | None = None,
+                       validation_brief: dict | None = None) -> dict:
         if quality not in {"high", "medium", "low"}:
             raise ValueError("制作质量须为 high、medium 或 low")
+        from .iteration import STAGES, ValidationBrief
+        if creation_stage is not None and creation_stage not in STAGES:
+            raise ValueError("请选择有效的创作阶段")
+        brief = ValidationBrief.model_validate(validation_brief).model_dump() if validation_brief is not None else None
         with self._lock:
             workspace = None
             if source_directory:
                 workspace = checked_directory(source_directory)
                 self._check_workspace_location(workspace)
                 markers = {"web": ("index.html",), "godot": ("project.godot",), "unity": ("Assets", "ProjectSettings"),
-                           "cocos": ("package.json",)}
+                           "cocos": ("package.json",), "aot": ("Cargo.toml", "src/lib.rs", "src/main.rs", "web/index.html"),
+                           "wechat": ("project.config.json",), "android": ("app/src/main/AndroidManifest.xml",)}
                 valid = any(workspace.glob("*.uproject")) if engine == "unreal" else all(
                     (workspace / marker).exists() for marker in markers.get(engine, ()))
+                if engine == "android":
+                    valid = valid and any((workspace / marker).is_file() for marker in ("settings.gradle", "settings.gradle.kts"))
                 if not valid:
                     raise PathError("所选目录缺少该引擎的工程入口，请选择工程根目录并核对引擎")
             elif parent_directory:
@@ -193,6 +202,10 @@ class Storage:
             project = dict(id=pid, name=name, engine=engine, dimension=dimension, description=description, quality=quality,
                            created_at=now(), updated_at=now(), preview_url=None, workspace_path=str(workspace) if workspace else None,
                            source="existing" if source_directory else "created")
+            if creation_stage is not None:
+                project["creation_stage"] = creation_stage
+            if brief is not None:
+                project["validation_brief"] = brief
             directory = self.project_dir(pid)
             for sub in ("assets/images", "assets/models", "runs", *(() if workspace else ("game",))):
                 (directory / sub).mkdir(parents=True, exist_ok=True)

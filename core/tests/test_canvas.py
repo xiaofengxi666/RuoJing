@@ -36,12 +36,58 @@ def test_canvas_round_trip_with_revision_check(creator):
     assert saved.status_code == 200
     loaded = creator.get(f"/api/projects/{pid}/canvas").json()
     assert loaded["revision"] == saved.json()["revision"]
-    assert loaded["doc"]["edges"] == [{"id": "e1", "from": "r", "to": "g"}]
+    assert loaded["doc"]["edges"] == [{"id": "e1", "from": "r", "to": "g", "kind": "legacy"}]
     assert loaded["doc"]["nodes"][1]["data"] == {"when": "撞到", "then": "失败", "enabled": True}
     # 第二个窗口用旧版本覆盖会被拒绝。
+    doc["nodes"][1]["data"]["then"] = "另一个窗口的规则"
     assert creator.put(f"/api/projects/{pid}/canvas", json={"doc": doc}).status_code == 409
     # canvas.json 不属于游戏工程。
     assert "canvas.json" not in creator.app.state.services.storage.list_game_files(pid)
+
+
+def test_save_retry_after_lost_response_is_idempotent_but_never_overwrites_new_edits(creator):
+    pid = remix(creator)
+    url = f"/api/projects/{pid}/canvas"
+    body = {"doc": {"nodes": [node("r", "rule", data={"then": "已提交"})]}, "expected_revision": None}
+    saved = creator.put(url, json=body)
+    assert saved.status_code == 200
+    retry = creator.put(url, json=body)
+    assert retry.status_code == 200 and retry.json() == saved.json()
+    latest = creator.put(url, json={"doc": {"nodes": [node("r", "rule", data={"then": "后续修改"})]},
+                                   "expected_revision": saved.json()["revision"]})
+    assert latest.status_code == 200
+    assert creator.put(url, json=body).status_code == 409
+    assert creator.get(url).json()["doc"]["nodes"][0]["data"]["then"] == "后续修改"
+
+
+def test_stale_execution_reports_conflict_before_compiling_a_deleted_selection(creator):
+    pid = remix(creator)
+    url = f"/api/projects/{pid}/canvas"
+    first = creator.put(url, json={"doc": {"nodes": [node("r", "rule")]}}).json()["revision"]
+    current = creator.put(url, json={"doc": {"nodes": []}, "expected_revision": first}).json()["revision"]
+    for endpoint in ("compile", "run"):
+        result = creator.post(f"{url}/{endpoint}", json={"node_ids": ["r"], "expected_revision": first})
+        assert result.status_code == 409, result.text
+        assert creator.post(f"{url}/{endpoint}", json={"expected_revision": current}).status_code == 400
+    assert creator.get(f"/api/projects/{pid}/runs").json() == []
+
+
+def test_direct_write_checks_canvas_revision_before_touching_source(creator):
+    pid = remix(creator)
+    url = f"/api/projects/{pid}/canvas"
+    first = creator.put(url, json={"doc": {"nodes": [node("r", "rule")]}}).json()["revision"]
+    latest = creator.put(url, json={"doc": {"nodes": [node("r", "rule", data={"then": "另一窗口"})]},
+                                  "expected_revision": first}).json()["revision"]
+    body = {"changes": [{"id": "speed", "file": "src/main.js", "anchor": "speed: 420", "kind": "number", "value": 500}],
+            "expected_revision": first}
+    storage = creator.app.state.services.storage
+    before = storage.read_game_file_snapshot(pid, "src/main.js")
+    rejected = creator.post(f"{url}/apply", json=body)
+    assert rejected.status_code == 409, rejected.text
+    assert storage.read_game_file_snapshot(pid, "src/main.js") == before
+    body["expected_revision"] = latest
+    result = creator.post(f"{url}/apply", json=body)
+    assert result.status_code == 200 and result.json()["results"][0]["ok"]
 
 
 def test_canvas_rejects_bad_nodes(creator):
@@ -51,6 +97,47 @@ def test_canvas_rejects_bad_nodes(creator):
     unknown = {"nodes": [node("p", "rule", data={"when": "x", "script": "rm -rf"})]}
     assert creator.put(f"/api/projects/{pid}/canvas", json={"doc": unknown}).status_code == 422
     assert creator.get("/api/projects/prj_missing/canvas").status_code == 404
+
+
+def test_execution_rejects_stale_canvas_before_starting_any_run(creator):
+    pid = remix(creator)
+    url = f"/api/projects/{pid}/canvas"
+    doc = {"nodes": [node("r", "rule", data={"when": "碰撞", "then": "旧规则"})]}
+    first = creator.put(url, json={"doc": doc}).json()["revision"]
+    doc["nodes"][0]["data"]["then"] = "最新规则"
+    latest = creator.put(url, json={"doc": doc, "expected_revision": first}).json()["revision"]
+    for endpoint in ("compile", "run"):
+        rejected = creator.post(f"{url}/{endpoint}", json={"expected_revision": first})
+        assert rejected.status_code == 409, rejected.text
+        assert creator.post(f"{url}/{endpoint}", json={"expected_revision": None}).status_code == 409
+    rejected = creator.post(f"/api/projects/{pid}/runs", json={
+        "prompt": "同步画布", "mode": "expert", "expected_canvas_revision": first,
+    })
+    assert rejected.status_code == 409
+    assert creator.get(f"/api/projects/{pid}/runs").json() == []
+    compiled = creator.post(f"{url}/compile", json={"expected_revision": latest}).json()
+    assert compiled["doc_revision"] == latest
+    assert "最新规则" in compiled["tasks"][0]["instructions"]
+
+
+def test_expert_execution_accepts_saved_canvas_revision_without_forwarding_guard_to_team(creator, monkeypatch):
+    pid = remix(creator)
+    revision = creator.put(f"/api/projects/{pid}/canvas", json={
+        "doc": {"nodes": [node("r", "rule", data={"when": "碰撞", "then": "扣血"})]},
+    }).json()["revision"]
+    captured = {}
+
+    def start(project_id, **kwargs):
+        captured.update(kwargs)
+        return {"id": "run_test", "status": "queued"}
+
+    monkeypatch.setattr(creator.app.state.team, "start", start)
+    response = creator.post(f"/api/projects/{pid}/runs", json={
+        "prompt": "同步画布", "mode": "expert", "expected_canvas_revision": revision,
+    })
+    assert response.status_code == 200, response.text
+    assert captured["prompt"] == "同步画布"
+    assert "expected_canvas_revision" not in captured
 
 
 def test_apply_rewrites_bound_literals_and_records_version(creator):

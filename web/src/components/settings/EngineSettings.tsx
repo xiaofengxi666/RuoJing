@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { api, errMsg } from '../../api'
 import type { EnginePathKey, EnginePaths, Settings } from '../../types'
 import { Failure, Field, Group } from './controls'
+import ToolchainSettings from './ToolchainSettings'
 
 const tools: [EnginePathKey, string][] = [
   ['godot_path', 'Godot'], ['blender_path', 'Blender'], ['cocos_creator_path', 'Cocos Creator'],
@@ -32,7 +33,7 @@ export default function EngineSettings({ value, savedValue, onChange, onDetected
     return () => { active = false }
   }, [savedValue, onDetected, attempt])
 
-  return <Group title="本机引擎与工具路径" description="检测到的路径会自动填入空白项，点击保存设置后写入配置。也可手动修改路径，保存后重新检测。">
+  return <><Group title="本机引擎与工具路径" description="检测到的路径会自动填入空白项，点击保存设置后写入配置。也可手动修改路径，保存后重新检测。">
     {error && <Failure error={`路径检测失败：${error}`} retry={() => setAttempt(current => current + 1)}/>}
     {tools.map(([key, name]) => {
       const path = paths?.[key]
@@ -47,5 +48,5 @@ export default function EngineSettings({ value, savedValue, onChange, onDetected
     })}
     <Field label="Godot 源码目录" hint="供专家离线查阅 API。"><input value={value.godot_source} onChange={e => onChange('godot_source', e.target.value)}/></Field>
     <Field label="Cocos 源码目录"><input value={value.cocos_source} onChange={e => onChange('cocos_source', e.target.value)}/></Field>
-  </Group>
+  </Group><ToolchainSettings value={value} savedValue={savedValue} onChange={onChange}/></>
 }

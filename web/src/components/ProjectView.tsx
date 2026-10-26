@@ -32,6 +32,7 @@ import CommercePanel from './CommercePanel'
 import HistoryPanel from './HistoryPanel'
 import WorkspaceSettingsPanel from './WorkspaceSettingsPanel'
 import './directory-field.css'
+import type { IterationDraft } from '../types'
 
 const TABS: { id: Tab; label: string; icon: typeof Users }[] = [
   { id: 'team', label: '专家团', icon: Users },
@@ -77,7 +78,9 @@ export default function ProjectView({ project, tab, onTab, onProjectUpdated, onE
   }, [tab])
   // 试玩页“让专家修复”生成的文字，交给专家团页放进输入框。
   const [draft, setDraft] = useState('')
-  const clearDraft = useCallback(() => setDraft(''), [])
+  const [iterationDraft, setIterationDraft] = useState<IterationDraft | null>(null)
+  const clearDraft = useCallback(() => { setDraft(''); setIterationDraft(null) }, [])
+  const nextIteration = useCallback((value: IterationDraft) => { setDraft(''); setIterationDraft(value); onTab('team') }, [onTab])
   const askFix = useCallback((text: string) => {
     setDraft(text)
     onTab('team')
@@ -259,10 +262,10 @@ export default function ProjectView({ project, tab, onTab, onProjectUpdated, onE
       </div>
 
       <div className="tab-body" id="project-view-panel" role="tabpanel" aria-labelledby={`project-tab-${tab}`}>
-        {tab === 'team' && <TeamPanel project={project} subscribe={subscribe} onOpenTab={onTab} draft={draft} onDraftConsumed={clearDraft} />}
+        {tab === 'team' && <TeamPanel project={project} subscribe={subscribe} onOpenTab={onTab} draft={draft} iterationDraft={iterationDraft} onDraftConsumed={clearDraft} />}
         {tab === 'assets' && <AssetsPanel project={project} subscribe={subscribe} />}
         {tab === 'workspace' && <WorkspacePanel project={project} subscribe={subscribe} onBuilt={refreshProject} />}
-        {tab === 'play' && <PlayPanel project={project} onRefresh={refreshProject} onOpenTab={onTab} onAskFix={askFix} />}
+        {tab === 'play' && <PlayPanel project={project} onRefresh={refreshProject} onOpenTab={onTab} onAskFix={askFix} onIterationDraft={nextIteration} />}
         {tab === 'commerce' && <CommercePanel key={project.id} project={project} active={active} />}
         {tab === 'history' && <HistoryPanel key={project.id} project={project} subscribe={subscribe} onRestored={refreshProject} />}
         {tab === 'context' && <WorkspaceSettingsPanel key={project.id} project={project} subscribe={subscribe} onHistory={() => onTab('history')} onRuns={() => onTab('team')}/>}

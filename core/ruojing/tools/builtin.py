@@ -33,7 +33,8 @@ async def read_project(ctx: ToolContext, _: NoArgs):
     project = ctx.project
     assets = storage.list_assets(ctx.project_id)
     files = storage.list_game_files(ctx.project_id)
-    return {"project": {**{k: project[k] for k in ("name", "engine", "dimension", "description")},
+    return {**({"iteration": ctx.state["iteration"]} if "iteration" in ctx.state else {}),
+            "project": {**{k: project[k] for k in ("name", "engine", "dimension", "description")},
                         "quality": ctx.state.get("production", {}).get("id", project.get("quality", "high"))},
             "production": ctx.state.get("production"),
             "acceptance": ctx.state.get("acceptance"),
@@ -689,7 +690,7 @@ async def generate_image(ctx: ToolContext, args: GenerateImageArgs):
     for asset in assets:
         ctx.services.publish_asset(ctx.project_id, asset, ctx.run_id, ctx.task_id, ctx.role)
     return ToolOutput("已生成图片：" + json.dumps([_asset_brief(a) for a in assets], ensure_ascii=False),
-                      [a["id"] for a in assets])
+                      [a["id"] for a in assets], usage={"images": len(assets)})
 
 
 class ParametricArgs(BaseModel):
@@ -699,7 +700,7 @@ class ParametricArgs(BaseModel):
 
 @registry.register(
     "build_parametric_model",
-    "用基础形体组合（ModelSpec）在 Blender 中构建硬表面/低多边形 3D 模型，导出 glb 并返回几何质检报告与面数。"
+    "用基础形体组合（ModelSpec）在 Blender 中构建硬表面/低多边形 3D 模型，导出 glb 并返回几何质检报告、面数与透视预览地址。"
     "坐标：Z 轴向上、-Y 为正面、单位米；size 为旋转前的局部尺寸；圆柱/圆锥轴向为局部 Z。",
     ParametricArgs)
 async def build_parametric_model(ctx: ToolContext, args: ParametricArgs):
@@ -707,15 +708,21 @@ async def build_parametric_model(ctx: ToolContext, args: ParametricArgs):
         if ctx.state.get("production_route") == "blender":
             raise ToolFailure("当前要求高精度参考图建模；请启用 Blender 实时通道进行曲面精修，不能用基础体拼块冒充完成，也不能切换到生成式 3D。")
         raise ToolFailure("当前需求要求参考图角色的高保真模型，已禁止 Blender 参数化低模；请配置 Tripo、Meshy 或混元 3D 后调用 generate_3d_model。")
-    ctx.progress(f"正在通过 Blender 构建参数化 3D 模型：{args.name or args.spec.name}")
+    ctx.progress(f"正在通过 Blender 构建参数化 3D 模型：{args.name or args.spec.title}")
     asset = await ctx.services.build_parametric(ctx.project_id, args.spec, args.name)
     ctx.state.setdefault("blender_artifacts", []).append(asset["id"])
     ctx.services.publish_asset(ctx.project_id, asset, ctx.run_id, ctx.task_id, ctx.role)
     meta = asset["meta"]
     report = meta["geometry_report"]
     verdict = "存在硬性问题，必须修改后重新构建" if report.get("hard") else "几何质检通过"
-    return ToolOutput(json.dumps({"asset_id": asset["id"], "verdict": verdict, "geometry_report": report,
-                                  "stats": meta["stats"]}, ensure_ascii=False, indent=1), [asset["id"]])
+    preview_url = asset.get("preview_url")
+    result = {"asset_id": asset["id"], "preview_url": preview_url,
+              "validation_report_url": (meta.get("validation_report") or {}).get("url"),
+              "verdict": verdict, "geometry_report": report, "stats": meta["stats"]}
+    if not preview_url:
+        result["preview_warning"] = "模型已生成，但快速预览未生成；可调用 review_model 重新渲染检查，当前尚未完成视觉评审。"
+    return ToolOutput(json.dumps(result, ensure_ascii=False, indent=1),
+                      [asset["id"], *([preview_url] if preview_url else [])], usage={"models": 1})
 
 
 class Generate3DArgs(BaseModel):
@@ -734,8 +741,10 @@ async def generate_3d_model(ctx: ToolContext, args: Generate3DArgs):
     asset = await ctx.services.generate_model(ctx.project_id, prompt=args.prompt, image_asset_id=args.image_asset_id,
                                               provider=args.provider, name=args.name)
     ctx.services.publish_asset(ctx.project_id, asset, ctx.run_id, ctx.task_id, ctx.role)
-    return ToolOutput(json.dumps({"asset_id": asset["id"], "stats": asset["meta"].get("stats")}, ensure_ascii=False),
-                      [asset["id"]])
+    return ToolOutput(json.dumps({"asset_id": asset["id"], "preview_url": asset.get("preview_url"),
+                                  "validation_report_url": (asset["meta"].get("validation_report") or {}).get("url"),
+                                  "stats": asset["meta"].get("stats")}, ensure_ascii=False),
+                      [asset["id"]], usage={"models": 1})
 
 
 # ---- Blender GUI 实时通道（dsh-blender-plugin，桌面应用自动启动后端）-------------------------------
@@ -1021,6 +1030,19 @@ async def import_asset(ctx: ToolContext, args: ImportAssetArgs):
 
 # ---- engine -------------------------------------------------------------------------------------
 
+@registry.register("engine_detect", "检测当前平台工具链、缺失组件与安装入口；Android 同时枚举设备和 AVD，不代表应用运行通过。", NoArgs,
+                   parallel_safe=True, timeout=90)
+async def engine_detect(ctx: ToolContext, _: NoArgs):
+    result = await ctx.services.build(ctx.project_id, "detect")
+    if not result["ok"]:
+        raise ToolFailure(result["log"], error_code=result.get("error_code"), artifacts=result.get("artifacts", []))
+    return result
+
+
+@registry.register("engine_open", "在微信开发者工具或 Android Studio 中打开当前工程；打开工具不作为运行验收。", NoArgs, timeout=120)
+async def engine_open(ctx: ToolContext, _: NoArgs):
+    return await _build(ctx, "open")
+
 @registry.register("engine_validate", "用引擎校验工程（导入/编译/语法检查），返回错误列表。", NoArgs, timeout=700)
 async def engine_validate(ctx: ToolContext, _: NoArgs):
     return await _build(ctx, "validate")
@@ -1030,17 +1052,17 @@ class RunArgs(BaseModel):
     pass
 
 
-@registry.register("engine_run", "实际运行游戏做冒烟测试（Godot 无头运行 / 网页游戏无头浏览器加载），收集运行时错误。",
+@registry.register("engine_run", "实际运行游戏做冒烟测试（Godot 无头 / 网页浏览器 / AOT 原生与 WebAssembly 一致性），收集运行时错误。",
                    RunArgs, timeout=700)
 async def engine_run(ctx: ToolContext, _: RunArgs):
     return await _build(ctx, "run")
 
 
 class ExportArgs(BaseModel):
-    target: Literal["web", "windows", "android"] = "web"
+    target: Literal["web", "windows", "android", "source", "preview"] | None = None
 
 
-@registry.register("engine_export", "导出可发布的游戏包（Web/Windows/Android）。", ExportArgs, timeout=1200)
+@registry.register("engine_export", "导出平台产物；默认由引擎选择。Android 为调试 APK，微信为源码；preview 为微信预览二维码，source 为工具链源码。", ExportArgs, timeout=1200)
 async def engine_export(ctx: ToolContext, args: ExportArgs):
     return await _build(ctx, "export", args.target)
 
@@ -1074,8 +1096,9 @@ async def _build(ctx: ToolContext, action: str, target: str | None = None):
     checks[action] = {**result.public(), "revision": revision}
     ctx.emit("build.completed", {"action": action, "ok": result.ok})
     if not result.ok:
-        raise ToolFailure(result.for_model())
-    return ToolOutput(result.for_model(), result.artifacts)
+        raise ToolFailure(result.for_model(), error_code=result.error_code or "ENGINE_ACTION_FAILED",
+                          artifacts=result.artifacts, usage=result.usage)
+    return ToolOutput(result.for_model(), result.artifacts, usage=result.usage)
 
 
 class LookupArgs(BaseModel):
@@ -1190,7 +1213,7 @@ async def submit_plan(ctx: ToolContext, args: PlanArgs):
         raise ToolFailure("修复和重规划不能修改已固定的验收标准；请省略 acceptance 或原样保留")
     if ctx.state.get("acceptance_required") and acceptance is None:
         raise ToolFailure("初始计划必须提供 acceptance：明确本次修改目标、必须保留的行为与每项验证方法")
-    roles = ctx.services.roles
+    roles = ctx.roles
     unknown = sorted({t.role for t in args.tasks} - set(roles))
     if unknown:
         raise ToolFailure(f"未知的专家：{', '.join(unknown)}；可用：{', '.join(r for r in roles if r != 'producer')}")
@@ -1285,7 +1308,7 @@ async def read_notes(ctx: ToolContext, _: NoArgs):
     notes = ctx.state.get("team_notes")
     if not notes:
         return "暂无团队笔记"
-    return format_notes(notes, ctx.services.roles)
+    return format_notes(notes, ctx.roles)
 
 
 def format_notes(notes: list[dict], roles: dict) -> str:

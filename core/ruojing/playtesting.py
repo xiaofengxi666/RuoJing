@@ -13,6 +13,7 @@ import subprocess
 import tempfile
 import threading
 import time
+from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Literal
@@ -23,6 +24,7 @@ from websockets.asyncio.client import connect
 
 from .engines.base import _kill_tree
 from .storage import safe_join
+from .playtest_diagnostics import PerformanceProbe, tracked_profile
 
 Area = Literal["start", "controls", "progress", "ending", "restart", "layout", "feedback"]
 CORE_AREAS = {"start", "controls", "progress", "ending", "restart"}
@@ -200,6 +202,8 @@ class CDP:
         self.sequence = 0
         self.pending = {}
         self.errors = []
+        self.console_logs = deque(maxlen=50)
+        self.started = time.monotonic()
         self.blocked = []
         self.origin = ""
         self.session = None
@@ -248,9 +252,17 @@ class CDP:
                 elif message.get("method") == "Runtime.exceptionThrown" and len(self.errors) < 30:
                     details = message["params"]["exceptionDetails"]
                     self.errors.append(str(details.get("exception", {}).get("description") or details.get("text"))[:1500])
-                elif message.get("method") == "Runtime.consoleAPICalled" and message["params"]["type"] == "error" and len(self.errors) < 30:
-                    self.errors.append(" ".join(str(x.get("value", x.get("description", "")))
-                                                for x in message["params"].get("args", []))[:1500])
+                elif message.get("method") == "Runtime.consoleAPICalled":
+                    params = message["params"]
+                    text = " ".join(str(x.get("value", x.get("unserializableValue", x.get("description", ""))))
+                                    for x in params.get("args", []))[:1500]
+                    self.console_logs.append({"level": params["type"], "text": text[:500],
+                                              "elapsed_ms": round((time.monotonic() - self.started) * 1000)})
+                    # Keep the most recent diagnostics within both count and text budgets.
+                    while sum(len(entry["text"]) for entry in self.console_logs) > 8000:
+                        self.console_logs.popleft()
+                    if params["type"] == "error" and len(self.errors) < 30:
+                        self.errors.append(text)
                 elif message.get("method") == "Network.loadingFailed" and not message["params"].get("canceled") and len(self.errors) < 30:
                     self.errors.append("资源请求失败：" + message["params"].get("errorText", "未知"))
                 elif message.get("method") == "Network.responseReceived" and message["params"]["response"]["status"] >= 400 and len(self.errors) < 30:
@@ -337,6 +349,7 @@ async def perform(cdp: CDP, step: PlayStep):
 # 被移交的进程写出。因此“启动器已退出”不能直接判为启动失败。
 BROWSER_START_TIMEOUT = 15
 BROWSER_EXIT_GRACE = 10
+SCENARIO_TIMEOUT_SECONDS = 90
 BROWSER_ARGS = ["--headless=new", "--remote-debugging-port=0", "--no-first-run", "--no-default-browser-check",
                 "--disable-background-networking", "--disable-component-update", "--disable-extensions",
                 "--no-proxy-server", "--disable-sync", "--enable-logging=stderr", "--v=0", "about:blank"]
@@ -401,18 +414,19 @@ def _browser_start_error(browser: str, log: Path, code: int | None) -> str:
 async def run_scenario(browser: str, game_dir: Path, output: Path, scenario: PlayScenario) -> dict:
     output.mkdir(parents=True, exist_ok=True)
     result = {"name": scenario.name, "device": scenario.device, "ok": False, "steps": [], "checks": [],
-              "screenshots": [], "errors": [], "blocked_requests": [], "input_actions": []}
+              "screenshots": [], "errors": [], "blocked_requests": [], "input_actions": [], "console_logs": []}
     process = None
-    with tempfile.TemporaryDirectory(prefix="ruojing-play-", ignore_cleanup_errors=True) as profile, game_server(game_dir) as origin, (output / "browser.log").open("wb") as browser_log:
+    with tracked_profile(result) as profile, game_server(game_dir) as origin, (output / "browser.log").open("wb") as browser_log:
         try:
             process = await asyncio.create_subprocess_exec(
                 *_launch_args(browser, profile), stdout=asyncio.subprocess.DEVNULL, stderr=browser_log,
                 **_spawn_options())
-            async with asyncio.timeout(90):
+            async with asyncio.timeout(SCENARIO_TIMEOUT_SECONDS) as scenario_timeout:
                 lines = await _debug_port(Path(profile), process, browser, output / "browser.log")
                 async with connect(f"ws://127.0.0.1:{int(lines[0])}{lines[1]}", max_size=16_000_000, proxy=None) as socket:
                     cdp = CDP(socket)
                     cdp.origin = origin
+                    performance = PerformanceProbe(cdp)
                     try:
                         target = await cdp.send("Target.createTarget", {"url": "about:blank"}, session=False)
                         session = await cdp.send("Target.attachToTarget", {"targetId": target["targetId"], "flatten": True}, session=False)
@@ -462,8 +476,23 @@ async def run_scenario(browser: str, game_dir: Path, output: Path, scenario: Pla
                             await wait_ready()
                         started = time.monotonic()
                         await asyncio.sleep(0.1)
+                        if (any(step.expect and step.expect.source == "state" for step in scenario.steps)
+                                and not await cdp.evaluate("typeof window.__ruojingInspect === 'function'")):
+                            raise ValueError("场景包含 state 断言，但页面初始化后缺少可调用的 window.__ruojingInspect()。"
+                                             "请在正常游戏入口提供同步、无副作用的真实状态快照；"
+                                             "异步初始化时用 __ruojingReady=false/true 标记准备状态。"
+                                             "只有验收目标确实对应可见 DOM 文字时，才改用 source=\"text\" 断言。")
                         before = await cdp.evaluate(OBSERVE)
                         result["initial"] = before
+                        # Optional diagnostics have their own bound and must not consume
+                        # the gameplay watchdog or turn a passed scene into a timeout.
+                        deadline = scenario_timeout.when()
+                        sampling_started = time.monotonic()
+                        scenario_timeout.reschedule(None)
+                        try:
+                            await performance.start()
+                        finally:
+                            scenario_timeout.reschedule(deadline + time.monotonic() - sampling_started)
 
                         async def capture(label, final=False, step_index=-1):
                             if len(result["screenshots"]) >= (8 if final else 7):
@@ -507,14 +536,21 @@ async def run_scenario(browser: str, game_dir: Path, output: Path, scenario: Pla
                                 result["errors"].append(str(error))
                                 await capture("操作失败：" + step.label, final=True, step_index=index)
                                 break
-                        result["errors"].extend(cdp.errors[:30])
-                        result["blocked_requests"] = cdp.blocked[:20]
-                        result["ok"] = (not result["errors"] and len(result["steps"]) == len(scenario.steps)
-                                        and all(c["passed"] for c in result["checks"]))
                     finally:
-                        with contextlib.suppress(Exception):
-                            await cdp.send("Browser.close", session=False)
-                        await cdp.close()
+                        if not scenario_timeout.expired():
+                            scenario_timeout.reschedule(None)
+                        try:
+                            result["performance"] = await performance.finish()
+                        finally:
+                            # Preserve logs and close the browser even if diagnostics are cancelled.
+                            result["errors"].extend(cdp.errors[:30])
+                            result["blocked_requests"] = cdp.blocked[:20]
+                            result["console_logs"] = list(cdp.console_logs)
+                            try:
+                                with contextlib.suppress(Exception):
+                                    await cdp.send("Browser.close", session=False)
+                            finally:
+                                await cdp.close()
         except (ValueError, OSError, TimeoutError) as error:
             result["errors"].append(str(error) or "试玩超时")
         finally:
@@ -524,6 +560,8 @@ async def run_scenario(browser: str, game_dir: Path, output: Path, scenario: Pla
                 except TimeoutError:
                     _kill_tree(process.pid)
                     await process.wait()
+    result["ok"] = (not result["errors"] and len(result["steps"]) == len(scenario.steps)
+                    and all(c["passed"] for c in result["checks"]))
     return result
 
 
