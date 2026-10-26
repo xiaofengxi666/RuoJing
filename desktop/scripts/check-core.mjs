@@ -141,6 +141,41 @@ try {
   if (!containsLicense(await treeResponse.json())) fail('离线 3D 工程缺少 Three.js LICENSE')
   console.log('✓ 离线 3D 脚手架及 GLTFLoader / OrbitControls 完整')
   const auth = { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }
+  // Isolated fixture only: verify bundled APIs without a model call or a real-player verdict.
+  const iterationRequest = async (url, method = 'GET', body) => {
+    const response = await fetch(base + url, { method, headers: auth,
+      ...(body ? { body: JSON.stringify(body) } : {}) })
+    if (!response.ok) fail('创作迭代接口失败：' + method + ' ' + url + ' HTTP ' + response.status)
+    return response.json()
+  }
+  const validationBrief = { question: '玩家是否理解资源选择', features: ['收集与消耗资源'],
+    excluded: '商店与装备', keep_if: '愿意主动尝试不同选择', change_if: '无法理解操作提示', max_tokens: 12000 }
+  const iterationProject = await iterationRequest('/api/projects', 'POST', {
+    name: '创作迭代安装检查（合成夹具）', engine: 'web', dimension: '2d',
+    creation_stage: 'prototype', validation_brief: validationBrief,
+  })
+  if (iterationProject.creation_stage !== 'prototype' ||
+      JSON.stringify(iterationProject.validation_brief) !== JSON.stringify(validationBrief)) {
+    fail('安装资源未保存创作阶段或验证卡')
+  }
+  const iterationPath = '/api/projects/' + iterationProject.id + '/iterations'
+  const iterationDenied = await fetch(base + iterationPath)
+  if (iterationDenied.status !== 401) fail('真人反馈接口未要求鉴权')
+  const iterationBefore = await iterationRequest(iterationPath)
+  const iterationBody = { request_id: 'packaged-iteration-smoke', expected_revision: iterationBefore.current_revision,
+    reviewer: '安装检查合成夹具', player: 'self', understanding: 'unknown', replay: 'unknown',
+    observations: '仅用于验证安装资源的持久化流程，不代表实际玩家观察', highlights: '',
+    decision: 'adjust', reason: '检查反馈来源是否保留', next_change: '增加资源提示并重新验证', confirmed: true }
+  const iterationSaved = await iterationRequest(iterationPath, 'POST', iterationBody)
+  const iterationRetry = await iterationRequest(iterationPath, 'POST', iterationBody)
+  const iterationList = await iterationRequest(iterationPath)
+  const iterationDraft = await iterationRequest(iterationPath + '/' + iterationSaved.id + '/draft')
+  const iterationRuns = await iterationRequest('/api/projects/' + iterationProject.id + '/runs')
+  if (iterationSaved.revision !== iterationBefore.current_revision || !iterationSaved.version_id ||
+      iterationRetry.id !== iterationSaved.id || iterationList.items.length !== 1 ||
+      iterationDraft.feedback_id !== iterationSaved.id || !iterationDraft.text.includes(iterationBody.next_change) ||
+      iterationRuns.length !== 0) fail('安装资源的反馈保存、幂等重试或任务草稿不符合预期')
+  console.log('✓ 创作阶段、验证卡、版本绑定反馈与任务草稿完整（合成夹具，未调用模型）')
   const toolchainsDenied = await fetch(base + '/api/engines/toolchains')
   if (toolchainsDenied.status !== 401) fail(`工具链检测接口应要求鉴权：HTTP ${toolchainsDenied.status}`)
   const toolchainsResponse = await fetch(base + '/api/engines/toolchains', { headers: auth })
