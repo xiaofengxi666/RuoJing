@@ -8,6 +8,8 @@ const task = (id: string, role: string, status: Task['status'], superseded = fal
 const run = (status: Run['status'], tasks: Task[] = [], extra: Partial<Run> = {}) => ({ status, tasks, prompt: '做一个游戏', ...extra } as Run)
 
 test('production steps follow the run through planning, experts and QA', () => {
+  assert.equal(projectStatus(run('queued'), project()).label, '排队中')
+  assert.ok(progressOf(run('queued'), project()).title.includes('排队'))
   assert.deepEqual([progressOf(null, project()).current, progressOf(null, project()).tone], [0, 'idle'])
   assert.equal(progressOf(run('planning'), project()).current, 1)
   const making = progressOf(run('running', [task('a', 'designer', 'completed'), task('b', 'web_engineer', 'running')]), project())

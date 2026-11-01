@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertCircle,
   ArrowRight,
@@ -21,7 +21,9 @@ import {
 import { api, errMsg } from '../api'
 import { localIntent } from '../intent'
 import { useEvents, type Subscribe } from '../events'
-import { byCreatedDesc, reduceFeed, reduceRun, RUN_STATUS_LABEL, type FeedItem } from '../feed'
+import { reduceFeed, reduceRun, RUN_STATUS_LABEL, type FeedItem } from '../feed'
+import { mergeRunSummaries, RunHistoryPages } from '../run-history'
+import type { RunSummary } from '../types'
 import { roleName, useMeta } from '../meta'
 import { progressOf, STEPS } from '../progress'
 import { ACTIVE_RUN_STATUSES, TERMINAL_RUN_STATUSES, type Project, type ProductionRoute, type Run, type RunMode, type RuoEvent, type WorkflowMode } from '../types'
@@ -52,6 +54,7 @@ import type { CallResolution, GameQuality } from '../types'
 type Props = {
   project: Project
   subscribe: Subscribe
+  initialRunId?: string
   onOpenTab: (tab: Tab) => void
   /** 来自试玩页等处的待发送文字（例如运行错误修复请求），放入合适的输入框后清除。 */
   draft?: string
@@ -86,7 +89,7 @@ const RUN_TONE: Record<string, string> = {
   interrupted: 'warn',
 }
 
-export default function TeamPanel({ project, subscribe, onOpenTab, draft, iterationDraft, onDraftConsumed }: Props) {
+export default function TeamPanel({ project, subscribe, initialRunId, onOpenTab, draft, iterationDraft, onDraftConsumed }: Props) {
   const { roles, blender } = useMeta()
   const input = useRef<HTMLTextAreaElement>(null)
   const recoveryPanel = useRef<HTMLDivElement>(null)
@@ -117,7 +120,12 @@ export default function TeamPanel({ project, subscribe, onOpenTab, draft, iterat
   const [steerDraft, setSteerDraft] = useState('')
 
   // Runs
-  const [runs, setRuns] = useState<Run[]>([])
+  const [runs, setRuns] = useState<RunSummary[]>([])
+  const pages = useMemo(() => new RunHistoryPages(cursor => api.runsPage(project.id, cursor)), [project.id])
+  const [nextCursor, setNextCursor] = useState<string | null>(null)
+  const [listLoading, setListLoading] = useState(false)
+  const [hasActiveRuns, setHasActiveRuns] = useState(false)
+  const listRequest = useRef(0)
   const [runId, setRunId] = useState<string | null>(null)
   const [run, setRun] = useState<Run | null>(null)
   const [detailLoading, setDetailLoading] = useState(false)
@@ -145,25 +153,56 @@ export default function TeamPanel({ project, subscribe, onOpenTab, draft, iterat
   const attachments = useAttachments({ project, disabled: submitting })
 
   const loadRuns = useCallback(async () => {
+    const ticket = ++listRequest.current
+    setListLoading(true)
     try {
-      const list = (await api.runs(project.id)).sort(byCreatedDesc)
-      setRuns(list)
+      const [page, active] = await Promise.all([pages.load(true), api.activeRuns(project.id)])
+      if (!page || ticket !== listRequest.current) return []
+      const list = page.items
+      setHasActiveRuns(active.length > 0)
+      setRuns(current => mergeRunSummaries(current.filter(item => item.id === runIdRef.current), list))
+      setNextCursor(page.next_cursor)
       if (!routeTouched.current && list[0]?.production_route) setProductionRoute(list[0].production_route)
       return list
     } catch (e) {
-      setError(errMsg(e))
+      if (ticket === listRequest.current) setError(errMsg(e))
       return []
+    } finally {
+      if (ticket === listRequest.current) setListLoading(false)
     }
-  }, [project.id])
+  }, [project.id, pages])
+
+  const loadMore = async () => {
+    if (listLoading) return
+    const ticket = listRequest.current
+    setListLoading(true)
+    try {
+      const page = await pages.load()
+      if (page && ticket === listRequest.current) {
+        setRuns(current => mergeRunSummaries(current, page.items))
+        setNextCursor(page.next_cursor)
+      }
+    } catch (e) { if (ticket === listRequest.current) setError(errMsg(e)) }
+    finally { if (ticket === listRequest.current) setListLoading(false) }
+  }
 
   useEffect(() => {
+    let current = true
     loadRuns().then((list) => {
-      if (!runIdRef.current && list.length) selectRun(list[0].id)
+      if (!current) return
+      if (initialRunId) void selectRun(initialRunId)
+      else if (!runIdRef.current && list.length) void selectRun(list[0].id)
       setRunsLoaded(true)
     })
-  }, [loadRuns])
+    return () => { current = false; pages.invalidate(); listRequest.current++; selectionVersion.current++ }
+  }, [loadRuns, initialRunId])
 
   const taskTitle = (id: string) => runRef.current?.tasks.find((t) => t.id === id)?.title ?? id
+
+  // A status event can replace the initial list request before it finishes.
+  useEffect(() => {
+    if (runsLoaded && !runIdRef.current && !initialRunId && runs[0]) void selectRun(runs[0].id)
+  }, [runsLoaded, runs, initialRunId])
 
   const applyEvent = (ev: RuoEvent) => {
     if (seenRef.current.has(ev.seq)) return
@@ -202,6 +241,7 @@ export default function TeamPanel({ project, subscribe, onOpenTab, draft, iterat
         f = reduceFeed(f, ev, taskTitle)
       }
       setRun(runRef.current)
+      setRuns(current => mergeRunSummaries(current, [r]))
       setFeed(f)
     } catch (e) {
       if (version === selectionVersion.current) setError(errMsg(e))
@@ -237,10 +277,9 @@ export default function TeamPanel({ project, subscribe, onOpenTab, draft, iterat
     }
     if (!ev.run_id) return
     if (ev.type === 'run.status') {
+      void loadRuns()
       if (runs.some((r) => r.id === ev.run_id)) {
         setRuns((rs) => rs.map((r) => (r.id === ev.run_id ? { ...r, status: ev.data.status ?? r.status } : r)))
-      } else {
-        loadRuns() // a run started elsewhere (or before the list loaded)
       }
       if (TERMINAL_RUN_STATUSES.includes(ev.data.status)) refreshRunDetail(ev.run_id)
     }
@@ -328,14 +367,14 @@ export default function TeamPanel({ project, subscribe, onOpenTab, draft, iterat
       ...items.filter((item) => item.session_id !== pending.session_id || item.key !== pending.key),
       { session_id: pending.session_id, key: pending.key, ...patch },
     ])
-  const planning = run?.status === 'queued' || run?.status === 'planning'
+  const planning = run?.status === 'planning'
   const awaiting = run?.status === 'awaiting_approval' && !!run.plan_proposal
 
   // 外部传来的草稿：运行中（非待确认）放进补充要求，否则放进新任务输入框。
   useEffect(() => {
     if ((!draft && !iterationDraft) || !runsLoaded || detailLoading || (runId && !run)) return
     const text = iterationDraft?.text ?? draft ?? ''
-    if (iterationDraft && runs.some(r => ACTIVE_RUN_STATUSES.includes(r.status) || r.status === 'interrupted')) {
+    if (iterationDraft && hasActiveRuns) {
       setError('本项目已有任务正在执行或等待恢复，请先结束任务，再从试玩记录生成草稿。')
       onDraftConsumed?.()
       return
@@ -349,7 +388,7 @@ export default function TeamPanel({ project, subscribe, onOpenTab, draft, iterat
       window.setTimeout(() => input.current?.focus(), 0)
     }
     onDraftConsumed?.()
-  }, [draft, iterationDraft, runs, runsLoaded, detailLoading, runId, run, onDraftConsumed])
+  }, [draft, iterationDraft, hasActiveRuns, runsLoaded, detailLoading, runId, run, onDraftConsumed])
   const busyRoles = new Set(run?.tasks.filter((t) => t.status === 'running').map((t) => t.role) ?? [])
   const done = run?.tasks.filter((t) => t.status === 'completed').length ?? 0
   const focusComposer = () => input.current?.focus()
@@ -718,7 +757,7 @@ export default function TeamPanel({ project, subscribe, onOpenTab, draft, iterat
 
           <div className="inspector-tabs">
             <button className={side === 'runs' ? 'active' : ''} aria-pressed={side === 'runs'} onClick={() => setSide('runs')}>
-              运行记录{runs.length > 0 && <small>{runs.length}</small>}
+              运行记录{runs.length > 0 && <small>{runs.length}{nextCursor ? '+' : ''}</small>}
             </button>
             <button className={side === 'roles' ? 'active' : ''} aria-pressed={side === 'roles'} onClick={() => setSide('roles')}>
               专家团{roles.length > 0 && <small>{roles.length}</small>}
@@ -747,6 +786,9 @@ export default function TeamPanel({ project, subscribe, onOpenTab, draft, iterat
                         </span>
                       </button>
                     ))}
+                    {nextCursor && <button className="btn" disabled={listLoading} onClick={loadMore}>
+                      {listLoading ? '正在加载…' : '加载更多运行'}
+                    </button>}
                   </div>
                 ) : (
                   <div className="panel-empty">

@@ -46,6 +46,7 @@ import { useExpertMenu } from './ExpertMenu'
 import { useAttachments, type DraftAttachment } from './ComposerAttachments'
 import CreationSelect from './CreationSelect'
 import ExampleShelf from './ExampleShelf'
+import TaskInbox from './TaskInbox'
 import { useKnowledgeToggle } from './KnowledgeToggle'
 import { useRunModeMenu } from './PlanReviewCard'
 import type { CapabilityKind, CapabilitySection } from './CapabilityPage'
@@ -75,6 +76,7 @@ type Props = {
   busy: boolean
   onStart: (req: CreationRequest) => void
   onOpenProject: (pid: string) => void
+  onOpenTask: (pid: string, runId?: string) => void
   onProjects: () => void
   onNewProject: () => void
   onSettings: (tab?: SettingsTab) => void
@@ -173,7 +175,7 @@ const HOME_MODE_KEY = 'ruojing.homeMode'
 const HOME_QUALITY_KEY = 'ruojing.homeQuality'
 const HOME_ROUTE_KEY = 'ruojing.homeProductionRoute'
 
-export default function HomePage({ projects, busy, onStart, onOpenProject, onProjects, onNewProject, onSettings, onGuide, initialTeam, onCapability, onExampleCreated }: Props) {
+export default function HomePage({ projects, busy, onStart, onOpenProject, onOpenTask, onProjects, onNewProject, onSettings, onGuide, initialTeam, onCapability, onExampleCreated }: Props) {
   const { engines, roles, llm, blender, settings } = useMeta()
   const input = useRef<HTMLTextAreaElement>(null)
   const composer = useRef<HTMLFormElement>(null)
@@ -414,6 +416,7 @@ export default function HomePage({ projects, busy, onStart, onOpenProject, onPro
 
   return (
     <section className="home">
+      <TaskInbox onOpen={onOpenTask}/>
       <div className="hero-title">
         <div className="hero-eyebrow"><span />你的 AI 游戏工作室</div>
         <h1>让游戏创意，成为现实。</h1>

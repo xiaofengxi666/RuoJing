@@ -63,7 +63,7 @@ print(json.dumps(dict(before=first['id'],after=last['id'],revision=revision)))
   const {evaluate,waitFor,send}=browser
   await send('Page.addScriptToEvaluateOnNewDocument',{source:`
     sessionStorage.setItem('ruojing.session:'+location.origin,${JSON.stringify(token)});
-    localStorage.setItem('ruojing.view','canvas');localStorage.setItem('ruojing.canvasProject',${JSON.stringify(pid)});
+    localStorage.setItem('ruojing.view','canvas');localStorage.setItem('ruojing.canvasProject',${JSON.stringify(pid)});localStorage.setItem('ruojing.canvasCompact','off');
     window.probe={requests:[],fail:true};const original=fetch.bind(window);
     window.fetch=async(url,options={})=>{
       const p=String(url),json=v=>new Response(JSON.stringify(v),{status:200,headers:{'Content-Type':'application/json'}});

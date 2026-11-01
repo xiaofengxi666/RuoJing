@@ -1,4 +1,7 @@
 import { accessHeaders, accessExpired } from './access.ts'
+import { RunSubmissions } from './run-submission.ts'
+import type { RuntimeOverview } from './runtime-overview.ts'
+import type { RunPage, RunSummary } from './types'
 import type { CreationStage, ValidationBrief, IterationFeedback, IterationFeedbackInput, IterationDraft } from './types'
 import type {
   CapabilityInventory,
@@ -86,6 +89,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
 }
 
 const enc = encodeURIComponent
+const runSubmissions = new RunSubmissions(() => window.sessionStorage)
 
 /** Grant only this resource, never place the creator's bearer token in a URL. */
 export async function resourceUrl(path: string): Promise<{ url: string; expires_in: number }> {
@@ -117,7 +121,8 @@ export const api = {
   memoryDreams: (pid: string) => request<{ auto_dream: boolean; last_scan_at: string | null; batches: MemoryDream[] }>('GET', `/api/projects/${enc(pid)}/memories/dreams`),
   dreamMemories: (pid: string) => request<MemoryDream>('POST', `/api/projects/${enc(pid)}/memories/dream`),
   undoDream: (pid: string, did: string) => request<MemoryDream>('POST', `/api/projects/${enc(pid)}/memories/dreams/${enc(did)}/undo`),
-  workspaceReports: (pid: string) => request<{ directory: string; items: WorkspaceReport[] }>('GET', `/api/projects/${enc(pid)}/reports`),
+  workspaceReports: (pid: string) => request<{ directory: string; items: WorkspaceReport[];
+    pending?: { run_id: string; schedule_name: string; attempts: number; error: string; next_retry_at: string }[] }>('GET', `/api/projects/${enc(pid)}/reports`),
   workspaceReport: (pid: string, name: string) => request<WorkspaceReport & { content: string }>('GET', `/api/projects/${enc(pid)}/reports/${enc(name)}`),
   distillSkill: (pid: string, run_id: string) => request<SkillDraft>('POST', `/api/projects/${enc(pid)}/workspace/skills/distill`, { run_id }),
   workspaceUsage: (pid: string) => request<WorkspaceUsage>('GET', `/api/projects/${enc(pid)}/usage`),
@@ -144,6 +149,7 @@ export const api = {
   version: (pid: string, vid: string) => request<VersionDetail>('GET', `/api/projects/${enc(pid)}/versions/${enc(vid)}`),
   restoreVersion: (pid: string, vid: string, expected_revision: string) => request<{ version: ProjectVersion; backup_id: string }>('POST', `/api/projects/${enc(pid)}/versions/${enc(vid)}/restore`, { expected_revision }),
   health: () => request<{ ok: boolean; version: string }>('GET', '/api/health'),
+  runtimeOverview: () => request<RuntimeOverview>('GET', '/api/runtime/overview'),
   getSettings: () => request<Settings>('GET', '/api/settings'),
   defaultSettings: () => request<Settings>('GET', '/api/settings/defaults'),
   models: () => request<{ models: string[] }>('GET', '/api/settings/models'),
@@ -262,8 +268,12 @@ export const api = {
     request<BuildResult>('POST', `/api/projects/${enc(pid)}/build`, { action, target }),
 
   createRun: (pid: string, body: { prompt: string; mode: RunMode; expected_canvas_revision?: string | null; role?: string; skill_ids?: string[]; team_id?: string; quality?: GameQuality; review_plan?: boolean; goal_mode?: boolean; knowledge_enabled?: boolean; attachments?: AttachmentRef[]; workflow?: WorkflowMode; workflow_steps?: string[]; production_route?: ProductionRoute; creation_stage?: CreationStage; validation_brief?: ValidationBrief | null; feedback_id?: string }) =>
-    request<Run>('POST', `/api/projects/${enc(pid)}/runs`, body),
+    runSubmissions.submit(`/api/projects/${enc(pid)}/runs`, body,
+      submission => request<Run>('POST', `/api/projects/${enc(pid)}/runs`, submission)),
   runs: (pid: string) => request<Run[]>('GET', `/api/projects/${enc(pid)}/runs`),
+  runsPage: (pid: string, cursor?: string | null, limit = 30) => request<RunPage>('GET',
+    `/api/projects/${enc(pid)}/runs/page?limit=${limit}${cursor ? `&cursor=${enc(cursor)}` : ''}`),
+  activeRuns: (pid: string) => request<RunSummary[]>('GET', `/api/projects/${enc(pid)}/runs/active`),
   run: (rid: string) => request<Run>('GET', `/api/runs/${enc(rid)}`),
   cancelRun: (rid: string) => request<unknown>('POST', `/api/runs/${enc(rid)}/cancel`),
   decidePlan: (rid: string, body: { action: 'approve' | 'revise'; feedback?: string; answers?: Record<string, number> }) =>
@@ -298,7 +308,8 @@ export const api = {
     request<CanvasCompile>('POST', `/api/projects/${enc(pid)}/canvas/compile`, { node_ids, expected_revision }),
   runCanvas: (pid: string, body: { node_ids?: string[]; expected_revision?: string | null; prompt?: string; team_id?: string; skill_ids?: string[]
     quality?: 'low' | 'medium' | 'high'; knowledge_enabled?: boolean; review_plan?: boolean }) =>
-    request<CanvasRunResult>('POST', `/api/projects/${enc(pid)}/canvas/run`, body),
+    runSubmissions.submit(`/api/projects/${enc(pid)}/canvas/run`, body,
+      submission => request<CanvasRunResult>('POST', `/api/projects/${enc(pid)}/canvas/run`, submission)),
 
   // Example games
   examples: () => request<ExampleGame[]>('GET', '/api/examples'),
@@ -390,6 +401,8 @@ export class EventSocket {
       try {
         const data = JSON.parse(msg.data)
         if (data?.type === 'pong') this.awaitingPong = false
+        // The server can request a snapshot refresh without disconnecting a slow client.
+        if (data?.type === 'connection.resync') data.type = 'connection.restored'
         if (data && data.type && data.type !== 'pong') this.onEvent(data as RuoEvent)
       } catch {
         /* ignore malformed frame */

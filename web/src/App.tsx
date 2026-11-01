@@ -22,7 +22,7 @@ export type View =
   | { kind: 'home'; team?: TeamProfile }
   | { kind: 'projects' }
   | { kind: CapabilityKind; section?: CapabilitySection }
-  | { kind: 'project'; tab: Tab }
+  | { kind: 'project'; tab: Tab; runId?: string }
   | { kind: 'settings'; tab?: SettingsTab }
   | { kind: 'guide' }
   | { kind: 'community' }
@@ -190,11 +190,13 @@ export default function App() {
     localStorage.setItem(SIDEBAR_KEY, v ? '1' : '0')
   }
 
-  const openProject = (pid: string, tab?: Tab) => {
+  const openProject = (pid: string, tab?: Tab, runId?: string) => {
     setSelectedPid(pid)
     localStorage.setItem(LAST_PROJECT_KEY, pid)
-    setView((v) => ({ kind: 'project', tab: tab ?? (v.kind === 'project' ? v.tab : 'team') }))
+    setView((v) => ({ kind: 'project', tab: tab ?? (v.kind === 'project' ? v.tab : 'team'), runId }))
   }
+
+  const openTask = (pid: string, runId?: string) => openProject(pid, runId ? 'team' : 'context', runId)
 
   const updateProject = useCallback((p: Project) => {
     setProjects((ps) => ps.map((x) => (x.id === p.id ? p : x)))
@@ -344,7 +346,8 @@ export default function App() {
                 key={project.id}
                 project={project}
                 tab={view.tab}
-                onTab={(tab) => setView({ kind: 'project', tab })}
+                initialRunId={view.runId}
+                onTab={(tab) => setView({ kind: 'project', tab, runId: view.runId })}
                 onProjectUpdated={updateProject}
                 onError={setError}
                 onDeleted={async () => {
@@ -363,6 +366,7 @@ export default function App() {
                 loaded={loaded}
                 loadError={loadError}
                 onOpen={(pid) => openProject(pid, 'team')}
+                onOpenTask={openTask}
                 onNew={() => setShowNew('create')}
                 onImport={() => setShowNew('open')}
                 onCreate={() => setView({ kind: 'home' })}
@@ -375,6 +379,7 @@ export default function App() {
                 busy={creating || changingModel}
                 onStart={startCreation}
                 onOpenProject={(pid) => openProject(pid, 'team')}
+                onOpenTask={openTask}
                 onProjects={() => setView({ kind: 'projects' })}
                 onNewProject={() => setShowNew('create')}
                 onSettings={(tab) => setView({ kind: 'settings', tab })}

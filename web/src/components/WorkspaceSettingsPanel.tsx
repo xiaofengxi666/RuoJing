@@ -3,7 +3,7 @@ import { Clock3, FileText, FolderLock, Gauge, Plus, RefreshCw, Sparkles } from '
 import { api, errMsg } from '../api'
 import { formatCosts } from '../costs'
 import { useEvents, type Subscribe } from '../events'
-import type { Project, Skill, SkillFields, UsageBucket, WorkspaceContext, WorkspacePolicy, WorkspaceReport, WorkspaceSchedule, WorkspaceSkillFields, WorkspaceUsage } from '../types'
+import type { Project, Skill, SkillFields, UsageBucket, WorkspaceContext, WorkspacePolicy, WorkspaceSchedule, WorkspaceSkillFields, WorkspaceUsage } from '../types'
 import './workspace-settings.css'
 import SkillVersions from './SkillVersions'
 import SkillCandidates from './SkillCandidates'
@@ -38,7 +38,7 @@ export default function WorkspaceSettingsPanel({ project, subscribe, onHistory, 
 }) {
   const [workspace, setWorkspace] = useState<WorkspaceContext | null>(null)
   const [jobs, setJobs] = useState<WorkspaceSchedule[]>([])
-  const [reports, setReports] = useState<{ directory: string; items: WorkspaceReport[] }>({ directory: '', items: [] })
+  const [reports, setReports] = useState<Awaited<ReturnType<typeof api.workspaceReports>>>({ directory: '', items: [] })
   const [report, setReport] = useState<{ name: string; content: string } | null>(null)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
@@ -186,6 +186,7 @@ export default function WorkspaceSettingsPanel({ project, subscribe, onHistory, 
         </article>)}</div>
         <div className="workspace-reports" aria-label="成果汇报">
           <h4><FileText size={14}/> 成果汇报 · {reports.items.length}</h4>
+          {!!reports.pending?.length && <p role="status">{reports.pending.length} 份汇报尚未生成，结果已保存，后台会自动重试。</p>}
           <p className="muted">每次常驻运行结束或暂停时，整理结果、验收、工程改动与模型用量，保存为 Markdown 文件。{reports.directory && <><br/><small>保存位置：{reports.directory}</small></>}</p>
           {!reports.items.length && <p className="muted">暂无汇报。常驻任务执行后会在这里出现。</p>}
           <div className="workspace-items">{reports.items.slice(0, 10).map(item => <article key={item.name}>

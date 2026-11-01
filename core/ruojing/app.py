@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Literal
 from urllib.parse import unquote, urlsplit
 
-from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
@@ -32,6 +32,7 @@ from .workspace_api import router as workspace_router
 from .replay_api import router as replay_router
 from .task_changes_api import router as task_changes_router
 from .iteration_api import router as iteration_router
+from .runtime_api import router as runtime_router
 from .submissions import PlanDecisionIn, ResumeIn, Submission as RunIn
 from .always_on import AlwaysOn
 from .providers import image as image_providers
@@ -74,6 +75,7 @@ app = FastAPI(title="若境 Core", version=__version__, lifespan=lifespan)
 app.include_router(replay_router)
 app.include_router(task_changes_router)
 app.include_router(iteration_router)
+app.include_router(runtime_router)
 app.include_router(library_router)
 app.include_router(capability_router)
 app.include_router(model_router)
@@ -553,10 +555,12 @@ async def console(request: Request, pid: str, body: ConsoleIn):
 @app.post("/api/projects/{pid}/runs")
 async def start_run(request: Request, pid: str, body: RunIn):
     _project(request, pid)
-    if "expected_canvas_revision" in body.model_fields_set:
-        require_canvas_revision(request, pid, body.expected_canvas_revision)
+    def before_start():
+        if "expected_canvas_revision" in body.model_fields_set:
+            require_canvas_revision(request, pid, body.expected_canvas_revision)
     try:
-        return request.app.state.team.gateway.submit(pid, body, channel=body.channel, request_id=body.request_id)
+        return request.app.state.team.gateway.submit(pid, body, channel=body.channel,
+                                                    request_id=body.request_id, before_start=before_start)
     except LibraryConflict as error:
         raise HTTPException(409, str(error)) from None
     except ValueError as error:
@@ -569,6 +573,29 @@ async def list_runs(request: Request, pid: str):
     live = {rid: run for rid, run in request.app.state.team.runs.items() if run["project_id"] == pid}
     runs = [live.get(run["id"], run) for run in services(request).storage.list_runs(pid, include_events=False)]
     return [{k: v for k, v in run.items() if k not in {"events", "canvas_plan"}} for run in runs]
+
+
+@app.get("/api/projects/{pid}/runs/page")
+async def runs_page(request: Request, pid: str, limit: int = Query(30, ge=1, le=100), cursor: str | None = None):
+    from .run_index import summary
+    _project(request, pid)
+    try:
+        page = services(request).storage.runs_page(pid, limit=limit, cursor=cursor)
+    except ValueError as error:
+        raise HTTPException(400, str(error)) from None
+    live = request.app.state.team.runs
+    page["items"] = [summary(live[item["id"]]) if item["id"] in live else item for item in page["items"]]
+    return page
+
+
+@app.get("/api/projects/{pid}/runs/active")
+async def active_runs(request: Request, pid: str):
+    from .run_index import ACTIVE, summary
+    _project(request, pid)
+    records = {item["id"]: item for item in services(request).storage.active_runs(pid)}
+    records.update({rid: summary(run) for rid, run in request.app.state.team.runs.items() if run["project_id"] == pid})
+    return sorted((run for run in records.values() if run["status"] in ACTIVE),
+                  key=lambda run: (run["created_at"], run["id"]), reverse=True)
 
 
 @app.get("/api/runs/{rid}")

@@ -30,11 +30,22 @@ class EventBus:
                 try:
                     queue.put_nowait(event)
                 except asyncio.QueueFull:
-                    pass  # A stalled client drops events rather than blocking producers.
+                    # Replace the stale backlog with a transport-only refresh marker.
+                    # Repeated overflows replace the marker too, so a slow client always
+                    # learns it missed events once it starts consuming again.
+                    while not queue.empty():
+                        queue.get_nowait()
+                    queue.put_nowait(dict(seq=event["seq"], ts=event["ts"], project_id=project,
+                                          run_id=None, task_id=None, agent=None, type="connection.resync",
+                                          data={"reason": "subscriber_overflow"}))
         return event
 
     def history(self, run_id: str) -> list[dict]:
         return list(self._history.get(run_id, ()))
+
+    def advance(self, seq: int) -> None:
+        """Reserve persisted sequence IDs without loading finished runs into memory."""
+        self._seq = max(self._seq, seq)
 
     def restore(self, run_id: str, events: list[dict]) -> None:
         """Import saved history before publishing, so reconnecting clients see fresh sequence IDs."""

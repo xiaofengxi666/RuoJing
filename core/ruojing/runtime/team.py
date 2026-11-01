@@ -535,11 +535,11 @@ class Team:
             self.active.pop(rid, None)
 
     async def restore(self) -> None:
-        runs = [r for p in self.services.storage.list_projects() for r in self.services.storage.list_runs(p["id"])]
-        # Import every sequence first, before any resumed task can publish an event.
-        for run in runs:
-            self.services.bus.restore(run["id"], run.get("events", []))
-        for run in sorted(runs, key=lambda r: r["created_at"]):
+        store = self.services.storage
+        # Include finished runs' high water before any resumed task publishes.
+        self.services.bus.advance(store.run_index.high_water())
+        runs = store.active_runs()
+        for run in sorted(runs, key=lambda r: (r["created_at"], r["id"])):
             if run.get("runtime_version") is not None and run["status"] in {"queued", "planning", "running", "awaiting_approval", "interrupted"}:
                 try:
                     self.resume(run["id"])
@@ -551,7 +551,7 @@ class Team:
         stage_tokens = stage_tokens or {}
         if rid in self.active:
             raise RecoveryRequired("本次运行正在执行。")
-        initial = self.services.storage.find_run(rid)
+        initial = self.services.storage.find_run(rid, include_events=False)
         lease = RunLease(rollout_dir(self.services.storage, initial["project_id"], rid))
         try:
             run = self.services.storage.find_run(rid)

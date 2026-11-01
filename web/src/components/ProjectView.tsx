@@ -18,7 +18,7 @@ import {
 import { api, errMsg } from '../api'
 import { ResourceLink } from './Resource'
 import { useEvents, useProjectEvents } from '../events'
-import { byCreatedDesc, reduceRun } from '../feed'
+import { reduceRun } from '../feed'
 import { useMeta } from '../meta'
 import { projectStatus } from '../progress'
 import { ACTIVE_RUN_STATUSES, TERMINAL_RUN_STATUSES, type Project, type Run } from '../types'
@@ -47,13 +47,14 @@ const TABS: { id: Tab; label: string; icon: typeof Users }[] = [
 type Props = {
   project: Project
   tab: Tab
+  initialRunId?: string
   onTab: (tab: Tab) => void
   onProjectUpdated: (p: Project) => void
   onError: (message: string) => void
   onDeleted: () => void
 }
 
-export default function ProjectView({ project, tab, onTab, onProjectUpdated, onError, onDeleted }: Props) {
+export default function ProjectView({ project, tab, initialRunId, onTab, onProjectUpdated, onError, onDeleted }: Props) {
   const { engines } = useMeta()
   const notify = useToast()
   const { subscribe, connected } = useProjectEvents(project.id)
@@ -61,6 +62,7 @@ export default function ProjectView({ project, tab, onTab, onProjectUpdated, onE
   const [editing, setEditing] = useState(false)
   const [downloading, setDownloading] = useState(false)
   const latestRef = useRef<Run | null>(null)
+  const latestRequest = useRef(0)
   const tabsRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const keepVisible = () => {
@@ -96,9 +98,11 @@ export default function ProjectView({ project, tab, onTab, onProjectUpdated, onE
   }, [project.id, onProjectUpdated])
 
   const loadLatest = useCallback(async () => {
+    const ticket = ++latestRequest.current
     try {
-      const runs = await api.runs(project.id)
-      setLatest(runs.sort(byCreatedDesc)[0] ?? null)
+      const page = await api.runsPage(project.id, null, 1)
+      const run = page.items[0] ? await api.run(page.items[0].id) : null
+      if (ticket === latestRequest.current) setLatest(run)
     } catch {
       /* the team tab reports run errors */
     }
@@ -106,6 +110,7 @@ export default function ProjectView({ project, tab, onTab, onProjectUpdated, onE
 
   useEffect(() => {
     loadLatest()
+    return () => { latestRequest.current++ }
   }, [loadLatest])
 
   useEvents(subscribe, (ev) => {
@@ -262,7 +267,7 @@ export default function ProjectView({ project, tab, onTab, onProjectUpdated, onE
       </div>
 
       <div className="tab-body" id="project-view-panel" role="tabpanel" aria-labelledby={`project-tab-${tab}`}>
-        {tab === 'team' && <TeamPanel project={project} subscribe={subscribe} onOpenTab={onTab} draft={draft} iterationDraft={iterationDraft} onDraftConsumed={clearDraft} />}
+        {tab === 'team' && <TeamPanel project={project} subscribe={subscribe} initialRunId={initialRunId} onOpenTab={onTab} draft={draft} iterationDraft={iterationDraft} onDraftConsumed={clearDraft} />}
         {tab === 'assets' && <AssetsPanel project={project} subscribe={subscribe} />}
         {tab === 'workspace' && <WorkspacePanel project={project} subscribe={subscribe} onBuilt={refreshProject} />}
         {tab === 'play' && <PlayPanel project={project} onRefresh={refreshProject} onOpenTab={onTab} onAskFix={askFix} onIterationDraft={nextIteration} />}

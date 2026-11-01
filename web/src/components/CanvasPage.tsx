@@ -7,7 +7,7 @@ import {
 } from 'lucide-react'
 import { api, errMsg } from '../api'
 import {
-  BUTTON_STEP, NODE_SPECS, SIDE_DEFAULT, SIDE_WIDE, SNAP_PX, WHEEL_STEP, acknowledgeSync, alignRects, applyProposal, clampSide, connectionError, createNode,
+  BUTTON_STEP, NODE_SPECS, SIDE_DEFAULT, SIDE_WIDE, SNAP_PX, WHEEL_STEP, acknowledgeSync, alignRects, applyProposal, clampSide, connectionError, connectionNodeTypes, createNode,
   diffData, directChanges, edgePath, emptyDoc, estimateHeight, fitBounds, gridStep, hasItems, inputAnchor, insertOnEdge, intersects,
   newId, nodeSummary, normalizeRect, organize, outputAnchor, pendingChanges, pendingCount,
   rememberRemoved, screenToWorld, snapMove, starterGraph, syncPrompt, unionRects, zoomAt,
@@ -18,6 +18,8 @@ import { RUN_STATUS_LABEL } from '../feed'
 import { appendGraph, findCanvasNodes, mergeExtraction, viewportNodes, type CanvasFilter } from '../canvas-workbench'
 import CanvasInspector from './CanvasInspector'
 import CanvasLibrary from './CanvasLibrary'
+import CanvasDiagnostics from './CanvasDiagnostics'
+import { dependencyIsRunning } from '../canvas-diagnostics'
 import type {
   CanvasCompile, CanvasDoc, CanvasEdge, CanvasExtract, CanvasModelPolicy, CanvasNode, CanvasNodeData, CanvasNodeType, CanvasProposal, CanvasViewport,
   GameQuality, Project, Run, RunMode, Skill, TeamProfile, WorkflowMode,
@@ -34,6 +36,7 @@ import './canvas.css'
 const PROJECT_KEY = 'ruojing.canvasProject'
 const SIDE_KEY = 'ruojing.canvasSideWidth'
 const MINIMAP_KEY = 'ruojing.canvasMinimap'
+const COMPACT_KEY = 'ruojing.canvasCompact'
 const MIME = 'application/x-ruojing-node'
 
 type Props = {
@@ -152,11 +155,13 @@ function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps
   const [guides, setGuides] = useState<Guide[]>([])
   const [stageSize, setStageSize] = useState({ w: 0, h: 0 })
   const [pendingLink, setPendingLink] = useState<{ from: string; x: number; y: number } | null>(null)
+  const [linkTarget, setLinkTarget] = useState<string | null>(null)
+  const [compact, setCompact] = useState(() => localStorage.getItem(COMPACT_KEY) !== 'off')
   const [marquee, setMarquee] = useState<Rect | null>(null)
   const [sizes, setSizes] = useState<Record<string, number>>({})
   const [spaceDown, setSpaceDown] = useState(false)
   const [help, setHelp] = useState(false)
-  const [panel, setPanel] = useState<'ai' | 'sync' | 'preview' | 'inspect' | 'library'>('ai')
+  const [panel, setPanel] = useState<'ai' | 'sync' | 'preview' | 'inspect' | 'library'>('inspect')
   const [query, setQuery] = useState(''), [filter, setFilter] = useState<CanvasFilter>('all')
   const [edgeKind, setEdgeKind] = useState<'influence' | 'dependency'>('influence')
   const edgeKindRef = useRef(edgeKind); edgeKindRef.current = edgeKind
@@ -183,6 +188,7 @@ function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps
   const [aiFailures, setAiFailures] = useState<{ id: string; name: string; instruction: string; error: string }[]>([])
   const [notice, setNotice] = useState<{ text: string; run?: boolean; extract?: boolean; retry?: string[] } | null>(null)
   const [nodeRun, setNodeRun] = useState<Record<string, string>>({})
+  const [runSnapshots, setRunSnapshots] = useState<Record<string, Run>>({})
   const [executionRefresh, setExecutionRefresh] = useState({ version: 0, changedAt: 0 })
   const [, setTick] = useState(0)
   const stage = useRef<HTMLDivElement>(null)
@@ -311,11 +317,19 @@ function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps
   const updateNode = useCallback((id: string, patch: Partial<CanvasNodeData[CanvasNodeType]>, key?: string) =>
     mutate(d => ({ ...d, nodes: d.nodes.map(n => n.id === id ? { ...n, data: { ...n.data, ...patch } } as CanvasNode : n) }), key ? `${id}:${key}` : undefined), [])
   function editNode(id: string, fn: (node: CanvasNode) => CanvasNode) { mutate(d => ({ ...d, nodes: d.nodes.map(n => n.id === id ? fn(n) : n) }), `inspect:${id}`) }
-  function locateNode(id: string) {
+  function locateNode(id: string, field?: string, inspect = true) {
     const node = docRef.current.nodes.find(n => n.id === id)
     if (node?.layout_group && node.group_collapsed) mutate(d => ({ ...d, nodes: d.nodes.map(n => n.layout_group === node.layout_group ? { ...n, group_collapsed: false } : n) }))
     setQuery(''); setFilter('all'); setSelection(new Set([id])); setSelectedEdge(null)
-    requestAnimationFrame(() => fit(new Set([id])))
+    if (inspect) setPanel('inspect')
+    requestAnimationFrame(() => {
+      fit(new Set([id]))
+      if (field) {
+        const el = side.current?.querySelector<HTMLElement>(`[aria-label="${CSS.escape(field)}"]`)
+        el?.closest('details')?.setAttribute('open', '')
+        el?.focus(); el?.scrollIntoView({ block: 'nearest' })
+      }
+    })
   }
   function removeNodes(ids: Set<string>) {
     if (!ids.size) return
@@ -419,7 +433,7 @@ function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps
       const ok = from && !connectionError([...d.nodes, node], d.edges, from, node.id, edgeKindRef.current)
       return { ...d, nodes: [...d.nodes, node], edges: ok ? [...d.edges, { id: newId('e'), from: from!, to: node.id, kind: edgeKindRef.current }] : d.edges }
     })
-    setSelection(new Set([node.id])); setSelectedEdge(null); setMenu(null)
+    setSelection(new Set([node.id])); setSelectedEdge(null); setMenu(null); setPanel('inspect')
     return node
   }
   function addAtCenter(type: CanvasNodeType) {
@@ -468,6 +482,7 @@ function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps
       e.preventDefault()
       const p = local(e)
       setPendingLink({ from: portOut.dataset.portOut!, ...screenToWorld(viewRef.current, p.x, p.y) })
+      setLinkTarget(null)
       start({ kind: 'connect', from: portOut.dataset.portOut! })
       return
     }
@@ -484,6 +499,7 @@ function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps
         ids = group ? new Set(docRef.current.nodes.filter(n => n.layout_group === group).map(n => n.id)) : new Set([id])
       }
       setSelection(ids); setSelectedEdge(null)
+      if (ids.size === 1 && !e.shiftKey && !e.ctrlKey && !e.metaKey) setPanel(current => current === 'ai' || current === 'library' ? current : 'inspect')
       if (!head || !ids.has(id) || (target.closest('button, input'))) return
       e.preventDefault()
       const d = docRef.current
@@ -526,7 +542,10 @@ function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps
       }
       setDoc({ ...docRef.current, nodes: docRef.current.nodes.map(n => d.origin[n.id] ? { ...n, x: Math.round(d.origin[n.id].x + dx), y: Math.round(d.origin[n.id].y + dy) } : n) }, false)
       if (Date.now() - dragDraftAt.current >= 250) { dragDraftAt.current = Date.now(); saver.update(fullDoc()) }
-    } else if (d.kind === 'connect') setPendingLink(old => old && { ...old, ...screenToWorld(viewRef.current, p.x, p.y) })
+    } else if (d.kind === 'connect') {
+      setPendingLink(old => old && { ...old, ...screenToWorld(viewRef.current, p.x, p.y) })
+      setLinkTarget(connectionTarget(e)?.id ?? null)
+    }
     else if (d.kind === 'marquee') {
       const rect = normalizeRect(d.x, d.y, p.x, p.y)
       setMarquee(rect)
@@ -534,6 +553,12 @@ function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps
       const world = { x: (rect.x - v.x) / v.zoom, y: (rect.y - v.y) / v.zoom, w: rect.w / v.zoom, h: rect.h / v.zoom }
       setSelection(new Set([...d.additive, ...docRef.current.nodes.filter(n => intersects(rectOf(n), world)).map(n => n.id)]))
     }
+  }
+  function connectionTarget(e: PointerEvent) {
+    const p = local(e), world = screenToWorld(viewRef.current, p.x, p.y)
+    const hit = (document.elementFromPoint(e.clientX, e.clientY) as HTMLElement | null)?.closest<HTMLElement>('[data-node]')
+    return hit ? docRef.current.nodes.find(n => n.id === hit.dataset.node)
+      : [...docRef.current.nodes].reverse().find(n => intersects({ x: world.x - 16, y: world.y - 16, w: 32, h: 32 }, rectOf(n)))
   }
   function onPointerUp(e: PointerEvent) {
     if (moveFrame.current !== undefined) cancelAnimationFrame(moveFrame.current)
@@ -549,14 +574,12 @@ function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps
     if (d.kind === 'nodes') { setGuides([]); if (d.moved) { remember(d.before); saver.update(fullDoc()) } }
     if (d.kind === 'marquee') setMarquee(null)
     if (d.kind !== 'connect') return
-    setPendingLink(null)
+    setPendingLink(null); setLinkTarget(null)
     if (e.type === 'pointercancel') return
     const p = local(e)
     const world = screenToWorld(viewRef.current, p.x, p.y)
-    const hit = (document.elementFromPoint(e.clientX, e.clientY) as HTMLElement | null)?.closest<HTMLElement>('[data-node]')
     // 松开在卡片上（或附近）即连到该节点；松开在空白处弹出可接收的节点类型。
-    const target = hit ? docRef.current.nodes.find(n => n.id === hit.dataset.node)
-      : [...docRef.current.nodes].reverse().find(n => intersects({ x: world.x - 16, y: world.y - 16, w: 32, h: 32 }, rectOf(n)))
+    const target = connectionTarget(e)
     if (target) { if (target.id !== d.from) link(d.from, target.id); return }
     setMenu({ sx: p.x, sy: p.y, wx: world.x, wy: world.y, from: d.from })
   }
@@ -613,11 +636,23 @@ function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps
   // 画布尺寸：菜单收边与小地图的视野框都要用。
   useEffect(() => {
     const el = stage.current!
-    const observer = new ResizeObserver(() => setStageSize({ w: el.clientWidth, h: el.clientHeight }))
+    let previous = { w: el.clientWidth, h: el.clientHeight }
+    setStageSize(previous)
+    const observer = new ResizeObserver(() => {
+      const next = { w: el.clientWidth, h: el.clientHeight }
+      // Keep the same world point in the centre when a dock opens or the window narrows.
+      if (previous.w && previous.h && next.w && next.h && (next.w !== previous.w || next.h !== previous.h)) {
+        const dx = (next.w - previous.w) / 2, dy = (next.h - previous.h) / 2
+        setViewport(v => ({ ...v, x: v.x + dx, y: v.y + dy }))
+      }
+      previous = next
+      setStageSize(next)
+    })
     observer.observe(el)
     return () => observer.disconnect()
   }, [])
   useEffect(() => { localStorage.setItem(MINIMAP_KEY, minimap ? 'on' : 'off') }, [minimap])
+  useEffect(() => { localStorage.setItem(COMPACT_KEY, compact ? 'on' : 'off') }, [compact])
 
   // --- 键盘 ---------------------------------------------------------------------------------------
   useEffect(() => {
@@ -730,6 +765,7 @@ function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps
     const { states, settled, suspended, done, acknowledgeAll } = canvasRunProgress(run, record.ids, record.all)
     const tasks = run.tasks ?? []
     setNodeRun(current => ({ ...current, ...states }))
+    setRunSnapshots(current => ({ ...current, [run.id]: run }))
     if (suspended) {
       setNotice({ text: '执行待恢复，修改仍待同步。请在制作记录中处理中断并继续，恢复记录已保留。', run: true })
       return
@@ -1051,10 +1087,12 @@ function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps
 
   // --- 视图 -----------------------------------------------------------------------------------------
   const byId = useMemo(() => new Map(doc.nodes.map(n => [n.id, n])), [doc.nodes])
-  const targets = useMemo(() => new Set(doc.edges.map(e => e.to)), [doc.edges])
-  const sources = useMemo(() => new Set(doc.edges.map(e => e.from)), [doc.edges])
+  const targets = useMemo(() => new Set(doc.edges.filter(e => (e.kind ?? 'influence') === edgeKind).map(e => e.to)), [doc.edges, edgeKind])
+  const sources = useMemo(() => new Set(doc.edges.filter(e => (e.kind ?? 'influence') === edgeKind).map(e => e.from)), [doc.edges, edgeKind])
   const minor = gridStep(24, viewport.zoom, 16), major = gridStep(120, viewport.zoom, 80)
-  const menuTypes = menu?.from ? (Object.keys(NODE_SPECS) as CanvasNodeType[]).filter(t => NODE_SPECS[t].input) : null
+  const menuTypes = menu?.from ? connectionNodeTypes(doc.nodes, doc.edges, menu.from, edgeKind) : null
+  const connectionErrors = useMemo(() => new Map(pendingLink ? doc.nodes.map(n => [n.id, connectionError(doc.nodes, doc.edges, pendingLink.from, n.id, edgeKind)]) : []), [pendingLink?.from, doc.nodes, doc.edges, edgeKind])
+  const currentRuns = Object.values(runSnapshots).filter(run => tracked.has(run.id) || doc.nodes.some(n => n.evidence?.run_id === run.id))
   const canUndo = history.current.past.length > 0, canRedo = history.current.future.length > 0
   const proposed = new Set(proposal?.changes.map(c => c.id) ?? [])
   const selectedProposal = proposal ? { ...proposal, changes: proposal.changes.filter(c => proposalSelection.has(c.id)), new_nodes: proposal.new_nodes.filter((_,i) => proposalSelection.has(`new:${i}`)) } : null
@@ -1173,14 +1211,18 @@ function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps
         </div>
       </aside>
 
+      <div className="cv-center">
       <div ref={stage} className={`cv-stage tool-${spaceDown ? 'pan' : tool}`} onPointerDown={onPointerDown} onDoubleClick={onDoubleClick}
         onDragOver={e => { if (e.dataTransfer.types.includes(MIME)) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy' } }} onDrop={onDrop}
         onContextMenu={onContextMenu}>
         <div className="cv-grid" style={{ backgroundSize: `${minor}px ${minor}px, ${major}px ${major}px`, backgroundPosition: `${viewport.x}px ${viewport.y}px, ${viewport.x}px ${viewport.y}px` }} />
         <div className="cv-edge-mode cv-ui"><label>新连线 <select aria-label="新连线类型" value={edgeKind} onChange={e => setEdgeKind(e.target.value as typeof edgeKind)}><option value="influence">玩法影响</option><option value="dependency">任务依赖</option></select></label>
+          <button aria-label="紧凑节点" aria-pressed={compact} onClick={() => setCompact(v => !v)}>{compact ? '紧凑节点' : '展开编辑'}</button>
+          <span className="cv-edge-legend"><i />玩法影响 <i className="dependency" />任务依赖</span>
           {(query || filter !== 'all') && <button onClick={() => { setQuery(''); setFilter('all') }}>清除筛选 · {matchingNodes.length} 个节点</button>}</div>
         <div className="cv-world" style={{ transform: `translate(${viewport.x}px, ${viewport.y}px) scale(${viewport.zoom})` }}>
           <svg className="cv-edges" width="1" height="1">
+            <defs><marker id={`cv-arrow-${writer}`} viewBox="0 0 10 10" refX="10" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" className="cv-edge-arrow" /></marker></defs>
             {doc.edges.map((edge: CanvasEdge) => {
               const a = representatives.get(edge.from), b = representatives.get(edge.to)
               if (!a || !b || a.id === b.id) return null
@@ -1191,9 +1233,9 @@ function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps
               }
               const s = outputAnchor(a), t = inputAnchor(b)
               const path = edgePath(s.x, s.y, t.x, t.y)
-              return <g key={edge.id} className={`cv-edge cv-edge-${edge.kind ?? 'legacy'} ${selectedEdge === edge.id ? 'selected' : ''} ${selection.has(a.id) || selection.has(b.id) ? 'active' : ''}`} data-edge={edge.id}>
+              return <g key={edge.id} className={`cv-edge cv-edge-${edge.kind ?? 'legacy'} ${selectedEdge === edge.id ? 'selected' : ''} ${selection.has(a.id) || selection.has(b.id) ? 'active' : ''} ${dependencyIsRunning(edge, currentRuns) ? 'executing' : ''}`} data-edge={edge.id}>
                 <title>{edge.kind === 'influence' ? '玩法影响：不控制任务顺序' : edge.kind === 'dependency' ? '任务依赖：前项完成后执行' : '旧版：分组与任务依赖'}</title>
-                <path className="cv-edge-hit" d={path} /><path className="cv-edge-line" d={path} /><path className="cv-edge-flow" d={path} />
+                <path className="cv-edge-hit" d={path} /><path className="cv-edge-line" d={path} markerEnd={`url(#cv-arrow-${writer})`} /><path className="cv-edge-flow" d={path} />
               </g>
             })}
             {pendingLink && (() => { const a = byId.get(pendingLink.from); if (!a) return null; const s = outputAnchor(a); return <path className="cv-edge-pending" d={edgePath(s.x, s.y, pendingLink.x, pendingLink.y)} /> })()}
@@ -1204,11 +1246,11 @@ function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps
           </div> : (
             <NodeCard key={node.id} node={node} selected={selection.has(node.id)} dirty={dirtyOf[node.id] ?? 0} proposed={proposed.has(node.id)}
               runState={nodeRun[node.id]} retry={() => void retryNodes([node.id])}
-              inputLinked={targets.has(node.id)} outputLinked={sources.has(node.id)} connecting={!!pendingLink && pendingLink.from !== node.id}
+              inputLinked={targets.has(node.id)} outputLinked={sources.has(node.id)} edgeKind={edgeKind}
+              connection={!pendingLink || pendingLink.from === node.id ? 'idle' : connectionErrors.get(node.id) ? 'invalid' : 'valid'}
+              connectionReason={connectionErrors.get(node.id) ?? undefined} detail={viewport.zoom < 0.55 ? 'overview' : compact ? 'summary' : 'full'}
               set={(patch, key) => updateNode(node.id, patch, key)}
-              setApproval={approval => mutate(d => ({ ...d, nodes: d.nodes.map(n => n.id === node.id ? { ...n, exec: { ...n.exec, approval } } : n) }))}
-              setReview={review_after => mutate(d => ({ ...d, nodes: d.nodes.map(n => n.id === node.id ? { ...n, exec: { ...n.exec, review_after } } : n) }))}
-              setBudget={max_stage_tokens => mutate(d => ({ ...d, nodes: d.nodes.map(n => n.id === node.id ? { ...n, exec: { ...n.exec, max_stage_tokens } } : n) }))}
+              inspect={() => { setSelection(new Set([node.id])); setSelectedEdge(null); setPanel('inspect') }}
               rename={name => mutate(d => ({ ...d, nodes: d.nodes.map(n => n.id === node.id ? { ...n, name } : n) }))}
               remove={() => removeNodes(new Set([node.id]))}
               toggle={() => mutate(d => ({ ...d, nodes: d.nodes.map(n => n.id === node.id ? { ...n, collapsed: !n.collapsed } : n) }))}
@@ -1229,6 +1271,10 @@ function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps
             </svg>
           )}
         </div>
+        {pendingLink && <div className={'cv-link-feedback' + (linkTarget && connectionErrors.get(linkTarget) ? ' invalid' : '')}
+          role="status" style={{ left: Math.max(8, Math.min(stageSize.w - 260, pendingLink.x * viewport.zoom + viewport.x + 16)), top: Math.max(60, Math.min(stageSize.h - 75, pendingLink.y * viewport.zoom + viewport.y + 16)) }}>
+          {linkTarget ? connectionErrors.get(linkTarget) || `连接到「${byId.get(linkTarget)?.name}」` : '松开以创建可连接的节点'}
+        </div>}
         {marquee && <div className="cv-marquee" style={{ left: marquee.x, top: marquee.y, width: marquee.w, height: marquee.h }} />}
         {ctx && (
           <FloatingMenu x={ctx.sx} y={ctx.sy} bounds={stageSize} onClose={closeCtx}
@@ -1305,6 +1351,10 @@ function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps
             <button onClick={exportDraft}>导出草稿</button></div>
         )}
       </div>
+      <CanvasDiagnostics pid={project.id} doc={fullDoc()} sourceState={`${watch.version}:${watch.pending}:${watch.running}`} runs={currentRuns} running={!!busy || tracked.size > 0}
+        flush={flushSave} locate={locateNode} retry={ids => void retryNodes(ids)} openRun={() => onOpenProject(project.id, 'team')}
+        locateEdge={id => { const edge = docRef.current.edges.find(e => e.id === id); if (!edge) return; setQuery(''); setFilter('all'); setSelectedEdge(id); setSelection(new Set()); setPanel('inspect'); fit(new Set([edge.from, edge.to])) }} />
+      </div>
 
       <aside ref={side} className="cv-side cv-ui" aria-label="AI、同步与预览">
         <div className="cv-side-resize" role="separator" aria-orientation="vertical" aria-label="调整侧栏宽度" aria-valuenow={sideW}
@@ -1326,12 +1376,12 @@ function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps
             <button aria-label="关闭提示" onClick={() => setNotice(null)}><X size={13} /></button>
           </div>
         )}
-        {panel === 'inspect' ? <CanvasInspector project={project} doc={fullDoc()} sourceState={`${watch.version}:${watch.pending}:${watch.running}`} sourcePending={watch.pending || !!watch.running} node={selection.size === 1 ? byId.get([...selection][0]) : undefined}
+        {panel === 'inspect' ? <CanvasInspector project={project} doc={fullDoc()} edit={updateNode} sourceState={`${watch.version}:${watch.pending}:${watch.running}`} sourcePending={watch.pending || !!watch.running} node={selection.size === 1 ? byId.get([...selection][0]) : undefined}
           edge={doc.edges.find(e => e.id === selectedEdge)} update={editNode} updateEdge={changeEdge} locate={locateNode}
           dependency={(from,to) => { const error = connectionError(docRef.current.nodes,docRef.current.edges,from,to,'dependency'); if (error) { toast(error); return } mutate(d => ({ ...d,edges:[...d.edges,{id:newId('e'),from,to,kind:'dependency'}] })) }}
           compile={() => compileSaved(docRef.current.nodes.filter(n => n.type !== 'note').map(n => n.id))} flush={flushSave} restore={restoreCanvasVersion} />
           : panel === 'library' ? <CanvasLibrary pid={project.id} doc={fullDoc()} selection={selection} query={query} filter={filter} matches={matchingNodes} runs={nodeRun}
-            setQuery={setQuery} setFilter={setFilter} locate={locateNode}
+            setQuery={setQuery} setFilter={setFilter} locate={id => locateNode(id, undefined, false)}
             group={name => mutate(d => ({ ...d,nodes:d.nodes.map(n => selection.has(n.id) ? { ...n,layout_group:name || null,group_collapsed:false } : n) }))}
             collapse={(name,collapsed) => mutate(d => ({ ...d,nodes:d.nodes.map(n => n.layout_group === name ? { ...n,group_collapsed:collapsed } : n) }))}
             insert={source => { const before = new Set(docRef.current.nodes.map(n => n.id)); const r = stageRect(); const at = screenToWorld(viewRef.current, r.width/2, r.height/2); const next = appendGraph(fullDoc(),source,at); mutate(() => next); setSelection(new Set(next.nodes.filter(n => !before.has(n.id)).map(n => n.id))); requestAnimationFrame(() => fit()) }} />

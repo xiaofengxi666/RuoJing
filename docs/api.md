@@ -18,6 +18,8 @@ Core 是一个本地 FastAPI 服务（默认 `http://127.0.0.1:8765`），前端
 | 方法 | 路径 | 说明 |
 |---|---|---|
 | GET | `/api/health` | `{ok: true, version}` |
+| GET | `/api/runtime/overview` | 需创作凭据；跨项目待处理运行、制作/排队数量、汇报待办与调度状态 |
+| POST | `/api/runtime/run-index/rebuild` | 需创作凭据；从原始运行 JSON/JSONL 重建缓存 → `{indexed_runs}`，不执行运行、不修改回放 |
 | GET | `/api/settings` | 当前设置；密钥字段返回 `"***"`（未设置为 `""`） |
 | PUT | `/api/settings` | 局部更新设置（深合并）；服务地址未变时，密钥字段传 `"***"` 表示保持不变 |
 | GET | `/api/settings/defaults` | 默认设置副本，API Key 为空，不修改当前配置 |
@@ -250,6 +252,8 @@ type BuildResult = { ok: boolean; action: string; log: string; artifacts: string
 |---|---|---|
 | POST | `/api/projects/{pid}/runs` | 接受 `prompt`、`mode`（auto/team/expert）、`role`、`team_id`、`skill_ids`、`quality`、`review_plan`、`goal_mode`、`knowledge_enabled`、`attachments`，及可选的 `request_id`、`channel` → `Run`。团队/自动模式开启计划确认且未开启目标模式时进入 `awaiting_approval`；附件最多 10 个，`asset` 引用资产 id、`file` 引用工程内相对路径，不存在或越界返回 400；保存版本快照并注入专家上下文 |
 | GET | `/api/projects/{pid}/runs` | `Run[]`（不含 events，也不读取各运行的事件日志） |
+| GET | `/api/projects/{pid}/runs/page?limit=30&cursor=...` | `{items: RunSummary[], next_cursor: string\|null}`；limit 1–100，按 `(created_at,id)` 倒序；摘要省略上下文、任务结果及事件，文本最多 1000 字符；无效/跨项目游标返回 400，limit 越界返回 422 |
+| GET | `/api/projects/{pid}/runs/active` | 全部 queued/planning/running/awaiting_approval/interrupted 的 `RunSummary[]`，不受历史分页限制 |
 | GET | `/api/runs/{rid}` | `Run`，含最近 500 条 `events`；等待确认时 `plan_proposal` 为 `{round, max_rounds, summary, tasks, acceptance, questions, history}`，否则为 null |
 | POST | `/api/runs/{rid}/cancel` | 取消 |
 | POST | `/api/runs/{rid}/steering` | `{text, request_id}` → `SteeringInput`；向当前运行补充要求（等待确认计划时返回 409） |
@@ -394,7 +398,7 @@ type RunReplaySource = {
 
 新运行保存版本化 JSONL 会话日志。服务关闭时进入 `interrupted`，`finished_at=null`；启动后自动恢复未因预算暂停且没有未确认副作用的新格式运行。已完成任务及已确认结果的工具不重放。工具结果未知、等待调用授权或提问时保留 `pending_calls`，`reason` 分别为 `uncertain`、`approval`、`question`，参数完整展示以供核对。`resume` 在非预算暂停时可先传 `{}` 获取待核对状态，也可以提交其中一部分或全部决策：结果未知时 `retry` 表示确认未执行、允许重试，`skip` 表示不重放并向模型报告结果未确认；等待授权时 `retry` 只允许这一次操作，`skip` 表示拒绝，该调用不会执行。单次许可绑定当前工具、参数和连接配置，连接变化后须重新确认。对 `ask_user` 使用 `answer` 并带 `value`，答案会作为工具结果返回，`skip` 则让专家基于现有信息继续。仍有待核对项时返回 interrupted，不启动任务。超时仍记录 `tool.completed`；其中 `uncertain=true` 的调用不会被视为已确认成功。记录损坏/版本不兼容返回 interrupted 和 `recovery_error`，不能从头重放。未知运行返回 404，已在运行、终态或决策过期返回 409，参数无效返回 422。`cancel` 可终止 interrupted 运行；用户取消后不能恢复。运行锁冲突返回 409，不改写另一核心的快照。
 
-客户端 WebSocket 心跳无回应时会重建连接，连接建立后重新读取项目、运行、文件树与资产快照，补齐断线期间的变化。服务端 WebSocket 本身不重放历史帧，任务详情的持久化事件用于恢复动态面板。
+客户端 WebSocket 心跳无回应时会重建连接，连接建立后重新读取项目、运行、文件树与资产快照，补齐断线期间的变化。订阅队列溢出时，服务端用 `connection.resync` 替换积压帧，`data.reason` 为 `subscriber_overflow`；该控制帧不写入运行历史，前端复用 `connection.restored` 的快照刷新逻辑。服务端 WebSocket 本身不重放历史帧，任务详情的持久化事件用于恢复动态面板。
 详见 [专家团执行与验收](expert-runtime.md)。
 
 `GET /api/ws?project={pid}`（省略 project 则接收全部）。服务器推送 JSON：

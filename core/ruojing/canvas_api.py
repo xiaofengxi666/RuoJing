@@ -17,7 +17,7 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from .capabilities import engineer_for
-from .library import context_prompt
+from .library import LibraryConflict, context_prompt
 from .llm import LLMError, cache_creation_tokens, cached_tokens, parse_json
 from .runtime.scheduler import PlanError, check_graph
 from .storage import FileConflictError, PathError, _write_json, content_revision
@@ -524,6 +524,7 @@ def compile_canvas(request: Request, pid: str, body: CompileIn | None = None):
 
 
 class CanvasRunIn(Strict):
+    request_id: str | None = Field(None, min_length=1, max_length=120, pattern=r"^[A-Za-z0-9_.:-]+$")
     node_ids: list[str] = Field(default_factory=list, max_length=400)
     expected_revision: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
     prompt: str = Field(default="", max_length=8000)
@@ -541,28 +542,34 @@ async def run_canvas(request: Request, pid: str, body: CanvasRunIn | None = None
     storage = _storage(request, pid)
     project = storage.get_project(pid)
     body = body or CanvasRunIn()
-    compiled = _compile_canvas(svc, storage, project, body.node_ids, guard=body)
-    tasks = compiled["tasks"]
-    if not tasks:
-        raise HTTPException(400, "画布中没有可执行节点，请先添加规则、数值或角色节点")
-    skill_ids = list(dict.fromkeys([
-        *(body.skill_ids or []),
-        *(skill for task in tasks for skill in task.get("skill_ids", [])),
-    ])) or None
-    prompt = body.prompt.strip() or ("按规则画布同步：" + "、".join(
-        task["title"].removeprefix("画布：") for task in tasks[:8]))
-    plan = {"summary": "按规则画布执行：" + "；".join(task["title"] for task in tasks[:6]), "tasks": tasks}
-    meta = dict(doc_revision=compiled["doc_revision"], node_ids=compiled["node_ids"],
-                game_node_id=compiled["game_node_id"], groups=compiled["groups"], warnings=compiled["warnings"],
-                tasks=[{"id": task["id"], "node_ids": task["canvas_node_ids"]} for task in tasks])
-    try:
-        run = request.app.state.team.start(
+    def start(submission, identity):
+        compiled = _compile_canvas(svc, storage, project, body.node_ids, guard=body)
+        tasks = compiled["tasks"]
+        if not tasks:
+            raise HTTPException(400, "画布中没有可执行节点，请先添加规则、数值或角色节点")
+        skill_ids = list(dict.fromkeys([
+            *(body.skill_ids or []),
+            *(skill for task in tasks for skill in task.get("skill_ids", [])),
+        ])) or None
+        prompt = body.prompt.strip() or ("按规则画布同步：" + "、".join(
+            task["title"].removeprefix("画布：") for task in tasks[:8]))
+        plan = {"summary": "按规则画布执行：" + "；".join(task["title"] for task in tasks[:6]), "tasks": tasks}
+        meta = dict(doc_revision=compiled["doc_revision"], node_ids=compiled["node_ids"],
+                    game_node_id=compiled["game_node_id"], groups=compiled["groups"], warnings=compiled["warnings"],
+                    tasks=[{"id": task["id"], "node_ids": task["canvas_node_ids"]} for task in tasks])
+        return request.app.state.team.start(
             pid, prompt, mode="team", skill_ids=skill_ids, team_id=body.team_id, quality=body.quality,
             review_plan=body.review_plan, knowledge_enabled=body.knowledge_enabled, workflow="default",
-            canvas_plan=plan, canvas=meta)
+            canvas_plan=plan, canvas=meta, submission=submission, identity=identity)
+
+    try:
+        run = request.app.state.team.gateway.start_once(
+            pid, body.model_dump(exclude={"request_id"}), channel="canvas", request_id=body.request_id, start=start)
+    except LibraryConflict as error:
+        raise HTTPException(409, str(error)) from None
     except ValueError as error:
         raise HTTPException(400, str(error)) from None
-    return {"run_id": run["id"], "canvas": meta, "warnings": compiled["warnings"]}
+    return {"run_id": run["id"], "canvas": run["canvas"], "warnings": run["canvas"]["warnings"]}
 
 
 # ---- 源码锚点 -------------------------------------------------------------------------------------

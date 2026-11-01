@@ -1,11 +1,11 @@
-import type { Project, Run } from './types.ts'
+import type { Project, RunSummary } from './types.ts'
 
 export const STEPS = ['描述需求', '制作人规划', '专家制作', 'QA 验收', '试玩发布']
 
 export type Progress = { title: string; desc: string; tone: 'idle' | 'busy' | 'done' | 'warn' | 'bad'; done: number; current: number }
 
 /** 把一次运行映射到五步制作流程（专家团页右侧制作面板）。 */
-export function progressOf(run: Run | null, project: Project): Progress {
+export function progressOf(run: RunSummary | null, project: Project): Progress {
   if (!run) {
     return { title: '等待你的游戏创意', desc: '在输入框描述玩法与风格', tone: 'idle', done: 0, current: 0 }
   }
@@ -15,6 +15,7 @@ export function progressOf(run: Run | null, project: Project): Progress {
   const qaBusy = running.some((t) => t.role === 'qa')
   switch (run.status) {
     case 'queued':
+      return { title: '任务已排队，等待开始', desc: '同一项目按顺序制作，开始后会自动更新进度。', tone: 'busy', done: 1, current: 1 }
     case 'planning':
       return { title: '制作人正在拆解需求、规划任务', desc: run.prompt, tone: 'busy', done: 1, current: 1 }
     case 'awaiting_approval':
@@ -54,9 +55,10 @@ export function progressOf(run: Run | null, project: Project): Progress {
 }
 
 /** 项目标题旁的状态：以最近一次运行为准，没有进行中的运行时看是否已有试玩页。 */
-export function projectStatus(latest: Run | null, project: Project): { label: string; tone: '' | 'good' | 'busy' | 'warn' } {
+export function projectStatus(latest: RunSummary | null, project: Project): { label: string; tone: '' | 'good' | 'busy' | 'warn' } {
   switch (latest?.status) {
     case 'queued':
+      return { label: '排队中', tone: 'busy' }
     case 'planning':
       return { label: '规划中', tone: 'busy' }
     case 'awaiting_approval':

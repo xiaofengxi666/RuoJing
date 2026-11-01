@@ -1,0 +1,14 @@
+.task-inbox { width: 100%; box-sizing: border-box; margin: 0 0 22px; padding: 16px 18px; border: 1px solid var(--border); border-radius: 14px; background: var(--bg-panel); text-align: left; }
+.task-inbox-heading { display: flex; align-items: center; flex-wrap: wrap; gap: 9px; }
+.task-inbox-heading h2 { font-size: 14px; margin: 0; }
+.task-inbox-heading > span { color: var(--text-dim); font-size: 12px; }
+.task-inbox-heading > button { margin-left: auto; }
+.task-inbox-item { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 0; border: 0; border-top: 1px solid var(--border); border-radius: 0; background: transparent; text-align: left; margin-top: 8px; }
+.task-inbox-item-text { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.task-inbox-item-text strong { font-size: 13px; }
+.task-inbox-item-text > span, .task-inbox-item-text small { overflow-wrap: anywhere; font-size: 12px; color: var(--text-dim); }
+.task-inbox-open, .task-inbox-problem > button { display: inline-flex; align-items: center; gap: 5px; flex-shrink: 0; font-size: 12px; }
+.task-inbox-problem { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; font-size: 12px; margin-top: 10px; }
+.task-inbox-problem p { flex: 1; margin: 0; overflow-wrap: anywhere; }
+.task-inbox-error { font-size: 12px; color: var(--danger); overflow-wrap: anywhere; }
+@media (max-width: 600px) { .task-inbox { padding: 14px; } .task-inbox-item { align-items: flex-start; flex-direction: column; gap: 8px; } }

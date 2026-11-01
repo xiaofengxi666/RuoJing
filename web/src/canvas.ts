@@ -28,6 +28,21 @@ export const PORT_ROW = 26
 export const inputAnchor = (node: CanvasNode) => ({ x: node.x, y: node.y + HEADER_H + PORT_ROW / 2 })
 export const outputAnchor = (node: CanvasNode) => ({ x: node.x + NODE_SPECS[node.type].width, y: node.y + HEADER_H + PORT_ROW / 2 })
 export const hasPorts = (type: CanvasNodeType) => NODE_SPECS[type].input || NODE_SPECS[type].output
+/** The dependency graph has ports on every executable node, including parameter tables. */
+export function nodePorts(type: CanvasNodeType, kind: CanvasEdge['kind'] = 'influence') {
+  if (kind === 'dependency') {
+    const executable = type !== 'note' && type !== 'game'
+    return { input: executable, output: executable }
+  }
+  return { input: NODE_SPECS[type].input, output: NODE_SPECS[type].output }
+}
+
+export function connectionNodeTypes(nodes: CanvasNode[], edges: CanvasEdge[], from: string, kind: CanvasEdge['kind']) {
+  return NODE_TYPES.filter(type => {
+    const candidate = createNode(type, 0, 0)
+    return !connectionError([...nodes, candidate], edges, from, candidate.id, kind)
+  })
+}
 export function estimateHeight(node: CanvasNode) {
   const ports = hasPorts(node.type) ? PORT_ROW : 0
   if (node.collapsed) return HEADER_H + ports + 34

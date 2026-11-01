@@ -77,7 +77,7 @@ class UsageLedger:
 
     def summary(self, pid, *, limit=50):
         runs, totals, models = [], bucket(), {}
-        for run in sorted(self.storage.list_runs(pid), key=lambda r: r.get("created_at", ""), reverse=True):
+        for run in self.storage.list_runs(pid, include_events=False):
             titles = {t["id"]: t.get("title") or t["id"] for t in run.get("tasks", [])}
             sessions = run.get("session_model_calls") or {}
             row = dict(run_id=run["id"], prompt=run["prompt"][:120], status=run["status"],

@@ -8,9 +8,11 @@
 """
 import hashlib
 import json
+import logging
 import os
 import re
 import shutil
+import sqlite3
 import tempfile
 import threading
 import uuid
@@ -126,6 +128,8 @@ class Storage:
         self._lock = threading.RLock()
         self._event_cursors: dict[str, int] = {}
         self._stat_hash_cache: dict[str, tuple[int, int, str]] = {}
+        from .run_index import RunIndex
+        self.run_index = RunIndex(self)
         from .history import ProjectHistory
         self.history = ProjectHistory(self)
         from .project_memory import ProjectMemory
@@ -248,6 +252,7 @@ class Storage:
             raise PathError("项目数据目录无效，已停止删除")
         # External source is never underneath this metadata directory and is retained.
         shutil.rmtree(directory)
+        self.run_index.ready = False
 
     # ---- assets ---------------------------------------------------------------------------------
     def url(self, pid: str, path: Path | None) -> str | None:
@@ -500,14 +505,28 @@ class Storage:
     def _events_log_path(self, pid: str, rid: str) -> Path:
         return filesystem_path(self.project_dir(pid) / "runs" / f"{rid}.events.jsonl")
 
-    def _read_events_log(self, pid: str, rid: str) -> list[dict]:
+    @staticmethod
+    def _reverse_lines(stream):
+        remaining = stream.seek(0, os.SEEK_END)
+        pending = b""
+        while remaining:
+            size = min(65536, remaining)
+            remaining -= size
+            stream.seek(remaining)
+            lines = (stream.read(size) + pending).split(b"\n")
+            pending = lines[0]
+            yield from reversed(lines[1:])
+        if pending:
+            yield pending
+
+    def _read_events_log(self, pid: str, rid: str, *, limit: int | None = None) -> list[dict]:
         log_path = self._events_log_path(pid, rid)
         if not log_path.is_file():
             return []
         events = []
         try:
             with log_path.open("rb") as stream:
-                for raw in stream:
+                for raw in self._reverse_lines(stream) if limit is not None else stream:
                     # 逐行容错：崩溃时写了一半的行只丢弃这一行，不影响之后追加的事件。
                     try:
                         event = json.loads(raw.decode("utf-8"))
@@ -515,9 +534,11 @@ class Storage:
                         continue
                     if isinstance(event, dict):
                         events.append(event)
+                        if limit is not None and len(events) >= limit:
+                            break
         except OSError:
             pass
-        return events
+        return list(reversed(events)) if limit is not None else events
 
     @staticmethod
     def _ends_with_newline(path: Path) -> bool:
@@ -533,13 +554,17 @@ class Storage:
         events = run.get("events")
         body = {k: v for k, v in run.items() if k != "events"}
         with self._lock:
+            from .run_index import event_seq, log_high_water
+            last_seq = self._event_cursors.get(rid)
+            if last_seq is None:
+                try:
+                    last_seq = self.run_index.sequence(pid, rid)
+                except (OSError, sqlite3.Error, ValueError):
+                    self.run_index.ready = False
+                    last_seq = log_high_water(self._events_log_path(pid, rid))
             if isinstance(events, list):
                 log_path = self._events_log_path(pid, rid)
                 log_path.parent.mkdir(parents=True, exist_ok=True)
-                last_seq = self._event_cursors.get(rid)
-                if last_seq is None:
-                    existing = self._read_events_log(pid, rid)
-                    last_seq = max((e.get("seq", 0) for e in existing), default=0)
                 new_events = [e for e in events if e.get("seq", 0) > last_seq]
                 if not log_path.exists() and events:
                     content = "".join(json.dumps(e, ensure_ascii=False) + "\n" for e in events)
@@ -552,15 +577,27 @@ class Storage:
                     with log_path.open("ab") as stream:
                         stream.write(lead + content.encode("utf-8"))
                         stream.flush()
+                        os.fsync(stream.fileno())
                     self._event_cursors[rid] = max((e.get("seq", 0) for e in new_events), default=last_seq)
-            _write_json(self.project_dir(pid) / "runs" / f"{rid}.json", body)
+            self._event_cursors[rid] = max(last_seq, event_seq(events or []))
+            try:
+                _write_json(self.project_dir(pid) / "runs" / f"{rid}.json", body)
+            except OSError:
+                self.run_index.ready = False
+                raise
+            try:
+                self.run_index.saved(run, self._event_cursors[rid])
+            except (OSError, sqlite3.Error, ValueError):
+                # The run committed successfully; reconcile the cache on its next use.
+                self.run_index.ready = False
+                logging.getLogger(__name__).warning("Run index update failed; will reconcile from saved records", exc_info=True)
 
     def _load_run_file(self, path: Path, *, include_events: bool = True) -> dict:
         data = json.loads(path.read_text("utf-8"))
         if include_events and "events" not in data:
             pid = data.get("project_id") or path.parent.parent.name
             rid = data.get("id") or path.stem
-            data["events"] = self._read_events_log(pid, rid)[-500:]
+            data["events"] = self._read_events_log(pid, rid, limit=500)
         return data
 
     def list_runs(self, pid: str, *, include_events: bool = True) -> list[dict]:
@@ -571,19 +608,53 @@ class Storage:
                 runs.append(self._load_run_file(path, include_events=include_events))
             except (OSError, json.JSONDecodeError):
                 continue
-        return sorted(runs, key=lambda r: r["created_at"], reverse=True)
+        return sorted(runs, key=lambda r: (r["created_at"], r["id"]), reverse=True)
+
+    def runs_page(self, pid: str, *, limit=30, cursor=None) -> dict:
+        self.project_dir(pid)
+        return self.run_index.page(pid, limit=limit, cursor=cursor)
+
+    def active_runs(self, pid=None, *, statuses=None) -> list[dict]:
+        if pid is not None:
+            self.project_dir(pid)
+        return self.run_index.active(pid, **({"statuses": statuses} if statuses is not None else {}))
+
+    def has_active_runs(self, pid: str, *, statuses=None) -> bool:
+        from .run_index import ACTIVE
+        self.project_dir(pid)
+        values = list(ACTIVE if statuses is None else statuses)
+        placeholders = ",".join("?" for _ in values)
+        return bool(self.run_index.query(f"SELECT 1 FROM runs WHERE pid=? AND status IN ({placeholders}) LIMIT 1",
+                                         [pid, *values]))
+
+    def rebuild_run_index(self) -> int:
+        with self._lock:
+            self._event_cursors.clear()
+            return self.run_index.rebuild()
 
     def find_run(self, rid: str, *, include_events: bool = True) -> dict:
         if not rid.startswith("run_") or any(c not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_" for c in rid):
             raise KeyError(rid)
+        try:
+            rows = self.run_index.query("SELECT pid FROM runs WHERE rid=?", (rid,))
+        except (OSError, sqlite3.Error):
+            rows = []
+        for row in rows:
+            path = filesystem_path(self.project_dir(row["pid"]) / "runs" / f"{rid}.json")
+            if path.is_file():
+                return self._load_run_file(path, include_events=include_events)
         for path in self.root.glob(f"prj_*/runs/{rid}.json"):
             return self._load_run_file(path, include_events=include_events)
         raise KeyError(rid)
 
     def recover_interrupted_runs(self) -> None:
         """Legacy runs have no checkpoints. Versioned runs are recovered under Team's OS lease."""
+        highest = self.run_index.high_water()
         for project in self.list_projects():
-            for run in self.list_runs(project["id"]):
+            for record in self.active_runs(project["id"], statuses={"queued", "planning", "running"}):
+                if record.get("runtime_version") is not None:
+                    continue
+                run = self.find_run(record["id"])
                 if run.get("runtime_version") is not None:
                     continue
                 if run.get("status") not in {"queued", "planning", "running"}:
@@ -596,7 +667,8 @@ class Storage:
                         task.update(status="incomplete" if task["status"] == "running" else "skipped",
                                     error=reason, termination_reason="service_restarted", finished_at=stamp)
                 events = run.get("events", [])
-                events.append(dict(seq=max((e["seq"] for e in events), default=0) + 1, ts=stamp,
+                highest += 1
+                events.append(dict(seq=highest, ts=stamp,
                                    project_id=project["id"], run_id=run["id"], task_id=None, agent=None,
                                    type="run.status", data={"status": "incomplete", "error": reason}))
                 run["events"] = events[-500:]

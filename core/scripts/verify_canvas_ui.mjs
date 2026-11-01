@@ -86,7 +86,7 @@ try {
   }
   const world = () => evaluate(`document.querySelector('.cv-world').style.transform`)
 
-  await send('Page.addScriptToEvaluateOnNewDocument', { source: `sessionStorage.setItem('ruojing.session:'+location.origin,${JSON.stringify(token)});localStorage.setItem('ruojing.view','canvas')` })
+  await send('Page.addScriptToEvaluateOnNewDocument', { source: `sessionStorage.setItem('ruojing.session:'+location.origin,${JSON.stringify(token)});localStorage.setItem('ruojing.view','canvas');localStorage.setItem('ruojing.canvasCompact','off')` })
   await send('Page.navigate', { url: base })
   await waitFor(`document.querySelectorAll('.cv-node').length === 5`, '画布加载')
   await sleep(400)

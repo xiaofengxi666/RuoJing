@@ -24,7 +24,8 @@ export const RUN_STATUS_LABEL: Record<RunStatus, string> = {
 
 export const NOTE_KIND_LABEL: Record<TeamNote['kind'], string> = { decision: '决定', interface: '约定', issue: '问题', handoff: '交接', rejected: '否定方案' }
 
-export const byCreatedDesc = (a: Run, b: Run) => (a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0)
+export const byCreatedDesc = (a: Pick<Run, 'id' | 'created_at'>, b: Pick<Run, 'id' | 'created_at'>) =>
+  a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : a.id < b.id ? 1 : a.id > b.id ? -1 : 0
 
 type Base = { id: string; ts: string; task_id: string | null; agent: string | null }
 

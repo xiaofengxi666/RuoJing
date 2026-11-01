@@ -6,10 +6,12 @@ import { verificationState } from '../canvas-workbench'
 import type { CanvasBindingCheck, CanvasCompile, CanvasDoc, CanvasEdge, CanvasItem, CanvasNode, CanvasNodeExec, Project, ProjectVersion, Role, Run, Skill, TaskDiffs, VersionDetail } from '../types'
 import ExperienceDetails from './ExperienceDetails'
 import Modal from './Modal'
+import { NodeFields } from './CanvasNodes'
 
 type Props = {
   project: Project; doc: CanvasDoc; node?: CanvasNode; edge?: CanvasEdge
   update: (id: string, fn: (node: CanvasNode) => CanvasNode) => void
+  edit: (id: string, patch: Partial<CanvasNode['data']>, key?: string) => void
   updateEdge: (id: string, kind: CanvasEdge['kind']) => void
   dependency: (from: string, to: string) => void
   locate: (id: string) => void
@@ -51,6 +53,10 @@ export default function CanvasInspector(props: Props) {
       </select></label></section>}
     {node ? <>
       <h3>{node.name} · 节点检查器</h3>
+      <section className="cv-inspector-fields" key={node.id}><h3>节点内容</h3>
+        <label className="cv-field"><span>名称</span><input aria-label="节点名称" maxLength={40} value={node.name} onChange={e => update(node.id, n => ({ ...n, name: e.target.value }))} /></label>
+        <NodeFields node={node} set={(patch, key) => props.edit(node.id, patch, key)} />
+      </section>
       <label className="cv-field"><span>画布分组</span><input aria-label="画布分组" maxLength={60} value={node.layout_group ?? ''} placeholder="用于整理和折叠画布" onChange={e => update(node.id, n => ({ ...n, layout_group: e.target.value || null }))} /></label>
       {node.type !== 'note' && node.type !== 'game' && <section><h3>执行配置</h3>
         <label className="cv-field"><span>专家角色</span><select aria-label="专家角色" value={exec.role ?? ''} onChange={e => setExec({ role: e.target.value || null })}>

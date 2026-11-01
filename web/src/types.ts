@@ -476,6 +476,16 @@ export type Run = {
   replans?: { round: number; summary: string; replaced: string[]; tasks: string[] }[]
 }
 
+/** List rows omit execution context, outputs, tool arguments and replay events. */
+export type RunSummary = Pick<Run, 'id' | 'project_id' | 'prompt' | 'mode' | 'role' | 'requested_mode' | 'status'
+  | 'created_at' | 'finished_at' | 'production_route' | 'creation_stage' | 'validation_brief' | 'feedback_id'
+  | 'plan_summary' | 'summary' | 'error'> & {
+  tasks: Pick<Task, 'id' | 'title' | 'status' | 'role' | 'superseded'>[]
+  acceptance?: Pick<AcceptanceContract, 'scope'> | null
+  plan_proposal?: Pick<PlanProposal, 'summary'> | null
+}
+export type RunPage = { items: RunSummary[]; next_cursor: string | null }
+
 // Named RuoEvent to avoid clashing with the DOM Event type.
 export type ReplayMetadata = { id: string; project_id: string; prompt?: string; created_at?: string }
 export type RunReplaySource = { version: 1; run: ReplayMetadata; source: 'events.jsonl' | 'legacy' | 'missing'; jsonl: string }

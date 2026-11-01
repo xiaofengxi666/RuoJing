@@ -3,6 +3,7 @@ import { AlertCircle, ArrowUpRight, Clock3, FolderOpen, LoaderCircle, Play, Plus
 import type { Project } from '../types'
 import { engineIcon, fmtRelative, projectKind } from '../ui'
 import './projects.css'
+import TaskInbox from './TaskInbox'
 
 const COVER_TONES = 5
 
@@ -18,13 +19,14 @@ type Props = {
   loaded: boolean
   loadError: string | null
   onOpen: (pid: string) => void
+  onOpenTask: (pid: string, runId?: string) => void
   onNew: () => void
   onImport: () => void
   onCreate: () => void
   onRetry: () => void
 }
 
-export default function ProjectsPage({ projects, loaded, loadError, onOpen, onNew, onImport, onCreate, onRetry }: Props) {
+export default function ProjectsPage({ projects, loaded, loadError, onOpen, onOpenTask, onNew, onImport, onCreate, onRetry }: Props) {
   const [query, setQuery] = useState('')
   const search = query.trim().toLowerCase()
   const matching = projects
@@ -42,6 +44,7 @@ export default function ProjectsPage({ projects, loaded, loadError, onOpen, onNe
         <div className="header-actions"><button onClick={onImport}><FolderOpen size={16}/>打开已有项目</button><button className="primary" onClick={onNew}><Plus size={16} />新建项目</button></div>
       </header>
 
+      <TaskInbox onOpen={onOpenTask}/>
       <div className="projects-toolbar">
         <label className="projects-search">
           <Search size={16} />
