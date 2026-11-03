@@ -1,0 +1,82 @@
+name: Windows package validation
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    env:
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: |
+            web/package-lock.json
+            desktop/package-lock.json
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: dtolnay/rust-toolchain@stable
+      - run: npm ci --prefix web
+      - run: npm ci --prefix desktop
+      - name: Build installer and run packaged Core smoke checks
+        run: npm --prefix desktop run dist
+        env:
+          RUOJING_BUILD_PYTHON: python
+      - name: Install, reinstall and uninstall in a Chinese path
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'Installation validation requires a disposable GitHub-hosted runner.' }
+          $installers = @(Get-ChildItem -LiteralPath 'desktop/src-tauri/target/release/bundle/nsis' -Filter '*_x64-setup.exe' -File)
+          if ($installers.Count -ne 1) { throw 'Expected exactly one Windows NSIS installer.' }
+          $installer = $installers[0]
+          $installPath = Join-Path $env:RUNNER_TEMP '若境 安装验收'
+          if (Test-Path -LiteralPath $installPath) { throw 'The isolated install directory must not already exist.' }
+          # NSIS requires /D to be the last argument, unquoted even when it contains spaces.
+          $installResult = Start-Process -FilePath $installer.FullName -ArgumentList @('/S', "/D=$installPath") -WindowStyle Hidden -Wait -PassThru
+          if ($installResult.ExitCode -ne 0) { throw "Installer exited with code $($installResult.ExitCode)." }
+          $application = Join-Path $installPath 'ruojing.exe'
+          $uninstaller = Join-Path $installPath 'uninstall.exe'
+          if (-not (Test-Path -LiteralPath $application -PathType Leaf)) { throw 'Installed application executable is missing.' }
+          if (-not (Test-Path -LiteralPath $uninstaller -PathType Leaf)) { throw 'Installed uninstaller is missing.' }
+          node desktop/scripts/check-core.mjs --packaged $installPath --without-toolchains
+          if ($LASTEXITCODE -ne 0) { throw 'Installed Core smoke checks failed.' }
+          $dataPath = Join-Path $env:APPDATA '若境'
+          New-Item -ItemType Directory -Path $dataPath -Force | Out-Null
+          $sentinel = Join-Path $dataPath 'upgrade-validation.txt'
+          [IO.File]::WriteAllText($sentinel, 'preserve across upgrade and uninstall')
+          $upgradeResult = Start-Process -FilePath $installer.FullName -ArgumentList @('/S', "/D=$installPath") -WindowStyle Hidden -Wait -PassThru
+          if ($upgradeResult.ExitCode -ne 0) { throw "Upgrade installer exited with code $($upgradeResult.ExitCode)." }
+          if (-not (Test-Path -LiteralPath $application -PathType Leaf)) { throw 'Application executable is missing after upgrade.' }
+          if ([IO.File]::ReadAllText($sentinel) -ne 'preserve across upgrade and uninstall') { throw 'User data changed during upgrade.' }
+          node desktop/scripts/check-core.mjs --packaged $installPath --without-toolchains
+          if ($LASTEXITCODE -ne 0) { throw 'Reinstalled Core smoke checks failed.' }
+          $uninstallResult = Start-Process -FilePath $uninstaller -ArgumentList '/S' -WindowStyle Hidden -Wait -PassThru
+          if ($uninstallResult.ExitCode -ne 0) { throw "Uninstaller exited with code $($uninstallResult.ExitCode)." }
+          if (Test-Path -LiteralPath $application) { throw 'Application executable remains after uninstall.' }
+          if ([IO.File]::ReadAllText($sentinel) -ne 'preserve across upgrade and uninstall') { throw 'User data was removed during uninstall.' }
+          $hash = (Get-FileHash -LiteralPath $installer.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  $($installer.Name)" | Set-Content -LiteralPath "$($installer.FullName).sha256" -Encoding ascii
+          @{ commit = $env:GITHUB_SHA; installer = $installer.Name; sha256 = $hash; install_path = $installPath;
+            checks = @('install', 'installed-core', 'same-version-reinstall', 'reinstalled-core', 'uninstall', 'data-sentinel-preserved');
+            not_checked = @('cross-version-upgrade', 'desktop-window', 'real-model-generation', 'payment') } |
+            ConvertTo-Json -Depth 3 | Set-Content -LiteralPath (Join-Path $installer.DirectoryName 'validation.json') -Encoding utf8
+          Write-Output "Validated installer: $($installer.Name), SHA-256 $hash"
+      - name: Upload validated installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: ruojing-windows-installer
+          path: |
+            desktop/src-tauri/target/release/bundle/nsis/*_x64-setup.exe*
+            desktop/src-tauri/target/release/bundle/nsis/validation.json
+          if-no-files-found: error
+          retention-days: 14
