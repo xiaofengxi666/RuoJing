@@ -54,13 +54,13 @@
 
 ## 最新动态
 
-当前版本为 **0.4.0**，对应 `develop/project-package-20261101` 分支的本地打包版本。功能范围见 [CHANGELOG](CHANGELOG.md)，安装包信息、回归结果及未验证项见 [0.4.0 验证记录](docs/evidence/release-0.4.0.md)；本地打包不代表已经公开发布。
+当前版本为 **0.4.0 测试版**，对应 `develop/0.4.0` 分支。最新重建包含顶部统一消息入口，安装包信息、检查结果及未验证项见 [本次重建记录](docs/evidence/rebuild-0.4.0-20261103-183610.md)；完整功能范围见 [CHANGELOG](CHANGELOG.md)，初版验证保留在 [0.4.0 验证记录](docs/evidence/release-0.4.0.md)。本地打包不代表已经公开发布。
 
 **0.4.0 · 2026-11-03**
 
 - 技能与流程：[在线技能市场](docs/skill-market.md)支持浏览、安装更新与发布；新增 [6 个工作室流程技能](docs/game-studio-skills.md)及按任务加载的上下文适配。
 - 创作与交付：简洁首页、独立试玩页、固定版本的作品站点与画廊导出；加强 [创作来源](docs/creation-actions.md)、[资产交付](docs/asset-delivery-contracts.md)和模型场景观察。
-- 运行与画布：[异步运行](docs/async-runtime.md)、结构化交接及待处理事项，完善画布引用、规则与执行状态。
+- 运行与画布：[异步运行](docs/async-runtime.md)、结构化交接及待处理事项，完善画布引用、规则与执行状态；顶部消息入口可跨页面查看待处理任务，支持键盘操作与手机布局。
 - 桌面打包：Core、Web、Rust 和安装程序统一为 0.4.0，随附当前源码功能及运行时；增加 [Windows 安装验证工作流](docs/ci-validation.md)。
 
 此前已接入 Web 快速直出、Blender GUI 实时通道、只读运行回放、模型能力与价格配置、任务行级差异。完整范围、对应提交和限制见 [更新记录](CHANGELOG.md)。
