@@ -102,8 +102,10 @@ def create_server(client=None):
                    max_run_tokens: Annotated[int, Field(strict=True, ge=1, le=100_000_000)] | None = None,
                    stage_tokens: dict[str, Annotated[int, Field(strict=True, ge=1, le=100_000_000)]] | None = None) -> dict:
         """Resume interrupted work after inspecting get_run. Unconfirmed writes require the user's
-        explicit retry/skip decision for each session_id and key; an ask_user pause needs
-        decision="answer" plus the user's value. Omitting decisions never approves them.
+        explicit retry/skip decision for each session_id and key, except resumable remote
+        generation calls: these default to reconnect (reuse accepted tasks and finish any
+        never-submitted texture stage). An ask_user pause needs decision="answer" plus the
+        user's value. Omitting decisions never approves a permission request.
         A Token budget pause requires max_run_tokens: a new TOTAL allowance explicitly chosen
         by the user, greater than the current limit. Never infer permission to increase spending.
         For a stage pause, stage_tokens maps task IDs to the user's new TOTAL phase limits.

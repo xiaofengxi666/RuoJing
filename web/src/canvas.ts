@@ -44,6 +44,7 @@ export function connectionNodeTypes(nodes: CanvasNode[], edges: CanvasEdge[], fr
   })
 }
 export function estimateHeight(node: CanvasNode) {
+  if (node.frame && !node.collapsed) return node.frame.height
   const ports = hasPorts(node.type) ? PORT_ROW : 0
   if (node.collapsed) return HEADER_H + ports + 34
   if (hasItems(node)) return HEADER_H + ports + 90 + node.data.items.length * 40
@@ -375,7 +376,19 @@ export function applyProposal(doc: CanvasDoc, proposal: CanvasProposal & { base:
       } else nodes[index] = result.value
     }
   }
-  const created = proposal.new_nodes.map((d, i) => createNode(d.type, at.x, at.y + i * 220, d.name, d.data))
+  const occupied = nodes.filter(n => !n.frame).map(n => ({ x:n.x, y:n.y, w:NODE_SPECS[n.type].width, h:estimateHeight(n) }))
+  const created = proposal.new_nodes.map(d => {
+    const node = createNode(d.type, at.x, at.y, d.name, d.data)
+    const bounds = { x:node.x, y:node.y, w:NODE_SPECS[node.type].width, h:estimateHeight(node) }
+    // Move monotonically below collisions; preview and acceptance use the same placement.
+    for (;;) {
+      const collisions = occupied.filter(r => intersects({ x:bounds.x - 24, y:bounds.y - 24, w:bounds.w + 48, h:bounds.h + 48 }, r))
+      if (!collisions.length) break
+      bounds.y = Math.max(...collisions.map(r => r.y + r.h)) + 40
+    }
+    node.y = bounds.y; occupied.push(bounds)
+    return node
+  })
   const game = nodes.find(n => n.type === 'game')
   const edges: CanvasEdge[] = [...doc.edges, ...(game ? created.filter(n => NODE_SPECS[n.type].output).map(n => ({ id: newId('e'), from: n.id, to: game.id, kind: 'influence' as const })) : [])]
   return { doc: { ...doc, nodes: [...nodes, ...created], edges, removed }, added: created.map(n => n.id), conflicts }

@@ -25,6 +25,15 @@ def http(tmp_path, monkeypatch):
         yield client
 
 
+@pytest.fixture
+def index_bytes(http, tmp_path):
+    # Startup recovery creates the SQLite index even before the first project.
+    # It is real storage, belongs to other_bytes, and must survive cache cleanup.
+    index = tmp_path / "run-index.sqlite3"
+    assert index.read_bytes().startswith(b"SQLite format 3\x00")
+    return index.stat().st_size
+
+
 def write(root, relative, content):
     path = root / relative
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -42,19 +51,20 @@ def directory_link(link, target):
         _winapi.CreateJunction(str(target), str(link))
 
 
-def test_empty_storage_is_available(http, tmp_path):
+def test_empty_projects_include_runtime_index(http, tmp_path, index_bytes):
     response = http.get("/api/storage")
     assert response.status_code == 200
     info = response.json()
     assert info["total_bytes"] > 0
     assert 0 <= info["available_bytes"] <= info["total_bytes"]
-    for field in ("used_bytes", "project_bytes", "asset_bytes", "cache_bytes", "other_bytes", "skipped_entries"):
+    assert info["used_bytes"] == info["other_bytes"] == index_bytes
+    for field in ("project_bytes", "asset_bytes", "cache_bytes", "skipped_entries"):
         assert info[field] == 0
     assert info["usage_by_project"] == []
     assert Path(info["data_path"]) == tmp_path.resolve()
 
 
-def test_accounting_has_no_overlap_and_keeps_orphan_projects(http, tmp_path, monkeypatch):
+def test_accounting_has_no_overlap_and_keeps_orphan_projects(http, tmp_path, monkeypatch, index_bytes):
     metadata = json.dumps({"name": "示例项目"}, ensure_ascii=False).encode("utf-8")
     files = {
         "projects/prj_first/project.json": metadata,
@@ -75,10 +85,10 @@ def test_accounting_has_no_overlap_and_keeps_orphan_projects(http, tmp_path, mon
 
     info = http.get("/api/storage").json()
     assert info["total_bytes"] == 10000 and info["available_bytes"] == 6000
-    assert info["used_bytes"] == sum(map(len, files.values()))
+    assert info["used_bytes"] == sum(map(len, files.values())) + index_bytes
     assert info["asset_bytes"] == len(b"image data") + len(b"model")
     assert info["cache_bytes"] == len(b"temporary cache")
-    assert info["other_bytes"] == len(b"{}usage{}")
+    assert info["other_bytes"] == len(b"{}usage{}") + index_bytes
     assert info["project_bytes"] == len(metadata) + len(b"gameengine cache{}invalid JSON")
     assert info["used_bytes"] == sum(info[key] for key in ("project_bytes", "asset_bytes", "cache_bytes", "other_bytes"))
     assert info["usage_by_project"] == [
@@ -88,7 +98,7 @@ def test_accounting_has_no_overlap_and_keeps_orphan_projects(http, tmp_path, mon
     ]
 
 
-def test_cleanup_only_deletes_dedicated_cache(http, tmp_path):
+def test_cleanup_only_deletes_dedicated_cache(http, tmp_path, index_bytes):
     kept = {
         "projects/prj_first/project.json": b"{}",
         "projects/prj_first/game/.godot/engine.tmp": b"engine",
@@ -101,6 +111,7 @@ def test_cleanup_only_deletes_dedicated_cache(http, tmp_path):
         "settings.json": b"{}",
         ".settings.json.tmp": b"pending settings",
         "usage.jsonl": b"usage",
+        "run-index.sqlite3": (tmp_path / "run-index.sqlite3").read_bytes(),
     }
     for relative, data in kept.items():
         write(tmp_path, relative, data)
@@ -182,7 +193,7 @@ def test_locked_cache_file_reports_failure_without_claiming_reclaimed_bytes(http
     assert http.get("/api/storage").json()["cache_bytes"] == 6
 
 
-def test_unreadable_directory_reports_partial_statistics(http, tmp_path, monkeypatch):
+def test_unreadable_directory_reports_partial_statistics(http, tmp_path, monkeypatch, index_bytes):
     write(tmp_path, "cache/private/secret.bin", b"unreadable")
     write(tmp_path, "cache/public.bin", b"public")
     scandir = os.scandir
@@ -194,7 +205,9 @@ def test_unreadable_directory_reports_partial_statistics(http, tmp_path, monkeyp
 
     monkeypatch.setattr(storage_api.os, "scandir", scan_readable)
     info = http.get("/api/storage").json()
-    assert info["used_bytes"] == info["cache_bytes"] == 6
+    assert info["cache_bytes"] == 6
+    assert info["other_bytes"] == index_bytes
+    assert info["used_bytes"] == 6 + index_bytes
     assert info["skipped_entries"] == 1
     result = http.post("/api/storage/clean").json()
     assert result == {"cleaned_bytes": 6, "skipped_entries": 1, "failed_entries": 0}
@@ -221,9 +234,9 @@ def test_disk_failure_returns_actionable_error(http, monkeypatch):
     assert "访问权限" in response.json()["detail"]
 
 
-def test_regular_file_named_cache_is_not_cleanable(http, tmp_path):
+def test_regular_file_named_cache_is_not_cleanable(http, tmp_path, index_bytes):
     cached = write(tmp_path, "cache", b"regular file")
     info = http.get("/api/storage").json()
-    assert info["cache_bytes"] == 0 and info["other_bytes"] == 12
+    assert info["cache_bytes"] == 0 and info["other_bytes"] == 12 + index_bytes
     assert http.post("/api/storage/clean").json()["cleaned_bytes"] == 0
     assert cached.read_bytes() == b"regular file"

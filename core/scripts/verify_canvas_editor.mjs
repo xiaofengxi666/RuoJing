@@ -14,7 +14,7 @@ await mkdir(output, { recursive: true })
 const port = await new Promise(resolve => { const s = createServer(); s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => resolve(p)) }) })
 const base = `http://127.0.0.1:${port}`, token = 'canvas-editor-synthetic-ui-fixture-0123456789abcdef'
 const env = { ...process.env, RUOJING_HOME: path.join(output, 'data'), RUOJING_AUTH_TOKEN: token, RUOJING_CREATOR_ORIGINS: base,
-  RUOJING_CORE_URL: base, RUOJING_WEB_DIST: path.join(root, 'web/dist'), PYTHONIOENCODING: 'utf-8' }
+  RUOJING_CORE_URL: base, RUOJING_WEB_DIST: process.env.CANVAS_WEB_DIST || path.join(root, 'web/dist'), PYTHONIOENCODING: 'utf-8' }
 delete env.RUOJING_CREATOR_HOSTS
 const core = spawn(process.env.RUOJING_PYTHON || 'python', ['-B', '-m', 'uvicorn', 'ruojing.app:app', '--port', String(port)],
   { cwd: path.join(root, 'core'), env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })
@@ -130,6 +130,7 @@ try {
   await send('Page.reload')
   await waitFor(`document.querySelector('[data-node=a] .cv-status')?.textContent.includes('执行中')`)
   await waitFor(`document.querySelector('[data-node=b] .cv-status')?.textContent.includes('等待前置任务')`)
+  await waitFor(`document.querySelector('[data-node=a] .cv-node-execution')?.textContent.includes('web_engineer')`)
   await browser.click('[aria-label="适配视图"]')
   await browser.click('[data-node=a] .cv-node-head')
   assert.equal(await evaluate(`getComputedStyle(document.querySelector('[data-edge=dep] .cv-edge-flow')).opacity`), '0')

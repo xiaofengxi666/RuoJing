@@ -50,6 +50,9 @@ import { useKnowledgeToggle } from './KnowledgeToggle'
 import PlanReviewCard, { useRunModeMenu } from './PlanReviewCard'
 import CreationSelect from './CreationSelect'
 import type { CallResolution, GameQuality } from '../types'
+import RunEfficiency from './RunEfficiency'
+import ComposerPermissions, { useComposerPermission } from './ComposerPermissions'
+import { useVoiceInput } from './useVoiceInput'
 
 type Props = {
   project: Project
@@ -151,6 +154,8 @@ export default function TeamPanel({ project, subscribe, initialRunId, onOpenTab,
   const runMode = useRunModeMenu(mode !== 'expert', submitting)
   const knowledge = useKnowledgeToggle(submitting)
   const attachments = useAttachments({ project, disabled: submitting })
+  const permission = useComposerPermission()
+  const voice = useVoiceInput({ onChange: setPrompt, disabled: submitting || !!(run && ACTIVE_RUN_STATUSES.includes(run.status)) })
 
   const loadRuns = useCallback(async () => {
     const ticket = ++listRequest.current
@@ -291,7 +296,7 @@ export default function TeamPanel({ project, subscribe, initialRunId, onOpenTab,
   const submit = async (e?: React.FormEvent) => {
     e?.preventDefault()
     const text = prompt.trim()
-    if (text.length < 2 || submitting) return
+    if (text.length < 2 || submitting || voice.active) return
     if (validationError) { setError(validationError); return }
     if (routeIssue) { setError(routeIssue); return }
     if (mode === 'expert' && !role) return
@@ -306,7 +311,7 @@ export default function TeamPanel({ project, subscribe, initialRunId, onOpenTab,
     setError(null)
     try {
       const refs = attachments.items.length ? await attachments.resolve(project.id) : undefined
-      const r = await api.createRun(project.id, { attachments: refs, prompt: text, creation_stage: creationStage, validation_brief: normalizeBrief(validationBrief), feedback_id: feedbackId, mode, quality: project.engine === 'web' ? quality : undefined, role: mode === 'expert' ? role : undefined, team_id: mode === 'team' && teamId ? teamId : undefined, review_plan: runMode.reviewPlan, goal_mode: runMode.goalMode, knowledge_enabled: knowledge.enabled, workflow, workflow_steps: workflow === 'custom' ? workflowSteps : undefined, production_route: productionRoute })
+      const r = await api.createRun(project.id, { attachments: refs, prompt: text, permission_mode: permission.mode, creation_stage: creationStage, validation_brief: normalizeBrief(validationBrief), feedback_id: feedbackId, mode, quality: project.engine === 'web' ? quality : undefined, role: mode === 'expert' ? role : undefined, team_id: mode === 'team' && teamId ? teamId : undefined, review_plan: runMode.reviewPlan, goal_mode: runMode.goalMode, knowledge_enabled: knowledge.enabled, workflow, workflow_steps: workflow === 'custom' ? workflowSteps : undefined, production_route: productionRoute })
       setRuns((rs) => [r, ...rs.filter((x) => x.id !== r.id)])
       setPrompt('')
       attachments.clear()
@@ -444,6 +449,7 @@ export default function TeamPanel({ project, subscribe, initialRunId, onOpenTab,
                 <span className="section-eyebrow">{run.routing.strategy === 'pending' ? '正在安排' : run.routing.strategy === 'focused' ? '局部制作 · 保留验收' : run.routing.escalated ? '已升级为专家团' : '专家团协作'}</span>
                 <p>{run.routing.reason}</p>
               </div>}
+              <RunEfficiency run={run}/>
               {!!run.session_model_calls && <details className="run-block">
                 <summary>专家推理记录 · {Object.values(run.session_model_calls).flat().length} 次</summary>
                 <p className="muted">记录规划、制作、验收及视觉工具的模型请求；资产生成服务调用见对应工具记录。</p>
@@ -509,13 +515,14 @@ export default function TeamPanel({ project, subscribe, initialRunId, onOpenTab,
                         <label>
                           处理方式
                           <select disabled={resuming} aria-label={`${pending.tool} ${pending.key} 处理方式`}
-                            value={resolution?.decision ?? ''}
+                            value={resolution?.decision ?? (pending.resumable ? 'reconnect' : '')}
                             onChange={(event) => event.target.value
                               ? resolveCall(pending, { decision: event.target.value as CallResolution['decision'] })
                               : setResolutions((items) => items.filter((item) => item.session_id !== pending.session_id || item.key !== pending.key))}>
-                            <option value="">{pending.reason === 'approval' ? '请选择是否允许' : '请选择核对结果'}</option>
+                            {!pending.resumable && <option value="">{pending.reason === 'approval' ? '请选择是否允许' : '请选择核对结果'}</option>}
+                            {pending.resumable && <option value="reconnect">接回已有任务</option>}
                             <option value="skip">{pending.tool.startsWith('approve_task') ? '拒绝此阶段并结束运行' : pending.reason === 'approval' ? '拒绝本次调用' : '不重试，继续检查'}</option>
-                            <option value="retry">{pending.tool === 'approve_task_result' ? '确认阶段产出，继续下游' : pending.tool === 'approve_task' ? '批准此阶段' : pending.reason === 'approval' ? '允许本次调用' : '确认未执行，重试'}</option>
+                            <option value="retry">{pending.resumable ? '重新提交（原任务不会取消，可能再次计费）' : pending.tool === 'approve_task_result' ? '确认阶段产出，继续下游' : pending.tool === 'approve_task' ? '批准此阶段' : pending.reason === 'approval' ? '允许本次调用' : '确认未执行，重试'}</option>
                           </select>
                         </label>
                       </>}
@@ -524,7 +531,7 @@ export default function TeamPanel({ project, subscribe, initialRunId, onOpenTab,
                   {run.recovery_error && <p className="job-error">{run.recovery_error}</p>}
                   <button className="primary" onClick={resume} disabled={resuming || cancelling || !!run.recovery_error || (budgetPaused && !validBudget) || pending.some((pending) => {
                     const item = resolutions.find((entry) => entry.session_id === pending.session_id && entry.key === pending.key)
-                    return !item || (item.decision === 'answer' && !item.value?.trim())
+                    return (!item && !pending.resumable) || (item?.decision === 'answer' && !item.value?.trim())
                   })}>
                     {resuming ? '正在恢复…' : budgetPaused ? '提高预算并继续' : '从中断处继续'}
                   </button>
@@ -563,8 +570,8 @@ export default function TeamPanel({ project, subscribe, initialRunId, onOpenTab,
               ) : (
                 <>
                   <div className="orbital" aria-hidden="true"><Users size={30} strokeWidth={1.6} /></div>
-                  <h2>让专家团，为你造一个游戏。</h2>
-                  <p>在下方描述你的想法，制作人会拆解任务，调度策划、原画、程序与 QA 并行协作。</p>
+                  <h2>{project.preview_url ? '玩一玩，再说说想怎么改。' : '让专家团，为你造一个游戏。'}</h2>
+                  <p>{project.preview_url ? '调整玩法、画风或难度，从一个具体想法开始。切换到「试玩」查看游戏效果。' : '在下方描述你的想法，制作人会拆解任务，调度策划、原画、程序与 QA 并行协作。'}</p>
                   {project.description.trim() && (
                     <button type="button" className="brief-starter" onClick={startFromBrief} disabled={submitting}>
                       <span className="brief-starter-icon" aria-hidden="true"><Sparkles size={16} /></span>
@@ -602,21 +609,23 @@ export default function TeamPanel({ project, subscribe, initialRunId, onOpenTab,
               onPaste={attachments.onPaste}
               value={prompt}
               maxLength={8000}
+              disabled={submitting}
               onChange={(e) => setPrompt(e.target.value)}
               placeholder={
                 mode !== 'expert'
                   ? run
                     ? '继续给专家团布置任务…（例如：把主角换成像素风小狐狸，再加一个 Boss 关）'
-                    : '描述你想做的游戏…（例如：一个像素风横版平台跳跃游戏，主角是一只会二段跳的猫）'
+                    : project.preview_url ? '想怎么改？例如：降低难度，换成太空主题，再加一关。' : '描述你想做的游戏…（例如：一个像素风横版平台跳跃游戏，主角是一只会二段跳的猫）'
                   : '给这位专家布置任务…'
               }
               rows={2}
               onKeyDown={(e) => {
-                if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) submit()
+                if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.nativeEvent.isComposing) { e.preventDefault(); void submit() }
               }}
             />
             <div className="composer-bar">
               <ComposerPlusMenu onOpen={attachments.refresh} entries={[...attachments.entries, { kind: 'divider', id: 'attachments' }, expertMenu.entry, { kind: 'divider', id: 'modes' }, ...runMode.entries, knowledge.entry]} disabled={submitting}/>
+              <ComposerPermissions value={permission.mode} onChange={permission.change} disabled={submitting}/>
               {expertMenu.chip}
               {runMode.chips}{knowledge.chip}
               <ProductionRouteSelect engine={project.engine} value={productionRoute} blender={blender} disabled={submitting} issue={routeIssue}
@@ -631,10 +640,12 @@ export default function TeamPanel({ project, subscribe, initialRunId, onOpenTab,
               <CreationStageSelect value={creationStage} onChange={setCreationStage} disabled={submitting}/>
               {project.engine === 'web' && <QualitySelector value={quality} onChange={setQuality} disabled={submitting}/>}
               <span className="composer-hint">Ctrl + Enter 发送</span>
-              <button className="send-button" aria-label="发送给专家团" disabled={!!routeIssue || prompt.trim().length < 2 || submitting || (mode === 'team' && expertMenu.teamIssue) || (workflow === 'custom' && workflowSteps.length === 0)}>
+              {voice.button}
+              <button className="send-button" aria-label="发送给专家团" disabled={voice.active || !!routeIssue || prompt.trim().length < 2 || submitting || (mode === 'team' && expertMenu.teamIssue) || (workflow === 'custom' && workflowSteps.length === 0)}>
                 {submitting ? <LoaderCircle className="spin" size={17} /> : <ArrowUp size={18} />}
               </button>
             </div>
+            {voice.feedback}
             <ValidationBriefEditor value={validationBrief} onChange={setValidationBrief} disabled={submitting}/>
             {validationError && <p role="status" className="iteration-source">{validationError}</p>}
             {feedbackId && <div className="iteration-source">来源试玩反馈：{feedbackId}<button type="button" className="text-button" onClick={() => setFeedbackId(undefined)}>移除关联</button></div>}

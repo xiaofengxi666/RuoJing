@@ -30,6 +30,7 @@ import type {
   Run,
   RunReplaySource,
   RunMode,
+  PermissionMode,
   WorkflowMode,
   ProductionRoute,
   CallResolution,
@@ -61,7 +62,7 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+export async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
   const res = await fetch(API_BASE + path, {
     method,
     headers: { ...accessHeaders(), ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}) },
@@ -225,7 +226,7 @@ export const api = {
   openProject: (body: { name: string; engine: string; dimension: Dimension; description?: string; quality?: GameQuality; directory: string; creation_stage?: CreationStage }) =>
     request<Project>('POST', '/api/projects/open', body),
   project: (pid: string) => request<Project>('GET', `/api/projects/${enc(pid)}`),
-  preview: (pid: string) => request<{ url: string }>('GET', `/api/projects/${enc(pid)}/preview`),
+  preview: (pid: string, snapshot = false) => request<{ url: string; revision?: string; accepted?: boolean; snapshot?: boolean }>('GET', `/api/projects/${enc(pid)}/preview${snapshot ? '?snapshot=true' : ''}`),
   previewConsole: (pid: string, body: { level: string; message: string; source: string; line: number }) =>
     request('POST', `/api/projects/${enc(pid)}/console`, body),
   commerce: (pid: string) => request<CommerceState>('GET', `/api/projects/${enc(pid)}/commerce`),
@@ -267,7 +268,7 @@ export const api = {
   build: (pid: string, action: BuildAction, target?: string) =>
     request<BuildResult>('POST', `/api/projects/${enc(pid)}/build`, { action, target }),
 
-  createRun: (pid: string, body: { prompt: string; mode: RunMode; expected_canvas_revision?: string | null; role?: string; skill_ids?: string[]; team_id?: string; quality?: GameQuality; review_plan?: boolean; goal_mode?: boolean; knowledge_enabled?: boolean; attachments?: AttachmentRef[]; workflow?: WorkflowMode; workflow_steps?: string[]; production_route?: ProductionRoute; creation_stage?: CreationStage; validation_brief?: ValidationBrief | null; feedback_id?: string }) =>
+  createRun: (pid: string, body: { prompt: string; mode: RunMode; permission_mode?: PermissionMode; expected_canvas_revision?: string | null; role?: string; skill_ids?: string[]; team_id?: string; quality?: GameQuality; review_plan?: boolean; goal_mode?: boolean; knowledge_enabled?: boolean; attachments?: AttachmentRef[]; workflow?: WorkflowMode; workflow_steps?: string[]; production_route?: ProductionRoute; creation_stage?: CreationStage; validation_brief?: ValidationBrief | null; feedback_id?: string }) =>
     runSubmissions.submit(`/api/projects/${enc(pid)}/runs`, body,
       submission => request<Run>('POST', `/api/projects/${enc(pid)}/runs`, submission)),
   runs: (pid: string) => request<Run[]>('GET', `/api/projects/${enc(pid)}/runs`),
@@ -278,7 +279,7 @@ export const api = {
   cancelRun: (rid: string) => request<unknown>('POST', `/api/runs/${enc(rid)}/cancel`),
   decidePlan: (rid: string, body: { action: 'approve' | 'revise'; feedback?: string; answers?: Record<string, number> }) =>
     request<{ action: 'approve' | 'revise'; feedback: string }>('POST', `/api/runs/${enc(rid)}/plan`, body),
-  steerRun: (rid: string, text: string, request_id: string, visual_decision?: Pick<NonNullable<SteeringInput['visual_decision']>, 'evidence_id' | 'issue_id' | 'action' | 'reason'>) => request<SteeringInput>('POST', `/api/runs/${enc(rid)}/steering`, { text, request_id, visual_decision }),
+  steerRun: (rid: string, text: string, request_id: string, visual_decision?: Pick<NonNullable<SteeringInput['visual_decision']>, 'evidence_id' | 'issue_id' | 'action' | 'reason'>, target_task_id?: string) => request<SteeringInput>('POST', `/api/runs/${enc(rid)}/steering`, { text, request_id, visual_decision, target_task_id }),
   updateSteering: (rid: string, sid: string, text: string) => request<SteeringInput>('PATCH', `/api/runs/${enc(rid)}/steering/${enc(sid)}`, { text }),
   withdrawSteering: (rid: string, sid: string) => request<SteeringInput>('DELETE', `/api/runs/${enc(rid)}/steering/${enc(sid)}`),
   resumeRun: (rid: string, resolutions: CallResolution[] = [], maxRunTokens?: number, stageTokens?: Record<string, number>) => request<Run>('POST', `/api/runs/${enc(rid)}/resume`, { resolutions, max_run_tokens: maxRunTokens, stage_tokens: stageTokens }),
@@ -313,6 +314,7 @@ export const api = {
 
   // Example games
   examples: () => request<ExampleGame[]>('GET', '/api/examples'),
+  previewExample: (id: string) => request<{ url: string }>('GET', `/api/examples/${enc(id)}/preview`),
   remixExample: (id: string) => request<Project>('POST', `/api/examples/${enc(id)}/remix`),
 
   // Community APIs (local to this machine)

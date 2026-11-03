@@ -24,6 +24,7 @@ from ..model_policy import ModelCapabilityError, prepare_request
 from ..pricing import price_snapshot
 from ..task_changes import capture as capture_changes, record_change
 from ..operations import error_code, error_category
+from .actions import ActionSpec, capability_status, check_preconditions, refresh_preconditions
 
 MAX_OUTPUT = 12_000
 # A hung handler must not hold a task slot forever. Individual tools may override
@@ -77,6 +78,7 @@ class ToolContext:
     state: dict = field(default_factory=dict)  # per-agent scratch space (e.g. the submitted plan)
     session_id: str | None = None
     steering: Callable[[], list[dict]] | None = None
+    wait_for_steering: Callable[[int], Awaitable[None]] | None = None
     active_call_id: str | None = None
     active_tool: str | None = None
     # 流式预热的调用把要写入 state 的内容（如 read_file 记下的文件版本）先暂存在这里，
@@ -93,6 +95,7 @@ class ToolContext:
     record_permission: Callable[[dict], None] | None = None
     visual_context: Callable[[], dict] | None = None
     harness: Any = None  # Immutable run configuration, kept outside mutable journal state.
+    permission_mode: str = "auto"  # Frozen per run; never restored from agent scratch state.
 
     @property
     def roles(self):
@@ -248,6 +251,8 @@ class Tool:
     parallel_safe: bool = False
     replay_safe: bool = False
     timeout: float | None = None
+    background_safe: bool = False
+    contract: ActionSpec | None = None
 
     def deadline(self) -> float:
         return self.timeout if self.timeout is not None else DEFAULT_TOOL_TIMEOUT
@@ -281,22 +286,37 @@ class ToolRegistry:
         self._tools: dict[str, Tool] = {}
 
     def register(self, name: str, description: str, args: type[BaseModel], *, parallel_safe: bool = False,
-                 replay_safe: bool | None = None, timeout: float | None = None):
+                 replay_safe: bool | None = None, timeout: float | None = None, background_safe: bool = False,
+                 contract: ActionSpec | None = None):
+        if contract is not None and contract.name != name:
+            raise ValueError("动作契约与工具名称必须一致")
         if timeout is not None and (not math.isfinite(timeout) or timeout <= 0):
             raise ValueError("工具超时必须是正数")
         def decorator(handler: Handler) -> Handler:
             self._tools[name] = Tool(name, description, args, handler, parallel_safe,
-                                     parallel_safe if replay_safe is None else replay_safe, timeout)
+                                     parallel_safe if replay_safe is None else replay_safe, timeout, background_safe, contract)
             return handler
         return decorator
 
     def names(self) -> list[str]:
         return sorted(self._tools)
 
-    def specs(self, names: list[str], *, guides=None) -> list[dict]:
+    def specs(self, names: list[str], *, guides=None, ctx: ToolContext | None = None) -> list[dict]:
         from .tool_guides import apply_guides
-        result = [self._tools[n].spec() for n in names if n in self._tools]
+        from .production_routes import route_allows_tool
+        result = [self._tools[n].spec() for n in names if n in self._tools and (ctx is None or (
+            route_allows_tool(ctx.state.get("production_route", "auto"), n) and
+            (self._tools[n].contract is None or capability_status(ctx, self._tools[n].contract)["available"])))]
         return apply_guides(result, guides) if guides else result
+
+    def contracts(self, ctx: ToolContext, names: list[str], *, compact: bool = False) -> list[dict]:
+        from .production_routes import route_allows_tool
+        return [{**self._tools[name].contract.public(),
+                 "parameters": (list(self._tools[name].args.model_fields) if compact else
+                                self._tools[name].spec()["function"]["parameters"]),
+                 **capability_status(ctx, self._tools[name].contract)}
+                for name in names if name in self._tools and self._tools[name].contract is not None
+                and route_allows_tool(ctx.state.get("production_route", "auto"), name)]
 
     def supports_parallel(self, name: str) -> bool:
         tool = self._tools.get(name)
@@ -305,6 +325,10 @@ class ToolRegistry:
     def replay_safe(self, name: str) -> bool:
         tool = self._tools.get(name)
         return bool(tool and tool.replay_safe)
+
+    def supports_background(self, name: str) -> bool:
+        tool = self._tools.get(name)
+        return bool(tool and tool.background_safe)
 
     async def call(self, ctx: ToolContext, name: str, raw_arguments: str | dict, allowed: list[str]) -> tuple[bool, ToolOutput]:
         started = time.monotonic()
@@ -342,6 +366,10 @@ class ToolRegistry:
             return False, ToolOutput(f"错误：参数不是合法 JSON（{error}）", error_code="INVALID_ARGUMENTS")
         except ValidationError as error:
             return False, ToolOutput("错误：参数校验失败\n" + _validation_text(error), error_code="INVALID_ARGUMENTS")
+        if tool.contract is not None:
+            status = capability_status(ctx, tool.contract)
+            if not status["available"]:
+                return False, ToolOutput(status["reason"], error_code=status["error_code"])
         decision = evaluate(ctx, name, parsed.model_dump())
         if decision and not enforce(ctx, name, parsed.model_dump(), decision):
             return False, ToolOutput("错误：" + decision.reason, error_code="PERMISSION_DENIED")
@@ -373,6 +401,9 @@ class ToolRegistry:
         try:
             async with guard:
                 with capture_changes(lambda pid, path, before, after: record_change(ctx, pid, path, before, after)):
+                    if tool.contract is not None:
+                        await refresh_preconditions(ctx, tool.contract, parsed.model_dump())
+                        check_preconditions(ctx, tool.contract, parsed.model_dump())
                     output = await tool.handler(ctx, parsed)
         except TimeoutError as error:
             # TimeoutError is an OSError subclass; this clause must precede the OSError tuple below.
@@ -404,6 +435,16 @@ class ToolRegistry:
         if guard.expired():
             # A handler may suppress cancellation while cleaning up. That is still a timeout.
             return expired(True)
+        if tool.contract is not None and tool.contract.result is not None:
+            try:
+                if isinstance(output, dict):
+                    tool.contract.result.model_validate(output)
+                else:
+                    tool.contract.result.model_validate_json(output.text if isinstance(output, ToolOutput) else output)
+            except (ValueError, TypeError) as error:
+                return False, ToolOutput(f"工具 {name} 的结果不符合动作契约，请检查已生成的产物：{error}",
+                    artifacts=getattr(output, "artifacts", []), usage=getattr(output, "usage", {}),
+                    error_code="ACTION_RESULT_INVALID", uncertain=not tool.replay_safe)
         if isinstance(output, dict):
             output = ToolOutput(json.dumps(output, ensure_ascii=False, indent=1))
         elif isinstance(output, str):

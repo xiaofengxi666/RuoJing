@@ -1,0 +1,30 @@
+.publish-flow { display: flex; flex-direction: column; gap: 18px; font-size: 13px; line-height: 1.7; }
+.publish-steps { display: flex; gap: 24px; padding-left: 20px; color: var(--text-dim); flex-wrap: wrap; }
+.publish-version { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.publish-scopes { border: 1px solid var(--border); border-radius: 12px; padding: 12px 16px; }
+.publish-scopes legend { padding: 0 6px; }
+.publish-scopes label { display: flex; gap: 12px; align-items: center; min-height: 64px; cursor: pointer; }
+.publish-scopes span { display: flex; flex-direction: column; }
+.publish-scopes small { color: var(--text-dim); }
+.publish-confirm { display: flex; gap: 10px; align-items: flex-start; }
+.publish-confirm input { margin-top: 6px; flex-shrink: 0; }
+.publish-result { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 16px; }
+.publish-result p { margin-top: 8px; }
+.publish-help { display: flex; align-items: flex-start; gap: 8px; color: var(--text-dim); font-size: 12px; }
+.gallery-settings { border: 0; padding: 0; display: grid; gap: 12px; min-width: 0; }
+.gallery-settings label, .gallery-entry > label { display: flex; flex-direction: column; gap: 6px; }
+.gallery-settings input, .gallery-settings textarea, .gallery-entry textarea, .gallery-entry select { width: 100%; min-width: 0; }
+.gallery-picker-heading { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+.gallery-picker small, .gallery-entry small, .gallery-selection-count { color: var(--text-dim); font-size: 12px; }
+.gallery-search { display: flex; align-items: center; gap: 8px; }
+.gallery-search input { flex: 1; min-width: 0; }
+.gallery-project-list { max-height: 210px; overflow-y: auto; margin-top: 10px; border: 1px solid var(--border); border-radius: 12px; padding: 8px 12px; }
+.gallery-project-choice { display: flex; align-items: center; gap: 10px; min-height: 44px; cursor: pointer; }
+.gallery-project-choice span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.gallery-project-choice input, .gallery-project-choice small { flex-shrink: 0; }
+.gallery-selected { display: grid; gap: 14px; }
+.gallery-entry { min-width: 0; display: grid; gap: 12px; border: 1px solid var(--border); border-radius: 12px; padding: 12px 16px; }
+.gallery-entry legend { padding: 0 6px; max-width: 100%; overflow-wrap: anywhere; font-weight: 600; }
+.gallery-entry-meta, .gallery-entry-actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.gallery-selection-count { margin-right: auto; }
+@media (max-width: 600px) { .gallery-entry { padding: 10px; } .gallery-picker-heading { align-items: flex-start; } }

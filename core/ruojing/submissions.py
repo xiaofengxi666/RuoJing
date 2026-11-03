@@ -29,6 +29,7 @@ class RunInput(BaseModel):
     review_plan: bool = False
     goal_mode: bool = False
     knowledge_enabled: bool = True
+    permission_mode: Literal["ask", "auto"] = "auto"
     attachments: list[AttachmentIn] = Field(default_factory=list, max_length=10)
     workflow: Literal["auto", "direct", "default", "custom"] = "auto"
     workflow_steps: list[Literal["design", "model", "viewer", "audio"]] = Field(default_factory=list, max_length=4)
@@ -57,7 +58,7 @@ class Submission(RunInput):
 class CallResolution(BaseModel):
     session_id: str = Field(min_length=1, max_length=200)
     key: str = Field(min_length=1, max_length=100)
-    decision: Literal["retry", "skip", "answer"]
+    decision: Literal["retry", "skip", "answer", "reconnect"]
     value: str = Field("", max_length=4000)
 
 
@@ -88,6 +89,7 @@ class TaskGateway:
         # Preserve idempotency for requests saved before harness selection existed.
         fingerprint_payload = {key: value for key, value in payload.items()
                                if not (key == "harness_id" and value == "default")
+                               and not (key == "permission_mode" and value == "auto")
                                and not (key in {"creation_stage", "validation_brief", "feedback_id"} and value is None)}
         def start(metadata, identity):
             if before_start:

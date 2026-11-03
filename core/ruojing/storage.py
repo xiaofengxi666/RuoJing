@@ -493,12 +493,16 @@ class Storage:
 
     def game_revision(self, pid: str) -> str:
         """Content identity for QA evidence; generated engine caches/build outputs are excluded."""
+        from .asset_lineage import revision_bytes
         with self._lock:
             digest = hashlib.sha256()
             for relative in self.list_game_files(pid):
                 digest.update(relative.encode("utf-8") + b"\0")
                 file_hash, _ = self.game_file_digest(pid, relative)
                 digest.update(bytes.fromhex(file_hash))
+            lineage = revision_bytes(self, pid)
+            if lineage:
+                digest.update(b"\0ruojing-model-imports-v1\0" + lineage)
             return digest.hexdigest()
 
     # ---- runs -----------------------------------------------------------------------------------

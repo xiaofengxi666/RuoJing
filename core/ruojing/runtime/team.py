@@ -31,8 +31,8 @@ from .tools import ToolContext, ToolFailure, ToolRegistry, registry
 from .task_approval import TaskApprovalDenied, require_task_approval
 from .hooks import HookBlocked, dispatch as dispatch_hook, remember_notes, require as require_hook
 from .peer_review import REVIEW_TOOLS, open_findings as peer_findings, review_scope, schedule_reviews
+from .handoff import task_handoff
 
-RESULT_LIMIT = 3000
 # 调用外部生成服务或 Blender 的工具耗时远超普通推理；下游数相同时这类任务先开工，与较短的任务重叠执行。
 SLOW_TOOLS = {"generate_3d_model": 2, "rig_and_animate": 2, "render_sprites": 2, "build_parametric_model": 2,
               "generate_image": 1}
@@ -251,6 +251,7 @@ def _workflow_plan(project: dict, prompt: str, steps: list[str], production_rout
 
 class Team:
     def __init__(self, services):
+        self._inboxes = {}
         self.services = services
         self.active: dict[str, asyncio.Task] = {}
         self.runs: dict[str, dict] = {}
@@ -271,7 +272,10 @@ class Team:
               production_route: str | None = None, canvas_plan: dict | None = None, canvas: dict | None = None,
               submission: dict | None = None, identity: str | None = None, harness_id: str = "default",
               harness_snapshot: HarnessSnapshot | None = None, creation_stage: str | None = None,
-              validation_brief: dict | None = None, feedback_id: str | None = None) -> dict:
+              validation_brief: dict | None = None, feedback_id: str | None = None,
+              permission_mode: str = "auto") -> dict:
+        if permission_mode not in {"ask", "auto"}:
+            raise ValueError("权限模式须为 ask 或 auto")
         project = self.services.storage.get_project(pid)
         creation_stage = creation_stage if creation_stage is not None else project.get("creation_stage")
         if creation_stage is not None and creation_stage not in STAGES:
@@ -333,7 +337,7 @@ class Team:
         run = dict(id=identity or new_id("run"), project_id=pid, prompt=prompt, mode=mode, role=role, status="queued",
                    skill_ids=list(dict.fromkeys(skill_ids)) if skill_ids is not None else None,
                    team_id=team_id, quality=selected_quality, goal_mode=bool(goal_mode), attachments=attached,
-                   knowledge_enabled=knowledge_enabled, workflow=workflow,
+                   knowledge_enabled=knowledge_enabled, workflow=workflow, permission_mode=permission_mode,
                    production_route=production_route,
                    workflow_steps=list(workflow_steps or []),
                    plan_summary="", tasks=[], notes=[], replans=[], summary="", error="", created_at=now(), finished_at=None,
@@ -386,12 +390,13 @@ class Team:
     def get(self, rid: str) -> dict:
         return self.runs.get(rid) or self.services.storage.find_run(rid)
 
-    def steer(self, rid: str, text: str, request_id: str, *, visual_decision=None) -> dict:
+    def steer(self, rid: str, text: str, request_id: str, *, visual_decision=None, target_task_id=None) -> dict:
         run = self.get(rid)
         items = run.setdefault("steering", [])
         previous = next((item for item in items if item["id"] == request_id), None)
         if previous:
-            if previous["text"] != text or previous.get("visual_decision_input") != visual_decision:
+            if (previous["text"] != text or previous.get("visual_decision_input") != visual_decision
+                    or previous.get("target_task_id") != target_task_id):
                 raise ValueError("该发送标识已用于其他指令，请重新发送。")
             return previous
         task = self.active.get(rid)
@@ -401,10 +406,16 @@ class Team:
             raise ValueError("本次运行已停止或等待恢复，请恢复运行或发起新任务。")
         if not text.strip() or len(text) > 4000:
             raise ValueError("补充要求须为 1–4000 字。")
+        if target_task_id is not None:
+            target = next((entry for entry in run["tasks"] if entry["id"] == target_task_id and not entry.get("superseded")), None)
+            if not target or target["status"] not in {"pending", "running"}:
+                raise ValueError("只能向本次运行中尚未完成的任务补充要求。")
         active_items = [item for item in items if item.get("status") != "withdrawn"]
         if len(active_items) >= 20 or sum(len(item["text"]) for item in active_items) + len(text) > 32000:
             raise ValueError("本次运行的补充要求已达上限，请等待结束后发起新任务。")
         item = dict(id=request_id, seq=len(items) + 1, text=text, created_at=now(), status="queued", tasks=[])
+        if target_task_id:
+            item["target_task_id"] = target_task_id
         if visual_decision is not None:
             from ..visual import VisualDecision
             decision = VisualDecision.model_validate(visual_decision).model_dump()
@@ -430,7 +441,15 @@ class Team:
             items.pop()
             raise
         self._emit(run, "run.steering", {"items": items})
+        self._inbox(run).notify()
         return item
+
+    def _inbox(self, run):
+        from .inbox import RunInbox
+        inbox = self._inboxes.get(run["id"])
+        if inbox is None or inbox.run is not run:
+            inbox = self._inboxes[run["id"]] = RunInbox(run)
+        return inbox
 
     def update_steering(self, rid: str, sid: str, text: str) -> dict:
         run = self.get(rid)
@@ -592,21 +611,27 @@ class Team:
                     if value["blocked"] and stage_id not in stage_tokens:
                         raise RunBudgetPause(budget.snapshot(stage_id))
             journals = self._journals(run)
+            receipts_restored = self._inbox(run).restore_receipts(journals)
             pending = [item for journal in journals for item in journal.pending(registry)]
             known = {(item["session_id"], item["key"]) for item in pending}
             by_pending = {(item["session_id"], item["key"]): item for item in pending}
             supplied = [(item["session_id"], item["key"]) for item in resolutions]
             if len(set(supplied)) != len(supplied) or any(key not in known for key in supplied) or any(
-                    item["decision"] not in {"retry", "skip", "answer"} for item in resolutions):
+                    item["decision"] not in {"retry", "skip", "answer", "reconnect"} for item in resolutions):
                 raise RecoveryRequired("待核对调用已改变，请刷新运行详情后重试。")
             for item in resolutions:
                 value = str(item.get("value") or "").strip()
+                if item["decision"] == "reconnect" and not by_pending[(item["session_id"], item["key"])].get("resumable"):
+                    raise RecoveryRequired("此调用没有完整且受支持的远程回执，不能自动接回。")
                 if item["decision"] == "answer":
                     if by_pending[(item["session_id"], item["key"])]["tool"] != "ask_user" or not value:
                         raise RecoveryRequired("只有待回答的问题可以提交回答，且回答不能为空。")
                 elif value:
-                    raise RecoveryRequired("重试或跳过不需要回答内容。")
+                    raise RecoveryRequired("接回、重试或跳过不需要回答内容。")
             by_session = {j.identity["session_id"]: j for j in journals}
+            # Explicit skip/retry choices win; otherwise reconnect known paid work on resume/startup.
+            resolutions = [*resolutions, *(dict(session_id=item["session_id"], key=item["key"], decision="reconnect")
+                for item in pending if item.get("resumable") and (item["session_id"], item["key"]) not in supplied)]
             for item in resolutions:
                 by_session[item["session_id"]].resolve(item["key"], item["decision"], item.get("value", ""))
             if max_run_tokens is not None:
@@ -623,6 +648,8 @@ class Team:
                 run.pop("pause_reason", None)
             pending = [item for journal in journals for item in journal.pending(registry)]
             run["pending_calls"] = pending
+            if receipts_restored:
+                self._save(run)
             run.pop("recovery_error", None)
             for journal in journals:
                 for event in journal.events:
@@ -745,6 +772,7 @@ class Team:
                 if acquired:
                     project_lock.release()
                 self.active.pop(run["id"], None)
+                self._inboxes.pop(run["id"], None)
                 self._budgets.pop(run["id"], None)
                 if lease := self._leases.pop(run["id"], None):
                     lease.close()
@@ -821,7 +849,9 @@ class Team:
         done = [t["id"] for t in active if t["status"] == "completed"]
         instructions = ("请在已有成果上落实用户补充要求，先检查当前文件和完成记录；"
                         "已经满足的部分只需核对，不要重复制作。保留原始目标，冲突以最新要求为准。\n" +
-                        "\n".join(f"[{item['seq']}] {item['text']}" for item in pending))
+                        "\n".join(f"[{item['seq']}] " +
+                                  (f"[仅针对任务 {item['target_task_id']}] " if item.get("target_task_id") else "") +
+                                  item["text"] for item in pending))
         plan = None
         if run["mode"] == "team":
             self._set_status(run, "planning")
@@ -1374,7 +1404,7 @@ class Team:
                 task["acceptance_hash"] = contract_hash(run["acceptance"])
                 self._save(run)
             ctx.state["regression_scenarios"] = task["regression_scenarios"]
-        system = self._system(role, project, run)
+        system = self._system(role, project, run, task=task)
         brief = self._brief(run, task)
         max_steps = run.get("production", {}).get("max_steps", int(run.get("runtime_settings", {}).get("max_steps", 24)))
         if task.get("peer_review"):
@@ -1641,22 +1671,10 @@ class Team:
         digest = "\n".join(lines)
         if run["mode"] == "expert":
             return digest if len(run["tasks"]) > 1 else run["tasks"][0]["result"] or run["tasks"][0]["error"]
-        if run.get("routing", {}).get("strategy") == "focused":
-            return digest  # Already grounded in task and verification results; no extra summary call.
-        revision = max((item["seq"] for item in run.get("steering", []) if item["status"] == "scheduled"), default=0)
-        ctx = self._ctx(run, None, "producer", session_id=f"summary:{revision}" if revision else "summary")
-        agent = Agent(replace(self._roles(run)["producer"], tools=[]), self.services.model, ToolRegistry(), ctx,
-                      max_steps=1, model_purpose="summary", system="你是游戏制作人，请向用户写一份简洁的交付说明（中文 Markdown）：完成了什么、怎么玩、"
-                      "主要文件与资产、已知问题与下一步建议。不要编造未在任务成果中出现的内容。"
-                      "程序给出未完成原因时，明确说明未完成，不能宣称已通过验收或可交付。")
-        result = await agent.run(f"用户需求：{run['prompt']}\n引擎：{project['engine']}\n方案：{run['plan_summary']}\n"
-                                 f"未完成原因：{run.get('error') or '无'}\n任务成果：\n{digest}")
-        self._add_usage(run, result.usage, ctx.session_id, result.model_calls)
-        if result.status != "completed":
-            return digest
-        skipped = [t for t in run["tasks"] if optional_skip(t) and not t.get("superseded")]
-        notice = "\n\n已跳过的可选任务：\n" + "\n".join(f"- {t['title']}：{t['result']}" for t in skipped) if skipped else ""
-        return result.text + notice
+        # Delivery wording must not consume the budget needed for production and
+        # verification, nor interrupt an otherwise finished run. All statements
+        # below come from recorded results; completion still uses the same gates.
+        return "## 交付说明\n\n" + digest
 
     def _attachments(self, pid: str, items: list[dict]) -> list[dict]:
         """校验用户附上的资产与工程文件，冻结为运行快照（名称、类型），供各专家的系统提示引用。"""
@@ -1681,7 +1699,7 @@ class Team:
         return resolved
 
     # ---- prompts --------------------------------------------------------------------------------
-    def _system(self, role, project: dict, run: dict | None = None) -> str:
+    def _system(self, role, project: dict, run: dict | None = None, *, task: dict | None = None) -> str:
         # 稳定前缀：通用规范、角色定义与引擎指南放最前，便于跨任务/跨步命中 Prompt Cache。
         harness = self._harness(run)
         if harness is not None:
@@ -1712,7 +1730,9 @@ class Team:
             if production := run.get("production"):
                 dynamic.append(quality_prompt(production))
             dynamic.append(iteration_prompt(run))
-            dynamic.append(context_prompt(run.get("context", {}), role.id))
+            query = f"{task['title']}\n{task['instructions']}" if task else run.get("prompt", "")
+            dynamic.append(context_prompt(run.get("context", {}), role.id, query=query,
+                                          skill_ids=(task or {}).get("skill_ids") or None))
             dynamic.append(memory_prompt(run.get("context", {}).get("project_memories", [])))
             if profile := run.get("context", {}).get("team"):
                 dynamic.append(f"# 自定义专家团：{profile['name']}\n{profile['description']}\n"
@@ -1759,11 +1779,12 @@ class Team:
         if run["plan_summary"]:
             text.append(f"# 制作方案\n{run['plan_summary']}")
         if upstream:
+            root = self.services.storage.game_dir(run["project_id"])
+            has_evidence = any(t.get(key) for t in upstream for key in ("engine_checks", "qa", "experience", "peer_review_report"))
+            revision = self.services.storage.game_revision(run["project_id"]) if has_evidence else ""
+            acceptance_hash = contract_hash(run["acceptance"]) if run.get("acceptance") else None
             text.append("# 上游任务成果\n" + "\n\n".join(
-                f"## {self._roles(run)[t['role']].name}·{t['title']}\n{t['result'][:RESULT_LIMIT]}"
-                + (f"\n产出：{', '.join(t['artifacts'][:20])}" if t["artifacts"] else "")
-                + ("\n测试报告：" + json.dumps(t["qa"], ensure_ascii=False)[:RESULT_LIMIT] if t.get("qa") else "")
-                + ("\n体验报告：" + json.dumps(t["experience"], ensure_ascii=False)[:RESULT_LIMIT] if t.get("experience") else "")
+                task_handoff(t, self._roles(run)[t['role']].name, root, revision, acceptance_hash)
                 for t in upstream))
         skipped = [t for t in run["tasks"] if optional_skip(t) and not t.get("superseded")]
         if skipped:
@@ -1836,7 +1857,8 @@ class Team:
     def _ctx(self, run, task_id, role, *, session_id=None) -> ToolContext:
         from ..visual_context import run_visual_context
         ctx = ToolContext(self.services, run["project_id"], run_id=run["id"], task_id=task_id, role=role,
-                          session_id=session_id or f"task:{task_id}", harness=self._harness(run))
+                          session_id=session_id or f"task:{task_id}", harness=self._harness(run),
+                          permission_mode=run.get("permission_mode", "auto"))
         ctx.visual_context = lambda: run_visual_context(run, task_id)
         ctx.token_budget = self._budget(run)
         task = next((t for t in run["tasks"] if t["id"] == task_id), None)
@@ -1861,7 +1883,9 @@ class Team:
             ctx.state["workspace"] = workspace
         if route := run.get("routing"):
             ctx.state["model_tier"] = "focused" if route["strategy"] == "focused" else "complex"
-        ctx.steering = lambda: run.get("steering", [])
+        inbox = self._inbox(run)
+        ctx.steering = lambda: inbox.messages(task_id)
+        ctx.wait_for_steering = lambda after: inbox.wait(task_id, after)
         if run.get("acceptance_version"):
             ctx.state["acceptance_required"] = role == "producer" and (
                 session_id == "plan" or (session_id or "").startswith(("plan:", "steer:")))

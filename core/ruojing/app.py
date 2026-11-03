@@ -20,10 +20,13 @@ from . import tools as _tools  # noqa: F401 — registers the built-in tools
 from .modeling.spec import ModelSpec
 from .library import LibraryConflict
 from .library_api import router as library_router
+from .skill_market_api import router as skill_market_router
 from .capability_api import router as capability_router
 from .model_api import router as model_router
 from .storage_api import router as storage_router
 from .commerce_api import router as commerce_router
+from .publishing_api import router as publishing_router
+from .gallery_api import router as gallery_router
 from .history_api import router as history_router
 from .examples_api import router as examples_router
 from .community_api import router as community_router
@@ -58,13 +61,16 @@ async def lifespan(app: FastAPI):
     await app.state.team.restore()
     app.state.always_on.start()
     services.library.sources.start()
+    services.scene_observer.start()
     try:
         yield
     finally:
+        services.market_login.close()
         await app.state.always_on.close()
         await services.library.sources.close()
         await services.skilldev.shutdown()
         await app.state.team.shutdown()
+        await services.scene_observer.close()
         if close := getattr(services.model, "aclose", None):
             await close()
         await asyncio.to_thread(services.preview.close)
@@ -77,10 +83,13 @@ app.include_router(task_changes_router)
 app.include_router(iteration_router)
 app.include_router(runtime_router)
 app.include_router(library_router)
+app.include_router(skill_market_router)
 app.include_router(capability_router)
 app.include_router(model_router)
 app.include_router(storage_router)
 app.include_router(commerce_router)
+app.include_router(publishing_router)
+app.include_router(gallery_router)
 app.include_router(history_router)
 app.include_router(examples_router)
 app.include_router(community_router)
@@ -629,6 +638,7 @@ class SteeringIn(BaseModel):
     text: str = Field(min_length=1, max_length=4000)
     request_id: str = Field(min_length=1, max_length=80, pattern=r"^[A-Za-z0-9_-]+$")
     visual_decision: VisualDecision | None = None
+    target_task_id: str | None = Field(None, min_length=1, max_length=100)
 
 
 class SteeringUpdateIn(BaseModel):
@@ -640,7 +650,8 @@ class SteeringUpdateIn(BaseModel):
 async def steer_run(request: Request, rid: str, body: SteeringIn):
     try:
         return request.app.state.team.steer(rid, body.text, body.request_id,
-            visual_decision=body.visual_decision.model_dump() if body.visual_decision else None)
+            visual_decision=body.visual_decision.model_dump() if body.visual_decision else None,
+            target_task_id=body.target_task_id)
     except KeyError:
         raise HTTPException(404, "运行不存在") from None
     except ValueError as error:
@@ -766,13 +777,18 @@ async def play(request: Request, pid: str, path: str):
 
 
 @app.get("/api/projects/{pid}/preview")
-async def preview_url(request: Request, pid: str):
+def preview_url(request: Request, pid: str, snapshot: bool = False):
     svc = services(request)
     project = _project(request, pid)
     path = svc.engine_for(project).preview_path(svc.storage.game_dir(pid))
     if not path:
         raise HTTPException(404, "尚未生成可试玩页面")
     parent = request.state.creator_origin
+    if snapshot:
+        try:
+            return svc.preview.snapshot(pid, path, parent)
+        except (ValueError, OSError) as error:
+            raise HTTPException(409, str(error)) from None
     return {"url": svc.preview.grant(pid, path, parent)}
 
 

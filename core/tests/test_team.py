@@ -74,6 +74,9 @@ def test_team_plans_runs_concurrently_and_fixes_qa_findings(services):
     assert tasks["qa1"]["qa"]["passed"] is True
     assert "没有重开按钮" in tasks["fix1_web_engineer"]["instructions"]
     assert run["summary"].startswith("## 交付说明")
+    assert "实现完成" in run["summary"] and "QA" in run["summary"]
+    assert not any(not request["tools"] and "交付说明" in request["messages"][0]["content"]
+                   for request in svc.model.requests)
     game = svc.storage.game_dir(project["id"])
     assert (game / "GDD.md").is_file() and (game / "index.html").is_file()
     # Upstream results are handed to dependent tasks.
@@ -264,16 +267,16 @@ def test_repair_round_limit_preserves_failed_final_verdict(services):
     assert run["summary"].startswith("本次运行未完成")
 
 
-def test_file_change_during_summary_invalidates_qa(services):
-    svc = None
+def test_file_change_during_summary_invalidates_qa(services, monkeypatch):
+    svc = services(minimal_script)
+    summarize = Team._summarize
 
-    def scenario(messages, tools):
-        if not tools:
-            project = svc.storage.list_projects()[0]
-            svc.storage.write_game_file(project["id"], "changed.js", "throw Error('new change')")
-        return minimal_script(messages, tools)
+    async def changed_summary(team, run, project):
+        result = await summarize(team, run, project)
+        svc.storage.write_game_file(project["id"], "changed.js", "// external edit during finalization\n")
+        return result
 
-    svc = services(scenario)
+    monkeypatch.setattr(Team, "_summarize", changed_summary)
     run = execute_run(svc)
     assert run["status"] == "incomplete"
     assert "当前工程版本" in run["error"]

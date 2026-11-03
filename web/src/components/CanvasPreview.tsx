@@ -582,7 +582,7 @@ function StageProperties({ context }: { context: PreviewContext }) {
         </button>
       </section>
       <section className="st-card st-fields cv-node-body">
-        <NodeFields node={selected} set={(patch, key) => context.update(selected.id, patch, key)} />
+        <NodeFields node={selected} nodes={context.nodes} set={(patch, key) => context.update(selected.id, patch, key)} />
       </section>
       {directCount > 0 && (
         <button type="button" className="st-primary full" disabled={busy} onClick={context.quickApply}>

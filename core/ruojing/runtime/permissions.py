@@ -10,6 +10,12 @@ from .rollout import RecoveryRequired, SessionJournal, rollout_dir
 POLICY_VERSION = 1
 FILE_TOOLS = {"read_file", "write_file", "edit_file", "delete_file", "patch_files", "import_asset"}
 ENGINE_TOOLS = {"engine_validate", "engine_run", "engine_export", "engine_open"}
+# Local reads and internal coordination do not perform the operations described by
+# the composer's "ask" mode. Other tools require a call-specific user decision.
+ASK_FREE_TOOLS = {"read_project", "list_files", "read_file", "read_tool_output", "search_files", "list_assets", "engine_detect",
+                  "lookup_api", "read_runtime_errors", "read_notes", "search_knowledge",
+                  "read_knowledge", "use_skill", "submit_plan", "post_note", "ask_user",
+                  "report_qa", "report_peer_review"}
 
 
 def fingerprint(value):
@@ -88,6 +94,10 @@ def evaluate(ctx, name, arguments):
                  "revision": ctx.services.storage.game_revision(ctx.project_id)}
         reason = "此引擎操作尚未执行，可能运行工程脚本并访问本机资源。请检查当前工程后允许本次调用；工程变化后须重新确认。"
         rule = "native_engine"
+    elif ctx.permission_mode == "ask" and name not in ASK_FREE_TOOLS:
+        scope = {"permission_mode": "ask", "revision": ctx.services.storage.game_revision(ctx.project_id)}
+        reason = "本次任务选择了每次询问。此操作尚未执行，请检查工具和参数后允许或拒绝本次调用。"
+        rule = "ask_mode"
     else:
         return Decision("allow", "task_scope", "当前任务授权范围内的工具操作。")
     target = fingerprint([POLICY_VERSION, ctx.project_id, str(ctx.services.storage.game_dir(ctx.project_id).resolve()),

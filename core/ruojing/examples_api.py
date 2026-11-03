@@ -58,6 +58,14 @@ def list_examples():
     return [_public(example_id, _load(example_id)[1]) for example_id in _example_dirs()]
 
 
+@router.get("/{example_id}/preview")
+def preview_example(example_id: str, request: Request):
+    directory, _ = _load(example_id)
+    url = request.app.state.services.preview.grant_files(
+        f"example:{example_id}", dict(_game_files(directory)), "index.html", request.state.creator_origin)
+    return {"url": url}
+
+
 @router.post("/{example_id}/remix")
 def remix_example(example_id: str, request: Request):
     directory, meta = _load(example_id)

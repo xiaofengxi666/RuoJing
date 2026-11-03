@@ -1,0 +1,61 @@
+{
+  "id": "claude-code-game-studios",
+  "name": "Claude Code Game Studios",
+  "label": "游戏工作室",
+  "version": 1,
+  "upstream_version": "1.2.0",
+  "license": "MIT",
+  "homepage": "https://github.com/Donchitos/Claude-Code-Game-Studios",
+  "copyright": "Copyright (c) 2026 Donchitos",
+  "id_prefix": "studio-",
+  "adapted": true,
+  "categories": {"production": "制作与交接", "quality": "体验与交付"},
+  "category_notes": {
+    "production": "沿用当前项目、已确认计划和若境专家分工。流程深度随任务规模裁剪，使用现有任务说明与团队笔记承载交接，不新增固定文档审批链。",
+    "quality": "验收依赖当前版本的真实证据。未评估不是通过；自动试玩、人工反馈与源码检查分别记录，不能互相替代。"
+  },
+  "skills": [
+    {
+      "path": "skills/production/production-brief",
+      "source": ".claude/docs/config-resolution.md",
+      "name": "轻量制作简报",
+      "description": "将游戏创意整理为最小可玩目标、明确的范围和可验证标准；按原型、协作开发或交付阶段裁剪流程，避免小任务被文档流程拖慢。",
+      "roles": ["producer", "designer", "architect"]
+    },
+    {
+      "path": "skills/production/story-readiness",
+      "source": ".claude/skills/story-readiness/CONTRACT.md",
+      "name": "任务就绪与交接",
+      "description": "开工或跨专家交接前，核对输入文件、依赖、文件归属、接口及验收方式，给出已就绪、需补充、有阻塞或未评估的具体结论。",
+      "roles": ["producer", "designer", "architect", "artist", "modeler", "sound_designer", "motion_designer", "vfx_engineer", "godot_engineer", "web_engineer", "engine_engineer"]
+    },
+    {
+      "path": "skills/production/scope-check",
+      "source": ".claude/skills/scope-check/SKILL.md",
+      "name": "范围与变更检查",
+      "description": "对照已确认需求检查新增、遗漏和保留行为，提出保留或延期建议；缺少有效基线时明确未评估，不把空记录当作没有范围变化。",
+      "roles": ["producer", "designer", "architect", "qa"]
+    },
+    {
+      "path": "skills/quality/vertical-slice",
+      "source": ".claude/skills/vertical-slice/SKILL.md",
+      "name": "最小可玩切片",
+      "description": "先打通一段完整的开始、挑战、反馈和重开流程，再扩展内容；检查核心体验和制作可行性，为继续、调整或停止提供证据。",
+      "roles": ["producer", "designer", "godot_engineer", "web_engineer", "engine_engineer", "qa", "playtester"]
+    },
+    {
+      "path": "skills/quality/playtest-report",
+      "source": ".claude/skills/playtest-report/SKILL.md",
+      "name": "试玩反馈分诊",
+      "description": "将实际试玩记录拆分为实现缺陷、设计理解、数值平衡和体验打磨，注明版本、操作与证据，分配给对应专家并确定优先修复项。",
+      "roles": ["producer", "designer", "qa", "playtester"]
+    },
+    {
+      "path": "skills/quality/release-checklist",
+      "source": ".claude/skills/release-checklist/SKILL.md",
+      "name": "交付就绪检查",
+      "description": "按本次引擎、目标设备和交付范围核对工程、资源、玩法与已知问题；区分通过、失败、未验证和不适用，准确说明可交付内容。",
+      "roles": ["producer", "qa", "playtester", "godot_engineer", "web_engineer", "engine_engineer"]
+    }
+  ]
+}

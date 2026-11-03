@@ -306,6 +306,15 @@ OBSERVE = """(() => {
 })()"""
 
 
+MODEL_OBSERVE = """(() => {
+  if (typeof window.__ruojingModelEvidence !== 'function') return null;
+  try {
+    const text = JSON.stringify(window.__ruojingModelEvidence());
+    return text && text.length <= 64000 ? JSON.parse(text) : {error:'模型观测过大'};
+  } catch (error) { return {error:String(error).slice(0,500)}; }
+})()"""
+
+
 async def perform(cdp: CDP, step: PlayStep):
     if step.action == "key":
         key, code = KEYS[step.key]
@@ -484,6 +493,10 @@ async def run_scenario(browser: str, game_dir: Path, output: Path, scenario: Pla
                                              "只有验收目标确实对应可见 DOM 文字时，才改用 source=\"text\" 断言。")
                         before = await cdp.evaluate(OBSERVE)
                         result["initial"] = before
+                        async def observe_models():
+                            sample = await cdp.evaluate(MODEL_OBSERVE)
+                            if sample is not None:
+                                result.setdefault("model_observations", []).append(sample)
                         # Optional diagnostics have their own bound and must not consume
                         # the gameplay watchdog or turn a passed scene into a timeout.
                         deadline = scenario_timeout.when()
@@ -509,6 +522,7 @@ async def run_scenario(browser: str, game_dir: Path, output: Path, scenario: Pla
                             return name
 
                         await capture("初始画面")
+                        await observe_models()
                         # Reserve explicit keyframes before allocating incidental
                         # assertion screenshots; an early busy scene must not crowd them out.
                         capture_indices = {len(scenario.steps) - 1, *(i for i, step in enumerate(scenario.steps) if step.capture)}
@@ -531,6 +545,7 @@ async def run_scenario(browser: str, game_dir: Path, output: Path, scenario: Pla
                                 if index in capture_indices:
                                     entry["screenshot"] = await capture(step.label, final=index == len(scenario.steps) - 1, step_index=index)
                                 before = after
+                                await observe_models()
                             except (ValueError, TimeoutError) as error:
                                 entry["error"] = str(error)
                                 result["errors"].append(str(error))

@@ -15,11 +15,15 @@ import {
 import type { AlignMode, Diff, Guide, Pending, Rect } from '../canvas'
 import { CanvasSaver, canvasRunProgress, draftKey, mergeDocuments, readDrafts, same, type CanvasDraft, type MergeChoices, type MergeConflict, type SaveState } from '../canvas-reliability'
 import { RUN_STATUS_LABEL } from '../feed'
-import { appendGraph, findCanvasNodes, mergeExtraction, viewportNodes, type CanvasFilter } from '../canvas-workbench'
+import { appendGraph, findCanvasNodes, mergeExtraction, refreshRuleReferences, viewportNodes, type CanvasFilter } from '../canvas-workbench'
+import { canvasAIContext, edgeInView, moveRoutePoints, referenceEdges, relatedPath, routedPath, type GraphView, type PathDirection } from '../canvas-graph'
+import { remapRule } from '../canvas-rules'
 import CanvasInspector from './CanvasInspector'
 import CanvasLibrary from './CanvasLibrary'
+import CanvasAddMenu from './CanvasAddMenu'
 import CanvasDiagnostics from './CanvasDiagnostics'
-import { dependencyIsRunning } from '../canvas-diagnostics'
+import { useCanvasExecution } from './useCanvasExecution'
+import { canvasProblems, dependencyIsRunning } from '../canvas-diagnostics'
 import type {
   CanvasCompile, CanvasDoc, CanvasEdge, CanvasExtract, CanvasModelPolicy, CanvasNode, CanvasNodeData, CanvasNodeType, CanvasProposal, CanvasViewport,
   GameQuality, Project, Run, RunMode, Skill, TeamProfile, WorkflowMode,
@@ -28,7 +32,7 @@ import { engineShort, engineerFor, useToast, type Tab } from '../ui'
 import Modal from './Modal'
 import { AlignGrid, FloatingMenu, MenuItems, Minimap, ZoomMenu } from './CanvasMenus'
 import type { MenuEntry } from './CanvasMenus'
-import { NODE_GROUPS, NODE_ICONS, NodeCard } from './CanvasNodes'
+import { NODE_GROUPS, NODE_ICONS, NodeCard, type CanvasNodeActions } from './CanvasNodes'
 import { PreviewFullView, PreviewPane, useGameWatch } from './CanvasPreview'
 import type { PreviewContext } from './CanvasPreview'
 import './canvas.css'
@@ -113,6 +117,8 @@ type Drag =
   | { kind: 'pan'; x: number; y: number; start: CanvasViewport }
   | { kind: 'nodes'; x: number; y: number; origin: Record<string, { x: number; y: number }>; box: Rect; others: Rect[]; before: Doc; moved: boolean }
   | { kind: 'connect'; from: string }
+  | { kind: 'route'; edge: string; index: number; before: Doc }
+  | { kind: 'frame'; id: string; x: number; y: number; width: number; height: number; before: Doc }
   | { kind: 'marquee'; x: number; y: number; additive: Set<string> }
 type Menu = { sx: number; sy: number; wx: number; wy: number; from?: string }
 /** 右键菜单：空白处、节点（作用于当前选区）或连线。 */
@@ -143,7 +149,7 @@ type SyncOptions = RunOptions & { extra: string }
 
 function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps) {
   const toast = useToast()
-  const [doc, setDocState] = useState<Doc>({ nodes: initial.nodes, edges: initial.edges, removed: initial.removed })
+  const [doc, setDocState] = useState<Doc>({ nodes: refreshRuleReferences(initial.nodes), edges: initial.edges, removed: initial.removed })
   const [viewport, setViewport] = useState<CanvasViewport>(initial.viewport?.zoom ? initial.viewport : { x: 0, y: 0, zoom: 1 })
   const [selection, setSelection] = useState<Set<string>>(new Set())
   const [selectedEdge, setSelectedEdge] = useState<string | null>(null)
@@ -161,9 +167,18 @@ function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps
   const [sizes, setSizes] = useState<Record<string, number>>({})
   const [spaceDown, setSpaceDown] = useState(false)
   const [help, setHelp] = useState(false)
-  const [panel, setPanel] = useState<'ai' | 'sync' | 'preview' | 'inspect' | 'library'>('inspect')
+  const [panel, setPanel] = useState<'ai' | 'sync' | 'preview' | 'inspect'>('inspect')
   const [query, setQuery] = useState(''), [filter, setFilter] = useState<CanvasFilter>('all')
   const [edgeKind, setEdgeKind] = useState<'influence' | 'dependency'>('influence')
+  const [graphView, setGraphView] = useState<GraphView>('all')
+  const [pathDirection, setPathDirection] = useState<PathDirection>('off')
+  const [libraryOpen, setLibraryOpen] = useState(true)
+  const [mobileLibrary, setMobileLibrary] = useState(false)
+  const [checkRequest, setCheckRequest] = useState(0), [checking, setChecking] = useState(false)
+  const [focusMode, setFocusMode] = useState(false)
+  const [aiPinned, setAiPinned] = useState(false)
+  const [scope, setScope] = useState<string | null>(null)
+  const rootViewport = useRef<CanvasViewport | null>(null)
   const edgeKindRef = useRef(edgeKind); edgeKindRef.current = edgeKind
   const [stageOpen, setStageOpen] = useState(false)
   // 只按上下限恢复；窗口变窄时由 CSS 临时让位，不改写用户选的宽度。
@@ -201,6 +216,7 @@ function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps
   const moveFrame = useRef<number | undefined>(undefined), pendingMove = useRef<PointerEvent | null>(null), dragDraftAt = useRef(0)
   const pointer = useRef({ x: 0, y: 0 })
   const observers = useRef(new Map<string, ResizeObserver>())
+  const measurementRefs = useRef(new Map<string, (el: HTMLElement | null) => void>())
 
   // --- 自动保存：串行写入，携带上次版本防止两个窗口互相覆盖 ------------------------------------
   const [writer] = useState(() => crypto.randomUUID())
@@ -298,8 +314,10 @@ function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps
   }
   function mutate(fn: (d: Doc) => Doc, key?: string) {
     const before = docRef.current
-    const next = fn(before)
+    let next = fn(before)
     if (next === before) return
+    const refreshed = refreshRuleReferences(next.nodes)
+    if (refreshed !== next.nodes) next = { ...next, nodes: refreshed }
     if (next.nodes.length > 400 || next.edges.length > 1200) { toast('画布最多支持 400 个节点、1200 条连线'); return }
     remember(before, key)
     setDoc(next)
@@ -317,8 +335,25 @@ function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps
   const updateNode = useCallback((id: string, patch: Partial<CanvasNodeData[CanvasNodeType]>, key?: string) =>
     mutate(d => ({ ...d, nodes: d.nodes.map(n => n.id === id ? { ...n, data: { ...n.data, ...patch } } as CanvasNode : n) }), key ? `${id}:${key}` : undefined), [])
   function editNode(id: string, fn: (node: CanvasNode) => CanvasNode) { mutate(d => ({ ...d, nodes: d.nodes.map(n => n.id === id ? fn(n) : n) }), `inspect:${id}`) }
+  const latestNodeActions = useRef<CanvasNodeActions>(null!)
+  latestNodeActions.current = {
+    set: updateNode,
+    rename: (id, name) => editNode(id, n => ({ ...n, name })),
+    remove: id => removeNodes(new Set([id])),
+    toggle: id => editNode(id, n => ({ ...n, collapsed: !n.collapsed })),
+    inspect: id => { setSelection(new Set([id])); setSelectedEdge(null); setPanel('inspect') },
+    retry: id => void retryNodes([id]),
+  }
+  const nodeActions = useMemo<CanvasNodeActions>(() => ({
+    set: (...args) => latestNodeActions.current.set(...args), rename: (...args) => latestNodeActions.current.rename(...args),
+    remove: id => latestNodeActions.current.remove(id), toggle: id => latestNodeActions.current.toggle(id),
+    inspect: id => latestNodeActions.current.inspect(id), retry: id => latestNodeActions.current.retry(id),
+  }), [])
   function locateNode(id: string, field?: string, inspect = true) {
     const node = docRef.current.nodes.find(n => n.id === id)
+    if (scope && node?.layout_group !== scope) setScope(null)
+    setFocusMode(false)
+    setMobileLibrary(false)
     if (node?.layout_group && node.group_collapsed) mutate(d => ({ ...d, nodes: d.nodes.map(n => n.layout_group === node.layout_group ? { ...n, group_collapsed: false } : n) }))
     setQuery(''); setFilter('all'); setSelection(new Set([id])); setSelectedEdge(null)
     if (inspect) setPanel('inspect')
@@ -349,10 +384,12 @@ function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps
     // 副本是新节点：不带同步状态，也不占用原数值的源码位置。
     const nodes = source.nodes.map(n => {
       const copy = { ...structuredClone(n), id: ids.get(n.id)!, x: Math.round(n.x + dx), y: Math.round(n.y + dy), synced: null, source_key: null, evidence: null } as CanvasNode
+      if (scope) { copy.layout_group = scope; copy.group_collapsed = false }
       if (hasItems(copy)) copy.data.items = copy.data.items.map(i => ({ ...i, binding: null }))
+      if (copy.type === 'rule' && copy.data.structure) copy.data.structure = remapRule(copy.data.structure, ids, new Map())
       return copy
     })
-    const edges = source.edges.filter(e => ids.has(e.from) && ids.has(e.to)).map(e => ({ ...e, id: newId('e'), from: ids.get(e.from)!, to: ids.get(e.to)! }))
+    const edges = source.edges.filter(e => ids.has(e.from) && ids.has(e.to)).map(e => ({ ...e, id: newId('e'), from: ids.get(e.from)!, to: ids.get(e.to)!, ...(e.points ? { points: e.points.map(p => ({ x: p.x + dx, y: p.y + dy })) } : {}) }))
     mutate(d => ({ ...d, nodes: [...d.nodes, ...nodes], edges: [...d.edges, ...edges] }))
     setSelection(new Set(nodes.map(n => n.id)))
   }
@@ -362,22 +399,35 @@ function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps
   }
 
   // --- 几何 ---------------------------------------------------------------------------------------
-  const rectOf = (n: CanvasNode): Rect => ({ x: n.x, y: n.y, w: NODE_SPECS[n.type].width, h: sizes[n.id] || estimateHeight(n) })
+  const rectOf = (n: CanvasNode): Rect => ({ x: n.x, y: n.y, w: n.frame?.width ?? NODE_SPECS[n.type].width, h: n.frame && !n.collapsed ? n.frame.height : sizes[n.id] || estimateHeight(n) })
   const stageRect = () => stage.current!.getBoundingClientRect()
   const local = (e: { clientX: number; clientY: number }) => { const r = stageRect(); return { x: e.clientX - r.left, y: e.clientY - r.top } }
-  const measure = useCallback((id: string) => (el: HTMLElement | null) => {
-    observers.current.get(id)?.disconnect()
-    observers.current.delete(id)
-    if (!el) return
-    const observer = new ResizeObserver(() => setSizes(s => s[id] === el.offsetHeight ? s : { ...s, [id]: el.offsetHeight }))
-    observer.observe(el)
-    observers.current.set(id, observer)
+  const measure = useCallback((id: string) => {
+    if (!measurementRefs.current.has(id)) measurementRefs.current.set(id, (el: HTMLElement | null) => {
+      observers.current.get(id)?.disconnect()
+      observers.current.delete(id)
+      if (!el) return
+      const observer = new ResizeObserver(() => setSizes(s => s[id] === el.offsetHeight ? s : { ...s, [id]: el.offsetHeight }))
+      observer.observe(el)
+      observers.current.set(id, observer)
+    })
+    return measurementRefs.current.get(id)!
   }, [])
-  function fit(ids?: Set<string>, nodes = docRef.current.nodes) {
+  useEffect(() => {
+    const ids = new Set(doc.nodes.map(n => n.id))
+    for (const id of measurementRefs.current.keys()) if (!ids.has(id)) measurementRefs.current.delete(id)
+  }, [doc.nodes])
+  function fit(ids?: Set<string>, nodes = docRef.current.nodes.filter(n => !scope || n.layout_group === scope)) {
     if (!stage.current) return
     const r = stageRect()
     const chosen = nodes.filter(n => !ids?.size || ids.has(n.id))
     setViewport(fitBounds(unionRects(chosen.map(rectOf)), { x: 60, y: 50, w: r.width - 120, h: r.height - 110 }))
+  }
+  function enterGroup(name: string) {
+    if (!scope) rootViewport.current = viewRef.current
+    mutate(d => ({ ...d, nodes: d.nodes.map(n => n.layout_group === name ? { ...n, group_collapsed:false } : n) }))
+    setScope(name); setQuery(''); setFilter('all'); setSelection(new Set()); setSelectedEdge(null)
+    requestAnimationFrame(() => fit(undefined, docRef.current.nodes.filter(n => n.layout_group === name)))
   }
   function zoomBy(factor: number) {
     const r = stageRect()
@@ -429,6 +479,7 @@ function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps
   }
   function addNode(type: CanvasNodeType, wx: number, wy: number, from?: string) {
     const node = createNode(type, wx - NODE_SPECS[type].width / 2, wy - 20)
+    if (scope) node.layout_group = scope
     mutate(d => {
       const ok = from && !connectionError([...d.nodes, node], d.edges, from, node.id, edgeKindRef.current)
       return { ...d, nodes: [...d.nodes, node], edges: ok ? [...d.edges, { id: newId('e'), from: from!, to: node.id, kind: edgeKindRef.current }] : d.edges }
@@ -449,6 +500,11 @@ function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps
       if (i % 8 === 7) y += 120
     }
     return addNode(type, x, y)
+  }
+  function addFrame(x: number, y: number) {
+    const node = { ...createNode('note', x, y, '注释框'), layout_group: scope, frame: { width: 600, height: 360, color: 'amber' as const } }
+    mutate(d => ({ ...d, nodes: [...d.nodes, node] }))
+    setSelection(new Set([node.id])); setSelectedEdge(null); setPanel('inspect')
   }
   function link(from: string, to: string) {
     const error = connectionError(docRef.current.nodes, docRef.current.edges, from, to, edgeKindRef.current)
@@ -486,6 +542,14 @@ function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps
       start({ kind: 'connect', from: portOut.dataset.portOut! })
       return
     }
+    const route = target.closest<SVGElement>('[data-route]')
+    if (route && edge) { e.preventDefault(); start({ kind: 'route', edge: edge.dataset.edge!, index: Number(route.dataset.route), before: docRef.current }); return }
+    const resize = target.closest<HTMLElement>('[data-frame-resize]')
+    if (resize) {
+      const node = docRef.current.nodes.find(n => n.id === resize.dataset.frameResize)
+      if (node?.frame) { e.preventDefault(); start({ kind: 'frame', id: node.id, x: e.clientX, y: e.clientY, ...node.frame, before: docRef.current }) }
+      return
+    }
     if (edge) { setSelectedEdge(edge.dataset.edge!); setSelection(new Set()); setPanel('inspect'); return }
     if (head || card) {
       const id = (head?.dataset.nodeDrag || card!.dataset.node)!
@@ -499,7 +563,7 @@ function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps
         ids = group ? new Set(docRef.current.nodes.filter(n => n.layout_group === group).map(n => n.id)) : new Set([id])
       }
       setSelection(ids); setSelectedEdge(null)
-      if (ids.size === 1 && !e.shiftKey && !e.ctrlKey && !e.metaKey) setPanel(current => current === 'ai' || current === 'library' ? current : 'inspect')
+      if (ids.size === 1 && !e.shiftKey && !e.ctrlKey && !e.metaKey) setPanel(current => current === 'ai' && aiPinned ? current : 'inspect')
       if (!head || !ids.has(id) || (target.closest('button, input'))) return
       e.preventDefault()
       const d = docRef.current
@@ -528,6 +592,13 @@ function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps
     const p = local(e)
     pointer.current = p
     if (d.kind === 'pan') setViewport({ ...d.start, x: d.start.x + e.clientX - d.x, y: d.start.y + e.clientY - d.y })
+    else if (d.kind === 'route') {
+      const world = screenToWorld(viewRef.current, p.x, p.y)
+      const point = { x: Math.max(-1e6, Math.min(1e6, Math.round(world.x))), y: Math.max(-1e6, Math.min(1e6, Math.round(world.y))) }
+      setDoc({ ...docRef.current, edges: docRef.current.edges.map(edge => edge.id === d.edge ? { ...edge, points: edge.points?.map((v, i) => i === d.index ? point : v) } : edge) }, false)
+    } else if (d.kind === 'frame') {
+      setDoc({ ...docRef.current, nodes: docRef.current.nodes.map(n => n.id === d.id ? { ...n, frame: { ...n.frame!, width: Math.min(4000, Math.max(240, Math.round(d.width + (e.clientX - d.x) / viewRef.current.zoom))), height: Math.min(4000, Math.max(140, Math.round(d.height + (e.clientY - d.y) / viewRef.current.zoom))) } } : n) }, false)
+    }
     else if (d.kind === 'nodes') {
       if (!d.moved && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 3) return
       d.moved = true
@@ -540,7 +611,8 @@ function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps
         dx += snap.dx; dy += snap.dy
         setGuides(snap.guides)
       }
-      setDoc({ ...docRef.current, nodes: docRef.current.nodes.map(n => d.origin[n.id] ? { ...n, x: Math.round(d.origin[n.id].x + dx), y: Math.round(d.origin[n.id].y + dy) } : n) }, false)
+      setDoc({ ...docRef.current, nodes: docRef.current.nodes.map(n => d.origin[n.id] ? { ...n, x: Math.round(d.origin[n.id].x + dx), y: Math.round(d.origin[n.id].y + dy) } : n),
+        edges: moveRoutePoints(docRef.current.edges, d.before.edges, d.origin, dx, dy) }, false)
       if (Date.now() - dragDraftAt.current >= 250) { dragDraftAt.current = Date.now(); saver.update(fullDoc()) }
     } else if (d.kind === 'connect') {
       setPendingLink(old => old && { ...old, ...screenToWorld(viewRef.current, p.x, p.y) })
@@ -571,6 +643,10 @@ function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps
     drag.current = null
     if (!d || !stage.current) return
     if (d.kind === 'pan') saver.update(fullDoc())
+    if (d.kind === 'route' || d.kind === 'frame') {
+      if (e.type === 'pointercancel') setDoc(d.before)
+      else if (!same(d.before, docRef.current)) { remember(d.before); saver.update(fullDoc()) }
+    }
     if (d.kind === 'nodes') { setGuides([]); if (d.moved) { remember(d.before); saver.update(fullDoc()) } }
     if (d.kind === 'marquee') setMarquee(null)
     if (d.kind !== 'connect') return
@@ -593,7 +669,7 @@ function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps
     const card = target.closest<HTMLElement>('[data-node]'), edge = target.closest<SVGElement>('[data-edge]')
     setMenu(null); setZoomOpen(false)
     if (edge) {
-      setSelectedEdge(edge.dataset.edge!); setSelection(new Set())
+      setSelectedEdge(edge.dataset.edge!); setSelection(new Set()); setPanel('inspect')
       setCtx({ sx: p.x, sy: p.y, wx: w.x, wy: w.y, kind: 'edge', id: edge.dataset.edge })
     } else if (card) {
       // 右键不在选区内的节点时改为只选它；在选区内则作用于整个选区。
@@ -926,7 +1002,7 @@ function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps
         while (next < jobs.length) {
           const job = jobs[next++], node = job.node && structuredClone(job.node)
           if (!node) continue
-          const context = docRef.current.nodes.filter(n => n.id !== node.id && n.type !== 'note').map(nodeSummary).join('\n').slice(0, 6000)
+          const context = canvasAIContext(fullDoc(), new Set([node.id]))
           try { results.push({ node, proposal: await api.assistCanvas(project.id, { instruction: job.instruction, nodes: [node], context, model_policy: modelPolicy }) }) }
           catch (e) { failures.push({ id: node.id, name: node.name, instruction: job.instruction, error: errMsg(e) }) }
         }
@@ -948,6 +1024,8 @@ function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps
   }
   function acceptProposal() {
     if (!proposal || !selectedProposal || busy) return
+    const existing = new Set(canvasProblems(fullDoc()).map(p => `${p.id}:${p.message}`))
+    if (preview?.problems.some(p => p.severity === 'error' && !existing.has(`${p.id}:${p.message}`))) { setNotice({ text: '建议引入了新的引用或连线错误，请取消相关建议后再采纳。' }); return }
     if (proposalConflicts.some(c => !proposalChoices[c.path])) return
     if (docRef.current.nodes.length + selectedProposal.new_nodes.length > 400) { setNotice({ text: '采纳后会超过 400 个节点，请减少新增建议' }); return }
     const chosen = docRef.current.nodes.filter(n => proposal.base[n.id])
@@ -1093,12 +1171,23 @@ function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps
   const menuTypes = menu?.from ? connectionNodeTypes(doc.nodes, doc.edges, menu.from, edgeKind) : null
   const connectionErrors = useMemo(() => new Map(pendingLink ? doc.nodes.map(n => [n.id, connectionError(doc.nodes, doc.edges, pendingLink.from, n.id, edgeKind)]) : []), [pendingLink?.from, doc.nodes, doc.edges, edgeKind])
   const currentRuns = Object.values(runSnapshots).filter(run => tracked.has(run.id) || doc.nodes.some(n => n.evidence?.run_id === run.id))
+  const executionDetails = useCanvasExecution(project.id, doc.nodes, currentRuns, `${watch.version}:${watch.pending}:${watch.running}`, !!pendingTotal || watch.pending || !!watch.running,
+    new Map([...tracked].flatMap(([runId, record]) => record.ids.map(id => [id, runId] as const))))
   const canUndo = history.current.past.length > 0, canRedo = history.current.future.length > 0
   const proposed = new Set(proposal?.changes.map(c => c.id) ?? [])
   const selectedProposal = proposal ? { ...proposal, changes: proposal.changes.filter(c => proposalSelection.has(c.id)), new_nodes: proposal.new_nodes.filter((_,i) => proposalSelection.has(`new:${i}`)) } : null
+  const preview = useMemo(() => {
+    if (!proposal) return null
+    const selected = { ...proposal, changes: proposal.changes.filter(c => proposalSelection.has(c.id)), new_nodes: proposal.new_nodes.filter((_,i) => proposalSelection.has(`new:${i}`)) }
+    const box = unionRects(doc.nodes.filter(n => proposal.base[n.id]).map(rectOf))
+    const result = applyProposal({ version: 1, ...doc }, selected, { x: box ? box.x + box.w + 80 : 0, y: box?.y ?? 0 }, proposalChoices)
+    result.doc.nodes = refreshRuleReferences(result.doc.nodes)
+    return { ...result, problems: canvasProblems(result.doc) }
+  }, [proposal, proposalSelection, proposalChoices, doc])
+  const related = useMemo(() => relatedPath([...doc.edges, ...referenceEdges(doc.nodes)], proposal ? new Set(proposal.changes.filter(c => proposalSelection.has(c.id)).map(c => c.id)) : selection, proposal ? 'both' : pathDirection, graphView), [doc.edges, doc.nodes, proposal, proposalSelection, selection, pathDirection, graphView])
   const proposalConflicts = selectedProposal ? applyProposal(fullDoc(), { ...selectedProposal, new_nodes: [] }, { x: 0, y: 0 }).conflicts : []
   const extracted = extraction ? mergeExtraction(fullDoc(), extraction, extractChoices) : null
-  const matchingNodes = useMemo(() => findCanvasNodes(doc.nodes, query, filter, nodeRun), [doc.nodes, query, filter, nodeRun])
+  const matchingNodes = useMemo(() => findCanvasNodes(doc.nodes.filter(n => !scope || n.layout_group === scope), query, filter, nodeRun), [doc.nodes, query, filter, nodeRun, scope])
   const collapsedGroups = new Map<string, CanvasNode[]>()
   for (const node of matchingNodes) if (node.layout_group && node.group_collapsed) collapsedGroups.set(node.layout_group, [...(collapsedGroups.get(node.layout_group) ?? []), node])
   const groupedNodes = matchingNodes.filter(n => !n.layout_group || !n.group_collapsed || collapsedGroups.get(n.layout_group)?.[0].id === n.id)
@@ -1113,6 +1202,13 @@ function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps
     const error = connectionError(docRef.current.nodes, docRef.current.edges.filter(e => e.id !== id), edge.from, edge.to, kind)
     if (error) { toast(error); return }
     mutate(d => ({ ...d, edges: d.edges.map(e => e.id === id ? { ...e, kind } : e) }))
+  }
+  function reconnectEdge(id: string, from: string, to: string) {
+    const edge = docRef.current.edges.find(e => e.id === id)
+    if (!edge) return
+    const error = connectionError(docRef.current.nodes, docRef.current.edges.filter(e => e.id !== id), from, to, edge.kind)
+    if (error) { toast(error); return }
+    mutate(d => ({ ...d, edges: d.edges.map(e => e.id === id ? { ...e, from, to } : e) }))
   }
   async function restoreCanvasVersion(id: string, expected: string) {
     if (tracked.size) throw Error('请先结束当前画布运行')
@@ -1165,6 +1261,7 @@ function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps
   // --- 右键菜单 -------------------------------------------------------------------------------------
   const closeCtx = () => setCtx(null)
   const ctxItems: MenuEntry[] = !ctx ? [] : ctx.kind === 'edge' ? [
+    { label: '添加重路由点', icon: Plus, disabled: (doc.edges.find(e => e.id === ctx.id)?.points?.length ?? 0) >= 12, run: () => mutate(d => ({ ...d, edges: d.edges.map(e => e.id === ctx.id ? { ...e, points: [...(e.points ?? []), { x: Math.round(ctx.wx), y: Math.round(ctx.wy) }] } : e) })) },
     { label: '在中间插入规则', icon: GitBranchPlus, run: () => insertRule(ctx.id!) },
     'sep',
     { label: '删除连线', icon: Trash2, keys: 'Delete', danger: true, run: () => { mutate(d => ({ ...d, edges: d.edges.filter(e => e.id !== ctx.id) })); setSelectedEdge(null) } },
@@ -1177,11 +1274,14 @@ function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps
     { label: '让 AI 修改', icon: Sparkles, disabled: !selectedNodes.some(n => n.type !== 'note'), run: () => setPanel('ai') },
     { label: '节点检查器', icon: Workflow, run: () => setPanel('inspect') },
     { label: '聚焦所选', icon: Scan, keys: 'F', run: () => fit(selRef.current) },
+    { label: '高亮上游路径', icon: Network, run: () => setPathDirection('upstream') },
+    { label: '高亮下游路径', icon: Network, run: () => setPathDirection('downstream') },
     'sep',
     { label: selectedNodes.length > 1 ? `删除 ${selectedNodes.length} 个节点` : '删除', icon: Trash2, keys: 'Delete', danger: true, run: () => removeNodes(selRef.current) },
   ] : [
     { label: '添加节点…', icon: Plus, run: () => setMenu({ sx: ctx.sx, sy: ctx.sy, wx: ctx.wx, wy: ctx.wy }) },
     { label: '在这里添加便签', icon: StickyNote, run: () => addNode('note', ctx.wx + NODE_SPECS.note.width / 2, ctx.wy + 20) },
+    { label: '在这里添加注释框', icon: SquareDashedMousePointer, run: () => addFrame(ctx.wx, ctx.wy) },
     { label: '粘贴到这里', icon: ClipboardPaste, keys: 'Ctrl V', disabled: !clipboard.current?.nodes.length, run: () => paste(clipboard.current!, { x: ctx.wx, y: ctx.wy }) },
     'sep',
     { label: '全选', icon: SquareDashedMousePointer, keys: 'Ctrl A', disabled: !doc.nodes.length, run: () => setSelection(new Set(docRef.current.nodes.map(n => n.id))) },
@@ -1190,8 +1290,20 @@ function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps
   ]
 
   return (
-    <div className={'cv-editor' + (resizing ? ' resizing' : '')} style={{ '--cv-side-w': `${sideW}px` } as CSSProperties}>
+    <div className={'cv-editor' + (resizing ? ' resizing' : '') + (focusMode ? ' cv-focus' : '') + (mobileLibrary ? ' cv-library-open' : '')} style={{ '--cv-side-w': `${sideW}px` } as CSSProperties}>
+      <div className="cv-workspace-actions cv-ui">
+        {scope && <nav className="cv-breadcrumb" aria-label="子图导航"><button onClick={() => { setScope(null); if (rootViewport.current) setViewport(rootViewport.current) }}>完整画布</button><span>› {scope}</span></nav>}
+        <button onClick={() => setFocusMode(v => !v)} aria-pressed={focusMode}>{focusMode ? '退出专注' : '专注画布'}</button>
+        <button className="cv-mobile-library" aria-expanded={mobileLibrary} onClick={() => { setFocusMode(false); setLibraryOpen(true); setMobileLibrary(v => !v) }}>结构与复用</button>
+        <button className="cv-check-toolbar" disabled={checking || !doc.nodes.some(n => n.type !== 'note')} onClick={() => setCheckRequest(v => v + 1)}>{checking ? '正在检查…' : '检查画布'}</button>
+        <button onClick={() => { setFocusMode(false); setPanel('ai') }}><Sparkles size={14} />AI 助手</button>
+        <button disabled={!!busy || !pendingTotal} onClick={() => setSyncing(true)}><Send size={14} />同步到游戏{pendingTotal ? ` · ${pendingTotal}` : ''}</button>
+        <button onClick={() => setStageOpen(true)}><MonitorPlay size={14} />试玩</button>
+        <SaveBadge state={save} />
+      </div>
       <aside className="cv-palette cv-ui" aria-label="节点">
+        <button className="cv-mobile-library" onClick={() => setMobileLibrary(false)}>关闭结构面板</button>
+        <details className="cv-node-library"><summary>添加节点</summary>
         {NODE_GROUPS.map(group => (
           <div key={group.label} className="cv-palette-group"><span>{group.label}</span>
             {group.types.map(type => {
@@ -1202,13 +1314,22 @@ function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps
             })}
           </div>
         ))}
+        <button onClick={() => { const r = stageRect(); const at = screenToWorld(viewRef.current, r.width / 2, r.height / 2); addFrame(at.x - 300, at.y - 180) }}><SquareDashedMousePointer size={16} />注释框</button>
+        </details>
         <div className="cv-palette-group"><span>游戏</span>
           <button disabled={!!busy} onClick={requestExtract}>
             {busy === 'extract' ? <LoaderCircle size={16} className="spin" /> : <Download size={16} />}<strong>从游戏读取</strong></button>
         </div>
-        <div className="cv-palette-group"><span>管理</span><button title="搜索、分组、模板与导入导出" onClick={() => setPanel('library')}><Scan size={16} /><strong>搜索与复用</strong></button>
+        <div className="cv-palette-group"><span>管理</span><button title="搜索、分组、模板与导入导出" onClick={() => setLibraryOpen(v => !v)}><Scan size={16} /><strong>搜索与复用</strong></button>
           <button title="节点执行配置与试玩证据" onClick={() => setPanel('inspect')}><Workflow size={16} /><strong>节点检查器</strong></button>
         </div>
+        {libraryOpen && <CanvasLibrary pid={project.id} doc={fullDoc()} selection={selection} query={query} filter={filter} matches={matchingNodes} runs={nodeRun}
+            enter={enterGroup}
+            setQuery={setQuery} setFilter={setFilter} locate={id => locateNode(id)}
+            group={name => mutate(d => ({ ...d,nodes:d.nodes.map(n => selection.has(n.id) ? { ...n,layout_group:name || null,group_collapsed:false } : n) }))}
+            collapse={(name,collapsed) => mutate(d => ({ ...d,nodes:d.nodes.map(n => n.layout_group === name ? { ...n,group_collapsed:collapsed } : n) }))}
+            insert={source => { const before = new Set(docRef.current.nodes.map(n => n.id)); const r = stageRect(); const at = screenToWorld(viewRef.current, r.width/2, r.height/2); const next = appendGraph(fullDoc(),source,at); mutate(() => next); setSelection(new Set(next.nodes.filter(n => !before.has(n.id)).map(n => n.id))); requestAnimationFrame(() => fit()) }} />}
+
       </aside>
 
       <div className="cv-center">
@@ -1217,6 +1338,8 @@ function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps
         onContextMenu={onContextMenu}>
         <div className="cv-grid" style={{ backgroundSize: `${minor}px ${minor}px, ${major}px ${major}px`, backgroundPosition: `${viewport.x}px ${viewport.y}px, ${viewport.x}px ${viewport.y}px` }} />
         <div className="cv-edge-mode cv-ui"><label>新连线 <select aria-label="新连线类型" value={edgeKind} onChange={e => setEdgeKind(e.target.value as typeof edgeKind)}><option value="influence">玩法影响</option><option value="dependency">任务依赖</option></select></label>
+          <select aria-label="关系视图" value={graphView} onChange={e => { const view = e.target.value as GraphView; setGraphView(view); if (view !== 'all') setEdgeKind(view); setSelectedEdge(null) }}><option value="all">全部关系</option><option value="influence">玩法关系</option><option value="dependency">任务执行</option></select>
+          <select aria-label="关联路径" value={pathDirection} onChange={e => setPathDirection(e.target.value as PathDirection)}><option value="off">路径高亮关闭</option><option value="upstream">上游路径</option><option value="downstream">下游路径</option><option value="both">上下游路径</option></select>
           <button aria-label="紧凑节点" aria-pressed={compact} onClick={() => setCompact(v => !v)}>{compact ? '紧凑节点' : '展开编辑'}</button>
           <span className="cv-edge-legend"><i />玩法影响 <i className="dependency" />任务依赖</span>
           {(query || filter !== 'all') && <button onClick={() => { setQuery(''); setFilter('all') }}>清除筛选 · {matchingNodes.length} 个节点</button>}</div>
@@ -1224,43 +1347,50 @@ function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps
           <svg className="cv-edges" width="1" height="1">
             <defs><marker id={`cv-arrow-${writer}`} viewBox="0 0 10 10" refX="10" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" className="cv-edge-arrow" /></marker></defs>
             {doc.edges.map((edge: CanvasEdge) => {
+              if (!edgeInView(edge, graphView)) return null
               const a = representatives.get(edge.from), b = representatives.get(edge.to)
               if (!a || !b || a.id === b.id) return null
               if (!matchingIds.has(a.id) || !matchingIds.has(b.id)) return null
-              if (!visibleIds.has(a.id) && !visibleIds.has(b.id)) {
+              if (!edge.points?.length && !visibleIds.has(a.id) && !visibleIds.has(b.id)) {
                 const view = { x: -viewport.x / viewport.zoom, y: -viewport.y / viewport.zoom, w: stageSize.w / viewport.zoom, h: stageSize.h / viewport.zoom }
                 if (!intersects({ x: Math.min(a.x,b.x)-300, y: Math.min(a.y,b.y)-60, w: Math.abs(a.x-b.x)+600, h: Math.abs(a.y-b.y)+120 }, view)) return null
               }
-              const s = outputAnchor(a), t = inputAnchor(b)
-              const path = edgePath(s.x, s.y, t.x, t.y)
-              return <g key={edge.id} className={`cv-edge cv-edge-${edge.kind ?? 'legacy'} ${selectedEdge === edge.id ? 'selected' : ''} ${selection.has(a.id) || selection.has(b.id) ? 'active' : ''} ${dependencyIsRunning(edge, currentRuns) ? 'executing' : ''}`} data-edge={edge.id}>
+              const path = routedPath(edge, a, b)
+              return <g key={edge.id} className={`cv-edge cv-edge-${edge.kind ?? 'legacy'} ${selectedEdge === edge.id ? 'selected' : ''} ${selection.has(a.id) || selection.has(b.id) ? 'active' : ''} ${related.edges.has(edge.id) ? 'related' : ''} ${dependencyIsRunning(edge, currentRuns) ? 'executing' : ''}`} data-edge={edge.id}>
                 <title>{edge.kind === 'influence' ? '玩法影响：不控制任务顺序' : edge.kind === 'dependency' ? '任务依赖：前项完成后执行' : '旧版：分组与任务依赖'}</title>
                 <path className="cv-edge-hit" d={path} /><path className="cv-edge-line" d={path} markerEnd={`url(#cv-arrow-${writer})`} /><path className="cv-edge-flow" d={path} />
+                {selectedEdge === edge.id && edge.points?.map((p, i) => <circle className="cv-route-point" key={i} data-route={i} cx={p.x} cy={p.y} r={7 / viewport.zoom} onDoubleClick={e => { e.stopPropagation(); mutate(d => ({ ...d, edges: d.edges.map(v => v.id === edge.id ? { ...v, points: v.points?.filter((_, index) => index !== i) } : v) })) }}><title>拖动调整路径；双击删除</title></circle>)}
               </g>
             })}
             {pendingLink && (() => { const a = byId.get(pendingLink.from); if (!a) return null; const s = outputAnchor(a); return <path className="cv-edge-pending" d={edgePath(s.x, s.y, pendingLink.x, pendingLink.y)} /> })()}
           </svg>
-          {visibleNodes.map(node => node.layout_group && node.group_collapsed ? <div className="cv-group-card" data-node={node.id} data-group={node.layout_group} key={node.id} style={{ left:node.x,top:node.y,width:NODE_SPECS[node.type].width }}>
+          {preview && <>
+            <svg className="cv-edges cv-proposal-edges" width="1" height="1">{preview.doc.edges.filter(e => !doc.edges.some(v => v.id === e.id) && edgeInView(e, graphView)).map(e => { const a = preview.doc.nodes.find(n => n.id === e.from), b = preview.doc.nodes.find(n => n.id === e.to); return a && b ? <path key={e.id} d={routedPath(e, a, b)} /> : null })}</svg>
+            {preview.doc.nodes.filter(n => preview.added.includes(n.id)).map(n => <div className="cv-proposal-ghost" data-proposal-node={n.id} key={n.id} style={{ left:n.x, top:n.y, width:NODE_SPECS[n.type].width }}><b>AI 新增建议 · 未采纳</b><strong>{n.name}</strong><p>{nodeSummary(n)}</p></div>)}
+          </>}
+          {visibleNodes.map(node => node.type === 'note' && node.frame ? <div key={node.id} data-node={node.id} className={`cv-annotation ${node.frame.color}${selection.has(node.id) ? ' selected' : ''}`} style={{ left:node.x, top:node.y, width:node.frame.width, height:node.collapsed ? 48 : node.frame.height }}>
+            <header data-node-drag={node.id}><strong>{node.name}</strong><button onPointerDown={e => e.stopPropagation()} onClick={() => locateNode(node.id)}>编辑注释</button></header>
+            {!node.collapsed && <><p>{node.data.text}</p><span role="separator" aria-label="调整注释框大小" tabIndex={0} data-frame-resize={node.id} onKeyDown={e => { if (!['ArrowRight','ArrowLeft','ArrowUp','ArrowDown'].includes(e.key)) return; e.preventDefault(); e.stopPropagation(); editNode(node.id, n => ({ ...n, frame: { ...n.frame!, width: Math.min(4000, Math.max(240, n.frame!.width + (e.key === 'ArrowRight' ? 20 : e.key === 'ArrowLeft' ? -20 : 0))), height: Math.min(4000, Math.max(140, n.frame!.height + (e.key === 'ArrowDown' ? 20 : e.key === 'ArrowUp' ? -20 : 0))) } })) }} /></>}
+          </div> : node.layout_group && node.group_collapsed ? <div className="cv-group-card" data-node={node.id} data-group={node.layout_group} key={node.id} style={{ left:node.x,top:node.y,width:NODE_SPECS[node.type].width }}>
             <div data-node-drag={node.id}><strong>{node.layout_group}</strong><span>{collapsedGroups.get(node.layout_group)?.length} 个节点</span></div>
+            {(() => { const members = collapsedGroups.get(node.layout_group!) ?? [], ids = new Set(members.map(n => n.id)); const incoming = doc.edges.filter(e => edgeInView(e, graphView) && !ids.has(e.from) && ids.has(e.to)), outgoing = doc.edges.filter(e => edgeInView(e, graphView) && ids.has(e.from) && !ids.has(e.to)); return <p className="cv-group-summary" title={`输入：${incoming.map(e => byId.get(e.from)?.name).join('、') || '无'}；输出：${outgoing.map(e => byId.get(e.to)?.name).join('、') || '无'}`}>输入 {incoming.length} → 输出 {outgoing.length} · 运行 {members.filter(n => nodeRun[n.id] === 'running').length} · 失败 {members.filter(n => ['failed','incomplete'].includes(nodeRun[n.id])).length}</p> })()}
             <button onPointerDown={e => e.stopPropagation()} onClick={() => mutate(d => ({ ...d, nodes:d.nodes.map(n => n.layout_group === node.layout_group ? { ...n, group_collapsed:false } : n) }))}>展开分组</button>
+            <button onPointerDown={e => e.stopPropagation()} onClick={() => enterGroup(node.layout_group!)}>进入子图</button>
           </div> : (
             <NodeCard key={node.id} node={node} selected={selection.has(node.id)} dirty={dirtyOf[node.id] ?? 0} proposed={proposed.has(node.id)}
-              runState={nodeRun[node.id]} retry={() => void retryNodes([node.id])}
+              related={(pathDirection !== 'off' || !!proposal) && related.nodes.has(node.id)} nodes={!compact ? doc.nodes : undefined} suggestion={preview?.doc.nodes.find(n => n.id === node.id && (!same(n.data, node.data) || n.name !== node.name))}
+              execution={executionDetails.get(node.id)?.execution} verification={executionDetails.get(node.id)?.verification}
+              runState={nodeRun[node.id]} actions={nodeActions}
               inputLinked={targets.has(node.id)} outputLinked={sources.has(node.id)} edgeKind={edgeKind}
               connection={!pendingLink || pendingLink.from === node.id ? 'idle' : connectionErrors.get(node.id) ? 'invalid' : 'valid'}
               connectionReason={connectionErrors.get(node.id) ?? undefined} detail={viewport.zoom < 0.55 ? 'overview' : compact ? 'summary' : 'full'}
-              set={(patch, key) => updateNode(node.id, patch, key)}
-              inspect={() => { setSelection(new Set([node.id])); setSelectedEdge(null); setPanel('inspect') }}
-              rename={name => mutate(d => ({ ...d, nodes: d.nodes.map(n => n.id === node.id ? { ...n, name } : n) }))}
-              remove={() => removeNodes(new Set([node.id]))}
-              toggle={() => mutate(d => ({ ...d, nodes: d.nodes.map(n => n.id === node.id ? { ...n, collapsed: !n.collapsed } : n) }))}
               measure={measure(node.id)} />
           ))}
           {(() => {
             // 选中连线时在中点给出「插入规则」按钮；对称控制点的贝塞尔中点正好是两端中点。
             const edge = selectedEdge ? doc.edges.find(e => e.id === selectedEdge) : null
             const a = edge && byId.get(edge.from), b = edge && byId.get(edge.to)
-            if (!edge || !a || !b) return null
+            if (!edge || !a || !b || edge.points?.length) return null
             const s = outputAnchor(a), t = inputAnchor(b)
             return <button type="button" className="cv-edge-insert cv-ui" style={{ left: (s.x + t.x) / 2, top: (s.y + t.y) / 2 }} title="在中间插入规则"
               aria-label="在连线中间插入规则" onClick={() => insertRule(edge.id)}><Plus size={13} /></button>
@@ -1283,21 +1413,7 @@ function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps
             <MenuItems items={ctxItems} close={closeCtx} />
           </FloatingMenu>
         )}
-        {menu && (
-          <FloatingMenu x={menu.sx} y={menu.sy} bounds={stageSize} className="cv-add-menu" label={menu.from ? '连接到新节点' : '添加节点'} onClose={() => setMenu(null)}>
-            <div className="cv-add-head"><span>{menu.from ? '连接到新节点' : '添加节点'}</span><button aria-label="关闭" onClick={() => setMenu(null)}><X size={14} /></button></div>
-            {NODE_GROUPS.map(group => {
-              const types = group.types.filter(t => !menuTypes || menuTypes.includes(t))
-              return types.length ? <div key={group.label}><small>{group.label}</small>
-                {types.map(type => {
-                  const Icon = NODE_ICONS[type]
-                  return <button key={type} role="menuitem" onClick={() => addNode(type, menu.wx, menu.wy, menu.from)}><Icon size={15} />
-                    <span><strong>{NODE_SPECS[type].label}</strong><em>{NODE_SPECS[type].desc}</em></span></button>
-                })}
-              </div> : null
-            })}
-          </FloatingMenu>
-        )}
+        {menu && <CanvasAddMenu x={menu.sx} y={menu.sy} bounds={stageSize} types={menuTypes} connecting={!!menu.from} close={() => setMenu(null)} add={type => addNode(type, menu.wx, menu.wy, menu.from)} />}
         {!doc.nodes.length && (
           <div className="cv-empty">
             <div className="cv-empty-disc"><Workflow size={22} /></div>
@@ -1328,7 +1444,6 @@ function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps
           <button title="重做 (Ctrl+Shift+Z)" aria-label="重做" disabled={!canRedo} onClick={redo}><Redo2 size={15} /></button>
           <button title="删除所选 (Delete)" aria-label="删除所选" disabled={!selection.size && !selectedEdge} onClick={removeSelection}><Trash2 size={15} /></button><i />
           <button title="操作说明" aria-label="操作说明" aria-expanded={help} onClick={() => setHelp(!help)}><CircleHelp size={15} /></button>
-          <SaveBadge state={save} />
         </div>
         {help && (
           <div className="cv-help cv-ui">
@@ -1352,8 +1467,9 @@ function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps
         )}
       </div>
       <CanvasDiagnostics pid={project.id} doc={fullDoc()} sourceState={`${watch.version}:${watch.pending}:${watch.running}`} runs={currentRuns} running={!!busy || tracked.size > 0}
+        checkRequest={checkRequest} onChecking={setChecking}
         flush={flushSave} locate={locateNode} retry={ids => void retryNodes(ids)} openRun={() => onOpenProject(project.id, 'team')}
-        locateEdge={id => { const edge = docRef.current.edges.find(e => e.id === id); if (!edge) return; setQuery(''); setFilter('all'); setSelectedEdge(id); setSelection(new Set()); setPanel('inspect'); fit(new Set([edge.from, edge.to])) }} />
+        locateEdge={id => { const edge = docRef.current.edges.find(e => e.id === id); if (!edge) return; setScope(null); setGraphView('all'); setQuery(''); setFilter('all'); setSelectedEdge(id); setSelection(new Set()); setPanel('inspect'); fit(new Set([edge.from, edge.to]), docRef.current.nodes) }} />
       </div>
 
       <aside ref={side} className="cv-side cv-ui" aria-label="AI、同步与预览">
@@ -1365,7 +1481,6 @@ function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps
           <button role="tab" aria-selected={panel === 'preview'} className={panel === 'preview' ? 'active' : ''} onClick={() => setPanel('preview')}>
             <MonitorPlay size={14} />预览台{watch.running ? <i className="cv-tab-live" title="专家正在修改游戏" /> : null}</button>
           <button role="tab" aria-selected={panel === 'inspect'} className={panel === 'inspect' ? 'active' : ''} onClick={() => setPanel('inspect')}>节点</button>
-          <button role="tab" aria-selected={panel === 'library'} className={panel === 'library' ? 'active' : ''} onClick={() => setPanel('library')}>画布</button>
         </div>
         {notice && (
           <div className={'cv-notice' + (notice.run || notice.extract ? ' run' : '')}>
@@ -1377,14 +1492,10 @@ function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps
           </div>
         )}
         {panel === 'inspect' ? <CanvasInspector project={project} doc={fullDoc()} edit={updateNode} sourceState={`${watch.version}:${watch.pending}:${watch.running}`} sourcePending={watch.pending || !!watch.running} node={selection.size === 1 ? byId.get([...selection][0]) : undefined}
-          edge={doc.edges.find(e => e.id === selectedEdge)} update={editNode} updateEdge={changeEdge} locate={locateNode}
+          edge={doc.edges.find(e => e.id === selectedEdge)} update={editNode} updateEdge={changeEdge} reconnect={reconnectEdge} clearRoute={id => mutate(d => ({ ...d, edges: d.edges.map(e => e.id === id ? { ...e, points: [] } : e) }))} locate={locateNode}
           dependency={(from,to) => { const error = connectionError(docRef.current.nodes,docRef.current.edges,from,to,'dependency'); if (error) { toast(error); return } mutate(d => ({ ...d,edges:[...d.edges,{id:newId('e'),from,to,kind:'dependency'}] })) }}
           compile={() => compileSaved(docRef.current.nodes.filter(n => n.type !== 'note').map(n => n.id))} flush={flushSave} restore={restoreCanvasVersion} />
-          : panel === 'library' ? <CanvasLibrary pid={project.id} doc={fullDoc()} selection={selection} query={query} filter={filter} matches={matchingNodes} runs={nodeRun}
-            setQuery={setQuery} setFilter={setFilter} locate={id => locateNode(id, undefined, false)}
-            group={name => mutate(d => ({ ...d,nodes:d.nodes.map(n => selection.has(n.id) ? { ...n,layout_group:name || null,group_collapsed:false } : n) }))}
-            collapse={(name,collapsed) => mutate(d => ({ ...d,nodes:d.nodes.map(n => n.layout_group === name ? { ...n,group_collapsed:collapsed } : n) }))}
-            insert={source => { const before = new Set(docRef.current.nodes.map(n => n.id)); const r = stageRect(); const at = screenToWorld(viewRef.current, r.width/2, r.height/2); const next = appendGraph(fullDoc(),source,at); mutate(() => next); setSelection(new Set(next.nodes.filter(n => !before.has(n.id)).map(n => n.id))); requestAnimationFrame(() => fit()) }} />
+
           : panel === 'preview' ? (
           // 工程台打开时卸载侧栏试玩，避免同一个游戏跑两份（声音、性能、错误重复上报）。
           stageOpen ? null : (
@@ -1394,6 +1505,8 @@ function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps
           )
         ) : panel === 'ai' ? (
           <div className="cv-side-body">
+            <label className="cv-check"><input type="checkbox" checked={aiPinned} onChange={e => setAiPinned(e.target.checked)} />固定 AI 面板（选择节点时保持打开）</label>
+            {preview && <div className="cv-proposal-check"><strong>整体一致性检查</strong><p>{preview.problems.filter(p => p.severity === 'error').length} 个错误 · {preview.problems.filter(p => p.severity === 'warning').length} 个提示 · 新增和字段修改已在画布预览</p>{preview.problems.slice(0, 12).map(p => <button key={p.id} onClick={() => p.nodeId && byId.has(p.nodeId) && locateNode(p.nodeId, p.field)}>{p.message}</button>)}<button onClick={() => { if (preview) fit(undefined, preview.doc.nodes) }}>查看全部建议</button></div>}
             {!!aiFailures.length && <div className="cv-ai-failures" role="status"><strong>{aiFailures.length} 项建议生成失败</strong>{aiFailures.map(f => <p key={f.id}>{f.name}：{f.error}</p>)}<button className="btn" disabled={!!busy} onClick={() => void askAI(true)}>只重试失败项</button></div>}
             {proposal ? (
               <ProposalView proposal={proposal} conflicts={proposalConflicts} choices={proposalChoices} onChoice={(path, value) => setProposalChoices(c => ({ ...c, [path]: value }))}

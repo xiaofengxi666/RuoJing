@@ -17,7 +17,9 @@ def test_bundled_pack_is_complete_attributed_and_adapted():
     # Apache-2.0 再分发：随附许可证全文与上游 NOTICE。
     assert 'Apache License' in (pack / 'LICENSE').read_text('utf-8')
     assert 'awesome-gamedev-agent-skills' in (pack / 'NOTICE').read_text('utf-8')
-    skills = pack_skills()
+    all_skills = pack_skills()
+    assert len({item['id'] for item in all_skills}) == len(all_skills)
+    skills = [item for item in all_skills if item['pack']['id'] == manifest['id']]
     assert len(skills) == len(manifest['skills']) == 52
     assert len({item['id'] for item in skills}) == len(skills)
     for item in skills:
@@ -54,7 +56,7 @@ def test_pack_skills_default_off_toggle_in_batches_and_persist(tmp_path, monkeyp
     with client(tmp_path, monkeypatch) as http:
         items = http.get('/api/skills').json()
         packs = [item for item in items if item.get('pack')]
-        assert len(packs) == 52 and not any(item['enabled'] for item in packs)
+        assert len(packs) == 58 and not any(item['enabled'] for item in packs)
         assert {item['activation'] for item in packs} == {'on_demand'} and all(item['builtin'] for item in packs)
         assert http.patch('/api/skills/gamedev-platformer', json={'enabled': True}).json()['enabled'] is True
         godot = [item['id'] for item in packs if item['category'] == 'godot']
@@ -122,31 +124,79 @@ def test_use_skill_reads_references_with_paging_and_budget(services):
     assert sum(item['chars'] for item in ctx.state['skill_reference_reads']) <= REFERENCE_BUDGET
 
 
-def test_explicitly_selected_pack_skill_is_pinned_and_its_references_stay_readable(services):
+@pytest.mark.parametrize('skill_id,reference,heading', [
+    ('gamedev-threejs-gltf-loading', 'references/loaders-and-animation.md', 'three.js glTF Loading'),
+    ('studio-story-readiness', 'references/handoff-checklist.md', '任务就绪与交接'),
+])
+def test_explicitly_selected_pack_skill_is_pinned_and_its_references_stay_readable(services, skill_id, reference, heading):
     from conftest import call, tool_results
     from ruojing.runtime.team import Team
 
     def script(messages, tools):
         if not tool_results(messages):
-            return reply('', call('use_skill', skill_id='gamedev-threejs-gltf-loading', reference='references/loaders-and-animation.md'))
+            return reply('', call('use_skill', skill_id=skill_id, reference=reference))
         return reply('已完成')
     svc = services(script)
     project = svc.storage.create_project('模型展示', 'web', '3d')
     with pytest.raises(ValueError, match='已停用'):
-        svc.library.snapshot(project, '加载模型', svc.settings, skill_ids=['gamedev-threejs-gltf-loading'])
-    svc.library.toggle_skill('gamedev-threejs-gltf-loading', True)
+        svc.library.snapshot(project, '加载模型', svc.settings, skill_ids=[skill_id])
+    svc.library.toggle_skill(skill_id, True)
 
     async def main():
         team = Team(svc)
-        run = team.start(project['id'], '加载并播放角色模型动画', 'expert', 'web_engineer', skill_ids=['gamedev-threejs-gltf-loading'])
+        run = team.start(project['id'], '加载并播放角色模型动画', 'expert', 'web_engineer', skill_ids=[skill_id])
         await team.active[run['id']]
         return run
     run = asyncio.run(main())
     assert run['status'] == 'completed'
-    assert [item['id'] for item in run['context']['skills']] == ['gamedev-threejs-gltf-loading']
+    assert [item['id'] for item in run['context']['skills']] == [skill_id]
     first = svc.model.requests[0]
-    assert '# three.js glTF Loading' in first['messages'][0]['content'] and 'use_skill' in first['tools']
+    assert f'# {heading}' in first['messages'][0]['content'] and 'use_skill' in first['tools']
     assert '## Skill 资料' in tool_results(svc.model.requests[1]['messages'])[0]
     assert [(item['skill_id'], item['path']) for item in run['skill_reference_reads']] == [
-        ('gamedev-threejs-gltf-loading', 'references/loaders-and-animation.md')]
+        (skill_id, reference)]
     assert svc.storage.find_run(run['id'])['skill_reference_reads'] == run['skill_reference_reads']
+
+
+def test_studio_pack_has_portable_attributed_content_and_readable_references():
+    pack = ROOT / 'game_studios'
+    manifest = json.loads((pack / 'pack.json').read_text('utf-8'))
+    assert 'Copyright (c) 2026 Donchitos' in (pack / 'LICENSE').read_text('utf-8')
+    assert manifest['homepage'] in (pack / 'NOTICE').read_text('utf-8')
+    skills = [item for item in pack_skills() if item['pack']['id'] == manifest['id']]
+    assert len(skills) == len(manifest['skills']) == 6
+    for item, entry in zip(skills, manifest['skills']):
+        assert item['pack']['license'] == 'MIT' and item['id'].startswith('studio-')
+        assert entry['source'] in item['instructions']
+        assert set(item['roles']) <= ROLE_IDS and set(item['engines']) <= ENGINE_IDS
+        assert 1 <= len(item['instructions']) <= 8000  # Can be copied into a custom Skill.
+        assert not any(marker in item['instructions'] for marker in ('${CLAUDE_SKILL_DIR}', '$ARGUMENTS', 'AskUserQuestion', 'yaml-helper.sh'))
+        cited = set(re.findall(r'references/[\w.-]+\.md', item['instructions']))
+        assert cited == set(item['references'])
+        for path in item['references']:
+            assert read_reference(item, path)
+
+
+def test_studio_batch_activation_is_independent_and_role_filtered(tmp_path, monkeypatch):
+    with client(tmp_path, monkeypatch) as http:
+        items = http.get('/api/skills').json()
+        studio_ids = [item['id'] for item in items if item.get('pack', {}).get('id') == 'claude-code-game-studios']
+        assert len(studio_ids) == 6
+        http.patch('/api/skills/gamedev-platformer', json={'enabled': True}).raise_for_status()
+        response = http.patch('/api/skills', json={'ids': studio_ids, 'enabled': True})
+        response.raise_for_status()
+        assert {item['id'] for item in response.json()} == set(studio_ids)
+        assert all(item['enabled'] and item['activation'] == 'on_demand' for item in response.json())
+
+    library = Library(tmp_path)
+    project = dict(engine='web', id='isolated-studio-catalog')
+    snapshot = library.snapshot(project, '制作最小可玩切片', {})
+    assert 'studio-production-brief' in context_prompt(snapshot, 'producer')
+    assert 'studio-production-brief' not in context_prompt(snapshot, 'artist')
+    assert 'studio-story-readiness' in context_prompt(snapshot, 'artist')
+    before = context_prompt(snapshot, 'producer')
+    library.toggle_pack_skills(studio_ids, False)
+    assert context_prompt(snapshot, 'producer') == before  # Existing run snapshots stay frozen.
+    fresh = library.snapshot(project, '制作最小可玩切片', {})
+    assert not any(item['id'].startswith('studio-') for item in fresh['skill_catalog'])
+    assert {item['id'] for item in library.skills() if item.get('pack') and item['enabled']} == {'gamedev-platformer'}

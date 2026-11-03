@@ -7,6 +7,17 @@ const event = (type: string, task_id: string, data: Record<string, unknown>): Ru
   type, task_id, data, seq: 1, ts: '2026-10-10T10:00:00Z', project_id: 'p', run_id: 'r', agent: 'qa',
 })
 
+test('background receipt and waiting do not mark a tool completed', () => {
+  let feed = reduceFeed([], event('tool.started', 'asset', { call_id: 'c1', tool: 'generate_image' }), () => '')
+  feed = reduceFeed(feed, event('job.background', 'asset', { job_id: 'j1', call_id: 'c1' }), () => '')
+  feed = reduceFeed(feed, event('agent.waiting', 'asset', { job_ids: ['j1'] }), () => '')
+  assert.equal(feed.find(item => item.kind === 'tool')?.done, false)
+  feed = reduceFeed(feed, event('tool.completed', 'asset', { call_id: 'c1', ok: true, output: 'synthetic asset' }), () => '')
+  feed = reduceFeed(feed, event('job.delivered', 'asset', { job_id: 'j1', ok: true }), () => '')
+  assert.equal(feed.find(item => item.kind === 'tool')?.done, true)
+  assert.equal(feed.filter(item => item.kind === 'tool').length, 1)
+})
+
 test('peer review evidence survives live updates and hook audits stay quiet unless actionable', () => {
   const report = { passed: false, summary: '接口需修复', files: { 'src/input.js': 'revision' },
     issues: [{ severity: 'major', owner: 'web_engineer', path: 'src/input.js', detail: '导出名称与调用方不一致' }] }

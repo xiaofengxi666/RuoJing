@@ -8,6 +8,7 @@ from pathlib import Path
 
 from ..events import now
 from ..paths import filesystem_path
+from ..providers.task_receipts import reconnectable
 from ..storage import _atomic_write, safe_join
 
 
@@ -131,7 +132,7 @@ class SessionJournal:
                             raise ValueError("checksum mismatch")
                         if event["type"] not in {"header", "checkpoint", "tool.started", "tool.completed", "tool.resolved",
                                                  "tool.uncertain", "tool.approval_required", "tool.deferred", "model.call", "finished",
-                                                 "permission.decided"}:
+                                                 "permission.decided", "provider.task", "provider.request", "provider.rejected"}:
                             raise ValueError("unknown event")
                         if not self.events and event["type"] != "header":
                             raise ValueError("missing header")
@@ -232,6 +233,29 @@ class SessionJournal:
         key = key.split("@approval:", 1)[0]
         return self._tools.get(key)
 
+    def provider_records(self, key):
+        """A deliberate fresh retry starts a new receipt epoch; reconnect preserves it."""
+        records = []
+        for event in self.events:
+            if event["data"].get("key") != key:
+                continue
+            if (event["type"] == "tool.resolved" and event["data"]["decision"] != "reconnect"
+                    and not event["data"].get("remote_resume")):
+                records = []
+            elif event["type"].startswith("provider."):
+                records.append({**event["data"], "event": event["type"]})
+        return records
+
+    def reconnecting(self, key):
+        return next((event["data"]["decision"] == "reconnect" or event["data"].get("remote_resume", False) for event in reversed(self.events)
+                     if event["type"] == "tool.resolved" and event["data"]["key"] == key), False)
+
+    def can_reconnect(self, key):
+        event = self.tool_record(key)
+        return bool(event and self.unresolved(event) and event["type"] != "tool.approval_required"
+                    and event["data"]["call"]["name"] == "generate_3d_model"
+                    and reconnectable(self.provider_records(key)))
+
     @staticmethod
     def decision_key(event):
         key = event["data"]["key"]
@@ -247,12 +271,12 @@ class SessionJournal:
             event["type"] == "tool.completed" and event["data"].get("uncertain", False))
 
     def pending(self, registry):
-        return [
+        pending = [
             {"session_id": self.identity["session_id"], "key": self.decision_key(event),
              "tool": event["data"]["call"]["name"],
              # Keep the full proposed operation so the user can review what they authorize.
              "arguments": event["data"]["call"]["arguments"],
-             "message": event["data"].get("message", ""),
+             "message": event["data"].get("message") or event["data"].get("text", ""),
              "reason": "approval" if event["type"] == "tool.approval_required" else
                        "question" if event["data"]["call"]["name"] == "ask_user" else "uncertain"}
             for event in self._tools.values()
@@ -260,17 +284,39 @@ class SessionJournal:
             and (event["type"] != "tool.started" or not registry.replay_safe(event["data"]["call"]["name"]))
         ]
 
+        for item in pending:
+            key = item["key"].split("@approval:", 1)[0]
+            records = self.provider_records(key)
+            receipts = [{name: record[name] for name in ("provider", "task_id", "operation")}
+                        for record in records if record["event"] == "provider.task"]
+            resumable = self.can_reconnect(key)
+            if resumable:
+                item["resumable"] = True
+            if receipts:
+                item["external_tasks"] = receipts
+                item["message"] = (item["message"] + "\n外部服务已接收任务：" +
+                    "、".join(f"{r['provider']} / {r['operation']} / {r['task_id']}" for r in receipts) +
+                    ("。继续时将接回原任务，校验输入与配置后获取结果；Meshy 未提交的贴图阶段将继续执行。"
+                     if resumable else "。本地中断不代表外部取消；请先核对服务方状态，重试可能重新计费。")).strip()
+            if any(r["event"] == "provider.request" for r in records) and not resumable:
+                item["message"] = (item["message"] + "\n提交回执不完整或不支持自动恢复；不能据此判断远程任务未执行。").strip()
+        return pending
+
     def resolve(self, key, decision, value=""):
         event = self.tool_record(key)
         if (not event or not self.unresolved(event) or key != self.decision_key(event)
-                or decision not in {"retry", "skip", "answer"}):
+                or decision not in {"retry", "skip", "answer", "reconnect"}):
             raise RecoveryRequired("待核对调用已改变，请刷新运行详情后重试")
+        if decision == "reconnect" and not self.can_reconnect(key):
+            raise RecoveryRequired("此调用没有完整且受支持的远程回执，不能自动接回。")
         key = event["data"]["key"]
         if decision == "answer":
             if event["data"]["call"]["name"] != "ask_user" or not str(value or "").strip():
                 raise RecoveryRequired("只有待回答的问题可以提交回答，且回答不能为空")
         elif str(value or "").strip():
-            raise RecoveryRequired("重试或跳过不需要回答内容")
+            raise RecoveryRequired("接回、重试或跳过不需要回答内容")
+        remote_resume = decision == "reconnect" or (event["type"] == "tool.approval_required"
+                                                    and decision == "retry" and self.reconnecting(key))
         if event["type"] == "tool.approval_required":
             self.append("permission.decided", {**(event["data"].get("permission") or {}),
                 "tool": event["data"]["call"]["name"], "call_key": key,
@@ -278,5 +324,6 @@ class SessionJournal:
                 "decision": "allow" if decision == "retry" else "deny",
                 "reason": "用户允许本次操作。" if decision == "retry" else "用户拒绝本次操作。"})
         self.append("tool.resolved", {"key": key, "decision": decision, "value": str(value or "")[:4000],
-                                      "approval_target": event["data"].get("approval_target") if decision == "retry" else None,
+                                      "remote_resume": remote_resume,
+                                      "approval_target": event["data"].get("approval_target") if decision in {"retry", "reconnect"} else None,
                                       "reason": "approval" if event["type"] == "tool.approval_required" else "uncertain"})

@@ -50,8 +50,13 @@ import TaskInbox from './TaskInbox'
 import { useKnowledgeToggle } from './KnowledgeToggle'
 import { useRunModeMenu } from './PlanReviewCard'
 import type { CapabilityKind, CapabilitySection } from './CapabilityPage'
+import './creation-workbench.css'
+import ComposerPermissions, { useComposerPermission } from './ComposerPermissions'
+import { useVoiceInput } from './useVoiceInput'
+import type { PermissionMode } from '../types'
 
 export type CreationRequest = {
+  permission_mode?: PermissionMode
   creation_stage?: CreationStage
   validation_brief?: ValidationBrief | null
   quality?: GameQuality
@@ -109,7 +114,7 @@ const STARTERS: Starter[] = [
     dimension: '2d',
     roles: '策划、原画师、网页工程师、QA',
     sample: '做一个像素风横版跳跃小游戏：主角是一只会二段跳的猫，收集星星、躲避尖刺，三关后通关。',
-    cheer: '网页小游戏！做好就能发链接给朋友玩～',
+    cheer: '网页小游戏！先试玩，再把作品发布给朋友～',
   },
   {
     id: 'godot-2d',
@@ -174,12 +179,20 @@ const HOME_DIMENSION_KEY = 'ruojing.homeDimension'
 const HOME_MODE_KEY = 'ruojing.homeMode'
 const HOME_QUALITY_KEY = 'ruojing.homeQuality'
 const HOME_ROUTE_KEY = 'ruojing.homeProductionRoute'
+const HOME_ADVANCED_KEY = 'ruojing.homeAdvanced'
 
 export default function HomePage({ projects, busy, onStart, onOpenProject, onOpenTask, onProjects, onNewProject, onSettings, onGuide, initialTeam, onCapability, onExampleCreated }: Props) {
   const { engines, roles, llm, blender, settings } = useMeta()
   const input = useRef<HTMLTextAreaElement>(null)
   const composer = useRef<HTMLFormElement>(null)
+  const [advanced, setAdvanced] = useState(() => !!initialTeam || localStorage.getItem(HOME_ADVANCED_KEY) === 'true')
+  const toggleAdvanced = () => setAdvanced(value => {
+    localStorage.setItem(HOME_ADVANCED_KEY, String(!value))
+    return !value
+  })
   const [prompt, setPrompt] = useState(() => localStorage.getItem(DRAFT_KEY) ?? '')
+  const permission = useComposerPermission()
+  const voice = useVoiceInput({ onChange: setPrompt, disabled: busy })
   const [creationStage, setCreationStage] = useState<CreationStage>('prototype')
   const [validationBrief, setValidationBrief] = useState<ValidationBrief | null>(null)
   const validationError = briefError(validationBrief)
@@ -314,7 +327,7 @@ export default function HomePage({ projects, busy, onStart, onOpenProject, onOpe
   const knowledge = useKnowledgeToggle(busy)
   const attachments = useAttachments({ disabled: busy })
   const routeIssue = productionRouteIssue(productionRoute, mode, role)
-  const canSend = !busy && !routeIssue && !slashQuery && !skillIssue && !(mode === 'team' && expertMenu.teamIssue) && (!skillId || (!skillsLoading && !skillsError)) && prompt.trim().length >= 2 && !!engineId && (mode !== 'expert' || !!role) && (workflow !== 'custom' || workflowSteps.length > 0)
+  const canSend = !busy && !voice.active && !routeIssue && !slashQuery && !skillIssue && !(mode === 'team' && expertMenu.teamIssue) && (!skillId || (!skillsLoading && !skillsError)) && prompt.trim().length >= 2 && !!engineId && (mode !== 'expert' || !!role) && (workflow !== 'custom' || workflowSteps.length > 0)
 
   const chooseStarter = (s: Starter) => {
     setStarterId(s.id)
@@ -403,7 +416,7 @@ export default function HomePage({ projects, busy, onStart, onOpenProject, onOpe
     setLaunched(true)
     // 提交成功后清空草稿
     localStorage.removeItem(DRAFT_KEY)
-    onStart({ prompt: prompt.trim(), creation_stage: creationStage, validation_brief: normalizeBrief(validationBrief), engine: engineId, dimension, mode, workflow, production_route: productionRoute, workflow_steps: workflow === 'custom' ? workflowSteps : undefined, quality: engineId === 'web' ? quality : undefined, role: mode === 'expert' ? role : undefined, skill_ids: skillId ? [skillId] : undefined, team_id: mode === 'team' && teamId ? teamId : undefined, review_plan: runMode.reviewPlan, goal_mode: runMode.goalMode, knowledge_enabled: knowledge.enabled, attachments: attachments.items.length ? attachments.items : undefined })
+    onStart({ prompt: prompt.trim(), permission_mode: permission.mode, creation_stage: creationStage, validation_brief: normalizeBrief(validationBrief), engine: engineId, dimension, mode, workflow, production_route: productionRoute, workflow_steps: workflow === 'custom' ? workflowSteps : undefined, quality: engineId === 'web' ? quality : undefined, role: mode === 'expert' ? role : undefined, skill_ids: skillId ? [skillId] : undefined, team_id: mode === 'team' && teamId ? teamId : undefined, review_plan: runMode.reviewPlan, goal_mode: runMode.goalMode, knowledge_enabled: knowledge.enabled, attachments: attachments.items.length ? attachments.items : undefined })
   }
 
   const godot = engines.find((e) => e.id === 'godot')
@@ -420,7 +433,7 @@ export default function HomePage({ projects, busy, onStart, onOpenProject, onOpe
       <div className="hero-title">
         <div className="hero-eyebrow"><span />你的 AI 游戏工作室</div>
         <h1>让游戏创意，成为现实。</h1>
-        <p>一个想法，一支专家团。一起做出下一个好玩的世界。</p>
+        <p>说出你的想法，做成能玩的游戏。也可以先挑一个模板，边玩边改。</p>
         <Mascot
           pick={skill ? { key: `skill:${skill.id}`, line: `「${skill.name}」，好眼光！我记住啦～` } : starter ? { key: `starter:${starter.id}`, line: starter.cheer } : null}
           draft={prompt} ready={canSend} launching={launched && busy}
@@ -463,12 +476,24 @@ export default function HomePage({ projects, busy, onStart, onOpenProject, onOpe
           onKeyDown={skillKeys}
           aria-controls={skillMenu ? 'home-skill-options' : undefined}
           aria-activedescendant={skillMenu && skillMatches.length ? `home-skill-option-${skillMatches[skillIndex].id}` : undefined}
-          placeholder="想做什么样的游戏？例如：像素风横版跳跃游戏，收集星星、躲避障碍物。输入 / 调用 Skill"
+          placeholder="描述你想玩的游戏，例如：一只会二段跳的小猫，收集星星，躲开尖刺。"
         />
+        {voice.feedback}
         <div className="composer-bar">
           <ComposerPlusMenu entries={plusEntries} disabled={busy}/>
+          <ComposerPermissions value={permission.mode} onChange={permission.change} disabled={busy}/>
           {expertMenu.chip}
           {runMode.chips}{knowledge.chip}
+          <span className="creation-current">{engineShort(engineId)} · {dimension.toUpperCase()}</span>
+          <span className="composer-spacer" />
+          <button type="button" className="text-button creation-options-toggle" aria-expanded={advanced} aria-controls="home-advanced-options" onClick={toggleAdvanced}><Settings2 size={15}/>高级设置</button>
+          {voice.button}
+          <button className="primary creation-start" aria-label="开始制作" title="开始制作（Ctrl + Enter）" disabled={!canSend || !!validationError}>
+            {busy ? <LoaderCircle className="spin" size={17} /> : <ArrowUp size={18} />}开始制作
+          </button>
+        </div>
+        <div id="home-advanced-options" className="home-advanced-options" hidden={!advanced}>
+          <div className="composer-bar">
           <CreationSelect label="游戏引擎" hint="选择适合创意的制作引擎" icon={engineIcon(engineId)} value={engineId} placeholder="正在检测引擎…" disabled={busy || !engines.length}
             onChange={value => { setEngineId(value); setTeamId(''); if (value !== 'web' && workflow === 'direct') setWorkflow('auto') }} options={engines.map(engine => ({ value: engine.id, label: engineShort(engine.id), icon: engineIcon(engine.id),
               description: { web: '浏览器即开即玩，轻量分享', aot: '同一 Rust 核心，构建 Web 与 Windows', wechat: '开发者工具预览与小程序自动验证', android: '原生工程、调试 APK 与设备运行', godot: '开源引擎，适合独立游戏', cocos: '轻量跨平台，适合小游戏', unity: '多平台开发，丰富的工具生态', unreal: '高品质画面，构建立体世界' }[engine.id],
@@ -487,18 +512,17 @@ export default function HomePage({ projects, busy, onStart, onOpenProject, onOpe
           <span className="composer-spacer" />
           <CreationStageSelect value={creationStage} onChange={setCreationStage} disabled={busy}/>
           {engineId === 'web' && <QualitySelector value={quality} onChange={value => { qualityInitialized.current = true; setQuality(value) }} disabled={busy}/>}
-          <button className="send-button" aria-label="开始制作" title="开始制作（Ctrl + Enter）" disabled={!canSend || !!validationError}>
-            {busy ? <LoaderCircle className="spin" size={17} /> : <ArrowUp size={18} />}
-          </button>
+          </div>
+          <ValidationBriefEditor value={validationBrief} onChange={setValidationBrief} disabled={busy}/>
         </div>
-        <ValidationBriefEditor value={validationBrief} onChange={setValidationBrief} disabled={busy}/>
+        {!advanced && validationBrief && <p className="iteration-source">本次已填写验证卡，可在高级设置中查看。</p>}
         {validationError && <p role="status" className="iteration-source">{validationError}</p>}
         {expertMenu.dialog}
         {routeIssue && <p role="alert">{routeIssue}</p>}
         {skillMenu && <HomeSkillMenu skills={skillMatches} loading={skillsLoading} error={skillsError} selectedId={skillId} busy={busy} onSelect={s => chooseSkill(s)} onRetry={() => void loadSkills()} query={skillMenu.query} index={skillIndex} onQuery={query => setSkillMenu({ query, index: 0 })} onIndex={index => setSkillMenu(current => current ? { ...current, index } : null)} onKeys={skillKeys} onAuto={autoSkills} onManage={manageSkills}/>}
       </form>
       <div className="composer-foot" id="creation-hint">
-        {status.map((s) => (
+        {advanced && status.map((s) => (
           <span key={s.name} className={s.ok ? 'online' : ''}>
             <i />
             {s.name} {s.ok ? '已就绪' : '未检测到'}
@@ -506,15 +530,18 @@ export default function HomePage({ projects, busy, onStart, onOpenProject, onOpe
         ))}
         {llm && !llm.configured ? (
           <button type="button" className="foot-warning" onClick={() => onSettings('llm')}>
-            尚未配置大模型接口，去设置
+            生成游戏需要配置模型，先试玩模板也可以
           </button>
         ) : engine && !engine.available ? (
           <span className="foot-warning">{engineShort(engine.id)} 未就绪：可生成工程，但无法构建运行</span>
         ) : (
-          <span>{skill ? '本次使用所选 Skill' : 'Skill 自动匹配'} · 输入 / 选择 · Ctrl + Enter 发送</span>
+          <span>{advanced ? `${skill ? '本次使用所选 Skill' : 'Skill 自动匹配'} · 输入 / 选择` : '沿用当前制作设置 · 高级设置可调整'} · Ctrl + Enter 发送</span>
         )}
       </div>
 
+      <ExampleShelf busy={busy} onCreated={onExampleCreated} />
+
+      <section className="home-professional" hidden={!advanced} aria-label="专业创作工具">
       <nav className="home-capability-links" aria-label="发现与定制能力">
         <button type="button" onClick={() => onCapability('experts')}><Users size={21}/><span><strong>专家广场</strong><small>认识专家 · 组建专属团队</small></span><ArrowUpRight/></button>
         <button type="button" onClick={() => onCapability('skills')}><Blocks size={21}/><span><strong>技能广场</strong><small>发现方法 · 创建自己的 Skill</small></span><ArrowUpRight/></button>
@@ -546,8 +573,6 @@ export default function HomePage({ projects, busy, onStart, onOpenProject, onOpe
         </div></>}
       </div>
 
-      <ExampleShelf busy={busy} onCreated={onExampleCreated} />
-
       <div className="quick-actions">
         <button className="quick" onClick={onNewProject}>
           <span className="quick-icon">
@@ -574,6 +599,7 @@ export default function HomePage({ projects, busy, onStart, onOpenProject, onOpe
           使用指南
         </button>
       </div>
+      </section>
 
       {projects.length > 0 && (
         <section className="recent" aria-label="最近项目">

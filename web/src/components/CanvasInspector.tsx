@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api, errMsg } from '../api'
-import { hasItems, pendingChanges } from '../canvas'
+import { connectionError, hasItems, pendingChanges } from '../canvas'
 import { same } from '../canvas-reliability'
 import { verificationState } from '../canvas-workbench'
 import type { CanvasBindingCheck, CanvasCompile, CanvasDoc, CanvasEdge, CanvasItem, CanvasNode, CanvasNodeExec, Project, ProjectVersion, Role, Run, Skill, TaskDiffs, VersionDetail } from '../types'
@@ -13,6 +13,8 @@ type Props = {
   update: (id: string, fn: (node: CanvasNode) => CanvasNode) => void
   edit: (id: string, patch: Partial<CanvasNode['data']>, key?: string) => void
   updateEdge: (id: string, kind: CanvasEdge['kind']) => void
+  reconnect: (id: string, from: string, to: string) => void
+  clearRoute: (id: string) => void
   dependency: (from: string, to: string) => void
   locate: (id: string) => void
   compile: () => Promise<CanvasCompile>
@@ -50,12 +52,22 @@ export default function CanvasInspector(props: Props) {
     {edge && <section><h3>连线含义</h3><label className="cv-field"><span>{doc.nodes.find(n => n.id === edge.from)?.name} → {doc.nodes.find(n => n.id === edge.to)?.name}</span>
       <select aria-label="连线含义" value={edge.kind ?? 'legacy'} onChange={e => props.updateEdge(edge.id, e.target.value as CanvasEdge['kind'])}>
         <option value="legacy">旧版：同时用于分组和依赖</option><option value="influence">玩法影响（不安排执行顺序）</option><option value="dependency">任务依赖（前项完成后执行）</option>
-      </select></label></section>}
+      </select></label>
+      {(['from', 'to'] as const).map(end => <label className="cv-field" key={end}><span>{end === 'from' ? '起点' : '终点'}</span>
+        <select aria-label={end === 'from' ? '连线起点' : '连线终点'} value={edge[end]} onChange={e => props.reconnect(edge.id, end === 'from' ? e.target.value : edge.from, end === 'to' ? e.target.value : edge.to)}>
+          {doc.nodes.map(n => { const reason = connectionError(doc.nodes, doc.edges.filter(e => e.id !== edge.id), end === 'from' ? n.id : edge.from, end === 'to' ? n.id : edge.to, edge.kind)
+            return <option key={n.id} value={n.id} disabled={!!reason && n.id !== edge[end]}>{n.name}{reason && n.id !== edge[end] ? ` · ${reason}` : ''}</option> })}
+        </select></label>)}
+      <p className="cv-hint">右键连线可添加重路由点，选中连线后拖动圆点调整路径，双击圆点删除。</p>
+      {!!edge.points?.length && <button className="btn" onClick={() => props.clearRoute(edge.id)}>清除重路由点</button>}
+      </section>}
     {node ? <>
       <h3>{node.name} · 节点检查器</h3>
       <section className="cv-inspector-fields" key={node.id}><h3>节点内容</h3>
         <label className="cv-field"><span>名称</span><input aria-label="节点名称" maxLength={40} value={node.name} onChange={e => update(node.id, n => ({ ...n, name: e.target.value }))} /></label>
-        <NodeFields node={node} set={(patch, key) => props.edit(node.id, patch, key)} />
+        <NodeFields node={node} nodes={doc.nodes} set={(patch, key) => props.edit(node.id, patch, key)} />
+        {node.type === 'note' && <label className="cv-check"><input type="checkbox" checked={!!node.frame} onChange={e => update(node.id, n => ({ ...n, frame: e.target.checked ? { width: 600, height: 360, color: 'amber' } : null }))} />显示为可调整大小的注释框</label>}
+        {node.frame && <label className="cv-field"><span>注释颜色</span><select aria-label="注释颜色" value={node.frame.color} onChange={e => update(node.id, n => ({ ...n, frame: { ...n.frame!, color: e.target.value as NonNullable<CanvasNode['frame']>['color'] } }))}>{Object.entries({amber:'琥珀',blue:'蓝色',green:'绿色',purple:'紫色'}).map(([key,value]) => <option key={key} value={key}>{value}</option>)}</select></label>}
       </section>
       <label className="cv-field"><span>画布分组</span><input aria-label="画布分组" maxLength={60} value={node.layout_group ?? ''} placeholder="用于整理和折叠画布" onChange={e => update(node.id, n => ({ ...n, layout_group: e.target.value || null }))} /></label>
       {node.type !== 'note' && node.type !== 'game' && <section><h3>执行配置</h3>

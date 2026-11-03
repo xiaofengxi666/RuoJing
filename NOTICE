@@ -113,16 +113,26 @@ This product is licensed under the Apache License, Version 2.0 (see LICENSE).
    用于离线网页游戏和 3D 资源加载；完整许可证保留在同目录 LICENSE。
    前端另通过 npm 依赖使用 three，具体锁定版本见 web/package-lock.json。
 
+7. Claude Code Game Studios — MIT
+   Copyright (c) 2026 Donchitos
+   https://github.com/Donchitos/Claude-Code-Game-Studios
+
+   core/ruojing/skillpacks/game_studios/ 将上游 1.2.0 的轻量流程分级、任务就绪、范围检查、
+   可玩切片、试玩反馈和交付检查改编为 6 个中文技能，适配若境现有专家、工具与验收机制。
+   同目录附有完整 MIT LICENSE、改编 NOTICE 和逐项来源清单 pack.json。
+   未复制或运行上游的 Agent 配置、Shell Hook、脚本及 Claude 设置。
+
 ===============================================================================
 设计参考（未包含其代码）/ Design references (no code included)
 ===============================================================================
 
 以下项目只参考了设计思路，若境中没有复制或包含它们的代码，按各自的说明致谢：
 
-- openJiuwen skillhub / Agentic Hub（Apache-2.0）：Skill ZIP 导出与其公开格式兼容。
+- openJiuwen skillhub / Agentic Hub（Apache-2.0）：Skill ZIP 格式兼容与远端市场 HTTP 客户端对接。
   https://atomgit.com/openJiuwen/skillhub
   参考 cli/cli_core/plugin.py 和 cli/openjiuwen_agentichub/README.md 的普通 Skill 目录、
-  SKILL.md 元数据及 CLI 校验约定；core/ruojing/skillhub.py 为若境独立实现，未复制或分发上游源码。
+  SKILL.md 元数据及 CLI 校验约定，以及 marketplace/plugins_market 中的资产与 OAuth 接口。
+  core/ruojing/skillhub.py、skill_market*.py 为若境独立实现，未复制或分发上游源码。
   接入范围与上游兼容性验证见 docs/openjiuwen-integration.md。
 - Codex（Apache-2.0）：工具并行声明、修改前校验、宽松行匹配与多段修改、代码搜索、上下文压缩、请求重试与会话记录。
   参考的源码位置见 docs/expert-runtime.md。
@@ -131,6 +141,10 @@ This product is licensed under the Apache License, Version 2.0 (see LICENSE).
 - jiuwenswarm（Apache-2.0）：迭代上限作为独立终止原因、团队完成条件、仅成功的依赖放行下游。
   https://github.com/openJiuwen-ai/jiuwenswarm
   参考的源码位置见 docs/expert-runtime.md。
+- JiuwenSymbiosis（Apache-2.0）：共享动作契约、能力过滤和观测优先的状态设计。
+  参考用户提供的本地源码 api/decorators.py、api/world_state.py 与架构说明；
+  若境独立实现建模与游戏制作的动作契约和模型导入来源记录，未复制上游代码或增加运行依赖。
+  接入范围见 docs/creation-actions.md。
 - PilotDeck（AGPL-3.0）：只参考了其 README 中 WorkSpace、白盒记忆、智能路由与 Always-on 的产品说明，
   未读取、复制或依赖其实现，见 docs/workspace-runtime.md。
 - Dify（Dify Open Source License，基于 Apache-2.0 修改）：规则画布的编辑交互参考其工作流画布的设计——右键菜单、

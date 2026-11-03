@@ -80,6 +80,12 @@ export function reduceFeed(feed: FeedItem[], ev: RuoEvent, taskTitle: (id: strin
   const isOpenStream = (x: FeedItem) => x.kind === 'text' && x.streaming && x.task_id === ev.task_id
 
   switch (ev.type) {
+    case 'job.background':
+      return push(feed, { ...base, kind: 'status', tone: 'info', text: '资产任务已转到后台，专家可继续处理独立工作。' })
+    case 'agent.waiting':
+      return push(feed, { ...base, kind: 'status', tone: 'info', text: '正在等待后台资产任务；有补充要求可以继续发送。' })
+    case 'job.delivered':
+      return push(feed, { ...base, kind: 'status', tone: d.ok ? 'info' : 'warn', text: d.ok ? '后台任务结果已交给专家继续处理。' : '后台任务未成功，已将结果交给专家处理。' })
     case 'run.routing':
       return push(feed, { ...base, kind: 'status', tone: 'info', text: d.routing.reason })
     case 'acceptance.updated':

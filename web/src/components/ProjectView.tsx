@@ -12,6 +12,7 @@ import {
   LoaderCircle,
   Play,
   Store,
+  Upload,
   Trash2,
   Users,
 } from 'lucide-react'
@@ -31,6 +32,9 @@ import ProjectDetailsDialog from './ProjectDetailsDialog'
 import CommercePanel from './CommercePanel'
 import HistoryPanel from './HistoryPanel'
 import WorkspaceSettingsPanel from './WorkspaceSettingsPanel'
+import UndoRunButton from './UndoRunButton'
+import PublishDialog from './PublishDialog'
+import './creation-workbench.css'
 import './directory-field.css'
 import type { IterationDraft } from '../types'
 
@@ -60,6 +64,8 @@ export default function ProjectView({ project, tab, initialRunId, onTab, onProje
   const { subscribe, connected } = useProjectEvents(project.id)
   const [latest, setLatest] = useState<Run | null>(null)
   const [editing, setEditing] = useState(false)
+  const [publishing, setPublishing] = useState(false)
+  const [versionTick, setVersionTick] = useState(0)
   const [downloading, setDownloading] = useState(false)
   const latestRef = useRef<Run | null>(null)
   const latestRequest = useRef(0)
@@ -114,8 +120,9 @@ export default function ProjectView({ project, tab, initialRunId, onTab, onProje
   }, [loadLatest])
 
   useEvents(subscribe, (ev) => {
+    if (['file.updated', 'project.version', 'project.restored'].includes(ev.type)) setVersionTick(value => value + 1)
     if (ev.type === 'connection.restored') { loadLatest(); refreshProject() }
-    if (ev.type === 'project.updated') refreshProject()
+    if (['project.updated', 'project.restored', 'project.version'].includes(ev.type)) refreshProject()
     // Runs and builds may change preview_url / updated_at.
     if (ev.type === 'run.status' && TERMINAL_RUN_STATUSES.includes(ev.data.status)) refreshProject()
     if (!ev.run_id) return
@@ -211,6 +218,7 @@ export default function ProjectView({ project, tab, initialRunId, onTab, onProje
           </div>
         </div>
         <div className="header-actions">
+          {project.engine === 'web' && <button className="primary" onClick={() => setPublishing(true)}><Upload size={15}/>发布作品</button>}
           {/* 次要操作收进按钮组，主操作（试玩）单独突出 */}
           <div className="action-group" role="group" aria-label="项目操作">
             {/* 项目头变窄时按钮只留图标，文字保留给读屏与悬停提示 */}
@@ -236,6 +244,7 @@ export default function ProjectView({ project, tab, initialRunId, onTab, onProje
       {editing && <ProjectDetailsDialog project={project} onClose={() => setEditing(false)} onSaved={(updated) => {
         onProjectUpdated(updated); setEditing(false); notify('项目资料已保存')
       }}/>}
+      {publishing && <PublishDialog project={project} active={active} onClose={() => setPublishing(false)} onCommerce={() => { setPublishing(false); onTab('commerce') }}/>}
 
       <div className="project-toolbar">
         <div ref={tabsRef} className="project-tabs" role="tablist" aria-label="项目视图">
@@ -267,10 +276,16 @@ export default function ProjectView({ project, tab, initialRunId, onTab, onProje
       </div>
 
       <div className="tab-body" id="project-view-panel" role="tabpanel" aria-labelledby={`project-tab-${tab}`}>
-        {tab === 'team' && <TeamPanel project={project} subscribe={subscribe} initialRunId={initialRunId} onOpenTab={onTab} draft={draft} iterationDraft={iterationDraft} onDraftConsumed={clearDraft} />}
+        {tab === 'team' && <>
+          {project.engine === 'web' && <div className="creation-toolbar">
+            <span className="muted">在这里描述需求，切换到「试玩」检查游戏效果。</span><span className="grow"/>
+            <UndoRunButton pid={project.id} active={active} onRestored={refreshProject} onHistory={() => onTab('history')}/>
+          </div>}
+          <TeamPanel project={project} subscribe={subscribe} initialRunId={initialRunId} onOpenTab={onTab} draft={draft} iterationDraft={iterationDraft} onDraftConsumed={clearDraft}/>
+        </>}
         {tab === 'assets' && <AssetsPanel project={project} subscribe={subscribe} />}
         {tab === 'workspace' && <WorkspacePanel project={project} subscribe={subscribe} onBuilt={refreshProject} />}
-        {tab === 'play' && <PlayPanel project={project} onRefresh={refreshProject} onOpenTab={onTab} onAskFix={askFix} onIterationDraft={nextIteration} />}
+        {tab === 'play' && <PlayPanel project={project} active={active} versionSignal={`${latest?.id}:${latest?.status}:${versionTick}`} onRefresh={refreshProject} onOpenTab={onTab} onAskFix={askFix} onIterationDraft={nextIteration} />}
         {tab === 'commerce' && <CommercePanel key={project.id} project={project} active={active} />}
         {tab === 'history' && <HistoryPanel key={project.id} project={project} subscribe={subscribe} onRestored={refreshProject} />}
         {tab === 'context' && <WorkspaceSettingsPanel key={project.id} project={project} subscribe={subscribe} onHistory={() => onTab('history')} onRuns={() => onTab('team')}/>}

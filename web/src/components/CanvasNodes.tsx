@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { memo, useEffect, useState } from 'react'
 import CanvasRuleEditor from './CanvasRuleEditor'
 import type { ReactNode } from 'react'
 import { ChevronDown, ChevronRight, Flag, Gamepad2, Link2, Map as MapIcon, Plus, ScrollText, Settings2, SlidersHorizontal, StickyNote, Trash2, Users, X } from 'lucide-react'
@@ -99,8 +99,21 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
   return <label className="cv-field"><span>{label}</span>{children}</label>
 }
 
+export type CanvasNodeActions = {
+  set: (id: string, data: Partial<CanvasNodeData[CanvasNodeType]>, key?: string) => void
+  rename: (id: string, name: string) => void
+  remove: (id: string) => void
+  toggle: (id: string) => void
+  inspect: (id: string) => void
+  retry: (id: string) => void
+}
 type Props = {
   node: CanvasNode
+  related?: boolean
+  nodes?: CanvasNode[]
+  suggestion?: CanvasNode
+  execution?: string
+  verification?: 'passed' | 'failed' | 'stale' | 'unverified'
   selected: boolean
   dirty: number
   inputLinked: boolean
@@ -112,24 +125,19 @@ type Props = {
   proposed: boolean
   /** 画布工作流中该节点的运行状态；普通运行不传。 */
   runState?: string
-  retry?: () => void
-  set: (data: Partial<CanvasNodeData[CanvasNodeType]>, key?: string) => void
-  rename: (name: string) => void
-  remove: () => void
-  toggle: () => void
-  inspect: () => void
+  actions: CanvasNodeActions
   measure: (el: HTMLElement | null) => void
 }
 
 /** 节点可编辑字段：画布卡片与试玩工程台的检查器共用。 */
-export function NodeFields({ node, set }: { node: CanvasNode; set: (data: Partial<CanvasNodeData[CanvasNodeType]>, key?: string) => void }) {
+export function NodeFields({ node, nodes, set }: { node: CanvasNode; nodes?: CanvasNode[]; set: (data: Partial<CanvasNodeData[CanvasNodeType]>, key?: string) => void }) {
   switch (node.type) {
     case 'game': return <>
       <Field label="核心玩法"><textarea rows={3} maxLength={2000} value={node.data.summary} placeholder="例如：左右移动飞船，躲避越来越密的流星" onChange={e => set({ summary: e.target.value }, 'summary')} /></Field>
       <Field label="胜负条件"><textarea rows={2} maxLength={1000} value={node.data.goal} placeholder="例如：被流星击中即失败，坚持越久分数越高" onChange={e => set({ goal: e.target.value }, 'goal')} /></Field>
     </>
     case 'rule': return <>
-      <CanvasRuleEditor data={node.data} set={patch => set(patch, 'structure')} />
+      <CanvasRuleEditor data={node.data} nodes={nodes} set={patch => set(patch, 'structure')} />
       {!node.data.structure && <>
       <Field label="当"><textarea aria-label="触发条件" rows={2} maxLength={600} value={node.data.when} placeholder="触发条件，例如：玩家连续躲过 10 颗流星" onChange={e => set({ when: e.target.value }, 'when')} /></Field>
       <Field label="则"><textarea aria-label="规则结果" rows={3} maxLength={1200} value={node.data.then} placeholder="结果，例如：进入 5 秒双倍得分" onChange={e => set({ then: e.target.value }, 'then')} /></Field>
@@ -160,7 +168,10 @@ function NodeSummary({ node }: { node: CanvasNode }) {
   return <p className="cv-summary-text">{node.data.text || '记录设计想法'}</p>
 }
 
-export function NodeCard({ node, selected, dirty, inputLinked, outputLinked, connection, connectionReason, edgeKind, detail, proposed, runState, retry, set, rename, remove, toggle, inspect, measure }: Props) {
+export const NodeCard = memo(function NodeCard({ node, related, nodes, suggestion, execution, verification, selected, dirty, inputLinked, outputLinked, connection, connectionReason, edgeKind, detail, proposed, runState, actions, measure }: Props) {
+  const set = (patch: Partial<CanvasNodeData[CanvasNodeType]>, key?: string) => actions.set(node.id, patch, key)
+  const rename = (name: string) => actions.rename(node.id, name)
+  const remove = () => actions.remove(node.id), toggle = () => actions.toggle(node.id), inspect = () => actions.inspect(node.id), retry = () => actions.retry(node.id)
   const spec = NODE_SPECS[node.type]
   const ports = nodePorts(node.type, edgeKind)
   const Icon = NODE_ICONS[node.type]
@@ -172,9 +183,9 @@ export function NodeCard({ node, selected, dirty, inputLinked, outputLinked, con
       : run ?? status ?? (node.type !== 'note' ? { cls: 'run-completed', text: '已生效' } : null)
   const body = node.collapsed || detail === 'overview'
     ? <p className="cv-collapsed">{hasItems(node) ? `${node.data.items.length} 个数值` : node.collapsed ? '已折叠' : spec.label}</p>
-    : detail === 'full' ? <NodeFields node={node} set={set} /> : <NodeSummary node={node} />
+    : detail === 'full' ? <NodeFields node={node} nodes={nodes} set={set} /> : <NodeSummary node={node} />
   return (
-    <div ref={measure} className={`cv-node cv-${node.type} cv-detail-${detail}${selected ? ' selected' : ''}${proposed ? ' proposed' : ''}${runState === 'running' ? ' executing' : ''}${connection === 'valid' ? ' connection-valid' : connection === 'invalid' ? ' connection-invalid' : ''}`} data-node={node.id}
+    <div ref={measure} className={`cv-node cv-${node.type} cv-detail-${detail}${related ? ' path-related' : ''}${selected ? ' selected' : ''}${proposed ? ' proposed' : ''}${runState === 'running' ? ' executing' : ''}${connection === 'valid' ? ' connection-valid' : connection === 'invalid' ? ' connection-invalid' : ''}`} data-node={node.id}
       title={connection !== 'idle' ? connectionReason || '松开以连接此节点' : undefined}
       style={{ left: node.x, top: node.y, width: spec.width }}>
       <div className="cv-node-head" data-node-drag={node.id} onDoubleClick={() => setEditing(true)}>
@@ -189,7 +200,7 @@ export function NodeCard({ node, selected, dirty, inputLinked, outputLinked, con
           : <strong title="双击重命名">{node.name}</strong>}
         {badge && <small className={`cv-status ${badge.cls}`}>{badge.text}</small>}
         {!badge && node.type !== 'note' && <small className="cv-type">{spec.label}</small>}
-        {retry && (runState === 'failed' || runState === 'incomplete') && (
+        {(runState === 'failed' || runState === 'incomplete') && (
           <button type="button" className="cv-node-retry" title="只重跑这个节点" onPointerDown={event => event.stopPropagation()} onClick={retry}>重跑</button>
         )}
         <button type="button" className="cv-node-close" aria-label={`删除${node.name}`} onPointerDown={e => e.stopPropagation()} onClick={remove}><X size={13} /></button>
@@ -204,8 +215,11 @@ export function NodeCard({ node, selected, dirty, inputLinked, outputLinked, con
         </div>
       )}
       <div className="cv-node-body">{body}</div>
+      {suggestion && <div className="cv-proposal-delta"><b>AI 建议 · 未采纳</b>{suggestion.name !== node.name && <strong>{node.name} → {suggestion.name}</strong>}<NodeSummary node={suggestion} /></div>}
+      {detail !== 'overview' && execution && <p className="cv-node-execution" title={execution}>{execution}</p>}
+      {verification && <button className={`cv-node-verification ${verification}`} onPointerDown={e => e.stopPropagation()} onClick={inspect}>{{ passed:'当前版本试玩通过', failed:'试玩发现问题', stale:'试玩证据已过期', unverified:'当前版本未验证' }[verification]}</button>}
       {detail !== 'overview' && <div className="cv-node-summary-foot"><span>{node.exec?.group || spec.label}</span><button type="button" onPointerDown={e => e.stopPropagation()} onClick={inspect}>编辑详情</button></div>}
       {node.type === 'game' && !node.collapsed && detail === 'full' && <p className="cv-node-foot"><Flag size={12} />所有连入的节点共同组成这个游戏</p>}
     </div>
   )
-}
+})

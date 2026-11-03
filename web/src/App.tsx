@@ -167,16 +167,17 @@ export default function App() {
     toastTimer.current = window.setTimeout(() => setToast(''), 3200)
   }, [])
 
-  const changeModel = useCallback(async (model: string) => {
-    if (!settings || model === settings.llm.model) return
+  const changeModel = useCallback(async (model: string, effort?: Settings['llm']['reasoning_effort']) => {
+    if (!settings || (model === settings.llm.model && (effort === undefined || effort === settings.llm.reasoning_effort))) return
     if (modelSavePending.current) throw new Error('模型正在切换，请稍后重试')
     modelSavePending.current = true
     setChangingModel(true)
     setError('')
     try {
-      const saved = await api.putSettings({ llm: { model } })
+      const saved = await api.putSettings({ llm: { model, ...(effort === undefined ? {} : { reasoning_effort: effort }) } })
       applySettings(saved)
-      notify(`已切换到 ${saved.llm.model}`)
+      // Reasoning changes keep the picker open and show their confirmation inside it.
+      if (effort === undefined) notify(`已切换到 ${saved.llm.model}`)
     } catch (e) {
       throw new Error('切换模型失败：' + errMsg(e))
     } finally {
@@ -219,7 +220,7 @@ export default function App() {
       setProjects((ps) => [p, ...ps.filter((x) => x.id !== p.id)])
       try {
         const attachments = req.attachments ? await uploadAttachments(p.id, req.attachments) : undefined
-        await api.createRun(p.id, { prompt: req.prompt, creation_stage: req.creation_stage, validation_brief: req.validation_brief, mode: req.mode, role: req.role, skill_ids: req.skill_ids, team_id: req.team_id, quality: req.quality, review_plan: req.review_plan, goal_mode: req.goal_mode, knowledge_enabled: req.knowledge_enabled, attachments, workflow: req.workflow, workflow_steps: req.workflow_steps, production_route: req.production_route })
+        await api.createRun(p.id, { prompt: req.prompt, permission_mode: req.permission_mode, creation_stage: req.creation_stage, validation_brief: req.validation_brief, mode: req.mode, role: req.role, skill_ids: req.skill_ids, team_id: req.team_id, quality: req.quality, review_plan: req.review_plan, goal_mode: req.goal_mode, knowledge_enabled: req.knowledge_enabled, attachments, workflow: req.workflow, workflow_steps: req.workflow_steps, production_route: req.production_route })
         notify(req.mode !== 'team' ? '项目已创建，专家已接手任务' : req.review_plan ? '项目已创建，制作人拟好计划后会请你确认' : req.goal_mode ? '项目已创建，专家团将持续推进直到目标达成' : '项目已创建，制作人开始拆解需求')
       } catch (e) {
         setError('项目已创建，但专家团启动失败：' + errMsg(e))

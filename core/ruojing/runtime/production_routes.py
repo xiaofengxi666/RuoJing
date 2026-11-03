@@ -26,7 +26,7 @@ ROUTE_PROMPTS = {
 
 HTML_EXTERNAL_TOOLS = frozenset({
     "generate_image", "generate_3d_model", "build_parametric_model", "rig_and_animate",
-    "render_sprites", "review_model", "review_animation", "mcp_list_tools", "mcp_call_tool",
+    "render_sprites", "review_model", "review_animation", "check_model_delivery", "mcp_list_tools", "mcp_call_tool",
 })
 
 

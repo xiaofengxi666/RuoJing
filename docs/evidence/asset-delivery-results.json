@@ -1,0 +1,578 @@
+{
+  "schema": 1,
+  "ok": true,
+  "scope": "真实 Blender/浏览器处理隔离测试模型；不代表生产模型外观、碰撞行为或动画表现通过",
+  "full_report": ".validation/model-delivery-20261103-final-v2/result.json",
+  "measurements": {
+    "blender_version": "5.2.0 LTS",
+    "frame": 0,
+    "unit": "meter",
+    "up_axis": "+Y",
+    "dimensions_m": [
+      2.0,
+      1.0,
+      3.0
+    ],
+    "min_m": [
+      -1.0,
+      0.0,
+      -1.5
+    ],
+    "max_m": [
+      1.0,
+      1.0,
+      1.5
+    ],
+    "triangles": 24,
+    "materials": [
+      "wood"
+    ],
+    "nodes": [
+      {
+        "name": "Body",
+        "position_m": [
+          0.0,
+          0.5,
+          -0.0
+        ],
+        "triangles": 12
+      },
+      {
+        "name": "Collider",
+        "position_m": [
+          0.0,
+          0.5,
+          -0.0
+        ],
+        "triangles": 12
+      },
+      {
+        "name": "Front",
+        "position_m": [
+          0.0,
+          0.0,
+          2.0
+        ],
+        "triangles": 0
+      }
+    ],
+    "animations": [
+      {
+        "name": "Open",
+        "duration": 1.0
+      }
+    ]
+  },
+  "static_checks": {
+    "source_binding": {
+      "status": "passed",
+      "detail": "必须通过 import_asset 导入当前模型",
+      "observed": "current"
+    },
+    "glb_container": {
+      "status": "passed"
+    },
+    "external_assets": {
+      "status": "passed",
+      "detected_count": 0
+    },
+    "scene_scope": {
+      "status": "passed",
+      "detail": "单场景，所有导出节点均属于该场景"
+    },
+    "geometry": {
+      "status": "passed",
+      "detail": "默认场景中的实际网格",
+      "triangles": 24
+    },
+    "coordinates": {
+      "status": "passed",
+      "detail": "按 glTF 2.0 米 / +Y 约定读取；不证明物体的真实物理尺度"
+    },
+    "dimensions": {
+      "status": "passed",
+      "detail": "导入第 0 帧的实际顶点世界轴包围盒，顺序 X/Y/Z（米）",
+      "actual": [
+        2.0,
+        1.0,
+        3.0
+      ],
+      "expected": [
+        2.0,
+        1.0,
+        3.0
+      ],
+      "tolerance": 0.005
+    },
+    "ground_origin": {
+      "status": "passed",
+      "detail": "几何底部是否位于原点高度 Y=0",
+      "actual": 0.0,
+      "tolerance": 0.005
+    },
+    "triangle_budget": {
+      "status": "passed",
+      "detail": "默认场景实例的三角形数量",
+      "actual": 24,
+      "maximum": 24
+    },
+    "materials": {
+      "status": "passed",
+      "detail": "默认场景网格实际使用的材质名称",
+      "missing": [],
+      "actual": [
+        "wood"
+      ]
+    },
+    "material_budget": {
+      "status": "passed",
+      "detail": "默认场景使用的不同材质数量",
+      "actual": 1,
+      "maximum": 1
+    },
+    "collision_proxies": {
+      "status": "passed",
+      "detail": "仅检查指定碰撞代理包含网格；物理引擎接入和碰撞行为须另行试玩",
+      "missing": []
+    },
+    "animation_clips": {
+      "status": "passed",
+      "detail": "检查导入的剪辑及非零时长；播放、循环和变形质量须另行验证",
+      "missing": [],
+      "actual": [
+        {
+          "name": "Open",
+          "duration": 1.0
+        }
+      ]
+    },
+    "forward": {
+      "status": "passed",
+      "detail": "从导出原点到命名标记的方向；不自动判定视觉正面",
+      "marker": "Front",
+      "position_m": [
+        0.0,
+        0.0,
+        2.0
+      ],
+      "expected": "+Z"
+    }
+  },
+  "browser_checks": {
+    "playtest": {
+      "ok": true,
+      "status": "passed",
+      "checks": [
+        {
+          "step": 0,
+          "label": "真实模型已加载",
+          "area": "start",
+          "criterion_id": null,
+          "source": "state",
+          "path": "loaded",
+          "operator": "equals",
+          "value": true,
+          "actual": true,
+          "previous": true,
+          "passed": true
+        },
+        {
+          "step": 1,
+          "label": "旋转模型",
+          "area": "controls",
+          "criterion_id": null,
+          "source": "state",
+          "path": "turns",
+          "operator": "equals",
+          "value": 1.0,
+          "actual": 1,
+          "previous": 0,
+          "passed": true
+        }
+      ],
+      "model_checks": {
+        "source_binding": {
+          "status": "passed",
+          "detail": "必须通过 import_asset 导入当前模型",
+          "observed": "current"
+        },
+        "glb_container": {
+          "status": "passed"
+        },
+        "external_assets": {
+          "status": "passed",
+          "detected_count": 0
+        },
+        "scene_scope": {
+          "status": "passed",
+          "detail": "单场景，所有导出节点均属于该场景"
+        },
+        "geometry": {
+          "status": "passed",
+          "detail": "默认场景中的实际网格",
+          "triangles": 24
+        },
+        "coordinates": {
+          "status": "passed",
+          "detail": "按 glTF 2.0 米 / +Y 约定读取；不证明物体的真实物理尺度"
+        },
+        "dimensions": {
+          "status": "passed",
+          "detail": "导入第 0 帧的实际顶点世界轴包围盒，顺序 X/Y/Z（米）",
+          "actual": [
+            2.0,
+            1.0,
+            3.0
+          ],
+          "expected": [
+            2.0,
+            1.0,
+            3.0
+          ],
+          "tolerance": 0.005
+        },
+        "ground_origin": {
+          "status": "passed",
+          "detail": "几何底部是否位于原点高度 Y=0",
+          "actual": 0.0,
+          "tolerance": 0.005
+        },
+        "triangle_budget": {
+          "status": "passed",
+          "detail": "默认场景实例的三角形数量",
+          "actual": 24,
+          "maximum": 24
+        },
+        "materials": {
+          "status": "passed",
+          "detail": "默认场景网格实际使用的材质名称",
+          "missing": [],
+          "actual": [
+            "wood"
+          ]
+        },
+        "material_budget": {
+          "status": "passed",
+          "detail": "默认场景使用的不同材质数量",
+          "actual": 1,
+          "maximum": 1
+        },
+        "collision_proxies": {
+          "status": "passed",
+          "detail": "仅检查指定碰撞代理包含网格；物理引擎接入和碰撞行为须另行试玩",
+          "missing": []
+        },
+        "animation_clips": {
+          "status": "passed",
+          "detail": "检查导入的剪辑及非零时长；播放、循环和变形质量须另行验证",
+          "missing": [],
+          "actual": [
+            {
+              "name": "Open",
+              "duration": 1.0
+            }
+          ]
+        },
+        "forward": {
+          "status": "passed",
+          "detail": "从导出原点到命名标记的方向；不自动判定视觉正面",
+          "marker": "Front",
+          "position_m": [
+            0.0,
+            0.0,
+            2.0
+          ],
+          "expected": "+Z"
+        },
+        "runtime_use": {
+          "status": "passed",
+          "detail": "至少一次采样中：加载字节一致、仍在场景树中、网格在该场景完成过绘制",
+          "samples": 3,
+          "sample": 0
+        }
+      }
+    },
+    "detached_playtest": {
+      "ok": false,
+      "status": "failed",
+      "checks": [
+        {
+          "step": 0,
+          "label": "真实模型已加载",
+          "area": "start",
+          "criterion_id": null,
+          "source": "state",
+          "path": "loaded",
+          "operator": "equals",
+          "value": true,
+          "actual": true,
+          "previous": true,
+          "passed": true
+        },
+        {
+          "step": 1,
+          "label": "旋转模型",
+          "area": "controls",
+          "criterion_id": null,
+          "source": "state",
+          "path": "turns",
+          "operator": "equals",
+          "value": 1.0,
+          "actual": 1,
+          "previous": 0,
+          "passed": true
+        }
+      ],
+      "model_checks": {
+        "source_binding": {
+          "status": "passed",
+          "detail": "必须通过 import_asset 导入当前模型",
+          "observed": "current"
+        },
+        "glb_container": {
+          "status": "passed"
+        },
+        "external_assets": {
+          "status": "passed",
+          "detected_count": 0
+        },
+        "scene_scope": {
+          "status": "passed",
+          "detail": "单场景，所有导出节点均属于该场景"
+        },
+        "geometry": {
+          "status": "passed",
+          "detail": "默认场景中的实际网格",
+          "triangles": 24
+        },
+        "coordinates": {
+          "status": "passed",
+          "detail": "按 glTF 2.0 米 / +Y 约定读取；不证明物体的真实物理尺度"
+        },
+        "dimensions": {
+          "status": "passed",
+          "detail": "导入第 0 帧的实际顶点世界轴包围盒，顺序 X/Y/Z（米）",
+          "actual": [
+            2.0,
+            1.0,
+            3.0
+          ],
+          "expected": [
+            2.0,
+            1.0,
+            3.0
+          ],
+          "tolerance": 0.005
+        },
+        "ground_origin": {
+          "status": "passed",
+          "detail": "几何底部是否位于原点高度 Y=0",
+          "actual": 0.0,
+          "tolerance": 0.005
+        },
+        "triangle_budget": {
+          "status": "passed",
+          "detail": "默认场景实例的三角形数量",
+          "actual": 24,
+          "maximum": 24
+        },
+        "materials": {
+          "status": "passed",
+          "detail": "默认场景网格实际使用的材质名称",
+          "missing": [],
+          "actual": [
+            "wood"
+          ]
+        },
+        "material_budget": {
+          "status": "passed",
+          "detail": "默认场景使用的不同材质数量",
+          "actual": 1,
+          "maximum": 1
+        },
+        "collision_proxies": {
+          "status": "passed",
+          "detail": "仅检查指定碰撞代理包含网格；物理引擎接入和碰撞行为须另行试玩",
+          "missing": []
+        },
+        "animation_clips": {
+          "status": "passed",
+          "detail": "检查导入的剪辑及非零时长；播放、循环和变形质量须另行验证",
+          "missing": [],
+          "actual": [
+            {
+              "name": "Open",
+              "duration": 1.0
+            }
+          ]
+        },
+        "forward": {
+          "status": "passed",
+          "detail": "从导出原点到命名标记的方向；不自动判定视觉正面",
+          "marker": "Front",
+          "position_m": [
+            0.0,
+            0.0,
+            2.0
+          ],
+          "expected": "+Z"
+        },
+        "runtime_use": {
+          "status": "failed",
+          "detail": "至少一次采样中：加载字节一致、仍在场景树中、网格在该场景完成过绘制",
+          "samples": 3,
+          "sample": null
+        }
+      }
+    },
+    "recovered_playtest": {
+      "ok": true,
+      "status": "passed",
+      "checks": [
+        {
+          "step": 0,
+          "label": "真实模型已加载",
+          "area": "start",
+          "criterion_id": null,
+          "source": "state",
+          "path": "loaded",
+          "operator": "equals",
+          "value": true,
+          "actual": true,
+          "previous": true,
+          "passed": true
+        },
+        {
+          "step": 1,
+          "label": "旋转模型",
+          "area": "controls",
+          "criterion_id": null,
+          "source": "state",
+          "path": "turns",
+          "operator": "equals",
+          "value": 1.0,
+          "actual": 1,
+          "previous": 0,
+          "passed": true
+        }
+      ],
+      "model_checks": {
+        "source_binding": {
+          "status": "passed",
+          "detail": "必须通过 import_asset 导入当前模型",
+          "observed": "current"
+        },
+        "glb_container": {
+          "status": "passed"
+        },
+        "external_assets": {
+          "status": "passed",
+          "detected_count": 0
+        },
+        "scene_scope": {
+          "status": "passed",
+          "detail": "单场景，所有导出节点均属于该场景"
+        },
+        "geometry": {
+          "status": "passed",
+          "detail": "默认场景中的实际网格",
+          "triangles": 24
+        },
+        "coordinates": {
+          "status": "passed",
+          "detail": "按 glTF 2.0 米 / +Y 约定读取；不证明物体的真实物理尺度"
+        },
+        "dimensions": {
+          "status": "passed",
+          "detail": "导入第 0 帧的实际顶点世界轴包围盒，顺序 X/Y/Z（米）",
+          "actual": [
+            2.0,
+            1.0,
+            3.0
+          ],
+          "expected": [
+            2.0,
+            1.0,
+            3.0
+          ],
+          "tolerance": 0.005
+        },
+        "ground_origin": {
+          "status": "passed",
+          "detail": "几何底部是否位于原点高度 Y=0",
+          "actual": 0.0,
+          "tolerance": 0.005
+        },
+        "triangle_budget": {
+          "status": "passed",
+          "detail": "默认场景实例的三角形数量",
+          "actual": 24,
+          "maximum": 24
+        },
+        "materials": {
+          "status": "passed",
+          "detail": "默认场景网格实际使用的材质名称",
+          "missing": [],
+          "actual": [
+            "wood"
+          ]
+        },
+        "material_budget": {
+          "status": "passed",
+          "detail": "默认场景使用的不同材质数量",
+          "actual": 1,
+          "maximum": 1
+        },
+        "collision_proxies": {
+          "status": "passed",
+          "detail": "仅检查指定碰撞代理包含网格；物理引擎接入和碰撞行为须另行试玩",
+          "missing": []
+        },
+        "animation_clips": {
+          "status": "passed",
+          "detail": "检查导入的剪辑及非零时长；播放、循环和变形质量须另行验证",
+          "missing": [],
+          "actual": [
+            {
+              "name": "Open",
+              "duration": 1.0
+            }
+          ]
+        },
+        "forward": {
+          "status": "passed",
+          "detail": "从导出原点到命名标记的方向；不自动判定视觉正面",
+          "marker": "Front",
+          "position_m": [
+            0.0,
+            0.0,
+            2.0
+          ],
+          "expected": "+Z"
+        },
+        "runtime_use": {
+          "status": "passed",
+          "detail": "至少一次采样中：加载字节一致、仍在场景树中、网格在该场景完成过绘制",
+          "samples": 3,
+          "sample": 0
+        }
+      }
+    }
+  },
+  "wrong_dimensions": {
+    "status": "failed",
+    "detail": "导入第 0 帧的实际顶点世界轴包围盒，顺序 X/Y/Z（米）",
+    "actual": [
+      2.0,
+      1.0,
+      3.0
+    ],
+    "expected": [
+      1.0,
+      1.0,
+      3.0
+    ],
+    "tolerance": 0.005
+  },
+  "final_status": "passed"
+}

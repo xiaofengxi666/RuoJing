@@ -163,16 +163,16 @@ def test_late_summary_input_creates_new_work_and_new_summary(services):
 
     async def main():
         summary_entered, release = asyncio.Event(), asyncio.Event()
-        requests = []
-        original = svc.model.chat
-        async def chat(messages, tools=None, **kwargs):
-            requests.append(json.loads(json.dumps(messages)))
-            if "交付说明" in messages[0]["content"] and not summary_entered.is_set():
+        team = Team(svc)
+        original = team._summarize
+        async def summarize(run, project):
+            # Summaries now use saved task facts without a model request. Keep
+            # testing input at the actual summary boundary, not an LLM prompt.
+            if not summary_entered.is_set():
                 summary_entered.set()
                 await release.wait()
-            return await original(messages, tools, **kwargs)
-        svc.model.chat = chat
-        team = Team(svc)
+            return await original(run, project)
+        team._summarize = summarize
         run = team.start(pid, "制作小游戏", quality="low")
         await asyncio.wait_for(summary_entered.wait(), 5)
         stamp = run["tasks"][0]["finished_at"]
@@ -183,8 +183,7 @@ def test_late_summary_input_creates_new_work_and_new_summary(services):
         assert run["tasks"][0]["finished_at"] == stamp
         assert run["steering"][0]["status"] == "scheduled"
         assert "changed" in run["steering"][0]["tasks"]
-        sessions = {SessionJournal.existing(p).identity["session_id"] for p in rollout_dir(svc.storage, pid, run["id"]).glob("*.jsonl")}
-        assert {"summary", "summary:1"} <= sessions
+        assert "changed" in run["summary"]
 
     asyncio.run(main())
 
@@ -254,6 +253,30 @@ def test_steering_api_validation_retry_and_terminal_conflict(tmp_path, monkeypat
         assert http.post("/api/runs/missing/steering", json=body).status_code == 404
         http.post(f"/api/runs/{run['id']}/cancel")
         assert http.post(url, json={**body, "request_id": "late"}).status_code == 409
+
+
+def test_targeted_steering_api_validates_ownership_and_idempotency(tmp_path, monkeypatch):
+    from test_api import client
+    with client(tmp_path, monkeypatch) as http:
+        async def blocked(*args, **kwargs):
+            await asyncio.Event().wait()
+        http.app.state.services.model.chat = blocked
+        pid = http.post("/api/projects", json=dict(name="synthetic targeted input", engine="web", dimension="2d")).json()["id"]
+        run = http.post(f"/api/projects/{pid}/runs", json=dict(prompt="设计建议", mode="expert", role="designer")).json()
+        rid = run["id"]
+        current = http.get(f"/api/runs/{rid}").json()
+        target = current["tasks"][0]["id"]
+        url = f"/api/runs/{rid}/steering"
+        body = dict(text="补充角色配色", request_id="targeted", target_task_id=target)
+        response = http.post(url, json=body)
+        assert response.status_code == 200 and response.json()["target_task_id"] == target
+        assert http.post(url, json=body).json() == response.json()
+        assert http.post(url, json={**body, "target_task_id": None}).status_code == 409
+        assert http.post(url, json={**body, "request_id": "invalid", "target_task_id": "another-run-task"}).status_code == 409
+        assert http.post(url, json={**body, "request_id": "empty", "target_task_id": ""}).status_code == 422
+        saved = http.app.state.services.storage.find_run(rid)
+        assert saved["steering"][0]["target_task_id"] == target
+        http.post(f"/api/runs/{rid}/cancel")
 
 
 def test_steering_extends_agent_max_steps_budget(services):

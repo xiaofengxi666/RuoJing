@@ -18,6 +18,7 @@ from .modeling.blender_gui import BlenderGUI
 from .modeling.spec import ModelSpec
 from .providers import image as image_providers
 from .providers import model3d as model3d_providers
+from .providers import task_receipts
 from .runtime.roles import Role, load_roles
 from .runtime.harness import HarnessSnapshot
 from .runtime.tools import Lanes
@@ -88,11 +89,15 @@ class Services:
         self.preview = PreviewServer(self.storage)
         self.blender_gui = BlenderGUI(self.settings)
         self.library = Library(self.settings.path.parent)
+        from .skill_market_login import MarketLogin
+        self.market_login = MarketLogin(self)
         from .workspaces import Workspaces
         self.workspaces = Workspaces(self.storage, self.library)
         from .skilldev import SkillDevelopment
         self.skilldev = SkillDevelopment(self)
         self.reload()
+        from .modeling.scene_observer import SceneObserver
+        self.scene_observer = SceneObserver(self)
 
     def context_snapshot(self, project, prompt, skill_ids=None, **kwargs):
         workspace = self.workspaces.get(project["id"]) if project.get("id") else None
@@ -225,7 +230,7 @@ class Services:
 
     async def generate_model(self, pid: str, *, prompt: str = "", image_asset_id: str | None = None,
                              provider: str | None = None, name: str = "") -> dict:
-        provider_id = provider or self.settings.get("model3d.default")
+        provider_id = task_receipts.recovery_provider(provider) or self.settings.get("model3d.default")
         if provider_id == "parametric":
             # Parametric Blender is a separate low-poly path. For a generative
             # request, choose a configured provider instead of silently falling
@@ -239,7 +244,7 @@ class Services:
                 )
         with self.operations.track(f"model3d.{provider_id}", "image_to_3d" if image_asset_id else "text_to_3d",
                                    self.settings.get(f"model3d.{provider_id}"), remote=True,
-                                   project_id=pid) as observation:
+                                   project_id=pid) as observation, task_receipts.guard():
             return await self._generate_model(pid, prompt=prompt, image_asset_id=image_asset_id,
                                              provider_id=provider_id, name=name, observation=observation)
 
@@ -253,6 +258,19 @@ class Services:
         image = None
         if image_asset_id:
             image = self.storage.asset_path(pid, self.storage.get_asset(pid, image_asset_id))
+        receipt = backend.generation_receipt(prompt=prompt, image=image)
+        if receipt and receipt.recovering and receipt.final_task:
+            # The asset may have committed before tool.completed. Only reuse the exact original bytes.
+            for asset in self.storage.list_assets(pid):
+                meta = asset.get("meta", {})
+                if (asset["kind"] == "model" and asset.get("source") == provider_id
+                        and meta.get("provider_task_id") == receipt.final_task
+                        and meta.get("provider_generation_fingerprint") == receipt.fingerprint):
+                    path = self.storage.asset_path(pid, asset)
+                    if path.is_file() and meta.get("provider_glb_sha256") == content_revision(path.read_bytes()):
+                        observation["artifacts"].append(asset["id"])
+                        observation["usage"]["models"] = 0
+                        return asset
         async with self.lanes.use("model3d"):
             observation["invoked"] = True
             generated = await backend.generate(prompt=prompt, image=image)
@@ -266,6 +284,8 @@ class Services:
         if generated.task_id:
             # 连同文件指纹一起记：绑骨时只有文件没改过才凭 id 引用，否则服务商绑的是旧版本
             meta.update(provider_task_id=generated.task_id, provider_glb_sha256=content_revision(generated.data))
+            if receipt:
+                meta["provider_generation_fingerprint"] = receipt.fingerprint
         preview = None
         inspect_status, preview_status = "not_run", "not_run"
         if self.blender.executable():
@@ -578,17 +598,33 @@ class Services:
                                       indent=1).encode("utf-8")
             files.append((sidecar, sidecar_data, sidecar_revision))
             extra = (sidecar, engine.asset_reference(sidecar), content_revision(sidecar_data))
-        self.storage.write_game_files(pid, files, allow_identical=True)
+        if asset["kind"] == "model":
+            from .asset_lineage import import_model
+            import_model(self.storage, pid, asset, relative, data, files)
+        else:
+            self.storage.write_game_files(pid, files, allow_identical=True)
         return engine.asset_reference(relative), content_revision(data), extra
 
     # ---- builds ---------------------------------------------------------------------------------
     async def build(self, pid: str, action: str, target: str | None = None, base_url: str = "", *, before_execute=None) -> dict:
         if action not in {"detect", "open", "validate", "run", "export"}:
             raise ValueError("未知引擎操作")
+        from .asset_lineage import require_current_imports
+        if action in {"validate", "run", "export"}:
+            await self.scene_observer.refresh_imports(pid)
+            require_current_imports(self.storage, pid)
+        if action == "export":
+            from .asset_delivery import require_passed
+            require_passed(self.storage, pid)
         project = self.storage.get_project(pid)
         with self.operations.track(f"engine.{project['engine']}", action, self.settings.section("engines"),
                                    project_id=pid, target=target) as observation:
             result = await self._build(pid, action, target, base_url, before_execute=before_execute, observation=observation)
+            if action in {"validate", "run", "export"}:
+                await self.scene_observer.refresh_imports(pid)
+                require_current_imports(self.storage, pid)
+            if action == "export":
+                require_passed(self.storage, pid)
             if not result["ok"]:
                 result["error_code"] = result.get("error_code") or "ENGINE_ACTION_FAILED"
             observation.update(status="succeeded" if result["ok"] else "failed",

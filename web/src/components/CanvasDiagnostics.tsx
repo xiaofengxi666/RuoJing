@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { AlertCircle, ChevronDown, ChevronUp, ListChecks, LoaderCircle } from 'lucide-react'
 import { api, errMsg } from '../api'
 import { canvasCheckKey, canvasProblems, currentCanvasTasks, type CanvasProblem } from '../canvas-diagnostics'
@@ -12,11 +12,14 @@ type Props = {
   locateEdge: (id: string) => void
   retry: (ids: string[]) => void
   openRun: () => void
+  checkRequest?: number
+  onChecking?: (busy: boolean) => void
 }
 
 export default function CanvasDiagnostics(p: Props) {
   const [open, setOpen] = useState(false), [tab, setTab] = useState<'issues' | 'execution'>('issues')
   const [busy, setBusy] = useState(false)
+  const checking = useRef(false)
   const [result, setResult] = useState<{ key: string; source: string; issues: CanvasProblem[]; complete: boolean } | null>(null)
   const key = canvasCheckKey(p.doc)
   // Positions, viewport and folding do not change these diagnostics.
@@ -30,6 +33,8 @@ export default function CanvasDiagnostics(p: Props) {
   const issues = [...local, ...(result && !stale ? result.issues : []), ...failures]
     .sort((a, b) => a.severity === b.severity ? 0 : a.severity === 'error' ? -1 : 1)
   async function check() {
+    if (checking.current) return
+    checking.current = true; p.onChecking?.(true)
     setOpen(true); setTab('issues'); setBusy(true)
     // Graph traversal belongs to the explicit check, not every field keystroke.
     const issues: CanvasProblem[] = canvasProblems(p.doc).filter(issue => issue.edgeId)
@@ -62,9 +67,11 @@ export default function CanvasDiagnostics(p: Props) {
       complete = false
       issues.push({ id: 'save', severity: 'error', message: `检查未完成：${errMsg(error)}` })
     } finally {
-      setResult({ key, source: p.sourceState, issues, complete }); setBusy(false)
+      setResult({ key, source: p.sourceState, issues, complete }); setBusy(false); checking.current = false; p.onChecking?.(false)
     }
   }
+  // Only an explicit toolbar request starts a check; edits merely invalidate its result.
+  useEffect(() => { if (p.checkRequest) void check() }, [p.checkRequest])
   return <section className={'cv-diagnostics cv-ui' + (open ? ' open' : '')} aria-label="画布问题与执行">
     <div className="cv-diagnostics-head">
       <button className="cv-diagnostics-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>

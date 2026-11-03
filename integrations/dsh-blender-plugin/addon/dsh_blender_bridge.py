@@ -1151,6 +1151,135 @@ def _unregister_edit_capture_handlers():
 #endregion
 
 
+class LocalSceneRevision:
+    """Local dependency version, independent of opt-in operator telemetry.
+
+    Blender callbacks and all state reads run on the main thread. This records
+    identity and change counters only; it never sends operator data anywhere.
+    Bridge commands are already journaled by their caller. Flushing their
+    dependency updates inside the command avoids counting captures/exports as
+    subsequent manual edits.
+    """
+
+    def __init__(self):
+        self.running = False
+        self.depth = 0
+        self.session = ""
+        self.revision = 0
+        self.file_generation = 0
+        self.identity = None
+        self.reason = "disconnected"
+        self.error = None
+
+    def start(self):
+        self.session = uuid.uuid4().hex
+        self.revision = 0
+        self.file_generation = 0
+        self.identity = None
+        self.depth = 0
+        self.error = None
+        self.running = True
+        self.reason = "connected"
+        self.poll_context()
+        for handlers, callback in _local_scene_handlers():
+            if callback not in handlers:
+                handlers.append(callback)
+
+    def stop(self):
+        self.running = False
+        for handlers, callback in _local_scene_handlers():
+            with suppress(ValueError):
+                handlers.remove(callback)
+
+    def changed(self, reason):
+        if self.running and self.depth == 0:
+            self.revision += 1
+            self.reason = reason
+
+    def poll_context(self):
+        if not self.running:
+            return
+        try:
+            scene = bpy.context.scene
+            if scene is None:
+                raise RuntimeError("No active Blender scene")
+            identity = (str(bpy.data.filepath or ""),
+                        str(getattr(scene, "session_uid", None) or scene.as_pointer()),
+                        str(scene.name), int(scene.frame_current), str(bpy.context.mode))
+            if self.identity is not None and self.identity != identity:
+                if self.identity[0] != identity[0]:
+                    self.file_generation += 1
+                self.changed("scene_context_changed")
+            self.identity = identity
+        except Exception as error:
+            self.error = str(error)
+
+    def _flush(self):
+        try:
+            if bpy.context.view_layer is not None:
+                bpy.context.view_layer.update()
+            self.error = None
+            self.poll_context()
+        except Exception as error:
+            self.error = str(error)
+
+    @contextmanager
+    def agent_command(self):
+        # Settle earlier GUI changes before attributing updates to this command.
+        self._flush()
+        self.depth += 1
+        try:
+            yield
+        finally:
+            self._flush()
+            self.depth = max(0, self.depth - 1)
+
+    def snapshot(self):
+        self.poll_context()
+        if not self.running or self.error or self.identity is None:
+            raise RuntimeError("Scene observation unavailable: " + (self.error or "observer disconnected"))
+        return {"schema": 1, "session": self.session, "revision": self.revision,
+                "file_generation": self.file_generation, "scene": self.identity[1],
+                "scene_name": self.identity[2], "frame": self.identity[3], "mode": self.identity[4],
+                "reason": self.reason, "scope": "local_gui_events"}
+
+
+_local_scene_revision = LocalSceneRevision()
+
+
+@persistent
+def _dshbb_local_scene_update(scene, depsgraph=None):
+    if depsgraph is not None and any(True for _ in depsgraph.updates):
+        _local_scene_revision.changed("scene_updated")
+
+
+@persistent
+def _dshbb_local_scene_undo(*_):
+    _local_scene_revision.changed("undo")
+    _local_scene_revision.poll_context()
+
+
+@persistent
+def _dshbb_local_scene_redo(*_):
+    _local_scene_revision.changed("redo")
+    _local_scene_revision.poll_context()
+
+
+@persistent
+def _dshbb_local_scene_load(*_):
+    _local_scene_revision.file_generation += 1
+    _local_scene_revision.changed("file_loaded")
+    _local_scene_revision.identity = None
+    _local_scene_revision.poll_context()
+
+
+def _local_scene_handlers():
+    return ((bpy.app.handlers.depsgraph_update_post, _dshbb_local_scene_update),
+            (bpy.app.handlers.undo_post, _dshbb_local_scene_undo),
+            (bpy.app.handlers.redo_post, _dshbb_local_scene_redo),
+            (bpy.app.handlers.load_post, _dshbb_local_scene_load))
+
+
 def get_dshbb_addon_preferences(context=None):
     """Get add-on preferences object if available."""
     if context is None:
@@ -1300,6 +1429,7 @@ class DSHBlenderBridgeServer:
             self.server_thread.start()
 
             _register_edit_capture_handlers()
+            _local_scene_revision.start()
 
             # start() is called from the operator, i.e. the main thread, so
             # this is the only safe place to touch bpy.app.timers.
@@ -1315,6 +1445,7 @@ class DSHBlenderBridgeServer:
         self.running = False
 
         _unregister_edit_capture_handlers()
+        _local_scene_revision.stop()
         get_edit_recorder().drain()
 
         try:
@@ -1408,6 +1539,7 @@ class DSHBlenderBridgeServer:
         if not self.running:
             return None
 
+        _local_scene_revision.poll_context()
         while True:
             try:
                 command, client = self.command_queue.get_nowait()
@@ -1485,7 +1617,7 @@ class DSHBlenderBridgeServer:
     def execute_command(self, command):
         """Execute a command in the main Blender thread"""
         try:
-            with get_edit_recorder().agent_command():
+            with _local_scene_revision.agent_command(), get_edit_recorder().agent_command():
                 return self._execute_command_internal(command)
 
         except Exception as e:
@@ -1512,6 +1644,7 @@ class DSHBlenderBridgeServer:
             "get_scene_info": self.get_scene_info,
             "get_world_state_snapshot": self.get_world_state_snapshot,
             "get_addon_info": self.get_addon_info,
+            "get_scene_revision": _local_scene_revision.snapshot,
             "get_object_info": self.get_object_info,
             "get_viewport_screenshot": self.get_viewport_screenshot,
             "execute_code": self.execute_code,
@@ -1604,6 +1737,7 @@ class DSHBlenderBridgeServer:
                 "get_scene_info",
                 "get_world_state_snapshot",
                 "get_addon_info",
+                "get_scene_revision",
                 "get_object_info",
                 "get_viewport_screenshot",
                 "execute_code",

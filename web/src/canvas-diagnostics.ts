@@ -1,5 +1,6 @@
 import { connectionError, hasItems } from './canvas.ts'
 import type { CanvasDoc, CanvasEdge, Run } from './types.ts'
+import { ruleReferenceIssues } from './canvas-rules.ts'
 
 export type CanvasProblem = {
   id: string
@@ -12,7 +13,7 @@ export type CanvasProblem = {
 
 /** Layout and selection changes do not invalidate a semantic check. */
 export function canvasCheckKey(doc: CanvasDoc) {
-  return JSON.stringify([doc.nodes.map(n => [n.id, n.type, n.name, n.data, n.exec]), doc.edges])
+  return JSON.stringify([doc.nodes.map(n => [n.id, n.type, n.name, n.data, n.exec]), doc.edges.map(e => [e.id, e.from, e.to, e.kind])])
 }
 
 /** Retried nodes belong to their newer run; do not report the old task as a current failure. */
@@ -34,9 +35,12 @@ export function canvasProblems(doc: CanvasDoc, checkConnections = true): CanvasP
       if (!node.data.then.trim()) warn('then', '请补充规则结果', '规则结果')
       const structure = node.data.structure
       if (structure) {
-        if (structure.conditions.some(c => !c.field.trim() || !c.value.trim())) warn('condition', '存在未填完整的条件', '条件字段')
+        issues.push(...ruleReferenceIssues(structure, doc.nodes).map(issue => ({ id: `${node.id}:ref:${issue.key}`, severity: 'error' as const, nodeId: node.id, field: issue.field, message: `${node.name}：${issue.message}` })))
+        const condition = structure.conditions.findIndex(c => !c.field.trim() || !c.value.trim())
+        if (condition >= 0) warn('condition', '存在未填完整的条件', `${structure.conditions[condition].field.trim() ? '条件值' : '条件字段'} ${condition + 1}`)
         if (!structure.actions.length) warn('actions', '至少添加一个动作', '规则表达')
-        if (structure.actions.some(a => a.kind !== 'custom' && !a.target.trim())) warn('target', '请补充动作目标', '动作目标')
+        const target = structure.actions.findIndex(a => a.kind !== 'custom' && !a.target.trim())
+        if (target >= 0) warn('target', '请补充动作目标', `动作目标 ${target + 1}`)
       }
     }
     if (hasItems(node)) for (const item of node.data.items) {

@@ -1,0 +1,15 @@
+Claude Code Game Studios — RuoJing workflow adaptation
+Copyright (c) 2026 Donchitos
+https://github.com/Donchitos/Claude-Code-Game-Studios
+Upstream snapshot: 1.2.0 (2026-10-19), supplied local checkout.
+License: MIT; the complete upstream license is included in LICENSE.
+
+RuoJing contributors adapted six workflows into Chinese instructions for
+RuoJing's existing roles, task graph, tools and acceptance evidence. These are
+adaptations, not verbatim copies or a complete installation of the upstream.
+Source paths are recorded per skill in pack.json. The production brief also
+draws on the README's minimal-rigor rationale; the handoff checklist draws on
+.claude/skills/story-done/CONTRACT.md and its review-gates.md reference.
+
+No upstream agents, model assignments, shell hooks, Claude settings or scripts
+are bundled or executed. RuoJing uses its own permissions and run snapshots.

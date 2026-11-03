@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { ChevronDown, Code2, ExternalLink, Gamepad2, Maximize2, RotateCw, Wrench, X } from 'lucide-react'
+import { ChevronDown, Code2, ExternalLink, Gamepad2, Maximize2, PanelRightOpen, RotateCw, Wrench, X } from 'lucide-react'
 import { api, errMsg } from '../api'
 import type { Project, IterationDraft } from '../types'
 import IterationPanel from './IterationPanel'
@@ -8,9 +8,9 @@ import { fixRequest, MAX_ISSUES } from '../preview-issues'
 import { usePreviewIssues } from '../preview-frame'
 import './play-issues.css'
 
-type Props = { project: Project; onRefresh: () => void; onOpenTab: (tab: Tab) => void; onAskFix?: (text: string) => void; onIterationDraft?: (draft: IterationDraft) => void }
+type Props = { project: Project; active?: boolean; versionSignal?: string; onRefresh: () => void; onOpenTab: (tab: Tab) => void; onAskFix?: (text: string) => void; onIterationDraft?: (draft: IterationDraft) => void }
 
-export default function PlayPanel({ project, onRefresh, onOpenTab, onAskFix, onIterationDraft }: Props) {
+export default function PlayPanel({ project, active = false, versionSignal, onRefresh, onOpenTab, onAskFix, onIterationDraft }: Props) {
   const [nonce, setNonce] = useState(0)
   const frame = useRef<HTMLIFrameElement>(null)
   const [src, setSrc] = useState('')
@@ -18,21 +18,33 @@ export default function PlayPanel({ project, onRefresh, onOpenTab, onAskFix, onI
   const [error, setError] = useState('')
   const [issues, setIssues] = usePreviewIssues(project.id, src, nonce, frame)
   const [showIssues, setShowIssues] = useState(false)
+  const [accepted, setAccepted] = useState(false)
+  const [loading, setLoading] = useState(false)
+  const [latestRevision, setLatestRevision] = useState('')
+  const [loadedNonce, setLoadedNonce] = useState(0)
+  const [recordsOpen, setRecordsOpen] = useState(true)
 
   useEffect(() => {
-    let active = true
-    setSrc('')
-    setPreviewRevision('')
+    let current = true
     setError('')
-    if (project.preview_url) (async () => {
-      const before = await api.iterations(project.id)
-      const result = await api.preview(project.id)
-      const after = await api.iterations(project.id)
-      if (before.current_revision !== after.current_revision) throw new Error('工程正在变化，请结束制作后重新加载试玩')
-      if (active) { setSrc(result.url); setPreviewRevision(before.current_revision) }
-    })().catch(e => { if (active) setError(errMsg(e)) })
-    return () => { active = false }
-  }, [project.id, project.preview_url, nonce])
+    if (active) setLoading(false)
+    if (project.preview_url && !active && (!src || nonce !== loadedNonce)) {
+      setLoading(true)
+      void api.preview(project.id, true).then(result => {
+        if (current) { setSrc(result.url); setPreviewRevision(result.revision ?? ''); setLatestRevision(result.revision ?? ''); setAccepted(!!result.accepted); setLoadedNonce(nonce) }
+      }).catch(e => { if (current) setError(errMsg(e)) }).finally(() => { if (current) setLoading(false) })
+    }
+    return () => { current = false }
+    // A run changing the source does not replace an already loaded build.
+  }, [project.id, project.preview_url, nonce, active])
+
+  useEffect(() => {
+    let current = true
+    if (!active && project.preview_url) void api.iterations(project.id).then(result => {
+      if (current) setLatestRevision(result.current_revision)
+    }).catch(() => {})
+    return () => { current = false }
+  }, [project.id, project.updated_at, versionSignal, active])
 
   // 每次重新加载都从干净的错误列表开始。
   useEffect(() => { setShowIssues(false) }, [src, nonce])
@@ -76,60 +88,76 @@ export default function PlayPanel({ project, onRefresh, onOpenTab, onAskFix, onI
 
   return (
     <div className="play-panel">
-      <div className="panel-toolbar">
-        <span className="status-chip good">
-          <i />
-          可试玩
-        </span>
-        <span className="toolbar-hint ellipsis">{project.preview_url}</span>
-        <span className="grow" />
-        <button className="text-button" onClick={() => setNonce((n) => n + 1)}>
-          <RotateCw size={13} /> 重新加载
-        </button>
-        <button className="text-button" onClick={() => frame.current?.requestFullscreen?.()}>
-          <Maximize2 size={13} /> 全屏
-        </button>
-        {src && <a className="secondary small" href={src} target="_blank" rel="noreferrer">
-          <ExternalLink size={13} /> 新窗口打开
-        </a>}
-      </div>
-      {issues.length > 0 && (
-        <div className="play-issues" role="alert">
-          <div className="play-issues-bar">
-            <span className="play-issues-count">{issues.length >= MAX_ISSUES ? `${MAX_ISSUES}+` : issues.length} 个运行错误</span>
-            <span className="play-issues-first ellipsis">{issues[0].message}</span>
-            <button type="button" className="text-button" aria-expanded={showIssues} onClick={() => setShowIssues((v) => !v)}>
-              详情<ChevronDown size={13} className={showIssues ? 'flip' : ''} />
+      <div className={'play-layout' + (recordsOpen ? '' : ' records-collapsed')}>
+        <section className="play-preview-column" aria-label="游戏试玩">
+          <div className="panel-toolbar">
+            <span className={'status-chip ' + (accepted ? 'good' : 'warn')}>
+              <i />
+              {accepted ? '已验收版本' : '可玩草稿'}
+            </span>
+            <span className="toolbar-hint ellipsis">{previewRevision ? `版本 ${previewRevision.slice(0, 8)}` : '准备预览'}</span>
+            <span className="grow" />
+            <button className="text-button" disabled={active || loading} onClick={() => setNonce((n) => n + 1)}>
+              <RotateCw size={13} /> {loading ? '加载中…' : '重新加载'}
             </button>
-            {onAskFix && <button type="button" className="primary small" onClick={() => onAskFix(fixRequest(issues))}>
-              <Wrench size={13} />让专家修复
-            </button>}
-            <button type="button" className="icon-button" aria-label="清除错误" onClick={() => setIssues([])}><X size={14} /></button>
+            <button className="text-button" onClick={() => frame.current?.requestFullscreen?.()}>
+              <Maximize2 size={13} /> 全屏
+            </button>
+            {src && <a className="secondary small" href={src} target="_blank" rel="noreferrer">
+              <ExternalLink size={13} /> 新窗口打开
+            </a>}
           </div>
-          {showIssues && <ol className="play-issues-list">
-            {issues.map((issue) => (
-              <li key={`${issue.message}|${issue.source}|${issue.line}`}>
-                <code>{issue.message}</code>
-                {issue.source && <small>{issue.source}{issue.line ? `:${issue.line}` : ''}{issue.count > 1 ? ` · ${issue.count} 次` : ''}</small>}
-              </li>
-            ))}
-          </ol>}
-        </div>
-      )}
-      <div className="play-stage">
-        {src ? <iframe
-          ref={frame}
-          key={nonce}
-          className="play-frame"
-          src={nonce ? `${src}${sep}_r=${nonce}` : src}
-          title="试玩"
-          sandbox="allow-scripts allow-same-origin allow-pointer-lock"
-          referrerPolicy="no-referrer"
-          allow="autoplay; fullscreen; gamepad; cross-origin-isolated"
-          allowFullScreen
-        /> : <p role="status">{error || '正在准备试玩…'}</p>}
+          {active && <p className="preview-build-note">正在制作新版本。{src ? '这里保留已加载的游戏，完成后可切换。' : '首个稳定版本准备好后即可试玩。'}</p>}
+          {!active && src && latestRevision && previewRevision !== latestRevision && <div className="preview-build-note" role="status">已有新版本，当前试玩进度保持不变。<button type="button" className="primary small" disabled={loading} onClick={() => setNonce(value => value + 1)}>试玩新版本</button></div>}
+          {error && src && <p role="alert" className="preview-error">{error}</p>}
+          {issues.length > 0 && (
+            <div className="play-issues" role="alert">
+              <div className="play-issues-bar">
+                <span className="play-issues-count">{issues.length >= MAX_ISSUES ? `${MAX_ISSUES}+` : issues.length} 个运行错误</span>
+                <span className="play-issues-first ellipsis">{issues[0].message}</span>
+                <button type="button" className="text-button" aria-expanded={showIssues} onClick={() => setShowIssues((v) => !v)}>
+                  详情<ChevronDown size={13} className={showIssues ? 'flip' : ''} />
+                </button>
+                {onAskFix && <button type="button" className="primary small" onClick={() => onAskFix(fixRequest(issues))}>
+                  <Wrench size={13} />让专家修复
+                </button>}
+                <button type="button" className="icon-button" aria-label="清除错误" onClick={() => setIssues([])}><X size={14} /></button>
+              </div>
+              {showIssues && <ol className="play-issues-list">
+                {issues.map((issue) => (
+                  <li key={`${issue.message}|${issue.source}|${issue.line}`}>
+                    <code>{issue.message}</code>
+                    {issue.source && <small>{issue.source}{issue.line ? `:${issue.line}` : ''}{issue.count > 1 ? ` · ${issue.count} 次` : ''}</small>}
+                  </li>
+                ))}
+              </ol>}
+            </div>
+          )}
+          <div className="play-stage">
+            {src ? <iframe
+              ref={frame}
+              key={loadedNonce}
+              className="play-frame"
+              src={loadedNonce ? `${src}${sep}_r=${loadedNonce}` : src}
+              title="试玩"
+              sandbox="allow-scripts allow-same-origin allow-pointer-lock"
+              referrerPolicy="no-referrer"
+              allow="autoplay; fullscreen; gamepad; cross-origin-isolated"
+              allowFullScreen
+            /> : <p role="status">{error || (active ? '制作完成后加载稳定版本…' : '正在准备试玩…')}</p>}
+          </div>
+          {onAskFix && <div className="preview-actions" aria-label="继续修改游戏">
+            <button type="button" className="secondary small" onClick={() => onAskFix('请降低当前游戏的难度，保留已有玩法和画面风格。')}>降低难度</button>
+            <button type="button" className="secondary small" onClick={() => onAskFix('请改善手机触屏操作，保留当前游戏规则和桌面操作。')}>优化触屏</button>
+            <button type="button" className="secondary small" onClick={() => onOpenTab('team')}>继续提修改意见</button>
+          </div>}
+        </section>
+        <aside className={'playtest-sidebar' + (recordsOpen ? '' : ' collapsed')} aria-label="真人试玩记录">
+          {recordsOpen
+            ? <IterationPanel key={project.id} project={project} revision={previewRevision} onDraft={onIterationDraft} initiallyOpen onCollapse={() => setRecordsOpen(false)} />
+            : <button type="button" className="playtest-expand icon-button" title="展开试玩记录" aria-label="展开真人试玩记录" onClick={() => setRecordsOpen(true)}><PanelRightOpen size={17}/></button>}
+        </aside>
       </div>
-      <IterationPanel key={project.id} project={project} revision={previewRevision} onDraft={onIterationDraft}/>
     </div>
   )
 }

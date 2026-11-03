@@ -2,6 +2,7 @@
  * Blender 实时交互后端 —— 只服务 AI 通道（无网页 UI、无输入注入）。
  *
  *   GET  /health         存活 + 统计
+ *   GET  /scene/state    当前 Blender 场景身份与本地编辑版本
  *   GET  /status         JSON：3D 视口区域 rect / 窗口 / 着色模式
  *   GET  /frame.png     单帧 PNG（?size=560，最长边像素）
  *   POST /act            body: {"code":"..."} → 执行 Python（持久内核 K），返回 stdout/耗时
@@ -522,6 +523,9 @@ const server = http.createServer(async (req, res) => {
 
     if (req.method === 'GET' && p === '/health') {
       json(res, 200, { ok: true, stats: stats, lease: leaseView(), requests: Object.fromEntries(reqCounts),
+                       // Model-side recovery polling must not register a host UI watcher.
+                       // Read the shared in-flight counter without sending a Blender command.
+                       blender_quiet: viewStore.isQuiet(),
                        // v0.9.4（P2-1）：分布 + 后端自身内存。⚠ 不含 blender.exe 的 RSS ——
                        // 它在 Windows 侧，取一次要起 tasklist（~百 ms 级），不该塞进健康探针的热路径。
                        rtt: rttView(),
@@ -542,6 +546,12 @@ const server = http.createServer(async (req, res) => {
         hint: '请关闭此标签页；Blender 交互改用 AI 通道：blender_rt_see / blender_rt_do / blender_rt_watch',
         removedAt: '2026-09-12',
       });
+      return;
+    }
+
+    if (req.method === 'GET' && p === '/scene/state') {
+      try { json(res, 200, { ok: true, state: await engine.sceneState() }); }
+      catch (e) { json(res, 503, { ok: false, error: String((e && e.message) || e) }); }
       return;
     }
 
@@ -1015,7 +1025,7 @@ try {
   console.error('[blender-rt] 启动时未连上 addon（Blender 未运行或 addon 未监听 9876）：' + String((e && e.message) || e));
 }
 
-const onListening = () => console.log('[blender-rt] http://' + HOST + ':' + String(PORT) + '/  (routes: /health /status /doctor /who /frame.png /act /view /headless /plan /worker /txn /preset /lease /job /host/ready /host/view/latest /host/view.png /host/view/capture /host/view/pick /host/scene-items /host/pick/request /host/pick/answer /host/pick/cancel /host/pick/result /host/pick/remove /host/jobs /host/jobs/log)');
+const onListening = () => console.log('[blender-rt] http://' + HOST + ':' + String(server.address().port) + '/  (routes: /health /scene/state /status /doctor /who /frame.png /act /view /headless /plan /worker /txn /preset /lease /job /host/ready /host/view/latest /host/view.png /host/view/capture /host/view/pick /host/scene-items /host/pick/request /host/pick/answer /host/pick/cancel /host/pick/result /host/pick/remove /host/jobs /host/jobs/log)');
 let reclaimTries = 0;   // 夺端口最多 2 次，防止两个实例互踢成死循环
 
 // S9：端口被占（EADDRINUSE）时给可执行结论 —— 现场遇到过"僵死后端占着 9877、WSL 里看不到 PID"。

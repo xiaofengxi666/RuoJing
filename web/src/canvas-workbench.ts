@@ -1,19 +1,35 @@
 import { createNode, hasItems, newId, nodeSummary, NODE_SPECS, estimateHeight, intersects, pendingChanges } from './canvas.ts'
 import { mergeValues, same, type MergeChoices, type MergeConflict } from './canvas-reliability.ts'
-import type { CanvasDoc, CanvasDraftNode, CanvasExtract, CanvasNode, CanvasRuleStructure, CanvasViewport, Run } from './types.ts'
+import type { CanvasDoc, CanvasDraftNode, CanvasExtract, CanvasNode, CanvasReference, CanvasRuleStructure, CanvasViewport, Run } from './types.ts'
 import type { Rect } from './canvas.ts'
+import { remapRule, resolveReference, resolveRule, ruleReferences } from './canvas-rules.ts'
 
 export const EVENT_LABELS = { custom: '自定义事件', start: '游戏开始', collision: '碰撞', timer: '计时触发', input: '玩家输入' }
 export const ACTION_LABELS = { custom: '自定义动作', set: '设置数值', add: '增减数值', spawn: '生成对象', destroy: '移除对象', notify: '显示提示' }
 export function ruleStructure(when: string, then: string): CanvasRuleStructure {
   return { event: { kind: 'custom', subject: '', detail: when }, match: 'all', conditions: [], actions: [{ id: newId('a'), kind: 'custom', target: '', value: then }] }
 }
-export function ruleText(structure: CanvasRuleStructure) {
+export function ruleText(structure: CanvasRuleStructure, nodes?: CanvasNode[]) {
+  if (nodes) structure = resolveRule(structure, nodes)
   const e = structure.event
   const event = [e.kind === 'custom' ? '' : EVENT_LABELS[e.kind], e.subject, e.detail].filter(Boolean).join(' · ')
   const conditions = structure.conditions.map(c => `${c.field} ${c.operator} ${c.value}`).join(structure.match === 'all' ? ' 且 ' : ' 或 ')
   const then = structure.actions.map(a => [a.kind === 'custom' ? '' : ACTION_LABELS[a.kind], a.target, a.value].filter(Boolean).join(' · ')).join('；')
   return { when: (event + (conditions ? `；满足${structure.match === 'all' ? '全部' : '任一'}条件：${conditions}` : '')).slice(0, 600), then: then.slice(0, 1200) }
+}
+
+/** Refresh current display text only; the last applied snapshot remains historical. */
+export function refreshRuleReferences(nodes: CanvasNode[]) {
+  let changed = false
+  const next = nodes.map(n => {
+    if (n.type !== 'rule' || !n.data.structure || !ruleReferences(n.data.structure).length) return n
+    const structure = resolveRule(n.data.structure, nodes)
+    const data = { ...n.data, structure, ...ruleText(structure) }
+    if (same(data, n.data)) return n
+    changed = true
+    return { ...n, data }
+  })
+  return changed ? next : nodes
 }
 
 const itemKey = (item: { key: string; binding?: { file: string; anchor: string } | null }) =>
@@ -97,21 +113,67 @@ export function viewportNodes(nodes: CanvasNode[], viewport: CanvasViewport, sta
   const margin = 200 / viewport.zoom
   const view: Rect = { x: -viewport.x / viewport.zoom - margin, y: -viewport.y / viewport.zoom - margin,
     w: stage.w / viewport.zoom + margin * 2, h: stage.h / viewport.zoom + margin * 2 }
-  return nodes.filter(n => keep.has(n.id) || intersects({ x: n.x, y: n.y, w: NODE_SPECS[n.type].width, h: sizes[n.id] || estimateHeight(n) }, view))
+  return nodes.filter(n => keep.has(n.id) || intersects({ x: n.x, y: n.y, w: n.frame?.width ?? NODE_SPECS[n.type].width, h: n.frame ? estimateHeight(n) : sizes[n.id] || estimateHeight(n) }, view))
 }
 
-export type CanvasTemplate = { id: string; name: string; doc: CanvasDoc }
+export type TemplateParameter = { label: string; ref: CanvasReference }
+export type CanvasTemplate = { id: string; name: string; doc: CanvasDoc; parameters?: TemplateParameter[] }
+export const parameterKey = (p: TemplateParameter) => `${p.ref.node_id}:${p.ref.item_id}`
+export function templateParameters(doc: CanvasDoc, raw: unknown): TemplateParameter[] {
+  if (!Array.isArray(raw)) return []
+  const seen = new Set<string>()
+  return raw.filter((p): p is TemplateParameter => {
+    if (!p || typeof p.label !== 'string' || !p.label.trim() || p.label.length > 100 || typeof p.ref?.node_id !== 'string' || typeof p.ref?.item_id !== 'string') return false
+    const key = parameterKey(p)
+    if (seen.has(key) || !resolveReference(doc.nodes, p.ref)?.item) return false
+    seen.add(key); return true
+  }).slice(0, 20)
+}
+export function applyTemplateParameters(doc: CanvasDoc, parameters: TemplateParameter[], values: Record<string, string>): CanvasDoc {
+  const next = structuredClone(doc)
+  for (const p of templateParameters(doc, parameters)) {
+    const item = resolveReference(next.nodes, p.ref)!.item!, raw = values[parameterKey(p)] ?? String(item.value)
+    if (item.kind === 'number') {
+      const value = Number(raw)
+      if (!raw.trim() || !Number.isFinite(value) || item.min != null && value < item.min || item.max != null && value > item.max) throw Error(`${p.label}：请输入范围内的有效数字`)
+      item.value = value
+    } else if (item.kind === 'boolean') {
+      if (!['true', 'false'].includes(raw)) throw Error(`${p.label}：请选择开启或关闭`)
+      item.value = raw === 'true'
+    } else {
+      if (raw.length > 500) throw Error(`${p.label}：文字不能超过 500 字`)
+      item.value = raw
+    }
+  }
+  return next
+}
 export function appendGraph(target: CanvasDoc, source: CanvasDoc, at: { x: number; y: number }): CanvasDoc {
   if (target.nodes.length + source.nodes.length > 400 || target.edges.length + source.edges.length > 1200) throw Error('超过画布上限：400 个节点 / 1200 条连线')
   const ids = new Map(source.nodes.map(n => [n.id, newId()]))
+  const itemIds = new Map(source.nodes.flatMap(n => hasItems(n) ? n.data.items.map(i => [`${n.id}:${i.id}`, newId('i')] as const) : []))
+  const external = new Map(source.nodes.flatMap(n => n.type === 'rule' && n.data.structure ? ruleReferences(n.data.structure).filter(r => !ids.has(r.node_id)).map(r => [r.node_id, newId('missing')] as const) : []))
+  const copyGroups = (names: (string | null | undefined)[], occupied: (string | null | undefined)[]) => {
+    const used = new Set(occupied), result = new Map<string, string>()
+    for (const name of new Set(names)) if (name) {
+      let index = 1, candidate: string
+      do { candidate = `${name.slice(0, 45)}（副本 ${index++}）` } while (used.has(candidate))
+      used.add(candidate); result.set(name, candidate)
+    }
+    return result
+  }
+  const groups = copyGroups(source.nodes.map(n => n.layout_group), target.nodes.map(n => n.layout_group))
+  const taskGroups = copyGroups(source.nodes.map(n => n.exec?.group), target.nodes.map(n => n.exec?.group))
   const x = Math.min(0, ...source.nodes.map(n => n.x)), y = Math.min(0, ...source.nodes.map(n => n.y))
   const nodes = source.nodes.map(n => {
     const node = { ...structuredClone(n), id: ids.get(n.id)!, x: n.x - x + at.x, y: n.y - y + at.y,
       synced: null, source_key: null, evidence: null, group_collapsed: false } as CanvasNode
-    if (hasItems(node)) node.data.items = node.data.items.map(i => ({ ...i, id: newId('i'), binding: null }))
+    if (node.layout_group) node.layout_group = groups.get(node.layout_group)
+    if (node.exec?.group) node.exec = { ...node.exec, group: taskGroups.get(node.exec.group) }
+    if (hasItems(node)) node.data.items = node.data.items.map(i => ({ ...i, id: itemIds.get(`${n.id}:${i.id}`)!, binding: null }))
+    if (node.type === 'rule' && node.data.structure) node.data.structure = remapRule(node.data.structure, ids, itemIds, external)
     return node
   })
-  return { ...target, nodes: [...target.nodes, ...nodes], edges: [...target.edges, ...source.edges.filter(e => ids.has(e.from) && ids.has(e.to)).map(e => ({ ...e, id: newId('e'), from: ids.get(e.from)!, to: ids.get(e.to)! }))] }
+  return { ...target, nodes: refreshRuleReferences([...target.nodes, ...nodes]), edges: [...target.edges, ...source.edges.filter(e => ids.has(e.from) && ids.has(e.to)).map(e => ({ ...e, id: newId('e'), from: ids.get(e.from)!, to: ids.get(e.to)!, ...(e.points ? { points: e.points.map(p => ({ x: p.x - x + at.x, y: p.y - y + at.y })) } : {}) }))] }
 }
 
 /** Verification is tied to evidence and the current source, never just a completed task. */

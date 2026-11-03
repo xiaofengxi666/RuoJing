@@ -71,6 +71,22 @@ function drawSprite(ctx, name, t, x, y, facing = 1, scale = 1) {
 
 ## 实际试玩与只读观测
 
+### GLB 交付规格与运行引用
+
+有明确模型规格时，在工程根目录建立 `MODEL_DELIVERY.json`：
+
+```json
+{"schema":1,"models":[{"target":"assets/models/prop.glb","unit":"meter","up_axis":"+Y","dimensions_m":[2,1,3],"tolerance_m":0.02,"ground_origin":true,"required_materials":["wood"],"max_triangles":2000,"require_runtime":true}]}
+```
+
+尺寸示例仅说明 X/Y/Z 字段（Y 是高度），实际数值按需求填写，不按示例改造模型。可选字段有 `max_materials`、`collision_nodes`（命名网格代理）、`animations`（命名剪辑）、`forward_axis`（+X/-X/+Z/-Z）与 `forward_marker`（从导出原点指向正面的命名节点）。没有正面标记时朝向不可自动确认。未知字段和重复路径会报错。不得为消除失败而降低交付标准。
+
+先 `import_asset` 导入模型，再在 `src/main.js` 中使用 `import { loadModel } from '../vendor/ruojing-models.js'` 和 `const gltf = await loadModel('./assets/models/prop.glb', scene)`。该模块已将 `gltf.scene` 加入传入的 three.js Scene，并记录真实加载字节和网格绘制；新建 3D 工程已自带，旧工程用 `install_model_delivery_runtime` 安装，替换前先读已有文件。永久销毁实例时调用 `gltf.releaseDeliveryObservation()` 释放观测记录；资源本身仍由游戏释放。
+
+源码定稿后 `check_model_delivery` 测量实际 GLB，再 `play_game` 正常操作到使用模型的场景。模型的加载、场景树关联和默认渲染目标绘制至少需一次采样成立。缺少观测、字节不符或只加载未绘制都不能通过；不编造 `__ruojingModelEvidence` 数据。几何测量、运行报告绑定当前工程版本，清单/代码/模型/来源变化后重验。工程导出与最终 QA 会核对它们，但碰撞代理存在不代表物理碰撞有效，动画剪辑存在不代表已播放，绘制回调不代表像素可见或外观合格。
+
+### 游戏状态观测
+
 工程师在正常游戏入口暴露 `window.__ruojingInspect = () => ({ ... })`，同步返回真实当前状态的 JSON 快照，建议包含：
 
 ```js

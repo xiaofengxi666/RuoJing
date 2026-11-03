@@ -204,6 +204,8 @@ def test_start_endpoint_requires_creator_auth_and_does_not_enable_ai(tmp_path, m
 
 
 def test_ai_start_is_gated_by_explicit_channel_enable(services, monkeypatch):
+    from test_blender_rt import synthetic_scene_state
+    monkeypatch.setattr(BlenderRT, "scene_state", synthetic_scene_state)
     svc = services(lambda m, t: None)
     pid = svc.storage.create_project("gui", "web", "3d")["id"]
     calls = []

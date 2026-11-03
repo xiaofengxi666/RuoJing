@@ -1,0 +1,27 @@
+.skill-market { display: grid; gap: 16px; min-width: 0; }
+.skill-market .pref-callout { align-items: flex-start; }
+.skill-market .pref-callout > div { flex: 1; min-width: 0; }
+.market-address, .market-toolbar, .market-pagination, .market-card-meta { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.market-address { justify-content: space-between; overflow-wrap: anywhere; }
+.market-address a { display: inline-flex; align-items: center; gap: 5px; }
+.market-connection { padding: 18px; border: 1px solid var(--border); border-radius: 12px; }
+.market-connection fieldset { display: grid; gap: 14px; }
+.market-toolbar .pref-search { flex: 1 1 240px; }
+.market-toolbar select { max-width: 100%; min-height: 36px; }
+.market-card { gap: 10px; }
+.market-card > p { overflow-wrap: anywhere; }
+.market-card small { color: var(--text-2); }
+.market-pagination { justify-content: center; margin-top: 12px; }
+.market-description { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.7; }
+.market-preview { display: grid; gap: 10px; margin-top: 18px; min-width: 0; }
+.market-preview pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 360px; overflow: auto; padding: 14px; border: 1px solid var(--border); border-radius: 8px; font: inherit; font-size: 13px; line-height: 1.7; }
+.market-preview ul, .market-checksum { overflow-wrap: anywhere; }
+.market-preview details { max-height: 240px; overflow: auto; }
+.market-publish { display: grid; gap: 12px; margin-top: 14px; }
+@media (max-width: 600px) {
+  .skill-market .pref-callout { flex-wrap: wrap; }
+  .market-toolbar .pref-search { flex-basis: calc(100% - 80px); min-width: 0; }
+  .market-toolbar select { flex: 1; min-width: 0; }
+  .market-connection { padding: 12px; }
+  .skill-market .pref-actions { flex-wrap: wrap; }
+}

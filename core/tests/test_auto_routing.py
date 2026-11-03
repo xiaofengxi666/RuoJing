@@ -112,7 +112,8 @@ def test_failed_verification_upgrades_once_without_resetting_fix_budget(services
     assert run["runtime_settings"]["max_fix_rounds"] == 1
     assert {r["model"] for r in run["session_model_calls"]["task:fix1_web_engineer"]} == {"strong-code"}
     assert len([t for t in run["tasks"] if t["role"] == "playtester"]) == 2
-    assert run["session_model_calls"]["summary"][0]["model"] == "summary"
+    assert "summary" not in run["session_model_calls"]
+    assert "QA" in run["summary"]
 
 
 @pytest.mark.usefixtures("scripted_playtesting")

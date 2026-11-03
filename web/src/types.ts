@@ -130,6 +130,7 @@ export type Settings = {
   creation: { engine: EngineId; dimension: Dimension; mode: RunMode; quality: GameQuality; project_directory: string }
   appearance: { theme: 'light' | 'dark' | 'system'; reduce_motion: boolean }
   memory: { enabled: boolean; items: MemoryItem[] }
+  skill_market: { base_url: string; api_key: string; oauth_provider: 'gitcode' | 'github' | 'agentos' }
 }
 
 export type EnginePathKey = 'godot_path' | 'blender_path' | 'cocos_creator_path' | 'unity_path' | 'unreal_path' | 'browser_path' | 'node_path'
@@ -144,7 +145,8 @@ export type SkillFields = { name: string; description: string; instructions: str
 // pack：随安装包内置的第三方技能包（默认不启用、固定按需加载）；references 为可用 use_skill 读取的资料路径。
 export type SkillPack = { id: string; name: string; label: string; license: string; homepage: string }
 export type Skill = SkillFields & { id: string; builtin: boolean; version: number; updated_at?: string; plugin_id?: string; plugin_name?: string; source_run_id?: string
-  pack?: SkillPack; category?: string; category_label?: string; upstream?: string; references?: string[] }
+  pack?: SkillPack; category?: string; category_label?: string; upstream?: string; references?: string[]
+  marketplace?: { market_url: string; asset_id: string; version: string; sha256: string; installed_at: string; locally_modified: boolean } }
 export type WorkspaceSkillFields = SkillFields & { source_run_id?: string }
 export type FailureEvidence = { run_id: string; task_id: string | null; source: string; run_status: string; task_status: string | null; detail: string; termination_reason: string; harness_sha: string | null; at: string }
 export type FailurePattern = { id: string; digest: string; project_id: string; engine: string; role: string; category: string; title: string; occurrences: number; run_count: number; latest_at: string; evidence: FailureEvidence[]; evidence_omitted: number; draft: SkillFields | null }
@@ -382,9 +384,10 @@ export type TeamNote = { task_id: string; role: string; kind: 'decision' | 'inte
 
 export type RunStatus = 'queued' | 'planning' | 'awaiting_approval' | 'running' | 'completed' | 'incomplete' | 'failed' | 'cancelled' | 'interrupted'
 export type RunMode = 'auto' | 'team' | 'expert'
+export type PermissionMode = 'ask' | 'auto'
 export type WorkflowMode = 'auto' | 'direct' | 'default' | 'custom'
 export type ProductionRoute = 'auto' | 'html' | 'blender'
-export type CallResolution = { session_id: string; key: string; decision: 'retry' | 'skip' | 'answer'; value?: string }
+export type CallResolution = { session_id: string; key: string; decision: 'retry' | 'skip' | 'answer' | 'reconnect'; value?: string }
 export type PermissionRecord = {
   ts: string; seq: number; session_id: string; task_id?: string; tool: string
   decision: 'allow' | 'deny' | 'ask'; actor: 'policy' | 'user'; rule: string; reason: string
@@ -412,6 +415,8 @@ export type SteeringInput = {
   updated_at?: string
   status: 'queued' | 'scheduled' | 'withdrawn'
   received?: boolean
+  received_by?: string[]
+  target_task_id?: string
   tasks: string[]
   visual_decision?: { evidence_id: string; issue_id: string; action: 'accept_difference' | 'request_change'; reason: string;
     revision?: string; frame_sha256?: string; actor?: 'user'; effect?: 'replan_and_recheck' }
@@ -422,6 +427,7 @@ export type AttachmentRef = { kind: 'asset' | 'file'; ref: string }
 export type RunAttachment = AttachmentRef & { name: string; asset_kind?: AssetKind; source?: string }
 
 export type Run = {
+  permission_mode?: PermissionMode
   creation_stage?: CreationStage | null
   validation_brief?: ValidationBrief | null
   feedback_id?: string | null
@@ -445,7 +451,7 @@ export type Run = {
   runtime_version?: number
   resume_count?: number
   recovery_error?: string
-  pending_calls?: { session_id: string; key: string; tool: string; arguments: string; message?: string; reason?: 'approval' | 'question' | 'uncertain' }[]
+  pending_calls?: { session_id: string; key: string; tool: string; arguments: string; message?: string; reason?: 'approval' | 'question' | 'uncertain'; resumable?: boolean; external_tasks?: { provider: string; operation: string; task_id: string }[] }[]
   runtime_settings?: Settings['agent']
   pause_reason?: 'run_token_budget' | null
   token_budget?: TokenBudget
@@ -613,11 +619,12 @@ export type CanvasItem = {
   binding?: CanvasBinding | null
   hint?: string
 }
+export type CanvasReference = { node_id: string; item_id?: string | null }
 export type CanvasRuleStructure = {
-  event: { kind: 'custom' | 'start' | 'collision' | 'timer' | 'input'; subject: string; detail: string }
+  event: { kind: 'custom' | 'start' | 'collision' | 'timer' | 'input'; subject: string; subject_ref?: CanvasReference | null; detail: string }
   match: 'all' | 'any'
-  conditions: { id: string; field: string; operator: '==' | '!=' | '>' | '>=' | '<' | '<='; value: string }[]
-  actions: { id: string; kind: 'custom' | 'set' | 'add' | 'spawn' | 'destroy' | 'notify'; target: string; value: string }[]
+  conditions: { id: string; field: string; field_ref?: CanvasReference | null; operator: '==' | '!=' | '>' | '>=' | '<' | '<='; value: string }[]
+  actions: { id: string; kind: 'custom' | 'set' | 'add' | 'spawn' | 'destroy' | 'notify'; target: string; target_ref?: CanvasReference | null; value: string }[]
 }
 export type CanvasNodeData = {
   game: { summary: string; goal: string }
@@ -642,10 +649,11 @@ type CanvasNodeOf<T extends CanvasNodeType> = {
   source_key?: string | null
   layout_group?: string | null
   group_collapsed?: boolean
+  frame?: { width: number; height: number; color: 'amber' | 'blue' | 'green' | 'purple' } | null
   evidence?: { run_id: string; task_ids: string[] } | null
 }
 export type CanvasNode = { [T in CanvasNodeType]: CanvasNodeOf<T> }[CanvasNodeType]
-export type CanvasEdge = { id: string; from: string; to: string; kind?: 'legacy' | 'influence' | 'dependency' }
+export type CanvasEdge = { id: string; from: string; to: string; kind?: 'legacy' | 'influence' | 'dependency'; points?: { x: number; y: number }[] }
 export type CanvasViewport = { x: number; y: number; zoom: number }
 export type CanvasRemoved = { id?: string | null; type: CanvasNodeType; name: string; summary: string }
 export type CanvasDoc = {

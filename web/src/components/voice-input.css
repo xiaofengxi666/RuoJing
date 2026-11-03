@@ -1,0 +1,9 @@
+.voice-input-button { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; width: 36px; height: 36px; padding: 0; border: 1px solid transparent; border-radius: 11px; background: var(--surface); color: var(--text-dim); }
+.voice-input-button:hover:not(:disabled) { background: var(--bg-hover); color: var(--text); border-color: var(--border); }
+.voice-input-button.listening { color: var(--danger); background: var(--danger-soft); border-color: var(--danger-line); }
+.voice-input-button:focus-visible { outline: 2px solid var(--brand-strong); outline-offset: 3px; }
+.voice-input-feedback { display: flex; align-items: start; gap: 8px; padding: 8px 10px; border-radius: 8px; background: var(--brand-soft); color: var(--brand-ink); font-size: 12px; line-height: 1.6; }
+.voice-input-feedback > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.voice-input-feedback > button { display: inline-flex; flex: 0 0 auto; padding: 3px; border-radius: 4px; color: inherit; }
+.voice-input-feedback.error { color: var(--danger); background: var(--danger-soft); }
+@media (pointer: coarse) { .voice-input-button { width: 44px; height: 44px; } }

@@ -11,7 +11,7 @@ export type Meta = {
   llm: LlmInfo
   settings: Settings | null
   changingModel: boolean
-  changeModel: (model: string) => Promise<void>
+  changeModel: (model: string, effort?: Settings['llm']['reasoning_effort']) => Promise<void>
   /** Blender availability, inferred from the parametric 3D provider. */
   blender: boolean
   reloadMeta: () => void

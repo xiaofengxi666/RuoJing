@@ -1,9 +1,10 @@
 import { useState } from 'react'
-import { AlertCircle, ArrowUpRight, Clock3, FolderOpen, LoaderCircle, Play, Plus, RefreshCw, Search, Sparkles, X } from 'lucide-react'
+import { AlertCircle, ArrowUpRight, Clock3, FolderOpen, GalleryHorizontal, LoaderCircle, Play, Plus, RefreshCw, Search, Sparkles, X } from 'lucide-react'
 import type { Project } from '../types'
 import { engineIcon, fmtRelative, projectKind } from '../ui'
 import './projects.css'
 import TaskInbox from './TaskInbox'
+import GalleryDialog from './GalleryDialog'
 
 const COVER_TONES = 5
 
@@ -28,6 +29,7 @@ type Props = {
 
 export default function ProjectsPage({ projects, loaded, loadError, onOpen, onOpenTask, onNew, onImport, onCreate, onRetry }: Props) {
   const [query, setQuery] = useState('')
+  const [gallery, setGallery] = useState(false)
   const search = query.trim().toLowerCase()
   const matching = projects
     .filter(project => `${project.name} ${project.description} ${projectKind(project)}`.toLowerCase().includes(search))
@@ -46,6 +48,7 @@ export default function ProjectsPage({ projects, loaded, loadError, onOpen, onOp
 
       <TaskInbox onOpen={onOpenTask}/>
       <div className="projects-toolbar">
+        <button type="button" disabled={!loaded || !!loadError || !projects.some(project => project.engine === 'web')} onClick={() => setGallery(true)}><GalleryHorizontal size={16}/>导出作品画廊</button>
         <label className="projects-search">
           <Search size={16} />
           <input aria-label="搜索全部项目" placeholder="搜索名称、描述或引擎…" value={query} onChange={event => setQuery(event.target.value)} />
@@ -101,6 +104,7 @@ export default function ProjectsPage({ projects, loaded, loadError, onOpen, onOp
           })}
         </div>
       )}
+      {gallery && <GalleryDialog projects={projects} onClose={() => setGallery(false)}/>}
     </section>
   )
 }
