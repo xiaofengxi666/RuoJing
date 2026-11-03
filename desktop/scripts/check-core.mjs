@@ -48,6 +48,12 @@ for (const name of ['mcp_server.py', 'LICENSE', 'blender_mcp/server.py', 'blende
   'blender_mcp/bundled/addon.py']) {
   if (!existsSync(path.join(blenderMcp, name))) fail(`Blender MCP 扩展不完整：缺少 ${name}`)
 }
+for (const name of ['skillhub.py', 'skill_market.py', 'skill_market_api.py', 'skill_market_login.py']) {
+  if (!existsSync(path.join(core, 'ruojing', name))) fail('在线技能市场模块缺失：' + name)
+}
+if (spawnSync(python, ['-c', 'import yaml'], { windowsHide: true }).status !== 0) {
+  fail('内置 Python 缺少 PyYAML，请重新运行 npm run prepare:python')
+}
 const mcpSdk = spawnSync(python, ['-c', 'import mcp'], { windowsHide: true })  // 扩展的服务端依赖
 if (mcpSdk.status !== 0) fail('内置 Python 缺少 mcp SDK，请重新运行 npm run prepare:python')
 if (resources) {
@@ -108,6 +114,9 @@ try {
   if (launchDenied.status !== 401) fail(`Blender GUI 启动接口应要求鉴权，实际 ${launchDenied.status}`)
   const projects = await fetch(base + '/api/projects', { headers: { Authorization: 'Bearer ' + token } })
   if (!projects.ok) fail(`带凭据访问项目列表失败：HTTP ${projects.status}`)
+  const marketConfig = await fetch(base + '/api/skill-market/config', { headers: { Authorization: 'Bearer ' + token } })
+  if (!marketConfig.ok || (await marketConfig.json()).api_key !== '') fail('在线市场本地配置接口不可用或新安装带有凭据')
+  console.log('✓ 在线市场模块与本地配置可用（不访问外网）')
   const examples = await fetch(base + '/api/examples', { headers: { Authorization: 'Bearer ' + token } })
   if (!examples.ok || !(await examples.json()).length) fail(`示例游戏列表不可用：HTTP ${examples.status}`)
   const mcpList = await fetch(base + '/api/extensions/mcp', { headers: { Authorization: 'Bearer ' + token } })
