@@ -16,6 +16,7 @@ import { uploadAttachments } from './components/ComposerAttachments'
 import CommunityPage from './components/CommunityPage'
 import CanvasPage from './components/CanvasPage'
 import ModelSelector from './components/ModelSelector'
+import TaskInbox from './components/TaskInbox'
 import CapabilityPage, { type CapabilityKind, type CapabilitySection } from './components/CapabilityPage'
 
 export type View =
@@ -312,8 +313,9 @@ export default function App() {
                 <div className="breadcrumb">{crumbs()}</div>
               </div>
               <div className="top-pills">
+                <TaskInbox onOpen={openTask} />
                 <button
-                  className={'pill' + (view.kind === 'guide' ? ' active' : '')}
+                  className={'pill guide-pill' + (view.kind === 'guide' ? ' active' : '')}
                   onClick={() => setView({ kind: 'guide' })}
                 >
                   使用指南
@@ -367,7 +369,6 @@ export default function App() {
                 loaded={loaded}
                 loadError={loadError}
                 onOpen={(pid) => openProject(pid, 'team')}
-                onOpenTask={openTask}
                 onNew={() => setShowNew('create')}
                 onImport={() => setShowNew('open')}
                 onCreate={() => setView({ kind: 'home' })}
@@ -380,7 +381,6 @@ export default function App() {
                 busy={creating || changingModel}
                 onStart={startCreation}
                 onOpenProject={(pid) => openProject(pid, 'team')}
-                onOpenTask={openTask}
                 onProjects={() => setView({ kind: 'projects' })}
                 onNewProject={() => setShowNew('create')}
                 onSettings={(tab) => setView({ kind: 'settings', tab })}

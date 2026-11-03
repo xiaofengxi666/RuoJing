@@ -495,8 +495,9 @@ button.foot-warning:hover { text-decoration: underline; }
   .rail-item { width: 44px; min-height: 47px; border-radius: 11px; font-size: 9px; }
   .rail-item svg { width: 17px; height: 17px; }
   .rail-utilities { padding-top: 12px; }
-  .main-top { padding: 13px 16px; min-height: 62px; }
-  .workspace-location, .top-pills > .pill:first-child { display: none; }
+  .main-top { padding: 13px 16px; min-height: 62px; max-width: calc(100vw - var(--rail-w)); }
+  .workspace-location, .top-pills > .guide-pill { display: none; }
+  .top-pills { min-width: 0; flex-shrink: 1; gap: 8px; }
   .model-pill { font-size: 10px; max-width: 178px; padding: 6px 10px; }
   .model-pill b { font-size: 8px; }
   .breadcrumb { display: flex; font-size: 10px; gap: 5px; }

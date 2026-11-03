@@ -3,7 +3,6 @@ import { AlertCircle, ArrowUpRight, Clock3, FolderOpen, GalleryHorizontal, Loade
 import type { Project } from '../types'
 import { engineIcon, fmtRelative, projectKind } from '../ui'
 import './projects.css'
-import TaskInbox from './TaskInbox'
 import GalleryDialog from './GalleryDialog'
 
 const COVER_TONES = 5
@@ -20,14 +19,13 @@ type Props = {
   loaded: boolean
   loadError: string | null
   onOpen: (pid: string) => void
-  onOpenTask: (pid: string, runId?: string) => void
   onNew: () => void
   onImport: () => void
   onCreate: () => void
   onRetry: () => void
 }
 
-export default function ProjectsPage({ projects, loaded, loadError, onOpen, onOpenTask, onNew, onImport, onCreate, onRetry }: Props) {
+export default function ProjectsPage({ projects, loaded, loadError, onOpen, onNew, onImport, onCreate, onRetry }: Props) {
   const [query, setQuery] = useState('')
   const [gallery, setGallery] = useState(false)
   const search = query.trim().toLowerCase()
@@ -46,7 +44,6 @@ export default function ProjectsPage({ projects, loaded, loadError, onOpen, onOp
         <div className="header-actions"><button onClick={onImport}><FolderOpen size={16}/>打开已有项目</button><button className="primary" onClick={onNew}><Plus size={16} />新建项目</button></div>
       </header>
 
-      <TaskInbox onOpen={onOpenTask}/>
       <div className="projects-toolbar">
         <button type="button" disabled={!loaded || !!loadError || !projects.some(project => project.engine === 'web')} onClick={() => setGallery(true)}><GalleryHorizontal size={16}/>导出作品画廊</button>
         <label className="projects-search">
