@@ -1,0 +1,41 @@
+.cv-workflow-controls { display: flex; align-items: center; gap: 5px; }
+.modal.wide.cv-workflow-modal { width: min(760px, calc(100vw - 24px)); color: #dce0e9; background: #15171e; border: 1px solid #303440; }
+.cv-workflow-modal .modal-header { border-color: #303440; }
+.cv-workflow-modal .modal-title, .cv-workflow-modal .icon-btn { color: #edf0f7; }
+.cv-workflow-modal .modal-body { display: block; overflow-y: auto; }
+.cv-workflow-modal h3 { margin: 0 0 12px; font-size: 14px; color: #edf0f7; }
+.cv-workflow-intro, .cv-workflow-cost, .cv-workflow-retry-note { font-size: 12px; line-height: 1.7; color: #aab1c1; }
+.cv-workflow-intro { margin-top: 0; }
+.cv-workflow-cost { padding: 10px 12px; background: #201d28; border-radius: 8px; color: #c5b7d4; }
+.cv-workflow-checking, .cv-workflow-ready { display: flex; align-items: center; gap: 7px; font-size: 12px; }
+.cv-workflow-ready { color: #8ed1ae; }
+.cv-workflow-error, .cv-workflow-issues { color: #f3a5a5; font-size: 12px; line-height: 1.7; overflow-wrap: anywhere; }
+.cv-workflow-issues { padding-left: 20px; }
+.cv-workflow-preview, .cv-workflow-run { padding: 16px; border: 1px solid #333744; border-radius: 10px; margin: 16px 0; }
+.cv-workflow-plan { max-height: 240px; overflow: auto; padding-left: 24px; font-size: 12px; }
+.cv-workflow-plan li { padding: 6px 0; }
+.cv-workflow-plan small { display: block; color: #919bae; margin-top: 4px; overflow-wrap: anywhere; }
+.cv-workflow-buttons { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.cv-workflow-modal button { cursor: pointer; }
+.cv-workflow-buttons button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; border: 1px solid #414658; background: #242835; color: #dfe3ef; border-radius: 7px; padding: 8px 12px; font-size: 12px; }
+.cv-workflow-buttons button.primary { color: #ede4ff; background: #433255; border-color: #765394; }
+.cv-workflow-buttons button:disabled { opacity: .5; cursor: not-allowed; }
+.cv-workflow-history { margin-top: 24px; }
+.cv-workflow-run header { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; font-size: 12px; }
+.cv-workflow-run header small { margin-left: auto; font-size: 10px; color: #9099aa; }
+.cv-workflow-run progress { width: 100%; height: 5px; accent-color: #ad86d0; margin: 12px 0; }
+.cv-workflow-run details { font-size: 12px; }
+.cv-workflow-run summary { color: #b5bfd2; cursor: pointer; }
+.cv-workflow-run ol { list-style: none; padding: 0; max-height: 300px; overflow-y: auto; }
+.cv-workflow-run li { padding: 7px 0; border-bottom: 1px solid #272b36; }
+.cv-workflow-run li > div { display: flex; justify-content: space-between; gap: 12px; }
+.cv-workflow-run li strong { font-weight: 500; overflow-wrap: anywhere; }
+.cv-workflow-run li span { white-space: nowrap; color: #929bad; }
+.cv-workflow-run li .completed, .cv-workflow-state.completed { color: #8ed1ae; }
+.cv-workflow-run li .failed, .cv-workflow-run li .interrupted { color: #e9ae93; }
+.cv-workflow-run li .running { color: #c7a3ed; }
+.cv-workflow-run li p, .cv-workflow-notice { color: #c9a994; font-size: 11px; line-height: 1.6; margin: 5px 0; overflow-wrap: anywhere; }
+.cv-workflow-ack { display: flex; align-items: flex-start; gap: 8px; font-size: 12px; line-height: 1.6; color: #e4c8a5; }
+.cv-workflow-ack input { margin-top: 3px; accent-color: #ad86d0; flex: 0 0 auto; }
+.cv-workflow-empty { color: #8d97ab; font-size: 12px; line-height: 1.7; }
+@media (max-width: 600px) { .cv-workflow-run, .cv-workflow-preview { padding: 12px; } .cv-workflow-run header small { margin-left: 0; width: 100%; } }

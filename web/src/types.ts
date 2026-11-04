@@ -100,6 +100,7 @@ export type Settings = {
     openai: { api_key: string; base_url: string; model: string }
     comfyui: { base_url: string; checkpoint: string; workflow_path: string }
   }
+  video: { openai: { api_key: string; base_url: string; model: string } }
   model3d: {
     default: 'parametric' | 'tripo' | 'meshy' | 'hunyuan3d_local'
     tripo: { api_key: string }
@@ -250,7 +251,7 @@ export type Project = {
 
 export type FileSnapshot = { path: string; content: string; revision: string; truncated: boolean }
 
-export type AssetKind = 'image' | 'model' | 'audio' | 'file'
+export type AssetKind = 'image' | 'model' | 'video' | 'audio' | 'file'
 
 export type Asset = {
   id: string
@@ -264,6 +265,11 @@ export type Asset = {
   meta: Record<string, unknown>
   created_at: string
 }
+
+export type VrmMotionReport = { format: 'vrma'; spec_version: '1.0'; humanoid_bones: number; rest_hips_height: number
+  clips: { index: number; name: string; duration: number; tracks: number; animated_parts: string[] }[]
+  expressions: string[]; limitations?: string[]; omitted_animated_nodes?: string[]; look_at?: boolean
+  unexported_expressions?: { name: string; reason: string }[] }
 
 export type FileNode = {
   path: string
@@ -347,6 +353,13 @@ export type ExperienceReport = {
 }
 
 export type TaskChange = { path: string; deleted: boolean; size: number; edits: number }
+export type ReviewEvidenceRef = { id: string; kind: string; source: string; run_id: string; task_id: string; session_id: string;
+  revision?: string; path?: string; line?: number; evidence_id?: string; detail?: string }
+export type ReviewFinding = { id: string; severity: string; status: string; owner?: string; path?: string; line?: number;
+  detail: string; evidence_ref_ids: string[] }
+export type ReviewResult = { id: string; run_id: string; task_id: string; session_id: string; source: 'qa' | 'experience' | 'peer_review';
+  reviewer_role: string; decision: 'passed' | 'failed' | 'unverified' | 'not_applicable'; summary: string;
+  findings: ReviewFinding[]; evidence_refs: ReviewEvidenceRef[] }
 
 export type Task = {
   id: string
@@ -373,6 +386,7 @@ export type Task = {
     author_task_id?: string; reviewer_role?: string; files?: Record<string, string>; limitations?: string[]
     issues?: { severity: 'minor' | 'major' | 'blocker'; owner: string; path: string; line?: number | null; detail: string }[] }
   experience?: ExperienceReport
+  review_results?: ReviewResult[]
   playtests?: PlaytestEvidence[]
   /** 已被制作人的补救计划替代，不再计入交付 */
   superseded?: boolean
@@ -440,6 +454,8 @@ export type Run = {
     history: { strategy: string; reason: string; at: string }[] }
   session_model_calls?: Record<string, { model: string; purpose: string; role: string; tier: string | null;
     status: string; prompt_tokens: number | null; completion_tokens: number | null; cached_tokens?: number; cache_creation_tokens?: number; retries: number; elapsed_ms: number }[]>
+  cost_summary?: CostEstimate
+  review_results?: ReviewResult[]
   acceptance?: AcceptanceContract | null
   acceptance_history?: { contract: AcceptanceContract; steering_revision: number }[]
   steering?: SteeringInput[]
@@ -579,6 +595,7 @@ declare global {
       openPath?: (p: string) => Promise<string> | void
       openUrl?: (url: string) => Promise<void>
       selectDirectory?: (defaultPath?: string) => Promise<string | null>
+      updates?: import('./updates').UpdateBridge
     }
   }
 }
@@ -586,7 +603,122 @@ export type CommerceProduct = { id: string; title: string; description: string; 
 export type CommerceState = { product: CommerceProduct | null; default_title: string; issues: string[]; trial: boolean }
 
 // Game rule canvas (core/ruojing/canvas_api.py): one game as a workflow of rule / value nodes
-export type CanvasNodeType = 'game' | 'params' | 'entity' | 'level' | 'rule' | 'note'
+export type CanvasGenerationType = 'text' | 'image' | 'video' | 'model3d'
+export type CanvasNodeType = 'game' | 'params' | 'entity' | 'level' | 'rule' | 'note' | CanvasGenerationType
+export type CanvasGenerationInput = {
+  version: 1
+  type: CanvasGenerationType
+  prompt: string
+  provider: string
+  size: string | null
+  seconds: number | null
+  mode: 'text' | 'image' | null
+  images: string[]
+}
+export type CanvasGenerationData = {
+  prompt: string
+  provider: string
+  asset_id: string | null
+  candidates: string[]
+  output_text: string
+  job_id: string | null
+  applied_job_id: string | null
+  result_input?: CanvasGenerationInput | null
+}
+export type ModelWorkbenchSettings = {
+  view: 'perspective' | 'front' | 'right' | 'back' | 'top'
+  wireframe: boolean
+  grid: boolean
+  auto_rotate: boolean
+  exposure: number
+}
+export type CanvasGenerationJob = {
+  id: string
+  node_id: string
+  type: CanvasGenerationType
+  status: 'queued' | 'running' | 'completed' | 'failed' | 'interrupted' | 'cancelled'
+  created_at: string
+  created_ns?: number
+  updated_at: string
+  assets: Asset[]
+  text: string
+  error: string
+  previous_job_id?: string | null
+  previous_job_ids?: (string | null)[]
+  workflow_id?: string | null
+  input?: CanvasGenerationInput
+}
+export type CanvasWorkflowStep = {
+  node_id: string; name: string; type: CanvasGenerationType; depends_on: string[]
+  status: 'pending' | 'running' | 'completed' | 'failed' | 'blocked' | 'interrupted' | 'cancelled'
+  job_id: string | null; error: string
+}
+export type CanvasWorkflow = {
+  id: string; status: 'queued' | 'running' | 'cancelling' | 'completed' | 'failed' | 'interrupted' | 'cancelled'
+  created_at: string; updated_at: string; version: number; attempt: number; source_revision: string | null
+  error: string; uncertain: boolean; nodes: CanvasWorkflowStep[]
+}
+export type CanvasWorkflowPreview = {
+  valid: boolean; revision: string | null
+  nodes: Pick<CanvasWorkflowStep, 'node_id' | 'name' | 'type' | 'depends_on'>[]
+  issues: { node_id: string | null; name: string; message: string }[]
+}
+export type CanvasGenerationState = {
+  revision: string; changed: boolean; active: boolean
+  jobs?: CanvasGenerationJob[]; workflows?: CanvasWorkflow[]
+}
+export type CharacterStageId = 'references' | 'candidates' | 'materials' | 'proportions' | 'rigging' | 'animation' | 'avatar'
+export type CharacterAvatarMeta = { name: string; authors: string[]; avatar_permission: 'onlyAuthor' | 'onlySeparatelyLicensedPerson' | 'everyone'
+  commercial_usage: 'personalNonProfit' | 'personalProfit' | 'corporation'; allow_redistribution: boolean
+  modification: 'prohibited' | 'allowModification' | 'allowModificationRedistribution'; copyright_information: string; third_party_licenses: string }
+export type CharacterCapabilities = Record<'llm' | 'image' | 'image_reference' | 'model3d' | 'model_multiview' | 'blender' | 'blender_live', boolean>
+export type CharacterStageSpec = {
+  id: CharacterStageId; title: string; short: string; description: string; role: string
+  requires: (keyof CharacterCapabilities)[]; checks: string[]
+  slots: { id: string; label: string; kind: 'image' | 'model'; select: boolean; format?: 'vrm' }[]
+}
+export type CharacterOutput = { slot: string; asset_id: string; sha256: string; source_asset_id?: string }
+export type CharacterResult = {
+  outputs: CharacterOutput[]; summary: string; limitations: string[]; evidence_urls: string[]
+  working_file: { path: string; sha256: string; url: string } | null
+  avatar_report?: { humanoid_bones: number; expressions: string[]; spring_chains: number; colliders: number; mtoon_materials: number; limits: string[] }
+}
+export type CharacterValidation = {
+  status: 'passed' | 'failed'; checked_at: string; url: string; scope: string
+  checks: { id: string; title: string; status: 'passed' | 'failed' | 'unknown'; detail: string }[]
+  warnings: string[]; fingerprints: { model: string; working: string }
+}
+export type CharacterAttempt = {
+  id: string; request_id: string; run_id: string | null; source?: 'external' | 'blender' | 'proportions' | 'motion_bake'; intent?: 'edit'
+  status: 'prepared' | 'running' | 'paused' | 'blocked' | 'review'; run_status: string | null
+  created_at: string; feedback: string; error: string; result?: CharacterResult
+  target_slots?: string[]; previous_outputs?: CharacterOutput[]; validation?: CharacterValidation
+}
+export type CharacterPhase = {
+  id: CharacterStageId; attempts: CharacterAttempt[]
+  edits?: { id: string; created_at: string; request_id: string; base_attempt_id: string | null; working_file: string; absolute_path: string; directory: string; submitted_at?: string }[]
+  seed?: { working_asset_id?: string; outputs?: CharacterOutput[] }
+  repair_seed?: CharacterResult; repair_targets?: string[]
+  approval: { attempt_id: string; at: string; checks: string[]; selections: Record<string, string>; notes?: string
+    outputs: CharacterOutput[]; working_asset_id?: string; validation?: CharacterValidation } | null
+}
+export type CharacterVersion = {
+  id: string; name: string; created_at: string; parent_id: string | null; brief: string; reference_asset_id: string
+  provider: string; candidate_count: number; height_m: number; stages: CharacterPhase[]; final_asset_id?: string
+  forked_from?: CharacterStageId; completed_at?: string
+  delivery_package?: { asset_id: string; url: string; created_at: string }
+  delivery?: 'glb' | 'vrm'; avatar_meta?: CharacterAvatarMeta | null
+}
+export type CharacterWorkflowResponse = {
+  workflow: { version: number; revision: number; project_id: string; node_id: string; active_version_id: string
+    versions: CharacterVersion[]; receipts: Record<string, string>; restorations?: { from_version_id: string; to_version_id: string; at: string }[] } | null
+  stages: CharacterStageSpec[]; assets: Asset[]; capabilities: CharacterCapabilities
+}
+export type CharacterCreate = { request_id: string; expected_canvas_revision: string | null; reference_asset_id: string
+  brief: string; provider: string; candidate_count: number; height_m: number; delivery?: 'glb' | 'vrm'; avatar_meta?: CharacterAvatarMeta }
+export type CharacterChange = { request_id: string; expected_revision: number; version_id: string; stage: CharacterStageId }
+export type CharacterExternalResult = { outputs: { slot: string; asset_id: string }[]; summary: string
+  working_file: string; evidence_urls: string[]; limitations: string[] }
 export type CanvasItemKind = 'number' | 'boolean' | 'text'
 /** 节点的执行意图：谁来做、带哪些技能/工具、是否单独成组。 */
 export type CanvasNodeExec = {
@@ -633,6 +765,10 @@ export type CanvasNodeData = {
   level: { description: string; items: CanvasItem[] }
   rule: { when: string; then: string; enabled: boolean; structure?: CanvasRuleStructure | null }
   note: { text: string }
+  text: CanvasGenerationData
+  image: CanvasGenerationData & { size: string }
+  video: CanvasGenerationData & { size: string; seconds: 4 | 8 | 12; reference_asset_id: string | null }
+  model3d: CanvasGenerationData & { mode: 'text' | 'image'; reference_asset_id: string | null; workbench: ModelWorkbenchSettings }
 }
 type CanvasNodeOf<T extends CanvasNodeType> = {
   id: string
@@ -653,6 +789,7 @@ type CanvasNodeOf<T extends CanvasNodeType> = {
   evidence?: { run_id: string; task_ids: string[] } | null
 }
 export type CanvasNode = { [T in CanvasNodeType]: CanvasNodeOf<T> }[CanvasNodeType]
+export type CanvasGenerationNode = Extract<CanvasNode, { type: CanvasGenerationType }>
 export type CanvasEdge = { id: string; from: string; to: string; kind?: 'legacy' | 'influence' | 'dependency'; points?: { x: number; y: number }[] }
 export type CanvasViewport = { x: number; y: number; zoom: number }
 export type CanvasRemoved = { id?: string | null; type: CanvasNodeType; name: string; summary: string }

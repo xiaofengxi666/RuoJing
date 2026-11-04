@@ -17,7 +17,7 @@ const policies: { key: keyof WorkspacePolicy; title: string; description: string
 ]
 const blankSkill = (): SkillFields => ({ name: '', description: '', instructions: '', roles: [], engines: [], enabled: true, activation: 'on_demand' })
 const statusLabel: Record<string, string> = { scheduled: '待执行', queued: '排队中', planning: '规划中', running: '执行中', completed: '已完成', failed: '失败', incomplete: '未完成', cancelled: '已取消', interrupted: '等待恢复', awaiting_approval: '等待确认', blocked: '需要处理' }
-const purposeLabel: Record<string, string> = { skill_distill: '技能提炼', skill_evaluation: '技能 A/B 评测' }
+const purposeLabel: Record<string, string> = { skill_distill: '技能提炼', skill_evaluation: '技能 A/B 评测', template_draft: '模板说明整理' }
 const channelLabel: Record<string, string> = { web: '网页', cli: 'CLI', mcp: 'MCP', im: 'IM', automation: '常驻任务' }
 const tokens = (b: UsageBucket) => `${b.prompt_tokens.toLocaleString()} / ${b.completion_tokens.toLocaleString()}${b.unknown_calls ? `（${b.unknown_calls} 次未知）` : ''}`
 // 服务商未报告缓存命中时显示 —，不当作 0%。

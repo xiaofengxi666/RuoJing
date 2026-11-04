@@ -18,6 +18,9 @@ type Props = {
 }
 
 const TASK_TONE: Record<string, string> = { running: 'busy', completed: 'good', incomplete: 'warn', failed: 'bad', cancelled: 'warn' }
+const REVIEW_SOURCE_LABEL = { qa: '验收', experience: '试玩验收', peer_review: '源码互评' }
+const REVIEW_DECISION_LABEL = { passed: '通过', failed: '未通过', unverified: '尚未验证', not_applicable: '不适用' }
+const REVIEW_SEVERITY_LABEL: Record<string, string> = { minor: '轻微', major: '重要', blocker: '阻断', unrated: '未分级' }
 
 export default function TaskBoard({ tasks, selected, onSelect, onOpenRunLog, planning, runId, feedbackEnabled = false, decisions }: Props) {
   const { roles } = useMeta()
@@ -155,15 +158,30 @@ export default function TaskBoard({ tasks, selected, onSelect, onOpenRunLog, pla
                     </>
                   )}
                   {t.error && <p className="job-error">{t.error}</p>}
+                  {!!t.review_results?.length && <section aria-label="统一评审结果">
+                    <span className="section-eyebrow">评审与证据</span>
+                    {t.review_results.map(review => {
+                      const refs = [...new Map(review.evidence_refs.map(ref =>
+                        [`${ref.path ?? ref.evidence_id ?? ref.kind}:${ref.revision ?? ''}`, ref])).values()]
+                      return <div key={review.id}>
+                        <span className={'status-chip ' + (review.decision === 'passed' ? 'good' : review.decision === 'failed' ? 'bad' : 'warn')}>
+                          {REVIEW_SOURCE_LABEL[review.source]} · {REVIEW_DECISION_LABEL[review.decision]}
+                        </span>
+                        <p>{review.summary}</p>
+                        {!!review.findings.length && <ul>{review.findings.map(finding =>
+                          <li key={finding.id}>[{REVIEW_SEVERITY_LABEL[finding.severity] ?? finding.severity}] {finding.path}
+                            {finding.line ? `:${finding.line}` : ''}：{finding.detail}</li>)}</ul>}
+                        {!!refs.length && <p className="muted small">证据引用：{refs.map(ref =>
+                          `${ref.path ?? ref.evidence_id ?? ref.kind}${ref.revision ? ` @ ${ref.revision.slice(0, 12)}` : ''}`).join('、')}</p>}
+                      </div>
+                    })}
+                  </section>}
                   {t.peer_review_report && <section aria-label="专家交叉复核报告">
-                    <span className="section-eyebrow">交叉复核</span>
-                    <p>{t.peer_review_report.summary || '没有匹配的源码产出，未开展评审。'}</p>
+                    <span className="section-eyebrow">互评范围</span>
                     {t.peer_review_report.focus && <p>关注点：{t.peer_review_report.focus}</p>}
-                    {!!t.peer_review_report.issues?.length && <ul>{t.peer_review_report.issues.map((issue, index) =>
-                      <li key={index}>[{issue.severity}] {issue.path}{issue.line ? `:${issue.line}` : ''}：{issue.detail}</li>)}</ul>}
-                    {!!Object.keys(t.peer_review_report.files ?? {}).length && <p className="muted small">
-                      已核对源码：{Object.keys(t.peer_review_report.files ?? {}).join('、')}。互评不能替代实际运行与试玩。
-                    </p>}
+                    {!!Object.keys(t.peer_review_report.files ?? {}).length && <p className="muted small">已核对源码：
+                      {Object.entries(t.peer_review_report.files ?? {}).map(([path, revision]) => `${path} @ ${revision.slice(0, 12)}`).join('、')}。
+                      互评不能替代实际运行与试玩。</p>}
                     {t.peer_review_report.limitations?.map((item, index) => <p key={index} className="muted small">未验证：{item}</p>)}
                   </section>}
                   <ExperienceDetails report={t.experience} attempts={t.playtests} runId={runId}

@@ -46,6 +46,7 @@ import { useExpertMenu } from './ExpertMenu'
 import { useAttachments, type DraftAttachment } from './ComposerAttachments'
 import CreationSelect from './CreationSelect'
 import ExampleShelf from './ExampleShelf'
+import TemplateShelf from './TemplateShelf'
 import { useKnowledgeToggle } from './KnowledgeToggle'
 import { useRunModeMenu } from './PlanReviewCard'
 import type { CapabilityKind, CapabilitySection } from './CapabilityPage'
@@ -86,7 +87,7 @@ type Props = {
   onGuide: () => void
   initialTeam?: TeamProfile
   onCapability: (kind: CapabilityKind, section?: CapabilitySection) => void
-  onExampleCreated: (project: Project) => void
+  onExampleCreated: (project: Project, prompt?: string) => void
 }
 
 type Starter = {
@@ -537,6 +538,7 @@ export default function HomePage({ projects, busy, onStart, onOpenProject, onPro
       </div>
 
       <ExampleShelf busy={busy} onCreated={onExampleCreated} />
+      <TemplateShelf busy={busy} onCreated={onExampleCreated} />
 
       <section className="home-professional" hidden={!advanced} aria-label="专业创作工具">
       <nav className="home-capability-links" aria-label="发现与定制能力">

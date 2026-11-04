@@ -2,7 +2,7 @@ import type { Settings, SettingsPatch } from '../../types'
 import { readModelLimits, readModelPrices } from './model-tables.ts'
 
 export const SETTING_LABELS: Record<keyof Settings, string> = {
-  creation: '创作偏好', appearance: '外观', llm: '大语言模型', image: '图片生成', model3d: '3D 生成', engines: '引擎与工具', agent: 'Agent 运行', concurrency: '并发控制', memory: '长期记忆', skill_market: '在线技能市场',
+  creation: '创作偏好', appearance: '外观', llm: '大语言模型', image: '图片生成', video: '视频生成', model3d: '3D 生成', engines: '引擎与工具', agent: 'Agent 运行', concurrency: '并发控制', memory: '长期记忆', skill_market: '在线技能市场',
 }
 
 function object(value: unknown): value is Record<string, unknown> { return !!value && typeof value === 'object' && !Array.isArray(value) }

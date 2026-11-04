@@ -1,0 +1,111 @@
+import { useCallback, useEffect, useState } from 'react'
+import { CopyPlus, Layers, LoaderCircle, Play, RefreshCw, Search, Trash2 } from 'lucide-react'
+import { errMsg } from '../api'
+import { templateApi, templateSize, type GameTemplate } from '../template-api'
+import type { Project } from '../types'
+import { engineShort, useToast } from '../ui'
+import Modal from './Modal'
+import './game-templates.css'
+
+function RemixDialog({ template, onClose, onCreated }: {
+  template: GameTemplate; onClose: () => void; onCreated: (project: Project, prompt?: string) => void
+}) {
+  const [name, setName] = useState(`${template.name.slice(0, 70)} · 新作品`)
+  const [values, setValues] = useState<Record<string, string>>(() => Object.fromEntries(template.customizations.map(item => [item.key, item.default_value])))
+  const [changes, setChanges] = useState('')
+  const [includeSkills, setIncludeSkills] = useState(true)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const create = async () => {
+    if (busy) return
+    setBusy(true); setError('')
+    try {
+      const result = await templateApi.remix(template.id, { name, values, changes, include_skills: includeSkills })
+      onCreated(result.project, result.prompt)
+    } catch (e) { setError(errMsg(e)) }
+    finally { setBusy(false) }
+  }
+  return <Modal title={`使用模板：${template.name}`} className="template-modal" onClose={() => { if (!busy) onClose() }} footer={<>
+    <button disabled={busy} onClick={onClose}>取消</button><button className="primary" disabled={busy || !name.trim()} onClick={create}>{busy ? <LoaderCircle size={15} className="spin"/> : <CopyPlus size={15}/>}创建独立项目</button>
+  </>}>
+    <div className="template-editor template-remix">
+      <p>{template.description}</p>
+      <p className="template-source-note">{engineShort(template.engine)} · {template.dimension.toUpperCase()} · {template.file_count} 个文件。复制工程不调用模型。</p>
+      <fieldset disabled={busy}>
+        <label>新项目名称<input value={name} maxLength={80} onChange={event => setName(event.target.value)}/></label>
+        {template.customizations.map(item => <label key={item.key}>{item.label}<input value={values[item.key] ?? ''} maxLength={600} onChange={event => setValues({ ...values, [item.key]: event.target.value })}/>{item.description && <small className="muted">{item.description}</small>}</label>)}
+        <label>其他改造要求<textarea rows={3} value={changes} maxLength={2000} placeholder="例如：替换为太空主题，保留原有操作方式。留空可直接试玩原版。" onChange={event => setChanges(event.target.value)}/></label>
+        {!!template.skills.length && <label className="template-checkbox"><input type="checkbox" checked={includeSkills} onChange={event => setIncludeSkills(event.target.checked)}/><span><strong>复制关联的 {template.skills.length} 个 Skill</strong><small>{template.skills.map(skill => `${skill.name} v${skill.source_version}`).join('、')}，在新项目中按需加载。</small></span></label>}
+      </fieldset>
+      {template.instructions && <details className="template-instructions"><summary>查看复用与验收说明</summary><p>{template.instructions}</p></details>}
+      <p className="muted">先复制已保存的游戏。填写的改造要求会放进新项目的需求框，发送后才调用专家修改；修改完成后需重新验收。</p>
+      {error && <p className="template-error" role="alert">{error}</p>}
+    </div>
+  </Modal>
+}
+
+export default function TemplateShelf({ busy, onCreated }: { busy: boolean; onCreated: (project: Project, prompt?: string) => void }) {
+  const [templates, setTemplates] = useState<GameTemplate[] | null>(null)
+  const [error, setError] = useState('')
+  const [query, setQuery] = useState('')
+  const [expanded, setExpanded] = useState(false)
+  const [remixing, setRemixing] = useState<GameTemplate | null>(null)
+  const [previewed, setPreviewed] = useState<GameTemplate | null>(null)
+  const [previewUrl, setPreviewUrl] = useState('')
+  const [previewError, setPreviewError] = useState('')
+  const [previewAttempt, setPreviewAttempt] = useState(0)
+  const [removing, setRemoving] = useState('')
+  const notify = useToast()
+  const load = useCallback(async () => {
+    setError('')
+    try { setTemplates(await templateApi.list()) } catch (e) { setError(errMsg(e)) }
+  }, [])
+  useEffect(() => { void load() }, [load])
+  useEffect(() => {
+    let current = true
+    setPreviewUrl(''); setPreviewError('')
+    if (previewed) void templateApi.preview(previewed.id).then(result => {
+      if (current) setPreviewUrl(result.url)
+    }).catch(e => { if (current) setPreviewError(errMsg(e)) })
+    return () => { current = false }
+  }, [previewed, previewAttempt])
+  const remove = async (template: GameTemplate) => {
+    if (!confirm(`移除模板「${template.name}」？原项目和已复制的新项目都会保留。`)) return
+    setRemoving(template.id)
+    try {
+      await templateApi.remove(template.id)
+      setTemplates(current => current?.filter(item => item.id !== template.id) ?? [])
+      notify('模板已移除，已有项目保留。')
+    } catch (e) { notify(errMsg(e)) }
+    finally { setRemoving('') }
+  }
+  const matched = templates?.filter(item => `${item.name} ${item.description} ${item.tags.join(' ')} ${engineShort(item.engine)}`.toLowerCase().includes(query.trim().toLowerCase())) ?? []
+  const visible = expanded ? matched : matched.slice(0, 6)
+
+  return <section className="template-shelf" aria-label="我的创作模板">
+    <div className="template-shelf-heading"><div><strong>我的创作模板</strong><p>保存做过的游戏和制作方法，下次从这里继续创作。</p></div><button className="text-button" onClick={load} aria-label="刷新我的模板"><RefreshCw size={14}/>刷新</button></div>
+    {error ? <p className="template-error" role="alert">{error}<button className="text-button" onClick={load}>重试</button></p> : templates === null ? <p className="muted" role="status">正在读取创作库…</p> : !templates.length ? <div className="template-shelf-empty"><Layers size={22}/><span>游戏完成验收后，在项目页点击「保存为模板」，即可在这里试玩和复用。</span></div> : <>
+      <label className="template-search"><Search size={15}/><input aria-label="搜索我的模板" placeholder="搜索名称、用途或引擎…" value={query} onChange={event => { setQuery(event.target.value); setExpanded(false) }}/></label>
+      <div className="template-grid">{visible.map(template => <article className="template-card" key={template.id}>
+        <div className="template-card-top"><span><Layers size={18}/>{engineShort(template.engine)} · {template.dimension.toUpperCase()}</span><button className="icon-button" title={`移除模板「${template.name}」`} aria-label={`移除模板「${template.name}」`} disabled={!!removing || busy} onClick={() => void remove(template)}><Trash2 size={14}/></button></div>
+        <h3>{template.name}</h3><p>{template.description}</p>
+        <div className="template-tags">{template.tags.map(tag => <span key={tag}>{tag}</span>)}</div>
+        <small className="muted">{template.file_count} 个文件 · {templateSize(template.size)}{template.skills.length ? ` · ${template.skills.length} 个 Skill` : ''}</small>
+        <div className="template-card-actions">{template.engine === 'web' && <button disabled={busy || !!removing} aria-label={`试玩模板「${template.name}」`} onClick={() => setPreviewed(template)}><Play size={14}/>试玩</button>}
+          <button className="primary" disabled={busy || !!removing} aria-label={`使用模板「${template.name}」`} onClick={() => setRemixing(template)}><CopyPlus size={14}/>使用模板</button></div>
+      </article>)}</div>
+      {!matched.length && <p className="muted">没有匹配的模板，试试其他名称或标签。</p>}
+      {!expanded && matched.length > visible.length && <button className="text-button" onClick={() => setExpanded(true)}>查看全部 {matched.length} 个模板</button>}
+    </>}
+    {remixing && <RemixDialog key={remixing.id} template={remixing} onClose={() => setRemixing(null)} onCreated={(project, prompt) => {
+      setRemixing(null)
+      notify(prompt ? '独立项目已创建，改造要求已放入需求框。' : '独立项目已创建，可以直接试玩或继续修改。')
+      onCreated(project, prompt)
+    }}/>}
+    {previewed && <Modal wide title={previewed.name} className="template-modal" onClose={() => setPreviewed(null)} footer={<>
+      <span className="muted">试玩固定版本，不创建新项目。</span><button className="primary" onClick={() => { setRemixing(previewed); setPreviewed(null) }}><CopyPlus size={15}/>使用这个模板</button>
+    </>}><div className="template-preview">{previewUrl ? <iframe src={previewUrl} title={`${previewed.name}模板试玩`} sandbox="allow-scripts allow-same-origin allow-pointer-lock" referrerPolicy="no-referrer" allow="autoplay; fullscreen; gamepad" allowFullScreen/> : <p role="status">{previewError || '正在准备试玩…'}</p>}</div>
+      <div className="template-action-row"><p className="muted">{previewed.description}</p><button className="text-button" onClick={() => setPreviewAttempt(value => value + 1)}><RefreshCw size={14}/>重新加载</button></div>
+    </Modal>}
+  </section>
+}

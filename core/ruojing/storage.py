@@ -290,8 +290,19 @@ class Storage:
         self.update_project(pid)
         return asset
 
+    def update_asset_meta(self, pid: str, asset_id: str, meta: dict) -> dict:
+        """Merge provenance without overwriting concurrent asset registrations."""
+        with self._lock:
+            assets = self.list_assets(pid)
+            asset = next((item for item in assets if item["id"] == asset_id), None)
+            if asset is None:
+                raise KeyError(asset_id)
+            asset["meta"] = {**asset.get("meta", {}), **meta}
+            _write_json(self.project_dir(pid) / "assets.json", assets)
+            return asset
+
     def new_asset_path(self, pid: str, kind: str, suffix: str, stem: str = "") -> Path:
-        folder = {"image": "images", "model": "models"}.get(kind, "files")
+        folder = {"image": "images", "model": "models", "video": "videos"}.get(kind, "files")
         directory = self.project_dir(pid) / "assets" / folder
         directory.mkdir(parents=True, exist_ok=True)
         slug = "".join(c for c in stem.lower().replace(" ", "_") if c.isalnum() or c == "_")[:32]

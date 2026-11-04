@@ -293,6 +293,37 @@ export const api = {
 
   // Game rule canvas
   canvas: (pid: string) => request<{ doc: CanvasDoc | null; revision: string | null }>('GET', `/api/projects/${enc(pid)}/canvas`),
+  canvasGenerations: (pid: string) => request<import('./types').CanvasGenerationJob[]>('GET', `/api/projects/${enc(pid)}/canvas/generations`),
+  canvasGenerationState: (pid: string, since?: string) => request<import('./types').CanvasGenerationState>('GET', `/api/projects/${enc(pid)}/canvas/generations/state${since ? `?since=${enc(since)}` : ''}`),
+  previewCanvasWorkflow: (pid: string, body: { node_ids: string[]; expected_revision: string | null }) =>
+    request<import('./types').CanvasWorkflowPreview>('POST', `/api/projects/${enc(pid)}/canvas/workflows/preview`, body),
+  startCanvasWorkflow: (pid: string, body: { node_ids: string[]; request_id: string; expected_revision: string | null }) =>
+    request<import('./types').CanvasWorkflow>('POST', `/api/projects/${enc(pid)}/canvas/workflows`, body),
+  retryCanvasWorkflow: (pid: string, id: string, body: { request_id: string; acknowledge_uncertain: boolean }) =>
+    request<import('./types').CanvasWorkflow>('POST', `/api/projects/${enc(pid)}/canvas/workflows/${enc(id)}/retry`, body),
+  cancelCanvasWorkflow: (pid: string, id: string) =>
+    request<import('./types').CanvasWorkflow>('POST', `/api/projects/${enc(pid)}/canvas/workflows/${enc(id)}/cancel`),
+  characterWorkflow: (pid: string, nid: string) => request<import('./types').CharacterWorkflowResponse>('GET', `/api/projects/${enc(pid)}/canvas/${enc(nid)}/character-workflow`),
+  exportAvatarMotions: (pid: string, body: { source_asset_id: string; clip_names: string[]; working_file?: string; working_asset_id?: string; look_at_node?: string }) =>
+    request<{ assets: Asset[] }>('POST', `/api/projects/${enc(pid)}/avatar-animations/export`, body),
+  bakeAvatarMotion: (pid: string, body: import('./avatar-bakes').BakeMotion) =>
+    request<import('./avatar-bakes').MotionBakeJob>('POST', `/api/projects/${enc(pid)}/avatar-animations/bakes`, body),
+  avatarMotionBakes: (pid: string, source: string) =>
+    request<{ jobs: import('./avatar-bakes').MotionBakeJob[] }>('GET', `/api/projects/${enc(pid)}/avatar-animations/bakes?source_asset_id=${enc(source)}`),
+  createCharacterWorkflow: (pid: string, nid: string, body: import('./types').CharacterCreate) =>
+    request<import('./types').CharacterWorkflowResponse>('POST', `/api/projects/${enc(pid)}/canvas/${enc(nid)}/character-workflow`, body),
+  changeCharacterWorkflow: (pid: string, nid: string, action: 'start' | 'approve' | 'fork' | 'external' | 'restore' | 'edit-copy' | 'validate' | 'export', body: import('./types').CharacterChange & {
+    feedback?: string; intent?: 'produce' | 'edit'; attempt_id?: string; selections?: Record<string, string>; checks?: string[]; notes?: string; result?: import('./types').CharacterExternalResult; edit_id?: string; target_slots?: string[]
+  }) => request<import('./types').CharacterWorkflowResponse>('POST', `/api/projects/${enc(pid)}/canvas/${enc(nid)}/character-workflow/${action}`, body),
+  adjustCharacterProportions: (pid: string, nid: string, body: import('./types').CharacterChange & import('./model-viewer-state').ProportionAdjustment & { source_asset_id: string }) =>
+    request<import('./types').CharacterWorkflowResponse>('POST', `/api/projects/${enc(pid)}/canvas/${enc(nid)}/character-workflow/proportions`, body),
+  characterHandoff: (pid: string, nid: string, version: string, stage: string) => request<{ prompt: string }>('GET',
+    `/api/projects/${enc(pid)}/canvas/${enc(nid)}/character-workflow/handoff?version_id=${enc(version)}&stage=${enc(stage)}`),
+  characterBlenderFrame: (pid: string, nid: string) => request<{ url: string; captured_at: string; label: string }>('POST', `/api/projects/${enc(pid)}/canvas/${enc(nid)}/character-workflow/blender-frame`),
+  characterAvatarSettings: (pid: string, nid: string, body: import('./types').CharacterChange & { avatar_meta: import('./types').CharacterAvatarMeta; upgrade: boolean }) =>
+    request<import('./types').CharacterWorkflowResponse>('POST', `/api/projects/${enc(pid)}/canvas/${enc(nid)}/character-workflow/avatar-settings`, body),
+  generateCanvasNode: (pid: string, body: { node_id: string; request_id: string; expected_revision: string | null }) =>
+    request<import('./types').CanvasGenerationJob>('POST', `/api/projects/${enc(pid)}/canvas/generations`, body),
   saveCanvas: (pid: string, doc: CanvasDoc, expected_revision: string | null) =>
     request<{ revision: string }>('PUT', `/api/projects/${enc(pid)}/canvas`, { doc, expected_revision }),
   validateCanvas: (pid: string, doc: unknown) => request<{ doc: CanvasDoc }>('POST', `/api/projects/${enc(pid)}/canvas/validate`, { doc }),

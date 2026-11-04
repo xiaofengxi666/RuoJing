@@ -3,6 +3,7 @@ import asyncio
 import base64
 import binascii
 import os
+import struct
 import tempfile
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -29,8 +30,14 @@ from .publishing_api import router as publishing_router
 from .gallery_api import router as gallery_router
 from .history_api import router as history_router
 from .examples_api import router as examples_router
+from .templates_api import router as templates_router
 from .community_api import router as community_router
 from .canvas_api import require_canvas_revision, router as canvas_router
+from .canvas_generation import CanvasGenerationJobs, router as canvas_generation_router
+from .canvas_workflows import CanvasWorkflows, router as canvas_workflow_router
+from .character_workflow import router as character_workflow_router
+from .avatar_animations import router as avatar_animations_router
+from .avatar_motion_bakes import router as avatar_motion_bakes_router, close as close_motion_bakes
 from .workspace_api import router as workspace_router
 from .replay_api import router as replay_router
 from .task_changes_api import router as task_changes_router
@@ -55,6 +62,8 @@ async def lifespan(app: FastAPI):
     app.state.access = Access()
     services = Services.create()
     app.state.services = services
+    app.state.canvas_generations = CanvasGenerationJobs(services)
+    app.state.canvas_workflows = CanvasWorkflows(services, app.state.canvas_generations)
     app.state.team = Team(services)
     app.state.gateway = app.state.team.gateway
     app.state.always_on = AlwaysOn(services, app.state.gateway)
@@ -65,6 +74,9 @@ async def lifespan(app: FastAPI):
     try:
         yield
     finally:
+        await close_motion_bakes(services)
+        await app.state.canvas_workflows.close()
+        await app.state.canvas_generations.close()
         services.market_login.close()
         await app.state.always_on.close()
         await services.library.sources.close()
@@ -92,8 +104,14 @@ app.include_router(publishing_router)
 app.include_router(gallery_router)
 app.include_router(history_router)
 app.include_router(examples_router)
+app.include_router(templates_router)
 app.include_router(community_router)
 app.include_router(canvas_router)
+app.include_router(canvas_generation_router)
+app.include_router(canvas_workflow_router)
+app.include_router(character_workflow_router)
+app.include_router(avatar_animations_router)
+app.include_router(avatar_motion_bakes_router)
 app.include_router(workspace_router)
 app.add_middleware(CreatorBoundary)
 
@@ -351,6 +369,8 @@ def download_artifact(request: Request, pid: str, path: str):
 @app.delete("/api/projects/{pid}")
 async def delete_project(request: Request, pid: str):
     _project(request, pid)
+    await request.app.state.canvas_workflows.cancel_project(pid)
+    await request.app.state.canvas_generations.cancel_project(pid)
     team: Team = request.app.state.team
     for rid, run in list(team.runs.items()):
         if run["project_id"] == pid:
@@ -446,9 +466,10 @@ async def create_image(request: Request, pid: str, body: ImageIn):
 UPLOAD_LIMIT = 20 * 1024 * 1024
 # 只收可直接作为参考或导入工程的格式；不收 html/svg 等可执行内容。
 UPLOAD_KINDS = {".png": "image", ".jpg": "image", ".jpeg": "image", ".webp": "image", ".gif": "image",
-                ".glb": "model", ".obj": "model", ".fbx": "model",
+                ".mp4": "video", ".webm": "video",
+                ".glb": "model", ".vrm": "model", ".obj": "model", ".fbx": "model",
                 ".mp3": "audio", ".wav": "audio", ".ogg": "audio",
-                ".txt": "file", ".md": "file", ".json": "file", ".csv": "file"}
+                ".txt": "file", ".md": "file", ".json": "file", ".csv": "file", ".vrma": "file"}
 
 
 class UploadIn(BaseModel):
@@ -466,7 +487,7 @@ async def upload_asset(request: Request, pid: str, body: UploadIn):
     suffix = Path(name).suffix.lower()
     kind = UPLOAD_KINDS.get(suffix)
     if not kind:
-        raise HTTPException(415, "暂不支持该类型的附件，可上传图片、3D 模型（glb/obj/fbx）、音频与文本资料")
+        raise HTTPException(415, "暂不支持该类型的附件，可上传图片、视频（mp4/webm）、3D 模型（glb/vrm/obj/fbx）、VRMA 动作、音频与文本资料")
     try:
         content = base64.b64decode(body.data, validate=True)
     except (binascii.Error, ValueError):
@@ -476,9 +497,16 @@ async def upload_asset(request: Request, pid: str, body: UploadIn):
     if len(content) > UPLOAD_LIMIT:
         raise HTTPException(413, "附件超过 20 MB")
     svc = services(request)
+    metadata = {"bytes": len(content)}
+    if suffix == ".vrma":
+        from .modeling.vrma import inspect_vrma
+        try:
+            metadata["vrma"] = inspect_vrma(content)
+        except (ValueError, KeyError, IndexError, TypeError, struct.error) as error:
+            raise HTTPException(400, "VRMA 动作无法读取：" + str(error)[:300]) from None
     path = svc.storage.new_asset_path(pid, kind, suffix, Path(name).stem)
     _atomic_write(path, content)
-    asset = svc.storage.add_asset(pid, kind, path, name=name, source="upload", meta={"bytes": len(content)})
+    asset = svc.storage.add_asset(pid, kind, path, name=name, source="upload", meta=metadata)
     svc.publish_asset(pid, asset)
     return asset
 

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api, errMsg } from '../api'
-import { connectionError, hasItems, pendingChanges } from '../canvas'
+import { connectionError, hasItems, isGenerationNode, pendingChanges } from '../canvas'
 import { same } from '../canvas-reliability'
 import { verificationState } from '../canvas-workbench'
 import type { CanvasBindingCheck, CanvasCompile, CanvasDoc, CanvasEdge, CanvasItem, CanvasNode, CanvasNodeExec, Project, ProjectVersion, Role, Run, Skill, TaskDiffs, VersionDetail } from '../types'
@@ -70,7 +70,7 @@ export default function CanvasInspector(props: Props) {
         {node.frame && <label className="cv-field"><span>注释颜色</span><select aria-label="注释颜色" value={node.frame.color} onChange={e => update(node.id, n => ({ ...n, frame: { ...n.frame!, color: e.target.value as NonNullable<CanvasNode['frame']>['color'] } }))}>{Object.entries({amber:'琥珀',blue:'蓝色',green:'绿色',purple:'紫色'}).map(([key,value]) => <option key={key} value={key}>{value}</option>)}</select></label>}
       </section>
       <label className="cv-field"><span>画布分组</span><input aria-label="画布分组" maxLength={60} value={node.layout_group ?? ''} placeholder="用于整理和折叠画布" onChange={e => update(node.id, n => ({ ...n, layout_group: e.target.value || null }))} /></label>
-      {node.type !== 'note' && node.type !== 'game' && <section><h3>执行配置</h3>
+      {node.type !== 'note' && node.type !== 'game' && !isGenerationNode(node) && <section><h3>执行配置</h3>
         <label className="cv-field"><span>专家角色</span><select aria-label="专家角色" value={exec.role ?? ''} onChange={e => setExec({ role: e.target.value || null })}>
           <option value="">项目默认工程师</option>{roles.map(r => <option key={r.id} value={r.id}>{r.name} · {r.id}</option>)}
           {exec.role && !roles.some(r => r.id === exec.role) && <option value={exec.role}>{exec.role}（当前不可用）</option>}
@@ -100,7 +100,7 @@ export default function CanvasInspector(props: Props) {
           const synced = n.synced ? { ...n.synced, items: [...n.synced.items.filter(i => i.id !== item.id), { ...latest, binding, value }] } : n.synced
           return { ...n, data, synced } as CanvasNode
         })} />)}</section>}
-      <CanvasEvidence key={`${node.id}:${node.evidence?.run_id ?? ''}`} project={project} node={node} restore={props.restore} locate={() => locate(node.id)} sourceState={props.sourceState} sourcePending={props.sourcePending} />
+      {!isGenerationNode(node) && <CanvasEvidence key={`${node.id}:${node.evidence?.run_id ?? ''}`} project={project} node={node} restore={props.restore} locate={() => locate(node.id)} sourceState={props.sourceState} sourcePending={props.sourcePending} />}
     </> : !edge && <p>选中一个节点查看执行配置、源码绑定和试玩证据；选中连线可修改它的含义。</p>}
     <section><h3>检查整个画布</h3><div className="cv-workbench-actions"><button className="btn" disabled={busy} onClick={() => void inspect(false)}>查看实际任务分组</button><button className="btn" disabled={busy} onClick={() => void inspect(true)}>检查源码绑定</button></div>
       {plan && planAt === planKey && <div className="cv-task-groups">{plan.warnings.map((w,i) => <p className="cv-workbench-error" key={i}>{w}</p>)}{plan.tasks.map(t => <article key={t.id}><strong>{t.title}</strong><small>{t.role} · {t.model || '默认模型'} · 重试 {t.retries} 次</small><div>{t.canvas_node_ids.map(id => <button key={id} onClick={() => locate(id)}>{doc.nodes.find(n => n.id === id)?.name ?? id}</button>)}</div><p className="cv-hint">{t.depends_on.length ? `前置任务：${t.depends_on.map(id => plan.tasks.find(p => p.id === id)?.title ?? id).join('、')}` : '无前置任务'}</p></article>)}</div>}

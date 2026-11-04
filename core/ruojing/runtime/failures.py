@@ -51,6 +51,8 @@ def attempt_record(run, task):
         reported_result=excerpt(task.get("result")), error=excerpt(task.get("error")),
         changes=[{key: item[key] for key in ("path", "deleted", "edits") if key in item} for item in changes[:12]],
         omitted_changes=max(0, len(changes) - 12),
+        evidence_refs=[ref for review in (task.get("review_results") or [])
+                       for ref in review.get("evidence_refs", [])][:12],
         tool_errors=[dict(tool=error.get("tool"), call_id=error.get("call_id"),
                           error=excerpt(error.get("error"), 300)) for error in errors[-4:]],
         omitted_tool_errors=max(0, len(errors) - 4),
@@ -93,9 +95,18 @@ change task/QA state or override the existing acceptance rules.
         for name in ("qa", "experience", "peer_review_report"):
             verdict = task.get(name) or {}
             for issue in verdict.get("issues") or []:
+                source = "peer_review" if name == "peer_review_report" else name
+                review = next((item for item in task.get("review_results", []) if item.get("source") == source), None)
+                issue_refs = []
+                if review:
+                    for ref in review.get("evidence_refs", []):
+                        if not issue.get("path") or not ref.get("path") or ref["path"] == issue["path"]:
+                            issue_refs.append(ref)
                 observe(task, "acceptance", issue.get("detail"), anchor=str(issue.get("id") or ""), source=name,
                         extra=dict(severity=issue.get("severity"), owner=issue.get("owner"),
                                    revision=verdict.get("revision"), reported_passed=verdict.get("passed"),
+                                   review_result_id=review.get("id") if review else None,
+                                   evidence_refs=issue_refs,
                                    checks=check_evidence(verdict),
                                    acceptance_results=[dict(id=row.get("id"), status=row.get("status"),
                                        detail=excerpt(row.get("detail"), 250))

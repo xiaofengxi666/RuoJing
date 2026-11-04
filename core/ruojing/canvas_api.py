@@ -24,11 +24,12 @@ from .storage import FileConflictError, PathError, _write_json, content_revision
 from .usage import UsageLedger
 from .pricing import price_snapshot
 from .canvas_rules import refresh_rule, reference_errors, references, resolve_reference
+from .canvas_media import GENERATION_TYPES, GenerationData, ImageGenerationData, VideoGenerationData, ModelGenerationData
 
 router = APIRouter(prefix="/api/projects/{pid}/canvas", tags=["canvas"])
 _lock = threading.Lock()
 
-NodeType = Literal["game", "params", "entity", "level", "rule", "note"]
+NodeType = Literal["game", "params", "entity", "level", "rule", "note", "text", "image", "video", "model3d"]
 ID = r"^[A-Za-z0-9_-]{1,48}$"
 DOC_LIMIT = 1_000_000
 # 读给模型的源码总量；超出部分只列文件名。
@@ -38,6 +39,7 @@ NUMBER = re.compile(r"-?\d+(?:\.\d+)?")
 BOOLEAN = re.compile(r"\b(?:true|false|True|False)\b")
 MODEL_POLICIES = {"fast": "routing", "balanced": "focused", "quality": "complex"}
 NODE_LABELS = {"game": "游戏", "params": "数值表", "entity": "角色 / 道具", "level": "关卡", "rule": "规则", "note": "便签"}
+NODE_LABELS.update(text="文本生成", image="图片生成", video="视频生成", model3d="3D 生成")
 
 
 # ---- 文档模型 -------------------------------------------------------------------------------------
@@ -143,8 +145,9 @@ class NoteData(Strict):
     text: str = Field(default="", max_length=3000)
 
 
-DATA_MODELS: dict[str, type[Strict]] = {
+DATA_MODELS: dict[str, type[BaseModel]] = {
     "game": GameData, "params": ParamsData, "entity": DescribedData, "level": DescribedData, "rule": RuleData, "note": NoteData,
+    "text": GenerationData, "image": ImageGenerationData, "video": VideoGenerationData, "model3d": ModelGenerationData,
 }
 
 
@@ -388,6 +391,8 @@ def _node_brief(node: dict) -> str:
             text += "（先不启用）"
     elif type_ == "note":
         text = str(data.get("text") or "")
+    elif type_ in GENERATION_TYPES:
+        text = str(data.get("prompt") or "") + "；" + str(data.get("output_text") or data.get("asset_id") or "未生成")
     else:
         text = str(data.get("description") or "")
     items = data.get("items") or []
@@ -441,7 +446,7 @@ def _compile_canvas(svc, storage, project: dict, node_ids: list[str] | None = No
     if not doc:
         raise HTTPException(400, "画布还没有内容，请先从游戏读取或添加节点")
     selected = set(node_ids) if node_ids else None
-    nodes = [node for node in doc["nodes"] if node["type"] != "note" and (selected is None or node["id"] in selected)]
+    nodes = [node for node in doc["nodes"] if node["type"] not in {"note", *GENERATION_TYPES} and (selected is None or node["id"] in selected)]
     if not nodes:
         raise HTTPException(400, "没有可编译的节点")
     for node in nodes:

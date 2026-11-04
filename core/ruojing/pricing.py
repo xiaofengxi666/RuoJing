@@ -57,3 +57,11 @@ def add_cost(target, call):
     row = target["currencies"].setdefault(estimate["currency"], {"amount": 0, "calls": 0})
     row["amount"] = float(Decimal(str(row["amount"])) + Decimal(str(estimate["amount"])))
     row["calls"] += 1
+
+
+def summarize_calls(calls):
+    """Derive a currency-separated estimate from the frozen request records."""
+    summary = cost_bucket()
+    for call in calls:
+        add_cost(summary, call)
+    return summary

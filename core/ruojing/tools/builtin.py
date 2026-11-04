@@ -706,6 +706,8 @@ class GenerateImageArgs(BaseModel):
     style: str = Field("", max_length=300, description="统一的美术风格描述，同一项目保持一致")
     name: str = Field("", max_length=60, description="资产名称，如 player_idle")
     count: int = Field(1, ge=1, le=4)
+    reference_asset_id: str | None = Field(None, description="以此图片资产为实际编辑输入，保留角色身份、服装和配色；不支持的服务会明确报错")
+    provider: Literal["openai", "dashscope", "comfyui"] | None = None
 
 
 @registry.register("generate_image", "调用图片生成后端生成游戏美术图（原画、精灵、贴图、UI、背景、图标），结果存入资产库。",
@@ -713,7 +715,8 @@ class GenerateImageArgs(BaseModel):
 async def generate_image(ctx: ToolContext, args: GenerateImageArgs):
     ctx.progress(f"正在生成美术图：{args.name or args.purpose}（{args.size}）")
     assets = await ctx.services.generate_image(ctx.project_id, args.prompt, purpose=args.purpose, size=args.size,
-                                               style=args.style, name=args.name, n=args.count)
+                                               style=args.style, name=args.name, n=args.count,
+                                               reference_asset_id=args.reference_asset_id, provider=args.provider)
     for asset in assets:
         ctx.services.publish_asset(ctx.project_id, asset, ctx.run_id, ctx.task_id, ctx.role)
     return ToolOutput("已生成图片：" + json.dumps([_asset_brief(a) for a in assets], ensure_ascii=False),
@@ -755,6 +758,7 @@ async def build_parametric_model(ctx: ToolContext, args: ParametricArgs):
 class Generate3DArgs(BaseModel):
     prompt: str = Field("", max_length=1000, description="文生 3D 的描述（英文效果更好）")
     image_asset_id: str | None = Field(None, description="图生 3D：使用资产库中的图片（推荐先生成白底正面原画）")
+    image_asset_ids: list[str] = Field(default_factory=list, max_length=4, description="Meshy 多视图：同一部件 2–4 张已确认视图，与 image_asset_id 二选一")
     provider: Literal["tripo", "meshy", "hunyuan3d_local"] | None = None
     name: str = Field("", max_length=60)
 
@@ -762,11 +766,11 @@ class Generate3DArgs(BaseModel):
 @registry.register("generate_3d_model", "调用生成式 3D 后端（Tripo/Meshy/混元3D）从文字或图片生成带贴图的 glb 模型，适合角色、生物等有机造型。",
                    Generate3DArgs, timeout=1900, background_safe=True)
 async def generate_3d_model(ctx: ToolContext, args: Generate3DArgs):
-    if not args.prompt and not args.image_asset_id:
-        raise ToolFailure("需要 prompt 或 image_asset_id")
+    if not args.prompt and not args.image_asset_id and not args.image_asset_ids:
+        raise ToolFailure("需要 prompt、image_asset_id 或 image_asset_ids")
     ctx.progress(f"正在调用 3D 生成服务：{args.name or args.prompt[:30] or args.image_asset_id}")
     asset = await ctx.services.generate_model(ctx.project_id, prompt=args.prompt, image_asset_id=args.image_asset_id,
-                                              provider=args.provider, name=args.name)
+                                              provider=args.provider, name=args.name, image_asset_ids=args.image_asset_ids or None)
     ctx.services.publish_asset(ctx.project_id, asset, ctx.run_id, ctx.task_id, ctx.role)
     return ToolOutput(json.dumps({"asset_id": asset["id"], "preview_url": asset.get("preview_url"),
                                   "validation_report_url": (asset["meta"].get("validation_report") or {}).get("url"),

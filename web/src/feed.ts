@@ -268,6 +268,8 @@ export function reduceRun(run: Run, ev: RuoEvent): Run {
         estimated_tokens: d.estimated_tokens, unknown_requests: d.unknown_requests },
         usage: d.usage ?? run.usage,
         pause_reason: d.action === 'paused' ? 'run_token_budget' : d.action === 'increased' ? null : run.pause_reason }
+    case 'run.cost':
+      return { ...run, cost_summary: d.cost_summary ?? run.cost_summary }
     case 'plan.proposed':
       return { ...run, plan_proposal: d as Run['plan_proposal'] }
     case 'plan.created':
@@ -281,30 +283,34 @@ export function reduceRun(run: Run, ev: RuoEvent): Run {
       }
     case 'task.status': {
       if (!ev.task_id) return run
+      const tasks = run.tasks.map((t) => {
+        if (t.id !== ev.task_id) return t
+        const status = (d.status ?? t.status) as TaskStatus
+        return {
+          ...t,
+          status,
+          result: d.result ?? t.result,
+          error: d.error ?? t.error,
+          artifacts: d.artifacts ?? t.artifacts,
+          changes: d.changes ?? t.changes,
+          termination_reason: d.termination_reason ?? t.termination_reason,
+          steps: d.steps ?? t.steps,
+          diagnostics: d.diagnostics ?? t.diagnostics,
+          engine_checks: d.engine_checks ?? t.engine_checks,
+          qa: d.qa ?? t.qa,
+          peer_review_report: d.peer_review_report ?? t.peer_review_report,
+          review_results: d.review_results ?? t.review_results,
+          experience: d.experience ?? t.experience,
+          playtests: d.playtests ?? t.playtests,
+          started_at: status === 'running' && !t.started_at ? ev.ts : t.started_at,
+          finished_at: TERMINAL_TASK_STATUSES.includes(status) ? ev.ts : t.finished_at,
+        }
+      })
       return {
         ...run,
-        tasks: run.tasks.map((t) => {
-          if (t.id !== ev.task_id) return t
-          const status = (d.status ?? t.status) as TaskStatus
-          return {
-            ...t,
-            status,
-            result: d.result ?? t.result,
-            error: d.error ?? t.error,
-            artifacts: d.artifacts ?? t.artifacts,
-            changes: d.changes ?? t.changes,
-            termination_reason: d.termination_reason ?? t.termination_reason,
-            steps: d.steps ?? t.steps,
-            diagnostics: d.diagnostics ?? t.diagnostics,
-            engine_checks: d.engine_checks ?? t.engine_checks,
-            qa: d.qa ?? t.qa,
-            peer_review_report: d.peer_review_report ?? t.peer_review_report,
-            experience: d.experience ?? t.experience,
-            playtests: d.playtests ?? t.playtests,
-            started_at: status === 'running' && !t.started_at ? ev.ts : t.started_at,
-            finished_at: TERMINAL_TASK_STATUSES.includes(status) ? ev.ts : t.finished_at,
-          }
-        }),
+        tasks,
+        review_results: tasks.flatMap(task => task.review_results ?? []),
+        cost_summary: d.cost_summary ?? run.cost_summary,
       }
     }
     default:

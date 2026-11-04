@@ -1,4 +1,4 @@
-import { createNode, hasItems, newId, nodeSummary, NODE_SPECS, estimateHeight, intersects, pendingChanges } from './canvas.ts'
+import { createNode, hasItems, isGenerationNode, newId, nodeSummary, NODE_SPECS, estimateHeight, intersects, pendingChanges } from './canvas.ts'
 import { mergeValues, same, type MergeChoices, type MergeConflict } from './canvas-reliability.ts'
 import type { CanvasDoc, CanvasDraftNode, CanvasExtract, CanvasNode, CanvasReference, CanvasRuleStructure, CanvasViewport, Run } from './types.ts'
 import type { Rect } from './canvas.ts'
@@ -167,6 +167,7 @@ export function appendGraph(target: CanvasDoc, source: CanvasDoc, at: { x: numbe
   const nodes = source.nodes.map(n => {
     const node = { ...structuredClone(n), id: ids.get(n.id)!, x: n.x - x + at.x, y: n.y - y + at.y,
       synced: null, source_key: null, evidence: null, group_collapsed: false } as CanvasNode
+    if (isGenerationNode(node)) node.data = { ...node.data, job_id: null, applied_job_id: null }
     if (node.layout_group) node.layout_group = groups.get(node.layout_group)
     if (node.exec?.group) node.exec = { ...node.exec, group: taskGroups.get(node.exec.group) }
     if (hasItems(node)) node.data.items = node.data.items.map(i => ({ ...i, id: itemIds.get(`${n.id}:${i.id}`)!, binding: null }))

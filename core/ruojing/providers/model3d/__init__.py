@@ -78,6 +78,7 @@ class Model3DProvider:
     id = "base"
     name = "base"
     modes = ("text", "image")
+    supports_multiview = False
 
     def __init__(self, config: dict):
         self.config = config
@@ -90,10 +91,10 @@ class Model3DProvider:
 
     generation_recipe = None
 
-    def generation_receipt(self, *, prompt="", image=None):
+    def generation_receipt(self, *, prompt="", image=None, images=None):
         if self.generation_recipe is None:
             return None
-        return Generation(self.id, self.base, self.config, self.generation_recipe, prompt=prompt, image=image)
+        return Generation(self.id, self.base, self.config, self.generation_recipe, prompt=prompt, image=image, images=images)
 
     rig_types: tuple[str, ...] = ()  # 支持的骨架类型；为空表示不支持绑骨
 
@@ -280,6 +281,7 @@ class Tripo(Model3DProvider):
 
 
 class Meshy(Model3DProvider):
+    supports_multiview = True
     id = "meshy"
     name = "Meshy"
     base = "https://api.meshy.ai/openapi"
@@ -329,12 +331,20 @@ class Meshy(Model3DProvider):
     async def _wait(self, client: httpx.AsyncClient, path: str) -> dict:
         return await _poll(client, f"{self.base}/{path}", self._headers(), self._read)
 
-    async def generate(self, *, prompt="", image=None):
-        generation = self.generation_receipt(prompt=prompt, image=image)
+    async def generate(self, *, prompt="", image=None, images=None):
+        if images and (image is not None or not 2 <= len(images) <= 4):
+            raise Model3DError("多视图需要 2–4 张图片，不能同时指定单图输入", error_code="INVALID_INPUT")
+        generation = self.generation_receipt(prompt=prompt, image=image, images=images)
         with guard(generation.records):
             async with httpx.AsyncClient(timeout=120) as client:
                 task_id = generation.final_task
-                if image is not None:
+                if images:
+                    if not task_id:
+                        task_id = await self._submit(client, "v1/multi-image-to-3d", {
+                            "image_urls": [_data_uri(path) for path in images], "should_texture": True, "enable_pbr": True},
+                            generation=generation, stage="multiview")
+                    task = await self._wait(client, f"v1/multi-image-to-3d/{task_id}")
+                elif image is not None:
                     if not task_id:
                         task_id = await self._submit(client, "v1/image-to-3d", {
                             "image_url": _data_uri(image), "should_texture": True, "enable_pbr": True},

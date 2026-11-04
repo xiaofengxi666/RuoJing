@@ -28,6 +28,7 @@ DEFAULTS = {
         "openai": {"api_key": "", "base_url": "https://api.openai.com/v1", "model": "gpt-image-1"},
         "comfyui": {"base_url": "http://127.0.0.1:8188", "checkpoint": "sd_xl_base_1.0.safetensors", "workflow_path": ""},
     },
+    "video": {"openai": {"api_key": "", "base_url": "https://api.openai.com/v1", "model": ""}},
     "model3d": {
         "default": "parametric",
         "tripo": {"api_key": ""},

@@ -1,3 +1,5 @@
 from . import playtest  # noqa: F401 — register the playtesting tools after builtin tools
 from . import knowledge  # noqa: F401 — search_knowledge / read_knowledge
 from . import peer_review  # noqa: F401 — independently attributed source review reports
+from . import character_workflow  # noqa: F401 — stage artifacts; human acceptance is separate
+from . import character_avatar  # noqa: F401 — real Blender source inspection and VRM export

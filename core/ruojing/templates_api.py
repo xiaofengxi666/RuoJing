@@ -1,0 +1,83 @@
+"""Creator-only template authoring, local discovery, preview and independent copies."""
+from fastapi import APIRouter, HTTPException, Request
+
+from .game_templates import TemplateCreate, TemplateRemix, TemplateSelection
+from .library import LibraryConflict
+from .template_draft import draft_template
+
+router = APIRouter(prefix="/api", tags=["templates"])
+
+
+def operation(action):
+    try:
+        return action()
+    except KeyError:
+        raise HTTPException(404, "项目、模板或来源版本不存在") from None
+    except LibraryConflict as error:
+        raise HTTPException(409, str(error)) from None
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from None
+    except OSError:
+        raise HTTPException(409, "无法读写模板文件，请检查磁盘空间与文件权限") from None
+
+
+@router.get("/projects/{pid}/template-sources")
+def template_sources(pid: str, request: Request):
+    return operation(lambda: request.app.state.services.templates.sources(pid))
+
+
+@router.post("/projects/{pid}/templates", status_code=201)
+def create_template(pid: str, body: TemplateCreate, request: Request):
+    return operation(lambda: request.app.state.services.templates.create(pid, body))
+
+
+@router.post("/projects/{pid}/templates/draft")
+async def template_draft(pid: str, body: TemplateSelection, request: Request):
+    services = request.app.state.services
+    operation(lambda: services.templates.source(pid, body))
+    try:
+        return await draft_template(services, pid, body)
+    except KeyError:
+        raise HTTPException(404, "来源项目或版本已移除") from None
+    except LibraryConflict as error:
+        raise HTTPException(409, str(error)) from None
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from None
+    except OSError:
+        raise HTTPException(409, "无法读取来源快照或保存用量，请检查文件权限") from None
+
+
+@router.get("/templates")
+def templates(request: Request):
+    return operation(request.app.state.services.templates.list)
+
+
+@router.get("/templates/{identity}")
+def template(identity: str, request: Request):
+    library = request.app.state.services.templates
+    return operation(lambda: library.public(library.get(identity)))
+
+
+@router.post("/templates/{identity}/remix", status_code=201)
+def remix_template(identity: str, body: TemplateRemix, request: Request):
+    return operation(lambda: request.app.state.services.templates.remix(identity, body))
+
+
+@router.get("/templates/{identity}/preview")
+def preview_template(identity: str, request: Request):
+    services = request.app.state.services
+
+    def preview():
+        with services.storage._lock:
+            record = services.templates.get(identity)
+            if record.engine != "web" or "index.html" not in record.files:
+                raise ValueError("此模板需复制为项目后，使用对应引擎运行")
+            url = services.preview.grant_files(f"template:{identity}", services.templates.files(record),
+                                               "index.html", request.state.creator_origin)
+            return dict(url=url)
+    return operation(preview)
+
+
+@router.delete("/templates/{identity}", status_code=204)
+def remove_template(identity: str, request: Request):
+    operation(lambda: request.app.state.services.templates.remove(identity))

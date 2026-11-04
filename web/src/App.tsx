@@ -66,6 +66,7 @@ export default function App() {
   const sidebarVisible = compact ? mobileNavOpen : !collapsed
   const [showNew, setShowNew] = useState<'create' | 'open' | null>(null)
   const [creating, setCreating] = useState(false)
+  const [templateDraft, setTemplateDraft] = useState<{ pid: string; text: string } | null>(null)
   const [error, setError] = useState('')
   const [toast, setToast] = useState('')
   const toastTimer = useRef<number | undefined>(undefined)
@@ -268,7 +269,7 @@ export default function App() {
       <>
         <button onClick={() => setView({ kind: 'home' })}>创作首页</button>
         <ChevronRight size={12} />
-        <span>{view.kind === 'settings' ? '设置' : view.kind === 'updates' ? '应用更新' : view.kind === 'experts' ? '专家中心' : view.kind === 'skills' ? '技能中心' : view.kind === 'extensions' ? '扩展中心' : view.kind === 'community' ? '社区' : view.kind === 'canvas' ? '规则画布' : '使用指南'}</span>
+        <span>{view.kind === 'settings' ? '设置' : view.kind === 'updates' ? '应用更新' : view.kind === 'experts' ? '专家中心' : view.kind === 'skills' ? '技能中心' : view.kind === 'extensions' ? '扩展中心' : view.kind === 'community' ? '社区' : view.kind === 'canvas' ? '创作画布' : '使用指南'}</span>
       </>
     )
   }
@@ -355,6 +356,8 @@ export default function App() {
                 project={project}
                 tab={view.tab}
                 initialRunId={view.runId}
+                initialDraft={templateDraft?.pid === project.id ? templateDraft.text : undefined}
+                onInitialDraftConsumed={() => setTemplateDraft(null)}
                 onTab={(tab) => setView({ kind: 'project', tab, runId: view.runId })}
                 onProjectUpdated={updateProject}
                 onError={setError}
@@ -391,9 +394,10 @@ export default function App() {
                 onSettings={(tab) => setView({ kind: 'settings', tab })}
                 onGuide={() => setView({ kind: 'guide' })}
                 onCapability={(kind, section) => setView({ kind, section })}
-                onExampleCreated={(p) => {
+                onExampleCreated={(p, prompt) => {
                   setProjects((ps) => [p, ...ps.filter((x) => x.id !== p.id)])
-                  openProject(p.id, 'play')
+                  setTemplateDraft(prompt ? { pid: p.id, text: prompt } : null)
+                  openProject(p.id, prompt || p.engine !== 'web' ? 'team' : 'play')
                 }}
               />
             )}

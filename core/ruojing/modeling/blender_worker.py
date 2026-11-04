@@ -266,14 +266,14 @@ def load(path):
         bpy.ops.wm.open_mainfile(filepath=str(path), load_ui=False, use_scripts=False)
     else:
         bpy.ops.wm.read_factory_settings(use_empty=True)
-        if path.suffix.lower() in {".glb", ".gltf"}:
+        if path.suffix.lower() in {".glb", ".gltf", ".vrm"}:
             bpy.ops.import_scene.gltf(filepath=str(path))
         elif path.suffix.lower() == ".fbx":
             bpy.ops.import_scene.fbx(filepath=str(path))
         elif path.suffix.lower() == ".obj":
             bpy.ops.wm.obj_import(filepath=str(path))
         else:
-            raise ValueError("只支持 .blend/.glb/.gltf/.fbx/.obj")
+            raise ValueError("只支持 .blend/.glb/.gltf/.vrm/.fbx/.obj")
     for ob in [o for o in bpy.context.scene.objects if o.type in {"CAMERA", "LIGHT"}]:
         bpy.data.objects.remove(ob, do_unlink=True)
     return visible_meshes()
@@ -723,10 +723,32 @@ def contact_sheet(png, out_png, frame_width, frame_height, rows, columns, min_fr
     return dict(png=out_png, width=w, height=h, scale=scale)
 
 
+def avatar_source(path, out_glb, motion_names=None):
+    bpy.ops.wm.open_mainfile(filepath=str(Path(path).resolve()), load_ui=False, use_scripts=False)
+    bpy.context.scene.frame_set(0)
+    Path(out_glb).parent.mkdir(parents=True, exist_ok=True)
+    preserve_keys = bool(motion_names) and all(bpy.data.actions.get(name) and bpy.data.actions[name].get('ruojing_motion_bake') for name in motion_names)
+    bpy.ops.export_scene.gltf(filepath=str(Path(out_glb).resolve()), export_format="GLB", export_extras=True,
+        export_animations=True, export_skins=True, export_morph=True, export_materials="EXPORT",
+        export_force_sampling=not preserve_keys, export_animation_mode="ACTIONS", export_def_bones=False,
+        export_optimize_animation_size=False, export_try_sparse_sk=False)
+    return dict(glb=out_glb, source=path)
+
+
 def main(args):
     op = args["operation"]
-    if op == "model":
+    if op == "motion_bake":
+        import runpy
+        worker = runpy.run_path(str(Path(__file__).with_name("motion_worker.py")))
+        emit(worker["run"](args, globals()))
+    elif op in {"character_adjust", "character_validate"}:
+        import runpy
+        worker = runpy.run_path(str(Path(__file__).with_name("character_worker.py")))
+        emit(worker["run"](args, globals()))
+    elif op == "model":
         emit(build_model(args["spec"], args["out_blend"], args["out_glb"]))
+    elif op == "avatar_source":
+        emit(avatar_source(args["path"], args["out_glb"], args.get('motion_names')))
     elif op == "views":
         emit(views(args["path"], args["out_dir"], args.get("px", 512), args.get("names")))
     elif op == "inspect":

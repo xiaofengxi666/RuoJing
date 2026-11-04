@@ -153,6 +153,8 @@ npm --prefix web run build
 
 完成后可下载工程与构建产物，查看版本历史、文件差异或「本次需求 → 运行回放」。回放只读取日志，不重新调用模型或执行工具。
 
+当前源码还支持[保存创作模板](docs/game-templates.md)：在项目页选择已验收版本，手动填写或由 AI 整理复用说明，关联项目 Skill；之后在首页「我的创作模板」中试玩或创建独立新项目。填写的改造要求会进入需求框，发送后才开始专家修改。模板保存在本机，已安装客户端需重新构建并更新后才能使用。
+
 在项目「工作空间 → 失败经验与改进候选」查看历史问题及来源，按需创建待验证的方法。创建不调用模型，也不会立即启用；后续真实 A/B 会产生模型调用，通过后仍由你确认发布。详见 [Skill 演进](docs/skill-evolution.md)。
 
 需要售卖 Web 游戏时，在「商业化」填写商品和售后信息，导出独立的 Vibe Pay 商店。无凭证演示模式可体验购买流程；真实收款还需要商户配置与联调。目前未用真实商户凭证验证交易，部署步骤见 [独立商店说明](core/ruojing/payments/DEPLOY.md)。
@@ -188,6 +190,7 @@ npm --prefix web run build
 | [能力状态与交付](docs/capabilities-and-delivery.md) · [AOT 桥接](docs/aot-bridge.md) | 配置、连接、操作支持与执行结果分离；Web + Windows 共享核心验证。 |
 | [项目位置](docs/project-locations.md) · [版本历史](docs/project-history.md) · [工作空间](docs/workspace-runtime.md) | 源码位置、回滚、项目记忆、常驻任务与入口。 |
 | [Skill 演进](docs/skill-evolution.md) · [知识来源](docs/knowledge-sources.md) · [Agentic Hub 对接](docs/openjiuwen-integration.md) | 技能版本、候选评测、来源同步与技能包导出。 |
+| [创作模板与方法复用](docs/game-templates.md) | 从已验收版本保存模板、AI 整理改造项、关联 Skill 和创建独立新项目。 |
 | [游戏工作室技能包](docs/game-studio-skills.md) | 参考 Claude Code Game Studios 的 6 个中文流程技能：简报、交接、范围、可玩切片、试玩反馈与交付检查。 |
 | [图像生成](docs/image-generation-setup.md) · [Blender 实时通道](docs/dsh-blender-setup.md) · [角色动画](docs/character-animation.md) | 外部生成能力、实时建模、绑骨与精灵图管线。 |
 | [本机工具链](docs/local-toolchains.md) · [0.4.0 验证记录](docs/evidence/release-0.4.0.md) | 微信与 Android 配置、构建运行、安装包与验证范围。 |

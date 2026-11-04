@@ -16,8 +16,10 @@ from ..iteration import STAGES, ValidationBrief, ensure_idle, iteration_prompt, 
 from ..project_memory import memory_prompt
 from ..playtesting import scenario_key
 from ..storage import new_id, safe_join
+from ..pricing import summarize_calls
 from ..tools.builtin import format_notes
 from .agent import Agent
+from .task_worker import TaskSpec, TaskWorker
 from .budget import RunBudgetPause, RunTokenBudget
 from .roles import shared_prompt
 from .harness import ENGINE_ROLES, HarnessSnapshot, digest as harness_digest, runtime_fingerprint
@@ -31,6 +33,7 @@ from .tools import ToolContext, ToolFailure, ToolRegistry, registry
 from .task_approval import TaskApprovalDenied, require_task_approval
 from .hooks import HookBlocked, dispatch as dispatch_hook, remember_notes, require as require_hook
 from .peer_review import REVIEW_TOOLS, open_findings as peer_findings, review_scope, schedule_reviews
+from .review import run_review_results, task_review_results
 from .handoff import task_handoff
 
 # 调用外部生成服务或 Blender 的工具耗时远超普通推理；下游数相同时这类任务先开工，与较短的任务重叠执行。
@@ -258,6 +261,7 @@ class Team:
         self._project_locks: dict[str, asyncio.Lock] = {}
         self._leases: dict[str, RunLease] = {}
         self._budgets: dict[str, RunTokenBudget] = {}
+        self._task_worker = TaskWorker(services.model, registry)
         self._stopping = False
         self._decisions: dict[str, asyncio.Future] = {}
         self.services.storage.recover_interrupted_runs()
@@ -273,11 +277,12 @@ class Team:
               submission: dict | None = None, identity: str | None = None, harness_id: str = "default",
               harness_snapshot: HarnessSnapshot | None = None, creation_stage: str | None = None,
               validation_brief: dict | None = None, feedback_id: str | None = None,
-              permission_mode: str = "auto") -> dict:
+              permission_mode: str = "auto", character_stage: dict | None = None,
+              persist_project_settings: bool = True) -> dict:
         if permission_mode not in {"ask", "auto"}:
             raise ValueError("权限模式须为 ask 或 auto")
         project = self.services.storage.get_project(pid)
-        creation_stage = creation_stage if creation_stage is not None else project.get("creation_stage")
+        creation_stage = creation_stage if creation_stage is not None else (None if character_stage else project.get("creation_stage"))
         if creation_stage is not None and creation_stage not in STAGES:
             raise ValueError("请选择有效的创作阶段")
         brief = ValidationBrief.model_validate(validation_brief).model_dump() if validation_brief is not None else None
@@ -343,6 +348,8 @@ class Team:
                    plan_summary="", tasks=[], notes=[], replans=[], summary="", error="", created_at=now(), finished_at=None,
                    usage={"prompt_tokens": 0, "completion_tokens": 0})
         run["context"] = context
+        if character_stage:
+            run["character_stage"] = dict(character_stage)
         if creation_stage is not None or brief is not None or feedback is not None:
             run.update(creation_stage=creation_stage, validation_brief=brief,
                        feedback_id=feedback_id, iteration_feedback=feedback)
@@ -356,7 +363,8 @@ class Team:
         project_updates = dict(production_route=production_route)
         if creation_stage is not None:
             project_updates.update(creation_stage=creation_stage, validation_brief=brief)
-        self.services.storage.update_project(pid, **project_updates)
+        if persist_project_settings:
+            self.services.storage.update_project(pid, **project_updates)
         if submission:
             run["submission"] = submission
         run["requested_mode"] = requested_mode
@@ -1320,20 +1328,22 @@ class Team:
         return max((SLOW_TOOLS.get(tool, 0) for tool in role.tools), default=0) if role else 0
 
     async def _work(self, run: dict, task: dict) -> None:
+        spec = TaskSpec.from_mapping(task)
         require_task_approval(self.services.storage, run, task)
-        ctx = self._ctx(run, task["id"], task["role"])
+        ctx = self._ctx(run, spec.id, spec.role)
         try:
             outcome = await dispatch_hook(ctx, "task_start", status=task["status"], title=task["title"])
             require_hook(outcome)
             remember_notes(ctx, outcome)
-            await self._work_impl(run, task, ctx)
+            await self._work_impl(run, task, ctx, spec)
         except HookBlocked as error:
             task.update(status="incomplete", termination_reason="hook_blocked", error=str(error), finished_at=now())
             self._task_changed(run, task)
         finally:
             await dispatch_hook(ctx, "task_end", status=task["status"], termination_reason=task.get("termination_reason", ""))
 
-    async def _work_impl(self, run: dict, task: dict, ctx: ToolContext) -> None:
+    async def _work_impl(self, run: dict, task: dict, ctx: ToolContext, spec: TaskSpec | None = None) -> None:
+        spec = spec or TaskSpec.from_mapping(task)
         if task.get("review_pending"):
             require_task_approval(self.services.storage, run, task, after=True)
             task.update(status="completed", review_pending=False)
@@ -1411,44 +1421,32 @@ class Team:
             system += "\n\n本次职责覆盖普通制作职责：仅独立交叉复核已完成产出，禁止修改工程。先读取下列范围的当前源码，按关注点提交 report_peer_review；不另写设计文件、不执行最终 QA。"
             brief += "\n\n# 冻结的互评范围与先前问题\n" + json.dumps(task["review_scope"], ensure_ascii=False)
             max_steps = task["peer_review"]["policy"]["max_steps"]
-        agent = Agent(role, self.services.model, registry, ctx, system=system, max_steps=max_steps,
-                      stop_tools=frozenset({"report_qa", "report_experience", "report_peer_review"}))
+        stop_tools = frozenset({"report_qa", "report_experience", "report_peer_review"})
+        if run.get("character_stage"):
+            stop_tools = frozenset({"submit_character_stage"})
+            system += "\n\n本次是角色制作工作流的单个阶段。以当前阶段要求为准，完成实际产物后调用 submit_character_stage；不得代替人工验收，也不继续下一阶段。"
         try:
-            result = await agent.run(brief)
-        except RunBudgetPause:
-            task.update(status="pending", finished_at=None, steps=agent.result.steps,
-                        artifacts=list(agent.result.artifacts), diagnostics=agent.result.diagnostics,
-                        changes=list(ctx.state.get("file_changes") or []), visual_reviews=ctx.state.get("visual_reviews", []))
+            result = await self._task_worker.execute(spec, role, ctx, system=system, prompt=brief,
+                                                     max_steps=max_steps, stop_tools=stop_tools)
+        except RunBudgetPause as error:
+            partial = error.task_result
+            task.update(status="pending", finished_at=None, steps=partial.steps,
+                        artifacts=list(partial.artifacts), diagnostics=partial.diagnostics,
+                        changes=partial.changes, visual_reviews=partial.visual_reviews)
             self._task_changed(run, task)
             raise
-        except LLMError as error:
-            task["changes"] = list(ctx.state.get("file_changes") or [])
-            task["visual_reviews"] = ctx.state.get("visual_reviews", [])
-            task.update(status="failed", error=str(error), finished_at=now())
+        if result.error:
+            task["changes"] = result.changes
+            task["visual_reviews"] = result.visual_reviews
+            task.update(status="failed", error=result.error, finished_at=now())
             self._task_changed(run, task)
             return
         self._add_usage(run, result.usage, ctx.session_id, result.model_calls)
-        task.update(status=result.status, termination_reason=result.termination_reason, result=result.text,
-                    artifacts=result.artifacts, steps=result.steps, tool_errors=result.tool_errors,
-                    diagnostics=result.diagnostics, changes=list(ctx.state.get("file_changes") or []),
-                    finished_at=now())
+        task.update(**result.task_fields(), finished_at=now())
         if result.status != "completed":
             task["error"] = {"max_steps": "达到步数上限，任务未完成", "empty_response": "模型未返回任务成果",
                              "missing_stop_tool": "未提交必要的结构化报告"}.get(result.termination_reason,
-                                                                                result.text or result.termination_reason)
-        task["engine_checks"] = ctx.state.get("engine_checks", {})
-        if ctx.state.get("blender_artifacts"):
-            task["blender_artifacts"] = ctx.state["blender_artifacts"]
-        if "qa" in ctx.state:
-            task["qa"] = ctx.state["qa"]
-        if "experience" in ctx.state:
-            task["experience"] = ctx.state["experience"]
-        if "peer_review_report" in ctx.state:
-            task["peer_review_report"] = ctx.state["peer_review_report"]
-        if "playtests" in ctx.state:
-            task["playtests"] = list(ctx.state["playtests"].values())
-        if "visual_reviews" in ctx.state:
-            task["visual_reviews"] = ctx.state["visual_reviews"]
+                                                                                result.result or result.termination_reason)
         if task["status"] == "completed":
             missing = self._missing_artifacts(run, task)
             if route == "blender" and role.id == "modeler" and not ctx.state.get("blender_artifacts"):
@@ -1727,9 +1725,10 @@ class Team:
                 dynamic.append("# 目标模式（Goal Mode）\n本次运行以最终目标为导向持续推进。请严格对照目标与验收标准自检、修复，直到所有目标条件全部达成。")
             dynamic.append(attachments_prompt(run.get("attachments") or []))
             dynamic.append(contract_prompt(run.get("acceptance")))
-            if production := run.get("production"):
+            if (production := run.get("production")) and not run.get("character_stage"):
                 dynamic.append(quality_prompt(production))
-            dynamic.append(iteration_prompt(run))
+            if not run.get("character_stage"):
+                dynamic.append(iteration_prompt(run))
             query = f"{task['title']}\n{task['instructions']}" if task else run.get("prompt", "")
             dynamic.append(context_prompt(run.get("context", {}), role.id, query=query,
                                           skill_ids=(task or {}).get("skill_ids") or None))
@@ -1870,12 +1869,14 @@ class Team:
         ctx.report_usage = lambda usage, calls: self._add_usage(run, usage, ctx.session_id, calls)
         ctx.state["runtime_settings"] = run.get("runtime_settings", self.services.settings.section("agent"))
         ctx.state["production_route"] = run.get("production_route", "auto")
+        if run.get("character_stage"):
+            ctx.state["character_stage"] = dict(run["character_stage"])
         if "creation_stage" in run or "validation_brief" in run:
             ctx.state["iteration"] = json.loads(json.dumps({key: run.get(key) for key in
                 ("creation_stage", "validation_brief", "feedback_id")}))
         ctx.state["has_blender_artifacts"] = any(t["status"] == "completed" and t.get("blender_artifacts")
                                                for t in run["tasks"])
-        if role == "modeler" and _requires_reference_model(run["prompt"]):
+        if role == "modeler" and (run.get("character_stage") or _requires_reference_model(run["prompt"])):
             # The modeler tool layer uses this to prevent a failed generative
             # backend from silently degrading a character into primitives.
             ctx.state["reference_model_required"] = True
@@ -1960,11 +1961,20 @@ class Team:
     def _task_changed(self, run, task):
         if task["status"] in {"completed", "incomplete", "failed", "cancelled", "skipped"} and not task["finished_at"]:
             task["finished_at"] = now()
+        reviews = task_review_results(run, task)
+        if reviews:
+            task["review_results"] = reviews
+        else:
+            task.pop("review_results", None)
+        run["review_results"] = run_review_results(run)
         if task["status"] in {"completed", "incomplete", "failed", "cancelled", "skipped"}:
             refresh_failures(run)
         data = {k: task[k] for k in ("status", "result", "error", "artifacts", "termination_reason",
                                      "engine_checks", "qa", "experience", "playtests", "steps", "diagnostics",
-                                     "changes", "failure_ids", "recovery_round", "peer_review_report") if k in task}
+                                     "changes", "failure_ids", "recovery_round", "peer_review_report",
+                                     "review_results") if k in task}
+        if run.get("cost_summary"):
+            data["cost_summary"] = run["cost_summary"]
         if task.get("canvas_node_ids"):
             data["canvas_node_ids"] = task["canvas_node_ids"]
         self._emit(run, "task.status", data, task_id=task["id"], agent=task["role"])
@@ -1974,6 +1984,11 @@ class Team:
         run.setdefault("session_model_calls", {})[session_id] = list(model_calls)
         ledger = run.setdefault("session_usage", {})
         ledger[session_id] = usage.copy()
+        calls = [call for records in run["session_model_calls"].values() for call in records]
+        cost_summary = summarize_calls(calls)
+        if cost_summary != run.get("cost_summary"):
+            run["cost_summary"] = cost_summary
+            self._emit(run, "run.cost", {"cost_summary": cost_summary})
         if run["id"] in self._budgets:
             # The request ledger already includes tool-side vision and uncertain
             # requests. Session totals are diagnostics, never a second charge.

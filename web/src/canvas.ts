@@ -4,13 +4,17 @@
 import { TERMINAL_RUN_STATUSES } from './types.ts'
 import { mergeValues, same, type MergeChoices, type MergeConflict } from './canvas-reliability.ts'
 import type {
-  CanvasDoc, CanvasDraftNode, CanvasEdge, CanvasItem, CanvasNode, CanvasNodeData, CanvasNodeType, CanvasProposal, CanvasRemoved, CanvasViewport,
+  CanvasDoc, CanvasDraftNode, CanvasEdge, CanvasGenerationNode, CanvasGenerationType, CanvasItem, CanvasNode, CanvasNodeData, CanvasNodeType, CanvasProposal, CanvasRemoved, CanvasViewport,
   RunStatus,
 } from './types.ts'
 
 export type NodeSpec = { label: string; desc: string; input: boolean; output: boolean; width: number }
 /** 新连线区分玩法影响与专家依赖；未标记的旧连线兼容原有语义。 */
 export const NODE_SPECS: Record<CanvasNodeType, NodeSpec> = {
+  image: { label: '图片生成', desc: '生成图片、上传参考图，连接到视频或 3D 节点', input: true, output: true, width: 320 },
+  text: { label: '文本生成', desc: '编写故事、脚本与提示词，为其他节点提供灵感', input: true, output: true, width: 320 },
+  video: { label: '视频生成', desc: '从文字或首帧图片生成视频，在画布中播放', input: true, output: true, width: 340 },
+  model3d: { label: '3D 生成', desc: '文字或图片生成模型，进入独立 3D 工作台', input: true, output: true, width: 340 },
   game: { label: '游戏', desc: '整体玩法与胜负条件，工作流的终点', input: true, output: false, width: 288 },
   params: { label: '数值表', desc: '全局数值：时长、上限、分数等', input: false, output: true, width: 288 },
   entity: { label: '角色 / 道具', desc: '玩家、敌人、道具的属性', input: false, output: true, width: 288 },
@@ -19,6 +23,8 @@ export const NODE_SPECS: Record<CanvasNodeType, NodeSpec> = {
   note: { label: '便签', desc: '记录想法，不会同步到游戏', input: false, output: false, width: 240 },
 }
 export const NODE_TYPES = Object.keys(NODE_SPECS) as CanvasNodeType[]
+export const GENERATION_TYPES: CanvasGenerationType[] = ['image', 'text', 'video', 'model3d']
+export const isGenerationNode = (node: CanvasNode): node is CanvasGenerationNode => GENERATION_TYPES.includes(node.type as CanvasGenerationType)
 export const hasItems = (node: CanvasNode): node is Extract<CanvasNode, { type: 'params' | 'entity' | 'level' }> =>
   node.type === 'params' || node.type === 'entity' || node.type === 'level'
 
@@ -48,7 +54,7 @@ export function estimateHeight(node: CanvasNode) {
   const ports = hasPorts(node.type) ? PORT_ROW : 0
   if (node.collapsed) return HEADER_H + ports + 34
   if (hasItems(node)) return HEADER_H + ports + 90 + node.data.items.length * 40
-  return HEADER_H + ports + ({ game: 170, rule: 170, note: 110 } as Record<string, number>)[node.type]
+  return HEADER_H + ports + ({ game: 170, rule: 170, note: 110, image: 420, text: 350, video: 460, model3d: 600 } as Record<string, number>)[node.type]
 }
 
 let counter = 0
@@ -59,7 +65,12 @@ export function newId(prefix = 'n') {
 }
 
 export function defaultData<T extends CanvasNodeType>(type: T): CanvasNodeData[T] {
+  const generation = { prompt: '', provider: '', asset_id: null, candidates: [], output_text: '', job_id: null, applied_job_id: null }
   const data: CanvasNodeData = {
+    text: { ...generation },
+    image: { ...generation, size: '1024x1024' },
+    video: { ...generation, size: '1280x720', seconds: 8, reference_asset_id: null },
+    model3d: { ...generation, mode: 'image', reference_asset_id: null, workbench: { view: 'perspective', wireframe: false, grid: true, auto_rotate: false, exposure: 1 } },
     game: { summary: '', goal: '' },
     params: { items: [] },
     entity: { description: '', items: [] },
@@ -97,6 +108,10 @@ export function connectionError(nodes: CanvasNode[], edges: CanvasEdge[], from: 
   const source = nodes.find(n => n.id === from), target = nodes.find(n => n.id === to)
   if (!source || !target) return '节点不存在'
   if (from === to) return '不能连接到自身'
+  if (isGenerationNode(target)) {
+    if (!['text', 'image'].includes(source.type)) return '生成节点接收文本或图片节点的输出'
+    if (source.type === 'image' && target.type === 'image') return '图片生成接收文本提示；参考图可以连接到文本、视频或 3D 节点'
+  }
   if (kind === 'dependency') {
     if (['note', 'game'].includes(source.type) || ['note', 'game'].includes(target.type)) return '任务依赖只能连接可执行节点'
   } else {
@@ -330,7 +345,7 @@ export function layoutDrafts(drafts: CanvasDraftNode[], edges: [number, number][
     const parents = edges.filter(([, b]) => b === index).map(([a]) => a)
     return parents.length ? 1 + Math.max(...parents.map(p => depth(p, new Set(seen)))) : 0
   }
-  const base: Record<CanvasNodeType, number> = { params: 0, entity: 0, level: 0, note: 0, rule: 1, game: 2 }
+  const base: Record<CanvasNodeType, number> = { params: 0, entity: 0, level: 0, note: 0, rule: 1, game: 2, text: 0, image: 1, video: 2, model3d: 2 }
   const columns = drafts.map((d, i) => d.type === 'game' ? -1 : Math.min(3, Math.max(base[d.type], depth(i))))
   const last = Math.max(1, ...columns) + 1
   const rows: Record<number, number> = {}
@@ -433,7 +448,7 @@ export type Pending =
 export function pendingChanges(doc: CanvasDoc): Pending[] {
   const out: Pending[] = []
   for (const node of doc.nodes) {
-    if (node.type === 'note') continue
+    if (node.type === 'note' || isGenerationNode(node)) continue
     if (!node.synced) { out.push({ kind: 'added', node }); continue }
     const diffs = diffData(node.synced, node.data)
     if (diffs.length) out.push({ kind: 'node', node, diffs })
@@ -541,7 +556,8 @@ const where = (item: CanvasItem) => item.binding ? `（${item.binding.file} 中�
 export function nodeSummary(node: CanvasNode): string {
   const d = node.data as Record<string, unknown>
   const items = hasItems(node) ? node.data.items.map(i => `${i.label}=${fmt(i)}`).join('，') : ''
-  const text = node.type === 'rule' ? `当 ${node.data.when} 则 ${node.data.then}${node.data.enabled ? '' : '（已停用）'}`
+  const text = isGenerationNode(node) ? `${node.data.prompt} ${node.data.output_text || ''}${node.data.asset_id ? ` · 资产 ${node.data.asset_id}` : ''}`
+    : node.type === 'rule' ? `当 ${node.data.when} 则 ${node.data.then}${node.data.enabled ? '' : '（已停用）'}`
     : node.type === 'game' ? `${node.data.summary} ${node.data.goal}` : String(d.description ?? d.text ?? '')
   return `[${NODE_SPECS[node.type].label}] ${node.name}：${[text.trim(), items].filter(Boolean).join('；')}`.slice(0, 400)
 }
@@ -613,7 +629,7 @@ export function previewEffect(ev: { type: string; data: Record<string, unknown> 
 
 /** 删除节点时记下已进入游戏的那些，下次同步告诉专家移除。 */
 export function rememberRemoved(doc: CanvasDoc, ids: Set<string>): CanvasRemoved[] {
-  const gone = doc.nodes.filter(n => ids.has(n.id) && n.synced && n.type !== 'note')
+  const gone = doc.nodes.filter(n => ids.has(n.id) && n.synced && n.type !== 'note' && !isGenerationNode(n))
     .map(n => ({ id: n.id, type: n.type, name: n.name, summary: nodeSummary(n).slice(0, 600) }))
   return [...doc.removed, ...gone].slice(-100)
 }

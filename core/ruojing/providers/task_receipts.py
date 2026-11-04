@@ -17,6 +17,7 @@ STAGES = {
     ("tripo", "image"): {"image": "generation/image-to-model"},
     ("meshy", "text"): {"preview": "v2/text-to-3d", "refine": "v2/text-to-3d"},
     ("meshy", "image"): {"image": "v1/image-to-3d"},
+    ("meshy", "multiview"): {"multiview": "v1/multi-image-to-3d"},
 }
 
 
@@ -106,13 +107,17 @@ def guard(records=None):
 
 
 class Generation:
-    def __init__(self, provider, base, config, recipe, *, prompt, image):
+    def __init__(self, provider, base, config, recipe, *, prompt, image, images=None):
         self.provider = provider
-        self.mode = "image" if image is not None else "text"
-        self.fingerprint = fingerprint({"provider": provider, "base": base, "config": config, "recipe": recipe,
+        self.mode = "multiview" if images else "image" if image is not None else "text"
+        inputs = {"provider": provider, "base": base, "config": config, "recipe": recipe,
             "mode": self.mode, "prompt": prompt,
             "image": hashlib.sha256(image.read_bytes()).hexdigest() if image is not None else None,
-            "image_suffix": image.suffix.lower() if image is not None else None})
+            "image_suffix": image.suffix.lower() if image is not None else None}
+        if images:
+            inputs["images"] = [{"sha256": hashlib.sha256(path.read_bytes()).hexdigest(), "suffix": path.suffix.lower()}
+                                for path in images]
+        self.fingerprint = fingerprint(inputs)
         self.scope = _observer.get()
         self.records = self.scope["records"] if self.scope else []
         self.recovering = bool(self.scope and self.scope["reconnect"])

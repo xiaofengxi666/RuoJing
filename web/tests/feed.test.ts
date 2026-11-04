@@ -53,6 +53,18 @@ test('run budget events update usage without feed noise and survive pause/resume
   assert.equal(run.status, 'queued')
 })
 
+test('review evidence and cost estimates survive live run updates', () => {
+  const costs = { currencies: { CNY: { amount: 0.02, calls: 2 } }, unpriced_calls: 1, reasons: { price_missing: 1 } }
+  const review = { id: 'review_1', run_id: 'r', task_id: 'qa', session_id: 'task:qa', source: 'qa' as const,
+    reviewer_role: 'qa', decision: 'failed' as const, summary: '发现回归', findings: [], evidence_refs: [] }
+  let run = reduceRun({ tasks: [{ id: 'qa', status: 'running' }] } as unknown as Run,
+    event('task.status', 'qa', { status: 'incomplete', review_results: [review] }))
+  run = reduceRun(run, event('run.cost', '', { cost_summary: costs }))
+  assert.deepEqual(run.tasks[0].review_results, [review])
+  assert.deepEqual(run.cost_summary, costs)
+  assert.deepEqual(reduceFeed([], event('run.cost', '', { cost_summary: costs }), () => ''), [])
+})
+
 test('automatic route upgrades are visible and survive event replay', () => {
   const routing = { version: 1, strategy: 'team', reason: '验收未通过，升级修复', escalated: true, history: [] }
   const ev = event('run.routing', '', { routing })

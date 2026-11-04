@@ -1,0 +1,212 @@
+"""Template round trips use isolated, explicitly synthetic acceptance records and models."""
+import json
+import urllib.request
+
+import pytest
+
+from conftest import FakeModel, creator_client, reply
+from ruojing.events import now
+from ruojing.storage import new_id
+from ruojing.usage import UsageLedger
+from ruojing.workspaces import WorkspaceSkillInput
+
+
+@pytest.fixture
+def creator(tmp_path, monkeypatch):
+    monkeypatch.setenv("RUOJING_HOME", str(tmp_path / "isolated-template-fixture"))
+    with creator_client(monkeypatch) as client:
+        yield client
+
+
+def accepted_source(creator, engine="web"):
+    """Synthetic acceptance only inside a temporary test workspace; no real run is relabeled."""
+    store = creator.app.state.services.storage
+    project = store.create_project("合成模板夹具", engine, "2d")
+    pid = project["id"]
+    store.write_game_file(pid, "index.html" if engine == "web" else "project.godot",
+                          "<!doctype html><title>fixture</title><button>start</button>" if engine == "web" else "config_version=5\n")
+    store.write_game_file(pid, "src/config.js", "export const THEME = 'forest';\n")
+    store.write_game_bytes(pid, "assets/pixel.bin", b"\0\xff\x01")
+    revision = store.game_revision(pid)
+    run = dict(id=new_id("run"), project_id=pid, status="completed", mode="team", prompt="隔离合成测试需求",
+        created_at=now(), updated_at=now(), summary="合成夹具，不代表真实游戏验收", events=[], usage={},
+        final_qa_id="qa", final_playtest_id="play", tasks=[
+            dict(id="qa", role="qa", title="合成 QA", status="completed", qa=dict(passed=True,
+                summary="合成结果", checks={action: dict(ok=True, revision=revision) for action in ("validate", "run")})),
+            dict(id="play", role="playtester", title="合成体验", status="completed",
+                experience=dict(passed=True, revision=revision, summary="合成结果"))])
+    store.save_run(run)
+    version = store.history.capture(pid, kind="run_end", label="隔离合成验收版本", run=run)
+    assert version["accepted"]
+    return project, version, run
+
+
+def template_body(version, **overrides):
+    return dict(source_version_id=version["id"], expected_revision=version["revision"], name="森林跑酷模板",
+        description="复用现有玩法，替换主题", instructions="保留控制与重开流程，改造后重新试玩。", tags=["跑酷"],
+        customizations=[dict(key="theme", label="主题", description="替换游戏视觉主题", default_value="森林")], **overrides)
+
+
+def save_template(creator, project, version, **fields):
+    response = creator.post(f"/api/projects/{project['id']}/templates", json=template_body(version, **fields))
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+def test_template_survives_source_changes_and_deletion_and_copies_exact_bytes(creator):
+    project, version, _ = accepted_source(creator)
+    services = creator.app.state.services
+    template = save_template(creator, project, version)
+    services.storage.write_game_file(project["id"], "src/config.js", "changed later")
+    services.storage.delete_project(project["id"])
+    assert creator.get("/api/templates").json()[0]["id"] == template["id"]
+    response = creator.post(f"/api/templates/{template['id']}/remix", json={"name": "第二个游戏"})
+    assert response.status_code == 201, response.text
+    copied = response.json()["project"]
+    assert not response.json()["prompt"]
+    assert copied["id"] != project["id"] and copied["template_source"]["id"] == template["id"]
+    assert services.storage.read_game_file(copied["id"], "src/config.js") == "export const THEME = 'forest';\n"
+    assert services.storage.read_game_bytes_snapshot(copied["id"], "assets/pixel.bin")[0] == b"\0\xff\x01"
+    history = services.storage.history.list(copied["id"])
+    assert len(history) == 1 and history[0]["kind"] == "template" and not history[0]["accepted"]
+    assert services.storage.list_runs(copied["id"]) == []
+    assert not any(services.workspaces.get(copied["id"])["policy"].values())
+    assert not (services.storage.project_dir(copied["id"]) / "commerce.json").exists()
+    assert not (services.storage.project_dir(copied["id"]) / "memory.json").exists()
+
+
+def test_skill_binding_freezes_content_and_uses_new_project_owned_identity(creator):
+    project, version, run = accepted_source(creator)
+    services = creator.app.state.services
+    skill = services.workspaces.save_skill(project["id"], WorkspaceSkillInput(name="双端输入",
+        description="改造时检查输入", instructions="检查键盘和触屏释放", activation="always", source_run_id=run["id"]))
+    template = save_template(creator, project, version, skills=[dict(id=skill["id"], version=skill["version"])])
+    services.workspaces.save_skill(project["id"], WorkspaceSkillInput(name="新版本", description="later",
+        instructions="后来修改的方法", expected_version=skill["version"]), skill["id"])
+    response = creator.post(f"/api/templates/{template['id']}/remix", json={"name": "复用方法"})
+    assert response.status_code == 201, response.text
+    pid = response.json()["project"]["id"]
+    copied = services.workspaces.get(pid)["skills"][0]
+    assert copied["instructions"] == "检查键盘和触屏释放" and copied["activation"] == "on_demand"
+    assert copied["id"] != skill["id"] and copied["project_id"] == pid
+    assert "source_run_id" not in copied and "evaluation_id" not in copied["origin"]
+    assert copied["origin"]["template_id"] == template["id"]
+    other = creator.post(f"/api/templates/{template['id']}/remix", json={"name": "只复制游戏", "include_skills": False}).json()["project"]
+    assert services.workspaces.get(other["id"])["skills"] == []
+
+
+def test_only_accepted_versions_are_listed_and_saved(creator):
+    project, version, _ = accepted_source(creator)
+    store = creator.app.state.services.storage
+    draft = store.history.capture(project["id"], kind="manual", label="未验收草稿")
+    sources = creator.get(f"/api/projects/{project['id']}/template-sources").json()
+    assert [item["id"] for item in sources["versions"]] == [version["id"]]
+    response = creator.post(f"/api/projects/{project['id']}/templates", json=template_body(draft))
+    assert response.status_code == 422 and "验收" in response.json()["detail"]
+    assert creator.get("/api/templates").json() == []
+
+
+def test_source_revision_and_skill_versions_are_checked_before_save(creator):
+    project, version, _ = accepted_source(creator)
+    body = template_body(version)
+    body["expected_revision"] = "0" * 64
+    assert creator.post(f"/api/projects/{project['id']}/templates", json=body).status_code == 409
+    body = template_body(version, skills=[dict(id="wsk_missing", version=1)])
+    assert creator.post(f"/api/projects/{project['id']}/templates", json=body).status_code == 409
+    assert creator.get("/api/templates").json() == []
+    assert not list(creator.app.state.services.templates.root.glob(".template-*"))
+
+
+def test_customizations_only_prepare_a_request_and_do_not_change_the_copied_code(creator):
+    project, version, _ = accepted_source(creator)
+    template = save_template(creator, project, version)
+    response = creator.post(f"/api/templates/{template['id']}/remix", json=dict(
+        name="太空跑酷", values={"theme": "太空"}, changes="保留键盘和触屏操作"))
+    assert response.status_code == 201, response.text
+    data = response.json()
+    assert "主题：太空" in data["prompt"] and "保留键盘和触屏操作" in data["prompt"]
+    store = creator.app.state.services.storage
+    assert store.game_revision(data["project"]["id"]) == version["revision"]
+    assert store.list_runs(data["project"]["id"]) == []
+
+
+def test_web_template_preview_uses_frozen_files_without_creating_a_project(creator):
+    project, version, _ = accepted_source(creator)
+    template = save_template(creator, project, version)
+    services = creator.app.state.services
+    services.storage.write_game_file(project["id"], "index.html", "later edition")
+    response = creator.get(f"/api/templates/{template['id']}/preview")
+    assert response.status_code == 200, response.text
+    with urllib.request.urlopen(response.json()["url"], timeout=5) as result:
+        assert b"<title>fixture</title>" in result.read()
+    assert len(services.storage.list_projects()) == 1
+
+
+def test_non_web_engine_is_preserved_and_browser_preview_is_not_claimed(creator):
+    project, version, _ = accepted_source(creator, "godot")
+    template = save_template(creator, project, version)
+    assert creator.get(f"/api/templates/{template['id']}/preview").status_code == 422
+    response = creator.post(f"/api/templates/{template['id']}/remix", json={"name": "Godot 副本"})
+    assert response.status_code == 201, response.text
+    assert response.json()["project"]["engine"] == "godot"
+
+
+def test_ai_authoring_returns_reviewable_draft_and_records_usage_only(creator):
+    project, version, _ = accepted_source(creator)
+    services = creator.app.state.services
+    fields = {key: value for key, value in template_body(version).items() if key not in {"source_version_id", "expected_revision"}}
+    model = FakeModel(lambda messages, tools: reply(json.dumps(fields, ensure_ascii=False)))
+    services.model = model
+    response = creator.post(f"/api/projects/{project['id']}/templates/draft", json=dict(
+        source_version_id=version["id"], expected_revision=version["revision"]))
+    assert response.status_code == 200, response.text
+    assert response.json()["draft"]["name"] == fields["name"]
+    assert "src/config.js" in response.json()["coverage"]["files_read"]
+    assert len(model.requests) == 1 and "forest" in model.requests[0]["messages"][0]["content"]
+    assert creator.get("/api/templates").json() == []
+    assert services.storage.game_revision(project["id"]) == version["revision"]
+    receipt = UsageLedger(services.storage).list(project["id"])[0]
+    assert receipt["purpose"] == "template_draft" and receipt["status"] == "completed"
+    assert receipt["source_version_id"] == version["id"] and receipt["prompt_tokens"] == 10
+
+
+def test_invalid_ai_draft_does_not_save_a_template_or_hide_the_call(creator):
+    project, version, _ = accepted_source(creator)
+    services = creator.app.state.services
+    services.model = FakeModel(lambda messages, tools: reply('{"name":"缺少用途"}'))
+    response = creator.post(f"/api/projects/{project['id']}/templates/draft", json=dict(
+        source_version_id=version["id"], expected_revision=version["revision"]))
+    assert response.status_code == 422
+    assert creator.get("/api/templates").json() == []
+    assert UsageLedger(services.storage).list(project["id"])[0]["status"] == "failed"
+
+
+def test_removing_a_template_keeps_source_and_previously_created_projects(creator):
+    project, version, _ = accepted_source(creator)
+    template = save_template(creator, project, version)
+    copied = creator.post(f"/api/templates/{template['id']}/remix", json={"name": "独立副本"}).json()["project"]
+    assert creator.delete(f"/api/templates/{template['id']}").status_code == 204
+    assert creator.get("/api/templates").json() == []
+    store = creator.app.state.services.storage
+    assert store.game_revision(project["id"]) == version["revision"]
+    assert store.game_revision(copied["id"]) == version["revision"]
+
+
+def test_copy_failure_removes_only_the_new_project(creator, monkeypatch, tmp_path):
+    project, version, _ = accepted_source(creator)
+    template = save_template(creator, project, version)
+    services = creator.app.state.services
+    services.settings.update({"creation": {"project_directory": str(tmp_path / "new-games")}})
+    original = services.storage.write_game_bytes
+
+    def failed_write(pid, name, content, **kwargs):
+        if pid != project["id"]:
+            raise OSError("synthetic write failure")
+        return original(pid, name, content, **kwargs)
+
+    monkeypatch.setattr(services.storage, "write_game_bytes", failed_write)
+    response = creator.post(f"/api/templates/{template['id']}/remix", json={"name": "未完成副本"})
+    assert response.status_code == 409
+    assert [item["id"] for item in services.storage.list_projects()] == [project["id"]]
+    assert not list((tmp_path / "new-games").iterdir())
+    assert services.storage.game_revision(project["id"]) == version["revision"]

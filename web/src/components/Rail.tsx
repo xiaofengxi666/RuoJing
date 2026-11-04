@@ -33,7 +33,7 @@ export default function Rail({ view, onHome, onProjects, onSettings, onUpdates, 
         <FolderOpen size={19} />
         <span>项目</span>
       </button>
-      <button {...item(view.kind === 'canvas')} onClick={onCanvas} title="规则画布：用节点修改游戏规则与数值">
+      <button {...item(view.kind === 'canvas')} onClick={onCanvas} title="创作画布：图片、文本、视频、3D 与游戏规则节点">
         <Workflow size={19} /><span>画布</span>
       </button>
       <button {...item(view.kind === 'experts')} onClick={() => onCapability('experts')}><Users size={19}/><span>专家</span></button>

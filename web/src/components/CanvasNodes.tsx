@@ -1,15 +1,20 @@
 import { memo, useEffect, useState } from 'react'
 import CanvasRuleEditor from './CanvasRuleEditor'
 import type { ReactNode } from 'react'
-import { ChevronDown, ChevronRight, Flag, Gamepad2, Link2, Map as MapIcon, Plus, ScrollText, Settings2, SlidersHorizontal, StickyNote, Trash2, Users, X } from 'lucide-react'
+import { Box, ChevronDown, ChevronRight, Flag, Gamepad2, Image, Link2, Map as MapIcon, Plus, ScrollText, Settings2, SlidersHorizontal, StickyNote, Trash2, Type, Users, Video, X } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
-import { NODE_SPECS, nodePorts, hasPorts, hasItems, newItem } from '../canvas'
+import { NODE_SPECS, nodePorts, hasPorts, hasItems, isGenerationNode, newItem } from '../canvas'
+import GenerationNodeContent from './CanvasGenerationNodes'
+import { generationBusy, GENERATION_STATUS } from '../canvas-generation'
+import { useMediaNode } from './useCanvasMedia'
 import type { CanvasEdge, CanvasItem, CanvasNode, CanvasNodeData, CanvasNodeType } from '../types'
 
 export const NODE_ICONS: Record<CanvasNodeType, LucideIcon> = {
   game: Gamepad2, params: SlidersHorizontal, entity: Users, level: MapIcon, rule: ScrollText, note: StickyNote,
+  image: Image, text: Type, video: Video, model3d: Box,
 }
 export const NODE_GROUPS: { label: string; types: CanvasNodeType[] }[] = [
+  { label: '创作', types: ['image', 'text', 'video', 'model3d'] },
   { label: '数值', types: ['params', 'entity', 'level'] },
   { label: '玩法', types: ['rule', 'game'] },
   { label: '其他', types: ['note'] },
@@ -132,6 +137,7 @@ type Props = {
 /** 节点可编辑字段：画布卡片与试玩工程台的检查器共用。 */
 export function NodeFields({ node, nodes, set }: { node: CanvasNode; nodes?: CanvasNode[]; set: (data: Partial<CanvasNodeData[CanvasNodeType]>, key?: string) => void }) {
   switch (node.type) {
+    case 'image': case 'text': case 'video': case 'model3d': return <GenerationNodeContent node={node} />
     case 'game': return <>
       <Field label="核心玩法"><textarea rows={3} maxLength={2000} value={node.data.summary} placeholder="例如：左右移动飞船，躲避越来越密的流星" onChange={e => set({ summary: e.target.value }, 'summary')} /></Field>
       <Field label="胜负条件"><textarea rows={2} maxLength={1000} value={node.data.goal} placeholder="例如：被流星击中即失败，坚持越久分数越高" onChange={e => set({ goal: e.target.value }, 'goal')} /></Field>
@@ -158,6 +164,7 @@ const RUN_LABELS: Record<string, string> = {
 }
 
 function NodeSummary({ node }: { node: CanvasNode }) {
+  if (isGenerationNode(node)) return <p className="cv-summary-text">{node.data.prompt || node.data.output_text || '添加提示词，开始创作'}</p>
   if (hasItems(node)) return <>
     {node.type !== 'params' && node.data.description && <p className="cv-summary-text">{node.data.description}</p>}
     <dl className="cv-summary-values">{node.data.items.slice(0, 3).map(item => <div key={item.id}><dt>{item.label}</dt><dd>{item.kind === 'boolean' ? item.value ? '开启' : '关闭' : String(item.value)}{item.unit && <small>{item.unit}</small>}</dd></div>)}</dl>
@@ -169,6 +176,10 @@ function NodeSummary({ node }: { node: CanvasNode }) {
 }
 
 export const NodeCard = memo(function NodeCard({ node, related, nodes, suggestion, execution, verification, selected, dirty, inputLinked, outputLinked, connection, connectionReason, edgeKind, detail, proposed, runState, actions, measure }: Props) {
+  const generation = isGenerationNode(node)
+  const media = useMediaNode(generation ? node.id : null)
+  const job = generation ? media?.job : undefined
+  const stale = generation && media?.provenance?.stale
   const set = (patch: Partial<CanvasNodeData[CanvasNodeType]>, key?: string) => actions.set(node.id, patch, key)
   const rename = (name: string) => actions.rename(node.id, name)
   const remove = () => actions.remove(node.id), toggle = () => actions.toggle(node.id), inspect = () => actions.inspect(node.id), retry = () => actions.retry(node.id)
@@ -176,16 +187,17 @@ export const NodeCard = memo(function NodeCard({ node, related, nodes, suggestio
   const ports = nodePorts(node.type, edgeKind)
   const Icon = NODE_ICONS[node.type]
   const [editing, setEditing] = useState(false)
-  const status = node.type === 'note' ? null : !node.synced ? { cls: 'new', text: '待同步·新增' } : dirty ? { cls: 'dirty', text: `${dirty} 处待同步` } : null
+  const status = generation ? { cls: generationBusy(job) || media?.workflowId ? 'run-running' : stale ? 'dirty' : node.data.asset_id || node.data.output_text ? 'run-completed' : 'new', text: generationBusy(job) ? GENERATION_STATUS[job!.status] : media?.workflowId ? '等待工作流' : stale ? '结果待更新' : node.data.asset_id || node.data.output_text ? '已有结果' : '待创作' }
+    : node.type === 'note' ? null : !node.synced ? { cls: 'new', text: '待同步·新增' } : dirty ? { cls: 'dirty', text: `${dirty} 处待同步` } : null
   const run = runState ? { cls: `run-${runState}`, text: RUN_LABELS[runState] ?? runState } : null
   const badge = runState === 'completed' && status ? status
     : run && status ? { cls: run.cls, text: `${run.text} · ${status.text}` }
       : run ?? status ?? (node.type !== 'note' ? { cls: 'run-completed', text: '已生效' } : null)
-  const body = node.collapsed || detail === 'overview'
+  const body = generation && !node.collapsed ? <GenerationNodeContent node={node} overview={detail === 'overview'} /> : node.collapsed || detail === 'overview'
     ? <p className="cv-collapsed">{hasItems(node) ? `${node.data.items.length} 个数值` : node.collapsed ? '已折叠' : spec.label}</p>
     : detail === 'full' ? <NodeFields node={node} nodes={nodes} set={set} /> : <NodeSummary node={node} />
   return (
-    <div ref={measure} className={`cv-node cv-${node.type} cv-detail-${detail}${related ? ' path-related' : ''}${selected ? ' selected' : ''}${proposed ? ' proposed' : ''}${runState === 'running' ? ' executing' : ''}${connection === 'valid' ? ' connection-valid' : connection === 'invalid' ? ' connection-invalid' : ''}`} data-node={node.id}
+    <div ref={measure} className={`cv-node cv-${node.type} cv-detail-${detail}${generation ? ' cv-generation-node' : ''}${related ? ' path-related' : ''}${selected ? ' selected' : ''}${proposed ? ' proposed' : ''}${runState === 'running' || generationBusy(job) ? ' executing' : ''}${connection === 'valid' ? ' connection-valid' : connection === 'invalid' ? ' connection-invalid' : ''}`} data-node={node.id}
       title={connection !== 'idle' ? connectionReason || '松开以连接此节点' : undefined}
       style={{ left: node.x, top: node.y, width: spec.width }}>
       <div className="cv-node-head" data-node-drag={node.id} onDoubleClick={() => setEditing(true)}>
@@ -209,8 +221,8 @@ export const NodeCard = memo(function NodeCard({ node, related, nodes, suggestio
         <div className="cv-ports">
           {!ports.input && !ports.output && <span className="cv-port-in">仅用于玩法关系</span>}
           {ports.input && <span className={'cv-port-in' + (connection === 'valid' ? ' can-drop' : '')} data-port-in={node.id}>
-            <i className={'cv-dot' + (inputLinked ? ' filled' : '')} />{edgeKind === 'dependency' ? '前置任务' : node.type === 'game' ? '组成' : '基于'}</span>}
-          {ports.output && <span className="cv-port-out" data-port-out={node.id}>{edgeKind === 'dependency' ? '后续任务' : node.type === 'rule' ? '影响' : '用于'}
+            <i className={'cv-dot' + (inputLinked ? ' filled' : '')} />{generation ? '参考输入' : edgeKind === 'dependency' ? '前置任务' : node.type === 'game' ? '组成' : '基于'}</span>}
+          {ports.output && <span className="cv-port-out" data-port-out={node.id}>{generation ? '结果输出' : edgeKind === 'dependency' ? '后续任务' : node.type === 'rule' ? '影响' : '用于'}
             <i className={'cv-dot' + (outputLinked ? ' filled' : '')} /></span>}
         </div>
       )}

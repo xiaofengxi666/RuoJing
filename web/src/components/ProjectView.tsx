@@ -10,6 +10,7 @@ import {
   Gamepad2,
   History,
   LoaderCircle,
+  Layers,
   Play,
   Store,
   Upload,
@@ -34,6 +35,7 @@ import HistoryPanel from './HistoryPanel'
 import WorkspaceSettingsPanel from './WorkspaceSettingsPanel'
 import UndoRunButton from './UndoRunButton'
 import PublishDialog from './PublishDialog'
+import TemplateDialog from './TemplateDialog'
 import './creation-workbench.css'
 import './directory-field.css'
 import type { IterationDraft } from '../types'
@@ -52,19 +54,22 @@ type Props = {
   project: Project
   tab: Tab
   initialRunId?: string
+  initialDraft?: string
+  onInitialDraftConsumed?: () => void
   onTab: (tab: Tab) => void
   onProjectUpdated: (p: Project) => void
   onError: (message: string) => void
   onDeleted: () => void
 }
 
-export default function ProjectView({ project, tab, initialRunId, onTab, onProjectUpdated, onError, onDeleted }: Props) {
+export default function ProjectView({ project, tab, initialRunId, initialDraft, onInitialDraftConsumed, onTab, onProjectUpdated, onError, onDeleted }: Props) {
   const { engines } = useMeta()
   const notify = useToast()
   const { subscribe, connected } = useProjectEvents(project.id)
   const [latest, setLatest] = useState<Run | null>(null)
   const [editing, setEditing] = useState(false)
   const [publishing, setPublishing] = useState(false)
+  const [savingTemplate, setSavingTemplate] = useState(false)
   const [versionTick, setVersionTick] = useState(0)
   const [downloading, setDownloading] = useState(false)
   const latestRef = useRef<Run | null>(null)
@@ -85,9 +90,9 @@ export default function ProjectView({ project, tab, initialRunId, onTab, onProje
     return () => observer.disconnect()
   }, [tab])
   // 试玩页“让专家修复”生成的文字，交给专家团页放进输入框。
-  const [draft, setDraft] = useState('')
+  const [draft, setDraft] = useState(initialDraft ?? '')
   const [iterationDraft, setIterationDraft] = useState<IterationDraft | null>(null)
-  const clearDraft = useCallback(() => { setDraft(''); setIterationDraft(null) }, [])
+  const clearDraft = useCallback(() => { setDraft(''); setIterationDraft(null); onInitialDraftConsumed?.() }, [onInitialDraftConsumed])
   const nextIteration = useCallback((value: IterationDraft) => { setDraft(''); setIterationDraft(value); onTab('team') }, [onTab])
   const askFix = useCallback((text: string) => {
     setDraft(text)
@@ -223,6 +228,7 @@ export default function ProjectView({ project, tab, initialRunId, onTab, onProje
           <div className="action-group" role="group" aria-label="项目操作">
             {/* 项目头变窄时按钮只留图标，文字保留给读屏与悬停提示 */}
             <button onClick={() => setEditing(true)} title="编辑资料"><PenLine size={15}/><span className="action-label">编辑资料</span></button>
+            <button onClick={() => setSavingTemplate(true)} title="保存为模板"><Layers size={15}/><span className="action-label">保存为模板</span></button>
             {project.directory && <button onClick={openDirectory} title={`${folderAction}：${project.directory}`}><FolderOpen size={15}/><span className="action-label">{folderAction}</span></button>}
             <button onClick={download} disabled={downloading} title={downloading ? '打包中…' : '下载工程'}>
               {downloading ? <LoaderCircle size={15} className="spin"/> : <Download size={15}/>}<span className="action-label">{downloading ? '打包中…' : '下载工程'}</span>
@@ -245,6 +251,9 @@ export default function ProjectView({ project, tab, initialRunId, onTab, onProje
         onProjectUpdated(updated); setEditing(false); notify('项目资料已保存')
       }}/>}
       {publishing && <PublishDialog project={project} active={active} onClose={() => setPublishing(false)} onCommerce={() => { setPublishing(false); onTab('commerce') }}/>}
+      {savingTemplate && <TemplateDialog project={project} onClose={() => setSavingTemplate(false)} onSaved={template => {
+        setSavingTemplate(false); notify(`「${template.name}」已保存，可在首页「我的创作模板」中使用。`)
+      }}/>}
 
       <div className="project-toolbar">
         <div ref={tabsRef} className="project-tabs" role="tablist" aria-label="项目视图">

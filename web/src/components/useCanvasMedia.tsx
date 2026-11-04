@@ -1,0 +1,205 @@
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useSyncExternalStore } from 'react'
+import { api, errMsg } from '../api'
+import { isGenerationNode } from '../canvas'
+import { generationBusy, generationResult, latestGenerationJob, readMediaFile, recoverGenerationJob } from '../canvas-generation'
+import { CanvasMediaStore, emptyMediaNode } from '../canvas-media-store'
+import type { Asset, CanvasDoc, CanvasGenerationJob, CanvasGenerationNode, CanvasNodeData, CanvasNodeType, CanvasWorkflowPreview } from '../types'
+
+type Options = {
+  pid: string
+  doc: CanvasDoc
+  getDoc: () => CanvasDoc
+  set: (id: string, patch: Partial<CanvasNodeData[CanvasNodeType]>, key?: string) => void
+  flush: () => Promise<{ revision: string | null }>
+  openWorkbench: (id: string) => void
+  openTasks: (runId?: string) => void
+}
+
+function createMediaController(initial: Options) {
+  let options = initial, alive = true
+  const pid = initial.pid, store = new CanvasMediaStore(initial.doc)
+  const inFlight = new Set<string>(), delivered = new Set<string>()
+  const requestIds = new Map<string, string>(), retryIds = new Map<string, string>()
+  const submittedWorkflows = new Set<string>()
+  let refresh = () => {}
+  const rememberAssets = (items: Asset[]) => { if (alive) store.rememberAssets(items) }
+  const deliver = (items: CanvasGenerationJob[]) => {
+    const nodes = new Map(options.getDoc().nodes.map(node => [node.id, node]))
+    for (const job of items) {
+      const node = nodes.get(job.node_id)
+      if (!node || !isGenerationNode(node) || node.type !== job.type) continue
+      const recovered = recoverGenerationJob(node, job)
+      const associated = recovered ? { ...node, data: { ...node.data, ...recovered } } as CanvasGenerationNode : node
+      const result = delivered.has(job.id) ? null : generationResult(associated, job)
+      if (result) delivered.add(job.id)
+      if (recovered || result) options.set(node.id, { ...recovered, ...result })
+    }
+  }
+  const receive = (items: CanvasGenerationJob[]) => {
+    if (!alive) return
+    for (const job of items) if (`gen_${requestIds.get(job.node_id)}` === job.id) {
+      requestIds.delete(job.node_id); store.setError(job.node_id, '')
+    }
+    // Unchanged jobs retain identity and never reprocess their asset lists.
+    deliver(store.receiveJobs(items))
+  }
+
+  async function generate(id: string) {
+    if (store.getSnapshot().busy.has(id) || generationBusy(store.getSnapshot().jobs[id])) return
+    inFlight.add(id); store.setBusy(id, true); store.setError(id, '')
+    let submittedRequest: string | undefined
+    try {
+      const saved = await options.flush()
+      const requestId = requestIds.get(id) ?? crypto.randomUUID()
+      submittedRequest = requestId; requestIds.set(id, requestId)
+      const job = await api.generateCanvasNode(pid, { node_id: id, request_id: requestId, expected_revision: saved.revision })
+      requestIds.delete(id)
+      if (!alive) return
+      if (latestGenerationJob(store.getSnapshot().jobs[id], job).id === job.id) options.set(id, { job_id: job.id })
+      receive([job]); refresh()
+    } catch (e) {
+      // Keep the ID after a lost response so retrying cannot duplicate a paid task.
+      const status = (e as { status?: number }).status
+      if (status && status < 500) requestIds.delete(id)
+      const acknowledged = submittedRequest && store.getSnapshot().jobs[id]?.id === `gen_${submittedRequest}`
+      if (alive) { store.setError(id, acknowledged ? '' : errMsg(e)); refresh() }
+    } finally { inFlight.delete(id); if (alive) store.setBusy(id, false) }
+  }
+
+  async function upload(file: File) {
+    const asset = await api.uploadAsset(pid, file.name, await readMediaFile(file))
+    rememberAssets([asset]); return asset
+  }
+  async function importToNode(id: string, file: File, reference = false) {
+    if (inFlight.has(id) || store.getSnapshot().busy.has(id)) return
+    inFlight.add(id); store.setBusy(id, true); store.setError(id, '')
+    try {
+      const before = options.getDoc().nodes.find(n => n.id === id)
+      if (!before || !isGenerationNode(before)) return
+      const pattern = reference || before.type === 'image' ? /\.(png|jpe?g|webp|gif)$/i : before.type === 'model3d' ? /\.(glb|vrm)$/i : /\.(mp4|webm)$/i
+      if (!pattern.test(file.name)) throw Error(reference ? '请选择图片作为参考' : '文件类型与当前节点不匹配')
+      const asset = await upload(file)
+      const node = options.getDoc().nodes.find(n => n.id === id)
+      if (!alive || !node || !isGenerationNode(node) || node.type !== before.type) return
+      options.set(id, reference ? { reference_asset_id: asset.id, ...(node.type === 'model3d' ? { mode: 'image' as const } : {}) } : {
+        asset_id: asset.id, candidates: [...new Set([asset.id, ...node.data.candidates])].slice(0, 40),
+      })
+    } catch (e) { if (alive) store.setError(id, errMsg(e)) }
+    finally { inFlight.delete(id); if (alive) store.setBusy(id, false) }
+  }
+
+  async function previewWorkflow(ids: string[]) {
+    const saved = await options.flush()
+    return api.previewCanvasWorkflow(pid, { node_ids: ids, expected_revision: saved.revision })
+  }
+  async function startWorkflow(plan: CanvasWorkflowPreview, requestId: string) {
+    const saved = await options.flush()
+    if (!submittedWorkflows.has(requestId) && saved.revision !== plan.revision) throw Error('画布已修改，请重新检查执行顺序和输入后再生成。')
+    submittedWorkflows.add(requestId)
+    try {
+      const workflow = await api.startCanvasWorkflow(pid, { node_ids: plan.nodes.map(node => node.node_id), request_id: requestId, expected_revision: plan.revision })
+      if (alive) store.receiveWorkflows([workflow])
+      return workflow
+    } finally { if (alive) refresh() }
+  }
+  async function retryWorkflow(id: string, acknowledge: boolean) {
+    const requestId = retryIds.get(id) ?? crypto.randomUUID()
+    retryIds.set(id, requestId)
+    try {
+      const workflow = await api.retryCanvasWorkflow(pid, id, { request_id: requestId, acknowledge_uncertain: acknowledge })
+      retryIds.delete(id)
+      if (alive) store.receiveWorkflows([workflow])
+    } catch (error) {
+      const status = (error as { status?: number }).status
+      if (status && status < 500) retryIds.delete(id)
+      throw error
+    } finally { if (alive) refresh() }
+  }
+  async function cancelWorkflow(id: string) {
+    try {
+      const workflow = await api.cancelCanvasWorkflow(pid, id)
+      if (alive) store.receiveWorkflows([workflow])
+    } finally { if (alive) refresh() }
+  }
+
+  return { pid, store, generate, upload, importToNode, rememberAssets, previewWorkflow, startWorkflow, retryWorkflow, cancelWorkflow,
+    set: (...args: Parameters<Options['set']>) => options.set(...args), flush: () => options.flush(), getDoc: () => options.getDoc(),
+    openWorkbench: (id: string) => options.openWorkbench(id), openTasks: (id?: string) => options.openTasks(id),
+    update: (value: Options) => { options = value },
+    sync: () => { if (store.setDoc(options.doc)) deliver(Object.values(store.getSnapshot().jobs)) },
+    receive, activate: (value: boolean) => { alive = value }, setRefresh: (value: () => void) => { refresh = value },
+  }
+}
+
+export function useCanvasMedia(options: Options) {
+  const controller = useMemo(() => createMediaController(options), [options.pid])
+  controller.update(options)
+  useLayoutEffect(() => { controller.sync() }, [controller, options.doc.nodes, options.doc.edges])
+  useEffect(() => {
+    controller.activate(true)
+    let disposed = false, polling = false, queued = false, active = false
+    let revision: string | undefined, timer: ReturnType<typeof setTimeout> | undefined
+    const refresh = async () => {
+      if (disposed || document.hidden) return
+      if (polling) { queued = true; return }
+      polling = true; clearTimeout(timer)
+      try {
+        const state = await api.canvasGenerationState(controller.pid, revision)
+        if (disposed) return
+        revision = state.revision; active = state.active
+        if (state.changed) {
+          controller.store.receiveWorkflows(state.workflows ?? [])
+          controller.receive(state.jobs ?? [])
+        }
+        controller.store.setLoadError('generations', '')
+      } catch (e) { if (!disposed) controller.store.setLoadError('generations', '生成记录读取失败：' + errMsg(e)) }
+      finally {
+        polling = false
+        if (!disposed && !document.hidden) {
+          if (queued) { queued = false; void refresh() }
+          else timer = setTimeout(refresh, active ? 2000 : 6000)
+        }
+      }
+    }
+    const visible = () => { clearTimeout(timer); if (!document.hidden) void refresh() }
+    controller.setRefresh(() => { void refresh() })
+    void api.assets(controller.pid).then(items => {
+      if (!disposed) { controller.rememberAssets(items); controller.store.setLoadError('assets', '') }
+    }).catch(e => { if (!disposed) controller.store.setLoadError('assets', '素材读取失败：' + errMsg(e)) })
+    void refresh()
+    document.addEventListener('visibilitychange', visible)
+    return () => { disposed = true; controller.activate(false); controller.setRefresh(() => {}); clearTimeout(timer); document.removeEventListener('visibilitychange', visible) }
+  }, [controller])
+  return controller
+}
+
+type CanvasMedia = ReturnType<typeof useCanvasMedia>
+export const CanvasMediaContext = createContext<CanvasMedia | null>(null)
+const subscribeNone = () => () => {}
+const noMedia = () => null
+
+/** Full semantic document access for the workbench and character editor. */
+export function useMedia() {
+  const controller = useContext(CanvasMediaContext)
+  const snapshot = useSyncExternalStore(controller?.store.subscribe ?? subscribeNone, controller?.store.getSnapshot ?? noMedia)
+  return controller && snapshot ? { ...controller, ...snapshot } : null
+}
+
+export function useMediaNode(id: string | null) {
+  const controller = useContext(CanvasMediaContext)
+  const subscribe = useCallback((listener: () => void) => controller?.store.subscribeNode(id, listener) ?? (() => {}), [controller, id])
+  const get = useCallback(() => controller?.store.getNodeSnapshot(id) ?? emptyMediaNode, [controller, id])
+  const snapshot = useSyncExternalStore(subscribe, get)
+  return controller ? { ...controller, ...snapshot } : null
+}
+
+export function useMediaProgress() {
+  const controller = useContext(CanvasMediaContext)
+  const snapshot = useSyncExternalStore(controller?.store.subscribeUi ?? subscribeNone, controller?.store.getUiSnapshot ?? noMedia)
+  return controller && snapshot ? { ...controller, ...snapshot } : null
+}
+
+export function CanvasMediaLoadStatus() {
+  const media = useMediaProgress()
+  return media?.loadError ? <div className="cv-media-load-error cv-ui" role="status">{media.loadError}</div> : null
+}

@@ -18,6 +18,7 @@ ruojing-mcp = "ruojing.mcp_server:main"
 testpaths = ["tests"]
 
 [tool.setuptools.package-data]
+"ruojing.modeling" = ["vendor/*.mjs", "vendor/*LICENSE.txt"]
 "ruojing.engines" = ["templates/aot/*.rs", "scripts/*.cjs", "vendor/ruojing-models.js"]
 "ruojing.payments" = ["*.html", "*.md", "env.example"]
 "ruojing.skillpacks" = ["*/pack.json", "*/LICENSE", "*/NOTICE", "*/skills/**/*.md", "*/skills/**/*.json", "*/skills/**/*.txt"]

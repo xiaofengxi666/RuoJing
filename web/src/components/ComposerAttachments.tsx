@@ -1,5 +1,5 @@
 import { useRef, useState, type ClipboardEvent, type DragEvent } from 'react'
-import { Box, FileCode2, FileText, FolderOpen, Image, Music, Package, Paperclip, RefreshCw, type LucideIcon } from 'lucide-react'
+import { Box, FileCode2, FileText, FolderOpen, Image, Music, Package, Paperclip, RefreshCw, Video, type LucideIcon } from 'lucide-react'
 import { api, errMsg } from '../api'
 import type { Asset, AssetKind, AttachmentRef, FileNode } from '../types'
 import { useToast } from '../ui'
@@ -17,8 +17,8 @@ export const MAX_ATTACHMENTS = 10
 const MAX_FILE_OPTIONS = 300
 
 const suffix = (name: string) => name.split('.').pop()?.toLowerCase() ?? ''
-const KIND_ICON: Record<AssetKind, LucideIcon> = { image: Image, model: Box, audio: Music, file: FileText }
-const KIND_LABEL: Record<AssetKind, string> = { image: '图片', model: '3D 模型', audio: '音频', file: '资料' }
+const KIND_ICON: Record<AssetKind, LucideIcon> = { image: Image, model: Box, video: Video, audio: Music, file: FileText }
+const KIND_LABEL: Record<AssetKind, string> = { image: '图片', model: '3D 模型', video: '视频', audio: '音频', file: '资料' }
 const CODE = new Set(['js', 'ts', 'mjs', 'gd', 'cs', 'cpp', 'h', 'html', 'css', 'json', 'tscn', 'tres', 'gdshader', 'py'])
 const fileIcon = (name: string): LucideIcon => UPLOAD_KINDS[suffix(name)] && UPLOAD_KINDS[suffix(name)] !== 'file' ? KIND_ICON[UPLOAD_KINDS[suffix(name)]] : CODE.has(suffix(name)) ? FileCode2 : FileText
 const attachmentIcon = (item: DraftAttachment) => item.kind === 'asset' ? KIND_ICON[item.assetKind] : fileIcon(item.name)

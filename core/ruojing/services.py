@@ -95,6 +95,8 @@ class Services:
         self.workspaces = Workspaces(self.storage, self.library)
         from .skilldev import SkillDevelopment
         self.skilldev = SkillDevelopment(self)
+        from .game_templates import GameTemplates
+        self.templates = GameTemplates(self)
         self.reload()
         from .modeling.scene_observer import SceneObserver
         self.scene_observer = SceneObserver(self)
@@ -178,9 +180,26 @@ class Services:
 
     # ---- images ---------------------------------------------------------------------------------
     async def generate_image(self, pid: str, prompt: str, *, purpose: str = "concept", size: str = "1024x1024",
-                             style: str = "", provider: str | None = None, name: str = "", n: int = 1) -> list[dict]:
+                             style: str = "", provider: str | None = None, name: str = "", n: int = 1,
+                             reference_asset_id: str | None = None) -> list[dict]:
         provider_id = provider or self.settings.get("image.default")
+        if reference_asset_id and not provider:
+            default = image_providers.create(provider_id, self.settings)
+            if not default.supports_reference or not default.configured():
+                provider_id = next((key for key, cls in image_providers.PROVIDERS.items()
+                    if cls.supports_reference and cls(self.settings.get(f"image.{key}", {})).configured()), provider_id)
         backend = image_providers.create(provider_id, self.settings)
+        reference, reference_meta = None, {}
+        if reference_asset_id:
+            if not backend.supports_reference:
+                raise image_providers.ImageError("所选图片服务未接入参考图编辑，请配置支持 Images edits 的服务；不会改为文生图。",
+                                                 error_code="UNSUPPORTED_OPERATION")
+            asset = self.storage.get_asset(pid, reference_asset_id)
+            if asset["kind"] != "image":
+                raise image_providers.ImageError("参考资产必须是图片", error_code="INVALID_INPUT")
+            reference = self.storage.asset_path(pid, asset)
+            reference_meta = {"reference_asset_id": reference_asset_id,
+                              "reference_sha256": content_revision(reference.read_bytes()), "generation_mode": "reference_edit"}
         with self.operations.track(f"image.{provider_id}", "generate", self.settings.get(f"image.{provider_id}"),
                                    remote=True, project_id=pid) as observation:
             if not backend.configured():
@@ -189,7 +208,8 @@ class Services:
             full_prompt = image_providers.build_prompt(prompt, purpose, style)
             async with self.lanes.use("image"):
                 observation["invoked"] = True
-                images = await backend.generate(full_prompt, size=size, n=n)
+                images = await backend.generate(full_prompt, size=size, n=n,
+                                                **({"reference": reference} if reference is not None else {}))
                 observation["connected"] = True
             assets = []
             if not images:
@@ -200,7 +220,7 @@ class Services:
                 path.write_bytes(image.data)
                 asset = self.storage.add_asset(pid, "image", path, name=name or prompt[:40], source=provider_id,
                                                prompt=full_prompt, preview=path,
-                                               meta={"purpose": purpose, "size": size, **image.meta})
+                                               meta={"purpose": purpose, "size": size, **image.meta, **reference_meta})
                 assets.append(asset)
                 observation["artifacts"].append(asset["id"])
             return assets
@@ -229,7 +249,9 @@ class Services:
                                                              "stats": stats})
 
     async def generate_model(self, pid: str, *, prompt: str = "", image_asset_id: str | None = None,
-                             provider: str | None = None, name: str = "") -> dict:
+                             provider: str | None = None, name: str = "", image_asset_ids: list[str] | None = None) -> dict:
+        if image_asset_ids and (image_asset_id or not 2 <= len(image_asset_ids) <= 4 or len(set(image_asset_ids)) != len(image_asset_ids)):
+            raise model3d_providers.Model3DError("多视图需要 2–4 个不同图片资产，不能同时指定单图输入", error_code="INVALID_INPUT")
         provider_id = task_receipts.recovery_provider(provider) or self.settings.get("model3d.default")
         if provider_id == "parametric":
             # Parametric Blender is a separate low-poly path. For a generative
@@ -242,23 +264,32 @@ class Services:
                     "未配置生成式 3D 服务。请在设置 → 3D 生成配置 Tripo、Meshy 或混元 3D；"
                     "参数化 Blender 仅适合低模道具，不能替代角色模型。", error_code="NOT_CONFIGURED"
                 )
-        with self.operations.track(f"model3d.{provider_id}", "image_to_3d" if image_asset_id else "text_to_3d",
+        with self.operations.track(f"model3d.{provider_id}", "multiview_to_3d" if image_asset_ids else "image_to_3d" if image_asset_id else "text_to_3d",
                                    self.settings.get(f"model3d.{provider_id}"), remote=True,
                                    project_id=pid) as observation, task_receipts.guard():
             return await self._generate_model(pid, prompt=prompt, image_asset_id=image_asset_id,
-                                             provider_id=provider_id, name=name, observation=observation)
+                                             image_asset_ids=image_asset_ids, provider_id=provider_id, name=name, observation=observation)
 
-    async def _generate_model(self, pid, *, prompt, image_asset_id, provider_id, name, observation):
+    async def _generate_model(self, pid, *, prompt, image_asset_id, provider_id, name, observation, image_asset_ids=None):
         backend = model3d_providers.create(provider_id, self.settings)
         if not backend.configured():
             raise model3d_providers.Model3DError(f"3D 后端 {backend.name} 尚未配置（设置 → 3D 生成）",
                                                error_code="NOT_CONFIGURED")
-        if ("image" if image_asset_id else "text") not in backend.modes:
+        if image_asset_ids and not backend.supports_multiview:
+            raise model3d_providers.Model3DError("所选 3D 服务未接入多图生成，请使用 Meshy 多视图或明确选择单图流程", error_code="UNSUPPORTED_OPERATION")
+        if ("image" if image_asset_id or image_asset_ids else "text") not in backend.modes:
             raise model3d_providers.Model3DError("该后端不支持所请求的生成方式", error_code="UNSUPPORTED_OPERATION")
         image = None
         if image_asset_id:
             image = self.storage.asset_path(pid, self.storage.get_asset(pid, image_asset_id))
-        receipt = backend.generation_receipt(prompt=prompt, image=image)
+        images = []
+        for aid in image_asset_ids or []:
+            asset = self.storage.get_asset(pid, aid)
+            if asset["kind"] != "image":
+                raise model3d_providers.Model3DError("多视图资产必须都是图片", error_code="INVALID_INPUT")
+            images.append(self.storage.asset_path(pid, asset))
+        multi = {"images": images} if images else {}
+        receipt = backend.generation_receipt(prompt=prompt, image=image, **multi)
         if receipt and receipt.recovering and receipt.final_task:
             # The asset may have committed before tool.completed. Only reuse the exact original bytes.
             for asset in self.storage.list_assets(pid):
@@ -273,14 +304,16 @@ class Services:
                         return asset
         async with self.lanes.use("model3d"):
             observation["invoked"] = True
-            generated = await backend.generate(prompt=prompt, image=image)
+            generated = await backend.generate(prompt=prompt, image=image, **multi)
             observation["connected"] = True
         if not generated.data:
             raise model3d_providers.Model3DError("3D 服务没有返回模型", error_code="ARTIFACT_MISSING")
         observation["usage"]["models"] = 1
         glb = self.storage.new_asset_path(pid, "model", ".glb", name or prompt[:24] or "model")
         glb.write_bytes(generated.data)
-        meta = {"mode": "image" if image else "text", "image_asset_id": image_asset_id}
+        meta = {"mode": "multiview" if images else "image" if image else "text", "image_asset_id": image_asset_id}
+        if images:
+            meta.update(image_asset_ids=image_asset_ids, reference_sha256=[content_revision(path.read_bytes()) for path in images])
         if generated.task_id:
             # 连同文件指纹一起记：绑骨时只有文件没改过才凭 id 引用，否则服务商绑的是旧版本
             meta.update(provider_task_id=generated.task_id, provider_glb_sha256=content_revision(generated.data))

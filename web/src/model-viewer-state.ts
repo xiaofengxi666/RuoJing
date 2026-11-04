@@ -1,0 +1,42 @@
+export type Vec3 = [number, number, number]
+export type CameraPose = { position: Vec3; target: Vec3; up: Vec3; zoom: number }
+export type Playback = { clip: string | null; playing: boolean; speed: number; time: number; duration: number; started: number }
+export type ProportionAdjustment = { part_names: string[]; scale: number; offset: Vec3; height_m: number }
+export type ReferenceOverlay = { url: string; opacity: number; height_m: number; horizontal: number; floor: number }
+
+/** Shared clocks preserve animation phase when the compared clips have different durations. */
+export function playbackTime(state: Playback, now: number, duration = state.duration) {
+  if (state.duration <= 0 || duration <= 0) return 0
+  const elapsed = state.time + (state.playing ? Math.max(0, now - state.started) / 1000 * state.speed : 0)
+  const time = state.playing ? elapsed % state.duration : Math.max(0, Math.min(state.duration, elapsed))
+  return time / state.duration * duration
+}
+
+type Change = 'camera' | 'playback' | 'bounds' | 'skeleton'
+export class ModelViewerSync {
+  camera: CameraPose | null = null
+  playback: Playback | null = null
+  skeleton = false
+  private sizes = new Map<string, Vec3>()
+  private listeners = new Set<(source: string, kind: Change) => void>()
+
+  subscribe(listener: (source: string, kind: Change) => void) {
+    this.listeners.add(listener)
+    return () => { this.listeners.delete(listener) }
+  }
+  private emit(source: string, kind: Change) { this.listeners.forEach(listener => listener(source, kind)) }
+  setCamera(source: string, pose: CameraPose) { this.camera = pose; this.emit(source, 'camera') }
+  setPlayback(source: string, playback: Playback) { this.playback = playback; this.emit(source, 'playback') }
+  setSkeleton(source: string, value: boolean) { this.skeleton = value; this.emit(source, 'skeleton') }
+  setSize(source: string, value: Vec3) { this.sizes.set(source, value); this.emit(source, 'bounds') }
+  remove(source: string) { this.sizes.delete(source); this.emit(source, 'bounds') }
+  get size(): Vec3 {
+    const sizes = [...this.sizes.values()]
+    return [0, 1, 2].map(axis => Math.max(.001, ...sizes.map(size => size[axis]))) as Vec3
+  }
+}
+
+export function adjustmentHistory<T>(history: { values: T[]; index: number }, value: T) {
+  const values = [...history.values.slice(0, history.index + 1), value].slice(-50)
+  return { values, index: values.length - 1 }
+}

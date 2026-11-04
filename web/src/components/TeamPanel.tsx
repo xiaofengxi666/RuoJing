@@ -19,6 +19,7 @@ import {
   X,
 } from 'lucide-react'
 import { api, errMsg } from '../api'
+import { formatCosts } from '../costs'
 import { localIntent } from '../intent'
 import { useEvents, type Subscribe } from '../events'
 import { reduceFeed, reduceRun, RUN_STATUS_LABEL, type FeedItem } from '../feed'
@@ -450,6 +451,7 @@ export default function TeamPanel({ project, subscribe, initialRunId, onOpenTab,
                 <p>{run.routing.reason}</p>
               </div>}
               <RunEfficiency run={run}/>
+              {run.cost_summary && <p className="muted small">模型请求费用估算：{formatCosts(run.cost_summary)}</p>}
               {!!run.session_model_calls && <details className="run-block">
                 <summary>专家推理记录 · {Object.values(run.session_model_calls).flat().length} 次</summary>
                 <p className="muted">记录规划、制作、验收及视觉工具的模型请求；资产生成服务调用见对应工具记录。</p>

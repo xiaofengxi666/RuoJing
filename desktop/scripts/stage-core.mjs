@@ -18,6 +18,9 @@ const SKIP = new Set(['__pycache__', '.pytest_cache', 'tmp'])
 
 // Bundled projects cannot fall back to the developer's web/node_modules.
 const threeBundle = path.join(core, 'ruojing', 'engines', 'vendor', 'three')
+for (const file of ['avatar-baker.mjs', 'THREE_LICENSE.txt', 'PIXIV_LICENSE.txt']) {
+  if (!existsSync(path.join(core, 'ruojing', 'modeling', 'vendor', file))) throw Error(`缺少离线动作组件 ${file}，请先运行 web 的 build:motions`)
+}
 for (const relative of ['three.module.js', 'three.core.js', 'LICENSE', 'addons/loaders/GLTFLoader.js',
   'addons/controls/OrbitControls.js', 'addons/utils/BufferGeometryUtils.js']) {
   if (!existsSync(path.join(threeBundle, relative))) throw Error(`离线 Three.js 不完整：${relative}`)

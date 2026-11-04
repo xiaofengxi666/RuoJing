@@ -1,0 +1,363 @@
+"""Durable, selected-node media workflows. Execution never edits the live canvas."""
+import asyncio
+import copy
+import json
+import logging
+import re
+import time
+import uuid
+from typing import Annotated
+
+from fastapi import APIRouter, HTTPException, Request
+from pydantic import BaseModel, ConfigDict, Field
+
+from .canvas_api import ID, _check_revision, _read
+from .canvas_generation import ACTIVE as JOB_ACTIVE, generation_input, generation_sources
+from .canvas_media import GENERATION_TYPES
+from .storage import _write_json, now
+
+router = APIRouter(prefix="/api/projects/{pid}/canvas/workflows", tags=["canvas"])
+log = logging.getLogger(__name__)
+ACTIVE = {"queued", "running", "cancelling"}
+STOP_NOTICE = "已停止后续节点和本地等待。已提交的服务商任务可能仍在运行或计费，停止不代表服务商已取消或退款。"
+RESTART_NOTICE = "服务已重启，工作流已暂停。已完成结果会保留；请核对未确认的服务商任务后再重试。"
+
+
+class PreviewIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    node_ids: list[Annotated[str, Field(pattern=ID)]] = Field(min_length=1, max_length=400)
+    expected_revision: str | None = None
+
+
+class StartIn(PreviewIn):
+    request_id: str = Field(pattern=ID, max_length=100)
+
+
+class RetryIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    request_id: str = Field(pattern=ID, max_length=100)
+    acknowledge_uncertain: bool = False
+
+
+class CanvasWorkflows:
+    def __init__(self, services, jobs):
+        self.svc, self.jobs = services, jobs
+        self.running: dict[tuple[str, str], asyncio.Task] = {}
+        self._records: dict[str, dict[str, dict]] = {}
+        self._versions: dict[str, int] = {}
+
+    def _folder(self, pid):
+        self.svc.storage.get_project(pid)
+        return self.svc.storage.project_dir(pid) / "canvas-workflows"
+
+    def _save(self, pid, workflow):
+        workflow["updated_at"] = now()
+        workflow["version"] = workflow.get("version", 0) + 1
+        folder = self._folder(pid)
+        folder.mkdir(exist_ok=True)
+        _write_json(folder / f"{workflow['id']}.json", workflow)
+        self._records[pid][workflow["id"]] = workflow
+        self._versions[pid] += 1
+
+    def _load(self, pid):
+        if pid in self._records:
+            return
+        self._records[pid], self._versions[pid] = {}, 0
+        for path in self._folder(pid).glob("wf_*.json"):
+            try:
+                workflow = json.loads(path.read_text("utf-8"))
+            except (OSError, ValueError):
+                continue
+            self._records[pid][workflow["id"]] = workflow
+            if workflow["status"] in ACTIVE:
+                # A persisted request ID lets us reconcile a completion that was
+                # written just before the process stopped. Never resubmit here.
+                for step in workflow["nodes"]:
+                    if step["status"] in {"pending", "running"}:
+                        job = self.jobs.get(pid, step.get("job_id") or "gen_" + step["request_id"])
+                        if job:
+                            self._receive(workflow, step, job)
+                        elif step["status"] == "running":
+                            step.update(status="pending", job_id=None)
+                completed = all(step["status"] == "completed" for step in workflow["nodes"])
+                cancelled = workflow.get("cancel_requested", False)
+                workflow.update(status="completed" if completed else "cancelled" if cancelled else "interrupted",
+                                error="" if completed else STOP_NOTICE if cancelled else RESTART_NOTICE,
+                                cancel_requested=False)
+                self._save(pid, workflow)
+
+    @staticmethod
+    def public(workflow):
+        return {key: copy.deepcopy(workflow[key]) for key in
+                ("id", "status", "created_at", "updated_at", "version", "attempt", "source_revision", "error")} | {
+            "uncertain": any(step["status"] == "interrupted" for step in workflow["nodes"]),
+            "nodes": [{key: copy.deepcopy(step[key]) for key in
+                       ("node_id", "name", "type", "depends_on", "status", "job_id", "error")}
+                      for step in workflow["nodes"]],
+        }
+
+    def list(self, pid):
+        self._load(pid)
+        return [self.public(workflow) for workflow in sorted(self._records[pid].values(),
+                key=lambda item: (item["created_at"], item["created_ns"]), reverse=True)]
+
+    def version(self, pid):
+        self._load(pid)
+        return self._versions[pid]
+
+    def active(self, pid):
+        return any(project_id == pid for project_id, _ in self.running)
+
+    def _get(self, pid, workflow_id):
+        self._load(pid)
+        workflow = self._records[pid].get(workflow_id)
+        if not workflow:
+            raise HTTPException(404, "批量生成工作流不存在")
+        return workflow
+
+    def _plan(self, pid, doc, node_ids, *, owner=None):
+        selected = set(node_ids)
+        nodes = {node["id"]: node for node in doc["nodes"]}
+        issues, steps = [], []
+        busy = {job["node_id"] for job in self.jobs.list(pid) if job["status"] in JOB_ACTIVE}
+        for node_id in dict.fromkeys(node_ids):
+            node = nodes.get(node_id)
+            if not node or node["type"] not in GENERATION_TYPES:
+                issues.append({"node_id": node_id, "name": node["name"] if node else node_id,
+                               "message": "此节点已删除或不是文本、图片、视频、3D 生成节点"})
+                continue
+            dependencies = [source["id"] for source in generation_sources(doc, node) if source["id"] in selected]
+            steps.append(dict(node_id=node_id, name=node["name"], type=node["type"], depends_on=dependencies))
+            try:
+                reservation = self.jobs.reservations.get((pid, node_id))
+                if node_id in busy or (reservation and reservation != owner):
+                    raise HTTPException(409, "节点已有生成任务或已被另一个工作流占用")
+                snapshot = generation_input(self.svc.storage, pid, doc, node, pending=selected)
+                self.jobs._check_provider(node["type"], snapshot["data"])
+            except HTTPException as error:
+                issues.append({"node_id": node_id, "name": node["name"], "message": str(error.detail)})
+        remaining = {step["node_id"]: step for step in steps}
+        ordered = []
+        # All consumed connections impose order, including influence edges.
+        while remaining:
+            ready = [step for step in remaining.values() if not any(dep in remaining for dep in step["depends_on"])]
+            if not ready:
+                issues.append({"node_id": None, "name": "连线", "message": "所选生成节点存在输入循环，请断开循环连线后再运行"})
+                break
+            for step in ready:
+                ordered.append(step)
+                del remaining[step["node_id"]]
+        return {"valid": not issues, "nodes": ordered + list(remaining.values()), "issues": issues}
+
+    def preview(self, pid, body):
+        self._load(pid)
+        doc, revision = _read(self.svc.storage, pid)
+        _check_revision(revision, body)
+        return {**self._plan(pid, doc or {"nodes": [], "edges": []}, body.node_ids), "revision": revision}
+
+    @staticmethod
+    def _require_valid(plan):
+        if not plan["valid"]:
+            raise HTTPException(400, "；".join(f"{item['name']}：{item['message']}" for item in plan["issues"]))
+
+    def _reserve(self, pid, workflow):
+        for step in workflow["nodes"]:
+            if step["status"] != "completed":
+                self.jobs.reservations[pid, step["node_id"]] = workflow["id"]
+
+    def _release(self, pid, workflow):
+        for step in workflow["nodes"]:
+            key = pid, step["node_id"]
+            if self.jobs.reservations.get(key) == workflow["id"]:
+                del self.jobs.reservations[key]
+
+    def _launch(self, pid, workflow):
+        self._reserve(pid, workflow)
+        task = asyncio.create_task(self._execute(pid, workflow), name=workflow["id"])
+        key = pid, workflow["id"]
+        self.running[key] = task
+        task.add_done_callback(lambda _: self.running.pop(key, None) if self.running.get(key) is task else None)
+
+    def start(self, pid, body):
+        self._load(pid)
+        workflow_id = "wf_" + body.request_id
+        if workflow_id in self._records[pid]:
+            existing = self._records[pid][workflow_id]
+            if set(body.node_ids) != {step["node_id"] for step in existing["nodes"]}:
+                raise HTTPException(409, "请求编号已用于另一个节点集合")
+            return self.public(existing)
+        doc, revision = _read(self.svc.storage, pid)
+        _check_revision(revision, body)
+        plan = self._plan(pid, doc or {"nodes": [], "edges": []}, body.node_ids)
+        self._require_valid(plan)
+        workflow = dict(id=workflow_id, status="queued", created_at=now(), created_ns=time.time_ns(), updated_at=now(),
+            attempt=1, source_revision=revision, error="", snapshot=copy.deepcopy(doc), cancel_requested=False, retry_ids=[],
+            nodes=[dict(**step, status="pending", job_id=None, request_id=uuid.uuid4().hex, error="") for step in plan["nodes"]])
+        self._save(pid, workflow)
+        self._launch(pid, workflow)
+        return self.public(workflow)
+
+    @staticmethod
+    def _receive(workflow, step, job):
+        step.update(status=job["status"], job_id=job["id"], error=job["error"])
+        node = next(node for node in workflow["snapshot"]["nodes"] if node["id"] == step["node_id"])
+        node["data"]["job_id"] = job["id"]
+        if job["status"] == "completed":
+            node["data"]["applied_job_id"] = job["id"]
+            if node["type"] == "text":
+                node["data"].update(output_text=job["text"], result_input=job.get("input"))
+            elif job["assets"]:
+                node["data"]["asset_id"] = job["assets"][0]["id"]
+
+    async def _execute(self, pid, workflow):
+        current = None
+        try:
+            workflow["status"] = "running"
+            self._save(pid, workflow)
+            by_id = {node["id"]: node for node in workflow["snapshot"]["nodes"]}
+            states = {step["node_id"]: step for step in workflow["nodes"]}
+            for step in workflow["nodes"]:
+                if workflow["cancel_requested"]:
+                    break
+                if step["status"] != "pending":
+                    continue
+                if any(states[dep]["status"] != "completed" for dep in step["depends_on"]):
+                    step.update(status="blocked", error="上游节点未完成，保留此节点供后续重试。")
+                    self.jobs.reservations.pop((pid, step["node_id"]), None)
+                    self._save(pid, workflow)
+                    continue
+                current = step
+                # Persist intent before a potentially paid submission. Reusing
+                # this ID after a lost response cannot start a second attempt.
+                step.update(status="running", job_id="gen_" + step["request_id"], error="")
+                self._save(pid, workflow)
+                try:
+                    job = self.jobs.start_snapshot(pid, workflow["snapshot"], by_id[step["node_id"]],
+                                                   step["request_id"], workflow_id=workflow["id"])
+                    job = await self.jobs.wait(pid, job["id"])
+                    self._receive(workflow, step, job)
+                except HTTPException as error:
+                    step.update(status="failed", error=str(error.detail), job_id=None)
+                self.jobs.reservations.pop((pid, step["node_id"]), None)
+                self._save(pid, workflow)
+                current = None
+            if workflow["cancel_requested"]:
+                for step in workflow["nodes"]:
+                    if step["status"] == "pending":
+                        step.update(status="cancelled", error="工作流已停止，此节点尚未提交。")
+                workflow.update(status="cancelled", error=STOP_NOTICE)
+            else:
+                completed = all(step["status"] == "completed" for step in workflow["nodes"])
+                workflow.update(status="completed" if completed else "failed", error="" if completed else "部分节点未完成。重试会保留已完成结果，仅运行其余节点。")
+        except asyncio.CancelledError:
+            if current and current.get("job_id"):
+                self.jobs.cancel(pid, current["job_id"])
+                job = await self.jobs.wait(pid, current["job_id"])
+                if job:
+                    self._receive(workflow, current, job)
+            workflow.update(status="interrupted", error=RESTART_NOTICE)
+        except Exception:
+            log.exception("Canvas workflow failed: %s", workflow["id"])
+            if current:
+                current.update(status="interrupted", error="工作流等待意外中断，请检查生成记录后重试。")
+            workflow.update(status="interrupted", error="工作流未完成，已保留进度。请检查生成记录后重试。")
+        finally:
+            self._release(pid, workflow)
+            try:
+                self._save(pid, workflow)
+            except (KeyError, OSError):
+                log.warning("Could not persist canvas workflow %s", workflow["id"])
+
+    def cancel(self, pid, workflow_id):
+        workflow = self._get(pid, workflow_id)
+        if workflow["status"] in ACTIVE:
+            workflow.update(status="cancelling", cancel_requested=True, error=STOP_NOTICE)
+            for step in workflow["nodes"]:
+                if step["status"] == "pending":
+                    step.update(status="cancelled", error="工作流已停止，此节点尚未提交。")
+                elif step["status"] == "running" and step.get("job_id"):
+                    self.jobs.cancel(pid, step["job_id"])
+            self._save(pid, workflow)
+        return self.public(workflow)
+
+    def retry(self, pid, workflow_id, body):
+        workflow = self._get(pid, workflow_id)
+        if body.request_id in workflow["retry_ids"] or workflow["status"] in ACTIVE or workflow["status"] == "completed":
+            return self.public(workflow)
+        # Reconcile an outcome that may have completed just before interruption.
+        for step in workflow["nodes"]:
+            if step["status"] != "completed" and step.get("job_id"):
+                job = self.jobs.get(pid, step["job_id"])
+                if job:
+                    self._receive(workflow, step, job)
+        self._save(pid, workflow)
+        if any(step["status"] == "interrupted" for step in workflow["nodes"]) and not body.acknowledge_uncertain:
+            raise HTTPException(409, "存在结果未确认的任务。请先核对服务商任务，并确认重试可能产生重复计费。")
+        remaining = [step["node_id"] for step in workflow["nodes"] if step["status"] != "completed"]
+        plan = self._plan(pid, workflow["snapshot"], remaining, owner=workflow_id)
+        self._require_valid(plan)
+        for step in workflow["nodes"]:
+            if step["status"] != "completed":
+                step.update(status="pending", job_id=None, request_id=uuid.uuid4().hex, error="")
+        workflow["retry_ids"].append(body.request_id)
+        workflow.update(status="queued", cancel_requested=False, error="", attempt=workflow["attempt"] + 1)
+        self._save(pid, workflow)
+        self._launch(pid, workflow)
+        return self.public(workflow)
+
+    async def _stop(self, entries):
+        tasks = [task for _, task in entries]
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        # A coroutine cancelled before its first instruction has no finally
+        # block to persist its outcome or release its pending reservations.
+        for (pid, workflow_id), _ in entries:
+            workflow = self._records[pid][workflow_id]
+            if workflow["status"] in ACTIVE:
+                workflow.update(status="interrupted", error=RESTART_NOTICE)
+                self._release(pid, workflow)
+                self._save(pid, workflow)
+
+    async def close(self):
+        await self._stop(list(self.running.items()))
+
+    async def cancel_project(self, pid):
+        await self._stop([(key, task) for key, task in self.running.items() if key[0] == pid])
+        self._records.pop(pid, None)
+        self._versions.pop(pid, None)
+
+
+def _manager(request, pid, workflow_id=None):
+    try:
+        request.app.state.services.storage.get_project(pid)
+    except KeyError:
+        raise HTTPException(404, "项目不存在") from None
+    if workflow_id is not None and not re.fullmatch(ID, workflow_id):
+        raise HTTPException(404, "工作流不存在")
+    return request.app.state.canvas_workflows
+
+
+@router.get("")
+async def list_workflows(request: Request, pid: str):
+    return _manager(request, pid).list(pid)
+
+
+@router.post("/preview")
+async def preview_workflow(request: Request, pid: str, body: PreviewIn):
+    return _manager(request, pid).preview(pid, body)
+
+
+@router.post("", status_code=202)
+async def start_workflow(request: Request, pid: str, body: StartIn):
+    return _manager(request, pid).start(pid, body)
+
+
+@router.post("/{workflow_id}/cancel")
+async def cancel_workflow(request: Request, pid: str, workflow_id: str):
+    return _manager(request, pid, workflow_id).cancel(pid, workflow_id)
+
+
+@router.post("/{workflow_id}/retry", status_code=202)
+async def retry_workflow(request: Request, pid: str, workflow_id: str, body: RetryIn):
+    return _manager(request, pid, workflow_id).retry(pid, workflow_id, body)
