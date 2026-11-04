@@ -13,7 +13,7 @@ await mkdir(output, { recursive: true })
 const port = await new Promise(resolve => { const server = createServer(); server.listen(0, '127.0.0.1', () => { const port = server.address().port; server.close(() => resolve(port)) }) })
 const base = `http://127.0.0.1:${port}`, token = 'canvas-performance-fixture-0123456789abcdef'
 const env = { ...process.env, RUOJING_HOME: path.join(output, 'data'), RUOJING_AUTH_TOKEN: token,
-  RUOJING_CREATOR_ORIGINS: base, RUOJING_CORE_URL: base, RUOJING_WEB_DIST: path.join(root, 'web/dist'), PYTHONIOENCODING: 'utf-8' }
+  RUOJING_CREATOR_ORIGINS: base, RUOJING_CORE_URL: base, RUOJING_WEB_DIST: process.env.CANVAS_WEB_DIST || path.join(root, 'web/dist'), PYTHONIOENCODING: 'utf-8' }
 delete env.RUOJING_CREATOR_HOSTS
 const core = spawn(process.env.RUOJING_PYTHON || 'python', ['-B', '-m', 'uvicorn', 'ruojing.app:app', '--port', String(port)],
   { cwd: path.join(root, 'core'), env, windowsHide: true, stdio: ['ignore','pipe','pipe'] })
@@ -34,7 +34,9 @@ try {
     const project = await call('POST','/api/projects',{name:`性能基线 ${count}`,engine:'web',dimension:'2d'})
     const nodes = Array.from({length:count},(_,i)=>({ id:`rule${i}`,type:'rule',name:`规则 ${i}`,x:(i%20)*350,y:Math.floor(i/20)*550,
       data:{when:'收集金币',then:'增加分数',enabled:true},synced:{when:'收集金币',then:'增加分数',enabled:true} }))
-    await call('PUT',`/api/projects/${project.id}/canvas`,{doc:{version:1,nodes,edges:[],removed:[],viewport:{x:70,y:60,zoom:0.6}},expected_revision:null})
+    const edges = nodes.slice(1).map((n,i)=>({id:`dep${i}`,from:`rule${i}`,to:n.id,kind:'dependency'}))
+    edges.push(...nodes.filter((_,i)=>i%4===0&&i+20<count).map(n=>({id:`design${n.id}`,from:n.id,to:`rule${Number(n.id.slice(4))+20}`,kind:'influence'})))
+    await call('PUT',`/api/projects/${project.id}/canvas`,{doc:{version:1,nodes,edges,removed:[],viewport:{x:70,y:60,zoom:0.6}},expected_revision:null})
     await browser.evaluate(`localStorage.setItem('ruojing.canvasProject',${JSON.stringify(project.id)})`)
     const started = performance.now()
     await browser.send('Page.reload')
@@ -62,9 +64,27 @@ try {
     await browser.waitFor(`document.querySelector('.cv-save')?.textContent === '已保存'`, 'drag saved')
     const saved=await call('GET',`/api/projects/${project.id}/canvas`)
     assert.notEqual(saved.doc.nodes[0].x,0)
-    samples.push({count,loadMs,...result}); console.log(JSON.stringify(samples.at(-1)))
+    const interaction = await browser.evaluate(`(async()=>{
+      const settle=()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+      const stage=document.querySelector('.cv-stage'),r=stage.getBoundingClientRect(),zoom=[];
+      let last=performance.now();
+      for(let i=0;i<50;i++) { stage.dispatchEvent(new WheelEvent('wheel',{bubbles:true,cancelable:true,deltaY:i%2?20:-20,clientX:r.x+r.width/2,clientY:r.y+r.height/2}));await settle();const now=performance.now();if(i>=10)zoom.push(now-last);last=now }
+      const set=(e,value)=>{Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(e,value);e.dispatchEvent(new Event('input',{bubbles:true}))};
+      const input=document.querySelector('.cv-inspector [aria-label="节点名称"]'),typing=[];
+      for(let i=0;i<12;i++){const t=performance.now();set(input,'规则 0 '+i);await settle();typing.push(performance.now()-t)}
+      const search=document.querySelector('[aria-label="搜索画布节点"]'),searchTimes=[];
+      for(let i=0;i<12;i++){const t=performance.now();set(search,i%2?'':'规则 1');await settle();searchTimes.push(performance.now()-t)}
+      const stats=values=>{values.sort((a,b)=>a-b);return{p50Ms:values[Math.floor(values.length*.5)],p95Ms:values[Math.floor(values.length*.95)]}};
+      const searchCount=[...document.querySelectorAll('.cv-library .cv-hint')].find(e=>e.textContent.includes('个节点'))?.textContent||'';
+      return {zoom:stats(zoom),typing:stats(typing),search:stats(searchTimes),searchResults:document.querySelectorAll('.cv-search-results button').length,searchCount};
+    })()`)
+    assert.equal(interaction.searchResults,Math.min(count,60))
+    assert.match(interaction.searchCount,new RegExp(`^${count} / ${count} 个节点`))
+    await browser.waitFor(`document.querySelector('.cv-save')?.textContent === '已保存'`, 'inputs saved')
+    samples.push({count,edges:edges.length,loadMs,...result,...interaction}); console.log(JSON.stringify(samples.at(-1)))
   }
   assert.deepEqual(browser.errors,[])
-  await writeFile(path.join(output,'results.json'),JSON.stringify({label,viewport:'1440x1000',zoom:.6,samples,pageErrors:browser.errors},null,2))
+  assert.deepEqual(browser.consoleErrors,[])
+  await writeFile(path.join(output,'results.json'),JSON.stringify({label,fixture:'isolated synthetic rule graph; no model calls',measurement:'headless Chromium; zoom/input/search include two animation frames per sample',viewport:'1440x1000',zoom:.6,samples,pageErrors:browser.errors,consoleErrors:browser.consoleErrors},null,2))
   console.log(output)
 } finally { await browser?.close();core.kill() }

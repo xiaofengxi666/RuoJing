@@ -80,6 +80,16 @@ function rustPackages() {
     authors: item.authors, source: item.repository, files: legalFiles(path.dirname(item.manifest_path)) }))
 }
 
+function skillPackages() {
+  const directory = path.join(root, 'core', 'ruojing', 'skillpacks')
+  return readdirSync(directory).sort().filter(name => existsSync(path.join(directory, name, 'pack.json'))).map(name => {
+    const folder = path.join(directory, name)
+    const manifest = JSON.parse(readFileSync(path.join(folder, 'pack.json'), 'utf8'))
+    return { name: manifest.name, version: manifest.upstream_version ?? manifest.version, license: manifest.license,
+      source: manifest.homepage, files: [path.join(folder, 'LICENSE'), path.join(folder, 'NOTICE')] }
+  })
+}
+
 const header = `若境 RuoJing — 第三方软件许可声明 / Third-party notices
 
 本文件列出若境安装包中随附分发的第三方软件及其许可证文本，由 desktop/scripts/third-party-notices.mjs 在打包时生成。
@@ -97,6 +107,7 @@ rmSync(target, { recursive: true, force: true })
 mkdirSync(target, { recursive: true })
 for (const name of ['LICENSE', 'NOTICE']) copyFileSync(path.join(root, name), path.join(target, name))
 const sections = [section('前端界面（web/dist）', webPackages()), section('内置 Python 运行时与 core 依赖', pythonPackages()),
+  section('内置游戏开发技能包', skillPackages()),
   section('桌面程序（Tauri / Rust）', rustPackages()),
   section('Node.js 运行时（桌面内置）', [{
     name: 'Node.js', version: JSON.parse(readFileSync(path.join(nodeInstall, 'runtime.json'), 'utf8')).version,

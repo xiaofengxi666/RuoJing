@@ -19,7 +19,7 @@
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-5b67d6" alt="License: Apache-2.0"></a>
-  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-0.3.1-5b67d6" alt="Version: 0.3.1"></a>
+  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-0.4.0-5b67d6" alt="Version: 0.4.0"></a>
   <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/status-development-8b5cf6" alt="Status: development"></a>
   <img src="https://img.shields.io/badge/Python-3.11%2B-3776ab" alt="Python: 3.11+">
   <img src="https://img.shields.io/badge/Node.js-24%2B-339933" alt="Node.js: 24+">
@@ -54,14 +54,20 @@
 
 ## 最新动态
 
-当前版本为 **0.3.1**，对应 `develop/project-package-20261024` 分支的本地打包版本。功能范围见 [CHANGELOG](CHANGELOG.md)，安装包信息、回归结果及未验证项见 [0.3.1 验证记录](docs/evidence/release-0.3.1.md)；本地打包不代表已经公开发布。
+当前版本为 **0.4.0 测试版**，对应 `develop/0.4.0` 分支。2026-11-04 重建已包含创作画布、角色与动作工作流、创作模板和应用更新入口，安装包信息、检查结果及未验证项见 [本次重建记录](docs/evidence/rebuild-0.4.0-20261104-192127.md)。在线更新仍需配置发布签名，同版本重建通过手动安装升级；完整功能范围见 [CHANGELOG](CHANGELOG.md)，初版验证保留在 [0.4.0 验证记录](docs/evidence/release-0.4.0.md)。本地打包不代表已经公开发布。
 
-**0.3.1 · 2026-10-24**
+**0.4.0 测试版重建 · 2026-11-04**
 
-- 本机工具链：[微信开发者工具与 Android 适配器](docs/local-toolchains.md)共用环境检测、工程写入、构建、运行和结果回传；设置中提供路径检测与官方安装入口。
-- 平台交付：微信支持源码与预览二维码，Android 支持源码与 debug APK；运行记录区分源码检查、编译、打开请求与实际运行证据。缺少工具时提示安装步骤，已有 AVD 可自动启动。
-- 运行可靠性：长文件分段写入与未完成标记检查、[试玩失败日志及探针预检](docs/playtester.md)。
-- 试玩维护：命令行导出与跨版本重放场景、短场景性能诊断、临时浏览器目录统计，以及不阻断交付的调试残留提示。[用法与边界](docs/playtester.md#场景导出与跨版本重放)
+- [创作画布](docs/canvas-creation.md)：文本、图片、视频、3D 节点与批量工作流，支持结果来源、失败重试和停止确认。
+- [角色工作流](docs/character-workflow.md)：分阶段确认、Blender 编辑、VRM/VRMA 动作与版本交付；[创作模板](docs/game-templates.md)可从已验收版本复用工程。
+- [应用更新](docs/app-updates.md)：新增检查、下载和安装入口及签名发布脚本；本次普通测试安装包尚未启用签名在线更新。
+
+**0.4.0 · 2026-11-03**
+
+- 技能与流程：[在线技能市场](docs/skill-market.md)支持浏览、安装更新与发布；新增 [6 个工作室流程技能](docs/game-studio-skills.md)及按任务加载的上下文适配。
+- 创作与交付：简洁首页、独立试玩页、固定版本的作品站点与画廊导出；加强 [创作来源](docs/creation-actions.md)、[资产交付](docs/asset-delivery-contracts.md)和模型场景观察。
+- 运行与画布：[异步运行](docs/async-runtime.md)、结构化交接及待处理事项，完善画布引用、规则与执行状态；顶部消息入口可跨页面查看待处理任务，支持键盘操作与手机布局。
+- 桌面打包：Core、Web、Rust 和安装程序统一为 0.4.0，随附当前源码功能及运行时；增加 [Windows 安装验证工作流](docs/ci-validation.md)。
 
 此前已接入 Web 快速直出、Blender GUI 实时通道、只读运行回放、模型能力与价格配置、任务行级差异。完整范围、对应提交和限制见 [更新记录](CHANGELOG.md)。
 
@@ -83,7 +89,11 @@
 
 取得 Windows 安装包后运行安装程序，从开始菜单启动「若境」。安装包包含 Python 与 Node.js，游戏引擎和 Blender 本体按需另装；WebView2 缺失时由安装程序处理。
 
+0.4.0 包含 [Agentic Hub 在线技能市场](docs/skill-market.md)：客户端连接官方或已有市场，支持浏览、普通 Skill 安装更新和发布；市场服务器不随安装包安装。旧安装包需升级到本版才能包含此功能。
+
 桌面数据位于 `%APPDATA%\若境`。升级保留已有数据；仅拉取源码不会更新已安装客户端，需要重新构建并安装更新包。构建方法见 [桌面打包说明](docs/development.md#打包桌面应用)。
+
+支持更新的新客户端可在左侧「更新」中检查版本、查看说明、下载更新并确认安装重启，默认连接 [AtomGit Release](https://atomgit.com/xiaofengxi/RuoJing/releases)。公开发布时需附带 `latest.json`、签名安装包，并在客户端配置对应公钥；尚未启用时页面会明确提示。首次接入与发布步骤见 [应用更新说明](docs/app-updates.md)。
 
 ### 源码版
 
@@ -107,7 +117,7 @@ npm --prefix web run build
 
 ### 1. 先用内置示例试玩
 
-首页「示例游戏」提供流星躲避、霓虹打砖块、萌宠记忆翻牌。点击「试玩并改造」会复制为独立项目，保留示例原件和初始版本，并准备试玩版及商店商品配置。打开示例不调用模型 API；让专家修改时才需要配置模型。
+首页「先玩一个，再改成你的」提供流星躲避、霓虹打砖块、萌宠记忆翻牌。点击「立即试玩」直接体验，不创建项目；点击「复制改造」会复制为独立项目，保留示例原件和初始版本，并准备试玩版及商店商品配置。打开示例不调用模型 API；让专家修改时才需要配置模型。
 
 ### 2. 配置模型与制作工具
 
@@ -123,7 +133,7 @@ npm --prefix web run build
 
 ### 3. 描述创意，确认制作目标
 
-在首页选择引擎、2D/3D、制作方式与质量，可从 Skill 卡片或 `/` 菜单选择方法。写清玩法、输入方式、画面风格和胜负条件，例如：
+首页默认展示简洁输入，沿用当前制作设置；展开「高级设置」可选择引擎、2D/3D、制作方式与质量，以及 Skill、灵感模板和验证卡。写清玩法、输入方式、画面风格和胜负条件，例如：
 
 > 做一个像素风横版跳跃游戏：小猫可以二段跳，收集星星并躲避尖刺。提供开始、暂停、结算和重开，兼容键盘与手机触屏，先完成一关可试玩版本。
 
@@ -141,9 +151,15 @@ npm --prefix web run build
 
 ### 5. 试玩、复查并交付
 
-在项目「试玩」页检查实际表现；专家团的体验官会保存桌面/手机操作、截图与问题，再由对应专家修复和重新验收。视觉面板可并排、叠加或查看上一轮同场景画面；「接受差异并反馈」会交给制作人处理，不会直接把失败报告变成通过。
+项目使用独立的「专家团」与「试玩」标签页，分别提供完整创作区域和游戏预览。停留在试玩页时保留已加载版本，更新后可选择「试玩新版本」；创作页支持撤销本轮修改。专家团的体验官会保存桌面/手机操作、截图与问题，再由对应专家修复和重新验收。视觉面板可并排、叠加或查看上一轮同场景画面；「接受差异并反馈」会交给制作人处理，不会直接把失败报告变成通过。
+
+顶部「发布作品」可导出独立静态网站，包含游戏版本、分享入口和部署说明，支持只公开试玩版或完整游戏免费公开。下载不等于已上线，部署到自己的服务器或静态托管后才有公网访问地址。范围与用法见 [轻量创作与独立发布](docs/creation-delivery.md)。
+
+「我的项目」中的「导出作品画廊」可将最多 12 个 Web 游戏打包为独立作品集，逐个选择公开范围并填写公开简介。部署后的画廊支持搜索、筛选、独立游戏链接和手机试玩，无需运行若境创作后台。
 
 完成后可下载工程与构建产物，查看版本历史、文件差异或「本次需求 → 运行回放」。回放只读取日志，不重新调用模型或执行工具。
+
+当前源码还支持[保存创作模板](docs/game-templates.md)：在项目页选择已验收版本，手动填写或由 AI 整理复用说明，关联项目 Skill；之后在首页「我的创作模板」中试玩或创建独立新项目。填写的改造要求会进入需求框，发送后才开始专家修改。模板保存在本机，已安装客户端需重新构建并更新后才能使用。
 
 在项目「工作空间 → 失败经验与改进候选」查看历史问题及来源，按需创建待验证的方法。创建不调用模型，也不会立即启用；后续真实 A/B 会产生模型调用，通过后仍由你确认发布。详见 [Skill 演进](docs/skill-evolution.md)。
 
@@ -176,12 +192,14 @@ npm --prefix web run build
 | [任务验收](docs/task-acceptance.md) · [游戏体验官](docs/playtester.md) · [视觉对照](docs/visual-review.md) | 目标、真实操作、截图证据、问题修复与复验。 |
 | [创作验证与真人试玩](docs/iteration-workflow.md) | 创作阶段、本轮验证卡、真人反馈与下一轮任务草稿。 |
 | [权限与阶段预算](docs/permissions.md) · [运行时补强](docs/runtime-hardening.md) | 工具审批、阶段控制、模型能力、Token 与估算费用。 |
-| [专家运行时](docs/expert-runtime.md) · [运行回放](docs/run-replay.md) | 协作、上下文、故障恢复与只读时间线。 |
+| [专家运行时](docs/expert-runtime.md) · [异步资产任务与定向补充](docs/async-runtime.md) · [运行回放](docs/run-replay.md) | 协作、后台资产执行、定向消息、上下文、故障恢复与只读时间线。 |
 | [能力状态与交付](docs/capabilities-and-delivery.md) · [AOT 桥接](docs/aot-bridge.md) | 配置、连接、操作支持与执行结果分离；Web + Windows 共享核心验证。 |
 | [项目位置](docs/project-locations.md) · [版本历史](docs/project-history.md) · [工作空间](docs/workspace-runtime.md) | 源码位置、回滚、项目记忆、常驻任务与入口。 |
 | [Skill 演进](docs/skill-evolution.md) · [知识来源](docs/knowledge-sources.md) · [Agentic Hub 对接](docs/openjiuwen-integration.md) | 技能版本、候选评测、来源同步与技能包导出。 |
+| [创作模板与方法复用](docs/game-templates.md) | 从已验收版本保存模板、AI 整理改造项、关联 Skill 和创建独立新项目。 |
+| [游戏工作室技能包](docs/game-studio-skills.md) | 参考 Claude Code Game Studios 的 6 个中文流程技能：简报、交接、范围、可玩切片、试玩反馈与交付检查。 |
 | [图像生成](docs/image-generation-setup.md) · [Blender 实时通道](docs/dsh-blender-setup.md) · [角色动画](docs/character-animation.md) | 外部生成能力、实时建模、绑骨与精灵图管线。 |
-| [本机工具链](docs/local-toolchains.md) · [0.3.1 验证记录](docs/evidence/release-0.3.1.md) | 微信与 Android 配置、构建运行、安装包与验证范围。 |
+| [本机工具链](docs/local-toolchains.md) · [0.4.0 验证记录](docs/evidence/release-0.4.0.md) | 微信与 Android 配置、构建运行、安装包与验证范围。 |
 | [Web 任务基准](docs/web-benchmark.md) · [API 文档](docs/api.md) | 重复评测、cassette、接口与数据协议。 |
 | [申报说明](docs/submission-disclosure.md) · [NOTICE](NOTICE) | 组件来源、使用范围、数据与算法说明、许可和署名。 |
 
@@ -222,7 +240,7 @@ npm --prefix web test
 npm --prefix web run build
 ```
 
-后端定向回归与前端检查的 CI 配置见 [offline-regression.yml](.github/workflows/offline-regression.yml)。按改动范围选择检查，并记录真实结果；受控模型回归、浏览器交互和真实服务验证分别说明，不把离线通过当作生成质量或支付交易已验证。
+后端定向回归与前端检查的 CI 配置见 [offline-regression.yml](.github/workflows/offline-regression.yml)。每日北京时间 04:00 增加 Windows/Linux 全量后端回归，也可手动勾选 `full_suite`。Windows 安装包提供独立的手动构建与安装检查，触发方式、产物和验收边界见 [CI 与安装包验证](docs/ci-validation.md)。按改动范围选择检查，并记录真实结果；受控模型回归、浏览器交互和真实服务验证分别说明，不把离线通过当作生成质量或支付交易已验证。
 
 ### 构建桌面安装包
 

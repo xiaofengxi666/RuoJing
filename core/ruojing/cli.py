@@ -43,7 +43,7 @@ def parser():
                          help="问题编号与从 0 开始的选项序号，可重复使用")
     cmd = commands.add_parser("resume", help="继续中断的运行；待核对写入必须提供明确决定")
     cmd.add_argument("run_id")
-    cmd.add_argument("--resolutions-file", type=Path, help="UTF-8 JSON 数组：session_id、key、decision（retry/skip/answer）；answer 需带 value")
+    cmd.add_argument("--resolutions-file", type=Path, help="UTF-8 JSON 数组：session_id、key、decision（reconnect/retry/skip/answer）；完整远程回执默认接回；answer 需带 value")
     cmd.add_argument("--max-run-tokens", type=int, help="提高本次运行的 Token 总预算（不是追加额度）")
     cmd.add_argument("--stage-tokens", action="append", default=[], metavar="TASK=TOTAL", help="提高指定阶段的 Token 上限，可重复使用")
     for name in ("schedule-pause", "schedule-resume", "schedule-delete"):

@@ -15,6 +15,7 @@ from ..quality import PROFILES
 from .roles import Role
 from .hooks import HookBlocked, dispatch as dispatch_hook, remember_notes, require as require_hook
 from .tools import ToolContext, ToolOutput, ToolRegistry
+from .jobs import BACKGROUND_GUIDANCE, SessionJobs
 from .budget import RunBudgetPause
 from .context import ContextLimitError, ContextWindow, estimate_tokens, model_output_limit, request_size
 from .production_routes import route_allows_tool
@@ -83,6 +84,9 @@ class Agent:
         self.base_max_steps = max_steps
         self.stop_tools = stop_tools
         self.allowed_tools = list(role.tools)
+        if ctx.state.get("character_stage"):
+            self.allowed_tools.extend(name for name in ("submit_character_stage", "view_image", "generate_image", "ask_user", "inspect_character_avatar", "export_character_avatar", "export_character_motion")
+                                      if name in registry.names() and name not in self.allowed_tools)
         if "read_tool_output" in registry.names() and "read_tool_output" not in self.allowed_tools:
             self.allowed_tools.append("read_tool_output")
         # 有任务的运行（含单专家）共享团队笔记，笔记会沉淀进项目记忆；规划阶段没有笔记。
@@ -147,7 +151,10 @@ class Agent:
         result = AgentResult(text="")
         self.execution = {"phase": "sample", "step": 1, "next_call": 0, "calls": [],
                           "failures": [], "successes": 0, "previous_failures": None, "repeated_failures": 0}
-        self.messages = [{"role": "system", "content": self.system}, {"role": "user", "content": task}]
+        system = self.system
+        if any(self.registry.supports_background(name) for name in self.allowed_tools):
+            system += "\n" + BACKGROUND_GUIDANCE
+        self.messages = [{"role": "system", "content": system}, {"role": "user", "content": task}]
         self._journaled: list[str] = []  # 已写入日志的消息（逐条序列化），用于只追加变化的后缀
         if self.journal:
             finished = self.journal.latest("finished")
@@ -185,7 +192,8 @@ class Agent:
         self._elapsed_base = float(self.execution.get("elapsed_seconds", 0))
         self._started = time.monotonic()
         if self.journal and (pending := self.journal.pending(self.registry)):
-            raise RecoveryRequired("中断时有工具尚未确认执行结果，请核对后选择重试或跳过。", pending)
+            raise RecoveryRequired("中断时有工具尚未确认执行结果，请检查恢复选项后继续。", pending)
+        self.jobs = SessionJobs(self)
         try:
             result = await self._run(task, result)
             for correction in range(2):
@@ -219,11 +227,14 @@ class Agent:
             result.status = "incomplete" if error.code in {"empty_response", "task_token_budget", "task_time_budget"} else "failed"
             result.termination_reason = error.code
         finally:
+            await self.jobs.close()
             await self._cancel_prewarmed()
             result.diagnostics["elapsed_seconds"] = round(self._elapsed(), 2)
             if self.ctx.report_usage:
                 self.ctx.report_usage(result.usage, result.model_calls)
         if self.journal and (pending := self.journal.pending(self.registry)):
+            if self.jobs:
+                raise RecoveryRequired("后台任务执行结果尚未确认，请核对后继续。", pending)
             result.diagnostics["pending_calls"] = pending
             if result.status == "completed":
                 result.status = "incomplete"
@@ -279,6 +290,10 @@ class Agent:
         self.execution["steering_seen"] = pending[-1]["seq"]
         for item in pending:
             item["received"] = True
+            readers = item.setdefault("received_by", [])
+            reader = self.ctx.session_id or self.ctx.task_id or self.role.id
+            if reader not in readers:
+                readers.append(reader)
         self.execution.pop("repeat", None)  # 新要求下再次调用同一工具不算原地打转
         self.execution["repeated_failures"] = 0
         self.execution["previous_failures"] = None
@@ -314,22 +329,31 @@ class Agent:
 
     async def _run(self, task: str, result: AgentResult) -> AgentResult:
         messages, state = self.messages, self.execution
-        tools = self.registry.specs(self.allowed_tools, guides=self.ctx.harness.tool_guides if self.ctx.harness else None)
+        tools = self.registry.specs(self.allowed_tools, guides=self.ctx.harness.tool_guides if self.ctx.harness else None, ctx=self.ctx)
         system_messages = [message for message in messages if message.get("role") == "system"]
         result.diagnostics["prompt_budget"] = dict(
             system_chars=sum(len(str(message.get("content", ""))) for message in system_messages),
             system_tokens=estimate_tokens(system_messages), tool_schema_tokens=estimate_tokens([], tools),
             system_and_tools_tokens=estimate_tokens(system_messages, tools), tool_count=len(tools), estimated=True)
         while True:
+            if state["phase"] == "sample" and self.jobs:
+                await self.jobs.collect()
             if state["step"] > self.max_steps and not self._continue_budget():
                 break
             result.steps = state["step"]
             if state["phase"] == "sample":
                 self._receive_steering()
+                tools = self.registry.specs(self.allowed_tools,
+                    guides=self.ctx.harness.tool_guides if self.ctx.harness else None, ctx=self.ctx)
                 self._check_budget()
                 self._remind_budget()
                 self._checkpoint()
                 reply = await self._sample(messages, tools, result)
+                if self.jobs and await self.jobs.collect():
+                    # New observations invalidate a final answer or tool decision
+                    # sampled before those observations reached the context.
+                    await self._cancel_prewarmed()
+                    continue
                 if self._has_steering():
                     # Requirements changed during inference. No proposed tool has run yet.
                     await self._cancel_prewarmed()
@@ -368,6 +392,9 @@ class Agent:
                     result.termination_reason = f"model_{reply.finish_reason}"
                     return result
                 if not reply.tool_calls:
+                    if self.jobs:
+                        await self.jobs.wait()
+                        continue
                     result.text = (reply.content or "").strip()
                     if not result.text:
                         result.text = "模型未返回任务结果。"
@@ -421,6 +448,8 @@ class Agent:
                         result.usage[key] += int(output.usage.get(key, 0) or 0)
                     result.artifacts.extend(a for a in output.artifacts if a not in result.artifacts)
                     state["next_call"] += 1
+                    if output.error_code == "BACKGROUND_PENDING":
+                        continue  # Scheduling deferral is neither a tool failure nor a successful final report.
                     try:
                         args = json.dumps(json.loads(call.arguments), sort_keys=True, ensure_ascii=False)
                     except (ValueError, TypeError):
@@ -466,6 +495,9 @@ class Agent:
                 self._remind_repeat(due)
             state.update(phase="sample", step=state["step"] + 1, calls=[], next_call=0)
         result.termination_reason = "max_steps"
+        while self.jobs:
+            await self.jobs.wait(allow_input=False)
+            await self.jobs.collect()
         if state["phase"] != "final_summary":
             messages.append({"role": "user", "content": "已达到步数上限。请不要再调用工具，直接总结已完成的内容、产出文件和未完成的问题。"})
             state["phase"] = "final_summary"
@@ -599,11 +631,23 @@ class Agent:
             message.pop("reasoning_content", None)
 
     def _parallel_safe(self, call) -> bool:
-        return call.name not in self.stop_tools and self.registry.supports_parallel(call.name)
+        return (call.name not in self.stop_tools and not self.registry.supports_background(call.name)
+                and self.registry.supports_parallel(call.name))
 
     async def _calls(self, calls, keys):
         if len(calls) == 1:
-            return [await self._call(calls[0], keys[0])]
+            call, key = calls[0], keys[0]
+            # Source inspection/edits can overlap asset generation. Validation,
+            # launch/export and final reports must observe completed assets.
+            barriers = self.stop_tools | {"engine_validate", "engine_run", "engine_export", "report_experience", "report_qa"}
+            capacity = self.registry.supports_background(call.name) and key not in self.jobs.entries and len(self.jobs.entries) >= self.max_parallel_tools
+            if self.jobs and (call.name in barriers or capacity):
+                await self.jobs.wait()
+                return [(False, ToolOutput("本次调用未执行：请先读取后台任务结果或用户新要求，再决定下一步。",
+                                           error_code="BACKGROUND_PENDING"))]
+            if self.registry.supports_background(call.name) and call.name in self.allowed_tools:
+                return [await self.jobs.launch(call, key)]
+            return [await self._call(call, key)]
         semaphore = asyncio.Semaphore(self.max_parallel_tools)
 
         async def bounded(call, key):
@@ -641,6 +685,8 @@ class Agent:
 
         def on_tool_call(tc: ToolCall, _index: int):
             nonlocal prewarm_barrier
+            if self.ctx.permission_mode == "ask":
+                return  # Approval needs a committed call key and a recoverable journal entry.
             if self.ctx.harness is not None and self.ctx.harness.content.get("hooks"):
                 return  # Configured lifecycle observers see committed calls only.
             if self.ctx.token_budget is not None:
@@ -877,7 +923,7 @@ class Agent:
             # The timeout outcome is durable, but its external effects still need a decision.
             # Pause before another tool/model call; never finalize this session as unresumable.
             self._checkpoint()
-            raise RecoveryRequired("工具已超时，执行结果未确认；请核对实际状态后选择重试或跳过。",
+            raise RecoveryRequired("工具执行结果未确认；请检查恢复选项后继续。",
                                    self.journal.pending(self.registry))
         return ok, output
 

@@ -10,7 +10,7 @@ import { ValidationBriefSummary } from './ValidationBriefEditor'
 import './history.css'
 import './workspace-settings.css'
 
-const kinds: Record<string, string> = { run_start: '运行前', run_end: '本轮产出', before_restore: '恢复前备份', restore: '恢复记录', example: '示例初始版本', canvas: '画布同步', playtest: '真人试玩版本' }
+const kinds: Record<string, string> = { run_start: '运行前', run_end: '本轮产出', before_restore: '恢复前备份', restore: '恢复记录', example: '示例初始版本', template: '模板初始版本', canvas: '画布同步', playtest: '真人试玩版本' }
 const memoryKinds = { decision: '设计决定', rejected: '否定方案', failure: '历史问题', correction: '用户修正' }
 const memoryStates: Record<string, string> = { resolved: ' · 已解决', superseded: ' · 已被取代', merged: ' · 已合并' }
 

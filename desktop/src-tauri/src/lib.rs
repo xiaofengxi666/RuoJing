@@ -1,6 +1,8 @@
 //! 若境桌面壳：启动 Python 核心服务，就绪后在系统 WebView2 中打开工作台。
 mod core;
 mod policy;
+mod updates;
+mod update_sources;
 
 use std::path::{Path, PathBuf};
 use std::thread;
@@ -115,7 +117,14 @@ fn bridge_script(core_url: &str, token: &str, sources: &[String]) -> String {
     platform: 'win32',
     openPath: function (p) {{ return invoke('open_path', {{ path: String(p) }}); }},
     openUrl: function (u) {{ return invoke('open_external_url', {{ url: String(u) }}); }},
-    selectDirectory: function (d) {{ return invoke('select_directory', {{ defaultPath: String(d || '') }}); }}
+    selectDirectory: function (d) {{ return invoke('select_directory', {{ defaultPath: String(d || '') }}); }},
+    updates: Object.freeze({{
+      status: function () {{ return invoke('update_status'); }},
+      check: function () {{ return invoke('update_check'); }},
+      download: function () {{ return invoke('update_download'); }},
+      install: function () {{ return invoke('update_install'); }},
+      setSource: function (source) {{ return invoke('update_source', {{ source: source == null ? null : String(source) }}); }}
+    }})
   }}) }});
 }})();"#,
         core_url = json(core_url),
@@ -197,6 +206,7 @@ async fn open_external_url(webview: tauri::Webview, shell: tauri::State<'_, Shel
 
 fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let handle = app.handle().clone();
+    updates::setup(&handle);
     let plan = match plan(&handle) {
         Ok(plan) => plan,
         Err(message) => {
@@ -213,7 +223,12 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         .window("main")
         .permission("allow-open-path")
         .permission("allow-open-external-url")
-        .permission("allow-select-directory");
+        .permission("allow-select-directory")
+        .permission("allow-update-status")
+        .permission("allow-update-source")
+        .permission("allow-update-check")
+        .permission("allow-update-download")
+        .permission("allow-update-install");
     for source in &sources {
         capability = capability.remote(format!("{source}/*"));
     }
@@ -308,7 +323,10 @@ pub fn run() {
         }))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![open_path, select_directory, open_external_url])
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .invoke_handler(tauri::generate_handler![open_path, select_directory, open_external_url,
+            updates::update_status, updates::update_source, updates::update_check,
+            updates::update_download, updates::update_install])
         .setup(setup)
         .build(tauri::generate_context!())
         .expect("若境启动失败");

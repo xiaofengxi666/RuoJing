@@ -1,0 +1,30 @@
+.task-inbox-trigger { position: relative; display: grid; place-items: center; flex-shrink: 0; width: 34px; height: 34px; padding: 0; border: 1px solid var(--border); border-radius: 50%; background: var(--bg-panel); box-shadow: var(--shadow-sm); color: var(--text-dim); }
+.task-inbox-trigger:hover, .task-inbox-trigger[aria-expanded='true'] { border-color: var(--brand-line); background: var(--brand-soft); color: var(--brand-ink); }
+.task-inbox-badge { position: absolute; top: -5px; right: -5px; display: grid; place-items: center; min-width: 18px; height: 18px; padding: 0 4px; border: 2px solid var(--bg-panel); border-radius: 999px; background: var(--danger); color: #fff; font-size: 10px; font-weight: 650; line-height: 1; }
+.task-inbox-dot { position: absolute; top: 0; right: 0; width: 9px; height: 9px; border: 2px solid var(--bg-panel); border-radius: 50%; background: var(--danger); }
+.task-inbox { position: fixed; z-index: 150; display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--border-strong); border-radius: 16px; background: var(--bg-panel); box-shadow: var(--shadow-lg); color: var(--text); text-align: left; }
+.task-inbox-header { flex-shrink: 0; padding: 14px 16px 12px; border-bottom: 1px solid var(--border); }
+.task-inbox-heading { display: flex; align-items: center; gap: 8px; }
+.task-inbox-heading > svg { flex-shrink: 0; color: var(--brand-ink); }
+.task-inbox-heading h2 { flex: 1; font-size: 14px; margin: 0; }
+.task-inbox-heading .icon-button { flex-shrink: 0; width: 28px; height: 28px; }
+.task-inbox-summary { margin: 5px 0 0; color: var(--text-dim); font-size: 11px; }
+.task-inbox-body { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 6px; }
+.task-inbox-item { display: flex; flex-direction: column; align-items: stretch; width: 100%; gap: 9px; padding: 14px 12px; border: 0; border-radius: 10px; background: transparent; text-align: left; }
+.task-inbox-item + .task-inbox-item { border-top: 1px solid var(--border); }
+.task-inbox-item:hover { background: var(--bg-hover); }
+.task-inbox-item:focus-visible { outline-offset: -2px; }
+.task-inbox-item-text { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.task-inbox-item-heading { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.task-inbox-item-heading strong { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+.task-inbox-item-heading > span { flex-shrink: 0; padding: 2px 6px; border-radius: 5px; background: var(--brand-soft); color: var(--brand-ink); font-size: 10px; }
+.task-inbox-item-title, .task-inbox-item-text small { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; font-size: 12px; line-height: 1.65; color: var(--text-2); }
+.task-inbox-item-text small { color: var(--text-dim); font-size: 11px; }
+.task-inbox-open, .task-inbox-problem > button { display: inline-flex; align-items: center; gap: 5px; align-self: flex-start; font-size: 11px; color: var(--brand-ink); }
+.task-inbox-problem { display: flex; flex-direction: column; gap: 8px; padding: 12px; margin: 6px; border-radius: 9px; background: var(--warn-soft); color: var(--warn); font-size: 12px; }
+.task-inbox-problem p { margin: 0; overflow-wrap: anywhere; }
+.task-inbox-error { margin: 6px; padding: 12px; border-radius: 9px; background: var(--danger-soft); font-size: 12px; color: var(--danger); overflow-wrap: anywhere; }
+.task-inbox-empty { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 36px 18px; color: var(--text-dim); text-align: center; }
+.task-inbox-empty > svg { color: var(--brand-ink); }
+.task-inbox-empty strong { font-size: 13px; font-weight: 550; color: var(--text-2); }
+.task-inbox-empty p { margin: 0; font-size: 12px; }

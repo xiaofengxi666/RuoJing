@@ -1,0 +1,143 @@
+"""Composer mode integration with normal file edits and isolated tool doubles."""
+import asyncio
+import hashlib
+import json
+
+import pytest
+from pydantic import BaseModel, ValidationError
+
+from conftest import call, reply, tool_results
+from ruojing.library import LibraryConflict
+from ruojing.runtime.agent import Agent
+from ruojing.runtime.permissions import evaluate
+from ruojing.runtime.roles import Role
+from ruojing.runtime.rollout import RecoveryRequired
+from ruojing.runtime.team import Team
+from ruojing.runtime.tools import ToolContext, ToolRegistry, registry
+from ruojing.submissions import RunInput
+
+
+def test_ask_mode_pauses_each_edit_and_recovers_the_approved_call(services):
+    def script(messages, tools):
+        count = len(tool_results(messages))
+        return reply("", call("write_file", path=f"note-{count}.txt", content="reviewed")) if count < 2 else reply("完成")
+    svc = services(script)
+    pid = svc.storage.create_project("逐次确认", "web", "2d")["id"]
+    role = Role("tester", "测试", "测试", "", ["write_file"])
+    def agent():
+        ctx = ToolContext(svc, pid, run_id="run_composer", task_id="task", role=role.id, permission_mode="ask")
+        return Agent(role, svc.model, registry, ctx, system="写入说明")
+    first = agent()
+    with pytest.raises(RecoveryRequired):
+        asyncio.run(first.run("开始"))
+    assert not (svc.storage.game_dir(pid) / "note-0.txt").exists()
+    pending = first.journal.pending(registry)[0]
+    assert pending["reason"] == "approval"
+    first.journal.resolve(pending["key"], "retry")
+    second = agent()
+    with pytest.raises(RecoveryRequired):
+        asyncio.run(second.run("开始"))
+    assert (svc.storage.game_dir(pid) / "note-0.txt").read_text() == "reviewed"
+    assert not (svc.storage.game_dir(pid) / "note-1.txt").exists()
+    pending = second.journal.pending(registry)[0]
+    second.journal.resolve(pending["key"], "skip")
+    assert asyncio.run(agent().run("开始")).status == "completed"
+    assert not (svc.storage.game_dir(pid) / "note-1.txt").exists()
+
+
+@pytest.mark.parametrize("mode", ["ask", "auto"])
+def test_local_reads_and_native_engine_approval_keep_their_meaning(services, mode):
+    svc = services(lambda *_: reply("unused"))
+    pid = svc.storage.create_project("权限范围", "godot", "2d")["id"]
+    ctx = ToolContext(svc, pid, permission_mode=mode)
+    assert evaluate(ctx, "read_file", {"path": "main.gd"}).action == "allow"
+    assert evaluate(ctx, "engine_run", {}).action == "ask"
+    edit = evaluate(ctx, "write_file", {"path": "notes.txt", "content": "hello"})
+    assert edit.action == ("ask" if mode == "ask" else "allow")
+
+
+def test_ask_mode_waits_for_committed_call_before_starting_parallel_capable_tool(services):
+    svc = services(lambda messages, _: reply("done") if tool_results(messages) else reply("", call("fixture_effect")))
+    pid = svc.storage.create_project("流式审批", "web", "2d")["id"]
+    tools = ToolRegistry()
+    executed = []
+    class NoArgs(BaseModel):
+        pass
+    @tools.register("fixture_effect", "Isolated test operation", NoArgs, parallel_safe=True)
+    async def effect(ctx, args):
+        executed.append(ctx.active_call_key)
+        return "finished"
+    role = Role("tester", "测试", "测试", "", ["fixture_effect"])
+    def agent():
+        ctx = ToolContext(svc, pid, run_id="run_stream_approval", task_id="task", role="tester", permission_mode="ask")
+        return Agent(role, svc.model, tools, ctx, system="执行测试操作")
+    first = agent()
+    with pytest.raises(RecoveryRequired):
+        asyncio.run(first.run("开始"))
+    pending = first.journal.pending(tools)[0]
+    assert pending["reason"] == "approval"
+    assert not executed
+    first.journal.resolve(pending["key"], "retry")
+    assert asyncio.run(agent().run("开始")).status == "completed"
+    assert executed == [pending["key"].split("@approval:", 1)[0]]
+
+
+def test_mode_survives_submission_and_old_default_requests_remain_idempotent(services):
+    svc = services(lambda *_: reply("unused"))
+    pid = svc.storage.create_project("权限提交", "web", "2d")["id"]
+    async def scenario():
+        team = Team(svc)
+        async def hold(_):
+            await asyncio.Event().wait()
+        team._execute = hold
+        try:
+            body = RunInput(prompt="写入说明", mode="expert", role="web_engineer", permission_mode="ask")
+            run = team.gateway.submit(pid, body, request_id="ask-test")
+            assert run["permission_mode"] == "ask"
+            assert svc.storage.find_run(run["id"])["permission_mode"] == "ask"
+            assert team._ctx(run, "task", "web_engineer").permission_mode == "ask"
+            assert team.gateway.submit(pid, body, request_id="ask-test") is run
+            with pytest.raises(LibraryConflict):
+                team.gateway.submit(pid, body.model_copy(update={"permission_mode": "auto"}), request_id="ask-test")
+            old = RunInput(prompt="默认权限", mode="expert", role="web_engineer")
+            previous = old.model_dump(exclude={"permission_mode", "harness_id", "creation_stage", "validation_brief", "feedback_id"})
+            expected = hashlib.sha256(json.dumps(previous, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+            default = team.gateway.submit(pid, old, request_id="auto-test")
+            assert default["permission_mode"] == "auto"
+            assert default["submission"]["fingerprint"] == expected
+        finally:
+            await team.shutdown()
+    asyncio.run(scenario())
+    with pytest.raises(ValidationError):
+        RunInput(prompt="尚未实现的权限", permission_mode="full")
+
+
+@pytest.mark.parametrize("canvas_scope", [False, True])
+def test_ask_mode_also_confirms_trusted_extension_calls(services, monkeypatch, canvas_scope):
+    from ruojing import mcp_client
+    from ruojing.tools import builtin
+    svc = services(lambda *_: reply("unused"))
+    pid = svc.storage.create_project("扩展确认", "web", "2d")["id"]
+    server = {"id": "fixture", "trusted": True, "transport": "http", "url": "http://localhost/isolated-test"}
+    monkeypatch.setattr(builtin, "selected_mcp", lambda *_: server)
+    calls = []
+    async def exchange(*args):
+        calls.append(args)
+        return {"content": [{"type": "text", "text": "fixture result"}]}
+    monkeypatch.setattr(mcp_client, "exchange", exchange)
+    ctx = ToolContext(svc, pid, permission_mode="ask", active_call_key="1:0")
+    if canvas_scope:
+        ctx.state["mcp_allowlist"] = {"fixture": ["create_note"]}
+    args = {"server_id": "fixture", "name": "create_note", "arguments": {"text": "hello"}}
+    async def scenario():
+        with pytest.raises(RecoveryRequired) as waiting:
+            await registry.call(ctx, "mcp_call_tool", args, ["mcp_call_tool"])
+        assert not calls
+        ctx.approval_target = waiting.value.approval_target
+        assert (await registry.call(ctx, "mcp_call_tool", args, ["mcp_call_tool"]))[0]
+        assert len(calls) == 1
+        ctx.active_call_key = "2:0"
+        with pytest.raises(RecoveryRequired):
+            await registry.call(ctx, "mcp_call_tool", args, ["mcp_call_tool"])
+        assert len(calls) == 1
+    asyncio.run(scenario())

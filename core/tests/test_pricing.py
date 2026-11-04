@@ -7,7 +7,7 @@ from pydantic import BaseModel
 
 from conftest import call, reply, tool_results
 from ruojing.config import Settings
-from ruojing.pricing import add_cost, cost_bucket, estimate_call, price_snapshot
+from ruojing.pricing import add_cost, cost_bucket, estimate_call, price_snapshot, summarize_calls
 from ruojing.runtime.agent import Agent
 from ruojing.runtime.budget import RunTokenBudget
 from ruojing.runtime.roles import Role
@@ -43,6 +43,29 @@ def test_cache_tokens_are_subsets_not_extra_input_and_currencies_stay_separate()
 def test_unknowns_never_become_free(patch, reason):
     result = estimate_call({**CALL, **patch})
     assert result["amount"] is None and result["reason"] == reason
+
+
+def test_run_cost_summary_reuses_request_price_snapshots():
+    summary = summarize_calls([CALL, {**CALL, "status": "interrupted"},
+                               {**CALL, "pricing": {**PRICE, "currency": "USD"}}])
+    assert summary["currencies"] == {
+        "CNY": {"amount": pytest.approx(0.0031), "calls": 1},
+        "USD": {"amount": pytest.approx(0.0031), "calls": 1},
+    }
+    assert summary["unpriced_calls"] == 1
+    assert summary["reasons"] == {"request_unconfirmed": 1}
+
+
+def test_team_persists_derived_cost_summary_with_run_calls(services):
+    from ruojing.runtime.team import Team
+
+    svc = services(lambda *_: reply("ok"))
+    project_id = svc.storage.create_project("运行费用记录", "web", "2d")["id"]
+    team = Team(svc)
+    run = dict(id="run-cost", project_id=project_id, usage={"prompt_tokens": 0, "completion_tokens": 0})
+    team._add_usage(run, {"prompt_tokens": 1000, "completion_tokens": 200}, "task:build", [CALL])
+    assert run["cost_summary"]["currencies"]["CNY"]["amount"] == pytest.approx(0.0031)
+    assert run["session_model_calls"]["task:build"] == [CALL]
 
 
 def test_explicit_free_zero_and_flat_input_pricing():

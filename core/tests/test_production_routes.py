@@ -171,16 +171,17 @@ def test_blender_single_expert_cannot_claim_success_without_using_blender(servic
 
 
 def test_blender_export_evidence_survives_recovery(services, monkeypatch):
-    from pathlib import Path
-    from ruojing.modeling.blender_rt import BlenderRT
+    from test_creation_sources import SyntheticBlender
+    from ruojing.tools import builtin
 
     svc = services(lambda *_: reply(""))
     project = svc.storage.create_project("导出", "web", "3d")
     svc.library.toggle_blender_rt(True, 1)
 
-    async def export(_self, path, *, selection_only):
-        Path(path).write_bytes(b"controlled-glb-export-fixture")
-    monkeypatch.setattr(BlenderRT, "export_glb", export)
+    # The controlled adapter supplies both the scene revision and a valid GLB.
+    rt = SyntheticBlender()
+    svc.scene_observer.client_factory = lambda: rt
+    monkeypatch.setattr(builtin, "_rt_client", lambda _: rt)
     ctx = ToolContext(svc, project["id"], state={"production_route": "blender"})
     ok, result = asyncio.run(registry.call(ctx, "blender_rt_export", {"name": "scene"}, ["blender_rt_export"]))
     assert ok, result.text

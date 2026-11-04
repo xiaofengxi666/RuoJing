@@ -65,7 +65,14 @@ def test_tripo_text_to_model_uses_v3_endpoints(tripo):
         return httpx.Response(200, json={"code": 0, "data": {"task_id": "task_1"}})
 
     calls = install(task_handler(create))
-    assert asyncio.run(provider.generate(prompt="a knight")) == model3d.GeneratedModel(GLB, "task_1")
+    from ruojing.providers.task_receipts import observe
+    receipts = []
+    with observe(receipts.append):
+        assert asyncio.run(provider.generate(prompt="a knight")) == model3d.GeneratedModel(GLB, "task_1")
+    assert [r["event"] for r in receipts] == ["provider.request", "provider.task"]
+    assert receipts[1]["provider"] == "tripo" and receipts[1]["task_id"] == "task_1"
+    assert receipts[1]["operation"] == "generation/text-to-model"
+    assert receipts[0]["request_id"] == receipts[1]["request_id"]
     assert all(c.url.host in {"openapi.tripo3d.ai", "cdn.example"} for c in calls)
     assert [c.url.path for c in calls][:2] == ["/v3/generation/text-to-model", "/v3/tasks/task_1"]
     assert calls[0].headers["authorization"] == "Bearer k"

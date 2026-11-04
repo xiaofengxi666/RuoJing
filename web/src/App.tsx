@@ -9,6 +9,7 @@ import Sidebar from './components/Sidebar'
 import ProjectView from './components/ProjectView'
 import ProjectsPage from './components/ProjectsPage'
 import SettingsPage, { type SettingsTab } from './components/SettingsPage'
+import UpdatesPage from './components/UpdatesPage'
 import GuidePage from './components/GuidePage'
 import NewProjectDialog from './components/NewProjectDialog'
 import HomePage, { type CreationRequest } from './components/HomePage'
@@ -16,14 +17,16 @@ import { uploadAttachments } from './components/ComposerAttachments'
 import CommunityPage from './components/CommunityPage'
 import CanvasPage from './components/CanvasPage'
 import ModelSelector from './components/ModelSelector'
+import TaskInbox from './components/TaskInbox'
 import CapabilityPage, { type CapabilityKind, type CapabilitySection } from './components/CapabilityPage'
 
 export type View =
   | { kind: 'home'; team?: TeamProfile }
   | { kind: 'projects' }
   | { kind: CapabilityKind; section?: CapabilitySection }
-  | { kind: 'project'; tab: Tab }
+  | { kind: 'project'; tab: Tab; runId?: string }
   | { kind: 'settings'; tab?: SettingsTab }
+  | { kind: 'updates' }
   | { kind: 'guide' }
   | { kind: 'community' }
   | { kind: 'canvas' }
@@ -44,7 +47,7 @@ const storedView = (): View => {
     return localStorage.getItem(LAST_PROJECT_KEY) ? { kind, tab: storedTab() } : { kind: 'projects' }
   }
   if (kind === 'storage') return { kind: 'settings', tab: 'storage' }
-  if (kind === 'projects' || kind === 'settings' || kind === 'guide' || kind === 'community' || kind === 'canvas' || kind === 'experts' || kind === 'skills' || kind === 'extensions') {
+  if (kind === 'projects' || kind === 'settings' || kind === 'updates' || kind === 'guide' || kind === 'community' || kind === 'canvas' || kind === 'experts' || kind === 'skills' || kind === 'extensions') {
     return { kind }
   }
   // Remembering a project alone must not bypass the creation home page.
@@ -63,6 +66,7 @@ export default function App() {
   const sidebarVisible = compact ? mobileNavOpen : !collapsed
   const [showNew, setShowNew] = useState<'create' | 'open' | null>(null)
   const [creating, setCreating] = useState(false)
+  const [templateDraft, setTemplateDraft] = useState<{ pid: string; text: string } | null>(null)
   const [error, setError] = useState('')
   const [toast, setToast] = useState('')
   const toastTimer = useRef<number | undefined>(undefined)
@@ -167,16 +171,17 @@ export default function App() {
     toastTimer.current = window.setTimeout(() => setToast(''), 3200)
   }, [])
 
-  const changeModel = useCallback(async (model: string) => {
-    if (!settings || model === settings.llm.model) return
+  const changeModel = useCallback(async (model: string, effort?: Settings['llm']['reasoning_effort']) => {
+    if (!settings || (model === settings.llm.model && (effort === undefined || effort === settings.llm.reasoning_effort))) return
     if (modelSavePending.current) throw new Error('模型正在切换，请稍后重试')
     modelSavePending.current = true
     setChangingModel(true)
     setError('')
     try {
-      const saved = await api.putSettings({ llm: { model } })
+      const saved = await api.putSettings({ llm: { model, ...(effort === undefined ? {} : { reasoning_effort: effort }) } })
       applySettings(saved)
-      notify(`已切换到 ${saved.llm.model}`)
+      // Reasoning changes keep the picker open and show their confirmation inside it.
+      if (effort === undefined) notify(`已切换到 ${saved.llm.model}`)
     } catch (e) {
       throw new Error('切换模型失败：' + errMsg(e))
     } finally {
@@ -190,11 +195,13 @@ export default function App() {
     localStorage.setItem(SIDEBAR_KEY, v ? '1' : '0')
   }
 
-  const openProject = (pid: string, tab?: Tab) => {
+  const openProject = (pid: string, tab?: Tab, runId?: string) => {
     setSelectedPid(pid)
     localStorage.setItem(LAST_PROJECT_KEY, pid)
-    setView((v) => ({ kind: 'project', tab: tab ?? (v.kind === 'project' ? v.tab : 'team') }))
+    setView((v) => ({ kind: 'project', tab: tab ?? (v.kind === 'project' ? v.tab : 'team'), runId }))
   }
+
+  const openTask = (pid: string, runId?: string) => openProject(pid, runId ? 'team' : 'context', runId)
 
   const updateProject = useCallback((p: Project) => {
     setProjects((ps) => ps.map((x) => (x.id === p.id ? p : x)))
@@ -217,7 +224,7 @@ export default function App() {
       setProjects((ps) => [p, ...ps.filter((x) => x.id !== p.id)])
       try {
         const attachments = req.attachments ? await uploadAttachments(p.id, req.attachments) : undefined
-        await api.createRun(p.id, { prompt: req.prompt, creation_stage: req.creation_stage, validation_brief: req.validation_brief, mode: req.mode, role: req.role, skill_ids: req.skill_ids, team_id: req.team_id, quality: req.quality, review_plan: req.review_plan, goal_mode: req.goal_mode, knowledge_enabled: req.knowledge_enabled, attachments, workflow: req.workflow, workflow_steps: req.workflow_steps, production_route: req.production_route })
+        await api.createRun(p.id, { prompt: req.prompt, permission_mode: req.permission_mode, creation_stage: req.creation_stage, validation_brief: req.validation_brief, mode: req.mode, role: req.role, skill_ids: req.skill_ids, team_id: req.team_id, quality: req.quality, review_plan: req.review_plan, goal_mode: req.goal_mode, knowledge_enabled: req.knowledge_enabled, attachments, workflow: req.workflow, workflow_steps: req.workflow_steps, production_route: req.production_route })
         notify(req.mode !== 'team' ? '项目已创建，专家已接手任务' : req.review_plan ? '项目已创建，制作人拟好计划后会请你确认' : req.goal_mode ? '项目已创建，专家团将持续推进直到目标达成' : '项目已创建，制作人开始拆解需求')
       } catch (e) {
         setError('项目已创建，但专家团启动失败：' + errMsg(e))
@@ -262,7 +269,7 @@ export default function App() {
       <>
         <button onClick={() => setView({ kind: 'home' })}>创作首页</button>
         <ChevronRight size={12} />
-        <span>{view.kind === 'settings' ? '设置' : view.kind === 'experts' ? '专家中心' : view.kind === 'skills' ? '技能中心' : view.kind === 'extensions' ? '扩展中心' : view.kind === 'community' ? '社区' : view.kind === 'canvas' ? '规则画布' : '使用指南'}</span>
+        <span>{view.kind === 'settings' ? '设置' : view.kind === 'updates' ? '应用更新' : view.kind === 'experts' ? '专家中心' : view.kind === 'skills' ? '技能中心' : view.kind === 'extensions' ? '扩展中心' : view.kind === 'community' ? '社区' : view.kind === 'canvas' ? '创作画布' : '使用指南'}</span>
       </>
     )
   }
@@ -276,6 +283,7 @@ export default function App() {
             onHome={() => setView({ kind: 'home' })}
             onProjects={() => setView({ kind: 'projects' })}
             onSettings={() => setView({ kind: 'settings' })}
+            onUpdates={() => setView({ kind: 'updates' })}
             onGuide={() => setView({ kind: 'guide' })}
             onCommunity={() => setView({ kind: 'community' })}
             onCanvas={() => setView({ kind: 'canvas' })}
@@ -309,13 +317,14 @@ export default function App() {
                 <div className="breadcrumb">{crumbs()}</div>
               </div>
               <div className="top-pills">
+                <TaskInbox onOpen={openTask} />
                 <button
-                  className={'pill' + (view.kind === 'guide' ? ' active' : '')}
+                  className={'pill guide-pill' + (view.kind === 'guide' ? ' active' : '')}
                   onClick={() => setView({ kind: 'guide' })}
                 >
                   使用指南
                 </button>
-                {view.kind !== 'settings' && <ModelSelector key={view.kind} disabled={creating} onSettings={() => setView({ kind: 'settings', tab: 'llm' })} />}
+                {view.kind !== 'settings' && view.kind !== 'updates' && <ModelSelector key={view.kind} disabled={creating} onSettings={() => setView({ kind: 'settings', tab: 'llm' })} />}
               </div>
             </div>
 
@@ -331,6 +340,8 @@ export default function App() {
 
             {view.kind === 'settings' ? (
               <SettingsPage initialTab={view.tab} onSaved={reloadMeta} />
+            ) : view.kind === 'updates' ? (
+              <UpdatesPage />
             ) : view.kind === 'guide' ? (
               <GuidePage onStart={() => setView({ kind: 'home' })} onSettings={(tab) => setView({ kind: 'settings', tab })} />
             ) : view.kind === 'community' ? (
@@ -344,7 +355,10 @@ export default function App() {
                 key={project.id}
                 project={project}
                 tab={view.tab}
-                onTab={(tab) => setView({ kind: 'project', tab })}
+                initialRunId={view.runId}
+                initialDraft={templateDraft?.pid === project.id ? templateDraft.text : undefined}
+                onInitialDraftConsumed={() => setTemplateDraft(null)}
+                onTab={(tab) => setView({ kind: 'project', tab, runId: view.runId })}
                 onProjectUpdated={updateProject}
                 onError={setError}
                 onDeleted={async () => {
@@ -380,9 +394,10 @@ export default function App() {
                 onSettings={(tab) => setView({ kind: 'settings', tab })}
                 onGuide={() => setView({ kind: 'guide' })}
                 onCapability={(kind, section) => setView({ kind, section })}
-                onExampleCreated={(p) => {
+                onExampleCreated={(p, prompt) => {
                   setProjects((ps) => [p, ...ps.filter((x) => x.id !== p.id)])
-                  openProject(p.id, 'play')
+                  setTemplateDraft(prompt ? { pid: p.id, text: prompt } : null)
+                  openProject(p.id, prompt || p.engine !== 'web' ? 'team' : 'play')
                 }}
               />
             )}

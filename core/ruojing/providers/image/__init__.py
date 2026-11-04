@@ -1,8 +1,9 @@
-"""Text-to-image backends behind one interface: DashScope (通义万相), OpenAI-compatible images API, ComfyUI."""
+"""Image generation and reference editing, with explicit provider capabilities."""
 import asyncio
 import base64
 import copy
 import json
+import io
 import random
 import uuid
 from dataclasses import dataclass, field
@@ -56,6 +57,7 @@ async def _download(client: httpx.AsyncClient, url: str) -> GeneratedImage:
 class ImageProvider:
     id = "base"
     name = "base"
+    supports_reference = False
 
     def __init__(self, config: dict):
         self.config = config
@@ -103,14 +105,25 @@ class DashScopeImages(ImageProvider):
 class OpenAIImages(ImageProvider):
     id = "openai"
     name = "OpenAI 兼容 Images API"
+    supports_reference = True
 
-    async def generate(self, prompt, *, size="1024x1024", negative=NEGATIVE, n=1):
+    async def generate(self, prompt, *, size="1024x1024", negative=NEGATIVE, n=1, reference=None):
         base = self.config.get("base_url", "https://api.openai.com/v1").rstrip("/")
         body = {"model": self.config.get("model", "gpt-image-1"), "prompt": f"{prompt}\nAvoid: {negative}",
                 "size": size, "n": max(1, min(n, 4))}
         async with httpx.AsyncClient(timeout=300) as client:
-            response = await client.post(f"{base}/images/generations", json=body,
-                                         headers={"Authorization": f"Bearer {self.config['api_key']}"})
+            headers = {"Authorization": f"Bearer {self.config['api_key']}"}
+            if reference is not None:
+                # Normalize supported uploads (including WebP/GIF) without changing the source asset.
+                from PIL import Image, ImageOps
+                output = io.BytesIO()
+                with Image.open(reference) as picture:
+                    ImageOps.exif_transpose(picture).convert("RGBA").save(output, format="PNG")
+                response = await client.post(f"{base}/images/edits", headers=headers,
+                    data={key: str(value) for key, value in body.items()},
+                    files={"image": ("reference.png", output.getvalue(), "image/png")})
+            else:
+                response = await client.post(f"{base}/images/generations", json=body, headers=headers)
             if response.status_code >= 400:
                 raise ImageError(f"图片接口失败 HTTP {response.status_code}",
                     error_code=http_error_code(response.status_code))

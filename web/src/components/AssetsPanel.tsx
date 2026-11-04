@@ -1,5 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react'
-import { Box, ExternalLink, File, ImageIcon, LoaderCircle, Music, RefreshCw, Sparkles } from 'lucide-react'
+import { Box, ExternalLink, File, ImageIcon, LoaderCircle, Music, RefreshCw, Sparkles, Video } from 'lucide-react'
+import { ResourceVideo } from './CanvasGenerationNodes'
 import { api, downloadResource, errMsg, fmtTime } from '../api'
 import { ResourceImage, ResourceLink } from './Resource'
 import { useEvents, type Subscribe } from '../events'
@@ -16,6 +17,7 @@ const KINDS: { id: AssetKind | 'all'; label: string }[] = [
   { id: 'all', label: '全部' },
   { id: 'image', label: '图片' },
   { id: 'model', label: '模型' },
+  { id: 'video', label: '视频' },
   { id: 'audio', label: '音频' },
   { id: 'file', label: '其他' },
 ]
@@ -37,8 +39,8 @@ const MODEL_MODES: { id: ModelMode; label: string }[] = [
   { id: 'parametric', label: '低模参数化（Blender）' },
 ]
 
-const KIND_ICON = { image: ImageIcon, model: Box, audio: Music, file: File }
-const KIND_LABEL: Record<string, string> = { image: '图片', model: '模型', audio: '音频', file: '文件' }
+const KIND_ICON = { image: ImageIcon, model: Box, video: Video, audio: Music, file: File }
+const KIND_LABEL: Record<string, string> = { image: '图片', model: '模型', video: '视频', audio: '音频', file: '文件' }
 
 export default function AssetsPanel({ project, subscribe }: Props) {
   const [assets, setAssets] = useState<Asset[]>([])
@@ -79,7 +81,7 @@ export default function AssetsPanel({ project, subscribe }: Props) {
   const images = sorted.filter((a) => a.kind === 'image')
 
   const open = (a: Asset) => {
-    if (a.kind === 'image' || a.kind === 'model') setViewing(a)
+    if (a.kind === 'image' || a.kind === 'model' || a.kind === 'video') setViewing(a)
     else void downloadResource(a.url, a.name).catch(e => setError(errMsg(e)))
   }
 
@@ -167,7 +169,7 @@ export default function AssetsPanel({ project, subscribe }: Props) {
           wide
           title={
             <>
-              {viewing.name} <span className="muted small">{viewing.kind === 'model' ? '3D 模型' : '图片'}</span>
+              {viewing.name} <span className="muted small">{KIND_LABEL[viewing.kind]}</span>
             </>
           }
           onClose={() => setViewing(null)}
@@ -177,7 +179,7 @@ export default function AssetsPanel({ project, subscribe }: Props) {
             </ResourceLink>
           }
         >
-          {viewing.kind === 'model' ? (
+          {viewing.kind === 'video' ? <div style={{ height: 420, position: 'relative' }}><ResourceVideo asset={viewing} /></div> : viewing.kind === 'model' ? (
             <Suspense fallback={<div className="model-viewer" />}>
               <ModelViewer url={viewing.url} />
             </Suspense>

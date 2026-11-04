@@ -63,7 +63,7 @@ def feedback_items(store, pid):
 
 
 def ensure_idle(store, pid):
-    if any(run["status"] in ACTIVE for run in store.list_runs(pid, include_events=False)):
+    if store.has_active_runs(pid, statuses=ACTIVE):
         raise LibraryConflict("请先结束本项目的制作任务，再记录试玩反馈或安排下一轮")
 
 

@@ -24,7 +24,8 @@ export const RUN_STATUS_LABEL: Record<RunStatus, string> = {
 
 export const NOTE_KIND_LABEL: Record<TeamNote['kind'], string> = { decision: '决定', interface: '约定', issue: '问题', handoff: '交接', rejected: '否定方案' }
 
-export const byCreatedDesc = (a: Run, b: Run) => (a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0)
+export const byCreatedDesc = (a: Pick<Run, 'id' | 'created_at'>, b: Pick<Run, 'id' | 'created_at'>) =>
+  a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : a.id < b.id ? 1 : a.id > b.id ? -1 : 0
 
 type Base = { id: string; ts: string; task_id: string | null; agent: string | null }
 
@@ -79,6 +80,12 @@ export function reduceFeed(feed: FeedItem[], ev: RuoEvent, taskTitle: (id: strin
   const isOpenStream = (x: FeedItem) => x.kind === 'text' && x.streaming && x.task_id === ev.task_id
 
   switch (ev.type) {
+    case 'job.background':
+      return push(feed, { ...base, kind: 'status', tone: 'info', text: '资产任务已转到后台，专家可继续处理独立工作。' })
+    case 'agent.waiting':
+      return push(feed, { ...base, kind: 'status', tone: 'info', text: '正在等待后台资产任务；有补充要求可以继续发送。' })
+    case 'job.delivered':
+      return push(feed, { ...base, kind: 'status', tone: d.ok ? 'info' : 'warn', text: d.ok ? '后台任务结果已交给专家继续处理。' : '后台任务未成功，已将结果交给专家处理。' })
     case 'run.routing':
       return push(feed, { ...base, kind: 'status', tone: 'info', text: d.routing.reason })
     case 'acceptance.updated':
@@ -261,6 +268,8 @@ export function reduceRun(run: Run, ev: RuoEvent): Run {
         estimated_tokens: d.estimated_tokens, unknown_requests: d.unknown_requests },
         usage: d.usage ?? run.usage,
         pause_reason: d.action === 'paused' ? 'run_token_budget' : d.action === 'increased' ? null : run.pause_reason }
+    case 'run.cost':
+      return { ...run, cost_summary: d.cost_summary ?? run.cost_summary }
     case 'plan.proposed':
       return { ...run, plan_proposal: d as Run['plan_proposal'] }
     case 'plan.created':
@@ -274,30 +283,34 @@ export function reduceRun(run: Run, ev: RuoEvent): Run {
       }
     case 'task.status': {
       if (!ev.task_id) return run
+      const tasks = run.tasks.map((t) => {
+        if (t.id !== ev.task_id) return t
+        const status = (d.status ?? t.status) as TaskStatus
+        return {
+          ...t,
+          status,
+          result: d.result ?? t.result,
+          error: d.error ?? t.error,
+          artifacts: d.artifacts ?? t.artifacts,
+          changes: d.changes ?? t.changes,
+          termination_reason: d.termination_reason ?? t.termination_reason,
+          steps: d.steps ?? t.steps,
+          diagnostics: d.diagnostics ?? t.diagnostics,
+          engine_checks: d.engine_checks ?? t.engine_checks,
+          qa: d.qa ?? t.qa,
+          peer_review_report: d.peer_review_report ?? t.peer_review_report,
+          review_results: d.review_results ?? t.review_results,
+          experience: d.experience ?? t.experience,
+          playtests: d.playtests ?? t.playtests,
+          started_at: status === 'running' && !t.started_at ? ev.ts : t.started_at,
+          finished_at: TERMINAL_TASK_STATUSES.includes(status) ? ev.ts : t.finished_at,
+        }
+      })
       return {
         ...run,
-        tasks: run.tasks.map((t) => {
-          if (t.id !== ev.task_id) return t
-          const status = (d.status ?? t.status) as TaskStatus
-          return {
-            ...t,
-            status,
-            result: d.result ?? t.result,
-            error: d.error ?? t.error,
-            artifacts: d.artifacts ?? t.artifacts,
-            changes: d.changes ?? t.changes,
-            termination_reason: d.termination_reason ?? t.termination_reason,
-            steps: d.steps ?? t.steps,
-            diagnostics: d.diagnostics ?? t.diagnostics,
-            engine_checks: d.engine_checks ?? t.engine_checks,
-            qa: d.qa ?? t.qa,
-            peer_review_report: d.peer_review_report ?? t.peer_review_report,
-            experience: d.experience ?? t.experience,
-            playtests: d.playtests ?? t.playtests,
-            started_at: status === 'running' && !t.started_at ? ev.ts : t.started_at,
-            finished_at: TERMINAL_TASK_STATUSES.includes(status) ? ev.ts : t.finished_at,
-          }
-        }),
+        tasks,
+        review_results: tasks.flatMap(task => task.review_results ?? []),
+        cost_summary: d.cost_summary ?? run.cost_summary,
       }
     }
     default:

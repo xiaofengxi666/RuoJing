@@ -1,0 +1,10 @@
+{
+  "checks": [
+    "desktop/mobile inbox opens the older actionable run instead of the latest completed run",
+    "pagination loads 67 unique records and preserves selection of an actionable run beyond page one",
+    "lost response retry creates one run, preserves its request ID and displays queued state",
+    "a queue overflow refreshes the current run without a page reload"
+  ],
+  "errors": [],
+  "scope": "isolated synthetic UI records; no live model, payment or real gameplay verdict"
+}

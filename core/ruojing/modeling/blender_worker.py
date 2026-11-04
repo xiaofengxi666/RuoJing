@@ -266,14 +266,14 @@ def load(path):
         bpy.ops.wm.open_mainfile(filepath=str(path), load_ui=False, use_scripts=False)
     else:
         bpy.ops.wm.read_factory_settings(use_empty=True)
-        if path.suffix.lower() in {".glb", ".gltf"}:
+        if path.suffix.lower() in {".glb", ".gltf", ".vrm"}:
             bpy.ops.import_scene.gltf(filepath=str(path))
         elif path.suffix.lower() == ".fbx":
             bpy.ops.import_scene.fbx(filepath=str(path))
         elif path.suffix.lower() == ".obj":
             bpy.ops.wm.obj_import(filepath=str(path))
         else:
-            raise ValueError("只支持 .blend/.glb/.gltf/.fbx/.obj")
+            raise ValueError("只支持 .blend/.glb/.gltf/.vrm/.fbx/.obj")
     for ob in [o for o in bpy.context.scene.objects if o.type in {"CAMERA", "LIGHT"}]:
         bpy.data.objects.remove(ob, do_unlink=True)
     return visible_meshes()
@@ -401,6 +401,74 @@ def inspect(path, out_glb=None):
         export_glb(out_glb)
         info["glb"] = out_glb
     return info
+
+
+def delivery_inspect(path):
+    """Measure actual imported vertices, preserving the GLB origin and scale.
+
+    Blender's importer converts glTF +Y up to Blender +Z up. Convert measurements
+    back to glTF coordinates; do not normalize, centre, or re-export the model.
+    """
+    import runpy
+    read_glb = runpy.run_path(str(Path(__file__).with_name("gltf.py")))["read_glb"]
+    document, _ = read_glb(Path(path).read_bytes())
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    bpy.ops.import_scene.gltf(filepath=str(Path(path).resolve()))
+    scene = bpy.context.scene
+    scene.frame_set(0)
+    bpy.context.view_layer.update()
+    dg = bpy.context.evaluated_depsgraph_get()
+    minimum, maximum = [math.inf] * 3, [-math.inf] * 3
+    nodes, materials, triangles, vertices = [], set(), 0, 0
+    bone_shapes = {bone.custom_shape for ob in scene.objects if ob.type == "ARMATURE"
+                   for bone in ob.pose.bones if bone.custom_shape}
+
+    def gltf_vector(point):
+        return [float(point.x), float(point.z), float(-point.y)]
+
+    for ob in scene.objects:
+        if ob in bone_shapes:
+            continue  # Importer-created bone display shapes are not asset geometry.
+        ev = ob.evaluated_get(dg)
+        node = dict(name=ob.name, position_m=gltf_vector(ev.matrix_world.translation), triangles=0)
+        nodes.append(node)
+        if ob.type != "MESH":
+            continue
+        mesh = ev.to_mesh()
+        try:
+            node["triangles"] = sum(len(p.vertices) - 2 for p in mesh.polygons)
+            triangles += node["triangles"]
+            for polygon in mesh.polygons:
+                if polygon.material_index < len(mesh.materials) and mesh.materials[polygon.material_index]:
+                    materials.add(mesh.materials[polygon.material_index].name)
+            for vertex in mesh.vertices:
+                point = gltf_vector(ev.matrix_world @ vertex.co)
+                if not all(math.isfinite(v) for v in point):
+                    raise ValueError("模型顶点包含无法测量的坐标")
+                vertices += 1
+                for axis in range(3):
+                    minimum[axis] = min(minimum[axis], point[axis])
+                    maximum[axis] = max(maximum[axis], point[axis])
+        finally:
+            ev.to_mesh_clear()
+    if not vertices:
+        raise ValueError("默认场景中没有可测量的网格顶点")
+    clips = []
+    fps = scene.render.fps / scene.render.fps_base
+    for clip in document.get("animations", []):
+        name = clip.get("name", "")
+        actions = [action for action in bpy.data.actions
+                   if action.name == name or (name and action.name.startswith(name + "_"))]
+        # NLA track names preserve glTF clip identity when actions use slot names.
+        for ob in scene.objects:
+            if ob.animation_data:
+                actions += [strip.action for track in ob.animation_data.nla_tracks if track.name == name
+                            for strip in track.strips if strip.action]
+        duration = max(((a.frame_range[1] - a.frame_range[0]) / fps for a in actions if action_fcurves(a)), default=0)
+        clips.append(dict(name=name, duration=float(duration)))
+    return dict(blender_version=bpy.app.version_string, frame=0, unit="meter", up_axis="+Y",
+                dimensions_m=[maximum[i] - minimum[i] for i in range(3)], min_m=minimum, max_m=maximum,
+                triangles=triangles, materials=sorted(materials), nodes=nodes, animations=clips)
 
 
 def action_fcurves(action):
@@ -655,14 +723,38 @@ def contact_sheet(png, out_png, frame_width, frame_height, rows, columns, min_fr
     return dict(png=out_png, width=w, height=h, scale=scale)
 
 
+def avatar_source(path, out_glb, motion_names=None):
+    bpy.ops.wm.open_mainfile(filepath=str(Path(path).resolve()), load_ui=False, use_scripts=False)
+    bpy.context.scene.frame_set(0)
+    Path(out_glb).parent.mkdir(parents=True, exist_ok=True)
+    preserve_keys = bool(motion_names) and all(bpy.data.actions.get(name) and bpy.data.actions[name].get('ruojing_motion_bake') for name in motion_names)
+    bpy.ops.export_scene.gltf(filepath=str(Path(out_glb).resolve()), export_format="GLB", export_extras=True,
+        export_animations=True, export_skins=True, export_morph=True, export_materials="EXPORT",
+        export_force_sampling=not preserve_keys, export_animation_mode="ACTIONS", export_def_bones=False,
+        export_optimize_animation_size=False, export_try_sparse_sk=False)
+    return dict(glb=out_glb, source=path)
+
+
 def main(args):
     op = args["operation"]
-    if op == "model":
+    if op == "motion_bake":
+        import runpy
+        worker = runpy.run_path(str(Path(__file__).with_name("motion_worker.py")))
+        emit(worker["run"](args, globals()))
+    elif op in {"character_adjust", "character_validate"}:
+        import runpy
+        worker = runpy.run_path(str(Path(__file__).with_name("character_worker.py")))
+        emit(worker["run"](args, globals()))
+    elif op == "model":
         emit(build_model(args["spec"], args["out_blend"], args["out_glb"]))
+    elif op == "avatar_source":
+        emit(avatar_source(args["path"], args["out_glb"], args.get('motion_names')))
     elif op == "views":
         emit(views(args["path"], args["out_dir"], args.get("px", 512), args.get("names")))
     elif op == "inspect":
         emit(inspect(args["path"], args.get("out_glb")))
+    elif op == "delivery_inspect":
+        emit(delivery_inspect(args["path"]))
     elif op == "merge_clips":
         emit(merge_clips(args["paths"], args["clips"], args["out_glb"]))
     elif op == "sprites":

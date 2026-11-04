@@ -169,7 +169,8 @@ class CreatorBoundary:
                 if scope["path"].startswith("/files/"):
                     extra += [(b"content-security-policy", b"sandbox; default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'")]
                 else:
-                    extra += [(b"content-security-policy", b"frame-ancestors 'none'; object-src 'none'; base-uri 'self'; script-src 'self'")]
+                    # Bundled model decoders need WebAssembly and local Blob workers; JS eval stays disallowed.
+                    extra += [(b"content-security-policy", b"frame-ancestors 'none'; object-src 'none'; base-uri 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:")]
                 message = {**message, "headers": [*message.get("headers", []), *extra]}
             await send(message)
         await self.app(scope, receive, guarded_send)

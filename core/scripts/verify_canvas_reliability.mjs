@@ -45,7 +45,7 @@ try {
   const { evaluate, waitFor, send } = browser
   await send('Page.addScriptToEvaluateOnNewDocument', { source: `
     sessionStorage.setItem('ruojing.session:'+location.origin,${JSON.stringify(token)});
-    localStorage.setItem('ruojing.view','canvas');
+    localStorage.setItem('ruojing.view','canvas');localStorage.setItem('ruojing.canvasCompact','off');
     window.probe = {failSave:false, loseSaveResponse:false, delay:0, started:[], canvasStarted:[], canvasTasks:[], status:'running', assist:null};
     const nativeFetch = window.fetch.bind(window);
     window.fetch = async (url, options={}) => {
@@ -117,7 +117,7 @@ try {
   mark('快速编辑立即执行：等待保存并传递版本；提交后仍未标为已生效')
 
   await evaluate('probe.status="failed";probe.delay=0')
-  await waitFor(`document.querySelector('[data-node=rule] .cv-status').textContent === '失败'`, 'run failure')
+  await waitFor(`document.querySelector('[data-node=rule] .cv-status').textContent.startsWith('失败')`, 'run failure')
   await settle()
   assert.equal((await call('GET', url)).doc.nodes[0].synced.then, '结束游戏')
   mark('执行失败：保留待同步内容和原来的生效版本')
@@ -135,8 +135,8 @@ try {
   mark('完成回填只确认提交快照，运行期间的新编辑仍待同步')
 
   // Delayed AI response, then a conflicting local field edit.
-  await clickText('AI 助手', '.cv-side-tabs button')
   await browser.click('[data-node=rule] .cv-node-head')
+  await clickText('AI 助手', '.cv-side-tabs button')
   await waitFor(`!!document.querySelector('.cv-instruction')`, 'selected rule')
   await setText('.cv-instruction', '修改碰撞结果')
   await clickText('生成修改建议', '.cv-side-body button')
@@ -275,7 +275,7 @@ try {
   assert.deepEqual((await evaluate('probe.canvasStarted[0].body.node_ids')).sort(), ['rule','rule2'])
   await setText(thenField, '工作流执行中继续编辑')
   await evaluate(`probe.canvasTasks=probe.canvasTasks.map(t=>({...t,status:t.canvas_node_ids.includes('rule')?'completed':'failed'}));probe.status='incomplete'`)
-  await waitFor(`document.querySelector('[data-node=rule2] .cv-status')?.textContent === '失败'`, 'partial workflow failure')
+  await waitFor(`document.querySelector('[data-node=rule2] .cv-status')?.textContent.startsWith('失败')`, 'partial workflow failure')
   await settle()
   const partial = (await call('GET', url)).doc
   assert.equal(partial.nodes[0].synced.then, '第一条工作流规则')

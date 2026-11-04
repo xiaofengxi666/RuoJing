@@ -18,6 +18,7 @@ from .storage import new_id
 from .retrieval import rank
 from .capabilities import TeamInput, MCPInput, ROLE_IDS, engineer_for
 from .skillpacks import pack_skills
+from .skill_context import catalog_prompt, select_catalog
 ENGINEER_ROLES = {"godot_engineer", "web_engineer", "engine_engineer"}
 ENGINE_IDS = {"godot", "web", "aot", "wechat", "android", "cocos", "unity", "unreal"}
 BLENDER_MCP_ID = "mcp-blender"
@@ -357,7 +358,7 @@ class Library:
             return self.save("knowledge", body, item_id, origin=historical.get("origin"))
 
     def save(self, kind: str, body: SkillInput | KnowledgeInput | TeamInput | MCPInput, item_id: str | None = None,
-             *, origin: dict | None = None):
+             *, origin: dict | None = None, market_source: dict | None = None, market_references: list | None = None):
         with self._lock:
             if kind == "teams":
                 skills = {item["id"]: item for item in self.skills()}
@@ -383,6 +384,14 @@ class Library:
                 item["builtin"] = False
                 if old:
                     data.setdefault("skill_versions", {}).setdefault(item_id, []).append(copy.deepcopy(old))
+                if market_source is not None:
+                    item["marketplace"] = copy.deepcopy(market_source)
+                    item["references"] = list(market_references or [])
+                elif old and old.get("marketplace"):
+                    item["marketplace"] = copy.deepcopy(old["marketplace"])
+                    item["references"] = list(old.get("references", []))
+                    if any(item[key] != old[key] for key in ("name", "description", "instructions")):
+                        item["marketplace"]["locally_modified"] = True
                 if origin:
                     item["origin"] = copy.deepcopy(origin)
             elif kind == "knowledge":
@@ -471,7 +480,25 @@ class Library:
                 raise KeyError(version)
             body = SkillInput(**{k: v for k, v in historical.items() if k in SkillInput.model_fields},
                               expected_version=expected_version)
-            return self.save("skills", body, item_id, origin={"restored_from": version, "actor": "user"})
+            return self.save("skills", body, item_id, origin={"restored_from": version, "actor": "user"},
+                             market_source=historical.get("marketplace"),
+                             market_references=historical.get("references"))
+
+    def install_market_skill(self, body: SkillInput, source: dict, references: list[str], expected_version: int | None):
+        with self._lock:
+            existing = next((item for item in self._data["skills"]
+                             if item.get("marketplace", {}).get("market_url") == source["market_url"]
+                             and item["marketplace"].get("asset_id") == source["asset_id"]), None)
+            if existing:
+                if expected_version is None and existing["marketplace"].get("sha256") == source["sha256"] and not existing["marketplace"].get("locally_modified"):
+                    return copy.deepcopy(existing)
+                if expected_version != existing["version"]:
+                    raise LibraryConflict("该市场技能已安装或已被修改，请刷新并预览后确认更新")
+            elif expected_version is not None:
+                raise LibraryConflict("待更新的技能已被删除，请刷新后重新安装")
+            body = body.model_copy(update={"expected_version": expected_version, "enabled": False, "activation": "on_demand"})
+            return self.save("skills", body, existing["id"] if existing else None,
+                             market_source=source, market_references=references)
 
     def snapshot(self, project: dict, prompt: str, settings, skill_ids: list[str] | None = None,
                  role: str | None = None, knowledge_enabled: bool = True, workspace: dict | None = None):
@@ -538,8 +565,6 @@ class Library:
                 knowledge_catalog.append(dict(item, digest=digest(item["content"])))
         listed = {item["id"] for item in [*knowledge, *knowledge_catalog]}
         knowledge_index = [self.freeze_knowledge(item) for item in applicable if item["id"] not in listed]
-        tokens = set(re.findall(r"[a-z0-9_]{2,}|[\u4e00-\u9fff]{2}", prompt.lower()))
-        tokens.update(prompt[i:i + 2] for i in range(len(prompt) - 1) if all("\u4e00" <= c <= "\u9fff" for c in prompt[i:i + 2]))
         catalog = None
         if skill_ids is None:
             # 自动模式按生效方式拆分：常驻 Skill 整段注入；按需 Skill 连同正文冻结为目录，由专家用 use_skill 加载。
@@ -547,12 +572,12 @@ class Library:
             catalog = [item for item in skills if item["activation"] != "always"
                        and (not role or not item["roles"] or role in item["roles"])]
             skills = [item for item in skills if item["activation"] == "always"]
-            def relevance(item):
-                text = (item["name"] + " " + item["description"]).lower()
-                return sum(token in text for token in tokens)
-            kept = {item["id"] for item in sorted(catalog, key=relevance, reverse=True)[:MAX_CATALOG_SKILLS]}
-            omitted_catalog = len(catalog) - len(kept)
-            catalog = [item for item in catalog if item["id"] in kept]
+            catalog_roles = [role] if role else sorted(ROLE_IDS - ENGINEER_ROLES | {engineer_for(project["engine"])})
+            if project["engine"] != "web":
+                catalog_roles = [identity for identity in catalog_roles if identity != "playtester"]
+            chosen = select_catalog(catalog, prompt, catalog_roles, MAX_CATALOG_SKILLS)
+            omitted_catalog = len(catalog) - len(chosen)
+            catalog = chosen
         # A bounded per-role skill context prevents custom skills from displacing the current task.
         selected, sizes = [], {role: 0 for role in ROLE_IDS}
         for item in skills:
@@ -634,15 +659,17 @@ def pinned_chars(snapshot: dict, role: str) -> int:
     return sum(len(item["instructions"]) for item in snapshot.get("skills", []) if not item["roles"] or role in item["roles"])
 
 
-def context_prompt(snapshot: dict, role: str) -> str:
+def context_prompt(snapshot: dict, role: str, *, query: str = "", skill_ids: list[str] | None = None) -> str:
     parts = []
     for skill in snapshot.get("skills", []):
         if not skill["roles"] or role in skill["roles"]:
             parts.append(f"## Skill：{skill['name']}（{skill['id']} v{skill['version']}）\n{skill['instructions']}")
-    if catalog := catalog_for(snapshot, role):
-        parts.append("## 可按需加载的 Skill\n以下 Skill 已启用且适用于你，正文未展开。开始工作前对照任务挑选相关的，"
-                     "用 use_skill 加载后再动手；与任务无关的不要加载。\n"
-                     + "\n".join(f"- {item['id']}：{item['name']} — {item['description']}" for item in catalog))
+    catalog = catalog_for(snapshot, role)
+    if skill_ids is not None:
+        allowed = set(skill_ids)
+        catalog = [item for item in catalog if item['id'] in allowed]
+    if catalog:
+        parts.append(catalog_prompt(catalog, query))
     if snapshot.get("memories"):
         parts.append("## 长期记忆\n" + "\n".join(f"- {item['text']}" for item in snapshot["memories"]))
     for item in snapshot.get("knowledge", []):

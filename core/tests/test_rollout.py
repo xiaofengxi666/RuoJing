@@ -398,8 +398,8 @@ def test_summary_resume_does_not_reexecute_finished_team_tasks(services):
         await restored.restore()
         await asyncio.gather(*list(restored.active.values()))
         assert restored.get(run["id"])["status"] == "completed"
-        assert len(restored_svc.model.requests) == 1
-        assert not restored_svc.model.requests[0]["tools"]
+        # Delivery summaries use persisted facts; recovery needs no new model call.
+        assert not restored_svc.model.requests
 
     asyncio.run(scenario())
 

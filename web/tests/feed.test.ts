@@ -7,6 +7,17 @@ const event = (type: string, task_id: string, data: Record<string, unknown>): Ru
   type, task_id, data, seq: 1, ts: '2026-10-10T10:00:00Z', project_id: 'p', run_id: 'r', agent: 'qa',
 })
 
+test('background receipt and waiting do not mark a tool completed', () => {
+  let feed = reduceFeed([], event('tool.started', 'asset', { call_id: 'c1', tool: 'generate_image' }), () => '')
+  feed = reduceFeed(feed, event('job.background', 'asset', { job_id: 'j1', call_id: 'c1' }), () => '')
+  feed = reduceFeed(feed, event('agent.waiting', 'asset', { job_ids: ['j1'] }), () => '')
+  assert.equal(feed.find(item => item.kind === 'tool')?.done, false)
+  feed = reduceFeed(feed, event('tool.completed', 'asset', { call_id: 'c1', ok: true, output: 'synthetic asset' }), () => '')
+  feed = reduceFeed(feed, event('job.delivered', 'asset', { job_id: 'j1', ok: true }), () => '')
+  assert.equal(feed.find(item => item.kind === 'tool')?.done, true)
+  assert.equal(feed.filter(item => item.kind === 'tool').length, 1)
+})
+
 test('peer review evidence survives live updates and hook audits stay quiet unless actionable', () => {
   const report = { passed: false, summary: '接口需修复', files: { 'src/input.js': 'revision' },
     issues: [{ severity: 'major', owner: 'web_engineer', path: 'src/input.js', detail: '导出名称与调用方不一致' }] }
@@ -40,6 +51,18 @@ test('run budget events update usage without feed noise and survive pause/resume
   run = reduceRun(run, event('run.status', '', { status: 'queued', pause_reason: null }))
   assert.equal(run.finished_at, null)
   assert.equal(run.status, 'queued')
+})
+
+test('review evidence and cost estimates survive live run updates', () => {
+  const costs = { currencies: { CNY: { amount: 0.02, calls: 2 } }, unpriced_calls: 1, reasons: { price_missing: 1 } }
+  const review = { id: 'review_1', run_id: 'r', task_id: 'qa', session_id: 'task:qa', source: 'qa' as const,
+    reviewer_role: 'qa', decision: 'failed' as const, summary: '发现回归', findings: [], evidence_refs: [] }
+  let run = reduceRun({ tasks: [{ id: 'qa', status: 'running' }] } as unknown as Run,
+    event('task.status', 'qa', { status: 'incomplete', review_results: [review] }))
+  run = reduceRun(run, event('run.cost', '', { cost_summary: costs }))
+  assert.deepEqual(run.tasks[0].review_results, [review])
+  assert.deepEqual(run.cost_summary, costs)
+  assert.deepEqual(reduceFeed([], event('run.cost', '', { cost_summary: costs }), () => ''), [])
 })
 
 test('automatic route upgrades are visible and survive event replay', () => {

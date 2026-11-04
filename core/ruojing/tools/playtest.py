@@ -17,11 +17,13 @@ from ..visual import (ROLE_FOCUS, ImageRegion, VisualIssue, VisualReview, active
                       digest, image_source, read_image, snapshot_image, validate_visual_sources,
                       issue_origin, visual_ledger)
 from .builtin import QAIssue
+from ..runtime.actions import PLAY_GAME, REPORT_EXPERIENCE
 
 
 @registry.register("play_game", "在隔离浏览器实际试玩 Web 游戏：桌面键盘/鼠标或手机触屏，保存操作、状态断言、错误和截图。每次从全新页面开始，不能执行任意 JS。", PlayScenario,
-                   replay_safe=True)
+                   replay_safe=True, contract=PLAY_GAME)
 async def play_game(ctx: ToolContext, args: PlayScenario):
+    await ctx.services.scene_observer.refresh_imports(ctx.project_id)
     if ctx.project["engine"] != "web":
         raise ToolFailure("当前实际试玩仅支持 Web 游戏")
     if contract := ctx.state.get("acceptance"):
@@ -43,9 +45,16 @@ async def play_game(ctx: ToolContext, args: PlayScenario):
         ctx.progress(f"正在启动隔离浏览器试玩：{args.name}（{args.device}，共 {len(args.steps)} 步）")
         result = await run_scenario(browser, storage.game_dir(ctx.project_id), output, args)
     result.update(id=identity, revision=revision, scenario=args.model_dump())
+    await ctx.services.scene_observer.refresh_imports(ctx.project_id, required=False)
     if storage.game_revision(ctx.project_id) != revision:
         result["ok"] = False
         result["errors"].append("试玩过程中工程发生变化，证据已失效，请重新试玩")
+    from ..asset_delivery import record_runtime
+    if delivery := record_runtime(storage, ctx.project_id, revision, result):
+        result["model_delivery"] = delivery
+        if delivery["status"] != "passed":
+            result["ok"] = False
+            result["errors"].append("模型交付未通过；查看 model_delivery 的目标路径和检查项，修复后重新检查与试玩")
     for screenshot in result["screenshots"]:
         screenshot["url"] = f"/files/{ctx.project_id}/{relative}/{screenshot['file']}"
         _, metadata = read_image(safe_join(output, screenshot["file"]))
@@ -58,6 +67,8 @@ async def play_game(ctx: ToolContext, args: PlayScenario):
     summary["scenario"] = args.model_dump()
     summary["capture_environment"] = result.get("capture_environment", {})
     summary["performance"] = result.get("performance", {})
+    if "model_delivery" in result:
+        summary["model_delivery"] = result["model_delivery"]
     if result.get("profile_cleanup", {}).get("removed") is False:
         summary["profile_cleanup"] = result["profile_cleanup"]
     if not result["ok"]:
@@ -329,7 +340,7 @@ class ExperienceArgs(BaseModel):
 
 
 @registry.register("report_experience", "提交游戏体验报告。按固定清单的设备与流程核对真实操作、断言和截图评审；无清单则桌面/手机全流程。通过前自动重跑本轮修复前的场景，缺失/失败不能绕过。", ExperienceArgs,
-                   replay_safe=True)
+                   replay_safe=True, contract=REPORT_EXPERIENCE)
 async def report_experience(ctx: ToolContext, args: ExperienceArgs):
     entries = [get_evidence(ctx, identity) for identity in dict.fromkeys(args.evidence_ids)]
     # Visual findings cannot be hidden by omitting an evidence ID from the report.

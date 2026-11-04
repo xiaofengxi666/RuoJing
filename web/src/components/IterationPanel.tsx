@@ -9,8 +9,8 @@ type Form = Omit<IterationFeedbackInput, 'request_id' | 'expected_revision' | 'c
 const blank = (): Form => ({ reviewer: '', player: 'self', understanding: 'unknown', replay: 'unknown',
   observations: '', highlights: '', decision: 'adjust', reason: '', next_change: '' })
 
-export default function IterationPanel({ project, revision, onDraft, readOnly = false, filterRevision }: {
-  project: Project; revision?: string; onDraft?: (draft: IterationDraft) => void; readOnly?: boolean; filterRevision?: string
+export default function IterationPanel({ project, revision, onDraft, readOnly = false, filterRevision, initiallyOpen = false, onCollapse }: {
+  project: Project; revision?: string; onDraft?: (draft: IterationDraft) => void; readOnly?: boolean; filterRevision?: string; initiallyOpen?: boolean; onCollapse?: () => void
 }) {
   const [items, setItems] = useState<IterationFeedback[]>([])
   const [currentRevision, setCurrentRevision] = useState('')
@@ -57,8 +57,8 @@ export default function IterationPanel({ project, revision, onDraft, readOnly = 
     finally { setBusy(false) }
   }
   const visibleItems = filterRevision ? items.filter(item => item.revision === filterRevision) : items
-  return <details className="iteration-panel" open={readOnly}>
-    <summary>{readOnly ? '真人试玩与迭代决定' : '记录真人试玩与下一轮决定'}{loaded ? ' · ' + visibleItems.length + ' 条记录' : ''}</summary>
+  return <details className="iteration-panel" open={readOnly || initiallyOpen}>
+    <summary onClick={onCollapse ? event => { event.preventDefault(); onCollapse() } : undefined}>{readOnly ? '真人试玩与迭代决定' : '记录真人试玩与下一轮决定'}{loaded ? ' · ' + visibleItems.length + ' 条记录' : ''}</summary>
     <p>记录观察，再决定保留、调整或停止。反馈独立于工程与自动试玩验收，不会把未通过项改为通过。</p>
     {!readOnly && <>
       <ValidationBriefSummary stage={project.creation_stage} brief={project.validation_brief}/>

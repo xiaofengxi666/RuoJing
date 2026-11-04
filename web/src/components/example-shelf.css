@@ -13,10 +13,21 @@
 .example-action { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 40px; margin: 10px 14px 14px; border: 1px solid var(--border-strong); border-radius: 10px; background: var(--bg-panel); color: var(--text); font-size: 12px; font-weight: 500; }
 .example-action:hover:not(:disabled) { border-color: var(--text); background: var(--text); color: var(--bg-panel); }
 .example-action:disabled { opacity: .55; cursor: not-allowed; }
+.example-cover { position: relative; aspect-ratio: 16 / 10; }
+.example-cover img { position: absolute; width: 100%; height: 100%; object-fit: cover; }
+.example-cover img[hidden] { display: none; }
+.example-actions { display: flex; gap: 8px; padding: 12px; }
+.example-actions .example-action { margin: 0; flex: 1; min-height: 44px; }
+.example-play { background: var(--brand-ink); border-color: var(--brand-ink); color: white; }
+.example-preview { height: min(64vh, 600px); min-height: 320px; background: var(--surface); border-radius: 12px; overflow: hidden; }
+.example-preview iframe { width: 100%; height: 100%; border: 0; }
+.example-preview > p { padding: 24px; }
+.example-preview-note { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 12px; font-size: 12px; color: var(--text-dim); }
 @media (max-width: 800px) {
   .example-grid { grid-template-columns: minmax(0, 1fr); }
   .example-card { flex-direction: row; flex-wrap: wrap; }
-  .example-cover { aspect-ratio: auto; width: 84px; font-size: 30px; }
+  .example-cover { aspect-ratio: 16 / 9; width: 100%; font-size: 30px; }
   .example-body { min-width: 0; flex: 1; padding: 12px 12px 4px; }
   .example-action { flex-basis: 100%; margin: 4px 12px 12px; }
+  .example-actions { width: 100%; }
 }

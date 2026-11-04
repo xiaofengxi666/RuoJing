@@ -39,23 +39,77 @@ if(token)addEventListener("load",function(){setTimeout(function(){document.docum
 
 
 class PreviewServer:
+    MAX_SNAPSHOT_BYTES = 64 * 1024 * 1024
+    MAX_CACHE_BYTES = 256 * 1024 * 1024
+
     def __init__(self, storage):
         self.storage = storage
         self.server = None
         self.thread = None
         self.lock = threading.RLock()
         self.grants: dict[str, tuple[str, str, float]] = {}
+        self.frozen: dict[str, tuple[str | None, dict[str, bytes]]] = {}
+
+    def _expire(self):
+        self.grants = {key: value for key, value in self.grants.items() if value[2] > time.monotonic()}
+        self.frozen = {key: value for key, value in self.frozen.items() if key in self.grants}
+
+    def grant_files(self, identity: str, files: dict[str, bytes], relative: str,
+                    parent_origin: str, *, project_id: str | None = None) -> str:
+        """Serve an immutable, bounded in-memory build on the existing game origin."""
+        if relative not in files:
+            raise ValueError("快照缺少试玩入口")
+        size = sum(len(data) for data in files.values())
+        if size > self.MAX_SNAPSHOT_BYTES:
+            raise ValueError("稳定试玩快照超过 64 MiB，请精简资源后重试")
+        if project_id is not None:
+            self.storage.get_project(project_id)
+        with self.lock:
+            self._start()
+            self._expire()
+            key = next((k for k, value in self.grants.items() if value[:2] == (identity, parent_origin)), None)
+            if key is None:
+                while self.grants and (len(self.grants) >= 256 or
+                        sum(len(data) for _, items in self.frozen.values() for data in items.values()) + size > self.MAX_CACHE_BYTES):
+                    oldest = min(self.grants, key=lambda item: self.grants[item][2])
+                    self.grants.pop(oldest)
+                    self.frozen.pop(oldest, None)
+                key = secrets.token_urlsafe(24)
+                self.frozen[key] = (project_id, dict(files))
+            self.grants[key] = (identity, parent_origin, time.monotonic() + 3600)
+            return f"http://127.0.0.1:{self.server.server_port}/p/{key}/{quote(relative, safe='/')}"
+
+    def snapshot(self, pid: str, relative: str, parent_origin: str) -> dict:
+        """Freeze current source; edits in another run cannot change this preview's assets."""
+        from .storage import FileConflictError
+        with self.storage._lock:
+            revision = self.storage.game_revision(pid)
+            files, size = {}, 0
+            for name in self.storage.list_game_files(pid):
+                path = ordinary_file(self.storage.game_dir(pid), name)
+                size += path.stat().st_size
+                if size > self.MAX_SNAPSHOT_BYTES:
+                    raise ValueError("稳定试玩快照超过 64 MiB，请精简资源后重试")
+                files[name] = path.read_bytes()
+            if revision != self.storage.game_revision(pid):
+                raise FileConflictError("工程正在变化，请稍后重新加载试玩")
+            accepted = any(version["revision"] == revision and version["accepted"]
+                           for version in self.storage.history.list(pid))
+            url = self.grant_files(f"snapshot:{pid}:{revision}", files, relative, parent_origin, project_id=pid)
+            return dict(url=url, revision=revision, accepted=accepted, snapshot=True)
 
     def grant(self, pid: str, relative: str, parent_origin: str) -> str:
         self.storage.get_project(pid)
         ordinary_file(self.storage.game_dir(pid), relative)
         with self.lock:
             self._start()
-            self.grants = {key: value for key, value in self.grants.items() if value[2] > time.monotonic()}
+            self._expire()
             # Reuse one project/origin grant while it remains active; refresh doesn't reset the game.
             key = next((k for k, v in self.grants.items() if v[:2] == (pid, parent_origin)), None) or secrets.token_urlsafe(24)
             if len(self.grants) >= 256 and key not in self.grants:
-                self.grants.pop(next(iter(self.grants)))
+                removed = next(iter(self.grants))
+                self.grants.pop(removed)
+                self.frozen.pop(removed, None)
             self.grants[key] = (pid, parent_origin, time.monotonic() + 3600)
             return f"http://127.0.0.1:{self.server.server_port}/p/{key}/{quote(relative, safe='/')}"
 
@@ -78,11 +132,20 @@ class PreviewServer:
                         raise ValueError("invalid preview")
                     with owner.lock:
                         pid, parent_origin, expires = owner.grants.get(parts[2], (None, None, 0))
+                        frozen = owner.frozen.get(parts[2])
                     if expires <= time.monotonic():
                         raise ValueError("expired preview")
-                    owner.storage.get_project(pid)
-                    path = ordinary_file(owner.storage.game_dir(pid), parts[3] or "index.html")
-                    data = path.read_bytes()
+                    if frozen is not None:
+                        project_id, files = frozen
+                        if project_id is not None:
+                            owner.storage.get_project(project_id)
+                        name = parts[3] or "index.html"
+                        data = files[name]
+                        path = Path(name)
+                    else:
+                        owner.storage.get_project(pid)
+                        path = ordinary_file(owner.storage.game_dir(pid), parts[3] or "index.html")
+                        data = path.read_bytes()
                     if path.suffix.lower() in {".html", ".htm"}:
                         html = data.decode("utf-8", errors="replace")
                         hook = CONSOLE_HOOK.replace("PARENT_ORIGIN", json.dumps(parent_origin).replace("<", "\\u003c"))
@@ -133,7 +196,9 @@ class PreviewServer:
 
     def revoke(self, pid):
         with self.lock:
-            self.grants = {key: value for key, value in self.grants.items() if value[0] != pid}
+            self.grants = {key: value for key, value in self.grants.items()
+                           if value[0] != pid and self.frozen.get(key, (None, {}))[0] != pid}
+            self._expire()
 
     def close(self):
         if self.server:
@@ -142,3 +207,4 @@ class PreviewServer:
             self.thread.join(timeout=2)
             self.server = self.thread = None
         self.grants.clear()
+        self.frozen.clear()

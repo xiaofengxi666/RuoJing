@@ -70,7 +70,7 @@ test('template reuse remaps graph identity and removes project-specific state, w
   const next=appendGraph(emptyDoc(),source,{x:100,y:200})
   assert.equal(next.edges[0].from,next.nodes[0].id); assert.notEqual(next.nodes[0].id,source.nodes[0].id)
   assert.equal(next.nodes[0].synced,null); assert.equal(next.nodes[0].evidence,null); assert.equal(next.nodes[0].source_key,null)
-  assert.deepEqual(next.nodes[0].exec,source.nodes[0].exec); assert.ok(hasItems(next.nodes[0])); assert.equal(next.nodes[0].data.items[0].binding,null)
+  assert.deepEqual(next.nodes[0].exec,{...source.nodes[0].exec,group:next.nodes[0].exec?.group}); assert.notEqual(next.nodes[0].exec?.group,source.nodes[0].exec?.group); assert.ok(hasItems(next.nodes[0])); assert.equal(next.nodes[0].data.items[0].binding,null)
   assert.throws(()=>appendGraph({...emptyDoc(),nodes:Array(399).fill(source.nodes[0])},source,{x:0,y:0}),/400/)
   assert.equal(source.nodes[0].source_key,'old')
 })

@@ -11,6 +11,8 @@ from pathlib import Path
 import httpx
 
 from ...operations import OperationError, http_error_code
+from ..task_receipts import record as record_task
+from ..task_receipts import Generation, guard
 
 
 class Model3DError(OperationError):
@@ -65,7 +67,7 @@ async def _poll(client: httpx.AsyncClient, url: str, headers: dict, read, interv
                                error_code=http_error_code(response.status_code), uncertain=True)
         done, result, error = read(response.json())
         if error:
-            raise Model3DError(error)
+            raise Model3DError(error, error_code="REMOTE_TASK_FAILED")
         if done:
             return result
         await asyncio.sleep(interval)
@@ -76,6 +78,7 @@ class Model3DProvider:
     id = "base"
     name = "base"
     modes = ("text", "image")
+    supports_multiview = False
 
     def __init__(self, config: dict):
         self.config = config
@@ -85,6 +88,13 @@ class Model3DProvider:
 
     async def generate(self, *, prompt: str = "", image: Path | None = None) -> GeneratedModel:
         raise NotImplementedError
+
+    generation_recipe = None
+
+    def generation_receipt(self, *, prompt="", image=None, images=None):
+        if self.generation_recipe is None:
+            return None
+        return Generation(self.id, self.base, self.config, self.generation_recipe, prompt=prompt, image=image, images=images)
 
     rig_types: tuple[str, ...] = ()  # 支持的骨架类型；为空表示不支持绑骨
 
@@ -99,6 +109,7 @@ class Tripo(Model3DProvider):
     name = "Tripo3D"
     base = "https://openapi.tripo3d.ai/v3"
     model = "tripo-v3.1"  # 固定模型版本，保证同一项目的产出一致
+    generation_recipe = {"model": model, "version": 1}
     rig_types = RIG_TYPES
     # 人形用 v1.0 绑骨（90+ 人形预设只适用于它），其他骨架用 v2.5
     rig_models = {"biped": "v1.0-20240301"}
@@ -113,18 +124,35 @@ class Tripo(Model3DProvider):
     def _headers(self) -> dict:
         return {"Authorization": f"Bearer {self.config['api_key']}"}
 
-    async def _create(self, client: httpx.AsyncClient, endpoint: str, body: dict) -> dict:
+    async def _create(self, client: httpx.AsyncClient, endpoint: str, body: dict, *, generation=None, stage=None) -> dict:
+        request = generation.begin(stage, endpoint) if generation else None
         response = await client.post(f"{self.base}/{endpoint}", headers=self._headers(), json=body)
         try:
             data = response.json()
         except ValueError:
+            if generation:
+                raise Model3DError("Tripo 提交结果无法解析，请核对服务方状态。", uncertain=True) from None
             data = {"code": response.status_code, "message": response.text[:300]}
         if response.status_code in {401, 403, 429} or response.status_code >= 500:
+            if generation and response.status_code < 500:
+                generation.rejected(request)
             detail = str(data.get("message", ""))[:300] if isinstance(data, dict) else ""
             if self.config.get("api_key"):
                 detail = detail.replace(self.config["api_key"], "***")
             raise Model3DError(f"Tripo 请求失败 HTTP {response.status_code}：{detail}",
-                               error_code=http_error_code(response.status_code))
+                               error_code=http_error_code(response.status_code),
+                               uncertain=bool(generation and response.status_code >= 500))
+        task_id = (data.get("data") or {}).get("task_id") if isinstance(data, dict) and isinstance(data.get("data"), dict) else None
+        if isinstance(data, dict) and data.get("code") == 0 and isinstance(task_id, str) and task_id.strip():
+            if generation:
+                generation.accepted(request, task_id)
+            else:
+                record_task(self.id, task_id, endpoint)
+        elif generation:
+            if isinstance(data, dict) and type(data.get("code")) is int and data["code"] != 0:
+                generation.rejected(request)
+            else:
+                raise Model3DError("Tripo 提交结果缺少有效任务回执，请核对服务方状态。", uncertain=True)
         return data
 
     async def _submit(self, client: httpx.AsyncClient, endpoint: str, body: dict) -> str:
@@ -158,25 +186,32 @@ class Tripo(Model3DProvider):
         if not url:
             raise Model3DError("Tripo 没有返回模型地址")
         # 模型地址 5 分钟后过期，任务成功后立即下载
-        return (await client.get(url, timeout=300)).content
+        response = await client.get(url, timeout=300)
+        response.raise_for_status()
+        return response.content
 
     async def generate(self, *, prompt="", image=None):
-        async with httpx.AsyncClient(timeout=120) as client:
-            if image is not None:
-                token = await self._upload(client, image, "图片")
-                created = await self._create(client, "generation/image-to-model", {"input": token, "model": self.model})
-                if created.get("code") != 0:
-                    # 官方文档对图生模型的字段名前后不一（input / file_token）；创建失败不计费，换字段重试一次
-                    created = await self._create(client, "generation/image-to-model",
-                                                 {"file_token": token, "model": self.model})
-            else:
-                created = await self._create(client, "generation/text-to-model",
-                                             {"prompt": prompt[:1000], "model": self.model})
-            if created.get("code") != 0:
-                raise Model3DError(f"Tripo 提交失败：{created.get('message', created)}")
-            task_id = created["data"]["task_id"]
-            task = await self._wait(client, task_id)
-            return GeneratedModel(await self._download(client, (task.get("output") or {}).get("model_url")), task_id)
+        generation = self.generation_receipt(prompt=prompt, image=image)
+        with guard(generation.records):
+            async with httpx.AsyncClient(timeout=120) as client:
+                task_id = generation.final_task
+                if not task_id:
+                    if image is not None:
+                        token = await self._upload(client, image, "图片")
+                        created = await self._create(client, "generation/image-to-model", {"input": token, "model": self.model},
+                                                     generation=generation, stage="image")
+                        if created.get("code") != 0:
+                            # 仅在服务方明确拒绝创建后尝试兼容字段；未知提交结果不会进入此分支。
+                            created = await self._create(client, "generation/image-to-model",
+                                                         {"file_token": token, "model": self.model}, generation=generation, stage="image")
+                    else:
+                        created = await self._create(client, "generation/text-to-model",
+                                                     {"prompt": prompt[:1000], "model": self.model}, generation=generation, stage="text")
+                    if created.get("code") != 0:
+                        raise Model3DError(f"Tripo 提交失败：{created.get('message', created)}")
+                    task_id = created["data"]["task_id"]
+                task = await self._wait(client, task_id)
+                return GeneratedModel(await self._download(client, (task.get("output") or {}).get("model_url")), task_id)
 
     def preset(self, rig_type: str, motion: str) -> str | None:
         if rig_type == "biped":
@@ -246,9 +281,11 @@ class Tripo(Model3DProvider):
 
 
 class Meshy(Model3DProvider):
+    supports_multiview = True
     id = "meshy"
     name = "Meshy"
     base = "https://api.meshy.ai/openapi"
+    generation_recipe = {"version": 1, "art_style": "realistic", "enable_pbr": True, "should_texture": True}
     rig_types = ("biped",)  # API 只支持带贴图的人形；四足仅网页版可用
     # 动作库 500+ 条，文档未给出稳定的 id 对照，运行时按名称搜索（候选词按优先级排列）
     search_terms = {"idle": ["idle"], "walk": ["walking", "walk"], "run": ["running", "run"], "jump": ["jump"],
@@ -268,39 +305,66 @@ class Meshy(Model3DProvider):
             return False, None, f"Meshy 任务失败：{(data.get('task_error') or {}).get('message', status)}"
         return status == "SUCCEEDED", data, None
 
-    async def _submit(self, client: httpx.AsyncClient, path: str, body: dict) -> str:
+    async def _submit(self, client: httpx.AsyncClient, path: str, body: dict, *, generation=None, stage=None) -> str:
+        request = generation.begin(stage, path) if generation else None
         response = await client.post(f"{self.base}/{path}", headers=self._headers(), json=body)
         if response.status_code in {401, 403, 429} or response.status_code >= 500:
-            raise Model3DError(f"Meshy 请求失败 HTTP {response.status_code}", error_code=http_error_code(response.status_code))
+            if generation and response.status_code < 500:
+                generation.rejected(request)
+            raise Model3DError(f"Meshy 请求失败 HTTP {response.status_code}", error_code=http_error_code(response.status_code),
+                               uncertain=bool(generation and response.status_code >= 500))
         try:
             created = response.json()
         except ValueError:
             created = {"message": response.text[:300]}
-        if "result" not in created:
-            raise Model3DError(f"Meshy 提交失败：{created.get('message', created)}")
+        if not isinstance(created, dict) or not isinstance(created.get("result"), str) or not created["result"].strip():
+            if generation and 400 <= response.status_code < 500:
+                generation.rejected(request)
+            raise Model3DError("Meshy 提交失败或缺少有效任务回执，请核对服务方状态。",
+                               uncertain=bool(generation and response.status_code < 400))
+        if generation:
+            generation.accepted(request, created["result"])
+        else:
+            record_task(self.id, created["result"], path)
         return created["result"]
 
     async def _wait(self, client: httpx.AsyncClient, path: str) -> dict:
         return await _poll(client, f"{self.base}/{path}", self._headers(), self._read)
 
-    async def generate(self, *, prompt="", image=None):
-        async with httpx.AsyncClient(timeout=120) as client:
-            if image is not None:
-                task_id = await self._submit(client, "v1/image-to-3d", {
-                    "image_url": _data_uri(image), "should_texture": True, "enable_pbr": True})
-                task = await self._wait(client, f"v1/image-to-3d/{task_id}")
-            else:
-                preview = await self._submit(client, "v2/text-to-3d",
-                                             {"mode": "preview", "prompt": prompt[:600], "art_style": "realistic"})
-                await self._wait(client, f"v2/text-to-3d/{preview}")
-                # 绑骨要求带贴图的模型，引用 refine 任务而不是 preview
-                task_id = await self._submit(client, "v2/text-to-3d",
-                                             {"mode": "refine", "preview_task_id": preview, "enable_pbr": True})
-                task = await self._wait(client, f"v2/text-to-3d/{task_id}")
-            url = (task.get("model_urls") or {}).get("glb")
-            if not url:
-                raise Model3DError("Meshy 没有返回 glb 地址")
-            return GeneratedModel((await client.get(url, timeout=300)).content, task_id)
+    async def generate(self, *, prompt="", image=None, images=None):
+        if images and (image is not None or not 2 <= len(images) <= 4):
+            raise Model3DError("多视图需要 2–4 张图片，不能同时指定单图输入", error_code="INVALID_INPUT")
+        generation = self.generation_receipt(prompt=prompt, image=image, images=images)
+        with guard(generation.records):
+            async with httpx.AsyncClient(timeout=120) as client:
+                task_id = generation.final_task
+                if images:
+                    if not task_id:
+                        task_id = await self._submit(client, "v1/multi-image-to-3d", {
+                            "image_urls": [_data_uri(path) for path in images], "should_texture": True, "enable_pbr": True},
+                            generation=generation, stage="multiview")
+                    task = await self._wait(client, f"v1/multi-image-to-3d/{task_id}")
+                elif image is not None:
+                    if not task_id:
+                        task_id = await self._submit(client, "v1/image-to-3d", {
+                            "image_url": _data_uri(image), "should_texture": True, "enable_pbr": True},
+                            generation=generation, stage="image")
+                    task = await self._wait(client, f"v1/image-to-3d/{task_id}")
+                else:
+                    if not task_id:
+                        preview = generation.task("preview") or await self._submit(client, "v2/text-to-3d",
+                            {"mode": "preview", "prompt": prompt[:600], "art_style": "realistic"},
+                            generation=generation, stage="preview")
+                        await self._wait(client, f"v2/text-to-3d/{preview}")
+                        task_id = await self._submit(client, "v2/text-to-3d",
+                            {"mode": "refine", "preview_task_id": preview, "enable_pbr": True}, generation=generation, stage="refine")
+                    task = await self._wait(client, f"v2/text-to-3d/{task_id}")
+                url = (task.get("model_urls") or {}).get("glb")
+                if not url:
+                    raise Model3DError("Meshy 没有返回 glb 地址")
+                response = await client.get(url, timeout=300)
+                response.raise_for_status()
+                return GeneratedModel(response.content, task_id)
 
     async def action_id(self, client: httpx.AsyncClient, motion: str) -> int | None:
         if motion in self._action_cache:

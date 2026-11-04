@@ -1,0 +1,36 @@
+.vrm-motion-library { margin:14px 0; padding:12px; border:1px solid #584166; border-radius:8px; background:#1b1522; font-size:11px; min-width:0; }
+.vrm-motion-library summary { cursor:pointer; color:#d9b3ed; display:flex; justify-content:space-between; gap:8px; }
+.vrm-motion-library summary span { font-size:10px; color:#ad94bb; }
+.vrm-motion-library p, .vrm-motion-library small { line-height:1.6; color:#b49cc1; }
+.vrm-motion-library label { display:flex; flex-direction:column; gap:6px; margin:12px 0; }
+.vrm-motion-library select, .vrm-motion-library input:not([type=checkbox]):not([type=file]) { width:100%; max-width:100%; min-width:0; padding:9px; border:1px solid #604773; border-radius:6px; background:#19141f; color:#e5dcec; font:inherit; color-scheme:dark; }
+.vrm-motion-library button { border:1px solid #604773; border-radius:6px; background:#292130; color:#e5dcec; cursor:pointer; }
+.vrm-motion-library button:disabled { opacity:.5; cursor:wait; }
+.vrm-motion-library :is(button,select,input):focus-visible { outline:2px solid #c9a4eb; outline-offset:2px; }
+.mw-properties > .vrm-motion-library { margin:14px; grid-column:1 / -1; }
+.vrm-motion-library .vrm-motion-toggle { flex-direction:row; align-items:center; }
+.vrm-motion-toggle input { width:auto; margin:0; }
+.vrm-motion-buttons { display:flex; flex-wrap:wrap; gap:7px; }
+.vrm-motion-library button { font-size:11px; padding:7px 10px; }
+.vrm-motion-info { display:flex; flex-direction:column; gap:6px; padding:5px 0; }
+.vrm-motion-omitted small { display:block; margin-top:6px; overflow-wrap:anywhere; }
+.vrm-motion-export { margin-top:14px; padding-top:8px; border-top:1px solid #483151; }
+.vrm-motion-export h4 { font-size:12px; font-weight:500; }
+.vrm-motion-export > small { display:block; margin-top:8px; font-size:10px; }
+.vrm-motion-library .vrm-motion-error { color:#efa7a7; }
+.vrm-motion-bake { margin-top:16px; padding-top:12px; border-top:1px solid #604773; }
+.vrm-motion-bake h4 { margin:0; font-size:12px; font-weight:500; }
+.vrm-motion-bake > small { display:block; margin-top:8px; }
+.vrm-motion-corrections { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
+.vrm-motion-job { margin-top:12px; border:1px solid #574166; border-radius:6px; padding:10px; overflow-wrap:anywhere; }
+.vrm-motion-job p { margin:6px 0; }
+.vrm-motion-job[data-status=blocked] { border-color:#8c555b; }
+.vrm-motion-downloads { display:flex; flex-wrap:wrap; gap:10px; margin:8px 0; }
+.model-motion-status { position:absolute; top:70px; left:12px; right:12px; margin:0; padding:6px; font-size:10px; color:#d7b9e6; background:#241c2cdd; border-radius:5px; pointer-events:none; }
+.model-motion-status.error { color:#f4b0aa; }
+@media(max-width:800px) {
+  .cw-layout:has(.vrm-motion-library) { grid-template-columns:minmax(0,1fr); }
+  .cw-layout:has(.vrm-motion-library) .cw-preview { grid-row:1; min-height:520px; }
+  .cw-layout:has(.vrm-motion-library) .cw-library { grid-row:2; max-height:600px; border-top:1px solid #45314e; border-right:0; }
+  .cw-layout:has(.vrm-motion-library) .cw-review { grid-row:3; }
+}

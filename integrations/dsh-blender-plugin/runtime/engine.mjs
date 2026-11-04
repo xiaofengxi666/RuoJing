@@ -758,7 +758,8 @@ export function createEngine(opts = {}) {
     metrics.lastCmdAt = Date.now();
     // S12（宿主集成 · 契约 §3）：在飞计数（blender_quiet 的判据）+「会改场景」的命令完成后
     // scene_version += 1。opts.noMark 的两类例外见 addon.send 的注释。
-    viewStore.beginCommand();
+    const sceneObservation = String(type) === 'get_scene_revision';
+    if (!sceneObservation) viewStore.beginCommand();
     const sceneChanging = isSceneChangingCommand(type) && !(opts && opts.noMark);
     try {
       const r = await rawSend(type, params, timeoutMs);
@@ -785,7 +786,7 @@ export function createEngine(opts = {}) {
       throw e;
     } finally {
       metrics.inflight--;
-      viewStore.endCommand();
+      if (!sceneObservation) viewStore.endCommand();
     }
   };
   /**
@@ -2143,7 +2144,7 @@ export function createEngine(opts = {}) {
   // S13（§7.1）：`hostReady` 必须便宜 —— 它每 2 s 被面板轮询一次做门控。
   // 轨迹台账是 `fs.appendFileSync` 到 workDir（本机是 drvfs 挂载），实测一次 ~35 ms：
   // 不加进来会让 /host/ready 从 ~1.5 ms 变成 ~37 ms（比 /health 慢 14 倍），直接违背 §7.1。
-  const TRAJ_SKIP = new Set(['metrics', 'status', 'protocol', 'sceneEpoch', 'hostReady']);
+  const TRAJ_SKIP = new Set(['metrics', 'status', 'protocol', 'sceneEpoch', 'hostReady', 'sceneState']);
   function trajShortHash(s) {
     let h = 0;
     for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0;
@@ -2223,6 +2224,9 @@ export function createEngine(opts = {}) {
     sceneEpoch: sceneEpoch,
     /** S13（§7.1）：`GET /host/ready` 的唯一实现 —— 同步、零 I/O、零 Blender 往返 */
     hostReady: () => hostReady(),
+    // A current main-thread observation, including GUI edits and scene identity.
+    // Unlike /host/* polling this endpoint never registers a UI watcher.
+    sceneState: () => addon.send('get_scene_revision', {}, 5000),
     /** 通道指标快照（inflight / last_cmd / 超时计数） */
     metrics() {
       return { ...metrics, lastCmdAgeMs: metrics.lastCmdAt ? Date.now() - metrics.lastCmdAt : null };

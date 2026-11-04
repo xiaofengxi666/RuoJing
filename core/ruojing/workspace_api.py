@@ -148,7 +148,8 @@ async def delete_schedule(request: Request, pid: str, identity: str, version: in
 async def reports(request: Request, pid: str):
     scheduler = request.app.state.always_on
     items = mutate(lambda: scheduler.reports.list(pid))
-    return {"directory": str(scheduler.reports.root(pid)), "items": list(reversed(items))}
+    return {"directory": str(scheduler.reports.root(pid)), "items": list(reversed(items)),
+            "pending": mutate(lambda: scheduler.report_outbox.summary(pid))}
 
 
 @router.get("/reports/{name}")

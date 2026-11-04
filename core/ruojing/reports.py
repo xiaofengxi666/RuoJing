@@ -42,9 +42,15 @@ class Reports:
             raise KeyError(name)
         return dict(entry, content=safe_join(self.root(pid), name).read_text("utf-8"))
 
-    def write(self, pid, job, run, *, occurrence):
+    def write(self, pid, job, run, *, occurrence, stamp=None):
         """调用方持有 storage 锁；返回索引条目。"""
-        stamp = now()
+        index = self.list(pid)
+        existing = next((entry for entry in index if entry["schedule_id"] == job["id"]
+                         and entry["run_id"] == run["id"] and entry["occurrence"] == occurrence
+                         and entry["status"] == run["status"]), None)
+        if existing and safe_join(self.root(pid), existing["name"]).is_file():
+            return existing
+        stamp = existing["created_at"] if existing else stamp or now()
         suffix = "" if run["status"] in STATUS and run["status"] not in {"interrupted", "awaiting_approval"} else "-" + run["status"]
         name = f"{datetime.fromisoformat(stamp).strftime('%Y%m%d-%H%M%S')}-{job['id']}-{occurrence}{suffix}.md"
         root = self.root(pid)
@@ -52,7 +58,7 @@ class Reports:
         _atomic_write(safe_join(root, name), content.encode("utf-8"))
         entry = dict(name=name, schedule_id=job["id"], schedule_name=job["name"], run_id=run["id"],
                      status=run["status"], occurrence=occurrence, created_at=stamp, size=len(content.encode("utf-8")))
-        index = [r for r in self.list(pid) if r["name"] != name] + [entry]
+        index = [r for r in index if r["name"] != name] + [entry]
         for old in index[:-MAX_REPORTS]:
             safe_join(root, old["name"]).unlink(missing_ok=True)
         _write_json(root / "index.json", index[-MAX_REPORTS:])

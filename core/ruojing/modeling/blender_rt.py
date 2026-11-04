@@ -9,6 +9,7 @@ Blender GUI + DSH Blender Bridge addon（TCP 9876）← server.mjs（HTTP 9877�
 与 blender.py 的区别：blender.py 起 headless 进程、只接受 JSON 参数；这里会把代码送进用户正在
 运行的 Blender 执行（blender_rt_do），属于用户主动开启的高权限通道。
 """
+import asyncio
 import json
 import os
 from urllib.parse import unquote
@@ -105,6 +106,36 @@ class BlenderRT:
         except (ValueError, TypeError):
             meta = {}
         return response.content, meta or {"available": False, "reason": "实时后端未返回实际相机参数，请更新后端"}
+
+    async def wait_until_idle(self, *, timeout_s: float = 5) -> None:
+        """Use the backend's in-flight counter before recovering an uncertain edit.
+
+        This endpoint reads existing state; it neither runs Blender code nor
+        captures an image or registers a host UI watcher. A screenshot alone
+        does not settle a timed-out write.
+        """
+        deadline = asyncio.get_running_loop().time() + timeout_s
+        while (remaining := deadline - asyncio.get_running_loop().time()) > 0:
+            response = await self._request("GET", "/health", timeout=min(2, remaining))
+            data = self._json(response)
+            if response.status_code != 200 or not isinstance(data, dict) or type(data.get("blender_quiet")) is not bool:
+                raise BlenderRTError("实时后端不能确认在途操作状态，请更新后端后再恢复场景观察。")
+            if data.get("ok") is True and data["blender_quiet"] is True:
+                return
+            await asyncio.sleep(min(0.1, max(0, deadline - asyncio.get_running_loop().time())))
+        raise BlenderRTError("Blender 仍有在途操作或尚未稳定；请等待完成后重新观察，暂不导出。")
+
+    async def scene_state(self) -> dict:
+        """Current scene identity and GUI event version; never inferred from /health."""
+        response = await self._request("GET", "/scene/state", timeout=7)
+        data = self._json(response)
+        state = data.get("state") if isinstance(data, dict) else None
+        if (response.status_code != 200 or not isinstance(data, dict) or data.get("ok") is not True or not isinstance(state, dict)
+                or type(state.get("schema")) is not int or state["schema"] != 1 or state.get("scope") != "local_gui_events"
+                or any(not isinstance(state.get(key), str) or not state[key] for key in ("session", "scene", "mode"))
+                or any(type(state.get(key)) is not int or state[key] < 0 for key in ("revision", "file_generation"))):
+            raise BlenderRTError("无法确认当前场景版本，请更新实时后端和 Blender Bridge 插件并重新连接。")
+        return state
 
     async def act(self, code: str, *, timeout_s: float = 120) -> dict:
         """在 Blender 主线程执行代码；执行异常以 error/traceback 字段返回，由调用方决定如何呈现。"""

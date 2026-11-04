@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertCircle,
   ArrowRight,
@@ -19,9 +19,12 @@ import {
   X,
 } from 'lucide-react'
 import { api, errMsg } from '../api'
+import { formatCosts } from '../costs'
 import { localIntent } from '../intent'
 import { useEvents, type Subscribe } from '../events'
-import { byCreatedDesc, reduceFeed, reduceRun, RUN_STATUS_LABEL, type FeedItem } from '../feed'
+import { reduceFeed, reduceRun, RUN_STATUS_LABEL, type FeedItem } from '../feed'
+import { mergeRunSummaries, RunHistoryPages } from '../run-history'
+import type { RunSummary } from '../types'
 import { roleName, useMeta } from '../meta'
 import { progressOf, STEPS } from '../progress'
 import { ACTIVE_RUN_STATUSES, TERMINAL_RUN_STATUSES, type Project, type ProductionRoute, type Run, type RunMode, type RuoEvent, type WorkflowMode } from '../types'
@@ -48,10 +51,14 @@ import { useKnowledgeToggle } from './KnowledgeToggle'
 import PlanReviewCard, { useRunModeMenu } from './PlanReviewCard'
 import CreationSelect from './CreationSelect'
 import type { CallResolution, GameQuality } from '../types'
+import RunEfficiency from './RunEfficiency'
+import ComposerPermissions, { useComposerPermission } from './ComposerPermissions'
+import { useVoiceInput } from './useVoiceInput'
 
 type Props = {
   project: Project
   subscribe: Subscribe
+  initialRunId?: string
   onOpenTab: (tab: Tab) => void
   /** 来自试玩页等处的待发送文字（例如运行错误修复请求），放入合适的输入框后清除。 */
   draft?: string
@@ -86,7 +93,7 @@ const RUN_TONE: Record<string, string> = {
   interrupted: 'warn',
 }
 
-export default function TeamPanel({ project, subscribe, onOpenTab, draft, iterationDraft, onDraftConsumed }: Props) {
+export default function TeamPanel({ project, subscribe, initialRunId, onOpenTab, draft, iterationDraft, onDraftConsumed }: Props) {
   const { roles, blender } = useMeta()
   const input = useRef<HTMLTextAreaElement>(null)
   const recoveryPanel = useRef<HTMLDivElement>(null)
@@ -117,7 +124,12 @@ export default function TeamPanel({ project, subscribe, onOpenTab, draft, iterat
   const [steerDraft, setSteerDraft] = useState('')
 
   // Runs
-  const [runs, setRuns] = useState<Run[]>([])
+  const [runs, setRuns] = useState<RunSummary[]>([])
+  const pages = useMemo(() => new RunHistoryPages(cursor => api.runsPage(project.id, cursor)), [project.id])
+  const [nextCursor, setNextCursor] = useState<string | null>(null)
+  const [listLoading, setListLoading] = useState(false)
+  const [hasActiveRuns, setHasActiveRuns] = useState(false)
+  const listRequest = useRef(0)
   const [runId, setRunId] = useState<string | null>(null)
   const [run, setRun] = useState<Run | null>(null)
   const [detailLoading, setDetailLoading] = useState(false)
@@ -143,27 +155,60 @@ export default function TeamPanel({ project, subscribe, onOpenTab, draft, iterat
   const runMode = useRunModeMenu(mode !== 'expert', submitting)
   const knowledge = useKnowledgeToggle(submitting)
   const attachments = useAttachments({ project, disabled: submitting })
+  const permission = useComposerPermission()
+  const voice = useVoiceInput({ onChange: setPrompt, disabled: submitting || !!(run && ACTIVE_RUN_STATUSES.includes(run.status)) })
 
   const loadRuns = useCallback(async () => {
+    const ticket = ++listRequest.current
+    setListLoading(true)
     try {
-      const list = (await api.runs(project.id)).sort(byCreatedDesc)
-      setRuns(list)
+      const [page, active] = await Promise.all([pages.load(true), api.activeRuns(project.id)])
+      if (!page || ticket !== listRequest.current) return []
+      const list = page.items
+      setHasActiveRuns(active.length > 0)
+      setRuns(current => mergeRunSummaries(current.filter(item => item.id === runIdRef.current), list))
+      setNextCursor(page.next_cursor)
       if (!routeTouched.current && list[0]?.production_route) setProductionRoute(list[0].production_route)
       return list
     } catch (e) {
-      setError(errMsg(e))
+      if (ticket === listRequest.current) setError(errMsg(e))
       return []
+    } finally {
+      if (ticket === listRequest.current) setListLoading(false)
     }
-  }, [project.id])
+  }, [project.id, pages])
+
+  const loadMore = async () => {
+    if (listLoading) return
+    const ticket = listRequest.current
+    setListLoading(true)
+    try {
+      const page = await pages.load()
+      if (page && ticket === listRequest.current) {
+        setRuns(current => mergeRunSummaries(current, page.items))
+        setNextCursor(page.next_cursor)
+      }
+    } catch (e) { if (ticket === listRequest.current) setError(errMsg(e)) }
+    finally { if (ticket === listRequest.current) setListLoading(false) }
+  }
 
   useEffect(() => {
+    let current = true
     loadRuns().then((list) => {
-      if (!runIdRef.current && list.length) selectRun(list[0].id)
+      if (!current) return
+      if (initialRunId) void selectRun(initialRunId)
+      else if (!runIdRef.current && list.length) void selectRun(list[0].id)
       setRunsLoaded(true)
     })
-  }, [loadRuns])
+    return () => { current = false; pages.invalidate(); listRequest.current++; selectionVersion.current++ }
+  }, [loadRuns, initialRunId])
 
   const taskTitle = (id: string) => runRef.current?.tasks.find((t) => t.id === id)?.title ?? id
+
+  // A status event can replace the initial list request before it finishes.
+  useEffect(() => {
+    if (runsLoaded && !runIdRef.current && !initialRunId && runs[0]) void selectRun(runs[0].id)
+  }, [runsLoaded, runs, initialRunId])
 
   const applyEvent = (ev: RuoEvent) => {
     if (seenRef.current.has(ev.seq)) return
@@ -202,6 +247,7 @@ export default function TeamPanel({ project, subscribe, onOpenTab, draft, iterat
         f = reduceFeed(f, ev, taskTitle)
       }
       setRun(runRef.current)
+      setRuns(current => mergeRunSummaries(current, [r]))
       setFeed(f)
     } catch (e) {
       if (version === selectionVersion.current) setError(errMsg(e))
@@ -237,10 +283,9 @@ export default function TeamPanel({ project, subscribe, onOpenTab, draft, iterat
     }
     if (!ev.run_id) return
     if (ev.type === 'run.status') {
+      void loadRuns()
       if (runs.some((r) => r.id === ev.run_id)) {
         setRuns((rs) => rs.map((r) => (r.id === ev.run_id ? { ...r, status: ev.data.status ?? r.status } : r)))
-      } else {
-        loadRuns() // a run started elsewhere (or before the list loaded)
       }
       if (TERMINAL_RUN_STATUSES.includes(ev.data.status)) refreshRunDetail(ev.run_id)
     }
@@ -252,7 +297,7 @@ export default function TeamPanel({ project, subscribe, onOpenTab, draft, iterat
   const submit = async (e?: React.FormEvent) => {
     e?.preventDefault()
     const text = prompt.trim()
-    if (text.length < 2 || submitting) return
+    if (text.length < 2 || submitting || voice.active) return
     if (validationError) { setError(validationError); return }
     if (routeIssue) { setError(routeIssue); return }
     if (mode === 'expert' && !role) return
@@ -267,7 +312,7 @@ export default function TeamPanel({ project, subscribe, onOpenTab, draft, iterat
     setError(null)
     try {
       const refs = attachments.items.length ? await attachments.resolve(project.id) : undefined
-      const r = await api.createRun(project.id, { attachments: refs, prompt: text, creation_stage: creationStage, validation_brief: normalizeBrief(validationBrief), feedback_id: feedbackId, mode, quality: project.engine === 'web' ? quality : undefined, role: mode === 'expert' ? role : undefined, team_id: mode === 'team' && teamId ? teamId : undefined, review_plan: runMode.reviewPlan, goal_mode: runMode.goalMode, knowledge_enabled: knowledge.enabled, workflow, workflow_steps: workflow === 'custom' ? workflowSteps : undefined, production_route: productionRoute })
+      const r = await api.createRun(project.id, { attachments: refs, prompt: text, permission_mode: permission.mode, creation_stage: creationStage, validation_brief: normalizeBrief(validationBrief), feedback_id: feedbackId, mode, quality: project.engine === 'web' ? quality : undefined, role: mode === 'expert' ? role : undefined, team_id: mode === 'team' && teamId ? teamId : undefined, review_plan: runMode.reviewPlan, goal_mode: runMode.goalMode, knowledge_enabled: knowledge.enabled, workflow, workflow_steps: workflow === 'custom' ? workflowSteps : undefined, production_route: productionRoute })
       setRuns((rs) => [r, ...rs.filter((x) => x.id !== r.id)])
       setPrompt('')
       attachments.clear()
@@ -328,14 +373,14 @@ export default function TeamPanel({ project, subscribe, onOpenTab, draft, iterat
       ...items.filter((item) => item.session_id !== pending.session_id || item.key !== pending.key),
       { session_id: pending.session_id, key: pending.key, ...patch },
     ])
-  const planning = run?.status === 'queued' || run?.status === 'planning'
+  const planning = run?.status === 'planning'
   const awaiting = run?.status === 'awaiting_approval' && !!run.plan_proposal
 
   // 外部传来的草稿：运行中（非待确认）放进补充要求，否则放进新任务输入框。
   useEffect(() => {
     if ((!draft && !iterationDraft) || !runsLoaded || detailLoading || (runId && !run)) return
     const text = iterationDraft?.text ?? draft ?? ''
-    if (iterationDraft && runs.some(r => ACTIVE_RUN_STATUSES.includes(r.status) || r.status === 'interrupted')) {
+    if (iterationDraft && hasActiveRuns) {
       setError('本项目已有任务正在执行或等待恢复，请先结束任务，再从试玩记录生成草稿。')
       onDraftConsumed?.()
       return
@@ -349,7 +394,7 @@ export default function TeamPanel({ project, subscribe, onOpenTab, draft, iterat
       window.setTimeout(() => input.current?.focus(), 0)
     }
     onDraftConsumed?.()
-  }, [draft, iterationDraft, runs, runsLoaded, detailLoading, runId, run, onDraftConsumed])
+  }, [draft, iterationDraft, hasActiveRuns, runsLoaded, detailLoading, runId, run, onDraftConsumed])
   const busyRoles = new Set(run?.tasks.filter((t) => t.status === 'running').map((t) => t.role) ?? [])
   const done = run?.tasks.filter((t) => t.status === 'completed').length ?? 0
   const focusComposer = () => input.current?.focus()
@@ -405,6 +450,8 @@ export default function TeamPanel({ project, subscribe, onOpenTab, draft, iterat
                 <span className="section-eyebrow">{run.routing.strategy === 'pending' ? '正在安排' : run.routing.strategy === 'focused' ? '局部制作 · 保留验收' : run.routing.escalated ? '已升级为专家团' : '专家团协作'}</span>
                 <p>{run.routing.reason}</p>
               </div>}
+              <RunEfficiency run={run}/>
+              {run.cost_summary && <p className="muted small">模型请求费用估算：{formatCosts(run.cost_summary)}</p>}
               {!!run.session_model_calls && <details className="run-block">
                 <summary>专家推理记录 · {Object.values(run.session_model_calls).flat().length} 次</summary>
                 <p className="muted">记录规划、制作、验收及视觉工具的模型请求；资产生成服务调用见对应工具记录。</p>
@@ -470,13 +517,14 @@ export default function TeamPanel({ project, subscribe, onOpenTab, draft, iterat
                         <label>
                           处理方式
                           <select disabled={resuming} aria-label={`${pending.tool} ${pending.key} 处理方式`}
-                            value={resolution?.decision ?? ''}
+                            value={resolution?.decision ?? (pending.resumable ? 'reconnect' : '')}
                             onChange={(event) => event.target.value
                               ? resolveCall(pending, { decision: event.target.value as CallResolution['decision'] })
                               : setResolutions((items) => items.filter((item) => item.session_id !== pending.session_id || item.key !== pending.key))}>
-                            <option value="">{pending.reason === 'approval' ? '请选择是否允许' : '请选择核对结果'}</option>
+                            {!pending.resumable && <option value="">{pending.reason === 'approval' ? '请选择是否允许' : '请选择核对结果'}</option>}
+                            {pending.resumable && <option value="reconnect">接回已有任务</option>}
                             <option value="skip">{pending.tool.startsWith('approve_task') ? '拒绝此阶段并结束运行' : pending.reason === 'approval' ? '拒绝本次调用' : '不重试，继续检查'}</option>
-                            <option value="retry">{pending.tool === 'approve_task_result' ? '确认阶段产出，继续下游' : pending.tool === 'approve_task' ? '批准此阶段' : pending.reason === 'approval' ? '允许本次调用' : '确认未执行，重试'}</option>
+                            <option value="retry">{pending.resumable ? '重新提交（原任务不会取消，可能再次计费）' : pending.tool === 'approve_task_result' ? '确认阶段产出，继续下游' : pending.tool === 'approve_task' ? '批准此阶段' : pending.reason === 'approval' ? '允许本次调用' : '确认未执行，重试'}</option>
                           </select>
                         </label>
                       </>}
@@ -485,7 +533,7 @@ export default function TeamPanel({ project, subscribe, onOpenTab, draft, iterat
                   {run.recovery_error && <p className="job-error">{run.recovery_error}</p>}
                   <button className="primary" onClick={resume} disabled={resuming || cancelling || !!run.recovery_error || (budgetPaused && !validBudget) || pending.some((pending) => {
                     const item = resolutions.find((entry) => entry.session_id === pending.session_id && entry.key === pending.key)
-                    return !item || (item.decision === 'answer' && !item.value?.trim())
+                    return (!item && !pending.resumable) || (item?.decision === 'answer' && !item.value?.trim())
                   })}>
                     {resuming ? '正在恢复…' : budgetPaused ? '提高预算并继续' : '从中断处继续'}
                   </button>
@@ -524,8 +572,8 @@ export default function TeamPanel({ project, subscribe, onOpenTab, draft, iterat
               ) : (
                 <>
                   <div className="orbital" aria-hidden="true"><Users size={30} strokeWidth={1.6} /></div>
-                  <h2>让专家团，为你造一个游戏。</h2>
-                  <p>在下方描述你的想法，制作人会拆解任务，调度策划、原画、程序与 QA 并行协作。</p>
+                  <h2>{project.preview_url ? '玩一玩，再说说想怎么改。' : '让专家团，为你造一个游戏。'}</h2>
+                  <p>{project.preview_url ? '调整玩法、画风或难度，从一个具体想法开始。切换到「试玩」查看游戏效果。' : '在下方描述你的想法，制作人会拆解任务，调度策划、原画、程序与 QA 并行协作。'}</p>
                   {project.description.trim() && (
                     <button type="button" className="brief-starter" onClick={startFromBrief} disabled={submitting}>
                       <span className="brief-starter-icon" aria-hidden="true"><Sparkles size={16} /></span>
@@ -563,21 +611,23 @@ export default function TeamPanel({ project, subscribe, onOpenTab, draft, iterat
               onPaste={attachments.onPaste}
               value={prompt}
               maxLength={8000}
+              disabled={submitting}
               onChange={(e) => setPrompt(e.target.value)}
               placeholder={
                 mode !== 'expert'
                   ? run
                     ? '继续给专家团布置任务…（例如：把主角换成像素风小狐狸，再加一个 Boss 关）'
-                    : '描述你想做的游戏…（例如：一个像素风横版平台跳跃游戏，主角是一只会二段跳的猫）'
+                    : project.preview_url ? '想怎么改？例如：降低难度，换成太空主题，再加一关。' : '描述你想做的游戏…（例如：一个像素风横版平台跳跃游戏，主角是一只会二段跳的猫）'
                   : '给这位专家布置任务…'
               }
               rows={2}
               onKeyDown={(e) => {
-                if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) submit()
+                if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.nativeEvent.isComposing) { e.preventDefault(); void submit() }
               }}
             />
             <div className="composer-bar">
               <ComposerPlusMenu onOpen={attachments.refresh} entries={[...attachments.entries, { kind: 'divider', id: 'attachments' }, expertMenu.entry, { kind: 'divider', id: 'modes' }, ...runMode.entries, knowledge.entry]} disabled={submitting}/>
+              <ComposerPermissions value={permission.mode} onChange={permission.change} disabled={submitting}/>
               {expertMenu.chip}
               {runMode.chips}{knowledge.chip}
               <ProductionRouteSelect engine={project.engine} value={productionRoute} blender={blender} disabled={submitting} issue={routeIssue}
@@ -592,10 +642,12 @@ export default function TeamPanel({ project, subscribe, onOpenTab, draft, iterat
               <CreationStageSelect value={creationStage} onChange={setCreationStage} disabled={submitting}/>
               {project.engine === 'web' && <QualitySelector value={quality} onChange={setQuality} disabled={submitting}/>}
               <span className="composer-hint">Ctrl + Enter 发送</span>
-              <button className="send-button" aria-label="发送给专家团" disabled={!!routeIssue || prompt.trim().length < 2 || submitting || (mode === 'team' && expertMenu.teamIssue) || (workflow === 'custom' && workflowSteps.length === 0)}>
+              {voice.button}
+              <button className="send-button" aria-label="发送给专家团" disabled={voice.active || !!routeIssue || prompt.trim().length < 2 || submitting || (mode === 'team' && expertMenu.teamIssue) || (workflow === 'custom' && workflowSteps.length === 0)}>
                 {submitting ? <LoaderCircle className="spin" size={17} /> : <ArrowUp size={18} />}
               </button>
             </div>
+            {voice.feedback}
             <ValidationBriefEditor value={validationBrief} onChange={setValidationBrief} disabled={submitting}/>
             {validationError && <p role="status" className="iteration-source">{validationError}</p>}
             {feedbackId && <div className="iteration-source">来源试玩反馈：{feedbackId}<button type="button" className="text-button" onClick={() => setFeedbackId(undefined)}>移除关联</button></div>}
@@ -718,7 +770,7 @@ export default function TeamPanel({ project, subscribe, onOpenTab, draft, iterat
 
           <div className="inspector-tabs">
             <button className={side === 'runs' ? 'active' : ''} aria-pressed={side === 'runs'} onClick={() => setSide('runs')}>
-              运行记录{runs.length > 0 && <small>{runs.length}</small>}
+              运行记录{runs.length > 0 && <small>{runs.length}{nextCursor ? '+' : ''}</small>}
             </button>
             <button className={side === 'roles' ? 'active' : ''} aria-pressed={side === 'roles'} onClick={() => setSide('roles')}>
               专家团{roles.length > 0 && <small>{roles.length}</small>}
@@ -747,6 +799,9 @@ export default function TeamPanel({ project, subscribe, onOpenTab, draft, iterat
                         </span>
                       </button>
                     ))}
+                    {nextCursor && <button className="btn" disabled={listLoading} onClick={loadMore}>
+                      {listLoading ? '正在加载…' : '加载更多运行'}
+                    </button>}
                   </div>
                 ) : (
                   <div className="panel-empty">

@@ -52,22 +52,34 @@ export function useGameWatch(pid: string, onRunEnd: (runId: string, status: RunS
   const [running, setRunning] = useState(0)
   const [change, setChange] = useState({ version: 0, changedAt: 0, pending: false })
   const timer = useRef<number | undefined>(undefined)
+  const runRequest = useRef(0)
+  const runChanges = useRef<Map<string, RunStatus> | null>(null)
 
   const loadRuns = useCallback(() => {
-    api.runs(pid).then(list => {
+    const ticket = ++runRequest.current
+    const changes = new Map<string, RunStatus>()
+    runChanges.current = changes
+    api.activeRuns(pid).then(list => {
+      if (ticket !== runRequest.current) return
       runs.current = new Set(list.filter(r => ACTIVE_RUN_STATUSES.includes(r.status)).map(r => r.id))
+      for (const [rid, status] of changes) {
+        if (ACTIVE_RUN_STATUSES.includes(status)) runs.current.add(rid)
+        else runs.current.delete(rid)
+      }
+      runChanges.current = null
       setRunning(runs.current.size)
-    }).catch(() => {})
+    }).catch(() => { if (ticket === runRequest.current) runChanges.current = null })
   }, [pid])
-  useEffect(() => { loadRuns() }, [loadRuns])
+  useEffect(() => { loadRuns(); return () => { runRequest.current++ } }, [loadRuns])
   useEffect(() => () => window.clearTimeout(timer.current), [])
 
   useEvents(subscribe, ev => {
     if (ev.type === 'connection.restored') { loadRuns(); return }
     if (ev.type === 'run.status' && ev.run_id) {
+      runChanges.current?.set(ev.run_id, ev.data.status)
       const ended = TERMINAL_RUN_STATUSES.includes(ev.data.status)
-      if (ended) runs.current.delete(ev.run_id)
-      else runs.current.add(ev.run_id)
+      if (ACTIVE_RUN_STATUSES.includes(ev.data.status)) runs.current.add(ev.run_id)
+      else runs.current.delete(ev.run_id)
       setRunning(runs.current.size)
       if (ended) onRunEnd(ev.run_id, ev.data.status)
     }
@@ -570,7 +582,7 @@ function StageProperties({ context }: { context: PreviewContext }) {
         </button>
       </section>
       <section className="st-card st-fields cv-node-body">
-        <NodeFields node={selected} set={(patch, key) => context.update(selected.id, patch, key)} />
+        <NodeFields node={selected} nodes={context.nodes} set={(patch, key) => context.update(selected.id, patch, key)} />
       </section>
       {directCount > 0 && (
         <button type="button" className="st-primary full" disabled={busy} onClick={context.quickApply}>

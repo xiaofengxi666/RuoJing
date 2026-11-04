@@ -1,0 +1,29 @@
+{
+  "method": "Offline character counts, not tokens, model quality or wall-clock performance.",
+  "catalogs": [
+    {
+      "scenario": "bundled_web_engineer_all_enabled_in_memory",
+      "skill_count": 30,
+      "before_chars": 2686,
+      "after_chars": 1561,
+      "reduction_percent": 41.9,
+      "all_ids_retained": true
+    },
+    {
+      "scenario": "isolated_60_entry_long_description_fixture",
+      "skill_count": 60,
+      "before_chars": 19625,
+      "after_chars": 3901,
+      "reduction_percent": 80.1,
+      "all_ids_retained": true
+    }
+  ],
+  "handoff": {
+    "scenario": "isolated_late_blocker_report_fixture",
+    "before_chars": 3000,
+    "after_chars": 931,
+    "before_includes_blocker": false,
+    "after_includes_blocker": true,
+    "omitted_issues_disclosed": true
+  }
+}

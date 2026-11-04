@@ -277,6 +277,8 @@ def vendor_three(game_dir: Path) -> bool:
         dst = game_dir / "vendor/three" / relative
         dst.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(src, dst)
+    write_if_missing(game_dir / "vendor/ruojing-models.js",
+                     (Path(__file__).with_name("vendor") / "ruojing-models.js").read_text("utf-8"))
     return True
 
 

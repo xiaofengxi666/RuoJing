@@ -20,6 +20,11 @@ def backend(handler):
     return BlenderRT("http://rt.test", transport=httpx.MockTransport(handler))
 
 
+async def synthetic_scene_state(self):
+    return dict(schema=1, session="synthetic", scene="synthetic", revision=0,
+                file_generation=0, mode="OBJECT", scope="local_gui_events")
+
+
 def test_doctor_reports_backend_fix_when_addon_is_not_connected():
     def handler(request):
         return httpx.Response(200, json={"ok": False, "addon": {"kind": "blender-unreachable",
@@ -106,6 +111,7 @@ def test_export_tool_registers_glb_asset(services, monkeypatch):
             f.write(b"glTF")
 
     monkeypatch.setattr(BlenderRT, "export_glb", fake_export)
+    monkeypatch.setattr(BlenderRT, "scene_state", synthetic_scene_state)
     ok, output = asyncio.run(registry.call(ToolContext(svc, pid), "blender_rt_export", {"name": "luoxi"},
                                            ["blender_rt_export"]))
     assert ok
@@ -122,6 +128,7 @@ def test_tool_failure_tells_agent_to_fall_back(services, monkeypatch):
         raise BlenderRTError("无法连接")
 
     monkeypatch.setattr(BlenderRT, "act", unavailable)
+    monkeypatch.setattr(BlenderRT, "scene_state", synthetic_scene_state)
     from ruojing.runtime.permissions import evaluate
     ctx = ToolContext(svc, pid)
     # This tests the authorized transport failure; approval itself is covered by

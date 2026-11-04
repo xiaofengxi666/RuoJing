@@ -17,17 +17,19 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from .capabilities import engineer_for
-from .library import context_prompt
+from .library import LibraryConflict, context_prompt
 from .llm import LLMError, cache_creation_tokens, cached_tokens, parse_json
 from .runtime.scheduler import PlanError, check_graph
 from .storage import FileConflictError, PathError, _write_json, content_revision
 from .usage import UsageLedger
 from .pricing import price_snapshot
+from .canvas_rules import refresh_rule, reference_errors, references, resolve_reference
+from .canvas_media import GENERATION_TYPES, GenerationData, ImageGenerationData, VideoGenerationData, ModelGenerationData
 
 router = APIRouter(prefix="/api/projects/{pid}/canvas", tags=["canvas"])
 _lock = threading.Lock()
 
-NodeType = Literal["game", "params", "entity", "level", "rule", "note"]
+NodeType = Literal["game", "params", "entity", "level", "rule", "note", "text", "image", "video", "model3d"]
 ID = r"^[A-Za-z0-9_-]{1,48}$"
 DOC_LIMIT = 1_000_000
 # 读给模型的源码总量；超出部分只列文件名。
@@ -37,6 +39,7 @@ NUMBER = re.compile(r"-?\d+(?:\.\d+)?")
 BOOLEAN = re.compile(r"\b(?:true|false|True|False)\b")
 MODEL_POLICIES = {"fast": "routing", "balanced": "focused", "quality": "complex"}
 NODE_LABELS = {"game": "游戏", "params": "数值表", "entity": "角色 / 道具", "level": "关卡", "rule": "规则", "note": "便签"}
+NODE_LABELS.update(text="文本生成", image="图片生成", video="视频生成", model3d="3D 生成")
 
 
 # ---- 文档模型 -------------------------------------------------------------------------------------
@@ -89,15 +92,22 @@ class DescribedData(Strict):
     items: list[Item] = Field(default_factory=list, max_length=60)
 
 
+class Reference(Strict):
+    node_id: str = Field(pattern=ID)
+    item_id: str | None = Field(default=None, pattern=ID)
+
+
 class RuleEvent(Strict):
     kind: Literal['custom', 'start', 'collision', 'timer', 'input'] = 'custom'
     subject: str = Field(default='', max_length=100)
+    subject_ref: Reference | None = None
     detail: str = Field(default='', max_length=400)
 
 
 class RuleCondition(Strict):
     id: str = Field(pattern=ID)
     field: str = Field(max_length=100)
+    field_ref: Reference | None = None
     operator: Literal['==', '!=', '>', '>=', '<', '<='] = '=='
     value: str = Field(default='', max_length=200)
 
@@ -106,6 +116,7 @@ class RuleAction(Strict):
     id: str = Field(pattern=ID)
     kind: Literal['custom', 'set', 'add', 'spawn', 'destroy', 'notify'] = 'custom'
     target: str = Field(default='', max_length=100)
+    target_ref: Reference | None = None
     value: str = Field(default='', max_length=400)
 
 
@@ -134,13 +145,21 @@ class NoteData(Strict):
     text: str = Field(default="", max_length=3000)
 
 
-DATA_MODELS: dict[str, type[Strict]] = {
+DATA_MODELS: dict[str, type[BaseModel]] = {
     "game": GameData, "params": ParamsData, "entity": DescribedData, "level": DescribedData, "rule": RuleData, "note": NoteData,
+    "text": GenerationData, "image": ImageGenerationData, "video": VideoGenerationData, "model3d": ModelGenerationData,
 }
 
 
 def _data(type_: str, data: Any) -> dict:
     value = DATA_MODELS[type_].model_validate(data).model_dump()
+    if type_ == 'rule' and value.get('structure'):
+        s = value['structure']
+        for part, key in [(s['event'], 'subject_ref'), *((c, 'field_ref') for c in s['conditions']), *((a, 'target_ref') for a in s['actions'])]:
+            if part.get(key) is None:
+                part.pop(key, None)
+            elif part[key].get('item_id') is None:
+                part[key].pop('item_id', None)
     if type_ == 'rule' and value.get('structure') is None:
         value.pop('structure', None)
     return value
@@ -159,6 +178,12 @@ class Exec(Strict):
     max_stage_tokens: int = Field(0, strict=True, ge=0, le=100_000_000)
 
 
+class AnnotationFrame(Strict):
+    width: float = Field(ge=240, le=4000)
+    height: float = Field(ge=140, le=4000)
+    color: Literal['amber', 'blue', 'green', 'purple'] = 'amber'
+
+
 class Node(Strict):
     id: str = Field(pattern=ID)
     type: NodeType
@@ -174,11 +199,17 @@ class Node(Strict):
     source_key: str | None = Field(default=None, max_length=300)
     layout_group: str | None = Field(default=None, max_length=60)
     group_collapsed: bool = False
+    frame: AnnotationFrame | None = None
     evidence: 'NodeEvidence | None' = None
 
     @model_validator(mode="after")
     def _typed(self):
         self.data = _data(self.type, self.data)
+        if self.frame and self.type != 'note':
+            raise ValueError('只有便签可以作为注释框')
+        items = self.data.get('items', [])
+        if len({i['id'] for i in items}) != len(items):
+            raise ValueError('同一节点内的属性 id 重复')
         if self.synced is not None:
             self.synced = _data(self.type, self.synced)
         return self
@@ -192,12 +223,18 @@ class NodeEvidence(Strict):
 Node.model_rebuild()
 
 
+class RoutePoint(Strict):
+    x: float = Field(ge=-1e6, le=1e6)
+    y: float = Field(ge=-1e6, le=1e6)
+
+
 class Edge(Strict):
     model_config = ConfigDict(extra="forbid", populate_by_name=True)
     id: str = Field(pattern=ID)
     source: str = Field(alias="from", pattern=ID)
     target: str = Field(alias="to", pattern=ID)
     kind: Literal['legacy', 'influence', 'dependency'] = 'legacy'
+    points: list[RoutePoint] = Field(default_factory=list, max_length=12)
 
 
 class Viewport(Strict):
@@ -229,11 +266,22 @@ class CanvasDoc(Strict):
             raise ValueError('连线 id 重复')
         known = set(ids)
         self.edges = [e for e in self.edges if e.source in known and e.target in known and e.source != e.target]
+        nodes = [n.model_dump() for n in self.nodes]
+        for node in self.nodes:
+            if node.type == 'rule':
+                refresh_rule(node.data, nodes)
         return self
 
 
 def dump(doc: CanvasDoc) -> dict:
-    return doc.model_dump(by_alias=True)
+    value = doc.model_dump(by_alias=True)
+    for edge in value['edges']:
+        if not edge['points']:
+            edge.pop('points')
+    for node in value['nodes']:
+        if node['frame'] is None:
+            node.pop('frame')
+    return value
 
 
 # ---- 存储 -----------------------------------------------------------------------------------------
@@ -343,6 +391,8 @@ def _node_brief(node: dict) -> str:
             text += "（先不启用）"
     elif type_ == "note":
         text = str(data.get("text") or "")
+    elif type_ in GENERATION_TYPES:
+        text = str(data.get("prompt") or "") + "；" + str(data.get("output_text") or data.get("asset_id") or "未生成")
     else:
         text = str(data.get("description") or "")
     items = data.get("items") or []
@@ -396,9 +446,12 @@ def _compile_canvas(svc, storage, project: dict, node_ids: list[str] | None = No
     if not doc:
         raise HTTPException(400, "画布还没有内容，请先从游戏读取或添加节点")
     selected = set(node_ids) if node_ids else None
-    nodes = [node for node in doc["nodes"] if node["type"] != "note" and (selected is None or node["id"] in selected)]
+    nodes = [node for node in doc["nodes"] if node["type"] not in {"note", *GENERATION_TYPES} and (selected is None or node["id"] in selected)]
     if not nodes:
         raise HTTPException(400, "没有可编译的节点")
+    for node in nodes:
+        if node['type'] == 'rule' and (errors := reference_errors(node['data'], doc['nodes'])):
+            raise HTTPException(422, f"规则「{node['name']}」引用无效：" + '；'.join(dict.fromkeys(errors)))
     known = {node["id"] for node in doc["nodes"]}
     warnings = []
     if selected:
@@ -478,6 +531,17 @@ def _compile_canvas(svc, storage, project: dict, node_ids: list[str] | None = No
                 lines += ["", f"游戏目标：{goal}"]
             lines += ["", "本次任务节点："]
             lines += [f"- [{NODE_LABELS[node['type']]}] {node['name']}：{_node_brief(node)}" for node in members]
+            member_ids = {n['id'] for n in members}
+            relations = [e for e in doc['edges'] if e['from'] in member_ids or e['to'] in member_ids]
+            if relations:
+                lines += ['', '显式关系（玩法影响不代表执行先后）：']
+                lines += [f"- {e['from']} → {e['to']} [{e.get('kind', 'legacy')}]" for e in relations]
+            refs = [ref for n in members if n['type'] == 'rule' and n['data'].get('structure') for ref in references(n['data']['structure'])]
+            for ref in {json.dumps(r, sort_keys=True): r for r in refs}.values():
+                resolved = resolve_reference(doc['nodes'], ref)
+                if resolved:
+                    target_node, item = resolved
+                    lines += [f"引用 {ref['node_id']}/{ref.get('item_id') or ''}：{target_node['name']}" + (f" / {item['label']} ({item['kind']}) = {item['value']}" if item else '')]
             if len('\n'.join(lines)) > 7600:
                 raise HTTPException(422, f"任务「{members[0]['name']}」内容过长，请缩小任务分组或精简规则，避免遗漏修改")
             others = [node for node in nodes if node["type"] != "game" and node not in members]
@@ -524,6 +588,7 @@ def compile_canvas(request: Request, pid: str, body: CompileIn | None = None):
 
 
 class CanvasRunIn(Strict):
+    request_id: str | None = Field(None, min_length=1, max_length=120, pattern=r"^[A-Za-z0-9_.:-]+$")
     node_ids: list[str] = Field(default_factory=list, max_length=400)
     expected_revision: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
     prompt: str = Field(default="", max_length=8000)
@@ -541,28 +606,34 @@ async def run_canvas(request: Request, pid: str, body: CanvasRunIn | None = None
     storage = _storage(request, pid)
     project = storage.get_project(pid)
     body = body or CanvasRunIn()
-    compiled = _compile_canvas(svc, storage, project, body.node_ids, guard=body)
-    tasks = compiled["tasks"]
-    if not tasks:
-        raise HTTPException(400, "画布中没有可执行节点，请先添加规则、数值或角色节点")
-    skill_ids = list(dict.fromkeys([
-        *(body.skill_ids or []),
-        *(skill for task in tasks for skill in task.get("skill_ids", [])),
-    ])) or None
-    prompt = body.prompt.strip() or ("按规则画布同步：" + "、".join(
-        task["title"].removeprefix("画布：") for task in tasks[:8]))
-    plan = {"summary": "按规则画布执行：" + "；".join(task["title"] for task in tasks[:6]), "tasks": tasks}
-    meta = dict(doc_revision=compiled["doc_revision"], node_ids=compiled["node_ids"],
-                game_node_id=compiled["game_node_id"], groups=compiled["groups"], warnings=compiled["warnings"],
-                tasks=[{"id": task["id"], "node_ids": task["canvas_node_ids"]} for task in tasks])
-    try:
-        run = request.app.state.team.start(
+    def start(submission, identity):
+        compiled = _compile_canvas(svc, storage, project, body.node_ids, guard=body)
+        tasks = compiled["tasks"]
+        if not tasks:
+            raise HTTPException(400, "画布中没有可执行节点，请先添加规则、数值或角色节点")
+        skill_ids = list(dict.fromkeys([
+            *(body.skill_ids or []),
+            *(skill for task in tasks for skill in task.get("skill_ids", [])),
+        ])) or None
+        prompt = body.prompt.strip() or ("按规则画布同步：" + "、".join(
+            task["title"].removeprefix("画布：") for task in tasks[:8]))
+        plan = {"summary": "按规则画布执行：" + "；".join(task["title"] for task in tasks[:6]), "tasks": tasks}
+        meta = dict(doc_revision=compiled["doc_revision"], node_ids=compiled["node_ids"],
+                    game_node_id=compiled["game_node_id"], groups=compiled["groups"], warnings=compiled["warnings"],
+                    tasks=[{"id": task["id"], "node_ids": task["canvas_node_ids"]} for task in tasks])
+        return request.app.state.team.start(
             pid, prompt, mode="team", skill_ids=skill_ids, team_id=body.team_id, quality=body.quality,
             review_plan=body.review_plan, knowledge_enabled=body.knowledge_enabled, workflow="default",
-            canvas_plan=plan, canvas=meta)
+            canvas_plan=plan, canvas=meta, submission=submission, identity=identity)
+
+    try:
+        run = request.app.state.team.gateway.start_once(
+            pid, body.model_dump(exclude={"request_id"}), channel="canvas", request_id=body.request_id, start=start)
+    except LibraryConflict as error:
+        raise HTTPException(409, str(error)) from None
     except ValueError as error:
         raise HTTPException(400, str(error)) from None
-    return {"run_id": run["id"], "canvas": meta, "warnings": compiled["warnings"]}
+    return {"run_id": run["id"], "canvas": run["canvas"], "warnings": run["canvas"]["warnings"]}
 
 
 # ---- 源码锚点 -------------------------------------------------------------------------------------

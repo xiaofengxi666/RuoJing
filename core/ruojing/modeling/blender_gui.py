@@ -4,6 +4,8 @@ The GUI deliberately outlives the creator service. Never terminate it on timeout
 cancellation or app exit: it may already contain the user's unsaved work.
 """
 import asyncio
+from collections.abc import Callable
+from contextlib import AbstractContextManager, AsyncExitStack
 import json
 import os
 from pathlib import Path
@@ -54,9 +56,10 @@ class BlenderGUI:
         self._log: Path | None = None
         self._port: int | None = None
 
-    async def start(self, *, timeout: float = 90, client: BlenderRT | None = None) -> dict:
+    async def start(self, *, timeout: float = 90, client: BlenderRT | None = None,
+                    launch_scope: Callable[[], AbstractContextManager] | None = None) -> dict:
         # UI and agent requests share this manager, including after settings reload.
-        async with self._lock:
+        async with self._lock, AsyncExitStack() as scopes:
             rt = client or BlenderRT()
             try:
                 diagnostic = await rt.diagnostics(timeout=10)
@@ -77,6 +80,10 @@ class BlenderGUI:
                 if port != self._port:
                     raise BlenderRTError("后端端口已改变，请先关闭上次由若境打开的 Blender 窗口再重试")
             else:
+                # The caller can invalidate source evidence before a new process
+                # exists, and keep an interrupted launch observable as uncertain.
+                if launch_scope is not None:
+                    scopes.enter_context(launch_scope())
                 self._spawn(port)
                 launched = True
             # Keep the process handle even on failure so a retry cannot open duplicates.

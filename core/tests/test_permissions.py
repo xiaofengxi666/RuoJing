@@ -4,6 +4,7 @@ import json
 import pytest
 
 from conftest import call, creator_client, reply, tool_results
+from ruojing.engines.base import Engine as EngineAdapter
 from ruojing.runtime.agent import Agent
 from ruojing.runtime.permissions import read_audit
 from ruojing.runtime.roles import Role
@@ -18,10 +19,12 @@ def make_native(services, monkeypatch, *, repeat=False):
         return reply("完成")
     svc = services(script)
     project = svc.storage.create_project("执行授权", "godot", "2d")
+    # Only the handler is simulated; keep the capability and approval checks real.
+    monkeypatch.setattr(svc.engine_for(project), "availability", lambda: (True, "合成引擎夹具"))
     calls = []
     async def handler(ctx, args):
         calls.append(ctx.project_id)
-        return "运行完成"
+        return dict(ok=True, action="run", revision=ctx.services.storage.game_revision(ctx.project_id))
     monkeypatch.setattr(registry._tools["engine_run"], "handler", handler)
     role = Role("tester", "测试", "测试", "", ["engine_run"])
     def agent():
@@ -76,10 +79,14 @@ def test_changed_engine_project_invalidates_approval(services, monkeypatch):
 def test_project_changed_while_waiting_for_engine_lane_is_not_executed(services, monkeypatch):
     svc = services(lambda *_: reply("unused"))
     pid = svc.storage.create_project("引擎排队", "godot", "2d")["id"]
-    class Engine:
+    class Engine(EngineAdapter):
+        id = "godot"
+        name = "合成 Godot 引擎"
+        def availability(self):
+            return True, "合成引擎夹具"
         async def run(self, path):
             pytest.fail("changed project must not reach engine execution")
-    monkeypatch.setattr(svc, "engine_for", lambda _: Engine())
+    monkeypatch.setattr(svc, "engine_for", lambda _: Engine(svc.settings))
     ctx = ToolContext(svc, pid, active_call_key="1:0")
     async def scenario():
         with pytest.raises(RecoveryRequired) as error:
@@ -118,8 +125,9 @@ def test_protected_paths_fail_before_handler_even_with_approval(services, monkey
 def test_web_smoke_and_normal_edit_do_not_require_confirmation(services, monkeypatch):
     svc = services(lambda *_: reply("unused"))
     pid = svc.storage.create_project("普通制作", "web", "2d")["id"]
+    monkeypatch.setattr(svc.engine_for(svc.storage.get_project(pid)), "browser", lambda: "fixture-browser")
     async def smoke(ctx, args):
-        return "web smoke"
+        return dict(ok=True, action="run", revision=ctx.services.storage.game_revision(ctx.project_id))
     monkeypatch.setattr(registry._tools["engine_run"], "handler", smoke)
     ctx = ToolContext(svc, pid)
     for name, args in [("write_file", {"path": ".env.example", "content": "TOKEN="}), ("engine_run", {})]:

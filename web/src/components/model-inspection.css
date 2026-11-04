@@ -1,0 +1,20 @@
+.model-inspection-info { position:absolute; bottom:12px; left:12px; right:12px; display:flex; align-items:center; justify-content:space-between; gap:8px; color:#bdb1cb; font-size:10px; pointer-events:none; }
+.model-inspection-info label { display:flex; flex-direction:row; align-items:center; gap:5px; pointer-events:auto; white-space:nowrap; padding:4px 7px; border-radius:6px; background:#211b2ae8; }
+.model-inspection-info input { width:auto; margin:0; accent-color:#b98cdb; }
+.model-viewer-studio .model-viewer-animation { bottom:44px; width:max-content; max-width:calc(100% - 24px); flex-wrap:wrap; justify-content:center; }
+.model-viewer-animation input[type=range] { flex:1; width:100px; min-width:60px; max-width:180px; margin:0; padding:0; height:20px; accent-color:#b98cdb; }
+.model-viewer-animation > span { font-size:10px; white-space:nowrap; min-width:30px; }
+.model-viewer-animation select[aria-label="动画播放速度"] { max-width:68px; }
+.model-reference-error { position:absolute; top:12px; left:12px; right:12px; color:#f2aaa6; font-size:11px; padding:8px; background:#321c2de8; }
+.model-viewer-playback { position:absolute; bottom:44px; left:12px; right:12px; display:flex; flex-direction:column; align-items:center; gap:7px; pointer-events:none; }
+.model-viewer-avatar > .model-viewer-playback { top:10px; bottom:auto; }
+.model-viewer.model-viewer-studio .model-viewer-playback .model-viewer-animation { position:static; transform:none; max-width:100%; pointer-events:auto; }
+.model-viewer-playback .model-motion-status { position:static; align-self:flex-start; max-width:100%; }
+.mw-stage .model-viewer-avatar > .model-viewer-playback { top:72px; }
+.mw-stage:has(.model-viewer-avatar) .mw-reference-overlay { top:180px; }
+.mw-stage .model-viewer-avatar-controls { bottom:85px; }
+@media(max-width:760px) {
+  .mw-stage .model-viewer-avatar > .model-viewer-playback { top:60px; }
+  .model-viewer-playback .model-viewer-animation select[aria-label="模型动画"] { max-width:150px; }
+  .mw-stage .model-viewer-avatar-controls { bottom:75px; }
+}

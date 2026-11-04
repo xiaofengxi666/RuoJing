@@ -24,5 +24,12 @@
 .iteration-record p { white-space: pre-wrap; font-size: 13px; margin: 8px 0; }
 .iteration-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
 .iteration-source { padding: 8px 14px; font-size: 12px; color: var(--text-dim); display: flex; align-items: center; gap: 8px; overflow-wrap: anywhere; }
+.playtest-sidebar { position: sticky; top: 12px; align-self: start; min-width: 0; max-height: calc(100dvh - 150px); overflow-y: auto; border-left: 1px solid var(--border); scrollbar-width: thin; }
+.playtest-sidebar .iteration-panel { border-top: 0; padding: 0 0 0 14px; }
+.playtest-sidebar .iteration-panel > summary { position: sticky; top: 0; z-index: 1; padding: 8px 0; background: var(--bg-panel); }
+.playtest-sidebar .iteration-grid { grid-template-columns: minmax(0, 1fr); }
+.play-layout.records-collapsed { grid-template-columns: minmax(0, 1fr) 42px; }
+.playtest-sidebar.collapsed { max-height: none; overflow: visible; border-left: 0; }
+.playtest-expand { position: sticky; top: 12px; background: var(--bg-panel); border: 1px solid var(--border); }
 @media (max-width: 640px) { .iteration-grid { grid-template-columns: minmax(0, 1fr); } .iteration-panel { padding: 12px; } }
 .home .hero-composer .iteration-fields textarea, .revise-composer .iteration-fields textarea { min-height: 62px; padding: 8px 10px; font-size: 13px; line-height: 1.5; border: 1px solid var(--border); border-radius: 8px; }

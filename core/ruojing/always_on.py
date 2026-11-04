@@ -7,9 +7,9 @@ from datetime import datetime, timedelta, timezone
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from .events import now
-from .history import HistoryError
 from .library import LibraryConflict
 from .reports import Reports
+from .report_outbox import ReportOutbox
 from .runtime.rollout import RecoveryRequired, RunLease
 from .storage import _write_json, new_id, safe_join
 from .submissions import RunInput
@@ -57,10 +57,12 @@ class AlwaysOn:
         self.services, self.gateway = services, gateway
         self.storage = services.storage
         self.reports = Reports(self.storage)
+        self.report_outbox = ReportOutbox(self.storage, self.reports)
         self.dream_checked = {}
         self.worker = None
         self.lease = None
         self.last_error = ""
+        self.last_tick_at = None
 
     def path(self, pid):
         self.storage.get_project(pid)
@@ -163,6 +165,7 @@ class AlwaysOn:
 
     def tick(self, stamp=None):
         stamp = stamp or datetime.now(timezone.utc)
+        self.last_tick_at = stamp.isoformat()
         failures = 0
         for project in self.storage.list_projects():
             pid = project["id"]
@@ -186,14 +189,14 @@ class AlwaysOn:
                         job.update(active_run_id=None, last_status=status, last_error=run.get("error", ""))
                         if status != "completed" or job["run_count"] >= job["max_runs"]:
                             job["enabled"] = False
-                        report = self._report(pid, job, run)
-                        job["history"] = [*job["history"], dict(run_id=run["id"], status=status, at=now(), report=report)][-50:]
+                        self.report_outbox.enqueue(pid, job, run, stamp)
+                        job["history"] = [*job["history"], dict(run_id=run["id"], status=status, at=now(), report=None)][-50:]
                         job["version"] += 1
                         self.persist(pid, jobs)
                     elif status in {"interrupted", "awaiting_approval"} and job["last_status"] != status:
                         job.update(enabled=False, last_status=status, last_error="请在制作记录中处理该运行，再恢复常驻任务",
                                    version=job["version"] + 1)
-                        self._report(pid, job, run)
+                        self.report_outbox.enqueue(pid, job, run, stamp)
                         self.persist(pid, jobs)
                     continue
                 if not job["enabled"] or job["run_count"] >= job["max_runs"]:
@@ -201,7 +204,7 @@ class AlwaysOn:
                 if not job["pending"] and utc(job["next_run_at"]) > stamp:
                     continue
                 # Do not build an unbounded queue behind a long task or a pending approval.
-                if not job["pending"] and any(r["status"] not in TERMINAL for r in self.storage.list_runs(pid, include_events=False)):
+                if not job["pending"] and self.storage.has_active_runs(pid):
                     continue
                 if not job["pending"]:
                     job["pending"] = dict(request_id=f"{job['id']}:{job['run_count'] + 1}", at=stamp.isoformat(),
@@ -222,16 +225,19 @@ class AlwaysOn:
                            next_run_at=(stamp + timedelta(seconds=job["interval_seconds"])).isoformat())
                 self.persist(pid, jobs)
 
-    def _report(self, pid, job, run):
-        """落地成果汇报；汇报失败只记日志，不影响调度状态的推进。"""
-        try:
-            entry = self.reports.write(pid, job, run, occurrence=job["run_count"])
-        except (OSError, ValueError, KeyError, HistoryError):
-            logger.exception("Workspace report failed: %s", run["id"])
-            return None
-        job["last_report"] = entry["name"]
-        self.services.bus.publish("workspace.report", pid, entry)
-        return entry["name"]
+            def settled(entry):
+                job = next((item for item in jobs if item["id"] == entry["schedule_id"]), None)
+                if job:
+                    if job["last_run_id"] == entry["run_id"] and job["last_status"] == entry["status"]:
+                        job["last_report"] = entry["name"]
+                    for record in job["history"]:
+                        if record["run_id"] == entry["run_id"] and record["status"] == entry["status"]:
+                            record["report"] = entry["name"]
+                    job["version"] += 1
+                    self.persist(pid, jobs)
+                self.services.bus.publish("workspace.report", pid, entry)
+
+            self.report_outbox.deliver(pid, stamp, settled)
 
     def _dream_tick(self, pid, stamp):
         last = self.dream_checked.get(pid)
@@ -243,7 +249,7 @@ class AlwaysOn:
         if not self.services.workspaces.get(pid).get("auto_dream", True):
             return
         # 只在项目空闲时整理：运行中、待确认或待恢复的项目不动它的记忆。
-        if any(r["status"] not in TERMINAL for r in self.storage.list_runs(pid, include_events=False)):
+        if self.storage.has_active_runs(pid):
             return
         batch = self.storage.memory.idle_dream(pid, stamp)
         if batch and batch["changes"]:

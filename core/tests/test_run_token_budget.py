@@ -384,7 +384,7 @@ def test_visual_review_budget_deferral_is_safe_without_mutation_approval(service
     asyncio.run(main())
 
 
-def test_summary_budget_pause_preserves_all_completed_tasks(services, scripted_playtesting):
+def test_exhausted_budget_does_not_block_delivery_wording(services, scripted_playtesting):
     from test_team import minimal_script, passing_build
     svc = services(minimal_script)
     svc.build = passing_build
@@ -394,28 +394,25 @@ def test_summary_budget_pause_preserves_all_completed_tasks(services, scripted_p
     async def main():
         team = Team(svc)
         summarize = team._summarize
+        before_summary = {}
 
         async def exhaust_at_summary(run, project):
             # Deterministic fixture: the next summary prompt no longer fits.
             budget = team._budget(run)
             budget.data["limit"] = budget.snapshot()["used"] + 200
             budget._persist()
+            before_summary["tasks"] = json.loads(json.dumps(run["tasks"]))
+            before_summary["requests"] = len(svc.model.requests)
             return await summarize(run, project)
 
         team._summarize = exhaust_at_summary
         run = team.start(pid, "finish then summarize")
         await team.active[run["id"]]
-        assert run["status"] == "interrupted" and run["phase"] == "summary", run["error"]
+        assert run["status"] == "completed", run["error"]
         assert all(t["status"] == "completed" for t in run["tasks"])
-        original_tasks = json.loads(json.dumps(run["tasks"]))
-        count = len(svc.model.requests)
-        new = Team(svc)
-        resumed = new.resume(run["id"], max_run_tokens=10000)
-        await new.active[run["id"]]
-        assert resumed["status"] == "completed", resumed["error"]
-        assert resumed["tasks"] == original_tasks
-        assert len(svc.model.requests) == count + 1
-        assert not svc.model.requests[-1]["tools"]
+        assert run["tasks"] == before_summary["tasks"]
+        assert len(svc.model.requests) == before_summary["requests"]
+        assert "summary" not in run["session_model_calls"]
 
     asyncio.run(main())
 

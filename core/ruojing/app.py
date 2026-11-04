@@ -3,13 +3,14 @@ import asyncio
 import base64
 import binascii
 import os
+import struct
 import tempfile
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Literal
 from urllib.parse import unquote, urlsplit
 
-from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
@@ -20,18 +21,28 @@ from . import tools as _tools  # noqa: F401 — registers the built-in tools
 from .modeling.spec import ModelSpec
 from .library import LibraryConflict
 from .library_api import router as library_router
+from .skill_market_api import router as skill_market_router
 from .capability_api import router as capability_router
 from .model_api import router as model_router
 from .storage_api import router as storage_router
 from .commerce_api import router as commerce_router
+from .publishing_api import router as publishing_router
+from .gallery_api import router as gallery_router
 from .history_api import router as history_router
 from .examples_api import router as examples_router
+from .templates_api import router as templates_router
 from .community_api import router as community_router
 from .canvas_api import require_canvas_revision, router as canvas_router
+from .canvas_generation import CanvasGenerationJobs, router as canvas_generation_router
+from .canvas_workflows import CanvasWorkflows, router as canvas_workflow_router
+from .character_workflow import router as character_workflow_router
+from .avatar_animations import router as avatar_animations_router
+from .avatar_motion_bakes import router as avatar_motion_bakes_router, close as close_motion_bakes
 from .workspace_api import router as workspace_router
 from .replay_api import router as replay_router
 from .task_changes_api import router as task_changes_router
 from .iteration_api import router as iteration_router
+from .runtime_api import router as runtime_router
 from .submissions import PlanDecisionIn, ResumeIn, Submission as RunIn
 from .always_on import AlwaysOn
 from .providers import image as image_providers
@@ -51,19 +62,27 @@ async def lifespan(app: FastAPI):
     app.state.access = Access()
     services = Services.create()
     app.state.services = services
+    app.state.canvas_generations = CanvasGenerationJobs(services)
+    app.state.canvas_workflows = CanvasWorkflows(services, app.state.canvas_generations)
     app.state.team = Team(services)
     app.state.gateway = app.state.team.gateway
     app.state.always_on = AlwaysOn(services, app.state.gateway)
     await app.state.team.restore()
     app.state.always_on.start()
     services.library.sources.start()
+    services.scene_observer.start()
     try:
         yield
     finally:
+        await close_motion_bakes(services)
+        await app.state.canvas_workflows.close()
+        await app.state.canvas_generations.close()
+        services.market_login.close()
         await app.state.always_on.close()
         await services.library.sources.close()
         await services.skilldev.shutdown()
         await app.state.team.shutdown()
+        await services.scene_observer.close()
         if close := getattr(services.model, "aclose", None):
             await close()
         await asyncio.to_thread(services.preview.close)
@@ -74,15 +93,25 @@ app = FastAPI(title="若境 Core", version=__version__, lifespan=lifespan)
 app.include_router(replay_router)
 app.include_router(task_changes_router)
 app.include_router(iteration_router)
+app.include_router(runtime_router)
 app.include_router(library_router)
+app.include_router(skill_market_router)
 app.include_router(capability_router)
 app.include_router(model_router)
 app.include_router(storage_router)
 app.include_router(commerce_router)
+app.include_router(publishing_router)
+app.include_router(gallery_router)
 app.include_router(history_router)
 app.include_router(examples_router)
+app.include_router(templates_router)
 app.include_router(community_router)
 app.include_router(canvas_router)
+app.include_router(canvas_generation_router)
+app.include_router(canvas_workflow_router)
+app.include_router(character_workflow_router)
+app.include_router(avatar_animations_router)
+app.include_router(avatar_motion_bakes_router)
 app.include_router(workspace_router)
 app.add_middleware(CreatorBoundary)
 
@@ -340,6 +369,8 @@ def download_artifact(request: Request, pid: str, path: str):
 @app.delete("/api/projects/{pid}")
 async def delete_project(request: Request, pid: str):
     _project(request, pid)
+    await request.app.state.canvas_workflows.cancel_project(pid)
+    await request.app.state.canvas_generations.cancel_project(pid)
     team: Team = request.app.state.team
     for rid, run in list(team.runs.items()):
         if run["project_id"] == pid:
@@ -435,9 +466,10 @@ async def create_image(request: Request, pid: str, body: ImageIn):
 UPLOAD_LIMIT = 20 * 1024 * 1024
 # 只收可直接作为参考或导入工程的格式；不收 html/svg 等可执行内容。
 UPLOAD_KINDS = {".png": "image", ".jpg": "image", ".jpeg": "image", ".webp": "image", ".gif": "image",
-                ".glb": "model", ".obj": "model", ".fbx": "model",
+                ".mp4": "video", ".webm": "video",
+                ".glb": "model", ".vrm": "model", ".obj": "model", ".fbx": "model",
                 ".mp3": "audio", ".wav": "audio", ".ogg": "audio",
-                ".txt": "file", ".md": "file", ".json": "file", ".csv": "file"}
+                ".txt": "file", ".md": "file", ".json": "file", ".csv": "file", ".vrma": "file"}
 
 
 class UploadIn(BaseModel):
@@ -455,7 +487,7 @@ async def upload_asset(request: Request, pid: str, body: UploadIn):
     suffix = Path(name).suffix.lower()
     kind = UPLOAD_KINDS.get(suffix)
     if not kind:
-        raise HTTPException(415, "暂不支持该类型的附件，可上传图片、3D 模型（glb/obj/fbx）、音频与文本资料")
+        raise HTTPException(415, "暂不支持该类型的附件，可上传图片、视频（mp4/webm）、3D 模型（glb/vrm/obj/fbx）、VRMA 动作、音频与文本资料")
     try:
         content = base64.b64decode(body.data, validate=True)
     except (binascii.Error, ValueError):
@@ -465,9 +497,16 @@ async def upload_asset(request: Request, pid: str, body: UploadIn):
     if len(content) > UPLOAD_LIMIT:
         raise HTTPException(413, "附件超过 20 MB")
     svc = services(request)
+    metadata = {"bytes": len(content)}
+    if suffix == ".vrma":
+        from .modeling.vrma import inspect_vrma
+        try:
+            metadata["vrma"] = inspect_vrma(content)
+        except (ValueError, KeyError, IndexError, TypeError, struct.error) as error:
+            raise HTTPException(400, "VRMA 动作无法读取：" + str(error)[:300]) from None
     path = svc.storage.new_asset_path(pid, kind, suffix, Path(name).stem)
     _atomic_write(path, content)
-    asset = svc.storage.add_asset(pid, kind, path, name=name, source="upload", meta={"bytes": len(content)})
+    asset = svc.storage.add_asset(pid, kind, path, name=name, source="upload", meta=metadata)
     svc.publish_asset(pid, asset)
     return asset
 
@@ -553,10 +592,12 @@ async def console(request: Request, pid: str, body: ConsoleIn):
 @app.post("/api/projects/{pid}/runs")
 async def start_run(request: Request, pid: str, body: RunIn):
     _project(request, pid)
-    if "expected_canvas_revision" in body.model_fields_set:
-        require_canvas_revision(request, pid, body.expected_canvas_revision)
+    def before_start():
+        if "expected_canvas_revision" in body.model_fields_set:
+            require_canvas_revision(request, pid, body.expected_canvas_revision)
     try:
-        return request.app.state.team.gateway.submit(pid, body, channel=body.channel, request_id=body.request_id)
+        return request.app.state.team.gateway.submit(pid, body, channel=body.channel,
+                                                    request_id=body.request_id, before_start=before_start)
     except LibraryConflict as error:
         raise HTTPException(409, str(error)) from None
     except ValueError as error:
@@ -569,6 +610,29 @@ async def list_runs(request: Request, pid: str):
     live = {rid: run for rid, run in request.app.state.team.runs.items() if run["project_id"] == pid}
     runs = [live.get(run["id"], run) for run in services(request).storage.list_runs(pid, include_events=False)]
     return [{k: v for k, v in run.items() if k not in {"events", "canvas_plan"}} for run in runs]
+
+
+@app.get("/api/projects/{pid}/runs/page")
+async def runs_page(request: Request, pid: str, limit: int = Query(30, ge=1, le=100), cursor: str | None = None):
+    from .run_index import summary
+    _project(request, pid)
+    try:
+        page = services(request).storage.runs_page(pid, limit=limit, cursor=cursor)
+    except ValueError as error:
+        raise HTTPException(400, str(error)) from None
+    live = request.app.state.team.runs
+    page["items"] = [summary(live[item["id"]]) if item["id"] in live else item for item in page["items"]]
+    return page
+
+
+@app.get("/api/projects/{pid}/runs/active")
+async def active_runs(request: Request, pid: str):
+    from .run_index import ACTIVE, summary
+    _project(request, pid)
+    records = {item["id"]: item for item in services(request).storage.active_runs(pid)}
+    records.update({rid: summary(run) for rid, run in request.app.state.team.runs.items() if run["project_id"] == pid})
+    return sorted((run for run in records.values() if run["status"] in ACTIVE),
+                  key=lambda run: (run["created_at"], run["id"]), reverse=True)
 
 
 @app.get("/api/runs/{rid}")
@@ -602,6 +666,7 @@ class SteeringIn(BaseModel):
     text: str = Field(min_length=1, max_length=4000)
     request_id: str = Field(min_length=1, max_length=80, pattern=r"^[A-Za-z0-9_-]+$")
     visual_decision: VisualDecision | None = None
+    target_task_id: str | None = Field(None, min_length=1, max_length=100)
 
 
 class SteeringUpdateIn(BaseModel):
@@ -613,7 +678,8 @@ class SteeringUpdateIn(BaseModel):
 async def steer_run(request: Request, rid: str, body: SteeringIn):
     try:
         return request.app.state.team.steer(rid, body.text, body.request_id,
-            visual_decision=body.visual_decision.model_dump() if body.visual_decision else None)
+            visual_decision=body.visual_decision.model_dump() if body.visual_decision else None,
+            target_task_id=body.target_task_id)
     except KeyError:
         raise HTTPException(404, "运行不存在") from None
     except ValueError as error:
@@ -739,13 +805,18 @@ async def play(request: Request, pid: str, path: str):
 
 
 @app.get("/api/projects/{pid}/preview")
-async def preview_url(request: Request, pid: str):
+def preview_url(request: Request, pid: str, snapshot: bool = False):
     svc = services(request)
     project = _project(request, pid)
     path = svc.engine_for(project).preview_path(svc.storage.game_dir(pid))
     if not path:
         raise HTTPException(404, "尚未生成可试玩页面")
     parent = request.state.creator_origin
+    if snapshot:
+        try:
+            return svc.preview.snapshot(pid, path, parent)
+        except (ValueError, OSError) as error:
+            raise HTTPException(409, str(error)) from None
     return {"url": svc.preview.grant(pid, path, parent)}
 
 

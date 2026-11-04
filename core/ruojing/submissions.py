@@ -29,6 +29,7 @@ class RunInput(BaseModel):
     review_plan: bool = False
     goal_mode: bool = False
     knowledge_enabled: bool = True
+    permission_mode: Literal["ask", "auto"] = "auto"
     attachments: list[AttachmentIn] = Field(default_factory=list, max_length=10)
     workflow: Literal["auto", "direct", "default", "custom"] = "auto"
     workflow_steps: list[Literal["design", "model", "viewer", "audio"]] = Field(default_factory=list, max_length=4)
@@ -57,7 +58,7 @@ class Submission(RunInput):
 class CallResolution(BaseModel):
     session_id: str = Field(min_length=1, max_length=200)
     key: str = Field(min_length=1, max_length=100)
-    decision: Literal["retry", "skip", "answer"]
+    decision: Literal["retry", "skip", "answer", "reconnect"]
     value: str = Field("", max_length=4000)
 
 
@@ -82,14 +83,24 @@ class TaskGateway:
     def identity(pid, channel, request_id):
         return "run_" + hashlib.sha256(json.dumps([pid, channel, request_id]).encode()).hexdigest()[:32]
 
-    def submit(self, pid, body: RunInput, *, channel="web", request_id=None):
+    def submit(self, pid, body: RunInput, *, channel="web", request_id=None, before_start=None):
         self.services.storage.get_project(pid)
         payload = RunInput.model_validate(body.model_dump(include=set(RunInput.model_fields))).model_dump()
         # Preserve idempotency for requests saved before harness selection existed.
         fingerprint_payload = {key: value for key, value in payload.items()
                                if not (key == "harness_id" and value == "default")
+                               and not (key == "permission_mode" and value == "auto")
                                and not (key in {"creation_stage", "validation_brief", "feedback_id"} and value is None)}
-        fingerprint = hashlib.sha256(json.dumps(fingerprint_payload, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+        def start(metadata, identity):
+            if before_start:
+                before_start()
+            return self.team.start(pid, **payload, submission=metadata, identity=identity)
+        return self.start_once(pid, fingerprint_payload, channel=channel, request_id=request_id, start=start)
+
+    def start_once(self, pid, payload, *, channel, request_id, start):
+        """Share admission identity with specialized entries such as compiled canvas plans."""
+        self.services.storage.get_project(pid)
+        fingerprint = hashlib.sha256(json.dumps(payload, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
         identity = None
         if request_id:
             identity = self.identity(pid, channel, request_id)
@@ -105,4 +116,4 @@ class TaskGateway:
                         raise LibraryConflict("该请求编号已用于不同内容，请使用新的请求编号")
                     return old
             metadata = dict(channel=channel, request_id=request_id, fingerprint=fingerprint)
-            return self.team.start(pid, **payload, submission=metadata, identity=identity)
+            return start(metadata, identity)

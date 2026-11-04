@@ -266,7 +266,12 @@ def test_model_review_uses_run_budget_and_keeps_reference_evidence(visual, monke
 def test_blender_viewport_persists_camera_and_images(visual, monkeypatch):
     from ruojing.tools import builtin
     svc, ctx, _, _ = visual
+    svc.library.toggle_blender_rt(True, 1)
     class Viewport:
+        base_url = "http://synthetic-viewport.invalid"
+        async def scene_state(self):
+            return dict(schema=1, session="synthetic", scene="synthetic", revision=0,
+                        file_generation=0, mode="OBJECT", scope="local_gui_events")
         async def doctor(self):
             pass
         async def capture_evidence(self, **kwargs):

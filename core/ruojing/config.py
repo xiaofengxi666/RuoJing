@@ -28,6 +28,7 @@ DEFAULTS = {
         "openai": {"api_key": "", "base_url": "https://api.openai.com/v1", "model": "gpt-image-1"},
         "comfyui": {"base_url": "http://127.0.0.1:8188", "checkpoint": "sd_xl_base_1.0.safetensors", "workflow_path": ""},
     },
+    "video": {"openai": {"api_key": "", "base_url": "https://api.openai.com/v1", "model": ""}},
     "model3d": {
         "default": "parametric",
         "tripo": {"api_key": ""},
@@ -51,7 +52,39 @@ DEFAULTS = {
     "creation": {"engine": "web", "dimension": "2d", "mode": "auto", "quality": "high", "project_directory": ""},
     "appearance": {"theme": "light", "reduce_motion": False},
     "memory": {"enabled": True, "items": []},
+    "skill_market": {"base_url": "https://agentichub.openjiuwen.com", "api_key": "", "oauth_provider": "gitcode"},
 }
+
+
+class SkillMarketSettings(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    base_url: str = Field(default="https://agentichub.openjiuwen.com", min_length=1, max_length=2000)
+    api_key: str = Field(default="", max_length=8192, repr=False)
+    oauth_provider: Literal["gitcode", "github", "agentos"] = "gitcode"
+
+    @field_validator("base_url")
+    @classmethod
+    def endpoint(cls, value):
+        from urllib.parse import urlsplit
+        parsed = urlsplit(value)
+        if (parsed.scheme not in {"http", "https"} or not parsed.hostname or parsed.username or parsed.password
+                or parsed.query or parsed.fragment or any(ord(char) < 33 for char in value)):
+            raise ValueError("市场地址须为不含凭据和查询参数的 HTTP(S) 根地址")
+        try:
+            parsed.port
+        except ValueError:
+            raise ValueError("市场地址的端口无效") from None
+        value = value.rstrip("/")
+        if value.endswith("/api/v1"):
+            value = value[:-7]
+        return value
+
+    @field_validator("api_key")
+    @classmethod
+    def token(cls, value):
+        if any(ord(char) < 33 or ord(char) > 126 for char in value):
+            raise ValueError("用户令牌不能包含空白或非 ASCII 字符")
+        return value
 
 
 class MemoryItem(BaseModel):
@@ -152,7 +185,8 @@ def validate_settings(data: dict) -> dict:
             elif not isinstance(item, str):
                 raise ValueError(f"{label} 必须是文本")
     shape(data, DEFAULTS)
-    for section, model in (("memory", MemorySettings), ("creation", CreationSettings), ("appearance", AppearanceSettings)):
+    for section, model in (("memory", MemorySettings), ("creation", CreationSettings), ("appearance", AppearanceSettings),
+                           ("skill_market", SkillMarketSettings)):
         data[section] = model.model_validate(data[section]).model_dump()
     for key, value in data["concurrency"].items():
         if not 1 <= value <= 16:
@@ -230,6 +264,8 @@ def _merge(base: dict, patch: dict, keep_masked: bool) -> dict:
         new_url = str(patch["base_url"]).strip().rstrip("/")
         if old_url != new_url:
             out["api_key"] = ""
+    if keep_masked and "oauth_provider" in patch and patch["oauth_provider"] != base.get("oauth_provider") and "api_key" in base:
+        out["api_key"] = ""
     for key, value in patch.items():
         if isinstance(value, dict) and isinstance(out.get(key), dict):
             out[key] = _merge(out[key], value, keep_masked)

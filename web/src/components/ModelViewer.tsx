@@ -1,144 +1,377 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
+import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js'
+import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
+import { VRMLoaderPlugin, VRMUtils, type VRM, type MToonMaterial } from '@pixiv/three-vrm'
+import { Pause, Play } from 'lucide-react'
+import type { ModelWorkbenchSettings } from '../types'
+import { ModelViewerSync, playbackTime } from '../model-viewer-state'
+import type { Playback, ProportionAdjustment, ReferenceOverlay, Vec3 } from '../model-viewer-state'
+import { applyProportions, modelParts, rememberTransforms } from '../model-transforms'
 import { useResourceUrl } from './Resource'
+import './model-inspection.css'
+import AvatarControls from './AvatarControls'
+import type { AvatarInfo, AvatarOptions } from './AvatarControls'
+import { AvatarPlayback } from '../avatar-playback'
+import { bindAvatarControls, loadMotion, resetAvatarPose, type AvatarMotion, type MotionClip } from '../avatar-motion'
+import { adjustMotion, footContacts } from '../avatar-retarget'
 
-type Props = { url: string }
+export type ModelInfo = { triangles: number; meshes: number; dimensions: string; animations: string[]
+  dimensions_m: Vec3; durations: number[]; parts: string[]; bones: number; animationLabels?: string[]; sourceAnimations?: string[] }
+type Props = { url: string; settings?: ModelWorkbenchSettings; resetView?: number; onInfo?: (info: ModelInfo | null) => void
+  interactive?: boolean; sync?: ModelViewerSync; edit?: ProportionAdjustment; reference?: ReferenceOverlay; motion?: AvatarMotion; onMotionClip?: (index: number) => void }
+const DEFAULTS: ModelWorkbenchSettings = { view: 'perspective', grid: true, wireframe: false, auto_rotate: false, exposure: 1 }
+const DIRECTIONS = { perspective: [1, .7, 1.3], front: [0, 0, 1], right: [1, 0, 0], back: [0, 0, -1], top: [0, 1, 0] } as const
+const idlePlayback = (): Playback => ({ clip: null, playing: false, speed: 1, time: 0, duration: 0, started: performance.now() })
 
-/** Minimal glTF/GLB viewer: orbit controls, studio lighting, auto-framing and a ground grid. */
-export default function ModelViewer({ url: path }: Props) {
-  const { url, error: resourceError } = useResourceUrl(path)
-  const hostRef = useRef<HTMLDivElement>(null)
+function disposeObject(root: THREE.Object3D) {
+  const geometries = new Set<THREE.BufferGeometry>(), materials = new Set<THREE.Material>(), textures = new Set<THREE.Texture>()
+  root.traverse(object => {
+    const mesh = object as THREE.Mesh
+    if (!mesh.isMesh) return
+    geometries.add(mesh.geometry)
+    for (const material of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
+      materials.add(material)
+      Object.values(material).forEach(value => { if (value instanceof THREE.Texture) textures.add(value) })
+    }
+    if ((mesh as THREE.SkinnedMesh).isSkinnedMesh) (mesh as THREE.SkinnedMesh).skeleton?.dispose()
+  })
+  geometries.forEach(value => value.dispose()); materials.forEach(value => value.dispose()); textures.forEach(value => value.dispose())
+}
+
+/** Shared GLB inspection. Preview transforms remain drafts until explicitly saved by Blender. */
+export default function ModelViewer({ url: path, settings = DEFAULTS, resetView = 0, onInfo, interactive = false, sync, edit, reference, motion, onMotionClip }: Props) {
+  const isAvatar = /\.vrm(?:[?#]|$)/i.test(path)
+  const { url, error: resourceError, retry } = useResourceUrl(path)
+  const overlayResource = useResourceUrl(reference?.url)
+  const motionResource = useResourceUrl(isAvatar ? motion?.url : undefined)
+  const motionRef = useRef(motion); motionRef.current = motion
+  const motionClipCallback = useRef(onMotionClip); motionClipCallback.current = onMotionClip
+  const motionUrl = useRef(motionResource.url); motionUrl.current = motionResource.url
+  const [motionStatus, setMotionStatus] = useState(''), [motionError, setMotionError] = useState('')
+  const [correctionStatus, setCorrectionStatus] = useState('')
+  const identity = useId(), hostRef = useRef<HTMLDivElement>(null)
+  const settingsRef = useRef(settings); settingsRef.current = settings
+  const infoCallback = useRef(onInfo); infoCallback.current = onInfo
+  const editRef = useRef(edit); editRef.current = edit
+  const referenceRef = useRef(reference); referenceRef.current = reference
+  const overlayUrl = useRef(overlayResource.url); overlayUrl.current = overlayResource.url
+  const controlsRef = useRef<{ apply: (frame?: boolean) => void; edit: () => void; overlay: () => void; motion: () => void } | null>(null)
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
-  const [error, setError] = useState('')
-  const [stats, setStats] = useState('')
+  const [error, setError] = useState(''), [info, setInfo] = useState<ModelInfo | null>(null)
+  const [playback, setPlayback] = useState(idlePlayback), [time, setTime] = useState(0)
+  const playbackRef = useRef(playback); playbackRef.current = playback
+  const [skeleton, setSkeleton] = useState(false)
+  const skeletonRef = useRef(skeleton); skeletonRef.current = skeleton
+  const [avatarInfo, setAvatarInfo] = useState<AvatarInfo | null>(null)
+  const [avatarOptions, setAvatarOptions] = useState<AvatarOptions>({ physics: true, expression: '', strength: 1 })
+  const avatarRef = useRef<AvatarPlayback | null>(null)
+  const avatarOptionsRef = useRef(avatarOptions); avatarOptionsRef.current = avatarOptions
+
+  function changePlayback(patch: Partial<Playback>) {
+    const now = performance.now(), previous = playbackRef.current
+    const next = { ...previous, time: playbackTime(previous, now), ...patch, started: now }
+    playbackRef.current = next; setPlayback(next); setTime(next.time)
+    sync?.setPlayback(identity, next)
+    const prefix = `vrma:${motionRef.current?.id}:`
+    if (next.clip?.startsWith(prefix)) motionClipCallback.current?.(Number(next.clip.slice(prefix.length)))
+  }
 
   useEffect(() => {
     const host = hostRef.current
     if (!host || !url) return
-    setStatus('loading')
-
-    const renderer = new THREE.WebGLRenderer({ antialias: true })
+    setStatus('loading'); setError(''); setInfo(null); setTime(0); infoCallback.current?.(null)
+    setAvatarInfo(null); setAvatarOptions({ physics: true, expression: '', strength: 1 })
+    setMotionStatus(''); setMotionError(''); setCorrectionStatus('')
+    playbackRef.current = sync?.playback ?? idlePlayback(); setPlayback(playbackRef.current)
+    let renderer: THREE.WebGLRenderer
+    try { renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false }) }
+    catch { setError('当前环境无法创建 3D 视图，请启用浏览器硬件加速或下载模型查看'); setStatus('error'); return }
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
-    renderer.toneMapping = THREE.ACESFilmicToneMapping
-    renderer.outputColorSpace = THREE.SRGBColorSpace
+    renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.outputColorSpace = THREE.SRGBColorSpace
     host.appendChild(renderer.domElement)
-
     const scene = new THREE.Scene()
-    scene.background = new THREE.Color(0x1b1e24)
-    const pmrem = new THREE.PMREMGenerator(renderer)
-    const envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture
-    scene.environment = envTex
-
-    const camera = new THREE.PerspectiveCamera(45, 1, 0.01, 1000)
-    camera.position.set(2, 1.5, 3)
+    scene.background = new THREE.Color(interactive ? 0x101117 : 0x1b1e24)
+    if (isAvatar) {
+      scene.add(new THREE.HemisphereLight(0xffffff, 0x77657e, 2))
+      const key = new THREE.DirectionalLight(0xfff3e6, 2.5); key.position.set(2, 4, 3); scene.add(key)
+    }
+    const pmrem = new THREE.PMREMGenerator(renderer), room = new RoomEnvironment()
+    const environment = pmrem.fromScene(room, .04); room.dispose(); scene.environment = environment.texture
+    const perspective = new THREE.PerspectiveCamera(40, 1, .001, 10000)
+    const orthographic = new THREE.OrthographicCamera(-1, 1, 1, -1, .001, 10000)
+    let camera: THREE.PerspectiveCamera | THREE.OrthographicCamera = perspective
     const controls = new OrbitControls(camera, renderer.domElement)
-    controls.enableDamping = true
+    controls.enableDamping = !sync; controls.autoRotateSpeed = .8
+    const display = new THREE.Group(); scene.add(display)
+    let root: THREE.Object3D | null = null, grid: THREE.GridHelper | null = null, helper: THREE.SkeletonHelper | null = null
+    let mixer: THREE.AnimationMixer | null = null, clips: THREE.AnimationClip[] = [], activeClip: THREE.AnimationClip | undefined
+    let baseClips: THREE.AnimationClip[] = [], externalClips = new Set<THREE.AnimationClip>(), motionTicket = 0
+    let baseline: ReturnType<typeof rememberTransforms> | null = null, loadedInfo: ModelInfo | null = null
+    let size: Vec3 = [1, 1, 1], disposed = false, applyingCamera = false, lastClock = 0
+    let overlay: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial> | null = null, loadedOverlay = '', overlayTicket = 0
 
-    let grid: THREE.GridHelper | null = new THREE.GridHelper(10, 20, 0x3a4150, 0x2a2f3a)
-    scene.add(grid)
-
-    const resize = () => {
-      const w = host.clientWidth || 1
-      const h = host.clientHeight || 1
-      renderer.setSize(w, h, false)
-      camera.aspect = w / h
-      camera.updateProjectionMatrix()
+    const overlayPosition = () => {
+      if (!overlay || !referenceRef.current) return
+      const value = referenceRef.current, view = settingsRef.current.view
+      overlay.visible = ['front', 'right', 'back'].includes(view)
+      overlay.material.opacity = value.opacity
+      const picture = overlay.material.map?.image as HTMLImageElement | undefined
+      overlay.scale.set(value.height_m * ((picture?.width ?? 1) / (picture?.height ?? 1)), value.height_m, 1)
+      const y = value.floor + value.height_m / 2
+      if (view === 'right') { overlay.position.set(0, y, -value.horizontal); overlay.rotation.set(0, Math.PI / 2, 0) }
+      else if (view === 'back') { overlay.position.set(-value.horizontal, y, 0); overlay.rotation.set(0, Math.PI, 0) }
+      else { overlay.position.set(value.horizontal, y, 0); overlay.rotation.set(0, 0, 0) }
     }
-    resize()
-    const ro = new ResizeObserver(resize)
-    ro.observe(host)
-
-    let disposed = false
-    let root: THREE.Object3D | null = null
-    new GLTFLoader().load(
-      url,
-      (gltf) => {
-        if (disposed) return
-        root = gltf.scene
-        scene.add(root)
-
-        // Frame the bounding box.
-        const box = new THREE.Box3().setFromObject(root)
-        if (box.isEmpty()) box.set(new THREE.Vector3(-0.5, -0.5, -0.5), new THREE.Vector3(0.5, 0.5, 0.5))
-        const size = box.getSize(new THREE.Vector3())
-        const center = box.getCenter(new THREE.Vector3())
-        const radius = Math.max(size.length() / 2, 1e-3)
-        const dist = radius / Math.sin(THREE.MathUtils.degToRad(camera.fov / 2))
-        const dir = new THREE.Vector3(1, 0.7, 1.3).normalize()
-        camera.position.copy(center).addScaledVector(dir, dist * 1.05)
-        camera.near = dist / 100
-        camera.far = dist * 100
-        camera.updateProjectionMatrix()
-        controls.target.copy(center)
-        controls.update()
-
-        // Ground grid sized to the model, sitting at its base.
-        if (grid) {
-          scene.remove(grid)
-          grid.dispose()
-        }
-        const span = Math.max(size.x, size.z, 1e-3) * 3
-        grid = new THREE.GridHelper(span, 20, 0x3a4150, 0x2a2f3a)
-        grid.position.set(center.x, box.min.y, center.z)
-        scene.add(grid)
-
-        let tris = 0
-        root.traverse((o) => {
-          const m = o as THREE.Mesh
-          if (m.isMesh && m.geometry) {
-            const g = m.geometry
-            tris += (g.index ? g.index.count : g.attributes.position?.count ?? 0) / 3
-          }
-        })
-        setStats(`${size.x.toFixed(2)} × ${size.y.toFixed(2)} × ${size.z.toFixed(2)} · ${Math.round(tris).toLocaleString()} 三角面`)
-        setStatus('ready')
-      },
-      undefined,
-      (err) => {
-        if (disposed) return
-        setError(err instanceof Error ? err.message : String(err))
-        setStatus('error')
-      },
-    )
-
-    renderer.setAnimationLoop(() => {
-      controls.update()
-      renderer.render(scene, camera)
-    })
-
-    return () => {
-      disposed = true
-      ro.disconnect()
-      renderer.setAnimationLoop(null)
-      controls.dispose()
-      root?.traverse((o) => {
-        const m = o as THREE.Mesh
-        if (!m.isMesh) return
-        m.geometry?.dispose()
-        const mats = Array.isArray(m.material) ? m.material : [m.material]
-        mats.forEach((mat) => {
-          if (!mat) return
-          Object.values(mat).forEach((v) => v instanceof THREE.Texture && v.dispose())
-          mat.dispose()
-        })
+    const clearOverlay = () => {
+      if (!overlay) return
+      scene.remove(overlay); overlay.geometry.dispose(); overlay.material.map?.dispose(); overlay.material.dispose(); overlay = null
+    }
+    const updateOverlay = () => {
+      const next = overlayUrl.current
+      if (next === loadedOverlay) { overlayPosition(); return }
+      loadedOverlay = next; const ticket = ++overlayTicket
+      clearOverlay()
+      if (!next) return
+      new THREE.TextureLoader().load(next, texture => {
+        if (disposed || ticket !== overlayTicket) { texture.dispose(); return }
+        texture.colorSpace = THREE.SRGBColorSpace
+        overlay = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({
+          map: texture, transparent: true, depthTest: false, depthWrite: false, side: THREE.DoubleSide, toneMapped: false,
+        }))
+        overlay.renderOrder = 10; scene.add(overlay); overlayPosition()
       })
-      grid?.dispose()
-      envTex.dispose()
-      pmrem.dispose()
-      renderer.dispose()
-      renderer.domElement.remove()
     }
-  }, [url])
 
-  return (
-    <div className="model-viewer">
-      <div className="model-viewer-canvas" ref={hostRef} />
-      {status === 'loading' && !resourceError && <div className="model-viewer-overlay">模型加载中…</div>}
-      {(status === 'error' || resourceError) && <div className="model-viewer-overlay error">加载失败：{resourceError || error}</div>}
-      {status === 'ready' && <div className="model-viewer-stats">{stats} · 左键旋转 / 右键平移 / 滚轮缩放</div>}
-    </div>
-  )
+    const frame = () => {
+      if (!root) return
+      const options = settingsRef.current, dimensions = sync?.size ?? size
+      const radius = Math.max(new THREE.Vector3(...dimensions).length() / 2, .001)
+      const aspect = Math.max(1, host.clientWidth) / Math.max(1, host.clientHeight)
+      camera = options.view === 'perspective' ? perspective : orthographic; controls.object = camera
+      const vertical = THREE.MathUtils.degToRad(perspective.fov / 2)
+      const distance = radius / Math.sin(Math.min(vertical, Math.atan(Math.tan(vertical) * aspect))) * 1.15
+      const center = new THREE.Vector3(0, dimensions[1] / 2, 0)
+      camera.up.set(0, options.view === 'top' ? 0 : 1, options.view === 'top' ? -1 : 0)
+      camera.position.copy(center).addScaledVector(new THREE.Vector3(...DIRECTIONS[options.view]).normalize(), distance)
+      camera.near = Math.max(distance / 1000, .00001); camera.far = distance * 100
+      perspective.aspect = aspect
+      const span = radius * 1.15 / Math.min(1, aspect)
+      orthographic.left = -span * aspect; orthographic.right = span * aspect; orthographic.top = span; orthographic.bottom = -span
+      camera.zoom = 1; camera.updateProjectionMatrix()
+      applyingCamera = true
+      controls.target.copy(center); controls.minDistance = radius * .1; controls.maxDistance = distance * 10; controls.update()
+      applyingCamera = false; overlayPosition()
+    }
+    const publishCamera = () => {
+      if (applyingCamera || !sync || !root) return
+      sync.setCamera(identity, { position: camera.position.toArray() as Vec3, target: controls.target.toArray() as Vec3,
+        up: camera.up.toArray() as Vec3, zoom: camera.zoom })
+    }
+    controls.addEventListener('change', publishCamera)
+    const unsubscribe = sync?.subscribe((source, kind) => {
+      if (kind === 'bounds') { frame(); return }
+      if (source === identity) return
+      if (kind === 'camera' && sync.camera) {
+        applyingCamera = true
+        camera.position.fromArray(sync.camera.position); camera.up.fromArray(sync.camera.up)
+        camera.zoom = sync.camera.zoom; camera.updateProjectionMatrix(); controls.target.fromArray(sync.camera.target); controls.update()
+        applyingCamera = false
+      } else if (kind === 'playback' && sync.playback) {
+        playbackRef.current = sync.playback; setPlayback(sync.playback)
+      } else if (kind === 'skeleton') {
+        skeletonRef.current = sync.skeleton; setSkeleton(sync.skeleton)
+        if (helper) helper.visible = sync.skeleton
+      }
+    })
+    const apply = (reframe = false) => {
+      const options = settingsRef.current
+      renderer.toneMappingExposure = options.exposure; controls.autoRotate = options.auto_rotate && !sync
+      if (grid) grid.visible = options.grid
+      if (helper) helper.visible = skeletonRef.current
+      root?.traverse(object => {
+        const mesh = object as THREE.Mesh
+        if (!mesh.isMesh) return
+        for (const material of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
+          if ('wireframe' in material) (material as THREE.MeshStandardMaterial).wireframe = options.wireframe
+        }
+      })
+      if (reframe) frame()
+    }
+    const applyEdit = () => {
+      if (!root || !baseline) return
+      display.position.set(0, 0, 0); display.updateMatrixWorld(true)
+      // Rigged avatars must return to the pre-rig proportion stage for actual editing.
+      const box = applyProportions(root, baseline, isAvatar ? undefined : editRef.current)
+      if (box.isEmpty()) box.set(new THREE.Vector3(-.5, 0, -.5), new THREE.Vector3(.5, 1, .5))
+      const dimensions = box.getSize(new THREE.Vector3()), center = box.getCenter(new THREE.Vector3())
+      size = dimensions.toArray() as Vec3
+      display.position.set(-center.x, -box.min.y, -center.z); display.updateMatrixWorld(true)
+      avatarRef.current?.reset()
+      if (grid) { scene.remove(grid); grid.dispose() }
+      grid = new THREE.GridHelper(Math.max(...size, .001) * 2, 24, 0x414458, 0x252735); scene.add(grid)
+      if (loadedInfo) {
+        loadedInfo = { ...loadedInfo, dimensions_m: size, dimensions: size.map(v => v.toFixed(2)).join(' × ') }
+        setInfo(loadedInfo); infoCallback.current?.(loadedInfo)
+      }
+      sync?.setSize(identity, size); apply(true)
+    }
+    const updateClipList = (entries: MotionClip[]) => {
+      if (!loadedInfo) return
+      for (const clip of externalClips) mixer?.uncacheClip(clip)
+      externalClips = new Set(entries.map(entry => entry.clip))
+      clips = [...baseClips, ...entries.map(entry => entry.clip)]
+      const names = baseClips.map((clip, index) => clip.name || '动画 '+(index+1))
+      loadedInfo = { ...loadedInfo, sourceAnimations: names, animations: [...names, ...entries.map(entry => entry.id)],
+        animationLabels: [...names, ...entries.map(entry => entry.label)], durations: clips.map(clip => clip.duration) }
+      setInfo(loadedInfo); infoCallback.current?.(loadedInfo)
+    }
+    const updateMotion = () => {
+      const avatar = avatarRef.current, source = motionRef.current, url = motionUrl.current
+      if (!avatar || !loadedInfo) return
+      const ticket = ++motionTicket
+      mixer?.stopAllAction(); activeClip = undefined; resetAvatarPose(avatar.vrm, false)
+      updateClipList([]); setMotionError(''); setMotionStatus('')
+      if (playbackRef.current.clip?.startsWith('vrma:')) changePlayback({ clip: null, duration: 0, playing: false, time: 0 })
+      if (!source || !url) return
+      setMotionStatus('正在加载 VRMA 并匹配角色骨架…')
+      void loadMotion(url, avatar.vrm, source, () => !disposed && ticket === motionTicket).then(entries => {
+        if (disposed || ticket !== motionTicket) return
+        updateClipList(entries)
+        const missing = [...new Set(entries.flatMap(entry => entry.missing))]
+        setMotionStatus(missing.length ? '此角色缺少以下绑定，已跳过：'+missing.join('、') : `已匹配 ${entries.length} 段 VRMA 动作`)
+        const chosen = entries[source.clipIndex ?? 0] ?? entries[0]
+        if (chosen) {
+          const shared = sync?.playback
+          if (shared && shared.clip === chosen.id) { playbackRef.current = shared; setPlayback(shared) }
+          else changePlayback({ clip: chosen.id, duration: chosen.clip.duration, time: 0, playing: false })
+        }
+      }).catch(error => { if (!disposed && ticket === motionTicket) { setMotionStatus(''); setMotionError(error instanceof Error ? error.message : 'VRMA 加载失败') } })
+    }
+    controlsRef.current = { apply, edit: applyEdit, overlay: updateOverlay, motion: updateMotion }
+    const resize = () => {
+      const aspect = Math.max(1, host.clientWidth) / Math.max(1, host.clientHeight)
+      renderer.setSize(Math.max(1, host.clientWidth), Math.max(1, host.clientHeight), false)
+      perspective.aspect = aspect; perspective.updateProjectionMatrix()
+      orthographic.left = -orthographic.top * aspect; orthographic.right = orthographic.top * aspect; orthographic.updateProjectionMatrix()
+    }
+    resize(); const observer = new ResizeObserver(resize); observer.observe(host)
+    const draco = new DRACOLoader().setDecoderPath('/three/draco/')
+    const loader = new GLTFLoader().setDRACOLoader(draco).setMeshoptDecoder(MeshoptDecoder)
+    if (isAvatar) loader.register(parser => new VRMLoaderPlugin(parser, { autoUpdateHumanBones: false }))
+    loader.load(url, gltf => {
+      if (disposed) { if (isAvatar) VRMUtils.deepDispose(gltf.scene); else disposeObject(gltf.scene); return }
+      if (isAvatar) {
+        const vrm = gltf.userData.vrm as VRM | undefined
+        if (!vrm) { disposeObject(gltf.scene); setError('此文件没有可用的 VRM 角色数据'); setStatus('error'); return }
+        bindAvatarControls(gltf, vrm)
+        avatarRef.current = new AvatarPlayback(vrm)
+        setAvatarInfo({ expressions: Object.keys(vrm.expressionManager?.expressionMap ?? {}),
+          springJoints: vrm.springBoneManager?.joints.size ?? 0,
+          materials: vrm.materials?.filter(m => (m as MToonMaterial).isMToonMaterial && !(m as MToonMaterial).isOutline).length ?? 0 })
+      }
+      root = gltf.scene; display.add(root); baseline = rememberTransforms(root)
+      let triangles = 0, meshes = 0, bones = 0
+      root.traverse(object => {
+        if ((object as THREE.Bone).isBone) bones++
+        const mesh = object as THREE.Mesh
+        if (!mesh.isMesh || !mesh.geometry) return
+        meshes++; triangles += (mesh.geometry.index?.count ?? mesh.geometry.attributes.position?.count ?? 0) / 3
+      })
+      baseClips = gltf.animations; clips = baseClips; mixer = new THREE.AnimationMixer(root)
+      helper = new THREE.SkeletonHelper(root); helper.visible = sync?.skeleton ?? skeletonRef.current
+      const material = helper.material as THREE.LineBasicMaterial
+      material.depthTest = false; material.transparent = true; helper.renderOrder = 5; scene.add(helper)
+      loadedInfo = { triangles: Math.round(triangles), meshes, bones, parts: modelParts(root), dimensions: '', dimensions_m: size,
+        animations: clips.map((clip, index) => clip.name || '动画 ' + (index + 1)), sourceAnimations: clips.map(clip => clip.name), durations: clips.map(clip => clip.duration) }
+      if (!sync?.playback) {
+        playbackRef.current = { ...idlePlayback(), clip: isAvatar ? null : loadedInfo.animations[0] ?? null, duration: isAvatar ? 0 : clips[0]?.duration ?? 0 }
+        setPlayback(playbackRef.current)
+      }
+      applyEdit(); updateOverlay(); updateMotion(); setStatus('ready')
+    }, undefined, failure => {
+      if (disposed) return
+      setError(failure instanceof Error ? failure.message : '模型内容无法解析'); setStatus('error')
+    })
+    let previousFrame = performance.now()
+    renderer.setAnimationLoop(now => {
+      const delta = (now - previousFrame) / 1000; previousFrame = now
+      const avatar = avatarRef.current, options = avatarOptionsRef.current
+      let restoreMotion: (() => void) | undefined
+      let correction = ''
+      if (mixer && root && loadedInfo) {
+        const playing = playbackRef.current
+        const index = playing.clip === null ? -1 : loadedInfo.animations.indexOf(playing.clip)
+        const selected = clips[index]
+        if (selected !== activeClip) {
+          mixer.stopAllAction(); activeClip = selected
+          if (avatar) resetAvatarPose(avatar.vrm, !!selected && externalClips.has(selected))
+          if (selected) mixer.clipAction(selected).reset().play()
+          else root.traverse(object => { if ((object as THREE.SkinnedMesh).isSkinnedMesh) (object as THREE.SkinnedMesh).pose() })
+          avatarRef.current?.reset()
+        }
+        if (selected) mixer.setTime(playbackTime(playing, now, selected.duration))
+        if (avatar && selected && externalClips.has(selected) && motionRef.current) {
+          const adjustment = motionRef.current
+          const plan = adjustment.plantFeet ? footContacts(avatar.vrm, selected) : undefined
+          const applied = adjustMotion(avatar.vrm, adjustment, playbackTime(playing, now, selected.duration), plan)
+          restoreMotion = applied.restore
+          correction = adjustment.plantFeet && !plan?.contacts.length ? '未识别到足够长的接地区间，当前未锁定脚底。' : applied.clamped ? '脚底目标超出腿部可达范围，请减小高度偏移并检查姿态。' : ''
+        }
+        if (now - lastClock > 100) { lastClock = now; setTime(playbackTime(playing, now)); setCorrectionStatus(correction) }
+      }
+      if (avatar) {
+        avatar.setPhysics(options.physics)
+        try { avatar.update(delta, options.expression, options.strength) } finally { restoreMotion?.() }
+      }
+      controls.update(); renderer.render(scene, camera)
+    })
+    return () => {
+      disposed = true; observer.disconnect(); renderer.setAnimationLoop(null); unsubscribe?.(); sync?.remove(identity)
+      controlsRef.current = null; infoCallback.current?.(null); clearOverlay()
+      mixer?.stopAllAction(); if (root) { mixer?.uncacheRoot(root); if (isAvatar) VRMUtils.deepDispose(root); else disposeObject(root) }
+      avatarRef.current = null
+      if (helper) { helper.geometry.dispose(); (helper.material as THREE.Material).dispose() }
+      controls.dispose(); grid?.dispose(); draco.dispose(); environment.dispose(); pmrem.dispose(); renderer.dispose(); renderer.domElement.remove()
+    }
+  }, [url, interactive, sync, identity, isAvatar])
+
+  useEffect(() => { controlsRef.current?.apply() }, [settings.grid, settings.wireframe, settings.auto_rotate, settings.exposure, skeleton])
+  useEffect(() => { controlsRef.current?.apply(true) }, [settings.view, resetView])
+  useEffect(() => { controlsRef.current?.edit() }, [edit])
+  useEffect(() => { controlsRef.current?.overlay() }, [overlayResource.url, reference?.opacity, reference?.height_m, reference?.horizontal, reference?.floor])
+  useEffect(() => { controlsRef.current?.motion() }, [motionResource.url, motion?.id, motion?.clipIndex])
+
+  const clipIndex = info?.animations.indexOf(playback.clip ?? '') ?? -1
+  return <div className={'model-viewer' + (interactive ? ' model-viewer-studio' : '') + (isAvatar ? ' model-viewer-avatar' : '')}>
+    <div className="model-viewer-canvas" ref={hostRef} />
+    {status === 'loading' && !resourceError && <div className="model-viewer-overlay">模型加载中…</div>}
+    {(status === 'error' || resourceError) && <div className="model-viewer-overlay error"><span>加载失败：{resourceError || error}</span>{resourceError && <button onClick={retry}>重新加载</button>}</div>}
+    {overlayResource.error && <p className="model-reference-error">参考图加载失败：{overlayResource.error}</p>}
+    {interactive && <div className="model-viewer-playback">
+      {status === 'ready' && info && info.animations.length > 0 && <div className="model-viewer-animation">
+        <button aria-label={playback.playing ? '暂停模型动画' : '播放模型动画'} disabled={clipIndex < 0} onClick={() => changePlayback({ playing: !playback.playing })}>{playback.playing ? <Pause size={15} /> : <Play size={15} />}</button>
+        <select aria-label="模型动画" value={clipIndex} onChange={e => { const index = Number(e.target.value); changePlayback({ clip: info.animations[index] ?? null, duration: info.durations[index] ?? 0, time: 0 }) }}>
+          <option value={-1}>静止姿势</option>{info.animations.map((name, index) => <option key={index} value={index}>{info.animationLabels?.[index] ?? name}</option>)}
+        </select>
+        <select aria-label="动画播放速度" value={playback.speed} onChange={e => changePlayback({ speed: Number(e.target.value) })}>{[.25, .5, 1, 2].map(speed => <option key={speed} value={speed}>{speed}×</option>)}</select>
+        <input aria-label="动画时间" type="range" min={0} max={playback.duration || 1} step={.01} disabled={clipIndex < 0} value={Math.min(time, playback.duration)} onChange={e => changePlayback({ time: Number(e.target.value), playing: false })} />
+        <span>{time.toFixed(1)} s</span>
+      </div>}
+      {motion && <p className={'model-motion-status'+(motionError || motionResource.error ? ' error' : '')}>
+        {!isAvatar ? '此预览为 GLB；VRMA 重定向需要 VRM 角色。' : motionError || motionResource.error || motionStatus}{correctionStatus && ' · ' + correctionStatus}</p>}
+    </div>}
+    {status === 'ready' && info && <>
+      {interactive && <div className="model-inspection-info"><span>{info.dimensions} m · {info.triangles.toLocaleString()} 三角面</span>
+        {info.bones > 0 && <label><input type="checkbox" aria-label="显示模型骨架" checked={skeleton} onChange={e => {
+          setSkeleton(e.target.checked); sync?.setSkeleton(identity, e.target.checked)
+        }} />骨架</label>}</div>}
+      {!interactive && <div className="model-viewer-stats">{info.dimensions} · {info.triangles.toLocaleString()} 三角面 · 左键旋转 / 右键平移 / 滚轮缩放</div>}
+      {interactive && avatarInfo && <AvatarControls info={avatarInfo} value={avatarOptions} change={setAvatarOptions}
+        reset={() => avatarRef.current?.reset()} nudge={() => avatarRef.current?.nudge(info.dimensions_m[1] * .08)} />}
+    </>}
+  </div>
 }

@@ -146,7 +146,7 @@ export class CanvasSaver {
   }
 }
 
-export type CanvasNodeRunState = RunStatus | 'skipped'
+export type CanvasNodeRunState = RunStatus | 'pending' | 'skipped'
 
 /** Interrupted runs stay recoverable and never acknowledge submitted canvas edits. */
 export function canvasRunProgress(run: Pick<Run, 'status' | 'tasks'>, ids: string[], allNodes: boolean) {
@@ -158,7 +158,10 @@ export function canvasRunProgress(run: Pick<Run, 'status' | 'tasks'>, ids: strin
     const failure = related.find(task => ['failed', 'incomplete', 'cancelled', 'skipped'].includes(task.status))?.status as CanvasNodeRunState | undefined
     const status: CanvasNodeRunState = suspended ? 'interrupted' : allNodes ? run.status
       : related.length > 0 && related.every(task => task.status === 'completed') ? 'completed'
-        : failure ?? (settled ? 'failed' : run.status)
+        : failure ?? (settled ? 'failed'
+          : related.some(task => task.status === 'running') ? 'running'
+            : related.length > 0 ? (run.status === 'awaiting_approval' ? 'awaiting_approval' : 'pending')
+              : run.status === 'running' ? 'pending' : run.status)
     return [id, status]
   })) as Record<string, CanvasNodeRunState>
   const done = new Set(settled ? ids.filter(id => states[id] === 'completed') : [])

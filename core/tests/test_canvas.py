@@ -328,6 +328,36 @@ def test_canvas_run_starts_team_plan_and_keeps_node_mapping(creator):
     assert creator.post(f"/api/runs/{rid}/cancel").status_code == 200
 
 
+def test_canvas_submission_retry_keeps_original_snapshot_after_canvas_changes(creator, monkeypatch):
+    from ruojing.app import app
+    from ruojing.events import now
+    pid = remix(creator)
+    url = f"/api/projects/{pid}/canvas"
+    first = creator.put(url, json={"doc": {"nodes": [node("r", "rule", data={"then": "原始规则"})]}}).json()
+    started = []
+    def start(project_id, prompt, **kwargs):
+        run = dict(id=kwargs["identity"], project_id=project_id, prompt=prompt, status="completed", tasks=[],
+                   created_at=now(), submission=kwargs["submission"], canvas=kwargs["canvas"])
+        started.append(run)
+        app.state.services.storage.save_run(run)
+        return run
+    monkeypatch.setattr(app.state.team, "start", start)
+    body = dict(node_ids=["r"], expected_revision=first["revision"], request_id="canvas-retry")
+    original = creator.post(url + "/run", json=body)
+    assert original.status_code == 200
+    changed = creator.put(url, json={"doc": {"nodes": [node("r", "rule", data={"then": "后来修改"})]},
+                                    "expected_revision": first["revision"]})
+    assert changed.status_code == 200
+    repeated = creator.post(url + "/run", json=body)
+    assert repeated.status_code == 200 and repeated.json() == original.json()
+    assert len(started) == 1
+    conflict = creator.post(url + "/run", json={**body, "prompt": "不同要求"})
+    assert conflict.status_code == 409
+    # A new request still has to satisfy the current canvas revision guard.
+    stale = creator.post(url + "/run", json={**body, "request_id": "new-canvas-request"})
+    assert stale.status_code == 409 and len(started) == 1
+
+
 def test_canvas_approval_compiles_and_stops_before_agent_execution(creator, monkeypatch):
     import time
     from ruojing.app import app

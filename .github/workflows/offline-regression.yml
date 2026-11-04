@@ -4,6 +4,15 @@ on:
   push:
   pull_request:
   workflow_dispatch:
+    inputs:
+      full_suite:
+        description: Run every backend test on Ubuntu and Windows
+        required: false
+        default: false
+        type: boolean
+  schedule:
+    # 04:00 Asia/Shanghai; GitHub schedules run from the default branch.
+    - cron: '0 20 * * *'
 
 permissions:
   contents: read
@@ -31,7 +40,7 @@ jobs:
           cache-dependency-path: core/requirements.txt
       - uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version: '24'
       - run: python -m pip install -r requirements.txt pytest
       - name: Harness configuration and prompt budgets (offline)
         run: python -m ruojing.harness_check validate
@@ -44,6 +53,8 @@ jobs:
           tests/test_failure_evidence.py tests/test_team.py
           tests/test_skill_distill_usage.py tests/test_failure_patterns.py tests/test_library.py
           tests/test_workspace_runtime.py tests/test_benchmark.py
+          tests/test_events.py tests/test_runtime_reliability.py tests/test_dream_reports.py
+          tests/test_run_index.py tests/test_history.py tests/test_replay_api.py
           tests/test_file_safety.py tests/test_mcp_trust.py tests/test_ask_user.py
           tests/test_rollout.py tests/test_scheduler.py tests/test_run_token_budget.py
           tests/test_cassette.py tests/test_runtime_snapshots.py
@@ -59,9 +70,47 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version: '24'
           cache: npm
           cache-dependency-path: web/package-lock.json
       - run: npm ci
       - run: npm test
       - run: npm run build
+  full-core:
+    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.full_suite)
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: core
+    env:
+      PYTHONUTF8: '1'
+      RUOJING_UPDATE_SNAPSHOTS: '0'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: core/requirements.txt
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: python -m pip install -r requirements.txt pytest
+      - name: Full backend regression (offline)
+        run: >-
+          python -m pytest tests -q -rs -p no:cacheprovider -o faulthandler_timeout=45
+          "--basetemp=${{ runner.temp }}/ruojing-pytest"
+          "--junitxml=${{ runner.temp }}/ruojing-full.xml"
+      - name: Upload full regression results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: full-core-${{ matrix.os }}
+          path: ${{ runner.temp }}/ruojing-full.xml
+          if-no-files-found: warn
+          retention-days: 14

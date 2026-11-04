@@ -87,6 +87,24 @@ test('pong acknowledges liveness and events continue to arrive', async () => {
   client.close()
 })
 
+test('overflow requests a snapshot refresh without disconnecting or discarding later events', async () => {
+  const received: unknown[] = []
+  const statuses: boolean[] = []
+  const client = new EventSocket('prj_one', event => received.push(event), ready => statuses.push(ready))
+  await settled()
+  const socket = Socket.all[0]
+  socket.open()
+  const marker = { seq: 9, type: 'connection.resync', project_id: 'prj_one', run_id: null,
+    data: { reason: 'subscriber_overflow' } }
+  socket.message(marker)
+  const next = { seq: 10, type: 'run.status', data: { status: 'completed' } }
+  socket.message(next)
+  assert.deepEqual(received, [{ ...marker, type: 'connection.restored' }, next])
+  assert.deepEqual(statuses, [true])
+  assert.equal(timeouts.size, 0)
+  client.close()
+})
+
 test('closing a connecting socket ignores queued callbacks and leaves no retry timers', async () => {
   const status: boolean[] = []
   const client = new EventSocket('prj_one', () => assert.fail('event after disposal'), (ready) => status.push(ready))

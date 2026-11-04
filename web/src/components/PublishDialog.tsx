@@ -1,0 +1,68 @@
+import { useEffect, useState } from 'react'
+import { Download, ExternalLink, LoaderCircle, Store } from 'lucide-react'
+import type { Project } from '../types'
+import { errMsg } from '../api'
+import { downloadPublication, publicationInfo, type PublicationInfo } from '../publishing'
+import Modal from './Modal'
+import './publishing.css'
+
+export default function PublishDialog({ project, active, onClose, onCommerce }: { project: Project; active: boolean; onClose: () => void; onCommerce: () => void }) {
+  const [info, setInfo] = useState<PublicationInfo | null>(null)
+  const [scope, setScope] = useState<'full' | 'trial'>('trial')
+  const [confirmed, setConfirmed] = useState(false)
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [exported, setExported] = useState(false)
+  const [attempt, setAttempt] = useState(0)
+  useEffect(() => {
+    let current = true
+    setInfo(null)
+    setError('')
+    setExported(false)
+    setConfirmed(false)
+    void publicationInfo(project.id).then(result => {
+      if (current) { setInfo(result); setScope(result.trial ? 'trial' : 'full') }
+    }).catch(error => { if (current) setError(errMsg(error)) })
+    return () => { current = false }
+  }, [project.id, attempt])
+  const download = async () => {
+    if (!info || !confirmed || busy || active) return
+    setBusy(true)
+    setError('')
+    try {
+      const blob = await downloadPublication(project.id, scope, info.current_revision)
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = `${project.id}-${scope}-${info.current_revision.slice(0, 12)}-site.zip`
+      link.click()
+      window.setTimeout(() => URL.revokeObjectURL(url), 60000)
+      setExported(true)
+    } catch (error) { setError(errMsg(error)) }
+    finally { setBusy(false) }
+  }
+  return <Modal wide title="发布作品" onClose={() => { if (!busy) onClose() }} footer={<>
+    <button type="button" className="secondary" disabled={busy} onClick={onCommerce}><Store size={15}/>付费发布</button>
+    <button type="button" className="primary" disabled={!info || !!info.issues.length || !confirmed || busy || active} onClick={() => void download()}>
+      {busy ? <LoaderCircle size={15} className="spin"/> : <Download size={15}/>}{busy ? '正在打包…' : '下载独立部署包'}
+    </button>
+  </>}>
+    <div className="publish-flow">
+      <p>生成独立作品网站，部署后即可把链接发给朋友。玩家无需安装若境或配置模型。</p>
+      <ol className="publish-steps"><li>选择公开内容</li><li>下载并部署</li><li>验证链接后分享</li></ol>
+      {info ? <>
+        <div className="publish-version"><strong>{info.title}</strong><span className={'status-chip ' + (info.accepted ? 'good' : 'warn')}>{info.accepted ? '当前版本已有验收记录' : '当前为草稿，请实际试玩后发布'}</span></div>
+        <fieldset disabled={busy} className="publish-scopes"><legend>朋友可以玩到哪些内容？</legend>
+          <label><input type="radio" name="publish-scope" value="trial" checked={scope === 'trial'} disabled={!info.trial} onChange={() => { setScope('trial'); setConfirmed(false); setExported(false) }}/><span><strong>免费试玩版</strong><small>{info.trial ? '只公开独立试玩关卡与资源' : '还没有独立试玩版，可在对话中要求制作'}</small></span></label>
+          <label><input type="radio" name="publish-scope" value="full" checked={scope === 'full'} onChange={() => { setScope('full'); setConfirmed(false); setExported(false) }}/><span><strong>完整游戏免费公开</strong><small>包含完整关卡与资源，访客无需付款</small></span></label>
+        </fieldset>
+        <label className="publish-confirm"><input type="checkbox" checked={confirmed} disabled={busy} onChange={event => setConfirmed(event.target.checked)}/>确认所选内容可以公开访问；需要售卖完整版时使用“付费发布”。</label>
+        {info.issues.map(issue => <p key={issue} role="status" className="job-error">{issue}</p>)}
+      </> : !error && <p role="status">正在检查当前作品…</p>}
+      {active && <p role="status">项目正在制作，结束本轮运行后再导出固定版本。</p>}
+      {error && <div role="alert"><p className="job-error">{error}</p><button type="button" className="text-button" disabled={busy} onClick={() => setAttempt(value => value + 1)}>重新检查版本</button></div>}
+      {exported && <div className="publish-result" role="status"><strong>部署包已下载，等待部署</strong><p>解压后按照 README 检查游戏，再将 site 文件夹部署到静态托管或自己的服务器。部署包包含 Dockerfile 和版本清单。</p><p>部署成功后，用另一台手机打开公网地址；验证可玩后即可分享。</p></div>}
+      <p className="publish-help"><ExternalLink size={14}/>尚未连接服务器，当前操作只导出作品，不会生成公网链接。</p>
+    </div>
+  </Modal>
+}

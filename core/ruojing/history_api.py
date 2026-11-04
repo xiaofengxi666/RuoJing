@@ -140,7 +140,7 @@ async def undo_dream(request: Request, pid: str, did: str):
 async def restore(request: Request, pid: str, vid: str, body: RestoreIn):
     store = storage(request, pid)
     # An interrupted run still owns checkpoints for this source; require ending it first.
-    if any(r["status"] in {"queued", "planning", "running", "interrupted"} for r in store.list_runs(pid, include_events=False)):
+    if store.has_active_runs(pid, statuses={"queued", "planning", "running", "interrupted"}):
         raise HTTPException(409, "请先结束或取消本项目的运行，再恢复工程版本")
     lease = None
     try:

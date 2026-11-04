@@ -1,4 +1,4 @@
-"""随安装包内置的第三方技能包。上游文件原样保存，若境的适配说明在加载时附加到正文前。"""
+"""随安装包内置的第三方技能包，区分上游原文与为若境改编的流程。"""
 import copy
 import json
 import re
@@ -8,7 +8,7 @@ from pathlib import Path
 from ..capabilities import ENGINE_IDS, ROLE_IDS
 
 ROOT = Path(__file__).parent
-PACKS = ["awesome_gamedev"]
+PACKS = ["awesome_gamedev", "game_studios"]
 # 专家用 use_skill 读取技能资料时每页的字数，以及每个专家会话读取资料的合计上限。
 REFERENCE_PAGE = 8000
 REFERENCE_BUDGET = 24000
@@ -21,12 +21,14 @@ def _body(text: str) -> str:
 
 def _instructions(pack: dict, entry: dict, skill_id: str, references: list[str], body: str) -> str:
     category = entry["path"].split("/")[1]
-    lines = [f"> 本 Skill 来自 {pack['name']}（{pack['license']}），原文 `{entry['path']}/SKILL.md`，正文保持英文原文，已为若境适配。",
+    source = entry.get("source", entry["path"] + "/SKILL.md")
+    edition = "正文为适配若境的中文改编" if pack.get("adapted") else "正文保持英文原文，已为若境适配"
+    lines = [f"> 本 Skill 来自 {pack['name']}（{pack['license']}），来源 `{source}`，{edition}。",
              "> 若境使用约定：",
              "> 1. 当前项目的引擎规范、你的角色职责和用户需求优先；与正文冲突时以若境规范为准。",
              "> 2. 只能使用你被授予的工具，不能运行命令行、安装依赖或访问网络。正文中的命令和编辑器操作改为直接在工程文件中实现；"
              "确实需要创作者手动完成的，写进交付说明。",
-             f"> 3. 正文提到的其他技能（如 `platformer`）在若境中的 id 为 `{pack['id_prefix']}` 加原名；"
+             f"> 3. 正文提到的同包技能在若境中的 id 为 `{pack['id_prefix']}` 加原名；"
              "出现在可按需加载目录中且与任务相关时用 use_skill 加载，不在目录中就跳过。"]
     if references:
         lines.append(f"> 4. 正文引用的资料用 use_skill 读取：skill_id 填 `{skill_id}`，reference 填路径（"

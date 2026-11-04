@@ -16,7 +16,7 @@ const PYTHON = {
   url: 'https://www.python.org/ftp/python/3.12.8/python-3.12.8-embed-amd64.zip',
   sha256: '8d3f33be9eb810f23c102f08475af2854e50484b8e4e06275e937be61ce3d2fb',
 }
-const IMPORTS = ['fastapi', 'uvicorn', 'httpx', 'pydantic', 'cryptography', 'websockets', 'mcp']
+const IMPORTS = ['fastapi', 'uvicorn', 'httpx', 'pydantic', 'cryptography', 'websockets', 'mcp', 'yaml']
 
 const desktop = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const requirements = path.join(desktop, '..', 'core', 'requirements.txt')

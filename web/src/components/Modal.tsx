@@ -7,9 +7,10 @@ type Props = {
   children: ReactNode
   footer?: ReactNode
   wide?: boolean
+  className?: string
 }
 
-export default function Modal({ title, onClose, children, footer, wide }: Props) {
+export default function Modal({ title, onClose, children, footer, wide, className = '' }: Props) {
   const titleId = useId()
   const dialog = useRef<HTMLDivElement>(null)
   const close = useRef(onClose)
@@ -32,7 +33,7 @@ export default function Modal({ title, onClose, children, footer, wide }: Props)
 
   return (
     <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div ref={dialog} className={'modal' + (wide ? ' wide' : '')} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1}>
+      <div ref={dialog} className={'modal' + (wide ? ' wide' : '') + ' ' + className} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1}>
         <div className="modal-header">
           <div className="modal-title" id={titleId}>{title}</div>
           <button className="icon-btn" onClick={onClose} title="关闭" aria-label="关闭弹窗">
