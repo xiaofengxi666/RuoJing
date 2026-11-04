@@ -9,6 +9,7 @@ import Sidebar from './components/Sidebar'
 import ProjectView from './components/ProjectView'
 import ProjectsPage from './components/ProjectsPage'
 import SettingsPage, { type SettingsTab } from './components/SettingsPage'
+import UpdatesPage from './components/UpdatesPage'
 import GuidePage from './components/GuidePage'
 import NewProjectDialog from './components/NewProjectDialog'
 import HomePage, { type CreationRequest } from './components/HomePage'
@@ -25,6 +26,7 @@ export type View =
   | { kind: CapabilityKind; section?: CapabilitySection }
   | { kind: 'project'; tab: Tab; runId?: string }
   | { kind: 'settings'; tab?: SettingsTab }
+  | { kind: 'updates' }
   | { kind: 'guide' }
   | { kind: 'community' }
   | { kind: 'canvas' }
@@ -45,7 +47,7 @@ const storedView = (): View => {
     return localStorage.getItem(LAST_PROJECT_KEY) ? { kind, tab: storedTab() } : { kind: 'projects' }
   }
   if (kind === 'storage') return { kind: 'settings', tab: 'storage' }
-  if (kind === 'projects' || kind === 'settings' || kind === 'guide' || kind === 'community' || kind === 'canvas' || kind === 'experts' || kind === 'skills' || kind === 'extensions') {
+  if (kind === 'projects' || kind === 'settings' || kind === 'updates' || kind === 'guide' || kind === 'community' || kind === 'canvas' || kind === 'experts' || kind === 'skills' || kind === 'extensions') {
     return { kind }
   }
   // Remembering a project alone must not bypass the creation home page.
@@ -266,7 +268,7 @@ export default function App() {
       <>
         <button onClick={() => setView({ kind: 'home' })}>创作首页</button>
         <ChevronRight size={12} />
-        <span>{view.kind === 'settings' ? '设置' : view.kind === 'experts' ? '专家中心' : view.kind === 'skills' ? '技能中心' : view.kind === 'extensions' ? '扩展中心' : view.kind === 'community' ? '社区' : view.kind === 'canvas' ? '规则画布' : '使用指南'}</span>
+        <span>{view.kind === 'settings' ? '设置' : view.kind === 'updates' ? '应用更新' : view.kind === 'experts' ? '专家中心' : view.kind === 'skills' ? '技能中心' : view.kind === 'extensions' ? '扩展中心' : view.kind === 'community' ? '社区' : view.kind === 'canvas' ? '规则画布' : '使用指南'}</span>
       </>
     )
   }
@@ -280,6 +282,7 @@ export default function App() {
             onHome={() => setView({ kind: 'home' })}
             onProjects={() => setView({ kind: 'projects' })}
             onSettings={() => setView({ kind: 'settings' })}
+            onUpdates={() => setView({ kind: 'updates' })}
             onGuide={() => setView({ kind: 'guide' })}
             onCommunity={() => setView({ kind: 'community' })}
             onCanvas={() => setView({ kind: 'canvas' })}
@@ -320,7 +323,7 @@ export default function App() {
                 >
                   使用指南
                 </button>
-                {view.kind !== 'settings' && <ModelSelector key={view.kind} disabled={creating} onSettings={() => setView({ kind: 'settings', tab: 'llm' })} />}
+                {view.kind !== 'settings' && view.kind !== 'updates' && <ModelSelector key={view.kind} disabled={creating} onSettings={() => setView({ kind: 'settings', tab: 'llm' })} />}
               </div>
             </div>
 
@@ -336,6 +339,8 @@ export default function App() {
 
             {view.kind === 'settings' ? (
               <SettingsPage initialTab={view.tab} onSaved={reloadMeta} />
+            ) : view.kind === 'updates' ? (
+              <UpdatesPage />
             ) : view.kind === 'guide' ? (
               <GuidePage onStart={() => setView({ kind: 'home' })} onSettings={(tab) => setView({ kind: 'settings', tab })} />
             ) : view.kind === 'community' ? (

@@ -1,4 +1,4 @@
-import { Blocks, CircleHelp, FolderOpen, Puzzle, Settings, Sparkles, Users, Users2, Workflow } from 'lucide-react'
+import { ArrowDownToLine, Blocks, CircleHelp, FolderOpen, Puzzle, Settings, Sparkles, Users, Users2, Workflow } from 'lucide-react'
 import type { View } from '../App'
 import type { CapabilityKind } from './CapabilityPage'
 
@@ -7,13 +7,14 @@ type Props = {
   onHome: () => void
   onProjects: () => void
   onSettings: () => void
+  onUpdates: () => void
   onGuide: () => void
   onCommunity: () => void
   onCanvas: () => void
   onCapability: (kind: CapabilityKind) => void
 }
 
-export default function Rail({ view, onHome, onProjects, onSettings, onGuide, onCommunity, onCanvas, onCapability }: Props) {
+export default function Rail({ view, onHome, onProjects, onSettings, onUpdates, onGuide, onCommunity, onCanvas, onCapability }: Props) {
   const item = (active: boolean) => ({
     className: 'rail-item' + (active ? ' active' : ''),
     'aria-current': active ? ('page' as const) : undefined,
@@ -49,6 +50,10 @@ export default function Rail({ view, onHome, onProjects, onSettings, onGuide, on
         <button {...item(view.kind === 'guide')} onClick={onGuide}>
           <CircleHelp size={19} />
           <span>指南</span>
+        </button>
+        <button {...item(view.kind === 'updates')} onClick={onUpdates}>
+          <ArrowDownToLine size={19} />
+          <span>更新</span>
         </button>
       </div>
     </nav>

@@ -87,6 +87,8 @@
 
 桌面数据位于 `%APPDATA%\若境`。升级保留已有数据；仅拉取源码不会更新已安装客户端，需要重新构建并安装更新包。构建方法见 [桌面打包说明](docs/development.md#打包桌面应用)。
 
+支持更新的新客户端可在左侧「更新」中检查版本、查看说明、下载更新并确认安装重启，默认连接 [AtomGit Release](https://atomgit.com/xiaofengxi/RuoJing/releases)。公开发布时需附带 `latest.json`、签名安装包，并在客户端配置对应公钥；尚未启用时页面会明确提示。首次接入与发布步骤见 [应用更新说明](docs/app-updates.md)。
+
 ### 源码版
 
 取得本分支源码后，在仓库根目录的 PowerShell 中执行：

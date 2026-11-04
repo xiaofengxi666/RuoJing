@@ -14,6 +14,9 @@
     "legal": "node scripts/third-party-notices.mjs",
     "icons": "tauri icon app-icon.png",
     "dist": "npm run prepare:python && npm run build:web && npm run stage:core && npm run legal && tauri build && node scripts/check-core.mjs --packaged src-tauri/target/release",
+    "dist:update": "npm run prepare:python && npm run build:web && npm run stage:core && npm run legal && node scripts/prepare-update-config.mjs && tauri build --config .stage/updater-config.json && node scripts/check-core.mjs --packaged src-tauri/target/release",
+    "update:manifest": "node scripts/make-update-manifest.mjs",
+    "test:updates": "node --test scripts/tests/updates.test.mjs",
     "check:core": "node scripts/check-core.mjs",
     "test": "cargo test --manifest-path src-tauri/Cargo.toml"
   },
