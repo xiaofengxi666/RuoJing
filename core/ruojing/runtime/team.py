@@ -4,6 +4,7 @@ rounds, and the producer writes the hand-off. Experts share run-scoped team note
 import asyncio
 import json
 import traceback
+from collections import OrderedDict
 from dataclasses import replace
 
 from ..events import now
@@ -43,6 +44,7 @@ MAX_ATTACHMENTS = 10
 ASSET_KIND_LABEL = {"image": "图片", "model": "3D 模型", "audio": "音频", "file": "资料"}
 PROGRESS_LIMIT = 400  # 非直接上游的已完成任务只给摘要
 NOTES_IN_BRIEF = 20
+TERMINAL_CACHE_LIMIT = 32
 
 
 def default_plan(project: dict, prompt: str) -> dict:
@@ -258,6 +260,7 @@ class Team:
         self.services = services
         self.active: dict[str, asyncio.Task] = {}
         self.runs: dict[str, dict] = {}
+        self._terminal_runs: OrderedDict[str, None] = OrderedDict()
         self._project_locks: dict[str, asyncio.Lock] = {}
         self._leases: dict[str, RunLease] = {}
         self._budgets: dict[str, RunTokenBudget] = {}
@@ -396,7 +399,35 @@ class Team:
         return run
 
     def get(self, rid: str) -> dict:
+        if rid in self._terminal_runs:
+            self._terminal_runs.move_to_end(rid)
         return self.runs.get(rid) or self.services.storage.find_run(rid)
+
+    def _cache_terminal(self, run: dict) -> None:
+        """Called only after the final snapshot committed and ownership was released."""
+        if run["status"] not in {"completed", "incomplete", "failed", "cancelled"}:
+            return
+        rid = run["id"]
+        self.services.storage.release_run_cache(rid)
+        self._terminal_runs[rid] = None
+        self._terminal_runs.move_to_end(rid)
+        while len(self._terminal_runs) > TERMINAL_CACHE_LIMIT:
+            old, _ = self._terminal_runs.popitem(last=False)
+            self.runs.pop(old, None)
+            self.services.bus.forget(old)
+
+    def forget_project(self, pid: str) -> None:
+        if any(self.runs[rid]["project_id"] == pid for rid in self.active):
+            raise RuntimeError("Stop project runs before releasing their caches")
+        for rid, run in list(self.runs.items()):
+            if run["project_id"] == pid:
+                self.runs.pop(rid)
+                self._terminal_runs.pop(rid, None)
+                self._inboxes.pop(rid, None)
+                self._budgets.pop(rid, None)
+                self.services.storage.release_run_cache(rid)
+        self._project_locks.pop(pid, None)
+        self.services.bus.forget_project(pid)
 
     def steer(self, rid: str, text: str, request_id: str, *, visual_decision=None, target_task_id=None) -> dict:
         run = self.get(rid)
@@ -530,20 +561,25 @@ class Team:
                     self._set_status(run, "cancelled")
                 finally:
                     lease.close()
+                self._cache_terminal(run)
                 return True
             return False
         task.cancel()
         await asyncio.gather(task, return_exceptions=True)
         # Cancelling before the coroutine's first turn bypasses _execute's try/finally.
         run = self.runs.get(rid)
+        cancelled_before_start = False
         if task.cancelled() and run is not None and run.get("finished_at") is None:
             run["error"] = "已取消"
             self._cancel_tasks(run)
             run["finished_at"] = now()
             self._set_status(run, "cancelled")
+            cancelled_before_start = True
         self.active.pop(rid, None)
         if lease := self._leases.pop(rid, None):
             lease.close()
+        if cancelled_before_start:
+            self._cache_terminal(run)
         return True
 
     async def shutdown(self) -> None:
@@ -709,6 +745,7 @@ class Team:
         project_lock = self._project_locks.setdefault(pid, asyncio.Lock())
         acquired = False
         project_lease = None
+        persisted = False
         try:
             # Runs share one game directory; only tasks within the same run may overlap.
             await project_lock.acquire()
@@ -773,7 +810,7 @@ class Team:
                     except (OSError, ValueError, KeyError) as error:
                         run["memory_error"] = str(error)
                         self._emit(run, "log", {"level": "error", "message": "项目记忆保存失败：" + str(error)})
-                self._save(run)
+                persisted = self._save(run)
             finally:
                 if project_lease:
                     project_lease.close()
@@ -784,6 +821,8 @@ class Team:
                 self._budgets.pop(run["id"], None)
                 if lease := self._leases.pop(run["id"], None):
                     lease.close()
+                if persisted:
+                    self._cache_terminal(run)
             self.services.refresh_preview(pid)
 
     def _record_version(self, run):
@@ -2041,8 +2080,9 @@ class Team:
         try:
             snapshot = {**run, "events": self.services.bus.history(run["id"])}
             self.services.storage.save_run(json.loads(json.dumps(snapshot, ensure_ascii=False)))
+            return True
         except KeyError:
-            pass  # project deleted while running
+            return False  # project deleted while running
 
 
 def attachments_prompt(items: list[dict]) -> str:

@@ -7,6 +7,7 @@ import math
 import time
 import traceback
 import uuid
+from collections import deque
 from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable
 
@@ -56,12 +57,76 @@ class ToolOutput:
     elapsed_ms: int = 0
 
 
+class ResourceLane:
+    """A resizable FIFO quota whose outstanding permits survive configuration changes."""
+
+    def __init__(self, limit: int):
+        self.limit = max(1, int(limit))
+        self.in_use = 0
+        self._waiters = deque()
+
+    def resize(self, limit: int) -> None:
+        self.limit = max(1, int(limit))
+        self._wake()
+
+    def _wake(self) -> None:
+        while self._waiters and self.in_use < self.limit:
+            waiter = self._waiters.popleft()
+            if not waiter.done():
+                self.in_use += 1
+                waiter.set_result(True)
+
+    async def acquire(self):
+        waiter = asyncio.get_running_loop().create_future()
+        self._waiters.append(waiter)
+        self._wake()
+        try:
+            await waiter
+        except asyncio.CancelledError:
+            # Cancellation can arrive after a permit was reserved but before
+            # the caller entered its context. Return that permit exactly once.
+            if not waiter.cancelled():
+                self.in_use -= 1
+            else:
+                try:
+                    self._waiters.remove(waiter)
+                except ValueError:
+                    pass  # A resize/release may already have discarded it.
+            self._wake()
+            raise
+        return True
+
+    def release(self):
+        if self.in_use <= 0:
+            raise ValueError("Resource lane released without an acquired permit")
+        self.in_use -= 1
+        self._wake()
+
+    def locked(self):
+        return self.in_use >= self.limit
+
+    async def __aenter__(self):
+        await self.acquire()
+        return self
+
+    async def __aexit__(self, *exc):
+        self.release()
+
+
 class Lanes:
     """Per-resource concurrency limits shared by every run: the LLM, image and 3D APIs, Blender, engines."""
 
     def __init__(self, limits: dict[str, int]):
+        self._semaphores: dict[str, ResourceLane] = {}
+        self.configure(limits)
+
+    def configure(self, limits: dict[str, int]) -> None:
+        for name, limit in limits.items():
+            if name in self._semaphores:
+                self._semaphores[name].resize(limit)
+            else:
+                self._semaphores[name] = ResourceLane(limit)
         self._limits = dict(limits)
-        self._semaphores = {name: asyncio.Semaphore(max(1, int(n))) for name, n in limits.items()}
 
     def use(self, lane: str):
         semaphore = self._semaphores.get(lane)

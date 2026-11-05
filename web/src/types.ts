@@ -636,7 +636,11 @@ export type CanvasGenerationJob = {
   id: string
   node_id: string
   type: CanvasGenerationType
-  status: 'queued' | 'running' | 'completed' | 'failed' | 'interrupted' | 'cancelled'
+  status: 'queued' | 'running' | 'completed' | 'failed' | 'interrupted' | 'cancelled' | 'incomplete'
+  version?: number
+  resumable?: boolean
+  finish_reason?: string | null
+  error_code?: string | null
   created_at: string
   created_ns?: number
   updated_at: string
@@ -650,13 +654,15 @@ export type CanvasGenerationJob = {
 }
 export type CanvasWorkflowStep = {
   node_id: string; name: string; type: CanvasGenerationType; depends_on: string[]
-  status: 'pending' | 'running' | 'completed' | 'failed' | 'blocked' | 'interrupted' | 'cancelled'
+  status: 'pending' | 'running' | 'completed' | 'failed' | 'blocked' | 'interrupted' | 'cancelled' | 'incomplete'
+  resumable?: boolean
   job_id: string | null; error: string
 }
 export type CanvasWorkflow = {
   id: string; status: 'queued' | 'running' | 'cancelling' | 'completed' | 'failed' | 'interrupted' | 'cancelled'
   created_at: string; updated_at: string; version: number; attempt: number; source_revision: string | null
   error: string; uncertain: boolean; nodes: CanvasWorkflowStep[]
+  requires_retry_confirmation?: boolean
 }
 export type CanvasWorkflowPreview = {
   valid: boolean; revision: string | null

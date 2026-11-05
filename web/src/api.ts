@@ -322,8 +322,10 @@ export const api = {
   characterBlenderFrame: (pid: string, nid: string) => request<{ url: string; captured_at: string; label: string }>('POST', `/api/projects/${enc(pid)}/canvas/${enc(nid)}/character-workflow/blender-frame`),
   characterAvatarSettings: (pid: string, nid: string, body: import('./types').CharacterChange & { avatar_meta: import('./types').CharacterAvatarMeta; upgrade: boolean }) =>
     request<import('./types').CharacterWorkflowResponse>('POST', `/api/projects/${enc(pid)}/canvas/${enc(nid)}/character-workflow/avatar-settings`, body),
-  generateCanvasNode: (pid: string, body: { node_id: string; request_id: string; expected_revision: string | null }) =>
+  generateCanvasNode: (pid: string, body: { node_id: string; request_id: string; expected_revision: string | null; acknowledge_job_id?: string }) =>
     request<import('./types').CanvasGenerationJob>('POST', `/api/projects/${enc(pid)}/canvas/generations`, body),
+  resumeCanvasGeneration: (pid: string, id: string) =>
+    request<import('./types').CanvasGenerationJob>('POST', `/api/projects/${enc(pid)}/canvas/generations/${enc(id)}/resume`),
   saveCanvas: (pid: string, doc: CanvasDoc, expected_revision: string | null) =>
     request<{ revision: string }>('PUT', `/api/projects/${enc(pid)}/canvas`, { doc, expected_revision }),
   validateCanvas: (pid: string, doc: unknown) => request<{ doc: CanvasDoc }>('POST', `/api/projects/${enc(pid)}/canvas/validate`, { doc }),

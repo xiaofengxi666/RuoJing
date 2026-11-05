@@ -15,6 +15,7 @@ import shutil
 import sqlite3
 import tempfile
 import threading
+import time
 import uuid
 import zipfile
 from pathlib import Path
@@ -90,7 +91,17 @@ def _atomic_write(path: Path, content: bytes) -> None:
             stream.write(content)
             stream.flush()
             os.fsync(stream.fileno())
-        os.replace(tmp, path)
+        for attempt in range(5):
+            try:
+                os.replace(tmp, path)
+                break
+            except PermissionError as error:
+                # Windows readers/indexers can hold a brief non-delete-sharing
+                # handle. Retry the same complete temporary file, never truncate
+                # the destination or suppress a persistent access failure.
+                if getattr(error, "winerror", None) not in {5, 32, 33} or attempt == 4:
+                    raise
+                time.sleep(.02 * (2 ** attempt))
     finally:
         tmp.unlink(missing_ok=True)
 
@@ -562,6 +573,11 @@ class Storage:
                 return True
             stream.seek(-1, os.SEEK_END)
             return stream.read(1) == b"\n"
+
+    def release_run_cache(self, rid: str) -> None:
+        """The next write can recover its cursor from the persisted run index."""
+        with self._lock:
+            self._event_cursors.pop(rid, None)
 
     def save_run(self, run: dict) -> None:
         pid = run["project_id"]

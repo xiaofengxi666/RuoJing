@@ -37,6 +37,10 @@ export function GenerationPreview({ node, large = false }: { node: CanvasGenerat
       void navigator.clipboard.writeText(node.data.output_text).then(() => setCopyState('已复制')).catch(() => setCopyState('请选中文本复制'))
     }}><Copy size={12} />{copyState || '复制'}</button>}</div>
     <textarea aria-label="生成文本结果" value={node.data.output_text} readOnly placeholder="从一个想法开始，文字会在这里生长。" rows={large ? 10 : 5} />
+    {media?.job?.id === node.data.job_id && media.job.status === 'incomplete' && <details open>
+      <summary>本次文本未完成，片段不会用于下游生成</summary>
+      <textarea aria-label="未完成的文本片段" value={media.job.text} readOnly rows={large ? 10 : 5} />
+    </details>}
   </div>
   return <>
     <div className={`cv-media-preview ${node.type}${asset ? ' has-asset' : ''}${large ? ' large' : ''}`}>
@@ -101,13 +105,15 @@ export function GenerationActions({ node, workbench = false }: { node: CanvasGen
     <div className="cv-generation-actions">
       <button className="cv-generate-button" disabled={working} onClick={() => void media.generate(node.id)}>
         {working ? <LoaderCircle size={14} className="spin" /> : <Sparkles size={14} />}
-        {working ? (job && generationBusy(job) ? GENERATION_STATUS[job.status] : media.workflowId ? '等待工作流…' : '正在处理…') : asset || node.data.output_text ? '重新生成' : '开始生成'}
+        {working ? (job && generationBusy(job) ? GENERATION_STATUS[job.status] : media.workflowId ? '等待工作流…' : '正在处理…') : asset || node.data.output_text || job?.status === 'interrupted' ? '重新生成' : '开始生成'}
       </button>
+      {job?.resumable && !job.workflow_id && <button disabled={working} onClick={() => void media.resume(node.id)}>接回生成结果</button>}
       {node.type !== 'text' && <><input ref={input} type="file" hidden accept={fileType} onChange={e => { const file = e.target.files?.[0]; if (file) void media.importToNode(node.id, file); e.target.value = '' }} />
         <button className="cv-media-icon-button" aria-label={node.type === 'image' ? '上传图片' : node.type === 'video' ? '上传视频' : '导入 GLB 模型'} title="从本地上传" disabled={working} onClick={() => input.current?.click()}>{node.type === 'image' ? <ImagePlus size={15} /> : <Upload size={15} />}</button></>}
       {asset && <ResourceLink className="cv-media-icon-button" href={asset.url} download={asset.path.split('/').pop()} aria-label="下载生成结果" title="下载原文件"><Download size={15} /></ResourceLink>}
     </div>
     {error && <p className="cv-generation-error" role="alert">{error}</p>}
+    {job?.status === 'interrupted' && job.workflow_id && <p className="cv-generation-hint">请在「生成进度」中重试所属工作流，有完整回执的任务会接回原结果。</p>}
     {provenance?.stale && <p className="cv-generation-stale" role="status"><strong>结果待更新</strong>{provenance.reason}</p>}
     {(asset || node.data.output_text) && <details className="cv-generation-provenance">
       <summary>查看生成时输入</summary>

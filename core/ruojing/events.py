@@ -43,6 +43,15 @@ class EventBus:
     def history(self, run_id: str) -> list[dict]:
         return list(self._history.get(run_id, ()))
 
+    def forget(self, run_id: str) -> None:
+        """Release a persisted run's cache without resetting transport sequence IDs."""
+        self._history.pop(run_id, None)
+
+    def forget_project(self, project_id: str) -> None:
+        for rid, events in list(self._history.items()):
+            if any(event["project_id"] == project_id for event in events):
+                self.forget(rid)
+
     def advance(self, seq: int) -> None:
         """Reserve persisted sequence IDs without loading finished runs into memory."""
         self._seq = max(self._seq, seq)

@@ -63,8 +63,9 @@ try {
     // is still in the autosave debounce window.
     await waitFor(`!document.querySelector('.cv-save') || document.querySelector('.cv-save').textContent === '已保存'`, 'autosave before navigation', 15000)
     await evaluate(`localStorage.setItem('ruojing.canvasProject',${JSON.stringify(pid)})`)
+    const pageStarted = await evaluate('performance.timeOrigin')
     await send('Page.reload', {})
-    await waitFor(`document.querySelector('.cv-project select')?.value === ${JSON.stringify(pid)} && !!document.querySelector('.cv-workflow-launch')`, 'fixture canvas ready')
+    await waitFor(`performance.timeOrigin !== ${pageStarted} && document.readyState === 'complete' && document.querySelector('.cv-project select')?.value === ${JSON.stringify(pid)} && !!document.querySelector('.cv-workflow-launch')`, 'fixture canvas ready')
   }
   const preview = async () => { await click('.cv-workflow-launch'); await waitFor(`!!document.querySelector('.cv-workflow-preview')`, 'workflow preflight') }
   const confirm = async () => { await click('.cv-workflow-preview .primary'); await waitFor(`!!document.querySelector('.cv-workflow-run')`, 'workflow progress') }

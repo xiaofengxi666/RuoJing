@@ -378,6 +378,7 @@ async def delete_project(request: Request, pid: str):
     svc = services(request)
     svc.preview.revoke(pid)
     svc.storage.delete_project(pid)
+    team.forget_project(pid)
     return {"ok": True}
 
 
