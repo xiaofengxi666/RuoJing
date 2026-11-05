@@ -281,9 +281,11 @@ class Team:
               harness_snapshot: HarnessSnapshot | None = None, creation_stage: str | None = None,
               validation_brief: dict | None = None, feedback_id: str | None = None,
               permission_mode: str = "auto", character_stage: dict | None = None,
-              persist_project_settings: bool = True) -> dict:
-        if permission_mode not in {"ask", "auto"}:
-            raise ValueError("权限模式须为 ask 或 auto")
+              persist_project_settings: bool = True, full_access_confirmed: bool = False) -> dict:
+        if permission_mode not in {"ask", "auto", "full"}:
+            raise ValueError("权限模式须为 ask、auto 或 full")
+        if permission_mode == "full" and not full_access_confirmed:
+            raise ValueError("启用完全访问前必须明确确认本机文件与命令执行风险")
         project = self.services.storage.get_project(pid)
         creation_stage = creation_stage if creation_stage is not None else (None if character_stage else project.get("creation_stage"))
         if creation_stage is not None and creation_stage not in STAGES:
@@ -351,6 +353,12 @@ class Team:
                    plan_summary="", tasks=[], notes=[], replans=[], summary="", error="", created_at=now(), finished_at=None,
                    usage={"prompt_tokens": 0, "completion_tokens": 0})
         run["context"] = context
+        if permission_mode == "full":
+            # The high-risk grant is a run-level fact, separate from tool-call approvals.
+            # Keep its origin visible in the permission audit without storing prompts or secrets.
+            run["full_access_confirmation"] = dict(confirmed=True, at=now(),
+                                                    channel=(submission or {}).get("channel") or "direct",
+                                                    request_id=(submission or {}).get("request_id"))
         if character_stage:
             run["character_stage"] = dict(character_stage)
         if creation_stage is not None or brief is not None or feedback is not None:

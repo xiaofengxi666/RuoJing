@@ -83,6 +83,10 @@ def parser():
         cmd.add_argument("--asset", action="append", default=[], help="本项目已有的资产 ID，可重复使用")
         cmd.add_argument("--review-plan", action="store_true", help="制作前确认计划（单专家或目标模式不适用）")
         cmd.add_argument("--no-knowledge", action="store_true")
+        cmd.add_argument("--permission-mode", choices=("ask", "auto", "full"), default="auto",
+                         help="执行权限；full 还须显式添加 --confirm-full-access")
+        cmd.add_argument("--confirm-full-access", action="store_true",
+                         help="确认本次任务允许本机文件读写与 Shell 命令执行，仅在 --permission-mode full 时使用")
         if name == "submit":
             cmd.add_argument("--request-id", default=None, help="重试同一请求时复用此编号")
         else:
@@ -160,7 +164,8 @@ def execute(args, client):
                     harness_id=args.harness_id,
                     skill_ids=args.skill_ids, quality=args.quality, goal_mode=args.goal_mode,
                     attachments=[dict(kind=kind, ref=ref) for kind, refs in (("file", args.file), ("asset", args.asset)) for ref in refs],
-                    review_plan=args.review_plan, knowledge_enabled=not args.no_knowledge).model_dump()
+                    review_plan=args.review_plan, knowledge_enabled=not args.no_knowledge,
+                    permission_mode=args.permission_mode, full_access_confirmed=args.confirm_full_access).model_dump()
     if command == "submit":
         return client.submit(args.project_id, task, channel="cli", request_id=args.request_id or uuid.uuid4().hex)
     return client.request("POST", f"/api/projects/{segment(args.project_id)}/schedules",

@@ -1,10 +1,13 @@
 """Frontend adapters must preserve Core's snapshots, conflicts and approval gates."""
 import asyncio
+import ast
 import json
 import time
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 import pytest
+from pydantic import ValidationError
 
 from conftest import call, creator_client, reply, role_of, tool_results
 from ruojing.cli import execute, parser
@@ -51,6 +54,15 @@ def wait_run(http, rid, predicate):
     raise AssertionError(run)
 
 
+def test_mcp_direct_submission_declares_full_task_contract_without_optional_sdk():
+    source = Path(__file__).resolve().parents[1] / 'ruojing' / 'mcp_server.py'
+    function = next(node for node in ast.walk(ast.parse(source.read_text('utf-8')))
+                    if isinstance(node, ast.FunctionDef) and node.name == 'submit_task')
+    names = {arg.arg for arg in [*function.args.args, *function.args.kwonlyargs]}
+    assert set(RunInput.model_fields) <= names
+    assert {'permission_mode', 'full_access_confirmed'} <= names
+
+
 def test_mcp_discovery_exposes_full_task_contract_and_write_annotations():
     pytest.importorskip('mcp')
     from ruojing.mcp_server import create_server
@@ -84,6 +96,13 @@ def test_cli_preserves_every_task_field_for_submission_and_scheduling():
         attachments=[dict(kind='file', ref='palette.json'), dict(kind='asset', ref='ast_x')]).model_dump()
     assert execute(parser().parse_args(['submit', 'p', '自动匹配技能']), Capture())['skill_ids'] is None
     assert execute(parser().parse_args(['submit', 'p', '不加载技能', '--no-skills']), Capture())['skill_ids'] == []
+    full = execute(parser().parse_args(['submit', 'p', '访问可信主机目录',
+        '--permission-mode', 'full', '--confirm-full-access']), Capture())
+    assert full['permission_mode'] == 'full' and full['full_access_confirmed'] is True
+    with pytest.raises(ValidationError, match='明确确认'):
+        execute(parser().parse_args(['submit', 'p', '访问可信主机目录', '--permission-mode', 'full']), Capture())
+    assert task['permission_mode'] == scheduled['permission_mode'] == 'auto'
+    assert task['full_access_confirmed'] == scheduled['full_access_confirmed'] is False
 
 
 @pytest.mark.parametrize('channel', ['web', 'cli', 'im', 'mcp'])

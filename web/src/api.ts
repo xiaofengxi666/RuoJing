@@ -269,7 +269,8 @@ export const api = {
     request<BuildResult>('POST', `/api/projects/${enc(pid)}/build`, { action, target }),
 
   createRun: (pid: string, body: { prompt: string; mode: RunMode; permission_mode?: PermissionMode; expected_canvas_revision?: string | null; role?: string; skill_ids?: string[]; team_id?: string; quality?: GameQuality; review_plan?: boolean; goal_mode?: boolean; knowledge_enabled?: boolean; attachments?: AttachmentRef[]; workflow?: WorkflowMode; workflow_steps?: string[]; production_route?: ProductionRoute; creation_stage?: CreationStage; validation_brief?: ValidationBrief | null; feedback_id?: string }) =>
-    runSubmissions.submit(`/api/projects/${enc(pid)}/runs`, body,
+    runSubmissions.submit(`/api/projects/${enc(pid)}/runs`,
+      { ...body, ...(body.permission_mode === 'full' ? { full_access_confirmed: true } : {}) },
       submission => request<Run>('POST', `/api/projects/${enc(pid)}/runs`, submission)),
   runs: (pid: string) => request<Run[]>('GET', `/api/projects/${enc(pid)}/runs`),
   runsPage: (pid: string, cursor?: string | null, limit = 30) => request<RunPage>('GET',

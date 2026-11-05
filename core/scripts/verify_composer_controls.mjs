@@ -58,7 +58,18 @@ try {
   const permission = '.hero-composer button[aria-label^="执行权限："]'
   assert.equal(await evaluate('window.__speechStarts'), 0)
   await click(permission)
-  assert.equal(await evaluate(`document.querySelector('[role=menuitemradio]:last-child').disabled`), true)
+  assert.equal(await evaluate(`document.querySelector('[role=menuitemradio]:last-child').disabled`), false)
+  await click('[role=menuitemradio]:last-child')
+  await waitFor('!!document.querySelector(".permission-risk-modal")')
+  assert.equal(await evaluate(`document.querySelector(${JSON.stringify(permission)})?.getAttribute('aria-label').includes('自动审批')`), true)
+  assert.equal(await evaluate('document.querySelector(".permission-risk-modal .modal-footer .primary").disabled'), true)
+  await click('.permission-risk-ack input')
+  assert.equal(await evaluate('document.querySelector(".permission-risk-modal .modal-footer .primary").disabled'), false)
+  await click('.permission-risk-modal .modal-footer .primary')
+  await waitFor(`document.querySelector(${JSON.stringify(permission)})?.getAttribute('aria-label').includes('完全访问')`)
+  await send('Page.reload')
+  await waitFor(`document.querySelector(${JSON.stringify(permission)})?.getAttribute('aria-label').includes('完全访问')`)
+  await click(permission)
   await click('[role=menuitemradio]:first-child')
   await waitFor(`document.querySelector(${JSON.stringify(permission)})?.getAttribute('aria-label').includes('每次询问')`)
   await send('Page.reload')
@@ -68,7 +79,7 @@ try {
   await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape' })
   await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape' })
   assert.equal(await evaluate(`document.activeElement.getAttribute('aria-label')`), '执行权限：每次询问')
-  mark('权限菜单可选、可键盘关闭，选择刷新后保留，完全访问标为未开放')
+  mark('完全访问须勾选风险确认，权限选择刷新后保留，菜单可键盘关闭')
 
   const fill = async (selector, value) => evaluate(`(() => {
     const input = document.querySelector(${JSON.stringify(selector)});

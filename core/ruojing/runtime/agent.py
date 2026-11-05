@@ -84,6 +84,10 @@ class Agent:
         self.base_max_steps = max_steps
         self.stop_tools = stop_tools
         self.allowed_tools = list(role.tools)
+        if ctx.permission_mode == "full" and role.id != "producer":
+            from .permissions import HOST_TOOLS
+            self.allowed_tools.extend(name for name in sorted(HOST_TOOLS)
+                                      if name in registry.names() and name not in self.allowed_tools)
         if ctx.state.get("character_stage"):
             self.allowed_tools.extend(name for name in ("submit_character_stage", "view_image", "generate_image", "ask_user", "inspect_character_avatar", "export_character_avatar", "export_character_motion")
                                       if name in registry.names() and name not in self.allowed_tools)

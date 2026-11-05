@@ -1614,7 +1614,7 @@ async def mcp_call_tool(ctx: ToolContext, args: MCPCallArgs):
     target = approval_fingerprint(server, args.name, args.arguments)
     if ctx.permission_mode == "ask":
         target = fingerprint([target, ctx.run_id, ctx.session_id, ctx.task_id, ctx.active_call_key])
-    approved = ctx.approval_target == target
+    approved = ctx.permission_mode == "full" or ctx.approval_target == target
     if (allow := ctx.state.get("mcp_allowlist")) is not None:
         tools = allow.get(args.server_id)
         if tools is None or (tools and args.name not in tools):

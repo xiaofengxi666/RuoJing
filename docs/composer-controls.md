@@ -6,9 +6,11 @@
 
 - **每次询问**：工程内读取与内部规划可以继续；修改文件、生成资源、运行或调用扩展工具前暂停，等待用户允许本次或拒绝。审批沿用运行详情中的恢复流程。
 - **自动审批**：工程内常规工具按现有授权执行，本机引擎、Blender 执行和未信任扩展仍保留原有确认。
-- **完全访问**：当前版本未开放，菜单中禁用；现有后端没有任意终端、跨工程文件和无限制网络访问接口。
+- **完全访问**：勾选风险知悉并确认后启用。执行专家获得 `host_read_file`、`host_write_file` 和 `host_run_command`，可在当前操作系统用户权限范围内读写本机文件、执行 Shell 命令与访问网络；本机引擎、Blender 和扩展调用不再逐次确认。主机文件写入采用原子替换，覆盖已有文件必须提供读取时返回的版本；命令默认 60 秒超时，可设置为最多 300 秒，超时或取消时清理进程树。
 
-选择保存在当前浏览器，并随新任务的 `permission_mode`（`ask` / `auto`）提交。运行开始后权限固定，运行中补充要求沿用原任务权限；旧任务默认按 `auto` 处理。权限选择不改变计划确认、工具可用范围和文件访问范围。
+选择保存在当前浏览器，并随新任务的 `permission_mode`（`ask` / `auto` / `full`）提交。完全访问请求还必须携带 `full_access_confirmed=true`，后端会拒绝未经明确确认的请求。Web 在风险弹窗勾选并确认后提交；CLI 使用 `--permission-mode full --confirm-full-access`；MCP 直接提交须同时传入 `permission_mode="full"` 与 `full_access_confirmed=true`。常驻任务的 `task` 使用同一契约，重复调度前请确认每次执行都需要主机权限。运行开始后权限固定，运行中补充要求沿用原任务权限；旧任务默认按 `auto` 处理。
+
+完全访问不会取消普通工具的角色与制作路线限制、参数校验、权限审计或任务计划确认，也不会修改 MCP 服务的持久化信任配置。普通工程文件工具仍保留工程目录、版本库元数据和凭据文件保护；跨工程访问须使用上述主机工具。制作人规划与同行评审不会获得主机修改工具。**`host_run_command` 可执行任意本机命令，制作路线限制不是完全访问任务的安全边界**；为锁定制作路线的任务启用完全访问前须特别谨慎。运行记录保存确认时间和提交入口，权限审计会显示这条高风险授权以及每次工具的决策。
 
 ## 语音输入
 
@@ -22,7 +24,7 @@
 
 - 前端构建：在 `web` 目录运行 `npm run build`。
 - 文字与请求测试：`node --test tests/speech-input.test.ts tests/run-submission.test.ts`。
-- 后端审批：在 `core` 目录运行 `python -m pytest tests/test_composer_permissions.py`。
+- 后端审批、主机工具与提交入口：在 `core` 目录运行 `python -m pytest tests/test_composer_permissions.py tests/test_permissions.py tests/test_mcp_trust.py tests/test_host_access.py tests/test_workspace_transports.py`。
 - 浏览器交互：在仓库根目录运行 `node core/scripts/verify_composer_controls.mjs "浏览器可执行文件绝对路径"`。
 
 浏览器脚本使用隔离项目、排队执行器和明确的语音测试替身，不调用模型、不录音。验证权限保存与传递、语音生命周期、失败提示、窄屏布局以及三个输入框的提交；真实麦克风与语音服务的可用性须在支持的客户端中验证。

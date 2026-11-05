@@ -7,9 +7,10 @@ from pathlib import PurePosixPath
 from ..storage import safe_join
 from .rollout import RecoveryRequired, SessionJournal, rollout_dir
 
-POLICY_VERSION = 1
+POLICY_VERSION = 2
 FILE_TOOLS = {"read_file", "write_file", "edit_file", "delete_file", "patch_files", "import_asset", "bundle_web_game"}
 ENGINE_TOOLS = {"engine_validate", "engine_run", "engine_export", "engine_open"}
+HOST_TOOLS = {"host_read_file", "host_write_file", "host_run_command"}
 # Local reads and internal coordination do not perform the operations described by
 # the composer's "ask" mode. Other tools require a call-specific user decision.
 ASK_FREE_TOOLS = {"read_project", "list_files", "read_file", "read_tool_output", "search_files", "list_assets", "engine_detect",
@@ -58,6 +59,10 @@ def enforce(ctx, name, arguments, decision):
 
 
 def evaluate(ctx, name, arguments):
+    if name in HOST_TOOLS:
+        if ctx.permission_mode != "full":
+            return Decision("deny", "host_access_requires_full", "主机文件与终端工具仅在完全访问任务中可用。")
+        return Decision("allow", "full_access", "用户已为本任务明确确认完全访问风险。")
     if name == "mcp_call_tool":
         return None  # Connection trust and node scopes are checked immediately before exchange.
     if name in FILE_TOOLS:
@@ -87,10 +92,14 @@ def evaluate(ctx, name, arguments):
             return Decision("deny", "blender_disabled", "Blender 实时通道未在扩展中启用。")
         if name == "blender_rt_plan" and arguments.get("op") == "catalog" and not arguments.get("args"):
             return Decision("allow", "blender_catalog", "读取已启用通道的操作目录。")
+        if ctx.permission_mode == "full":
+            return Decision("allow", "full_access", "用户已授权本任务执行 Blender 实时操作。")
         scope = {"connection": backend_url(), "config": config}
         reason = "此 Blender 操作尚未执行。实时通道拥有本机权限，请检查具体代码或操作参数后允许本次调用。"
         rule = "native_blender"
     elif name in ENGINE_TOOLS and ctx.project["engine"] != "web":
+        if ctx.permission_mode == "full":
+            return Decision("allow", "full_access", "用户已授权本任务执行本机引擎操作。")
         scope = {"engine": ctx.project["engine"], "settings": ctx.services.settings.section("engines"),
                  "revision": ctx.services.storage.game_revision(ctx.project_id)}
         reason = "此引擎操作尚未执行，可能运行工程脚本并访问本机资源。请检查当前工程后允许本次调用；工程变化后须重新确认。"
@@ -100,6 +109,8 @@ def evaluate(ctx, name, arguments):
         reason = "本次任务选择了每次询问。此操作尚未执行，请检查工具和参数后允许或拒绝本次调用。"
         rule = "ask_mode"
     else:
+        if ctx.permission_mode == "full":
+            return Decision("allow", "full_access", "用户已授权本任务自动执行工具，不再逐次确认。")
         return Decision("allow", "task_scope", "当前任务授权范围内的工具操作。")
     target = fingerprint([POLICY_VERSION, ctx.project_id, str(ctx.services.storage.game_dir(ctx.project_id).resolve()),
                           ctx.run_id, ctx.session_id, ctx.task_id, ctx.active_call_key, name, arguments, scope])
@@ -108,6 +119,17 @@ def evaluate(ctx, name, arguments):
 
 def read_audit(storage, run, limit=200):
     records = []
+    grant_record = None
+    grant = run.get("full_access_confirmation")
+    if run.get("permission_mode") == "full" and isinstance(grant, dict):
+        channel = str(grant.get("channel") or "direct")
+        request_id = str(grant.get("request_id") or "")
+        grant_record = dict(ts=grant.get("at") or "", seq=0, session_id="submission", task_id=None,
+                            tool="permission_mode", decision="allow", actor="user",
+                            rule="full_access_confirmed",
+                            reason=f"用户通过 {channel} 入口明确确认本任务的完全访问风险" + (f"（请求 {request_id}）" if request_id else "") + "。",
+                            policy_version=POLICY_VERSION, arguments_hash=fingerprint(grant), target=None)
+        records.append(grant_record)
     root = rollout_dir(storage, run["project_id"], run["id"])
     for path in root.glob("*.jsonl"):
         journal = SessionJournal.existing(path)
@@ -119,4 +141,9 @@ def read_audit(storage, run, limit=200):
                 records.append({**event["data"], "ts": event["ts"], "seq": event["seq"],
                                 "session_id": journal.identity["session_id"]})
     records.sort(key=lambda item: (item["ts"], item["session_id"], item["seq"]))
-    return {"records": records[-limit:], "total": len(records)}
+    page = records[-limit:] if limit > 0 else []
+    # A paged audit must never hide the high-risk grant that authorized this run.
+    if grant_record is not None and grant_record not in page:
+        page = [grant_record, *(records[-(limit - 1):] if limit > 1 else [])]
+        page.sort(key=lambda item: (item["ts"], item["session_id"], item["seq"]))
+    return {"records": page, "total": len(records)}

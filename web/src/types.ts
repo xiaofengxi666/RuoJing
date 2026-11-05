@@ -398,7 +398,7 @@ export type TeamNote = { task_id: string; role: string; kind: 'decision' | 'inte
 
 export type RunStatus = 'queued' | 'planning' | 'awaiting_approval' | 'running' | 'completed' | 'incomplete' | 'failed' | 'cancelled' | 'interrupted'
 export type RunMode = 'auto' | 'team' | 'expert'
-export type PermissionMode = 'ask' | 'auto'
+export type PermissionMode = 'ask' | 'auto' | 'full'
 export type WorkflowMode = 'auto' | 'direct' | 'default' | 'custom'
 export type ProductionRoute = 'auto' | 'html' | 'blender'
 export type CallResolution = { session_id: string; key: string; decision: 'retry' | 'skip' | 'answer' | 'reconnect'; value?: string }
