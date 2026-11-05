@@ -8,7 +8,7 @@ from ..storage import safe_join
 from .rollout import RecoveryRequired, SessionJournal, rollout_dir
 
 POLICY_VERSION = 1
-FILE_TOOLS = {"read_file", "write_file", "edit_file", "delete_file", "patch_files", "import_asset"}
+FILE_TOOLS = {"read_file", "write_file", "edit_file", "delete_file", "patch_files", "import_asset", "bundle_web_game"}
 ENGINE_TOOLS = {"engine_validate", "engine_run", "engine_export", "engine_open"}
 # Local reads and internal coordination do not perform the operations described by
 # the composer's "ask" mode. Other tools require a call-specific user decision.
@@ -62,6 +62,7 @@ def evaluate(ctx, name, arguments):
         return None  # Connection trust and node scopes are checked immediately before exchange.
     if name in FILE_TOOLS:
         paths = ([item["path"] for item in arguments["files"]] if name == "patch_files" else
+                 [arguments.get("entry"), arguments.get("output")] if name == "bundle_web_game" else
                  [arguments.get("target") if name == "import_asset" else arguments.get("path")])
         for path in filter(None, paths):
             try:

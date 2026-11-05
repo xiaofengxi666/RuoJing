@@ -14,7 +14,7 @@
 - `index.html`：入口，`<script type="module" src="src/main.js">`。
 - `src/*.js`：原生 ES Module，按职责拆分（`game.js` 主循环、`input.js` 输入、`scenes/*.js` 关卡/界面、`audio.js` 音效）。相对导入必须带 `.js` 后缀。
 - `assets/`：图片、模型、音频（通过 `import_asset` 复制进来，代码中使用相对路径 `./assets/xxx.png`）。
-- 不要使用 npm 包、打包器、TypeScript、JSX。
+- 源码不依赖 npm 安装或构建脚本，不使用 TypeScript、JSX。用户要求单文件交付时，使用内置 `bundle_web_game` 合并模块和 CSS，默认输出 `standalone.html`，保留可维护源码；不逐段复制已有库。模块中的资源使用 `new URL('../assets/x.png', import.meta.url).href`，既可直接预览也可内嵌打包。随后调用 `play_game(entry="standalone.html", standalone=true, ...)`，仅提供产物 HTML 来检查是否遗漏外部文件依赖；打包成功不能代替玩法验收。
 
 ## 2D（Canvas 2D）
 - 使用 `requestAnimationFrame` + 固定上限的 `dt`（`Math.min(dt, 0.05)`）。

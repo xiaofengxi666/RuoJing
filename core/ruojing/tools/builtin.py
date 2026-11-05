@@ -79,7 +79,7 @@ async def list_files(ctx: ToolContext, _: NoArgs):
 class ReadFileArgs(BaseModel):
     path: str = Field(description="相对游戏工程根目录的路径，如 scripts/player.gd")
     offset: int = Field(0, ge=0, description="起始行（0 开始）")
-    limit: int = Field(800, ge=1, le=4000, description="最多读取行数")
+    limit: int = Field(200, ge=1, le=4000, description="最多读取行数；先搜索定位，再按需分页")
 
 
 def _file_versions(ctx: ToolContext) -> dict[str, str]:
@@ -287,22 +287,27 @@ class EditOp(BaseModel):
 
 class EditFileArgs(BaseModel):
     path: str
-    old: str = Field("", description="要替换的原文（应与文件内容一致）")
-    new: str = Field("", description="替换后的内容")
-    replace_all: bool = False
-    edits: list[EditOp] = Field([], max_length=30, description="同一文件的多处修改，按顺序应用；使用时不填 old/new")
+    edits: list[EditOp] = Field(min_length=1, max_length=30,
+                               description="同一文件的局部修改，按顺序应用；每项必须同时提供 old 和 new")
 
-    @model_validator(mode="after")
-    def _one_form(self):
-        if self.edits:
-            if self.old or "new" in self.model_fields_set or self.replace_all:
+    @model_validator(mode="before")
+    @classmethod
+    def _legacy_form(cls, value):
+        # Advertise one unambiguous schema to the model. Previously saved calls
+        # and API clients may still use the original top-level old/new form.
+        if not isinstance(value, dict):
+            return value
+        if value.get("edits"):
+            if value.get("old") or "new" in value or value.get("replace_all"):
                 raise ValueError("使用 edits 时不要再填写 old/new/replace_all")
-        elif not self.old or "new" not in self.model_fields_set:
+            return value
+        if not value.get("old") or "new" not in value:
             raise ValueError("请提供 old 与 new，或提供 edits 列表")
-        return self
+        return {"path": value.get("path"), "edits": [
+            {"old": value["old"], "new": value["new"], "replace_all": value.get("replace_all", False)}]}
 
     def operations(self) -> list[EditOp]:
-        return self.edits or [EditOp(old=self.old, new=self.new, replace_all=self.replace_all)]
+        return self.edits
 
 
 # 参考 Codex codex-rs/apply-patch/src/seek_sequence.rs 的逐级放宽匹配（未复制代码）：

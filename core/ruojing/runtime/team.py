@@ -1485,6 +1485,11 @@ class Team:
         while True:
             if self._pending_steering(run):
                 return
+            if any(t.get("termination_reason") in {"stalled_tool_errors", "repeated_tool_errors"}
+                   for t in self._active_tasks(run)):
+                self._emit(run, "log", {"level": "warning",
+                    "message": "同类工具错误在纠正后仍反复出现，已保留成果并停止自动重规划；修正阻碍后可发起新任务。"})
+                return
             if any(t["status"] != "completed" for t in self._active_tasks(run)):
                 if recovery["replans"] >= max_replans:
                     return

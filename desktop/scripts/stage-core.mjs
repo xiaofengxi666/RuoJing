@@ -1,7 +1,7 @@
 // 把 core 和 Blender 实时插件复制到 desktop/.stage，供 tauri build 作为资源打包。
 // 开发目录里有测试临时目录、浏览器验收的 Chrome 配置等，不能进入安装包，所以只复制白名单内容。
 import { spawnSync } from 'node:child_process'
-import { cpSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -89,6 +89,25 @@ mkdirSync(path.dirname(nodeStage), { recursive: true })
 copyFileSync(process.execPath, nodeStage)
 copyFileSync(nodeLicense, path.join(path.dirname(nodeStage), 'LICENSE'))
 writeFileSync(path.join(path.dirname(nodeStage), 'runtime.json'), JSON.stringify({ version: process.version, arch: process.arch }, null, 2) + '\n')
+
+// 单文件 HTML 由本地编译器生成；运行时不安装依赖，也不依赖开发机的 node_modules。
+// 逐项复制这些小型依赖目录，避免 Windows 上递归 cpSync 暂存 npm 包时的进程异常退出。
+function copyCompilerDirectory(source, destination) {
+  mkdirSync(destination, { recursive: true })
+  for (const entry of readdirSync(source, { withFileTypes: true })) {
+    const from = path.join(source, entry.name)
+    const to = path.join(destination, entry.name)
+    if (entry.isDirectory()) copyCompilerDirectory(from, to)
+    else if (entry.isFile()) copyFileSync(from, to)
+    else throw Error(`打包组件包含非普通文件，请安装标准依赖包：${from}`)
+  }
+}
+const webModules = path.join(desktop, '..', 'web', 'node_modules')
+for (const name of ['esbuild', `@esbuild/${process.platform}-${process.arch}`, '@babel/parser']) {
+  const source = path.join(webModules, name)
+  if (!existsSync(source)) throw Error(`缺少打包组件 ${name}，请先安装 web 依赖`)
+  copyCompilerDirectory(source, path.join(path.dirname(nodeStage), 'node_modules', name))
+}
 
 // 用内置解释器预编译字节码（版本一致），省去用户首次启动时的编译时间。
 const python = path.join(desktop, 'python-runtime', 'python.exe')

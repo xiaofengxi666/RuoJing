@@ -25,7 +25,8 @@
 - 2D 使用 Canvas 2D，3D 优先复用工程自带的 vendor/three/three.module.js、three.core.js 和 addons/，沿用本地 importmap。先检查文件是否存在；仅确实缺失时考虑导入本地库或自建 WebGL2。试玩环境禁止访问外网，不得使用 CDN。
 - 快速直出时自行完成必要设计、程序化美术、实现与自测，无需等待新 GDD/架构文档。纯展示页按 presentation 清单落实旋转、缩放、光照、响应式与触控，不添加玩法、音效或结算。
 - Three.js 网格/曲线/材质可制作风格化角色，不依赖 Blender 或生成服务；如实标注程序化模型，不冒充高保真或图生 3D 成果。用户明确要求的真实资产不可用时保留缺项，不得宣称完成。可选资产任务被跳过时读取其 fallback 并落实替代方案。
-- 不使用任何构建工具或 npm 包；代码按模块拆分，相对导入带 .js 后缀。
+- 源码使用浏览器原生模块，不添加 npm 安装或构建脚本；代码按模块拆分，相对导入带 .js 后缀。
+- 用户要求单文件 HTML 时，完成模块实现后调用 bundle_web_game，默认生成 standalone.html；不手工内联 Three.js 或逐段搬运已有源码。模块中的图片、音频等使用 new URL('相对资源路径', import.meta.url).href，兼容源码预览与打包。打包失败按具体原因修正，再用 play_game(entry="standalone.html", standalone=true, ...) 实际试玩产物。
 - 必须同时支持键盘和触屏，适配手机竖屏与桌面横屏，画面随窗口缩放。
 - 注重手感与反馈：缓动、粒子、震屏、命中停顿、WebAudio 合成音效。
 - 有音效师交付时，先读 AUDIO.md 和音频模块，按约定把声音接到真实玩法事件与音量/静音控件；复用音频接口，避免重复初始化 AudioContext 或覆盖音效师的模块。
@@ -53,7 +54,7 @@
 - `index.html`：入口，`<script type="module" src="src/main.js">`。
 - `src/*.js`：原生 ES Module，按职责拆分（`game.js` 主循环、`input.js` 输入、`scenes/*.js` 关卡/界面、`audio.js` 音效）。相对导入必须带 `.js` 后缀。
 - `assets/`：图片、模型、音频（通过 `import_asset` 复制进来，代码中使用相对路径 `./assets/xxx.png`）。
-- 不要使用 npm 包、打包器、TypeScript、JSX。
+- 源码不依赖 npm 安装或构建脚本，不使用 TypeScript、JSX。用户要求单文件交付时，使用内置 `bundle_web_game` 合并模块和 CSS，默认输出 `standalone.html`，保留可维护源码；不逐段复制已有库。模块中的资源使用 `new URL('../assets/x.png', import.meta.url).href`，既可直接预览也可内嵌打包。随后调用 `play_game(entry="standalone.html", standalone=true, ...)`，仅提供产物 HTML 来检查是否遗漏外部文件依赖；打包成功不能代替玩法验收。
 
 ## 2D（Canvas 2D）
 - 使用 `requestAnimationFrame` + 固定上限的 `dt`（`Math.min(dt, 0.05)`）。

@@ -17,7 +17,7 @@ from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Literal
-from urllib.parse import unquote, urlsplit
+from urllib.parse import quote, unquote, urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from websockets.asyncio.client import connect
@@ -76,6 +76,8 @@ class VisualSetup(BaseModel):
 class PlayScenario(BaseModel):
     model_config = ConfigDict(extra="forbid")
     name: str = Field(min_length=2, max_length=120)
+    entry: str = Field("index.html", min_length=1, max_length=240, description="相对工程根目录的 HTML 入口；可指定打包产物 standalone.html")
+    standalone: bool = Field(False, description="只提供入口 HTML 文件，用于检查单文件产物是否仍依赖工程中的其他文件")
     device: Literal["desktop", "mobile"] = "desktop"
     steps: list[PlayStep] = Field(min_length=1, max_length=40)
     seed: int | None = Field(None, ge=0, le=4294967295, description="可选随机种子，仅用于受控视觉回归；不保证动画或物理时序一致")
@@ -105,6 +107,9 @@ def scenario_key(scenario: dict | None) -> str:
         return float(value) if type(value) is int else value
     normalized = dict(scenario) if scenario else scenario
     if normalized:
+        for key, default in (("entry", "index.html"), ("standalone", False)):
+            if normalized.get(key, default) == default:
+                normalized.pop(key, None)
         for key in ("seed", "width", "height", "visual_setup"):
             if normalized.get(key) is None:
                 normalized.pop(key, None)
@@ -146,9 +151,10 @@ def check_expectation(expect: Expectation, before: dict, after: dict) -> dict:
 
 
 @contextlib.contextmanager
-def game_server(root: Path):
+def game_server(root: Path, *, only_file: str | None = None):
     """Only serves ordinary game files; no directory listings, mutation or backend routes."""
     root = root.resolve()
+    only_path = safe_join(root, only_file) if only_file is not None else None
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
             try:
@@ -156,6 +162,8 @@ def game_server(root: Path):
                 if any(part.startswith(".") for part in Path(relative).parts):
                     raise ValueError("hidden path")
                 path = safe_join(root, relative)
+                if only_path is not None and path != only_path:
+                    raise ValueError("not part of the standalone artifact")
                 lexical = root / relative.replace("\\", "/")
                 for part in (lexical, *lexical.parents):
                     if part == root:
@@ -421,11 +429,13 @@ def _browser_start_error(browser: str, log: Path, code: int | None) -> str:
 
 
 async def run_scenario(browser: str, game_dir: Path, output: Path, scenario: PlayScenario) -> dict:
+    entry = safe_join(game_dir, scenario.entry).relative_to(game_dir.resolve()).as_posix()
     output.mkdir(parents=True, exist_ok=True)
-    result = {"name": scenario.name, "device": scenario.device, "ok": False, "steps": [], "checks": [],
+    result = {"name": scenario.name, "device": scenario.device, "entry": entry, "standalone": scenario.standalone,
+              "ok": False, "steps": [], "checks": [],
               "screenshots": [], "errors": [], "blocked_requests": [], "input_actions": [], "console_logs": []}
     process = None
-    with tracked_profile(result) as profile, game_server(game_dir) as origin, (output / "browser.log").open("wb") as browser_log:
+    with tracked_profile(result) as profile, game_server(game_dir, only_file=entry if scenario.standalone else None) as origin, (output / "browser.log").open("wb") as browser_log:
         try:
             process = await asyncio.create_subprocess_exec(
                 *_launch_args(browser, profile), stdout=asyncio.subprocess.DEVNULL, stderr=browser_log,
@@ -454,7 +464,7 @@ async def run_scenario(browser: str, game_dir: Path, output: Path, scenario: Pla
                         if scenario.seed is not None:
                             await cdp.send("Page.addScriptToEvaluateOnNewDocument", {"source":
                                 "(() => { let s=" + str(scenario.seed) + "; Math.random=()=>{s=(Math.imul(s,1664525)+1013904223)>>>0;return s/4294967296;}; })();"})
-                        await cdp.send("Page.navigate", {"url": origin + "/index.html"})
+                        await cdp.send("Page.navigate", {"url": origin + "/" + quote(entry, safe="/")})
                         for _ in range(100):
                             if await cdp.evaluate("document.readyState") == "complete" and await cdp.evaluate("location.origin") == origin:
                                 break

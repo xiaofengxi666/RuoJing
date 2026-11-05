@@ -453,7 +453,7 @@ asyncio.run(main())
 
 def test_resume_does_not_reset_context_overflow_retry_budget(services):
     from ruojing.llm import LLMError
-    from ruojing.runtime.context import SUMMARY_FIELDS, SUMMARY_INSTRUCTION
+    from ruojing.runtime.context import SUMMARY_FIELDS, SUMMARY_INSTRUCTION, PREFIX_SUMMARY_INSTRUCTION
 
     reg = ToolRegistry()
     writes, requests, summaries = [], [], []
@@ -468,7 +468,8 @@ def test_resume_does_not_reset_context_overflow_retry_budget(services):
         return "written"
 
     def script(messages, tools):
-        if messages[-1].get("content") == SUMMARY_INSTRUCTION:
+        if messages[-1].get("content") in {SUMMARY_INSTRUCTION, PREFIX_SUMMARY_INSTRUCTION}:
+            assert tools == (reg.specs(["write"]) if messages[-1]["content"] == PREFIX_SUMMARY_INSTRUCTION else [])
             summaries.append(1)
             return reply(json.dumps({key: "saved state" for key in SUMMARY_FIELDS}))
         requests.append(1)
