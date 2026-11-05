@@ -9,6 +9,8 @@ import pytest
 from conftest import call, reply, tool_results
 from ruojing.harness_check import main, validate
 from ruojing.runtime.harness import HarnessSnapshot, export_default, load_harness
+from ruojing.runtime.jobs import BACKGROUND_GUIDANCE
+from ruojing.runtime.subagents import DELEGATION_GUIDANCE
 from ruojing.runtime.team import Team
 from ruojing.submissions import RunInput
 
@@ -19,6 +21,13 @@ def bundle(root, name, marker):
     path = directory / "roles" / "_shared.md"
     path.write_text(path.read_text("utf-8") + "\n" + marker, encoding="utf-8")
     return directory
+
+
+def without_runtime_guidance(system: str) -> str:
+    """Agent.run appends role-independent delegation/background guidance after Team._system."""
+    for guidance in (BACKGROUND_GUIDANCE, DELEGATION_GUIDANCE):
+        system = system.removesuffix("\n" + guidance)
+    return system
 
 
 def test_bundle_roundtrip_content_identity_and_detached_views(tmp_path):
@@ -79,7 +88,7 @@ def test_concurrent_variants_keep_prompts_roles_and_guides_isolated(services, tm
         assert runs[0]["harness_sha"] != runs[1]["harness_sha"]
         assert runs[0]["runtime_sha"] == runs[1]["runtime_sha"]
         assert runs[0]["tool_schema_sha"] == runs[1]["tool_schema_sha"]
-        systems = [request["messages"][0]["content"] for request in svc.model.requests]
+        systems = [without_runtime_guidance(request["messages"][0]["content"]) for request in svc.model.requests]
         assert sorted(systems) == sorted(expected)
         assert all("CHANGED_AFTER_START" not in text and "LIVE_ROLE_CHANGED" not in text for text in systems)
         for run in runs:

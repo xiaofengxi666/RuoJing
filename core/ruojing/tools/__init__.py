@@ -4,4 +4,5 @@ from . import peer_review  # noqa: F401 — independently attributed source revi
 from . import character_workflow  # noqa: F401 — stage artifacts; human acceptance is separate
 from . import character_avatar  # noqa: F401 — real Blender source inspection and VRM export
 from . import web_bundle  # noqa: F401 — deterministic single-file web delivery
+from . import subagents  # noqa: F401 — bounded read-only delegation
 from . import host_access  # noqa: F401 — run-scoped full-access host file and shell tools

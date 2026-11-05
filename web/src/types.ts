@@ -126,8 +126,8 @@ export type Settings = {
     godot_source: string
     cocos_source: string
   }
-  concurrency: { tasks: number; llm: number; image: number; model3d: number; blender: number; engine: number }
-  agent: { max_steps: number; max_fix_rounds: number; max_replans: number; context_budget: number; max_parallel_tools: number; llm_compaction: boolean; max_context_retries: number; max_continuations: number; max_task_output_tokens: number; max_task_seconds: number; max_run_tokens: number }
+  concurrency: { tasks: number; subagents: number; llm: number; image: number; model3d: number; blender: number; engine: number }
+  agent: { max_steps: number; max_fix_rounds: number; max_replans: number; context_budget: number; max_parallel_tools: number; llm_compaction: boolean; max_context_retries: number; max_continuations: number; max_task_output_tokens: number; max_task_seconds: number; max_run_tokens: number; max_subagents: number; max_subagent_steps: number; max_subagent_output_tokens: number; max_subagent_seconds: number }
   creation: { engine: EngineId; dimension: Dimension; mode: RunMode; quality: GameQuality; project_directory: string }
   appearance: { theme: 'light' | 'dark' | 'system'; reduce_motion: boolean }
   memory: { enabled: boolean; items: MemoryItem[] }
@@ -361,9 +361,16 @@ export type ReviewResult = { id: string; run_id: string; task_id: string; sessio
   reviewer_role: string; decision: 'passed' | 'failed' | 'unverified' | 'not_applicable'; summary: string;
   findings: ReviewFinding[]; evidence_refs: ReviewEvidenceRef[] }
 
+export type Subagent = {
+  id: string; parent_task_id: string; session_id: string; title: string; instructions: string; role: string
+  status: TaskStatus; result: string; termination_reason: string; steps: number
+  usage: { prompt_tokens?: number; completion_tokens?: number }; started_at: string | null; finished_at: string | null
+}
+
 export type Task = {
   id: string
   canvas_node_ids?: string[]
+  subagents?: Subagent[]
   role: string
   title: string
   instructions: string

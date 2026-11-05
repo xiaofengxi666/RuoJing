@@ -27,7 +27,7 @@ export const NOTE_KIND_LABEL: Record<TeamNote['kind'], string> = { decision: '�
 export const byCreatedDesc = (a: Pick<Run, 'id' | 'created_at'>, b: Pick<Run, 'id' | 'created_at'>) =>
   a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : a.id < b.id ? 1 : a.id > b.id ? -1 : 0
 
-type Base = { id: string; ts: string; task_id: string | null; agent: string | null }
+type Base = { id: string; ts: string; task_id: string | null; agent: string | null; subagent_id?: string }
 
 export type FeedItem =
   | (Base & { kind: 'text'; text: string; streaming: boolean })
@@ -64,9 +64,10 @@ function push(feed: FeedItem[], item: FeedItem): FeedItem[] {
   return next
 }
 
-function finishPending(feed: FeedItem[], taskId?: string | null): FeedItem[] {
+function finishPending(feed: FeedItem[], taskId?: string | null, subagentId?: string): FeedItem[] {
   return feed.map(item => {
     if (taskId !== undefined && item.task_id !== taskId) return item
+    if (subagentId !== undefined && item.subagent_id !== subagentId) return item
     if (item.kind === 'text' && item.streaming) return { ...item, streaming: false }
     if (item.kind === 'tool' && !item.done) return { ...item, done: true, ok: false, output: '任务已结束，未收到此工具的完成结果。' }
     return item
@@ -77,13 +78,22 @@ function finishPending(feed: FeedItem[], taskId?: string | null): FeedItem[] {
 export function reduceFeed(feed: FeedItem[], ev: RuoEvent, taskTitle: (id: string) => string): FeedItem[] {
   const base: Base = { id: String(ev.seq), ts: ev.ts, task_id: ev.task_id, agent: ev.agent }
   const d = ev.data ?? {}
-  const isOpenStream = (x: FeedItem) => x.kind === 'text' && x.streaming && x.task_id === ev.task_id
+  if (d.subagent_id) base.subagent_id = d.subagent_id
+  const sameSession = (x: FeedItem) => x.task_id === ev.task_id && x.subagent_id === base.subagent_id
+  const isOpenStream = (x: FeedItem) => x.kind === 'text' && x.streaming && sameSession(x)
 
   switch (ev.type) {
+    case 'subagent.status': {
+      const status = d.status as TaskStatus
+      const settled = TERMINAL_TASK_STATUSES.includes(status)
+      return push(settled ? finishPending(feed, ev.task_id, d.id) : feed, { ...base, subagent_id: d.id,
+        kind: 'status', tone: status === 'completed' ? 'ok' : settled ? 'warn' : 'info',
+        text: `子代理「${d.title}」：${TASK_STATUS_LABEL[status] ?? status}` })
+    }
     case 'job.background':
-      return push(feed, { ...base, kind: 'status', tone: 'info', text: '资产任务已转到后台，专家可继续处理独立工作。' })
+      return push(feed, { ...base, kind: 'status', tone: 'info', text: '任务已转到后台，专家可继续处理独立工作。' })
     case 'agent.waiting':
-      return push(feed, { ...base, kind: 'status', tone: 'info', text: '正在等待后台资产任务；有补充要求可以继续发送。' })
+      return push(feed, { ...base, kind: 'status', tone: 'info', text: '正在等待后台任务；有补充要求可以继续发送。' })
     case 'job.delivered':
       return push(feed, { ...base, kind: 'status', tone: d.ok ? 'info' : 'warn', text: d.ok ? '后台任务结果已交给专家继续处理。' : '后台任务未成功，已将结果交给专家处理。' })
     case 'run.routing':
@@ -124,7 +134,7 @@ export function reduceFeed(feed: FeedItem[], ev: RuoEvent, taskTitle: (id: strin
       const msg = String(d.message ?? '').trim()
       if (!msg) return feed
       const pct = typeof d.percent === 'number' ? d.percent : undefined
-      const i = findLastIndex(feed, (x) => x.kind === 'tool' && !x.done && x.task_id === ev.task_id && (!d.call_id || x.call_id === String(d.call_id)))
+      const i = findLastIndex(feed, (x) => x.kind === 'tool' && !x.done && sameSession(x) && (!d.call_id || x.call_id === String(d.call_id)))
       if (i >= 0) {
         const it = feed[i] as Extract<FeedItem, { kind: 'tool' }>
         return replaceAt(feed, i, { ...it, progress: msg, percent: pct })
@@ -132,7 +142,7 @@ export function reduceFeed(feed: FeedItem[], ev: RuoEvent, taskTitle: (id: strin
       return push(feed, { ...base, kind: 'status', tone: 'info', text: pct !== undefined ? `${msg} (${pct}%)` : msg })
     }
     case 'tool.completed': {
-      const i = findLastIndex(feed, (x) => x.kind === 'tool' && !x.done && x.task_id === ev.task_id && x.call_id === String(d.call_id))
+      const i = findLastIndex(feed, (x) => x.kind === 'tool' && !x.done && sameSession(x) && x.call_id === String(d.call_id))
       if (i >= 0) {
         const it = feed[i] as Extract<FeedItem, { kind: 'tool' }>
         return replaceAt(feed, i, { ...it, done: true, ok: !!d.ok, output: d.output ?? '' })
@@ -230,6 +240,14 @@ export function reduceFeed(feed: FeedItem[], ev: RuoEvent, taskTitle: (id: strin
 export function reduceRun(run: Run, ev: RuoEvent): Run {
   const d = ev.data ?? {}
   switch (ev.type) {
+    case 'subagent.status':
+      return { ...run, tasks: run.tasks.map(task => {
+        if (task.id !== ev.task_id) return task
+        const children = task.subagents ?? []
+        const child = d as NonNullable<Task['subagents']>[number]
+        return { ...task, subagents: children.some(item => item.id === child.id)
+          ? children.map(item => item.id === child.id ? child : item) : [...children, child] }
+      }) }
     case 'run.routing':
       return { ...run, routing: d.routing }
     case 'acceptance.updated':

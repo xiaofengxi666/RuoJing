@@ -161,6 +161,10 @@ class ToolContext:
     visual_context: Callable[[], dict] | None = None
     harness: Any = None  # Immutable run configuration, kept outside mutable journal state.
     permission_mode: str = "auto"  # Frozen per run; never restored from agent scratch state.
+    delegate_task: Callable[[Any, BaseModel], Awaitable[Any]] | None = None
+    delegation_tools: frozenset[str] = frozenset()
+    tool_ceiling: frozenset[str] | None = None
+    subagent_id: str | None = None
 
     @property
     def roles(self):
@@ -237,6 +241,8 @@ class ToolContext:
         return self.services.storage.get_project(self.project_id)
 
     def emit(self, type: str, data: dict | None = None):
+        if self.subagent_id:
+            data = {**(data or {}), "subagent_id": self.subagent_id}
         if type == "file.changed" and self.task_id:
             self._record_file_change(data or {})
         return self.services.bus.publish(type, self.project_id, data, run_id=self.run_id, task_id=self.task_id,

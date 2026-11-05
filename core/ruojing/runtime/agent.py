@@ -144,6 +144,12 @@ class Agent:
         if ctx.state.get("peer_review_target"):
             from .peer_review import REVIEW_TOOLS
             self.allowed_tools = [name for name in self.allowed_tools if name in {*REVIEW_TOOLS, "read_tool_output"}]
+        if ctx.tool_ceiling is not None:
+            self.allowed_tools = [name for name in self.allowed_tools if name in ctx.tool_ceiling]
+        ctx.delegation_tools = frozenset(self.allowed_tools)
+        if (ctx.delegate_task is not None and not ctx.subagent_id and not ctx.state.get("peer_review_target")
+                and int(settings.get("max_subagents", 0)) > 0 and "delegate_task" in registry.names()):
+            self.allowed_tools.append("delegate_task")
 
     async def run(self, task: str) -> AgentResult:
         self.journal = None
@@ -156,6 +162,9 @@ class Agent:
         self.execution = {"phase": "sample", "step": 1, "next_call": 0, "calls": [],
                           "failures": [], "successes": 0, "previous_failures": None, "repeated_failures": 0}
         system = self.system
+        if "delegate_task" in self.allowed_tools:
+            from .subagents import DELEGATION_GUIDANCE
+            system += "\n" + DELEGATION_GUIDANCE
         if any(self.registry.supports_background(name) for name in self.allowed_tools):
             system += "\n" + BACKGROUND_GUIDANCE
         self.messages = [{"role": "system", "content": system}, {"role": "user", "content": task}]
@@ -191,6 +200,7 @@ class Agent:
             elif self.journal.events:
                 raise JournalError("执行日志缺少初始检查点，无法推断已执行步骤")
         self.result = result
+        self.ctx.delegation_tools = frozenset(self.allowed_tools) - {"delegate_task"}
         self.ctx.record_permission = (lambda record: self.journal.append("permission.decided", record)) if self.journal else None
         self.ctx.record_model_call = self._record_tool_model_call
         self._elapsed_base = float(self.execution.get("elapsed_seconds", 0))

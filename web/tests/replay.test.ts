@@ -23,6 +23,21 @@ const recording = [event(1, 'run.status', { status: 'queued' }),
   event(12, 'run.status', { status: 'running' }),
   event(13, 'run.status', { status: 'completed' })]
 
+test('child progress and results appear only at their event cursor', () => {
+  const child = { id: 'sub_fixture', title: '只读复核', status: 'running', result: '', usage: {} }
+  const events = [event(1, 'plan.created', { tasks: [task] }),
+    event(2, 'subagent.status', child, 'a'),
+    event(3, 'subagent.status', { ...child, status: 'completed', result: '局部证据',
+      steps: 2, usage: { prompt_tokens: 20, completion_tokens: 10 } }, 'a'),
+    event(4, 'task.status', { status: 'completed' }, 'a')]
+  const projector = new ReplayProjector(parseReplay(log(...events)))
+  assert.equal(projector.at(1).tasks[0].subagents, undefined)
+  assert.equal(projector.at(2).tasks[0].subagents?.[0].status, 'running')
+  assert.equal(projector.at(3).tasks[0].subagents?.[0].result, '局部证据')
+  assert.equal(projector.at(4).tasks[0].subagents?.[0].usage.completion_tokens, 10)
+  assert.equal(projector.at(2).tasks[0].subagents?.[0].result, '')
+})
+
 test('replay starts empty and never seeds final run tasks, usage, approvals or results', () => {
   const finalRun = { id: 'r', project_id: 'p', prompt: 'original', created_at: recording[0].ts,
     status: 'completed', summary: 'future secret', tasks: [{ ...task, result: 'future secret' }],

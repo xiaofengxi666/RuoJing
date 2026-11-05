@@ -129,6 +129,15 @@ export default function SettingsPage({ initialTab, onSaved }: { initialTab?: Set
     if (tab === 'video') content = <Group title="OpenAI 兼容 Videos API" description="用于画布中的视频生成节点，支持文字提示和首帧图片。填写服务商提供的模型名称，画幅与时长须为该模型支持的选项。">{secret('video.openai.api_key')}<div className="pref-form-grid">{input('video.openai.base_url', 'Base URL')}{input('video.openai.model', '视频模型名称')}</div><p className="pref-hint">服务需支持 POST /videos 提交、GET /videos/:id 查询及 GET /videos/:id/content 下载。生成的视频会保存在项目素材中。</p></Group>
     if (tab === 'engines' && original) content = <EngineSettings value={form.engines} savedValue={original.engines} onChange={(key, value) => set(`engines.${key}`, value)} onDetected={fillDetectedPaths}/>
     if (tab === 'agent') content = <><Group title="执行范围" description="剩余 4 步时提醒收尾。初始不少于 8 步且近期有新产出时，按初始步数续跑，自动续跑后最多 100 步；设为 0 可关闭。用量、时长预算跨续跑累计，执行中的工具在安全边界停止。单任务预算以任务为单位；整次运行预算由所有专家共享，0 关闭；额度不足会保留成果并暂停，可在运行卡片中提高总预算后继续。"><div className="pref-form-grid">{number('agent.max_steps', '单任务初始步数', 1, 100)}{number('agent.max_continuations', '有进展时自动续跑次数', 0, 3)}{number('agent.max_task_output_tokens', '单任务累计输出 Token 预算', 1024, 2000000, 1024)}{number('agent.max_task_seconds', '单任务运行时长预算（秒）', 60, 14400, 60)}{number('agent.max_fix_rounds', 'QA 最大修复轮数', 0, 5)}{number('agent.max_replans', '失败后重新规划轮数', 0, 3)}{number('agent.max_run_tokens', '整次运行 Token 总预算（0 关闭）', 0, 100000000, 100000)}</div></Group><Group title="长任务与恢复" description="历史超过预算时保存完整记录并自动整理。字符预算不等同于模型 Token 上限，小上下文模型建议调低。"><div className="pref-form-grid">{number('agent.context_budget', '上下文字符预算', 16000, 2000000, 1000)}{number('agent.max_parallel_tools', '每任务并行读取上限', 1, 16)}{number('llm.max_retries', '模型暂时失败重试次数', 0, 8)}{number('llm.max_stream_retries', '输出中断重新生成次数', 0, 5)}</div><p className="pref-hint">尚未输出时重试限流、网络和服务故障；输出中途断开时丢弃不完整内容并整段重新生成（工具只在完整回复后执行）。余额或额度耗尽不重试。重试可能增加模型用量。相同工具错误重复出现时，专家会收到纠错提示。</p></Group><Group title="并发控制" description="配置同一时间执行的任务、模型调用和本机进程上限。"><div className="pref-form-grid">{[['tasks', '专家任务'], ['llm', 'LLM 请求'], ['image', '图片生成'], ['model3d', '3D 生成'], ['blender', 'Blender 进程'], ['engine', '引擎进程']].map(([key, name]) => <div key={key}>{number(`concurrency.${key}`, name, 1, 16)}</div>)}</div></Group></>
+    if (tab === 'agent') content = <>{content}<Group title="动态子代理" description="专家可以委派一层只读调查，结果自动返回父任务。子代理共享整轮和父阶段的 Token 预算；本节限制每个子代理的执行规模。设数量为 0 可关闭，保存后用于新运行。">
+      <div className="pref-form-grid">
+        {number('agent.max_subagents', '每个专家任务最多委派数量（0 关闭）', 0, 8)}
+        {number('concurrency.subagents', '子代理全局并发上限', 1, 16)}
+        {number('agent.max_subagent_steps', '每个子代理最多步数', 1, 24)}
+        {number('agent.max_subagent_output_tokens', '每个子代理输出 Token 预算', 1024, 65536, 1024)}
+        {number('agent.max_subagent_seconds', '每个子代理运行时长（秒）', 30, 600, 30)}
+      </div>
+    </Group></>
     if (tab === 'skills') content = <SkillsSettings/>
     if (tab === 'memory') content = <MemorySettings key={memoryEditorKey} value={form.memory} onChange={v => set('memory', v)} onDraftChange={setMemoryDraft}/>
     if (tab === 'knowledge') content = <KnowledgeSettings/>

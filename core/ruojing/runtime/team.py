@@ -746,6 +746,9 @@ class Team:
         for task in run["tasks"]:
             if task["status"] in {"pending", "running"}:
                 task.update(status="cancelled", finished_at=now())
+            for child in task.get("subagents", []):
+                if child["status"] in {"pending", "running"}:
+                    child.update(status="cancelled", termination_reason="cancelled", finished_at=now())
 
     # ---- execution ------------------------------------------------------------------------------
     async def _execute(self, run: dict) -> None:
@@ -1913,6 +1916,9 @@ class Team:
         ctx.visual_context = lambda: run_visual_context(run, task_id)
         ctx.token_budget = self._budget(run)
         task = next((t for t in run["tasks"] if t["id"] == task_id), None)
+        if task is not None and role != "producer":
+            from .subagents import execute_subagent
+            ctx.delegate_task = lambda parent, args: execute_subagent(self, run, parent, args)
         if task and task.get("max_stage_tokens"):
             ctx.token_budget.add_stage(task_id, task["max_stage_tokens"])
             ctx.budget_stage_id = task_id

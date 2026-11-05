@@ -9,8 +9,24 @@ const fixture = (): Settings => ({
   model3d: { default: 'parametric', tripo: { api_key: 'tripo-key' }, meshy: { api_key: 'meshy-key' }, hunyuan3d_local: { base_url: 'http://localhost:8081' } },
   engines: { godot_path: '', blender_path: '', cocos_creator_path: '', unity_path: '', unreal_path: '', browser_path: '', node_path: '', godot_source: '', cocos_source: '' },
   creation: { engine: 'web', dimension: '2d', mode: 'team', quality: 'high', project_directory: '' }, appearance: { theme: 'light', reduce_motion: false },
-  agent: { max_steps: 24, max_fix_rounds: 2, max_replans: 1, context_budget: 160000, max_parallel_tools: 4, llm_compaction: true, max_context_retries: 3, max_continuations: 1, max_task_output_tokens: 262144, max_task_seconds: 1800, max_run_tokens: 0 }, concurrency: { tasks: 4, llm: 4, image: 2, model3d: 2, blender: 1, engine: 1 },
+  agent: { max_steps: 24, max_fix_rounds: 2, max_replans: 1, context_budget: 160000, max_parallel_tools: 4, llm_compaction: true, max_context_retries: 3, max_continuations: 1, max_task_output_tokens: 262144, max_task_seconds: 1800, max_run_tokens: 0, max_subagents: 4, max_subagent_steps: 8, max_subagent_output_tokens: 8192, max_subagent_seconds: 300 }, concurrency: { tasks: 4, subagents: 2, llm: 4, image: 2, model3d: 2, blender: 1, engine: 1 },
   memory: { enabled: true, items: [{ id: 'sample', text: '中文界面', enabled: true }] },
+})
+
+test('subagent settings import with bounds and old backups retain defaults', () => {
+  const current = fixture()
+  const old = readSettingsBackup(JSON.stringify({ agent: { max_steps: 12 } }), current).next
+  assert.equal(old.agent.max_subagents, 4)
+  assert.equal(old.concurrency.subagents, 2)
+  const next = readSettingsBackup(JSON.stringify({ agent: { max_subagents: 0, max_subagent_steps: 24,
+    max_subagent_output_tokens: 65536, max_subagent_seconds: 600 }, concurrency: { subagents: 1 } }), current).next
+  assert.equal(next.agent.max_subagents, 0)
+  assert.equal(next.agent.max_subagent_steps, 24)
+  assert.equal(next.concurrency.subagents, 1)
+  for (const agent of [{ max_subagents: 9 }, { max_subagent_steps: 25 }, { max_subagent_seconds: 601 },
+    { max_subagent_output_tokens: 65537 }]) {
+    assert.throws(() => readSettingsBackup(JSON.stringify({ agent }), current))
+  }
 })
 
 test('runtime recovery settings import with bounds and old backups retain new defaults', () => {

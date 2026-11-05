@@ -1,0 +1,31 @@
+[
+  {
+    "function": {
+      "description": "创建独立上下文的只读子代理，调查代码、检索资料或复核局部问题。仅一层，不能修改工程或代替最终验收；较久时转入后台，结果自动送达。",
+      "name": "delegate_task",
+      "parameters": {
+        "additionalProperties": false,
+        "properties": {
+          "instructions": {
+            "description": "自包含的只读任务说明，含目标、相关文件和期望返回的证据；子代理看不到父对话",
+            "maxLength": 12000,
+            "minLength": 1,
+            "type": "string"
+          },
+          "title": {
+            "description": "子任务的简短名称",
+            "maxLength": 120,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "instructions"
+        ],
+        "type": "object"
+      }
+    },
+    "type": "function"
+  }
+]

@@ -62,7 +62,7 @@ jobs:
           tests/test_resource_lanes.py tests/test_run_cache.py tests/test_atomic_persistence.py
           tests/test_canvas_generation.py tests/test_canvas_workflows.py tests/test_canvas_reliability.py
           tests/test_image_recovery.py
-          tests/test_background_jobs.py tests/test_remote_recovery.py
+          tests/test_background_jobs.py tests/test_remote_recovery.py tests/test_subagents.py
           tests/test_long_paths.py tests/test_view_image.py tests/test_visual_review.py
   web:
     runs-on: ubuntu-latest
