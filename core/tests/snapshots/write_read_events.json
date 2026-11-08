@@ -12,6 +12,7 @@
       "reasoning_chars": 0,
       "retries": 0,
       "role": "web_engineer",
+      "skill_inputs": [],
       "status": "completed",
       "tier": null
     },
@@ -98,6 +99,7 @@
       "reasoning_chars": 0,
       "retries": 0,
       "role": "web_engineer",
+      "skill_inputs": [],
       "status": "completed",
       "tier": null
     },
@@ -169,6 +171,7 @@
       "reasoning_chars": 0,
       "retries": 0,
       "role": "web_engineer",
+      "skill_inputs": [],
       "status": "completed",
       "tier": null
     },

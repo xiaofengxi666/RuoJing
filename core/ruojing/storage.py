@@ -545,26 +545,28 @@ class Storage:
         if pending:
             yield pending
 
-    def _read_events_log(self, pid: str, rid: str, *, limit: int | None = None) -> list[dict]:
+    def iter_run_events(self, pid: str, rid: str, *, reverse: bool = False):
         log_path = self._events_log_path(pid, rid)
         if not log_path.is_file():
-            return []
-        events = []
+            return
         try:
             with log_path.open("rb") as stream:
-                for raw in self._reverse_lines(stream) if limit is not None else stream:
+                for raw in self._reverse_lines(stream) if reverse else stream:
                     # 逐行容错：崩溃时写了一半的行只丢弃这一行，不影响之后追加的事件。
                     try:
                         event = json.loads(raw.decode("utf-8"))
                     except (UnicodeDecodeError, json.JSONDecodeError):
                         continue
                     if isinstance(event, dict):
-                        events.append(event)
-                        if limit is not None and len(events) >= limit:
-                            break
+                        yield event
         except OSError:
             pass
-        return list(reversed(events)) if limit is not None else events
+
+    def _read_events_log(self, pid: str, rid: str, *, limit: int | None = None) -> list[dict]:
+        from itertools import islice
+        if limit is None:
+            return list(self.iter_run_events(pid, rid))
+        return list(reversed(list(islice(self.iter_run_events(pid, rid, reverse=True), limit))))
 
     @staticmethod
     def _ends_with_newline(path: Path) -> bool:

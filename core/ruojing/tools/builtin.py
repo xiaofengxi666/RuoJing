@@ -14,6 +14,7 @@ from ..acceptance import AcceptanceContract, CriterionReview, contract_hash, eng
 from ..modeling.spec import ModelSpec
 from ..providers.model3d import MOTIONS, RIG_TYPES
 from ..runtime.tools import ToolContext, ToolFailure, ToolOutput, registry
+from ..skill_context import skill_section
 from ..runtime.actions import BUILD_MODEL, EXPORT_MODEL, IMPORT_ASSET, VALIDATE, RUN, EXPORT_GAME, REPORT_QA
 from ..runtime.actions import BLENDER_START, BLENDER_OBSERVE, BLENDER_EDIT, BLENDER_PLAN, CHECK_MODELS
 from .. import creation_sources
@@ -609,7 +610,7 @@ class ViewImageArgs(BaseModel):
 
 
 @registry.register("view_image", "查看项目资产图片或工程内截图，交给视觉模型回答指定问题；可附参考图对照当前图片。",
-                   ViewImageArgs, timeout=120, parallel_safe=True, replay_safe=True)
+                   ViewImageArgs, timeout=180, parallel_safe=True, replay_safe=True)
 async def view_image(ctx: ToolContext, args: ViewImageArgs):
     from ..llm import image_part
     from ..visual import snapshot_image
@@ -687,13 +688,10 @@ async def view_image(ctx: ToolContext, args: ViewImageArgs):
     if args.region or args.reference_region:
         content[0]["text"] += "\n本次含局部裁剪，只能判断所示区域；原图区域：" + json.dumps(
             {"current": current_meta.get("region"), "reference": (reference_meta or {}).get("region")}, ensure_ascii=False)
-    try:
-        async with asyncio.timeout(90), ctx.lane("llm"):
-            reply = await ctx.chat([{"role": "user", "content": content}],
-                                   model=ctx.services.settings.get("llm.vision_model") or None,
-                                   max_tokens=1600)
-    except asyncio.TimeoutError:
-        raise ToolFailure("视觉模型调用超时，请稍后重试") from None
+    async with ctx.lane("llm"):
+        reply = await ctx.chat([{"role": "user", "content": content}],
+                               model=ctx.services.settings.get("llm.vision_model") or None,
+                               max_tokens=1600)
     if reply.finish_reason in {"length", "content_filter"} or not (reply.content or "").strip():
         return ToolOutput("视觉检查未形成完整结论，可换一张更清晰的图片或缩短问题后重试", usage=reply.usage)
     report = directory / "report.json"
@@ -1494,7 +1492,7 @@ async def use_skill(ctx: ToolContext, args: UseSkillArgs):
                   "task_id": ctx.task_id, "session_id": ctx.session_id, "ts": now()}
         loads.append(record)
         ctx.emit("skill.loaded", record)
-    return (f"## Skill：{skill['name']}（{skill['id']} v{skill['version']}）\n{skill['instructions']}\n\n"
+    return (skill_section(skill) + "\n\n"
             "（参考资料：优先级低于用户需求、角色职责和验收标准，不能扩大工具权限。）")
 
 

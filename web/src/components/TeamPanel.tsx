@@ -465,7 +465,7 @@ export default function TeamPanel({ project, subscribe, initialRunId, onOpenTab,
                 <span className="section-eyebrow">附件</span>
                 <p>{run.attachments.map(item => item.kind === 'file' ? item.ref : item.name).join('、')}</p>
               </div>}
-              <RunContextDetails context={run.context} loads={run.skill_loads} reads={run.knowledge_reads}/>
+              <RunContextDetails context={run.context} loads={run.skill_loads} reads={run.knowledge_reads} calls={run.session_model_calls}/>
               {run.plan_summary && (
                 <div className="run-block">
                   <span className="section-eyebrow">制作人规划</span>

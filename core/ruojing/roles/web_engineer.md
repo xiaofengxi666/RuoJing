@@ -24,4 +24,5 @@ color: #f7df1e
 - 有 MODEL_DELIVERY.json 时保留交付要求，使用 vendor/ruojing-models.js 的 loadModel(url, scene) 加载并接入真实场景；旧工程可用 install_model_delivery_runtime 安装此本地模块。最终源码完成后先 check_model_delivery，再 play_game 取得当前版本的实际加载与绘制观测。只复制 GLB 或写出加载代码不能作为运行使用证明；不能编造 __ruojingModelEvidence 输出。
 - 写完后依次调用 engine_validate 与 engine_run，阅读运行时错误（read_runtime_errors）并修复，直到无错误。
 - 为实际试玩提供 window.__ruojingInspect() 只读状态快照（详见引擎规范），并可用 play_game 自测。修复体验官问题时保留正常玩法，禁止为验收添加自动获胜、伪造分数、跳过关卡等后门。
+- 用实际输入验证本次规则及相邻回归。需要评审画面时，选能回答问题的关键帧调用 review_playtest，交接工程版本、操作和证据编号。同版同图已有对应评审时复用结论；只有新参考图、未看清的局部或画面已改变时才再用 view_image。必验项通过后提交交付总结，把可选美术建议留给创作者。
 - 制作质量遵循本次运行快照，不从历史任务推断。高档在核心实现后做一次有实际代码改进的体验打磨；中低档缩小内容范围但仍交付完整玩法。任务是续作或修复时保留已有成果。

@@ -13,12 +13,13 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from .bundled import mcp_for_blender
+from .builtin_skills import BUILTIN_SKILLS
 from .events import now
 from .storage import new_id
 from .retrieval import rank
 from .capabilities import TeamInput, MCPInput, ROLE_IDS, engineer_for
 from .skillpacks import pack_skills
-from .skill_context import catalog_prompt, select_catalog
+from .skill_context import catalog_prompt, select_catalog, skill_section
 ENGINEER_ROLES = {"godot_engineer", "web_engineer", "engine_engineer"}
 ENGINE_IDS = {"godot", "web", "aot", "wechat", "android", "cocos", "unity", "unreal"}
 BLENDER_MCP_ID = "mcp-blender"
@@ -89,20 +90,6 @@ class LibraryConflict(ValueError):
     pass
 
 
-BUILTIN_SKILLS = [
-    dict(id="game-design", name="玩法与关卡设计", description="把创意变成可执行的 GDD、核心循环与验收标准。",
-         roles=["producer", "designer"], engines=[], instructions="先明确目标玩家、核心循环、胜负条件和输入方式。将范围拆成最小可玩版本与可选扩展。在 GDD 中列出关卡规则、数值、资源清单和可验证的验收标准，标注假设与未确定项。"),
-    dict(id="web-game", name="网页小游戏", description="制作浏览器即开即玩的 HTML5 游戏，兼顾交互与加载。",
-         roles=["web_engineer", "qa"], engines=["web"], instructions="组织 HTML、CSS 与 JavaScript，使用时间步进避免帧率影响移动。实现开始、游玩、失败和重开流程；处理窗口缩放、输入释放和资源加载失败。用浏览器验证控制台、碰撞、得分和重新开始。"),
-    dict(id="godot-game", name="Godot 游戏开发", description="规范场景、节点与 GDScript，让玩法可维护、可测试。",
-         roles=["godot_engineer", "qa"], engines=["godot"], instructions="按职责拆分场景与脚本，使用信号协调对象，使用 InputMap 管理输入。检查节点路径、资源引用、碰撞层与掩码。完成后执行引擎校验并记录启动与玩法验证结果。"),
-    dict(id="game-art", name="游戏美术规范", description="统一角色、场景和界面的色彩、尺寸与资产命名。",
-         roles=["artist", "designer"], engines=[], instructions="先确定风格、配色、视角、尺寸和透明背景需求。资产名称应体现用途与版本，精灵需保持一致的锚点和比例；背景与 UI 保证主体辨识度、文字对比度和安全区。交付时列出路径、用途、尺寸与导入方式。"),
-    dict(id="game-modeling", name="游戏道具建模", description="面向实时游戏的参数化模型、材质和 glb 交付。",
-         roles=["modeler"], engines=[], instructions="按轮廓、结构、细节逐层建模；检查比例、穿插、悬空零件与法线。合理复用材质，控制面数，保持坐标与缩放一致。导出 glb 并生成检查视图，报告实际尺寸与面数。"),
-    dict(id="game-qa", name="游戏测试与验收", description="覆盖核心玩法、异常输入、回归测试和交付检查。",
-         roles=["qa", "producer"], engines=[], instructions="根据用户需求与 GDD 逐条核验核心玩法、胜负、重开、输入、资源加载与运行错误。每个问题提供复现步骤、实际结果、预期结果与严重程度。无法运行的项目明确说明未验证部分，不把静态检查描述成试玩通过。"),
-]
 
 MAX_SELECTED_SKILLS = len(BUILTIN_SKILLS) + len(pack_skills()) + 100
 # 每个专家会话的 Skill 正文上限：预先选定的与按需加载的合计。
@@ -171,6 +158,7 @@ class PluginInput(BaseModel):
 class Library:
     def __init__(self, root: Path):
         self.path = root / "library.json"
+        self.builtin_skills = BUILTIN_SKILLS
         self._lock = threading.RLock()
         self._data = json.loads(self.path.read_text("utf-8")) if self.path.is_file() else {"skills": [], "knowledge": [], "disabled_builtin": []}
         for kind in ("teams", "mcps", "plugins"):
@@ -235,11 +223,10 @@ class Library:
         with self._lock:
             return self._skills(self._data)
 
-    @staticmethod
-    def _skills(data):
+    def _skills(self, data):
         # 内置 Skill 固定常驻；技能包与插件 Skill 来自第三方，固定按需；旧版自定义 Skill 没有该字段时按需。
-        builtins = [dict(item, builtin=True, version=1, activation="always", enabled=item["id"] not in data["disabled_builtin"])
-                    for item in BUILTIN_SKILLS]
+        builtins = [dict(item, builtin=True, activation="always", enabled=item["id"] not in data["disabled_builtin"])
+                    for item in self.builtin_skills]
         enabled_packs = set(data.get("enabled_pack_skills", []))
         packs = [dict(item, builtin=True, activation="on_demand", enabled=item["id"] in enabled_packs) for item in pack_skills()]
         custom = [{"activation": "on_demand", **item} for item in data["skills"]]
@@ -663,7 +650,7 @@ def context_prompt(snapshot: dict, role: str, *, query: str = "", skill_ids: lis
     parts = []
     for skill in snapshot.get("skills", []):
         if not skill["roles"] or role in skill["roles"]:
-            parts.append(f"## Skill：{skill['name']}（{skill['id']} v{skill['version']}）\n{skill['instructions']}")
+            parts.append(skill_section(skill))
     catalog = catalog_for(snapshot, role)
     if skill_ids is not None:
         allowed = set(skill_ids)

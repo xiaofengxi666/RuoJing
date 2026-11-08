@@ -12,6 +12,7 @@ from ..llm import ChatModel, LLMError, ToolCall, cache_creation_tokens, cached_t
 from ..model_policy import ModelCapabilityError, prepare_request
 from ..pricing import price_snapshot
 from ..quality import PROFILES
+from ..skill_context import request_skill_inputs
 from .roles import Role
 from .hooks import HookBlocked, dispatch as dispatch_hook, remember_notes, require as require_hook
 from .tools import ToolContext, ToolOutput, ToolRegistry
@@ -853,7 +854,8 @@ class Agent:
                         on_accounting=record.update, model=selected or cfg["model"], **kwargs)
             self._calibrate_tokens(messages, tools, reply)
             record.update(status="completed", retries=reply.retries, finish_reason=reply.finish_reason,
-                          reasoning_chars=len(reply.reasoning))
+                          reasoning_chars=len(reply.reasoning),
+                          skill_inputs=request_skill_inputs(self.ctx.state, self.role.id, messages))
             if "reasoning_effort" in kwargs:
                 record["reasoning_effort"] = kwargs["reasoning_effort"]
             for key in ("prompt_tokens", "completion_tokens"):

@@ -12,6 +12,7 @@ import time
 from pathlib import Path
 
 from .cassette import CassetteModel
+from .builtin_skills import BUILTIN_SKILLS
 from .harness_benchmark import comparison, conditions, execution_order, freeze, markdown as harness_markdown, provenance
 from .library import KnowledgeInput, SkillInput
 from .llm import LLMError, OpenAICompatible, cache_creation_tokens, cached_tokens
@@ -262,6 +263,7 @@ class MeteredModel:
     def __init__(self, config, limit, *, on_call=None):
         self.client = OpenAICompatible(lambda: config, retries=0, stream_retries=0, timeout=120)
         self.limit, self.calls, self.responses = limit, 0, 0
+        self.request_limit_hit = False
         self.usage = {"prompt_tokens": 0, "completion_tokens": 0}
         self.usage_complete = True
         self.default_model = config.get("model", "unknown")
@@ -270,7 +272,8 @@ class MeteredModel:
 
     async def chat(self, messages, tools=None, **kwargs):
         if self.calls >= self.limit:
-            raise LLMError("真实任务基准达到模型请求上限")
+            self.request_limit_hit = True
+            raise LLMError("真实任务基准达到模型请求上限", code="benchmark_request_limit")
         self.calls += 1
         name = kwargs.get("model") or self.default_model
         bucket = self.by_model.setdefault(name, dict(requests=0, responses=0, elapsed_seconds=0,
@@ -439,9 +442,17 @@ async def run_case(case, spec, output, browser, config, args, knowledge_mode="of
         record["project_id"] = pid
         record["seeded_knowledge_ids"] = seed_knowledge(svc, pid, spec, knowledge_mode == "on")
         record["before_revision"] = svc.storage.game_revision(pid)
-        installed = svc.workspaces.save_skill(pid, SkillInput.model_validate(skill)) if skill else None
+        if getattr(args, "compare_web_skill", None):
+            # Both arms use the normal built-in selection and prompt path. Only
+            # this isolated project's library sees the frozen baseline/candidate.
+            svc.library.builtin_skills = [skill if item["id"] == skill["id"] else item
+                                          for item in svc.library.builtin_skills]
+            installed = skill
+        else:
+            installed = svc.workspaces.save_skill(pid, SkillInput.model_validate(skill)) if skill else None
         prompt = case["prompt"] + "\n固定验收规格：\n" + spec["contract"]
         run = team.start(pid, prompt, mode=record["execution_mode"], quality="medium",
+                         role="web_engineer" if record["execution_mode"] == "expert" else None,
                          harness_id=harness.id if harness is not None else "default")
         if isinstance(model, CassetteModel):
             model.bind("run", run["id"])
@@ -455,6 +466,8 @@ async def run_case(case, spec, output, browser, config, args, knowledge_mode="of
             record["timed_out"] = True
         record["generation_seconds"] = round(time.monotonic() - generation_started, 3)
         record["run_status"] = run["status"]
+        if run.get("pause_reason"):
+            record["pause_reason"] = run["pause_reason"]
         failures = refresh_failures(run)
         record.update(repair_rounds=run.get("recovery", {}).get("fixes", 0),
                       replans=run.get("recovery", {}).get("replans", 0),
@@ -464,11 +477,12 @@ async def run_case(case, spec, output, browser, config, args, knowledge_mode="of
             findings=sum(len(task.get("peer_review_report", {}).get("issues", [])) for task in reviews),
             omitted=run.get("peer_review_omitted", []))
         if installed:
-            frozen = run.get("context", {})
-            record["skill_used"] = (any(s["id"] == installed["id"] and
-                (not s["roles"] or any(t["role"] in s["roles"] and t["status"] != "pending" for t in run["tasks"]))
-                for s in frozen.get("skills", [])) or
-                any(s["skill_id"] == installed["id"] for s in run.get("skill_loads", [])))
+            record["skill_requests"] = [
+                dict(session_id=session, role=call["role"], **item)
+                for session, calls in run.get("session_model_calls", {}).items() for call in calls
+                if call.get("status") == "completed" for item in call.get("skill_inputs", [])
+                if item["skill_id"] == installed["id"] and item["version"] == installed["version"]]
+            record["skill_used"] = bool(record["skill_requests"])
         record["routing"] = run.get("routing")
         record["human_interventions"] = len(run.get("steering", []))
         reads = run.get("knowledge_reads", [])
@@ -494,6 +508,7 @@ async def run_case(case, spec, output, browser, config, args, knowledge_mode="of
             models, cost = meter.costs(args.input_price, args.output_price, getattr(args, "model_prices", None),
                                        cached_input_price=args.cached_input_price)
         record.update(elapsed_seconds=round(time.monotonic() - started, 3), model_requests=model.calls,
+                      request_limit_hit=meter.request_limit_hit,
                       model_responses=model.responses, usage=model.usage, usage_complete=model.usage_complete,
                       models=models, estimated_cost=cost, model_calls=meter.call_records)
         save(output / "result.json", record)
@@ -534,6 +549,8 @@ def markdown(report):
             lines.append(f"- {arm}: `{item['harness_id']}`，SHA-256 `{item['harness_sha']}`")
     if report.get("harness_comparison") is not None:
         lines += harness_markdown(report["harness_comparison"]).splitlines()
+    if report.get("skill_comparison") is not None:
+        lines += harness_markdown(report["skill_comparison"], "网页小游戏 Skill").splitlines()
     lines += ["", "self-check 仅验证固定夹具和浏览器判定器，不计入真实模型成功率。费用缺失保持未知，不按零计算。",
               "状态断言结合真实输入、可见文本与截图；本套件不测量真人趣味性、复杂项目能力或竞品排名。",
               "人工介入统计仅覆盖本执行器记录的补充指令；该入口无人值守，不接受外部修改工程。"]
@@ -592,6 +609,17 @@ async def execute(args, config=None):
     # may affect later arms of the same experiment.
     args, config = copy.deepcopy(args), copy.deepcopy(config)
     snapshots, validations = freeze(args)
+    skill_methods = None
+    if baseline_path := getattr(args, "compare_web_skill", None):
+        builtin = next(item for item in BUILTIN_SKILLS if item["id"] == "web-game")
+        method = SkillInput(name=builtin["name"], description=builtin["description"], roles=builtin["roles"],
+                            engines=builtin["engines"], instructions=builtin["instructions"], activation="always")
+        candidate = method.model_dump(exclude={"expected_version"})
+        baseline = SkillInput(**{**candidate, "instructions": Path(baseline_path).read_text("utf-8-sig")})
+        skill_methods = {"baseline": dict(baseline.model_dump(exclude={"expected_version"}), id=builtin["id"], version=1),
+                         "candidate": dict(candidate, id=builtin["id"], version=builtin["version"])}
+        snapshots["candidate"] = snapshots["baseline"]
+        validations["candidate"] = validations["baseline"]
     comparing = "candidate" in snapshots
     spec = suite()
     cases = [case for case in spec["cases"] if not args.case or case["id"] in args.case]
@@ -627,10 +655,15 @@ async def execute(args, config=None):
               "limits": {"requests_per_case": args.max_requests, "seconds_per_case": args.timeout,
                          "tokens_per_run": getattr(args, "max_run_tokens", 0)},
               "records": [], "summary": summarize([])}
+    if skill_methods:
+        report["skill_methods"] = skill_methods
 
     def checkpoint():
         report["summary"] = summarize(report["records"])
-        if comparing:
+        if skill_methods:
+            report["skill_comparison"] = comparison(report["records"], expected, harnesses, condition_sha, runtime,
+                                                    spec["sha256"], skill_methods=skill_methods)
+        elif comparing:
             report["harness_comparison"] = comparison(report["records"], expected, harnesses, condition_sha, runtime, spec["sha256"])
         save(output / "report.json", report)
         _atomic_write(output / "report.md", markdown(report).encode("utf-8"))
@@ -655,7 +688,8 @@ async def execute(args, config=None):
                             record = await self_check_case(case, args.browser, folder)
                         else:
                             record = await run_case(case, spec, folder, args.browser, copy.deepcopy(config), args,
-                                                    knowledge_mode=k_mode, harness=snapshots[arm])
+                                                    knowledge_mode=k_mode, harness=snapshots[arm],
+                                                    **({"skill": skill_methods[arm]} if skill_methods else {}))
                         record.update(repetition=repetition + 1, arm=arm)
                         save(folder / "result.json", record)
                         report["records"].append(record)

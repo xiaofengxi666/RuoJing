@@ -44,6 +44,18 @@
 .pref-field small, .pref-hint { font-size: 11px; line-height: 1.7; color: var(--text-dim); margin: 0; }
 .pref-field textarea { resize: vertical; min-height: 80px; }
 .pref-fieldset:disabled { opacity: .72; }
+.modal.wide:has(.builtin-method) { width: min(720px, calc(100vw - 24px)); }
+.builtin-method { color: var(--text); font-size: 14px; line-height: 1.85; overflow-wrap: anywhere; }
+.builtin-method-meta { display: flex; align-items: center; gap: 12px; font-size: 12px; }
+.builtin-method-meta strong { color: var(--brand-ink); }
+.builtin-method-meta span, .builtin-method-scope { color: var(--text-dim); }
+.builtin-method-scope { margin: 3px 0 16px; font-size: 12px; }
+.builtin-method section { border-top: 1px solid var(--border); padding: 12px 0; }
+.builtin-method section p, .builtin-method ol { margin: 0; }
+.builtin-method section p + p, .builtin-method li + li { margin-top: 8px; }
+.builtin-method h3, .builtin-method section p strong { display: block; margin: 0 0 4px; color: var(--text); font-size: 13px; font-weight: 650; }
+.builtin-method ol { padding-inline-start: 1.7em; }
+.builtin-method li::marker { color: var(--brand-ink); font-weight: 650; }
 .pref-toggle { display: flex; align-items: center; gap: 16px; cursor: pointer; position: relative; }
 .pref-toggle > span { flex: 1; }
 .pref-toggle strong { font-size: 12px; font-weight: 500; }

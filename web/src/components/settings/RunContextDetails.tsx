@@ -1,14 +1,30 @@
-import type { KnowledgeRead, RunContext, SkillLoad } from '../../types'
+import type { KnowledgeRead, Run, RunContext, SkillLoad } from '../../types'
 import { fmtTime } from '../../api'
 import { roleName, useMeta } from '../../meta'
 
-export default function RunContextDetails({ context, loads = [], reads = [] }: { context?: RunContext; loads?: SkillLoad[]; reads?: KnowledgeRead[] }) {
+export default function RunContextDetails({ context, loads = [], reads = [], calls = {} }: {
+  context?: RunContext; loads?: SkillLoad[]; reads?: KnowledgeRead[]; calls?: Run['session_model_calls']
+}) {
   const { roles } = useMeta()
   if (!context) return null
   const catalog = context.skill_catalog ?? []
   const shelf = context.knowledge_catalog ?? []
   const index = context.knowledge_index ?? []
   const loadedIds = new Set(loads.map(item => item.skill_id))
+  const recipients = new Map<string, Set<string>>()
+  for (const call of Object.values(calls).flat()) {
+    if (call.status !== 'completed') continue
+    for (const item of call.skill_inputs ?? []) {
+      const key = `${item.skill_id}@${item.version}`
+      const names = recipients.get(key) ?? new Set<string>()
+      names.add(roleName(roles, call.role))
+      recipients.set(key, names)
+    }
+  }
+  const delivery = (id: string, version: number) => {
+    const names = recipients.get(`${id}@${version}`)
+    return names ? `正文已进入请求（${[...names].join('、')}）` : '暂无正文请求记录'
+  }
   const readIds = new Set(reads.map(item => item.knowledge_id))
   const skillCount = `${context.skills.length} 个 Skill` + (catalog.length ? ` · 按需加载 ${loadedIds.size}/${catalog.length}` : '')
   const knowledgeCount = context.knowledge_enabled === false ? '本次未启用知识库' : `${context.knowledge.length} 条知识` + (shelf.length + index.length ? ` · 按需查阅 ${readIds.size}/${shelf.length + index.length}` : '')
@@ -18,10 +34,10 @@ export default function RunContextDetails({ context, loads = [], reads = [] }: {
     ] as const).filter(([key]) => context.workspace!.policy[key]).map(([, label]) => label).join('、') || '仅本项目资料'}</p>}
     {!!context.project_memories?.length && <div><h4>本项目记忆 · {context.project_memories.length} 条</h4>{context.project_memories.map(item => <details key={item.id}><summary>修订 {item.revision ?? 1}{item.stale ? ' · 待核对' : ''}{item.may_recur ? ' · 可能复发' : ''} · {item.text.slice(0, 60)}</summary><p>{item.text}</p><small>来源：{item.run_id} / {item.task_id || item.source}</small></details>)}</div>}
     {context.team && <div><h4>专家团 · {context.team.name} · v{context.team.version}</h4><p>{context.team.description}</p><pre>{context.team.instructions}</pre>{context.team.members.map(member => <details key={member.role}><summary>{member.role}</summary><pre>{member.instructions || '使用默认职责'}</pre></details>)}</div>}
-    {!!context.skills.length && <div><h4>Skill 技能</h4>{context.skills.map(skill => <details key={skill.id}><summary>{skill.name} · v{skill.version}</summary><pre>{skill.instructions}</pre></details>)}</div>}
+    {!!context.skills.length && <div><h4>预先选入的 Skill</h4>{context.skills.map(skill => <details key={skill.id}><summary>{skill.name} · v{skill.version} · {delivery(skill.id, skill.version)}</summary><pre>{skill.instructions}</pre></details>)}</div>}
     {!!catalog.length && <div><h4>Skill 目录 · 专家按需加载</h4>{catalog.map(skill => {
       const who = [...new Set(loads.filter(item => item.skill_id === skill.id).map(item => roleName(roles, item.role)))]
-      return <details key={skill.id}><summary>{skill.name} · v{skill.version} · {who.length ? `已加载（${who.join('、')}）` : '未加载'}</summary><pre>{skill.instructions}</pre></details>
+      return <details key={skill.id}><summary>{skill.name} · v{skill.version} · {who.length ? `工具已加载（${who.join('、')}） · ${delivery(skill.id, skill.version)}` : '未加载'}</summary><pre>{skill.instructions}</pre></details>
     })}</div>}
     {!!context.memories.length && <div><h4>长期记忆</h4>{context.memories.map(item => <p key={item.id}>{item.text}</p>)}</div>}
     {!!context.knowledge.length && <div><h4>引用的知识</h4>{context.knowledge.map(item => <details key={item.id}><summary>{item.title} · v{item.version}{item.truncated ? ' · 节选' : ''}</summary><p>来源：{item.source}</p><pre>{item.content}</pre></details>)}</div>}

@@ -460,7 +460,8 @@ export type Run = {
   routing?: { version: number; strategy: 'pending' | 'focused' | 'team'; reason: string; escalated?: boolean;
     history: { strategy: string; reason: string; at: string }[] }
   session_model_calls?: Record<string, { model: string; purpose: string; role: string; tier: string | null;
-    status: string; prompt_tokens: number | null; completion_tokens: number | null; cached_tokens?: number; cache_creation_tokens?: number; retries: number; elapsed_ms: number }[]>
+    status: string; prompt_tokens: number | null; completion_tokens: number | null; cached_tokens?: number; cache_creation_tokens?: number; retries: number; elapsed_ms: number;
+    skill_inputs?: { skill_id: string; version: number; via: 'system' | 'tool' }[] }[]>
   cost_summary?: CostEstimate
   review_results?: ReviewResult[]
   acceptance?: AcceptanceContract | null

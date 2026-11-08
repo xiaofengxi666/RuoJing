@@ -46,7 +46,7 @@ def test_skill_versions_restore_conflicts_and_frozen_snapshots(services):
 
 
 def passing(case="fix", arm="candidate"):
-    return dict(case=case, arm=arm, repetition=1, mode="live", replayed=False, success=True,
+    return dict(case=case, arm=arm, repetition=1, mode="live", replayed=False, success=True, run_status="completed",
                 model_requests=2, model_responses=2, usage_complete=True,
                 usage={"prompt_tokens": 100, "completion_tokens": 20}, skill_used=True,
                 after={"passed": True, "checks": {"independent-win": True}})
@@ -66,6 +66,8 @@ def test_gate_keeps_complete_denominator_and_checks_regression():
     expected = [("fix", 1, arm) for arm in ("baseline", "candidate")]
     assert not gate([], [])["eligible"]
     assert gate([base, candidate], expected)["eligible"]
+    assert not gate([{**base, "run_status": "interrupted", "success": False}, candidate], expected)["eligible"]
+    assert not gate([{**base, "run_status": "failed", "request_limit_hit": True}, candidate], expected)["eligible"]
     assert not gate([candidate], expected)["eligible"]
     assert not gate([base, candidate, candidate], expected)["eligible"]
     base["after"]["checks"]["old-passing-check"] = True

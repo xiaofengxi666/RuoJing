@@ -1965,14 +1965,14 @@ class Team:
             ctx.state["production"] = production
         if profile := run.get("context", {}).get("team"):
             ctx.state["allowed_roles"] = [member["role"] for member in profile["members"]]
+        pinned = run.get("context", {}).get("skills", [])
+        if pinned:
+            ctx.state["skills"] = pinned
         if catalog := run.get("context", {}).get("skill_catalog"):
             ctx.state["skill_catalog"] = catalog
-            ctx.state["skills"] = run["context"].get("skills", [])  # 已整段注入的部分，与按需加载共用预算
             # 与团队笔记一样共享列表：并行专家的加载记录都写入同一运行。
             ctx.state["skill_loads"] = run.setdefault("skill_loads", [])
-        if any(item.get("references") for item in run.get("context", {}).get("skills", [])):
-            ctx.state.setdefault("skills", run["context"]["skills"])  # 预先选定的技能包 Skill 也可读取其资料
-        if "skills" in ctx.state or "skill_catalog" in ctx.state:
+        if catalog or any(item.get("references") for item in pinned):
             ctx.state["skill_reference_reads"] = run.setdefault("skill_reference_reads", [])
         if run.get("context", {}).get("knowledge_catalog") or run.get("context", {}).get("knowledge_index"):
             ctx.state["knowledge_catalog"] = run["context"].get("knowledge_catalog", [])

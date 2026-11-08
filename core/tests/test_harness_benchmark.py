@@ -6,6 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from conftest import call, reply
 from ruojing.benchmark import execute
 from ruojing.harness_benchmark import comparison, freeze
 from ruojing.llm import ChatResult
@@ -39,6 +40,9 @@ def test_full_runner_uses_frozen_variants_in_isolated_arms(tmp_path, monkeypatch
         # Edit the original candidate before it ever runs. All repetitions must
         # continue using the configuration captured before the first baseline.
         (candidate / "roles/_shared.md").write_text("EDITED_DURING_EXPERIMENT", encoding="utf-8")
+        if any(tool["function"]["name"] == "submit_plan" for tool in tools or []):
+            return reply("", call("submit_plan", summary="受控网页工程",
+                                  tasks=[dict(id="web", role="web_engineer", title="实现", instructions="实现移动")]))
         return ChatResult(content="受控测试响应", usage={"prompt_tokens": 30, "completion_tokens": 8})
 
     async def independent_failure(*args):
@@ -46,7 +50,7 @@ def test_full_runner_uses_frozen_variants_in_isolated_arms(tmp_path, monkeypatch
 
     monkeypatch.setattr("ruojing.llm.OpenAICompatible.chat", controlled_model)
     monkeypatch.setattr("ruojing.benchmark.evaluate", independent_failure)
-    args = options(tmp_path, harness=base, compare_harness=candidate, repeat=2)
+    args = options(tmp_path, harness=base, compare_harness=candidate, repeat=2, max_requests=12)
     report = asyncio.run(execute(args, {"model": "test-model", "api_key": "test-private-marker"}))
     assert report["status"] == "completed"
     assert [row["arm"] for row in report["records"]] == ["baseline", "candidate", "candidate", "baseline"]
@@ -97,6 +101,55 @@ def synthetic_comparison_inputs():
     return rows, expected, variants, runtime
 
 
+@pytest.mark.parametrize("mode", ["team", "expert"])
+def test_web_skill_comparison_runs_frozen_native_methods_and_requires_delivery(tmp_path, monkeypatch, mode):
+    baseline = tmp_path / 'old.md'
+    baseline.write_text('BASELINE_WEB_METHOD', encoding='utf-8')
+    prompts = []
+
+    async def controlled(self, messages, tools=None, **kwargs):
+        prompts.append(messages[0]['content'])
+        baseline.write_text('EDIT_DURING_TRIAL', encoding='utf-8')
+        if any(tool['function']['name'] == 'submit_plan' for tool in tools or []):
+            return reply('', call('submit_plan', summary='受控 Web 任务', tasks=[
+                dict(id='web', role='web_engineer', title='实现移动', instructions='实现移动输入')]))
+        return reply('受控检查完成')
+
+    async def grade(*_args):
+        return dict(passed=False, checks={'observable_move': False}, scenarios=[])
+
+    monkeypatch.setattr('ruojing.llm.OpenAICompatible.chat', controlled)
+    monkeypatch.setattr('ruojing.benchmark.evaluate', grade)
+    args = options(tmp_path, compare_web_skill=baseline, repeat=2, max_requests=12, execution_mode=mode)
+    report = asyncio.run(execute(args, {'model': 'fixture-model'}))
+    methods = report['skill_methods']
+    assert methods['baseline']['instructions'] == 'BASELINE_WEB_METHOD'
+    assert all('EDIT_DURING_TRIAL' not in text for text in prompts)
+    for arm in methods:
+        assert any(methods[arm]['instructions'] in text for text in prompts)
+    assert not any(all(method['instructions'] in text for method in methods.values()) for text in prompts)
+    records = report['records']
+    assert [r['arm'] for r in records] == ['baseline', 'candidate', 'candidate', 'baseline']
+    assert report['skill_comparison']['complete'], report['skill_comparison']['problems']
+    assert not report['skill_comparison']['identical_content']
+    for row in records:
+        method = methods[row['arm']]
+        assert row['skill_used'] and {r['version'] for r in row['skill_requests']} == {method['version']}
+        assert all(r['skill_id'] == 'web-game' and r['via'] == 'system' for r in row['skill_requests'])
+        saved = json.loads((args.output / f"create-grid-{row['arm']}-{row['repetition']}/run.json").read_text('utf-8'))
+        if mode == "expert":
+            assert saved['mode'] == 'expert' and saved['role'] == 'web_engineer'
+        [native] = [s for s in saved['context']['skills'] if s['id'] == 'web-game']
+        assert native['version'] == method['version'] and native['instructions'] == method['instructions']
+    assert len({r['harness_sha'] for r in records}) == len({r['before_revision'] for r in records}) == 1
+    assert len({r['project_id'] for r in records}) == 4
+    assert '网页小游戏 Skill 配对对照' in (args.output / 'report.md').read_text('utf-8')
+    records[0].update(skill_used=False, skill_requests=[])
+    result = comparison(records, report['expected'], report['harnesses'], report['conditions_sha'], report['runtime'],
+                        report['suite']['sha256'], skill_methods=methods)
+    assert not result['complete'] and result['candidate_minus_baseline']['success_rate'] is None
+
+
 def compare(rows, expected, variants, runtime):
     return comparison(rows, expected, variants, "test-conditions", runtime, "test-suite")
 
@@ -132,6 +185,8 @@ def test_recovery_metrics_are_paired_and_missing_history_is_unknown():
     ("before_revision", "different"), ("model", "different"), ("knowledge_mode", "on"),
     ("replayed", True), ("error_type", "InvalidBaseline"), ("after", {}),
     ("conditions_sha", "different"), ("suite_sha", "different"), ("timed_out", True),
+    ("run_status", "interrupted"), ("run_status", "cancelled"),
+    ("request_limit_hit", True),
 ])
 def test_incompatible_trials_cannot_produce_improvement_delta(field, value):
     rows, expected, variants, runtime = synthetic_comparison_inputs()

@@ -137,8 +137,10 @@ def test_model_budget_includes_failed_requests_and_missing_usage(monkeypatch):
         monkeypatch.setattr(model.client, 'chat', fail)
         with pytest.raises(LLMError, match='transport'):
             await model.chat([])
-        with pytest.raises(LLMError, match='上限'):
+        assert not model.request_limit_hit
+        with pytest.raises(LLMError, match='上限') as refused:
             await model.chat([])
+        assert model.request_limit_hit and refused.value.code == "benchmark_request_limit"
         assert model.calls == 2 and model.responses == 1
     asyncio.run(exercise())
 

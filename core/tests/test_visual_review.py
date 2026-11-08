@@ -72,6 +72,39 @@ def reference(visual):
     return asset, path
 
 
+@pytest.mark.parametrize("name, delay", [("review_playtest", 65), ("view_image", 95)])
+def test_visual_tools_accept_a_slow_provider_reply(visual, monkeypatch, name, delay):
+    _, ctx, records, response = visual
+
+    async def scenario():
+        loop = asyncio.get_running_loop()
+        monotonic = loop.time
+        offset = 0
+        monkeypatch.setattr(loop, "time", lambda: monotonic() + offset)
+
+        async def slow_reply(*args, **kwargs):
+            nonlocal offset
+            offset = delay
+            await asyncio.sleep(0)
+            await asyncio.sleep(0)
+            return reply(json.dumps(response))
+
+        monkeypatch.setattr(ctx, "chat", slow_reply)
+        if name == "review_playtest":
+            args = {"evidence_id": records[0]["id"], "focus": "核对截图里的按钮"}
+        else:
+            asset, _ = reference(visual)
+            args = {"asset_id": asset["id"], "question": "核对参考图的配色"}
+        ok, result = await registry.call(ctx, name, args, [name])
+        assert ok, result.text
+        if name == "review_playtest":
+            assert records[0]["visual_review"]["observations"] == response["observations"]
+        else:
+            assert result.artifacts
+
+    asyncio.run(scenario())
+
+
 def test_visual_findings_are_merged_even_when_agent_omits_the_evidence(visual):
     _, ctx, records, response = visual
     response["issues"] = [issue()]

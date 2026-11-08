@@ -434,7 +434,8 @@ class ToolRegistry:
             arguments = json.loads(raw_arguments or "{}") if isinstance(raw_arguments, str) else raw_arguments
             parsed = tool.args.model_validate(arguments)
         except json.JSONDecodeError as error:
-            return False, ToolOutput(f"错误：参数不是合法 JSON（{error}）", error_code="INVALID_ARGUMENTS")
+            hint = "。一次调用只传一个 JSON 对象，闭合后结束调用。" if error.msg == "Extra data" else ""
+            return False, ToolOutput(f"错误：参数不是合法 JSON（{error}）{hint}", error_code="INVALID_ARGUMENTS")
         except ValidationError as error:
             return False, ToolOutput("错误：参数校验失败\n" + _validation_text(error), error_code="INVALID_ARGUMENTS")
         if tool.contract is not None:

@@ -1,5 +1,4 @@
 """Playtest evidence is issued by the runtime and bound to the exact project revision."""
-import asyncio
 import json
 import uuid
 
@@ -126,7 +125,8 @@ def matching_frame(origin, frame, frames):
     return sum(item["label"] == frame["label"] for item in frames) == 1
 
 
-@registry.register("review_playtest", "让视觉模型查看本任务试玩的实际截图，评价可读性、引导、反馈与布局；不能据静态截图证明操作手感或整体趣味性。", VisualReviewArgs)
+@registry.register("review_playtest", "让视觉模型查看本任务试玩的实际截图，评价可读性、引导、反馈与布局；不能据静态截图证明操作手感或整体趣味性。", VisualReviewArgs,
+                   timeout=180)
 async def review_playtest(ctx: ToolContext, args: VisualReviewArgs):
     evidence = get_evidence(ctx, args.evidence_id)
     frames = evidence["screenshots"]
@@ -240,7 +240,7 @@ async def review_playtest(ctx: ToolContext, args: VisualReviewArgs):
                         [{key: value for key, value in item.items() if key != "heatmap"} for item in comparisons], ensure_ascii=False)
     except (ValueError, OSError) as error:
         raise ToolFailure(str(error)) from None
-    async with asyncio.timeout(60), ctx.lane("llm"):
+    async with ctx.lane("llm"):
         reply = await ctx.chat([{"role": "user", "content": content}], budget_defer_safe=True,
             model=ctx.services.settings.get("llm.vision_model") or None, max_tokens=4000)
     try:
