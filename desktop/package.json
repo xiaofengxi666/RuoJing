@@ -1,7 +1,7 @@
 {
   "name": "ruojing-desktop",
   "productName": "若境",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "若境 RuoJing — AI 游戏开发专家团桌面客户端",
   "private": true,
   "license": "Apache-2.0",

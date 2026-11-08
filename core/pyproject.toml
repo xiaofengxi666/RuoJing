@@ -1,6 +1,6 @@
 [project]
 name = "ruojing-core"
-version = "0.4.0"
+version = "0.4.1"
 description = "若境 — 游戏开发专家团 Agent 核心"
 requires-python = ">=3.11"
 license = "Apache-2.0"
