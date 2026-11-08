@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Box, Check, Download, FlaskConical, Pencil, Play, Plug, Plus, Puzzle, Trash2, Upload } from 'lucide-react'
+import { Box, Check, Download, FlaskConical, Pencil, Play, Plug, Plus, Puzzle, Sparkles, Trash2, Upload } from 'lucide-react'
 import { api, errMsg } from '../api'
 import { useMeta } from '../meta'
 import type { BlenderRTExtension, MCPDiscovery, MCPFields, MCPServer, Plugin, PluginManifest } from '../types'
 import Modal from './Modal'
 import { Failure, Field, Loading, Toggle, useUnsaved } from './settings/controls'
+import { PIXELFX_PLUGIN } from '../pixel-effects-plugin'
 
 const blank = (): MCPFields => ({ name: '', description: '', enabled: false, trusted: false, transport: 'http', url: '', command: '', args: [], env: {}, headers: {}, roles: [] })
 const fields = (item: MCPFields): MCPFields => ({ name: item.name, description: item.description, enabled: item.enabled, trusted: item.trusted ?? false, transport: item.transport, url: item.url, command: item.command, args: [...item.args], env: { ...item.env }, headers: { ...item.headers }, roles: [...item.roles] })
@@ -19,7 +20,7 @@ const object = (text: string, label: string): Record<string, string> => {
 }
 const sample: PluginManifest = { name: '游戏交付工具包', description: '一套可复用的游戏交付检查方法。', version: '1.0.0', skills: [{ name: '交付前检查', description: '检查操作说明、入口与已知问题。', instructions: '逐项验证游戏入口、控制方式、胜负和重开流程，记录实际检查结果。交付时附上文件路径、操作说明和仍待解决的问题。', roles: ['qa', 'producer'], engines: [], enabled: true }] }
 
-export default function ExtensionsPage() {
+export default function ExtensionsPage({ onEffects }: { onEffects: () => void }) {
   const { roles } = useMeta()
   const file = useRef<HTMLInputElement>(null)
   const [tab, setTab] = useState<'plugins' | 'mcp'>('plugins')
@@ -123,6 +124,12 @@ export default function ExtensionsPage() {
       {notice && <p className="pref-success" role="status"><Check size={15}/>{notice}</p>}
       {tab === 'plugins' ? <>
         <div className="pref-callout"><Puzzle size={22}/><div><strong>把一组好方法，装进工作室</strong><p>导入若境 JSON 技能包插件，批量添加 Skill。可启停、卸载，也可在技能广场复制后定制。</p></div></div>
+        <article className="capability-card pixel-extension">
+          <div className="capability-card-meta"><Sparkles size={21}/><span className="pref-tag">内置 · pixelfx</span></div>
+          <h3>游戏特效 · 像素特效</h3><p>12 款像素特效，实时调整配色、速度与镜像。保存为项目资产，或导出透明精灵图与动画 JSON。</p>
+          <small>全部在本地渲染。添加专家方法后，可指导专家读取帧信息并接入游戏。</small>
+          <div className="capability-card-actions"><button className="btn small primary" onClick={onEffects}><Play size={14}/>打开像素特效</button><button className="btn small" disabled={busy || !plugins || plugins.some(item => item.name === PIXELFX_PLUGIN.name)} onClick={() => setPreview(PIXELFX_PLUGIN)}><Plus size={14}/>{plugins?.some(item => item.name === PIXELFX_PLUGIN.name) ? '专家方法已添加' : '添加专家使用方法'}</button></div>
+        </article>
         {blender && <div className="capability-grid"><article className="capability-card">
           <div className="capability-card-meta"><Box size={21}/><span className="pref-tag">内置</span></div>
           <h3>Blender 实时通道</h3>

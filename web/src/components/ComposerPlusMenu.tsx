@@ -70,6 +70,8 @@ export default function ComposerPlusMenu({ entries, disabled, onOpen }: { entrie
     // 条目变化（如附件列表刷新）会改变菜单高度，需要重新定位
     const resize = new ResizeObserver(place)
     if (panel.current) resize.observe(panel.current)
+    const composer = trigger.current?.closest('.hero-composer')
+    if (composer) resize.observe(composer)
     const outside = (event: PointerEvent | FocusEvent) => {
       const target = event.target as Node
       if (!panel.current?.contains(target) && !trigger.current?.contains(target)) close()

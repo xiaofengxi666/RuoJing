@@ -70,6 +70,8 @@ export default function CreationSelect<T extends string>({ label, hint, value, o
     window.addEventListener('scroll', place, true)
     const observer = new ResizeObserver(place)
     if (panel.current) observer.observe(panel.current)
+    const composer = trigger.current?.closest('.hero-composer')
+    if (composer) observer.observe(composer)
     return () => {
       document.removeEventListener('pointerdown', outside)
       document.removeEventListener('focusin', outside)

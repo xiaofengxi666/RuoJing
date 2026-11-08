@@ -641,7 +641,7 @@ class Services:
         data = source.read_bytes()
         files = [(relative, data, expected_revision)]
         extra = None
-        sheet = asset["meta"].get("sheet")
+        sheet = asset["meta"].get("sheet") or asset["meta"].get("pixel_effect")
         if sheet:
             sidecar = relative.rsplit(".", 1)[0] + ".json"
             sidecar_data = json.dumps({**sheet, "image": relative.rsplit("/", 1)[-1]}, ensure_ascii=False,

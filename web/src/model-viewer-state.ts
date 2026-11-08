@@ -1,5 +1,13 @@
 export type Vec3 = [number, number, number]
 export type CameraPose = { position: Vec3; target: Vec3; up: Vec3; zoom: number }
+export type SavedCamera = CameraPose & { view: string }
+export function readCamera(value: string | null, view: string): SavedCamera | null {
+  try {
+    const camera = JSON.parse(value ?? 'null') as SavedCamera | null
+    return camera?.view === view && Number.isFinite(camera.zoom) && camera.zoom > 0
+      && [camera.position, camera.target, camera.up].every(v => Array.isArray(v) && v.length === 3 && v.every(Number.isFinite)) ? camera : null
+  } catch { return null }
+}
 export type Playback = { clip: string | null; playing: boolean; speed: number; time: number; duration: number; started: number }
 export type ProportionAdjustment = { part_names: string[]; scale: number; offset: Vec3; height_m: number }
 export type ReferenceOverlay = { url: string; opacity: number; height_m: number; horizontal: number; floor: number }

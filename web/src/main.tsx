@@ -5,6 +5,7 @@ import AccessGate from './components/AccessGate'
 import './styles.css'
 import './workspace.css'
 import './workbench.css'
+import './moon-theme.css'
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

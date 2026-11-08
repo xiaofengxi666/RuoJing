@@ -20,6 +20,7 @@ from . import __version__
 from . import tools as _tools  # noqa: F401 — registers the built-in tools
 from .modeling.spec import ModelSpec
 from .library import LibraryConflict
+from .pixel_effects import PixelEffectSheet
 from .library_api import router as library_router
 from .skill_market_api import router as skill_market_router
 from .capability_api import router as capability_router
@@ -478,6 +479,7 @@ class UploadIn(BaseModel):
 
     name: str = Field(min_length=1, max_length=120)
     data: str = Field(min_length=1, max_length=(UPLOAD_LIMIT + 2) // 3 * 4)  # base64
+    pixel_effect: PixelEffectSheet | None = None
 
 
 @app.post("/api/projects/{pid}/uploads")
@@ -499,6 +501,17 @@ async def upload_asset(request: Request, pid: str, body: UploadIn):
         raise HTTPException(413, "附件超过 20 MB")
     svc = services(request)
     metadata = {"bytes": len(content)}
+    preview_data = None
+    if body.pixel_effect:
+        if suffix != ".png":
+            raise HTTPException(415, "像素特效须上传 PNG 精灵图")
+        try:
+            preview_data = body.pixel_effect.inspect(content)
+        except ValueError as error:
+            raise HTTPException(400, str(error)) from None
+        sheet = {**body.pixel_effect.model_dump(), "source": "https://github.com/patch-gg/pixelfx", "library_version": "0.3.0",
+                 "license": "MIT", "attribution": "Copyright (c) 2026 Patch; Copyright (c) 2026 Hugo Duprez"}
+        metadata.update(purpose="pixel_effect", pixel_effect=sheet, license="MIT", source_url=sheet["source"])
     if suffix == ".vrma":
         from .modeling.vrma import inspect_vrma
         try:
@@ -507,7 +520,11 @@ async def upload_asset(request: Request, pid: str, body: UploadIn):
             raise HTTPException(400, "VRMA 动作无法读取：" + str(error)[:300]) from None
     path = svc.storage.new_asset_path(pid, kind, suffix, Path(name).stem)
     _atomic_write(path, content)
-    asset = svc.storage.add_asset(pid, kind, path, name=name, source="upload", meta=metadata)
+    preview = None
+    if preview_data:
+        preview = path.with_name(path.stem + "_preview.png")
+        _atomic_write(preview, preview_data)
+    asset = svc.storage.add_asset(pid, kind, path, name=name, source="pixelfx" if body.pixel_effect else "upload", preview=preview, meta=metadata)
     svc.publish_asset(pid, asset)
     return asset
 

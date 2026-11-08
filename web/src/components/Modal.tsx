@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { X } from 'lucide-react'
 
 type Props = {
@@ -7,10 +8,12 @@ type Props = {
   children: ReactNode
   footer?: ReactNode
   wide?: boolean
+  fullWindow?: boolean
+  headerActions?: ReactNode
   className?: string
 }
 
-export default function Modal({ title, onClose, children, footer, wide, className = '' }: Props) {
+export default function Modal({ title, onClose, children, footer, wide, fullWindow, headerActions, className = '' }: Props) {
   const titleId = useId()
   const dialog = useRef<HTMLDivElement>(null)
   const close = useRef(onClose)
@@ -20,6 +23,8 @@ export default function Modal({ title, onClose, children, footer, wide, classNam
     const focusable = () => Array.from(dialog.current?.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href], [tabindex="0"]') ?? []).filter(el => el.getClientRects().length)
     if (!dialog.current?.contains(document.activeElement)) (focusable()[0] ?? dialog.current)?.focus()
     const onKey = (e: KeyboardEvent) => {
+      if (document.activeElement?.closest('[role="dialog"]') !== dialog.current) return
+      if (e.key === 'Escape' && document.fullscreenElement) return
       if (e.key === 'Escape') { e.stopPropagation(); close.current() }
       if (e.key !== 'Tab') return
       const items = focusable(), first = items[0], last = items.at(-1)
@@ -31,11 +36,12 @@ export default function Modal({ title, onClose, children, footer, wide, classNam
     return () => { window.removeEventListener('keydown', onKey); if (previous?.isConnected) previous.focus() }
   }, [])
 
-  return (
-    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+  const content = (
+    <div className={'modal-backdrop' + (fullWindow ? ' full-window-backdrop' : '')} onMouseDown={(e) => !fullWindow && e.target === e.currentTarget && onClose()}>
       <div ref={dialog} className={'modal' + (wide ? ' wide' : '') + ' ' + className} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1}>
         <div className="modal-header">
           <div className="modal-title" id={titleId}>{title}</div>
+          {headerActions}
           <button className="icon-btn" onClick={onClose} title="关闭" aria-label="关闭弹窗">
             <X size={18} />
           </button>
@@ -45,4 +51,5 @@ export default function Modal({ title, onClose, children, footer, wide, classNam
       </div>
     </div>
   )
+  return fullWindow ? createPortal(content, document.body) : content
 }

@@ -39,6 +39,7 @@ import type { CreationStage, ValidationBrief } from '../types'
 import { engineIcon, engineShort, fmtRelative } from '../ui'
 import type { SettingsTab } from './SettingsPage'
 import Mascot from './Mascot'
+import HomeHero from './HomeHero'
 import { HomeSkillCards, HomeSkillMenu, matchesSkill, skillIcon, skillSample } from './HomeSkills'
 import './home-skills.css'
 import ComposerPlusMenu, { type PlusEntry } from './ComposerPlusMenu'
@@ -428,16 +429,10 @@ export default function HomePage({ projects, busy, onStart, onOpenProject, onPro
 
   return (
     <section className="home">
-      <div className="hero-title">
-        <div className="hero-eyebrow"><span />你的 AI 游戏工作室</div>
-        <h1>让游戏创意，成为现实。</h1>
-        <p>说出你的想法，做成能玩的游戏。也可以先挑一个模板，边玩边改。</p>
-        <Mascot
-          pick={skill ? { key: `skill:${skill.id}`, line: `「${skill.name}」，好眼光！我记住啦～` } : starter ? { key: `starter:${starter.id}`, line: starter.cheer } : null}
-          draft={prompt} ready={canSend} launching={launched && busy}
-        />
-      </div>
-
+      <HomeHero inputRef={input} mascot={<Mascot
+        pick={skill ? { key: `skill:${skill.id}`, line: `「${skill.name}」，好眼光！我记住啦～` } : starter ? { key: `starter:${starter.id}`, line: starter.cheer } : null}
+        draft={prompt} ready={canSend} launching={launched && busy}
+      />}>
       <form ref={composer} className="composer hero-composer" onSubmit={submit} {...attachments.dropProps}>
         {attachments.input}
         {skill && (
@@ -477,18 +472,21 @@ export default function HomePage({ projects, busy, onStart, onOpenProject, onPro
           placeholder="描述你想玩的游戏，例如：一只会二段跳的小猫，收集星星，躲开尖刺。"
         />
         {voice.feedback}
-        <div className="composer-bar">
-          <ComposerPlusMenu entries={plusEntries} disabled={busy}/>
-          <ComposerPermissions value={permission.mode} onChange={permission.change} disabled={busy}/>
-          {expertMenu.chip}
-          {runMode.chips}{knowledge.chip}
-          <span className="creation-current">{engineShort(engineId)} · {dimension.toUpperCase()}</span>
-          <span className="composer-spacer" />
-          <button type="button" className="text-button creation-options-toggle" aria-expanded={advanced} aria-controls="home-advanced-options" onClick={toggleAdvanced}><Settings2 size={15}/>高级设置</button>
-          {voice.button}
-          <button className="primary creation-start" aria-label="开始制作" title="开始制作（Ctrl + Enter）" disabled={!canSend || !!validationError}>
-            {busy ? <LoaderCircle className="spin" size={17} /> : <ArrowUp size={18} />}开始制作
-          </button>
+        <div className="composer-bar moon-toolbar">
+          <div className="moon-tools">
+            <ComposerPlusMenu entries={plusEntries} disabled={busy}/>
+            <ComposerPermissions value={permission.mode} onChange={permission.change} disabled={busy}/>
+            {expertMenu.chip}
+            {runMode.chips}{knowledge.chip}
+            <span className="creation-current">{engineShort(engineId)} · {dimension.toUpperCase()}</span>
+          </div>
+          <div className="moon-actions">
+            <button type="button" className="text-button creation-options-toggle" aria-expanded={advanced} aria-controls="home-advanced-options" onClick={toggleAdvanced}><Settings2 size={15}/>高级设置</button>
+            {voice.button}
+            <button className="primary creation-start" aria-label="开始制作" title="开始制作（Ctrl + Enter）" disabled={!canSend || !!validationError}>
+              {busy ? <LoaderCircle className="spin" size={17} /> : <ArrowUp size={18} />}开始制作
+            </button>
+          </div>
         </div>
         <div id="home-advanced-options" className="home-advanced-options" hidden={!advanced}>
           <div className="composer-bar">
@@ -536,7 +534,7 @@ export default function HomePage({ projects, busy, onStart, onOpenProject, onPro
           <span>{advanced ? `${skill ? '本次使用所选 Skill' : 'Skill 自动匹配'} · 输入 / 选择` : '沿用当前制作设置 · 高级设置可调整'} · Ctrl + Enter 发送</span>
         )}
       </div>
-
+      </HomeHero>
       <ExampleShelf busy={busy} onCreated={onExampleCreated} />
       <TemplateShelf busy={busy} onCreated={onExampleCreated} />
 

@@ -568,7 +568,7 @@ async def patch_files(ctx: ToolContext, args: PatchFilesArgs):
 def _asset_brief(asset: dict) -> dict:
     brief = {k: asset[k] for k in ("id", "kind", "name", "source")}
     meta = asset.get("meta", {})
-    for key in ("purpose", "size", "stats"):
+    for key in ("purpose", "size", "stats", "pixel_effect"):
         if key in meta:
             brief[key] = meta[key]
     brief["file"] = asset["path"].rsplit("/", 1)[-1]
@@ -1133,7 +1133,7 @@ async def import_asset(ctx: ToolContext, args: ImportAssetArgs):
     if sidecar:
         versions[sidecar_key] = sidecar[2]
         ctx.emit("file.changed", {"path": sidecar[1]})
-        return {"message": f"已导入，引用路径：{reference}；帧信息：{sidecar[1]}（单帧尺寸、锚点、每个动作所在行与帧数）",
+        return {"message": f"已导入，引用路径：{reference}；帧信息：{sidecar[1]}（单帧尺寸、锚点与帧布局）",
                 "asset_id": args.asset_id, "path": reference, "source_sha256": source_revision, "sidecar": sidecar[1]}
     return {"message": f"已导入，引用路径：{reference}", "asset_id": args.asset_id,
             "path": reference, "source_sha256": source_revision}

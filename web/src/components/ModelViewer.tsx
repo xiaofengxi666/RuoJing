@@ -8,7 +8,7 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { VRMLoaderPlugin, VRMUtils, type VRM, type MToonMaterial } from '@pixiv/three-vrm'
 import { Pause, Play } from 'lucide-react'
 import type { ModelWorkbenchSettings } from '../types'
-import { ModelViewerSync, playbackTime } from '../model-viewer-state'
+import { ModelViewerSync, playbackTime, readCamera } from '../model-viewer-state'
 import type { Playback, ProportionAdjustment, ReferenceOverlay, Vec3 } from '../model-viewer-state'
 import { applyProportions, modelParts, rememberTransforms } from '../model-transforms'
 import { useResourceUrl } from './Resource'
@@ -21,7 +21,7 @@ import { adjustMotion, footContacts } from '../avatar-retarget'
 
 export type ModelInfo = { triangles: number; meshes: number; dimensions: string; animations: string[]
   dimensions_m: Vec3; durations: number[]; parts: string[]; bones: number; animationLabels?: string[]; sourceAnimations?: string[] }
-type Props = { url: string; settings?: ModelWorkbenchSettings; resetView?: number; onInfo?: (info: ModelInfo | null) => void
+type Props = { url: string; settings?: ModelWorkbenchSettings; resetView?: number; onInfo?: (info: ModelInfo | null) => void; cameraKey?: string
   interactive?: boolean; sync?: ModelViewerSync; edit?: ProportionAdjustment; reference?: ReferenceOverlay; motion?: AvatarMotion; onMotionClip?: (index: number) => void }
 const DEFAULTS: ModelWorkbenchSettings = { view: 'perspective', grid: true, wireframe: false, auto_rotate: false, exposure: 1 }
 const DIRECTIONS = { perspective: [1, .7, 1.3], front: [0, 0, 1], right: [1, 0, 0], back: [0, 0, -1], top: [0, 1, 0] } as const
@@ -43,7 +43,7 @@ function disposeObject(root: THREE.Object3D) {
 }
 
 /** Shared GLB inspection. Preview transforms remain drafts until explicitly saved by Blender. */
-export default function ModelViewer({ url: path, settings = DEFAULTS, resetView = 0, onInfo, interactive = false, sync, edit, reference, motion, onMotionClip }: Props) {
+export default function ModelViewer({ url: path, settings = DEFAULTS, resetView = 0, onInfo, interactive = false, sync, edit, reference, motion, onMotionClip, cameraKey }: Props) {
   const isAvatar = /\.vrm(?:[?#]|$)/i.test(path)
   const { url, error: resourceError, retry } = useResourceUrl(path)
   const overlayResource = useResourceUrl(reference?.url)
@@ -94,7 +94,7 @@ export default function ModelViewer({ url: path, settings = DEFAULTS, resetView 
     renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.outputColorSpace = THREE.SRGBColorSpace
     host.appendChild(renderer.domElement)
     const scene = new THREE.Scene()
-    scene.background = new THREE.Color(interactive ? 0x101117 : 0x1b1e24)
+    scene.background = new THREE.Color(interactive ? 0x1b1b25 : 0x1b1e24)
     if (isAvatar) {
       scene.add(new THREE.HemisphereLight(0xffffff, 0x77657e, 2))
       const key = new THREE.DirectionalLight(0xfff3e6, 2.5); key.position.set(2, 4, 3); scene.add(key)
@@ -291,7 +291,13 @@ export default function ModelViewer({ url: path, settings = DEFAULTS, resetView 
         playbackRef.current = { ...idlePlayback(), clip: isAvatar ? null : loadedInfo.animations[0] ?? null, duration: isAvatar ? 0 : clips[0]?.duration ?? 0 }
         setPlayback(playbackRef.current)
       }
-      applyEdit(); updateOverlay(); updateMotion(); setStatus('ready')
+      applyEdit(); updateOverlay(); updateMotion()
+      const saved = cameraKey ? readCamera(sessionStorage.getItem(cameraKey), settingsRef.current.view) : null
+      if (saved) {
+        camera.position.fromArray(saved.position); camera.up.fromArray(saved.up); camera.zoom = saved.zoom
+        controls.target.fromArray(saved.target); camera.updateProjectionMatrix(); controls.update()
+      }
+      setStatus('ready')
     }, undefined, failure => {
       if (disposed) return
       setError(failure instanceof Error ? failure.message : '模型内容无法解析'); setStatus('error')
@@ -330,6 +336,8 @@ export default function ModelViewer({ url: path, settings = DEFAULTS, resetView 
       controls.update(); renderer.render(scene, camera)
     })
     return () => {
+      if (cameraKey && root) sessionStorage.setItem(cameraKey, JSON.stringify({ view: settingsRef.current.view,
+        position: camera.position.toArray(), target: controls.target.toArray(), up: camera.up.toArray(), zoom: camera.zoom }))
       disposed = true; observer.disconnect(); renderer.setAnimationLoop(null); unsubscribe?.(); sync?.remove(identity)
       controlsRef.current = null; infoCallback.current?.(null); clearOverlay()
       mixer?.stopAllAction(); if (root) { mixer?.uncacheRoot(root); if (isAvatar) VRMUtils.deepDispose(root); else disposeObject(root) }
@@ -337,7 +345,7 @@ export default function ModelViewer({ url: path, settings = DEFAULTS, resetView 
       if (helper) { helper.geometry.dispose(); (helper.material as THREE.Material).dispose() }
       controls.dispose(); grid?.dispose(); draco.dispose(); environment.dispose(); pmrem.dispose(); renderer.dispose(); renderer.domElement.remove()
     }
-  }, [url, interactive, sync, identity, isAvatar])
+  }, [url, interactive, sync, identity, isAvatar, cameraKey])
 
   useEffect(() => { controlsRef.current?.apply() }, [settings.grid, settings.wireframe, settings.auto_rotate, settings.exposure, skeleton])
   useEffect(() => { controlsRef.current?.apply(true) }, [settings.view, resetView])

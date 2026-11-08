@@ -255,6 +255,8 @@ export const api = {
   files: (pid: string) => request<FileNode[]>('GET', `/api/projects/${enc(pid)}/files`),
   /** data 为 base64（不含 data: 前缀）。 */
   uploadAsset: (pid: string, name: string, data: string) => request<Asset>('POST', `/api/projects/${enc(pid)}/uploads`, { name, data }),
+  uploadPixelEffect: (pid: string, name: string, data: string, pixel_effect: import('./pixel-effects').PixelEffectSheet) =>
+    request<Asset>('POST', `/api/projects/${enc(pid)}/uploads`, { name, data, pixel_effect }),
   file: (pid: string, path: string) =>
     request<FileSnapshot>('GET', `/api/projects/${enc(pid)}/file?path=${enc(path)}`),
   saveFile: (pid: string, path: string, content: string, revision: string) =>
