@@ -1,7 +1,7 @@
 import asyncio
 import json
 
-from conftest import creator_client, reply
+from conftest import call, creator_client, reply, tool_results
 from ruojing.cli import execute, parser
 from ruojing.runtime.team import Team
 from ruojing.submissions import RunInput
@@ -27,6 +27,51 @@ def finish_run(svc, pid, prompt='检查配色'):
         await asyncio.gather(*list(team.active.values()))
         return svc.storage.find_run(run['id'])
     return asyncio.run(scenario())
+
+
+def test_distill_uses_run_time_edits_and_early_events_from_this_project(services):
+    from ruojing.runtime.tools import ToolContext
+    from ruojing.skill_distill import distill
+    from ruojing.task_changes import record_change
+
+    def act(messages, tools):
+        if '沉淀「专属技能」' in messages[0]['content']:
+            return reply('{"skill": null, "reason": "仅用于核对提炼材料"}')
+        if not tool_results(messages):
+            return reply('', call('write_file', path='palette.js',
+                                  content='const palette = "HISTORICAL_BLUE";\nconst api_key = "PRIVATE_VALUE";'))
+        return reply('已交付')
+
+    svc = services(act)
+    pid = svc.storage.create_project('本轮证据', 'web', '2d')['id']
+    run = finish_run(svc, pid)
+    [task] = run['tasks']
+    assert run['status'] == 'completed'
+    assert 'HISTORICAL_BLUE' in svc.storage.read_game_file(pid, 'palette.js')
+    svc.storage.write_game_file(pid, 'palette.js', 'const palette = "LATER_RED";')
+    ctx = ToolContext(svc, pid, run_id=run['id'], task_id=task['id'], role='designer', active_tool='write_file')
+    record_change(ctx, pid, '.env', None, b'SECRET_FILE_CONTENT')
+
+    def event(kind, data, **extra):
+        return dict(seq=run['events'][-1]['seq'] + 1, type=kind, project_id=pid, run_id=run['id'],
+                    task_id=task['id'], data=data) | extra
+
+    run['events'].append(event('tool.completed', dict(tool='engine_validate', ok=False, error_code='BAD_PALETTE')))
+    run['events'].append(event('tool.completed', dict(tool='engine_validate', ok=True, output='PASSED_ON_BLUE')))
+    run['events'].append(event('tool.completed', dict(tool='read_file', ok=True, output='PRIVATE_TOOL_OUTPUT')))
+    run['events'].append(event('tool.completed', dict(tool='engine_validate', ok=True, output='FOREIGN_OUTPUT'),
+                               project_id='another-project'))
+    for _ in range(501):
+        run['events'].append(event('log', {}))
+    run['notes'] = [dict(kind='note', text='长' * 20000)]
+    svc.storage.save_run(run)
+    assert len(svc.storage.find_run(run['id'])['events']) == 500
+    result = asyncio.run(distill(svc, UsageLedger(svc.storage), pid, run['id']))
+    record = svc.model.requests[-1]['messages'][0]['content'].split('# 运行记录\n', 1)[1]
+    assert result['draft'] is None and len(record) <= 12000
+    assert all(value in record for value in ('palette.js', 'HISTORICAL_BLUE', 'write_file', 'BAD_PALETTE', 'PASSED_ON_BLUE'))
+    assert all(value not in record for value in ('LATER_RED', 'PRIVATE_VALUE', 'SECRET_FILE_CONTENT',
+                                                  'PRIVATE_TOOL_OUTPUT', 'FOREIGN_OUTPUT'))
 
 
 def test_usage_summary_splits_runs_tasks_models_and_ledger(services):

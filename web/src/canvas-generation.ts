@@ -3,12 +3,18 @@ import { same } from './canvas-reliability.ts'
 import type { Asset, CanvasDoc, CanvasGenerationData, CanvasGenerationInput, CanvasGenerationJob, CanvasGenerationNode, CanvasNode } from './types.ts'
 
 export const generationBusy = (job?: CanvasGenerationJob) => job?.status === 'queued' || job?.status === 'running'
-export const GENERATION_STATUS = { queued: '排队中', running: '生成中', completed: '已完成', failed: '生成失败', interrupted: '等待确认', cancelled: '已停止' }
+export const GENERATION_STATUS = { queued: '排队中', running: '生成中', completed: '已完成', failed: '生成失败', interrupted: '等待确认', cancelled: '已停止', incomplete: '文本未完成' }
 
 /** A late poll or submit response must not replace a newer job or a terminal result. */
 export function latestGenerationJob(current: CanvasGenerationJob | undefined, incoming: CanvasGenerationJob): CanvasGenerationJob {
   if (!current) return incoming
-  if (current.id === incoming.id) return !generationBusy(current) && generationBusy(incoming) ? current : incoming
+  if (current.id === incoming.id) {
+    // Resuming keeps the ID. A newer persisted version may move a terminal job
+    // back into the queue; late polls must never undo that transition.
+    if (current.version !== undefined || incoming.version !== undefined)
+      return (incoming.version ?? 0) > (current.version ?? 0) ? incoming : current
+    return !generationBusy(current) && generationBusy(incoming) ? current : incoming
+  }
   if (incoming.previous_job_id === current.id || incoming.previous_job_ids?.includes(current.id)) return incoming
   if (current.previous_job_id === incoming.id || current.previous_job_ids?.includes(incoming.id)) return current
   const order = incoming.created_at.localeCompare(current.created_at) || (incoming.created_ns ?? 0) - (current.created_ns ?? 0)

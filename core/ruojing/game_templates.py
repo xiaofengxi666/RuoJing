@@ -11,7 +11,7 @@ from .capabilities import ENGINE_IDS
 from .events import now
 from .history import manifest_revision
 from .library import LibraryConflict, SkillInput
-from .paths import filesystem_path
+from .paths import filesystem_path, sensitive_project_file
 from .storage import _atomic_write, _write_json, content_revision, new_id, safe_join
 from .workspaces import WorkspaceSkillInput
 
@@ -128,13 +128,6 @@ class TemplateRecord(TemplateFields):
         return self
 
 
-def _sensitive_file(name):
-    path = PurePosixPath(name)
-    return (any(part.lower().startswith(".env") for part in path.parts)
-            or path.name.lower() in {"credentials.json", "secrets.json", "id_rsa", "id_ed25519"}
-            or path.suffix.lower() in {".pem", ".key", ".p12", ".pfx", ".keystore"})
-
-
 class GameTemplates:
     def __init__(self, services):
         self.services = services
@@ -188,7 +181,7 @@ class GameTemplates:
         files = version["files"]
         if not files or len(files) > MAX_TEMPLATE_FILES or sum(item["size"] for item in files.values()) > MAX_TEMPLATE_BYTES:
             raise ValueError("模板需包含 1–2000 个文件，资源总量不超过 128 MiB")
-        if any(_sensitive_file(name) for name in files):
+        if any(sensitive_project_file(name) for name in files):
             raise ValueError("该版本包含环境凭据或密钥文件，请移出工程并重新验收后再保存模板")
         return project, version
 

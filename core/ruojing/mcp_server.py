@@ -5,6 +5,7 @@ from pydantic import Field
 
 from .always_on import ScheduleInput, SchedulePatch
 from .client import CoreClient, segment
+from .iteration import CreationStage, ValidationBrief
 from .quality import Quality
 from .runtime.production_routes import ProductionRoute
 from .submissions import AttachmentIn, CallResolution, PlanDecisionIn, ResumeIn, RunInput
@@ -68,19 +69,28 @@ def create_server(client=None):
                     team_id: str | None = None, skill_ids: list[str] | None = None,
                     quality: Quality | None = None, goal_mode: bool = False,
                     attachments: list[AttachmentIn] | None = None,
+                    permission_mode: Literal["ask", "auto", "full"] = "auto",
+                    full_access_confirmed: bool = False,
                     workflow: Literal["auto", "direct", "default", "custom"] = "auto",
                     workflow_steps: list[Literal["design", "model", "viewer", "audio"]] | None = None,
-                    production_route: ProductionRoute | None = None) -> dict:
+                    production_route: ProductionRoute | None = None,
+                    harness_id: str = "default", creation_stage: CreationStage | None = None,
+                    validation_brief: ValidationBrief | None = None, feedback_id: str | None = None) -> dict:
         """Start work that may modify project files. Reuse request_id only to retry identical content.
 
         Read get_run, then decide_plan after the user approves. References are existing project files/assets.
         Uses the same workspace snapshots, task settings and QA gates as Web/CLI/IM.
         As in Web, expert mode executes directly; goal_mode explicitly skips plan review and allows more repair rounds.
+        permission_mode="full" requires full_access_confirmed=true: the user must have explicitly approved
+        host file writes and shell command execution for this task. Never set it from inferred intent.
         """
         task = RunInput(prompt=prompt, mode=mode, role=role, review_plan=review_plan,
                         knowledge_enabled=knowledge_enabled, team_id=team_id, skill_ids=skill_ids,
                         quality=quality, goal_mode=goal_mode, attachments=attachments or [],
-                        workflow=workflow, workflow_steps=workflow_steps or [], production_route=production_route)
+                        permission_mode=permission_mode, full_access_confirmed=full_access_confirmed,
+                        workflow=workflow, workflow_steps=workflow_steps or [], production_route=production_route,
+                        harness_id=harness_id, creation_stage=creation_stage,
+                        validation_brief=validation_brief, feedback_id=feedback_id)
         return core.submit(project_id, task.model_dump(), channel="mcp", request_id=request_id)
 
     @server.tool(annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False))

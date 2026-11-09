@@ -43,10 +43,12 @@ DEFAULTS = {
                 # Engine source trees are used as offline API references for the engineers.
                 # Optional; see source_dir() for the environment fallbacks.
                 "godot_source": "", "cocos_source": ""},
-    "concurrency": {"tasks": 2, "llm": 4, "image": 2, "model3d": 2, "blender": 1, "engine": 1},
+    "concurrency": {"tasks": 2, "subagents": 2, "llm": 4, "image": 2, "model3d": 2, "blender": 1, "engine": 1},
     "agent": {"max_steps": 24, "max_fix_rounds": 2, "max_replans": 1, "context_budget": 160000,
               "max_parallel_tools": 4, "llm_compaction": True, "max_context_retries": 3,
               "max_continuations": 1, "max_task_output_tokens": 262144, "max_task_seconds": 1800,
+              "max_subagents": 4, "max_subagent_steps": 8, "max_subagent_output_tokens": 8192,
+              "max_subagent_seconds": 300,
               # 0 disables the run-level cap; prompt + completion tokens across the whole run.
               "max_run_tokens": 0},
     "creation": {"engine": "web", "dimension": "2d", "mode": "auto", "quality": "high", "project_directory": ""},
@@ -193,6 +195,9 @@ def validate_settings(data: dict) -> dict:
             raise ValueError(f"并发数 {key} 必须在 1–16 之间")
     for section, key, low, high in (("agent", "max_steps", 1, 100), ("agent", "max_fix_rounds", 0, 5),
                                     ("agent", "max_replans", 0, 3),
+                                    ("agent", "max_subagents", 0, 8), ("agent", "max_subagent_steps", 1, 24),
+                                    ("agent", "max_subagent_output_tokens", 1024, 65536),
+                                    ("agent", "max_subagent_seconds", 30, 600),
                                     ("agent", "context_budget", 16000, 2000000), ("agent", "max_parallel_tools", 1, 16),
                                     ("agent", "max_context_retries", 0, 5),
                                     ("agent", "max_continuations", 0, 3),

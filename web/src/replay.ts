@@ -1,6 +1,6 @@
 /** Pure event-log playback. No API, model, tool or file mutation is reachable here. */
 import { reduceFeed, RUN_STATUS_LABEL, TASK_STATUS_LABEL, type FeedItem } from './feed.ts'
-import type { ReplayMetadata, RuoEvent, RunStatus, Task, TaskStatus } from './types.ts'
+import type { ReplayMetadata, RuoEvent, RunStatus, Subagent, Task, TaskStatus } from './types.ts'
 
 export const MAX_REPLAY_BYTES = 32 * 1024 * 1024
 export const MAX_REPLAY_EVENTS = 50_000
@@ -127,6 +127,15 @@ export function replayTime(milliseconds: number): string {
   return (hours ? `${hours}:` : '') + `${Math.floor(seconds / 60) % 60}`.padStart(2, '0') + ':' + `${seconds % 60}`.padStart(2, '0')
 }
 
+function replaySubagent(raw: unknown): Subagent {
+  const d = object(raw), usage = object(d.usage)
+  return { id: text(d.id), parent_task_id: text(d.parent_task_id), session_id: text(d.session_id),
+    title: text(d.title), instructions: text(d.instructions), role: text(d.role), status: taskStatus(d.status),
+    result: text(d.result), termination_reason: text(d.termination_reason), steps: number(d.steps),
+    usage: { prompt_tokens: number(usage.prompt_tokens), completion_tokens: number(usage.completion_tokens) },
+    started_at: text(d.started_at) || null, finished_at: text(d.finished_at) || null }
+}
+
 function replayTask(raw: unknown, fallback?: Task): Task {
   const d = object(raw)
   return { id: text(d.id, fallback?.id), title: text(d.title, fallback?.title ?? text(d.id)),
@@ -138,6 +147,7 @@ function replayTask(raw: unknown, fallback?: Task): Task {
     started_at: text(d.started_at, fallback?.started_at ?? '') || null,
     finished_at: text(d.finished_at, fallback?.finished_at ?? '') || null,
     superseded: typeof d.superseded === 'boolean' ? d.superseded : fallback?.superseded,
+    subagents: Array.isArray(d.subagents) ? d.subagents.map(replaySubagent).filter(child => child.id) : fallback?.subagents,
     changes: Array.isArray(d.changes) ? d.changes.map(item => {
       const c = object(item)
       return { path: text(c.path), deleted: c.deleted === true, edits: number(c.edits), size: number(c.size) }
@@ -173,6 +183,15 @@ function fold(frame: ReplayFrame, event: RuoEvent): ReplayFrame {
     }
   }
   if (event.type === 'plan.proposed') next.plan = text(d.summary)
+  if (event.task_id && event.type === 'subagent.status' && typeof d.id === 'string') {
+    const child = replaySubagent(d)
+    next.tasks = next.tasks.map(task => {
+      if (task.id !== event.task_id) return task
+      const children = task.subagents ?? []
+      return { ...task, subagents: children.some(item => item.id === child.id)
+        ? children.map(item => item.id === child.id ? child : item) : [...children, child] }
+    })
+  }
   if (event.task_id && event.type === 'task.status') {
     const previous = next.tasks.find(t => t.id === event.task_id)
     const task = replayTask({ ...d, id: event.task_id, role: event.agent ?? previous?.role }, previous)

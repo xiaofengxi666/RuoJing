@@ -11,9 +11,9 @@ import './capabilities.css'
 export type CapabilityKind = 'experts' | 'skills' | 'extensions'
 export type CapabilitySection = 'square' | 'mine' | 'create'
 
-type Props = { kind: CapabilityKind; initialSection?: CapabilitySection; onUseTeam: (team: TeamProfile) => void }
+type Props = { kind: CapabilityKind; initialSection?: CapabilitySection; onUseTeam: (team: TeamProfile) => void; onEffects: () => void }
 
-export default function CapabilityPage({ kind, initialSection = 'square', onUseTeam }: Props) {
+export default function CapabilityPage({ kind, initialSection = 'square', onUseTeam, onEffects }: Props) {
   const [section, setSection] = useState<CapabilitySection>(initialSection)
   const Icon = kind === 'experts' ? Users : kind === 'skills' ? Blocks : Puzzle
   const title = kind === 'experts' ? '专家中心' : kind === 'skills' ? '技能中心' : '扩展中心'
@@ -22,7 +22,7 @@ export default function CapabilityPage({ kind, initialSection = 'square', onUseT
   return <section className="preferences-page capability-page">
     <header className="preferences-header"><div className="preferences-eyebrow"><Icon size={15}/>若境 · 能力空间</div><h1>{title}</h1><p>{description}</p></header>
     <div className="capability-body">
-      {kind === 'extensions' ? <ExtensionsPage/> : <>
+      {kind === 'extensions' ? <ExtensionsPage onEffects={onEffects}/> : <>
         <nav className="capability-tabs" aria-label={title}>
           <button data-settings-tab aria-current={section === 'square' ? 'page' : undefined} onClick={() => setSection('square')}><Compass size={17}/>{kind === 'experts' ? '专家广场' : '技能广场'}</button>
           <button data-settings-tab aria-current={section === 'mine' ? 'page' : undefined} onClick={() => setSection('mine')}><Icon size={17}/>{kind === 'experts' ? '我的专家团' : '我的 Skill'}</button>

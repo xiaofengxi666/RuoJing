@@ -15,7 +15,7 @@ from ruojing.runtime.team import Team
 def test_library_crud_version_conflicts_and_restart(tmp_path, monkeypatch):
     with client(tmp_path, monkeypatch) as http:
         builtins = [item for item in http.get('/api/skills').json() if not item.get('pack')]
-        assert len(builtins) == 6 and all(item['builtin'] for item in builtins)
+        assert len(builtins) == 6 and all(item['builtin'] and item['version'] == 2 for item in builtins)
         assert http.patch('/api/skills/web-game', json={'enabled': False}).json()['enabled'] is False
         body = dict(name='项目测试方法', description='专属检查流程', instructions='先检查存档重开', roles=['qa'], engines=['web'])
         item = http.post('/api/skills', json=body).json()
@@ -132,7 +132,36 @@ def test_run_freezes_context_and_passes_it_to_the_actual_model(services):
     assert run['context']['knowledge'][0]['version'] == 1
     saved = svc.storage.find_run(run['id'])
     assert saved['context'] == run['context'] and saved['skill_loads'] == run['skill_loads']
+    requests = [r['skill_inputs'] for calls in saved['session_model_calls'].values() for r in calls
+                if r['role'] == 'web_engineer' and r['status'] == 'completed']
+    always = dict(skill_id='web-game', version=2, via='system')
+    on_demand = dict(skill_id=skill['id'], version=1, via='tool')
+    assert requests[:2] == [[always], [always, on_demand]]
     assert skill['id'] not in context_prompt(run['context'], 'artist')
+
+
+def test_skill_request_requires_the_complete_body_and_the_matching_tool_call():
+    from ruojing.skill_context import request_skill_inputs, skill_section
+    frozen = dict(id='rules', version=2, name='输入', instructions='起步。失焦后清除按键。', roles=['web_engineer'])
+    section = skill_section(frozen)
+    snapshot = dict(skills=[], skill_catalog=[frozen])
+
+    def invoke(name, **arguments):
+        return dict(role='assistant', tool_calls=[dict(id='reused', function=dict(name=name, arguments=json.dumps(arguments)))])
+
+    def output(body):
+        return dict(role='tool', tool_call_id='reused', content=body)
+
+    messages = [dict(role='system', content='目录里列出 rules'), invoke('use_skill', skill_id='rules')]
+    assert request_skill_inputs(snapshot, 'web_engineer', messages) == []
+    messages += [output(section[:-3]), invoke('use_skill', skill_id='rules', reference='notes.md'), output(section),
+                 invoke('read_file', path='SKILL.md'), output(section)]
+    assert request_skill_inputs(snapshot, 'web_engineer', messages) == []
+    messages += [invoke('use_skill', skill_id='rules'), output(skill_section(dict(frozen, version=1)))]
+    assert request_skill_inputs(snapshot, 'web_engineer', messages) == []
+    messages += [invoke('use_skill', skill_id='rules'), output(section), invoke('read_file', path='next.md')]
+    assert request_skill_inputs(snapshot, 'web_engineer', messages) == [dict(skill_id='rules', version=2, via='tool')]
+    assert request_skill_inputs(snapshot, 'artist', messages) == []
 
 
 @pytest.mark.parametrize('selection, expected, catalog', [
@@ -206,7 +235,10 @@ def test_use_skill_only_loads_frozen_applicable_entries_within_budget(services):
 def test_skill_activation_defaults_legacy_data_and_always_budget(tmp_path):
     from ruojing.library import ALWAYS_BUDGET
     library = Library(tmp_path)
-    body = dict(name='常驻规则', description='每次生效', instructions='规' * (ALWAYS_BUDGET - 300), roles=['qa'], activation='always')
+    reserved = max(sum(len(item['instructions']) for item in library.skills()
+                       if item['enabled'] and item['activation'] == 'always' and 'qa' in item['roles']
+                       and (not item['engines'] or engine in item['engines'])) for engine in ('web', 'godot'))
+    body = dict(name='常驻规则', description='每次生效', instructions='规' * (ALWAYS_BUDGET - reserved), roles=['qa'], activation='always')
     assert library.save('skills', SkillInput(name='默认', description='未指定', instructions='按需'))['activation'] == 'on_demand'
     first = library.save('skills', SkillInput(**body))
     # qa 已有内置常驻正文；再加一条会超出，保存被拒绝且不落盘。

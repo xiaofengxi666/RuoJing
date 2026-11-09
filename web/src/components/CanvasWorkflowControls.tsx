@@ -9,7 +9,7 @@ import { useMediaProgress } from './useCanvasMedia'
 import './canvas-workflows.css'
 
 const STATUS = { queued: '排队中', running: '执行中', cancelling: '正在停止', completed: '已完成', failed: '部分未完成', interrupted: '已暂停', cancelled: '已停止' }
-const STEP = { pending: '等待上游', running: '生成中', completed: '已完成', failed: '失败', blocked: '上游未完成', interrupted: '结果待确认', cancelled: '未提交，已停止' }
+const STEP = { pending: '等待上游', running: '生成中', completed: '已完成', failed: '失败', blocked: '上游未完成', interrupted: '结果待确认', cancelled: '未提交，已停止', incomplete: '文本未完成' }
 type Draft = { plan: CanvasWorkflowPreview; ids: string[]; scope: string; requestId: string }
 
 const CanvasWorkflowControls = memo(function CanvasWorkflowControls({ nodeIds, scopeLabel }: { nodeIds: string[]; scopeLabel: string }) {
@@ -80,15 +80,16 @@ const CanvasWorkflowControls = memo(function CanvasWorkflowControls({ nodeIds, s
           const completed = workflow.nodes.filter(node => node.status === 'completed').length
           const busy = workflowBusy(workflow)
           const unfinished = completed < workflow.nodes.length
+          const requiresConfirmation = workflow.requires_retry_confirmation ?? workflow.uncertain
           return <article key={workflow.id} data-workflow={workflow.id} className="cv-workflow-run">
             <header><strong className={`cv-workflow-state ${workflow.status}`}>{STATUS[workflow.status]}</strong><span>{completed} / {workflow.nodes.length} 已完成</span><small>{new Date(workflow.created_at).toLocaleString()} · 第 {workflow.attempt} 次执行</small></header>
             <progress aria-label="工作流完成进度" max={workflow.nodes.length} value={completed} />
             <details open={busy || unfinished}><summary>查看节点进度</summary><ol>{workflow.nodes.map(node => <li key={node.node_id} data-workflow-node={node.node_id}><div><strong>{node.name}</strong><span className={node.status}>{STEP[node.status]}</span></div>{node.error && <p>{node.error}</p>}</li>)}</ol></details>
             {workflow.error && <p className="cv-workflow-notice">{workflow.error}</p>}
-            {!busy && unfinished && <p className="cv-workflow-retry-note">重试使用本次运行的输入与已完成结果，仅执行未完成节点。若要使用后来修改的输入，请重新发起批量生成。</p>}
-            {!busy && unfinished && workflow.uncertain && <label className="cv-workflow-ack"><input type="checkbox" checked={!!acknowledged[workflow.id]} onChange={e => setAcknowledged(previous => ({ ...previous, [workflow.id]: e.target.checked }))} />我已核对服务商任务，理解重试可能产生重复计费</label>}
+            {!busy && unfinished && <p className="cv-workflow-retry-note">重试使用本次运行的输入与已完成结果。有完整回执的任务会接回原结果，其余未完成节点继续执行。若要使用后来修改的输入，请重新发起批量生成。</p>}
+            {!busy && unfinished && requiresConfirmation && <label className="cv-workflow-ack"><input type="checkbox" checked={!!acknowledged[workflow.id]} onChange={e => setAcknowledged(previous => ({ ...previous, [workflow.id]: e.target.checked }))} />我已核对服务商任务，理解重试可能产生重复计费</label>}
             <div className="cv-workflow-buttons">{busy ? <button disabled={!!operating || workflow.status === 'cancelling'} onClick={() => void change(workflow, 'cancel')}><Square size={12} />{workflow.status === 'cancelling' ? '正在停止…' : '停止工作流'}</button>
-              : unfinished && <button className="primary" disabled={!!operating || (workflow.uncertain && !acknowledged[workflow.id])} onClick={() => void change(workflow, 'retry')}>{operating === workflow.id ? <LoaderCircle size={14} className="spin" /> : <RotateCw size={14} />}重试未完成节点</button>}</div>
+              : unfinished && <button className="primary" disabled={!!operating || (requiresConfirmation && !acknowledged[workflow.id])} onClick={() => void change(workflow, 'retry')}>{operating === workflow.id ? <LoaderCircle size={14} className="spin" /> : <RotateCw size={14} />}重试未完成节点</button>}</div>
           </article>
         })}
       </div>

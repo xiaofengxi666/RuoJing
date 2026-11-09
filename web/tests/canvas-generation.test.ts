@@ -95,6 +95,27 @@ test('late polls and submit responses cannot roll back job identity or completed
   assert.equal(latestGenerationJob({ ...newer, previous_job_id: undefined }, { ...older, previous_job_id: undefined }).id, newer.id)
 })
 
+test('resumed jobs advance by persisted version and ignore stale terminal polls', () => {
+  const node = createNode('video', 0, 0) as CanvasGenerationNode
+  const interrupted: CanvasGenerationJob = { ...job(node), status: 'interrupted', resumable: true, version: 4 }
+  const resumed: CanvasGenerationJob = { ...interrupted, status: 'queued', resumable: false, version: 5 }
+  const completed: CanvasGenerationJob = { ...resumed, status: 'completed', version: 7 }
+  assert.equal(latestGenerationJob(interrupted, resumed), resumed)
+  assert.equal(latestGenerationJob(resumed, interrupted), resumed)
+  assert.equal(latestGenerationJob(resumed, completed), completed)
+  assert.equal(latestGenerationJob(completed, resumed), completed)
+  assert.equal(latestGenerationJob(completed, { ...interrupted, version: undefined }), completed)
+})
+
+test('incomplete text is retained in the job without replacing a completed node output', () => {
+  const node = createNode('text', 0, 0) as CanvasGenerationNode
+  node.data.job_id = 'gen_fixture'; node.data.output_text = 'Prior complete synthetic output'
+  const incomplete: CanvasGenerationJob = { ...job(node), status: 'incomplete', text: 'Synthetic partial output', finish_reason: 'length' }
+  assert.equal(generationResult(node, incomplete), null)
+  assert.equal(node.data.output_text, 'Prior complete synthetic output')
+  assert.equal(incomplete.text, 'Synthetic partial output')
+})
+
 function linkedFixture() {
   const text = createNode('text', 0, 0) as Extract<CanvasGenerationNode, { type: 'text' }>
   const image = createNode('image', 400, 0) as Extract<CanvasGenerationNode, { type: 'image' }>

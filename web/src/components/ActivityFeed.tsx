@@ -63,7 +63,7 @@ export default function ActivityFeed({ items, tasks, taskFilter, active, onClear
 
   const who = (it: FeedItem) => {
     const id = it.agent ?? tasks.find((t) => t.id === it.task_id)?.role ?? null
-    return { name: roleName(roles, id), color: roleColor(roles, id) }
+    return { name: roleName(roles, id) + (it.subagent_id ? ' · 子代理' : ''), color: roleColor(roles, id) }
   }
 
   return (

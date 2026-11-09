@@ -12,7 +12,7 @@ from .runtime.production_routes import route_allows_tool
 # These tools are added by Agent according to the run's frozen catalog and phase.
 # A static prose mention is not evidence of an authorization error.
 CONTEXT_TOOLS = frozenset({"ask_user", "view_image", "read_tool_output", "read_notes", "post_note", "use_skill",
-                           "search_knowledge", "read_knowledge", "mcp_list_tools", "mcp_call_tool"})
+                           "search_knowledge", "read_knowledge", "mcp_list_tools", "mcp_call_tool", "delegate_task"})
 SCRIPT_REFERENCE = re.compile(r"\bpython(?:3)?\s+((?:\./)?scripts/[A-Za-z0-9_./-]+\.py)\b")
 
 

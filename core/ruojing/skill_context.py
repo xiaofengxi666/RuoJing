@@ -1,7 +1,52 @@
 """Deterministic skill selection and compact, task-specific catalog presentation."""
+import json
+
 from .retrieval import rank
 
 DETAILED_SKILLS = 8
+
+
+def skill_section(item: dict) -> str:
+    return f"## Skill：{item['name']}（{item['id']} v{item['version']}）\n{item['instructions']}"
+
+
+def request_skill_inputs(snapshot: dict, role: str, messages: list[dict]) -> list[dict]:
+    """Identify complete frozen methods in this specific request, after compaction."""
+    pinned, catalog = snapshot.get("skills", []), snapshot.get("skill_catalog", [])
+    if not pinned and not catalog:
+        return []
+    system = [m["content"] for m in messages if m.get("role") == "system" and isinstance(m.get("content"), str)]
+    result = [{"skill_id": item["id"], "version": item["version"], "via": "system"}
+              for item in pinned if (not item["roles"] or role in item["roles"])
+              and any(skill_section(item) in text for text in system)]
+    if not catalog:
+        return result
+    by_id = {item["id"]: item for item in catalog if not item["roles"] or role in item["roles"]}
+    calls, seen = {}, set()
+    for message in messages:
+        if message.get("role") == "assistant":
+            # Provider call IDs can repeat in a later reply.
+            calls.clear()
+            for call in message.get("tool_calls") or []:
+                function = call.get("function", {})
+                if function.get("name") != "use_skill":
+                    continue
+                try:
+                    args = json.loads(function.get("arguments", ""))
+                except (TypeError, ValueError):
+                    continue
+                if isinstance(args, dict) and isinstance(args.get("skill_id"), str) and not args.get("reference"):
+                    calls[call["id"]] = args["skill_id"]
+            continue
+        if message.get("role") != "tool":
+            continue
+        identity = calls.get(message.get("tool_call_id"))
+        item = by_id.get(identity)
+        text = message.get("content")
+        if item and identity not in seen and isinstance(text, str) and skill_section(item) in text:
+            result.append({"skill_id": identity, "version": item["version"], "via": "tool"})
+            seen.add(identity)
+    return result
 
 
 def ranked_skills(items: list[dict], query: str) -> list[dict]:

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AlertCircle, CheckCircle2, ChevronRight, PanelLeft, X } from 'lucide-react'
 import { api, errMsg } from './api'
 import { MetaContext, type LlmInfo, type Meta } from './meta'
@@ -20,6 +20,9 @@ import ModelSelector from './components/ModelSelector'
 import TaskInbox from './components/TaskInbox'
 import CapabilityPage, { type CapabilityKind, type CapabilitySection } from './components/CapabilityPage'
 
+const PixelEffectsPage = lazy(() => import('./components/PixelEffectsPage'))
+const GameEffectsPage = lazy(() => import('./components/GameEffectsPage'))
+
 export type View =
   | { kind: 'home'; team?: TeamProfile }
   | { kind: 'projects' }
@@ -30,6 +33,7 @@ export type View =
   | { kind: 'guide' }
   | { kind: 'community' }
   | { kind: 'canvas' }
+  | { kind: 'effects'; category?: 'pixel' }
 
 const LAST_PROJECT_KEY = 'ruojing.lastProject'
 const TAB_KEY = 'ruojing.tab'
@@ -47,7 +51,8 @@ const storedView = (): View => {
     return localStorage.getItem(LAST_PROJECT_KEY) ? { kind, tab: storedTab() } : { kind: 'projects' }
   }
   if (kind === 'storage') return { kind: 'settings', tab: 'storage' }
-  if (kind === 'projects' || kind === 'settings' || kind === 'updates' || kind === 'guide' || kind === 'community' || kind === 'canvas' || kind === 'experts' || kind === 'skills' || kind === 'extensions') {
+  if (kind === 'effects/pixel') return { kind: 'effects', category: 'pixel' }
+  if (kind === 'projects' || kind === 'settings' || kind === 'updates' || kind === 'guide' || kind === 'community' || kind === 'canvas' || kind === 'experts' || kind === 'skills' || kind === 'extensions' || kind === 'effects') {
     return { kind }
   }
   // Remembering a project alone must not bypass the creation home page.
@@ -63,7 +68,8 @@ export default function App() {
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem(SIDEBAR_KEY) === '1')
   const [compact, setCompact] = useState(() => window.matchMedia('(max-width: 1100px)').matches)
   const [mobileNavOpen, setMobileNavOpen] = useState(false)
-  const sidebarVisible = compact ? mobileNavOpen : !collapsed
+  const projectNavigation = view.kind === 'project' || view.kind === 'projects'
+  const sidebarVisible = projectNavigation && (compact ? mobileNavOpen : !collapsed)
   const [showNew, setShowNew] = useState<'create' | 'open' | null>(null)
   const [creating, setCreating] = useState(false)
   const [templateDraft, setTemplateDraft] = useState<{ pid: string; text: string } | null>(null)
@@ -161,7 +167,7 @@ export default function App() {
   }, [loaded, loadError, selectedPid, project])
 
   useEffect(() => {
-    localStorage.setItem(VIEW_KEY, view.kind)
+    localStorage.setItem(VIEW_KEY, view.kind === 'effects' && view.category === 'pixel' ? 'effects/pixel' : view.kind)
     if (view.kind === 'project') localStorage.setItem(TAB_KEY, view.tab)
   }, [view])
 
@@ -243,8 +249,21 @@ export default function App() {
     [roles, engines, providers, llm, settings, changingModel, changeModel, blender, reloadMeta],
   )
 
+  const openGameEffects = () => setView({ kind: 'effects' })
+  const openPixelEffects = () => setView({ kind: 'effects', category: 'pixel' })
+
   const crumbs = () => {
     if (view.kind === 'home') return null
+    if (view.kind === 'effects') {
+      return <>
+        <button onClick={() => setView({ kind: 'home' })}>创作首页</button>
+        <ChevronRight size={12} />
+        {view.category === 'pixel' ? <>
+          <button onClick={openGameEffects}>游戏特效</button>
+          <ChevronRight size={12} /><span>像素特效</span>
+        </> : <span>游戏特效</span>}
+      </>
+    }
     if (view.kind === 'project' && project) {
       return (
         <>
@@ -288,6 +307,7 @@ export default function App() {
             onCommunity={() => setView({ kind: 'community' })}
             onCanvas={() => setView({ kind: 'canvas' })}
             onCapability={kind => setView({ kind })}
+            onEffects={openGameEffects}
           />
           {compact && mobileNavOpen && <button className="sidebar-backdrop" tabIndex={-1} aria-label="关闭项目导航" onClick={() => setMobileNavOpen(false)} />}
           <Sidebar
@@ -308,7 +328,7 @@ export default function App() {
           <main className={'main-workspace' + (view.kind === 'home' ? ' is-home' : view.kind === 'canvas' ? ' is-canvas' : '')}>
             <div className="main-top">
               <div className="main-top-left">
-                {(!sidebarVisible || compact) && view.kind !== 'canvas' && (
+                {projectNavigation && (!sidebarVisible || compact) && (
                   <button className="icon-button sidebar-toggle" aria-label={sidebarVisible ? '收起侧栏' : '展开侧栏'} title={sidebarVisible ? '收起侧栏' : '展开侧栏'} aria-controls="workspace-sidebar" aria-expanded={sidebarVisible} onClick={() => compact ? setMobileNavOpen(open => !open) : toggleSidebar(false)}>
                     <PanelLeft size={18} />
                   </button>
@@ -348,8 +368,14 @@ export default function App() {
               <CommunityPage projects={projects} onOpenProject={openProject} />
             ) : view.kind === 'canvas' ? (
               <CanvasPage projects={projects} loaded={loaded} initialPid={selectedPid} onOpenProject={openProject} onCreate={() => setView({ kind: 'home' })} />
+            ) : view.kind === 'effects' ? (
+              <Suspense fallback={<div className="page-loading muted">正在打开游戏特效…</div>}>
+                {view.category === 'pixel'
+                  ? <PixelEffectsPage projects={projects} initialPid={selectedPid} onBack={openGameEffects} onOpenAssets={pid => openProject(pid, 'assets')} onCreate={() => setShowNew('create')} />
+                  : <GameEffectsPage onOpenPixel={openPixelEffects} />}
+              </Suspense>
             ) : view.kind === 'experts' || view.kind === 'skills' || view.kind === 'extensions' ? (
-              <CapabilityPage key={`${view.kind}-${view.section ?? 'square'}`} kind={view.kind} initialSection={view.section} onUseTeam={team => setView({ kind: 'home', team })}/>
+              <CapabilityPage key={`${view.kind}-${view.section ?? 'square'}`} kind={view.kind} initialSection={view.section} onUseTeam={team => setView({ kind: 'home', team })} onEffects={openPixelEffects}/>
             ) : view.kind === 'project' && project ? (
               <ProjectView
                 key={project.id}

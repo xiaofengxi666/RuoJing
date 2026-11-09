@@ -12,6 +12,7 @@ from ..llm import ChatModel, LLMError, ToolCall, cache_creation_tokens, cached_t
 from ..model_policy import ModelCapabilityError, prepare_request
 from ..pricing import price_snapshot
 from ..quality import PROFILES
+from ..skill_context import request_skill_inputs
 from .roles import Role
 from .hooks import HookBlocked, dispatch as dispatch_hook, remember_notes, require as require_hook
 from .tools import ToolContext, ToolOutput, ToolRegistry
@@ -84,6 +85,10 @@ class Agent:
         self.base_max_steps = max_steps
         self.stop_tools = stop_tools
         self.allowed_tools = list(role.tools)
+        if ctx.permission_mode == "full" and role.id != "producer":
+            from .permissions import HOST_TOOLS
+            self.allowed_tools.extend(name for name in sorted(HOST_TOOLS)
+                                      if name in registry.names() and name not in self.allowed_tools)
         if ctx.state.get("character_stage"):
             self.allowed_tools.extend(name for name in ("submit_character_stage", "view_image", "generate_image", "ask_user", "inspect_character_avatar", "export_character_avatar", "export_character_motion")
                                       if name in registry.names() and name not in self.allowed_tools)
@@ -140,6 +145,12 @@ class Agent:
         if ctx.state.get("peer_review_target"):
             from .peer_review import REVIEW_TOOLS
             self.allowed_tools = [name for name in self.allowed_tools if name in {*REVIEW_TOOLS, "read_tool_output"}]
+        if ctx.tool_ceiling is not None:
+            self.allowed_tools = [name for name in self.allowed_tools if name in ctx.tool_ceiling]
+        ctx.delegation_tools = frozenset(self.allowed_tools)
+        if (ctx.delegate_task is not None and not ctx.subagent_id and not ctx.state.get("peer_review_target")
+                and int(settings.get("max_subagents", 0)) > 0 and "delegate_task" in registry.names()):
+            self.allowed_tools.append("delegate_task")
 
     async def run(self, task: str) -> AgentResult:
         self.journal = None
@@ -152,6 +163,9 @@ class Agent:
         self.execution = {"phase": "sample", "step": 1, "next_call": 0, "calls": [],
                           "failures": [], "successes": 0, "previous_failures": None, "repeated_failures": 0}
         system = self.system
+        if "delegate_task" in self.allowed_tools:
+            from .subagents import DELEGATION_GUIDANCE
+            system += "\n" + DELEGATION_GUIDANCE
         if any(self.registry.supports_background(name) for name in self.allowed_tools):
             system += "\n" + BACKGROUND_GUIDANCE
         self.messages = [{"role": "system", "content": system}, {"role": "user", "content": task}]
@@ -187,6 +201,7 @@ class Agent:
             elif self.journal.events:
                 raise JournalError("执行日志缺少初始检查点，无法推断已执行步骤")
         self.result = result
+        self.ctx.delegation_tools = frozenset(self.allowed_tools) - {"delegate_task"}
         self.ctx.record_permission = (lambda record: self.journal.append("permission.decided", record)) if self.journal else None
         self.ctx.record_model_call = self._record_tool_model_call
         self._elapsed_base = float(self.execution.get("elapsed_seconds", 0))
@@ -295,6 +310,7 @@ class Agent:
             if reader not in readers:
                 readers.append(reader)
         self.execution.pop("repeat", None)  # 新要求下再次调用同一工具不算原地打转
+        self.execution.pop("error_history", None)
         self.execution["repeated_failures"] = 0
         self.execution["previous_failures"] = None
         step = int(self.execution.get("step", 1))
@@ -460,6 +476,7 @@ class Agent:
                         state["failures"].append([call.name, args, output.text])
                     else:
                         state["successes"] += 1
+                        state.setdefault("successful_tools", []).append(call.name)
                         self._note_progress(call, args, output)
                     if output.uncertain:
                         result.text = output.text
@@ -489,6 +506,11 @@ class Agent:
             elif state["repeated_failures"] >= 4:
                 result.text = "相同工具调用在纠错提示后仍重复失败，任务未完成。最后错误：" + failures[-1][2][:1000]
                 result.termination_reason = "repeated_tool_errors"
+                return result
+            if stalled := self._check_error_progress(failures):
+                result.text = stalled
+                result.termination_reason = "stalled_tool_errors"
+                result.diagnostics["stalled_error_stops"] = 1
                 return result
             due = state.pop("repeat_due", None)
             if due and state["repeated_failures"] < 3:  # 失败重复已有更强的纠错提示
@@ -616,6 +638,40 @@ class Agent:
         if count in REPEAT_THRESHOLDS:
             self.execution["repeat_due"] = {"tool": tool, "count": count, "arguments": arguments[:500]}
 
+    def _check_error_progress(self, failures: list) -> str | None:
+        """A successful read must not hide recurring failures of a different tool.
+
+        Count distinct model steps, not calls in a batch. A successful use of the
+        failing tool resets its history; explicit user steering resets all of it.
+        These counters are checkpointed with execution so restart cannot renew them.
+        """
+        state = self.execution
+        step = state["step"]
+        successful = set(state.pop("successful_tools", []))
+        history = {key: value for key, value in state.get("error_history", {}).items()
+                   if value["tool"] not in successful and value["steps"][-1] > step - 12}
+        for tool, _arguments, error in failures:
+            if tool in successful:
+                continue
+            detail = " ".join(error[:600].split())
+            key = hashlib.sha256(f"{tool}\0{detail}".encode()).hexdigest()
+            record = history.setdefault(key, {"tool": tool, "steps": [], "error": detail})
+            record["steps"] = sorted({s for s in record["steps"] if s > step - 12} | {step})
+        state["error_history"] = dict(sorted(history.items(), key=lambda item: item[1]["steps"][-1])[-32:])
+        for record in history.values():
+            if record["steps"][-1] != step:
+                continue
+            count = len(record["steps"])
+            if count >= 4:
+                return (f"工具 {record['tool']} 在最近 12 步内有 {count} 步出现相同错误，纠正后仍未解决，"
+                        "已停止自动返工并保留已有成果。任务未完成。最后错误：" + record["error"])
+            if count == 3 and state["repeated_failures"] < 3:
+                text = (f"工具 {record['tool']} 已在最近 12 步内失败 3 次，错误相同。成功读取其他文件不能解决此问题。"
+                        "请修正参数、定位具体原因或换用可用工具；同类失败再次出现时将停止自动返工。")
+                self.messages.append({"role": "user", "content": text})
+                self.ctx.emit("agent.recovery", {"kind": "stalled_error", "message": text})
+        return None
+
     def _remind_repeat(self, due: dict):
         text = REPEAT_REMINDER if due["count"] == REPEAT_THRESHOLDS[0] else REPEAT_DETAILED.format(**due)
         # 追加在本步全部工具结果之后，不改写已有历史，保持提示词缓存前缀稳定。
@@ -639,7 +695,7 @@ class Agent:
             call, key = calls[0], keys[0]
             # Source inspection/edits can overlap asset generation. Validation,
             # launch/export and final reports must observe completed assets.
-            barriers = self.stop_tools | {"engine_validate", "engine_run", "engine_export", "report_experience", "report_qa"}
+            barriers = self.stop_tools | {"engine_validate", "engine_run", "engine_export", "bundle_web_game", "report_experience", "report_qa"}
             capacity = self.registry.supports_background(call.name) and key not in self.jobs.entries and len(self.jobs.entries) >= self.max_parallel_tools
             if self.jobs and (call.name in barriers or capacity):
                 await self.jobs.wait()
@@ -798,7 +854,8 @@ class Agent:
                         on_accounting=record.update, model=selected or cfg["model"], **kwargs)
             self._calibrate_tokens(messages, tools, reply)
             record.update(status="completed", retries=reply.retries, finish_reason=reply.finish_reason,
-                          reasoning_chars=len(reply.reasoning))
+                          reasoning_chars=len(reply.reasoning),
+                          skill_inputs=request_skill_inputs(self.ctx.state, self.role.id, messages))
             if "reasoning_effort" in kwargs:
                 record["reasoning_effort"] = kwargs["reasoning_effort"]
             for key in ("prompt_tokens", "completion_tokens"):
@@ -928,7 +985,7 @@ class Agent:
         return ok, output
 
     async def _compact(self, messages, tools, result, *, force=False, shrink_step: int = 0):
-        async def summarize(history, max_tokens):
+        async def summarize(history, max_tokens, *, reuse_tools=False):
             self.ctx.emit("agent.compacting", {"phase": "summary"})
             result.diagnostics["summary_calls"] += 1
 
@@ -940,20 +997,29 @@ class Agent:
             # emits no task deltas and cannot execute a provider's stray tool call.
             async with asyncio.timeout(60):
                 async with self.ctx.lane("llm"):
-                    reply = await self._chat(history, None, result, "summary", max_tokens=max_tokens, on_retry=retry)
+                    reply = await self._chat(history, tools if reuse_tools else None, result, "summary",
+                                             max_tokens=max_tokens, on_retry=retry)
             for key in ("prompt_tokens", "completion_tokens"):
                 result.usage[key] += int(reply.usage.get(key, 0) or 0)
             return reply
+
+        async def summarize_prefix(history, max_tokens):
+            return await summarize(history, max_tokens, reuse_tools=True)
 
         tier = self.ctx.state.get("model_tier")
         # 与 _chat 一致：未单独配置角色模型时实际请求的是默认模型，Token 预算也按它估算。
         selected = (self.ctx.state.get("model_override")
                     or self.ctx.services.model_name(self.role.id, self.model_purpose, tier=tier)
                     or self.ctx.services.settings.get("llm.model"))
+        summary_model = (self.ctx.state.get("model_override")
+                         or self.ctx.services.model_name(self.role.id, "summary", tier=tier)
+                         or self.ctx.services.settings.get("llm.model"))
         try:
             data = await self.context.compact(messages, tools, self.ctx, result.artifacts, force=force,
                                               summarize=summarize if self.llm_compaction else None,
-                                              model=selected, shrink_step=shrink_step)
+                                              model=selected, shrink_step=shrink_step,
+                                              summarize_prefix=(summarize_prefix if self.llm_compaction
+                                                                and summary_model == selected else None))
         except (OSError, ValueError) as error:
             raise ContextLimitError(f"历史记录无法保存，已停止压缩以保留原始信息：{type(error).__name__}") from error
         if data:

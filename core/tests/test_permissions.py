@@ -102,6 +102,7 @@ def test_project_changed_while_waiting_for_engine_lane_is_not_executed(services,
     asyncio.run(scenario())
 
 
+@pytest.mark.parametrize("permission_mode", ["auto", "full"])
 @pytest.mark.parametrize("tool,args", [
     ("write_file", {"path": "../settings.json", "content": "x"}),
     ("write_file", {"path": ".env", "content": "credential"}),
@@ -110,13 +111,13 @@ def test_project_changed_while_waiting_for_engine_lane_is_not_executed(services,
     ("patch_files", {"files": [{"action": "add", "path": "ok.txt", "content": "x"},
                                {"action": "add", "path": ".git/config", "content": "x"}]}),
 ])
-def test_protected_paths_fail_before_handler_even_with_approval(services, monkeypatch, tool, args):
+def test_protected_paths_fail_before_handler_even_with_approval(services, monkeypatch, tool, args, permission_mode):
     svc = services(lambda *_: reply("unused"))
     pid = svc.storage.create_project("保护路径", "web", "2d")["id"]
     async def never(*_):
         pytest.fail("permission denial must happen before the handler")
     monkeypatch.setattr(registry._tools[tool], "handler", never)
-    ctx = ToolContext(svc, pid, approval_target="previous-approval")
+    ctx = ToolContext(svc, pid, approval_target="previous-approval", permission_mode=permission_mode)
     ok, output = asyncio.run(registry.call(ctx, tool, args, [tool]))
     assert not ok and output.error_code == "PERMISSION_DENIED"
     assert not (svc.storage.game_dir(pid) / "ok.txt").exists()
@@ -157,6 +158,21 @@ def test_blender_channels_require_exact_operation_approval(services, monkeypatch
     with pytest.raises(RecoveryRequired):
         asyncio.run(registry.call(ctx, tool, args, [tool]))
     assert len(executed) == 1
+
+
+def test_full_access_executes_enabled_blender_channel_without_a_prompt(services, monkeypatch):
+    svc = services(lambda *_: reply("unused"))
+    pid = svc.storage.create_project("完全访问建模", "web", "3d")["id"]
+    config = svc.library.blender_rt()
+    svc.library.toggle_blender_rt(True, config["version"])
+
+    async def handler(ctx, parsed):
+        return "ok"
+
+    monkeypatch.setattr(registry._tools["blender_rt_do"], "handler", handler)
+    ctx = ToolContext(svc, pid, active_call_key="1:0", permission_mode="full")
+    ok, output = asyncio.run(registry.call(ctx, "blender_rt_do", {"code": "print('full')"}, ["blender_rt_do"]))
+    assert ok, output.text
 
 
 def test_audit_write_failure_prevents_execution(services, monkeypatch):

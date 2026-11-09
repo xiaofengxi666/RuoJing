@@ -13,23 +13,38 @@ from ..operations import OperationError
 
 _observer = ContextVar("provider_task_receipt", default=None)
 STAGES = {
+    ("dashscope", "text"): {"text": "image-synthesis"},
+    ("comfyui", "text"): {"text": "prompt"},
+    ("video.openai", "text"): {"text": "videos"},
+    ("video.openai", "image"): {"image": "videos"},
     ("tripo", "text"): {"text": "generation/text-to-model"},
     ("tripo", "image"): {"image": "generation/image-to-model"},
     ("meshy", "text"): {"preview": "v2/text-to-3d", "refine": "v2/text-to-3d"},
     ("meshy", "image"): {"image": "v1/image-to-3d"},
     ("meshy", "multiview"): {"multiview": "v1/multi-image-to-3d"},
 }
+GENERATION_KINDS = {"dashscope": "image", "comfyui": "image", "video.openai": "video",
+                    "tripo": "model3d", "meshy": "model3d"}
 
 
 def fingerprint(value):
     return hashlib.sha256(json.dumps(value, sort_keys=True, ensure_ascii=True).encode()).hexdigest()
 
 
-def reconnectable(records):
+def result_meta(generation, data, *, index=0, count=1, task_id=None):
+    """Bind a locally committed result to its remote task, recipe and exact bytes."""
+    return {"provider_task_id": task_id or generation.final_task, "provider_generation_fingerprint": generation.fingerprint,
+            "provider_result_index": index, "provider_result_count": count,
+            "provider_result_sha256": hashlib.sha256(data).hexdigest()}
+
+
+def reconnectable(records, *, kind=None):
     """Validate a complete receipt epoch, including each stage's POST outcome."""
     if not records:
         return False
     first = records[0]
+    if kind is not None and GENERATION_KINDS.get(first.get("provider")) != kind:
+        return False
     identity = tuple(first.get(k) for k in ("version", "provider", "mode", "fingerprint"))
     stages = STAGES.get((first.get("provider"), first.get("mode")))
     if identity[0] != 1 or not isinstance(identity[3], str) or len(identity[3]) != 64 or not stages:
@@ -72,17 +87,29 @@ def observe(callback, *, history=(), reconnect=False):
         _observer.reset(token)
 
 
+@contextmanager
+def tracking():
+    """Share receipts across service/adapter layers, retaining any durable observer."""
+    if _observer.get() is not None:
+        yield
+    else:
+        # Direct calls still need consistent uncertainty if a local save fails.
+        # This transient scope does not make a direct REST call restartable.
+        with observe(lambda _: None):
+            yield
+
+
 def record(provider, task_id, operation):
     scope = _observer.get()
     if scope:
         scope["callback"]({"provider": str(provider), "task_id": str(task_id), "operation": str(operation)})
 
 
-def recovery_provider(requested):
+def recovery_provider(requested, *, kind=None):
     scope = _observer.get()
     if not scope or not scope["reconnect"]:
         return requested
-    if not reconnectable(scope["records"]):
+    if not reconnectable(scope["records"], kind=kind):
         raise _blocked("远程提交回执不完整，不能自动重提；请核对服务方任务状态。")
     original = scope["records"][0]["provider"]
     if requested and requested != original:
@@ -109,6 +136,7 @@ def guard(records=None):
 class Generation:
     def __init__(self, provider, base, config, recipe, *, prompt, image, images=None):
         self.provider = provider
+        self.recipe = recipe
         self.mode = "multiview" if images else "image" if image is not None else "text"
         inputs = {"provider": provider, "base": base, "config": config, "recipe": recipe,
             "mode": self.mode, "prompt": prompt,

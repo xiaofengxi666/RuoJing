@@ -13,6 +13,7 @@ from types import SimpleNamespace
 from pydantic import BaseModel, ConfigDict, Field
 
 from .events import now
+from .harness_benchmark import EVALUATED_RUN_STATUSES
 from .library import LibraryConflict, SkillInput
 from .runtime.rollout import RunLease
 from .storage import _write_json, new_id, safe_join
@@ -69,7 +70,12 @@ def gate(records, expected):
         reasons.append("固定任务对照不完整")
     for key in expected:
         row = pairs.get(key, {})
-        if (row.get("mode") != "live" or row.get("replayed") or row.get("error_type")
+        if row.get("request_limit_hit"):
+            reasons.append("有任务用尽本次评测的模型请求次数，需统一预算后重新评测")
+        elif row.get("pause_reason") == "run_token_budget":
+            reasons.append("有任务因 Token 预算暂停，需统一预算后重新评测")
+        elif (row.get("mode") != "live" or row.get("replayed") or row.get("error_type")
+                or row.get("run_status") not in EVALUATED_RUN_STATUSES
                 or row.get("timed_out") or not row.get("usage_complete")
                 or not row.get("model_responses") or not row.get("after", {}).get("checks")):
             reasons.append("存在失败、中断、回放或未知用量，不能据此发布")

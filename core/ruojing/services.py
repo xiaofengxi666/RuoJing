@@ -107,8 +107,10 @@ class Services:
 
     def reload(self) -> None:
         limits = self.settings.section("concurrency")
-        if not hasattr(self, "lanes") or self.lanes._limits != limits:
+        if not hasattr(self, "lanes"):
             self.lanes = Lanes(limits)
+        elif self.lanes._limits != limits:
+            self.lanes.configure(limits)
         self.engines = create_engines(self.settings)
         self.blender = Blender(self.settings, self.operations)
         self.roles = load_roles()
@@ -182,8 +184,15 @@ class Services:
     async def generate_image(self, pid: str, prompt: str, *, purpose: str = "concept", size: str = "1024x1024",
                              style: str = "", provider: str | None = None, name: str = "", n: int = 1,
                              reference_asset_id: str | None = None) -> list[dict]:
-        provider_id = provider or self.settings.get("image.default")
-        if reference_asset_id and not provider:
+        with task_receipts.tracking(), task_receipts.guard():
+            return await self._generate_image(pid, prompt, purpose=purpose, size=size, style=style, provider=provider,
+                                              name=name, n=n, reference_asset_id=reference_asset_id)
+
+    async def _generate_image(self, pid, prompt, *, purpose, size, style, provider, name, n, reference_asset_id):
+        from .generation_results import committed_results
+        selected = task_receipts.recovery_provider(provider, kind="image")
+        provider_id = selected or self.settings.get("image.default")
+        if reference_asset_id and not selected:
             default = image_providers.create(provider_id, self.settings)
             if not default.supports_reference or not default.configured():
                 provider_id = next((key for key, cls in image_providers.PROVIDERS.items()
@@ -201,11 +210,19 @@ class Services:
             reference_meta = {"reference_asset_id": reference_asset_id,
                               "reference_sha256": content_revision(reference.read_bytes()), "generation_mode": "reference_edit"}
         with self.operations.track(f"image.{provider_id}", "generate", self.settings.get(f"image.{provider_id}"),
-                                   remote=True, project_id=pid) as observation:
+                                   remote=True, project_id=pid) as observation, task_receipts.guard():
             if not backend.configured():
                 raise image_providers.ImageError(f"图片后端 {backend.name} 尚未配置（设置 → 图片生成）",
                                                  error_code="NOT_CONFIGURED")
             full_prompt = image_providers.build_prompt(prompt, purpose, style)
+            receipt = backend.generation_receipt(full_prompt, size=size, n=n, reference=reference)
+            previous = committed_results(self.storage, pid, "image", provider_id, receipt)
+            if previous:
+                observation["artifacts"].extend(asset["id"] for asset in previous)
+                observation["usage"]["images"] = 0
+                return previous
+            partial = {asset["meta"].get("provider_result_index", 0): asset
+                       for asset in committed_results(self.storage, pid, "image", provider_id, receipt, partial=True)}
             async with self.lanes.use("image"):
                 observation["invoked"] = True
                 images = await backend.generate(full_prompt, size=size, n=n,
@@ -215,7 +232,13 @@ class Services:
             if not images:
                 raise image_providers.ImageError("图片接口没有返回结果", error_code="ARTIFACT_MISSING")
             observation["usage"]["images"] = len(images)
-            for image in images:
+            for index, image in enumerate(images):
+                previous = partial.get(index)
+                if (previous and previous["meta"].get("provider_result_count") == len(images)
+                        and previous["meta"].get("provider_result_sha256") == content_revision(image.data)):
+                    assets.append(previous)
+                    observation["artifacts"].append(previous["id"])
+                    continue
                 path = self.storage.new_asset_path(pid, "image", image.suffix, name or purpose)
                 path.write_bytes(image.data)
                 asset = self.storage.add_asset(pid, "image", path, name=name or prompt[:40], source=provider_id,
@@ -252,7 +275,7 @@ class Services:
                              provider: str | None = None, name: str = "", image_asset_ids: list[str] | None = None) -> dict:
         if image_asset_ids and (image_asset_id or not 2 <= len(image_asset_ids) <= 4 or len(set(image_asset_ids)) != len(image_asset_ids)):
             raise model3d_providers.Model3DError("多视图需要 2–4 个不同图片资产，不能同时指定单图输入", error_code="INVALID_INPUT")
-        provider_id = task_receipts.recovery_provider(provider) or self.settings.get("model3d.default")
+        provider_id = task_receipts.recovery_provider(provider, kind="model3d") or self.settings.get("model3d.default")
         if provider_id == "parametric":
             # Parametric Blender is a separate low-poly path. For a generative
             # request, choose a configured provider instead of silently falling
@@ -264,13 +287,14 @@ class Services:
                     "未配置生成式 3D 服务。请在设置 → 3D 生成配置 Tripo、Meshy 或混元 3D；"
                     "参数化 Blender 仅适合低模道具，不能替代角色模型。", error_code="NOT_CONFIGURED"
                 )
-        with self.operations.track(f"model3d.{provider_id}", "multiview_to_3d" if image_asset_ids else "image_to_3d" if image_asset_id else "text_to_3d",
+        with task_receipts.tracking(), self.operations.track(f"model3d.{provider_id}", "multiview_to_3d" if image_asset_ids else "image_to_3d" if image_asset_id else "text_to_3d",
                                    self.settings.get(f"model3d.{provider_id}"), remote=True,
                                    project_id=pid) as observation, task_receipts.guard():
             return await self._generate_model(pid, prompt=prompt, image_asset_id=image_asset_id,
                                              image_asset_ids=image_asset_ids, provider_id=provider_id, name=name, observation=observation)
 
     async def _generate_model(self, pid, *, prompt, image_asset_id, provider_id, name, observation, image_asset_ids=None):
+        from .generation_results import committed_results
         backend = model3d_providers.create(provider_id, self.settings)
         if not backend.configured():
             raise model3d_providers.Model3DError(f"3D 后端 {backend.name} 尚未配置（设置 → 3D 生成）",
@@ -290,18 +314,11 @@ class Services:
             images.append(self.storage.asset_path(pid, asset))
         multi = {"images": images} if images else {}
         receipt = backend.generation_receipt(prompt=prompt, image=image, **multi)
-        if receipt and receipt.recovering and receipt.final_task:
-            # The asset may have committed before tool.completed. Only reuse the exact original bytes.
-            for asset in self.storage.list_assets(pid):
-                meta = asset.get("meta", {})
-                if (asset["kind"] == "model" and asset.get("source") == provider_id
-                        and meta.get("provider_task_id") == receipt.final_task
-                        and meta.get("provider_generation_fingerprint") == receipt.fingerprint):
-                    path = self.storage.asset_path(pid, asset)
-                    if path.is_file() and meta.get("provider_glb_sha256") == content_revision(path.read_bytes()):
-                        observation["artifacts"].append(asset["id"])
-                        observation["usage"]["models"] = 0
-                        return asset
+        previous = committed_results(self.storage, pid, "model", provider_id, receipt)
+        if previous:
+            observation["artifacts"].append(previous[0]["id"])
+            observation["usage"]["models"] = 0
+            return previous[0]
         async with self.lanes.use("model3d"):
             observation["invoked"] = True
             generated = await backend.generate(prompt=prompt, image=image, **multi)
@@ -318,7 +335,7 @@ class Services:
             # 连同文件指纹一起记：绑骨时只有文件没改过才凭 id 引用，否则服务商绑的是旧版本
             meta.update(provider_task_id=generated.task_id, provider_glb_sha256=content_revision(generated.data))
             if receipt:
-                meta["provider_generation_fingerprint"] = receipt.fingerprint
+                meta.update(task_receipts.result_meta(receipt, generated.data, task_id=generated.task_id))
         preview = None
         inspect_status, preview_status = "not_run", "not_run"
         if self.blender.executable():
@@ -624,7 +641,7 @@ class Services:
         data = source.read_bytes()
         files = [(relative, data, expected_revision)]
         extra = None
-        sheet = asset["meta"].get("sheet")
+        sheet = asset["meta"].get("sheet") or asset["meta"].get("pixel_effect")
         if sheet:
             sidecar = relative.rsplit(".", 1)[0] + ".json"
             sidecar_data = json.dumps({**sheet, "image": relative.rsplit("/", 1)[-1]}, ensure_ascii=False,

@@ -82,6 +82,29 @@ def test_canvas_allowlist_is_explicit_approval(monkeypatch, services):
     assert calls[0][0] == "tools/call"
 
 
+def test_full_access_skips_prompt_without_changing_server_trust(monkeypatch, services):
+    ctx = _ctx(services)
+    ctx.permission_mode = "full"
+    server = _server(False)
+    calls = []
+    monkeypatch.setattr(builtin, "available_mcps", lambda ctx: [server])
+    _stub_exchange(monkeypatch, calls)
+
+    result = asyncio.run(builtin.mcp_call_tool(ctx, builtin.MCPCallArgs(server_id="s1", name="delete")))
+    assert result["content"][0]["text"] == "ok"
+    assert calls[0][0] == "tools/call" and server["trusted"] is False
+
+
+def test_full_access_still_enforces_canvas_tool_scope(monkeypatch, services):
+    ctx = _ctx(services)
+    ctx.permission_mode = "full"
+    ctx.state["mcp_allowlist"] = {"s1": ["search"]}
+    monkeypatch.setattr(builtin, "available_mcps", lambda ctx: [_server(False)])
+
+    with pytest.raises(ToolFailure, match="未获当前画布节点授权"):
+        asyncio.run(builtin.mcp_call_tool(ctx, builtin.MCPCallArgs(server_id="s1", name="delete")))
+
+
 def test_unknown_tool_requires_listing_first(monkeypatch, services):
     ctx = _ctx(services)
     ctx.state["mcp_annotations"] = {"s1": {}}

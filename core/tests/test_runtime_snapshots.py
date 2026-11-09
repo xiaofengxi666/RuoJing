@@ -36,7 +36,8 @@ def test_web_engineer_system_prompt_snapshot(services):
 
 def test_runtime_tool_schema_snapshot(services):
     services(lambda messages, tools: reply("unused"))
-    names = ["read_file", "write_file", "edit_file", "patch_files", "ask_user", "view_image", "mcp_call_tool"]
+    names = ["read_file", "write_file", "edit_file", "patch_files", "ask_user", "view_image", "mcp_call_tool",
+             "bundle_web_game", "play_game"]
     specs = registry.specs(names)
     assert len(specs) == len(names)
     assert_snapshot("runtime_tool_schemas.json", specs)

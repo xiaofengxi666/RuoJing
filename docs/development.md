@@ -190,7 +190,7 @@ npm run build             # TypeScript 检查与生产构建
 
 ## 打包桌面应用
 
-当前版本为 `0.4.0`。升级时同步 `core/pyproject.toml`、`core/ruojing/__init__.py`、`web/package.json`、`desktop/package.json` 及对应 npm 锁文件、`desktop/src-tauri/Cargo.toml` 与 Cargo 锁文件中若境自身的版本。Tauri 从 `desktop/package.json` 读取版本；第三方依赖与历史验证记录保持其实际版本。
+当前源码版本为 `0.4.1`。升级时同步 `core/pyproject.toml`、`core/ruojing/__init__.py`、`web/package.json`、`desktop/package.json` 及对应 npm 锁文件、`desktop/src-tauri/Cargo.toml` 与 Cargo 锁文件中若境自身的版本。Tauri 从 `desktop/package.json` 读取版本。
 
 ```bash
 cd desktop

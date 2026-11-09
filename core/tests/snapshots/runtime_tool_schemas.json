@@ -6,8 +6,8 @@
       "parameters": {
         "properties": {
           "limit": {
-            "default": 800,
-            "description": "最多读取行数",
+            "default": 200,
+            "description": "最多读取行数；先搜索定位，再按需分页",
             "maximum": 4000,
             "minimum": 1,
             "type": "integer"
@@ -62,8 +62,7 @@
       "parameters": {
         "properties": {
           "edits": {
-            "default": [],
-            "description": "同一文件的多处修改，按顺序应用；使用时不填 old/new",
+            "description": "同一文件的局部修改，按顺序应用；每项必须同时提供 old 和 new",
             "items": {
               "properties": {
                 "new": {
@@ -87,28 +86,16 @@
               "type": "object"
             },
             "maxItems": 30,
+            "minItems": 1,
             "type": "array"
-          },
-          "new": {
-            "default": "",
-            "description": "替换后的内容",
-            "type": "string"
-          },
-          "old": {
-            "default": "",
-            "description": "要替换的原文（应与文件内容一致）",
-            "type": "string"
           },
           "path": {
             "type": "string"
-          },
-          "replace_all": {
-            "default": false,
-            "type": "boolean"
           }
         },
         "required": [
-          "path"
+          "path",
+          "edits"
         ],
         "type": "object"
       }
@@ -367,6 +354,332 @@
         "required": [
           "server_id",
           "name"
+        ],
+        "type": "object"
+      }
+    },
+    "type": "function"
+  },
+  {
+    "function": {
+      "description": "用本地打包器把 HTML、ES Module、importmap、CSS 和静态导入资源合成一个 HTML；不需要读取/重写库源码。不安装依赖、不访问网络；失败时返回具体原因。产物仍需实际试玩验收。",
+      "name": "bundle_web_game",
+      "parameters": {
+        "properties": {
+          "entry": {
+            "default": "index.html",
+            "description": "现有 HTML 入口，相对工程根目录",
+            "type": "string"
+          },
+          "output": {
+            "default": "standalone.html",
+            "description": "生成的单文件 HTML 路径；默认保留原入口和模块源码",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      }
+    },
+    "type": "function"
+  },
+  {
+    "function": {
+      "description": "在隔离浏览器实际试玩 Web 游戏：桌面键盘/鼠标或手机触屏，保存操作、状态断言、错误和截图。每次从全新页面开始，不能执行任意 JS。",
+      "name": "play_game",
+      "parameters": {
+        "additionalProperties": false,
+        "properties": {
+          "device": {
+            "default": "desktop",
+            "enum": [
+              "desktop",
+              "mobile"
+            ],
+            "type": "string"
+          },
+          "entry": {
+            "default": "index.html",
+            "description": "相对工程根目录的 HTML 入口；可指定打包产物 standalone.html",
+            "maxLength": 240,
+            "minLength": 1,
+            "type": "string"
+          },
+          "height": {
+            "anyOf": [
+              {
+                "maximum": 1200,
+                "minimum": 320,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "可选视口高度；默认桌面900、手机844"
+          },
+          "name": {
+            "maxLength": 120,
+            "minLength": 2,
+            "type": "string"
+          },
+          "seed": {
+            "anyOf": [
+              {
+                "maximum": 4294967295,
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "可选随机种子，仅用于受控视觉回归；不保证动画或物理时序一致"
+          },
+          "standalone": {
+            "default": false,
+            "description": "只提供入口 HTML 文件，用于检查单文件产物是否仍依赖工程中的其他文件",
+            "type": "boolean"
+          },
+          "steps": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "action": {
+                  "enum": [
+                    "inspect",
+                    "click",
+                    "key",
+                    "touch",
+                    "wait"
+                  ],
+                  "type": "string"
+                },
+                "capture": {
+                  "default": false,
+                  "type": "boolean"
+                },
+                "duration_ms": {
+                  "default": 150,
+                  "maximum": 5000,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "end_x": {
+                  "anyOf": [
+                    {
+                      "maximum": 1920,
+                      "minimum": 0,
+                      "type": "number"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null
+                },
+                "end_y": {
+                  "anyOf": [
+                    {
+                      "maximum": 1200,
+                      "minimum": 0,
+                      "type": "number"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null
+                },
+                "expect": {
+                  "anyOf": [
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "area": {
+                          "enum": [
+                            "start",
+                            "controls",
+                            "progress",
+                            "ending",
+                            "restart",
+                            "layout",
+                            "feedback"
+                          ],
+                          "type": "string"
+                        },
+                        "criterion_id": {
+                          "anyOf": [
+                            {
+                              "pattern": "^[a-z][a-z0-9_]{0,39}$",
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "default": null,
+                          "description": "对应固定验收清单的 playtest 项 id"
+                        },
+                        "operator": {
+                          "default": "equals",
+                          "enum": [
+                            "equals",
+                            "not_equals",
+                            "greater_than",
+                            "less_than",
+                            "contains",
+                            "changed"
+                          ],
+                          "type": "string"
+                        },
+                        "path": {
+                          "default": "phase",
+                          "description": "state 的点分隔字段，如 phase、player.x；text 忽略此字段",
+                          "maxLength": 120,
+                          "type": "string"
+                        },
+                        "source": {
+                          "default": "state",
+                          "enum": [
+                            "state",
+                            "text"
+                          ],
+                          "type": "string"
+                        },
+                        "value": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "boolean"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "default": null
+                        }
+                      },
+                      "required": [
+                        "area"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null
+                },
+                "key": {
+                  "default": "Enter",
+                  "description": "ArrowLeft/Right/Up/Down、Space、Enter、Escape 或 KeyW/A/S/D/R/Q/E/Z/X/C/F",
+                  "maxLength": 30,
+                  "type": "string"
+                },
+                "label": {
+                  "maxLength": 120,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "selector": {
+                  "default": "",
+                  "description": "click/touch 可用唯一 CSS 选择器定位；Canvas 使用坐标",
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                "x": {
+                  "default": 0,
+                  "maximum": 1920,
+                  "minimum": 0,
+                  "type": "number"
+                },
+                "y": {
+                  "default": 0,
+                  "maximum": 1200,
+                  "minimum": 0,
+                  "type": "number"
+                }
+              },
+              "required": [
+                "action",
+                "label"
+              ],
+              "type": "object"
+            },
+            "maxItems": 40,
+            "minItems": 1,
+            "type": "array"
+          },
+          "visual_setup": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "camera": {
+                    "description": "项目定义的固定镜头标识",
+                    "maxLength": 100,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "scene": {
+                    "description": "项目定义的场景标识",
+                    "maxLength": 100,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "state": {
+                    "description": "项目定义的状态预设，如菜单或受伤反馈",
+                    "maxLength": 100,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "time_ms": {
+                    "description": "项目模拟/动画时间点，毫秒",
+                    "maximum": 3600000,
+                    "minimum": 0,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "scene",
+                  "state",
+                  "camera",
+                  "time_ms"
+                ],
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "仅供支持 __ruojingVisualCheckpoint 的可控项目固定场景/状态/镜头/时点；需 seed，不可用作真实操作验收证据"
+          },
+          "width": {
+            "anyOf": [
+              {
+                "maximum": 1920,
+                "minimum": 320,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "可选视口宽度；默认桌面1440、手机390"
+          }
+        },
+        "required": [
+          "name",
+          "steps"
         ],
         "type": "object"
       }

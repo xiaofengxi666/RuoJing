@@ -7,6 +7,7 @@ from .harness_check import validate
 from .runtime.harness import HarnessManifest, digest, load_harness, runtime_fingerprint
 
 ARMS = ("baseline", "candidate")
+EVALUATED_RUN_STATUSES = frozenset({"completed", "failed", "incomplete"})
 MODEL_FIELDS = ("model", "temperature", "max_tokens", "reasoning_effort", "explicit_cache", "model_limits")
 
 
@@ -27,13 +28,18 @@ def conditions(config, args):
 def check_options(args):
     selected = getattr(args, "harness", None)
     candidate = getattr(args, "compare_harness", None)
+    skill = getattr(args, "compare_web_skill", None)
+    if skill and candidate:
+        raise ValueError("对照 Skill 正文时请固定同一个 Harness")
+    if skill and args.mode != "live":
+        raise ValueError("Skill 对照需要 --mode live；self-check 只验证判定器")
     if (selected or candidate) and args.mode != "live":
         raise ValueError("Harness 选择或对照需要 --mode live；self-check 不执行 Agent")
-    if candidate and getattr(args, "knowledge", "off") == "compare":
-        raise ValueError("Harness 对照须固定 --knowledge off 或 on，不能同时改变知识设置")
-    if candidate and (getattr(args, "cassette_path", None) or getattr(args, "record_cassette", None)
+    if (candidate or skill) and getattr(args, "knowledge", "off") == "compare":
+        raise ValueError("对照须固定 --knowledge off 或 on，不能同时改变知识设置")
+    if (candidate or skill) and (getattr(args, "cassette_path", None) or getattr(args, "record_cassette", None)
                       or getattr(args, "replay_cassette", None)):
-        raise ValueError("Harness 对照不支持 cassette 录制或回放；请单独进行协议回归")
+        raise ValueError("对照不支持 cassette 录制或回放；请单独进行协议回归")
 
 
 def freeze(args):
@@ -68,7 +74,7 @@ def provenance():
     return dict(runtime_sha=runtime_fingerprint(), tool_schema_sha=digest(registry.specs(registry.names())))
 
 
-def comparison(records, expected, harnesses, condition_sha, runtime, suite_sha):
+def comparison(records, expected, harnesses, condition_sha, runtime, suite_sha, *, skill_methods=None):
     """Pair only declared trials; incomplete evidence never becomes an improvement claim."""
     from .benchmark import summarize
 
@@ -105,6 +111,16 @@ def comparison(records, expected, harnesses, condition_sha, runtime, suite_sha):
             reasons.append("非真实执行或为回放")
         if row.get("error_type") or row.get("timed_out") or not row.get("model_responses"):
             reasons.append("执行失败、中断或没有模型响应")
+        if row.get("request_limit_hit"):
+            reasons.append("评测器已拒绝超出本组请求上限的模型调用")
+        if row.get("run_status") not in EVALUATED_RUN_STATUSES:
+            reasons.append("运行因 Token 预算暂停" if row.get("pause_reason") == "run_token_budget"
+                           else "运行未执行到交付结束")
+        if skill_methods:
+            method = skill_methods[arm]
+            if not any(item["skill_id"] == method["id"] and item["version"] == method["version"]
+                       for item in row.get("skill_requests", [])):
+                reasons.append("本组 Skill 正文缺少实际模型请求记录")
         if any(row.get(field) != harnesses[arm][field] for field in ("harness_id", "harness_sha")):
             reasons.append("Harness 身份不匹配")
         if any(row.get(field) != value for field, value in runtime.items()):
@@ -167,14 +183,15 @@ def comparison(records, expected, harnesses, condition_sha, runtime, suite_sha):
                 candidate_wins=sum(p["candidate_success"] and not p["baseline_success"] for p in pairs) if complete else None,
                 candidate_losses=sum(p["baseline_success"] and not p["candidate_success"] for p in pairs) if complete else None,
                 usage_complete=complete and all(valid_usage(row) for row in indexed.values()),
-                identical_content=harnesses["baseline"]["harness_sha"] == harnesses["candidate"]["harness_sha"])
+                identical_content=(skill_methods["baseline"]["instructions"] == skill_methods["candidate"]["instructions"] if skill_methods else
+                                   harnesses["baseline"]["harness_sha"] == harnesses["candidate"]["harness_sha"]))
 
 
-def markdown(result):
+def markdown(result, label="Harness"):
     rows = result["by_arm"]
     def show(value):
         return "未知/未完成" if value is None else str(value)
-    lines = ["", "## Harness 配对对照", "",
+    lines = ["", f"## {label} 配对对照", "",
              f"固定计划 {result['expected_trials']} 次，已记录 {result['recorded_trials']} 次；完整可比较：{result['complete']}。",
              "", "| 指标 | baseline | candidate | candidate − baseline |", "| --- | ---: | ---: | ---: |"]
     labels = dict(success_rate="交付成功率", regression_rate="修改退化率", model_requests="模型请求数", total_tokens="总 Token",
@@ -186,7 +203,7 @@ def markdown(result):
     lines += ["", f"已完成可比任务对：{len(result['pairs'])}；候选丢失基线已通过断言的任务对：{result['paired_regressions']}。",
               "两组都成功也可能发生断言退化，请检查配对明细。未知用量不按零计算；不完整或回放结果不用于改善结论。"]
     if result["identical_content"]:
-        lines.append("两组 Harness 内容相同，本次仅观察重复执行波动。")
+        lines.append(f"两组 {label} 内容相同，本次仅观察重复执行波动。")
     for pair in result["pairs"]:
         if pair["regressed_checks"]:
             lines.append(f"- {pair['case']} / 第 {pair['repetition']} 次退化：" + ", ".join(pair["regressed_checks"]))

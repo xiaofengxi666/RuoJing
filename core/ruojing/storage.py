@@ -15,6 +15,7 @@ import shutil
 import sqlite3
 import tempfile
 import threading
+import time
 import uuid
 import zipfile
 from pathlib import Path
@@ -90,7 +91,17 @@ def _atomic_write(path: Path, content: bytes) -> None:
             stream.write(content)
             stream.flush()
             os.fsync(stream.fileno())
-        os.replace(tmp, path)
+        for attempt in range(5):
+            try:
+                os.replace(tmp, path)
+                break
+            except PermissionError as error:
+                # Windows readers/indexers can hold a brief non-delete-sharing
+                # handle. Retry the same complete temporary file, never truncate
+                # the destination or suppress a persistent access failure.
+                if getattr(error, "winerror", None) not in {5, 32, 33} or attempt == 4:
+                    raise
+                time.sleep(.02 * (2 ** attempt))
     finally:
         tmp.unlink(missing_ok=True)
 
@@ -534,26 +545,28 @@ class Storage:
         if pending:
             yield pending
 
-    def _read_events_log(self, pid: str, rid: str, *, limit: int | None = None) -> list[dict]:
+    def iter_run_events(self, pid: str, rid: str, *, reverse: bool = False):
         log_path = self._events_log_path(pid, rid)
         if not log_path.is_file():
-            return []
-        events = []
+            return
         try:
             with log_path.open("rb") as stream:
-                for raw in self._reverse_lines(stream) if limit is not None else stream:
+                for raw in self._reverse_lines(stream) if reverse else stream:
                     # 逐行容错：崩溃时写了一半的行只丢弃这一行，不影响之后追加的事件。
                     try:
                         event = json.loads(raw.decode("utf-8"))
                     except (UnicodeDecodeError, json.JSONDecodeError):
                         continue
                     if isinstance(event, dict):
-                        events.append(event)
-                        if limit is not None and len(events) >= limit:
-                            break
+                        yield event
         except OSError:
             pass
-        return list(reversed(events)) if limit is not None else events
+
+    def _read_events_log(self, pid: str, rid: str, *, limit: int | None = None) -> list[dict]:
+        from itertools import islice
+        if limit is None:
+            return list(self.iter_run_events(pid, rid))
+        return list(reversed(list(islice(self.iter_run_events(pid, rid, reverse=True), limit))))
 
     @staticmethod
     def _ends_with_newline(path: Path) -> bool:
@@ -562,6 +575,11 @@ class Storage:
                 return True
             stream.seek(-1, os.SEEK_END)
             return stream.read(1) == b"\n"
+
+    def release_run_cache(self, rid: str) -> None:
+        """The next write can recover its cursor from the persisted run index."""
+        with self._lock:
+            self._event_cursors.pop(rid, None)
 
     def save_run(self, run: dict) -> None:
         pid = run["project_id"]

@@ -19,16 +19,16 @@
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-5b67d6" alt="License: Apache-2.0"></a>
-  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-0.4.0-5b67d6" alt="Version: 0.4.0"></a>
+  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-0.4.1-5b67d6" alt="Version: 0.4.1"></a>
   <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/status-development-8b5cf6" alt="Status: development"></a>
   <img src="https://img.shields.io/badge/Python-3.11%2B-3776ab" alt="Python: 3.11+">
   <img src="https://img.shields.io/badge/Node.js-24%2B-339933" alt="Node.js: 24+">
   <img src="https://img.shields.io/badge/desktop-Windows%2010%20%2F%2011-0078d4" alt="Desktop: Windows 10 / 11">
 </p>
 
-![若境创作首页：星灵伙伴、制作方式选择、专家广场与技能入口](docs/screenshots/ui-home.png)
+![若境创作首页，右侧展示可拖动旋转的星灵模型](docs/screenshots/ui-moon-home.png)
 
-*若境创作首页：从一句创意开始，选择制作方式与 Skill，进入专家协作。图片信息见 [截图说明](docs/screenshots/README.md)。*
+*拖动首页右侧的星灵可以观察角色受光。浅色主题使用柔光。切到深色主题，掌心星球会泛起蓝紫色的光，照亮指尖和脸颊。点进输入框可展开草稿，按 Esc 收起后仍可继续编辑。[截图说明](docs/screenshots/README.md)*
 
 ## 简介
 
@@ -42,11 +42,12 @@
 
 | 能力 | 你可以完成的工作 |
 | --- | --- |
-| 专家团队协作 | 从完整游戏、增量修改到单项资产，按任务组织制作人、策划、美术、工程师与 QA；支持自定义团队和单专家调用。 |
+| 专家团队协作 | 从完整游戏、增量修改到单项资产，按任务组织制作人、策划、美术、工程师与 QA；支持自定义团队、单专家调用及运行中委派[只读子代理](docs/subagents.md)。 |
 | 可选制作流程 | Web 可选择快速直出；制作方式独立选择自动、HTML 程序化或 Blender 建模，后续修复沿用你的选择。 |
 | 规则画布 | 用数值、角色、关卡和规则节点表达设计，查看待同步变化，并设置阶段确认、产出确认及 Token 额度。 |
 | 实际试玩与视觉验收 | 保存桌面/手机输入、玩法断言、关键截图与视觉问题；按负责人修复并复验，查看参考图和前后版本对照。 |
 | 多引擎与游戏资产 | 支持 Web、Godot、Cocos、Unity、Unreal、微信小程序、Android 的对应适配，以及 AOT 首期 Web + Windows 运行验证；提供图像生成、3D 资产、Blender 实时建模和角色动画管线。 |
+| 游戏特效 | 在「像素特效」分类预览 12 款 pixelfx 效果，调整配色、速度和镜像，保存到项目资产，导出透明精灵图与动画 JSON。[用法](docs/pixel-effects.md) |
 | Skill、知识与项目记忆 | 选择或定制制作方法，引用有来源和版本的知识，保留项目决定；工作空间可从失败证据创建待评测候选，支持历史与人工发布。[用法](docs/skill-evolution.md) |
 | Harness 配置与评测 | 按运行冻结角色和提示词配置，通过 CLI/API 选择变体；支持工具指南版本管理、生命周期 Hook、定向源码互评及六题 Web 隔离 A/B。[用法](docs/harness.md) · [v2 配置](docs/harness-v2.md) |
 | 可追溯的制作过程 | 查看任务文件差异、运行预算与估算费用；中断后核对并恢复，通过只读回放查看当时的任务与工具动态。 |
@@ -54,7 +55,17 @@
 
 ## 最新动态
 
-当前版本为 **0.4.0 测试版**，对应 `develop/0.4.0` 分支。2026-11-04 重建已包含创作画布、角色与动作工作流、创作模板和应用更新入口，安装包信息、检查结果及未验证项见 [本次重建记录](docs/evidence/rebuild-0.4.0-20261104-192127.md)。在线更新仍需配置发布签名，同版本重建通过手动安装升级；完整功能范围见 [CHANGELOG](CHANGELOG.md)，初版验证保留在 [0.4.0 验证记录](docs/evidence/release-0.4.0.md)。本地打包不代表已经公开发布。
+当前开发分支为 **`develop/0.4.1`**。首页星灵支持拖动旋转和深浅主题光照，创作画布使用紧凑导航，3D 工作台可全窗口预览。游戏特效增加像素分类，六项内置制作 Skill 可查看正文和调用记录。[完整更新记录](CHANGELOG.md)
+
+openJiuwen 智能体创意大赛的演示文稿、架构图、技术方案、创意亮点、素材来源和实测参考已按初赛提交要求分为六个文件夹。[初赛材料](docs/contest/openjiuwen/)
+
+**0.4.0 测试版重建 · 2026-11-05**
+
+Windows 测试安装包的版本为 **0.4.0**。[安装包与验证记录](docs/evidence/rebuild-0.4.0-20261105-203207.md)
+
+- [单文件 HTML 交付](docs/token-efficiency.md)：随包提供本地编译器，可直接试玩独立产物；调整文件读取、编辑与摘要流程，减少重复调用。
+- [生成恢复](docs/async-runtime.md)：图片、视频与 3D 复用已保存结果，[画布工作流](docs/canvas-creation.md)保留完成节点并提示未知结果确认。
+- [动态只读子代理](docs/subagents.md)：支持数量、并发、预算和恢复记录；[执行权限](docs/composer-controls.md)增加明确确认后生效的单次运行主机访问。
 
 **0.4.0 测试版重建 · 2026-11-04**
 
@@ -65,11 +76,14 @@
 **0.4.0 · 2026-11-03**
 
 - 技能与流程：[在线技能市场](docs/skill-market.md)支持浏览、安装更新与发布；新增 [6 个工作室流程技能](docs/game-studio-skills.md)及按任务加载的上下文适配。
+- 「技能中心」可查看六个内置制作方法的步骤、参数示例、故障修正和交付标准。专家运行的「本次参考」会标出实际收到对应版本正文的角色。详见 [内置方法与运行记录](docs/skill-evolution.md#内置制作方法)。
 - 创作与交付：简洁首页、独立试玩页、固定版本的作品站点与画廊导出；加强 [创作来源](docs/creation-actions.md)、[资产交付](docs/asset-delivery-contracts.md)和模型场景观察。
 - 运行与画布：[异步运行](docs/async-runtime.md)、结构化交接及待处理事项，完善画布引用、规则与执行状态；顶部消息入口可跨页面查看待处理任务，支持键盘操作与手机布局。
 - 桌面打包：Core、Web、Rust 和安装程序统一为 0.4.0，随附当前源码功能及运行时；增加 [Windows 安装验证工作流](docs/ci-validation.md)。
 
 此前已接入 Web 快速直出、Blender GUI 实时通道、只读运行回放、模型能力与价格配置、任务行级差异。完整范围、对应提交和限制见 [更新记录](CHANGELOG.md)。
+
+Web 游戏可通过本地编译器生成单文件 HTML，并直接试玩该产物；使用范围与调用开销改进见 [单文件打包说明](docs/token-efficiency.md)。
 
 ## 安装与启动
 

@@ -30,11 +30,14 @@ def main(argv=None):
     parser.add_argument("--harness", type=Path, metavar="DIRECTORY", help="使用指定 Harness 配置目录；省略时使用内置默认配置")
     parser.add_argument("--compare-harness", type=Path, metavar="DIRECTORY",
                         help="将指定候选与 --harness（默认内置配置）做隔离的真实模型 A/B 对照")
+    parser.add_argument("--compare-web-skill", type=Path, metavar="BASELINE.md",
+                        help="以指定的 v1 网页小游戏正文为基线，使用同一 Harness 对比当前内置方法，两组均隔离运行")
     parser.add_argument("--input-price", type=float, help="每百万输入 token 单价")
     parser.add_argument("--output-price", type=float, help="每百万输出 token 单价")
     parser.add_argument("--cached-input-price", type=float, help="每百万缓存命中输入 Token 单价；使用时必须有服务商缓存用量，缺失费用保持未知")
     parser.add_argument("--currency", default="CNY")
-    parser.add_argument("--execution-mode", choices=["team", "auto"], default="team")
+    parser.add_argument("--execution-mode", choices=["team", "auto", "expert"], default="team",
+                        help="team 为专家团，auto 为自动安排，expert 直接交给网页小游戏工程师")
     for tier in ("routing", "focused", "complex"):
         parser.add_argument("--" + tier + "-model", default="", help="自动模式的模型名称，留空沿用主模型")
     parser.add_argument("--model-price", nargs=3, action="append", metavar=("MODEL", "INPUT", "OUTPUT"),
@@ -108,6 +111,8 @@ def main(argv=None):
     passed = all(record.get("success") if args.mode == "live" else record["expected_result_verified"] for record in report["records"])
     if args.compare_harness:
         passed = passed and report["harness_comparison"]["complete"]
+    if args.compare_web_skill:
+        passed = passed and report["skill_comparison"]["complete"]
     return 0 if passed else 1
 
 

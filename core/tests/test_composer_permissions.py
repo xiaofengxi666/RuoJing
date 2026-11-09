@@ -9,7 +9,7 @@ from pydantic import BaseModel, ValidationError
 from conftest import call, reply, tool_results
 from ruojing.library import LibraryConflict
 from ruojing.runtime.agent import Agent
-from ruojing.runtime.permissions import evaluate
+from ruojing.runtime.permissions import evaluate, read_audit
 from ruojing.runtime.roles import Role
 from ruojing.runtime.rollout import RecoveryRequired
 from ruojing.runtime.team import Team
@@ -45,13 +45,13 @@ def test_ask_mode_pauses_each_edit_and_recovers_the_approved_call(services):
     assert not (svc.storage.game_dir(pid) / "note-1.txt").exists()
 
 
-@pytest.mark.parametrize("mode", ["ask", "auto"])
+@pytest.mark.parametrize("mode", ["ask", "auto", "full"])
 def test_local_reads_and_native_engine_approval_keep_their_meaning(services, mode):
     svc = services(lambda *_: reply("unused"))
     pid = svc.storage.create_project("权限范围", "godot", "2d")["id"]
     ctx = ToolContext(svc, pid, permission_mode=mode)
     assert evaluate(ctx, "read_file", {"path": "main.gd"}).action == "allow"
-    assert evaluate(ctx, "engine_run", {}).action == "ask"
+    assert evaluate(ctx, "engine_run", {}).action == ("allow" if mode == "full" else "ask")
     edit = evaluate(ctx, "write_file", {"path": "notes.txt", "content": "hello"})
     assert edit.action == ("ask" if mode == "ask" else "allow")
 
@@ -100,16 +100,34 @@ def test_mode_survives_submission_and_old_default_requests_remain_idempotent(ser
             with pytest.raises(LibraryConflict):
                 team.gateway.submit(pid, body.model_copy(update={"permission_mode": "auto"}), request_id="ask-test")
             old = RunInput(prompt="默认权限", mode="expert", role="web_engineer")
-            previous = old.model_dump(exclude={"permission_mode", "harness_id", "creation_stage", "validation_brief", "feedback_id"})
+            previous = old.model_dump(exclude={"permission_mode", "full_access_confirmed", "harness_id", "creation_stage", "validation_brief", "feedback_id"})
             expected = hashlib.sha256(json.dumps(previous, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
             default = team.gateway.submit(pid, old, request_id="auto-test")
             assert default["permission_mode"] == "auto"
             assert default["submission"]["fingerprint"] == expected
+            full = RunInput(prompt="访问可信主机目录", mode="expert", role="web_engineer",
+                            permission_mode="full", full_access_confirmed=True)
+            full_run = team.gateway.submit(pid, full, request_id="full-test")
+            assert full_run["permission_mode"] == "full"
+            saved_full = svc.storage.find_run(full_run["id"])
+            assert saved_full["permission_mode"] == "full"
+            assert saved_full["full_access_confirmation"]["channel"] == "web"
+            assert team._ctx(full_run, "task", "web_engineer").permission_mode == "full"
+            assert team.gateway.submit(pid, full, request_id="full-test") is full_run
+            grant = next(record for record in read_audit(svc.storage, saved_full)["records"]
+                         if record["rule"] == "full_access_confirmed")
+            assert grant["actor"] == "user" and grant["decision"] == "allow"
+            assert grant["tool"] == "permission_mode" and "web" in grant["reason"]
+            assert "访问可信主机目录" not in json.dumps(grant)
+            assert all(record["rule"] != "full_access_confirmed"
+                       for record in read_audit(svc.storage, default)["records"])
+            with pytest.raises(ValueError, match="明确确认"):
+                team.start(pid, "缺少风险确认", mode="expert", role="web_engineer", permission_mode="full")
         finally:
             await team.shutdown()
     asyncio.run(scenario())
-    with pytest.raises(ValidationError):
-        RunInput(prompt="尚未实现的权限", permission_mode="full")
+    with pytest.raises(ValidationError, match="明确确认"):
+        RunInput(prompt="尚未确认完全访问风险", permission_mode="full")
 
 
 @pytest.mark.parametrize("canvas_scope", [False, True])

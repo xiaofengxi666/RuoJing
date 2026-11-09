@@ -29,7 +29,8 @@ class RunInput(BaseModel):
     review_plan: bool = False
     goal_mode: bool = False
     knowledge_enabled: bool = True
-    permission_mode: Literal["ask", "auto"] = "auto"
+    permission_mode: Literal["ask", "auto", "full"] = "auto"
+    full_access_confirmed: bool = False
     attachments: list[AttachmentIn] = Field(default_factory=list, max_length=10)
     workflow: Literal["auto", "direct", "default", "custom"] = "auto"
     workflow_steps: list[Literal["design", "model", "viewer", "audio"]] = Field(default_factory=list, max_length=4)
@@ -40,6 +41,8 @@ class RunInput(BaseModel):
 
     @model_validator(mode="after")
     def validate_workflow(self):
+        if self.permission_mode == "full" and not self.full_access_confirmed:
+            raise ValueError("启用完全访问前必须明确确认本机文件与命令执行风险")
         if self.workflow == "direct" and (self.mode == "expert" or self.role or self.team_id):
             raise ValueError("快速直出使用网页工程师与验收流程，请取消指定专家或自定义专家团")
         if self.workflow == "custom" and not self.workflow_steps:
@@ -88,7 +91,8 @@ class TaskGateway:
         payload = RunInput.model_validate(body.model_dump(include=set(RunInput.model_fields))).model_dump()
         # Preserve idempotency for requests saved before harness selection existed.
         fingerprint_payload = {key: value for key, value in payload.items()
-                               if not (key == "harness_id" and value == "default")
+                               if key != "full_access_confirmed"
+                               and not (key == "harness_id" and value == "default")
                                and not (key == "permission_mode" and value == "auto")
                                and not (key in {"creation_stage", "validation_brief", "feedback_id"} and value is None)}
         def start(metadata, identity):

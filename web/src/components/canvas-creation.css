@@ -24,7 +24,7 @@
 .cv-studio .cv-toolbar > button, .cv-studio .cv-seg button { width: 32px; height: 32px; border-radius: 50%; }
 .cv-studio .cv-seg { border-radius: 999px; padding: 3px; background: #25262e; }
 .cv-studio .cv-seg button.active { background: #efeff4; color: #20212a; }
-.cv-studio .cv-minimap { left: 18px; right: auto; bottom: 20px; opacity: .85; background: #121318; }
+.cv-studio .cv-minimap { right: 16px; bottom: 82px; opacity: .85; background: #121318; }
 .cv-studio .cv-node { box-shadow: 0 12px 38px #0003; }
 .cv-studio .cv-node.selected { border-color: #b8a1f6; box-shadow: 0 0 0 2px #b8a1f622, 0 12px 38px #0004; }
 .cv-studio .cv-node-head { background: #1b1c24; }

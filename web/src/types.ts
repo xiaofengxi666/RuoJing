@@ -126,8 +126,8 @@ export type Settings = {
     godot_source: string
     cocos_source: string
   }
-  concurrency: { tasks: number; llm: number; image: number; model3d: number; blender: number; engine: number }
-  agent: { max_steps: number; max_fix_rounds: number; max_replans: number; context_budget: number; max_parallel_tools: number; llm_compaction: boolean; max_context_retries: number; max_continuations: number; max_task_output_tokens: number; max_task_seconds: number; max_run_tokens: number }
+  concurrency: { tasks: number; subagents: number; llm: number; image: number; model3d: number; blender: number; engine: number }
+  agent: { max_steps: number; max_fix_rounds: number; max_replans: number; context_budget: number; max_parallel_tools: number; llm_compaction: boolean; max_context_retries: number; max_continuations: number; max_task_output_tokens: number; max_task_seconds: number; max_run_tokens: number; max_subagents: number; max_subagent_steps: number; max_subagent_output_tokens: number; max_subagent_seconds: number }
   creation: { engine: EngineId; dimension: Dimension; mode: RunMode; quality: GameQuality; project_directory: string }
   appearance: { theme: 'light' | 'dark' | 'system'; reduce_motion: boolean }
   memory: { enabled: boolean; items: MemoryItem[] }
@@ -361,9 +361,16 @@ export type ReviewResult = { id: string; run_id: string; task_id: string; sessio
   reviewer_role: string; decision: 'passed' | 'failed' | 'unverified' | 'not_applicable'; summary: string;
   findings: ReviewFinding[]; evidence_refs: ReviewEvidenceRef[] }
 
+export type Subagent = {
+  id: string; parent_task_id: string; session_id: string; title: string; instructions: string; role: string
+  status: TaskStatus; result: string; termination_reason: string; steps: number
+  usage: { prompt_tokens?: number; completion_tokens?: number }; started_at: string | null; finished_at: string | null
+}
+
 export type Task = {
   id: string
   canvas_node_ids?: string[]
+  subagents?: Subagent[]
   role: string
   title: string
   instructions: string
@@ -398,7 +405,7 @@ export type TeamNote = { task_id: string; role: string; kind: 'decision' | 'inte
 
 export type RunStatus = 'queued' | 'planning' | 'awaiting_approval' | 'running' | 'completed' | 'incomplete' | 'failed' | 'cancelled' | 'interrupted'
 export type RunMode = 'auto' | 'team' | 'expert'
-export type PermissionMode = 'ask' | 'auto'
+export type PermissionMode = 'ask' | 'auto' | 'full'
 export type WorkflowMode = 'auto' | 'direct' | 'default' | 'custom'
 export type ProductionRoute = 'auto' | 'html' | 'blender'
 export type CallResolution = { session_id: string; key: string; decision: 'retry' | 'skip' | 'answer' | 'reconnect'; value?: string }
@@ -453,7 +460,8 @@ export type Run = {
   routing?: { version: number; strategy: 'pending' | 'focused' | 'team'; reason: string; escalated?: boolean;
     history: { strategy: string; reason: string; at: string }[] }
   session_model_calls?: Record<string, { model: string; purpose: string; role: string; tier: string | null;
-    status: string; prompt_tokens: number | null; completion_tokens: number | null; cached_tokens?: number; cache_creation_tokens?: number; retries: number; elapsed_ms: number }[]>
+    status: string; prompt_tokens: number | null; completion_tokens: number | null; cached_tokens?: number; cache_creation_tokens?: number; retries: number; elapsed_ms: number;
+    skill_inputs?: { skill_id: string; version: number; via: 'system' | 'tool' }[] }[]>
   cost_summary?: CostEstimate
   review_results?: ReviewResult[]
   acceptance?: AcceptanceContract | null
@@ -636,7 +644,11 @@ export type CanvasGenerationJob = {
   id: string
   node_id: string
   type: CanvasGenerationType
-  status: 'queued' | 'running' | 'completed' | 'failed' | 'interrupted' | 'cancelled'
+  status: 'queued' | 'running' | 'completed' | 'failed' | 'interrupted' | 'cancelled' | 'incomplete'
+  version?: number
+  resumable?: boolean
+  finish_reason?: string | null
+  error_code?: string | null
   created_at: string
   created_ns?: number
   updated_at: string
@@ -650,13 +662,15 @@ export type CanvasGenerationJob = {
 }
 export type CanvasWorkflowStep = {
   node_id: string; name: string; type: CanvasGenerationType; depends_on: string[]
-  status: 'pending' | 'running' | 'completed' | 'failed' | 'blocked' | 'interrupted' | 'cancelled'
+  status: 'pending' | 'running' | 'completed' | 'failed' | 'blocked' | 'interrupted' | 'cancelled' | 'incomplete'
+  resumable?: boolean
   job_id: string | null; error: string
 }
 export type CanvasWorkflow = {
   id: string; status: 'queued' | 'running' | 'cancelling' | 'completed' | 'failed' | 'interrupted' | 'cancelled'
   created_at: string; updated_at: string; version: number; attempt: number; source_revision: string | null
   error: string; uncertain: boolean; nodes: CanvasWorkflowStep[]
+  requires_retry_confirmation?: boolean
 }
 export type CanvasWorkflowPreview = {
   valid: boolean; revision: string | null

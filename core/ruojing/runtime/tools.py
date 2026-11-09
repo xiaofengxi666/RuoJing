@@ -7,6 +7,7 @@ import math
 import time
 import traceback
 import uuid
+from collections import deque
 from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable
 
@@ -56,12 +57,76 @@ class ToolOutput:
     elapsed_ms: int = 0
 
 
+class ResourceLane:
+    """A resizable FIFO quota whose outstanding permits survive configuration changes."""
+
+    def __init__(self, limit: int):
+        self.limit = max(1, int(limit))
+        self.in_use = 0
+        self._waiters = deque()
+
+    def resize(self, limit: int) -> None:
+        self.limit = max(1, int(limit))
+        self._wake()
+
+    def _wake(self) -> None:
+        while self._waiters and self.in_use < self.limit:
+            waiter = self._waiters.popleft()
+            if not waiter.done():
+                self.in_use += 1
+                waiter.set_result(True)
+
+    async def acquire(self):
+        waiter = asyncio.get_running_loop().create_future()
+        self._waiters.append(waiter)
+        self._wake()
+        try:
+            await waiter
+        except asyncio.CancelledError:
+            # Cancellation can arrive after a permit was reserved but before
+            # the caller entered its context. Return that permit exactly once.
+            if not waiter.cancelled():
+                self.in_use -= 1
+            else:
+                try:
+                    self._waiters.remove(waiter)
+                except ValueError:
+                    pass  # A resize/release may already have discarded it.
+            self._wake()
+            raise
+        return True
+
+    def release(self):
+        if self.in_use <= 0:
+            raise ValueError("Resource lane released without an acquired permit")
+        self.in_use -= 1
+        self._wake()
+
+    def locked(self):
+        return self.in_use >= self.limit
+
+    async def __aenter__(self):
+        await self.acquire()
+        return self
+
+    async def __aexit__(self, *exc):
+        self.release()
+
+
 class Lanes:
     """Per-resource concurrency limits shared by every run: the LLM, image and 3D APIs, Blender, engines."""
 
     def __init__(self, limits: dict[str, int]):
+        self._semaphores: dict[str, ResourceLane] = {}
+        self.configure(limits)
+
+    def configure(self, limits: dict[str, int]) -> None:
+        for name, limit in limits.items():
+            if name in self._semaphores:
+                self._semaphores[name].resize(limit)
+            else:
+                self._semaphores[name] = ResourceLane(limit)
         self._limits = dict(limits)
-        self._semaphores = {name: asyncio.Semaphore(max(1, int(n))) for name, n in limits.items()}
 
     def use(self, lane: str):
         semaphore = self._semaphores.get(lane)
@@ -96,6 +161,10 @@ class ToolContext:
     visual_context: Callable[[], dict] | None = None
     harness: Any = None  # Immutable run configuration, kept outside mutable journal state.
     permission_mode: str = "auto"  # Frozen per run; never restored from agent scratch state.
+    delegate_task: Callable[[Any, BaseModel], Awaitable[Any]] | None = None
+    delegation_tools: frozenset[str] = frozenset()
+    tool_ceiling: frozenset[str] | None = None
+    subagent_id: str | None = None
 
     @property
     def roles(self):
@@ -172,6 +241,8 @@ class ToolContext:
         return self.services.storage.get_project(self.project_id)
 
     def emit(self, type: str, data: dict | None = None):
+        if self.subagent_id:
+            data = {**(data or {}), "subagent_id": self.subagent_id}
         if type == "file.changed" and self.task_id:
             self._record_file_change(data or {})
         return self.services.bus.publish(type, self.project_id, data, run_id=self.run_id, task_id=self.task_id,
@@ -363,7 +434,8 @@ class ToolRegistry:
             arguments = json.loads(raw_arguments or "{}") if isinstance(raw_arguments, str) else raw_arguments
             parsed = tool.args.model_validate(arguments)
         except json.JSONDecodeError as error:
-            return False, ToolOutput(f"错误：参数不是合法 JSON（{error}）", error_code="INVALID_ARGUMENTS")
+            hint = "。一次调用只传一个 JSON 对象，闭合后结束调用。" if error.msg == "Extra data" else ""
+            return False, ToolOutput(f"错误：参数不是合法 JSON（{error}）{hint}", error_code="INVALID_ARGUMENTS")
         except ValidationError as error:
             return False, ToolOutput("错误：参数校验失败\n" + _validation_text(error), error_code="INVALID_ARGUMENTS")
         if tool.contract is not None:

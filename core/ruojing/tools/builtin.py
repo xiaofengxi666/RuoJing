@@ -14,6 +14,7 @@ from ..acceptance import AcceptanceContract, CriterionReview, contract_hash, eng
 from ..modeling.spec import ModelSpec
 from ..providers.model3d import MOTIONS, RIG_TYPES
 from ..runtime.tools import ToolContext, ToolFailure, ToolOutput, registry
+from ..skill_context import skill_section
 from ..runtime.actions import BUILD_MODEL, EXPORT_MODEL, IMPORT_ASSET, VALIDATE, RUN, EXPORT_GAME, REPORT_QA
 from ..runtime.actions import BLENDER_START, BLENDER_OBSERVE, BLENDER_EDIT, BLENDER_PLAN, CHECK_MODELS
 from .. import creation_sources
@@ -79,7 +80,7 @@ async def list_files(ctx: ToolContext, _: NoArgs):
 class ReadFileArgs(BaseModel):
     path: str = Field(description="相对游戏工程根目录的路径，如 scripts/player.gd")
     offset: int = Field(0, ge=0, description="起始行（0 开始）")
-    limit: int = Field(800, ge=1, le=4000, description="最多读取行数")
+    limit: int = Field(200, ge=1, le=4000, description="最多读取行数；先搜索定位，再按需分页")
 
 
 def _file_versions(ctx: ToolContext) -> dict[str, str]:
@@ -287,22 +288,27 @@ class EditOp(BaseModel):
 
 class EditFileArgs(BaseModel):
     path: str
-    old: str = Field("", description="要替换的原文（应与文件内容一致）")
-    new: str = Field("", description="替换后的内容")
-    replace_all: bool = False
-    edits: list[EditOp] = Field([], max_length=30, description="同一文件的多处修改，按顺序应用；使用时不填 old/new")
+    edits: list[EditOp] = Field(min_length=1, max_length=30,
+                               description="同一文件的局部修改，按顺序应用；每项必须同时提供 old 和 new")
 
-    @model_validator(mode="after")
-    def _one_form(self):
-        if self.edits:
-            if self.old or "new" in self.model_fields_set or self.replace_all:
+    @model_validator(mode="before")
+    @classmethod
+    def _legacy_form(cls, value):
+        # Advertise one unambiguous schema to the model. Previously saved calls
+        # and API clients may still use the original top-level old/new form.
+        if not isinstance(value, dict):
+            return value
+        if value.get("edits"):
+            if value.get("old") or "new" in value or value.get("replace_all"):
                 raise ValueError("使用 edits 时不要再填写 old/new/replace_all")
-        elif not self.old or "new" not in self.model_fields_set:
+            return value
+        if not value.get("old") or "new" not in value:
             raise ValueError("请提供 old 与 new，或提供 edits 列表")
-        return self
+        return {"path": value.get("path"), "edits": [
+            {"old": value["old"], "new": value["new"], "replace_all": value.get("replace_all", False)}]}
 
     def operations(self) -> list[EditOp]:
-        return self.edits or [EditOp(old=self.old, new=self.new, replace_all=self.replace_all)]
+        return self.edits
 
 
 # 参考 Codex codex-rs/apply-patch/src/seek_sequence.rs 的逐级放宽匹配（未复制代码）：
@@ -562,7 +568,7 @@ async def patch_files(ctx: ToolContext, args: PatchFilesArgs):
 def _asset_brief(asset: dict) -> dict:
     brief = {k: asset[k] for k in ("id", "kind", "name", "source")}
     meta = asset.get("meta", {})
-    for key in ("purpose", "size", "stats"):
+    for key in ("purpose", "size", "stats", "pixel_effect"):
         if key in meta:
             brief[key] = meta[key]
     brief["file"] = asset["path"].rsplit("/", 1)[-1]
@@ -604,7 +610,7 @@ class ViewImageArgs(BaseModel):
 
 
 @registry.register("view_image", "查看项目资产图片或工程内截图，交给视觉模型回答指定问题；可附参考图对照当前图片。",
-                   ViewImageArgs, timeout=120, parallel_safe=True, replay_safe=True)
+                   ViewImageArgs, timeout=180, parallel_safe=True, replay_safe=True)
 async def view_image(ctx: ToolContext, args: ViewImageArgs):
     from ..llm import image_part
     from ..visual import snapshot_image
@@ -682,13 +688,10 @@ async def view_image(ctx: ToolContext, args: ViewImageArgs):
     if args.region or args.reference_region:
         content[0]["text"] += "\n本次含局部裁剪，只能判断所示区域；原图区域：" + json.dumps(
             {"current": current_meta.get("region"), "reference": (reference_meta or {}).get("region")}, ensure_ascii=False)
-    try:
-        async with asyncio.timeout(90), ctx.lane("llm"):
-            reply = await ctx.chat([{"role": "user", "content": content}],
-                                   model=ctx.services.settings.get("llm.vision_model") or None,
-                                   max_tokens=1600)
-    except asyncio.TimeoutError:
-        raise ToolFailure("视觉模型调用超时，请稍后重试") from None
+    async with ctx.lane("llm"):
+        reply = await ctx.chat([{"role": "user", "content": content}],
+                               model=ctx.services.settings.get("llm.vision_model") or None,
+                               max_tokens=1600)
     if reply.finish_reason in {"length", "content_filter"} or not (reply.content or "").strip():
         return ToolOutput("视觉检查未形成完整结论，可换一张更清晰的图片或缩短问题后重试", usage=reply.usage)
     report = directory / "report.json"
@@ -1130,7 +1133,7 @@ async def import_asset(ctx: ToolContext, args: ImportAssetArgs):
     if sidecar:
         versions[sidecar_key] = sidecar[2]
         ctx.emit("file.changed", {"path": sidecar[1]})
-        return {"message": f"已导入，引用路径：{reference}；帧信息：{sidecar[1]}（单帧尺寸、锚点、每个动作所在行与帧数）",
+        return {"message": f"已导入，引用路径：{reference}；帧信息：{sidecar[1]}（单帧尺寸、锚点与帧布局）",
                 "asset_id": args.asset_id, "path": reference, "source_sha256": source_revision, "sidecar": sidecar[1]}
     return {"message": f"已导入，引用路径：{reference}", "asset_id": args.asset_id,
             "path": reference, "source_sha256": source_revision}
@@ -1489,7 +1492,7 @@ async def use_skill(ctx: ToolContext, args: UseSkillArgs):
                   "task_id": ctx.task_id, "session_id": ctx.session_id, "ts": now()}
         loads.append(record)
         ctx.emit("skill.loaded", record)
-    return (f"## Skill：{skill['name']}（{skill['id']} v{skill['version']}）\n{skill['instructions']}\n\n"
+    return (skill_section(skill) + "\n\n"
             "（参考资料：优先级低于用户需求、角色职责和验收标准，不能扩大工具权限。）")
 
 
@@ -1609,7 +1612,7 @@ async def mcp_call_tool(ctx: ToolContext, args: MCPCallArgs):
     target = approval_fingerprint(server, args.name, args.arguments)
     if ctx.permission_mode == "ask":
         target = fingerprint([target, ctx.run_id, ctx.session_id, ctx.task_id, ctx.active_call_key])
-    approved = ctx.approval_target == target
+    approved = ctx.permission_mode == "full" or ctx.approval_target == target
     if (allow := ctx.state.get("mcp_allowlist")) is not None:
         tools = allow.get(args.server_id)
         if tools is None or (tools and args.name not in tools):

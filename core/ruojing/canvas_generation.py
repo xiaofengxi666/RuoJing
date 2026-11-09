@@ -3,6 +3,7 @@ import asyncio
 import copy
 import json
 import logging
+import re
 import time
 import uuid
 from urllib.parse import urlsplit
@@ -13,9 +14,10 @@ from pydantic import BaseModel, ConfigDict, Field
 from .canvas_api import ID, _check_revision, _read
 from .canvas_media import GENERATION_TYPES, GenerationInput
 from .llm import image_part
+from .generation_results import committed_results
 from .operations import OperationError
 from .pricing import price_snapshot
-from .providers import image as image_providers, model3d as model_providers, video
+from .providers import image as image_providers, model3d as model_providers, video, task_receipts
 from .storage import _atomic_write, _write_json, now
 from .usage import UsageLedger
 
@@ -29,6 +31,13 @@ class GenerateIn(BaseModel):
     node_id: str = Field(pattern=ID)
     request_id: str = Field(pattern=ID)
     expected_revision: str | None = None
+    acknowledge_job_id: str | None = Field(default=None, pattern=ID)
+
+
+class IncompleteText(ValueError):
+    def __init__(self, text, finish_reason):
+        super().__init__("文本达到模型输出上限，已保留未完成片段；请缩短要求或调整输出额度后重新生成。下游不会使用此片段。")
+        self.text, self.finish_reason = text, finish_reason
 
 
 def generation_sources(doc: dict, node: dict) -> list[dict]:
@@ -107,11 +116,18 @@ class CanvasGenerationJobs:
     def _save(self, pid, job):
         self._load(pid)
         job["updated_at"] = now()
+        job["version"] = job.get("version", 0) + 1
+        job["resumable"] = self._resumable(job)
         folder = self._folder(pid)
         folder.mkdir(exist_ok=True)
         _write_json(folder / f"{job['id']}.json", job)
         self._index(pid, job)
         self._versions[pid] += 1
+
+    @staticmethod
+    def _resumable(job):
+        return (job["status"] == "interrupted" and bool(job.get("input"))
+                and task_receipts.reconnectable(job.get("provider_records", []), kind=job["type"]))
 
     def _index(self, pid, job):
         current = self._latest[pid].get(job["node_id"])
@@ -204,9 +220,9 @@ class CanvasGenerationJobs:
         node = next((n for n in (doc or {}).get("nodes", []) if n["id"] == body.node_id), None)
         if not node or node["type"] not in GENERATION_TYPES:
             raise HTTPException(400, "请选择图片、文本、视频或 3D 生成节点")
-        return self.start_snapshot(pid, doc, node, body.request_id)
+        return self.start_snapshot(pid, doc, node, body.request_id, acknowledge_job_id=body.acknowledge_job_id)
 
-    def start_snapshot(self, pid, doc, node, request_id, *, workflow_id=None):
+    def start_snapshot(self, pid, doc, node, request_id, *, workflow_id=None, acknowledge_job_id=None):
         job_id = "gen_" + request_id
         existing = self.get(pid, job_id)
         if existing:
@@ -217,7 +233,11 @@ class CanvasGenerationJobs:
         if owner and owner != workflow_id:
             raise HTTPException(409, "此节点正在批量生成工作流中，请等待完成或停止工作流")
         for job in self.list(pid):
-            if job["node_id"] == node["id"] and job["status"] in ACTIVE:
+            if job["node_id"] != node["id"]:
+                continue
+            if job["status"] == "interrupted" and job["id"] != acknowledge_job_id:
+                raise HTTPException(409, "上次生成结果未确认，请先接回原任务；确需重新生成时须核对并确认可能重复计费。")
+            if job["status"] in ACTIVE:
                 if workflow_id and job.get("workflow_id") != workflow_id:
                     raise HTTPException(409, "此节点已有正在运行的生成任务")
                 return job
@@ -236,12 +256,41 @@ class CanvasGenerationJobs:
         if previous and previous["node_id"] == node["id"]:
             ancestors += previous.get("previous_job_ids", [previous.get("previous_job_id")])
         job = dict(id=job_id, node_id=node["id"], type=node["type"], status="queued", created_at=now(), created_ns=time.time_ns(),
-                   updated_at=now(), assets=[], text="", error="", input=inputs,
+                   updated_at=now(), assets=[], text="", error="", input=inputs, name=snapshot["name"],
                    previous_job_id=previous_id, previous_job_ids=list(dict.fromkeys(ancestors))[-120:], workflow_id=workflow_id)
         self._save(pid, job)
-        task = asyncio.create_task(self._execute(pid, job, snapshot), name=job_id)
-        self.running[pid, job_id] = task
-        task.add_done_callback(lambda _: self.running.pop((pid, job_id), None))
+        self._launch(pid, job, snapshot)
+        return copy.deepcopy(job)
+
+    def _launch(self, pid, job, snapshot, *, reconnect=False):
+        key = pid, job["id"]
+        task = asyncio.create_task(self._execute(pid, job, snapshot, reconnect=reconnect), name=job["id"])
+        self.running[key] = task
+        task.add_done_callback(lambda _: self.running.pop(key, None) if self.running.get(key) is task else None)
+
+    def resume(self, pid, job_id, *, workflow_id=None):
+        job = self.get(pid, job_id)
+        if not job:
+            raise HTTPException(404, "生成任务不存在")
+        if job.get("workflow_id") != workflow_id:
+            raise HTTPException(409, "请从所属批量工作流继续此任务")
+        if job["status"] in ACTIVE or job["status"] == "completed":
+            return job
+        if not self._resumable(job):
+            raise HTTPException(409, "此任务没有可接回的完整回执，请核对服务商任务后再决定是否重新生成")
+        self.list(pid)
+        if self._latest[pid][job["node_id"]]["id"] != job_id:
+            raise HTTPException(409, "此节点已有更新的生成记录，请处理最新任务")
+        owner = self.reservations.get((pid, job["node_id"]))
+        if owner and owner != workflow_id:
+            raise HTTPException(409, "此节点已被另一个工作流占用")
+        if sum(key[0] == pid for key in self.running) >= 12:
+            raise HTTPException(429, "同时生成的节点过多，请等待当前任务完成")
+        inputs = GenerationInput.model_validate(job["input"]).model_dump()
+        snapshot = dict(data=inputs, prompt=inputs["prompt"], images=inputs["images"], name=job.get("name", job["node_id"]))
+        job.update(status="queued", error="", error_code=None)
+        self._save(pid, job)
+        self._launch(pid, job, snapshot, reconnect=True)
         return copy.deepcopy(job)
 
     async def wait(self, pid, job_id):
@@ -263,7 +312,10 @@ class CanvasGenerationJobs:
         if task and job["status"] in ACTIVE:
             task.cancel()
             if job["status"] == "queued":
-                job.update(status="cancelled", error="已停止排队，未提交生成请求。")
+                if job.get("provider_records"):
+                    job.update(status="interrupted", error="已停止接回等待，原服务商任务的结果仍待确认。")
+                else:
+                    job.update(status="cancelled", error="已停止排队，未提交生成请求。")
                 self._save(pid, job)
         return job
 
@@ -284,64 +336,89 @@ class CanvasGenerationJobs:
                     {"role": "user", "content": content if snapshot["images"] else snapshot["prompt"]},
                 ], model=model), timeout=180)
             text = (result.content or "").strip()
+            call.update(finish_reason=result.finish_reason,
+                        **{k: (result.usage or {}).get(k) for k in ("prompt_tokens", "completion_tokens")})
+            if result.finish_reason == "length":
+                call["status"] = "incomplete"
+                raise IncompleteText(text, result.finish_reason)
             if not text:
                 raise ValueError("文本服务未返回内容")
             if len(text) > 20000:
                 raise ValueError("生成文本超过 20000 字，请在提示词中缩短篇幅后重试")
-            call.update(status="completed", **{k: (result.usage or {}).get(k) for k in ("prompt_tokens", "completion_tokens")})
+            call["status"] = "completed"
             return text
         finally:
             call["elapsed_ms"] = round((time.monotonic() - started) * 1000)
             UsageLedger(svc.storage).record(pid, "canvas_text", call)
 
-    async def _execute(self, pid, job, snapshot):
-        svc, kind, data = self.svc, job["type"], snapshot["data"]
-        try:
-            job["status"] = "running"
+    async def _execute(self, pid, job, snapshot, *, reconnect=False):
+        def receipt(record):
+            job.setdefault("provider_records", []).append(copy.deepcopy(record))
             self._save(pid, job)
-            async with asyncio.timeout(2400):
-                if kind == "text":
-                    job["text"] = await self._text(pid, snapshot)
-                elif kind == "image":
-                    job["assets"] = await svc.generate_image(pid, snapshot["prompt"], size=data["size"],
-                                                             provider=data["provider"] or None, name=snapshot["name"])
-                elif kind == "model3d":
-                    job["assets"] = [await svc.generate_model(pid, prompt=snapshot["prompt"],
-                        provider=data["provider"] or None, name=snapshot["name"],
-                        image_asset_id=snapshot["images"][0] if snapshot["images"] else None)]
-                else:
-                    image = svc.storage.asset_path(pid, svc.storage.get_asset(pid, snapshot["images"][0])) if snapshot["images"] else None
-                    async with self.video_lane:
-                        content, suffix, task_id = await video.generate(svc.settings.get("video.openai", {}),
-                            snapshot["prompt"], size=data["size"], seconds=data["seconds"], image=image)
-                    path = svc.storage.new_asset_path(pid, "video", suffix, snapshot["name"])
-                    _atomic_write(path, content)
-                    job["assets"] = [svc.storage.add_asset(pid, "video", path, name=snapshot["name"], source="video.openai",
-                        prompt=snapshot["prompt"], meta={"provider_task_id": task_id, "seconds": data["seconds"], "size": data["size"]})]
-            if kind != "text" and not job["assets"]:
-                raise ValueError("生成服务未返回可用结果，请检查服务记录后重试。")
-            # Store provenance with each candidate so selecting an older model or
-            # reloading after a later failed attempt still uses that result's inputs.
-            job["assets"] = [svc.storage.update_asset_meta(pid, asset["id"],
-                {"canvas_generation_input": job["input"], "canvas_generation_job_id": job["id"]})
-                for asset in job["assets"]]
-            for asset in job["assets"]:
-                svc.publish_asset(pid, asset)
-            job["status"] = "completed"
+
+        try:
+            with task_receipts.observe(receipt, history=job.get("provider_records", []), reconnect=reconnect), task_receipts.guard():
+                job["status"] = "running"
+                self._save(pid, job)
+                async with asyncio.timeout(2400):
+                    await self._produce(pid, job, snapshot)
+                job["status"] = "completed"
+        except IncompleteText as error:
+            job.update(status="incomplete", text=error.text, finish_reason=error.finish_reason,
+                       error=str(error), error_code="MODEL_OUTPUT_TRUNCATED")
         except asyncio.CancelledError:
             job.update(status="interrupted", error="生成等待已中断。服务商任务可能仍在运行，请检查后再重新生成。")
         except TimeoutError:
             job.update(status="interrupted", error="生成等待超时，请检查服务商任务状态后再重新生成。")
-        except (OperationError, ValueError) as error:
-            job.update(status="interrupted" if getattr(error, "uncertain", False) else "failed", error=str(error)[:1000])
-        except Exception:
-            log.exception("Canvas generation failed: %s", job["id"])
-            job.update(status="failed", error="生成未完成，请检查服务配置和连接后重试。")
+        except Exception as error:
+            uncertain = bool(getattr(error, "uncertain", False) or getattr(error, "operation_uncertain", False))
+            message = str(error)[:1000]
+            if not isinstance(error, (OperationError, ValueError)):
+                log.exception("Canvas generation failed: %s", job["id"])
+                message = ("生成结果尚未确认，请核对服务商任务；有完整回执时可接回原任务。" if uncertain
+                           else "生成未完成，请检查服务配置和连接后重试。")
+            job.update(status="interrupted" if uncertain else "failed", error=message,
+                       error_code=getattr(error, "error_code", None))
         finally:
             try:
                 self._save(pid, job)
             except (KeyError, OSError):
                 log.warning("Could not persist canvas generation %s", job["id"])
+
+    async def _produce(self, pid, job, snapshot):
+        svc, kind, data = self.svc, job["type"], snapshot["data"]
+        if kind == "text":
+            job["text"] = await self._text(pid, snapshot)
+        elif kind == "image":
+            job["assets"] = await svc.generate_image(pid, snapshot["prompt"], size=data["size"],
+                                                     provider=data["provider"] or None, name=snapshot["name"])
+        elif kind == "model3d":
+            job["assets"] = [await svc.generate_model(pid, prompt=snapshot["prompt"],
+                provider=data["provider"] or None, name=snapshot["name"],
+                image_asset_id=snapshot["images"][0] if snapshot["images"] else None)]
+        else:
+            image = svc.storage.asset_path(pid, svc.storage.get_asset(pid, snapshot["images"][0])) if snapshot["images"] else None
+            config = svc.settings.get("video.openai", {})
+            receipt = video.generation_receipt(config, snapshot["prompt"], size=data["size"], seconds=data["seconds"], image=image)
+            job["assets"] = committed_results(svc.storage, pid, "video", "video.openai", receipt)
+            if not job["assets"]:
+                async with self.video_lane:
+                    content, suffix, task_id = await video.generate(config,
+                        snapshot["prompt"], size=data["size"], seconds=data["seconds"], image=image)
+                path = svc.storage.new_asset_path(pid, "video", suffix, snapshot["name"])
+                _atomic_write(path, content)
+                job["assets"] = [svc.storage.add_asset(pid, "video", path, name=snapshot["name"], source="video.openai",
+                    prompt=snapshot["prompt"], meta={**task_receipts.result_meta(receipt, content, task_id=task_id),
+                                                   "seconds": data["seconds"], "size": data["size"]})]
+        if kind != "text" and not job["assets"]:
+            raise ValueError("生成服务未返回可用结果，请检查服务记录后重试。")
+        # Store provenance with each candidate so selecting an older model or
+        # reloading after a later failed attempt still uses that result's inputs.
+        job["assets"] = [svc.storage.update_asset_meta(pid, asset["id"],
+            {"canvas_generation_input": job["input"], "canvas_generation_job_id": job["id"]})
+            for asset in job["assets"]]
+        for asset in job["assets"]:
+            svc.publish_asset(pid, asset)
 
     async def close(self):
         tasks = list(self.running.values())
@@ -387,3 +464,10 @@ async def generation_state(request: Request, pid: str, since: str | None = None)
 @router.post("", status_code=202)
 async def start_generation(request: Request, pid: str, body: GenerateIn):
     return _jobs(request, pid).start(pid, body)
+
+
+@router.post("/{job_id}/resume", status_code=202)
+async def resume_generation(request: Request, pid: str, job_id: str):
+    if not re.fullmatch(ID, job_id):
+        raise HTTPException(400, "生成任务编号无效")
+    return _jobs(request, pid).resume(pid, job_id)

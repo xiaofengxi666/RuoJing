@@ -107,6 +107,7 @@ export default function TaskBoard({ tasks, selected, onSelect, onOpenRunLog, pla
                 <span className="task-chips">
                   {t.superseded && <span className="status-chip" title="制作人已安排补救任务替代此任务"><i />已替代</span>}
                   {!!t.changes?.length && <span className="status-chip" title="该任务改动过的文件">{t.changes.length} 个文件</span>}
+                  {!!t.subagents?.length && <span className="status-chip" title="展开查看子代理的进度和结果">{t.subagents.length} 个子代理</span>}
                   {t.experience && <span className={'status-chip ' + (t.experience.passed ? 'good' : 'warn')}>{t.experience.passed ? '体验通过' : '体验待修复'}</span>}
                   {t.peer_review_report && <span className={'status-chip ' + (t.peer_review_report.passed ? 'good' : 'warn')}>
                     {t.peer_review_report.not_applicable ? '无匹配复核产出' : t.peer_review_report.passed ? '互评通过' : '互评待修复'}
@@ -158,6 +159,15 @@ export default function TaskBoard({ tasks, selected, onSelect, onOpenRunLog, pla
                     </>
                   )}
                   {t.error && <p className="job-error">{t.error}</p>}
+                  {!!t.subagents?.length && <section aria-label="子代理任务">
+                    <span className="section-eyebrow">只读子代理</span>
+                    {t.subagents.map(child => <details key={child.id}>
+                      <summary>{child.title} · {TASK_STATUS_LABEL[child.status]}</summary>
+                      <p>{child.instructions}</p>
+                      {child.result && <p>{child.result}</p>}
+                      <p className="muted small">{child.steps} 步 · {(child.usage.prompt_tokens ?? 0) + (child.usage.completion_tokens ?? 0)} Tokens</p>
+                    </details>)}
+                  </section>}
                   {!!t.review_results?.length && <section aria-label="统一评审结果">
                     <span className="section-eyebrow">评审与证据</span>
                     {t.review_results.map(review => {

@@ -252,9 +252,10 @@ class SessionJournal:
 
     def can_reconnect(self, key):
         event = self.tool_record(key)
+        kind = {"generate_image": "image", "generate_3d_model": "model3d"}.get(
+            event["data"]["call"]["name"]) if event else None
         return bool(event and self.unresolved(event) and event["type"] != "tool.approval_required"
-                    and event["data"]["call"]["name"] == "generate_3d_model"
-                    and reconnectable(self.provider_records(key)))
+                    and kind and reconnectable(self.provider_records(key), kind=kind))
 
     @staticmethod
     def decision_key(event):

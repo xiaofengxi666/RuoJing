@@ -5,6 +5,7 @@ import copy
 import json
 import io
 import random
+import re
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -12,6 +13,7 @@ from pathlib import Path
 import httpx
 
 from ...operations import OperationError, http_error_code
+from ..task_receipts import Generation, guard, result_meta
 
 PURPOSE_HINTS = {
     "concept": "game concept art, cohesive art direction, detailed, high quality",
@@ -54,6 +56,26 @@ async def _download(client: httpx.AsyncClient, url: str) -> GeneratedImage:
     return GeneratedImage(response.content, _suffix(response.headers.get("content-type", ""), url), {"source_url": url})
 
 
+def _submission(response, generation, request, label):
+    if response.is_error:
+        if response.status_code < 500 and response.status_code != 408:
+            generation.rejected(request)
+        raise ImageError(f"{label} HTTP {response.status_code}", error_code=http_error_code(response.status_code))
+
+
+def _accepted(generation, request, task_id):
+    if not isinstance(task_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,200}", task_id):
+        raise ImageError("图片服务未返回有效任务编号，请核对服务商任务后再决定是否重新生成")
+    generation.accepted(request, task_id)
+    return task_id
+
+
+def _results(images, generation):
+    for index, image in enumerate(images):
+        image.meta.update(result_meta(generation, image.data, index=index, count=len(images)))
+    return images
+
+
 class ImageProvider:
     id = "base"
     name = "base"
@@ -68,37 +90,54 @@ class ImageProvider:
     async def generate(self, prompt: str, *, size: str = "1024x1024", negative: str = NEGATIVE, n: int = 1) -> list[GeneratedImage]:
         raise NotImplementedError
 
+    def generation_receipt(self, prompt, *, size="1024x1024", negative=NEGATIVE, n=1, reference=None):
+        return None
+
 
 class DashScopeImages(ImageProvider):
     """通义万相 text2image: submit an async task, then poll the task endpoint."""
     id = "dashscope"
     name = "通义万相（阿里云百炼）"
 
+    def generation_receipt(self, prompt, *, size="1024x1024", negative=NEGATIVE, n=1, reference=None):
+        base = self.config.get("base_url", "https://dashscope.aliyuncs.com").rstrip("/")
+        return Generation(self.id, base, self.config, {"size": size, "negative": negative, "n": max(1, min(n, 4))},
+                          prompt=prompt, image=reference)
+
     async def generate(self, prompt, *, size="1024x1024", negative=NEGATIVE, n=1):
+        generation = self.generation_receipt(prompt, size=size, negative=negative, n=n)
+        with guard(generation.records):
+            return await self._generate(prompt, size=size, negative=negative, n=n, generation=generation)
+
+    async def _generate(self, prompt, *, size, negative, n, generation):
         base = self.config.get("base_url", "https://dashscope.aliyuncs.com").rstrip("/")
         headers = {"Authorization": f"Bearer {self.config['api_key']}", "X-DashScope-Async": "enable"}
         body = {"model": self.config.get("model", "wanx2.1-t2i-turbo"),
                 "input": {"prompt": prompt[:800], "negative_prompt": negative[:500]},
                 "parameters": {"size": size.replace("x", "*"), "n": max(1, min(n, 4))}}
         async with httpx.AsyncClient(timeout=60) as client:
-            response = await client.post(f"{base}/api/v1/services/aigc/text2image/image-synthesis", headers=headers, json=body)
-            if response.status_code >= 400:
-                raise ImageError(f"通义万相提交失败 HTTP {response.status_code}", error_code=http_error_code(response.status_code))
-            data = response.json()
-            if response.status_code >= 400 or "output" not in data:
-                raise ImageError(f"通义万相提交失败：{data.get('message') or response.text[:300]}")
-            task_id = data["output"]["task_id"]
+            task_id = generation.final_task
+            if not task_id:
+                request = generation.begin("text", "image-synthesis")
+                response = await client.post(f"{base}/api/v1/services/aigc/text2image/image-synthesis", headers=headers, json=body)
+                _submission(response, generation, request, "通义万相提交失败")
+                task_id = _accepted(generation, request, response.json().get("output", {}).get("task_id"))
             for _ in range(180):
                 await asyncio.sleep(2)
-                poll = (await client.get(f"{base}/api/v1/tasks/{task_id}", headers={"Authorization": headers["Authorization"]})).json()
+                response = await client.get(f"{base}/api/v1/tasks/{task_id}", headers={"Authorization": headers["Authorization"]})
+                response.raise_for_status()
+                poll = response.json()
                 status = poll.get("output", {}).get("task_status")
                 if status == "SUCCEEDED":
                     urls = [r["url"] for r in poll["output"].get("results", []) if r.get("url")]
                     if not urls:
                         raise ImageError("通义万相没有返回图片（可能被内容审核拦截）")
-                    return [await _download(client, url) for url in urls]
-                if status in {"FAILED", "CANCELED", "UNKNOWN"}:
-                    raise ImageError(f"通义万相任务失败：{poll.get('output', {}).get('message', status)}")
+                    return _results([await _download(client, url) for url in urls], generation)
+                if status in {"FAILED", "CANCELED", "CANCELLED"}:
+                    raise ImageError(f"通义万相任务失败：{poll.get('output', {}).get('message', status)}",
+                                     error_code="REMOTE_TASK_FAILED")
+                if status == "UNKNOWN":
+                    raise ImageError("通义万相尚未确认任务状态，可稍后接回原任务", error_code="REMOTE_TASK_UNKNOWN", uncertain=True)
         raise ImageError("通义万相任务超时", error_code="TIMEOUT", uncertain=True)
 
 
@@ -107,7 +146,16 @@ class OpenAIImages(ImageProvider):
     name = "OpenAI 兼容 Images API"
     supports_reference = True
 
+    def generation_receipt(self, prompt, *, size="1024x1024", negative=NEGATIVE, n=1, reference=None):
+        return Generation(self.id, self.config.get("base_url", "https://api.openai.com/v1").rstrip("/"), self.config,
+                          {"size": size, "negative": negative, "n": max(1, min(n, 4))}, prompt=prompt, image=reference)
+
     async def generate(self, prompt, *, size="1024x1024", negative=NEGATIVE, n=1, reference=None):
+        generation = self.generation_receipt(prompt, size=size, negative=negative, n=n, reference=reference)
+        with guard(generation.records):
+            return await self._generate(prompt, size=size, negative=negative, n=n, reference=reference, generation=generation)
+
+    async def _generate(self, prompt, *, size, negative, n, reference, generation):
         base = self.config.get("base_url", "https://api.openai.com/v1").rstrip("/")
         body = {"model": self.config.get("model", "gpt-image-1"), "prompt": f"{prompt}\nAvoid: {negative}",
                 "size": size, "n": max(1, min(n, 4))}
@@ -119,14 +167,14 @@ class OpenAIImages(ImageProvider):
                 output = io.BytesIO()
                 with Image.open(reference) as picture:
                     ImageOps.exif_transpose(picture).convert("RGBA").save(output, format="PNG")
+                request = generation.begin("image", "images/edits")
                 response = await client.post(f"{base}/images/edits", headers=headers,
                     data={key: str(value) for key, value in body.items()},
                     files={"image": ("reference.png", output.getvalue(), "image/png")})
             else:
+                request = generation.begin("text", "images/generations")
                 response = await client.post(f"{base}/images/generations", json=body, headers=headers)
-            if response.status_code >= 400:
-                raise ImageError(f"图片接口失败 HTTP {response.status_code}",
-                    error_code=http_error_code(response.status_code))
+            _submission(response, generation, request, "图片接口失败")
             images = []
             for item in response.json().get("data", []):
                 if item.get("b64_json"):
@@ -154,60 +202,81 @@ DEFAULT_WORKFLOW = {
 
 class ComfyUIImages(ImageProvider):
     """Local ComfyUI. A custom API-format workflow may use the placeholders {{prompt}}, {{negative}},
-    {{width}}, {{height}}, {{seed}}; otherwise a plain SDXL txt2img graph is used."""
+    {{width}}, {{height}}, {{seed}}, {{n}}; otherwise a plain SDXL txt2img graph is used."""
     id = "comfyui"
     name = "本地 ComfyUI"
 
     def configured(self) -> bool:
         return bool(self.config.get("base_url"))
 
-    def _workflow(self, prompt, negative, width, height) -> dict:
+    def _workflow(self, prompt, negative, width, height, *, n=1, template=None) -> dict:
         seed = random.randint(0, 2**31 - 1)
         path = self.config.get("workflow_path")
         if path:
-            text = Path(path).read_text("utf-8")
-            for key, value in {"prompt": prompt, "negative": negative, "width": width, "height": height, "seed": seed}.items():
+            text = template if template is not None else Path(path).read_text("utf-8")
+            for key, value in {"prompt": prompt, "negative": negative, "width": width, "height": height,
+                               "seed": seed, "n": max(1, min(n, 4))}.items():
                 encoded = json.dumps(value)
                 text = text.replace(f'"{{{{{key}}}}}"', encoded).replace(f"{{{{{key}}}}}", encoded.strip('"'))
             return json.loads(text)
-        graph = copy.deepcopy(DEFAULT_WORKFLOW)
+        graph = copy.deepcopy(template if template is not None else DEFAULT_WORKFLOW)
         graph["4"]["inputs"]["ckpt_name"] = self.config.get("checkpoint", "")
-        graph["5"]["inputs"].update(width=width, height=height)
+        graph["5"]["inputs"].update(width=width, height=height, batch_size=max(1, min(n, 4)))
         graph["6"]["inputs"]["text"] = prompt
         graph["7"]["inputs"]["text"] = negative
         graph["3"]["inputs"]["seed"] = seed
         return graph
 
+    def generation_receipt(self, prompt, *, size="1024x1024", negative=NEGATIVE, n=1, reference=None):
+        path = self.config.get("workflow_path")
+        recipe = {"size": size, "negative": negative, "n": max(1, min(n, 4)),
+                  "workflow": Path(path).read_text("utf-8") if path else DEFAULT_WORKFLOW}
+        return Generation(self.id, self.config["base_url"].rstrip("/"), self.config, recipe, prompt=prompt, image=reference)
+
     async def generate(self, prompt, *, size="1024x1024", negative=NEGATIVE, n=1):
+        generation = self.generation_receipt(prompt, size=size, negative=negative, n=n)
+        with guard(generation.records):
+            return await self._generate(prompt, size=size, negative=negative, n=n, generation=generation)
+
+    async def _generate(self, prompt, *, size, negative, n, generation):
         base = self.config["base_url"].rstrip("/")
         width, height = (int(v) for v in size.lower().split("x"))
         async with httpx.AsyncClient(timeout=60) as client:
-            try:
-                response = await client.post(f"{base}/prompt", json={"prompt": self._workflow(prompt, negative, width, height),
-                                                                      "client_id": uuid.uuid4().hex})
-            except httpx.ConnectError:
-                raise ImageError("无法连接 ComfyUI", error_code="CONNECTION_FAILED") from None
-            if response.status_code >= 400:
-                raise ImageError(f"ComfyUI 拒绝工作流 HTTP {response.status_code}", error_code=http_error_code(response.status_code))
-            prompt_id = response.json()["prompt_id"]
+            prompt_id = generation.final_task
+            if not prompt_id:
+                graph = self._workflow(prompt, negative, width, height, n=n, template=generation.recipe["workflow"])
+                request = generation.begin("text", "prompt")
+                try:
+                    response = await client.post(f"{base}/prompt", json={"prompt": graph, "client_id": uuid.uuid4().hex})
+                except httpx.ConnectError:
+                    raise ImageError("无法连接 ComfyUI", error_code="CONNECTION_FAILED") from None
+                _submission(response, generation, request, "ComfyUI 拒绝工作流")
+                prompt_id = _accepted(generation, request, response.json().get("prompt_id"))
             for _ in range(600):
                 await asyncio.sleep(1)
-                history = (await client.get(f"{base}/history/{prompt_id}")).json()
+                response = await client.get(f"{base}/history/{prompt_id}")
+                response.raise_for_status()
+                history = response.json()
                 if prompt_id not in history:
                     continue
                 entry = history[prompt_id]
                 if entry.get("status", {}).get("status_str") == "error":
-                    raise ImageError("ComfyUI 执行出错，请查看 ComfyUI 控制台")
+                    raise ImageError("ComfyUI 执行出错，请查看 ComfyUI 控制台", error_code="REMOTE_TASK_FAILED")
                 images = []
-                for output in entry.get("outputs", {}).values():
+                outputs = entry.get("outputs", {})
+                # JSON object order may change between history responses. Keep
+                # batch indices stable when a custom graph has multiple outputs.
+                for output_id in sorted(outputs):
+                    output = outputs[output_id]
                     for image in output.get("images", []):
                         view = await client.get(f"{base}/view", params={"filename": image["filename"],
                                                                         "subfolder": image.get("subfolder", ""),
                                                                         "type": image.get("type", "output")})
+                        view.raise_for_status()
                         images.append(GeneratedImage(view.content, Path(image["filename"]).suffix or ".png",
                                                      {"comfy_file": image["filename"]}))
                 if images:
-                    return images
+                    return _results(images, generation)
         raise ImageError("ComfyUI 生成超时", error_code="TIMEOUT", uncertain=True)
 
 

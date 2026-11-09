@@ -1,0 +1,110 @@
+import { useEffect, useRef, useState } from 'react'
+import { ArrowLeft, ArrowUpRight, Check, Download, FolderOpen, Heart, Pause, Play, Plus, RotateCcw, Search } from 'lucide-react'
+import { api, errMsg } from '../api'
+import { useToast } from '../ui'
+import type { Asset, Project } from '../types'
+import { EFFECTS, FX_PALETTES, DEFAULT_EFFECT_OPTIONS, blobBase64, canvasBlob, describeSheet, downloadBlob, renderSheet, sheetJson, type EffectOptions, type PixelEffectSheet } from '../pixel-effects'
+import PixelEffectCanvas from './PixelEffectCanvas'
+import './pixel-effects.css'
+
+type Props = { projects: Project[]; initialPid: string | null; onBack: () => void; onOpenAssets: (pid: string) => void; onCreate: () => void }
+const storageKey = 'ruojing.pixel-effects'
+function readDraft() {
+  try {
+    const value = JSON.parse(localStorage.getItem(storageKey) || '{}')
+    return {
+      selected: EFFECTS.find(item => item.id === value.selected)?.id || EFFECTS[0].id,
+      favorites: EFFECTS.filter(item => value.favorites?.includes(item.id)).map(item => item.id),
+      options: { palette: value.options?.palette in FX_PALETTES ? value.options.palette : 'original',
+        speed: [.5, 1, 1.5, 2].includes(value.options?.speed) ? value.options.speed : 1,
+        mirror: value.options?.mirror === true, seed: Number.isInteger(value.options?.seed) && value.options.seed >= 0 && value.options.seed <= 2147483647 ? value.options.seed : 4 } as EffectOptions,
+    }
+  } catch { return { selected: EFFECTS[0].id, favorites: [] as string[], options: DEFAULT_EFFECT_OPTIONS } }
+}
+
+export default function PixelEffectsPage({ projects, initialPid, onBack, onOpenAssets, onCreate }: Props) {
+  const [draft] = useState(readDraft)
+  const [selected, setSelected] = useState(draft.selected), [options, setOptions] = useState(draft.options)
+  const [favorites, setFavorites] = useState(draft.favorites)
+  const [category, setCategory] = useState('全部'), [query, setQuery] = useState(''), [favoriteOnly, setFavoriteOnly] = useState(false)
+  const [hovered, setHovered] = useState(''), [paused, setPaused] = useState(false), [restart, setRestart] = useState(0), [time, setTime] = useState(0)
+  const [background, setBackground] = useState('dark'), [pid, setPid] = useState(initialPid || projects[0]?.id || '')
+  const [assets, setAssets] = useState<Asset[]>([]), [error, setError] = useState(''), [busy, setBusy] = useState(false), [progress, setProgress] = useState(0)
+  const canvas = useRef<HTMLCanvasElement>(null), inspector = useRef<HTMLElement>(null), controller = useRef<AbortController | null>(null)
+  const cache = useRef<{ key: string; png: Blob; meta: PixelEffectSheet } | null>(null)
+  const notify = useToast(), effect = EFFECTS.find(item => item.id === selected)!
+  const list = EFFECTS.filter(item => (category === '全部' || item.category === category) && (!favoriteOnly || favorites.includes(item.id)) && `${item.name} ${item.id} ${item.description}`.toLowerCase().includes(query.trim().toLowerCase()))
+  const currentProject = projects.find(item => item.id === pid)
+  useEffect(() => {
+    if (projects.length && !projects.some(item => item.id === pid)) setPid(projects.find(item => item.id === initialPid)?.id || projects[0].id)
+  }, [projects, pid, initialPid])
+  useEffect(() => { try { localStorage.setItem(storageKey, JSON.stringify({ selected, options, favorites })) } catch { /* Keep the current session editable. */ } }, [selected, options, favorites])
+  useEffect(() => {
+    let current = true; setAssets([]); setError('')
+    if (currentProject) api.assets(pid).then(items => { if (current) setAssets(items.filter(item => item.source === 'pixelfx')) }).catch(e => { if (current) setError(errMsg(e)) })
+    return () => { current = false }
+  }, [pid, currentProject])
+  useEffect(() => () => controller.current?.abort(), [])
+  const favorite = (id: string) => setFavorites(values => values.includes(id) ? values.filter(value => value !== id) : [...values, id])
+  const update = (patch: Partial<EffectOptions>) => { setOptions(value => ({ ...value, ...patch })); setTime(0) }
+  const choose = (id: string) => {
+    setSelected(id); setTime(0); setPaused(false); setRestart(value => value + 1)
+    if (window.innerWidth < 1100) requestAnimationFrame(() => inspector.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
+  }
+  const restore = (id: string) => {
+    const meta = assets.find(item => item.id === id)?.meta.pixel_effect as PixelEffectSheet | undefined
+    if (meta && EFFECTS.some(item => item.id === meta.effect_id)) { choose(meta.effect_id); setOptions(meta.options); notify('已恢复这份资产的配色与播放参数。') }
+  }
+  const perform = async (action: 'save' | 'atlas' | 'frame') => {
+    setBusy(true); setError(''); setProgress(0)
+    const abort = new AbortController(); controller.current = abort
+    try {
+      if (action === 'frame') {
+        if (canvas.current) downloadBlob(await canvasBlob(canvas.current), `${effect.name}_预览.png`)
+      } else {
+        const key = JSON.stringify([effect.id, options])
+        if (cache.current?.key !== key) cache.current = { key, ...await renderSheet(effect, options, abort.signal, setProgress) }
+        abort.signal.throwIfAborted()
+        const { png, meta } = cache.current
+        if (action === 'atlas') downloadBlob(png, `${effect.name}.png`)
+        else {
+          const asset = await api.uploadPixelEffect(pid, `${effect.name}.png`, await blobBase64(png), meta)
+          setAssets(items => [asset, ...items]); notify(`「${effect.name}」已加入${currentProject?.name || '项目'}资产，可供专家导入游戏。`)
+        }
+      }
+    } catch (e) { if (!abort.signal.aborted) setError(errMsg(e)) } finally { setBusy(false) }
+  }
+  return <section className="pixel-effects-page">
+    <header className="pfx-heading"><div>
+      <button className="pfx-back" type="button" onClick={onBack}><ArrowLeft size={14}/>返回游戏特效</button>
+      <h1>像素特效</h1><p>调整特效参数，保存到项目或导出透明精灵图。</p>
+    </div><span className="pfx-collection">{EFFECTS.length} 款 · 本地渲染</span></header>
+    <div className="pfx-workspace"><section className="pfx-browser" aria-label="特效列表">
+      <div className="pfx-search-row"><label className="pfx-search"><Search size={17}/><input type="search" placeholder="搜索特效，例如：传送、冰霜、campfire" aria-label="搜索特效" value={query} onChange={e => setQuery(e.target.value)}/></label><button className="btn icon" aria-label="只看收藏" aria-pressed={favoriteOnly} onClick={() => setFavoriteOnly(value => !value)}><Heart size={17}/></button></div>
+      <nav className="pfx-categories" aria-label="像素特效用途">{['全部', '魔法', '战斗', '环境', '反馈'].map(value => <button key={value} aria-pressed={category === value} onClick={() => setCategory(value)}>{value}{value === '全部' && <small>{EFFECTS.length}</small>}</button>)}</nav>
+      <div className="pfx-results"><span>{favoriteOnly ? '我的收藏' : '精选特效'}<small>{list.length} 款</small></span><span>PIXELFX COLLECTION</span></div>
+      {list.length ? <div className="pfx-grid">{list.map(item => <article key={item.id} className={`pfx-card ${selected === item.id ? 'selected' : ''}`} onMouseEnter={() => setHovered(item.id)} onMouseLeave={() => setHovered('')}>
+        <button className="pfx-card-main" disabled={busy} aria-label={`选择${item.name}`} aria-pressed={selected === item.id} onClick={() => choose(item.id)} onFocus={() => setHovered(item.id)} onBlur={() => setHovered('')}><div className="pfx-card-art"><PixelEffectCanvas effect={item} active={hovered === item.id} thumbnail/><span>{item.module.meta.loop ? '循环' : `${item.module.meta.duration}s`}</span></div><div className="pfx-card-text"><strong>{item.name}</strong><span>{item.category}</span></div></button>
+        <button className="pfx-favorite" aria-label={`${favorites.includes(item.id) ? '取消收藏' : '收藏'}${item.name}`} aria-pressed={favorites.includes(item.id)} onClick={() => favorite(item.id)}><Heart size={14}/></button>
+      </article>)}</div> : <div className="pfx-empty"><Search size={28}/><strong>暂时没有匹配的特效</strong><button className="btn" onClick={() => { setQuery(''); setCategory('全部'); setFavoriteOnly(false) }}>查看全部特效</button></div>}
+      <footer className="pfx-source"><span>pixelfx · v0.3.0 · MIT</span><a href="/licenses/pixelfx/LICENSE" target="_blank" rel="noreferrer">许可</a><a href="/licenses/pixelfx/NOTICE.md" target="_blank" rel="noreferrer">来源与署名<ArrowUpRight size={12}/></a></footer>
+    </section><aside ref={inspector} className="pfx-inspector" aria-label="所选特效详情">
+      <div className="pfx-detail-heading"><div><span>像素特效 / {effect.category}</span><h2>{effect.name}</h2></div><button className="btn icon" aria-label="收藏当前特效" aria-pressed={favorites.includes(effect.id)} onClick={() => favorite(effect.id)}><Heart size={17}/></button></div>
+      <div className={`pfx-preview bg-${background}`}><span className="pfx-preview-label"><i/>{paused ? '已暂停' : '实时预览'}</span><PixelEffectCanvas effect={effect} paused={paused} options={options} restart={restart} onTime={setTime} canvasRef={canvas}/><small>{effect.module.meta.size.join(' × ')} px</small></div>
+      <div className="pfx-player"><button className="btn icon" aria-label={paused ? '播放特效' : '暂停特效'} onClick={() => setPaused(value => !value)}>{paused ? <Play size={16}/> : <Pause size={16}/>}</button><button className="btn icon" aria-label="重新播放特效" onClick={() => { setRestart(value => value + 1); setTime(0) }}><RotateCcw size={15}/></button><div className="pfx-progress"><span style={{ width: `${Math.min(100, time / effect.module.meta.duration * 100)}%` }}/></div><span>{time.toFixed(1)}s</span><select aria-label="特效播放速度" disabled={busy} value={options.speed} onChange={e => update({ speed: Number(e.target.value) as EffectOptions['speed'] })}>{[.5, 1, 1.5, 2].map(value => <option key={value} value={value}>{value}×</option>)}</select></div>
+      <p className="pfx-description">{effect.description}</p><div className="pfx-tags"><span>{effect.module.meta.loop ? '循环播放' : '单次播放'}</span><span>30 FPS</span><span>透明背景</span></div>
+      <fieldset className="pfx-settings" disabled={busy}><legend>特效参数</legend><div className="pfx-property-label"><span>配色方案</span><span>{FX_PALETTES[options.palette].label}</span></div><div className="pfx-palettes">{Object.entries(FX_PALETTES).map(([key, value]) => <button key={key} aria-label={`${value.label}特效配色`} aria-pressed={options.palette === key} onClick={() => update({ palette: key as EffectOptions['palette'] })}><span style={{ background: value.swatch }}>{options.palette === key && <Check size={13}/>}</span><small>{value.label}</small></button>)}</div>
+        <div className="pfx-setting-row"><span>预览背景</span><div className="pfx-backgrounds">{[['dark', '深色'], ['light', '浅色'], ['checker', '透明']].map(([value, label]) => <button key={value} className={`bg-${value}`} aria-label={`${label}预览背景`} aria-pressed={background === value} onClick={() => setBackground(value)}/>)}</div></div>
+        <label className="pfx-setting-row"><span>水平镜像</span><input type="checkbox" checked={options.mirror} onChange={e => update({ mirror: e.target.checked })}/></label>
+        <div className="pfx-setting-row"><span>粒子变化</span><button className="btn small" onClick={() => update({ seed: options.seed >= 2147483647 ? 0 : options.seed + 1 })}><RotateCcw size={13}/>换一组</button></div>
+      </fieldset>
+      <div className="pfx-project"><label htmlFor="pfx-project">加入项目</label><select id="pfx-project" disabled={busy} value={pid} onChange={e => setPid(e.target.value)}><option value="" disabled>选择项目</option>{projects.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select>
+        {assets.length > 0 && <select aria-label="恢复已保存特效" disabled={busy} value="" onChange={e => restore(e.target.value)}><option value="">恢复已保存的特效 · {assets.length} 份</option>{assets.map(item => <option key={item.id} value={item.id}>{item.name} · {new Date(item.created_at).toLocaleString('zh-CN')}</option>)}</select>}
+        {currentProject ? <><button className="btn primary" disabled={busy} onClick={() => void perform('save')}><Plus size={16}/>{busy ? `正在处理 ${progress}%` : '加入项目资产'}</button><button className="btn" disabled={busy} onClick={() => onOpenAssets(pid)}><FolderOpen size={15}/>查看项目资产</button></> : <button className="btn primary" onClick={onCreate}><Plus size={16}/>新建项目</button>}
+      </div>
+      {error && <p className="pfx-error" role="alert">{error}</p>}
+      <div className="pfx-downloads"><button className="btn small" disabled={busy} onClick={() => void perform('frame')}><Download size={13}/>当前帧 PNG</button><button className="btn small" disabled={busy} onClick={() => void perform('atlas')}>精灵图 PNG</button><button className="btn small" disabled={busy} onClick={() => downloadBlob(new Blob([sheetJson(describeSheet(effect, options), `${effect.name}.png`)], { type: 'application/json' }), `${effect.name}.json`)}>动画 JSON</button></div>
+      <p className="pfx-export-note">精灵图和动画 JSON 配套使用；加入项目后会一并保存帧信息。</p>
+    </aside></div>
+  </section>
+}

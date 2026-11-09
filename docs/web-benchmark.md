@@ -15,6 +15,18 @@
 
 这是小规模功能基准，不代表多题材、复杂工程、趣味性或竞品排名。真实模型运行与判定器自检分别记录，不能混算成功率。
 
+## 内置网页小游戏 Skill 的配对对照
+
+`core/benchmarks/web-game-v1.md` 保存上一版「网页小游戏」正文。以下命令让同一个网页小游戏工程师完成五道任务的 v1/v2 对照。两组都从真实专家入口开始，交付后由独立浏览器判定器操作游戏。先配置下文的评测模型环境变量，并选择一个新的输出目录。
+
+```powershell
+.\.venv\Scripts\python.exe core/scripts/benchmark_web.py --mode live --execution-mode expert --compare-web-skill core/benchmarks/web-game-v1.md --case fix-restart --case create-grid --case add-pause --case fix-mobile-layout --case extend-input-module --repeat 1 --max-requests 36 --max-run-tokens 600000 --timeout 660 --output ../output/web-skill-v1-v2
+```
+
+两组使用同一 Harness、模型、初始工程、其余技能和任务预算，分别通过正常的内置 Skill 路径进入专家请求。每组每题使用独立工程，重复时交替先后顺序。报告在 `skill_methods` 保存两份正文，在各任务的 `skill_requests` 保存实际收到正文的角色、会话、版本及来源。任一组缺少对应请求记录，报告不给出效果差值。
+
+`skill_comparison` 汇总独立判定的通过率、团队修复轮数、模型用量和估算费用。单专家模式没有团队修复轮次，查看重复工具失败及实际请求可了解专家自己的返工。需要测制作人、试玩与 QA 的完整交接时，使用 `--execution-mode team`，另存一份配对报告。暂停或取消的运行保留实际调用和浏览器结果，但整组报告不计算改善差值。费用按服务商价格填写 `--input-price` 和 `--output-price`，未填写时显示未知。浏览器自检单独执行。这组任务覆盖 Web 玩法，不用于推断美术、建模或 Godot 方法的质量。
+
 ## 本地自检，不调用模型
 
 在 `core` 目录执行，输出路径必须为全新目录：

@@ -46,13 +46,17 @@ function createMediaController(initial: Options) {
 
   async function generate(id: string) {
     if (store.getSnapshot().busy.has(id) || generationBusy(store.getSnapshot().jobs[id])) return
+    const previous = store.getSnapshot().jobs[id]
+    const acknowledge = previous?.status === 'interrupted' ? previous.id : undefined
+    if (acknowledge && !window.confirm('上次生成结果尚未确认。重新生成会创建新任务，可能重复计费。请先核对服务商记录；有完整回执时可接回原任务。仍要重新生成吗？')) return
     inFlight.add(id); store.setBusy(id, true); store.setError(id, '')
     let submittedRequest: string | undefined
     try {
       const saved = await options.flush()
       const requestId = requestIds.get(id) ?? crypto.randomUUID()
       submittedRequest = requestId; requestIds.set(id, requestId)
-      const job = await api.generateCanvasNode(pid, { node_id: id, request_id: requestId, expected_revision: saved.revision })
+      const job = await api.generateCanvasNode(pid, { node_id: id, request_id: requestId, expected_revision: saved.revision,
+        acknowledge_job_id: acknowledge })
       requestIds.delete(id)
       if (!alive) return
       if (latestGenerationJob(store.getSnapshot().jobs[id], job).id === job.id) options.set(id, { job_id: job.id })
@@ -64,6 +68,16 @@ function createMediaController(initial: Options) {
       const acknowledged = submittedRequest && store.getSnapshot().jobs[id]?.id === `gen_${submittedRequest}`
       if (alive) { store.setError(id, acknowledged ? '' : errMsg(e)); refresh() }
     } finally { inFlight.delete(id); if (alive) store.setBusy(id, false) }
+  }
+
+  async function resume(id: string) {
+    const job = store.getSnapshot().jobs[id]
+    if (!job?.resumable || job.workflow_id || store.getSnapshot().busy.has(id) || generationBusy(job)) return
+    inFlight.add(id); store.setBusy(id, true); store.setError(id, '')
+    try {
+      receive([await api.resumeCanvasGeneration(pid, job.id)])
+    } catch (e) { if (alive) store.setError(id, errMsg(e)) }
+    finally { inFlight.delete(id); if (alive) { store.setBusy(id, false); refresh() } }
   }
 
   async function upload(file: File) {
@@ -122,7 +136,7 @@ function createMediaController(initial: Options) {
     } finally { if (alive) refresh() }
   }
 
-  return { pid, store, generate, upload, importToNode, rememberAssets, previewWorkflow, startWorkflow, retryWorkflow, cancelWorkflow,
+  return { pid, store, generate, resume, upload, importToNode, rememberAssets, previewWorkflow, startWorkflow, retryWorkflow, cancelWorkflow,
     set: (...args: Parameters<Options['set']>) => options.set(...args), flush: () => options.flush(), getDoc: () => options.getDoc(),
     openWorkbench: (id: string) => options.openWorkbench(id), openTasks: (id?: string) => options.openTasks(id),
     update: (value: Options) => { options = value },

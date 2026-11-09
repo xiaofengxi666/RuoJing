@@ -255,6 +255,8 @@ export const api = {
   files: (pid: string) => request<FileNode[]>('GET', `/api/projects/${enc(pid)}/files`),
   /** data 为 base64（不含 data: 前缀）。 */
   uploadAsset: (pid: string, name: string, data: string) => request<Asset>('POST', `/api/projects/${enc(pid)}/uploads`, { name, data }),
+  uploadPixelEffect: (pid: string, name: string, data: string, pixel_effect: import('./pixel-effects').PixelEffectSheet) =>
+    request<Asset>('POST', `/api/projects/${enc(pid)}/uploads`, { name, data, pixel_effect }),
   file: (pid: string, path: string) =>
     request<FileSnapshot>('GET', `/api/projects/${enc(pid)}/file?path=${enc(path)}`),
   saveFile: (pid: string, path: string, content: string, revision: string) =>
@@ -269,7 +271,8 @@ export const api = {
     request<BuildResult>('POST', `/api/projects/${enc(pid)}/build`, { action, target }),
 
   createRun: (pid: string, body: { prompt: string; mode: RunMode; permission_mode?: PermissionMode; expected_canvas_revision?: string | null; role?: string; skill_ids?: string[]; team_id?: string; quality?: GameQuality; review_plan?: boolean; goal_mode?: boolean; knowledge_enabled?: boolean; attachments?: AttachmentRef[]; workflow?: WorkflowMode; workflow_steps?: string[]; production_route?: ProductionRoute; creation_stage?: CreationStage; validation_brief?: ValidationBrief | null; feedback_id?: string }) =>
-    runSubmissions.submit(`/api/projects/${enc(pid)}/runs`, body,
+    runSubmissions.submit(`/api/projects/${enc(pid)}/runs`,
+      { ...body, ...(body.permission_mode === 'full' ? { full_access_confirmed: true } : {}) },
       submission => request<Run>('POST', `/api/projects/${enc(pid)}/runs`, submission)),
   runs: (pid: string) => request<Run[]>('GET', `/api/projects/${enc(pid)}/runs`),
   runsPage: (pid: string, cursor?: string | null, limit = 30) => request<RunPage>('GET',
@@ -322,8 +325,10 @@ export const api = {
   characterBlenderFrame: (pid: string, nid: string) => request<{ url: string; captured_at: string; label: string }>('POST', `/api/projects/${enc(pid)}/canvas/${enc(nid)}/character-workflow/blender-frame`),
   characterAvatarSettings: (pid: string, nid: string, body: import('./types').CharacterChange & { avatar_meta: import('./types').CharacterAvatarMeta; upgrade: boolean }) =>
     request<import('./types').CharacterWorkflowResponse>('POST', `/api/projects/${enc(pid)}/canvas/${enc(nid)}/character-workflow/avatar-settings`, body),
-  generateCanvasNode: (pid: string, body: { node_id: string; request_id: string; expected_revision: string | null }) =>
+  generateCanvasNode: (pid: string, body: { node_id: string; request_id: string; expected_revision: string | null; acknowledge_job_id?: string }) =>
     request<import('./types').CanvasGenerationJob>('POST', `/api/projects/${enc(pid)}/canvas/generations`, body),
+  resumeCanvasGeneration: (pid: string, id: string) =>
+    request<import('./types').CanvasGenerationJob>('POST', `/api/projects/${enc(pid)}/canvas/generations/${enc(id)}/resume`),
   saveCanvas: (pid: string, doc: CanvasDoc, expected_revision: string | null) =>
     request<{ revision: string }>('PUT', `/api/projects/${enc(pid)}/canvas`, { doc, expected_revision }),
   validateCanvas: (pid: string, doc: unknown) => request<{ doc: CanvasDoc }>('POST', `/api/projects/${enc(pid)}/canvas/validate`, { doc }),
