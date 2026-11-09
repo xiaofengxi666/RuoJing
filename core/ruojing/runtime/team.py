@@ -15,6 +15,7 @@ from ..capabilities import engineer_for
 from ..quality import quality_prompt, quality_snapshot
 from ..iteration import STAGES, ValidationBrief, ensure_idle, iteration_prompt, resolve_feedback
 from ..project_memory import memory_prompt
+from ..conversations import conversation_prompt
 from ..playtesting import scenario_key
 from ..storage import new_id, safe_join
 from ..pricing import summarize_calls
@@ -281,7 +282,8 @@ class Team:
               harness_snapshot: HarnessSnapshot | None = None, creation_stage: str | None = None,
               validation_brief: dict | None = None, feedback_id: str | None = None,
               permission_mode: str = "auto", character_stage: dict | None = None,
-              persist_project_settings: bool = True, full_access_confirmed: bool = False) -> dict:
+              persist_project_settings: bool = True, full_access_confirmed: bool = False,
+              conversation_id: str | None = None) -> dict:
         if permission_mode not in {"ask", "auto", "full"}:
             raise ValueError("权限模式须为 ask、auto 或 full")
         if permission_mode == "full" and not full_access_confirmed:
@@ -371,6 +373,7 @@ class Team:
             run["plan_summary"] = str(canvas_plan.get("summary") or "")
         if canvas:
             run["canvas"] = canvas
+        self.services.storage.conversations.bind(run, conversation_id)
         project_updates = dict(production_route=production_route)
         if creation_stage is not None:
             project_updates.update(creation_stage=creation_stage, validation_brief=brief)
@@ -769,6 +772,12 @@ class Team:
             if not run.get("base_version_id"):
                 base = self.services.storage.history.capture(pid, kind="run_start", label="运行前：" + run["prompt"][:100])
                 run["base_version_id"] = base["id"]
+                self._save(run)
+            if run.get("conversation_id") and "conversation" not in run.get("context", {}):
+                budget = min(12000, int(run.get("runtime_settings", {}).get("context_budget", 160000)) // 5)
+                run.setdefault("context", {})["conversation"] = self.services.storage.conversations.snapshot(
+                    pid, run["conversation_id"], before_sequence=run["conversation_sequence"],
+                    query=run["prompt"], budget=budget)
                 self._save(run)
             if "project_memories" not in run.get("context", {}):
                 run.setdefault("context", {})["project_memories"] = (
@@ -1788,6 +1797,7 @@ class Team:
             dynamic.append(context_prompt(run.get("context", {}), role.id, query=query,
                                           skill_ids=(task or {}).get("skill_ids") or None))
             dynamic.append(memory_prompt(run.get("context", {}).get("project_memories", [])))
+            dynamic.append(conversation_prompt(run.get("context", {}).get("conversation")))
             if profile := run.get("context", {}).get("team"):
                 dynamic.append(f"# 自定义专家团：{profile['name']}\n{profile['description']}\n"
                                f"协作要求：{profile['instructions']}\n"

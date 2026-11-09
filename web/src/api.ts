@@ -1,7 +1,7 @@
 import { accessHeaders, accessExpired } from './access.ts'
 import { RunSubmissions } from './run-submission.ts'
 import type { RuntimeOverview } from './runtime-overview.ts'
-import type { RunPage, RunSummary } from './types'
+import type { ConversationList, RunPage, RunSummary } from './types'
 import type { CreationStage, ValidationBrief, IterationFeedback, IterationFeedbackInput, IterationDraft } from './types'
 import type {
   CapabilityInventory,
@@ -270,13 +270,18 @@ export const api = {
   build: (pid: string, action: BuildAction, target?: string) =>
     request<BuildResult>('POST', `/api/projects/${enc(pid)}/build`, { action, target }),
 
-  createRun: (pid: string, body: { prompt: string; mode: RunMode; permission_mode?: PermissionMode; expected_canvas_revision?: string | null; role?: string; skill_ids?: string[]; team_id?: string; quality?: GameQuality; review_plan?: boolean; goal_mode?: boolean; knowledge_enabled?: boolean; attachments?: AttachmentRef[]; workflow?: WorkflowMode; workflow_steps?: string[]; production_route?: ProductionRoute; creation_stage?: CreationStage; validation_brief?: ValidationBrief | null; feedback_id?: string }) =>
+  conversations: (pid: string) => request<ConversationList>('GET', `/api/projects/${enc(pid)}/conversations`),
+  createConversation: (pid: string, sourceId?: string) => request<ConversationList>('POST',
+    `/api/projects/${enc(pid)}/conversations`, { source_id: sourceId }),
+  activateConversation: (pid: string, cid: string) => request<ConversationList>('POST',
+    `/api/projects/${enc(pid)}/conversations/${enc(cid)}/activate`),
+  createRun: (pid: string, body: { prompt: string; conversation_id?: string; mode: RunMode; permission_mode?: PermissionMode; expected_canvas_revision?: string | null; role?: string; skill_ids?: string[]; team_id?: string; quality?: GameQuality; review_plan?: boolean; goal_mode?: boolean; knowledge_enabled?: boolean; attachments?: AttachmentRef[]; workflow?: WorkflowMode; workflow_steps?: string[]; production_route?: ProductionRoute; creation_stage?: CreationStage; validation_brief?: ValidationBrief | null; feedback_id?: string }) =>
     runSubmissions.submit(`/api/projects/${enc(pid)}/runs`,
       { ...body, ...(body.permission_mode === 'full' ? { full_access_confirmed: true } : {}) },
       submission => request<Run>('POST', `/api/projects/${enc(pid)}/runs`, submission)),
   runs: (pid: string) => request<Run[]>('GET', `/api/projects/${enc(pid)}/runs`),
-  runsPage: (pid: string, cursor?: string | null, limit = 30) => request<RunPage>('GET',
-    `/api/projects/${enc(pid)}/runs/page?limit=${limit}${cursor ? `&cursor=${enc(cursor)}` : ''}`),
+  runsPage: (pid: string, cursor?: string | null, limit = 30, conversationId?: string | null) => request<RunPage>('GET',
+    `/api/projects/${enc(pid)}/runs/page?limit=${limit}${cursor ? `&cursor=${enc(cursor)}` : ''}${conversationId ? `&conversation_id=${enc(conversationId)}` : ''}`),
   activeRuns: (pid: string) => request<RunSummary[]>('GET', `/api/projects/${enc(pid)}/runs/active`),
   run: (rid: string) => request<Run>('GET', `/api/runs/${enc(rid)}`),
   cancelRun: (rid: string) => request<unknown>('POST', `/api/runs/${enc(rid)}/cancel`),

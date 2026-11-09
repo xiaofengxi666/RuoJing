@@ -192,7 +192,16 @@ export type KnowledgeSourceIssue = { path: string; kind: 'conflict' | 'missing' 
 export type KnowledgeSource = Omit<KnowledgeSourceFields, 'token' | 'app_secret'> & { id: string; version: number; created_at: string; running: boolean; has_token: boolean; has_app_secret: boolean; next_sync_at: string | null; last_status: 'idle' | 'completed' | 'cancelled' | 'failed'; last_attempt_at?: string; detached_paths: string[]; last_error: string; file_count: number; document_count: number; last_result: { at: string; trigger?: 'manual' | 'scheduled'; created: number; updated: number; unchanged: number; detached: number; retained?: number; issues: KnowledgeSourceIssue[] } | null }
 // skills 为预先选定、整段注入的 Skill；skill_catalog 为自动模式下冻结、由专家按需加载的目录。
 // knowledge 为整段注入的本项目知识（旧版运行为按需求截取的片段）；knowledge_catalog 为冻结、由专家按需读取的知识目录。
-export type RunContext = { captured_at: string; workspace?: Pick<WorkspaceContext, 'project_id' | 'version' | 'policy' | 'legacy'>; knowledge_enabled?: boolean; skills: Skill[]; skill_catalog?: Skill[]; memories: MemoryItem[]; project_memories?: ProjectMemory[]; knowledge: (KnowledgeVersion & { truncated?: boolean })[]; knowledge_catalog?: (KnowledgeVersion & { digest: string })[]; knowledge_index?: KnowledgeIndexEntry[]; omitted_knowledge: number; omitted_skills: number; team?: TeamProfile }
+export type ConversationContext = {
+  version: 1; conversation_id: string; title: string; captured_at: string; inherited_from: string | null
+  source_run_ids: string[]; total_turns: number; omitted_turns: number; truncated: boolean; text: string
+}
+export type ProjectConversation = {
+  id: string; title: string; created_at: string; updated_at: string; run_count: number
+  last_run_id: string | null; status: RunStatus | null; inherited_from: string | null
+}
+export type ConversationList = { items: ProjectConversation[]; active_id: string; default_id: string }
+export type RunContext = { captured_at: string; conversation?: ConversationContext; workspace?: Pick<WorkspaceContext, 'project_id' | 'version' | 'policy' | 'legacy'>; knowledge_enabled?: boolean; skills: Skill[]; skill_catalog?: Skill[]; memories: MemoryItem[]; project_memories?: ProjectMemory[]; knowledge: (KnowledgeVersion & { truncated?: boolean })[]; knowledge_catalog?: (KnowledgeVersion & { digest: string })[]; knowledge_index?: KnowledgeIndexEntry[]; omitted_knowledge: number; omitted_skills: number; team?: TeamProfile }
 export type SkillLoad = { skill_id: string; name: string; version: number; role: string; task_id: string | null; session_id: string; ts: string }
 export type KnowledgeRead = { knowledge_id: string; title: string; version: number; role: string; task_id: string | null; session_id: string; ranges: [number, number][]; chars: number; ts: string }
 
@@ -448,6 +457,8 @@ export type AttachmentRef = { kind: 'asset' | 'file'; ref: string }
 export type RunAttachment = AttachmentRef & { name: string; asset_kind?: AssetKind; source?: string }
 
 export type Run = {
+  conversation_id?: string
+  conversation_sequence?: number
   permission_mode?: PermissionMode
   creation_stage?: CreationStage | null
   validation_brief?: ValidationBrief | null
@@ -508,6 +519,7 @@ export type Run = {
 
 /** List rows omit execution context, outputs, tool arguments and replay events. */
 export type RunSummary = Pick<Run, 'id' | 'project_id' | 'prompt' | 'mode' | 'role' | 'requested_mode' | 'status'
+  | 'conversation_id' | 'conversation_sequence'
   | 'created_at' | 'finished_at' | 'production_route' | 'creation_stage' | 'validation_brief' | 'feedback_id'
   | 'plan_summary' | 'summary' | 'error'> & {
   tasks: Pick<Task, 'id' | 'title' | 'status' | 'role' | 'superseded'>[]

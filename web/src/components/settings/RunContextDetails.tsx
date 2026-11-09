@@ -29,6 +29,13 @@ export default function RunContextDetails({ context, loads = [], reads = [], cal
   const skillCount = `${context.skills.length} 个 Skill` + (catalog.length ? ` · 按需加载 ${loadedIds.size}/${catalog.length}` : '')
   const knowledgeCount = context.knowledge_enabled === false ? '本次未启用知识库' : `${context.knowledge.length} 条知识` + (shelf.length + index.length ? ` · 按需查阅 ${readIds.size}/${shelf.length + index.length}` : '')
   return <details className="run-context"><summary>本次参考 · {skillCount} · {context.memories.length} 条记忆 · {knowledgeCount}</summary><div className="run-context-body"><p>在 {fmtTime(context.captured_at)} 保存的参考内容，后续修改不影响本次任务。</p>
+    {context.conversation && <div><h4>聊天上下文 · {context.conversation.title}</h4>
+      <p>选入 {context.conversation.source_run_ids.length} / {context.conversation.total_turns} 轮历史
+        {context.conversation.inherited_from && ` · 继承「${context.conversation.inherited_from}」的摘要`}
+        {context.conversation.truncated && ' · 部分内容按长度节选'}。
+        完整记录可在对应聊天的运行记录中查看。</p>
+      <details><summary>查看本轮保存的历史上下文</summary><pre>{context.conversation.text || '这是本聊天的第一轮，尚无历史对话。'}</pre></details>
+    </div>}
     {context.workspace && <p>工作空间 {context.workspace.project_id} · 配置 v{context.workspace.version} · 已共享：{([
       ['shared_skills', '技能'], ['shared_memory', '个人偏好'], ['shared_knowledge', '知识'], ['shared_mcps', 'MCP'],
     ] as const).filter(([key]) => context.workspace!.policy[key]).map(([, label]) => label).join('、') || '仅本项目资料'}</p>}

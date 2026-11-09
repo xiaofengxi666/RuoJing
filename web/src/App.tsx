@@ -382,9 +382,11 @@ export default function App() {
                 project={project}
                 tab={view.tab}
                 initialRunId={view.runId}
+                onInitialRunConsumed={rid => setView(current => current.kind === 'project' && current.runId === rid
+                  ? { kind: 'project', tab: current.tab } : current)}
                 initialDraft={templateDraft?.pid === project.id ? templateDraft.text : undefined}
                 onInitialDraftConsumed={() => setTemplateDraft(null)}
-                onTab={(tab) => setView({ kind: 'project', tab, runId: view.runId })}
+                onTab={(tab) => setView({ kind: 'project', tab })}
                 onProjectUpdated={updateProject}
                 onError={setError}
                 onDeleted={async () => {

@@ -44,6 +44,7 @@ from .replay_api import router as replay_router
 from .task_changes_api import router as task_changes_router
 from .iteration_api import router as iteration_router
 from .runtime_api import router as runtime_router
+from .conversation_api import router as conversation_router
 from .submissions import PlanDecisionIn, ResumeIn, Submission as RunIn
 from .always_on import AlwaysOn
 from .providers import image as image_providers
@@ -95,6 +96,7 @@ app.include_router(replay_router)
 app.include_router(task_changes_router)
 app.include_router(iteration_router)
 app.include_router(runtime_router)
+app.include_router(conversation_router)
 app.include_router(library_router)
 app.include_router(skill_market_router)
 app.include_router(capability_router)
@@ -631,15 +633,20 @@ async def list_runs(request: Request, pid: str):
 
 
 @app.get("/api/projects/{pid}/runs/page")
-async def runs_page(request: Request, pid: str, limit: int = Query(30, ge=1, le=100), cursor: str | None = None):
+async def runs_page(request: Request, pid: str, limit: int = Query(30, ge=1, le=100), cursor: str | None = None,
+                    conversation_id: str | None = None):
     from .run_index import summary
     _project(request, pid)
     try:
-        page = services(request).storage.runs_page(pid, limit=limit, cursor=cursor)
+        page = services(request).storage.runs_page(pid, limit=limit, cursor=cursor, conversation_id=conversation_id)
     except ValueError as error:
         raise HTTPException(400, str(error)) from None
     live = request.app.state.team.runs
     page["items"] = [summary(live[item["id"]]) if item["id"] in live else item for item in page["items"]]
+    if conversation_id is not None:
+        for item in page["items"]:
+            item.setdefault("conversation_id", conversation_id)
+            item.setdefault("conversation_sequence", 0)
     return page
 
 

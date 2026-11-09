@@ -145,6 +145,8 @@ class Storage:
         self.history = ProjectHistory(self)
         from .project_memory import ProjectMemory
         self.memory = ProjectMemory(self)
+        from .conversations import ProjectConversations
+        self.conversations = ProjectConversations(self)
 
     # ---- projects -------------------------------------------------------------------------------
     def project_dir(self, pid: str) -> Path:
@@ -643,8 +645,10 @@ class Storage:
                 continue
         return sorted(runs, key=lambda r: (r["created_at"], r["id"]), reverse=True)
 
-    def runs_page(self, pid: str, *, limit=30, cursor=None) -> dict:
+    def runs_page(self, pid: str, *, limit=30, cursor=None, conversation_id=None) -> dict:
         self.project_dir(pid)
+        if conversation_id is not None:
+            return self.conversations.page(pid, conversation_id, limit=limit, cursor=cursor)
         return self.run_index.page(pid, limit=limit, cursor=cursor)
 
     def active_runs(self, pid=None, *, statuses=None) -> list[dict]:
