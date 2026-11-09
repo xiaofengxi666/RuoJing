@@ -138,10 +138,10 @@
 .moon-home-art {
   position: absolute;
   z-index: 1;
-  top: 2px;
+  top: 34px;
   right: 0;
-  width: calc(100% - var(--browse-width) - 24px);
-  height: 416px;
+  width: calc((100% - var(--browse-width) - 24px) * .84);
+  height: 352px;
   isolation: isolate;
   transform-origin: 62% 50%;
   transition: opacity 260ms ease, transform var(--travel);
@@ -275,7 +275,7 @@
   .moon-home-hero { --browse-width: 55%; }
   .home .hero-composer .moon-toolbar { grid-template-rows: minmax(74px,auto) 41px; }
   .moon-home-hero[data-mode=write] .hero-composer .moon-toolbar { grid-template-rows: minmax(74px,auto) 0px; }
-  .moon-home-art { height: 370px; top: 20px; }
+  .moon-home-art { height: 314px; top: 48px; }
   .moon-editor .mascot { --size: 108px; --pad: 16px; right: 12px; }
   .model-workbench-modal .mw-layout { grid-template-columns: 180px minmax(0,1fr) 245px; }
 }
