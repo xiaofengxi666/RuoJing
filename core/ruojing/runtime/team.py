@@ -283,7 +283,7 @@ class Team:
               validation_brief: dict | None = None, feedback_id: str | None = None,
               permission_mode: str = "auto", character_stage: dict | None = None,
               persist_project_settings: bool = True, full_access_confirmed: bool = False,
-              conversation_id: str | None = None) -> dict:
+              development_team: dict | None = None, conversation_id: str | None = None) -> dict:
         if permission_mode not in {"ask", "auto", "full"}:
             raise ValueError("权限模式须为 ask、auto 或 full")
         if permission_mode == "full" and not full_access_confirmed:
@@ -325,7 +325,21 @@ class Team:
         production = quality_snapshot(selected_quality, self.services.settings, stage=creation_stage)
         if team_id and mode != "team":
             raise ValueError("自定义专家团只能用于专家团协作模式")
-        profile = self.services.library.team_snapshot(team_id, project["engine"]) if team_id else None
+        if development_team is not None:
+            # A development trial freezes a validated preset without installing it globally.
+            # Recovery continues to use context.team, just like an installed team's snapshot.
+            from ..capabilities import TeamInput
+            if team_id or mode != "team" or workflow == "direct":
+                raise ValueError("开发预设试运行须使用独立的专家团流程")
+            definition = TeamInput.model_validate({key: value for key, value in development_team.items()
+                                                   if key in TeamInput.model_fields})
+            if definition.engine != project["engine"] or not definition.enabled:
+                raise ValueError("试运行专家预设未启用或与项目引擎不匹配")
+            profile = dict(definition.model_dump(exclude={"expected_version"}), id=development_team["id"],
+                           version=development_team["version"], updated_at=development_team["updated_at"])
+            team_id = profile["id"]
+        else:
+            profile = self.services.library.team_snapshot(team_id, project["engine"]) if team_id else None
         if profile and production_route != "auto":
             required = "web_engineer" if production_route == "html" else "modeler"
             if required not in {member["role"] for member in profile["members"]}:

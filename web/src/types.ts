@@ -171,7 +171,9 @@ export type TaskDiffs = { run_id: string; task_id: string; changes: TaskDiff[]; 
 export type MCPFields = { name: string; description: string; enabled: boolean; trusted: boolean; transport: 'http' | 'stdio'; url: string; command: string; args: string[]; env: Record<string, string>; headers: Record<string, string>; roles: string[] }
 export type MCPServer = MCPFields & { id: string; version: number; updated_at: string }
 export type MCPDiscovery = { tools: { name: string; description?: string; inputSchema?: Record<string, unknown> }[]; truncated: boolean; protocol: string }
-export type PluginManifest = { name: string; description: string; version: string; skills: Omit<SkillFields, 'activation'>[] }
+export type PluginCanvasPreset = { name: string; description: string; kind: 'rule' | 'params' | 'entity' | 'level';
+  role?: string | null; skill_names?: string[]; skill_ids?: string[]; tools?: string[]; model?: string | null; group?: string | null; data: Record<string, unknown> }
+export type PluginManifest = { name: string; description: string; version: string; skills: Omit<SkillFields, 'activation'>[]; canvas?: PluginCanvasPreset[] }
 export type Plugin = Omit<PluginManifest, 'version'> & { id: string; version: number; manifest_version: string; enabled: boolean }
 // Blender 实时通道（dsh-blender-plugin）：启用后 3D 建模师才获得 blender_rt_* 工具。
 export type BlenderRTExtension = { enabled: boolean; version: number; updated_at: string | null; backend_url: string }

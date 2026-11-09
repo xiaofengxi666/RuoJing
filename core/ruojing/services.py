@@ -98,6 +98,8 @@ class Services:
         from .game_templates import GameTemplates
         self.templates = GameTemplates(self)
         self.reload()
+        from .development import Development
+        self.development = Development(self)
         from .modeling.scene_observer import SceneObserver
         self.scene_observer = SceneObserver(self)
 

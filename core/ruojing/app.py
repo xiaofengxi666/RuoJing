@@ -23,6 +23,7 @@ from .library import LibraryConflict
 from .pixel_effects import PixelEffectSheet
 from .library_api import router as library_router
 from .skill_market_api import router as skill_market_router
+from .development_api import router as development_router
 from .capability_api import router as capability_router
 from .model_api import router as model_router
 from .storage_api import router as storage_router
@@ -83,6 +84,7 @@ async def lifespan(app: FastAPI):
         await app.state.always_on.close()
         await services.library.sources.close()
         await services.skilldev.shutdown()
+        await services.development.shutdown()
         await app.state.team.shutdown()
         await services.scene_observer.close()
         if close := getattr(services.model, "aclose", None):
@@ -99,6 +101,7 @@ app.include_router(runtime_router)
 app.include_router(conversation_router)
 app.include_router(library_router)
 app.include_router(skill_market_router)
+app.include_router(development_router)
 app.include_router(capability_router)
 app.include_router(model_router)
 app.include_router(storage_router)
