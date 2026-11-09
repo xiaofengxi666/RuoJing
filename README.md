@@ -19,7 +19,7 @@
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-5b67d6" alt="License: Apache-2.0"></a>
-  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-0.4.1-5b67d6" alt="Version: 0.4.1"></a>
+  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-0.4.2-5b67d6" alt="Version: 0.4.2"></a>
   <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/status-development-8b5cf6" alt="Status: development"></a>
   <img src="https://img.shields.io/badge/Python-3.11%2B-3776ab" alt="Python: 3.11+">
   <img src="https://img.shields.io/badge/Node.js-24%2B-339933" alt="Node.js: 24+">
@@ -49,15 +49,20 @@
 | 多引擎与游戏资产 | 支持 Web、Godot、Cocos、Unity、Unreal、微信小程序、Android 的对应适配，以及 AOT 首期 Web + Windows 运行验证；提供图像生成、3D 资产、Blender 实时建模和角色动画管线。 |
 | 游戏特效 | 在「像素特效」分类预览 12 款 pixelfx 效果，调整配色、速度和镜像，保存到项目资产，导出透明精灵图与动画 JSON。[用法](docs/pixel-effects.md) |
 | Skill、知识与项目记忆 | 选择或定制制作方法，引用有来源和版本的知识，保留项目决定；工作空间可从失败证据创建待评测候选，支持历史与人工发布。[用法](docs/skill-evolution.md) |
+| 生态开发工作台 | 对话生成和编辑 Skill、专家预设、技能与画布模板插件包；独立项目试运行，保留版本和调用记录，安装副本或导出分享。[用法](docs/ecosystem-development.md) |
 | Harness 配置与评测 | 按运行冻结角色和提示词配置，通过 CLI/API 选择变体；支持工具指南版本管理、生命周期 Hook、定向源码互评及六题 Web 隔离 A/B。[用法](docs/harness.md) · [v2 配置](docs/harness-v2.md) |
 | 可追溯的制作过程 | 查看任务文件差异、运行预算与估算费用；中断后核对并恢复，通过只读回放查看当时的任务与工具动态。 |
 | 从交付到变现 | 导出源码、构建产物与独立商店；支持试玩、支付宝网页收款、付费访问、购买恢复和退款撤权。 |
 
 ## 最新动态
 
-当前开发分支为 **`develop/0.4.1`**。首页星灵支持拖动旋转和深浅主题光照，创作画布使用紧凑导航，3D 工作台可全窗口预览。游戏特效增加像素分类，六项内置制作 Skill 可查看正文和调用记录。[完整更新记录](CHANGELOG.md)
+当前开发分支为 **`develop/0.4.2`**，源码版本为 **0.4.2**。新增[生态开发工作台](docs/ecosystem-development.md)，支持从已有项目提炼 Skill、专家预设与插件；项目「专家团」支持[多个聊天与上下文续接](docs/project-conversations.md)。首页星灵、全窗口 3D 工作台、像素特效与六项内置制作 Skill 继续保留。[完整更新记录](CHANGELOG.md)
 
 openJiuwen 智能体创意大赛的演示文稿、架构图、技术方案、创意亮点、素材来源和实测参考已按初赛提交要求分为六个文件夹。[初赛材料](docs/contest/openjiuwen/)
+
+**0.4.2 本地测试版 · 2026-11-09**
+
+Windows x64 安装包包含生态开发、项目能力提炼和多聊天上下文续接。已完成对应模块回归、桌面/手机浏览器检查及随包启动验证。[安装包与验证记录](docs/evidence/release-0.4.2.md)
 
 **0.4.0 测试版重建 · 2026-11-05**
 
@@ -209,7 +214,9 @@ npm --prefix web run build
 | [专家运行时](docs/expert-runtime.md) · [异步资产任务与定向补充](docs/async-runtime.md) · [运行回放](docs/run-replay.md) | 协作、后台资产执行、定向消息、上下文、故障恢复与只读时间线。 |
 | [能力状态与交付](docs/capabilities-and-delivery.md) · [AOT 桥接](docs/aot-bridge.md) | 配置、连接、操作支持与执行结果分离；Web + Windows 共享核心验证。 |
 | [项目位置](docs/project-locations.md) · [版本历史](docs/project-history.md) · [工作空间](docs/workspace-runtime.md) | 源码位置、回滚、项目记忆、常驻任务与入口。 |
+| [项目聊天与上下文续接](docs/project-conversations.md) | 多聊天切换、交接摘要、提交顺序与每轮历史快照。 |
 | [Skill 演进](docs/skill-evolution.md) · [知识来源](docs/knowledge-sources.md) · [Agentic Hub 对接](docs/openjiuwen-integration.md) | 技能版本、候选评测、来源同步与技能包导出。 |
+| [生态开发工作台](docs/ecosystem-development.md) | 从开发草稿到试运行、本地安装、插件画布模板和 Skill 发布。 |
 | [创作模板与方法复用](docs/game-templates.md) | 从已验收版本保存模板、AI 整理改造项、关联 Skill 和创建独立新项目。 |
 | [游戏工作室技能包](docs/game-studio-skills.md) | 参考 Claude Code Game Studios 的 6 个中文流程技能：简报、交接、范围、可玩切片、试玩反馈与交付检查。 |
 | [图像生成](docs/image-generation-setup.md) · [Blender 实时通道](docs/dsh-blender-setup.md) · [角色动画](docs/character-animation.md) | 外部生成能力、实时建模、绑骨与精灵图管线。 |
