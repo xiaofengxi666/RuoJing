@@ -4,7 +4,13 @@ import { byCreatedDesc } from './feed.ts'
 export function mergeRunSummaries(current: RunSummary[], incoming: RunSummary[]): RunSummary[] {
   const records = new Map(current.map(run => [run.id, run]))
   incoming.forEach(run => records.set(run.id, run))
-  return [...records.values()].sort(byCreatedDesc)
+  return [...records.values()].sort((a, b) => {
+    if (a.conversation_id && a.conversation_id === b.conversation_id) {
+      const sequence = (b.conversation_sequence ?? 0) - (a.conversation_sequence ?? 0)
+      if (sequence) return sequence
+    }
+    return byCreatedDesc(a, b)
+  })
 }
 
 /** Serializes load-more and discards responses invalidated by refresh/project changes. */

@@ -75,7 +75,8 @@ def create_server(client=None):
                     workflow_steps: list[Literal["design", "model", "viewer", "audio"]] | None = None,
                     production_route: ProductionRoute | None = None,
                     harness_id: str = "default", creation_stage: CreationStage | None = None,
-                    validation_brief: ValidationBrief | None = None, feedback_id: str | None = None) -> dict:
+                    validation_brief: ValidationBrief | None = None, feedback_id: str | None = None,
+                    conversation_id: str | None = None) -> dict:
         """Start work that may modify project files. Reuse request_id only to retry identical content.
 
         Read get_run, then decide_plan after the user approves. References are existing project files/assets.
@@ -90,7 +91,7 @@ def create_server(client=None):
                         permission_mode=permission_mode, full_access_confirmed=full_access_confirmed,
                         workflow=workflow, workflow_steps=workflow_steps or [], production_route=production_route,
                         harness_id=harness_id, creation_stage=creation_stage,
-                        validation_brief=validation_brief, feedback_id=feedback_id)
+                        validation_brief=validation_brief, feedback_id=feedback_id, conversation_id=conversation_id)
         return core.submit(project_id, task.model_dump(), channel="mcp", request_id=request_id)
 
     @server.tool(annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False))

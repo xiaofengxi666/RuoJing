@@ -1,9 +1,10 @@
-import { useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, errMsg } from '../api'
 import { applyTemplateParameters, canvasStatus, parameterKey, templateParameters, type TemplateParameter, type CanvasFilter, type CanvasTemplate } from '../canvas-workbench'
 import { hasItems, newId } from '../canvas'
 import { resolveReference } from '../canvas-rules'
-import type { CanvasDoc, CanvasNode } from '../types'
+import { availablePluginTemplates, pluginTemplateDoc } from '../canvas-plugin-templates'
+import type { CanvasDoc, CanvasNode, Plugin } from '../types'
 import Modal from './Modal'
 
 const KEY = 'ruojing.canvasTemplates.v1'
@@ -24,6 +25,14 @@ export default function CanvasLibrary(p: Props) {
   const [error, setError] = useState(''), [incoming, setIncoming] = useState<{ name: string; doc: CanvasDoc; parameters: TemplateParameter[] } | null>(null), [busy, setBusy] = useState(false)
   const [exposed, setExposed] = useState<Set<string>>(new Set()), [values, setValues] = useState<Record<string, string>>({})
   const [searchLimit, setSearchLimit] = useState(SEARCH_PAGE_SIZE)
+  const [plugins, setPlugins] = useState<Plugin[]>([]), [loadingPlugins, setLoadingPlugins] = useState(false)
+  const [pluginError, setPluginError] = useState('')
+  const loadPlugins = useCallback(async () => {
+    setLoadingPlugins(true); setPluginError('')
+    try { setPlugins(await api.plugins()) } catch (failure) { setPluginError(errMsg(failure)) } finally { setLoadingPlugins(false) }
+  }, [])
+  useEffect(() => { void loadPlugins() }, [loadPlugins])
+  const pluginTemplates = availablePluginTemplates(plugins)
   const file = useRef<HTMLInputElement>(null)
   const chosen: CanvasDoc = { version: 1, nodes: p.doc.nodes.filter(n => p.selection.has(n.id)), edges: p.doc.edges.filter(e => p.selection.has(e.from) && p.selection.has(e.to)), removed: [], viewport: null }
   const groups = [...new Set(p.doc.nodes.map(n => n.layout_group).filter((s): s is string => !!s))]
@@ -54,6 +63,12 @@ export default function CanvasLibrary(p: Props) {
         <button className="btn" disabled={!chosen.nodes.length} onClick={() => downloadCanvas(chosen, name || '画布子图', 'template', parameters)}>导出选中子图</button></div>
       <p className="cv-hint">可公开最多 20 个参数，插入时填写各副本的值。模板为独立副本；内部引用随新 ID 重映射，外部引用需重新选择。</p>
       {templates.map(t => <div key={t.id} className="cv-library-row"><span>{t.name}</span><button disabled={busy} onClick={() => void prepare(t.doc,t.name,t.parameters)}>插入</button><button aria-label={`删除模板${t.name}`} onClick={() => persist(templates.filter(v => v.id !== t.id))}>删除</button></div>)}
+    </section>
+    <section className="cv-plugin-templates"><h3>插件模板</h3><p className="cv-hint">来自已启用插件，预览后插入为独立节点，保留绑定的 Skill 和专家。</p>
+      <button className="btn" disabled={loadingPlugins} onClick={() => void loadPlugins()}>{loadingPlugins ? '读取中…' : '刷新插件模板'}</button>
+      {pluginTemplates.map(({ id, plugin, preset, ready }) => <div className="cv-library-row" key={id}><span title={preset.description}>{preset.name}<small className="muted"> · {plugin.name}{!ready ? '（所需 Skill 已停用）' : ''}</small></span><button disabled={busy || !ready} onClick={() => void prepare(pluginTemplateDoc(plugin, preset), preset.name)}>预览插入</button></div>)}
+      {!loadingPlugins && !pluginTemplates.length && !pluginError && <p className="cv-hint">暂无插件模板。可在「生态开发」创建技能插件包并安装。</p>}
+      {pluginError && <p className="cv-workbench-error" role="alert">{pluginError}</p>}
     </section>
     <section><h3>画布导入 / 导出</h3><div className="cv-workbench-actions"><button className="btn" onClick={() => downloadCanvas(p.doc,'规则画布')}>导出完整画布</button><button className="btn" disabled={busy} onClick={() => file.current?.click()}>导入 JSON</button></div>
       <input ref={file} hidden type="file" accept=".json,application/json" onChange={e => { const selected = e.target.files?.[0]; e.target.value = ''; if (!selected) return; if (selected.size > 1_000_000) { setError('文件不能超过 1 MB'); return } void selected.text().then(text => { const raw = JSON.parse(text); return prepare(raw.doc ?? raw, selected.name, raw.parameters) }).catch(e => setError(errMsg(e))) }} />

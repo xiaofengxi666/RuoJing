@@ -54,6 +54,7 @@ type Props = {
   project: Project
   tab: Tab
   initialRunId?: string
+  onInitialRunConsumed?: (runId: string) => void
   initialDraft?: string
   onInitialDraftConsumed?: () => void
   onTab: (tab: Tab) => void
@@ -62,7 +63,7 @@ type Props = {
   onDeleted: () => void
 }
 
-export default function ProjectView({ project, tab, initialRunId, initialDraft, onInitialDraftConsumed, onTab, onProjectUpdated, onError, onDeleted }: Props) {
+export default function ProjectView({ project, tab, initialRunId, onInitialRunConsumed, initialDraft, onInitialDraftConsumed, onTab, onProjectUpdated, onError, onDeleted }: Props) {
   const { engines } = useMeta()
   const notify = useToast()
   const { subscribe, connected } = useProjectEvents(project.id)
@@ -290,7 +291,9 @@ export default function ProjectView({ project, tab, initialRunId, initialDraft, 
             <span className="muted">在这里描述需求，切换到「试玩」检查游戏效果。</span><span className="grow"/>
             <UndoRunButton pid={project.id} active={active} onRestored={refreshProject} onHistory={() => onTab('history')}/>
           </div>}
-          <TeamPanel project={project} subscribe={subscribe} initialRunId={initialRunId} onOpenTab={onTab} draft={draft} iterationDraft={iterationDraft} onDraftConsumed={clearDraft}/>
+          <TeamPanel project={project} subscribe={subscribe}
+            initialRunId={initialRunId} onInitialRunConsumed={onInitialRunConsumed}
+            onOpenTab={onTab} draft={draft} iterationDraft={iterationDraft} onDraftConsumed={clearDraft}/>
         </>}
         {tab === 'assets' && <AssetsPanel project={project} subscribe={subscribe} />}
         {tab === 'workspace' && <WorkspacePanel project={project} subscribe={subscribe} onBuilt={refreshProject} />}

@@ -74,6 +74,7 @@ def parser():
         cmd.add_argument("--role")
         cmd.add_argument("--team-id")
         cmd.add_argument("--harness-id", default="default", help="Core 数据目录 harnesses/ 下的变体 id，默认使用内置配置")
+        cmd.add_argument("--conversation-id", help="继续本项目中已有的聊天；省略时使用默认聊天")
         skills = cmd.add_mutually_exclusive_group()
         skills.add_argument("--skill", action="append", dest="skill_ids", help="指定本次技能 ID，可重复使用")
         skills.add_argument("--no-skills", action="store_const", const=[], dest="skill_ids", help="本次不加载技能；不传这两个选项时自动匹配")
@@ -161,7 +162,7 @@ def execute(args, client):
             body.update({key: getattr(args, key) for key in ("text", "state", "enabled") if getattr(args, key) is not None})
         return client.request("PATCH", f"/api/projects/{segment(args.project_id)}/memories/{segment(args.memory_id)}", body)
     task = RunInput(prompt=args.prompt, mode=args.mode, role=args.role, team_id=args.team_id,
-                    harness_id=args.harness_id,
+                    harness_id=args.harness_id, conversation_id=args.conversation_id,
                     skill_ids=args.skill_ids, quality=args.quality, goal_mode=args.goal_mode,
                     attachments=[dict(kind=kind, ref=ref) for kind, refs in (("file", args.file), ("asset", args.asset)) for ref in refs],
                     review_plan=args.review_plan, knowledge_enabled=not args.no_knowledge,

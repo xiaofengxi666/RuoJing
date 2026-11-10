@@ -6,6 +6,7 @@ __pycache__/
 .venv/
 .validation/
 node_modules/
+web/debug.log
 dist/
 release/
 *.tsbuildinfo

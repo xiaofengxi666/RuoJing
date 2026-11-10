@@ -24,7 +24,7 @@ import { localIntent } from '../intent'
 import { useEvents, type Subscribe } from '../events'
 import { reduceFeed, reduceRun, RUN_STATUS_LABEL, type FeedItem } from '../feed'
 import { mergeRunSummaries, RunHistoryPages } from '../run-history'
-import type { RunSummary } from '../types'
+import type { ConversationList, RunSummary } from '../types'
 import { roleName, useMeta } from '../meta'
 import { progressOf, STEPS } from '../progress'
 import { ACTIVE_RUN_STATUSES, TERMINAL_RUN_STATUSES, type Project, type ProductionRoute, type Run, type RunMode, type RuoEvent, type WorkflowMode } from '../types'
@@ -54,11 +54,13 @@ import type { CallResolution, GameQuality } from '../types'
 import RunEfficiency from './RunEfficiency'
 import ComposerPermissions, { useComposerPermission } from './ComposerPermissions'
 import { useVoiceInput } from './useVoiceInput'
+import ConversationBar from './ConversationBar'
 
 type Props = {
   project: Project
   subscribe: Subscribe
   initialRunId?: string
+  onInitialRunConsumed?: (runId: string) => void
   onOpenTab: (tab: Tab) => void
   /** 来自试玩页等处的待发送文字（例如运行错误修复请求），放入合适的输入框后清除。 */
   draft?: string
@@ -93,7 +95,7 @@ const RUN_TONE: Record<string, string> = {
   interrupted: 'warn',
 }
 
-export default function TeamPanel({ project, subscribe, initialRunId, onOpenTab, draft, iterationDraft, onDraftConsumed }: Props) {
+export default function TeamPanel({ project, subscribe, initialRunId, onInitialRunConsumed, onOpenTab, draft, iterationDraft, onDraftConsumed }: Props) {
   const { roles, blender } = useMeta()
   const input = useRef<HTMLTextAreaElement>(null)
   const recoveryPanel = useRef<HTMLDivElement>(null)
@@ -123,9 +125,22 @@ export default function TeamPanel({ project, subscribe, initialRunId, onOpenTab,
   const [error, setError] = useState<string | null>(null)
   const [steerDraft, setSteerDraft] = useState('')
 
+  const [conversations, setConversations] = useState<ConversationList | null>(null)
+  const [conversationId, setConversationId] = useState<string | null>(null)
+  const [conversationBusy, setConversationBusy] = useState(true)
+  const [conversationRevision, setConversationRevision] = useState(0)
+  const conversationRef = useRef<string | null>(null)
+  const defaultConversationRef = useRef<string | null>(null)
+  const conversationSelection = useRef(0)
+  const conversationListRequest = useRef(0)
+  const requestedRun = useRef<string | null>(null)
+  const chatDrafts = useRef(new Map<string, string>())
+  const promptRef = useRef(prompt)
+  promptRef.current = prompt
+
   // Runs
   const [runs, setRuns] = useState<RunSummary[]>([])
-  const pages = useMemo(() => new RunHistoryPages(cursor => api.runsPage(project.id, cursor)), [project.id])
+  const pages = useMemo(() => new RunHistoryPages(cursor => api.runsPage(project.id, cursor, 30, conversationId)), [project.id, conversationId])
   const [nextCursor, setNextCursor] = useState<string | null>(null)
   const [listLoading, setListLoading] = useState(false)
   const [hasActiveRuns, setHasActiveRuns] = useState(false)
@@ -154,16 +169,17 @@ export default function TeamPanel({ project, subscribe, initialRunId, onOpenTab,
     onRole: setRole, onTeam: value => { setTeamId(value); if (value && workflow === 'direct') setWorkflow('auto') } })
   const runMode = useRunModeMenu(mode !== 'expert', submitting)
   const knowledge = useKnowledgeToggle(submitting)
-  const attachments = useAttachments({ project, disabled: submitting })
+  const attachments = useAttachments({ project, disabled: submitting || conversationBusy || !conversationId })
   const permission = useComposerPermission()
-  const voice = useVoiceInput({ onChange: setPrompt, disabled: submitting || !!(run && ACTIVE_RUN_STATUSES.includes(run.status)) })
+  const voice = useVoiceInput({ onChange: setPrompt, disabled: submitting || conversationBusy || !conversationId || !!(run && ACTIVE_RUN_STATUSES.includes(run.status)) })
 
   const loadRuns = useCallback(async () => {
+    if (!conversationId) return []
     const ticket = ++listRequest.current
     setListLoading(true)
     try {
       const [page, active] = await Promise.all([pages.load(true), api.activeRuns(project.id)])
-      if (!page || ticket !== listRequest.current) return []
+      if (!page || ticket !== listRequest.current || conversationId !== conversationRef.current) return []
       const list = page.items
       setHasActiveRuns(active.length > 0)
       setRuns(current => mergeRunSummaries(current.filter(item => item.id === runIdRef.current), list))
@@ -176,7 +192,7 @@ export default function TeamPanel({ project, subscribe, initialRunId, onOpenTab,
     } finally {
       if (ticket === listRequest.current) setListLoading(false)
     }
-  }, [project.id, pages])
+  }, [project.id, pages, conversationId])
 
   const loadMore = async () => {
     if (listLoading) return
@@ -192,23 +208,108 @@ export default function TeamPanel({ project, subscribe, initialRunId, onOpenTab,
     finally { if (ticket === listRequest.current) setListLoading(false) }
   }
 
+  const applyConversation = (list: ConversationList, cid: string, targetRun: string | null = null) => {
+    if (conversationRef.current) chatDrafts.current.set(conversationRef.current, promptRef.current)
+    pages.invalidate()
+    listRequest.current++
+    void selectRun(null)
+    setRuns([])
+    setNextCursor(null)
+    setRunsLoaded(false)
+    requestedRun.current = targetRun
+    conversationRef.current = cid
+    defaultConversationRef.current = list.default_id
+    setConversations({ ...list, active_id: cid })
+    setConversationId(cid)
+    setConversationRevision(value => value + 1)
+    setPrompt(chatDrafts.current.get(cid) ?? '')
+    setSteerDraft('')
+    setFeedbackId(undefined)
+  }
+
+  const loadConversations = async () => {
+    const ticket = ++conversationSelection.current
+    conversationListRequest.current++
+    setConversationBusy(true)
+    setError(null)
+    try {
+      const [list, target] = await Promise.all([api.conversations(project.id), initialRunId ? api.run(initialRunId) : null])
+      if (ticket !== conversationSelection.current) return
+      if (target && target.project_id !== project.id) throw new Error('该运行记录不属于当前项目。')
+      const cid = target ? target.conversation_id ?? list.default_id : list.active_id
+      const selected = cid === list.active_id ? list : await api.activateConversation(project.id, cid)
+      if (ticket === conversationSelection.current) {
+        applyConversation(selected, cid, target?.id ?? null)
+        if (target) onInitialRunConsumed?.(target.id)
+      }
+    } catch (e) {
+      if (ticket === conversationSelection.current) setError(errMsg(e))
+    } finally {
+      if (ticket === conversationSelection.current) setConversationBusy(false)
+    }
+  }
+
+  const refreshConversations = async () => {
+    const cid = conversationRef.current
+    if (!cid) return
+    const ticket = ++conversationListRequest.current
+    try {
+      const list = await api.conversations(project.id)
+      if (ticket === conversationListRequest.current && cid === conversationRef.current) {
+        setConversations({ ...list, active_id: cid })
+      }
+    } catch (e) {
+      if (ticket === conversationListRequest.current) setError(errMsg(e))
+    }
+  }
+
+  const changeConversation = async (cid?: string) => {
+    if (conversationBusy || submitting || voice.active || !conversationRef.current || cid === conversationRef.current) return
+    if (attachments.items.length) {
+      setError('请先发送或移除输入框中的附件，再切换聊天。')
+      return
+    }
+    const ticket = ++conversationSelection.current
+    conversationListRequest.current++
+    setConversationBusy(true)
+    setError(null)
+    try {
+      const list = cid ? await api.activateConversation(project.id, cid)
+        : await api.createConversation(project.id, conversationRef.current)
+      if (ticket === conversationSelection.current) applyConversation(list, list.active_id)
+    } catch (e) {
+      if (ticket === conversationSelection.current) setError(errMsg(e))
+    } finally {
+      if (ticket === conversationSelection.current) setConversationBusy(false)
+    }
+  }
+
   useEffect(() => {
+    if (conversationRef.current && !initialRunId) return
+    void loadConversations()
+    return () => { conversationSelection.current++; conversationListRequest.current++ }
+  }, [project.id, initialRunId])
+
+  useEffect(() => {
+    if (!conversationId) return
     let current = true
     loadRuns().then((list) => {
       if (!current) return
-      if (initialRunId) void selectRun(initialRunId)
+      const target = requestedRun.current
+      requestedRun.current = null
+      if (target) void selectRun(target)
       else if (!runIdRef.current && list.length) void selectRun(list[0].id)
       setRunsLoaded(true)
     })
     return () => { current = false; pages.invalidate(); listRequest.current++; selectionVersion.current++ }
-  }, [loadRuns, initialRunId])
+  }, [loadRuns, conversationRevision])
 
   const taskTitle = (id: string) => runRef.current?.tasks.find((t) => t.id === id)?.title ?? id
 
   // A status event can replace the initial list request before it finishes.
   useEffect(() => {
-    if (runsLoaded && !runIdRef.current && !initialRunId && runs[0]) void selectRun(runs[0].id)
-  }, [runsLoaded, runs, initialRunId])
+    if (runsLoaded && !runIdRef.current && !conversationBusy && runs[0]) void selectRun(runs[0].id)
+  }, [runsLoaded, runs, conversationBusy])
 
   const applyEvent = (ev: RuoEvent) => {
     if (seenRef.current.has(ev.seq)) return
@@ -234,12 +335,17 @@ export default function TeamPanel({ project, subscribe, initialRunId, onOpenTab,
     runRef.current = null
     seenRef.current = new Set()
     bufferRef.current = []
+    loadingRef.current = false
     if (!rid) return
     loadingRef.current = true
     try {
       const r = await api.run(rid)
       if (runIdRef.current !== rid || version !== selectionVersion.current) return
-      const { events = [], ...rest } = r
+      if ((r.conversation_id ?? defaultConversationRef.current) !== conversationRef.current) {
+        throw new Error('该运行属于其他聊天，请先切换聊天。')
+      }
+      const { events = [], ...rest } = { ...r, conversation_id: r.conversation_id ?? defaultConversationRef.current ?? undefined,
+        conversation_sequence: r.conversation_sequence ?? 0 }
       runRef.current = { ...rest, events: undefined }
       let f: FeedItem[] = []
       for (const ev of [...events].sort((a, b) => a.seq - b.seq)) {
@@ -247,7 +353,7 @@ export default function TeamPanel({ project, subscribe, initialRunId, onOpenTab,
         f = reduceFeed(f, ev, taskTitle)
       }
       setRun(runRef.current)
-      setRuns(current => mergeRunSummaries(current, [r]))
+      setRuns(current => mergeRunSummaries(current, [rest]))
       setFeed(f)
     } catch (e) {
       if (version === selectionVersion.current) setError(errMsg(e))
@@ -275,6 +381,7 @@ export default function TeamPanel({ project, subscribe, initialRunId, onOpenTab,
 
   useEvents(subscribe, (ev) => {
     if (ev.type === 'connection.restored') {
+      void refreshConversations()
       loadRuns().then((list) => {
         const selected = runIdRef.current ?? list[0]?.id
         if (selected) selectRun(selected)
@@ -284,6 +391,7 @@ export default function TeamPanel({ project, subscribe, initialRunId, onOpenTab,
     if (!ev.run_id) return
     if (ev.type === 'run.status') {
       void loadRuns()
+      void refreshConversations()
       if (runs.some((r) => r.id === ev.run_id)) {
         setRuns((rs) => rs.map((r) => (r.id === ev.run_id ? { ...r, status: ev.data.status ?? r.status } : r)))
       }
@@ -297,7 +405,7 @@ export default function TeamPanel({ project, subscribe, initialRunId, onOpenTab,
   const submit = async (e?: React.FormEvent) => {
     e?.preventDefault()
     const text = prompt.trim()
-    if (text.length < 2 || submitting || voice.active) return
+    if (text.length < 2 || submitting || voice.active || conversationBusy || !conversationId || !runsLoaded || detailLoading) return
     if (validationError) { setError(validationError); return }
     if (routeIssue) { setError(routeIssue); return }
     if (mode === 'expert' && !role) return
@@ -312,13 +420,14 @@ export default function TeamPanel({ project, subscribe, initialRunId, onOpenTab,
     setError(null)
     try {
       const refs = attachments.items.length ? await attachments.resolve(project.id) : undefined
-      const r = await api.createRun(project.id, { attachments: refs, prompt: text, permission_mode: permission.mode, creation_stage: creationStage, validation_brief: normalizeBrief(validationBrief), feedback_id: feedbackId, mode, quality: project.engine === 'web' ? quality : undefined, role: mode === 'expert' ? role : undefined, team_id: mode === 'team' && teamId ? teamId : undefined, review_plan: runMode.reviewPlan, goal_mode: runMode.goalMode, knowledge_enabled: knowledge.enabled, workflow, workflow_steps: workflow === 'custom' ? workflowSteps : undefined, production_route: productionRoute })
+      const r = await api.createRun(project.id, { conversation_id: conversationId, attachments: refs, prompt: text, permission_mode: permission.mode, creation_stage: creationStage, validation_brief: normalizeBrief(validationBrief), feedback_id: feedbackId, mode, quality: project.engine === 'web' ? quality : undefined, role: mode === 'expert' ? role : undefined, team_id: mode === 'team' && teamId ? teamId : undefined, review_plan: runMode.reviewPlan, goal_mode: runMode.goalMode, knowledge_enabled: knowledge.enabled, workflow, workflow_steps: workflow === 'custom' ? workflowSteps : undefined, production_route: productionRoute })
       setRuns((rs) => [r, ...rs.filter((x) => x.id !== r.id)])
       setPrompt('')
       attachments.clear()
       setFeedbackId(undefined)
       knowledge.reset()
       await selectRun(r.id)
+      void refreshConversations()
     } catch (e) {
       setError(errMsg(e))
     } finally {
@@ -417,6 +526,9 @@ export default function TeamPanel({ project, subscribe, initialRunId, onOpenTab,
   return (
     <div className="team-layout">
       <div className="team-main">
+        <ConversationBar chats={conversations} selected={conversationId} busy={conversationBusy}
+          disabled={submitting || voice.active} onSelect={cid => void changeConversation(cid)}
+          onCreate={() => void changeConversation()} onReload={() => void loadConversations()}/>
         {run ? (
           <div className="team-stream">
             {awaiting && <PlanReviewCard key={run.id} run={run} proposal={run.plan_proposal!} initialFeedback={steerDraft}
@@ -562,7 +674,7 @@ export default function TeamPanel({ project, subscribe, initialRunId, onOpenTab,
         ) : (
           <div className="viewport">
             <div className="empty-viewport">
-              {detailLoading ? (
+              {detailLoading || conversationBusy ? (
                 <LoaderCircle size={28} className="spin" />
               ) : runId ? (
                 <>
@@ -572,7 +684,7 @@ export default function TeamPanel({ project, subscribe, initialRunId, onOpenTab,
               ) : (
                 <>
                   <div className="orbital" aria-hidden="true"><Users size={30} strokeWidth={1.6} /></div>
-                  <h2>{project.preview_url ? '玩一玩，再说说想怎么改。' : '让专家团，为你造一个游戏。'}</h2>
+                  <h2>{(conversations?.items.length ?? 0) > 1 ? '开始新的聊天，继续完善这个游戏。' : project.preview_url ? '玩一玩，再说说想怎么改。' : '让专家团，为你造一个游戏。'}</h2>
                   <p>{project.preview_url ? '调整玩法、画风或难度，从一个具体想法开始。切换到「试玩」查看游戏效果。' : '在下方描述你的想法，制作人会拆解任务，调度策划、原画、程序与 QA 并行协作。'}</p>
                   {project.description.trim() && (
                     <button type="button" className="brief-starter" onClick={startFromBrief} disabled={submitting}>
@@ -611,7 +723,7 @@ export default function TeamPanel({ project, subscribe, initialRunId, onOpenTab,
               onPaste={attachments.onPaste}
               value={prompt}
               maxLength={8000}
-              disabled={submitting}
+              disabled={submitting || conversationBusy || !conversationId}
               onChange={(e) => setPrompt(e.target.value)}
               placeholder={
                 mode !== 'expert'
@@ -643,7 +755,7 @@ export default function TeamPanel({ project, subscribe, initialRunId, onOpenTab,
               {project.engine === 'web' && <QualitySelector value={quality} onChange={setQuality} disabled={submitting}/>}
               <span className="composer-hint">Ctrl + Enter 发送</span>
               {voice.button}
-              <button className="send-button" aria-label="发送给专家团" disabled={voice.active || !!routeIssue || prompt.trim().length < 2 || submitting || (mode === 'team' && expertMenu.teamIssue) || (workflow === 'custom' && workflowSteps.length === 0)}>
+              <button className="send-button" aria-label="发送给专家团" disabled={conversationBusy || !conversationId || !runsLoaded || detailLoading || voice.active || !!routeIssue || prompt.trim().length < 2 || submitting || (mode === 'team' && expertMenu.teamIssue) || (workflow === 'custom' && workflowSteps.length === 0)}>
                 {submitting ? <LoaderCircle className="spin" size={17} /> : <ArrowUp size={18} />}
               </button>
             </div>
@@ -770,7 +882,7 @@ export default function TeamPanel({ project, subscribe, initialRunId, onOpenTab,
 
           <div className="inspector-tabs">
             <button className={side === 'runs' ? 'active' : ''} aria-pressed={side === 'runs'} onClick={() => setSide('runs')}>
-              运行记录{runs.length > 0 && <small>{runs.length}{nextCursor ? '+' : ''}</small>}
+              本聊天记录{runs.length > 0 && <small>{runs.length}{nextCursor ? '+' : ''}</small>}
             </button>
             <button className={side === 'roles' ? 'active' : ''} aria-pressed={side === 'roles'} onClick={() => setSide('roles')}>
               专家团{roles.length > 0 && <small>{roles.length}</small>}
@@ -806,7 +918,7 @@ export default function TeamPanel({ project, subscribe, initialRunId, onOpenTab,
                 ) : (
                   <div className="panel-empty">
                     <History size={20} />
-                    <p>提交的每一次需求都会记录在这里，可随时切回查看</p>
+                    <p>本聊天提交的每一次需求都会记录在这里，可随时切回查看</p>
                   </div>
                 )}
               </>

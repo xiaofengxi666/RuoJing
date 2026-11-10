@@ -3,13 +3,12 @@ import { ArrowLeft, ArrowUpRight, Check, Download, FolderOpen, Heart, Pause, Pla
 import { api, errMsg } from '../api'
 import { useToast } from '../ui'
 import type { Asset, Project } from '../types'
-import { EFFECTS, FX_PALETTES, DEFAULT_EFFECT_OPTIONS, blobBase64, canvasBlob, describeSheet, downloadBlob, renderSheet, sheetJson, type EffectOptions, type PixelEffectSheet } from '../pixel-effects'
+import { EFFECT_FAMILIES, FX_PALETTES, DEFAULT_EFFECT_OPTIONS, blobBase64, PITCH, canRender3D, canvasBlob, describeSheet, downloadBlob, renderSheet, sheetJson, type EffectFamily, type EffectOptions, type GameEffect, type PixelEffectSheet } from '../pixel-effects'
 import PixelEffectCanvas from './PixelEffectCanvas'
 import './pixel-effects.css'
 
-type Props = { projects: Project[]; initialPid: string | null; onBack: () => void; onOpenAssets: (pid: string) => void; onCreate: () => void }
-const storageKey = 'ruojing.pixel-effects'
-function readDraft() {
+type Props = { family: EffectFamily; projects: Project[]; initialPid: string | null; onBack: () => void; onOpenAssets: (pid: string) => void; onCreate: () => void }
+function readDraft(EFFECTS: GameEffect[], storageKey: string) {
   try {
     const value = JSON.parse(localStorage.getItem(storageKey) || '{}')
     return {
@@ -22,8 +21,12 @@ function readDraft() {
   } catch { return { selected: EFFECTS[0].id, favorites: [] as string[], options: DEFAULT_EFFECT_OPTIONS } }
 }
 
-export default function PixelEffectsPage({ projects, initialPid, onBack, onOpenAssets, onCreate }: Props) {
-  const [draft] = useState(readDraft)
+// 像素特效、2D 特效、3D 特效与自制特效共用这一页：family 决定特效列表、文案和本地草稿的存储键。
+export default function PixelEffectsPage({ family, projects, initialPid, onBack, onOpenAssets, onCreate }: Props) {
+  const info = EFFECT_FAMILIES[family], { effects: EFFECTS, storage: storageKey } = info
+  // 角标：自制分类里全是自制特效，改为标出画风
+  const badge = (item: GameEffect) => family === 'own' ? item.kind === '2d' ? '2D' : item.kind === '3d' ? '3D' : '像素' : item.own ? '自制' : ''
+  const [draft] = useState(() => readDraft(EFFECTS, storageKey))
   const [selected, setSelected] = useState(draft.selected), [options, setOptions] = useState(draft.options)
   const [favorites, setFavorites] = useState(draft.favorites)
   const [category, setCategory] = useState('全部'), [query, setQuery] = useState(''), [favoriteOnly, setFavoriteOnly] = useState(false)
@@ -34,16 +37,19 @@ export default function PixelEffectsPage({ projects, initialPid, onBack, onOpenA
   const cache = useRef<{ key: string; png: Blob; meta: PixelEffectSheet } | null>(null)
   const notify = useToast(), effect = EFFECTS.find(item => item.id === selected)!
   const list = EFFECTS.filter(item => (category === '全部' || item.category === category) && (!favoriteOnly || favorites.includes(item.id)) && `${item.name} ${item.id} ${item.description}`.toLowerCase().includes(query.trim().toLowerCase()))
+  const categories = ['全部', ...new Set(EFFECTS.map(item => item.category))]
   const currentProject = projects.find(item => item.id === pid)
+  // 3D 特效依赖 WebGL；无法创建上下文时预览为空，也不能导出
+  const unsupported = effect.kind === '3d' && !canRender3D()
   useEffect(() => {
     if (projects.length && !projects.some(item => item.id === pid)) setPid(projects.find(item => item.id === initialPid)?.id || projects[0].id)
   }, [projects, pid, initialPid])
-  useEffect(() => { try { localStorage.setItem(storageKey, JSON.stringify({ selected, options, favorites })) } catch { /* Keep the current session editable. */ } }, [selected, options, favorites])
+  useEffect(() => { try { localStorage.setItem(storageKey, JSON.stringify({ selected, options, favorites })) } catch { /* Keep the current session editable. */ } }, [storageKey, selected, options, favorites])
   useEffect(() => {
     let current = true; setAssets([]); setError('')
-    if (currentProject) api.assets(pid).then(items => { if (current) setAssets(items.filter(item => item.source === 'pixelfx')) }).catch(e => { if (current) setError(errMsg(e)) })
+    if (currentProject) api.assets(pid).then(items => { if (current) setAssets(items.filter(item => EFFECTS.some(effect => effect.id === (item.meta.pixel_effect as PixelEffectSheet | undefined)?.effect_id))) }).catch(e => { if (current) setError(errMsg(e)) })
     return () => { current = false }
-  }, [pid, currentProject])
+  }, [pid, currentProject, EFFECTS])
   useEffect(() => () => controller.current?.abort(), [])
   const favorite = (id: string) => setFavorites(values => values.includes(id) ? values.filter(value => value !== id) : [...values, id])
   const update = (patch: Partial<EffectOptions>) => { setOptions(value => ({ ...value, ...patch })); setTime(0) }
@@ -56,6 +62,7 @@ export default function PixelEffectsPage({ projects, initialPid, onBack, onOpenA
     if (meta && EFFECTS.some(item => item.id === meta.effect_id)) { choose(meta.effect_id); setOptions(meta.options); notify('已恢复这份资产的配色与播放参数。') }
   }
   const perform = async (action: 'save' | 'atlas' | 'frame') => {
+    if (unsupported) { setError('当前环境无法使用 WebGL，3D 特效不能预览和导出。'); return }
     setBusy(true); setError(''); setProgress(0)
     const abort = new AbortController(); controller.current = abort
     try {
@@ -77,22 +84,26 @@ export default function PixelEffectsPage({ projects, initialPid, onBack, onOpenA
   return <section className="pixel-effects-page">
     <header className="pfx-heading"><div>
       <button className="pfx-back" type="button" onClick={onBack}><ArrowLeft size={14}/>返回游戏特效</button>
-      <h1>像素特效</h1><p>调整特效参数，保存到项目或导出透明精灵图。</p>
+      <h1>{info.name}</h1><p>{info.intro}</p>
     </div><span className="pfx-collection">{EFFECTS.length} 款 · 本地渲染</span></header>
     <div className="pfx-workspace"><section className="pfx-browser" aria-label="特效列表">
-      <div className="pfx-search-row"><label className="pfx-search"><Search size={17}/><input type="search" placeholder="搜索特效，例如：传送、冰霜、campfire" aria-label="搜索特效" value={query} onChange={e => setQuery(e.target.value)}/></label><button className="btn icon" aria-label="只看收藏" aria-pressed={favoriteOnly} onClick={() => setFavoriteOnly(value => !value)}><Heart size={17}/></button></div>
-      <nav className="pfx-categories" aria-label="像素特效用途">{['全部', '魔法', '战斗', '环境', '反馈'].map(value => <button key={value} aria-pressed={category === value} onClick={() => setCategory(value)}>{value}{value === '全部' && <small>{EFFECTS.length}</small>}</button>)}</nav>
-      <div className="pfx-results"><span>{favoriteOnly ? '我的收藏' : '精选特效'}<small>{list.length} 款</small></span><span>PIXELFX COLLECTION</span></div>
+      <div className="pfx-search-row"><label className="pfx-search"><Search size={17}/><input type="search" placeholder={info.search} aria-label="搜索特效" value={query} onChange={e => setQuery(e.target.value)}/></label><button className="btn icon" aria-label="只看收藏" aria-pressed={favoriteOnly} onClick={() => setFavoriteOnly(value => !value)}><Heart size={17}/></button></div>
+      <nav className="pfx-categories" aria-label={`${info.name}用途`}>{categories.map(value => <button key={value} aria-pressed={category === value} onClick={() => setCategory(value)}>{value}{value === '全部' && <small>{EFFECTS.length}</small>}</button>)}</nav>
+      <div className="pfx-results"><span>{favoriteOnly ? '我的收藏' : '精选特效'}<small>{list.length} 款</small></span><span>{info.collection}</span></div>
       {list.length ? <div className="pfx-grid">{list.map(item => <article key={item.id} className={`pfx-card ${selected === item.id ? 'selected' : ''}`} onMouseEnter={() => setHovered(item.id)} onMouseLeave={() => setHovered('')}>
-        <button className="pfx-card-main" disabled={busy} aria-label={`选择${item.name}`} aria-pressed={selected === item.id} onClick={() => choose(item.id)} onFocus={() => setHovered(item.id)} onBlur={() => setHovered('')}><div className="pfx-card-art"><PixelEffectCanvas effect={item} active={hovered === item.id} thumbnail/><span>{item.module.meta.loop ? '循环' : `${item.module.meta.duration}s`}</span></div><div className="pfx-card-text"><strong>{item.name}</strong><span>{item.category}</span></div></button>
+        <button className="pfx-card-main" disabled={busy} aria-label={`选择${item.name}`} aria-pressed={selected === item.id} onClick={() => choose(item.id)} onFocus={() => setHovered(item.id)} onBlur={() => setHovered('')}><div className="pfx-card-art"><PixelEffectCanvas effect={item} active={hovered === item.id} thumbnail/><span>{item.module.meta.loop ? '循环' : `${item.module.meta.duration}s`}</span>{badge(item) && <i className="pfx-own">{badge(item)}</i>}</div><div className="pfx-card-text"><strong>{item.name}</strong><span>{item.category}</span></div></button>
         <button className="pfx-favorite" aria-label={`${favorites.includes(item.id) ? '取消收藏' : '收藏'}${item.name}`} aria-pressed={favorites.includes(item.id)} onClick={() => favorite(item.id)}><Heart size={14}/></button>
       </article>)}</div> : <div className="pfx-empty"><Search size={28}/><strong>暂时没有匹配的特效</strong><button className="btn" onClick={() => { setQuery(''); setCategory('全部'); setFavoriteOnly(false) }}>查看全部特效</button></div>}
-      <footer className="pfx-source"><span>pixelfx · v0.3.0 · MIT</span><a href="/licenses/pixelfx/LICENSE" target="_blank" rel="noreferrer">许可</a><a href="/licenses/pixelfx/NOTICE.md" target="_blank" rel="noreferrer">来源与署名<ArrowUpRight size={12}/></a></footer>
+      {family === 'pixel' ? <footer className="pfx-source"><span>pixelfx · v0.3.0 · MIT</span><a href="/licenses/pixelfx/LICENSE" target="_blank" rel="noreferrer">许可</a><a href="/licenses/pixelfx/NOTICE.md" target="_blank" rel="noreferrer">来源与署名<ArrowUpRight size={12}/></a></footer>
+        : family === 'own' ? <footer className="pfx-source"><span>若境自制 · 2D 款为 Canvas 2D 绘制，3D 款为 three.js 渲染，像素款由 pixelfx 运行时渲染</span><a href="/licenses/pixelfx/LICENSE" target="_blank" rel="noreferrer">pixelfx 许可</a></footer>
+        : family === '3d' ? <footer className="pfx-source"><span>若境自制 · three.js 实时渲染，俯角 {PITCH}° 透视相机</span></footer>
+        : <footer className="pfx-source"><span>若境自制 · Canvas 2D 绘制</span></footer>}
     </section><aside ref={inspector} className="pfx-inspector" aria-label="所选特效详情">
-      <div className="pfx-detail-heading"><div><span>像素特效 / {effect.category}</span><h2>{effect.name}</h2></div><button className="btn icon" aria-label="收藏当前特效" aria-pressed={favorites.includes(effect.id)} onClick={() => favorite(effect.id)}><Heart size={17}/></button></div>
+      <div className="pfx-detail-heading"><div><span>{info.name} / {effect.category}{badge(effect) && ` · ${badge(effect)}`}</span><h2>{effect.name}</h2></div><button className="btn icon" aria-label="收藏当前特效" aria-pressed={favorites.includes(effect.id)} onClick={() => favorite(effect.id)}><Heart size={17}/></button></div>
       <div className={`pfx-preview bg-${background}`}><span className="pfx-preview-label"><i/>{paused ? '已暂停' : '实时预览'}</span><PixelEffectCanvas effect={effect} paused={paused} options={options} restart={restart} onTime={setTime} canvasRef={canvas}/><small>{effect.module.meta.size.join(' × ')} px</small></div>
       <div className="pfx-player"><button className="btn icon" aria-label={paused ? '播放特效' : '暂停特效'} onClick={() => setPaused(value => !value)}>{paused ? <Play size={16}/> : <Pause size={16}/>}</button><button className="btn icon" aria-label="重新播放特效" onClick={() => { setRestart(value => value + 1); setTime(0) }}><RotateCcw size={15}/></button><div className="pfx-progress"><span style={{ width: `${Math.min(100, time / effect.module.meta.duration * 100)}%` }}/></div><span>{time.toFixed(1)}s</span><select aria-label="特效播放速度" disabled={busy} value={options.speed} onChange={e => update({ speed: Number(e.target.value) as EffectOptions['speed'] })}>{[.5, 1, 1.5, 2].map(value => <option key={value} value={value}>{value}×</option>)}</select></div>
-      <p className="pfx-description">{effect.description}</p><div className="pfx-tags"><span>{effect.module.meta.loop ? '循环播放' : '单次播放'}</span><span>30 FPS</span><span>透明背景</span></div>
+      <p className="pfx-description">{effect.description}</p><div className="pfx-tags"><span>{effect.module.meta.loop ? '循环播放' : '单次播放'}</span><span>30 FPS</span><span>透明背景</span>{effect.kind && <span>平滑边缘</span>}{effect.kind === '3d' && <span>立体渲染</span>}</div>
+      {unsupported && <p className="pfx-error" role="alert">当前环境无法使用 WebGL，3D 特效不能预览和导出。</p>}
       <fieldset className="pfx-settings" disabled={busy}><legend>特效参数</legend><div className="pfx-property-label"><span>配色方案</span><span>{FX_PALETTES[options.palette].label}</span></div><div className="pfx-palettes">{Object.entries(FX_PALETTES).map(([key, value]) => <button key={key} aria-label={`${value.label}特效配色`} aria-pressed={options.palette === key} onClick={() => update({ palette: key as EffectOptions['palette'] })}><span style={{ background: value.swatch }}>{options.palette === key && <Check size={13}/>}</span><small>{value.label}</small></button>)}</div>
         <div className="pfx-setting-row"><span>预览背景</span><div className="pfx-backgrounds">{[['dark', '深色'], ['light', '浅色'], ['checker', '透明']].map(([value, label]) => <button key={value} className={`bg-${value}`} aria-label={`${label}预览背景`} aria-pressed={background === value} onClick={() => setBackground(value)}/>)}</div></div>
         <label className="pfx-setting-row"><span>水平镜像</span><input type="checkbox" checked={options.mirror} onChange={e => update({ mirror: e.target.checked })}/></label>

@@ -56,3 +56,24 @@ test('unmount/project change suppresses a late result or error', async () => {
   response.reject(new Error('old project'))
   assert.equal(await pending, undefined)
 })
+
+test('chat turns retain submission order when timestamps match', () => {
+  const turns = [
+    { ...row('run_z'), conversation_id: 'chat_one', conversation_sequence: 1 },
+    { ...row('run_a'), conversation_id: 'chat_one', conversation_sequence: 2 },
+  ]
+  assert.deepEqual(mergeRunSummaries([], turns).map(run => run.id), ['run_a', 'run_z'])
+})
+
+test('switching chats cannot merge a delayed page from the previous chat', async () => {
+  const previous = deferred<RunPage>()
+  const oldPages = new RunHistoryPages(() => previous.promise)
+  const loading = oldPages.load(true)
+  oldPages.invalidate()
+  const newPages = new RunHistoryPages(async () => page(['run_new_chat']))
+  const selected = await newPages.load(true)
+  previous.resolve(page(['run_old_chat'], 'old-cursor'))
+  assert.equal(await loading, undefined)
+  assert.deepEqual(selected?.items.map(run => run.id), ['run_new_chat'])
+  assert.equal(newPages.cursor, null)
+})

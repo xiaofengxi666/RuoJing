@@ -21,6 +21,10 @@ class PixelEffectSheet(BaseModel):
     version: Literal[1] = 1
     effect_id: str = Field(pattern=r"^[a-z-]+/[a-z-]+$", max_length=80)
     name: str = Field(min_length=1, max_length=80)
+    # pixel：pixelfx 像素特效，游戏内用 nearest 过滤；smooth：若境自制的 2D／3D 特效，平滑边缘，用线性过滤
+    style: Literal["pixel", "smooth"] = "pixel"
+    # 3d：three.js 立体场景按固定俯角烘焙成的图集，帧布局与 2D 图集相同；旧资产缺省为 2d
+    dimension: Literal["2d", "3d"] = "2d"
     frame_width: int = Field(ge=1, le=512)
     frame_height: int = Field(ge=1, le=512)
     frames: int = Field(ge=1, le=720)
@@ -36,6 +40,8 @@ class PixelEffectSheet(BaseModel):
             raise ValueError("特效帧布局或原点无效")
         if max(self.frame_width * self.columns, self.frame_height * math.ceil(self.frames / self.columns)) > 8192:
             raise ValueError("特效精灵图边长不能超过 8192 像素")
+        if self.dimension == "3d" and self.style != "smooth":
+            raise ValueError("3D 特效图集须为平滑画风")
         return self
 
     def inspect(self, content: bytes):

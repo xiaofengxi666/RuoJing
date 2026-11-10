@@ -246,6 +246,8 @@ type BuildResult = { ok: boolean; action: string; log: string; artifacts: string
 
 ## 运行（专家团队）
 
+项目内多聊天及上下文续接见[项目聊天](project-conversations.md)。`POST /runs` 可传 `conversation_id`，省略时进入默认聊天；新运行返回聊天编号与提交序号，历史快照保存在 `context.conversation`。`GET /runs/page` 可用 `conversation_id` 筛选，筛选后按聊天提交顺序倒序分页，游标绑定项目和聊天。
+
 专家团运行的详情还包含 `acceptance`（本次目标、范围、逐项方法与 Web 覆盖）、`acceptance_history`（用户补充要求前的清单）；QA 报告增加 `contract_hash` 和 `acceptance_results`，每项记录 `status`、`detail`、`evidence` 和 `revision`。事件 `acceptance.updated` 推送清单与修订历史，`plan.created` 同时携带最终 QA id。清单由制作人规划工具提交，不新增直接绕过验收的 API。详见[按制作任务验收](task-acceptance.md)。
 
 | 方法 | 路径 | 说明 |

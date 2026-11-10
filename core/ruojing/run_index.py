@@ -10,12 +10,13 @@ import tempfile
 from .paths import filesystem_path
 
 ACTIVE = frozenset({"queued", "planning", "running", "awaiting_approval", "interrupted"})
-VERSION = 1
+VERSION = 2
 
 
 def summary(run: dict) -> dict:
     fields = ("id", "project_id", "status", "created_at", "finished_at", "mode", "role", "requested_mode",
-              "production_route", "creation_stage", "validation_brief", "feedback_id", "runtime_version", "pause_reason")
+              "production_route", "creation_stage", "validation_brief", "feedback_id", "runtime_version", "pause_reason",
+              "conversation_id", "conversation_sequence")
     result = {key: run[key] for key in fields if key in run}
     for key in ("prompt", "plan_summary", "summary", "error", "recovery_error"):
         result[key] = str(run.get(key) or "")[:1000]
@@ -56,15 +57,23 @@ def fingerprint(path: Path) -> list[int] | None:
         return None
 
 
-def encode_cursor(pid: str, run: dict) -> str:
-    return base64.urlsafe_b64encode(json.dumps([1, pid, run["created_at"], run["id"]]).encode()).decode().rstrip("=")
+def encode_cursor(pid: str, run: dict, conversation_id=None) -> str:
+    value = ([2, pid, conversation_id, run.get("conversation_sequence", 0), run["created_at"], run["id"]]
+             if conversation_id is not None else [1, pid, run["created_at"], run["id"]])
+    return base64.urlsafe_b64encode(json.dumps(value).encode()).decode().rstrip("=")
 
 
-def decode_cursor(pid: str, cursor: str) -> tuple[str, str]:
+def decode_cursor(pid: str, cursor: str, conversation_id=None) -> tuple:
     try:
         if len(cursor) > 2048:
             raise ValueError()
         value = json.loads(base64.b64decode(cursor + "=" * (-len(cursor) % 4), altchars=b"-_", validate=True))
+        if conversation_id is not None:
+            if (not isinstance(value, list) or len(value) != 6 or value[:3] != [2, pid, conversation_id]
+                    or type(value[3]) is not int or value[3] < 0
+                    or not all(isinstance(item, str) and item for item in value[4:])):
+                raise ValueError()
+            return tuple(value[3:])
         if (not isinstance(value, list) or len(value) != 4 or value[:2] != [1, pid]
                 or not all(isinstance(item, str) and item for item in value[2:])):
             raise ValueError()
@@ -190,18 +199,25 @@ class RunIndex:
         with self.connect() as db:
             self.put(db, run, fingerprint(path), fingerprint(path.with_suffix(".events.jsonl")), seq)
 
-    def page(self, pid, *, limit=30, cursor=None):
+    def page(self, pid, *, limit=30, cursor=None, conversation_id=None, default_id=None):
         if not 1 <= limit <= 100:
             raise ValueError("每页运行记录数应在 1 到 100 之间")
         args = [pid]
         where = "pid=?"
+        order = "created DESC, rid DESC"
+        if conversation_id is not None:
+            where += " AND COALESCE(json_extract(summary, '$.conversation_id'), ?) = ?"
+            args.extend([default_id, conversation_id])
+            sequence = "COALESCE(json_extract(summary, '$.conversation_sequence'), 0)"
+            order = sequence + " DESC, " + order
         if cursor:
-            created, rid = decode_cursor(pid, cursor)
-            where += " AND (created, rid) < (?, ?)"
-            args.extend([created, rid])
-        rows = self.query(f"SELECT summary FROM runs WHERE {where} ORDER BY created DESC, rid DESC LIMIT ?", [*args, limit + 1])
+            values = decode_cursor(pid, cursor, conversation_id)
+            where += (f" AND ({sequence}, created, rid) < (?, ?, ?)" if conversation_id is not None
+                      else " AND (created, rid) < (?, ?)")
+            args.extend(values)
+        rows = self.query(f"SELECT summary FROM runs WHERE {where} ORDER BY {order} LIMIT ?", [*args, limit + 1])
         items = [json.loads(row["summary"]) for row in rows[:limit]]
-        return dict(items=items, next_cursor=encode_cursor(pid, items[-1]) if len(rows) > limit else None)
+        return dict(items=items, next_cursor=encode_cursor(pid, items[-1], conversation_id) if len(rows) > limit else None)
 
     def active(self, pid=None, statuses=ACTIVE):
         where = "status IN (" + ",".join("?" for _ in statuses) + ")"

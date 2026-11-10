@@ -3,6 +3,8 @@ import asyncio
 import json
 import os
 import tempfile
+import threading
+import time
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -43,6 +45,8 @@ ANIMATION_PROMPT = """你是游戏动画质检。下面是一个角色的动画�
 5. 各行之间的比例、朝向、配色是否一致；在游戏实际尺寸下轮廓是否清晰可辨。
 只输出 JSON：{{"score": 0~1, "decision": "accept"|"revise", "issues": [{{"severity": "high"|"medium"|"low", "clip": "动作名", "frame": 帧序号或 null, "detail": "...", "fix": "具体建议（换动作/重新生成更标准姿势的模型/调整视角或尺寸）"}}], "summary": "一句话"}}"""
 
+ENGINE_STATUS_TTL = 5.0  # seconds; short enough that a newly installed tool shows up on the next look
+
 
 @dataclass
 class Services:
@@ -67,6 +71,8 @@ class Services:
     # shell passes it explicitly because it picks a random port; otherwise the first
     # request records the real address (see app.services).
     base_url: str = field(default_factory=lambda: os.environ.get("RUOJING_BASE_URL", "").strip().rstrip("/"))
+    _engine_status: tuple | None = field(default=None, init=False, repr=False)
+    _engine_status_lock: threading.Lock = field(default_factory=threading.Lock, init=False, repr=False)
 
     def __post_init__(self):
         self.model = ObservedModel(self.model, self.settings, self.operations)
@@ -98,6 +104,8 @@ class Services:
         from .game_templates import GameTemplates
         self.templates = GameTemplates(self)
         self.reload()
+        from .development import Development
+        self.development = Development(self)
         from .modeling.scene_observer import SceneObserver
         self.scene_observer = SceneObserver(self)
 
@@ -114,6 +122,18 @@ class Services:
         self.engines = create_engines(self.settings)
         self.blender = Blender(self.settings, self.operations)
         self.roles = load_roles()
+
+    def engine_status(self) -> list[dict]:
+        """Public engine listing. Probing every local toolchain searches PATH and may start a
+        subprocess, so one result is shared for a few seconds. reload() replaces the engines,
+        which drops it."""
+        with self._engine_status_lock:
+            engines, cached = self.engines, self._engine_status
+            if cached and cached[0] is engines and time.monotonic() < cached[1]:
+                return cached[2]
+            status = [engine.public() for engine in engines.values()]
+            self._engine_status = (engines, time.monotonic() + ENGINE_STATUS_TTL, status)
+            return status
 
     def load_harness(self, identity="default"):
         from .runtime.harness import HarnessManifest, load_harness

@@ -6,7 +6,7 @@
 
 Agent 配置变体、运行快照、离线校验与提示词预算见 [Harness 开发说明](harness.md)。
 
-2026-11-03 在 `develop/0.4.0` 分支重建 0.4.0 测试版，新增顶部统一消息入口。最新本地交付位置、校验值和实际检查范围见 [本次重建记录](evidence/rebuild-0.4.0-20261103-183610.md)；初版包含在线技能市场、工作室技能、异步运行、画布及创作交付更新，其完整验证保留在 [0.4.0 初版记录](evidence/release-0.4.0.md)。
+2026-11-09 在 `develop/0.4.2` 分支构建 0.4.2 Windows 测试版，纳入生态开发与项目多聊天；随后调整首页星灵布局并重新打包。最新本地交付位置、校验值和本次检查范围见 [0.4.2 首页布局重建记录](evidence/rebuild-0.4.2-20261109-185135.md)。[0.4.2 首次打包记录](evidence/release-0.4.2.md)、[0.4.0 历史重建记录](evidence/rebuild-0.4.0-20261103-183610.md) 与 [0.4.0 初版记录](evidence/release-0.4.0.md)保留各自验证范围。
 
 ## 环境准备
 
@@ -190,7 +190,7 @@ npm run build             # TypeScript 检查与生产构建
 
 ## 打包桌面应用
 
-当前源码版本为 `0.4.1`。升级时同步 `core/pyproject.toml`、`core/ruojing/__init__.py`、`web/package.json`、`desktop/package.json` 及对应 npm 锁文件、`desktop/src-tauri/Cargo.toml` 与 Cargo 锁文件中若境自身的版本。Tauri 从 `desktop/package.json` 读取版本。
+当前源码版本为 `0.4.2`，开发分支为 `develop/0.4.2`。升级时同步 `core/pyproject.toml`、`core/ruojing/__init__.py`、`web/package.json`、`desktop/package.json` 及对应 npm 锁文件、`desktop/src-tauri/Cargo.toml` 与 Cargo 锁文件中若境自身的版本。Tauri 从 `desktop/package.json` 读取版本。
 
 ```bash
 cd desktop
@@ -212,6 +212,6 @@ cargo test --manifest-path src-tauri/Cargo.toml bundled_blender_lifecycle -- --i
 
 生成的安装包在 `desktop/src-tauri/target/release/bundle/nsis/`（`若境_<版本>_x64-setup.exe`；内置 Node.js 后体积以实际构建为准，界面使用系统 WebView2，缺失时安装程序会自动静默安装）。首次打包时，tauri 会从 GitHub 下载 NSIS 工具（带哈希校验），国内网络可为该命令设置 `HTTPS_PROXY`。数据目录为 `%APPDATA%\若境`；从旧版 Electron 安装包升级时，会自动卸载旧程序并保留数据。
 
-0.4.0 测试版的最新安装包大小、SHA-256、实际检查结果及环境限制见 [本次重建记录](evidence/rebuild-0.4.0-20261103-183610.md)。构建目录不提交到 Git；同版本的不同重建通过对应源码提交和校验值核对安装包。
+0.4.2 最新本地安装包的大小、SHA-256、实际检查结果及环境限制见 [本次重建记录](evidence/rebuild-0.4.2-20261109-185135.md)；[首次打包记录](evidence/release-0.4.2.md)保留不变。构建目录不提交到 Git；同版本的不同重建通过对应源码提交和校验值核对安装包。
 
 包含建模首图预览、交付报告与运行记录入口的后续本地重建见 [P1/P2 交付验收记录](evidence/model-delivery-validation.md)。版本同为 `0.3.1`，需按该记录的安装包目录及 SHA-256 区分。

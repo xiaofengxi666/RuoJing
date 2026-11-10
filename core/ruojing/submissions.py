@@ -20,6 +20,7 @@ class AttachmentIn(BaseModel):
 class RunInput(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     prompt: str = Field(min_length=2, max_length=8000)
+    conversation_id: str | None = Field(None, pattern=r"^chat_[a-f0-9]{12}$")
     mode: Literal["auto", "team", "expert"] = "team"
     role: str | None = None
     team_id: str | None = Field(None, min_length=1, max_length=100)
@@ -94,7 +95,7 @@ class TaskGateway:
                                if key != "full_access_confirmed"
                                and not (key == "harness_id" and value == "default")
                                and not (key == "permission_mode" and value == "auto")
-                               and not (key in {"creation_stage", "validation_brief", "feedback_id"} and value is None)}
+                               and not (key in {"creation_stage", "validation_brief", "feedback_id", "conversation_id"} and value is None)}
         def start(metadata, identity):
             if before_start:
                 before_start()

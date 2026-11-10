@@ -265,14 +265,21 @@ class Library:
             raise ValueError("专家团与项目引擎不匹配，请选择对应引擎的专家团")
         return item
 
-    def install_plugin(self, body: PluginInput):
+    def install_plugin(self, body: PluginInput, *, development_source: dict | None = None):
         with self._lock:
+            if development_source:
+                existing = next((item for item in self._data["plugins"]
+                                 if item.get("development_source") == development_source), None)
+                if existing:
+                    return copy.deepcopy(existing)
             if len(self._data["plugins"]) >= 30:
                 raise ValueError("最多安装 30 个插件")
             data = copy.deepcopy(self._data)
             item = dict(body.model_dump(exclude={"version", "canvas"}), id=new_id("plug"), manifest_version=body.version,
                         version=1, enabled=True, created_at=now(), updated_at=now())
             item["skills"] = [dict(skill.model_dump(exclude={"expected_version"}), activation="on_demand") for skill in body.skills]
+            if development_source:
+                item["development_source"] = copy.deepcopy(development_source)
             # 插件清单用 Skill 名称引用模板所需技能；安装后固化成实际生成的 Skill id。
             item["canvas"] = []
             for preset in body.canvas:
@@ -345,8 +352,14 @@ class Library:
             return self.save("knowledge", body, item_id, origin=historical.get("origin"))
 
     def save(self, kind: str, body: SkillInput | KnowledgeInput | TeamInput | MCPInput, item_id: str | None = None,
-             *, origin: dict | None = None, market_source: dict | None = None, market_references: list | None = None):
+             *, origin: dict | None = None, market_source: dict | None = None, market_references: list | None = None,
+             development_source: dict | None = None):
         with self._lock:
+            if development_source and item_id is None:
+                existing = next((item for item in self._data[kind]
+                                 if item.get("development_source") == development_source), None)
+                if existing:
+                    return copy.deepcopy(existing)
             if kind == "teams":
                 skills = {item["id"]: item for item in self.skills()}
                 members = {member.role for member in body.members}
@@ -367,6 +380,8 @@ class Library:
             stamp = now()
             item = dict(body.model_dump(exclude={"expected_version"}), id=item_id or new_id({"skills": "skl", "knowledge": "kn", "teams": "team", "mcps": "mcp"}[kind]),
                         version=old["version"] + 1 if old else 1, created_at=old["created_at"] if old else stamp, updated_at=stamp)
+            if development_source or (old and old.get("development_source")):
+                item["development_source"] = copy.deepcopy(development_source or old["development_source"])
             if kind == "skills":
                 item["builtin"] = False
                 if old:

@@ -23,6 +23,7 @@ from .library import LibraryConflict
 from .pixel_effects import PixelEffectSheet
 from .library_api import router as library_router
 from .skill_market_api import router as skill_market_router
+from .development_api import router as development_router
 from .capability_api import router as capability_router
 from .model_api import router as model_router
 from .storage_api import router as storage_router
@@ -44,6 +45,7 @@ from .replay_api import router as replay_router
 from .task_changes_api import router as task_changes_router
 from .iteration_api import router as iteration_router
 from .runtime_api import router as runtime_router
+from .conversation_api import router as conversation_router
 from .submissions import PlanDecisionIn, ResumeIn, Submission as RunIn
 from .always_on import AlwaysOn
 from .providers import image as image_providers
@@ -82,6 +84,7 @@ async def lifespan(app: FastAPI):
         await app.state.always_on.close()
         await services.library.sources.close()
         await services.skilldev.shutdown()
+        await services.development.shutdown()
         await app.state.team.shutdown()
         await services.scene_observer.close()
         if close := getattr(services.model, "aclose", None):
@@ -95,8 +98,10 @@ app.include_router(replay_router)
 app.include_router(task_changes_router)
 app.include_router(iteration_router)
 app.include_router(runtime_router)
+app.include_router(conversation_router)
 app.include_router(library_router)
 app.include_router(skill_market_router)
+app.include_router(development_router)
 app.include_router(capability_router)
 app.include_router(model_router)
 app.include_router(storage_router)
@@ -213,9 +218,11 @@ async def roles(request: Request):
     return [role.public() for role in services(request).roles.values()]
 
 
+# Engine and provider status probe the local machine (PATH lookups, toolchain subprocesses), so
+# these handlers are plain functions: they run in the threadpool and leave the event loop free.
 @app.get("/api/engines")
-async def engines(request: Request):
-    return [engine.public() for engine in services(request).engines.values()]
+def engines(request: Request):
+    return services(request).engine_status()
 
 
 @app.get("/api/engines/paths")
@@ -236,7 +243,7 @@ def toolchain_environments(request: Request):
 
 
 @app.get("/api/providers")
-async def providers(request: Request):
+def providers(request: Request):
     settings = services(request).settings
     image = [dict(id=pid, name=cls.name, configured=cls(settings.get(f"image.{pid}", {})).configured())
              for pid, cls in image_providers.PROVIDERS.items()]
@@ -482,6 +489,15 @@ class UploadIn(BaseModel):
     pixel_effect: PixelEffectSheet | None = None
 
 
+def _upload_source(sheet: PixelEffectSheet | None) -> str:
+    """特效图集按来源区分：pixelfx 像素特效、若境自制 2D／3D 特效；其余为用户附件。"""
+    if not sheet:
+        return "upload"
+    if sheet.style == "pixel":
+        return "pixelfx"
+    return "effect_3d" if sheet.dimension == "3d" else "effect_2d"
+
+
 @app.post("/api/projects/{pid}/uploads")
 async def upload_asset(request: Request, pid: str, body: UploadIn):
     """用户附件存入项目资产库（来源 upload），专家可用 list_assets / import_asset 使用。"""
@@ -509,9 +525,14 @@ async def upload_asset(request: Request, pid: str, body: UploadIn):
             preview_data = body.pixel_effect.inspect(content)
         except ValueError as error:
             raise HTTPException(400, str(error)) from None
-        sheet = {**body.pixel_effect.model_dump(), "source": "https://github.com/patch-gg/pixelfx", "library_version": "0.3.0",
-                 "license": "MIT", "attribution": "Copyright (c) 2026 Patch; Copyright (c) 2026 Hugo Duprez"}
-        metadata.update(purpose="pixel_effect", pixel_effect=sheet, license="MIT", source_url=sheet["source"])
+        sheet = body.pixel_effect.model_dump()
+        if sheet["style"] == "pixel":
+            sheet.update(source="https://github.com/patch-gg/pixelfx", library_version="0.3.0", license="MIT",
+                         attribution="Copyright (c) 2026 Patch; Copyright (c) 2026 Hugo Duprez")
+            metadata.update(license="MIT", source_url=sheet["source"])
+        else:
+            sheet["source"] = "若境自制"
+        metadata.update(purpose="pixel_effect", pixel_effect=sheet)
     if suffix == ".vrma":
         from .modeling.vrma import inspect_vrma
         try:
@@ -524,7 +545,7 @@ async def upload_asset(request: Request, pid: str, body: UploadIn):
     if preview_data:
         preview = path.with_name(path.stem + "_preview.png")
         _atomic_write(preview, preview_data)
-    asset = svc.storage.add_asset(pid, kind, path, name=name, source="pixelfx" if body.pixel_effect else "upload", preview=preview, meta=metadata)
+    asset = svc.storage.add_asset(pid, kind, path, name=name, source=_upload_source(body.pixel_effect), preview=preview, meta=metadata)
     svc.publish_asset(pid, asset)
     return asset
 
@@ -631,15 +652,20 @@ async def list_runs(request: Request, pid: str):
 
 
 @app.get("/api/projects/{pid}/runs/page")
-async def runs_page(request: Request, pid: str, limit: int = Query(30, ge=1, le=100), cursor: str | None = None):
+async def runs_page(request: Request, pid: str, limit: int = Query(30, ge=1, le=100), cursor: str | None = None,
+                    conversation_id: str | None = None):
     from .run_index import summary
     _project(request, pid)
     try:
-        page = services(request).storage.runs_page(pid, limit=limit, cursor=cursor)
+        page = services(request).storage.runs_page(pid, limit=limit, cursor=cursor, conversation_id=conversation_id)
     except ValueError as error:
         raise HTTPException(400, str(error)) from None
     live = request.app.state.team.runs
     page["items"] = [summary(live[item["id"]]) if item["id"] in live else item for item in page["items"]]
+    if conversation_id is not None:
+        for item in page["items"]:
+            item.setdefault("conversation_id", conversation_id)
+            item.setdefault("conversation_sequence", 0)
     return page
 
 
