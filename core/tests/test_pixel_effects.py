@@ -54,3 +54,51 @@ def test_pixel_effect_rejects_mismatched_frame_layout_without_storing_asset(tmp_
         assert http.post(url, json=dict(name="portal.png", data=atlas(), pixel_effect={**SHEET, "origin": [5, 3]})).status_code == 422
         assert http.post(url, json=dict(name="portal.jpg", data=atlas(), pixel_effect=SHEET)).status_code == 415
         assert http.get(f"/api/projects/{pid}/assets").json() == []
+
+
+def test_smooth_2d_effect_is_stored_as_own_asset_without_pixelfx_attribution(tmp_path, monkeypatch):
+    with client(tmp_path, monkeypatch) as http:
+        pid = http.post("/api/projects", json=dict(name="特效", engine="web", dimension="2d")).json()["id"]
+        sheet = {**SHEET, "effect_id": "ruojing/star-bloom", "name": "星芒绽放", "style": "smooth"}
+        response = http.post(f"/api/projects/{pid}/uploads", json=dict(name="bloom.png", data=atlas(), pixel_effect=sheet))
+        assert response.status_code == 200, response.text
+        asset = response.json()
+        assert asset["source"] == "effect_2d" and asset["meta"]["purpose"] == "pixel_effect"
+        saved = asset["meta"]["pixel_effect"]
+        assert saved["style"] == "smooth" and saved["source"] == "若境自制"
+        assert "license" not in saved and "attribution" not in saved and "license" not in asset["meta"]
+        svc = http.app.state.services
+        ctx = ToolContext(svc, pid, role="web_engineer")
+        receipt = asyncio.run(import_asset(ctx, ImportAssetArgs(asset_id=asset["id"], target="assets/fx/bloom.png")))
+        metadata = json.loads((svc.storage.game_dir(pid) / "assets/fx/bloom.json").read_text("utf-8"))
+        assert receipt["sidecar"].endswith("assets/fx/bloom.json") and metadata["style"] == "smooth" and metadata["image"] == "bloom.png"
+        # 旧资产没有 style 字段，按像素特效处理并保留 pixelfx 署名
+        legacy = http.post(f"/api/projects/{pid}/uploads", json=dict(name="portal.png", data=atlas(), pixel_effect=SHEET)).json()
+        assert legacy["source"] == "pixelfx" and legacy["meta"]["pixel_effect"]["style"] == "pixel"
+        assert legacy["meta"]["pixel_effect"]["license"] == "MIT"
+        assert http.post(f"/api/projects/{pid}/uploads", json=dict(name="x.png", data=atlas(),
+                                                                    pixel_effect={**SHEET, "style": "vector"})).status_code == 422
+
+
+def test_3d_effect_atlas_is_stored_as_own_3d_asset_and_requires_smooth_style(tmp_path, monkeypatch):
+    with client(tmp_path, monkeypatch) as http:
+        pid = http.post("/api/projects", json=dict(name="特效", engine="web", dimension="2d")).json()["id"]
+        url = f"/api/projects/{pid}/uploads"
+        sheet = {**SHEET, "effect_id": "ruojing/frost-spikes", "name": "霜晶突刺", "style": "smooth", "dimension": "3d"}
+        response = http.post(url, json=dict(name="spikes.png", data=atlas(), pixel_effect=sheet))
+        assert response.status_code == 200, response.text
+        asset = response.json()
+        assert asset["source"] == "effect_3d"
+        saved = asset["meta"]["pixel_effect"]
+        assert saved["dimension"] == "3d" and saved["style"] == "smooth" and saved["source"] == "若境自制"
+        assert "license" not in saved and "license" not in asset["meta"]
+        svc = http.app.state.services
+        ctx = ToolContext(svc, pid, role="web_engineer")
+        asyncio.run(import_asset(ctx, ImportAssetArgs(asset_id=asset["id"], target="assets/fx/spikes.png")))
+        metadata = json.loads((svc.storage.game_dir(pid) / "assets/fx/spikes.json").read_text("utf-8"))
+        assert metadata["dimension"] == "3d" and metadata["image"] == "spikes.png"
+        # 2D 特效与旧资产缺省为 2d；3D 图集不能声明为像素画风
+        flat = http.post(url, json=dict(name="bloom.png", data=atlas(), pixel_effect={**SHEET, "style": "smooth"})).json()
+        assert flat["source"] == "effect_2d" and flat["meta"]["pixel_effect"]["dimension"] == "2d"
+        assert http.post(url, json=dict(name="x.png", data=atlas(), pixel_effect={**sheet, "style": "pixel"})).status_code == 422
+        assert http.post(url, json=dict(name="x.png", data=atlas(), pixel_effect={**sheet, "dimension": "4d"})).status_code == 422

@@ -58,7 +58,7 @@ export default function DevelopmentLibrary({ items, filters, onFilters, loaded, 
           { icon: CheckCheck, label: '已安装', value: items.filter(item => item.installed).length, status: 'installed' },
           { icon: Sparkles, label: '正在生成', value: items.filter(item => item.generating).length, status: 'generating' }].map(({ icon: Icon, label, value, status }) =>
           <button key={status} disabled={!loaded} aria-label={`查看${label}`} onClick={() => showStatus(status as DevelopmentFilters['status'])}>
-            <Icon size={17}/><strong>{loaded ? value : '—'}</strong><span>{label}</span>
+            <span className="development-stat-icon" aria-hidden="true"><Icon size={17}/></span><strong>{loaded ? value : '—'}</strong><span>{label}</span>
           </button>)}
       </div>
       {recent ? <button className="development-resume" disabled={busy} onClick={() => onOpen(recent.id)}>
@@ -77,10 +77,11 @@ export default function DevelopmentLibrary({ items, filters, onFilters, loaded, 
         <small>开始创建<ArrowUpRight size={17}/></small>
       </button>
     })}</div>
-    <ol className="development-flow" aria-label="开发流程">{steps.map(({ icon: Icon, title, text }, index) => <li key={title}>
+    {/* 流程说明只给第一次来的人看；已有项目时让出位置，使项目列表进入首屏。 */}
+    {loaded && !items.length && <ol className="development-flow" aria-label="开发流程">{steps.map(({ icon: Icon, title, text }, index) => <li key={title}>
       <span className="development-flow-index">{index + 1}</span><Icon size={16} aria-hidden="true"/><span><strong>{title}</strong><small>{text}</small></span>
       {index < steps.length - 1 && <ArrowRight className="development-flow-arrow" size={14} aria-hidden="true"/>}
-    </li>)}</ol>
+    </li>)}</ol>}
 
     <section className="development-library" ref={library} aria-labelledby="development-library-title">
       <div className="development-library-head"><div><h2 id="development-library-title">我的开发项目 <span>{items.length}</span></h2><p>你的方法、团队与工具，都在这里持续生长。</p></div>

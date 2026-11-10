@@ -2,8 +2,34 @@ import {
   portal, rune, heal, campfire, frost, slash, hit, collect, lightning, feather, blackhole, fireflies,
   createFrame, clearFrame, createFx, composite, type EffectModule,
 } from './vendor/pixelfx/library.js'
+import * as starShield from './effects/star-shield.js'
+import { create2DFx, type Effect2DModule } from './effects-2d.ts'
+import starBloom from './effects/star-bloom.ts'
+import moonCrystal from './effects/moon-crystal.ts'
+import shieldHit from './effects/shield-hit.ts'
+import levelUp from './effects/level-up.ts'
+import meteorStrike from './effects/meteor-strike.ts'
+import spiritAura from './effects/spirit-aura.ts'
+import sakuraFall from './effects/sakura-fall.ts'
+import poisonBubbles from './effects/poison-bubbles.ts'
+import bladeCombo from './effects/blade-combo.ts'
+import { PITCH, canRender3D, create3DFx, type Effect3DModule } from './effects-3d.ts'
+import astralOrb from './effects/3d/astral-orb.ts'
+import galeTornado from './effects/3d/gale-tornado.ts'
+import frostSpikes from './effects/3d/frost-spikes.ts'
+import blastBurst from './effects/3d/blast-burst.ts'
+import spiritCrystal from './effects/3d/spirit-crystal.ts'
+import coinFountain from './effects/3d/coin-fountain.ts'
+import skyMeteor from './effects/3d/sky-meteor.ts'
 
-export type PixelEffect = { id: string; name: string; category: string; module: EffectModule; description: string }
+// own 标记若境自制的特效（src/effects/），其余像素特效来自 pixelfx 上游。
+// kind 缺省为像素特效，由 pixelfx 运行时逐像素合成；'2d' 为 Canvas 2D 平滑绘制的特效（src/effects-2d.ts）；
+// '3d' 为 three.js 渲染的立体特效（src/effects-3d.ts），按固定俯角的透视相机烘焙成同样的精灵图。
+type EffectInfo = { id: string; name: string; category: string; description: string; own?: true }
+export type PixelEffect = EffectInfo & { kind?: 'pixel'; module: EffectModule }
+export type Smooth2DEffect = EffectInfo & { kind: '2d'; module: Effect2DModule }
+export type Stage3DEffect = EffectInfo & { kind: '3d'; module: Effect3DModule }
+export type GameEffect = PixelEffect | Smooth2DEffect | Stage3DEffect
 export const EFFECTS: PixelEffect[] = [
   { id: 'arcane/portal', name: '星环传送门', category: '魔法', module: portal, description: '旋转的光环与粒子向中心聚拢，为场景出口或传送点增加清晰的视觉提示。' },
   { id: 'arcane/rune-circle', name: '秘法符文阵', category: '魔法', module: rune, description: '沿地面缓慢旋转的符文，适合传送、召唤或持续生效的区域。' },
@@ -17,7 +43,57 @@ export const EFFECTS: PixelEffect[] = [
   { id: 'holy/feather-burst', name: '飞羽祝福', category: '魔法', module: feather, description: '散开的羽毛与柔光，适合复苏、获得力量或完成重要目标。' },
   { id: 'shadow/black-hole', name: '虚空漩涡', category: '魔法', module: blackhole, description: '持续旋转的暗色涡流，适合异界入口与引力区域。' },
   { id: 'weather/fireflies', name: '林间萤火', category: '环境', module: fireflies, description: '轻盈漂浮的萤火光点，为安静的夜晚场景增加层次。' },
+  { id: 'ruojing/star-shield', name: '星辉护盾', category: '战斗', module: starShield, description: '罩住角色的六边形能量球，扫光自下而上掠过，受击处荡开涟漪，适合护盾、无敌与防御状态。', own: true },
 ]
+export const EFFECTS_2D: Smooth2DEffect[] = [
+  { id: 'ruojing/star-bloom', name: '星芒绽放', category: '魔法', kind: '2d', module: starBloom, own: true,
+    description: '光点旋入中心、细环向内收束，蓄力后绽开十字星芒，冲击环与弧光向外扩散，火花拖着光尾飞散，余辉缓缓上浮。适合技能释放、升级与关键命中。' },
+  { id: 'ruojing/moon-crystal', name: '月晶拾取', category: '反馈', kind: '2d', module: moonCrystal, own: true,
+    description: '触碰后晶芯的弯月闪亮，光带绕着月晶盘旋，金色光屑向中心收拢，最后收成一枚星芒。适合宝石、道具与奖励拾取。' },
+  { id: 'ruojing/shield-hit', name: '护盾受击', category: '战斗', kind: '2d', module: shieldHit, own: true,
+    description: '命中点闪出十字星芒，冲击沿双弯月形的晶盾扩向两端，晶格逐片亮起；蛛网裂纹崩开，晶片翻转闪光、火花向外飞溅，最后晶盾自两端收拢成光尘与一点星光。锚点在命中点，打在另一侧时用镜像。' },
+  { id: 'ruojing/level-up', name: '升级光柱', category: '反馈', kind: '2d', module: levelUp, own: true,
+    description: '金色光柱自脚下升起，光环贴地扩开，法阵在脚下转动，箭头与光丝沿柱身上窜，星光在两侧闪烁，收束时柱顶亮起一枚星芒。适合升级、进阶与获得奖励。' },
+  { id: 'ruojing/meteor-strike', name: '流星坠击', category: '战斗', kind: '2d', module: meteorStrike, own: true,
+    description: '流星拖着火尾斜坠，落点先被照亮；落地炸开闪光、冲击环与扇形火舌，地面崩开灼热的裂纹，碎屑抛起后余烬缓缓熄灭。适合陨石术、空袭与范围轰击；镜像可改为自右上方坠落。' },
+  { id: 'ruojing/blade-combo', name: '赤刃连斩', category: '战斗', kind: '2d', module: bladeCombo, own: true,
+    description: '三道弯月刀光接连斩落：先交叉划出 X 形斩痕，再以一记横斩收尾，命中处炸开星芒、冲击环与集中线，火花和刀光碎片四溅，斩痕随后裂开消散。适合近战连击、暴击与技能终结；锚点在受击点，攻击者在右侧时用镜像。' },
+  { id: 'ruojing/spirit-aura', name: '灵焰斗气', category: '魔法', kind: '2d', module: spiritAura, own: true,
+    description: '四层焰舌自脚下升腾，两侧各有一簇外倾的副焰，边缘的波纹向上游走，火星贴着外沿上窜，地面两圈弧光反向转动。适合蓄力、强化与觉醒状态。' },
+  { id: 'ruojing/sakura-fall', name: '樱花飘落', category: '环境', kind: '2d', module: sakuraFall, own: true,
+    description: '远、中、近三层花瓣随风斜落，边落边摆动、翻转，间有柔光上浮。适合庭院、春日场景与过场氛围。' },
+  { id: 'ruojing/poison-bubbles', name: '毒沼气泡', category: '环境', kind: '2d', module: poisonBubbles, own: true,
+    description: '一摊缓缓游走的毒液，液面气泡鼓起后破裂、溅起毒滴，小气泡摇晃着上浮，毒雾贴着液面升起。适合毒沼、酸池与陷阱区域。' },
+]
+export const EFFECTS_3D: Stage3DEffect[] = [
+  { id: 'ruojing/astral-orb', name: '星轨法球', category: '魔法', kind: '3d', module: astralOrb, own: true,
+    description: '悬在半空的能量球表面流光游走，三道星环各自倾斜着绕球进动，转到近处更亮；环上的光点拖尾滑行，星屑绕球公转闪烁，地面映出转动的光环。适合法球、能量核心与可拾取的强化道具。' },
+  { id: 'ruojing/gale-tornado', name: '苍岚龙卷', category: '战斗', kind: '3d', module: galeTornado, own: true,
+    description: '内外两层漏斗形气流绕轴旋转，斜向的风纹自下而上游走，顶端绕着圈摆动；碎屑贴着风壁盘旋上升，地面一圈尘浪跟着转。适合风系技能、持续伤害区域与天气事件。' },
+  { id: 'ruojing/frost-spikes', name: '霜晶突刺', category: '战斗', kind: '3d', module: frostSpikes, own: true,
+    description: '霜花贴地蔓延，一根主刺和两圈斜向外的冰刺破土而出，棱面分出明暗、互相遮挡，碎冰四溅；立住片刻后自薄处消融，碎成上飘的冰屑。适合冰系范围攻击、地刺陷阱与控制技能。' },
+  { id: 'ruojing/blast-burst', name: '烈焰爆裂', category: '战斗', kind: '3d', module: blastBurst, own: true,
+    description: '白光一闪，冲击环贴地扩开，火球翻滚着膨胀，火星拖着长尾抛射、碎石翻滚飞出；火球上升并由白黄冷却成橙红与暗烟，自薄处烧穿，余烬上浮后散尽。适合爆炸、炸弹与火系终结技。' },
+  { id: 'ruojing/spirit-crystal', name: '浮空灵晶', category: '环境', kind: '3d', module: spiritCrystal, own: true,
+    description: '六棱晶体悬在半空自转浮动，棱面依次受光、闪出高光，芯部透出柔光；小晶片绕着它公转，转到背后时被挡住；脚下法阵缓缓转动，光尘沿光束上浮。适合存档点、祭坛、任务目标与稀有收集物。' },
+  { id: 'ruojing/coin-fountain', name: '星币喷泉', category: '反馈', kind: '3d', module: coinFountain, own: true,
+    description: '金光一闪，十四枚金币先后喷出，沿抛物线翻滚着升起再落下，币面星徽随朝向明暗变化并闪出高光；半空星芒闪烁，金币落地化作星光。适合开宝箱、通关奖励与大额掉落。' },
+  { id: 'ruojing/sky-meteor', name: '天降陨星', category: '战斗', kind: '3d', module: skyMeteor, own: true,
+    description: '落点先亮起火焰法阵，越转越快，火星自阵中升起；陨星拖着火尾自左上方加速坠落，砸中地面时白光炸开、火柱冲天，冲击环贴地扩散、斜环在空中荡开，火花四射，熔岩碎石弹跳着滚开，地面崩开灼热的裂纹后慢慢冷却。适合大招、陨石术与范围轰击；锚点在落点，自右上方坠落时用镜像。' },
+]
+export { PITCH, canRender3D }
+export type EffectFamily = 'pixel' | '2d' | '3d' | 'own'
+/** 游戏特效下的分类：名称、介绍、列表和本地草稿的存储键。「自制特效」按来源汇总各种画风里带 own 标记的特效。 */
+export const EFFECT_FAMILIES: Record<EffectFamily, { name: string; summary: string; intro: string; search: string; collection: string; storage: string; effects: GameEffect[] }> = {
+  pixel: { name: '像素特效', summary: '传送、命中、拾取与环境动画。调整配色和播放速度，导出透明精灵图。', intro: '调整特效参数，保存到项目或导出透明精灵图。',
+    search: '搜索特效，例如：传送、冰霜、campfire', collection: 'PIXELFX COLLECTION', storage: 'ruojing.pixel-effects', effects: EFFECTS },
+  '2d': { name: '2D 特效', summary: '若境自制的平滑 2D 动画：柔和渐变、叠加发光与拖尾，不做像素化。同样可换配色、调速并导出透明精灵图。', intro: '平滑绘制的 2D 特效，保存到项目或导出透明精灵图。',
+    search: '搜索特效，例如：星芒、月晶、护盾', collection: 'RUOJING 2D', storage: 'ruojing.effects-2d', effects: EFFECTS_2D },
+  '3d': { name: '3D 特效', summary: '若境自制的立体特效：three.js 实时渲染网格、着色器与粒子，有透视、遮挡和前后层次。按固定俯角烘焙成透明精灵图，可换配色、调速。', intro: '立体场景实时渲染的 3D 特效，保存到项目或导出透明精灵图。',
+    search: '搜索特效，例如：法球、龙卷、冰刺', collection: 'RUOJING 3D', storage: 'ruojing.effects-3d', effects: EFFECTS_3D },
+  own: { name: '自制特效', summary: '若境原创的全部特效，像素、2D 与 3D 三种画风都收在这里：升级、坠击、斗气、护盾、法球与场景氛围。同样可换配色、调速并导出透明精灵图。', intro: '若境自制的像素、2D 与 3D 特效，保存到项目或导出透明精灵图。',
+    search: '搜索特效，例如：升级、流星、樱花', collection: 'RUOJING ORIGINALS', storage: 'ruojing.effects-own', effects: [...EFFECTS_2D, ...EFFECTS_3D, ...EFFECTS.filter(effect => effect.own)] },
+}
 export const FX_PALETTES = {
   original: { label: '原始', colors: undefined, swatch: '#b3a1dc' },
   violet: { label: '月紫', colors: ['#181327', '#362349', '#594379', '#8970ba', '#b6a0e5', '#e2d1fa', '#fff6ff'], swatch: '#a68ad4' },
@@ -26,16 +102,18 @@ export const FX_PALETTES = {
 }
 export type EffectOptions = { palette: keyof typeof FX_PALETTES; speed: .5 | 1 | 1.5 | 2; mirror: boolean; seed: number }
 export const DEFAULT_EFFECT_OPTIONS: EffectOptions = { palette: 'original', speed: 1, mirror: false, seed: 4 }
+// style 为 smooth 的图集来自 2D 或 3D 特效，游戏中应按线性过滤绘制；pixel 保持 nearest 硬边。
+// dimension 为 3d 的图集由立体场景按固定俯角烘焙而成，帧布局与其余图集相同。
 export type PixelEffectSheet = {
-  format: 'pixelfx-spritesheet'; version: 1; effect_id: string; name: string;
+  format: 'pixelfx-spritesheet'; version: 1; effect_id: string; name: string; style: 'pixel' | 'smooth'; dimension: '2d' | '3d';
   frame_width: number; frame_height: number; frames: number; columns: number;
   fps: 30; loop: boolean; origin: [number, number]; options: EffectOptions;
 }
 
-export function describeSheet(effect: PixelEffect, options: EffectOptions): PixelEffectSheet {
+export function describeSheet(effect: GameEffect, options: EffectOptions): PixelEffectSheet {
   const [width, height] = effect.module.meta.size
   const frames = Math.ceil(effect.module.meta.duration * 30 / options.speed)
-  return { format: 'pixelfx-spritesheet', version: 1, effect_id: effect.id, name: effect.name,
+  return { format: 'pixelfx-spritesheet', version: 1, effect_id: effect.id, name: effect.name, style: effect.kind ? 'smooth' : 'pixel', dimension: effect.kind === '3d' ? '3d' : '2d',
     frame_width: width, frame_height: height, frames, columns: Math.ceil(Math.sqrt(frames * height / width)),
     fps: 30, loop: effect.module.meta.loop,
     origin: [options.mirror ? width - effect.module.meta.origin[0] : effect.module.meta.origin[0], effect.module.meta.origin[1]], options: { ...options } }
@@ -48,15 +126,29 @@ export function instantiateEffect(effect: PixelEffect, options: EffectOptions = 
     seed: options.seed, flip: options.mirror, ...(palette ? { palette } : {}) })
 }
 
-export function makePlayer(effect: PixelEffect, options: EffectOptions = DEFAULT_EFFECT_OPTIONS) {
+/** 播放器：fx 推进时间，draw 把当前帧画到 (x, y)。3D 播放器可 rewind 回到开头，并须在弃用时 dispose 释放显存。 */
+export type EffectPlayer = {
+  fx: { readonly t: number; update(dt: number): void }
+  draw(ctx: CanvasRenderingContext2D, x?: number, y?: number): void
+  rewind?(): void; dispose?(): void
+}
+export function makePlayer(effect: GameEffect, options: EffectOptions = DEFAULT_EFFECT_OPTIONS): EffectPlayer {
+  if (effect.kind === '3d') {
+    const fx = create3DFx(effect.module, { palette: FX_PALETTES[options.palette].colors, seed: options.seed, flip: options.mirror })
+    return { fx, draw: (ctx, x = 0, y = 0) => fx.draw(ctx, x, y), rewind: fx.rewind, dispose: fx.dispose }
+  }
+  if (effect.kind === '2d') {
+    const fx = create2DFx(effect.module, { palette: FX_PALETTES[options.palette].colors, seed: options.seed, flip: options.mirror })
+    return { fx, draw: (ctx, x = 0, y = 0) => fx.draw(ctx, x, y) }
+  }
   const frame = createFrame(...effect.module.meta.size), image = new ImageData(...effect.module.meta.size)
   const fx = instantiateEffect(effect, options)
-  return { fx, draw(ctx: CanvasRenderingContext2D, x = 0, y = 0) {
+  return { fx, draw(ctx, x = 0, y = 0) {
     clearFrame(frame); fx.draw(frame); composite(frame, image.data, null); ctx.putImageData(image, x, y)
   } }
 }
 
-export async function renderSheet(effect: PixelEffect, options: EffectOptions, signal: AbortSignal, progress: (value: number) => void) {
+export async function renderSheet(effect: GameEffect, options: EffectOptions, signal: AbortSignal, progress: (value: number) => void) {
   const meta = describeSheet(effect, options), canvas = document.createElement('canvas')
   canvas.width = meta.columns * meta.frame_width; canvas.height = Math.ceil(meta.frames / meta.columns) * meta.frame_height
   const context = canvas.getContext('2d')!
@@ -72,7 +164,7 @@ export async function renderSheet(effect: PixelEffect, options: EffectOptions, s
     const png = await canvasBlob(canvas)
     progress(100)
     return { png, meta }
-  } finally { canvas.width = 0; canvas.height = 0 }
+  } finally { player.dispose?.(); canvas.width = 0; canvas.height = 0 }
 }
 
 export function canvasBlob(canvas: HTMLCanvasElement): Promise<Blob> {
@@ -90,6 +182,7 @@ export function downloadBlob(blob: Blob, name: string) {
   link.href = url; link.download = name; link.click(); setTimeout(() => URL.revokeObjectURL(url), 3000)
 }
 export function sheetJson(meta: PixelEffectSheet, image: string) {
+  if (meta.style === 'smooth') return JSON.stringify({ ...meta, image, source: '若境自制' }, null, 2)
   return JSON.stringify({ ...meta, image, source: 'https://github.com/patch-gg/pixelfx', library_version: '0.3.0', license: 'MIT',
     attribution: 'Copyright (c) 2026 Patch; Copyright (c) 2026 Hugo Duprez' }, null, 2)
 }

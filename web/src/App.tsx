@@ -20,6 +20,7 @@ import ModelSelector from './components/ModelSelector'
 import TaskInbox from './components/TaskInbox'
 import CapabilityPage, { type CapabilityKind, type CapabilitySection } from './components/CapabilityPage'
 import type { DevelopmentKind } from './development'
+import type { EffectFamily } from './pixel-effects'
 
 const PixelEffectsPage = lazy(() => import('./components/PixelEffectsPage'))
 const GameEffectsPage = lazy(() => import('./components/GameEffectsPage'))
@@ -35,13 +36,15 @@ export type View =
   | { kind: 'guide' }
   | { kind: 'community' }
   | { kind: 'canvas' }
-  | { kind: 'effects'; category?: 'pixel' }
+  | { kind: 'effects'; category?: EffectFamily }
   | { kind: 'development'; resource?: DevelopmentKind }
 
 const LAST_PROJECT_KEY = 'ruojing.lastProject'
 const TAB_KEY = 'ruojing.tab'
 const VIEW_KEY = 'ruojing.view'
 const SIDEBAR_KEY = 'ruojing.sidebarCollapsed'
+// 特效页按需加载，面包屑只取分类名，不在首屏引入特效渲染代码。
+const EFFECT_FAMILY_LABEL: Record<EffectFamily, string> = { pixel: '像素特效', '2d': '2D 特效', '3d': '3D 特效', own: '自制特效' }
 
 const storedTab = (): Tab => {
   const t = localStorage.getItem(TAB_KEY)
@@ -54,7 +57,8 @@ const storedView = (): View => {
     return localStorage.getItem(LAST_PROJECT_KEY) ? { kind, tab: storedTab() } : { kind: 'projects' }
   }
   if (kind === 'storage') return { kind: 'settings', tab: 'storage' }
-  if (kind === 'effects/pixel') return { kind: 'effects', category: 'pixel' }
+  const family = (Object.keys(EFFECT_FAMILY_LABEL) as EffectFamily[]).find(key => kind === `effects/${key}`)
+  if (family) return { kind: 'effects', category: family }
   if (kind === 'projects' || kind === 'settings' || kind === 'updates' || kind === 'guide' || kind === 'community' || kind === 'canvas' || kind === 'experts' || kind === 'skills' || kind === 'extensions' || kind === 'effects' || kind === 'development') {
     return { kind }
   }
@@ -169,7 +173,7 @@ export default function App() {
   }, [loaded, loadError, selectedPid, project])
 
   useEffect(() => {
-    localStorage.setItem(VIEW_KEY, view.kind === 'effects' && view.category === 'pixel' ? 'effects/pixel' : view.kind)
+    localStorage.setItem(VIEW_KEY, view.kind === 'effects' && view.category ? `effects/${view.category}` : view.kind)
     if (view.kind === 'project') localStorage.setItem(TAB_KEY, view.tab)
   }, [view])
 
@@ -252,7 +256,8 @@ export default function App() {
   )
 
   const openGameEffects = () => setView({ kind: 'effects' })
-  const openPixelEffects = () => setView({ kind: 'effects', category: 'pixel' })
+  const openEffectFamily = (category: EffectFamily) => setView({ kind: 'effects', category })
+  const openPixelEffects = () => openEffectFamily('pixel')
 
   const crumbs = () => {
     if (view.kind === 'home') return null
@@ -260,9 +265,9 @@ export default function App() {
       return <>
         <button onClick={() => setView({ kind: 'home' })}>创作首页</button>
         <ChevronRight size={12} />
-        {view.category === 'pixel' ? <>
+        {view.category ? <>
           <button onClick={openGameEffects}>游戏特效</button>
-          <ChevronRight size={12} /><span>像素特效</span>
+          <ChevronRight size={12} /><span>{EFFECT_FAMILY_LABEL[view.category]}</span>
         </> : <span>游戏特效</span>}
       </>
     }
@@ -373,9 +378,9 @@ export default function App() {
               <CanvasPage projects={projects} loaded={loaded} initialPid={selectedPid} onOpenProject={openProject} onCreate={() => setView({ kind: 'home' })} />
             ) : view.kind === 'effects' ? (
               <Suspense fallback={<div className="page-loading muted">正在打开游戏特效…</div>}>
-                {view.category === 'pixel'
-                  ? <PixelEffectsPage projects={projects} initialPid={selectedPid} onBack={openGameEffects} onOpenAssets={pid => openProject(pid, 'assets')} onCreate={() => setShowNew('create')} />
-                  : <GameEffectsPage onOpenPixel={openPixelEffects} />}
+                {view.category
+                  ? <PixelEffectsPage key={view.category} family={view.category} projects={projects} initialPid={selectedPid} onBack={openGameEffects} onOpenAssets={pid => openProject(pid, 'assets')} onCreate={() => setShowNew('create')} />
+                  : <GameEffectsPage onOpen={openEffectFamily} />}
               </Suspense>
             ) : view.kind === 'development' ? (
               <Suspense fallback={<div className="page-loading muted">正在打开生态开发…</div>}>

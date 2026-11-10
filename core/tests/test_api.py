@@ -45,6 +45,21 @@ def test_settings_mask_secrets(tmp_path, monkeypatch):
         assert providers["model3d"][0]["id"] == "parametric"
 
 
+def test_engine_listing_reuses_probe_until_settings_change(tmp_path, monkeypatch):
+    with client(tmp_path, monkeypatch) as http:
+        svc = http.app.state.services
+        first = http.get("/api/engines").json()
+        probes = []
+        for engine in svc.engines.values():
+            monkeypatch.setattr(engine, "public", lambda: probes.append(1) or {})
+        assert http.get("/api/engines").json() == first and not probes
+        godot = tmp_path / "godot.exe"
+        godot.touch()
+        assert http.put("/api/settings", json={"engines": {"godot_path": str(godot)}}).status_code == 200
+        engines = {e["id"]: e for e in http.get("/api/engines").json()}
+        assert engines["godot"]["available"] and engines["godot"]["detail"] == str(godot)
+
+
 def test_engine_paths_detect_save_and_prefer_configured_paths(tmp_path, monkeypatch):
     from ruojing.config import Settings
 

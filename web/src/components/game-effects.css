@@ -12,6 +12,7 @@
 .game-effects-heading h1 { margin: 0 0 10px; font-size: 30px; font-weight: 600; }
 .game-effects-heading p, .effect-family-description { color: var(--text-dim); font-size: 13px; line-height: 1.8; }
 .game-effects-page h2 { margin: 0 0 14px; font-size: 15px; font-weight: 550; }
+.effect-families { display: grid; gap: 16px; }
 .effect-family {
   display: grid;
   grid-template-columns: minmax(240px, .8fr) minmax(0, 1.2fr);
@@ -43,6 +44,13 @@
 .effect-sample { display: grid; grid-template-rows: 116px auto; justify-items: center; align-items: center; gap: 8px; min-width: 0; }
 .effect-sample canvas { display: block; max-width: 100%; max-height: 116px; object-fit: contain; image-rendering: pixelated; }
 .effect-sample > span { color: #c8c2d1; font-size: 10px; }
+/* 2D 特效的示例衬在偏紫的深色底上，保留平滑缩放 */
+.family-2d .effect-family-art { background: radial-gradient(ellipse at 50% 55%, #2f2a52, #1c1a2b 80%); }
+/* 3D 特效衬在偏青的深色底上 */
+.family-3d .effect-family-art { background: radial-gradient(ellipse at 50% 70%, #24404a, #171c26 80%); }
+/* 自制特效几种画风混排，衬在偏暖的深色底上 */
+.family-own .effect-family-art { background: radial-gradient(ellipse at 50% 100%, #4a3a32, #221f26 80%); }
+.effect-sample canvas.smooth { image-rendering: auto; }
 @media (max-width: 900px) {
   .game-effects-page { padding: 28px 25px; }
   .effect-family-copy { padding: 20px; }

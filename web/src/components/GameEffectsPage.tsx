@@ -1,11 +1,11 @@
 import { ArrowRight } from 'lucide-react'
-import { EFFECTS } from '../pixel-effects'
+import { EFFECT_FAMILIES, type EffectFamily } from '../pixel-effects'
 import PixelEffectCanvas from './PixelEffectCanvas'
 import './game-effects.css'
 
-const examples = EFFECTS.filter(effect => ['arcane/portal', 'ice/frost-nova', 'fire/campfire'].includes(effect.id))
+const SAMPLES: Record<EffectFamily, string[]> = { pixel: ['arcane/portal', 'ice/frost-nova', 'fire/campfire'], '2d': ['ruojing/star-bloom', 'ruojing/moon-crystal', 'ruojing/shield-hit'], '3d': ['ruojing/frost-spikes', 'ruojing/spirit-crystal', 'ruojing/astral-orb'], own: ['ruojing/meteor-strike', 'ruojing/spirit-aura', 'ruojing/star-shield'] }
 
-export default function GameEffectsPage({ onOpenPixel }: { onOpenPixel: () => void }) {
+export default function GameEffectsPage({ onOpen }: { onOpen: (family: EffectFamily) => void }) {
   return <section className="game-effects-page">
     <header className="game-effects-heading">
       <h1>游戏特效</h1>
@@ -13,19 +13,24 @@ export default function GameEffectsPage({ onOpenPixel }: { onOpenPixel: () => vo
     </header>
     <section aria-labelledby="effect-families-title">
       <h2 id="effect-families-title">特效分类</h2>
-      <button type="button" className="effect-family" aria-label="进入像素特效分类" onClick={onOpenPixel}>
-        <span className="effect-family-copy">
-          <span className="effect-family-title"><strong>像素特效</strong><small>{EFFECTS.length} 款</small></span>
-          <span className="effect-family-description">传送、命中、拾取与环境动画。调整配色和播放速度，导出透明精灵图。</span>
-          <span className="effect-family-link">进入分类 <ArrowRight size={15} /></span>
-        </span>
-        <span className="effect-family-art" aria-hidden="true">
-          {examples.map(effect => <span className="effect-sample" key={effect.id}>
-            <PixelEffectCanvas effect={effect} active={false} thumbnail />
-            <span>{effect.name}</span>
-          </span>)}
-        </span>
-      </button>
+      <div className="effect-families">
+        {(Object.keys(EFFECT_FAMILIES) as EffectFamily[]).map(family => {
+          const { name, summary, effects } = EFFECT_FAMILIES[family], examples = effects.filter(effect => SAMPLES[family].includes(effect.id))
+          return <button key={family} type="button" className={`effect-family family-${family}`} aria-label={`进入${name}分类`} onClick={() => onOpen(family)}>
+            <span className="effect-family-copy">
+              <span className="effect-family-title"><strong>{name}</strong><small>{effects.length} 款</small></span>
+              <span className="effect-family-description">{summary}</span>
+              <span className="effect-family-link">进入分类 <ArrowRight size={15} /></span>
+            </span>
+            <span className="effect-family-art" aria-hidden="true">
+              {examples.map(effect => <span className="effect-sample" key={effect.id}>
+                <PixelEffectCanvas effect={effect} active={false} thumbnail />
+                <span>{effect.name}</span>
+              </span>)}
+            </span>
+          </button>
+        })}
+      </div>
     </section>
   </section>
 }

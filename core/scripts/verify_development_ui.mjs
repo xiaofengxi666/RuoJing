@@ -209,7 +209,8 @@ try {
 
   await evaluate("document.documentElement.dataset.theme='light'")
   await click('.rail button[aria-label="创作画布"]')
-  await waitFor("!!document.querySelector('.cv-shell')", 'canvas opened')
+  // 画布数据返回后编辑器才挂载，专注模式开关在编辑器里；只等外壳会漏掉「退出专注」。
+  await waitFor("!!document.querySelector('.cv-shell .cv-editor')", 'canvas opened')
   if (await evaluate("[...document.querySelectorAll('.cv-shell button')].some(button=>button.textContent.trim()==='退出专注')")) await press('退出专注', '.cv-shell')
   await waitFor("!!document.querySelector('.cv-plugin-templates .cv-library-row')", 'installed plugin template in canvas', 15000)
   await click('.cv-plugin-templates .cv-library-row button')
