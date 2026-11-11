@@ -180,6 +180,33 @@ def test_no_budget_extension_for_stalls_or_disabled_setting(services, pattern):
     assert result.diagnostics.get("continuations", 0) == 0
 
 
+@pytest.mark.parametrize("plan,extended", [
+    ("WWWWRVRR", True),   # 收到收尾提醒后转去校验，不再写入
+    ("WVRRWRVR", True),   # 修改后对新版本重新校验
+    ("WWWVRVRR", False),  # 同一工程版本上重复校验
+    ("WWWWRFRR", False),  # 校验未通过
+])
+def test_passing_checks_count_as_progress_once_per_revision(services, plan, extended):
+    def script(messages, tools):
+        done = len(tool_results(messages))
+        if not tools or done >= len(plan):
+            return reply("done")
+        if plan[done] == "W":
+            return reply("", call("write_file", path=f"part{done}.js", content=f"export const n = {done};"))
+        return reply("", call("read_file", path="part0.js", offset=done) if plan[done] == "R" else call("engine_validate"))
+
+    svc = services(script)
+
+    async def build(pid, action, target=None):
+        return {"ok": "F" not in plan, "action": action, "log": "", "artifacts": [], "url": ""}
+
+    svc.build = build
+    result = asyncio.run(expert(svc).run("module"))
+    assert result.diagnostics.get("continuations", 0) == int(extended)
+    assert (result.status, result.termination_reason, result.steps) == (
+        ("completed", "final_response", 9) if extended else ("incomplete", "max_steps", 8))
+
+
 def test_output_budget_clamps_request_and_stops_without_extra_summary(services):
     def script(messages, tools):
         result = reply("", call("write_file", path=f"part{len(tool_results(messages))}.js", content="const n = 1;"))

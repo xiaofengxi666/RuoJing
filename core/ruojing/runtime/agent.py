@@ -53,6 +53,8 @@ REPEAT_REMINDER = ("你在用完全相同的参数重复调用同一个工具。
 REPEAT_DETAILED = ("工具 {tool} 已连续 {count} 次以完全相同的参数调用，参数：{arguments}\n"
                    "重复调用不会得到新结果。请检查最近的工具输出，决定改用其他方法、收集不同的证据，"
                    "或如实说明阻碍并结束任务。")
+# 成功返回时计入续跑进展的验证工具；失败的检查仍按工具失败处理，不续期。
+VERIFY_TOOLS = frozenset({"engine_validate", "engine_run", "play_game"})
 
 
 @dataclass
@@ -577,7 +579,10 @@ class Agent:
         # Reads and repeated identical writes cannot renew a task's budget.
         if self.registry.supports_parallel(call.name):
             return
-        if not output.artifacts and call.name not in {"edit_file", "patch_files", "delete_file", "import_asset"}:
+        if call.name in VERIFY_TOOLS:
+            # 收尾提醒要求先验证，成功返回的校验、运行与试玩同样算进展；指纹带工程版本，同一版本上重复检查不续期。
+            arguments += "\0" + self.ctx.services.storage.game_revision(self.ctx.project_id)
+        elif not output.artifacts and call.name not in {"edit_file", "patch_files", "delete_file", "import_asset"}:
             return
         key = hashlib.sha256(f"{call.name}\0{arguments}".encode()).hexdigest()
         seen = self.execution.setdefault("progress_calls", [])
