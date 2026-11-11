@@ -3,25 +3,8 @@ import * as THREE from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
+import { studioLights, studioLooks } from '../star-spirit-look'
 
-const studioLooks = {
-  light: {
-    exposure: 1, environment: .58,
-    sky: '#fff8f1', ground: '#91899b', ambient: .74,
-    key: '#fff6e8', keyPower: 1.75,
-    fill: '#e1e2f8', fillPower: .69,
-    rim: '#e4e1ff', rimPower: .64,
-    shadow: '#514963', shadowOpacity: .13,
-  },
-  dark: {
-    exposure: 1.04, environment: .26,
-    sky: '#c4c6ff', ground: '#524267', ambient: .34,
-    key: '#ffdfbc', keyPower: 2.3,
-    fill: '#87a3ff', fillPower: .84,
-    rim: '#b7a9ff', rimPower: 2.1,
-    shadow: '#090c25', shadowOpacity: .52,
-  },
-}
 const lastOrbit = { azimuth: THREE.MathUtils.degToRad(4), polar: Math.atan2(1, .075) }
 
 function disposeFigurine(root: THREE.Object3D) {
@@ -76,7 +59,7 @@ export default function StarSpirit() {
     const studio = new THREE.Group()
     studio.rotation.order = 'YXZ'
     const key = new THREE.DirectionalLight()
-    key.position.set(-1.65, 2.15, 2.4)
+    key.position.set(...studioLights.key)
     key.castShadow = true
     key.shadow.mapSize.set(1024, 1024)
     key.shadow.radius = 5
@@ -85,9 +68,9 @@ export default function StarSpirit() {
     key.shadow.camera.updateProjectionMatrix()
     key.shadow.normalBias = .0016
     const fill = new THREE.DirectionalLight()
-    fill.position.set(2, .55, 1.4)
+    fill.position.set(...studioLights.fill)
     const rim = new THREE.DirectionalLight()
-    rim.position.set(1.15, 1.6, -1.8)
+    rim.position.set(...studioLights.rim)
     studio.add(key, fill, rim)
     scene.add(studio)
     // The model has a single baked atlas. Local emission preserves the painted orb

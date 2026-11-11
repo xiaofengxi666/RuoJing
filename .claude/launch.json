@@ -64,6 +64,15 @@
         "desktop/splash"
       ],
       "port": 8793
+    },
+    {
+      "name": "pet-preview",
+      "runtimeExecutable": "python",
+      "runtimeArgs": [
+        "-c",
+        "import subprocess; subprocess.run('npx vite --port 5183 --host 127.0.0.1', shell=True, cwd='web')"
+      ],
+      "port": 5183
     }
   ]
 }

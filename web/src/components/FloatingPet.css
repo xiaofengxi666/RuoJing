@@ -1,0 +1,111 @@
+/* 应用内悬浮星灵：固定在窗口角落，位置由 FloatingPet.tsx 以 right / bottom 内联给出。
+   - --size 与 FloatingPet.tsx 的 SIZE 一致；收起后的图标尺寸与 CHIP 一致。
+   - 层级在页面内容之上，在侧栏浮层（40）、弹窗（100）、下拉菜单（150）、提示（200）之下，不会盖住它们。
+   - 可点、可拖的区域是内切圆，四个透明的角不拦截下面内容的点击。 */
+.float-pet {
+  --size: 148px;
+  position: fixed;
+  z-index: 30;
+  width: var(--size);
+  height: var(--size);
+  user-select: none;
+}
+
+.float-pet-body {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  cursor: grab;
+  touch-action: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.float-pet-body:active { cursor: grabbing; }
+.float-pet-body:focus-visible { outline: 2px solid var(--brand-deep); outline-offset: -2px; }
+
+.float-pet-glow {
+  position: absolute;
+  inset: 6%;
+  border-radius: 50%;
+  background: radial-gradient(circle, var(--brand-glow) 0%, transparent 70%);
+  pointer-events: none;
+}
+
+.float-pet-poster,
+.float-pet-stage { position: absolute; inset: 0; pointer-events: none; }
+/* 模型加载前和不支持 WebGL 时的静态图：与首页手办同一视角，缩放到和 3D 场景里差不多大 */
+.float-pet-poster { background: url('/star-spirit.webp') center / 94% no-repeat; }
+:root[data-theme='dark'] .float-pet-poster { background-image: url('/star-spirit-night.webp'); }
+.float-pet.is-gl .float-pet-poster { visibility: hidden; }
+.float-pet-stage canvas { display: block; width: 100%; height: 100%; }
+
+.float-pet-hide {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border: 1px solid var(--brand-line);
+  border-radius: 50%;
+  background: var(--bg-panel);
+  box-shadow: var(--shadow-sm);
+  color: var(--text-dim);
+  opacity: 0;
+}
+.float-pet:hover .float-pet-hide,
+.float-pet-hide:focus-visible { opacity: 1; }
+.float-pet-hide:hover { color: var(--brand-ink); border-color: var(--brand-deep); }
+/* 触屏没有悬停，收起按钮常显 */
+@media (hover: none) { .float-pet-hide { opacity: 1; } }
+
+.float-pet-bubble {
+  position: absolute;
+  right: 66%;
+  bottom: calc(100% - 22px);
+  width: max-content;
+  max-width: 230px;
+  padding: 8px 12px;
+  border: 1px solid var(--brand-line);
+  border-radius: 14px 14px 4px 14px;
+  background: var(--bg-panel);
+  box-shadow: 0 6px 18px #5b4cb01c;
+  color: var(--brand-ink);
+  font-size: 12px;
+  line-height: 1.6;
+  letter-spacing: .2px;
+  pointer-events: none;
+  transform-origin: 100% 100%;
+  animation: float-pet-bubble .35s cubic-bezier(.3, 1.5, .5, 1);
+}
+.float-pet.on-left .float-pet-bubble { right: auto; left: 66%; border-radius: 14px 14px 14px 4px; transform-origin: 0 100%; }
+.float-pet.near-top .float-pet-bubble { bottom: auto; top: calc(100% - 22px); border-radius: 14px 4px 14px 14px; transform-origin: 100% 0; }
+.float-pet.near-top.on-left .float-pet-bubble { border-radius: 4px 14px 14px 14px; transform-origin: 0 0; }
+
+.float-pet-chip {
+  position: fixed;
+  z-index: 30;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border: 1px solid var(--brand-line);
+  border-radius: 50%;
+  background: var(--bg-panel);
+  box-shadow: var(--shadow-md);
+  color: var(--brand-ink);
+}
+.float-pet-chip:hover { border-color: var(--brand-deep); background: var(--brand-soft); }
+.float-pet-chip.has-news::after {
+  content: '';
+  position: absolute;
+  top: 1px;
+  right: 1px;
+  width: 10px;
+  height: 10px;
+  border: 2px solid var(--bg-panel);
+  border-radius: 50%;
+  background: var(--star);
+}
+
+@keyframes float-pet-bubble { from { opacity: 0; scale: .6; } to { opacity: 1; scale: 1; } }

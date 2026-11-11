@@ -3,6 +3,7 @@ import { AlertCircle, CheckCircle2, ChevronRight, PanelLeft, X } from 'lucide-re
 import { api, errMsg } from './api'
 import { MetaContext, type LlmInfo, type Meta } from './meta'
 import type { Engine, Project, Providers, Role, Settings, TeamProfile } from './types'
+import { useProjectEvents } from './events'
 import { TAB_LABEL, ToastContext, nameFromPrompt, type Tab } from './ui'
 import Rail from './components/Rail'
 import Sidebar from './components/Sidebar'
@@ -18,6 +19,7 @@ import CommunityPage from './components/CommunityPage'
 import CanvasPage from './components/CanvasPage'
 import ModelSelector from './components/ModelSelector'
 import TaskInbox from './components/TaskInbox'
+import FloatingPet from './components/FloatingPet'
 import CapabilityPage, { type CapabilityKind, type CapabilitySection } from './components/CapabilityPage'
 import type { DevelopmentKind } from './development'
 import type { EffectFamily } from './pixel-effects'
@@ -163,6 +165,8 @@ export default function App() {
   }, [reloadMeta, reloadProjects])
 
   const project = projects.find((p) => p.id === selectedPid) ?? null
+  // 当前项目的事件连接放在这里：离开项目页也保持，悬浮星灵才能继续播报进展。
+  const events = useProjectEvents(project?.id ?? null)
 
   // A remembered project that no longer exists falls back to the project list.
   useEffect(() => {
@@ -396,6 +400,7 @@ export default function App() {
                 key={project.id}
                 project={project}
                 tab={view.tab}
+                events={events}
                 initialRunId={view.runId}
                 onInitialRunConsumed={rid => setView(current => current.kind === 'project' && current.runId === rid
                   ? { kind: 'project', tab: current.tab } : current)}
@@ -461,6 +466,8 @@ export default function App() {
             }}
           />
         )}
+
+        <FloatingPet subscribe={events.subscribe} hidden={view.kind === 'home' || view.kind === 'canvas' || (view.kind === 'project' && view.tab === 'play')} />
 
         {toast && (
           <div className="toast" role="status">

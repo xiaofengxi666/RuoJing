@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>若境星灵 · 骨骼桌宠原型</title>
+  <!-- 仅开发预览用：vite build 只打包 index.html，这个页面不会进入产物。 -->
+  <style>
+    :root { color-scheme: light; --bg: #f7f6fb; --panel: #fff; --line: #e4e1ee; --text: #2b2838; --muted: #7b768c; --brand: #7a67c7; --brand-soft: #ece8fa; }
+    :root[data-theme='dark'] { color-scheme: dark; --bg: #15141f; --panel: #1f1d2c; --line: #34314a; --text: #ecebf5; --muted: #9a96b0; --brand: #a595f0; --brand-soft: #2b2745; }
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100vh; background: var(--bg); color: var(--text); font: 14px/1.6 system-ui, 'Microsoft YaHei', sans-serif; }
+    header { padding: 20px 28px 0; }
+    h1 { margin: 0; font-size: 18px; }
+    header p { margin: 4px 0 0; color: var(--muted); }
+    .bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 16px 28px; }
+    button { padding: 6px 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--text); font: inherit; cursor: pointer; }
+    button:hover { border-color: var(--brand); }
+    button[aria-pressed='true'] { background: var(--brand-soft); border-color: var(--brand); color: var(--brand); }
+    .bar span { margin-left: auto; color: var(--muted); font-variant-numeric: tabular-nums; }
+    .inspect { display: grid; place-items: center; padding: 0 28px 28px; }
+    .stage { width: min(620px, 100%); aspect-ratio: 1; border: 1px solid var(--line); border-radius: 16px; background: radial-gradient(ellipse at 50% 45%, var(--brand-soft), transparent 70%), var(--panel); }
+    /* 悬浮尺寸：模拟应用内悬浮宠物，可以拖着走 */
+    body[data-float] .inspect { display: block; }
+    body[data-float] .stage { position: fixed; right: 32px; bottom: 32px; width: 180px; border: 0; background: none; cursor: grab; touch-action: none; z-index: 10; }
+    body[data-float] .stage:active { cursor: grabbing; }
+    .mock { display: none; margin: 0 28px 28px; height: 60vh; border: 1px dashed var(--line); border-radius: 16px; place-items: center; color: var(--muted); }
+    body[data-float] .mock { display: grid; }
+    canvas { display: block; width: 100%; height: 100%; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>若境星灵 · 骨骼桌宠原型</h1>
+    <p>待机时悬浮、呼吸、发梢摆动，捧着的水晶球微微起伏；头会跟着指针转。点她或点按钮看歪头、微风和捧球。</p>
+  </header>
+  <div class="bar">
+    <button id="tilt">歪头</button>
+    <button id="breeze">微风</button>
+    <button id="lift">捧球</button>
+    <button id="look" aria-pressed="true">视线跟随</button>
+    <button id="bones" aria-pressed="false">显示骨骼</button>
+    <button id="float" aria-pressed="false">悬浮尺寸</button>
+    <button id="theme" aria-pressed="false">深色</button>
+    <span id="stat">加载中…</span>
+  </div>
+  <div class="mock">这里是工作区。右下角的星灵可以拖动。</div>
+  <div class="inspect"><div class="stage" id="stage"></div></div>
+
+  <script type="module">
+    import * as THREE from 'three'
+    import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
+    import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
+    import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
+
+    const $ = id => document.getElementById(id)
+    const stage = $('stage')
+    const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true })
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
+    renderer.outputColorSpace = THREE.SRGBColorSpace
+    renderer.toneMapping = THREE.ACESFilmicToneMapping
+    stage.appendChild(renderer.domElement)
+
+    // 灯光沿用首页手办（StarSpirit.tsx）的亮色摄影棚设置
+    const scene = new THREE.Scene()
+    const camera = new THREE.OrthographicCamera(-.66, .66, .66, -.66, .01, 15)
+    const pmrem = new THREE.PMREMGenerator(renderer)
+    scene.environment = pmrem.fromScene(new RoomEnvironment(), .04).texture
+    scene.environmentIntensity = .58
+    scene.add(new THREE.HemisphereLight('#fff8f1', '#91899b', .74))
+    const key = new THREE.DirectionalLight('#fff6e8', 1.75); key.position.set(-1.65, 2.15, 2.4)
+    const fill = new THREE.DirectionalLight('#e1e2f8', .69); fill.position.set(2, .55, 1.4)
+    const rim = new THREE.DirectionalLight('#e4e1ff', .64); rim.position.set(1.15, 1.6, -1.8)
+    scene.add(key, fill, rim)
+
+    const controls = new OrbitControls(camera, renderer.domElement)
+    controls.enablePan = controls.enableZoom = false
+    controls.minPolarAngle = Math.PI * .3
+    controls.maxPolarAngle = Math.PI * .62
+    camera.position.set(.2, .22, 3)
+    controls.update()
+
+    const resize = () => {
+      const size = stage.clientWidth
+      if (size) renderer.setSize(size, size, false)
+    }
+    new ResizeObserver(resize).observe(stage)
+    resize()
+
+    let mixer, head, helper, tilt, breeze, lift
+    const pointer = { x: 0, y: 0 }, look = { yaw: 0, pitch: 0 }
+    let following = true
+
+    const loader = new GLTFLoader()
+    loader.load('/star-spirit-pet.glb', gltf => {
+      const model = gltf.scene
+      let tris = 0, bones = 0
+      model.traverse(o => {
+        if (o.isSkinnedMesh) { o.frustumCulled = false; tris += o.geometry.index.count / 3; bones = o.skeleton.bones.length }
+      })
+      scene.add(model)
+      head = model.getObjectByName('Head')
+      helper = new THREE.SkeletonHelper(model)
+      helper.visible = false
+      scene.add(helper)
+
+      mixer = new THREE.AnimationMixer(model)
+      const clip = name => gltf.animations.find(a => a.name === name)
+      mixer.clipAction(clip('Idle')).play()
+      // 歪头和微风做成叠加动作：播放时待机的悬浮呼吸不中断。
+      // makeClipAdditive 会原地改写关键帧，而 glb 里几段动作共用同一份恒定轨道数据，必须先 clone，否则待机的缩放会被改成 0。
+      const additive = name => {
+        const action = mixer.clipAction(THREE.AnimationUtils.makeClipAdditive(clip(name).clone()))
+        action.blendMode = THREE.AdditiveAnimationBlendMode
+        action.setLoop(THREE.LoopOnce, 1)
+        return action
+      }
+      tilt = additive('Tilt')
+      breeze = additive('Breeze')
+      lift = additive('Lift')
+      $('stat').textContent = `${Math.round(tris).toLocaleString()} 面 · ${bones} 根骨骼 · ${gltf.animations.length} 段动作`
+    }, undefined, error => { $('stat').textContent = '模型加载失败：' + error.message })
+
+    const play = action => action?.reset().play()
+    $('tilt').onclick = () => play(tilt)
+    $('breeze').onclick = () => play(breeze)
+    $('lift').onclick = () => play(lift)
+    const toggle = (id, fn) => $(id).onclick = event => {
+      const on = event.currentTarget.getAttribute('aria-pressed') !== 'true'
+      event.currentTarget.setAttribute('aria-pressed', String(on))
+      fn(on)
+    }
+    toggle('look', on => { following = on })
+    toggle('bones', on => { if (helper) helper.visible = on })
+    toggle('theme', on => { document.documentElement.dataset.theme = on ? 'dark' : 'light' })
+    toggle('float', on => {
+      if (on) document.body.dataset.float = ''
+      else { delete document.body.dataset.float; stage.style.transform = '' }
+      controls.enabled = !on
+      resize()
+    })
+
+    // 悬浮尺寸下拖动宠物；没怎么移动就算点击，点她歪头
+    const drag = { id: -1, x: 0, y: 0, dx: 0, dy: 0, moved: 0 }
+    stage.addEventListener('pointerdown', event => {
+      Object.assign(drag, { id: event.pointerId, x: event.clientX, y: event.clientY, moved: 0 })
+      if ('float' in document.body.dataset) stage.setPointerCapture(event.pointerId)
+    })
+    stage.addEventListener('pointermove', event => {
+      if (event.pointerId !== drag.id) return
+      const mx = event.clientX - drag.x, my = event.clientY - drag.y
+      drag.moved += Math.abs(mx) + Math.abs(my)
+      if (!('float' in document.body.dataset)) return
+      drag.dx += mx; drag.dy += my; drag.x = event.clientX; drag.y = event.clientY
+      stage.style.transform = `translate(${drag.dx}px, ${drag.dy}px)`
+    })
+    stage.addEventListener('pointerup', () => { if (drag.moved < 6) play(tilt); drag.id = -1 })
+
+    window.addEventListener('pointermove', event => {
+      const box = stage.getBoundingClientRect()
+      pointer.x = THREE.MathUtils.clamp((event.clientX - (box.left + box.width / 2)) / (window.innerWidth / 2), -1, 1)
+      pointer.y = THREE.MathUtils.clamp((event.clientY - (box.top + box.height * .35)) / (window.innerHeight / 2), -1, 1)
+    })
+
+    const clock = new THREE.Clock()
+    const parentQuat = new THREE.Quaternion(), turn = new THREE.Quaternion(), euler = new THREE.Euler()
+    const animated = new THREE.Quaternion()
+    let turned = false
+    const frame = () => {
+      const dt = Math.min(clock.getDelta(), .1)
+      // 动画值没变的帧 mixer 不会重写骨骼，先撤掉上一帧叠上去的转头，避免越转越多
+      if (turned) head.quaternion.copy(animated)
+      mixer?.update(dt)
+      if (head) {
+        animated.copy(head.quaternion)
+        turned = true
+        // 动作算完后再让头朝指针转一点：按世界轴转动，换算到头骨骼的父坐标系
+        const ease = 1 - Math.exp(-dt * 6)
+        look.yaw += ((following ? pointer.x : 0) * THREE.MathUtils.degToRad(14) - look.yaw) * ease
+        look.pitch += ((following ? pointer.y : 0) * THREE.MathUtils.degToRad(8) - look.pitch) * ease
+        head.parent.getWorldQuaternion(parentQuat)
+        turn.setFromEuler(euler.set(look.pitch, look.yaw, 0, 'YXZ'))
+        head.quaternion.premultiply(parentQuat.clone().invert().multiply(turn).multiply(parentQuat))
+      }
+      renderer.render(scene, camera)
+    }
+    renderer.setAnimationLoop(frame)
+  </script>
+</body>
+</html>
