@@ -13,7 +13,7 @@ import SettingsPage, { type SettingsTab } from './components/SettingsPage'
 import UpdatesPage from './components/UpdatesPage'
 import GuidePage from './components/GuidePage'
 import NewProjectDialog from './components/NewProjectDialog'
-import HomePage, { type CreationRequest } from './components/HomePage'
+import HomePage, { HOME_DRAFT_KEY, type CreationRequest } from './components/HomePage'
 import { uploadAttachments } from './components/ComposerAttachments'
 import CommunityPage from './components/CommunityPage'
 import CanvasPage from './components/CanvasPage'
@@ -467,7 +467,17 @@ export default function App() {
           />
         )}
 
-        <FloatingPet subscribe={events.subscribe} hidden={view.kind === 'home' || view.kind === 'canvas' || (view.kind === 'project' && view.tab === 'play')} />
+        <FloatingPet subscribe={events.subscribe} hidden={view.kind === 'home' || view.kind === 'canvas' || (view.kind === 'project' && view.tab === 'play')}
+          project={project}
+          onOpenRun={(pid, rid) => openProject(pid, 'team', rid)}
+          // 正看着专家团页时切到新任务；在别的页面不打断，进展由星灵播报
+          onStarted={(pid, rid) => { if (view.kind === 'project' && view.tab === 'team') openProject(pid, 'team', rid) }}
+          onIdea={text => {
+            // 首页输入框从草稿恢复；已有草稿时接在后面，不覆盖
+            const draft = localStorage.getItem(HOME_DRAFT_KEY)
+            localStorage.setItem(HOME_DRAFT_KEY, draft?.trim() ? `${draft}\n${text}` : text)
+            setView({ kind: 'home' })
+          }} />
 
         {toast && (
           <div className="toast" role="status">

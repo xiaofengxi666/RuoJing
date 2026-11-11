@@ -3,7 +3,9 @@
    - 画布比宠物框四周各大 --pad，给悬浮、摆动、歪头留出空间，模型本身几乎撑满宠物框；多出的一圈不接收指针。
      --size、--pad 都用整数像素，画布才落在像素网格上。星灵背后不放光晕：浅色发丝叠在光晕上边缘会发虚。
    - 层级在页面内容之上，在侧栏浮层（40）、弹窗（100）、下拉菜单（150）、提示（200）之下，不会盖住它们。
-   - 可点、可拖的区域是内切圆，四个透明的角不拦截下面内容的点击。 */
+   - 可点、可拖的区域是内切圆，四个透明的角不拦截下面内容的点击；外侧上角放铃铛，外侧下角是悬停才出现的收起按钮。
+   - 铃铛和脚下的快捷条平时不显示，点她一下才出现（有未读消息时铃铛自己露出来）；
+     铃铛的消息面板、快捷条与输入条都是她的子元素，拖动时跟着走。 */
 .float-pet {
   --size: 176px;
   --pad: 14px;
@@ -36,7 +38,7 @@
 
 .float-pet-hide {
   position: absolute;
-  top: 8px;
+  bottom: 8px;
   right: 8px;
   display: grid;
   place-items: center;
@@ -52,6 +54,8 @@
 .float-pet:hover .float-pet-hide,
 .float-pet-hide:focus-visible { opacity: 1; }
 .float-pet-hide:hover { color: var(--brand-ink); border-color: var(--brand-deep); }
+/* 铃铛（上角）和收起按钮（下角）都在靠窗口边的外侧，气泡和消息面板朝里侧出，互不遮挡；星灵到了左半屏就一起换边 */
+.float-pet.on-left .float-pet-hide { right: auto; left: 8px; }
 /* 触屏没有悬停，收起按钮常显 */
 @media (hover: none) { .float-pet-hide { opacity: 1; } }
 
@@ -75,8 +79,134 @@
   animation: float-pet-bubble .35s cubic-bezier(.3, 1.5, .5, 1);
 }
 .float-pet.on-left .float-pet-bubble { right: auto; left: 66%; border-radius: 14px 14px 14px 4px; transform-origin: 0 100%; }
-.float-pet.near-top .float-pet-bubble { bottom: auto; top: calc(100% - 22px); border-radius: 14px 4px 14px 14px; transform-origin: 100% 0; }
-.float-pet.near-top.on-left .float-pet-bubble { border-radius: 4px 14px 14px 14px; transform-origin: 0 0; }
+/* 贴近顶部时气泡放不到头顶，脚下又是快捷条：挪到身侧 */
+.float-pet.near-top .float-pet-bubble { bottom: auto; top: 30px; right: calc(100% - 12px); max-width: min(230px, calc(50vw - 92px)); border-radius: 14px 4px 14px 14px; transform-origin: 100% 0; }
+.float-pet.near-top.on-left .float-pet-bubble { right: auto; left: calc(100% - 12px); border-radius: 4px 14px 14px 14px; transform-origin: 0 0; }
+
+/* 语音输入的状态与报错：占气泡的位置，带一个关闭按钮，所以接收指针 */
+.float-pet-voice { position: absolute; right: 50%; bottom: calc(100% - 14px); width: 230px; box-shadow: 0 6px 18px #5b4cb01c; border-radius: 8px; }
+.float-pet.on-left .float-pet-voice { right: auto; left: 50%; }
+.float-pet.near-top .float-pet-voice { bottom: auto; top: 30px; right: calc(100% - 12px); width: min(230px, calc(50vw - 92px)); }
+.float-pet.near-top.on-left .float-pet-voice { right: auto; left: calc(100% - 12px); }
+
+/* 铃铛：外侧上角，落在内切圆之外，不占拖动区域 */
+.float-pet-bell {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--border-strong);
+  border-radius: 50%;
+  background: var(--bg-panel);
+  box-shadow: var(--shadow-sm);
+  color: var(--text-2);
+  animation: float-pet-pop .22s cubic-bezier(.3, 1.4, .5, 1);
+}
+.float-pet.on-left .float-pet-bell { right: auto; left: 4px; }
+.float-pet-bell:hover,
+.float-pet-bell[aria-expanded='true'] { border-color: var(--brand-deep); background: var(--brand-soft); color: var(--brand-ink); }
+.float-pet-badge {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  display: grid;
+  place-items: center;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 3px;
+  border: 2px solid var(--bg-panel);
+  border-radius: 999px;
+  background: var(--danger);
+  color: #fff;
+  font-size: 9px;
+  font-weight: 650;
+  line-height: 1;
+  box-sizing: content-box;
+}
+
+/* 消息面板：默认开在头顶、与星灵同侧对齐；头顶放不下（.inbox-aside）时开在身侧 */
+.float-pet-inbox {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 6px);
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  width: 268px;
+  overflow: hidden;
+  border: 1px solid var(--border-strong);
+  border-radius: 14px;
+  background: var(--bg-panel);
+  box-shadow: var(--shadow-lg);
+  color: var(--text);
+  text-align: left;
+  user-select: text;
+}
+.float-pet.on-left .float-pet-inbox { right: auto; left: 0; }
+.float-pet.inbox-aside .float-pet-inbox { top: 0; bottom: auto; right: calc(100% + 8px); width: min(268px, calc(50vw - 112px)); }
+.float-pet.inbox-aside.on-left .float-pet-inbox { right: auto; left: calc(100% + 8px); }
+.float-pet-inbox-head { display: flex; flex-shrink: 0; align-items: center; justify-content: space-between; padding: 10px 12px 8px; border-bottom: 1px solid var(--border); font-size: 13px; }
+.float-pet-inbox-head button { padding: 2px 6px; border-radius: 6px; color: var(--text-dim); font-size: 12px; }
+.float-pet-inbox-head button:hover { background: var(--bg-hover); color: var(--text); }
+.float-pet-inbox ul { flex: 1; min-height: 0; margin: 0; padding: 4px; overflow-y: auto; list-style: none; }
+.float-pet-note { display: flex; flex-direction: column; gap: 2px; width: 100%; padding: 7px 9px; border-radius: 8px; color: var(--text-2); font-size: 12px; line-height: 1.55; text-align: left; }
+.float-pet-note:hover { background: var(--bg-hover); }
+.float-pet-note:focus-visible { outline-offset: -2px; }
+.float-pet-note.is-alert > span { color: var(--brand-ink); font-weight: 600; }
+.float-pet-note > small { color: var(--text-faint); font-size: 11px; }
+.float-pet-inbox-empty { margin: 0; padding: 24px 16px; color: var(--text-dim); font-size: 12px; line-height: 1.6; text-align: center; }
+
+/* 脚下的快捷条：两枚按钮的小药丸，点开后变成输入条。
+   高度 40、与星灵间距 6，合起来是 FloatingPet.tsx 的 DOCK，定位时按它给窗口底边留位置。
+   输入条比星灵宽，朝窗口中间一侧伸出去 */
+.float-pet-dock {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 50%;
+  translate: -50% 0;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 40px;
+  padding: 3px;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  background: var(--bg-panel);
+  box-shadow: var(--shadow-md);
+  transform-origin: 50% 0;
+  animation: float-pet-pop .22s cubic-bezier(.3, 1.4, .5, 1);
+}
+/* 快捷条变成输入条时不再弹一次 */
+.float-pet-dock.is-compose { animation: none; }
+.float-pet-dock.is-compose { left: auto; right: 0; translate: none; gap: 4px; width: min(320px, calc(100vw - 32px)); padding-left: 14px; user-select: text; }
+.float-pet.on-left .float-pet-dock.is-compose { right: auto; left: 0; }
+.float-pet-dock.is-compose:focus-within { border-color: var(--brand-deep); box-shadow: var(--shadow-md), 0 0 0 3px var(--brand-soft); }
+.float-pet-dock input,
+.float-pet-dock input:focus { flex: 1; min-width: 0; height: 32px; padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; font-size: 13px; }
+.float-pet-dock input::placeholder { color: var(--text-faint); }
+.float-pet-write,
+.float-pet-send,
+.float-pet-dock .voice-input-button { display: grid; place-items: center; flex-shrink: 0; width: 32px; height: 32px; border-radius: 50%; }
+.float-pet-write { color: var(--text-dim); }
+.float-pet-write:hover { background: var(--bg-hover); color: var(--text); }
+/* 语音按钮沿用 voice-input.css，只去掉静止时的底色；:where 不加权重，聆听与悬停的样式照旧生效 */
+:where(.float-pet-dock) .voice-input-button { background: transparent; }
+.float-pet-send { background: var(--ink); color: var(--on-ink); }
+.float-pet-send:hover:not(:disabled) { background: var(--brand); color: var(--on-brand); }
+.float-pet-send:disabled { background: var(--bg-elev); color: var(--text-faint); opacity: 1; }
+/* 触屏放大按钮；条高多出的 8 像素正好落在窗口边距里 */
+@media (pointer: coarse) {
+  .float-pet-dock { height: 48px; }
+  .float-pet-write,
+  .float-pet-send,
+  .float-pet-dock .voice-input-button { width: 40px; height: 40px; }
+  .float-pet-dock input,
+  .float-pet-dock input:focus { height: 40px; }
+  .float-pet-bell { width: 36px; height: 36px; top: 0; right: 0; }
+}
 
 .float-pet-chip {
   position: fixed;
@@ -105,3 +235,4 @@
 }
 
 @keyframes float-pet-bubble { from { opacity: 0; scale: .6; } to { opacity: 1; scale: 1; } }
+@keyframes float-pet-pop { from { opacity: 0; scale: .7; } }

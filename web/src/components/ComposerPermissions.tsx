@@ -7,14 +7,17 @@ import Modal from './Modal'
 const STORAGE_KEY = 'ruojing.composerPermission'
 const PERMISSION_MODES: PermissionMode[] = ['ask', 'auto', 'full']
 
+/** 创作者上次在输入框选的权限模式 */
+export function savedPermissionMode(): PermissionMode {
+  try {
+    const saved = localStorage.getItem(STORAGE_KEY) as PermissionMode | null
+    return saved && PERMISSION_MODES.includes(saved) ? saved : 'auto'
+  }
+  catch { return 'auto' }
+}
+
 export function useComposerPermission() {
-  const [mode, setMode] = useState<PermissionMode>(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEY) as PermissionMode | null
-      return saved && PERMISSION_MODES.includes(saved) ? saved : 'auto'
-    }
-    catch { return 'auto' }
-  })
+  const [mode, setMode] = useState<PermissionMode>(savedPermissionMode)
   const change = (value: PermissionMode) => {
     setMode(value)
     try { localStorage.setItem(STORAGE_KEY, value) } catch { /* Session-only preference. */ }

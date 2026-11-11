@@ -7,7 +7,8 @@ import type { RuoEvent } from './types.ts'
 
 /** tilt 歪头；breeze 发梢被风吹起；lift 把水晶球捧出来晃一晃 */
 export type PetMotion = 'tilt' | 'breeze' | 'lift'
-export type PetCue = { text: string; motion?: PetMotion }
+/** alert：需要创作者过目的节点（待确认、运行结束），铃铛上计未读；其余进展只记进消息列表 */
+export type PetCue = { text: string; motion?: PetMotion; alert?: boolean }
 
 type PetTask = { title: string; role: string; done: boolean }
 type PetRun = { status: string; tasks: Record<string, PetTask> }
@@ -19,11 +20,11 @@ const TITLE_MAX = 16
 
 const RUN_CUES: Record<string, PetCue> = {
   planning: { text: '制作人正在拆解需求，稍等一下～', motion: 'breeze' },
-  awaiting_approval: { text: '计划拟好啦，等你确认～', motion: 'lift' },
-  completed: { text: '制作完成！快去看看成果吧～', motion: 'lift' },
-  incomplete: { text: '这一轮没能全部完成，去看看制作记录吧' },
-  failed: { text: '运行失败了……制作记录里有原因' },
-  interrupted: { text: '运行中断了，等你回来恢复' },
+  awaiting_approval: { text: '计划拟好啦，等你确认～', motion: 'lift', alert: true },
+  completed: { text: '制作完成！快去看看成果吧～', motion: 'lift', alert: true },
+  incomplete: { text: '这一轮没能全部完成，去看看制作记录吧', alert: true },
+  failed: { text: '运行失败了……制作记录里有原因', alert: true },
+  interrupted: { text: '运行中断了，等你回来恢复', alert: true },
 }
 
 const short = (title: string) => (title.length > TITLE_MAX ? title.slice(0, TITLE_MAX) + '…' : title)
@@ -84,9 +85,38 @@ export function petReact(state: PetState, ev: RuoEvent): { state: PetState; cue:
 /** 有运行正在规划或制作 */
 export const petBusy = (state: PetState) => Object.values(state).some(run => run.status === 'planning' || run.status === 'running')
 
+/**
+ * 输入条里的一句话交给谁：
+ * - steer：有任务在规划或制作（没有的话取排队中的），作为补充要求交给它；
+ * - review：计划正等确认，后端不收补充要求，修改意见要写在计划卡片里；
+ * - start：没有进行中的任务，在当前项目发起新任务。
+ */
+export type PetRoute = { kind: 'steer' | 'review'; runId: string } | { kind: 'start' }
+
+export function petRoute(active: { id: string; status: string }[]): PetRoute {
+  const find = (...statuses: string[]) => active.find(run => statuses.includes(run.status))
+  const working = find('planning', 'running')
+  if (working) return { kind: 'steer', runId: working.id }
+  const review = find('awaiting_approval')
+  if (review) return { kind: 'review', runId: review.id }
+  const queued = find('queued')
+  return queued ? { kind: 'steer', runId: queued.id } : { kind: 'start' }
+}
+
+export const PET_ASK = '想做什么事，直接跟我说'
+/** 打开输入条时先说清楚话会交给谁：星灵跟着的是最近打开的项目，创作者此刻可能在别的页面 */
+export const petTarget = (project: string | null) =>
+  project ? `说吧，我转告「${short(project)}」的专家团～` : '还没打开项目，我把你的想法带回首页～'
+export const PET_TOO_SHORT = '再多说一点嘛，我好转告专家团～'
+export const PET_SENT: Record<PetRoute['kind'], string> = {
+  steer: '收到，已经转告专家团啦～',
+  start: '收到！专家团这就开工～',
+  review: '计划还在等你确认，修改意见写在计划卡片里，我带你过去～',
+}
+
 export const PET_HELLO = '我在这儿陪你，有进展会告诉你～'
 export const PET_CHAT = [
-  '想到新点子了吗？回首页告诉我吧～',
+  '想到新点子了吗？点下面的笔告诉我～',
   '把我拖到不挡事的地方就好～',
   '试玩的时候记得多按几下，找找手感～',
   '月亮说，慢慢来也没关系 ✦',

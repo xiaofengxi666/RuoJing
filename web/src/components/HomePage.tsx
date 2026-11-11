@@ -173,7 +173,7 @@ const STARTERS: Starter[] = [
   },
 ]
 
-const DRAFT_KEY = 'ruojing.homeDraft'
+export const HOME_DRAFT_KEY = 'ruojing.homeDraft'
 const HOME_ENGINE_KEY = 'ruojing.homeEngine'
 const HOME_DIMENSION_KEY = 'ruojing.homeDimension'
 const HOME_MODE_KEY = 'ruojing.homeMode'
@@ -190,7 +190,7 @@ export default function HomePage({ projects, busy, onStart, onOpenProject, onPro
     localStorage.setItem(HOME_ADVANCED_KEY, String(!value))
     return !value
   })
-  const [prompt, setPrompt] = useState(() => localStorage.getItem(DRAFT_KEY) ?? '')
+  const [prompt, setPrompt] = useState(() => localStorage.getItem(HOME_DRAFT_KEY) ?? '')
   const permission = useComposerPermission()
   const voice = useVoiceInput({ onChange: setPrompt, disabled: busy })
   const [creationStage, setCreationStage] = useState<CreationStage>('prototype')
@@ -271,7 +271,7 @@ export default function HomePage({ projects, busy, onStart, onOpenProject, onPro
 
   // 自动保存草稿和配置项到 localStorage
   useEffect(() => {
-    localStorage.setItem(DRAFT_KEY, prompt)
+    localStorage.setItem(HOME_DRAFT_KEY, prompt)
   }, [prompt])
 
   useEffect(() => {
@@ -415,7 +415,7 @@ export default function HomePage({ projects, busy, onStart, onOpenProject, onPro
     setSkillMenu(null)
     setLaunched(true)
     // 提交成功后清空草稿
-    localStorage.removeItem(DRAFT_KEY)
+    localStorage.removeItem(HOME_DRAFT_KEY)
     onStart({ prompt: prompt.trim(), permission_mode: permission.mode, creation_stage: creationStage, validation_brief: normalizeBrief(validationBrief), engine: engineId, dimension, mode, workflow, production_route: productionRoute, workflow_steps: workflow === 'custom' ? workflowSteps : undefined, quality: engineId === 'web' ? quality : undefined, role: mode === 'expert' ? role : undefined, skill_ids: skillId ? [skillId] : undefined, team_id: mode === 'team' && teamId ? teamId : undefined, review_plan: runMode.reviewPlan, goal_mode: runMode.goalMode, knowledge_enabled: knowledge.enabled, attachments: attachments.items.length ? attachments.items : undefined })
   }
 

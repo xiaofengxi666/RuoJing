@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { petBusy, petReact, type PetState } from '../src/pet-lines.ts'
+import { petBusy, petReact, petRoute, type PetState } from '../src/pet-lines.ts'
 import type { RuoEvent } from '../src/types.ts'
 
 const event = (type: string, data: Record<string, unknown>, extra: Partial<RuoEvent> = {}): RuoEvent => ({
@@ -55,6 +55,32 @@ test('milestones pick a motion and bad news stays still', () => {
   assert.equal(motion(event('run.status', { status: 'planning' })), 'breeze')
   assert.equal(motion(event('task.status', { status: 'completed' }, { task_id: 't1' })), 'tilt')
   assert.equal(motion(event('run.status', { status: 'failed' })), undefined)
+})
+
+test('only nodes that need the creator count as unread on the bell', () => {
+  const alert = (ev: RuoEvent) => petReact({}, ev).cue?.alert === true
+  for (const status of ['awaiting_approval', 'completed', 'incomplete', 'failed', 'interrupted']) {
+    assert.equal(alert(event('run.status', { status })), true, status)
+  }
+  assert.equal(alert(event('run.status', { status: 'planning' })), false)
+  assert.equal(alert(plan(TASKS)), false)
+  assert.equal(alert(event('task.status', { status: 'completed' }, { task_id: 't1' })), false)
+  assert.equal(alert(event('task.status', { status: 'failed' }, { task_id: 't1' })), false)
+})
+
+test('a message goes to the working run, else to plan review, else starts a new run', () => {
+  const run = (id: string, status: string) => ({ id, status })
+  assert.deepEqual(petRoute([]), { kind: 'start' })
+  // 等待恢复的运行收不了补充要求
+  assert.deepEqual(petRoute([run('a', 'interrupted')]), { kind: 'start' })
+  assert.deepEqual(petRoute([run('a', 'running')]), { kind: 'steer', runId: 'a' })
+  assert.deepEqual(petRoute([run('a', 'planning')]), { kind: 'steer', runId: 'a' })
+  assert.deepEqual(petRoute([run('a', 'queued')]), { kind: 'steer', runId: 'a' })
+  // 排队中的排在前面（新的在前），仍交给正在制作的那个
+  assert.deepEqual(petRoute([run('b', 'queued'), run('a', 'running')]), { kind: 'steer', runId: 'a' })
+  // 计划待确认时后端不收补充要求
+  assert.deepEqual(petRoute([run('a', 'awaiting_approval')]), { kind: 'review', runId: 'a' })
+  assert.deepEqual(petRoute([run('b', 'queued'), run('a', 'awaiting_approval')]), { kind: 'review', runId: 'a' })
 })
 
 test('process events and events without a run stay silent', () => {
