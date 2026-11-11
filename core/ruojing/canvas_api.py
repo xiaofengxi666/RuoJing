@@ -621,10 +621,12 @@ async def run_canvas(request: Request, pid: str, body: CanvasRunIn | None = None
         meta = dict(doc_revision=compiled["doc_revision"], node_ids=compiled["node_ids"],
                     game_node_id=compiled["game_node_id"], groups=compiled["groups"], warnings=compiled["warnings"],
                     tasks=[{"id": task["id"], "node_ids": task["canvas_node_ids"]} for task in tasks])
+        # 画布没有自己的聊天选择，运行归入界面当前选中的聊天，后续追问才能接上这次结果。
         return request.app.state.team.start(
             pid, prompt, mode="team", skill_ids=skill_ids, team_id=body.team_id, quality=body.quality,
             review_plan=body.review_plan, knowledge_enabled=body.knowledge_enabled, workflow="default",
-            canvas_plan=plan, canvas=meta, submission=submission, identity=identity)
+            canvas_plan=plan, canvas=meta, submission=submission, identity=identity,
+            conversation_id=storage.conversations.active_id(pid))
 
     try:
         run = request.app.state.team.gateway.start_once(

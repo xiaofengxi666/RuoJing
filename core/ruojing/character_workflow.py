@@ -499,7 +499,8 @@ class CharacterWorkflows:
         payload = attempt["submission"]
         run = self.team.gateway.start_once(pid, payload, channel="character-workflow", request_id=attempt["request_id"],
             start=lambda submission, identity: self.team.start(pid, **payload, character_stage=metadata,
-                persist_project_settings=False, submission=submission, identity=identity))
+                persist_project_settings=False, submission=submission, identity=identity,
+                conversation_id=self.storage.conversations.active_id(pid)))
         attempt.update(run_id=run["id"], run_status=run["status"], status="running", error="")
         self.save(state)
 

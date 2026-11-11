@@ -568,7 +568,8 @@ async def create_model(request: Request, pid: str, body: ModelIn):
                 asset = await svc.build_parametric(pid, body.spec)
             else:
                 # Without a spec, the modeler expert designs one from the prompt.
-                run = request.app.state.team.start(pid, body.prompt or "制作一个 3D 模型", "expert", "modeler")
+                run = request.app.state.team.start(pid, body.prompt or "制作一个 3D 模型", "expert", "modeler",
+                                                   conversation_id=svc.storage.conversations.active_id(pid))
                 return JSONResponse({"run_id": run["id"], "detail": "已交给 3D 建模师处理"}, status_code=202)
         else:
             provider = body.provider if body.provider and body.provider != "parametric" else None
