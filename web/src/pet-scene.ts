@@ -11,6 +11,7 @@ import { studioLights, studioLooks } from './star-spirit-look'
  * - 歪头、微风、捧球是叠加动作，播放时待机不中断。
  * - 视线：动作算完后再把头朝指针转一点。
  * - 减少动态效果时只画静止姿势，主题变化时重画。
+ * - 清晰度：按显示像素的 2 倍渲染再缩小（SUPERSAMPLE）。
  * 灯光与首页手办一致（star-spirit-look.ts）。
  */
 
@@ -23,7 +24,11 @@ export type PetScene = {
   dispose(): void
 }
 
-const VIEW = .62                                    // 正交相机的半高：模型加上悬浮、摆动的余量
+// 正交相机的半高。模型半宽约 .49，其余是悬浮、摆动、歪头的余量；
+// 画布比宠物框四周各大一圈（FloatingPet.css 的 --pad），所以模型本身几乎撑满宠物框。
+const VIEW = .6
+// 模型有 10 万面，发丝在这个尺寸下不到一个像素，只靠多重采样会发糊：按 2 倍分辨率渲染，交给浏览器缩小
+const SUPERSAMPLE = 2
 const TARGET = new THREE.Vector3(0, -.0125, 0)
 const AZIMUTH = THREE.MathUtils.degToRad(4)         // 与首页手办的默认视角一致
 const POLAR = Math.atan2(1, .075)
@@ -37,7 +42,6 @@ const reducedMotion = () => document.documentElement.dataset.reduceMotion === 't
 /** 创建失败（不支持 WebGL、模型加载失败）时抛错，由调用方退回静态图；运行中丢失上下文走 onLost。 */
 export async function createPetScene(host: HTMLElement, onLost: () => void): Promise<PetScene> {
   const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true })
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
   renderer.outputColorSpace = THREE.SRGBColorSpace
   renderer.toneMapping = THREE.ACESFilmicToneMapping
 
@@ -182,6 +186,7 @@ export async function createPetScene(host: HTMLElement, onLost: () => void): Pro
   const resize = () => {
     const size = host.clientWidth
     if (!size) return
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2) * SUPERSAMPLE)
     renderer.setSize(size, size, false)
     if (reduced) renderer.render(scene, camera)
   }
@@ -189,7 +194,8 @@ export async function createPetScene(host: HTMLElement, onLost: () => void): Pro
   host.appendChild(renderer.domElement)
   renderer.domElement.addEventListener('webglcontextlost', () => { if (!disposed) onLost() })
   const sizeObserver = new ResizeObserver(resize)
-  sizeObserver.observe(host)
+  // 按设备像素观察：窗口挪到缩放比例不同的屏幕上也会触发；浏览器不支持时退回普通观察
+  try { sizeObserver.observe(host, { box: 'device-pixel-content-box' }) } catch { sizeObserver.observe(host) }
   const themeObserver = new MutationObserver(apply)
   themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'data-reduce-motion'] })
   resize()

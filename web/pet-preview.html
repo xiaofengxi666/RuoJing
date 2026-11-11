@@ -20,9 +20,9 @@
     .bar span { margin-left: auto; color: var(--muted); font-variant-numeric: tabular-nums; }
     .inspect { display: grid; place-items: center; padding: 0 28px 28px; }
     .stage { width: min(620px, 100%); aspect-ratio: 1; border: 1px solid var(--line); border-radius: 16px; background: radial-gradient(ellipse at 50% 45%, var(--brand-soft), transparent 70%), var(--panel); }
-    /* 悬浮尺寸：模拟应用内悬浮宠物，可以拖着走 */
+    /* 悬浮尺寸：与应用内悬浮星灵的画布一样大（宠物框 176 + 四周各 14），可以拖着走 */
     body[data-float] .inspect { display: block; }
-    body[data-float] .stage { position: fixed; right: 32px; bottom: 32px; width: 180px; border: 0; background: none; cursor: grab; touch-action: none; z-index: 10; }
+    body[data-float] .stage { position: fixed; right: 32px; bottom: 32px; width: 204px; border: 0; background: none; cursor: grab; touch-action: none; z-index: 10; }
     body[data-float] .stage:active { cursor: grabbing; }
     .mock { display: none; margin: 0 28px 28px; height: 60vh; border: 1px dashed var(--line); border-radius: 16px; place-items: center; color: var(--muted); }
     body[data-float] .mock { display: grid; }
@@ -56,14 +56,14 @@
     const $ = id => document.getElementById(id)
     const stage = $('stage')
     const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true })
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2) * 2)   // 与应用里一样按 2 倍渲染
     renderer.outputColorSpace = THREE.SRGBColorSpace
     renderer.toneMapping = THREE.ACESFilmicToneMapping
     stage.appendChild(renderer.domElement)
 
     // 灯光沿用首页手办（StarSpirit.tsx）的亮色摄影棚设置
     const scene = new THREE.Scene()
-    const camera = new THREE.OrthographicCamera(-.66, .66, .66, -.66, .01, 15)
+    const camera = new THREE.OrthographicCamera(-.6, .6, .6, -.6, .01, 15)
     const pmrem = new THREE.PMREMGenerator(renderer)
     scene.environment = pmrem.fromScene(new RoomEnvironment(), .04).texture
     scene.environmentIntensity = .58

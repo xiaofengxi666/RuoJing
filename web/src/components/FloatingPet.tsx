@@ -12,7 +12,7 @@ import './FloatingPet.css'
  */
 
 const STORE_KEY = 'ruojing.pet'
-const SIZE = 148   // 与 FloatingPet.css 的 --size 一致
+const SIZE = 176   // 与 FloatingPet.css 的 --size 一致
 const CHIP = 40    // 收起后的图标尺寸，与 .float-pet-chip 一致
 const MARGIN = 8
 
@@ -25,8 +25,9 @@ const restingPlace = (): Place => (window.innerWidth <= 1100 ? { right: 20, bott
 
 /** 记下的是想要的位置，显示时再按当前窗口收进可见范围：窗口缩小后放大，星灵会回到原处 */
 const within = (place: Place, size: number): Place => ({
-  right: Math.max(MARGIN, Math.min(place.right, window.innerWidth - size - MARGIN)),
-  bottom: Math.max(MARGIN, Math.min(place.bottom, window.innerHeight - size - MARGIN)),
+  // 取整：画布落在半个像素上会被合成器再插值一次，发糊
+  right: Math.round(Math.max(MARGIN, Math.min(place.right, window.innerWidth - size - MARGIN))),
+  bottom: Math.round(Math.max(MARGIN, Math.min(place.bottom, window.innerHeight - size - MARGIN))),
 })
 
 const load = (): Saved => {
@@ -229,7 +230,6 @@ function Pet({ subscribe, hidden }: Props) {
   return <div className={`float-pet is-${mode}` + (onLeft ? ' on-left' : '') + (nearTop ? ' near-top' : '')} style={spot}>
     <button ref={body} type="button" className="float-pet-body" aria-label="若境星灵，点我聊聊，按住可以拖动"
       onPointerDown={press} onPointerMove={move} onPointerUp={lift} onPointerCancel={lift} onClick={poke}>
-      <span className="float-pet-glow" aria-hidden="true" />
       <span className="float-pet-poster" aria-hidden="true" />
       {/* 画布由场景创建并放进这里 */}
       <span ref={stage} className="float-pet-stage" aria-hidden="true" />

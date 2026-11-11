@@ -1,9 +1,12 @@
 /* 应用内悬浮星灵：固定在窗口角落，位置由 FloatingPet.tsx 以 right / bottom 内联给出。
    - --size 与 FloatingPet.tsx 的 SIZE 一致；收起后的图标尺寸与 CHIP 一致。
+   - 画布比宠物框四周各大 --pad，给悬浮、摆动、歪头留出空间，模型本身几乎撑满宠物框；多出的一圈不接收指针。
+     --size、--pad 都用整数像素，画布才落在像素网格上。星灵背后不放光晕：浅色发丝叠在光晕上边缘会发虚。
    - 层级在页面内容之上，在侧栏浮层（40）、弹窗（100）、下拉菜单（150）、提示（200）之下，不会盖住它们。
    - 可点、可拖的区域是内切圆，四个透明的角不拦截下面内容的点击。 */
 .float-pet {
-  --size: 148px;
+  --size: 176px;
+  --pad: 14px;
   position: fixed;
   z-index: 30;
   width: var(--size);
@@ -22,18 +25,11 @@
 .float-pet-body:active { cursor: grabbing; }
 .float-pet-body:focus-visible { outline: 2px solid var(--brand-deep); outline-offset: -2px; }
 
-.float-pet-glow {
-  position: absolute;
-  inset: 6%;
-  border-radius: 50%;
-  background: radial-gradient(circle, var(--brand-glow) 0%, transparent 70%);
-  pointer-events: none;
-}
-
 .float-pet-poster,
-.float-pet-stage { position: absolute; inset: 0; pointer-events: none; }
-/* 模型加载前和不支持 WebGL 时的静态图：与首页手办同一视角，缩放到和 3D 场景里差不多大 */
-.float-pet-poster { background: url('/star-spirit.webp') center / 94% no-repeat; }
+.float-pet-stage { position: absolute; inset: calc(-1 * var(--pad)); pointer-events: none; }
+/* 模型加载前和不支持 WebGL 时的静态图：与首页手办同一视角。
+   静态图的取景半高是 .624，场景是 pet-scene.ts 的 VIEW（.6），按这个比例放大后两者一样大 */
+.float-pet-poster { background: url('/star-spirit.webp') center / 104% no-repeat; }
 :root[data-theme='dark'] .float-pet-poster { background-image: url('/star-spirit-night.webp'); }
 .float-pet.is-gl .float-pet-poster { visibility: hidden; }
 .float-pet-stage canvas { display: block; width: 100%; height: 100%; }
