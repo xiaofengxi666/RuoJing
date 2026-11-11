@@ -44,7 +44,7 @@ class EngineUnavailable(OperationError):
         super().__init__(message, error_code="NOT_CONFIGURED")
 
 
-async def run_process(args: list[str], cwd: Path | None = None, timeout: float = 600,
+async def run_process(args: list[str] | str, cwd: Path | None = None, timeout: float = 600,
                       env: dict | None = None, input: bytes | None = None) -> tuple[int, str]:
     """Run a child process, merging stdout/stderr; kill the whole tree on timeout or cancellation."""
     kwargs = {}
@@ -52,7 +52,9 @@ async def run_process(args: list[str], cwd: Path | None = None, timeout: float =
         kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP | getattr(subprocess, "CREATE_NO_WINDOW", 0)
     else:
         kwargs["start_new_session"] = True
-    process = await asyncio.create_subprocess_exec(
+    # 字符串按原样交给系统 Shell：Windows 上列表参数会被重新转义，命令里的双引号到 cmd.exe 就坏了。
+    spawn, args = (asyncio.create_subprocess_shell, [args]) if isinstance(args, str) else (asyncio.create_subprocess_exec, args)
+    process = await spawn(
         *args, cwd=str(cwd) if cwd else None, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT,
         stdin=asyncio.subprocess.PIPE if input is not None else asyncio.subprocess.DEVNULL, env={**os.environ, **(env or {})}, **kwargs)
     try:

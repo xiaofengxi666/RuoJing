@@ -55,12 +55,13 @@ def test_full_access_shell_runs_and_times_out_with_process_cleanup(services, tmp
     pid = svc.storage.create_project("主机终端", "web", "2d")["id"]
     ctx = ToolContext(svc, pid, permission_mode="full")
     quote = subprocess.list2cmdline if sys.platform == "win32" else shlex.join
-    command = quote([sys.executable, "-c", "print('host-command-ok')"])
+    # 参数里带空格，命令行会出现引号；引号被 Shell 弄坏时这条命令直接报语法错误。
+    command = quote([sys.executable, "-c", "print('host command ok')"])
     ok, output = asyncio.run(registry.call(ctx, "host_run_command",
         {"command": command, "description": "验证隔离测试命令", "cwd": str(tmp_path)}, sorted(HOST_TOOLS)))
     assert ok, output.text
     result = json.loads(output.text)
-    assert result["returncode"] == 0 and "host-command-ok" in result["output"]
+    assert result["returncode"] == 0 and "host command ok" in result["output"]
 
     sleeper = quote([sys.executable, "-c", "import time; time.sleep(5)"])
     ok, output = asyncio.run(registry.call(ctx, "host_run_command",

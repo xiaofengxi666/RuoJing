@@ -100,7 +100,7 @@ def test_mode_survives_submission_and_old_default_requests_remain_idempotent(ser
             with pytest.raises(LibraryConflict):
                 team.gateway.submit(pid, body.model_copy(update={"permission_mode": "auto"}), request_id="ask-test")
             old = RunInput(prompt="默认权限", mode="expert", role="web_engineer")
-            previous = old.model_dump(exclude={"permission_mode", "full_access_confirmed", "harness_id", "creation_stage", "validation_brief", "feedback_id"})
+            previous = old.model_dump(exclude={"permission_mode", "full_access_confirmed", "harness_id", "creation_stage", "validation_brief", "feedback_id", "conversation_id"})
             expected = hashlib.sha256(json.dumps(previous, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
             default = team.gateway.submit(pid, old, request_id="auto-test")
             assert default["permission_mode"] == "auto"
