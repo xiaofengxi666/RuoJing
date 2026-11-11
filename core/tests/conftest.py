@@ -38,10 +38,11 @@ class FakeModel:
         self.requests = []
 
     async def chat(self, messages, tools=None, *, on_delta=None, model=None, on_retry=None, max_tokens=None,
-                   on_tool_call=None, reasoning_effort=None):
+                   on_tool_call=None, reasoning_effort=None, escalate_output=False):
         self.requests.append({"messages": json.loads(json.dumps(messages)),
                               "tools": [t["function"]["name"] for t in tools or []], "max_tokens": max_tokens,
-                              "model": model, "reasoning_effort": reasoning_effort})
+                              "model": model, "reasoning_effort": reasoning_effort,
+                              "escalate_output": escalate_output})
         result = self.script(messages, tools or [])
         if on_delta and result.content:
             on_delta(result.content)

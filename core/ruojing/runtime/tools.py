@@ -144,6 +144,8 @@ class ToolContext:
     session_id: str | None = None
     steering: Callable[[], list[dict]] | None = None
     wait_for_steering: Callable[[int], Awaitable[None]] | None = None
+    should_pause: Callable[[], bool] | None = None
+    request_pause: Callable[[RecoveryRequired], None] | None = None
     active_call_id: str | None = None
     active_tool: str | None = None
     # 流式预热的调用把要写入 state 的内容（如 read_file 记下的文件版本）先暂存在这里，
@@ -151,6 +153,7 @@ class ToolContext:
     staged_state: dict | None = None
     deadline: float | None = None  # event-loop time; includes time waiting for a resource lane
     approval_target: str | None = None  # one call only; never saved in shared state
+    run_grants: Callable[[], Any] | None = None  # 用户在本次运行内持续允许的操作范围，由运行快照提供
     token_budget: RunTokenBudget | None = None
     budget_stage_id: str | None = None
     report_usage: Callable[[dict, list[dict]], None] | None = None

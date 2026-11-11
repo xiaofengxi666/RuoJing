@@ -4,6 +4,12 @@
 
 [Offline regression](../.github/workflows/offline-regression.yml) 保留 push、pull request 和手动触发时的后端定向回归、前端完整测试及生产构建，并增加以下全量后端入口：
 
+定向回归包含模型协议、上下文压缩、Agent 与任务预算、协作暂停、运行状态、项目记忆及运行中补充要求。`test_settings_contract.py` 将后端真实 `DEFAULTS` 交给前端设置备份解析器，再校验往返结果，防止新增设置只更新一端；此项使用工作流已有的 Node.js 24。
+
+创作鉴权（`test_creator_auth.py`）、预览隔离（`test_preview_security.py`）、支付（`test_payments.py`）和对话框权限模式（`test_composer_permissions.py`）也在每次 push 和 pull request 运行，不再只依赖夜间全量。
+
+`desktop` 作业在 Windows runner 上运行更新清单脚本测试（`desktop/scripts/tests/updates.test.mjs`）和桌面壳的 `cargo test --locked`（来源策略、更新、后端识别）。`tauri-build` 在编译期检查随包资源目录，作业先创建空的占位目录；它不构建安装包，也不启动窗口。
+
 - **定时**：每天 UTC 20:00，即北京时间次日 04:00，在 Windows 和 Ubuntu 上运行 `core/tests` 全部用例。GitHub 定时任务只使用默认分支，可能因平台排队延迟。
 - **手动**：在 Actions 中选择 Offline regression → Run workflow，选择分支并勾选 `full_suite`。不勾选时沿用快速回归。工作流需先进入默认分支，才会显示手动触发入口。
 

@@ -7,7 +7,7 @@
         "properties": {
           "limit": {
             "default": 200,
-            "description": "最多读取行数；先搜索定位，再按需分页",
+            "description": "最多读取行数；先搜索定位，需要多段时在同一步发出多个调用",
             "maximum": 4000,
             "minimum": 1,
             "type": "integer"

@@ -262,7 +262,7 @@ type BuildResult = { ok: boolean; action: string; log: string; artifacts: string
 | PATCH | `/api/runs/{rid}/steering/{sid}` | `{text}` → `SteeringInput`；修改尚未被专家读取、也未安排任务的补充要求 |
 | DELETE | `/api/runs/{rid}/steering/{sid}` | → `SteeringInput`（`status: "withdrawn"`）；撤回尚未被读取或安排的补充要求 |
 | POST | `/api/runs/{rid}/plan` | `{action:"approve"|"revise", feedback?, answers?: {问题id: 选项下标}}`；选择非推荐选项或填写意见即重新规划，最多修改 3 次；非等待状态返回 409 |
-| POST | `/api/runs/{rid}/resume` | `{resolutions?: [{session_id, key, decision, value?}], max_run_tokens?: integer}` → `Run`；`decision` 为 retry、skip 或 answer。`answer` 只用于 `ask_user` 且必须带非空 `value`。预算暂停须显式提高 `max_run_tokens` 总上限（1–100000000），新值须满足 `token_budget.used + token_budget.required`，未增加/过时/不足返回 409。仍有未核对调用时返回 interrupted 与 pending_calls，不启动任务 |
+| POST | `/api/runs/{rid}/resume` | `{resolutions?: [{session_id, key, decision, value?}], max_run_tokens?: integer}` → `Run`；`decision` 为 retry、skip、answer、reconnect 或 allow_run。`answer` 只用于 `ask_user` 且必须带非空 `value`；`allow_run` 只用于带 `run_grantable` 的审批，允许本次调用并在本次运行内不再询问同一工具（见 [permissions.md](permissions.md)）。预算暂停须显式提高 `max_run_tokens` 总上限（1–100000000），新值须满足 `token_budget.used + token_budget.required`，未增加/过时/不足返回 409。仍有未核对调用时返回 interrupted 与 pending_calls，不启动任务 |
 
 ```ts
 type Task = { id: string; role: string; title: string; instructions: string; depends_on: string[];
@@ -276,7 +276,7 @@ type Run = { id: string; project_id: string; prompt: string; mode: "team"|"exper
              skill_ids: string[]|null;
              status: "queued"|"planning"|"running"|"completed"|"incomplete"|"failed"|"cancelled"|"interrupted";
              runtime_version?: number; resume_count?: number; recovery_error?: string;
-             pending_calls?: {session_id: string; key: string; tool: string; arguments: string; reason?: 'approval' | 'question' | 'uncertain'}[]; // 完整调用参数；旧记录可无 reason
+             pending_calls?: {session_id: string; key: string; tool: string; arguments: string; reason?: 'approval' | 'question' | 'uncertain'; run_grantable?: boolean}[]; // 完整调用参数；旧记录可无 reason
              steering?: SteeringInput[];
              final_qa_id?: string;
              plan_summary: string; tasks: Task[]; summary: string; error: string;

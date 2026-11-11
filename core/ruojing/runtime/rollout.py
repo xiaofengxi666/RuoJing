@@ -24,6 +24,14 @@ class RecoveryRequired(RuntimeError):
         self.permission = permission
 
 
+class RunPaused(RecoveryRequired):
+    """运行因外部条件暂停（如模型服务持续限流）：已开始的工作收尾后停下，检查点保留。
+    与待核对的调用不同，恢复时不需要用户逐项决定。"""
+    def __init__(self, message, reason):
+        super().__init__(message)
+        self.reason = reason
+
+
 def rollout_dir(storage, project_id, run_id):
     if not re.fullmatch(r"[A-Za-z0-9_-]{1,100}", run_id):
         raise JournalError("运行标识无效，无法保存执行日志")
@@ -279,7 +287,9 @@ class SessionJournal:
              "arguments": event["data"]["call"]["arguments"],
              "message": event["data"].get("message") or event["data"].get("text", ""),
              "reason": "approval" if event["type"] == "tool.approval_required" else
-                       "question" if event["data"]["call"]["name"] == "ask_user" else "uncertain"}
+                       "question" if event["data"]["call"]["name"] == "ask_user" else "uncertain",
+             **({"run_grantable": True} if event["type"] == "tool.approval_required"
+                and (event["data"].get("permission") or {}).get("run_grant") else {})}
             for event in self._tools.values()
             if self.unresolved(event)
             and (event["type"] != "tool.started" or not registry.replay_safe(event["data"]["call"]["name"]))
@@ -303,13 +313,17 @@ class SessionJournal:
                 item["message"] = (item["message"] + "\n提交回执不完整或不支持自动恢复；不能据此判断远程任务未执行。").strip()
         return pending
 
-    def resolve(self, key, decision, value=""):
+    def resolve(self, key, decision, value="", *, scope="call"):
+        """scope="run" 只用于允许审批：返回可在本次运行内持续生效的授权标识，由调用方保存。"""
         event = self.tool_record(key)
         if (not event or not self.unresolved(event) or key != self.decision_key(event)
                 or decision not in {"retry", "skip", "answer", "reconnect"}):
             raise RecoveryRequired("待核对调用已改变，请刷新运行详情后重试")
         if decision == "reconnect" and not self.can_reconnect(key):
             raise RecoveryRequired("此调用没有完整且受支持的远程回执，不能自动接回。")
+        grant = (event["data"].get("permission") or {}).get("run_grant") if scope == "run" else None
+        if scope == "run" and (decision != "retry" or event["type"] != "tool.approval_required" or not grant):
+            raise RecoveryRequired("此调用只能逐次确认，不能在本次运行内持续允许。")
         key = event["data"]["key"]
         if decision == "answer":
             if event["data"]["call"]["name"] != "ask_user" or not str(value or "").strip():
@@ -322,9 +336,11 @@ class SessionJournal:
             self.append("permission.decided", {**(event["data"].get("permission") or {}),
                 "tool": event["data"]["call"]["name"], "call_key": key,
                 "target": event["data"].get("approval_target"), "actor": "user", "rule": "human_decision",
-                "decision": "allow" if decision == "retry" else "deny",
-                "reason": "用户允许本次操作。" if decision == "retry" else "用户拒绝本次操作。"})
+                "decision": "allow" if decision == "retry" else "deny", "scope": scope,
+                "reason": ("用户允许在本次运行内持续执行此类操作。" if grant else
+                           "用户允许本次操作。" if decision == "retry" else "用户拒绝本次操作。")})
         self.append("tool.resolved", {"key": key, "decision": decision, "value": str(value or "")[:4000],
                                       "remote_resume": remote_resume,
                                       "approval_target": event["data"].get("approval_target") if decision in {"retry", "reconnect"} else None,
                                       "reason": "approval" if event["type"] == "tool.approval_required" else "uncertain"})
+        return grant

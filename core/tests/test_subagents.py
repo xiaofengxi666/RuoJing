@@ -249,6 +249,8 @@ def test_parent_stage_budget_pauses_child_and_resumes_same_session(services, mon
         budget = team._budget(run)
         assert budget.snapshot("inspect")["used"] == 200
         budget.increase(2000, "inspect")
+        # 夹具直接驱动 Agent；真实运行由 Team 在任务轮结束时清除协作暂停标记。
+        team._pausing.pop(run["id"], None)
         result = await parent_agent(team, run).run("inspect")
         assert result.status == "completed"
         assert task["subagents"] == [child] and child["status"] == "completed"

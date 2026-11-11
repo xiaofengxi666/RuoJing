@@ -136,6 +136,8 @@ npm start      # 同上，但界面使用已构建的 web/dist
 │   │   ├── runtime/        # Agent 运行时
 │   │   │   ├── agent.py    # 采样循环
 │   │   │   ├── team.py     # 专家团队编排
+│   │   │   ├── prompts.py  # 系统提示、专家名单与任务说明拼装
+│   │   │   ├── plan_tasks.py # 任务记录与自动补齐的打磨/试玩/最终 QA
 │   │   │   ├── tools.py    # 工具系统
 │   │   │   ├── budget.py   # 运行与阶段 Token 预算
 │   │   │   ├── permissions.py # 工具权限与审计

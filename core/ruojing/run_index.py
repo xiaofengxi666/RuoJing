@@ -8,8 +8,8 @@ import sqlite3
 import tempfile
 
 from .paths import filesystem_path
+from .run_status import ACTIVE
 
-ACTIVE = frozenset({"queued", "planning", "running", "awaiting_approval", "interrupted"})
 VERSION = 2
 
 

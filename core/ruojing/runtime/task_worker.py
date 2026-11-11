@@ -5,7 +5,7 @@ from typing import Any
 
 from ..llm import LLMError
 from .agent import Agent
-from .budget import RunBudgetPause
+from .rollout import RecoveryRequired
 from .tools import ToolContext, ToolRegistry
 
 
@@ -99,7 +99,7 @@ class TaskWorker:
                       stop_tools=stop_tools)
         try:
             result = await agent.run(prompt)
-        except RunBudgetPause as error:
+        except RecoveryRequired as error:
             error.task_result = TaskResult.capture(agent.result, ctx.state)
             raise
         except LLMError as error:

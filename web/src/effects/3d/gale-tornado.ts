@@ -56,6 +56,8 @@ const galeTornado: Effect3DModule = {
     size: [224, 256], origin: [112, 218], duration: D, loop: true, fps: 30, unit: 46,
     // 苍岚配色：由深灰蓝经雾蓝到近白
     palette: ['#131c26', '#2a3b4d', '#4a6a82', '#7fa3ba', '#aecbdb', '#d8e9f1', '#f7fcff'],
+    // 持续伤害：每个循环刮中四次
+    hits: [{ at: .3, power: .32 }, { at: .9, power: .32 }, { at: 1.5, power: .32 }, { at: 2.1, power: .32 }],
   },
   build({ palette, seed }) {
     const C = ramp(palette), r = random(seed * 67 + 11), offset = seedOffset(seed)

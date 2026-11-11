@@ -8,6 +8,7 @@ from datetime import datetime
 
 from .events import now
 from .history import HistoryError
+from .run_status import AWAITING_USER
 from .storage import _atomic_write, _write_json, safe_join
 from .usage import by_model, cache_rate
 
@@ -51,7 +52,7 @@ class Reports:
         if existing and safe_join(self.root(pid), existing["name"]).is_file():
             return existing
         stamp = existing["created_at"] if existing else stamp or now()
-        suffix = "" if run["status"] in STATUS and run["status"] not in {"interrupted", "awaiting_approval"} else "-" + run["status"]
+        suffix = "" if run["status"] in STATUS and run["status"] not in AWAITING_USER else "-" + run["status"]
         name = f"{datetime.fromisoformat(stamp).strftime('%Y%m%d-%H%M%S')}-{job['id']}-{occurrence}{suffix}.md"
         root = self.root(pid)
         content = self.render(self.storage.get_project(pid), job, run, occurrence, stamp)

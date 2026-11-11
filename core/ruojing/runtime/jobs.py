@@ -129,9 +129,10 @@ class SessionJobs:
                 self.agent.ctx.emit("job.delivered", notification)
         return delivered
 
-    async def close(self):
-        for task in self.running.values():
-            task.cancel()
+    async def close(self, *, cancel=True):
+        if cancel:
+            for task in self.running.values():
+                task.cancel()
         outcomes = await asyncio.gather(*self.running.values(), return_exceptions=True)
         self.running.clear()
         return outcomes

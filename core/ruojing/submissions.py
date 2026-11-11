@@ -62,7 +62,8 @@ class Submission(RunInput):
 class CallResolution(BaseModel):
     session_id: str = Field(min_length=1, max_length=200)
     key: str = Field(min_length=1, max_length=100)
-    decision: Literal["retry", "skip", "answer", "reconnect"]
+    # allow_run：允许本次调用，并在本次运行内持续允许同类操作（仅 pending_calls 标明 run_grantable 的审批）。
+    decision: Literal["retry", "skip", "answer", "reconnect", "allow_run"]
     value: str = Field("", max_length=4000)
 
 

@@ -1,4 +1,5 @@
-"""Deterministic tool permissions. Approval authorizes one operation, not a sandbox."""
+"""Deterministic tool permissions. Approval authorizes one operation, or one kind of operation
+for the rest of the run when the user says so; it is not a sandbox."""
 import hashlib
 import json
 from dataclasses import dataclass
@@ -7,7 +8,7 @@ from pathlib import PurePosixPath
 from ..storage import safe_join
 from .rollout import RecoveryRequired, SessionJournal, rollout_dir
 
-POLICY_VERSION = 2
+POLICY_VERSION = 3
 FILE_TOOLS = {"read_file", "write_file", "edit_file", "delete_file", "patch_files", "import_asset", "bundle_web_game"}
 ENGINE_TOOLS = {"engine_validate", "engine_run", "engine_export", "engine_open"}
 HOST_TOOLS = {"host_read_file", "host_write_file", "host_run_command"}
@@ -29,6 +30,7 @@ class Decision:
     rule: str
     reason: str
     target: str | None = None
+    grant: str | None = None  # 用户可选择在本次运行内持续允许的范围标识
 
 
 def audit(ctx, name, arguments, decision):
@@ -37,6 +39,8 @@ def audit(ctx, name, arguments, decision):
                   rule=decision.rule, reason=decision.reason, target=decision.target,
                   arguments_hash=fingerprint(arguments), call_key=ctx.active_call_key,
                   task_id=ctx.task_id, actor="policy")
+    if decision.action == "ask" and decision.grant:
+        record["run_grant"] = decision.grant
     if ctx.record_permission:
         ctx.record_permission(record)
     else:
@@ -97,24 +101,35 @@ def evaluate(ctx, name, arguments):
         scope = {"connection": backend_url(), "config": config}
         reason = "此 Blender 操作尚未执行。实时通道拥有本机权限，请检查具体代码或操作参数后允许本次调用。"
         rule = "native_blender"
+        grant_scope = None  # 每次执行的代码都不同，只能逐次确认
     elif name in ENGINE_TOOLS and ctx.project["engine"] != "web":
         if ctx.permission_mode == "full":
             return Decision("allow", "full_access", "用户已授权本任务执行本机引擎操作。")
         scope = {"engine": ctx.project["engine"], "settings": ctx.services.settings.section("engines"),
                  "revision": ctx.services.storage.game_revision(ctx.project_id)}
-        reason = "此引擎操作尚未执行，可能运行工程脚本并访问本机资源。请检查当前工程后允许本次调用；工程变化后须重新确认。"
+        reason = ("此引擎操作尚未执行，可能运行工程脚本并访问本机资源。请检查当前工程后允许本次调用；工程变化后须重新确认。"
+                  "也可以在本次运行内持续允许此操作，之后工程变化不再询问。")
         rule = "native_engine"
+        # 运行内授权不绑定工程版本：专家改完工程再校验正是要免打扰的场景；引擎配置变化仍会失效。
+        grant_scope = {key: scope[key] for key in ("engine", "settings")}
     elif ctx.permission_mode == "ask" and name not in ASK_FREE_TOOLS:
         scope = {"permission_mode": "ask", "revision": ctx.services.storage.game_revision(ctx.project_id)}
         reason = "本次任务选择了每次询问。此操作尚未执行，请检查工具和参数后允许或拒绝本次调用。"
         rule = "ask_mode"
+        grant_scope = {"permission_mode": "ask"}
     else:
         if ctx.permission_mode == "full":
             return Decision("allow", "full_access", "用户已授权本任务自动执行工具，不再逐次确认。")
         return Decision("allow", "task_scope", "当前任务授权范围内的工具操作。")
-    target = fingerprint([POLICY_VERSION, ctx.project_id, str(ctx.services.storage.game_dir(ctx.project_id).resolve()),
+    root = str(ctx.services.storage.game_dir(ctx.project_id).resolve())
+    # 运行内授权按「规则 + 工具」记录，不含参数、任务和调用位置；没有运行的直接调用不提供。
+    grant = (fingerprint([POLICY_VERSION, ctx.project_id, root, ctx.run_id, "run_grant", rule, name, grant_scope])
+             if grant_scope is not None and ctx.run_id and ctx.run_grants is not None else None)
+    if grant and grant in ctx.run_grants():
+        return Decision("allow", "run_grant", "用户已允许在本次运行内持续执行此类操作。")
+    target = fingerprint([POLICY_VERSION, ctx.project_id, root,
                           ctx.run_id, ctx.session_id, ctx.task_id, ctx.active_call_key, name, arguments, scope])
-    return Decision("allow" if ctx.approval_target == target else "ask", rule, reason, target)
+    return Decision("allow" if ctx.approval_target == target else "ask", rule, reason, target, grant)
 
 
 def read_audit(storage, run, limit=200):

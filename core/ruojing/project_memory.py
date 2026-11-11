@@ -80,7 +80,8 @@ class ProjectMemory:
             if kind:
                 candidates.append((kind, note["text"], note.get("task_id"), "team_note"))
         for item in run.get("steering", []):
-            candidates.append(("correction", item["text"], None, "steering:" + item["id"]))
+            if item.get("status") != "withdrawn":
+                candidates.append(("correction", item["text"], None, "steering:" + item["id"]))
         for task in run.get("tasks", []):
             if task.get("error") and task.get("status") in {"failed", "incomplete"}:
                 candidates.append(("failure", task["title"] + "：" + task["error"], task["id"], "task_error"))

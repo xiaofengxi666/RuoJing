@@ -8,43 +8,37 @@ from collections import OrderedDict
 from dataclasses import replace
 
 from ..events import now
-from ..acceptance import acceptance_error, contract_hash, contract_prompt, engine_actions, fallback_contract, normalize_contract
-from ..llm import LLMError, SYSTEM_CACHE_SPLIT
-from ..library import context_prompt
+from ..acceptance import acceptance_error, contract_hash, engine_actions, fallback_contract, normalize_contract
+from ..llm import LLMError
 from ..capabilities import engineer_for
-from ..quality import quality_prompt, quality_snapshot
-from ..iteration import STAGES, ValidationBrief, ensure_idle, iteration_prompt, resolve_feedback
-from ..project_memory import memory_prompt
-from ..conversations import conversation_prompt
+from ..quality import quality_snapshot
+from ..iteration import STAGES, ValidationBrief, ensure_idle, resolve_feedback
 from ..playtesting import scenario_key
 from ..storage import new_id, safe_join
 from ..pricing import summarize_calls
-from ..tools.builtin import format_notes
+from ..run_status import ACTIVE, EXECUTING, TERMINAL
 from .agent import Agent
 from .task_worker import TaskSpec, TaskWorker
 from .budget import RunBudgetPause, RunTokenBudget
-from .roles import shared_prompt
-from .harness import ENGINE_ROLES, HarnessSnapshot, digest as harness_digest, runtime_fingerprint
-from .failures import brief as failure_brief, ids_for_tasks, issue_identity, refresh as refresh_failures
-from .rollout import JournalError, RecoveryRequired, RunLease, SessionJournal, merge_notes, rollout_dir
+from .harness import HarnessSnapshot, digest as harness_digest, runtime_fingerprint
+from .failures import ids_for_tasks, issue_identity, refresh as refresh_failures
+from .rollout import JournalError, RecoveryRequired, RunLease, RunPaused, SessionJournal, merge_notes, rollout_dir
 from .scheduler import check_graph, execute, optional_skip
-from .routing import AUTO_PLANNING, CAPACITY_FAILURES, needs_escalation, plan_route
+from .routing import CAPACITY_FAILURES, needs_escalation, plan_route
 from .workflows import CAPABILITY_LABELS, direct_plan
-from .production_routes import blender_criterion, blender_model_task, route_allows_tool, route_prompt, route_task_error
+from .production_routes import blender_criterion, blender_model_task, route_task_error
 from .tools import ToolContext, ToolFailure, ToolRegistry, registry
 from .task_approval import TaskApprovalDenied, require_task_approval
 from .hooks import HookBlocked, dispatch as dispatch_hook, remember_notes, require as require_hook
 from .peer_review import REVIEW_TOOLS, open_findings as peer_findings, review_scope, schedule_reviews
 from .review import run_review_results, task_review_results
-from .handoff import task_handoff
+from .plan_tasks import ensure_final_qa, ensure_playtest, ensure_web_polish, new_task, unique_id
+from .prompts import PROGRESS_LIMIT, replan_brief, roster, system_prompt, task_brief
 
 # 调用外部生成服务或 Blender 的工具耗时远超普通推理；下游数相同时这类任务先开工，与较短的任务重叠执行。
 SLOW_TOOLS = {"generate_3d_model": 2, "rig_and_animate": 2, "render_sprites": 2, "build_parametric_model": 2,
               "generate_image": 1}
 MAX_ATTACHMENTS = 10
-ASSET_KIND_LABEL = {"image": "图片", "model": "3D 模型", "audio": "音频", "file": "资料"}
-PROGRESS_LIMIT = 400  # 非直接上游的已完成任务只给摘要
-NOTES_IN_BRIEF = 20
 TERMINAL_CACHE_LIMIT = 32
 
 
@@ -256,6 +250,13 @@ def _workflow_plan(project: dict, prompt: str, steps: list[str], production_rout
 
 
 class Team:
+    # 任务记录与自动补齐的验收任务在 plan_tasks.py，提示词在 prompts.py；这里保留原方法名。
+    _task = staticmethod(new_task)
+    _unique_id = staticmethod(unique_id)
+    _ensure_web_polish = staticmethod(ensure_web_polish)
+    _ensure_playtest = staticmethod(ensure_playtest)
+    _ensure_final_qa = staticmethod(ensure_final_qa)
+
     def __init__(self, services):
         self._inboxes = {}
         self.services = services
@@ -265,6 +266,7 @@ class Team:
         self._project_locks: dict[str, asyncio.Lock] = {}
         self._leases: dict[str, RunLease] = {}
         self._budgets: dict[str, RunTokenBudget] = {}
+        self._pausing: dict[str, RecoveryRequired] = {}
         self._task_worker = TaskWorker(services.model, registry)
         self._stopping = False
         self._decisions: dict[str, asyncio.Future] = {}
@@ -430,7 +432,7 @@ class Team:
 
     def _cache_terminal(self, run: dict) -> None:
         """Called only after the final snapshot committed and ownership was released."""
-        if run["status"] not in {"completed", "incomplete", "failed", "cancelled"}:
+        if run["status"] not in TERMINAL:
             return
         rid = run["id"]
         self.services.storage.release_run_cache(rid)
@@ -466,7 +468,7 @@ class Team:
         task = self.active.get(rid)
         if run.get("status") == "awaiting_approval":
             raise ValueError("计划正在等待确认，请在计划卡片中填写修改意见。")
-        if not task or task.done() or run["status"] not in {"queued", "planning", "running"}:
+        if not task or task.done() or run["status"] not in EXECUTING:
             raise ValueError("本次运行已停止或等待恢复，请恢复运行或发起新任务。")
         if not text.strip() or len(text) > 4000:
             raise ValueError("补充要求须为 1–4000 字。")
@@ -518,7 +520,7 @@ class Team:
     def update_steering(self, rid: str, sid: str, text: str) -> dict:
         run = self.get(rid)
         task = self.active.get(rid)
-        if not task or task.done() or run["status"] not in {"queued", "planning", "running"}:
+        if not task or task.done() or run["status"] not in EXECUTING:
             raise ValueError("本次运行已停止或等待恢复，无法修改补充要求。")
         items = run.get("steering", [])
         item = next((entry for entry in items if entry["id"] == sid), None)
@@ -545,7 +547,7 @@ class Team:
     def withdraw_steering(self, rid: str, sid: str) -> dict:
         run = self.get(rid)
         task = self.active.get(rid)
-        if not task or task.done() or run["status"] not in {"queued", "planning", "running"}:
+        if not task or task.done() or run["status"] not in EXECUTING:
             raise ValueError("本次运行已停止或等待恢复，无法撤回补充要求。")
         items = run.get("steering", [])
         item = next((entry for entry in items if entry["id"] == sid), None)
@@ -628,7 +630,8 @@ class Team:
         self.services.bus.advance(store.run_index.high_water())
         runs = store.active_runs()
         for run in sorted(runs, key=lambda r: (r["created_at"], r["id"])):
-            if run.get("runtime_version") is not None and run["status"] in {"queued", "planning", "running", "awaiting_approval", "interrupted"}:
+            if (run.get("runtime_version") is not None and run["status"] in ACTIVE
+                    and run.get("pause_reason") != "rate_limited"):
                 try:
                     self.resume(run["id"])
                 except RecoveryRequired:
@@ -643,7 +646,7 @@ class Team:
         lease = RunLease(rollout_dir(self.services.storage, initial["project_id"], rid))
         try:
             run = self.services.storage.find_run(rid)
-            if run["status"] not in {"queued", "planning", "running", "awaiting_approval", "interrupted"}:
+            if run["status"] not in ACTIVE:
                 raise RecoveryRequired("只能恢复被中断的运行。")
             self.services.bus.restore(rid, run.get("events", []))
             self.runs[rid] = run
@@ -686,12 +689,14 @@ class Team:
             by_pending = {(item["session_id"], item["key"]): item for item in pending}
             supplied = [(item["session_id"], item["key"]) for item in resolutions]
             if len(set(supplied)) != len(supplied) or any(key not in known for key in supplied) or any(
-                    item["decision"] not in {"retry", "skip", "answer", "reconnect"} for item in resolutions):
+                    item["decision"] not in {"retry", "skip", "answer", "reconnect", "allow_run"} for item in resolutions):
                 raise RecoveryRequired("待核对调用已改变，请刷新运行详情后重试。")
             for item in resolutions:
                 value = str(item.get("value") or "").strip()
                 if item["decision"] == "reconnect" and not by_pending[(item["session_id"], item["key"])].get("resumable"):
                     raise RecoveryRequired("此调用没有完整且受支持的远程回执，不能自动接回。")
+                if item["decision"] == "allow_run" and not by_pending[(item["session_id"], item["key"])].get("run_grantable"):
+                    raise RecoveryRequired("此调用只能逐次确认，不能在本次运行内持续允许。")
                 if item["decision"] == "answer":
                     if by_pending[(item["session_id"], item["key"])]["tool"] != "ask_user" or not value:
                         raise RecoveryRequired("只有待回答的问题可以提交回答，且回答不能为空。")
@@ -701,8 +706,19 @@ class Team:
             # Explicit skip/retry choices win; otherwise reconnect known paid work on resume/startup.
             resolutions = [*resolutions, *(dict(session_id=item["session_id"], key=item["key"], decision="reconnect")
                 for item in pending if item.get("resumable") and (item["session_id"], item["key"]) not in supplied)]
+            granted = False
             for item in resolutions:
-                by_session[item["session_id"]].resolve(item["key"], item["decision"], item.get("value", ""))
+                journal = by_session[item["session_id"]]
+                if item["decision"] == "allow_run":
+                    # 本次调用照常放行，同时记下范围：同一运行内相同规则和工具的后续调用不再询问。
+                    grant = journal.resolve(item["key"], "retry", scope="run")
+                    if grant not in run.setdefault("permission_grants", []):
+                        run["permission_grants"].append(grant)
+                        granted = True
+                else:
+                    journal.resolve(item["key"], item["decision"], item.get("value", ""))
+            if granted:
+                self._save(run)  # 其他待确认项让本次恢复提前返回时，授权也不能丢
             if max_run_tokens is not None:
                 budget.increase(max_run_tokens)
                 run.pop("pause_reason", None)
@@ -734,6 +750,7 @@ class Team:
                 if task["status"] == "running":
                     task.update(status="pending", finished_at=None)
             run.update(error="", finished_at=None, resume_count=run.get("resume_count", 0) + 1)
+            run.pop("pause_reason", None)
             self._set_status(run, "queued")
             self._leases[rid] = lease
             lease = None
@@ -820,6 +837,10 @@ class Team:
                 run["pause_reason"] = "run_token_budget"
                 self._emit(run, "run.budget", {**self._budgets[run["id"]].snapshot(), "action": "paused",
                                                "message": str(error)})
+            elif isinstance(error, RunPaused) and error.reason == "rate_limited":
+                run["pause_reason"] = error.reason
+            else:
+                run.pop("pause_reason", None)
             try:
                 run["pending_calls"] = [p for j in self._journals(run) for p in j.pending(registry)]
                 run.pop("recovery_error", None)
@@ -853,6 +874,7 @@ class Team:
                 self.active.pop(run["id"], None)
                 self._inboxes.pop(run["id"], None)
                 self._budgets.pop(run["id"], None)
+                self._pausing.pop(run["id"], None)
                 if lease := self._leases.pop(run["id"], None):
                     lease.close()
                 if persisted:
@@ -982,78 +1004,6 @@ class Team:
         self._emit(run, "run.steering", {"items": run["steering"]})
         self._emit(run, "plan.created", {"summary": "已安排用户补充要求", "tasks": run["tasks"]})
 
-    def _ensure_web_polish(self, run: dict, tasks: list[dict]) -> None:
-        """Serialize a dedicated polish pass before final QA, including custom team plans."""
-        if run.get("routing", {}).get("strategy") == "focused":
-            return  # The single maker owns the requested polish; verification remains mandatory.
-        if not run.get("production", {}).get("polish") or not any(t["role"] == "web_engineer" for t in tasks):
-            return
-        if run.get("acceptance", {}).get("scope") in {"asset", "presentation"}:
-            return
-        final = next(t for t in tasks if t["id"] == run["final_qa_id"])
-        polish = self._task(self._unique_id(tasks, "web_polish"), "web_engineer", "高质量体验打磨",
-                            "按本次固定验收清单的范围在已有游戏上进行独立打磨，先读 GDD 和实现。"
-                            "增量任务聚焦所修改的体验及相关回归，不扩大为整款游戏改造。按范围检查玩法与数值节奏、统一视觉层级、操作/命中/结算反馈、音效开关、"
-                            "手机触控与安全区、暂停恢复、重复重开及性能。修复缺项，避免只改标题或文字。"
-                            "完成后实际调用 engine_validate、engine_run 并读取错误，向 QA 交接已检查与未实测事项。",
-                            final["depends_on"])
-        tasks.insert(tasks.index(final), polish)
-        final["depends_on"] = [polish["id"]]
-        check_graph(tasks)
-
-    def _ensure_playtest(self, run: dict, tasks: list[dict], taken: list[dict] = ()) -> None:
-        if not run.get("playtest_version"):
-            return
-        final = next(task for task in tasks if task["id"] == run["final_qa_id"])
-        by_id = {task["id"]: task for task in tasks}
-        if len(final["depends_on"]) == 1:
-            existing = by_id.get(final["depends_on"][0])
-            if existing and existing["role"] == "playtester":
-                ancestors, pending = set(), list(existing["depends_on"])
-                while pending:
-                    dependency = pending.pop()
-                    if dependency not in ancestors:
-                        ancestors.add(dependency)
-                        pending.extend(by_id[dependency]["depends_on"] if dependency in by_id else [])
-                if set(by_id) - {final["id"], existing["id"]} <= ancestors:
-                    run["final_playtest_id"] = existing["id"]
-                    return
-        title = "页面交互与显示检查" if run.get("acceptance", {}).get("scope") == "presentation" else "玩家体验与实际试玩"
-        task = self._task(self._unique_id([*taken, *tasks], "playtest"), "playtester", title,
-            "阅读用户需求、固定验收清单与相关源码，用 play_game 实际操作清单要求的设备和流程；"
-            "没有清单的旧任务检查桌面/手机开始、控制、进展、结算与重开。每项 playtest 断言填写对应 criterion_id。"
-            "用 review_playtest 检查实际截图，最后提交 report_experience。已有体验问题时按原复现步骤回归。"
-            "未实际操作、没有状态证据或存在必需功能问题时不得通过；主观建议与未验证项分别记录。",
-            final["depends_on"])
-        tasks.insert(tasks.index(final), task)
-        final["depends_on"] = [task["id"]]
-        run["final_playtest_id"] = task["id"]
-
-    def _ensure_final_qa(self, tasks: list[dict], taken: list[dict] = ()) -> str:
-        """Reuse a QA task only when it transitively follows every other task. Dependencies outside `tasks`
-        (completed work referenced by a recovery plan) are already satisfied."""
-        by_id = {t["id"]: t for t in tasks}
-
-        def ancestors(task_id: str) -> set[str]:
-            found: set[str] = set()
-            pending = list(by_id[task_id]["depends_on"])
-            while pending:
-                dependency = pending.pop()
-                if dependency not in found:
-                    found.add(dependency)
-                    pending.extend(by_id[dependency]["depends_on"] if dependency in by_id else [])
-            return found
-
-        for task in reversed(tasks):
-            if task["role"] == "qa" and set(by_id) - {task["id"]} <= ancestors(task["id"]):
-                return task["id"]
-        task_id = self._unique_id([*taken, *tasks], "final_qa")
-        tasks.append(self._task(task_id, "qa", "最终交付验收",
-                                "按固定验收清单逐项验收本次制作成果；游戏/增量实际调用 engine_validate 和 engine_run，"
-                                "独立资产/演出执行清单所需检查。对照用户需求与相关设计文件，"
-                                "最后调用 report_qa。未能运行、存在错误或需求未实现时不得标记通过。", list(by_id)))
-        return task_id
-
     def _set_acceptance(self, run, contract, *, steering_revision=0):
         from ..visual import bind_visual_targets
         contract = normalize_contract(contract, self.services.storage.get_project(run["project_id"])["engine"])
@@ -1071,15 +1021,6 @@ class Team:
                 run.pop("final_playtest_id", None)
         self._save(run)
         self._emit(run, "acceptance.updated", {"acceptance": contract, "acceptance_history": run.get("acceptance_history", [])})
-
-    @staticmethod
-    def _unique_id(tasks: list[dict], base: str) -> str:
-        known = {t["id"] for t in tasks}
-        candidate, suffix = base, 1
-        while candidate in known:
-            candidate = f"{base}_{suffix}"
-            suffix += 1
-        return candidate
 
     def _missing_artifacts(self, run: dict, task: dict) -> list[str]:
         root = self.services.storage.game_dir(run["project_id"])
@@ -1384,6 +1325,16 @@ class Team:
         future.set_result(decision)
         return decision
 
+    def _request_pause(self, run: dict, error: RecoveryRequired) -> None:
+        if run["id"] in self._pausing:
+            return
+        self._pausing[run["id"]] = error
+        if isinstance(error, RunPaused) and error.reason == "rate_limited":
+            run["pause_reason"] = error.reason
+        self._emit(run, "log", {"level": "info", "message":
+            f"正在暂停运行：{error} 已开始的请求和工具完成后保存检查点，不再启动后续调用。"})
+        self._save(run)
+
     async def _run_tasks(self, run: dict) -> None:
         """Only pending tasks start; tasks finished in earlier rounds just satisfy dependencies."""
         if schedule_reviews(self, run):
@@ -1391,9 +1342,14 @@ class Team:
             self._emit(run, "plan.created", {"summary": "已安排针对性专家交叉复核", "tasks": run["tasks"]})
             self._save(run)
         limit = int(self.services.settings.get("concurrency.tasks", 2))
-        await execute(run["tasks"], lambda task: self._work(run, task), limit=limit,
-                      on_change=lambda task: self._task_changed(run, task), preserve_on_cancel=True,
-                       duration=lambda task: self._expected_duration(task, run))
+        try:
+            await execute(run["tasks"], lambda task: self._work(run, task), limit=limit,
+                          on_change=lambda task: self._task_changed(run, task), preserve_on_cancel=True,
+                          duration=lambda task: self._expected_duration(task, run),
+                          on_pause=lambda error: self._request_pause(run, error),
+                          pending_pause=lambda: self._pausing.get(run["id"]))
+        finally:
+            self._pausing.pop(run["id"], None)
 
     def _expected_duration(self, task: dict, run: dict | None = None) -> int:
         """Rank by the slowest generation tool the role can use; plain reasoning roles rank 0."""
@@ -1501,7 +1457,7 @@ class Team:
         try:
             result = await self._task_worker.execute(spec, role, ctx, system=system, prompt=brief,
                                                      max_steps=max_steps, stop_tools=stop_tools)
-        except RunBudgetPause as error:
+        except RecoveryRequired as error:
             partial = error.task_result
             task.update(status="pending", finished_at=None, steps=partial.steps,
                         artifacts=list(partial.artifacts), diagnostics=partial.diagnostics,
@@ -1616,37 +1572,6 @@ class Team:
         self._set_status(run, "running")
         self._emit(run, "plan.created", {"summary": f"第 {round_no} 轮补救：{plan['summary']}", "tasks": run["tasks"]})
         return True
-
-    def _replan_brief(self, run: dict, project: dict, done: list[str]) -> str:
-        refresh_failures(run)
-        lines = []
-        for t in self._active_tasks(run):
-            line = f"- [{t['status']}] {t['id']}（{t['role']}）{t['title']}"
-            if t["status"] == "completed":
-                line += f"：{t['result'][:PROGRESS_LIMIT]}"
-            else:
-                line += f"\n  未完成原因：{t['error'] or t['termination_reason'] or t['status']}"
-                if t["result"]:
-                    line += f"\n  已有进展：{t['result'][:PROGRESS_LIMIT]}"
-            if t["artifacts"]:
-                line += f"\n  产出：{', '.join(t['artifacts'][:20])}"
-            if verdict := t.get("qa"):
-                line += f"\n  测试结论：{'通过' if verdict['passed'] else '未通过'}；{verdict['summary']}"
-            lines.append(line)
-        text = [f"用户需求：{run['prompt']}",
-                f"项目：{project['name']}（引擎 {project['engine']}，{project['dimension'].upper()}）",
-                f"原制作方案：{run['plan_summary']}", "# 本次运行的任务现状\n" + "\n".join(lines)]
-        if run.get("notes"):
-            text.append("# 团队笔记\n" + format_notes(run["notes"][-NOTES_IN_BRIEF:], self._roles(run)))
-        if evidence := failure_brief(run):
-            text.append(evidence)
-        text.append("# 请重新规划\n部分任务没有完成。请分析原因后调用 submit_plan 提交补救计划：\n"
-                    "- 只为未完成的部分新增任务，使用新的任务 id，不要重做已完成的工作；工程文件和资产都会保留。\n"
-                    f"- 可以依赖已完成的任务：{', '.join(done) or '无'}；不能依赖未成功的任务，需要时新建替代任务。\n"
-                    "- 因步数耗尽或缺少产出而未完成的任务，拆成更小的任务，并要求先检查现有文件、在其基础上继续。\n"
-                    "- 因模型或服务故障失败的任务可以按原要求重试；被跳过的下游任务需要重新安排。\n"
-                    "- 系统会自动补上覆盖全部新任务的最终 QA。")
-        return "\n\n".join(text)
 
     def _retry_plan(self, run: dict, unfinished: list[dict], round_no: int) -> dict:
         """Fallback when the producer submits nothing: clone the unfinished tasks with their last outcome attached."""
@@ -1776,110 +1701,17 @@ class Team:
 
     # ---- prompts --------------------------------------------------------------------------------
     def _system(self, role, project: dict, run: dict | None = None, *, task: dict | None = None) -> str:
-        # 稳定前缀：通用规范、角色定义与引擎指南放最前，便于跨任务/跨步命中 Prompt Cache。
-        harness = self._harness(run)
-        if harness is not None:
-            role = harness.roles[role.id]
-        stable = [harness.shared_md if harness is not None else shared_prompt(), f"# 你的角色：{role.title}\n{role.prompt}"]
-        if role.id in ENGINE_ROLES:
-            stable.append(harness.guide(project["engine"], project["dimension"]) if harness is not None
-                          else self.services.engine_for(project).guide(project["dimension"]))
-        dynamic = [f"# 当前项目\n名称：{project['name']}\n引擎：{project['engine']}\n维度：{project['dimension'].upper()}\n"
-                   f"描述：{project.get('description') or '无'}"]
-        if role.id == "producer":
-            dynamic.append(self._roster(project, run))
-            dynamic.append("# 外部能力配置（不代表服务健康）\n" + "\n".join(
-                f"- {name}（{label}）：{'已配置' if self._capability_available(name) else '未配置'}"
-                for name, label in CAPABILITY_LABELS.items()) +
-                "\n只为确实需要外部服务的任务填写 requires_capabilities。非必需资产可设 optional=true，"
-                "必须写明 fallback 让下游继续；必需成果、实现和验收不能标可选。程序化绘图、Three.js 建模与 WebAudio 不依赖生成服务。")
-            from ..capability_status import planning_status
-            dynamic.append(planning_status(self.services))
-        if run:
-            dynamic.append(route_prompt(run.get("production_route", "auto")))
-            if run.get("requested_mode") == "auto" and role.id == "producer":
-                dynamic.append(AUTO_PLANNING)
-            if run.get("goal_mode"):
-                dynamic.append("# 目标模式（Goal Mode）\n本次运行以最终目标为导向持续推进。请严格对照目标与验收标准自检、修复，直到所有目标条件全部达成。")
-            dynamic.append(attachments_prompt(run.get("attachments") or []))
-            dynamic.append(contract_prompt(run.get("acceptance")))
-            if (production := run.get("production")) and not run.get("character_stage"):
-                dynamic.append(quality_prompt(production))
-            if not run.get("character_stage"):
-                dynamic.append(iteration_prompt(run))
-            query = f"{task['title']}\n{task['instructions']}" if task else run.get("prompt", "")
-            dynamic.append(context_prompt(run.get("context", {}), role.id, query=query,
-                                          skill_ids=(task or {}).get("skill_ids") or None))
-            dynamic.append(memory_prompt(run.get("context", {}).get("project_memories", [])))
-            dynamic.append(conversation_prompt(run.get("context", {}).get("conversation")))
-            if profile := run.get("context", {}).get("team"):
-                dynamic.append(f"# 自定义专家团：{profile['name']}\n{profile['description']}\n"
-                               f"协作要求：{profile['instructions']}\n"
-                               "只向以下成员分配任务：" + ", ".join(member["role"] for member in profile["members"]))
-                member = next((member for member in profile["members"] if member["role"] == role.id), None)
-                if member and member["instructions"]:
-                    dynamic.append("# 本团队对你的补充要求\n" + member["instructions"])
-        head = "\n\n".join(p for p in stable if p)
-        tail = "\n\n".join(p for p in dynamic if p)
-        return f"{head}{SYSTEM_CACHE_SPLIT}{tail}" if head and tail else (head or tail)
+        return system_prompt(self, role, project, run, task=task)
 
     def _roster(self, project: dict, run: dict | None) -> str:
-        """The producer's assignable experts, generated from the loaded roles, the engine and the custom team."""
-        profile = (run or {}).get("context", {}).get("team")
-        members = {member["role"] for member in profile["members"]} if profile else None
-        route = (run or {}).get("production_route", "auto")
-        lines = [f"- {r.id}（{r.name}·{r.title}）：{r.description}\n  可用工具：{', '.join(t for t in r.tools if route_allows_tool(route, t))}" for r in self._roles(run).values()
-                 if r.id != "producer" and (not r.engines or project["engine"] in r.engines)
-                 and not (route == "html" and r.id == "modeler")
-                 and (members is None or r.id in members)]
-        roster = (f"# 可用专家（role id）\n本项目引擎为 {project['engine']}，只能把任务分配给以下专家：\n"
-                  + "\n".join(lines))
-        if any(line.startswith("- modeler（") for line in lines):
-            roster += "\n\n" + self.services.animation_pipeline_status()
-        return roster
+        return roster(self, project, run)
 
     def _brief(self, run: dict, task: dict) -> str:
-        by_id = {t["id"]: t for t in run["tasks"]}
-        upstream = [by_id[d] for d in task["depends_on"] if d in by_id]
-        text = [f"# 任务：{task['title']}\n{task['instructions']}", f"# 用户原始需求\n{run['prompt']}"]
-        if task.get("failure_ids") and (evidence := failure_brief(run, task)):
-            text.append(evidence)
-        if task.get("required_artifacts"):
-            text.append("# 必须存在的产出文件\n" + "\n".join(task["required_artifacts"]))
-        if task.get("regression_scenarios"):
-            text.append("# 自动回归\n提交通过前，系统会按原步骤重新运行以下历史试玩；仍计入每任务 12 次试玩预算。"
-                        "可直接重跑同一场景并评审截图，系统复用本任务当前版本结果。\n" +
-                        "\n".join(f"- {s['device']}：{s['name']}" for s in task["regression_scenarios"]))
-        if task.get("visual_obligations"):
-            text.append("# 视觉问题逐项复验\n历史问题不会因新报告未提及而消失。重跑下列原场景，"
-                        "review_playtest 会按相同设备、场景和截图标签逐项确认修复；修改验收清单也不会自动清除问题。\n"
-                        + json.dumps(task["visual_obligations"], ensure_ascii=False))
-        if run["plan_summary"]:
-            text.append(f"# 制作方案\n{run['plan_summary']}")
-        if upstream:
-            root = self.services.storage.game_dir(run["project_id"])
-            has_evidence = any(t.get(key) for t in upstream for key in ("engine_checks", "qa", "experience", "peer_review_report"))
-            revision = self.services.storage.game_revision(run["project_id"]) if has_evidence else ""
-            acceptance_hash = contract_hash(run["acceptance"]) if run.get("acceptance") else None
-            text.append("# 上游任务成果\n" + "\n\n".join(
-                task_handoff(t, self._roles(run)[t['role']].name, root, revision, acceptance_hash)
-                for t in upstream))
-        skipped = [t for t in run["tasks"] if optional_skip(t) and not t.get("superseded")]
-        if skipped:
-            text.append("# 已跳过的可选能力\n" + "\n".join(f"- {t['title']}：{t['result']}" for t in skipped))
-        if run["mode"] == "team":
-            # 非直接上游的已完成任务也给摘要，避免只看到依赖链上的一小部分。
-            others = [t for t in self._active_tasks(run)
-                      if t["status"] == "completed" and t["id"] not in task["depends_on"]]
-            if others:
-                text.append("# 团队其他已完成工作\n" + "\n".join(
-                    f"- {self._roles(run)[t['role']].name}·{t['title']}：{t['result'][:PROGRESS_LIMIT]}"
-                    + (f"（产出：{', '.join(t['artifacts'][:10])}）" if t["artifacts"] else "") for t in others))
-            notes = run.get("notes", [])[-NOTES_IN_BRIEF:]
-            text.append("# 团队笔记\n" + (format_notes(notes, self._roles(run)) if notes else "暂无。")
-                        + "\n工作中用 read_notes 查看并行同伴的最新笔记。确定了其他专家需要遵守的文件归属、接口、"
-                          "数值或风格，或遇到会影响他人的问题时，用 post_note 记录。")
-        return "\n\n".join(text)
+        return task_brief(self, run, task)
+
+    def _replan_brief(self, run: dict, project: dict, done: list[str]) -> str:
+        refresh_failures(run)
+        return replan_brief(self, run, project, done)
 
     # ---- helpers --------------------------------------------------------------------------------
     def _harness(self, run):
@@ -1926,18 +1758,15 @@ class Team:
             return engineer_for(project["engine"])
         return role
 
-    @staticmethod
-    def _task(task_id, role, title, instructions, depends_on=(), required_artifacts=()) -> dict:
-        return dict(id=task_id, role=role, title=title, instructions=instructions, depends_on=list(depends_on),
-                    required_artifacts=list(required_artifacts), termination_reason="", status="pending", result="",
-                    error="", artifacts=[], started_at=None, finished_at=None)
-
     def _ctx(self, run, task_id, role, *, session_id=None) -> ToolContext:
         from ..visual_context import run_visual_context
         ctx = ToolContext(self.services, run["project_id"], run_id=run["id"], task_id=task_id, role=role,
                           session_id=session_id or f"task:{task_id}", harness=self._harness(run),
                           permission_mode=run.get("permission_mode", "auto"))
         ctx.visual_context = lambda: run_visual_context(run, task_id)
+        ctx.run_grants = lambda: run.get("permission_grants", ())
+        ctx.should_pause = lambda: run["id"] in self._pausing
+        ctx.request_pause = lambda error: self._request_pause(run, error)
         ctx.token_budget = self._budget(run)
         task = next((t for t in run["tasks"] if t["id"] == task_id), None)
         if task is not None and role != "producer":
@@ -2034,7 +1863,7 @@ class Team:
 
     def _set_status(self, run, status):
         run["status"] = status
-        if status in {"completed", "incomplete", "failed", "cancelled"}:
+        if status in TERMINAL:
             run["finished_at"] = now()
         self._emit(run, "run.status", {"status": status, "error": run.get("error", ""),
                                        "pause_reason": run.get("pause_reason")})
@@ -2121,17 +1950,3 @@ class Team:
             return True
         except KeyError:
             return False  # project deleted while running
-
-
-def attachments_prompt(items: list[dict]) -> str:
-    if not items:
-        return ""
-    lines = ["# 用户附件", "用户随需求附上了以下资料，请结合需求使用，不要忽略："]
-    for item in items:
-        if item["kind"] == "asset":
-            origin = "用户上传" if item.get("source") == "upload" else "项目已有产物"
-            lines.append(f"- 资产 {item['ref']}「{item['name']}」（{ASSET_KIND_LABEL.get(item.get('asset_kind'), '资料')}，{origin}）")
-        else:
-            lines.append(f"- 工程文件 {item['ref']}")
-    lines.append("资产用 list_assets 查看详情、import_asset 导入工程，图片可作为 generate_3d_model 的 image_asset_id；工程文件用 read_file 查看。")
-    return "\n".join(lines)

@@ -7,12 +7,12 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from .events import now
 from .library import LibraryConflict
+from .run_status import ACTIVE
 from .storage import _write_json, new_id
 
 CreationStage = Literal["prototype", "refine", "deliver"]
 STAGES = {"prototype": "验证玩法", "refine": "完善体验", "deliver": "准备交付"}
 DECISIONS = {"keep": "保留玩法", "adjust": "调整后再测", "stop": "停止这个方向"}
-ACTIVE = {"queued", "planning", "awaiting_approval", "running", "interrupted"}
 ShortText = Annotated[str, Field(min_length=2, max_length=200)]
 
 

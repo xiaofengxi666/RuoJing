@@ -8,7 +8,8 @@ from conftest import call, reply, tool_results
 
 from ruojing.llm import LLMError
 from ruojing.runtime.agent import Agent
-from ruojing.runtime.context import SUMMARY_FIELDS, SUMMARY_INSTRUCTION, PREFIX_SUMMARY_INSTRUCTION, estimate_tokens, request_size
+from ruojing.runtime.context import (SUMMARY_FIELDS, SUMMARY_INSTRUCTION, SUMMARY_MAX_TOKENS, PREFIX_SUMMARY_INSTRUCTION,
+                                     estimate_tokens, request_size)
 from ruojing.runtime.roles import Role
 from ruojing.runtime.tools import ToolContext, ToolRegistry, registry
 
@@ -470,7 +471,7 @@ def test_repeated_provider_overflow_is_bounded_and_never_replays_mutations(servi
     assert all("saved state" not in e["data"].get("text", "") for e in events)
     successful_requests = 6 + overflows + (expected_status == "completed")
     assert result.usage == {"prompt_tokens": 10 * successful_requests, "completion_tokens": 5 * successful_requests}
-    assert all(r["max_tokens"] == 2048 for r in svc.model.requests
+    assert all(r["max_tokens"] == SUMMARY_MAX_TOKENS for r in svc.model.requests
                if r["messages"][-1].get("content") in {SUMMARY_INSTRUCTION, PREFIX_SUMMARY_INSTRUCTION})
     if expected_status == "incomplete":
         assert result.termination_reason == "context_limit"

@@ -85,6 +85,8 @@ export type Settings = {
     max_tokens: number
     max_retries: number
     max_stream_retries: number
+    max_rate_limit_retries: number
+    truncation_max_tokens: number
     /** 白名单模型的显式提示词缓存断点（默认关闭，与隐式缓存互斥） */
     explicit_cache: boolean
     reasoning_effort: 'auto' | 'off' | 'low' | 'high' | 'max'
@@ -419,7 +421,7 @@ export type RunMode = 'auto' | 'team' | 'expert'
 export type PermissionMode = 'ask' | 'auto' | 'full'
 export type WorkflowMode = 'auto' | 'direct' | 'default' | 'custom'
 export type ProductionRoute = 'auto' | 'html' | 'blender'
-export type CallResolution = { session_id: string; key: string; decision: 'retry' | 'skip' | 'answer' | 'reconnect'; value?: string }
+export type CallResolution = { session_id: string; key: string; decision: 'retry' | 'skip' | 'answer' | 'reconnect' | 'allow_run'; value?: string }
 export type PermissionRecord = {
   ts: string; seq: number; session_id: string; task_id?: string; tool: string
   decision: 'allow' | 'deny' | 'ask'; actor: 'policy' | 'user'; rule: string; reason: string
@@ -488,9 +490,9 @@ export type Run = {
   runtime_version?: number
   resume_count?: number
   recovery_error?: string
-  pending_calls?: { session_id: string; key: string; tool: string; arguments: string; message?: string; reason?: 'approval' | 'question' | 'uncertain'; resumable?: boolean; external_tasks?: { provider: string; operation: string; task_id: string }[] }[]
+  pending_calls?: { session_id: string; key: string; tool: string; arguments: string; message?: string; reason?: 'approval' | 'question' | 'uncertain'; run_grantable?: boolean; resumable?: boolean; external_tasks?: { provider: string; operation: string; task_id: string }[] }[]
   runtime_settings?: Settings['agent']
-  pause_reason?: 'run_token_budget' | null
+  pause_reason?: 'run_token_budget' | 'rate_limited' | null
   token_budget?: TokenBudget
   quality?: GameQuality
   production?: { id: GameQuality; version: number; label: string; target: string; polish: boolean; max_steps: number; max_fix_rounds: number }

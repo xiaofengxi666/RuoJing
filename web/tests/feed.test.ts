@@ -65,6 +65,22 @@ test('review evidence and cost estimates survive live run updates', () => {
   assert.deepEqual(reduceFeed([], event('run.cost', '', { cost_summary: costs }), () => ''), [])
 })
 
+test('rate-limit pause survives status replay and clears on explicit resume', () => {
+  const tasks = [{ id: 'done', status: 'completed' }, { id: 'waiting', status: 'pending' }]
+  const pausedEvent = event('run.status', '', { status: 'interrupted', pause_reason: 'rate_limited', error: 'synthetic rate limit' })
+  const run = { status: 'running', tasks, finished_at: null } as unknown as Run
+  const paused = reduceRun(reduceRun(run, pausedEvent), pausedEvent)
+  assert.equal(paused.status, 'interrupted')
+  assert.equal(paused.pause_reason, 'rate_limited')
+  assert.equal(paused.finished_at, null)
+  assert.deepEqual(paused.tasks, tasks)
+  const resumed = reduceRun(paused, event('run.status', '', { status: 'queued', pause_reason: null, error: '' }))
+  assert.equal(resumed.pause_reason, null)
+  assert.equal(resumed.error, '')
+  assert.equal(resumed.status, 'queued')
+  assert.deepEqual(resumed.tasks, tasks)
+})
+
 test('automatic route upgrades are visible and survive event replay', () => {
   const routing = { version: 1, strategy: 'team', reason: '验收未通过，升级修复', escalated: true, history: [] }
   const ev = event('run.routing', '', { routing })

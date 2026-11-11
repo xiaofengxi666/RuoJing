@@ -261,7 +261,7 @@ def regression(before, after):
 
 class MeteredModel:
     def __init__(self, config, limit, *, on_call=None):
-        self.client = OpenAICompatible(lambda: config, retries=0, stream_retries=0, timeout=120)
+        self.client = OpenAICompatible(lambda: config, retries=0, stream_retries=0, rate_retries=0, timeout=120)
         self.limit, self.calls, self.responses = limit, 0, 0
         self.request_limit_hit = False
         self.usage = {"prompt_tokens": 0, "completion_tokens": 0}

@@ -26,6 +26,7 @@ import type { EffectFamily } from './pixel-effects'
 
 const PixelEffectsPage = lazy(() => import('./components/PixelEffectsPage'))
 const GameEffectsPage = lazy(() => import('./components/GameEffectsPage'))
+const EffectArenaPage = lazy(() => import('./components/EffectArenaPage'))
 const DevelopmentPage = lazy(() => import('./components/DevelopmentPage'))
 
 export type View =
@@ -38,7 +39,7 @@ export type View =
   | { kind: 'guide' }
   | { kind: 'community' }
   | { kind: 'canvas' }
-  | { kind: 'effects'; category?: EffectFamily }
+  | { kind: 'effects'; category?: EffectFamily | 'arena' }
   | { kind: 'development'; resource?: DevelopmentKind }
 
 const LAST_PROJECT_KEY = 'ruojing.lastProject'
@@ -46,7 +47,7 @@ const TAB_KEY = 'ruojing.tab'
 const VIEW_KEY = 'ruojing.view'
 const SIDEBAR_KEY = 'ruojing.sidebarCollapsed'
 // 特效页按需加载，面包屑只取分类名，不在首屏引入特效渲染代码。
-const EFFECT_FAMILY_LABEL: Record<EffectFamily, string> = { pixel: '像素特效', '2d': '2D 特效', '3d': '3D 特效', own: '自制特效' }
+const EFFECT_FAMILY_LABEL: Record<EffectFamily | 'arena', string> = { pixel: '像素特效', '2d': '2D 特效', '3d': '3D 特效', own: '自制特效', arena: '特效训练场' }
 
 const storedTab = (): Tab => {
   const t = localStorage.getItem(TAB_KEY)
@@ -59,7 +60,7 @@ const storedView = (): View => {
     return localStorage.getItem(LAST_PROJECT_KEY) ? { kind, tab: storedTab() } : { kind: 'projects' }
   }
   if (kind === 'storage') return { kind: 'settings', tab: 'storage' }
-  const family = (Object.keys(EFFECT_FAMILY_LABEL) as EffectFamily[]).find(key => kind === `effects/${key}`)
+  const family = (Object.keys(EFFECT_FAMILY_LABEL) as (EffectFamily | 'arena')[]).find(key => kind === `effects/${key}`)
   if (family) return { kind: 'effects', category: family }
   if (kind === 'projects' || kind === 'settings' || kind === 'updates' || kind === 'guide' || kind === 'community' || kind === 'canvas' || kind === 'experts' || kind === 'skills' || kind === 'extensions' || kind === 'effects' || kind === 'development') {
     return { kind }
@@ -260,7 +261,7 @@ export default function App() {
   )
 
   const openGameEffects = () => setView({ kind: 'effects' })
-  const openEffectFamily = (category: EffectFamily) => setView({ kind: 'effects', category })
+  const openEffectFamily = (category: EffectFamily | 'arena') => setView({ kind: 'effects', category })
   const openPixelEffects = () => openEffectFamily('pixel')
 
   const crumbs = () => {
@@ -382,9 +383,11 @@ export default function App() {
               <CanvasPage projects={projects} loaded={loaded} initialPid={selectedPid} onOpenProject={openProject} onCreate={() => setView({ kind: 'home' })} />
             ) : view.kind === 'effects' ? (
               <Suspense fallback={<div className="page-loading muted">正在打开游戏特效…</div>}>
-                {view.category
-                  ? <PixelEffectsPage key={view.category} family={view.category} projects={projects} initialPid={selectedPid} onBack={openGameEffects} onOpenAssets={pid => openProject(pid, 'assets')} onCreate={() => setShowNew('create')} />
-                  : <GameEffectsPage onOpen={openEffectFamily} />}
+                {view.category === 'arena'
+                  ? <EffectArenaPage onBack={openGameEffects} onOpenEffects={() => openEffectFamily('3d')} />
+                  : view.category
+                  ? <PixelEffectsPage key={view.category} family={view.category} projects={projects} initialPid={selectedPid} onBack={openGameEffects} onArena={() => openEffectFamily('arena')} onOpenAssets={pid => openProject(pid, 'assets')} onCreate={() => setShowNew('create')} />
+                  : <GameEffectsPage onOpen={openEffectFamily} onArena={() => openEffectFamily('arena')} />}
               </Suspense>
             ) : view.kind === 'development' ? (
               <Suspense fallback={<div className="page-loading muted">正在打开生态开发…</div>}>

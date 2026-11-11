@@ -4,13 +4,35 @@ import type { Settings } from '../src/types.ts'
 import { changedSettings, makeSettingsBackup, readSettingsBackup } from '../src/components/settings/settings-transfer.ts'
 
 const fixture = (): Settings => ({
-  llm: { base_url: 'https://example.com/v1', api_key: 'saved-test-key', model: 'test-model', vision_model: 'vision', temperature: 0.4, max_tokens: 8192, max_retries: 3, max_stream_retries: 2, explicit_cache: false, reasoning_effort: 'auto', role_models: { producer: '', engineer: '', qa: '', summary: '', canvas: '' }, task_models: { routing: '', focused: '', complex: '' }, model_limits: [], model_prices: [] },
+  llm: { base_url: 'https://example.com/v1', api_key: 'saved-test-key', model: 'test-model', vision_model: 'vision', temperature: 0.4, max_tokens: 8192, max_retries: 3, max_stream_retries: 2, max_rate_limit_retries: 6, truncation_max_tokens: 32768, explicit_cache: false, reasoning_effort: 'auto', role_models: { producer: '', engineer: '', qa: '', summary: '', canvas: '' }, task_models: { routing: '', focused: '', complex: '' }, model_limits: [], model_prices: [] },
   image: { default: 'openai', openai: { base_url: 'https://example.com/v1', api_key: 'image-key', model: 'image' }, dashscope: { base_url: 'https://example.com', api_key: 'dash-key', model: 'test' }, comfyui: { base_url: 'http://localhost:8188', checkpoint: 'test', workflow_path: '' } },
   model3d: { default: 'parametric', tripo: { api_key: 'tripo-key' }, meshy: { api_key: 'meshy-key' }, hunyuan3d_local: { base_url: 'http://localhost:8081' } },
   engines: { godot_path: '', blender_path: '', cocos_creator_path: '', unity_path: '', unreal_path: '', browser_path: '', node_path: '', godot_source: '', cocos_source: '' },
   creation: { engine: 'web', dimension: '2d', mode: 'team', quality: 'high', project_directory: '' }, appearance: { theme: 'light', reduce_motion: false },
   agent: { max_steps: 24, max_fix_rounds: 2, max_replans: 1, context_budget: 160000, max_parallel_tools: 4, llm_compaction: true, max_context_retries: 3, max_continuations: 1, max_task_output_tokens: 262144, max_task_seconds: 1800, max_run_tokens: 0, max_subagents: 4, max_subagent_steps: 8, max_subagent_output_tokens: 8192, max_subagent_seconds: 300 }, concurrency: { tasks: 4, subagents: 2, llm: 4, image: 2, model3d: 2, blender: 1, engine: 1 },
   memory: { enabled: true, items: [{ id: 'sample', text: '中文界面', enabled: true }] },
+})
+
+test('rate limit and truncation settings survive backup, disabling and old imports', () => {
+  const current = fixture()
+  assert.deepEqual(readSettingsBackup(JSON.stringify(makeSettingsBackup(current)), current).next, current)
+  const old = readSettingsBackup(JSON.stringify({ llm: { max_tokens: 4096 } }), current).next
+  assert.equal(old.llm.max_rate_limit_retries, 6)
+  assert.equal(old.llm.truncation_max_tokens, 32768)
+  for (const llm of [
+    { max_rate_limit_retries: 0, truncation_max_tokens: 0 },
+    { max_rate_limit_retries: 12, truncation_max_tokens: 131072 },
+  ]) {
+    const next = readSettingsBackup(JSON.stringify({ llm }), current).next
+    assert.equal(next.llm.max_rate_limit_retries, llm.max_rate_limit_retries)
+    assert.equal(next.llm.truncation_max_tokens, llm.truncation_max_tokens)
+    assert.deepEqual(changedSettings(current, next), { llm })
+    assert.deepEqual(readSettingsBackup(JSON.stringify(makeSettingsBackup(next)), current).next, next)
+  }
+  for (const llm of [
+    { max_rate_limit_retries: -1 }, { max_rate_limit_retries: 13 }, { max_rate_limit_retries: 1.5 },
+    { truncation_max_tokens: -1 }, { truncation_max_tokens: 131073 }, { truncation_max_tokens: 0.5 },
+  ]) assert.throws(() => readSettingsBackup(JSON.stringify({ llm }), current))
 })
 
 test('subagent settings import with bounds and old backups retain defaults', () => {

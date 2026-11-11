@@ -42,6 +42,8 @@ const frostSpikes: Effect3DModule = {
     size: [256, 224], origin: [128, 168], duration: D, loop: false, fps: 30, unit: 50,
     // 霜晶配色：由深海蓝经冰蓝到近白
     palette: ['#0c1a33', '#1c3a6e', '#2f6fb0', '#5aa8e0', '#8fd6f5', '#c8f1ff', '#f6fdff'],
+    // 主刺破土与外圈冰刺顶出各算一次
+    hits: [{ at: .12, power: 1.1 }, { at: .24, power: .45 }],
   },
   build({ palette, seed }) {
     const C = ramp(palette), r = random(seed * 71 + 13), offset = seedOffset(seed)

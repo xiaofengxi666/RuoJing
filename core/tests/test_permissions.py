@@ -215,3 +215,49 @@ def test_permission_api_is_authenticated_and_reconstructs_journal(services, monk
         assert response.status_code == 200
         assert response.json()["records"][0]["tool"] == "write_file"
         assert http.get(f"/api/runs/{run['id']}/permissions", headers={"Authorization": "Bearer invalid"}).status_code == 401
+
+
+def test_run_grant_allows_later_engine_calls_after_project_changes(services, monkeypatch):
+    svc, project, calls, make_agent = make_native(services, monkeypatch, repeat=True)
+    grants = []
+    def granted_agent():
+        agent = make_agent()
+        agent.ctx.run_grants = lambda: grants
+        return agent
+    agent = granted_agent()
+    with pytest.raises(RecoveryRequired):
+        asyncio.run(agent.run("开始"))
+    pending = agent.journal.pending(registry)[0]
+    assert pending["run_grantable"] and "本次运行内" in pending["message"]
+    grants.append(agent.journal.resolve(pending["key"], "retry", scope="run"))
+    # 工程变化会让单次批准失效，运行内授权仍然有效。
+    svc.storage.write_game_file(project["id"], "updated.gd", "extends Node\n")
+    assert asyncio.run(granted_agent().run("开始")).status == "completed"
+    assert len(calls) == 2
+    records = read_audit(svc.storage, dict(id="run_permissions", project_id=project["id"]))["records"]
+    assert [r["scope"] for r in records if r["actor"] == "user"] == ["run"]
+    assert [r["rule"] for r in records if r["actor"] == "policy"].count("run_grant") == 2
+    # 授权绑定运行与工具：其他运行、其他引擎工具仍需确认。
+    other = ToolContext(svc, project["id"], run_id="run_other", active_call_key="1:0", run_grants=lambda: grants)
+    with pytest.raises(RecoveryRequired):
+        asyncio.run(registry.call(other, "engine_run", {}, ["engine_run"]))
+    same = ToolContext(svc, project["id"], run_id="run_permissions", active_call_key="9:0", run_grants=lambda: grants)
+    with pytest.raises(RecoveryRequired):
+        asyncio.run(registry.call(same, "engine_export", {"target": "web"}, ["engine_export"]))
+
+
+def test_blender_and_direct_calls_cannot_be_granted_for_a_run(services, monkeypatch):
+    svc, project, calls, make_agent = make_native(services, monkeypatch)
+    agent = make_agent()  # 没有运行快照提供授权表：只能逐次确认
+    with pytest.raises(RecoveryRequired):
+        asyncio.run(agent.run("开始"))
+    pending = agent.journal.pending(registry)[0]
+    assert "run_grantable" not in pending
+    with pytest.raises(RecoveryRequired, match="逐次确认"):
+        agent.journal.resolve(pending["key"], "retry", scope="run")
+    config = svc.library.blender_rt()
+    svc.library.toggle_blender_rt(True, config["version"])
+    ctx = ToolContext(svc, project["id"], run_id="run_permissions", active_call_key="1:0", run_grants=lambda: [])
+    with pytest.raises(RecoveryRequired) as error:
+        asyncio.run(registry.call(ctx, "blender_rt_do", {"code": "print(1)"}, ["blender_rt_do"]))
+    assert "run_grant" not in error.value.permission

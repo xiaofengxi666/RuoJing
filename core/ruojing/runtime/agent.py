@@ -18,9 +18,10 @@ from .hooks import HookBlocked, dispatch as dispatch_hook, remember_notes, requi
 from .tools import ToolContext, ToolOutput, ToolRegistry
 from .jobs import BACKGROUND_GUIDANCE, SessionJobs
 from .budget import RunBudgetPause
-from .context import ContextLimitError, ContextWindow, estimate_tokens, model_output_limit, request_size
+from .context import (ContextLimitError, ContextWindow, estimate_tokens, model_context_window, model_output_ceiling,
+                      model_output_limit, request_size)
 from .production_routes import route_allows_tool
-from .rollout import JournalError, RecoveryRequired, SessionJournal, restore_state, rollout_dir, saved_state
+from .rollout import JournalError, RecoveryRequired, RunPaused, SessionJournal, restore_state, rollout_dir, saved_state
 
 
 TRUNCATED_REPLY = "（上一条回复未完整结束，其中的工具调用没有执行。）"
@@ -121,6 +122,7 @@ class Agent:
         self.continuation_step_cap = int(PROFILES.get(quality, {}).get("step_cap", 100))
         # call_id → (预热时的调用, 暂存的 state 写入, 任务)
         self._prewarmed: dict[str, tuple[ToolCall, dict, asyncio.Task]] = {}
+        self._output_escalated = False  # 最近一次模型请求是否使用了截断后提高的输出上限
         library = getattr(ctx.services, "library", None)
         from ..tools.builtin import available_mcps
         if library and available_mcps(ctx):
@@ -230,8 +232,8 @@ class Agent:
                 self.messages.append({"role": "user", "content": "完成前检查：" + result.text})
                 self.execution.update(phase="sample", step=self.execution["step"] + 1)
                 result = await self._run(task, result)
-        except RunBudgetPause:
-            self._checkpoint()
+        except RecoveryRequired as error:
+            await self._drain_for_pause(error)
             raise
         except ContextLimitError as error:
             result.text = str(error)
@@ -239,6 +241,11 @@ class Agent:
         except HookBlocked as error:
             result.status, result.termination_reason, result.text = "incomplete", "hook_blocked", str(error)
         except LLMError as error:
+            if error.code == "rate_limited" and self.journal:
+                # 限流不是任务本身的失败：保留检查点并暂停运行，恢复后从这一步重新请求，不消耗重规划。
+                pause = RunPaused(f"{error} 已保留成果和检查点，稍后继续本次运行即可。", "rate_limited")
+                await self._drain_for_pause(pause)
+                raise pause from None
             result.text = str(error)
             # 空响应在模型层已重试过；与循环内的空回复一致，记为未完成以便按能力不足升级模型。
             result.status = "incomplete" if error.code in {"empty_response", "task_token_budget", "task_time_budget"} else "failed"
@@ -274,6 +281,20 @@ class Agent:
     @staticmethod
     def _encode(message: dict) -> str:
         return json.dumps(message, ensure_ascii=False, sort_keys=True)
+
+    async def _drain_for_pause(self, error):
+        if self.ctx.request_pause:
+            self.ctx.request_pause(error)
+        # 已提交的后台工具先落盘；结果仍由原交付游标在恢复时接收。
+        outcomes = await self.jobs.close(cancel=False)
+        for outcome in outcomes:
+            if isinstance(outcome, JournalError):
+                raise outcome
+        self._checkpoint()
+
+    def _check_pause(self):
+        if self.ctx.should_pause and self.ctx.should_pause():
+            raise RunPaused("本次运行正在暂停，已保留当前步骤，等待恢复后继续。", "peer_pause")
 
     def _checkpoint(self):
         if hasattr(self, "_started"):
@@ -354,6 +375,7 @@ class Agent:
             system_tokens=estimate_tokens(system_messages), tool_schema_tokens=estimate_tokens([], tools),
             system_and_tools_tokens=estimate_tokens(system_messages, tools), tool_count=len(tools), estimated=True)
         while True:
+            self._check_pause()
             if state["phase"] == "sample" and self.jobs:
                 await self.jobs.collect()
             if state["step"] > self.max_steps and not self._continue_budget():
@@ -378,6 +400,8 @@ class Agent:
                     self.ctx.emit("agent.message", {"text": "已收到补充要求，正在重新考虑下一步。"})
                     continue
                 truncated = reply.finish_reason in {"length", "content_filter"}
+                # 提高后的输出上限只用于截断后的那一次请求；再次截断时由下面的纠正提示重新开启。
+                state.pop("escalate_output", None)
                 if truncated:
                     await self._cancel_prewarmed()
                 assistant = {"role": "assistant", "content": reply.content or None}
@@ -443,6 +467,7 @@ class Agent:
                     latest = max(completed, key=lambda record: record.get("seq", 0))
                     restore_state(self.ctx, latest["data"]["state"])
             while state["next_call"] < len(calls):
+                self._check_pause()
                 index = state["next_call"]
                 current_key = f"{state['step']}:{index}"
                 if self._has_steering() and not (self.journal and self.journal.tool_record(current_key)):
@@ -610,6 +635,19 @@ class Agent:
         self._checkpoint()
         return True
 
+    def _escalated_limit(self, cfg, model, messages, tools, normal):
+        """上一条回复被截断后，本次请求临时使用的输出上限；不适用时返回 None。"""
+        if not self.execution.get("escalate_output"):
+            return None
+        ceiling = model_output_ceiling(model, self.model_limits)
+        if ceiling is None:
+            return None  # 能力表里没有的模型不猜测，用户可在「模型能力表」补充
+        # 输入加输出不能超过上下文窗口，否则会被当成上下文超限而触发无谓的压缩。
+        room = (model_context_window(model, overrides=self.model_limits)
+                - estimate_tokens(messages, tools, factor=self.token_factor) - 1024)
+        limit = min(int(cfg.get("truncation_max_tokens", 0) or 0), ceiling, room)
+        return limit if limit > normal else None
+
     def _nudge(self, reason: str) -> bool:
         """追加一次纠正提示并进入下一步；次数用完或已到最后一步时返回 False。"""
         limit, text = NUDGES[reason]
@@ -621,6 +659,8 @@ class Agent:
             if used[reason] == 2 and {"read_file", "write_file", "edit_file"}.issubset(self.allowed_tools):
                 text = MULTIPART_WRITE_NUDGE
             self.execution["length_recoveries"] = self.execution.get("length_recoveries", 0) + 1
+            if not self.execution.get("output_escalation_rejected"):
+                self.execution["escalate_output"] = True
             cfg = self.ctx.services.settings.section("llm")
             selected = (self.ctx.state.get("model_override")
                         or self.ctx.services.model_name(self.role.id, self.model_purpose, tier=self.ctx.state.get("model_tier"))
@@ -710,17 +750,28 @@ class Agent:
                 return [await self.jobs.launch(call, key)]
             return [await self._call(call, key)]
         semaphore = asyncio.Semaphore(self.max_parallel_tools)
+        pause = None
 
         async def bounded(call, key):
+            nonlocal pause
             async with semaphore:
-                return await self._call(call, key)
+                if pause is not None:
+                    raise pause
+                try:
+                    return await self._call(call, key)
+                except RecoveryRequired as error:
+                    if pause is None:
+                        pause = error
+                        if self.ctx.request_pause:
+                            self.ctx.request_pause(error)
+                    raise
 
         running = [asyncio.create_task(bounded(call, key)) for call, key in zip(calls, keys)]
         try:
             # gather preserves MODEL order even when completion events arrive in
             # reverse order. Mutations/stop tools remain barriers in the caller.
             return await asyncio.gather(*running)
-        except RunBudgetPause:
+        except RecoveryRequired:
             # Already started tools finish and journal their results before pausing.
             outcomes = await asyncio.gather(*running, return_exceptions=True)
             for outcome in outcomes:
@@ -746,6 +797,8 @@ class Agent:
 
         def on_tool_call(tc: ToolCall, _index: int):
             nonlocal prewarm_barrier
+            if self.ctx.should_pause and self.ctx.should_pause():
+                return
             if self.ctx.permission_mode == "ask":
                 return  # Approval needs a committed call key and a recoverable journal entry.
             if self.ctx.harness is not None and self.ctx.harness.content.get("hooks"):
@@ -779,9 +832,17 @@ class Agent:
             result.diagnostics["peak_request_chars"] = max(result.diagnostics["peak_request_chars"], size)
             try:
                 async with self.ctx.lane("llm"):
-                    reply = await self._chat(messages, tools or None, result, purpose or self.model_purpose, on_retry=retry,
-                                             on_delta=lambda text: self.ctx.emit("agent.delta", {"text": text}),
-                                             on_tool_call=on_tool_call if tools else None)
+                    options = dict(on_retry=retry, on_delta=lambda text: self.ctx.emit("agent.delta", {"text": text}),
+                                   on_tool_call=on_tool_call if tools else None)
+                    try:
+                        reply = await self._chat(messages, tools or None, result, purpose or self.model_purpose, **options)
+                    except LLMError as error:
+                        if not self._output_escalated or error.status not in {400, 413, 422}:
+                            raise
+                        # 服务端不接受提高后的输出上限（内置上限表未逐一实测）：本任务不再尝试，按常规上限重发这一次。
+                        self.execution.pop("escalate_output", None)
+                        self.execution["output_escalation_rejected"] = True
+                        reply = await self._chat(messages, tools or None, result, purpose or self.model_purpose, **options)
                 break
             except LLMError as error:
                 await self._cancel_prewarmed()
@@ -807,6 +868,7 @@ class Agent:
         return reply
 
     async def _chat(self, messages, tools, result, purpose, **kwargs):
+        self._check_pause()
         self._check_budget()
         outcome = await dispatch_hook(self.ctx, "before_model", purpose=purpose, message_count=len(messages),
                                       tool_count=len(tools or []))
@@ -819,13 +881,21 @@ class Agent:
         selected = self.ctx.state.get("model_override") or self.ctx.services.model_name(self.role.id, purpose, tier=tier)
         cfg = self.ctx.services.settings.section("llm")
         remaining = self.max_task_output_tokens - self._output_spent()
-        limit = min(int(kwargs.get("max_tokens") or cfg.get("max_tokens", 8192)), remaining)
+        normal = int(kwargs.get("max_tokens") or cfg.get("max_tokens", 8192))
+        # 摘要等辅助请求自带上限，不参与截断后的提升。
+        raised = None if kwargs.get("max_tokens") else self._escalated_limit(cfg, selected or cfg["model"], messages, tools, normal)
+        self._output_escalated = raised is not None
+        limit = min(raised or normal, remaining)
         limit = min(limit, model_output_limit(selected or cfg["model"], limit, self.model_limits))
         try:
-            limit, effort = prepare_request(cfg, messages, tools, model=selected, max_tokens=limit)
+            limit, effort = prepare_request(cfg, messages, tools, model=selected, max_tokens=limit,
+                                            escalated=self._output_escalated)
         except ModelCapabilityError as error:
             raise LLMError(str(error), code="model_capability") from None
         kwargs["max_tokens"] = limit
+        if self._output_escalated:
+            kwargs["escalate_output"] = True  # 模型客户端据此放行高于常规上限的值
+            result.diagnostics["output_escalations"] = result.diagnostics.get("output_escalations", 0) + 1
         if supports_reasoning_control(cfg["base_url"], selected or cfg["model"]):
             if effort == "auto":
                 recoveries = self.execution.get("length_recoveries", 0)
@@ -892,6 +962,7 @@ class Agent:
                     status=record["status"], model=record["model"], elapsed_ms=record["elapsed_ms"]))
 
     async def _call(self, call, key):
+        self._check_pause()
         recorded = self.journal.tool_record(key) if self.journal else None
         if recorded and recorded["type"] == "tool.completed" and not recorded["data"].get("uncertain"):
             data = recorded["data"]

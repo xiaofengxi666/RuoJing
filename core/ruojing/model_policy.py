@@ -11,7 +11,8 @@ def model_profile(model, rows=()):
                  and (pattern := str(row.get("pattern") or "").strip().casefold()) and pattern in name), None)
 
 
-def prepare_request(config, messages, tools=None, *, model=None, max_tokens=None, reasoning_effort=None):
+def prepare_request(config, messages, tools=None, *, model=None, max_tokens=None, reasoning_effort=None,
+                    escalated=False):
     name = model or config["model"]
     profile = model_profile(name, config.get("model_limits")) or {}
     has_tools = tools or any(message.get("role") == "tool" or message.get("tool_calls") for message in messages)
@@ -28,6 +29,9 @@ def prepare_request(config, messages, tools=None, *, model=None, max_tokens=None
             raise ModelCapabilityError(f"模型 {name} 已配置为不支持思考控制；请关闭指定思考强度或更换模型。")
         effort = "off"
     limit = int(config.get("max_tokens", 8192))
+    if escalated:
+        # 截断恢复的请求可以超过常规上限，但不超过用户设置的截断后上限和下面的模型能力表。
+        limit = max(limit, int(config.get("truncation_max_tokens", 0) or 0))
     if max_tokens is not None:
         limit = min(limit, int(max_tokens))
     if profile.get("max_output"):

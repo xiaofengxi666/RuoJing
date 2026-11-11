@@ -117,6 +117,8 @@ def create_server(client=None):
         generation calls: these default to reconnect (reuse accepted tasks and finish any
         never-submitted texture stage). An ask_user pause needs decision="answer" plus the
         user's value. Omitting decisions never approves a permission request.
+        decision="allow_run" approves a pending call marked run_grantable and stops asking about
+        the same tool for the rest of this run; use it only when the user asked for exactly that.
         A Token budget pause requires max_run_tokens: a new TOTAL allowance explicitly chosen
         by the user, greater than the current limit. Never infer permission to increase spending.
         For a stage pause, stage_tokens maps task IDs to the user's new TOTAL phase limits.

@@ -6,7 +6,7 @@ import pytest
 
 from conftest import call, reply
 from ruojing.runtime.agent import Agent
-from ruojing.runtime.context import ContextWindow, SUMMARY_FIELDS, PREFIX_SUMMARY_INSTRUCTION
+from ruojing.runtime.context import ContextWindow, SUMMARY_FIELDS, SUMMARY_MAX_TOKENS, PREFIX_SUMMARY_INSTRUCTION
 from ruojing.runtime.team import Team
 from ruojing.runtime.tools import ToolContext, registry
 
@@ -133,7 +133,7 @@ def test_summary_reuses_prefix_and_tools_only_on_the_same_model_route(services, 
     result = asyncio.run(agent.run("write six independent fixture documents"))
     assert result.status == "completed" and summaries
     assert len(normal) == 7
-    assert all(item["max_tokens"] == 2048 for item in svc.model.requests
+    assert all(item["max_tokens"] == SUMMARY_MAX_TOKENS for item in svc.model.requests
                if (item["messages"][-1].get("content") or "").startswith("[运行时历史交接摘要请求]"))
     assert all(item["model"] == (summary_model or svc.settings.get("llm.model"))
                for item in result.model_calls if item["purpose"] == "summary")

@@ -598,7 +598,8 @@ export default function TeamPanel({ project, subscribe, initialRunId, onInitialR
                 const pending = run.pending_calls ?? []
                 const asks = pending.filter(item => item.tool === 'ask_user' && parseAskUser(item.arguments))
                 return <div className="run-block recovery-panel" ref={recoveryPanel}>
-                  <strong>{budgetPaused ? 'Token 预算不足，已暂停' : '继续本次运行'}</strong>
+                  <strong>{budgetPaused ? 'Token 预算不足，已暂停' : run.pause_reason === 'rate_limited' ? '模型服务限流，已暂停' : '继续本次运行'}</strong>
+                  {run.pause_reason === 'rate_limited' && <p>服务暂时繁忙，已保留成果和检查点。稍后点击继续可重试当前步骤，不会重新规划已完成的任务。</p>}
                   {budgetPaused && <>
                     <p>已完成的工作和检查点已保存。提高不足的预算后继续，也可以结束本次运行。</p>
                     {globalBudgetPaused && <label>新的总预算（Tokens）<input type="number" min={minimumBudget} max={100_000_000} step={1}
@@ -637,6 +638,7 @@ export default function TeamPanel({ project, subscribe, initialRunId, onInitialR
                             {pending.resumable && <option value="reconnect">接回已有任务</option>}
                             <option value="skip">{pending.tool.startsWith('approve_task') ? '拒绝此阶段并结束运行' : pending.reason === 'approval' ? '拒绝本次调用' : '不重试，继续检查'}</option>
                             <option value="retry">{pending.resumable ? '重新提交（原任务不会取消，可能再次计费）' : pending.tool === 'approve_task_result' ? '确认阶段产出，继续下游' : pending.tool === 'approve_task' ? '批准此阶段' : pending.reason === 'approval' ? '允许本次调用' : '确认未执行，重试'}</option>
+                            {pending.run_grantable && <option value="allow_run">本次运行内允许 {pending.tool}，不再询问</option>}
                           </select>
                         </label>
                       </>}

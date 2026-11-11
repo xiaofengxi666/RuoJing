@@ -16,6 +16,8 @@ SECRET_KEYS = {"api_key"}
 DEFAULTS = {
     "llm": {"base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1", "api_key": "", "model": "qwen-plus",
             "vision_model": "qwen-vl-max", "temperature": 0.4, "max_tokens": 8192, "max_retries": 3, "max_stream_retries": 2,
+            # 限流或过载（429/503/529）的独立等待次数；输出被截断后临时使用的输出上限，0 关闭。
+            "max_rate_limit_retries": 6, "truncation_max_tokens": 32768,
             # 百炼千问等白名单模型的显式缓存断点；与隐式缓存互斥且写入按 125% 计费，对比实际命中后再决定是否开启。
             "explicit_cache": False, "reasoning_effort": "auto",
             "role_models": {"producer": "", "engineer": "", "qa": "", "summary": "", "canvas": ""},
@@ -205,6 +207,8 @@ def validate_settings(data: dict) -> dict:
                                     ("agent", "max_task_seconds", 60, 14400),
                                     ("agent", "max_run_tokens", 0, 100000000),
                                     ("llm", "max_retries", 0, 8), ("llm", "max_stream_retries", 0, 5),
+                                    ("llm", "max_rate_limit_retries", 0, 12),
+                                    ("llm", "truncation_max_tokens", 0, 131072),
                                     ("llm", "temperature", 0, 2), ("llm", "max_tokens", 256, 131072)):
         if not low <= data[section][key] <= high:
             raise ValueError(f"{section}.{key} 必须在 {low}–{high} 之间")

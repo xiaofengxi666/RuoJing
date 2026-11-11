@@ -17,11 +17,11 @@ from .character_stages import STAGES, ALL_STAGES, STAGE_MAP, stage_prompt, workf
 from .modeling.gltf import read_glb, rig_report
 from .modeling.vrm import AvatarMeta, validate_avatar
 from .providers import image as image_providers, model3d as model_providers
+from .run_status import ACTIVE as LIVE, AWAITING_USER
 from .storage import _write_json, now, new_id, safe_join
 
 router = APIRouter(prefix="/api/projects/{pid}/canvas/{nid}/character-workflow", tags=["character-workflow"])
 Identifier = Annotated[str, Field(pattern=ID)]
-LIVE = {"queued", "planning", "running", "awaiting_approval", "interrupted"}
 
 
 class Strict(BaseModel):
@@ -169,7 +169,7 @@ class CharacterWorkflows:
                         continue
                     status = run["status"]
                     outcome = ("review" if attempt.get("result") else "blocked") if status == "completed" else (
-                        "paused" if status in {"interrupted", "awaiting_approval"} else "running" if status in LIVE else "blocked")
+                        "paused" if status in AWAITING_USER else "running" if status in LIVE else "blocked")
                     patch = dict(run_status=status, status=outcome,
                                  error=run.get("error") or ("Agent 已结束，但没有登记完整产物。请查看任务结果后重做本阶段。" if outcome == "blocked" and status == "completed" else ""))
                     if any(attempt.get(k) != v for k, v in patch.items()):
