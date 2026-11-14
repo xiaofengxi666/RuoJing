@@ -22,6 +22,7 @@ from pathlib import Path
 
 from .events import now
 from .paths import filesystem_path
+from .run_status import ACTIVE, EXECUTING
 from .task_changes import notify as notify_game_change
 
 TEXT_SUFFIXES = {".gd", ".tscn", ".tres", ".godot", ".cfg", ".js", ".mjs", ".ts", ".html", ".css", ".json", ".md",
@@ -657,7 +658,6 @@ class Storage:
         return self.run_index.active(pid, **({"statuses": statuses} if statuses is not None else {}))
 
     def has_active_runs(self, pid: str, *, statuses=None) -> bool:
-        from .run_index import ACTIVE
         self.project_dir(pid)
         values = list(ACTIVE if statuses is None else statuses)
         placeholders = ",".join("?" for _ in values)
@@ -688,13 +688,13 @@ class Storage:
         """Legacy runs have no checkpoints. Versioned runs are recovered under Team's OS lease."""
         highest = self.run_index.high_water()
         for project in self.list_projects():
-            for record in self.active_runs(project["id"], statuses={"queued", "planning", "running"}):
+            for record in self.active_runs(project["id"], statuses=EXECUTING):
                 if record.get("runtime_version") is not None:
                     continue
                 run = self.find_run(record["id"])
                 if run.get("runtime_version") is not None:
                     continue
-                if run.get("status") not in {"queued", "planning", "running"}:
+                if run.get("status") not in EXECUTING:
                     continue
                 stamp = now()
                 reason = "核心服务已重启，本次运行中断。已生成的文件和资产已保留，请重新提交需求继续制作。"

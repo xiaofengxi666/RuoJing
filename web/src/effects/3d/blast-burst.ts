@@ -58,6 +58,7 @@ const blastBurst: Effect3DModule = {
     size: [256, 256], origin: [128, 200], duration: D, loop: false, fps: 30, unit: 44,
     // 烈焰配色：由焦黑经赤橙到亮黄
     palette: ['#1c0f0c', '#4a1b10', '#8f2c12', '#d9541a', '#ff8f2a', '#ffd166', '#fff7da'],
+    hits: [{ at: .03, power: 1.5 }],
   },
   build({ palette, seed }) {
     const C = ramp(palette), r = random(seed * 73 + 17), offset = seedOffset(seed)

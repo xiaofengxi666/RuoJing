@@ -1,7 +1,7 @@
 import { accessHeaders, accessExpired } from './access.ts'
 import { RunSubmissions } from './run-submission.ts'
 import type { RuntimeOverview } from './runtime-overview.ts'
-import type { ConversationList, RunPage, RunSummary } from './types'
+import type { ConversationList, GenerationOptions, RunPage, RunSummary } from './types'
 import type { CreationStage, ValidationBrief, IterationFeedback, IterationFeedbackInput, IterationDraft } from './types'
 import type {
   CapabilityInventory,
@@ -257,6 +257,8 @@ export const api = {
   uploadAsset: (pid: string, name: string, data: string) => request<Asset>('POST', `/api/projects/${enc(pid)}/uploads`, { name, data }),
   uploadPixelEffect: (pid: string, name: string, data: string, pixel_effect: import('./pixel-effects').PixelEffectSheet) =>
     request<Asset>('POST', `/api/projects/${enc(pid)}/uploads`, { name, data, pixel_effect }),
+  composeCanvasEffect: (pid: string, body: { prompt: string; composition?: import('./effect-composition').EffectComposition | null; model_policy?: CanvasModelPolicy }) =>
+    request<{ composition: import('./effect-composition').EffectComposition; summary: string }>('POST', `/api/projects/${enc(pid)}/canvas/effects/compose`, body),
   file: (pid: string, path: string) =>
     request<FileSnapshot>('GET', `/api/projects/${enc(pid)}/file?path=${enc(path)}`),
   saveFile: (pid: string, path: string, content: string, revision: string) =>
@@ -275,10 +277,10 @@ export const api = {
     `/api/projects/${enc(pid)}/conversations`, { source_id: sourceId }),
   activateConversation: (pid: string, cid: string) => request<ConversationList>('POST',
     `/api/projects/${enc(pid)}/conversations/${enc(cid)}/activate`),
-  createRun: (pid: string, body: { prompt: string; conversation_id?: string; mode: RunMode; permission_mode?: PermissionMode; expected_canvas_revision?: string | null; role?: string; skill_ids?: string[]; team_id?: string; quality?: GameQuality; review_plan?: boolean; goal_mode?: boolean; knowledge_enabled?: boolean; attachments?: AttachmentRef[]; workflow?: WorkflowMode; workflow_steps?: string[]; production_route?: ProductionRoute; creation_stage?: CreationStage; validation_brief?: ValidationBrief | null; feedback_id?: string }) =>
+  createRun: (pid: string, body: { prompt: string; conversation_id?: string; mode: RunMode; expert_roles?: string[]; generation_options?: GenerationOptions; permission_mode?: PermissionMode; expected_canvas_revision?: string | null; role?: string; skill_ids?: string[]; team_id?: string; quality?: GameQuality; review_plan?: boolean; goal_mode?: boolean; knowledge_enabled?: boolean; attachments?: AttachmentRef[]; workflow?: WorkflowMode; workflow_steps?: string[]; production_route?: ProductionRoute; creation_stage?: CreationStage; validation_brief?: ValidationBrief | null; feedback_id?: string }, requestId?: string) =>
     runSubmissions.submit(`/api/projects/${enc(pid)}/runs`,
       { ...body, ...(body.permission_mode === 'full' ? { full_access_confirmed: true } : {}) },
-      submission => request<Run>('POST', `/api/projects/${enc(pid)}/runs`, submission)),
+      submission => request<Run>('POST', `/api/projects/${enc(pid)}/runs`, submission), requestId),
   runs: (pid: string) => request<Run[]>('GET', `/api/projects/${enc(pid)}/runs`),
   runsPage: (pid: string, cursor?: string | null, limit = 30, conversationId?: string | null) => request<RunPage>('GET',
     `/api/projects/${enc(pid)}/runs/page?limit=${limit}${cursor ? `&cursor=${enc(cursor)}` : ''}${conversationId ? `&conversation_id=${enc(conversationId)}` : ''}`),

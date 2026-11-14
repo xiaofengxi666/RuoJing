@@ -51,6 +51,9 @@
 /* 自制特效几种画风混排，衬在偏暖的深色底上 */
 .family-own .effect-family-art { background: radial-gradient(ellipse at 50% 100%, #4a3a32, #221f26 80%); }
 .effect-sample canvas.smooth { image-rendering: auto; }
+/* 训练场是夜色的场地 */
+.family-arena .effect-family-art { background: radial-gradient(ellipse at 50% 80%, #1a2550, #070a1c 80%); }
+.game-effects-page section + section { margin-top: 30px; }
 @media (max-width: 900px) {
   .game-effects-page { padding: 28px 25px; }
   .effect-family-copy { padding: 20px; }

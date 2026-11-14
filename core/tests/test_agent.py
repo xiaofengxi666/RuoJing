@@ -8,7 +8,8 @@ from conftest import call, reply, tool_results
 
 from ruojing.llm import LLMError
 from ruojing.runtime.agent import Agent
-from ruojing.runtime.context import SUMMARY_FIELDS, SUMMARY_INSTRUCTION, PREFIX_SUMMARY_INSTRUCTION, estimate_tokens, request_size
+from ruojing.runtime.context import (SUMMARY_FIELDS, SUMMARY_INSTRUCTION, SUMMARY_MAX_TOKENS, PREFIX_SUMMARY_INSTRUCTION,
+                                     estimate_tokens, request_size)
 from ruojing.runtime.roles import Role
 from ruojing.runtime.tools import ToolContext, ToolRegistry, registry
 
@@ -71,9 +72,9 @@ def test_paths_cannot_escape_the_project(services):
 @pytest.mark.parametrize("configured_steps", [24, 48])
 def test_step_exhaustion_remains_incomplete_despite_success_summary(services, configured_steps):
     def script(messages, tools):
-        if tools:
+        if "已达到步数上限" not in (messages[-1].get("content") or ""):
             return reply("", call("write_file", path="partial.js", content="// partial"))
-        # Even a provider ignoring tool_choice must not execute tools during the last summary.
+        # Even a provider ignoring the instruction must not execute tools during the last summary.
         return reply("全部完成", call("write_file", path="too_late.js", content="no"))
 
     svc = services(script)
@@ -90,6 +91,28 @@ def test_step_exhaustion_remains_incomplete_despite_success_summary(services, co
     assert result.steps == 1
     assert result.usage == {"prompt_tokens": 20, "completion_tokens": 10}
     assert "partial.js" in result.artifacts
+    assert not (svc.storage.game_dir(project["id"]) / "too_late.js").exists()
+    # 总结请求沿用上一步的工具定义，请求开头不变，服务商才有机会命中缓存。
+    task_request, summary_request = svc.model.requests
+    assert summary_request["tools"] == task_request["tools"] != []
+    assert summary_request["messages"][:len(task_request["messages"])] == task_request["messages"]
+
+
+def test_step_summary_retries_without_tools_when_model_only_calls_tools(services):
+    def script(messages, tools):
+        if "已达到步数上限" not in (messages[-1].get("content") or ""):
+            return reply("", call("write_file", path="partial.js", content="// partial"))
+        return reply("", call("write_file", path="too_late.js", content="no")) if tools else reply("只完成了一部分")
+
+    svc = services(script)
+    project = svc.storage.create_project("测试", "web", "2d")
+    role = svc.roles["web_engineer"]
+    result = asyncio.run(Agent(role, svc.model, registry, ToolContext(svc, project["id"], role=role.id),
+                               system="sys", max_steps=1).run("实现游戏"))
+    assert result.status == "incomplete" and result.termination_reason == "max_steps"
+    assert result.text == "只完成了一部分"
+    assert [bool(request["tools"]) for request in svc.model.requests] == [True, True, False]
+    assert result.usage == {"prompt_tokens": 30, "completion_tokens": 15}
     assert not (svc.storage.game_dir(project["id"]) / "too_late.js").exists()
 
 
@@ -470,7 +493,7 @@ def test_repeated_provider_overflow_is_bounded_and_never_replays_mutations(servi
     assert all("saved state" not in e["data"].get("text", "") for e in events)
     successful_requests = 6 + overflows + (expected_status == "completed")
     assert result.usage == {"prompt_tokens": 10 * successful_requests, "completion_tokens": 5 * successful_requests}
-    assert all(r["max_tokens"] == 2048 for r in svc.model.requests
+    assert all(r["max_tokens"] == SUMMARY_MAX_TOKENS for r in svc.model.requests
                if r["messages"][-1].get("content") in {SUMMARY_INSTRUCTION, PREFIX_SUMMARY_INSTRUCTION})
     if expected_status == "incomplete":
         assert result.termination_reason == "context_limit"

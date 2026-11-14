@@ -8,7 +8,9 @@ from pathlib import Path
 import httpx
 
 from .client import CoreClient, segment
+from .library import ENGINE_IDS
 from .submissions import PlanDecisionIn, ResumeIn, RunInput
+from .watch import watch
 
 
 def parser():
@@ -16,6 +18,17 @@ def parser():
     root.add_argument("--url", help="核心服务地址，默认读取 RUOJING_CORE_URL")
     commands = root.add_subparsers(dest="command", required=True)
     commands.add_parser("workspaces", help="列出项目工作空间")
+    cmd = commands.add_parser("create", help="新建项目工作空间")
+    cmd.add_argument("name")
+    cmd.add_argument("--engine", choices=sorted(ENGINE_IDS), default="web")
+    cmd.add_argument("--dimension", choices=("2d", "3d"), default="2d")
+    cmd.add_argument("--description", default="")
+    cmd.add_argument("--quality", choices=("high", "medium", "low"), help="省略时使用设置中的默认品质")
+    cmd.add_argument("--directory", help="工程保存位置（Core 所在机器上的目录）；省略时使用设置中的位置")
+    cmd = commands.add_parser("watch", help="持续输出一次运行的进展，直到结束或需要你决定；只读，Ctrl+C 不会取消运行")
+    cmd.add_argument("run_id")
+    cmd.add_argument("--json", action="store_true", help="每行输出一个事件的 JSON，而不是文字")
+    cmd.add_argument("--timeout", type=float, default=0, help="最多等待的秒数，0 为不限")
     for name in ("workspace", "runs", "memories", "schedules", "reports", "dreams", "usage"):
         commands.add_parser(name).add_argument("project_id")
     commands.add_parser("dream", help="立即整理项目记忆（可回滚）").add_argument("project_id")
@@ -33,8 +46,10 @@ def parser():
     cmd = commands.add_parser("report", help="读取一份常驻任务汇报")
     cmd.add_argument("project_id")
     cmd.add_argument("name")
-    for name in ("run", "cancel"):
-        commands.add_parser(name).add_argument("run_id")
+    cmd = commands.add_parser("run", help="读取运行快照；冻结的 Harness 正文默认只显示编号与摘要")
+    cmd.add_argument("run_id")
+    cmd.add_argument("--full", action="store_true", help="输出完整快照，包括冻结的角色提示词与引擎规范")
+    commands.add_parser("cancel").add_argument("run_id")
     for name in ("approve", "revise"):
         cmd = commands.add_parser(name, help="确认或要求修改当前计划")
         cmd.add_argument("run_id")
@@ -43,7 +58,7 @@ def parser():
                          help="问题编号与从 0 开始的选项序号，可重复使用")
     cmd = commands.add_parser("resume", help="继续中断的运行；待核对写入必须提供明确决定")
     cmd.add_argument("run_id")
-    cmd.add_argument("--resolutions-file", type=Path, help="UTF-8 JSON 数组：session_id、key、decision（reconnect/retry/skip/answer）；完整远程回执默认接回；answer 需带 value")
+    cmd.add_argument("--resolutions-file", type=Path, help="UTF-8 JSON 数组：session_id、key、decision（reconnect/retry/skip/answer/allow_run）；完整远程回执默认接回；answer 需带 value")
     cmd.add_argument("--max-run-tokens", type=int, help="提高本次运行的 Token 总预算（不是追加额度）")
     cmd.add_argument("--stage-tokens", action="append", default=[], metavar="TASK=TOTAL", help="提高指定阶段的 Token 上限，可重复使用")
     for name in ("schedule-pause", "schedule-resume", "schedule-delete"):
@@ -70,7 +85,11 @@ def parser():
         cmd = commands.add_parser(name)
         cmd.add_argument("project_id")
         cmd.add_argument("prompt")
-        cmd.add_argument("--mode", choices=("auto", "team", "expert"), default="auto")
+        cmd.add_argument("--mode", choices=("agent", "auto", "team", "expert"), default="auto")
+        cmd.add_argument("--expert", action="append", dest="expert_roles", help="勾选参与的专家角色 ID，可重复使用")
+        cmd.add_argument("--production-route", choices=("auto", "engine", "html", "blender"))
+        cmd.add_argument("--ai-image", action=argparse.BooleanOptionalAction, default=None, help="允许或关闭 AI 图片生成")
+        cmd.add_argument("--ai-3d", action=argparse.BooleanOptionalAction, default=None, help="允许或关闭 AI 3D 生成")
         cmd.add_argument("--role")
         cmd.add_argument("--team-id")
         cmd.add_argument("--harness-id", default="default", help="Core 数据目录 harnesses/ 下的变体 id，默认使用内置配置")
@@ -90,6 +109,7 @@ def parser():
                          help="确认本次任务允许本机文件读写与 Shell 命令执行，仅在 --permission-mode full 时使用")
         if name == "submit":
             cmd.add_argument("--request-id", default=None, help="重试同一请求时复用此编号")
+            cmd.add_argument("--full", action="store_true", help="输出完整运行快照；默认只输出编号、状态与任务概要")
         else:
             cmd.add_argument("--name", required=True)
             cmd.add_argument("--at", required=True, help="含时区的 ISO 时间，例如 2026-10-16T09:00:00+08:00")
@@ -98,10 +118,33 @@ def parser():
     return root
 
 
+def without_harness_content(run):
+    """冻结的 Harness 正文（全部角色提示词、引擎规范）约占快照一半，调用 CLI 的上层 AI 通常用不上。"""
+    harness = run.get("harness")
+    if isinstance(harness, dict) and "content" in harness:
+        run = {**run, "harness": {key: value for key, value in harness.items() if key != "content"}}
+    return run
+
+
+def run_brief(run):
+    """submit 只需确认受理与后续跟踪所需的字段；完整快照用 run --full 读取。"""
+    keys = ("id", "project_id", "status", "phase", "mode", "requested_mode", "production_route", "harness_id",
+            "harness_sha", "conversation_id", "created_at", "finished_at", "pause_reason", "error", "plan_summary",
+            "token_budget", "submission")
+    brief = {key: run[key] for key in keys if key in run}
+    brief["tasks"] = [{key: task.get(key) for key in ("id", "role", "status", "title")} for task in run.get("tasks") or []]
+    return brief
+
+
 def execute(args, client):
     command = args.command
     if command == "workspaces":
         return client.request("GET", "/api/projects")
+    if command == "create":
+        body = dict(name=args.name, engine=args.engine, dimension=args.dimension, description=args.description)
+        body.update({key: value for key, value in (("quality", args.quality), ("parent_directory", args.directory))
+                     if value is not None})
+        return client.request("POST", "/api/projects", body)
     if command in {"workspace", "runs", "memories", "schedules", "reports", "usage"}:
         return client.request("GET", f"/api/projects/{segment(args.project_id)}/{command}")
     if command == "report":
@@ -120,7 +163,8 @@ def execute(args, client):
     if command == "dream-undo":
         return client.request("POST", f"/api/projects/{segment(args.project_id)}/memories/dreams/{segment(args.dream_id)}/undo", {})
     if command == "run":
-        return client.request("GET", f"/api/runs/{segment(args.run_id)}")
+        run = client.request("GET", f"/api/runs/{segment(args.run_id)}")
+        return run if args.full else without_harness_content(run)
     if command == "cancel":
         return client.request("POST", f"/api/runs/{segment(args.run_id)}/cancel", {})
     if command in {"approve", "revise"}:
@@ -162,13 +206,17 @@ def execute(args, client):
             body.update({key: getattr(args, key) for key in ("text", "state", "enabled") if getattr(args, key) is not None})
         return client.request("PATCH", f"/api/projects/{segment(args.project_id)}/memories/{segment(args.memory_id)}", body)
     task = RunInput(prompt=args.prompt, mode=args.mode, role=args.role, team_id=args.team_id,
+                    expert_roles=args.expert_roles, production_route=args.production_route,
+                    generation_options=({"image": args.ai_image is not False, "model3d": args.ai_3d is not False}
+                                        if args.ai_image is not None or args.ai_3d is not None else None),
                     harness_id=args.harness_id, conversation_id=args.conversation_id,
                     skill_ids=args.skill_ids, quality=args.quality, goal_mode=args.goal_mode,
                     attachments=[dict(kind=kind, ref=ref) for kind, refs in (("file", args.file), ("asset", args.asset)) for ref in refs],
                     review_plan=args.review_plan, knowledge_enabled=not args.no_knowledge,
                     permission_mode=args.permission_mode, full_access_confirmed=args.confirm_full_access).model_dump()
     if command == "submit":
-        return client.submit(args.project_id, task, channel="cli", request_id=args.request_id or uuid.uuid4().hex)
+        run = client.submit(args.project_id, task, channel="cli", request_id=args.request_id or uuid.uuid4().hex)
+        return run if args.full else run_brief(run)
     return client.request("POST", f"/api/projects/{segment(args.project_id)}/schedules",
                           dict(name=args.name, task=task, start_at=args.at, interval_seconds=args.every, max_runs=args.count))
 
@@ -176,7 +224,14 @@ def execute(args, client):
 def main(argv=None):
     args = parser().parse_args(argv)
     try:
-        result = execute(args, CoreClient(args.url))
+        client = CoreClient(args.url)
+        if args.command == "watch":
+            try:
+                return watch(client, args.run_id, as_json=args.json, timeout=args.timeout)
+            except KeyboardInterrupt:
+                print("已停止跟踪，运行不受影响。", file=sys.stderr)
+                return 130
+        result = execute(args, client)
     except (ValueError, OSError, httpx.HTTPError) as error:
         print(str(error), file=sys.stderr)
         return 1

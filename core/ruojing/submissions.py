@@ -9,6 +9,7 @@ from .library import MAX_SELECTED_SKILLS, LibraryConflict
 from .quality import Quality
 from .iteration import CreationStage, ValidationBrief
 from .runtime.production_routes import ProductionRoute
+from .runtime.creation_policy import GenerationOptions
 
 
 class AttachmentIn(BaseModel):
@@ -21,7 +22,9 @@ class RunInput(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     prompt: str = Field(min_length=2, max_length=8000)
     conversation_id: str | None = Field(None, pattern=r"^chat_[a-f0-9]{12}$")
-    mode: Literal["auto", "team", "expert"] = "team"
+    mode: Literal["agent", "auto", "team", "expert"] = "team"
+    expert_roles: list[str] | None = Field(None, min_length=1, max_length=12)
+    generation_options: GenerationOptions | None = None
     role: str | None = None
     team_id: str | None = Field(None, min_length=1, max_length=100)
     harness_id: str = Field("default", pattern=r"^[a-z][a-z0-9_-]{0,63}$")
@@ -42,6 +45,13 @@ class RunInput(BaseModel):
 
     @model_validator(mode="after")
     def validate_workflow(self):
+        if self.mode == "agent" and (self.role or self.team_id or self.expert_roles is not None):
+            raise ValueError("单智能体模式不指定专家或专家团")
+        if self.expert_roles is not None:
+            if self.mode not in {"auto", "team"} or self.team_id:
+                raise ValueError("勾选专家仅用于自动安排或默认专家团，请取消自定义专家团")
+            if len(set(self.expert_roles)) != len(self.expert_roles):
+                raise ValueError("专家不能重复选择")
         if self.permission_mode == "full" and not self.full_access_confirmed:
             raise ValueError("启用完全访问前必须明确确认本机文件与命令执行风险")
         if self.workflow == "direct" and (self.mode == "expert" or self.role or self.team_id):
@@ -62,7 +72,8 @@ class Submission(RunInput):
 class CallResolution(BaseModel):
     session_id: str = Field(min_length=1, max_length=200)
     key: str = Field(min_length=1, max_length=100)
-    decision: Literal["retry", "skip", "answer", "reconnect"]
+    # allow_run：允许本次调用，并在本次运行内持续允许同类操作（仅 pending_calls 标明 run_grantable 的审批）。
+    decision: Literal["retry", "skip", "answer", "reconnect", "allow_run"]
     value: str = Field("", max_length=4000)
 
 
@@ -96,6 +107,8 @@ class TaskGateway:
                                and not (key == "harness_id" and value == "default")
                                and not (key == "permission_mode" and value == "auto")
                                and not (key in {"creation_stage", "validation_brief", "feedback_id", "conversation_id"} and value is None)}
+        fingerprint_payload = {key: value for key, value in fingerprint_payload.items()
+                               if not (key in {"expert_roles", "generation_options"} and value is None)}
         def start(metadata, identity):
             if before_start:
                 before_start()

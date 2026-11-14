@@ -17,9 +17,11 @@ export default function ProductionRouteSelect({ engine, value, onChange, disable
     icon={value === 'blender' ? Box : Code2} value={value} onChange={onChange} disabled={disabled}
     warning={!!issue || (value === 'blender' && !blender)}
     note={issue || (value === 'html' ? '全程 HTML/CSS/JS，3D 由程序化几何与材质构建，不调用 Blender 或生成服务。'
-      : value === 'blender' ? '必经 Blender 建模专家再接入网页；未配置时明确提示，不能跳过建模或自行换路线。'
+      : value === 'blender' ? '使用 Blender 建模，导出后接入当前项目；单智能体可自行完成。'
+      : value === 'engine' ? '场景、建模和代码都使用当前项目引擎；AI 图片与 AI 3D 可分别开启，不依赖 Blender。'
       : '允许按需求与已配置能力选择建模方式。')}
     options={[
+      { value: 'engine', label: PRODUCTION_ROUTE_LABELS.engine, description: '直接使用当前引擎的场景、几何与材质制作，生成能力独立选择', icon: Code2 },
       { value: 'html', label: PRODUCTION_ROUTE_LABELS.html, description: '代码建模并直接在网页显示，无需外部建模服务', icon: Code2,
         disabled: engine !== 'web', badge: engine !== 'web' ? '仅 Web' : undefined },
       { value: 'blender', label: PRODUCTION_ROUTE_LABELS.blender, description: '建模专家使用 Blender，导出模型后接入项目', icon: Box,

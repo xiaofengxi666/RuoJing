@@ -53,6 +53,21 @@ def test_changed_endpoint_cannot_inherit_key(tmp_path, monkeypatch, section, sup
         assert 'fixture-secret' not in http.get('/api/settings').text
 
 
+def test_changed_endpoint_drops_the_old_vision_model_unless_supplied(tmp_path, monkeypatch):
+    """qwen-vl-max 只在百炼可用；换到其他服务后不能继续被当作视觉模型发出。"""
+    with client(tmp_path, monkeypatch) as http:
+        settings = http.app.state.services.settings
+        assert settings.get('llm.vision_model') == 'qwen-vl-max'
+        http.put('/api/settings', json={'llm': {'base_url': 'https://api.deepseek.com/v1', 'model': 'deepseek-flash'}})
+        assert settings.get('llm.vision_model') == ''
+        http.put('/api/settings', json={'llm': {'vision_model': 'vision-x'}})
+        http.put('/api/settings', json={'llm': {'base_url': 'https://api.deepseek.com/v1/', 'temperature': 0.3}})
+        assert settings.get('llm.vision_model') == 'vision-x'  # 同一地址（忽略末尾斜杠）保留
+        http.put('/api/settings', json={'llm': {'base_url': 'https://dashscope.aliyuncs.com/compatible-mode/v1',
+                                                'vision_model': 'qwen-vl-max'}})
+        assert settings.get('llm.vision_model') == 'qwen-vl-max'
+
+
 def test_same_endpoint_preserves_key_and_original_exfil_chain_makes_no_request(tmp_path, monkeypatch):
     with client(tmp_path, monkeypatch) as http:
         http.put('/api/settings', json={'llm': {'base_url': 'https://original.example.invalid/v1', 'api_key': 'fixture-secret'}})

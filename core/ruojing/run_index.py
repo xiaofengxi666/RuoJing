@@ -8,14 +8,14 @@ import sqlite3
 import tempfile
 
 from .paths import filesystem_path
+from .run_status import ACTIVE
 
-ACTIVE = frozenset({"queued", "planning", "running", "awaiting_approval", "interrupted"})
 VERSION = 2
 
 
 def summary(run: dict) -> dict:
     fields = ("id", "project_id", "status", "created_at", "finished_at", "mode", "role", "requested_mode",
-              "production_route", "creation_stage", "validation_brief", "feedback_id", "runtime_version", "pause_reason",
+              "production_route", "expert_roles", "generation_options", "creation_stage", "validation_brief", "feedback_id", "runtime_version", "pause_reason",
               "conversation_id", "conversation_sequence")
     result = {key: run[key] for key in fields if key in run}
     for key in ("prompt", "plan_summary", "summary", "error", "recovery_error"):

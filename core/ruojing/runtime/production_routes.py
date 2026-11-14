@@ -1,9 +1,16 @@
 """User-selected production methods, independent of task/workflow selection."""
 from typing import Literal
 
-ProductionRoute = Literal["auto", "html", "blender"]
+ProductionRoute = Literal["auto", "engine", "html", "blender"]
 
 ROUTE_PROMPTS = {
+    "engine": (
+        "# 用户锁定的制作方式：项目引擎内制作\n"
+        "直接使用当前项目引擎的场景、几何、材质、代码和原生工具完成制作与建模。"
+        "例如 Unreal 项目使用 Unreal，不另建 Web、Godot、Unity 工程，不使用 Blender。"
+        "AI 图片与 AI 3D 生成独立遵循用户开关，允许时可生成资产并导入当前引擎。"
+        "能力不足或工具链缺失时明确报告，不自行切换引擎或建模工具。"
+    ),
     "html": (
         "# 用户锁定的制作方式：HTML 程序化\n"
         "全程使用 HTML/CSS/JavaScript；有 3D 需求时，在浏览器中用本地 Three.js 网格、曲线、曲面、材质和着色器建模。"
@@ -35,6 +42,8 @@ def route_prompt(route: str) -> str:
 
 
 def route_allows_tool(route: str, name: str) -> bool:
+    if route == "engine":
+        return name not in {"build_parametric_model", "render_sprites", "review_model", "review_animation"} and not name.startswith("blender_")
     if route == "html":
         return name not in HTML_EXTERNAL_TOOLS and not name.startswith("blender_")
     if route == "blender":

@@ -40,6 +40,7 @@ export function roleColor(roles: Role[], id: string | null | undefined): string 
 }
 
 export function roleName(roles: Role[], id: string | null | undefined): string {
+  if (id === 'agent') return '创作智能体'
   const r = roleOf(roles, id)
   return r ? r.name : id || '系统'
 }

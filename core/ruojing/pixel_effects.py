@@ -5,6 +5,7 @@ from typing import Literal
 
 from PIL import Image, UnidentifiedImageError
 from pydantic import BaseModel, ConfigDict, Field, model_validator
+from .effect_composition import CUSTOM_EFFECT_ID, EffectComposition
 
 
 class EffectOptions(BaseModel):
@@ -33,9 +34,20 @@ class PixelEffectSheet(BaseModel):
     loop: bool
     origin: tuple[int, int]
     options: EffectOptions = Field(default_factory=EffectOptions)
+    composition: EffectComposition | None = None
 
     @model_validator(mode="after")
     def layout(self):
+        if (self.effect_id == CUSTOM_EFFECT_ID) != (self.composition is not None):
+            raise ValueError('自制特效必须附带可编辑工程，预设特效不接收自制工程')
+        if self.composition:
+            c = self.composition
+            size = 64 if c.style == 'pixel' else 256
+            if (self.dimension != c.dimension or self.style != c.style or self.name != c.name
+                    or (self.frame_width, self.frame_height) != (size, size)
+                    or self.frames != math.ceil(c.duration * 30 / self.options.speed) or self.loop != c.loop
+                    or self.origin != (size // 2, size // 2)):
+                raise ValueError('自制特效工程与烘焙帧信息不一致')
         if self.columns > self.frames or not (0 <= self.origin[0] <= self.frame_width and 0 <= self.origin[1] <= self.frame_height):
             raise ValueError("特效帧布局或原点无效")
         if max(self.frame_width * self.columns, self.frame_height * math.ceil(self.frames / self.columns)) > 8192:

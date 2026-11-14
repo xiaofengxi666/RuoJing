@@ -3,6 +3,7 @@
 // 视口、连线曲线与交互手感参考若灵的节点画布。
 import { TERMINAL_RUN_STATUSES } from './types.ts'
 import { mergeValues, same, type MergeChoices, type MergeConflict } from './canvas-reliability.ts'
+import { DEFAULT_CANVAS_EFFECT } from './canvas-effects.ts'
 import type {
   CanvasDoc, CanvasDraftNode, CanvasEdge, CanvasGenerationNode, CanvasGenerationType, CanvasItem, CanvasNode, CanvasNodeData, CanvasNodeType, CanvasProposal, CanvasRemoved, CanvasViewport,
   RunStatus,
@@ -15,7 +16,8 @@ export const NODE_SPECS: Record<CanvasNodeType, NodeSpec> = {
   text: { label: '文本生成', desc: '编写故事、脚本与提示词，为其他节点提供灵感', input: true, output: true, width: 320 },
   video: { label: '视频生成', desc: '从文字或首帧图片生成视频，在画布中播放', input: true, output: true, width: 340 },
   model3d: { label: '3D 生成', desc: '文字或图片生成模型，进入独立 3D 工作台', input: true, output: true, width: 340 },
-  game: { label: '游戏', desc: '整体玩法与胜负条件，工作流的终点', input: true, output: false, width: 288 },
+  effect: { label: '特效', desc: 'AI 制作新特效、手动编辑图层与时间线，预览并导出像素、2D 与 3D 动画', input: true, output: true, width: 320 },
+  game: { label: '游戏', desc: '连接素材与规则，填写玩法和胜负条件后开始制作', input: true, output: false, width: 288 },
   params: { label: '数值表', desc: '全局数值：时长、上限、分数等', input: false, output: true, width: 288 },
   entity: { label: '角色 / 道具', desc: '玩家、敌人、道具的属性', input: false, output: true, width: 288 },
   level: { label: '关卡', desc: '关卡与难度曲线', input: false, output: true, width: 288 },
@@ -24,6 +26,7 @@ export const NODE_SPECS: Record<CanvasNodeType, NodeSpec> = {
 }
 export const NODE_TYPES = Object.keys(NODE_SPECS) as CanvasNodeType[]
 export const GENERATION_TYPES: CanvasGenerationType[] = ['image', 'text', 'video', 'model3d']
+export const CREATION_TYPES: CanvasNodeType[] = [...GENERATION_TYPES, 'effect']
 export const isGenerationNode = (node: CanvasNode): node is CanvasGenerationNode => GENERATION_TYPES.includes(node.type as CanvasGenerationType)
 export const hasItems = (node: CanvasNode): node is Extract<CanvasNode, { type: 'params' | 'entity' | 'level' }> =>
   node.type === 'params' || node.type === 'entity' || node.type === 'level'
@@ -54,7 +57,7 @@ export function estimateHeight(node: CanvasNode) {
   const ports = hasPorts(node.type) ? PORT_ROW : 0
   if (node.collapsed) return HEADER_H + ports + 34
   if (hasItems(node)) return HEADER_H + ports + 90 + node.data.items.length * 40
-  return HEADER_H + ports + ({ game: 170, rule: 170, note: 110, image: 420, text: 350, video: 460, model3d: 600 } as Record<string, number>)[node.type]
+  return HEADER_H + ports + ({ game: 170, rule: 170, note: 110, image: 420, text: 350, video: 460, model3d: 600, effect: 490 } as Record<string, number>)[node.type]
 }
 
 let counter = 0
@@ -71,6 +74,7 @@ export function defaultData<T extends CanvasNodeType>(type: T): CanvasNodeData[T
     image: { ...generation, size: '1024x1024' },
     video: { ...generation, size: '1280x720', seconds: 8, reference_asset_id: null },
     model3d: { ...generation, mode: 'image', reference_asset_id: null, workbench: { view: 'perspective', wireframe: false, grid: true, auto_rotate: false, exposure: 1 } },
+    effect: DEFAULT_CANVAS_EFFECT,
     game: { summary: '', goal: '' },
     params: { items: [] },
     entity: { description: '', items: [] },
@@ -345,7 +349,7 @@ export function layoutDrafts(drafts: CanvasDraftNode[], edges: [number, number][
     const parents = edges.filter(([, b]) => b === index).map(([a]) => a)
     return parents.length ? 1 + Math.max(...parents.map(p => depth(p, new Set(seen)))) : 0
   }
-  const base: Record<CanvasNodeType, number> = { params: 0, entity: 0, level: 0, note: 0, rule: 1, game: 2, text: 0, image: 1, video: 2, model3d: 2 }
+  const base: Record<CanvasNodeType, number> = { params: 0, entity: 0, level: 0, note: 0, rule: 1, game: 2, text: 0, image: 1, video: 2, model3d: 2, effect: 1 }
   const columns = drafts.map((d, i) => d.type === 'game' ? -1 : Math.min(3, Math.max(base[d.type], depth(i))))
   const last = Math.max(1, ...columns) + 1
   const rows: Record<number, number> = {}
@@ -421,6 +425,11 @@ const TEXT_FIELDS: Record<string, string> = { summary: '核心玩法', goal: '�
 export function diffData(before: CanvasNodeData[CanvasNodeType], after: CanvasNodeData[CanvasNodeType]): Diff[] {
   const diffs: Diff[] = []
   const a = before as Record<string, unknown>, b = after as Record<string, unknown>
+  if ('effect_id' in b) for (const [field, label] of [['effect_id', '特效'], ['options', '特效参数'], ['composition', '特效工程'], ['asset_id', '特效资产']] as const) {
+    if (!same(a[field] ?? null, b[field] ?? null)) diffs.push({ kind: 'text', field, label,
+      from: typeof a[field] === 'object' && a[field] ? JSON.stringify(a[field]) : String(a[field] ?? '未保存'),
+      to: typeof b[field] === 'object' && b[field] ? JSON.stringify(b[field]) : String(b[field] ?? '未保存') })
+  }
   if (!same(a.structure ?? null, b.structure ?? null)) diffs.push({ kind: 'text', field: 'structure', label: '事件 / 条件 / 动作', from: a.structure ? JSON.stringify(a.structure) : '文字规则', to: b.structure ? JSON.stringify(b.structure) : '文字规则' })
   for (const field of Object.keys(TEXT_FIELDS)) {
     if (!(field in b) || a[field] === b[field]) continue
@@ -557,6 +566,7 @@ export function nodeSummary(node: CanvasNode): string {
   const d = node.data as Record<string, unknown>
   const items = hasItems(node) ? node.data.items.map(i => `${i.label}=${fmt(i)}`).join('，') : ''
   const text = isGenerationNode(node) ? `${node.data.prompt} ${node.data.output_text || ''}${node.data.asset_id ? ` · 资产 ${node.data.asset_id}` : ''}`
+    : node.type === 'effect' ? `${node.data.effect_id} · ${JSON.stringify(node.data.options)}${node.data.composition ? ` · 自制工程 ${JSON.stringify(node.data.composition)}` : ''}${node.data.asset_id ? ` · 资产 ${node.data.asset_id}` : ' · 尚未保存精灵图'} ${node.data.description}`
     : node.type === 'rule' ? `当 ${node.data.when} 则 ${node.data.then}${node.data.enabled ? '' : '（已停用）'}`
     : node.type === 'game' ? `${node.data.summary} ${node.data.goal}` : String(d.description ?? d.text ?? '')
   return `[${NODE_SPECS[node.type].label}] ${node.name}：${[text.trim(), items].filter(Boolean).join('；')}`.slice(0, 400)

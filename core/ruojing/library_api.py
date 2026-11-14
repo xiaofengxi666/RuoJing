@@ -259,7 +259,7 @@ async def test_model(request: Request, body: ModelTest):
     saved = svc.settings.section("llm")
     # Unsaved form tests must never validate the currently saved endpoint/model.
     observed_config = saved if all(cfg[key] == saved[key] for key in ("base_url", "api_key", "model")) else cfg
-    model = OpenAICompatible(lambda: cfg, retries=0, stream_retries=0, timeout=20)
+    model = OpenAICompatible(lambda: cfg, retries=0, stream_retries=0, rate_retries=0, timeout=20)
     try:
         with svc.operations.track("llm", "connection_test", observed_config, remote=True, target=body.model) as observation:
             observation["invoked"] = True

@@ -7,8 +7,8 @@ from pydantic import BaseModel
 from conftest import reply
 from ruojing.llm import LLMError
 from ruojing.runtime.context import (
-    ContextLimitError, ContextWindow, SUMMARY_FIELDS, estimate_tokens, model_context_window, model_output_limit,
-    parse_summary_output, request_size
+    ContextLimitError, ContextWindow, SUMMARY_FIELDS, SUMMARY_MAX_TOKENS, TRUNCATED_SECTION, estimate_tokens,
+    model_context_window, model_output_limit, parse_summary_output, request_size, salvage_summary
 )
 from ruojing.runtime.tools import MAX_OUTPUT, ToolContext, ToolOutput, ToolRegistry, registry
 
@@ -216,7 +216,7 @@ def test_semantic_summary_merges_prior_constraints_and_keeps_original_prefix(ser
 
     async def summarize(history, max_tokens):
         assert history[:2] == prefix and request_size(history, None) <= 4000
-        assert max_tokens == 2048
+        assert max_tokens == SUMMARY_MAX_TOKENS
         payload = json.loads(history[-2]["content"])
         requests.append(payload)
         if len(requests) == 1:
@@ -278,6 +278,45 @@ def test_unusable_summary_falls_back_without_losing_prior_state_or_history(servi
     assert archived["messages"] == old
     assert first["reference"] in archived["previous_checkpoint"]["content"]
     assert messages[:2] == prefix
+
+
+def test_truncated_markdown_summary_keeps_finished_sections_and_prior_state(services):
+    ctx = context(services)
+    window = ContextWindow(5000)
+    prefix = [{"role": "system", "content": "rules"}, {"role": "user", "content": "task"}]
+    messages = prefix + exchange(1, 12000)
+
+    async def first_summary(*args):
+        return summary_reply(pending="还需回归测试", references="src/save.js 的 loadSave()")
+
+    asyncio.run(window.compact(messages, None, ctx, [], summarize=first_summary))
+    messages.extend(exchange(2, 12000))
+
+    async def truncated(*args):
+        response = reply("## 任务目标\n制作存档系统\n\n## 约束与用户修正\n保留旧存档兼容性\n不要使用")
+        response.finish_reason = "length"
+        return response
+
+    stats = asyncio.run(window.compact(messages, None, ctx, [], summarize=truncated))
+    assert stats["summary_mode"] == "llm" and stats["summary_error"] == "truncated"
+    content = messages[2]["content"]
+    assert "制作存档系统" in content and "保留旧存档兼容性" in content
+    # 停在半句话上的残行会颠倒含义，不能留给后续步骤。
+    assert "不要使用" not in content and TRUNCATED_SECTION in content
+    # 没写到的小节沿用上一次摘要，而不是变成“未记录”。
+    assert "还需回归测试" in content and "loadSave()" in content
+    assert window.summary["goal"] == "制作存档系统"
+
+
+def test_summary_salvage_rejects_output_without_usable_sections():
+    fallback = {key: "旧" for key in SUMMARY_FIELDS}
+    for text in ("", "只有一段没有标题的文字", "## 任务目标\n半句", '{"goal": "被截断的 JSON'):
+        with pytest.raises(ValueError, match="truncated_summary"):
+            salvage_summary(text, fallback)
+    kept = salvage_summary("## 任务目标\n甲\n## 关键决定与原因\n乙\n丙", fallback)
+    assert kept["goal"] == "甲" and kept["decisions"] == "乙\n" + TRUNCATED_SECTION and kept["progress"] == "旧"
+    # 末节只有一行时无法判断是否完整，整节沿用旧内容。
+    assert salvage_summary("## 任务目标\n甲\n## 关键决定与原因\n乙", fallback)["decisions"] == "旧"
 
 
 def test_summary_cancellation_leaves_live_history_and_checkpoint_unchanged(services):

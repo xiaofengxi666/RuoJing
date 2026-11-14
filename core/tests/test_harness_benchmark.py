@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 from conftest import call, reply
-from ruojing.benchmark import execute
+from ruojing.benchmark import execute, suite
 from ruojing.harness_benchmark import comparison, freeze
 from ruojing.llm import ChatResult
 from ruojing.runtime.harness import export_default, load_harness
@@ -294,3 +294,187 @@ def test_cli_wires_harness_directories_and_shared_budget(tmp_path, monkeypatch):
     assert result == 0
     assert captured[0][0].harness == tmp_path / "base" and captured[0][0].compare_harness == tmp_path / "candidate"
     assert captured[0][0].max_run_tokens == 100000
+
+
+def test_agent_setting_comparison_runs_paired_arms_with_budget(tmp_path, monkeypatch):
+    usage = {"prompt_tokens": 30, "completion_tokens": 8, "prompt_tokens_details": {"cached_tokens": 20}}
+
+    async def controlled_model(self, messages, tools=None, **kwargs):
+        if any(tool["function"]["name"] == "submit_plan" for tool in tools or []):
+            return ChatResult(content="", usage=copy.deepcopy(usage), tool_calls=[call("submit_plan", summary="受控网页工程",
+                tasks=[dict(id="web", role="web_engineer", title="实现", instructions="实现移动")])])
+        return ChatResult(content="受控测试响应", usage=copy.deepcopy(usage))
+
+    async def independent_failure(*args):
+        return {"passed": False, "checks": {"independent-win": False}, "scenarios": []}
+
+    monkeypatch.setattr("ruojing.llm.OpenAICompatible.chat", controlled_model)
+    monkeypatch.setattr("ruojing.benchmark.evaluate", independent_failure)
+    args = options(tmp_path, compare_agent_settings={"max_session_resumes": 1}, repeat=2, max_requests=12,
+                   production_route="auto", execution_mode="auto")
+    report = asyncio.run(execute(args, {"model": "test-model"}))
+    assert report["agent_settings_arms"] == {"baseline": {}, "candidate": {"max_session_resumes": 1}}
+    records = report["records"]
+    assert [row["arm"] for row in records] == ["baseline", "candidate", "candidate", "baseline"]
+    for row in records:
+        saved = json.loads((args.output / f"create-grid-{row['arm']}-{row['repetition']}/run.json").read_text("utf-8"))
+        assert saved["runtime_settings"]["max_session_resumes"] == (1 if row["arm"] == "candidate" else 0)
+        assert saved["runtime_settings"]["max_run_tokens"] == 80000 and saved["production_route"] == "auto"
+        assert row["cached_prompt_tokens"] == 20 * row["model_responses"]
+    result = report["settings_comparison"]
+    assert result["complete"], result["problems"]
+    assert not result["identical_content"] and len({r["harness_sha"] for r in records}) == 1
+    assert result["by_arm"]["baseline"]["uncached_prompt_tokens"] == 10 * sum(
+        r["model_responses"] for r in records if r["arm"] == "baseline")
+    assert "运行开关 配对对照" in (args.output / "report.md").read_text("utf-8")
+    records[1]["agent_overrides"] = {}
+    tampered = comparison(records, report["expected"], report["harnesses"], report["conditions_sha"],
+                          report["runtime"], report["suite"]["sha256"], settings_arms=report["agent_settings_arms"])
+    assert not tampered["complete"] and any("运行开关" in reason for item in tampered["problems"] for reason in item["reasons"])
+
+
+def test_cached_input_stays_unknown_when_any_trial_lacks_provider_cache_counts():
+    rows, expected, variants, runtime = synthetic_comparison_inputs()
+    for row in rows:
+        row.update(cached_prompt_tokens=6, session_resumes=0, agent_sessions=3)
+    result = compare(rows, expected, variants, runtime)
+    assert result["by_arm"]["baseline"]["uncached_prompt_tokens"] == 4
+    assert result["candidate_minus_baseline"]["cached_prompt_tokens"] == 0
+    rows[1]["cached_prompt_tokens"] = None
+    result = compare(rows, expected, variants, runtime)
+    assert result["by_arm"]["candidate"]["cached_prompt_tokens"] is None
+    assert result["candidate_minus_baseline"]["uncached_prompt_tokens"] is None
+
+
+@pytest.mark.parametrize("changes,match", [
+    ({"compare_agent_settings": {"max_session_resumes": 1}, "max_run_tokens": 0}, "max-run-tokens"),
+    ({"compare_agent_settings": {"max_session_resumes": 1}, "compare_harness": "unused"}, "固定同一个 Harness"),
+    ({"compare_agent_settings": {"auto_direct_web": True}, "knowledge": "compare"}, "knowledge"),
+])
+def test_agent_setting_comparison_rejects_unbounded_or_mixed_experiments(tmp_path, changes, match):
+    args = options(tmp_path, **changes)
+    with pytest.raises(ValueError, match=match):
+        asyncio.run(execute(args, {"model": "unused"}))
+    assert not args.output.exists()
+
+
+@pytest.mark.parametrize("variant", ["compare_agent_settings", "compare_harness", "compare_web_skill"])
+@pytest.mark.parametrize("selected", [["add-shield-hazard"], None])
+def test_comparisons_reject_missing_task_specs_before_loading_variants_or_calling_models(tmp_path, monkeypatch, variant, selected):
+    def unexpected(*args, **kwargs):
+        pytest.fail("Incomplete task inputs must be rejected before preparing any trials")
+    monkeypatch.setattr("ruojing.benchmark.freeze", unexpected)
+    monkeypatch.setattr("ruojing.benchmark.run_case", unexpected)
+    value = {"auto_direct_web": True} if variant == "compare_agent_settings" else "unused"
+    args = options(tmp_path, case=selected, **{variant: value})
+    with pytest.raises(ValueError, match="add-shield-hazard.*--knowledge on"):
+        asyncio.run(execute(args, {"model": "unused"}))
+    assert not args.output.exists()
+
+
+@pytest.mark.parametrize("defect", ["missing", "empty", "duplicate", "undeclared"])
+def test_task_spec_dependency_is_validated_even_when_knowledge_is_on(tmp_path, monkeypatch, defect):
+    spec = suite()
+    case = next(c for c in spec["cases"] if c["id"] == "add-shield-hazard")
+    title = case["required_knowledge"][0]
+    entry = next(e for e in spec["knowledge"] if e["title"] == title)
+    if defect == "missing":
+        spec["knowledge"].remove(entry)
+    elif defect == "empty":
+        entry["content"] = "   "
+    elif defect == "duplicate":
+        spec["knowledge"].append(copy.deepcopy(entry))
+    else:
+        case.pop("required_knowledge")
+    monkeypatch.setattr("ruojing.benchmark.suite", lambda: spec)
+    args = options(tmp_path, case=[case["id"]], knowledge="on", compare_agent_settings={"auto_direct_web": True})
+    with pytest.raises(ValueError, match="知识规范|required_knowledge"):
+        asyncio.run(execute(args, {"model": "unused"}))
+    assert not args.output.exists()
+
+
+def test_both_comparison_arms_receive_the_same_required_knowledge(tmp_path, monkeypatch):
+    async def controlled_model(self, messages, tools=None, **kwargs):
+        if any(tool["function"]["name"] == "submit_plan" for tool in tools or []):
+            return reply("", call("submit_plan", summary="受控护盾任务", tasks=[
+                dict(id="web", role="web_engineer", title="护盾", instructions="按规范实现护盾")]))
+        return reply("受控响应")
+
+    async def grade(*args):
+        return dict(passed=True, checks={"independent": True}, scenarios=[])
+
+    monkeypatch.setattr("ruojing.llm.OpenAICompatible.chat", controlled_model)
+    monkeypatch.setattr("ruojing.benchmark.evaluate", grade)
+    args = options(tmp_path, case=["add-shield-hazard"], knowledge="on", max_requests=12,
+                   compare_agent_settings={"auto_direct_web": True}, execution_mode="auto")
+    report = asyncio.run(execute(args, {"model": "fixture"}))
+    assert report["schema_version"] == 3
+    assert len(report["records"]) == 2
+    title = "星格寻路 · 护盾补给与裂隙机关规范"
+    for row in report["records"]:
+        assert row["task_input"] == dict(required_knowledge=[title], missing_knowledge=[], complete=True)
+        folder = args.output / f"add-shield-hazard-{row['arm']}-1"
+        run = json.loads((folder / "run.json").read_text("utf-8"))
+        assert title in [item["title"] for item in run["context"]["knowledge_catalog"]]
+        assert row["seeded_knowledge_ids"]
+
+
+def test_cli_rejects_missing_specs_before_browser_discovery_and_credentials(tmp_path, monkeypatch, capsys):
+    from scripts import benchmark_web
+    def unexpected(*args, **kwargs):
+        pytest.fail("Input validation must precede browser discovery and execution")
+    monkeypatch.setattr(benchmark_web.WebEngine, "browser", unexpected)
+    monkeypatch.setattr(benchmark_web, "execute", unexpected)
+    monkeypatch.delenv("RUOJING_BROWSER", raising=False)
+    with pytest.raises(SystemExit) as error:
+        benchmark_web.main(["--mode", "live", "--case", "add-shield-hazard",
+            "--compare-agent-setting", "auto_direct_web=true", "--max-run-tokens", "80000",
+            "--output", str(tmp_path / "out")])
+    assert error.value.code == 2 and "--knowledge on" in capsys.readouterr().err
+    assert not (tmp_path / "out").exists()
+
+
+@pytest.mark.parametrize("input_state", [
+    dict(complete=False, missing_knowledge=[]),
+    dict(complete=True, missing_knowledge=["护盾规范"]),
+])
+def test_comparison_never_claims_improvement_from_missing_task_input(input_state):
+    rows, expected, variants, runtime = synthetic_comparison_inputs()
+    rows[1]["task_input"] = input_state
+    result = compare(rows, expected, variants, runtime)
+    assert not result["complete"]
+    assert result["candidate_minus_baseline"]["success_rate"] is None
+    assert any("必需知识规范" in reason for item in result["problems"] for reason in item["reasons"])
+
+
+@pytest.mark.parametrize("values,error", [
+    (["auto_direct_web=true", "max_session_resumes=1"], None),
+    (["max_steps=40"], "KEY 可选"),
+    (["auto_direct_web=1"], "true 或 false"),
+    (["max_session_resumes=9"], "max_session_resumes"),
+    (["max_session_resumes=0"], "没有可比较的差异"),
+    (["max_replans=1", "max_replans=2"], "重复"),
+])
+def test_cli_parses_and_validates_agent_setting_overrides(tmp_path, monkeypatch, values, error):
+    from scripts import benchmark_web
+
+    captured = []
+    async def controlled_execute(args, config):
+        captured.append(copy.deepcopy(args))
+        return {"records": [{"success": True}], "settings_comparison": {"complete": True}}
+
+    monkeypatch.setattr(benchmark_web, "execute", controlled_execute)
+    for name in ("URL", "MODEL", "KEY"):
+        monkeypatch.setenv("RJ_TEST_" + name, "test-only")
+    argv = ["--mode", "live", "--output", str(tmp_path / "out"), "--browser", "unused", "--max-run-tokens", "100000",
+            "--execution-mode", "auto", "--production-route", "auto", "--case", "create-grid"]
+    for value in values:
+        argv += ["--compare-agent-setting", value]
+    if error is None:
+        assert benchmark_web.main(argv) == 0
+        assert captured[0].compare_agent_settings == {"auto_direct_web": True, "max_session_resumes": 1}
+        assert captured[0].production_route == "auto"
+        return
+    with pytest.raises(SystemExit):
+        benchmark_web.main(argv)
+    assert not captured

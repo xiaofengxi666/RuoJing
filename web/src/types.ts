@@ -85,6 +85,8 @@ export type Settings = {
     max_tokens: number
     max_retries: number
     max_stream_retries: number
+    max_rate_limit_retries: number
+    truncation_max_tokens: number
     /** 白名单模型的显式提示词缓存断点（默认关闭，与隐式缓存互斥） */
     explicit_cache: boolean
     reasoning_effort: 'auto' | 'off' | 'low' | 'high' | 'max'
@@ -127,7 +129,7 @@ export type Settings = {
     cocos_source: string
   }
   concurrency: { tasks: number; subagents: number; llm: number; image: number; model3d: number; blender: number; engine: number }
-  agent: { max_steps: number; max_fix_rounds: number; max_replans: number; context_budget: number; max_parallel_tools: number; llm_compaction: boolean; max_context_retries: number; max_continuations: number; max_task_output_tokens: number; max_task_seconds: number; max_run_tokens: number; max_subagents: number; max_subagent_steps: number; max_subagent_output_tokens: number; max_subagent_seconds: number }
+  agent: { max_steps: number; max_fix_rounds: number; max_replans: number; context_budget: number; max_parallel_tools: number; llm_compaction: boolean; max_context_retries: number; max_continuations: number; max_task_output_tokens: number; max_task_seconds: number; max_run_tokens: number; max_session_resumes: number; auto_direct_web: boolean; max_subagents: number; max_subagent_steps: number; max_subagent_output_tokens: number; max_subagent_seconds: number }
   creation: { engine: EngineId; dimension: Dimension; mode: RunMode; quality: GameQuality; project_directory: string }
   appearance: { theme: 'light' | 'dark' | 'system'; reduce_motion: boolean }
   memory: { enabled: boolean; items: MemoryItem[] }
@@ -242,6 +244,9 @@ export type IterationFeedback = Omit<IterationFeedbackInput, 'expected_revision'
 }
 export type IterationDraft = { text: string; feedback_id: string }
 export type Project = {
+  creation_mode?: RunMode
+  expert_roles?: string[] | null
+  generation_options?: GenerationOptions | null
   creation_stage?: CreationStage
   validation_brief?: ValidationBrief | null
   production_route?: ProductionRoute
@@ -415,11 +420,12 @@ export type Task = {
 export type TeamNote = { task_id: string; role: string; kind: 'decision' | 'interface' | 'issue' | 'handoff' | 'rejected'; text: string; ts: string }
 
 export type RunStatus = 'queued' | 'planning' | 'awaiting_approval' | 'running' | 'completed' | 'incomplete' | 'failed' | 'cancelled' | 'interrupted'
-export type RunMode = 'auto' | 'team' | 'expert'
+export type RunMode = 'agent' | 'auto' | 'team' | 'expert'
 export type PermissionMode = 'ask' | 'auto' | 'full'
 export type WorkflowMode = 'auto' | 'direct' | 'default' | 'custom'
-export type ProductionRoute = 'auto' | 'html' | 'blender'
-export type CallResolution = { session_id: string; key: string; decision: 'retry' | 'skip' | 'answer' | 'reconnect'; value?: string }
+export type ProductionRoute = 'auto' | 'engine' | 'html' | 'blender'
+export type GenerationOptions = { image: boolean; model3d: boolean }
+export type CallResolution = { session_id: string; key: string; decision: 'retry' | 'skip' | 'answer' | 'reconnect' | 'allow_run'; value?: string }
 export type PermissionRecord = {
   ts: string; seq: number; session_id: string; task_id?: string; tool: string
   decision: 'allow' | 'deny' | 'ask'; actor: 'policy' | 'user'; rule: string; reason: string
@@ -459,6 +465,8 @@ export type AttachmentRef = { kind: 'asset' | 'file'; ref: string }
 export type RunAttachment = AttachmentRef & { name: string; asset_kind?: AssetKind; source?: string }
 
 export type Run = {
+  expert_roles?: string[] | null
+  generation_options?: GenerationOptions | null
   conversation_id?: string
   conversation_sequence?: number
   permission_mode?: PermissionMode
@@ -488,9 +496,9 @@ export type Run = {
   runtime_version?: number
   resume_count?: number
   recovery_error?: string
-  pending_calls?: { session_id: string; key: string; tool: string; arguments: string; message?: string; reason?: 'approval' | 'question' | 'uncertain'; resumable?: boolean; external_tasks?: { provider: string; operation: string; task_id: string }[] }[]
+  pending_calls?: { session_id: string; key: string; tool: string; arguments: string; message?: string; reason?: 'approval' | 'question' | 'uncertain'; run_grantable?: boolean; resumable?: boolean; external_tasks?: { provider: string; operation: string; task_id: string }[] }[]
   runtime_settings?: Settings['agent']
-  pause_reason?: 'run_token_budget' | null
+  pause_reason?: 'run_token_budget' | 'rate_limited' | null
   token_budget?: TokenBudget
   quality?: GameQuality
   production?: { id: GameQuality; version: number; label: string; target: string; polish: boolean; max_steps: number; max_fix_rounds: number }
@@ -522,6 +530,7 @@ export type Run = {
 /** List rows omit execution context, outputs, tool arguments and replay events. */
 export type RunSummary = Pick<Run, 'id' | 'project_id' | 'prompt' | 'mode' | 'role' | 'requested_mode' | 'status'
   | 'conversation_id' | 'conversation_sequence'
+  | 'expert_roles' | 'generation_options'
   | 'created_at' | 'finished_at' | 'production_route' | 'creation_stage' | 'validation_brief' | 'feedback_id'
   | 'plan_summary' | 'summary' | 'error'> & {
   tasks: Pick<Task, 'id' | 'title' | 'status' | 'role' | 'superseded'>[]
@@ -626,7 +635,17 @@ export type CommerceState = { product: CommerceProduct | null; default_title: st
 
 // Game rule canvas (core/ruojing/canvas_api.py): one game as a workflow of rule / value nodes
 export type CanvasGenerationType = 'text' | 'image' | 'video' | 'model3d'
-export type CanvasNodeType = 'game' | 'params' | 'entity' | 'level' | 'rule' | 'note' | CanvasGenerationType
+export type CanvasNodeType = 'game' | 'params' | 'entity' | 'level' | 'rule' | 'note' | 'effect' | CanvasGenerationType
+export type CanvasEffectRecipe = { effect_id: string; options: import('./pixel-effects').EffectOptions;
+  composition?: import('./effect-composition').EffectComposition | null }
+export type CanvasEffectData = CanvasEffectRecipe & {
+  description: string
+  prompt?: string
+  ai_draft?: import('./effect-composition').EffectDraft | null
+  asset_id: string | null
+  rendered: CanvasEffectRecipe | null
+  workbench: { background: 'dark' | 'light' | 'checker'; mode?: 'library' | 'ai' | 'manual' }
+}
 export type CanvasGenerationInput = {
   version: 1
   type: CanvasGenerationType
@@ -797,6 +816,7 @@ export type CanvasNodeData = {
   image: CanvasGenerationData & { size: string }
   video: CanvasGenerationData & { size: string; seconds: 4 | 8 | 12; reference_asset_id: string | null }
   model3d: CanvasGenerationData & { mode: 'text' | 'image'; reference_asset_id: string | null; workbench: ModelWorkbenchSettings }
+  effect: CanvasEffectData
 }
 type CanvasNodeOf<T extends CanvasNodeType> = {
   id: string

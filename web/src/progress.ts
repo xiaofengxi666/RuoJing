@@ -1,6 +1,7 @@
 import type { Project, RunSummary } from './types.ts'
 
 export const STEPS = ['描述需求', '制作人规划', '专家制作', 'QA 验收', '试玩发布']
+export const AGENT_STEPS = ['描述需求', '读取工程', '智能体制作', '自行检查', '查看成果']
 
 export type Progress = { title: string; desc: string; tone: 'idle' | 'busy' | 'done' | 'warn' | 'bad'; done: number; current: number }
 
@@ -22,13 +23,14 @@ export function progressOf(run: RunSummary | null, project: Project): Progress {
       return { title: '计划已拟好，等待你确认', desc: run.plan_proposal?.summary || run.prompt, tone: 'warn', done: 1, current: 1 }
     case 'running':
       return {
-        title: `专家团制作中 · ${finished} / ${total} 个任务完成`,
+        title: `${run.mode === 'agent' ? '智能体制作中' : '专家团制作中'} · ${finished} / ${total} 个任务完成`,
         desc: running.length ? `正在进行：${running.map((t) => t.title).join('、')}` : run.plan_summary || run.prompt,
         tone: 'busy',
         done: qaBusy ? 3 : 2,
         current: qaBusy ? 3 : 2,
       }
     case 'completed':
+      if (run.mode === 'agent') return { title: '本轮制作完成', desc: run.summary || '智能体已完成本轮任务，请查看成果和自测记录。', tone: 'done', done: 5, current: 5 }
       if (run.acceptance && run.acceptance.scope !== 'game') {
         return { title: '本轮制作完成', desc: run.summary || '本次修改已按清单验收，可查看成果与未验证项。', tone: 'done', done: 5, current: 5 }
       }

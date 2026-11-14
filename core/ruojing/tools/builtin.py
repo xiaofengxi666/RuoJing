@@ -80,7 +80,7 @@ async def list_files(ctx: ToolContext, _: NoArgs):
 class ReadFileArgs(BaseModel):
     path: str = Field(description="相对游戏工程根目录的路径，如 scripts/player.gd")
     offset: int = Field(0, ge=0, description="起始行（0 开始）")
-    limit: int = Field(200, ge=1, le=4000, description="最多读取行数；先搜索定位，再按需分页")
+    limit: int = Field(200, ge=1, le=4000, description="最多读取行数；先搜索定位，需要多段时在同一步发出多个调用")
 
 
 def _file_versions(ctx: ToolContext) -> dict[str, str]:
@@ -101,7 +101,8 @@ async def read_file(ctx: ToolContext, args: ReadFileArgs):
     chunk = lines[args.offset:args.offset + args.limit]
     body = "\n".join(f"{i + args.offset + 1:>5}| {line}" for i, line in enumerate(chunk))
     more = len(lines) - args.offset - len(chunk)
-    return body + (f"\n…（还有 {more} 行，用 offset 继续读取）" if more > 0 else "")
+    # 片段读取本身省上下文，贵的是一步只读一段：每多一步都要重发整段历史，提示放在模型决定下一步的位置。
+    return body + (f"\n…（还有 {more} 行，用 offset 继续读取；需要多段时在同一步一起发出）" if more > 0 else "")
 
 
 SEARCH_FILE_LIMIT = 2_000_000
@@ -1370,6 +1371,9 @@ async def submit_plan(ctx: ToolContext, args: PlanArgs):
     for task in args.tasks:
         if route_error := route_task_error(ctx.state.get("production_route", "auto"), task.model_dump()):
             raise ToolFailure(f"任务 {task.id}：{route_error}")
+        options = ctx.state.get("generation_options") or {}
+        if any(options.get(name) is False for name in task.requires_capabilities):
+            raise ToolFailure(f"任务 {task.id} 依赖用户已关闭的生成能力，请按用户选择调整制作方案")
         if task.role == "playtester" and task.required_artifacts:
             raise ToolFailure("体验官没有写文件权限，请通过 report_experience 提交报告；required_artifacts 应为空")
         if task.role == "qa" and task.required_artifacts and "write_file" not in roles[task.role].tools:
@@ -1663,6 +1667,8 @@ class QAArgs(BaseModel):
 async def report_qa(ctx: ToolContext, args: QAArgs):
     if args.passed and any(i.severity in {"blocker", "major"} for i in args.issues):
         raise ToolFailure("存在 blocker/major 问题时不能标记通过")
+    if ctx.state.get("qa_self_playtest"):
+        ctx.state["acceptance_playtests"] = list(ctx.state.get("playtests", {}).values())
     checks = ctx.state.get("engine_checks", {})
     contract = ctx.state.get("acceptance")
     rows = evaluate_criteria(ctx, args.criterion_reviews)

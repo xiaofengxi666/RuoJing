@@ -19,7 +19,7 @@ import {
 } from 'lucide-react'
 import { api, errMsg } from '../api'
 import { ResourceLink } from './Resource'
-import { useEvents, useProjectEvents } from '../events'
+import { useEvents, type Subscribe } from '../events'
 import { reduceRun } from '../feed'
 import { useMeta } from '../meta'
 import { projectStatus } from '../progress'
@@ -41,7 +41,7 @@ import './directory-field.css'
 import type { IterationDraft } from '../types'
 
 const TABS: { id: Tab; label: string; icon: typeof Users }[] = [
-  { id: 'team', label: '专家团', icon: Users },
+  { id: 'team', label: '创作', icon: Users },
   { id: 'assets', label: '资产库', icon: Boxes },
   { id: 'workspace', label: '工程', icon: Code2 },
   { id: 'play', label: '试玩', icon: Gamepad2 },
@@ -52,6 +52,8 @@ const TABS: { id: Tab; label: string; icon: typeof Users }[] = [
 
 type Props = {
   project: Project
+  /** 本项目的事件连接，由 App 持有 */
+  events: { subscribe: Subscribe; connected: boolean }
   tab: Tab
   initialRunId?: string
   onInitialRunConsumed?: (runId: string) => void
@@ -63,10 +65,10 @@ type Props = {
   onDeleted: () => void
 }
 
-export default function ProjectView({ project, tab, initialRunId, onInitialRunConsumed, initialDraft, onInitialDraftConsumed, onTab, onProjectUpdated, onError, onDeleted }: Props) {
+export default function ProjectView({ project, events, tab, initialRunId, onInitialRunConsumed, initialDraft, onInitialDraftConsumed, onTab, onProjectUpdated, onError, onDeleted }: Props) {
   const { engines } = useMeta()
   const notify = useToast()
-  const { subscribe, connected } = useProjectEvents(project.id)
+  const { subscribe, connected } = events
   const [latest, setLatest] = useState<Run | null>(null)
   const [editing, setEditing] = useState(false)
   const [publishing, setPublishing] = useState(false)
@@ -122,6 +124,8 @@ export default function ProjectView({ project, tab, initialRunId, onInitialRunCo
 
   useEffect(() => {
     loadLatest()
+    // 事件连接在离开项目页期间一直开着，回来时不会再收到 connection.restored，这里补上那次项目信息刷新。
+    if (connected) refreshProject()
     return () => { latestRequest.current++ }
   }, [loadLatest])
 

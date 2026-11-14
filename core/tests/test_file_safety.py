@@ -219,6 +219,20 @@ def test_edit_file_applies_multiple_edits_atomically(services):
         assert not ok and "参数校验失败" in output.text
 
 
+def test_partial_read_points_to_batched_continuation(services):
+    svc = services(lambda m, t: None)
+    pid = svc.storage.create_project("paging", "web", "2d")["id"]
+    svc.storage.write_game_file(pid, "src/long.js", "".join(f"const v{i} = {i};\n" for i in range(250)))
+    ctx = ToolContext(svc, pid)
+
+    ok, output = invoke(ctx, "read_file", path="src/long.js")
+    assert ok and "  200| const v199 = 199;" in output.text and "v200" not in output.text
+    # 每多一步都会重发整段历史：续读提示要求把剩余片段放进同一步。
+    assert output.text.endswith("…（还有 50 行，用 offset 继续读取；需要多段时在同一步一起发出）")
+    ok, output = invoke(ctx, "read_file", path="src/long.js", offset=200)
+    assert ok and output.text.startswith("  201| const v200 = 200;") and "还有" not in output.text
+
+
 def test_search_files_finds_lines_with_glob_regex_and_limits(services):
     svc = services(lambda m, t: None)
     pid = svc.storage.create_project("search", "web", "2d")["id"]

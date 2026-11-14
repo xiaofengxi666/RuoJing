@@ -1,7 +1,7 @@
 import type { ProductionRoute, RunMode } from './types'
 
 export const PRODUCTION_ROUTE_LABELS: Record<ProductionRoute, string> = {
-  auto: '自动选择技术', html: 'HTML 程序化', blender: 'Blender 建模',
+  auto: '自动选择技术', engine: '项目引擎内制作', html: 'HTML 程序化', blender: 'Blender 建模',
 }
 
 export function routeForEngine(route: ProductionRoute, engine: string): ProductionRoute {

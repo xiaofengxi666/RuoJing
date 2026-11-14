@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertCircle,
+  Bot,
   ArrowRight,
   ArrowUp,
   Check,
@@ -11,6 +12,7 @@ import {
   Lightbulb,
   LoaderCircle,
   PenLine,
+  Settings2,
   Sparkles,
   Square,
   Target,
@@ -26,10 +28,12 @@ import { reduceFeed, reduceRun, RUN_STATUS_LABEL, type FeedItem } from '../feed'
 import { mergeRunSummaries, RunHistoryPages } from '../run-history'
 import type { ConversationList, RunSummary } from '../types'
 import { roleName, useMeta } from '../meta'
-import { progressOf, STEPS } from '../progress'
+import { AGENT_STEPS, progressOf, STEPS } from '../progress'
 import { ACTIVE_RUN_STATUSES, TERMINAL_RUN_STATUSES, type Project, type ProductionRoute, type Run, type RunMode, type RuoEvent, type WorkflowMode } from '../types'
 import { PRODUCTION_ROUTE_LABELS, productionRouteIssue } from '../production-route'
 import ProductionRouteSelect from './ProductionRouteSelect'
+import CreationCapabilities, { CreationModeSelect } from './CreationCapabilities'
+import type { GenerationOptions } from '../types'
 import WorkflowSteps from './WorkflowSteps'
 import { fmtRelative, type Tab } from '../ui'
 import TaskBoard from './TaskBoard'
@@ -102,7 +106,11 @@ export default function TeamPanel({ project, subscribe, initialRunId, onInitialR
 
   // Composer
   const [prompt, setPrompt] = useState('')
-  const [mode, setMode] = useState<RunMode>('auto')
+  const [mode, setMode] = useState<RunMode>(project.creation_mode ?? 'agent')
+  const [expertRoles, setExpertRoles] = useState<string[] | null>(project.expert_roles ?? null)
+  const [generation, setGeneration] = useState<GenerationOptions>(project.generation_options ?? { image: false, model3d: false })
+  const [creationSettingsOpen, setCreationSettingsOpen] = useState(false)
+  const optionsTouched = useRef(false)
   const [quality, setQuality] = useState<GameQuality>(project.quality ?? 'high')
   const [creationStage, setCreationStage] = useState<CreationStage>(project.creation_stage ?? 'refine')
   const [validationBrief, setValidationBrief] = useState<ValidationBrief | null>(project.validation_brief ?? null)
@@ -112,9 +120,11 @@ export default function TeamPanel({ project, subscribe, initialRunId, onInitialR
   const [teamId, setTeamId] = useState('')
   const [workflow, setWorkflow] = useState<WorkflowMode>('auto')
   const [workflowSteps, setWorkflowSteps] = useState<string[]>(['viewer'])
-  const [productionRoute, setProductionRoute] = useState<ProductionRoute>(project.production_route ?? (project.engine === 'web' ? 'html' : 'auto'))
+  const [productionRoute, setProductionRoute] = useState<ProductionRoute>(project.production_route ?? 'engine')
   const routeTouched = useRef(false)
   const routeIssue = productionRouteIssue(productionRoute, mode, role)
+    || ((mode === 'team' || mode === 'auto') && !teamId && expertRoles !== null
+      ? !expertRoles.length ? '请至少选择一位专家。' : productionRoute === 'blender' && !expertRoles.includes('modeler') ? 'Blender 制作需要勾选 3D 建模师。' : '' : '')
   const [submitting, setSubmitting] = useState(false)
   const [cancelling, setCancelling] = useState(false)
   const [resuming, setResuming] = useState(false)
@@ -151,6 +161,7 @@ export default function TeamPanel({ project, subscribe, initialRunId, onInitialR
   const [feed, setFeed] = useState<FeedItem[]>([])
   const [taskFilter, setTaskFilter] = useState<string | null>(null)
   const [side, setSide] = useState<'runs' | 'roles'>('runs')
+  const showExpertRoster = (run?.mode ?? mode) !== 'agent'
   const [runsLoaded, setRunsLoaded] = useState(false)
 
   const runIdRef = useRef<string | null>(null)
@@ -165,9 +176,9 @@ export default function TeamPanel({ project, subscribe, initialRunId, onInitialR
     if (!role && roles.length) setRole(roles[0].id)
   }, [roles, role])
   const expertMenu = useExpertMenu({ engine: project.engine, mode, role, teamId, experts: roles, disabled: submitting,
-    onMode: value => { setMode(value); if (value === 'expert' && workflow === 'direct') setWorkflow('auto') },
+    onMode: value => { optionsTouched.current = true; setMode(value); if (value === 'agent' || value === 'expert' && workflow === 'direct') setWorkflow('auto') },
     onRole: setRole, onTeam: value => { setTeamId(value); if (value && workflow === 'direct') setWorkflow('auto') } })
-  const runMode = useRunModeMenu(mode !== 'expert', submitting)
+  const runMode = useRunModeMenu(mode === 'auto' || mode === 'team', submitting)
   const knowledge = useKnowledgeToggle(submitting)
   const attachments = useAttachments({ project, disabled: submitting || conversationBusy || !conversationId })
   const permission = useComposerPermission()
@@ -185,6 +196,11 @@ export default function TeamPanel({ project, subscribe, initialRunId, onInitialR
       setRuns(current => mergeRunSummaries(current.filter(item => item.id === runIdRef.current), list))
       setNextCursor(page.next_cursor)
       if (!routeTouched.current && list[0]?.production_route) setProductionRoute(list[0].production_route)
+      if (!optionsTouched.current && list[0]) {
+        setMode(list[0].requested_mode ?? list[0].mode)
+        setExpertRoles(list[0].expert_roles ?? project.expert_roles ?? null)
+        setGeneration(list[0].generation_options ?? project.generation_options ?? { image: false, model3d: false })
+      }
       return list
     } catch (e) {
       if (ticket === listRequest.current) setError(errMsg(e))
@@ -420,7 +436,7 @@ export default function TeamPanel({ project, subscribe, initialRunId, onInitialR
     setError(null)
     try {
       const refs = attachments.items.length ? await attachments.resolve(project.id) : undefined
-      const r = await api.createRun(project.id, { conversation_id: conversationId, attachments: refs, prompt: text, permission_mode: permission.mode, creation_stage: creationStage, validation_brief: normalizeBrief(validationBrief), feedback_id: feedbackId, mode, quality: project.engine === 'web' ? quality : undefined, role: mode === 'expert' ? role : undefined, team_id: mode === 'team' && teamId ? teamId : undefined, review_plan: runMode.reviewPlan, goal_mode: runMode.goalMode, knowledge_enabled: knowledge.enabled, workflow, workflow_steps: workflow === 'custom' ? workflowSteps : undefined, production_route: productionRoute })
+      const r = await api.createRun(project.id, { conversation_id: conversationId, attachments: refs, prompt: text, permission_mode: permission.mode, creation_stage: creationStage, validation_brief: normalizeBrief(validationBrief), feedback_id: feedbackId, mode, expert_roles: (mode === 'team' || mode === 'auto') && !teamId ? expertRoles ?? undefined : undefined, generation_options: generation, quality: project.engine === 'web' ? quality : undefined, role: mode === 'expert' ? role : undefined, team_id: mode === 'team' && teamId ? teamId : undefined, review_plan: runMode.reviewPlan, goal_mode: runMode.goalMode, knowledge_enabled: knowledge.enabled, workflow, workflow_steps: workflow === 'custom' ? workflowSteps : undefined, production_route: productionRoute })
       setRuns((rs) => [r, ...rs.filter((x) => x.id !== r.id)])
       setPrompt('')
       attachments.clear()
@@ -540,7 +556,7 @@ export default function TeamPanel({ project, subscribe, initialRunId, onInitialR
                   <i />
                   {RUN_STATUS_LABEL[run.status] ?? run.status}
                 </span>
-                <span className="note-shot">{run.requested_mode === 'auto' ? '自动安排' : run.mode === 'team' ? '专家团' : roleName(roles, run.role)}</span>
+                <span className="note-shot">{run.mode === 'agent' ? '单智能体' : run.requested_mode === 'auto' ? '自动安排' : run.mode === 'team' ? '专家团' : roleName(roles, run.role)}</span>
                 {run.goal_mode && <span className="note-shot"><Target size={12}/> 目标模式</span>}
                 {project.engine === 'web' && <span className="note-shot">制作质量：{run.quality ? qualityLabel(run.quality) : '未记录'}</span>}
                 <span className="grow" />
@@ -565,7 +581,7 @@ export default function TeamPanel({ project, subscribe, initialRunId, onInitialR
               <RunEfficiency run={run}/>
               {run.cost_summary && <p className="muted small">模型请求费用估算：{formatCosts(run.cost_summary)}</p>}
               {!!run.session_model_calls && <details className="run-block">
-                <summary>专家推理记录 · {Object.values(run.session_model_calls).flat().length} 次</summary>
+                <summary>{run.mode === 'agent' ? '智能体' : '专家'}推理记录 · {Object.values(run.session_model_calls).flat().length} 次</summary>
                 <p className="muted">记录规划、制作、验收及视觉工具的模型请求；资产生成服务调用见对应工具记录。</p>
                 {Object.entries(run.session_model_calls).map(([session, calls]) => <div key={session}>
                   <small className="muted">{session.startsWith('plan') ? '规划' : session.startsWith('summary') ? '交付总结' : roleName(roles, calls[0]?.role)}</small>
@@ -580,7 +596,7 @@ export default function TeamPanel({ project, subscribe, initialRunId, onInitialR
               <RunContextDetails context={run.context} loads={run.skill_loads} reads={run.knowledge_reads} calls={run.session_model_calls}/>
               {run.plan_summary && (
                 <div className="run-block">
-                  <span className="section-eyebrow">制作人规划</span>
+                  <span className="section-eyebrow">{run.mode === 'agent' ? '制作方式' : '制作人规划'}</span>
                   <p>{run.plan_summary}</p>
                 </div>
               )}
@@ -598,7 +614,8 @@ export default function TeamPanel({ project, subscribe, initialRunId, onInitialR
                 const pending = run.pending_calls ?? []
                 const asks = pending.filter(item => item.tool === 'ask_user' && parseAskUser(item.arguments))
                 return <div className="run-block recovery-panel" ref={recoveryPanel}>
-                  <strong>{budgetPaused ? 'Token 预算不足，已暂停' : '继续本次运行'}</strong>
+                  <strong>{budgetPaused ? 'Token 预算不足，已暂停' : run.pause_reason === 'rate_limited' ? '模型服务限流，已暂停' : '继续本次运行'}</strong>
+                  {run.pause_reason === 'rate_limited' && <p>服务暂时繁忙，已保留成果和检查点。稍后点击继续可重试当前步骤，不会重新规划已完成的任务。</p>}
                   {budgetPaused && <>
                     <p>已完成的工作和检查点已保存。提高不足的预算后继续，也可以结束本次运行。</p>
                     {globalBudgetPaused && <label>新的总预算（Tokens）<input type="number" min={minimumBudget} max={100_000_000} step={1}
@@ -637,6 +654,7 @@ export default function TeamPanel({ project, subscribe, initialRunId, onInitialR
                             {pending.resumable && <option value="reconnect">接回已有任务</option>}
                             <option value="skip">{pending.tool.startsWith('approve_task') ? '拒绝此阶段并结束运行' : pending.reason === 'approval' ? '拒绝本次调用' : '不重试，继续检查'}</option>
                             <option value="retry">{pending.resumable ? '重新提交（原任务不会取消，可能再次计费）' : pending.tool === 'approve_task_result' ? '确认阶段产出，继续下游' : pending.tool === 'approve_task' ? '批准此阶段' : pending.reason === 'approval' ? '允许本次调用' : '确认未执行，重试'}</option>
+                            {pending.run_grantable && <option value="allow_run">本次运行内允许 {pending.tool}，不再询问</option>}
                           </select>
                         </label>
                       </>}
@@ -683,9 +701,9 @@ export default function TeamPanel({ project, subscribe, initialRunId, onInitialR
                 </>
               ) : (
                 <>
-                  <div className="orbital" aria-hidden="true"><Users size={30} strokeWidth={1.6} /></div>
-                  <h2>{(conversations?.items.length ?? 0) > 1 ? '开始新的聊天，继续完善这个游戏。' : project.preview_url ? '玩一玩，再说说想怎么改。' : '让专家团，为你造一个游戏。'}</h2>
-                  <p>{project.preview_url ? '调整玩法、画风或难度，从一个具体想法开始。切换到「试玩」查看游戏效果。' : '在下方描述你的想法，制作人会拆解任务，调度策划、原画、程序与 QA 并行协作。'}</p>
+                  <div className="orbital" aria-hidden="true">{mode === 'agent' ? <Bot size={30} strokeWidth={1.6}/> : <Users size={30} strokeWidth={1.6}/>}</div>
+                  <h2>{(conversations?.items.length ?? 0) > 1 ? '开始新的聊天，继续完善这个游戏。' : project.preview_url ? '玩一玩，再说说想怎么改。' : mode === 'agent' ? '让智能体，实现你的游戏创意。' : '让专家团，为你造一个游戏。'}</h2>
+                  <p>{project.preview_url ? '调整玩法、画风或难度，从一个具体想法开始。切换到「试玩」查看游戏效果。' : mode === 'agent' ? '在下方描述你的想法，由一个智能体直接完成制作、调试与自测。' : '在下方描述你的想法，制作人会拆解任务，调度所选专家完成制作与检查。'}</p>
                   {project.description.trim() && (
                     <button type="button" className="brief-starter" onClick={startFromBrief} disabled={submitting}>
                       <span className="brief-starter-icon" aria-hidden="true"><Sparkles size={16} /></span>
@@ -696,7 +714,7 @@ export default function TeamPanel({ project, subscribe, initialRunId, onInitialR
                       <ArrowRight size={16} aria-hidden="true" />
                     </button>
                   )}
-                  <p className="prompt-tip"><Lightbulb size={13} aria-hidden="true" />写清核心玩法、操作方式、画面风格和胜负条件，专家团会更快理解你的想法。</p>
+                  <p className="prompt-tip"><Lightbulb size={13} aria-hidden="true" />写清核心玩法、操作方式、画面风格和胜负条件，{mode === 'agent' ? '智能体' : '专家团'}会更快理解你的想法。</p>
                 </>
               )}
             </div>
@@ -719,7 +737,7 @@ export default function TeamPanel({ project, subscribe, initialRunId, onInitialR
             {attachments.chips}
             <textarea
               ref={input}
-              aria-label="给专家团的需求"
+              aria-label={mode === 'agent' ? '给智能体的需求' : '给专家团的需求'}
               onPaste={attachments.onPaste}
               value={prompt}
               maxLength={8000}
@@ -728,7 +746,7 @@ export default function TeamPanel({ project, subscribe, initialRunId, onInitialR
               placeholder={
                 mode !== 'expert'
                   ? run
-                    ? '继续给专家团布置任务…（例如：把主角换成像素风小狐狸，再加一个 Boss 关）'
+                    ? '继续制作…（例如：把主角换成像素风小狐狸，再加一个 Boss 关）'
                     : project.preview_url ? '想怎么改？例如：降低难度，换成太空主题，再加一关。' : '描述你想做的游戏…（例如：一个像素风横版平台跳跃游戏，主角是一只会二段跳的猫）'
                   : '给这位专家布置任务…'
               }
@@ -740,26 +758,33 @@ export default function TeamPanel({ project, subscribe, initialRunId, onInitialR
             <div className="composer-bar">
               <ComposerPlusMenu onOpen={attachments.refresh} entries={[...attachments.entries, { kind: 'divider', id: 'attachments' }, expertMenu.entry, { kind: 'divider', id: 'modes' }, ...runMode.entries, knowledge.entry]} disabled={submitting}/>
               <ComposerPermissions value={permission.mode} onChange={permission.change} disabled={submitting}/>
-              {expertMenu.chip}
+              <CreationModeSelect value={mode} disabled={submitting} onChange={value => { optionsTouched.current = true; setMode(value); if (value !== 'team') setTeamId(''); if (value === 'agent' || value === 'expert' && workflow === 'direct') setWorkflow('auto') }}/>
+              {mode !== 'agent' && expertMenu.chip}
               {runMode.chips}{knowledge.chip}
               <ProductionRouteSelect engine={project.engine} value={productionRoute} blender={blender} disabled={submitting} issue={routeIssue}
                 onChange={value => { routeTouched.current = true; setProductionRoute(value) }}/>
-              <CreationSelect<WorkflowMode> label="制作流程" hint="选择自动、快速直出或自定义步骤" icon={Workflow} value={workflow} onChange={setWorkflow} disabled={submitting}
+              {mode !== 'agent' && <CreationSelect<WorkflowMode> label="制作流程" hint="选择自动、快速直出或自定义步骤" icon={Workflow} value={workflow} onChange={setWorkflow} disabled={submitting}
                 options={[{ value: 'auto', label: '自动安排', description: '根据需求选择最小充分流程', icon: Sparkles },
                   { value: 'direct', label: '快速直出', description: productionRoute === 'blender' ? 'Blender 建模后接入网页，保留实际验收' : '网页工程师直接制作、自测并验收', icon: Sparkles,
                     disabled: project.engine !== 'web' || mode === 'expert' || !!teamId, badge: project.engine !== 'web' ? '仅 Web' : mode === 'expert' || teamId ? '使用内置流程' : undefined },
-                  { value: 'default', label: '默认流程', description: '按项目类型安排标准步骤', icon: Workflow }, { value: 'custom', label: '自定义流程', description: '只执行你勾选的步骤', icon: Check }]}/>
+                  { value: 'default', label: '默认流程', description: '按项目类型安排标准步骤', icon: Workflow }, { value: 'custom', label: '自定义流程', description: '只执行你勾选的步骤', icon: Check }]}/>}
+              <button type="button" className="text-button" disabled={submitting} aria-expanded={creationSettingsOpen} aria-controls="team-creation-settings" onClick={() => setCreationSettingsOpen(value => !value)}><Settings2 size={15}/>制作设置</button>
               {workflow === 'custom' && <WorkflowSteps value={workflowSteps} onChange={setWorkflowSteps} productionRoute={productionRoute} disabled={submitting}/>}
               <span className="composer-spacer" />
               <CreationStageSelect value={creationStage} onChange={setCreationStage} disabled={submitting}/>
               {project.engine === 'web' && <QualitySelector value={quality} onChange={setQuality} disabled={submitting}/>}
               <span className="composer-hint">Ctrl + Enter 发送</span>
               {voice.button}
-              <button className="send-button" aria-label="发送给专家团" disabled={conversationBusy || !conversationId || !runsLoaded || detailLoading || voice.active || !!routeIssue || prompt.trim().length < 2 || submitting || (mode === 'team' && expertMenu.teamIssue) || (workflow === 'custom' && workflowSteps.length === 0)}>
+              <button className="send-button" aria-label={mode === 'agent' ? '发送给智能体' : '发送给专家团'} disabled={conversationBusy || !conversationId || !runsLoaded || detailLoading || voice.active || !!routeIssue || prompt.trim().length < 2 || submitting || (mode === 'team' && expertMenu.teamIssue) || (workflow === 'custom' && workflowSteps.length === 0)}>
                 {submitting ? <LoaderCircle className="spin" size={17} /> : <ArrowUp size={18} />}
               </button>
             </div>
             {voice.feedback}
+            <div id="team-creation-settings" hidden={!creationSettingsOpen}>
+              <CreationCapabilities engine={project.engine} mode={mode} teamId={teamId} roles={roles} expertRoles={expertRoles}
+                onExperts={value => { optionsTouched.current = true; setExpertRoles(value) }} generation={generation}
+                onGeneration={value => { optionsTouched.current = true; setGeneration(value) }} route={productionRoute} disabled={submitting}/>
+            </div>
             <ValidationBriefEditor value={validationBrief} onChange={setValidationBrief} disabled={submitting}/>
             {validationError && <p role="status" className="iteration-source">{validationError}</p>}
             {feedbackId && <div className="iteration-source">来源试玩反馈：{feedbackId}<button type="button" className="text-button" onClick={() => setFeedbackId(undefined)}>移除关联</button></div>}
@@ -783,7 +808,7 @@ export default function TeamPanel({ project, subscribe, initialRunId, onInitialR
           </div>
 
           {/* 五步制作流程：跟随当前查看的运行 */}
-          {shown?.production_route && <p className="composer-hint">制作方式：{PRODUCTION_ROUTE_LABELS[shown.production_route]}</p>}
+          {shown?.production_route && <p className="composer-hint">{shown.mode === 'agent' ? '单智能体 · ' : ''}制作方式：{PRODUCTION_ROUTE_LABELS[shown.production_route]}</p>}
           {shown && <ValidationBriefSummary stage={shown.creation_stage} brief={shown.validation_brief} feedbackId={shown.feedback_id}/>}
           <section className={'production-summary ' + progress.tone} aria-label="制作进度">
             {shown && (
@@ -798,7 +823,7 @@ export default function TeamPanel({ project, subscribe, initialRunId, onInitialR
               </div>
             )}
             <ol className="workflow" aria-label="制作流程">
-              {STEPS.map((label, i) => {
+              {(shown?.mode === 'agent' || !shown && mode === 'agent' ? AGENT_STEPS : STEPS).map((label, i) => {
                 const stepDone = i < progress.done
                 const current = !stepDone && i === progress.current
                 return (
@@ -865,7 +890,7 @@ export default function TeamPanel({ project, subscribe, initialRunId, onInitialR
                     打开工程
                     <ArrowRight size={15} />
                   </button>
-                  <p>{['asset', 'presentation'].includes(run.acceptance?.scope ?? '') ? '查看本轮成果及需要人工评审的项目' : '在工程页运行或导出 Web 版本即可试玩'}</p>
+                  <p>{['asset', 'presentation'].includes(run.acceptance?.scope ?? '') ? '查看本轮成果及需要人工评审的项目' : project.engine === 'web' ? '在工程页运行或导出 Web 版本即可试玩' : '在工程页查看、校验和运行当前引擎的工程'}</p>
                 </>
               ) : (
                 <>
@@ -884,12 +909,12 @@ export default function TeamPanel({ project, subscribe, initialRunId, onInitialR
             <button className={side === 'runs' ? 'active' : ''} aria-pressed={side === 'runs'} onClick={() => setSide('runs')}>
               本聊天记录{runs.length > 0 && <small>{runs.length}{nextCursor ? '+' : ''}</small>}
             </button>
-            <button className={side === 'roles' ? 'active' : ''} aria-pressed={side === 'roles'} onClick={() => setSide('roles')}>
+            {showExpertRoster && <button className={side === 'roles' ? 'active' : ''} aria-pressed={side === 'roles'} onClick={() => setSide('roles')}>
               专家团{roles.length > 0 && <small>{roles.length}</small>}
-            </button>
+            </button>}
           </div>
           <div className="inspector-body">
-            {side === 'runs' ? (
+            {side === 'runs' || !showExpertRoster ? (
               <>
                 {runs.length ? (
                   <div className="version-list">
@@ -903,7 +928,7 @@ export default function TeamPanel({ project, subscribe, initialRunId, onInitialR
                         <span className={'version-dot ' + (RUN_TONE[r.status] ?? '')} />
                         <span className="version-content">
                           <span className="label-row">
-                            <strong>{r.requested_mode === 'auto' ? '自动安排' : r.mode === 'team' ? '专家团协作' : roleName(roles, r.role)}</strong>
+                            <strong>{r.mode === 'agent' ? '单智能体' : r.requested_mode === 'auto' ? '自动安排' : r.mode === 'team' ? '专家团协作' : roleName(roles, r.role)}</strong>
                             <small>{fmtRelative(r.created_at)}</small>
                           </span>
                           <span className="version-prompt">{r.prompt}</span>

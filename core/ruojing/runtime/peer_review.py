@@ -69,6 +69,8 @@ def schedule_reviews(team, run):
         if author["status"] != "pending" or author.get("peer_review"):
             continue
         for policy in config.policies:
+            if run.get("expert_roles") is not None and policy.reviewer_role not in run["expert_roles"]:
+                continue
             if (author["role"] not in policy.author_roles or policy.engines and project["engine"] not in policy.engines
                     or (author["id"], policy.id) in existing):
                 continue

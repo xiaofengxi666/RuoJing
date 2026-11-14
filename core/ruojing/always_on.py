@@ -10,11 +10,11 @@ from .events import now
 from .library import LibraryConflict
 from .reports import Reports
 from .report_outbox import ReportOutbox
+from .run_status import AWAITING_USER, TERMINAL
 from .runtime.rollout import RecoveryRequired, RunLease
 from .storage import _write_json, new_id, safe_join
 from .submissions import RunInput
 
-TERMINAL = {"completed", "failed", "incomplete", "cancelled"}
 DREAM_CHECK_SECONDS = 60
 logger = logging.getLogger(__name__)
 
@@ -193,7 +193,7 @@ class AlwaysOn:
                         job["history"] = [*job["history"], dict(run_id=run["id"], status=status, at=now(), report=None)][-50:]
                         job["version"] += 1
                         self.persist(pid, jobs)
-                    elif status in {"interrupted", "awaiting_approval"} and job["last_status"] != status:
+                    elif status in AWAITING_USER and job["last_status"] != status:
                         job.update(enabled=False, last_status=status, last_error="请在制作记录中处理该运行，再恢复常驻任务",
                                    version=job["version"] + 1)
                         self.report_outbox.enqueue(pid, job, run, stamp)

@@ -136,6 +136,11 @@ class ProjectConversations:
             items.sort(key=lambda item: (item["updated_at"], item["id"]), reverse=True)
             return dict(items=items, active_id=state.active_id, default_id=state.default_id)
 
+    def active_id(self, pid):
+        """The chat selected in the app; in-app entries without their own chat field file runs here."""
+        with self.storage._lock:
+            return self._state(pid).active_id
+
     def activate(self, pid, cid):
         with self.storage._lock:
             state = self._state(pid)

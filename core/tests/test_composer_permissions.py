@@ -100,7 +100,7 @@ def test_mode_survives_submission_and_old_default_requests_remain_idempotent(ser
             with pytest.raises(LibraryConflict):
                 team.gateway.submit(pid, body.model_copy(update={"permission_mode": "auto"}), request_id="ask-test")
             old = RunInput(prompt="默认权限", mode="expert", role="web_engineer")
-            previous = old.model_dump(exclude={"permission_mode", "full_access_confirmed", "harness_id", "creation_stage", "validation_brief", "feedback_id"})
+            previous = old.model_dump(exclude={"permission_mode", "full_access_confirmed", "harness_id", "creation_stage", "validation_brief", "feedback_id", "conversation_id"})
             expected = hashlib.sha256(json.dumps(previous, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
             default = team.gateway.submit(pid, old, request_id="auto-test")
             assert default["permission_mode"] == "auto"
@@ -159,3 +159,40 @@ def test_ask_mode_also_confirms_trusted_extension_calls(services, monkeypatch, c
             await registry.call(ctx, "mcp_call_tool", args, ["mcp_call_tool"])
         assert len(calls) == 1
     asyncio.run(scenario())
+
+
+def test_allow_run_stops_asking_for_the_same_tool_and_survives_restart(services):
+    def script(messages, tools):
+        count = len(tool_results(messages))
+        if count < 2:
+            return reply("", call("write_file", path=f"note-{count}.txt", content="reviewed"))
+        if count == 2:
+            return reply("", call("delete_file", path="note-0.txt"))
+        return reply("完成")
+    svc = services(script)
+    pid = svc.storage.create_project("运行内允许", "web", "2d")["id"]
+    game = svc.storage.game_dir(pid)
+
+    async def main():
+        team = Team(svc)
+        run = team.start(pid, "写两份说明", mode="expert", role="web_engineer", permission_mode="ask")
+        await team.active[run["id"]]
+        pending = run["pending_calls"][0]
+        assert run["status"] == "interrupted" and pending["tool"] == "write_file" and pending["run_grantable"]
+        choice = {"session_id": pending["session_id"], "key": pending["key"], "decision": "allow_run"}
+        # 重启后的进程从运行快照读取授权。
+        restarted = Team(svc)
+        run = restarted.resume(run["id"], [choice])
+        await restarted.active[run["id"]]
+        return run
+
+    run = asyncio.run(main())
+    # 两次写入都已执行；另一种工具仍会询问。
+    assert (game / "note-0.txt").exists() and (game / "note-1.txt").exists()
+    assert run["status"] == "interrupted", run["error"]
+    assert [item["tool"] for item in run["pending_calls"]] == ["delete_file"]
+    assert len(run["permission_grants"]) == 1
+    assert svc.storage.find_run(run["id"])["permission_grants"] == run["permission_grants"]
+    records = read_audit(svc.storage, run)["records"]
+    assert [r["scope"] for r in records if r["actor"] == "user"] == ["run"]
+    assert any(r["rule"] == "run_grant" and r["tool"] == "write_file" for r in records)

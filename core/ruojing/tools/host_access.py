@@ -1,7 +1,5 @@
 """Host file and shell tools exposed only to runs with explicit full access."""
 import asyncio
-import os
-import sys
 from pathlib import Path
 
 from pydantic import BaseModel, Field
@@ -82,11 +80,7 @@ async def host_run_command(ctx: ToolContext, args: HostCommandArgs):
     cwd = _host_path(args.cwd) if args.cwd else ctx.services.storage.game_dir(ctx.project_id).resolve()
     if not cwd.is_dir():
         raise ToolFailure("工作目录不存在或不是文件夹")
-    if sys.platform == "win32":
-        command = [os.environ.get("COMSPEC", "cmd.exe"), "/c", args.command]
-    else:
-        command = ["/bin/sh", "-c", args.command]
-    returncode, output = await run_process(command, cwd=cwd, timeout=args.timeout)
+    returncode, output = await run_process(args.command, cwd=cwd, timeout=args.timeout)
     if returncode == -1 and output.startswith("进程超时"):
         raise ToolFailure(output, error_code="TOOL_TIMEOUT", uncertain=True)
     return {"returncode": returncode, "cwd": str(cwd), "output": output}

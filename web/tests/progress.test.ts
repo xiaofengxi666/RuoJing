@@ -19,6 +19,15 @@ test('production steps follow the run through planning, experts and QA', () => {
   assert.equal(progressOf(run('running', [task('qa', 'qa', 'running')]), project()).current, 3)
 })
 
+test('single-agent progress describes independent creation without claiming separate QA', () => {
+  const active = progressOf(run('running', [task('make', 'agent', 'running')], { mode: 'agent' }), project())
+  assert.match(active.title, /智能体制作中/)
+  assert.doesNotMatch(active.title, /专家团/)
+  const done = progressOf(run('completed', [], { mode: 'agent', summary: '已修改代码，尚未运行 Unreal。' }), project())
+  assert.equal(done.desc, '已修改代码，尚未运行 Unreal。')
+  assert.doesNotMatch(done.title, /验收|试玩/)
+})
+
 test('completion only claims the playtest step when there is a game to play', () => {
   assert.equal(progressOf(run('completed'), project('/play/p/index.html')).done, 5)
   assert.equal(progressOf(run('completed'), project()).done, 4)

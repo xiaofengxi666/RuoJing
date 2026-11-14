@@ -1,6 +1,6 @@
 # Web 真实任务基准
 
-入口为 `core/scripts/benchmark_web.py`，固定任务定义在 `core/benchmarks/web-v1.json`。套件 id 保持 `web-grid-v1`，内容版本为 3，包含六个独立任务：
+入口为 `core/scripts/benchmark_web.py`，固定任务定义在 `core/benchmarks/web-v1.json`。套件 id 保持 `web-grid-v1`，内容版本为 4，包含六个独立任务：
 
 | 任务 | 验证能力 |
 | --- | --- |
@@ -14,6 +14,8 @@
 追加与修复从固定夹具出发，避免前一个生成失败导致后续任务无法比较。模块任务模拟既有接口的交接约束，不等于已测量多 Agent 协作或复杂工程能力。
 
 这是小规模功能基准，不代表多题材、复杂工程、趣味性或竞品排名。真实模型运行与判定器自检分别记录，不能混算成功率。
+
+任务「结果」要求运行完成、静态校验通过且独立浏览器断言全部通过。`report.md` 的任务表另列「运行状态」（含 `pause_reason`）与「浏览器断言」（通过数/总数），预算暂停等未完成运行即使修复后的工程已通过断言也记为 False，两者需分开解读。
 
 ## 内置网页小游戏 Skill 的配对对照
 
@@ -62,6 +64,18 @@ python -B scripts/benchmark_web.py --mode live --knowledge compare --case add-sh
 
 `--knowledge on` 会显式开启这个隔离项目对自带共享知识夹具的访问；其他共享选项和用户项目设置保持原值。新项目默认关闭共享知识，仅把夹具存进库不代表已进入 Agent 上下文。报告中的 `context_catalog_count`、`context_index_count` 和运行快照用于核对实际可见性，`knowledge_reads_count` 用于核对实际读取；两者须分别检查。
 
+### 必需规范检查
+
+护盾题通过 `required_knowledge` 声明依赖的规范标题。执行前检查每份规范唯一存在且正文非空；缺失、重名或空正文时，不创建实验输出目录，也不调用模型。
+
+Harness、Skill 和运行开关的配对对照选中护盾题时，必须设置 `--knowledge on`，让两组均能查阅相同规范；省略 `--case` 会选中全部六题，同样需要开启知识。也可以显式只选不依赖知识的任务。参数校验在浏览器发现和凭据检查前进行，程序直接调用 `execute` 也会检查。
+
+```powershell
+python -B scripts/benchmark_web.py --mode live --execution-mode auto --compare-agent-setting auto_direct_web=true --knowledge on --case create-grid --case fix-restart --case add-shield-hazard --max-run-tokens 600000 --output ../.validation/auto-direct-with-specs-new
+```
+
+单组的 `--knowledge off` 和单独的 `--knowledge compare` 仍可测试缺少资料的表现。每条真实运行记录用 `task_input.required_knowledge`、`missing_knowledge`、`complete` 说明资料是否提供；Markdown 明确列出缺规范的消融任务。这种消融用于观察知识可用性的影响，不作为其他策略的完整输入对照。
+
 ## Harness 配置对照
 
 `--harness <目录>` 选择一份完整配置，`--compare-harness <目录>` 添加候选，与指定基线（省略 `--harness` 时为内置默认配置）进行真实模型 A/B。两份配置在实验开始前校验并冻结，各任务使用独立工程，按任务对交替执行顺序。`--max-run-tokens` 为每次团队运行设置相同的 Token 准入上限，默认 0 不另设上限。
@@ -70,9 +84,22 @@ python -B scripts/benchmark_web.py --mode live --knowledge compare --case add-sh
 python -B scripts/benchmark_web.py --mode live --compare-harness ../storage/harnesses/concise --case create-grid --repeat 2 --max-requests 40 --max-run-tokens 160000 --timeout 600 --output ../.validation/harness-ab-new
 ```
 
-候选目录须先导出并编辑，完整步骤见 [Harness 配置 A/B](harness.md#harness-配置-ab-对照)。对照须固定 `--knowledge off|on`，不与知识开关对照、cassette 或 `self-check` 混用。新增的报告 schema 版本为 2；`harnesses` 保存配置身份和快照位置，`conditions` 保存不含凭据的模型/预算条件，`expected` 与 `harness_comparison` 保存计划分母和配对结果。单变体运行沿用原任务目录名称。
+候选目录须先导出并编辑，完整步骤见 [Harness 配置 A/B](harness.md#harness-配置-ab-对照)。对照须固定 `--knowledge off|on`，选中依赖规范的题目时只能用 `on`；不与知识开关对照、cassette 或 `self-check` 混用。当前报告 schema 版本为 3；`harnesses` 保存配置身份和快照位置，`conditions` 保存不含凭据的模型/预算条件，`expected` 与 `harness_comparison` 保存计划分母和配对结果。单变体运行沿用原任务目录名称。
 
 完整报告比较成功率、修改退化率、请求数、Token、耗时和费用，并列出候选丢失的基线断言。未完成、超时、来源或初始工程不一致的试验不计算改善差值；已完成验收的失败任务仍在分母内。不会自动发布候选；费用未知仍保持未知。重复运行不保证外部模型确定性，也不代表统计显著性。
+
+### 运行开关配对对照
+
+`--compare-agent-setting KEY=VALUE` 只改变候选组的运行开关，基线保持默认值。两组共用同一份冻结的 Harness、模型、题目、制作方式和预算。可选键为 `auto_direct_web`、`max_session_resumes`、`max_replans`、`max_continuations`，按正式设置的类型和范围校验；值与默认相同会报错。必须同时设置 `--max-run-tokens`，两组在同一个有限预算内比较。`--production-route auto|html|blender` 固定制作方式，省略时为 `auto`。
+
+```powershell
+# 原会话续跑：撞步数上限后原会话追加步数 vs 重新规划
+python -B scripts/benchmark_web.py --mode live --execution-mode auto --production-route auto --compare-agent-setting max_session_resumes=1 --case create-grid --case add-pause --case fix-restart --repeat 2 --max-requests 60 --max-run-tokens 1500000 --timeout 900 --output ../.validation/session-resume-ab
+# 自动直出：制作人规划的团队流程 vs 网页工程师直出
+python -B scripts/benchmark_web.py --mode live --execution-mode auto --production-route auto --compare-agent-setting auto_direct_web=true --case create-grid --case add-pause --case fix-restart --repeat 2 --max-requests 60 --max-run-tokens 1500000 --timeout 900 --output ../.validation/auto-direct-ab
+```
+
+两个开关分开对照，不同时开启，避免无法区分各自的效果。报告的 `settings_comparison` 与 Harness 对照使用同一套配对规则，另外按组汇总缓存命中输入、未缓存输入、输出、模型会话数、原会话续跑次数和重新规划轮数。任一次请求没有上报缓存数量时，缓存与未缓存输入保持未知。服务商缓存用量来自 `prompt_cache_hit_tokens` 或 `prompt_tokens_details.cached_tokens`。记录的运行开关与计划不一致的试验不计入改善差值。每题每组的少量重复只能作为初步观察。
 
 ### Cassette 录制与回放
 
@@ -115,6 +142,8 @@ Harness A/B 将价格也写入条件指纹，同一题在下一次重复中交�
 - 手机布局同时核对预定的 390px 宽度，避免 Chromium 自动扩大布局视口、缩小页面后漏报溢出。按钮须至少 44×44 CSS 像素，关键操作须位于预定首屏内。
 - 模块题额外使用真实 W/A/S/D 键检查四向移动、边界、菜单/胜负冻结和重开，并逐字节核对 `src/main.js`；方向键与触屏继续由核心场景复验。
 - 所有预定断言均进入分母；浏览器崩溃、步骤缺失或字段不存在记为失败。
+- 浏览器结果的 `metrics_version: 2` 将三类结果分开：`checks` 中的 `runtime` 只检查已记录的运行错误，缺少错误诊断时不能判为通过；各 `scenarios` 的 `runtime_errors` 记录错误数（未知为 `null`），`failed_assertions` 记录失败行为断言，`unverified_assertions` 记录缺少观测的断言。场景 `ok` 保留完整步骤、无错误且全部断言通过的总结果，并单独参与最终验收。
+- Markdown 的「浏览器场景明细」分别展示场景通过数、运行错误、行为断言失败和未验证断言。普通行为断言失败不会再重复计为运行错误；重开缺陷夹具若还发生运行错误，自检不能通过。
 - 成功要求团队状态为 completed、独立静态检查通过、全部独立玩法断言通过。
 - 修改退化率按“修改前通过的断言，修改后是否失败或缺失”计算；汇总报告同时记录有基准的修改任务数。新增断言不混入退化率分母。
 - 记录模型请求、已知 token、用量是否完整、生成耗时、总耗时、估算费用与本次记录的人工补充指令次数。入口无人值守，不接收人工工程修改；这不是对一切可能人工介入的自动检测。
@@ -122,6 +151,8 @@ Harness A/B 将价格也写入条件指纹，同一题在下一次重复中交�
 `report.json` / `report.md` 按题增量保存，失败题仍在分母内；每题目录保留 `result.json`、`run.json`、`before/`、`after/`、独立工程和截图。报告包含套件、夹具、判定器的 SHA-256、模型名、请求与时间上限及运行环境。JSON 是完整统计来源。
 
 固定状态协议是可复现测试接口，结合输入、可见文本和截图使用；它不是对恶意游戏伪造状态的证明。截图供人工复核，首版独立判定器不对美术质量或真人手感评分。
+
+旧报告 schema 2（套件内容版本 3 及以前）中，名为 `runtime` 的检查实际上表示整个场景的 `ok`；一次行为断言失败会同时让它失败，不能据此认定发生了脚本异常。历史数据保留原值，不能与新口径直接比较退化数；需查看原始场景的 `errors` 和 `checks`。新口径和输入依赖均进入套件指纹。
 
 ## 手动预览隔离
 

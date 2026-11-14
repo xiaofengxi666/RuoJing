@@ -16,7 +16,14 @@
 .cv-studio .cv-top { height: 58px; padding: 0 22px; gap: 12px; background: #111218; }
 .cv-studio .cv-top-title { font-size: 15px; letter-spacing: .5px; }
 .cv-studio-label { color: #696b7d; font-size: 9px; letter-spacing: 1.8px; margin-right: 12px; }
-.cv-studio .cv-project select { max-width: 300px; border-color: #2e2e3b; background-color: #1b1c24; }
+.cv-studio .cv-project { min-width: 0; flex: 0 1 300px; }
+.cv-studio .cv-project select { width: 100%; max-width: 300px; border-color: #2e2e3b; background-color: #1b1c24; }
+.cv-new-project { flex: none; white-space: nowrap; }
+.cv-studio .cv-game textarea { background: var(--bg-input); color: var(--text); }
+.cv-studio .cv-game textarea::placeholder { color: var(--text-faint); }
+.cv-game-production { padding: 0 12px 12px; }
+.cv-game-production .cv-node-foot { padding: 0; margin: 0 0 9px; }
+.cv-game-start { width: 100%; }
 .cv-studio .cv-workspace-actions { background: #111218; border-bottom-color: #242530; padding: 7px 18px; gap: 6px; color: #afb0c0; }
 .cv-studio .cv-workspace-actions > button:first-of-type { color: #d2c7f3; background: #252132; }
 .cv-studio .cv-edge-mode { left: 96px; top: 14px; border-radius: 10px; background: #14151be8; color: #9092a5; border-color: #262731; max-width: calc(100% - 112px); }
@@ -115,17 +122,19 @@
 .cv-creation-dock .cv-dock-text { color: #dfc499; }
 .cv-creation-dock .cv-dock-video { color: #a6bfee; }
 .cv-creation-dock .cv-dock-model3d { color: #c3adf9; }
+.cv-creation-dock .cv-dock-effect { color: #f0b1d1; }
 .cv-creation-empty { width: min(740px, calc(100% - 150px)); top: 46%; gap: 15px; }
 .cv-creation-empty > strong { font-size: clamp(24px, 2.6vw, 38px); font-weight: 550; letter-spacing: 2px; color: #efedf5; }
 .cv-creation-empty > p { margin: 0; font-size: 13px; color: #9193a6; }
 .cv-empty-eyebrow { color: #a18dbd; font-size: 9px; letter-spacing: 3px; margin-bottom: 2px; }
-.cv-creation-empty > .cv-start-nodes { display: grid; width: 100%; grid-template-columns: repeat(4, minmax(0, 1fr)); margin-top: 24px; gap: 12px; }
+.cv-creation-empty > .cv-start-nodes { display: grid; width: 100%; grid-template-columns: repeat(5, minmax(0, 1fr)); margin-top: 24px; gap: 12px; }
 .cv-start-nodes button { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 9px; padding: 22px 17px; border: 1px solid #30303b; border-radius: 12px; background: #17181eeF; text-align: left; transition: border-color .15s, transform .15s; }
 .cv-start-nodes button:hover { border-color: #807097; transform: translateY(-3px); background: #1c1a24; }
 .cv-start-nodes button > span { display: flex; padding: 9px; border-radius: 10px; color: #c1a3f8; background: #30253f; margin-bottom: 7px; }
 .cv-start-nodes .cv-start-image > span { color: #8fc5ae; background: #24342d; }
 .cv-start-nodes .cv-start-text > span { color: #dbc092; background: #383125; }
 .cv-start-nodes .cv-start-video > span { color: #a3bbf0; background: #252f45; }
+.cv-start-nodes .cv-start-effect > span { color: #f0b1d1; background: #3c2636; }
 .cv-start-nodes button > strong { color: #dcdce6; font-size: 13px; font-weight: 550; }
 .cv-start-nodes button > small { color: #7e8196; font-size: 10px; }
 .cv-start-nodes button > svg { position: absolute; top: 18px; right: 14px; color: #717386; }
@@ -261,9 +270,10 @@
   .mw-stage-tools button { padding: 7px; }
 }
 @media (max-width: 760px) {
-  .cv-studio .cv-top { padding: 0 12px; height: 48px; }
-  .cv-studio .cv-top-title { display: inline; }
-  .cv-studio .cv-project select { max-width: 180px; }
+  .cv-studio .cv-top { padding: 0 12px; height: 48px; gap: 8px; }
+  .cv-studio .cv-top-title, .cv-studio .cv-top-spacer { display: none; }
+  .cv-studio .cv-project { flex: 1; }
+  .cv-studio .cv-new-project { display: inline-flex; }
   .cv-studio .cv-edge-mode { left: 12px; max-width: calc(100% - 24px); font-size: 10px; gap: 4px; }
   .cv-studio .cv-edge-mode label, .cv-studio .cv-edge-mode select[aria-label="关联路径"] { display: none; }
   .cv-studio .cv-toolbar { max-width: calc(100% - 20px); overflow-x: auto; padding: 5px 7px; bottom: 12px; }

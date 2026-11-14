@@ -30,7 +30,7 @@ export function makeSettingsBackup(settings: Settings) {
 const enums: Record<string, string[]> = {
   'llm.reasoning_effort': ['auto', 'off', 'low', 'high', 'max'],
   'creation.quality': ['high', 'medium', 'low'],
-  'creation.engine': ['web', 'godot', 'aot', 'wechat', 'android', 'cocos', 'unity', 'unreal'], 'creation.dimension': ['2d', '3d'], 'creation.mode': ['auto', 'team', 'expert'],
+  'creation.engine': ['web', 'godot', 'aot', 'wechat', 'android', 'cocos', 'unity', 'unreal'], 'creation.dimension': ['2d', '3d'], 'creation.mode': ['agent', 'auto', 'team', 'expert'],
   'appearance.theme': ['light', 'dark', 'system'], 'image.default': ['dashscope', 'openai', 'comfyui'], 'model3d.default': ['parametric', 'tripo', 'meshy', 'hunyuan3d_local'],
   'skill_market.oauth_provider': ['gitcode', 'github', 'agentos'],
 }
@@ -72,9 +72,10 @@ export function readSettingsBackup(text: string, current: Settings): { next: Set
       } else {
         if (typeof value !== typeof original) throw new Error(`${name} 的数据类型不正确。`)
         if (typeof value === 'number') {
-          const ranges: Record<string, [number, number]> = { 'llm.temperature': [0, 2], 'llm.max_tokens': [256, 131072], 'llm.max_retries': [0, 8], 'llm.max_stream_retries': [0, 5], 'agent.max_steps': [1, 100], 'agent.max_fix_rounds': [0, 5], 'agent.max_replans': [0, 3], 'agent.context_budget': [16000, 2000000], 'agent.max_context_retries': [0, 5], 'agent.max_continuations': [0, 3], 'agent.max_task_output_tokens': [1024, 2000000], 'agent.max_task_seconds': [60, 14400], 'agent.max_run_tokens': [0, 100000000] }
+          const ranges: Record<string, [number, number]> = { 'llm.temperature': [0, 2], 'llm.max_tokens': [256, 131072], 'llm.max_retries': [0, 8], 'llm.max_stream_retries': [0, 5], 'agent.max_steps': [1, 100], 'agent.max_fix_rounds': [0, 5], 'agent.max_replans': [0, 3], 'agent.context_budget': [16000, 2000000], 'agent.max_context_retries': [0, 5], 'agent.max_continuations': [0, 3], 'agent.max_task_output_tokens': [1024, 2000000], 'agent.max_task_seconds': [60, 14400], 'agent.max_run_tokens': [0, 100000000], 'agent.max_session_resumes': [0, 3] }
           Object.assign(ranges, { 'agent.max_subagents': [0, 8], 'agent.max_subagent_steps': [1, 24],
-            'agent.max_subagent_output_tokens': [1024, 65536], 'agent.max_subagent_seconds': [30, 600] })
+            'agent.max_subagent_output_tokens': [1024, 65536], 'agent.max_subagent_seconds': [30, 600],
+            'llm.max_rate_limit_retries': [0, 12], 'llm.truncation_max_tokens': [0, 131072] })
           const range = ranges[name] ?? [1, 16]
           if (!Number.isFinite(value) || value < range[0] || value > range[1] || (name !== 'llm.temperature' && !Number.isInteger(value))) throw new Error(`${name} 必须在 ${range[0]}–${range[1]} 之间。`)
         }

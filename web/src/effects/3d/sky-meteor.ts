@@ -7,9 +7,8 @@
 // 陨星与碎石是写入深度的实体，会挡住身后的光；锚点在落点的地面中心，需要自右上方坠落时打开水平镜像。
 import * as THREE from 'three'
 import { clamp, outCubic, ramp, random, type RGB } from '../../effects-2d.ts'
-import { Glows, PITCH, Streaks, TAU, ground, lerp, seedOffset, shader, tint, type Effect3DModule } from '../../effects-3d.ts'
+import { Glows, PITCH, RING, Streaks, TAU, drift, ground, lerp, seedOffset, shader, tint, type Effect3DModule, type V3 } from '../../effects-3d.ts'
 
-type V3 = [number, number, number]
 // D 总时长；FALL 陨星现身的时刻；HIT 落地的时刻；R 法阵半径；G 碎屑的重力；BOUNCE 落地反弹后保留的竖直速度
 const D = 2.4, FALL = .47, HIT = .92, R = 1.3, G = 6, BOUNCE = .38
 // 陨星自左上后方斜坠到落点上方；IMPACT 为爆点
@@ -26,11 +25,6 @@ const add = (a: V3, b: V3): V3 => [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
 const fall = (t: number): V3 => {
   const f = clamp((t - FALL) / (HIT - FALL)), e = f * (.3 + .7 * f)
   return [lerp(FROM[0], TO[0], e), lerp(FROM[1], TO[1], e), lerp(FROM[2], TO[2], e)]
-}
-/** 带阻尼的抛射：初速 v、阻尼 k、重力 g（负值为上浮），s 秒后相对出发点的位移。 */
-const drift = (v: V3, k: number, g: number, s: number): V3 => {
-  const e = (1 - Math.exp(-k * s)) / k
-  return [v[0] * e, v[1] * e - g * (s - e) / k, v[2] * e]
 }
 /** 会在地面弹跳的抛射：每次落地竖直速度按 BOUNCE 反向、水平速度打六折；返回 s 秒时的位置。 */
 function hop([x, y, z]: V3, [vx, vy, vz]: V3, s: number): V3 {
@@ -69,14 +63,6 @@ uniform vec3 uColor, uHot; uniform float uSize, uAlpha;
 void main() {
   float pool = pow(max(0., 1. - length(vUv * 2. - 1.) / uSize), 2.);
   gl_FragColor = vec4(mix(uColor, uHot, pool * pool), pool * uAlpha);
-}`
-// 冲击环：彩色的外晕裹着一道白热的芯，uGrow 与 uWidth 以平面半径为 1
-const RING = /* glsl */`
-uniform vec3 uColor, uHot; uniform float uGrow, uWidth, uAlpha;
-void main() {
-  float d = abs(length(vUv * 2. - 1.) - uGrow);
-  float halo = smoothstep(uWidth, 0., d), core = smoothstep(uWidth * .3, 0., d);
-  gl_FragColor = vec4(mix(uColor, uHot, core), (halo * .5 + core * .8) * uAlpha);
 }`
 // 火柱：侧面淡出、向上渐隐，火纹向上窜动
 const PILLAR = /* glsl */`
@@ -136,6 +122,7 @@ const skyMeteor: Effect3DModule = {
     size: [288, 304], origin: [144, 232], duration: D, loop: false, fps: 30, unit: 40,
     // 陨星配色：由焦黑经赤橙到暖白
     palette: ['#1f0b06', '#4f170a', '#9a2e0e', '#ff6e1e', '#ffa63a', '#ffd27a', '#fff6e0'],
+    hits: [{ at: HIT, power: 2.1, crit: true }],
   },
   build({ palette, seed }) {
     const C = ramp(palette), r = random(seed * 89 + 29), offset = seedOffset(seed)

@@ -1,0 +1,189 @@
+"""What an expert is told: the system prompt, the producer's roster, the task brief and the recovery brief.
+Text is assembled from the run snapshot and the frozen harness; nothing here changes a run."""
+import json
+
+from ..acceptance import contract_hash, contract_prompt
+from ..conversations import conversation_prompt
+from ..iteration import iteration_prompt
+from ..library import context_prompt
+from ..llm import SYSTEM_CACHE_SPLIT
+from ..project_memory import memory_prompt
+from ..quality import quality_prompt
+from ..tools.builtin import format_notes
+from .failures import brief as failure_brief
+from .handoff import task_handoff
+from .harness import ENGINE_ROLES
+from .production_routes import route_allows_tool, route_prompt
+from .creation_policy import generation_allows_tool, generation_prompt, selected_roles
+from .roles import shared_prompt
+from .routing import AUTO_PLANNING
+from .scheduler import optional_skip
+from .workflows import CAPABILITY_LABELS
+
+ASSET_KIND_LABEL = {"image": "图片", "model": "3D 模型", "audio": "音频", "file": "资料"}
+PROGRESS_LIMIT = 400  # 非直接上游的已完成任务只给摘要
+NOTES_IN_BRIEF = 20
+
+
+def system_prompt(team, role, project: dict, run: dict | None = None, *, task: dict | None = None) -> str:
+    # 稳定前缀：通用规范、角色定义与引擎指南放最前，便于跨任务/跨步命中 Prompt Cache。
+    harness = team._harness(run)
+    if harness is not None and role.id != "agent":
+        role = harness.roles[role.id]
+    stable = ([role.prompt] if role.id == "agent" else
+              [harness.shared_md if harness is not None else shared_prompt(), f"# 你的角色：{role.title}\n{role.prompt}"])
+    if role.id in ENGINE_ROLES or role.id == "agent":
+        stable.append(harness.guide(project["engine"], project["dimension"]) if harness is not None
+                      else team.services.engine_for(project).guide(project["dimension"]))
+    dynamic = [f"# 当前项目\n名称：{project['name']}\n引擎：{project['engine']}\n维度：{project['dimension'].upper()}\n"
+               f"描述：{project.get('description') or '无'}"]
+    if role.id == "producer":
+        dynamic.append(roster(team, project, run))
+        dynamic.append("# 外部能力配置（不代表服务健康）\n" + "\n".join(
+            f"- {name}（{label}）：{'已配置' if team._capability_available(name) else '未配置'}"
+            for name, label in CAPABILITY_LABELS.items()) +
+            "\n只为确实需要外部服务的任务填写 requires_capabilities。非必需资产可设 optional=true，"
+            "必须写明 fallback 让下游继续；必需成果、实现和验收不能标可选。程序化绘图、Three.js 建模与 WebAudio 不依赖生成服务。")
+        from ..capability_status import planning_status
+        dynamic.append(planning_status(team.services))
+    if run:
+        route_text = route_prompt(run.get("production_route", "auto"))
+        if role.id == "agent":
+            route_text = route_text.replace("modeler 建模专家", "你").replace("网页工程师", "你").replace("建模师", "智能体")
+        dynamic.append(route_text)
+        dynamic.append(generation_prompt(run.get("generation_options")))
+        if role.id == "producer" and selected_roles(run) is not None:
+            dynamic.append("# 本次专家选择\n仅使用用户勾选的专家，不追加未选择的制作或验收角色。"
+                           "未选 QA 或体验官时，由制作角色自行检查并说明未进行独立验收。")
+        if run.get("requested_mode") == "auto" and role.id == "producer":
+            dynamic.append(AUTO_PLANNING)
+        if run.get("goal_mode"):
+            dynamic.append("# 目标模式（Goal Mode）\n本次运行以最终目标为导向持续推进。请严格对照目标与验收标准自检、修复，直到所有目标条件全部达成。")
+        dynamic.append(attachments_prompt(run.get("attachments") or []))
+        dynamic.append(contract_prompt(run.get("acceptance")))
+        if (production := run.get("production")) and not run.get("character_stage"):
+            dynamic.append(quality_prompt(production))
+        if not run.get("character_stage"):
+            dynamic.append(iteration_prompt(run))
+        query = f"{task['title']}\n{task['instructions']}" if task else run.get("prompt", "")
+        dynamic.append(context_prompt(run.get("context", {}), role.id, query=query,
+                                      skill_ids=(task or {}).get("skill_ids") or None))
+        dynamic.append(memory_prompt(run.get("context", {}).get("project_memories", [])))
+        dynamic.append(conversation_prompt(run.get("context", {}).get("conversation")))
+        if profile := run.get("context", {}).get("team"):
+            dynamic.append(f"# 自定义专家团：{profile['name']}\n{profile['description']}\n"
+                           f"协作要求：{profile['instructions']}\n"
+                           "只向以下成员分配任务：" + ", ".join(member["role"] for member in profile["members"]))
+            member = next((member for member in profile["members"] if member["role"] == role.id), None)
+            if member and member["instructions"]:
+                dynamic.append("# 本团队对你的补充要求\n" + member["instructions"])
+    head = "\n\n".join(p for p in stable if p)
+    tail = "\n\n".join(p for p in dynamic if p)
+    return f"{head}{SYSTEM_CACHE_SPLIT}{tail}" if head and tail else (head or tail)
+
+
+def roster(team, project: dict, run: dict | None) -> str:
+    """The producer's assignable experts, generated from the loaded roles, the engine and the custom team."""
+    profile = (run or {}).get("context", {}).get("team")
+    members = {member["role"] for member in profile["members"]} if profile else None
+    if run and selected_roles(run) is not None:
+        members = selected_roles(run)
+    route = (run or {}).get("production_route", "auto")
+    lines = [f"- {r.id}（{r.name}·{r.title}）：{r.description}\n  可用工具：{', '.join(t for t in r.tools if route_allows_tool(route, t) and generation_allows_tool((run or {}).get('generation_options'), t))}" for r in team._roles(run).values()
+             if r.id != "producer" and (not r.engines or project["engine"] in r.engines)
+             and not (route == "html" and r.id == "modeler")
+             and (members is None or r.id in members)]
+    roster = (f"# 可用专家（role id）\n本项目引擎为 {project['engine']}，只能把任务分配给以下专家：\n"
+              + "\n".join(lines))
+    if any(line.startswith("- modeler（") for line in lines):
+        roster += "\n\n" + team.services.animation_pipeline_status()
+    return roster
+
+
+def task_brief(team, run: dict, task: dict) -> str:
+    by_id = {t["id"]: t for t in run["tasks"]}
+    upstream = [by_id[d] for d in task["depends_on"] if d in by_id]
+    text = [f"# 任务：{task['title']}\n{task['instructions']}", f"# 用户原始需求\n{run['prompt']}"]
+    if task.get("failure_ids") and (evidence := failure_brief(run, task)):
+        text.append(evidence)
+    if task.get("required_artifacts"):
+        text.append("# 必须存在的产出文件\n" + "\n".join(task["required_artifacts"]))
+    if task.get("regression_scenarios"):
+        text.append("# 自动回归\n提交通过前，系统会按原步骤重新运行以下历史试玩；仍计入每任务 12 次试玩预算。"
+                    "可直接重跑同一场景并评审截图，系统复用本任务当前版本结果。\n" +
+                    "\n".join(f"- {s['device']}：{s['name']}" for s in task["regression_scenarios"]))
+    if task.get("visual_obligations"):
+        text.append("# 视觉问题逐项复验\n历史问题不会因新报告未提及而消失。重跑下列原场景，"
+                    "review_playtest 会按相同设备、场景和截图标签逐项确认修复；修改验收清单也不会自动清除问题。\n"
+                    + json.dumps(task["visual_obligations"], ensure_ascii=False))
+    if run["plan_summary"]:
+        text.append(f"# 制作方案\n{run['plan_summary']}")
+    if upstream:
+        root = team.services.storage.game_dir(run["project_id"])
+        has_evidence = any(t.get(key) for t in upstream for key in ("engine_checks", "qa", "experience", "peer_review_report"))
+        revision = team.services.storage.game_revision(run["project_id"]) if has_evidence else ""
+        acceptance_hash = contract_hash(run["acceptance"]) if run.get("acceptance") else None
+        text.append("# 上游任务成果\n" + "\n\n".join(
+            task_handoff(t, team._roles(run)[t['role']].name, root, revision, acceptance_hash)
+            for t in upstream))
+    skipped = [t for t in run["tasks"] if optional_skip(t) and not t.get("superseded")]
+    if skipped:
+        text.append("# 已跳过的可选能力\n" + "\n".join(f"- {t['title']}：{t['result']}" for t in skipped))
+    if run["mode"] == "team":
+        # 非直接上游的已完成任务也给摘要，避免只看到依赖链上的一小部分。
+        others = [t for t in team._active_tasks(run)
+                  if t["status"] == "completed" and t["id"] not in task["depends_on"]]
+        if others:
+            text.append("# 团队其他已完成工作\n" + "\n".join(
+                f"- {team._roles(run)[t['role']].name}·{t['title']}：{t['result'][:PROGRESS_LIMIT]}"
+                + (f"（产出：{', '.join(t['artifacts'][:10])}）" if t["artifacts"] else "") for t in others))
+        notes = run.get("notes", [])[-NOTES_IN_BRIEF:]
+        text.append("# 团队笔记\n" + (format_notes(notes, team._roles(run)) if notes else "暂无。")
+                    + "\n工作中用 read_notes 查看并行同伴的最新笔记。确定了其他专家需要遵守的文件归属、接口、"
+                      "数值或风格，或遇到会影响他人的问题时，用 post_note 记录。")
+    return "\n\n".join(text)
+
+
+def replan_brief(team, run: dict, project: dict, done: list[str]) -> str:
+    lines = []
+    for t in team._active_tasks(run):
+        line = f"- [{t['status']}] {t['id']}（{t['role']}）{t['title']}"
+        if t["status"] == "completed":
+            line += f"：{t['result'][:PROGRESS_LIMIT]}"
+        else:
+            line += f"\n  未完成原因：{t['error'] or t['termination_reason'] or t['status']}"
+            if t["result"]:
+                line += f"\n  已有进展：{t['result'][:PROGRESS_LIMIT]}"
+        if t["artifacts"]:
+            line += f"\n  产出：{', '.join(t['artifacts'][:20])}"
+        if verdict := t.get("qa"):
+            line += f"\n  测试结论：{'通过' if verdict['passed'] else '未通过'}；{verdict['summary']}"
+        lines.append(line)
+    text = [f"用户需求：{run['prompt']}",
+            f"项目：{project['name']}（引擎 {project['engine']}，{project['dimension'].upper()}）",
+            f"原制作方案：{run['plan_summary']}", "# 本次运行的任务现状\n" + "\n".join(lines)]
+    if run.get("notes"):
+        text.append("# 团队笔记\n" + format_notes(run["notes"][-NOTES_IN_BRIEF:], team._roles(run)))
+    if evidence := failure_brief(run):
+        text.append(evidence)
+    text.append("# 请重新规划\n部分任务没有完成。请分析原因后调用 submit_plan 提交补救计划：\n"
+                "- 只为未完成的部分新增任务，使用新的任务 id，不要重做已完成的工作；工程文件和资产都会保留。\n"
+                f"- 可以依赖已完成的任务：{', '.join(done) or '无'}；不能依赖未成功的任务，需要时新建替代任务。\n"
+                "- 因步数耗尽或缺少产出而未完成的任务，拆成更小的任务，并要求先检查现有文件、在其基础上继续。\n"
+                "- 因模型或服务故障失败的任务可以按原要求重试；被跳过的下游任务需要重新安排。\n"
+                "- 系统会自动补上覆盖全部新任务的最终 QA。")
+    return "\n\n".join(text)
+
+
+def attachments_prompt(items: list[dict]) -> str:
+    if not items:
+        return ""
+    lines = ["# 用户附件", "用户随需求附上了以下资料，请结合需求使用，不要忽略："]
+    for item in items:
+        if item["kind"] == "asset":
+            origin = "用户上传" if item.get("source") == "upload" else "项目已有产物"
+            lines.append(f"- 资产 {item['ref']}「{item['name']}」（{ASSET_KIND_LABEL.get(item.get('asset_kind'), '资料')}，{origin}）")
+        else:
+            lines.append(f"- 工程文件 {item['ref']}")
+    lines.append("资产用 list_assets 查看详情、import_asset 导入工程，图片可作为 generate_3d_model 的 image_asset_id；工程文件用 read_file 查看。")
+    return "\n".join(lines)

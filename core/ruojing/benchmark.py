@@ -46,6 +46,36 @@ def suite():
     return data
 
 
+def validate_task_inputs(spec, args):
+    """Validate declared task dependencies before creating output or calling a model."""
+    selected = getattr(args, "case", None)
+    cases = [case for case in spec["cases"] if not selected or case["id"] in selected]
+    unknown = set(selected or []) - {case["id"] for case in spec["cases"]}
+    if unknown:
+        raise ValueError("未知任务：" + ", ".join(sorted(unknown)))
+    required_cases = []
+    for case in cases:
+        required = case.get("required_knowledge", [])
+        if (not isinstance(required, list) or any(not isinstance(title, str) or not title.strip() for title in required)
+                or len(set(required)) != len(required) or (case.get("knowledge_case") and not required)):
+            raise ValueError(f"任务 {case['id']} 须声明有效的 required_knowledge 依赖")
+        for title in required:
+            matches = [entry for entry in spec.get("knowledge", []) if entry.get("title") == title]
+            if (len(matches) != 1 or not isinstance(matches[0].get("content"), str)
+                    or not matches[0]["content"].strip()):
+                raise ValueError(f"任务 {case['id']} 缺少唯一、完整的知识规范：{title}")
+        if required:
+            required_cases.append(case["id"])
+    comparing = any(getattr(args, key, None) for key in
+                    ("compare_harness", "compare_web_skill", "compare_agent_settings"))
+    if (getattr(args, "mode", "self-check") == "live" and comparing and required_cases
+            and getattr(args, "knowledge", "off") != "on"):
+        raise ValueError("配对对照的任务缺少必需知识规范：" + "、".join(required_cases)
+                         + "。请设置 --knowledge on，让两组查阅相同完整规范，或用 --case 排除这些任务。"
+                           "知识开关消融请单独使用 --knowledge compare。")
+    return cases
+
+
 def seed_game(root, variant):
     shutil.copytree(FIXTURE, root, dirs_exist_ok=True)
     if variant == "broken-restart":
@@ -240,16 +270,28 @@ async def evaluate(browser, root, output, groups):
                 and c["x"] + c["width"] <= min(width, observation.get("viewport", {}).get("width", 0)) + 1
                 and c["y"] + c["height"] <= min(height, observation.get("viewport", {}).get("height", 0)) + 1
                 for observation in observations for c in observation.get("controls", []) if c.get("width", 0) > 0 and c.get("height", 0) > 0)
-            checks[prefix + "runtime"] = bool(result["ok"])
+            # Assertion failures are separate from browser/runtime errors. Missing
+            # diagnostics cannot establish that a scene ran without errors.
+            errors = result.get("errors")
+            runtime_ok = isinstance(errors, list) and not errors
+            checks[prefix + "runtime"] = runtime_ok
+            expected_labels = {step.label for step in scenario.steps if step.expect}
+            observed_labels = {check["label"] for check in result["checks"]}
             save(folder / "report.json", result)
             results.append({"device": device, "scenario": scenario.name, "ok": result["ok"],
+                            "runtime_ok": runtime_ok,
+                            "runtime_errors": len(errors) if isinstance(errors, list) else None,
+                            "failed_assertions": [check["label"] for check in result["checks"] if not check["passed"]],
+                            "unverified_assertions": sorted(expected_labels - observed_labels),
                             "report": (folder / "report.json").relative_to(output).as_posix()})
     if "module-contract" in groups:
         try:
             checks["contract/main-preserved"] = (root / "src/main.js").read_bytes() == (INPUT_FIXTURE / "src/main.js").read_bytes()
         except OSError:
             checks["contract/main-preserved"] = False
-    return {"passed": bool(checks) and all(checks.values()), "checks": checks, "scenarios": results}
+    return {"metrics_version": 2,
+            "passed": bool(checks) and all(checks.values()) and all(scene["ok"] for scene in results),
+            "checks": checks, "scenarios": results}
 
 
 def regression(before, after):
@@ -261,7 +303,7 @@ def regression(before, after):
 
 class MeteredModel:
     def __init__(self, config, limit, *, on_call=None):
-        self.client = OpenAICompatible(lambda: config, retries=0, stream_retries=0, timeout=120)
+        self.client = OpenAICompatible(lambda: config, retries=0, stream_retries=0, rate_retries=0, timeout=120)
         self.limit, self.calls, self.responses = limit, 0, 0
         self.request_limit_hit = False
         self.usage = {"prompt_tokens": 0, "completion_tokens": 0}
@@ -351,7 +393,11 @@ def _rollup(rows):
     completion_tokens = sum(r["usage"].get("completion_tokens", 0) for r in usage_rows) if len(usage_rows) == len(rows) and rows else None
     total_tokens = (prompt_tokens + completion_tokens) if prompt_tokens is not None and completion_tokens is not None else None
     recovery = {name: sum(r[name] for r in rows) if rows and all(type(r.get(name)) is int and r[name] >= 0 for r in rows)
-                else None for name in ("repair_rounds", "replans", "repeated_failures")}
+                else None for name in ("repair_rounds", "replans", "repeated_failures", "session_resumes", "agent_sessions")}
+    # 服务商未逐次报告缓存命中时保持未知，不把缺失当作零命中。
+    cached = (sum(r["cached_prompt_tokens"] for r in rows) if prompt_tokens is not None
+              and all(type(r.get("cached_prompt_tokens")) is int for r in rows) else None)
+    recovery.update(cached_prompt_tokens=cached, uncached_prompt_tokens=prompt_tokens - cached if cached is not None else None)
     return {"attempts": len(rows), "successes": sum(bool(r.get("success")) for r in rows),
             "success_rate": sum(bool(r.get("success")) for r in rows) / len(rows) if rows else None,
             "modification_attempts_with_baseline": len(modifications),
@@ -396,7 +442,7 @@ def summarize(records):
 
 
 async def run_case(case, spec, output, browser, config, args, knowledge_mode="off", *, skill=None, on_model_call=None,
-                   harness=None):
+                   harness=None, agent_overrides=None):
     started = time.monotonic()
     meter = model = MeteredModel(config, args.max_requests, on_call=on_model_call)
     cassette = getattr(args, "cassette_path", None)
@@ -411,18 +457,22 @@ async def run_case(case, spec, output, browser, config, args, knowledge_mode="of
                          "model": config["model"], "vision_model": config["model"], "task_models": task_models},
                          "concurrency": {"tasks": 1, "llm": 1},
                          "engines": {"browser_path": browser}, "agent": {"max_steps": 20,
-                         "max_run_tokens": getattr(args, "max_run_tokens", 0)}})
+                         "max_run_tokens": getattr(args, "max_run_tokens", 0), **(agent_overrides or {})}})
     svc.reload()
     team = Team(svc)
     replayed = getattr(args, "cassette_mode", "") == "replay"
     record = {"case": case["id"], "kind": case["kind"], "mode": "live", "knowledge_mode": knowledge_mode,
               "execution_mode": getattr(args, "execution_mode", "team"), "task_models": task_models,
-              "success": False, "model": config["model"], "currency": args.currency, "human_interventions": 0,
+              "production_route": getattr(args, "production_route", None) or "auto",
+              "agent_overrides": dict(agent_overrides or {}), "success": False, "model": config["model"], "currency": args.currency, "human_interventions": 0,
               "knowledge_reads_count": 0, "knowledge_read_chars": 0, "replayed": replayed,
               "cassette": ({"mode": getattr(args, "cassette_mode", "replay"), "path": str(cassette)}
                            if cassette else None),
               "prices_per_million": {"input": args.input_price, "output": args.output_price,
                                      "cached_input": getattr(args, "cached_input_price", None)}}
+    required = list(case.get("required_knowledge", []))
+    record["task_input"] = dict(required_knowledge=required,
+        missing_knowledge=required if knowledge_mode == "off" else [], complete=not required or knowledge_mode == "on")
     record.update(conditions_sha=harness_digest(conditions(config, args)), suite_sha=spec["sha256"])
     before = None
     try:
@@ -453,7 +503,8 @@ async def run_case(case, spec, output, browser, config, args, knowledge_mode="of
         prompt = case["prompt"] + "\n固定验收规格：\n" + spec["contract"]
         run = team.start(pid, prompt, mode=record["execution_mode"], quality="medium",
                          role="web_engineer" if record["execution_mode"] == "expert" else None,
-                         harness_id=harness.id if harness is not None else "default")
+                         harness_id=harness.id if harness is not None else "default",
+                         production_route=record["production_route"])
         if isinstance(model, CassetteModel):
             model.bind("run", run["id"])
         record["run_id"] = run["id"]
@@ -471,6 +522,8 @@ async def run_case(case, spec, output, browser, config, args, knowledge_mode="of
         failures = refresh_failures(run)
         record.update(repair_rounds=run.get("recovery", {}).get("fixes", 0),
                       replans=run.get("recovery", {}).get("replans", 0),
+                      session_resumes=run.get("recovery", {}).get("session_resumes", 0),
+                      agent_sessions=len(run.get("session_model_calls", {})),
                       repeated_failures=failures["repeated_across_rounds"])
         reviews = [task for task in run["tasks"] if task.get("peer_review")]
         record["peer_review"] = dict(tasks=len(reviews), reported=sum(bool(task.get("peer_review_report")) for task in reviews),
@@ -507,6 +560,9 @@ async def run_case(case, spec, output, browser, config, args, knowledge_mode="of
         if getattr(args, "cached_input_price", None) is not None and not replayed:
             models, cost = meter.costs(args.input_price, args.output_price, getattr(args, "model_prices", None),
                                        cached_input_price=args.cached_input_price)
+        completed = [row for row in meter.call_records if row["status"] == "completed"]
+        record["cached_prompt_tokens"] = (sum(row["cached_tokens"] for row in completed) if model.usage_complete
+                                          and all(type(row.get("cached_tokens")) is int for row in completed) else None)
         record.update(elapsed_seconds=round(time.monotonic() - started, 3), model_requests=model.calls,
                       request_limit_hit=meter.request_limit_hit,
                       model_responses=model.responses, usage=model.usage, usage_complete=model.usage_complete,
@@ -524,14 +580,45 @@ def markdown(report):
     lines = ["# Web 真实任务基准", "", f"套件：`{report['suite']['id']}`，摘要：`{report['suite']['sha256']}`。", "",
              f"模式：{mode}（知识设置：{report.get('knowledge', 'off')}）；状态：{status}。已记录真实任务次数：{summary['attempts']}；成功率：{success_rate}。"
              + (" cassette 回放不计入真实任务汇总。" if cassette and cassette.get("mode") == "replay" else ""),
-             "", "| 任务 | 组别 | 类型 | 知识 | 模式 | 结果 | 耗时（秒） | 模型请求 | 总 Token | 知识查阅 | 估算费用 |",
-             "| --- | --- | --- | --- | --- | --- | ---: | ---: | ---: | ---: | ---: |"]
+             "", "结果要求运行完成、静态校验与独立浏览器断言全部通过；运行状态与浏览器断言分列，"
+             "预算暂停等未完成的运行即使工程已修好也记为 False。",
+             "", "| 任务 | 组别 | 类型 | 知识 | 模式 | 结果 | 运行状态 | 浏览器断言 | 耗时（秒） | 模型请求 | 总 Token | 知识查阅 | 估算费用 |",
+             "| --- | --- | --- | --- | --- | --- | --- | --- | ---: | ---: | ---: | ---: | ---: |"]
     for r in report["records"]:
         usage = r.get("usage") or {}
         total_tok = (usage.get("prompt_tokens", 0) + usage.get("completion_tokens", 0)) if r.get("usage_complete") else "—"
+        run_status = r.get("run_status") or "—"
+        if r.get("pause_reason"):
+            run_status += f"（{r['pause_reason']}）"
+        after = r.get("after") or {}
+        checks = after.get("checks") or {}
+        browser = (f"{'通过' if after.get('passed') else '未通过'} {sum(map(bool, checks.values()))}/{len(checks)}"
+                   if "passed" in after else "—")
         lines.append(f"| {r['case']} | {r.get('arm', '—')} | {r['kind']} | {r.get('knowledge_mode', '—')} | {r['mode']} | "
-                     f"{r.get('success', r.get('expected_result_verified', False))} | {r.get('elapsed_seconds', '—')} | "
+                     f"{r.get('success', r.get('expected_result_verified', False))} | {run_status} | {browser} | "
+                     f"{r.get('elapsed_seconds', '—')} | "
                      f"{r.get('model_requests', 0)} | {total_tok} | {r.get('knowledge_reads_count', 0)} | {r.get('estimated_cost', '未知')} |")
+    detailed = [row for row in report["records"] if (row.get("after") or {}).get("metrics_version") == 2]
+    if detailed:
+        lines += ["", "## 浏览器场景明细", "",
+                  "运行错误只统计浏览器、脚本及资源错误；行为断言失败不再重复记为运行错误。"
+                  "缺少观测的断言列为未验证，仍不能通过验收。场景总结果单独统计。",
+                  "", "| 任务 | 组别 | 场景通过 | 运行错误 | 行为断言失败 | 未验证断言 |",
+                  "| --- | --- | ---: | ---: | ---: | ---: |"]
+        for row in detailed:
+            scenes = row["after"]["scenarios"]
+            errors = (sum(scene["runtime_errors"] for scene in scenes)
+                      if all(type(scene.get("runtime_errors")) is int for scene in scenes) else "未知")
+            lines.append(f"| {row['case']} | {row.get('arm', '—')} | "
+                         f"{sum(bool(scene['ok']) for scene in scenes)}/{len(scenes)} | {errors} | "
+                         f"{sum(len(scene['failed_assertions']) for scene in scenes)} | "
+                         f"{sum(len(scene['unverified_assertions']) for scene in scenes)} |")
+    missing_inputs = [row for row in report["records"] if row.get("task_input", {}).get("missing_knowledge")]
+    if missing_inputs:
+        lines += ["", "以下任务未提供必需规范，属于缺少资料的知识消融，不能用于其他策略的完整输入对照：", ""]
+        for row in missing_inputs:
+            lines.append(f"- {row['case']} / {row.get('arm', row.get('knowledge_mode', '—'))}："
+                         + "、".join(row["task_input"]["missing_knowledge"]))
     if comp := summary.get("knowledge_comparison"):
         off, on = summary["by_knowledge"]["off"], summary["by_knowledge"]["on"]
         lines += ["", "## 知识开/关对照汇总", "",
@@ -551,6 +638,9 @@ def markdown(report):
         lines += harness_markdown(report["harness_comparison"]).splitlines()
     if report.get("skill_comparison") is not None:
         lines += harness_markdown(report["skill_comparison"], "网页小游戏 Skill").splitlines()
+    if report.get("settings_comparison") is not None:
+        lines += ["", "候选组运行开关：`" + json.dumps(report["agent_settings_arms"]["candidate"], ensure_ascii=False) + "`"]
+        lines += harness_markdown(report["settings_comparison"], "运行开关").splitlines()
     lines += ["", "self-check 仅验证固定夹具和浏览器判定器，不计入真实模型成功率。费用缺失保持未知，不按零计算。",
               "状态断言结合真实输入、可见文本与截图；本套件不测量真人趣味性、复杂项目能力或竞品排名。",
               "人工介入统计仅覆盖本执行器记录的补充指令；该入口无人值守，不接受外部修改工程。"]
@@ -558,14 +648,14 @@ def markdown(report):
 
 
 def expected_seed_result(result, broken):
-    if not result.get("checks"):
+    if not result.get("checks") or any(scene.get("unverified_assertions") for scene in result.get("scenarios", [])):
         return False
     failed = [key for key, passed in result["checks"].items() if not passed]
     if broken == "broken-mobile-layout":
         return set(failed) == {"mobile/core/layout", "mobile/core/touch-targets"}
     if broken is not True and broken != "broken-restart":
-        return not failed
-    return bool(failed) and all(key.endswith(("reset-moves", "reset-after-loss", "runtime")) for key in failed) and all(
+        return bool(result.get("passed")) and not failed
+    return bool(failed) and all(key.endswith(("reset-moves", "reset-after-loss")) for key in failed) and all(
         not result["checks"].get(f"{device}/core/reset-moves", True) for device in ("desktop", "mobile"))
 
 
@@ -608,6 +698,8 @@ async def execute(args, config=None):
     # Neither edits to bundle directories nor caller-side configuration changes
     # may affect later arms of the same experiment.
     args, config = copy.deepcopy(args), copy.deepcopy(config)
+    spec = suite()
+    cases = validate_task_inputs(spec, args)
     snapshots, validations = freeze(args)
     skill_methods = None
     if baseline_path := getattr(args, "compare_web_skill", None):
@@ -620,12 +712,13 @@ async def execute(args, config=None):
                          "candidate": dict(candidate, id=builtin["id"], version=builtin["version"])}
         snapshots["candidate"] = snapshots["baseline"]
         validations["candidate"] = validations["baseline"]
+    settings_arms = None
+    if overrides := getattr(args, "compare_agent_settings", None):
+        # 两组共用同一份冻结的 Harness，只有候选组覆盖所列的运行开关。
+        settings_arms = {"baseline": {}, "candidate": dict(overrides)}
+        snapshots["candidate"] = snapshots["baseline"]
+        validations["candidate"] = validations["baseline"]
     comparing = "candidate" in snapshots
-    spec = suite()
-    cases = [case for case in spec["cases"] if not args.case or case["id"] in args.case]
-    unknown = set(args.case or []) - {case["id"] for case in spec["cases"]}
-    if unknown:
-        raise ValueError("未知任务：" + ", ".join(sorted(unknown)))
     knowledge_setting = getattr(args, "knowledge", "off") or "off"
     modes = KNOWLEDGE_MODES if knowledge_setting == "compare" and args.mode == "live" else (
         ("on",) if knowledge_setting == "on" else ("off",))
@@ -643,7 +736,7 @@ async def execute(args, config=None):
     condition_sha = harness_digest(frozen_conditions) if config else None
     expected = [dict(case=case["id"], kind=case["kind"], knowledge_mode=modes[0], repetition=rep, arm=arm)
                 for rep in range(1, args.repeat + 1) for case in cases for arm in snapshots] if comparing else []
-    report = {"schema_version": 2, "status": "running", "mode": args.mode, "knowledge": knowledge_setting, "suite": spec,
+    report = {"schema_version": 3, "status": "running", "mode": args.mode, "knowledge": knowledge_setting, "suite": spec,
               "harnesses": harnesses, "runtime": runtime, "expected": expected, "execution_order": [],
               "conditions": frozen_conditions, "conditions_sha": condition_sha,
               "execution_mode": getattr(args, "execution_mode", "team"),
@@ -657,12 +750,17 @@ async def execute(args, config=None):
               "records": [], "summary": summarize([])}
     if skill_methods:
         report["skill_methods"] = skill_methods
+    if settings_arms:
+        report["agent_settings_arms"] = settings_arms
 
     def checkpoint():
         report["summary"] = summarize(report["records"])
         if skill_methods:
             report["skill_comparison"] = comparison(report["records"], expected, harnesses, condition_sha, runtime,
                                                     spec["sha256"], skill_methods=skill_methods)
+        elif settings_arms:
+            report["settings_comparison"] = comparison(report["records"], expected, harnesses, condition_sha, runtime,
+                                                       spec["sha256"], settings_arms=settings_arms)
         elif comparing:
             report["harness_comparison"] = comparison(report["records"], expected, harnesses, condition_sha, runtime, spec["sha256"])
         save(output / "report.json", report)
@@ -689,7 +787,8 @@ async def execute(args, config=None):
                         else:
                             record = await run_case(case, spec, folder, args.browser, copy.deepcopy(config), args,
                                                     knowledge_mode=k_mode, harness=snapshots[arm],
-                                                    **({"skill": skill_methods[arm]} if skill_methods else {}))
+                                                    **({"skill": skill_methods[arm]} if skill_methods else {}),
+                                                    **({"agent_overrides": settings_arms[arm]} if settings_arms else {}))
                         record.update(repetition=repetition + 1, arm=arm)
                         save(folder / "result.json", record)
                         report["records"].append(record)

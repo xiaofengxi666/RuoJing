@@ -25,9 +25,22 @@ ToolCallCallback = Callable[["ToolCall", int], Awaitable[None] | None]
 
 
 class LLMError(RuntimeError):
-    def __init__(self, message: str, *, code: str = "model_error"):
+    def __init__(self, message: str, *, code: str = "model_error", status: int | None = None):
         super().__init__(message)
         self.code = code
+        self.status = status  # 服务端明确拒绝请求时的 HTTP 状态码
+
+    @property
+    def rejected(self) -> bool:
+        """服务端以 4xx 明确拒绝、未处理请求（408/429 除外）：不产生用量，预算可释放预留。"""
+        return type(self.status) is int and 400 <= self.status < 500 and self.status not in {408, 429}
+
+
+# 限流与过载单独计数：分钟级限流窗口远长于普通网络抖动的退避，几秒内连试几次只会全部失败。
+RATE_LIMIT_STATUS = {429, 503, 529}
+RATE_LIMIT_BASE_DELAY, RATE_LIMIT_MAX_DELAY = 10, 120
+# 服务端要求等待更久时不占着并发通道空等，交给运行级暂停。
+RATE_LIMIT_MAX_WAIT = 300
 
 
 @dataclass
@@ -76,7 +89,7 @@ class ChatModel(Protocol):
                    on_delta: DeltaCallback | None = None, model: str | None = None,
                    on_retry: RetryCallback | None = None, max_tokens: int | None = None,
                    on_tool_call: ToolCallCallback | None = None,
-                   reasoning_effort: str | None = None) -> ChatResult: ...
+                   reasoning_effort: str | None = None, escalate_output: bool = False) -> ChatResult: ...
 
 
 def image_part(path: Path) -> dict:
@@ -194,10 +207,11 @@ def supports_reasoning_control(base_url: str, model: str) -> bool:
 
 class OpenAICompatible:
     def __init__(self, config: Callable[[], dict], retries: int | None = None, timeout: float = 300,
-                 stream_retries: int | None = None):
+                 stream_retries: int | None = None, rate_retries: int | None = None):
         self._config = config
         self._retries = retries
         self._stream_retries = stream_retries
+        self._rate_retries = rate_retries
         self._timeout = timeout
         # 同一事件循环内复用连接池，避免每一步都重新建立 TCP/TLS 连接。
         self._clients: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
@@ -214,12 +228,12 @@ class OpenAICompatible:
             await client.aclose()
 
     async def chat(self, messages, tools=None, *, on_delta=None, model=None, on_retry=None, max_tokens=None,
-                   on_tool_call=None, reasoning_effort=None) -> ChatResult:
+                   on_tool_call=None, reasoning_effort=None, escalate_output=False) -> ChatResult:
         cfg = self._config()
         from .model_policy import ModelCapabilityError, prepare_request
         try:
             limit, effective_effort = prepare_request(cfg, messages, tools, model=model,
-                max_tokens=max_tokens, reasoning_effort=reasoning_effort)
+                max_tokens=max_tokens, reasoning_effort=reasoning_effort, escalated=escalate_output)
         except ModelCapabilityError as error:
             raise LLMError(str(error), code="model_capability") from None
         if not cfg.get("api_key") and "127.0.0.1" not in cfg.get("base_url", "") and "localhost" not in cfg.get("base_url", ""):
@@ -248,31 +262,47 @@ class OpenAICompatible:
             body["tool_choice"] = "auto"
         headers = {"Authorization": f"Bearer {cfg.get('api_key', '')}"}
         url = cfg["base_url"].rstrip("/") + "/chat/completions"
-        limits = {False: self._retries if self._retries is not None else int(cfg.get("max_retries", 3)),
-                  True: self._stream_retries if self._stream_retries is not None else int(cfg.get("max_stream_retries", 2))}
-        # 连接/限流失败与输出中途断开分开计数：前者尚无输出，后者需要丢弃已推送的文本片段。
-        used = {False: 0, True: 0}
+        limits = {"request": self._retries if self._retries is not None else int(cfg.get("max_retries", 3)),
+                  "stream": self._stream_retries if self._stream_retries is not None else int(cfg.get("max_stream_retries", 2)),
+                  "rate": self._rate_retries if self._rate_retries is not None else int(cfg.get("max_rate_limit_retries", 6))}
+        # 连接失败、限流与输出中途断开分开计数：前两者尚无输出，后者需要丢弃已推送的文本片段。
+        used = dict.fromkeys(limits, 0)
         while True:
             try:
                 if on_tool_call is not None:
                     result = await self._stream(url, headers, body, on_delta, on_tool_call)
                 else:
                     result = await self._stream(url, headers, body, on_delta)
-                result.retries = used[False] + used[True]
+                result.retries = sum(used.values())
                 return result
             except _Retryable as error:
-                if used[error.stream] >= limits[error.stream]:
-                    raise LLMError(str(error), code=error.code) from None
+                # 长时间等待限流只给能把等待告知用户的调用方（传入 on_retry 的专家主循环）。
+                # 画布、模板草稿和工具内的模型调用外层有自己的超时，长等待只会把明确的限流报错变成超时。
+                kind = "stream" if error.stream else "rate" if error.rate and on_retry is not None else "request"
+                # 限流用专门的错误码：运行层据此暂停并保留检查点，而不是把任务判为失败。
+                code = "rate_limited" if error.rate else error.code
+                if used[kind] >= limits[kind]:
+                    raise LLMError(str(error), code=code) from None
                 # A long server delay must not be shortened into an early retry.
-                if error.retry_after is not None and error.retry_after > 60:
-                    raise LLMError(f"{error}；服务要求等待超过 60 秒，请稍后继续。", code=error.code) from None
-                used[error.stream] += 1
-                attempt = used[error.stream]
-                delay = error.retry_after if error.retry_after is not None else min(30, 2 ** attempt * random.uniform(0.9, 1.1))
+                longest = RATE_LIMIT_MAX_WAIT if kind == "rate" else 60
+                if error.retry_after is not None and error.retry_after > longest:
+                    raise LLMError(f"{error}；服务要求等待超过 {longest} 秒，请稍后继续。", code=code) from None
+                used[kind] += 1
+                attempt = used[kind]
+                if error.retry_after is not None:
+                    delay = error.retry_after
+                elif kind == "rate":
+                    # 较大的抖动避免并行专家同相位重试、彼此再次触发限流。
+                    delay = (min(RATE_LIMIT_MAX_DELAY, RATE_LIMIT_BASE_DELAY * 2 ** (attempt - 1))
+                             * random.uniform(0.7, 1.3))
+                else:
+                    delay = min(30, 2 ** attempt * random.uniform(0.9, 1.1))
                 if on_retry:
-                    data = {"attempt": attempt, "max_retries": limits[error.stream],
+                    data = {"attempt": attempt, "max_retries": limits[kind],
                             "delay_seconds": round(delay, 2), "reason": str(error)}
-                    if error.stream:
+                    if kind == "rate":
+                        data["kind"] = "rate_limit"
+                    if kind == "stream":
                         # 工具在完整响应前从不执行，重新采样是安全的；界面需丢弃未完成的流式文本。
                         data.update(kind="stream", reset=error.emitted)
                     pending = on_retry(data)
@@ -305,13 +335,15 @@ class OpenAICompatible:
                     if response.status_code == 429 and _quota_error(text):
                         raise LLMError(f"LLM 账户额度或余额不足（HTTP 429），请充值或更换 API Key 后继续：{text[:300]}",
                                        code="quota_exceeded")
-                    raise _Retryable(f"LLM 服务暂时不可用 HTTP {response.status_code}",
-                                     retry_after=_retry_hint(response.headers, text))
+                    limited = response.status_code in RATE_LIMIT_STATUS
+                    raise _Retryable(f"LLM 服务{'限流或过载' if limited else '暂时不可用'} HTTP {response.status_code}",
+                                     retry_after=_retry_hint(response.headers, text), rate=limited)
                 if response.status_code >= 400:
                     text = (await response.aread()).decode("utf-8", "replace")
                     code = ("context_limit" if response.status_code in {400, 413} and _context_error(text)
                             else "quota_exceeded" if _quota_error(text) else "model_error")
-                    raise LLMError(f"LLM 请求失败 HTTP {response.status_code}: {text[:500]}", code=code)
+                    raise LLMError(f"LLM 请求失败 HTTP {response.status_code}: {text[:500]}", code=code,
+                                   status=response.status_code)
                 async for payload in _sse_payloads(response):
                     if payload == "[DONE]":
                         break
@@ -398,10 +430,11 @@ class OpenAICompatible:
 
 class _Retryable(Exception):
     def __init__(self, message: str, *, retry_after: float | None = None, stream: bool = False,
-                 code: str = "model_error", emitted: bool = False):
+                 code: str = "model_error", emitted: bool = False, rate: bool = False):
         super().__init__(message)
         self.retry_after = retry_after
         self.stream = stream  # 输出中途失败，按流重试预算计数
+        self.rate = rate  # 限流或过载，可按独立预算等待更久
         self.code = code
         self.emitted = emitted  # 已向界面推送过文本片段
 

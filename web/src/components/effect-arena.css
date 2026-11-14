@@ -1,0 +1,92 @@
+.effect-arena-page {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  max-width: 1420px;
+  margin: 0 auto;
+  padding: 30px 42px 34px;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  color: var(--text);
+}
+.arena-heading { display: flex; justify-content: space-between; align-items: flex-end; gap: 24px; margin-bottom: 20px; }
+.arena-heading h1 { margin: 0 0 8px; font-size: 30px; font-weight: 600; letter-spacing: -1px; }
+.arena-heading p { margin: 0; color: var(--text-dim); font-size: 13px; }
+.arena-heading .btn { font-size: 12px; }
+.arena-back { display: none; }
+.arena-workspace { flex: 1; min-height: 480px; display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 20px; }
+/* 场地始终是夜色，不随浅色主题变化 */
+.arena-stage { position: relative; min-height: 0; border-radius: 16px; overflow: hidden; background: #04050b; color: #dfe8ff; user-select: none; }
+.arena-view { position: absolute; inset: 0; }
+.arena-view canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
+.arena-overlay { touch-action: none; cursor: grab; }
+.arena-overlay:active { cursor: grabbing; }
+/* 四角压暗，把视线收向场地中央 */
+.arena-stage::after { content: ''; position: absolute; inset: 0; pointer-events: none; background: radial-gradient(ellipse at 50% 50%, transparent 45%, #000000b3 120%); }
+.arena-hud, .arena-dock, .arena-unsupported { position: absolute; z-index: 1; }
+.arena-hud { top: 14px; right: 20px; display: grid; justify-items: end; gap: 2px; pointer-events: none; }
+.arena-hud > span { font-size: 12px; letter-spacing: 1px; opacity: .6; }
+.arena-combo { font-size: 44px; line-height: 1.1; font-weight: 900; font-style: italic; color: #fff; text-shadow: 0 0 18px #ff8a3c, 0 0 4px #ff5a1c; transform-origin: right center; animation: arena-pop .32s ease-out; }
+.arena-combo small { margin-left: 4px; font-size: 17px; color: #ffd27a; }
+@keyframes arena-pop { from { transform: scale(1.45); } to { transform: scale(1); } }
+/* 底部一栏：操作提示在上，招式按钮在下；按钮换行时提示跟着上移。空白处不挡拖动镜头 */
+.arena-dock { left: 12px; right: 12px; bottom: 16px; display: grid; justify-items: center; gap: 10px; pointer-events: none; }
+.arena-hint { margin: 0; font-size: 11px; letter-spacing: 1px; text-align: center; opacity: .42; }
+.arena-skills { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; pointer-events: auto; }
+.arena-skills button {
+  padding: 9px 14px;
+  border: 1px solid #96b4ff47;
+  border-radius: 12px;
+  background: #1016309e;
+  backdrop-filter: blur(6px);
+  color: #e6eeff;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 1px;
+  cursor: pointer;
+  transition: transform .12s, border-color .2s, box-shadow .2s;
+}
+.arena-skills button:hover { transform: translateY(-2px); border-color: #aac8ff99; box-shadow: 0 6px 22px #508cff40; }
+.arena-skills button:active { transform: translateY(1px) scale(.97); }
+.arena-skills kbd { margin-right: 6px; padding: 0; border: 0; background: none; font: inherit; font-size: 11px; opacity: .55; }
+.arena-unsupported { inset: 0; margin: 0; display: grid; place-items: center; padding: 24px; text-align: center; font-size: 13px; color: #c9d2ea; }
+
+.arena-panel { min-width: 0; padding: 18px; border: 1px solid var(--border); border-radius: 16px; background: var(--bg-panel); overflow-y: auto; }
+.arena-panel fieldset { min-width: 0; margin: 0 0 16px; padding: 0 0 16px; border: 0; border-bottom: 1px solid var(--border); }
+.arena-panel legend { padding: 0; margin-bottom: 8px; font-size: 13px; font-weight: 600; }
+.arena-slider { display: grid; grid-template-columns: 66px minmax(0, 1fr) 38px; align-items: center; gap: 10px; min-height: 32px; font-size: 11px; }
+.arena-slider input { width: 100%; min-height: 0; height: 16px; padding: 0; margin: 0; border: 0; background: none; box-shadow: none; accent-color: var(--brand-strong); }
+.arena-slider output { text-align: right; color: var(--text-dim); font: 10px ui-monospace, monospace; }
+.arena-switches { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 10px; }
+.arena-switches label { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; cursor: pointer; }
+.arena-switches input { width: 15px; height: 15px; min-height: 0; padding: 0; margin: 0; accent-color: var(--brand-ink); }
+.arena-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 34px; font-size: 11px; }
+.arena-row > span { white-space: nowrap; }
+.arena-speeds { display: flex; gap: 4px; }
+.arena-speeds button { padding: 5px 9px; border: 1px solid transparent; border-radius: 7px; background: transparent; color: var(--text-dim); font-size: 11px; cursor: pointer; }
+.arena-speeds button[aria-pressed=true] { background: var(--brand-soft); color: var(--brand-ink); border-color: var(--border); }
+.arena-palettes { display: flex; gap: 8px; margin-bottom: 6px; }
+.arena-palettes button { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 5px; padding: 7px 0; border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--text-dim); cursor: pointer; }
+.arena-palettes button[aria-pressed=true] { background: var(--brand-soft); color: var(--brand-ink); border-color: var(--border); }
+.arena-palettes button > span { display: grid; place-items: center; width: 25px; height: 25px; border-radius: 50%; color: #fff; }
+.arena-palettes small { font-size: 10px; }
+.arena-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.arena-note { margin: 8px 0 0; color: var(--text-dim); font-size: 10px; line-height: 1.7; }
+.arena-panel fieldset:disabled { opacity: .5; }
+@media (prefers-reduced-motion: reduce) { .arena-combo { animation: none; } .arena-skills button { transition: none; } }
+@media (max-width: 1200px) { .effect-arena-page { padding: 24px 25px 28px; } .arena-workspace { grid-template-columns: minmax(0, 1fr) 270px; } }
+@media (max-width: 900px) {
+  .arena-workspace { flex: none; grid-template-columns: minmax(0, 1fr); }
+  .arena-stage { height: min(70vh, 520px); }
+  .arena-panel { overflow: visible; }
+  .arena-heading { align-items: flex-start; flex-direction: column; gap: 12px; }
+}
+@media (max-width: 600px) {
+  .effect-arena-page { padding: 20px 16px 24px; }
+  .arena-back { display: inline-flex; align-items: center; gap: 5px; padding: 4px 0; border: 0; background: none; color: var(--brand-ink); font-size: 12px; cursor: pointer; }
+  .arena-heading h1 { font-size: 26px; }
+  .arena-skills button { padding: 7px 10px; font-size: 12px; }
+  .arena-skills kbd, .arena-hint { display: none; }
+  .arena-combo { font-size: 32px; }
+}

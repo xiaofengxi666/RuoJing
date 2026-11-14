@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import * as THREE from 'three'
-import { DEFAULT_EFFECT_OPTIONS, EFFECTS, EFFECTS_2D, EFFECTS_3D, EFFECT_FAMILIES, describeSheet, instantiateEffect, makePlayer, sheetJson } from '../src/pixel-effects.ts'
+import { ARENA_SKILLS, DEFAULT_EFFECT_OPTIONS, EFFECTS, EFFECTS_2D, EFFECTS_3D, EFFECT_FAMILIES, describeSheet, instantiateEffect, makePlayer, sheetJson } from '../src/pixel-effects.ts'
+import { ARENA_DEFAULTS, createArena, type ArenaSettings } from '../src/effects-arena.ts'
 import { canRender3D, create3DFx, stageCamera } from '../src/effects-3d.ts'
 import { createFrame, composite } from '../src/vendor/pixelfx/library.js'
 import { readCamera } from '../src/model-viewer-state.ts'
@@ -121,7 +122,7 @@ const round = (value: number) => Math.round(value * 1e4) / 1e4
 // 循环特效的周期项在 t = 时长时恰好走完整数圈，浮点误差只在小数点后很多位，按此容差比较
 const close = (a: unknown, b: unknown): boolean => Array.isArray(a) && Array.isArray(b) ? a.length === b.length && a.every((value, i) => close(value, b[i]))
   : a && b && typeof a === 'object' ? close(Object.values(a), Object.values(b as object)) : typeof a === 'number' && typeof b === 'number' ? Math.abs(a - b) < 2e-3 : a === b
-const palette = (scene: THREE.Scene) => {
+const palette = (scene: THREE.Object3D) => {
   const values: number[] = []
   scene.traverse(node => { for (const { value } of Object.values(((node as THREE.Mesh).material as THREE.ShaderMaterial | undefined)?.uniforms ?? {})) if (value instanceof THREE.Vector3) values.push(...value.toArray()) })
   return values
@@ -157,6 +158,111 @@ test('3D effects pose purely from time, loop seamlessly, end empty and vary by s
     assert.ok(Math.abs(ox - origin[0]) < .01 && Math.abs(oy - origin[1]) < .01, `${effect.id} anchor drifts to ${ox},${oy}`)
     assert.ok(Math.abs(ux - ox - unit) / unit < .02, `${effect.id} unit scale is ${ux - ox}`)
   }
+})
+
+/** 固定序列的随机数，训练场的伤害、击退方向与自动演示因此可复现。 */
+const sequence = () => { let k = 0; return () => (k = (k + .381966) % 1) }
+const quiet: ArenaSettings = { ...ARENA_DEFAULTS, auto: false, drift: false }
+const effect3D = (id: string) => EFFECTS_3D.find(effect => effect.id === id)!.module
+
+test('attack effects declare ordered hit moments and the combo chains its three moves', () => {
+  assert.deepEqual(ARENA_SKILLS.slice(0, 4).map(skill => skill.name), ['能量弹', '紫电斩', '天降陨星', '终极连招'])
+  assert.deepEqual(ARENA_SKILLS.map(skill => skill.id).sort(), EFFECTS_3D.filter(effect => effect.module.meta.hits).map(effect => effect.id).sort())
+  for (const { id, module: { meta } } of ARENA_SKILLS) {
+    const hits = meta.hits!
+    assert.ok(hits.length > 0 && hits.every(hit => hit.at >= 0 && hit.at < meta.duration && hit.power > 0), id + ' hit outside its timeline')
+    assert.deepEqual(hits.map(hit => hit.at), hits.map(hit => hit.at).sort((a, b) => a - b), id + ' hits out of order')
+  }
+  const combo = effect3D('ruojing/ultimate-combo').meta, parts = ['ruojing/energy-bolt', 'ruojing/thunder-slash', 'ruojing/sky-meteor'].map(id => effect3D(id).meta)
+  assert.equal(combo.hits!.length, parts.reduce((n, part) => n + part.hits!.length, 0))
+  assert.ok(Math.abs(combo.duration - (3.15 + parts[2].duration)) < 1e-9)
+  // 连招的画幅容得下每一招：按世界单位折算，锚点四周的余量都不小于单招
+  const room = ({ size, origin, unit }: typeof combo) => [origin[0], origin[1], size[0] - origin[0], size[1] - origin[1]].map(pixels => pixels / unit)
+  for (const part of parts) room(part).forEach((needed, side) => assert.ok(room(combo)[side] >= needed - 1e-9, `combo frame is too tight on side ${side}`))
+  // 朝固定相机摆放的刀光可以整组转向镜头
+  const slash = effect3D('ruojing/thunder-slash'), stage = slash.build({ palette: slash.meta.palette, seed: 4 })
+  stage.face!(1.2)
+  assert.equal(stage.root.rotation.y, 1.2)
+})
+
+test('the arena fires every hit once, applies adjustable feedback and cleans up after each cast', () => {
+  for (const skill of ARENA_SKILLS) {
+    const arena = createArena(ARENA_SKILLS, { ...quiet }, sequence())
+    const idle = arena.scene.children.length, { duration, loop, hits } = skill.module.meta
+    arena.cast(skill)
+    assert.equal(arena.casts.length, 1)
+    let peak = 0, stops = 0
+    // 顿帧会拖慢特效的时间，多走几秒保证播完
+    for (let i = 0; i < 60 * (duration * 2 + 4); i++) { arena.step(1 / 60); arena.pose(); peak = Math.max(peak, arena.feel.shake); if (arena.feel.hitstop > 0) stops++ }
+    assert.equal(arena.casts.length, 0, skill.id + ' never finished')
+    assert.equal(arena.scene.children.length, idle, skill.id + ' left objects in the scene')
+    assert.ok(peak > 0 && stops > 0, skill.id + ' gave no feedback')
+    assert.ok(arena.stats.total > 0)
+    assert.equal(arena.numbers.length, 0)
+    // 关掉顿帧、数字与速度线后这些反馈不再出现；循环特效播两圈，每圈的命中都算
+    const calm = createArena([skill], { ...quiet, hitstop: 0, numbers: false, lines: false }, sequence())
+    let count = 0
+    calm.onStats = stats => { if (stats.combo) count++ }
+    calm.cast(skill)
+    for (let i = 0; i < 60 * (duration * 2 + 1); i++) {
+      calm.step(1 / 60)
+      assert.ok(calm.feel.hitstop <= 0 && calm.numbers.length === 0 && calm.lines.length === 0, skill.id + ' ignores disabled feedback')
+    }
+    assert.equal(count, hits!.length * (loop ? 2 : 1), skill.id + ' hit count')
+    arena.dispose(); calm.dispose()
+  }
+})
+
+test('arena feedback scales with its settings, slow motion stretches a cast and the camera stays in range', () => {
+  const [bolt] = ARENA_SKILLS, hit = bolt.module.meta.hits![0].at
+  const reach = (settings: Partial<ArenaSettings>) => {
+    const arena = createArena([bolt], { ...quiet, hitstop: 0, ...settings }, sequence())
+    const rest = arena.center()[0], home = arena.camera.position.clone()
+    arena.cast(bolt)
+    let pushed = 0, moved = 0
+    for (let i = 0; i < 60 * 4; i++) { arena.step(1 / 60); arena.pose(); pushed = Math.max(pushed, arena.center()[0] - rest); moved = Math.max(moved, arena.camera.position.distanceTo(home)) }
+    arena.dispose()
+    return { pushed, moved }
+  }
+  const normal = reach({}), strong = reach({ knockback: 2 }), still = reach({ knockback: 0, shake: 0, punch: 0 })
+  assert.ok(normal.pushed > .05 && strong.pushed > normal.pushed * 1.5)
+  assert.ok(still.pushed < 1e-9 && still.moved < 1e-9 && normal.moved > .05)
+  // 慢动作：0.3 倍速下命中晚到，真实时间约为原来的 1 / 0.3
+  const slow = createArena([bolt], { ...quiet, speed: .3 }, sequence())
+  slow.cast(bolt)
+  let landed = 0
+  for (let i = 1; i <= 60 * 8 && !landed; i++) { slow.step(1 / 60); if (slow.stats.combo) landed = i / 60 }
+  assert.ok(Math.abs(landed - hit / .3) < .05, `slow-motion hit landed at ${landed}s`)
+  // 连击计数在最后一次命中 2.2 秒后清零，总伤害保留到手动清空
+  for (let i = 0; i < 60 * 12; i++) slow.step(1 / 60)
+  assert.equal(slow.stats.combo, 0); assert.ok(slow.stats.total > 0)
+  slow.resetStats(); assert.deepEqual(slow.stats, { combo: 0, total: 0 })
+  slow.orbit(0, 1e6); slow.zoom(1e-6); slow.pose()
+  assert.ok(slow.view.pitch <= 1.25 && slow.view.distance >= 3.4 && slow.camera.position.y > 0)
+  slow.orbit(0, -1e6); slow.zoom(1e9)
+  assert.ok(slow.view.pitch >= .06 && slow.view.distance <= 12)
+  slow.dispose()
+})
+
+test('the arena demonstrates on its own, picks up a new look for later casts and caps simultaneous casts', () => {
+  const arena = createArena(ARENA_SKILLS, { ...quiet, auto: true }, sequence())
+  for (let i = 0; i < 60 * 2 && !arena.casts.length; i++) arena.step(1 / 60)
+  assert.equal(arena.casts.length, 1, 'auto demo did not start')
+  arena.settings = { ...quiet }
+  for (let i = 0; i < 60 * 20; i++) arena.step(1 / 60)
+  assert.equal(arena.casts.length, 0, 'auto demo kept casting after it was switched off')
+  const [bolt] = ARENA_SKILLS, epoch = arena.epoch
+  arena.cast(bolt)
+  const before = palette(arena.casts[0].holder)
+  arena.restyle({ palette: ['#000000', '#111111', '#222222', '#333333', '#444444', '#555555', '#666666'], seed: 9 })
+  assert.equal(arena.epoch, epoch + 1)
+  assert.deepEqual(palette(arena.casts[0].holder), before, 'a playing cast changed its look')
+  arena.cast(bolt)
+  assert.notDeepEqual(palette(arena.casts[1].holder), before)
+  for (let i = 0; i < 8; i++) arena.cast(bolt)
+  assert.equal(arena.casts.length, 6)
+  arena.dispose()
+  assert.equal(arena.casts.length, 0)
 })
 
 test('workbench restores a valid orbit only for its saved view', () => {

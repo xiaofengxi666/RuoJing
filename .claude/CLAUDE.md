@@ -56,6 +56,7 @@ pip install -r requirements.txt
 python -m uvicorn ruojing.app:app --port 8765 --reload   # http://127.0.0.1:8765
 python -m pytest                                          # 全部测试
 python -m pytest -k team                                  # 按关键字过滤
+python -m ruojing.cli --help                              # 命令行客户端（create/submit/watch/approve 等，连已启动的 Core，需同一 RUOJING_AUTH_TOKEN；用法见 docs/workspace-runtime.md）
 
 # 前端（web/）
 npm install

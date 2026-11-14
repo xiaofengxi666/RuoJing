@@ -40,13 +40,67 @@ const waitDocument = async (pid, predicate, label) => {
 
 try {
   for (let i = 0; i < 100; i++) { try { if ((await fetch(base + '/api/health')).ok) break } catch {} if (child.exitCode !== null) throw Error(log); await sleep(100) }
-  const project = await call('POST', '/api/projects', { name: '创作画布 · 界面验收', engine: 'web', dimension: '3d' })
-  const saved = async () => (await call('GET', `/api/projects/${project.id}/canvas`)).doc
+  const projectDirectory = path.join(output, 'projects')
+  await call('PUT', '/api/settings', { creation: { engine: 'web', dimension: '2d', project_directory: projectDirectory } })
   browser = await openBrowser({ executable: process.argv[2] || 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', profile: path.join(output, 'browser'), width: 1600, height: 1050 })
   const { evaluate, waitFor, send, screenshot, click } = browser
   await send('Page.addScriptToEvaluateOnNewDocument', { source: `sessionStorage.setItem('ruojing.session:'+location.origin,${JSON.stringify(token)});localStorage.setItem('ruojing.view','canvas')` })
   await send('Page.navigate', { url: base })
+  await waitFor(`!!document.querySelector('.cv-page-empty')`, 'canvas without projects')
+  await click('.cv-page-empty button')
+  await waitFor(`document.querySelector('.modal-title')?.textContent === '新建项目'`, 'create directly from canvas')
+  await click('button[aria-label="关闭弹窗"]')
+  assert.equal((await call('GET', '/api/projects')).length, 0)
+  assert.ok(await evaluate(`!!document.querySelector('.cv-page-empty') && !document.querySelector('.modal-backdrop')`))
+  const fill = async (selector, text) => {
+    await waitFor(`!!document.querySelector(${JSON.stringify(selector)}) && !document.querySelector(${JSON.stringify(selector)}).disabled`, 'field ready')
+    await evaluate(`document.querySelector(${JSON.stringify(selector)}).focus();document.querySelector(${JSON.stringify(selector)}).select()`)
+    await send('Input.insertText', { text })
+  }
+  await click('.cv-page-empty button')
+  await fill('.modal input[maxlength="80"]', '画布起点 · 保留设计')
+  await waitFor(`!document.querySelector('.modal-footer .primary')?.disabled`, 'first project ready')
+  await click('.modal-footer .primary')
+  await waitFor(`!!document.querySelector('.cv-creation-empty') && !document.querySelector('.modal-backdrop')`, 'first project canvas')
+  const firstProject = (await call('GET', '/api/projects'))[0]
+  assert.equal(firstProject.directory, path.join(projectDirectory, firstProject.name))
+  assert.equal(await evaluate(`document.querySelector('.cv-project select').value`), firstProject.id)
+  await evaluate(`[...document.querySelectorAll('.cv-start-actions button')].find(button => button.textContent === '规则模板').click()`)
+  const firstCanvas = await waitDocument(firstProject.id, doc => doc?.nodes.length === 3, 'first design saved')
+  mark('Canvas creates its first project in the configured directory; cancelling creates nothing and keeps the canvas open')
+
+  await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true })
+  assert.ok(await evaluate(`(() => { const button=document.querySelector('.cv-new-project'), r=button.getBoundingClientRect();return getComputedStyle(button).display !== 'none' && r.width > 0 && r.left >= 0 && r.right <= innerWidth && document.documentElement.scrollWidth <= innerWidth + 1 })()`))
+  await click('.cv-new-project')
+  await fill('.modal input[maxlength="80"]', '创作画布 · 界面验收')
+  await evaluate(`[...document.querySelectorAll('.modal .segmented button')].find(button => button.textContent === '3D').click()`)
+  const blockedDirectory = path.join(output, 'not-a-directory.txt')
+  await writeFile(blockedDirectory, 'Isolated invalid project directory fixture')
+  await fill('.modal .directory-picker input', blockedDirectory)
+  await click('.modal-footer .primary')
+  await waitFor(`!!document.querySelector('.modal .error-box') && !document.querySelector('.modal-footer .primary').disabled`, 'creation error stays in dialog')
+  assert.equal((await call('GET', '/api/projects')).length, 1)
+  assert.equal(await evaluate(`document.querySelector('.cv-project select').value`), firstProject.id)
+  await fill('.modal .directory-picker input', projectDirectory)
+  await screenshot(path.join(output, '00-create-project-mobile.png'))
+  await click('.modal-footer .primary')
+  await waitFor(`!!document.querySelector('.cv-creation-empty') && !document.querySelector('.modal-backdrop')`, 'new canvas replaces previous selection')
+  const project = (await call('GET', '/api/projects')).find(p => p.name === '创作画布 · 界面验收')
+  assert.ok(project)
+  assert.equal(project.dimension, '3d')
+  assert.equal(await evaluate(`document.querySelector('.cv-project select').value`), project.id)
+  assert.equal(await evaluate(`localStorage.getItem('ruojing.lastProject')`), project.id)
+  assert.deepEqual((await call('GET', `/api/projects/${firstProject.id}/canvas`)).doc, firstCanvas)
+  assert.deepEqual((await call('GET', '/api/acceptance/canvas-creation')).calls, { text: 0, image: 0, model3d: 0 })
+  await screenshot(path.join(output, '00-new-canvas-mobile.png'))
+  await send('Page.reload')
+  await waitFor(`document.querySelector('.cv-project select')?.value === ${JSON.stringify(project.id)} && !!document.querySelector('.cv-creation-empty')`, 'refresh remembers newly created canvas')
+  await send('Emulation.setDeviceMetricsOverride', { width: 1600, height: 1050, deviceScaleFactor: 1, mobile: false })
+  const saved = async () => (await call('GET', `/api/projects/${project.id}/canvas`)).doc
+  mark('Mobile canvas keeps the new-project entry visible; failed creation is retryable, success selects and remembers the new canvas, and the previous design is preserved')
   await waitFor(`!!document.querySelector('.cv-creation-empty')`, 'creation canvas welcome')
+  // Keep the floating minimap from covering controls in the rightmost media node.
+  await click('button[aria-label="小地图"][aria-pressed="true"]')
   assert.equal(await evaluate(`getComputedStyle(document.querySelector('.cv-stage')).backgroundColor`), 'rgb(11, 12, 16)')
   await screenshot(path.join(output, '01-empty-canvas.png'))
   await click('.cv-start-actions button')
@@ -211,7 +265,7 @@ try {
     scopedNode('hidden_one', '隐藏节点一', 1000, 100, '其他组'), scopedNode('hidden_two', '隐藏节点二', 200, 100, '其他组'),
   ] } })
   // Reload lets the normal project list discover the newly created fixture.
-  await evaluate(`localStorage.setItem('ruojing.canvasProject', ${JSON.stringify(scopedProject.id)})`)
+  await evaluate(`localStorage.setItem('ruojing.canvasProject', ${JSON.stringify(scopedProject.id)});localStorage.setItem('ruojing.lastProject', ${JSON.stringify(scopedProject.id)})`)
   await send('Page.reload', {})
   await waitFor(`!!document.querySelector('.cv-group-card[data-group="当前组"]')`, 'scoped fixture loaded')
   await click('.cv-group-card[data-group="当前组"] button:last-child')

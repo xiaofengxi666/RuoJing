@@ -178,7 +178,7 @@ class Services:
                 if name := self.settings.get(f"llm.task_models.{category}", "").strip():
                     return name
         group = ("summary" if purpose == "summary" else "canvas" if purpose == "canvas"
-                 else "engineer" if role.endswith("_engineer")
+                 else "engineer" if role.endswith("_engineer") or role == "agent"
                  else "qa" if role in {"qa", "playtester"} else role)
         return self.settings.get(f"llm.role_models.{group}", "").strip() or None
 

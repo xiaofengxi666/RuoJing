@@ -328,6 +328,26 @@ def test_canvas_run_starts_team_plan_and_keeps_node_mapping(creator):
     assert creator.post(f"/api/runs/{rid}/cancel").status_code == 200
 
 
+def test_canvas_run_joins_the_chat_selected_in_the_app(creator):
+    pid = remix(creator)
+    doc = {"nodes": [node("r", "rule", "碰撞", {"when": "撞到", "then": "游戏结束"}, exec={"group": "rules"})]}
+    assert creator.put(f"/api/projects/{pid}/canvas", json={"doc": doc}).status_code == 200
+    chats = creator.post(f"/api/projects/{pid}/conversations", json={}).json()
+    selected = chats["active_id"]
+    assert selected != chats["default_id"]
+    body = {"node_ids": ["r"], "review_plan": True, "request_id": "chat-canvas"}
+    rid = creator.post(f"/api/projects/{pid}/canvas/run", json=body).json()["run_id"]
+    run = creator.get(f"/api/runs/{rid}").json()
+    assert run["conversation_id"] == selected and run["conversation_sequence"] == 1
+    page = creator.get(f"/api/projects/{pid}/runs/page", params={"conversation_id": selected}).json()
+    assert [item["id"] for item in page["items"]] == [rid]
+    # 重复提交返回原运行；之后切换聊天不会把它移走。
+    assert creator.post(f"/api/projects/{pid}/conversations/{chats['default_id']}/activate").status_code == 200
+    assert creator.post(f"/api/projects/{pid}/canvas/run", json=body).json()["run_id"] == rid
+    assert creator.get(f"/api/runs/{rid}").json()["conversation_id"] == selected
+    assert creator.post(f"/api/runs/{rid}/cancel").status_code == 200
+
+
 def test_canvas_submission_retry_keeps_original_snapshot_after_canvas_changes(creator, monkeypatch):
     from ruojing.app import app
     from ruojing.events import now

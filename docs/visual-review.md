@@ -40,6 +40,7 @@ Web 计划可以声明 `method: visual_review` 的验收项，并在 `acceptance
 - 每次截图等待字体、DOM 图片和可选 `window.__ruojingReady` 标记。菜单展开、换场景或异步资源加载时可先置 `false`，完成后置 `true`；加载失败或超时会报告失败。
 - `seed` 可固定本页 `Math.random`，适合受控视觉回归；它不固定物理、墙钟、动画、GPU 或音频。不同镜头、状态、时间点的图片不能当作逐像素一致的基线。
 - `review_playtest` 默认检查全部已采集截图，最多八张。`frame_files` 指定帧，`regions` 可额外放大最多三个局部，仍同时提供整图。区域使用原图 0–1 比例坐标。
+- `review_playtest` 只对契约中 `method: visual_review` 的项给出 `assessments`。`criterion_ids` 只能填这些编号，填错时报错列出可用编号（没有视觉项时须留空），不发视觉请求。模型顺带评估了契约中的其他项（工程校验、源码、试玩等）时，这些评估被忽略，问题上的此类编号清空但问题保留；契约里不存在的编号仍视为捏造，整次评审无效。`observations`、`limitations` 若返回字符串数组，按行合并为一段文字。
 - 用步骤的 `capture: true` 明确指定菜单、受伤、结算等关键画面。采集先为这些帧及结束画面预留额度，再分配普通断言截图；初始画面之外最多七张，超出时要求拆分场景，避免静默丢帧。
 - `view_image` 支持当前图与参考图各自裁剪，保留原图、裁剪区域、输入尺寸及文字报告。不同专家的提示包含其角色关注点。
 - `view_image`、`review_playtest`、`blender_rt_see`、`review_model`、`review_animation` 共用任务上下文：原始需求、当前任务、验收规格、GDD.md、最多三份已读 Markdown 规格、上游成果、历史问题和最新用户反馈。规格保存来源哈希及实际发送的文本，超出长度时显式标明截断；不可见或未读要求不能推定满足。

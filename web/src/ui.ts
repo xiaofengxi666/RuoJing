@@ -5,7 +5,7 @@ import type { Engine, Project } from './types'
 export type Tab = 'team' | 'assets' | 'workspace' | 'play' | 'commerce' | 'history' | 'context'
 
 export const TAB_LABEL: Record<Tab, string> = {
-  team: '专家团',
+  team: '创作',
   assets: '资产库',
   workspace: '工程',
   play: '试玩',

@@ -25,11 +25,13 @@ from .usage import UsageLedger
 from .pricing import price_snapshot
 from .canvas_rules import refresh_rule, reference_errors, references, resolve_reference
 from .canvas_media import GENERATION_TYPES, GenerationData, ImageGenerationData, VideoGenerationData, ModelGenerationData
+from .pixel_effects import EffectOptions
+from .effect_composition import CUSTOM_EFFECT_ID, EffectComposition, EffectDraft, effect_creation_prompt
 
 router = APIRouter(prefix="/api/projects/{pid}/canvas", tags=["canvas"])
 _lock = threading.Lock()
 
-NodeType = Literal["game", "params", "entity", "level", "rule", "note", "text", "image", "video", "model3d"]
+NodeType = Literal["game", "params", "entity", "level", "rule", "note", "text", "image", "video", "model3d", "effect"]
 ID = r"^[A-Za-z0-9_-]{1,48}$"
 DOC_LIMIT = 1_000_000
 # 读给模型的源码总量；超出部分只列文件名。
@@ -40,6 +42,7 @@ BOOLEAN = re.compile(r"\b(?:true|false|True|False)\b")
 MODEL_POLICIES = {"fast": "routing", "balanced": "focused", "quality": "complex"}
 NODE_LABELS = {"game": "游戏", "params": "数值表", "entity": "角色 / 道具", "level": "关卡", "rule": "规则", "note": "便签"}
 NODE_LABELS.update(text="文本生成", image="图片生成", video="视频生成", model3d="3D 生成")
+NODE_LABELS['effect'] = '特效'
 
 
 # ---- 文档模型 -------------------------------------------------------------------------------------
@@ -145,14 +148,50 @@ class NoteData(Strict):
     text: str = Field(default="", max_length=3000)
 
 
+class EffectRecipe(Strict):
+    effect_id: str = Field(default='impacts/hit-spark', pattern=r'^[a-z-]+/[a-z-]+$', max_length=80)
+    options: EffectOptions = Field(default_factory=EffectOptions)
+    composition: EffectComposition | None = None
+
+    @model_validator(mode='after')
+    def _composition_matches_id(self):
+        if (self.effect_id == CUSTOM_EFFECT_ID) != (self.composition is not None):
+            raise ValueError('自制特效必须附带可编辑工程，预设特效不接收自制工程')
+        return self
+
+
+class EffectWorkbenchSettings(Strict):
+    background: Literal['dark', 'light', 'checker'] = 'dark'
+    mode: Literal['library', 'ai', 'manual'] | None = None
+
+
+class EffectData(EffectRecipe):
+    description: str = Field(default='', max_length=1500)
+    prompt: str = Field(default='', max_length=2000)
+    ai_draft: EffectDraft | None = None
+    asset_id: str | None = Field(default=None, pattern=r'^[A-Za-z0-9_-]{1,120}$')
+    rendered: EffectRecipe | None = None
+    workbench: EffectWorkbenchSettings = Field(default_factory=EffectWorkbenchSettings)
+
+
 DATA_MODELS: dict[str, type[BaseModel]] = {
     "game": GameData, "params": ParamsData, "entity": DescribedData, "level": DescribedData, "rule": RuleData, "note": NoteData,
     "text": GenerationData, "image": ImageGenerationData, "video": VideoGenerationData, "model3d": ModelGenerationData,
+    "effect": EffectData,
 }
 
 
 def _data(type_: str, data: Any) -> dict:
     value = DATA_MODELS[type_].model_validate(data).model_dump()
+    if type_ == 'effect':
+        # Preserve the shape of existing preset nodes and snapshots.
+        for key in ('composition', 'ai_draft', 'prompt'):
+            if not value.get(key):
+                value.pop(key, None)
+        if value.get('rendered') and value['rendered'].get('composition') is None:
+            value['rendered'].pop('composition', None)
+        if value['workbench'].get('mode') is None:
+            value['workbench'].pop('mode', None)
     if type_ == 'rule' and value.get('structure'):
         s = value['structure']
         for part, key in [(s['event'], 'subject_ref'), *((c, 'field_ref') for c in s['conditions']), *((a, 'target_ref') for a in s['actions'])]:
@@ -393,6 +432,16 @@ def _node_brief(node: dict) -> str:
         text = str(data.get("text") or "")
     elif type_ in GENERATION_TYPES:
         text = str(data.get("prompt") or "") + "；" + str(data.get("output_text") or data.get("asset_id") or "未生成")
+    elif type_ == 'effect':
+        text = f"{data['effect_id']}；参数：{json.dumps(data['options'], ensure_ascii=False)}；{data.get('description') or ''}"
+        if data.get('composition'):
+            text += f"；自制特效工程：{json.dumps(data['composition'], ensure_ascii=False)}"
+        if data.get('asset_id'):
+            text += f"；项目特效资产 {data['asset_id']}（透明 PNG 精灵图，帧信息见资产元数据 pixel_effect）"
+            if data.get('rendered') != {key: data[key] for key in ('effect_id', 'options', 'composition') if key in data}:
+                text += '；已保存资产与当前参数不同，请先在特效工作台重新保存，勿把旧图集当作当前效果'
+        else:
+            text += '；尚未保存特效资产，请先在特效工作台保存精灵图'
     else:
         text = str(data.get("description") or "")
     items = data.get("items") or []
@@ -621,10 +670,12 @@ async def run_canvas(request: Request, pid: str, body: CanvasRunIn | None = None
         meta = dict(doc_revision=compiled["doc_revision"], node_ids=compiled["node_ids"],
                     game_node_id=compiled["game_node_id"], groups=compiled["groups"], warnings=compiled["warnings"],
                     tasks=[{"id": task["id"], "node_ids": task["canvas_node_ids"]} for task in tasks])
+        # 画布没有自己的聊天选择，运行归入界面当前选中的聊天，后续追问才能接上这次结果。
         return request.app.state.team.start(
             pid, prompt, mode="team", skill_ids=skill_ids, team_id=body.team_id, quality=body.quality,
             review_plan=body.review_plan, knowledge_enabled=body.knowledge_enabled, workflow="default",
-            canvas_plan=plan, canvas=meta, submission=submission, identity=identity)
+            canvas_plan=plan, canvas=meta, submission=submission, identity=identity,
+            conversation_id=storage.conversations.active_id(pid))
 
     try:
         run = request.app.state.team.gateway.start_once(
@@ -1124,3 +1175,32 @@ async def assist(request: Request, pid: str, body: AssistIn):
     if not changes and not new_nodes:
         raise HTTPException(422, "AI 没有给出有效的修改，换个说法再试试")
     return {"summary": str(reply.get("summary") or "")[:600], "changes": changes, "new_nodes": new_nodes, "usage": usage}
+
+
+class ComposeEffectIn(Strict):
+    prompt: str = Field(min_length=2, max_length=2000)
+    composition: EffectComposition | None = None
+    model_policy: Literal['fast', 'balanced', 'quality'] | None = None
+
+
+@router.post('/effects/compose')
+async def compose_effect(request: Request, pid: str, body: ComposeEffectIn):
+    """AI returns a validated editable draft. Adoption and canvas saving stay explicit."""
+    _storage(request, pid)
+    try:
+        result, usage = await _ask(request.app.state.services, pid,
+            effect_creation_prompt(body.prompt, body.composition), purpose='canvas_effect_create', model_policy=body.model_policy)
+    except LLMError as error:
+        raise HTTPException(502, f'AI 特效制作失败：{error}') from None
+    except (TimeoutError, asyncio.TimeoutError):
+        raise HTTPException(504, 'AI 特效制作超时，请稍后重试') from None
+    except (ValueError, TypeError):
+        raise HTTPException(422, 'AI 没有返回有效的特效工程，请调整描述后重试') from None
+    try:
+        composition = EffectComposition.model_validate(result['composition'])
+        if not any(layer.enabled for layer in composition.layers):
+            raise ValueError('没有启用的图层')
+        summary = str(result.get('summary') or '已制作新的可编辑特效')[:600]
+    except (KeyError, TypeError, ValueError):
+        raise HTTPException(422, 'AI 返回的特效工程无效或超出制作范围，请调整描述后重试') from None
+    return {'composition': composition.model_dump(), 'summary': summary, 'usage': usage}

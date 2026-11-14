@@ -11,11 +11,25 @@ import * as THREE from 'three'
 import type { RGB } from './effects-2d.ts'
 
 export type Effect3DOptions = { palette: string[]; seed: number }
-export type Effect3DStage = { root: THREE.Object3D; update(t: number): void }
+export type Effect3DStage = {
+  root: THREE.Object3D; update(t: number): void
+  /** 朝着固定相机摆放的特效（如刀光）可提供：把整组特效绕竖轴转到 yaw（弧度，0 为固定相机的方位）。训练场在释放时调用，烘焙精灵图时不用。 */
+  face?(yaw: number): void
+}
+export type V3 = [number, number, number]
+/** 一次命中：at 为命中时刻（秒），power 为力度（1 约为一记重击，0.4 以下是连击里的轻击），crit 为暴击。 */
+export type EffectHit = { at: number; power: number; crit?: boolean }
 export type Effect3DModule = {
-  meta: { size: [number, number]; origin: [number, number]; duration: number; loop: boolean; fps: number; palette: string[]; unit: number }
+  meta: {
+    size: [number, number]; origin: [number, number]; duration: number; loop: boolean; fps: number; palette: string[]; unit: number
+    /** 攻击特效的命中时刻，按时间先后排列；训练场据此触发震动、顿帧与伤害数字，游戏接入时可照此安排受击反馈。循环特效为每个循环内的时刻。 */
+    hits?: EffectHit[]
+  }
   build(o: Effect3DOptions): Effect3DStage
 }
+
+/** 攻击特效的站位约定：受击点在锚点正上方的 HIT；需要施法者的特效从 CASTER 出手（在受击点左侧，镜像后在右侧）。训练场按同一约定摆放靶子与施法者。 */
+export const HIT: V3 = [0, 1.1, 0], CASTER: V3 = [-3.6, 1.1, 0]
 
 /** 全部 3D 特效共用的相机：俯角（度）与垂直视场角（度）。同一俯角下，各款特效的贴地部分在游戏里互相对得上。 */
 export const PITCH = 20, FOV = 30
@@ -79,14 +93,16 @@ export function create3DFx(module: Effect3DModule, { palette, seed, flip }: { pa
       ctx.restore()
     },
     /** 释放几何体与材质占用的显存；播放器不再使用时调用。 */
-    dispose() {
-      scene.traverse(node => {
-        const { geometry, material } = node as THREE.Mesh
-        geometry?.dispose()
-        for (const item of Array.isArray(material) ? material : material ? [material] : []) item.dispose()
-      })
-    },
+    dispose() { disposeTree(scene) },
   }
+}
+/** 释放一棵场景子树里全部几何体与材质占用的显存。 */
+export function disposeTree(root: THREE.Object3D) {
+  root.traverse(node => {
+    const { geometry, material } = node as THREE.Mesh
+    geometry?.dispose()
+    for (const item of Array.isArray(material) ? material : material ? [material] : []) item.dispose()
+  })
 }
 
 export const TAU = Math.PI * 2
@@ -97,6 +113,16 @@ export const outBack = (x: number, overshoot = 1.7) => 1 + (overshoot + 1) * (x 
 export const tint = ([r, g, b]: RGB) => new THREE.Vector3(r / 255, g / 255, b / 255)
 /** 种子折算成噪声偏移，避免大整数在着色器里损失精度。 */
 export const seedOffset = (seed: number) => seed % 251 * 1.37
+/** 带阻尼的抛射：初速 v、阻尼 k、重力 g（负值为上浮），s 秒后相对出发点的位移。 */
+export const drift = (v: V3, k: number, g: number, s: number): V3 => {
+  const e = (1 - Math.exp(-k * s)) / k
+  return [v[0] * e, v[1] * e - g * (s - e) / k, v[2] * e]
+}
+/** 单位球面上均匀分布的随机方向。 */
+export const scatter = (r: { range(a: number, b: number): number }): V3 => {
+  const y = r.range(-1, 1), a = r.range(0, TAU), flat = Math.sqrt(1 - y * y)
+  return [Math.cos(a) * flat, y, Math.sin(a) * flat]
+}
 /** 平铺在地面（XZ 平面）上、朝上的正方形，边长 2 × radius；片元着色器用 vUv 换算极坐标。 */
 export const ground = (radius: number) => new THREE.PlaneGeometry(radius * 2, radius * 2).rotateX(-Math.PI / 2)
 
@@ -139,6 +165,14 @@ float fbm3(vec3 p) {
   return v / .9375;
 }
 `
+/** 冲击环的片元着色器：彩色的外晕裹着一道白热的芯。画在正方形平面上，uGrow（环的半径）与 uWidth（环宽）以平面的半边长为 1。 */
+export const RING = /* glsl */`
+uniform vec3 uColor, uHot; uniform float uGrow, uWidth, uAlpha;
+void main() {
+  float d = abs(length(vUv * 2. - 1.) - uGrow);
+  float halo = smoothstep(uWidth, 0., d), core = smoothstep(uWidth * .3, 0., d);
+  gl_FragColor = vec4(mix(uColor, uHot, core), (halo * .5 + core * .8) * uAlpha);
+}`
 // 片元着色器专用：平面着色的法线、实体表面的分段光照与远近提示
 const SURFACE = /* glsl */`
 // 平面着色的法线：由视空间位置的屏幕导数求出，每个三角面一个朝向

@@ -47,7 +47,8 @@ jobs:
       - name: Runtime, security and cassette regression (no provider credentials)
         run: >-
           python -m pytest -q
-          tests/test_permissions.py tests/test_task_approval.py
+          tests/test_permissions.py tests/test_task_approval.py tests/test_composer_permissions.py
+          tests/test_creator_auth.py tests/test_preview_security.py tests/test_payments.py
           tests/test_stage_budgets.py tests/test_skill_evolution.py
           tests/test_harness.py tests/test_harness_benchmark.py tests/test_harness_extensions.py tests/test_roles.py
           tests/test_failure_evidence.py tests/test_team.py
@@ -57,6 +58,9 @@ jobs:
           tests/test_run_index.py tests/test_history.py tests/test_replay_api.py
           tests/test_file_safety.py tests/test_mcp_trust.py tests/test_ask_user.py
           tests/test_rollout.py tests/test_scheduler.py tests/test_run_token_budget.py
+          tests/test_llm.py tests/test_context.py tests/test_agent.py tests/test_model_policy.py
+          tests/test_runtime_budgets.py tests/test_runtime_pause.py tests/test_run_status.py
+          tests/test_settings_contract.py tests/test_project_memory.py tests/test_steering.py
           tests/test_cassette.py tests/test_runtime_snapshots.py
           tests/test_direct_workflow.py tests/test_canvas.py
           tests/test_resource_lanes.py tests/test_run_cache.py tests/test_atomic_persistence.py
@@ -80,6 +84,26 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build
+  desktop:
+    # 桌面壳只面向 Windows（Job Object、WebView2），来源策略测试在同一平台运行。
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Update manifest and build configuration scripts
+        run: node --test desktop/scripts/tests/updates.test.mjs
+      - name: Placeholder bundle resources
+        # tauri-build 在编译期检查 tauri.conf.json 列出的随包资源目录；测试不打包，空目录即可。
+        shell: bash
+        run: >-
+          mkdir -p desktop/.stage/core desktop/.stage/dsh-blender-plugin desktop/.stage/mcp-for-blender
+          desktop/.stage/node desktop/.stage/legal desktop/python-runtime web/dist
+      - name: Shell origin policy and update tests
+        run: cargo test --locked --manifest-path desktop/src-tauri/Cargo.toml
   full-core:
     if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.full_suite)
     strategy:

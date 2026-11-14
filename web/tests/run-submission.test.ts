@@ -65,6 +65,14 @@ test('blocked browser storage still protects in-page retries', async () => {
   await submissions.submit('one', { prompt: 'retry' }, async request => { assert.equal(request.request_id, first) })
 })
 
+test('a durable creation request keeps its identity after browser session storage is lost', async () => {
+  const ids: string[] = []
+  for (let restart = 0; restart < 2; restart++) await new RunSubmissions().submit('one', { prompt: 'same saved task' }, async body => {
+    ids.push(body.request_id)
+  }, 'saved_creation_request')
+  assert.deepEqual(ids, ['saved_creation_request', 'saved_creation_request'])
+})
+
 test('a failed storage cleanup cannot reuse an acknowledged run for the next deliberate submission', async () => {
   const storage = memory()
   storage.removeItem = () => { throw new Error('cleanup unavailable') }

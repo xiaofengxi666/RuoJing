@@ -489,3 +489,59 @@ def test_visual_decision_is_durable_scoped_and_does_not_rewrite_verdict(visual):
         finally:
             await team.shutdown()
     asyncio.run(run())
+
+
+def test_unknown_criterion_ids_name_the_allowed_ids_without_calling_the_model(visual):
+    """实测专家会自拟 criterion_ids 并反复换编号重试：报错要说明可用编号或须留空，且不发视觉请求。"""
+    svc, ctx, records, _ = visual
+    before = len(svc.model.requests)
+    with pytest.raises(ToolFailure, match="mobile_layout.*可用编号：无（本次契约没有视觉验收项，criterion_ids 须留空）"):
+        review(ctx, records[0], criterion_ids=["mobile_layout"])
+    ctx.state["acceptance"] = normalize_contract(dict(goal="布局", criteria=[dict(
+        id="layout", description="布局清晰", method="visual_review", procedure="查看截图")]), "web")
+    with pytest.raises(ToolFailure, match="可用编号：layout"):
+        review(ctx, records[0], criterion_ids=["invented"])
+    assert len(svc.model.requests) == before
+
+
+@pytest.mark.parametrize("has_visual_criterion", [False, True])
+def test_list_shaped_text_and_non_visual_contract_items_do_not_void_a_review(visual, has_visual_criterion):
+    """deepseek-flash 实测（2026-11-14 直出对照 13/13 被判无效）：observations/limitations 写成字符串数组，
+    并顺带评估契约里的工程校验与试玩项。内容按行合并、非视觉项忽略；契约外的捏造编号仍判无效。"""
+    svc, ctx, records, response = visual
+    criteria = [
+        dict(id="validate", description="工程校验通过", method="engine_validate", procedure="运行校验"),
+        dict(id="interaction", description="重开后步数归零", method="playtest", procedure="实际操作")]
+    if has_visual_criterion:
+        criteria.append(dict(id="layout", description="按钮完整显示", method="visual_review", procedure="查看截图"))
+    ctx.state["acceptance"] = normalize_contract(dict(goal="修复重开", criteria=criteria), "web")
+    response.update(observations=["frame-0 菜单：步数 0", "frame-2 结算：状态 won"], limitations=["静态图不能判断手感"],
+                    assessments=[dict(criterion_id="interaction", status="passed", detail="重开后显示步数 0"),
+                                 dict(criterion_id="validate", status="unverified", detail="截图无法确认")],
+                    issues=[issue(criterion_id="interaction")])
+    expected_assessments = [dict(criterion_id="layout", status="passed", detail="按钮完整显示")] if has_visual_criterion else []
+    response["assessments"] += expected_assessments
+    output = review(ctx, records[0])
+    assert "未形成有效结果" not in output.text
+    saved = records[0]["visual_review"]
+    assert saved["observations"] == "frame-0 菜单：步数 0\nframe-2 结算：状态 won"
+    assert saved["assessments"] == expected_assessments  # 只保存视觉项的真实结论
+    assert saved["issues"][0]["criterion_id"] == "" and saved["issues"][0]["detail"] == issue()["detail"]
+    assert "只对下方「固定视觉标准」" in svc.model.requests[-1]["messages"][0]["content"][0]["text"]
+    response["assessments"] = [dict(criterion_id="invented", status="passed", detail="捏造的编号")]
+    assert "未形成有效结果" in review(ctx, records[1]).text
+    response.update(assessments=[], observations=["frame-0", 3])  # 混入非字符串不做合并
+    assert "未形成有效结果" in review(ctx, records[1]).text
+
+
+@pytest.mark.parametrize("field", ["assessments", "issues"])
+def test_unselected_visual_criteria_are_not_treated_as_non_visual_items(visual, field):
+    _, ctx, records, response = visual
+    ctx.state["acceptance"] = normalize_contract(dict(goal="核对按钮", criteria=[
+        dict(id=name, description="按钮完整显示", method="visual_review", procedure="查看截图")
+        for name in ("layout", "ending")]), "web")
+    response[field] = ([dict(criterion_id="ending", status="passed", detail="未选择的视觉项")]
+                       if field == "assessments" else [issue(criterion_id="ending")])
+    output = review(ctx, records[0], criterion_ids=["layout"])
+    assert "未形成有效结果" in output.text
+    assert "visual_review" not in records[0]

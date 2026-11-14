@@ -5,7 +5,6 @@ import asyncio
 from typing import Awaitable, Callable
 
 from .rollout import JournalError, RecoveryRequired
-from .budget import RunBudgetPause
 
 TERMINAL = {"completed", "incomplete", "failed", "cancelled", "skipped"}
 
@@ -72,9 +71,14 @@ def _downstream_counts(tasks: list[dict]) -> dict[str, int]:
 
 async def execute(tasks: list[dict], worker: Callable[[dict], Awaitable[None]], *, limit: int,
                   on_change: Callable[[dict], None] = lambda task: None,
-                  preserve_on_cancel: bool = False, duration: Callable[[dict], int] = lambda task: 0) -> None:
+                  preserve_on_cancel: bool = False, duration: Callable[[dict], int] = lambda task: 0,
+                  on_pause: Callable[[BaseException], None] = lambda error: None,
+                  pending_pause: Callable[[], RecoveryRequired | None] = lambda: None) -> None:
     """Run each task after completed dependencies or explicit optional capability skips.
-    `duration` ranks expected run time: among ready tasks unlocking equal work, longer ones start first."""
+    `duration` ranks expected run time: among ready tasks unlocking equal work, longer ones start first.
+    `on_pause` 在第一个任务需要用户决定或外部条件恢复时调用一次：此后不再派发新任务，
+    已在执行的任务不被取消，由调用方通知它们在安全边界停下，全部停下后再抛出该暂停。
+    `pending_pause` 接收工作任务排空后台操作前发出的暂停，防止等待期间派发新任务。"""
     check_graph(tasks)
     by_id = {t["id"]: t for t in tasks}
     order = {t["id"]: idx for idx, t in enumerate(tasks)}
@@ -82,13 +86,16 @@ async def execute(tasks: list[dict], worker: Callable[[dict], Awaitable[None]], 
     expected = {t["id"]: duration(t) for t in tasks}
     max_slots = max(1, limit)
     running: dict[asyncio.Task, dict] = {}
-    budget_pause = None
+    pause = None
     try:
         while True:
+            if pause is None and (requested := pending_pause()) is not None:
+                pause = requested
+                on_pause(pause)
             skipped = False
             ready: list[dict] = []
             for task in tasks:
-                if budget_pause:
+                if pause:
                     break
                 if task["status"] != "pending":
                     continue
@@ -106,8 +113,8 @@ async def execute(tasks: list[dict], worker: Callable[[dict], Awaitable[None]], 
                 on_change(task)
                 running[asyncio.create_task(worker(task), name=task["id"])] = task
             if not running:
-                if budget_pause:
-                    raise budget_pause
+                if pause:
+                    raise pause
                 if all(t["status"] in TERMINAL for t in tasks):
                     return
                 if skipped:
@@ -122,15 +129,20 @@ async def execute(tasks: list[dict], worker: Callable[[dict], Awaitable[None]], 
                     task["status"] = "cancelled"
                     on_change(task)
                 elif future.exception() is not None:
-                    if isinstance(future.exception(), RunBudgetPause):
-                        task["status"] = "pending"
-                        task["finished_at"] = None
-                        budget_pause = future.exception()
-                        on_change(task)
-                        continue
-                    if isinstance(future.exception(), (JournalError, RecoveryRequired)):
+                    if isinstance(future.exception(), JournalError):
+                        # 执行记录不可信时不能让其他任务继续写入。
                         task["status"] = "pending"
                         raise future.exception()
+                    if isinstance(future.exception(), RecoveryRequired):
+                        # 审批、提问、预算或限流暂停：取消并行任务会白费它们在途的模型请求，
+                        # 非幂等工具还会留下待核对的调用。先记下第一个暂停，等其余任务停稳。
+                        task["status"] = "pending"
+                        task["finished_at"] = None
+                        on_change(task)
+                        if pause is None:
+                            pause = pending_pause() or future.exception()
+                            on_pause(pause)
+                        continue
                     task["status"] = "failed"
                     task["error"] = f"{type(future.exception()).__name__}: {future.exception()}"
                     on_change(task)

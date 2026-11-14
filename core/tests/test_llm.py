@@ -16,7 +16,7 @@ def event(delta=None, finish=None, index=0):
     return "data: " + json.dumps({"choices": [{"index": index, "delta": delta or {}, "finish_reason": finish}]}) + "\n\n"
 
 
-def client(monkeypatch, responses, *, retries=0, stream_retries=0, model="test"):
+def client(monkeypatch, responses, *, retries=0, stream_retries=0, model="test", rate_retries=None):
     requests = []
     real_client = httpx.AsyncClient
 
@@ -26,8 +26,10 @@ def client(monkeypatch, responses, *, retries=0, stream_retries=0, model="test")
 
     transport = httpx.MockTransport(handler)
     monkeypatch.setattr(httpx, "AsyncClient", lambda **kwargs: real_client(transport=transport, **kwargs))
+    # 限流与过载有独立预算；未指定时沿用请求重试次数，保持既有用例的含义。
     return OpenAICompatible(lambda: {"base_url": "http://localhost/v1", "model": model}, retries=retries,
-                            stream_retries=stream_retries), requests
+                            stream_retries=stream_retries,
+                            rate_retries=retries if rate_retries is None else rate_retries), requests
 
 
 @pytest.fixture
@@ -117,13 +119,64 @@ def test_retry_after_date_and_invalid_values():
 @pytest.mark.parametrize("status,headers,body,code", [
     (401, {}, "invalid key", "model_error"),
     (400, {}, '{"error":{"code":"context_length_exceeded"}}', "context_limit"),
-    (429, {"Retry-After": "120"}, "", "model_error"),
+    (429, {"Retry-After": "400"}, "", "rate_limited"),
+    (500, {"Retry-After": "120"}, "", "model_error"),
 ])
 def test_permanent_errors_and_long_server_wait_do_not_retry(monkeypatch, status, headers, body, code):
     model, requests = client(monkeypatch, [httpx.Response(status, headers=headers, text=body)], retries=3)
     with pytest.raises(LLMError) as caught:
         asyncio.run(model.chat([]))
     assert caught.value.code == code and len(requests) == 1
+    assert caught.value.status == (status if status < 408 else None)
+
+
+def test_rate_limits_wait_longer_on_their_own_budget(monkeypatch, no_sleep):
+    # 分钟级限流：普通请求重试已关闭时仍按独立预算等待，退避从 10 秒起翻倍并带抖动。
+    responses = [httpx.Response(429), httpx.Response(529), httpx.Response(503, headers={"Retry-After": "200"}),
+                 httpx.Response(200, text=event({"content": "ok"}, "stop"))]
+    model, requests = client(monkeypatch, responses, retries=0, rate_retries=3)
+    events = []
+    result = asyncio.run(model.chat([], on_retry=events.append))
+    assert result.content == "ok" and result.retries == 3 and len(requests) == 4
+    assert 7 <= no_sleep[0] <= 13 and 14 <= no_sleep[1] <= 26 and no_sleep[2] == 200
+    assert [item["kind"] for item in events] == ["rate_limit"] * 3
+    assert events[0]["max_retries"] == 3 and "429" in events[0]["reason"]
+
+
+def test_exhausted_rate_limit_budget_reports_its_own_code(monkeypatch, no_sleep):
+    # 限流耗尽与一般故障分开：运行层据此暂停而不是判任务失败。
+    model, requests = client(monkeypatch, [httpx.Response(429) for _ in range(3)], retries=5, rate_retries=2)
+    with pytest.raises(LLMError) as caught:
+        asyncio.run(model.chat([], on_retry=lambda data: None))
+    assert caught.value.code == "rate_limited" and len(requests) == 3
+
+
+def test_callers_that_cannot_report_waiting_keep_the_short_request_budget(monkeypatch, no_sleep):
+    # 工具内与画布等调用外层有自己的超时：限流按普通请求预算快速给出明确错误。
+    model, requests = client(monkeypatch, [httpx.Response(429) for _ in range(2)], retries=1, rate_retries=6)
+    with pytest.raises(LLMError) as caught:
+        asyncio.run(model.chat([]))
+    assert caught.value.code == "rate_limited" and len(requests) == 2 and no_sleep[0] < 3
+
+
+def test_other_server_errors_do_not_use_the_rate_limit_budget(monkeypatch, no_sleep):
+    model, requests = client(monkeypatch, [httpx.Response(500), httpx.Response(500)], retries=1, rate_retries=6)
+    with pytest.raises(LLMError) as caught:
+        asyncio.run(model.chat([]))
+    assert caught.value.code == "model_error" and len(requests) == 2
+
+
+def test_truncation_recovery_may_exceed_the_normal_output_cap_but_not_the_model_table(monkeypatch):
+    responses = [httpx.Response(200, text=event({"content": "ok"}, "stop")) for _ in range(4)]
+    model, requests = client(monkeypatch, responses)
+    config = {"base_url": "http://localhost/v1", "model": "test", "max_tokens": 8192, "truncation_max_tokens": 32768}
+    model._config = lambda: config
+    asyncio.run(model.chat([], max_tokens=20000))
+    asyncio.run(model.chat([], max_tokens=20000, escalate_output=True))
+    asyncio.run(model.chat([], max_tokens=99999, escalate_output=True))
+    config["model_limits"] = [{"pattern": "test", "max_output": 12000}]
+    asyncio.run(model.chat([], max_tokens=20000, escalate_output=True))
+    assert [request["max_tokens"] for request in requests] == [8192, 20000, 32768, 12000]
 
 
 class BrokenStream(httpx.AsyncByteStream):

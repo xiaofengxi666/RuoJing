@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowLeft, ArrowUpRight, Check, Download, FolderOpen, Heart, Pause, Play, Plus, RotateCcw, Search } from 'lucide-react'
+import { ArrowLeft, ArrowUpRight, Check, Download, FolderOpen, Heart, Pause, Play, Plus, RotateCcw, Search, Swords } from 'lucide-react'
 import { api, errMsg } from '../api'
 import { useToast } from '../ui'
 import type { Asset, Project } from '../types'
@@ -7,7 +7,7 @@ import { EFFECT_FAMILIES, FX_PALETTES, DEFAULT_EFFECT_OPTIONS, blobBase64, PITCH
 import PixelEffectCanvas from './PixelEffectCanvas'
 import './pixel-effects.css'
 
-type Props = { family: EffectFamily; projects: Project[]; initialPid: string | null; onBack: () => void; onOpenAssets: (pid: string) => void; onCreate: () => void }
+type Props = { family: EffectFamily; projects: Project[]; initialPid: string | null; onBack: () => void; onArena: () => void; onOpenAssets: (pid: string) => void; onCreate: () => void }
 function readDraft(EFFECTS: GameEffect[], storageKey: string) {
   try {
     const value = JSON.parse(localStorage.getItem(storageKey) || '{}')
@@ -22,7 +22,7 @@ function readDraft(EFFECTS: GameEffect[], storageKey: string) {
 }
 
 // 像素特效、2D 特效、3D 特效与自制特效共用这一页：family 决定特效列表、文案和本地草稿的存储键。
-export default function PixelEffectsPage({ family, projects, initialPid, onBack, onOpenAssets, onCreate }: Props) {
+export default function PixelEffectsPage({ family, projects, initialPid, onBack, onArena, onOpenAssets, onCreate }: Props) {
   const info = EFFECT_FAMILIES[family], { effects: EFFECTS, storage: storageKey } = info
   // 角标：自制分类里全是自制特效，改为标出画风
   const badge = (item: GameEffect) => family === 'own' ? item.kind === '2d' ? '2D' : item.kind === '3d' ? '3D' : '像素' : item.own ? '自制' : ''
@@ -85,7 +85,7 @@ export default function PixelEffectsPage({ family, projects, initialPid, onBack,
     <header className="pfx-heading"><div>
       <button className="pfx-back" type="button" onClick={onBack}><ArrowLeft size={14}/>返回游戏特效</button>
       <h1>{info.name}</h1><p>{info.intro}</p>
-    </div><span className="pfx-collection">{EFFECTS.length} 款 · 本地渲染</span></header>
+    </div><div className="pfx-heading-side">{family === '3d' && <button className="btn small" type="button" onClick={onArena}><Swords size={13}/>特效训练场</button>}<span className="pfx-collection">{EFFECTS.length} 款 · 本地渲染</span></div></header>
     <div className="pfx-workspace"><section className="pfx-browser" aria-label="特效列表">
       <div className="pfx-search-row"><label className="pfx-search"><Search size={17}/><input type="search" placeholder={info.search} aria-label="搜索特效" value={query} onChange={e => setQuery(e.target.value)}/></label><button className="btn icon" aria-label="只看收藏" aria-pressed={favoriteOnly} onClick={() => setFavoriteOnly(value => !value)}><Heart size={17}/></button></div>
       <nav className="pfx-categories" aria-label={`${info.name}用途`}>{categories.map(value => <button key={value} aria-pressed={category === value} onClick={() => setCategory(value)}>{value}{value === '全部' && <small>{EFFECTS.length}</small>}</button>)}</nav>

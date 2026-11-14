@@ -20,8 +20,8 @@ from .context import excerpt
 from .rollout import JournalError, RecoveryRequired
 from .budget import RunBudgetPause, RunTokenBudget
 from .hooks import dispatch as dispatch_hook, remember_notes, require as require_hook
-from ..llm import LLMError, cached_tokens, cache_creation_tokens
-from ..model_policy import ModelCapabilityError, prepare_request
+from ..llm import LLMError, cached_tokens, cache_creation_tokens, supports_reasoning_control
+from ..model_policy import ModelCapabilityError, has_images, prepare_request
 from ..pricing import price_snapshot
 from ..task_changes import capture as capture_changes, record_change
 from ..operations import error_code, error_category
@@ -144,6 +144,8 @@ class ToolContext:
     session_id: str | None = None
     steering: Callable[[], list[dict]] | None = None
     wait_for_steering: Callable[[int], Awaitable[None]] | None = None
+    should_pause: Callable[[], bool] | None = None
+    request_pause: Callable[[RecoveryRequired], None] | None = None
     active_call_id: str | None = None
     active_tool: str | None = None
     # 流式预热的调用把要写入 state 的内容（如 read_file 记下的文件版本）先暂存在这里，
@@ -151,6 +153,7 @@ class ToolContext:
     staged_state: dict | None = None
     deadline: float | None = None  # event-loop time; includes time waiting for a resource lane
     approval_target: str | None = None  # one call only; never saved in shared state
+    run_grants: Callable[[], Any] | None = None  # 用户在本次运行内持续允许的操作范围，由运行快照提供
     token_budget: RunTokenBudget | None = None
     budget_stage_id: str | None = None
     report_usage: Callable[[dict, list[dict]], None] | None = None
@@ -168,7 +171,11 @@ class ToolContext:
 
     @property
     def roles(self):
-        return self.harness.roles if self.harness is not None else self.services.roles
+        roles = self.harness.roles if self.harness is not None else self.services.roles
+        if self.state.get("single_agent"):
+            from .creation_policy import creator_role
+            return {**roles, "agent": creator_role(roles, self.project["engine"])}
+        return roles
 
     async def chat(self, messages, tools=None, *, budget_defer_safe=False, **kwargs):
         """Model-backed tools share the run allowance, including their vision calls.
@@ -189,12 +196,18 @@ class ToolContext:
                 max_tokens=kwargs.get("max_tokens"), reasoning_effort=kwargs.get("reasoning_effort"))
         except ModelCapabilityError as error:
             raise LLMError(str(error), code="model_capability") from None
+        # 视觉工具要求在有限输出内写出结构化结论；自动思考强度下，支持思考控制的模型（deepseek-flash）
+        # 实测会把 1600–4000 的输出额度全部用于推理、正文为空。自动时关闭思考，用户手动指定的强度不变。
+        if effort == "auto" and has_images(messages) and supports_reasoning_control(cfg["base_url"], kwargs["model"]):
+            effort = "off"
         kwargs.update(max_tokens=limit, reasoning_effort=effort)
         ordinal = self.model_request_index
         self.model_request_index += 1
         record = dict(model=kwargs["model"], purpose=self.active_tool or "tool", role=self.role,
                       status="interrupted", prompt_tokens=None, completion_tokens=None,
                       pricing=price_snapshot(cfg, kwargs["model"]), source="tool", request_id=uuid.uuid4().hex)
+        if supports_reasoning_control(cfg["base_url"], kwargs["model"]):
+            record["reasoning_effort"] = effort
         started, paused = time.monotonic(), False
         try:
             if self.token_budget is None:
@@ -207,7 +220,7 @@ class ToolContext:
                     identity=identity, stage_id=self.budget_stage_id,
                     accounting=lambda: price_snapshot(self.services.settings.section("llm"), kwargs["model"]),
                     on_accounting=record.update, **kwargs)
-            record.update(status="completed", retries=reply.retries)
+            record.update(status="completed", retries=reply.retries, finish_reason=reply.finish_reason)
             for key in ("prompt_tokens", "completion_tokens"):
                 if type(reply.usage.get(key)) is int and reply.usage[key] >= 0:
                     record[key] = reply.usage[key]
@@ -223,6 +236,8 @@ class ToolContext:
             raise
         except LLMError as error:
             record.update(status="failed", error_code=error.code)
+            if error.rejected:  # 明确拒绝的请求用量为 0，而不是未知
+                record.update(prompt_tokens=0, completion_tokens=0, http_status=error.status)
             raise
         finally:
             if not paused:
@@ -375,19 +390,23 @@ class ToolRegistry:
     def specs(self, names: list[str], *, guides=None, ctx: ToolContext | None = None) -> list[dict]:
         from .tool_guides import apply_guides
         from .production_routes import route_allows_tool
+        from .creation_policy import generation_allows_tool
         result = [self._tools[n].spec() for n in names if n in self._tools and (ctx is None or (
             route_allows_tool(ctx.state.get("production_route", "auto"), n) and
+            generation_allows_tool(ctx.state.get("generation_options"), n) and
             (self._tools[n].contract is None or capability_status(ctx, self._tools[n].contract)["available"])))]
         return apply_guides(result, guides) if guides else result
 
     def contracts(self, ctx: ToolContext, names: list[str], *, compact: bool = False) -> list[dict]:
         from .production_routes import route_allows_tool
+        from .creation_policy import generation_allows_tool
         return [{**self._tools[name].contract.public(),
                  "parameters": (list(self._tools[name].args.model_fields) if compact else
                                 self._tools[name].spec()["function"]["parameters"]),
                  **capability_status(ctx, self._tools[name].contract)}
                 for name in names if name in self._tools and self._tools[name].contract is not None
-                and route_allows_tool(ctx.state.get("production_route", "auto"), name)]
+                and route_allows_tool(ctx.state.get("production_route", "auto"), name)
+                and generation_allows_tool(ctx.state.get("generation_options"), name)]
 
     def supports_parallel(self, name: str) -> bool:
         tool = self._tools.get(name)
@@ -422,7 +441,13 @@ class ToolRegistry:
 
     async def _call(self, ctx: ToolContext, name: str, raw_arguments: str | dict, allowed: list[str]) -> tuple[bool, ToolOutput]:
         from .production_routes import route_allows_tool
+        from .creation_policy import generation_allows_tool
         from .permissions import Decision, audit, enforce, evaluate
+        if ctx.state.get("single_agent") and name in {"submit_plan", "delegate_task"}:
+            return False, ToolOutput("单智能体模式由当前智能体独立制作，不创建专家任务或子智能体。", error_code="PERMISSION_DENIED")
+        if not generation_allows_tool(ctx.state.get("generation_options"), name):
+            audit(ctx, name, raw_arguments, Decision("deny", "generation_options", "用户已关闭此生成能力。"))
+            return False, ToolOutput(f"用户已关闭此生成能力，不能调用 {name}。", error_code="PERMISSION_DENIED")
         if not route_allows_tool(ctx.state.get("production_route", "auto"), name):
             audit(ctx, name, raw_arguments, Decision("deny", "production_route", "所选制作路线禁止此工具。"))
             return False, ToolOutput(f"错误：用户选择的制作方式禁止调用 {name}；请沿用当前制作路线。", error_code="PERMISSION_DENIED")

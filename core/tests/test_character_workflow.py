@@ -189,11 +189,13 @@ def test_real_team_agent_registers_outputs_with_scoped_tool_and_idempotent_run(c
     svc.model = team._task_worker.model = model
     svc.settings.update({"image": {"openai": {"api_key": "isolated-fixture-only"}}})
     svc.storage.update_project(pid, production_route="html", creation_stage="prototype")
+    selected = creator.post(f"/api/projects/{pid}/conversations", json={}).json()["active_id"]
     body = change(creator, endpoint, "references", "agent-start")
     started = creator.post(endpoint + "/start", json=body)
     assert started.status_code == 200, started.text
     final = wait_phase(creator, endpoint)
     assert final["status"] == "review", final
+    assert team.get(final["run_id"])["conversation_id"] == selected
     assert "submit_character_stage" in model.requests[0]["tools"] and "view_image" in model.requests[0]["tools"]
     assert svc.storage.get_project(pid)["production_route"] == "html"
     assert svc.storage.get_project(pid)["creation_stage"] == "prototype"

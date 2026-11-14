@@ -1,6 +1,7 @@
 """Run reproducible Web tasks; self-check never calls a model."""
 import argparse
 import asyncio
+import copy
 import math
 import os
 import sys
@@ -8,11 +9,43 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from ruojing.benchmark import execute, suite
+from ruojing.benchmark import execute, suite, validate_task_inputs
 from ruojing.cassette import CassetteError, cassette_path, read_cassette_model
-from ruojing.config import Settings
+from ruojing.config import DEFAULTS, Settings, validate_settings
 from ruojing.engines.web import WebEngine
 from ruojing.harness_benchmark import check_options
+
+
+# 可在对照中切换的运行开关；其余设置在两组之间保持一致。
+SETTING_KEYS = ("auto_direct_web", "max_session_resumes", "max_replans", "max_continuations")
+
+
+def agent_overrides(items):
+    """解析 KEY=VALUE，按正式设置的类型与范围校验，避免实验开始后才发现参数无效。"""
+    result = {}
+    for item in items:
+        key, sep, raw = item.partition("=")
+        key, raw = key.strip(), raw.strip()
+        if not sep or key not in SETTING_KEYS:
+            raise ValueError("--compare-agent-setting 须为 KEY=VALUE，KEY 可选 " + "、".join(SETTING_KEYS))
+        if key in result:
+            raise ValueError(f"运行开关 {key} 重复")
+        if isinstance(DEFAULTS["agent"][key], bool):
+            if raw not in {"true", "false"}:
+                raise ValueError(f"{key} 须为 true 或 false")
+            result[key] = raw == "true"
+        else:
+            try:
+                result[key] = int(raw)
+            except ValueError:
+                raise ValueError(f"{key} 须为整数") from None
+    if result:
+        data = copy.deepcopy(DEFAULTS)
+        data["agent"].update(result)
+        validate_settings(data)
+        if all(DEFAULTS["agent"][key] == value for key, value in result.items()):
+            raise ValueError("候选组运行开关与默认值相同，没有可比较的差异")
+    return result
 
 
 def main(argv=None):
@@ -38,6 +71,11 @@ def main(argv=None):
     parser.add_argument("--currency", default="CNY")
     parser.add_argument("--execution-mode", choices=["team", "auto", "expert"], default="team",
                         help="team 为专家团，auto 为自动安排，expert 直接交给网页小游戏工程师")
+    parser.add_argument("--production-route", choices=["auto", "html", "blender"],
+                        help="制作方式，省略时为 auto（自动选择技术）；自动安排下 HTML 程序化原本就跳过制作人规划")
+    parser.add_argument("--compare-agent-setting", action="append", default=[], metavar="KEY=VALUE",
+                        help="候选组覆盖的运行开关，可重复；可选 " + "、".join(SETTING_KEYS)
+                             + "。基线保持默认值，需同时设置 --max-run-tokens")
     for tier in ("routing", "focused", "complex"):
         parser.add_argument("--" + tier + "-model", default="", help="自动模式的模型名称，留空沿用主模型")
     parser.add_argument("--model-price", nargs=3, action="append", metavar=("MODEL", "INPUT", "OUTPUT"),
@@ -47,7 +85,9 @@ def main(argv=None):
     cassette.add_argument("--replay-cassette", metavar="PATH", help="从 JSONL cassette 回放，不调用真实模型")
     args = parser.parse_args(argv)
     try:
+        args.compare_agent_settings = agent_overrides(args.compare_agent_setting)
         check_options(args)
+        validate_task_inputs(suite(), args)
     except ValueError as error:
         parser.error(str(error))
     if (args.record_cassette or args.replay_cassette) and args.mode != "live":
@@ -113,6 +153,8 @@ def main(argv=None):
         passed = passed and report["harness_comparison"]["complete"]
     if args.compare_web_skill:
         passed = passed and report["skill_comparison"]["complete"]
+    if args.compare_agent_settings:
+        passed = passed and report["settings_comparison"]["complete"]
     return 0 if passed else 1
 
 

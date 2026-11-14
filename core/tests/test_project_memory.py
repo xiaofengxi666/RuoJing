@@ -19,6 +19,22 @@ def history_run(pid):
         tasks=[dict(id="qa", title="验收", qa=dict(issues=[dict(detail="结算按钮不能点击")]))])
 
 
+def test_withdrawn_steering_is_not_collected_or_recalled(tmp_path):
+    store = Storage(tmp_path)
+    pid = store.create_project("memory withdrawal", "web", "2d")["id"]
+    run = dict(id="run_withdrawal", project_id=pid, status="completed", notes=[], tasks=[], steering=[
+        dict(id="withdrawn", text="按钮改成蓝色", status="withdrawn"),
+        dict(id="accepted", text="保留中文按钮", status="scheduled"),
+        dict(id="legacy", text="保留键盘操作"),
+    ])
+    first = store.memory.collect(run)
+    assert {item["source"] for item in first} == {"steering:accepted", "steering:legacy"}
+    assert store.memory.collect(run) == first
+    recalled = Storage(tmp_path).memory.retrieve(pid, "蓝色按钮")
+    assert all(item["source"] != "steering:withdrawn" for item in recalled)
+    assert "按钮改成蓝色" not in memory_prompt(recalled)
+
+
 def test_persistent_attributed_idempotent_project_isolation(tmp_path):
     store = Storage(tmp_path)
     pid = store.create_project("memory", "web", "2d")["id"]

@@ -100,6 +100,8 @@ def test_step_limit_summary_uses_summary_model_without_claiming_completion(servi
     result = asyncio.run(Agent(svc.roles["web_engineer"], svc.model, registry, ToolContext(svc, pid), system="s", max_steps=1).run("task"))
     assert result.status == "incomplete" and result.termination_reason == "max_steps"
     assert [r["model"] for r in svc.model.requests] == ["code", "compact"]
+    # 换了模型就没有可复用的缓存，总结请求不带工具定义。
+    assert svc.model.requests[-1]["tools"] == []
 
 
 def test_concurrent_task_tiers_preserve_manual_qa_and_summary_models(services):

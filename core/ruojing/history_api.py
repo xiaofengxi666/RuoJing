@@ -5,6 +5,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from .history import HistoryError
+from .run_status import EXECUTING
 from .runtime.rollout import RecoveryRequired, RunLease
 from .storage import FileConflictError
 from .library import LibraryConflict
@@ -140,7 +141,7 @@ async def undo_dream(request: Request, pid: str, did: str):
 async def restore(request: Request, pid: str, vid: str, body: RestoreIn):
     store = storage(request, pid)
     # An interrupted run still owns checkpoints for this source; require ending it first.
-    if store.has_active_runs(pid, statuses={"queued", "planning", "running", "interrupted"}):
+    if store.has_active_runs(pid, statuses=EXECUTING | {"interrupted"}):
         raise HTTPException(409, "请先结束或取消本项目的运行，再恢复工程版本")
     lease = None
     try:

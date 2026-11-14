@@ -16,6 +16,8 @@ SECRET_KEYS = {"api_key"}
 DEFAULTS = {
     "llm": {"base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1", "api_key": "", "model": "qwen-plus",
             "vision_model": "qwen-vl-max", "temperature": 0.4, "max_tokens": 8192, "max_retries": 3, "max_stream_retries": 2,
+            # 限流或过载（429/503/529）的独立等待次数；输出被截断后临时使用的输出上限，0 关闭。
+            "max_rate_limit_retries": 6, "truncation_max_tokens": 32768,
             # 百炼千问等白名单模型的显式缓存断点；与隐式缓存互斥且写入按 125% 计费，对比实际命中后再决定是否开启。
             "explicit_cache": False, "reasoning_effort": "auto",
             "role_models": {"producer": "", "engineer": "", "qa": "", "summary": "", "canvas": ""},
@@ -50,8 +52,11 @@ DEFAULTS = {
               "max_subagents": 4, "max_subagent_steps": 8, "max_subagent_output_tokens": 8192,
               "max_subagent_seconds": 300,
               # 0 disables the run-level cap; prompt + completion tokens across the whole run.
-              "max_run_tokens": 0},
-    "creation": {"engine": "web", "dimension": "2d", "mode": "auto", "quality": "high", "project_directory": ""},
+              "max_run_tokens": 0,
+              # 对照实验开关，默认保持原流程：步数用完且有新进展时在原会话续跑的次数（0 关闭，改为重新规划）；
+              # 自动安排的 Web 需求跳过制作人规划，直接交给网页工程师并保留试玩与 QA。
+              "max_session_resumes": 0, "auto_direct_web": False},
+    "creation": {"engine": "web", "dimension": "2d", "mode": "agent", "quality": "high", "project_directory": ""},
     "appearance": {"theme": "light", "reduce_motion": False},
     "memory": {"enabled": True, "items": []},
     "skill_market": {"base_url": "https://agentichub.openjiuwen.com", "api_key": "", "oauth_provider": "gitcode"},
@@ -145,7 +150,7 @@ class CreationSettings(BaseModel):
     model_config = ConfigDict(extra="forbid")
     engine: Literal["web", "godot", "aot", "wechat", "android", "cocos", "unity", "unreal"] = "web"
     dimension: Literal["2d", "3d"] = "2d"
-    mode: Literal["auto", "team", "expert"] = "auto"
+    mode: Literal["agent", "auto", "team", "expert"] = "agent"
     quality: Quality = "high"
     project_directory: str = Field("", max_length=2000)
 
@@ -200,11 +205,13 @@ def validate_settings(data: dict) -> dict:
                                     ("agent", "max_subagent_seconds", 30, 600),
                                     ("agent", "context_budget", 16000, 2000000), ("agent", "max_parallel_tools", 1, 16),
                                     ("agent", "max_context_retries", 0, 5),
-                                    ("agent", "max_continuations", 0, 3),
+                                    ("agent", "max_continuations", 0, 3), ("agent", "max_session_resumes", 0, 3),
                                     ("agent", "max_task_output_tokens", 1024, 2000000),
                                     ("agent", "max_task_seconds", 60, 14400),
                                     ("agent", "max_run_tokens", 0, 100000000),
                                     ("llm", "max_retries", 0, 8), ("llm", "max_stream_retries", 0, 5),
+                                    ("llm", "max_rate_limit_retries", 0, 12),
+                                    ("llm", "truncation_max_tokens", 0, 131072),
                                     ("llm", "temperature", 0, 2), ("llm", "max_tokens", 256, 131072)):
         if not low <= data[section][key] <= high:
             raise ValueError(f"{section}.{key} 必须在 {low}–{high} 之间")
@@ -269,6 +276,9 @@ def _merge(base: dict, patch: dict, keep_masked: bool) -> dict:
         new_url = str(patch["base_url"]).strip().rstrip("/")
         if old_url != new_url:
             out["api_key"] = ""
+            # 视觉模型名同样属于旧服务（默认 qwen-vl-max 只在百炼可用）；未随地址一起指定时改为沿用主模型。
+            if "vision_model" in base and "vision_model" not in patch:
+                out["vision_model"] = ""
     if keep_masked and "oauth_provider" in patch and patch["oauth_provider"] != base.get("oauth_provider") and "api_key" in base:
         out["api_key"] = ""
     for key, value in patch.items():

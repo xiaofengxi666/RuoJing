@@ -8,6 +8,7 @@ from conftest import call, reply, tool_results
 from ruojing.config import Settings
 from ruojing.llm import ChatResult
 from ruojing.runtime.agent import Agent
+from ruojing.runtime.context import estimate_tokens
 from ruojing.runtime.tools import ToolContext, registry
 from test_llm import client, event
 
@@ -148,6 +149,79 @@ def test_second_truncation_escalates_after_journal_resume(services):
     assert resumed.execution["length_recoveries"] == 2
 
 
+def truncated_then_done(limits):
+    def script(messages, tools):
+        limits.append(len(limits))
+        if len(limits) == 1:
+            return ChatResult(tool_calls=[call("write_file", path="game.js", content="cut")],
+                              finish_reason="length", usage={"completion_tokens": 8192})
+        done = len(tool_results(messages))
+        return reply("completed") if done else reply("", call("write_file", path="game.js", content="const ok = 1;"))
+    return script
+
+
+@pytest.mark.parametrize("llm,raised", [
+    ({}, 32768),                                         # 默认 qwen-plus：内置表 32K
+    ({"model": "qwen3.6-plus"}, 32768),                  # 模型可输出 64K，受截断后上限设置约束
+    ({"model": "deepseek-chat"}, None),                  # 模型上限就是 8K，提高没有意义
+    ({"model": "some-local-model"}, None),               # 未知模型不猜测
+    ({"model": "some-local-model",
+      "model_limits": [{"pattern": "local", "context_window": 128000, "max_output": 20000}]}, 20000),
+    ({"truncation_max_tokens": 0}, None),                # 用户关闭
+])
+def test_truncated_reply_is_resampled_once_with_a_larger_output_cap(services, llm, raised):
+    svc = services(truncated_then_done([]))
+    svc.settings.update({"llm": llm})
+    agent = expert(svc)
+    result = asyncio.run(agent.run("写完整游戏"))
+    assert result.status == "completed"
+    requests = svc.model.requests
+    # 只有截断后的那一次请求提高上限，之后回到常规值。
+    assert [request["max_tokens"] for request in requests] == [8192, raised or 8192, 8192]
+    assert [request["escalate_output"] for request in requests] == [False, bool(raised), False]
+    assert result.diagnostics.get("output_escalations", 0) == int(bool(raised))
+    assert (svc.storage.game_dir(agent.ctx.project_id) / "game.js").read_text(encoding="utf-8") == "const ok = 1;"
+
+
+def test_larger_output_cap_respects_task_budget_and_context_window(services):
+    svc = services(truncated_then_done([]))
+    svc.settings.update({"agent": {"max_task_output_tokens": 20000}})
+    asyncio.run(expert(svc).run("写完整游戏"))
+    assert [request["max_tokens"] for request in svc.model.requests] == [8192, 20000 - 8192, 8192]
+    # 窗口放不下更大的输出时不提高，避免把截断变成上下文超限。
+    svc = services(truncated_then_done([]))
+    svc.settings.update({"llm": {"model_limits": [{"pattern": "qwen", "context_window": 32000, "max_output": 30000}]}})
+    asyncio.run(expert(svc).run("写完整游戏"))
+    second = svc.model.requests[1]
+    assert second["escalate_output"] and 8192 < second["max_tokens"]
+    assert second["max_tokens"] + estimate_tokens(second["messages"]) + 1024 <= 32000
+
+
+def test_provider_rejecting_the_larger_cap_falls_back_for_the_rest_of_the_task(services):
+    from ruojing.llm import LLMError
+    seen = []
+    script = truncated_then_done([])
+
+    def guarded(messages, tools):
+        return script(messages, tools)
+
+    svc = services(guarded)
+    original = svc.model.chat
+
+    async def chat(messages, tools=None, **kwargs):
+        seen.append((kwargs["max_tokens"], kwargs.get("escalate_output", False)))
+        if kwargs.get("escalate_output"):
+            raise LLMError("LLM 请求失败 HTTP 400: max_tokens must be <= 8192", status=400)
+        return await original(messages, tools, **kwargs)
+
+    svc.model.chat = chat
+    agent = expert(svc)
+    result = asyncio.run(agent.run("写完整游戏"))
+    assert result.status == "completed"
+    assert seen == [(8192, False), (32768, True), (8192, False), (8192, False)]
+    assert agent.execution["output_escalation_rejected"] is True and "escalate_output" not in agent.execution
+
+
 def test_recent_writes_extend_budget_and_engineer_stop_tools_do_not_block_completion(services):
     def script(messages, tools):
         done = len(tool_results(messages))
@@ -178,6 +252,33 @@ def test_no_budget_extension_for_stalls_or_disabled_setting(services, pattern):
     result = asyncio.run(expert(svc).run("module"))
     assert result.status == "incomplete" and result.termination_reason == "max_steps" and result.steps == 8
     assert result.diagnostics.get("continuations", 0) == 0
+
+
+@pytest.mark.parametrize("plan,extended", [
+    ("WWWWRVRR", True),   # 收到收尾提醒后转去校验，不再写入
+    ("WVRRWRVR", True),   # 修改后对新版本重新校验
+    ("WWWVRVRR", False),  # 同一工程版本上重复校验
+    ("WWWWRFRR", False),  # 校验未通过
+])
+def test_passing_checks_count_as_progress_once_per_revision(services, plan, extended):
+    def script(messages, tools):
+        done = len(tool_results(messages))
+        if not tools or done >= len(plan):
+            return reply("done")
+        if plan[done] == "W":
+            return reply("", call("write_file", path=f"part{done}.js", content=f"export const n = {done};"))
+        return reply("", call("read_file", path="part0.js", offset=done) if plan[done] == "R" else call("engine_validate"))
+
+    svc = services(script)
+
+    async def build(pid, action, target=None):
+        return {"ok": "F" not in plan, "action": action, "log": "", "artifacts": [], "url": ""}
+
+    svc.build = build
+    result = asyncio.run(expert(svc).run("module"))
+    assert result.diagnostics.get("continuations", 0) == int(extended)
+    assert (result.status, result.termination_reason, result.steps) == (
+        ("completed", "final_response", 9) if extended else ("incomplete", "max_steps", 8))
 
 
 def test_output_budget_clamps_request_and_stops_without_extra_summary(services):

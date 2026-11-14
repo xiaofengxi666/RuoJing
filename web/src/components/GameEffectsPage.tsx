@@ -1,11 +1,11 @@
 import { ArrowRight } from 'lucide-react'
-import { EFFECT_FAMILIES, type EffectFamily } from '../pixel-effects'
+import { ARENA_SKILLS, EFFECT_FAMILIES, type EffectFamily } from '../pixel-effects'
 import PixelEffectCanvas from './PixelEffectCanvas'
 import './game-effects.css'
 
 const SAMPLES: Record<EffectFamily, string[]> = { pixel: ['arcane/portal', 'ice/frost-nova', 'fire/campfire'], '2d': ['ruojing/star-bloom', 'ruojing/moon-crystal', 'ruojing/shield-hit'], '3d': ['ruojing/frost-spikes', 'ruojing/spirit-crystal', 'ruojing/astral-orb'], own: ['ruojing/meteor-strike', 'ruojing/spirit-aura', 'ruojing/star-shield'] }
 
-export default function GameEffectsPage({ onOpen }: { onOpen: (family: EffectFamily) => void }) {
+export default function GameEffectsPage({ onOpen, onArena }: { onOpen: (family: EffectFamily) => void; onArena: () => void }) {
   return <section className="game-effects-page">
     <header className="game-effects-heading">
       <h1>游戏特效</h1>
@@ -31,6 +31,22 @@ export default function GameEffectsPage({ onOpen }: { onOpen: (family: EffectFam
           </button>
         })}
       </div>
+    </section>
+    <section aria-labelledby="effect-arena-title">
+      <h2 id="effect-arena-title">试招</h2>
+      <button type="button" className="effect-family family-arena" aria-label="进入特效训练场" onClick={onArena}>
+        <span className="effect-family-copy">
+          <span className="effect-family-title"><strong>特效训练场</strong><small>{ARENA_SKILLS.length} 招</small></span>
+          <span className="effect-family-description">在可转动镜头的立体场地里对着靶子释放 3D 攻击特效，连招、慢放，并调节命中时的镜头震动、顿帧、闪光、速度线与伤害数字。</span>
+          <span className="effect-family-link">进入训练场 <ArrowRight size={15} /></span>
+        </span>
+        <span className="effect-family-art" aria-hidden="true">
+          {ARENA_SKILLS.slice(0, 3).map(effect => <span className="effect-sample" key={effect.id}>
+            <PixelEffectCanvas effect={effect} active={false} thumbnail />
+            <span>{effect.name}</span>
+          </span>)}
+        </span>
+      </button>
     </section>
   </section>
 }

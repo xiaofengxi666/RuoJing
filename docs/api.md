@@ -94,7 +94,7 @@ type ModelPrice = { base_url: string; model: string; currency: string;
 
 前端只提交实际变化的字段，避免调整温度或记忆总开关时覆盖其他窗口修改的模型与记忆列表。手动修改服务地址、应用服务商预设或导入不同服务地址时，会清空对应表单密钥。连接测试中的 `api_key: "***"` 只能用于已保存的同一服务地址（忽略末尾斜杠），不同地址返回 422，且不会发出模型请求。记忆列表本身仍按完整列表更新。
 
-后端对所有带 `base_url` 和 `api_key` 的服务配置实施相同绑定：地址改变且未显式提供新密钥时清空旧密钥，省略 `api_key` 或传 `***` 都不会继承旧值。直接调用设置更新 API 也适用。
+后端对所有带 `base_url` 和 `api_key` 的服务配置实施相同绑定：地址改变且未显式提供新密钥时清空旧密钥，省略 `api_key` 或传 `***` 都不会继承旧值。直接调用设置更新 API 也适用。`llm.vision_model` 同样跟随地址：地址改变且同一次更新未指定它时清空，空值表示视觉请求沿用主模型（默认的 `qwen-vl-max` 只在百炼可用）。设置页的服务商预设会同时填入该服务的视觉模型。
 
 模型列表使用 OpenAI 兼容的 `{data: [{id: string}]}` 响应，过滤空 ID、非字符串和超过 200 字的 ID，去除首尾空白并按服务返回顺序去重。请求不运行模型、不修改配置；连接超时 3 秒，总超时 8 秒，不跟随重定向。`localhost` 和回环 IP 地址允许不配置 API Key。未配置或鉴权失败返回 400，地址无效返回 422，服务不支持、网络失败或返回格式不兼容返回 502，超时返回 504；错误仅含安全的中文 `detail`。前端始终保留当前模型，并允许手动填写模型名称，兼容未提供列表接口的服务。
 
@@ -262,7 +262,7 @@ type BuildResult = { ok: boolean; action: string; log: string; artifacts: string
 | PATCH | `/api/runs/{rid}/steering/{sid}` | `{text}` → `SteeringInput`；修改尚未被专家读取、也未安排任务的补充要求 |
 | DELETE | `/api/runs/{rid}/steering/{sid}` | → `SteeringInput`（`status: "withdrawn"`）；撤回尚未被读取或安排的补充要求 |
 | POST | `/api/runs/{rid}/plan` | `{action:"approve"|"revise", feedback?, answers?: {问题id: 选项下标}}`；选择非推荐选项或填写意见即重新规划，最多修改 3 次；非等待状态返回 409 |
-| POST | `/api/runs/{rid}/resume` | `{resolutions?: [{session_id, key, decision, value?}], max_run_tokens?: integer}` → `Run`；`decision` 为 retry、skip 或 answer。`answer` 只用于 `ask_user` 且必须带非空 `value`。预算暂停须显式提高 `max_run_tokens` 总上限（1–100000000），新值须满足 `token_budget.used + token_budget.required`，未增加/过时/不足返回 409。仍有未核对调用时返回 interrupted 与 pending_calls，不启动任务 |
+| POST | `/api/runs/{rid}/resume` | `{resolutions?: [{session_id, key, decision, value?}], max_run_tokens?: integer}` → `Run`；`decision` 为 retry、skip、answer、reconnect 或 allow_run。`answer` 只用于 `ask_user` 且必须带非空 `value`；`allow_run` 只用于带 `run_grantable` 的审批，允许本次调用并在本次运行内不再询问同一工具（见 [permissions.md](permissions.md)）。预算暂停须显式提高 `max_run_tokens` 总上限（1–100000000），新值须满足 `token_budget.used + token_budget.required`，未增加/过时/不足返回 409。仍有未核对调用时返回 interrupted 与 pending_calls，不启动任务 |
 
 ```ts
 type Task = { id: string; role: string; title: string; instructions: string; depends_on: string[];
@@ -276,7 +276,7 @@ type Run = { id: string; project_id: string; prompt: string; mode: "team"|"exper
              skill_ids: string[]|null;
              status: "queued"|"planning"|"running"|"completed"|"incomplete"|"failed"|"cancelled"|"interrupted";
              runtime_version?: number; resume_count?: number; recovery_error?: string;
-             pending_calls?: {session_id: string; key: string; tool: string; arguments: string; reason?: 'approval' | 'question' | 'uncertain'}[]; // 完整调用参数；旧记录可无 reason
+             pending_calls?: {session_id: string; key: string; tool: string; arguments: string; reason?: 'approval' | 'question' | 'uncertain'; run_grantable?: boolean}[]; // 完整调用参数；旧记录可无 reason
              steering?: SteeringInput[];
              final_qa_id?: string;
              plan_summary: string; tasks: Task[]; summary: string; error: string;
@@ -446,10 +446,12 @@ type Event = { seq: number; ts: string; project_id: string; run_id: string|null;
 - `agent.llm_compaction`：是否启用模型交接摘要，默认 `true`。廉价裁剪/归档仍不能满足预算时才调用当前模型，摘要用量计入任务 `usage`；关闭后仍可生成带原文引用的确定性记录。
 - `agent.max_context_retries`：每次推理遇到明确上下文超限后，额外压缩并重试的上限，默认 3，范围 0–5。0 关闭提供方超限重试，不关闭采样前预算检查；每次重试必须缩小请求，不消耗 Agent 步数，不重放工具。
 - `llm.reasoning_effort`：`auto`（默认）/`off`/`low`/`high`/`max`；当前适配官方 DeepSeek `deepseek-flash`，自动策略与截断恢复见 `expert-runtime.md`。
-- `agent.max_continuations`：有近期成功产出时额外续跑次数，默认 1，范围 0–3；0 关闭，不覆盖质量档位上限。
+- `agent.max_continuations`：有近期成功产出或成功返回的校验、运行、试玩时额外续跑次数，默认 1，范围 0–3；0 关闭，不覆盖质量档位上限。
 - `agent.max_task_output_tokens`：单任务累计输出预算，默认 262144，范围 1024–2000000。
 - `agent.max_task_seconds`：单任务运行时长预算，默认 1800 秒，范围 60–14400；模型请求受超时约束，工具在安全边界停止。
-- `agent.max_run_tokens`：运行的输入加输出 Token 总预算，默认 0 表示关闭，最大 100000000。并发专家、摘要、视觉工具共享请求预留和持久账本。额度不足时以 `interrupted`、`pause_reason="run_token_budget"` 暂停，保留任务和检查点，重启不自动恢复。`Run.token_budget` 提供 `limit`、`used`、`reserved`、`remaining`、`exhausted`、`blocked`、`required`（待发请求最低预留）、`estimated_tokens`（含估算的请求总用量）及 `unknown_requests`。`used` 不包含尚在途的 `reserved`；结果未知或用量缺失按预留保守结算。输入估算及未报告的服务商内部重试可能导致实际账单超出额度，图片/3D 生成费用不属于此 Token 限额。
+- `agent.max_run_tokens`：运行的输入加输出 Token 总预算，默认 0 表示关闭，最大 100000000。并发专家、摘要、视觉工具共享请求预留和持久账本。额度不足时以 `interrupted`、`pause_reason="run_token_budget"` 暂停，保留任务和检查点，重启不自动恢复。`Run.token_budget` 提供 `limit`、`used`、`reserved`、`remaining`、`exhausted`、`blocked`、`required`（待发请求最低预留）、`estimated_tokens`（含估算的请求总用量）及 `unknown_requests`。`used` 不包含尚在途的 `reserved`；结果未知或用量缺失按预留保守结算。服务端以 HTTP 4xx（408、429 除外）明确拒绝的请求释放预留、按 0 计入，不算 `unknown_requests`；对应的调用记录为 `status: "failed"`、`http_status`、输入输出均为 0，费用按 0 估算。输入估算及未报告的服务商内部重试可能导致实际账单超出额度，图片/3D 生成费用不属于此 Token 限额。
+- `agent.max_session_resumes`：对照实验开关，默认 0，范围 0–3。团队/自动安排运行中，任务因步数用完以 `incomplete/max_steps` 结束、且上一段有新的写入或成功校验时，在原会话追加一轮初始步数（最多此次数），不进入重新规划；0 保持原行为。任务记录 `session_resumes`，运行的 `recovery.session_resumes` 累计次数。
+- `agent.auto_direct_web`：对照实验开关，默认 `false`。为 `true` 时，`mode=auto` 且制作方式为 `auto` 的 Web 运行跳过制作人规划，使用快速直出计划（网页工程师 → 试玩 → QA）；指定专家团、角色阶段及要求高保真/真实模型的需求不受影响。制作方式为 `html` 的 Web 自动安排原本就走快速直出。开关打开且工程已有文件时，直出任务要求局部修改。
 - `run.budget` 事件携带上述预算字段及 `action=usage|paused|increased`；`usage` 更新还带运行 `usage`，不逐条添加活动提示。CLI：`ruojing resume <run_id> --max-run-tokens 200000`；MCP：`resume_run(run_id, max_run_tokens=200000)`。参数是用户选择的**新总上限**，不改变全局设置，也不隐含工具执行授权。
 - `llm.max_retries`：尚未输出时暂时故障的额外请求次数，默认 3，范围 0–8；连接测试固定为 0。余额或额度耗尽（如 `insufficient_quota`、欠费）以 `quota_exceeded` 结束，不重试。
 - `llm.max_stream_retries`：已开始输出后流中断、缺少结束标记或服务流错误时整段重新生成的次数，默认 2，范围 0–5，与上一项分开计数；连接测试与基准测试固定为 0。工具只在完整响应后执行，重新生成不会重放工具。

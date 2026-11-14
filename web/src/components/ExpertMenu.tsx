@@ -49,10 +49,12 @@ export function useExpertMenu({ engine, mode, role, teamId, experts, disabled, o
   const chooseTeam = (id: string) => { onMode('team'); onTeam(id) }
 
   const entry: PlusEntry = {
-    kind: 'submenu', id: 'experts', label: '专家', icon: Users, searchPlaceholder: '搜索专家团或专家…',
-    value: mode === 'auto' ? '自动安排' : mode === 'expert' ? expertName : team?.name ?? '默认专家团',
+    kind: 'submenu', id: 'experts', label: '创作模式', icon: Users, searchPlaceholder: '搜索模式、专家团或专家…',
+    value: mode === 'agent' ? '单智能体' : mode === 'auto' ? '自动安排' : mode === 'expert' ? expertName : team?.name ?? '默认专家团',
     groups: [
       { title: '按需求安排', options: [
+        { id: 'agent', label: '单智能体', description: '一个智能体独立制作与自测，节省专家规划和交接 Token', icon: User,
+          checked: mode === 'agent', onSelect: () => { onMode('agent'); onTeam('') } },
         { id: 'auto', label: '自动安排', description: '局部任务交给一名专家，复杂制作安排专家团；保留验收', icon: Sparkles,
           checked: mode === 'auto', onSelect: () => { onMode('auto'); onTeam('') } },
       ] },
@@ -72,7 +74,9 @@ export function useExpertMenu({ engine, mode, role, teamId, experts, disabled, o
     ],
   }
 
-  const chip = mode === 'auto'
+  const chip = mode === 'agent'
+    ? <ComposerChip icon={User} kind="模式" label="单智能体" disabled={disabled} onRemove={() => onMode('team')}/>
+    : mode === 'auto'
     ? <ComposerChip icon={Sparkles} kind="协作" label="自动安排" disabled={disabled} onRemove={() => onMode('team')}/>
     : mode === 'expert'
     ? <ComposerChip icon={User} kind="专家" label={expertName || '未选择'} disabled={disabled} onRemove={() => onMode('team')}/>

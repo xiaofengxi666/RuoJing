@@ -2,15 +2,21 @@
 import asyncio
 import ast
 import json
+import socket
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from pydantic import ValidationError
 
-from conftest import call, creator_client, reply, role_of, tool_results
-from ruojing.cli import execute, parser
+from conftest import TEST_AUTH_TOKEN, call, creator_client, reply, role_of, tool_results
+from ruojing.cli import execute, main, parser
+from ruojing.cli import execute as execute_cli
 from ruojing.client import CoreClient
 from ruojing.library import SkillInput
 from ruojing.runtime.rollout import JournalError, SessionJournal
@@ -54,6 +60,52 @@ def wait_run(http, rid, predicate):
     raise AssertionError(run)
 
 
+@contextmanager
+def live_core(monkeypatch):
+    """watch 需要真实的 WebSocket 连接：在随机端口启动生产应用，鉴权不做任何旁路。"""
+    import uvicorn
+    from ruojing.app import app
+    monkeypatch.setenv('RUOJING_AUTH_TOKEN', TEST_AUTH_TOKEN)
+    sock = socket.socket()
+    sock.bind(('127.0.0.1', 0))
+    server = uvicorn.Server(uvicorn.Config(app, log_level='warning'))
+    thread = threading.Thread(target=server.run, kwargs=dict(sockets=[sock]), daemon=True)
+    thread.start()
+    deadline = time.monotonic() + 10
+    while not server.started:
+        assert thread.is_alive() and time.monotonic() < deadline, 'Core 未能启动'
+        time.sleep(.02)
+    monkeypatch.setenv('RUOJING_AUTH_TOKEN', TEST_AUTH_TOKEN)  # Core 启动时会从环境中取走凭据
+    try:
+        yield f'http://127.0.0.1:{sock.getsockname()[1]}'
+    finally:
+        server.should_exit = True
+        thread.join(10)
+        sock.close()
+
+
+class RecordingCore(CoreClient):
+    """记录经 /api/ws 实时收到的帧，用来区分实时推送与快照补齐。"""
+    def __init__(self, url):
+        super().__init__(url, TEST_AUTH_TOKEN)
+        self.frames = []
+        self.listening = threading.Event()  # watch 已订阅、补齐快照并开始等待推送
+
+    @contextmanager
+    def events(self, project_id):
+        with super().events(project_id) as stream:
+            receive = stream.recv
+
+            def recv(timeout):
+                self.listening.set()
+                frame = receive(timeout)
+                if frame is not None:
+                    self.frames.append(frame)
+                return frame
+            stream.recv = recv
+            yield stream
+
+
 def test_mcp_direct_submission_declares_full_task_contract_without_optional_sdk():
     source = Path(__file__).resolve().parents[1] / 'ruojing' / 'mcp_server.py'
     function = next(node for node in ast.walk(ast.parse(source.read_text('utf-8')))
@@ -68,7 +120,8 @@ def test_mcp_discovery_exposes_full_task_contract_and_write_annotations():
     from ruojing.mcp_server import create_server
     tools = {tool.name: tool for tool in asyncio.run(create_server(object()).list_tools())}
     assert set(RunInput.model_fields) <= tools['submit_task'].inputSchema['properties'].keys()
-    assert tools['submit_task'].inputSchema['properties']['mode']['enum'] == ['auto', 'team', 'expert']
+    assert tools['submit_task'].inputSchema['properties']['mode']['enum'] == ['agent', 'auto', 'team', 'expert']
+    assert {'expert_roles', 'generation_options'} <= tools['submit_task'].inputSchema['properties'].keys()
     assert 'expected_revision' in tools['update_memory'].inputSchema['required']
     assert 'expected_version' in tools['set_schedule_enabled'].inputSchema['required']
     for name in ('decide_plan', 'resume_run', 'create_schedule', 'update_memory', 'undo_dream', 'distill_skill'):
@@ -80,10 +133,15 @@ def test_mcp_discovery_exposes_full_task_contract_and_write_annotations():
 def test_cli_preserves_every_task_field_for_submission_and_scheduling():
     class Capture:
         def submit(self, pid, task, **metadata):
-            return task
+            self.sent = task  # submit 只输出运行概要，按实际发送的内容断言
+            return {}
 
         def request(self, method, path, body=None):
             return body['task']
+
+    def execute(args, core):
+        result = execute_cli(args, core)
+        return core.sent if args.command == 'submit' else result
 
     options = ['p', '检查配色', '--mode', 'expert', '--role', 'designer', '--team-id', 'team_x',
                '--skill', 'skill_a', '--skill', 'skill_b', '--quality', 'low', '--goal-mode',
@@ -103,6 +161,78 @@ def test_cli_preserves_every_task_field_for_submission_and_scheduling():
         execute(parser().parse_args(['submit', 'p', '访问可信主机目录', '--permission-mode', 'full']), Capture())
     assert task['permission_mode'] == scheduled['permission_mode'] == 'auto'
     assert task['full_access_confirmed'] == scheduled['full_access_confirmed'] is False
+
+
+def test_cli_creates_workspace_through_core_validation(services, monkeypatch, tmp_path_factory):
+    svc = services(lambda *_: reply('完成'))
+    monkeypatch.setattr(Services, 'create', lambda: svc)
+    svc.settings.update({'creation': {'quality': 'medium'}})
+    with creator_client(monkeypatch) as http:
+        invoke = adapter('cli', ApiCore(http))
+        default = invoke(['create', '配色实验'])
+        assert (default['engine'], default['dimension'], default['quality']) == ('web', '2d', 'medium')
+        assert default['workspace_path'] is None  # 未指定位置时沿用设置，此处为内部数据目录
+        parent = tmp_path_factory.mktemp('games')
+        custom = invoke(['create', '跑酷', '--engine', 'godot', '--dimension', '3d', '--quality', 'low',
+                         '--description', '三维跑酷', '--directory', str(parent)])
+        assert (custom['engine'], custom['dimension'], custom['quality'], custom['description']) == (
+            'godot', '3d', 'low', '三维跑酷')
+        assert Path(custom['workspace_path']).parent == parent
+        with pytest.raises(ValueError, match='不支持所选维度'):
+            invoke(['create', '原生', '--engine', 'aot', '--dimension', '3d'])
+        assert {project['id'] for project in invoke(['workspaces'])} == {default['id'], custom['id']}
+
+
+def test_cli_watch_streams_live_events_until_the_run_ends(services, monkeypatch, capsys):
+    gate = threading.Event()
+    svc = services(lambda *_: reply('配色已核对'))
+    original = svc.model.chat
+
+    async def chat(*args, **kwargs):
+        await asyncio.to_thread(gate.wait, 10)
+        return await original(*args, **kwargs)
+
+    svc.model.chat = chat
+    monkeypatch.setattr(Services, 'create', lambda: svc)
+    with live_core(monkeypatch) as url:
+        core = RecordingCore(url)
+        pid = core.request('POST', '/api/projects', dict(name='跟踪', engine='web', dimension='2d'))['id']
+        rid = core.submit(pid, dict(prompt='检查配色', mode='expert', role='designer'),
+                          channel='cli', request_id='watch')['id']
+        assert main(['--url', url, 'watch', rid, '--timeout', '0.3']) == 5
+        assert '运行仍在继续' in capsys.readouterr().err
+        with ThreadPoolExecutor(1) as pool:
+            from ruojing.watch import watch
+            following = pool.submit(watch, core, rid)
+            # 模型在 watch 开始等待推送后才返回，之后的事件只能经 /api/ws 实时到达
+            assert core.listening.wait(5) and not following.done()
+            gate.set()
+            assert following.result(10) == 0
+        out = capsys.readouterr().out
+        assert '配色已核对' in out and '运行状态：已完成' in out
+        assert any(frame['run_id'] == rid and frame['type'] == 'agent.message' for frame in core.frames)
+        # 已结束的运行直接按快照输出并退出；--json 每行一个事件
+        assert main(['--url', url, 'watch', rid, '--json']) == 0
+        lines = capsys.readouterr().out.splitlines()
+        events = [json.loads(line) for line in lines]
+        assert events and all(event['run_id'] == rid for event in events)
+        assert events[-1]['type'] == 'run.status' and events[-1]['data']['status'] == 'completed'
+
+
+def test_cli_watch_stops_with_distinct_exit_code_for_plan_approval(services, monkeypatch, capsys):
+    svc = services(lambda *_: reply('', call('submit_plan', summary='配色方案',
+                   tasks=[dict(id='palette', role='designer', title='检查配色', instructions='检查配色')])))
+    monkeypatch.setattr(Services, 'create', lambda: svc)
+    with live_core(monkeypatch) as url:
+        assert main(['--url', url, 'create', '审批跟踪']) == 0
+        pid = json.loads(capsys.readouterr().out)['id']
+        assert main(['--url', url, 'submit', pid, '检查配色', '--review-plan', '--request-id', 'plan']) == 0
+        rid = json.loads(capsys.readouterr().out)['id']
+        assert main(['--url', url, 'watch', rid]) == 4
+        captured = capsys.readouterr()
+        assert '等待确认' in captured.out and '[designer] 检查配色' in captured.out
+        assert f'ruojing approve {rid}' in captured.err
+        assert main(['--url', url, 'cancel', rid]) == 0
 
 
 @pytest.mark.parametrize('channel', ['web', 'cli', 'im', 'mcp'])
@@ -272,3 +402,22 @@ def test_resume_never_infers_a_decision_for_unconfirmed_writes(services, monkeyp
             invoke('resume_run', run_id=run['id'], resolutions=resolutions)
         wait_run(http, run['id'], lambda r: r['status'] == 'completed')
         assert marker.stat().st_mtime_ns == stamp
+
+
+def test_cli_submit_and_run_omit_frozen_harness_content_unless_full():
+    """CLI 常由上层 AI 调用：默认输出不带全部角色提示词与引擎规范，--full 保留完整快照。"""
+    run = dict(id="run_x", project_id="prj_x", status="queued", mode="auto", harness_id="default", harness_sha="abc",
+               harness=dict(id="default", sha256="abc", content={"roles": {"web_engineer": "x" * 50_000}}),
+               tasks=[dict(id="t1", role="web_engineer", status="pending", title="实现", prompt="p" * 5000)],
+               runtime_settings={"max_steps": 24}, context={"skills": []})
+    sent = []
+    core = SimpleNamespace(submit=lambda *a, **kw: sent.append("submit") or run,
+                           request=lambda *a: sent.append(a) or run)
+    brief = execute(parser().parse_args(["submit", "prj_x", "做个小游戏"]), core)
+    assert brief == dict(id="run_x", project_id="prj_x", status="queued", mode="auto", harness_id="default",
+                         harness_sha="abc", tasks=[dict(id="t1", role="web_engineer", status="pending", title="实现")])
+    assert execute(parser().parse_args(["submit", "prj_x", "做个小游戏", "--full"]), core) is run
+    shown = execute(parser().parse_args(["run", "run_x"]), core)
+    assert shown["harness"] == dict(id="default", sha256="abc") and shown["tasks"] == run["tasks"]
+    assert "content" in run["harness"]  # 不修改 Core 返回的对象
+    assert execute(parser().parse_args(["run", "run_x", "--full"]), core) is run

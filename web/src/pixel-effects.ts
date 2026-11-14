@@ -21,11 +21,15 @@ import blastBurst from './effects/3d/blast-burst.ts'
 import spiritCrystal from './effects/3d/spirit-crystal.ts'
 import coinFountain from './effects/3d/coin-fountain.ts'
 import skyMeteor from './effects/3d/sky-meteor.ts'
+import energyBolt from './effects/3d/energy-bolt.ts'
+import thunderSlash from './effects/3d/thunder-slash.ts'
+import ultimateCombo from './effects/3d/ultimate-combo.ts'
+import type { EffectComposition } from './effect-composition.ts'
 
 // own 标记若境自制的特效（src/effects/），其余像素特效来自 pixelfx 上游。
 // kind 缺省为像素特效，由 pixelfx 运行时逐像素合成；'2d' 为 Canvas 2D 平滑绘制的特效（src/effects-2d.ts）；
 // '3d' 为 three.js 渲染的立体特效（src/effects-3d.ts），按固定俯角的透视相机烘焙成同样的精灵图。
-type EffectInfo = { id: string; name: string; category: string; description: string; own?: true }
+type EffectInfo = { id: string; name: string; category: string; description: string; own?: true; composition?: EffectComposition }
 export type PixelEffect = EffectInfo & { kind?: 'pixel'; module: EffectModule }
 export type Smooth2DEffect = EffectInfo & { kind: '2d'; module: Effect2DModule }
 export type Stage3DEffect = EffectInfo & { kind: '3d'; module: Effect3DModule }
@@ -80,7 +84,17 @@ export const EFFECTS_3D: Stage3DEffect[] = [
     description: '金光一闪，十四枚金币先后喷出，沿抛物线翻滚着升起再落下，币面星徽随朝向明暗变化并闪出高光；半空星芒闪烁，金币落地化作星光。适合开宝箱、通关奖励与大额掉落。' },
   { id: 'ruojing/sky-meteor', name: '天降陨星', category: '战斗', kind: '3d', module: skyMeteor, own: true,
     description: '落点先亮起火焰法阵，越转越快，火星自阵中升起；陨星拖着火尾自左上方加速坠落，砸中地面时白光炸开、火柱冲天，冲击环贴地扩散、斜环在空中荡开，火花四射，熔岩碎石弹跳着滚开，地面崩开灼热的裂纹后慢慢冷却。适合大招、陨石术与范围轰击；锚点在落点，自右上方坠落时用镜像。' },
+  { id: 'ruojing/energy-bolt', name: '能量弹', category: '战斗', kind: '3d', module: energyBolt, own: true,
+    description: '施法点亮起能量球与法阵，光点旋入、细环向球心收束；出手时光环顺着弹道荡开，能量弹拖着光尾沿弧线飞出，两颗光点绕着它螺旋前进；命中处白光炸开，冲击环贴地扩开、在空中荡开，火花顺着来势溅出。适合远程普攻、法术弹与蓄力射击；锚点在受击点，施法点在左侧 3.6 个单位，攻击者在右侧时用镜像。' },
+  { id: 'ruojing/thunder-slash', name: '紫电斩', category: '战斗', kind: '3d', module: thunderSlash, own: true,
+    description: '四道弯月刀光交错斩过受击点，每刀都闪出冲击环与火花；三道雷霆自高处劈下作预兆，随后两道更宽的刀光交叉成 X 形斩落，落雷与电弧自受击点迸出，冲击环扩开，余烬上浮。适合近战连击、雷系技能与终结技；锚点在受击点下方的地面。' },
+  { id: 'ruojing/ultimate-combo', name: '终极连招', category: '战斗', kind: '3d', module: ultimateCombo, own: true,
+    description: '能量弹、紫电斩与天降陨星接成一套 5.55 秒的连招：能量弹命中后刀光接连斩落，交叉终结斩的余烬未散，落点已亮起火焰法阵，陨星砸下收尾。原始配色下三招各用自己的颜色，换配色后统一。适合大招演出与过场；锚点在受击点下方的地面，攻击者在右侧时用镜像。' },
 ]
+// 特效训练场里可释放的招式：带命中时刻的 3D 攻击特效，先列演示页原有的四招，快捷键依次为 1、2、3……
+const ARENA_FIRST = [energyBolt, thunderSlash, skyMeteor, ultimateCombo]
+export const ARENA_SKILLS = [...EFFECTS_3D].filter(effect => effect.module.meta.hits)
+  .sort((a, b) => (ARENA_FIRST.indexOf(a.module) + 1 || 99) - (ARENA_FIRST.indexOf(b.module) + 1 || 99))
 export { PITCH, canRender3D }
 export type EffectFamily = 'pixel' | '2d' | '3d' | 'own'
 /** 游戏特效下的分类：名称、介绍、列表和本地草稿的存储键。「自制特效」按来源汇总各种画风里带 own 标记的特效。 */
@@ -108,15 +122,17 @@ export type PixelEffectSheet = {
   format: 'pixelfx-spritesheet'; version: 1; effect_id: string; name: string; style: 'pixel' | 'smooth'; dimension: '2d' | '3d';
   frame_width: number; frame_height: number; frames: number; columns: number;
   fps: 30; loop: boolean; origin: [number, number]; options: EffectOptions;
+  composition?: EffectComposition
 }
 
 export function describeSheet(effect: GameEffect, options: EffectOptions): PixelEffectSheet {
   const [width, height] = effect.module.meta.size
   const frames = Math.ceil(effect.module.meta.duration * 30 / options.speed)
-  return { format: 'pixelfx-spritesheet', version: 1, effect_id: effect.id, name: effect.name, style: effect.kind ? 'smooth' : 'pixel', dimension: effect.kind === '3d' ? '3d' : '2d',
+  return { format: 'pixelfx-spritesheet', version: 1, effect_id: effect.id, name: effect.name, style: effect.composition?.style ?? (effect.kind ? 'smooth' : 'pixel'), dimension: effect.kind === '3d' ? '3d' : '2d',
     frame_width: width, frame_height: height, frames, columns: Math.ceil(Math.sqrt(frames * height / width)),
     fps: 30, loop: effect.module.meta.loop,
-    origin: [options.mirror ? width - effect.module.meta.origin[0] : effect.module.meta.origin[0], effect.module.meta.origin[1]], options: { ...options } }
+    origin: [options.mirror ? width - effect.module.meta.origin[0] : effect.module.meta.origin[0], effect.module.meta.origin[1]], options: { ...options },
+    ...(effect.composition ? { composition: structuredClone(effect.composition) } : {}) }
 }
 
 export function instantiateEffect(effect: PixelEffect, options: EffectOptions = DEFAULT_EFFECT_OPTIONS) {
@@ -182,6 +198,7 @@ export function downloadBlob(blob: Blob, name: string) {
   link.href = url; link.download = name; link.click(); setTimeout(() => URL.revokeObjectURL(url), 3000)
 }
 export function sheetJson(meta: PixelEffectSheet, image: string) {
+  if (meta.composition) return JSON.stringify({ ...meta, image, source: '用户制作' }, null, 2)
   if (meta.style === 'smooth') return JSON.stringify({ ...meta, image, source: '若境自制' }, null, 2)
   return JSON.stringify({ ...meta, image, source: 'https://github.com/patch-gg/pixelfx', library_version: '0.3.0', license: 'MIT',
     attribution: 'Copyright (c) 2026 Patch; Copyright (c) 2026 Hugo Duprez' }, null, 2)

@@ -8,6 +8,7 @@ from .client import CoreClient, segment
 from .iteration import CreationStage, ValidationBrief
 from .quality import Quality
 from .runtime.production_routes import ProductionRoute
+from .runtime.creation_policy import GenerationOptions
 from .submissions import AttachmentIn, CallResolution, PlanDecisionIn, ResumeIn, RunInput
 
 Revision = Annotated[int, Field(ge=1)]
@@ -64,7 +65,7 @@ def create_server(client=None):
         return core.request("GET", f"/api/projects/{segment(project_id)}/reports/{segment(name)}")
 
     @server.tool(annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=True))
-    def submit_task(project_id: str, prompt: str, request_id: str, mode: Literal["auto", "team", "expert"] = "auto",
+    def submit_task(project_id: str, prompt: str, request_id: str, mode: Literal["agent", "auto", "team", "expert"] = "auto",
                     role: str | None = None, review_plan: bool = True, knowledge_enabled: bool = True,
                     team_id: str | None = None, skill_ids: list[str] | None = None,
                     quality: Quality | None = None, goal_mode: bool = False,
@@ -76,7 +77,8 @@ def create_server(client=None):
                     production_route: ProductionRoute | None = None,
                     harness_id: str = "default", creation_stage: CreationStage | None = None,
                     validation_brief: ValidationBrief | None = None, feedback_id: str | None = None,
-                    conversation_id: str | None = None) -> dict:
+                    conversation_id: str | None = None, expert_roles: list[str] | None = None,
+                    generation_options: GenerationOptions | None = None) -> dict:
         """Start work that may modify project files. Reuse request_id only to retry identical content.
 
         Read get_run, then decide_plan after the user approves. References are existing project files/assets.
@@ -86,6 +88,7 @@ def create_server(client=None):
         host file writes and shell command execution for this task. Never set it from inferred intent.
         """
         task = RunInput(prompt=prompt, mode=mode, role=role, review_plan=review_plan,
+                        expert_roles=expert_roles, generation_options=generation_options,
                         knowledge_enabled=knowledge_enabled, team_id=team_id, skill_ids=skill_ids,
                         quality=quality, goal_mode=goal_mode, attachments=attachments or [],
                         permission_mode=permission_mode, full_access_confirmed=full_access_confirmed,
@@ -117,6 +120,8 @@ def create_server(client=None):
         generation calls: these default to reconnect (reuse accepted tasks and finish any
         never-submitted texture stage). An ask_user pause needs decision="answer" plus the
         user's value. Omitting decisions never approves a permission request.
+        decision="allow_run" approves a pending call marked run_grantable and stops asking about
+        the same tool for the rest of this run; use it only when the user asked for exactly that.
         A Token budget pause requires max_run_tokens: a new TOTAL allowance explicitly chosen
         by the user, greater than the current limit. Never infer permission to increase spending.
         For a stage pause, stage_tokens maps task IDs to the user's new TOTAL phase limits.
