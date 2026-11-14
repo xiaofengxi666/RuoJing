@@ -1,0 +1,11 @@
+.creation-capabilities { display: grid; gap: 12px; width: 100%; margin-top: 10px; }
+.creation-capabilities fieldset { min-width: 0; margin: 0; padding: 12px; border: 1px solid var(--border); border-radius: 12px; }
+.creation-capabilities legend { padding: 0 6px; font-size: 12px; color: var(--text-dim); }
+.creation-capabilities label { display: inline-flex; align-items: center; gap: 7px; padding: 6px 10px; font-size: 12px; cursor: pointer; }
+.creation-capabilities input { accent-color: var(--accent, #8b5cf6); }
+.creation-capabilities p { margin: 6px 4px 0; color: var(--text-dim); font-size: 12px; line-height: 1.6; }
+.creation-expert-list { display: flex; flex-wrap: wrap; gap: 3px; }
+.creation-expert-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 4px 5px; }
+.creation-expert-actions button { padding: 5px 9px; font-size: 12px; }
+.creation-capabilities .creation-capability-error { color: var(--danger); }
+.creation-capabilities :disabled { cursor: default; }

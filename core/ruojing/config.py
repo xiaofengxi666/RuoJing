@@ -56,7 +56,7 @@ DEFAULTS = {
               # 对照实验开关，默认保持原流程：步数用完且有新进展时在原会话续跑的次数（0 关闭，改为重新规划）；
               # 自动安排的 Web 需求跳过制作人规划，直接交给网页工程师并保留试玩与 QA。
               "max_session_resumes": 0, "auto_direct_web": False},
-    "creation": {"engine": "web", "dimension": "2d", "mode": "auto", "quality": "high", "project_directory": ""},
+    "creation": {"engine": "web", "dimension": "2d", "mode": "agent", "quality": "high", "project_directory": ""},
     "appearance": {"theme": "light", "reduce_motion": False},
     "memory": {"enabled": True, "items": []},
     "skill_market": {"base_url": "https://agentichub.openjiuwen.com", "api_key": "", "oauth_provider": "gitcode"},
@@ -150,7 +150,7 @@ class CreationSettings(BaseModel):
     model_config = ConfigDict(extra="forbid")
     engine: Literal["web", "godot", "aot", "wechat", "android", "cocos", "unity", "unreal"] = "web"
     dimension: Literal["2d", "3d"] = "2d"
-    mode: Literal["auto", "team", "expert"] = "auto"
+    mode: Literal["agent", "auto", "team", "expert"] = "agent"
     quality: Quality = "high"
     project_directory: str = Field("", max_length=2000)
 

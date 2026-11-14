@@ -120,7 +120,8 @@ def test_mcp_discovery_exposes_full_task_contract_and_write_annotations():
     from ruojing.mcp_server import create_server
     tools = {tool.name: tool for tool in asyncio.run(create_server(object()).list_tools())}
     assert set(RunInput.model_fields) <= tools['submit_task'].inputSchema['properties'].keys()
-    assert tools['submit_task'].inputSchema['properties']['mode']['enum'] == ['auto', 'team', 'expert']
+    assert tools['submit_task'].inputSchema['properties']['mode']['enum'] == ['agent', 'auto', 'team', 'expert']
+    assert {'expert_roles', 'generation_options'} <= tools['submit_task'].inputSchema['properties'].keys()
     assert 'expected_revision' in tools['update_memory'].inputSchema['required']
     assert 'expected_version' in tools['set_schedule_enabled'].inputSchema['required']
     for name in ('decide_plan', 'resume_run', 'create_schedule', 'update_memory', 'undo_dream', 'distill_skill'):

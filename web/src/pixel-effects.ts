@@ -24,11 +24,12 @@ import skyMeteor from './effects/3d/sky-meteor.ts'
 import energyBolt from './effects/3d/energy-bolt.ts'
 import thunderSlash from './effects/3d/thunder-slash.ts'
 import ultimateCombo from './effects/3d/ultimate-combo.ts'
+import type { EffectComposition } from './effect-composition.ts'
 
 // own 标记若境自制的特效（src/effects/），其余像素特效来自 pixelfx 上游。
 // kind 缺省为像素特效，由 pixelfx 运行时逐像素合成；'2d' 为 Canvas 2D 平滑绘制的特效（src/effects-2d.ts）；
 // '3d' 为 three.js 渲染的立体特效（src/effects-3d.ts），按固定俯角的透视相机烘焙成同样的精灵图。
-type EffectInfo = { id: string; name: string; category: string; description: string; own?: true }
+type EffectInfo = { id: string; name: string; category: string; description: string; own?: true; composition?: EffectComposition }
 export type PixelEffect = EffectInfo & { kind?: 'pixel'; module: EffectModule }
 export type Smooth2DEffect = EffectInfo & { kind: '2d'; module: Effect2DModule }
 export type Stage3DEffect = EffectInfo & { kind: '3d'; module: Effect3DModule }
@@ -121,15 +122,17 @@ export type PixelEffectSheet = {
   format: 'pixelfx-spritesheet'; version: 1; effect_id: string; name: string; style: 'pixel' | 'smooth'; dimension: '2d' | '3d';
   frame_width: number; frame_height: number; frames: number; columns: number;
   fps: 30; loop: boolean; origin: [number, number]; options: EffectOptions;
+  composition?: EffectComposition
 }
 
 export function describeSheet(effect: GameEffect, options: EffectOptions): PixelEffectSheet {
   const [width, height] = effect.module.meta.size
   const frames = Math.ceil(effect.module.meta.duration * 30 / options.speed)
-  return { format: 'pixelfx-spritesheet', version: 1, effect_id: effect.id, name: effect.name, style: effect.kind ? 'smooth' : 'pixel', dimension: effect.kind === '3d' ? '3d' : '2d',
+  return { format: 'pixelfx-spritesheet', version: 1, effect_id: effect.id, name: effect.name, style: effect.composition?.style ?? (effect.kind ? 'smooth' : 'pixel'), dimension: effect.kind === '3d' ? '3d' : '2d',
     frame_width: width, frame_height: height, frames, columns: Math.ceil(Math.sqrt(frames * height / width)),
     fps: 30, loop: effect.module.meta.loop,
-    origin: [options.mirror ? width - effect.module.meta.origin[0] : effect.module.meta.origin[0], effect.module.meta.origin[1]], options: { ...options } }
+    origin: [options.mirror ? width - effect.module.meta.origin[0] : effect.module.meta.origin[0], effect.module.meta.origin[1]], options: { ...options },
+    ...(effect.composition ? { composition: structuredClone(effect.composition) } : {}) }
 }
 
 export function instantiateEffect(effect: PixelEffect, options: EffectOptions = DEFAULT_EFFECT_OPTIONS) {
@@ -195,6 +198,7 @@ export function downloadBlob(blob: Blob, name: string) {
   link.href = url; link.download = name; link.click(); setTimeout(() => URL.revokeObjectURL(url), 3000)
 }
 export function sheetJson(meta: PixelEffectSheet, image: string) {
+  if (meta.composition) return JSON.stringify({ ...meta, image, source: '用户制作' }, null, 2)
   if (meta.style === 'smooth') return JSON.stringify({ ...meta, image, source: '若境自制' }, null, 2)
   return JSON.stringify({ ...meta, image, source: 'https://github.com/patch-gg/pixelfx', library_version: '0.3.0', license: 'MIT',
     attribution: 'Copyright (c) 2026 Patch; Copyright (c) 2026 Hugo Duprez' }, null, 2)

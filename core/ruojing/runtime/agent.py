@@ -21,6 +21,7 @@ from .budget import RunBudgetPause
 from .context import (ContextLimitError, ContextWindow, estimate_tokens, model_context_window, model_output_ceiling,
                       model_output_limit, request_size)
 from .production_routes import route_allows_tool
+from .creation_policy import generation_allows_tool
 from .rollout import JournalError, RecoveryRequired, RunPaused, SessionJournal, restore_state, rollout_dir, saved_state
 
 
@@ -91,6 +92,9 @@ class Agent:
         self.base_max_steps = max_steps
         self.stop_tools = stop_tools
         self.allowed_tools = list(role.tools)
+        if role.id.endswith("_engineer") and ctx.state.get("generation_options") is not None:
+            self.allowed_tools.extend(name for name in ("generate_image", "generate_3d_model", "rig_and_animate")
+                                      if name in registry.names() and name not in self.allowed_tools)
         if ctx.permission_mode == "full" and role.id != "producer":
             from .permissions import HOST_TOOLS
             self.allowed_tools.extend(name for name in sorted(HOST_TOOLS)
@@ -134,7 +138,8 @@ class Agent:
         if not (library and library.blender_rt()["enabled"]):
             self.allowed_tools = [name for name in self.allowed_tools if not name.startswith("blender_rt_")]
         self.allowed_tools = [name for name in self.allowed_tools
-                              if route_allows_tool(ctx.state.get("production_route", "auto"), name)]
+                              if route_allows_tool(ctx.state.get("production_route", "auto"), name)
+                              and generation_allows_tool(ctx.state.get("generation_options"), name)]
         # 画布节点可以收窄 MCP 授权：空列表表示本任务不授权 MCP，mcp:服务/工具 限定到具体工具。
         if (task_tools := ctx.state.get("task_tools")) is not None:
             allow: dict[str, set[str]] = {}

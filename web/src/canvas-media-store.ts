@@ -37,7 +37,7 @@ export function sameMediaDocument(a: CanvasDoc, b: CanvasDoc): boolean {
     && a.nodes.every((node, index) => {
       const other = b.nodes[index]
       return node.id === other.id && node.type === other.type && node.name === other.name
-        && (!isGenerationNode(node) || node.data === other.data)
+        && (!(isGenerationNode(node) || node.type === 'effect') || node.data === other.data)
     })
     && a.edges.every((edge, index) => edge.from === b.edges[index].from && edge.to === b.edges[index].to)
 }
@@ -91,6 +91,8 @@ export class CanvasMediaStore {
 
   private buildNode(id: string): MediaNodeSnapshot {
     const node = this.byNode.get(id)
+    if (node?.type === 'effect') return { ...emptyMediaNode, asset: this.byAsset.get(node.data.asset_id ?? ''),
+      busy: this.state.busy.has(id), error: this.state.errors[id] ?? '' }
     if (!node || !isGenerationNode(node)) return emptyMediaNode
     const sources = this.incoming.get(id) ?? []
     const provenance = this.state.inputStates.get(id)

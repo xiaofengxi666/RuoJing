@@ -171,7 +171,11 @@ class ToolContext:
 
     @property
     def roles(self):
-        return self.harness.roles if self.harness is not None else self.services.roles
+        roles = self.harness.roles if self.harness is not None else self.services.roles
+        if self.state.get("single_agent"):
+            from .creation_policy import creator_role
+            return {**roles, "agent": creator_role(roles, self.project["engine"])}
+        return roles
 
     async def chat(self, messages, tools=None, *, budget_defer_safe=False, **kwargs):
         """Model-backed tools share the run allowance, including their vision calls.
@@ -386,19 +390,23 @@ class ToolRegistry:
     def specs(self, names: list[str], *, guides=None, ctx: ToolContext | None = None) -> list[dict]:
         from .tool_guides import apply_guides
         from .production_routes import route_allows_tool
+        from .creation_policy import generation_allows_tool
         result = [self._tools[n].spec() for n in names if n in self._tools and (ctx is None or (
             route_allows_tool(ctx.state.get("production_route", "auto"), n) and
+            generation_allows_tool(ctx.state.get("generation_options"), n) and
             (self._tools[n].contract is None or capability_status(ctx, self._tools[n].contract)["available"])))]
         return apply_guides(result, guides) if guides else result
 
     def contracts(self, ctx: ToolContext, names: list[str], *, compact: bool = False) -> list[dict]:
         from .production_routes import route_allows_tool
+        from .creation_policy import generation_allows_tool
         return [{**self._tools[name].contract.public(),
                  "parameters": (list(self._tools[name].args.model_fields) if compact else
                                 self._tools[name].spec()["function"]["parameters"]),
                  **capability_status(ctx, self._tools[name].contract)}
                 for name in names if name in self._tools and self._tools[name].contract is not None
-                and route_allows_tool(ctx.state.get("production_route", "auto"), name)]
+                and route_allows_tool(ctx.state.get("production_route", "auto"), name)
+                and generation_allows_tool(ctx.state.get("generation_options"), name)]
 
     def supports_parallel(self, name: str) -> bool:
         tool = self._tools.get(name)
@@ -433,7 +441,13 @@ class ToolRegistry:
 
     async def _call(self, ctx: ToolContext, name: str, raw_arguments: str | dict, allowed: list[str]) -> tuple[bool, ToolOutput]:
         from .production_routes import route_allows_tool
+        from .creation_policy import generation_allows_tool
         from .permissions import Decision, audit, enforce, evaluate
+        if ctx.state.get("single_agent") and name in {"submit_plan", "delegate_task"}:
+            return False, ToolOutput("单智能体模式由当前智能体独立制作，不创建专家任务或子智能体。", error_code="PERMISSION_DENIED")
+        if not generation_allows_tool(ctx.state.get("generation_options"), name):
+            audit(ctx, name, raw_arguments, Decision("deny", "generation_options", "用户已关闭此生成能力。"))
+            return False, ToolOutput(f"用户已关闭此生成能力，不能调用 {name}。", error_code="PERMISSION_DENIED")
         if not route_allows_tool(ctx.state.get("production_route", "auto"), name):
             audit(ctx, name, raw_arguments, Decision("deny", "production_route", "所选制作路线禁止此工具。"))
             return False, ToolOutput(f"错误：用户选择的制作方式禁止调用 {name}；请沿用当前制作路线。", error_code="PERMISSION_DENIED")

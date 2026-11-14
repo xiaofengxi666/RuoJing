@@ -41,7 +41,7 @@ import './directory-field.css'
 import type { IterationDraft } from '../types'
 
 const TABS: { id: Tab; label: string; icon: typeof Users }[] = [
-  { id: 'team', label: '专家团', icon: Users },
+  { id: 'team', label: '创作', icon: Users },
   { id: 'assets', label: '资产库', icon: Boxes },
   { id: 'workspace', label: '工程', icon: Code2 },
   { id: 'play', label: '试玩', icon: Gamepad2 },

@@ -1371,6 +1371,9 @@ async def submit_plan(ctx: ToolContext, args: PlanArgs):
     for task in args.tasks:
         if route_error := route_task_error(ctx.state.get("production_route", "auto"), task.model_dump()):
             raise ToolFailure(f"任务 {task.id}：{route_error}")
+        options = ctx.state.get("generation_options") or {}
+        if any(options.get(name) is False for name in task.requires_capabilities):
+            raise ToolFailure(f"任务 {task.id} 依赖用户已关闭的生成能力，请按用户选择调整制作方案")
         if task.role == "playtester" and task.required_artifacts:
             raise ToolFailure("体验官没有写文件权限，请通过 report_experience 提交报告；required_artifacts 应为空")
         if task.role == "qa" and task.required_artifacts and "write_file" not in roles[task.role].tools:
@@ -1664,6 +1667,8 @@ class QAArgs(BaseModel):
 async def report_qa(ctx: ToolContext, args: QAArgs):
     if args.passed and any(i.severity in {"blocker", "major"} for i in args.issues):
         raise ToolFailure("存在 blocker/major 问题时不能标记通过")
+    if ctx.state.get("qa_self_playtest"):
+        ctx.state["acceptance_playtests"] = list(ctx.state.get("playtests", {}).values())
     checks = ctx.state.get("engine_checks", {})
     contract = ctx.state.get("acceptance")
     rows = evaluate_criteria(ctx, args.criterion_reviews)

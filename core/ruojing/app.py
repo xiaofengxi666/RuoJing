@@ -493,6 +493,8 @@ def _upload_source(sheet: PixelEffectSheet | None) -> str:
     """特效图集按来源区分：pixelfx 像素特效、若境自制 2D／3D 特效；其余为用户附件。"""
     if not sheet:
         return "upload"
+    if sheet.composition:
+        return "effect_custom"
     if sheet.style == "pixel":
         return "pixelfx"
     return "effect_3d" if sheet.dimension == "3d" else "effect_2d"
@@ -525,8 +527,10 @@ async def upload_asset(request: Request, pid: str, body: UploadIn):
             preview_data = body.pixel_effect.inspect(content)
         except ValueError as error:
             raise HTTPException(400, str(error)) from None
-        sheet = body.pixel_effect.model_dump()
-        if sheet["style"] == "pixel":
+        sheet = body.pixel_effect.model_dump(exclude_none=True)
+        if body.pixel_effect.composition:
+            sheet["source"] = "用户制作"
+        elif sheet["style"] == "pixel":
             sheet.update(source="https://github.com/patch-gg/pixelfx", library_version="0.3.0", license="MIT",
                          attribution="Copyright (c) 2026 Patch; Copyright (c) 2026 Hugo Duprez")
             metadata.update(license="MIT", source_url=sheet["source"])

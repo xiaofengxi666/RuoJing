@@ -1,20 +1,23 @@
-import { memo, useEffect, useState } from 'react'
+import { lazy, memo, Suspense, useEffect, useState } from 'react'
 import CanvasRuleEditor from './CanvasRuleEditor'
 import type { ReactNode } from 'react'
-import { Box, ChevronDown, ChevronRight, Flag, Gamepad2, Image, Link2, Map as MapIcon, Plus, ScrollText, Settings2, SlidersHorizontal, StickyNote, Trash2, Type, Users, Video, X } from 'lucide-react'
+import { Box, ChevronDown, ChevronRight, Flag, Gamepad2, Image, Link2, LoaderCircle, Map as MapIcon, Plus, ScrollText, Settings2, SlidersHorizontal, Sparkles, StickyNote, Trash2, Type, Users, Video, X } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { NODE_SPECS, nodePorts, hasPorts, hasItems, isGenerationNode, newItem } from '../canvas'
 import GenerationNodeContent from './CanvasGenerationNodes'
 import { generationBusy, GENERATION_STATUS } from '../canvas-generation'
 import { useMediaNode } from './useCanvasMedia'
+import { errMsg } from '../api'
 import type { CanvasEdge, CanvasItem, CanvasNode, CanvasNodeData, CanvasNodeType } from '../types'
+
+const EffectNodeContent = lazy(() => import('./CanvasEffectNode'))
 
 export const NODE_ICONS: Record<CanvasNodeType, LucideIcon> = {
   game: Gamepad2, params: SlidersHorizontal, entity: Users, level: MapIcon, rule: ScrollText, note: StickyNote,
-  image: Image, text: Type, video: Video, model3d: Box,
+  image: Image, text: Type, video: Video, model3d: Box, effect: Sparkles,
 }
 export const NODE_GROUPS: { label: string; types: CanvasNodeType[] }[] = [
-  { label: '创作', types: ['image', 'text', 'video', 'model3d'] },
+  { label: '创作', types: ['image', 'text', 'video', 'model3d', 'effect'] },
   { label: '数值', types: ['params', 'entity', 'level'] },
   { label: '玩法', types: ['rule', 'game'] },
   { label: '其他', types: ['note'] },
@@ -111,6 +114,7 @@ export type CanvasNodeActions = {
   toggle: (id: string) => void
   inspect: (id: string) => void
   retry: (id: string) => void
+  makeGame: (id: string) => Promise<void>
 }
 type Props = {
   node: CanvasNode
@@ -130,6 +134,7 @@ type Props = {
   proposed: boolean
   /** 画布工作流中该节点的运行状态；普通运行不传。 */
   runState?: string
+  productionBusy?: boolean
   actions: CanvasNodeActions
   measure: (el: HTMLElement | null) => void
 }
@@ -138,9 +143,10 @@ type Props = {
 export function NodeFields({ node, nodes, set }: { node: CanvasNode; nodes?: CanvasNode[]; set: (data: Partial<CanvasNodeData[CanvasNodeType]>, key?: string) => void }) {
   switch (node.type) {
     case 'image': case 'text': case 'video': case 'model3d': return <GenerationNodeContent node={node} />
+    case 'effect': return <Suspense fallback={<p className="cv-hint">正在加载特效…</p>}><EffectNodeContent node={node} /></Suspense>
     case 'game': return <>
-      <Field label="核心玩法"><textarea rows={3} maxLength={2000} value={node.data.summary} placeholder="例如：左右移动飞船，躲避越来越密的流星" onChange={e => set({ summary: e.target.value }, 'summary')} /></Field>
-      <Field label="胜负条件"><textarea rows={2} maxLength={1000} value={node.data.goal} placeholder="例如：被流星击中即失败，坚持越久分数越高" onChange={e => set({ goal: e.target.value }, 'goal')} /></Field>
+      <Field label="核心玩法"><textarea aria-label="游戏玩法" rows={3} maxLength={2000} value={node.data.summary} placeholder="例如：左右移动飞船，躲避越来越密的流星" onChange={e => set({ summary: e.target.value }, 'summary')} /></Field>
+      <Field label="胜负条件"><textarea aria-label="胜负条件" rows={2} maxLength={1000} value={node.data.goal} placeholder="例如：被流星击中即失败，坚持越久分数越高" onChange={e => set({ goal: e.target.value }, 'goal')} /></Field>
     </>
     case 'rule': return <>
       <CanvasRuleEditor data={node.data} nodes={nodes} set={patch => set(patch, 'structure')} />
@@ -165,6 +171,7 @@ const RUN_LABELS: Record<string, string> = {
 
 function NodeSummary({ node }: { node: CanvasNode }) {
   if (isGenerationNode(node)) return <p className="cv-summary-text">{node.data.prompt || node.data.output_text || '添加提示词，开始创作'}</p>
+  if (node.type === 'effect') return <p className="cv-summary-text">{node.data.description || node.data.effect_id}</p>
   if (hasItems(node)) return <>
     {node.type !== 'params' && node.data.description && <p className="cv-summary-text">{node.data.description}</p>}
     <dl className="cv-summary-values">{node.data.items.slice(0, 3).map(item => <div key={item.id}><dt>{item.label}</dt><dd>{item.kind === 'boolean' ? item.value ? '开启' : '关闭' : String(item.value)}{item.unit && <small>{item.unit}</small>}</dd></div>)}</dl>
@@ -175,7 +182,7 @@ function NodeSummary({ node }: { node: CanvasNode }) {
   return <p className="cv-summary-text">{node.data.text || '记录设计想法'}</p>
 }
 
-export const NodeCard = memo(function NodeCard({ node, related, nodes, suggestion, execution, verification, selected, dirty, inputLinked, outputLinked, connection, connectionReason, edgeKind, detail, proposed, runState, actions, measure }: Props) {
+export const NodeCard = memo(function NodeCard({ node, related, nodes, suggestion, execution, verification, selected, dirty, inputLinked, outputLinked, connection, connectionReason, edgeKind, detail, proposed, runState, productionBusy, actions, measure }: Props) {
   const generation = isGenerationNode(node)
   const media = useMediaNode(generation ? node.id : null)
   const job = generation ? media?.job : undefined
@@ -187,15 +194,24 @@ export const NodeCard = memo(function NodeCard({ node, related, nodes, suggestio
   const ports = nodePorts(node.type, edgeKind)
   const Icon = NODE_ICONS[node.type]
   const [editing, setEditing] = useState(false)
+  const [starting, setStarting] = useState(false), [gameError, setGameError] = useState('')
+  const makeGame = async () => {
+    if (starting || productionBusy) return
+    setStarting(true); setGameError('')
+    try { await actions.makeGame(node.id) }
+    catch (e) { setGameError(errMsg(e)) }
+    finally { setStarting(false) }
+  }
   const status = generation ? { cls: generationBusy(job) || media?.workflowId ? 'run-running' : stale ? 'dirty' : node.data.asset_id || node.data.output_text ? 'run-completed' : 'new', text: generationBusy(job) ? GENERATION_STATUS[job!.status] : media?.workflowId ? '等待工作流' : stale ? '结果待更新' : node.data.asset_id || node.data.output_text ? '已有结果' : '待创作' }
     : node.type === 'note' ? null : !node.synced ? { cls: 'new', text: '待同步·新增' } : dirty ? { cls: 'dirty', text: `${dirty} 处待同步` } : null
   const run = runState ? { cls: `run-${runState}`, text: RUN_LABELS[runState] ?? runState } : null
   const badge = runState === 'completed' && status ? status
     : run && status ? { cls: run.cls, text: `${run.text} · ${status.text}` }
       : run ?? status ?? (node.type !== 'note' ? { cls: 'run-completed', text: '已生效' } : null)
-  const body = generation && !node.collapsed ? <GenerationNodeContent node={node} overview={detail === 'overview'} /> : node.collapsed || detail === 'overview'
+  const body = node.type === 'effect' && !node.collapsed ? <Suspense fallback={<p className="cv-hint">正在加载特效…</p>}><EffectNodeContent node={node} overview={detail === 'overview'} active={selected} /></Suspense>
+    : generation && !node.collapsed ? <GenerationNodeContent node={node} overview={detail === 'overview'} /> : node.collapsed || detail === 'overview'
     ? <p className="cv-collapsed">{hasItems(node) ? `${node.data.items.length} 个数值` : node.collapsed ? '已折叠' : spec.label}</p>
-    : detail === 'full' ? <NodeFields node={node} nodes={nodes} set={set} /> : <NodeSummary node={node} />
+    : detail === 'full' || node.type === 'game' ? <NodeFields node={node} nodes={nodes} set={set} /> : <NodeSummary node={node} />
   return (
     <div ref={measure} className={`cv-node cv-${node.type} cv-detail-${detail}${generation ? ' cv-generation-node' : ''}${related ? ' path-related' : ''}${selected ? ' selected' : ''}${proposed ? ' proposed' : ''}${runState === 'running' || generationBusy(job) ? ' executing' : ''}${connection === 'valid' ? ' connection-valid' : connection === 'invalid' ? ' connection-invalid' : ''}`} data-node={node.id}
       title={connection !== 'idle' ? connectionReason || '松开以连接此节点' : undefined}
@@ -221,7 +237,7 @@ export const NodeCard = memo(function NodeCard({ node, related, nodes, suggestio
         <div className="cv-ports">
           {!ports.input && !ports.output && <span className="cv-port-in">仅用于玩法关系</span>}
           {ports.input && <span className={'cv-port-in' + (connection === 'valid' ? ' can-drop' : '')} data-port-in={node.id}>
-            <i className={'cv-dot' + (inputLinked ? ' filled' : '')} />{generation ? '参考输入' : edgeKind === 'dependency' ? '前置任务' : node.type === 'game' ? '组成' : '基于'}</span>}
+            <i className={'cv-dot' + (inputLinked ? ' filled' : '')} />{generation ? '参考输入' : edgeKind === 'dependency' ? '前置任务' : node.type === 'game' ? '素材与规则' : '基于'}</span>}
           {ports.output && <span className="cv-port-out" data-port-out={node.id}>{generation ? '结果输出' : edgeKind === 'dependency' ? '后续任务' : node.type === 'rule' ? '影响' : '用于'}
             <i className={'cv-dot' + (outputLinked ? ' filled' : '')} /></span>}
         </div>
@@ -231,7 +247,13 @@ export const NodeCard = memo(function NodeCard({ node, related, nodes, suggestio
       {detail !== 'overview' && execution && <p className="cv-node-execution" title={execution}>{execution}</p>}
       {verification && <button className={`cv-node-verification ${verification}`} onPointerDown={e => e.stopPropagation()} onClick={inspect}>{{ passed:'当前版本试玩通过', failed:'试玩发现问题', stale:'试玩证据已过期', unverified:'当前版本未验证' }[verification]}</button>}
       {detail !== 'overview' && <div className="cv-node-summary-foot"><span>{node.exec?.group || spec.label}</span><button type="button" onPointerDown={e => e.stopPropagation()} onClick={inspect}>编辑详情</button></div>}
-      {node.type === 'game' && !node.collapsed && detail === 'full' && <p className="cv-node-foot"><Flag size={12} />所有连入的节点共同组成这个游戏</p>}
+      {node.type === 'game' && !node.collapsed && detail !== 'overview' && <div className="cv-game-production">
+        <p className="cv-node-foot"><Flag size={12} />将素材和规则连入此节点后开始制作</p>
+        <button type="button" className="cv-generate-button cv-game-start" aria-label="从此游戏节点开始制作"
+          disabled={starting || productionBusy || node.data.summary.trim().length < 2} onPointerDown={e => e.stopPropagation()} onClick={() => void makeGame()}>
+          {starting ? <LoaderCircle size={14} className="spin" /> : <Gamepad2 size={14} />}{starting ? '正在提交…' : productionBusy ? '制作任务进行中' : '开始制作'}</button>
+        {gameError && <p className="cv-generation-error" role="alert">{gameError}</p>}
+      </div>}
     </div>
   )
 })

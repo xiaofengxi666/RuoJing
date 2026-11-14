@@ -244,6 +244,9 @@ export type IterationFeedback = Omit<IterationFeedbackInput, 'expected_revision'
 }
 export type IterationDraft = { text: string; feedback_id: string }
 export type Project = {
+  creation_mode?: RunMode
+  expert_roles?: string[] | null
+  generation_options?: GenerationOptions | null
   creation_stage?: CreationStage
   validation_brief?: ValidationBrief | null
   production_route?: ProductionRoute
@@ -417,10 +420,11 @@ export type Task = {
 export type TeamNote = { task_id: string; role: string; kind: 'decision' | 'interface' | 'issue' | 'handoff' | 'rejected'; text: string; ts: string }
 
 export type RunStatus = 'queued' | 'planning' | 'awaiting_approval' | 'running' | 'completed' | 'incomplete' | 'failed' | 'cancelled' | 'interrupted'
-export type RunMode = 'auto' | 'team' | 'expert'
+export type RunMode = 'agent' | 'auto' | 'team' | 'expert'
 export type PermissionMode = 'ask' | 'auto' | 'full'
 export type WorkflowMode = 'auto' | 'direct' | 'default' | 'custom'
-export type ProductionRoute = 'auto' | 'html' | 'blender'
+export type ProductionRoute = 'auto' | 'engine' | 'html' | 'blender'
+export type GenerationOptions = { image: boolean; model3d: boolean }
 export type CallResolution = { session_id: string; key: string; decision: 'retry' | 'skip' | 'answer' | 'reconnect' | 'allow_run'; value?: string }
 export type PermissionRecord = {
   ts: string; seq: number; session_id: string; task_id?: string; tool: string
@@ -461,6 +465,8 @@ export type AttachmentRef = { kind: 'asset' | 'file'; ref: string }
 export type RunAttachment = AttachmentRef & { name: string; asset_kind?: AssetKind; source?: string }
 
 export type Run = {
+  expert_roles?: string[] | null
+  generation_options?: GenerationOptions | null
   conversation_id?: string
   conversation_sequence?: number
   permission_mode?: PermissionMode
@@ -524,6 +530,7 @@ export type Run = {
 /** List rows omit execution context, outputs, tool arguments and replay events. */
 export type RunSummary = Pick<Run, 'id' | 'project_id' | 'prompt' | 'mode' | 'role' | 'requested_mode' | 'status'
   | 'conversation_id' | 'conversation_sequence'
+  | 'expert_roles' | 'generation_options'
   | 'created_at' | 'finished_at' | 'production_route' | 'creation_stage' | 'validation_brief' | 'feedback_id'
   | 'plan_summary' | 'summary' | 'error'> & {
   tasks: Pick<Task, 'id' | 'title' | 'status' | 'role' | 'superseded'>[]
@@ -628,7 +635,17 @@ export type CommerceState = { product: CommerceProduct | null; default_title: st
 
 // Game rule canvas (core/ruojing/canvas_api.py): one game as a workflow of rule / value nodes
 export type CanvasGenerationType = 'text' | 'image' | 'video' | 'model3d'
-export type CanvasNodeType = 'game' | 'params' | 'entity' | 'level' | 'rule' | 'note' | CanvasGenerationType
+export type CanvasNodeType = 'game' | 'params' | 'entity' | 'level' | 'rule' | 'note' | 'effect' | CanvasGenerationType
+export type CanvasEffectRecipe = { effect_id: string; options: import('./pixel-effects').EffectOptions;
+  composition?: import('./effect-composition').EffectComposition | null }
+export type CanvasEffectData = CanvasEffectRecipe & {
+  description: string
+  prompt?: string
+  ai_draft?: import('./effect-composition').EffectDraft | null
+  asset_id: string | null
+  rendered: CanvasEffectRecipe | null
+  workbench: { background: 'dark' | 'light' | 'checker'; mode?: 'library' | 'ai' | 'manual' }
+}
 export type CanvasGenerationInput = {
   version: 1
   type: CanvasGenerationType
@@ -799,6 +816,7 @@ export type CanvasNodeData = {
   image: CanvasGenerationData & { size: string }
   video: CanvasGenerationData & { size: string; seconds: 4 | 8 | 12; reference_asset_id: string | null }
   model3d: CanvasGenerationData & { mode: 'text' | 'image'; reference_asset_id: string | null; workbench: ModelWorkbenchSettings }
+  effect: CanvasEffectData
 }
 type CanvasNodeOf<T extends CanvasNodeType> = {
   id: string

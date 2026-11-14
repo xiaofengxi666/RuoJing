@@ -11,6 +11,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import uvicorn
 from ruojing.app import app
 from ruojing.always_on import AlwaysOn
+from ruojing.canvas_generation import CanvasGenerationJobs
+from ruojing.canvas_workflows import CanvasWorkflows
 from ruojing.runtime.team import Team
 from ruojing.security import Access
 from ruojing.services import Services
@@ -37,6 +39,8 @@ async def lifespan(application):
     application.state.services, application.state.team = svc, team
     application.state.gateway = team.gateway
     application.state.always_on = AlwaysOn(svc, team.gateway)
+    application.state.canvas_generations = CanvasGenerationJobs(svc)
+    application.state.canvas_workflows = CanvasWorkflows(svc, application.state.canvas_generations)
     project = svc.storage.create_project('真人试玩验证示例', 'web', '2d', creation_stage='prototype')
     pid = project['id']
     fixture = Path(__file__).resolve().parents[1] / 'benchmarks/fixtures/grid'
@@ -49,6 +53,8 @@ async def lifespan(application):
     try:
         yield
     finally:
+        await application.state.canvas_workflows.close()
+        await application.state.canvas_generations.close()
         await application.state.always_on.close()
         await team.shutdown()
         svc.preview.close()

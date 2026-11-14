@@ -30,6 +30,8 @@ import { api, errMsg } from '../api'
 import type { Dimension, GameQuality, Project, ProductionRoute, RunMode, Skill, TeamProfile, WorkflowMode } from '../types'
 import { productionRouteIssue, routeForEngine } from '../production-route'
 import ProductionRouteSelect from './ProductionRouteSelect'
+import CreationCapabilities, { CreationModeSelect } from './CreationCapabilities'
+import type { GenerationOptions } from '../types'
 import WorkflowSteps from './WorkflowSteps'
 import QualitySelector from './QualitySelector'
 import CreationStageSelect from './CreationStageSelect'
@@ -68,6 +70,8 @@ export type CreationRequest = {
   workflow?: WorkflowMode
   workflow_steps?: string[]
   production_route?: ProductionRoute
+  expert_roles?: string[]
+  generation_options?: GenerationOptions
   role?: string
   skill_ids?: string[]
   team_id?: string
@@ -209,12 +213,14 @@ export default function HomePage({ projects, busy, onStart, onOpenProject, onPro
   const [quality, setQuality] = useState<GameQuality>(() => (localStorage.getItem(HOME_QUALITY_KEY) as GameQuality | null) ?? 'high')
   const hasSavedQuality = useRef(localStorage.getItem(HOME_QUALITY_KEY) !== null)
   const qualityInitialized = useRef(false)
-  const [mode, setMode] = useState<RunMode>(() => (localStorage.getItem(HOME_MODE_KEY) as RunMode | null) ?? 'auto')
+  const [mode, setMode] = useState<RunMode>(() => (localStorage.getItem(HOME_MODE_KEY) as RunMode | null) ?? 'agent')
+  const [expertRoles, setExpertRoles] = useState<string[] | null>(null)
+  const [generation, setGeneration] = useState<GenerationOptions>({ image: false, model3d: false })
   const [workflow, setWorkflow] = useState<WorkflowMode>('auto')
   const [workflowSteps, setWorkflowSteps] = useState<string[]>(['viewer'])
   const [routePreference, setRoutePreference] = useState<ProductionRoute>(() => {
     const saved = localStorage.getItem(HOME_ROUTE_KEY)
-    return saved === 'auto' || saved === 'blender' ? saved : 'html'
+    return saved === 'auto' || saved === 'blender' || saved === 'html' ? saved : 'engine'
   })
   const productionRoute = routeForEngine(routePreference, engineId)
   const [role, setRole] = useState('')
@@ -321,12 +327,14 @@ export default function HomePage({ projects, busy, onStart, onOpenProject, onPro
     : mode === 'expert' && skill.roles.length && !skill.roles.includes(effectiveRole) ? `「${skill.name}」不适用于当前引擎下的${roles.find(item => item.id === effectiveRole)?.name || '专家'}，请调整引擎、专家或 Skill。` : ''
   const slashQuery = /^\/[^\s]*$/.test(prompt)
   const expertMenu = useExpertMenu({ engine: engineId, mode, role, teamId, experts, disabled: busy,
-    onMode: value => { setMode(value); if (value === 'expert' && workflow === 'direct') setWorkflow('auto') },
+    onMode: value => { setMode(value); if (value === 'agent' || value === 'expert' && workflow === 'direct') setWorkflow('auto') },
     onRole: setRole, onTeam: value => { setTeamId(value); if (value && workflow === 'direct') setWorkflow('auto') } })
-  const runMode = useRunModeMenu(mode !== 'expert', busy)
+  const runMode = useRunModeMenu(mode === 'auto' || mode === 'team', busy)
   const knowledge = useKnowledgeToggle(busy)
   const attachments = useAttachments({ disabled: busy })
   const routeIssue = productionRouteIssue(productionRoute, mode, role)
+    || ((mode === 'team' || mode === 'auto') && !teamId && expertRoles !== null
+      ? !expertRoles.length ? '请至少选择一位专家。' : productionRoute === 'blender' && !expertRoles.includes('modeler') ? 'Blender 制作需要勾选 3D 建模师。' : '' : '')
   const canSend = !busy && !voice.active && !routeIssue && !slashQuery && !skillIssue && !(mode === 'team' && expertMenu.teamIssue) && (!skillId || (!skillsLoading && !skillsError)) && prompt.trim().length >= 2 && !!engineId && (mode !== 'expert' || !!role) && (workflow !== 'custom' || workflowSteps.length > 0)
 
   const chooseStarter = (s: Starter) => {
@@ -335,6 +343,7 @@ export default function HomePage({ projects, busy, onStart, onOpenProject, onPro
     // Fall back to the web engine when the template's engine is not installed.
     const target = engines.find((e) => e.id === s.engine)
     setTeamId('')
+    setExpertRoles(null)
     setEngineId(target && !target.available && engines.some((e) => e.id === 'web' && e.available) ? 'web' : s.engine)
     setDimension(s.dimension)
     setMode(s.id === 'art' || s.id === 'props' ? 'expert' : 'team')
@@ -353,7 +362,7 @@ export default function HomePage({ projects, busy, onStart, onOpenProject, onPro
     })
     const targetEngine = s.engines.length && !s.engines.includes(engineId)
       ? s.engines.find(id => engines.some(e => e.id === id && e.available)) ?? s.engines[0] : engineId
-    if (targetEngine !== engineId) { setEngineId(targetEngine); setTeamId('') }
+    if (targetEngine !== engineId) { setEngineId(targetEngine); setTeamId(''); setExpertRoles(null) }
     if (mode === 'expert' && s.roles.length && !s.roles.includes(fittedRole(role, targetEngine))) {
       const eligible = s.roles.filter(id => experts.some(expert => expert.id === id))
       const nextRole = eligible.find(id => s.roles.includes(fittedRole(id, targetEngine))) ?? eligible[0]
@@ -414,9 +423,7 @@ export default function HomePage({ projects, busy, onStart, onOpenProject, onPro
     if (!canSend || validationError) return
     setSkillMenu(null)
     setLaunched(true)
-    // 提交成功后清空草稿
-    localStorage.removeItem(HOME_DRAFT_KEY)
-    onStart({ prompt: prompt.trim(), permission_mode: permission.mode, creation_stage: creationStage, validation_brief: normalizeBrief(validationBrief), engine: engineId, dimension, mode, workflow, production_route: productionRoute, workflow_steps: workflow === 'custom' ? workflowSteps : undefined, quality: engineId === 'web' ? quality : undefined, role: mode === 'expert' ? role : undefined, skill_ids: skillId ? [skillId] : undefined, team_id: mode === 'team' && teamId ? teamId : undefined, review_plan: runMode.reviewPlan, goal_mode: runMode.goalMode, knowledge_enabled: knowledge.enabled, attachments: attachments.items.length ? attachments.items : undefined })
+    onStart({ prompt: prompt.trim(), permission_mode: permission.mode, creation_stage: creationStage, validation_brief: normalizeBrief(validationBrief), engine: engineId, dimension, mode, workflow, production_route: productionRoute, expert_roles: (mode === 'team' || mode === 'auto') && !teamId ? expertRoles ?? undefined : undefined, generation_options: generation, workflow_steps: workflow === 'custom' ? workflowSteps : undefined, quality: engineId === 'web' ? quality : undefined, role: mode === 'expert' ? role : undefined, skill_ids: skillId ? [skillId] : undefined, team_id: mode === 'team' && teamId ? teamId : undefined, review_plan: runMode.reviewPlan, goal_mode: runMode.goalMode, knowledge_enabled: knowledge.enabled, attachments: attachments.items.length ? attachments.items : undefined })
   }
 
   const godot = engines.find((e) => e.id === 'godot')
@@ -476,7 +483,8 @@ export default function HomePage({ projects, busy, onStart, onOpenProject, onPro
           <div className="moon-tools">
             <ComposerPlusMenu entries={plusEntries} disabled={busy}/>
             <ComposerPermissions value={permission.mode} onChange={permission.change} disabled={busy}/>
-            {expertMenu.chip}
+            <CreationModeSelect value={mode} onChange={value => { setMode(value); if (value !== 'team') setTeamId(''); if (value === 'agent' || value === 'expert' && workflow === 'direct') setWorkflow('auto') }} disabled={busy}/>
+            {mode !== 'agent' && expertMenu.chip}
             {runMode.chips}{knowledge.chip}
             <span className="creation-current">{engineShort(engineId)} · {dimension.toUpperCase()}</span>
           </div>
@@ -491,7 +499,7 @@ export default function HomePage({ projects, busy, onStart, onOpenProject, onPro
         <div id="home-advanced-options" className="home-advanced-options" hidden={!advanced}>
           <div className="composer-bar">
           <CreationSelect label="游戏引擎" hint="选择适合创意的制作引擎" icon={engineIcon(engineId)} value={engineId} placeholder="正在检测引擎…" disabled={busy || !engines.length}
-            onChange={value => { setEngineId(value); setTeamId(''); if (value !== 'web' && workflow === 'direct') setWorkflow('auto') }} options={engines.map(engine => ({ value: engine.id, label: engineShort(engine.id), icon: engineIcon(engine.id),
+            onChange={value => { setEngineId(value); setTeamId(''); setExpertRoles(null); if (value !== 'web' && workflow === 'direct') setWorkflow('auto') }} options={engines.map(engine => ({ value: engine.id, label: engineShort(engine.id), icon: engineIcon(engine.id),
               description: { web: '浏览器即开即玩，轻量分享', aot: '同一 Rust 核心，构建 Web 与 Windows', wechat: '开发者工具预览与小程序自动验证', android: '原生工程、调试 APK 与设备运行', godot: '开源引擎，适合独立游戏', cocos: '轻量跨平台，适合小游戏', unity: '多平台开发，丰富的工具生态', unreal: '高品质画面，构建立体世界' }[engine.id],
               badge: engine.available ? '已就绪' : '未就绪', tone: engine.available ? 'ready' : 'warning' }))}
             actions={[{ label: '引擎与工具设置', description: '配置本机引擎与检测状态', icon: Settings2, onClick: () => onSettings('engines') }]}/>
@@ -499,16 +507,18 @@ export default function HomePage({ projects, busy, onStart, onOpenProject, onPro
             options={([{ value: '2d', label: '2D', description: '平面世界 · 横版、俯视与像素玩法', icon: Layers3 }, { value: '3d', label: '3D', description: '立体空间 · 场景探索与空间交互', icon: Box }] as const).map(option => ({ ...option, disabled: !dims.includes(option.value), badge: !dims.includes(option.value) ? '引擎不支持' : undefined }))}/>
           <ProductionRouteSelect engine={engineId} value={productionRoute} blender={blender} disabled={busy} issue={routeIssue}
             onChange={value => { setRoutePreference(value); localStorage.setItem(HOME_ROUTE_KEY, value) }}/>
-          <CreationSelect<WorkflowMode> label="制作流程" hint="选择自动、快速直出或自定义步骤" icon={Workflow} value={workflow} onChange={setWorkflow} disabled={busy}
+          {mode !== 'agent' && <CreationSelect<WorkflowMode> label="制作流程" hint="选择自动、快速直出或自定义步骤" icon={Workflow} value={workflow} onChange={setWorkflow} disabled={busy}
             options={[{ value: 'auto', label: '自动安排', description: '根据需求选择最小充分流程', icon: Sparkles },
               { value: 'direct', label: '快速直出', description: productionRoute === 'blender' ? 'Blender 建模后接入网页，保留实际验收' : '网页工程师直接制作、自测并验收', icon: Sparkles,
                 disabled: engineId !== 'web' || mode === 'expert' || !!teamId, badge: engineId !== 'web' ? '仅 Web' : mode === 'expert' || teamId ? '使用内置流程' : undefined },
-              { value: 'default', label: '默认流程', description: '按项目类型安排标准步骤', icon: Workflow }, { value: 'custom', label: '自定义流程', description: '只执行你勾选的步骤', icon: Check }]}/>
+              { value: 'default', label: '默认流程', description: '按项目类型安排标准步骤', icon: Workflow }, { value: 'custom', label: '自定义流程', description: '只执行你勾选的步骤', icon: Check }]}/>}
           {workflow === 'custom' && <WorkflowSteps value={workflowSteps} onChange={setWorkflowSteps} productionRoute={productionRoute} disabled={busy}/>}
           <span className="composer-spacer" />
           <CreationStageSelect value={creationStage} onChange={setCreationStage} disabled={busy}/>
           {engineId === 'web' && <QualitySelector value={quality} onChange={value => { qualityInitialized.current = true; setQuality(value) }} disabled={busy}/>}
           </div>
+          <CreationCapabilities engine={engineId} mode={mode} teamId={teamId} roles={roles} expertRoles={expertRoles} onExperts={setExpertRoles}
+            generation={generation} onGeneration={setGeneration} route={productionRoute} disabled={busy}/>
           <ValidationBriefEditor value={validationBrief} onChange={setValidationBrief} disabled={busy}/>
         </div>
         {!advanced && validationBrief && <p className="iteration-source">本次已填写验证卡，可在高级设置中查看。</p>}

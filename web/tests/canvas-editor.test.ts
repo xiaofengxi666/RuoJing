@@ -7,8 +7,8 @@ import type { CanvasEdge, Run, Task } from '../src/types.ts'
 
 test('drag-to-create respects the selected graph semantics, including parameter dependencies', () => {
   const source = createNode('rule', 0, 0)
-  assert.deepEqual(connectionNodeTypes([source], [], source.id, 'influence'), ['game', 'rule'])
-  assert.deepEqual(connectionNodeTypes([source], [], source.id, 'dependency'), ['params', 'entity', 'level', 'rule'])
+  assert.deepEqual(connectionNodeTypes([source], [], source.id, 'influence'), ['effect', 'game', 'rule'])
+  assert.deepEqual(connectionNodeTypes([source], [], source.id, 'dependency'), ['effect', 'params', 'entity', 'level', 'rule'])
   const game = createNode('game', 0, 0)
   assert.deepEqual(connectionNodeTypes([game], [], game.id, 'dependency'), [])
   for (const type of ['params', 'entity', 'level'] as const) {

@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AlertCircle, CheckCircle2, ChevronRight, PanelLeft, X } from 'lucide-react'
-import { api, errMsg } from './api'
+import { API_BASE, api, errMsg } from './api'
 import { MetaContext, type LlmInfo, type Meta } from './meta'
 import type { Engine, Project, Providers, Role, Settings, TeamProfile } from './types'
 import { useProjectEvents } from './events'
@@ -23,6 +23,8 @@ import FloatingPet from './components/FloatingPet'
 import CapabilityPage, { type CapabilityKind, type CapabilitySection } from './components/CapabilityPage'
 import type { DevelopmentKind } from './development'
 import type { EffectFamily } from './pixel-effects'
+import { continueCreation, creationRequestKey, readCreations, removeCreation, saveCreation, type CreationAttempt } from './creation-recovery'
+import './components/creation-recovery.css'
 
 const PixelEffectsPage = lazy(() => import('./components/PixelEffectsPage'))
 const GameEffectsPage = lazy(() => import('./components/GameEffectsPage'))
@@ -46,6 +48,7 @@ const LAST_PROJECT_KEY = 'ruojing.lastProject'
 const TAB_KEY = 'ruojing.tab'
 const VIEW_KEY = 'ruojing.view'
 const SIDEBAR_KEY = 'ruojing.sidebarCollapsed'
+const CREATION_SCOPE = API_BASE || window.location.origin
 // 特效页按需加载，面包屑只取分类名，不在首屏引入特效渲染代码。
 const EFFECT_FAMILY_LABEL: Record<EffectFamily | 'arena', string> = { pixel: '像素特效', '2d': '2D 特效', '3d': '3D 特效', own: '自制特效', arena: '特效训练场' }
 
@@ -81,6 +84,10 @@ export default function App() {
   const sidebarVisible = compact ? mobileNavOpen : !collapsed
   const [showNew, setShowNew] = useState<'create' | 'open' | null>(null)
   const [creating, setCreating] = useState(false)
+  const creationBusy = useRef(false)
+  const [pendingCreations, setPendingCreations] = useState<CreationAttempt[]>([])
+  const pendingCreationsRef = useRef<CreationAttempt[]>([])
+  const [recoveryReady, setRecoveryReady] = useState(false)
   const [templateDraft, setTemplateDraft] = useState<{ pid: string; text: string } | null>(null)
   const [error, setError] = useState('')
   const [toast, setToast] = useState('')
@@ -188,6 +195,33 @@ export default function App() {
     toastTimer.current = window.setTimeout(() => setToast(''), 3200)
   }, [])
 
+  useEffect(() => {
+    let live = true
+    readCreations(CREATION_SCOPE).then(attempts => {
+      if (!live) return
+      const restored = attempts.map(attempt => ({ ...attempt, error: attempt.error || '上次提交尚未确认，可以继续原请求。' }))
+      pendingCreationsRef.current = restored
+      setPendingCreations(restored)
+    }).catch(e => { if (live) setError('读取暂存的制作任务失败：' + errMsg(e)) })
+      .finally(() => { if (live) setRecoveryReady(true) })
+    return () => { live = false }
+  }, [])
+
+  const rememberCreation = useCallback(async (attempt: CreationAttempt) => {
+    const next = [attempt, ...pendingCreationsRef.current.filter(item => item.id !== attempt.id)]
+    pendingCreationsRef.current = next; setPendingCreations(next)
+    try { await saveCreation(CREATION_SCOPE, attempt) }
+    catch { notify('制作请求暂存在当前窗口；浏览器存储不可用，刷新前请完成重试。') }
+  }, [notify])
+
+  const dismissCreation = async (id: string) => {
+    try {
+      await removeCreation(CREATION_SCOPE, id)
+      const next = pendingCreationsRef.current.filter(item => item.id !== id)
+      pendingCreationsRef.current = next; setPendingCreations(next)
+    } catch (e) { setError('关闭暂存任务失败：' + errMsg(e)) }
+  }
+
   const changeModel = useCallback(async (model: string, effort?: Settings['llm']['reasoning_effort']) => {
     if (!settings || (model === settings.llm.model && (effort === undefined || effort === settings.llm.reasoning_effort))) return
     if (modelSavePending.current) throw new Error('模型正在切换，请稍后重试')
@@ -212,9 +246,13 @@ export default function App() {
     localStorage.setItem(SIDEBAR_KEY, v ? '1' : '0')
   }
 
-  const openProject = (pid: string, tab?: Tab, runId?: string) => {
+  const selectProject = useCallback((pid: string) => {
     setSelectedPid(pid)
     localStorage.setItem(LAST_PROJECT_KEY, pid)
+  }, [])
+
+  const openProject = (pid: string, tab?: Tab, runId?: string) => {
+    selectProject(pid)
     setView((v) => ({ kind: 'project', tab: tab ?? (v.kind === 'project' ? v.tab : 'team'), runId }))
   }
 
@@ -224,34 +262,44 @@ export default function App() {
     setProjects((ps) => ps.map((x) => (x.id === p.id ? p : x)))
   }, [])
 
-  /** Home composer: create a project for the idea and hand the idea to the team right away. */
-  const startCreation = async (req: CreationRequest) => {
+  const executeCreation = async (attempt: CreationAttempt) => {
+    if (creationBusy.current) return
+    creationBusy.current = true
     setCreating(true)
     setError('')
     try {
-      const p = await api.createProject({
-        name: nameFromPrompt(req.prompt),
-        engine: req.engine,
-        dimension: req.dimension,
-        quality: req.quality,
-        creation_stage: req.creation_stage,
-        validation_brief: req.validation_brief,
-        description: req.prompt.slice(0, 4000),
+      const result = await continueCreation(attempt, {
+        save: rememberCreation,
+        createProject: req => api.createProject({ name: nameFromPrompt(req.prompt), engine: req.engine,
+          dimension: req.dimension, quality: req.quality, creation_stage: req.creation_stage,
+          validation_brief: req.validation_brief, description: req.prompt.slice(0, 4000) }),
+        projectCreated: p => { setProjects(ps => [p, ...ps.filter(x => x.id !== p.id)]) },
+        upload: async (pid, item) => (await uploadAttachments(pid, [item]))[0],
+        run: (pid, body, requestId) => api.createRun(pid, body, requestId),
       })
-      setProjects((ps) => [p, ...ps.filter((x) => x.id !== p.id)])
-      try {
-        const attachments = req.attachments ? await uploadAttachments(p.id, req.attachments) : undefined
-        await api.createRun(p.id, { prompt: req.prompt, permission_mode: req.permission_mode, creation_stage: req.creation_stage, validation_brief: req.validation_brief, mode: req.mode, role: req.role, skill_ids: req.skill_ids, team_id: req.team_id, quality: req.quality, review_plan: req.review_plan, goal_mode: req.goal_mode, knowledge_enabled: req.knowledge_enabled, attachments, workflow: req.workflow, workflow_steps: req.workflow_steps, production_route: req.production_route })
-        notify(req.mode !== 'team' ? '项目已创建，专家已接手任务' : req.review_plan ? '项目已创建，制作人拟好计划后会请你确认' : req.goal_mode ? '项目已创建，专家团将持续推进直到目标达成' : '项目已创建，制作人开始拆解需求')
-      } catch (e) {
-        setError('项目已创建，但专家团启动失败：' + errMsg(e))
-      }
-      openProject(p.id, 'team')
+      await removeCreation(CREATION_SCOPE, attempt.id).catch(() => notify('任务已启动，暂存记录清理失败；继续原请求会打开同一任务。'))
+      const next = pendingCreationsRef.current.filter(item => item.id !== attempt.id)
+      pendingCreationsRef.current = next; setPendingCreations(next)
+      if (localStorage.getItem(HOME_DRAFT_KEY)?.trim() === attempt.request.prompt.trim()) localStorage.removeItem(HOME_DRAFT_KEY)
+      setProjects(ps => [result.project, ...ps.filter(p => p.id !== result.project.id)])
+      openProject(result.project.id, 'team', result.run.id)
+      notify('制作任务已启动，可在项目中查看进度。')
     } catch (e) {
-      setError('创建项目失败：' + errMsg(e))
+      const latest = pendingCreationsRef.current.find(item => item.id === attempt.id) ?? attempt
+      await rememberCreation({ ...latest, error: (latest.project ? '项目已保留，制作任务提交失败：' : '创建项目失败：') + errMsg(e) })
+      if (latest.project) openProject(latest.project.id, 'team')
     } finally {
       setCreating(false)
+      creationBusy.current = false
     }
+  }
+
+  /** Repeating the same failed home request continues its saved project and uploaded attachments. */
+  const startCreation = (request: CreationRequest) => {
+    const key = creationRequestKey(request)
+    const attempt = pendingCreationsRef.current.find(item => creationRequestKey(item.request) === key)
+      ?? { version: 1 as const, id: crypto.randomUUID(), request, uploaded: {}, error: '' }
+    return executeCreation(attempt)
   }
 
   const blender = providers.model3d.some((p) => p.id === 'parametric' && p.configured)
@@ -371,6 +419,14 @@ export default function App() {
               </div>
             )}
 
+            {pendingCreations.some(attempt => attempt.error) && <div className="creation-recoveries" aria-label="待继续的制作任务">
+              {pendingCreations.filter(attempt => attempt.error).map(attempt => <section key={attempt.id} className="creation-recovery" role="status">
+                <div><strong>制作待继续 · {attempt.project?.name ?? nameFromPrompt(attempt.request.prompt)}</strong><p>{attempt.error}</p></div>
+                <button className="btn primary" disabled={creating || !recoveryReady} onClick={() => void executeCreation(attempt)}>重试原任务</button>
+                <button className="btn" disabled={creating} onClick={() => void dismissCreation(attempt.id)}>关闭此请求</button>
+              </section>)}
+            </div>}
+
             {view.kind === 'settings' ? (
               <SettingsPage initialTab={view.tab} onSaved={reloadMeta} />
             ) : view.kind === 'updates' ? (
@@ -380,7 +436,11 @@ export default function App() {
             ) : view.kind === 'community' ? (
               <CommunityPage projects={projects} onOpenProject={openProject} />
             ) : view.kind === 'canvas' ? (
-              <CanvasPage projects={projects} loaded={loaded} initialPid={selectedPid} onOpenProject={openProject} onCreate={() => setView({ kind: 'home' })} />
+              <CanvasPage projects={projects} loaded={loaded} initialPid={selectedPid} onOpenProject={openProject} onSelectProject={selectProject} onProjectCreated={p => {
+                setProjects(ps => [p, ...ps.filter(x => x.id !== p.id)])
+                selectProject(p.id)
+                notify(`已${p.source === 'existing' ? '打开' : '创建'}项目「${p.name}」，可以开始编排画布`)
+              }} />
             ) : view.kind === 'effects' ? (
               <Suspense fallback={<div className="page-loading muted">正在打开游戏特效…</div>}>
                 {view.category === 'arena'
@@ -437,7 +497,7 @@ export default function App() {
               <HomePage
                 initialTeam={view.kind === 'home' ? view.team : undefined}
                 projects={projects}
-                busy={creating || changingModel}
+                busy={creating || changingModel || !recoveryReady}
                 onStart={startCreation}
                 onOpenProject={(pid) => openProject(pid, 'team')}
                 onProjects={() => setView({ kind: 'projects' })}

@@ -14,6 +14,7 @@ from .failures import brief as failure_brief
 from .handoff import task_handoff
 from .harness import ENGINE_ROLES
 from .production_routes import route_allows_tool, route_prompt
+from .creation_policy import generation_allows_tool, generation_prompt, selected_roles
 from .roles import shared_prompt
 from .routing import AUTO_PLANNING
 from .scheduler import optional_skip
@@ -27,10 +28,11 @@ NOTES_IN_BRIEF = 20
 def system_prompt(team, role, project: dict, run: dict | None = None, *, task: dict | None = None) -> str:
     # 稳定前缀：通用规范、角色定义与引擎指南放最前，便于跨任务/跨步命中 Prompt Cache。
     harness = team._harness(run)
-    if harness is not None:
+    if harness is not None and role.id != "agent":
         role = harness.roles[role.id]
-    stable = [harness.shared_md if harness is not None else shared_prompt(), f"# 你的角色：{role.title}\n{role.prompt}"]
-    if role.id in ENGINE_ROLES:
+    stable = ([role.prompt] if role.id == "agent" else
+              [harness.shared_md if harness is not None else shared_prompt(), f"# 你的角色：{role.title}\n{role.prompt}"])
+    if role.id in ENGINE_ROLES or role.id == "agent":
         stable.append(harness.guide(project["engine"], project["dimension"]) if harness is not None
                       else team.services.engine_for(project).guide(project["dimension"]))
     dynamic = [f"# 当前项目\n名称：{project['name']}\n引擎：{project['engine']}\n维度：{project['dimension'].upper()}\n"
@@ -45,7 +47,14 @@ def system_prompt(team, role, project: dict, run: dict | None = None, *, task: d
         from ..capability_status import planning_status
         dynamic.append(planning_status(team.services))
     if run:
-        dynamic.append(route_prompt(run.get("production_route", "auto")))
+        route_text = route_prompt(run.get("production_route", "auto"))
+        if role.id == "agent":
+            route_text = route_text.replace("modeler 建模专家", "你").replace("网页工程师", "你").replace("建模师", "智能体")
+        dynamic.append(route_text)
+        dynamic.append(generation_prompt(run.get("generation_options")))
+        if role.id == "producer" and selected_roles(run) is not None:
+            dynamic.append("# 本次专家选择\n仅使用用户勾选的专家，不追加未选择的制作或验收角色。"
+                           "未选 QA 或体验官时，由制作角色自行检查并说明未进行独立验收。")
         if run.get("requested_mode") == "auto" and role.id == "producer":
             dynamic.append(AUTO_PLANNING)
         if run.get("goal_mode"):
@@ -77,8 +86,10 @@ def roster(team, project: dict, run: dict | None) -> str:
     """The producer's assignable experts, generated from the loaded roles, the engine and the custom team."""
     profile = (run or {}).get("context", {}).get("team")
     members = {member["role"] for member in profile["members"]} if profile else None
+    if run and selected_roles(run) is not None:
+        members = selected_roles(run)
     route = (run or {}).get("production_route", "auto")
-    lines = [f"- {r.id}（{r.name}·{r.title}）：{r.description}\n  可用工具：{', '.join(t for t in r.tools if route_allows_tool(route, t))}" for r in team._roles(run).values()
+    lines = [f"- {r.id}（{r.name}·{r.title}）：{r.description}\n  可用工具：{', '.join(t for t in r.tools if route_allows_tool(route, t) and generation_allows_tool((run or {}).get('generation_options'), t))}" for r in team._roles(run).values()
              if r.id != "producer" and (not r.engines or project["engine"] in r.engines)
              and not (route == "html" and r.id == "modeler")
              and (members is None or r.id in members)]

@@ -1,13 +1,15 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, DragEvent as ReactDragEvent, KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from 'react'
 import {
-  AlertCircle, Check, ChevronsDownUp, ChevronsUpDown, CircleHelp, ClipboardPaste, Copy, CopyPlus, Download, FolderOpen, GitBranchPlus, Hand,
+  AlertCircle, Check, ChevronsDownUp, ChevronsUpDown, CircleHelp, ClipboardPaste, Copy, CopyPlus, Download, FolderOpen, FolderPlus, Gamepad2, GitBranchPlus, Hand,
   Link2, LoaderCircle, Map as MapIcon, Maximize, Minus, MonitorPlay, MousePointer2, Network, Plus, Redo2, RefreshCw, Scan, Send, Sparkles,
   SquareDashedMousePointer, StickyNote, Trash2, Undo2, Upload, Wand2, Workflow, X,
 } from 'lucide-react'
 import { api, errMsg } from '../api'
+import { useMeta } from '../meta'
+import { canvasGameRequest } from '../canvas-production'
 import {
-  BUTTON_STEP, GENERATION_TYPES, NODE_SPECS, SIDE_DEFAULT, SIDE_WIDE, SNAP_PX, WHEEL_STEP, acknowledgeSync, alignRects, applyProposal, clampSide, connectionError, connectionNodeTypes, createNode, isGenerationNode,
+  BUTTON_STEP, CREATION_TYPES, NODE_SPECS, SIDE_DEFAULT, SIDE_WIDE, SNAP_PX, WHEEL_STEP, acknowledgeSync, alignRects, applyProposal, clampSide, connectionError, connectionNodeTypes, createNode, isGenerationNode,
   diffData, directChanges, edgePath, emptyDoc, estimateHeight, fitBounds, gridStep, hasItems, inputAnchor, insertOnEdge, intersects,
   newId, nodeSummary, normalizeRect, organize, outputAnchor, pendingChanges, pendingCount,
   rememberRemoved, screenToWorld, snapMove, starterGraph, syncPrompt, unionRects, zoomAt,
@@ -26,7 +28,7 @@ import { useCanvasExecution } from './useCanvasExecution'
 import { canvasProblems, dependencyIsRunning } from '../canvas-diagnostics'
 import type {
   CanvasCompile, CanvasDoc, CanvasEdge, CanvasExtract, CanvasModelPolicy, CanvasNode, CanvasNodeData, CanvasNodeType, CanvasProposal, CanvasViewport,
-  GameQuality, Project, Run, RunMode, Skill, TeamProfile, WorkflowMode,
+  AttachmentRef, GameQuality, Project, Run, RunMode, Skill, TeamProfile, WorkflowMode,
 } from '../types'
 import { engineShort, engineerFor, useToast, type Tab } from '../ui'
 import Modal from './Modal'
@@ -41,6 +43,9 @@ import { creationGraph, mediaNodeForAsset } from '../canvas-generation'
 import { CanvasMediaContext, CanvasMediaLoadStatus, useCanvasMedia } from './useCanvasMedia'
 import CanvasWorkflowControls from './CanvasWorkflowControls'
 import ModelWorkbench from './ModelWorkbench'
+import NewProjectDialog from './NewProjectDialog'
+
+const EffectWorkbench = lazy(() => import('./EffectWorkbench'))
 
 const PROJECT_KEY = 'ruojing.canvasProject'
 const SIDE_KEY = 'ruojing.canvasSideWidth'
@@ -53,16 +58,22 @@ type Props = {
   loaded: boolean
   initialPid: string | null
   onOpenProject: (pid: string, tab?: Tab, runId?: string) => void
-  onCreate: () => void
+  onSelectProject: (pid: string) => void
+  onProjectCreated: (project: Project) => void
 }
 
-/** 菜单「画布」：选一个游戏，把它当作节点工作流来改规则与数值。 */
-export default function CanvasPage({ projects, loaded, initialPid, onOpenProject, onCreate }: Props) {
-  const [pid, setPid] = useState<string | null>(() => localStorage.getItem(PROJECT_KEY) || initialPid)
-  const project = projects.find(p => p.id === pid) ?? projects.find(p => p.id === initialPid) ?? projects[0] ?? null
+/** 菜单「画布」：新建或选择项目，用节点编排创作与游戏规则。 */
+export default function CanvasPage({ projects, loaded, initialPid, onOpenProject, onSelectProject, onProjectCreated }: Props) {
+  const [rememberedPid] = useState(() => localStorage.getItem(PROJECT_KEY))
+  const project = projects.find(p => p.id === initialPid) ?? projects.find(p => p.id === rememberedPid) ?? projects[0] ?? null
+  const [showNew, setShowNew] = useState(false)
   const [state, setState] = useState<{ pid: string; doc: CanvasDoc; revision: string | null } | null>(null)
   const [error, setError] = useState('')
   const [reload, setReload] = useState(0)
+
+  useEffect(() => {
+    if (loaded && project && project.id !== initialPid) onSelectProject(project.id)
+  }, [loaded, project?.id, initialPid, onSelectProject])
 
   useEffect(() => {
     if (!project) return
@@ -76,17 +87,16 @@ export default function CanvasPage({ projects, loaded, initialPid, onOpenProject
   }, [project?.id, reload])
 
   if (!loaded) return <div className="page-loading muted">正在读取项目…</div>
-  if (!project) {
-    return (
+  return (
+    <>
+    {!project ? (
       <section className="page cv-page-empty">
         <Workflow size={30} />
         <h1>创作画布</h1>
-        <p>先创建一个项目，再把图片、文字、视频和 3D 灵感连接在一起。</p>
-        <button className="btn primary" onClick={onCreate}><Sparkles size={15} />去创作一个游戏</button>
+        <p>在这里新建项目，用节点编排玩法、规则和素材，再同步生成游戏。</p>
+        <button className="btn primary" onClick={() => setShowNew(true)}><FolderPlus size={15} />新建项目</button>
       </section>
-    )
-  }
-  return (
+    ) : (
     <section className="cv-shell cv-studio">
       <div className="cv-top">
         <Workflow size={18} className="cv-top-icon" />
@@ -94,10 +104,11 @@ export default function CanvasPage({ projects, loaded, initialPid, onOpenProject
         <span className="cv-studio-label">CREATIVE CANVAS</span>
         <label className="cv-project">
           <span className="sr-only">选择游戏</span>
-          <select value={project.id} onChange={e => setPid(e.target.value)}>
+          <select value={project.id} onChange={e => onSelectProject(e.target.value)}>
             {projects.map(p => <option key={p.id} value={p.id}>{p.name} · {engineShort(p.engine)}</option>)}
           </select>
         </label>
+        <button className="cv-top-button cv-new-project" onClick={() => setShowNew(true)}><FolderPlus size={14} />新建项目</button>
         <button className="cv-top-button" title="在项目中打开" onClick={() => onOpenProject(project.id, 'play')}><FolderOpen size={14} />打开项目</button>
         <div className="cv-top-spacer" />
       </div>
@@ -115,6 +126,12 @@ export default function CanvasPage({ projects, loaded, initialPid, onOpenProject
         <div className="cv-loading"><LoaderCircle size={16} className="spin" />正在打开画布…</div>
       )}
     </section>
+    )}
+    {showNew && <NewProjectDialog onClose={() => setShowNew(false)} onCreated={p => {
+      onProjectCreated(p)
+      setShowNew(false)
+    }} />}
+    </>
   )
 }
 
@@ -143,6 +160,7 @@ type EditorProps = {
 /** 画布同步时一并传给运行接口的执行设置。 */
 type RunOptions = {
   mode: RunMode
+  attachments?: AttachmentRef[]
   teamId?: string
   skillIds?: string[]
   quality?: GameQuality
@@ -155,6 +173,8 @@ type SyncOptions = RunOptions & { extra: string }
 
 function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps) {
   const toast = useToast()
+  const { settings } = useMeta()
+  const gameStarting = useRef(false)
   const [doc, setDocState] = useState<Doc>({ nodes: refreshRuleReferences(initial.nodes), edges: initial.edges, removed: initial.removed })
   const [viewport, setViewport] = useState<CanvasViewport>(initial.viewport?.zoom ? initial.viewport : { x: 0, y: 0, zoom: 1 })
   const [selection, setSelection] = useState<Set<string>>(new Set())
@@ -366,11 +386,13 @@ function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps
     toggle: id => editNode(id, n => ({ ...n, collapsed: !n.collapsed })),
     inspect: id => { setFocusMode(false); setSelection(new Set([id])); setSelectedEdge(null); setPanel('inspect') },
     retry: id => void retryNodes([id]),
+    makeGame: id => makeGame(id),
   }
   const nodeActions = useMemo<CanvasNodeActions>(() => ({
     set: (...args) => latestNodeActions.current.set(...args), rename: (...args) => latestNodeActions.current.rename(...args),
     remove: id => latestNodeActions.current.remove(id), toggle: id => latestNodeActions.current.toggle(id),
     inspect: id => latestNodeActions.current.inspect(id), retry: id => latestNodeActions.current.retry(id),
+    makeGame: id => latestNodeActions.current.makeGame(id),
   }), [])
   function locateNode(id: string, field?: string, inspect = true) {
     const node = docRef.current.nodes.find(n => n.id === id)
@@ -773,7 +795,7 @@ function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps
   // --- 键盘 ---------------------------------------------------------------------------------------
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
-      if (editable(e.target) || document.querySelector('.modal-backdrop') || (e.target instanceof Element && e.target.closest('.cv-generation-content'))) return
+      if (editable(e.target) || document.querySelector('.modal-backdrop') || (e.target instanceof Element && e.target.closest('.cv-generation-content, .cv-effect-content'))) return
       const mod = e.ctrlKey || e.metaKey, k = e.key.toLowerCase()
       // 工程台打开时接管键盘：只保留撤销/重做，Esc 返回画布。
       if (stageOpen) {
@@ -955,12 +977,13 @@ function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps
     return result
   }
 
-  async function startRun(prompt: string, options: RunOptions, submitted?: CanvasDoc) {
+  async function startRun(prompt: string, options: RunOptions, submitted?: CanvasDoc, nodeIds?: string[]) {
     if (tracked.size) throw new Error('请等待当前执行完成后再运行')
     const saved = await flushSave()
     if (submitted && !same(saved.doc, submitted)) throw new Error('保存期间画布又有修改，请检查最新内容后重新同步')
     const run = await api.createRun(project.id, {
       prompt, mode: options.mode, expected_canvas_revision: saved.revision,
+      attachments: options.attachments,
       role: options.mode === 'expert' ? engineerFor(project.engine) : undefined,
       team_id: options.mode === 'team' && options.teamId ? options.teamId : undefined,
       skill_ids: options.skillIds?.length ? options.skillIds : undefined,
@@ -970,9 +993,21 @@ function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps
       knowledge_enabled: options.knowledgeEnabled ?? true,
       review_plan: options.reviewPlan ?? false,
     }).catch(e => { if ((e as { status?: number }).status === 409) saver.blockConflict(e); throw e })
-    // Free-form requests don't acknowledge edits; expert sync only tracks nodes awaiting execution.
-    trackRun(run.id, { snapshot: submitted ?? emptyDoc(), ids: submitted
-      ? pendingChanges(submitted).flatMap(item => item.kind === 'removed' ? [] : [item.node.id]) : [], all: !!submitted })
+    // A game-node run acknowledges only the connected design captured at submission.
+    const snapshot = submitted && nodeIds ? { ...submitted, nodes: submitted.nodes.filter(node => nodeIds.includes(node.id)), removed: [] } : submitted ?? emptyDoc()
+    trackRun(run.id, { snapshot, ids: nodeIds ?? (submitted
+      ? pendingChanges(submitted).flatMap(item => item.kind === 'removed' ? [] : [item.node.id]) : []), all: !!submitted })
+  }
+  async function makeGame(id: string) {
+    if (gameStarting.current || busy || watch.running) throw new Error('请等待当前制作任务完成。')
+    gameStarting.current = true; setBusy('run')
+    try {
+      const saved = await flushSave()
+      const request = canvasGameRequest(saved.doc, id, await api.assets(project.id))
+      await startRun(request.prompt, { mode: settings?.creation.mode ?? 'agent', attachments: request.attachments, quality: project.quality }, saved.doc, request.nodeIds)
+      setNotice({ text: '已按游戏节点及连入的素材和规则开始制作。', run: true })
+      toast('已按连线开始制作，可在顶部查看进度')
+    } finally { gameStarting.current = false; setBusy('') }
   }
   const watched = useGameWatch(project.id, id => { void reconcileRun(id) }, id => { void reconcileRun(id) })
   const watch = { ...watched, running: Math.max(watched.running, tracked.size), version: watched.version + executionRefresh.version,
@@ -1393,6 +1428,7 @@ function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps
         <button onClick={() => { setFocusMode(false); setPanel('ai') }}><Sparkles size={14} />AI 助手</button>
         <CanvasWorkflowControls nodeIds={(selectedNodes.length ? selectedNodes : matchingNodes).filter(isGenerationNode).map(node => node.id)} scopeLabel={selectedNodes.length ? '所选节点' : scope ? `子图「${scope}」` : query || filter !== 'all' ? '当前筛选' : '当前画布'} />
         <button disabled={!!busy || !pendingTotal} onClick={() => setSyncing(true)}><Send size={14} />同步到游戏{pendingTotal ? ` · ${pendingTotal}` : ''}</button>
+        {!!watch.running && <button className="cv-production-progress" onClick={() => onOpenProject(project.id, 'team')}><LoaderCircle size={14} className="spin" />制作任务 · 查看进度</button>}
         <button onClick={() => setStageOpen(true)}><MonitorPlay size={14} />试玩</button>
         <SaveBadge state={save} />
       </div>
@@ -1433,7 +1469,8 @@ function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps
         onContextMenu={onContextMenu}>
         <div className="cv-grid" style={{ backgroundSize: `${minor}px ${minor}px, ${major}px ${major}px`, backgroundPosition: `${viewport.x}px ${viewport.y}px, ${viewport.x}px ${viewport.y}px` }} />
         <nav className="cv-creation-dock cv-ui" aria-label="创作节点">
-          {GENERATION_TYPES.map(type => { const Icon = NODE_ICONS[type]; return <button key={type} className={`cv-dock-${type}`} aria-label={`添加${NODE_SPECS[type].label}节点`} title={NODE_SPECS[type].label} draggable onDragStart={e => { e.dataTransfer.setData(MIME, type); e.dataTransfer.effectAllowed = 'copy' }} onClick={() => addAtCenter(type)}><Icon size={20} strokeWidth={1.6} /><span>{type === 'model3d' ? '3D' : type === 'image' ? '图片' : type === 'text' ? '文本' : '视频'}</span></button> })}
+          {CREATION_TYPES.map(type => { const Icon = NODE_ICONS[type]; return <button key={type} className={`cv-dock-${type}`} aria-label={`添加${NODE_SPECS[type].label}节点`} title={NODE_SPECS[type].label} draggable onDragStart={e => { e.dataTransfer.setData(MIME, type); e.dataTransfer.effectAllowed = 'copy' }} onClick={() => addAtCenter(type)}><Icon size={20} strokeWidth={1.6} /><span>{type === 'effect' ? '特效' : type === 'model3d' ? '3D' : type === 'image' ? '图片' : type === 'text' ? '文本' : '视频'}</span></button> })}
+          <button className="cv-dock-game" aria-label="添加游戏节点" title="连接素材和规则，开始制作游戏" draggable onDragStart={e => { e.dataTransfer.setData(MIME, 'game'); e.dataTransfer.effectAllowed = 'copy' }} onClick={() => addAtCenter('game')}><Gamepad2 size={20} strokeWidth={1.6} /><span>游戏</span></button>
           <i /><button aria-label="上传画布素材" title="上传图片、视频或 GLB 模型" disabled={uploading} onClick={() => mediaInput.current?.click()}>{uploading ? <LoaderCircle size={20} className="spin" /> : <Upload size={20} strokeWidth={1.6} />}<span>上传</span></button>
         </nav>
         <CanvasMediaLoadStatus />
@@ -1481,6 +1518,7 @@ function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps
               related={(pathDirection !== 'off' || !!proposal) && related.nodes.has(node.id)} nodes={!compact && node.type === 'rule' ? doc.nodes : undefined} suggestion={preview?.doc.nodes.find(n => n.id === node.id && (!same(n.data, node.data) || n.name !== node.name))}
               execution={executionDetails.get(node.id)?.execution} verification={executionDetails.get(node.id)?.verification}
               runState={nodeRun[node.id]} actions={nodeActions}
+              productionBusy={!!busy || !!watch.running}
               inputLinked={targets.has(node.id)} outputLinked={sources.has(node.id)} edgeKind={edgeKind}
               connection={!pendingLink || pendingLink.from === node.id ? 'idle' : connectionErrors.get(node.id) ? 'invalid' : 'valid'}
               connectionReason={connectionErrors.get(node.id) ?? undefined} detail={viewport.zoom < 0.55 ? 'overview' : compact ? 'summary' : 'full'}
@@ -1518,8 +1556,8 @@ function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps
           <div className="cv-empty cv-creation-empty">
             <span className="cv-empty-eyebrow">A SPACE FOR EVERY IDEA</span>
             <strong>把灵感，连接成作品。</strong>
-            <p>图片、文字、视频与 3D，在同一张画布上自由生长。</p>
-            <div className="cv-start-nodes cv-ui">{GENERATION_TYPES.map(type => { const Icon = NODE_ICONS[type]; return <button key={type} className={`cv-start-${type}`} onClick={() => addAtCenter(type)}><span><Icon size={24} strokeWidth={1.5} /></span><strong>{NODE_SPECS[type].label}</strong><small>{type === 'model3d' ? '独立模型工作台' : type === 'image' ? '把想象变成画面' : type === 'text' ? '故事与创意的起点' : '赋予画面生命力'}</small><Plus size={14} /></button> })}</div>
+            <p>图片、文字、视频、3D 与特效，在同一张画布上自由生长。</p>
+            <div className="cv-start-nodes cv-ui">{CREATION_TYPES.map(type => { const Icon = NODE_ICONS[type]; return <button key={type} className={`cv-start-${type}`} onClick={() => addAtCenter(type)}><span><Icon size={24} strokeWidth={1.5} /></span><strong>{NODE_SPECS[type].label}</strong><small>{type === 'effect' ? '制作技能与场景动画' : type === 'model3d' ? '独立模型工作台' : type === 'image' ? '把想象变成画面' : type === 'text' ? '故事与创意的起点' : '赋予画面生命力'}</small><Plus size={14} /></button> })}</div>
             <div className="cv-start-actions cv-ui"><button onClick={startCreationGraph}><Workflow size={14} />创建创作工作流</button><button disabled={!!busy} onClick={extract}><Download size={14} />从游戏读取</button><button onClick={startFromTemplate}>规则模板</button></div>
             <small className="cv-empty-tip">双击空白处添加节点 · 拖入文件即可创建素材节点</small>
           </div>
@@ -1663,7 +1701,8 @@ function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps
       </aside>
 
       {stageOpen && <PreviewFullView context={stageContext} close={() => setStageOpen(false)} />}
-      {workbenchId && (() => { const node = doc.nodes.find(n => n.id === workbenchId); return node?.type === 'model3d' ? <ModelWorkbench key={node.id} node={node} close={() => setWorkbenchId(null)} /> : null })()}
+      {workbenchId && (() => { const node = doc.nodes.find(n => n.id === workbenchId); return node?.type === 'model3d' ? <ModelWorkbench key={node.id} node={node} close={() => setWorkbenchId(null)} />
+        : node?.type === 'effect' ? <Suspense fallback={<div className="cv-loading" role="status">正在打开特效工作台…</div>}><EffectWorkbench key={node.id} node={node} close={() => setWorkbenchId(null)} /></Suspense> : null })()}
       {extraction && extracted && <Modal title="从游戏增量读取 · 修改预览" onClose={() => setExtraction(null)} footer={<><button className="btn" onClick={() => setExtraction(null)}>取消</button><button className="btn primary" disabled={extracted.doc.nodes.length > 400 || extracted.doc.edges.length > 1200 || extracted.conflicts.some(c => !extractChoices[c.path])} onClick={() => {
         mutate(() => extracted.doc); setExtraction(null); setSelection(new Set([...extracted.updated,...extracted.added])); toast('已增量更新，手工节点、布局和执行配置已保留'); requestAnimationFrame(() => fit())
       }}>应用增量更新</button></>}>

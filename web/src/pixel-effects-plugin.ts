@@ -8,7 +8,7 @@ export const PIXELFX_PLUGIN: PluginManifest = {
     instructions: `适用条件：用户已在“游戏特效”的像素特效、2D 特效、3D 特效或自制特效分类中把效果加入项目，需要将其接入游戏。尚无对应资产时，说明所需效果并请创作者在该分类选择。
 
 操作步骤：
-1. 用 list_assets 查找 pixel_effect.format=pixelfx-spritesheet 的图片：source=pixelfx 为像素特效，source=effect_2d 为若境自制的平滑 2D 特效，source=effect_3d 为若境自制、由立体场景按固定俯角烘焙的 3D 特效（dimension=3d），三者帧布局相同。从 pixel_effect 读取 effect_id、style、dimension、frame_width、frame_height、columns、frames、fps、loop、origin 及 options；不要从 PNG 总尺寸猜单帧大小。
+1. 用 list_assets 查找 pixel_effect.format=pixelfx-spritesheet 的图片：source=pixelfx 为像素特效，source=effect_2d 为若境自制的平滑 2D 特效，source=effect_3d 为若境自制、由立体场景按固定俯角烘焙的 3D 特效（dimension=3d）；source=effect_custom 为创作者在工作台手动或通过 AI 制作的特效，composition 保留可编辑图层与时间线。这些图集帧布局相同。从 pixel_effect 读取 effect_id、style、dimension、frame_width、frame_height、columns、frames、fps、loop、origin 及 options；不要从 PNG 总尺寸猜单帧大小。自制特效不套用 pixelfx 的来源与署名。
 2. 用 import_asset 导入到工程的 assets/fx/<语义名称>.png，保留工具同时写出的同名 JSON。引用工具返回的真实路径。已有文件先读取版本再更新。
 3. 帧号 i 从 0 开始：sx=(i%columns)*frame_width，sy=floor(i/columns)*frame_height。末行不足 columns 的空白格不播放。elapsed 为本次触发后的秒数，i=floor(elapsed*fps)；循环时对 frames 取余，单次到 frames 后销毁实例。options.speed 已烘焙进帧序列，不要再次乘速率。
 4. 以 origin 像素为锚点定位：绘制左上角=(目标位置-origin*缩放)。所有实例使用自己的开始时间，避免同时受一个全局帧号驱动。角色层级与效果相符；地面圈在角色下方，命中火花在接触点上方。

@@ -85,7 +85,11 @@ def parser():
         cmd = commands.add_parser(name)
         cmd.add_argument("project_id")
         cmd.add_argument("prompt")
-        cmd.add_argument("--mode", choices=("auto", "team", "expert"), default="auto")
+        cmd.add_argument("--mode", choices=("agent", "auto", "team", "expert"), default="auto")
+        cmd.add_argument("--expert", action="append", dest="expert_roles", help="勾选参与的专家角色 ID，可重复使用")
+        cmd.add_argument("--production-route", choices=("auto", "engine", "html", "blender"))
+        cmd.add_argument("--ai-image", action=argparse.BooleanOptionalAction, default=None, help="允许或关闭 AI 图片生成")
+        cmd.add_argument("--ai-3d", action=argparse.BooleanOptionalAction, default=None, help="允许或关闭 AI 3D 生成")
         cmd.add_argument("--role")
         cmd.add_argument("--team-id")
         cmd.add_argument("--harness-id", default="default", help="Core 数据目录 harnesses/ 下的变体 id，默认使用内置配置")
@@ -202,6 +206,9 @@ def execute(args, client):
             body.update({key: getattr(args, key) for key in ("text", "state", "enabled") if getattr(args, key) is not None})
         return client.request("PATCH", f"/api/projects/{segment(args.project_id)}/memories/{segment(args.memory_id)}", body)
     task = RunInput(prompt=args.prompt, mode=args.mode, role=args.role, team_id=args.team_id,
+                    expert_roles=args.expert_roles, production_route=args.production_route,
+                    generation_options=({"image": args.ai_image is not False, "model3d": args.ai_3d is not False}
+                                        if args.ai_image is not None or args.ai_3d is not None else None),
                     harness_id=args.harness_id, conversation_id=args.conversation_id,
                     skill_ids=args.skill_ids, quality=args.quality, goal_mode=args.goal_mode,
                     attachments=[dict(kind=kind, ref=ref) for kind, refs in (("file", args.file), ("asset", args.asset)) for ref in refs],

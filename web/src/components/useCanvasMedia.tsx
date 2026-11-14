@@ -3,7 +3,9 @@ import { api, errMsg } from '../api'
 import { isGenerationNode } from '../canvas'
 import { generationBusy, generationResult, latestGenerationJob, readMediaFile, recoverGenerationJob } from '../canvas-generation'
 import { CanvasMediaStore, emptyMediaNode } from '../canvas-media-store'
-import type { Asset, CanvasDoc, CanvasGenerationJob, CanvasGenerationNode, CanvasNodeData, CanvasNodeType, CanvasWorkflowPreview } from '../types'
+import { effectDataFromAsset, effectRecipeKey } from '../canvas-effects'
+import type { PixelEffectSheet } from '../pixel-effects'
+import type { Asset, CanvasDoc, CanvasGenerationJob, CanvasGenerationNode, CanvasModelPolicy, CanvasNodeData, CanvasNodeType, CanvasWorkflowPreview } from '../types'
 
 type Options = {
   pid: string
@@ -84,6 +86,37 @@ function createMediaController(initial: Options) {
     const asset = await api.uploadAsset(pid, file.name, await readMediaFile(file))
     rememberAssets([asset]); return asset
   }
+  async function saveEffect(id: string, name: string, data: string, sheet: PixelEffectSheet) {
+    const before = options.getDoc().nodes.find(n => n.id === id)
+    if (!before || before.type !== 'effect') throw Error('特效节点已不存在，请返回画布')
+    if (inFlight.has(id)) throw Error('特效正在保存，请稍候')
+    inFlight.add(id); store.setBusy(id, true)
+    try {
+      await options.flush()
+      const asset = await api.uploadPixelEffect(pid, name, data, sheet)
+      rememberAssets([asset])
+      const current = options.getDoc().nodes.find(n => n.id === id), patch = effectDataFromAsset(asset)
+      const attached = !!(alive && patch && current?.type === 'effect' && current.data.asset_id === before.data.asset_id
+        && effectRecipeKey(current.data) === effectRecipeKey(sheet))
+      if (attached && patch) options.set(id, { asset_id: asset.id, rendered: patch.rendered })
+      return { asset, attached }
+    } finally { inFlight.delete(id); if (alive) store.setBusy(id, false) }
+  }
+  async function composeEffect(id: string, modelPolicy: CanvasModelPolicy = 'balanced') {
+    if (inFlight.has(id)) return
+    const before = options.getDoc().nodes.find(node => node.id === id)
+    if (before?.type !== 'effect') return
+    const prompt = before.data.prompt?.trim() ?? ''
+    if (prompt.length < 2) { store.setError(id, '请先描述要制作的特效'); return }
+    inFlight.add(id); store.setBusy(id, true); store.setError(id, '')
+    try {
+      await options.flush()
+      const result = await api.composeCanvasEffect(pid, { prompt, composition: before.data.composition, model_policy: modelPolicy })
+      const current = options.getDoc().nodes.find(node => node.id === id)
+      if (alive && current?.type === 'effect') options.set(id, { ai_draft: { composition: result.composition, summary: result.summary, prompt } })
+    } catch (error) { if (alive) store.setError(id, errMsg(error)) }
+    finally { inFlight.delete(id); if (alive) store.setBusy(id, false) }
+  }
   async function importToNode(id: string, file: File, reference = false) {
     if (inFlight.has(id) || store.getSnapshot().busy.has(id)) return
     inFlight.add(id); store.setBusy(id, true); store.setError(id, '')
@@ -136,7 +169,7 @@ function createMediaController(initial: Options) {
     } finally { if (alive) refresh() }
   }
 
-  return { pid, store, generate, resume, upload, importToNode, rememberAssets, previewWorkflow, startWorkflow, retryWorkflow, cancelWorkflow,
+  return { pid, store, generate, resume, upload, saveEffect, composeEffect, importToNode, rememberAssets, previewWorkflow, startWorkflow, retryWorkflow, cancelWorkflow,
     set: (...args: Parameters<Options['set']>) => options.set(...args), flush: () => options.flush(), getDoc: () => options.getDoc(),
     openWorkbench: (id: string) => options.openWorkbench(id), openTasks: (id?: string) => options.openTasks(id),
     update: (value: Options) => { options = value },

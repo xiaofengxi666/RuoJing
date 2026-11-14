@@ -30,7 +30,7 @@ export function makeSettingsBackup(settings: Settings) {
 const enums: Record<string, string[]> = {
   'llm.reasoning_effort': ['auto', 'off', 'low', 'high', 'max'],
   'creation.quality': ['high', 'medium', 'low'],
-  'creation.engine': ['web', 'godot', 'aot', 'wechat', 'android', 'cocos', 'unity', 'unreal'], 'creation.dimension': ['2d', '3d'], 'creation.mode': ['auto', 'team', 'expert'],
+  'creation.engine': ['web', 'godot', 'aot', 'wechat', 'android', 'cocos', 'unity', 'unreal'], 'creation.dimension': ['2d', '3d'], 'creation.mode': ['agent', 'auto', 'team', 'expert'],
   'appearance.theme': ['light', 'dark', 'system'], 'image.default': ['dashscope', 'openai', 'comfyui'], 'model3d.default': ['parametric', 'tripo', 'meshy', 'hunyuan3d_local'],
   'skill_market.oauth_provider': ['gitcode', 'github', 'agentos'],
 }
