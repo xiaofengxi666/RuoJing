@@ -8,7 +8,9 @@ from pathlib import Path
 import httpx
 
 from .client import CoreClient, segment
+from .library import ENGINE_IDS
 from .submissions import PlanDecisionIn, ResumeIn, RunInput
+from .watch import watch
 
 
 def parser():
@@ -16,6 +18,17 @@ def parser():
     root.add_argument("--url", help="核心服务地址，默认读取 RUOJING_CORE_URL")
     commands = root.add_subparsers(dest="command", required=True)
     commands.add_parser("workspaces", help="列出项目工作空间")
+    cmd = commands.add_parser("create", help="新建项目工作空间")
+    cmd.add_argument("name")
+    cmd.add_argument("--engine", choices=sorted(ENGINE_IDS), default="web")
+    cmd.add_argument("--dimension", choices=("2d", "3d"), default="2d")
+    cmd.add_argument("--description", default="")
+    cmd.add_argument("--quality", choices=("high", "medium", "low"), help="省略时使用设置中的默认品质")
+    cmd.add_argument("--directory", help="工程保存位置（Core 所在机器上的目录）；省略时使用设置中的位置")
+    cmd = commands.add_parser("watch", help="持续输出一次运行的进展，直到结束或需要你决定；只读，Ctrl+C 不会取消运行")
+    cmd.add_argument("run_id")
+    cmd.add_argument("--json", action="store_true", help="每行输出一个事件的 JSON，而不是文字")
+    cmd.add_argument("--timeout", type=float, default=0, help="最多等待的秒数，0 为不限")
     for name in ("workspace", "runs", "memories", "schedules", "reports", "dreams", "usage"):
         commands.add_parser(name).add_argument("project_id")
     commands.add_parser("dream", help="立即整理项目记忆（可回滚）").add_argument("project_id")
@@ -102,6 +115,11 @@ def execute(args, client):
     command = args.command
     if command == "workspaces":
         return client.request("GET", "/api/projects")
+    if command == "create":
+        body = dict(name=args.name, engine=args.engine, dimension=args.dimension, description=args.description)
+        body.update({key: value for key, value in (("quality", args.quality), ("parent_directory", args.directory))
+                     if value is not None})
+        return client.request("POST", "/api/projects", body)
     if command in {"workspace", "runs", "memories", "schedules", "reports", "usage"}:
         return client.request("GET", f"/api/projects/{segment(args.project_id)}/{command}")
     if command == "report":
@@ -176,7 +194,14 @@ def execute(args, client):
 def main(argv=None):
     args = parser().parse_args(argv)
     try:
-        result = execute(args, CoreClient(args.url))
+        client = CoreClient(args.url)
+        if args.command == "watch":
+            try:
+                return watch(client, args.run_id, as_json=args.json, timeout=args.timeout)
+            except KeyboardInterrupt:
+                print("已停止跟踪，运行不受影响。", file=sys.stderr)
+                return 130
+        result = execute(args, client)
     except (ValueError, OSError, httpx.HTTPError) as error:
         print(str(error), file=sys.stderr)
         return 1

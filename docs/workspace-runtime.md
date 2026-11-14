@@ -109,10 +109,12 @@ Core 仍使用已有创作鉴权。启动 Core 与外部客户端时，在各自
 
 ```powershell
 python -m ruojing.cli workspaces
+python -m ruojing.cli create "像素跑酷" --engine web --dimension 2d --quality medium
 python -m ruojing.cli workspace prj_xxx
 python -m ruojing.cli submit prj_xxx "检查本项目配色规范" --mode auto --review-plan --request-id review-001
 python -m ruojing.cli submit prj_xxx "检查配色文件" --mode expert --role designer --skill wsk_xxx --quality low --file palette.json --no-knowledge --request-id palette-001
 python -m ruojing.cli run run_xxx
+python -m ruojing.cli watch run_xxx
 python -m ruojing.cli approve run_xxx
 python -m ruojing.cli revise run_xxx --feedback "保留蓝色配色和键盘操作"
 python -m ruojing.cli resume run_xxx --resolutions-file resolutions.json
@@ -135,6 +137,22 @@ python -m ruojing.cli distill prj_xxx run_xxx
 ```
 
 命令返回 JSON，可由其他工具消费；它不会启动第二个执行引擎。安装核心包后也可直接使用 `ruojing` 命令。
+
+`create` 与 Web 新建项目走同一接口：`--engine` 默认 `web`，`--dimension` 默认 `2d`，省略 `--quality` 和 `--directory` 时使用设置中的默认品质与保存位置；`--directory` 是 Core 所在机器上的目录。引擎与维度不匹配、目录无效或与已有项目重叠时由 Core 拒绝。
+
+`watch` 是唯一不返回 JSON 的命令：先按运行快照输出已有进展，再订阅 `/api/ws` 实时输出，事件间隔较长或推送积压时回读快照补齐。`--json` 改为每行输出一个原始事件。它只读，Ctrl+C 只停止跟踪，不取消运行。退出码供脚本判断：
+
+| 退出码 | 含义 |
+| --- | --- |
+| 0 | 运行已完成 |
+| 1 | 请求失败，或与 Core 的连接多次重连后仍中断（运行可能仍在继续） |
+| 2 | 参数错误 |
+| 3 | 运行以未完成、失败或取消结束 |
+| 4 | 运行停下等待用户：确认计划（`approve` / `revise`）或核对中断后 `resume`；提示写在 stderr |
+| 5 | 超过 `--timeout` 秒，运行仍在继续 |
+| 130 | 按 Ctrl+C 停止跟踪 |
+
+无界面跑通一次制作：`create` 取得 `id`，`submit` 取得运行 `id`，再 `watch`；退出码为 4 时按提示确认后再次 `watch`。
 
 `submit` 与 `schedule` 均接受完整的任务选项：`--team-id`、可重复的 `--skill`、`--no-skills`、`--quality`、`--goal-mode`、`--review-plan`、`--no-knowledge`、可重复的 `--file` 和 `--asset`。不指定技能选项时自动匹配，`--no-skills` 对应显式空列表，不能与 `--skill` 同时使用。附件引用本项目已有的工程文件或资产，不上传客户端磁盘文件；跨项目技能和无效附件仍由 Core 拒绝。指定专家团须使用 `team` 或 `auto` 模式。目标模式与 Web 一致，会跳过计划确认并提高修复轮次；单专家模式直接执行。
 
