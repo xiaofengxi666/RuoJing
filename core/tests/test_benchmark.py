@@ -252,3 +252,16 @@ def test_mixed_model_prices_and_failures_cannot_be_counted_as_free(monkeypatch):
         buckets, cost = model.costs(2, 8, {"small": {"input": 1, "output": 2}, "failed": {"input": 1, "output": 2}})
         assert not buckets["failed"]["usage_complete"] and cost is None
     asyncio.run(main())
+
+
+def test_markdown_separates_run_status_from_browser_verdict():
+    """预算暂停的修复任务：结果 False，但同一行要能看出浏览器断言其实已通过。"""
+    from ruojing.benchmark import markdown
+    record = dict(case="fix-restart", kind="fix", mode="live", success=False, run_status="interrupted",
+                  pause_reason="run_token_budget", after=dict(passed=True, checks={"a": True, "b": True}),
+                  usage=dict(prompt_tokens=100, completion_tokens=10), usage_complete=True, model_requests=2)
+    report = dict(suite=dict(id="web-grid-v1", sha256="x"), mode="live", status="completed",
+                  summary=dict(attempts=1, success_rate=0.0), records=[record, dict(case="new", kind="create", mode="live")])
+    rows = [line for line in markdown(report).splitlines() if line.startswith("| fix-restart") or line.startswith("| new")]
+    assert "| False | interrupted（run_token_budget） | 通过 2/2 |" in rows[0]
+    assert "| False | — | — |" in rows[1]

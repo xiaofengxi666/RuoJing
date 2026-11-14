@@ -535,13 +535,23 @@ def markdown(report):
     lines = ["# Web 真实任务基准", "", f"套件：`{report['suite']['id']}`，摘要：`{report['suite']['sha256']}`。", "",
              f"模式：{mode}（知识设置：{report.get('knowledge', 'off')}）；状态：{status}。已记录真实任务次数：{summary['attempts']}；成功率：{success_rate}。"
              + (" cassette 回放不计入真实任务汇总。" if cassette and cassette.get("mode") == "replay" else ""),
-             "", "| 任务 | 组别 | 类型 | 知识 | 模式 | 结果 | 耗时（秒） | 模型请求 | 总 Token | 知识查阅 | 估算费用 |",
-             "| --- | --- | --- | --- | --- | --- | ---: | ---: | ---: | ---: | ---: |"]
+             "", "结果要求运行完成、静态校验与独立浏览器断言全部通过；运行状态与浏览器断言分列，"
+             "预算暂停等未完成的运行即使工程已修好也记为 False。",
+             "", "| 任务 | 组别 | 类型 | 知识 | 模式 | 结果 | 运行状态 | 浏览器断言 | 耗时（秒） | 模型请求 | 总 Token | 知识查阅 | 估算费用 |",
+             "| --- | --- | --- | --- | --- | --- | --- | --- | ---: | ---: | ---: | ---: | ---: |"]
     for r in report["records"]:
         usage = r.get("usage") or {}
         total_tok = (usage.get("prompt_tokens", 0) + usage.get("completion_tokens", 0)) if r.get("usage_complete") else "—"
+        run_status = r.get("run_status") or "—"
+        if r.get("pause_reason"):
+            run_status += f"（{r['pause_reason']}）"
+        after = r.get("after") or {}
+        checks = after.get("checks") or {}
+        browser = (f"{'通过' if after.get('passed') else '未通过'} {sum(map(bool, checks.values()))}/{len(checks)}"
+                   if "passed" in after else "—")
         lines.append(f"| {r['case']} | {r.get('arm', '—')} | {r['kind']} | {r.get('knowledge_mode', '—')} | {r['mode']} | "
-                     f"{r.get('success', r.get('expected_result_verified', False))} | {r.get('elapsed_seconds', '—')} | "
+                     f"{r.get('success', r.get('expected_result_verified', False))} | {run_status} | {browser} | "
+                     f"{r.get('elapsed_seconds', '—')} | "
                      f"{r.get('model_requests', 0)} | {total_tok} | {r.get('knowledge_reads_count', 0)} | {r.get('estimated_cost', '未知')} |")
     if comp := summary.get("knowledge_comparison"):
         off, on = summary["by_knowledge"]["off"], summary["by_knowledge"]["on"]

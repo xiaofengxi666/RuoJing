@@ -9,12 +9,14 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from pydantic import ValidationError
 
 from conftest import TEST_AUTH_TOKEN, call, creator_client, reply, role_of, tool_results
 from ruojing.cli import execute, main, parser
+from ruojing.cli import execute as execute_cli
 from ruojing.client import CoreClient
 from ruojing.library import SkillInput
 from ruojing.runtime.rollout import JournalError, SessionJournal
@@ -130,10 +132,15 @@ def test_mcp_discovery_exposes_full_task_contract_and_write_annotations():
 def test_cli_preserves_every_task_field_for_submission_and_scheduling():
     class Capture:
         def submit(self, pid, task, **metadata):
-            return task
+            self.sent = task  # submit 只输出运行概要，按实际发送的内容断言
+            return {}
 
         def request(self, method, path, body=None):
             return body['task']
+
+    def execute(args, core):
+        result = execute_cli(args, core)
+        return core.sent if args.command == 'submit' else result
 
     options = ['p', '检查配色', '--mode', 'expert', '--role', 'designer', '--team-id', 'team_x',
                '--skill', 'skill_a', '--skill', 'skill_b', '--quality', 'low', '--goal-mode',
@@ -394,3 +401,22 @@ def test_resume_never_infers_a_decision_for_unconfirmed_writes(services, monkeyp
             invoke('resume_run', run_id=run['id'], resolutions=resolutions)
         wait_run(http, run['id'], lambda r: r['status'] == 'completed')
         assert marker.stat().st_mtime_ns == stamp
+
+
+def test_cli_submit_and_run_omit_frozen_harness_content_unless_full():
+    """CLI 常由上层 AI 调用：默认输出不带全部角色提示词与引擎规范，--full 保留完整快照。"""
+    run = dict(id="run_x", project_id="prj_x", status="queued", mode="auto", harness_id="default", harness_sha="abc",
+               harness=dict(id="default", sha256="abc", content={"roles": {"web_engineer": "x" * 50_000}}),
+               tasks=[dict(id="t1", role="web_engineer", status="pending", title="实现", prompt="p" * 5000)],
+               runtime_settings={"max_steps": 24}, context={"skills": []})
+    sent = []
+    core = SimpleNamespace(submit=lambda *a, **kw: sent.append("submit") or run,
+                           request=lambda *a: sent.append(a) or run)
+    brief = execute(parser().parse_args(["submit", "prj_x", "做个小游戏"]), core)
+    assert brief == dict(id="run_x", project_id="prj_x", status="queued", mode="auto", harness_id="default",
+                         harness_sha="abc", tasks=[dict(id="t1", role="web_engineer", status="pending", title="实现")])
+    assert execute(parser().parse_args(["submit", "prj_x", "做个小游戏", "--full"]), core) is run
+    shown = execute(parser().parse_args(["run", "run_x"]), core)
+    assert shown["harness"] == dict(id="default", sha256="abc") and shown["tasks"] == run["tasks"]
+    assert "content" in run["harness"]  # 不修改 Core 返回的对象
+    assert execute(parser().parse_args(["run", "run_x", "--full"]), core) is run

@@ -226,6 +226,8 @@ class ToolContext:
             raise
         except LLMError as error:
             record.update(status="failed", error_code=error.code)
+            if error.rejected:  # 明确拒绝的请求用量为 0，而不是未知
+                record.update(prompt_tokens=0, completion_tokens=0, http_status=error.status)
             raise
         finally:
             if not paused:

@@ -994,6 +994,8 @@ class Agent:
             raise LLMError("达到单任务运行时长预算，已停止模型请求并保留成果。", code="task_time_budget") from None
         except LLMError as error:
             record.update(status="failed", error_code=error.code)
+            if error.rejected:  # 明确拒绝的请求用量为 0，而不是未知
+                record.update(prompt_tokens=0, completion_tokens=0, http_status=error.status)
             raise
         finally:
             if not paused:

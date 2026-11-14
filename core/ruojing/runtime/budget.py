@@ -1,8 +1,9 @@
 """Run-scoped admission and durable accounting for model requests.
 
 Prompt tokens are estimates, not a provider billing guarantee. Unreported and
-interrupted requests retain their reservation; completed responses can be reused
-if a process dies before the agent advances its checkpoint.
+interrupted requests retain their reservation; requests the provider explicitly
+rejected with an HTTP 4xx (other than 408/429) release it. Completed responses
+can be reused if a process dies before the agent advances its checkpoint.
 """
 import asyncio
 import hashlib
@@ -11,7 +12,7 @@ import uuid
 from copy import deepcopy
 from dataclasses import asdict
 
-from ..llm import ChatResult, ToolCall
+from ..llm import ChatResult, LLMError, ToolCall
 from ..storage import _atomic_write
 from .context import estimate_tokens
 from .rollout import JournalError, RecoveryRequired
@@ -45,7 +46,7 @@ class RunTokenBudget:
                     if type(stage["limit"]) is not int or not 0 < stage["limit"] <= 100_000_000:
                         raise ValueError("invalid stage limit")
                 for entry in data["entries"]:
-                    if entry["status"] not in {"inflight", "completed", "unknown"}:
+                    if entry["status"] not in {"inflight", "completed", "unknown", "rejected"}:
                         raise ValueError("invalid request state")
                     for key in ("prompt_tokens", "completion_tokens"):
                         if type(entry[key]) is not int or entry[key] < 0:
@@ -176,6 +177,19 @@ class RunTokenBudget:
         on_accounting(deepcopy(entry["accounting"]))
         try:
             reply = await provider.chat(messages, tools, **{**kwargs, "max_tokens": output})
+        except LLMError as error:
+            # 明确拒绝的请求没有被处理，释放预留；其余异常无法确认服务商是否计费，仍按预留保守计入。
+            async with self.condition:
+                if error.rejected:
+                    entry.update(status="rejected", prompt_tokens=0, completion_tokens=0, estimated=False,
+                                 http_status=error.status)
+                else:
+                    entry.update(status="unknown", estimated=True)
+                try:
+                    self._persist()
+                finally:
+                    self.condition.notify_all()
+            raise
         except BaseException:
             # Cancellation/timeouts cannot establish whether the provider billed this request.
             async with self.condition:

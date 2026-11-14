@@ -24,7 +24,7 @@
 - 主令牌不会进入资源 URL。后端处理时移除票据参数，避免访问日志记录票据；响应使用 `no-store` 和 `no-referrer`。
 - `/files` 下的 HTML、SVG、脚本及其他非媒体文件以 `application/octet-stream` 附件下载，并禁止 MIME 嗅探，避免作为脚本子资源执行；所有项目文件响应还携带禁止脚本的 CSP sandbox。路径越界、隐藏路径、符号链接和 junction 被拒绝。
 
-服务地址和密钥在后端绑定：更改 LLM、OpenAI 图片或 DashScope 图片的 `base_url`，且没有明确提供新密钥时，清空旧 `api_key`。传 `***` 也不能继承旧密钥。相同地址（忽略首尾空白和末尾斜杠）可保留密钥。这一规则也覆盖直接 API 更新，不依赖设置表单。
+服务地址和密钥在后端绑定：更改 LLM、OpenAI 图片或 DashScope 图片的 `base_url`，且没有明确提供新密钥时，清空旧 `api_key`。传 `***` 也不能继承旧密钥。相同地址（忽略首尾空白和末尾斜杠）可保留密钥。LLM 的 `vision_model` 也随地址变化清空（除非同一次更新显式指定），避免把旧服务的视觉模型名发往新服务。这一规则也覆盖直接 API 更新，不依赖设置表单。
 
 Blender 实时通道（`blender_rt_*`）是有意的高权限设计，与 MCP stdio 同级：`blender_rt_do` 会把建模师生成的 Python 送进 Blender 执行，Blender 的 Python 拥有用户的全部文件与网络权限。通道默认关闭，用户需在「扩展 → 插件」中确认启用（状态存于 `library.json`，不进入设置备份）。「启动并连接 Blender」按钮可自动打开 GUI、加载内置 addon 并 Connect，但不会自动授予 AI 权限；其 `/start` 接口经过与其他 creator API 相同的鉴权。启用后，3D 建模师也可以使用 `blender_rt_start` 完成启动。未启用时，Agent 运行时会从工具列表移除 `blender_rt_*`，工具本身也会再次检查启用状态。
 

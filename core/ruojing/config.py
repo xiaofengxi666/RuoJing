@@ -276,6 +276,9 @@ def _merge(base: dict, patch: dict, keep_masked: bool) -> dict:
         new_url = str(patch["base_url"]).strip().rstrip("/")
         if old_url != new_url:
             out["api_key"] = ""
+            # 视觉模型名同样属于旧服务（默认 qwen-vl-max 只在百炼可用）；未随地址一起指定时改为沿用主模型。
+            if "vision_model" in base and "vision_model" not in patch:
+                out["vision_model"] = ""
     if keep_masked and "oauth_provider" in patch and patch["oauth_provider"] != base.get("oauth_provider") and "api_key" in base:
         out["api_key"] = ""
     for key, value in patch.items():

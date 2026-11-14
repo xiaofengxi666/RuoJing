@@ -46,8 +46,10 @@ def parser():
     cmd = commands.add_parser("report", help="读取一份常驻任务汇报")
     cmd.add_argument("project_id")
     cmd.add_argument("name")
-    for name in ("run", "cancel"):
-        commands.add_parser(name).add_argument("run_id")
+    cmd = commands.add_parser("run", help="读取运行快照；冻结的 Harness 正文默认只显示编号与摘要")
+    cmd.add_argument("run_id")
+    cmd.add_argument("--full", action="store_true", help="输出完整快照，包括冻结的角色提示词与引擎规范")
+    commands.add_parser("cancel").add_argument("run_id")
     for name in ("approve", "revise"):
         cmd = commands.add_parser(name, help="确认或要求修改当前计划")
         cmd.add_argument("run_id")
@@ -103,12 +105,31 @@ def parser():
                          help="确认本次任务允许本机文件读写与 Shell 命令执行，仅在 --permission-mode full 时使用")
         if name == "submit":
             cmd.add_argument("--request-id", default=None, help="重试同一请求时复用此编号")
+            cmd.add_argument("--full", action="store_true", help="输出完整运行快照；默认只输出编号、状态与任务概要")
         else:
             cmd.add_argument("--name", required=True)
             cmd.add_argument("--at", required=True, help="含时区的 ISO 时间，例如 2026-10-16T09:00:00+08:00")
             cmd.add_argument("--every", type=int, default=0, help="间隔秒数，0 为仅一次")
             cmd.add_argument("--count", type=int, default=1, help="最多执行次数")
     return root
+
+
+def without_harness_content(run):
+    """冻结的 Harness 正文（全部角色提示词、引擎规范）约占快照一半，调用 CLI 的上层 AI 通常用不上。"""
+    harness = run.get("harness")
+    if isinstance(harness, dict) and "content" in harness:
+        run = {**run, "harness": {key: value for key, value in harness.items() if key != "content"}}
+    return run
+
+
+def run_brief(run):
+    """submit 只需确认受理与后续跟踪所需的字段；完整快照用 run --full 读取。"""
+    keys = ("id", "project_id", "status", "phase", "mode", "requested_mode", "production_route", "harness_id",
+            "harness_sha", "conversation_id", "created_at", "finished_at", "pause_reason", "error", "plan_summary",
+            "token_budget", "submission")
+    brief = {key: run[key] for key in keys if key in run}
+    brief["tasks"] = [{key: task.get(key) for key in ("id", "role", "status", "title")} for task in run.get("tasks") or []]
+    return brief
 
 
 def execute(args, client):
@@ -138,7 +159,8 @@ def execute(args, client):
     if command == "dream-undo":
         return client.request("POST", f"/api/projects/{segment(args.project_id)}/memories/dreams/{segment(args.dream_id)}/undo", {})
     if command == "run":
-        return client.request("GET", f"/api/runs/{segment(args.run_id)}")
+        run = client.request("GET", f"/api/runs/{segment(args.run_id)}")
+        return run if args.full else without_harness_content(run)
     if command == "cancel":
         return client.request("POST", f"/api/runs/{segment(args.run_id)}/cancel", {})
     if command in {"approve", "revise"}:
@@ -186,7 +208,8 @@ def execute(args, client):
                     review_plan=args.review_plan, knowledge_enabled=not args.no_knowledge,
                     permission_mode=args.permission_mode, full_access_confirmed=args.confirm_full_access).model_dump()
     if command == "submit":
-        return client.submit(args.project_id, task, channel="cli", request_id=args.request_id or uuid.uuid4().hex)
+        run = client.submit(args.project_id, task, channel="cli", request_id=args.request_id or uuid.uuid4().hex)
+        return run if args.full else run_brief(run)
     return client.request("POST", f"/api/projects/{segment(args.project_id)}/schedules",
                           dict(name=args.name, task=task, start_at=args.at, interval_seconds=args.every, max_runs=args.count))
 

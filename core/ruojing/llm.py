@@ -30,6 +30,11 @@ class LLMError(RuntimeError):
         self.code = code
         self.status = status  # 服务端明确拒绝请求时的 HTTP 状态码
 
+    @property
+    def rejected(self) -> bool:
+        """服务端以 4xx 明确拒绝、未处理请求（408/429 除外）：不产生用量，预算可释放预留。"""
+        return type(self.status) is int and 400 <= self.status < 500 and self.status not in {408, 429}
+
 
 # 限流与过载单独计数：分钟级限流窗口远长于普通网络抖动的退避，几秒内连试几次只会全部失败。
 RATE_LIMIT_STATUS = {429, 503, 529}

@@ -138,6 +138,8 @@ python -m ruojing.cli distill prj_xxx run_xxx
 
 命令返回 JSON，可由其他工具消费；它不会启动第二个执行引擎。安装核心包后也可直接使用 `ruojing` 命令。
 
+CLI 常由上层 AI 调用，输出按需裁剪：`submit` 只返回运行编号、状态、模式、Harness 编号与摘要、预算和任务概要（约 1 KB），`run` 省略冻结的 Harness 正文（全部角色提示词与引擎规范，约占快照一半）。两者加 `--full` 输出完整快照。Core 的 HTTP 接口与 MCP 返回内容不变。
+
 `create` 与 Web 新建项目走同一接口：`--engine` 默认 `web`，`--dimension` 默认 `2d`，省略 `--quality` 和 `--directory` 时使用设置中的默认品质与保存位置；`--directory` 是 Core 所在机器上的目录。引擎与维度不匹配、目录无效或与已有项目重叠时由 Core 拒绝。
 
 `watch` 是唯一不返回 JSON 的命令：先按运行快照输出已有进展，再订阅 `/api/ws` 实时输出，事件间隔较长或推送积压时回读快照补齐。`--json` 改为每行输出一个原始事件。它只读，Ctrl+C 只停止跟踪，不取消运行。退出码供脚本判断：

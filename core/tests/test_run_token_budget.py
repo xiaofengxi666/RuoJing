@@ -563,3 +563,62 @@ def test_context_compaction_requests_are_included_in_the_shared_allowance(servic
     assert result.status == "completed", result.text
     assert summaries > 0 and result.diagnostics["summary_calls"] == summaries
     assert budget.snapshot()["used"] == sum(result.usage.values()) == 15 * (turns + summaries)
+
+
+@pytest.mark.parametrize("status, released", [(400, True), (404, True), (408, False), (429, False), (500, False), (None, False)])
+def test_explicit_rejection_releases_reservation_but_unconfirmed_failures_keep_it(tmp_path, status, released):
+    from ruojing.llm import LLMError
+
+    async def main():
+        async def refuse(*a, **kw):
+            raise LLMError("refused", status=status)
+
+        budget = RunTokenBudget(tmp_path, 2000)
+        with pytest.raises(LLMError):
+            await budget.chat(SimpleNamespace(chat=refuse), [], identity="vision", max_tokens=700)
+        snapshot = budget.snapshot()
+        assert snapshot["reserved"] == 0
+        if released:
+            assert snapshot["used"] == snapshot["estimated_tokens"] == snapshot["unknown_requests"] == 0
+            assert RunTokenBudget(tmp_path, 2000).snapshot()["used"] == 0  # 重启后仍认可拒绝记录
+        else:
+            assert snapshot["used"] == snapshot["estimated_tokens"] == 800 and snapshot["unknown_requests"] == 1
+
+    asyncio.run(main())
+
+
+def test_rejected_vision_model_is_free_in_budget_usage_and_cost(services):
+    """端点拒绝视觉模型名（HTTP 400）时，运行预算、逐次调用与用量汇总的口径一致：已知 0 Token、0 费用。"""
+    from ruojing.llm import LLMError
+    from ruojing.usage import add, bucket
+    from test_view_image import PNG
+
+    def script(messages, tools):
+        if isinstance(messages[0]["content"], list):
+            raise LLMError("LLM 请求失败 HTTP 400: unsupported model", status=400)
+        return reply("done") if tool_results(messages) else reply("", call("view_image", path="image.png"))
+
+    svc = services(script)
+    svc.settings.update({"agent": {"max_run_tokens": 1000}, "llm": {"vision_model": "vision-x", "model_prices": [
+        dict(model="vision-x", base_url=svc.settings.get("llm.base_url"), currency="CNY", input=2, output=8)]}})
+    svc.roles["designer"] = replace(svc.roles["designer"], tools=["view_image"])
+    pid = svc.storage.create_project("rejected vision", "web", "2d")["id"]
+    svc.storage.write_game_bytes(pid, "image.png", PNG)
+
+    async def main():
+        team = Team(svc)
+        run = team.start(pid, "review image", "expert", "designer")
+        await team.active[run["id"]]
+        assert run["status"] == "completed", run["error"]
+        assert run["token_budget"]["used"] == sum(run["usage"].values()) == 30
+        assert run["token_budget"]["unknown_requests"] == run["token_budget"]["estimated_tokens"] == 0
+        vision = next(c for c in run["session_model_calls"]["task:task"] if c["model"] == "vision-x")
+        assert vision["status"] == "failed" and vision["http_status"] == 400
+        totals = bucket()
+        for item in run["session_model_calls"]["task:task"]:
+            add(totals, item)
+        assert totals["unknown_calls"] == 0 and totals["failed"] == 1
+        assert totals["prompt_tokens"] + totals["completion_tokens"] == 30
+        assert totals["costs"]["currencies"]["CNY"]["calls"] == 1 and totals["costs"]["unpriced_calls"] == 2
+
+    asyncio.run(main())
