@@ -56,6 +56,7 @@ REPEAT_DETAILED = ("工具 {tool} 已连续 {count} 次以完全相同的参数�
                    "或如实说明阻碍并结束任务。")
 # 成功返回时计入续跑进展的验证工具；失败的检查仍按工具失败处理，不续期。
 VERIFY_TOOLS = frozenset({"engine_validate", "engine_run", "play_game"})
+STEP_LIMIT_PROMPT = "已达到步数上限。请不要再调用工具，直接总结已完成的内容、产出文件和未完成的问题。"
 
 
 @dataclass
@@ -77,8 +78,10 @@ class AgentResult:
 class Agent:
     def __init__(self, role: Role, model: ChatModel, registry: ToolRegistry, ctx: ToolContext, *,
                  system: str, max_steps: int = 24, stop_tools: frozenset[str] = frozenset(),
-                 model_purpose: str = "task"):
+                 model_purpose: str = "task", reopen: dict | None = None):
         self.role = role
+        # 协调器要求在原会话续跑：{"round": 第几次, "limit": 上限}，只接续因步数用完而结束的会话。
+        self.reopen = reopen
         self.model = model
         self.model_purpose = model_purpose
         self.registry = registry
@@ -175,8 +178,9 @@ class Agent:
         self.messages = [{"role": "system", "content": system}, {"role": "user", "content": task}]
         self._journaled: list[str] = []  # 已写入日志的消息（逐条序列化），用于只追加变化的后缀
         if self.journal:
-            finished = self.journal.latest("finished")
-            if finished:
+            finished = self.journal.finished()
+            reopening = finished is not None and self._reopens(finished)
+            if finished and not reopening:
                 restore_state(self.ctx, finished["state"])
                 return AgentResult(**finished["result"])
             snapshot = self.journal.snapshot()
@@ -202,6 +206,11 @@ class Agent:
                     elif event["seq"] > last_checkpoint and event["type"] == "model.call":
                         result.model_calls.append(json.loads(json.dumps(event["data"])))
                 self.ctx.emit("agent.resumed", {"step": self.execution["step"]})
+                if reopening:
+                    # 结束记录已含步数上限总结的用量和其后的工具结果，以它为准，不再叠加上面回放的事件。
+                    result = AgentResult(**finished["result"])
+                    restore_state(self.ctx, finished["state"])
+                    self._reopen(result)
             elif self.journal.events:
                 raise JournalError("执行日志缺少初始检查点，无法推断已执行步骤")
         self.result = result
@@ -254,6 +263,8 @@ class Agent:
             await self.jobs.close()
             await self._cancel_prewarmed()
             result.diagnostics["elapsed_seconds"] = round(self._elapsed(), 2)
+            # 不同的写入、导入与成功校验次数；协调器据此判断原会话续跑前是否有新进展。
+            result.diagnostics["progress_calls"] = len(self.execution.get("progress_calls", []))
             if self.ctx.report_usage:
                 self.ctx.report_usage(result.usage, result.model_calls)
         if self.journal and (pending := self.journal.pending(self.registry)):
@@ -268,6 +279,31 @@ class Agent:
         if self.journal:
             self.journal.append("finished", {"result": asdict(result), "state": saved_state(self.ctx)})
         return result
+
+    def _reopens(self, finished) -> bool:
+        """每一轮只接续一次：重启后再次执行同一轮时直接返回已有的结束记录，不重复追加步数。"""
+        result = finished["result"]
+        return bool(self.reopen and result.get("termination_reason") == "max_steps"
+                    and int(result.get("diagnostics", {}).get("session_resumes", 0)) < int(self.reopen["round"]))
+
+    def _reopen(self, result: AgentResult):
+        """在原会话追加一轮初始步数，替代重新规划后另开会话从头读取工程。用量、时长和续跑次数沿用原会话累计。"""
+        round_no, extra = int(self.reopen["round"]), self.base_max_steps
+        # 去掉“不要再调用工具”的总结要求，其余历史原样保留，请求开头与最后一步相同，服务商才有机会命中缓存。
+        index = next((i for i in range(len(self.messages) - 1, -1, -1)
+                      if self.messages[i].get("role") == "user" and self.messages[i].get("content") == STEP_LIMIT_PROMPT), None)
+        if index is not None:
+            del self.messages[index]
+        text = (f"已在原会话为本任务追加 {extra} 步（第 {round_no}/{self.reopen['limit']} 次原会话续跑）。"
+                "在现有成果上继续完成剩余工作并验证；不要从头重新读取工程，已读过且之后未修改的文件不必重读。")
+        self.messages.append({"role": "user", "content": text})
+        self.max_steps = int(self.execution["step"]) - 1 + extra
+        self.execution.update(phase="sample", calls=[], next_call=0)
+        result.status, result.termination_reason = "incomplete", "session_resume"
+        result.diagnostics["session_resumes"] = round_no
+        self.result = result
+        self.ctx.emit("agent.recovery", {"message": text, "kind": "session_resume", "max_steps": self.max_steps})
+        self._checkpoint()
 
     def _record_tool_model_call(self, record):
         # A cached budget response may be replayed after the tool's journal entry
@@ -548,7 +584,7 @@ class Agent:
             await self.jobs.wait(allow_input=False)
             await self.jobs.collect()
         if state["phase"] != "final_summary":
-            messages.append({"role": "user", "content": "已达到步数上限。请不要再调用工具，直接总结已完成的内容、产出文件和未完成的问题。"})
+            messages.append({"role": "user", "content": STEP_LIMIT_PROMPT})
             state["phase"] = "final_summary"
         self._checkpoint()
         try:

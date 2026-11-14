@@ -450,6 +450,8 @@ type Event = { seq: number; ts: string; project_id: string; run_id: string|null;
 - `agent.max_task_output_tokens`：单任务累计输出预算，默认 262144，范围 1024–2000000。
 - `agent.max_task_seconds`：单任务运行时长预算，默认 1800 秒，范围 60–14400；模型请求受超时约束，工具在安全边界停止。
 - `agent.max_run_tokens`：运行的输入加输出 Token 总预算，默认 0 表示关闭，最大 100000000。并发专家、摘要、视觉工具共享请求预留和持久账本。额度不足时以 `interrupted`、`pause_reason="run_token_budget"` 暂停，保留任务和检查点，重启不自动恢复。`Run.token_budget` 提供 `limit`、`used`、`reserved`、`remaining`、`exhausted`、`blocked`、`required`（待发请求最低预留）、`estimated_tokens`（含估算的请求总用量）及 `unknown_requests`。`used` 不包含尚在途的 `reserved`；结果未知或用量缺失按预留保守结算。输入估算及未报告的服务商内部重试可能导致实际账单超出额度，图片/3D 生成费用不属于此 Token 限额。
+- `agent.max_session_resumes`：对照实验开关，默认 0，范围 0–3。团队/自动安排运行中，任务因步数用完以 `incomplete/max_steps` 结束、且上一段有新的写入或成功校验时，在原会话追加一轮初始步数（最多此次数），不进入重新规划；0 保持原行为。任务记录 `session_resumes`，运行的 `recovery.session_resumes` 累计次数。
+- `agent.auto_direct_web`：对照实验开关，默认 `false`。为 `true` 时，`mode=auto` 且制作方式为 `auto` 的 Web 运行跳过制作人规划，使用快速直出计划（网页工程师 → 试玩 → QA）；指定专家团、角色阶段及要求高保真/真实模型的需求不受影响。制作方式为 `html` 的 Web 自动安排原本就走快速直出。
 - `run.budget` 事件携带上述预算字段及 `action=usage|paused|increased`；`usage` 更新还带运行 `usage`，不逐条添加活动提示。CLI：`ruojing resume <run_id> --max-run-tokens 200000`；MCP：`resume_run(run_id, max_run_tokens=200000)`。参数是用户选择的**新总上限**，不改变全局设置，也不隐含工具执行授权。
 - `llm.max_retries`：尚未输出时暂时故障的额外请求次数，默认 3，范围 0–8；连接测试固定为 0。余额或额度耗尽（如 `insufficient_quota`、欠费）以 `quota_exceeded` 结束，不重试。
 - `llm.max_stream_retries`：已开始输出后流中断、缺少结束标记或服务流错误时整段重新生成的次数，默认 2，范围 0–5，与上一项分开计数；连接测试与基准测试固定为 0。工具只在完整响应后执行，重新生成不会重放工具。

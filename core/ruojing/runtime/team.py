@@ -1152,6 +1152,13 @@ class Team:
             plan = _model_asset_plan(project, run["prompt"])
             self._set_route(run, "team", "明确的角色资产/HTML 展示请求，使用窄范围资产流程")
             return plan
+        # 实验开关：自动安排的 Web 需求由网页工程师直接制作，省去制作人规划和文档交接，试玩与 QA 照常执行。
+        # 指定专家团、角色阶段和要求真实模型的需求仍交给制作人规划；未完成时按原规则升级并重新规划。
+        if (automatic and not previous and project["engine"] == "web" and not run.get("team_id")
+                and not run.get("character_stage") and not _requires_reference_model(run["prompt"])
+                and (run.get("runtime_settings") or {}).get("auto_direct_web")):
+            self._set_route(run, "focused", "自动安排：Web 需求由网页工程师直接制作，保留实际试玩与最终验收")
+            return direct_plan(project, run["prompt"], presentation=False)
         # Every revision is a new session, so restart recovery never replays an older plan.
         session_id = "plan" if round_no == 1 else f"plan:r{round_no}"
         ctx = self._ctx(run, None, role.id, session_id=session_id + (":complex" if complex_retry else ""))
@@ -1456,7 +1463,8 @@ class Team:
             system += "\n\n本次是角色制作工作流的单个阶段。以当前阶段要求为准，完成实际产物后调用 submit_character_stage；不得代替人工验收，也不继续下一阶段。"
         try:
             result = await self._task_worker.execute(spec, role, ctx, system=system, prompt=brief,
-                                                     max_steps=max_steps, stop_tools=stop_tools)
+                                                     max_steps=max_steps, stop_tools=stop_tools,
+                                                     reopen=task.get("session_resume"))
         except RecoveryRequired as error:
             partial = error.task_result
             task.update(status="pending", finished_at=None, steps=partial.steps,
@@ -1520,18 +1528,47 @@ class Team:
                     "message": "同类工具错误在纠正后仍反复出现，已保留成果并停止自动重规划；修正阻碍后可发起新任务。"})
                 return
             if any(t["status"] != "completed" for t in self._active_tasks(run)):
-                if recovery["replans"] >= max_replans:
-                    return
-                if needs_escalation(self._active_tasks(run)):
-                    self._escalate_route(run, "局部任务未能完成，升级后在现有成果上重新规划")
-                if not await self._replan(run, project, recovery["replans"] + 1):
-                    return
+                # 原会话续跑不换模型、不升级路径，保留同一会话的上下文与缓存；续跑仍未完成时再按原规则重新规划。
+                if not self._resume_sessions(run, settings):
+                    if recovery["replans"] >= max_replans:
+                        return
+                    if needs_escalation(self._active_tasks(run)):
+                        self._escalate_route(run, "局部任务未能完成，升级后在现有成果上重新规划")
+                    if not await self._replan(run, project, recovery["replans"] + 1):
+                        return
             elif recovery["fixes"] < max_fixes and self._fix_round(run, project, recovery["fixes"] + 1):
                 recovery["fixes"] += 1
                 self._save(run)
             else:
                 return
             await self._run_tasks(run)
+
+    def _resume_sessions(self, run: dict, settings: dict) -> bool:
+        """步数用完但上一段有新进展的任务回到原会话追加步数，不另开会话从头读取工程；没有可续跑的任务时返回 False。"""
+        limit = int(settings.get("max_session_resumes", 0) or 0)
+        resumable = [t for t in self._active_tasks(run)
+                     if t["status"] == "incomplete" and t.get("termination_reason") == "max_steps"
+                     and not t.get("peer_review") and int(t.get("session_resumes", 0)) < limit
+                     and int((t.get("diagnostics") or {}).get("progress_calls", 0)) > int(t.get("resume_progress", 0))]
+        if not resumable:
+            return False
+        for task in resumable:
+            round_no = int(task.get("session_resumes", 0)) + 1
+            task.update(status="pending", error="", finished_at=None, session_resumes=round_no,
+                        resume_progress=int(task["diagnostics"]["progress_calls"]),
+                        session_resume={"round": round_no, "limit": limit})
+            self._task_changed(run, task)
+        for task in self._active_tasks(run):
+            # 因上游未完成而跳过的下游任务重新排队；上游续跑后仍未成功时，调度器会再次跳过它们。
+            if task["status"] == "skipped" and str(task.get("error", "")).startswith("上游任务未成功"):
+                task.update(status="pending", error="", finished_at=None)
+                self._task_changed(run, task)
+        recovery = run.setdefault("recovery", {"replans": 0, "fixes": 0})
+        recovery["session_resumes"] = recovery.get("session_resumes", 0) + len(resumable)
+        self._emit(run, "log", {"level": "warning", "message":
+            f"{len(resumable)} 个任务达到步数上限且有新进展，在原会话追加步数继续，不重新规划"})
+        self._save(run)
+        return True
 
     async def _replan(self, run: dict, project: dict, round_no: int) -> bool:
         """The producer reads what happened and submits new tasks for the unfinished part of the plan."""
@@ -1933,7 +1970,7 @@ class Team:
             for journal in self._journals(run):
                 if journal.identity["role"] == "human":
                     continue  # Approval checkpoints have no Agent conversation or model usage.
-                latest = journal.latest("finished") or journal.snapshot()
+                latest = journal.finished() or journal.snapshot()
                 if latest and latest.get("result", {}).get("usage") is not None:
                     sessions[journal.identity["session_id"]] = latest["result"]["usage"]
             if sessions:

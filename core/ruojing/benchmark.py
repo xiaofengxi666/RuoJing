@@ -351,7 +351,11 @@ def _rollup(rows):
     completion_tokens = sum(r["usage"].get("completion_tokens", 0) for r in usage_rows) if len(usage_rows) == len(rows) and rows else None
     total_tokens = (prompt_tokens + completion_tokens) if prompt_tokens is not None and completion_tokens is not None else None
     recovery = {name: sum(r[name] for r in rows) if rows and all(type(r.get(name)) is int and r[name] >= 0 for r in rows)
-                else None for name in ("repair_rounds", "replans", "repeated_failures")}
+                else None for name in ("repair_rounds", "replans", "repeated_failures", "session_resumes", "agent_sessions")}
+    # 服务商未逐次报告缓存命中时保持未知，不把缺失当作零命中。
+    cached = (sum(r["cached_prompt_tokens"] for r in rows) if prompt_tokens is not None
+              and all(type(r.get("cached_prompt_tokens")) is int for r in rows) else None)
+    recovery.update(cached_prompt_tokens=cached, uncached_prompt_tokens=prompt_tokens - cached if cached is not None else None)
     return {"attempts": len(rows), "successes": sum(bool(r.get("success")) for r in rows),
             "success_rate": sum(bool(r.get("success")) for r in rows) / len(rows) if rows else None,
             "modification_attempts_with_baseline": len(modifications),
@@ -396,7 +400,7 @@ def summarize(records):
 
 
 async def run_case(case, spec, output, browser, config, args, knowledge_mode="off", *, skill=None, on_model_call=None,
-                   harness=None):
+                   harness=None, agent_overrides=None):
     started = time.monotonic()
     meter = model = MeteredModel(config, args.max_requests, on_call=on_model_call)
     cassette = getattr(args, "cassette_path", None)
@@ -411,13 +415,14 @@ async def run_case(case, spec, output, browser, config, args, knowledge_mode="of
                          "model": config["model"], "vision_model": config["model"], "task_models": task_models},
                          "concurrency": {"tasks": 1, "llm": 1},
                          "engines": {"browser_path": browser}, "agent": {"max_steps": 20,
-                         "max_run_tokens": getattr(args, "max_run_tokens", 0)}})
+                         "max_run_tokens": getattr(args, "max_run_tokens", 0), **(agent_overrides or {})}})
     svc.reload()
     team = Team(svc)
     replayed = getattr(args, "cassette_mode", "") == "replay"
     record = {"case": case["id"], "kind": case["kind"], "mode": "live", "knowledge_mode": knowledge_mode,
               "execution_mode": getattr(args, "execution_mode", "team"), "task_models": task_models,
-              "success": False, "model": config["model"], "currency": args.currency, "human_interventions": 0,
+              "production_route": getattr(args, "production_route", None) or "auto",
+              "agent_overrides": dict(agent_overrides or {}), "success": False, "model": config["model"], "currency": args.currency, "human_interventions": 0,
               "knowledge_reads_count": 0, "knowledge_read_chars": 0, "replayed": replayed,
               "cassette": ({"mode": getattr(args, "cassette_mode", "replay"), "path": str(cassette)}
                            if cassette else None),
@@ -453,7 +458,8 @@ async def run_case(case, spec, output, browser, config, args, knowledge_mode="of
         prompt = case["prompt"] + "\n固定验收规格：\n" + spec["contract"]
         run = team.start(pid, prompt, mode=record["execution_mode"], quality="medium",
                          role="web_engineer" if record["execution_mode"] == "expert" else None,
-                         harness_id=harness.id if harness is not None else "default")
+                         harness_id=harness.id if harness is not None else "default",
+                         production_route=record["production_route"])
         if isinstance(model, CassetteModel):
             model.bind("run", run["id"])
         record["run_id"] = run["id"]
@@ -471,6 +477,8 @@ async def run_case(case, spec, output, browser, config, args, knowledge_mode="of
         failures = refresh_failures(run)
         record.update(repair_rounds=run.get("recovery", {}).get("fixes", 0),
                       replans=run.get("recovery", {}).get("replans", 0),
+                      session_resumes=run.get("recovery", {}).get("session_resumes", 0),
+                      agent_sessions=len(run.get("session_model_calls", {})),
                       repeated_failures=failures["repeated_across_rounds"])
         reviews = [task for task in run["tasks"] if task.get("peer_review")]
         record["peer_review"] = dict(tasks=len(reviews), reported=sum(bool(task.get("peer_review_report")) for task in reviews),
@@ -507,6 +515,9 @@ async def run_case(case, spec, output, browser, config, args, knowledge_mode="of
         if getattr(args, "cached_input_price", None) is not None and not replayed:
             models, cost = meter.costs(args.input_price, args.output_price, getattr(args, "model_prices", None),
                                        cached_input_price=args.cached_input_price)
+        completed = [row for row in meter.call_records if row["status"] == "completed"]
+        record["cached_prompt_tokens"] = (sum(row["cached_tokens"] for row in completed) if model.usage_complete
+                                          and all(type(row.get("cached_tokens")) is int for row in completed) else None)
         record.update(elapsed_seconds=round(time.monotonic() - started, 3), model_requests=model.calls,
                       request_limit_hit=meter.request_limit_hit,
                       model_responses=model.responses, usage=model.usage, usage_complete=model.usage_complete,
@@ -551,6 +562,9 @@ def markdown(report):
         lines += harness_markdown(report["harness_comparison"]).splitlines()
     if report.get("skill_comparison") is not None:
         lines += harness_markdown(report["skill_comparison"], "网页小游戏 Skill").splitlines()
+    if report.get("settings_comparison") is not None:
+        lines += ["", "候选组运行开关：`" + json.dumps(report["agent_settings_arms"]["candidate"], ensure_ascii=False) + "`"]
+        lines += harness_markdown(report["settings_comparison"], "运行开关").splitlines()
     lines += ["", "self-check 仅验证固定夹具和浏览器判定器，不计入真实模型成功率。费用缺失保持未知，不按零计算。",
               "状态断言结合真实输入、可见文本与截图；本套件不测量真人趣味性、复杂项目能力或竞品排名。",
               "人工介入统计仅覆盖本执行器记录的补充指令；该入口无人值守，不接受外部修改工程。"]
@@ -620,6 +634,12 @@ async def execute(args, config=None):
                          "candidate": dict(candidate, id=builtin["id"], version=builtin["version"])}
         snapshots["candidate"] = snapshots["baseline"]
         validations["candidate"] = validations["baseline"]
+    settings_arms = None
+    if overrides := getattr(args, "compare_agent_settings", None):
+        # 两组共用同一份冻结的 Harness，只有候选组覆盖所列的运行开关。
+        settings_arms = {"baseline": {}, "candidate": dict(overrides)}
+        snapshots["candidate"] = snapshots["baseline"]
+        validations["candidate"] = validations["baseline"]
     comparing = "candidate" in snapshots
     spec = suite()
     cases = [case for case in spec["cases"] if not args.case or case["id"] in args.case]
@@ -657,12 +677,17 @@ async def execute(args, config=None):
               "records": [], "summary": summarize([])}
     if skill_methods:
         report["skill_methods"] = skill_methods
+    if settings_arms:
+        report["agent_settings_arms"] = settings_arms
 
     def checkpoint():
         report["summary"] = summarize(report["records"])
         if skill_methods:
             report["skill_comparison"] = comparison(report["records"], expected, harnesses, condition_sha, runtime,
                                                     spec["sha256"], skill_methods=skill_methods)
+        elif settings_arms:
+            report["settings_comparison"] = comparison(report["records"], expected, harnesses, condition_sha, runtime,
+                                                       spec["sha256"], settings_arms=settings_arms)
         elif comparing:
             report["harness_comparison"] = comparison(report["records"], expected, harnesses, condition_sha, runtime, spec["sha256"])
         save(output / "report.json", report)
@@ -689,7 +714,8 @@ async def execute(args, config=None):
                         else:
                             record = await run_case(case, spec, folder, args.browser, copy.deepcopy(config), args,
                                                     knowledge_mode=k_mode, harness=snapshots[arm],
-                                                    **({"skill": skill_methods[arm]} if skill_methods else {}))
+                                                    **({"skill": skill_methods[arm]} if skill_methods else {}),
+                                                    **({"agent_overrides": settings_arms[arm]} if settings_arms else {}))
                         record.update(repetition=repetition + 1, arm=arm)
                         save(folder / "result.json", record)
                         report["records"].append(record)

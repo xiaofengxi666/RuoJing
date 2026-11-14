@@ -52,7 +52,10 @@ DEFAULTS = {
               "max_subagents": 4, "max_subagent_steps": 8, "max_subagent_output_tokens": 8192,
               "max_subagent_seconds": 300,
               # 0 disables the run-level cap; prompt + completion tokens across the whole run.
-              "max_run_tokens": 0},
+              "max_run_tokens": 0,
+              # 对照实验开关，默认保持原流程：步数用完且有新进展时在原会话续跑的次数（0 关闭，改为重新规划）；
+              # 自动安排的 Web 需求跳过制作人规划，直接交给网页工程师并保留试玩与 QA。
+              "max_session_resumes": 0, "auto_direct_web": False},
     "creation": {"engine": "web", "dimension": "2d", "mode": "auto", "quality": "high", "project_directory": ""},
     "appearance": {"theme": "light", "reduce_motion": False},
     "memory": {"enabled": True, "items": []},
@@ -202,7 +205,7 @@ def validate_settings(data: dict) -> dict:
                                     ("agent", "max_subagent_seconds", 30, 600),
                                     ("agent", "context_budget", 16000, 2000000), ("agent", "max_parallel_tools", 1, 16),
                                     ("agent", "max_context_retries", 0, 5),
-                                    ("agent", "max_continuations", 0, 3),
+                                    ("agent", "max_continuations", 0, 3), ("agent", "max_session_resumes", 0, 3),
                                     ("agent", "max_task_output_tokens", 1024, 2000000),
                                     ("agent", "max_task_seconds", 60, 14400),
                                     ("agent", "max_run_tokens", 0, 100000000),

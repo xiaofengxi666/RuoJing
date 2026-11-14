@@ -129,7 +129,7 @@ export type Settings = {
     cocos_source: string
   }
   concurrency: { tasks: number; subagents: number; llm: number; image: number; model3d: number; blender: number; engine: number }
-  agent: { max_steps: number; max_fix_rounds: number; max_replans: number; context_budget: number; max_parallel_tools: number; llm_compaction: boolean; max_context_retries: number; max_continuations: number; max_task_output_tokens: number; max_task_seconds: number; max_run_tokens: number; max_subagents: number; max_subagent_steps: number; max_subagent_output_tokens: number; max_subagent_seconds: number }
+  agent: { max_steps: number; max_fix_rounds: number; max_replans: number; context_budget: number; max_parallel_tools: number; llm_compaction: boolean; max_context_retries: number; max_continuations: number; max_task_output_tokens: number; max_task_seconds: number; max_run_tokens: number; max_session_resumes: number; auto_direct_web: boolean; max_subagents: number; max_subagent_steps: number; max_subagent_output_tokens: number; max_subagent_seconds: number }
   creation: { engine: EngineId; dimension: Dimension; mode: RunMode; quality: GameQuality; project_directory: string }
   appearance: { theme: 'light' | 'dark' | 'system'; reduce_motion: boolean }
   memory: { enabled: boolean; items: MemoryItem[] }

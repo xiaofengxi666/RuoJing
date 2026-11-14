@@ -74,6 +74,19 @@ python -B scripts/benchmark_web.py --mode live --compare-harness ../storage/harn
 
 完整报告比较成功率、修改退化率、请求数、Token、耗时和费用，并列出候选丢失的基线断言。未完成、超时、来源或初始工程不一致的试验不计算改善差值；已完成验收的失败任务仍在分母内。不会自动发布候选；费用未知仍保持未知。重复运行不保证外部模型确定性，也不代表统计显著性。
 
+### 运行开关配对对照
+
+`--compare-agent-setting KEY=VALUE` 只改变候选组的运行开关，基线保持默认值。两组共用同一份冻结的 Harness、模型、题目、制作方式和预算。可选键为 `auto_direct_web`、`max_session_resumes`、`max_replans`、`max_continuations`，按正式设置的类型和范围校验；值与默认相同会报错。必须同时设置 `--max-run-tokens`，两组在同一个有限预算内比较。`--production-route auto|html|blender` 固定制作方式，省略时为 `auto`。
+
+```powershell
+# 原会话续跑：撞步数上限后原会话追加步数 vs 重新规划
+python -B scripts/benchmark_web.py --mode live --execution-mode auto --production-route auto --compare-agent-setting max_session_resumes=1 --case create-grid --case add-pause --case fix-restart --repeat 2 --max-requests 60 --max-run-tokens 1500000 --timeout 900 --output ../.validation/session-resume-ab
+# 自动直出：制作人规划的团队流程 vs 网页工程师直出
+python -B scripts/benchmark_web.py --mode live --execution-mode auto --production-route auto --compare-agent-setting auto_direct_web=true --case create-grid --case add-pause --case fix-restart --repeat 2 --max-requests 60 --max-run-tokens 1500000 --timeout 900 --output ../.validation/auto-direct-ab
+```
+
+两个开关分开对照，不同时开启，避免无法区分各自的效果。报告的 `settings_comparison` 与 Harness 对照使用同一套配对规则，另外按组汇总缓存命中输入、未缓存输入、输出、模型会话数、原会话续跑次数和重新规划轮数。任一次请求没有上报缓存数量时，缓存与未缓存输入保持未知。服务商缓存用量来自 `prompt_cache_hit_tokens` 或 `prompt_tokens_details.cached_tokens`。记录的运行开关与计划不一致的试验不计入改善差值。每题每组的少量重复只能作为初步观察。
+
 ### Cassette 录制与回放
 
 可以把一次 live 运行的模型响应录成 JSONL，之后在没有 API Key 的情况下回放。录制：

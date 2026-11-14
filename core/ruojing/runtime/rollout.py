@@ -210,6 +210,11 @@ class SessionJournal:
         event = self._latest.get(kind)
         return event["data"] if event else None
 
+    def finished(self):
+        """会话的结束记录；其后又写入过检查点，说明会话已在原处继续执行，尚未结束。"""
+        done, checkpoint = self._latest.get("finished"), self._latest.get("checkpoint")
+        return done["data"] if done and (not checkpoint or checkpoint["seq"] < done["seq"]) else None
+
     def snapshot(self):
         """最近检查点，messages 由各检查点依次折叠而成。
 

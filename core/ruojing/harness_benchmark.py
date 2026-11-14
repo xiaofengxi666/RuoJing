@@ -17,6 +17,8 @@ def conditions(config, args):
                 endpoint_sha=digest(config.get("base_url", "")),
                 task_models={tier: getattr(args, tier + "_model", "") or "" for tier in ("routing", "focused", "complex")},
                 execution_mode=getattr(args, "execution_mode", "team"), quality="medium", concurrency=1,
+                production_route=getattr(args, "production_route", None) or "auto",
+                agent_settings_comparison=dict(getattr(args, "compare_agent_settings", None) or {}),
                 max_steps=20, max_requests=args.max_requests, timeout=args.timeout,
                 max_run_tokens=getattr(args, "max_run_tokens", 0),
                 pricing=dict(input=args.input_price, output=args.output_price,
@@ -29,8 +31,17 @@ def check_options(args):
     selected = getattr(args, "harness", None)
     candidate = getattr(args, "compare_harness", None)
     skill = getattr(args, "compare_web_skill", None)
+    settings = getattr(args, "compare_agent_settings", None)
     if skill and candidate:
         raise ValueError("对照 Skill 正文时请固定同一个 Harness")
+    if settings and (skill or candidate):
+        raise ValueError("对照运行开关时请固定同一个 Harness 与 Skill 正文")
+    if settings and args.mode != "live":
+        raise ValueError("运行开关对照需要 --mode live；self-check 不执行 Agent")
+    if settings and not getattr(args, "max_run_tokens", 0):
+        # 两组须在同一个有限的整次运行预算内比较，避免一组靠不受限的补救“完成”。
+        raise ValueError("运行开关对照需要设置 --max-run-tokens")
+    candidate = candidate or settings
     if skill and args.mode != "live":
         raise ValueError("Skill 对照需要 --mode live；self-check 只验证判定器")
     if (selected or candidate) and args.mode != "live":
@@ -74,7 +85,7 @@ def provenance():
     return dict(runtime_sha=runtime_fingerprint(), tool_schema_sha=digest(registry.specs(registry.names())))
 
 
-def comparison(records, expected, harnesses, condition_sha, runtime, suite_sha, *, skill_methods=None):
+def comparison(records, expected, harnesses, condition_sha, runtime, suite_sha, *, skill_methods=None, settings_arms=None):
     """Pair only declared trials; incomplete evidence never becomes an improvement claim."""
     from .benchmark import summarize
 
@@ -121,6 +132,8 @@ def comparison(records, expected, harnesses, condition_sha, runtime, suite_sha, 
             if not any(item["skill_id"] == method["id"] and item["version"] == method["version"]
                        for item in row.get("skill_requests", [])):
                 reasons.append("本组 Skill 正文缺少实际模型请求记录")
+        if settings_arms is not None and row.get("agent_overrides") != settings_arms[arm]:
+            reasons.append("本组运行开关与计划不一致")
         if any(row.get(field) != harnesses[arm][field] for field in ("harness_id", "harness_sha")):
             reasons.append("Harness 身份不匹配")
         if any(row.get(field) != value for field, value in runtime.items()):
@@ -149,7 +162,7 @@ def comparison(records, expected, harnesses, condition_sha, runtime, suite_sha, 
             problems.append(dict(trial=[case, repetition], reasons=["两组初始工程内容不同"]))
             continue
         if any(base.get(field) != candidate.get(field) for field in
-               ("model", "execution_mode", "task_models", "knowledge_mode", "currency")):
+               ("model", "execution_mode", "task_models", "knowledge_mode", "currency", "production_route")):
             problems.append(dict(trial=[case, repetition], reasons=["两组模型、执行方式、知识或计价条件不同"]))
             continue
         checks = candidate["after"]["checks"]
@@ -168,11 +181,13 @@ def comparison(records, expected, harnesses, condition_sha, runtime, suite_sha, 
             metrics["success_rate"] = metrics["regression_rate"] = None
         if len(rows) != planned or not all(valid_usage(row) and row.get("mode") == "live" and not row.get("replayed") for row in rows):
             metrics["prompt_tokens"] = metrics["completion_tokens"] = metrics["total_tokens"] = None
+            metrics["cached_prompt_tokens"] = metrics["uncached_prompt_tokens"] = None
             metrics["estimated_cost"] = None
         by_arm[arm] = metrics
     differences = {}
     for metric in ("success_rate", "regression_rate", "model_requests", "prompt_tokens", "completion_tokens", "total_tokens",
-                   "elapsed_seconds", "estimated_cost", "repair_rounds", "replans", "repeated_failures"):
+                   "cached_prompt_tokens", "uncached_prompt_tokens", "elapsed_seconds", "estimated_cost",
+                   "repair_rounds", "replans", "repeated_failures", "session_resumes", "agent_sessions"):
         a, b = (by_arm[arm].get(metric) for arm in ARMS)
         differences[metric] = round(b - a, 6) if complete and a is not None and b is not None else None
     return dict(complete=complete, recorded_complete=bool(expected) and not (missing or duplicates or unexpected),
@@ -184,6 +199,7 @@ def comparison(records, expected, harnesses, condition_sha, runtime, suite_sha, 
                 candidate_losses=sum(p["baseline_success"] and not p["candidate_success"] for p in pairs) if complete else None,
                 usage_complete=complete and all(valid_usage(row) for row in indexed.values()),
                 identical_content=(skill_methods["baseline"]["instructions"] == skill_methods["candidate"]["instructions"] if skill_methods else
+                                   settings_arms["baseline"] == settings_arms["candidate"] if settings_arms is not None else
                                    harnesses["baseline"]["harness_sha"] == harnesses["candidate"]["harness_sha"]))
 
 
@@ -195,8 +211,10 @@ def markdown(result, label="Harness"):
              f"固定计划 {result['expected_trials']} 次，已记录 {result['recorded_trials']} 次；完整可比较：{result['complete']}。",
              "", "| 指标 | baseline | candidate | candidate − baseline |", "| --- | ---: | ---: | ---: |"]
     labels = dict(success_rate="交付成功率", regression_rate="修改退化率", model_requests="模型请求数", total_tokens="总 Token",
-                  elapsed_seconds="总耗时（秒）", estimated_cost="估算费用", repair_rounds="修复轮数",
-                  replans="重新规划轮数", repeated_failures="跨轮重复问题计数")
+                  uncached_prompt_tokens="未缓存输入 Token", cached_prompt_tokens="缓存命中输入 Token",
+                  completion_tokens="输出 Token", elapsed_seconds="总耗时（秒）", estimated_cost="估算费用",
+                  agent_sessions="模型会话数", repair_rounds="修复轮数", replans="重新规划轮数",
+                  session_resumes="原会话续跑次数", repeated_failures="跨轮重复问题计数")
     for key, label in labels.items():
         lines.append(f"| {label} | {show(rows['baseline'].get(key))} | {show(rows['candidate'].get(key))} | "
                      f"{show(result['candidate_minus_baseline'][key])} |")

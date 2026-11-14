@@ -92,11 +92,12 @@ class TaskWorker:
         self.tools = tools
 
     async def execute(self, spec: TaskSpec, role, ctx: ToolContext, *, system: str, prompt: str,
-                      max_steps: int, stop_tools: frozenset[str] = frozenset()) -> TaskResult:
+                      max_steps: int, stop_tools: frozenset[str] = frozenset(),
+                      reopen: dict | None = None) -> TaskResult:
         if role.id != spec.role:
             raise ValueError("任务角色与 Worker 配置不一致")
         agent = Agent(role, self.model, self.tools, ctx, system=system, max_steps=max_steps,
-                      stop_tools=stop_tools)
+                      stop_tools=stop_tools, reopen=reopen)
         try:
             result = await agent.run(prompt)
         except RecoveryRequired as error:
