@@ -101,7 +101,8 @@ def get_evidence(ctx, identity):
 class VisualReviewArgs(EvidenceArgs):
     focus: str = Field(min_length=2, max_length=1200, description="用户需求、预期视觉与需要观察的具体反馈")
     frame_files: list[str] = Field(default_factory=list, max_length=8, description="选定证据中的截图文件名；留空检查全部关键截图")
-    criterion_ids: list[str] = Field(default_factory=list, max_length=24, description="本次检查的 visual_review 验收项；留空检查全部")
+    criterion_ids: list[str] = Field(default_factory=list, max_length=24,
+        description="验收契约中 method 为 visual_review 的项编号；留空检查全部。不要自拟编号，契约没有视觉项时必须留空")
     regions: dict[str, ImageRegion] = Field(default_factory=dict, description="可选局部放大，键为选定截图文件名；最多三处，仍同时检查整图")
 
 
@@ -150,8 +151,10 @@ async def review_playtest(ctx: ToolContext, args: VisualReviewArgs):
     review_dir = root / review_id
     contract = ctx.state.get("acceptance") or {}
     criteria = [item for item in contract.get("criteria", []) if item["method"] == "visual_review"]
-    if set(args.criterion_ids) - {item["id"] for item in criteria}:
-        raise ToolFailure("视觉验收项不属于本次固定清单")
+    if unknown := set(args.criterion_ids) - {item["id"] for item in criteria}:
+        # 说明可用编号，避免专家换个自拟编号反复重试。
+        allowed = "、".join(item["id"] for item in criteria) or "无（本次契约没有视觉验收项，criterion_ids 须留空）"
+        raise ToolFailure(f"视觉验收项不属于本次固定清单：{'、'.join(sorted(unknown))}。可用编号：{allowed}")
     criteria = [item for item in criteria if not args.criterion_ids or item["id"] in args.criterion_ids]
     criteria_ids = {item["id"] for item in criteria}
     targets = [item for item in contract.get("visual_targets", []) if item["criterion_id"] in criteria_ids]

@@ -5,8 +5,12 @@ from .production_routes import blender_criterion, blender_model_task, route_prom
 CAPABILITY_LABELS = {"image": "图像生成", "model3d": "生成式 3D", "blender": "Blender"}
 
 
-def direct_plan(project: dict, prompt: str, *, presentation: bool, production_route: str = "auto") -> dict:
-    """Skip documentation handoffs, while retaining implementation and evidence gates."""
+def direct_plan(project: dict, prompt: str, *, presentation: bool, production_route: str = "auto",
+                modifying: bool = False) -> dict:
+    """Skip documentation handoffs, while retaining implementation and evidence gates.
+
+    modifying 表示工程已有文件（导入的目录或之前运行的成果）：只做局部修改，不重写整站。
+    """
     scope = "presentation" if presentation else "increment" if project.get("source") == "existing" else "game"
     instructions = (
         "直接完成用户要求的网页。先 read_project、查看现有文件和资产，再实现并自测。"
@@ -20,7 +24,11 @@ def direct_plan(project: dict, prompt: str, *, presentation: bool, production_ro
         instructions += ("优先导入现有图片/GLB；允许用 Three.js 网格、曲线和材质制作风格化角色，须如实标注程序化建模。"
                          "若用户明确要求真实 GLB、图生 3D 或高保真还原，不能用程序化角色或图片假装达成；说明缺项并保留可运行页面。")
     instructions += ("本次仅展示页面，不添加玩法、敌人、结算或音效。落实用户要求的旋转、缩放、灯光和手机触控。"
-                     if presentation else "实现需求中的核心循环、操作反馈与适用的开始/结算/重开，支持桌面和手机。")
+                     if presentation else
+                     # 与制作人规划的「局部修改不要规划为重做整个游戏」一致：已有工程只改需求涉及的部分。
+                     "这是已有工程：只修改需求涉及的代码，用 edit_file 局部修改，不重写整个文件或整站，"
+                     "不新增需求以外的玩法、音效、美术重做或文件；保留其余行为并做回归。"
+                     if scope == "increment" or modifying else "实现需求中的核心循环、操作反馈与适用的开始/结算/重开，支持桌面和手机。")
     criteria = [
         dict(id="requirements", description="页面实现原始需求并说明资产来源与未完成边界", method="source_review",
              procedure="读取入口及相关实现，对照用户需求逐项检查；脚手架、占位按钮或缺失的必需模型不得通过。"),

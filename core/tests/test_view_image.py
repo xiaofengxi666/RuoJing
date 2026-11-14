@@ -65,3 +65,30 @@ def test_view_image_sends_assets_and_project_images_to_the_vision_model(services
     ok, output = asyncio.run(call({"asset_id": asset["id"], "reference_asset_id": asset["id"],
                                    "reference_path": "images/hero.png"}))
     assert not ok
+
+
+import pytest
+
+
+@pytest.mark.parametrize("base_url,setting,expected", [
+    # deepseek-flash 自动思考时实测把 1600 的输出全部用于推理、正文为空，视觉请求改为关闭思考。
+    ("https://api.deepseek.com", "auto", "off"),
+    ("https://api.deepseek.com", "low", "low"),  # 用户手动指定的强度不变
+    ("https://example.test/v1", "auto", "auto"),  # 不支持思考控制的端点不受影响
+])
+def test_vision_tool_calls_turn_off_automatic_reasoning(services, base_url, setting, expected):
+    svc = services(lambda messages, tools: reply("画面里有一只猫"))
+    svc.settings.update({"llm": {"base_url": base_url, "model": "deepseek-flash", "vision_model": "",
+                                 "reasoning_effort": setting}})
+    pid = svc.storage.create_project("看图", "web", "2d")["id"]
+    svc.storage.write_game_bytes(pid, "images/hero.png", PNG)
+    records = []
+    ctx = ToolContext(svc, pid, role="artist", record_model_call=records.append)
+    ok, output = asyncio.run(registry.call(ctx, "view_image", {"path": "images/hero.png"}, ["view_image"]))
+    assert ok and output.text == "画面里有一只猫"
+    assert svc.model.requests[-1]["reasoning_effort"] == expected
+    assert records[-1].get("reasoning_effort", "auto") == expected
+    assert "finish_reason" in records[-1]
+    # 不带图片的工具内模型请求保持原设置
+    asyncio.run(ctx.chat([{"role": "user", "content": "只有文字"}], max_tokens=100))
+    assert svc.model.requests[-1]["reasoning_effort"] == setting

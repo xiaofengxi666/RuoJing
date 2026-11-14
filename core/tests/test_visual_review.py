@@ -489,3 +489,16 @@ def test_visual_decision_is_durable_scoped_and_does_not_rewrite_verdict(visual):
         finally:
             await team.shutdown()
     asyncio.run(run())
+
+
+def test_unknown_criterion_ids_name_the_allowed_ids_without_calling_the_model(visual):
+    """实测专家会自拟 criterion_ids 并反复换编号重试：报错要说明可用编号或须留空，且不发视觉请求。"""
+    svc, ctx, records, _ = visual
+    before = len(svc.model.requests)
+    with pytest.raises(ToolFailure, match="mobile_layout.*可用编号：无（本次契约没有视觉验收项，criterion_ids 须留空）"):
+        review(ctx, records[0], criterion_ids=["mobile_layout"])
+    ctx.state["acceptance"] = normalize_contract(dict(goal="布局", criteria=[dict(
+        id="layout", description="布局清晰", method="visual_review", procedure="查看截图")]), "web")
+    with pytest.raises(ToolFailure, match="可用编号：layout"):
+        review(ctx, records[0], criterion_ids=["invented"])
+    assert len(svc.model.requests) == before

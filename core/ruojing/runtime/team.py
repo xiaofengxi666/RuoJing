@@ -1158,7 +1158,8 @@ class Team:
                 and not run.get("character_stage") and not _requires_reference_model(run["prompt"])
                 and (run.get("runtime_settings") or {}).get("auto_direct_web")):
             self._set_route(run, "focused", "自动安排：Web 需求由网页工程师直接制作，保留实际试玩与最终验收")
-            return direct_plan(project, run["prompt"], presentation=False)
+            return direct_plan(project, run["prompt"], presentation=False,
+                               modifying=bool(self.services.storage.list_game_files(project["id"])))
         # Every revision is a new session, so restart recovery never replays an older plan.
         session_id = "plan" if round_no == 1 else f"plan:r{round_no}"
         ctx = self._ctx(run, None, role.id, session_id=session_id + (":complex" if complex_retry else ""))

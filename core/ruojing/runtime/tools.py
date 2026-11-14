@@ -20,8 +20,8 @@ from .context import excerpt
 from .rollout import JournalError, RecoveryRequired
 from .budget import RunBudgetPause, RunTokenBudget
 from .hooks import dispatch as dispatch_hook, remember_notes, require as require_hook
-from ..llm import LLMError, cached_tokens, cache_creation_tokens
-from ..model_policy import ModelCapabilityError, prepare_request
+from ..llm import LLMError, cached_tokens, cache_creation_tokens, supports_reasoning_control
+from ..model_policy import ModelCapabilityError, has_images, prepare_request
 from ..pricing import price_snapshot
 from ..task_changes import capture as capture_changes, record_change
 from ..operations import error_code, error_category
@@ -192,12 +192,18 @@ class ToolContext:
                 max_tokens=kwargs.get("max_tokens"), reasoning_effort=kwargs.get("reasoning_effort"))
         except ModelCapabilityError as error:
             raise LLMError(str(error), code="model_capability") from None
+        # 视觉工具要求在有限输出内写出结构化结论；自动思考强度下，支持思考控制的模型（deepseek-flash）
+        # 实测会把 1600–4000 的输出额度全部用于推理、正文为空。自动时关闭思考，用户手动指定的强度不变。
+        if effort == "auto" and has_images(messages) and supports_reasoning_control(cfg["base_url"], kwargs["model"]):
+            effort = "off"
         kwargs.update(max_tokens=limit, reasoning_effort=effort)
         ordinal = self.model_request_index
         self.model_request_index += 1
         record = dict(model=kwargs["model"], purpose=self.active_tool or "tool", role=self.role,
                       status="interrupted", prompt_tokens=None, completion_tokens=None,
                       pricing=price_snapshot(cfg, kwargs["model"]), source="tool", request_id=uuid.uuid4().hex)
+        if supports_reasoning_control(cfg["base_url"], kwargs["model"]):
+            record["reasoning_effort"] = effort
         started, paused = time.monotonic(), False
         try:
             if self.token_budget is None:
@@ -210,7 +216,7 @@ class ToolContext:
                     identity=identity, stage_id=self.budget_stage_id,
                     accounting=lambda: price_snapshot(self.services.settings.section("llm"), kwargs["model"]),
                     on_accounting=record.update, **kwargs)
-            record.update(status="completed", retries=reply.retries)
+            record.update(status="completed", retries=reply.retries, finish_reason=reply.finish_reason)
             for key in ("prompt_tokens", "completion_tokens"):
                 if type(reply.usage.get(key)) is int and reply.usage[key] >= 0:
                     record[key] = reply.usage[key]

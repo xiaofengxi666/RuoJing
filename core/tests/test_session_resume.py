@@ -192,6 +192,32 @@ def test_auto_direct_web_switch_only_skips_planning_when_enabled(services, enabl
         assert run["routing"]["strategy"] == "focused"
 
 
+@pytest.mark.parametrize("existing", [False, True])
+def test_auto_direct_web_keeps_changes_to_existing_files_local(services, existing):
+    """直出修改已有成果时要求局部修改：实测 fix-restart 被整站重写并加了音效。新建工程仍按完整游戏制作。"""
+    svc = services(lambda messages, tools: reply("受控交付"))
+    svc.settings.update({"agent": {"auto_direct_web": True}})
+    pid = svc.storage.create_project("局部", "web", "2d")["id"]
+    svc.storage.update_project(pid, production_route="auto")
+    if existing:
+        svc.storage.write_game_file(pid, "index.html", "<!doctype html>")
+
+    async def main():
+        team = Team(svc)
+
+        async def hold(_):
+            await asyncio.Event().wait()
+        team._execute = hold
+        run = team.start(pid, "修复重开后步数不清零", mode="auto")
+        try:
+            return await team._plan(run, svc.storage.get_project(pid))
+        finally:
+            await team.cancel(run["id"])
+    instructions = asyncio.run(main())["tasks"][0]["instructions"]
+    assert ("只修改需求涉及的代码" in instructions) is existing
+    assert ("实现需求中的核心循环" in instructions) is not existing
+
+
 def test_new_switches_default_off_and_validate(tmp_path):
     from ruojing.config import Settings
     settings = Settings(tmp_path / "settings.json")
