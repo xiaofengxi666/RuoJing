@@ -9,7 +9,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from ruojing.benchmark import execute, suite
+from ruojing.benchmark import execute, suite, validate_task_inputs
 from ruojing.cassette import CassetteError, cassette_path, read_cassette_model
 from ruojing.config import DEFAULTS, Settings, validate_settings
 from ruojing.engines.web import WebEngine
@@ -87,6 +87,7 @@ def main(argv=None):
     try:
         args.compare_agent_settings = agent_overrides(args.compare_agent_setting)
         check_options(args)
+        validate_task_inputs(suite(), args)
     except ValueError as error:
         parser.error(str(error))
     if (args.record_cassette or args.replay_cassette) and args.mode != "live":

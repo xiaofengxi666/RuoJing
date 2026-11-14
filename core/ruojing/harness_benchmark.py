@@ -127,6 +127,9 @@ def comparison(records, expected, harnesses, condition_sha, runtime, suite_sha, 
         if row.get("run_status") not in EVALUATED_RUN_STATUSES:
             reasons.append("运行因 Token 预算暂停" if row.get("pause_reason") == "run_token_budget"
                            else "运行未执行到交付结束")
+        task_input = row.get("task_input") or {}
+        if task_input.get("complete") is False or task_input.get("missing_knowledge"):
+            reasons.append("任务缺少必需知识规范")
         if skill_methods:
             method = skill_methods[arm]
             if not any(item["skill_id"] == method["id"] and item["version"] == method["version"]

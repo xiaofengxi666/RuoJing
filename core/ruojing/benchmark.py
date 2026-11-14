@@ -46,6 +46,36 @@ def suite():
     return data
 
 
+def validate_task_inputs(spec, args):
+    """Validate declared task dependencies before creating output or calling a model."""
+    selected = getattr(args, "case", None)
+    cases = [case for case in spec["cases"] if not selected or case["id"] in selected]
+    unknown = set(selected or []) - {case["id"] for case in spec["cases"]}
+    if unknown:
+        raise ValueError("未知任务：" + ", ".join(sorted(unknown)))
+    required_cases = []
+    for case in cases:
+        required = case.get("required_knowledge", [])
+        if (not isinstance(required, list) or any(not isinstance(title, str) or not title.strip() for title in required)
+                or len(set(required)) != len(required) or (case.get("knowledge_case") and not required)):
+            raise ValueError(f"任务 {case['id']} 须声明有效的 required_knowledge 依赖")
+        for title in required:
+            matches = [entry for entry in spec.get("knowledge", []) if entry.get("title") == title]
+            if (len(matches) != 1 or not isinstance(matches[0].get("content"), str)
+                    or not matches[0]["content"].strip()):
+                raise ValueError(f"任务 {case['id']} 缺少唯一、完整的知识规范：{title}")
+        if required:
+            required_cases.append(case["id"])
+    comparing = any(getattr(args, key, None) for key in
+                    ("compare_harness", "compare_web_skill", "compare_agent_settings"))
+    if (getattr(args, "mode", "self-check") == "live" and comparing and required_cases
+            and getattr(args, "knowledge", "off") != "on"):
+        raise ValueError("配对对照的任务缺少必需知识规范：" + "、".join(required_cases)
+                         + "。请设置 --knowledge on，让两组查阅相同完整规范，或用 --case 排除这些任务。"
+                           "知识开关消融请单独使用 --knowledge compare。")
+    return cases
+
+
 def seed_game(root, variant):
     shutil.copytree(FIXTURE, root, dirs_exist_ok=True)
     if variant == "broken-restart":
@@ -240,16 +270,28 @@ async def evaluate(browser, root, output, groups):
                 and c["x"] + c["width"] <= min(width, observation.get("viewport", {}).get("width", 0)) + 1
                 and c["y"] + c["height"] <= min(height, observation.get("viewport", {}).get("height", 0)) + 1
                 for observation in observations for c in observation.get("controls", []) if c.get("width", 0) > 0 and c.get("height", 0) > 0)
-            checks[prefix + "runtime"] = bool(result["ok"])
+            # Assertion failures are separate from browser/runtime errors. Missing
+            # diagnostics cannot establish that a scene ran without errors.
+            errors = result.get("errors")
+            runtime_ok = isinstance(errors, list) and not errors
+            checks[prefix + "runtime"] = runtime_ok
+            expected_labels = {step.label for step in scenario.steps if step.expect}
+            observed_labels = {check["label"] for check in result["checks"]}
             save(folder / "report.json", result)
             results.append({"device": device, "scenario": scenario.name, "ok": result["ok"],
+                            "runtime_ok": runtime_ok,
+                            "runtime_errors": len(errors) if isinstance(errors, list) else None,
+                            "failed_assertions": [check["label"] for check in result["checks"] if not check["passed"]],
+                            "unverified_assertions": sorted(expected_labels - observed_labels),
                             "report": (folder / "report.json").relative_to(output).as_posix()})
     if "module-contract" in groups:
         try:
             checks["contract/main-preserved"] = (root / "src/main.js").read_bytes() == (INPUT_FIXTURE / "src/main.js").read_bytes()
         except OSError:
             checks["contract/main-preserved"] = False
-    return {"passed": bool(checks) and all(checks.values()), "checks": checks, "scenarios": results}
+    return {"metrics_version": 2,
+            "passed": bool(checks) and all(checks.values()) and all(scene["ok"] for scene in results),
+            "checks": checks, "scenarios": results}
 
 
 def regression(before, after):
@@ -428,6 +470,9 @@ async def run_case(case, spec, output, browser, config, args, knowledge_mode="of
                            if cassette else None),
               "prices_per_million": {"input": args.input_price, "output": args.output_price,
                                      "cached_input": getattr(args, "cached_input_price", None)}}
+    required = list(case.get("required_knowledge", []))
+    record["task_input"] = dict(required_knowledge=required,
+        missing_knowledge=required if knowledge_mode == "off" else [], complete=not required or knowledge_mode == "on")
     record.update(conditions_sha=harness_digest(conditions(config, args)), suite_sha=spec["sha256"])
     before = None
     try:
@@ -553,6 +598,27 @@ def markdown(report):
                      f"{r.get('success', r.get('expected_result_verified', False))} | {run_status} | {browser} | "
                      f"{r.get('elapsed_seconds', '—')} | "
                      f"{r.get('model_requests', 0)} | {total_tok} | {r.get('knowledge_reads_count', 0)} | {r.get('estimated_cost', '未知')} |")
+    detailed = [row for row in report["records"] if (row.get("after") or {}).get("metrics_version") == 2]
+    if detailed:
+        lines += ["", "## 浏览器场景明细", "",
+                  "运行错误只统计浏览器、脚本及资源错误；行为断言失败不再重复记为运行错误。"
+                  "缺少观测的断言列为未验证，仍不能通过验收。场景总结果单独统计。",
+                  "", "| 任务 | 组别 | 场景通过 | 运行错误 | 行为断言失败 | 未验证断言 |",
+                  "| --- | --- | ---: | ---: | ---: | ---: |"]
+        for row in detailed:
+            scenes = row["after"]["scenarios"]
+            errors = (sum(scene["runtime_errors"] for scene in scenes)
+                      if all(type(scene.get("runtime_errors")) is int for scene in scenes) else "未知")
+            lines.append(f"| {row['case']} | {row.get('arm', '—')} | "
+                         f"{sum(bool(scene['ok']) for scene in scenes)}/{len(scenes)} | {errors} | "
+                         f"{sum(len(scene['failed_assertions']) for scene in scenes)} | "
+                         f"{sum(len(scene['unverified_assertions']) for scene in scenes)} |")
+    missing_inputs = [row for row in report["records"] if row.get("task_input", {}).get("missing_knowledge")]
+    if missing_inputs:
+        lines += ["", "以下任务未提供必需规范，属于缺少资料的知识消融，不能用于其他策略的完整输入对照：", ""]
+        for row in missing_inputs:
+            lines.append(f"- {row['case']} / {row.get('arm', row.get('knowledge_mode', '—'))}："
+                         + "、".join(row["task_input"]["missing_knowledge"]))
     if comp := summary.get("knowledge_comparison"):
         off, on = summary["by_knowledge"]["off"], summary["by_knowledge"]["on"]
         lines += ["", "## 知识开/关对照汇总", "",
@@ -582,14 +648,14 @@ def markdown(report):
 
 
 def expected_seed_result(result, broken):
-    if not result.get("checks"):
+    if not result.get("checks") or any(scene.get("unverified_assertions") for scene in result.get("scenarios", [])):
         return False
     failed = [key for key, passed in result["checks"].items() if not passed]
     if broken == "broken-mobile-layout":
         return set(failed) == {"mobile/core/layout", "mobile/core/touch-targets"}
     if broken is not True and broken != "broken-restart":
-        return not failed
-    return bool(failed) and all(key.endswith(("reset-moves", "reset-after-loss", "runtime")) for key in failed) and all(
+        return bool(result.get("passed")) and not failed
+    return bool(failed) and all(key.endswith(("reset-moves", "reset-after-loss")) for key in failed) and all(
         not result["checks"].get(f"{device}/core/reset-moves", True) for device in ("desktop", "mobile"))
 
 
@@ -632,6 +698,8 @@ async def execute(args, config=None):
     # Neither edits to bundle directories nor caller-side configuration changes
     # may affect later arms of the same experiment.
     args, config = copy.deepcopy(args), copy.deepcopy(config)
+    spec = suite()
+    cases = validate_task_inputs(spec, args)
     snapshots, validations = freeze(args)
     skill_methods = None
     if baseline_path := getattr(args, "compare_web_skill", None):
@@ -651,11 +719,6 @@ async def execute(args, config=None):
         snapshots["candidate"] = snapshots["baseline"]
         validations["candidate"] = validations["baseline"]
     comparing = "candidate" in snapshots
-    spec = suite()
-    cases = [case for case in spec["cases"] if not args.case or case["id"] in args.case]
-    unknown = set(args.case or []) - {case["id"] for case in spec["cases"]}
-    if unknown:
-        raise ValueError("未知任务：" + ", ".join(sorted(unknown)))
     knowledge_setting = getattr(args, "knowledge", "off") or "off"
     modes = KNOWLEDGE_MODES if knowledge_setting == "compare" and args.mode == "live" else (
         ("on",) if knowledge_setting == "on" else ("off",))
@@ -673,7 +736,7 @@ async def execute(args, config=None):
     condition_sha = harness_digest(frozen_conditions) if config else None
     expected = [dict(case=case["id"], kind=case["kind"], knowledge_mode=modes[0], repetition=rep, arm=arm)
                 for rep in range(1, args.repeat + 1) for case in cases for arm in snapshots] if comparing else []
-    report = {"schema_version": 2, "status": "running", "mode": args.mode, "knowledge": knowledge_setting, "suite": spec,
+    report = {"schema_version": 3, "status": "running", "mode": args.mode, "knowledge": knowledge_setting, "suite": spec,
               "harnesses": harnesses, "runtime": runtime, "expected": expected, "execution_order": [],
               "conditions": frozen_conditions, "conditions_sha": condition_sha,
               "execution_mode": getattr(args, "execution_mode", "team"),

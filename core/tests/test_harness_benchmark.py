@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 from conftest import call, reply
-from ruojing.benchmark import execute
+from ruojing.benchmark import execute, suite
 from ruojing.harness_benchmark import comparison, freeze
 from ruojing.llm import ChatResult
 from ruojing.runtime.harness import export_default, load_harness
@@ -356,6 +356,95 @@ def test_agent_setting_comparison_rejects_unbounded_or_mixed_experiments(tmp_pat
     with pytest.raises(ValueError, match=match):
         asyncio.run(execute(args, {"model": "unused"}))
     assert not args.output.exists()
+
+
+@pytest.mark.parametrize("variant", ["compare_agent_settings", "compare_harness", "compare_web_skill"])
+@pytest.mark.parametrize("selected", [["add-shield-hazard"], None])
+def test_comparisons_reject_missing_task_specs_before_loading_variants_or_calling_models(tmp_path, monkeypatch, variant, selected):
+    def unexpected(*args, **kwargs):
+        pytest.fail("Incomplete task inputs must be rejected before preparing any trials")
+    monkeypatch.setattr("ruojing.benchmark.freeze", unexpected)
+    monkeypatch.setattr("ruojing.benchmark.run_case", unexpected)
+    value = {"auto_direct_web": True} if variant == "compare_agent_settings" else "unused"
+    args = options(tmp_path, case=selected, **{variant: value})
+    with pytest.raises(ValueError, match="add-shield-hazard.*--knowledge on"):
+        asyncio.run(execute(args, {"model": "unused"}))
+    assert not args.output.exists()
+
+
+@pytest.mark.parametrize("defect", ["missing", "empty", "duplicate", "undeclared"])
+def test_task_spec_dependency_is_validated_even_when_knowledge_is_on(tmp_path, monkeypatch, defect):
+    spec = suite()
+    case = next(c for c in spec["cases"] if c["id"] == "add-shield-hazard")
+    title = case["required_knowledge"][0]
+    entry = next(e for e in spec["knowledge"] if e["title"] == title)
+    if defect == "missing":
+        spec["knowledge"].remove(entry)
+    elif defect == "empty":
+        entry["content"] = "   "
+    elif defect == "duplicate":
+        spec["knowledge"].append(copy.deepcopy(entry))
+    else:
+        case.pop("required_knowledge")
+    monkeypatch.setattr("ruojing.benchmark.suite", lambda: spec)
+    args = options(tmp_path, case=[case["id"]], knowledge="on", compare_agent_settings={"auto_direct_web": True})
+    with pytest.raises(ValueError, match="知识规范|required_knowledge"):
+        asyncio.run(execute(args, {"model": "unused"}))
+    assert not args.output.exists()
+
+
+def test_both_comparison_arms_receive_the_same_required_knowledge(tmp_path, monkeypatch):
+    async def controlled_model(self, messages, tools=None, **kwargs):
+        if any(tool["function"]["name"] == "submit_plan" for tool in tools or []):
+            return reply("", call("submit_plan", summary="受控护盾任务", tasks=[
+                dict(id="web", role="web_engineer", title="护盾", instructions="按规范实现护盾")]))
+        return reply("受控响应")
+
+    async def grade(*args):
+        return dict(passed=True, checks={"independent": True}, scenarios=[])
+
+    monkeypatch.setattr("ruojing.llm.OpenAICompatible.chat", controlled_model)
+    monkeypatch.setattr("ruojing.benchmark.evaluate", grade)
+    args = options(tmp_path, case=["add-shield-hazard"], knowledge="on", max_requests=12,
+                   compare_agent_settings={"auto_direct_web": True}, execution_mode="auto")
+    report = asyncio.run(execute(args, {"model": "fixture"}))
+    assert report["schema_version"] == 3
+    assert len(report["records"]) == 2
+    title = "星格寻路 · 护盾补给与裂隙机关规范"
+    for row in report["records"]:
+        assert row["task_input"] == dict(required_knowledge=[title], missing_knowledge=[], complete=True)
+        folder = args.output / f"add-shield-hazard-{row['arm']}-1"
+        run = json.loads((folder / "run.json").read_text("utf-8"))
+        assert title in [item["title"] for item in run["context"]["knowledge_catalog"]]
+        assert row["seeded_knowledge_ids"]
+
+
+def test_cli_rejects_missing_specs_before_browser_discovery_and_credentials(tmp_path, monkeypatch, capsys):
+    from scripts import benchmark_web
+    def unexpected(*args, **kwargs):
+        pytest.fail("Input validation must precede browser discovery and execution")
+    monkeypatch.setattr(benchmark_web.WebEngine, "browser", unexpected)
+    monkeypatch.setattr(benchmark_web, "execute", unexpected)
+    monkeypatch.delenv("RUOJING_BROWSER", raising=False)
+    with pytest.raises(SystemExit) as error:
+        benchmark_web.main(["--mode", "live", "--case", "add-shield-hazard",
+            "--compare-agent-setting", "auto_direct_web=true", "--max-run-tokens", "80000",
+            "--output", str(tmp_path / "out")])
+    assert error.value.code == 2 and "--knowledge on" in capsys.readouterr().err
+    assert not (tmp_path / "out").exists()
+
+
+@pytest.mark.parametrize("input_state", [
+    dict(complete=False, missing_knowledge=[]),
+    dict(complete=True, missing_knowledge=["护盾规范"]),
+])
+def test_comparison_never_claims_improvement_from_missing_task_input(input_state):
+    rows, expected, variants, runtime = synthetic_comparison_inputs()
+    rows[1]["task_input"] = input_state
+    result = compare(rows, expected, variants, runtime)
+    assert not result["complete"]
+    assert result["candidate_minus_baseline"]["success_rate"] is None
+    assert any("必需知识规范" in reason for item in result["problems"] for reason in item["reasons"])
 
 
 @pytest.mark.parametrize("values,error", [

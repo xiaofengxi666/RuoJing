@@ -227,7 +227,7 @@ npm --prefix web run build
 | [游戏工作室技能包](docs/game-studio-skills.md) | 参考 Claude Code Game Studios 的 6 个中文流程技能：简报、交接、范围、可玩切片、试玩反馈与交付检查。 |
 | [图像生成](docs/image-generation-setup.md) · [Blender 实时通道](docs/dsh-blender-setup.md) · [角色动画](docs/character-animation.md) | 外部生成能力、实时建模、绑骨与精灵图管线。 |
 | [本机工具链](docs/local-toolchains.md) · [0.4.0 验证记录](docs/evidence/release-0.4.0.md) | 微信与 Android 配置、构建运行、安装包与验证范围。 |
-| [Web 任务基准](docs/web-benchmark.md) · [API 文档](docs/api.md) | 重复评测、cassette、接口与数据协议。 |
+| [Web 任务基准](docs/web-benchmark.md) · [API 文档](docs/api.md) | 必需规范校验、配对评测、浏览器错误与行为断言、cassette 和接口协议。 |
 | [申报说明](docs/submission-disclosure.md) · [NOTICE](NOTICE) | 组件来源、使用范围、数据与算法说明、许可和署名。 |
 
 ### 项目结构

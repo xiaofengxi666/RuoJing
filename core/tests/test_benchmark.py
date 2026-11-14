@@ -3,7 +3,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from ruojing.benchmark import MeteredModel, estimate_cost, evaluate, expected_seed_result, regression, run_case, scenarios, seed_game, seed_knowledge, self_check_case, suite, summarize
+from ruojing.benchmark import MeteredModel, estimate_cost, evaluate, expected_seed_result, regression, run_case, scenarios, seed_game, seed_knowledge, self_check_case, suite, summarize, validate_task_inputs
 from ruojing.llm import ChatResult, LLMError
 from ruojing.services import Services
 
@@ -26,7 +26,7 @@ def test_suite_fixed_tasks_and_seed_fault(tmp_path):
 def test_mobile_and_module_tasks_have_independent_inputs_and_assertions(tmp_path):
     spec = suite()
     cases = {item['id']: item for item in spec['cases']}
-    assert len(cases) == 6 and spec['version'] == 3
+    assert len(cases) == 6 and spec['version'] == 4
     assert cases['fix-mobile-layout']['seed'] == 'broken-mobile-layout'
     seed_game(tmp_path / 'mobile', 'broken-mobile-layout')
     assert 'min-height:28px' in (tmp_path / 'mobile/style.css').read_text('utf-8')
@@ -169,6 +169,56 @@ def test_browser_crash_cannot_reduce_oracle_denominator(tmp_path, monkeypatch):
     assert not any(result['checks'].values())
 
 
+@pytest.mark.parametrize("failure", ["assertion", "runtime", "missing", "incomplete", "unknown"])
+def test_browser_metrics_separate_errors_assertions_and_incomplete_scenes(tmp_path, monkeypatch, failure):
+    async def browser(_browser, _root, _folder, scenario):
+        observation = dict(overflow=False, viewport=dict(width=390, height=844),
+                           controls=[dict(x=0, y=0, width=48, height=48)])
+        checks = [dict(label=step.label, passed=not (failure == "assertion" and step.label == "lose"))
+                  for step in scenario.steps if step.expect and not (failure == "missing" and step.label == "lose")]
+        result = dict(initial=observation, steps=[dict(observation=observation) for _ in scenario.steps], checks=checks,
+                      errors=["ReferenceError: broken"] if failure == "runtime" else [], ok=False)
+        if failure == "incomplete":
+            result["steps"].pop()
+        if failure == "unknown":
+            result.pop("errors")
+        return result
+
+    monkeypatch.setattr('ruojing.benchmark.run_scenario', browser)
+    result = asyncio.run(evaluate('unused', tmp_path, tmp_path / 'results', ['core']))
+    assert not result['passed'] and result['metrics_version'] == 2
+    assert not expected_seed_result(result, "base")
+    for device, scene in zip(("desktop", "mobile"), result["scenarios"]):
+        assert not scene["ok"]
+        assert result["checks"][f"{device}/core/runtime"] == (failure not in {"runtime", "unknown"})
+        assert scene["runtime_errors"] == (1 if failure == "runtime" else None if failure == "unknown" else 0)
+        assert scene["failed_assertions"] == (["lose"] if failure == "assertion" else [])
+        assert scene["unverified_assertions"] == (["lose"] if failure == "missing" else [])
+    if failure == "assertion":
+        before = {"checks": {key: True for key in result["checks"]}}
+        assert regression(before, result)["regressed_checks"] == ["desktop/core/lose", "mobile/core/lose"]
+
+
+def test_restart_seed_rejects_runtime_errors_or_unverified_reset_checks():
+    checks = {f"{device}/core/{label}": False for device in ("desktop", "mobile")
+              for label in ("reset-moves", "runtime")}
+    assert not expected_seed_result({"checks": checks}, "broken-restart")
+    checks.update({f"{device}/core/runtime": True for device in ("desktop", "mobile")})
+    assert expected_seed_result({"checks": checks}, "broken-restart")
+    assert not expected_seed_result({"checks": checks, "scenarios": [
+        {"unverified_assertions": ["reset-moves"]}]}, "broken-restart")
+
+
+def test_task_input_validation_preserves_knowledge_ablation_and_case_selection():
+    spec = suite()
+    for knowledge in ("off", "on", "compare"):
+        args = SimpleNamespace(mode="live", case=["add-shield-hazard"], knowledge=knowledge)
+        assert validate_task_inputs(spec, args)[0]["required_knowledge"]
+    args = SimpleNamespace(mode="live", case=["fix-restart"], knowledge="off",
+                           compare_agent_settings={"auto_direct_web": True})
+    assert validate_task_inputs(spec, args)[0]["id"] == "fix-restart"
+
+
 def test_live_runner_cannot_accept_models_unverified_completion(tmp_path, monkeypatch):
     async def claims_done(*args, **kwargs):
         return ChatResult(content='已经完成，全部功能通过。', usage={'prompt_tokens': 30, 'completion_tokens': 8})
@@ -265,3 +315,20 @@ def test_markdown_separates_run_status_from_browser_verdict():
     rows = [line for line in markdown(report).splitlines() if line.startswith("| fix-restart") or line.startswith("| new")]
     assert "| False | interrupted（run_token_budget） | 通过 2/2 |" in rows[0]
     assert "| False | — | — |" in rows[1]
+
+
+def test_markdown_reports_scene_errors_assertion_failures_and_missing_input_separately():
+    from ruojing.benchmark import markdown
+    after = dict(metrics_version=2, passed=False, checks={"desktop/core/lose": False, "desktop/core/runtime": True},
+                 scenarios=[dict(ok=False, runtime_ok=True, runtime_errors=0,
+                                 failed_assertions=["lose"], unverified_assertions=[])])
+    record = dict(case="add-shield-hazard", kind="feature", mode="live", arm="baseline", after=after,
+                  task_input=dict(required_knowledge=["护盾规范"], missing_knowledge=["护盾规范"], complete=False))
+    report = dict(suite=dict(id="web-grid-v1", sha256="x"), mode="live",
+                  summary=dict(attempts=1, success_rate=0.0), records=[record])
+    text = markdown(report)
+    assert "| 场景通过 | 运行错误 | 行为断言失败 | 未验证断言 |" in text
+    assert "| add-shield-hazard | baseline | 0/1 | 0 | 1 | 0 |" in text
+    assert "add-shield-hazard / baseline：护盾规范" in text
+    after["scenarios"][0]["runtime_errors"] = None
+    assert "| 0/1 | 未知 | 1 | 0 |" in markdown(report)
