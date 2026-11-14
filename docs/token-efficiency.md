@@ -141,6 +141,8 @@ const imageUrl = new URL('../assets/player.png', import.meta.url).href;
 - `review_playtest` 的 `criterion_ids` 不匹配时，报错列出可用编号，契约没有视觉项时提示必须留空（`tools/playtest.py`）。
 - `auto_direct_web` 打开且工程已有文件时，直出任务要求局部修改（`runtime/workflows.py`、`runtime/team.py`）；其他直出入口不变。
 
+第 2 轮（同条件重跑）6/6 仍被预算截断。`view_image` 15/15 恢复有结论，fix-restart 直出组改为一处 `edit_file`，两组 fix-restart 的工程师任务都完成并进入体验官。但 `review_playtest` 13/13 仍被判无效：9 次模型把 `observations`、`limitations` 写成字符串数组，4 次评估了契约中的非视觉项；首次 `review_playtest` 之后的 Token 占 31%。据此 `VisualReview` 按行合并字符串数组，`review_playtest` 忽略契约中非 `visual_review` 项的评估并在提示词中说明只评视觉项（`visual.py`、`tools/playtest.py`）。用这 13 条真实响应离线重放校验：修复前 0/13、修复后 13/13 通过。
+
 ## 后续优先级
 
 1. **做同条件账单对照**：固定需求、工程模板、制作质量和模型路由，分别统计实现、修复、打包、试玩、重规划、摘要的请求数、未缓存输入、缓存输入、输出、重试和实际费用。首次运行与缓存预热后的运行分开比较。

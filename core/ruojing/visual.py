@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Literal
 
 from PIL import Image, ImageOps
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from .paths import filesystem_path
 from .storage import _atomic_write, safe_join
@@ -101,6 +101,14 @@ class VisualReview(BaseModel):
     dismissals: list[VisualDismissal] = Field(default_factory=list, max_length=12)
     resolutions: list[VisualDismissal] = Field(default_factory=list, max_length=48,
         description="修复后逐项复验：历史问题 ID、对应新截图和可见修复证据")
+
+    @field_validator("observations", "limitations", mode="before")
+    @classmethod
+    def join_lines(cls, value):
+        # 视觉模型（实测 deepseek-flash）常把逐帧观察写成字符串数组；内容不变，按行合并。
+        if isinstance(value, list) and value and all(isinstance(item, str) for item in value):
+            return "\n".join(item.strip() for item in value)
+        return value
 
 
 class VisualDecision(BaseModel):
