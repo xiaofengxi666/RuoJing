@@ -553,7 +553,12 @@ class Agent:
         self._checkpoint()
         try:
             self._receive_steering()
-            reply = await self._sample(messages, None, result, purpose="summary")
+            # 与上一步相同的工具定义让请求开头保持不变，服务商才有机会命中缓存；换了模型就没有可复用的缓存。
+            task_model, summary_model = self._request_models()
+            reply = await self._sample(messages, tools if summary_model == task_model else None, result, purpose="summary")
+            if reply.tool_calls and not (reply.content or "").strip():
+                # 带着工具定义时模型仍可能无视要求去调用工具：调用不执行，改用不带工具的请求再要一次总结。
+                reply = await self._sample(messages, None, result, purpose="summary")
             result.text = (reply.content or "").strip() or "已达到步数上限，未给出总结。"
         except (LLMError, ContextLimitError) as error:
             result.text = f"已达到步数上限，生成总结失败：{error}"
@@ -832,8 +837,9 @@ class Agent:
             result.diagnostics["peak_request_chars"] = max(result.diagnostics["peak_request_chars"], size)
             try:
                 async with self.ctx.lane("llm"):
+                    # 总结请求带工具定义只为复用请求前缀，返回的调用不会执行，也不能提前预热。
                     options = dict(on_retry=retry, on_delta=lambda text: self.ctx.emit("agent.delta", {"text": text}),
-                                   on_tool_call=on_tool_call if tools else None)
+                                   on_tool_call=on_tool_call if tools and purpose != "summary" else None)
                     try:
                         reply = await self._chat(messages, tools or None, result, purpose or self.model_purpose, **options)
                     except LLMError as error:
@@ -1060,6 +1066,15 @@ class Agent:
                                    self.journal.pending(self.registry))
         return ok, output
 
+    def _request_models(self) -> tuple[str, str]:
+        """任务请求与摘要请求实际使用的模型名；两者相同才值得复用请求前缀。"""
+        tier = self.ctx.state.get("model_tier")
+        override = self.ctx.state.get("model_override")
+        default = self.ctx.services.settings.get("llm.model")
+        # 与 _chat 一致：未单独配置角色模型时实际请求的是默认模型，Token 预算也按它估算。
+        return (override or self.ctx.services.model_name(self.role.id, self.model_purpose, tier=tier) or default,
+                override or self.ctx.services.model_name(self.role.id, "summary", tier=tier) or default)
+
     async def _compact(self, messages, tools, result, *, force=False, shrink_step: int = 0):
         async def summarize(history, max_tokens, *, reuse_tools=False):
             self.ctx.emit("agent.compacting", {"phase": "summary"})
@@ -1082,14 +1097,7 @@ class Agent:
         async def summarize_prefix(history, max_tokens):
             return await summarize(history, max_tokens, reuse_tools=True)
 
-        tier = self.ctx.state.get("model_tier")
-        # 与 _chat 一致：未单独配置角色模型时实际请求的是默认模型，Token 预算也按它估算。
-        selected = (self.ctx.state.get("model_override")
-                    or self.ctx.services.model_name(self.role.id, self.model_purpose, tier=tier)
-                    or self.ctx.services.settings.get("llm.model"))
-        summary_model = (self.ctx.state.get("model_override")
-                         or self.ctx.services.model_name(self.role.id, "summary", tier=tier)
-                         or self.ctx.services.settings.get("llm.model"))
+        selected, summary_model = self._request_models()
         try:
             data = await self.context.compact(messages, tools, self.ctx, result.artifacts, force=force,
                                               summarize=summarize if self.llm_compaction else None,
