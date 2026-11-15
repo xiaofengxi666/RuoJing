@@ -30,6 +30,7 @@ class RunInput(BaseModel):
     harness_id: str = Field("default", pattern=r"^[a-z][a-z0-9_-]{0,63}$")
     skill_ids: list[str] | None = Field(None, max_length=MAX_SELECTED_SKILLS)
     quality: Quality | None = None
+    max_run_tokens: int | None = Field(None, strict=True, ge=1, le=100_000_000)
     review_plan: bool = False
     goal_mode: bool = False
     knowledge_enabled: bool = True
@@ -108,7 +109,7 @@ class TaskGateway:
                                and not (key == "permission_mode" and value == "auto")
                                and not (key in {"creation_stage", "validation_brief", "feedback_id", "conversation_id"} and value is None)}
         fingerprint_payload = {key: value for key, value in fingerprint_payload.items()
-                               if not (key in {"expert_roles", "generation_options"} and value is None)}
+                               if not (key in {"expert_roles", "generation_options", "max_run_tokens"} and value is None)}
         def start(metadata, identity):
             if before_start:
                 before_start()

@@ -244,11 +244,19 @@ type BuildResult = { ok: boolean; action: string; log: string; artifacts: string
 
 项目边界、专属技能、项目记忆（含 Dream 整理与回滚）、常驻任务、成果汇报及 IM 桥接接口见 [工作空间与长周期创作](workspace-runtime.md#api-与验证)。相关 WebSocket 事件：`project.memory`（记忆新增、修订或 Dream 整理 / 回滚，`{dream?}`）、`workspace.schedule`（常驻任务状态变化）、`workspace.report`（新汇报落地，载荷为汇报索引条目）。
 
+## 当前交付与固定版本验证
+
+`GET /api/projects/{pid}/delivery` 返回 `accepted`、`state`（unverified/checking/passed/failed/incomplete/stale）、`reason`、当前证据与文件修订、检查修订、所属运行／版本及清单结果。当前判定按项目持久 `admission_sequence` 选择最近提交，运行列表的分页顺序保持原协议。历史通过不能覆盖新失败或恢复边界。
+
+`POST /api/projects/{pid}/verifications` 请求 `{request_id, expected_revision, acceptance, source_run_id?, max_run_tokens?}`，返回 201 与固定检查运行。仅 Web，使用既有验收契约，须明确设备和覆盖流程，清单标记为事后固定。只读试玩 → QA，跳过工程初始化和自动修复，不改创作偏好；沿用取消、预算和恢复接口，拒绝运行中追加要求。相同请求返回原运行；版本变化、项目忙碌或请求内容冲突返回 409。通过仅表示选定范围通过，详见 [Web 交付闭环](web-delivery.md)。
+
+项目创建与本地附件上传新增可选 `request_id`（1–120 个字母、数字、`_ . : -`）。同一编号在产生副作用前持久预留资源身份，响应丢失及重启后可重试。不同内容、资源删除／改变或结果无法安全确认返回 409，不覆盖或另建副本。未传编号沿用旧接口行为，详见 [创建恢复](creation-recovery.md)。
+
 ## 运行（专家团队）
 
 项目内多聊天及上下文续接见[项目聊天](project-conversations.md)。`POST /runs` 可传 `conversation_id`，省略时进入默认聊天；新运行返回聊天编号与提交序号，历史快照保存在 `context.conversation`。`GET /runs/page` 可用 `conversation_id` 筛选，筛选后按聊天提交顺序倒序分页，游标绑定项目和聊天。
 
-专家团运行的详情还包含 `acceptance`（本次目标、范围、逐项方法与 Web 覆盖）、`acceptance_history`（用户补充要求前的清单）；QA 报告增加 `contract_hash` 和 `acceptance_results`，每项记录 `status`、`detail`、`evidence` 和 `revision`。事件 `acceptance.updated` 推送清单与修订历史，`plan.created` 同时携带最终 QA id。清单由制作人规划工具提交，不新增直接绕过验收的 API。详见[按制作任务验收](task-acceptance.md)。
+专家团运行的详情还包含 `acceptance`（本次目标、范围、逐项方法与 Web 覆盖）、`acceptance_history`（用户补充要求前的清单）；QA 报告增加 `contract_hash` 和 `acceptance_results`，每项记录 `status`、`detail`、`evidence` 和 `revision`。事件 `acceptance.updated` 推送清单与修订历史，`plan.created` 同时携带最终 QA id。创作清单由制作人规划工具提交；独立事后检查使用上述固定版本验证入口，仍通过实际证据门禁。详见[按制作任务验收](task-acceptance.md)。
 
 | 方法 | 路径 | 说明 |
 |---|---|---|

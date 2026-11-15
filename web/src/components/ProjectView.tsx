@@ -36,6 +36,7 @@ import WorkspaceSettingsPanel from './WorkspaceSettingsPanel'
 import UndoRunButton from './UndoRunButton'
 import PublishDialog from './PublishDialog'
 import TemplateDialog from './TemplateDialog'
+import VerificationPanel from './VerificationPanel'
 import './creation-workbench.css'
 import './directory-field.css'
 import type { IterationDraft } from '../types'
@@ -70,6 +71,7 @@ export default function ProjectView({ project, events, tab, initialRunId, onInit
   const notify = useToast()
   const { subscribe, connected } = events
   const [latest, setLatest] = useState<Run | null>(null)
+  const [verificationRunId, setVerificationRunId] = useState<string | undefined>()
   const [editing, setEditing] = useState(false)
   const [publishing, setPublishing] = useState(false)
   const [savingTemplate, setSavingTemplate] = useState(false)
@@ -289,6 +291,10 @@ export default function ProjectView({ project, events, tab, initialRunId, onInit
         </span>
       </div>
 
+      {project.engine === 'web' && <VerificationPanel project={project} subscribe={subscribe} active={active}
+        signal={`${latest?.id}:${latest?.status}:${versionTick}`} onAskFix={askFix}
+        onRun={id => { setVerificationRunId(id); onTab('team'); void loadLatest() }}/>
+      }
       <div className="tab-body" id="project-view-panel" role="tabpanel" aria-labelledby={`project-tab-${tab}`}>
         {tab === 'team' && <>
           {project.engine === 'web' && <div className="creation-toolbar">
@@ -296,7 +302,7 @@ export default function ProjectView({ project, events, tab, initialRunId, onInit
             <UndoRunButton pid={project.id} active={active} onRestored={refreshProject} onHistory={() => onTab('history')}/>
           </div>}
           <TeamPanel project={project} subscribe={subscribe}
-            initialRunId={initialRunId} onInitialRunConsumed={onInitialRunConsumed}
+            initialRunId={verificationRunId ?? initialRunId} onInitialRunConsumed={id => { if (id === verificationRunId) setVerificationRunId(undefined); else onInitialRunConsumed?.(id) }}
             onOpenTab={onTab} draft={draft} iterationDraft={iterationDraft} onDraftConsumed={clearDraft}/>
         </>}
         {tab === 'assets' && <AssetsPanel project={project} subscribe={subscribe} />}

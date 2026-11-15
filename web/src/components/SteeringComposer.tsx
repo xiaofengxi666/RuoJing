@@ -1,6 +1,8 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState, type SetStateAction } from 'react'
 import { ArrowUp, Check, LoaderCircle, PenLine, Undo2, X } from 'lucide-react'
-import { api, errMsg } from '../api'
+import { API_BASE, api, errMsg } from '../api'
+import { blankSteeringDraft, draftKey, isSteeringDraft } from '../drafts'
+import { useDraft } from '../useDraft'
 import type { Run, SteeringInput } from '../types'
 import './steering.css'
 import ComposerPermissions from './ComposerPermissions'
@@ -110,36 +112,46 @@ export function SteeringHistory({ run, active, onChanged }: { run: Run; active: 
 }
 
 export default function SteeringComposer({ run, onSent, initialText = '' }: { run: Run; onSent: () => void; initialText?: string }) {
-  const [text, setText] = useState(initialText)
-  const [target, setTarget] = useState('')
+  const draft = useDraft(draftKey(API_BASE || window.location.origin, run.project_id, 'steering', run.id), blankSteeringDraft, isSteeringDraft)
+  const { text, target } = draft.value
+  const setText = (value: SetStateAction<string>) => draft.setValue(previous => ({ ...previous,
+    text: typeof value === 'function' ? value(previous.text) : value }))
+  const setTarget = (value: string) => draft.setValue(previous => ({ ...previous, target: value }))
+  const seeded = useRef(false)
+  useEffect(() => {
+    if (!draft.ready || seeded.current) return
+    seeded.current = true
+    if (initialText) draft.setValue(previous => ({ ...previous, text: initialText }))
+  }, [draft.ready, initialText])
   const [sending, setSending] = useState(false)
-  const voice = useVoiceInput({ onChange: setText, disabled: sending, maxLength: 4000 })
+  const voice = useVoiceInput({ onChange: setText, disabled: sending || !draft.ready, maxLength: 4000 })
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
   const pending = useRef<{ text: string; id: string; target: string } | null>(null)
   const inFlight = useRef(false)
   const send = async () => {
     const value = text.trim()
-    if (!value || inFlight.current || voice.active) return
-    if (pending.current?.text !== value || pending.current?.target !== target) pending.current = { text: value, id: crypto.randomUUID(), target }
+    if (!value || inFlight.current || voice.active || !draft.ready) return
+    const submitted = draft.capture()
+    if (pending.current?.text !== value || pending.current?.target !== target) pending.current = { text: value, id: submitted?.id ?? crypto.randomUUID(), target }
     inFlight.current = true
     setSending(true); setError(''); setMessage('')
     try {
       await api.steerRun(run.id, value, pending.current.id, undefined, target || undefined)
       pending.current = null
-      setText(''); setMessage('补充要求已保存，专家将结合现有工作继续处理。')
+      draft.clearIfUnchanged(submitted); setMessage('补充要求已保存，专家将结合现有工作继续处理。')
       onSent()
     } catch (e) { setError(errMsg(e)) }
     finally { inFlight.current = false; setSending(false) }
   }
   return <form className="composer revise-composer steering-composer" onSubmit={e => { e.preventDefault(); void send() }}>
     <label htmlFor={`steering-${run.id}`}><strong>补充本次要求</strong></label>
-    <label className="steering-target">发送给 <select value={target} disabled={sending} onChange={e => setTarget(e.target.value)}>
+    <label className="steering-target">发送给 <select value={target} disabled={sending || !draft.ready} onChange={e => setTarget(e.target.value)}>
       <option value="">整个制作流程</option>
       {run.tasks.filter(task => !task.superseded && (task.status === 'pending' || task.status === 'running' || task.id === target))
         .map(task => <option key={task.id} value={task.id}>{task.title}</option>)}
     </select></label>
-    <textarea id={`steering-${run.id}`} value={text} maxLength={4000} rows={2} disabled={sending}
+    <textarea id={`steering-${run.id}`} value={text} maxLength={4000} rows={2} disabled={sending || !draft.ready}
       placeholder="例如：配色改为深蓝，保留现有玩法；请增加手机触屏操作。"
       onChange={e => setText(e.target.value)} onKeyDown={e => {
         if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.nativeEvent.isComposing) { e.preventDefault(); void send() }
@@ -150,11 +162,12 @@ export default function SteeringComposer({ run, onSent, initialText = '' }: { ru
       <span className="steering-hint">后台等待期间也可补充要求；已开始的外部操作不会因此撤销。</span>
       <span className="composer-spacer"/><small>{text.length} / 4000</small>
       {voice.button}
-      <button className="send-button" aria-label="发送补充要求" disabled={sending || voice.active || !text.trim()}>
+      <button className="send-button" aria-label="发送补充要求" disabled={sending || voice.active || !draft.ready || !text.trim()}>
         {sending ? <LoaderCircle className="spin" size={17}/> : <ArrowUp size={18}/>}
       </button>
     </div>
     {message && <p role="status" className="muted">{message}</p>}
+    {draft.warning && <p role="status" className="editor-notice">{draft.warning}</p>}
     {error && <p role="alert" className="job-error">{error}</p>}
   </form>
 }

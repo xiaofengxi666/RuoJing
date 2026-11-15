@@ -78,7 +78,8 @@ def create_server(client=None):
                     harness_id: str = "default", creation_stage: CreationStage | None = None,
                     validation_brief: ValidationBrief | None = None, feedback_id: str | None = None,
                     conversation_id: str | None = None, expert_roles: list[str] | None = None,
-                    generation_options: GenerationOptions | None = None) -> dict:
+                    generation_options: GenerationOptions | None = None,
+                    max_run_tokens: Annotated[int, Field(strict=True, ge=1, le=100_000_000)] | None = None) -> dict:
         """Start work that may modify project files. Reuse request_id only to retry identical content.
 
         Read get_run, then decide_plan after the user approves. References are existing project files/assets.
@@ -90,7 +91,7 @@ def create_server(client=None):
         task = RunInput(prompt=prompt, mode=mode, role=role, review_plan=review_plan,
                         expert_roles=expert_roles, generation_options=generation_options,
                         knowledge_enabled=knowledge_enabled, team_id=team_id, skill_ids=skill_ids,
-                        quality=quality, goal_mode=goal_mode, attachments=attachments or [],
+                        quality=quality, max_run_tokens=max_run_tokens, goal_mode=goal_mode, attachments=attachments or [],
                         permission_mode=permission_mode, full_access_confirmed=full_access_confirmed,
                         workflow=workflow, workflow_steps=workflow_steps or [], production_route=production_route,
                         harness_id=harness_id, creation_stage=creation_stage,

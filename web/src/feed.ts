@@ -295,6 +295,8 @@ export function reduceRun(run: Run, ev: RuoEvent): Run {
         ...run,
         plan_proposal: null,
         final_qa_id: d.final_qa_id ?? run.final_qa_id,
+        team_fusion: d.team_fusion ?? run.team_fusion,
+        fusion_escalations: d.fusion_escalations ?? run.fusion_escalations,
         acceptance: d.acceptance ?? run.acceptance,
         plan_summary: d.summary ?? run.plan_summary,
         tasks: Array.isArray(d.tasks) ? (d.tasks as Task[]) : run.tasks,

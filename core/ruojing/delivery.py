@@ -1,0 +1,87 @@
+"""One current delivery verdict, shared by preview, export and the creator UI.
+
+A historical pass belongs to its run and revision. It cannot hide a newer failed
+attempt, a restored snapshot, or a change to files/model provenance.
+"""
+from .history import evidence_revision
+from .run_status import EXECUTING
+
+
+def current_delivery(store, pid, *, revision=None):
+    store.get_project(pid)
+    revision = revision or store.game_revision(pid)
+    result = dict(accepted=False, state="unverified", current_revision=revision,
+                  current_source_revision=store.source_revision(pid), run_id=None,
+                  version_id=None, acceptance=None, results=[], issues=[],
+                  reason="当前版本尚无验证结果。")
+    versions = store.history.list(pid)
+    by_id = {v["id"]: v for v in versions}
+    audit, seen, cursor = [], set(), store.history.lineage(pid)[0]
+    while cursor in by_id and cursor not in seen:
+        seen.add(cursor)
+        audit.append(by_id[cursor])
+        # parent_id records operation order; restored_from records content origin
+        # and would skip the restore boundary that must invalidate an old pass.
+        cursor = by_id[cursor].get("parent_id")
+    latest = store.run_index.latest_delivery(pid)
+    if latest:
+        run = store.find_run(latest["id"], include_events=False)
+        version = next((v for v in versions if v.get("run_id") == run["id"] and v["kind"] == "run_end"), None)
+        frozen = run.get("verification") or {}
+        checked = frozen.get("expected_revision") or run.get("delivery_revision")
+        if not checked and version:
+            checked = evidence_revision(version)
+        result.update(run_id=run["id"], version_id=version["id"] if version else None,
+                      acceptance=run.get("acceptance"), purpose=run.get("purpose", "creation"),
+                      checked_revision=checked, contract_origin=frozen.get("contract_origin", "before_creation"))
+        tasks = [t for t in run.get("tasks", []) if not t.get("superseded")]
+        qa = next((t.get("qa") for t in tasks if t["id"] == run.get("final_qa_id")), None) or {}
+        experience = next((t.get("experience") for t in tasks if t["id"] == run.get("final_playtest_id")), None) or {}
+        result["results"] = qa.get("acceptance_results", [])
+        result["issues"] = [*experience.get("issues", []), *qa.get("issues", [])]
+        # A restore creates a new delivery boundary even when its bytes match an
+        # old accepted snapshot. The old snapshot remains historical evidence.
+        boundary = version["id"] if version else run.get("base_version_id")
+        after_restore = False
+        if boundary:
+            for entry in audit:
+                if entry["id"] == boundary:
+                    break
+                if entry["kind"] == "restore":
+                    after_restore = True
+                    break
+        result["repair_draft"] = run.get("repair_draft")
+        if (checked and checked != revision) or after_restore or frozen.get("stale"):
+            result.update(state="stale", reason="工程内容、模型来源或恢复记录已变化，请验证当前版本。")
+        elif run["status"] in EXECUTING:
+            result.update(state="checking" if frozen or run.get("final_qa_id") else "unverified",
+                          reason="正在检查固定版本。" if frozen else "创作正在进行，交付验证尚未完成。")
+        elif checked and store.history._evidence(run, revision)["accepted"] and not run.get("history_error"):
+            from .visual import validate_visual_sources
+            try:
+                for entry in experience.get("evidence", []):
+                    validate_visual_sources(store, pid, entry.get("visual_review"))
+            except (ValueError, OSError, KeyError):
+                result.update(state="incomplete", reason="已保存的视觉证据缺失或发生变化，请重新验证。")
+            else:
+                result.update(accepted=True, state="passed", reason="已通过所列范围的验证；范围外行为仍需另行检查。")
+        elif frozen or qa or experience or run["status"] in {"failed", "incomplete", "interrupted", "cancelled"}:
+            failed = (run["status"] == "failed"
+                      or any(i.get("severity") in {"blocker", "major"} and i.get("owner") != "human" for i in result["issues"])
+                      or any(r.get("status") == "failed" for r in result["results"]))
+            result.update(state="failed" if failed else "incomplete",
+                          reason=run.get("error") or run.get("history_error") or
+                          ("验证发现问题，请查看证据。" if failed else "验证证据不完整或仍需人工确认。"))
+        return result
+    # Compatibility with snapshots whose run files were not retained. Do not
+    # search for any historical pass: only the newest delivery boundary counts.
+    boundary = next((v for v in audit if v["kind"] in {"run_end", "restore", "template", "example"}), None)
+    if boundary:
+        result.update(version_id=boundary["id"], checked_revision=evidence_revision(boundary))
+        if boundary["kind"] == "restore" or evidence_revision(boundary) != revision:
+            result.update(state="stale", reason="历史快照不代表当前版本已通过验证。")
+        elif boundary.get("accepted"):
+            # Without the original run, keep the stored verdict historical. It
+            # cannot be re-evaluated against today's source and evidence gates.
+            result["reason"] = "保留了历史通过快照，但缺少原始运行，请重新验证当前版本。"
+    return result

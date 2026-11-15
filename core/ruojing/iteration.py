@@ -6,6 +6,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from .events import now
+from .history import evidence_revision
 from .library import LibraryConflict
 from .run_status import ACTIVE
 from .storage import _write_json, new_id
@@ -83,7 +84,8 @@ def save_feedback(store, pid, body: FeedbackIn):
             raise LibraryConflict("工程已发生变化，请重新加载并试玩当前版本后提交")
         project = store.get_project(pid)
         versions = store.history.list(pid)
-        version = next((v for v in versions if v["revision"] == revision), None)
+        source_revision = store.source_revision(pid)
+        version = next((v for v in versions if v["revision"] == source_revision and evidence_revision(v) == revision), None)
         if version is None:
             version = store.history.capture(pid, kind="playtest", label="真人试玩前的工程版本")
         source_run = None
@@ -93,6 +95,7 @@ def save_feedback(store, pid, body: FeedbackIn):
             except KeyError:
                 pass  # Source history remains usable after an old run record is removed.
         item = dict(id=new_id("feedback"), project_id=pid, created_at=now(), revision=revision,
+                    source_revision=version["revision"],
                     version_id=version["id"],
                     run_id=source_run["id"] if source_run else None,
                     creation_stage=(source_run or project).get("creation_stage"),

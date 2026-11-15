@@ -34,12 +34,27 @@ class PublicationIn(BaseModel):
 
 @router.get("")
 def publication_info(pid: str, request: Request):
+    from .delivery import current_delivery
     store = storage(request, pid)
     project = store.get_project(pid)
     issues, trial = readiness(store, project)
-    revision = store.game_revision(pid)
-    accepted = any(item["revision"] == revision and item["accepted"] for item in store.history.list(pid))
-    return dict(title=project["name"], current_revision=revision, trial=trial, issues=issues, accepted=accepted)
+    with store._lock:
+        revision = store.game_revision(pid)
+        delivery = current_delivery(store, pid, revision=revision)
+        return dict(title=project["name"], current_revision=revision, current_source_revision=store.source_revision(pid),
+                    trial=trial, issues=issues, accepted=delivery["accepted"], delivery=delivery)
+
+
+def public_delivery(store, pid, revision):
+    """Export the verdict and declared coverage without private goals, logs or observations."""
+    from .delivery import current_delivery
+    verdict = current_delivery(store, pid, revision=revision)
+    contract = verdict.get("acceptance") or {}
+    coverage = contract.get("web_coverage") or {}
+    return dict(accepted=verdict["accepted"], state=verdict["state"],
+                checked_revision=verdict.get("checked_revision"),
+                scope=dict(methods=sorted({item["method"] for item in contract.get("criteria", [])}),
+                           devices=coverage.get("devices", []), areas=coverage.get("areas", [])))
 
 
 def landing_page(project, revision, scope, *, gallery=False):
@@ -86,6 +101,10 @@ DEPLOY_README = '''# 若境独立作品站点
 ## 版本与更新
 
 release.json 保存此次导出的工程版本、内容范围、文件清单和校验值；只代表导出事实。
+其中 source_revision 标识工程文件，revision 标识包含模型来源状态的验收版本。
+delivery 记录导出时的验证状态与 checked_revision；scope 是验收清单声明的检查方法、设备和流程，
+不代表范围内所有项目均已通过，也不包含内部需求、日志或玩家观察。未验证的作品仍可导出，
+导出成功不会把它变为验收通过。
 将不同版本分别部署到 releases/<版本号>/，检查后再通过托管平台切换正式入口。
 更新游戏需要重新导出；旧包保持原样。撤下作品请在托管平台删除或停用对应部署。
 
@@ -141,6 +160,8 @@ def export_publication(pid: str, body: PublicationIn, request: Request):
                 raise HTTPException(400, "尚无独立试玩目录，请先制作试玩版")
             if store.game_revision(pid) != body.expected_revision:
                 raise HTTPException(409, "工程版本已改变，请重新检查后导出")
+            source_revision = store.source_revision(pid)
+            delivery = public_delivery(store, pid, body.expected_revision)
             fd, name = tempfile.mkstemp(suffix=".zip")
             os.close(fd)
             archive_path = Path(name)
@@ -151,8 +172,9 @@ def export_publication(pid: str, body: PublicationIn, request: Request):
                 archive.writestr("Dockerfile", "FROM nginx:stable-alpine\nCOPY site/ /usr/share/nginx/html/\n")
                 archive.writestr(".dockerignore", "*\n!site/\n!site/**\n!Dockerfile\n")
                 archive.writestr("release.json", json.dumps(dict(schema_version=1, title=project["name"],
-                    revision=body.expected_revision, scope=body.scope, exported_at=now(), status="exported",
-                    files=files), ensure_ascii=False, indent=2))
+                    revision=body.expected_revision, source_revision=source_revision,
+                    scope=body.scope, exported_at=now(), status="exported",
+                    delivery=delivery, files=files), ensure_ascii=False, indent=2))
             if store.game_revision(pid) != body.expected_revision:
                 raise HTTPException(409, "导出期间工程发生变化，请停止外部编辑后重试")
     except Exception as error:

@@ -167,6 +167,8 @@ class ToolContext:
     delegate_task: Callable[[Any, BaseModel], Awaitable[Any]] | None = None
     delegation_tools: frozenset[str] = frozenset()
     tool_ceiling: frozenset[str] | None = None
+    # Run-owned policy, deliberately outside restorable agent scratch state.
+    verification_revision: str | None = None
     subagent_id: str | None = None
 
     @property
@@ -443,6 +445,17 @@ class ToolRegistry:
         from .production_routes import route_allows_tool
         from .creation_policy import generation_allows_tool
         from .permissions import Decision, audit, enforce, evaluate
+        if ctx.verification_revision is not None:
+            from ..verification import TOOLS, assert_revision
+            if name not in TOOLS:
+                audit(ctx, name, raw_arguments, Decision("deny", "verification", "固定版本验证只允许检查工具。"))
+                return False, ToolOutput("验证运行只检查固定版本，请另起创作任务修改工程。", error_code="PERMISSION_DENIED")
+            try:
+                assert_revision(ctx.services.storage, ctx.project_id, ctx.verification_revision)
+            except ValueError as error:
+                return False, ToolOutput(str(error), error_code="FILE_CONFLICT")
+        if ctx.tool_ceiling is not None and name not in ctx.tool_ceiling:
+            return False, ToolOutput(f"当前角色不能使用工具 {name}（超出本任务授权范围）。", error_code="PERMISSION_DENIED")
         if ctx.state.get("single_agent") and name in {"submit_plan", "delegate_task"}:
             return False, ToolOutput("单智能体模式由当前智能体独立制作，不创建专家任务或子智能体。", error_code="PERMISSION_DENIED")
         if not generation_allows_tool(ctx.state.get("generation_options"), name):

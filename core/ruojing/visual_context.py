@@ -70,13 +70,16 @@ def visual_context(ctx, focus):
             specifications.append(dict(path=relative, unavailable="规格无法读取，不能推定满足"))
     inherited = supplied.get("prior_issues", []) + ctx.state.get("visual_obligations", [])
     ledger = visual_ledger(list(ctx.state.get("playtests", {}).values()), inherited)
+    active = [{**item, "origin": {k: v for k, v in item["origin"].items() if k not in {"scenario", "sha256", "path", "contract_hash"}}}
+              if isinstance(item.get("origin"), dict) else item
+              for item in active_visual_issues({"issues": ledger})]
     previous = supplied.get("previous_reviews", []) + ctx.state.get("visual_reviews", [])
     return dict(role=ctx.role, role_focus=ROLE_FOCUS.get(ctx.role, "按用户要求检查可见差异，区分客观缺陷与主观建议。"),
         focus=focus, user_request=_bounded(supplied.get("user_request", project.get("description", "")), 3000),
         task=_bounded(supplied.get("task", {}), 2000),
         acceptance=_bounded(ctx.state.get("acceptance", {}), 6000), specifications=specifications,
         upstream=_bounded(supplied.get("upstream", []), 2000),
-        prior_issues=_bounded(list(active_visual_issues({"issues": ledger})), 4000),
+        prior_issues=_bounded(active, 4000),
         previous_reviews=_bounded(previous[-8:], 4000), steering=_bounded(supplied.get("steering", []), 2000))
 
 

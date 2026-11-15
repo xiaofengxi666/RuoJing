@@ -363,3 +363,210 @@ def test_continuations_respect_quality_step_cap(services, quality, initial_steps
     agent = Agent(agent.role, svc.model, registry, agent.ctx, system="sys", max_steps=initial_steps)
     result = asyncio.run(agent.run("module"))
     assert result.steps == step_cap and result.termination_reason == "max_steps"
+
+
+@pytest.mark.parametrize("case,expected_max", [
+    ("current_passed_minor_only", 14),
+    ("polished_after_dual_pass", 16),
+    ("mobile_missing", 20),
+    ("open_major_visual_defect", 20),
+])
+def test_web_continuation_is_bounded_once_dual_playtest_passed_without_blocking_visuals(services, case, expected_max):
+    def script(messages, tools):
+        done = len(tool_results(messages))
+        if done >= 11:
+            return reply("交付总结")
+        return reply("", call("write_file", path=f"part{done}.js", content=str(done)))
+
+    svc = services(script)
+    agent = expert(svc)
+    agent = Agent(agent.role, svc.model, registry, agent.ctx, system="sys", max_steps=10)
+    pid = agent.ctx.project_id
+    svc.storage.write_game_file(pid, "seed.js", "export const v = 1;")
+    passed_rev = svc.storage.game_revision(pid)
+    devices = ("desktop",) if case == "mobile_missing" else ("desktop", "mobile")
+    playtests = {}
+    for index, device in enumerate(devices):
+        identity = f"pt_{index:032x}"
+        entry = dict(id=identity, device=device, ok=True, revision=passed_rev,
+                     input_actions=["key" if device == "desktop" else "touch"],
+                     checks=[dict(area=area, passed=True) for area in ("start", "controls", "progress", "ending", "restart")])
+        if device == "mobile":
+            severity = "major" if case == "open_major_visual_defect" else "minor"
+            entry["visual_review"] = dict(id="vr_1", issues=[dict(
+                id="vi_1", severity=severity, kind="defect", status="open", detail="小字层级")])
+        playtests[identity] = entry
+    agent.ctx.state["playtests"] = playtests
+    if case == "current_passed_minor_only":
+        original = svc.storage.game_revision
+        agent.ctx.services.storage.game_revision = lambda project_id: passed_rev if project_id == pid else original(project_id)
+    result = asyncio.run(agent.run("module"))
+    assert result.status == "completed"
+    assert agent.max_steps == expected_max
+
+
+@pytest.mark.parametrize("finish", [
+    "summary", "finish_at_limit", "ignore", "restart", "new_failure", "late_failure", "steering", "late_steering",
+])
+def test_web_minor_polish_finishes_early_after_one_rechecked_round(services, scripted_playtesting, monkeypatch, finish):
+    import json
+    from ruojing.tools import playtest
+
+    interrupted = False
+    steering = []
+    play_calls = 0
+
+    async def browser(*args):
+        nonlocal play_calls
+        result = await scripted_playtesting(*args)
+        play_calls += 1
+        if finish in {"new_failure", "late_failure"} and play_calls == 5:
+            result.update(ok=False, errors=["重开断言未通过"])
+            result["checks"][-1]["passed"] = False
+        return result
+
+    monkeypatch.setattr(playtest, "run_scenario", browser)
+
+    def script(messages, tools):
+        nonlocal interrupted
+        done = tool_results(messages)
+        if not tools:
+            return reply("已保留成果；仍需完成收尾。")
+        if len(done) in {0, 1, 5, 6}:
+            return reply("", call("play_game", name="完整功能流程", device="desktop" if len(done) in {0, 5} else "mobile",
+                                  steps=[dict(action="inspect", label="受控浏览器提供真实输入记录")]))
+        if len(done) in {2, 7}:
+            return reply("", call("review_playtest", evidence_id=json.loads(done[-1])["id"], focus="核对界面布局"))
+        if len(done) == 3:
+            assert "最多合并做一轮" in messages[-1]["content"]
+            return reply("", call("read_file", path="style.css"))
+        if len(done) == 4:
+            return reply("", call("edit_file", path="style.css", old="12px", new="14px"))
+        if len(done) == 8:
+            if not steering:
+                assert any("一轮样式微调已复验通过" in (message.get("content") or "") for message in messages[-3:])
+            if finish in {"summary", "finish_at_limit"}:
+                return reply("交付完成；其余配色建议留作后续事项。")
+            if finish == "restart" and not interrupted:
+                interrupted = True
+                raise asyncio.CancelledError()
+            if finish == "new_failure":
+                return reply("", call("play_game", name="完整功能流程", device="mobile",
+                                      steps=[dict(action="inspect", label="受控浏览器提供真实输入记录")]))
+            if finish == "steering" and not steering:
+                steering.append(dict(id="message-1", seq=1, status="queued", text="新增一个说明按钮"))
+        if finish == "late_failure" and len(done) == 11:
+            return reply("", call("play_game", name="完整功能流程", device="mobile",
+                                  steps=[dict(action="inspect", label="受控浏览器提供真实输入记录")]))
+        if finish in {"new_failure", "late_failure", "steering", "late_steering"} and len(done) == 13:
+            return reply("本轮完成")
+        return reply("", call("write_file", path=f"part{len(done)}.js", content=str(len(done))))
+
+    svc = services(script)
+    svc.settings.update({"agent": {"max_continuations": 3}})
+    agent = expert(svc, steps=8 if finish == "finish_at_limit" else 20, run_id="run_polish" if finish == "restart" else "")
+    late = [dict(id="message-2", seq=1, status="queued", text="收尾后再增加一个说明按钮")]
+    agent.ctx.steering = lambda: (late if finish == "late_steering" and agent.execution["step"] >= 13 else steering)
+    svc.storage.write_game_file(agent.ctx.project_id, "style.css", "body {font-size:12px}")
+    if finish == "restart":
+        with pytest.raises(asyncio.CancelledError):
+            asyncio.run(agent.run("完成游戏并打磨"))
+        agent = Agent(agent.role, svc.model, registry, agent.ctx, system="sys", max_steps=20)
+    result = asyncio.run(agent.run("完成游戏并打磨"))
+    if finish in {"summary", "finish_at_limit"}:
+        assert result.status == "completed" and result.steps == 9
+    elif finish in {"ignore", "restart"}:
+        assert (result.status, result.termination_reason, result.steps) == ("incomplete", "max_steps", 12)
+        assert len(list(svc.storage.game_dir(agent.ctx.project_id).glob("part*.js"))) == 4
+        if finish == "restart":
+            assert result.diagnostics["resumptions"] == 1
+    else:
+        assert result.status == "completed" and result.steps == 14
+    assert result.diagnostics["web_polish_rounds"] == 1
+    assert agent.max_steps == {"new_failure": 20, "late_failure": 20, "steering": 32, "late_steering": 32}.get(finish, 12)
+    assert result.diagnostics.get("continuations", 0) == int(finish == "finish_at_limit")
+    if finish in {"new_failure", "late_failure"}:
+        assert "finish_step" not in agent.execution["web_wrap_up"]
+    entries = list(agent.ctx.state["playtests"].values())
+    assert len(entries) == (5 if finish in {"new_failure", "late_failure"} else 4)
+    assert sum(bool(entry.get("visual_review")) for entry in entries) == 2
+
+
+@pytest.mark.parametrize("case,limited", [
+    ("passed", True), ("continued_once", True), ("missing_visual", False), ("missing_area", False),
+    ("controlled_visual", False), ("negative_only", False), ("mobile_without_touch", False),
+    ("split_revisions", False), ("required_visual_missing_mobile", False),
+    ("required_visual_failed", False), ("current_regression", False),
+    ("required_visual_pending_after_edit", True), ("scoped_desktop", True),
+    ("repeat_without_rereview", True), ("split_scenarios", True), ("required_playtest_missing", False),
+])
+def test_web_wrap_up_never_substitutes_for_missing_or_failed_acceptance(services, case, limited):
+    from ruojing.playtesting import CORE_AREAS
+
+    def script(messages, tools):
+        done = len(tool_results(messages))
+        if done == 11 and case != "continued_once":
+            return reply("交付总结")
+        return reply("", call("write_file", path=f"part{done}.js", content=str(done)))
+
+    svc = services(script)
+    svc.settings.update({"agent": {"max_continuations": 3}})
+    agent = expert(svc, steps=8)
+    pid = agent.ctx.project_id
+    svc.storage.write_game_file(pid, "style.css", "body {font-size:12px}")
+    revision = svc.storage.game_revision(pid)
+    entries = {}
+    for index, device in enumerate(("desktop", "mobile")):
+        entry = dict(id=f"pt_{index:032x}", revision=revision, device=device, ok=True,
+                     input_actions=["key" if device == "desktop" else "touch"],
+                     checks=[dict(area=area, passed=True) for area in CORE_AREAS],
+                     visual_review=dict(id=f"vr_{index}", issues=[], assessments=[]))
+        entries[entry["id"]] = entry
+    desktop, mobile = entries.values()
+    if case == "missing_visual":
+        for entry in entries.values():
+            entry.pop("visual_review")
+    elif case == "missing_area":
+        mobile["checks"] = [check for check in mobile["checks"] if check["area"] != "restart"]
+    elif case == "controlled_visual":
+        mobile["capture_environment"] = {"visual_setup": {"scene": "menu"}}
+    elif case == "negative_only":
+        mobile["checks"] = [dict(check, operator="unchanged") for check in mobile["checks"]]
+    elif case == "mobile_without_touch":
+        mobile["input_actions"] = ["click"]
+    elif case == "split_revisions":
+        mobile["revision"] = "another-revision"
+    elif case.startswith("required_visual"):
+        agent.ctx.state["acceptance"] = dict(criteria=[dict(id="layout", method="visual_review", required=True)])
+        desktop["visual_review"]["assessments"] = [dict(criterion_id="layout", status="passed")]
+        if case != "required_visual_missing_mobile":
+            mobile["visual_review"]["assessments"] = [dict(criterion_id="layout", status="failed" if case == "required_visual_failed" else "passed")]
+    elif case == "current_regression":
+        svc.storage.write_game_file(pid, "style.css", "body {font-size:14px}")
+        current = svc.storage.game_revision(pid)
+        entries["failed"] = dict(mobile, id="failed", revision=current, ok=False)
+        original = svc.storage.game_revision
+        svc.storage.game_revision = lambda project_id: current if project_id == pid else original(project_id)
+    elif case == "scoped_desktop":
+        agent.ctx.state["acceptance"] = dict(criteria=[], web_coverage=dict(devices=["desktop"], areas=["controls"]))
+        entries.pop(mobile["id"])
+        desktop["checks"] = [dict(area="controls", passed=True)]
+    elif case == "repeat_without_rereview":
+        repeated = dict(mobile, id="repeated")
+        repeated.pop("visual_review")
+        entries["repeated"] = repeated
+    elif case == "split_scenarios":
+        entries["ending"] = dict(desktop, id="ending", scenario=dict(name="ending"),
+                                 checks=[check for check in desktop["checks"] if check["area"] in {"ending", "restart"}])
+        desktop["checks"] = [check for check in desktop["checks"] if check["area"] not in {"ending", "restart"}]
+    elif case == "required_playtest_missing":
+        agent.ctx.state["acceptance"] = dict(criteria=[dict(id="restart_check", method="playtest", required=True)])
+    agent.ctx.state["playtests"] = entries
+    result = asyncio.run(agent.run("实现并验证"))
+    if case == "continued_once":
+        assert (result.status, result.termination_reason, result.steps) == ("incomplete", "max_steps", 14)
+    else:
+        assert result.status == "completed"
+    # 写入后的版本待复验，只给 6 步；没有合格基线或发现回归时保留完整 8 步修复额度。
+    assert agent.max_steps == (14 if limited else 16)
+    assert result.diagnostics.get("continuations", 0) == 1

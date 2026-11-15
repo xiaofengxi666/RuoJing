@@ -18,7 +18,7 @@ from .gallery_site import GALLERY_CSS, GALLERY_JS, gallery_page
 from .history_api import storage
 from .iteration import ensure_idle
 from .library import LibraryConflict
-from .publishing_api import DEPLOY_README, MAX_BYTES, landing_page, write_site
+from .publishing_api import DEPLOY_README, MAX_BYTES, landing_page, public_delivery, write_site
 from .runtime.rollout import RecoveryRequired, RunLease
 
 router = APIRouter(prefix='/api/publications/gallery', tags=['publication'])
@@ -76,6 +76,8 @@ def export_gallery(body: GalleryIn, request: Request):
             leases.append(RunLease(store.project_dir(pid) / 'runtime' / 'project'))
         with store._lock:
             projects = {}
+            source_revisions = {}
+            deliveries = {}
             for game in body.games:
                 pid = game.project_id
                 project = store.get_project(pid)
@@ -91,6 +93,8 @@ def export_gallery(body: GalleryIn, request: Request):
                 if store.game_revision(pid) != game.expected_revision:
                     raise HTTPException(409, f'「{project["name"]}」版本已改变，请重新检查所选作品')
                 projects[pid] = project
+                source_revisions[pid] = store.source_revision(pid)
+                deliveries[pid] = public_delivery(store, pid, game.expected_revision)
             fd, name = tempfile.mkstemp(suffix='.zip')
             os.close(fd)
             archive_path = Path(name)
@@ -117,7 +121,8 @@ def export_gallery(body: GalleryIn, request: Request):
                     add_page(prefix + 'index.html', landing_page(dict(name=project['name'], description=game.description),
                         game.expected_revision, game.scope, gallery=True))
                     games.append(dict(project_id=pid, title=project['name'], description=game.description,
-                        dimension=project['dimension'], scope=game.scope, revision=game.expected_revision, entry=prefix))
+                        dimension=project['dimension'], scope=game.scope, revision=game.expected_revision,
+                        source_revision=source_revisions[pid], delivery=deliveries[pid], entry=prefix))
                 add_page('gallery.css', GALLERY_CSS)
                 add_page('gallery.js', GALLERY_JS)
                 add_page('index.html', gallery_page(body.title, body.description, games))

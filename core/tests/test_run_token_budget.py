@@ -14,12 +14,38 @@ from ruojing.runtime.budget import RunBudgetPause, RunTokenBudget
 from ruojing.runtime.rollout import JournalError, RecoveryRequired, SessionJournal, rollout_dir
 from ruojing.runtime.scheduler import execute
 from ruojing.runtime.team import Team
-from ruojing.submissions import ResumeIn
+from ruojing.submissions import ResumeIn, RunInput
 
 
 @pytest.fixture(autouse=True)
 def fixed_estimate(monkeypatch):
     monkeypatch.setattr("ruojing.runtime.budget.estimate_tokens", lambda *a, **kw: 100)
+
+
+@pytest.mark.parametrize('invalid', [True, 0, -1, '4000', 1.5, 100_000_001])
+def test_initial_run_budget_rejects_invalid_limits(invalid):
+    with pytest.raises(ValidationError):
+        RunInput(prompt='检查配色', max_run_tokens=invalid)
+
+
+def test_mcp_initial_budget_is_validated_before_submission():
+    pytest.importorskip('mcp')
+    from ruojing.mcp_server import create_server
+    sent = []
+    client = SimpleNamespace(submit=lambda *args, **metadata: sent.append((args, metadata)) or {})
+
+    async def main():
+        server = create_server(client)
+        body = dict(project_id='p', prompt='检查配色', request_id='initial', mode='agent', max_run_tokens=4000)
+        await server.call_tool('submit_task', body)
+        assert sent[0][0][1]['max_run_tokens'] == 4000
+        assert sent[0][1] == dict(channel='mcp', request_id='initial')
+        for invalid in (True, 0, '4000', 1.5, 100_000_001):
+            with pytest.raises(Exception, match='validation'):
+                await server.call_tool('submit_task', {**body, 'max_run_tokens': invalid})
+        assert len(sent) == 1
+
+    asyncio.run(main())
 
 
 def test_refusal_before_dispatch_and_strict_increase(tmp_path):

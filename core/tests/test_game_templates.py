@@ -130,6 +130,39 @@ def test_customizations_only_prepare_a_request_and_do_not_change_the_copied_code
     assert store.list_runs(data["project"]["id"]) == []
 
 
+@pytest.mark.parametrize("persistent", [False, True])
+def test_template_publication_retries_windows_lock_without_partial_or_duplicate_template(creator, monkeypatch, persistent):
+    from pathlib import Path
+
+    project, version, _ = accepted_source(creator)
+    service = creator.app.state.services
+    rename = Path.rename
+    attempts = []
+
+    def temporarily_locked(stage, target):
+        if stage.name.startswith(".template-"):
+            attempts.append((stage, target))
+            if persistent or len(attempts) == 1:
+                error = PermissionError("Controlled Windows rename lock")
+                error.winerror = 5
+                raise error
+        return rename(stage, target)
+
+    monkeypatch.setattr(Path, "rename", temporarily_locked)
+    result = creator.post(f"/api/projects/{project['id']}/templates", json=template_body(version))
+    assert len(set(attempts)) == 1  # Retrying publishes the same reserved identity.
+    assert not list(service.templates.root.glob(".template-*"))
+    if persistent:
+        assert result.status_code == 409 and len(attempts) == 5
+        assert service.templates.list() == []
+    else:
+        assert result.status_code == 201 and len(attempts) == 2
+        assert len(service.templates.list()) == 1
+        saved = service.templates.get(result.json()["id"])
+        assert service.templates.files(saved)["src/config.js"] == b"export const THEME = 'forest';\n"
+    assert service.storage.source_revision(project["id"]) == version["revision"]
+
+
 def test_web_template_preview_uses_frozen_files_without_creating_a_project(creator):
     project, version, _ = accepted_source(creator)
     template = save_template(creator, project, version)

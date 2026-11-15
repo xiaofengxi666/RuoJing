@@ -16,7 +16,7 @@ export default function UndoRunButton({ pid, active, onRestored, onHistory }: { 
     setError('')
     try {
       const result = await api.versions(pid)
-      const version = undoRunCandidate(result.versions, result.current_revision)
+      const version = undoRunCandidate(result.versions, result.current_source_revision ?? result.current_revision)
       if (version) setCandidate({ version, revision: result.current_revision })
       else { notify('当前内容没有可直接撤销的一轮修改，请在版本历史中选择快照。'); onHistory() }
     } catch (error) { notify(errMsg(error)) }

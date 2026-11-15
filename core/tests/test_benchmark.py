@@ -26,7 +26,7 @@ def test_suite_fixed_tasks_and_seed_fault(tmp_path):
 def test_mobile_and_module_tasks_have_independent_inputs_and_assertions(tmp_path):
     spec = suite()
     cases = {item['id']: item for item in spec['cases']}
-    assert len(cases) == 6 and spec['version'] == 4
+    assert len(cases) == 6 and spec['version'] == 5
     assert cases['fix-mobile-layout']['seed'] == 'broken-mobile-layout'
     seed_game(tmp_path / 'mobile', 'broken-mobile-layout')
     assert 'min-height:28px' in (tmp_path / 'mobile/style.css').read_text('utf-8')
@@ -233,6 +233,26 @@ def test_live_runner_cannot_accept_models_unverified_completion(tmp_path, monkey
     assert result['model_requests'] <= 4
     assert not result['after']['passed']
     assert (tmp_path / 'result.json').is_file() and (tmp_path / 'run.json').is_file()
+
+
+def test_live_runner_preserves_agent_quality_and_generation_choices(tmp_path, monkeypatch):
+    import json
+    async def claims_done(*args, **kwargs):
+        return ChatResult(content='已经完成', usage={'prompt_tokens': 30, 'completion_tokens': 8})
+    async def oracle(*args):
+        return {'passed': False, 'checks': {'desktop/core/win': False}, 'scenarios': []}
+    monkeypatch.setattr('ruojing.llm.OpenAICompatible.chat', claims_done)
+    monkeypatch.setattr('ruojing.benchmark.evaluate', oracle)
+    args = SimpleNamespace(max_requests=4, timeout=10, currency='CNY', input_price=None, output_price=None,
+        execution_mode='agent', production_route='engine', quality='high',
+        generation_options={'image': False, 'model3d': False})
+    spec = suite()
+    result = asyncio.run(run_case(spec['cases'][0], spec, tmp_path, 'unused', {'model': 'test'}, args))
+    run = json.loads((tmp_path / 'run.json').read_text('utf-8'))
+    assert run['mode'] == result['execution_mode'] == 'agent'
+    assert run['quality'] == result['quality'] == 'high'
+    assert run['generation_options'] == result['generation_options'] == args.generation_options
+    assert not result['success']
 
 
 def test_skill_trial_uses_live_prompt_and_independent_oracle_in_isolated_home(tmp_path, monkeypatch):

@@ -75,6 +75,8 @@ export type Engine = {
 export type ProviderInfo = { id: string; name: string; configured: boolean; modes?: string[] }
 export type Providers = { image: ProviderInfo[]; model3d: ProviderInfo[] }
 
+export type TeamFusionSettings = { enabled: boolean; lead_model: string; executor_model: string }
+
 export type Settings = {
   llm: {
     base_url: string
@@ -92,6 +94,7 @@ export type Settings = {
     reasoning_effort: 'auto' | 'off' | 'low' | 'high' | 'max'
     role_models: { producer: string; engineer: string; qa: string; summary: string; canvas: string }
     task_models: { routing: string; focused: string; complex: string }
+    team_fusion: TeamFusionSettings
     /** 用户维护的模型能力表；pattern 按模型名包含匹配，先匹配先生效 */
     model_limits: ModelLimit[]
     model_prices: ModelPrice[]
@@ -223,7 +226,7 @@ export type ScheduleFields = { name: string; task: { prompt: string; mode: 'auto
 export type ProjectVersion = {
   id: string; project_id: string; created_at: string; kind: string; label: string
   run_id: string | null; run_status: string | null; parent_id: string | null
-  revision: string; file_count: number; size: number; accepted: boolean; restored_from: string | null
+  revision: string; evidence_revision?: string; file_count: number; size: number; accepted: boolean; restored_from: string | null
 }
 export type VersionDetail = ProjectVersion & {
   changes: { path: string; status: 'added' | 'deleted' | 'modified'; before_size: number; after_size: number; diff: string; binary: boolean; truncated: boolean }[]
@@ -465,6 +468,9 @@ export type AttachmentRef = { kind: 'asset' | 'file'; ref: string }
 export type RunAttachment = AttachmentRef & { name: string; asset_kind?: AssetKind; source?: string }
 
 export type Run = {
+  purpose?: 'creation' | 'verification'
+  verification?: { expected_revision: string; source_revision: string; source_run_id?: string | null; contract_origin: 'post_creation'; contract_hash: string; stale?: boolean }
+  repair_draft?: string
   expert_roles?: string[] | null
   generation_options?: GenerationOptions | null
   conversation_id?: string
@@ -478,6 +484,8 @@ export type Run = {
   workflow?: WorkflowMode
   workflow_steps?: string[]
   requested_mode?: RunMode
+  team_fusion?: TeamFusionSettings
+  fusion_escalations?: { task_id: string; reason: string; at: string }[]
   routing?: { version: number; strategy: 'pending' | 'focused' | 'team'; reason: string; escalated?: boolean;
     history: { strategy: string; reason: string; at: string }[] }
   session_model_calls?: Record<string, { model: string; purpose: string; role: string; tier: string | null;
@@ -529,6 +537,7 @@ export type Run = {
 
 /** List rows omit execution context, outputs, tool arguments and replay events. */
 export type RunSummary = Pick<Run, 'id' | 'project_id' | 'prompt' | 'mode' | 'role' | 'requested_mode' | 'status'
+  | 'purpose' | 'verification'
   | 'conversation_id' | 'conversation_sequence'
   | 'expert_roles' | 'generation_options'
   | 'created_at' | 'finished_at' | 'production_route' | 'creation_stage' | 'validation_brief' | 'feedback_id'
@@ -538,6 +547,15 @@ export type RunSummary = Pick<Run, 'id' | 'project_id' | 'prompt' | 'mode' | 'ro
   plan_proposal?: Pick<PlanProposal, 'summary'> | null
 }
 export type RunPage = { items: RunSummary[]; next_cursor: string | null }
+
+export type DeliveryStatus = {
+  accepted: boolean; state: 'unverified' | 'checking' | 'passed' | 'failed' | 'incomplete' | 'stale'
+  current_revision: string; current_source_revision: string; checked_revision?: string | null
+  run_id: string | null; version_id: string | null; purpose?: 'creation' | 'verification'
+  contract_origin?: 'post_creation' | 'before_creation'; acceptance: AcceptanceContract | null
+  results: AcceptanceResult[]; issues: { severity: string; detail: string; owner?: string }[]
+  reason: string; repair_draft?: string | null
+}
 
 // Named RuoEvent to avoid clashing with the DOM Event type.
 export type ReplayMetadata = { id: string; project_id: string; prompt?: string; created_at?: string }

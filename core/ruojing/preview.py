@@ -81,9 +81,11 @@ class PreviewServer:
 
     def snapshot(self, pid: str, relative: str, parent_origin: str) -> dict:
         """Freeze current source; edits in another run cannot change this preview's assets."""
+        from .delivery import current_delivery
         from .storage import FileConflictError
         with self.storage._lock:
             revision = self.storage.game_revision(pid)
+            source_revision = self.storage.source_revision(pid)
             files, size = {}, 0
             for name in self.storage.list_game_files(pid):
                 path = ordinary_file(self.storage.game_dir(pid), name)
@@ -93,10 +95,9 @@ class PreviewServer:
                 files[name] = path.read_bytes()
             if revision != self.storage.game_revision(pid):
                 raise FileConflictError("工程正在变化，请稍后重新加载试玩")
-            accepted = any(version["revision"] == revision and version["accepted"]
-                           for version in self.storage.history.list(pid))
+            accepted = current_delivery(self.storage, pid, revision=revision)["accepted"]
             url = self.grant_files(f"snapshot:{pid}:{revision}", files, relative, parent_origin, project_id=pid)
-            return dict(url=url, revision=revision, accepted=accepted, snapshot=True)
+            return dict(url=url, revision=revision, source_revision=source_revision, accepted=accepted, snapshot=True)
 
     def grant(self, pid: str, relative: str, parent_origin: str) -> str:
         self.storage.get_project(pid)

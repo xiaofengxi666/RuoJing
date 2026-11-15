@@ -25,6 +25,11 @@ def manifest_revision(files):
     return digest.hexdigest()
 
 
+def evidence_revision(version):
+    """Legacy snapshots predate provenance-aware evidence and retain their file identity."""
+    return version.get("evidence_revision", version["revision"])
+
+
 class ProjectHistory:
     def __init__(self, storage):
         self.storage = storage
@@ -50,6 +55,9 @@ class ProjectHistory:
                 raise HistoryError("版本文件校验值无效")
         if manifest_revision(data["files"]) != data["revision"]:
             raise HistoryError("版本记录校验失败")
+        if "evidence_revision" in data and (not isinstance(data["evidence_revision"], str)
+                or not re.fullmatch(r"[a-f0-9]{64}", data["evidence_revision"])):
+            raise HistoryError("版本验收校验值无效")
         return data
 
     @staticmethod
@@ -69,11 +77,11 @@ class ProjectHistory:
         versions = {v["id"]: v for v in self.list(pid)}
         if not versions:
             return None, set(), set()
-        latest = max(v["created_at"] for v in versions.values())
         parents = {v["parent_id"] for v in versions.values()}
-        # 恢复前备份与恢复记录可能同一毫秒写入，取不是任何版本父节点的那个。
-        tied = sorted((v for v in versions.values() if v["created_at"] == latest), key=lambda v: v["id"])
-        head = next((v for v in tied if v["id"] not in parents), tied[0])["id"]
+        # Audit descendants outrank their ancestors even at the same millisecond
+        # or after a clock rollback. Time only breaks ties between legacy branches.
+        leaves = [v for v in versions.values() if v["id"] not in parents]
+        head = max(leaves or list(versions.values()), key=lambda v: (v["created_at"], v["id"]))["id"]
         chain, cursor = set(), head
         while cursor in versions and cursor not in chain:
             chain.add(cursor)
@@ -89,6 +97,7 @@ class ProjectHistory:
                 raise HistoryError("版本标识无效")
             if (root / "versions" / f"{identity}.json").is_file():
                 return self.get(pid, identity)
+            checked_revision = self.storage.game_revision(pid)
             files = {}
             for name in self.storage.list_game_files(pid):
                 digest, size = self.storage.game_file_digest(pid, name)
@@ -102,15 +111,17 @@ class ProjectHistory:
                     raise HistoryError("已有快照文件损坏，不能保存新版本")
                 files[name] = {"hash": digest, "size": size}
             revision = manifest_revision(files)
-            if revision != self.storage.game_revision(pid):
+            if revision != self.storage.source_revision(pid) or checked_revision != self.storage.game_revision(pid):
                 raise FileConflictError("快照期间工程发生变化，请停止外部编辑后重试")
             if parent_id is None:
-                previous = self.list(pid)
-                parent_id = previous[0]["id"] if previous else None
-            evidence = self._evidence(run, revision) if run else {"accepted": False, "tasks": []}
+                parent_id = self.lineage(pid)[0]
+            evidence = self._evidence(run, checked_revision) if run else {"accepted": False, "tasks": []}
+            if checked_revision != self.storage.game_revision(pid):
+                raise FileConflictError("快照期间工程或模型来源发生变化，请停止外部编辑后重试")
             version = dict(id=identity, project_id=pid, created_at=now(), kind=kind, label=label[:200],
                            run_id=run["id"] if run else None, run_status=run.get("status") if run else None,
-                           parent_id=parent_id, revision=revision, files=files, file_count=len(files),
+                           parent_id=parent_id, revision=revision, evidence_revision=checked_revision,
+                           files=files, file_count=len(files),
                            size=sum(f["size"] for f in files.values()), accepted=evidence["accepted"],
                            evidence=evidence, restored_from=restored_from)
             _write_json(root / "versions" / f"{identity}.json", version)
@@ -226,7 +237,7 @@ class ProjectHistory:
                 for entry in target["files"].values():
                     self.blob(pid, entry)
                 before = self.capture(pid, kind="before_restore", label="恢复前自动备份")
-                if before["revision"] != expected_revision:
+                if evidence_revision(before) != expected_revision:
                     raise FileConflictError("备份期间工程发生变化，请刷新后重试")
                 state = dict(mode="files", workspace=str(self.storage.game_dir(pid)), target_id=identity,
                              label=target["label"], before_id=before["id"], after_id=new_id("ver"))
@@ -249,6 +260,8 @@ class ProjectHistory:
                     path = safe_join(stage, name)
                     _atomic_write(path, self.blob(pid, entry))
                 before = self.capture(pid, kind="before_restore", label="恢复前自动备份")
+                if evidence_revision(before) != expected_revision:
+                    raise FileConflictError("备份期间工程发生变化，请刷新后重试")
                 state = dict(stage=stage.name, backup=backup.name, target_id=identity, label=target["label"],
                              before_id=before["id"], after_id=new_id("ver"))
                 _write_json(marker, state)
@@ -308,7 +321,7 @@ class ProjectHistory:
                 continue
             expected = before["files"].get(name, {}).get("hash")
             self.storage.write_game_bytes(pid, name, self.blob(pid, entry), expected_revision=expected)
-        if self.storage.game_revision(pid) != target["revision"]:
+        if self.storage.source_revision(pid) != target["revision"]:
             raise FileConflictError("恢复期间有新文件加入工程，已保留文件；请检查后继续恢复")
         self.capture(pid, kind="restore", label="恢复：" + state["label"], parent_id=state["before_id"],
                      identity=state["after_id"], restored_from=state["target_id"])

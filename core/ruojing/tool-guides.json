@@ -8,7 +8,7 @@
     "patch_files": {"version": 1, "enabled": true, "instructions": "用途：一次提交有关联的多文件修改。逐项核对 action、path 和当前内容，更新/删除前先读取；保持跨模块导出与调用一致。返回结果后确认全部目标文件，不把局部成功当成整批完成。"},
     "engine_validate": {"version": 1, "enabled": true, "instructions": "用途：检查当前工程的结构、导入、语法或编译。阅读实际返回的 ok、errors 和 revision；修复后必须对新版本重验。静态通过不能证明键盘、触屏、状态转换或画面符合要求，行为验收需真实操作。"},
     "engine_run": {"version": 1, "enabled": true, "instructions": "用途：确认当前工程可启动并收集运行错误。核对检查对象与 revision，不把打开窗口或生成地址当成玩法通过。环境缺失时如实报告，不反复重试同一配置，也不省略独立验收。"},
-    "play_game": {"version": 2, "enabled": true, "instructions": "用途：用真实输入复验固定验收项。每次调用从全新页面开始，场景须包含开始和所需前置步骤；检查 menu/playing/won/lost 等实际状态，手机用 touch，桌面用 key/click。默认入口 index.html；单文件交付请指定 entry 为产物路径并设 standalone=true，检查它是否依赖其他工程文件。把新增行为与既有回归分开列出，断言绑定 criterion_id。先核对按钮和只读状态字段的真实名称；失败时保留证据，不修改观测状态制造通过。"},
+    "play_game": {"version": 3, "enabled": true, "instructions": "用途：用真实输入复验固定验收项。每次调用从全新页面开始，场景须包含开始和所需前置步骤；检查 menu/playing/won/lost 等实际状态，手机用 touch，桌面用 key/click。默认入口 index.html；单文件交付请指定 entry 为产物路径并设 standalone=true，检查它是否依赖其他工程文件。把新增行为与既有回归分开列出，断言绑定 criterion_id。先核对按钮、只读状态字段、实际路径与预期步数；不要为错误预期修改正确玩法。选择器须唯一命中可交互目标；多个可操作匹配需用 id 等限定。负向冻结检查用 unchanged，预期按钮不可操作时可显式 allow_blocked=true，阻止输入会留证但不能替代正向操作覆盖。失败时保留证据，不修改观测状态制造通过。"},
     "review_playtest": {"version": 1, "enabled": true, "instructions": "用途：检查本次真实试玩截图的可读性、布局与反馈。引用当前任务的 evidence_id，并把 focus 限定为本次需求和固定清单。截图只支持可见判断，不用于证明交互、帧率或趣味性；修复后使用新版本证据。"},
     "report_experience": {"version": 1, "enabled": true, "instructions": "用途：汇总真实操作和截图检查。逐项核对清单与所需设备、证据 revision、视觉评审及未验证项。存在必需功能失败或缺失证据时报告未通过；问题注明责任角色、复现操作与预期，不把建议升级为未经证实的事实。"},
     "report_qa": {"version": 1, "enabled": true, "instructions": "用途：提交最终验收。基于当前工程实际校验与运行结果，以及清单要求的试玩证据逐项判断；历史通过不能替代改动后复验。检查新增行为和受影响的已有功能，报告未验证项和具体责任归属；不要只复述上游完成声明。"},

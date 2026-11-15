@@ -306,7 +306,8 @@ def test_real_browser_visual_capture_waits_for_assets_and_reuses_seed(tmp_path):
     assert first["ok"] and second["ok"], (first, second)
     assert first["initial"]["state"]["phase"] == "ready"
     assert first["initial"]["state"]["sample"] == second["initial"]["state"]["sample"]
-    assert first["capture_environment"] == dict(width=800, height=600, device_scale_factor=1, seed=17)
+    assert first["capture_environment"] == dict(width=800, height=600, device_scale_factor=1, seed=17,
+                                               touch_emulation_enabled=False)
     assert first["screenshots"][0]["width"] == 800 and first["screenshots"][0]["height"] == 600
 
 
@@ -426,6 +427,9 @@ def test_experience_gate_rejects_missing_failed_stale_and_partial_evidence(servi
                        lambda data: data[records[0]["id"]].update(revision="old"),
                        lambda data: data[records[1]["id"]].update(input_actions=["click"]),
                        lambda data: data[records[0]["id"]].pop("visual_review"),
+                       lambda data: data[records[1]["id"]].update(checks=[
+                           {**check, "operator": "unchanged"} if check["area"] == "controls" else check
+                           for check in data[records[1]["id"]]["checks"]]),
                        lambda data: data[records[1]["id"]].update(checks=[])):
             ctx.state["playtests"] = copy.deepcopy(pristine)
             change(ctx.state["playtests"])

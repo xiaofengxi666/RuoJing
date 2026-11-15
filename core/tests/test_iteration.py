@@ -141,7 +141,8 @@ def test_disabled_memory_does_not_collect_feedback(http):
     assert http.app.state.services.storage.memory.list(p["id"]) == []
 
 
-def test_stage_brief_feedback_and_budget_are_frozen_in_real_submission(services):
+@pytest.mark.parametrize('limit, expected', [(None, 6000), (4000, 4000), (20000, 10000)])
+def test_stage_brief_feedback_and_budget_are_frozen_in_real_submission(services, limit, expected):
     svc = services(lambda *_: reply("完成"))
     pid = svc.storage.create_project("iteration", "web", "2d", creation_stage="prototype")["id"]
     svc.storage.write_game_file(pid, "index.html", "<h1>play</h1>")
@@ -154,11 +155,12 @@ def test_stage_brief_feedback_and_budget_are_frozen_in_real_submission(services)
             await asyncio.Event().wait()
         team._execute = hold
         body = RunInput(prompt="调整提示并复验", mode="expert", role="web_engineer", quality="high", feedback_id=saved["id"],
-                        validation_brief=brief() | {"max_tokens": 10000})
+                        validation_brief=brief() | {"max_tokens": 10000}, max_run_tokens=limit)
         run = team.gateway.submit(pid, body, request_id="iteration")
         try:
             assert run["creation_stage"] == "prototype"
-            assert run["runtime_settings"]["max_run_tokens"] == 6000
+            assert run["runtime_settings"]["max_run_tokens"] == expected
+            assert svc.settings.get('agent.max_run_tokens') == 6000
             assert not run["production"]["polish"] and run["quality"] == "high"
             assert run["iteration_feedback"]["id"] == saved["id"]
             assert team.gateway.submit(pid, body, request_id="iteration") is run
@@ -206,7 +208,9 @@ def test_legacy_requests_and_quality_keep_their_previous_behavior(services):
             await asyncio.Event().wait()
         team._execute = hold
         body = RunInput(prompt="原有请求", mode="expert", role="web_engineer")
-        legacy = body.model_dump(exclude={"harness_id", "creation_stage", "validation_brief", "feedback_id", "permission_mode", "full_access_confirmed", "conversation_id"})
+        legacy = body.model_dump(exclude={"harness_id", "creation_stage", "validation_brief", "feedback_id",
+            "permission_mode", "full_access_confirmed", "conversation_id", "expert_roles", "generation_options",
+            "max_run_tokens"})
         expected = hashlib.sha256(json.dumps(legacy, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
         run = team.gateway.submit(pid, body, request_id="legacy")
         try:

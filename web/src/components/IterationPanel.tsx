@@ -1,20 +1,23 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { api, errMsg } from '../api'
-import type { IterationDraft, IterationFeedback, IterationFeedbackInput, Project } from '../types'
+import { API_BASE, api, errMsg } from '../api'
+import type { IterationDraft, IterationFeedback, Project } from '../types'
 import { DECISION_LABELS } from '../iteration'
+import { blankPlaytestDraft, draftKey, isPlaytestDraft, type PlaytestDraft } from '../drafts'
+import { useDraft } from '../useDraft'
 import { ValidationBriefSummary } from './ValidationBriefEditor'
 import './iteration.css'
 
-type Form = Omit<IterationFeedbackInput, 'request_id' | 'expected_revision' | 'confirmed'>
-const blank = (): Form => ({ reviewer: '', player: 'self', understanding: 'unknown', replay: 'unknown',
-  observations: '', highlights: '', decision: 'adjust', reason: '', next_change: '' })
+type Form = PlaytestDraft
 
 export default function IterationPanel({ project, revision, onDraft, readOnly = false, filterRevision, initiallyOpen = false, onCollapse }: {
   project: Project; revision?: string; onDraft?: (draft: IterationDraft) => void; readOnly?: boolean; filterRevision?: string; initiallyOpen?: boolean; onCollapse?: () => void
 }) {
   const [items, setItems] = useState<IterationFeedback[]>([])
   const [currentRevision, setCurrentRevision] = useState('')
-  const [form, setForm] = useState<Form>(blank)
+  const formDraft = useDraft(!readOnly && revision ? draftKey(API_BASE || window.location.origin, project.id, 'playtest', revision) : null,
+    blankPlaytestDraft, isPlaytestDraft)
+  const form = formDraft.value
+  const setForm = formDraft.setValue
   const [confirmed, setConfirmed] = useState(false)
   const [busy, setBusy] = useState(false)
   const [loaded, setLoaded] = useState(false)
@@ -35,17 +38,19 @@ export default function IterationPanel({ project, revision, onDraft, readOnly = 
   const stale = !!revision && !!currentRevision && revision !== currentRevision
   const save = async (event: React.FormEvent) => {
     event.preventDefault()
-    if (busy || !confirmed || !revision || stale) return
+    if (busy || !confirmed || !revision || stale || !formDraft.ready) return
     const payload = { ...form, reviewer: form.reviewer.trim(), observations: form.observations.trim(), reason: form.reason.trim(),
       highlights: form.highlights.trim(), next_change: form.decision === 'stop' ? '' : form.next_change.trim(), expected_revision: revision, confirmed: true as const }
     const serialized = JSON.stringify(payload)
+    const submittedDraft = formDraft.capture()
     if (request.current?.payload !== serialized) request.current = { payload: serialized, id: crypto.randomUUID() }
     setBusy(true); setError(''); setNotice('')
     try {
       const saved = await api.addIteration(project.id, { ...payload, request_id: request.current.id })
       setItems(prev => [saved, ...prev.filter(item => item.id !== saved.id)])
       setNotice(saved.memory_warning || '反馈与决定已保存。生成草稿后仍可编辑，发送才开始制作。')
-      setForm(prev => ({ ...blank(), reviewer: prev.reviewer, player: prev.player })); setConfirmed(false); request.current = null
+      if (formDraft.clearIfUnchanged(submittedDraft)) setForm({ ...blankPlaytestDraft(), reviewer: form.reviewer, player: form.player })
+      setConfirmed(false); request.current = null
     } catch (e) { setError(errMsg(e)); void refresh().catch(() => {}) }
     finally { setBusy(false) }
   }
@@ -64,8 +69,10 @@ export default function IterationPanel({ project, revision, onDraft, readOnly = 
       <ValidationBriefSummary stage={project.creation_stage} brief={project.validation_brief}/>
       {stale && <p role="alert">工程已变化，请点击试玩区“重新加载”，再次试玩后提交。</p>}
       {!revision && <p role="status">等待当前工程试玩准备完成。</p>}
+      {revision && !formDraft.ready && <p role="status">正在恢复此版本的试玩草稿…</p>}
+      {formDraft.warning && <p role="status" className="editor-notice">{formDraft.warning}</p>}
       <form onSubmit={save}>
-        <fieldset className="iteration-fields" disabled={busy || !loaded || !revision || stale}>
+        <fieldset className="iteration-fields" disabled={busy || !loaded || !revision || stale || !formDraft.ready}>
           <div className="iteration-grid">
             <label>记录人（自行填写）<input name="reviewer" required maxLength={80} value={form.reviewer} onChange={e => update('reviewer', e.target.value)} placeholder="姓名或昵称"/></label>
             <label>谁进行了试玩<select name="player" value={form.player} onChange={e => update('player', e.target.value as Form['player'])}><option value="self">我自己</option><option value="other">其他玩家，我记录观察</option></select></label>

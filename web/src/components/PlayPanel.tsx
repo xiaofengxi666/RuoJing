@@ -40,11 +40,11 @@ export default function PlayPanel({ project, active = false, versionSignal, onRe
 
   useEffect(() => {
     let current = true
-    if (!active && project.preview_url) void api.iterations(project.id).then(result => {
-      if (current) setLatestRevision(result.current_revision)
+    if (!active && project.preview_url) void api.delivery(project.id).then(result => {
+      if (current) { setLatestRevision(result.current_revision); setAccepted(result.accepted && result.current_revision === previewRevision) }
     }).catch(() => {})
     return () => { current = false }
-  }, [project.id, project.updated_at, versionSignal, active])
+  }, [project.id, project.updated_at, versionSignal, active, previewRevision])
 
   // 每次重新加载都从干净的错误列表开始。
   useEffect(() => { setShowIssues(false) }, [src, nonce])
@@ -93,7 +93,7 @@ export default function PlayPanel({ project, active = false, versionSignal, onRe
           <div className="panel-toolbar">
             <span className={'status-chip ' + (accepted ? 'good' : 'warn')}>
               <i />
-              {accepted ? '已验收版本' : '可玩草稿'}
+              {accepted ? '所选范围验证通过' : '尚未验证通过'}
             </span>
             <span className="toolbar-hint ellipsis">{previewRevision ? `版本 ${previewRevision.slice(0, 8)}` : '准备预览'}</span>
             <span className="grow" />

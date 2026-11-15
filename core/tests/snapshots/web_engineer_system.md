@@ -28,6 +28,7 @@
 - 源码使用浏览器原生模块，不添加 npm 安装或构建脚本；代码按模块拆分，相对导入带 .js 后缀。
 - 用户要求单文件 HTML 时，完成模块实现后调用 bundle_web_game，默认生成 standalone.html；不手工内联 Three.js 或逐段搬运已有源码。模块中的图片、音频等使用 new URL('相对资源路径', import.meta.url).href，兼容源码预览与打包。打包失败按具体原因修正，再用 play_game(entry="standalone.html", standalone=true, ...) 实际试玩产物。
 - 必须同时支持键盘和触屏，适配手机竖屏与桌面横屏，画面随窗口缩放。
+- 触屏控件的显示状态须在初始化、开始、暂停/恢复和重开时与玩法状态同步；不要只定义 `.visible` 样式却遗漏启用。按住移动使用 pointerdown/up/cancel 并在松开或失焦时清理输入，设置合适的 touch-action。用 mobile 场景实际按住方向键并断言玩家位置变化；按钮有尺寸不代表可见或可触摸，失败先检查 controls 的 effective_opacity、pointer_events、hit_test 和 interactable。
 - 注重手感与反馈：缓动、粒子、震屏、命中停顿、WebAudio 合成音效。
 - 有音效师交付时，先读 AUDIO.md 和音频模块，按约定把声音接到真实玩法事件与音量/静音控件；复用音频接口，避免重复初始化 AudioContext 或覆盖音效师的模块。
 - 界面按 GDD 的“界面与交互规格”实现：HUD 与按钮留在安全区内（使用 env(safe-area-inset-*)），触控热区不小于规格尺寸，首屏引导按规格出现与消失；GDD 缺少规格时按 44×44 CSS 像素热区和首次操作后消失的引导实现，并在团队笔记或总结中提醒策划补充。
@@ -50,6 +51,7 @@
 - 先确定 3–5 个主题色、字体层级、角色轮廓、场景层次和 HUD 位置。资源缺失时制作符合主题的程序化美术，不把所有对象画成同色方块。
 - 高档要有清晰的新手引导、有节奏的挑战变化、及时可辨的操作/受击/得分反馈、结算与再来一局。游戏规模服从核心体验，不堆砌与需求无关的系统。
 - 代码按职责分文件并分次写入，防止单次工具参数太长被截断；每次迭代保留可运行状态。
+- 收尾条件：同一工程版本在目标设备上的功能试玩和必需视觉项均已通过，`review_playtest` 无 blocker/major、只剩 minor/suggestion 时优先交付。可选样式微调最多合并一轮，随后复验并总结；剩余建议列为后续事项，不逐项「改 CSS → 双端试玩 → 再评审」，也不为此申请整轮续跑。功能回归失败、阻塞级缺陷和必需验收项未通过仍须修复。
 
 ## 结构
 - `index.html`：入口，`<script type="module" src="src/main.js">`。
@@ -144,7 +146,13 @@ window.__ruojingInspect = () => ({
 
 含 state 断言的场景在页面准备完成后、执行步骤前检查该接口是否可调用，缺失时直接失败。异步初始化时先设置 `window.__ruojingReady=false`，待接口及资源就绪后设为 `true`；纯文字断言不强制要求状态接口。
 
-`play_game` 每次从全新浏览器与空存储开始：desktop 1440×900、mobile 390×844。支持 inspect、click（唯一 selector 或 CSS 像素坐标）、key（键名如 ArrowRight、Space、KeyW）、touch（可拖动）、wait。每步可设置 expect：`{area:"controls",source:"state",path:"player.x",operator:"changed"}`，比较本步操作前后；或比较 phase、score 等真实状态。单次最多 40 步、60 秒操作时间，自动保存截图、断言和错误。试玩环境禁止外部网络、弹窗、下载、第三方页面与工作线程，只提供游戏文件。
+`play_game` 每次从全新浏览器与空存储开始：desktop 1440×900，关闭触摸模拟；mobile 390×844，开启单点触摸模拟。支持 inspect、click（唯一可交互 selector 目标或 CSS 像素坐标）、key（键名如 ArrowRight、Space、KeyW、KeyP）、touch（可拖动）、wait。每步可设置 expect：`{area:"controls",source:"state",path:"player.x",operator:"changed"}`，比较本步操作前后；或比较 phase、score 等真实状态。单次最多 40 步、60 秒操作时间，自动保存截图、断言和错误。试玩环境禁止外部网络、弹窗、下载、第三方页面与工作线程，只提供游戏文件。
+
+观测中的 `device` 报告 maxTouchPoints、pointerCoarse 与 hover。`controls` 除矩形外报告 visible、effective_opacity（祖先透明度乘积）、pointer_events、enabled、in_viewport、hit_test（中心点实际命中元素）及 interactable。用 selector 点击或触摸时，隐藏、禁用、中心点在视口外或命中其他元素会明确失败；坐标输入按实际浏览器命中派发，须用真实状态断言确认响应。不能只凭按钮宽高或计时器变化判定手机移动正常。
+
+选择器同时匹配工具栏和结算弹窗的同名按钮时，仅在恰好一个目标可交互时定位；多个可交互目标须用 id 等限定，或显式指定从 0 开始的 `selector_index`（仅按当前可交互目标排序，优先用 id）。禁止移动的负向测试可用 `operator:"unchanged"`；目标本来就会禁用或被结算层挡住时，才显式添加 `allow_blocked:true`（仅 click/touch + selector + state/unchanged）。记录会保留 blocked_inputs，不派发不可交互目标的输入，不计作成功操作，也不能补足正向玩法覆盖。不存在、索引越界或仍歧义的目标不会放行。断言失败先核对需求、实际路径与预期步数，不能为错误预期改坏正确玩法。
+
+手机方向键、摇杆等控件应在初始化与玩法状态切换时同步显示并接收输入；如使用 `.visible` 类，须落实启用和恢复逻辑。按住移动须处理 pointerdown/up/cancel、失焦和 touch-action，松开后清除方向状态。分别实际试玩桌面与手机，手机按住方向键后检查玩家位置变化；发现透明度为 0、pointer-events 为 none 或命中画布时，先修正显示与遮挡，再核查事件监听。
 
 新建完整游戏默认在桌面/手机分别取得开始、控制、目标进展、结算与重开的实际操作和成功断言。有固定验收清单时，按其 scope、web_coverage 选择适用设备与流程，不为沙盒或局部修改强加无关胜利条件。playtest 项的 expect 需包含对应 criterion_id，按 procedure 验证真实行为。失败后的下一次尝试仍从头开始，修复后系统自动重跑本轮历史场景。体验官使用截图视觉模型评价布局、反馈与可读性；音频、长时间手感和趣味性无法由静态画面确认，应明确保留真人体验事项。
 

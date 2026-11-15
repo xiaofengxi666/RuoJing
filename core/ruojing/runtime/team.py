@@ -8,13 +8,15 @@ from collections import OrderedDict
 from dataclasses import replace
 
 from ..events import now
+from ..config import TeamFusionSettings
 from ..acceptance import acceptance_error, contract_hash, engine_actions, fallback_contract, normalize_contract
 from ..llm import LLMError
 from ..capabilities import engineer_for
 from ..quality import quality_snapshot
 from ..iteration import STAGES, ValidationBrief, ensure_idle, resolve_feedback
 from ..playtesting import scenario_key
-from ..storage import new_id, safe_join
+from ..storage import FileConflictError, new_id, safe_join
+from ..verification import TOOLS as VERIFICATION_TOOLS, assert_revision, repair_draft
 from ..pricing import summarize_calls
 from ..run_status import ACTIVE, EXECUTING, TERMINAL
 from .agent import Agent
@@ -297,12 +299,19 @@ class Team:
               permission_mode: str = "auto", character_stage: dict | None = None,
               persist_project_settings: bool = True, full_access_confirmed: bool = False,
               development_team: dict | None = None, conversation_id: str | None = None,
-              expert_roles: list[str] | None = None, generation_options: dict | None = None) -> dict:
+              expert_roles: list[str] | None = None, generation_options: dict | None = None,
+              max_run_tokens: int | None = None, verification: dict | None = None) -> dict:
+        if max_run_tokens is not None and (type(max_run_tokens) is not int or not 1 <= max_run_tokens <= 100_000_000):
+            raise ValueError("运行 Token 总预算须为 1 至 100000000 的整数")
         if permission_mode not in {"ask", "auto", "full"}:
             raise ValueError("权限模式须为 ask、auto 或 full")
         if permission_mode == "full" and not full_access_confirmed:
             raise ValueError("启用完全访问前必须明确确认本机文件与命令执行风险")
         project = self.services.storage.get_project(pid)
+        if verification:
+            if project["engine"] != "web" or mode != "team" or persist_project_settings:
+                raise ValueError("版本验证须使用 Web 检查流程且不得覆盖创作设置")
+            assert_revision(self.services.storage, pid, verification["expected_revision"])
         creation_stage = creation_stage if creation_stage is not None else (None if character_stage else project.get("creation_stage"))
         if creation_stage is not None and creation_stage not in STAGES:
             raise ValueError("请选择有效的创作阶段")
@@ -388,6 +397,14 @@ class Team:
             if role not in harness.roles:
                 raise ValueError(f"未知的专家：{role}")
             role = self._fit_role(role, project, role_scope)
+        fusion = TeamFusionSettings.model_validate(self.services.settings.get("llm.team_fusion", {}))
+        fusion_enabled = fusion.enabled and mode == "team" and not verification
+        if fusion_enabled:
+            if not fusion.lead_model or not fusion.executor_model:
+                raise ValueError("启用专家团混合模式前，请填写领导模型和执行模型")
+            if ((expert_roles is not None and "qa" not in expert_roles)
+                    or (profile and not any(member["role"] == "qa" for member in profile["members"]))):
+                raise ValueError("专家团混合模式需要 QA 负责领导模型验收，请勾选 QA 或关闭混合模式")
         context = self.services.context_snapshot(project, prompt, skill_ids,
                                                  role=role if mode == "expert" else None, knowledge_enabled=knowledge_enabled)
         if mode == "agent":
@@ -407,6 +424,20 @@ class Team:
                    plan_summary="", tasks=[], notes=[], replans=[], summary="", error="", created_at=now(), finished_at=None,
                    usage={"prompt_tokens": 0, "completion_tokens": 0})
         run["context"] = context
+        if fusion_enabled:
+            run["team_fusion"] = fusion.model_dump()
+            run["fusion_escalations"] = []
+        if verification:
+            from ..visual import bind_visual_targets
+            contract = bind_visual_targets(self.services.storage, pid,
+                normalize_contract(verification["acceptance"], "web"))
+            run.update(purpose="verification", acceptance=contract,
+                       verification=dict(expected_revision=verification["expected_revision"],
+                           source_revision=self.services.storage.source_revision(pid),
+                           source_run_id=verification.get("source_run_id"),
+                           contract_origin="post_creation", contract_hash=contract_hash(contract)))
+        else:
+            run["purpose"] = "creation"
         if permission_mode == "full":
             # The high-risk grant is a run-level fact, separate from tool-call approvals.
             # Keep its origin visible in the permission audit without storing prompts or secrets.
@@ -425,6 +456,8 @@ class Team:
             run["plan_summary"] = str(canvas_plan.get("summary") or "")
         if canvas:
             run["canvas"] = canvas
+        from ..admissions import reserve_sequence
+        run["admission_sequence"] = reserve_sequence(self.services.storage, pid)
         self.services.storage.conversations.bind(run, conversation_id)
         project_updates = dict(production_route=production_route, creation_mode=requested_mode,
                                generation_options=generation_options)
@@ -444,6 +477,8 @@ class Team:
             # 计划确认：制作人提交计划后暂停，等用户批准或提出修改意见再执行；目标模式下自动持续执行。
             run["review_plan"] = bool(review_plan) and not bool(goal_mode)
         run["runtime_settings"] = self.services.settings.section("agent")
+        if max_run_tokens is not None:
+            run["runtime_settings"]["max_run_tokens"] = max_run_tokens
         if brief and brief.get("max_tokens"):
             configured = int(run["runtime_settings"].get("max_run_tokens", 0) or 0)
             run["runtime_settings"]["max_run_tokens"] = min(configured, brief["max_tokens"]) if configured else brief["max_tokens"]
@@ -497,6 +532,8 @@ class Team:
 
     def steer(self, rid: str, text: str, request_id: str, *, visual_decision=None, target_task_id=None) -> dict:
         run = self.get(rid)
+        if run.get("purpose") == "verification":
+            raise ValueError("验证的版本与清单已固定，请取消后重新验证，或另起修复任务。")
         items = run.setdefault("steering", [])
         previous = next((item for item in items if item["id"] == request_id), None)
         if previous:
@@ -673,6 +710,8 @@ class Team:
                     and run.get("pause_reason") != "rate_limited"):
                 try:
                     self.resume(run["id"])
+                except FileConflictError:
+                    pass  # Stale verification was closed durably; it must not stop core startup.
                 except RecoveryRequired:
                     pass  # Another live process owns the run; do not change its snapshot.
 
@@ -689,6 +728,17 @@ class Team:
                 raise RecoveryRequired("只能恢复被中断的运行。")
             self.services.bus.restore(rid, run.get("events", []))
             self.runs[rid] = run
+            if run.get("purpose") == "verification":
+                try:
+                    assert_revision(self.services.storage, run["project_id"], run["verification"]["expected_revision"])
+                except FileConflictError as error:
+                    run["verification"]["stale"] = True
+                    run["error"] = str(error)
+                    run["repair_draft"] = repair_draft(run)
+                    self._cancel_tasks(run)
+                    self._set_status(run, "incomplete")
+                    self._cache_terminal(run)
+                    raise
             if run.get("runtime_version") != 1:
                 raise JournalError("此运行没有兼容的检查点，不能自动恢复。")
             try:
@@ -836,6 +886,8 @@ class Team:
             acquired = True
             project_lease = RunLease(self.services.storage.project_dir(pid) / "runtime" / "project")
             self.services.storage.history.recover_restore(pid)
+            if run.get("purpose") == "verification":
+                assert_revision(self.services.storage, pid, run["verification"]["expected_revision"])
             if run.get("iteration_feedback") and not run.get("base_version_id"):
                 # A queued task must not apply feedback to a version changed before execution.
                 resolve_feedback(self.services.storage, pid, run["iteration_feedback"]["id"])
@@ -870,6 +922,12 @@ class Team:
             self._cancel_tasks(run)
             run.update(error=str(error), pending_calls=[])
             self._set_status(run, "incomplete")
+        except FileConflictError as error:
+            if run.get("verification"):
+                run["verification"]["stale"] = True
+            run["error"] = str(error)
+            self._cancel_tasks(run)
+            self._set_status(run, "incomplete")
         except (RecoveryRequired, JournalError) as error:
             run["error"] = str(error)
             if isinstance(error, RunBudgetPause):
@@ -896,6 +954,14 @@ class Team:
                 run["finished_at"] = None if run["status"] == "interrupted" else now()
                 await dispatch_hook(self._ctx(run, None, "producer"), "run_end", phase=run["phase"], status=run["status"])
                 if project_lease and run["status"] != "interrupted":
+                    run["delivery_revision"] = self.services.storage.game_revision(pid)
+                    if run.get("verification"):
+                        if run["delivery_revision"] != run["verification"]["expected_revision"]:
+                            run["verification"]["stale"] = True
+                            run["error"] = "验证期间工程或模型来源已变化，请重新验证。"
+                            self._set_status(run, "incomplete")
+                        if run["status"] != "completed":
+                            run["repair_draft"] = repair_draft(run)
                     self._record_version(run)
                     try:
                         if self.services.settings.get("memory.enabled", True):
@@ -934,10 +1000,15 @@ class Team:
 
     async def _execute_project(self, run: dict) -> None:
         pid = run["project_id"]
+        if run.get("purpose") == "verification":
+            await self._execute_verification(run)
+            return
         self.services.ensure_scaffold(pid)
         project = self.services.storage.get_project(pid)
         if run["phase"] == "plan":
             if canvas_plan := run.get("canvas_plan"):
+                if run.get("team_fusion"):
+                    canvas_plan = await self._lead_fixed_plan(run, project, canvas_plan)
                 run["plan_summary"] = str(canvas_plan.get("summary") or "")
                 if run.get("review_plan"):
                     run.update(proposal=dict(plan=canvas_plan, round=1, history=[]), phase="review")
@@ -959,6 +1030,8 @@ class Team:
             else:
                 self._set_status(run, "planning")
                 plan = await self._plan(run, project)
+                if run.get("team_fusion") and not run.get("session_model_calls", {}).get("plan"):
+                    plan = await self._lead_fixed_plan(run, project, plan)
                 if run.get("review_plan"):
                     run.update(proposal=dict(plan=plan, round=1, history=[]), phase="review")
                     self._save(run)
@@ -992,6 +1065,35 @@ class Team:
                 run["summary"] = f"本次运行{label}：{run['error']}\n\n{run['summary']}"
             self._set_status(run, status)
             break
+
+    async def _execute_verification(self, run):
+        """Check a fixed snapshot. No scaffold, planning, repairs or session extension."""
+        pid = run["project_id"]
+        expected = run["verification"]["expected_revision"]
+        assert_revision(self.services.storage, pid, expected)
+        if contract_hash(run["acceptance"]) != run["verification"]["contract_hash"]:
+            raise ValueError("固定验证清单校验失败，请重新提交验证")
+        if run["phase"] == "plan":
+            play = self._task("verify_play", "playtester", "检查固定版本的实际交互",
+                "仅检查当前文件，按已固定的事后验证清单实际操作并提交 report_experience。"
+                "禁止修改、导入、自动修复、委派或降低清单要求；受阻时保留证据与未验证项。")
+            qa = self._task("verify_qa", "qa", "按固定清单核对证据",
+                "只读检查当前工程，对照事后固定清单执行所需引擎检查，读取实际源码并提交 report_qa。"
+                "禁止修改或修复；缺失、失败与人工确认项如实报告。")
+            qa["depends_on"] = [play["id"]]
+            run.update(tasks=[play, qa], phase="tasks", acceptance_version=1, playtest_version=1,
+                       final_playtest_id=play["id"], final_qa_id=qa["id"], plan_summary="固定版本：实际试玩 → QA 证据核对")
+            self._emit(run, "plan.created", {"summary": run["plan_summary"], "tasks": run["tasks"]})
+            self._save(run)
+        self._set_status(run, "running")
+        if run["phase"] == "tasks":
+            await self._run_tasks(run)
+            run["phase"] = "summary"
+            self._save(run)
+        assert_revision(self.services.storage, pid, expected)
+        status, run["error"] = self._delivery_state(run)
+        run["summary"] = await self._summarize(run, self.services.storage.get_project(pid))
+        self._set_status(run, status)
 
     async def _apply_steering(self, run, project):
         self._escalate_route(run, "用户追加了要求，重新评估范围并安排后续任务")
@@ -1243,10 +1345,11 @@ class Team:
         result = await agent.run(brief)
         self._add_usage(run, result.usage, ctx.session_id, result.model_calls)
         plan = ctx.state.get("plan")
-        if not plan and automatic:
+        if not plan and (automatic or run.get("team_fusion")):
             primary = self.services.model_name(role.id, "routing") or self.services.settings.get("llm.model")
             stronger = self.services.settings.get("llm.task_models.complex", "").strip()
-            if not complex_retry and result.termination_reason in CAPACITY_FAILURES and stronger and stronger != primary:
+            if (not run.get("team_fusion") and not complex_retry
+                    and result.termination_reason in CAPACITY_FAILURES and stronger and stronger != primary):
                 self._set_route(run, "team", "初始规划未提交有效计划，使用复杂制作模型重试一次", escalated=True)
                 return await self._plan(run, project, feedback=feedback, round_no=round_no,
                                         previous=previous, complex_retry=True)
@@ -1271,6 +1374,44 @@ class Team:
                 strategy, reason = "team", "使用指定专家团的协作流程"
             self._set_route(run, strategy, reason)
         return plan
+
+    async def _lead_fixed_plan(self, run, project, template):
+        """Let the leader refine fixed steps without discarding user constraints or canvas metadata."""
+        scope = run
+        if profile := run.get("context", {}).get("team"):
+            scope = {**run, "expert_roles": [member["role"] for member in profile["members"]]}
+        template = constrain_plan(template, scope, self._roles(run), project["engine"])
+        role = self._roles(run)["producer"]
+        ctx = self._ctx(run, None, role.id, session_id="plan:lead")
+        ctx.state["plan_review"] = bool(run.get("review_plan"))
+        agent = Agent(role, self.services.model, registry, ctx, system=self._system(role, project, run),
+                      max_steps=8, stop_tools=frozenset({"submit_plan"}))
+        result = await agent.run(
+            "本次使用专家团混合模式，你是领导模型。先读取工程和必要源码，再为下列固定流程补充清晰的执行说明、"
+            "接口约定、文件归属与自测要求，调用 submit_plan。保留全部任务 id、role 和 depends_on，"
+            "不得新增或删除步骤，不放宽原有验收标准、制作方式与生成权限。原任务约束仍然有效。"
+            "验收清单非空时原样提交；缺少清单时建立具体可验证的清单。\n"
+            f"用户需求：{run['prompt']}\n固定流程：" + json.dumps(template, ensure_ascii=False))
+        self._add_usage(run, result.usage, ctx.session_id, result.model_calls)
+        proposal = ctx.state.get("plan")
+        if not proposal:
+            raise LLMError(result.text or "领导模型未提交有效的制作计划", code=result.termination_reason)
+        proposed = {task["id"]: task for task in proposal["tasks"]}
+        if set(proposed) != {task["id"] for task in template["tasks"]} or any(
+                task["role"] != proposed[task["id"]]["role"]
+                or set(task.get("depends_on", [])) != set(proposed[task["id"]].get("depends_on", []))
+                for task in template["tasks"]):
+            raise LLMError("领导模型改变了固定流程的任务或依赖，请重新规划后再执行。", code="invalid_fusion_plan")
+        tasks = [{**task, "instructions": task["instructions"] + "\n\n领导模型补充：\n" + proposed[task["id"]]["instructions"],
+                  "required_artifacts": list(dict.fromkeys([*task.get("required_artifacts", []),
+                      *proposed[task["id"]].get("required_artifacts", [])]))} for task in template["tasks"]]
+        from ..tools.builtin import PlannedTask, _artifact_clash
+        if _artifact_clash(ctx, [PlannedTask.model_validate({**proposed[task["id"]],
+                "required_artifacts": task["required_artifacts"]}) for task in tasks]):
+            raise LLMError("领导模型补充的产出与原任务存在并发写入冲突，请重新划分文件归属。", code="invalid_fusion_plan")
+        return {**template, "summary": proposal["summary"], "tasks": tasks,
+                "acceptance": template.get("acceptance") or proposal.get("acceptance"),
+                "questions": proposal.get("questions", [])}
 
     def _selected_maker(self, run, project):
         roles = selected_roles(run)
@@ -1432,7 +1573,7 @@ class Team:
 
     async def _run_tasks(self, run: dict) -> None:
         """Only pending tasks start; tasks finished in earlier rounds just satisfy dependencies."""
-        if run.get("mode") != "agent" and schedule_reviews(self, run):
+        if run.get("mode") != "agent" and run.get("purpose") != "verification" and schedule_reviews(self, run):
             check_graph(run["tasks"])
             self._emit(run, "plan.created", {"summary": "已安排针对性专家交叉复核", "tasks": run["tasks"]})
             self._save(run)
@@ -1452,6 +1593,8 @@ class Team:
         return max((SLOW_TOOLS.get(tool, 0) for tool in role.tools), default=0) if role else 0
 
     async def _work(self, run: dict, task: dict) -> None:
+        if run.get("purpose") == "verification":
+            assert_revision(self.services.storage, run["project_id"], run["verification"]["expected_revision"])
         spec = TaskSpec.from_mapping(task)
         require_task_approval(self.services.storage, run, task)
         ctx = self._ctx(run, spec.id, spec.role)
@@ -1689,7 +1832,7 @@ class Team:
         run["recovery"]["replans"] = round_no
         plan = ctx.state.get("plan")
         if not plan:
-            if result.status == "failed":
+            if result.status == "failed" or run.get("team_fusion"):
                 # 模型本身不可用时，原样重试只会再次失败。
                 self._emit(run, "log", {"level": "error", "message": f"重新规划失败：{result.text}"})
                 self._set_status(run, "running")
@@ -1704,6 +1847,8 @@ class Team:
         self._ensure_selected_checks(run, tasks, run["tasks"])
         for task in tasks:
             task.update(failure_ids=list(failure_ids), recovery_round=f"replan:{round_no}")
+        self._fusion_escalate(run, tasks, [task for task in unfinished
+            if task.get("termination_reason") in CAPACITY_FAILURES], "执行模型未完成任务，领导模型接管此项补救")
         run["tasks"].extend(tasks)
         run.setdefault("replans", []).append({"round": round_no, "summary": plan["summary"],
                                               "replaced": [t["id"] for t in unfinished], "tasks": [t["id"] for t in tasks]})
@@ -1798,9 +1943,25 @@ class Team:
         for task in followup:
             task.setdefault("failure_ids", list(failure_ids))
             task["recovery_round"] = f"fix:{round_no}"
+        if any(issue["severity"] in {"blocker", "major"} for issue in issues) or round_no > 1:
+            self._fusion_escalate(run, fixes, [{"role": owner} for owner in by_owner],
+                                  "验收发现严重问题或修复仍未通过，领导模型接管此项修复")
         run["tasks"].extend(followup)
         self._emit(run, "plan.created", {"summary": run["plan_summary"], "tasks": run["tasks"]})
         return True
+
+    def _fusion_escalate(self, run, tasks, sources, reason):
+        """At most one maker task per run, inside the existing recovery budgets."""
+        fusion = run.get("team_fusion")
+        if not fusion or run.get("fusion_escalations") or fusion["lead_model"] == fusion["executor_model"]:
+            return
+        roles = {source["role"] for source in sources} - {"producer", "qa", "playtester"}
+        task = next((task for task in tasks if task["role"] in roles
+                     and not task.get("peer_review") and not task.get("model")), None)
+        if task:
+            task["fusion_escalated"] = True
+            run["fusion_escalations"] = [dict(task_id=task["id"], reason=reason, at=now())]
+            self._emit(run, "log", {"level": "warning", "message": reason + "：" + task["title"]})
 
     async def _summarize(self, run: dict, project: dict) -> str:
         labels = {"completed": "完成", "incomplete": "未完成", "failed": "失败", "cancelled": "取消", "skipped": "跳过"}
@@ -1918,7 +2079,7 @@ class Team:
         ctx.request_pause = lambda error: self._request_pause(run, error)
         ctx.token_budget = self._budget(run)
         task = next((t for t in run["tasks"] if t["id"] == task_id), None)
-        if task is not None and role != "producer" and run.get("mode") != "agent":
+        if task is not None and role != "producer" and run.get("mode") != "agent" and run.get("purpose") != "verification":
             from .subagents import execute_subagent
             ctx.delegate_task = lambda parent, args: execute_subagent(self, run, parent, args)
         if task and task.get("max_stage_tokens"):
@@ -1931,6 +2092,12 @@ class Team:
         ctx.state["production_route"] = run.get("production_route", "auto")
         ctx.state["generation_options"] = run.get("generation_options")
         ctx.state["single_agent"] = run.get("mode") == "agent"
+        if fusion := run.get("team_fusion"):
+            ctx.state["team_fusion"] = dict(fusion)
+            ctx.state["fusion_supervision"] = bool(task and (task.get("peer_review") or task.get("fusion_escalated")))
+        if run.get("purpose") == "verification":
+            ctx.tool_ceiling = VERIFICATION_TOOLS
+            ctx.verification_revision = run["verification"]["expected_revision"]
         if run.get("character_stage"):
             ctx.state["character_stage"] = dict(run["character_stage"])
         if "creation_stage" in run or "validation_brief" in run:
@@ -2015,6 +2182,9 @@ class Team:
     def _emit(self, run, type, data, task_id=None, agent=None):
         if type == "plan.created":
             data = {**data, "final_qa_id": run.get("final_qa_id"), "acceptance": run.get("acceptance")}
+            if run.get("team_fusion"):
+                data = {**data, "team_fusion": run["team_fusion"],
+                        "fusion_escalations": run.get("fusion_escalations", [])}
         self.services.bus.publish(type, run["project_id"], data, run_id=run["id"], task_id=task_id, agent=agent)
 
     def _set_status(self, run, status):
@@ -2050,7 +2220,10 @@ class Team:
     def _add_usage(self, run, usage, session_id, model_calls=()):
         run.setdefault("session_model_calls", {})[session_id] = list(model_calls)
         ledger = run.setdefault("session_usage", {})
-        ledger[session_id] = usage.copy()
+        # 请求结束时即发布账本；调用方可能尚未把本次响应或工具用量合入 result.usage。
+        ledger[session_id] = {key: max(int(usage.get(key, 0) or 0),
+            sum(int(call.get(key, 0) or 0) for call in model_calls))
+            for key in ("prompt_tokens", "completion_tokens")}
         calls = [call for records in run["session_model_calls"].values() for call in records]
         cost_summary = summarize_calls(calls)
         if cost_summary != run.get("cost_summary"):
@@ -2060,9 +2233,10 @@ class Team:
             # The request ledger already includes tool-side vision and uncertain
             # requests. Session totals are diagnostics, never a second charge.
             run["usage"] = self._budgets[run["id"]].usage()
-            return
-        for key in ("prompt_tokens", "completion_tokens"):
-            run["usage"][key] = sum(int(value.get(key, 0) or 0) for value in ledger.values())
+        else:
+            for key in ("prompt_tokens", "completion_tokens"):
+                run["usage"][key] = sum(int(value.get(key, 0) or 0) for value in ledger.values())
+        self._save(run)
 
     def _budget(self, run):
         if run["id"] in self._budgets:

@@ -31,7 +31,7 @@ CORE_AREAS = {"start", "controls", "progress", "ending", "restart"}
 KEYS = {"ArrowLeft": ("ArrowLeft", 37), "ArrowUp": ("ArrowUp", 38),
         "ArrowRight": ("ArrowRight", 39), "ArrowDown": ("ArrowDown", 40),
         "Space": (" ", 32), "Enter": ("Enter", 13), "Escape": ("Escape", 27),
-        **{f"Key{c}": (c.lower(), ord(c)) for c in "WASDRQEZXCF"}}
+        **{f"Key{c}": (c.lower(), ord(c)) for c in "WASDRQEZXCFP"}}
 
 
 class Expectation(BaseModel):
@@ -40,7 +40,7 @@ class Expectation(BaseModel):
     criterion_id: str | None = Field(None, pattern=r"^[a-z][a-z0-9_]{0,39}$", description="对应固定验收清单的 playtest 项 id")
     source: Literal["state", "text"] = "state"
     path: str = Field("phase", max_length=120, description="state 的点分隔字段，如 phase、player.x；text 忽略此字段")
-    operator: Literal["equals", "not_equals", "greater_than", "less_than", "contains", "changed"] = "equals"
+    operator: Literal["equals", "not_equals", "greater_than", "less_than", "contains", "changed", "unchanged"] = "equals"
     value: str | float | bool | None = None
 
 
@@ -48,20 +48,28 @@ class PlayStep(BaseModel):
     model_config = ConfigDict(extra="forbid")
     action: Literal["inspect", "click", "key", "touch", "wait"]
     label: str = Field(min_length=1, max_length=120)
-    selector: str = Field("", max_length=200, description="click/touch 可用唯一 CSS 选择器定位；Canvas 使用坐标")
+    selector: str = Field("", max_length=200, description="click/touch 定位唯一可交互的 CSS 匹配目标；多个可交互目标须进一步限定；Canvas 使用坐标")
+    selector_index: int | None = Field(None, ge=0, le=99, strict=True, description="多个可交互匹配时显式选择索引，从 0 开始；默认必须唯一。优先使用明确 id")
     x: float = Field(0, ge=0, le=1920)
     y: float = Field(0, ge=0, le=1200)
     end_x: float | None = Field(None, ge=0, le=1920)
     end_y: float | None = Field(None, ge=0, le=1200)
-    key: str = Field("Enter", max_length=30, description="ArrowLeft/Right/Up/Down、Space、Enter、Escape 或 KeyW/A/S/D/R/Q/E/Z/X/C/F")
+    key: str = Field("Enter", max_length=30, description="ArrowLeft/Right/Up/Down、Space、Enter、Escape 或 KeyW/A/S/D/R/Q/E/Z/X/C/F/P")
     duration_ms: int = Field(150, ge=0, le=5000)
     capture: bool = False
     expect: Expectation | None = None
+    allow_blocked: bool = Field(False, strict=True, description="仅负向输入检查：搭配 selector 与 state/unchanged 断言；目标不可交互时记录阻止原因，不派发输入，也不算实际操作成功")
 
     @model_validator(mode="after")
     def valid_key(self):
         if self.action == "key" and self.key not in KEYS:
             raise ValueError("仅允许游戏操作键")
+        if self.selector_index is not None and (self.action not in {"click", "touch"} or not self.selector):
+            raise ValueError("selector_index 仅用于有 selector 的 click/touch")
+        if self.allow_blocked and (self.action not in {"click", "touch"} or not self.selector
+                                  or not self.expect or self.expect.source != "state"
+                                  or self.expect.operator != "unchanged"):
+            raise ValueError("allow_blocked 仅用于有 selector 的 click/touch，且必须有 state/unchanged 断言")
         return self
 
 
@@ -107,6 +115,11 @@ def scenario_key(scenario: dict | None) -> str:
         return float(value) if type(value) is int else value
     normalized = dict(scenario) if scenario else scenario
     if normalized:
+        if "steps" in normalized:
+            normalized["steps"] = [
+                {key: value for key, value in step.items()
+                 if not (key == "allow_blocked" and value is False or key == "selector_index" and value is None)}
+                for step in normalized["steps"]]
         for key, default in (("entry", "index.html"), ("standalone", False)):
             if normalized.get(key, default) == default:
                 normalized.pop(key, None)
@@ -145,6 +158,8 @@ def check_expectation(expect: Expectation, before: dict, after: dict) -> dict:
             ok = isinstance(actual, str) and isinstance(expected, str) and bool(expected) and expected in actual
         elif expect.operator == "changed":
             ok = previous is not None and actual != previous
+        elif expect.operator == "unchanged":
+            ok = previous is not None and type(actual) is type(previous) and actual == previous
         elif type(actual) in (int, float) and type(expected) in (int, float):
             ok = actual > expected if expect.operator == "greater_than" else actual < expected
     return {**expect.model_dump(), "actual": actual, "previous": previous, "passed": ok}
@@ -298,20 +313,45 @@ class CDP:
         await asyncio.gather(self.reader, return_exceptions=True)
 
 
+CONTROL_STATUS = """(el) => {
+  const r = el.getBoundingClientRect(), style = getComputedStyle(el);
+  let effectiveOpacity = 1, rendered = true;
+  for (let node = el; node; node = node.parentElement) {
+    const css = getComputedStyle(node);
+    effectiveOpacity *= Number(css.opacity);
+    if (css.display === 'none' || css.contentVisibility === 'hidden') rendered = false;
+  }
+  const x = r.x + r.width / 2, y = r.y + r.height / 2;
+  const inViewport = x >= 0 && x < innerWidth && y >= 0 && y < innerHeight;
+  const hit = inViewport ? document.elementFromPoint(x, y) : null;
+  const visible = rendered && r.width > 0 && r.height > 0 && effectiveOpacity > 0 &&
+    style.visibility === 'visible' && r.right > 0 && r.bottom > 0 && r.left < innerWidth && r.top < innerHeight;
+  const enabled = !el.matches(':disabled') && el.getAttribute('aria-disabled') !== 'true' && !el.closest('[inert]');
+  const receivesPointer = !!hit && (hit === el || el.contains(hit)) && style.pointerEvents !== 'none';
+  return {id:el.id, tag:el.tagName.toLowerCase(),
+    text:(el.innerText || el.getAttribute('aria-label') || '').slice(0,80),
+    x:r.x, y:r.y, width:r.width, height:r.height,
+    display:style.display, visibility:style.visibility, opacity:Number(style.opacity),
+    effective_opacity:effectiveOpacity, pointer_events:style.pointerEvents,
+    visible, enabled, in_viewport:inViewport, receives_pointer:receivesPointer,
+    interactable:visible && enabled && inViewport && receivesPointer,
+    hit_test:hit ? {tag:hit.tagName.toLowerCase(),id:hit.id,matches_target:receivesPointer} : null};
+}"""
+
+
 OBSERVE = """(() => {
   let state = null, stateError = '';
   try { if (typeof window.__ruojingInspect === 'function') {
     const raw = JSON.stringify(window.__ruojingInspect());
     if (raw.length <= 8000) state = JSON.parse(raw); else stateError = '观测状态超过 8000 字符';
   }} catch (e) { stateError = String(e).slice(0, 500); }
-  const controls = [...document.querySelectorAll('button, [role=button], input')].slice(0, 30).map(el => {
-    const r = el.getBoundingClientRect();
-    return {text:(el.innerText || el.getAttribute('aria-label') || '').slice(0,80), x:r.x, y:r.y, width:r.width, height:r.height};
-  });
+  const controls = [...document.querySelectorAll('button, [role=button], input')].slice(0, 30).map(CONTROL_STATUS);
   return {state, stateError, text:(document.body?.innerText || '').slice(0,4000), controls,
+    device:{maxTouchPoints:navigator.maxTouchPoints,pointerCoarse:matchMedia('(pointer:coarse)').matches,
+      hover:matchMedia('(hover:hover)').matches},
     viewport:{width:innerWidth,height:innerHeight}, overflow:document.documentElement.scrollWidth > innerWidth + 1,
     canvases:[...document.querySelectorAll('canvas')].slice(0,8).map(c => ({width:c.width,height:c.height}))};
-})()"""
+})()""".replace("CONTROL_STATUS", CONTROL_STATUS)
 
 
 MODEL_OBSERVE = """(() => {
@@ -321,6 +361,27 @@ MODEL_OBSERVE = """(() => {
     return text && text.length <= 64000 ? JSON.parse(text) : {error:'模型观测过大'};
   } catch (error) { return {error:String(error).slice(0,500)}; }
 })()"""
+
+
+CONTROL_SETTLE_SECONDS = 1.0
+CONTROL_ANIMATING = """(() => {
+  const nodes = new Set();
+  for (const control of [...document.querySelectorAll('button, [role=button], input')].slice(0,30)) {
+    for (let node=control;node;node=node.parentElement) nodes.add(node);
+  }
+  return [...nodes].some(node => node.getAnimations().some(animation =>
+    animation.playState === 'running' && Number.isFinite(animation.effect?.getComputedTiming().endTime)));
+})()"""
+
+
+async def settle_controls(cdp):
+    """Let finite UI transitions settle without waiting for looping game effects."""
+    deadline = asyncio.get_running_loop().time() + CONTROL_SETTLE_SECONDS
+    while await cdp.evaluate(CONTROL_ANIMATING):
+        if asyncio.get_running_loop().time() >= deadline:
+            return False
+        await asyncio.sleep(0.05)
+    return True
 
 
 async def perform(cdp: CDP, step: PlayStep):
@@ -335,10 +396,33 @@ async def perform(cdp: CDP, step: PlayStep):
     elif step.action in {"click", "touch"}:
         x, y = step.x, step.y
         if step.selector:
-            position = await cdp.evaluate("(() => {const es=document.querySelectorAll(" + json.dumps(step.selector) + ");"
-                "if(es.length!==1) throw Error('选择器需要唯一命中'); const r=es[0].getBoundingClientRect();"
-                "if(!r.width||!r.height) throw Error('目标不可见'); return {x:r.x+r.width/2,y:r.y+r.height/2};})()")
-            x, y = position["x"], position["y"]
+            expression = ("(() => {const es=[...document.querySelectorAll(" + json.dumps(step.selector) + ")];"
+                "if(!es.length) return {error:'选择器未命中任何目标'};"
+                "const states=es.map(" + CONTROL_STATUS + "), active=states.filter(s=>s.interactable);"
+                "const index=" + json.dumps(step.selector_index) + ";"
+                "if(index!==null) return active[index] || {error:'selector_index 超出可交互匹配范围',interactable:active.length};"
+                "if(active.length===1) return active[0]; if(states.length===1) return states[0];"
+                "return {error:'选择器需要唯一命中可交互目标',matches:states.length,interactable:active.length};})()")
+            deadline = asyncio.get_running_loop().time() + CONTROL_SETTLE_SECONDS
+            while True:
+                position = await cdp.evaluate(expression)
+                if position.get("interactable") is True:
+                    break
+                # Do not guess among available targets or hide an invalid index.
+                if (position.get("error") and position.get("interactable", 0) > 0
+                        or step.allow_blocked and not position.get("error")
+                        or asyncio.get_running_loop().time() >= deadline):
+                    break
+                await asyncio.sleep(0.05)
+            if position.get("error"):
+                raise ValueError(json.dumps(position, ensure_ascii=False))
+            if not position["interactable"]:
+                if step.allow_blocked:
+                    await asyncio.sleep(step.duration_ms / 1000 + 0.1)
+                    return position
+                raise ValueError("目标不可交互（检查可见性、透明度、禁用状态与点击命中）：" +
+                                 json.dumps(position, ensure_ascii=False))
+            x, y = position["x"] + position["width"] / 2, position["y"] + position["height"] / 2
         viewport = await cdp.evaluate("({width:innerWidth,height:innerHeight})")
         if not (0 <= x < viewport["width"] and 0 <= y < viewport["height"]):
             raise ValueError("操作坐标超出当前视口")
@@ -457,10 +541,11 @@ async def run_scenario(browser: str, game_dir: Path, output: Path, scenario: Pla
                         mobile = scenario.device == "mobile"
                         width, height = (390, 844) if mobile else (1440, 900)
                         width, height = scenario.width or width, scenario.height or height
-                        result["capture_environment"] = dict(width=width, height=height, device_scale_factor=1, seed=scenario.seed)
+                        result["capture_environment"] = dict(width=width, height=height, device_scale_factor=1,
+                                                             seed=scenario.seed, touch_emulation_enabled=mobile)
                         await cdp.send("Emulation.setDeviceMetricsOverride", {"width": width, "height": height,
                             "deviceScaleFactor": 1, "mobile": mobile})
-                        await cdp.send("Emulation.setTouchEmulationEnabled", {"enabled": True, "maxTouchPoints": 1})
+                        await cdp.send("Emulation.setTouchEmulationEnabled", {"enabled": mobile, "maxTouchPoints": 1})
                         if scenario.seed is not None:
                             await cdp.send("Page.addScriptToEvaluateOnNewDocument", {"source":
                                 "(() => { let s=" + str(scenario.seed) + "; Math.random=()=>{s=(Math.imul(s,1664525)+1013904223)>>>0;return s/4294967296;}; })();"})
@@ -501,6 +586,8 @@ async def run_scenario(browser: str, game_dir: Path, output: Path, scenario: Pla
                                              "请在正常游戏入口提供同步、无副作用的真实状态快照；"
                                              "异步初始化时用 __ruojingReady=false/true 标记准备状态。"
                                              "只有验收目标确实对应可见 DOM 文字时，才改用 source=\"text\" 断言。")
+                        if not await settle_controls(cdp):
+                            result["control_settle_timeouts"] = 1
                         before = await cdp.evaluate(OBSERVE)
                         result["initial"] = before
                         async def observe_models():
@@ -543,10 +630,15 @@ async def run_scenario(browser: str, game_dir: Path, output: Path, scenario: Pla
                             entry = {"index": index, "action": step.model_dump()}
                             result["steps"].append(entry)
                             try:
-                                await perform(cdp, step)
+                                blocked = await perform(cdp, step)
+                                if not await settle_controls(cdp):
+                                    result["control_settle_timeouts"] = result.get("control_settle_timeouts", 0) + 1
                                 after = await cdp.evaluate(OBSERVE)
                                 entry["observation"] = after
-                                if step.action in {"click", "key", "touch"}:
+                                if blocked is not None:
+                                    entry["blocked_input"] = blocked
+                                    result.setdefault("blocked_inputs", []).append({"step": index, "label": step.label, "target": blocked})
+                                elif step.action in {"click", "key", "touch"}:
                                     result["input_actions"].append(step.action)
                                 if step.expect:
                                     check = check_expectation(step.expect, before, after)

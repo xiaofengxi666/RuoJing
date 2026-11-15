@@ -545,3 +545,30 @@ def test_unselected_visual_criteria_are_not_treated_as_non_visual_items(visual, 
     output = review(ctx, records[0], criterion_ids=["layout"])
     assert "未形成有效结果" in output.text
     assert "visual_review" not in records[0]
+
+
+def test_review_model_view_compacts_audit_fields_and_lists_attached_resolvable_ids(visual):
+    svc, ctx, records, response = visual
+    records[0]["scenario"] = dict(name="完整流程", device="desktop", steps=[dict(action="click", label="开始")] * 30)
+    response["issues"] = [{**issue(), "kind": "suggestion", "detail": "按钮次级配色可再柔和"}]
+    output = review(ctx, records[0])
+    payload = json.loads(output.text)
+    saved = records[0]["visual_review"]
+    assert "sources" in saved and "frames" in saved and "review_context" in saved
+    assert "scenario" in saved["issues"][0]["origin"]
+    for omitted in ("sources", "references", "frames", "review_context", "contract_hash"):
+        assert omitted not in payload
+    assert "scenario" not in payload["issues"][0]["origin"]
+    assert payload["issues"][0]["origin"]["evidence_id"] == records[0]["id"]
+    assert "无 blocker/major 缺陷" in payload["note"]
+    response["issues"] = [issue()]
+    major_payload = json.loads(review(ctx, records[1]).text)
+    assert "note" not in major_payload
+    current, obligations = next_visual_round(visual)
+    review(ctx, current[0], frame_files=["frame-0.png"])
+    unattached_prompt = svc.model.requests[-1]["messages"][0]["content"][0]["text"]
+    assert "本次已附原图可核销编号：[]" in unattached_prompt
+    review(ctx, current[0], frame_files=["frame-1.png"])
+    attached_prompt = svc.model.requests[-1]["messages"][0]["content"][0]["text"]
+    assert json.dumps([obligations[0]["id"]]) in attached_prompt
+

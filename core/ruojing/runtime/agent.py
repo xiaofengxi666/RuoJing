@@ -161,6 +161,8 @@ class Agent:
             self.allowed_tools = [name for name in self.allowed_tools if name in ctx.tool_ceiling]
         ctx.delegation_tools = frozenset(self.allowed_tools)
         if (ctx.delegate_task is not None and not ctx.subagent_id and not ctx.state.get("peer_review_target")
+                and ctx.verification_revision is None
+                and (ctx.tool_ceiling is None or "delegate_task" in ctx.tool_ceiling)
                 and int(settings.get("max_subagents", 0)) > 0 and "delegate_task" in registry.names()):
             self.allowed_tools.append("delegate_task")
 
@@ -318,6 +320,8 @@ class Agent:
         if self.journal:
             self.journal.append("model.call", record)
         self.result.model_calls.append(record)
+        if self.ctx.report_usage:
+            self.ctx.report_usage(self.result.usage, self.result.model_calls)
 
     @staticmethod
     def _encode(message: dict) -> str:
@@ -362,6 +366,12 @@ class Agent:
                    and item["seq"] > self.execution.get("steering_seen", 0)]
         if not pending:
             return False
+        self._release_web_wrap_up()
+        self.execution.pop("web_wrap_up", None)
+        self.execution.pop("web_wrap_up_continued", None)
+        # 已有证据不能用来限制用户刚追加的工作。
+        self.execution["web_wrap_up_ignored_revisions"] = list({
+            entry.get("revision") for entry in self.ctx.state.get("playtests", {}).values()})
         self.messages.append({"role": "user", "content":
             "用户在运行中追加了以下要求。保留原任务目标；冲突时以最新要求为准。"
             "先检查已有成果，在当前职责内调整工作，不能仅在总结中复述要求。\n\n" +
@@ -419,11 +429,13 @@ class Agent:
             self._check_pause()
             if state["phase"] == "sample" and self.jobs:
                 await self.jobs.collect()
+            if state["phase"] == "sample":
+                self._receive_steering()
+                self._remind_web_wrap_up()
             if state["step"] > self.max_steps and not self._continue_budget():
                 break
             result.steps = state["step"]
             if state["phase"] == "sample":
-                self._receive_steering()
                 tools = self.registry.specs(self.allowed_tools,
                     guides=self.ctx.harness.tool_guides if self.ctx.harness else None, ctx=self.ctx)
                 self._check_budget()
@@ -638,7 +650,8 @@ class Agent:
 
     def _remind_budget(self):
         remaining = self.max_steps - self.execution["step"] + 1
-        if self.base_max_steps < 8 or remaining > 4 or self.execution.get("budget_reminded") == self.max_steps:
+        if (self.base_max_steps < 8 or remaining > 4 or self.execution.get("budget_reminded") == self.max_steps
+                or "original_max_steps" in self.execution.get("web_wrap_up", {})):
             return
         text = (f"本阶段还剩 {remaining} 步。优先完成可运行的最小成果并验证；已有文件只做局部修改。"
                 "不要继续大范围读取或重写，不得省略本任务要求的验收或结构化报告。")
@@ -661,6 +674,100 @@ class Agent:
             seen.append(key)
             self.execution["last_progress_step"] = self.execution["step"]
 
+    def _web_wrap_up_steps(self) -> tuple[int, str, str] | None:
+        if (self.ctx.project.get("engine") != "web" or self.role.id in {"producer", "qa", "playtester"}
+                or self.stop_tools.intersection(self.allowed_tools)):
+            return None
+        playtests = self.ctx.state.get("playtests") or {}
+        if not playtests:
+            return None
+        from ..playtesting import CORE_AREAS, is_controlled_visual, scenario_key
+        from ..tools.playtest import task_visual_ledger
+        contract = self.ctx.state.get("acceptance") or {}
+        coverage = contract.get("web_coverage")
+        devices = set(coverage["devices"]) if coverage else {"desktop", "mobile"}
+        required_areas = set(coverage["areas"]) if coverage else CORE_AREAS
+        visual_ids = {item["id"] for item in contract.get("criteria", [])
+                      if item.get("method") == "visual_review" and item.get("required", True)}
+        play_ids = {item["id"] for item in contract.get("criteria", [])
+                    if item.get("method") == "playtest" and item.get("required", True)}
+        latest = {}
+        by_rev: dict[str, list[dict]] = {}
+        for entry in playtests.values():
+            if entry.get("revision") and entry.get("device") in devices:
+                by_rev.setdefault(entry["revision"], []).append(entry)
+                if not is_controlled_visual(entry):
+                    latest[entry["revision"], entry["device"], scenario_key(entry.get("scenario"))] = entry
+        passed_revisions = []
+        for revision, entries in by_rev.items():
+            interactive = [entry for entry in latest.values() if entry["revision"] == revision]
+            if (revision in self.execution.get("web_wrap_up_ignored_revisions", [])
+                    or any(not entry.get("ok") for entry in interactive)
+                    or not any(entry.get("visual_review") for entry in entries)):
+                continue
+            for device in devices:
+                chosen = [entry for entry in interactive if entry["device"] == device]
+                checks = [check for entry in chosen for check in entry.get("checks", [])]
+                positive = [check for check in checks if check.get("passed") and check.get("operator") != "unchanged"]
+                inputs = {action for entry in chosen for action in entry.get("input_actions", [])}
+                assessments = [item for entry in entries if entry["device"] == device
+                               for item in (entry.get("visual_review") or {}).get("assessments", [])]
+                if (not required_areas <= {check.get("area") for check in positive}
+                        or not play_ids <= {check.get("criterion_id") for check in checks if check.get("passed")}
+                        or any(not check.get("passed") for check in checks)
+                        or not inputs.intersection({"touch"} if device == "mobile" else {"key", "click"})
+                        or not visual_ids <= {item["criterion_id"] for item in assessments if item.get("status") == "passed"}
+                        or any(item.get("criterion_id") in visual_ids and item.get("status") != "passed" for item in assessments)):
+                    break
+            else:
+                passed_revisions.append(revision)
+        if not passed_revisions:
+            return None
+        if any(item.get("status", "open") == "open" and item.get("severity") in {"blocker", "major"}
+               for item in task_visual_ledger(self.ctx)):
+            return None
+        current_rev = self.ctx.services.storage.game_revision(self.ctx.project_id)
+        current_entries = by_rev.get(current_rev, [])
+        if (any(not entry.get("ok") for entry in current_entries)
+                or any(item.get("criterion_id") in visual_ids and item.get("status") != "passed"
+                       for entry in current_entries for item in (entry.get("visual_review") or {}).get("assessments", []))
+                or any(check.get("revision") == current_rev and not check.get("ok")
+                       for check in self.ctx.state.get("engine_checks", {}).values())):
+            return None
+        if current_rev in passed_revisions:
+            return (4, "当前工程版本目标设备试玩已通过且无阻塞级视觉缺陷，自动续跑 {extra} 步（第 {n}/{m} 次）用于最终校验与交付总结；请勿再为 minor/suggestion 改版重测。", current_rev)
+        return (6, "此前工程版本目标设备试玩已通过且无阻塞级视觉缺陷，自动续跑 {extra} 步（第 {n}/{m} 次）完成当前版本的复验与交付总结；复验通过后直接总结，不再启动新一轮打磨。", passed_revisions[-1])
+
+    def _release_web_wrap_up(self):
+        wrap_up = self.execution.get("web_wrap_up", {})
+        if "original_max_steps" in wrap_up:
+            self.max_steps = max(self.max_steps, wrap_up.pop("original_max_steps"))
+            wrap_up.pop("finish_step", None)
+
+    def _remind_web_wrap_up(self):
+        wrap_up = self._web_wrap_up_steps()
+        if wrap_up is None:
+            self._release_web_wrap_up()  # 真正的新失败仍须修复，不能用打磨限额跳过。
+            return
+        state = self.execution
+        progress = state.get("web_wrap_up")
+        if progress is None:
+            state["web_wrap_up"] = {"revision": wrap_up[2]}
+            text = ("已有工程版本目标设备功能试玩已通过，视觉评审只剩 minor/suggestion 或无问题。"
+                    "当前版本若有修改须先复验；通过后优先直接交付。"
+                    "可选样式微调最多合并做一轮，修改后复验，再将剩余建议写入交付总结，不再逐项改版重测。")
+        elif wrap_up[0] == 4 and progress["revision"] != wrap_up[2] and "original_max_steps" not in progress:
+            progress["original_max_steps"] = self.max_steps
+            progress["finish_step"] = state["step"] + 3
+            self.max_steps = min(self.max_steps, progress["finish_step"])
+            self.result.diagnostics["web_polish_rounds"] = 1
+            text = ("一轮样式微调已复验通过，进入收尾：最多使用剩余 4 步完成必要校验与交付总结。"
+                    "将剩余 minor/suggestion 记录为可选建议，不再修改样式或启动新一轮视觉打磨。")
+        else:
+            return
+        self.messages.append({"role": "user", "content": text})
+        self.ctx.emit("agent.budget", {"message": text, "kind": "web_wrap_up", "max_steps": self.max_steps})
+
     def _continue_budget(self) -> bool:
         state = self.execution
         used = int(state.get("continuations", 0))
@@ -672,10 +779,21 @@ class Agent:
             return False
         self._check_budget()
         extra = min(self.base_max_steps, self.continuation_step_cap - self.max_steps)
+        wrap_up = self._web_wrap_up_steps()
+        if wrap_up is not None:
+            if state.get("web_wrap_up_continued"):
+                return False
+            finish_step = state.get("web_wrap_up", {}).get("finish_step")
+            extra = min(extra, finish_step - self.max_steps if finish_step is not None else wrap_up[0])
+        if extra <= 0:
+            return False
         self.max_steps += extra
         state["continuations"] = used + 1
+        if wrap_up is not None:
+            state["web_wrap_up_continued"] = True
         self.result.diagnostics["continuations"] = used + 1
-        text = f"检测到近期有效产出，自动续跑 {extra} 步（第 {used + 1}/{self.max_continuations} 次）；继续现有成果并完成验证。"
+        text = (wrap_up[1].format(extra=extra, n=used + 1, m=self.max_continuations) if wrap_up is not None
+                else f"检测到近期有效产出，自动续跑 {extra} 步（第 {used + 1}/{self.max_continuations} 次）；继续现有成果并完成验证。")
         self.messages.append({"role": "user", "content": text})
         self.ctx.emit("agent.recovery", {"message": text, "kind": "continuation", "max_steps": self.max_steps})
         self._checkpoint()
@@ -708,8 +826,7 @@ class Agent:
             if not self.execution.get("output_escalation_rejected"):
                 self.execution["escalate_output"] = True
             cfg = self.ctx.services.settings.section("llm")
-            selected = (self.ctx.state.get("model_override")
-                        or self.ctx.services.model_name(self.role.id, self.model_purpose, tier=self.ctx.state.get("model_tier"))
+            selected = (self._model_name(self.model_purpose)
                         or cfg["model"])
             if cfg.get("reasoning_effort", "auto") == "auto" and supports_reasoning_control(cfg["base_url"], selected):
                 text += "自动模式已降低下一次请求的思考强度，优先生成完整工具参数。"
@@ -925,7 +1042,7 @@ class Agent:
             messages.append({"role": "user", "content": "运行时检查提醒：\n" + "\n".join(notes[-8:])})
             self._drop_stale_reasoning(messages)
         tier = self.ctx.state.get("model_tier")
-        selected = self.ctx.state.get("model_override") or self.ctx.services.model_name(self.role.id, purpose, tier=tier)
+        selected = self._model_name(purpose)
         cfg = self.ctx.services.settings.section("llm")
         remaining = self.max_task_output_tokens - self._output_spent()
         normal = int(kwargs.get("max_tokens") or cfg.get("max_tokens", 8192))
@@ -1006,6 +1123,8 @@ class Agent:
             if not paused:
                 record["elapsed_ms"] = round((time.monotonic() - started) * 1000)
                 result.model_calls.append(record)
+                if self.ctx.report_usage:
+                    self.ctx.report_usage(result.usage, result.model_calls)
                 self.ctx.emit("agent.model_call", record)
                 remember_notes(self.ctx, await dispatch_hook(self.ctx, "after_model", purpose=purpose,
                     status=record["status"], model=record["model"], elapsed_ms=record["elapsed_ms"]))
@@ -1109,14 +1228,22 @@ class Agent:
                                    self.journal.pending(self.registry))
         return ok, output
 
+    def _model_name(self, purpose: str) -> str | None:
+        fusion = self.ctx.state.get("team_fusion")
+        if fusion:
+            if purpose == "summary":
+                return fusion["executor_model"]
+            if self.role.id in {"producer", "qa"} or self.ctx.state.get("fusion_supervision"):
+                return fusion["lead_model"]
+            return self.ctx.state.get("model_override") or fusion["executor_model"]
+        return (self.ctx.state.get("model_override")
+                or self.ctx.services.model_name(self.role.id, purpose, tier=self.ctx.state.get("model_tier")))
+
     def _request_models(self) -> tuple[str, str]:
         """任务请求与摘要请求实际使用的模型名；两者相同才值得复用请求前缀。"""
-        tier = self.ctx.state.get("model_tier")
-        override = self.ctx.state.get("model_override")
         default = self.ctx.services.settings.get("llm.model")
         # 与 _chat 一致：未单独配置角色模型时实际请求的是默认模型，Token 预算也按它估算。
-        return (override or self.ctx.services.model_name(self.role.id, self.model_purpose, tier=tier) or default,
-                override or self.ctx.services.model_name(self.role.id, "summary", tier=tier) or default)
+        return (self._model_name(self.model_purpose) or default, self._model_name("summary") or default)
 
     async def _compact(self, messages, tools, result, *, force=False, shrink_step: int = 0):
         async def summarize(history, max_tokens, *, reuse_tools=False):

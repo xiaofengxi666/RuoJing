@@ -17,6 +17,7 @@ from ruojing.services import Services
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--output", required=True, type=Path)
 parser.add_argument("--port", required=True, type=int)
+parser.add_argument("--team-fusion", action="store_true", help="Prepare a low-budget expert-team UI scenario")
 args = parser.parse_args()
 args.output.mkdir(parents=True, exist_ok=False)
 
@@ -56,6 +57,8 @@ async def lifespan(application):
     application.state.services, application.state.team = svc, team
     project = svc.storage.create_project("自动安排验收", "web", "2d")
     pid = project["id"]
+    if args.team_fusion:
+        svc.storage.update_project(pid, quality="low", creation_mode="team", production_route="auto")
     svc.ensure_scaffold(pid)
     svc.storage.write_game_file(pid, "palette.json", '{"theme":"red"}')
     svc.refresh_preview(pid)

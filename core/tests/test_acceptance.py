@@ -290,6 +290,9 @@ def test_real_browser_replays_original_steps_detects_regression_and_passes_repai
     async def run():
         result = json.loads((await play_game(ctx, PlayScenario.model_validate(baseline))).text)
         assert result["ok"], result
+        assert "scenario" not in result and result["screenshots"] and result["last_observation"]["controls"]
+        assert all(set(check) <= {"step", "label", "criterion_id", "actual", "passed"} for check in result["checks"])
+        assert ctx.state["playtests"][result["id"]]["scenario"] == baseline
         # Static code is still valid and the new-feature smoke test will pass,
         # but the old restart behavior is now broken.
         storage.write_game_file(pid, "index.html", GAME.replace("RESTART", "()=>{}"))

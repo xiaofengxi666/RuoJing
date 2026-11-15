@@ -51,7 +51,9 @@ export default function PublishDialog({ project, active, onClose, onCommerce }: 
       <p>生成独立作品网站，部署后即可把链接发给朋友。玩家无需安装若境或配置模型。</p>
       <ol className="publish-steps"><li>选择公开内容</li><li>下载并部署</li><li>验证链接后分享</li></ol>
       {info ? <>
-        <div className="publish-version"><strong>{info.title}</strong><span className={'status-chip ' + (info.accepted ? 'good' : 'warn')}>{info.accepted ? '当前版本已有验收记录' : '当前为草稿，请实际试玩后发布'}</span></div>
+        <div className="publish-version"><strong>{info.title}</strong><span className={'status-chip ' + (info.accepted ? 'good' : 'warn')}>{info.accepted ? '当前版本在所选范围验证通过' : '当前版本尚未验证通过'}</span></div>
+        {info.delivery && <p>{info.delivery.reason} {info.delivery.acceptance?.web_coverage && <>覆盖设备：{info.delivery.acceptance.web_coverage.devices.map(device => device === 'desktop' ? '桌面' : '手机').join('、')}。</>}</p>}
+        {!info.accepted && <p className="muted">仍可导出当前版本。可关闭此窗口，使用项目页的“验证当前版本”检查交互与证据。</p>}
         <fieldset disabled={busy} className="publish-scopes"><legend>朋友可以玩到哪些内容？</legend>
           <label><input type="radio" name="publish-scope" value="trial" checked={scope === 'trial'} disabled={!info.trial} onChange={() => { setScope('trial'); setConfirmed(false); setExported(false) }}/><span><strong>免费试玩版</strong><small>{info.trial ? '只公开独立试玩关卡与资源' : '还没有独立试玩版，可在对话中要求制作'}</small></span></label>
           <label><input type="radio" name="publish-scope" value="full" checked={scope === 'full'} onChange={() => { setScope('full'); setConfirmed(false); setExported(false) }}/><span><strong>完整游戏免费公开</strong><small>包含完整关卡与资源，访客无需付款</small></span></label>

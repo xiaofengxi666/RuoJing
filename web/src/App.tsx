@@ -270,11 +270,11 @@ export default function App() {
     try {
       const result = await continueCreation(attempt, {
         save: rememberCreation,
-        createProject: req => api.createProject({ name: nameFromPrompt(req.prompt), engine: req.engine,
+        createProject: (req, requestId) => api.createProject({ name: nameFromPrompt(req.prompt), engine: req.engine,
           dimension: req.dimension, quality: req.quality, creation_stage: req.creation_stage,
-          validation_brief: req.validation_brief, description: req.prompt.slice(0, 4000) }),
+          validation_brief: req.validation_brief, description: req.prompt.slice(0, 4000), request_id: requestId }),
         projectCreated: p => { setProjects(ps => [p, ...ps.filter(x => x.id !== p.id)]) },
-        upload: async (pid, item) => (await uploadAttachments(pid, [item]))[0],
+        upload: async (pid, item, requestId) => (await uploadAttachments(pid, [item], undefined, requestId))[0],
         run: (pid, body, requestId) => api.createRun(pid, body, requestId),
       })
       await removeCreation(CREATION_SCOPE, attempt.id).catch(() => notify('任务已启动，暂存记录清理失败；继续原请求会打开同一任务。'))

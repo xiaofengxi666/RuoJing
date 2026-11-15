@@ -1,6 +1,7 @@
-import { useRef, useState, type ClipboardEvent, type DragEvent } from 'react'
+import { useRef, useState, type ClipboardEvent, type DragEvent, type Dispatch, type SetStateAction } from 'react'
 import { Box, FileCode2, FileText, FolderOpen, Image, Music, Package, Paperclip, RefreshCw, Video, type LucideIcon } from 'lucide-react'
 import { api, errMsg } from '../api'
+import { uploadRequestId } from '../creation-recovery'
 import type { Asset, AssetKind, AttachmentRef, FileNode } from '../types'
 import { useToast } from '../ui'
 import { ComposerChip, type PlusEntry } from './ComposerPlusMenu'
@@ -31,11 +32,12 @@ const readBase64 = (file: File) => new Promise<string>((resolve, reject) => {
 })
 
 /** 先把待上传的本地文件存进项目资产库，再返回运行引用；首页在项目创建后调用。 */
-export async function uploadAttachments(pid: string, items: DraftAttachment[], onUploaded?: (key: string, asset: Asset) => void): Promise<AttachmentRef[]> {
+export async function uploadAttachments(pid: string, items: DraftAttachment[], onUploaded?: (key: string, asset: Asset) => void, requestId?: string): Promise<AttachmentRef[]> {
   const refs: AttachmentRef[] = []
   for (const item of items) {
     if (item.kind !== 'upload') { refs.push({ kind: item.kind, ref: item.ref }); continue }
-    const asset = await api.uploadAsset(pid, item.name, await readBase64(item.file))
+    const id = requestId && items.length === 1 ? requestId : await uploadRequestId(requestId ?? pid, item.key)
+    const asset = await api.uploadAsset(pid, item.name, await readBase64(item.file), id)
     onUploaded?.(item.key, asset)
     refs.push({ kind: 'asset', ref: asset.id })
   }
@@ -45,16 +47,20 @@ export async function uploadAttachments(pid: string, items: DraftAttachment[], o
 const flatten = (nodes: FileNode[]): FileNode[] => nodes.flatMap(node => node.type === 'dir' ? flatten(node.children ?? []) : [node])
 
 /** 输入框附件：「+」菜单里的上传附件 / 项目文件 / 我的产物，以及输入框上方的附件标签。 */
-export function useAttachments({ project, disabled }: { project?: { id: string; name: string }; disabled?: boolean }) {
+export function useAttachments({ project, disabled, items: controlledItems, onItemsChange }: {
+  project?: { id: string; name: string }; disabled?: boolean
+  items?: DraftAttachment[]; onItemsChange?: Dispatch<SetStateAction<DraftAttachment[]>>
+}) {
   const notify = useToast()
   const picker = useRef<HTMLInputElement>(null)
-  const [items, setItems] = useState<DraftAttachment[]>([])
+  const [localItems, setLocalItems] = useState<DraftAttachment[]>([])
+  const items = controlledItems ?? localItems
+  const setItems = onItemsChange ?? setLocalItems
   const [files, setFiles] = useState<FileNode[] | null>(null)
   const [assets, setAssets] = useState<Asset[] | null>(null)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
   const loadId = useRef(0)
-  const seq = useRef(0)
   const full = items.length >= MAX_ATTACHMENTS
 
   const refresh = () => {
@@ -73,7 +79,7 @@ export function useAttachments({ project, disabled }: { project?: { id: string; 
       if (!UPLOAD_KINDS[suffix(file.name)]) { notify(`「${file.name}」类型不支持，可上传图片、3D 模型、音频与文本资料`); continue }
       if (file.size > UPLOAD_LIMIT) { notify(`「${file.name}」超过 20 MB`); continue }
       if (!file.size) { notify(`「${file.name}」是空文件`); continue }
-      accepted.push({ key: `upload:${++seq.current}`, kind: 'upload', name: file.name, file })
+      accepted.push({ key: `upload:${crypto.randomUUID()}`, kind: 'upload', name: file.name, file })
     }
     setItems(current => {
       const room = MAX_ATTACHMENTS - current.length
@@ -130,8 +136,10 @@ export function useAttachments({ project, disabled }: { project?: { id: string; 
   }
 
   /** 项目页发送前上传：已上传的条目就地换成资产引用，失败重试不会重复上传。 */
-  const resolve = (pid: string) => uploadAttachments(pid, items, (key, asset) =>
-    setItems(current => current.map(item => item.key === key ? { key: `asset:${asset.id}`, kind: 'asset', name: asset.name, ref: asset.id, assetKind: asset.kind } : item)))
+  const resolve = (pid: string, onUploaded?: (key: string, asset: Asset) => void) => uploadAttachments(pid, items, (key, asset) => {
+    setItems(current => current.map(item => item.key === key ? { key: `asset:${asset.id}`, kind: 'asset', name: asset.name, ref: asset.id, assetKind: asset.kind } : item))
+    onUploaded?.(key, asset)
+  })
 
   return { items, entries, input, chips, onPaste, dropProps, refresh, resolve, clear: () => setItems([]) }
 }

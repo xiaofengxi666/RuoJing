@@ -8,7 +8,7 @@ from conftest import reply
 from ruojing.llm import LLMError
 from ruojing.runtime.context import (
     ContextLimitError, ContextWindow, SUMMARY_FIELDS, SUMMARY_MAX_TOKENS, TRUNCATED_SECTION, estimate_tokens,
-    model_context_window, model_output_limit, parse_summary_output, request_size, salvage_summary
+    model_context_window, model_output_ceiling, model_output_limit, parse_summary_output, request_size, salvage_summary
 )
 from ruojing.runtime.tools import MAX_OUTPUT, ToolContext, ToolOutput, ToolRegistry, registry
 
@@ -38,6 +38,39 @@ def exchange(index, size):
     return [{"role": "assistant", "content": None, "tool_calls": [
         {"id": f"c{index}", "type": "function", "function": {"name": "write_file", "arguments": json.dumps({"content": "x" * size})}}
     ]}, {"role": "tool", "tool_call_id": f"c{index}", "content": f"已写入 src/file{index}.js"}]
+
+
+@pytest.mark.parametrize("model", ["deepseek-flash", "deepseek-v4-pro"])
+def test_deepseek_v4_context_preserves_history_until_its_actual_limits(services, model):
+    ctx = context(services)
+    messages = [{"role": "system", "content": "rules"}, {"role": "user", "content": "task"}]
+    messages += sum((exchange(i, 60_000) for i in range(4)), [])
+    original = list(messages)
+    assert 64_000 - 16_000 < estimate_tokens(messages) < 1_048_576 - 16_000
+    window = ContextWindow(500_000)
+    assert asyncio.run(window.compact(messages, None, ctx, [], model=model)) is None
+    assert messages == original
+    assert model_output_ceiling(model) == 393_216
+
+    window.token_factor = 20
+    stats = asyncio.run(window.compact(messages, None, ctx, [], model=model))
+    assert stats and stats["before_tokens"] > 1_048_576 - 16_000
+    assert stats["after_tokens"] <= 1_048_576 - 16_000
+
+    # Explicit gateway limits still win, including for models with a larger native window.
+    limits = [{"pattern": model, "context_window": 64_000, "max_output": 8_192}]
+    overridden = ContextWindow(500_000, model_limits=limits)
+    messages = list(original)
+    stats = asyncio.run(overridden.compact(messages, None, ctx, [], model=model))
+    assert stats and stats["after_tokens"] < stats["before_tokens"]
+    assert model_output_ceiling(model, limits) == 8_192
+
+
+def test_deepseek_large_window_still_honors_character_budget(services):
+    ctx = context(services)
+    messages = [{"role": "system", "content": "rules"}, {"role": "user", "content": "task"}] + exchange(1, 12_000)
+    stats = asyncio.run(ContextWindow(5_000).compact(messages, None, ctx, [], model="deepseek-flash"))
+    assert stats and stats["after_chars"] <= 5_000
 
 
 def read_archive(ctx, reference):

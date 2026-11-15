@@ -80,13 +80,16 @@ export function readSettingsBackup(text: string, current: Settings): { next: Set
           if (!Number.isFinite(value) || value < range[0] || value > range[1] || (name !== 'llm.temperature' && !Number.isInteger(value))) throw new Error(`${name} 必须在 ${range[0]}–${range[1]} 之间。`)
         }
         if (typeof value === 'string') {
+          if (name === 'llm.team_fusion.lead_model' || name === 'llm.team_fusion.executor_model') {
+            if (value.length > 200 || /[\u0000-\u001f]/.test(value)) throw new Error('混合模式模型名称须为不含控制字符的文本，且不超过 200 字。')
+          }
           if (enums[name] && !enums[name].includes(value)) throw new Error(`${name} 的选项无效。`)
           if (name === 'llm.model' && !value.trim()) throw new Error('主模型名称不能为空。')
           if (key === 'base_url' && value) {
             try { const url = new URL(value); if (!['http:', 'https:'].includes(url.protocol)) throw new Error() } catch { throw new Error(`${name} 必须为完整的 HTTP 或 HTTPS 地址。`) }
           }
         }
-        result[key] = value
+        result[key] = typeof value === 'string' && name.startsWith('llm.team_fusion.') ? value.trim() : value
       }
     }
     // A key saved for one provider must never be sent to an imported different endpoint.
@@ -94,6 +97,9 @@ export function readSettingsBackup(text: string, current: Settings): { next: Set
     return result
   }
   const next = merge(current as unknown as Record<string, unknown>, patch) as unknown as Settings
+  if (next.llm.team_fusion?.enabled && (!next.llm.team_fusion.lead_model || !next.llm.team_fusion.executor_model)) {
+    throw new Error('启用专家团混合模式前，请填写领导模型和执行模型。')
+  }
   const sections = (Object.keys(patch) as (keyof Settings)[]).filter(key => JSON.stringify(next[key]) !== JSON.stringify(current[key]))
   return { next, sections }
 }

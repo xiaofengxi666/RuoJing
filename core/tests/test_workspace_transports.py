@@ -137,6 +137,8 @@ def test_cli_preserves_every_task_field_for_submission_and_scheduling():
             return {}
 
         def request(self, method, path, body=None):
+            if path == '/api/settings':
+                return {'creation': {'mode': 'agent'}}
             return body['task']
 
     def execute(args, core):
@@ -145,12 +147,14 @@ def test_cli_preserves_every_task_field_for_submission_and_scheduling():
 
     options = ['p', '检查配色', '--mode', 'expert', '--role', 'designer', '--team-id', 'team_x',
                '--skill', 'skill_a', '--skill', 'skill_b', '--quality', 'low', '--goal-mode',
-               '--review-plan', '--no-knowledge', '--file', 'palette.json', '--asset', 'ast_x']
+               '--review-plan', '--no-knowledge', '--file', 'palette.json', '--asset', 'ast_x',
+               '--max-run-tokens', '100000']
     task = execute(parser().parse_args(['submit', *options]), Capture())
     scheduled = execute(parser().parse_args(['schedule', *options, '--name', '回归',
                         '--at', '2026-10-16T09:00:00+08:00']), Capture())
     assert task == scheduled == RunInput(prompt='检查配色', mode='expert', role='designer', team_id='team_x',
         skill_ids=['skill_a', 'skill_b'], quality='low', goal_mode=True, review_plan=True, knowledge_enabled=False,
+        max_run_tokens=100000,
         attachments=[dict(kind='file', ref='palette.json'), dict(kind='asset', ref='ast_x')]).model_dump()
     assert execute(parser().parse_args(['submit', 'p', '自动匹配技能']), Capture())['skill_ids'] is None
     assert execute(parser().parse_args(['submit', 'p', '不加载技能', '--no-skills']), Capture())['skill_ids'] == []
@@ -226,7 +230,7 @@ def test_cli_watch_stops_with_distinct_exit_code_for_plan_approval(services, mon
     with live_core(monkeypatch) as url:
         assert main(['--url', url, 'create', '审批跟踪']) == 0
         pid = json.loads(capsys.readouterr().out)['id']
-        assert main(['--url', url, 'submit', pid, '检查配色', '--review-plan', '--request-id', 'plan']) == 0
+        assert main(['--url', url, 'submit', pid, '检查配色', '--mode', 'auto', '--review-plan', '--request-id', 'plan']) == 0
         rid = json.loads(capsys.readouterr().out)['id']
         assert main(['--url', url, 'watch', rid]) == 4
         captured = capsys.readouterr()
@@ -413,11 +417,77 @@ def test_cli_submit_and_run_omit_frozen_harness_content_unless_full():
     sent = []
     core = SimpleNamespace(submit=lambda *a, **kw: sent.append("submit") or run,
                            request=lambda *a: sent.append(a) or run)
-    brief = execute(parser().parse_args(["submit", "prj_x", "做个小游戏"]), core)
+    brief = execute(parser().parse_args(["submit", "prj_x", "做个小游戏", "--mode", "auto"]), core)
     assert brief == dict(id="run_x", project_id="prj_x", status="queued", mode="auto", harness_id="default",
                          harness_sha="abc", tasks=[dict(id="t1", role="web_engineer", status="pending", title="实现")])
-    assert execute(parser().parse_args(["submit", "prj_x", "做个小游戏", "--full"]), core) is run
+    assert execute(parser().parse_args(["submit", "prj_x", "做个小游戏", "--mode", "auto", "--full"]), core) is run
     shown = execute(parser().parse_args(["run", "run_x"]), core)
     assert shown["harness"] == dict(id="default", sha256="abc") and shown["tasks"] == run["tasks"]
     assert "content" in run["harness"]  # 不修改 Core 返回的对象
     assert execute(parser().parse_args(["run", "run_x", "--full"]), core) is run
+
+
+@pytest.mark.parametrize('mode', ['agent', 'auto', 'team'])
+def test_cli_uses_configured_creation_mode_unless_explicit(mode):
+    sent, reads = [], []
+
+    def request(method, path, body=None):
+        reads.append(path)
+        if path == '/api/settings':
+            return {'creation': {'mode': mode}}
+        return body['task']
+
+    core = SimpleNamespace(submit=lambda pid, task, **kw: sent.append(task) or {}, request=request)
+    execute(parser().parse_args(['submit', 'p', '默认制作']), core)
+    assert sent[-1]['mode'] == mode and reads == ['/api/settings']
+    scheduled = execute(parser().parse_args(['schedule', 'p', '定时制作', '--name', '回归',
+                        '--at', '2026-11-16T09:00:00+08:00']), core)
+    assert scheduled['mode'] == mode
+    reads.clear()
+    execute(parser().parse_args(['submit', 'p', '指定制作', '--mode', 'expert', '--role', 'designer']), core)
+    assert sent[-1]['mode'] == 'expert' and reads == []
+
+
+def test_cli_resume_and_runs_are_compact_and_preserve_recovery_details():
+    run = dict(id='run_x', project_id='prj_x', status='interrupted',
+               harness={'content': '提示词' * 50000}, events=[{'data': '事件' * 50000}],
+               context={'skills': ['参考' * 50000]}, usage={'prompt_tokens': 435699, 'completion_tokens': 24900},
+               pending_calls=[{'session_id': 'task:task', 'key': '1:0', 'tool': 'write_file',
+                               'arguments': json.dumps({'content': '代码' * 50000}), 'message': '待核对' * 5000}],
+               token_budget={'limit': 600000, 'used': 460599}, pause_reason='run_token_budget',
+               tasks=[dict(id='task', role='web_engineer', title='实现', status='running', prompt='任务' * 5000)])
+    core = SimpleNamespace(request=lambda method, path, body=None: [run] if path.endswith('/runs') else run)
+    for argv in (['resume', 'run_x'], ['runs', 'prj_x'], ['run', 'run_x', '--brief']):
+        result = execute(parser().parse_args(argv), core)
+        brief = result[0] if isinstance(result, list) else result
+        assert brief['usage'] == run['usage']
+        pending = brief['pending_calls'][0]
+        assert pending['session_id'] == 'task:task' and pending['key'] == '1:0'
+        assert pending['arguments_omitted'] and 'arguments' not in pending and len(pending['message']) <= 1001
+        assert brief['pending_details_command'] == 'ruojing run run_x --full'
+        assert brief['token_budget'] == run['token_budget']
+        assert len(json.dumps(result, ensure_ascii=False).encode('utf-8')) < 4000
+        assert not {'harness', 'events', 'context'} & brief.keys()
+        assert 'prompt' not in brief['tasks'][0]
+    assert execute(parser().parse_args(['resume', 'run_x', '--full']), core) is run
+    assert execute(parser().parse_args(['runs', 'prj_x', '--full']), core) == [run]
+    assert run['harness']['content'] and run['events']
+
+
+def test_cli_initial_token_budget_is_frozen_and_idempotent(services, monkeypatch):
+    svc = services(lambda *_: pytest.fail('预算不足不得调用模型'))
+    svc.settings.update({'agent': {'max_run_tokens': 2000}})
+    monkeypatch.setattr(Services, 'create', lambda: svc)
+    with creator_client(monkeypatch) as http:
+        core = ApiCore(http)
+        pid = core.request('POST', '/api/projects', dict(name='首次预算', engine='web', dimension='2d'))['id']
+        argv = ['submit', pid, '检查配色', '--max-run-tokens', '1', '--request-id', 'initial-budget']
+        run = execute(parser().parse_args(argv), core)
+        assert run['max_run_tokens'] == 1
+        paused = wait_run(http, run['id'], lambda r: r['status'] == 'interrupted')
+        assert paused['mode'] == 'agent' and paused['pause_reason'] == 'run_token_budget'
+        assert paused['token_budget']['limit'] == paused['runtime_settings']['max_run_tokens'] == 1
+        assert svc.settings.get('agent.max_run_tokens') == 2000
+        assert execute(parser().parse_args(argv), core)['id'] == run['id']
+        with pytest.raises(Exception, match='409'):
+            execute(parser().parse_args([*argv[:4], '2', *argv[5:]]), core)
