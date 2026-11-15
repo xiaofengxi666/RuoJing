@@ -47,6 +47,10 @@ def system_prompt(team, role, project: dict, run: dict | None = None, *, task: d
         from ..capability_status import planning_status
         dynamic.append(planning_status(team.services))
     if run:
+        if run.get("team_fusion"):
+            dynamic.append("# 专家团混合模式\n领导模型负责规划与独立验收，执行模型负责具体制作和自测。"
+                           "任务说明须明确文件范围、接口、产出和验收方法，尽量复用现有成果。"
+                           "验收须读取当前源码和实际检查证据，不以执行者的文字总结代替验证。")
         route_text = route_prompt(run.get("production_route", "auto"))
         if role.id == "agent":
             route_text = route_text.replace("modeler 建模专家", "你").replace("网页工程师", "你").replace("建模师", "智能体")

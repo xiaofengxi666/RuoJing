@@ -77,7 +77,7 @@ def test_preferences_and_memories_persist_without_resetting_active_lanes(tmp_pat
         body = {'creation': {'engine': 'godot', 'dimension': '3d'}, 'appearance': {'theme': 'dark'},
                 'memory': {'items': [{'id': 'one', 'text': '  使用中文界面  ', 'enabled': True}]}}
         saved = http.put('/api/settings', json=body).json()
-        assert saved['creation']['engine'] == 'godot' and saved['creation']['mode'] == 'auto'
+        assert saved['creation']['engine'] == 'godot' and saved['creation']['mode'] == 'agent'
         assert saved['memory']['items'][0]['text'] == '使用中文界面'
         assert http.app.state.services.lanes is lanes
     restored = Settings(tmp_path / 'settings.json')

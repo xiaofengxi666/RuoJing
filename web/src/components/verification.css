@@ -1,0 +1,13 @@
+.verification-panel { margin: 0 18px 10px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; font-size: 12px; flex-shrink: 0; }
+.verification-heading { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.verification-panel p { margin: 5px 0; overflow-wrap: anywhere; }
+.verification-panel .text-button { margin-right: 12px; }
+.verification-results { max-height: 34vh; overflow: auto; padding-top: 8px; }
+.verification-form, .verification-form fieldset, .verification-form label { display: grid; gap: 8px; min-width: 0; }
+.verification-form fieldset { padding: 0; border: 0; gap: 14px; }
+.verification-form input:not([type=checkbox]), .verification-form textarea, .verification-form select { width: 100%; box-sizing: border-box; min-width: 0; }
+.verification-form textarea { min-height: 64px; resize: vertical; }
+.verification-options { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
+.verification-options label { display: inline-flex; align-items: center; gap: 5px; }
+.verification-criterion { padding: 12px; border: 1px solid var(--border); border-radius: 8px; display: grid; gap: 10px; }
+@media (max-width: 600px) { .verification-panel { margin-inline: 8px; padding: 8px; } .verification-heading { gap: 6px; } }

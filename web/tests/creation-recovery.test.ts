@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { continueCreation, type CreationAttempt } from '../src/creation-recovery.ts'
+import { continueCreation, uploadRequestId, type CreationAttempt } from '../src/creation-recovery.ts'
 import type { Project, Run } from '../src/types.ts'
 
 const project = { id: 'project_one', name: 'Original project' } as Project
@@ -68,4 +68,38 @@ test('creation failures keep the original idea, settings and local files availab
   assert.equal(saved.project, undefined)
   assert.equal(saved.request.prompt, 'Original game and constraints')
   assert.equal(saved.request.attachments?.[0].kind, 'upload')
+})
+
+test('lost creation and upload responses reuse stable server request IDs after reload', async () => {
+  let saved = attempt(), projectAccepted = false, uploadAccepted = false
+  const projectIds: string[] = [], uploadIds: string[] = []
+  const deps = {
+    save: async (value: CreationAttempt) => { saved = structuredClone(value) }, projectCreated: () => {},
+    createProject: async (_request: unknown, id: string) => {
+      projectIds.push(id)
+      if (!projectAccepted) { projectAccepted = true; throw new TypeError('project response lost') }
+      return project
+    },
+    upload: async (_pid: string, item: { key: string }, id: string) => {
+      uploadIds.push(id)
+      if (!uploadAccepted) { uploadAccepted = true; throw new TypeError('upload response lost') }
+      return { kind: 'asset' as const, ref: item.key }
+    },
+    run: async () => run,
+  }
+  await assert.rejects(continueCreation(saved, deps), /project response lost/)
+  assert.equal(saved.project, undefined)
+  await assert.rejects(continueCreation(structuredClone(saved), deps), /upload response lost/)
+  assert.deepEqual(saved.uploaded, {})
+  await continueCreation(structuredClone(saved), deps)
+  assert.deepEqual(projectIds, ['stable_request', 'stable_request'])
+  assert.equal(uploadIds[0], uploadIds[1])
+  assert.notEqual(uploadIds[1], uploadIds[2])
+  assert.match(uploadIds[0], /^upload_[a-f0-9]{64}$/)
+})
+
+test('upload identities separate creation attempts and arbitrary attachment keys', async () => {
+  assert.equal(await uploadRequestId('attempt-one', '上传:参考.png'), await uploadRequestId('attempt-one', '上传:参考.png'))
+  assert.notEqual(await uploadRequestId('attempt-one', 'one'), await uploadRequestId('attempt-two', 'one'))
+  assert.notEqual(await uploadRequestId('attempt-one', 'one'), await uploadRequestId('attempt-one', 'two'))
 })

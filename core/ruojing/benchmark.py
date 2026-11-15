@@ -174,6 +174,9 @@ def scenarios(device, groups):
 
     def button(name, label, area=None, path="phase", value=None):
         step = dict(action=action, selector=f'[data-action="{name}"]', label=label, duration_ms=30)
+        # The contract permits equivalent restart controls in a toolbar and an ending panel.
+        if name == "restart":
+            step["selector_index"] = 0
         if area:
             step["expect"] = dict(area=area, path=path, value=value)
         return step
@@ -186,6 +189,10 @@ def scenarios(device, groups):
 
     result = []
     if "core" in groups:
+        frozen = move("left", "frozen-after-win", path="x", value=2)
+        frozen["expect"].update(operator="unchanged", value=None)
+        if device == "mobile":
+            frozen["allow_blocked"] = True
         steps = [button("start", "start", "start", value="playing"),
                  move("left", "boundary", path="moves", value=0),
                  move("right", "move-right"), move("right", "advance", "progress", "x", 2),
@@ -193,7 +200,7 @@ def scenarios(device, groups):
                  move("down", "win", "ending", "phase", "won"),
                  dict(action="inspect", label="visible-win", duration_ms=0,
                       expect=dict(area="ending", source="text", operator="contains", value="won")),
-                 move("left", "frozen-after-win", path="x", value=2),
+                 frozen,
                  button("restart", "restart-win", "restart", value="playing"),
                  inspect("reset-moves", "restart", "moves", 0),
                  inspect("reset-x", "restart", "x", 0), inspect("reset-y", "restart", "y", 0),
@@ -463,6 +470,8 @@ async def run_case(case, spec, output, browser, config, args, knowledge_mode="of
     replayed = getattr(args, "cassette_mode", "") == "replay"
     record = {"case": case["id"], "kind": case["kind"], "mode": "live", "knowledge_mode": knowledge_mode,
               "execution_mode": getattr(args, "execution_mode", "team"), "task_models": task_models,
+              "quality": getattr(args, "quality", "medium"),
+              "generation_options": getattr(args, "generation_options", None),
               "production_route": getattr(args, "production_route", None) or "auto",
               "agent_overrides": dict(agent_overrides or {}), "success": False, "model": config["model"], "currency": args.currency, "human_interventions": 0,
               "knowledge_reads_count": 0, "knowledge_read_chars": 0, "replayed": replayed,
@@ -501,10 +510,10 @@ async def run_case(case, spec, output, browser, config, args, knowledge_mode="of
         else:
             installed = svc.workspaces.save_skill(pid, SkillInput.model_validate(skill)) if skill else None
         prompt = case["prompt"] + "\n固定验收规格：\n" + spec["contract"]
-        run = team.start(pid, prompt, mode=record["execution_mode"], quality="medium",
+        run = team.start(pid, prompt, mode=record["execution_mode"], quality=record["quality"],
                          role="web_engineer" if record["execution_mode"] == "expert" else None,
                          harness_id=harness.id if harness is not None else "default",
-                         production_route=record["production_route"])
+                         production_route=record["production_route"], generation_options=record["generation_options"])
         if isinstance(model, CassetteModel):
             model.bind("run", run["id"])
         record["run_id"] = run["id"]

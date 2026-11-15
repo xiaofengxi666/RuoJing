@@ -22,6 +22,7 @@ DEFAULTS = {
             "explicit_cache": False, "reasoning_effort": "auto",
             "role_models": {"producer": "", "engineer": "", "qa": "", "summary": "", "canvas": ""},
             "task_models": {"routing": "", "focused": "", "complex": ""},
+            "team_fusion": {"enabled": False, "lead_model": "", "executor_model": ""},
             # 用户维护的模型能力表；pattern 按模型名包含匹配，先匹配先生效。
             "model_limits": [], "model_prices": []},
     "image": {
@@ -133,6 +134,20 @@ class ModelPrice(BaseModel):
         return value.rstrip("/")
 
 
+class TeamFusionSettings(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True, str_strip_whitespace=True)
+    enabled: bool = False
+    lead_model: str = Field("", max_length=200)
+    executor_model: str = Field("", max_length=200)
+
+    @field_validator("lead_model", "executor_model", mode="before")
+    @classmethod
+    def model_name(cls, value):
+        if isinstance(value, str) and any(ord(char) < 32 for char in value):
+            raise ValueError("混合模式模型名称不能包含控制字符")
+        return value
+
+
 class MemorySettings(BaseModel):
     model_config = ConfigDict(extra="forbid")
     enabled: bool = True
@@ -242,6 +257,10 @@ def validate_settings(data: dict) -> dict:
         raise ValueError("请填写大模型名称")
     if data["llm"]["reasoning_effort"] not in {"auto", "off", "low", "high", "max"}:
         raise ValueError("思考强度须为 auto / off / low / high / max")
+    fusion = TeamFusionSettings.model_validate(data["llm"]["team_fusion"])
+    if fusion.enabled and not (fusion.lead_model and fusion.executor_model):
+        raise ValueError("启用专家团混合模式前，请填写领导模型和执行模型")
+    data["llm"]["team_fusion"] = fusion.model_dump()
     for group in ("role_models", "task_models"):
         for role, model in data["llm"][group].items():
             if len(model) > 200 or any(ord(c) < 32 for c in model):

@@ -7,6 +7,18 @@ const event = (type: string, task_id: string, data: Record<string, unknown>): Ru
   type, task_id, data, seq: 1, ts: '2026-10-10T10:00:00Z', project_id: 'p', run_id: 'r', agent: 'qa',
 })
 
+test('fusion escalation appears in live plans and survives legacy events', () => {
+  const run = { tasks: [], plan_summary: '' } as unknown as Run
+  const policy = { enabled: true, lead_model: 'leader', executor_model: 'economy' }
+  const escalations = [{ task_id: 'repair', reason: '验收发现严重问题', at: '2026-11-15T10:00:00Z' }]
+  const updated = reduceRun(run, event('plan.created', '', { team_fusion: policy, fusion_escalations: escalations }))
+  assert.deepEqual(updated.team_fusion, policy)
+  assert.deepEqual(updated.fusion_escalations, escalations)
+  const legacy = reduceRun(updated, event('plan.created', '', { summary: '继续修复' }))
+  assert.deepEqual(legacy.team_fusion, policy)
+  assert.deepEqual(legacy.fusion_escalations, escalations)
+})
+
 test('background receipt and waiting do not mark a tool completed', () => {
   let feed = reduceFeed([], event('tool.started', 'asset', { call_id: 'c1', tool: 'generate_image' }), () => '')
   feed = reduceFeed(feed, event('job.background', 'asset', { job_id: 'j1', call_id: 'c1' }), () => '')

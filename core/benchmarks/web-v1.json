@@ -1,6 +1,6 @@
 {
   "id": "web-grid-v1",
-  "version": 4,
+  "version": 5,
   "description": "六个独立、固定输入的 Web 游戏任务；覆盖新建、状态变更、缺陷修复、知识查阅、移动端布局与模块交接。",
   "contract": "只使用本地 HTML/CSS/JS。实现中文 3×3 网格小游戏《星格寻路》：初始 menu；开始后从 (0,0) 出发，到 (2,2) 胜利 won，进入 (1,1) 障碍格失败 lost；出界不移动、不计步。用方向键及四个方向按钮移动，胜负后禁止继续移动；重开回到 playing、(0,0)、moves=0。按钮使用 data-action=start/restart/up/down/left/right；移动键盘使用 ArrowUp/Down/Left/Right。HUD 的 #phase 显示 menu/playing/won/lost，#moves 显示步数纯数字。提供无副作用 window.__ruojingInspect() 返回 {phase,x,y,moves}，必须与真实画面一致。支持 390×844 触屏和桌面；按钮至少 44px，全部关键操作在首屏，无横向溢出。游戏目录保留 index.html、style.css、src/main.js。",
   "knowledge": [

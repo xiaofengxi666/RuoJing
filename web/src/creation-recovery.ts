@@ -17,19 +17,25 @@ export function creationRequestKey(request: CreationRequest): string {
   })
 }
 
+/** Stable across retries/reloads; arbitrary attachment keys never become request paths. */
+export async function uploadRequestId(scope: string, key: string): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify([scope, key])))
+  return 'upload_' + [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, '0')).join('')
+}
+
 /** Freeze each completed step before continuing, so a failed run resumes in the same project. */
 export async function continueCreation(attempt: CreationAttempt, deps: {
   save: (attempt: CreationAttempt) => Promise<void>
-  createProject: (request: CreationRequest) => Promise<Project>
+  createProject: (request: CreationRequest, requestId: string) => Promise<Project>
   projectCreated: (project: Project) => void
-  upload: (pid: string, item: DraftAttachment) => Promise<AttachmentRef>
+  upload: (pid: string, item: DraftAttachment, requestId: string) => Promise<AttachmentRef>
   run: (pid: string, body: CreationRunBody, requestId: string) => Promise<Run>
 }) {
   let current = { ...attempt, error: '' }
   const save = async (patch: Partial<CreationAttempt>) => { current = { ...current, ...patch }; await deps.save(current) }
   await save({})
   if (!current.project) {
-    const project = await deps.createProject(current.request)
+    const project = await deps.createProject(current.request, current.id)
     deps.projectCreated(project)
     await save({ project })
   }
@@ -39,7 +45,7 @@ export async function continueCreation(attempt: CreationAttempt, deps: {
     for (const item of current.request.attachments ?? []) {
       let ref = current.uploaded[item.key]
       if (!ref) {
-        ref = item.kind === 'upload' ? await deps.upload(project.id, item) : { kind: item.kind, ref: item.ref }
+        ref = item.kind === 'upload' ? await deps.upload(project.id, item, await uploadRequestId(current.id, item.key)) : { kind: item.kind, ref: item.ref }
         await save({ uploaded: { ...current.uploaded, [item.key]: ref } })
       }
       attachments.push(ref)

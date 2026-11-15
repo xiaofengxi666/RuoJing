@@ -9,12 +9,12 @@
 3. 查看对应快照的 QA、体验报告、截图与操作记录。只有完成的运行、当前版本校验和运行检查均通过，且 Web 工程的最终体验报告也对应该版本时，才标记「已验收」。单个工程师宣称完成不会获得该标记。
 4. 点击「恢复到已验收版本」或「恢复此快照」，确认后先备份当前工程，再切换内容。恢复前备份可以再次恢复。工程在刷新后又被修改、仍有执行/排队/中断待恢复任务，或构建占用工程时，恢复请求会被拒绝。
 
-恢复覆盖登记的工程源文件，包括已导入工程的素材。它不回退项目资料、任务记录、商品设置、资产库、项目记忆或已导出的独立商店。引擎缓存与构建产物不进快照。应用管理目录采用目录切换，含 Git/Hg/SVN 数据时拒绝切换；自选目录采用逐文件恢复，保留版本库、缓存及目录本身，支持源码与历史位于不同磁盘。详见 [项目保存位置](project-locations.md)。
+恢复覆盖登记的工程源文件，包括已导入工程的素材。它不回退项目资料、任务记录、商品设置、资产库、项目记忆、外部模型来源状态或已导出的独立商店。恢复后的当前工程需要重新验证，历史通过结论仍属于原运行。引擎缓存与构建产物不进快照。应用管理目录采用目录切换，含 Git/Hg/SVN 数据时拒绝切换；自选目录采用逐文件恢复，保留版本库、缓存及目录本身，支持源码与历史位于不同磁盘。详见 [项目保存位置](project-locations.md)。
 
 ## 持久化与故障处理
 
 - 每个项目的 `history/objects/` 按 SHA-256 保存文件内容，相同内容复用；`history/versions/` 保存不可变清单、所属运行、父版本与验收证据。
-- 快照工程身份与现有试玩 `game_revision` 一致。恢复会逐文件校验摘要与大小，损坏的快照不会覆盖当前工程。
+- 快照 `revision` 保持工程文件清单摘要，与 `source_revision` 比较；新增 `evidence_revision` 保存试玩使用的 `game_revision`（还包含模型来源状态）。旧快照缺新字段时回退到原 `revision`，不迁移原文。恢复以当前证据修订作乐观锁，逐文件校验摘要与大小，再用文件修订确认结果，损坏的快照不会覆盖当前工程。详见 [Web 交付语义](web-delivery.md)。
 - 使用进程间工程锁、存储锁、完整临时目录及目录切换事务。进程在切换中退出时，下次服务启动会撤回未完成切换，或补齐已完成切换的恢复记录。
 - 大文件与大量文本差异只展示摘要/截断提示，完整源文件仍保留。当前不自动清理快照，需为长期使用保留磁盘空间；本地快照和本地 Git 提交仍应另行备份。
 
@@ -42,9 +42,9 @@
 
 | 接口 | 返回 / 行为 |
 | --- | --- |
-| `GET /api/projects/{pid}/versions` | 版本列表及 `current_revision` |
+| `GET /api/projects/{pid}/versions` | 版本列表及 `current_revision`（证据修订）、`current_source_revision`（文件修订） |
 | `GET /api/projects/{pid}/versions/{vid}` | 相对父版本的 `changes` 和 `evidence` |
-| `POST /api/projects/{pid}/versions/{vid}/restore` | 请求体 `{ "expected_revision": "当前工程 SHA-256" }`；返回恢复记录和 `backup_id` |
+| `POST /api/projects/{pid}/versions/{vid}/restore` | 请求体 `{ "expected_revision": "当前证据修订 SHA-256" }`；返回恢复记录和 `backup_id` |
 | `GET /api/projects/{pid}/memories` | 全局开关及记忆条目，每条附 `stale`（设计决定因版本恢复待核对）与 `may_recur`（历史问题因版本恢复可能复发） |
 | `PATCH /api/projects/{pid}/memories/{mid}` | 请求体 `{ "enabled": false }` 停用过时条目；`{ "confirm": true }` 确认设计决定在当前工程版本上仍然有效（其他类别返回 400）；`{ "state": "resolved" }` 在当前版本上标记问题已解决并记录 `resolved_version` |
 | `POST /api/context/preview` | 新增 `project_memories`，预览相关历史资料 |

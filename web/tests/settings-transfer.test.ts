@@ -35,6 +35,22 @@ test('rate limit and truncation settings survive backup, disabling and old impor
   ]) assert.throws(() => readSettingsBackup(JSON.stringify({ llm }), current))
 })
 
+test('team fusion choices survive backup and old imports and reject incomplete configurations', () => {
+  const current = fixture()
+  current.llm.team_fusion = { enabled: false, lead_model: '', executor_model: '' }
+  const fusion = { enabled: true, lead_model: 'leader', executor_model: 'economy' }
+  const next = readSettingsBackup(JSON.stringify({ llm: { team_fusion: fusion } }), current).next
+  assert.deepEqual(next.llm.team_fusion, fusion)
+  assert.deepEqual(changedSettings(current, next), { llm: { team_fusion: fusion } })
+  assert.deepEqual(readSettingsBackup(JSON.stringify(makeSettingsBackup(next)), current).next, next)
+  assert.deepEqual(readSettingsBackup(JSON.stringify({ llm: { max_tokens: 4096 } }), next).next.llm.team_fusion, fusion)
+  assert.deepEqual(readSettingsBackup(JSON.stringify({ llm: { team_fusion: { enabled: false } } }), next).next.llm.team_fusion,
+    { ...fusion, enabled: false })
+  for (const invalid of [{ enabled: true }, { lead_model: 'bad\nname' }, { executor_model: 'x'.repeat(201) }, { enabled: 'yes' }]) {
+    assert.throws(() => readSettingsBackup(JSON.stringify({ llm: { team_fusion: invalid } }), current))
+  }
+})
+
 test('subagent settings import with bounds and old backups retain defaults', () => {
   const current = fixture()
   const old = readSettingsBackup(JSON.stringify({ agent: { max_steps: 12 } }), current).next

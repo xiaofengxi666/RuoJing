@@ -1,6 +1,6 @@
 # Web 真实任务基准
 
-入口为 `core/scripts/benchmark_web.py`，固定任务定义在 `core/benchmarks/web-v1.json`。套件 id 保持 `web-grid-v1`，内容版本为 4，包含六个独立任务：
+入口为 `core/scripts/benchmark_web.py`，固定任务定义在 `core/benchmarks/web-v1.json`。套件 id 保持 `web-grid-v1`，内容版本为 5，包含六个独立任务：
 
 | 任务 | 验证能力 |
 | --- | --- |
@@ -16,6 +16,8 @@
 这是小规模功能基准，不代表多题材、复杂工程、趣味性或竞品排名。真实模型运行与判定器自检分别记录，不能混算成功率。
 
 任务「结果」要求运行完成、静态校验通过且独立浏览器断言全部通过。`report.md` 的任务表另列「运行状态」（含 `pause_reason`）与「浏览器断言」（通过数/总数），预算暂停等未完成运行即使修复后的工程已通过断言也记为 False，两者需分开解读。
+
+版本 5 修正交互脚本的两项假设：重开可同时存在于工具栏与结算层，脚本显式选择第一个当前可交互的同名入口；结算后禁止移动使用 unchanged 断言，手机方向键若已禁用或被结算层挡住，记录阻止原因后核对状态不变，不将它当成成功移动。透明、被遮挡的正向输入、目标缺失、索引越界及真实状态变化仍失败。历史版本的结果保留原值，新版本重放另存，不将预算暂停改写为已完成。
 
 ## 内置网页小游戏 Skill 的配对对照
 
@@ -44,6 +46,10 @@ python -B scripts/benchmark_web.py --mode self-check --output ../.validation/web
 ## 真实模型任务与知识开/关对照
 
 支持 `--execution-mode auto` 与默认 `team` 做执行路径对照，并通过 `--model-price` 记录不同模型的费用；具体参数和边界见 [自动安排与评测](automatic-routing.md#调用记录与评测)。
+
+也可使用 `--execution-mode agent --production-route engine` 复现普通单智能体路径。`--quality high|medium|low` 控制制作质量（默认 `medium`），`--max-output-tokens` 控制每次响应额度（默认 `10000`，包括推理 Token）；`--no-ai-image --no-ai-3d` 可关闭两种生成服务。运行记录和条件指纹包含这些选择，便于核对实验条件；独立浏览器验收仍在模型运行后执行。
+
+`--max-run-tokens` 是多轮请求输入与输出的累计准入预算，包含缓存命中的输入，不是模型上下文窗口。`--max-output-tokens` 也不表示一定输出这么多。比如 10 次各输入 40000、输出 2000，累计为 420000，但单次上下文约为 42000。缓存命中、未命中输入与输出应分别统计；未完成的运行不能用来宣称完整交付提效。
 
 通过运行环境提供 `RJ_TEST_URL`、`RJ_TEST_MODEL`、`RJ_TEST_KEY`，再执行：
 
@@ -90,7 +96,7 @@ python -B scripts/benchmark_web.py --mode live --compare-harness ../storage/harn
 
 ### 运行开关配对对照
 
-`--compare-agent-setting KEY=VALUE` 只改变候选组的运行开关，基线保持默认值。两组共用同一份冻结的 Harness、模型、题目、制作方式和预算。可选键为 `auto_direct_web`、`max_session_resumes`、`max_replans`、`max_continuations`，按正式设置的类型和范围校验；值与默认相同会报错。必须同时设置 `--max-run-tokens`，两组在同一个有限预算内比较。`--production-route auto|html|blender` 固定制作方式，省略时为 `auto`。
+`--compare-agent-setting KEY=VALUE` 只改变候选组的运行开关，基线保持默认值。两组共用同一份冻结的 Harness、模型、题目、制作方式和预算。可选键为 `auto_direct_web`、`max_session_resumes`、`max_replans`、`max_continuations`，按正式设置的类型和范围校验；值与默认相同会报错。必须同时设置 `--max-run-tokens`，两组在同一个有限预算内比较。`--production-route auto|engine|html|blender` 固定制作方式，省略时为 `auto`。
 
 ```powershell
 # 原会话续跑：撞步数上限后原会话追加步数 vs 重新规划

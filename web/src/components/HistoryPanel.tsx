@@ -21,6 +21,7 @@ export default function HistoryPanel({ project, subscribe, onRestored }: {
   const [memories, setMemories] = useState<ProjectMemory[]>([])
   const [memoryEnabled, setMemoryEnabled] = useState(true)
   const [revision, setRevision] = useState('')
+  const [sourceRevision, setSourceRevision] = useState('')
   const [detail, setDetail] = useState<VersionDetail | null>(null)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
@@ -40,6 +41,7 @@ export default function HistoryPanel({ project, subscribe, onRestored }: {
       const [result, memory, dream] = await Promise.all([api.versions(project.id), api.projectMemories(project.id), api.memoryDreams(project.id)])
       if (!mounted.current) return
       setVersions(result.versions); setRevision(result.current_revision); setError('')
+      setSourceRevision(result.current_source_revision ?? result.current_revision)
       setMemories(memory.items); setMemoryEnabled(memory.enabled); setDreams(dream)
     } catch (e) { if (mounted.current) setError(errMsg(e)) }
   }, [project.id])
@@ -168,7 +170,7 @@ export default function HistoryPanel({ project, subscribe, onRestored }: {
         {!versions.length && <p className="muted">暂无快照。下一轮运行时将自动开始记录。</p>}
         {versions.map(v => <button key={v.id} className={'version-card' + (detail?.id === v.id ? ' selected' : '')}
           disabled={busy} onClick={() => view(v.id)} aria-pressed={detail?.id === v.id}>
-          <span><b>{kinds[v.kind] ?? v.kind}</b><small>{v.accepted ? '已验收' : '未验收'}{v.revision === revision ? ' · 当前内容' : ''}</small></span>
+          <span><b>{kinds[v.kind] ?? v.kind}</b><small>{v.accepted ? '当时验证通过' : '当时未验证通过'}{v.revision === sourceRevision ? ' · 当前文件内容' : ''}</small></span>
           <strong>{v.label}</strong><small>{new Date(v.created_at).toLocaleString()} · {v.file_count} 个文件</small>
           <span className="version-link">{v.kind === 'run_end' ? '查看本轮改动' : '查看快照差异'}</span>
         </button>)}
@@ -177,17 +179,17 @@ export default function HistoryPanel({ project, subscribe, onRestored }: {
         {loading ? <p>正在读取差异…</p> : !detail ? <p className="muted">选择一个版本，查看工程改动与验收证据。</p> : <>
           <h3>{detail.label}</h3>
           <p className="muted">{detail.accepted ? '此快照通过了对应工程版本的验收。' : '此快照未标记为已验收。'} · {detail.changes.length} 个文件改动</p>
-          <button className="secondary" disabled={busy || !revision || detail.revision === revision} onClick={() => setConfirming(true)}>
+          <button className="secondary" disabled={busy || !revision || detail.revision === sourceRevision} onClick={() => setConfirming(true)}>
             <RotateCcw size={14}/>{detail.accepted ? '恢复到已验收版本' : '恢复此快照'}</button>
           {confirming && <div className="restore-confirm" role="group" aria-label="确认恢复工程">
-            <p>将当前工程恢复为「{detail.label}」。原工程会保存为备份；引擎缓存和构建产物需要重新生成。</p>
+            <p>将当前工程恢复为「{detail.label}」。原工程会保存为备份；引擎缓存和构建产物需要重新生成。模型外部状态不随文件恢复，恢复后需重新验证。</p>
             <button className="primary" disabled={busy} onClick={restore}>{busy ? '正在恢复…' : '备份并恢复'}</button>
             <button disabled={busy} onClick={() => setConfirming(false)}>取消</button>
           </div>}
           {detail.evidence.error && <p>{detail.evidence.error}</p>}
           {detail.evidence.summary && <details><summary>本轮交付说明</summary><p className="history-text">{detail.evidence.summary}</p></details>}
           <ValidationBriefSummary stage={detail.evidence.creation_stage} brief={detail.evidence.validation_brief} feedbackId={detail.evidence.feedback_id}/>
-          <IterationPanel project={project} filterRevision={detail.revision} readOnly/>
+          <IterationPanel project={project} filterRevision={detail.evidence_revision ?? detail.revision} readOnly/>
           <AcceptanceDetails contract={detail.evidence.acceptance} history={detail.evidence.acceptance_history}
             results={[...detail.evidence.tasks].reverse().find(t => t.qa?.acceptance_results)?.qa?.acceptance_results}/>
           {detail.evidence.tasks.map((t, index) => <div key={t.id}>

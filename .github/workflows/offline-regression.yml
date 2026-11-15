@@ -56,6 +56,9 @@ jobs:
           tests/test_workspace_runtime.py tests/test_benchmark.py
           tests/test_events.py tests/test_runtime_reliability.py tests/test_dream_reports.py
           tests/test_run_index.py tests/test_history.py tests/test_replay_api.py
+          tests/test_revision_contract.py tests/test_verification.py tests/test_verification_policy_review.py tests/test_creation_requests.py
+          tests/test_game_templates.py tests/test_creation_delivery.py tests/test_gallery_publication.py
+          tests/test_iteration.py tests/test_creation_modes.py tests/test_acceptance.py tests/test_playtesting.py
           tests/test_file_safety.py tests/test_mcp_trust.py tests/test_ask_user.py
           tests/test_rollout.py tests/test_scheduler.py tests/test_run_token_budget.py
           tests/test_llm.py tests/test_context.py tests/test_agent.py tests/test_model_policy.py
@@ -84,6 +87,57 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build
+  delivery-journey:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env:
+      PYTHONUTF8: '1'
+      PYTHONDONTWRITEBYTECODE: '1'
+      RUOJING_UPDATE_SNAPSHOTS: '0'
+      RUOJING_HOME: ${{ runner.temp }}/ruojing-delivery-home
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: core/requirements.txt
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Install isolated journey dependencies
+        run: python -m pip install -r core/requirements.txt pytest
+      - run: npm --prefix web ci
+      - run: npm --prefix web run build
+      - name: Require a real Chromium browser
+        shell: pwsh
+        run: |
+          $deliveryBrowsers = @(
+            "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe",
+            "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe",
+            "$env:ProgramFiles\Google\Chrome\Application\chrome.exe"
+          )
+          $deliveryBrowser = $deliveryBrowsers | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
+          if (-not $deliveryBrowser) { throw 'A real Edge or Chrome browser is required for delivery journey acceptance.' }
+          "RUOJING_BROWSER=$deliveryBrowser" >> $env:GITHUB_ENV
+      - name: Draft recovery and verified delivery in the production UI
+        shell: pwsh
+        run: >-
+          node core/scripts/verify_delivery_journey.mjs
+          --browser "$env:RUOJING_BROWSER"
+          --output "$env:RUNNER_TEMP/ruojing-delivery-journey"
+      - name: Upload journey screenshots and validation reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: delivery-journey-windows
+          path: |
+            ${{ runner.temp }}/ruojing-delivery-journey/**/*.png
+            ${{ runner.temp }}/ruojing-delivery-journey/**/*report*.json
+          if-no-files-found: warn
+          retention-days: 14
   desktop:
     # 桌面壳只面向 Windows（Job Object、WebView2），来源策略测试在同一平台运行。
     runs-on: windows-latest

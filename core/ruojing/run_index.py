@@ -10,13 +10,13 @@ import tempfile
 from .paths import filesystem_path
 from .run_status import ACTIVE
 
-VERSION = 2
+VERSION = 4
 
 
 def summary(run: dict) -> dict:
     fields = ("id", "project_id", "status", "created_at", "finished_at", "mode", "role", "requested_mode",
               "production_route", "expert_roles", "generation_options", "creation_stage", "validation_brief", "feedback_id", "runtime_version", "pause_reason",
-              "conversation_id", "conversation_sequence")
+              "conversation_id", "conversation_sequence", "purpose", "verification", "delivery_revision", "version_id", "admission_sequence")
     result = {key: run[key] for key in fields if key in run}
     for key in ("prompt", "plan_summary", "summary", "error", "recovery_error"):
         result[key] = str(run.get(key) or "")[:1000]
@@ -227,6 +227,11 @@ class RunIndex:
             args.append(pid)
         return [json.loads(row["summary"]) for row in self.query(
             f"SELECT summary FROM runs WHERE {where} ORDER BY created DESC, rid DESC", args)]
+
+    def latest_delivery(self, pid):
+        rows = self.query("SELECT summary FROM runs WHERE pid=? ORDER BY "
+            "COALESCE(json_extract(summary, '$.admission_sequence'), 0) DESC, created DESC, rid DESC LIMIT 1", (pid,))
+        return json.loads(rows[0][0]) if rows else None
 
     def high_water(self) -> int:
         return self.query("SELECT COALESCE(MAX(seq), 0) FROM runs")[0][0]

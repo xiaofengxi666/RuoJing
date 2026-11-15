@@ -178,6 +178,16 @@ class Storage:
     def create_project(self, name: str, engine: str, dimension: str, description: str = "", quality: str = "high", *,
                        parent_directory: str = "", source_directory: str = "", creation_stage: str | None = None,
                        validation_brief: dict | None = None) -> dict:
+        with self._lock:
+            project = self.prepare_project(name, engine, dimension, description, quality,
+                parent_directory=parent_directory, source_directory=source_directory,
+                creation_stage=creation_stage, validation_brief=validation_brief)
+            return self.materialize_project(project)
+
+    def prepare_project(self, name: str, engine: str, dimension: str, description: str = "", quality: str = "high", *,
+                        parent_directory: str = "", source_directory: str = "", creation_stage: str | None = None,
+                        validation_brief: dict | None = None) -> dict:
+        """Choose a stable identity and location before creating any resource."""
         if quality not in {"high", "medium", "low"}:
             raise ValueError("制作质量须为 high、medium 或 low")
         from .iteration import STAGES, ValidationBrief
@@ -208,12 +218,7 @@ class Storage:
                     if workspace.exists():
                         continue
                     self._check_workspace_location(workspace)
-                    parent.mkdir(parents=True, exist_ok=True)
-                    try:
-                        workspace.mkdir()
-                        break
-                    except FileExistsError:
-                        continue
+                    break
                 else:
                     raise PathError("同名工程文件夹过多，请更换名称或保存位置")
             pid = new_id("prj")
@@ -224,13 +229,51 @@ class Storage:
                 project["creation_stage"] = creation_stage
             if brief is not None:
                 project["validation_brief"] = brief
+            return project
+
+    def materialize_project(self, project: dict, *, request_key: str | None = None, resume: bool = False) -> dict:
+        """Finish a reserved project; an ambiguous external directory is never adopted."""
+        with self._lock:
+            pid = project["id"]
             directory = self.project_dir(pid)
+            if directory.is_symlink() or getattr(directory, "is_junction", lambda: False)():
+                raise FileConflictError("项目目录为链接，已停止初始化")
+            marker = directory / ".creation-request.json"
+            owner = dict(request_key=request_key, workspace_ready=False)
+            if resume:
+                try:
+                    owner = json.loads(marker.read_text("utf-8"))
+                except (OSError, ValueError) as error:
+                    raise FileConflictError("项目初始化状态无法确认，请检查原项目，不会另建副本") from error
+                if (not request_key or owner.get("request_key") != request_key
+                        or type(owner.get("workspace_ready")) is not bool):
+                    raise FileConflictError("项目目录不属于该创建请求，已停止恢复")
+            else:
+                directory.mkdir(parents=True, exist_ok=False)
+                if request_key:
+                    _write_json(marker, owner)
+            workspace = project.get("workspace_path")
+            if workspace:
+                location = checked_directory(workspace, must_exist=False)
+                if project.get("source") == "created" and not owner["workspace_ready"]:
+                    self._check_workspace_location(location)
+                    if location.exists():
+                        raise FileConflictError("预留工程目录已存在，无法确认创建结果；请检查原目录")
+                    location.parent.mkdir(parents=True, exist_ok=True)
+                    location.mkdir()
+                    owner["workspace_ready"] = True
+                    if request_key:
+                        _write_json(marker, owner)
+                else:
+                    checked_directory(workspace)
             for sub in ("assets/images", "assets/models", "runs", *(() if workspace else ("game",))):
                 (directory / sub).mkdir(parents=True, exist_ok=True)
-            _write_json(directory / "project.json", project)
-            _write_json(directory / "assets.json", [])
             from .workspaces import initial_workspace
-            _write_json(directory / "workspace.json", initial_workspace())
+            # Publish project.json last. A visible project always has its initial indexes.
+            for filename, value in (("assets.json", []), ("workspace.json", initial_workspace())):
+                if not (directory / filename).exists():
+                    _write_json(directory / filename, value)
+            _write_json(directory / "project.json", project)
             return self.get_project(pid)
 
     def _project_location(self, project: dict) -> dict:
@@ -291,14 +334,20 @@ class Storage:
         return safe_join(self.project_dir(pid), asset["path"])
 
     def add_asset(self, pid: str, kind: str, path: Path, *, name: str, source: str, prompt: str = "",
-                  preview: Path | None = None, meta: dict | None = None) -> dict:
+                  preview: Path | None = None, meta: dict | None = None,
+                  identity: str | None = None, created_at: str | None = None) -> dict:
         directory = self.project_dir(pid)
-        asset = dict(id=new_id("ast"), kind=kind, name=name,
+        asset = dict(id=identity or new_id("ast"), kind=kind, name=name,
                      path=path.resolve().relative_to(directory.resolve()).as_posix(),
                      url=self.url(pid, path), preview_url=self.url(pid, preview), source=source, prompt=prompt,
-                     meta=meta or {}, created_at=now())
+                     meta=meta or {}, created_at=created_at or now())
         with self._lock:
             assets = self.list_assets(pid)
+            existing = next((item for item in assets if item["id"] == asset["id"]), None)
+            if existing is not None:
+                if existing != asset:
+                    raise FileConflictError("资产标识已用于不同内容，已停止登记")
+                return existing
             assets.insert(0, asset)
             _write_json(directory / "assets.json", assets)
         self.update_project(pid)
@@ -516,15 +565,29 @@ class Storage:
             self._stat_hash_cache.pop(os.path.normcase(str(target)), None)
             notify_game_change(pid, target.relative_to(self.game_dir(pid).resolve()).as_posix(), current, None)
 
+    def _source_digest(self, pid: str):
+        """Hash the portable file manifest; callers hold the storage lock."""
+        digest = hashlib.sha256()
+        for relative in self.list_game_files(pid):
+            digest.update(relative.encode("utf-8") + b"\0")
+            file_hash, _ = self.game_file_digest(pid, relative)
+            digest.update(bytes.fromhex(file_hash))
+        return digest
+
+    def source_revision(self, pid: str) -> str:
+        """Identity of saved source bytes, independent of live asset provenance."""
+        with self._lock:
+            return self._source_digest(pid).hexdigest()
+
     def game_revision(self, pid: str) -> str:
-        """Content identity for QA evidence; generated engine caches/build outputs are excluded."""
+        """QA evidence identity: source bytes plus observed model-import provenance.
+
+        Keep this algorithm stable: existing evidence and optimistic-lock tokens use it.
+        Projects without active import receipts retain their source revision.
+        """
         from .asset_lineage import revision_bytes
         with self._lock:
-            digest = hashlib.sha256()
-            for relative in self.list_game_files(pid):
-                digest.update(relative.encode("utf-8") + b"\0")
-                file_hash, _ = self.game_file_digest(pid, relative)
-                digest.update(bytes.fromhex(file_hash))
+            digest = self._source_digest(pid)
             lineage = revision_bytes(self, pid)
             if lineage:
                 digest.update(b"\0ruojing-model-imports-v1\0" + lineage)

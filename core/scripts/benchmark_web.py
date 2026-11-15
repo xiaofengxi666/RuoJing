@@ -60,6 +60,10 @@ def main(argv=None):
     parser.add_argument("--max-requests", type=int, default=90)
     parser.add_argument("--timeout", type=int, default=900)
     parser.add_argument("--max-run-tokens", type=int, default=0, help="每次团队运行的 Token 准入上限；0 不另设上限")
+    parser.add_argument("--quality", choices=("high", "medium", "low"), default="medium")
+    parser.add_argument("--max-output-tokens", type=int, default=10000, help="每次模型响应的输出上限，计入推理 Token")
+    parser.add_argument("--ai-image", action=argparse.BooleanOptionalAction, default=None)
+    parser.add_argument("--ai-3d", action=argparse.BooleanOptionalAction, default=None)
     parser.add_argument("--harness", type=Path, metavar="DIRECTORY", help="使用指定 Harness 配置目录；省略时使用内置默认配置")
     parser.add_argument("--compare-harness", type=Path, metavar="DIRECTORY",
                         help="将指定候选与 --harness（默认内置配置）做隔离的真实模型 A/B 对照")
@@ -69,9 +73,9 @@ def main(argv=None):
     parser.add_argument("--output-price", type=float, help="每百万输出 token 单价")
     parser.add_argument("--cached-input-price", type=float, help="每百万缓存命中输入 Token 单价；使用时必须有服务商缓存用量，缺失费用保持未知")
     parser.add_argument("--currency", default="CNY")
-    parser.add_argument("--execution-mode", choices=["team", "auto", "expert"], default="team",
-                        help="team 为专家团，auto 为自动安排，expert 直接交给网页小游戏工程师")
-    parser.add_argument("--production-route", choices=["auto", "html", "blender"],
+    parser.add_argument("--execution-mode", choices=["agent", "team", "auto", "expert"], default="team",
+                        help="agent 为单智能体，team 为专家团，auto 为自动安排，expert 直接交给网页小游戏工程师")
+    parser.add_argument("--production-route", choices=["auto", "engine", "html", "blender"],
                         help="制作方式，省略时为 auto（自动选择技术）；自动安排下 HTML 程序化原本就跳过制作人规划")
     parser.add_argument("--compare-agent-setting", action="append", default=[], metavar="KEY=VALUE",
                         help="候选组覆盖的运行开关，可重复；可选 " + "、".join(SETTING_KEYS)
@@ -84,6 +88,8 @@ def main(argv=None):
     cassette.add_argument("--record-cassette", metavar="PATH", help="把模型响应录制到 JSONL cassette；不能覆盖已有文件")
     cassette.add_argument("--replay-cassette", metavar="PATH", help="从 JSONL cassette 回放，不调用真实模型")
     args = parser.parse_args(argv)
+    args.generation_options = ({"image": args.ai_image is not False, "model3d": args.ai_3d is not False}
+                              if args.ai_image is not None or args.ai_3d is not None else None)
     try:
         args.compare_agent_settings = agent_overrides(args.compare_agent_setting)
         check_options(args)
@@ -113,6 +119,8 @@ def main(argv=None):
         parser.error("repeat: 1–20；max-requests: 1–500；timeout: 1–3600")
     if not 0 <= args.max_run_tokens <= 100000000:
         parser.error("max-run-tokens: 0–100000000，0 表示不另设上限")
+    if not 256 <= args.max_output_tokens <= 131072:
+        parser.error("max-output-tokens: 256–131072，与模型请求设置范围一致")
     if any(price is not None and (not math.isfinite(price) or price < 0) for price in [args.input_price, args.output_price, args.cached_input_price]):
         parser.error("价格须为非负有限数")
     args.model_prices = {}
@@ -137,12 +145,12 @@ def main(argv=None):
             # Replay never opens a provider connection; the recorded model name keeps
             # request hashes consistent with the recording run.
             config = {"base_url": "", "model": recorded_model or "cassette", "api_key": "",
-                      "max_tokens": 10000, "temperature": .2}
+                      "max_tokens": args.max_output_tokens, "temperature": .2}
         else:
             if not all(os.environ.get(key) for key in ("RJ_TEST_URL", "RJ_TEST_MODEL", "RJ_TEST_KEY")):
                 parser.error("live 模式需要 RJ_TEST_URL、RJ_TEST_MODEL、RJ_TEST_KEY；不会读取用户已保存的密钥")
             config = {"base_url": os.environ["RJ_TEST_URL"], "model": os.environ["RJ_TEST_MODEL"],
-                      "api_key": os.environ["RJ_TEST_KEY"], "max_tokens": 10000, "temperature": .2}
+                      "api_key": os.environ["RJ_TEST_KEY"], "max_tokens": args.max_output_tokens, "temperature": .2}
     try:
         report = asyncio.run(execute(args, config))
     except (OSError, ValueError) as error:

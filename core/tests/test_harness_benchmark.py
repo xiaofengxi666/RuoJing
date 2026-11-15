@@ -290,10 +290,31 @@ def test_cli_wires_harness_directories_and_shared_budget(tmp_path, monkeypatch):
         monkeypatch.setenv("RJ_TEST_" + name, "test-only")
     result = benchmark_web.main(["--mode", "live", "--output", str(tmp_path / "out"), "--browser", "unused",
         "--harness", str(tmp_path / "base"), "--compare-harness", str(tmp_path / "candidate"),
-        "--max-run-tokens", "100000", "--case", "create-grid"])
+        "--max-run-tokens", "100000", "--case", "create-grid", "--execution-mode", "agent",
+        "--production-route", "engine", "--quality", "high", "--max-output-tokens", "32768",
+        "--no-ai-image", "--no-ai-3d"])
     assert result == 0
     assert captured[0][0].harness == tmp_path / "base" and captured[0][0].compare_harness == tmp_path / "candidate"
     assert captured[0][0].max_run_tokens == 100000
+    assert captured[0][0].execution_mode == 'agent' and captured[0][0].quality == 'high'
+    assert captured[0][0].generation_options == {'image': False, 'model3d': False}
+    assert captured[0][1]['max_tokens'] == 32768
+
+
+@pytest.mark.parametrize("limit", [255, 131073])
+def test_cli_rejects_invalid_output_allowance_before_execution(tmp_path, monkeypatch, capsys, limit):
+    from scripts import benchmark_web
+
+    async def unexpected_execution(*args):
+        pytest.fail("Invalid output allowance must not launch a model run")
+
+    monkeypatch.setattr(benchmark_web, "execute", unexpected_execution)
+    with pytest.raises(SystemExit) as error:
+        benchmark_web.main(["--mode", "live", "--output", str(tmp_path / "out"), "--browser", "unused",
+                            "--max-output-tokens", str(limit)])
+    assert error.value.code == 2
+    assert "max-output-tokens" in capsys.readouterr().err
+    assert not (tmp_path / "out").exists()
 
 
 def test_agent_setting_comparison_runs_paired_arms_with_budget(tmp_path, monkeypatch):

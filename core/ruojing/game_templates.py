@@ -2,6 +2,7 @@
 import re
 import shutil
 import tempfile
+import time
 from pathlib import Path, PurePosixPath
 from typing import Literal
 
@@ -212,7 +213,18 @@ class GameTemplates:
                 for name, entry in version["files"].items():
                     _atomic_write(safe_join(stage / "game", name), self.storage.history.blob(pid, entry))
                 _write_json(stage / "template.json", record.model_dump())
-                stage.rename(self._directory(identity))
+                target = self._directory(identity)
+                for attempt in range(5):
+                    try:
+                        stage.rename(target)
+                        break
+                    except PermissionError as error:
+                        # Match atomic file publication: Windows readers/indexers
+                        # can briefly deny rename without delete-sharing handles.
+                        # Retry the same staged directory, preserving a real denial.
+                        if getattr(error, "winerror", None) not in {5, 32, 33} or attempt == 4:
+                            raise
+                        time.sleep(.02 * (2 ** attempt))
             finally:
                 if stage.exists():
                     shutil.rmtree(stage)

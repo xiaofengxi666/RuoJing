@@ -26,7 +26,9 @@ def storage(request, pid):
 async def versions(request: Request, pid: str):
     store = storage(request, pid)
     try:
-        return {"versions": store.history.list(pid), "current_revision": store.game_revision(pid)}
+        with store._lock:
+            return {"versions": store.history.list(pid), "current_revision": store.game_revision(pid),
+                    "current_source_revision": store.source_revision(pid)}
     except HistoryError as error:
         raise HTTPException(409, str(error)) from None
 

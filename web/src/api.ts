@@ -146,7 +146,10 @@ export const api = {
   toggleProjectMemory: (pid: string, mid: string, enabled: boolean) => request<ProjectMemory>('PATCH', `/api/projects/${enc(pid)}/memories/${enc(mid)}`, { enabled }),
   confirmProjectMemory: (pid: string, mid: string) => request<ProjectMemory>('PATCH', `/api/projects/${enc(pid)}/memories/${enc(mid)}`, { confirm: true }),
   setProjectMemoryState: (pid: string, mid: string, state: NonNullable<ProjectMemory['state']>) => request<ProjectMemory>('PATCH', `/api/projects/${enc(pid)}/memories/${enc(mid)}`, state === 'active' ? { state, enabled: true } : { state }),
-  versions: (pid: string) => request<{ versions: ProjectVersion[]; current_revision: string }>('GET', `/api/projects/${enc(pid)}/versions`),
+  versions: (pid: string) => request<{ versions: ProjectVersion[]; current_revision: string; current_source_revision: string }>('GET', `/api/projects/${enc(pid)}/versions`),
+  delivery: (pid: string) => request<import('./types').DeliveryStatus>('GET', `/api/projects/${enc(pid)}/delivery`),
+  verifyProject: (pid: string, body: { request_id: string; expected_revision: string; acceptance: import('./types').AcceptanceContract; source_run_id?: string; max_run_tokens?: number }) =>
+    request<Run>('POST', `/api/projects/${enc(pid)}/verifications`, body),
   version: (pid: string, vid: string) => request<VersionDetail>('GET', `/api/projects/${enc(pid)}/versions/${enc(vid)}`),
   restoreVersion: (pid: string, vid: string, expected_revision: string) => request<{ version: ProjectVersion; backup_id: string }>('POST', `/api/projects/${enc(pid)}/versions/${enc(vid)}/restore`, { expected_revision }),
   health: () => request<{ ok: boolean; version: string }>('GET', '/api/health'),
@@ -221,7 +224,7 @@ export const api = {
   iterations: (pid: string) => request<{ current_revision: string; items: IterationFeedback[] }>('GET', '/api/projects/' + enc(pid) + '/iterations'),
   addIteration: (pid: string, body: IterationFeedbackInput) => request<IterationFeedback>('POST', '/api/projects/' + enc(pid) + '/iterations', body),
   iterationDraft: (pid: string, id: string) => request<IterationDraft>('GET', '/api/projects/' + enc(pid) + '/iterations/' + enc(id) + '/draft'),
-  createProject: (body: { name: string; engine: string; dimension: Dimension; description?: string; quality?: GameQuality; parent_directory?: string; creation_stage?: CreationStage; validation_brief?: ValidationBrief | null }) =>
+  createProject: (body: { name: string; engine: string; dimension: Dimension; description?: string; quality?: GameQuality; parent_directory?: string; creation_stage?: CreationStage; validation_brief?: ValidationBrief | null; request_id?: string }) =>
     request<Project>('POST', '/api/projects', body),
   openProject: (body: { name: string; engine: string; dimension: Dimension; description?: string; quality?: GameQuality; directory: string; creation_stage?: CreationStage }) =>
     request<Project>('POST', '/api/projects/open', body),
@@ -254,7 +257,7 @@ export const api = {
   assets: (pid: string) => request<Asset[]>('GET', `/api/projects/${enc(pid)}/assets`),
   files: (pid: string) => request<FileNode[]>('GET', `/api/projects/${enc(pid)}/files`),
   /** data 为 base64（不含 data: 前缀）。 */
-  uploadAsset: (pid: string, name: string, data: string) => request<Asset>('POST', `/api/projects/${enc(pid)}/uploads`, { name, data }),
+  uploadAsset: (pid: string, name: string, data: string, request_id?: string) => request<Asset>('POST', `/api/projects/${enc(pid)}/uploads`, { name, data, request_id }),
   uploadPixelEffect: (pid: string, name: string, data: string, pixel_effect: import('./pixel-effects').PixelEffectSheet) =>
     request<Asset>('POST', `/api/projects/${enc(pid)}/uploads`, { name, data, pixel_effect }),
   composeCanvasEffect: (pid: string, body: { prompt: string; composition?: import('./effect-composition').EffectComposition | null; model_policy?: CanvasModelPolicy }) =>

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type SetStateAction } from 'react'
 import {
   AlertCircle,
   Bot,
@@ -20,7 +20,9 @@ import {
   Workflow,
   X,
 } from 'lucide-react'
-import { api, errMsg } from '../api'
+import { API_BASE, api, errMsg } from '../api'
+import { blankChatDraft, draftKey, isChatDraft } from '../drafts'
+import { useDraft } from '../useDraft'
 import { formatCosts } from '../costs'
 import { localIntent } from '../intent'
 import { useEvents, type Subscribe } from '../events'
@@ -100,12 +102,12 @@ const RUN_TONE: Record<string, string> = {
 }
 
 export default function TeamPanel({ project, subscribe, initialRunId, onInitialRunConsumed, onOpenTab, draft, iterationDraft, onDraftConsumed }: Props) {
-  const { roles, blender } = useMeta()
+  const { roles, blender, settings } = useMeta()
+  const fusion = settings?.llm.team_fusion
   const input = useRef<HTMLTextAreaElement>(null)
   const recoveryPanel = useRef<HTMLDivElement>(null)
 
   // Composer
-  const [prompt, setPrompt] = useState('')
   const [mode, setMode] = useState<RunMode>(project.creation_mode ?? 'agent')
   const [expertRoles, setExpertRoles] = useState<string[] | null>(project.expert_roles ?? null)
   const [generation, setGeneration] = useState<GenerationOptions>(project.generation_options ?? { image: false, model3d: false })
@@ -114,7 +116,6 @@ export default function TeamPanel({ project, subscribe, initialRunId, onInitialR
   const [quality, setQuality] = useState<GameQuality>(project.quality ?? 'high')
   const [creationStage, setCreationStage] = useState<CreationStage>(project.creation_stage ?? 'refine')
   const [validationBrief, setValidationBrief] = useState<ValidationBrief | null>(project.validation_brief ?? null)
-  const [feedbackId, setFeedbackId] = useState<string | undefined>()
   const validationError = briefError(validationBrief)
   const [role, setRole] = useState('')
   const [teamId, setTeamId] = useState('')
@@ -123,6 +124,8 @@ export default function TeamPanel({ project, subscribe, initialRunId, onInitialR
   const [productionRoute, setProductionRoute] = useState<ProductionRoute>(project.production_route ?? 'engine')
   const routeTouched = useRef(false)
   const routeIssue = productionRouteIssue(productionRoute, mode, role)
+    || ((mode === 'team' || mode === 'auto') && fusion?.enabled && !teamId && expertRoles !== null && !expertRoles.includes('qa')
+      ? '混合模式需要勾选 QA，由领导模型完成验收。' : '')
     || ((mode === 'team' || mode === 'auto') && !teamId && expertRoles !== null
       ? !expertRoles.length ? '请至少选择一位专家。' : productionRoute === 'blender' && !expertRoles.includes('modeler') ? 'Blender 制作需要勾选 3D 建模师。' : '' : '')
   const [submitting, setSubmitting] = useState(false)
@@ -144,9 +147,13 @@ export default function TeamPanel({ project, subscribe, initialRunId, onInitialR
   const conversationSelection = useRef(0)
   const conversationListRequest = useRef(0)
   const requestedRun = useRef<string | null>(null)
-  const chatDrafts = useRef(new Map<string, string>())
-  const promptRef = useRef(prompt)
-  promptRef.current = prompt
+  const composerDraft = useDraft(conversationId ? draftKey(API_BASE || window.location.origin, project.id, 'chat', conversationId) : null,
+    blankChatDraft, isChatDraft)
+  const prompt = composerDraft.value.prompt
+  const feedbackId = composerDraft.value.feedbackId
+  const setPrompt = useCallback((next: SetStateAction<string>) => composerDraft.setValue(previous => ({ ...previous,
+    prompt: typeof next === 'function' ? next(previous.prompt) : next })), [composerDraft.setValue])
+  const setFeedbackId = (value: string | undefined) => composerDraft.setValue(previous => ({ ...previous, feedbackId: value }))
 
   // Runs
   const [runs, setRuns] = useState<RunSummary[]>([])
@@ -180,9 +187,12 @@ export default function TeamPanel({ project, subscribe, initialRunId, onInitialR
     onRole: setRole, onTeam: value => { setTeamId(value); if (value && workflow === 'direct') setWorkflow('auto') } })
   const runMode = useRunModeMenu(mode === 'auto' || mode === 'team', submitting)
   const knowledge = useKnowledgeToggle(submitting)
-  const attachments = useAttachments({ project, disabled: submitting || conversationBusy || !conversationId })
+  const attachments = useAttachments({ project, disabled: submitting || conversationBusy || !conversationId || !composerDraft.ready,
+    items: composerDraft.value.attachments,
+    onItemsChange: next => composerDraft.setValue(previous => ({ ...previous,
+      attachments: typeof next === 'function' ? next(previous.attachments) : next })) })
   const permission = useComposerPermission()
-  const voice = useVoiceInput({ onChange: setPrompt, disabled: submitting || conversationBusy || !conversationId || !!(run && ACTIVE_RUN_STATUSES.includes(run.status)) })
+  const voice = useVoiceInput({ onChange: setPrompt, disabled: submitting || conversationBusy || !conversationId || !composerDraft.ready || !!(run && ACTIVE_RUN_STATUSES.includes(run.status)) })
 
   const loadRuns = useCallback(async () => {
     if (!conversationId) return []
@@ -225,7 +235,6 @@ export default function TeamPanel({ project, subscribe, initialRunId, onInitialR
   }
 
   const applyConversation = (list: ConversationList, cid: string, targetRun: string | null = null) => {
-    if (conversationRef.current) chatDrafts.current.set(conversationRef.current, promptRef.current)
     pages.invalidate()
     listRequest.current++
     void selectRun(null)
@@ -238,9 +247,7 @@ export default function TeamPanel({ project, subscribe, initialRunId, onInitialR
     setConversations({ ...list, active_id: cid })
     setConversationId(cid)
     setConversationRevision(value => value + 1)
-    setPrompt(chatDrafts.current.get(cid) ?? '')
     setSteerDraft('')
-    setFeedbackId(undefined)
   }
 
   const loadConversations = async () => {
@@ -421,7 +428,7 @@ export default function TeamPanel({ project, subscribe, initialRunId, onInitialR
   const submit = async (e?: React.FormEvent) => {
     e?.preventDefault()
     const text = prompt.trim()
-    if (text.length < 2 || submitting || voice.active || conversationBusy || !conversationId || !runsLoaded || detailLoading) return
+    if (text.length < 2 || submitting || voice.active || conversationBusy || !conversationId || !composerDraft.ready || !runsLoaded || detailLoading) return
     if (validationError) { setError(validationError); return }
     if (routeIssue) { setError(routeIssue); return }
     if (mode === 'expert' && !role) return
@@ -434,13 +441,17 @@ export default function TeamPanel({ project, subscribe, initialRunId, onInitialR
     }
     setSubmitting(true)
     setError(null)
+    // Uploads replace local files with stable asset references. Only this exact submitted
+    // content may be cleared; a remounted composer may already contain a later edit.
+    let submittedDraft = composerDraft.value
     try {
-      const refs = attachments.items.length ? await attachments.resolve(project.id) : undefined
+      const refs = attachments.items.length ? await attachments.resolve(project.id, (key, asset) => {
+        submittedDraft = { ...submittedDraft, attachments: submittedDraft.attachments.map(item => item.key === key
+          ? { key: `asset:${asset.id}`, kind: 'asset', name: asset.name, ref: asset.id, assetKind: asset.kind } : item) }
+      }) : undefined
       const r = await api.createRun(project.id, { conversation_id: conversationId, attachments: refs, prompt: text, permission_mode: permission.mode, creation_stage: creationStage, validation_brief: normalizeBrief(validationBrief), feedback_id: feedbackId, mode, expert_roles: (mode === 'team' || mode === 'auto') && !teamId ? expertRoles ?? undefined : undefined, generation_options: generation, quality: project.engine === 'web' ? quality : undefined, role: mode === 'expert' ? role : undefined, team_id: mode === 'team' && teamId ? teamId : undefined, review_plan: runMode.reviewPlan, goal_mode: runMode.goalMode, knowledge_enabled: knowledge.enabled, workflow, workflow_steps: workflow === 'custom' ? workflowSteps : undefined, production_route: productionRoute })
       setRuns((rs) => [r, ...rs.filter((x) => x.id !== r.id)])
-      setPrompt('')
-      attachments.clear()
-      setFeedbackId(undefined)
+      composerDraft.clearMatching(submittedDraft)
       knowledge.reset()
       await selectRun(r.id)
       void refreshConversations()
@@ -503,7 +514,7 @@ export default function TeamPanel({ project, subscribe, initialRunId, onInitialR
 
   // 外部传来的草稿：运行中（非待确认）放进补充要求，否则放进新任务输入框。
   useEffect(() => {
-    if ((!draft && !iterationDraft) || !runsLoaded || detailLoading || (runId && !run)) return
+    if ((!draft && !iterationDraft) || !composerDraft.ready || !runsLoaded || detailLoading || (runId && !run)) return
     const text = iterationDraft?.text ?? draft ?? ''
     if (iterationDraft && hasActiveRuns) {
       setError('本项目已有任务正在执行或等待恢复，请先结束任务，再从试玩记录生成草稿。')
@@ -519,7 +530,7 @@ export default function TeamPanel({ project, subscribe, initialRunId, onInitialR
       window.setTimeout(() => input.current?.focus(), 0)
     }
     onDraftConsumed?.()
-  }, [draft, iterationDraft, hasActiveRuns, runsLoaded, detailLoading, runId, run, onDraftConsumed])
+  }, [draft, iterationDraft, composerDraft.ready, hasActiveRuns, runsLoaded, detailLoading, runId, run, onDraftConsumed])
   const busyRoles = new Set(run?.tasks.filter((t) => t.status === 'running').map((t) => t.role) ?? [])
   const done = run?.tasks.filter((t) => t.status === 'completed').length ?? 0
   const focusComposer = () => input.current?.focus()
@@ -579,6 +590,12 @@ export default function TeamPanel({ project, subscribe, initialRunId, onInitialR
                 <p>{run.routing.reason}</p>
               </div>}
               <RunEfficiency run={run}/>
+              {run.team_fusion && <div className="run-block" role="status">
+                <span className="section-eyebrow">专家团混合模式</span>
+                <p>领导：{run.team_fusion.lead_model} · 执行：{run.team_fusion.executor_model}</p>
+                <p className="muted">领导模型规划与最终 QA，执行模型制作与自测。</p>
+                {run.fusion_escalations?.map(item => <p key={item.task_id}>领导模型接管：{run.tasks.find(task => task.id === item.task_id)?.title ?? item.task_id} · {item.reason}</p>)}
+              </div>}
               {run.cost_summary && <p className="muted small">模型请求费用估算：{formatCosts(run.cost_summary)}</p>}
               {!!run.session_model_calls && <details className="run-block">
                 <summary>{run.mode === 'agent' ? '智能体' : '专家'}推理记录 · {Object.values(run.session_model_calls).flat().length} 次</summary>
@@ -723,6 +740,8 @@ export default function TeamPanel({ project, subscribe, initialRunId, onInitialR
 
         {/* 输入框停靠在底部：内容很长时随页面滚动保持可见 */}
         {(error || !awaiting) && <div className="composer-dock">
+          {conversationId && !composerDraft.ready && <p role="status">正在恢复此聊天的草稿…</p>}
+          {composerDraft.warning && <p role="status" className="editor-notice">{composerDraft.warning}</p>}
           {error && (
             <div className="error-banner" role="alert">
               <span>{error}</span>
@@ -741,7 +760,7 @@ export default function TeamPanel({ project, subscribe, initialRunId, onInitialR
               onPaste={attachments.onPaste}
               value={prompt}
               maxLength={8000}
-              disabled={submitting || conversationBusy || !conversationId}
+              disabled={submitting || conversationBusy || !conversationId || !composerDraft.ready}
               onChange={(e) => setPrompt(e.target.value)}
               placeholder={
                 mode !== 'expert'
@@ -775,11 +794,14 @@ export default function TeamPanel({ project, subscribe, initialRunId, onInitialR
               {project.engine === 'web' && <QualitySelector value={quality} onChange={setQuality} disabled={submitting}/>}
               <span className="composer-hint">Ctrl + Enter 发送</span>
               {voice.button}
-              <button className="send-button" aria-label={mode === 'agent' ? '发送给智能体' : '发送给专家团'} disabled={conversationBusy || !conversationId || !runsLoaded || detailLoading || voice.active || !!routeIssue || prompt.trim().length < 2 || submitting || (mode === 'team' && expertMenu.teamIssue) || (workflow === 'custom' && workflowSteps.length === 0)}>
+              <button className="send-button" aria-label={mode === 'agent' ? '发送给智能体' : '发送给专家团'} disabled={conversationBusy || !conversationId || !composerDraft.ready || !runsLoaded || detailLoading || voice.active || !!routeIssue || prompt.trim().length < 2 || submitting || (mode === 'team' && expertMenu.teamIssue) || (workflow === 'custom' && workflowSteps.length === 0)}>
                 {submitting ? <LoaderCircle className="spin" size={17} /> : <ArrowUp size={18} />}
               </button>
             </div>
             {voice.feedback}
+            {(mode === 'team' || mode === 'auto') && fusion?.enabled && <p className="muted small" role="status">
+              混合模型 · 领导：{fusion.lead_model} · 执行：{fusion.executor_model}。可在设置 → 大语言模型调整。
+            </p>}
             <div id="team-creation-settings" hidden={!creationSettingsOpen}>
               <CreationCapabilities engine={project.engine} mode={mode} teamId={teamId} roles={roles} expertRoles={expertRoles}
                 onExperts={value => { optionsTouched.current = true; setExpertRoles(value) }} generation={generation}

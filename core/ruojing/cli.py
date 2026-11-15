@@ -29,8 +29,11 @@ def parser():
     cmd.add_argument("run_id")
     cmd.add_argument("--json", action="store_true", help="每行输出一个事件的 JSON，而不是文字")
     cmd.add_argument("--timeout", type=float, default=0, help="最多等待的秒数，0 为不限")
-    for name in ("workspace", "runs", "memories", "schedules", "reports", "dreams", "usage"):
+    for name in ("workspace", "memories", "schedules", "reports", "dreams", "usage"):
         commands.add_parser(name).add_argument("project_id")
+    cmd = commands.add_parser("runs", help="列出运行概要；完整快照使用 --full")
+    cmd.add_argument("project_id")
+    cmd.add_argument("--full", action="store_true", help="输出完整运行列表，包括冻结的提示词与上下文")
     commands.add_parser("dream", help="立即整理项目记忆（可回滚）").add_argument("project_id")
     cmd = commands.add_parser("dream-undo", help="回滚一次记忆整理")
     cmd.add_argument("project_id")
@@ -48,7 +51,9 @@ def parser():
     cmd.add_argument("name")
     cmd = commands.add_parser("run", help="读取运行快照；冻结的 Harness 正文默认只显示编号与摘要")
     cmd.add_argument("run_id")
-    cmd.add_argument("--full", action="store_true", help="输出完整快照，包括冻结的角色提示词与引擎规范")
+    output = cmd.add_mutually_exclusive_group()
+    output.add_argument("--full", action="store_true", help="输出完整快照，包括冻结的角色提示词与引擎规范")
+    output.add_argument("--brief", action="store_true", help="只输出运行概要，不含历史事件与任务提示词")
     commands.add_parser("cancel").add_argument("run_id")
     for name in ("approve", "revise"):
         cmd = commands.add_parser(name, help="确认或要求修改当前计划")
@@ -61,6 +66,7 @@ def parser():
     cmd.add_argument("--resolutions-file", type=Path, help="UTF-8 JSON 数组：session_id、key、decision（reconnect/retry/skip/answer/allow_run）；完整远程回执默认接回；answer 需带 value")
     cmd.add_argument("--max-run-tokens", type=int, help="提高本次运行的 Token 总预算（不是追加额度）")
     cmd.add_argument("--stage-tokens", action="append", default=[], metavar="TASK=TOTAL", help="提高指定阶段的 Token 上限，可重复使用")
+    cmd.add_argument("--full", action="store_true", help="输出完整恢复快照；默认只输出运行概要与待处理调用")
     for name in ("schedule-pause", "schedule-resume", "schedule-delete"):
         cmd = commands.add_parser(name)
         cmd.add_argument("project_id")
@@ -85,7 +91,8 @@ def parser():
         cmd = commands.add_parser(name)
         cmd.add_argument("project_id")
         cmd.add_argument("prompt")
-        cmd.add_argument("--mode", choices=("agent", "auto", "team", "expert"), default="auto")
+        cmd.add_argument("--mode", choices=("agent", "auto", "team", "expert"), help="省略时使用设置中的默认制作模式")
+        cmd.add_argument("--max-run-tokens", type=int, help="本次运行的 Token 总预算；省略时使用全局设置")
         cmd.add_argument("--expert", action="append", dest="expert_roles", help="勾选参与的专家角色 ID，可重复使用")
         cmd.add_argument("--production-route", choices=("auto", "engine", "html", "blender"))
         cmd.add_argument("--ai-image", action=argparse.BooleanOptionalAction, default=None, help="允许或关闭 AI 图片生成")
@@ -127,12 +134,26 @@ def without_harness_content(run):
 
 
 def run_brief(run):
-    """submit 只需确认受理与后续跟踪所需的字段；完整快照用 run --full 读取。"""
+    """保留受理、用量、跟踪和恢复所需字段；完整快照用 --full 读取。"""
     keys = ("id", "project_id", "status", "phase", "mode", "requested_mode", "production_route", "harness_id",
             "harness_sha", "conversation_id", "created_at", "finished_at", "pause_reason", "error", "plan_summary",
-            "token_budget", "submission")
+            "token_budget", "usage", "cost_summary", "pending_calls", "submission")
     brief = {key: run[key] for key in keys if key in run}
     brief["tasks"] = [{key: task.get(key) for key in ("id", "role", "status", "title")} for task in run.get("tasks") or []]
+    settings = run.get("runtime_settings") or {}
+    if "max_run_tokens" in settings:
+        brief["max_run_tokens"] = settings["max_run_tokens"]
+    if "pending_calls" in run:
+        brief["pending_calls"] = []
+        for pending in run["pending_calls"] or []:
+            item = {key: value for key, value in pending.items() if key != "arguments"}
+            if "arguments" in pending:
+                item["arguments_omitted"] = True
+                brief["pending_details_command"] = f"ruojing run {run['id']} --full"
+            if len(item.get("message", "")) > 1000:
+                item["message"] = item["message"][:1000] + "…"
+                brief["pending_details_command"] = f"ruojing run {run['id']} --full"
+            brief["pending_calls"].append(item)
     return brief
 
 
@@ -145,7 +166,10 @@ def execute(args, client):
         body.update({key: value for key, value in (("quality", args.quality), ("parent_directory", args.directory))
                      if value is not None})
         return client.request("POST", "/api/projects", body)
-    if command in {"workspace", "runs", "memories", "schedules", "reports", "usage"}:
+    if command == "runs":
+        runs = client.request("GET", f"/api/projects/{segment(args.project_id)}/runs")
+        return runs if args.full else [run_brief(run) for run in runs]
+    if command in {"workspace", "memories", "schedules", "reports", "usage"}:
         return client.request("GET", f"/api/projects/{segment(args.project_id)}/{command}")
     if command == "report":
         return client.request("GET", f"/api/projects/{segment(args.project_id)}/reports/{segment(args.name)}")
@@ -164,6 +188,8 @@ def execute(args, client):
         return client.request("POST", f"/api/projects/{segment(args.project_id)}/memories/dreams/{segment(args.dream_id)}/undo", {})
     if command == "run":
         run = client.request("GET", f"/api/runs/{segment(args.run_id)}")
+        if args.brief:
+            return run_brief(run)
         return run if args.full else without_harness_content(run)
     if command == "cancel":
         return client.request("POST", f"/api/runs/{segment(args.run_id)}/cancel", {})
@@ -188,7 +214,8 @@ def execute(args, client):
                 raise ValueError("--stage-tokens 须为 TASK=TOTAL，阶段编号不能重复")
             stages[key] = int(limit)
         body = ResumeIn(resolutions=resolutions, max_run_tokens=args.max_run_tokens, stage_tokens=stages)
-        return client.request("POST", f"/api/runs/{segment(args.run_id)}/resume", body.model_dump(exclude={"stage_tokens"} if not stages else set()))
+        run = client.request("POST", f"/api/runs/{segment(args.run_id)}/resume", body.model_dump(exclude={"stage_tokens"} if not stages else set()))
+        return run if args.full else run_brief(run)
     if command.startswith("schedule-"):
         path = f"/api/projects/{segment(args.project_id)}/schedules/{segment(args.schedule_id)}"
         if args.version < 1:
@@ -205,7 +232,11 @@ def execute(args, client):
         else:
             body.update({key: getattr(args, key) for key in ("text", "state", "enabled") if getattr(args, key) is not None})
         return client.request("PATCH", f"/api/projects/{segment(args.project_id)}/memories/{segment(args.memory_id)}", body)
-    task = RunInput(prompt=args.prompt, mode=args.mode, role=args.role, team_id=args.team_id,
+    mode = args.mode
+    if mode is None:
+        mode = client.request("GET", "/api/settings")["creation"]["mode"]
+    task = RunInput(prompt=args.prompt, mode=mode, role=args.role, team_id=args.team_id,
+                    max_run_tokens=args.max_run_tokens,
                     expert_roles=args.expert_roles, production_route=args.production_route,
                     generation_options=({"image": args.ai_image is not False, "model3d": args.ai_3d is not False}
                                         if args.ai_image is not None or args.ai_3d is not None else None),

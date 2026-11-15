@@ -57,6 +57,9 @@ SHRINK_STEPS = (0.7, 0.5, 0.35)
 
 # 常见模型的真实上下文窗口上限（Tokens），供模型感知预算估算使用。
 MODEL_CONTEXT_WINDOWS = (
+    # DeepSeek /models, verified 2026-11-15. Keep V4 aliases ahead of the legacy fallback.
+    ("deepseek-flash", 1_048_576),
+    ("deepseek-v4", 1_048_576),
     ("1m", 1_000_000),
     ("256k", 256_000),
     ("200k", 200_000),
@@ -98,8 +101,9 @@ def model_context_window(model: str | None, default: int = 128_000, overrides=()
 MODEL_OUTPUT_LIMITS = (
     ("qwen3.", 65_536),
     ("qwen", 32_768),
-    ("deepseek-v4", 384_000),
-    ("deepseek-flash", 384_000),
+    # DeepSeek /models, verified 2026-11-15; this is a capability, not the default request size.
+    ("deepseek-v4", 393_216),
+    ("deepseek-flash", 393_216),
     ("deepseek-reasoner", 65_536),
     ("deepseek-r1", 65_536),
     ("deepseek-chat", 8_192),

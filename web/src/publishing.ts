@@ -1,7 +1,7 @@
 import { ApiError, coreUrl, request } from './api'
 import { accessExpired, accessHeaders } from './access'
 
-export type PublicationInfo = { title: string; current_revision: string; trial: boolean; issues: string[]; accepted: boolean }
+export type PublicationInfo = { title: string; current_revision: string; trial: boolean; issues: string[]; accepted: boolean; delivery?: import('./types').DeliveryStatus }
 export const publicationInfo = (pid: string) => request<PublicationInfo>('GET', `/api/projects/${encodeURIComponent(pid)}/publication`)
 
 export async function downloadPublication(pid: string, scope: 'full' | 'trial', revision: string): Promise<Blob> {

@@ -456,6 +456,11 @@
                   ],
                   "type": "string"
                 },
+                "allow_blocked": {
+                  "default": false,
+                  "description": "仅负向输入检查：搭配 selector 与 state/unchanged 断言；目标不可交互时记录阻止原因，不派发输入，也不算实际操作成功",
+                  "type": "boolean"
+                },
                 "capture": {
                   "default": false,
                   "type": "boolean"
@@ -530,7 +535,8 @@
                             "greater_than",
                             "less_than",
                             "contains",
-                            "changed"
+                            "changed",
+                            "unchanged"
                           ],
                           "type": "string"
                         },
@@ -579,7 +585,7 @@
                 },
                 "key": {
                   "default": "Enter",
-                  "description": "ArrowLeft/Right/Up/Down、Space、Enter、Escape 或 KeyW/A/S/D/R/Q/E/Z/X/C/F",
+                  "description": "ArrowLeft/Right/Up/Down、Space、Enter、Escape 或 KeyW/A/S/D/R/Q/E/Z/X/C/F/P",
                   "maxLength": 30,
                   "type": "string"
                 },
@@ -590,9 +596,23 @@
                 },
                 "selector": {
                   "default": "",
-                  "description": "click/touch 可用唯一 CSS 选择器定位；Canvas 使用坐标",
+                  "description": "click/touch 定位唯一可交互的 CSS 匹配目标；多个可交互目标须进一步限定；Canvas 使用坐标",
                   "maxLength": 200,
                   "type": "string"
+                },
+                "selector_index": {
+                  "anyOf": [
+                    {
+                      "maximum": 99,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "description": "多个可交互匹配时显式选择索引，从 0 开始；默认必须唯一。优先使用明确 id"
                 },
                 "x": {
                   "default": 0,

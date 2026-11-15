@@ -46,6 +46,7 @@ from .task_changes_api import router as task_changes_router
 from .iteration_api import router as iteration_router
 from .runtime_api import router as runtime_router
 from .conversation_api import router as conversation_router
+from .verification_api import router as verification_router
 from .submissions import PlanDecisionIn, ResumeIn, Submission as RunIn
 from .always_on import AlwaysOn
 from .providers import image as image_providers
@@ -94,6 +95,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="若境 Core", version=__version__, lifespan=lifespan)
+app.include_router(verification_router)
 app.include_router(replay_router)
 app.include_router(task_changes_router)
 app.include_router(iteration_router)
@@ -270,6 +272,7 @@ class ProjectIn(ProjectDetails):
     parent_directory: str | None = Field(None, max_length=2000)
     creation_stage: CreationStage = "prototype"
     validation_brief: ValidationBrief | None = None
+    request_id: str | None = Field(None, min_length=1, max_length=120, pattern=r"^[A-Za-z0-9_.:-]+$")
 
 
 class ProjectOpen(ProjectDetails):
@@ -287,16 +290,21 @@ async def list_projects(request: Request):
 
 @app.post("/api/projects")
 async def create_project(request: Request, body: ProjectIn):
+    from . import creation_requests
     svc = services(request)
     if body.dimension not in svc.engines[body.engine].dimensions:
         raise HTTPException(400, "该引擎不支持所选维度")
     parent = body.parent_directory if body.parent_directory is not None else svc.settings.get("creation.project_directory", "")
     try:
+        if body.request_id:
+            return creation_requests.create_project(svc, body.model_dump(exclude={"request_id"}), body.request_id)
         project = svc.storage.create_project(body.name, body.engine, body.dimension, body.description,
                                              body.quality or svc.settings.get("creation.quality", "high"), parent_directory=parent,
                                              creation_stage=body.creation_stage,
                                              validation_brief=body.validation_brief.model_dump() if body.validation_brief else None)
         svc.ensure_scaffold(project["id"])
+    except creation_requests.CreationConflict as error:
+        raise HTTPException(409, str(error)) from error
     except OSError as error:
         raise HTTPException(400, "无法创建工程，请检查保存位置、磁盘空间与写入权限") from error
     return svc.storage.get_project(project["id"])
@@ -487,6 +495,7 @@ class UploadIn(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     data: str = Field(min_length=1, max_length=(UPLOAD_LIMIT + 2) // 3 * 4)  # base64
     pixel_effect: PixelEffectSheet | None = None
+    request_id: str | None = Field(None, min_length=1, max_length=120, pattern=r"^[A-Za-z0-9_.:-]+$")
 
 
 def _upload_source(sheet: PixelEffectSheet | None) -> str:
@@ -543,6 +552,17 @@ async def upload_asset(request: Request, pid: str, body: UploadIn):
             metadata["vrma"] = inspect_vrma(content)
         except (ValueError, KeyError, IndexError, TypeError, struct.error) as error:
             raise HTTPException(400, "VRMA 动作无法读取：" + str(error)[:300]) from None
+    if body.request_id:
+        from . import creation_requests
+        try:
+            asset, created = creation_requests.upload_asset(svc.storage, pid, body.request_id,
+                name=name, kind=kind, content=content, source=_upload_source(body.pixel_effect),
+                metadata=metadata, preview_data=preview_data)
+        except creation_requests.CreationConflict as error:
+            raise HTTPException(409, str(error)) from error
+        if created:
+            svc.publish_asset(pid, asset)
+        return asset
     path = svc.storage.new_asset_path(pid, kind, suffix, Path(name).stem)
     _atomic_write(path, content)
     preview = None
