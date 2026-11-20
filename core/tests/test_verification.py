@@ -10,6 +10,7 @@ import pytest
 from conftest import call, reply, role_of, tool_results
 from ruojing.acceptance import normalize_contract
 from ruojing.delivery import current_delivery
+from ruojing.llm import LLMError
 from ruojing.runtime.agent import Agent
 from ruojing.runtime.team import Team
 from ruojing.runtime.tools import registry
@@ -148,24 +149,46 @@ def test_verification_cannot_expose_or_execute_mutation_tools(services, monkeypa
     asyncio.run(run())
 
 
-def test_resume_checks_frozen_revision_before_replaying(services, monkeypatch):
+@pytest.mark.parametrize("edit_after_resume", [False, True])
+def test_resume_checks_frozen_revision_before_replaying(services, scripted_playtesting, monkeypatch, edit_after_resume):
+    from ruojing.tools import playtest
     svc = services(qa_model)
     pid = project(svc)
 
+    async def disconnected(*args, **kwargs):
+        raise LLMError("Lost the model connection after desktop playtesting", transport_error="ReadTimeout")
+
+    async def desktop(*args, **kwargs):
+        result = await scripted_playtesting(*args, **kwargs)
+        assert result["device"] == "desktop" and result["ok"]
+        monkeypatch.setattr(svc.model, "chat", disconnected)
+        return result
+
+    monkeypatch.setattr(playtest, "run_scenario", desktop)
+
     async def run():
         team = Team(svc)
-        async def hold(_):
-            await asyncio.Event().wait()
-        monkeypatch.setattr(team, "_execute", hold)
         value = start(team, pid)
+        rid = value["id"]
+        await team.active[rid]
+        assert (value["status"], value["pause_reason"]) == ("interrupted", "model_connection")
+        report = value["tasks"][0]["playtests"][0]
         await team.shutdown()
-        value["status"] = "interrupted"
-        svc.storage.save_run(value)
-        svc.storage.write_game_file(pid, "external.txt", "changed while core stopped")
-        recovered = Team(svc)
-        with pytest.raises(FileConflictError):
-            recovered.resume(value["id"])
-        assert not recovered.active and not svc.model.requests
+        fresh = services(qa_model)
+        recovered = Team(fresh)
+        await recovered.restore()
+        if edit_after_resume:
+            recovered.resume(rid)  # Queued, before _execute acquires the project lease.
+        fresh.storage.write_game_file(pid, "external.txt", "changed before verification could continue")
+        if edit_after_resume:
+            await recovered.active[rid]
+        else:
+            with pytest.raises(FileConflictError, match=report["id"]):
+                recovered.resume(rid)
+        result = fresh.storage.find_run(rid)
+        assert result["status"] == "incomplete" and result["verification"]["stale"]
+        assert all(label in result["error"] for label in ("桌面", report["name"], report["id"]))
+        assert not recovered.active and not fresh.model.requests
     asyncio.run(run())
 
 

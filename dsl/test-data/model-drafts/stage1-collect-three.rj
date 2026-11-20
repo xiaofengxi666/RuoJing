@@ -1,0 +1,56 @@
+game collect-three 2d
+
+// ---------- 材质 ----------
+material Hero { color #4f8cff emission 0.25 }
+material Gold { color #ffc83d emission 0.45 }
+material Ground { color #16203a }
+
+// ---------- 全局状态 ----------
+state score: int = 0
+
+// ---------- 场景 ----------
+sky #0b1020
+light ambient { intensity 0.85 color #ffffff }
+
+// 地面装饰（纯视觉，无碰撞）
+spawn Ground at (0, 0)
+
+// ---------- 玩家 ----------
+entity Player {
+  mesh box { width 0.9 height 0.9 material Hero }
+  collider box { width 0.9 height 0.9 }
+  prop speed: float = 4
+  at (0, 0)
+  on update {
+    move(input.axis2("move") * speed)
+  }
+  on collide(pickup: Coin) {
+    score += 1
+    destroy(pickup)
+  }
+}
+
+// ---------- 金币 ----------
+entity Coin {
+  mesh sphere { radius 0.35 material Gold }
+  collider sphere { radius 0.35 trigger }
+  prop value: int = 1
+  on update {
+    spin (0, 0, 90)
+  }
+}
+
+spawn Coin at (2, 0)
+spawn Coin at (4, 0)
+spawn Coin at (6, 0)
+
+// ---------- HUD ----------
+ui {
+  text "得分: {score} / 3" at topLeft size 26 color #ffffff
+  text "方向键 / WASD 移动，碰到金币得分" at top size 18 color #cfe0ff
+  text "手机：左下摇杆移动" at bottomLeft size 16 color #9fb4d8
+}
+
+// ---------- 胜负 ----------
+when score >= 3 { end(win, "胜利！收集全部金币") }
+

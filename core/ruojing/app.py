@@ -30,6 +30,7 @@ from .storage_api import router as storage_router
 from .commerce_api import router as commerce_router
 from .publishing_api import router as publishing_router
 from .gallery_api import router as gallery_router
+from .promo_api import router as promo_router
 from .history_api import router as history_router
 from .examples_api import router as examples_router
 from .templates_api import router as templates_router
@@ -110,6 +111,7 @@ app.include_router(storage_router)
 app.include_router(commerce_router)
 app.include_router(publishing_router)
 app.include_router(gallery_router)
+app.include_router(promo_router)
 app.include_router(history_router)
 app.include_router(examples_router)
 app.include_router(templates_router)
@@ -266,7 +268,7 @@ class ProjectDetails(BaseModel):
 
 
 class ProjectIn(ProjectDetails):
-    engine: Literal["godot", "web", "aot", "wechat", "android", "cocos", "unity", "unreal"]
+    engine: Literal["godot", "web", "dsl", "aot", "wechat", "android", "cocos", "unity", "unreal"]
     dimension: Literal["2d", "3d"]
     quality: Quality | None = None
     parent_directory: str | None = Field(None, max_length=2000)
@@ -276,7 +278,7 @@ class ProjectIn(ProjectDetails):
 
 
 class ProjectOpen(ProjectDetails):
-    engine: Literal["godot", "web", "aot", "wechat", "android", "cocos", "unity", "unreal"]
+    engine: Literal["godot", "web", "dsl", "aot", "wechat", "android", "cocos", "unity", "unreal"]
     dimension: Literal["2d", "3d"]
     quality: Quality | None = None
     directory: str = Field(min_length=1, max_length=2000)
@@ -496,6 +498,48 @@ class UploadIn(BaseModel):
     data: str = Field(min_length=1, max_length=(UPLOAD_LIMIT + 2) // 3 * 4)  # base64
     pixel_effect: PixelEffectSheet | None = None
     request_id: str | None = Field(None, min_length=1, max_length=120, pattern=r"^[A-Za-z0-9_.:-]+$")
+
+
+class LocalModelIn(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    path: str = Field(min_length=1, max_length=2000)
+    request_id: str = Field(min_length=1, max_length=120, pattern=r"^[A-Za-z0-9_.:-]+$")
+
+
+@app.post("/api/projects/{pid}/imports/local-model")
+def import_local_model(request: Request, pid: str, body: LocalModelIn):
+    """Authenticated local-file handoff, copied into project storage; never exposes a file URL."""
+    _project(request, pid)
+    source = Path(body.path)
+    if not source.is_absolute() or source.suffix.lower() not in {".glb", ".vrm"}:
+        raise HTTPException(400, "请选择本机 GLB / VRM 的绝对路径")
+    limit = 200 * 1024 * 1024
+    try:
+        if not source.is_file():
+            raise OSError("模型文件不存在")
+        if source.stat().st_size > limit:
+            raise HTTPException(413, "模型超过 200 MB")
+        with source.open("rb") as stream:
+            content = stream.read(limit + 1)
+    except OSError:
+        raise HTTPException(400, "无法读取所选模型文件") from None
+    if len(content) > limit:
+        raise HTTPException(413, "模型超过 200 MB")
+    from .modeling.validation import _document
+    try:
+        _document(content)
+    except (ValueError, TypeError, KeyError, struct.error):
+        raise HTTPException(400, "所选文件不是完整的 GLB / VRM 容器") from None
+    from . import creation_requests
+    svc = services(request)
+    try:
+        asset, created = creation_requests.upload_asset(svc.storage, pid, body.request_id, name=source.stem[:110] + source.suffix.lower(),
+            kind="model", content=content, source="local_import", metadata=dict(bytes=len(content), original_name=source.name), preview_data=None)
+    except creation_requests.CreationConflict as error:
+        raise HTTPException(409, str(error)) from None
+    if created:
+        svc.publish_asset(pid, asset)
+    return asset
 
 
 def _upload_source(sheet: PixelEffectSheet | None) -> str:
@@ -799,7 +843,7 @@ async def resume_run(request: Request, rid: str, body: ResumeIn):
                                              max_run_tokens=body.max_run_tokens, stage_tokens=body.stage_tokens)
     except KeyError:
         raise HTTPException(404, "运行不存在") from None
-    except RecoveryRequired as error:
+    except (RecoveryRequired, FileConflictError) as error:
         raise HTTPException(409, str(error)) from None
 
 
@@ -865,9 +909,19 @@ async def project_file(request: Request, pid: str, path: str, download: bool = F
 @app.get("/play/{pid}/{path:path}")
 async def play(request: Request, pid: str, path: str):
     """Both embedded and standalone previews leave the creator origin before executing code."""
-    _project(request, pid)
-    _serve(services(request).storage.game_dir(pid), path or "index.html")
-    url = services(request).preview.grant(pid, path or "index.html", request.state.creator_origin)
+    svc = services(request)
+    project = _project(request, pid)
+    if project["engine"] == "dsl":
+        from .web_artifact import DSL_ENTRY
+        if path and path != DSL_ENTRY:
+            raise HTTPException(404, "不是 DSL 网页试玩入口")
+        try:
+            url = svc.preview.snapshot(pid, DSL_ENTRY, request.state.creator_origin)["url"]
+        except (ValueError, OSError) as error:
+            raise HTTPException(409, str(error)) from None
+    else:
+        _serve(svc.storage.game_dir(pid), path or "index.html")
+        url = svc.preview.grant(pid, path or "index.html", request.state.creator_origin)
     if request.url.query:
         url += "?" + request.url.query
     return RedirectResponse(url, status_code=307, headers={"Cache-Control": "no-store"})
@@ -881,7 +935,7 @@ def preview_url(request: Request, pid: str, snapshot: bool = False):
     if not path:
         raise HTTPException(404, "尚未生成可试玩页面")
     parent = request.state.creator_origin
-    if snapshot:
+    if snapshot or project["engine"] == "dsl":
         try:
             return svc.preview.snapshot(pid, path, parent)
         except (ValueError, OSError) as error:

@@ -1,0 +1,2 @@
+game Corpus 3d
+entity Player { mesh cylinder { radius 1 radiusTop 1 radiusBottom 2 height 1 } }

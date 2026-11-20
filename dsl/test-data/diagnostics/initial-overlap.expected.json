@@ -1,0 +1,10 @@
+{
+  "ok": true,
+  "diagnostics": [
+    {
+      "code": "RJD3022",
+      "severity": "warning",
+      "line": 5
+    }
+  ]
+}

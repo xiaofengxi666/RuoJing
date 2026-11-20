@@ -69,18 +69,18 @@ def digest(artifact):
 def templates():
     skill = dict(name="网页游戏交付检查", description="在交付前检查操作、重开与手机布局，并保存实际检查结果。",
                  instructions="适用场景：网页游戏交付或修改后的回归检查。\n"
-                 "1. 阅读工程入口与操作说明，列出本次检查范围。\n"
-                 "2. 检查开始、核心操作、胜负结算与重开；分别记录实际结果。\n"
-                 "3. 检查键盘、触控和窗口缩放，定位问题到文件与交互步骤。\n"
-                 "4. 交付检查记录：已验证项、未验证项、问题与建议。没有执行的检查保持未验证。",
+                 "1. 从当前验收清单选出要验证的行为。修复任务另选一个必须保持的相邻行为；展示页不要求胜负或重开。\n"
+                 "2. 从正常入口触发一次动作，比较输入前后的可见结果。例如已有得分时重开，应恢复初始分；再拾取一次，应只加一次分。回到标题画面不能证明计分已重置。\n"
+                 "3. 手机控件有图但不响应时，先检查实际触点是否命中，再看输入事件是否改变玩法状态。用同一关的键盘输入对照，区分触控接线与共用玩法逻辑的问题。\n"
+                 "4. 交接工程版本、设备、最短操作、预期与实测结果及证据位置。只读验收复用同版本试玩记录；没有操作证据就标未验证。修复后按原步骤复查。",
                  roles=["web_engineer", "playtester", "qa"], engines=["web"], enabled=True,
                  activation="on_demand")
     expert = dict(name="网页交付专家组", description="围绕一个小型网页原型协同实现、实际试玩并整理交付结果。",
                   engine="web", instructions="限定为一个场景、一个核心玩法。先明确验收目标，交付可试玩工程和实际检查记录。",
-                  members=[dict(role="producer", instructions="明确范围与验收目标，协调分工。"),
-                           dict(role="web_engineer", instructions="实现核心流程并检查输入与重开。"),
-                           dict(role="playtester", instructions="实际试玩桌面和手机布局，记录问题。"),
-                           dict(role="qa", instructions="核对交付目标，区分通过、失败和未验证。")],
+                   members=[dict(role="producer", instructions="实现前写清玩家的起始状态、操作与通过条件；局部修复另列一项不能改变的行为。"),
+                            dict(role="web_engineer", instructions="沿用现有输入入口和状态所有者。交接入口路径、操作方式与可观察结果；修复时说明哪一处状态变化导致了故障。"),
+                            dict(role="playtester", instructions="从真实入口按指定设备执行操作；记录首次偏离预期的步骤、当时画面或状态与证据编号，不修改工程。"),
+                            dict(role="qa", instructions="逐项将当前版本的证据对应到验收条件。区分启动成功与玩法通过；把缺陷交回负责成员，修复后核对原失败步骤。")],
                   skill_ids=[], enabled=True)
     plugin = dict(name="游戏交付工具包", description="复用交付检查方法和画布检查节点。", version="1.0.0",
                   skills=[skill], canvas=[dict(name="交付检查", description="在画布中安排交付检查。", kind="rule",

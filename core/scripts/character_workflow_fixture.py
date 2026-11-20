@@ -1,9 +1,47 @@
 """Explicitly synthetic files for isolated workflow tests, not production character assets."""
 import copy
+import io
+import math
 import struct
+
+from PIL import Image
 
 from ruojing.modeling.gltf import read_glb, write_glb
 from scripts.serve_canvas_creation_acceptance import fixture_glb
+
+
+def static_part_fixture(slot, variant=0):
+    parts = {"head": [2, 3, 8, 9, 10], "body": [1, 4, 5, 6, 7]}[slot]
+    doc, raw = read_glb(fixture_glb())
+    nodes = [doc["nodes"][index] for index in parts]
+    for node in nodes:
+        node["name"] = "Shell" if node is nodes[0] else "Detail"
+    angle = .12 + .08 * variant
+    doc["nodes"] = [dict(name=slot, children=list(range(1, len(nodes) + 1)), translation=[.3, -.2, .1],
+                         rotation=[0, math.sin(angle), 0, math.cos(angle)], scale=[1.2, 1, .9]), *nodes]
+    del doc["animations"]
+    binary = bytearray(raw)
+    def view(data):
+        binary.extend(bytes(-len(binary) % 4))
+        doc["bufferViews"].append(dict(buffer=0, byteOffset=len(binary), byteLength=len(data)))
+        binary.extend(data)
+        return len(doc["bufferViews"]) - 1
+
+    coords = [0, 0, 1, 0, 1, 1, 0, 1] * 6
+    uv = len(doc["accessors"])
+    doc["accessors"].append(dict(bufferView=view(struct.pack("<48f", *coords)), componentType=5126, count=24, type="VEC2"))
+    for mesh in doc["meshes"]:
+        mesh["primitives"][0]["attributes"]["TEXCOORD_0"] = uv
+    picture = io.BytesIO()
+    color = (255, 218 - variant * 30, 170) if slot == "head" else (135, 210 + variant * 20, 255)
+    with Image.new("RGB", (2, 2), color) as image:
+        image.save(picture, format="PNG")
+    doc["images"] = [dict(name=slot, mimeType="image/png", bufferView=view(picture.getvalue()))]
+    doc["samplers"] = [dict(wrapS=33071, wrapT=33071)]
+    doc["textures"] = [dict(source=0, sampler=0)]
+    doc["materials"][0]["pbrMetallicRoughness"]["baseColorTexture"] = dict(index=0)
+    doc["buffers"][0]["byteLength"] = len(binary)
+    return write_glb(doc, bytes(binary))
 
 
 def skinned_fixture():

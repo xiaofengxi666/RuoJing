@@ -12,6 +12,20 @@ DRAFT = dict(skill=dict(name='配色回归验收', description='修改关卡或�
              reason='本轮验证了配色检查方法')
 
 
+def test_cache_coverage_and_wire_attempts_preserve_missing_fields():
+    from ruojing.usage import add, bucket, cache_rate, network_attempts_text
+    b = bucket()
+    add(b, dict(status="completed", prompt_tokens=57608, completion_tokens=176, cached_tokens=35200,
+                network_attempts=2))
+    add(b, dict(status="completed", prompt_tokens=13851, completion_tokens=None))
+    assert cache_rate(b) == "61.1%" and b["cache_covered_prompt_tokens"] == 57608 and b["prompt_tokens"] == 71459
+    assert b["unknown_calls"] == 1 and network_attempts_text(b) == "2（另有 1 次调用未知）"
+    for value, expected in [(0, "0%"), (None, "—"), (101, "—")]:
+        b = bucket()
+        add(b, dict(status="completed", prompt_tokens=100, completion_tokens=1, cached_tokens=value))
+        assert cache_rate(b) == expected and network_attempts_text(b) == "—"
+
+
 def scripted(answer):
     def script(messages, tools):
         if '沉淀「专属技能」' in messages[0]['content']:
@@ -91,6 +105,7 @@ def test_usage_summary_splits_runs_tasks_models_and_ledger(services):
     assert {t['label'] for t in row['tasks']} <= {t['title'] for t in run['tasks']} | {'制作人规划', '交付总结'}
     assert summary['models']['qwen-max'] == dict(calls=2, failed=1, prompt_tokens=100, completion_tokens=40,
                                                  cached_tokens=0, cache_creation_tokens=0, unknown_calls=1,
+                                                 network_attempts=0, unknown_attempt_calls=2, cache_reported_calls=0, cache_covered_prompt_tokens=0,
                                                  elapsed_ms=910, costs=dict(currencies={}, unpriced_calls=2,
                                                                            reasons={"price_missing": 2}))
     assert summary['totals']['calls'] == row['calls'] + 2

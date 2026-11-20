@@ -58,7 +58,7 @@ def test_native_engine_tools_and_generation_choices_are_independent(services, en
     ctx = ToolContext(svc, project["id"], role="agent", state={"production_route": "engine",
                       "single_agent": True, "generation_options": {"image": True, "model3d": True}})
     agent = Agent(role, svc.model, registry, ctx, system="测试")
-    assert {"write_file", "generate_image", "generate_3d_model", "engine_validate", "engine_run"} <= set(agent.allowed_tools)
+    assert {"write_file", "generate_image", "prepare_sprite", "generate_3d_model", "engine_validate", "engine_run"} <= set(agent.allowed_tools)
     assert not {"build_parametric_model", "render_sprites", "blender_rt_do", "review_model", "delegate_task"} & set(agent.allowed_tools)
 
 

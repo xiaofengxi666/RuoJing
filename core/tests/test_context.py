@@ -6,8 +6,9 @@ from pydantic import BaseModel
 
 from conftest import reply
 from ruojing.llm import LLMError
+from ruojing.model_policy import ModelContextError, estimate_text_tokens, prepare_request
 from ruojing.runtime.context import (
-    ContextLimitError, ContextWindow, SUMMARY_FIELDS, SUMMARY_MAX_TOKENS, TRUNCATED_SECTION, estimate_tokens,
+    ContextLimitError, ContextWindow, STEERING_HEADER, SUMMARY_FIELDS, SUMMARY_MAX_TOKENS, TRUNCATED_SECTION, estimate_tokens,
     model_context_window, model_output_ceiling, model_output_limit, parse_summary_output, request_size, salvage_summary
 )
 from ruojing.runtime.tools import MAX_OUTPUT, ToolContext, ToolOutput, ToolRegistry, registry
@@ -32,6 +33,74 @@ def test_token_estimate_accepts_a_calibration_factor():
     base = estimate_tokens(messages)
     assert estimate_tokens(messages, factor=1.0) == base
     assert estimate_tokens(messages, factor=1.5) == round(base * 1.5)
+
+
+def test_small_window_reserves_reply_and_rejects_oversized_fixed_prefix(services):
+    ctx = context(services)
+    profile = {"pattern": "local", "context_window": 4096, "max_output": 1200}
+    cfg = {"model": "local", "max_tokens": 1200, "model_limits": [profile]}
+    prefix = [{"role": "system", "content": "instructions"}, {"role": "user", "content": "request"}]
+    history = prefix + [{"role": "assistant", "content": "history " * 1750}]
+    window = ContextWindow(160000, [profile])
+    assert estimate_tokens(history) == 3517
+    limit, _ = prepare_request(cfg, history)
+    assert 256 <= limit < 1200 and estimate_tokens(history) + limit <= 4096
+    stats = asyncio.run(window.compact(history, [], ctx, [], model="local", output_tokens=1200))
+    assert stats and estimate_tokens(history) + 1200 <= 4096
+    huge_tools = [{"description": "x" * 20_000}]
+    with pytest.raises(ContextLimitError, match="4096"):
+        asyncio.run(window.compact(list(prefix), huge_tools, ctx, [], model="local", output_tokens=1200))
+    with pytest.raises(ModelContextError, match="4096"):
+        prepare_request(cfg, prefix, huge_tools)
+
+
+def test_checkpoint_can_use_part_of_the_desired_reply_reserve(services):
+    ctx = context(services)
+    profile = {"pattern": "local", "context_window": 4096, "max_output": 1024}
+    messages = [{"role": "system", "content": "x" * 11728}, {"role": "user", "content": "task"}] + exchange(1, 18000)
+    assert asyncio.run(ContextWindow(160000, [profile]).compact(messages, None, ctx, [], model="local", output_tokens=1024))
+    limit, _ = prepare_request({"model": "local", "model_limits": [profile]}, messages)
+    assert 256 <= limit < 1024 and estimate_tokens(messages) + limit <= 4096
+
+
+def test_compaction_keeps_latest_steering_verbatim_across_repeated_pressure(services):
+    ctx = context(services)
+    window = ContextWindow(4000)
+    instructions = STEERING_HEADER + "\n[7] " + "保留手机触控。" * 95
+    messages = [{"role": "system", "content": "sys"}, {"role": "user", "content": "task"},
+                {"role": "user", "content": instructions}]
+    for round_number in (1, 2):
+        messages += exchange(round_number, 22000)
+        assert asyncio.run(window.compact(messages, None, ctx, []))
+        assert sum(message.get("content") == instructions for message in messages) == 1
+
+
+def test_model_limited_output_can_be_paged_without_nested_archives(services):
+    ctx = context(services)
+    ctx.services.settings.update({"llm": {"model": "local", "model_limits": [
+        {"pattern": "local", "context_window": 4096, "max_output": 1200, "tool_output_tokens": 256}]}})
+    local = ToolRegistry()
+    text = '中文"\\\n' * 1100
+
+    class Args(BaseModel):
+        pass
+
+    @local.register("fixture", "fixture", Args)
+    async def long_output(ctx, args):
+        return text
+
+    ok, result = asyncio.run(local.call(ctx, "fixture", {}, ["fixture"]))
+    assert ok and "read_tool_output" in result.text and estimate_text_tokens(result.text) <= 256
+    reference = next(iter(ctx.state["output_references"]))
+    pieces, offset = [], 0
+    while offset is not None:
+        ok, page = asyncio.run(registry.call(ctx, "read_tool_output", {"reference": reference, "offset": offset}, ["read_tool_output"]))
+        assert ok and estimate_text_tokens(page.text) <= 256
+        parsed = json.loads(page.text)
+        pieces.append(parsed["content"])
+        assert parsed["next_offset"] is None or parsed["next_offset"] > offset
+        offset = parsed["next_offset"]
+    assert "".join(pieces) == text and len(ctx.state["output_references"]) == 1
 
 
 def exchange(index, size):

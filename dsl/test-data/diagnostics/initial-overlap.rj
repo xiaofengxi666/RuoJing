@@ -1,0 +1,5 @@
+game Corpus 2d
+entity Player { mesh box { width 1 height 1 } }
+entity Floor { mesh box { width 20 height 20 } }
+spawn Player at (0, 0)
+spawn Floor at (0, 0)

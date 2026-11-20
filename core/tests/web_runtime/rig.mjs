@@ -1,0 +1,63 @@
+import assert from 'node:assert/strict';
+import { pathToFileURL } from 'node:url';
+import { resolve } from 'node:path';
+
+const vendor = name => pathToFileURL(resolve(process.argv[2], 'vendor', name));
+const THREE = await import(vendor('three/three.module.js'));
+const { mountInPlaceCharacter } = await import(vendor('ruojing-rig.js'));
+const near = (actual, expected) => assert.ok(Math.abs(actual - expected) < 1e-6, `${actual} != ${expected}`);
+const scene = new THREE.Scene();
+const model = new THREE.Group();
+const actor = new THREE.Group();
+scene.add(actor, model);
+const geometry = new THREE.BoxGeometry(1, 4, 1);
+const vertices = geometry.getAttribute('position').count;
+geometry.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(new Uint16Array(vertices * 4), 4));
+geometry.setAttribute('skinWeight', new THREE.Float32BufferAttribute(Array.from({ length: vertices * 4 }, (_, index) => Number(index % 4 === 0)), 4));
+const mesh = new THREE.SkinnedMesh(geometry, new THREE.MeshBasicMaterial());
+const tilted = new THREE.Group();
+tilted.rotation.z = Math.PI / 4;
+const hips = new THREE.Bone();
+hips.name = 'Pelvis';
+hips.position.set(1, 1, 0);
+model.add(mesh);
+mesh.add(tilted);
+tilted.add(hips);
+mesh.bind(new THREE.Skeleton([hips]));
+
+assert.throws(() => mountInPlaceCharacter(actor, model, new THREE.Bone(), { height: 2 }), /hips bone/);
+assert.throws(() => mountInPlaceCharacter(actor, model, hips, { height: 0 }), /height/);
+assert.equal(model.parent, scene);
+const empty = new THREE.Group();
+const emptyHip = new THREE.Bone();
+scene.add(empty);
+empty.add(emptyHip);
+assert.throws(() => mountInPlaceCharacter(actor, empty, emptyHip, { height: 2 }), /bounds/);
+assert.equal(empty.parent, scene);
+
+const rig = mountInPlaceCharacter(actor, model, hips, { height: 2, yaw: Math.PI / 2 });
+scene.updateMatrixWorld(true);
+const restBounds = new THREE.Box3().setFromObject(model, true);
+near(restBounds.min.y, 0);
+near(restBounds.max.y, 2);
+const localHips = () => actor.worldToLocal(hips.getWorldPosition(new THREE.Vector3()));
+const rest = localHips();
+near(rest.x, 0);
+near(rest.z, 0);
+const mixer = new THREE.AnimationMixer(model);
+const track = new THREE.VectorKeyframeTrack('Pelvis.position', [0, 1], [1, 1, 0, 3, 1, 4]);
+mixer.clipAction(new THREE.AnimationClip('Walk', 1, [track])).play();
+actor.position.set(7, 0, -3);
+actor.rotation.y = -0.8;
+mixer.update(0.5);
+const animated = localHips();
+assert.ok(Math.hypot(animated.x, animated.z) > 0.2 && animated.y > rest.y);
+for (let attempt = 0; attempt < 2; attempt++) {
+  rig.pinHorizontalMotion();
+  const pinned = localHips();
+  near(pinned.x, 0);
+  near(pinned.z, 0);
+  near(pinned.y, animated.y);
+}
+assert.deepEqual(actor.position.toArray(), [7, 0, -3]);
+assert.deepEqual([...track.values], [1, 1, 0, 3, 1, 4]);

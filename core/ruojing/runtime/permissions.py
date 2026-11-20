@@ -2,13 +2,16 @@
 for the rest of the run when the user says so; it is not a sandbox."""
 import hashlib
 import json
+import re
 from dataclasses import dataclass
 from pathlib import PurePosixPath
 
+from ..credentials import REDACTED
+from ..paths import host_path, protected_host_file
 from ..storage import safe_join
 from .rollout import RecoveryRequired, SessionJournal, rollout_dir
 
-POLICY_VERSION = 3
+POLICY_VERSION = 4
 FILE_TOOLS = {"read_file", "write_file", "edit_file", "delete_file", "patch_files", "import_asset", "bundle_web_game"}
 ENGINE_TOOLS = {"engine_validate", "engine_run", "engine_export", "engine_open"}
 HOST_TOOLS = {"host_read_file", "host_write_file", "host_run_command"}
@@ -66,6 +69,20 @@ def evaluate(ctx, name, arguments):
     if name in HOST_TOOLS:
         if ctx.permission_mode != "full":
             return Decision("deny", "host_access_requires_full", "主机文件与终端工具仅在完全访问任务中可用。")
+        if name == "host_run_command" and any(REDACTED in ctx.services.redact(value)
+                for value in arguments.values() if isinstance(value, str)):
+            return Decision("deny", "host_credentials", "命令参数含有凭据或脱敏占位符。请移除后重新提交，以便核对实际执行内容。")
+        try:
+            if name != "host_run_command":
+                if protected_host_file(host_path(arguments["path"]), ctx.services.settings.path, ctx.services.library.path):
+                    return Decision("deny", "host_credentials", "主机文件工具禁止读写凭据文件。")
+            elif high_risk_host_command(arguments["command"]):
+                root = str(ctx.services.storage.game_dir(ctx.project_id).resolve())
+                cwd = str(host_path(arguments["cwd"])) if arguments.get("cwd") else root
+                return call_decision(ctx, name, arguments, root, {"cwd": cwd}, "host_command_confirmation",
+                                     "此终端命令可能修改文件、运行程序或访问网络。请核对命令和工作目录并确认本次执行。")
+        except (ValueError, OSError, RuntimeError):
+            return Decision("deny", "host_path", "主机路径无效或无法核实。")
         return Decision("allow", "full_access", "用户已为本任务明确确认完全访问风险。")
     if name == "mcp_call_tool":
         return None  # Connection trust and node scopes are checked immediately before exchange.
@@ -102,7 +119,8 @@ def evaluate(ctx, name, arguments):
         reason = "此 Blender 操作尚未执行。实时通道拥有本机权限，请检查具体代码或操作参数后允许本次调用。"
         rule = "native_blender"
         grant_scope = None  # 每次执行的代码都不同，只能逐次确认
-    elif name in ENGINE_TOOLS and ctx.project["engine"] != "web":
+    elif name in ENGINE_TOOLS and (ctx.project["engine"] not in {"web", "dsl"}
+                                  or ctx.project["engine"] == "dsl" and arguments.get("target") not in {None, "web"}):
         if ctx.permission_mode == "full":
             return Decision("allow", "full_access", "用户已授权本任务执行本机引擎操作。")
         scope = {"engine": ctx.project["engine"], "settings": ctx.services.settings.section("engines"),
@@ -127,6 +145,20 @@ def evaluate(ctx, name, arguments):
              if grant_scope is not None and ctx.run_id and ctx.run_grants is not None else None)
     if grant and grant in ctx.run_grants():
         return Decision("allow", "run_grant", "用户已允许在本次运行内持续执行此类操作。")
+    return call_decision(ctx, name, arguments, root, scope, rule, reason, grant)
+
+
+_COMMAND_START = r'''(?:^|[;&|(\r\n]|\s(?:/[ck]|-(?:c|command))\s+)\s*["']?(?:[^\s"';&|()]*[/\\])?'''
+_DESTRUCTIVE = re.compile(_COMMAND_START + r'''(?:remove-item|clear-content|del|erase|rd|rmdir|rm|ri|unlink|diskpart|format-volume|format|mkfs(?:\.\w+)?)(?:\.exe|\.com)?(?=[\s/;&|"')]|$)''', re.I)
+_GIT_DESTRUCTIVE = re.compile(r'''\bgit(?:\.exe)?\s+(?:reset\s+--hard\b|clean\s+-[\w-]*f\w*\b|push\b[^;&|\n]*\s(?:--force\b|-f\b))''', re.I)
+_URL_LAUNCH = re.compile(r'''\b(?:start-process|start|saps)\b[^;&|\n]*https?://''', re.I)
+
+
+def high_risk_host_command(command: str) -> bool:
+    return any(pattern.search(command) for pattern in (_DESTRUCTIVE, _GIT_DESTRUCTIVE, _URL_LAUNCH))
+
+
+def call_decision(ctx, name, arguments, root, scope, rule, reason, grant=None):
     target = fingerprint([POLICY_VERSION, ctx.project_id, root,
                           ctx.run_id, ctx.session_id, ctx.task_id, ctx.active_call_key, name, arguments, scope])
     return Decision("allow" if ctx.approval_target == target else "ask", rule, reason, target, grant)

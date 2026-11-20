@@ -18,7 +18,7 @@
    - `runtime/`：多 Agent 编排。`team.py`（制作人规划 → `scheduler.py` 按 DAG 并发执行 → 自动补 QA/试玩/打磨 → 修复轮/重规划）；`agent.py` 单专家采样循环（stop_tools、并行安全工具、连续错误纠正）；`context.py` 上下文压缩；`rollout.py` JSONL 检查点与重启恢复。
    - `roles/`：10 个专家角色 Markdown（frontmatter 声明 tools/engines），`engines/guides/*.md` 引擎规范。
    - `tools/`：`builtin.py` 文件/资产/引擎/协作工具，`playtest.py` CDP 真实浏览器试玩。写入带 sha256 revision 冲突检测。
-   - `engines/`：godot/web/cocos/unity/unreal 适配器，`BuildResult` 统一校验/运行/导出。
+   - `engines/`：godot/web/dsl/cocos/unity/unreal 适配器，`BuildResult` 统一校验/运行/导出；dsl 引擎把 .rj 编译到 export/web 再复用 Web 冒烟/预览链路；`export(target="godot")` 由同一份源码生成 export/godot，有 Godot 时无头运行并与 Web 逐帧比对逻辑轨迹。
    - `modeling/`：Blender headless 参数化建模（`spec.py` ModelSpec → `blender.py` 调 `blender_worker.py`，JSON 传参不拼接代码）。
    - `acceptance.py` 验收契约（contract_hash）；`history.py` 工程快照/diff/恢复；`project_memory.py` 跨运行记忆；`preview.py` 独立只读预览服务（能力 URL + CSP sandbox + console hook）。
    - `security.py`：一次性配对码 → session token → 短期资源票据；`CreatorBoundary` ASGI 中间件（Host/Origin/Sec-Fetch-Site 白名单、CSP、nosniff）。
@@ -43,7 +43,8 @@ web/
 ├── tests/             # node --test 回归测试（access、event-socket、feed、settings-transfer）
 └── dist/              # 构建产物（不提交，后端伺服此目录）
 desktop/               # Tauri 壳（src-tauri/、splash/、scripts/）
-docs/                  # 架构与验证文档（api.md、expert-runtime.md、evidence/）
+dsl/                   # @ruojing/dsl 游戏 DSL 编译器（src/ TS 源码、tests/ node --test、dist/rjc.mjs esbuild 产物）
+docs/                  # 架构与验证文档（api.md、dsl.md、expert-runtime.md、evidence/）
 storage/               # 运行时数据（RUOJING_HOME，已 gitignore）
 .claude/               # 本文件
 ```
@@ -63,6 +64,11 @@ npm install
 npm run dev          # http://localhost:5173（Vite 代理 /api 到 8765）
 npm run build       # tsc -b 类型检查 + 生产构建（也是类型检查入口）
 npm test            # node --test tests/*.test.ts（需 Node 24+）
+
+# DSL 编译器（dsl/）
+npm test            # node --test tests/*.test.ts（设 GODOT=<Godot 4 可执行文件> 时加跑真实引擎轨迹比对，否则跳过）
+npm run typecheck   # tsc --noEmit
+npm run build       # esbuild → dist/rjc.mjs（打包版随包携带，Node 18+ 可跑；core 优先用它，改完 src 要重新 build）
 
 # 桌面（desktop/）
 npm run dev        # 开发模式（界面连 Vite 5173，core 固定 8765）；npm start 用已构建的 web/dist

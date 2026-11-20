@@ -202,6 +202,81 @@ def test_real_browser_explicit_selector_index_never_guesses(tmp_path, index, val
         assert 'selector_index' in result['errors'][0] and not result['input_actions']
 
 
+COMBAT_GAME = """<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>body{margin:0;background:#142029}</style><button id="start">开始</button><script>
+const down=new Set();let x=0,dodges=0,blocks=0,blocking=false,menus=0,last='';
+addEventListener('keydown',e=>{if(e.repeat)return;down.add(e.code);last=e.code+'|'+e.key+'|'+e.shiftKey;
+  if(e.code==='Space'&&down.has('KeyD'))dodges++;});  // 只有移动中按下才算方向闪避
+addEventListener('keyup',e=>down.delete(e.code));
+addEventListener('mousedown',e=>{if(e.button===2)blocking=true;});
+addEventListener('mouseup',e=>{if(e.button===2)blocking=false;});
+addEventListener('contextmenu',e=>{e.preventDefault();menus++;});
+setInterval(()=>{if(down.has('KeyD'))x+=down.has('ShiftLeft')?5:1;if(blocking&&down.has('KeyA'))blocks++;},20);
+window.__ruojingInspect=()=>({phase:'playing',player:{x},combat:{dodges,blocks},blocking,menus,last,held:[...down].sort()});
+</script>"""
+
+
+def test_real_browser_holds_keys_together_and_releases_them(tmp_path):
+    browser, root = fixture_browser(tmp_path, fixed=True)
+    (root / 'index.html').write_text(COMBAT_GAME, 'utf-8')
+    scenario = PlayScenario(name='组合输入', steps=[
+        dict(action='key', key='Space', label='原地闪避不算方向闪避',
+             expect=dict(area='controls', path='combat.dodges', operator='unchanged')),
+        dict(action='key', key='Space', hold=['KeyD'], label='边移动边闪避',
+             expect=dict(area='controls', path='combat.dodges', value=1)),
+        dict(action='wait', hold=['KeyD'], duration_ms=400, label='走',
+             expect=dict(area='controls', path='player.x', operator='changed')),
+        dict(action='wait', hold=['ShiftLeft', 'KeyD'], duration_ms=400, label='冲刺',
+             expect=dict(area='controls', path='player.x', operator='changed')),
+        dict(action='click', button='right', x=300, y=300, hold=['KeyA'], duration_ms=400, label='按住右键格挡并移动',
+             expect=dict(area='controls', path='combat.blocks', operator='greater_than', value=0)),
+        dict(action='key', key='Digit1', hold=['ShiftLeft'], label='Shift 加数字',
+             expect=dict(area='controls', path='last', value='Digit1|!|true')),
+        dict(action='key', key='KeyG', label='新增字母键', expect=dict(area='controls', path='last', value='KeyG|g|false')),
+    ])
+    result = asyncio.run(run_scenario(browser, root, tmp_path / 'evidence', scenario))
+    assert result['ok'], result['errors'] or result['checks']
+    states = [step['observation']['state'] for step in result['steps']]
+    # 每一步结束时按住的键和鼠标键都已松开，不会带进下一步。
+    assert all(state['held'] == [] and state['blocking'] is False for state in states)
+    walked, sprinted = states[2]['player']['x'] - states[1]['player']['x'], states[3]['player']['x'] - states[2]['player']['x']
+    assert sprinted > walked * 2 > 0
+    assert states[4]['menus'] == 1 and states[4]['player']['x'] == states[3]['player']['x']
+    # wait 期间按住键属于真实键盘输入，计入输入记录。
+    assert result['input_actions'] == ['key', 'key', 'key', 'key', 'click', 'key', 'key']
+
+
+def test_real_browser_releases_held_keys_when_the_step_fails(tmp_path):
+    browser, root = fixture_browser(tmp_path, fixed=True)
+    (root / 'index.html').write_text(COMBAT_GAME, 'utf-8')
+    scenario = PlayScenario(name='失败也要松开', steps=[
+        dict(action='click', selector='#missing', hold=['ShiftLeft', 'KeyD'], label='目标不存在')])
+    result = asyncio.run(run_scenario(browser, root, tmp_path / 'evidence', scenario))
+    assert not result['ok'] and '选择器' in result['errors'][0] and not result['input_actions']
+    assert result['screenshots'][-1]['state']['held'] == []
+
+
+def test_hold_and_button_validation_and_legacy_scenario_identity():
+    base = dict(action='key', key='Space', label='闪避')
+    for update in (dict(hold=['Space']), dict(hold=['KeyD', 'KeyD']), dict(hold=['ControlLeft']), dict(hold=['Tab']),
+                   dict(hold=['KeyW', 'KeyA', 'KeyS', 'KeyD']), dict(action='touch', hold=['KeyD']),
+                   dict(action='inspect', hold=['KeyD']), dict(button='right'), dict(action='click', button='middle'),
+                   dict(key='ShiftRight'), dict(key='F5')):
+        with pytest.raises(ValueError):
+            PlayStep(**{**base, **update})
+    assert PlayStep(**base, hold=['ShiftLeft', 'KeyD']).hold == ['ShiftLeft', 'KeyD']
+    # 按住的键提前按下的时间计入 60 秒上限。
+    long = [dict(action='wait', label='等', duration_ms=1350)] * 40
+    PlayScenario(name='刚好六十秒', steps=long)
+    with pytest.raises(ValueError, match='60 秒'):
+        PlayScenario(name='按住后超时', steps=[{**step, 'hold': ['KeyD']} for step in long])
+    new = PlayScenario(name='旧场景', steps=[base]).model_dump()
+    legacy = {**new, 'steps': [{k: v for k, v in s.items() if k not in {'hold', 'button'}} for s in new['steps']]}
+    assert scenario_key(new) == scenario_key(legacy)
+    assert scenario_key(new) != scenario_key({**new, 'steps': [{**new['steps'][0], 'hold': ['KeyD']}]})
+    assert scenario_key(new) != scenario_key({**new, 'steps': [{**new['steps'][0], 'button': 'right'}]})
+
+
 def test_model_view_keeps_failures_and_blocked_controls_but_drops_echoed_evidence():
     import copy
     import json

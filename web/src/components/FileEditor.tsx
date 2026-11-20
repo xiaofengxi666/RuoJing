@@ -1,14 +1,21 @@
-import { useEffect, useRef, useState } from 'react'
-import { Download, FileText, LoaderCircle, RefreshCw, Save } from 'lucide-react'
+import { Suspense, lazy, useEffect, useRef, useState } from 'react'
+import { Download, FileText, LoaderCircle, RefreshCw, Save, WandSparkles } from 'lucide-react'
 import { api, errMsg } from '../api'
+import { dslLanguage, isDslLike, isDslPath, siblingDslPaths } from '../dslLanguage'
+import type { DslEditorHandle } from './DslEditor'
 import { ResourceLink } from './Resource'
 import type { FileSnapshot } from '../types'
 import './file-editor.css'
 
-type Props = { projectId: string; path: string; onSaved: () => void }
+const DslEditor = lazy(() => import('./DslEditor'))
+
+type Props = { projectId: string; path: string; onSaved: () => void; dslPaths?: string[] }
 type Draft = { content: string; baseContent: string; revision: string }
 
-export default function FileEditor({ projectId, path, onSaved }: Props) {
+export default function FileEditor({ projectId, path, onSaved, dslPaths = [] }: Props) {
+  const dslFile = isDslLike(path)
+  const [monacoFailed, setMonacoFailed] = useState(false)
+  const dslRef = useRef<DslEditorHandle>(null)
   const [snapshot, setSnapshot] = useState<FileSnapshot | null>(null)
   const [content, setContent] = useState('')
   const [error, setError] = useState('')
@@ -115,6 +122,9 @@ export default function FileEditor({ projectId, path, onSaved }: Props) {
       <button className="text-button" disabled={saving || loading} onClick={reloadFile} title="重新加载文件"><RefreshCw size={13}/> 重新加载</button>
       {dirty && <button className="text-button" onClick={downloadDraft}><Download size={13}/> 下载草稿</button>}
       <ResourceLink className="text-button" download href={`/files/${encodeURIComponent(projectId)}/game/${path.split('/').map(encodeURIComponent).join('/')}?download=true`}><Download size={13}/> 原文件</ResourceLink>
+      {dslFile && !monacoFailed && isDslPath(path) && !snapshot?.truncated
+        && <button className="text-button" title="Shift+Alt+F"
+          onClick={() => { dslRef.current?.format() }}><WandSparkles size={13}/> 格式化</button>}
       <button className="secondary small" onClick={save} disabled={!dirty || saving || loading || !!snapshot?.truncated}>
         {saving ? <LoaderCircle size={13} className="spin"/> : <Save size={13}/>} {saving ? '保存中…' : '保存'}
       </button>
@@ -123,13 +133,20 @@ export default function FileEditor({ projectId, path, onSaved }: Props) {
     {notice && <p className="editor-notice" role="status">{notice}</p>}
     {snapshot?.truncated && <p className="editor-notice">文件超过 200000 字，仅显示开头。请下载原文件，在本地编辑。</p>}
     {loading ? <p className="side-empty">加载中…</p> : snapshot && <>
-      <textarea className="file-editor-input" aria-label={`编辑 ${path}`} value={content}
+      {dslFile && !monacoFailed
+        ? <Suspense fallback={<p className="side-empty">加载编辑器中…</p>}>
+            <DslEditor ref={dslRef} value={content} onChange={change} onSave={() => void save()}
+              onError={(msg) => { setMonacoFailed(true); setNotice(msg) }} onNotice={setNotice}
+              readOnly={snapshot.truncated || saving} language={dslLanguage(path)}
+              filePath={path} projectId={projectId} siblingPaths={siblingDslPaths(dslPaths, path)}/>
+          </Suspense>
+        : <textarea className="file-editor-input" aria-label={`编辑 ${path}`} value={content}
         spellCheck={false} autoCapitalize="off" autoCorrect="off" readOnly={snapshot.truncated || saving}
         maxLength={200000} onChange={(event) => change(event.target.value)}
         onKeyDown={(event) => {
           if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') { event.preventDefault(); void save() }
-        }}/>
-      <div className="file-editor-footer"><span>{content.split('\n').length} 行 · {content.length.toLocaleString()} 字</span><span>Ctrl / ⌘ + S 保存 · 切换页面保留当前标签页草稿</span></div>
+        }}/>}
+      <div className="file-editor-footer"><span>{content.split('\n').length} 行 · {content.length.toLocaleString()} 字</span>{path.endsWith('.rj.ts') ? <span>.rj.ts 使用 TypeScript 语法高亮；实时诊断与格式化仅适用于 .rj</span> : <span>Ctrl / ⌘ + S 保存 · 切换页面保留当前标签页草稿</span>}</div>
     </>}
   </>
 }

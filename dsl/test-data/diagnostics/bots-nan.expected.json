@@ -1,0 +1,5 @@
+{
+  "entryPoint": "bots",
+  "ok": false,
+  "diagnostics": [{ "code": "RJD5002", "severity": "error" }]
+}

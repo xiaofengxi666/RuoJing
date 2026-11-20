@@ -1,0 +1,2 @@
+game Corpus 3d
+entity Player { anim hop { key 0 { position (1, 2) } } }

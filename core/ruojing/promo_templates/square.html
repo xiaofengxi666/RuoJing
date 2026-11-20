@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><link rel="icon" href="data:,">
+<meta name="ruojing:label" content="方形配图">
+<meta name="ruojing:size" content="1080x1080">
+<meta name="ruojing:param:accent" content="主题色">
+<meta name="ruojing:param:shade" content="底部遮罩浓度（0–1）">
+<meta name="ruojing:param:badge" content="标签文字">
+<style>
+:root{--accent:{{accent:color=#8b7cf6}};--shade:{{shade:number=0.85}}}
+*{box-sizing:border-box;margin:0}
+html,body{width:1080px;height:1080px;overflow:hidden;background:#0d0b18;color:#fff;
+  font-family:"Microsoft YaHei","PingFang SC","Noto Sans CJK SC","Source Han Sans SC",system-ui,sans-serif}
+.backdrop{position:absolute;inset:-60px;width:1200px;height:1200px;object-fit:cover;filter:blur(40px) brightness(.5)}
+.shot{position:absolute;inset:0;width:1080px;height:1080px;object-fit:contain}
+.shade{position:absolute;inset:auto 0 0 0;height:560px;background:linear-gradient(transparent,rgb(8 6 18 / var(--shade)) 55%)}
+main{position:absolute;inset:auto 72px 72px 72px}
+.tag{display:inline-block;padding:10px 24px;border-radius:999px;background:var(--accent);font-size:28px;font-weight:700}
+h1{margin-top:24px;font-size:80px;line-height:1.2;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+p{margin-top:16px;font-size:34px;line-height:1.5;color:#e4e0f5;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+p:empty{display:none}
+</style></head>
+<body>
+<img class="backdrop" src="{{image}}" alt=""><img class="shot" src="{{image}}" alt=""><div class="shade"></div>
+<main><span class="tag">{{badge:text=立即试玩}}</span><h1>{{title}}</h1><p>{{tagline}}</p></main>
+</body></html>

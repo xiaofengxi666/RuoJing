@@ -44,13 +44,16 @@ jobs:
       - run: python -m pip install -r requirements.txt pytest
       - name: Harness configuration and prompt budgets (offline)
         run: python -m ruojing.harness_check validate
+      - name: Shared build capability documentation
+        run: python -B scripts/generate_build_capabilities.py --check
       - name: Runtime, security and cassette regression (no provider credentials)
         run: >-
           python -m pytest -q
-          tests/test_permissions.py tests/test_task_approval.py tests/test_composer_permissions.py
+          tests/test_permissions.py tests/test_host_access.py tests/test_task_approval.py tests/test_composer_permissions.py
           tests/test_creator_auth.py tests/test_preview_security.py tests/test_payments.py
           tests/test_stage_budgets.py tests/test_skill_evolution.py
           tests/test_harness.py tests/test_harness_benchmark.py tests/test_harness_extensions.py tests/test_roles.py
+          tests/test_dsl_engine.py tests/test_dsl_workflow.py tests/test_dsl_delivery.py
           tests/test_failure_evidence.py tests/test_team.py
           tests/test_skill_distill_usage.py tests/test_failure_patterns.py tests/test_library.py
           tests/test_workspace_runtime.py tests/test_benchmark.py
@@ -71,6 +74,29 @@ jobs:
           tests/test_image_recovery.py
           tests/test_background_jobs.py tests/test_remote_recovery.py tests/test_subagents.py
           tests/test_long_paths.py tests/test_view_image.py tests/test_visual_review.py
+  dsl:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: dsl
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: dsl/package-lock.json
+      - run: npm ci
+      - run: npm run diagnostics:check
+      - run: npm test
+      - run: npm run typecheck
+      - run: npm run build
+      - run: node dist/rjc.mjs version
   web:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -155,7 +181,7 @@ jobs:
         shell: bash
         run: >-
           mkdir -p desktop/.stage/core desktop/.stage/dsh-blender-plugin desktop/.stage/mcp-for-blender
-          desktop/.stage/node desktop/.stage/legal desktop/python-runtime web/dist
+          desktop/.stage/node desktop/.stage/dsl desktop/.stage/legal desktop/python-runtime web/dist
       - name: Shell origin policy and update tests
         run: cargo test --locked --manifest-path desktop/src-tauri/Cargo.toml
   full-core:

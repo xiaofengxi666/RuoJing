@@ -11,15 +11,10 @@ from starlette.background import BackgroundTask
 
 from .payments.public_app import Product, ProductFields, game_file
 from .storage import _write_json, safe_join
+from .web_artifact import PRIVATE_NAMES, SKIP_DIRS, STATIC_EXTENSIONS
 
 router = APIRouter(prefix='/api/projects/{pid}/commerce', tags=['commerce'])
 RUNTIME = Path(__file__).parent / 'payments'
-STATIC_EXTENSIONS = {'.html', '.htm', '.css', '.js', '.mjs', '.json', '.wasm', '.bin', '.data',
-                     '.png', '.jpg', '.jpeg', '.webp', '.gif', '.svg', '.ico', '.avif', '.bmp',
-                     '.mp3', '.wav', '.ogg', '.m4a', '.mp4', '.webm', '.woff', '.woff2', '.ttf', '.otf',
-                     '.gltf', '.glb', '.obj', '.mtl', '.txt', '.xml', '.atlas', '.fnt', '.csv'}
-PRIVATE_NAMES = {'settings.json', 'credentials.json', 'package.json', 'package-lock.json', 'tsconfig.json'}
-SKIP_DIRS = {'node_modules', '__pycache__', 'tests', 'server'}
 
 
 def context(request, pid):

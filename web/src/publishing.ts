@@ -1,19 +1,30 @@
 import { ApiError, coreUrl, request } from './api'
 import { accessExpired, accessHeaders } from './access'
+import type { CoverChoice, Project, PromoCapture, PromoInfo } from './types'
+
+export const hasWebDelivery = (project: Project) => project.engine === 'web' || project.engine === 'dsl'
 
 export type PublicationInfo = { title: string; current_revision: string; trial: boolean; issues: string[]; accepted: boolean; delivery?: import('./types').DeliveryStatus }
 export const publicationInfo = (pid: string) => request<PublicationInfo>('GET', `/api/projects/${encodeURIComponent(pid)}/publication`)
 
-export async function downloadPublication(pid: string, scope: 'full' | 'trial', revision: string): Promise<Blob> {
-  return downloadSite(`/api/projects/${encodeURIComponent(pid)}/publication/download`, { scope, expected_revision: revision, public_content_confirmed: true })
+export async function downloadPublication(pid: string, scope: 'full' | 'trial', revision: string, cover: CoverChoice | null): Promise<Blob> {
+  return downloadSite(`/api/projects/${encodeURIComponent(pid)}/publication/download`, { scope, expected_revision: revision, public_content_confirmed: true, cover })
 }
 
-export type GalleryGame = { project_id: string; expected_revision: string; scope: 'trial' | 'full'; description: string }
+export const promoInfo = (pid: string) => request<PromoInfo>('GET', `/api/projects/${encodeURIComponent(pid)}/promo`)
+export const capturePromo = (pid: string, device: 'desktop' | 'mobile', revision: string) =>
+  request<PromoInfo & { capture: PromoCapture }>('POST', `/api/projects/${encodeURIComponent(pid)}/promo/captures`, { device, expected_revision: revision })
+export type PosterRequest = { expected_revision: string; cover: CoverChoice; template: string; title: string; tagline: string
+  params: Record<string, string | number | boolean> }
+export const renderPoster = (pid: string, body: PosterRequest) =>
+  downloadSite(`/api/projects/${encodeURIComponent(pid)}/promo/poster`, body, '宣传图生成失败，请重试')
+
+export type GalleryGame = { project_id: string; expected_revision: string; scope: 'trial' | 'full'; description: string; cover: CoverChoice | null }
 export const downloadGallery = (title: string, description: string, games: GalleryGame[]) => downloadSite('/api/publications/gallery/download', {
   title, description, games, public_content_confirmed: true,
 })
 
-async function downloadSite(path: string, body: unknown): Promise<Blob> {
+async function downloadSite(path: string, body: unknown, failure = '作品导出失败，请重试'): Promise<Blob> {
   const response = await fetch(coreUrl(path), {
     method: 'POST', headers: { ...accessHeaders(), 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
@@ -22,7 +33,7 @@ async function downloadSite(path: string, body: unknown): Promise<Blob> {
   if (!response.ok) {
     if (response.status === 401) accessExpired()
     const body = await response.json().catch(() => null)
-    throw new ApiError(response.status, body?.detail || '作品导出失败，请重试')
+    throw new ApiError(response.status, typeof body?.detail === 'string' ? body.detail : failure)
   }
   return response.blob()
 }

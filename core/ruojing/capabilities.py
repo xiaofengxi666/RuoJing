@@ -4,13 +4,16 @@ from urllib.parse import urlparse
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+SPECIALIST_SPECS = {"systems_designer": "BALANCE.md", "level_designer": "LEVEL.md",
+                    "narrative_designer": "NARRATIVE.md", "ux_designer": "UX.md"}
 ROLE_IDS = {"producer", "designer", "architect", "artist", "modeler", "sound_designer", "vfx_engineer", "motion_designer",
-            "godot_engineer", "web_engineer", "engine_engineer", "qa", "playtester"}
-ENGINE_IDS = {"godot", "web", "aot", "wechat", "android", "cocos", "unity", "unreal"}
+            "godot_engineer", "web_engineer", "dsl_engineer", "engine_engineer", "qa", "playtester", *SPECIALIST_SPECS}
+ENGINE_IDS = {"godot", "web", "dsl", "aot", "wechat", "android", "cocos", "unity", "unreal"}
+BROWSER_ENGINES = {"web", "dsl"}
 
 
 def engineer_for(engine: str) -> str:
-    return {"godot": "godot_engineer", "web": "web_engineer"}.get(engine, "engine_engineer")
+    return {"godot": "godot_engineer", "web": "web_engineer", "dsl": "dsl_engineer"}.get(engine, "engine_engineer")
 
 
 class Definition(BaseModel):
@@ -28,7 +31,7 @@ class TeamMember(BaseModel):
 
 
 class TeamInput(Definition):
-    engine: Literal["godot", "web", "aot", "wechat", "android", "cocos", "unity", "unreal"] = "web"
+    engine: Literal["godot", "web", "dsl", "aot", "wechat", "android", "cocos", "unity", "unreal"] = "web"
     instructions: str = Field("", max_length=8000)
     members: list[TeamMember] = Field(min_length=3, max_length=len(ROLE_IDS))
     skill_ids: list[str] = Field(default_factory=list, max_length=100)
@@ -37,14 +40,14 @@ class TeamInput(Definition):
     def validate_members(self):
         members = [member.role for member in self.members]
         required = {"producer", "qa", engineer_for(self.engine)}
-        allowed = ROLE_IDS - {"godot_engineer", "web_engineer", "engine_engineer"} | {engineer_for(self.engine)}
-        if self.engine != "web":
+        allowed = ROLE_IDS - {"godot_engineer", "web_engineer", "dsl_engineer", "engine_engineer"} | {engineer_for(self.engine)}
+        if self.engine not in BROWSER_ENGINES:
             allowed.discard("playtester")
         if len(set(members)) != len(members) or not set(members) <= allowed:
             raise ValueError("专家不能重复，且须适用于所选引擎")
         if not required <= set(members):
             raise ValueError("专家团需包含制作人、对应引擎工程师和 QA")
-        if self.engine == "web" and "playtester" not in members:
+        if self.engine in BROWSER_ENGINES and "playtester" not in members:
             self.members.append(TeamMember(role="playtester"))
         self.skill_ids = list(dict.fromkeys(self.skill_ids))
         return self

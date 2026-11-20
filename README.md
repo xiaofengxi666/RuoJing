@@ -85,14 +85,14 @@ Windows 测试安装包的版本为 **0.4.0**。[安装包与验证记录](docs/
 **0.4.0 · 2026-11-03**
 
 - 技能与流程：[在线技能市场](docs/skill-market.md)支持浏览、安装更新与发布；新增 [6 个工作室流程技能](docs/game-studio-skills.md)及按任务加载的上下文适配。
-- 「技能中心」可查看六个内置制作方法的步骤、参数示例、故障修正和交付标准。专家运行的「本次参考」会标出实际收到对应版本正文的角色。详见 [内置方法与运行记录](docs/skill-evolution.md#内置制作方法)。
+- 六个常驻 Skill 提供基本制作方法；「技能中心 → 技能广场 → 若境实战」另有 13 项按需方法，含数值账本、白盒尺度、分支条件、界面状态、声画与试玩样例。可单独调用系统与数值、关卡、互动叙事、游戏交互专家，或在专家广场选团队模板。见[岗位与技能对照](docs/usage-guide.md#若境实战与专项专家)；运行中的「本次参考」可查实际收到的方法和版本。
 - 创作与交付：简洁首页、独立试玩页、固定版本的作品站点与画廊导出；加强 [创作来源](docs/creation-actions.md)、[资产交付](docs/asset-delivery-contracts.md)和模型场景观察。
 - 运行与画布：[异步运行](docs/async-runtime.md)、结构化交接及待处理事项，完善画布引用、规则与执行状态；顶部消息入口可跨页面查看待处理任务，支持键盘操作与手机布局。
 - 桌面打包：Core、Web、Rust 和安装程序统一为 0.4.0，随附当前源码功能及运行时；增加 [Windows 安装验证工作流](docs/ci-validation.md)。
 
 此前已接入 Web 快速直出、Blender GUI 实时通道、只读运行回放、模型能力与价格配置、任务行级差异。完整范围、对应提交和限制见 [更新记录](CHANGELOG.md)。
 
-Web 游戏可通过本地编译器生成单文件 HTML，并直接试玩该产物；使用范围与调用开销改进见 [单文件打包说明](docs/token-efficiency.md)。
+Web 游戏可通过本地编译器生成单文件 HTML。glTF/GLB 模型引用的本地网格数据和贴图也能随 HTML 一起交付；无需把素材目录另发给玩家。支持范围和离线试玩方法见[单文件打包说明](docs/token-efficiency.md#打包使用与限制)。
 
 ## 安装与启动
 
@@ -184,7 +184,7 @@ npm --prefix web run build
 
 项目使用独立的「专家团」与「试玩」标签页，分别提供完整创作区域和游戏预览。停留在试玩页时保留已加载版本，更新后可选择「试玩新版本」；创作页支持撤销本轮修改。专家团的体验官会保存桌面/手机操作、截图与问题，再由对应专家修复和重新验收。视觉面板可并排、叠加或查看上一轮同场景画面；「接受差异并反馈」会交给制作人处理，不会直接把失败报告变成通过。
 
-顶部「发布作品」可导出独立静态网站，包含游戏版本、分享入口和部署说明，支持只公开试玩版或完整游戏免费公开。下载不等于已上线，部署到自己的服务器或静态托管后才有公网访问地址。范围与用法见 [轻量创作与独立发布](docs/creation-delivery.md)。
+顶部「发布作品」可导出独立静态网站，包含游戏版本、分享入口和部署说明，支持只公开试玩版或完整游戏免费公开。下载不等于已上线，部署到自己的服务器或静态托管后才有公网访问地址。可从当前版本的真实游戏画面（试玩截图或一键拍摄的首屏）中选封面，用于作品页和画廊卡片；也可套用内置模板生成竖版海报、分享卡等宣传图。范围与用法见 [轻量创作与独立发布](docs/creation-delivery.md)。
 
 Web 项目可点击「验证当前版本」，固定事后清单、设备和流程范围后执行只读试玩与 QA。项目页、试玩及发布共用当前交付状态；修改文件或来源、恢复历史、新验证失败后，旧通过结论不能代表当前工程。失败时可生成可编辑修复需求。聊天、附件与试玩草稿支持切页和刷新恢复；创建和上传响应丢失后可重试原请求。机制与限制见 [Web 原型交付闭环](docs/web-delivery.md)。
 
@@ -237,6 +237,7 @@ Web 项目可点击「验证当前版本」，固定事后清单、设备和流�
 | [图像生成](docs/image-generation-setup.md) · [Blender 实时通道](docs/dsh-blender-setup.md) · [角色动画](docs/character-animation.md) | 外部生成能力、实时建模、绑骨与精灵图管线。 |
 | [本机工具链](docs/local-toolchains.md) · [0.4.0 验证记录](docs/evidence/release-0.4.0.md) | 微信与 Android 配置、构建运行、安装包与验证范围。 |
 | [Web 任务基准](docs/web-benchmark.md) · [API 文档](docs/api.md) | 必需规范校验、配对评测、浏览器错误与行为断言、cassette 和接口协议。 |
+| [游戏 DSL 试点](docs/dsl.md) | `.rj` / TS 子集共享编译到 Web 与 Godot 4；[五题实测](docs/evidence/dsl-stage0-20261116.md)中 DSL 试玩 5/5，估算费用较原生 Web 降低 53.3%；[Godot 导出](docs/evidence/dsl-godot-20261116.md)不调用模型，与 Web 逐帧比对逻辑轨迹。 |
 | [申报说明](docs/submission-disclosure.md) · [NOTICE](NOTICE) | 组件来源、使用范围、数据与算法说明、许可和署名。 |
 
 ### 项目结构
@@ -244,6 +245,7 @@ Web 项目可点击「验证当前版本」，固定事后清单、设备和流�
 ```text
 RuoJing/
 ├── core/                  Python 后端、Agent 运行时、引擎适配与测试
+├── dsl/                   游戏 DSL / TS 子集编译器与 Web 代码生成
 ├── web/                   React + TypeScript + Vite 创作界面
 ├── desktop/               Tauri 桌面壳、运行时与安装包构建
 ├── integrations/          随项目分发的 Blender 集成
@@ -333,6 +335,7 @@ npm --prefix desktop run dist
 
 - Qwen、DeepSeek、GLM、Kimi、Doubao 等 OpenAI 兼容端点：LLM 驱动的专家团队
 - Godot、Cocos、Unity、Unreal：游戏引擎
+- TypeScript（Apache-2.0）：游戏 TS 子集的语法解析；随编译器分发的许可证由桌面打包脚本收集。
 - Blender：参数化建模后端
 - 通义万相、Tripo、Meshy：生成式资产后端
 - [awesome-gamedev-agent-skills](https://github.com/gamedev-skills/awesome-gamedev-agent-skills)：技能广场中的游戏开发精选技能
@@ -340,5 +343,8 @@ npm --prefix desktop run dist
 - [dsh-blender-plugin](https://github.com/sixtysevenlf/dsh-blender-plugin)（BSD-3-Clause，addon 衍生部分保留 MIT 声明）：`integrations/dsh-blender-plugin/` 内置的 Blender GUI 实时通道后端与 addon（见 [dsh-blender-setup.md](docs/dsh-blender-setup.md)）
 - Codex、DeepSeek Harness、jiuwenswarm：专家运行时的工具并发、文件修改匹配与代码搜索、上下文压缩、重试、重复调用提醒、思考内容回传、缓存命中统计与完成条件设计（只参考设计，见 [expert-runtime.md](docs/expert-runtime.md)）
 - opencode：编辑工具按行对齐保留行尾（移植，MIT，见 NOTICE）；显式提示词缓存断点策略（只参考设计，未复制代码）
+- [codegraph](https://github.com/colbymchenry/codegraph)（MIT）：一次调用带回所需源码、内容一致才省略或登记的取舍，用于 DSL 检查失败时附带出错源码的实验开关（只参考设计，未复制代码，见 [expert-runtime.md](docs/expert-runtime.md)）
 - PilotDeck：工作空间、白盒记忆与常驻任务的产品设计（只参考 README，见 [workspace-runtime.md](docs/workspace-runtime.md)）
 - Dify：规则画布的右键菜单、对齐分布、吸附辅助线、一键整理、连线插入与小地图等编辑交互（只参考设计，未复制代码，见 [api.md](docs/api.md)「规则画布」）
+- [guizang-game-skill](https://github.com/op7418/guizang-game-skill)（AGPL-3.0）：动作游戏制作清单覆盖的问题范围（只参考设计，未复制代码，见 `core/ruojing/skillpacks/ruojing_craft/NOTICE`）
+- [Pixelle-Video](https://github.com/AIDC-AI/Pixelle-Video)（Apache-2.0）：作品宣传图的 HTML 模板截图合成与 `{{参数:类型=默认值}}` 模板参数（只参考设计，未复制代码，见 [creation-delivery.md](docs/creation-delivery.md)「作品封面与宣传图」）

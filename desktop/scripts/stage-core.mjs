@@ -22,7 +22,14 @@ for (const file of ['avatar-baker.mjs', 'THREE_LICENSE.txt', 'PIXIV_LICENSE.txt'
   if (!existsSync(path.join(core, 'ruojing', 'modeling', 'vendor', file))) throw Error(`缺少离线动作组件 ${file}，请先运行 web 的 build:motions`)
 }
 for (const relative of ['three.module.js', 'three.core.js', 'LICENSE', 'addons/loaders/GLTFLoader.js',
-  'addons/controls/OrbitControls.js', 'addons/utils/BufferGeometryUtils.js']) {
+  'addons/controls/OrbitControls.js', 'addons/utils/BufferGeometryUtils.js',
+  'addons/postprocessing/EffectComposer.js', 'addons/postprocessing/RenderPass.js',
+  'addons/postprocessing/ShaderPass.js', 'addons/postprocessing/Pass.js', 'addons/postprocessing/MaskPass.js',
+  'addons/postprocessing/UnrealBloomPass.js', 'addons/postprocessing/OutputPass.js',
+  'addons/postprocessing/FXAAPass.js', 'addons/postprocessing/FilmPass.js', 'addons/shaders/CopyShader.js',
+  'addons/shaders/LuminosityHighPassShader.js', 'addons/shaders/OutputShader.js', 'addons/shaders/FXAAShader.js',
+  'addons/shaders/VignetteShader.js', 'addons/shaders/FilmShader.js', 'addons/utils/SkeletonUtils.js',
+  'addons/environments/RoomEnvironment.js']) {
   if (!existsSync(path.join(threeBundle, relative))) throw Error(`离线 Three.js 不完整：${relative}`)
 }
 
@@ -108,6 +115,15 @@ for (const name of ['esbuild', `@esbuild/${process.platform}-${process.arch}`, '
   if (!existsSync(source)) throw Error(`缺少打包组件 ${name}，请先安装 web 依赖`)
   copyCompilerDirectory(source, path.join(path.dirname(nodeStage), 'node_modules', name))
 }
+
+// DSL 编译器：先用暂存的 esbuild 打单文件 dist/rjc.mjs，再随包携带——用户机上无 dsl/node_modules。
+const dslDir = path.join(desktop, '..', 'dsl')
+const dslBundle = path.join(dslDir, 'dist', 'rjc.mjs')
+const dslBuild = spawnSync(process.execPath, [path.join(dslDir, 'scripts', 'build.mjs')], { stdio: ['ignore', 'ignore', 'inherit'], windowsHide: true })
+if (dslBuild.status !== 0 || !existsSync(dslBundle)) throw Error('DSL 编译器打包失败，请确认 dsl/scripts/build.mjs 可运行')
+const dslStage = path.join(path.dirname(nodeStage), '..', 'dsl', 'dist')
+mkdirSync(dslStage, { recursive: true })
+copyFileSync(dslBundle, path.join(dslStage, 'rjc.mjs'))
 
 // 用内置解释器预编译字节码（版本一致），省去用户首次启动时的编译时间。
 const python = path.join(desktop, 'python-runtime', 'python.exe')

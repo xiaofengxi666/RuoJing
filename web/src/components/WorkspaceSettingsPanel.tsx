@@ -8,6 +8,8 @@ import './workspace-settings.css'
 import SkillVersions from './SkillVersions'
 import SkillCandidates from './SkillCandidates'
 import FailurePatterns from './FailurePatterns'
+import ProjectDoctor from './ProjectDoctor'
+import type { DoctorSettings } from '../types'
 
 const policies: { key: keyof WorkspacePolicy; title: string; description: string }[] = [
   { key: 'shared_skills', title: '共享技能库', description: '自动参考设置中心的自定义技能与插件技能。内置制作规范始终可用。' },
@@ -21,19 +23,25 @@ const purposeLabel: Record<string, string> = { skill_distill: '技能提炼', sk
 const channelLabel: Record<string, string> = { web: '网页', cli: 'CLI', mcp: 'MCP', im: 'IM', automation: '常驻任务' }
 const tokens = (b: UsageBucket) => `${b.prompt_tokens.toLocaleString()} / ${b.completion_tokens.toLocaleString()}${b.unknown_calls ? `（${b.unknown_calls} 次未知）` : ''}`
 // 服务商未报告缓存命中时显示 —，不当作 0%。
-const cacheRate = (b: UsageBucket) => b.cached_tokens && b.prompt_tokens ? `${Math.round(b.cached_tokens / b.prompt_tokens * 100)}%` : '—'
+const cacheRate = (b: UsageBucket) => b.cache_covered_prompt_tokens
+  ? (b.cached_tokens / b.cache_covered_prompt_tokens).toLocaleString('zh-CN', { style: 'percent', maximumFractionDigits: 1 }) : '—'
+const attempts = (b: UsageBucket) => b.network_attempts == null || (b.calls > 0 && b.unknown_attempt_calls === b.calls)
+  ? '—' : `${b.network_attempts}${b.unknown_attempt_calls ? `（另有 ${b.unknown_attempt_calls} 次调用未知）` : ''}`
 // 开启显式缓存后写入的 Token 按更高单价计费，与命中率一起看才能判断是否划算。
-const cacheCell = (b: UsageBucket) => cacheRate(b) + (b.cache_creation_tokens ? `（写入 ${b.cache_creation_tokens.toLocaleString()}）` : '')
+const cacheCell = (b: UsageBucket) => cacheRate(b)
+  + (b.prompt_tokens && b.cache_covered_prompt_tokens != null ? `（覆盖 ${b.cache_covered_prompt_tokens.toLocaleString()}/${b.prompt_tokens.toLocaleString()} 输入）` : '')
+  + (b.cache_creation_tokens ? `（写入 ${b.cache_creation_tokens.toLocaleString()}）` : '')
 const UsageTable = ({ rows, first }: { rows: [string, UsageBucket][]; first: string }) => <div className="workspace-usage-table"><table>
-  <thead><tr><th>{first}</th><th>请求</th><th>失败</th><th>输入 / 输出 Token</th><th>缓存命中</th><th>估算费用</th><th>调用耗时</th></tr></thead>
-  <tbody>{rows.map(([name, b]) => <tr key={name}><td>{name}</td><td>{b.calls}</td><td>{b.failed}</td><td>{tokens(b)}</td><td>{cacheCell(b)}</td><td>{formatCosts(b.costs)}</td><td>{(b.elapsed_ms / 1000).toFixed(1)} 秒</td></tr>)}</tbody>
+  <thead><tr><th>{first}</th><th>模型调用</th><th>网络尝试</th><th>失败</th><th>已报告输入 / 输出 Token</th><th>缓存命中</th><th>估算费用</th><th>调用耗时</th></tr></thead>
+  <tbody>{rows.map(([name, b]) => <tr key={name}><td>{name}</td><td>{b.calls}</td><td>{attempts(b)}</td><td>{b.failed}</td><td>{tokens(b)}</td><td>{cacheCell(b)}</td><td>{formatCosts(b.costs)}</td><td>{(b.elapsed_ms / 1000).toFixed(1)} 秒</td></tr>)}</tbody>
 </table></div>
 const localTime = () => {
   const date = new Date(Date.now() + 15 * 60000)
   return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16)
 }
 
-export default function WorkspaceSettingsPanel({ project, subscribe, onHistory, onRuns }: {
+export default function WorkspaceSettingsPanel({ project, subscribe, onHistory, onRuns, onConfigure }: {
+  onConfigure: (tab: DoctorSettings) => void
   project: Project; subscribe: Subscribe; onHistory: () => void; onRuns: () => void
 }) {
   const [workspace, setWorkspace] = useState<WorkspaceContext | null>(null)
@@ -101,6 +109,7 @@ export default function WorkspaceSettingsPanel({ project, subscribe, onHistory, 
     <p className="muted">「{project.name}」的文件、记忆、专属技能与常驻任务在此独立沉淀。多个项目可同时制作，同一项目的制作按顺序执行。</p>
     {error && <p className="workspace-error" role="alert">{error}</p>}
     {notice && <p className="workspace-notice" role="status">{notice}</p>}
+    <ProjectDoctor pid={project.id} onConfigure={onConfigure}/>
     {!workspace ? <p>正在读取工作空间…</p> : <>
       <section className="workspace-card"><h3>资料边界</h3>
         {workspace.legacy && <p className="muted">这是升级前的项目，保留原有共享行为。关闭以下选项即可收紧本项目的资料范围。</p>}
@@ -202,11 +211,11 @@ export default function WorkspaceSettingsPanel({ project, subscribe, onHistory, 
         <p className="muted">费用按每次请求保存的单价及缓存用量估算，各币种分别汇总；缺失用量或单价的调用不按零计算。单价在设置 → 大语言模型中填写，修改只影响新请求。统计包含已记录的专家与工具视觉请求，不含未报告用量的内部重试、图片及 3D 资产生成等外部费用。估算仅供参考，以服务商账单为准；它不会限制支出。</p>
         {!usage ? <p>正在读取用量…</p> : <>
           <p><strong>估算费用</strong> {formatCosts(usage.totals.costs)}</p>
-          <p><strong>合计</strong> {usage.run_count} 次运行 · {usage.totals.calls} 次模型请求 · 输入 / 输出 {tokens(usage.totals)} Token{usage.totals.cached_tokens ? ` · 缓存命中 ${cacheRate(usage.totals)}` : ''}{usage.legacy_runs ? ` · ${usage.legacy_runs} 次旧运行只有合计用量` : ''}</p>
+          <p><strong>合计</strong> {usage.run_count} 次运行 · 模型调用 {usage.totals.calls} · 网络尝试 {attempts(usage.totals)} · 已报告输入 / 输出 {tokens(usage.totals)} Token · 缓存命中 {cacheCell(usage.totals)}{usage.legacy_runs ? ` · ${usage.legacy_runs} 次旧运行只有合计用量` : ''}</p>
           {!!Object.keys(usage.models).length && <UsageTable first="模型" rows={Object.entries(usage.models).sort((a, b) => b[1].prompt_tokens + b[1].completion_tokens - a[1].prompt_tokens - a[1].completion_tokens)}/>}
           {!usage.runs.length && <p className="muted">暂无运行。制作开始后会在这里按任务列出用量。</p>}
           <div className="workspace-items">{usage.runs.slice(0, 10).map(run => <details key={run.run_id} className="workspace-usage-run">
-            <summary><strong>{run.prompt.slice(0, 60) || run.run_id}</strong> <small>{new Date(run.created_at).toLocaleString()} · {channelLabel[run.channel] || run.channel} · {statusLabel[run.status] || run.status} · {run.calls} 次请求 · {run.legacy_usage ? `${run.legacy_usage.prompt_tokens} / ${run.legacy_usage.completion_tokens}` : tokens(run)} Token</small></summary>
+            <summary><strong>{run.prompt.slice(0, 60) || run.run_id}</strong> <small>{new Date(run.created_at).toLocaleString()} · {channelLabel[run.channel] || run.channel} · {statusLabel[run.status] || run.status} · 模型调用 {run.calls} · 网络尝试 {attempts(run)} · {run.legacy_usage ? `${run.legacy_usage.prompt_tokens} / ${run.legacy_usage.completion_tokens}` : tokens(run)} Token</small></summary>
             <p className="muted">估算费用：{formatCosts(run.costs)}</p>
             {run.tasks.length ? <UsageTable first="任务" rows={run.tasks.map(task => [task.label, task] as [string, UsageBucket])}/> : <p className="muted">这次运行没有逐次调用记录。</p>}
             {Object.keys(run.models).length > 1 && <UsageTable first="模型" rows={Object.entries(run.models)}/>}

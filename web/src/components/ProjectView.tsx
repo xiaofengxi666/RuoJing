@@ -18,6 +18,7 @@ import {
   Users,
 } from 'lucide-react'
 import { api, errMsg } from '../api'
+import { hasWebDelivery } from '../publishing'
 import { ResourceLink } from './Resource'
 import { useEvents, type Subscribe } from '../events'
 import { reduceRun } from '../feed'
@@ -40,6 +41,7 @@ import VerificationPanel from './VerificationPanel'
 import './creation-workbench.css'
 import './directory-field.css'
 import type { IterationDraft } from '../types'
+import type { DoctorSettings } from '../types'
 
 const TABS: { id: Tab; label: string; icon: typeof Users }[] = [
   { id: 'team', label: '创作', icon: Users },
@@ -64,9 +66,10 @@ type Props = {
   onProjectUpdated: (p: Project) => void
   onError: (message: string) => void
   onDeleted: () => void
+  onConfigure: (tab: DoctorSettings) => void
 }
 
-export default function ProjectView({ project, events, tab, initialRunId, onInitialRunConsumed, initialDraft, onInitialDraftConsumed, onTab, onProjectUpdated, onError, onDeleted }: Props) {
+export default function ProjectView({ project, events, tab, initialRunId, onInitialRunConsumed, initialDraft, onInitialDraftConsumed, onTab, onProjectUpdated, onError, onDeleted, onConfigure }: Props) {
   const { engines } = useMeta()
   const notify = useToast()
   const { subscribe, connected } = events
@@ -230,7 +233,7 @@ export default function ProjectView({ project, events, tab, initialRunId, onInit
           </div>
         </div>
         <div className="header-actions">
-          {project.engine === 'web' && <button className="primary" onClick={() => setPublishing(true)}><Upload size={15}/>发布作品</button>}
+          {hasWebDelivery(project) && <button className="primary" onClick={() => setPublishing(true)}><Upload size={15}/>发布作品</button>}
           {/* 次要操作收进按钮组，主操作（试玩）单独突出 */}
           <div className="action-group" role="group" aria-label="项目操作">
             {/* 项目头变窄时按钮只留图标，文字保留给读屏与悬停提示 */}
@@ -291,7 +294,7 @@ export default function ProjectView({ project, events, tab, initialRunId, onInit
         </span>
       </div>
 
-      {project.engine === 'web' && <VerificationPanel project={project} subscribe={subscribe} active={active}
+      {hasWebDelivery(project) && <VerificationPanel project={project} subscribe={subscribe} active={active} onBuilt={refreshProject}
         signal={`${latest?.id}:${latest?.status}:${versionTick}`} onAskFix={askFix}
         onRun={id => { setVerificationRunId(id); onTab('team'); void loadLatest() }}/>
       }
@@ -310,7 +313,7 @@ export default function ProjectView({ project, events, tab, initialRunId, onInit
         {tab === 'play' && <PlayPanel project={project} active={active} versionSignal={`${latest?.id}:${latest?.status}:${versionTick}`} onRefresh={refreshProject} onOpenTab={onTab} onAskFix={askFix} onIterationDraft={nextIteration} />}
         {tab === 'commerce' && <CommercePanel key={project.id} project={project} active={active} />}
         {tab === 'history' && <HistoryPanel key={project.id} project={project} subscribe={subscribe} onRestored={refreshProject} />}
-        {tab === 'context' && <WorkspaceSettingsPanel key={project.id} project={project} subscribe={subscribe} onHistory={() => onTab('history')} onRuns={() => onTab('team')}/>}
+        {tab === 'context' && <WorkspaceSettingsPanel key={project.id} project={project} subscribe={subscribe} onHistory={() => onTab('history')} onRuns={() => onTab('team')} onConfigure={onConfigure}/>}
       </div>
     </div>
   )

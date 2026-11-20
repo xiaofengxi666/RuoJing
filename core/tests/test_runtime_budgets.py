@@ -50,26 +50,40 @@ def test_other_endpoints_and_unverified_models_keep_original_payload(monkeypatch
     assert "thinking" not in requests[0] and "reasoning_effort" not in requests[0]
 
 
-@pytest.mark.parametrize("setting,expected", [("auto", ["high", "low", "off"]), ("high", ["high"] * 3)])
-def test_truncation_changes_auto_effort_only_and_never_writes_partial_tools(services, setting, expected):
+@pytest.mark.parametrize("tier,setting,cut_at,expected", [
+    ("focused", "auto", {1}, ["low", "off", "low"]),
+    ("complex", "auto", {1, 2}, ["high", "low", "off", "high"]),
+    ("complex", "auto", {1, 3}, ["high", "low", "high", "low", "high"]),
+    ("focused", "high", {1, 2}, ["high"] * 4),
+    ("focused", "off", {1}, ["off"] * 3),
+])
+def test_truncation_changes_auto_effort_only_and_never_writes_partial_tools(services, tier, setting, cut_at, expected):
     attempts = 0
 
     def script(messages, tools):
         nonlocal attempts
         attempts += 1
-        if attempts <= 2:
+        if attempts in cut_at:
             return ChatResult(tool_calls=[call("write_file", path="truncated.js", content="invalid")],
                               finish_reason="length", reasoning="private", usage={"completion_tokens": 100})
-        return reply("completed")
+        return reply("completed") if attempts == len(expected) else reply("", call("list_files"))
 
     svc = services(script)
     svc.settings.update({"llm": {"base_url": "https://api.deepseek.com", "model": "deepseek-flash",
-                                  "reasoning_effort": setting}})
+                                  "reasoning_effort": setting, "truncation_max_tokens": 0}})
     agent = expert(svc)
-    agent.ctx.state["model_tier"] = "complex"
+    agent.ctx.state["model_tier"] = tier
     result = asyncio.run(agent.run("small module"))
     assert result.status == "completed"
     assert [request["reasoning_effort"] for request in svc.model.requests] == expected
+    assert [record["reasoning_effort"] for record in result.model_calls] == expected
+    assert result.diagnostics["nudges"] == len(cut_at)
+    if setting == "auto" and "off" in expected:
+        restored = svc.model.requests[expected.index("off") + 1]["messages"]
+        last_tool = max(index for index, message in enumerate(restored) if message["role"] == "tool")
+        assert restored[last_tool + 1]["role"] == "user" and "截断恢复已结束" in restored[last_tool + 1]["content"]
+    if setting != "auto":
+        assert not any(record.get("length_retry") for record in result.model_calls)
     assert not (svc.storage.game_dir(agent.ctx.project_id) / "truncated.js").exists()
     assert result.model_calls[0]["finish_reason"] == "length"
     assert result.model_calls[0]["reasoning_chars"] == len("private")
@@ -135,10 +149,13 @@ def test_second_truncation_escalates_after_journal_resume(services):
             raise asyncio.CancelledError()
         if attempts < 4:
             return ChatResult(finish_reason="length", usage={"completion_tokens": 100})
-        assert "PART-1" in messages[-1]["content"]
+        if attempts == 4:
+            assert "PART-1" in messages[-1]["content"]
+            return reply("", call("list_files"))
         return reply("completed")
 
     svc = services(script)
+    svc.settings.update({"llm": {"base_url": "https://api.deepseek.com", "model": "deepseek-flash"}})
     agent = expert(svc, run_id="run_truncation")
     with pytest.raises(asyncio.CancelledError):
         asyncio.run(agent.run("long module"))
@@ -147,6 +164,43 @@ def test_second_truncation_escalates_after_journal_resume(services):
     assert result.status == "completed" and result.diagnostics["nudges"] == 2
     assert result.diagnostics["resumptions"] == 1
     assert resumed.execution["length_recoveries"] == 2
+    assert [request["reasoning_effort"] for request in svc.model.requests] == ["low", "off", "off", "off", "low"]
+
+
+@pytest.mark.parametrize("pending", [True, False])
+def test_legacy_checkpoint_uses_only_an_outstanding_length_retry(services, monkeypatch, pending):
+    from ruojing.runtime.rollout import SessionJournal
+
+    attempts = 0
+
+    def script(messages, tools):
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            return ChatResult(finish_reason="length", usage={"completion_tokens": 100})
+        if attempts == (2 if pending else 3):
+            raise asyncio.CancelledError()
+        return reply("completed") if tool_results(messages) else reply("", call("list_files"))
+
+    svc = services(script)
+    svc.settings.update({"llm": {"base_url": "https://api.deepseek.com", "model": "deepseek-flash"}})
+    agent = expert(svc, run_id="run_legacy")
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(agent.run("module"))
+    snapshot = SessionJournal.snapshot
+
+    def legacy(journal):
+        saved = snapshot(journal)
+        state = saved["execution"]
+        assert state["length_recoveries"] == 1
+        if state.pop("length_retry", None):
+            state["escalate_output"] = True
+        return saved
+
+    monkeypatch.setattr(SessionJournal, "snapshot", legacy)
+    resumed = Agent(agent.role, svc.model, registry, agent.ctx, system="sys", max_steps=8)
+    assert asyncio.run(resumed.run("module")).status == "completed"
+    assert [request["reasoning_effort"] for request in svc.model.requests] == ["low", "off", "off" if pending else "low", "low"]
 
 
 def truncated_then_done(limits):
@@ -206,10 +260,11 @@ def test_provider_rejecting_the_larger_cap_falls_back_for_the_rest_of_the_task(s
         return script(messages, tools)
 
     svc = services(guarded)
+    svc.settings.update({"llm": {"base_url": "https://api.deepseek.com", "model": "deepseek-flash"}})
     original = svc.model.chat
 
     async def chat(messages, tools=None, **kwargs):
-        seen.append((kwargs["max_tokens"], kwargs.get("escalate_output", False)))
+        seen.append((kwargs["max_tokens"], kwargs.get("escalate_output", False), kwargs["reasoning_effort"]))
         if kwargs.get("escalate_output"):
             raise LLMError("LLM 请求失败 HTTP 400: max_tokens must be <= 8192", status=400)
         return await original(messages, tools, **kwargs)
@@ -218,8 +273,8 @@ def test_provider_rejecting_the_larger_cap_falls_back_for_the_rest_of_the_task(s
     agent = expert(svc)
     result = asyncio.run(agent.run("写完整游戏"))
     assert result.status == "completed"
-    assert seen == [(8192, False), (32768, True), (8192, False), (8192, False)]
-    assert agent.execution["output_escalation_rejected"] is True and "escalate_output" not in agent.execution
+    assert seen == [(8192, False, "low"), (32768, True, "off"), (8192, False, "off"), (8192, False, "low")]
+    assert agent.execution["output_escalation_rejected"] is True and "length_retry" not in agent.execution
 
 
 def test_recent_writes_extend_budget_and_engineer_stop_tools_do_not_block_completion(services):
@@ -406,7 +461,7 @@ def test_web_continuation_is_bounded_once_dual_playtest_passed_without_blocking_
 
 
 @pytest.mark.parametrize("finish", [
-    "summary", "finish_at_limit", "ignore", "restart", "new_failure", "late_failure", "steering", "late_steering",
+    "summary", "finish_at_limit", "ignore", "limits_off", "restart", "new_failure", "late_failure", "steering", "late_steering",
 ])
 def test_web_minor_polish_finishes_early_after_one_rechecked_round(services, scripted_playtesting, monkeypatch, finish):
     import json
@@ -438,13 +493,14 @@ def test_web_minor_polish_finishes_early_after_one_rechecked_round(services, scr
         if len(done) in {2, 7}:
             return reply("", call("review_playtest", evidence_id=json.loads(done[-1])["id"], focus="核对界面布局"))
         if len(done) == 3:
-            assert "最多合并做一轮" in messages[-1]["content"]
+            assert ("最多合并做一轮" in messages[-1]["content"]) == (finish != "limits_off")
             return reply("", call("read_file", path="style.css"))
         if len(done) == 4:
             return reply("", call("edit_file", path="style.css", old="12px", new="14px"))
         if len(done) == 8:
             if not steering:
-                assert any("一轮样式微调已复验通过" in (message.get("content") or "") for message in messages[-3:])
+                reminded = any("一轮样式微调已复验通过" in (message.get("content") or "") for message in messages[-3:])
+                assert reminded == (finish != "limits_off")
             if finish in {"summary", "finish_at_limit"}:
                 return reply("交付完成；其余配色建议留作后续事项。")
             if finish == "restart" and not interrupted:
@@ -458,12 +514,12 @@ def test_web_minor_polish_finishes_early_after_one_rechecked_round(services, scr
         if finish == "late_failure" and len(done) == 11:
             return reply("", call("play_game", name="完整功能流程", device="mobile",
                                   steps=[dict(action="inspect", label="受控浏览器提供真实输入记录")]))
-        if finish in {"new_failure", "late_failure", "steering", "late_steering"} and len(done) == 13:
+        if finish in {"ignore", "limits_off", "new_failure", "late_failure", "steering", "late_steering"} and len(done) == 13:
             return reply("本轮完成")
         return reply("", call("write_file", path=f"part{len(done)}.js", content=str(len(done))))
 
     svc = services(script)
-    svc.settings.update({"agent": {"max_continuations": 3}})
+    svc.settings.update({"agent": {"max_continuations": 3, "web_wrap_up_limits": finish != "limits_off"}})
     agent = expert(svc, steps=8 if finish == "finish_at_limit" else 20, run_id="run_polish" if finish == "restart" else "")
     late = [dict(id="message-2", seq=1, status="queued", text="收尾后再增加一个说明按钮")]
     agent.ctx.steering = lambda: (late if finish == "late_steering" and agent.execution["step"] >= 13 else steering)
@@ -482,8 +538,8 @@ def test_web_minor_polish_finishes_early_after_one_rechecked_round(services, scr
             assert result.diagnostics["resumptions"] == 1
     else:
         assert result.status == "completed" and result.steps == 14
-    assert result.diagnostics["web_polish_rounds"] == 1
-    assert agent.max_steps == {"new_failure": 20, "late_failure": 20, "steering": 32, "late_steering": 32}.get(finish, 12)
+    assert result.diagnostics.get("web_polish_rounds", 0) == int(finish != "limits_off")
+    assert agent.max_steps == {"limits_off": 20, "new_failure": 20, "late_failure": 20, "steering": 32, "late_steering": 32}.get(finish, 12)
     assert result.diagnostics.get("continuations", 0) == int(finish == "finish_at_limit")
     if finish in {"new_failure", "late_failure"}:
         assert "finish_step" not in agent.execution["web_wrap_up"]

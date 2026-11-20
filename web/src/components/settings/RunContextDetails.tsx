@@ -47,11 +47,11 @@ export default function RunContextDetails({ context, loads = [], reads = [], cal
       return <details key={skill.id}><summary>{skill.name} · v{skill.version} · {who.length ? `工具已加载（${who.join('、')}） · ${delivery(skill.id, skill.version)}` : '未加载'}</summary><pre>{skill.instructions}</pre></details>
     })}</div>}
     {!!context.memories.length && <div><h4>长期记忆</h4>{context.memories.map(item => <p key={item.id}>{item.text}</p>)}</div>}
-    {!!context.knowledge.length && <div><h4>引用的知识</h4>{context.knowledge.map(item => <details key={item.id}><summary>{item.title} · v{item.version}{item.truncated ? ' · 节选' : ''}</summary><p>来源：{item.source}</p><pre>{item.content}</pre></details>)}</div>}
+    {!!context.knowledge.length && <div><h4>引用的知识</h4>{context.knowledge.map(item => <details key={item.id}><summary>{item.title} · {item.source_revision?.slice(0, 12) ?? `v${item.version}`}{item.truncated ? ' · 节选' : ''}</summary><p>来源：{item.source}</p><pre>{item.content}</pre></details>)}</div>}
     {!!shelf.length && <div><h4>知识目录 · 专家按需查阅</h4>{shelf.map(item => {
       const mine = reads.filter(read => read.knowledge_id === item.id)
       const who = [...new Set(mine.map(read => roleName(roles, read.role)))]
-      return <details key={item.id}><summary>{item.title} · v{item.version}{item.project_id ? ' · 本项目' : ''} · {who.length ? `已查阅（${who.join('、')}）· ${mine.reduce((sum, read) => sum + read.chars, 0)} 字` : '未查阅'}</summary><p>来源：{item.source} · 摘要：{item.digest}</p><pre>{item.content}</pre></details>
+      return <details key={item.id}><summary>{item.title} · {item.source_revision?.slice(0, 12) ?? `v${item.version}`}{item.project_id ? ' · 本项目' : ''} · {who.length ? `已查阅（${who.join('、')}）· ${mine.reduce((sum, read) => sum + read.chars, 0)} 字` : '未查阅'}</summary><p>来源：{item.source} · 摘要：{item.digest}</p><pre>{item.content}</pre></details>
     })}</div>}
     {!!index.length && <div><h4>扩展知识索引 · {index.length} 条可按需检索</h4>{index.filter(item => readIds.has(item.id)).map(item => <details key={item.id}><summary>{item.title} · v{item.version} · 已查阅</summary><p>来源：{item.source} · 摘要：{item.digest}</p><p>{reads.filter(read => read.knowledge_id === item.id).map(read => `${roleName(roles, read.role)}：字符 ${read.ranges.map(range => range.join('–')).join('、')}`).join('；')}</p></details>)}<p>正文按固定版本保存，检索命中后读取；未读取的内容不会加入模型上下文。</p></div>}
     {!!(context.omitted_skills || (!context.knowledge_index && context.omitted_knowledge)) && <p>受上下文长度限制，另有 {context.omitted_skills} 个 Skill 和 {context.knowledge_index ? 0 : context.omitted_knowledge} 条知识未加入本次任务。</p>}

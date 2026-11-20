@@ -8,17 +8,18 @@ from dataclasses import asdict, dataclass, field, replace
 from typing import Literal
 
 from ..library import catalog_for, knowledge_for, indexed_knowledge_for
-from ..llm import ChatModel, LLMError, ToolCall, cache_creation_tokens, cached_tokens, supports_reasoning_control
-from ..model_policy import ModelCapabilityError, prepare_request
+from ..llm import ChatModel, LLMError, ToolCall, cache_creation_tokens, cached_tokens, supports_reasoning_control, tracked_chat
+from ..model_policy import ModelCapabilityError, prepare_request, window_margin
 from ..pricing import price_snapshot
 from ..quality import PROFILES
 from ..skill_context import request_skill_inputs
 from .roles import Role
 from .hooks import HookBlocked, dispatch as dispatch_hook, remember_notes, require as require_hook
 from .tools import ToolContext, ToolOutput, ToolRegistry
+from .source_context import batch_model_texts
 from .jobs import BACKGROUND_GUIDANCE, SessionJobs
 from .budget import RunBudgetPause
-from .context import (ContextLimitError, ContextWindow, estimate_tokens, model_context_window, model_output_ceiling,
+from .context import (STEERING_HEADER, ContextLimitError, ContextWindow, estimate_tokens, model_context_window, model_output_ceiling,
                       model_output_limit, request_size)
 from .production_routes import route_allows_tool
 from .creation_policy import generation_allows_tool
@@ -93,7 +94,7 @@ class Agent:
         self.stop_tools = stop_tools
         self.allowed_tools = list(role.tools)
         if role.id.endswith("_engineer") and ctx.state.get("generation_options") is not None:
-            self.allowed_tools.extend(name for name in ("generate_image", "generate_3d_model", "rig_and_animate")
+            self.allowed_tools.extend(name for name in ("generate_image", "prepare_sprite", "generate_3d_model", "rig_and_animate")
                                       if name in registry.names() and name not in self.allowed_tools)
         if ctx.permission_mode == "full" and role.id != "producer":
             from .permissions import HOST_TOOLS
@@ -123,6 +124,7 @@ class Agent:
         self.llm_compaction = bool(settings.get("llm_compaction", True))
         self.max_context_retries = int(settings.get("max_context_retries", 3))
         self.max_continuations = int(settings.get("max_continuations", 1))
+        self.web_wrap_up_limits = settings.get("web_wrap_up_limits", True)
         self.max_task_output_tokens = int(settings.get("max_task_output_tokens", 262144))
         self.max_task_seconds = int(settings.get("max_task_seconds", 1800))
         quality = ctx.state.get("production", {}).get("id")
@@ -165,6 +167,10 @@ class Agent:
                 and (ctx.tool_ceiling is None or "delegate_task" in ctx.tool_ceiling)
                 and int(settings.get("max_subagents", 0)) > 0 and "delegate_task" in registry.names()):
             self.allowed_tools.append("delegate_task")
+        if ctx.state.get("tool_profile") == "dsl_repair":
+            excluded = {"prepare_sprite", "list_assets", "import_asset", "engine_export", "delete_file", "delegate_task"}
+            self.allowed_tools = [name for name in self.allowed_tools if name not in excluded]
+            ctx.delegation_tools = frozenset(self.allowed_tools)
 
     async def run(self, task: str) -> AgentResult:
         self.journal = None
@@ -172,7 +178,8 @@ class Agent:
             identity = {"project_id": self.ctx.project_id, "run_id": self.ctx.run_id,
                         "session_id": self.ctx.session_id or self.ctx.task_id or f"role:{self.role.id}",
                         "role": self.role.id}
-            self.journal = SessionJournal(rollout_dir(self.ctx.services.storage, self.ctx.project_id, self.ctx.run_id), identity)
+            self.journal = SessionJournal(rollout_dir(self.ctx.services.storage, self.ctx.project_id, self.ctx.run_id),
+                                          identity, redact=self.ctx.services.redact)
         result = AgentResult(text="")
         self.execution = {"phase": "sample", "step": 1, "next_call": 0, "calls": [],
                           "failures": [], "successes": 0, "previous_failures": None, "repeated_failures": 0}
@@ -195,6 +202,8 @@ class Agent:
                 self.messages = snapshot["messages"]
                 self._journaled = [self._encode(message) for message in self.messages]
                 self.execution = snapshot["execution"]
+                if self.execution.pop("escalate_output", False):
+                    self.execution["length_retry"] = self.execution.get("length_recoveries", 1)
                 result = AgentResult(**snapshot["result"])
                 self.max_steps = snapshot["max_steps"]
                 # New permissions may remove tools; recovery must not grant them back.
@@ -338,8 +347,7 @@ class Agent:
         self._checkpoint()
 
     def _check_pause(self):
-        if self.ctx.should_pause and self.ctx.should_pause():
-            raise RunPaused("本次运行正在暂停，已保留当前步骤，等待恢复后继续。", "peer_pause")
+        self.ctx.check_pause()
 
     def _checkpoint(self):
         if hasattr(self, "_started"):
@@ -366,6 +374,7 @@ class Agent:
                    and item["seq"] > self.execution.get("steering_seen", 0)]
         if not pending:
             return False
+        self.execution.pop("length_retry", None)
         self._release_web_wrap_up()
         self.execution.pop("web_wrap_up", None)
         self.execution.pop("web_wrap_up_continued", None)
@@ -373,7 +382,7 @@ class Agent:
         self.execution["web_wrap_up_ignored_revisions"] = list({
             entry.get("revision") for entry in self.ctx.state.get("playtests", {}).values()})
         self.messages.append({"role": "user", "content":
-            "用户在运行中追加了以下要求。保留原任务目标；冲突时以最新要求为准。"
+            STEERING_HEADER +
             "先检查已有成果，在当前职责内调整工作，不能仅在总结中复述要求。\n\n" +
             "\n\n".join(f"[{item['seq']}] {item['text']}" for item in pending)})
         self.execution["steering_seen"] = pending[-1]["seq"]
@@ -418,6 +427,7 @@ class Agent:
                 await entry[2]
 
     async def _run(self, task: str, result: AgentResult) -> AgentResult:
+        self.ctx.output_model = self._request_models()[0]
         messages, state = self.messages, self.execution
         tools = self.registry.specs(self.allowed_tools, guides=self.ctx.harness.tool_guides if self.ctx.harness else None, ctx=self.ctx)
         system_messages = [message for message in messages if message.get("role") == "system"]
@@ -442,6 +452,7 @@ class Agent:
                 self._remind_budget()
                 self._checkpoint()
                 reply = await self._sample(messages, tools, result)
+                retry_depth = state.pop("length_retry", 0)
                 if self.jobs and await self.jobs.collect():
                     # New observations invalidate a final answer or tool decision
                     # sampled before those observations reached the context.
@@ -453,8 +464,6 @@ class Agent:
                     self.ctx.emit("agent.message", {"text": "已收到补充要求，正在重新考虑下一步。"})
                     continue
                 truncated = reply.finish_reason in {"length", "content_filter"}
-                # 提高后的输出上限只用于截断后的那一次请求；再次截断时由下面的纠正提示重新开启。
-                state.pop("escalate_output", None)
                 if truncated:
                     await self._cancel_prewarmed()
                 assistant = {"role": "assistant", "content": reply.content or None}
@@ -474,7 +483,7 @@ class Agent:
                 if reply.content:
                     self.ctx.emit("agent.message", {"text": reply.content})
                 if truncated:
-                    if self._nudge(f"model_{reply.finish_reason}"):
+                    if self._nudge(f"model_{reply.finish_reason}", retry_depth=retry_depth):
                         continue
                     if reply.finish_reason == "length":
                         result.text = ("模型输出达到长度上限，本批工具未执行。请将文档或代码拆成多次较小写入；"
@@ -504,6 +513,9 @@ class Agent:
                     return result
                 state.update(phase="tools", calls=[asdict(c) for c in reply.tool_calls], next_call=0,
                              failures=[], successes=0, reply_text=reply.content)
+                sample = result.model_calls[-1]
+                if sample.get("length_retry") and sample.get("reasoning_effort") == "off" and not reply.reasoning:
+                    state["end_non_thinking_turn"] = True
                 # The complete model decision lands BEFORE any tool starts.
                 self._checkpoint()
             calls = [ToolCall(**call) for call in state["calls"]]
@@ -538,8 +550,12 @@ class Agent:
                         batch.append(calls[index + len(batch)])
                 keys = [f"{state['step']}:{index + offset}" for offset in range(len(batch))]
                 outputs = await self._calls(batch, keys)
-                for call, (ok, output) in zip(batch, outputs):
-                    messages.append({"role": "tool", "tool_call_id": call.id, "content": output.text})
+                model_texts = batch_model_texts(batch, outputs)
+                for call, (ok, output), model_text in zip(batch, outputs, model_texts):
+                    if len(model_text) < len(output.text):
+                        result.diagnostics["source_chars_saved"] = (result.diagnostics.get("source_chars_saved", 0)
+                                                                   + len(output.text) - len(model_text))
+                    messages.append({"role": "tool", "tool_call_id": call.id, "content": model_text})
                     for key in ("prompt_tokens", "completion_tokens"):
                         result.usage[key] += int(output.usage.get(key, 0) or 0)
                     result.artifacts.extend(a for a in output.artifacts if a not in result.artifacts)
@@ -595,6 +611,8 @@ class Agent:
             due = state.pop("repeat_due", None)
             if due and state["repeated_failures"] < 3:  # 失败重复已有更强的纠错提示
                 self._remind_repeat(due)
+            if state.pop("end_non_thinking_turn", False) and messages[-1]["role"] == "tool":
+                messages.append({"role": "user", "content": "截断恢复已结束。请根据刚收到的工具结果继续原任务。"})
             state.update(phase="sample", step=state["step"] + 1, calls=[], next_call=0)
         result.termination_reason = "max_steps"
         while self.jobs:
@@ -675,8 +693,8 @@ class Agent:
             self.execution["last_progress_step"] = self.execution["step"]
 
     def _web_wrap_up_steps(self) -> tuple[int, str, str] | None:
-        if (self.ctx.project.get("engine") != "web" or self.role.id in {"producer", "qa", "playtester"}
-                or self.stop_tools.intersection(self.allowed_tools)):
+        if (not self.web_wrap_up_limits or self.ctx.project.get("engine") != "web"
+                or self.role.id in {"producer", "qa", "playtester"} or self.stop_tools.intersection(self.allowed_tools)):
             return None
         playtests = self.ctx.state.get("playtests") or {}
         if not playtests:
@@ -801,18 +819,18 @@ class Agent:
 
     def _escalated_limit(self, cfg, model, messages, tools, normal):
         """上一条回复被截断后，本次请求临时使用的输出上限；不适用时返回 None。"""
-        if not self.execution.get("escalate_output"):
+        if not self.execution.get("length_retry") or self.execution.get("output_escalation_rejected"):
             return None
         ceiling = model_output_ceiling(model, self.model_limits)
         if ceiling is None:
             return None  # 能力表里没有的模型不猜测，用户可在「模型能力表」补充
         # 输入加输出不能超过上下文窗口，否则会被当成上下文超限而触发无谓的压缩。
-        room = (model_context_window(model, overrides=self.model_limits)
-                - estimate_tokens(messages, tools, factor=self.token_factor) - 1024)
+        window = model_context_window(model, overrides=self.model_limits)
+        room = window - window_margin(window) - estimate_tokens(messages, tools, factor=self.token_factor)
         limit = min(int(cfg.get("truncation_max_tokens", 0) or 0), ceiling, room)
         return limit if limit > normal else None
 
-    def _nudge(self, reason: str) -> bool:
+    def _nudge(self, reason: str, *, retry_depth: int = 0) -> bool:
         """追加一次纠正提示并进入下一步；次数用完或已到最后一步时返回 False。"""
         limit, text = NUDGES[reason]
         used = self.execution.setdefault("nudges", {})
@@ -822,13 +840,13 @@ class Agent:
         if reason == "model_length":
             if used[reason] == 2 and {"read_file", "write_file", "edit_file"}.issubset(self.allowed_tools):
                 text = MULTIPART_WRITE_NUDGE
-            self.execution["length_recoveries"] = self.execution.get("length_recoveries", 0) + 1
-            if not self.execution.get("output_escalation_rejected"):
-                self.execution["escalate_output"] = True
+            self.execution["length_recoveries"] = used[reason]
+            self.execution["length_retry"] = retry_depth + 1
             cfg = self.ctx.services.settings.section("llm")
             selected = (self._model_name(self.model_purpose)
                         or cfg["model"])
-            if cfg.get("reasoning_effort", "auto") == "auto" and supports_reasoning_control(cfg["base_url"], selected):
+            if (cfg.get("reasoning_effort", "auto") == "auto" and supports_reasoning_control(cfg["base_url"], selected)
+                    and prepare_request(cfg, [], model=selected)[1] == "auto"):
                 text += "自动模式已降低下一次请求的思考强度，优先生成完整工具参数。"
         text = text.format(tools="、".join(sorted(self.stop_tools.intersection(self.allowed_tools))))
         self.messages.append({"role": "user", "content": text})
@@ -986,7 +1004,7 @@ class Agent:
             ))
 
         self._drop_stale_reasoning(messages)
-        await self._compact(messages, tools, result)
+        await self._compact(messages, tools, result, purpose=purpose)
         if self.execution.get("context_attempt", 0) > self.max_context_retries:
             raise ContextLimitError("保存的上下文恢复次数已超过当前上限。")
         for attempt in range(self.execution.get("context_attempt", 0), self.max_context_retries + 1):
@@ -1004,7 +1022,6 @@ class Agent:
                         if not self._output_escalated or error.status not in {400, 413, 422}:
                             raise
                         # 服务端不接受提高后的输出上限（内置上限表未逐一实测）：本任务不再尝试，按常规上限重发这一次。
-                        self.execution.pop("escalate_output", None)
                         self.execution["output_escalation_rejected"] = True
                         reply = await self._chat(messages, tools or None, result, purpose or self.model_purpose, **options)
                 break
@@ -1017,7 +1034,7 @@ class Agent:
                     raise ContextLimitError(f"模型上下文仍超限，已达到 {self.max_context_retries} 次压缩重试上限。") from error
                 # Retry only inference, never the tool batch that produced history.
                 # compact requires a strict size reduction or stops immediately.
-                await self._compact(messages, tools, result, force=True, shrink_step=attempt)
+                await self._compact(messages, tools, result, force=True, shrink_step=attempt, purpose=purpose)
                 self.execution["context_attempt"] = attempt + 1
                 result.diagnostics["context_overflow_retries"] += 1
                 self.ctx.emit("agent.retry", {"kind": "context_overflow", "attempt": attempt + 1,
@@ -1047,31 +1064,32 @@ class Agent:
         remaining = self.max_task_output_tokens - self._output_spent()
         normal = int(kwargs.get("max_tokens") or cfg.get("max_tokens", 8192))
         # 摘要等辅助请求自带上限，不参与截断后的提升。
-        raised = None if kwargs.get("max_tokens") else self._escalated_limit(cfg, selected or cfg["model"], messages, tools, normal)
+        raised = (None if purpose == "summary" or kwargs.get("max_tokens") else
+                  self._escalated_limit(cfg, selected or cfg["model"], messages, tools, normal))
         self._output_escalated = raised is not None
         limit = min(raised or normal, remaining)
         limit = min(limit, model_output_limit(selected or cfg["model"], limit, self.model_limits))
         try:
             limit, effort = prepare_request(cfg, messages, tools, model=selected, max_tokens=limit,
-                                            escalated=self._output_escalated)
+                                            escalated=self._output_escalated, token_factor=self.token_factor)
         except ModelCapabilityError as error:
-            raise LLMError(str(error), code="model_capability") from None
+            raise LLMError(str(error), code=error.code) from None
         kwargs["max_tokens"] = limit
         if self._output_escalated:
             kwargs["escalate_output"] = True  # 模型客户端据此放行高于常规上限的值
             result.diagnostics["output_escalations"] = result.diagnostics.get("output_escalations", 0) + 1
-        if supports_reasoning_control(cfg["base_url"], selected or cfg["model"]):
-            if effort == "auto":
-                recoveries = self.execution.get("length_recoveries", 0)
-                effort = "high" if self.role.id in {"producer", "qa", "playtester"} or tier == "complex" else "low"
-                if purpose == "summary" or recoveries >= 2 or (recoveries and effort == "low"):
-                    effort = "off"
-                elif recoveries:
-                    effort = "low"
-            kwargs["reasoning_effort"] = effort
         record = dict(model=selected or self.ctx.services.settings.get("llm.model"), purpose=purpose,
                       role=self.role.id, tier=tier, status="interrupted", prompt_tokens=None,
                       completion_tokens=None, retries=0, pricing=price_snapshot(cfg, selected or cfg["model"]))
+        if supports_reasoning_control(cfg["base_url"], selected or cfg["model"]):
+            if effort == "auto":
+                effort = "high" if self.role.id in {"producer", "qa", "playtester"} or tier == "complex" else "low"
+                if purpose == "summary":
+                    effort = "off"
+                elif retry_depth := self.execution.get("length_retry", 0):
+                    record["length_retry"] = retry_depth
+                    effort = "low" if effort == "high" and retry_depth == 1 else "off"
+            kwargs["reasoning_effort"] = effort
         started = time.monotonic()
         paused = False
         output_reserve = 0 if self.ctx.token_budget is not None else limit
@@ -1083,12 +1101,14 @@ class Agent:
         try:
             async with asyncio.timeout(max(0.001, self.max_task_seconds - self._elapsed())):
                 if self.ctx.token_budget is None:
-                    reply = await self.model.chat(messages, tools, model=selected, **kwargs)
+                    self._check_pause()
+                    reply = await tracked_chat(record, self.model, messages, tools, model=selected, **kwargs)
                 else:
                     reply = await self.ctx.token_budget.chat(self.model, messages, tools,
                         identity=[self.ctx.session_id, "agent",
                                   sum(call.get("source") != "tool" for call in result.model_calls), purpose],
                         factor=self.token_factor, on_admitted=admitted, stage_id=self.ctx.budget_stage_id,
+                        check_pause=self._check_pause,
                         accounting=lambda: price_snapshot(self.ctx.services.settings.section("llm"), record["model"]),
                         on_accounting=record.update, model=selected or cfg["model"], **kwargs)
             self._calibrate_tokens(messages, tools, reply)
@@ -1108,7 +1128,7 @@ class Agent:
             if (created := cache_creation_tokens(reply.usage)) is not None:
                 record["cache_creation_tokens"] = created
             return reply
-        except RunBudgetPause:
+        except (RunBudgetPause, RunPaused):
             paused = True
             raise
         except TimeoutError:
@@ -1118,6 +1138,7 @@ class Agent:
             record.update(status="failed", error_code=error.code)
             if error.rejected:  # 明确拒绝的请求用量为 0，而不是未知
                 record.update(prompt_tokens=0, completion_tokens=0, http_status=error.status)
+            self.ctx.pause_for_provider_error(error)
             raise
         finally:
             if not paused:
@@ -1134,14 +1155,16 @@ class Agent:
         recorded = self.journal.tool_record(key) if self.journal else None
         if recorded and recorded["type"] == "tool.completed" and not recorded["data"].get("uncertain"):
             data = recorded["data"]
-            output = ToolOutput(data["text"], data["artifacts"], data.get("usage", {}),
+            text = self.ctx.services.redact(data["text"])
+            output = ToolOutput(text, data["artifacts"], data.get("usage", {}),
                                 data.get("timed_out", False), data.get("error_code"),
-                                error_category=data.get("error_category"), elapsed_ms=data.get("elapsed_ms", 0))
+                                error_category=data.get("error_category"), elapsed_ms=data.get("elapsed_ms", 0),
+                                receipt=data.get("receipt"), source_spans=data.get("source_spans", []) if text == data["text"] else [])
             self.ctx.emit("tool.completed", {"call_id": call.id, "tool": call.name, "ok": data["ok"],
                                             "output": output.text[:4000], "artifacts": output.artifacts, "replayed": True,
                                             "timed_out": output.timed_out, "error_code": output.error_code,
                                             "error_category": output.error_category, "elapsed_ms": output.elapsed_ms,
-                                            "usage": output.usage})
+                                            "usage": output.usage, **({"receipt": output.receipt} if output.receipt is not None else {})})
             return data["ok"], output
         if recorded and recorded["type"] == "tool.resolved" and recorded["data"]["decision"] == "answer":
             output = ToolOutput(str(recorded["data"].get("value") or ""))
@@ -1163,7 +1186,8 @@ class Agent:
             raise LLMError("达到单任务运行时长预算，该工具未执行，已保留成果。", code="task_time_budget")
         if self.journal and not skip:
             self.journal.append("tool.started", {"key": key, "call": asdict(call), "approval_target": approval_target})
-        self.ctx.emit("tool.started", {"call_id": call.id, "tool": call.name, "arguments": call.arguments[:2000]})
+        self.ctx.emit("tool.started", {"call_id": call.id, "tool": call.name,
+                                       "arguments": self.ctx.services.redact(call.arguments)[:2000]})
         prewarmed = self._prewarmed.get(call.id)
         if prewarmed and (skip or (prewarmed[0].name, prewarmed[0].arguments) != (call.name, call.arguments)):
             # 最终参数与预热时不一致（或用户选择跳过）：丢弃预热结果及其暂存状态，按最终参数执行。
@@ -1191,11 +1215,11 @@ class Agent:
                                deadline=self._tool_deadline(), approval_target=approval_target, active_call_key=key)
             try:
                 ok, output = await self.registry.call(call_ctx, call.name, call.arguments, self.allowed_tools)
-            except RunBudgetPause as error:
+            except (RunBudgetPause, RunPaused) as error:
                 if self.journal and (self.registry.replay_safe(call.name)
                                      or getattr(error, "deferred_tool", None) == call.name):
                     self.journal.append("tool.deferred", {"key": key, "call": asdict(call),
-                                                          "reason": "run_token_budget"})
+                        "reason": error.reason if isinstance(error, RunPaused) else "run_token_budget"})
                 raise
             except RecoveryRequired as error:
                 if self.journal and error.approval_target:
@@ -1205,6 +1229,7 @@ class Agent:
                     error.pending = self.journal.pending(self.registry)
                 raise
         uncertain = output.uncertain
+        receipt = {"receipt": output.receipt} if output.receipt is not None else {}
         if output.timed_out:
             diagnostics = self.result.diagnostics
             diagnostics["tool_timeouts"] = diagnostics.get("tool_timeouts", 0) + 1
@@ -1214,12 +1239,13 @@ class Agent:
                                                    "timed_out": output.timed_out, "error_code": output.error_code,
                                                    "error_category": output.error_category, "elapsed_ms": output.elapsed_ms,
                                                    "uncertain": uncertain, "approval_target": approval_target,
-                                                   "state": saved_state(self.ctx)})
+                                                   "state": saved_state(self.ctx), **receipt,
+                                                   **({"source_spans": output.source_spans} if output.source_spans else {})})
         self.ctx.emit("tool.completed", {"call_id": call.id, "tool": call.name, "ok": ok, "output": output.text[:4000],
                                          "artifacts": output.artifacts, "timed_out": output.timed_out,
                                          "uncertain": uncertain, "error_code": output.error_code,
                                          "error_category": output.error_category, "elapsed_ms": output.elapsed_ms,
-                                         "usage": output.usage})
+                                         "usage": output.usage, **receipt})
         if uncertain and self.journal:
             # The timeout outcome is durable, but its external effects still need a decision.
             # Pause before another tool/model call; never finalize this session as unresumable.
@@ -1245,7 +1271,7 @@ class Agent:
         # 与 _chat 一致：未单独配置角色模型时实际请求的是默认模型，Token 预算也按它估算。
         return (self._model_name(self.model_purpose) or default, self._model_name("summary") or default)
 
-    async def _compact(self, messages, tools, result, *, force=False, shrink_step: int = 0):
+    async def _compact(self, messages, tools, result, *, force=False, shrink_step: int = 0, purpose=None):
         async def summarize(history, max_tokens, *, reuse_tools=False):
             self.ctx.emit("agent.compacting", {"phase": "summary"})
             result.diagnostics["summary_calls"] += 1
@@ -1268,10 +1294,14 @@ class Agent:
             return await summarize(history, max_tokens, reuse_tools=True)
 
         selected, summary_model = self._request_models()
+        if purpose == "summary":
+            selected = summary_model
+        normal = self.ctx.services.settings.get("llm.max_tokens", 8192)
+        output_tokens = min(normal, model_output_limit(selected, normal, self.model_limits))
         try:
             data = await self.context.compact(messages, tools, self.ctx, result.artifacts, force=force,
                                               summarize=summarize if self.llm_compaction else None,
-                                              model=selected, shrink_step=shrink_step,
+                                              model=selected, shrink_step=shrink_step, output_tokens=output_tokens,
                                               summarize_prefix=(summarize_prefix if self.llm_compaction
                                                                 and summary_model == selected else None))
         except (OSError, ValueError) as error:

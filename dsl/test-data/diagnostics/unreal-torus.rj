@@ -1,0 +1,2 @@
+game Corpus 3d
+entity Player { mesh torus { radius 1 tube 0.1 } }

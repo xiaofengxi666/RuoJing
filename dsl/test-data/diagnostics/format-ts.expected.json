@@ -1,0 +1,10 @@
+{
+  "entryPoint": "format",
+  "ok": false,
+  "diagnostics": [
+    {
+      "code": "RJD1500",
+      "severity": "error"
+    }
+  ]
+}

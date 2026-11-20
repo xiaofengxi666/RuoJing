@@ -1,0 +1,3 @@
+game Corpus 3d
+prefab Player {}
+camera follow { target Player }

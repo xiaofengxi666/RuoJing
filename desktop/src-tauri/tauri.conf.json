@@ -36,6 +36,7 @@
       "../.stage/dsh-blender-plugin/": "dsh-blender-plugin/",
       "../.stage/mcp-for-blender/": "mcp-for-blender/",
       "../.stage/node/": "node/",
+      "../.stage/dsl/": "dsl/",
       "../../web/dist/": "web/dist/",
       "../python-runtime/": "python/",
       "../.stage/legal/": "legal/"

@@ -41,6 +41,30 @@ def test_bundled_pack_is_complete_attributed_and_adapted():
     assert '旧输入系统' in by_id['gamedev-unity-physics']['instructions']
     assert '只写 C++ 与 ini' in by_id['gamedev-unreal-cpp-gameplay']['instructions']
     assert by_id['gamedev-godot-physics']['engines'] == ['godot']
+    # 近战多角色同屏命中频繁，按角色定格的说明以若境补充形式给出，不改上游正文。
+    assert '各自的定格计时器' in by_id['gamedev-game-feel']['instructions']
+
+
+def test_web_skill_addons_are_vendored_or_marked_unavailable():
+    """技能正文引用的 three.js 扩展要么随工程离线提供，要么在若境补充中写明未本地化。"""
+    from ruojing.engines.web import three_runtime_paths
+
+    vendored = {path.removeprefix('addons/') for path in three_runtime_paths() if path.startswith('addons/')}
+    web_skills = [item for item in pack_skills() if item['pack']['id'] == 'awesome-gamedev' and 'web' in item['engines']]
+    assert web_skills
+    for item in web_skills:
+        text = item['instructions'] + ''.join(read_reference(item, path) for path in item['references'])
+        notes = item['instructions'].split('\n\n', 1)[0]
+        for addon in sorted(set(re.findall(r"three/addons/([\w/.]+\.js)", text))):
+            if addon in vendored:
+                continue
+            # DRACOLoader → DRACO，meshopt_decoder.module → meshopt，与补充说明中的写法对应。
+            token = re.split(r'[_.]', addon.rsplit('/', 1)[-1])[0].removesuffix('Loader')
+            assert token.lower() in notes.lower(), f"{item['id']} 引用的 {addon} 既未本地化也未在若境补充中说明"
+    # 正文推荐的克隆与环境光扩展已随 3D 工程提供，补充说明不再称其缺失。
+    assert {'utils/SkeletonUtils.js', 'environments/RoomEnvironment.js'} <= vendored
+    lighting = next(item for item in web_skills if item['id'] == 'gamedev-threejs-materials-lighting')
+    assert 'RoomEnvironment 等扩展未本地化' not in lighting['instructions']
 
 
 def test_reference_reads_are_limited_to_listed_files():
@@ -56,7 +80,8 @@ def test_pack_skills_default_off_toggle_in_batches_and_persist(tmp_path, monkeyp
     with client(tmp_path, monkeypatch) as http:
         items = http.get('/api/skills').json()
         packs = [item for item in items if item.get('pack')]
-        assert len(packs) == 58 and not any(item['enabled'] for item in packs)
+        assert {item['id'] for item in packs} == {item['id'] for item in pack_skills()}
+        assert not any(item['enabled'] for item in packs)
         assert {item['activation'] for item in packs} == {'on_demand'} and all(item['builtin'] for item in packs)
         assert http.patch('/api/skills/gamedev-platformer', json={'enabled': True}).json()['enabled'] is True
         godot = [item['id'] for item in packs if item['category'] == 'godot']
@@ -127,6 +152,9 @@ def test_use_skill_reads_references_with_paging_and_budget(services):
 @pytest.mark.parametrize('skill_id,reference,heading', [
     ('gamedev-threejs-gltf-loading', 'references/loaders-and-animation.md', 'three.js glTF Loading'),
     ('studio-story-readiness', 'references/handoff-checklist.md', '任务就绪与交接'),
+    ('craft-action-combat', 'references/hit-and-defense.md', '动作战斗循环'),
+    ('craft-action-combat', 'references/rig-integration.md', '动作战斗循环'),
+    ('craft-hud-input-flow', 'references/keyboard-recovery.md', 'HUD、焦点与误触恢复'),
 ])
 def test_explicitly_selected_pack_skill_is_pinned_and_its_references_stay_readable(services, skill_id, reference, heading):
     from conftest import call, tool_results
@@ -175,6 +203,145 @@ def test_studio_pack_has_portable_attributed_content_and_readable_references():
         assert cited == set(item['references'])
         for path in item['references']:
             assert read_reference(item, path)
+
+
+def test_craft_pack_is_original_attributed_and_readable():
+    pack = ROOT / 'ruojing_craft'
+    manifest = json.loads((pack / 'pack.json').read_text('utf-8'))
+    # 若境原创：随若境自身的 Apache-2.0 分发，不附带第三方 LICENSE；
+    # NOTICE 记录只参考过 guizang-game-skill 的设计，未复制其文字、代码或资产。
+    notice = (pack / 'NOTICE').read_text('utf-8')
+    assert 'not copies or translations' in notice and 'AGPL-3.0' in notice
+    skills = [item for item in pack_skills() if item['pack']['id'] == manifest['id']]
+    assert {item['upstream'] for item in skills} == {str(path.parent.relative_to(pack).as_posix())
+                                                      for path in (pack / 'skills').rglob('SKILL.md')}
+    for item in skills:
+        assert item['pack']['original'] is True and item['pack']['license'] == 'Apache-2.0'
+        assert item['id'].startswith('craft-')
+        assert item['category_label'] == manifest['categories'][item['category']]
+        assert item['instructions'].startswith('> 本 Skill 是若境原创的制作方法') and '来自' not in item['instructions'].split('\n', 1)[0]
+        if item['id'] == 'craft-action-combat':
+            assert '数值是调参起点' in item['instructions']
+        assert set(item['roles']) <= ROLE_IDS and set(item['engines']) <= ENGINE_IDS
+        assert 1 <= len(item['name']) <= 80 and 1 <= len(item['description']) <= 300
+        assert len(item['instructions']) <= 8000  # Can be copied into a custom Skill.
+        body = (pack / item['upstream'] / 'SKILL.md').read_text('utf-8')
+        cited = set(re.findall(r'(?:references|assets)/[\w.-]+\.(?:md|json)', body))
+        assert cited, item['id']
+        assert cited == set(item['references'])
+        for path in item['references']:
+            assert read_reference(item, path)
+
+
+@pytest.mark.parametrize('skill_id, role, prompt', [
+    ('craft-first-room', 'architect', '用白盒做温室首关'),
+    ('craft-jump-feel', 'motion_designer', '调一次起跳的到顶时间与落点'),
+    ('craft-puzzle-clues', 'designer', '让光束谜题的错解给出线索'),
+    ('craft-choice-payoff', 'dsl_engineer', '为两个渡船抉择在同一场景兑现后果'),
+    ('craft-economy-pacing', 'systems_designer', '比较首购与扩容的回本回合'),
+    ('craft-first-room', 'level_designer', '白盒验证岔口视距与错路恢复'),
+    ('craft-choice-payoff', 'narrative_designer', '验证确认、取消和返场后的分支回响'),
+    ('craft-hud-input-flow', 'ux_designer', '让工坊取消后回到原焦点'),
+])
+def test_production_specialists_receive_enabled_method_only_after_loading(services, skill_id, role, prompt):
+    from conftest import call, tool_results
+    from ruojing.runtime.team import Team
+
+    def script(messages, tools):
+        results = tool_results(messages)
+        if not results:
+            return reply('', call('use_skill', skill_id=skill_id))
+        if len(results) == 1:
+            return reply('', call('use_skill', skill_id=skill_id, reference=reference))
+        return reply('专业方法已读取')
+
+    svc = services(script)
+    project = svc.storage.create_project('制作片段', 'dsl' if role == 'dsl_engineer' else 'web', '2d')
+    method = svc.library.toggle_skill(skill_id, True)
+    reference = method['references'][0]
+
+    async def main():
+        team = Team(svc)
+        run = team.start(project['id'], prompt, 'expert', role)
+        svc.library.toggle_skill(skill_id, False)
+        await team.active[run['id']]
+        return run
+
+    run = asyncio.run(main())
+    initial = svc.model.requests[0]['messages'][0]['content']
+    assert skill_id in initial and method['instructions'] not in initial
+    assert method['instructions'] in tool_results(svc.model.requests[1]['messages'])[0]
+    assert read_reference(method, reference) in tool_results(svc.model.requests[2]['messages'])[1]
+    assert [(entry['skill_id'], entry['path']) for entry in run['skill_reference_reads']] == [(skill_id, reference)]
+    assert [(entry['role'], entry['skill_id']) for entry in run['skill_loads']] == [(role, skill_id)]
+    assert skill_id not in context_prompt(run['context'], 'sound_designer' if role != 'motion_designer' else 'artist')
+    fresh = svc.library.snapshot(project, prompt, svc.settings, role=role)
+    assert skill_id not in context_prompt(fresh, role)
+
+
+def test_craft_regression_sample_runs_against_shipped_game(tmp_path):
+    from ruojing.config import Settings
+    from ruojing.engines.web import WebEngine
+    from ruojing.playtesting import PlayScenario, run_scenario
+
+    method = next(item for item in pack_skills() if item['id'] == 'craft-regression-route')
+    scenario = PlayScenario.model_validate_json(read_reference(method, 'assets/memory-pair.json'))
+    browser = WebEngine(Settings(tmp_path / 'settings.json')).browser()
+    if not browser:
+        pytest.skip('需要已安装的 Chromium/Edge/Chrome')
+    root = ROOT.parent / 'examples' / 'memory-match' / 'game'
+    result = asyncio.run(run_scenario(browser, root, tmp_path / 'evidence', scenario))
+    assert result['ok'], result['errors']
+    assert [check['actual'] for check in result['checks']] == ['playing', 1, 0, 1]
+
+
+def test_craft_skill_loads_on_demand_from_a_frozen_role_scoped_catalog(services):
+    from conftest import call, tool_results
+    from ruojing.runtime.team import Team
+
+    skill_id = 'craft-action-combat'
+    reference = 'references/enemies-and-difficulty.md'
+
+    def script(messages, tools):
+        results = tool_results(messages)
+        if not results:
+            return reply('', call('use_skill', skill_id=skill_id))
+        if len(results) == 1:
+            return reply('', call('use_skill', skill_id=skill_id, reference=reference))
+        return reply('已完成')
+
+    svc = services(script)
+    project = svc.storage.create_project('近战遭遇', 'web', '3d')
+    svc.library.toggle_skill(skill_id, True)
+    snapshot = svc.library.snapshot(project, '制作近战遭遇', svc.settings)
+    skill = next(item for item in snapshot['skill_catalog'] if item['id'] == skill_id)
+    assert skill_id not in {item['id'] for item in snapshot['skills']}
+    for role in skill['roles']:
+        prompt = context_prompt(snapshot, role)
+        assert skill_id in prompt and skill['instructions'] not in prompt
+    assert skill_id not in context_prompt(snapshot, 'artist')
+
+    async def main():
+        team = Team(svc)
+        run = team.start(project['id'], '制作近战遭遇', 'expert', 'web_engineer')
+        svc.library.toggle_skill(skill_id, False)
+        await team.active[run['id']]
+        return run
+
+    run = asyncio.run(main())
+    assert run['status'] == 'completed'
+    assert skill_id in svc.model.requests[0]['messages'][0]['content']
+    assert skill['instructions'] not in svc.model.requests[0]['messages'][0]['content']
+    results = tool_results(svc.model.requests[-1]['messages'])
+    assert skill['instructions'] in results[0]
+    assert read_reference(skill, reference) in results[1]
+    assert [(item['skill_id'], item['role']) for item in run['skill_loads']] == [(skill_id, 'web_engineer')]
+    assert [(item['skill_id'], item['path']) for item in run['skill_reference_reads']] == [(skill_id, reference)]
+    saved = svc.storage.find_run(run['id'])
+    assert saved['skill_loads'] == run['skill_loads']
+    assert saved['skill_reference_reads'] == run['skill_reference_reads']
+    fresh = svc.library.snapshot(project, '制作近战遭遇', svc.settings)
+    assert skill_id not in {item['id'] for item in fresh['skill_catalog']}
 
 
 def test_studio_batch_activation_is_independent_and_role_filtered(tmp_path, monkeypatch):

@@ -8,7 +8,7 @@ import pytest
 
 from ruojing.llm import (
     LLMError, OpenAICompatible, SYSTEM_CACHE_SPLIT, _context_error, _retry_after, _retry_hint, apply_cache_policy, cache_creation_tokens,
-    cached_tokens
+    cached_tokens, tracked_chat
 )
 
 
@@ -118,6 +118,7 @@ def test_retry_after_date_and_invalid_values():
 
 @pytest.mark.parametrize("status,headers,body,code", [
     (401, {}, "invalid key", "model_error"),
+    (403, {}, '{"error":{"type":"authentication_failed","message":"access denied"}}', "model_error"),
     (400, {}, '{"error":{"code":"context_length_exceeded"}}', "context_limit"),
     (429, {"Retry-After": "400"}, "", "rate_limited"),
     (500, {"Retry-After": "120"}, "", "model_error"),
@@ -127,7 +128,8 @@ def test_permanent_errors_and_long_server_wait_do_not_retry(monkeypatch, status,
     with pytest.raises(LLMError) as caught:
         asyncio.run(model.chat([]))
     assert caught.value.code == code and len(requests) == 1
-    assert caught.value.status == (status if status < 408 else None)
+    assert caught.value.status == status
+    assert caught.value.rejected is (status in {400, 401, 403})
 
 
 def test_rate_limits_wait_longer_on_their_own_budget(monkeypatch, no_sleep):
@@ -190,6 +192,28 @@ def test_partial_transport_failure_without_stream_budget_fails_without_tools(mon
     with pytest.raises(LLMError) as caught:
         asyncio.run(model.chat([]))
     assert caught.value.code == "incomplete_stream" and len(requests) == 1
+    assert caught.value.connection_interrupted
+
+
+@pytest.mark.parametrize("fault,pauses", [
+    (httpx.ConnectTimeout("connect"), True), (httpx.ReadError("read"), True),
+    (httpx.RemoteProtocolError("disconnected"), True), (httpx.UnsupportedProtocol("bad URL"), False),
+    (httpx.Response(504), True), (httpx.Response(401), False), (httpx.Response(500), False),
+    (httpx.Response(200, text="data: invalid JSON\n\n"), False),
+])
+def test_exhausted_connection_error_classification(monkeypatch, fault, pauses):
+    async def request():
+        def respond(_):
+            if isinstance(fault, Exception):
+                raise fault
+            return fault
+        model = OpenAICompatible(lambda: {"base_url": "http://localhost/v1", "model": "test"}, retries=0)
+        async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+            monkeypatch.setattr(model, "_client", lambda: client)
+            with pytest.raises(LLMError) as caught:
+                await model.chat([])
+        assert caught.value.connection_interrupted is pauses
+    asyncio.run(request())
 
 
 @pytest.mark.parametrize("broken", [
@@ -223,12 +247,14 @@ def test_stream_retry_budget_is_separate_and_keeps_the_failure_code(monkeypatch,
     (429, '{"error":{"code":"insufficient_quota","message":"You exceeded your current quota"}}'),
     (429, '{"error":{"code":"1113","message":"您的账户已欠费，请充值后重试。"}}'),
     (402, '{"error":{"message":"Insufficient Balance"}}'),
+    (403, '{"error":{"type":"authentication_failed","message":"403 insufficient balance"}}'),
 ])
 def test_exhausted_quota_is_not_retried(monkeypatch, status, body):
     model, requests = client(monkeypatch, [httpx.Response(status, text=body)], retries=3)
     with pytest.raises(LLMError) as caught:
         asyncio.run(model.chat([]))
     assert caught.value.code == "quota_exceeded" and len(requests) == 1
+    assert caught.value.status == status and caught.value.rejected
 
 
 def test_rate_limit_quota_wording_still_retries(monkeypatch, no_sleep):
@@ -315,16 +341,22 @@ def test_empty_stream_can_retry_before_any_output(monkeypatch):
 
 
 def test_cancelling_backoff_does_not_start_another_request(monkeypatch):
-    model, requests = client(monkeypatch, [httpx.Response(503)], retries=3)
+    model, requests = client(monkeypatch, [httpx.Response(503),
+        httpx.Response(200, text=event({"content": "ok"}, "stop"))], retries=3)
 
     async def main():
         scheduled = asyncio.Event()
-        runner = asyncio.create_task(model.chat([], on_retry=lambda data: scheduled.set()))
+        paused, concurrent = {}, {}
+        runner = asyncio.create_task(tracked_chat(paused, model, [{"role": "system", "content": "one"}],
+                                                   on_retry=lambda data: scheduled.set()))
         await scheduled.wait()
+        await tracked_chat(concurrent, model, [{"role": "system", "content": "two"}])
         runner.cancel()
         with pytest.raises(asyncio.CancelledError):
             await runner
-        assert len(requests) == 1
+        assert len(requests) == 2 and paused["network_attempts"] == concurrent["network_attempts"] == 1
+        hashes, other = paused["prompt_fingerprints"], concurrent["prompt_fingerprints"]
+        assert hashes["system"] != other["system"] and hashes["model"] == other["model"] and hashes["tools"] == other["tools"]
 
     asyncio.run(main())
 

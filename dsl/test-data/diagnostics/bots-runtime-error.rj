@@ -1,0 +1,12 @@
+game RuntimeError 2d
+state target: entity
+state score: int = 0
+entity Player {
+  collider box { width 1 height 1 }
+  on update {
+    move(input.axis2("move") * 4)
+    if time > 1 { score = int(target.position.x) }
+  }
+}
+spawn Player at (0, 0)
+when score >= 5 { end(win, "ok") }

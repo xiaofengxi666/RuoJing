@@ -67,13 +67,14 @@ export default function PlayPanel({ project, active = false, versionSignal, onRe
           <p>
             {project.engine === 'web'
               ? '网页小游戏会在网页工程师完成后自动生成预览。'
+              : project.engine === 'dsl' ? '这个 DSL 项目还没有可试玩的网页版本。'
               : '请在工程页运行或导出 Web 版本，导出后即可在这里试玩。'}
           </p>
           <div className="empty-actions">
             <button className="secondary" onClick={onRefresh}>
               <RotateCw size={14} /> 重新检查
             </button>
-            {project.engine !== 'web' && (
+            {project.engine !== 'web' && project.engine !== 'dsl' && (
               <button className="primary" onClick={() => onOpenTab('workspace')}>
                 <Code2 size={14} /> 去工程页导出
               </button>

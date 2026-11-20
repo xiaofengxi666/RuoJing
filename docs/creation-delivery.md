@@ -32,13 +32,14 @@
 
 Web 项目顶部「发布作品」检查当前工程，再选择独立试玩版或完整游戏免费公开。已有试玩目录时默认选择试玩版。确认公开范围后下载 ZIP；「付费发布」进入原有商业化配置。
 
-- `site/index.html`：作品介绍、嵌入试玩、全屏入口和浏览器分享。
+- `site/index.html`：作品介绍、嵌入试玩、全屏入口和浏览器分享。选了封面时先显示封面，点击后才加载游戏。
+- `site/cover.jpg`：选了封面时才有，见下文「作品封面与宣传图」。
 - `site/play/`：所选游戏版本的静态文件。
 - `release.json`：导出时间、工程版本、内容范围和资源校验值。
 - `README.md`：本机检查、静态托管、Docker 部署、版本更新及撤下说明。
 - `Dockerfile`：将作品部署到独立 Nginx 静态站点。
 
-接口：`GET /api/projects/{pid}/publication` 返回当前版本与准备状态；`POST /api/projects/{pid}/publication/download` 接收 `scope: full|trial`、`expected_revision`、`public_content_confirmed: true`。导出使用项目锁，并在前后核对工程版本，变更时要求重新检查。静态资源总量上限 128 MiB。
+接口：`GET /api/projects/{pid}/publication` 返回当前版本与准备状态；`POST /api/projects/{pid}/publication/download` 接收 `scope: full|trial`、`expected_revision`、`public_content_confirmed: true`，可选 `cover: {source_id, file}`。导出使用项目锁，并在前后核对工程版本，变更时要求重新检查。静态资源总量上限 128 MiB。
 
 仅导出不代表上线。当前没有服务器配置、上传服务或远端版本切换；部署后由使用者核验公网地址，再进行分享。导出包自带固定版本，不随本地修改变化。trial 只打包独立试玩目录；静态公开完整版没有付费保护。付费游戏继续使用独立 Vibe Pay 商店，真实商户交易尚需联调。
 
@@ -48,19 +49,49 @@ Web 项目顶部「发布作品」检查当前工程，再选择独立试玩版�
 
 下载 ZIP 后按照 README 部署整个 `site/` 目录。首页提供名称/简介搜索、试玩版/完整版筛选、空结果提示和浏览器分享；搜索条件写入地址，刷新后保留。列表不启动游戏，点击作品卡片才进入独立游戏页，支持返回画廊和全屏玩。画廊、资源和作品页使用相对链接，可以部署到域名根目录或子目录；游戏本身的绝对资源路径仍需自行适配。
 
-`POST /api/publications/gallery/download` 接收 `title`、`description`、`games` 和 `public_content_confirmed: true`。每个 `games` 条目包含 `project_id`、`expected_revision`、`scope: full|trial`、`description`。导出持有所有选中项目的锁，并前后检查各项目版本；任何作品正在制作或版本改变时，整包停止导出。单作品资源上限 128 MiB，整站上限 256 MiB。
+`POST /api/publications/gallery/download` 接收 `title`、`description`、`games` 和 `public_content_confirmed: true`。每个 `games` 条目包含 `project_id`、`expected_revision`、`scope: full|trial`、`description`，可选 `cover`。导出持有所有选中项目的锁，并前后检查各项目版本；任何作品正在制作或版本改变时，整包停止导出。单作品资源上限 128 MiB，整站上限 256 MiB。
 
 包内的 `release.json` 记录各作品版本、公开范围，以及所有站点文件的大小和 SHA-256；同时提供 Dockerfile 和部署说明。移除作品后需整体替换部署目录或停用旧版本目录，不能只覆盖同名文件，否则旧作品可能仍通过原地址被访问。
 
 画廊是创作者选定作品的静态站点，不包含账号、在线投稿、在线排行榜或多人联机服务；下载包不会自动上传或创建公网地址。
 
+## 作品封面与宣传图
+
+发布对话框和画廊的每个作品都可以选一张封面。候选画面只来自**当前版本**的真实游戏画面：
+
+- **首屏拍摄**：点「拍摄当前版本首屏」的桌面或手机，在隔离浏览器里打开当前版本，拍下开场和 1.5 秒后的两帧。结果存在 `runtime/promo/pc_*/`，与 Agent 的试玩证据（`runtime/playtests/`）分开，不会被当作验收证据。每个项目保留最近 12 次拍摄。
+- **试玩截图**：验证或制作中实际试玩留下的截图。「操作失败」时的画面不列入；未通过的试玩截图会标注来源。
+
+每张截图都按 `game_revision` 绑定，工程一改，旧画面就不再出现在候选里；导出时也会再核对一次，所选画面不属于本次导出的版本时返回 409。封面由 Pillow 合成为 1200×630 JPEG：完整保留原画面，空白处用同一画面的模糊放大版补满，横屏、竖屏截图都适用。选了封面后：
+
+- 画廊卡片显示真实画面，不再只显示标题前两个字；
+- 落地页先显示压暗的封面和「▶ 开始游戏」，点击后才加载游戏并把焦点交给游戏，声音和输入都从这次点击开始；
+- `release.json` 写入 `cover` 路径，文件清单含封面的大小与 SHA-256。
+
+不选封面（「不使用封面」）时，导出内容与原来一致。新项目没有任何画面时默认不使用封面。
+
+「制作宣传图」用所选封面画面和内置模板生成 PNG：竖版海报 1080×1920、链接分享卡 1200×630、方形配图 1080×1080。可改标题、一句话介绍和模板声明的参数（主题色、按钮文字等）。宣传图只下载到本机，不写入工程，也不放进部署包。介绍语默认留空：项目描述是内部创作需求，不默认公开。
+
+模板做法借鉴 Pixelle-Video（Apache-2.0）：HTML 模板加无头浏览器截图合成画面，模板用 `{{参数:类型=默认值}}` 声明可调参数（类型 `text`、`color`、`number`、`bool`）。模板和代码均为若境自行编写，未复制上游代码。与上游不同：文字一律做 HTML 转义，颜色、数字和开关按类型校验，未声明的参数拒绝；模板只读随包的 `core/ruojing/promo_templates/*.html`，不含脚本；渲染页禁止访问外部网络。
+
+接口：
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/api/projects/{pid}/promo` | `{revision, candidates, templates}`。候选按「首屏拍摄 → 通过的试玩 → 未通过的试玩」、同类按新到旧排列，最多 24 张；每项含 `source_id`、`file`、`source: capture\|playtest`、`label`、`device`、`note` 和带票据访问的 `url` |
+| POST | `/api/projects/{pid}/promo/captures` | `{device: desktop\|mobile, expected_revision}`，拍摄首屏并返回 `{capture, ...promo}`。版本不符、缺少入口、找不到浏览器或拍摄期间工程变化返回 409；占用 `engine` 资源通道 |
+| POST | `/api/projects/{pid}/promo/poster` | `{expected_revision, cover, template, title, tagline?, params?}`，返回 `image/png`。参数不合法 422；模板不存在 404；版本或封面不符 409；渲染失败 502 |
+
 ## 本地验证
 
 ```powershell
-python -m pytest core/tests/test_gallery_publication.py core/tests/test_creation_delivery.py -q
+python -m pytest core/tests/test_gallery_publication.py core/tests/test_creation_delivery.py core/tests/test_promo.py -q
 npm --prefix web test
 npm --prefix web run build
 node core/scripts/verify_creation_delivery_ui.mjs '<Edge/Chrome 可执行文件>'
+node core/scripts/verify_promo_ui.mjs '<Edge/Chrome 可执行文件>'
 ```
+
+`test_promo.py` 的真实浏览器用例在找不到 Edge/Chrome 时跳过。`verify_promo_ui.mjs` 用隔离数据目录启动 Core，在真实界面中拍摄首屏、生成竖版海报、下载带封面的部署包；随后关闭 Core，检查落地页封面、点击开始和 390px 布局。证据见 [promo-covers-20261120.md](evidence/promo-covers-20261120.md)。
 
 浏览器脚本使用隔离工程和真实生产界面，任务停在队列，不调用模型或支付网关；另外解压单作品包和界面实际下载的画廊包，关闭创作后台后检查画廊搜索、键盘导航、子目录部署、返回画廊和手机开始游戏。Windows 如遇默认 pytest 临时目录权限问题，可用 `--basetemp` 指定工作区内新的临时目录。封面重拍：`node core/scripts/capture_example_covers.mjs '<Edge/Chrome 可执行文件>'`，之后重新构建前端。

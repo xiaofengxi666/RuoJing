@@ -1,7 +1,7 @@
 """按工作空间汇总模型用量：运行 → 任务（会话）→ 模型，只读已有调用记录。
 
 按请求时保存的单价估算费用；不同币种分开汇总，缺失用量或单价不按 0 估算。
-cached_tokens 是服务商报告的提示词缓存命中输入 Token（已含在 prompt_tokens 内），未报告的调用按 0 计；
+cached_tokens 是服务商报告的缓存命中输入，cache_covered_prompt_tokens 是有缓存明细的输入。
 cache_creation_tokens 是显式缓存新写入的输入 Token（同样含在 prompt_tokens 内），用于对比开启显式缓存前后的实际效果。
 """
 import json
@@ -15,6 +15,7 @@ MAX_EXTRA = 500
 
 def bucket():
     return dict(calls=0, failed=0, prompt_tokens=0, completion_tokens=0, cached_tokens=0, cache_creation_tokens=0, unknown_calls=0,
+                cache_covered_prompt_tokens=0, cache_reported_calls=0, network_attempts=0, unknown_attempt_calls=0,
                 elapsed_ms=0, costs=cost_bucket())
 
 
@@ -23,21 +24,43 @@ def add(target, call):
     target["calls"] += 1
     target["failed"] += call.get("status") != "completed"
     target["elapsed_ms"] += call.get("elapsed_ms") or 0
-    if type(call.get("prompt_tokens")) is int and type(call.get("completion_tokens")) is int:
-        target["prompt_tokens"] += call["prompt_tokens"]
-        target["completion_tokens"] += call["completion_tokens"]
-        for key in ("cached_tokens", "cache_creation_tokens"):
-            if type(call.get(key)) is int:
-                target[key] += call[key]
+    attempts = call.get("network_attempts")
+    if type(attempts) is int and attempts >= 0:
+        target["network_attempts"] += attempts
     else:
+        target["unknown_attempt_calls"] += 1
+    prompt, completion = call.get("prompt_tokens"), call.get("completion_tokens")
+    prompt_known = type(prompt) is int and prompt >= 0
+    completion_known = type(completion) is int and completion >= 0
+    if prompt_known:
+        target["prompt_tokens"] += prompt
+        cached = call.get("cached_tokens")
+        if type(cached) is int and 0 <= cached <= prompt:
+            target["cached_tokens"] += cached
+            target["cache_covered_prompt_tokens"] += prompt
+            target["cache_reported_calls"] += 1
+        written = call.get("cache_creation_tokens")
+        if type(written) is int and 0 <= written <= prompt:
+            target["cache_creation_tokens"] += written
+    if completion_known:
+        target["completion_tokens"] += completion
+    if not (prompt_known and completion_known):
         target["unknown_calls"] += 1
 
 
 def cache_rate(target) -> str:
-    """缓存命中占已知输入 Token 的比例；服务商未报告命中时显示 —。"""
-    if not target["cached_tokens"] or not target["prompt_tokens"]:
+    """按有缓存明细的输入计算命中率，分母未知或为零时显示 —。"""
+    if not (covered := target.get("cache_covered_prompt_tokens")):
         return "—"
-    return f"{target['cached_tokens'] / target['prompt_tokens']:.0%}"
+    return f"{target['cached_tokens'] / covered:.1%}".replace(".0%", "%")
+
+
+def network_attempts_text(target):
+    missing = target["unknown_attempt_calls"]
+    if missing == target["calls"] and missing:
+        return "—"
+    suffix = f"（另有 {missing} 次调用未知）" if missing else ""
+    return f"{target['network_attempts']}{suffix}"
 
 
 def by_model(calls):

@@ -1,0 +1,546 @@
+// 无头试玩（rjc bots）：在 Node 里执行 Web 生成物，用几种输入策略、多个随机种子批量试玩，
+// 报告运行期才会暴露、编译检查发现不了的问题（异常、NaN、开局即结束、输入无效、实体失控）。
+// 不开浏览器、不调用模型；渲染、真实输入设备与模型资源加载不在范围内。
+// 借鉴 KBEngine bots 进程「批量假客户端按脚本游玩」的思路，只参考设计，未复制代码。
+import { createHash } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
+import type { Diagnostic, Pos } from "./diag.ts";
+import { diag, warn } from "./diag.ts";
+import type { Stmt } from "./ast.ts";
+import type { Ir } from "./ir.ts";
+import { decodeMap, lookup } from "./sourcemap.ts";
+import type { DecodedMap } from "./sourcemap.ts";
+import { GameLoadError, withWebGame } from "./trace.ts";
+
+export type BotOptions = {
+  runs?: number;         // 随机种子个数；每个种子三种策略各玩一局
+  seconds?: number;      // 每局最长游戏时间（秒）
+  hz?: number;
+  seed?: number;
+  budgetMs?: number;     // 总耗时上限，超出后停止开新局并标记 truncated
+  maxGrowth?: number;    // 存活实体比开局多出的上限，超出即报 RJD5005 并结束该局
+};
+export type StrategyName = "idle" | "random" | "seek";
+export type StrategyStats = { runs: number; win: number; lose: number; unfinished: number; crashed: number; firstWinSeconds?: number };
+export type BotReport = {
+  ok: boolean;
+  diagnostics: Diagnostic[];
+  strategies: Record<StrategyName, StrategyStats>;
+  /** 数值状态在所有对局里出现过的范围，用来判断玩法有没有推进（如得分从未增加）。 */
+  states: Record<string, { min: number; max: number }>;
+  /** seek 策略据源码推断的角色：读取输入的实体、要去碰的目标、要躲开的危险。 */
+  roles: { player: string[]; goals: string[]; hazards: string[] };
+  frames: number;
+  truncated: boolean;
+};
+
+export const BOT_DEFAULTS = { runs: 6, seconds: 30, hz: 60, seed: 1, budgetMs: 20000, maxGrowth: 500 };
+const STRATEGIES: StrategyName[] = ["idle", "random", "seek"];
+const INSTANT_END_SECONDS = 1;
+const MAX_PER_CODE = 3;
+
+type Ent = { id: number; type: string; p: number[]; r: number[]; s: number[]; yaw: number; g?: boolean; props: Record<string, unknown> };
+type Snap = { t: number; phase: "playing" | "over"; result: string; msg: string; S: Record<string, unknown>; E: Ent[] };
+type Input = { move?: [number, number]; down?: string[]; press?: string[]; tap?: boolean; pointer?: [number, number]; click?: number };
+type Sim = {
+  snapshot(): Snap;
+  step(input: Input, dt: number): Snap;
+  restart(): Snap;
+  restart(button: number): Snap | null;
+  observe(onEnd: (state: Snap["S"]) => void, onFall: (type: string, y: number) => void): void;
+};
+type Policy = (snap: Snap, frame: number) => Input;
+
+/** files 须是同一份 ir 编译出的 Web 生成物（含 src/main.js.map，用于把异常位置映射回源码）。 */
+export async function runBots(ir: Ir, files: Iterable<[string, string | Uint8Array]>, options: BotOptions = {}): Promise<BotReport> {
+  const o = { ...BOT_DEFAULTS, ...options };
+  const entries = [...files];
+  const mapText = entries.find(([path]) => path === "src/main.js.map")?.[1];
+  const map = mapText === undefined ? undefined : decodeMap(typeof mapText === "string" ? mapText : new TextDecoder().decode(mapText));
+  const roles = inferRoles(ir);
+  const findings = new Findings();
+  const report: BotReport = {
+    ok: true, diagnostics: [], states: {}, frames: 0, truncated: false,
+    strategies: Object.fromEntries(STRATEGIES.map(s => [s, { runs: 0, win: 0, lose: 0, unfinished: 0, crashed: 0 }])) as BotReport["strategies"],
+    roles: { player: [...roles.players].sort(), goals: [...roles.goals].sort(), hazards: [...roles.hazards].sort() },
+  };
+  await play(entries, ir, roles, o, map, findings, report);
+  report.diagnostics = findings.list;
+  report.ok = !report.diagnostics.some(d => d.severity === "error");
+  return report;
+}
+
+async function play(files: [string, string | Uint8Array][], ir: Ir, roles: Roles, o: typeof BOT_DEFAULTS,
+  map: DecodedMap | undefined, findings: Findings, report: BotReport): Promise<void> {
+  const dt = 1 / o.hz, maxFrames = Math.max(1, Math.round(o.seconds * o.hz));
+  const deadline = performance.now() + o.budgetMs;
+  const endsOrRestarts = closure(ir, body => callsAny(body, ["restart", "end"]));
+  const clickable = ir.ui.flatMap((item, i) => item.kind === "button" && !endsOrRestarts(item.body) ? [i] : []);
+  const restarts = closure(ir, body => callsAny(body, ["restart"]));
+  const restartButtons = ir.ui.flatMap((item, i) => item.kind === "button" && restarts(item.body) ? [i] : []);
+  const instantEnd = instantEndPositions(ir);
+  // 输入是否改变过游戏：与同一种子下完全不操作的那一局逐帧比较，出现过任何差异即为 true
+  let inputMatters = false, compared = false, seekUnfinished = 0, allSeekStalled = true;
+  let firstStall: { seed: number; seconds: number } | undefined;
+  for (let i = 0; i < o.runs; i++) {
+    const gameSeed = (o.seed + i) >>> 0;
+    const idle: string[] = [];
+    for (const [index, strategy] of STRATEGIES.entries()) {
+      if (performance.now() >= deadline) { report.truncated = true; return; }
+      const stats = report.strategies[strategy];
+      stats.runs++;
+      const policy = makePolicy(strategy, ir.dimension, roles, clickable, mix(gameSeed, index + 1));
+      // 只保留基线快照的摘要；大量实体、多帧的对局也只占每帧固定大小的空间。
+      const compareFrame = (snap: Snap, frame: number) => {
+        if (inputMatters) return;
+        const digest = createHash("sha256").update(JSON.stringify(snap)).digest("hex");
+        if (strategy === "idle") idle.push(digest);
+        else if (frame <= idle.length) {
+          compared = true;
+          inputMatters = digest !== idle[frame - 1];
+        }
+      };
+      try {
+        // 每局从模块加载开始运行，让 state 初值和首批实体的 on start 也使用本局种子。
+        await withWebGame(files, page => {
+          const sim = page.__ruojingSim as Sim | undefined;
+          if (!sim) throw Error("生成物没有提供 __ruojingSim");
+          const opening = sim.snapshot();
+          let snap = opening;
+          let atEnd = (page.__ruojingBotEvents as { openingEnd?: Snap["S"] }).openingEnd;
+          sim.observe(states => { atEnd = states; }, (type, y) => {
+            if (roles.players.has(type)) findings.add(`fall:${type}`, warn("RJD5006",
+              `${type} 在 ${strategy} 策略、种子 ${gameSeed} 跌至 y=${round(y)}，触发 3D 场地的 -80 米清理线`));
+          });
+          const limit = { opening: snap.E.length, growth: o.maxGrowth, bounds: openingBounds(opening) };
+          observe(snap, 0, strategy, gameSeed, limit, findings, report);
+          let frame = 0;
+          let lastChange = 0, lastSample = JSON.stringify([snap.S, snap.E]);
+          let attempted = false;
+          while (snap.phase !== "over" && frame < maxFrames) {
+            if (performance.now() >= deadline) { report.truncated = true; break; }
+            const input = policy(snap, ++frame);
+            if (strategy === "seek" && Object.keys(input).length) attempted = true;
+            try {
+              snap = sim.step(input, dt);
+            } catch (error) {
+              findings.crash(error, map, strategy, frame, gameSeed);
+              stats.crashed++;
+              return;
+            }
+            report.frames++;
+            if (!observe(snap, frame, strategy, gameSeed, limit, findings, report)) {
+              stats.unfinished++;
+              return;
+            }
+            compareFrame(snap, frame);
+            if (strategy === "seek") {
+              const sample = JSON.stringify([snap.S, snap.E]);
+              if (sample !== lastSample) { lastChange = frame; lastSample = sample; }
+            }
+          }
+          if (snap.phase !== "over") {
+            stats.unfinished++;
+            if (strategy === "seek") {
+              seekUnfinished++;
+              const seconds = (frame - lastChange) * dt;
+              if (attempted && lastChange > 0 && seconds >= 5) firstStall ??= { seed: gameSeed, seconds };
+              else allSeekStalled = false;
+            }
+          } else {
+            if (snap.result === "win") {
+              stats.win++;
+              stats.firstWinSeconds = Math.min(stats.firstWinSeconds ?? Infinity, round(snap.t));
+            } else stats.lose++;
+            if (strategy === "idle" && snap.t <= INSTANT_END_SECONDS + 1e-9) {
+              findings.add(`instant:${snap.result}`, warn("RJD5003",
+                `不做任何操作，第 ${frame} 帧（${snap.t.toFixed(2)} 秒）就以「${snap.result === "win" ? "胜利" : "失败"}」结束：${snap.msg || "（无结算文字）"}`,
+                instantEnd.get(snap.result) ?? {}));
+            }
+          }
+          if (!report.truncated) {
+            try {
+              const button = snap.phase === "playing" && strategy !== "idle" && restartButtons.length
+                ? restartButtons[(i * 2 + index - 1) % restartButtons.length] : undefined;
+              checkRoundEnd(sim, opening, snap, atEnd, dt, gameSeed, strategy, findings, deadline, report, button);
+            } catch (error) {
+              findings.crash(error, map, strategy, frame + 1, gameSeed);
+            }
+          }
+        }, gameSeed);
+      } catch (error) {
+        if (!(error instanceof GameLoadError) || error.original instanceof SyntaxError) throw error;
+        // 缺少模块等加载故障交给调用方，仅把可映射到 DSL 源码的初始化异常记为游戏错误。
+        if (!findings.crash(error.original, map, strategy, 0, gameSeed)) throw error;
+        stats.crashed++;
+      }
+      if (report.truncated || findings.has("entities")) return;
+    }
+  }
+  // 开局即结束或运行出错时输入来不及起作用，先修那些问题，不再叠加「输入无效」
+  if (compared && !inputMatters && !findings.has("instant:") && !findings.list.some(d => d.severity === "error")) {
+    findings.add("input", warn("RJD5004", "方向、跳跃、动作、点按和界面按钮都没有改变任何实体或状态：每一局都与不操作时逐帧相同"));
+  } else if (firstStall && allSeekStalled && seekUnfinished === o.runs && !findings.list.some(d => d.severity === "error")) {
+    findings.add("stall", warn("RJD5007", `寻找目标策略在所有种子中均中途停滞，种子 ${firstStall.seed} 的状态与实体已连续 ${round(firstStall.seconds)} 秒没有变化`));
+  }
+}
+
+/** 检查同帧的结算尾部、后续逻辑帧和真正的重开；这些探针不计入胜率或正常玩法的数值范围。 */
+function checkRoundEnd(sim: Sim, opening: Snap, last: Snap, atEnd: Snap["S"] | undefined, dt: number,
+  seed: number, strategy: StrategyName, findings: Findings, deadline: number, report: BotReport, button?: number): void {
+  if (last.phase === "over") {
+    const frozen = atEnd ?? last.S;
+    const check = (snap: Snap) => {
+      for (const key of Object.keys(frozen)) {
+        if (typeof frozen[key] === "number" && !Object.is(frozen[key], snap.S[key])) {
+          findings.add(`end:${key}`, diag("RJD5008", `结算后数值状态 ${key} 从 ${frozen[key]} 变为 ${snap.S[key]}（${strategy} 策略、种子 ${seed}）`));
+        }
+      }
+    };
+    check(last);
+    const input: Input = { move: [1, 0], press: ["jump", "action"], down: ["jump", "action"], tap: true };
+    for (let i = 0; i < Math.ceil(1 / dt); i++) {
+      if (performance.now() >= deadline) { report.truncated = true; return; }
+      check(sim.step(input, dt));
+    }
+  }
+  const reset = (button === undefined ? null : sim.restart(button)) ?? sim.restart();
+  for (const key of Object.keys(opening) as (keyof Snap)[]) {
+    if (!isDeepStrictEqual(opening[key], reset[key])) {
+      let field: string = key;
+      if (key === "E") field = "实体列表或属性";
+      if (key === "S") {
+        const names = new Set([...Object.keys(opening.S), ...Object.keys(reset.S)]);
+        field = "state " + [...names].find(name => !isDeepStrictEqual(opening.S[name], reset.S[name]));
+      }
+      findings.add(`restart:${field}`, diag("RJD5009", `同一种子重开后，${field} 与第 0 帧不一致（${strategy} 策略、种子 ${seed}）`));
+      break;
+    }
+  }
+}
+
+function openingBounds(snap: Snap): { min: number[]; max: number[] } {
+  const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
+  for (const e of snap.E) {
+    e.p.forEach((v, i) => {
+      if (Number.isFinite(v)) { min[i] = Math.min(min[i]!, v); max[i] = Math.max(max[i]!, v); }
+    });
+  }
+  for (let i = 0; i < 3; i++) {
+    if (!Number.isFinite(min[i])) min[i] = max[i] = 0;
+    const margin = Math.max(1000, 10 * (max[i]! - min[i]!));
+    min[i] = min[i]! - margin;
+    max[i] = max[i]! + margin;
+  }
+  return { min, max };
+}
+
+/** 检查一帧的快照；返回 false 表示该局不能继续（实体失控）。 */
+function observe(snap: Snap, frame: number, strategy: StrategyName, seed: number,
+  limit: { opening: number; growth: number; bounds: ReturnType<typeof openingBounds> }, findings: Findings, report: BotReport): boolean {
+  const where = `${strategy} 策略、种子 ${seed}、第 ${frame} 帧（${snap.t.toFixed(2)} 秒）`;
+  const { bounds } = limit;
+  for (const [name, value] of Object.entries(snap.S)) {
+    if (typeof value === "number" && Number.isFinite(value)) {
+      const range = report.states[name] ??= { min: value, max: value };
+      range.min = Math.min(range.min, value);
+      range.max = Math.max(range.max, value);
+    }
+    if (nonFinite(value)) findings.add(`nan:state:${name}`, diag("RJD5002", `全局状态 ${name} 变为 ${show(value)}（${where}）`));
+  }
+  for (const e of snap.E) {
+    const axis = e.p.findIndex((v, i) => Number.isFinite(v) && (v < bounds.min[i]! || v > bounds.max[i]!));
+    if (axis !== -1) findings.add(`bounds:${e.type}`, warn("RJD5006",
+      `实体 ${e.type} 的 ${"xyz"[axis]}=${round(e.p[axis]!)} 超出开场布局的试玩警戒范围 [${round(bounds.min[axis]!)}, ${round(bounds.max[axis]!)}]（${where}）`));
+    const fields: [string, unknown][] = [["position", e.p], ["rotation", e.r], ["scale", e.s], ["朝向", e.yaw],
+      ...Object.entries(e.props).map(([k, v]) => [k, v] as [string, unknown])];
+    for (const [field, value] of fields) {
+      if (nonFinite(value)) findings.add(`nan:${e.type}.${field}`, diag("RJD5002", `实体 ${e.type} 的 ${field} 变为 ${show(value)}（${where}）`));
+    }
+  }
+  if (snap.E.length > limit.opening + limit.growth) {
+    const counts = new Map<string, number>();
+    for (const e of snap.E) counts.set(e.type, (counts.get(e.type) ?? 0) + 1);
+    const [type, count] = [...counts].sort((a, b) => b[1] - a[1])[0]!;
+    findings.add("entities", warn("RJD5005",
+      `同时存活的实体从开局的 ${limit.opening} 个增加到 ${snap.E.length} 个，其中 ${type} 有 ${count} 个（${where}），该局提前结束`));
+    return false;
+  }
+  return true;
+}
+
+// ---------- 输入策略 ----------
+
+function makePolicy(strategy: StrategyName, dimension: "2d" | "3d", roles: Roles, clickable: number[], seed: number): Policy {
+  const rng = mulberry32(seed);
+  if (strategy === "idle") return () => ({});
+  if (strategy === "random") return randomPolicy(rng, clickable);
+  return seekPolicy(rng, dimension, roles);
+}
+
+/** 分段随机：每段 15–45 帧保持一个方向，段首可能按跳跃/动作、点按屏幕或点界面按钮。 */
+function randomPolicy(rng: () => number, clickable: number[]): Policy {
+  let until = 0;
+  let move: [number, number] | undefined;
+  let hold: string[] = [];
+  return (_snap, frame) => {
+    const input: Input = {};
+    if (frame >= until) {
+      until = frame + 15 + Math.floor(rng() * 31);
+      const angle = rng() * Math.PI * 2, speed = 0.5 + rng() * 0.5;
+      move = rng() < 0.15 ? undefined : [Math.cos(angle) * speed, Math.sin(angle) * speed];
+      hold = rng() < 0.15 ? ["jump"] : [];
+      const press = [...(rng() < 0.35 ? ["jump"] : []), ...(rng() < 0.25 ? ["action"] : [])];
+      if (press.length) { input.press = press; hold = [...new Set([...hold, ...press])]; }
+      if (rng() < 0.2) { input.tap = true; input.pointer = [rng() * 2 - 1, rng() * 2 - 1]; }
+      if (clickable.length && rng() < 0.15) input.click = clickable[Math.floor(rng() * clickable.length)]!;
+    }
+    if (move) input.move = move;
+    if (hold.length) input.down = hold;
+    return input;
+  };
+}
+
+/**
+ * 朝最近的目标走：目标是与玩家实体有碰撞处理、且处理里不判负的实体类型；靠近危险时绕开。
+ * 1.5 秒没有更接近目标就换一个目标并随机绕行半秒；没有目标时在附近随机找点走。
+ * 方向先按标准写法 move(input.axis2("move") * speed) 换算（2d 为 xy，3d 为 (x, -z)）；
+ * 作者自己换算了轴向（如 3d 写 move((v.x, 0, v.y))）时，按实际位移与输入方向的符号统计翻转该轴。
+ */
+function seekPolicy(rng: () => number, dimension: "2d" | "3d", roles: Roles): Policy {
+  const plane = (from: number[], to: number[]): [number, number] =>
+    dimension === "3d" ? [to[0]! - from[0]!, -(to[2]! - from[2]!)] : [to[0]! - from[0]!, to[1]! - from[1]!];
+  let target: number | undefined, best = Infinity, since = 0, detour = 0;
+  let detourDir: [number, number] = [1, 0];
+  let waypoint: number[] | undefined, waypointUntil = 0;
+  const skip = new Map<number, number>();
+  const sign: [number, number] = [1, 1], agree: [number, number] = [0, 0];
+  let last: { id: number; p: number[]; move: [number, number] } | undefined;
+  return (snap, frame) => {
+    const player = snap.E.find(e => roles.players.has(e.type));
+    if (!player) return {};
+    if (last && last.id === player.id) {
+      const moved = plane(last.p, player.p);
+      for (const axis of [0, 1] as const) {
+        const intended = last.move[axis];
+        if (Math.abs(intended) < 0.3 || Math.abs(moved[axis]) < 1e-4) continue;
+        agree[axis] += Math.sign(intended) === Math.sign(moved[axis]) ? 1 : -1;
+        if (agree[axis] <= -12) { sign[axis] = -sign[axis]; agree[axis] = 0; }
+      }
+    }
+    const input: Input = {};
+    // 记下翻转前的期望方向，下一帧用实际位移校准
+    const finish = (): Input => {
+      last = { id: player.id, p: player.p, move: input.move ?? [0, 0] };
+      if (input.move) input.move = [input.move[0] * sign[0], input.move[1] * sign[1]];
+      if (input.press) input.down = input.press;
+      return input;
+    };
+    if (frame % 30 === 0) input.press = ["action"];
+    if (detour > 0) {
+      detour--;
+      input.move = detourDir;
+      if (detour % 15 === 0) input.press = [...(input.press ?? []), "jump"];
+      return finish();
+    }
+    let goal = undefined as number[] | undefined;
+    let goalId = -1;
+    let nearest = Infinity;
+    for (const e of snap.E) {
+      if (!roles.goals.has(e.type) || (skip.get(e.id) ?? 0) > frame) continue;
+      const d = Math.hypot(...plane(player.p, e.p));
+      if (d < nearest) { nearest = d; goal = e.p; goalId = e.id; }
+    }
+    if (!goal) {
+      if (!waypoint || frame >= waypointUntil) {
+        const angle = rng() * Math.PI * 2, r = 3 + rng() * 5;
+        const [dx, dy] = [Math.cos(angle) * r, Math.sin(angle) * r];
+        waypoint = dimension === "3d" ? [player.p[0]! + dx, player.p[1]!, player.p[2]! - dy] : [player.p[0]! + dx, player.p[1]! + dy, 0];
+        waypointUntil = frame + 120;
+      }
+      goal = waypoint;
+      nearest = Math.hypot(...plane(player.p, goal));
+    }
+    if (goalId !== target) { target = goalId; best = nearest; since = frame; }
+    if (nearest < best - 0.2) { best = nearest; since = frame; }
+    else if (frame - since > 90) {
+      if (goalId >= 0) skip.set(goalId, frame + 180);
+      const angle = rng() * Math.PI * 2;
+      detourDir = [Math.cos(angle), Math.sin(angle)];
+      detour = 30;
+      since = frame;
+      waypoint = undefined;
+    }
+    let [mx, my] = plane(player.p, goal);
+    const length = Math.hypot(mx, my);
+    if (length > 1e-6) { mx /= length; my /= length; }
+    for (const e of snap.E) {
+      if (!roles.hazards.has(e.type)) continue;
+      const [hx, hy] = plane(e.p, player.p);
+      const d = Math.hypot(hx, hy);
+      if (d > 1e-6 && d < 2.5) { const k = (2.5 - d) / 2.5 * 2 / d; mx += hx * k; my += hy * k; }
+    }
+    const l = Math.hypot(mx, my);
+    if (l > 1e-6) input.move = [mx / l, my / l];
+    if (goal[1]! - player.p[1]! > 0.6 && frame % 20 === 0) input.press = [...(input.press ?? []), "jump"];
+    return finish();
+  };
+}
+
+// ---------- 从 IR 推断角色 ----------
+
+type Roles = { players: Set<string>; goals: Set<string>; hazards: Set<string> };
+type AstNode = { kind?: string; [key: string]: unknown };
+
+function visit(root: unknown, fn: (node: AstNode) => void, seen = new WeakSet<object>()): void {
+  if (!root || typeof root !== "object" || seen.has(root)) return;
+  seen.add(root);
+  if (Array.isArray(root)) { for (const item of root) visit(item, fn, seen); return; }
+  fn(root as AstNode);
+  for (const [key, value] of Object.entries(root)) if (key !== "pos") visit(value, fn, seen);
+}
+
+const identName = (node: unknown): string | undefined =>
+  node && typeof node === "object" && (node as AstNode).kind === "ident" ? String((node as AstNode).name) : undefined;
+const calleeName = (node: AstNode): string | undefined => node.kind === "call" ? identName(node.callee) : undefined;
+
+function callsAny(body: unknown, names: string[]): boolean {
+  let found = false;
+  visit(body, n => { const c = calleeName(n); if (c && names.includes(c)) found = true; });
+  return found;
+}
+
+/** 闭包：直接满足 direct，或调用了已满足的用户函数。 */
+function closure(ir: Ir, direct: (body: unknown) => boolean): (body: unknown) => boolean {
+  const bodies = new Map<string, unknown>();
+  for (const f of ir.fns) if (!f.extern && f.decl.kind === "fn") bodies.set(f.name, f.decl.body);
+  const hit = new Set<string>();
+  const test = (body: unknown) => direct(body) || callsAny(body, [...hit]);
+  for (let changed = true; changed;) {
+    changed = false;
+    for (const [name, body] of bodies) if (!hit.has(name) && test(body)) { hit.add(name); changed = true; }
+  }
+  return test;
+}
+
+function endsWith(result: "win" | "lose") {
+  return (body: unknown) => {
+    let found = false;
+    visit(body, n => { if (calleeName(n) === "end" && identName((n.args as unknown[])[0]) === result) found = true; });
+    return found;
+  };
+}
+
+export function inferRoles(ir: Ir): Roles {
+  const usesInput = closure(ir, body => {
+    let found = false;
+    visit(body, n => { if (n.kind === "member" && identName(n.obj) === "input") found = true; });
+    return found;
+  });
+  const endsLose = closure(ir, endsWith("lose"));
+  const players = new Set(ir.entityTypes.filter(e => e.handlers.some(h => h.event.kind === "input" || usesInput(h.body))).map(e => e.name));
+  // 判负条件读到的状态：在碰撞里减少它（lives -= 1 或 lives = lives - 1）视为受伤
+  const stateNames = new Set(ir.states.map(s => s.name));
+  const loseStates = new Set<string>();
+  for (const w of ir.whens) {
+    if (endsLose(w.body)) visit(w.cond, n => { const name = identName(n); if (name && stateNames.has(name)) loseStates.add(name); });
+  }
+  const decreases = (n: AstNode, target: string) => n.op === "-=" || (n.op === "=" && (n.value as AstNode)?.kind === "binary"
+    && (n.value as AstNode).op === "-" && identName((n.value as AstNode).left) === target);
+  const hurts = closure(ir, body => {
+    let found = endsLose(body);
+    visit(body, n => {
+      const target = n.kind === "assign" ? identName(n.target) : undefined;
+      if (target && loseStates.has(target) && decreases(n, target)) found = true;
+    });
+    return found;
+  });
+  const hazardous = (body: Stmt[], playerRefs: Set<string>) => {
+    let found = hurts(body);
+    visit(body, n => { if (calleeName(n) === "destroy" && playerRefs.has(identName((n.args as unknown[])[0]) ?? "")) found = true; });
+    return found;
+  };
+  const goals = new Set<string>(), hazards = new Set<string>();
+  for (const e of ir.entityTypes) {
+    for (const h of e.handlers) {
+      if (h.event.kind !== "collide" && h.event.kind !== "trigger") continue;
+      const other = h.event.type?.name;
+      if (!other || other === "entity") continue;
+      if (players.has(e.name) && !players.has(other)) {
+        (hazardous(h.body, new Set(["self"])) ? hazards : goals).add(other);
+      } else if (!players.has(e.name) && players.has(other)) {
+        (hazardous(h.body, new Set([h.event.param])) ? hazards : goals).add(e.name);
+      }
+    }
+  }
+  for (const h of hazards) goals.delete(h);
+  return { players, goals, hazards };
+}
+
+/** 某种结局只由一个 when 触发时，开局即结束的诊断指向那个 when。 */
+function instantEndPositions(ir: Ir): Map<string, Pos> {
+  const out = new Map<string, Pos>();
+  for (const result of ["win", "lose"] as const) {
+    const whens = ir.whens.filter(w => endsWith(result)(w.body));
+    if (whens.length === 1) out.set(result, whens[0]!.pos);
+  }
+  return out;
+}
+
+// ---------- 工具 ----------
+
+class Findings {
+  readonly list: Diagnostic[] = [];
+  private readonly keys = new Set<string>();
+  private readonly perCode = new Map<string, number>();
+  add(key: string, d: Diagnostic): void {
+    const count = this.perCode.get(d.code) ?? 0;
+    if (this.keys.has(key) || count >= MAX_PER_CODE) return;
+    this.keys.add(key);
+    this.perCode.set(d.code, count + 1);
+    this.list.push(d);
+  }
+  has(prefix: string): boolean { return [...this.keys].some(k => k.startsWith(prefix)); }
+  crash(error: unknown, map: DecodedMap | undefined, strategy: string, frame: number, seed: number): boolean {
+    const d = crashDiagnostic(error, map, strategy, frame, seed);
+    if (frame === 0 && !d.file) return false;
+    this.add(`crash:${d.file ?? ""}:${d.line ?? 0}:${d.col ?? 0}`, d);
+    return true;
+  }
+}
+
+/** 取调用栈里第一处生成代码 main.js 的位置，经 source map 指回 .rj；支持库内部的帧跳过。 */
+function crashDiagnostic(error: unknown, map: DecodedMap | undefined, strategy: string, frame: number, seed: number): Diagnostic {
+  const e = error as Error;
+  let pos: Pos = {};
+  for (const m of String(e?.stack ?? "").matchAll(/[\\/]src[\\/]main\.js:(\d+):(\d+)/g)) {
+    const hit = map && lookup(map, Number(m[1]), Number(m[2]));
+    if (hit) { pos = { file: hit.source, line: hit.line, col: hit.col }; break; }
+  }
+  const when = `${strategy} 策略、种子 ${seed}、` + (frame === 0 ? "开局生成初始实例时" : `第 ${frame} 帧`);
+  return diag("RJD5001", `${when}出错：${e?.name ?? "Error"}: ${e?.message ?? String(error)}`, pos);
+}
+
+function nonFinite(value: unknown): boolean {
+  if (typeof value === "number") return !Number.isFinite(value);
+  return Array.isArray(value) && value.some(v => typeof v === "number" && !Number.isFinite(v));
+}
+
+function show(value: unknown): string {
+  return Array.isArray(value) ? `(${value.map(v => typeof v === "number" ? String(round(v)) : String(v)).join(", ")})` : String(value);
+}
+
+function round(v: number): number { return Math.round(v * 1000) / 1000; }
+
+function mix(a: number, b: number): number { return (Math.imul(a ^ 0x9e3779b9, 0x85ebca6b) + b * 0xc2b2ae35) >>> 0; }
+
+function mulberry32(seed: number): () => number {
+  let s = seed >>> 0;
+  return () => {
+    s = (s + 0x6d2b79f5) >>> 0;
+    let t = s;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}

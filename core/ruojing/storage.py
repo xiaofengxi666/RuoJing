@@ -6,6 +6,7 @@
     projects/<pid>/game/...       the engine project the experts write
     projects/<pid>/runs/<rid>.json
 """
+import codecs
 import hashlib
 import json
 import logging
@@ -25,7 +26,7 @@ from .paths import filesystem_path
 from .run_status import ACTIVE, EXECUTING
 from .task_changes import notify as notify_game_change
 
-TEXT_SUFFIXES = {".gd", ".tscn", ".tres", ".godot", ".cfg", ".js", ".mjs", ".ts", ".html", ".css", ".json", ".md",
+TEXT_SUFFIXES = {".rj", ".gd", ".tscn", ".tres", ".godot", ".cfg", ".js", ".mjs", ".ts", ".html", ".css", ".json", ".md",
                  ".txt", ".cs", ".cpp", ".h", ".uproject", ".ini", ".yaml", ".yml", ".py", ".shader", ".gdshader",
                  ".glsl", ".csv", ".xml", ".svg", ".meta", ".scene", ".prefab", ".asmdef", ".unity", ".asset",
                  ".rs", ".toml", ".lock", ".java", ".kt", ".kts", ".gradle", ".properties", ".wxml", ".wxss", ".wxs", ".log"}
@@ -33,6 +34,7 @@ VCS_DIRS = frozenset({".git", ".hg", ".svn"})
 IGNORED_DIRS = {".godot", ".import", *VCS_DIRS, ".venv", "__pycache__", ".pytest_cache",
                 "node_modules", "Library", "Temp", "Intermediate", "Saved", "build", "temp", ".gradle", ".idea"}
 _ANY_REVISION = object()
+PROJECT_RULES_LIMIT = 16_000
 
 
 def new_id(prefix: str) -> str:
@@ -146,6 +148,8 @@ class Storage:
         self.history = ProjectHistory(self)
         from .project_memory import ProjectMemory
         self.memory = ProjectMemory(self)
+        from .project_baselines import ProjectBaselines
+        self.baselines = ProjectBaselines(self)
         from .conversations import ProjectConversations
         self.conversations = ProjectConversations(self)
 
@@ -204,6 +208,9 @@ class Storage:
                            "wechat": ("project.config.json",), "android": ("app/src/main/AndroidManifest.xml",)}
                 valid = any(workspace.glob("*.uproject")) if engine == "unreal" else all(
                     (workspace / marker).exists() for marker in markers.get(engine, ()))
+                if engine == "dsl" and not any(entry.name.endswith((".rj", ".rj.ts")) and not entry.is_symlink()
+                                               and entry.is_file() for entry in workspace.iterdir()):
+                    raise PathError("所选目录缺少 .rj 或 .rj.ts 源文件，请选择已有 DSL 工程的根目录；空目录请使用新建项目")
                 if engine == "android":
                     valid = valid and any((workspace / marker).is_file() for marker in ("settings.gradle", "settings.gradle.kts"))
                 if not valid:
@@ -374,6 +381,7 @@ class Storage:
     # ---- game files -----------------------------------------------------------------------------
     def file_tree(self, pid: str) -> list[dict]:
         root = filesystem_path(self.game_dir(pid))
+        dsl = self.get_project(pid).get("engine") == "dsl"
 
         def walk(directory: Path) -> list[dict]:
             nodes = []
@@ -384,7 +392,7 @@ class Storage:
                     continue
                 rel = entry.relative_to(root).as_posix()
                 if entry.is_dir():
-                    if entry.name not in IGNORED_DIRS:
+                    if entry.name not in IGNORED_DIRS or dsl and rel.startswith(("assets/", "export/web/")):
                         nodes.append(dict(path=rel, name=entry.name, type="dir", children=walk(entry)))
                 else:
                     nodes.append(dict(path=rel, name=entry.name, type="file", size=entry.stat().st_size))
@@ -408,6 +416,38 @@ class Storage:
 
     def read_game_file(self, pid: str, relative: str, limit: int = 200_000) -> str:
         return self.read_game_file_snapshot(pid, relative, limit)[0]
+
+    def project_instructions(self, pid: str) -> dict | None:
+        """Snapshot a regular UTF-8 rules file in the selected game root."""
+        name = "AGENTS.md"
+        try:
+            with self._lock:
+                root = self.game_dir(pid)
+                path = filesystem_path(safe_join(root, name))
+                if (root / name).is_symlink() or not path.is_file():
+                    return None
+                # Validate and hash the whole file, retaining only the catalogued prefix.
+                decoder = codecs.getincrementaldecoder("utf-8-sig")()
+                content = ""
+                digest = hashlib.sha256()
+                with path.open("rb") as stream:
+                    for block in iter(lambda: stream.read(65536), b""):
+                        digest.update(block)
+                        chunk = decoder.decode(block)
+                        if "\x00" in chunk:
+                            return None
+                        content += chunk[:PROJECT_RULES_LIMIT + 1 - len(content)]
+                    decoder.decode(b"", final=True)
+                revision = digest.hexdigest()
+        except (OSError, PathError, UnicodeDecodeError):
+            return None
+        if not content.strip():
+            return None
+        source = f"{name} · SHA-256 {revision}"
+        if len(content) > PROJECT_RULES_LIMIT:
+            source += f"（已收录前 {PROJECT_RULES_LIMIT} 字）"
+        return dict(id=f"agents_{revision}", version=1, title=name, source=source, content=content[:PROJECT_RULES_LIMIT],
+                    source_revision=revision, roles=[], engines=[], tags=["工程规则"], project_id=pid, status="published")
 
     def game_file_key(self, pid: str, relative: str) -> str:
         """Use one revision entry for res://, slash, relative and Windows case aliases."""
@@ -546,11 +586,15 @@ class Storage:
             raise FileConflictError(f"文件版本冲突：{relative} 在上次读取后已改变或删除。请重新 read_file 并合并最新内容后重试。")
 
     def _writable_game_path(self, pid: str, relative: str) -> Path:
-        """版本库元数据不可由创作流程改写：写入 .git/hooks 等于下次 git 操作时执行任意代码。"""
+        """版本库元数据不可由创作流程改写：写入 .git/hooks 等于下次 git 操作时执行任意代码。
+        DSL 工程的 export/ 是 rjc 生成物——工具必须改 .rj 源而不是编译产物。"""
         root = self.game_dir(pid)
         path = safe_join(root, relative)
-        if any(part.lower() in VCS_DIRS for part in path.relative_to(root.resolve()).parts):
+        parts = path.relative_to(root.resolve()).parts
+        if any(part.lower() in VCS_DIRS for part in parts):
             raise PathError(f"不能修改版本库元数据：{relative}")
+        if parts and parts[0].lower() == "export" and self.get_project(pid).get("engine") == "dsl":
+            raise PathError(f"export/ 是 DSL 编译产物，不能手改：{relative}。请修改 .rj 源后重新编译（engine_run/engine_validate）。")
         return path
 
     def delete_game_file(self, pid: str, relative: str, *, expected_revision: str | None) -> None:
@@ -565,10 +609,17 @@ class Storage:
             self._stat_hash_cache.pop(os.path.normcase(str(target)), None)
             notify_game_change(pid, target.relative_to(self.game_dir(pid).resolve()).as_posix(), current, None)
 
-    def _source_digest(self, pid: str):
+    def revision_files(self, pid: str, *, authoring_only: bool) -> list[str]:
+        files = self.list_game_files(pid)
+        if self.get_project(pid).get("engine") != "dsl":
+            return files
+        return [name for name in files if not name.lower().startswith("export/") or
+                (not authoring_only and name.lower().startswith("export/web/"))]
+
+    def _source_digest(self, pid: str, *, authoring_only: bool = False):
         """Hash the portable file manifest; callers hold the storage lock."""
         digest = hashlib.sha256()
-        for relative in self.list_game_files(pid):
+        for relative in self.revision_files(pid, authoring_only=authoring_only):
             digest.update(relative.encode("utf-8") + b"\0")
             file_hash, _ = self.game_file_digest(pid, relative)
             digest.update(bytes.fromhex(file_hash))
@@ -577,7 +628,7 @@ class Storage:
     def source_revision(self, pid: str) -> str:
         """Identity of saved source bytes, independent of live asset provenance."""
         with self._lock:
-            return self._source_digest(pid).hexdigest()
+            return self._source_digest(pid, authoring_only=True).hexdigest()
 
     def game_revision(self, pid: str) -> str:
         """QA evidence identity: source bytes plus observed model-import provenance.

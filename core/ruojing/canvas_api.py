@@ -18,7 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_valida
 
 from .capabilities import engineer_for
 from .library import LibraryConflict, context_prompt
-from .llm import LLMError, cache_creation_tokens, cached_tokens, parse_json
+from .llm import LLMError, cache_creation_tokens, cached_tokens, parse_json, tracked_chat
 from .runtime.scheduler import PlanError, check_graph
 from .storage import FileConflictError, PathError, _write_json, content_revision
 from .usage import UsageLedger
@@ -1042,7 +1042,7 @@ async def _ask(svc, pid: str, prompt: str, *, purpose: str, model_policy: str | 
         async with svc.lanes.use("llm"):
             call["pricing"] = price_snapshot(svc.settings.section("llm"), call["model"])
             reply = await asyncio.wait_for(
-                svc.model.chat([{"role": "user", "content": prompt}], model=call["model"]), timeout=180)
+                tracked_chat(call, svc.model, [{"role": "user", "content": prompt}], model=call["model"]), timeout=180)
         call["status"] = "completed"
         usage = reply.usage or {}
         for key in ("prompt_tokens", "completion_tokens"):

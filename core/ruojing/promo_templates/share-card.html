@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><link rel="icon" href="data:,">
+<meta name="ruojing:label" content="链接分享卡">
+<meta name="ruojing:size" content="1200x630">
+<meta name="ruojing:param:accent" content="主题色">
+<meta name="ruojing:param:badge" content="按钮文字">
+<meta name="ruojing:param:show_brand" content="显示“使用若境创作”">
+<style>
+:root{--accent:{{accent:color=#8b7cf6}}}
+*{box-sizing:border-box;margin:0}
+html,body{width:1200px;height:630px;overflow:hidden;background:#0d0b18;color:#f6f4ff;
+  font-family:"Microsoft YaHei","PingFang SC","Noto Sans CJK SC","Source Han Sans SC",system-ui,sans-serif}
+.backdrop{position:absolute;inset:-60px;width:1320px;height:750px;object-fit:cover;filter:blur(36px) brightness(.45) saturate(1.2)}
+main{position:relative;display:grid;grid-template-columns:auto 1fr;gap:48px;align-items:center;height:100%;padding:56px}
+.shot{display:block;max-width:640px;max-height:500px;border-radius:20px;
+  box-shadow:0 24px 60px #0009,0 0 0 2px color-mix(in srgb,var(--accent) 60%,transparent)}
+h1{font-size:52px;line-height:1.25;letter-spacing:-.01em;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+p{margin-top:18px;font-size:24px;line-height:1.6;color:#d6d1ee;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+p:empty{display:none}
+.badge{display:inline-block;margin-top:32px;padding:14px 30px;border-radius:999px;background:var(--accent);font-size:24px;font-weight:700;color:#fff}
+.brand{position:absolute;right:56px;bottom:28px;font-size:18px;color:#bdb6db;letter-spacing:.08em}
+[data-brand=false] .brand{display:none}
+</style></head>
+<body data-brand="{{show_brand:bool=true}}">
+<img class="backdrop" src="{{image}}" alt="">
+<main><img class="shot" src="{{image}}" alt="">
+<section><h1>{{title}}</h1><p>{{tagline}}</p><span class="badge">{{badge:text=立即试玩}}</span></section></main>
+<span class="brand">使用若境创作</span>
+</body></html>

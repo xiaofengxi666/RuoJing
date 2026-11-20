@@ -9,9 +9,10 @@ import Modal from './Modal'
 import { Failure, Field, Toggle, useUnsaved } from './settings/controls'
 import './capabilities.css'
 
-const requiredRoles = (engine: string) => ['producer', engineerFor(engine), ...(engine === 'web' ? ['playtester'] : []), 'qa']
+const isBrowserEngine = (engine: string) => engine === 'web' || engine === 'dsl'
+const requiredRoles = (engine: string) => ['producer', engineerFor(engine), ...(isBrowserEngine(engine) ? ['playtester'] : []), 'qa']
 export const blankTeam = (engine: EngineId = 'web'): TeamFields => ({ name: '', description: '', engine, instructions: '', members: ['producer', 'sound_designer', ...requiredRoles(engine).filter(role => role !== 'producer')].map(role => ({ role, instructions: '' })), skill_ids: [], enabled: true })
-const fields = (item: TeamFields): TeamFields => ({ name: item.name, description: item.description, engine: item.engine, instructions: item.instructions, members: [...item.members.map(member => ({ ...member })), ...(item.engine === 'web' && !item.members.some(m => m.role === 'playtester') ? [{ role: 'playtester', instructions: '' }] : [])], skill_ids: [...item.skill_ids], enabled: item.enabled })
+const fields = (item: TeamFields): TeamFields => ({ name: item.name, description: item.description, engine: item.engine, instructions: item.instructions, members: [...item.members.map(member => ({ ...member })), ...(isBrowserEngine(item.engine) && !item.members.some(m => m.role === 'playtester') ? [{ role: 'playtester', instructions: '' }] : [])], skill_ids: [...item.skill_ids], enabled: item.enabled })
 
 type Props = { initial: TeamFields; item?: TeamProfile; lockEngine?: boolean; useAfterSave?: boolean; onClose: () => void; onSaved: (team: TeamProfile) => void; onDeleted?: (team: TeamProfile) => void }
 
@@ -64,10 +65,10 @@ export default function TeamEditorDialog({ initial, item, lockEngine, useAfterSa
   </>}>
     {error && <Failure error={error}/>}
     <fieldset className="pref-fieldset" disabled={busy}>
-      <div className="pref-form-grid"><Field label="团队名称"><input maxLength={80} value={form.name} placeholder="例如：我的独立游戏工作室" onChange={e => change({ name: e.target.value })}/></Field><Field label="游戏引擎" hint={lockEngine ? '与当前创作使用相同的引擎。' : undefined}><select disabled={lockEngine} value={form.engine} onChange={e => chooseEngine(e.target.value as EngineId)}>{(engines.length ? engines : ['web', 'godot', 'aot', 'wechat', 'android', 'cocos', 'unity', 'unreal'].map(id => ({ id, name: engineShort(id) }))).map(engine => <option key={engine.id} value={engine.id}>{engine.name}</option>)}</select></Field></div>
+      <div className="pref-form-grid"><Field label="团队名称"><input maxLength={80} value={form.name} placeholder="例如：我的独立游戏工作室" onChange={e => change({ name: e.target.value })}/></Field><Field label="游戏引擎" hint={lockEngine ? '与当前创作使用相同的引擎。' : undefined}><select disabled={lockEngine} value={form.engine} onChange={e => chooseEngine(e.target.value as EngineId)}>{(engines.length ? engines : ['web', 'dsl', 'godot', 'aot', 'wechat', 'android', 'cocos', 'unity', 'unreal'].map(id => ({ id, name: engineShort(id) }))).map(engine => <option key={engine.id} value={engine.id}>{engine.name}</option>)}</select></Field></div>
       <Field label="团队简介"><input maxLength={300} value={form.description} placeholder="这支团队擅长解决什么问题？" onChange={e => change({ description: e.target.value })}/></Field>
       <Field label="协作说明" hint="写下工作顺序、沟通要求和交付标准。"><textarea rows={4} maxLength={8000} value={form.instructions} onChange={e => change({ instructions: e.target.value })}/></Field>
-      <Field label="团队成员" hint="制作人统筹，工程师实现；Web 游戏由体验官实际试玩，QA 最终验收。"><div className="team-member-editor">{roles.filter(role => !role.engines?.length || role.engines.includes(form.engine)).map(role => {
+      <Field label="团队成员" hint="制作人统筹，工程师实现；Web / DSL 游戏由体验官实际试玩，QA 最终验收。"><div className="team-member-editor">{roles.filter(role => !role.engines?.length || role.engines.includes(form.engine)).map(role => {
         const member = form.members.find(member => member.role === role.id)
         const required = requiredRoles(form.engine).includes(role.id)
         return <div className={member ? 'selected' : ''} key={role.id}><label><input type="checkbox" checked={!!member} disabled={required} onChange={e => change({ members: e.target.checked ? [...form.members, { role: role.id, instructions: '' }] : form.members.filter(member => member.role !== role.id), skill_ids: [] })}/><strong>{role.name}</strong><small>{required ? '固定成员' : role.description}</small></label>{member && <textarea aria-label={`${role.name}的补充指令`} rows={2} maxLength={3000} placeholder="补充这位专家在团队中的职责与工作习惯…" value={member.instructions} onChange={e => change({ members: form.members.map(entry => entry.role === role.id ? { ...entry, instructions: e.target.value } : entry) })}/>}</div>

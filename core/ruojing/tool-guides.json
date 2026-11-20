@@ -1,10 +1,10 @@
 {
   "version": 1,
   "guides": {
-    "read_file": {"version": 2, "enabled": true, "instructions": "用途：确认当前实现、接口和文件版本。先用 search_files 定位，再用 offset/limit 读取相关行；需要多个文件或同一文件的多段时，在同一步一起发出全部 read_file，不要一步只读一段。编辑已有文件必须读取当前版本。返回行号只是展示，写回源码时不要复制行号。不要反复全文读取。"},
-    "search_files": {"version": 2, "enabled": true, "instructions": "用途：定位符号、样式和调用点。优先使用明确的 query 与 glob 缩小范围，结果只是定位索引，修改前仍需 read_file；定位到多处后，在下一步一起读取所需的各段。没有匹配先核对路径、拼写和搜索模式，不要据此断言文件不存在。"},
+    "read_file": {"version": 3, "enabled": true, "instructions": "需要补充源码或刷新文件版本时，用 offset/limit 读取相关行。地址未知可先用 search_files 定位。需要多段时在同一步一起读取。诊断已登记的源码片段足够时可直接 edit_file。写回源码时去掉展示行号。"},
+    "search_files": {"version": 3, "enabled": true, "instructions": "用明确的 query 与 glob 定位符号、样式和调用点。搜索不会登记文件版本。只有搜索命中时，先用 read_file 读取要编辑的原文。需要多段时一起读取。没有匹配先核对路径、拼写和搜索模式。"},
     "write_file": {"version": 2, "enabled": true, "instructions": "用途：新建文件或确实需要整体改写时写入完整正文。已有模块优先 edit_file；先读取并保留无关功能与接口。写入成功已登记新版本，无需仅为登记版本再次全文读取。文件版本冲突后重读合并，不能直接覆盖；长文件分段构建时保留可检查结构并最终清理所有分段标记。返回成功只证明写入，需另做校验。"},
-    "edit_file": {"version": 2, "enabled": true, "instructions": "用途：局部修复与增量功能。参数使用 path 和 edits:[{old,new}]，每项必须同时填写 old 与 new；删除片段时 new 为空字符串。使用已读取或成功写入的唯一 old 片段，精确限定修改位置；不要把展示行号带入片段。成功编辑已登记新版本，无需为登记版本全文回读。匹配失败时重新定位，不要盲目放大替换范围；版本冲突先重读。验证时只回读受影响片段并检查接口与既有行为。"},
+    "edit_file": {"version": 3, "enabled": true, "instructions": "局部修改使用 path 和 edits:[{old,new}]，删除片段时 new 为空字符串。old 取自已读取、成功写入或诊断回执已登记的当前源码，去掉展示行号并保留缩进。原文足以唯一定位时直接编辑。成功编辑会登记新版本。匹配失败时核对受影响的原文，版本冲突时用 read_file 重读并合并。修改后验证接口与既有行为。"},
     "patch_files": {"version": 1, "enabled": true, "instructions": "用途：一次提交有关联的多文件修改。逐项核对 action、path 和当前内容，更新/删除前先读取；保持跨模块导出与调用一致。返回结果后确认全部目标文件，不把局部成功当成整批完成。"},
     "engine_validate": {"version": 1, "enabled": true, "instructions": "用途：检查当前工程的结构、导入、语法或编译。阅读实际返回的 ok、errors 和 revision；修复后必须对新版本重验。静态通过不能证明键盘、触屏、状态转换或画面符合要求，行为验收需真实操作。"},
     "engine_run": {"version": 1, "enabled": true, "instructions": "用途：确认当前工程可启动并收集运行错误。核对检查对象与 revision，不把打开窗口或生成地址当成玩法通过。环境缺失时如实报告，不反复重试同一配置，也不省略独立验收。"},

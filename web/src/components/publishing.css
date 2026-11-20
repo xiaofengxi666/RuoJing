@@ -6,6 +6,8 @@
 .publish-scopes label { display: flex; gap: 12px; align-items: center; min-height: 64px; cursor: pointer; }
 .publish-scopes span { display: flex; flex-direction: column; }
 .publish-scopes small { color: var(--text-dim); }
+.publish-promo { border: 1px solid var(--border); border-radius: 12px; padding: 10px 16px; }
+.publish-promo summary { cursor: pointer; font-weight: 600; }
 .publish-confirm { display: flex; gap: 10px; align-items: flex-start; }
 .publish-confirm input { margin-top: 6px; flex-shrink: 0; }
 .publish-result { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 16px; }

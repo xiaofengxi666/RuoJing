@@ -48,6 +48,21 @@ STAGE_MAP = {stage["id"]: stage for stage in ALL_STAGES}
 def workflow_stages(delivery="glb"):
     return ALL_STAGES if delivery == "vrm" else STAGES
 
+
+def stage_spec(stage, route="refined"):
+    spec = STAGE_MAP[stage]
+    if route == "refined" or stage in {"references", "candidates"}:
+        return spec
+    descriptions = dict(materials="拼装已选头身并整理材质，交付贴图内嵌的 GLB。工程文件可选。",
+        proportions="从确认的 GLB 继续，检查头身关系、接缝、目标身高和脚底位置。",
+        rigging="使用所选工具或服务完成真实骨架、蒙皮和 idle / walk。",
+        animation="在工作台播放并检查 idle / walk，完成测量与人工确认后交付 GLB。",
+        avatar="从已确认 GLB 继续，检查真实表情与摆动链并导出 VRM 1.0。")
+    checks = [c.replace("材质效果与参考一致，已查看可编辑工程", "材质效果与参考一致，已检查实际交付模型") for c in spec["checks"]]
+    if stage == "animation":
+        checks.append("已在待机和行走中检查头颈接缝，没有明显开裂或错位")
+    return {**spec, "description": descriptions[stage], "requires": [], "checks": checks}
+
 INSTRUCTIONS = {
     "references": "先用 view_image 观察原图并归纳统一设计。调用 generate_image 时必须传 reference_asset_id，将原始参考图作为实际图片编辑输入，保留角色身份、发型、服装、配饰和配色。局部修改时可使用 previous_outputs 中对应图片为编辑输入，同时对照原图。制作头部和 T/A 姿态身体各四个方向，以及全身正面、右侧、背面比例图，共 11 张独立图片资产。头部含头发，身体保留脖子。左右以角色自身为准。每个槽位使用独立图片；不可把同一张图登记为多个方向。用 view_image 逐张比对一致性；接口不支持参考编辑时明确停止，不退回文生图。",
     "candidates": "只使用已经人工确认的参考。按指定 candidate_count 为头部、身体分别生成候选 GLB，调用 generate_3d_model 并明确传 provider。Meshy 使用 image_asset_ids 传入同一部位已确认的正、右、背、左四方向图；其他服务使用 image_asset_id 传入已确认正面图并在限制里说明单图输入，其他视图用于观察比对。不要混合头部和身体图片，不宣称调用了 Smart Mesh、四边面或特定面数接口。登记全部候选，选择权留给用户；不自动挑一个继续组装。",
@@ -68,11 +83,29 @@ INSTRUCTIONS = {
 
 
 def stage_prompt(version, stage, attempt, inputs, game_dir):
+    from .character_methods import default_method, EXPORT_NOTES, METHOD_MAP, REPAIR_NOTE, TOOLS
     spec = STAGE_MAP[stage]
+    method = METHOD_MAP[attempt.get("method") or default_method(version, stage)]
+    tool = attempt.get("tool", method["tool"])
     output_dir = f"character-studio/{version['id']}/{stage}/{attempt['id']}"
     payload = dict(stage=stage, candidate_count=version["candidate_count"], height_m=version["height_m"],
                    provider=version["provider"], brief=version["brief"], reference_asset_id=version["reference_asset_id"], inputs=inputs,
-                   delivery=version.get("delivery", "glb"), avatar_meta=version.get("avatar_meta"))
+                   delivery=version.get("delivery", "glb"), avatar_meta=version.get("avatar_meta"), route=version.get("route", "refined"), tool=tool, method=method["id"])
+    if tool in {"tripo", "meshy"}:
+        payload["provider"] = tool
+    instruction = INSTRUCTIONS[stage]
+    needs_blend = stage not in {"references", "candidates"} and (version.get("route", "refined") == "refined" or tool == "blender")
+    if not needs_blend and stage not in {"references", "candidates"}:
+        instruction = {
+            "materials": "从人工选定的头部与身体 GLB 拼装，保留部件、UV、内嵌贴图和标准 PBR 材质，导出单个 GLB。不做网页雕刻、重拓扑或自动焊接；记录头颈接缝限制。",
+            "proportions": "从已确认 GLB 的副本继续。未绑骨时可调整部件变换、目标身高与落地；glTF 使用米、Y 向上。需写回新的 GLB，不能只改预览。已绑骨模型须返回绑骨前阶段。",
+            "rigging": "从已确认比例的 GLB 副本继续。使用所选的真实绑骨服务（rig_and_animate 显式传 provider），或外部工具，交付包含实际 skin、JOINTS_0、WEIGHTS_0 和有效 idle/walk 的 GLB。对照生成前后网格、UV、贴图；不能只创建空骨架或空剪辑。",
+            "animation": "播放已确认的 GLB 内实际 idle/walk，检查循环、关节和头颈接缝；导出真实可播放模型。纯 Python 测量只覆盖静止姿态，不能声称已检查动作画面或物理；记录实际检查范围和限制。",
+            "avatar": "以已确认的 GLB 为源，使用 inspect_character_avatar(source_asset_id=已确认模型ID) 检查实际人形骨骼、权重、blink/aa 顶点形态键，再 export_character_avatar。缺少表情或真实摆动链时明确阻塞，不制造空形态键充数。作者与使用条件只取 avatar_meta。",
+        }[stage]
+        instruction += f" 所选工具：{TOOLS[tool]}。工程文件可选；如提供，提交 project_file={{tool,path}}，路径相对于 game 目录。切换工具从已确认 GLB 继续，不沿用其他工具的工程。"
+        if tool in EXPORT_NOTES and stage != "avatar":
+            instruction += " 导出设置：" + EXPORT_NOTES[tool] + (REPAIR_NOTE if stage in {"proportions", "rigging", "animation"} else "")
     targets = attempt.get("target_slots", [])
     slots = [s for s in spec["slots"] if not targets or s["id"] in targets]
     if targets:
@@ -80,13 +113,14 @@ def stage_prompt(version, stage, attempt, inputs, game_dir):
     return (f"角色工作流 · {spec['title']}。本次只执行这一阶段，不能代替用户确认或开始下一阶段。\n"
             f"用户设定与已确认输入（按资产 ID 读取，不猜文件）：\n{json.dumps(payload, ensure_ascii=False)}\n"
             f"本次反馈：{attempt.get('feedback') or '按阶段要求制作'}\n"
-            f"具体制作要求：{INSTRUCTIONS[stage]}\n"
+            f"具体制作要求：{instruction}\n"
             "已有输入与历史版本必须保留；先复制再编辑，不覆盖以前的 GLB/.blend，不修改游戏玩法或另建网页。"
             "只调用真实可用工具，失败时说明阻塞，不制作占位产物充数。\n"
-            f"本次独立工作目录：{game_dir / output_dir}。需保存 .blend 时使用该目录下 working.blend（compress=False）。\n"
+            f"本次独立工作目录：{game_dir / output_dir}。" + ("需保存 .blend 时使用该目录下 working.blend（compress=False）。" if needs_blend or stage in {"references", "candidates"} else "") + "\n"
             f"所需产物槽位：{json.dumps(slots, ensure_ascii=False)}。"
             + ("本次为局部返工，只制作并登记这些槽位；retained_outputs 由工作台保留，提交时核验文件并自动合并，不覆盖或重新生成其他部位。\n" if targets else "") +
             "候选阶段每个槽位登记 candidate_count 个不同资产，其余每个槽位登记一个。\n"
-            "完成后必须调用 submit_character_stage，提交 outputs=[{slot,asset_id}]、summary、limitations；"
-            "部件/比例/骨架/动作/VRM 阶段还要提交 working_file（相对于 game 目录的 .blend 路径，即 character-studio/…/working.blend）；即使复用上一阶段，也要复制工程到本次目录，可附 evidence_urls（真实评审报告 URL）。"
+            "完成后必须调用 submit_character_stage，提交 outputs=[{slot,asset_id}]、summary、limitations、tool；"
+            + ("本阶段还要提交 working_file（相对于 game 目录的 .blend 路径，即 character-studio/…/working.blend）；即使复用上一阶段，也要复制工程到本次目录。" if needs_blend else "本阶段不强制工程；如提供则使用 project_file={tool,path}。") +
+            "可附 evidence_urls（真实评审报告 URL）。"
             "工具会核对文件与产物，提交成功仍只是等待人工验收。不要用最终聊天文字代替产物登记。")

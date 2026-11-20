@@ -1,0 +1,218 @@
+{
+  "stage": 4,
+  "executed_at": "2026-11-17T20:08:42.533187+08:00",
+  "versions": {
+    "cocos": "3.8.8",
+    "unreal": "5.8.4",
+    "unreal_changelist": 58902052,
+    "msvc": "14.51.36243",
+    "node": "24.14.1",
+    "python": "3.12.8"
+  },
+  "compiler": {
+    "path": "dsl/dist/rjc.mjs",
+    "sha256": "34b96e275350960bdfa127d38ef5102f9ee6939084e860073b74f640e07c17d5"
+  },
+  "cases": [
+    {
+      "case": "trace-2d",
+      "source_sha256": "71f4dc7c940b49d56b324b02f858147d3297219b73e502d4e6f689847eae3dfb",
+      "cocos": {
+        "comparison": {
+          "ok": true,
+          "frames": 500,
+          "maxDelta": 0,
+          "a": "dsl-web",
+          "b": "dsl-cocos"
+        },
+        "errors": [],
+        "screenshot": "dsl-stage4-cocos-2d-20261117.png",
+        "screenshot_sha256": "510477948469cd71d52fc11905854b9e7e00922deb61ea805cf48e709dad75c3"
+      },
+      "unreal": {
+        "smoke": {
+          "performed": true,
+          "exit_code": 0,
+          "booted": true,
+          "ticked": true,
+          "exited": true,
+          "errors": []
+        }
+      },
+      "exports": [
+        {
+          "target": "cocos",
+          "verification": "build_passed",
+          "artifact": ".validation/s4/product/2d/build/cocos.zip",
+          "sha256": "9db7740e77e8bd71f252f3b2b50c400a0a3e0ffd161e34c111ff64786cf9cc02",
+          "files": [
+            "assets/resources/silence.wav",
+            "assets/resources/silence.wav.meta",
+            "assets/resources.meta",
+            "assets/scenes/main.scene",
+            "assets/scenes/main.scene.meta",
+            "assets/scenes.meta",
+            "assets/scripts/main.ts",
+            "assets/scripts/main.ts.map",
+            "assets/scripts/main.ts.map.meta",
+            "assets/scripts/main.ts.meta",
+            "assets/scripts/rj.ts",
+            "assets/scripts/rj.ts.meta",
+            "assets/scripts/rjcore.ts",
+            "assets/scripts/rjcore.ts.meta",
+            "assets/scripts.meta",
+            "package.json",
+            "tsconfig.json",
+            ".gitignore",
+            "README.md"
+          ],
+          "asset_preserved": true,
+          "readme_included": true,
+          "no_cache": true
+        },
+        {
+          "target": "unreal",
+          "verification": "build_passed",
+          "artifact": ".validation/s4/product/2d/build/unreal.zip",
+          "sha256": "ba614107219c9babce858106ee873d54d0afccb588c549d97bc35c0905f5dd0d",
+          "files": [
+            "Source/RuoJingGame/RjGame.cpp",
+            "Source/RuoJingGame/RjGame.cpp.map",
+            "Source/RuoJingGame/RjGame.h",
+            "Source/RuoJingGame/RjGameData.cpp",
+            "Source/RuoJingGame/RjGameData.cpp.map",
+            "Source/RuoJingGame/RjGameLogic.h",
+            "Source/RuoJingGame/RjRuntime.cpp",
+            "Source/RuoJingGame/RjRuntime.h",
+            "Source/RuoJingGame/RjValue.h",
+            "Source/RuoJingGame/RuoJingGame.Build.cs",
+            "Source/RuoJingGame/RuoJingGame.cpp",
+            "Source/RuoJingGame.Target.cs",
+            "Source/RuoJingGameEditor.Target.cs",
+            "Config/DefaultEngine.ini",
+            "Content/Imported/silence.wav",
+            ".gitignore",
+            "README.md",
+            "RuoJingGame.uproject"
+          ],
+          "asset_preserved": true,
+          "readme_included": true,
+          "no_cache": true
+        }
+      ]
+    },
+    {
+      "case": "trace-3d",
+      "source_sha256": "1ce201483cdd28bedaa42f5f8e0b64b9b8b2bb99f101b0aaa2bce6260b4b0436",
+      "cocos": {
+        "comparison": {
+          "ok": true,
+          "frames": 500,
+          "maxDelta": 0,
+          "a": "dsl-web",
+          "b": "dsl-cocos"
+        },
+        "errors": [],
+        "screenshot": "dsl-stage4-cocos-3d-20261117.png",
+        "screenshot_sha256": "db20a67f1fd87cd2da4864618dbac75cd72f0965d6ebab3e2b497c8f900a67f0"
+      },
+      "unreal": {
+        "smoke": {
+          "performed": true,
+          "exit_code": 0,
+          "booted": true,
+          "ticked": true,
+          "exited": true,
+          "errors": []
+        }
+      },
+      "exports": [
+        {
+          "target": "cocos",
+          "verification": "build_passed",
+          "artifact": ".validation/s4/product/3d/build/cocos.zip",
+          "sha256": "db6101df69987dd5a036be10eda7ec29014f3156f9dbce8771599e6d6a74a59d",
+          "files": [
+            "assets/resources/silence.wav",
+            "assets/resources/silence.wav.meta",
+            "assets/resources.meta",
+            "assets/scenes/main.scene",
+            "assets/scenes/main.scene.meta",
+            "assets/scenes.meta",
+            "assets/scripts/main.ts",
+            "assets/scripts/main.ts.map",
+            "assets/scripts/main.ts.map.meta",
+            "assets/scripts/main.ts.meta",
+            "assets/scripts/rj.ts",
+            "assets/scripts/rj.ts.meta",
+            "assets/scripts/rjcore.ts",
+            "assets/scripts/rjcore.ts.meta",
+            "assets/scripts.meta",
+            "package.json",
+            "tsconfig.json",
+            ".gitignore",
+            "README.md"
+          ],
+          "asset_preserved": true,
+          "readme_included": true,
+          "no_cache": true
+        },
+        {
+          "target": "unreal",
+          "verification": "build_passed",
+          "artifact": ".validation/s4/product/3d/build/unreal.zip",
+          "sha256": "4c5d7b2a902217b8ac7e9bbf5002a7ceb6fd76215168bae9da517966b660572e",
+          "files": [
+            "Source/RuoJingGame/RjGame.cpp",
+            "Source/RuoJingGame/RjGame.cpp.map",
+            "Source/RuoJingGame/RjGame.h",
+            "Source/RuoJingGame/RjGameData.cpp",
+            "Source/RuoJingGame/RjGameData.cpp.map",
+            "Source/RuoJingGame/RjGameLogic.h",
+            "Source/RuoJingGame/RjRuntime.cpp",
+            "Source/RuoJingGame/RjRuntime.h",
+            "Source/RuoJingGame/RjValue.h",
+            "Source/RuoJingGame/RuoJingGame.Build.cs",
+            "Source/RuoJingGame/RuoJingGame.cpp",
+            "Source/RuoJingGame.Target.cs",
+            "Source/RuoJingGameEditor.Target.cs",
+            "Config/DefaultEngine.ini",
+            "Content/Imported/silence.wav",
+            ".gitignore",
+            "README.md",
+            "RuoJingGame.uproject"
+          ],
+          "asset_preserved": true,
+          "readme_included": true,
+          "no_cache": true
+        }
+      ]
+    }
+  ],
+  "tests": {
+    "dsl": {
+      "passed": 100,
+      "skipped": 5
+    },
+    "core_focused": {
+      "passed": 63,
+      "skipped": 1,
+      "deselected": 1
+    },
+    "web": {
+      "passed": 272
+    },
+    "dsl_typecheck": true,
+    "dsl_build": true,
+    "web_typecheck": true,
+    "web_build": true
+  },
+  "limits": [
+    "UE rendering is not verified (NullRHI).",
+    "UE logic traces are not compared.",
+    "Model import, skeletal animation and sound playback are not covered.",
+    "Physical device input and game feel are not covered.",
+    "Optional DreamShader output is not implemented."
+  ],
+  "passed": true
+}

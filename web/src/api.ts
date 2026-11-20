@@ -4,7 +4,7 @@ import type { RuntimeOverview } from './runtime-overview.ts'
 import type { ConversationList, GenerationOptions, RunPage, RunSummary } from './types'
 import type { CreationStage, ValidationBrief, IterationFeedback, IterationFeedbackInput, IterationDraft } from './types'
 import type {
-  CapabilityInventory,
+  CapabilityInventory, DoctorTask, ProjectDoctorReport,
   CanvasApplyResult, CanvasCompile, CanvasDoc, CanvasExtract, CanvasModelPolicy, CanvasNode, CanvasProposal, CanvasRunResult,
   CommerceProduct,
   CommerceState,
@@ -23,7 +23,7 @@ import type {
   FileNode,
   FileSnapshot,
   Project,
-  ProjectVersion, VersionDetail, ProjectMemory, WorkspaceContext, WorkspacePolicy, WorkspaceSchedule, ScheduleFields,
+  ProjectVersion, VersionDetail, ProjectMemory, ProjectBaseline, WorkspaceContext, WorkspacePolicy, WorkspaceSchedule, ScheduleFields,
   MemoryDream, WorkspaceReport, WorkspaceSkillFields, SkillDraft, SkillCandidate, WorkspaceUsage, FailurePattern, FailurePatternsReport,
   Providers,
   Role,
@@ -115,6 +115,9 @@ export async function downloadResource(path: string, filename: string) {
 
 export const api = {
   projectMemories: (pid: string) => request<{ enabled: boolean; items: ProjectMemory[] }>('GET', `/api/projects/${enc(pid)}/memories`),
+  playtestBaselines: (pid: string) => request<{ items: ProjectBaseline[]; limit: number }>('GET', `/api/projects/${enc(pid)}/playtest-baselines`),
+  pinBaseline: (pid: string, version_id: string, evidence_id: string) => request<ProjectBaseline>('POST', `/api/projects/${enc(pid)}/playtest-baselines`, { version_id, evidence_id }),
+  replaceBaseline: (pid: string, item: ProjectBaseline, version_id: string, evidence_id: string) => request<ProjectBaseline>('PUT', `/api/projects/${enc(pid)}/playtest-baselines/${enc(item.id)}`, { version_id, evidence_id, expected_revision: item.revision }),
   addProjectMemory: (pid: string, text: string, kind: ProjectMemory['kind']) => request<ProjectMemory>('POST', `/api/projects/${enc(pid)}/memories`, { text, kind }),
   editProjectMemory: (pid: string, mid: string, body: { text?: string; restore_revision?: number; expected_revision: number }) => request<ProjectMemory>('PATCH', `/api/projects/${enc(pid)}/memories/${enc(mid)}`, body),
   workspaceContext: (pid: string) => request<WorkspaceContext>('GET', `/api/projects/${enc(pid)}/workspace`),
@@ -216,6 +219,7 @@ export const api = {
   roles: () => request<Role[]>('GET', '/api/roles'),
   engines: () => request<Engine[]>('GET', '/api/engines'),
   capabilityStatus: () => request<CapabilityInventory>('GET', '/api/capabilities/status'),
+  projectDoctor: (pid: string, task: DoctorTask) => request<ProjectDoctorReport>('GET', `/api/projects/${enc(pid)}/doctor?task=${enc(task)}`),
   enginePaths: () => request<EnginePaths>('GET', '/api/engines/paths'),
   toolchains: () => request<Record<string, ToolchainEnvironment>>('GET', '/api/engines/toolchains'),
   providers: () => request<Providers>('GET', '/api/providers'),
@@ -258,6 +262,7 @@ export const api = {
   files: (pid: string) => request<FileNode[]>('GET', `/api/projects/${enc(pid)}/files`),
   /** data 为 base64（不含 data: 前缀）。 */
   uploadAsset: (pid: string, name: string, data: string, request_id?: string) => request<Asset>('POST', `/api/projects/${enc(pid)}/uploads`, { name, data, request_id }),
+  importLocalModel: (pid: string, path: string, request_id: string) => request<Asset>('POST', `/api/projects/${enc(pid)}/imports/local-model`, { path, request_id }),
   uploadPixelEffect: (pid: string, name: string, data: string, pixel_effect: import('./pixel-effects').PixelEffectSheet) =>
     request<Asset>('POST', `/api/projects/${enc(pid)}/uploads`, { name, data, pixel_effect }),
   composeCanvasEffect: (pid: string, body: { prompt: string; composition?: import('./effect-composition').EffectComposition | null; model_policy?: CanvasModelPolicy }) =>
@@ -280,7 +285,7 @@ export const api = {
     `/api/projects/${enc(pid)}/conversations`, { source_id: sourceId }),
   activateConversation: (pid: string, cid: string) => request<ConversationList>('POST',
     `/api/projects/${enc(pid)}/conversations/${enc(cid)}/activate`),
-  createRun: (pid: string, body: { prompt: string; conversation_id?: string; mode: RunMode; expert_roles?: string[]; generation_options?: GenerationOptions; permission_mode?: PermissionMode; expected_canvas_revision?: string | null; role?: string; skill_ids?: string[]; team_id?: string; quality?: GameQuality; review_plan?: boolean; goal_mode?: boolean; knowledge_enabled?: boolean; attachments?: AttachmentRef[]; workflow?: WorkflowMode; workflow_steps?: string[]; production_route?: ProductionRoute; creation_stage?: CreationStage; validation_brief?: ValidationBrief | null; feedback_id?: string }, requestId?: string) =>
+  createRun: (pid: string, body: { prompt: string; conversation_id?: string; mode: RunMode; tool_profile?: 'dsl_repair'; expert_roles?: string[]; generation_options?: GenerationOptions; permission_mode?: PermissionMode; expected_canvas_revision?: string | null; role?: string; skill_ids?: string[]; team_id?: string; quality?: GameQuality; review_plan?: boolean; goal_mode?: boolean; knowledge_enabled?: boolean; attachments?: AttachmentRef[]; workflow?: WorkflowMode; workflow_steps?: string[]; production_route?: ProductionRoute; creation_stage?: CreationStage; validation_brief?: ValidationBrief | null; feedback_id?: string }, requestId?: string) =>
     runSubmissions.submit(`/api/projects/${enc(pid)}/runs`,
       { ...body, ...(body.permission_mode === 'full' ? { full_access_confirmed: true } : {}) },
       submission => request<Run>('POST', `/api/projects/${enc(pid)}/runs`, submission), requestId),
@@ -326,12 +331,20 @@ export const api = {
   createCharacterWorkflow: (pid: string, nid: string, body: import('./types').CharacterCreate) =>
     request<import('./types').CharacterWorkflowResponse>('POST', `/api/projects/${enc(pid)}/canvas/${enc(nid)}/character-workflow`, body),
   changeCharacterWorkflow: (pid: string, nid: string, action: 'start' | 'approve' | 'fork' | 'external' | 'restore' | 'edit-copy' | 'validate' | 'export', body: import('./types').CharacterChange & {
-    feedback?: string; intent?: 'produce' | 'edit'; attempt_id?: string; selections?: Record<string, string>; checks?: string[]; notes?: string; result?: import('./types').CharacterExternalResult; edit_id?: string; target_slots?: string[]
+    feedback?: string; intent?: 'produce' | 'edit'; method?: string; tool?: import('./types').CharacterTool; attempt_id?: string; selections?: Record<string, string>; checks?: string[]; notes?: string; result?: import('./types').CharacterExternalResult; edit_id?: string; target_slots?: string[]
   }) => request<import('./types').CharacterWorkflowResponse>('POST', `/api/projects/${enc(pid)}/canvas/${enc(nid)}/character-workflow/${action}`, body),
-  adjustCharacterProportions: (pid: string, nid: string, body: import('./types').CharacterChange & import('./model-viewer-state').ProportionAdjustment & { source_asset_id: string }) =>
+  adjustCharacterProportions: (pid: string, nid: string, body: import('./types').CharacterChange & import('./model-viewer-state').ProportionAdjustment & { source_asset_id: string; tool?: 'blender' | 'web' }) =>
     request<import('./types').CharacterWorkflowResponse>('POST', `/api/projects/${enc(pid)}/canvas/${enc(nid)}/character-workflow/proportions`, body),
-  characterHandoff: (pid: string, nid: string, version: string, stage: string) => request<{ prompt: string }>('GET',
-    `/api/projects/${enc(pid)}/canvas/${enc(nid)}/character-workflow/handoff?version_id=${enc(version)}&stage=${enc(stage)}`),
+  assembleCharacter: (pid: string, nid: string, body: import('./types').CharacterChange & { head_fraction: number; offset: number[] }) =>
+    request<import('./types').CharacterWorkflowResponse>('POST', `/api/projects/${enc(pid)}/canvas/${enc(nid)}/character-workflow/assemble`, body),
+  returnCharacterFrames: (pid: string, nid: string, body: import('./types').CharacterChange & import('./types').CharacterRenderSequence) =>
+    request<import('./types').CharacterWorkflowResponse>('POST', `/api/projects/${enc(pid)}/canvas/${enc(nid)}/character-workflow/render-sequence`, body),
+  characterImportCheck: (pid: string, nid: string, version: string, stage: string, asset: string, tool: import('./types').CharacterTool) => request<import('./types').CharacterImportReport>('GET',
+    `/api/projects/${enc(pid)}/canvas/${enc(nid)}/character-workflow/import-check?version_id=${enc(version)}&stage=${enc(stage)}&asset_id=${enc(asset)}&tool=${enc(tool)}`),
+  repairCharacterImport: (pid: string, nid: string, body: import('./types').CharacterChange & { source_asset_id: string; tool?: import('./types').CharacterTool; clips: Partial<Record<'idle' | 'walk', number>> }) =>
+    request<import('./types').CharacterWorkflowResponse>('POST', `/api/projects/${enc(pid)}/canvas/${enc(nid)}/character-workflow/repair`, body),
+  characterHandoff: (pid: string, nid: string, version: string, stage: string, method = '') => request<{ prompt: string }>('GET',
+    `/api/projects/${enc(pid)}/canvas/${enc(nid)}/character-workflow/handoff?version_id=${enc(version)}&stage=${enc(stage)}&method=${enc(method)}`),
   characterBlenderFrame: (pid: string, nid: string) => request<{ url: string; captured_at: string; label: string }>('POST', `/api/projects/${enc(pid)}/canvas/${enc(nid)}/character-workflow/blender-frame`),
   characterAvatarSettings: (pid: string, nid: string, body: import('./types').CharacterChange & { avatar_meta: import('./types').CharacterAvatarMeta; upgrade: boolean }) =>
     request<import('./types').CharacterWorkflowResponse>('POST', `/api/projects/${enc(pid)}/canvas/${enc(nid)}/character-workflow/avatar-settings`, body),

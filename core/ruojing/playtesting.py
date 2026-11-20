@@ -23,6 +23,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from websockets.asyncio.client import connect
 
 from .engines.base import _kill_tree
+from .process_env import child_environment
 from .storage import safe_join
 from .playtest_diagnostics import PerformanceProbe, tracked_profile
 
@@ -30,8 +31,14 @@ Area = Literal["start", "controls", "progress", "ending", "restart", "layout", "
 CORE_AREAS = {"start", "controls", "progress", "ending", "restart"}
 KEYS = {"ArrowLeft": ("ArrowLeft", 37), "ArrowUp": ("ArrowUp", 38),
         "ArrowRight": ("ArrowRight", 39), "ArrowDown": ("ArrowDown", 40),
-        "Space": (" ", 32), "Enter": ("Enter", 13), "Escape": ("Escape", 27),
-        **{f"Key{c}": (c.lower(), ord(c)) for c in "WASDRQEZXCFP"}}
+        "Space": (" ", 32), "Enter": ("Enter", 13), "Escape": ("Escape", 27), "ShiftLeft": ("Shift", 16),
+        **{f"Key{c}": (c.lower(), ord(c)) for c in "ABCDEFGHIJKLMNOPQRSTUVWXYZ"},
+        **{f"Digit{c}": (c, ord(c)) for c in "0123456789"}}
+# 不开放 Ctrl、Alt、Meta 与 Tab：它们会触发浏览器行为或移走焦点。Shift 只改变按键字符。
+SHIFT = "ShiftLeft"
+SHIFTED_DIGITS = dict(zip("0123456789", ")!@#$%^&*("))
+# 同时按住的键先于本步操作按下这么久，让游戏至少处理一帧“已按住”的状态。
+HOLD_LEAD_MS = 100
 
 
 class Expectation(BaseModel):
@@ -54,7 +61,9 @@ class PlayStep(BaseModel):
     y: float = Field(0, ge=0, le=1200)
     end_x: float | None = Field(None, ge=0, le=1920)
     end_y: float | None = Field(None, ge=0, le=1200)
-    key: str = Field("Enter", max_length=30, description="ArrowLeft/Right/Up/Down、Space、Enter、Escape 或 KeyW/A/S/D/R/Q/E/Z/X/C/F/P")
+    key: str = Field("Enter", max_length=30, description="ArrowLeft/Right/Up/Down、Space、Enter、Escape、ShiftLeft、KeyA 至 KeyZ 或 Digit0 至 Digit9")
+    hold: list[str] = Field(default_factory=list, max_length=3, description="key/click/wait 期间同时按住的键，键名同 key；先按下约 0.1 秒再执行本步，结束后松开。用于边移动边闪避、按住格挡时移动、Shift 冲刺")
+    button: Literal["left", "right"] = Field("left", description="click 使用的鼠标键；right 按住 duration_ms 后松开")
     duration_ms: int = Field(150, ge=0, le=5000)
     capture: bool = False
     expect: Expectation | None = None
@@ -64,6 +73,14 @@ class PlayStep(BaseModel):
     def valid_key(self):
         if self.action == "key" and self.key not in KEYS:
             raise ValueError("仅允许游戏操作键")
+        if self.hold:
+            if self.action not in {"key", "click", "wait"}:
+                raise ValueError("hold 仅用于 key/click/wait")
+            if (set(self.hold) - set(KEYS) or len(set(self.hold)) != len(self.hold)
+                    or self.action == "key" and self.key in self.hold):
+                raise ValueError("hold 只能填不重复的游戏操作键，且不能包含本步的 key")
+        if self.button != "left" and self.action != "click":
+            raise ValueError("button 仅用于 click")
         if self.selector_index is not None and (self.action not in {"click", "touch"} or not self.selector):
             raise ValueError("selector_index 仅用于有 selector 的 click/touch")
         if self.allow_blocked and (self.action not in {"click", "touch"} or not self.selector
@@ -97,7 +114,7 @@ class PlayScenario(BaseModel):
     def bounded(self):
         if self.visual_setup is not None and self.seed is None:
             raise ValueError("受控视觉场景必须提供 seed")
-        if sum(step.duration_ms + 150 for step in self.steps) > 60000:
+        if sum(step.duration_ms + 150 + (HOLD_LEAD_MS if step.hold else 0) for step in self.steps) > 60000:
             raise ValueError("单次试玩操作时长不能超过 60 秒，请拆分场景")
         if len({len(self.steps) - 1, *(i for i, step in enumerate(self.steps) if step.capture)}) > 7:
             raise ValueError("显式关键帧加结束画面最多七张（另保留初始画面），请拆分场景")
@@ -118,7 +135,8 @@ def scenario_key(scenario: dict | None) -> str:
         if "steps" in normalized:
             normalized["steps"] = [
                 {key: value for key, value in step.items()
-                 if not (key == "allow_blocked" and value is False or key == "selector_index" and value is None)}
+                 if not (key == "allow_blocked" and value is False or key == "selector_index" and value is None
+                         or key == "hold" and value == [] or key == "button" and value == "left")}
                 for step in normalized["steps"]]
         for key, default in (("entry", "index.html"), ("standalone", False)):
             if normalized.get(key, default) == default:
@@ -166,7 +184,7 @@ def check_expectation(expect: Expectation, before: dict, after: dict) -> dict:
 
 
 @contextlib.contextmanager
-def game_server(root: Path, *, only_file: str | None = None):
+def game_server(root: Path, *, only_file: str | None = None, embedded_assets: bool = False, allowed_files=None):
     """Only serves ordinary game files; no directory listings, mutation or backend routes."""
     root = root.resolve()
     only_path = safe_join(root, only_file) if only_file is not None else None
@@ -174,6 +192,8 @@ def game_server(root: Path, *, only_file: str | None = None):
         def do_GET(self):
             try:
                 relative = unquote(urlsplit(self.path).path).lstrip("/") or "index.html"
+                if allowed_files is not None and relative not in allowed_files:
+                    raise ValueError("not part of the published build")
                 if any(part.startswith(".") for part in Path(relative).parts):
                     raise ValueError("hidden path")
                 path = safe_join(root, relative)
@@ -197,8 +217,9 @@ def game_server(root: Path, *, only_file: str | None = None):
             self.send_header("Content-Length", str(len(data)))
             self.send_header("Cache-Control", "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
+            connect_src = "'self' blob: data:" if embedded_assets or only_path is not None else "'self'"
             self.send_header("Content-Security-Policy", "sandbox allow-scripts allow-same-origin; default-src 'self' data: blob:; script-src 'self' 'unsafe-inline'; "
-                             "style-src 'self' 'unsafe-inline'; connect-src 'self'; object-src 'none'; "
+                             f"style-src 'self' 'unsafe-inline'; connect-src {connect_src}; object-src 'none'; "
                              "frame-src 'none'; worker-src 'none'; base-uri 'none'; form-action 'none'")
             self.end_headers()
             with contextlib.suppress(OSError):
@@ -384,15 +405,43 @@ async def settle_controls(cdp):
     return True
 
 
+def key_event(kind: str, name: str, shift: bool) -> dict:
+    """shift：派发时 Shift 是否已被按住。Shift 自身按下时带修饰位，松开后不带，与真实键盘一致。"""
+    key, code = KEYS[name]
+    if shift and name != SHIFT:
+        key = SHIFTED_DIGITS.get(key, key.upper() if len(key) == 1 else key)
+    event = {"type": kind, "key": key, "code": name, "windowsVirtualKeyCode": code, "nativeVirtualKeyCode": code}
+    if shift or name == SHIFT and kind == "keyDown":
+        event["modifiers"] = 8
+    if name == SHIFT:
+        event["location"] = 1
+    return event
+
+
 async def perform(cdp: CDP, step: PlayStep):
+    held = []
+    try:
+        for index, name in enumerate(step.hold):
+            held.append((name, SHIFT in step.hold[:index]))
+            await cdp.send("Input.dispatchKeyEvent", key_event("keyDown", name, held[-1][1]))
+        if held:
+            await asyncio.sleep(HOLD_LEAD_MS / 1000)
+        blocked = await _act(cdp, step, SHIFT in step.hold)
+    finally:
+        # 无论本步成功与否都松开，不能把按住的键留给后面的步骤。
+        for name, shift in reversed(held):
+            await cdp.send("Input.dispatchKeyEvent", key_event("keyUp", name, shift))
+    await asyncio.sleep(0.1)
+    return blocked
+
+
+async def _act(cdp: CDP, step: PlayStep, shift: bool):
     if step.action == "key":
-        key, code = KEYS[step.key]
-        params = {"key": key, "code": step.key, "windowsVirtualKeyCode": code, "nativeVirtualKeyCode": code}
-        await cdp.send("Input.dispatchKeyEvent", {"type": "keyDown", **params})
+        await cdp.send("Input.dispatchKeyEvent", key_event("keyDown", step.key, shift))
         try:
             await asyncio.sleep(step.duration_ms / 1000)
         finally:
-            await cdp.send("Input.dispatchKeyEvent", {"type": "keyUp", **params})
+            await cdp.send("Input.dispatchKeyEvent", key_event("keyUp", step.key, shift))
     elif step.action in {"click", "touch"}:
         x, y = step.x, step.y
         if step.selector:
@@ -418,7 +467,7 @@ async def perform(cdp: CDP, step: PlayStep):
                 raise ValueError(json.dumps(position, ensure_ascii=False))
             if not position["interactable"]:
                 if step.allow_blocked:
-                    await asyncio.sleep(step.duration_ms / 1000 + 0.1)
+                    await asyncio.sleep(step.duration_ms / 1000)
                     return position
                 raise ValueError("目标不可交互（检查可见性、透明度、禁用状态与点击命中）：" +
                                  json.dumps(position, ensure_ascii=False))
@@ -437,12 +486,20 @@ async def perform(cdp: CDP, step: PlayStep):
             finally:
                 await cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
         else:
-            await cdp.send("Input.dispatchMouseEvent", {"type": "mousePressed", "x": x, "y": y, "button": "left", "clickCount": 1})
-            await cdp.send("Input.dispatchMouseEvent", {"type": "mouseReleased", "x": x, "y": y, "button": "left", "clickCount": 1})
-            await asyncio.sleep(step.duration_ms / 1000)
+            mouse = {"x": x, "y": y, "button": step.button, "clickCount": 1, **({"modifiers": 8} if shift else {})}
+            if step.button == "right":
+                # 右键多用于格挡、瞄准这类按住的操作，所以按住整个时长再松开。
+                await cdp.send("Input.dispatchMouseEvent", {"type": "mousePressed", "buttons": 2, **mouse})
+                try:
+                    await asyncio.sleep(step.duration_ms / 1000)
+                finally:
+                    await cdp.send("Input.dispatchMouseEvent", {"type": "mouseReleased", **mouse})
+            else:
+                await cdp.send("Input.dispatchMouseEvent", {"type": "mousePressed", **mouse})
+                await cdp.send("Input.dispatchMouseEvent", {"type": "mouseReleased", **mouse})
+                await asyncio.sleep(step.duration_ms / 1000)
     elif step.action == "wait":
         await asyncio.sleep(step.duration_ms / 1000)
-    await asyncio.sleep(0.1)
 
 
 # Chromium 在 Windows 上可能把真正的浏览器进程移交给一个脱离父进程的新进程：
@@ -512,18 +569,19 @@ def _browser_start_error(browser: str, log: Path, code: int | None) -> str:
             + (tail or "浏览器未输出诊断日志；请检查浏览器路径、系统权限及安全软件拦截。"))
 
 
-async def run_scenario(browser: str, game_dir: Path, output: Path, scenario: PlayScenario) -> dict:
+async def run_scenario(browser: str, game_dir: Path, output: Path, scenario: PlayScenario, *, allowed_files=None, first_screen_only=False) -> dict:
+    steps = scenario.steps
     entry = safe_join(game_dir, scenario.entry).relative_to(game_dir.resolve()).as_posix()
     output.mkdir(parents=True, exist_ok=True)
     result = {"name": scenario.name, "device": scenario.device, "entry": entry, "standalone": scenario.standalone,
               "ok": False, "steps": [], "checks": [],
               "screenshots": [], "errors": [], "blocked_requests": [], "input_actions": [], "console_logs": []}
     process = None
-    with tracked_profile(result) as profile, game_server(game_dir, only_file=entry if scenario.standalone else None) as origin, (output / "browser.log").open("wb") as browser_log:
+    with tracked_profile(result) as profile, game_server(game_dir, only_file=entry if scenario.standalone else None, allowed_files=allowed_files) as origin, (output / "browser.log").open("wb") as browser_log:
         try:
             process = await asyncio.create_subprocess_exec(
-                *_launch_args(browser, profile), stdout=asyncio.subprocess.DEVNULL, stderr=browser_log,
-                **_spawn_options())
+                *_launch_args(browser, profile, tuple(PROBE_ARGS)), stdout=asyncio.subprocess.DEVNULL, stderr=browser_log,
+                env=child_environment(), **_spawn_options())
             async with asyncio.timeout(SCENARIO_TIMEOUT_SECONDS) as scenario_timeout:
                 lines = await _debug_port(Path(profile), process, browser, output / "browser.log")
                 async with connect(f"ws://127.0.0.1:{int(lines[0])}{lines[1]}", max_size=16_000_000, proxy=None) as socket:
@@ -618,15 +676,20 @@ async def run_scenario(browser: str, game_dir: Path, output: Path, scenario: Pla
                                 "step_index": step_index})
                             return name
 
+                        if first_screen_only:
+                            from .player_strategies import hint_steps, read_first_screen
+                            screen = await read_first_screen(cdp)
+                            result["first_screen"] = screen
+                            steps = hint_steps(screen, scenario.device)
                         await capture("初始画面")
                         await observe_models()
                         # Reserve explicit keyframes before allocating incidental
                         # assertion screenshots; an early busy scene must not crowd them out.
-                        capture_indices = {len(scenario.steps) - 1, *(i for i, step in enumerate(scenario.steps) if step.capture)}
-                        for i, step in enumerate(scenario.steps):
+                        capture_indices = {len(steps) - 1, *(i for i, step in enumerate(steps) if step.capture)}
+                        for i, step in enumerate(steps):
                             if step.expect and len(capture_indices) < 7:
                                 capture_indices.add(i)
-                        for index, step in enumerate(scenario.steps):
+                        for index, step in enumerate(steps):
                             entry = {"index": index, "action": step.model_dump()}
                             result["steps"].append(entry)
                             try:
@@ -640,12 +703,15 @@ async def run_scenario(browser: str, game_dir: Path, output: Path, scenario: Pla
                                     result.setdefault("blocked_inputs", []).append({"step": index, "label": step.label, "target": blocked})
                                 elif step.action in {"click", "key", "touch"}:
                                     result["input_actions"].append(step.action)
+                                elif step.hold:
+                                    # wait 期间按住的键同样是真实键盘输入。
+                                    result["input_actions"].append("key")
                                 if step.expect:
                                     check = check_expectation(step.expect, before, after)
                                     result["checks"].append({"step": index, "label": step.label, **check})
                                     entry["check"] = check
                                 if index in capture_indices:
-                                    entry["screenshot"] = await capture(step.label, final=index == len(scenario.steps) - 1, step_index=index)
+                                    entry["screenshot"] = await capture(step.label, final=index == len(steps) - 1, step_index=index)
                                 before = after
                                 await observe_models()
                             except (ValueError, TimeoutError) as error:
@@ -677,54 +743,43 @@ async def run_scenario(browser: str, game_dir: Path, output: Path, scenario: Pla
                 except TimeoutError:
                     _kill_tree(process.pid)
                     await process.wait()
-    result["ok"] = (not result["errors"] and len(result["steps"]) == len(scenario.steps)
+    result["ok"] = (not result["errors"] and len(result["steps"]) == len(steps)
                     and all(c["passed"] for c in result["checks"]))
     return result
 
 
-async def probe_document(browser: str, url: str, seconds: float = 6) -> tuple[str, str]:
-    """Load one page in a throwaway headless browser; return (DOM HTML, diagnostics).
-
-    Used when the dump-dom probe cannot see the page: a handed-off browser does not
-    inherit the caller's stdout, so the DOM has to be read over CDP instead.
-    """
+@contextlib.asynccontextmanager
+async def probe_page(browser: str, url: str, *, local_only=False):
+    """Open a SwiftShader-capable page in a disposable browser profile."""
     with tempfile.TemporaryDirectory(prefix="ruojing-probe-", ignore_cleanup_errors=True) as folder:
         profile = Path(folder)
         log = profile / "browser.log"
         process = None
-        html, details = "", ""
         try:
             with log.open("wb") as browser_log:
                 process = await asyncio.create_subprocess_exec(
                     *_launch_args(browser, folder, tuple(PROBE_ARGS)), stdout=asyncio.subprocess.DEVNULL,
-                    stderr=browser_log, **_spawn_options())
-                async with asyncio.timeout(seconds + 60):
-                    lines = await _debug_port(profile, process, browser, log)
-                    parts = urlsplit(url)
-                    async with connect(f"ws://127.0.0.1:{int(lines[0])}{lines[1]}", max_size=16_000_000, proxy=None) as socket:
-                        cdp = CDP(socket)
-                        cdp.origin = f"{parts.scheme}://{parts.netloc}"
-                        try:
-                            target = await cdp.send("Target.createTarget", {"url": "about:blank"}, session=False)
-                            session = await cdp.send("Target.attachToTarget",
-                                                     {"targetId": target["targetId"], "flatten": True}, session=False)
-                            cdp.session = session["sessionId"]
-                            for domain in ("Page", "Runtime", "Network"):
-                                await cdp.send(domain + ".enable")
-                            await cdp.send("Page.navigate", {"url": url})
-                            for _ in range(max(10, int(seconds * 10))):
-                                if await cdp.evaluate("document.readyState") == "complete":
-                                    break
-                                await asyncio.sleep(0.1)
-                            else:
-                                raise ValueError("页面未能完成加载")
-                            await asyncio.sleep(0.25)
-                            html = await cdp.evaluate("document.documentElement.outerHTML") or ""
-                            details = "\n".join(cdp.errors[:80])
-                        finally:
-                            with contextlib.suppress(Exception):
-                                await cdp.send("Browser.close", session=False)
-                            await cdp.close()
+                    stderr=browser_log, env=child_environment(), **_spawn_options())
+                lines = await _debug_port(profile, process, browser, log)
+                parts = urlsplit(url)
+                async with connect(f"ws://127.0.0.1:{int(lines[0])}{lines[1]}", max_size=16_000_000, proxy=None) as socket:
+                    cdp = CDP(socket)
+                    cdp.origin = f"{parts.scheme}://{parts.netloc}"
+                    try:
+                        target = await cdp.send("Target.createTarget", {"url": "about:blank"}, session=False)
+                        session = await cdp.send("Target.attachToTarget", {"targetId": target["targetId"], "flatten": True}, session=False)
+                        cdp.session = session["sessionId"]
+                        for domain in ("Page", "Runtime", "Network"):
+                            await cdp.send(domain + ".enable")
+                        if local_only:
+                            await cdp.send("Browser.setDownloadBehavior", {"behavior": "deny"}, session=False)
+                            await cdp.send("Fetch.enable", {"patterns": [{"urlPattern": prefix + "://*"} for prefix in ("http", "https")]})
+                        await cdp.send("Page.navigate", {"url": url})
+                        yield cdp
+                    finally:
+                        with contextlib.suppress(Exception):
+                            await cdp.send("Browser.close", session=False)
+                        await cdp.close()
         finally:
             if process and process.returncode is None:
                 try:
@@ -732,4 +787,16 @@ async def probe_document(browser: str, url: str, seconds: float = 6) -> tuple[st
                 except TimeoutError:
                     _kill_tree(process.pid)
                     await process.wait()
-        return html, details
+
+
+async def probe_document(browser: str, url: str, seconds: float = 6) -> tuple[str, str]:
+    """Read the DOM over CDP even when the browser launcher hands off to a child."""
+    async with asyncio.timeout(seconds + 60), probe_page(browser, url) as cdp:
+        for _ in range(max(10, int(seconds * 10))):
+            if await cdp.evaluate("document.readyState === 'complete' && location.href !== 'about:blank'"):
+                break
+            await asyncio.sleep(0.1)
+        else:
+            raise ValueError("页面未能完成加载")
+        await asyncio.sleep(0.25)
+        return await cdp.evaluate("document.documentElement.outerHTML") or "", "\n".join(cdp.errors[:80])

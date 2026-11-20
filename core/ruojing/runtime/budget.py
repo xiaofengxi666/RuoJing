@@ -1,8 +1,8 @@
 """Run-scoped admission and durable accounting for model requests.
 
 Prompt tokens are estimates, not a provider billing guarantee. Unreported and
-interrupted requests retain their reservation; requests the provider explicitly
-rejected with an HTTP 4xx (other than 408/429) release it. Completed responses
+interrupted requests retain their reservation. Explicit rejections, including
+HTTP 429 for exhausted account quota, release it. Completed responses
 can be reused if a process dies before the agent advances its checkpoint.
 """
 import asyncio
@@ -12,7 +12,7 @@ import uuid
 from copy import deepcopy
 from dataclasses import asdict
 
-from ..llm import ChatResult, LLMError, ToolCall
+from ..llm import ChatResult, LLMError, ToolCall, tracked_chat
 from ..storage import _atomic_write
 from .context import estimate_tokens
 from .rollout import JournalError, RecoveryRequired
@@ -124,7 +124,8 @@ class RunTokenBudget:
         self._persist()
 
     async def chat(self, provider, messages, tools=None, *, identity, factor=1.0, stage_id=None,
-                   on_admitted=lambda output: None, accounting=None, on_accounting=lambda data: None, **kwargs):
+                   on_admitted=lambda output: None, accounting=None, on_accounting=lambda data: None,
+                   check_pause=lambda: None, **kwargs):
         # Store only a request hash and the response. Credentials/callbacks are never part of the ledger.
         request = {key: value for key, value in kwargs.items() if not key.startswith("on_")}
         key = self._digest(dict(identity=identity, messages=messages, tools=tools, options=request))
@@ -137,6 +138,7 @@ class RunTokenBudget:
         required = prompt + min(256, output)
         async with self.condition:
             while True:
+                check_pause()
                 cached = next((e for e in reversed(self.data["entries"])
                                if e["key"] == key and e["status"] == "completed"), None)
                 if cached:
@@ -176,7 +178,7 @@ class RunTokenBudget:
         on_admitted(output)
         on_accounting(deepcopy(entry["accounting"]))
         try:
-            reply = await provider.chat(messages, tools, **{**kwargs, "max_tokens": output})
+            reply = await tracked_chat(entry["accounting"], provider, messages, tools, **{**kwargs, "max_tokens": output})
         except LLMError as error:
             # 明确拒绝的请求没有被处理，释放预留；其余异常无法确认服务商是否计费，仍按预留保守计入。
             async with self.condition:
@@ -199,6 +201,8 @@ class RunTokenBudget:
                 finally:
                     self.condition.notify_all()
             raise
+        finally:
+            on_accounting(deepcopy(entry["accounting"]))
         async with self.condition:
             estimated = False
             for name in ("prompt_tokens", "completion_tokens"):

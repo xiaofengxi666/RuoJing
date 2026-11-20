@@ -80,6 +80,7 @@ def test_render_sprites_with_empty_frames_is_not_stored(rigging, monkeypatch):
         return {"issues": [{"kind": "empty", "hard": True, "detail": "idle 第 0 帧是空白"}]}
 
     monkeypatch.setattr(svc.blender, "call", fake_call)
+    monkeypatch.setattr(svc.blender, "executable", lambda: "test-blender")
     with pytest.raises(ValueError, match="第 0 帧是空白"):
         asyncio.run(svc.render_sprites(pid, model["id"]))
     assert written and not any(Path(p).exists() for p in written)

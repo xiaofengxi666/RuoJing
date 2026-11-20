@@ -1,0 +1,12 @@
+game InputIgnored 2d
+state score: int = 0
+entity Player {
+  collider box { width 1 height 1 }
+  prop speed: float = 0
+  on update { move(input.axis2("move") * speed) }
+  on collide(c: Coin) { score += 1; destroy(c) }
+}
+entity Coin { collider sphere { radius 0.3 trigger } }
+spawn Player at (0, 0)
+spawn Coin at (3, 0)
+when score >= 1 { end(win, "ok") }

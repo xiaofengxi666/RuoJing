@@ -1,0 +1,7 @@
+game EntityFlood 2d
+entity Player {
+  collider box { width 1 height 1 }
+  on update { move(input.axis2("move") * 4); spawn(Spark, position) }
+}
+prefab Spark { collider none }
+spawn Player at (0, 0)

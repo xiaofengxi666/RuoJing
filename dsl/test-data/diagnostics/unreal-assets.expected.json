@@ -1,0 +1,11 @@
+{
+  "target": "unreal",
+  "entryPoint": "assets",
+  "ok": false,
+  "diagnostics": [
+    {
+      "code": "RJD4005",
+      "severity": "error"
+    }
+  ]
+}

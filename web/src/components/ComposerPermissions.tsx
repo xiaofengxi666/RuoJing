@@ -45,17 +45,17 @@ export default function ComposerPermissions({ value, onChange, disabled, locked 
         { value: 'auto', label: '自动审批', icon: CirclePlay, disabled: locked,
           description: '工程内常规操作自动执行，本机执行和未信任扩展仍需确认' },
         { value: 'full', label: '完全访问', icon: TriangleAlert, disabled: locked, badge: '高风险', tone: 'warning',
-          description: '允许主机文件读写、终端命令及已启用扩展，不再逐次确认' },
+          description: '允许主机文件读写、终端命令和已启用扩展，识别出的高风险命令须单次确认' },
       ]}
       note={value === 'full' ? '完全访问可修改本机文件并执行命令；任务计划确认仍由原有设置决定。' : '权限仅作用于工具操作；任务计划确认仍由原有设置决定。'}/>
     {confirming && <Modal title={<><TriangleAlert size={18}/>启用完全访问？</>} onClose={close} className="permission-risk-modal"
       footer={<><button type="button" className="btn" onClick={close}>取消</button>
         <button type="button" className="btn primary" disabled={!acknowledged} onClick={() => { onChange?.('full'); close() }}>确认启用</button></>}>
       <div className="permission-risk-content">
-        <p>此模式面向你信任的任务。专家将能在当前用户权限范围内访问本机资源，而不再逐次询问：</p>
+        <p>请仅为信任的任务启用此模式。专家将使用当前用户的主机权限。</p>
         <ul>
-          <li>读取、创建或修改本机文件，包括当前工程外的文件；</li>
-          <li>执行终端命令，访问进程、网络和本机已安装的程序；</li>
+          <li>读取、创建或修改工程外文件。主机文件工具会拒绝若境凭据配置和密钥文件。</li>
+          <li>执行终端命令。识别出删除、强制重置等高风险操作时，你需要核对命令和工作目录并确认本次执行。</li>
           <li>调用已启用且当前专家可用的扩展，包括未信任扩展。</li>
         </ul>
         <p>误操作或恶意提示可能修改、删除数据或泄露信息。参数校验、审计和任务计划确认仍然保留；制作路线只约束普通工具，不约束已经明确授权的终端命令。</p>

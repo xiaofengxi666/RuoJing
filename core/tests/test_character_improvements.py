@@ -171,6 +171,7 @@ def test_proportion_save_creates_a_new_pair_and_preserves_the_approved_source(cr
     monkeypatch.setattr(svc.blender, "executable", lambda: "synthetic-blender")
     monkeypatch.setattr(svc.blender, "call", fixed_edit)
     body = {**change(creator, endpoint, "proportions", "fixed-edit"), "source_asset_id": source["outputs"][0]["asset_id"], "height_m": 1.8, "part_names": ["Head"], "scale": .8, "offset": [0, .02, 0]}
+    assert creator.post(endpoint + "/proportions", json={**body, "tool": "web"}).status_code == 400
     response = creator.post(endpoint + "/proportions", json=body)
     assert response.status_code == 200, response.text
     version = response.json()["workflow"]["versions"][0]

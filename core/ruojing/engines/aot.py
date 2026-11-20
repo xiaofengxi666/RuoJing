@@ -14,6 +14,7 @@ import time
 from pathlib import Path
 
 from ..config import find_executable
+from ..process_env import child_environment
 from .base import BuildResult, Engine, run_process, write_if_missing
 from .web import WebEngine
 
@@ -373,7 +374,7 @@ class AOTEngine(Engine):
         if rustup and not os.environ.get("RUOJING_RUSTC"):
             try:
                 result = subprocess.run([rustup, "target", "list", "--installed"], capture_output=True, text=True,
-                                        encoding="utf-8", errors="replace", timeout=8, check=False,
+                                        encoding="utf-8", errors="replace", timeout=8, check=False, env=child_environment(),
                                         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
                 if result.returncode == 0:
                     return {line.strip() for line in result.stdout.splitlines() if line.strip()}
@@ -384,7 +385,7 @@ class AOTEngine(Engine):
             return set()
         try:
             result = subprocess.run([rustc, "--print", "sysroot"], capture_output=True, text=True,
-                                    encoding="utf-8", errors="replace", timeout=8, check=False,
+                                    encoding="utf-8", errors="replace", timeout=8, check=False, env=child_environment(),
                                     creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
             root = Path(result.stdout.strip()) / "lib" / "rustlib"
             return {target for target in (WASM_TARGET, WINDOWS_TARGET) if result.returncode == 0 and (root / target).is_dir()}

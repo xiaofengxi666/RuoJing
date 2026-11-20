@@ -51,6 +51,7 @@ class TaskResult:
     experience: dict | None = None
     peer_review_report: dict | None = None
     playtests: list[dict] = field(default_factory=list)
+    strategy_comparisons: list[dict] = field(default_factory=list)
     visual_reviews: list[dict] = field(default_factory=list)
     error: str = ""
 
@@ -69,6 +70,7 @@ class TaskResult:
             experience=deepcopy(state["experience"]) if "experience" in state else None,
             peer_review_report=deepcopy(state["peer_review_report"]) if "peer_review_report" in state else None,
             playtests=deepcopy(list((state.get("playtests") or {}).values())),
+            strategy_comparisons=deepcopy(state.get("strategy_comparisons", [])),
             visual_reviews=deepcopy(state.get("visual_reviews") or []), error=error,
         )
 
@@ -77,7 +79,7 @@ class TaskResult:
                       artifacts=deepcopy(self.artifacts), steps=self.steps, tool_errors=deepcopy(self.tool_errors),
                       diagnostics=deepcopy(self.diagnostics), changes=deepcopy(self.changes),
                       engine_checks=deepcopy(self.engine_checks), visual_reviews=deepcopy(self.visual_reviews))
-        for key in ("blender_artifacts", "qa", "experience", "peer_review_report", "playtests"):
+        for key in ("blender_artifacts", "qa", "experience", "peer_review_report", "playtests", "strategy_comparisons"):
             value = getattr(self, key)
             if value:
                 fields[key] = deepcopy(value)

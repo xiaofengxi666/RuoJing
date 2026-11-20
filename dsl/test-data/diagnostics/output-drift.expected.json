@@ -1,0 +1,11 @@
+{
+  "entryPoint": "output",
+  "ok": false,
+  "diagnostics": [
+    {
+      "code": "RJD4002",
+      "severity": "error",
+      "file": "main.js"
+    }
+  ]
+}

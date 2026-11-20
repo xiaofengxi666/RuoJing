@@ -1,0 +1,3 @@
+game Corpus 2d
+state text: string = "a"
+entity Player { on start { text -= 1 } }

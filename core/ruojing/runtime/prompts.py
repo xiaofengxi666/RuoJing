@@ -5,7 +5,7 @@ import json
 from ..acceptance import contract_hash, contract_prompt
 from ..conversations import conversation_prompt
 from ..iteration import iteration_prompt
-from ..library import context_prompt
+from ..library import context_prompt, planning_skill_prompt
 from ..llm import SYSTEM_CACHE_SPLIT
 from ..project_memory import memory_prompt
 from ..quality import quality_prompt
@@ -14,7 +14,7 @@ from .failures import brief as failure_brief
 from .handoff import task_handoff
 from .harness import ENGINE_ROLES
 from .production_routes import route_allows_tool, route_prompt
-from .creation_policy import generation_allows_tool, generation_prompt, selected_roles
+from .creation_policy import assignable_experts, generation_allows_tool, generation_prompt, selected_roles
 from .roles import shared_prompt
 from .routing import AUTO_PLANNING
 from .scheduler import optional_skip
@@ -25,7 +25,8 @@ PROGRESS_LIMIT = 400  # 非直接上游的已完成任务只给摘要
 NOTES_IN_BRIEF = 20
 
 
-def system_prompt(team, role, project: dict, run: dict | None = None, *, task: dict | None = None) -> str:
+def system_prompt(team, role, project: dict, run: dict | None = None, *, task: dict | None = None,
+                  planning_focus: str = "") -> str:
     # 稳定前缀：通用规范、角色定义与引擎指南放最前，便于跨任务/跨步命中 Prompt Cache。
     harness = team._harness(run)
     if harness is not None and role.id != "agent":
@@ -37,8 +38,10 @@ def system_prompt(team, role, project: dict, run: dict | None = None, *, task: d
                       else team.services.engine_for(project).guide(project["dimension"]))
     dynamic = [f"# 当前项目\n名称：{project['name']}\n引擎：{project['engine']}\n维度：{project['dimension'].upper()}\n"
                f"描述：{project.get('description') or '无'}"]
+    query = f"{task['title']}\n{task['instructions']}" if task else (run or {}).get("prompt", "")
     if role.id == "producer":
-        dynamic.append(roster(team, project, run))
+        query = planning_focus or query
+        dynamic.append(roster(team, project, run, query=query))
         dynamic.append("# 外部能力配置（不代表服务健康）\n" + "\n".join(
             f"- {name}（{label}）：{'已配置' if team._capability_available(name) else '未配置'}"
             for name, label in CAPABILITY_LABELS.items()) +
@@ -65,11 +68,13 @@ def system_prompt(team, role, project: dict, run: dict | None = None, *, task: d
             dynamic.append("# 目标模式（Goal Mode）\n本次运行以最终目标为导向持续推进。请严格对照目标与验收标准自检、修复，直到所有目标条件全部达成。")
         dynamic.append(attachments_prompt(run.get("attachments") or []))
         dynamic.append(contract_prompt(run.get("acceptance")))
+        if baselines := run.get("project_baselines"):
+            dynamic.append("# 创作者保留的项目回归基线\n本轮交付前由系统重放；只有创作者可更换。\n" + "\n".join(
+                f'- {item["scenario"]["name"]}（{item["scenario"]["device"]}）' for item in baselines))
         if (production := run.get("production")) and not run.get("character_stage"):
             dynamic.append(quality_prompt(production))
         if not run.get("character_stage"):
             dynamic.append(iteration_prompt(run))
-        query = f"{task['title']}\n{task['instructions']}" if task else run.get("prompt", "")
         dynamic.append(context_prompt(run.get("context", {}), role.id, query=query,
                                       skill_ids=(task or {}).get("skill_ids") or None))
         dynamic.append(memory_prompt(run.get("context", {}).get("project_memories", [])))
@@ -86,20 +91,26 @@ def system_prompt(team, role, project: dict, run: dict | None = None, *, task: d
     return f"{head}{SYSTEM_CACHE_SPLIT}{tail}" if head and tail else (head or tail)
 
 
-def roster(team, project: dict, run: dict | None) -> str:
+def roster(team, project: dict, run: dict | None, *, query: str | None = None) -> str:
     """The producer's assignable experts, generated from the loaded roles, the engine and the custom team."""
-    profile = (run or {}).get("context", {}).get("team")
-    members = {member["role"] for member in profile["members"]} if profile else None
-    if run and selected_roles(run) is not None:
-        members = selected_roles(run)
-    route = (run or {}).get("production_route", "auto")
-    lines = [f"- {r.id}（{r.name}·{r.title}）：{r.description}\n  可用工具：{', '.join(t for t in r.tools if route_allows_tool(route, t) and generation_allows_tool((run or {}).get('generation_options'), t))}" for r in team._roles(run).values()
-             if r.id != "producer" and (not r.engines or project["engine"] in r.engines)
-             and not (route == "html" and r.id == "modeler")
-             and (members is None or r.id in members)]
+    state = run or {}
+    context = state.get("context", {})
+    route = state.get("production_route", "auto")
+    experts = assignable_experts(team._roles(run), project["engine"], route,
+                                 expert_roles=state.get("expert_roles"), profile=context.get("team"))
+    lines = []
+    for expert in experts:
+        tools = [tool for tool in expert.tools if route_allows_tool(route, tool)
+                 and generation_allows_tool(state.get("generation_options"), tool)]
+        lines.append(f"- {expert.id}（{expert.name}·{expert.title}）：{expert.description}\n  可用工具：{', '.join(tools)}")
     roster = (f"# 可用专家（role id）\n本项目引擎为 {project['engine']}，只能把任务分配给以下专家：\n"
               + "\n".join(lines))
-    if any(line.startswith("- modeler（") for line in lines):
+    role_ids = [expert.id for expert in experts]
+    if query is None:
+        query = state.get("prompt", "")
+    if methods := planning_skill_prompt(context, role_ids, query):
+        roster += "\n\n" + methods
+    if "modeler" in role_ids:
         roster += "\n\n" + team.services.animation_pipeline_status()
     return roster
 

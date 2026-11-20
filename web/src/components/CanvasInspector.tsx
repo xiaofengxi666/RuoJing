@@ -153,7 +153,7 @@ function CanvasEvidence({ project, node, restore, locate, sourceState, sourcePen
         <button className="btn" onClick={() => { void api.taskChanges(run!.id, t.id).then(d => setDiffs(old => ({ ...old, [t.id]:d }))).catch(e => setError(errMsg(e))) }}>查看文件差异</button>
         {diffs[t.id] && <div>{diffs[t.id].changes.map((d,i) => <details key={i}><summary>{d.path} · {d.status}</summary><pre>{d.diff || d.reason || (d.binary ? '二进制文件' : '无文本差异')}</pre>{d.truncated && <small>差异已截断</small>}</details>)}{(diffs[t.id].incomplete || diffs[t.id].limited) && <p>部分文件差异不可用，请结合工程版本检查。</p>}</div>}
       </article>)}
-      {run?.tasks.filter(t => !t.superseded && (t.experience || t.playtests?.length)).map(t => <ExperienceDetails key={t.id} report={t.experience} attempts={t.playtests} runId={run.id} feedbackEnabled={false} />)}
+      {run?.tasks.filter(t => !t.superseded && (t.experience || t.playtests?.length || t.strategy_comparisons?.length)).map(t => <ExperienceDetails key={t.id} report={t.experience} attempts={t.playtests} comparisons={t.strategy_comparisons} runId={run.id} feedbackEnabled={false} />)}
       {versions.filter(v => v.run_id === run?.id || v.id === versions.find(v => v.run_id === run?.id)?.parent_id).map(v => <button className="btn" key={v.id} onClick={() => { void api.version(project.id, v.id).then(setDetail).catch(e => setError(errMsg(e))) }}>比较 / 恢复：{v.label}</button>)}
     </>}
     {error && <p role="alert" className="cv-workbench-error">{error}</p>}

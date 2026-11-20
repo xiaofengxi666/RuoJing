@@ -12,6 +12,7 @@ from pathlib import Path
 import subprocess
 import uuid
 
+from ..process_env import child_environment
 from .blender import Blender
 from .blender_backend import BlenderBackend, ordinary_path, plugin_directory
 from .blender_rt import BlenderBackendUnavailable, BlenderRT, BlenderRTError
@@ -121,7 +122,7 @@ class BlenderGUI:
             self._status = run_dir / "status.json"
             self._log = run_dir / "blender.log"
             config = json.dumps({"addon": str(addon), "port": port, "status": str(self._status)}, ensure_ascii=True)
-            env = os.environ.copy()
+            env = child_environment()
             for key in ("RUOJING_AUTH_TOKEN", "PYTHONPATH", "PYTHONHOME", "BLENDER_USER_SCRIPTS", "BLENDER_USER_CONFIG"):
                 env.pop(key, None)
             options = {"start_new_session": True} if os.name != "nt" else {

@@ -14,6 +14,8 @@ from datetime import datetime, timezone
 
 import httpx
 
+from .credentials import redact_strings
+
 
 class OperationError(RuntimeError):
     def __init__(self, message, *, error_code="EXECUTION_FAILED", uncertain=False):
@@ -145,8 +147,9 @@ class OperationMonitor:
 
 class ObservedModel:
     """Transparent model adapter: observe requests without changing retries or token accounting."""
-    def __init__(self, model, settings, monitor):
+    def __init__(self, model, settings, monitor, *, redact=None):
         self._model, self._settings, self._monitor = model, settings, monitor
+        self._redact = redact
 
     def __getattr__(self, name):
         return getattr(self._model, name)
@@ -158,6 +161,9 @@ class ObservedModel:
             setattr(self._model, name, value)
 
     async def chat(self, messages, tools=None, **kwargs):
+        if self._redact:
+            messages = redact_strings(messages, self._redact)
+            tools = redact_strings(tools, self._redact)
         cfg = self._settings.section("llm")
         model = kwargs.get("model") or cfg["model"]
         with self._monitor.track("llm", "chat", cfg, remote=True, target=model) as observation:

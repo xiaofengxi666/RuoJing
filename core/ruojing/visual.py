@@ -63,7 +63,7 @@ class VisualTarget(BaseModel):
 class VisualIssue(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     severity: Literal["blocker", "major", "minor"]
-    owner: Literal["designer", "artist", "modeler", "web_engineer", "vfx_engineer", "motion_designer"] = "web_engineer"
+    owner: Literal["designer", "ux_designer", "level_designer", "artist", "modeler", "web_engineer", "vfx_engineer", "motion_designer"] = "web_engineer"
     detail: str = Field(min_length=2, max_length=1000)
     expected: str = Field("", max_length=600)
     fix: str = Field("", max_length=600)

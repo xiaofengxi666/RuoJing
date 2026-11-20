@@ -1,0 +1,25 @@
+game NativeExtension 2d
+
+extern fn reportScore(value: int)
+state score: int = 0
+
+fn nextScore(current: int): int {
+  return current + 1
+}
+
+entity Player {
+  mesh box { width 1 height 1 }
+  prop speed: float = 4
+  on update {
+    move(input.axis2("move") * speed)
+  }
+  on input("action") {
+    score = nextScore(score)
+    reportScore(score)
+  }
+}
+
+spawn Player at (0, 0)
+ui {
+  text "得分: {score}" at topLeft
+}

@@ -7,3 +7,5 @@
 }
 .editor-notice { margin: 0; padding: 10px 16px; color: var(--text-2); background: var(--bg-elev); font-size: 12px; line-height: 1.6; }
 .file-editor-footer { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; padding: 10px 16px; border-top: 1px solid var(--border); color: var(--text-dim); font-size: 11px; }
+
+.dsl-monaco-host { display: block; padding: 0; min-height: 480px; }

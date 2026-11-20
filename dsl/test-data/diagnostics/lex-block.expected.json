@@ -1,0 +1,11 @@
+{
+  "ok": false,
+  "diagnostics": [
+    {
+      "code": "RJD1001",
+      "severity": "error",
+      "line": 2,
+      "col": 1
+    }
+  ]
+}

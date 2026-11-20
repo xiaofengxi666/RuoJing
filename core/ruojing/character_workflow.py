@@ -13,7 +13,8 @@ from pydantic import BaseModel, ConfigDict, Field
 from PIL import Image
 
 from .canvas_api import ID, _read, require_canvas_revision
-from .character_stages import STAGES, ALL_STAGES, STAGE_MAP, stage_prompt, workflow_stages
+from .character_stages import STAGES, ALL_STAGES, STAGE_MAP, stage_prompt, stage_spec, workflow_stages
+from .character_methods import Tool, Route, METHOD_MAP, default_method, method_options, project_file, approved_project, requires_blender, fingerprints
 from .modeling.gltf import read_glb, rig_report
 from .modeling.vrm import AvatarMeta, validate_avatar
 from .providers import image as image_providers, model3d as model_providers
@@ -38,6 +39,7 @@ class CreateIn(Strict):
     height_m: float = Field(default=1.7, ge=0.2, le=5, allow_inf_nan=False)
     delivery: Literal["glb", "vrm"] = "glb"
     avatar_meta: AvatarMeta | None = None
+    route: Route = "refined"
 
 
 class ChangeIn(Strict):
@@ -50,6 +52,7 @@ class ChangeIn(Strict):
 class StartIn(ChangeIn):
     feedback: str = Field(default="", max_length=2000)
     intent: Literal["produce", "edit"] = "produce"
+    method: str = Field(default="", max_length=40)
     target_slots: list[Annotated[str, Field(pattern=r"^[a-z_]{1,40}$")]] = Field(default_factory=list, max_length=11)
 
 
@@ -70,7 +73,7 @@ class RestoreIn(ChangeIn):
 
 
 class EditCopyIn(ChangeIn):
-    pass
+    tool: Tool | None = None
 
 
 class AvatarSettingsIn(ChangeIn):
@@ -82,12 +85,40 @@ class ValidateIn(ChangeIn):
     attempt_id: Identifier
 
 
+class AssemblyIn(ChangeIn):
+    head_fraction: float = Field(default=.18, ge=.08, le=.55, allow_inf_nan=False)
+    offset: list[Annotated[float, Field(ge=-2, le=2, allow_inf_nan=False)]] = Field(default_factory=lambda: [0, 0, 0], min_length=3, max_length=3)
+
+
 class ProportionIn(ChangeIn):
     source_asset_id: Identifier
+    tool: Literal["web", "blender"] | None = None
     part_names: list[Annotated[str, Field(min_length=1, max_length=200)]] = Field(default_factory=list, max_length=40)
     scale: float = Field(default=1, ge=.2, le=3, allow_inf_nan=False)
     offset: list[Annotated[float, Field(ge=-2, le=2, allow_inf_nan=False)]] = Field(default_factory=lambda: [0, 0, 0], min_length=3, max_length=3)
     height_m: float = Field(ge=.2, le=5, allow_inf_nan=False)
+
+
+class RepairIn(ChangeIn):
+    source_asset_id: Identifier
+    tool: Tool | None = None
+    # 标准动作名 → 文件内动作序号；不填时只采用唯一、无歧义的同名候选
+    clips: dict[Literal["idle", "walk"], Annotated[int, Field(ge=0, le=999, strict=True)]] = Field(default_factory=dict)
+
+
+class RenderRowIn(Strict):
+    name: str = Field(pattern=r"^[a-z][a-z0-9_]{0,39}$")
+    frames: list[Identifier] = Field(min_length=1, max_length=64)
+    loop: bool = True
+
+
+class RenderSequenceIn(ChangeIn):
+    stage: Literal["animation"]
+    renderer: Literal["ue", "unity", "blender", "other"]
+    view: Literal["front", "side", "three_quarter", "turntable"]
+    fps: int = Field(ge=1, le=60, strict=True)
+    anchor: tuple[Annotated[float, Field(ge=0, le=1)], Annotated[float, Field(ge=0, le=1)]] = (.5, 1.)
+    animations: list[RenderRowIn] = Field(min_length=1, max_length=9)
 
 
 class OutputIn(Strict):
@@ -95,10 +126,17 @@ class OutputIn(Strict):
     asset_id: Identifier
 
 
+class ProjectFileIn(Strict):
+    tool: Tool
+    path: str = Field(min_length=1, max_length=500)
+
+
 class StageResult(Strict):
     outputs: list[OutputIn] = Field(min_length=1, max_length=24)
     summary: str = Field(min_length=2, max_length=2000)
     working_file: str = Field(default="", max_length=500)
+    project_file: ProjectFileIn | None = None
+    tool: Tool | None = None
     evidence_urls: list[str] = Field(default_factory=list, max_length=12)
     limitations: list[Annotated[str, Field(max_length=500)]] = Field(default_factory=list, max_length=12)
 
@@ -106,6 +144,7 @@ class StageResult(Strict):
 class ExternalIn(ChangeIn):
     result: StageResult
     edit_id: Identifier | None = None
+    method: str = Field(default="", max_length=40)
     target_slots: list[Annotated[str, Field(pattern=r"^[a-z_]{1,40}$")]] = Field(default_factory=list, max_length=11)
 
 
@@ -188,7 +227,8 @@ class CharacterWorkflows:
                     image=bool(images), model3d=provider in models if provider else bool(models),
                     image_reference=any(image_providers.PROVIDERS[key].supports_reference for key in images),
                     model_multiview=bool(provider in models and model_providers.PROVIDERS[provider].supports_multiview),
-                    blender=bool(self.svc.blender.executable()), blender_live=bool(self.svc.library.blender_rt()["enabled"]))
+                    blender=bool(self.svc.blender.executable()), blender_live=bool(self.svc.library.blender_rt()["enabled"]),
+                    tripo="tripo" in models, meshy="meshy" in models)
 
     def response(self, pid, nid):
         with self.storage._lock:
@@ -198,6 +238,7 @@ class CharacterWorkflows:
             ids = set()
             for version in (state or {}).get("versions", []):
                 ids.add(version["reference_asset_id"])
+                ids.update(sheet["asset_id"] for sheet in version.get("render_sheets", []))
                 for stage in version["stages"]:
                     ids.update(o["asset_id"] for o in stage.get("repair_seed", {}).get("outputs", []))
                     for attempt in stage["attempts"]:
@@ -205,20 +246,28 @@ class CharacterWorkflows:
                     ids.update(o["asset_id"] for o in (stage.get("approval") or {}).get("outputs", []))
                     if (stage.get("approval") or {}).get("working_asset_id"):
                         ids.add(stage["approval"]["working_asset_id"])
+                    if source := approved_project(stage.get("approval") or {}):
+                        ids.add(source["asset_id"])
             assets = [asset for asset in self.storage.list_assets(pid) if asset["id"] in ids]
-            return dict(workflow=state, stages=ALL_STAGES, assets=assets,
-                        capabilities=self.capabilities(active_version(state)["provider"] if state else ""))
+            capabilities = self.capabilities(active_version(state)["provider"] if state else "")
+            return dict(workflow=state, stages=ALL_STAGES, assets=assets, capabilities=capabilities,
+                        route_stages={route: [stage_spec(s["id"], route) for s in ALL_STAGES] for route in ("refined", "quick", "free")},
+                        methods={stage["id"]: method_options(stage["id"], capabilities) for stage in ALL_STAGES})
 
     @staticmethod
     def fingerprint(body):
         value = body.model_dump(exclude={"expected_revision", "expected_canvas_revision"})
-        for key, default in (("delivery", "glb"), ("avatar_meta", None)):
+        for key, default in (("delivery", "glb"), ("avatar_meta", None), ("route", "refined"), ("method", ""), ("tool", None)):
             if value.get(key) == default:
                 value.pop(key, None)
         # Preserve receipts created before these optional studio fields existed.
         for key, default in (("intent", "produce"), ("notes", ""), ("edit_id", None), ("target_slots", [])):
             if value.get(key) == default:
                 value.pop(key, None)
+        if isinstance(value.get("result"), dict):
+            for key in ("tool", "project_file"):
+                if value["result"].get(key) is None:
+                    value["result"].pop(key, None)
         payload = dict(operation=type(body).__name__, body=value)
         return hashlib.sha256(json.dumps(payload, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
 
@@ -270,7 +319,7 @@ class CharacterWorkflows:
                 raise HTTPException(400, "请先保存这个 3D 节点")
             _, reference = self.asset(pid, body.reference_asset_id, "image")
             version = dict(id=new_id("cv"), name="版本 1", created_at=now(), parent_id=None,
-                           **body.model_dump(include={"brief", "reference_asset_id", "provider", "candidate_count", "height_m", "delivery", "avatar_meta"}),
+                           **body.model_dump(include={"brief", "reference_asset_id", "provider", "candidate_count", "height_m", "delivery", "avatar_meta", "route"}),
                            reference_sha256=digest(reference), stages=[dict(id=s["id"], attempts=[], approval=None) for s in workflow_stages(body.delivery)])
             if not version["provider"]:
                 configured = [key for key, cls in model_providers.PROVIDERS.items() if cls(self.svc.settings.get(f"model3d.{key}", {})).configured()]
@@ -290,7 +339,8 @@ class CharacterWorkflows:
             approval = phase.get("approval")
             if not approval:
                 break
-            for output in [*approval["outputs"], *([dict(asset_id=approval["working_asset_id"], sha256=approval["working_sha256"])] if approval.get("working_asset_id") else [])]:
+            source = approved_project(approval)
+            for output in [*approval["outputs"], *([source] if source else [])]:
                 _, path = self.asset(pid, output["asset_id"])
                 if digest(path) != output["sha256"]:
                     raise HTTPException(409, f"已确认的「{STAGE_MAP[phase['id']]['title']}」文件已改变，请从该阶段返工")
@@ -300,12 +350,15 @@ class CharacterWorkflows:
         for phase in version["stages"]:
             if approval := phase.get("approval"):
                 values[phase["id"]] = dict(outputs=approval["outputs"])
-                if aid := approval.get("working_asset_id"):
-                    asset, path = self.asset(pid, aid, "file")
-                    values[phase["id"]]["working_file"] = str(path)
+                if source := approved_project(approval):
+                    asset, path = self.asset(pid, source["asset_id"], "file")
+                    values[phase["id"]]["project_file"] = dict(tool=source["tool"], path=str(path))
+                    if source["tool"] == "blender":
+                        values[phase["id"]]["working_file"] = str(path)
+                values[phase["id"]]["tool"] = approval.get("tool", "blender" if approval.get("working_asset_id") else "other")
         return values
 
-    def handoff(self, pid, nid, version_id, stage):
+    def handoff(self, pid, nid, version_id, stage, method=""):
         with self.storage._lock:
             state = self.read(pid, nid)
             if not state:
@@ -313,7 +366,9 @@ class CharacterWorkflows:
             version = next((v for v in state["versions"] if v["id"] == version_id), None)
             if not version or stage not in STAGE_MAP:
                 raise HTTPException(404, "版本或阶段不存在")
-            phase = next(s for s in version["stages"] if s["id"] == stage)
+            phase = next((s for s in version["stages"] if s["id"] == stage), None)
+            if phase is None:
+                raise HTTPException(404, "该版本没有此阶段")
             if state["active_version_id"] != version_id or next_stage(version) is not phase:
                 raise HTTPException(409, "只能交接当前待完成阶段")
             self.verify_inputs(pid, version)
@@ -325,11 +380,25 @@ class CharacterWorkflows:
             repair = self.repair_inputs(pid, version, phase, phase.get("repair_targets", []))
             for output in repair.get("previous_outputs", []):
                 paths[output["asset_id"]] = str(self.asset(pid, output["asset_id"])[1])
-            prompt = stage_prompt(version, stage, dict(id=new_id("external"), feedback=version.get("feedback", ""), **repair), inputs, self.storage.game_dir(pid))
+            chosen = self.resolve_method(version, stage, method, "external")
+            prompt = stage_prompt(version, stage, dict(id=new_id("external"), method=chosen["id"], tool=chosen["tool"], feedback=version.get("feedback", ""), **repair), inputs, self.storage.game_dir(pid))
             prompt += ("\n\n外部 Agent 交接说明：以上工具名为工作台内部接口；在外部聊天中使用你实际具备的等效工具，不能声称已经调用工作台。"
-                       "完成后返回各槽位的实际文件路径、制作摘要、限制，以及相对于 game 目录的 .blend 路径。用户会导入图片/GLB并手动登记，不需要在外部调用 submit_character_stage。"
+                       "完成后返回各槽位的实际文件路径、制作摘要、限制和来源工具；工程文件按所选路线要求提供。用户会导入图片/GLB并手动登记，不需要在外部调用 submit_character_stage。"
                        "下面是本机输入文件路径；如果你的环境不能访问，请先告知用户。\n" + json.dumps(paths, ensure_ascii=False))
             return dict(prompt=prompt)
+
+    @staticmethod
+    def resolve_method(version, stage, method="", mode="agent"):
+        method = method or default_method(version, stage)
+        # Uploading references/candidates is always possible without a generation service.
+        if mode != "agent" and method in {"image_agent", "model_agent"}:
+            method = "other"
+        selected = METHOD_MAP.get(method)
+        if not selected or stage not in selected["stages"] or mode not in selected["modes"]:
+            raise HTTPException(400, "此做法不适用于当前阶段或执行方式")
+        if version.get("route", "refined") == "refined" and stage not in {"references", "candidates"} and selected["tool"] != "blender":
+            raise HTTPException(400, "精修路线保留 Blender 工程要求；其他工具请使用快速或自由路线")
+        return selected
 
     def ensure_no_pending(self, phase):
         for attempt in phase["attempts"]:
@@ -386,9 +455,11 @@ class CharacterWorkflows:
                 if not edit or edit.get("submitted_at") or edit["base_attempt_id"] != latest or body.result.working_file != edit["working_file"]:
                     raise HTTPException(409, "编辑副本已被使用或阶段产物已更新，请重新准备编辑副本")
             repair = self.repair_inputs(pid, version, phase, body.target_slots or phase.get("repair_targets", []), freeze=True)
-            result = self.validate_result(pid, version, phase["id"], self.merge_repair(pid, repair, body.result))
+            chosen = self.resolve_method(version, phase["id"], body.method or (edit.get("tool", "blender") if edit else ""), "external")
+            tool = body.result.tool or ("blender" if body.result.working_file else chosen["tool"])
+            result = self.validate_result(pid, version, phase["id"], self.merge_repair(pid, repair, body.result), tool=tool)
             phase["attempts"].append(dict(id=new_id("ca"), request_id=body.request_id, run_id=None,
-                source="blender" if edit else "external", status="review", run_status=None, created_at=now(), feedback="", error="", result=result, **repair))
+                source="blender" if edit and tool == "blender" else "external", tool=tool, method=chosen["id"], status="review", run_status=None, created_at=now(), feedback="", error="", result=result, **repair))
             phase.pop("repair_targets", None)
             if edit:
                 edit["submitted_at"] = now()
@@ -403,23 +474,29 @@ class CharacterWorkflows:
             for output in result["outputs"]:
                 if digest(self.asset(pid, output["asset_id"])[1]) != output["sha256"]:
                     raise HTTPException(409, "当前产物已改变，请重新登记后再编辑")
-            working = result.get("working_file")
+            working = project_file(result)
             if working:
                 path = safe_join(self.storage.game_dir(pid), working["path"])
                 if not path.is_file() or digest(path) != working["sha256"]:
                     raise HTTPException(409, "当前 Blender 工程已改变，请重新登记后再编辑")
-                return dict(outputs=result["outputs"], working_file=str(path), sha256=working["sha256"])
+                return dict(outputs=result["outputs"], project_file={**working, "path": str(path)},
+                            working_file=str(path) if working["tool"] == "blender" else None, sha256=working["sha256"])
+            return dict(outputs=result["outputs"], project_file=None, working_file=None)
         # A branch can continue from the original stage's confirmed result.
         candidates = [phase.get("seed"), *[s.get("approval") for s in reversed(version["stages"][:version["stages"].index(phase)])]]
         for approval in candidates:
-            if approval and approval.get("working_asset_id"):
+            if approval and approval.get("outputs"):
                 for output in approval["outputs"]:
                     if digest(self.asset(pid, output["asset_id"])[1]) != output["sha256"]:
                         raise HTTPException(409, "编辑来源模型已改变，请重新选择版本")
-                _, path = self.asset(pid, approval["working_asset_id"], "file")
-                if digest(path) != approval["working_sha256"]:
-                    raise HTTPException(409, "编辑来源工程已改变，请重新选择版本")
-                return dict(outputs=approval["outputs"], working_file=str(path), sha256=approval["working_sha256"])
+                source = approved_project(approval)
+                if source:
+                    _, path = self.asset(pid, source["asset_id"], "file")
+                    if digest(path) != source["sha256"]:
+                        raise HTTPException(409, "编辑来源工程已改变，请重新选择版本")
+                    return dict(outputs=approval["outputs"], project_file={**source, "path": str(path)},
+                                working_file=str(path) if source["tool"] == "blender" else None, sha256=source["sha256"])
+                return dict(outputs=approval["outputs"], project_file=None, working_file=None)
         return None
 
     def edit_copy(self, pid, nid, body):
@@ -428,24 +505,38 @@ class CharacterWorkflows:
             if version is None:
                 return
             if state["active_version_id"] != version["id"] or next_stage(version) is not phase or phase["id"] in {"references", "candidates"}:
-                raise HTTPException(409, "请在当前待完成的 Blender 制作阶段准备编辑副本；已确认阶段请先建立新版本")
+                raise HTTPException(409, "请在当前待完成的模型制作阶段准备编辑副本；已确认阶段请先建立新版本")
             self.ensure_no_pending(phase)
             self.verify_inputs(pid, version)
             source = self.source_result(pid, version, phase)
-            if not source:
+            if not source or (version.get("route", "refined") == "refined" and not source.get("working_file")):
                 raise HTTPException(400, "还没有可编辑工程，请先让建模 Agent 完成本阶段并保存 .blend")
             if len(phase.get("edits", [])) >= 12:
                 raise HTTPException(409, "本阶段已有 12 个编辑副本，请创建新版本继续")
             eid = new_id("edit")
-            relative = f"character-studio/{version['id']}/{phase['id']}/{eid}/working.blend"
+            project = source.get("project_file")
+            if project and body.tool and body.tool != project["tool"]:
+                project = None
+            if project:
+                original = Path(project["path"])
+                suffix, expected = original.suffix, project["sha256"]
+            else:
+                if len(source["outputs"]) != 1:
+                    raise HTTPException(400, "头身仍为独立候选，请先在所选工具拼装并导回一个 GLB")
+                original = self.asset(pid, source["outputs"][0]["asset_id"], "model")[1]
+                suffix, expected = original.suffix, source["outputs"][0]["sha256"]
+            relative = f"character-studio/{version['id']}/{phase['id']}/{eid}/working{suffix}"
             target = safe_join(self.storage.game_dir(pid), relative)
             target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(source["working_file"], target)
-            if digest(target) != source["sha256"]:
+            shutil.copyfile(original, target)
+            if digest(target) != expected:
                 raise HTTPException(409, "复制期间工程已改变，请重新登记最新工程")
+            tool = body.tool or (project["tool"] if project else "other")
+            working = str(Path(relative).with_suffix(".blend")).replace("\\", "/") if tool == "blender" else ""
             phase.setdefault("edits", []).append(dict(id=eid, created_at=now(), request_id=body.request_id,
                 base_attempt_id=phase["attempts"][-1]["id"] if phase["attempts"] else None,
-                working_file=relative, absolute_path=str(target), directory=str(target.parent), source_sha256=source["sha256"]))
+                working_file=working, project_file=dict(tool=project["tool"], path=relative) if project else None,
+                input_file=relative, tool=tool, absolute_path=str(target), directory=str(target.parent), source_sha256=expected))
             self.receipt(state, body)
             self.save(state)
 
@@ -487,6 +578,7 @@ class CharacterWorkflows:
                 version["stages"].append(dict(id="avatar", attempts=[], approval=None))
                 version.pop("final_asset_id", None); version.pop("completed_at", None)
                 version.pop("delivery_package", None)
+                version.pop("render_sheets", None)
                 state["versions"].append(version); state["active_version_id"] = version["id"]
             elif version.get("delivery") != "vrm" or any(s["id"] == "avatar" and s["attempts"] for s in version["stages"]):
                 raise HTTPException(409, "请在 VRM 阶段开始前保存信息；已开始制作时请从 VRM 阶段建立新版本")
@@ -519,9 +611,11 @@ class CharacterWorkflows:
             if phase["id"] == "avatar" and not version.get("avatar_meta"):
                 raise HTTPException(400, "请先在工作台保存角色名称、作者与使用条件")
             self.verify_inputs(pid, version)
+            chosen = self.resolve_method(version, phase["id"], "blender" if body.intent == "edit" else body.method)
             capabilities = self.capabilities(version["provider"])
-            labels = dict(llm="大语言模型连接", image="图片生成服务", image_reference="支持参考图编辑的图片服务", model3d="所选 3D 生成服务", blender="Blender 路径", blender_live="扩展中的 Blender 实时通道")
-            missing = [labels[key] for key in STAGE_MAP[phase["id"]]["requires"] if not capabilities[key]]
+            labels = dict(llm="大语言模型连接", image="图片生成服务", image_reference="支持参考图编辑的图片服务", model3d="所选 3D 生成服务", blender="Blender 路径", blender_live="扩展中的 Blender 实时通道", tripo="Tripo 绑骨服务", meshy="Meshy 绑骨服务")
+            required = STAGE_MAP[phase["id"]]["requires"] if version.get("route", "refined") == "refined" else chosen["requires"]
+            missing = [labels[key] for key in required if not capabilities[key]]
             if body.intent == "edit":
                 if phase["id"] in {"references", "candidates"}:
                     raise HTTPException(400, "此阶段请先完成图片与候选选择，之后进入 Blender 编辑")
@@ -543,11 +637,12 @@ class CharacterWorkflows:
             attempt = dict(id=new_id("ca"), request_id=body.request_id,
                            run_id=self.team.gateway.identity(pid, "character-workflow", body.request_id),
                            status="prepared", run_status="queued", created_at=now(), feedback=body.feedback or version.get("feedback", ""), error="")
+            attempt.update(method=chosen["id"], tool=version["provider"] if chosen["id"] == "model_agent" and version["provider"] in {"tripo", "meshy"} else chosen["tool"])
             targets = body.target_slots or phase.get("repair_targets", [])
             attempt.update(self.repair_inputs(pid, version, phase, targets, freeze=True))
             inputs = self.inputs(pid, version)
             if body.intent == "edit":
-                if source := self.source_result(pid, version, phase):
+                if (source := self.source_result(pid, version, phase)) and source.get("working_file"):
                     # Give the Agent its own source copy, not a mutable previous attempt.
                     target = safe_join(self.storage.game_dir(pid), f"character-studio/{version['id']}/{phase['id']}/{attempt['id']}/input.blend")
                     target.parent.mkdir(parents=True, exist_ok=True)
@@ -571,8 +666,11 @@ class CharacterWorkflows:
                 self.save(state)
                 raise HTTPException(409, "任务尚未确认启动，可继续提交：" + str(error)[:300]) from None
 
-    def validate_result(self, pid, version, stage, body):
+    def validate_result(self, pid, version, stage, body, tool=None):
         spec = STAGE_MAP[stage]
+        tool = body.tool or tool or (body.project_file.tool if body.project_file else "blender" if body.working_file or stage not in {"references", "candidates"} and version.get("route", "refined") == "refined" else "other")
+        if not any(method["tool"] == tool and stage in method["stages"] for method in METHOD_MAP.values()):
+            raise HTTPException(400, "此工具不适合本阶段的产物契约")
         avatar_report = None
         groups = {slot["id"]: [] for slot in spec["slots"]}
         seen, outputs = set(), []
@@ -624,17 +722,29 @@ class CharacterWorkflows:
             required = version["candidate_count"] if slot["select"] else 1
             if len(groups[slot["id"]]) != required:
                 raise HTTPException(400, f"「{slot['label']}」需要 {required} 个真实产物，当前 {len(groups[slot['id']])} 个")
-        working = None
-        if stage in {"materials", "proportions", "rigging", "animation", "avatar"}:
+        working = project = None
+        requested = body.project_file
+        if requested and requested.tool != tool:
+            raise HTTPException(400, "工程文件的工具与实际来源不一致")
+        if body.working_file and (tool != "blender" or requested and requested.path != body.working_file):
+            raise HTTPException(400, "working_file 只用于同一路径的 Blender 工程")
+        required = stage in {"materials", "proportions", "rigging", "animation", "avatar"} and (version.get("route", "refined") == "refined" or tool == "blender")
+        if required and tool != "blender":
+            raise HTTPException(400, "精修路线仍需登记 Blender 产物与工程")
+        project_path = requested.path if requested else body.working_file
+        if required or project_path:
             try:
-                path = safe_join(self.storage.game_dir(pid), body.working_file)
+                path = safe_join(self.storage.game_dir(pid), project_path)
                 with path.open("rb") as source:
-                    valid = path.suffix.lower() == ".blend" and source.read(7) == b"BLENDER"
+                    header = source.read(7)
+                    valid = bool(header) and (path.suffix.lower() == ".blend" and header == b"BLENDER" if tool == "blender" else path.suffix.lower() != ".blend")
                 if not valid:
-                    raise ValueError("请保存未压缩的 Blender 工程")
-                working = dict(path=path.relative_to(self.storage.game_dir(pid)).as_posix(), sha256=digest(path), url=self.storage.url(pid, path))
+                    raise ValueError("工程格式与所选工具不一致")
+                project = dict(tool=tool, path=path.relative_to(self.storage.game_dir(pid)).as_posix(), sha256=digest(path), url=self.storage.url(pid, path))
+                if tool == "blender":
+                    working = {key: value for key, value in project.items() if key != "tool"}
             except (ValueError, OSError):
-                raise HTTPException(400, "缺少有效的 .blend 工程，请在当前项目内保存可编辑源文件") from None
+                raise HTTPException(400, "缺少有效的 .blend 工程，请在当前项目内保存未压缩源文件" if tool == "blender" else "工程文件不存在或不属于当前项目") from None
         evidence = []
         for url in body.evidence_urls:
             parsed = urlsplit(url)
@@ -649,7 +759,7 @@ class CharacterWorkflows:
             except (ValueError, OSError):
                 raise HTTPException(400, "评审证据文件不存在") from None
             evidence.append(self.storage.url(pid, path))
-        return dict(outputs=outputs, working_file=working, evidence_urls=evidence, summary=body.summary, limitations=body.limitations,
+        return dict(outputs=outputs, tool=tool, project_file=project, working_file=working, evidence_urls=evidence, summary=body.summary, limitations=body.limitations,
                     **({"avatar_report": avatar_report} if avatar_report else {}))
 
     def publish(self, pid, run_id, body):
@@ -666,9 +776,10 @@ class CharacterWorkflows:
             attempt = next((a for a in phase["attempts"] if a["id"] == meta["attempt_id"] and a["run_id"] == run_id), None)
             if not attempt or phase["attempts"][-1] is not attempt or phase.get("approval"):
                 raise HTTPException(409, "本次尝试已被替代或已经确认")
-            result = self.validate_result(pid, version, phase["id"], self.merge_repair(pid, attempt, body))
+            result = self.validate_result(pid, version, phase["id"], self.merge_repair(pid, attempt, body), tool=attempt.get("tool"))
             if attempt.get("result") != result:
                 attempt["result"] = result
+                attempt["tool"] = result["tool"]
                 phase.pop("repair_targets", None)
                 self.save(state)
             return dict(registered=True, stage=phase["id"], outputs=result["outputs"], next="等待 Agent 结束，再由用户检查并确认；不能自行进入下一阶段")
@@ -702,12 +813,15 @@ class CharacterWorkflows:
             attempt = phase["attempts"][-1] if phase["attempts"] else None
             if not attempt or attempt["id"] != body.attempt_id or attempt["status"] != "review":
                 raise HTTPException(409, "Agent 尚未结束或尚未提交完整产物")
-            spec, result = STAGE_MAP[phase["id"]], attempt["result"]
+            spec, result = stage_spec(phase["id"], version.get("route", "refined")), attempt["result"]
             if phase is version["stages"][-1]:
                 report = attempt.get("validation") or {}
-                expected = dict(model=result["outputs"][0]["sha256"], working=(result.get("working_file") or {}).get("sha256"))
+                expected = fingerprints(result)
                 if report.get("status") != "passed" or report.get("fingerprints") != expected:
-                    raise HTTPException(409, "最终交付需要先通过实际 Blender 检查，再确认外观")
+                    raise HTTPException(409, "最终交付需要先通过实际 Blender 检查，再确认外观" if requires_blender(version, result) else "最终交付需要结构与测量检查通过，再确认外观")
+                if report.get("layers") and any(report["layers"].get(layer, {}).get("status") != "passed" for layer in
+                    (["structure", "measurement", "tool"] if requires_blender(version, result) else ["structure", "measurement"])):
+                    raise HTTPException(409, "最终交付的必要检查层尚未通过，不能将无法判断记为合格")
             if set(body.checks) != set(spec["checks"]):
                 raise HTTPException(400, "请逐项检查并确认本阶段的验收项")
             selected = []
@@ -723,7 +837,7 @@ class CharacterWorkflows:
             for output in selected:
                 if digest(self.asset(pid, output["asset_id"])[1]) != output["sha256"]:
                     raise HTTPException(409, "产物在登记后被修改，请让 Agent 重新登记")
-            working = result.get("working_file")
+            working = project_file(result)
             if working:
                 try:
                     valid = digest(safe_join(self.storage.game_dir(pid), working["path"])) == working["sha256"]
@@ -732,14 +846,17 @@ class CharacterWorkflows:
                 if not valid:
                     raise HTTPException(409, "Blender 工程在登记后被修改或删除，请重新登记")
             approval = dict(attempt_id=attempt["id"], at=now(), checks=body.checks, selections=body.selections, notes=body.notes,
-                            outputs=[self.freeze_asset(pid, o, version["name"] + " / " + spec["short"]) for o in selected])
+                            tool=result.get("tool", "blender" if working else "other"), outputs=[self.freeze_asset(pid, o, version["name"] + " / " + spec["short"]) for o in selected])
             if attempt.get("validation"):
                 approval["validation"] = copy.deepcopy(attempt["validation"])
             if working:
-                target = self.storage.new_asset_path(pid, "file", ".blend", "character_approved")
+                suffix = Path(working["path"]).suffix
+                target = self.storage.new_asset_path(pid, "file", suffix, "character_approved")
                 shutil.copyfile(safe_join(self.storage.game_dir(pid), working["path"]), target)
-                asset = self.storage.add_asset(pid, "file", target, name=version["name"] + " / " + spec["short"] + ".blend", source="character_workflow")
-                approval.update(working_asset_id=asset["id"], working_sha256=working["sha256"])
+                asset = self.storage.add_asset(pid, "file", target, name=version["name"] + " / " + spec["short"] + suffix, source="character_workflow")
+                approval["project_file"] = dict(tool=working["tool"], asset_id=asset["id"], path=asset["path"], sha256=working["sha256"], url=asset["url"])
+                if working["tool"] == "blender":
+                    approval.update(working_asset_id=asset["id"], working_sha256=working["sha256"])
             phase["approval"] = approval
             if phase is version["stages"][-1]:
                 version.update(final_asset_id=approval["outputs"][0]["asset_id"], completed_at=now())
@@ -769,6 +886,7 @@ class CharacterWorkflows:
                            created_at=now(), feedback=body.feedback, forked_from=body.stage)
             version.pop("final_asset_id", None)
             version.pop("delivery_package", None)
+            version.pop("render_sheets", None)
             version.pop("completed_at", None)
             version["stages"][index:] = [dict(id=s["id"], attempts=[], approval=None) for s in specs[index:]]
             original_phase = original["stages"][index]
@@ -825,8 +943,8 @@ async def fork_version(request: Request, pid: str, nid: str, body: ForkIn):
 
 
 @router.get("/handoff")
-def get_handoff(request: Request, pid: str, nid: str, version_id: str, stage: str):
-    return manager(request).handoff(pid, nid, version_id, stage)
+def get_handoff(request: Request, pid: str, nid: str, version_id: str, stage: str, method: str = ""):
+    return manager(request).handoff(pid, nid, version_id, stage, method)
 
 
 @router.post("/restore")
@@ -906,9 +1024,40 @@ async def adjust_proportions(request: Request, pid: str, nid: str, body: Proport
     return svc.response(pid, nid)
 
 
+@router.post("/assemble")
+async def assemble_character(request: Request, pid: str, nid: str, body: AssemblyIn):
+    from .character_delivery import assemble
+    svc = manager(request)
+    await assemble(svc, pid, nid, body)
+    return svc.response(pid, nid)
+
+
+@router.get("/import-check")
+async def check_import(request: Request, pid: str, nid: str, version_id: str, stage: str, asset_id: str, tool: Tool | None = None):
+    """只读：实测一个已导入但尚未登记的模型，返回检查结果与可自动修复的问题。"""
+    from .character_delivery import import_check
+    return await import_check(manager(request), pid, nid, version_id, stage, asset_id, tool)
+
+
+@router.post("/repair")
+async def repair_import(request: Request, pid: str, nid: str, body: RepairIn):
+    from .character_delivery import repair
+    svc = manager(request)
+    await repair(svc, pid, nid, body)
+    return svc.response(pid, nid)
+
+
 @router.post("/export")
 def export_character(request: Request, pid: str, nid: str, body: ChangeIn):
     from .character_delivery import export
     svc = manager(request)
     export(svc, pid, nid, body)
+    return svc.response(pid, nid)
+
+
+@router.post("/render-sequence")
+def submit_render_sequence(request: Request, pid: str, nid: str, body: RenderSequenceIn):
+    from .character_renders import register_sequence
+    svc = manager(request)
+    register_sequence(svc, pid, nid, body)
     return svc.response(pid, nid)

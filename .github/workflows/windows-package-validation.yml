@@ -20,12 +20,14 @@ jobs:
           cache: npm
           cache-dependency-path: |
             web/package-lock.json
+            dsl/package-lock.json
             desktop/package-lock.json
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
       - uses: dtolnay/rust-toolchain@stable
       - run: npm ci --prefix web
+      - run: npm ci --prefix dsl
       - run: npm ci --prefix desktop
       - name: Build installer and run packaged Core smoke checks
         run: npm --prefix desktop run dist

@@ -170,6 +170,43 @@ def test_capabilities_endpoint_is_authenticated_and_read_only(tmp_path, monkeypa
         assert client.get("/api/capabilities/status", headers={"Authorization": "Bearer invalid"}).status_code == 401
 
 
+def test_project_doctor_scopes_checks_and_cli_exit_status(tmp_path, monkeypatch, capsys):
+    import json
+    from ruojing import cli
+
+    monkeypatch.setenv("RUOJING_HOME", str(tmp_path))
+    with creator_client(monkeypatch) as http:
+        pid = http.post("/api/projects", json={"name": "Doctor", "engine": "web", "dimension": "2d"}).json()["id"]
+        path = f"/api/projects/{pid}/doctor"
+        assert http.get(path, headers={"Authorization": ""}).status_code == 401
+        assert http.get("/api/projects/prj_missing/doctor").status_code == 404
+        assert http.get(path + "?task=invalid").status_code == 422
+        svc = http.app.state.services
+        monkeypatch.setattr(svc.engines["web"], "browser", lambda: None)
+        browser = http.get(path).json()
+        assert browser["task"] == "playtest" and browser["status"] == "fail"
+        assert {c["id"] for c in browser["checks"]} == {"model", "tools", "browser"}
+        limit = {"pattern": "fixture", "context_window": 32768, "max_output": 2048, "tools": False}
+        svc.settings.update({"llm": {"base_url": "http://localhost/v1", "model": "fixture",
+                                     "model_limits": [limit]}})
+        svc.storage.update_project(pid, production_route="blender")
+        blender = http.get(path).json()
+        assert blender["task"] == "blender"
+        rows = {c["id"]: c for c in blender["checks"]}
+        assert rows["tools"]["status"] == "fail" and rows["bridge"]["settings"] == "extensions"
+        assert "browser" not in rows
+        class Client:
+            def request(self, method, url):
+                return http.request(method, url).json()
+        monkeypatch.setattr(cli, "CoreClient", lambda url: Client())
+        assert cli.main(["doctor", "--project", pid, "--task", "playtest", "--json"]) == 1
+        assert json.loads(capsys.readouterr().out)["task"] == "playtest"
+        monkeypatch.setattr(svc.engines["web"], "browser", lambda: "browser.exe")
+        svc.settings.update({"llm": {"model_limits": [{**limit, "tools": True}]}})
+        assert cli.main(["doctor", "--project", pid, "--task", "playtest"]) == 0
+        assert "browser.exe" in capsys.readouterr().out
+
+
 @pytest.mark.parametrize("status", [401, 429, 503])
 def test_poll_failure_does_not_claim_a_remote_generation_was_stopped(status):
     from ruojing.providers.model3d import Model3DError, _poll

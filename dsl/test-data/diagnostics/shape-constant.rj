@@ -1,0 +1,3 @@
+game Corpus 2d
+state size: float = 2
+entity Player { mesh sphere { radius size } }

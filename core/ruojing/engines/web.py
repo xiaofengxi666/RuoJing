@@ -21,7 +21,19 @@ ROOT = Path(__file__).resolve().parents[3]
 THREE_SOURCES = [Path(__file__).with_name("vendor") / "three", ROOT / "web" / "node_modules" / "three"]
 # LICENSE 随游戏一起复制：扩展文件没有版权头，MIT 要求随副本保留许可声明（游戏可能被售卖分发）。
 THREE_FILES = ["build/three.module.js", "build/three.core.js", "examples/jsm/loaders/GLTFLoader.js",
-               "examples/jsm/utils/BufferGeometryUtils.js", "examples/jsm/controls/OrbitControls.js", "LICENSE"]
+               "examples/jsm/utils/BufferGeometryUtils.js", "examples/jsm/controls/OrbitControls.js",
+               # 后处理链：EffectComposer 依赖 ShaderPass/MaskPass，UnrealBloomPass 依赖 CopyShader
+               # 与 LuminosityHighPassShader，OutputPass/FXAAPass/FilmPass 依赖各自的 Shader。
+               "examples/jsm/postprocessing/EffectComposer.js", "examples/jsm/postprocessing/RenderPass.js",
+               "examples/jsm/postprocessing/ShaderPass.js", "examples/jsm/postprocessing/Pass.js",
+               "examples/jsm/postprocessing/MaskPass.js", "examples/jsm/postprocessing/UnrealBloomPass.js",
+               "examples/jsm/postprocessing/OutputPass.js", "examples/jsm/postprocessing/FXAAPass.js",
+               "examples/jsm/postprocessing/FilmPass.js", "examples/jsm/shaders/CopyShader.js",
+               "examples/jsm/shaders/LuminosityHighPassShader.js", "examples/jsm/shaders/OutputShader.js",
+               "examples/jsm/shaders/FXAAShader.js", "examples/jsm/shaders/VignetteShader.js",
+               "examples/jsm/shaders/FilmShader.js",
+               # 技能包 three.js 正文推荐的两项：带骨骼模型多实例克隆，无 HDR 文件时的 PBR 环境光。
+               "examples/jsm/utils/SkeletonUtils.js", "examples/jsm/environments/RoomEnvironment.js", "LICENSE"]
 BROWSERS = ["C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe",
             "C:/Program Files/Microsoft/Edge/Application/msedge.exe",
             "C:/Program Files/Google/Chrome/Application/chrome.exe",
@@ -65,28 +77,30 @@ canvas { display: block; width: 100vw; height: 100vh; }
 """
 
 MAIN_2D = """// {name} — Canvas 2D 小游戏入口。
+import {{ bindMovementKeyboard }} from '../vendor/ruojing-movement.js';
+
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
-const keys = new Set();
-const controls = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'KeyA', 'KeyD', 'KeyW', 'KeyS']);
 let pointer = null;
 let paused = false;
+let last = performance.now();
+function resume() {{
+  if (paused) last = performance.now();
+  paused = false;
+}}
+const movement = bindMovementKeyboard({{
+  onPress: resume,
+  onSuspend() {{ pointer = null; paused = true; }},
+}});
 const player = {{ x: innerWidth / 2, y: innerHeight / 2, speed: 260 }};
 const clamp = (value, size) => size < 36 ? size / 2 : Math.max(18, Math.min(size - 18, value));
-addEventListener('keydown', (e) => {{
-  if (controls.has(e.code)) {{ e.preventDefault(); paused = false; keys.add(e.code); }}
-}});
-addEventListener('keyup', (e) => keys.delete(e.code));
-const release = () => {{ keys.clear(); pointer = null; paused = true; }};
-addEventListener('blur', release);
-document.addEventListener('visibilitychange', () => {{ if (document.hidden) release(); }});
 function point(e) {{
   const rect = canvas.getBoundingClientRect();
   return {{ x: e.clientX - rect.left, y: e.clientY - rect.top, id: e.pointerId }};
 }}
 canvas.addEventListener('pointerdown', (e) => {{
   if (pointer) return;
-  paused = false;
+  resume();
   pointer = point(e);
   canvas.setPointerCapture(e.pointerId);
 }});
@@ -106,14 +120,12 @@ function resize() {{
 addEventListener('resize', resize);
 resize();
 
-let last = performance.now();
-
 function frame(now) {{
-  const dt = Math.min((now - last) / 1000, 0.05);
+  const dt = Math.max(0, Math.min((now - last) / 1000, 0.05));
   last = now;
   if (!paused) {{
-    let dx = Number(keys.has('ArrowRight') || keys.has('KeyD')) - Number(keys.has('ArrowLeft') || keys.has('KeyA'));
-    let dy = Number(keys.has('ArrowDown') || keys.has('KeyS')) - Number(keys.has('ArrowUp') || keys.has('KeyW'));
+    let dx = movement.x;
+    let dy = movement.y;
     if (pointer) {{ dx = pointer.x - player.x; dy = pointer.y - player.y; }}
     const distance = Math.hypot(dx, dy);
     if (distance > 0) {{
@@ -144,9 +156,10 @@ MAIN_3D = """// {name} — three.js 3D 小游戏入口。
 import * as THREE from 'three';
 
 const renderer = new THREE.WebGLRenderer({{ antialias: true }});
-renderer.setPixelRatio(devicePixelRatio);
+renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
 renderer.setSize(innerWidth, innerHeight);
 renderer.shadowMap.enabled = true;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
 document.body.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
@@ -256,12 +269,15 @@ requestAnimationFrame(frame);
 """
 
 
+def three_runtime_paths():
+    return [relative.replace("examples/jsm/", "addons/").removeprefix("build/") for relative in THREE_FILES]
+
+
 def _three_files(source: Path) -> list[tuple[Path, str]]:
     """Resolve both the npm layout and the flattened, bundled runtime."""
     packaged = (source / "build/three.module.js").is_file()
     return [(source / (relative if packaged else target), target)
-            for relative in THREE_FILES
-            for target in [relative.replace("examples/jsm/", "addons/").removeprefix("build/")]]
+            for relative, target in zip(THREE_FILES, three_runtime_paths())]
 
 
 def three_source() -> Path | None:
@@ -302,9 +318,13 @@ class WebEngine(Engine):
 
     def scaffold(self, game_dir: Path, project: dict) -> None:
         name = project["name"].replace("\r", " ").replace("\n", " ").replace("\u2028", " ").replace("\u2029", " ")
+        write_if_missing(game_dir / "vendor/ruojing-movement.js",
+                         (Path(__file__).with_name("vendor") / "ruojing-movement.js").read_text("utf-8"))
         if project.get("dimension") == "3d":
             local = vendor_three(game_dir)
             if local:
+                write_if_missing(game_dir / "vendor/ruojing-rig.js",
+                                 (Path(__file__).with_name("vendor") / "ruojing-rig.js").read_text("utf-8"))
                 write_if_missing(game_dir / "index.html", INDEX_3D.format(
                     name=html.escape(name), three="./vendor/three/three.module.js",
                     addons="./vendor/three/addons/"))
@@ -367,7 +387,8 @@ class WebEngine(Engine):
         """Require current-page execution and, for compiled runtimes, an explicit initialized marker."""
         browser = self.browser()
         if not browser:
-            return BuildResult(False, "run", "未找到 Edge/Chrome，无法进行无头冒烟测试（可在设置中配置 browser_path）")
+            return BuildResult(False, "run", "未找到 Edge/Chrome，无法进行无头冒烟测试（可在设置中配置 browser_path）",
+                               error_code="BROWSER_MISSING")
         token = uuid.uuid4().hex
         parts = urlsplit(url)
         query = [(key, value) for key, value in parse_qsl(parts.query, keep_blank_values=True)

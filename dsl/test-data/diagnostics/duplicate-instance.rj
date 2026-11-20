@@ -1,0 +1,3 @@
+game Corpus 2d
+entity Player { at (0, 0) }
+spawn Player at (0, 0)

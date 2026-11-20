@@ -1,10 +1,11 @@
 """Discover model IDs from the saved OpenAI-compatible service."""
 import asyncio
-from ipaddress import ip_address
 from urllib.parse import urlsplit
 
 import httpx
 from fastapi import APIRouter, HTTPException, Request
+
+from .llm import is_local_model_host
 
 router = APIRouter(prefix="/api/settings")
 
@@ -28,22 +29,12 @@ def _service_url(base_url: str) -> tuple[str, str]:
     return str(url), parsed.hostname
 
 
-def _local_service(host: str) -> bool:
-    if host.lower().rstrip(".") == "localhost":
-        return True
-    try:
-        address = ip_address(host)
-        return address.is_loopback
-    except ValueError:
-        return False
-
-
 @router.get("/models")
 async def models(request: Request):
     cfg = request.app.state.services.settings.section("llm")
     url, host = _service_url(cfg.get("base_url", ""))
     api_key = cfg.get("api_key", "")
-    if not api_key and not _local_service(host):
+    if not api_key and not is_local_model_host(host):
         raise HTTPException(400, "尚未配置模型服务 API Key，请先在设置中配置")
     headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
     try:

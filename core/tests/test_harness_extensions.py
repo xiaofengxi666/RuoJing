@@ -28,18 +28,19 @@ def test_guide_history_restore_and_optimistic_versions_are_atomic(tmp_path):
     export_default(tmp_path / "bundle", "sample")
     directory = tmp_path / "bundle"
     initial = load_harness("sample", directory=directory)
-    saved = save_guide(directory, "read_file", expected_version=2, instructions="先定位再读取当前版本。")
-    assert saved["version"] == 3
+    version = initial.tool_guides["read_file"]["version"]
+    saved = save_guide(directory, "read_file", expected_version=version, instructions="先定位再读取当前版本。")
+    assert saved["version"] == version + 1
     revised = load_harness("sample", directory=directory)
     assert revised.sha256 != initial.sha256
-    assert initial.tool_guides["read_file"]["version"] == 2
+    assert initial.tool_guides["read_file"]["version"] == version
     before = (directory / "tool-guides.json").read_bytes()
     with pytest.raises(ValueError, match="已变化"):
-        save_guide(directory, "read_file", expected_version=2, instructions="stale")
+        save_guide(directory, "read_file", expected_version=version, instructions="stale")
     assert (directory / "tool-guides.json").read_bytes() == before
-    restored = save_guide(directory, "read_file", expected_version=3, restore_version=2)
-    assert restored["version"] == 4 and restored["instructions"] == initial.tool_guides["read_file"]["instructions"]
-    assert [row["version"] for row in guide_history(directory, "read_file")] == [2, 3, 4]
+    restored = save_guide(directory, "read_file", expected_version=version + 1, restore_version=version)
+    assert restored["version"] == version + 2 and restored["instructions"] == initial.tool_guides["read_file"]["instructions"]
+    assert [row["version"] for row in guide_history(directory, "read_file")] == [version, version + 1, version + 2]
     assert len(revised.content["tool_guides"]) == len(initial.tool_guides)
     assert "history" not in revised.content
 
@@ -57,11 +58,12 @@ def test_v1_snapshot_checksum_is_preserved_without_new_defaults():
 
 def test_guides_affect_only_authorized_specs_and_do_not_mutate_registry():
     original = registry.specs(["read_file"])
-    selected = registry.specs(["read_file"], guides=load_harness().tool_guides)
-    assert len(selected) == 1 and "操作指南 v2" in selected[0]["function"]["description"]
+    guides = load_harness().tool_guides
+    selected = registry.specs(["read_file"], guides=guides)
+    assert len(selected) == 1 and f"操作指南 v{guides['read_file']['version']}" in selected[0]["function"]["description"]
     assert selected[0]["function"]["parameters"] == original[0]["function"]["parameters"]
     assert registry.specs(["read_file"]) == original
-    disabled = copy.deepcopy(load_harness().tool_guides)
+    disabled = copy.deepcopy(guides)
     disabled["read_file"]["enabled"] = False
     assert registry.specs(["read_file"], guides=disabled) == original
 

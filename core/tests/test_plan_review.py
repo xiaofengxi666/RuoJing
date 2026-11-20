@@ -150,6 +150,31 @@ def test_waiting_plan_survives_restart_without_replanning(services):
     asyncio.run(second())
 
 
+def test_revised_plan_uses_feedback_to_find_methods_in_the_original_snapshot(services):
+    svc = services(make_script([]))
+    pid = svc.storage.create_project('断桥与机关', 'web', '2d')['id']
+    jump, puzzle = 'craft-jump-feel', 'craft-puzzle-clues'
+    svc.library.toggle_pack_skills([jump, puzzle], True)
+
+    async def exercise():
+        team = Team(svc)
+        run = team.start(pid, '起跳滞空', review_plan=True, expert_roles=['designer', 'web_engineer'])
+        try:
+            await until(lambda: run['status'] == 'awaiting_approval')
+            original = svc.model.requests[-1]['messages'][0]['content']
+            svc.library.toggle_pack_skills([puzzle], False)
+            team.decide_plan(run['id'], 'revise', feedback='补足谜题线索')
+            await until(lambda: run['status'] == 'awaiting_approval' and run['proposal']['round'] == 2)
+            revised = svc.model.requests[-1]['messages'][0]['content']
+            assert jump in original and puzzle not in original
+            assert puzzle in revised and jump not in revised
+            assert not run.get('skill_loads')
+        finally:
+            await team.cancel(run['id'])
+
+    asyncio.run(exercise())
+
+
 def test_without_review_questions_are_dropped_and_run_proceeds(services):
     briefs = []
     svc = services(make_script(briefs))

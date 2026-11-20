@@ -28,14 +28,16 @@ window.__ruojingModelEvidence = observeModels;
 export async function loadModel(url, scene, loader = new GLTFLoader()) {
   if (!scene?.isScene) throw new TypeError('loadModel requires a THREE.Scene');
   const resolved = new URL(url, document.baseURI);
+  const embedded = resolved.protocol === 'data:' || resolved.protocol === 'blob:';
+  const target = embedded ? new URLSearchParams(resolved.hash.slice(1)).get('rj-model') || ''
+    : decodeURIComponent(resolved.pathname).replace(/^\//, '');
   const response = await fetch(resolved);
-  if (!response.ok) throw new Error(`Model HTTP ${response.status}: ${resolved.pathname}`);
+  if (!response.ok) throw new Error(`Model HTTP ${response.status}: ${target || 'embedded model'}`);
   const bytes = await response.arrayBuffer();
   const digest = await crypto.subtle.digest('SHA-256', bytes);
   const sha256 = [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, '0')).join('');
-  const gltf = await loader.parseAsync(bytes, new URL('.', resolved).href);
-  const record = { target: decodeURIComponent(resolved.pathname).replace(/^\//, ''),
-    sha256, root: gltf.scene, scene, draws: [] };
+  const gltf = await loader.parseAsync(bytes, embedded ? '' : new URL('.', resolved).href);
+  const record = { target, sha256, root: gltf.scene, scene, draws: [] };
   const seen = new WeakSet();
   record.root.traverse(mesh => {
     if (!mesh.isMesh) return;

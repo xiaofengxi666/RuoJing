@@ -470,6 +470,7 @@ export default function App() {
                 initialDraft={templateDraft?.pid === project.id ? templateDraft.text : undefined}
                 onInitialDraftConsumed={() => setTemplateDraft(null)}
                 onTab={(tab) => setView({ kind: 'project', tab })}
+                onConfigure={tab => setView(tab === 'extensions' ? { kind: 'extensions' } : { kind: 'settings', tab })}
                 onProjectUpdated={updateProject}
                 onError={setError}
                 onDeleted={async () => {

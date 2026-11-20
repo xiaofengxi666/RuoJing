@@ -8,6 +8,8 @@ import json
 import re
 import unicodedata
 
+from .plan_tasks import task_session_id
+
 MAX_ISSUES = 64
 MAX_OBSERVATIONS = 6
 MAX_ATTEMPTS = 4
@@ -31,7 +33,7 @@ def issue_identity(issue):
 
 
 def task_reference(run, task):
-    return dict(run_id=run.get("id"), task_id=task["id"], session_id="task:" + task["id"])
+    return dict(run_id=run.get("id"), task_id=task["id"], session_id=task_session_id(task))
 
 
 def check_evidence(record):

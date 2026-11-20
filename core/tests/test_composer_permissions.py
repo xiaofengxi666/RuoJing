@@ -99,8 +99,11 @@ def test_mode_survives_submission_and_old_default_requests_remain_idempotent(ser
             assert team.gateway.submit(pid, body, request_id="ask-test") is run
             with pytest.raises(LibraryConflict):
                 team.gateway.submit(pid, body.model_copy(update={"permission_mode": "auto"}), request_id="ask-test")
-            old = RunInput(prompt="默认权限", mode="expert", role="web_engineer")
-            previous = old.model_dump(exclude={"permission_mode", "full_access_confirmed", "harness_id", "creation_stage", "validation_brief", "feedback_id", "conversation_id", "expert_roles", "generation_options", "max_run_tokens"})
+            # Keep the historical wire payload fixed as optional request fields are added.
+            previous = dict(prompt="默认权限", mode="expert", role="web_engineer", team_id=None, skill_ids=None,
+                            quality=None, review_plan=False, goal_mode=False, knowledge_enabled=True,
+                            attachments=[], workflow="auto", workflow_steps=[], production_route=None)
+            old = RunInput(**previous)
             expected = hashlib.sha256(json.dumps(previous, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
             default = team.gateway.submit(pid, old, request_id="auto-test")
             assert default["permission_mode"] == "auto"

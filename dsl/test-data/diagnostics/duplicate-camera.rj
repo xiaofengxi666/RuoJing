@@ -1,0 +1,3 @@
+game Corpus 3d
+camera fixed { at (0, 2, 4) }
+camera fixed { at (0, 4, 8) }

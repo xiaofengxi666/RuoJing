@@ -38,7 +38,7 @@ import CreationStageSelect from './CreationStageSelect'
 import ValidationBriefEditor from './ValidationBriefEditor'
 import { briefError, normalizeBrief } from '../iteration'
 import type { CreationStage, ValidationBrief } from '../types'
-import { engineIcon, engineShort, fmtRelative } from '../ui'
+import { engineIcon, engineShort, engineerFor, fmtRelative } from '../ui'
 import type { SettingsTab } from './SettingsPage'
 import Mascot from './Mascot'
 import HomeHero from './HomeHero'
@@ -316,7 +316,7 @@ export default function HomePage({ projects, busy, onStart, onOpenProject, onPro
   const fittedRole = (id: string, targetEngine: string) => {
     const spec = roles.find(item => item.id === id)
     return spec?.engines?.length && !spec.engines.includes(targetEngine)
-      ? targetEngine === 'web' ? 'web_engineer' : targetEngine === 'godot' ? 'godot_engineer' : 'engine_engineer'
+      ? engineerFor(targetEngine)
       : id
   }
   const effectiveRole = fittedRole(role, engineId)
@@ -423,7 +423,7 @@ export default function HomePage({ projects, busy, onStart, onOpenProject, onPro
     if (!canSend || validationError) return
     setSkillMenu(null)
     setLaunched(true)
-    onStart({ prompt: prompt.trim(), permission_mode: permission.mode, creation_stage: creationStage, validation_brief: normalizeBrief(validationBrief), engine: engineId, dimension, mode, workflow, production_route: productionRoute, expert_roles: (mode === 'team' || mode === 'auto') && !teamId ? expertRoles ?? undefined : undefined, generation_options: generation, workflow_steps: workflow === 'custom' ? workflowSteps : undefined, quality: engineId === 'web' ? quality : undefined, role: mode === 'expert' ? role : undefined, skill_ids: skillId ? [skillId] : undefined, team_id: mode === 'team' && teamId ? teamId : undefined, review_plan: runMode.reviewPlan, goal_mode: runMode.goalMode, knowledge_enabled: knowledge.enabled, attachments: attachments.items.length ? attachments.items : undefined })
+    onStart({ prompt: prompt.trim(), permission_mode: permission.mode, creation_stage: creationStage, validation_brief: normalizeBrief(validationBrief), engine: engineId, dimension, mode, workflow, production_route: productionRoute, expert_roles: (mode === 'team' || mode === 'auto') && !teamId ? expertRoles ?? undefined : undefined, generation_options: generation, workflow_steps: workflow === 'custom' ? workflowSteps : undefined, quality: ['web', 'dsl'].includes(engineId) ? quality : undefined, role: mode === 'expert' ? role : undefined, skill_ids: skillId ? [skillId] : undefined, team_id: mode === 'team' && teamId ? teamId : undefined, review_plan: runMode.reviewPlan, goal_mode: runMode.goalMode, knowledge_enabled: knowledge.enabled, attachments: attachments.items.length ? attachments.items : undefined })
   }
 
   const godot = engines.find((e) => e.id === 'godot')
@@ -500,7 +500,7 @@ export default function HomePage({ projects, busy, onStart, onOpenProject, onPro
           <div className="composer-bar">
           <CreationSelect label="游戏引擎" hint="选择适合创意的制作引擎" icon={engineIcon(engineId)} value={engineId} placeholder="正在检测引擎…" disabled={busy || !engines.length}
             onChange={value => { setEngineId(value); setTeamId(''); setExpertRoles(null); if (value !== 'web' && workflow === 'direct') setWorkflow('auto') }} options={engines.map(engine => ({ value: engine.id, label: engineShort(engine.id), icon: engineIcon(engine.id),
-              description: { web: '浏览器即开即玩，轻量分享', aot: '同一 Rust 核心，构建 Web 与 Windows', wechat: '开发者工具预览与小程序自动验证', android: '原生工程、调试 APK 与设备运行', godot: '开源引擎，适合独立游戏', cocos: '轻量跨平台，适合小游戏', unity: '多平台开发，丰富的工具生态', unreal: '高品质画面，构建立体世界' }[engine.id],
+              description: { web: '浏览器即开即玩，轻量分享', dsl: '声明式 .rj 源码，一次编写导出 Web 与 Godot', aot: '同一 Rust 核心，构建 Web 与 Windows', wechat: '开发者工具预览与小程序自动验证', android: '原生工程、调试 APK 与设备运行', godot: '开源引擎，适合独立游戏', cocos: '轻量跨平台，适合小游戏', unity: '多平台开发，丰富的工具生态', unreal: '高品质画面，构建立体世界' }[engine.id],
               badge: engine.available ? '已就绪' : '未就绪', tone: engine.available ? 'ready' : 'warning' }))}
             actions={[{ label: '引擎与工具设置', description: '配置本机引擎与检测状态', icon: Settings2, onClick: () => onSettings('engines') }]}/>
           <CreationSelect<Dimension> label="维度" hint="选择游戏的空间表现" icon={dimension === '3d' ? Box : Layers3} value={dimension} onChange={setDimension} disabled={busy}
@@ -515,7 +515,7 @@ export default function HomePage({ projects, busy, onStart, onOpenProject, onPro
           {workflow === 'custom' && <WorkflowSteps value={workflowSteps} onChange={setWorkflowSteps} productionRoute={productionRoute} disabled={busy}/>}
           <span className="composer-spacer" />
           <CreationStageSelect value={creationStage} onChange={setCreationStage} disabled={busy}/>
-          {engineId === 'web' && <QualitySelector value={quality} onChange={value => { qualityInitialized.current = true; setQuality(value) }} disabled={busy}/>}
+          {['web', 'dsl'].includes(engineId) && <QualitySelector value={quality} onChange={value => { qualityInitialized.current = true; setQuality(value) }} disabled={busy}/>}
           </div>
           <CreationCapabilities engine={engineId} mode={mode} teamId={teamId} roles={roles} expertRoles={expertRoles} onExperts={setExpertRoles}
             generation={generation} onGeneration={setGeneration} route={productionRoute} disabled={busy}/>

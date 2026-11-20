@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
 import { Download, LoaderCircle, Search } from 'lucide-react'
-import type { Project } from '../types'
+import type { CoverChoice, Project } from '../types'
 import { errMsg } from '../api'
-import { downloadGallery, publicationInfo, type GalleryGame, type PublicationInfo } from '../publishing'
+import { downloadGallery, hasWebDelivery, publicationInfo, type GalleryGame, type PublicationInfo } from '../publishing'
+import CoverPicker from './CoverPicker'
 import Modal from './Modal'
 import './publishing.css'
 
-type Selection = { project: Project; info: PublicationInfo | null; scope: 'trial' | 'full'; description: string; error: string; request: number }
+type Selection = { project: Project; info: PublicationInfo | null; scope: 'trial' | 'full'; description: string; error: string; request: number
+  cover?: CoverChoice | null }
 
 export default function GalleryDialog({ projects, onClose }: { projects: Project[]; onClose: () => void }) {
   const [title, setTitle] = useState('我的游戏作品集')
@@ -23,13 +25,13 @@ export default function GalleryDialog({ projects, onClose }: { projects: Project
   useEffect(() => { setConfirmed(false); setExported(false); setError('') }, [selected, title, description])
 
   const choices = Object.values(selected)
-  const webProjects = projects.filter(project => project.engine === 'web')
+  const webProjects = projects.filter(hasWebDelivery)
   const visible = webProjects.filter(project => project.name.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()))
   const ready = choices.length > 0 && choices.every(item => item.info && !item.error && !item.info.issues.length && (item.scope === 'full' || item.info.trial))
 
   const check = (project: Project) => {
     const request = ++sequence.current
-    setSelected(previous => ({ ...previous, [project.id]: { project, scope: previous[project.id]?.scope ?? 'trial', description: previous[project.id]?.description ?? '', info: null, error: '', request } }))
+    setSelected(previous => ({ ...previous, [project.id]: { project, scope: previous[project.id]?.scope ?? 'trial', description: previous[project.id]?.description ?? '', info: null, error: '', request, cover: undefined } }))
     void publicationInfo(project.id).then(info => {
       if (!mounted.current) return
       setSelected(previous => {
@@ -50,16 +52,15 @@ export default function GalleryDialog({ projects, onClose }: { projects: Project
     delete next[pid]
     return next
   })
-  const change = (pid: string, patch: Partial<Pick<Selection, 'scope' | 'description'>>) => setSelected(previous => ({
-    ...previous, [pid]: { ...previous[pid], ...patch },
-  }))
+  const change = (pid: string, patch: Partial<Pick<Selection, 'scope' | 'description' | 'cover'>>) => setSelected(previous => (
+    previous[pid] ? { ...previous, [pid]: { ...previous[pid], ...patch } } : previous))
   const download = async () => {
     if (!ready || !confirmed || !title.trim() || busy) return
     setBusy(true)
     setError('')
     try {
       const games: GalleryGame[] = choices.map(item => ({ project_id: item.project.id,
-        expected_revision: item.info!.current_revision, scope: item.scope, description: item.description.trim() }))
+        expected_revision: item.info!.current_revision, scope: item.scope, description: item.description.trim(), cover: item.cover ?? null }))
       const blob = await downloadGallery(title.trim(), description.trim(), games)
       const url = URL.createObjectURL(blob)
       const link = document.createElement('a')
@@ -85,14 +86,14 @@ export default function GalleryDialog({ projects, onClose }: { projects: Project
         <label>画廊介绍<textarea aria-label="画廊介绍" value={description} rows={2} maxLength={600} onChange={event => setDescription(event.target.value)}/></label>
       </fieldset>
       <section className="gallery-picker" aria-label="选择画廊作品">
-        <div className="gallery-picker-heading"><strong>选择要公开的作品</strong><small>最多 12 个 · 只显示 Web 项目</small></div>
+        <div className="gallery-picker-heading"><strong>选择要公开的作品</strong><small>最多 12 个 · Web 和 DSL 网页</small></div>
         <label className="gallery-search"><Search size={16}/><input aria-label="搜索可发布作品" placeholder="按作品名称搜索" value={query} onChange={event => setQuery(event.target.value)} disabled={busy}/></label>
         <div className="gallery-project-list">
           {visible.map(project => <label key={project.id} className="gallery-project-choice">
             <input type="checkbox" aria-label={`收录：${project.name}`} checked={!!selected[project.id]} disabled={busy || (!selected[project.id] && choices.length >= 12)} onChange={event => event.target.checked ? check(project) : remove(project.id)}/>
             <span>{project.name}</span><small>{project.dimension.toUpperCase()}</small>
           </label>)}
-          {!visible.length && <p>{webProjects.length ? '没有匹配的作品，试试其他名称。' : '还没有 Web 项目，先从首页复制一个可玩模板。'}</p>}
+          {!visible.length && <p>{webProjects.length ? '没有匹配的作品，试试其他名称。' : '还没有 Web 或 DSL 项目。'}</p>}
         </div>
       </section>
       <div className="gallery-selected">
@@ -101,10 +102,11 @@ export default function GalleryDialog({ projects, onClose }: { projects: Project
           {item.info ? <>
             <div className="gallery-entry-meta"><span className={'status-chip ' + (item.info.accepted ? 'good' : 'warn')}>{item.info.accepted ? '当前版本已有验收记录' : '草稿 · 请实际试玩后发布'}</span><small>版本 {item.info.current_revision.slice(0, 12)}</small></div>
             <label>公开内容<select aria-label={`${item.project.name}的公开范围`} value={item.scope} onChange={event => change(item.project.id, { scope: event.target.value as 'trial' | 'full' })}>
-              <option value="trial" disabled={!item.info.trial}>免费试玩版{!item.info.trial ? '（尚未制作）' : ''}</option>
+              {item.project.engine !== 'dsl' && <option value="trial" disabled={!item.info.trial}>免费试玩版{!item.info.trial ? '（尚未制作）' : ''}</option>}
               <option value="full">完整游戏免费公开</option>
             </select></label>
             <label>公开简介（选填）<textarea aria-label={`${item.project.name}的公开简介`} placeholder="告诉朋友怎么玩、有什么乐趣" value={item.description} rows={2} maxLength={600} onChange={event => change(item.project.id, { description: event.target.value })}/></label>
+            {!item.info.issues.length && <CoverPicker compact pid={item.project.id} name={item.project.name} revision={item.info.current_revision} value={item.cover} onChange={cover => change(item.project.id, { cover })}/>}
             {item.info.issues.map(issue => <p className="job-error" key={issue}>{issue}</p>)}
           </> : item.error ? <p className="job-error" role="alert">{item.error}</p> : <p role="status">正在检查作品版本…</p>}
           <div className="gallery-entry-actions"><button type="button" className="text-button" onClick={() => check(item.project)}>重新检查</button><button type="button" className="text-button" aria-label={`移除：${item.project.name}`} onClick={() => remove(item.project.id)}>移出画廊</button></div>

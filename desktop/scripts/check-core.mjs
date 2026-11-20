@@ -58,6 +58,10 @@ const mcpSdk = spawnSync(python, ['-c', 'import mcp'], { windowsHide: true })  /
 if (mcpSdk.status !== 0) fail('内置 Python 缺少 mcp SDK，请重新运行 npm run prepare:python')
 if (resources) {
   if (!existsSync(bundledNode)) fail(`内置 Node.js 不存在：${bundledNode}`)
+  const dslCompiler = path.join(resources, 'dsl', 'dist', 'rjc.mjs')
+  if (!existsSync(dslCompiler)) fail(`内置 DSL 编译器不存在：${dslCompiler}`)
+  const dslVersion = spawnSync(bundledNode, [dslCompiler, 'version'], { encoding: 'utf8', windowsHide: true })
+  if (dslVersion.status !== 0 || !dslVersion.stdout.startsWith('rjc ')) fail('内置 DSL 编译器无法运行')
   for (const name of ['LICENSE', 'runtime.json']) {
     if (!existsSync(path.join(resources, 'node', name))) fail(`内置 Node.js 缺少 ${name}`)
   }
@@ -135,7 +139,16 @@ try {
   const project = await created.json()
   for (const file of ['index.html', 'vendor/three/three.module.js', 'vendor/three/three.core.js',
     'vendor/three/addons/loaders/GLTFLoader.js', 'vendor/three/addons/controls/OrbitControls.js',
-    'vendor/three/addons/utils/BufferGeometryUtils.js']) {
+    'vendor/three/addons/utils/BufferGeometryUtils.js',
+    'vendor/three/addons/postprocessing/EffectComposer.js', 'vendor/three/addons/postprocessing/RenderPass.js',
+    'vendor/three/addons/postprocessing/ShaderPass.js', 'vendor/three/addons/postprocessing/Pass.js',
+    'vendor/three/addons/postprocessing/MaskPass.js', 'vendor/three/addons/postprocessing/UnrealBloomPass.js',
+    'vendor/three/addons/postprocessing/OutputPass.js', 'vendor/three/addons/postprocessing/FXAAPass.js',
+    'vendor/three/addons/postprocessing/FilmPass.js', 'vendor/three/addons/shaders/CopyShader.js',
+    'vendor/three/addons/shaders/LuminosityHighPassShader.js', 'vendor/three/addons/shaders/OutputShader.js',
+    'vendor/three/addons/shaders/FXAAShader.js', 'vendor/three/addons/shaders/VignetteShader.js',
+    'vendor/three/addons/shaders/FilmShader.js', 'vendor/three/addons/utils/SkeletonUtils.js',
+    'vendor/three/addons/environments/RoomEnvironment.js']) {
     const response = await fetch(base + `/api/projects/${project.id}/file?path=${encodeURIComponent(file)}`,
       { headers: { Authorization: 'Bearer ' + token } })
     if (!response.ok) fail(`离线 3D 工程缺少 ${file}：HTTP ${response.status}`)

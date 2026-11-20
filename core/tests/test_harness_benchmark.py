@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from conftest import call, reply
+from conftest import call, reply, tool_results
 from ruojing.benchmark import execute, suite
 from ruojing.harness_benchmark import comparison, freeze
 from ruojing.llm import ChatResult
@@ -120,9 +120,12 @@ def test_web_skill_comparison_runs_frozen_native_methods_and_requires_delivery(t
 
     monkeypatch.setattr('ruojing.llm.OpenAICompatible.chat', controlled)
     monkeypatch.setattr('ruojing.benchmark.evaluate', grade)
-    args = options(tmp_path, compare_web_skill=baseline, repeat=2, max_requests=12, execution_mode=mode)
+    args = options(tmp_path, compare_web_skill=baseline, repeat=2, max_requests=12, execution_mode=mode,
+                   baseline_skill_version=2 if mode == 'expert' else None)
     report = asyncio.run(execute(args, {'model': 'fixture-model'}))
     methods = report['skill_methods']
+    assert methods['baseline']['version'] == (2 if mode == 'expert' else 1)
+    assert methods['candidate']['version'] == 3
     assert methods['baseline']['instructions'] == 'BASELINE_WEB_METHOD'
     assert all('EDIT_DURING_TRIAL' not in text for text in prompts)
     for arm in methods:
@@ -280,6 +283,7 @@ def test_single_variant_and_self_check_remain_separate(tmp_path, monkeypatch):
 def test_cli_wires_harness_directories_and_shared_budget(tmp_path, monkeypatch):
     from scripts import benchmark_web
 
+    monkeypatch.setattr(benchmark_web.benchmark_snapshot, "launch", lambda *args: None)
     captured = []
     async def controlled_execute(args, config):
         captured.append((copy.deepcopy(args), config))
@@ -352,6 +356,67 @@ def test_agent_setting_comparison_runs_paired_arms_with_budget(tmp_path, monkeyp
     tampered = comparison(records, report["expected"], report["harnesses"], report["conditions_sha"],
                           report["runtime"], report["suite"]["sha256"], settings_arms=report["agent_settings_arms"])
     assert not tampered["complete"] and any("运行开关" in reason for item in tampered["problems"] for reason in item["reasons"])
+
+
+def test_strategy_catalog_preserves_web_comparison_defaults_and_help(capsys):
+    from scripts.benchmark_web import SETTING_KEYS, main
+    from ruojing.agent_features import AGENT_FEATURES
+    from ruojing.config import DEFAULTS
+
+    assert {key: DEFAULTS["agent"][key] for key in SETTING_KEYS} == {
+        "auto_direct_web": False, "max_session_resumes": 0, "max_replans": 1,
+        "max_continuations": 1, "web_wrap_up_limits": True,
+    }
+    with pytest.raises(SystemExit) as exited:
+        main(["--help"])
+    assert exited.value.code == 0
+    help_text = capsys.readouterr().out
+    for key, feature in AGENT_FEATURES.items():
+        assert key in help_text and feature.evidence in help_text
+
+
+def test_web_wrap_up_crossover_measures_runtime_only(tmp_path, monkeypatch, scripted_playtesting):
+    from scripts.benchmark_web import agent_overrides
+
+    reminders = []
+
+    async def scripted_model(self, messages, tools=None, **kwargs):
+        if isinstance(messages[0]["content"], list):
+            return reply(json.dumps(dict(observations="截图夹具", issues=[], limitations="未测真人体验")))
+        if not tools:
+            return reply("总结")
+        assert "首个写入回合" in messages[0]["content"] and "最小补丁" in messages[0]["content"]
+        done = tool_results(messages)
+        if len(done) < 2:
+            return reply("", call("play_game", name="受控流程", device="mobile" if done else "desktop",
+                                  steps=[dict(action="inspect", label="观察")]))
+        if len(done) == 2:
+            return reply("", call("review_playtest", evidence_id=json.loads(done[-1])["id"], focus="布局"))
+        reminders.append(any(message["role"] == "user" and "最多合并做一轮" in message["content"] for message in messages))
+        return reply("自报完成")
+
+    async def independent_failure(*args):
+        return dict(passed=False, checks={f"{device}/core/reset-moves": False for device in ("desktop", "mobile")}, scenarios=[])
+
+    monkeypatch.setattr("ruojing.llm.OpenAICompatible.chat", scripted_model)
+    monkeypatch.setattr("ruojing.benchmark.evaluate", independent_failure)
+    args = options(tmp_path, case=["create-grid", "fix-restart"], repeat=2, max_requests=12, quality="high",
+                   execution_mode="agent", production_route="engine", generation_options={"image": False, "model3d": False},
+                   compare_agent_settings=agent_overrides(["web_wrap_up_limits=false"]))
+    report = asyncio.run(execute(args, {"model": "test"}))
+    assert report["conditions"]["model"]["truncation_max_tokens"] == 32768
+    compared = report["settings_comparison"]
+    assert compared["complete"], compared["problems"]
+    rows = report["records"]
+    for case, order in [("create-grid", ["baseline", "candidate", "candidate", "baseline"]),
+                        ("fix-restart", ["candidate", "baseline", "baseline", "candidate"])]:
+        assert [row["arm"] for row in rows if row["case"] == case] == order
+    assert reminders == [row["arm"] == "baseline" for row in rows]
+    assert len({row["project_id"] for row in rows}) == 8
+    assert all(not row["success"] and row["play_game_calls"] == 2 and row["review_playtest_calls"] == 1 for row in rows)
+    for arm in compared["by_arm"].values():
+        assert arm["play_game_calls"] == 8 and arm["review_playtest_calls"] == 4
+        assert arm["cached_prompt_tokens"] is None and arm["uncached_prompt_tokens"] is None
 
 
 def test_cached_input_stays_unknown_when_any_trial_lacks_provider_cache_counts():
@@ -489,6 +554,7 @@ def test_cli_parses_and_validates_agent_setting_overrides(tmp_path, monkeypatch,
         monkeypatch.setenv("RJ_TEST_" + name, "test-only")
     argv = ["--mode", "live", "--output", str(tmp_path / "out"), "--browser", "unused", "--max-run-tokens", "100000",
             "--execution-mode", "auto", "--production-route", "auto", "--case", "create-grid"]
+    monkeypatch.setattr(benchmark_web.benchmark_snapshot, "launch", lambda *args: None)
     for value in values:
         argv += ["--compare-agent-setting", value]
     if error is None:

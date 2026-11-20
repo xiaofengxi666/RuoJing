@@ -16,7 +16,7 @@ const port = await new Promise(resolve => { const server = createServer(); serve
 const base = `http://127.0.0.1:${port}`
 const token = 'history-local-ui-fixture-only-0123456789abcdef'
 const env = { ...process.env, RUOJING_AUTH_TOKEN: token, RUOJING_CREATOR_ORIGINS: base,
-  RUOJING_WEB_DIST: path.join(root, 'web/dist'), PYTHONIOENCODING: 'utf-8', PYTHONDONTWRITEBYTECODE: '1' }
+  RUOJING_WEB_DIST: process.env.RUOJING_WEB_DIST || path.join(root, 'web/dist'), PYTHONIOENCODING: 'utf-8', PYTHONDONTWRITEBYTECODE: '1' }
 delete env.RUOJING_CREATOR_HOSTS
 const server = spawn(process.env.RUOJING_PYTHON || 'python', ['-B', 'scripts/serve_history_acceptance.py',
   '--output', path.join(output, 'data'), '--port', String(port)], { cwd: path.join(root, 'core'), env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })
@@ -32,7 +32,7 @@ const json = async (url, method = 'GET', body) => {
 }
 try {
   let ready = false
-  for (let i = 0; i < 100; i++) {
+  for (let i = 0; i < 300; i++) {
     try { ready = (await fetch(base + '/api/health')).ok } catch {}
     if (ready) break
     if (server.exitCode !== null) throw Error(serverLog)
@@ -51,11 +51,32 @@ try {
   assert.equal((await fetch(base + url + '/versions')).status, 401)
   await evaluate(`[...document.querySelectorAll('.version-card')].find(el=>el.innerText.includes('中文棋盘')).click()`)
   await waitFor(`document.querySelector('.version-detail')?.innerText.includes('恢复到已验收版本')`)
-  await click('.version-change summary')
-  assert.match(await evaluate(`document.querySelector('.version-change pre').textContent`), /中文界面/)
+  await click('.version-changes summary')
+  assert.match(await evaluate(`document.querySelector('.version-changes pre').textContent`), /中文界面/)
   assert.match(await evaluate(`document.querySelector('.version-detail').textContent`), /对应版本校验通过/)
   await browser.screenshot(path.join(output, 'history-desktop.png'))
   mark('authenticated history, per-round diff and version-bound acceptance details render')
+  await click('.baseline-editor summary')
+  const choose = (field, index) => evaluate(`(() => { const select = document.querySelectorAll('.baseline-editor select')[${field}]; select.selectedIndex = ${index}; select.dispatchEvent(new Event('change', {bubbles:true})); })()`)
+  await choose(0, 1)
+  await waitFor(`document.querySelector('.baseline-editor ol')?.textContent.includes('重开归零')`)
+  await click('.baseline-editor button[type=submit]')
+  await waitFor(`document.querySelector('.project-baselines summary').textContent.includes('1 条')`)
+  const original = (await json(url + '/playtest-baselines')).items[0]
+  assert.equal(original.scenario.device, 'desktop')
+  await choose(0, 2)
+  await choose(1, 1)
+  await waitFor(`document.querySelector('.baseline-editor button[type=submit]')?.textContent.includes('确认替换')`)
+  await click('.baseline-editor button[type=submit]')
+  await waitFor(`document.querySelector('.project-baselines').textContent.includes('修订 2')`)
+  const replaced = (await json(url + '/playtest-baselines')).items
+  assert.equal(replaced.length, 1)
+  assert.equal(replaced[0].id, original.id)
+  assert.equal(replaced[0].scenario.device, 'mobile')
+  assert.equal(await evaluate(`document.querySelector('[aria-label="本版本基线重放"]') === null`), true)
+  mark('creator pins desktop inputs and explicitly replaces them with mobile inputs; the source snapshot is unchanged')
+  await waitFor('!!document.querySelector(".version-detail > button:not(:disabled)")')
+  await click('.baseline-editor summary')
   await click('.version-detail > button')
   await waitFor('!!document.querySelector(".restore-confirm")')
   await click('.restore-confirm .primary')

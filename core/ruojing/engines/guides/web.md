@@ -8,7 +8,8 @@
 - 开工先读用户需求、现有代码、GDD 与资产；已有脚手架只是技术演示，必须实现用户指定的玩法，不能只修改名称后交付。
 - 先确定 3–5 个主题色、字体层级、角色轮廓、场景层次和 HUD 位置。资源缺失时制作符合主题的程序化美术，不把所有对象画成同色方块。
 - 高档要有清晰的新手引导、有节奏的挑战变化、及时可辨的操作/受击/得分反馈、结算与再来一局。游戏规模服从核心体验，不堆砌与需求无关的系统。
-- 代码按职责分文件并分次写入，防止单次工具参数太长被截断；每次迭代保留可运行状态。
+- 从脚手架新建游戏时，读完相关文件后，首个写入回合只完成一个小而可运行的模块：只发一次单文件写入或编辑，不在这一回合推演整站或同时生成 HTML、CSS 和 JS。确认写入成功，再按依赖分文件补齐并验证。
+- 修复已有游戏时优先用 `edit_file` 做最小补丁，保留无关的界面、输入与玩法并验证回归。不要为了高品质目标重新拆分或重写整站。
 - 收尾条件：同一工程版本在目标设备上的功能试玩和必需视觉项均已通过，`review_playtest` 无 blocker/major、只剩 minor/suggestion 时优先交付。可选样式微调最多合并一轮，随后复验并总结；剩余建议列为后续事项，不逐项「改 CSS → 双端试玩 → 再评审」，也不为此申请整轮续跑。功能回归失败、阻塞级缺陷和必需验收项未通过仍须修复。
 
 ## 结构
@@ -41,7 +42,7 @@ function drawSprite(ctx, name, t, x, y, facing = 1, scale = 1) {
 - 碰撞用 AABB / 圆形检测即可；粒子、震屏、缓动能显著提升手感。
 
 ## 3D（three.js）
-- **优先复用本地 three.js**：新建 3D 工程自带 `vendor/three/three.module.js`、`three.core.js`、`addons/loaders/GLTFLoader.js`、`addons/controls/OrbitControls.js` 和 `addons/utils/BufferGeometryUtils.js`。先检查现有 importmap 与文件，不重新造渲染器或解析器。仅确实缺库时导入本地资产或自建 WebGL2；试玩禁止外网和 CDN。
+- **优先复用本地 three.js**：新建 3D 工程自带 `vendor/three/three.module.js`、`three.core.js`、`addons/loaders/GLTFLoader.js`、`addons/controls/OrbitControls.js`、`addons/utils/BufferGeometryUtils.js`、`addons/utils/SkeletonUtils.js`、`addons/environments/RoomEnvironment.js`，以及 `addons/postprocessing/` 与 `addons/shaders/` 下的后处理扩展。先检查现有 importmap 与文件，不重新造渲染器或解析器。仅确实缺库时导入本地资产或自建 WebGL2；试玩禁止外网和 CDN。本地版本是 r180（技能包正文按 r186 编写）：`THREE.Clock` 与 `THREE.Timer` 都可用，上面未列出的扩展（如 HDRLoader、DRACOLoader）未本地化。
 - importmap 示例：
   ```json
   {
@@ -52,7 +53,11 @@ function drawSprite(ctx, name, t, x, y, facing = 1, scale = 1) {
   }
   ```
 - `renderer.setAnimationLoop(loop)`；监听 resize 更新相机与渲染尺寸。
-- 加载 glb：`const gltf = await new GLTFLoader().loadAsync('./assets/x.glb'); scene.add(gltf.scene);`（Y 轴向上，单位米）。
+- 从 `src/main.js` 加载模型：`const url = new URL('../assets/x.glb', import.meta.url).href; const gltf = await new GLTFLoader().loadAsync(url); scene.add(gltf.scene);`。单文件打包会内嵌 glTF/GLB 引用的本地缓冲和贴图；不要改成运行时拼接路径。
+- 像素比封顶，避免高分屏超采样：`renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2))`；色调映射用 `renderer.toneMapping = THREE.ACESFilmicToneMapping`。
+- 灯光与氛围决定底价：一盏主光定方向（夜景用冷色主光）加若干补光或点光，不要让全场只靠一个白色平行光；用 `scene.fog`（或 `FogExp2`）把远景压进背景色拉开纵深；阴影只给主要投射者开启，`castShadow` 不开全场。
+- 高档画面搭后处理链：`RenderPass` → `UnrealBloomPass`（泛光）→ `OutputPass`（色调映射与色彩空间输出）→ `FXAAPass`（抗锯齿）；颗粒与暗角用 `FilmPass`、`VignetteShader` 经 `ShaderPass` 轻量叠加，强度以几乎不可察觉为准。
+- 泛光很强，自发光与高亮材质的颜色分量峰值控制在 2–3 倍；画面过曝成一片白时，先降材质亮度与 `bloomPass.strength`，再调 `renderer.toneMappingExposure`，不要一上来加更多光。
 
 ## 通用要求
 - 同时支持键盘与触屏/鼠标（Pointer Events），触控区域建议至少 44 CSS 像素。处理 pointercancel、丢失捕获和 keyup，blur / visibilitychange 时清空输入并自动暂停，恢复需显式操作且重置帧时间。防止方向键滚动，仅对游戏操作键 preventDefault。
@@ -82,7 +87,7 @@ function drawSprite(ctx, name, t, x, y, facing = 1, scale = 1) {
 
 尺寸示例仅说明 X/Y/Z 字段（Y 是高度），实际数值按需求填写，不按示例改造模型。可选字段有 `max_materials`、`collision_nodes`（命名网格代理）、`animations`（命名剪辑）、`forward_axis`（+X/-X/+Z/-Z）与 `forward_marker`（从导出原点指向正面的命名节点）。没有正面标记时朝向不可自动确认。未知字段和重复路径会报错。不得为消除失败而降低交付标准。
 
-先 `import_asset` 导入模型，再在 `src/main.js` 中使用 `import { loadModel } from '../vendor/ruojing-models.js'` 和 `const gltf = await loadModel('./assets/models/prop.glb', scene)`。该模块已将 `gltf.scene` 加入传入的 three.js Scene，并记录真实加载字节和网格绘制；新建 3D 工程已自带，旧工程用 `install_model_delivery_runtime` 安装，替换前先读已有文件。永久销毁实例时调用 `gltf.releaseDeliveryObservation()` 释放观测记录；资源本身仍由游戏释放。
+先 `import_asset` 导入模型，再在 `src/main.js` 中使用 `import { loadModel } from '../vendor/ruojing-models.js'` 和 `const gltf = await loadModel(new URL('../assets/models/prop.glb', import.meta.url).href, scene)`。该模块已将 `gltf.scene` 加入传入的 three.js Scene，并记录真实加载字节和网格绘制；新建 3D 工程已自带，旧工程用 `install_model_delivery_runtime` 安装，替换前先读已有文件。永久销毁实例时调用 `gltf.releaseDeliveryObservation()` 释放观测记录；资源本身仍由游戏释放。
 
 源码定稿后 `check_model_delivery` 测量实际 GLB，再 `play_game` 正常操作到使用模型的场景。模型的加载、场景树关联和默认渲染目标绘制至少需一次采样成立。缺少观测、字节不符或只加载未绘制都不能通过；不编造 `__ruojingModelEvidence` 数据。几何测量、运行报告绑定当前工程版本，清单/代码/模型/来源变化后重验。工程导出与最终 QA 会核对它们，但碰撞代理存在不代表物理碰撞有效，动画剪辑存在不代表已播放，绘制回调不代表像素可见或外观合格。
 
@@ -104,7 +109,7 @@ window.__ruojingInspect = () => ({
 
 含 state 断言的场景在页面准备完成后、执行步骤前检查该接口是否可调用，缺失时直接失败。异步初始化时先设置 `window.__ruojingReady=false`，待接口及资源就绪后设为 `true`；纯文字断言不强制要求状态接口。
 
-`play_game` 每次从全新浏览器与空存储开始：desktop 1440×900，关闭触摸模拟；mobile 390×844，开启单点触摸模拟。支持 inspect、click（唯一可交互 selector 目标或 CSS 像素坐标）、key（键名如 ArrowRight、Space、KeyW、KeyP）、touch（可拖动）、wait。每步可设置 expect：`{area:"controls",source:"state",path:"player.x",operator:"changed"}`，比较本步操作前后；或比较 phase、score 等真实状态。单次最多 40 步、60 秒操作时间，自动保存截图、断言和错误。试玩环境禁止外部网络、弹窗、下载、第三方页面与工作线程，只提供游戏文件。
+`play_game` 每次从全新浏览器与空存储开始：desktop 1440×900，关闭触摸模拟；mobile 390×844，开启单点触摸模拟。支持 inspect、click（唯一可交互 selector 目标或 CSS 像素坐标）、key（键名如 ArrowRight、Space、ShiftLeft、KeyA 至 KeyZ、Digit0 至 Digit9）、touch（可拖动）、wait。key/click/wait 可用 `hold` 同时按住最多 3 个键（如 `{action:"key",key:"Space",hold:["KeyD"]}` 边移动边闪避）；click 可设 `button:"right"`，按住 duration_ms 后松开，用到右键的游戏须对 contextmenu 调用 preventDefault。每步可设置 expect：`{area:"controls",source:"state",path:"player.x",operator:"changed"}`，比较本步操作前后；或比较 phase、score 等真实状态。单次最多 40 步、60 秒操作时间，自动保存截图、断言和错误。试玩环境禁止外部网络、弹窗、下载、第三方页面与工作线程，只提供游戏文件。
 
 观测中的 `device` 报告 maxTouchPoints、pointerCoarse 与 hover。`controls` 除矩形外报告 visible、effective_opacity（祖先透明度乘积）、pointer_events、enabled、in_viewport、hit_test（中心点实际命中元素）及 interactable。用 selector 点击或触摸时，隐藏、禁用、中心点在视口外或命中其他元素会明确失败；坐标输入按实际浏览器命中派发，须用真实状态断言确认响应。不能只凭按钮宽高或计时器变化判定手机移动正常。
 

@@ -16,6 +16,8 @@ def estimate_call(call):
     currency = rates["currency"]
     def unknown(reason):
         return {"amount": None, "currency": currency, "reason": reason}
+    if (call.get("network_attempts") or 0) > 1:
+        return unknown("request_unconfirmed")  # Earlier network attempts have no usage receipt.
     if call.get("status") != "completed":
         if call.get("http_status") and call.get("prompt_tokens") == call.get("completion_tokens") == 0:
             return {"amount": 0.0, "currency": currency, "reason": None}  # 服务端明确拒绝，未处理请求

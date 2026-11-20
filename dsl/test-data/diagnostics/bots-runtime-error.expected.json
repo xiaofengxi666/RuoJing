@@ -1,0 +1,5 @@
+{
+  "entryPoint": "bots",
+  "ok": false,
+  "diagnostics": [{ "code": "RJD5001", "severity": "error", "file": "bots-runtime-error.rj", "line": 8 }]
+}

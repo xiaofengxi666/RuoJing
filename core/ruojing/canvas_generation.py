@@ -13,7 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from .canvas_api import ID, _check_revision, _read
 from .canvas_media import GENERATION_TYPES, GenerationInput
-from .llm import image_part
+from .llm import cache_creation_tokens, cached_tokens, image_part, tracked_chat
 from .generation_results import committed_results
 from .operations import OperationError
 from .pricing import price_snapshot
@@ -331,13 +331,16 @@ class CanvasGenerationJobs:
         started = time.monotonic()
         try:
             async with svc.lanes.use("llm"):
-                result = await asyncio.wait_for(svc.model.chat([
+                result = await asyncio.wait_for(tracked_chat(call, svc.model, [
                     {"role": "system", "content": "你是创意写作助手。按用户需求输出可直接使用的文本，不调用工具。"},
                     {"role": "user", "content": content if snapshot["images"] else snapshot["prompt"]},
                 ], model=model), timeout=180)
             text = (result.content or "").strip()
             call.update(finish_reason=result.finish_reason,
                         **{k: (result.usage or {}).get(k) for k in ("prompt_tokens", "completion_tokens")})
+            for key, value in (("cached_tokens", cached_tokens(result.usage)), ("cache_creation_tokens", cache_creation_tokens(result.usage))):
+                if value is not None:
+                    call[key] = value
             if result.finish_reason == "length":
                 call["status"] = "incomplete"
                 raise IncompleteText(text, result.finish_reason)

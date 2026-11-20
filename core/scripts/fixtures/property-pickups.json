@@ -1,0 +1,11 @@
+{
+  "seed": 1,
+  "hz": 60,
+  "steps": [
+    {"frames": 45},
+    {"move": [-0.894, -0.447], "frames": 12},
+    {"move": [-0.894, -0.447], "press": ["jump"], "frames": 45},
+    {"restart": true, "frames": 45},
+    {"move": [1, 0], "frames": 30}
+  ]
+}

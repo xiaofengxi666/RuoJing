@@ -15,7 +15,8 @@ from ruojing.runtime.team import Team
 def test_library_crud_version_conflicts_and_restart(tmp_path, monkeypatch):
     with client(tmp_path, monkeypatch) as http:
         builtins = [item for item in http.get('/api/skills').json() if not item.get('pack')]
-        assert len(builtins) == 6 and all(item['builtin'] and item['version'] == 2 for item in builtins)
+        assert len(builtins) == 6 and all(item['builtin'] and item['activation'] == 'always' and item['version'] == 3
+                                          for item in builtins)
         assert http.patch('/api/skills/web-game', json={'enabled': False}).json()['enabled'] is False
         body = dict(name='项目测试方法', description='专属检查流程', instructions='先检查存档重开', roles=['qa'], engines=['web'])
         item = http.post('/api/skills', json=body).json()
@@ -134,7 +135,7 @@ def test_run_freezes_context_and_passes_it_to_the_actual_model(services):
     assert saved['context'] == run['context'] and saved['skill_loads'] == run['skill_loads']
     requests = [r['skill_inputs'] for calls in saved['session_model_calls'].values() for r in calls
                 if r['role'] == 'web_engineer' and r['status'] == 'completed']
-    always = dict(skill_id='web-game', version=2, via='system')
+    always = dict(skill_id='web-game', version=3, via='system')
     on_demand = dict(skill_id=skill['id'], version=1, via='tool')
     assert requests[:2] == [[always], [always, on_demand]]
     assert skill['id'] not in context_prompt(run['context'], 'artist')

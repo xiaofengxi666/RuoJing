@@ -118,6 +118,7 @@ fn bridge_script(core_url: &str, token: &str, sources: &[String]) -> String {
     openPath: function (p) {{ return invoke('open_path', {{ path: String(p) }}); }},
     openUrl: function (u) {{ return invoke('open_external_url', {{ url: String(u) }}); }},
     selectDirectory: function (d) {{ return invoke('select_directory', {{ defaultPath: String(d || '') }}); }},
+    selectModelFile: function () {{ return invoke('select_model_file'); }},
     updates: Object.freeze({{
       status: function () {{ return invoke('update_status'); }},
       check: function () {{ return invoke('update_check'); }},
@@ -196,6 +197,18 @@ async fn select_directory(
     Ok(dialog.blocking_pick_folder().and_then(|p| p.into_path().ok()).map(|p| p.display().to_string()))
 }
 
+#[tauri::command]
+async fn select_model_file(
+    window: tauri::WebviewWindow,
+    webview: tauri::Webview,
+    shell: tauri::State<'_, Shell>,
+) -> Result<Option<String>, String> {
+    trusted(&webview, &shell)?;
+    Ok(webview.dialog().file().set_title("导入角色模型（最大 200 MB）").set_parent(&window)
+        .add_filter("角色模型", &["glb", "vrm"]).blocking_pick_file()
+        .and_then(|p| p.into_path().ok()).map(|p| p.display().to_string()))
+}
+
 /// 前端点击资源链接时直接唤起系统浏览器，不再依赖 WebView2 的新窗口事件。
 #[tauri::command]
 async fn open_external_url(webview: tauri::Webview, shell: tauri::State<'_, Shell>, url: String) -> Result<(), String> {
@@ -224,6 +237,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         .permission("allow-open-path")
         .permission("allow-open-external-url")
         .permission("allow-select-directory")
+        .permission("allow-select-model-file")
         .permission("allow-update-status")
         .permission("allow-update-source")
         .permission("allow-update-check")
@@ -324,7 +338,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
-        .invoke_handler(tauri::generate_handler![open_path, select_directory, open_external_url,
+        .invoke_handler(tauri::generate_handler![open_path, select_directory, select_model_file, open_external_url,
             updates::update_status, updates::update_source, updates::update_check,
             updates::update_download, updates::update_install])
         .setup(setup)

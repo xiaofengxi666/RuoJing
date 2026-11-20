@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { CheckCircle2, ClipboardCheck, RefreshCw } from 'lucide-react'
+import { CheckCircle2, ClipboardCheck, Hammer, RefreshCw } from 'lucide-react'
 import { api, errMsg } from '../api'
 import { useEvents, type Subscribe } from '../events'
 import type { AcceptanceContract, DeliveryStatus, Project } from '../types'
@@ -25,9 +25,10 @@ function initialContract(project: Project, delivery: DeliveryStatus): Acceptance
     ], web_coverage: { devices: ['desktop', 'mobile'], areas: ['layout', 'feedback'] } }
 }
 
-export default function VerificationPanel({ project, subscribe, signal, active, onRun, onAskFix }: {
+export default function VerificationPanel({ project, subscribe, signal, active, onRun, onAskFix, onBuilt }: {
   project: Project; subscribe: Subscribe; signal: string; active: boolean
   onRun: (id: string) => void; onAskFix: (text: string) => void
+  onBuilt: () => Promise<void>
 }) {
   const [delivery, setDelivery] = useState<DeliveryStatus | null>(null)
   const [contract, setContract] = useState<AcceptanceContract | null>(null)
@@ -51,8 +52,18 @@ export default function VerificationPanel({ project, subscribe, signal, active, 
     return () => window.clearInterval(timer)
   }, [active, refresh])
   useEvents(subscribe, event => {
-    if (['run.status', 'project.version', 'project.restored', 'file.updated', 'connection.restored'].includes(event.type)) void refresh()
+    if (['run.status', 'project.version', 'project.restored', 'file.updated', 'build.completed', 'connection.restored'].includes(event.type)) void refresh()
   })
+  const prepare = async () => {
+    if (busy || active) return
+    setBusy(true); setError('')
+    try {
+      const result = await api.build(project.id, 'validate')
+      if (!result.ok) throw new Error(result.log || '生成网页失败')
+      await onBuilt(); await refresh()
+    } catch (e) { setError(errMsg(e)) }
+    finally { setBusy(false) }
+  }
   const verify = async () => {
     if (!contract || !delivery || busy || active) return
     const body = { expected_revision: delivery.current_revision, acceptance: contract, max_run_tokens: budget }
@@ -71,14 +82,14 @@ export default function VerificationPanel({ project, subscribe, signal, active, 
     && contract.criteria.some(c => c.required) && contract.criteria.every(c => c.description.trim().length >= 2 && c.procedure.trim().length >= 2)
   return <section className="verification-panel" aria-label="当前版本交付验证">
     <div className="verification-heading">
-      <ClipboardCheck size={16}/><strong>交付验证</strong>
+      <ClipboardCheck size={16}/><strong>{project.engine === 'dsl' ? '网页交付验证' : '交付验证'}</strong>
       <span className={'status-chip ' + (delivery?.accepted ? 'good' : 'warn')}>{delivery ? labels[delivery.state] : '读取中…'}</span>
       <span className="grow"/>
       <button type="button" className="text-button" aria-label="刷新验证状态" onClick={() => void refresh()}><RefreshCw size={14}/></button>
-      <button type="button" className="secondary small" disabled={!delivery || active || busy} onClick={() => { if (delivery) setContract(initialContract(project, delivery)) }}><CheckCircle2 size={14}/>验证当前版本</button>
+      {delivery?.build_issue ? <button type="button" className="secondary small" disabled={active || busy} onClick={() => void prepare()}><Hammer size={14}/>{busy ? '正在生成…' : '生成网页版本'}</button> : <button type="button" className="secondary small" disabled={!delivery || active || busy} onClick={() => { if (delivery) setContract(initialContract(project, delivery)) }}><CheckCircle2 size={14}/>验证当前版本</button>}
     </div>
     {delivery && <>
-      <p>{delivery.reason} {delivery.current_revision && <small>当前版本 {delivery.current_revision.slice(0, 10)}</small>}</p>
+      <p>{delivery.build_issue || delivery.reason} {delivery.current_revision && <small>{delivery.target === 'web' ? 'Web 版本' : '当前版本'} {delivery.current_revision.slice(0, 10)}</small>}</p>
       {delivery.acceptance && <button type="button" className="text-button" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>{expanded ? '收起' : '查看'}验证范围与结果</button>}
       {delivery.run_id && <button type="button" className="text-button" onClick={() => onRun(delivery.run_id!)}>查看运行与证据</button>}
       {delivery.repair_draft && <button type="button" className="text-button" onClick={() => onAskFix(delivery.repair_draft!)}>生成可编辑修复需求</button>}

@@ -42,6 +42,16 @@ flowchart TD
 
 LLM 的工具调用和视觉支持仅采用用户的能力声明，未知显示「未声明」。混元本地文生 3D 依赖服务启动参数，不能仅凭 URL 判断支持。Unity、Unreal、Cocos 尚未实现的自动运行明确显示「不支持」。AOT 的目标先决条件另外区分 `validate / run / export`。
 
+## 任务环境检查
+
+项目页的「工作空间 → 任务环境检查」按当前制作路线检查默认模型和所需本机工具。可切换浏览器试玩、Blender 建模或项目引擎，结果提供对应设置入口。检查读取已保存的能力声明和最近连接观察，实时建模通道开启时会查询本机 Blender 连接。CLI 与桌面使用同一接口。
+
+```powershell
+ruojing doctor --project prj_xxx --task playtest --json
+```
+
+`GET /api/projects/{pid}/doctor?task=auto` 返回每项的状态、说明和设置入口。必需条件缺失时 CLI 返回 1，仅有待核对项时返回 0。运行 CLI 前请按工作空间 CLI 的方式连接并认证已启动的 Core。
+
 ## 工具结果约定
 
 现有 `ToolOutput` 和工具完成事件保留 `artifacts / usage / error_code / uncertain / timed_out`，新增 `error_category / elapsed_ms`。失败仍保留已交付的产物和已知用量，回放读取同一份结果，不重复执行工具或重复计费。

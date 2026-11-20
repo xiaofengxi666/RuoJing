@@ -97,7 +97,9 @@ def test_source_download_contains_deliverables_without_caches_or_external_links(
     assert response.status_code == 200
     assert "attachment" in response.headers["content-disposition"]
     with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
-        assert set(archive.namelist()) == {"index.html", "style.css", "src/main.js", "assets/readme.txt"}
+        assert set(archive.namelist()) == {
+            "index.html", "style.css", "src/main.js", "vendor/ruojing-movement.js", "assets/readme.txt",
+        }
         assert archive.read("assets/readme.txt") == b"asset included"
     assert "linked" not in [node["path"] for node in http.get(f"/api/projects/{pid}/files").json()]
 

@@ -22,6 +22,7 @@ import { engineShort, projectKind } from '../ui'
 import { NODE_ICONS, NodeFields } from './CanvasNodes'
 import { ResourceLink } from './Resource'
 import { exportTargets, isLocalToolchain, verificationLabel } from '../toolchains'
+import BuildDiagnostics from './BuildDiagnostics'
 
 const AUTO_KEY = 'ruojing.canvasPreviewAuto'
 const SIZE_KEY = 'ruojing.canvasPreviewSize'
@@ -694,6 +695,7 @@ function StageChecks({
                 ))}
               </ul>
             )}
+            <BuildDiagnostics diagnostics={buildResult?.diagnostics} assetImport={buildResult?.details?.asset_import} />
             {buildResult?.log && <pre className="st-log">{buildResult.log}</pre>}
           </div>
         )}

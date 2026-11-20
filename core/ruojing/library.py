@@ -13,15 +13,15 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from .bundled import mcp_for_blender
+from .credentials import SecretFilter, library_secrets
 from .builtin_skills import BUILTIN_SKILLS
 from .events import now
 from .storage import new_id
 from .retrieval import rank
-from .capabilities import TeamInput, MCPInput, ROLE_IDS, engineer_for
+from .capabilities import TeamInput, MCPInput, BROWSER_ENGINES, ENGINE_IDS, ROLE_IDS, engineer_for
 from .skillpacks import pack_skills
-from .skill_context import catalog_prompt, select_catalog, skill_section
-ENGINEER_ROLES = {"godot_engineer", "web_engineer", "engine_engineer"}
-ENGINE_IDS = {"godot", "web", "aot", "wechat", "android", "cocos", "unity", "unreal"}
+from .skill_context import catalog_prompt, ranked_skills, select_catalog, skill_section
+ENGINEER_ROLES = {"godot_engineer", "web_engineer", "dsl_engineer", "engine_engineer"}
 BLENDER_MCP_ID = "mcp-blender"
 BLENDER_MCP_DESCRIPTION = ("在 Blender 中提示式建模、改材质与场景（随安装包的第三方 MIT 组件，默认关闭）。"
                            "需先在 Blender 首选项→插件中安装安装目录下 mcp-for-blender\\blender_mcp\\bundled\\addon.py。")
@@ -98,6 +98,7 @@ SKILL_BUDGET = 24000
 ALWAYS_BUDGET = 6000
 # 自动模式冻结进运行的 Skill 目录条数上限。
 MAX_CATALOG_SKILLS = 60
+MAX_PLANNING_SKILLS = 6
 # 本项目知识是既定要求，整段注入提示词；合计超出时其余转入知识目录，而不是静默丢弃。
 PINNED_KNOWLEDGE_BUDGET = 6000
 # 冻结进运行的知识目录条数上限。目录只列标题与摘要，正文由专家用 read_knowledge 按需读取。
@@ -164,6 +165,7 @@ class Library:
         for kind in ("teams", "mcps", "plugins"):
             self._data.setdefault(kind, [])
         self._data.setdefault("knowledge_sources", [])
+        self.redact = SecretFilter(library_secrets(self._data))
         # 内置技能包默认不启用，这里记录创作者在技能广场中启用的。
         self._data.setdefault("enabled_pack_skills", [])
         # Blender 实时通道会在用户的 Blender 中执行代码，默认关闭；不放进 settings，避免随设置备份迁移被带开。
@@ -217,6 +219,7 @@ class Library:
         tmp = self.path.with_suffix(".tmp")
         tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), "utf-8")
         os.replace(tmp, self.path)
+        self.redact = SecretFilter(library_secrets(data))
         self._data = data
 
     def skills(self):
@@ -503,7 +506,8 @@ class Library:
                              market_source=source, market_references=references)
 
     def snapshot(self, project: dict, prompt: str, settings, skill_ids: list[str] | None = None,
-                 role: str | None = None, knowledge_enabled: bool = True, workspace: dict | None = None):
+                 role: str | None = None, knowledge_enabled: bool = True, workspace: dict | None = None,
+                 *, team_roles: list[str] | None = None, project_rules: dict | None = None):
         available = self.skills()
         policy = workspace["policy"] if workspace else {}
         if workspace:
@@ -545,6 +549,8 @@ class Library:
                       and (not item["engines"] or project["engine"] in item["engines"])
                       and (not role or not item["roles"] or role in item["roles"])]
         from .knowledge_space import merge_views
+        if knowledge_enabled and project_rules:
+            candidates.insert(0, project_rules)
         candidates = merge_views(candidates)
         # Local deterministic BM25 over words and Chinese bigrams, weighted toward title/tags.
         heads = rank(prompt, [item["title"] + " " + " ".join(item["tags"]) + " " +
@@ -571,11 +577,14 @@ class Library:
         if skill_ids is None:
             # 自动模式按生效方式拆分：常驻 Skill 整段注入；按需 Skill 连同正文冻结为目录，由专家用 use_skill 加载。
             # 运行中修改或停用 Skill 不影响本次任务。目录过长时按与需求的相关度保留。
+            scope = set(team_roles) if team_roles is not None else None
+            if role:
+                scope = {role}
             catalog = [item for item in skills if item["activation"] != "always"
-                       and (not role or not item["roles"] or role in item["roles"])]
+                       and (scope is None or not item["roles"] or not scope.isdisjoint(item["roles"]))]
             skills = [item for item in skills if item["activation"] == "always"]
-            catalog_roles = [role] if role else sorted(ROLE_IDS - ENGINEER_ROLES | {engineer_for(project["engine"])})
-            if project["engine"] != "web":
+            catalog_roles = sorted(scope if scope is not None else ROLE_IDS - ENGINEER_ROLES | {engineer_for(project["engine"])})
+            if project["engine"] not in BROWSER_ENGINES:
                 catalog_roles = [identity for identity in catalog_roles if identity != "playtester"]
             chosen = select_catalog(catalog, prompt, catalog_roles, MAX_CATALOG_SKILLS)
             omitted_catalog = len(catalog) - len(chosen)
@@ -659,6 +668,31 @@ def digest(content: str, limit: int = 120) -> str:
 def pinned_chars(snapshot: dict, role: str) -> int:
     """当前专家已整段注入的 Skill 正文字数，与按需加载共用 SKILL_BUDGET。"""
     return sum(len(item["instructions"]) for item in snapshot.get("skills", []) if not item["roles"] or role in item["roles"])
+
+
+def planning_skill_prompt(snapshot: dict, roles: list[str], query: str) -> str:
+    """Show the producer methods its makers can receive, without injecting another role's instructions."""
+    pinned = {item["id"] for item in snapshot.get("skills", [])}
+    remaining = {role: SKILL_BUDGET - pinned_chars(snapshot, role) for role in roles}
+    candidates, recipients = [], {}
+    for item in [*snapshot.get("skills", []), *snapshot.get("skill_catalog", [])]:
+        eligible = [role for role, budget in remaining.items() if (not item["roles"] or role in item["roles"])
+                    and (item["id"] in pinned or len(item["instructions"]) <= budget)]
+        if eligible:
+            candidates.append(item)
+            recipients[item["id"]] = eligible
+    matched = ranked_skills(candidates, query, matches_only=True)
+    other_pinned = pinned - {item["id"] for item in matched}
+    shortlist = (matched + [item for item in candidates if item["id"] in other_pinned])[:MAX_PLANNING_SKILLS]
+    if not shortlist:
+        return ""
+    lines = ["## 派工可参考的制作方法", "每项列出本次可接手的专家。按需方法由接手人加载，正文交付见任务参考记录，验收结论见报告。"]
+    for item in shortlist:
+        identity = item["id"]
+        delivery = "随任务提供" if identity in pinned else "按需可读"
+        name = " ".join(item["name"].split())
+        lines.append(f"- {identity}（{name}，{delivery}）→ {', '.join(recipients[identity])}。{digest(item['description'], 64)}")
+    return "\n".join(lines)
 
 
 def context_prompt(snapshot: dict, role: str, *, query: str = "", skill_ids: list[str] | None = None) -> str:

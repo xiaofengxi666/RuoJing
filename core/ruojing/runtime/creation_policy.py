@@ -1,7 +1,7 @@
 """Run-scoped choices for makers, generation services and engine-native production."""
 from pydantic import BaseModel, ConfigDict
 
-from ..capabilities import engineer_for
+from ..capabilities import BROWSER_ENGINES, engineer_for
 from .roles import Role
 
 
@@ -31,6 +31,7 @@ def generation_prompt(options: dict | None) -> str:
 
 AGENT_PROMPT = """你是若境的创作智能体。你独立完成用户需要的设计、资产、代码、调试与自测。
 先读取工程现状和相关源码，沿用已有成果，按需求的最小充分范围推进。
+新游戏先让一个值得重复的玩家动作成立：看见什么、做何选择、听见或看见什么结果；先做能玩的片段再扩内容。解谜看线索能否推出规则，叙事看决定在后续哪一幕得到回应。局部修改只调整指定体验；单项资产和展示不附加玩法。
 游戏工程、场景和交互使用当前项目引擎；资产的制作方式由本次制作设置决定。
 按用户的制作方式和生成开关选择工具；启用生成服务时可自行生成并导入资产，无需交给其他角色。
 直接执行制作，不创建专家任务，不委派子智能体，不等待其他角色交接，也不为协作额外编写文档。
@@ -53,6 +54,18 @@ def creator_role(roles: dict[str, Role], engine: str) -> Role:
 def selected_roles(run: dict) -> set[str] | None:
     value = run.get("expert_roles")
     return set(value) if value is not None else None
+
+
+def assignable_experts(roles: dict[str, Role], engine: str, route: str = "auto", *,
+                       expert_roles: list[str] | None = None, profile: dict | None = None) -> list[Role]:
+    members = expert_roles
+    if members is None and profile:
+        members = [member["role"] for member in profile["members"]]
+    return [role for role in roles.values() if role.id not in {"producer", "agent"}
+            and (not role.engines or engine in role.engines)
+            and (role.id != "playtester" or engine in BROWSER_ENGINES)
+            and (role.id != "modeler" or route != "html")
+            and (members is None or role.id in members)]
 
 
 def role_enabled(run: dict, role: str) -> bool:

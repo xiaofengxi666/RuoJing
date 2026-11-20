@@ -200,6 +200,61 @@ def test_edit_file_tolerates_whitespace_and_punctuation_but_only_unique_lines(se
     assert svc.storage.read_game_file(pid, "dup.js") == "a  \nb\na \n"
 
 
+FUZZY_INDENT_CASES = [
+    # 语义编辑试点的原参数：old/new 第二行都多写了 1 个空格，源码缩进保持不变，同名属性不受影响
+    ("same-name", "entity Rival {\n  prop speed: float = 6\n}\nentity Player {\n  prop speed: float = 6\n  on update { }\n}\n",
+     "entity Player {\n   prop speed: float = 6\n", "entity Player {\n   prop speed: float = 7\n",
+     "entity Rival {\n  prop speed: float = 6\n}\nentity Player {\n  prop speed: float = 7\n  on update { }\n}\n"),
+    # 每行错得不一样：第一行少写、第二行多写，各自换算回源码
+    ("mixed", "if (a) {\n    hit();\n    miss();\n}\n", "if (a) {\n hit();\n      miss();", "if (a) {\n hit(2);\n      miss(2);",
+     "if (a) {\n    hit(2);\n    miss(2);\n}\n"),
+    # 有意改缩进：相对 old 加深一级、减少一级，保留这次变化
+    ("indent", "fn() {\n  a();\n  b();\n}\n", " a();\n b();", "  a();\nb();", "fn() {\n    a();\nb();\n}\n"),
+    # 新增嵌套行：模型按 1 个空格一级书写，插入行参照前一行，按源码 2 个空格一级换算；两个 } 靠缩进区分
+    ("nested", "if (a) {\n  hit();\n}\n", "if (a) {\n hit();\n}", "if (a) {\n hit();\n if (b) {\n  miss();\n }\n}",
+     "if (a) {\n  hit();\n  if (b) {\n    miss();\n  }\n}\n"),
+    # 制表符源码：模型用 4 个空格表示一级，加深部分按比例换成制表符
+    ("tabs", "func a():\n\tif x:\n\t\tpass\n", "func a():\n    if x:\n        pass",
+     "func a():\n    if x:\n        pass\n        hit()\n    done()", "func a():\n\tif x:\n\t\tpass\n\t\thit()\n\tdone()\n"),
+    # CRLF 文件：缩进修正后仍逐行保留 CRLF
+    ("crlf", "entity A {\r\n  prop v: float = 1\r\n  prop w: float = 2\r\n}\r\n", "entity A {\n   prop v: float = 1\n   prop w: float = 2",
+     "entity A {\n   prop v: float = 3\n   prop w: float = 2", "entity A {\r\n  prop v: float = 3\r\n  prop w: float = 2\r\n}\r\n"),
+    ("insert-before-child", "func tick():\r\n\tstep()\r\n", "func tick():\n    step()",
+     "func tick():\n    prepare()\n    step()", "func tick():\r\n\tprepare()\r\n\tstep()\r\n"),
+    ("untouched-blank", "entity A {\r\n \t\n  prop v: float = 1\r\n}\n", "entity A {\n\n   prop v: float = 1",
+     "entity A {\n\n   prop v: float = 2", "entity A {\r\n \t\n  prop v: float = 2\r\n}\n"),
+]
+
+
+@pytest.mark.parametrize(("source", "old", "new", "expected"), [case[1:] for case in FUZZY_INDENT_CASES],
+                         ids=[case[0] for case in FUZZY_INDENT_CASES])
+def test_edit_file_lenient_match_keeps_source_indentation_line_by_line(services, source, old, new, expected):
+    svc = services(lambda m, t: None)
+    pid = svc.storage.create_project("indent", "web", "2d")["id"]
+    svc.storage.write_game_bytes(pid, "main.js", source.encode())
+    ctx = ToolContext(svc, pid)
+    assert invoke(ctx, "read_file", path="main.js")[0]
+    ok, output = invoke(ctx, "edit_file", path="main.js", old=old, new=new)
+    assert ok and "忽略缩进" in output.text, output.text
+    assert svc.storage.read_game_bytes_snapshot(pid, "main.js")[0] == expected.encode()
+
+
+def test_edit_file_rejects_ambiguous_inserted_indent_atomically(services):
+    svc = services(None)
+    pid = svc.storage.create_project("indent", "godot", "2d")["id"]
+    source = b"var speed = 1\r\nfunc tick():\r\n\tif ready:\r\n\t\tstep()\r\n"
+    svc.storage.write_game_bytes(pid, "probe.gd", source)
+    ctx = ToolContext(svc, pid)
+    assert invoke(ctx, "read_file", path="probe.gd")[0]
+    old = "func tick():\n    if ready:\n    step()"
+    ok, output = invoke(ctx, "edit_file", path="probe.gd", edits=[
+        {"old": "speed = 1", "new": "speed = 2"},
+        {"old": old, "new": old.replace("    step()", "    prepare()\n    step()")},
+    ])
+    assert not ok and "缩进" in output.text
+    assert svc.storage.read_game_bytes_snapshot(pid, "probe.gd")[0] == source
+
+
 def test_edit_file_applies_multiple_edits_atomically(services):
     svc = services(lambda m, t: None)
     pid = svc.storage.create_project("multi", "web", "2d")["id"]

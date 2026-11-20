@@ -158,6 +158,9 @@ def test_cli_preserves_every_task_field_for_submission_and_scheduling():
         attachments=[dict(kind='file', ref='palette.json'), dict(kind='asset', ref='ast_x')]).model_dump()
     assert execute(parser().parse_args(['submit', 'p', '自动匹配技能']), Capture())['skill_ids'] is None
     assert execute(parser().parse_args(['submit', 'p', '不加载技能', '--no-skills']), Capture())['skill_ids'] == []
+    repair = execute(parser().parse_args(['submit', 'p', '修复编译', '--mode', 'expert', '--role', 'dsl_engineer',
+                                          '--tool-profile', 'dsl_repair']), Capture())
+    assert repair['tool_profile'] == 'dsl_repair'
     full = execute(parser().parse_args(['submit', 'p', '访问可信主机目录',
         '--permission-mode', 'full', '--confirm-full-access']), Capture())
     assert full['permission_mode'] == 'full' and full['full_access_confirmed'] is True

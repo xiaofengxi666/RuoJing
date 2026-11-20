@@ -59,7 +59,7 @@ export default function NewProjectDialog({ onClose, onCreated, initialMode = 'cr
         engine: engineId,
         dimension,
         creation_stage: creationStage,
-        quality: engineId === 'web' ? quality : undefined,
+        quality: ['web', 'dsl'].includes(engineId) ? quality : undefined,
         description: description.trim() || undefined,
       }
       const p = mode === 'open'
@@ -106,7 +106,7 @@ export default function NewProjectDialog({ onClose, onCreated, initialMode = 'cr
               if (!name.trim()) setName(value.replace(/[\\/]+$/, '').split(/[\\/]/).at(-1)?.slice(0, 80) ?? '')
             } else { setDirectory(value); setLocationInitialized(true) }
           }}
-          hint={mode === 'open' ? '选择包含游戏入口的工程根目录。直接使用现有源码，不创建模板；请核对下方引擎。'
+          hint={mode === 'open' ? (engineId === 'dsl' ? '选择直接包含 .rj 或 .rj.ts 源文件的工程根目录。' : '选择包含游戏入口的工程根目录。直接使用现有源码，不创建模板；请核对下方引擎。')
             : '已填入默认位置；可直接创建或更改。指定位置后会新建以项目命名的子文件夹，同名目录不会覆盖。留空使用应用管理的位置。'}/>
 
         <div className="field">
@@ -153,7 +153,7 @@ export default function NewProjectDialog({ onClose, onCreated, initialMode = 'cr
         </div>
 
         <div className="field"><span>创作阶段</span><CreationStageSelect value={creationStage} onChange={setCreationStage} disabled={busy}/></div>
-        {engineId === 'web' && <div className="field"><span>制作投入</span><QualitySelector value={quality} onChange={setQuality} disabled={busy}/></div>}
+        {['web', 'dsl'].includes(engineId) && <div className="field"><span>制作投入</span><QualitySelector value={quality} onChange={setQuality} disabled={busy}/></div>}
 
         <label className="field">
           <span>项目描述（可选）</span>

@@ -23,9 +23,11 @@ class RunInbox:
                 continue
             cursor = int(snapshot.get("execution", {}).get("steering_seen", 0))
             session_id = journal.identity["session_id"]
+            # Task IDs cannot contain a colon. A fresh verification pass may have its own session.
+            task_id = session_id.split(":", 2)[1] if session_id.startswith("task:") else None
             for item in self.run.get("steering", []):
                 if (item.get("status") == "withdrawn" or item.get("seq", 0) > cursor
-                        or item.get("target_task_id") and session_id != f"task:{item['target_task_id']}"):
+                        or item.get("target_task_id") and item["target_task_id"] != task_id):
                     continue
                 readers = item.setdefault("received_by", [])
                 if session_id not in readers:

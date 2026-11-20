@@ -109,7 +109,9 @@ def scripted_playtesting(monkeypatch):
     from ruojing.engines.web import WebEngine
     from ruojing.tools import playtest
 
-    async def browser(_browser, game_dir, output, scenario):
+    async def browser(_browser, game_dir, output, scenario, *, allowed_files=None):
+        if allowed_files is not None:
+            assert scenario.entry in allowed_files and (game_dir / scenario.entry).is_file()
         output.mkdir(parents=True, exist_ok=True)
         (output / "frame.png").write_bytes(base64.b64decode(
             "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC"))

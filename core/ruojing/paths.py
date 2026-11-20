@@ -3,6 +3,30 @@ import os
 from pathlib import Path, PurePosixPath
 
 
+def host_path(value: str) -> Path:
+    path = Path(value.strip().strip('"')).expanduser()
+    if "\x00" in value or not path.is_absolute():
+        raise ValueError("主机工具要求有效的绝对路径")
+    if os.name == "nt" and (str(path).startswith(("\\\\.\\", "\\\\?\\")) or any(":" in part for part in path.parts[1:])):
+        raise ValueError("主机工具不支持设备路径或替代数据流")
+    return path.resolve()
+
+
+def protected_host_file(path: Path, *stores: Path) -> bool:
+    if sensitive_project_file(path.name) and path.name.lower() not in {".env.example", ".env.sample", ".env.template"}:
+        return True
+    for store in stores:
+        for protected in (store, store.with_suffix(".tmp")):
+            if path == protected.resolve():
+                return True
+            try:
+                if path.samefile(protected):
+                    return True
+            except FileNotFoundError:
+                pass
+    return False
+
+
 def sensitive_project_file(name: str) -> bool:
     path = PurePosixPath(name)
     return (any(part.lower().startswith(".env") for part in path.parts)

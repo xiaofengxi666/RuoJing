@@ -44,6 +44,26 @@ def test_team_crud_validation_conflict_and_restart(tmp_path, monkeypatch):
         assert http.delete(f"/api/teams/{item['id']}?version=2").status_code == 200
 
 
+@pytest.mark.parametrize('selection,expected', [(None, ['web-game']), ([], []), (['game-qa'], ['web-game', 'game-qa'])])
+def test_run_selection_with_bound_team_methods(services, selection, expected):
+    svc = services(lambda *_: pytest.fail('只检查提交时的快照'))
+    profile = svc.library.save('teams', TeamInput(**team_body(skill_ids=['web-game'])))
+    project = svc.storage.create_project('自定义制作组', 'web', '2d')
+
+    async def capture():
+        team = Team(svc)
+        run = team.start(project['id'], '调校操作', team_id=profile['id'], skill_ids=selection)
+        try:
+            assert run['skill_ids'] == [item['id'] for item in run['context']['skills']] == expected
+            roster = team._roster(project, run)
+            assert ('派工可参考的制作方法' in roster) == bool(expected)
+            assert all(identity in roster for identity in expected)
+        finally:
+            await team.cancel(run['id'])
+
+    asyncio.run(capture())
+
+
 @pytest.mark.parametrize('with_sound_designer', [False, True])
 def test_team_snapshot_and_fallback_preserve_members_without_claiming_acceptance(services, with_sound_designer):
     def script(messages, tools):

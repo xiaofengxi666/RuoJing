@@ -125,7 +125,7 @@ def workflow_source(manager, pid, body, model):
     branch = copy.deepcopy(version)
     branch.update(id=new_id('cv'), name=f"版本 {len(state['versions']) + 1}", parent_id=version['id'],
                   created_at=now(), feedback='保存 VRMA 动作：' + body.action_name, forked_from='avatar')
-    for key in ('final_asset_id', 'completed_at', 'delivery_package'):
+    for key in ('final_asset_id', 'completed_at', 'delivery_package', 'render_sheets'):
         branch.pop(key, None)
     branch['stages'][-1] = dict(id='avatar', approval=None, attempts=[])
     if approval:

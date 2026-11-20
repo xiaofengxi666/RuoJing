@@ -1,14 +1,70 @@
-"""User-declared model limits and capability checks; no provider claims are inferred."""
+"""Model window estimates and user-declared request capabilities."""
+import json
 
 
 class ModelCapabilityError(ValueError):
-    pass
+    code = "model_capability"
+
+
+class ModelContextError(ModelCapabilityError):
+    code = "context_limit"
+
+
+def estimate_text_tokens(text: str) -> int:
+    if not text:
+        return 0
+    ascii_chars = len(text) if text.isascii() else sum(ord(char) < 128 for char in text)
+    return max(1, round(ascii_chars / 4 + (len(text) - ascii_chars) / 1.5))
+
+
+def estimate_tokens(messages, tools=None, factor=1.0) -> int:
+    total = 4 * len(messages)
+    for message in messages:
+        content = message.get("content")
+        if isinstance(content, str):
+            total += estimate_text_tokens(content)
+        elif isinstance(content, list):
+            for part in content:
+                if isinstance(part, dict):
+                    total += (1500 if part.get("type") in {"image_url", "image", "input_image"}
+                              else estimate_text_tokens(str(part.get("text") or "")))
+        total += estimate_text_tokens(str(message.get("reasoning_content") or ""))
+        for call in message.get("tool_calls") or []:
+            function = call.get("function") or {}
+            total += estimate_text_tokens(str(function.get("name", ""))) + estimate_text_tokens(str(function.get("arguments", "")))
+    if tools:
+        total += estimate_text_tokens(json.dumps(tools, ensure_ascii=False))
+    return max(1, round(total * max(0.1, factor))) if total else 0
+
+
+def window_margin(window):
+    return min(1024, window // 32)
 
 
 def model_profile(model, rows=()):
     name = (model or "").casefold()
     return next((row for row in rows or () if isinstance(row, dict)
                  and (pattern := str(row.get("pattern") or "").strip().casefold()) and pattern in name), None)
+
+
+MODEL_CONTEXT_WINDOWS = (
+    ("deepseek-flash", 1_048_576), ("deepseek-v4", 1_048_576), ("1m", 1_000_000),
+    ("256k", 256_000), ("200k", 200_000), ("claude-", 200_000), ("gpt-5", 256_000),
+    ("o3", 200_000), ("o4", 200_000), ("128k", 128_000), ("gpt-4o", 128_000),
+    ("qwen", 128_000), ("deepseek", 64_000), ("glm-4", 128_000), ("kimi", 128_000),
+    ("moonshot-v1-128k", 128_000), ("moonshot-v1-32k", 32_000), ("moonshot-v1-8k", 8_192),
+    ("32k", 32_000), ("16k", 16_000), ("8k", 8_192),
+)
+
+
+def model_context_window(model: str | None, default: int = 128_000, overrides=()) -> int:
+    if override := model_profile(model, overrides):
+        try:
+            return max(4_096, int(override["context_window"]))
+        except (KeyError, TypeError, ValueError):
+            pass
+    name = (model or "").casefold()
+    return next((limit for pattern, limit in MODEL_CONTEXT_WINDOWS if pattern in name), default)
 
 
 def has_images(messages):
@@ -18,7 +74,7 @@ def has_images(messages):
 
 
 def prepare_request(config, messages, tools=None, *, model=None, max_tokens=None, reasoning_effort=None,
-                    escalated=False):
+                    escalated=False, token_factor=1.0):
     name = model or config["model"]
     profile = model_profile(name, config.get("model_limits")) or {}
     has_tools = tools or any(message.get("role") == "tool" or message.get("tool_calls") for message in messages)
@@ -40,4 +96,9 @@ def prepare_request(config, messages, tools=None, *, model=None, max_tokens=None
         limit = min(limit, int(max_tokens))
     if profile.get("max_output"):
         limit = min(limit, int(profile["max_output"]))
+    if window := model_context_window(name, default=0, overrides=config.get("model_limits")):
+        room = window - window_margin(window) - estimate_tokens(messages, tools, max(1.0, token_factor))
+        if room < min(limit, 256):
+            raise ModelContextError(f"模型 {name} 的 {window} Token 窗口无法容纳本次输入和回答，请精简任务或工具，或改用更大窗口。")
+        limit = min(limit, room)
     return limit, effort

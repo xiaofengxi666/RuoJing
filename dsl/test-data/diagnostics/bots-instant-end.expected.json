@@ -1,0 +1,5 @@
+{
+  "entryPoint": "bots",
+  "ok": true,
+  "diagnostics": [{ "code": "RJD5003", "severity": "warning", "file": "bots-instant-end.rj", "line": 9 }]
+}

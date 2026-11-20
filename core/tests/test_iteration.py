@@ -207,10 +207,10 @@ def test_legacy_requests_and_quality_keep_their_previous_behavior(services):
         async def hold(_):
             await asyncio.Event().wait()
         team._execute = hold
-        body = RunInput(prompt="原有请求", mode="expert", role="web_engineer")
-        legacy = body.model_dump(exclude={"harness_id", "creation_stage", "validation_brief", "feedback_id",
-            "permission_mode", "full_access_confirmed", "conversation_id", "expert_roles", "generation_options",
-            "max_run_tokens"})
+        legacy = dict(prompt="原有请求", mode="expert", role="web_engineer", team_id=None, skill_ids=None,
+                      quality=None, review_plan=False, goal_mode=False, knowledge_enabled=True,
+                      attachments=[], workflow="auto", workflow_steps=[], production_route=None)
+        body = RunInput(**legacy)
         expected = hashlib.sha256(json.dumps(legacy, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
         run = team.gateway.submit(pid, body, request_id="legacy")
         try:

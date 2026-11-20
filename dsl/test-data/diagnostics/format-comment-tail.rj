@@ -1,0 +1,3 @@
+game Corpus 2d
+/* begin
+end */ state score: int = 0

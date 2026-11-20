@@ -1,0 +1,2 @@
+game Corpus 3d
+entity Player { mesh sphere { radius 1 } mesh sphere { radius 2 } }

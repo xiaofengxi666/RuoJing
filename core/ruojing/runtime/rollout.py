@@ -7,6 +7,7 @@ import uuid
 from pathlib import Path
 
 from ..events import now
+from ..credentials import redact_strings
 from ..paths import filesystem_path
 from ..providers.task_receipts import reconnectable
 from ..storage import _atomic_write, safe_join
@@ -27,9 +28,12 @@ class RecoveryRequired(RuntimeError):
 class RunPaused(RecoveryRequired):
     """运行因外部条件暂停（如模型服务持续限流）：已开始的工作收尾后停下，检查点保留。
     与待核对的调用不同，恢复时不需要用户逐项决定。"""
-    def __init__(self, message, reason):
+    PROVIDER_REASONS = frozenset({"rate_limited", "quota_exceeded", "model_connection"})
+
+    def __init__(self, message, reason, *, deferred_tool=None):
         super().__init__(message)
         self.reason = reason
+        self.deferred_tool = deferred_tool
 
 
 def rollout_dir(storage, project_id, run_id):
@@ -68,7 +72,7 @@ def saved_state(ctx):
     # These are runtime facts, never provider settings/secrets or executable objects.
     keys = ("file_revisions", "output_references", "engine_checks", "plan", "qa", "team_notes", "skill_loads",
             "skill_reference_reads", "knowledge_reads", "playtests", "experience", "blender_artifacts",
-            "file_changes", "mcp_annotations", "visual_reviews", "hook_notes", "peer_review_report")
+            "file_changes", "mcp_annotations", "visual_reviews", "hook_notes", "peer_review_report", "strategy_comparisons")
     return {key: ctx.state[key] for key in keys if key in ctx.state}
 
 
@@ -78,7 +82,7 @@ def restore_state(ctx, state):
             if key in ctx.state:
                 merge_notes(ctx.state[key], value)
         elif key in {"file_revisions", "output_references", "engine_checks", "plan", "qa", "playtests", "experience",
-                     "blender_artifacts", "file_changes", "mcp_annotations", "visual_reviews", "hook_notes", "peer_review_report"}:
+                     "blender_artifacts", "file_changes", "mcp_annotations", "visual_reviews", "hook_notes", "peer_review_report", "strategy_comparisons"}:
             ctx.state[key] = json.loads(json.dumps(value))
 
 
@@ -95,8 +99,9 @@ class SessionJournal:
     """Append under the run lease; a failed or stale writer must be reopened."""
     VERSION = 1
 
-    def __init__(self, root: Path, identity: dict):
+    def __init__(self, root: Path, identity: dict, *, redact=None):
         self.identity = identity
+        self.redact = redact
         self.path = filesystem_path(root / (hashlib.sha256(identity["session_id"].encode()).hexdigest() + ".jsonl"))
         self.events = []
         self._latest = {}
@@ -110,7 +115,7 @@ class SessionJournal:
             raise JournalError("执行日志版本或所属任务不匹配，已停止恢复")
 
     @classmethod
-    def existing(cls, path):
+    def existing(cls, path, *, redact=None):
         path = filesystem_path(path)
         try:
             with path.open("rb") as stream:
@@ -118,7 +123,7 @@ class SessionJournal:
             identity = {key: first["data"][key] for key in ("project_id", "run_id", "session_id", "role")}
         except (OSError, ValueError, KeyError, TypeError) as error:
             raise JournalError("执行日志头损坏，无法安全恢复") from error
-        journal = cls(path.parent, identity)
+        journal = cls(path.parent, identity, redact=redact)
         if journal.path != path:
             raise JournalError("执行日志路径与任务标识不匹配")
         return journal
@@ -189,6 +194,8 @@ class SessionJournal:
             raise JournalError("无法准备执行日志，已停止执行") from error
         if not self.events and kind != "header":
             self.append("header", {"version": self.VERSION, **self.identity})
+        if self.redact and kind != "header":
+            data = redact_strings(data, self.redact)
         event = {"seq": len(self.events) + 1, "ts": now(), "type": kind, "data": data}
         event["checksum"] = self._checksum(event)
         encoded = (json.dumps(event, ensure_ascii=False) + "\n").encode()

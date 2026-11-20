@@ -1,0 +1,2 @@
+game Corpus 2d
+entity Player { on start { 1 = 2 } }

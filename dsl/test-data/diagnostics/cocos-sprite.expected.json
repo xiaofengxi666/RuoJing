@@ -1,0 +1,10 @@
+{
+  "target": "cocos",
+  "ok": false,
+  "diagnostics": [
+    {
+      "code": "RJD4003",
+      "severity": "error"
+    }
+  ]
+}

@@ -28,7 +28,7 @@ const freePort = () => new Promise((resolve, reject) => {
   const server = createServer(); server.on('error', reject)
   server.listen(0, '127.0.0.1', () => { const port = server.address().port; server.close(() => resolve(port)) })
 })
-let backend, staticServer, browser, logs = '', failure, previousInstance
+let backend, staticServer, browser, logs = '', failure, previousInstance, recovery
 const instances = []
 const token = 'delivery-journey-isolated-test-token-0123456789abcdef'
 const port = await freePort(), base = `http://127.0.0.1:${port}`, data = path.join(output, 'data')
@@ -75,11 +75,11 @@ async function request(method, route, body, status) {
   assert.ok(response.ok, `${method} ${route}: ${response.status} ${await response.clone().text()}`)
   return response.json()
 }
-async function waitRun(id) {
+async function waitRun(id, { minResumeCount = 0 } = {}) {
   const deadline = Date.now() + 120000
   while (Date.now() < deadline) {
     const run = await request('GET', '/api/runs/' + id)
-    if (!['queued', 'planning', 'running', 'awaiting_approval'].includes(run.status)) return run
+    if ((run.resume_count ?? 0) >= minResumeCount && !['queued', 'planning', 'running', 'awaiting_approval'].includes(run.status)) return run
     await sleep(150)
   }
   throw Error('Verification run did not finish: ' + id)
@@ -178,7 +178,7 @@ try {
   mark('Create, upload, creation-run and verification retries keep one identity after response loss and core restart')
 
   const file = await request('GET', route + '/file?path=src%2Fmain.js')
-  const broken = file.content.replace("document.querySelector('[data-action=restart]').onclick = reset;", "document.querySelector('[data-action=restart]').onclick = () => {};")
+  const broken = file.content.replace('x = 0; y = 0; moves = 0; render();', 'x = 0; y = 0; render();')
   assert.notEqual(broken, file.content)
   await request('PUT', route + '/file?path=src%2Fmain.js', { content: broken, expected_revision: file.revision })
   assert.equal((await request('GET', route + '/delivery')).state, 'stale')
@@ -191,19 +191,66 @@ try {
   assert.equal((await request('GET', route + '/file?path=src%2Fmain.js')).content, broken)
   mark('A real broken restart invalidates old acceptance, records failure and offers a repair draft without editing source')
 
-  const edited = await request('GET', route + '/file?path=src%2Fmain.js')
-  await request('PUT', route + '/file?path=src%2Fmain.js', { content: file.content, expected_revision: edited.revision })
-  assert.equal((await request('GET', route + '/delivery')).state, 'stale')
-  const restored = await request('POST', route + '/verifications', { ...body, request_id: 'fixed-restart' })
-  assert.equal((await finishVerification(restored.id)).status, 'completed')
-  const response = await fetch(base + route + '/publication/download', { method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, body: JSON.stringify({ scope: 'full', expected_revision: body.expected_revision, public_content_confirmed: true }) })
+  await writeFile(path.join(data, 'disconnect-after-desktop'), 'once')
+  const repair = await request('POST', route + '/runs', { request_id: 'repair-and-reconnect',
+    prompt: '修复重开后计数未清零，并在桌面和手机上实际试玩。', mode: 'team', quality: 'low',
+    production_route: 'auto', expert_roles: ['web_engineer', 'playtester', 'qa'], max_run_tokens: 400000 })
+  const paused = await waitRun(repair.id)
+  assert.equal(paused.pause_reason, 'model_connection', JSON.stringify([paused.status, paused.error, paused.tasks.map(t => [t.role, t.error])]))
+  const desktop = paused.tasks.find(t => t.role === 'playtester').playtests
+  assert.deepEqual(desktop.map(e => [e.device, e.ok]), [['desktop', true]])
+  assert.equal((await request('GET', route + '/file?path=src%2Fmain.js')).content, file.content)
+  await stop(backend); await launch()
+  const waiting = await request('GET', '/api/runs/' + repair.id)
+  assert.equal(waiting.status, 'interrupted')
+  assert.deepEqual(waiting.token_budget, paused.token_budget)
+  browser = await openBrowser({ executable, profile: path.join(output, 'recovery-browser') })
+  await browser.send('Page.navigate', { url: base })
+  await browser.waitFor('!!document.querySelector("#pair-code")')
+  await fill('#pair-code', await readFile(path.join(data, 'pair-code.txt'), 'utf8'))
+  await browser.click('.access-gate .primary')
+  await browser.waitFor('!!document.querySelector(".rail")')
+  await browser.evaluate(`localStorage.setItem('ruojing.lastProject',${JSON.stringify(pid)});localStorage.setItem('ruojing.view','project');localStorage.setItem('ruojing.tab','team')`)
+  await browser.send('Page.reload')
+  await browser.waitFor(`document.querySelector('.recovery-panel')?.innerText.includes('模型连接中断')`)
+  await browser.click('.recovery-panel button.primary')
+  const resumed = await waitRun(repair.id, { minResumeCount: (waiting.resume_count ?? 0) + 1 })
+  assert.equal(resumed.id, paused.id)
+  assert.equal(resumed.status, 'completed', resumed.error)
+  assert.equal(instances.length, 3)
+  assert.notEqual(instances[1].id, instances[2].id)
+  const reports = resumed.tasks.find(t => t.role === 'playtester').experience.evidence
+  assert.deepEqual(reports.map(e => e.device), ['desktop', 'mobile'])
+  assert.equal(reports[0].id, desktop[0].id)
+  assert.ok(reports.every(e => e.ok && e.checks.some(c => c.area === 'restart' && c.passed)))
+  const completedTools = resumed.events.filter(e => e.type === 'tool.completed' && e.data.ok)
+  const repairEdits = completedTools.filter(e => e.data.tool === 'edit_file').length
+  const playtestCalls = completedTools.filter(e => e.data.tool === 'play_game').length
+  assert.equal(repairEdits, 1)
+  assert.equal(playtestCalls, 2)
+  const changes = resumed.tasks.flatMap(t => t.changes ?? [])
+  assert.deepEqual(changes.map(c => [c.path, c.edits]), [['src/main.js', 1]])
+  assert.equal(resumed.token_budget.limit, paused.token_budget.limit)
+  assert.ok(resumed.token_budget.used >= paused.token_budget.used)
+  const repairedDelivery = await request('GET', route + '/delivery')
+  assert.equal(repairedDelivery.state, 'passed')
+  assert.equal(repairedDelivery.run_id, repair.id)
+  assert.ok(reports.every(report => report.revision === repairedDelivery.current_revision))
+  recovery = {
+    run_id: resumed.id, revision: repairedDelivery.current_revision, repair_edits: repairEdits, playtest_calls: playtestCalls,
+    desktop_at_pause: desktop[0].id, desktop_after_resume: reports[0].id, mobile_after_resume: reports[1].id,
+    token_limit: resumed.token_budget.limit, tokens_at_pause: paused.token_budget.used, tokens_after_resume: resumed.token_budget.used,
+  }
+  await browser.close(); browser = undefined
+  mark('Production repair writes once, resumes after a Core restart from the UI, and reuses desktop evidence for mobile and QA')
+  const response = await fetch(base + route + '/publication/download', { method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, body: JSON.stringify({ scope: 'full', expected_revision: repairedDelivery.current_revision, public_content_confirmed: true }) })
   assert.ok(response.ok, await response.clone().text())
   const zip = path.join(output, 'site.zip'), extracted = path.join(output, 'export')
   await writeFile(zip, Buffer.from(await response.arrayBuffer()))
   await command(python, ['-c', 'import sys,zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])', zip, extracted])
   const release = JSON.parse(await readFile(path.join(extracted, 'release.json'), 'utf8'))
-  assert.equal(release.delivery.state, 'passed'); assert.equal(release.delivery.checked_revision, body.expected_revision)
-  assert.ok(!JSON.stringify(release).includes(acceptance.goal), 'Export must omit private acceptance goal')
+  assert.equal(release.delivery.state, 'passed'); assert.equal(release.delivery.checked_revision, repairedDelivery.current_revision)
+  assert.ok(!JSON.stringify(release).includes(resumed.acceptance.goal), 'Export must omit private acceptance goal')
   await stop(backend)
   const staticPort = await freePort(), staticBase = `http://127.0.0.1:${staticPort}`
   staticServer = spawn(python, ['-m', 'http.server', String(staticPort), '--bind', '127.0.0.1', '--directory', path.join(extracted, 'site')], { windowsHide: true, stdio: 'ignore' })
@@ -225,8 +272,8 @@ try {
   await browser?.close().catch(() => {})
   await stop(backend); await stop(staticServer)
   await writeFile(path.join(output, 'server.log'), logs)
-  await writeFile(path.join(output, 'delivery-report.json'), JSON.stringify({ passed: !failure, checks, screenshots, instances, error: failure ?? null,
-    limits: ['Deterministic task model and controlled vision response; no claim about live model quality or aesthetic quality.', 'Real Chromium desktop/mobile-emulation input; no physical phone or Tauri WebView measurement.', 'Response loss is deliberately simulated by discarding completed API responses before restart.'] }, null, 2))
+  await writeFile(path.join(output, 'delivery-report.json'), JSON.stringify({ passed: !failure, checks, screenshots, instances, recovery, error: failure ?? null,
+    limits: ['The fixture model injects a read timeout after desktop playtesting and controls vision responses.', 'Real Chromium desktop/mobile-emulation input; no physical phone or Tauri WebView measurement.', 'Response loss is deliberately simulated by discarding completed API responses before restart.'] }, null, 2))
   console.log('OUTPUT: ' + output)
   if (failure) { console.error(failure); process.exitCode = 1 }
 }

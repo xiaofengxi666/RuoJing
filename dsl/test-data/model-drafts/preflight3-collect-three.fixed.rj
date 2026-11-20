@@ -1,0 +1,69 @@
+game CollectThree 2d
+
+// ---------- 状态 ----------
+state score: int = 0
+state phase: string = "playing"   // playing | over
+state result: string = ""         // "" | win | lose
+
+// ---------- 材质 ----------
+material PlayerMat { color #4fc3f7 emission 0.35 roughness 0.5 metallic 0 opacity 1 }
+material CoinMat { color #f5c542 emission 0.6 roughness 0.4 metallic 0.2 opacity 1 }
+material GroundMat { color #16213a emission 0.05 roughness 0.9 metallic 0 opacity 1 }
+
+sky #0b1020
+
+// ---------- 地面（纯视觉） ----------
+entity Ground {
+  mesh box { width 40 height 0.2 depth 1 material GroundMat }
+  at (3, -1.2)
+}
+
+// ---------- 玩家 ----------
+entity Player {
+  mesh box { width 0.9 height 0.9 depth 0.9 material PlayerMat }
+  collider box { width 0.9 height 0.9 }
+  prop speed: float = 4
+  at (0, 0)
+  tag "hero"
+  on update {
+    if phase == "playing" {
+      move(input.axis2("move") * speed)
+    }
+  }
+  on collide(other: Coin) {
+    if phase == "playing" && other.alive {
+      score += 1
+      destroy(other)
+    }
+  }
+}
+
+// ---------- 金币 ----------
+entity Coin {
+  mesh sphere { radius 0.35 material CoinMat }
+  collider sphere { radius 0.35 trigger }
+  prop value: int = 1
+  on start { spin((0, 0, 90)) }
+}
+
+spawn Coin at (2, 0)
+spawn Coin at (4, 0)
+spawn Coin at (6, 0)
+
+camera fixed { at (3, 0, 10) look (3, 0, 0) fov 60 }
+light ambient { color #ffffff intensity 0.7 }
+light dir { color #ffffff intensity 0.9 dir (-0.4, -1, -0.6) }
+
+// ---------- 计时与胜负 ----------
+when phase == "playing" && score >= 3 {
+  phase = "over"
+  result = "win"
+  end(win, "收集完成！")
+}
+
+// ---------- UI ----------
+ui {
+  text "得分: {score} / 3" at topLeft size 24 color #ffffff
+  text "时间: {time}" at topRight size 20 color #9fb3c8
+  text "方向键 / WASD 移动，收集 3 枚金币" at bottomLeft size 18 color #9fb3c8
+}

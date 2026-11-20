@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   CheckCircle2,
   ChevronDown,
@@ -21,6 +21,7 @@ import { ResourceLink } from './Resource'
 import { useEvents, type Subscribe } from '../events'
 import { TERMINAL_TASK_STATUSES, type BuildAction, type BuildResult, type FileNode, type Project } from '../types'
 import FileEditor from './FileEditor'
+import BuildDiagnostics from './BuildDiagnostics'
 import { exportTargets, isLocalToolchain, verificationLabel } from '../toolchains'
 
 type Props = { project: Project; subscribe: Subscribe; onBuilt: () => void }
@@ -77,6 +78,16 @@ export default function WorkspacePanel({ project, subscribe, onBuilt }: Props) {
     if (ev.type === 'connection.restored' || ev.type === 'file.updated') loadTree()
     if ((ev.type === 'task.status' || ev.type === 'run.status') && TERMINAL_TASK_STATUSES.includes(ev.data.status)) loadTree()
   })
+
+  const dslPaths = useMemo(() => {
+    const out: string[] = []
+    const walk = (nodes: FileNode[]) => nodes.forEach(n => {
+      if (n.type === 'file' && (n.path.endsWith('.rj') || n.path.endsWith('.rj.ts'))) out.push(n.path)
+      if (n.children) walk(n.children)
+    })
+    walk(tree)
+    return out
+  }, [tree])
 
   const toggleDir = (path: string) =>
     setOpenDirs((s) => {
@@ -185,6 +196,7 @@ export default function WorkspacePanel({ project, subscribe, onBuilt }: Props) {
               ))}
             </ul>
           )}
+          <BuildDiagnostics diagnostics={result?.diagnostics} onOpenFile={setSelected} assetImport={result?.details?.asset_import} />
           {result?.log && <pre className="code-block build-log">{result.log}</pre>}
         </div>
       )}
@@ -205,7 +217,7 @@ export default function WorkspacePanel({ project, subscribe, onBuilt }: Props) {
         </div>
         <div className="code-viewer">
           {selected ? (
-            <FileEditor key={selected} projectId={project.id} path={selected} onSaved={() => { loadTree(); onBuilt() }}/>
+            <FileEditor key={selected} projectId={project.id} path={selected} dslPaths={dslPaths} onSaved={() => { loadTree(); onBuilt() }}/>
           ) : (
             <div className="panel-empty">
               <Code2 size={30} />

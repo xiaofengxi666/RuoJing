@@ -8,6 +8,7 @@ import socket
 import subprocess
 from urllib.parse import urlsplit
 
+from ..process_env import child_environment
 from .blender_rt import BlenderRT, BlenderRTError
 
 
@@ -98,7 +99,7 @@ class BlenderBackend:
             self._log = work / "backend.log"
             try:
                 work.mkdir(parents=True, exist_ok=True)
-                env = os.environ.copy()
+                env = child_environment()
                 env.pop("RUOJING_AUTH_TOKEN", None)
                 env["DSH_BLENDER_HTTP_PORT"] = str(port)
                 if not env.get("DSH_BLENDER_WORKDIR", "").strip():

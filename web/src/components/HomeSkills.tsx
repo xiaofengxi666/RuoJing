@@ -4,12 +4,12 @@ import type { Role, Skill } from '../types'
 import { engineShort } from '../ui'
 
 const presets: Record<string, { icon: LucideIcon; sample: string }> = {
-  'game-design': { icon: Gamepad2, sample: '为一个像素风横版跳跃游戏设计最小可玩版本：主角是一只会二段跳的猫，收集星星、躲避尖刺。请先输出核心循环、三关设计和验收标准。' },
-  'web-game': { icon: Globe, sample: '做一个浏览器即开即玩的躲避方块小游戏：方向键移动、按时间计分，包含开始、失败与重新开始界面，并适配手机屏幕。' },
-  'godot-game': { icon: Box, sample: '用 Godot 做一个俯视角射击小游戏：WASD 移动、鼠标瞄准射击，敌人一波波刷新，坚持 3 分钟获胜。' },
-  'game-art': { icon: Palette, sample: '为一款蒸汽朋克横版游戏设计统一的美术规范，制作主角、3 种敌人、关卡背景和 UI 按钮，列出尺寸、命名和导入方式。' },
-  'game-modeling': { icon: Box, sample: '建模一组低多边形地牢道具：木质宝箱、火把、石柱和铁门，检查比例与材质，导出 glb 供游戏使用。' },
-  'game-qa': { icon: ClipboardCheck, sample: '为一个横版跳跃小游戏制定验收计划，覆盖移动、二段跳、碰撞、计分、失败和重开流程，列出测试步骤与通过标准。' },
+  'game-design': { icon: Gamepad2, sample: '设计一个三封信的邮局短篇。玩家今天只能亲自送一封：让不同的决定在同一场谢幕戏里留下可辨认的变化。给我第一天可照玩的路线。' },
+  'web-game': { icon: Globe, sample: '做一个能在手机和桌面玩的蓄力投球游戏。按下就看见蓄力，松手才出球；篮筐前先有一段容易读懂的弧线，投偏后能立刻再试。' },
+  'godot-game': { icon: Box, sample: '用 Godot 做一小段屋顶送信关。第一个屋顶安全学会起跳，第二处要看落点，绕远可以拿到额外邮票。先做能跑通的灰盒。' },
+  'game-art': { icon: Palette, sample: '给夜港游戏做一组实际镜头里的美术样板：玩家要一眼分清航标、目的码头和远处窗灯。保留夜景氛围，别让背景抢走主角。' },
+  'game-modeling': { icon: Box, sample: '做一扇能升起的旧闸门。远处看得出开启方向，近处能看到配重；按角色通行宽度留净空。交付 GLB，标清可动部件和枢轴。' },
+  'game-qa': { icon: ClipboardCheck, sample: '试玩现有谜题，分别走一次正确路线和一种合理的错解。玩家在操作前能看到哪些线索，走错后靠什么修正？把有证据的问题和个人感受分开。' },
 }
 
 export const skillIcon = (skill: Skill): LucideIcon => skill.builtin ? presets[skill.id]?.icon ?? Blocks : Blocks

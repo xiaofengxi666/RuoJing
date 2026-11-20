@@ -10,7 +10,7 @@ import { Pause, Play } from 'lucide-react'
 import type { ModelWorkbenchSettings } from '../types'
 import { ModelViewerSync, playbackTime, readCamera } from '../model-viewer-state'
 import type { Playback, ProportionAdjustment, ReferenceOverlay, Vec3 } from '../model-viewer-state'
-import { applyProportions, modelParts, rememberTransforms } from '../model-transforms'
+import { applyProportions, glbParts, modelParts, rememberTransforms } from '../model-transforms'
 import { useResourceUrl } from './Resource'
 import './model-inspection.css'
 import AvatarControls from './AvatarControls'
@@ -20,9 +20,9 @@ import { bindAvatarControls, loadMotion, resetAvatarPose, type AvatarMotion, typ
 import { adjustMotion, footContacts } from '../avatar-retarget'
 
 export type ModelInfo = { triangles: number; meshes: number; dimensions: string; animations: string[]
-  dimensions_m: Vec3; durations: number[]; parts: string[]; bones: number; animationLabels?: string[]; sourceAnimations?: string[] }
+  dimensions_m: Vec3; durations: number[]; parts: string[]; partLabels?: Record<string, string>; bones: number; animationLabels?: string[]; sourceAnimations?: string[] }
 type Props = { url: string; settings?: ModelWorkbenchSettings; resetView?: number; onInfo?: (info: ModelInfo | null) => void; cameraKey?: string
-  interactive?: boolean; sync?: ModelViewerSync; edit?: ProportionAdjustment; reference?: ReferenceOverlay; motion?: AvatarMotion; onMotionClip?: (index: number) => void }
+  interactive?: boolean; sync?: ModelViewerSync; edit?: ProportionAdjustment; portableEdit?: boolean; reference?: ReferenceOverlay; motion?: AvatarMotion; onMotionClip?: (index: number) => void }
 const DEFAULTS: ModelWorkbenchSettings = { view: 'perspective', grid: true, wireframe: false, auto_rotate: false, exposure: 1 }
 const DIRECTIONS = { perspective: [1, .7, 1.3], front: [0, 0, 1], right: [1, 0, 0], back: [0, 0, -1], top: [0, 1, 0] } as const
 const idlePlayback = (): Playback => ({ clip: null, playing: false, speed: 1, time: 0, duration: 0, started: performance.now() })
@@ -42,8 +42,7 @@ function disposeObject(root: THREE.Object3D) {
   geometries.forEach(value => value.dispose()); materials.forEach(value => value.dispose()); textures.forEach(value => value.dispose())
 }
 
-/** Shared GLB inspection. Preview transforms remain drafts until explicitly saved by Blender. */
-export default function ModelViewer({ url: path, settings = DEFAULTS, resetView = 0, onInfo, interactive = false, sync, edit, reference, motion, onMotionClip, cameraKey }: Props) {
+export default function ModelViewer({ url: path, settings = DEFAULTS, resetView = 0, onInfo, interactive = false, sync, edit, portableEdit, reference, motion, onMotionClip, cameraKey }: Props) {
   const isAvatar = /\.vrm(?:[?#]|$)/i.test(path)
   const { url, error: resourceError, retry } = useResourceUrl(path)
   const overlayResource = useResourceUrl(reference?.url)
@@ -57,6 +56,7 @@ export default function ModelViewer({ url: path, settings = DEFAULTS, resetView 
   const settingsRef = useRef(settings); settingsRef.current = settings
   const infoCallback = useRef(onInfo); infoCallback.current = onInfo
   const editRef = useRef(edit); editRef.current = edit
+  const portableRef = useRef(portableEdit); portableRef.current = portableEdit
   const referenceRef = useRef(reference); referenceRef.current = reference
   const overlayUrl = useRef(overlayResource.url); overlayUrl.current = overlayResource.url
   const controlsRef = useRef<{ apply: (frame?: boolean) => void; edit: () => void; overlay: () => void; motion: () => void } | null>(null)
@@ -111,6 +111,8 @@ export default function ModelViewer({ url: path, settings = DEFAULTS, resetView 
     let mixer: THREE.AnimationMixer | null = null, clips: THREE.AnimationClip[] = [], activeClip: THREE.AnimationClip | undefined
     let baseClips: THREE.AnimationClip[] = [], externalClips = new Set<THREE.AnimationClip>(), motionTicket = 0
     let baseline: ReturnType<typeof rememberTransforms> | null = null, loadedInfo: ModelInfo | null = null
+    let portableParts: ReturnType<typeof glbParts> | undefined
+    let namedParts: string[] = [], portableNames: string[] = []
     let size: Vec3 = [1, 1, 1], disposed = false, applyingCamera = false, lastClock = 0
     let overlay: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial> | null = null, loadedOverlay = '', overlayTicket = 0
 
@@ -205,7 +207,8 @@ export default function ModelViewer({ url: path, settings = DEFAULTS, resetView 
       if (!root || !baseline) return
       display.position.set(0, 0, 0); display.updateMatrixWorld(true)
       // Rigged avatars must return to the pre-rig proportion stage for actual editing.
-      const box = applyProportions(root, baseline, isAvatar ? undefined : editRef.current)
+      const parts = portableRef.current ? portableParts : undefined
+      const box = applyProportions(root, baseline, isAvatar || loadedInfo?.bones || (parts && baseClips.length) ? undefined : editRef.current, parts?.ids)
       if (box.isEmpty()) box.set(new THREE.Vector3(-.5, 0, -.5), new THREE.Vector3(.5, 1, .5))
       const dimensions = box.getSize(new THREE.Vector3()), center = box.getCenter(new THREE.Vector3())
       size = dimensions.toArray() as Vec3
@@ -214,7 +217,8 @@ export default function ModelViewer({ url: path, settings = DEFAULTS, resetView 
       if (grid) { scene.remove(grid); grid.dispose() }
       grid = new THREE.GridHelper(Math.max(...size, .001) * 2, 24, 0x414458, 0x252735); scene.add(grid)
       if (loadedInfo) {
-        loadedInfo = { ...loadedInfo, dimensions_m: size, dimensions: size.map(v => v.toFixed(2)).join(' × ') }
+        loadedInfo = { ...loadedInfo, parts: parts ? portableNames : namedParts, partLabels: parts?.labels,
+          dimensions_m: size, dimensions: size.map(v => v.toFixed(2)).join(' × ') }
         setInfo(loadedInfo); infoCallback.current?.(loadedInfo)
       }
       sync?.setSize(identity, size); apply(true)
@@ -285,7 +289,12 @@ export default function ModelViewer({ url: path, settings = DEFAULTS, resetView 
       helper = new THREE.SkeletonHelper(root); helper.visible = sync?.skeleton ?? skeletonRef.current
       const material = helper.material as THREE.LineBasicMaterial
       material.depthTest = false; material.transparent = true; helper.renderOrder = 5; scene.add(helper)
-      loadedInfo = { triangles: Math.round(triangles), meshes, bones, parts: modelParts(root), dimensions: '', dimensions_m: size,
+      namedParts = modelParts(root)
+      if (interactive) {
+        portableParts = glbParts(root, object => gltf.parser.associations.get(object)?.nodes, gltf.parser.json.nodes ?? [])
+        portableNames = Object.keys(portableParts.labels)
+      }
+      loadedInfo = { triangles: Math.round(triangles), meshes, bones, parts: namedParts, dimensions: '', dimensions_m: size,
         animations: clips.map((clip, index) => clip.name || '动画 ' + (index + 1)), sourceAnimations: clips.map(clip => clip.name), durations: clips.map(clip => clip.duration) }
       if (!sync?.playback) {
         playbackRef.current = { ...idlePlayback(), clip: isAvatar ? null : loadedInfo.animations[0] ?? null, duration: isAvatar ? 0 : clips[0]?.duration ?? 0 }
@@ -349,7 +358,7 @@ export default function ModelViewer({ url: path, settings = DEFAULTS, resetView 
 
   useEffect(() => { controlsRef.current?.apply() }, [settings.grid, settings.wireframe, settings.auto_rotate, settings.exposure, skeleton])
   useEffect(() => { controlsRef.current?.apply(true) }, [settings.view, resetView])
-  useEffect(() => { controlsRef.current?.edit() }, [edit])
+  useEffect(() => { controlsRef.current?.edit() }, [edit, portableEdit])
   useEffect(() => { controlsRef.current?.overlay() }, [overlayResource.url, reference?.opacity, reference?.height_m, reference?.horizontal, reference?.floor])
   useEffect(() => { controlsRef.current?.motion() }, [motionResource.url, motion?.id, motion?.clipIndex])
 
@@ -373,7 +382,7 @@ export default function ModelViewer({ url: path, settings = DEFAULTS, resetView 
         {!isAvatar ? '此预览为 GLB；VRMA 重定向需要 VRM 角色。' : motionError || motionResource.error || motionStatus}{correctionStatus && ' · ' + correctionStatus}</p>}
     </div>}
     {status === 'ready' && info && <>
-      {interactive && <div className="model-inspection-info"><span>{info.dimensions} m · {info.triangles.toLocaleString()} 三角面</span>
+      {interactive && <div className="model-inspection-info" data-dimensions-m={info.dimensions_m.join(',')}><span>{info.dimensions} m · {info.triangles.toLocaleString()} 三角面</span>
         {info.bones > 0 && <label><input type="checkbox" aria-label="显示模型骨架" checked={skeleton} onChange={e => {
           setSkeleton(e.target.checked); sync?.setSkeleton(identity, e.target.checked)
         }} />骨架</label>}</div>}

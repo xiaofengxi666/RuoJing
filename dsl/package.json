@@ -1,0 +1,22 @@
+{
+  "name": "@ruojing/dsl",
+  "version": "0.2.0",
+  "private": true,
+  "description": "若境游戏 DSL 编译器：.rj 源文件 → AST → 类型检查 → 规范化 IR → Web / Godot / Cocos / UE 工程",
+  "type": "module",
+  "exports": {
+    ".": "./src/api.ts"
+  },
+  "scripts": {
+    "test": "node --test tests/*.test.ts",
+    "diagnostics:generate": "node scripts/generate-diagnostics.ts",
+    "diagnostics:check": "node scripts/generate-diagnostics.ts --check",
+    "typecheck": "tsc --noEmit",
+    "build": "node scripts/build.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "esbuild": "^0.27.0",
+    "typescript": "^5.9.0"
+  }
+}

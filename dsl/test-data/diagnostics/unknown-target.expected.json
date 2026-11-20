@@ -1,0 +1,10 @@
+{
+  "target": "missing",
+  "ok": false,
+  "diagnostics": [
+    {
+      "code": "RJD4000",
+      "severity": "error"
+    }
+  ]
+}

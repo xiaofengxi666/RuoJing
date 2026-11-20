@@ -8,6 +8,10 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from ruojing.engines.base import run_process
+from ruojing.modeling.glb_measurement import Geometry
+from ruojing.modeling.glb_proportions import adjust_static_glb
+from ruojing.modeling.glb_repair import repair_glb
+from ruojing.modeling.gltf import read_glb, write_glb
 from ruojing.services import Services
 
 
@@ -88,6 +92,20 @@ async def verify(output, blender):
         out_glb=str(output / "adjusted.glb"), part_names=["Head"], scale=.8, offset=[.03, .02, 0], height_m=1.85)
     assert adjusted["validation"]["status"] == "passed", adjusted["validation"]
     assert hashlib.sha256(original.read_bytes()).hexdigest() == before
+    calibration = output / "calibration.glb"
+    geometry = Geometry(calibration.read_bytes())
+    head = next(index for index in geometry.active_nodes() if geometry.doc['nodes'][index].get('name') == 'Head')
+    web_model = output / "adjusted-web.glb"
+    portable = adjust_static_glb(calibration, web_model, part_names=[f"node:{head}"], scale=.8, offset=[.03, .02, 0], height_m=1.85)
+    measured = portable["validation"]["model"]
+    inspected = await svc.blender.call("delivery_inspect", path=str(web_model))
+    bounds = ("min_m", "max_m", "dimensions_m")
+    difference = max(abs(value - other) for key in bounds for value, other in zip(measured[key], inspected[key], strict=True))
+    assert difference <= .01 and measured["triangles"] == inspected["triangles"]
+    assert measured["materials"] == len(inspected["materials"])
+    parity = dict(model_sha256=hashlib.sha256(web_model.read_bytes()).hexdigest(), max_error_m=difference,
+                  python={key: measured[key] for key in bounds}, blender={key: inspected[key] for key in bounds},
+                  triangles=measured["triangles"], materials=measured["materials"], blender_version=inspected["blender_version"])
     await fixture("make_rig", RIG, output / "adjusted.blend", output / "rigged.blend", output / "rigged.glb")
     rigged = await svc.blender.call("character_validate", working_file=str(output / "rigged.blend"), model=str(output / "rigged.glb"),
                                    stage="animation", height_m=1.85)
@@ -99,10 +117,38 @@ async def verify(output, blender):
             assert abs(frame["min"][1]) < .001, "motion samples must use glTF +Y-up coordinates"
             assert 1.8 < frame["max"][1] < 2.0
             assert frame["max"][0] - frame["min"][0] < .8, "bone display shapes must not affect model bounds"
+    # 导入修复：把 Blender 导出的真实绑骨 GLB 改成厘米、Z 向上、抬高、动作名不标准，修复后再交给 Blender 导入并逐帧采样
+    doc, binary = read_glb((output / "rigged.glb").read_bytes())
+    names = {animation["name"]: label for animation, label in zip(doc["animations"], ("Take 001", "Walking"))}
+    for animation in doc["animations"]:
+        animation["name"] = names[animation["name"]]
+    doc["nodes"].append(dict(name="EngineExportRoot", children=list(doc["scenes"][0]["nodes"]), scale=[100]*3,
+                             rotation=[2**-.5, 0, 0, 2**-.5], translation=[0, 0, 37]))
+    doc["scenes"][0]["nodes"] = [len(doc["nodes"]) - 1]
+    broken, fixed = output / "engine-export.glb", output / "engine-export-repaired.glb"
+    broken.write_bytes(write_glb(doc, binary))
+    broken_hash = hashlib.sha256(broken.read_bytes()).hexdigest()
+    clips = {standard: index for index, animation in enumerate(doc["animations"]) for standard, label in names.items() if animation["name"] == label}
+    outcome = repair_glb(broken, fixed, height_m=1.85, stage="animation", clips={"idle": clips["idle"]}, expected_sha256=broken_hash)
+    assert outcome["validation"]["status"] == "passed", outcome["validation"]
+    assert [item["id"] for item in outcome["applied"]] == ["clip_names", "clip_names", "units", "up_axis", "ground"]
+    assert hashlib.sha256(broken.read_bytes()).hexdigest() == broken_hash
+    reloaded = await svc.blender.call("character_validate", working_file=str(output / "rigged.blend"), model=str(fixed), stage="animation", height_m=1.85)
+    assert reloaded["status"] == "passed", reloaded
+    static_error = max(abs(value - other) for key in bounds for value, other in zip(outcome["validation"]["model"][key], reloaded["model"][key], strict=True))
+    motion_error = max(abs(value - other) for before_clip, after_clip in zip(rigged["motion_samples"], reloaded["motion_samples"], strict=True)
+                       for first, second in zip(before_clip["frames"], after_clip["frames"], strict=True)
+                       for key in ("min", "max") for value, other in zip(first[key], second[key], strict=True))
+    assert [sample["clip"] for sample in reloaded["motion_samples"]] == [sample["clip"] for sample in rigged["motion_samples"]]
+    assert static_error <= .001 and motion_error <= .001, (static_error, motion_error)
+    repair = dict(applied=outcome["applied"], source_sha256=broken_hash, repaired_sha256=hashlib.sha256(fixed.read_bytes()).hexdigest(),
+                  python_vs_blender_static_max_error_m=static_error, original_vs_repaired_motion_frames_max_error_m=motion_error,
+                  python=outcome["validation"]["model"], blender=reloaded["model"], motion_samples=reloaded["motion_samples"])
     report = dict(scope="Real Blender execution on explicitly synthetic calibration geometry; no character generation quality assessed",
-                  paid_provider_calls=0, source_preserved=True, proportions=adjusted["validation"], rigging=rigged)
+                  paid_provider_calls=0, source_preserved=True, static_glb_parity=parity, proportions=adjusted["validation"], rigging=rigged, import_repair=repair)
     (output / "report.json").write_text(json.dumps(report, ensure_ascii=False, indent=2), "utf-8")
-    print(json.dumps(dict(status="passed", source_preserved=True, measured_height=rigged["model"]["dimensions_m"][1],
+    print(json.dumps(dict(status="passed", source_preserved=True, static_bounds_max_error_m=difference, measured_height=rigged["model"]["dimensions_m"][1],
+                         repair_static_max_error_m=static_error, repair_motion_max_error_m=motion_error,
                          sampled_clips=[s["clip"] for s in rigged["motion_samples"]], report=str(output / "report.json")), ensure_ascii=True))
 
 

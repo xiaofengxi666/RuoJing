@@ -1,0 +1,86 @@
+game 炮塔层级 3d
+enum Mode { idle, armed }
+material Body { color #557755 }
+material Metal { color #888899 metallic 0.7 }
+material Hot { color #ff6622 emission 0.6 }
+material Stone { color #3a3f4b roughness 0.9 }
+state mode: Mode
+state shots: int = 0
+state picked: int = 0
+state dropped: int = 0
+state muzzle: vec3 = (0, 0, 0)
+state tip: vec3 = (0, 0, 0)
+
+entity Tank {
+  mesh box { width 1.6 height 0.6 depth 2.2 material Body }
+  collider box { width 1.6 height 0.6 depth 2.2 }
+  rigidbody { freezeRotation }
+  scale (1, 1, 1.2)
+  prop speed: float = 5
+  prop cargo: entity = none
+  child turret: Turret { at (0, 0.55, 0) }
+  on update {
+    let v = input.axis2("move")
+    move(v * speed)
+    face(v)
+    muzzle = turret.barrel.position
+    tip = turret.barrel.tip.position
+    if cargo != none && time > 5.5 { detach(cargo); cargo = none; dropped += 1 }
+  }
+  on input("jump") { if grounded { impulse((0, 5, 0)) } }
+  on input("action") {
+    mode = Mode.armed
+    shots += 1
+    animate(turret.barrel, "recoil")
+    spawn(Shell, tip)
+  }
+  on collide(c: Crate) {
+    if !c.attached && cargo == none { attach(c, self); cargo = c; picked += 1 }
+  }
+}
+
+prefab Turret {
+  mesh cylinder { radius 0.5 height 0.4 material Metal }
+  collider none
+  child barrel: Barrel { at (0, 0.1, 0.9) rotate (-12, 0, 0) }
+  on start { spin((0, 45, 0)) }
+}
+
+prefab Barrel {
+  mesh box { width 0.2 height 0.2 depth 1.2 material Metal }
+  collider none
+  child tip: Tip { at (0, 0, 0.7) scale 0.5 }
+  anim recoil ease { key 0 { position (0, 0, 0) } key 0.08 { position (0, 0, -0.3) } key 0.4 { position (0, 0, 0) } }
+}
+
+prefab Tip {
+  mesh sphere { radius 0.15 material Hot }
+  collider none
+  anim glow loop auto { key 0 { color #ff6622 } key 0.6 { color #ffee88 } key 1.2 { color #ff6622 } }
+}
+
+prefab Shell {
+  mesh sphere { radius 0.15 material Hot }
+  collider sphere { radius 0.15 trigger }
+  prop life: float = 0
+  on update { life += dt; move((0, 0, -6)); if life > 1.2 { destroy(self) } }
+}
+
+prefab Crate {
+  mesh box { width 0.8 height 0.8 depth 0.8 material Stone }
+  collider box { width 0.8 height 0.8 depth 0.8 trigger }
+  anim spinUp loop auto { key 0 { rotation (0, 0, 0) } key 2 { rotation (0, 360, 0) } }
+}
+
+entity Ground {
+  mesh plane { width 40 height 40 material Stone }
+  collider plane { width 40 height 40 }
+}
+
+spawn Tank at (0, 1, 0)
+spawn Ground at (0, -0.05, 0)
+repeat i in 0..2 { spawn Crate at (4 + i * 3, 0.5, -1) }
+
+camera follow { target Tank distance 10 height 7 lerp 6 }
+ui { text "炮弹 {shots} 货物 {picked}/{dropped} {mode}" at topLeft size 20 color #fff }
+when shots >= 99 { end(win, "不会发生") }

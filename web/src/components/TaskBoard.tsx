@@ -194,7 +194,7 @@ export default function TaskBoard({ tasks, selected, onSelect, onOpenRunLog, pla
                       互评不能替代实际运行与试玩。</p>}
                     {t.peer_review_report.limitations?.map((item, index) => <p key={index} className="muted small">未验证：{item}</p>)}
                   </section>}
-                  <ExperienceDetails report={t.experience} attempts={t.playtests} runId={runId}
+                  <ExperienceDetails report={t.experience} attempts={t.playtests} comparisons={t.strategy_comparisons} runId={runId}
                     feedbackEnabled={feedbackEnabled} decisions={decisions}
                     earlier={tasks.slice(0, tasks.indexOf(t)).flatMap(item => item.experience?.evidence ?? [])}/>
                   {t.diagnostics && <p className="muted small">执行 {t.steps ?? 0} 步 · 模型重试 {t.diagnostics.model_retries} 次 · 历史整理 {t.diagnostics.context_compactions} 次 · 超限恢复 {t.diagnostics.context_overflow_retries ?? 0} 次</p>}

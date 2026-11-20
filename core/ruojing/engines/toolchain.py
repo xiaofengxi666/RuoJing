@@ -12,6 +12,7 @@ from pathlib import Path
 
 from ..storage import safe_join, write_archive
 from ..operations import error_code
+from ..process_env import child_environment
 from .base import BuildResult, Engine, _kill_tree, write_if_missing
 
 
@@ -53,7 +54,7 @@ async def capture(args: list[str], destination: Path, *, timeout: float = 30) ->
     options = {"creationflags": subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP} \
         if sys.platform == "win32" else {"start_new_session": True}
     process = await asyncio.create_subprocess_exec(*args, stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.PIPE, stdin=asyncio.subprocess.DEVNULL, **options)
+        stderr=asyncio.subprocess.PIPE, stdin=asyncio.subprocess.DEVNULL, env=child_environment(), **options)
     try:
         data, error = await asyncio.wait_for(process.communicate(), timeout)
         if process.returncode == 0:

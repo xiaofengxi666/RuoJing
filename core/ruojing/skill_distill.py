@@ -13,7 +13,7 @@ from pydantic import ValidationError
 
 from .capabilities import ROLE_IDS
 from .library import SkillInput
-from .llm import LLMError, cache_creation_tokens, cached_tokens, parse_json
+from .llm import LLMError, cache_creation_tokens, cached_tokens, parse_json, tracked_chat
 from .pricing import price_snapshot
 from .paths import sensitive_project_file
 from .task_changes import read_changes
@@ -172,7 +172,7 @@ async def distill(services, ledger, pid, run_id):
     try:
         async with services.lanes.use("llm"):
             call["pricing"] = price_snapshot(services.settings.section("llm"), model)
-            reply = await asyncio.wait_for(services.model.chat([{"role": "user", "content": prompt}],
+            reply = await asyncio.wait_for(tracked_chat(call, services.model, [{"role": "user", "content": prompt}],
                                                                model=model), timeout=180)
         call["status"] = "completed"
         for key in ("prompt_tokens", "completion_tokens"):

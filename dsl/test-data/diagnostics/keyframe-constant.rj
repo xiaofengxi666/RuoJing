@@ -1,0 +1,3 @@
+game Corpus 3d
+state t: float = 1
+entity Player { anim hop { key t { scale 1 } } }

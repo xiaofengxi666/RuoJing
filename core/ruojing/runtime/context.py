@@ -5,7 +5,7 @@ from copy import deepcopy
 from typing import Awaitable, Callable
 
 from ..llm import ChatResult, LLMError, parse_json
-from ..model_policy import model_profile as _model_limit
+from ..model_policy import estimate_text_tokens, estimate_tokens, model_context_window, model_profile as _model_limit, window_margin
 
 
 class ContextLimitError(RuntimeError):
@@ -51,49 +51,9 @@ TRUNCATED_SECTION = "（摘要在此处被截断，后续内容需回读完整�
 SUMMARY_FAILURES = {"empty_summary", "invalid_summary", "truncated_summary", "incomplete_summary", "unexpected_tool_call"}
 Summarizer = Callable[[list[dict], int], Awaitable[ChatResult]]
 
-IMAGE_TOKEN_ESTIMATE = 1_500
+STEERING_HEADER = "用户在运行中追加了以下要求。保留原任务目标；冲突时以最新要求为准。"
 RESERVE_MIN_TOKENS = 16_000
 SHRINK_STEPS = (0.7, 0.5, 0.35)
-
-# 常见模型的真实上下文窗口上限（Tokens），供模型感知预算估算使用。
-MODEL_CONTEXT_WINDOWS = (
-    # DeepSeek /models, verified 2026-11-15. Keep V4 aliases ahead of the legacy fallback.
-    ("deepseek-flash", 1_048_576),
-    ("deepseek-v4", 1_048_576),
-    ("1m", 1_000_000),
-    ("256k", 256_000),
-    ("200k", 200_000),
-    ("claude-", 200_000),
-    ("gpt-5", 256_000),
-    ("o3", 200_000),
-    ("o4", 200_000),
-    ("128k", 128_000),
-    ("gpt-4o", 128_000),
-    ("qwen", 128_000),
-    ("deepseek", 64_000),
-    ("glm-4", 128_000),
-    ("kimi", 128_000),
-    ("moonshot-v1-128k", 128_000),
-    ("moonshot-v1-32k", 32_000),
-    ("moonshot-v1-8k", 8_192),
-    ("32k", 32_000),
-    ("16k", 16_000),
-    ("8k", 8_192),
-)
-
-
-def model_context_window(model: str | None, default: int = 128_000, overrides=()) -> int:
-    if override := _model_limit(model, overrides):
-        try:
-            return max(4_096, int(override["context_window"]))
-        except (KeyError, TypeError, ValueError):
-            pass
-    name = (model or "").lower()
-    for pattern, limit in MODEL_CONTEXT_WINDOWS:
-        if pattern in name:
-            return limit
-    return default
-
 
 # 常见模型单次响应的输出上限（Tokens），只用于输出被截断后临时提高 max_tokens。
 # 取值参考 qwen-code 的 packages/core/src/core/tokenLimits.ts（Apache-2.0，只取数值，未复制代码），
@@ -139,41 +99,6 @@ def model_output_limit(model: str | None, default: int, overrides=()) -> int:
         except (KeyError, TypeError, ValueError):
             pass
     return default
-
-
-def estimate_text_tokens(text: str) -> int:
-    """区分 ASCII（~4 chars/token）与 CJK/多字节字符（~1.5 chars/token）估算 Token 数。"""
-    if not text:
-        return 0
-    ascii_chars = sum(1 for ch in text if ord(ch) < 128)
-    non_ascii = len(text) - ascii_chars
-    return max(1, round(ascii_chars / 4 + non_ascii / 1.5))
-
-
-def estimate_tokens(messages: list[dict], tools: list[dict] | None = None, factor: float = 1.0) -> int:
-    """估算请求总 Token（含消息文本、工具调用参数、工具定义 Schema 及多模态图片估算 1500 tokens/张）。
-    `factor` 是服务商实际 prompt_tokens 与本地估算的校准系数，由 Agent 在调用后更新。"""
-    total = 0
-    for msg in messages:
-        total += 4
-        content = msg.get("content")
-        if isinstance(content, str):
-            total += estimate_text_tokens(content)
-        elif isinstance(content, list):
-            for part in content:
-                if isinstance(part, dict):
-                    if part.get("type") in {"image_url", "image"}:
-                        total += IMAGE_TOKEN_ESTIMATE
-                    elif part.get("text"):
-                        total += estimate_text_tokens(str(part["text"]))
-        if msg.get("reasoning_content"):
-            total += estimate_text_tokens(str(msg["reasoning_content"]))
-        for call in msg.get("tool_calls") or []:
-            fn = call.get("function") or {}
-            total += estimate_text_tokens(str(fn.get("name", ""))) + estimate_text_tokens(str(fn.get("arguments", "")))
-    if tools:
-        total += estimate_text_tokens(json.dumps(tools, ensure_ascii=False))
-    return max(1, round(total * max(0.1, float(factor)))) if total else 0
 
 
 def _markdown_sections(text: str) -> dict[str, list[str]]:
@@ -277,16 +202,31 @@ class ContextWindow:
 
     async def compact(self, messages, tools, ctx, artifacts, *, force=False,
                       summarize: Summarizer | None = None, model: str | None = None,
-                      shrink_step: int = 0, summarize_prefix: Summarizer | None = None) -> dict | None:
+                      shrink_step: int = 0, summarize_prefix: Summarizer | None = None, output_tokens: int = 0) -> dict | None:
         before = request_size(messages, tools)
-        before_tokens = estimate_tokens(messages, tools, factor=self.token_factor)
-        token_limit = (max(4096, model_context_window(model, overrides=self.model_limits) - RESERVE_MIN_TOKENS)
-                       if model else None)
+        known_window = model_context_window(model, default=0, overrides=self.model_limits)
+        factor = max(1.0, self.token_factor) if known_window else self.token_factor
+        before_tokens = estimate_tokens(messages, tools, factor=factor)
+        window = model_context_window(model, overrides=self.model_limits) if model else 0
+        reserve = max(min(RESERVE_MIN_TOKENS, window // 4), min(output_tokens, window // 2))
+        token_limit = window - window_margin(window) - reserve if window else None
         over_tokens = bool(token_limit and before_tokens > token_limit)
         if before <= self.budget and not over_tokens and not force:
             return None
         prefix = messages[:2]  # Never rewrite the original instructions or task.
-        fixed_size = request_size(prefix, tools)
+        steering = next((message for message in reversed(messages[2:]) if message.get("role") == "user"
+                         and isinstance(message.get("content"), str) and message["content"].startswith(STEERING_HEADER)), None)
+        fixed = prefix + ([steering] if steering else [])
+        fixed_size = request_size(fixed, tools)
+        fixed_tokens = estimate_tokens(fixed, tools, factor)
+        max_input = window - window_margin(window) - min(256, output_tokens or 256) if window else None
+        if max_input is not None and fixed_tokens > max_input:
+            raise ContextLimitError(f"任务说明、补充要求和工具定义无法放入 {window} Token 窗口，请精简角色工具或改用更大窗口。")
+        if over_tokens and fixed_tokens >= token_limit:
+            token_limit = max_input
+            over_tokens = before_tokens > token_limit
+            if not force and not over_tokens and before <= self.budget:
+                return None
         if fixed_size >= self.budget:
             raise ContextLimitError("任务说明和工具定义已超过上下文预算，请精简引用资料或提高上下文字符预算后继续。")
         ratio = SHRINK_STEPS[min(max(0, shrink_step), len(SHRINK_STEPS) - 1)] if force else 0.8
@@ -304,13 +244,16 @@ class ContextWindow:
         references: dict[int, str] = {}
         stages = []
 
+        def fits(candidate):
+            return request_size(candidate, tools) <= target and (not token_limit or estimate_tokens(candidate, tools, factor) <= token_limit)
+
         # Cheap passes protect the two newest exchanges. Later summarization may
         # have to consume them too, but only as whole assistant/tool exchanges.
         for stage, threshold, preview in (("prune", 2400, 1200), ("offload", 600, 0)):
             changed = False
             for group in groups[:-2]:
                 for message in group[1:]:
-                    if request_size(candidate, tools) <= target:
+                    if fits(candidate):
                         break
                     content = message.get("content") or ""
                     if len(content) <= threshold:
@@ -325,10 +268,10 @@ class ContextWindow:
                     changed = True
             if changed:
                 stages.append(stage)
-            if request_size(candidate, tools) <= target:
+            if fits(candidate):
                 messages[:] = candidate
                 return {"before_chars": before, "after_chars": request_size(messages, tools),
-                        "before_tokens": before_tokens, "after_tokens": estimate_tokens(messages, tools, factor=self.token_factor),
+                        "before_tokens": before_tokens, "after_tokens": estimate_tokens(messages, tools, factor=factor),
                         "archived_messages": 0, "pruned_outputs": len(references), "stages": stages,
                         "summary_mode": "none", "reference": next(iter(references.values()))}
 
@@ -343,8 +286,9 @@ class ContextWindow:
             removed.extend(original_groups[len(original_groups) - len(groups) - 1])
             summary = self._fallback(removed, artifacts)
             checkpoint = {"role": "user", "content": self._render(summary, reference, section_limit, artifacts)}
-            candidate = prefix + [checkpoint] + [m for group in groups for m in group]
-            if request_size(candidate, tools) <= target:
+            pinned = [steering] if steering is not None and any(item is steering for item in removed) else []
+            candidate = prefix + [checkpoint] + pinned + [m for group in groups for m in group]
+            if fits(candidate):
                 break
         # A repeated overflow may leave only a checkpoint, which can be reduced
         # while preserving its predecessor in the durable archive chain.
@@ -354,10 +298,12 @@ class ContextWindow:
             candidate = prefix + [checkpoint]
         if checkpoint is None:
             raise ContextLimitError("没有可归档的完整历史，无法继续压缩上下文。")
-        while request_size(candidate, tools) > target and section_limit > 24:
+        while not fits(candidate) and section_limit > 24:
             section_limit = max(24, section_limit // 2)
             checkpoint["content"] = self._render(summary, reference, section_limit, artifacts)
-        if request_size(candidate, tools) > target:
+        if over_tokens and not fits(candidate):
+            token_limit = max_input
+        if not fits(candidate):
             raise ContextLimitError("保留任务与回读信息后仍超过上下文预算，无法继续压缩。")
 
         # Persist before the auxiliary request or any visible mutation.
@@ -375,7 +321,7 @@ class ContextWindow:
             if summarize_prefix is not None:
                 replay = messages[:start] + removed + [{"role": "user", "content": PREFIX_SUMMARY_INSTRUCTION}]
                 if (request_size(replay, tools) <= summary_budget
-                        and (not token_limit or estimate_tokens(replay, tools, self.token_factor) <= token_limit)):
+                        and (not token_limit or estimate_tokens(replay, tools, factor) <= token_limit)):
                     summary_request = deepcopy(replay)
                     summary_call = summarize_prefix
                     summary_input = "original_prefix"
@@ -404,16 +350,16 @@ class ContextWindow:
                                      else reason if reason in SUMMARY_FAILURES else type(error).__name__)
         checkpoint["content"] = self._render(summary, reference, section_limit, artifacts)
         # JSON escaping is part of the budget, even for malicious model output.
-        while request_size(candidate, tools) > target and section_limit > 0:
+        while not fits(candidate) and section_limit > 0:
             section_limit //= 2
             checkpoint["content"] = self._render(summary, reference, section_limit, artifacts)
-        if request_size(candidate, tools) > target or request_size(candidate, tools) >= before:
+        if not fits(candidate) or request_size(candidate, tools) >= before:
             raise ContextLimitError("压缩未能缩小上下文，已停止重试。")
         self.summary = {key: excerpt(value, section_limit) for key, value in summary.items()}
         self.checkpoint = checkpoint
         messages[:] = candidate
         return {"before_chars": before, "after_chars": request_size(messages, tools),
-                "before_tokens": before_tokens, "after_tokens": estimate_tokens(messages, tools, factor=self.token_factor),
+                "before_tokens": before_tokens, "after_tokens": estimate_tokens(messages, tools, factor=factor),
                 "archived_messages": len(removed), "pruned_outputs": len(references),
                 "reference": reference, "stages": stages + ["summary"],
                 "summary_mode": summary_mode, "summary_error": summary_error, "summary_input": summary_input}
@@ -449,7 +395,7 @@ class ContextWindow:
             f'完整记录：read_tool_output(reference="{reference}")，可分页读取并回溯前一次记录。\n'
             + "已记录产出（仍需验收）：" + excerpt(json.dumps(artifacts, ensure_ascii=False), section_limit) + "\n"
             + "\n".join(f"## {label}\n{excerpt(summary[key], section_limit)}" for key, label in SUMMARY_FIELDS.items())
-            + "\n继续原始任务；需要精确内容时回读记录，修改工程前重新 read_file。"
+            + "\n继续原始任务。需要精确内容时回读记录。如果待改源码只剩历史摘要，用 read_file 读取当前原文。"
         )
 
     def _summary_request(self, prefix, removed, artifacts, reference, budget):

@@ -1,6 +1,8 @@
 import asyncio
+import json
 from types import SimpleNamespace
 
+import httpx
 import pytest
 
 from ruojing.benchmark import MeteredModel, estimate_cost, evaluate, expected_seed_result, regression, run_case, scenarios, seed_game, seed_knowledge, self_check_case, suite, summarize, validate_task_inputs
@@ -145,6 +147,18 @@ def test_model_budget_includes_failed_requests_and_missing_usage(monkeypatch):
     asyncio.run(exercise())
 
 
+@pytest.mark.parametrize("overrides,expected", [({}, 32768), ({"truncation_max_tokens": 12288}, 12288),
+                                               ({"truncation_max_tokens": 0}, 8192)])
+def test_meter_sends_effective_retry_output_cap(monkeypatch, overrides, expected):
+    import httpx
+    from test_llm import client, event
+
+    _, requests = client(monkeypatch, [httpx.Response(200, text=event({"content": "ok"}, "stop"))])
+    meter = MeteredModel({"base_url": "http://localhost/v1", "model": "test", "max_tokens": 8192, **overrides}, 1)
+    asyncio.run(meter.chat([], max_tokens=32768, escalate_output=True))
+    assert requests[0]["max_tokens"] == expected
+
+
 def test_cache_pricing_uses_reported_hit_tokens_and_keeps_missing_usage_unknown(monkeypatch):
     model = MeteredModel({"model": "priced"}, 2)
     async def cached(*args, **kwargs):
@@ -280,7 +294,6 @@ def test_skill_trial_uses_live_prompt_and_independent_oracle_in_isolated_home(tm
 
 
 def test_meter_records_each_failed_or_cached_call_without_credentials(monkeypatch):
-    import json
     rows = []
     model = MeteredModel({"model": "test", "api_key": "private-marker"}, 2, on_call=rows.append)
     async def cached(*args, **kwargs):
@@ -298,6 +311,79 @@ def test_meter_records_each_failed_or_cached_call_without_credentials(monkeypatc
     assert len(rows) == 2 and rows[0]["cached_tokens"] == 12
     assert rows[1]["status"] != "completed" and rows[1]["prompt_tokens"] is None
     assert "private-marker" not in json.dumps(rows)
+
+
+@pytest.mark.parametrize("fault,enabled,limit,attempts,code,status", [
+    ("gateway", True, 2, 2, "model_error", 502),
+    ("timeout", True, 2, 2, "model_error", None),
+    ("gateway", False, 2, 1, "model_error", 502),
+    ("gateway", True, 1, 1, "model_error", 502),
+    ("quota", True, 2, 1, "quota_exceeded", 429),
+    ("auth", True, 2, 1, "model_error", 401),
+    ("long_wait", True, 2, 1, "rate_limited", 429),
+    ("stream", True, 2, 1, "incomplete_stream", None),
+    ("malformed", True, 2, 1, "invalid_stream", None),
+    ("twice", True, 3, 2, "model_error", 502),
+])
+def test_meter_records_wire_attempts_and_only_retries_before_output(monkeypatch, fault, enabled, limit, attempts, code, status):
+    from ruojing.llm import tracked_chat
+    meter = MeteredModel({"base_url": "http://localhost/v1", "model": "test", "api_key": "private-marker"},
+                         limit, retry_transient=enabled)
+    sent, waits, callbacks, logical = [], [], [], {}
+
+    def respond(request):
+        sent.append(request.content)
+        if len(sent) == 2 and fault != "twice":
+            data = {"choices": [{"delta": {"content": "done"}, "finish_reason": "stop"}],
+                    "usage": {"prompt_tokens": 20, "completion_tokens": 3}}
+            return httpx.Response(200, text="data: " + json.dumps(data) + "\n\n")
+        if fault == "timeout":
+            raise httpx.ConnectTimeout("private-marker", request=request)
+        if fault == "stream":
+            return httpx.Response(200, text='data: {"choices":[{"delta":{"reasoning_content":"partial"}}]}\n\n')
+        if fault == "malformed":
+            return httpx.Response(200, text="data: invalid\n\n")
+        body = "insufficient_quota" if fault == "quota" else "private-marker"
+        return httpx.Response(status, text=body, headers={"Retry-After": "61" if fault == "long_wait" else "1"})
+
+    async def sleep(delay):
+        waits.append(delay)
+
+    async def run():
+        monkeypatch.setattr(asyncio, "sleep", sleep)
+        async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as http:
+            monkeypatch.setattr(meter.client, "_client", lambda: http)
+            if attempts == 2 and fault != "twice":
+                result = await tracked_chat(logical, meter, [], on_retry=callbacks.append)
+                assert result.content == "done" and result.retries == 1
+                assert meter.usage == {"prompt_tokens": 20, "completion_tokens": 3}
+            else:
+                with pytest.raises(LLMError) as caught:
+                    await tracked_chat(logical, meter, [], on_retry=callbacks.append)
+                assert caught.value.code == code
+
+    asyncio.run(run())
+    assert meter.calls == len(sent) == len(meter.call_records) == attempts
+    assert logical["network_attempts"] == attempts and all(c["network_attempts"] == 1 for c in meter.call_records)
+    assert set(logical["prompt_fingerprints"]) == {"system", "tools", "model"}
+    assert all(c["prompt_fingerprints"] == logical["prompt_fingerprints"] for c in meter.call_records)
+    first = meter.call_records[0]
+    assert first["request_number"] == 1 and first["error_type"] == "LLMError"
+    assert first["error_code"] == code and first.get("http_status") == status
+    assert first["prompt_tokens"] is None and first["completion_tokens"] is None
+    assert meter.request_limit_hit is (limit == 1)
+    assert not meter.usage_complete and meter.costs(1, 1)[1] is None
+    assert "private-marker" not in json.dumps(meter.call_records)
+    assert len(waits) == len(callbacks) == attempts - 1
+    if fault == "timeout":
+        assert first["transport_error"] == "ConnectTimeout"
+    if fault == "long_wait":
+        assert first["retry_after_seconds"] == 61
+    if attempts == 2:
+        retry = meter.call_records[1]
+        assert retry["request_number"] == 2 and retry["retry_of"] == 1 and sent[0] == sent[1]
+        if status == 502:
+            assert first["retry_after_seconds"] == 1 and waits == [1]
 
 
 def test_mixed_model_prices_and_failures_cannot_be_counted_as_free(monkeypatch):

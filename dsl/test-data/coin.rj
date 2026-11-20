@@ -1,0 +1,56 @@
+﻿game 宝石迷阵 3d
+
+material CoinMat { color #f5c542 metallic 0.6 roughness 0.35 emission 0.4 }
+material PlayerMat { color #4f8cff metallic 0.15 roughness 0.5 }
+material GroundMat { color #3a3f4b roughness 0.9 }
+
+state score: int = 0
+state total: int = 0
+
+audio pickup "assets/pickup.wav" volume 0.8
+
+sky #0b1020 fog 30
+
+entity Player {
+  mesh capsule { radius 0.45 height 1.8 material PlayerMat }
+  collider capsule { radius 0.45 height 1.8 }
+  rigidbody { freezeRotation }
+  prop speed: float = 8
+  prop jump: float = 12
+  on start { face((0, 0, 1)) }
+  on update {
+    let v = input.axis2("move")
+    move(v * speed)
+    face(v)
+  }
+  on input("jump") { if grounded { impulse((0, jump, 0)) } }
+  on collide(other: Coin) { score += 1; play("pickup"); destroy(other) }
+}
+
+entity Coin {
+  mesh cylinder { radius 0.5 height 0.14 material CoinMat }
+  collider cylinder { radius 0.5 height 0.5 trigger }
+  prop rate: float = 120
+  on update { spin((0, rate, 0)) }
+}
+
+entity Ground {
+  mesh plane { width 26 height 26 material GroundMat }
+  collider plane { width 26 height 26 }
+}
+
+spawn Player at (0, 1, 0)
+spawn Coin at (0, 0.6, 0)
+spawn Coin scatter { count 9 area (-9, 0, -9) to (9, 0, 9) avoid Player 1.5 }
+spawn Ground at (0, -0.1, 0)
+
+camera follow { target Player distance 9 height 7 lerp 8 }
+light sun { dir (-0.4, -1, -0.6) color #fff5e0 intensity 0.95 shadow }
+light ambient { intensity 0.35 color #9fb3ff }
+
+ui {
+  text "得分: {score} / {total}" at topLeft size 20 color #fff
+  button "重开" at topRight { restart() }
+}
+
+when score >= total { end(win, "收齐所有金币！") }

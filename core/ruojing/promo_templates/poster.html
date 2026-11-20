@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><link rel="icon" href="data:,">
+<meta name="ruojing:label" content="竖版海报">
+<meta name="ruojing:size" content="1080x1920">
+<meta name="ruojing:param:accent" content="主题色">
+<meta name="ruojing:param:eyebrow" content="顶部小字">
+<meta name="ruojing:param:badge" content="按钮文字">
+<meta name="ruojing:param:note" content="底部说明">
+<style>
+:root{--accent:{{accent:color=#8b7cf6}}}
+*{box-sizing:border-box;margin:0}
+html,body{width:1080px;height:1920px;overflow:hidden;background:#0d0b18;color:#f6f4ff;
+  font-family:"Microsoft YaHei","PingFang SC","Noto Sans CJK SC","Source Han Sans SC",system-ui,sans-serif}
+.backdrop{position:absolute;inset:-80px;width:1240px;height:2080px;object-fit:cover;filter:blur(48px) brightness(.5) saturate(1.25)}
+.tint{position:absolute;inset:0;background:radial-gradient(circle at 12% 0%,color-mix(in srgb,var(--accent) 45%,transparent),transparent 55%),linear-gradient(#0d0b18aa,#0d0b18ee)}
+main{position:relative;display:flex;flex-direction:column;height:100%;padding:120px 80px 96px}
+.eyebrow{font-size:30px;letter-spacing:.3em;color:color-mix(in srgb,var(--accent) 70%,#fff)}
+h1{margin-top:28px;font-size:96px;line-height:1.18;letter-spacing:-.02em;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+.stage{flex:1;min-height:0;position:relative;margin:64px 0}
+.shot{position:absolute;inset:0;margin:auto;max-width:100%;max-height:100%;border-radius:36px;
+  box-shadow:0 40px 90px #000a,0 0 0 3px color-mix(in srgb,var(--accent) 55%,transparent)}
+p{margin-bottom:56px;font-size:40px;line-height:1.6;color:#dcd7f2;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+p:empty{display:none}
+footer{display:flex;justify-content:space-between;align-items:center;gap:32px}
+.badge{padding:26px 52px;border-radius:999px;background:var(--accent);font-size:40px;font-weight:700;color:#fff}
+.note{font-size:30px;color:#c3bcdf;text-align:right;overflow-wrap:anywhere}
+</style></head>
+<body>
+<img class="backdrop" src="{{image}}" alt=""><div class="tint"></div>
+<main><span class="eyebrow">{{eyebrow:text=新游戏上线}}</span><h1>{{title}}</h1>
+<div class="stage"><img class="shot" src="{{image}}" alt=""></div><p>{{tagline}}</p>
+<footer><span class="badge">{{badge:text=立即试玩}}</span><span class="note">{{note:text=打开链接即可游玩，无需下载}}</span></footer></main>
+</body></html>

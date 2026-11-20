@@ -1,0 +1,3 @@
+game Corpus 2d
+prefab Dot {}
+repeat i in 0..5000 { spawn Dot at (i, 0) }

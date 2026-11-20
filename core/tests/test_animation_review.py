@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 
 import pytest
+from PIL import Image
 
 from conftest import reply
 from test_view_image import PNG
@@ -79,13 +80,23 @@ def test_animated_model_review_renders_first_and_hard_render_issues_force_revise
     assert "视角：three_quarter" in svc.model.requests[-1]["messages"][0]["content"][0]["text"]
 
 
-def test_review_rejects_static_assets_and_missing_blender(review, monkeypatch):
+def test_review_rejects_static_models_and_accepts_sheets_without_renderers(review, monkeypatch):
     svc, pid, add, _ = review
+    static = add("model", {})
+    from test_rigging import make_glb
+    svc.storage.asset_path(pid, static).write_bytes(make_glb())
     with pytest.raises(ValueError, match="精灵图或带动画剪辑的模型"):
-        asyncio.run(svc.critique_animation(pid, add("model", {})["id"], "x"))
+        asyncio.run(svc.critique_animation(pid, static["id"], "x"))
     monkeypatch.setattr(svc.blender, "executable", lambda: None)
-    with pytest.raises(ValueError, match="需要 Blender"):
-        asyncio.run(svc.critique_animation(pid, add("image", {"sheet": SHEET})["id"], "x"))
+    monkeypatch.setattr(svc.engines["web"], "browser", lambda: None)
+    sheet = add("image", {"sheet": SHEET})
+    Image.new("RGBA", (192, 192)).save(svc.storage.asset_path(pid, sheet))
+    result = asyncio.run(svc.critique_animation(pid, sheet["id"], "x"))
+    evidence = svc.storage.project_dir(pid) / result["evidence"]["frames"][0]["path"]
+    with Image.open(evidence) as contact:
+        assert contact.size == (384, 384) and contact.getpixel((0, 0))[:3] == (128, 128, 128)
+    with pytest.raises(ValueError, match="Blender 或本机 Edge / Chrome"):
+        asyncio.run(svc.critique_animation(pid, add("model", {"clips": [{"name": "idle"}]})["id"], "x"))
 
 
 def test_producer_sees_animation_pipeline_availability(services, monkeypatch):
@@ -93,14 +104,16 @@ def test_producer_sees_animation_pipeline_availability(services, monkeypatch):
     team = Team(svc)
     project = svc.storage.create_project("横版", "godot", "2d")
     monkeypatch.setattr(svc.blender, "executable", lambda: None)
+    monkeypatch.setattr(svc.engines["web"], "browser", lambda: None)
     roster = team._roster(project, None)
     assert "# 角色动画管线" in roster and "rig_and_animate）：不可用：未配置 Tripo 或 Meshy" in roster
-    assert "review_animation）：不可用：需要绑骨服务、未找到 Blender" in roster
+    assert "review_animation）：不可用：请配置 Blender 或 Edge / Chrome" in roster
+    monkeypatch.setattr(svc.engines["web"], "browser", lambda: "edge")
+    assert "review_animation）：可用（本机浏览器 / three.js）" in team._roster(project, None)
     svc.settings.update({"model3d": {"meshy": {"api_key": "k"}}})
     assert "rig_and_animate）：可用（Meshy；" in team._roster(project, None)
-    assert "review_animation）：不可用：未找到 Blender" in team._roster(project, None)
     monkeypatch.setattr(svc.blender, "executable", lambda: "blender")
-    assert "review_animation）：可用\n" in team._roster(project, None)
+    assert "review_animation）：可用（Blender）" in team._roster(project, None)
     # 团队里没有建模师时不提
     custom = {"context": {"team": {"name": "精简", "description": "", "instructions": "", "skill_ids": [],
                                    "members": [{"role": r, "instructions": ""} for r in ("producer", "godot_engineer")]}}}

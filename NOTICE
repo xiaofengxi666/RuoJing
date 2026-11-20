@@ -35,6 +35,8 @@ This product is licensed under the Apache License, Version 2.0 (see LICENSE).
    core/ruojing/skillpacks/awesome_gamedev/ 收录了其中 52 个技能的 SKILL.md 及 references/、assets/
    资料，原文未修改；同目录附有上游的 LICENSE 与 NOTICE。若境加载时为每个技能补充中文名称、
    描述和适配说明，并排除了与若境引擎规范冲突的技能，清单与原因见同目录的 pack.json。
+   上游 create-game-assets 的 scripts/ 未收录；core/ruojing/sprite_prep.py 只参考了其
+   asset_report.py 的检查思路（尺寸、Alpha、内容外框），去底与锚点算法为若境独立实现，未复制代码。
 
    上游 NOTICE 原文：
 
@@ -153,6 +155,22 @@ This product is licensed under the Apache License, Version 2.0 (see LICENSE).
    OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
    THE SOFTWARE.
 
+9. TypeScript — Apache-2.0
+   Copyright (c) Microsoft Corporation.
+   https://github.com/microsoft/TypeScript
+
+   dsl/src/typescript.ts 使用 TypeScript 编译器 API 解析受限的 .rj.ts 源码；
+   解析器随 dsl/dist/rjc.mjs 打包。完整 LICENSE.txt 与 ThirdPartyNoticeText.txt
+   由 desktop/scripts/third-party-notices.mjs 收集到安装包许可文件。
+
+10. Monaco Editor — MIT
+   Copyright (c) Microsoft Corporation.
+   https://github.com/microsoft/monaco-editor
+
+   web/ 的 .rj / .rj.ts 文件编辑器使用 monaco-editor 0.57.0（只打包 editor.api 与
+   editor worker，不引入语言服务 worker）。完整许可文本由
+   desktop/scripts/third-party-notices.mjs 收集到安装包许可文件。
+
 ===============================================================================
 设计参考（未包含其代码）/ Design references (no code included)
 ===============================================================================
@@ -167,6 +185,7 @@ This product is licensed under the Apache License, Version 2.0 (see LICENSE).
   接入范围与上游兼容性验证见 docs/openjiuwen-integration.md。
 - Codex（Apache-2.0）：工具并行声明、修改前校验、宽松行匹配与多段修改、代码搜索、上下文压缩、请求重试与会话记录。
   参考的源码位置见 docs/expert-runtime.md。
+- DreamShader：游戏 DSL 的稳定诊断码和编译期多后端设计参考；未复制其代码。
 - DeepSeek Harness：上下文压缩、工具输出溢出归档、重试与 JSONL 会话持久化（含增量检查点）、重复工具调用提醒、思考内容回传与缓存命中统计。
   参考的源码位置见 docs/expert-runtime.md。
 - jiuwenswarm（Apache-2.0）：迭代上限作为独立终止原因、团队完成条件、仅成功的依赖放行下游。
@@ -178,9 +197,18 @@ This product is licensed under the Apache License, Version 2.0 (see LICENSE).
   接入范围见 docs/creation-actions.md。
 - PilotDeck（AGPL-3.0）：只参考了其 README 中 WorkSpace、白盒记忆、智能路由与 Always-on 的产品说明，
   未读取、复制或依赖其实现，见 docs/workspace-runtime.md。
+- guizang-game-skill（AGPL-3.0）：只参考其动作游戏制作清单覆盖的问题范围
+  （目标吸附、按角色定格、防御手段、敌人轮流出手、预警与难度校准等），
+  core/ruojing/skillpacks/ruojing_craft/ 中的技能为若境独立撰写（Apache-2.0），
+  未复制其文档、脚本或示例游戏内容，见该目录 NOTICE。
 - Dify（Dify Open Source License，基于 Apache-2.0 修改）：规则画布的编辑交互参考其工作流画布的设计——右键菜单、
   多选对齐与分布、拖动对齐辅助线、一键整理、连线中间插入节点、缩放预设与小地图。若境的画布不使用 React Flow，
   相关逻辑独立实现，未复制其代码，见 docs/api.md「规则画布」。
+- Pixelle-Video（Apache-2.0，Copyright (C) 2025 AIDC-AI）：作品宣传图参考其 HTML 模板加无头浏览器截图合成画面、
+  模板以 {{参数:类型=默认值}} 声明可调参数的设计。
+  https://github.com/AIDC-AI/Pixelle-Video
+  core/ruojing/promo.py 与 promo_templates/ 的代码和模板为若境独立编写，未复制上游代码或模板，
+  见 docs/creation-delivery.md「作品封面与宣传图」。
 
 Godot、Unity、Unreal Engine、Cocos Creator、Blender、three.js 等名称是其各自所有者的商标，
 仅用于说明兼容性，不代表与其所有者存在关联或获得其认可。

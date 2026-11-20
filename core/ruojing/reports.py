@@ -10,7 +10,7 @@ from .events import now
 from .history import HistoryError
 from .run_status import AWAITING_USER
 from .storage import _atomic_write, _write_json, safe_join
-from .usage import by_model, cache_rate
+from .usage import by_model, cache_rate, network_attempts_text
 
 MAX_REPORTS = 200
 NAME = re.compile(r"\d{8}-\d{6}-sched_[a-z0-9]+-\d+(-[a-z_]+)?\.md")
@@ -135,14 +135,19 @@ class Reports:
         lines += ["", "## 模型用量", ""]
         models = by_model(call for calls in (run.get("session_model_calls") or {}).values() for call in calls)
         if models:
-            lines += ["| 模型 | 请求 | 失败 | 输入 Token | 缓存命中 | 输出 Token | 调用耗时 |",
-                      "| --- | --- | --- | --- | --- | --- | --- |"]
+            lines += ["| 模型 | 模型调用 | 网络尝试 | 失败 | 已报告输入 Token | 缓存命中（明细覆盖的输入） | 已报告输出 Token | 调用耗时 |",
+                      "| --- | --- | --- | --- | --- | --- | --- | --- |"]
             for model, b in sorted(models.items()):
                 unknown = f"（{b['unknown_calls']} 次未知）" if b["unknown_calls"] else ""
                 written = f"（写入 {b['cache_creation_tokens']}）" if b["cache_creation_tokens"] else ""
-                lines.append(f"| {cell(model, 60)} | {b['calls']} | {b['failed']} | {b['prompt_tokens']}{unknown} | "
-                             f"{cache_rate(b)}{written} | {b['completion_tokens']}{unknown} | {b['elapsed_ms'] / 1000:.1f} 秒 |")
+                coverage = f"（{b['cache_covered_prompt_tokens']}/{b['prompt_tokens']}）" if b["prompt_tokens"] else ""
+                lines.append(f"| {cell(model, 60)} | {b['calls']} | {network_attempts_text(b)} | {b['failed']} | {b['prompt_tokens']}{unknown} | "
+                             f"{cache_rate(b)}{coverage}{written} | {b['completion_tokens']}{unknown} | {b['elapsed_ms'] / 1000:.1f} 秒 |")
         usage = run.get("usage") or {}
-        lines += ["", f"合计：输入 {usage.get('prompt_tokens', 0)} Token，输出 {usage.get('completion_tokens', 0)} Token。"
-                  "不含视觉评审与资产生成调用；Core 不保存模型单价，费用请以服务商账单为准。", ""]
+        if models:
+            prompt = sum(b["prompt_tokens"] for b in models.values())
+            completion = sum(b["completion_tokens"] for b in models.values())
+            lines += ["", f"逐次调用已报告输入 {prompt} Token，输出 {completion} Token。", ""]
+        else:
+            lines += ["", f"运行记录合计输入 {usage.get('prompt_tokens', 0)} Token，输出 {usage.get('completion_tokens', 0)} Token。", ""]
         return "\n".join(lines)

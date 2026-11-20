@@ -1,0 +1,31 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>末班渡船</title><style>
+*{box-sizing:border-box}body{margin:0;font:18px system-ui,sans-serif;color:#183329;background:#eef3ef}main{max-width:720px;margin:8vh auto;padding:20px}
+h1{margin:6px 0}small{color:#45665e}#board{position:relative;display:grid;grid-template-columns:repeat(3,1fr);margin:24px 0 16px;border-bottom:6px solid #467e94}
+#board span{padding:42px 2px 12px;text-align:center;background:#d3e6df;border-right:2px solid #eef3ef}#board span:last-child{background:#f4d69d}
+#marker{position:absolute;width:18px;height:18px;border-radius:50%;background:#b74230;top:16px;left:50%;transform:translateX(-50%)}
+button{padding:10px 22px;font:inherit;margin-right:6px}#hint{color:#2e544a}#masked{position:relative;width:max-content}#masked::after{content:'';position:absolute;inset:0;background:#eef3ef;pointer-events:auto}#cover{position:absolute;inset:0;background:#eef3ef}
+</style><main><small>港口 · 01</small><h1>末班渡船</h1><p>在渡口登船。</p>
+<div id="board"><span>教学台</span><span>起点</span><span>渡口</span><i id="marker"></i></div>
+<p id="hint">按 ←，或点击「向左」去教学台领航线卡。</p><button id="left">向左</button><button id="right">向右</button>
+<p id="result" aria-live="polite">尚未离开起点</p>
+<span hidden>按 →</span><span style="opacity:0">点击「向右」</span><div id="masked"><span>按 D</span><i id="cover"></i></div><p style="position:absolute;top:240vh">按 ArrowRight</p>
+</main><script>
+let position = 1, tutorialDone = false, phase = 'playing';
+function move(delta) {
+  if (phase !== 'playing') return;
+  position = Math.min(2, Math.max(0, position + delta));
+  if (position === 0) tutorialDone = true;
+  if (position === 2) phase = 'aboard';
+  document.querySelector('#marker').style.left = ((position + 0.5) / 3 * 100) + '%';
+  document.querySelector('#result').textContent = phase === 'aboard' ? '已登船' : tutorialDone ? '已领航线卡' : '起点';
+  document.querySelector('#hint').textContent = tutorialDone ? '按 → 返回起点，再按 → 登船。' : '渡船已到港';
+}
+document.querySelector('#left').onclick = () => move(-1);
+document.querySelector('#right').onclick = () => move(1);
+addEventListener('keydown', event => {
+  if (event.code === 'ArrowLeft') move(-1);
+  if (event.code === 'ArrowRight') move(1);
+});
+window.__ruojingInspect = () => ({phase, position, tutorialDone});
+</script></html>

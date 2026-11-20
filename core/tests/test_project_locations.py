@@ -27,6 +27,39 @@ def create(http, **extra):
     return response.json()
 
 
+def test_opened_project_rules_are_local_versioned_and_use_the_knowledge_budget(http, tmp_path):
+    from ruojing.library import context_prompt
+
+    game = tmp_path / "existing-web"
+    game.mkdir()
+    (game / "index.html").write_text("<canvas></canvas>", "utf-8")
+    (tmp_path / "AGENTS.md").write_text("PARENT-RULE", "utf-8")
+    (game / "AGENTS.md").write_text("RULE-V1", "utf-8-sig")
+    opened = http.post("/api/projects/open", json=dict(name="existing", directory=str(game), engine="web", dimension="2d"))
+    opened.raise_for_status()
+    pid = opened.json()["id"]
+
+    def preview(**kwargs):
+        response = http.post("/api/context/preview", json=dict(project_id=pid, prompt="检查规则", **kwargs))
+        response.raise_for_status()
+        return response.json()
+
+    first = preview()
+    rule = first["knowledge"][0]
+    assert rule["content"] == "RULE-V1" and rule["source_revision"] in rule["source"]
+    assert "RULE-V1" in context_prompt(first, "web_engineer")
+    assert not preview(knowledge_enabled=False)["knowledge"]
+    (game / "AGENTS.md").write_text("RULE-V2\n" * 2100, "utf-8")
+    changed = preview()["knowledge_catalog"][0]
+    assert changed["source_revision"] != rule["source_revision"] and len(changed["content"]) == 16000
+    assert "前 16000 字" in changed["source"]
+    assert "RULE-V1" in context_prompt(first, "web_engineer")
+    (game / "AGENTS.md").write_bytes(b"valid prefix\n" * 6000 + b"\xff")
+    assert not preview()["knowledge_catalog"]
+    (game / "AGENTS.md").unlink()
+    assert "PARENT-RULE" not in context_prompt(preview(), "web_engineer")
+
+
 def test_default_parent_per_project_override_and_legacy_location(http, tmp_path):
     default = tmp_path / "默认工程"
     result = http.put("/api/settings", json={"creation": {"project_directory": str(default)}})
@@ -71,6 +104,37 @@ def test_open_existing_never_scaffolds_and_rejects_overlaps(http, tmp_path):
     assert not (folder / "nested").exists()
     assert http.post("/api/projects/open", json={**body, "engine": "godot", "directory": str(tmp_path)}).status_code == 400
     assert http.post("/api/projects/open", json=body, headers={"Authorization": ""}).status_code == 401
+
+
+@pytest.mark.parametrize("layout", ["empty", "nested", "directory.rj", "directory.rj.ts"])
+def test_open_dsl_requires_a_root_source_before_registering(http, tmp_path, layout):
+    folder = tmp_path / "existing"
+    folder.mkdir()
+    if layout == "nested":
+        nested = folder / "src"
+        nested.mkdir()
+        (nested / "main.rj").write_text("game original 2d", encoding="utf-8")
+    elif layout != "empty":
+        (folder / layout).mkdir()
+    before = sorted(folder.rglob("*"))
+    response = http.post("/api/projects/open", json=dict(name="Existing DSL", engine="dsl", dimension="2d", directory=str(folder)))
+    assert response.status_code == 400 and ".rj.ts" in response.json()["detail"]
+    store = http.app.state.services.storage
+    assert store.list_projects() == [] and not list(store.root.glob("prj_*"))
+    assert sorted(folder.rglob("*")) == before
+
+
+@pytest.mark.parametrize("filename", ["level.rj", "level.rj.ts"])
+def test_open_dsl_leaves_the_existing_source_untouched(http, tmp_path, filename):
+    folder = tmp_path / "existing"
+    folder.mkdir()
+    source = folder / filename
+    source.write_bytes(b"original authoring bytes")
+    opened = http.post("/api/projects/open", json=dict(name="Existing DSL", engine="dsl", dimension="2d", directory=str(folder)))
+    assert opened.status_code == 200, opened.text
+    assert Path(opened.json()["directory"]) == folder
+    http.app.state.services.ensure_scaffold(opened.json()["id"])
+    assert list(folder.iterdir()) == [source] and source.read_bytes() == b"original authoring bytes"
 
 
 def test_external_preview_download_edit_import_and_removal(http, tmp_path):

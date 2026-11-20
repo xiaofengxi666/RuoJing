@@ -1,0 +1,62 @@
+"""Lifecycle and comparison evidence for configurable Agent strategies."""
+from dataclasses import dataclass
+from typing import Literal
+
+
+@dataclass(frozen=True)
+class AgentFeature:
+    default: bool | int
+    stage: Literal["开发中", "实验", "稳定", "弃用", "已移除"]
+    evidence: str
+    web_comparison: bool = True
+    dsl_comparison: bool = False
+
+
+AGENT_FEATURES = {
+    "auto_direct_web": AgentFeature(False, "实验", "已有三轮真实配对，预算暂停和缺少规范使结论不完整"),
+    "max_session_resumes": AgentFeature(0, "实验", "真实配对中两组均未触发续跑"),
+    "max_replans": AgentFeature(1, "稳定", "待独立配对"),
+    "max_continuations": AgentFeature(1, "稳定", "待独立配对"),
+    "web_wrap_up_limits": AgentFeature(True, "实验", "11-20 固定版本开启组 6/6 交付，6 次均未触发收尾提醒，节省量未知"),
+    "llm_compaction": AgentFeature(True, "稳定", "已有压缩与恢复回归，独立配对待完成", web_comparison=False),
+    "dsl_check_source_context": AgentFeature(False, "实验", "受控修复省一次读取。统一编辑提示后，真实单步复测中开关组唯一有效响应仍读文件。整次用量待验证",
+                                             web_comparison=False, dsl_comparison=True),
+    "dsl_check_full_source": AgentFeature(False, "实验", "真实配对中仅一题双方修完，全文与七行组均在首检同轮读一次文件",
+                                          web_comparison=False, dsl_comparison=True),
+    "dsl_deduplicate_source": AgentFeature(False, "实验", "历史轨迹回放中七行和全文回执分别减少 453、1039 字符。本轮两次真实开启均未触发",
+                                           web_comparison=False, dsl_comparison=True),
+    "dsl_headless_bots": AgentFeature(False, "实验", "覆盖运行异常、非有限数值、结算与重开。11-20 回放中，7 次历史试玩失败提前拦下 0 次",
+                                      web_comparison=False, dsl_comparison=True),
+}
+
+
+def parse_agent_overrides(items, keys, *, baseline=None, require_change=True) -> dict:
+    """解析 --compare-agent-setting 的 KEY=VALUE，按正式设置的类型与范围校验，避免实验开始后才发现参数无效。"""
+    import copy
+    from .config import DEFAULTS, validate_settings
+    result = {}
+    for item in items:
+        key, sep, raw = item.partition("=")
+        key, raw = key.strip(), raw.strip()
+        if not sep or key not in keys:
+            raise ValueError("--compare-agent-setting 须为 KEY=VALUE，KEY 可选 " + "、".join(keys))
+        if key in result:
+            raise ValueError(f"运行开关 {key} 重复")
+        if isinstance(DEFAULTS["agent"][key], bool):
+            if raw not in {"true", "false"}:
+                raise ValueError(f"{key} 须为 true 或 false")
+            result[key] = raw == "true"
+        else:
+            try:
+                result[key] = int(raw)
+            except ValueError:
+                raise ValueError(f"{key} 须为整数") from None
+    if result:
+        data = copy.deepcopy(DEFAULTS)
+        data["agent"].update(baseline or {})
+        unchanged = all(data["agent"][key] == value for key, value in result.items())
+        data["agent"].update(result)
+        validate_settings(data)
+        if require_change and unchanged:
+            raise ValueError("运行开关与基线设置相同，没有可比较的差异")
+    return result

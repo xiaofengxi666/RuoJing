@@ -63,7 +63,7 @@
 import { loadModel } from '../vendor/ruojing-models.js';
 
 window.__ruojingReady = false;
-const gltf = await loadModel('./assets/models/prop.glb', scene);
+const gltf = await loadModel(new URL('../assets/models/prop.glb', import.meta.url).href, scene);
 // gltf.scene 已加入 scene；继续真实游戏接线与渲染。
 window.__ruojingReady = true;
 // 永久销毁该实例时清理观测记录（不代替释放几何/材质/纹理）。
@@ -71,6 +71,8 @@ window.__ruojingReady = true;
 ```
 
 模块复用工程的 `three` / `three/addons/` importmap，当前仓库固定版本是 r180，不升级库。需要解码器时可传入已配置的 `GLTFLoader` 作为第三个参数。模块对真实响应字节计算 SHA-256、解析 GLB、加入指定 `THREE.Scene`，并串接网格 `onAfterRender`。仅记录连接到页面的 canvas、默认渲染目标和指定场景的绘制；离屏渲染不计入。
+
+对于[单文件 HTML](token-efficiency.md#打包使用与限制)，内嵌模型保留工程相对路径，但哈希仍取自实际加载的字节。原本自包含的 GLB 字节不变；把外部贴图内嵌进 GLB 后，成品可以试玩，但它的新哈希不能作为原始 GLB 的一致性证据。
 
 试玩在初始画面和各操作后采样 `window.__ruojingModelEvidence()`。模型至少一次满足字节一致、仍在其场景树中、完成过绘制即可证明本场景曾使用它，因此正常游戏后续移除已消费的物品不会抹掉此前采样。只加载而在绘制前移除的模型不能通过。记录和钩子属于协作式诊断，游戏代码可以修改它们；它们不是对抗恶意游戏代码的认证机制。绘制提交不证明像素可见、未被遮挡、材质正确或画面好看，这些仍需截图和视觉评审。
 

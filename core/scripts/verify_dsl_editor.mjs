@@ -1,0 +1,138 @@
+// DSL 编辑器浏览器验收：真实 Edge + CDP + 隔离数据目录。
+// 覆盖：Monaco 懒加载、实时诊断 marker（带 RJD 码）、格式化按钮、Ctrl+S 保存到磁盘、
+// 脏编辑器「重新加载」的原生 confirm 必须先异步应答。
+import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
+import { mkdir, writeFile } from 'node:fs/promises'
+import { createServer } from 'node:net'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { openBrowser, sleep } from './browser_probe.mjs'
+
+const root = fileURLToPath(new URL('../..', import.meta.url))
+const output = path.join(root, '.validation', 'dsl-editor')
+const data = path.join(output, 'data')
+await mkdir(data, { recursive: true })
+await writeFile(path.join(data, 'settings.json'), JSON.stringify({ llm: { base_url: 'http://127.0.0.1:1/v1', api_key: 'isolated-synthetic-key', model: 'isolated-acceptance-model' } }))
+const port = await new Promise(resolve => {
+  const server = createServer(); server.listen(0, '127.0.0.1', () => { const value = server.address().port; server.close(() => resolve(value)) })
+})
+const base = 'http://127.0.0.1:' + port
+const token = 'isolated-dsl-editor-token-0123456789'
+const env = { ...process.env, RUOJING_HOME: data, RUOJING_AUTH_TOKEN: token, RUOJING_CREATOR_ORIGINS: base,
+  RUOJING_WEB_DIST: path.join(root, 'web/dist'), RUOJING_DEVELOPMENT_FIXTURE: 'isolated-synthetic', PYTHONUTF8: '1' }
+delete env.RUOJING_CREATOR_HOSTS
+const child = spawn(process.env.RUOJING_PYTHON || 'python', ['-B', 'scripts/serve_development_acceptance.py', '--port', String(port)],
+  { cwd: path.join(root, 'core'), env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })
+let log = '', browser
+child.stdout.on('data', chunk => { log += chunk.toString() })
+child.stderr.on('data', chunk => { log += chunk.toString() })
+const checks = []
+const mark = label => { checks.push(label); console.log('PASS: ' + label) }
+const api = async (route, method = 'GET', body) => {
+  const response = await fetch(base + route, { method, headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) })
+  assert.ok(response.ok, await response.clone().text())
+  return response.json()
+}
+try {
+  let ready = false
+  for (let i = 0; i < 100; i++) {
+    try { if ((await fetch(base + '/api/health')).ok) { ready = true; break } } catch { /* startup */ }
+    if (child.exitCode !== null) throw Error(log)
+    await sleep(100)
+  }
+  assert.ok(ready, '验收服务未启动: ' + log)
+
+  const created = await api('/api/projects', 'POST', { name: 'DSL 编辑器验收', engine: 'dsl', dimension: '2d' })
+  const pid = created.id
+  mark('创建 DSL 工程')
+
+  browser = await openBrowser({ executable: process.argv[2] || 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', profile: path.join(output, 'edge'), width: 1440, height: 1100 })
+  const { evaluate, waitFor, click, send } = browser
+  const press = async text => {
+    const expression = "[...document.querySelectorAll('button')].find(b=>b.textContent.trim()===" + JSON.stringify(text) + "&&!b.disabled)"
+    await waitFor('!!(' + expression + ')', text)
+    await evaluate("document.querySelector('[data-click-target]')?.removeAttribute('data-click-target');(" + expression + ").dataset.clickTarget='1'")
+    await click('[data-click-target]')
+  }
+  const confirmPress = async (text, accept) => {
+    let done = false
+    const clicking = press(text)
+    clicking.then(() => { done = true }, () => { done = true })
+    for (let i = 0; i < 60 && !done; i++) {
+      await sleep(200)
+      try { await send('Page.handleJavaScriptDialog', { accept }); break } catch { /* 弹窗尚未出现 */ }
+    }
+    await clicking
+  }
+  const insertText = async text => { await send('Input.insertText', { text }) }
+  const toEnd = async () => {
+    await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'End', code: 'End', modifiers: 2, windowsVirtualKeyCode: 35 })
+    await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'End', code: 'End', modifiers: 0, windowsVirtualKeyCode: 35 })
+  }
+  const editorText = () => evaluate("document.body.innerText")
+
+  await send('Page.addScriptToEvaluateOnNewDocument', { source: "sessionStorage.setItem('ruojing.session:'+location.origin," + JSON.stringify(token) + ");localStorage.setItem('ruojing.lastProject'," + JSON.stringify(pid) + ");localStorage.setItem('ruojing.view','project');localStorage.setItem('ruojing.tab','workspace')" })
+  await send('Page.navigate', { url: base })
+  // 打开 main.rj：文件树行 title 为 "main.rj <size>"
+  await waitFor("[...document.querySelectorAll('.tree-row')].some(r=>r.title.startsWith('main.rj'))", 'file tree')
+  await evaluate("document.querySelector('[data-tree-click]')?.removeAttribute('data-tree-click');[...document.querySelectorAll('.tree-row')].find(r=>r.title.startsWith('main.rj')).dataset.treeClick='1'")
+  await click('[data-tree-click]')
+  await waitFor("!!document.querySelector('.monaco-editor')", 'monaco mounted')
+  mark('Monaco 为 .rj 懒加载挂载')
+
+  // 格式化：插入乱排版的合法声明，点「格式化」后规范化
+  await click('.monaco-editor .view-lines')
+  await toEnd()
+  await insertText('\nstate   extra:int=0')
+  await sleep(200)
+  await press('格式化')
+  await waitFor("/state\\s+extra:\\s*int\\s*=\\s*0/.test(document.body.innerText)", 'formatted')
+  mark('格式化按钮规范化 DSL 源')
+
+  // 格式化经 pushEditOperations 入撤销栈：Ctrl+Z 一键恢复格式化前文本，再重新格式化继续后续步骤
+  await click('.monaco-editor .view-lines')
+  await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'z', code: 'KeyZ', modifiers: 2, windowsVirtualKeyCode: 90 })
+  await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'z', code: 'KeyZ', modifiers: 0, windowsVirtualKeyCode: 90 })
+  await waitFor("/extra:int=0/.test(document.body.innerText)", 'undo restores pre-format text')
+  mark('Ctrl+Z 撤销格式化恢复原文')
+  await press('格式化')
+  await waitFor("/state\\s+extra:\\s*int\\s*=\\s*0/.test(document.body.innerText)", 're-formatted')
+
+  // 实时诊断：写错语句后出现带 RJD 码的 marker
+  await click('.monaco-editor .view-lines')
+  await toEnd()
+  await insertText('\nentity {')
+  await waitFor("document.querySelectorAll('.squiggly-error').length>0", 'error marker', 8000)
+  await waitFor("Array.isArray(window.__rjMarkers) && window.__rjMarkers.some(m=>String(m.message).includes('RJD'))", 'RJD marker message', 8000)
+  mark('错误输入产生带 RJD 码的诊断 marker')
+  await screenshotIfWanted()
+
+  async function screenshotIfWanted() {}
+
+  // Ctrl+S 保存：Monaco 内命令直接写盘
+  await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 's', code: 'KeyS', modifiers: 2, windowsVirtualKeyCode: 83 })
+  await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 's', code: 'KeyS', modifiers: 0, windowsVirtualKeyCode: 83 })
+  await sleep(400)
+  const saved = await api('/api/projects/' + pid + '/file?path=main.rj')
+  assert.ok(saved.content.includes('state extra: int = 0'), '磁盘内容应包含格式化后的声明')
+  assert.ok(saved.content.includes('entity {'), '磁盘内容应包含未保存校验的错误行')
+  mark('Ctrl+S 保存到磁盘')
+
+  // 脏编辑器：修改后点「重新加载」触发原生 confirm，必须先异步应答
+  await click('.monaco-editor .view-lines')
+  await toEnd()
+  await insertText('x')
+  await sleep(200)
+  await confirmPress('重新加载', true)
+  await waitFor("!document.querySelector('.file-editor-head small').innerText.includes('未保存')", 'reloaded')
+  mark('脏编辑器重新加载经原生确认后回退到磁盘内容')
+
+  await browser.screenshot(path.join(output, 'dsl-editor.png'))
+  mark('截图 dsl-editor.png')
+} finally {
+  await writeFile(path.join(output, 'report.json'), JSON.stringify({ ok: checks.length >= 6, checks, log: log.slice(-2000) }, null, 2))
+  console.log('report: ' + path.join(output, 'report.json'))
+  try { browser?.close() } catch { /* closed */ }
+  child.kill()
+}

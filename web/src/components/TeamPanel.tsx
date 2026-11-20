@@ -602,7 +602,14 @@ export default function TeamPanel({ project, subscribe, initialRunId, onInitialR
                 <p className="muted">记录规划、制作、验收及视觉工具的模型请求；资产生成服务调用见对应工具记录。</p>
                 {Object.entries(run.session_model_calls).map(([session, calls]) => <div key={session}>
                   <small className="muted">{session.startsWith('plan') ? '规划' : session.startsWith('summary') ? '交付总结' : roleName(roles, calls[0]?.role)}</small>
-                  {calls.map((call, index) => <p key={index}>{call.model} · {(call.elapsed_ms / 1000).toFixed(1)} 秒 · {call.status === 'completed' ? '已返回' : '未完成'} · {call.prompt_tokens === null || call.completion_tokens === null ? '用量未知' : `${call.prompt_tokens + call.completion_tokens} Tokens`}{call.cached_tokens ? ` · 缓存命中 ${call.cached_tokens}` : ''}{call.cache_creation_tokens ? ` · 缓存写入 ${call.cache_creation_tokens}` : ''}{call.retries > 0 ? ` · 重试 ${call.retries} 次` : ''}</p>)}
+                  {calls.map((call, index) => <p key={index}>
+                    {call.model} · {(call.elapsed_ms / 1000).toFixed(1)} 秒 · {call.status === 'completed' ? '已返回' : '未完成'}
+                    {' · '}{call.prompt_tokens == null || call.completion_tokens == null ? '用量未知' : `${call.prompt_tokens + call.completion_tokens} Tokens`}
+                    {call.cached_tokens != null ? ` · 缓存命中 ${call.cached_tokens}` : ' · 缓存命中未知'}
+                    {call.cache_creation_tokens != null && ` · 缓存写入 ${call.cache_creation_tokens}`}
+                    {call.network_attempts != null ? ` · 网络尝试 ${call.network_attempts} 次` : ' · 网络尝试未知'}
+                    {call.retries > 0 && ` · 重试 ${call.retries} 次`}
+                  </p>)}
                 </div>)}
               </details>}
               {!!run.steering?.length && <SteeringHistory run={run} active={active} onChanged={() => void refreshRunDetail(run.id)} />}
@@ -630,8 +637,13 @@ export default function TeamPanel({ project, subscribe, initialRunId, onInitialR
               {run.status === 'interrupted' && (() => {
                 const pending = run.pending_calls ?? []
                 const asks = pending.filter(item => item.tool === 'ask_user' && parseAskUser(item.arguments))
+                const title = budgetPaused ? 'Token 预算不足，已暂停'
+                  : run.pause_reason === 'quota_exceeded' ? '模型服务商额度不足，已暂停'
+                  : run.pause_reason === 'model_connection' ? '模型连接中断，已暂停'
+                  : run.pause_reason === 'rate_limited' ? '模型服务限流，已暂停' : '继续本次运行'
                 return <div className="run-block recovery-panel" ref={recoveryPanel}>
-                  <strong>{budgetPaused ? 'Token 预算不足，已暂停' : run.pause_reason === 'rate_limited' ? '模型服务限流，已暂停' : '继续本次运行'}</strong>
+                  <strong>{title}</strong>
+                  {run.pause_reason === 'model_connection' && <p>检查点和已用预算已保存。连接恢复后，点击“从中断处继续”可接着执行当前步骤。</p>}
                   {run.pause_reason === 'rate_limited' && <p>服务暂时繁忙，已保留成果和检查点。稍后点击继续可重试当前步骤，不会重新规划已完成的任务。</p>}
                   {budgetPaused && <>
                     <p>已完成的工作和检查点已保存。提高不足的预算后继续，也可以结束本次运行。</p>

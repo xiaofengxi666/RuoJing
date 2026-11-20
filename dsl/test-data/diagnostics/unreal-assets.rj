@@ -1,0 +1,2 @@
+game Corpus 3d
+entity Player { mesh model { path "assets/missing.glb" } }

@@ -9,7 +9,7 @@ class TaskApprovalDenied(RecoveryRequired):
     """An explicit stage rejection ends the run; replanning must not bypass it."""
 
 
-def require_task_approval(storage, run, task, *, after=False):
+def require_task_approval(storage, run, task, *, after=False, redact=None):
     if not task.get("review_after" if after else "approval"):
         return
     spec = {key: task.get(key) for key in ("id", "role", "title", "instructions", "depends_on", "required_artifacts",
@@ -20,7 +20,7 @@ def require_task_approval(storage, run, task, *, after=False):
     target = fingerprint([POLICY_VERSION, run["id"], spec, run.get("acceptance")])
     journal = SessionJournal(rollout_dir(storage, run["project_id"], run["id"]),
         dict(project_id=run["project_id"], run_id=run["id"],
-             session_id=("review:" if after else "approval:") + task["id"], role="human"))
+             session_id=("review:" if after else "approval:") + task["id"], role="human"), redact=redact)
     if not journal.latest("checkpoint"):
         journal.append("checkpoint", {"kind": "task_approval", "task_id": task["id"], "messages": []})
     key = "stage"

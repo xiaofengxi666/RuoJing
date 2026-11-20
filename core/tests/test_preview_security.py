@@ -53,7 +53,7 @@ def test_preview_only_serves_granted_game_and_rejects_writes(tmp_path, monkeypat
         assert page.status_code == 200
         assert urlsplit(url).netloc != 'testserver'
         assert 'sandbox allow-scripts allow-same-origin' in page.headers['content-security-policy']
-        assert "connect-src 'self'" in page.headers['content-security-policy']
+        assert "connect-src 'self' blob: data:;" in page.headers['content-security-policy']
         assert '/api/projects/' not in page.text
         proxied_url = http.get(f'/api/projects/{pid}/preview', headers={
             'Referer': 'http://localhost:5173/', 'Sec-Fetch-Site': 'same-origin'}).json()['url']

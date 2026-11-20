@@ -1,0 +1,8 @@
+game Stalled 2d
+entity Player {
+  collider none
+  on update {
+    if time < 1 { move(input.axis2("move") * 4) }
+  }
+}
+spawn Player at (0, 0)

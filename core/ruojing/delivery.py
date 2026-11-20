@@ -4,16 +4,25 @@ A historical pass belongs to its run and revision. It cannot hide a newer failed
 attempt, a restored snapshot, or a change to files/model provenance.
 """
 from .history import evidence_revision
+from .project_baselines import baseline_problems
+from .capabilities import engineer_for
 from .run_status import EXECUTING
 
 
 def current_delivery(store, pid, *, revision=None):
-    store.get_project(pid)
+    project = store.get_project(pid)
     revision = revision or store.game_revision(pid)
     result = dict(accepted=False, state="unverified", current_revision=revision,
                   current_source_revision=store.source_revision(pid), run_id=None,
                   version_id=None, acceptance=None, results=[], issues=[],
                   reason="当前版本尚无验证结果。")
+    if project["engine"] == "dsl":
+        from .web_artifact import web_build_files
+        result["target"] = "web"
+        try:
+            web_build_files(store, pid, revision)
+        except ValueError as error:
+            result["build_issue"] = str(error)
     versions = store.history.list(pid)
     by_id = {v["id"]: v for v in versions}
     audit, seen, cursor = [], set(), store.history.lineage(pid)[0]
@@ -39,6 +48,10 @@ def current_delivery(store, pid, *, revision=None):
         experience = next((t.get("experience") for t in tasks if t["id"] == run.get("final_playtest_id")), None) or {}
         result["results"] = qa.get("acceptance_results", [])
         result["issues"] = [*experience.get("issues", []), *qa.get("issues", [])]
+        if run.get("project_baselines"):
+            result["issues"].extend(dict(severity="major", owner=engineer_for(project["engine"]),
+                                         detail="项目回归：" + problem)
+                                    for problem in baseline_problems(run, revision, failed_only=True))
         # A restore creates a new delivery boundary even when its bytes match an
         # old accepted snapshot. The old snapshot remains historical evidence.
         boundary = version["id"] if version else run.get("base_version_id")
@@ -56,6 +69,8 @@ def current_delivery(store, pid, *, revision=None):
         elif run["status"] in EXECUTING:
             result.update(state="checking" if frozen or run.get("final_qa_id") else "unverified",
                           reason="正在检查固定版本。" if frozen else "创作正在进行，交付验证尚未完成。")
+        elif checked and result.get("build_issue"):
+            result.update(state="stale", reason=result["build_issue"])
         elif checked and store.history._evidence(run, revision)["accepted"] and not run.get("history_error"):
             from .visual import validate_visual_sources
             try:

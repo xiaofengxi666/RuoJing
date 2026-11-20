@@ -12,13 +12,13 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from starlette.background import BackgroundTask
 
-from .commerce_api import readiness
 from .events import now
 from .gallery_site import GALLERY_CSS, GALLERY_JS, gallery_page
 from .history_api import storage
 from .iteration import ensure_idle
 from .library import LibraryConflict
-from .publishing_api import DEPLOY_README, MAX_BYTES, landing_page, public_delivery, write_site
+from .promo import COVER_FILE, CoverChoice
+from .publishing_api import DEPLOY_README, MAX_BYTES, landing_page, public_cover, publication_source, public_delivery, write_site
 from .runtime.rollout import RecoveryRequired, RunLease
 
 router = APIRouter(prefix='/api/publications/gallery', tags=['publication'])
@@ -31,6 +31,7 @@ class GalleryGame(BaseModel):
     expected_revision: str = Field(pattern=r'^[a-f0-9]{64}$')
     scope: Literal['trial', 'full']
     description: str = Field('', max_length=600)
+    cover: CoverChoice | None = None
 
 
 class GalleryIn(BaseModel):
@@ -78,6 +79,8 @@ def export_gallery(body: GalleryIn, request: Request):
             projects = {}
             source_revisions = {}
             deliveries = {}
+            sources = {}
+            covers = {}
             for game in body.games:
                 pid = game.project_id
                 project = store.get_project(pid)
@@ -85,7 +88,8 @@ def export_gallery(body: GalleryIn, request: Request):
                     ensure_idle(store, pid)
                 except LibraryConflict:
                     raise HTTPException(409, f'「{project["name"]}」正在制作，请结束本轮运行后导出') from None
-                issues, trial = readiness(store, project)
+                root, allowed, issues, trial = publication_source(store, project, game.expected_revision)
+                sources[pid] = root, allowed
                 if issues:
                     raise HTTPException(400, f'「{project["name"]}」：' + '；'.join(issues))
                 if game.scope == 'trial' and not trial:
@@ -95,6 +99,7 @@ def export_gallery(body: GalleryIn, request: Request):
                 projects[pid] = project
                 source_revisions[pid] = store.source_revision(pid)
                 deliveries[pid] = public_delivery(store, pid, game.expected_revision)
+                covers[pid] = public_cover(store, pid, game.expected_revision, game.cover)
             fd, name = tempfile.mkstemp(suffix='.zip')
             os.close(fd)
             archive_path = Path(name)
@@ -103,7 +108,7 @@ def export_gallery(body: GalleryIn, request: Request):
 
                 def add_page(relative, content):
                     nonlocal size
-                    data = content.encode('utf-8')
+                    data = content.encode('utf-8') if isinstance(content, str) else content
                     size += len(data)
                     if size > MAX_GALLERY_BYTES:
                         raise ValueError('画廊总资源超过 256 MiB，请减少作品或精简资源')
@@ -114,15 +119,19 @@ def export_gallery(body: GalleryIn, request: Request):
                     pid = game.project_id
                     project = projects[pid]
                     prefix = f'games/{pid}/'
-                    assets = write_site(archive, store.game_dir(pid), game.scope,
+                    root, allowed = sources[pid]
+                    assets = write_site(archive, root, game.scope, allowed=allowed,
                         prefix=prefix + 'play/', max_bytes=min(MAX_BYTES, MAX_GALLERY_BYTES - size))
                     files.extend(assets)
                     size += sum(item['size'] for item in assets)
+                    if covers[pid]:
+                        add_page(prefix + COVER_FILE, covers[pid])
                     add_page(prefix + 'index.html', landing_page(dict(name=project['name'], description=game.description),
-                        game.expected_revision, game.scope, gallery=True))
+                        game.expected_revision, game.scope, gallery=True, cover=bool(covers[pid])))
                     games.append(dict(project_id=pid, title=project['name'], description=game.description,
                         dimension=project['dimension'], scope=game.scope, revision=game.expected_revision,
-                        source_revision=source_revisions[pid], delivery=deliveries[pid], entry=prefix))
+                        source_revision=source_revisions[pid], delivery=deliveries[pid], entry=prefix,
+                        **({'cover': prefix + COVER_FILE} if covers[pid] else {})))
                 add_page('gallery.css', GALLERY_CSS)
                 add_page('gallery.js', GALLERY_JS)
                 add_page('index.html', gallery_page(body.title, body.description, games))

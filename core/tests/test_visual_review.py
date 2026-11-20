@@ -278,6 +278,7 @@ def test_model_review_uses_run_budget_and_keeps_reference_evidence(visual, monke
             _atomic_write(Path(args["out_dir"]) / (name + ".png"), png("blue"))
         return dict(render_manifest=dict(blender_version="test", views={"front": {"camera": {"lens": 50}}}))
     monkeypatch.setattr(svc.blender, "call", render)
+    monkeypatch.setattr(svc.blender, "executable", lambda: "test-blender")
     response.clear()
     response.update(score=.8, decision="accept", summary="外观匹配", issues=[])
     ctx.token_budget = RunTokenBudget(svc.storage.project_dir(ctx.project_id) / "budget-test", 20000)

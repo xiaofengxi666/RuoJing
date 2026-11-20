@@ -16,12 +16,13 @@ from pydantic import BaseModel, Field, ValidationError
 
 from ..storage import _atomic_write, safe_join
 from ..paths import filesystem_path
-from .context import excerpt
-from .rollout import JournalError, RecoveryRequired
+from ..credentials import redact_strings
+from .context import estimate_text_tokens, excerpt, model_context_window
+from .rollout import JournalError, RecoveryRequired, RunPaused
 from .budget import RunBudgetPause, RunTokenBudget
 from .hooks import dispatch as dispatch_hook, remember_notes, require as require_hook
-from ..llm import LLMError, cached_tokens, cache_creation_tokens, supports_reasoning_control
-from ..model_policy import ModelCapabilityError, has_images, prepare_request
+from ..llm import LLMError, cached_tokens, cache_creation_tokens, supports_reasoning_control, tracked_chat
+from ..model_policy import ModelCapabilityError, has_images, model_profile, prepare_request
 from ..pricing import price_snapshot
 from ..task_changes import capture as capture_changes, record_change
 from ..operations import error_code, error_category
@@ -37,12 +38,15 @@ class ToolFailure(Exception):
     """Expected failure with a message meant for the model."""
 
     def __init__(self, message: str, *, error_code: str | None = None, artifacts: list[str] | None = None,
-                 usage: dict | None = None, uncertain: bool = False):
+                 usage: dict | None = None, uncertain: bool = False, receipt: dict | None = None,
+                 source_spans: list[dict] | None = None):
         super().__init__(message)
         self.error_code = error_code
         self.artifacts = artifacts or []
         self.usage = usage or {}
         self.uncertain = uncertain
+        self.receipt = receipt
+        self.source_spans = source_spans or []
 
 
 @dataclass
@@ -55,6 +59,8 @@ class ToolOutput:
     uncertain: bool = False
     error_category: str | None = None
     elapsed_ms: int = 0
+    receipt: dict | None = None
+    source_spans: list[dict] = field(default_factory=list)
 
 
 class ResourceLane:
@@ -170,6 +176,12 @@ class ToolContext:
     # Run-owned policy, deliberately outside restorable agent scratch state.
     verification_revision: str | None = None
     subagent_id: str | None = None
+    output_model: str | None = None
+
+    @property
+    def deduplicate_source(self):
+        settings = self.state.get("runtime_settings") or self.services.settings.section("agent")
+        return settings.get("dsl_deduplicate_source") is True
 
     @property
     def roles(self):
@@ -178,6 +190,27 @@ class ToolContext:
             from .creation_policy import creator_role
             return {**roles, "agent": creator_role(roles, self.project["engine"])}
         return roles
+
+    def check_pause(self, *, deferred_tool=None):
+        if self.should_pause and self.should_pause():
+            raise RunPaused("本次运行正在暂停，已保留当前步骤，等待恢复后继续。", "peer_pause",
+                            deferred_tool=deferred_tool)
+
+    def pause_for_provider_error(self, error, *, deferred_tool=None):
+        if not self.run_id:
+            return
+        if error.code == "quota_exceeded":
+            reason = error.code
+            message = "模型服务商余额或额度不足。请充值或在设置中更换 API Key，再从检查点继续。"
+        elif error.connection_interrupted:
+            reason = "model_connection"
+            message = "模型连接中断。连接恢复后，可从当前步骤继续。"
+        else:
+            return
+        pause = RunPaused(message, reason, deferred_tool=deferred_tool)
+        if self.request_pause:
+            self.request_pause(pause)
+        raise pause from None
 
     async def chat(self, messages, tools=None, *, budget_defer_safe=False, **kwargs):
         """Model-backed tools share the run allowance, including their vision calls.
@@ -197,7 +230,7 @@ class ToolContext:
             limit, effort = prepare_request(cfg, messages, tools, model=kwargs["model"],
                 max_tokens=kwargs.get("max_tokens"), reasoning_effort=kwargs.get("reasoning_effort"))
         except ModelCapabilityError as error:
-            raise LLMError(str(error), code="model_capability") from None
+            raise LLMError(str(error), code=error.code) from None
         # 视觉工具要求在有限输出内写出结构化结论；自动思考强度下，支持思考控制的模型（deepseek-flash）
         # 实测会把 1600–4000 的输出额度全部用于推理、正文为空。自动时关闭思考，用户手动指定的强度不变。
         if effort == "auto" and has_images(messages) and supports_reasoning_control(cfg["base_url"], kwargs["model"]):
@@ -211,9 +244,15 @@ class ToolContext:
         if supports_reasoning_control(cfg["base_url"], kwargs["model"]):
             record["reasoning_effort"] = effort
         started, paused = time.monotonic(), False
+        deferred_tool = self.active_tool if budget_defer_safe else None
+
+        def check_pause():
+            self.check_pause(deferred_tool=deferred_tool)
+
         try:
             if self.token_budget is None:
-                reply = await self.services.model.chat(messages, tools, **kwargs)
+                check_pause()
+                reply = await tracked_chat(record, self.services.model, messages, tools, **kwargs)
             else:
                 identity = [self.session_id, "tool", self.active_call_key, self.active_call_id, self.active_tool]
                 if ordinal:
@@ -221,7 +260,7 @@ class ToolContext:
                 reply = await self.token_budget.chat(self.services.model, messages, tools,
                     identity=identity, stage_id=self.budget_stage_id,
                     accounting=lambda: price_snapshot(self.services.settings.section("llm"), kwargs["model"]),
-                    on_accounting=record.update, **kwargs)
+                    on_accounting=record.update, check_pause=check_pause, **kwargs)
             record.update(status="completed", retries=reply.retries, finish_reason=reply.finish_reason)
             for key in ("prompt_tokens", "completion_tokens"):
                 if type(reply.usage.get(key)) is int and reply.usage[key] >= 0:
@@ -231,6 +270,9 @@ class ToolContext:
                 if value is not None:
                     record[key] = value
             return reply
+        except RunPaused:
+            paused = True
+            raise
         except RunBudgetPause as error:
             paused = True
             if budget_defer_safe:
@@ -240,6 +282,7 @@ class ToolContext:
             record.update(status="failed", error_code=error.code)
             if error.rejected:  # 明确拒绝的请求用量为 0，而不是未知
                 record.update(prompt_tokens=0, completion_tokens=0, http_status=error.status)
+            self.pause_for_provider_error(error, deferred_tool=deferred_tool)
             raise
         finally:
             if not paused:
@@ -258,6 +301,8 @@ class ToolContext:
         return self.services.storage.get_project(self.project_id)
 
     def emit(self, type: str, data: dict | None = None):
+        if data and type in {"log", "agent.message", "tool.started", "tool.completed", "tool.progress"}:
+            data = redact_strings(data, self.services.redact)
         if self.subagent_id:
             data = {**(data or {}), "subagent_id": self.subagent_id}
         if type == "file.changed" and self.task_id:
@@ -303,9 +348,27 @@ class ToolContext:
         reference = "out_" + uuid.uuid4().hex
         root = self.services.storage.project_dir(self.project_id)
         relative = f"runtime/{reference}.txt"
-        _atomic_write(safe_join(root, relative), text.encode("utf-8"))
+        _atomic_write(safe_join(root, relative), self.services.redact(text).encode("utf-8"))
         self.writable_state().setdefault("output_references", {})[reference] = relative
         return reference
+
+    def output_token_limit(self) -> int:
+        settings = self.services.settings
+        model = self.output_model or settings.get("llm.model")
+        limits = settings.get("llm.model_limits", ())
+        profile = model_profile(model, limits) or {}
+        return min(model_context_window(model, overrides=limits) // 4, profile.get("tool_output_tokens") or MAX_OUTPUT)
+
+    def fit_output(self, text: str, suffix: str) -> str:
+        tokens = self.output_token_limit()
+        low, high = 0, min(len(text), MAX_OUTPUT - len(suffix))
+        while low < high:
+            size = (low + high + 1) // 2
+            if estimate_text_tokens(excerpt(text, size) + suffix) <= tokens:
+                low = size
+            else:
+                high = size - 1
+        return excerpt(text, low) + suffix
 
     def read_output(self, reference: str, offset: int, limit: int) -> dict:
         relative = self.state.get("output_references", {}).get(reference)
@@ -315,15 +378,19 @@ class ToolContext:
         # Preserve CRLF and lone CR too: offsets and recovery must address the
         # canonical output, not a platform-normalized version of it.
         with path.open("r", encoding="utf-8", newline="") as saved:
-            text = saved.read()
+            text = self.services.redact(saved.read())
+        token_limit = self.output_token_limit()
         end = min(offset + limit, len(text))
         while True:
             page = {"reference": reference, "offset": offset, "total_chars": len(text),
                     "content": text[offset:end], "next_offset": end if end < len(text) else None}
             # JSON escaping can turn a 4,000-character page into > 12,000 characters.
             # Keep the page parseable rather than spilling the recovery tool itself.
-            if len(json.dumps(page, ensure_ascii=False, indent=1)) <= MAX_OUTPUT:
+            encoded = json.dumps(page, ensure_ascii=False, indent=1)
+            if len(encoded) <= MAX_OUTPUT and estimate_text_tokens(encoded) <= token_limit:
                 return page
+            if end <= offset + 1:
+                raise ToolFailure("输出页的引用信息超过模型预算，请提高工具结果 Token 上限。")
             end = offset + (end - offset) // 2
 
 
@@ -434,6 +501,22 @@ class ToolRegistry:
             raise
         if not ok:
             output.error_code = output.error_code or "EXECUTION_FAILED"
+        original_text = output.text
+        output.text = ctx.services.redact(output.text)
+        output.artifacts = redact_strings(output.artifacts, ctx.services.redact)
+        if len(output.text) > MAX_OUTPUT or estimate_text_tokens(output.text) > ctx.output_token_limit():
+            try:
+                reference = ctx.archive_text(output.text)
+            except (OSError, ValueError) as error:
+                ctx.emit("log", {"level": "warning", "message": f"工具输出归档失败：{type(error).__name__}"})
+                output.text = ctx.fit_output(output.text, "\n（完整输出未能保存；请缩小读取范围后重新获取。）")
+            else:
+                output.text = ctx.fit_output(output.text,
+                    f"\n（共 {len(output.text)} 字符；完整输出已保存。"
+                    f"用 read_tool_output(reference=\"{reference}\", offset=0, limit=4000) 分页读取。）")
+                ctx.emit("tool.output_saved", {"tool": name, "reference": reference})
+        if output.text != original_text:
+            output.source_spans = []  # Ranges refer only to the original visible text.
         output.error_category = error_category(output.error_code)
         output.timed_out = output.timed_out or output.error_category == "timeout"
         output.elapsed_ms = round((time.monotonic() - started) * 1000)
@@ -523,8 +606,10 @@ class ToolRegistry:
         except ToolFailure as error:
             if guard.expired():
                 return expired(True)
-            return False, ToolOutput(f"错误：{error}", artifacts=error.artifacts, usage=error.usage,
-                                     error_code=error.error_code, uncertain=error.uncertain)
+            text = str(error) if error.receipt is not None else f"错误：{error}"
+            return False, ToolOutput(text, artifacts=error.artifacts, usage=error.usage,
+                                     error_code=error.error_code, uncertain=error.uncertain, receipt=error.receipt,
+                                     source_spans=error.source_spans)
         except (RecoveryRequired, JournalError):
             # A tool may need a user decision before it can touch the outside world.
             # Let it pause the run instead of turning the request into a text failure.
@@ -559,19 +644,6 @@ class ToolRegistry:
             output = ToolOutput(json.dumps(output, ensure_ascii=False, indent=1))
         elif isinstance(output, str):
             output = ToolOutput(output)
-        if len(output.text) > MAX_OUTPUT:
-            try:
-                reference = ctx.archive_text(output.text)
-            except (OSError, ValueError) as error:
-                # The handler may already have written files. Do not turn archival
-                # failure into a failed tool call that invites replaying the mutation.
-                ctx.emit("log", {"level": "warning", "message": f"工具输出归档失败：{type(error).__name__}"})
-                output.text = excerpt(output.text, MAX_OUTPUT - 160) + "\n（完整输出未能保存；请缩小读取范围后重新获取。）"
-            else:
-                output.text = excerpt(output.text, MAX_OUTPUT - 300) + (
-                    f"\n（共 {len(output.text)} 字符；完整输出已保存。"
-                    f"用 read_tool_output(reference=\"{reference}\", offset=0, limit=4000) 分页读取。）")
-                ctx.emit("tool.output_saved", {"tool": name, "reference": reference})
         return True, output
 
 

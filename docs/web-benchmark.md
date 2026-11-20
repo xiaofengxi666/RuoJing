@@ -21,10 +21,10 @@
 
 ## 内置网页小游戏 Skill 的配对对照
 
-`core/benchmarks/web-game-v1.md` 保存上一版「网页小游戏」正文。以下命令让同一个网页小游戏工程师完成五道任务的 v1/v2 对照。两组都从真实专家入口开始，交付后由独立浏览器判定器操作游戏。先配置下文的评测模型环境变量，并选择一个新的输出目录。
+`core/benchmarks/web-game-v2.md` 保存上一版「网页小游戏」正文，v1 原件也保留。以下命令让同一个网页小游戏工程师完成五道任务的 v2/v3 对照。两组都从真实专家入口开始，交付后由独立浏览器判定器操作游戏。先配置下文的评测模型环境变量，并选择一个新的输出目录。这是复测方法，不是 v3 的实测结果。
 
 ```powershell
-.\.venv\Scripts\python.exe core/scripts/benchmark_web.py --mode live --execution-mode expert --compare-web-skill core/benchmarks/web-game-v1.md --case fix-restart --case create-grid --case add-pause --case fix-mobile-layout --case extend-input-module --repeat 1 --max-requests 36 --max-run-tokens 600000 --timeout 660 --output ../output/web-skill-v1-v2
+.\.venv\Scripts\python.exe core/scripts/benchmark_web.py --mode live --execution-mode expert --compare-web-skill core/benchmarks/web-game-v2.md --baseline-skill-version 2 --case fix-restart --case create-grid --case add-pause --case fix-mobile-layout --case extend-input-module --repeat 1 --max-requests 36 --max-run-tokens 600000 --timeout 660 --output ../output/web-skill-v2-v3
 ```
 
 两组使用同一 Harness、模型、初始工程、其余技能和任务预算，分别通过正常的内置 Skill 路径进入专家请求。每组每题使用独立工程，重复时交替先后顺序。报告在 `skill_methods` 保存两份正文，在各任务的 `skill_requests` 保存实际收到正文的角色、会话、版本及来源。任一组缺少对应请求记录，报告不给出效果差值。
@@ -84,6 +84,8 @@ python -B scripts/benchmark_web.py --mode live --execution-mode auto --compare-a
 
 ## Harness 配置对照
 
+Web、DSL、DSL 数值编辑和知识的真实模型配对命令会先复制当前工作树的运行代码、题库及本地编译依赖，包含未提交的修改。两组都由副本中的脚本执行。`report.json` 的 `source_snapshot` 指向 `source/manifest.json`，其中记录逐文件 SHA-256。冻结期间若输入变化，本次启动会在发送模型请求前结束。实验开始后可以继续编辑日常工作区。浏览器、Node 和 Python 环境沿用本机安装。
+
 `--harness <目录>` 选择一份完整配置，`--compare-harness <目录>` 添加候选，与指定基线（省略 `--harness` 时为内置默认配置）进行真实模型 A/B。两份配置在实验开始前校验并冻结，各任务使用独立工程，按任务对交替执行顺序。`--max-run-tokens` 为每次团队运行设置相同的 Token 准入上限，默认 0 不另设上限。
 
 ```powershell
@@ -96,7 +98,9 @@ python -B scripts/benchmark_web.py --mode live --compare-harness ../storage/harn
 
 ### 运行开关配对对照
 
-`--compare-agent-setting KEY=VALUE` 只改变候选组的运行开关，基线保持默认值。两组共用同一份冻结的 Harness、模型、题目、制作方式和预算。可选键为 `auto_direct_web`、`max_session_resumes`、`max_replans`、`max_continuations`，按正式设置的类型和范围校验；值与默认相同会报错。必须同时设置 `--max-run-tokens`，两组在同一个有限预算内比较。`--production-route auto|engine|html|blender` 固定制作方式，省略时为 `auto`。
+在 `core` 下执行 `python scripts/benchmark_web.py --help` 可查看 Agent 策略登记表，包括各项默认值、阶段和现有对照证据。登记表支持开发中、实验、稳定、弃用和已移除五个阶段。配置默认值和命令行可对照的开关均取自 `ruojing/agent_features.py`。原会话续跑和自动 Web 直出维持默认关闭。已有三轮直出实验的结果见[真实配对记录](token-efficiency.md#2026-11-14-第三轮直出对照)。
+
+`--compare-agent-setting KEY=VALUE` 只改变候选组的运行开关，基线保持默认值。两组共用同一份冻结的 Harness、模型、题目、制作方式和预算。可选键为 `auto_direct_web`、`max_session_resumes`、`max_replans`、`max_continuations`、`web_wrap_up_limits`，按正式设置的类型和范围校验；值与默认相同会报错。必须同时设置 `--max-run-tokens`，两组在同一个有限预算内比较。`--production-route auto|engine|html|blender` 固定制作方式，省略时为 `auto`。
 
 ```powershell
 # 原会话续跑：撞步数上限后原会话追加步数 vs 重新规划
@@ -106,6 +110,18 @@ python -B scripts/benchmark_web.py --mode live --execution-mode auto --productio
 ```
 
 两个开关分开对照，不同时开启，避免无法区分各自的效果。报告的 `settings_comparison` 与 Harness 对照使用同一套配对规则，另外按组汇总缓存命中输入、未缓存输入、输出、模型会话数、原会话续跑次数和重新规划轮数。任一次请求没有上报缓存数量时，缓存与未缓存输入保持未知。服务商缓存用量来自 `prompt_cache_hit_tokens` 或 `prompt_tokens_details.cached_tokens`。记录的运行开关与计划不一致的试验不计入改善差值。每题每组的少量重复只能作为初步观察。
+
+### 视觉收尾限制对照
+
+从 `core/` 执行。先在环境中配置专用的 `RJ_TEST_URL`、`RJ_TEST_MODEL=deepseek-flash`、`RJ_TEST_KEY`，使用与历史试验相同的官方端点和获准预算；基准不读取应用中保存的密钥。两题 × 两组 × 三轮，共 12 次独立运行：上限合计 720 次模型请求、1440 万运行准入 Token，不是预计实际用量或费用。
+
+```powershell
+..\.venv\Scripts\python.exe -B scripts/benchmark_web.py --mode live --execution-mode agent --production-route engine --quality high --no-ai-image --no-ai-3d --case create-grid --case fix-restart --compare-agent-setting web_wrap_up_limits=false --repeat 3 --max-output-tokens 8192 --max-requests 60 --max-run-tokens 1200000 --timeout 1200 --output ../.validation/web-wrap-up-ab
+```
+
+**baseline 开、candidate 关**。每题跨轮交换先后顺序。只比较运行时的一轮提醒、复验后窗口和有限续跑；两组都有相同的静态打磨指引、新建首写指引和截断恢复，不是对整套历史版本做比较。预算中断保留实际用量与断言，不能算作交付完成。逐题核对完成率、独立断言、`play_game_calls`、`review_playtest_calls`、缓存与未缓存输入、输出及耗时；两项工具计数来自运行中实际开始执行的调用，包含失败尝试，不含独立浏览器判定。用运行日志的 `agent.budget`（`kind=web_wrap_up`）核对限额是否触发。若开启组丢失独立断言，或有必要修复被提前停止，不能仅凭用量下降宣称改善。
+
+2026-11-20 用指定网关的 `gpt-6.2-astra` 跑完上述三轮。原始开启组交付 5/6，关闭组 3/6，四次中断均有传输错误。固定运行时并补齐六对后，两组各交付 6/6，分别通过 240/240 项独立断言。开启组 6 次均未触发收尾提醒。[逐次结果与用量](evidence/agent-live-20261120.md#web-固定版本补测)
 
 ### Cassette 录制与回放
 

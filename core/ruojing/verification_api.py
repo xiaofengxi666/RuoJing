@@ -3,6 +3,7 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 
 from .acceptance import AcceptanceContract, normalize_contract
+from .capabilities import BROWSER_ENGINES
 from .delivery import current_delivery
 from .iteration import ensure_idle
 from .library import LibraryConflict
@@ -38,9 +39,9 @@ async def verify(request: Request, pid: str, body: VerificationIn):
     store = svc.storage
     try:
         project = store.get_project(pid)
-        if project["engine"] != "web":
-            raise ValueError("显式版本验证目前仅支持 Web 项目")
-        contract = normalize_contract(body.acceptance.model_dump(), "web")
+        if project["engine"] not in BROWSER_ENGINES:
+            raise ValueError("显式版本验证目前仅支持 Web 项目与 DSL 网页产物")
+        contract = normalize_contract(body.acceptance.model_dump(), project["engine"])
         # Both tasks run for every verification. Even a presentation declares its
         # actual interaction/layout coverage; no implied full-game certification.
         if not contract.get("web_coverage"):

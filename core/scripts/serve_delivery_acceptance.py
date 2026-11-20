@@ -1,6 +1,6 @@
 """Isolated production app with deterministic models and REAL Chromium playtesting.
 
-Creation runs are held, verification runs use the actual scheduler/tools/gates.
+Verification and the scripted restart repair use the actual scheduler/tools/gates.
 Vision responses are controlled and do not measure model quality or aesthetics.
 """
 import argparse
@@ -19,7 +19,7 @@ from ruojing.app import app
 from ruojing.always_on import AlwaysOn
 from ruojing.canvas_generation import CanvasGenerationJobs
 from ruojing.canvas_workflows import CanvasWorkflows
-from ruojing.llm import ChatResult, ToolCall
+from ruojing.llm import ChatResult, LLMError, ToolCall
 from ruojing.runtime.team import Team
 from ruojing.security import Access
 from ruojing.services import Services
@@ -29,6 +29,7 @@ parser.add_argument('--output', required=True, type=Path)
 parser.add_argument('--port', required=True, type=int)
 args = parser.parse_args()
 instance = dict(id=uuid.uuid4().hex, process_id=os.getpid())
+REPAIR_PROMPT = '修复重开后计数未清零，并在桌面和手机上实际试玩。'
 
 
 @app.get('/api/delivery-fixture/instance')
@@ -75,8 +76,24 @@ class ControlledModel:
                 usage={'prompt_tokens': 10, 'completion_tokens': 5})
         system = messages[0]['content']
         done = [m['content'] for m in messages if m['role'] == 'tool']
+        if '# 你的角色：制作人 /' in system:
+            return response('submit_plan', summary=REPAIR_PROMPT, tasks=[dict(id='repair', role='web_engineer',
+                title='修复重开计数', instructions=REPAIR_PROMPT, required_artifacts=['src/main.js'])],
+                acceptance=dict(scope='increment', goal=REPAIR_PROMPT, criteria=[dict(id='journey', method='playtest',
+                    description='重开后计数归零', procedure='移动到终点，重开应显示零步，再走一步应显示一步。')]))
+        if '# 你的角色：HTML5 小游戏程序' in system:
+            if not done:
+                return response('read_file', path='src/main.js')
+            if len(done) == 1:
+                return response('edit_file', path='src/main.js', edits=[
+                    dict(old='x = 0; y = 0; render();', new='x = 0; y = 0; moves = 0; render();')])
+            return ChatResult(content='已修复重开计数', usage={'prompt_tokens': 10, 'completion_tokens': 5})
         if '# 你的角色：游戏体验 /' in system:
             if len(done) < 2:
+                fault = args.output / 'disconnect-after-desktop'
+                if len(done) == 1 and fault.is_file():
+                    fault.unlink()
+                    raise LLMError('Fixture gateway disconnected', transport_error='ReadTimeout')
                 # UI smoke may use the default build-only presentation contract;
                 # the API journey also exercises a tagged behavioral criterion.
                 return response('play_game', **scenario('desktop' if not done else 'mobile',
@@ -96,7 +113,7 @@ class ControlledModel:
             if len(done) == 1:
                 return response('engine_run')
             return response('report_qa', passed=True, summary='当前版本的实际引擎与浏览器证据已核对')
-        raise AssertionError('Fixture only authorizes verification models')
+        raise AssertionError('Unexpected fixture model role')
 
 
 @asynccontextmanager
@@ -105,12 +122,12 @@ async def lifespan(application):
     svc = Services.create(args.output, model=ControlledModel())
     team = Team(svc)
     execute = team._execute
-    async def execute_only_verifications(run):
-        if run.get('purpose') == 'verification':
+    async def execute_fixture_run(run):
+        if run.get('purpose') == 'verification' or run.get('prompt') == REPAIR_PROMPT:
             await execute(run)
         else:
             await asyncio.Event().wait()
-    team._execute = execute_only_verifications
+    team._execute = execute_fixture_run
     application.state.services, application.state.team = svc, team
     application.state.gateway = team.gateway
     application.state.always_on = AlwaysOn(svc, team.gateway)
@@ -133,6 +150,7 @@ async def lifespan(application):
     # Only an isolated fixture exposes its pairing code on disk for the browser
     # driver. No production authentication or endpoint is bypassed.
     (args.output / 'pair-code.txt').write_text(application.state.access.pair_code, 'utf-8')
+    await team.restore()
     try:
         yield
     finally:

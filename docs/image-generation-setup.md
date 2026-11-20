@@ -43,6 +43,13 @@
 - 图片生成器实现：`core/ruojing/providers/image/__init__.py`
 - 工具入口：`core/ruojing/tools/builtin.py::generate_image`
 - 服务层：`core/ruojing/services.py::generate_image`
+- 透明精灵整理：`core/ruojing/tools/sprite_prep.py::prepare_sprite`（见下节）
+
+## 生成图默认不透明
+
+通义万相、OpenAI 与 ComfyUI 的接口都按普通图片返回。`purpose=sprite / icon / ui` 只在提示词中要求“纯色背景、居中”，返回的 PNG 通常没有透明通道，直接放进游戏会带一块背景色。原画师在导入前调用 `prepare_sprite` 去底，再用 `import_asset` 导入它返回的新资产。工具在本机处理，不消耗图片额度；原图保留在资产库中。
+
+报告中的 `edge_contact` 不为空，说明主体贴到画布边缘、可能被裁掉，需要重新生成完整轮廓。提示“画布边框不是纯色背景”时，不要强行去底：背景图、平铺贴图和整屏插画本来就不需要透明。
 
 ## 其他图片后端
 

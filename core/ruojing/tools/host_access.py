@@ -1,21 +1,12 @@
 """Host file and shell tools exposed only to runs with explicit full access."""
 import asyncio
-from pathlib import Path
 
 from pydantic import BaseModel, Field
 
 from ..engines.base import run_process
+from ..paths import host_path
 from ..runtime.tools import ToolContext, ToolFailure, registry
 from ..storage import TEXT_SUFFIXES, _atomic_write, content_revision
-
-
-def _host_path(value: str) -> Path:
-    if not value.strip() or "\x00" in value:
-        raise ToolFailure("主机路径不能为空或包含 NUL 字符")
-    path = Path(value.strip().strip('"')).expanduser()
-    if not path.is_absolute():
-        raise ToolFailure("主机工具要求绝对路径；工程内文件请使用普通文件工具")
-    return path.resolve()
 
 
 class HostReadArgs(BaseModel):
@@ -24,16 +15,16 @@ class HostReadArgs(BaseModel):
     limit: int = Field(800, ge=1, le=4000, description="最多读取行数")
 
 
-@registry.register("host_read_file", "【完全访问】读取本机任意可读文件；返回文本行号与内容版本，二进制仅返回元数据。",
+@registry.register("host_read_file", "【完全访问】读取本机非凭据文件，返回文本行号与内容版本，二进制仅返回元数据。",
                    HostReadArgs, parallel_safe=True)
 async def host_read_file(ctx: ToolContext, args: HostReadArgs):
-    path = _host_path(args.path)
+    path = host_path(args.path)
     data = await asyncio.to_thread(path.read_bytes)
     revision = content_revision(data)
     if path.suffix.lower() not in TEXT_SUFFIXES:
         return {"path": str(path), "binary": True, "size": len(data), "revision": revision}
 
-    lines = data.decode("utf-8", errors="replace").splitlines()
+    lines = ctx.services.redact(data.decode("utf-8", errors="replace")).splitlines()
     chunk = lines[args.offset:args.offset + args.limit]
     body = "\n".join(f"{index + args.offset + 1:>5}| {line}" for index, line in enumerate(chunk))
     more = len(lines) - args.offset - len(chunk)
@@ -52,7 +43,7 @@ class HostWriteArgs(BaseModel):
 @registry.register("host_write_file", "【完全访问】原子写入本机文本文件；覆盖前必须读取并传入当前版本。",
                    HostWriteArgs)
 async def host_write_file(ctx: ToolContext, args: HostWriteArgs):
-    path = _host_path(args.path)
+    path = host_path(args.path)
     exists = await asyncio.to_thread(path.exists)
     if exists and not args.expected_revision:
         raise ToolFailure("覆盖本机已有文件前必须 host_read_file，并提供 expected_revision")
@@ -77,7 +68,7 @@ class HostCommandArgs(BaseModel):
 @registry.register("host_run_command", "【完全访问】执行本机 Shell 命令，可访问文件、进程与网络；超时或取消时结束进程树。",
                    HostCommandArgs, timeout=310)
 async def host_run_command(ctx: ToolContext, args: HostCommandArgs):
-    cwd = _host_path(args.cwd) if args.cwd else ctx.services.storage.game_dir(ctx.project_id).resolve()
+    cwd = host_path(args.cwd) if args.cwd else ctx.services.storage.game_dir(ctx.project_id).resolve()
     if not cwd.is_dir():
         raise ToolFailure("工作目录不存在或不是文件夹")
     returncode, output = await run_process(args.command, cwd=cwd, timeout=args.timeout)

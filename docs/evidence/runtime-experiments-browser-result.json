@@ -1,0 +1,12 @@
+{
+  "checks": [
+    "five settings groups, disabled experiment defaults, desktop and 390px light/dark layouts",
+    "cross-category edits persist together and survive reload, including zero rate-limit retries",
+    "the production backup export includes the edited settings",
+    "page defaults require saving, reset the experiment switches, and keep unrelated fields intact; zero output escalation persists",
+    "backup import previews changes and restores both switches and recovery limits after saving"
+  ],
+  "errors": [],
+  "consoleErrors": [],
+  "scope": "production UI with isolated fixture storage; no live model requests"
+}

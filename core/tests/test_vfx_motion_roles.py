@@ -10,6 +10,10 @@ from ruojing.runtime.team import Team
     ('vfx_engineer', '特效工程师'),
     ('motion_designer', '动作设计师'),
     ('architect', '架构设计师'),
+    ('systems_designer', '系统与数值策划'),
+    ('level_designer', '关卡设计师'),
+    ('narrative_designer', '互动叙事设计师'),
+    ('ux_designer', '游戏交互设计师'),
 ])
 def test_new_experts_are_listed_and_join_teams_for_every_engine(tmp_path, monkeypatch, role, name):
     with client(tmp_path, monkeypatch) as http:
@@ -87,3 +91,36 @@ def test_missing_team_member_falls_back_to_the_engineer(services):
         {'role': role, 'instructions': ''} for role in ('producer', 'web_engineer', 'playtester', 'qa')])
     assert Team(svc)._fix_round(run, project, 1)
     assert {task['role'] for task in run['tasks'] if task['id'].startswith('fix1')} == {'web_engineer'}
+
+
+@pytest.mark.parametrize('with_engine_issue', [False, True])
+def test_specialist_specs_reach_implementation_before_regression(services, with_engine_issue):
+    svc = services(lambda messages, tools: reply('完成'))
+    project = svc.storage.create_project('经营工坊', 'web', '2d')
+    issues = [dict(severity='major', owner=owner, detail=detail) for owner, detail in (
+        ('designer', '交货截止时点不清'), ('systems_designer', '扩容到账顺序错误'), ('ux_designer', '取消购买后焦点丢失'))]
+    if with_engine_issue:
+        issues.append(dict(severity='major', owner='web_engineer', detail='第二次确认仍然扣钱'))
+    run = _failed_experience_run(project, issues)
+    assert Team(svc)._fix_round(run, project, 1)
+    tasks = {task['id']: task for task in run['tasks']}
+    assert tasks['fix1_systems_designer']['depends_on'] == tasks['fix1_ux_designer']['depends_on'] == ['fix1_designer']
+    implementation = tasks['fix1_web_engineer']
+    assert set(implementation['depends_on']) == {'fix1_designer', 'fix1_systems_designer', 'fix1_ux_designer'}
+    for path in ('GDD.md', 'BALANCE.md', 'UX.md'):
+        assert path in implementation['instructions']
+    assert all(issue['detail'] in implementation['instructions'] for issue in issues)
+    assert implementation['id'] in tasks['qa1']['depends_on']
+
+
+@pytest.mark.parametrize('generalist', [True, False])
+def test_specialist_spec_issue_stays_with_available_makers(services, generalist):
+    svc = services(lambda messages, tools: reply('完成'))
+    project = svc.storage.create_project('小队', 'godot', '2d')
+    run = _failed_experience_run(project, [dict(severity='major', owner='level_designer', detail='支路没有回到主线的出口')])
+    members = ['producer', 'godot_engineer', 'qa'] + (['designer'] if generalist else [])
+    run['context']['team'] = {'members': [{'role': role} for role in members]}
+    assert Team(svc)._fix_round(run, project, 1)
+    fixes = {task['role']: task for task in run['tasks'] if task['id'].startswith('fix1')}
+    assert fixes.keys() == ({'designer', 'godot_engineer'} if generalist else {'godot_engineer'})
+    assert fixes['godot_engineer']['depends_on'] == (['fix1_designer'] if generalist else [])

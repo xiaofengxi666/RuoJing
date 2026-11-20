@@ -1,0 +1,20 @@
+game TuningDemo 2d
+
+entity Player {
+  prop speed: float = 8
+  prop stride: float = speed * 2
+  prop lives: int = 3
+  prop active: bool = true
+  prop label: string = "Runner"
+  prop heading: vec2 = (1, 0)
+  prop axis: vec3 = vec3(-0.5)
+  on start {
+    log(label + " speed=" + str(speed) + " stride=" + str(stride))
+    speed += 1
+    log("instance speed=" + str(speed))
+  }
+  on update { if active { move(heading * speed) } }
+}
+
+spawn Player at (0, 0)
+spawn Player at (3, 0)

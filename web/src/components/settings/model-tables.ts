@@ -8,8 +8,9 @@ export function readModelLimits(rows: unknown[]): ModelLimit[] {
   if (rows.length > 50) throw new Error('模型能力表最多 50 条。')
   const seen = new Set<string>()
   return rows.map(row => {
-    if (!object(row) || Object.keys(row).some(k => !['pattern', 'context_window', 'max_output', 'vision', 'tools', 'reasoning'].includes(k))
+    if (!object(row) || Object.keys(row).some(k => !['pattern', 'context_window', 'max_output', 'tool_output_tokens', 'vision', 'tools', 'reasoning'].includes(k))
       || !text(row.pattern, 200) || !limit(row.context_window, 4096, 4000000) || !limit(row.max_output, 256, 1000000)
+      || (row.tool_output_tokens != null && !limit(row.tool_output_tokens, 256, 12000))
       || ['vision', 'tools', 'reasoning'].some(k => row[k] != null && typeof row[k] !== 'boolean')) throw new Error('模型能力表格式无效。')
     const result = { ...row, pattern: (row.pattern as string).trim() } as ModelLimit
     const key = result.pattern.toLocaleLowerCase()

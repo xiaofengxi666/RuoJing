@@ -215,7 +215,10 @@ def test_auto_direct_web_keeps_changes_to_existing_files_local(services, existin
             await team.cancel(run["id"])
     instructions = asyncio.run(main())["tasks"][0]["instructions"]
     assert ("只修改需求涉及的代码" in instructions) is existing
-    assert ("实现需求中的核心循环" in instructions) is not existing
+    assert ("核心循环" in instructions) is not existing
+    if not existing:
+        for stage in ("开始", "结算", "重开"):
+            assert stage in instructions
 
 
 def test_new_switches_default_off_and_validate(tmp_path):

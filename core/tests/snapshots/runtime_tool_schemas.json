@@ -1,13 +1,13 @@
 [
   {
     "function": {
-      "description": "读取工程文件：文本带行号，二进制返回大小和版本。修改已有文件前必须读取。",
+      "description": "读取工程文件并登记当前版本。文本带行号，二进制返回大小和版本。",
       "name": "read_file",
       "parameters": {
         "properties": {
           "limit": {
             "default": 200,
-            "description": "最多读取行数；先搜索定位，需要多段时在同一步发出多个调用",
+            "description": "最多读取行数，需要多段时在同一步发出多个调用",
             "maximum": 4000,
             "minimum": 1,
             "type": "integer"
@@ -57,7 +57,7 @@
   },
   {
     "function": {
-      "description": "先 read_file，再做查找替换；old 必须唯一（除非 replace_all），空白或标点有出入时按整行唯一匹配。同一文件多处修改用 edits 一次提交（按顺序应用，任一处失败则整个文件不改）。版本冲突须重新读取并合并。",
+      "description": "对已登记当前版本的原文做查找替换。诊断回执已登记的源码片段可直接用作 old，缺少原文或当前版本时先 read_file。old 必须唯一（除非 replace_all），空白或标点有出入时按整行唯一匹配。同一文件多处修改用 edits 一次提交（按顺序应用，任一处失败则整个文件不改）。版本冲突须重新读取并合并。",
       "name": "edit_file",
       "parameters": {
         "properties": {
@@ -461,6 +461,15 @@
                   "description": "仅负向输入检查：搭配 selector 与 state/unchanged 断言；目标不可交互时记录阻止原因，不派发输入，也不算实际操作成功",
                   "type": "boolean"
                 },
+                "button": {
+                  "default": "left",
+                  "description": "click 使用的鼠标键；right 按住 duration_ms 后松开",
+                  "enum": [
+                    "left",
+                    "right"
+                  ],
+                  "type": "string"
+                },
                 "capture": {
                   "default": false,
                   "type": "boolean"
@@ -583,9 +592,17 @@
                   ],
                   "default": null
                 },
+                "hold": {
+                  "description": "key/click/wait 期间同时按住的键，键名同 key；先按下约 0.1 秒再执行本步，结束后松开。用于边移动边闪避、按住格挡时移动、Shift 冲刺",
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 3,
+                  "type": "array"
+                },
                 "key": {
                   "default": "Enter",
-                  "description": "ArrowLeft/Right/Up/Down、Space、Enter、Escape 或 KeyW/A/S/D/R/Q/E/Z/X/C/F/P",
+                  "description": "ArrowLeft/Right/Up/Down、Space、Enter、Escape、ShiftLeft、KeyA 至 KeyZ 或 Digit0 至 Digit9",
                   "maxLength": 30,
                   "type": "string"
                 },

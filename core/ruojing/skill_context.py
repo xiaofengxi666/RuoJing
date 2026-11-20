@@ -49,9 +49,10 @@ def request_skill_inputs(snapshot: dict, role: str, messages: list[dict]) -> lis
     return result
 
 
-def ranked_skills(items: list[dict], query: str) -> list[dict]:
+def ranked_skills(items: list[dict], query: str, *, matches_only: bool = False) -> list[dict]:
     scores = rank(query, [f"{item['id']} {item['name']} {item['description']}" for item in items])
-    return [items[index] for index in sorted(range(len(items)), key=lambda index: -scores[index])]
+    return [items[index] for index in sorted(range(len(items)), key=lambda index: -scores[index])
+            if not matches_only or scores[index] > 0]
 
 
 def select_catalog(items: list[dict], query: str, roles: list[str], limit: int) -> list[dict]:

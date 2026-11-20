@@ -1,0 +1,98 @@
+game 动画与层级 2d
+enum Phase { patrol, alert, done }
+material Red { color #ff4040 }
+material Blue { color #4f8cff }
+material Wood { color #b08040 }
+state phase: Phase = Phase.patrol
+state mood: Phase
+state hits: int = 0
+state hurting: int = 0
+state waves: int = 0
+state note: string = ""
+state carried: entity = none
+state reach: vec3 = (0, 0, 0)
+
+entity Player {
+  mesh box { width 1 height 1 material Blue }
+  collider box { width 1 height 1 }
+  prop speed: float = 4
+  child hand: Hand { at (0.9, 0, 0) }
+  anim hurt {
+    key 0 { color #4f8cff scale 1 }
+    key 0.15 { color #ff4040 scale 1.3 }
+    key 0.4 { color #4f8cff scale 1 }
+  }
+  on update {
+    move(input.axis2("move") * speed)
+    if animating("hurt") { hurting += 1 }
+    if animating(hand, "wave") { waves += 1 }
+    reach = hand.position
+    if carried != none && time > 6 {
+      detach(carried)
+      carried = none
+      phase = Phase.done
+    }
+    if input.tap() { hand.offset.y += 0.25; stopAnim(hand, "wave") }
+  }
+  on input("jump") { animate("hurt") }
+  on input("action") { animate(hand, "wave"); mood = Phase.alert }
+  on collide(c: Crate) {
+    if !c.attached && carried == none {
+      attach(c, hand, (0, 0.6, 0))
+      carried = c
+      phase = Phase.alert
+      note = "抓到 " + str(c.parent == hand) + " " + str(phase == Phase.alert)
+    }
+  }
+}
+
+prefab Hand {
+  mesh box { width 0.3 height 0.3 material Red }
+  collider none
+  anim wave loop auto { key 0 { rotation 0 } key 0.5 { rotation 40 } key 1 { rotation 0 } }
+}
+
+entity Guard {
+  mesh box { width 0.8 height 0.8 material Red }
+  collider box { width 0.8 height 0.8 trigger }
+  anim patrol pingpong auto ease { key 0 { position (0, 0) } key 1.5 { position (5, 0) } }
+  child Eye { at (0, 0.6, 0) scale 0.5 }
+  child Eye { at (0, -0.6, 0) rotate (0, 0, 45) }
+  on collide(p: Player) { hits += 1; animate(p, "hurt") }
+}
+
+prefab Eye {
+  mesh sphere { radius 0.2 }
+  collider sphere { radius 0.2 trigger }
+  prop seen: int = 0
+  on collide(p: Player) {
+    seen += 1
+    if attached { note = "被看见 " + str(parent.position.x > 0); destroy(parent) }
+  }
+}
+
+prefab Crate {
+  mesh box { width 0.6 height 0.6 material Wood }
+  collider box { width 0.6 height 0.6 trigger }
+}
+
+prefab Pebble {
+  mesh sphere { radius 0.25 }
+  collider none
+  anim pop { key 0 { scale 1 } key 0.2 { scale (1.6, 0.6) } key 0.5 { scale 1 } }
+  on timer(0.7) { animate("pop") }
+  on timer(0.85) { stopAnim("pop") }
+}
+
+spawn Player at (0, 0)
+spawn Guard at (3, 0)
+repeat i in 0..3 {
+  spawn Crate at (i * 1.5 - 6, 4)
+  repeat j in 0..1 { spawn Pebble at (i * 2 - 3, -4 - j) }
+}
+
+ui {
+  text "阶段 {phase} 命中 {hits} {note}" at top size 18 color #fff
+  button "重开" at topRight { restart() }
+}
+when phase == Phase.done && hits >= 99 { end(win, "不会发生") }

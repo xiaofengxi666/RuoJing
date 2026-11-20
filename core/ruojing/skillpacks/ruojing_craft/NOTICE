@@ -1,0 +1,16 @@
+若境实战方法 — RuoJing original production methods
+Copyright 2026 若境 RuoJing contributors
+License: Apache-2.0, the same license as RuoJing (see the repository LICENSE).
+
+The skills in this pack were written by RuoJing contributors for RuoJing's
+roles, tools and acceptance evidence. They are not copies or translations of
+any upstream skill.
+
+Design reference (no text, code or assets included):
+
+- guizang-game-skill (AGPL-3.0), https://github.com/op7418/guizang-game-skill
+  Its SKILL.md and references/ were read to learn which problems a browser
+  action game runs into. The action-combat and hud-input-flow skills cover a similar list of
+  topics, reorganised around RuoJing's roles, state snapshots and playtest
+  assertions and written independently. None of its documents, scripts
+  (input.js, serve.mjs, build scripts) or demo game content are bundled.

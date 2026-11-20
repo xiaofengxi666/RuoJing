@@ -1,0 +1,8 @@
+game Restore 2d
+state points: int = 0
+entity Player {
+  collider none
+  on update { move(input.axis2("move") * 4) }
+}
+spawn Player at (0, 0)
+ui { button "重开" at topRight { restart(); points += 1 } }

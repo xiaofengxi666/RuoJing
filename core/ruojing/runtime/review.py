@@ -3,6 +3,8 @@ import hashlib
 import json
 from dataclasses import dataclass
 
+from .plan_tasks import task_session_id
+
 
 @dataclass(frozen=True)
 class ReviewResult:
@@ -42,7 +44,7 @@ def _evidence_ref(run, task, source, *, kind, revision=None, path=None, line=Non
                   evidence_id=None, detail=None):
     identity = _digest([run.get("id"), task["id"], source, kind, revision, path, line, evidence_id, detail])
     ref = dict(id="evidence_" + identity, kind=kind, source=source, run_id=run.get("id"),
-               task_id=task["id"], session_id="task:" + task["id"])
+               task_id=task["id"], session_id=task_session_id(task))
     for key, value in (("revision", revision), ("path", path), ("line", line),
                        ("evidence_id", evidence_id), ("detail", detail)):
         if value is not None:
@@ -93,7 +95,7 @@ def _normalize(run, task, source, report, reviewer_role):
     else:
         decision = "unverified"
     result_id = "review_" + _digest([run.get("id"), task["id"], source, report])
-    return ReviewResult(result_id, run.get("id", ""), task["id"], "task:" + task["id"], source,
+    return ReviewResult(result_id, run.get("id", ""), task["id"], task_session_id(task), source,
                         reviewer_role, decision, str(report.get("summary") or report.get("reason") or "未形成评审结论"),
                         findings, refs).to_dict()
 

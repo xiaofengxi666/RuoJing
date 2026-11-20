@@ -1,0 +1,4 @@
+game Corpus 2d
+state n: int = 3
+prefab Dot {}
+repeat i in 0..n { spawn Dot at (i, 0) }

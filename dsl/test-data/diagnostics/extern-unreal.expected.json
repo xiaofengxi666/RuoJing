@@ -1,0 +1,10 @@
+{
+  "target": "unreal",
+  "ok": false,
+  "diagnostics": [
+    {
+      "code": "RJD4001",
+      "severity": "error"
+    }
+  ]
+}

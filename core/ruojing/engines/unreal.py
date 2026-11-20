@@ -12,6 +12,25 @@ CANDIDATES = ["C:/Program Files/Epic Games/UE_5*/Engine/Binaries/Win64/UnrealEdi
               "D:/UnrealEngine*/Engine/Binaries/Win64/UnrealEditor-Cmd.exe"]
 
 
+def _portable_candidates() -> list[str]:
+    if sys.platform != "win32":
+        return []
+    from ctypes import windll
+    from string import ascii_uppercase
+    kernel = windll.kernel32
+    drives = kernel.GetLogicalDrives()
+    return [f"{letter}:/{layout}/Engine/Binaries/Win64/UnrealEditor-Cmd.exe"
+            for index, letter in enumerate(ascii_uppercase) if drives & (1 << index) and kernel.GetDriveTypeW(f"{letter}:\\") == 3
+            for layout in ("UE/UE_5*", "UE/UE5*/UE_5*")]
+
+
+def _editor_hint(path: Path) -> Path:
+    if not path.is_dir():
+        return path
+    editor = path / "UnrealEditor-Cmd.exe"
+    return editor if editor.is_file() else path / "Engine/Binaries/Win64/UnrealEditor-Cmd.exe"
+
+
 def _module(name: str) -> str:
     cleaned = re.sub(r"[^A-Za-z0-9]", "", name)
     return cleaned if cleaned[:1].isalpha() else "RuoJing" + cleaned
@@ -25,9 +44,8 @@ class UnrealEngine(Engine):
 
     def executable(self) -> str | None:
         configured = self.settings.get("engines.unreal_path", "")
-        if configured and Path(configured).is_dir():
-            configured = str(Path(configured) / "Engine/Binaries/Win64/UnrealEditor-Cmd.exe")
-        return find_executable(configured, "UE_EDITOR_CMD", ["UnrealEditor-Cmd"], CANDIDATES)
+        return find_executable(configured, "UE_EDITOR_CMD", ["UnrealEditor-Cmd"], CANDIDATES + _portable_candidates(),
+                               resolve_hint=_editor_hint)
 
     def engine_root(self) -> Path | None:
         exe = self.executable()

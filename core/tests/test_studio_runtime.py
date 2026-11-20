@@ -3,13 +3,16 @@ import asyncio
 import copy
 import json
 
-from conftest import reply
-from ruojing.library import Library, MAX_CATALOG_SKILLS, catalog_for, context_prompt
+import pytest
+
+from conftest import call, reply, role_of, tool_results
+from ruojing.library import (Library, MAX_CATALOG_SKILLS, MAX_PLANNING_SKILLS, SKILL_BUDGET, SkillInput,
+                             catalog_for, context_prompt, planning_skill_prompt)
 from ruojing.runtime.agent import Agent
 from ruojing.runtime.handoff import REPORT_ITEMS, task_handoff
 from ruojing.runtime.team import Team
 from ruojing.runtime.tools import registry
-from ruojing.skill_context import DETAILED_SKILLS, catalog_prompt, ranked_skills
+from ruojing.skill_context import DETAILED_SKILLS, catalog_prompt, ranked_skills, skill_section
 from ruojing.skillpacks import pack_skills
 
 
@@ -37,6 +40,25 @@ def test_team_catalog_does_not_starve_other_disciplines_when_engineering_fills_b
     individual = library.snapshot(project, '平台跳跃制作与实现', {}, role='web_engineer')
     assert len(individual['skill_catalog']) == MAX_CATALOG_SKILLS
     assert all(not item['roles'] or 'web_engineer' in item['roles'] for item in individual['skill_catalog'])
+    crew = ['producer', 'qa']
+    scoped = library.snapshot(project, '平台跳跃制作与实现', {}, team_roles=crew)
+    assert {item['id'] for item in scoped['skill_catalog']} == {
+        item['id'] for item in studio if not item['roles'] or set(crew).intersection(item['roles'])}
+    assert scoped['omitted_skills'] == 0
+
+
+def test_dsl_playtester_keeps_a_place_in_a_full_catalog_and_receives_the_playtest_method(tmp_path, monkeypatch):
+    library = Library(tmp_path)
+    skills = [item for item in library.skills() if not item.get('pack')]
+    skills.extend(fixture_skill(index, roles=['dsl_engineer']) for index in range(MAX_CATALOG_SKILLS + 5))
+    method = fixture_skill('playtest', roles=['playtester'])
+    monkeypatch.setattr(library, 'skills', lambda: copy.deepcopy([*skills, method]))
+    snapshot = library.snapshot(dict(id='p', engine='dsl'), '制作规范', {})
+    playtest = context_prompt(snapshot, 'playtester')
+    assert [item['id'] for item in catalog_for(snapshot, 'playtester')] == [method['id']]
+    assert next(item['instructions'] for item in skills if item['id'] == 'game-qa') in playtest
+    assert method['instructions'] not in playtest
+    assert method['id'] not in context_prompt(snapshot, 'dsl_engineer')
 
 
 def test_compact_catalog_keeps_every_id_available_and_prioritizes_current_task():
@@ -82,6 +104,130 @@ def test_task_skill_catalog_matches_runtime_selection_without_hiding_standing_ru
     # No node selection retains the run catalog; explicit run-level empty selection stays empty.
     assert unrelated['id'] in team._system(svc.roles['web_engineer'], project, run, task={**task, 'skill_ids': []})
     assert context_prompt({'skills': []}, 'web_engineer', query='交付') == ''
+
+
+@pytest.mark.parametrize('crew,owner', [(['motion_designer', 'web_engineer'], 'motion_designer'),
+                                       (['web_engineer'], 'web_engineer')])
+def test_jump_tuning_method_reaches_the_selected_maker_but_not_the_planner(services, crew, owner):
+    method = 'craft-jump-feel'
+    query = '第一处断桥起跳太飘，调回落但保留原来的落点。'
+    handoff = '断桥左缘长按到顶再松开，记录回落时间和是否仍到达对岸。'
+
+    def script(messages, tools):
+        if any(tool['function']['name'] == 'submit_plan' for tool in tools):
+            listing = next(line for line in messages[0]['content'].splitlines() if line.startswith(f'- {method}（'))
+            maker = 'motion_designer' if 'motion_designer' in listing else 'web_engineer'
+            tasks = [dict(id='tune', role=maker, title='调校断桥跳跃', instructions=f'{handoff} 参考 {method}。')]
+            if maker == 'motion_designer':
+                tasks.append(dict(id='wire', role='web_engineer', title='接入调校', instructions='读取交接的路线', depends_on=['tune']))
+            return reply('', call('submit_plan', summary='在同一处断桥比较回落', tasks=tasks))
+        if tools and role_of(messages) == svc.roles[owner].title:
+            outputs = tool_results(messages)
+            if not outputs:
+                return reply('', call('use_skill', skill_id=method))
+            if len(outputs) == 1:
+                return reply('', call('post_note', kind='handoff', text=handoff))
+        return reply('已交接调校路线，未实测手感。')
+
+    svc = services(script)
+    project = svc.storage.create_project('断桥跳跃', 'web', '2d')
+    svc.library.toggle_pack_skills([method, 'gamedev-godot-2d-movement'], True)
+    local = svc.workspaces.save_skill(project['id'], SkillInput(name='姿势对齐', description='仅供动作师看关键姿势',
+                                        instructions='复核关键姿势间隔', roles=['motion_designer']))
+
+    async def exercise():
+        team = Team(svc)
+        run = team.start(project['id'], query, expert_roles=crew)
+        svc.library.toggle_pack_skills([method], False)
+        await team.active[run['id']]
+        return run
+
+    run = asyncio.run(exercise())
+    assert run['status'] == 'completed', run['error']
+    frozen = {item['id']: item for item in run['context']['skill_catalog']}
+    assert (local['id'] in frozen) == ('motion_designer' in crew)
+    assert 'gamedev-godot-2d-movement' not in frozen
+    planner = svc.model.requests[0]
+    listing = next(line for line in planner['messages'][0]['content'].splitlines() if line.startswith(f'- {method}（'))
+    assert '按需可读' in listing and 'web_engineer' in listing
+    assert ('motion_designer' in listing) == ('motion_designer' in crew)
+    assert 'use_skill' not in planner['tools'] and skill_section(frozen[method]) not in planner['messages'][0]['content']
+    assert [(entry['role'], entry['task_id'], entry['skill_id']) for entry in run['skill_loads']] == [(owner, 'tune', method)]
+    received = dict(skill_id=method, version=frozen[method]['version'], via='tool')
+    audit = run['session_model_calls']
+    assert all(entry['skill_id'] != method for request in audit['plan'] for entry in request['skill_inputs'])
+    assert received not in audit['task:tune'][0]['skill_inputs'] and received in audit['task:tune'][1]['skill_inputs']
+    if owner == 'motion_designer':
+        engineering = next(request for request in svc.model.requests if role_of(request['messages']) == svc.roles['web_engineer'].title)
+        assert handoff in engineering['messages'][1]['content']
+
+
+@pytest.mark.parametrize('specialist,method,companion,query', [
+    ('systems_designer', 'craft-economy-pacing', 'gamedev-card-game', '升级要几趟回本，花掉库存后还能不能交货？'),
+    ('level_designer', 'craft-first-room', 'gamedev-level-design', '首关岔路很容易错过，用白盒检查地标和恢复路线。'),
+    ('narrative_designer', 'craft-choice-payoff', 'gamedev-dialogue-systems', '两条路线合流后，广场要留下不同后果。'),
+    ('ux_designer', 'craft-hud-input-flow', 'gamedev-game-ui-ux', '从商店取消后焦点要回原物品，别让确认穿透到场景。'),
+])
+def test_specialist_methods_are_discoverable_with_all_packs_enabled(tmp_path, specialist, method, companion, query):
+    library = Library(tmp_path)
+    library.toggle_pack_skills([item['id'] for item in pack_skills()], True)
+    makers = [specialist, 'web_engineer', 'playtester']
+    snapshot = library.snapshot(dict(id='workshop', engine='web'), query, {}, team_roles=['producer', *makers])
+    catalog = catalog_for(snapshot, specialist)
+    assert companion in {item['id'] for item in catalog}
+    assert method in {item['id'] for item in ranked_skills(catalog, query)[:DETAILED_SKILLS]}
+    planner = planning_skill_prompt(snapshot, makers, query)
+    assert any(line.startswith(f'- {method}（') and specialist in line for line in planner.splitlines())
+    assert next(item['instructions'] for item in catalog if item['id'] == method) not in planner
+
+
+def test_dsl_puzzle_method_respects_custom_crew_activation_and_read_only_playtest(services):
+    svc = services(lambda *_: reply('未执行试玩'))
+    team = Team(svc)
+    project = svc.storage.create_project('灯阵谜题', 'dsl', '2d')
+    query, method = '谜题线索是否足以推断下一步？', 'craft-puzzle-clues'
+    profile = dict(members=[dict(role=role) for role in ('producer', 'dsl_engineer', 'playtester', 'qa')])
+    task = team._task('walk', 'playtester', '试玩灯阵', '先按线索尝试，再验证一个合理错解')
+
+    def run_for(selection=None):
+        snapshot = svc.library.snapshot(project, query, svc.settings, selection)
+        return dict(id='puzzle_run', project_id=project['id'], mode='team', prompt=query, tasks=[task], context={**snapshot, 'team': profile})
+
+    assert method not in team._roster(project, run_for())
+    svc.library.toggle_pack_skills([method], True)
+    automatic, explicit, empty = run_for(), run_for([method]), run_for([])
+    for run, label in ((automatic, '按需可读'), (explicit, '随任务提供')):
+        listing = next(line for line in team._roster(project, run).splitlines() if line.startswith(f'- {method}（'))
+        assert label in listing and all(role in listing for role in ('dsl_engineer', 'playtester', 'qa'))
+        assert all(role not in listing for role in ('web_engineer', 'artist', 'producer'))
+    assert '派工可参考的制作方法' not in team._roster(project, empty)
+    assert skill_section(explicit['context']['skills'][0]) in context_prompt(explicit['context'], 'playtester')
+    ctx = team._ctx(automatic, 'walk', 'playtester')
+    agent = Agent(svc.roles['playtester'], svc.model, registry, ctx, system=context_prompt(automatic['context'], 'playtester'))
+    assert {'play_game', 'report_experience', 'use_skill'} <= set(agent.allowed_tools)
+    assert not {'write_file', 'edit_file'} & set(agent.allowed_tools)
+    ok, output = asyncio.run(registry.call(ctx, 'use_skill', {'skill_id': method}, agent.allowed_tools))
+    assert ok and skill_section(automatic['context']['skill_catalog'][0]) in output.text
+
+
+def test_planning_shortlist_ranks_feasible_frozen_methods_without_spending_the_catalog():
+    scope = ['motion_designer', 'web_engineer']
+    pinned = dict(fixture_skill('pinned', roles=['motion_designer']), instructions='基' * 512)
+    filler = [fixture_skill(index, roles=scope, description='跳跃') for index in range(MAX_PLANNING_SKILLS + 3)]
+    target = dict(fixture_skill('arc', roles=scope, name='跳跃落点', description='校准断桥跳跃落点'),
+                  instructions='测' * (SKILL_BUDGET - len(pinned['instructions']) + 1))
+    hidden = fixture_skill('absent', roles=['artist'], name='断桥跳跃落点')
+    off_topic = fixture_skill('unrelated', roles=[], name='音轨', description='处理混音')
+    context = dict(skills=[pinned], skill_catalog=[hidden, off_topic, *filler, target])
+    before = copy.deepcopy(context)
+    board = planning_skill_prompt(context, scope, '断桥跳跃落点')
+    rows = [line for line in board.splitlines() if line.startswith('- ')]
+    assert len(rows) == MAX_PLANNING_SKILLS and rows[0].startswith(f"- {target['id']}（")
+    assert 'web_engineer' in rows[0] and 'motion_designer' not in rows[0]
+    assert hidden['id'] not in board and off_topic['id'] not in board and target['instructions'] not in board
+    assert context == before and len(catalog_for(context, 'web_engineer')) > MAX_PLANNING_SKILLS
+    fallback = planning_skill_prompt(context, scope, '')
+    assert pinned['id'] in fallback and '随任务提供' in fallback and target['id'] not in fallback
 
 
 def test_handoff_surfaces_late_failures_missing_files_and_old_evidence(tmp_path):

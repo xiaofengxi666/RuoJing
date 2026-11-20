@@ -18,6 +18,10 @@ def parser():
     root.add_argument("--url", help="核心服务地址，默认读取 RUOJING_CORE_URL")
     commands = root.add_subparsers(dest="command", required=True)
     commands.add_parser("workspaces", help="列出项目工作空间")
+    cmd = commands.add_parser("doctor", help="检查项目任务所需模型和本机环境")
+    cmd.add_argument("--project", required=True, dest="project_id")
+    cmd.add_argument("--task", choices=("auto", "playtest", "blender", "engine"), default="auto")
+    cmd.add_argument("--json", action="store_true", help="输出结构化检查结果")
     cmd = commands.add_parser("create", help="新建项目工作空间")
     cmd.add_argument("name")
     cmd.add_argument("--engine", choices=sorted(ENGINE_IDS), default="web")
@@ -93,6 +97,7 @@ def parser():
         cmd.add_argument("prompt")
         cmd.add_argument("--mode", choices=("agent", "auto", "team", "expert"), help="省略时使用设置中的默认制作模式")
         cmd.add_argument("--max-run-tokens", type=int, help="本次运行的 Token 总预算；省略时使用全局设置")
+        cmd.add_argument("--tool-profile", choices=("dsl_repair",), help="DSL 工程师单专家修复时可选的精简工具集")
         cmd.add_argument("--expert", action="append", dest="expert_roles", help="勾选参与的专家角色 ID，可重复使用")
         cmd.add_argument("--production-route", choices=("auto", "engine", "html", "blender"))
         cmd.add_argument("--ai-image", action=argparse.BooleanOptionalAction, default=None, help="允许或关闭 AI 图片生成")
@@ -159,6 +164,8 @@ def run_brief(run):
 
 def execute(args, client):
     command = args.command
+    if command == "doctor":
+        return client.request("GET", f"/api/projects/{segment(args.project_id)}/doctor?task={args.task}")
     if command == "workspaces":
         return client.request("GET", "/api/projects")
     if command == "create":
@@ -236,7 +243,7 @@ def execute(args, client):
     if mode is None:
         mode = client.request("GET", "/api/settings")["creation"]["mode"]
     task = RunInput(prompt=args.prompt, mode=mode, role=args.role, team_id=args.team_id,
-                    max_run_tokens=args.max_run_tokens,
+                    max_run_tokens=args.max_run_tokens, tool_profile=args.tool_profile,
                     expert_roles=args.expert_roles, production_route=args.production_route,
                     generation_options=({"image": args.ai_image is not False, "model3d": args.ai_3d is not False}
                                         if args.ai_image is not None or args.ai_3d is not None else None),
@@ -266,8 +273,12 @@ def main(argv=None):
     except (ValueError, OSError, httpx.HTTPError) as error:
         print(str(error), file=sys.stderr)
         return 1
-    print(json.dumps(result, ensure_ascii=False, indent=2))
-    return 0
+    if args.command == "doctor" and not args.json:
+        for item in result["checks"]:
+            print(f"[{item['status']}] {item['name']}  {item['detail']}")
+    else:
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+    return int(args.command == "doctor" and result["status"] == "fail")
 
 
 if __name__ == "__main__":

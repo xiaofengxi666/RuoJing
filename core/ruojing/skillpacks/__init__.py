@@ -1,4 +1,4 @@
-"""随安装包内置的第三方技能包，区分上游原文与为若境改编的流程。"""
+"""随安装包内置的技能包，区分上游原文、为若境改编的流程与若境原创的方法。"""
 import copy
 import json
 import re
@@ -8,7 +8,7 @@ from pathlib import Path
 from ..capabilities import ENGINE_IDS, ROLE_IDS
 
 ROOT = Path(__file__).parent
-PACKS = ["awesome_gamedev", "game_studios"]
+PACKS = ["awesome_gamedev", "game_studios", "ruojing_craft"]
 # 专家用 use_skill 读取技能资料时每页的字数，以及每个专家会话读取资料的合计上限。
 REFERENCE_PAGE = 8000
 REFERENCE_BUDGET = 24000
@@ -22,8 +22,13 @@ def _body(text: str) -> str:
 def _instructions(pack: dict, entry: dict, skill_id: str, references: list[str], body: str) -> str:
     category = entry["path"].split("/")[1]
     source = entry.get("source", entry["path"] + "/SKILL.md")
-    edition = "正文为适配若境的中文改编" if pack.get("adapted") else "正文保持英文原文，已为若境适配"
-    lines = [f"> 本 Skill 来自 {pack['name']}（{pack['license']}），来源 `{source}`，{edition}。",
+    if pack.get("original"):
+        # 若境自己写的方法没有上游，不能写成“来自”某个第三方项目。
+        origin = f"> 本 Skill 是若境原创的制作方法（{pack['license']}），正文位于 `{source}`。"
+    else:
+        edition = "正文为适配若境的中文改编" if pack.get("adapted") else "正文保持英文原文，已为若境适配"
+        origin = f"> 本 Skill 来自 {pack['name']}（{pack['license']}），来源 `{source}`，{edition}。"
+    lines = [origin,
              "> 若境使用约定：",
              "> 1. 当前项目的引擎规范、你的角色职责和用户需求优先；与正文冲突时以若境规范为准。",
              "> 2. 只能使用你被授予的工具，不能运行命令行、安装依赖或访问网络。正文中的命令和编辑器操作改为直接在工程文件中实现；"
@@ -49,6 +54,8 @@ def _load(name: str) -> tuple[dict, ...]:
     directory = ROOT / name
     pack = _manifest(name)
     info = {key: pack[key] for key in ("id", "name", "label", "license", "homepage")}
+    if pack.get("original"):
+        info["original"] = True
     skills = []
     for entry in pack["skills"]:
         folder = directory / entry["path"]

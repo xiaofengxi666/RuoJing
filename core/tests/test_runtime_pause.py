@@ -4,12 +4,16 @@ from dataclasses import replace
 
 import pytest
 
-from conftest import call, reply, tool_results
+from conftest import FakeModel, call, reply, role_of, tool_results
 from test_background_jobs import Args, make_agent, setup_agent
+from test_verification import contract, passing_build, qa_model
+from ruojing.benchmark import seed_game
+from ruojing.delivery import current_delivery
 from ruojing.llm import LLMError
 from ruojing.runtime.rollout import RecoveryRequired, RunPaused
 from ruojing.runtime.team import Team
 from ruojing.runtime.tools import ToolOutput
+from ruojing.tools import playtest
 
 
 def test_pause_preserves_inflight_model_decision_for_resume(services, monkeypatch):
@@ -132,7 +136,7 @@ def test_parallel_pause_drains_started_tool_and_defers_queued_call(services, mon
     asyncio.run(main())
 
 
-@pytest.mark.parametrize("pause_kind", ["peer", "rate_limited"])
+@pytest.mark.parametrize("pause_kind", ["peer", "rate_limited", "quota_exceeded", "incomplete_stream"])
 def test_pause_drains_background_work_and_delivers_its_result_after_resume(services, monkeypatch, pause_kind):
     svc, registry, ctx = setup_agent(services, monkeypatch)
     paused, actions, requests = [False], [], []
@@ -166,8 +170,8 @@ def test_pause_drains_background_work_and_delivers_its_result_after_resume(servi
                 return reply("", call("asset"))
             if len(requests) == 2:
                 pause_requested.set()
-                if pause_kind == "rate_limited":
-                    raise LLMError("synthetic rate limit", code="rate_limited")
+                if pause_kind != "peer":
+                    raise LLMError("synthetic provider error", code=pause_kind)
                 paused[0] = True
                 return reply("", call("independent"))
             assert "synthetic asset ready" in str(messages)
@@ -180,7 +184,7 @@ def test_pause_drains_background_work_and_delivers_its_result_after_resume(servi
             await asyncio.wait_for(pause_requested.wait(), 3)
             await asyncio.wait_for(notified.wait(), 3)
             assert not running.done() and actions == ["asset started"]
-            assert causes[0].reason == ("peer_pause" if pause_kind == "peer" else "rate_limited")
+            assert causes[0].reason == {"peer": "peer_pause", "incomplete_stream": "model_connection"}.get(pause_kind, pause_kind)
         finally:
             release.set()
         with pytest.raises(RunPaused):
@@ -196,8 +200,9 @@ def test_pause_drains_background_work_and_delivers_its_result_after_resume(servi
     asyncio.run(main())
 
 
+@pytest.mark.parametrize("reason", ["rate_limited", "quota_exceeded"])
 @pytest.mark.parametrize("notify_early,sibling_pauses", [(False, False), (True, False), (True, True)])
-def test_team_connects_pause_signal_and_preserves_finished_sibling(services, monkeypatch, notify_early, sibling_pauses):
+def test_team_connects_pause_signal_and_preserves_finished_sibling(services, monkeypatch, notify_early, sibling_pauses, reason):
     svc = services(lambda messages, tools: reply("done"))
     pid = svc.storage.create_project("synthetic scheduler pause", "web", "2d")["id"]
     team = Team(svc)
@@ -212,10 +217,10 @@ def test_team_connects_pause_signal_and_preserves_finished_sibling(services, mon
         started, notified, draining, sibling_finished = (asyncio.Event() for _ in range(4))
         contexts = []
         notifications = []
-        cause = RunPaused("synthetic rate limit", "rate_limited")
+        cause = RunPaused("synthetic provider pause", reason)
         def emit(run, event, data, **kwargs):
             if event == "log":
-                assert run["pause_reason"] == "rate_limited"
+                assert run["pause_reason"] == reason
                 notifications.append(data)
                 notified.set()
         monkeypatch.setattr(team, "_emit", emit)
@@ -258,26 +263,30 @@ def test_team_connects_pause_signal_and_preserves_finished_sibling(services, mon
     asyncio.run(main())
 
 
-def test_rate_limit_pause_survives_restart_and_resumes_without_rewriting(services):
-    recovered = [False]
+@pytest.mark.parametrize("reason", ["rate_limited", "quota_exceeded", "model_connection"])
+def test_provider_pause_survives_restart_and_resumes_without_rewriting(services, reason):
 
     def script(messages, tools):
         if not tools:
             return reply("done")
         if not tool_results(messages):
             return reply("", call("write_file", path="once.txt", content="synthetic result"))
-        if not recovered[0]:
-            raise LLMError("synthetic rate limit", code="rate_limited")
+        if svc.settings.get("llm.api_key") != "replacement-test-key":
+            if reason == "model_connection":
+                raise LLMError("connection lost", transport_error="ReadTimeout")
+            raise LLMError("synthetic provider detail", code=reason)
         return reply("done")
 
     svc = services(script)
-    pid = svc.storage.create_project("synthetic rate limit pause", "web", "2d")["id"]
+    pid = svc.storage.create_project("synthetic provider pause", "web", "2d")["id"]
 
     async def main():
         team = Team(svc)
         run = team.start(pid, "write once", "expert", "web_engineer")
         await team.active[run["id"]]
-        assert run["status"] == "interrupted" and run["pause_reason"] == "rate_limited"
+        assert run["status"] == "interrupted" and run["pause_reason"] == reason
+        if reason == "quota_exceeded":
+            assert "充值" in run["error"] and "synthetic provider detail" not in run["error"]
         assert run["tasks"][0]["status"] == "pending" and not run["pending_calls"]
         assert any(item["path"] == "once.txt" for item in run["tasks"][0]["changes"])
         path = svc.storage.game_dir(pid) / "once.txt"
@@ -286,7 +295,7 @@ def test_rate_limit_pause_survives_restart_and_resumes_without_rewriting(service
         restarted = Team(svc)
         await restarted.restore()
         assert not restarted.active and len(svc.model.requests) == requests
-        recovered[0] = True
+        svc.settings.update({"llm": {"api_key": "replacement-test-key"}})
         resumed = restarted.resume(run["id"])
         await restarted.active[run["id"]]
         assert resumed["status"] == "completed" and not resumed.get("pause_reason")
@@ -294,4 +303,128 @@ def test_rate_limit_pause_survives_restart_and_resumes_without_rewriting(service
         assert path.stat().st_mtime_ns == modified
         assert path.read_text("utf-8") == "synthetic result"
 
+    asyncio.run(main())
+
+
+@pytest.mark.parametrize("defer_safe", [True, False])
+@pytest.mark.parametrize("error,reason", [(LLMError("insufficient balance", code="quota_exceeded", status=403), "quota_exceeded"),
+                                          (LLMError("connection lost", transport_error="ReadError"), "model_connection")])
+def test_provider_pause_inside_tool_preserves_its_replay_boundary(services, monkeypatch, defer_safe, error, reason):
+    svc, registry, ctx = setup_agent(services, monkeypatch)
+    attempts = []
+
+    @registry.register("inspect_artifact", "synthetic tool with a model call", Args, replay_safe=False)
+    async def inspect_artifact(ctx, args):
+        return (await ctx.chat([{"role": "user", "content": "inspect"}], budget_defer_safe=defer_safe)).content
+
+    def script(messages, tools):
+        if not tools:
+            attempts.append("inspect")
+            if len(attempts) == 1:
+                raise error
+            return reply("inspection done")
+        return reply("done") if tool_results(messages) else reply("", call("inspect_artifact"))
+
+    svc.model.script = script
+
+    async def main():
+        agent = make_agent(svc, registry, ctx)
+        with pytest.raises(RunPaused) as caught:
+            await agent.run("inspect once")
+        assert caught.value.reason == reason and attempts == ["inspect"]
+        failure = agent.result.model_calls[-1]
+        assert failure["source"] == "tool" and failure["error_code"] == error.code
+        assert failure["prompt_tokens"] == failure["completion_tokens"] == (0 if error.rejected else None)
+        resumed = make_agent(svc, registry, replace(ctx, state={}))
+        if defer_safe:
+            assert not agent.journal.pending(registry)
+            assert agent.journal.tool_record("1:0")["data"]["reason"] == reason
+            assert (await resumed.run("inspect once")).status == "completed"
+            assert attempts == ["inspect", "inspect"]
+        else:
+            with pytest.raises(RecoveryRequired) as pending:
+                await resumed.run("inspect once")
+            assert pending.value.pending[0]["tool"] == "inspect_artifact" and attempts == ["inspect"]
+
+    asyncio.run(main())
+
+
+@pytest.mark.parametrize("edit_while_offline", [False, True])
+def test_resume_web_repair_between_desktop_and_mobile(services, scripted_playtesting, monkeypatch, edit_while_offline):
+    devices = []
+
+    async def browser(executable, game, output, scenario, **kwargs):
+        devices.append(scenario.device)
+        return await scripted_playtesting(executable, game, output, scenario, **kwargs)
+    monkeypatch.setattr(playtest, "run_scenario", browser)
+    normal_chat = FakeModel.chat
+    offline = True
+    async def chat(self, messages, tools=None, **kwargs):
+        if (offline and isinstance(messages[0]["content"], str) and role_of(messages).startswith("游戏体验")
+                and len(tool_results(messages)) == 1):
+            raise LLMError("interrupted between device checks", transport_error="ReadTimeout")
+        return await normal_chat(self, messages, tools, **kwargs)
+    monkeypatch.setattr(FakeModel, "chat", chat)
+
+    def script(messages, tools):
+        if role_of(messages).startswith("QA"):
+            return qa_model(messages, tools)
+        done = tool_results(messages)
+        if not done:
+            return reply("", call("read_file", path="src/main.js"))
+        if len(done) == 1:
+            return reply("", call("edit_file", path="src/main.js", edits=[
+                dict(old="x = 0; y = 0; render();", new="x = 0; y = 0; moves = 0; render();")]))
+        return reply("重开计数已修复")
+
+    async def main():
+        nonlocal offline
+        svc = services(script)
+        svc.build = passing_build
+        pid = svc.storage.create_project("重开计数恢复", "web", "2d")["id"]
+        seed_game(svc.storage.game_dir(pid), "broken-restart")
+        plan = dict(summary="修复并验收重开计数", acceptance=contract(), tasks=[
+            dict(id="repair", role="web_engineer", title="修复重开", instructions="让重开时计数归零。",
+                 depends_on=[], required_artifacts=["src/main.js"])])
+        team = Team(svc)
+        run = team.start(pid, "修复重开计数", canvas_plan=plan, quality="low",
+                         expert_roles=["web_engineer", "playtester", "qa"], max_run_tokens=400000)
+        rid = run["id"]
+        await team.active[rid]
+        assert (run["status"], run.get("pause_reason")) == ("interrupted", "model_connection"), run["error"]
+        assert devices == ["desktop"] and not run["pending_calls"]
+        desktop = run["playtest_checkpoint"]["reports"][0]
+        used = run["token_budget"]["used"]
+        source = svc.storage.game_dir(pid) / "src/main.js"
+        assert "y = 0; moves = 0; render();" in source.read_text("utf-8")
+        repaired_at = source.stat().st_mtime_ns
+        await team.shutdown()
+
+        fresh = services(script)
+        fresh.build = passing_build
+        if edit_while_offline:
+            fresh.storage.write_game_file(pid, "style.css", "/* a new revision */")
+        restored = Team(fresh)
+        await restored.restore()
+        assert not restored.active and not fresh.model.requests
+        offline = False
+        resumed = restored.resume(rid)
+        await restored.active[rid]
+        assert resumed["status"] == "completed", resumed["error"]
+        assert resumed["token_budget"]["limit"] == 400000 and resumed["token_budget"]["used"] >= used > 0
+        assert source.stat().st_mtime_ns == repaired_at
+        maker = next(t for t in resumed["tasks"] if t["id"] == "repair")
+        assert [(c["path"], c["edits"]) for c in maker["changes"]] == [("src/main.js", 1)]
+        checked = next(t["experience"]["evidence"] for t in resumed["tasks"] if t.get("experience"))
+        assert [e["device"] for e in checked] == ["desktop", "mobile"]
+        assert all(e["revision"] == fresh.storage.game_revision(pid) for e in checked)
+        assert (checked[0]["id"] != desktop["id"]) == edit_while_offline
+        assert devices == (["desktop", "desktop", "mobile"] if edit_while_offline else ["desktop", "mobile"])
+        if edit_while_offline:
+            assert any(desktop["id"] in e["data"].get("message", "") and "桌面" in e["data"]["message"]
+                       for e in fresh.bus.history(rid) if e["type"] == "log")
+            for task in resumed["tasks"]:
+                if task["role"] in {"playtester", "qa"}:
+                    assert task["review_results"][0]["session_id"] == f"task:{task['id']}:verify:1"
+        assert current_delivery(fresh.storage, pid)["accepted"]
     asyncio.run(main())

@@ -6,7 +6,7 @@ import { ResourceImage, ResourceLink } from './Resource'
 import { fmtRelative } from '../ui'
 
 type Props = { evidence: PlaytestEvidence; previous?: PlaytestEvidence; runId?: string; feedbackEnabled?: boolean; decisions?: SteeringInput[] }
-const ownerLabels: Record<string, string> = { designer: '策划', artist: '美术', modeler: '建模师', web_engineer: '网页工程师', vfx_engineer: '特效工程师', motion_designer: '动作设计师' }
+const ownerLabels: Record<string, string> = { designer: '策划', ux_designer: '游戏交互设计师', level_designer: '关卡设计师', artist: '美术', modeler: '建模师', web_engineer: '网页工程师', vfx_engineer: '特效工程师', motion_designer: '动作设计师' }
 
 export default function VisualReviewPanel({ evidence, previous, runId, feedbackEnabled, decisions = [] }: Props) {
   const review = evidence.visual_review

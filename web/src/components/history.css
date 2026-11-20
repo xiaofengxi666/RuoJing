@@ -15,6 +15,9 @@
 .restore-confirm button { margin-right: 8px; }
 .history-error { color: var(--danger, #c23d3d); }
 .history-text { white-space: pre-wrap; }
+.project-baselines, .baseline-editor { border-block-start: 1px solid var(--border, #ddd); padding-block: 12px; margin-block-start: 12px; overflow-wrap: anywhere; }
+.project-baselines summary, .baseline-editor summary { cursor: pointer; font-weight: 600; }
+.baseline-editor select { min-width: 0; max-width: 100%; }
 .project-memories { margin-top: 18px; padding: 14px; border: 1px solid var(--border, #ddd); border-radius: 10px; max-height: 440px; overflow: auto; overflow-wrap: anywhere; }
 .project-memories summary { cursor: pointer; font-weight: 600; }
 .project-memory { border-top: 1px solid var(--border, #ddd); padding: 14px 0; }

@@ -1,13 +1,16 @@
 import asyncio
 import json
+import os
 import shlex
 import subprocess
 import sys
 
 import pytest
 
+from conftest import call, reply, tool_results
 from ruojing.runtime.agent import Agent
 from ruojing.runtime.permissions import HOST_TOOLS
+from ruojing.runtime.rollout import RecoveryRequired, SessionJournal, rollout_dir
 from ruojing.runtime.roles import Role
 from ruojing.runtime.tools import ToolContext, registry
 
@@ -67,6 +70,143 @@ def test_full_access_shell_runs_and_times_out_with_process_cleanup(services, tmp
     ok, output = asyncio.run(registry.call(ctx, "host_run_command",
         {"command": sleeper, "description": "验证超时清理", "timeout": 0.1}, sorted(HOST_TOOLS)))
     assert not ok and output.error_code == "TOOL_TIMEOUT" and output.timed_out
+
+
+def test_host_blocks_credential_stores_aliases_and_temporary_files(services, tmp_path):
+    svc = services(lambda *_: None)
+    svc.settings.update({"llm": {"api_key": "only-a-test-credential"}})
+    pid = svc.storage.create_project("protected", "web", "2d")["id"]
+    ctx = ToolContext(svc, pid, permission_mode="full")
+    alias = tmp_path / "alias.json"
+    os.link(svc.settings.path, alias)
+    for protected in (svc.settings.path, alias, svc.library.path, svc.settings.path.with_suffix(".tmp"),
+                      svc.library.path.with_suffix(".tmp"), tmp_path / ".env", tmp_path / "identity.pem"):
+        for tool, extra in (("host_read_file", {}), ("host_write_file", {"content": "replacement"})):
+            ok, output = asyncio.run(registry.call(ctx, tool, {"path": str(protected), **extra}, sorted(HOST_TOOLS)))
+            assert not ok and output.error_code == "PERMISSION_DENIED"
+    assert json.loads(svc.settings.path.read_text("utf-8"))["llm"]["api_key"] == "only-a-test-credential"
+    ordinary = tmp_path / "game" / "settings.json"
+    ok, _ = asyncio.run(registry.call(ctx, "host_write_file", {"path": str(ordinary), "content": "{}"}, sorted(HOST_TOOLS)))
+    assert ok and ordinary.read_text() == "{}"
+
+
+@pytest.mark.parametrize("command", ["Remove-Item -Force game.tmp", "cmd /c rd /s /q scratch",
+                                    "git reset --hard", "Start-Process https://example.test", "rm scratch.tmp"])
+def test_risky_host_command_needs_only_exact_call_approval(services, tmp_path, monkeypatch, command):
+    svc = services(lambda *_: None)
+    pid = svc.storage.create_project("approval", "web", "2d")["id"]
+    ctx = ToolContext(svc, pid, run_id="run_host", active_call_key="1:0", permission_mode="full")
+    executed = []
+
+    async def spy(command, **options):
+        executed.append(command)
+        return 0, "ok"
+
+    monkeypatch.setattr("ruojing.tools.host_access.run_process", spy)
+    args = {"command": command, "description": "test", "cwd": str(tmp_path)}
+    with pytest.raises(RecoveryRequired) as first:
+        asyncio.run(registry.call(ctx, "host_run_command", args, sorted(HOST_TOOLS)))
+    assert "run_grant" not in first.value.permission and not executed
+    ctx.approval_target = first.value.approval_target
+    for patch in ({"cwd": str(svc.storage.game_dir(pid))}, {"command": command + " "}):
+        with pytest.raises(RecoveryRequired):
+            asyncio.run(registry.call(ctx, "host_run_command", {**args, **patch}, sorted(HOST_TOOLS)))
+    ctx.active_call_key = "2:0"
+    with pytest.raises(RecoveryRequired):
+        asyncio.run(registry.call(ctx, "host_run_command", args, sorted(HOST_TOOLS)))
+    ctx.active_call_key = "1:0"
+    assert asyncio.run(registry.call(ctx, "host_run_command", args, sorted(HOST_TOOLS)))[0]
+    assert executed == [command]
+
+
+def test_recovered_batch_executes_only_the_reviewed_host_command(services, tmp_path, monkeypatch):
+    secret = 'fixture-approval-"credential"'
+    reviewed = dict(command="git reset --hard", cwd=str(tmp_path), description="fixture")
+    hidden = {**reviewed, "command": reviewed["command"] + " " + secret}
+    svc = services(lambda messages, _: reply("done") if tool_results(messages) else reply("",
+        call("host_run_command", **reviewed), call("host_run_command", **hidden)))
+    svc.settings.update({"llm": {"api_key": secret}})
+    pid = svc.storage.create_project("recovery", "web", "2d")["id"]
+    executed = []
+
+    async def spy(command, **options):
+        executed.append((command, options["cwd"]))
+        return 0, "ok"
+
+    def make_agent():
+        ctx = ToolContext(svc, pid, run_id="run_reviewed", task_id="task", permission_mode="full")
+        return Agent(Role("tester", "test", "tester", "", []), svc.model, registry, ctx, system="test")
+
+    monkeypatch.setattr("ruojing.tools.host_access.run_process", spy)
+    first = make_agent()
+    ok, denied = asyncio.run(registry.call(first.ctx, "host_run_command", hidden, sorted(HOST_TOOLS)))
+    assert not ok and denied.error_code == "PERMISSION_DENIED"
+    with pytest.raises(RecoveryRequired):
+        asyncio.run(first.run("run fixture"))
+    journal = SessionJournal.existing(first.journal.path, redact=svc.redact)
+    pending, = journal.pending(registry)
+    assert json.loads(pending["arguments"]) == reviewed and not executed
+    assert "fixture-approval" not in journal.path.read_text(encoding="utf-8")
+    journal.resolve(pending["key"], "retry")
+    resumed = make_agent()
+    assert asyncio.run(resumed.run("run fixture")).status == "completed"
+    assert executed == [(reviewed["command"], tmp_path.resolve())]
+    assert "脱敏占位符" in tool_results(resumed.messages)[-1]
+
+
+def test_child_process_filters_parent_env_and_applies_explicit_overrides(monkeypatch):
+    from ruojing.engines.base import run_process
+
+    monkeypatch.setenv("RJ_TEST_SECRET_VALUE", "parent-only")
+    monkeypatch.setenv("RJ_ALLOWED_VALUE", "keep")
+    monkeypatch.setenv("RJ_DISABLED_VALUE", "remove")
+    script = "import os,json; print(json.dumps([os.getenv(name) for name in ('RJ_TEST_SECRET_VALUE','RJ_ALLOWED_VALUE','RJ_DISABLED_VALUE','RJ_EXPLICIT_TOKEN')]))"
+    code, text = asyncio.run(run_process([sys.executable, "-c", script], env={"RJ_DISABLED_VALUE": None, "RJ_EXPLICIT_TOKEN": "explicit"}))
+    assert code == 0 and json.loads(text) == [None, "keep", None, "explicit"]
+
+
+def test_host_result_redacted_before_request_replay_events_and_offload(services, tmp_path):
+    secret = 'fixture-api-secret-"quoted"\nsecond-line'
+    target = tmp_path / "fixture.txt"
+    target.write_bytes((secret + "\n" + "x" * 16_000 + "\n" + secret).encode("utf-8"))
+    svc = services(lambda messages, _: reply("done") if tool_results(messages) else reply("", call("host_read_file", path=str(target))))
+    svc.settings.update({"llm": {"api_key": secret}})
+    pid = svc.storage.create_project("redaction", "web", "2d")["id"]
+    ctx = ToolContext(svc, pid, run_id="run_redact", task_id="test", permission_mode="full")
+    agent = Agent(Role("tester", "test", "tester", "", []), svc.model, registry, ctx, system="test")
+    assert asyncio.run(agent.run("read fixture")).status == "completed"
+    assert len(ctx.state["output_references"]) == 1
+    reference, relative = next(iter(ctx.state["output_references"].items()))
+    stored = (svc.storage.project_dir(pid) / relative).read_text("utf-8")
+    assert "[REDACTED]" in stored and "fixture-api-secret" not in stored
+    assert "[REDACTED]" in ctx.read_output(reference, 0, 500)["content"]
+    journal = SessionJournal.existing(next(rollout_dir(svc.storage, pid, ctx.run_id).glob("*.jsonl")))
+    for records in (svc.model.requests, svc.bus.history(ctx.run_id), journal.events, agent.messages):
+        text = json.dumps(records, ensure_ascii=False)
+        assert "[REDACTED]" in text and "fixture-api-secret" not in text
+
+
+def test_model_masks_configured_library_credentials_after_update_and_restart(services):
+    from ruojing.capabilities import MCPInput
+    from ruojing.knowledge_sources import SourceInput
+    from ruojing.library import Library
+
+    captured = []
+    svc = services(lambda messages, tools: captured.append((messages, tools)) or reply("ok"))
+    svc.library.sources.create(SourceInput(name="fixture", provider="github", url="https://github.com/example/fixture",
+                                           token="fixture-source-token"))
+    svc.library.save("mcps", MCPInput(name="fixture", description="fixture", url="https://example.test/mcp",
+        env={"EXAMPLE_API_KEY": "fixture-child-token"}, headers={"Authorization": "Bearer fixture-header-token"}))
+    original = "fixture-source-token fixture-child-token fixture-header-token"
+    masked = "[REDACTED] [REDACTED] [REDACTED]"
+    for key in ("fixture-first-key", "fixture-replacement-key"):
+        svc.settings.update({"llm": {"api_key": key}})
+        tools = [{"type": "function", "function": {"name": "fixture", "description": original}}]
+        asyncio.run(svc.model.chat([{"role": "user", "content": original + " " + key}], tools))
+        messages, sent_tools = captured[-1]
+        assert messages[0]["content"] == masked + " [REDACTED]"
+        assert sent_tools[0]["function"]["description"] == masked and tools[0]["function"]["description"] == original
+    assert Library(svc.library.path.parent).redact(original) == masked
 
 
 @pytest.mark.parametrize("mode", ["ask", "auto", "full"])

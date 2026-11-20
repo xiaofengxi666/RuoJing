@@ -31,7 +31,7 @@ type Props = {
 export default function CreationCapabilities({ engine, mode, teamId, roles, expertRoles, onExperts,
   generation, onGeneration, route, disabled }: Props) {
   const available = roles.filter(role => role.id !== 'producer'
-    && (!role.engines?.length || role.engines.includes(engine)) && (role.id !== 'playtester' || engine === 'web'))
+    && (!role.engines?.length || role.engines.includes(engine)) && (role.id !== 'playtester' || ['web', 'dsl'].includes(engine)))
   const selected = expertRoles ?? available.map(role => role.id)
   const toggle = (id: string) => onExperts(selected.includes(id) ? selected.filter(role => role !== id) : [...selected, id])
   const imageBlocked = route === 'html'
@@ -50,7 +50,7 @@ export default function CreationCapabilities({ engine, mode, teamId, roles, expe
     {(mode === 'team' || mode === 'auto') && !teamId && <fieldset className="creation-experts" disabled={disabled}>
       <legend>参与专家</legend>
       <div className="creation-expert-actions"><button type="button" onClick={() => onExperts(available.map(role => role.id))}>全选</button>
-        <button type="button" onClick={() => onExperts(available.filter(role => ['web_engineer', 'godot_engineer', 'engine_engineer', 'qa', 'playtester'].includes(role.id)).map(role => role.id))}>制作与验收</button></div>
+        <button type="button" onClick={() => onExperts(available.filter(role => ['web_engineer', 'dsl_engineer', 'godot_engineer', 'engine_engineer', 'qa', 'playtester'].includes(role.id)).map(role => role.id))}>制作与验收</button></div>
       <div className="creation-expert-list">{available.map(role => <label key={role.id} title={role.description}>
         <input type="checkbox" checked={selected.includes(role.id)} onChange={() => toggle(role.id)}/><span>{role.name}</span>
       </label>)}</div>

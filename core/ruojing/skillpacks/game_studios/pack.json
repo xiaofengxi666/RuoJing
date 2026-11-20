@@ -2,7 +2,7 @@
   "id": "claude-code-game-studios",
   "name": "Claude Code Game Studios",
   "label": "游戏工作室",
-  "version": 1,
+  "version": 2,
   "upstream_version": "1.2.0",
   "license": "MIT",
   "homepage": "https://github.com/Donchitos/Claude-Code-Game-Studios",
@@ -27,7 +27,7 @@
       "source": ".claude/skills/story-readiness/CONTRACT.md",
       "name": "任务就绪与交接",
       "description": "开工或跨专家交接前，核对输入文件、依赖、文件归属、接口及验收方式，给出已就绪、需补充、有阻塞或未评估的具体结论。",
-      "roles": ["producer", "designer", "architect", "artist", "modeler", "sound_designer", "motion_designer", "vfx_engineer", "godot_engineer", "web_engineer", "engine_engineer"]
+      "roles": ["producer", "designer", "systems_designer", "level_designer", "narrative_designer", "ux_designer", "architect", "artist", "modeler", "sound_designer", "motion_designer", "vfx_engineer", "godot_engineer", "web_engineer", "engine_engineer"]
     },
     {
       "path": "skills/production/scope-check",

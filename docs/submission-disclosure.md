@@ -37,7 +37,7 @@ skillhub 校验依据为 `cli/cli_core/plugin.py`，验证时 SHA-256 为 `7d100
 
 | 项目 | 版本与来源 | 许可证 | 若境中的用途和位置 | 统计范围／占比 |
 | --- | --- | --- | --- | --- |
-| three.js | npm `0.180.0`；离线文件内标记 `REVISION = 180`；[来源](https://github.com/mrdoob/three.js) | MIT | 前端 3D 能力；`core/ruojing/engines/vendor/three/` 中的构建文件及 GLTFLoader、OrbitControls、BufferGeometryUtils，用于离线网页游戏 | 随附目录 58,921 行，38.82% |
+| three.js | npm `0.180.0`；离线文件内标记 `REVISION = 180`；[来源](https://github.com/mrdoob/three.js) | MIT | 前端 3D 能力；`core/ruojing/engines/vendor/three/` 中的构建文件及 GLTFLoader、OrbitControls、BufferGeometryUtils、SkeletonUtils、RoomEnvironment 与 EffectComposer/UnrealBloom/Output/FXAA/Film 后处理链，用于离线网页游戏 | 随附目录 58,921 行，38.82%（统计口径见下文，未含此后新增的后处理扩展与 SkeletonUtils、RoomEnvironment） |
 | dsh-blender-plugin | runtime `2.1.0`；DSH Blender Bridge addon `1.7`；[来源](https://github.com/sixtysevenlf/dsh-blender-plugin) | runtime：BSD-3-Clause；addon 衍生部分：MIT | `integrations/dsh-blender-plugin/`，Blender GUI 实时通道；addon 源自 [ahujasid/blender-mcp](https://github.com/ahujasid/blender-mcp)，保留其署名 | 目录含若境修改共 37,961 行，25.01% |
 | mcp-for-blender | 随附入口与打包声明为 `2.2.2`；[来源](https://github.com/ahujasid/mcp-for-blender) | MIT | `integrations/mcp-for-blender/`，Blender MCP 服务端与 addon；若境增加启动入口、缺失配置兼容补丁，内置启动配置关闭遥测 | 目录含本地补丁共 14,188 行，9.35% |
 | 若灵 RuoLing | 本次核对前端清单 `0.3.1`，README 徽章仍为 `0.3.0`；[来源](https://atomgit.com/xiaofengxi/RuoLing) | Apache-2.0 | 同团队既有作品；`modeling/spec.py`、`modeling/blender_worker.py` 改编自其参数化建模与 Blender Worker | 两个改编文件全体 668 行，0.44% |
@@ -128,6 +128,7 @@ Godot、Unity、Unreal Engine、Blender 等由用户安装的外部工具，及�
 | DeepSeek Harness | 本地 `0.2.1-alpha.2`；[来源](https://github.com/deepseek-ai/deepseek-harness) | MIT；压缩、输出留存、重试、JSONL 持久化等设计 | 0 行 |
 | PilotDeck | 本地清单 `0.1.0`；[来源](https://github.com/OpenBMB/PilotDeck) | AGPL-3.0；按既有开发记录，仅参考 README 的工作空间、白盒记忆与常驻任务产品说明 | 0 行 |
 | Dify | 本地 web 清单 `1.17.1`；[来源](https://github.com/langgenius/dify) | Dify Open Source License（修改的 Apache-2.0）；只参考画布交互 | 0 行 |
+| guizang-game-skill | 本地工作区快照，无版本号；[来源](https://github.com/op7418/guizang-game-skill) | AGPL-3.0；只参考动作游戏制作清单覆盖的问题范围，`ruojing_craft` 技能包为独立撰写 | 0 行 |
 
 上述版本是本次核对信息，不能据此证明最初参考时的精确提交。若境没有因设计参考而安装这些项目的 runtime；具体采用的设计见 `NOTICE`、[专家运行时](expert-runtime.md) 和 [工作空间说明](workspace-runtime.md)。
 

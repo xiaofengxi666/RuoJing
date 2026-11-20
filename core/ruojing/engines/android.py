@@ -11,6 +11,7 @@ import zipfile
 from pathlib import Path
 
 from ..config import find_executable
+from ..process_env import child_environment
 from ..storage import safe_join
 from .base import BuildResult, _kill_tree, run_process
 from .toolchain import LocalToolchain, capture, command, component, output_path, read_object, write_sources
@@ -212,7 +213,7 @@ public class MainActivity extends Activity {{
             return self.missing("open", "未找到 Android Studio；请在设置中配置可执行文件。")
         # The GUI owns its lifetime. Do not wait for the editor to exit.
         options = {"creationflags": subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP} if sys.platform == "win32" else {"start_new_session": True}
-        process = await asyncio.create_subprocess_exec(*command(studio, str(game_dir)), cwd=game_dir,
+        process = await asyncio.create_subprocess_exec(*command(studio, str(game_dir)), cwd=game_dir, env=child_environment(),
             stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL, **options)
         return BuildResult(True, "open", "已请求 Android Studio 打开工程；编译与运行请分别执行。",
             details={"verification": "open_requested", "pid": process.pid})
@@ -272,7 +273,7 @@ public class MainActivity extends Activity {{
         options = {"creationflags": subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP} if sys.platform == "win32" else {"start_new_session": True}
         with log_path.open("wb") as output:
             process = await asyncio.create_subprocess_exec(emulator, "-avd", avd, "-port", str(port), "-no-snapshot-save",
-                stdin=asyncio.subprocess.DEVNULL, stdout=output, stderr=output, **options)
+                stdin=asyncio.subprocess.DEVNULL, stdout=output, stderr=output, env=child_environment(), **options)
         try:
             deadline = asyncio.get_running_loop().time() + 120
             while asyncio.get_running_loop().time() < deadline:

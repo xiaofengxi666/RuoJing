@@ -3,6 +3,7 @@ import copy
 from collections import Counter
 from pathlib import Path
 
+from .config import DEFAULTS
 from .harness_check import validate
 from .runtime.harness import HarnessManifest, digest, load_harness, runtime_fingerprint
 
@@ -13,7 +14,9 @@ MODEL_FIELDS = ("model", "temperature", "max_tokens", "reasoning_effort", "expli
 
 def conditions(config, args):
     """Comparable settings without credentials or provider error text."""
-    return dict(model={key: copy.deepcopy(config.get(key)) for key in MODEL_FIELDS},
+    model = {key: copy.deepcopy(config.get(key)) for key in MODEL_FIELDS}
+    model["truncation_max_tokens"] = config.get("truncation_max_tokens", DEFAULTS["llm"]["truncation_max_tokens"])
+    return dict(model=model,
                 endpoint_sha=digest(config.get("base_url", "")),
                 task_models={tier: getattr(args, tier + "_model", "") or "" for tier in ("routing", "focused", "complex")},
                 execution_mode=getattr(args, "execution_mode", "team"), quality=getattr(args, "quality", "medium"), concurrency=1,
@@ -191,7 +194,8 @@ def comparison(records, expected, harnesses, condition_sha, runtime, suite_sha, 
     differences = {}
     for metric in ("success_rate", "regression_rate", "model_requests", "prompt_tokens", "completion_tokens", "total_tokens",
                    "cached_prompt_tokens", "uncached_prompt_tokens", "elapsed_seconds", "estimated_cost",
-                   "repair_rounds", "replans", "repeated_failures", "session_resumes", "agent_sessions"):
+                   "repair_rounds", "replans", "repeated_failures", "session_resumes", "agent_sessions",
+                   "play_game_calls", "review_playtest_calls"):
         a, b = (by_arm[arm].get(metric) for arm in ARMS)
         differences[metric] = round(b - a, 6) if complete and a is not None and b is not None else None
     return dict(complete=complete, recorded_complete=bool(expected) and not (missing or duplicates or unexpected),
@@ -218,7 +222,8 @@ def markdown(result, label="Harness"):
                   uncached_prompt_tokens="未缓存输入 Token", cached_prompt_tokens="缓存命中输入 Token",
                   completion_tokens="输出 Token", elapsed_seconds="总耗时（秒）", estimated_cost="估算费用",
                   agent_sessions="模型会话数", repair_rounds="修复轮数", replans="重新规划轮数",
-                  session_resumes="原会话续跑次数", repeated_failures="跨轮重复问题计数")
+                  session_resumes="原会话续跑次数", repeated_failures="跨轮重复问题计数",
+                  play_game_calls="试玩调用次数", review_playtest_calls="截图评审调用次数")
     for key, label in labels.items():
         lines.append(f"| {label} | {show(rows['baseline'].get(key))} | {show(rows['candidate'].get(key))} | "
                      f"{show(result['candidate_minus_baseline'][key])} |")

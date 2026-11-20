@@ -7,7 +7,6 @@ import asyncio
 import hashlib
 import json
 import os
-import re
 import shutil
 import signal
 import subprocess
@@ -17,13 +16,10 @@ import httpx
 
 from . import __version__
 from .engines.base import _kill_tree
+from .process_env import child_environment
 
 LIMIT = 2_000_000
 PROTOCOL = "2025-03-26"
-# Third-party tool servers must not inherit creator or cloud credentials from the
-# shell that launched the desktop app. Explicit config["env"] values still win.
-SENSITIVE_ENV = re.compile(r"KEY|SECRET|TOKEN|PASSWORD|PASSWD|CREDENTIAL|PRIVATE", re.IGNORECASE)
-SENSITIVE_ENV_NAMES = {"SSH_AUTH_SOCK", "GPG_AGENT_INFO", "KRB5CCNAME"}
 
 
 class MCPError(ValueError):
@@ -43,10 +39,7 @@ def approval_fingerprint(config, name, arguments):
 
 
 def child_env(config: dict) -> dict:
-    env = {key: value for key, value in os.environ.items()
-           if key.upper() not in SENSITIVE_ENV_NAMES and not SENSITIVE_ENV.search(key)}
-    env.update(config.get("env") or {})
-    return env
+    return child_environment(config.get("env"))
 
 
 def checked(message):

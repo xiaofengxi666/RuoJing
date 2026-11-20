@@ -99,7 +99,7 @@ class ProjectHistory:
                 return self.get(pid, identity)
             checked_revision = self.storage.game_revision(pid)
             files = {}
-            for name in self.storage.list_game_files(pid):
+            for name in self.storage.revision_files(pid, authoring_only=True):
                 digest, size = self.storage.game_file_digest(pid, name)
                 blob = safe_join(root, f"objects/{digest}")
                 if not blob.exists():
@@ -129,6 +129,7 @@ class ProjectHistory:
 
     def _evidence(self, run, revision):
         from .acceptance import acceptance_error, contract_hash, engine_actions
+        from .project_baselines import baseline_problems
         tasks = [t for t in run.get("tasks", []) if not t.get("superseded")]
         qa = next((t.get("qa") for t in tasks if t["id"] == run.get("final_qa_id")), None)
         experience = next((t.get("experience") for t in tasks if t["id"] == run.get("final_playtest_id")), None)
@@ -136,6 +137,7 @@ class ProjectHistory:
         accepted = accepted and all(qa.get("checks", {}).get(action, {}).get("ok") and
                                    qa["checks"][action].get("revision") == revision for action in engine_actions(run.get("acceptance")))
         accepted = accepted and not acceptance_error(run.get("acceptance"), qa, revision)
+        accepted = accepted and not baseline_problems(run, revision)
         needs_play = run.get("playtest_version") if run.get("acceptance_version") else self.storage.get_project(run["project_id"])["engine"] == "web"
         if needs_play:
             accepted = accepted and bool(experience and experience.get("passed") and experience.get("revision") == revision)
@@ -144,10 +146,11 @@ class ProjectHistory:
         return json.loads(json.dumps(dict(accepted=bool(accepted), summary=run.get("summary", ""), error=run.get("error", ""),
             acceptance=run.get("acceptance"), acceptance_history=run.get("acceptance_history", []),
             steering=run.get("steering", []),
+            project_baselines=run.get("project_baselines", []), baseline_results=run.get("baseline_results", {}),
             creation_stage=run.get("creation_stage"), validation_brief=run.get("validation_brief"),
             feedback_id=run.get("feedback_id"),
-            tasks=[{k: t[k] for k in ("id", "title", "role", "qa", "experience", "playtests", "engine_checks") if k in t}
-                   for t in tasks if t.get("qa") or t.get("experience") or t.get("playtests")]), ensure_ascii=False))
+            tasks=[{k: t[k] for k in ("id", "title", "role", "qa", "experience", "playtests", "engine_checks", "strategy_comparisons") if k in t}
+                   for t in tasks if t.get("qa") or t.get("experience") or t.get("playtests") or t.get("strategy_comparisons")]), ensure_ascii=False))
 
     def blob(self, pid, entry):
         data = safe_join(self.root(pid), "objects/" + entry["hash"]).read_bytes()

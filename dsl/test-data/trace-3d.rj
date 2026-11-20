@@ -1,0 +1,92 @@
+game 跳台收集 3d
+material Hero { color #4f8cff }
+material Gold { color #ffc83d metallic 0.6 emission 0.4 }
+material Stone { color #3a3f4b roughness 0.9 }
+material Lava { color #ff5533 emission 0.8 }
+state score: int = 0
+state spawned: int = 0
+state jumps: int = 0
+state drift: vec3 = (0, 0, 0)
+state label: string = "开始"
+sky #0b1020 fog 40
+
+fn bonus(base: int, k: float): float { return base * k + 0.5 }
+
+entity Player {
+  mesh capsule { radius 0.45 height 1.8 material Hero }
+  collider capsule { radius 0.45 height 1.8 }
+  rigidbody { freezeRotation }
+  prop speed: float = 6
+  prop jump: float = 7
+  prop air: int = 0
+  on start { face((0, 0, 1)) }
+  on update {
+    let v = input.axis2("move")
+    move(v * speed)
+    face(v)
+    if !grounded { air += 1 }
+    drift = drift + (v.x, 0, v.y) * dt
+  }
+  on input("jump") { if grounded { impulse((0, jump, 0)); jumps += 1 } }
+  on input("action") { label = "动作 " + str(jumps) + "/" + str(round(position.x * 10) / 10) }
+  on collide(other: Coin) { score += other.value; destroy(other) }
+  on collide(other: Lava) { end(lose, "掉进岩浆") }
+}
+
+entity Coin {
+  mesh cylinder { radius 0.4 height 0.14 material Gold }
+  collider cylinder { radius 0.4 height 0.6 trigger }
+  prop value: int = 2
+  prop rate: float = 120
+  on update { spin((0, rate, 0)) }
+}
+
+prefab Spark {
+  mesh sphere { radius 0.2 material Gold }
+  collider sphere { radius 0.2 trigger }
+  rigidbody { mass 1 }
+  prop life: float = 0
+  on start { impulse((rand(-2, 2), 4 + rand(), rand(-2, 2))) }
+  on update { life += dt; if life > 1.5 { destroy(self) } }
+}
+
+entity Spawner {
+  on timer(0.5) {
+    spawned += 1
+    let n = randi(1, 2)
+    for i in 1..n { spawn(Spark, (i * 1.5 - 6, 3, -4)) }
+  }
+}
+
+entity Ground {
+  mesh plane { width 30 height 30 material Stone }
+  collider plane { width 30 height 30 }
+}
+entity Block {
+  mesh box { width 2 height 1 depth 2 material Stone }
+  collider box { width 2 height 1 depth 2 }
+}
+entity Lava {
+  mesh box { width 2 height 0.2 depth 2 material Lava }
+  collider box { width 2 height 0.6 depth 2 trigger }
+}
+
+spawn Player at (0, 1, 0)
+spawn Ground at (0, -0.05, 0)
+spawn Block at (4, 0.5, 0)
+spawn Coin at (2, 0.9, 0)
+spawn Coin at (0, 0.9, -3)
+spawn Coin scatter { count 5 area (-8, 0.9, -8) to (8, 0.9, 8) avoid Player 2 }
+spawn Lava at (-9, 0.1, 6)
+spawn Spawner at (0, 0, 0)
+
+camera follow { target Player distance 9 height 7 lerp 6 }
+light sun { dir (5, 10, 4) intensity 1.6 shadow }
+light ambient { intensity 0.5 color #9fb3ff }
+ui {
+  text "得分: {score} 跳跃: {jumps} {label}" at topLeft size 20 color #fff
+  bar score / 14 at bottom width 200
+  button "重开" at topRight { restart() }
+}
+when score >= 14 { end(win, "收齐！奖励 " + str(bonus(score, 1.5))) }
+when time >= 30 { end(lose, "超时") }

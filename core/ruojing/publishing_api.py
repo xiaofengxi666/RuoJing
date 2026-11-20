@@ -19,7 +19,9 @@ from .history_api import storage
 from .iteration import ensure_idle
 from .library import LibraryConflict
 from .preview import ordinary_file
+from .promo import COVER_FILE, CoverChoice, compose_cover, cover_path
 from .runtime.rollout import RecoveryRequired, RunLease
+from .web_artifact import DSL_WEB, web_build_files
 
 router = APIRouter(prefix="/api/projects/{pid}/publication", tags=["publication"])
 MAX_BYTES = 128 * 1024 * 1024
@@ -30,6 +32,16 @@ class PublicationIn(BaseModel):
     scope: Literal["full", "trial"]
     expected_revision: str = Field(pattern=r"^[a-f0-9]{64}$")
     public_content_confirmed: Literal[True]
+    cover: CoverChoice | None = None
+
+
+def publication_source(store, project, revision):
+    pid = project["id"]
+    root = store.game_dir(pid)
+    if project["engine"] == "dsl":
+        return root / DSL_WEB, web_build_files(store, pid, revision), [], False
+    issues, trial = readiness(store, project)
+    return root, None, issues, trial
 
 
 @router.get("")
@@ -37,10 +49,13 @@ def publication_info(pid: str, request: Request):
     from .delivery import current_delivery
     store = storage(request, pid)
     project = store.get_project(pid)
-    issues, trial = readiness(store, project)
     with store._lock:
         revision = store.game_revision(pid)
         delivery = current_delivery(store, pid, revision=revision)
+        if delivery.get("build_issue"):
+            issues, trial = [delivery["build_issue"]], False
+        else:
+            _, _, issues, trial = publication_source(store, project, revision)
         return dict(title=project["name"], current_revision=revision, current_source_revision=store.source_revision(pid),
                     trial=trial, issues=issues, accepted=delivery["accepted"], delivery=delivery)
 
@@ -52,24 +67,38 @@ def public_delivery(store, pid, revision):
     contract = verdict.get("acceptance") or {}
     coverage = contract.get("web_coverage") or {}
     return dict(accepted=verdict["accepted"], state=verdict["state"],
+                **({"target": verdict["target"]} if verdict.get("target") else {}),
                 checked_revision=verdict.get("checked_revision"),
                 scope=dict(methods=sorted({item["method"] for item in contract.get("criteria", [])}),
                            devices=coverage.get("devices", []), areas=coverage.get("areas", [])))
 
 
-def landing_page(project, revision, scope, *, gallery=False):
+def public_cover(store, pid, revision, choice):
+    """导出前合成封面；所选画面必须属于本次导出的版本。"""
+    return compose_cover(cover_path(store, pid, revision, choice)) if choice else None
+
+
+def landing_page(project, revision, scope, *, gallery=False, cover=False):
     title = html.escape(project["name"])
     description = html.escape(project.get("description", ""))
     label = "免费试玩版" if scope == "trial" else "公开完整版"
     back = '<a href="../../">← 返回作品画廊</a>' if gallery else ''
+    # 有封面时先展示真实画面，玩家点击后才加载游戏，声音与输入都从这次点击开始。
+    attributes = (f'title="{title}" sandbox="allow-scripts allow-same-origin allow-pointer-lock" '
+                  'allow="autoplay; fullscreen; gamepad" allowfullscreen referrerpolicy="no-referrer"')
+    frame = (f'<iframe data-src="./play/index.html" {attributes}></iframe>'
+             f'<button id="start" class="poster" type="button"><img src="./{COVER_FILE}" alt=""><span>▶ 开始游戏</span></button>'
+             if cover else f'<iframe src="./play/index.html" {attributes}></iframe>')
+    start = ("const start=document.getElementById('start');start.addEventListener('click',()=>{const game=document.querySelector('.game iframe');"
+             "game.src=game.dataset.src;start.remove();game.focus()});" if cover else "")
     return f'''<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>{title}</title><meta name="description" content="{description}">
-<style>*{{box-sizing:border-box}}body{{margin:0;background:#111020;color:#f5f3ff;font-family:system-ui,sans-serif}}main{{max-width:1100px;margin:auto;padding:24px}}header{{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}}h1{{font-size:clamp(24px,5vw,40px);margin:12px 0}}p{{color:#c3bedc;line-height:1.6;white-space:pre-wrap}}small{{color:#aaa1cc}}a,button{{display:inline-flex;align-items:center;justify-content:center;min-height:44px;border:1px solid #4e456e;border-radius:12px;padding:10px 18px;background:#7661dc;color:white;font:inherit;text-decoration:none;cursor:pointer}}.game{{height:70vh;min-height:380px;border:1px solid #3e3658;border-radius:16px;margin-top:24px;overflow:hidden;background:#080713}}iframe{{width:100%;height:100%;border:0}}footer{{display:flex;gap:12px;flex-wrap:wrap;margin-top:16px;align-items:center}}@media(max-width:600px){{main{{padding:12px}}.game{{height:70svh}}}}</style></head>
+<style>*{{box-sizing:border-box}}body{{margin:0;background:#111020;color:#f5f3ff;font-family:system-ui,sans-serif}}main{{max-width:1100px;margin:auto;padding:24px}}header{{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}}h1{{font-size:clamp(24px,5vw,40px);margin:12px 0}}p{{color:#c3bedc;line-height:1.6;white-space:pre-wrap}}small{{color:#aaa1cc}}a,button{{display:inline-flex;align-items:center;justify-content:center;min-height:44px;border:1px solid #4e456e;border-radius:12px;padding:10px 18px;background:#7661dc;color:white;font:inherit;text-decoration:none;cursor:pointer}}.game{{position:relative;height:70vh;min-height:380px;border:1px solid #3e3658;border-radius:16px;margin-top:24px;overflow:hidden;background:#080713}}iframe{{width:100%;height:100%;border:0}}footer{{display:flex;gap:12px;flex-wrap:wrap;margin-top:16px;align-items:center}}.poster{{position:absolute;inset:0;width:100%;height:100%;padding:0;border:0;border-radius:0;background:#080713}}.poster img{{width:100%;height:100%;object-fit:cover;display:block;filter:brightness(.5) blur(2px);transform:scale(1.03)}}.poster span{{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);min-height:56px;padding:14px 32px;border-radius:999px;background:#7661dc;font-size:20px;font-weight:600;box-shadow:0 12px 32px #0008}}.poster:hover span,.poster:focus-visible span{{background:#8b78ef}}.poster:focus-visible{{outline:3px solid #b3a6ff;outline-offset:-3px}}@media(max-width:600px){{main{{padding:12px}}.game{{height:70svh}}}}</style></head>
 <body><main>{back}<header><div><small>{label}</small><h1>{title}</h1></div><a href="./play/index.html">全屏玩</a></header><p>{description}</p>
-<div class="game"><iframe src="./play/index.html" title="{title}" sandbox="allow-scripts allow-same-origin allow-pointer-lock" allow="autoplay; fullscreen; gamepad" allowfullscreen referrerpolicy="no-referrer"></iframe></div>
+<div class="game">{frame}</div>
 <footer><button id="share" type="button">分享游戏</button><span id="message" role="status"></span><small>版本 {revision[:12]} · 使用若境创作</small></footer></main>
-<script>document.getElementById('share').addEventListener('click',async()=>{{const message=document.getElementById('message');try{{if(navigator.share){{await navigator.share({{title:document.title,url:location.href}})}}else if(navigator.clipboard&&window.isSecureContext){{await navigator.clipboard.writeText(location.href);message.textContent='链接已复制'}}else{{message.textContent='复制浏览器地址栏中的链接即可分享'}}}}catch(error){{if(error.name!=='AbortError')message.textContent='请复制浏览器地址栏中的链接'}}}});</script></body></html>'''
+<script>{start}document.getElementById('share').addEventListener('click',async()=>{{const message=document.getElementById('message');try{{if(navigator.share){{await navigator.share({{title:document.title,url:location.href}})}}else if(navigator.clipboard&&window.isSecureContext){{await navigator.clipboard.writeText(location.href);message.textContent='链接已复制'}}else{{message.textContent='复制浏览器地址栏中的链接即可分享'}}}}catch(error){{if(error.name!=='AbortError')message.textContent='请复制浏览器地址栏中的链接'}}}});</script></body></html>'''
 
 
 DEPLOY_README = '''# 若境独立作品站点
@@ -117,10 +146,7 @@ site/ 内的所有文件均可被访客下载。trial 只导出独立试玩目�
 '''
 
 
-def write_site(archive, root, scope, *, prefix="play/", max_bytes=MAX_BYTES):
-    source_root = root / "trial" if scope == "trial" else root
-    ordinary_file(source_root, "index.html")
-    files, size = [], 0
+def _static_paths(source_root, scope):
     for directory, dirs, names in os.walk(source_root, followlinks=False):
         folder = Path(directory)
         dirs[:] = sorted(name for name in dirs if not name.startswith(".") and name not in SKIP_DIRS
@@ -129,18 +155,25 @@ def write_site(archive, root, scope, *, prefix="play/", max_bytes=MAX_BYTES):
                          and not getattr(folder / name, "is_junction", lambda: False)())
         for name in sorted(names):
             source = folder / name
-            if name.startswith(".") or name.lower() in PRIVATE_NAMES or source.suffix.lower() not in STATIC_EXTENSIONS:
-                continue
             relative = source.relative_to(source_root).as_posix()
-            source = ordinary_file(source_root, relative)
-            if size + source.stat().st_size > max_bytes:
-                raise ValueError("公开作品包超过资源大小限制，请精简资源后重试")
-            data = source.read_bytes()
-            size += len(data)
-            if size > max_bytes:
-                raise ValueError("公开作品包超过资源大小限制，请精简资源后重试")
-            archive.writestr("site/" + prefix + relative, data)
-            files.append(dict(path=prefix + relative, size=len(data), sha256=hashlib.sha256(data).hexdigest()))
+            if not name.startswith(".") and name.lower() not in PRIVATE_NAMES and source.suffix.lower() in STATIC_EXTENSIONS:
+                yield relative
+
+
+def write_site(archive, root, scope, *, prefix="play/", max_bytes=MAX_BYTES, allowed=None):
+    source_root = root / "trial" if scope == "trial" else root
+    ordinary_file(source_root, "index.html")
+    files, size = [], 0
+    for relative in sorted(allowed) if allowed is not None else _static_paths(source_root, scope):
+        source = ordinary_file(source_root, relative)
+        if size + source.stat().st_size > max_bytes:
+            raise ValueError("公开作品包超过资源大小限制，请精简资源后重试")
+        data = source.read_bytes()
+        size += len(data)
+        if size > max_bytes:
+            raise ValueError("公开作品包超过资源大小限制，请精简资源后重试")
+        archive.writestr("site/" + prefix + relative, data)
+        files.append(dict(path=prefix + relative, size=len(data), sha256=hashlib.sha256(data).hexdigest()))
     return files
 
 
@@ -153,7 +186,7 @@ def export_publication(pid: str, body: PublicationIn, request: Request):
         with store._lock:
             ensure_idle(store, pid)
             project = store.get_project(pid)
-            issues, trial = readiness(store, project)
+            root, allowed, issues, trial = publication_source(store, project, body.expected_revision)
             if issues:
                 raise HTTPException(400, "；".join(issues))
             if body.scope == "trial" and not trial:
@@ -162,19 +195,23 @@ def export_publication(pid: str, body: PublicationIn, request: Request):
                 raise HTTPException(409, "工程版本已改变，请重新检查后导出")
             source_revision = store.source_revision(pid)
             delivery = public_delivery(store, pid, body.expected_revision)
+            cover = public_cover(store, pid, body.expected_revision, body.cover)
             fd, name = tempfile.mkstemp(suffix=".zip")
             os.close(fd)
             archive_path = Path(name)
             with zipfile.ZipFile(archive_path, "w", zipfile.ZIP_DEFLATED) as archive:
-                files = write_site(archive, store.game_dir(pid), body.scope)
-                archive.writestr("site/index.html", landing_page(project, body.expected_revision, body.scope))
+                files = write_site(archive, root, body.scope, allowed=allowed)
+                if cover:
+                    archive.writestr("site/" + COVER_FILE, cover)
+                    files.append(dict(path=COVER_FILE, size=len(cover), sha256=hashlib.sha256(cover).hexdigest()))
+                archive.writestr("site/index.html", landing_page(project, body.expected_revision, body.scope, cover=bool(cover)))
                 archive.writestr("README.md", DEPLOY_README)
                 archive.writestr("Dockerfile", "FROM nginx:stable-alpine\nCOPY site/ /usr/share/nginx/html/\n")
                 archive.writestr(".dockerignore", "*\n!site/\n!site/**\n!Dockerfile\n")
                 archive.writestr("release.json", json.dumps(dict(schema_version=1, title=project["name"],
                     revision=body.expected_revision, source_revision=source_revision,
                     scope=body.scope, exported_at=now(), status="exported",
-                    delivery=delivery, files=files), ensure_ascii=False, indent=2))
+                    delivery=delivery, **({"cover": COVER_FILE} if cover else {}), files=files), ensure_ascii=False, indent=2))
             if store.game_revision(pid) != body.expected_revision:
                 raise HTTPException(409, "导出期间工程发生变化，请停止外部编辑后重试")
     except Exception as error:

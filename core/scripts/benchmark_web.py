@@ -1,7 +1,6 @@
 """Run reproducible Web tasks; self-check never calls a model."""
 import argparse
 import asyncio
-import copy
 import math
 import os
 import sys
@@ -9,47 +8,28 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from ruojing.agent_features import AGENT_FEATURES, parse_agent_overrides
 from ruojing.benchmark import execute, suite, validate_task_inputs
+from ruojing import benchmark_snapshot
 from ruojing.cassette import CassetteError, cassette_path, read_cassette_model
-from ruojing.config import DEFAULTS, Settings, validate_settings
+from ruojing.config import DEFAULTS, Settings
 from ruojing.engines.web import WebEngine
 from ruojing.harness_benchmark import check_options
 
 
 # 可在对照中切换的运行开关；其余设置在两组之间保持一致。
-SETTING_KEYS = ("auto_direct_web", "max_session_resumes", "max_replans", "max_continuations")
+SETTING_KEYS = tuple(key for key, feature in AGENT_FEATURES.items() if feature.web_comparison and key in DEFAULTS["agent"])
 
 
 def agent_overrides(items):
-    """解析 KEY=VALUE，按正式设置的类型与范围校验，避免实验开始后才发现参数无效。"""
-    result = {}
-    for item in items:
-        key, sep, raw = item.partition("=")
-        key, raw = key.strip(), raw.strip()
-        if not sep or key not in SETTING_KEYS:
-            raise ValueError("--compare-agent-setting 须为 KEY=VALUE，KEY 可选 " + "、".join(SETTING_KEYS))
-        if key in result:
-            raise ValueError(f"运行开关 {key} 重复")
-        if isinstance(DEFAULTS["agent"][key], bool):
-            if raw not in {"true", "false"}:
-                raise ValueError(f"{key} 须为 true 或 false")
-            result[key] = raw == "true"
-        else:
-            try:
-                result[key] = int(raw)
-            except ValueError:
-                raise ValueError(f"{key} 须为整数") from None
-    if result:
-        data = copy.deepcopy(DEFAULTS)
-        data["agent"].update(result)
-        validate_settings(data)
-        if all(DEFAULTS["agent"][key] == value for key, value in result.items()):
-            raise ValueError("候选组运行开关与默认值相同，没有可比较的差异")
-    return result
+    return parse_agent_overrides(items, SETTING_KEYS)
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__)
+    catalog = "\n".join(f"  {key} ({feature.stage}, 默认 {str(feature.default).lower()})  {feature.evidence}"
+                        for key, feature in AGENT_FEATURES.items())
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter,
+                                     epilog="Agent 策略登记表\n" + catalog)
     parser.add_argument("--mode", choices=["self-check", "live"], default="self-check")
     parser.add_argument("--knowledge", choices=["off", "on", "compare"], default="off",
                         help="知识库模式：off 不注入知识；on 注入知识库；compare 对每题分别运行 off 与 on 对照")
@@ -68,7 +48,9 @@ def main(argv=None):
     parser.add_argument("--compare-harness", type=Path, metavar="DIRECTORY",
                         help="将指定候选与 --harness（默认内置配置）做隔离的真实模型 A/B 对照")
     parser.add_argument("--compare-web-skill", type=Path, metavar="BASELINE.md",
-                        help="以指定的 v1 网页小游戏正文为基线，使用同一 Harness 对比当前内置方法，两组均隔离运行")
+                        help="以指定的网页小游戏正文为基线，使用同一 Harness 对比当前内置方法，两组均隔离运行")
+    parser.add_argument("--baseline-skill-version", type=int, metavar="N",
+                        help="--compare-web-skill 基线正文的版本号；旧命令省略时仍记为 v1")
     parser.add_argument("--input-price", type=float, help="每百万输入 token 单价")
     parser.add_argument("--output-price", type=float, help="每百万输出 token 单价")
     parser.add_argument("--cached-input-price", type=float, help="每百万缓存命中输入 Token 单价；使用时必须有服务商缓存用量，缺失费用保持未知")
@@ -132,7 +114,7 @@ def main(argv=None):
         if not name.strip() or any(not math.isfinite(p) or p < 0 for p in (incoming, outgoing)):
             parser.error("模型名称不能为空，单价须为非负有限数")
         args.model_prices[name.strip()] = {"input": incoming, "output": outgoing}
-    if Path(args.output).exists():
+    if Path(args.output).exists() and not benchmark_snapshot.frozen(args.output):
         parser.error("输出目录必须不存在")
     # Discover installed browser without reading or modifying the user's settings.
     if not args.browser:
@@ -152,6 +134,11 @@ def main(argv=None):
             config = {"base_url": os.environ["RJ_TEST_URL"], "model": os.environ["RJ_TEST_MODEL"],
                       "api_key": os.environ["RJ_TEST_KEY"], "max_tokens": args.max_output_tokens, "temperature": .2}
     try:
+        if (args.mode == "live" and not args.cassette_path and
+                (args.knowledge == "compare" or args.compare_harness or args.compare_web_skill or args.compare_agent_settings)):
+            child = benchmark_snapshot.launch(__file__, args.output, argv)
+            if child is not None:
+                return child
         report = asyncio.run(execute(args, config))
     except (OSError, ValueError) as error:
         parser.error(str(error))

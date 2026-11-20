@@ -321,6 +321,7 @@ export function reduceRun(run: Run, ev: RuoEvent): Run {
           peer_review_report: d.peer_review_report ?? t.peer_review_report,
           review_results: d.review_results ?? t.review_results,
           experience: d.experience ?? t.experience,
+          strategy_comparisons: d.strategy_comparisons ?? t.strategy_comparisons,
           playtests: d.playtests ?? t.playtests,
           started_at: status === 'running' && !t.started_at ? ev.ts : t.started_at,
           finished_at: TERMINAL_TASK_STATUSES.includes(status) ? ev.ts : t.finished_at,

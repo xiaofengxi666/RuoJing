@@ -1,0 +1,108 @@
+{
+  "id": "ruojing-craft",
+  "name": "若境实战方法",
+  "label": "若境实战",
+  "version": 3,
+  "license": "Apache-2.0",
+  "homepage": "https://atomgit.com/xiaofengxi/RuoJing",
+  "copyright": "Copyright 2026 若境 RuoJing contributors",
+  "id_prefix": "craft-",
+  "original": true,
+  "categories": {
+    "combat": "动作战斗",
+    "levels": "关卡与谜题",
+    "movement": "动作手感",
+    "narrative": "互动叙事",
+    "preproduction": "玩法立项",
+    "systems": "系统与数值",
+    "interaction": "游戏交互",
+    "visuals": "美术与特效",
+    "audio": "游戏声音",
+    "quality": "工程与验证"
+  },
+  "category_notes": {
+    "combat": "数值是调参起点。手感、观感与趣味需要人工试玩确认，工具证据只说明规则已经生效。"
+  },
+  "skills": [
+    {
+      "path": "skills/combat/action-combat",
+      "name": "动作战斗循环",
+      "description": "近战动作与 Boss 战的制作方法：目标吸附、按角色定格、分级击退、闪避、格挡、弹反与反击、敌人轮流出手、预警、难度基线、战斗镜头与场地。附 Web 绑骨角色接入、根位移校正和试玩断言。",
+      "roles": [
+        "producer",
+        "designer",
+        "systems_designer",
+        "motion_designer",
+        "vfx_engineer",
+        "godot_engineer",
+        "web_engineer",
+        "engine_engineer",
+        "playtester"
+      ]
+    },
+    {
+      "path": "skills/levels/first-room",
+      "name": "首关白盒与节奏",
+      "description": "从第一眼看见的地标，到安全试一次、独立运用、发现可选支路，用灰盒摆出一段能反复走的关卡，再决定镜头和布景。",
+      "roles": ["producer", "designer", "level_designer", "architect", "artist", "modeler", "web_engineer", "godot_engineer", "dsl_engineer", "engine_engineer", "playtester"]
+    },
+    {
+      "path": "skills/movement/jump-feel",
+      "name": "起跳、滞空与落地手感",
+      "description": "将跳跃的轻、重、飘或迟钝拆成可调的高度、到顶时间、空中控制和落地反馈，在同一段平台比较输入和落点。",
+      "roles": ["designer", "level_designer", "motion_designer", "sound_designer", "vfx_engineer", "web_engineer", "godot_engineer", "dsl_engineer", "engine_engineer", "playtester"]
+    },
+    {
+      "path": "skills/levels/puzzle-clues",
+      "name": "谜题线索与顿悟",
+      "description": "从希望玩家推出来的一条规则反推线索、合理错解和无惩罚重试。区分解开谜题与碰巧试中答案。",
+      "roles": ["designer", "level_designer", "artist", "web_engineer", "godot_engineer", "dsl_engineer", "engine_engineer", "playtester", "qa"]
+    },
+    {
+      "path": "skills/narrative/choice-payoff",
+      "name": "叙事选择与回响",
+      "description": "把对白或事件抉择做成可走通的两条路线：选择前可读的代价、即时反应、后续场景的回响，以及合流时仍保留的差异。",
+      "roles": ["producer", "designer", "narrative_designer", "architect", "artist", "web_engineer", "godot_engineer", "dsl_engineer", "engine_engineer", "playtester", "qa"]
+    },
+    {
+      "path": "skills/preproduction/core-loop-probe", "name": "核心循环立项实验",
+      "description": "把玩法立项争议改成同一小段内可区分的两种决定，设反证和保留、调校或停止条件。用于还不清楚哪项机制值得做深时。",
+      "roles": ["producer", "designer", "systems_designer", "level_designer", "playtester"]
+    },
+    {
+      "path": "skills/systems/economy-pacing", "name": "资源经济与成长节奏",
+      "description": "用逐回合产消账本比较保守采集与投资路线，校准首购、回本和失误恢复，排查资源软锁与支配策略。",
+      "roles": ["designer", "systems_designer", "web_engineer", "godot_engineer", "dsl_engineer", "engine_engineer", "playtester", "qa"]
+    },
+    {
+      "path": "skills/interaction/hud-input-flow", "name": "HUD、焦点与误触恢复",
+      "description": "从开面板、确认、取消到恢复操控设计界面状态，检验触屏命中、键盘焦点、模态穿透与非颜色反馈。附 Web 方向键丢失松键、切窗后自走的回归路径。",
+      "roles": ["designer", "ux_designer", "artist", "web_engineer", "godot_engineer", "dsl_engineer", "engine_engineer", "playtester", "qa"]
+    },
+    {
+      "path": "skills/visuals/keyframe-readability", "name": "游戏镜头美术样板",
+      "description": "以一个实际游戏镜头定视觉层级、剪影、材质与缩放规则，查明难辨的是资产、布景还是导入设置，再扩展同组资产。",
+      "roles": ["artist", "modeler", "level_designer", "ux_designer", "vfx_engineer", "playtester"]
+    },
+    {
+      "path": "skills/visuals/event-vfx", "name": "玩法特效时序与降级",
+      "description": "把预警、确认、余韵分配给真实事件，给重复效果定覆盖顺序、同屏上限和减少动态效果模式，避免结算前闪出成功或强光遮挡目标。",
+      "roles": ["vfx_engineer", "motion_designer", "artist", "web_engineer", "godot_engineer", "dsl_engineer", "engine_engineer", "playtester"]
+    },
+    {
+      "path": "skills/audio/event-mix", "name": "声音事件与混音优先级",
+      "description": "把环境循环、连续输入声、危险预警和一次性确认声排成声音事件表；处理并发抢占、重复订阅、暂停恢复与静音替代。",
+      "roles": ["sound_designer", "ux_designer", "web_engineer", "godot_engineer", "dsl_engineer", "engine_engineer", "qa"]
+    },
+    {
+      "path": "skills/quality/frame-budget", "name": "帧耗预算与瓶颈对照",
+      "description": "在固定场景复现卡顿，区分首次加载和稳态峰值，用可逆的单变量对照缩小 CPU、渲染或生命周期问题，再按相同条件复测。",
+      "roles": ["architect", "web_engineer", "godot_engineer", "dsl_engineer", "engine_engineer", "vfx_engineer", "playtester", "qa"]
+    },
+    {
+      "path": "skills/quality/regression-route", "name": "规则回归与反证路线",
+      "description": "把偶现的重复结算、输入穿透或重开残留化为一组有正向对照的输入断言，按真实工程版本复验。附可用于内置记忆翻牌示例的试玩场景。",
+      "roles": ["qa", "playtester", "web_engineer", "godot_engineer", "dsl_engineer", "engine_engineer"]
+    }
+  ]
+}

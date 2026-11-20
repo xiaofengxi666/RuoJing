@@ -42,6 +42,18 @@ def _meta(importer: str, version: str, **extra) -> str:
                        "files": [], "subMetas": {}, "userData": extra}, indent=2)
 
 
+def _creator_hint(path: Path) -> Path | None:
+    if path.name.lower() == "cocosdashboard.exe":
+        path = path.parent
+    if not path.is_dir():
+        return path
+    editor = path / "CocosCreator.exe"
+    if editor.is_file():
+        return editor
+    return next((exe for exe in sorted(path.glob("resources/.editors/Creator/*/CocosCreator.exe"), reverse=True)
+                 if exe.is_file()), None)
+
+
 class CocosEngine(Engine):
     id = "cocos"
     name = "Cocos Creator"
@@ -49,7 +61,7 @@ class CocosEngine(Engine):
 
     def executable(self) -> str | None:
         return find_executable(self.settings.get("engines.cocos_creator_path", ""), "COCOS_CREATOR",
-                               ["CocosCreator"], CANDIDATES)
+                               ["CocosCreator"], CANDIDATES, resolve_hint=_creator_hint)
 
     def availability(self) -> tuple[bool, str]:
         exe = self.executable()
@@ -88,9 +100,15 @@ class CocosEngine(Engine):
             return BuildResult(False, action, self.availability()[1])
         code, log = await run_process([exe, "--project", str(game_dir), "--build",
                                        f"platform={platform};debug={'true' if action != 'export' else 'false'}"],
-                                      timeout=1200)
+                                      # Creator 是 Electron 应用：宿主环境若带 ELECTRON_RUN_AS_NODE，它会退化成
+                                      # Node 进程并拒绝 --project 参数，必须显式移除该变量
+                                      env={"ELECTRON_RUN_AS_NODE": None}, timeout=1200)
         # Creator exits 36 when the build succeeded with warnings.
-        ok = code in (0, 36) and (game_dir / "build" / platform).is_dir()
+        output = game_dir / "build" / platform
+        ok = code in (0, 36) and output.is_dir()
+        if code in (0, 36) and platform in {"web-desktop", "web-mobile"} and not (output / "index.html").is_file():
+            ok = False
+            log += f"\nCocos Creator 未生成网页入口：build/{platform}/index.html"
         errors = error_lines(log)
         return BuildResult(ok, action, ("\n".join(errors) + "\n\n" if errors else "") + log[-4000:],
                            [f"build/{platform}"] if ok else [])

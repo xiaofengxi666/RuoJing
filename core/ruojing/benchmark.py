@@ -9,13 +9,16 @@ import json
 import platform
 import shutil
 import time
+from collections import Counter
 from pathlib import Path
 
 from .cassette import CassetteModel
+from . import benchmark_snapshot
 from .builtin_skills import BUILTIN_SKILLS
+from .config import DEFAULTS
 from .harness_benchmark import comparison, conditions, execution_order, freeze, markdown as harness_markdown, provenance
 from .library import KnowledgeInput, SkillInput
-from .llm import LLMError, OpenAICompatible, cache_creation_tokens, cached_tokens
+from .llm import LLMError, OpenAICompatible, cache_creation_tokens, cached_tokens, retry_delay, tracked_chat
 from .pricing import price_snapshot
 from .playtesting import PlayScenario, run_scenario
 from .runtime.team import Team
@@ -68,6 +71,9 @@ def validate_task_inputs(spec, args):
             required_cases.append(case["id"])
     comparing = any(getattr(args, key, None) for key in
                     ("compare_harness", "compare_web_skill", "compare_agent_settings"))
+    baseline_version = getattr(args, "baseline_skill_version", None)
+    if baseline_version is not None and (baseline_version < 1 or not getattr(args, "compare_web_skill", None)):
+        raise ValueError("--baseline-skill-version 必须是正整数，且须与 --compare-web-skill 一起使用")
     if (getattr(args, "mode", "self-check") == "live" and comparing and required_cases
             and getattr(args, "knowledge", "off") != "on"):
         raise ValueError("配对对照的任务缺少必需知识规范：" + "、".join(required_cases)
@@ -308,11 +314,21 @@ def regression(before, after):
             "rate": len(failed) / len(previously_passed) if previously_passed else None}
 
 
+def _transient_before_output(error):
+    if error.code not in {"model_error", "rate_limited"}:
+        return False
+    return (error.status in {408, 429} or error.status is not None and 500 <= error.status < 600
+            or error.transport_error in {"ConnectError", "ConnectTimeout", "ReadError", "ReadTimeout",
+                                         "RemoteProtocolError", "WriteError", "WriteTimeout", "PoolTimeout"})
+
+
 class MeteredModel:
-    def __init__(self, config, limit, *, on_call=None):
+    def __init__(self, config, limit, *, on_call=None, retry_transient=False):
+        config = {"truncation_max_tokens": DEFAULTS["llm"]["truncation_max_tokens"], **config}
         self.client = OpenAICompatible(lambda: config, retries=0, stream_retries=0, rate_retries=0, timeout=120)
         self.limit, self.calls, self.responses = limit, 0, 0
         self.request_limit_hit = False
+        self.retry_transient = retry_transient
         self.usage = {"prompt_tokens": 0, "completion_tokens": 0}
         self.usage_complete = True
         self.default_model = config.get("model", "unknown")
@@ -320,6 +336,33 @@ class MeteredModel:
         self.config, self.on_call, self.call_records = config, on_call, []
 
     async def chat(self, messages, tools=None, **kwargs):
+        first_request = self.calls + 1
+        try:
+            return await self._attempt(messages, tools, kwargs)
+        except LLMError as error:
+            if not self.retry_transient or not _transient_before_output(error):
+                raise
+            if self.calls >= self.limit:
+                self.request_limit_hit = True
+                raise
+            kind = "rate" if error.code == "rate_limited" else "request"
+            delay = retry_delay(kind, 1, error.retry_after)
+            if delay > 60:
+                raise
+            if callback := kwargs.get("on_retry"):
+                event = dict(attempt=1, max_retries=1, delay_seconds=round(delay, 2),
+                             reason=error.transport_error or f"HTTP {error.status}")
+                if kind == "rate":
+                    event["kind"] = "rate_limit"
+                pending = callback(event)
+                if asyncio.iscoroutine(pending):
+                    await pending
+            await asyncio.sleep(delay)
+        result = await self._attempt(messages, tools, kwargs, retry_of=first_request)
+        result.retries += 1
+        return result
+
+    async def _attempt(self, messages, tools, kwargs, *, retry_of=None):
         if self.calls >= self.limit:
             self.request_limit_hit = True
             raise LLMError("真实任务基准达到模型请求上限", code="benchmark_request_limit")
@@ -328,11 +371,13 @@ class MeteredModel:
         bucket = self.by_model.setdefault(name, dict(requests=0, responses=0, elapsed_seconds=0,
             usage={"prompt_tokens": 0, "completion_tokens": 0}, usage_complete=True))
         bucket["requests"] += 1
-        record = dict(model=name, status="interrupted", prompt_tokens=None, completion_tokens=None,
+        record = dict(model=name, request_number=self.calls, status="interrupted", prompt_tokens=None, completion_tokens=None,
                       pricing=price_snapshot(self.config, name))
+        if retry_of is not None:
+            record["retry_of"] = retry_of
         started = time.monotonic()
         try:
-            result = await self.client.chat(messages, tools, **kwargs)
+            result = await tracked_chat(record, self.client, messages, tools, include_parent=True, **kwargs)
             record["status"] = "completed"
             for key in ("prompt_tokens", "completion_tokens"):
                 value = result.usage.get(key)
@@ -342,9 +387,18 @@ class MeteredModel:
                 record["cached_tokens"] = cached
             if (created := cache_creation_tokens(result.usage)) is not None:
                 record["cache_creation_tokens"] = created
-        except BaseException:
+        except BaseException as error:
             self.usage_complete = False
             bucket["usage_complete"] = False
+            record["error_type"] = type(error).__name__
+            if isinstance(error, LLMError):
+                record["error_code"] = error.code
+                if error.status is not None:
+                    record["http_status"] = error.status
+                if error.transport_error:
+                    record["transport_error"] = error.transport_error
+                if error.retry_after is not None:
+                    record["retry_after_seconds"] = error.retry_after
             raise
         finally:
             record["elapsed_ms"] = round((time.monotonic() - started) * 1000)
@@ -400,7 +454,8 @@ def _rollup(rows):
     completion_tokens = sum(r["usage"].get("completion_tokens", 0) for r in usage_rows) if len(usage_rows) == len(rows) and rows else None
     total_tokens = (prompt_tokens + completion_tokens) if prompt_tokens is not None and completion_tokens is not None else None
     recovery = {name: sum(r[name] for r in rows) if rows and all(type(r.get(name)) is int and r[name] >= 0 for r in rows)
-                else None for name in ("repair_rounds", "replans", "repeated_failures", "session_resumes", "agent_sessions")}
+                else None for name in ("repair_rounds", "replans", "repeated_failures", "session_resumes", "agent_sessions",
+                                       "play_game_calls", "review_playtest_calls")}
     # 服务商未逐次报告缓存命中时保持未知，不把缺失当作零命中。
     cached = (sum(r["cached_prompt_tokens"] for r in rows) if prompt_tokens is not None
               and all(type(r.get("cached_prompt_tokens")) is int for r in rows) else None)
@@ -459,7 +514,8 @@ async def run_case(case, spec, output, browser, config, args, knowledge_mode="of
     svc = Services.create(output / "home", model=model, harness_snapshot=harness)
     # Credentials stay in memory; the isolated settings file contains no model key.
     task_models = {key: getattr(args, key + "_model", "") or "" for key in ("routing", "focused", "complex")}
-    model_options = {key: config[key] for key in ("temperature", "max_tokens", "reasoning_effort", "explicit_cache", "model_limits") if key in config}
+    model_options = {key: config[key] for key in ("temperature", "max_tokens", "truncation_max_tokens",
+                                                  "reasoning_effort", "explicit_cache", "model_limits") if key in config}
     svc.settings.update({"llm": {**model_options, **({"base_url": config["base_url"]} if config.get("base_url") else {}),
                          "model": config["model"], "vision_model": config["model"], "task_models": task_models},
                          "concurrency": {"tasks": 1, "llm": 1},
@@ -528,6 +584,9 @@ async def run_case(case, spec, output, browser, config, args, knowledge_mode="of
         record["run_status"] = run["status"]
         if run.get("pause_reason"):
             record["pause_reason"] = run["pause_reason"]
+        started_tools = Counter(event["data"]["tool"] for event in svc.storage.iter_run_events(pid, run["id"])
+                                if event["type"] == "tool.started")
+        record.update(play_game_calls=started_tools["play_game"], review_playtest_calls=started_tools["review_playtest"])
         failures = refresh_failures(run)
         record.update(repair_rounds=run.get("recovery", {}).get("fixes", 0),
                       replans=run.get("recovery", {}).get("replans", 0),
@@ -717,7 +776,8 @@ async def execute(args, config=None):
                             engines=builtin["engines"], instructions=builtin["instructions"], activation="always")
         candidate = method.model_dump(exclude={"expected_version"})
         baseline = SkillInput(**{**candidate, "instructions": Path(baseline_path).read_text("utf-8-sig")})
-        skill_methods = {"baseline": dict(baseline.model_dump(exclude={"expected_version"}), id=builtin["id"], version=1),
+        skill_methods = {"baseline": dict(baseline.model_dump(exclude={"expected_version"}), id=builtin["id"],
+                                          version=getattr(args, "baseline_skill_version", None) or 1),
                          "candidate": dict(candidate, id=builtin["id"], version=builtin["version"])}
         snapshots["candidate"] = snapshots["baseline"]
         validations["candidate"] = validations["baseline"]
@@ -732,7 +792,7 @@ async def execute(args, config=None):
     modes = KNOWLEDGE_MODES if knowledge_setting == "compare" and args.mode == "live" else (
         ("on",) if knowledge_setting == "on" else ("off",))
     output = Path(args.output).resolve()
-    output.mkdir(parents=True, exist_ok=False)
+    benchmark_snapshot.prepare_output(output)
     harnesses = {}
     for arm, snapshot in snapshots.items():
         snapshot_file, validation_file = f"harnesses/{arm}.json", f"harnesses/{arm}-validation.json"
@@ -746,6 +806,7 @@ async def execute(args, config=None):
     expected = [dict(case=case["id"], kind=case["kind"], knowledge_mode=modes[0], repetition=rep, arm=arm)
                 for rep in range(1, args.repeat + 1) for case in cases for arm in snapshots] if comparing else []
     report = {"schema_version": 3, "status": "running", "mode": args.mode, "knowledge": knowledge_setting, "suite": spec,
+              **benchmark_snapshot.provenance(output),
               "harnesses": harnesses, "runtime": runtime, "expected": expected, "execution_order": [],
               "conditions": frozen_conditions, "conditions_sha": condition_sha,
               "execution_mode": getattr(args, "execution_mode", "team"),

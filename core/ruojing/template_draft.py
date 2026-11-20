@@ -7,7 +7,7 @@ from pathlib import PurePosixPath
 from pydantic import ValidationError
 
 from .game_templates import TemplateFields
-from .llm import LLMError, cache_creation_tokens, cached_tokens, parse_json
+from .llm import LLMError, cache_creation_tokens, cached_tokens, parse_json, tracked_chat
 from .pricing import price_snapshot
 from .usage import UsageLedger
 
@@ -72,7 +72,7 @@ async def draft_template(services, pid, selection):
     try:
         async with services.lanes.use("llm"):
             call["pricing"] = price_snapshot(services.settings.section("llm"), model)
-            reply = await asyncio.wait_for(services.model.chat([
+            reply = await asyncio.wait_for(tracked_chat(call, services.model, [
                 {"role": "user", "content": PROMPT + json.dumps(content, ensure_ascii=False)}], model=model), timeout=180)
         for key in ("prompt_tokens", "completion_tokens"):
             if type(reply.usage.get(key)) is int:

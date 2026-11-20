@@ -46,3 +46,12 @@ test('editing after undo discards only the redo branch', () => {
   const next = adjustmentHistory({ values: [1, 2, 3], index: 1 }, 4)
   assert.deepEqual(next, { values: [1, 2, 4], index: 2 })
 })
+
+test('tiny positive heights normalize exactly; a flat mesh has no editable height', () => {
+  const edit = { part_names: [], scale: 1, offset: [0, 0, 0] as [number, number, number], height_m: 1.85 }
+  for (const height of [1e-7, 0]) {
+    const root = new THREE.Mesh(new THREE.BoxGeometry(.1, height, .1))
+    const bounds = applyProportions(root, rememberTransforms(root), edit)
+    assert.ok(Math.abs(bounds.max.y - bounds.min.y - (height ? 1.85 : 0)) < 1e-6)
+  }
+})

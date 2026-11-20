@@ -35,6 +35,7 @@ def test_cache_tokens_are_subsets_not_extra_input_and_currencies_stay_separate()
 
 @pytest.mark.parametrize("patch,reason", [
     ({"pricing": None}, "price_missing"), ({"status": "failed"}, "request_unconfirmed"),
+    ({"network_attempts": 2}, "request_unconfirmed"),
     ({"prompt_tokens": None}, "usage_missing"), ({"completion_tokens": True}, "usage_missing"),
     ({"cached_tokens": None}, "cache_usage_missing"), ({"cache_creation_tokens": None}, "cache_usage_missing"),
     ({"cached_tokens": -1}, "usage_invalid"), ({"cache_creation_tokens": 1001}, "usage_invalid"),

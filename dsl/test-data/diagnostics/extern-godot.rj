@@ -1,0 +1,3 @@
+game Corpus 2d
+extern fn shake(amount: float)
+entity Player { on start { shake(1) } }

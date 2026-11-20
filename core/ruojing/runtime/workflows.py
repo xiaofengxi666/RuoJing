@@ -28,7 +28,8 @@ def direct_plan(project: dict, prompt: str, *, presentation: bool, production_ro
                      # 与制作人规划的「局部修改不要规划为重做整个游戏」一致：已有工程只改需求涉及的部分。
                      "这是已有工程：只修改需求涉及的代码，用 edit_file 局部修改，不重写整个文件或整站，"
                      "不新增需求以外的玩法、音效、美术重做或文件；保留其余行为并做回归。"
-                     if scope == "increment" or modifying else "实现需求中的核心循环、操作反馈与适用的开始/结算/重开，支持桌面和手机。")
+                     if scope == "increment" or modifying else "先做玩家第一次能主动做决定的片段，让输入、反馈和下一次选择接得上；"
+                     "再扩成需求中的核心循环与适用的开始/结算/重开，支持桌面和手机。")
     criteria = [
         dict(id="requirements", description="页面实现原始需求并说明资产来源与未完成边界", method="source_review",
              procedure="读取入口及相关实现，对照用户需求逐项检查；脚手架、占位按钮或缺失的必需模型不得通过。"),

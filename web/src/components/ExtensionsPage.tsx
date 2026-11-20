@@ -6,6 +6,7 @@ import type { BlenderRTExtension, MCPDiscovery, MCPFields, MCPServer, Plugin, Pl
 import Modal from './Modal'
 import { Failure, Field, Loading, Toggle, useUnsaved } from './settings/controls'
 import { PIXELFX_PLUGIN } from '../pixel-effects-plugin'
+import { engineMcpDraft } from '../engine-mcp'
 
 const blank = (): MCPFields => ({ name: '', description: '', enabled: false, trusted: false, transport: 'http', url: '', command: '', args: [], env: {}, headers: {}, roles: [] })
 const fields = (item: MCPFields): MCPFields => ({ name: item.name, description: item.description, enabled: item.enabled, trusted: item.trusted ?? false, transport: item.transport, url: item.url, command: item.command, args: [...item.args], env: { ...item.env }, headers: { ...item.headers }, roles: [...item.roles] })
@@ -41,7 +42,10 @@ export default function ExtensionsPage({ onEffects }: { onEffects: () => void })
     Promise.all([api.plugins(), api.mcps(), api.blenderRt()]).then(([packs, connections, channel]) => { setPlugins(packs); setServers(connections); setBlender(channel) }).catch(e => setError(errMsg(e)))
   }, [])
   useEffect(load, [load])
-  const edit = (item?: MCPServer) => { const form = formFor(item ?? blank()); setError(''); setEditor({ item, form, initial: JSON.stringify(form) }) }
+  const edit = (item?: MCPServer, engine?: 'ue' | 'unity') => {
+    const initial = formFor(item ?? blank()), form = engine ? formFor(engineMcpDraft(engine)) : initial
+    setError(''); setEditor({ item, form, initial: JSON.stringify(initial) })
+  }
   const close = () => { if (!busy && (!dirty || window.confirm('有尚未保存的 MCP 修改，确定放弃吗？'))) { setEditor(null); setError('') } }
   const change = (patch: Partial<MCPFields>) => setEditor(current => current ? { ...current, form: { ...current.form, values: { ...current.form.values, ...patch } } } : current)
   const textChange = (key: 'argsText' | 'envText' | 'headersText', value: string) => setEditor(current => current ? { ...current, form: { ...current.form, [key]: value } } : current)
@@ -148,7 +152,10 @@ export default function ExtensionsPage({ onEffects }: { onEffects: () => void })
         {plugins?.length === 0 && <div className="pref-empty"><Puzzle size={32}/><strong>为你的工作室添一套新方法</strong><p>下载示例了解格式，修改技能内容后即可导入。</p><button className="btn" onClick={() => file.current?.click()}><Plus size={15}/>添加第一个插件</button></div>}
       </> : <>
         <div className="pref-callout"><Plug size={22}/><div><strong>连接专家可以调用的外部工具</strong><p>支持 Streamable HTTP 与本地 stdio 服务。测试连接会连接服务或启动填写的命令；启用后，指定专家可在任务中调用服务提供的工具。</p></div></div>
-        <div className="extension-toolbar"><span>已配置 {servers?.length ?? 0} 个服务</span><button className="btn primary" disabled={busy || !!testing} onClick={() => edit()}><Plus size={15}/>添加 MCP</button></div>
+        <div className="extension-toolbar"><span>已配置 {servers?.length ?? 0} 个服务</span>
+          <button className="btn" disabled={busy || !!testing} title="Unreal 编辑器的本机 HTTP 服务" onClick={() => edit(undefined, 'ue')}><Plug size={15}/>接入 Unreal MCP</button>
+          <button className="btn" disabled={busy || !!testing} title="按 Unity 工程的 Gateway 配置填写命令与参数" onClick={() => edit(undefined, 'unity')}><Plug size={15}/>接入 Unity Gateway</button>
+          <button className="btn primary" disabled={busy || !!testing} onClick={() => edit()}><Plus size={15}/>添加 MCP</button></div>
         {!servers && !error && <Loading/>}
         <div className="capability-grid">{servers?.map(item => <article className="capability-card" key={item.id}><div className="capability-card-meta"><Plug size={21}/><span className="pref-tag">{item.transport === 'http' ? 'HTTP' : 'stdio'}</span><span className="pref-tag">{item.trusted ? '已信任' : '需确认'}</span></div><h3>{item.name}</h3><p>{item.description}</p><small>{item.roles.length ? item.roles.map(id => roles.find(role => role.id === id)?.name ?? id).join(' · ') : '所有专家'}</small><Toggle label={`启用 ${item.name}`} checked={item.enabled} disabled={busy || !!testing} onChange={enabled => void toggleMcp(item, enabled)}/><div className="capability-card-actions"><button className="btn small" disabled={busy || !!testing} onClick={() => edit(item)}><Pencil size={14}/>配置</button><button className="btn small" disabled={busy || !!testing} onClick={() => void test(item)}><FlaskConical size={14}/>{testing === item.id ? '连接中…' : '测试连接'}</button><button className="btn small danger" aria-label={`移除 ${item.name}`} disabled={busy || !!testing} onClick={() => void removeMcp(item)}><Trash2 size={14}/></button></div>{results[item.id] && <details className="mcp-tools"><summary>连接成功 · {results[item.id].tools.length} 个工具{results[item.id].truncated && '（仅显示前 100 个）'}</summary>{results[item.id].tools.map((tool, index) => <div key={`${tool.name}-${index}`}><strong>{tool.name}</strong><p>{tool.description}</p></div>)}{!results[item.id].tools.length && <p>服务连接正常，未提供可调用工具。</p>}</details>}</article>)}</div>
         {servers?.length === 0 && <div className="pref-empty"><Plug size={32}/><strong>连接第一个 MCP 服务</strong><p>填写服务地址，或本地可执行程序与参数。</p><button className="btn" onClick={() => edit()}><Plus size={15}/>添加 MCP</button></div>}

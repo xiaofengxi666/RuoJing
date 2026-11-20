@@ -16,7 +16,7 @@ const port = await new Promise(resolve => { const server = createServer(); serve
 const base = `http://127.0.0.1:${port}`, token = 'isolated-character-workflow-fixture-0123456789'
 const env = { ...process.env, RUOJING_HOME: path.join(output, 'data'), RUOJING_AUTH_TOKEN: token, RUOJING_CREATOR_ORIGINS: base, RUOJING_WEB_DIST: path.join(output, 'web'), PYTHONIOENCODING: 'utf-8' }
 delete env.RUOJING_CREATOR_HOSTS
-const child = spawn(process.env.RUOJING_PYTHON || 'D:/dev/Python3.12.8/python.exe', ['-B', 'scripts/serve_character_workflow_acceptance.py', '--port', String(port), ...(studio ? ['--studio'] : [])], { cwd: path.join(root, 'core'), env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })
+const child = spawn(process.env.RUOJING_PYTHON || path.join(root, process.platform === 'win32' ? '.venv/Scripts/python.exe' : '.venv/bin/python'), ['-B', 'scripts/serve_character_workflow_acceptance.py', '--port', String(port), ...(studio ? ['--studio'] : [])], { cwd: path.join(root, 'core'), env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })
 let browser, log = ''
 child.stdout.on('data', c => { log += c.toString() }); child.stderr.on('data', c => { log += c.toString() })
 const checks = [], mark = text => { checks.push(text); console.log('PASS: ' + text) }
@@ -137,7 +137,7 @@ try {
     await click('.cw-external button[type=submit]')
     await waitFor(`!!document.querySelector('.cw-checks') && !document.querySelector('.cw-external')`, 'external stage review')
     if (studio && stage === 'materials') {
-      await clickText('.cw-panel-tabs button', 'Blender')
+      await clickText('.cw-panel-tabs button', '工具')
       await clickText('.cw-blender-connection button', '启动并连接 Blender')
       await waitFor(`document.querySelector('.cw-blender-connection [role=status]')?.textContent.includes('已连接')`, 'Blender launch control')
       await clickText('.cw-blender-connection button', '检测连接')
@@ -170,8 +170,9 @@ try {
       await click('.cw-manual-return button[type=submit]')
       await waitFor(`document.querySelector('select[aria-label="阶段尝试记录"]')?.selectedOptions[0].textContent.includes('Blender 编辑') && !!document.querySelector('.cw-checks')`, 'Blender return queued for review')
       await evaluate(`document.querySelector('select[aria-label="阶段尝试记录"]').dispatchEvent(new Event('change', { bubbles: true }))`)
-      await clickText('.cw-panel-tabs button', 'Blender')
+      await clickText('.cw-panel-tabs button', '工具')
       await field('textarea[aria-label="Blender 修改要求"]', '保留已有纹理，调整头身比例并导出本阶段模型。', 'textarea')
+      await waitFor(`document.querySelector('.cw-blender-edit > button')?.disabled === false`, 'Blender extension capability loaded')
       await click('.cw-blender-edit > button')
       await waitFor(`!!document.querySelector('select[aria-label="工作台处理 blender_rt_do"]')`, 'native Blender action waits for approval', 15000)
       assert.equal(await evaluate(`document.querySelector('.cw-recovery > button').disabled`), true)

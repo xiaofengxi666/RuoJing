@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { History, Moon, RefreshCw, RotateCcw } from 'lucide-react'
 import { api, errMsg } from '../api'
 import { useEvents, type Subscribe } from '../events'
-import type { MemoryDream, Project, ProjectMemory, ProjectVersion, VersionDetail } from '../types'
+import type { MemoryDream, Project, ProjectBaseline, ProjectMemory, ProjectVersion, VersionDetail } from '../types'
+import { BaselineEditor, BaselineResults } from './ProjectBaselines'
 import ExperienceDetails from './ExperienceDetails'
 import AcceptanceDetails from './AcceptanceDetails'
 import IterationPanel from './IterationPanel'
@@ -20,6 +21,8 @@ export default function HistoryPanel({ project, subscribe, onRestored }: {
   const [versions, setVersions] = useState<ProjectVersion[]>([])
   const [memories, setMemories] = useState<ProjectMemory[]>([])
   const [memoryEnabled, setMemoryEnabled] = useState(true)
+  const [baselines, setBaselines] = useState<{ items: ProjectBaseline[]; limit: number }>({ items: [], limit: 0 })
+  const supportsBaselines = project.engine === 'web' || project.engine === 'dsl'
   const [revision, setRevision] = useState('')
   const [sourceRevision, setSourceRevision] = useState('')
   const [detail, setDetail] = useState<VersionDetail | null>(null)
@@ -38,15 +41,18 @@ export default function HistoryPanel({ project, subscribe, onRestored }: {
 
   const refresh = useCallback(async () => {
     try {
-      const [result, memory, dream] = await Promise.all([api.versions(project.id), api.projectMemories(project.id), api.memoryDreams(project.id)])
+      const [result, memory, dream, baselineList] = await Promise.all([api.versions(project.id), api.projectMemories(project.id), api.memoryDreams(project.id),
+        supportsBaselines ? api.playtestBaselines(project.id) : null])
       if (!mounted.current) return
       setVersions(result.versions); setRevision(result.current_revision); setError('')
       setSourceRevision(result.current_source_revision ?? result.current_revision)
       setMemories(memory.items); setMemoryEnabled(memory.enabled); setDreams(dream)
+      if (baselineList) setBaselines(baselineList)
     } catch (e) { if (mounted.current) setError(errMsg(e)) }
-  }, [project.id])
+  }, [project.id, supportsBaselines])
   useEffect(() => { refresh() }, [refresh])
   useEvents(subscribe, ev => {
+    if (ev.type === 'project.baselines') { void refresh(); return }
     if (['project.version', 'project.memory', 'project.restored', 'connection.restored', 'file.updated'].includes(ev.type)) {
       setConfirming(false); refresh()
     }
@@ -68,6 +74,16 @@ export default function HistoryPanel({ project, subscribe, onRestored }: {
       setNotice('已恢复工程，原状态已自动备份。可在恢复记录中查看差异。')
       setConfirming(false); await refresh(); await view(result.version.id); onRestored()
     } catch (e) { setError(errMsg(e)); setConfirming(false) }
+    finally { setBusy(false) }
+  }
+  const saveBaseline = async (evidenceId: string, target?: ProjectBaseline) => {
+    if (!detail || busy) return
+    setBusy(true); setError(''); setNotice('')
+    try {
+      const item = target ? await api.replaceBaseline(project.id, target, detail.id, evidenceId) : await api.pinBaseline(project.id, detail.id, evidenceId)
+      setNotice(`已保留「${item.scenario.name}」修订 ${item.revision}；从下一次提交的运行生效。`)
+      await refresh()
+    } catch (e) { await refresh(); setError(errMsg(e)) }
     finally { setBusy(false) }
   }
   const toggleMemory = async (item: ProjectMemory) => {
@@ -117,6 +133,12 @@ export default function HistoryPanel({ project, subscribe, onRestored }: {
     {project.history_error && <p className="history-error" role="alert">上次恢复尚未完成：{project.history_error}</p>}
     {error && <p className="history-error" role="alert">{error}</p>}
     {notice && <p role="status">{notice}</p>}
+    {supportsBaselines && <details className="project-baselines"><summary>玩法回归基线 · {baselines.items.length} 条</summary>
+      {!baselines.items.length && <p className="muted">暂无保留的玩法场景。</p>}
+      {baselines.items.map(item => <div key={item.id} className="version-change"><b>{item.scenario.name}</b> · {item.scenario.device === 'mobile' ? '手机' : '桌面'} · 修订 {item.revision}{' '}
+        <button disabled={busy} onClick={() => view(item.version_id)}><History size={14}/>查看来源版本</button>
+      </div>)}
+    </details>}
     <details className="project-memories"><summary>项目记忆 · {memories.filter(m => active(m) || recurring(m)).length} 条可参考{staleCount ? ` · ${staleCount} 条待核对` : ''}{recurCount ? ` · ${recurCount} 条可能复发` : ''}{!memoryEnabled ? ' · 全局记忆已关闭' : ''}</summary>
       <p className="muted">自动保留设计决定、用户修正、否定方案与失败经验。已解决的问题和已被取代的决定不再用于新任务；已开始的运行保留当时引用的记录。工程恢复到更早版本后，被撤回改动中的设计决定标为待核对，只在相关时附注引用；历史问题照常参考，若记录或解决它的版本被撤回，则提示可能复发，已解决的也重新参考。恢复回来或确认后自动解除。</p>
       <div className="memory-dream" aria-label="Dream 记忆整理">
@@ -192,9 +214,11 @@ export default function HistoryPanel({ project, subscribe, onRestored }: {
           <IterationPanel project={project} filterRevision={detail.evidence_revision ?? detail.revision} readOnly/>
           <AcceptanceDetails contract={detail.evidence.acceptance} history={detail.evidence.acceptance_history}
             results={[...detail.evidence.tasks].reverse().find(t => t.qa?.acceptance_results)?.qa?.acceptance_results}/>
+          <BaselineResults version={detail}/>
+          {supportsBaselines && <BaselineEditor key={detail.id} version={detail} items={baselines.items} limit={baselines.limit} busy={busy} save={saveBaseline}/>}
           {detail.evidence.tasks.map((t, index) => <div key={t.id}>
             {t.qa && <p><b>{t.title} · {t.qa.passed ? 'QA 通过' : 'QA 未通过'}</b>：{t.qa.summary}</p>}
-            <ExperienceDetails report={t.experience} attempts={t.playtests} decisions={detail.evidence.steering}
+            <ExperienceDetails report={t.experience} attempts={t.playtests} comparisons={t.strategy_comparisons} decisions={detail.evidence.steering}
               earlier={detail.evidence.tasks.slice(0, index).flatMap(item => item.experience?.evidence ?? [])}/>
           </div>)}
           <div className="version-changes">{!detail.changes.length && <p className="muted">工程内容没有变化。</p>}

@@ -1,0 +1,3 @@
+game Corpus 2d
+state score: int = 0
+entity Player { on start { score += 1 } }

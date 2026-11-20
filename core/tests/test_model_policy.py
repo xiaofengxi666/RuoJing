@@ -4,7 +4,7 @@ import pytest
 
 from conftest import reply
 from ruojing.llm import LLMError, OpenAICompatible
-from ruojing.model_policy import ModelCapabilityError, prepare_request
+from ruojing.model_policy import ModelCapabilityError, ModelContextError, prepare_request
 from ruojing.runtime.agent import Agent
 from ruojing.runtime.budget import RunTokenBudget
 from ruojing.runtime.tools import ToolContext, registry
@@ -32,6 +32,16 @@ def test_explicit_incompatible_requests_fail_before_dispatch(caps, messages, too
         asyncio.run(model.chat(messages, tools, reasoning_effort=effort))
     assert caught.value.code == "model_capability"
     assert not model._clients
+
+
+def test_builtin_window_and_user_override_apply_before_dispatch():
+    messages = [{"role": "user", "content": "x" * 30_000}]
+    cfg = {"model": "moonshot-v1-8k", "max_tokens": 4096}
+    assert 256 <= prepare_request(cfg, messages)[0] < 1000
+    cfg["model_limits"] = [{"pattern": "moonshot", "context_window": 4096}]
+    with pytest.raises(ModelContextError, match="4096"):
+        prepare_request(cfg, messages)
+    assert prepare_request(cfg, messages, model="unmatched")[0] == 4096
 
 
 def test_unknown_capabilities_stay_compatible_and_output_limits_take_the_minimum():
@@ -74,7 +84,8 @@ def test_injected_model_obeys_output_and_reasoning_constraints(services):
 
 
 @pytest.mark.parametrize("patch", [{"tools": "false"}, {"vision": 0}, {"reasoning": 1},
-                                  {"context_window": "32000"}, {"max_output": 1024.5}])
+                                  {"context_window": "32000"}, {"max_output": 1024.5},
+                                  {"tool_output_tokens": 255}, {"tool_output_tokens": 12001}, {"tool_output_tokens": "1024"}])
 def test_capabilities_and_limits_have_strict_types(services, patch):
     svc = services(lambda *_: reply())
     cfg = config()

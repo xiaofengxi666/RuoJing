@@ -4,10 +4,13 @@ import json
 import os
 import shutil
 import threading
+from collections.abc import Callable
 from pathlib import Path
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
+from .agent_features import AGENT_FEATURES
+from .credentials import SecretFilter, settings_secrets
 from .quality import Quality
 
 MASK = "***"
@@ -47,16 +50,14 @@ DEFAULTS = {
                 # Optional; see source_dir() for the environment fallbacks.
                 "godot_source": "", "cocos_source": ""},
     "concurrency": {"tasks": 2, "subagents": 2, "llm": 4, "image": 2, "model3d": 2, "blender": 1, "engine": 1},
-    "agent": {"max_steps": 24, "max_fix_rounds": 2, "max_replans": 1, "context_budget": 160000,
-              "max_parallel_tools": 4, "llm_compaction": True, "max_context_retries": 3,
-              "max_continuations": 1, "max_task_output_tokens": 262144, "max_task_seconds": 1800,
+    "agent": {"max_steps": 24, "max_fix_rounds": 2, "context_budget": 160000,
+              "max_parallel_tools": 4, "max_context_retries": 3,
+              "max_task_output_tokens": 262144, "max_task_seconds": 1800,
               "max_subagents": 4, "max_subagent_steps": 8, "max_subagent_output_tokens": 8192,
               "max_subagent_seconds": 300,
               # 0 disables the run-level cap; prompt + completion tokens across the whole run.
               "max_run_tokens": 0,
-              # 对照实验开关，默认保持原流程：步数用完且有新进展时在原会话续跑的次数（0 关闭，改为重新规划）；
-              # 自动安排的 Web 需求跳过制作人规划，直接交给网页工程师并保留试玩与 QA。
-              "max_session_resumes": 0, "auto_direct_web": False},
+              **{key: feature.default for key, feature in AGENT_FEATURES.items() if feature.stage != "已移除"}},
     "creation": {"engine": "web", "dimension": "2d", "mode": "agent", "quality": "high", "project_directory": ""},
     "appearance": {"theme": "light", "reduce_motion": False},
     "memory": {"enabled": True, "items": []},
@@ -108,6 +109,7 @@ class ModelLimit(BaseModel):
     pattern: str = Field(min_length=1, max_length=200)
     context_window: int = Field(ge=4_096, le=4_000_000, strict=True)
     max_output: int = Field(ge=256, le=1_000_000, strict=True)
+    tool_output_tokens: int | None = Field(None, ge=256, le=12000, strict=True)
     vision: bool | None = Field(None, strict=True)
     tools: bool | None = Field(None, strict=True)
     reasoning: bool | None = Field(None, strict=True)
@@ -163,7 +165,7 @@ class MemorySettings(BaseModel):
 
 class CreationSettings(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    engine: Literal["web", "godot", "aot", "wechat", "android", "cocos", "unity", "unreal"] = "web"
+    engine: Literal["web", "dsl", "godot", "aot", "wechat", "android", "cocos", "unity", "unreal"] = "web"
     dimension: Literal["2d", "3d"] = "2d"
     mode: Literal["agent", "auto", "team", "expert"] = "agent"
     quality: Quality = "high"
@@ -242,7 +244,7 @@ def validate_settings(data: dict) -> dict:
         if key in seen_patterns:
             raise ValueError(f"模型匹配串重复：{limit.pattern}")
         seen_patterns.add(key)
-        limits.append(limit.model_dump())
+        limits.append(limit.model_dump(exclude={"tool_output_tokens"} if limit.tool_output_tokens is None else set()))
     data["llm"]["model_limits"] = limits
     prices, seen_prices = [], set()
     for item in data["llm"].get("model_prices", []):
@@ -321,6 +323,7 @@ class Settings:
         self._lock = threading.Lock()
         stored = json.loads(self.path.read_text("utf-8")) if self.path.is_file() else {}
         self._data = _merge(DEFAULTS, stored, keep_masked=False)
+        self.redact = SecretFilter(settings_secrets(self._data, SECRET_KEYS))
 
     def get(self, dotted: str, default=None):
         node = self._data
@@ -344,6 +347,7 @@ class Settings:
             tmp = self.path.with_suffix(".tmp")
             tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), "utf-8")
             os.replace(tmp, self.path)
+            self.redact = SecretFilter(settings_secrets(data, SECRET_KEYS))
             self._data = data
         return self.masked()
 
@@ -357,11 +361,14 @@ def source_dir(settings: "Settings", key: str, env: str) -> Path | None:
     return None
 
 
-def find_executable(configured: str, env: str, names: list[str], candidates: list[str] = ()) -> str | None:
+def find_executable(configured: str, env: str, names: list[str], candidates: list[str] = (), *,
+                    resolve_hint: Callable[[Path], Path | None] | None = None) -> str | None:
     """Explicit setting, then env var, then PATH, then well-known install locations."""
     for value in (configured, os.environ.get(env, "")):
-        if value and Path(value).is_file():
-            return str(Path(value))
+        if value:
+            path = resolve_hint(Path(value)) if resolve_hint else Path(value)
+            if path and path.is_file():
+                return str(path)
     for name in names:
         found = shutil.which(name)
         if found:

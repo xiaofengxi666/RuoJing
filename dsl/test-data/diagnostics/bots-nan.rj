@@ -1,0 +1,11 @@
+game NotANumber 2d
+state count: float = 0
+state average: float = 0
+entity Player {
+  collider box { width 1 height 1 }
+  on update {
+    move(input.axis2("move") * 4)
+    if time > 0.5 { average = 10 / count }
+  }
+}
+spawn Player at (0, 0)

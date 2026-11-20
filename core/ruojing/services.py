@@ -15,6 +15,7 @@ from .events import EventBus, now
 from .llm import ChatModel, OpenAICompatible, image_part, parse_json
 from .library import Library
 from .modeling import gltf
+from .modeling.clip_merge import merge_clips
 from .modeling.blender import Blender
 from .modeling.blender_gui import BlenderGUI
 from .modeling.spec import ModelSpec
@@ -75,7 +76,7 @@ class Services:
     _engine_status_lock: threading.Lock = field(default_factory=threading.Lock, init=False, repr=False)
 
     def __post_init__(self):
-        self.model = ObservedModel(self.model, self.settings, self.operations)
+        self.model = ObservedModel(self.model, self.settings, self.operations, redact=self.redact)
         from .runtime.rollout import RecoveryRequired, RunLease
         for project in self.storage.list_projects():
             try:
@@ -109,9 +110,16 @@ class Services:
         from .modeling.scene_observer import SceneObserver
         self.scene_observer = SceneObserver(self)
 
+    def redact(self, text: str) -> str:
+        return self.library.redact(self.settings.redact(text))
+
     def context_snapshot(self, project, prompt, skill_ids=None, **kwargs):
         workspace = self.workspaces.get(project["id"]) if project.get("id") else None
-        return self.library.snapshot(project, prompt, self.settings, skill_ids, workspace=workspace, **kwargs)
+        rules = None
+        if workspace and kwargs.get("knowledge_enabled", True):
+            rules = self.storage.project_instructions(project["id"])
+        return self.library.snapshot(project, prompt, self.settings, skill_ids, workspace=workspace,
+                                     project_rules=rules, **kwargs)
 
     def reload(self) -> None:
         limits = self.settings.section("concurrency")
@@ -384,14 +392,14 @@ class Services:
         """给制作人看的角色动画管线可用性：避免规划了绑骨/精灵图任务却在执行时才发现没有配置。"""
         riggers = [cls.name for provider_id, cls in model3d_providers.PROVIDERS.items()
                    if cls.rig_types and cls(self.settings.get(f"model3d.{provider_id}", {})).configured()]
-        blender = bool(self.blender.executable())
         rig = (f"可用（{'、'.join(riggers)}；按次计费，人形约 20–90 credits/角色）" if riggers
                else "不可用：未配置 Tripo 或 Meshy")
-        sprites = ("可用" if riggers and blender
-                   else "不可用：" + "、".join(x for x, ok in (("需要绑骨服务", riggers), ("未找到 Blender", blender)) if not ok))
+        sprites = ("可用（Blender）" if self.blender.executable() else "可用（本机浏览器 / three.js）"
+                   if self.engines["web"].browser() else "不可用：请配置 Blender 或 Edge / Chrome")
         return ("# 角色动画管线\n"
                 f"- 绑骨与标准动作（modeler · rig_and_animate）：{rig}\n"
                 f"- 3D 转精灵图与动画评审（modeler · render_sprites / review_animation）：{sprites}\n"
+                "- 已有精灵图可直接生成评审总览；视觉评审需要可用的视觉模型。\n"
                 "不可用时不要安排这些任务，改用静态精灵/模型加代码动画（缩放、位移、闪烁），并在方案说明里告知用户。")
 
     def _rig_provider(self, asset: dict, rig_type: str | None) -> str:
@@ -405,7 +413,7 @@ class Services:
 
     async def rig_and_animate(self, pid: str, asset_id: str, *, motions: list[str], rig_type: str | None = None,
                               provider: str | None = None, height: float = 1.7, name: str = "") -> dict:
-        """服务商绑骨并套用标准动作 → 剪辑改成标准动作名 → 多文件时 Blender 合并 → 验收通过才入库。"""
+        """服务商绑骨并套用标准动作，合并同骨架剪辑，验收通过后入库。"""
         asset = self.storage.get_asset(pid, asset_id)
         if asset["kind"] != "model":
             raise ValueError("只能给 3D 模型资产绑骨")
@@ -436,26 +444,18 @@ class Services:
         clips = [m for f in animated.files for m in f.motions]
         files = [gltf.rename_animations(f.data, f.motions) for f in animated.files]
         out = self.storage.new_asset_path(pid, "model", ".glb", name or f"{asset['name'][:20]}_rigged")
-        if len(files) == 1:
-            out.write_bytes(files[0])
-        else:
-            if not self.blender.executable():
-                raise model3d_providers.Model3DError("服务商按动作分文件返回，合并需要 Blender（设置 → 引擎路径）")
-            with tempfile.TemporaryDirectory() as tmp:
-                parts = []
-                for index, data in enumerate(files):
-                    parts.append(Path(tmp) / f"part{index}.glb")
-                    parts[-1].write_bytes(data)
-                async with self.lanes.use("blender"):
-                    await self.blender.call("merge_clips", paths=[str(p) for p in parts], clips=clips, out_glb=str(out))
-        report = gltf.rig_report(out.read_bytes())
+        try:
+            data = files[0] if len(files) == 1 else await asyncio.to_thread(merge_clips, files)
+        except gltf.GLBError as error:
+            raise model3d_providers.Model3DError(str(error)) from error
+        report = gltf.rig_report(data)
         found = {c["name"]: c for c in report["clips"]}
         problems = ([] if report["skinned"] else ["没有蒙皮骨架"]) + [
             f"缺少动作 {m}" if m not in found else f"动作 {m} 时长为 0" for m in clips
             if m not in found or found[m]["duration"] <= 0]
         if problems:
-            out.unlink(missing_ok=True)
             raise model3d_providers.Model3DError("绑骨结果未通过验收：" + "；".join(problems))
+        _atomic_write(out, data)
         meta = {"parent_asset_id": asset_id, "rig_type": animated.rig_type, "bones": report["bones"],
                 "clips": report["clips"], "unsupported_motions": animated.unsupported,
                 "provider_task_ids": animated.task_ids, "credits": animated.credits, "rig_input": animated.input}
@@ -472,11 +472,32 @@ class Services:
         observation["artifacts"].append(result["id"])
         return result
 
+    def _model_clips(self, pid, asset):
+        if asset["kind"] != "model":
+            return []
+        recorded = asset["meta"].get("clips")
+        if recorded:
+            return [clip["name"] for clip in recorded]
+        return gltf.animation_names(self.storage.asset_path(pid, asset).read_bytes())
+
+    async def _model_render(self, operation, **args):
+        if self.blender.executable():
+            async with self.lanes.use("blender"):
+                return await self.blender.call(operation, **({"timeout": 1800} if operation == "sprites" else {}), **args)
+        from .modeling import web_capture
+        if operation == "contact_sheet":
+            return await asyncio.to_thread(web_capture.contact_sheet, **args)
+        browser = self.engines["web"].browser()
+        if not browser:
+            raise ValueError("模型渲染需要 Blender 或本机 Edge / Chrome，请在引擎设置中配置路径")
+        async with self.lanes.use("engine"):
+            return await web_capture.render(browser, operation, **args)
+
     async def render_sprites(self, pid: str, asset_id: str, *, clips: list[str] | None = None, view: str = "side",
                              frame_height: int = 128, fps: int = 12, style: str = "smooth", name: str = "") -> dict:
         """把带动画的模型渲染成精灵图（每个动作一行）和帧信息；有空白帧时不入库。"""
         asset = self.storage.get_asset(pid, asset_id)
-        available = [c["name"] for c in asset["meta"].get("clips", [])]
+        available = self._model_clips(pid, asset)
         if asset["kind"] != "model" or not available:
             raise ValueError("只能渲染带动画剪辑的模型，先用 rig_and_animate 绑骨")
         clips = clips or available
@@ -484,10 +505,8 @@ class Services:
         if unknown:
             raise ValueError(f"模型里没有这些动作：{'、'.join(unknown)}（可用：{'、'.join(available)}）")
         png = self.storage.new_asset_path(pid, "image", ".png", name or f"{asset['name'][:20]}_{view}")
-        async with self.lanes.use("blender"):
-            result = await self.blender.call("sprites", timeout=1800, path=str(self.storage.asset_path(pid, asset)),
-                                             out_png=str(png), clips=clips, view=view, frame_height=frame_height,
-                                             fps=fps, style=style)
+        result = await self._model_render("sprites", path=str(self.storage.asset_path(pid, asset)), out_png=str(png),
+                                          clips=clips, view=view, frame_height=frame_height, fps=fps, style=style)
         hard = [i["detail"] for i in result["issues"] if i["hard"]]
         if hard:
             png.unlink(missing_ok=True)
@@ -501,7 +520,8 @@ class Services:
             sheet["render_manifest"] = result["render_manifest"]
         _atomic_write(png.with_suffix(".json"), json.dumps(sheet, ensure_ascii=False, indent=1).encode("utf-8"))
         return self.storage.add_asset(pid, "image", png, name=name or f"{asset['name']}（{view} 精灵图）",
-                                      source="blender", prompt=asset.get("prompt", ""), preview=png,
+                                      source="threejs" if sheet.get("render_manifest", {}).get("renderer") == "three.js" else "blender",
+                                      prompt=asset.get("prompt", ""), preview=png,
                                       meta={"purpose": "spritesheet", "parent_asset_id": asset_id, "sheet": sheet,
                                             "sheet_file": png.with_suffix(".json").name,
                                             "issues": result["issues"]})
@@ -509,8 +529,7 @@ class Services:
     async def _views(self, glb: Path, *, px: int = 512, names: list[str] | None = None) -> Path | None:
         out_dir = glb.with_name(glb.stem + "_views")
         try:
-            async with self.lanes.use("blender"):
-                await self.blender.call("views", path=str(glb), out_dir=str(out_dir), px=px, names=names)
+            await self._model_render("views", path=str(glb), out_dir=str(out_dir), px=px, names=names)
         except Exception:  # noqa: BLE001 — previews are optional
             return None
         perspective = out_dir / "perspective.png"
@@ -591,11 +610,10 @@ class Services:
         glb = self.storage.asset_path(pid, asset)
         source_hash = content_revision(glb.read_bytes())
         out_dir = self.storage.project_dir(pid) / "runtime/visual" / ("model_" + uuid.uuid4().hex)
-        async with self.lanes.use("blender"):
-            rendered = await self.blender.call("views", path=str(glb), out_dir=str(out_dir), px=768)
+        rendered = await self._model_render("views", path=str(glb), out_dir=str(out_dir), px=768)
         views = [out_dir / f"{name}.png" for name in ("front", "side", "top", "perspective")]
         if not all(v.is_file() for v in views):
-            raise ValueError("无法渲染检查视图（需要 Blender）")
+            raise ValueError("渲染器未生成完整的四张检查视图")
         return await self._visual_critique(pid, asset, CRITIQUE_PROMPT.format(intent=intent),
             list(zip(views, ("正视", "侧视", "俯视", "透视"))), chat=chat,
             reference_asset_id=reference_asset_id, source_hash=source_hash, render_manifest=(rendered or {}).get("render_manifest"), reference_view=reference_view, review_context=review_context)
@@ -604,19 +622,14 @@ class Services:
         """动画视觉评审：精灵图直接用；带动画的模型先渲染一张斜 45° 的临时精灵图。都铺灰底画格线后交给视觉模型。"""
         asset = self.storage.get_asset(pid, asset_id)
         source_hash = content_revision(self.storage.asset_path(pid, asset).read_bytes())
-        if not self.blender.executable():
-            raise ValueError("动画评审需要 Blender（设置 → 引擎路径）")
         with tempfile.TemporaryDirectory() as tmp:
             sheet, issues = asset["meta"].get("sheet"), []
             if sheet:
                 png = self.storage.asset_path(pid, asset)
-            elif asset["kind"] == "model" and asset["meta"].get("clips"):
+            elif clips := self._model_clips(pid, asset):
                 png = Path(tmp) / "review.png"
-                async with self.lanes.use("blender"):
-                    result = await self.blender.call(
-                        "sprites", timeout=1800, path=str(self.storage.asset_path(pid, asset)), out_png=str(png),
-                        clips=[c["name"] for c in asset["meta"]["clips"]], view="three_quarter", frame_height=160,
-                        fps=6, style="smooth")
+                result = await self._model_render("sprites", path=str(self.storage.asset_path(pid, asset)), out_png=str(png),
+                                                  clips=clips, view="three_quarter", frame_height=160, fps=6, style="smooth")
                 sheet = {**result, "view": "three_quarter", "animations": result["clips"]}
                 issues = [{"severity": "high" if i["hard"] else "low", "clip": i["clip"], "frame": i["frame"],
                            "detail": i["detail"], "fix": "检查该动作或重新绑骨", "source": "render"}
@@ -624,10 +637,8 @@ class Services:
             else:
                 raise ValueError("只能评审精灵图或带动画剪辑的模型")
             contact = Path(tmp) / "contact.png"
-            async with self.lanes.use("blender"):
-                await self.blender.call("contact_sheet", png=str(png), out_png=str(contact),
-                                        frame_width=sheet["frame_width"], frame_height=sheet["frame_height"],
-                                        rows=len(sheet["animations"]), columns=sheet["columns"])
+            await self._model_render("contact_sheet", png=str(png), out_png=str(contact), frame_width=sheet["frame_width"],
+                                     frame_height=sheet["frame_height"], rows=len(sheet["animations"]), columns=sheet["columns"])
             rows = "\n".join(f"- 第 {a['row'] + 1} 行 {a['name']}：{a['frames']} 帧，时长 {a['duration']} 秒，"
                              f"loop={str(a['loop']).lower()}" for a in sheet["animations"])
             prompt = ANIMATION_PROMPT.format(view=sheet["view"], intent=intent, rows=rows)
@@ -676,7 +687,8 @@ class Services:
         return engine.asset_reference(relative), content_revision(data), extra
 
     # ---- builds ---------------------------------------------------------------------------------
-    async def build(self, pid: str, action: str, target: str | None = None, base_url: str = "", *, before_execute=None) -> dict:
+    async def build(self, pid: str, action: str, target: str | None = None, base_url: str = "", *, before_execute=None,
+                    frozen_web_revision: str | None = None) -> dict:
         if action not in {"detect", "open", "validate", "run", "export"}:
             raise ValueError("未知引擎操作")
         from .asset_lineage import require_current_imports
@@ -689,7 +701,8 @@ class Services:
         project = self.storage.get_project(pid)
         with self.operations.track(f"engine.{project['engine']}", action, self.settings.section("engines"),
                                    project_id=pid, target=target) as observation:
-            result = await self._build(pid, action, target, base_url, before_execute=before_execute, observation=observation)
+            result = await self._build(pid, action, target, base_url, before_execute=before_execute, observation=observation,
+                                       frozen_web_revision=frozen_web_revision)
             if action in {"validate", "run", "export"}:
                 await self.scene_observer.refresh_imports(pid)
                 require_current_imports(self.storage, pid)
@@ -703,7 +716,7 @@ class Services:
             return result
 
     async def _build(self, pid: str, action: str, target: str | None = None, base_url: str = "", *, before_execute=None,
-                     observation=None) -> dict:
+                     observation=None, frozen_web_revision: str | None = None) -> dict:
         started = asyncio.get_running_loop().time()
         project = self.storage.get_project(pid)
         engine = self.engine_for(project)
@@ -714,7 +727,23 @@ class Services:
             if observation is not None:
                 observation["invoked"] = True
             from .engines.toolchain import LocalToolchain
-            if isinstance(engine, LocalToolchain):
+            from .web_artifact import DSL_ENTRY, DSL_WEB, record_web_build, staged_web_files
+            preparing_web = (project["engine"] == "dsl" and frozen_web_revision is None and
+                             (action in {"validate", "run"} or action == "export" and target in {None, "web"}))
+            source_revision = self.storage.source_revision(pid) if preparing_web else None
+            if frozen_web_revision is not None:
+                from .verification import assert_revision
+                if project["engine"] != "dsl" or action not in {"validate", "run"} or target not in {None, "web"}:
+                    raise ValueError("只读网页验证仅支持检查或运行已生成的 DSL 网页")
+                files = assert_revision(self.storage, pid, frozen_web_revision)
+                if action == "validate":
+                    with staged_web_files(game_dir / DSL_WEB, files) as playable:
+                        result = await self.engines["web"].validate(playable)
+                else:
+                    result = await self._browser_smoke(pid, engine, base_url, DSL_ENTRY, snapshot=True)
+                result.target = "web"
+                assert_revision(self.storage, pid, frozen_web_revision)
+            elif isinstance(engine, LocalToolchain):
                 result = await engine.execute(action, game_dir, target)
             elif action in {"detect", "open"}:
                 from .engines.base import BuildResult
@@ -730,12 +759,23 @@ class Services:
                 if result.ok and getattr(engine, "browser_smoke", False):
                     native = result
                     result = await self._browser_smoke(pid, engine, base_url, engine.preview_path(game_dir))
+                    from .engines.base import merge_diagnostics
+                    result.diagnostics = merge_diagnostics(native.diagnostics, result.diagnostics)
+                    result.details = {**native.details, **result.details}
                     result.log = native.log + "\n\n" + result.log
                     result.target = native.target
                     result.artifacts = list(dict.fromkeys(native.artifacts + result.artifacts))
                     processes = native.usage.get("processes", 0) + result.usage.get("processes", 0)
                     result.usage = {**native.usage, **result.usage}
                     result.usage["processes"] = processes
+            files = result.details.pop("web_files", None)
+            if source_revision is not None and result.ok:
+                try:
+                    record_web_build(self.storage, pid, source_revision, files)
+                except (ValueError, OSError) as error:
+                    result.ok, result.error_code = False, "DSL_WEB_BUILD_UNCONFIRMED"
+                    result.log += f"\n无法确认本次网页产物：{error}"
+                    result.artifacts = []
         project = self.refresh_preview(pid)
         result.url = project.get("preview_url")
         result.usage = {**result.usage, "elapsed_ms": round((asyncio.get_running_loop().time() - started) * 1000)}
@@ -748,12 +788,13 @@ class Services:
             return static
         return await self._browser_smoke(pid, engine, base_url, "index.html")
 
-    async def _browser_smoke(self, pid: str, engine, base_url: str, relative: str):
+    async def _browser_smoke(self, pid: str, engine, base_url: str, relative: str, *, snapshot=False):
         self.console[pid] = []
         # The headless probe loads the page top-level, so the parent origin only scopes the
         # grant; fall back to a loopback origin when the service address is still unknown.
         parent = base_url or self.base_url or "http://127.0.0.1"
-        result = await engine.smoke(self.preview.grant(pid, relative, parent))
+        url = self.preview.snapshot(pid, relative, parent)["url"] if snapshot else self.preview.grant(pid, relative, parent)
+        result = await engine.smoke(url)
         await asyncio.sleep(0.2)
         errors = [e for e in self.console.get(pid, []) if e.get("level") == "error"]
         if errors:
@@ -763,4 +804,5 @@ class Services:
                                                   for e in errors[:30]) + "\n\n" + result.log
         elif result.ok:
             result.log = "页面加载并运行无报错。\n" + result.log
+        result.log = engine.map_locations(self.storage.game_dir(pid), result.log)
         return result

@@ -8,12 +8,13 @@ import pytest
 from pydantic import ValidationError
 
 from conftest import call, creator_client, reply, tool_results
-from ruojing.llm import ChatResult
+from ruojing.llm import ChatResult, LLMError
 from ruojing.runtime.agent import Agent
 from ruojing.runtime.budget import RunBudgetPause, RunTokenBudget
 from ruojing.runtime.rollout import JournalError, RecoveryRequired, SessionJournal, rollout_dir
 from ruojing.runtime.scheduler import execute
 from ruojing.runtime.team import Team
+from ruojing.runtime.tools import ToolContext
 from ruojing.submissions import ResumeIn, RunInput
 
 
@@ -108,6 +109,45 @@ def test_concurrent_requests_wait_for_shared_reservations(tmp_path, spent):
             assert calls == [700, 550]
         assert budget.snapshot()["used"] == spent * len(calls)
         assert budget.snapshot()["reserved"] == 0
+
+    asyncio.run(main())
+
+
+def test_quota_wakes_budget_waiter_without_dispatch_or_charge(services, tmp_path, monkeypatch):
+    svc = services(lambda messages, tools: reply("unused"))
+
+    async def main():
+        entered, waiting, release = asyncio.Event(), asyncio.Event(), asyncio.Event()
+        budget = RunTokenBudget(tmp_path, 800)
+        original_wait = budget.condition.wait
+        calls, pauses = [], []
+
+        async def wait():
+            waiting.set()
+            return await original_wait()
+
+        async def chat(messages, tools=None, **kwargs):
+            calls.append(messages)
+            entered.set()
+            await release.wait()
+            raise LLMError("insufficient quota", code="quota_exceeded", status=429)
+
+        monkeypatch.setattr(budget.condition, "wait", wait)
+        monkeypatch.setattr(svc.model, "chat", chat)
+        ctx = ToolContext(svc, "project", run_id="run", active_tool="inspect", token_budget=budget,
+                          should_pause=lambda: bool(pauses), request_pause=pauses.append)
+        first = asyncio.create_task(ctx.chat([], max_tokens=700))
+        await asyncio.wait_for(entered.wait(), 3)
+        second = asyncio.create_task(replace(ctx, active_call_id="second").chat([], max_tokens=700))
+        try:
+            await asyncio.wait_for(waiting.wait(), 3)
+        finally:
+            release.set()
+        outcomes = await asyncio.gather(first, second, return_exceptions=True)
+        assert [error.reason for error in outcomes] == ["quota_exceeded", "peer_pause"]
+        assert pauses == [outcomes[0]] and len(calls) == 1
+        assert budget.snapshot()["reserved"] == budget.snapshot()["used"] == 0
+        assert [entry["status"] for entry in budget.data["entries"]] == ["rejected"]
 
     asyncio.run(main())
 

@@ -197,7 +197,7 @@ test('automatic execution and model tiers survive backup without overriding manu
 
 test('model limits round trip with strict bounds', () => {
   const current = fixture()
-  const limits = [{ pattern: 'qwen', context_window: 32000, max_output: 4096, vision: true }]
+  const limits = [{ pattern: 'qwen', context_window: 32000, max_output: 4096, tool_output_tokens: 512, vision: true }]
   const next = readSettingsBackup(JSON.stringify({ llm: { model_limits: limits } }), current).next
   assert.deepEqual(next.llm.model_limits, limits)
   assert.deepEqual(readSettingsBackup(JSON.stringify(makeSettingsBackup(next)), current).next, next)
@@ -205,6 +205,8 @@ test('model limits round trip with strict bounds', () => {
     { llm: { model_limits: [{ pattern: '', context_window: 32000, max_output: 4096, vision: false }] } },
     { llm: { model_limits: [{ pattern: 'qwen', context_window: 1000, max_output: 4096, vision: false }] } },
     { llm: { model_limits: [{ pattern: 'qwen', context_window: 32000, max_output: 1, vision: false }] } },
+    { llm: { model_limits: [{ ...limits[0], tool_output_tokens: 12001 }] } },
+    { llm: { model_limits: [{ ...limits[0], tool_output_tokens: 255 }] } },
     { llm: { model_limits: [{ pattern: 'qwen', context_window: 32000, max_output: 4096, tools: 'false' }] } },
   ]) assert.throws(() => readSettingsBackup(JSON.stringify(patch), current))
 })

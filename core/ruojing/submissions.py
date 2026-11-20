@@ -25,6 +25,7 @@ class RunInput(BaseModel):
     mode: Literal["agent", "auto", "team", "expert"] = "team"
     expert_roles: list[str] | None = Field(None, min_length=1, max_length=12)
     generation_options: GenerationOptions | None = None
+    tool_profile: Literal["dsl_repair"] | None = None
     role: str | None = None
     team_id: str | None = Field(None, min_length=1, max_length=100)
     harness_id: str = Field("default", pattern=r"^[a-z][a-z0-9_-]{0,63}$")
@@ -109,7 +110,7 @@ class TaskGateway:
                                and not (key == "permission_mode" and value == "auto")
                                and not (key in {"creation_stage", "validation_brief", "feedback_id", "conversation_id"} and value is None)}
         fingerprint_payload = {key: value for key, value in fingerprint_payload.items()
-                               if not (key in {"expert_roles", "generation_options", "max_run_tokens"} and value is None)}
+                               if not (key in {"expert_roles", "generation_options", "max_run_tokens", "tool_profile"} and value is None)}
         def start(metadata, identity):
             if before_start:
                 before_start()

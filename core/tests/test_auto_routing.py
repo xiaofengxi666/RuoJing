@@ -225,7 +225,8 @@ def test_initial_planning_can_upgrade_once_but_quota_errors_start_no_tasks(servi
         run = team.start(pid, "调整速度并保留重开", mode="auto")
         await team.active[run["id"]]
         if quota:
-            assert run["status"] == "failed" and not run["tasks"]
+            assert run["status"] == "interrupted" and run["pause_reason"] == "quota_exceeded"
+            assert run["phase"] == "plan" and not run["tasks"] and run["recovery"]["replans"] == 0
             assert not any(call["model"] == "strong-code" for calls in run["session_model_calls"].values() for call in calls)
             assert '"speed":3' in svc.storage.read_game_file(pid, "settings.json")
         else:

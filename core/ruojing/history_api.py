@@ -5,6 +5,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from .history import HistoryError
+from .project_baselines import MAX_BASELINES
 from .run_status import EXECUTING
 from .runtime.rollout import RecoveryRequired, RunLease
 from .storage import FileConflictError
@@ -46,6 +47,45 @@ async def version(request: Request, pid: str, vid: str):
 
 class RestoreIn(BaseModel):
     expected_revision: str = Field(pattern=r"^[a-f0-9]{64}$")
+
+
+class BaselineSource(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    version_id: str = Field(pattern=r"^ver_[a-f0-9]{12}$")
+    evidence_id: str = Field(pattern=r"^pt_[a-f0-9]{32}$")
+
+
+class BaselineReplacement(BaselineSource):
+    expected_revision: int = Field(ge=1, strict=True)
+
+
+@router.get("/playtest-baselines")
+async def playtest_baselines(request: Request, pid: str):
+    return {"items": storage(request, pid).baselines.list(pid), "limit": MAX_BASELINES}
+
+
+def save_baseline(request, pid, body, replace_id=None):
+    store = storage(request, pid)
+    try:
+        item = store.baselines.save(pid, **body.model_dump(), replace_id=replace_id)
+    except KeyError:
+        raise HTTPException(404, "本项目没有对应版本、试玩记录或基线") from None
+    except (FileConflictError, HistoryError) as error:
+        raise HTTPException(409, str(error)) from None
+    except ValueError as error:
+        raise HTTPException(400, str(error)) from None
+    request.app.state.services.bus.publish("project.baselines", pid, {"id": item["id"], "revision": item["revision"]})
+    return item
+
+
+@router.post("/playtest-baselines")
+async def pin_baseline(request: Request, pid: str, body: BaselineSource):
+    return save_baseline(request, pid, body)
+
+
+@router.put("/playtest-baselines/{baseline_id}")
+async def replace_baseline(request: Request, pid: str, baseline_id: str, body: BaselineReplacement):
+    return save_baseline(request, pid, body, baseline_id)
 
 
 @router.get("/memories")

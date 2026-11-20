@@ -12,14 +12,14 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from ..capabilities import ENGINE_IDS, ROLE_IDS
+from ..capabilities import ENGINE_IDS, ROLE_IDS, SPECIALIST_SPECS
 from .roles import ROLES_DIR, Role, load_roles, shared_prompt
 from .tool_guides import ToolGuide, read_book
 from .hooks import HookRule, hooks
 from .peer_review import PeerReviewConfig
 
 HARNESS_ID = r"^[a-z][a-z0-9_-]{0,63}$"
-ENGINE_ROLES = frozenset({"godot_engineer", "web_engineer", "engine_engineer", "architect", "sound_designer",
+ENGINE_ROLES = frozenset({"godot_engineer", "web_engineer", "dsl_engineer", "engine_engineer", "architect", "sound_designer",
                           "vfx_engineer", "motion_designer", "qa", "playtester"})
 
 
@@ -60,8 +60,8 @@ class HarnessContent(BaseModel):
         if self.version == 1 and (self.tool_guides or self.hooks or self.peer_review != PeerReviewConfig()):
             raise ValueError("工具指南、Hook 和互评配置需要 Harness v2")
         hooks.validate([rule.model_dump() for rule in self.hooks])
-        if set(self.roles) != ROLE_IDS:
-            raise ValueError("harness 必须包含全部内置角色：" + ", ".join(sorted(ROLE_IDS)))
+        if self.roles.keys() not in (ROLE_IDS, ROLE_IDS - SPECIALIST_SPECS.keys()):
+            raise ValueError("harness 必须包含全部内置角色或完整的历史基础阵容：" + ", ".join(sorted(ROLE_IDS)))
         for identity, role in self.roles.items():
             if identity != role.id or not role.prompt.strip() or not role.name.strip():
                 raise ValueError(f"角色 {identity} 的 id、名称或正文无效")

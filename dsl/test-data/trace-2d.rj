@@ -1,0 +1,60 @@
+game 迷宫追逐 2d
+material Hero { color #4f8cff }
+material Gold { color #ffc83d }
+material Wall { color #3a3f4b }
+material Foe { color #ff5533 opacity 0.8 }
+state score: int = 0
+state hits: int = 0
+state ticks: int = 0
+state origin: vec2 = (0, 0)
+fn towards(a: vec3, b: vec3, s: float): vec2 {
+  let d = b - a
+  if len(d) < 0.001 { return (0, 0) }
+  let n = norm(d)
+  return (n.x * s, n.y * s)
+}
+entity Player {
+  mesh box { width 0.9 height 0.9 material Hero }
+  collider box { width 0.9 height 0.9 }
+  prop speed: float = 5
+  prop dash: float = 0
+  on update {
+    let v = input.axis2("move")
+    move(v * (speed + dash))
+    face(v)
+    dash = max(0, dash - 20 * dt)
+    origin = (position.x, position.y)
+  }
+  on input("action") { dash = 6; impulse((3, 0, 0)) }
+  on collide(pickup: Coin) { score += pickup.value; destroy(pickup) }
+  on collide(foe: Chaser) { hits += 1; if hits >= 3 { end(lose, "被抓住 " + str(hits) + " 次") } }
+}
+entity Coin {
+  mesh sphere { radius 0.35 material Gold }
+  collider sphere { radius 0.35 trigger }
+  prop value: int = 1
+  on update { spin((0, 0, 90)) }
+}
+entity Chaser {
+  mesh box { width 0.8 height 0.8 material Foe }
+  collider box { width 0.8 height 0.8 trigger }
+  prop pace: float = 2.2
+  on update { move(towards(position, (origin.x, origin.y, 0), pace)) }
+  on timer(0.75) { ticks += 1; pace = clamp(pace + rand(-0.3, 0.5), 1.5, 3.5) }
+}
+entity Wall {
+  mesh box { width 1 height 6 material Wall }
+  collider box { width 1 height 6 }
+}
+spawn Player at (0, 0)
+spawn Wall at (5, 0)
+spawn Wall at (-7, 0)
+spawn Coin at (2, 0)
+spawn Coin at (3.5, 1)
+spawn Coin scatter { count 6 area (-6, -5, 0) to (4, 5, 0) avoid Player 1.5 }
+spawn Chaser at (-5, 4)
+ui {
+  text "得分 {score} 受击 {hits} 位置 {origin.x}" at topLeft size 20 color #fff
+  button "重开" at topRight { restart() }
+}
+when score >= 8 { end(win, "收集完成") }

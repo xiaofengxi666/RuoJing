@@ -1,0 +1,2 @@
+game Corpus 2d
+when time > 1 { move((1, 0)) }

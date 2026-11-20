@@ -1,5 +1,5 @@
 import { createContext, useContext } from 'react'
-import { Box, Cpu, Gamepad2, Globe, Layers3, Mountain, type LucideIcon } from 'lucide-react'
+import { Box, Cpu, FileCode2, Gamepad2, Globe, Layers3, Mountain, type LucideIcon } from 'lucide-react'
 import type { Engine, Project } from './types'
 
 export type Tab = 'team' | 'assets' | 'workspace' | 'play' | 'commerce' | 'history' | 'context'
@@ -17,6 +17,7 @@ export const TAB_LABEL: Record<Tab, string> = {
 const ENGINE_SHORT: Record<string, string> = {
   godot: 'Godot',
   web: 'HTML5',
+  dsl: 'DSL',
   aot: 'AOT',
   wechat: '微信小程序',
   android: 'Android',
@@ -28,6 +29,7 @@ const ENGINE_SHORT: Record<string, string> = {
 const ENGINE_ICON: Record<string, LucideIcon> = {
   godot: Gamepad2,
   web: Globe,
+  dsl: FileCode2,
   aot: Cpu,
   cocos: Layers3,
   unity: Box,
@@ -38,7 +40,7 @@ export const engineShort = (id: string) => ENGINE_SHORT[id] ?? id
 export const engineIcon = (id: string): LucideIcon => ENGINE_ICON[id] ?? Gamepad2
 export const engineName = (engines: Engine[], id: string) => engines.find((e) => e.id === id)?.name ?? engineShort(id)
 /** 单专家模式下负责改代码的工程师角色。 */
-export const engineerFor = (engine: string) => engine === 'web' ? 'web_engineer' : engine === 'godot' ? 'godot_engineer' : 'engine_engineer'
+export const engineerFor = (engine: string) => engine === 'web' ? 'web_engineer' : engine === 'godot' ? 'godot_engineer' : engine === 'dsl' ? 'dsl_engineer' : 'engine_engineer'
 
 /** One-line project subtitle: "HTML5 · 2D". */
 export const projectKind = (p: Project) => `${engineShort(p.engine)} · ${p.dimension.toUpperCase()}`

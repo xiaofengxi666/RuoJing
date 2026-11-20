@@ -1,0 +1,10 @@
+{
+  "entryPoint": "source-write",
+  "ok": false,
+  "diagnostics": [
+    {
+      "code": "RJD1502",
+      "severity": "error"
+    }
+  ]
+}

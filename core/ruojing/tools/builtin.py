@@ -1,6 +1,7 @@
 """Every tool the experts can call. Which expert may call which tool is declared in roles/*.md."""
 import asyncio
 import contextlib
+import difflib
 import fnmatch
 import json
 import re
@@ -11,9 +12,12 @@ from typing import Literal
 from pydantic import BaseModel, Field, model_validator
 
 from ..acceptance import AcceptanceContract, CriterionReview, contract_hash, engine_actions, evaluate_criteria, normalize_contract
+from ..capabilities import BROWSER_ENGINES
+from ..engines.capabilities import DSL_TARGETS, ExportTarget
 from ..modeling.spec import ModelSpec
 from ..providers.model3d import MOTIONS, RIG_TYPES
 from ..runtime.tools import ToolContext, ToolFailure, ToolOutput, registry
+from ..runtime.source_context import source_span
 from ..skill_context import skill_section
 from ..runtime.actions import BUILD_MODEL, EXPORT_MODEL, IMPORT_ASSET, VALIDATE, RUN, EXPORT_GAME, REPORT_QA
 from ..runtime.actions import BLENDER_START, BLENDER_OBSERVE, BLENDER_EDIT, BLENDER_PLAN, CHECK_MODELS
@@ -29,6 +33,18 @@ class NoArgs(BaseModel):
     pass
 
 
+def _dsl_generated(ctx: ToolContext, relative: str) -> bool:
+    if ctx.project["engine"] != "dsl":
+        return False
+    root = ctx.services.storage.game_dir(ctx.project_id).resolve()
+    parts = safe_join(root, relative).relative_to(root).parts
+    return bool(parts and parts[0].lower() == "export")
+
+
+def _authoring_files(ctx: ToolContext) -> list[str]:
+    return [path for path in ctx.services.storage.list_game_files(ctx.project_id) if not _dsl_generated(ctx, path)]
+
+
 # ---- project & files ----------------------------------------------------------------------------
 
 @registry.register("read_project", "查看项目概况：引擎、维度、描述、工程文件列表、资产列表。开始工作前先调用。", NoArgs, parallel_safe=True)
@@ -38,7 +54,7 @@ async def read_project(ctx: ToolContext, _: NoArgs):
     storage = ctx.services.storage
     project = ctx.project
     assets = storage.list_assets(ctx.project_id)
-    files = storage.list_game_files(ctx.project_id)
+    files = _authoring_files(ctx)
     imports = import_snapshot(storage, ctx.project_id)
     from ..asset_delivery import snapshot as delivery_snapshot
     from ..operations import OperationError
@@ -73,26 +89,29 @@ async def read_project(ctx: ToolContext, _: NoArgs):
 
 @registry.register("list_files", "列出游戏工程中的所有文件（相对路径）。", NoArgs, parallel_safe=True)
 async def list_files(ctx: ToolContext, _: NoArgs):
-    files = ctx.services.storage.list_game_files(ctx.project_id)
+    files = _authoring_files(ctx)
     return "\n".join(files) if files else "（工程为空）"
 
 
 class ReadFileArgs(BaseModel):
     path: str = Field(description="相对游戏工程根目录的路径，如 scripts/player.gd")
     offset: int = Field(0, ge=0, description="起始行（0 开始）")
-    limit: int = Field(200, ge=1, le=4000, description="最多读取行数；先搜索定位，需要多段时在同一步发出多个调用")
+    limit: int = Field(200, ge=1, le=4000, description="最多读取行数，需要多段时在同一步发出多个调用")
 
 
 def _file_versions(ctx: ToolContext) -> dict[str, str]:
     return ctx.state.setdefault("file_revisions", {})
 
 
-@registry.register("read_file", "读取工程文件：文本带行号，二进制返回大小和版本。修改已有文件前必须读取。", ReadFileArgs, parallel_safe=True)
+@registry.register("read_file", "读取工程文件并登记当前版本。文本带行号，二进制返回大小和版本。", ReadFileArgs, parallel_safe=True)
 async def read_file(ctx: ToolContext, args: ReadFileArgs):
+    if _dsl_generated(ctx, args.path):
+        raise ToolFailure("export/ 是编译产物，请用 dsl_outline 定位 .rj 源码；诊断会指向源码位置。")
     storage = ctx.services.storage
     data, revision = storage.read_game_bytes_snapshot(ctx.project_id, args.path)
     # 预热调用记到暂存区，结果被采用后才生效
-    ctx.writable_state().setdefault("file_revisions", {})[storage.game_file_key(ctx.project_id, args.path)] = revision
+    file_key = storage.game_file_key(ctx.project_id, args.path)
+    ctx.writable_state().setdefault("file_revisions", {})[file_key] = revision
     path = safe_join(storage.game_dir(ctx.project_id), args.path)
     if path.suffix.lower() not in TEXT_SUFFIXES:
         return {"path": args.path, "binary": True, "size": len(data), "revision": revision}
@@ -102,7 +121,10 @@ async def read_file(ctx: ToolContext, args: ReadFileArgs):
     body = "\n".join(f"{i + args.offset + 1:>5}| {line}" for i, line in enumerate(chunk))
     more = len(lines) - args.offset - len(chunk)
     # 片段读取本身省上下文，贵的是一步只读一段：每多一步都要重发整段历史，提示放在模型决定下一步的位置。
-    return body + (f"\n…（还有 {more} 行，用 offset 继续读取；需要多段时在同一步一起发出）" if more > 0 else "")
+    text = body + (f"\n…（还有 {more} 行，用 offset 继续读取；需要多段时在同一步一起发出）" if more > 0 else "")
+    if body and file_key.endswith((".rj", ".rj.ts")) and ctx.deduplicate_source:
+        return ToolOutput(text, source_spans=[source_span(storage.game_dir(ctx.project_id), file_key, revision, 0, len(body))])
+    return text
 
 
 SEARCH_FILE_LIMIT = 2_000_000
@@ -139,8 +161,8 @@ def _search(files: list[tuple[str, bytes]], args: SearchFilesArgs) -> tuple[list
 
 
 # Codex 的专家靠 shell 中的 rg 定位代码；若境专家没有 shell，用这个只读工具代替整文件阅读。
-@registry.register("search_files", "在工程文本文件中搜索文本或正则，返回「路径:行号: 内容」。先定位再 read_file 读取相关片段，"
-                   "比逐个读取整个文件更省上下文；搜索结果不算读取，修改前仍须 read_file。", SearchFilesArgs, parallel_safe=True)
+@registry.register("search_files", "在工程文本文件中搜索文本或正则，返回「路径:行号: 内容」。搜索仅定位匹配行。"
+                   "尚未登记目标文件的当前版本时，先用 read_file 读取相关片段再编辑。", SearchFilesArgs, parallel_safe=True)
 async def search_files(ctx: ToolContext, args: SearchFilesArgs):
     storage = ctx.services.storage
     glob = args.glob.strip().removeprefix("res://").removeprefix("./")
@@ -152,7 +174,7 @@ async def search_files(ctx: ToolContext, args: SearchFilesArgs):
 
     def collect():
         files, skipped = [], 0
-        for path in storage.list_game_files(ctx.project_id):
+        for path in _authoring_files(ctx):
             if not wanted(path):
                 continue
             try:
@@ -327,6 +349,60 @@ def _indent(line: str) -> str:
     return line[:len(line) - len(line.lstrip())]
 
 
+def _translate_indent(new: str, old: str, source: str) -> str:
+    """把模型相对参照 old 行写的缩进换算到源码。old 到 new 没变时沿用源码缩进；有意加深或减少的部分，
+    在三者各只用一种字符且宽度成整数比时按源码与 old 的比例换算（如 4 个空格对 1 个制表符），否则照搬。"""
+    if new == old:
+        return source
+    deeper = new.startswith(old)
+    if not deeper and not old.startswith(new):
+        return new  # 空格与制表符互换等无法判断的写法，保留模型原样
+    extra = new[len(old):] if deeper else old[len(new):]
+    if len(set(old)) == len(set(source)) == 1 and set(extra) == set(old):
+        scaled, rest = divmod(len(extra) * len(source), len(old))
+        if not rest:
+            extra = source[0] * scaled
+    if deeper:
+        return source + extra
+    return source[:-len(extra)] if source.endswith(extra) else new
+
+
+def _reindent_fuzzy_lines(old: list[str], new: list[str], source: list[str]) -> list[str]:
+    nonblank = [index for index, line in enumerate(old) if line.strip()]
+
+    def inserted_indent(prefix: str, boundary: int) -> str:
+        pivot = _count_before(nonblank, boundary)
+        candidates = []
+        for index in nonblank[max(0, pivot - 1):pivot + 1]:
+            model = _indent(old[index])
+            if prefix.startswith(model) or model.startswith(prefix):
+                distance = abs(len(prefix) - len(model))
+                candidates.append((distance, _translate_indent(prefix, model, _indent(source[index]))))
+        if not candidates:
+            return prefix
+        nearest = min(distance for distance, _ in candidates)
+        choices = {indent for distance, indent in candidates if distance == nearest}
+        if len(choices) > 1:
+            raise ToolFailure("新增行的缩进在上下文中有歧义，请用 read_file 中的原文精确替换")
+        return choices.pop()
+
+    norm = lambda line: line.translate(_PUNCTUATION).rstrip()
+    matcher = difflib.SequenceMatcher(None, [norm(line) for line in old], [norm(line) for line in new], autojunk=False)
+    shifted = []
+    for _, start, stop, new_start, new_stop in matcher.get_opcodes():
+        for index, line in enumerate(new[new_start:new_stop], start):
+            if not line.strip():
+                shifted.append(source[index] if index < stop and line == old[index] else line)
+                continue
+            prefix = _indent(line)
+            if index < stop and old[index].strip():
+                indent = _translate_indent(prefix, _indent(old[index]), _indent(source[index]))
+            else:
+                indent = inserted_indent(prefix, min(index, stop))
+            shifted.append(indent + line[len(prefix):])
+    return shifted
+
+
 def _fuzzy_replace(raw: str, old: str, new: str, default_ending: str = "\n") -> tuple[str, str] | None:
     """按整行宽松匹配 old；唯一匹配时替换并保留文件逐行 CRLF/LF 行尾，返回 (新文本, 说明)，否则返回 None。"""
     trailing = old.endswith("\n")
@@ -351,10 +427,8 @@ def _fuzzy_replace(raw: str, old: str, new: str, default_ending: str = "\n") -> 
         has_newline = last_match.group(0).endswith("\n")
         if trailing and not has_newline:
             continue
-        # 缩进不同时，把替换内容整体平移到文件实际的缩进上。
-        have, want = _indent(lines[start]), _indent(pattern[0])
-        shifted = ([have + line[len(want):] if line.startswith(want) and line.strip() else line
-                    for line in replacement] if have != want else list(replacement))
+        # 模型写的缩进可能与源码不同，且每行错得不一样：逐行参照对应的 old 行换算到源码缩进。
+        shifted = _reindent_fuzzy_lines(pattern, replacement, lines[start:start + size])
         region_start = line_matches[start].start()
         region_end = last_match.end() if trailing else (last_match.start() + len(lines[start + size - 1]))
         region = raw[region_start:region_end]
@@ -406,7 +480,8 @@ def _apply_edit(raw: str, op: EditOp, default_ending: str | None = None) -> tupl
     return fuzzy[0], 1, fuzzy[1]
 
 
-@registry.register("edit_file", "先 read_file，再做查找替换；old 必须唯一（除非 replace_all），空白或标点有出入时按整行唯一匹配。"
+@registry.register("edit_file", "对已登记当前版本的原文做查找替换。诊断回执已登记的源码片段可直接用作 old，缺少原文或当前版本时先 read_file。"
+                   "old 必须唯一（除非 replace_all），空白或标点有出入时按整行唯一匹配。"
                    "同一文件多处修改用 edits 一次提交（按顺序应用，任一处失败则整个文件不改）。版本冲突须重新读取并合并。",
                    EditFileArgs)
 async def edit_file(ctx: ToolContext, args: EditFileArgs):
@@ -569,7 +644,7 @@ async def patch_files(ctx: ToolContext, args: PatchFilesArgs):
 def _asset_brief(asset: dict) -> dict:
     brief = {k: asset[k] for k in ("id", "kind", "name", "source")}
     meta = asset.get("meta", {})
-    for key in ("purpose", "size", "stats", "pixel_effect"):
+    for key in ("purpose", "size", "stats", "pixel_effect", "derived_from", "sprite"):
         if key in meta:
             brief[key] = meta[key]
     brief["file"] = asset["path"].rsplit("/", 1)[-1]
@@ -1056,11 +1131,11 @@ class SpriteArgs(BaseModel):
 
 @registry.register(
     "render_sprites",
-    "用 Blender 固定正交机位把带动画的模型逐帧渲染成透明背景精灵图（每个动作一行），附帧信息 json；"
+    "用 Blender 或本机浏览器固定正交机位，把模型动作逐帧渲染成透明精灵图（每个动作一行），附帧信息 json；"
     "所有帧脚底锚点一致，根运动已去除（位移见 advance_px）。",
     SpriteArgs, timeout=900, background_safe=True)
 async def render_sprites(ctx: ToolContext, args: SpriteArgs):
-    ctx.progress(f"正在通过 Blender 渲染序列帧精灵图（{args.view} 视角，{args.frame_height}px）")
+    ctx.progress(f"正在渲染序列帧精灵图（{args.view} 视角，{args.frame_height}px）")
     asset = await ctx.services.render_sprites(ctx.project_id, args.asset_id,
                                               clips=list(dict.fromkeys(args.clips)) if args.clips else None,
                                               view=args.view, frame_height=args.frame_height, fps=args.fps,
@@ -1195,11 +1270,14 @@ async def engine_run(ctx: ToolContext, _: RunArgs):
 
 
 class ExportArgs(BaseModel):
-    target: Literal["web", "windows", "android", "source", "preview"] | None = None
+    target: ExportTarget | None = None
 
 
-@registry.register("engine_export", "导出平台产物；默认由引擎选择。Android 为调试 APK，微信为源码；preview 为微信预览二维码，source 为工具链源码。", ExportArgs, timeout=1200, contract=EXPORT_GAME)
+@registry.register("engine_export", "导出平台产物；默认由引擎选择。Android 为调试 APK，微信为源码或 preview 预览二维码；DSL 的 "
+                   + "、".join(DSL_TARGETS) + " 目标由编译器生成，结果包含编译诊断和实际验证范围。", ExportArgs, timeout=1200, contract=EXPORT_GAME)
 async def engine_export(ctx: ToolContext, args: ExportArgs):
+    if args.target in set(DSL_TARGETS) - {"web"} and ctx.project["engine"] != "dsl":
+        raise ToolFailure(f"{args.target} 导出目标仅适用于 DSL 工程", error_code="UNSUPPORTED_OPERATION")
     return await _build(ctx, "export", args.target)
 
 
@@ -1210,7 +1288,10 @@ async def _build(ctx: ToolContext, action: str, target: str | None = None):
     label = {"validate": "语法与导入校验", "run": "无头冒烟运行", "export": f"导出 {target or 'web'} 包"}.get(action, action)
     ctx.progress(f"正在执行引擎{label}")
     revision = ctx.services.storage.game_revision(ctx.project_id)
+    source_revision = ctx.services.storage.source_revision(ctx.project_id) if ctx.project["engine"] == "dsl" else None
     options = {}
+    if ctx.project["engine"] == "dsl" and ctx.verification_revision is not None:
+        options["frozen_web_revision"] = ctx.verification_revision
     if ctx.project["engine"] != "web":
         def before_execute():
             # Waiting for the shared engine lane must not preserve permission
@@ -1226,11 +1307,25 @@ async def _build(ctx: ToolContext, action: str, target: str | None = None):
     if result.action != action:
         result.ok = False
         result.log = f"引擎未执行所请求的 {action} 检查（实际为 {result.action}），不能作为该项通过记录。\n" + result.log
-    if revision != ctx.services.storage.game_revision(ctx.project_id):
+    if result.ok and action == "run" and source_revision is not None and "frozen_web_revision" not in options:
+        from .dsl import headless_bots_enabled, with_headless_bots
+        if headless_bots_enabled(ctx):
+            ctx.progress("正在无头试玩")
+            result = await with_headless_bots(ctx, result)
+    current_revision = ctx.services.storage.game_revision(ctx.project_id)
+    changed = (source_revision != ctx.services.storage.source_revision(ctx.project_id) if source_revision is not None
+               else revision != current_revision)
+    if changed:
         result.ok = False
         result.log = "检查期间工程发生变化，请对最新版本重新检查。\n" + result.log
+    elif source_revision is not None:
+        revision = current_revision
     checks[action] = {**result.public(), "revision": revision}
     ctx.emit("build.completed", {"action": action, "ok": result.ok})
+    if source_revision is not None and action in {"validate", "run", "export"}:
+        from .dsl import dsl_tool_result, source_context_enabled
+        attach = not changed and source_context_enabled(ctx)
+        return dsl_tool_result(result, revision, context=ctx, source_revision=source_revision if attach else None)
     if not result.ok:
         raise ToolFailure(result.for_model(), error_code=result.error_code or "ENGINE_ACTION_FAILED",
                           artifacts=result.artifacts, usage=result.usage)
@@ -1252,7 +1347,9 @@ async def read_runtime_errors(ctx: ToolContext, _: NoArgs):
     entries = ctx.services.console.get(ctx.project_id, [])
     if not entries:
         return "没有记录到运行时日志（可先调用 engine_run）"
-    return "\n".join(f"[{e['level']}] {e['message']} {e.get('source', '')}:{e.get('line', '')}" for e in entries[-60:])
+    text = "\n".join(f"[{e['level']}] {e['message']} {e.get('source', '')}:{e.get('line', '')}" for e in entries[-60:])
+    engine = ctx.services.engine_for(ctx.project)
+    return engine.map_locations(ctx.services.storage.game_dir(ctx.project_id), text)
 
 
 # ---- coordination -------------------------------------------------------------------------------
@@ -1356,7 +1453,7 @@ async def submit_plan(ctx: ToolContext, args: PlanArgs):
         raise ToolFailure(f"未知的专家：{', '.join(unknown)}；可用：{', '.join(r for r in roles if r != 'producer')}")
     if any(t.role == "producer" for t in args.tasks):
         raise ToolFailure("制作人不能给自己分配任务")
-    if ctx.project["engine"] != "web" and any(t.role == "playtester" for t in args.tasks):
+    if ctx.project["engine"] not in BROWSER_ENGINES and any(t.role == "playtester" for t in args.tasks):
         raise ToolFailure("游戏体验官当前仅支持 Web 项目，不能替换为其他工程师")
     if allowed := ctx.state.get("allowed_roles"):
         from ..capabilities import engineer_for

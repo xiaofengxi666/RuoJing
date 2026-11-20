@@ -4,6 +4,7 @@ import type { Project } from '../types'
 import { engineIcon, fmtRelative, projectKind } from '../ui'
 import './projects.css'
 import GalleryDialog from './GalleryDialog'
+import { hasWebDelivery } from '../publishing'
 
 const COVER_TONES = 5
 
@@ -45,7 +46,7 @@ export default function ProjectsPage({ projects, loaded, loadError, onOpen, onNe
       </header>
 
       <div className="projects-toolbar">
-        <button type="button" disabled={!loaded || !!loadError || !projects.some(project => project.engine === 'web')} onClick={() => setGallery(true)}><GalleryHorizontal size={16}/>导出作品画廊</button>
+        <button type="button" disabled={!loaded || !!loadError || !projects.some(hasWebDelivery)} onClick={() => setGallery(true)}><GalleryHorizontal size={16}/>导出作品画廊</button>
         <label className="projects-search">
           <Search size={16} />
           <input aria-label="搜索全部项目" placeholder="搜索名称、描述或引擎…" value={query} onChange={event => setQuery(event.target.value)} />

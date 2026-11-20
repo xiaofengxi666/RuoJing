@@ -87,7 +87,12 @@ class PreviewServer:
             revision = self.storage.game_revision(pid)
             source_revision = self.storage.source_revision(pid)
             files, size = {}, 0
-            for name in self.storage.list_game_files(pid):
+            if self.storage.get_project(pid)["engine"] == "dsl":
+                from .web_artifact import DSL_WEB, web_build_files
+                names = [(DSL_WEB / name).as_posix() for name in web_build_files(self.storage, pid, revision)]
+            else:
+                names = self.storage.list_game_files(pid)
+            for name in names:
                 path = ordinary_file(self.storage.game_dir(pid), name)
                 size += path.stat().st_size
                 if size > self.MAX_SNAPSHOT_BYTES:
@@ -165,7 +170,7 @@ class PreviewServer:
                 self.send_header("Referrer-Policy", "no-referrer")
                 self.send_header("Cross-Origin-Opener-Policy", "same-origin")
                 self.send_header("Content-Security-Policy", "sandbox allow-scripts allow-same-origin allow-pointer-lock; default-src 'self' data: blob:; "
-                    "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; connect-src 'self'; "
+                    "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; connect-src 'self' blob: data:; "
                     "object-src 'none'; frame-src 'none'; worker-src 'none'; base-uri 'none'; form-action 'none'")
                 self.end_headers()
                 if self.command != "HEAD":

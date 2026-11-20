@@ -30,6 +30,16 @@ test('background receipt and waiting do not mark a tool completed', () => {
   assert.equal(feed.filter(item => item.kind === 'tool').length, 1)
 })
 
+test('strategy observations survive task updates without becoming QA or acceptance playtests', () => {
+  const pairs = [{ id: 'pair', comparable: true, revision: 'current', routes: [] }]
+  const run = { tasks: [{ id: 'player', status: 'running' }] } as unknown as Run
+  const updated = reduceRun(run, event('task.status', 'player', { strategy_comparisons: pairs }))
+  const task = reduceRun(updated, event('task.status', 'player', { status: 'completed' })).tasks[0]
+  assert.deepEqual(task.strategy_comparisons, pairs)
+  assert.equal(task.playtests, undefined)
+  assert.equal(task.qa, undefined)
+})
+
 test('peer review evidence survives live updates and hook audits stay quiet unless actionable', () => {
   const report = { passed: false, summary: '接口需修复', files: { 'src/input.js': 'revision' },
     issues: [{ severity: 'major', owner: 'web_engineer', path: 'src/input.js', detail: '导出名称与调用方不一致' }] }

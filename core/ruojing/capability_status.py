@@ -2,7 +2,7 @@
 from urllib.parse import urlsplit
 
 from .engines.base import Engine
-from .model_api import _local_service
+from .llm import is_local_model_host
 from .model_policy import model_profile
 from .providers import image, model3d
 
@@ -21,9 +21,24 @@ def planning_status(services):
     return "\n".join(lines)
 
 
+def model_capability(services):
+    cfg = services.settings.section("llm")
+    profile = model_profile(cfg["model"], cfg.get("model_limits")) or {}
+    try:
+        parsed = urlsplit(cfg["base_url"])
+        local = is_local_model_host(parsed.hostname or "")
+        configured = bool(parsed.hostname and parsed.scheme in {"http", "https"} and cfg["model"]
+                          and (cfg.get("api_key") or local))
+    except ValueError:
+        configured = False
+    return dict(id="llm", name="大语言模型", kind="llm", configured=configured,
+                operations={"chat": True, "tools": profile.get("tools"), "vision": profile.get("vision")},
+                **services.operations.view("llm", cfg, remote=True))
+
+
 def snapshot(services):
     settings, monitor = services.settings, services.operations
-    items = []
+    items = [model_capability(services)]
 
     def add(key, name, kind, configured, operations, configuration, *, remote=False, targets=None):
         item = dict(id=key, name=name, kind=kind, configured=bool(configured), operations=operations,
@@ -31,18 +46,6 @@ def snapshot(services):
         if targets is not None:
             item["targets"] = targets
         items.append(item)
-
-    cfg = settings.section("llm")
-    profile = model_profile(cfg["model"], cfg.get("model_limits")) or {}
-    try:
-        parsed = urlsplit(cfg["base_url"])
-        local = _local_service(parsed.hostname or "")
-        configured = bool(parsed.hostname and parsed.scheme in {"http", "https"} and cfg["model"]
-                          and (cfg.get("api_key") or local))
-    except ValueError:
-        configured = False
-    add("llm", "大语言模型", "llm", configured,
-        {"chat": True, "tools": profile.get("tools"), "vision": profile.get("vision")}, cfg, remote=True)
     for kind, providers in (("image", image.PROVIDERS), ("model3d", model3d.PROVIDERS)):
         for provider_id, cls in providers.items():
             cfg = settings.get(f"{kind}.{provider_id}", {})

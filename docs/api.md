@@ -2,6 +2,16 @@
 
 Core 是一个本地 FastAPI 服务（默认 `http://127.0.0.1:8765`），前端（桌面壳 WebView2 / 浏览器）通过 REST + WebSocket 与其通信。所有 JSON 字段均为 snake_case，时间为 ISO-8601 字符串。
 
+## 角色外部渲染
+
+`POST /api/projects/{pid}/canvas/{nid}/character-workflow/render-sequence` 在活动版本已确认的 `animation` 阶段登记一份图集，返回标准工作流响应。使用 `version_id`、`expected_revision` 和稳定的 `request_id`；同编号、同内容重试不重复登记。先通过项目上传接口导入 PNG，然后在 `animations[].frames` 中按播放顺序传本项目图片资产 ID，不能传本机路径或外链。
+
+```json
+{"stage":"animation","version_id":"cv_example","expected_revision":18,"request_id":"render_01","renderer":"ue","view":"three_quarter","fps":12,"anchor":[0.5,1],"animations":[{"name":"idle","loop":true,"frames":["ast_first","ast_second"]}]}
+```
+
+`renderer` 可取 `ue/unity/blender/other`，是用户声明的来源；`view` 可取 `front/side/three_quarter/turntable`。统一帧率 1–60，锚点为单帧左上角起算的 0–1 比例。每份最多 9 个不重名动作，每动作 1–64 帧，合计至多 128 帧、128 MB，PNG 单帧上限 20 MB；图集最长边 8192、总像素不超过 16,777,216。每版本最多 8 份；失败不登记图集或更新版本。结果见 `version.render_sheets`，资产的 `meta.sheet.render_manifest` 记录模型和每帧的 SHA-256。已生成的旧交付包不覆盖；再次导出可获得含图集的新 ZIP。
+
 ## 本机鉴权
 
 创作接口要求 `Authorization: Bearer <本次启动令牌或配对会话令牌>`。公开例外只有 `GET /api/health` 和 `POST /api/access/pair`，所有入口仍校验来源与 Host。缺失/无效凭据返回 401，不受信任来源或 Host 返回 403。桌面自动传递凭据；浏览器使用后端终端显示的配对码，刷新保留标签页会话，后端重启后重新配对。
@@ -69,7 +79,7 @@ type Settings = {
              android_serial: string; android_avd: string };
   concurrency: { tasks: number; llm: number; image: number; model3d: number; blender: number; engine: number };
   agent: { max_steps: number; max_fix_rounds: number; max_replans: number };
-  creation: { engine: "web"|"godot"|"aot"|"wechat"|"android"|"cocos"|"unity"|"unreal"; dimension: "2d"|"3d"; mode: "auto"|"team"|"expert"; quality: "high"|"medium"|"low"; project_directory: string };
+  creation: { engine: "web"|"dsl"|"godot"|"aot"|"wechat"|"android"|"cocos"|"unity"|"unreal"; dimension: "2d"|"3d"; mode: "auto"|"team"|"expert"; quality: "high"|"medium"|"low"; project_directory: string };
   appearance: { theme: "light"|"dark"|"system"; reduce_motion: boolean };
   memory: { enabled: boolean; items: {id: string; text: string; enabled: boolean}[] };
 };
@@ -92,6 +102,8 @@ type ModelPrice = { base_url: string; model: string; currency: string;
 
 `GET /api/projects/{pid}/usage` 的合计、运行、任务会话、模型 bucket 新增 `costs: {currencies: {[currency]: {amount, calls}}, unpriced_calls, reasons}`。不同币种独立累计；`reasons` 为无法估算的请求数，键包括 `price_missing`、`request_unconfirmed`、`usage_missing`、`usage_invalid`、`cache_usage_missing`、`cache_price_missing`。计价口径与统计范围见 [用量与成本](workspace-runtime.md#用量与成本)。
 
+每个 bucket 的 `calls` 统计逻辑调用，`network_attempts` 累计已记录的实际 HTTP 尝试（含重试），`unknown_attempt_calls` 统计缺少尝试数的调用。输入和输出分别累加已报告的值。`cached_tokens / cache_covered_prompt_tokens` 为有缓存明细的输入命中率，`cache_reported_calls` 统计提供有效明细的调用。缓存明细覆盖的输入占全部已报告输入的比例，可以由 `cache_covered_prompt_tokens / prompt_tokens` 计算。
+
 前端只提交实际变化的字段，避免调整温度或记忆总开关时覆盖其他窗口修改的模型与记忆列表。手动修改服务地址、应用服务商预设或导入不同服务地址时，会清空对应表单密钥。连接测试中的 `api_key: "***"` 只能用于已保存的同一服务地址（忽略末尾斜杠），不同地址返回 422，且不会发出模型请求。记忆列表本身仍按完整列表更新。
 
 后端对所有带 `base_url` 和 `api_key` 的服务配置实施相同绑定：地址改变且未显式提供新密钥时清空旧密钥，省略 `api_key` 或传 `***` 都不会继承旧值。直接调用设置更新 API 也适用。`llm.vision_model` 同样跟随地址：地址改变且同一次更新未指定它时清空，空值表示视觉请求沿用主模型（默认的 `qwen-vl-max` 只在百炼可用）。设置页的服务商预设会同时填入该服务的视觉模型。
@@ -102,7 +114,7 @@ type ModelPrice = { base_url: string; model: string; currency: string;
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| GET | `/api/skills` | 内置、自定义、插件及技能包技能列表，含指令、启用状态与版本。技能包条目另有 `pack: {id, name, label, license, homepage}`、`category`、`category_label`、`upstream`、`references` |
+| GET | `/api/skills` | 内置、自定义、插件及技能包技能列表，含指令、启用状态与版本。技能包条目另有 `pack: {id, name, label, license, homepage, original?}`（`original: true` 表示若境原创的技能包，没有第三方上游）、`category`、`category_label`、`upstream`、`references` |
 | POST | `/api/skills` | 创建自定义技能，返回 201 |
 | PUT | `/api/skills/{id}` | 更新自定义技能，须提供 `expected_version` |
 | PATCH | `/api/skills` | `{ids: string[], enabled: boolean}` 批量启停技能包中的技能（1–200 个），返回更新后的条目；包含其他技能时返回 422 |
@@ -147,13 +159,13 @@ type Knowledge = KnowledgeVersion & { history: KnowledgeVersion[] };
 | POST | `/api/extensions/blender-rt/test` | 只读调用 dsh-blender-plugin 后端 `/doctor`，返回 `{summary, protocol, ping_ms}`；Blender 未就绪时 400 并给出修法，允许在启用前检测 |
 | POST | `/api/extensions/blender-rt/start` | 需 creator 鉴权。后端连接被拒绝时先自动补启动内置 Node 后端（最多约 12 秒），再启动 Blender GUI、加载内置 addon 并 Connect（最多约 90 秒）；已有健康连接则复用。返回 `{summary, protocol, ping_ms, launched, pid}`，失败为 400，不改变 AI 启用状态。超时保留 GUI，重复请求不会重复启动；检测接口仍不会启动进程 |
 
-`TeamInput`：`{name, description, engine, instructions, members: [{role, instructions}], skill_ids: string[], enabled, expected_version?}`。角色不可重复，只允许适用于所选引擎的成员，必须包含 `producer`、`qa` 及对应工程师。Web 团队自动补齐只读试玩角色 `playtester`，其他引擎不接受该角色。绑定 Skill 必须存在且与引擎及成员兼容。
+`TeamInput`：`{name, description, engine, instructions, members: [{role, instructions}], skill_ids: string[], enabled, expected_version?}`。角色不可重复，只允许适用于所选引擎的成员，必须包含 `producer`、`qa` 及对应工程师。Web / DSL 团队自动补齐只读试玩角色 `playtester`，其他引擎不接受该角色。绑定 Skill 必须存在且与引擎及成员兼容。
 
 `MCPInput`：`{name, description, enabled: false, transport: "http"|"stdio", url, command, args: string[], env: Record<string,string>, headers: Record<string,string>, roles: string[], expected_version?}`。`roles` 为空表示所有专家。保存不连接服务；鉴权值 `***` 仅在目标未变且已有该配置项时保留原值，清空字典移除鉴权。HTTP 使用 Streamable HTTP，stdio 直接运行可执行程序（按 PATH/PATHEXT 解析，Windows 上可直接填 `npx`、`uvx`），跳过 stdout 中的非 JSON 日志行，结束时清理整个进程树；每次操作独立连接，超时 60 秒。工具执行时再次检查启用状态与专家范围。
 
 插件清单：`{name, description, version: string, skills: SkillFields[]}`；最多 30 个插件，每包 1–20 个 Skill。未知字段拒绝，安装后的技能携带 `plugin_id` / `plugin_name`，`builtin: true` 表示只读、可复制。插件条目的 `version` 为整数编辑版本，清单版本保存在 `manifest_version`。插件不运行任意代码。
 
-`POST /api/projects/{pid}/runs` 新增可选 `team_id`，仅适用于 `mode: "team"`，团队必须启用且引擎匹配。团队绑定的 Skill 与显式 `skill_ids` 合并；未绑定且未显式选择时保持自动匹配。返回运行包含 `team_id` 和 `context.team` 快照，制作人与专家使用快照中的分工和指令，计划及 QA 修复不得派给团队外成员。
+`POST /api/projects/{pid}/runs` 可传 `team_id` 选择已启用且引擎匹配的专家团。省略 `skill_ids` 时优先使用团队绑定的 Skill，未绑定时自动匹配。传非空列表时与绑定项合并去重，传 `[]` 时本次关闭全部 Skill。运行返回 `team_id` 和 `context.team` 快照，制作人派工和 QA 修复均按该次团队分工执行。
 
 ## 存储管理
 
@@ -198,6 +210,7 @@ type Knowledge = KnowledgeVersion & { history: KnowledgeVersion[] };
 | POST | `/api/projects` | 新建 `{name, engine, dimension, description?, quality?, parent_directory?}` → `Project` |
 | POST | `/api/projects/open` | 接入已有工程 `{name, engine, dimension, directory, description?, quality?}` → `Project`；不写入模板 |
 | GET | `/api/projects/{pid}` | `Project` |
+| GET | `/api/projects/{pid}/doctor?task=auto` | 按任务检查默认模型和本机依赖，返回 `task`、总体 `status` 和逐项 `checks`。可选任务为 `auto`、`playtest`、`blender`、`engine`。 |
 | PATCH | `/api/projects/{pid}` | `{name, description?}` 修改资料；不修改引擎或维度 |
 | GET | `/api/projects/{pid}/download` | 下载工程源码 ZIP；有活动制作任务时返回 409 |
 | GET | `/api/projects/{pid}/artifact?path=` | 下载相对 `game/` 的构建产物，目录及 `build/` 下的 HTML 所在目录打包 ZIP |
@@ -220,6 +233,8 @@ type Asset = { id: string; kind: "image"|"model"|"audio"|"file"; name: string; p
 type FileNode = { path: string; name: string; type: "file"|"dir"; size?: number; children?: FileNode[] };
 type BuildResult = { ok: boolean; action: string; log: string; artifacts: string[]; url?: string|null; target?: string|null; error_code?: string|null; usage?: Record<string, number>; details?: Record<string, unknown> };
 ```
+
+`engine: "dsl"` 为编译到 Web 与 Godot 的试点引擎，工程师角色 `dsl_engineer`。`dsl_check({})` 返回带源文件行列的 RJD 诊断，`dsl_outline({})` 返回声明大纲；两者是 Agent 工具，不新增 HTTP 路由。源码支持 `.rj` 和 `.rj.ts`，生成物为 `export/web/` 与 `export/godot/`；源码写接口拒绝修改 `export/`，Agent 的文件读、列举和搜索也隐藏生成代码。`validate/run/export` 均编译当前源码；预览入口为 `export/web/index.html`。导出接受 `target: "web"`（`build/web.zip`）和 `target: "godot"`（`build/godot.zip`），其他目标返回 `UNSUPPORTED_OPERATION`。Godot 导出不调用模型：本机有 Godot 4 时会导入、无头运行，并用同一串脚本化输入与 Web 产物逐帧比对逻辑状态，结果写在 `details.verification`——`trace_matched`（轨迹一致）、`runtime_observed`（含 `extern fn`，只确认运行无报错）、`generated_unverified`（未找到 Godot，仅生成）；轨迹不一致时返回 `DSL_TRACE_MISMATCH` 且不打包。Agent 工具 `engine_export` 的 `target` 同样接受 `godot`，仅限 DSL 工程。语法、评测和限制见 [游戏 DSL](dsl.md)。
 
 `url` / `preview_url` 是可直接访问的静态地址（`/files/{pid}/...`），对模型资产 `url` 指向 `.glb`，`preview_url` 指向渲染图（可能为空）。
 网页游戏预览地址：`Project.preview_url`（如 `/play/{pid}/index.html`）。
@@ -248,7 +263,7 @@ type BuildResult = { ok: boolean; action: string; log: string; artifacts: string
 
 `GET /api/projects/{pid}/delivery` 返回 `accepted`、`state`（unverified/checking/passed/failed/incomplete/stale）、`reason`、当前证据与文件修订、检查修订、所属运行／版本及清单结果。当前判定按项目持久 `admission_sequence` 选择最近提交，运行列表的分页顺序保持原协议。历史通过不能覆盖新失败或恢复边界。
 
-`POST /api/projects/{pid}/verifications` 请求 `{request_id, expected_revision, acceptance, source_run_id?, max_run_tokens?}`，返回 201 与固定检查运行。仅 Web，使用既有验收契约，须明确设备和覆盖流程，清单标记为事后固定。只读试玩 → QA，跳过工程初始化和自动修复，不改创作偏好；沿用取消、预算和恢复接口，拒绝运行中追加要求。相同请求返回原运行；版本变化、项目忙碌或请求内容冲突返回 409。通过仅表示选定范围通过，详见 [Web 交付闭环](web-delivery.md)。
+`POST /api/projects/{pid}/verifications` 请求 `{request_id, expected_revision, acceptance, source_run_id?, max_run_tokens?}`，返回 201 与固定检查运行。支持 Web 工程以及 DSL 已生成的 Web 目标。DSL 的 `delivery.target` 为 `web`；存在 `build_issue` 时先调用项目 `/build`（`action: validate`）生成网页，缺少有效构建的验证／发布请求返回 409。须明确设备和覆盖流程，清单标记为事后固定。只读试玩 → QA，跳过工程初始化和自动修复，不改创作偏好；沿用取消、预算和恢复接口，拒绝运行中追加要求。相同请求返回原运行；版本变化、项目忙碌或请求内容冲突返回 409。通过仅表示选定范围通过，详见 [Web 交付闭环](web-delivery.md)。
 
 项目创建与本地附件上传新增可选 `request_id`（1–120 个字母、数字、`_ . : -`）。同一编号在产生副作用前持久预留资源身份，响应丢失及重启后可重试。不同内容、资源删除／改变或结果无法安全确认返回 409，不覆盖或另建副本。未传编号沿用旧接口行为，详见 [创建恢复](creation-recovery.md)。
 
@@ -281,6 +296,7 @@ type Task = { id: string; role: string; title: string; instructions: string; dep
               changes?: {path: string; deleted: boolean; size: number; edits: number}[];
               result: string; error: string; artifacts: string[]; started_at: string|null; finished_at: string|null };
 type Run = { id: string; project_id: string; prompt: string; mode: "team"|"expert"; role: string|null;
+             tool_profile?: "dsl_repair";
              skill_ids: string[]|null;
              status: "queued"|"planning"|"running"|"completed"|"incomplete"|"failed"|"cancelled"|"interrupted";
              runtime_version?: number; resume_count?: number; recovery_error?: string;
@@ -295,6 +311,8 @@ type SteeringInput = { id: string; seq: number; text: string; created_at: string
 ```
 
 `skill_ids` 省略或为 `null` 时沿用自动匹配；`[]` 表示本次不使用 Skill；非空列表仅使用所选技能，按顺序去重，最多 106 项。已删除、停用、引擎不兼容或不适用于本次专家的选择返回 400。任务保存选择及技能内容版本快照，后续修改不影响已创建的任务。
+
+创建运行时可选 `tool_profile: "dsl_repair"`，适用于已有 DSL 工程、`mode: "expert"`、`role: "dsl_engineer"`。该次修复会话保留源码编辑、编译和试玩工具，从角色可用工具中移除素材准备与导入、素材清单、引擎导出、文件删除和委派。运行详情保存所选值，续跑沿用相同工具集。省略或传 `null` 使用常规工具集。
 
 ### 角色模型与运行中追加要求
 
@@ -337,6 +355,16 @@ type ExperienceReport = {
 `Task.playtests` 保存实际浏览器证据，`Task.experience` 保存体验结论；两者随运行快照、检查点与 `task.status` 事件提供。通过需要同一当前工程版本的桌面/手机输入、开始/控制/进展/结算/重开成功断言，以及各自截图的视觉评审。缺失、失败或过期的证据阻止最终交付；体验问题触发工程师修复、重新试玩和 QA，共用原有修复预算。
 
 `report_url` 指向 `/files/{pid}/runtime/playtests/{evidence_id}/report.json`，追加 `?download=true` 可下载操作、观测、断言及截图索引；截图 URL 使用同一记录目录。主观建议与尚未验证内容单列，基础通过不表示游戏一定有趣或所有关卡可通关。工具协议、运行条件与边界见 [游戏体验官](playtester.md)。
+
+### 项目回归基线
+
+| 方法 | 创作者接口 | 输入与结果 |
+| --- | --- | --- |
+| GET | `/api/projects/{pid}/playtest-baselines` | `{items, limit}`，列出当前项目保留的场景定义和来源，不返回历史通过结论 |
+| POST | `/api/projects/{pid}/playtest-baselines` | `{version_id, evidence_id}`，从该版本的真实成功记录保留场景；重复保留相同定义返回已有基线 |
+| PUT | `/api/projects/{pid}/playtest-baselines/{baseline_id}` | `{version_id, evidence_id, expected_revision}`，明确替换；修订冲突返回 409 |
+
+接口不接受调用者提供的步骤、文件路径或通过状态。新运行的 `project_baselines` 是提交时的快照；`baseline_results` 按基线 id 保存本次 `run_id`、基线修订 `baseline_revision`、工程 `revision`、`status`、`detail` 及实际生成的 `evidence_id/report_url`。两者随产出版本进入版本详情 `evidence`。适用范围见[按制作任务验收](task-acceptance.md#跨运行的项目回归基线)。
 
 ## Vibe Pay 商业化（本地创作后台）
 
@@ -437,7 +465,7 @@ type Event = { seq: number; ts: string; project_id: string; run_id: string|null;
 | `tool.completed` | `{call_id, tool, ok, output, artifacts, usage, error_code, error_category, elapsed_ms, timed_out, uncertain}`（output 为截断后的字符串；旧记录可能没有新增字段） |
 | `tool.cancelled` | `{call_id, tool, error_code: "CANCELLED", error_category: "cancelled", elapsed_ms, uncertain}`；取消继续向下传递，远端作业可能仍在执行 |
 | `agent.steered` | `{ids, revision, max_steps}` 专家已读取这些补充要求 |
-| `agent.model_call` | `{model, purpose, role, tier?, status, prompt_tokens, completion_tokens, cached_tokens?, cache_creation_tokens?, retries?, elapsed_ms, error_code?, pricing, source?, request_id?}` 一次模型请求结束；工具内请求的 `source="tool"`，复用响应保留原价格和请求身份 |
+| `agent.model_call` | `{model, purpose, role, tier?, status, prompt_tokens, completion_tokens, cached_tokens?, cache_creation_tokens?, retries?, network_attempts?, prompt_fingerprints?, elapsed_ms, error_code?, pricing, source?, request_id?}` 一次逻辑模型调用结束。OpenAI 兼容传输记录实际 HTTP 尝试数，以及实际请求的模型、系统消息、工具定义各自的 SHA-256（`model`、`system`、`tools`）。工具内调用的 `source="tool"`，复用响应保留原请求身份。缺少尝试数字段时，次数未知 |
 | `tool.output_saved` | `{tool, reference}` 完整工具输出已归档 |
 | `asset.created` | `{asset: Asset}` |
 | `project.updated` | `{project: Project}` 项目资料或用户文件保存后更新 |
@@ -460,6 +488,10 @@ type Event = { seq: number; ts: string; project_id: string; run_id: string|null;
 - `agent.max_run_tokens`：运行的输入加输出 Token 总预算，默认 0 表示关闭，最大 100000000。并发专家、摘要、视觉工具共享请求预留和持久账本。额度不足时以 `interrupted`、`pause_reason="run_token_budget"` 暂停，保留任务和检查点，重启不自动恢复。`Run.token_budget` 提供 `limit`、`used`、`reserved`、`remaining`、`exhausted`、`blocked`、`required`（待发请求最低预留）、`estimated_tokens`（含估算的请求总用量）及 `unknown_requests`。`used` 不包含尚在途的 `reserved`；结果未知或用量缺失按预留保守结算。服务端以 HTTP 4xx（408、429 除外）明确拒绝的请求释放预留、按 0 计入，不算 `unknown_requests`；对应的调用记录为 `status: "failed"`、`http_status`、输入输出均为 0，费用按 0 估算。输入估算及未报告的服务商内部重试可能导致实际账单超出额度，图片/3D 生成费用不属于此 Token 限额。
 - `agent.max_session_resumes`：对照实验开关，默认 0，范围 0–3。团队/自动安排运行中，任务因步数用完以 `incomplete/max_steps` 结束、且上一段有新的写入或成功校验时，在原会话追加一轮初始步数（最多此次数），不进入重新规划；0 保持原行为。任务记录 `session_resumes`，运行的 `recovery.session_resumes` 累计次数。
 - `agent.auto_direct_web`：对照实验开关，默认 `false`。为 `true` 时，`mode=auto` 且制作方式为 `auto` 的 Web 运行跳过制作人规划，使用快速直出计划（网页工程师 → 试玩 → QA）；指定专家团、角色阶段及要求高保真/真实模型的需求不受影响。制作方式为 `html` 的 Web 自动安排原本就走快速直出。开关打开且工程已有文件时，直出任务要求局部修改。
+- `agent.dsl_check_source_context` 默认 `false`。启用后，DSL 工程的 `dsl_check`、`engine_validate`、`engine_run`、`engine_export` 因定位到源码的 RJD 错误失败时，在 JSON 回执后附上可读的 `.rj` 或 `.rj.ts` 出错行上下各 3 行。文件登记为已读取，可直接 `edit_file`。源码版本必须与检查时一致。
+- `agent.dsl_check_full_source` 默认 `false`，可单独启用。诊断先给出各文件的错误片段，余量足够时将短文件展开并标注“完整源码，共 N 行”。所有文件共用 3000 字符上限，标题、行号和文件名都计入，同时受工具回执剩余空间限制。文件过长时保留错误片段，检查后文件发生变化时编辑仍需重新读取。
+- `agent.dsl_deduplicate_source` 默认 `false`。诊断已附源码且同批只读调用中的 `read_file` 已返回同一文件版本的相同行时，发给模型的诊断用简短行号引用替换重复部分。原始工具回放保留全文。未覆盖行、版本不同、回执截断或脱敏时保留原有可见内容。`task.diagnostics.source_chars_saved` 在发生替换时累计发给模型的工具文本净减少的字符数。
+- `agent.dsl_headless_bots` 默认 `false`。启用后，DSL 的 `engine_run` 在浏览器冒烟通过后执行无头试玩，摘要写入 `details.bots`。直接调用 `play_game` 试玩默认 DSL 网页时也会在浏览器前预检，同一任务可复用同版本的结果。运行异常、非有限数值、结算后计分和重开失配（RJD5001、5002、5008、5009）返回 `DSL_BOTS_FAILED`。警告 RJD5003–5007 允许继续，`play_game` 报告在 `headless_bots` 中附带摘要和诊断。默认时间预算为 20 秒，工具故障会注明原因，冻结网页沿用只读验证。
 - `run.budget` 事件携带上述预算字段及 `action=usage|paused|increased`；`usage` 更新还带运行 `usage`，不逐条添加活动提示。CLI：`ruojing resume <run_id> --max-run-tokens 200000`；MCP：`resume_run(run_id, max_run_tokens=200000)`。参数是用户选择的**新总上限**，不改变全局设置，也不隐含工具执行授权。
 - `llm.max_retries`：尚未输出时暂时故障的额外请求次数，默认 3，范围 0–8；连接测试固定为 0。余额或额度耗尽（如 `insufficient_quota`、欠费）以 `quota_exceeded` 结束，不重试。
 - `llm.max_stream_retries`：已开始输出后流中断、缺少结束标记或服务流错误时整段重新生成的次数，默认 2，范围 0–5，与上一项分开计数；连接测试与基准测试固定为 0。工具只在完整响应后执行，重新生成不会重放工具。

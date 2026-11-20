@@ -1,0 +1,2 @@
+game Corpus 2d
+entity Player { anim hop loop pingpong { key 0 { scale 1 } } }

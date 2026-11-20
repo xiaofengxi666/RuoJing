@@ -12,6 +12,25 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 from ..operations import OperationError
+from ..process_env import child_environment
+from .capabilities import export_targets, verification_label
+
+
+def merge_diagnostics(*groups: list[dict]) -> list[dict]:
+    import json
+    unique = {}
+    for group in groups:
+        for diagnostic in group:
+            unique.setdefault(json.dumps(diagnostic, sort_keys=True, ensure_ascii=False), diagnostic)
+    return list(unique.values())
+
+
+def format_diagnostic(diagnostic: dict) -> str:
+    d = diagnostic
+    pos = f"{d.get('file', '')}:{d.get('line', 0)}:{d.get('col', 0)}" if d.get("file") else ""
+    hint = f"（提示：{d['hint']}）" if d.get("hint") else ""
+    mark = "错误" if d.get("severity") == "error" else "警告"
+    return f"{pos} [{d.get('code', 'RJD')}] {mark}：{d.get('message', '')}{hint}".lstrip(": ")
 
 
 @dataclass
@@ -25,6 +44,7 @@ class BuildResult:
     error_code: str | None = None
     usage: dict = field(default_factory=dict)
     details: dict = field(default_factory=dict)
+    diagnostics: list[dict] = field(default_factory=list)
 
     def public(self) -> dict:
         return asdict(self)
@@ -35,6 +55,10 @@ class BuildResult:
             head += f"\n预览地址：{self.url}"
         if self.artifacts:
             head += "\n产物：" + ", ".join(self.artifacts)
+        if self.details.get("verification"):
+            head += "\n验证范围：" + verification_label(self.details["verification"])
+        if self.diagnostics:
+            head += "\n编译诊断：\n" + "\n".join(format_diagnostic(d) for d in self.diagnostics[:40])
         log = self.log if len(self.log) <= limit else "…" + self.log[-limit:]
         return head + ("\n日志：\n" + log if log else "")
 
@@ -56,7 +80,9 @@ async def run_process(args: list[str] | str, cwd: Path | None = None, timeout: f
     spawn, args = (asyncio.create_subprocess_shell, [args]) if isinstance(args, str) else (asyncio.create_subprocess_exec, args)
     process = await spawn(
         *args, cwd=str(cwd) if cwd else None, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT,
-        stdin=asyncio.subprocess.PIPE if input is not None else asyncio.subprocess.DEVNULL, env={**os.environ, **(env or {})}, **kwargs)
+        stdin=asyncio.subprocess.PIPE if input is not None else asyncio.subprocess.DEVNULL,
+        # env 中值为 None 的键会从子进程环境里移除（例如 ELECTRON_RUN_AS_NODE 会让 Electron 应用退化成 Node）
+        env=child_environment(env), **kwargs)
     try:
         out, _ = await asyncio.wait_for(process.communicate(input), timeout)
         return process.returncode, out.decode("utf-8", "replace")
@@ -71,7 +97,7 @@ async def run_process(args: list[str] | str, cwd: Path | None = None, timeout: f
 def _kill_tree(pid: int) -> None:
     try:
         if sys.platform == "win32":
-            subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True)
+            subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True, env=child_environment())
         else:
             os.killpg(pid, signal.SIGKILL)
     except (OSError, ProcessLookupError):
@@ -97,7 +123,8 @@ class Engine:
 
     def public(self) -> dict:
         available, detail = self.availability()
-        return dict(id=self.id, name=self.name, dimensions=list(self.dimensions), available=available, detail=detail)
+        return dict(id=self.id, name=self.name, dimensions=list(self.dimensions), available=available, detail=detail,
+                    export_targets=export_targets(self.id))
 
     def guide(self, dimension: str) -> str:
         path = Path(__file__).with_name("guides") / self.guide_file
@@ -113,6 +140,11 @@ class Engine:
     def preview_path(self, game_dir: Path) -> str | None:
         """Path relative to the game dir that the in-app player should load, if any."""
         return None
+
+    def map_locations(self, game_dir: Path, text: str) -> str:
+        """Rewrite generated-file locations in a log back to author sources (DSL source maps).
+        Default is identity: engines without source maps return the text unchanged."""
+        return text
 
     async def validate(self, game_dir: Path) -> BuildResult:
         raise NotImplementedError

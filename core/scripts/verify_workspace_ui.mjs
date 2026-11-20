@@ -17,7 +17,7 @@ const port = await new Promise(resolve => {
 const base = `http://127.0.0.1:${port}`
 const token = 'workspace-acceptance-fixture-credential-0123456789'
 const env = { ...process.env, RUOJING_AUTH_TOKEN: token, RUOJING_CREATOR_ORIGINS: base,
-  RUOJING_CORE_URL: base, RUOJING_WEB_DIST: path.join(root, 'web/dist'), PYTHONIOENCODING: 'utf-8' }
+  RUOJING_CORE_URL: base, RUOJING_WEB_DIST: process.env.RUOJING_WEB_DIST || path.join(root, 'web/dist'), PYTHONIOENCODING: 'utf-8' }
 delete env.RUOJING_CREATOR_HOSTS
 const child = spawn(process.env.RUOJING_PYTHON || 'python', ['-B', 'scripts/serve_workspace_acceptance.py',
   '--output', path.join(output, 'data'), '--port', String(port)], { cwd: path.join(root, 'core'), env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })
@@ -63,6 +63,14 @@ try {
     await evaluate(`document.querySelector(${JSON.stringify(selector)}).focus();document.querySelector(${JSON.stringify(selector)}).select()`)
     await send('Input.insertText', { text: value })
   }
+  const doctor = 'document.querySelector(\'[aria-label="任务环境检查"]\')'
+  await button('检查环境', doctor)
+  await waitFor(`${doctor}?.innerText.includes('试玩浏览器')`)
+  await button('模型设置', doctor)
+  await waitFor(`!!document.querySelector('.preferences-nav') && document.body.innerText.includes('模型能力表')`)
+  await send('Page.navigate', { url: base })
+  await waitFor(`!!document.querySelector('.workspace-policies')`)
+  mark('项目环境检查列出试玩依赖，可从检查结果进入模型设置')
   await click('.workspace-policies label:nth-child(2) input')
   await waitFor(`document.querySelector('.workspace-policies label:nth-child(2) input').checked`)
   assert.equal((await json(`/api/projects/${pid}/workspace`)).policy.shared_memory, true)
@@ -71,7 +79,7 @@ try {
   await fill(form + ' label:nth-child(1) input', '蓝色关卡验收')
   await fill(form + ' label:nth-child(2) input', '回归检查与项目交付')
   await fill(form + ' textarea', '确认本项目配色为蓝色，保留键盘操作并记录实际验收结果。')
-  await button('保存技能')
+  await button('保存手工技能')
   await waitFor(`!document.querySelector('form[aria-label="专属技能编辑"]') && document.querySelector('.workspace-items').innerText.includes('蓝色关卡验收')`)
   assert.equal((await json(`/api/projects/${other}/workspace`)).skills.some(s => s.name === '蓝色关卡验收'), false)
   mark('共享设置与专属技能保存成功，跨项目没有串用')
@@ -144,17 +152,23 @@ try {
   await button('提炼技能草稿')
   await waitFor(`document.querySelector('form[aria-label="专属技能编辑"] input')?.value === '配色回归验收'`)
   assert.equal((await json(`/api/projects/${pid}/workspace`)).skills.some(s => s.name === '配色回归验收'), false)
-  await button('保存技能')
-  await waitFor(`document.querySelector('.workspace-items').innerText.includes('沉淀自运行')`)
-  const distilled = (await json(`/api/projects/${pid}/workspace`)).skills.find(s => s.name === '配色回归验收')
-  assert.match(distilled.source_run_id, /^run_/)
-  mark('从已完成的运行提炼技能草稿，确认后保存并记录来源运行')
+  await button('保存候选')
+  await waitFor(`document.querySelector('[aria-label="技能候选与评测"]')?.innerText.includes('配色回归验收')`)
+  const candidates = await json(`/api/projects/${pid}/workspace/skill-candidates`)
+  const distilled = candidates.find(item => item.skill.name === '配色回归验收')
+  assert.equal(distilled.status, 'draft')
+  assert.equal(distilled.skill.source_run_id, reports.items[0].run_id)
+  assert.equal((await json(`/api/projects/${pid}/workspace`)).skills.some(s => s.name === '配色回归验收'), false)
+  mark('技能草稿保存为待评测候选，记录来源运行，发布前不进入项目技能')
   const usage = await json(`/api/projects/${pid}/usage`)
   assert.ok(usage.run_count >= 1 && usage.totals.calls > 0)
+  assert.ok(usage.totals.cache_covered_prompt_tokens > 0 && usage.totals.cache_covered_prompt_tokens < usage.totals.prompt_tokens)
+  assert.equal(usage.totals.cached_tokens, 0)
   assert.equal(usage.extra[0].purpose, 'skill_distill')
   await waitFor(`document.querySelector('[aria-label="用量与成本"]')?.innerText.includes('运行之外的调用 · 1 次')`)
   await click('.workspace-usage-run > summary')
   await waitFor(`!!document.querySelector('.workspace-usage-run[open] table')`)
+  await waitFor(`document.querySelector('[aria-label="用量与成本"]').innerText.includes('0%（覆盖') && document.querySelector('[aria-label="用量与成本"]').innerText.includes('网络尝试')`)
   await evaluate(`document.querySelector('[aria-label="用量与成本"]').scrollIntoView({block:'start'})`)
   await browser.screenshot(path.join(output, 'workspace-usage.png'))
   await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true })

@@ -7,8 +7,9 @@ from dataclasses import replace
 import pytest
 
 from conftest import call, reply, tool_results
+from ruojing.capabilities import SPECIALIST_SPECS, TeamInput
 from ruojing.harness_check import main, validate
-from ruojing.runtime.harness import HarnessSnapshot, export_default, load_harness
+from ruojing.runtime.harness import HarnessSnapshot, canonical, export_default, load_harness
 from ruojing.runtime.jobs import BACKGROUND_GUIDANCE
 from ruojing.runtime.subagents import DELEGATION_GUIDANCE
 from ruojing.runtime.team import Team
@@ -151,6 +152,30 @@ def test_snapshot_integrity_and_legacy_loading(services):
     snapshot["content"]["shared_md"] += "changed"
     with pytest.raises(ValueError, match="校验和"):
         team._harness({"harness": snapshot})
+
+
+@pytest.mark.parametrize('version', [1, 2])
+def test_pre_specialist_roster_restores_without_expanding_the_checksum(services, version):
+    svc = services(lambda *_: reply('unused'))
+    content = svc.load_harness().content
+    content['version'] = version
+    if version == 1:
+        for key in ('hooks', 'peer_review', 'tool_guides'):
+            del content[key]
+    for identity in SPECIALIST_SPECS:
+        del content['roles'][identity]
+    data = dict(id='old-roster', content=content, sha256=hashlib.sha256(canonical(content).encode()).hexdigest())
+    frozen = HarnessSnapshot.restore(data)
+    assert frozen.to_dict() == data
+    project = svc.storage.create_project('旧配置', 'web', '2d')
+    current = svc.library.save('teams', TeamInput(name='关卡组', description='白盒',
+        members=[{'role': role} for role in ('producer', 'level_designer', 'web_engineer', 'qa')]))
+    with pytest.raises(ValueError, match='未包含专家团成员：level_designer'):
+        Team(svc).start(project['id'], '摆放首关', 'team', team_id=current['id'], harness_id=frozen.id, harness_snapshot=frozen)
+    assert not svc.model.requests
+    del content['roles']['designer']
+    with pytest.raises(ValueError, match='内置角色'):
+        HarnessSnapshot.create('incomplete', content)
 
 
 def test_resume_reports_runtime_version_change_before_any_model_call(services, monkeypatch):

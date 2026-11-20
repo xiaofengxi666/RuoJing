@@ -41,7 +41,7 @@ class Model:
         elif not results:
             calls = [ToolCall(id='read', name='read_file', arguments=json.dumps(dict(path='palette.json')))]
         return ChatResult(content='' if calls else '已读取本项目的配色文件。', tool_calls=calls,
-                          usage=dict(prompt_tokens=20, completion_tokens=10))
+                          usage=dict(prompt_tokens=20, completion_tokens=10, prompt_cache_hit_tokens=0))
 
 
 def main():

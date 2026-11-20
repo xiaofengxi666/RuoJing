@@ -9,6 +9,8 @@ import TeamEditorDialog, { blankTeam as blank } from './TeamEditorDialog'
 import { Failure, Loading } from './settings/controls'
 
 const templates: (TeamFields & { tag: string })[] = [
+  { ...blank(), tag: '系统与数值', name: '资源经营小组', description: '推演保守路线和投资路线，验证玩家何时能做出第一次取舍。', members: ['producer', 'systems_designer', 'ux_designer', 'web_engineer', 'playtester', 'qa'].map(role => ({ role, instructions: '' })), instructions: '数值策划对照两条可玩的资源账本，交互设计师据此定义价格、确认和余额不足反馈；工程接入后从相同初始库存试玩两条路线。' },
+  { ...blank(), tag: '探索叙事', name: '分支关卡小组', description: '在同一张地图上安排地标、选择、错路恢复和合流后的回响。', members: ['producer', 'level_designer', 'narrative_designer', 'web_engineer', 'playtester', 'qa'].map(role => ({ role, instructions: '' })), instructions: '先对齐共用场景与选择点。关卡设计师交尺度和路线，叙事设计师交选择条件和可见后果，各自维护独立文件。工程接入后分别从选择前走到合流处，复核错路也能返回。' },
   { ...blank(), tag: '轻量原型', name: '网页游戏小队', description: '从玩法、音效制作到实际试玩与可玩原型。', members: ['producer', 'designer', 'sound_designer', 'web_engineer', 'playtester', 'qa'].map(role => ({ role, instructions: '' })), instructions: '先明确核心循环，由音效师制作音频模块、工程师接入玩法反馈与静音控制。完成后由体验官实际试玩桌面与手机版本，修复问题后再交 QA 验收。' },
   { ...blank('godot'), tag: '2D 制作', name: '像素冒险工作室', description: '为 Godot 2D 游戏组合策划、美术、音效、程序与验收。', members: ['producer', 'designer', 'artist', 'sound_designer', 'godot_engineer', 'qa'].map(role => ({ role, instructions: '' })), instructions: '统一像素网格与视觉风格。音效师负责声音反馈和混音约定，工程师接入玩法。先完成角色移动和关卡循环，再补齐美术、音效与异常场景。' },
   { ...blank('godot'), tag: '3D 探索', name: '三维世界创作组', description: '让关卡设计、建模、音效和工程实现顺畅衔接。', members: ['producer', 'designer', 'modeler', 'sound_designer', 'godot_engineer', 'qa'].map(role => ({ role, instructions: '' })), instructions: '先用灰盒验证比例、角色控制和镜头，再替换模型资产。音效师制作环境与交互声音，工程师接入。每次导入后检查比例、碰撞、音频生命周期与运行表现。' },

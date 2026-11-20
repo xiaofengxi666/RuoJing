@@ -1,0 +1,9 @@
+{
+  "ok": false,
+  "diagnostics": [
+    {
+      "code": "RJD2001",
+      "severity": "error"
+    }
+  ]
+}

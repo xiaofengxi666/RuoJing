@@ -3,6 +3,7 @@ from .aot import AOTEngine
 from .android import AndroidEngine
 from .base import BuildResult, Engine, EngineUnavailable
 from .cocos import CocosEngine
+from .dsl import DslEngine
 from .godot import GodotEngine
 from .unity import UnityEngine
 from .unreal import UnrealEngine
@@ -10,7 +11,7 @@ from .web import WebEngine
 from .wechat import WechatEngine
 
 ENGINE_TYPES: dict[str, type[Engine]] = {
-    cls.id: cls for cls in (GodotEngine, WebEngine, AOTEngine, WechatEngine, AndroidEngine, CocosEngine, UnityEngine, UnrealEngine)
+    cls.id: cls for cls in (GodotEngine, WebEngine, DslEngine, AOTEngine, WechatEngine, AndroidEngine, CocosEngine, UnityEngine, UnrealEngine)
 }
 
 

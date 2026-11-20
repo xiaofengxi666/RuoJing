@@ -1,0 +1,3 @@
+game Corpus 2d
+state x: float = 1
+ui { text "hello" at (x, 0) }

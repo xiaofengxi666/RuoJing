@@ -1,0 +1,8 @@
+game Settlement 2d
+state points: int = 0
+entity Player { collider none }
+spawn Player at (0, 0)
+when time > 2 {
+  end(win, "done")
+  points += 1
+}

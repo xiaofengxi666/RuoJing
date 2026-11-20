@@ -4,6 +4,7 @@
 import { spawnSync } from 'node:child_process'
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
+import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 
 const desktop = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
@@ -38,6 +39,17 @@ function webPackages() {
     if (!existsSync(dir)) throw Error(`缺少 web/${key}，请先在 web/ 运行 npm install`)
     return { name: key.replace(/^.*node_modules\//, ''), version: info.version, license: info.license, files: legalFiles(dir) }
   })
+}
+
+function dslCompilerPackages() {
+  // TypeScript is a development dependency but its parser is bundled into rjc.mjs.
+  const require = createRequire(import.meta.url)
+  const manifest = require.resolve('typescript/package.json', { paths: [path.join(root, 'dsl'), path.join(root, 'web')] })
+  const dir = path.dirname(manifest)
+  const info = JSON.parse(readFileSync(manifest, 'utf8'))
+  const notice = path.join(dir, 'ThirdPartyNoticeText.txt')
+  return [{ name: info.name, version: info.version, license: info.license,
+    files: [...legalFiles(dir), ...(existsSync(notice) ? [notice] : [])] }]
 }
 
 function pythonPackages() {
@@ -82,11 +94,13 @@ function rustPackages() {
 
 function skillPackages() {
   const directory = path.join(root, 'core', 'ruojing', 'skillpacks')
-  return readdirSync(directory).sort().filter(name => existsSync(path.join(directory, name, 'pack.json'))).map(name => {
+  return readdirSync(directory).sort().filter(name => existsSync(path.join(directory, name, 'pack.json'))).flatMap(name => {
     const folder = path.join(directory, name)
     const manifest = JSON.parse(readFileSync(path.join(folder, 'pack.json'), 'utf8'))
-    return { name: manifest.name, version: manifest.upstream_version ?? manifest.version, license: manifest.license,
-      source: manifest.homepage, files: [path.join(folder, 'LICENSE'), path.join(folder, 'NOTICE')] }
+    // 若境原创的技能包随若境自身的 LICENSE 分发，不属于第三方软件。
+    if (manifest.original) return []
+    return [{ name: manifest.name, version: manifest.upstream_version ?? manifest.version, license: manifest.license,
+      source: manifest.homepage, files: [path.join(folder, 'LICENSE'), path.join(folder, 'NOTICE')] }]
   })
 }
 
@@ -106,7 +120,9 @@ const header = `若境 RuoJing — 第三方软件许可声明 / Third-party not
 rmSync(target, { recursive: true, force: true })
 mkdirSync(target, { recursive: true })
 for (const name of ['LICENSE', 'NOTICE']) copyFileSync(path.join(root, name), path.join(target, name))
-const sections = [section('前端界面（web/dist）', webPackages()), section('内置 Python 运行时与 core 依赖', pythonPackages()),
+const sections = [section('前端界面（web/dist）', webPackages()),
+  section('游戏 DSL 编译器（dsl/dist/rjc.mjs）', dslCompilerPackages()),
+  section('内置 Python 运行时与 core 依赖', pythonPackages()),
   section('内置游戏开发技能包', skillPackages()),
   section('桌面程序（Tauri / Rust）', rustPackages()),
   section('Node.js 运行时（桌面内置）', [{

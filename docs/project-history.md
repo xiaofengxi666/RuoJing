@@ -51,6 +51,8 @@
 
 恢复冲突、忙碌或不支持的目录返回 409；不存在的项目/版本/记忆返回 404。事件新增 `project.version`、`project.restored`、`project.memory`。
 
+Web / DSL 项目的版本详情还可保留或替换[玩法回归基线](task-acceptance.md#跨运行的项目回归基线)。选择的是输入和预期值；每次新运行的结果单独出现在“本版本基线重放”，不沿用历史通过结论。
+
 ## 验证
 
 后端测试位于 `core/tests/test_history.py` 和 `core/tests/test_project_memory.py`。生产前端构建完成后，可设置 `RUOJING_BROWSER` 为本机 Chromium/Edge 路径并执行 `node core/scripts/verify_history_ui.mjs`。浏览器脚本使用隔离工程和受控验收标签，验证历史操作界面，不代表真实模型任务跑分或游戏体验验收。

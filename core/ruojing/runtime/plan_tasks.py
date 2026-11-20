@@ -3,6 +3,13 @@ final QA that follows every other task. Pure functions over the task list; nothi
 from .scheduler import check_graph
 
 
+def task_session_id(task):
+    session_id = "task:" + task["id"]
+    if attempt := task.get("verification_attempt"):
+        return f"{session_id}:verify:{attempt}"
+    return session_id
+
+
 def new_task(task_id, role, title, instructions, depends_on=(), required_artifacts=()) -> dict:
     return dict(id=task_id, role=role, title=title, instructions=instructions, depends_on=list(depends_on),
                 required_artifacts=list(required_artifacts), termination_reason="", status="pending", result="",

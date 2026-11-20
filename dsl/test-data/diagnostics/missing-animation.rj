@@ -1,0 +1,2 @@
+game Corpus 2d
+entity Player { anim hop { key 0 { scale 1 } } on start { animate("hpo") } }

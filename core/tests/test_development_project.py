@@ -57,7 +57,7 @@ def test_project_converts_to_valid_resource_for_each_engine(services, engine, ki
         members = {member["role"]: member["instructions"] for member in doc["artifact"]["members"]}
         assert {"producer", engineer_for(engine), "qa", "artist"} <= members.keys()
         assert members[engineer_for(engine)] == "先交付可运行工程，再交接状态表。"
-        assert ("playtester" in members) == (engine == "web")
+        assert ("playtester" in members) == (engine in {"web", "dsl"})
         assert doc["artifact"]["skill_ids"] == []
     elif kind == "plugin":
         assert len(doc["artifact"]["skills"]) == 2

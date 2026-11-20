@@ -1,0 +1,6 @@
+game Runaway 2d
+entity Player {
+  collider none
+  on update { moveTo((2000, 0)) }
+}
+spawn Player at (0, 0)

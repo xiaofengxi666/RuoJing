@@ -1,0 +1,7 @@
+.build-diagnostics { margin: 10px 0; font-size: 12px; overflow-wrap: anywhere; }
+.build-diagnostics summary { cursor: pointer; font-weight: 600; }
+.build-diagnostics ul { list-style: none; padding: 0; margin: 8px 0; display: grid; gap: 8px; }
+.build-diagnostics li { padding: 8px 10px; border: 1px solid var(--border); border-left: 3px solid #b47d19; border-radius: 6px; }
+.build-diagnostics li.error { border-left-color: #d14b4b; }
+.build-diagnostics li > strong { margin-right: 10px; }
+.build-diagnostics p { margin: 5px 0; white-space: pre-wrap; }

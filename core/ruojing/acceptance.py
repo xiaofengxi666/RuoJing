@@ -5,6 +5,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from .capabilities import BROWSER_ENGINES
 from .playtesting import Area, CORE_AREAS, is_controlled_visual
 from .visual import VisualTarget, active_visual_issues, validate_visual_sources
 
@@ -60,7 +61,7 @@ class CriterionReview(BaseModel):
 def normalize_contract(contract: dict, engine: str) -> dict:
     value = AcceptanceContract.model_validate(contract).model_dump()
     needs_play = value["scope"] in {"game", "increment"} or any(c["method"] in {"playtest", "visual_review"} for c in value["criteria"])
-    if engine != "web":
+    if engine not in BROWSER_ENGINES:
         if value["web_coverage"] or any(c["method"] in {"playtest", "visual_review"} for c in value["criteria"]):
             raise ValueError("当前实际试玩仅支持 Web；其他引擎请选择可执行的检查或标记 human_review")
     elif needs_play and value["web_coverage"] is None:

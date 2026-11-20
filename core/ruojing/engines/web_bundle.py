@@ -199,7 +199,7 @@ async def bundle_html(entry: str, snapshot: dict[str, bytes], node: str, compile
         raise ValueError("HTML 中存在未闭合的 script/style 标签。")
     result = {"code": "", "css": "", "inputs": [], "warnings": []}
     if document.entries:
-        payload = dict(entries=document.entries, document=entry, imports=document.imports,
+        payload = dict(entries=document.entries, document=entry, imports=document.imports, maxBytes=MAX_BUNDLE_BYTES,
                        files={path: base64.b64encode(content).decode("ascii") for path, content in document.files.items()})
         status, output = await run_process([node, str(Path(__file__).with_name("scripts") / "web_bundle.cjs"), str(compiler)],
                                           timeout=60, input=json.dumps(payload).encode("utf-8"))
