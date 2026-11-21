@@ -23,7 +23,7 @@ def _read(storage, pid):
         data = json.loads(path.read_text("utf-8"))
         if data["schema"] != 1 or not isinstance(data["imports"], dict):
             raise ValueError("不支持的导入记录版本")
-        for key, row in data["imports"].items():
+        for row in data["imports"].values():
             if not isinstance(row, dict) or any(not isinstance(row.get(field), str) for field in
                     ("asset_id", "target", "source_path", "sha256")) or row.get("status") not in {"pending", "copied"}:
                 raise ValueError("导入记录不完整")

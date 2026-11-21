@@ -43,7 +43,7 @@ def _read(storage, pid):
         data = json.loads(path.read_text("utf-8"))
         if data["schema"] != 1 or not isinstance(data["sources"], dict):
             raise ValueError("source schema")
-        for key, row in data["sources"].items():
+        for row in data["sources"].values():
             if (not isinstance(row, dict) or row.get("state") not in {"ready", "editing", "unknown"}
                     or not isinstance(row.get("revision"), str) or not row["revision"]
                     or not isinstance(row.get("project_id"), str)

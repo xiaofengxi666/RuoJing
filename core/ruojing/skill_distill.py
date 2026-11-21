@@ -4,7 +4,6 @@
 草稿材料只取本项目运行记录，不读取其他项目或共享资料。
 """
 import asyncio
-import json
 import re
 import time
 from collections import Counter, deque

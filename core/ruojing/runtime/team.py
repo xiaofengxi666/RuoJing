@@ -32,7 +32,7 @@ from .routing import CAPACITY_FAILURES, needs_escalation, plan_route
 from .workflows import CAPABILITY_LABELS, direct_plan
 from .production_routes import blender_criterion, blender_model_task, route_task_error
 from .creation_policy import (GenerationOptions, assignable_experts, constrain_plan, creator_role, role_enabled, selected_roles)
-from .tools import ToolContext, ToolFailure, ToolRegistry, registry
+from .tools import ToolContext, ToolFailure, registry
 from .task_approval import TaskApprovalDenied, require_task_approval
 from .hooks import HookBlocked, dispatch as dispatch_hook, remember_notes, require as require_hook
 from .peer_review import REVIEW_TOOLS, open_findings as peer_findings, review_scope, schedule_reviews

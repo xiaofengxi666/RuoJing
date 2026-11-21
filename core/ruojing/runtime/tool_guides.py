@@ -1,6 +1,5 @@
 """Editable tool prose with atomic version history; schemas and handlers stay in code."""
 import copy
-import json
 from pathlib import Path
 from typing import Literal
 

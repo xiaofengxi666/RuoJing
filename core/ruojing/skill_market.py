@@ -28,7 +28,6 @@ MAX_DOWNLOAD = 32 * 1024 * 1024
 MAX_EXPANDED = 64 * 1024 * 1024
 MAX_TEXT = 256 * 1024
 TEXT_TYPES = {".md", ".txt", ".json", ".yaml", ".yml", ".toml", ".csv", ".tsv", ".rst"}
-ASSET_TYPES = {"skill", "swarmskill", "agent-plugin", "agent-connector", "agent-expert", "agent-expert-group"}
 ASSET_FIELDS = {
     "asset_id", "name", "display_name", "short_desc", "detail_desc", "publisher_id", "publisher_name",
     "publisher_official", "plugin_type", "tags", "latest_version", "public_latest_version", "all_versions",

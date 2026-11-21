@@ -13,7 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from PIL import Image
 
 from .canvas_api import ID, _read, require_canvas_revision
-from .character_stages import STAGES, ALL_STAGES, STAGE_MAP, stage_prompt, stage_spec, workflow_stages
+from .character_stages import ALL_STAGES, STAGE_MAP, stage_prompt, stage_spec, workflow_stages
 from .character_methods import Tool, Route, METHOD_MAP, default_method, method_options, project_file, approved_project, requires_blender, fingerprints
 from .modeling.gltf import read_glb, rig_report
 from .modeling.vrm import AvatarMeta, validate_avatar
