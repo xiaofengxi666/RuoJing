@@ -10,7 +10,7 @@ import tempfile
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
 from .bundled import mcp_for_blender
 from .credentials import SecretFilter, library_secrets
@@ -155,6 +155,37 @@ class PluginInput(BaseModel):
     skills: list[SkillInput] = Field(min_length=1, max_length=20)
     canvas: list[CanvasPreset] = Field(default_factory=list, max_length=20)
 
+    def normalized_canvas(self, *, local_skills=None):
+        from .canvas_api import _data
+        skills = {skill.name: skill for skill in self.skills}
+        if len(skills) != len(self.skills):
+            raise ValueError("插件内 Skill 名称不能重复，画布模板按名称引用技能。")
+        templates = []
+        for preset in self.canvas:
+            label = f"画布模板「{preset.name}」"
+            if preset.skill_ids and local_skills is None:
+                raise ValueError(f"{label}请使用 skill_names 引用包内技能，便于分享和安装。")
+            for name in preset.skill_names:
+                if name not in skills:
+                    raise ValueError(f"{label}引用的包内 Skill「{name}」不存在。")
+                roles = skills[name].roles
+                if preset.role and roles and preset.role not in roles:
+                    raise ValueError(f"{label}的专家不在 Skill「{name}」的适用范围内。")
+            for identity in preset.skill_ids:
+                skill = local_skills.get(identity)
+                if skill is None:
+                    raise ValueError(f"{label}引用的本机 Skill「{identity}」不存在。")
+                if preset.role and skill["roles"] and preset.role not in skill["roles"]:
+                    raise ValueError(f"{label}的专家不在 Skill「{identity}」的适用范围内。")
+            try:
+                data = _data(preset.kind, preset.data)
+            except ValidationError as error:
+                details = error.errors(include_input=False, include_url=False)[0]
+                field = ".".join(map(str, details["loc"]))
+                raise ValueError(f"{label}的默认数据无效：{field} {details['msg']}") from None
+            templates.append({**preset.model_dump(), "data": data})
+        return templates
+
 
 class Library:
     def __init__(self, root: Path):
@@ -285,12 +316,13 @@ class Library:
                 item["development_source"] = copy.deepcopy(development_source)
             # 插件清单用 Skill 名称引用模板所需技能；安装后固化成实际生成的 Skill id。
             item["canvas"] = []
-            for preset in body.canvas:
-                template = preset.model_dump(exclude={"skill_names"})
+            local_skills = {skill["id"]: skill for skill in self.skills()} if any(p.skill_ids for p in body.canvas) else {}
+            for template in body.normalized_canvas(local_skills=local_skills):
+                names = template.pop("skill_names")
                 template["skill_ids"] = list(dict.fromkeys([
-                    *preset.skill_ids,
+                    *template["skill_ids"],
                     *(f"{item['id']}-{index}" for index, skill in enumerate(item["skills"])
-                      if skill["name"] in preset.skill_names),
+                      if skill["name"] in names),
                 ]))
                 item["canvas"].append(template)
             data["plugins"].insert(0, item)

@@ -117,6 +117,30 @@ def test_model_generation_uses_runtime_catalog_and_records_actual_usage(services
     asyncio.run(scenario())
 
 
+def test_plugin_install_and_development_share_validation(tmp_path, monkeypatch):
+    with client(tmp_path, monkeypatch) as http:
+        library = http.app.state.services.library
+        dev = http.app.state.services.development
+        doc = dev.create(DraftCreate(kind="plugin"))
+        artifact = doc["artifact"]
+        preset = artifact["canvas"][0]
+        for change, expected in [({"skill_names": ["没有这个技能"]}, "没有这个技能"),
+                                 ({"data": {"enabled": {"bad": True}}}, "默认数据")]:
+            bad = {**artifact, "canvas": [{**preset, **change}]}
+            with pytest.raises(ValueError, match=expected) as problem:
+                dev.normalize("plugin", bad)
+            response = http.post("/api/extensions/plugins", json=bad)
+            assert response.status_code == 422
+            assert preset["name"] in response.text and str(problem.value) in response.json()["detail"]
+            assert library.entries("plugins") == []
+        local = http.post("/api/skills", json=artifact["skills"][0]).json()["id"]
+        legacy = {**artifact, "canvas": [{**preset, "skill_ids": [local]}]}
+        installed = http.post("/api/extensions/plugins", json=legacy)
+        assert installed.is_success, installed.text
+        package = installed.json()
+        assert package["canvas"][0]["skill_ids"] == [local, package["id"] + "-0"]
+
+
 def test_plugin_template_data_uses_real_canvas_schema(services):
     from ruojing.canvas_api import CanvasDoc
     svc = services(lambda *_: reply())

@@ -168,22 +168,7 @@ class Development:
                         skill["roles"] and not members.intersection(skill["roles"])):
                     raise ValueError("绑定的 Skill 已删除、停用或不适用于该专家组，请重新选择。")
         if kind == "plugin":
-            names = [s.name for s in body.skills]
-            if len(set(names)) != len(names):
-                raise ValueError("插件内 Skill 名称不能重复，画布模板按名称引用技能。")
-            from .canvas_api import _data
-            for index, preset in enumerate(body.canvas):
-                if preset.skill_ids:
-                    raise ValueError("开发插件的画布模板请使用 skill_names 引用包内技能，便于分享和安装。")
-                if not set(preset.skill_names) <= set(names):
-                    raise ValueError("画布模板引用了包内不存在的 Skill，请核对 skill_names。")
-                for skill in body.skills:
-                    if skill.name in preset.skill_names and preset.role and skill.roles and preset.role not in skill.roles:
-                        raise ValueError(f"画布模板「{preset.name}」的专家不在所引用 Skill 的适用范围内。")
-                try:
-                    result["canvas"][index]["data"] = _data(preset.kind, preset.data)
-                except ValidationError as error:
-                    raise ValueError(f"画布模板「{preset.name}」的默认数据无效：{validation_message(error)}") from None
+            result["canvas"] = body.normalized_canvas()
             # Plugin skills are registered on demand; an explicit trial selects its applicable skills.
             result["skills"] = [dict(s.model_dump(exclude={"expected_version"}), activation="on_demand") for s in body.skills]
         return result
