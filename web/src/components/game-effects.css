@@ -1,68 +1,141 @@
 .game-effects-page {
   flex: 1;
   min-height: 0;
+  width: 100%;
+  padding: 32px max(var(--studio-gutter), calc((100% - var(--studio-max-width)) / 2)) 44px;
+  scrollbar-gutter: stable;
   overflow-y: auto;
-  width: 100%;
-  max-width: 1420px;
-  margin: 0 auto;
-  padding: 38px 42px 50px;
   color: var(--text);
+  container-type: inline-size;
 }
-.game-effects-heading { margin-bottom: 30px; }
-.game-effects-heading h1 { margin: 0 0 10px; font-size: 30px; font-weight: 600; }
-.game-effects-heading p, .effect-family-description { color: var(--text-dim); font-size: 13px; line-height: 1.8; }
-.game-effects-page h2 { margin: 0 0 14px; font-size: 15px; font-weight: 550; }
-.effect-families { display: grid; gap: 16px; }
+
+.game-effects-page #effect-families-title {
+  margin: 0 0 12px;
+  font-size: 16px;
+  line-height: 1.5;
+  font-weight: 600;
+}
+
+.effect-families { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
 .effect-family {
-  display: grid;
-  grid-template-columns: minmax(240px, .8fr) minmax(0, 1.2fr);
-  width: 100%;
-  padding: 6px;
-  text-align: start;
-  color: inherit;
-  border: 1px solid var(--border);
-  border-radius: 15px;
-  background: var(--bg-panel);
-  cursor: pointer;
-}
-.effect-family:hover { border-color: var(--brand-deep); }
-.effect-family-copy { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; padding: 28px; }
-.effect-family-title { display: flex; align-items: center; gap: 12px; }
-.effect-family-title strong { font-size: 22px; font-weight: 600; }
-.effect-family-title small { color: var(--text-dim); font-size: 12px; }
-.effect-family-link { display: inline-flex; align-items: center; gap: 6px; margin-top: auto; padding-top: 9px; color: var(--brand-ink); font-size: 12px; }
-.effect-family-art {
-  display: grid;
-  grid-template-columns: repeat(3,minmax(0,1fr));
-  align-items: end;
-  gap: 8px;
+  display: flex;
+  flex-direction: column;
   min-width: 0;
-  padding: 18px 12px;
-  border-radius: 10px;
-  background: radial-gradient(ellipse at 50% 100%, #403547, #23212c 80%);
+  overflow: hidden;
+  color: var(--text);
+  text-align: start;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg-panel);
 }
-.effect-sample { display: grid; grid-template-rows: 116px auto; justify-items: center; align-items: center; gap: 8px; min-width: 0; }
-.effect-sample canvas { display: block; max-width: 100%; max-height: 116px; object-fit: contain; image-rendering: pixelated; }
-.effect-sample > span { color: #c8c2d1; font-size: 10px; }
-/* 2D 特效的示例衬在偏紫的深色底上，保留平滑缩放 */
-.family-2d .effect-family-art { background: radial-gradient(ellipse at 50% 55%, #2f2a52, #1c1a2b 80%); }
-/* 3D 特效衬在偏青的深色底上 */
-.family-3d .effect-family-art { background: radial-gradient(ellipse at 50% 70%, #24404a, #171c26 80%); }
-/* 自制特效几种画风混排，衬在偏暖的深色底上 */
-.family-own .effect-family-art { background: radial-gradient(ellipse at 50% 100%, #4a3a32, #221f26 80%); }
-.effect-sample canvas.smooth { image-rendering: auto; }
-/* 训练场是夜色的场地 */
-.family-arena .effect-family-art { background: radial-gradient(ellipse at 50% 80%, #1a2550, #070a1c 80%); }
-.game-effects-page section + section { margin-top: 30px; }
-@media (max-width: 900px) {
-  .game-effects-page { padding: 28px 25px; }
-  .effect-family-copy { padding: 20px; }
+.effect-family:hover, .effect-family:focus-visible {
+  border-color: var(--brand-deep);
+  box-shadow: var(--shadow-md);
 }
-@media (max-width: 700px) {
-  .game-effects-page { padding: 24px 16px; }
-  .game-effects-heading h1 { font-size: 26px; }
-  .effect-family { grid-template-columns: minmax(0,1fr); }
-  .effect-family-art { grid-row: 1; }
-  .effect-sample { grid-template-rows: 88px auto; }
-  .effect-sample canvas { max-height: 88px; }
+.effect-family:focus-visible, .family-arena:focus-visible {
+  outline: 2px solid var(--brand-ink);
+  outline-offset: 3px;
+}
+.effect-family-art {
+  position: relative;
+  isolation: isolate;
+  width: 100%;
+  height: clamp(125px, 13cqw, 175px);
+  overflow: hidden;
+  background: radial-gradient(ellipse at 53% 55%, var(--cover-glow), var(--cover-base) 82%);
+}
+.family-pixel { --cover-glow: #433361; --cover-base: #211a30; }
+.family-2d { --cover-glow: #503753; --cover-base: #271f30; }
+.family-3d { --cover-glow: #244758; --cover-base: #18262e; }
+.family-own { --cover-glow: #5a3631; --cover-base: #2b2025; }
+.effect-family-art::before {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  content: '';
+  background-image: radial-gradient(circle, #fff2 .8px, transparent .9px);
+  background-size: 12px 12px;
+  mask-image: linear-gradient(transparent, #0009);
+}
+.effect-family-art img { position: absolute; inset: 3% 7%; width: 86%; height: 94%; object-fit: contain; }
+.family-pixel img { image-rendering: pixelated; }
+.effect-sample-name {
+  position: absolute;
+  inset: auto auto 7px 10px;
+  color: #f4f1f7;
+  background: #18151fc2;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 10px;
+  line-height: 1.6;
+}
+.effect-family-copy { display: grid; gap: 6px; width: 100%; padding: 14px 15px 16px; }
+.effect-family-title { display: flex; align-items: baseline; gap: 8px; line-height: 1.5; }
+.effect-family-title strong { font-size: 17px; font-weight: 600; }
+.effect-family-title small { font-size: 11px; color: var(--text-dim); white-space: nowrap; }
+.effect-family-title svg { align-self: center; margin-inline-start: auto; flex: none; color: var(--brand-ink); }
+.effect-family-description { color: var(--text-2); font-size: 12px; line-height: 1.7; }
+
+.effect-arena-promo {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  align-items: center;
+  min-height: 166px;
+  margin-top: 24px;
+  padding: 24px clamp(18px, 3cqw, 36px);
+  overflow: hidden;
+  border: 1px solid #49415f;
+  border-radius: var(--radius-lg);
+  background: linear-gradient(110deg, #252032, #0c0d1c 72%);
+  color: #f9f7fc;
+}
+.effect-arena-cover {
+  position: absolute;
+  z-index: -1;
+  inset: 0 0 0 auto;
+  width: 64%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 58% 62%;
+  mask-image: linear-gradient(90deg, transparent, black 35%);
+}
+.effect-arena-copy { width: 46%; }
+.effect-arena-copy h2 { margin: 0; font-size: 22px; font-weight: 600; line-height: 1.35; }
+.effect-arena-copy p { color: #d8d1e2; font-size: 12px; line-height: 1.75; margin: 6px 0 14px; }
+.family-arena {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 32px;
+  padding: 5px 12px;
+  border: 1px solid #eee7fa;
+  border-radius: 7px;
+  background: #eee7fa;
+  color: #352641;
+  font-size: 12px;
+  font-weight: 550;
+}
+.family-arena:hover { background: #fff; }
+.family-arena:focus-visible { outline-color: #eee7fa; }
+
+@container (max-width: 765px) {
+  .effect-families { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .effect-family-art { height: 132px; }
+  .effect-arena-copy { width: 52%; }
+}
+@container (max-width: 450px) {
+  .effect-families { gap: 10px; }
+  .effect-family-art { height: 106px; }
+  .effect-family-copy { padding: 10px 11px 12px; }
+  .effect-family-title { gap: 5px; }
+  .effect-family-title strong { font-size: 15px; }
+  .effect-family-description { font-size: 11px; }
+  .effect-family-title svg { display: none; }
+  .effect-arena-promo { margin-top: 18px; padding: 18px 15px; }
+  .effect-arena-copy { width: 62%; }
+  .effect-arena-cover { width: 54%; object-position: 61% 50%; mask-image: linear-gradient(90deg, transparent, black 48%); }
+}
+@container (max-width: 280px) {
+  .effect-families { grid-template-columns: minmax(0, 1fr); }
 }

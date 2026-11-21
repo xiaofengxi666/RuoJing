@@ -37,8 +37,14 @@ export default function ExpertLibrary({ section, onUse }: { section: CapabilityS
 
   return <div className="capability-content">
     {section === 'square' ? <>
-      <div className="capability-section-head"><div><h2>找到你的理想搭档</h2><p>从内置专家和团队模板开始，复制后写下你的分工与要求。</p></div><span className="pref-tag">内置精选</span></div>
-      <div className="capability-grid">{templates.map(template => <article className="capability-card" key={template.name}><span className="pref-tag">{template.tag}</span><h3>{template.name}</h3><p>{template.description}</p><div className="skill-roles">{template.members.map(member => <span key={member.role}>{roles.find(role => role.id === member.role)?.name ?? member.role}</span>)}</div><button className="btn" onClick={() => open(template)}><Copy size={14}/>以此创建</button></article>)}</div>
+      <div className="capability-section-head"><div><h2>团队模板</h2><p>选择一套分工，再调整成员和协作要求。</p></div></div>
+      <div className="capability-grid team-template-grid">{templates.map(template => <article className="capability-card" key={template.name}>
+        <span className="pref-tag">{template.tag}</span>
+        <h3>{template.name}</h3>
+        <p>{template.description}</p>
+        <div className="skill-roles">{template.members.map(member => <span key={member.role}>{roles.find(role => role.id === member.role)?.name ?? member.role}</span>)}</div>
+        <button className="btn" onClick={() => open(template)}><Copy size={14}/>以此创建</button>
+      </article>)}</div>
       <div className="capability-section-head"><div><h2>专家角色</h2><p>组建团队时选择成员，并为每位专家补充专属指令。</p></div></div>
       {!roles.length ? <p className="pref-hint">正在读取专家角色，请确认核心服务已连接。</p> : <div className="capability-grid expert-role-grid">{roles.map(role => <article className="capability-card" key={role.id}><span className="expert-role-symbol" style={{ color: role.color }}><Users size={21}/></span><h3>{role.name}</h3><p>{role.description}</p><small>{role.engines?.length ? role.engines.map(engineShort).join(' · ') : '适用所有引擎'}</small></article>)}</div>}
     </> : <>

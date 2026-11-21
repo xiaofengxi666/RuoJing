@@ -49,8 +49,8 @@
 .memory-actions .icon-button:hover { background: var(--bg-hover); color: var(--text); }
 @media (max-width: 950px) { .skill-template-grid { grid-template-columns: 1fr; } .skill-template-grid button { flex-direction: row; align-items: center; } .skill-template-grid strong { width: 100px; flex-shrink: 0; } .skill-scope-filters { width: 100%; } .skill-scope-filters select { flex: 1; max-width: none; } }
 @media (max-width: 700px) { .capability-stats { gap: 8px; } .capability-stats > div { padding: 13px 11px; gap: 9px 6px; } .capability-stats strong { font-size: 23px; } .skill-starters-heading { padding: 13px; } .skill-starters-heading small { font-size: 0; gap: 0; } .skill-template-grid button { padding: 12px; } .skill-template-grid strong { width: 92px; } .memory-summary > span { flex-direction: column; gap: 4px; } .memory-filters { gap: 4px; flex-wrap: wrap; } .memory-filters button { padding: 7px 8px; } .pref-memory > p { min-width: 0; flex-basis: calc(100% - 34px); } .memory-edit-form { flex-basis: calc(100% - 34px); } .memory-template-label small { margin-left: 0; } }
-.skill-pack-banner { display: flex; gap: 16px; align-items: center; justify-content: space-between; flex-wrap: wrap; padding: 14px 16px; border: 1px solid var(--border); border-radius: 12px; background: var(--bg-panel); }
-.skill-pack-banner > div:first-child { flex: 1 1 320px; min-width: 0; }
+.skill-pack-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr)); gap: 12px; }
+.skill-pack-banner { display: flex; flex-direction: column; justify-content: space-between; gap: 12px; min-width: 0; padding: 14px 16px; border: 1px solid var(--border); border-radius: 12px; background: var(--bg-panel); }
 .skill-pack-banner strong { font-size: 13px; font-weight: 550; }
 .skill-pack-banner p { margin: 5px 0 0; color: var(--text-dim); font-size: 11px; line-height: 1.8; }
 .skill-pack-banner a { color: var(--brand-ink); display: inline-flex; gap: 3px; align-items: center; }

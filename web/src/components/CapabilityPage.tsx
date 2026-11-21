@@ -5,6 +5,7 @@ import type { TeamProfile } from '../types'
 import ExpertLibrary from './ExpertLibrary'
 import SkillsSettings from './settings/SkillsSettings'
 import ExtensionsPage from './ExtensionsPage'
+import StudioPageHeading from './StudioPageHeading'
 import './settings/settings.css'
 import './settings/settings-center.css'
 import './capabilities.css'
@@ -14,14 +15,20 @@ export type CapabilitySection = 'square' | 'mine' | 'create'
 
 type Props = { kind: CapabilityKind; initialSection?: CapabilitySection; onUseTeam: (team: TeamProfile) => void; onEffects: () => void; onDevelop: (kind: DevelopmentKind) => void }
 
+const centers = {
+  experts: { title: '专家中心', icon: Users, description: '浏览专家角色，选择团队模板或组建自己的专家团。', action: '开发专家预设', resource: 'expert' },
+  skills: { title: '技能中心', icon: Blocks, description: '查找、启用和定制专家在任务中使用的制作方法。', action: '开发 Skill', resource: 'skill' },
+  extensions: { title: '扩展中心', icon: Puzzle, description: '管理工作室的插件，连接专家可以调用的 MCP 工具。', action: '开发插件包', resource: 'plugin' },
+} as const
+
 export default function CapabilityPage({ kind, initialSection = 'square', onUseTeam, onEffects, onDevelop }: Props) {
   const [section, setSection] = useState<CapabilitySection>(initialSection)
-  const Icon = kind === 'experts' ? Users : kind === 'skills' ? Blocks : Puzzle
-  const title = kind === 'experts' ? '专家中心' : kind === 'skills' ? '技能中心' : '扩展中心'
-  const description = kind === 'experts' ? '认识你的专家，组建适合自己工作方式的团队。' : kind === 'skills' ? '发现制作方法，把经验写成可以反复使用的 Skill。' : '安装技能包插件，连接 MCP 工具，为专家增添新的能力。'
+  const { title, icon: Icon, description, action, resource } = centers[kind]
 
-  return <section className="preferences-page capability-page">
-    <header className="preferences-header"><div className="preferences-eyebrow"><Icon size={15}/>若境 · 能力空间</div><h1>{title}</h1><p>{description}</p><button className="btn" style={{ marginTop: 16 }} onClick={() => onDevelop(kind === 'experts' ? 'expert' : kind === 'skills' ? 'skill' : 'plugin')}><Code2 size={15}/>去生态开发创建{kind === 'experts' ? '专家预设' : kind === 'skills' ? ' Skill' : '插件包'}</button></header>
+  return <section className="preferences-page capability-page" aria-labelledby="capability-title">
+    <StudioPageHeading id="capability-title" icon={Icon} title={title} description={description}>
+      <button className="btn" title={`前往生态开发 · ${action}`} onClick={() => onDevelop(resource)}><Code2 size={15}/>{action}</button>
+    </StudioPageHeading>
     <div className="capability-body">
       {kind === 'extensions' ? <ExtensionsPage onEffects={onEffects}/> : <>
         <nav className="capability-tabs" aria-label={title}>

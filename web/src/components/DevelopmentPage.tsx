@@ -10,6 +10,7 @@ import type { CapabilityKind } from './CapabilityPage'
 import DevelopmentEditor from './DevelopmentEditor'
 import DevelopmentLibrary, { developmentIcons as icons } from './DevelopmentLibrary'
 import DevelopmentProjectDialog from './DevelopmentProjectDialog'
+import StudioPageHeading from './StudioPageHeading'
 import SkillHubExport from './settings/SkillHubExport'
 import { Failure, Field, Loading, useUnsaved } from './settings/controls'
 import './settings/settings.css'
@@ -289,17 +290,22 @@ export default function DevelopmentPage({ initialKind, onOpenProject, onLibrary,
     }
   }
   const eligibleEngines = draft && catalog ? trialEngines(draft.kind, draft.artifact, catalog.engines.map(entry => entry.id)) : []
+  const importActions = <>
+    <button className={`btn${draft ? ' small' : ''}`} disabled={!!busy} onClick={() => upload.current?.click()}>{busy === 'import' ? <LoaderCircle className="spin" size={15}/> : <Upload size={15}/>}导入资源</button>
+    <button className={`btn ${draft ? 'small' : 'primary'}`} disabled={!!busy || !catalog} onClick={() => { if (leaveEdits()) setConversionOpen(true) }}><FolderInput size={15}/>从项目提炼</button>
+  </>
 
   return <section className={`preferences-page development-page${draft ? ' is-editing' : ''}`} aria-labelledby="development-title">
     <div className="development-toast" role="status">{notice && <span><CheckCircle2 size={16} aria-hidden="true"/>{notice}</span>}</div>
-    <header className="preferences-header development-header"><div>{draft && <button className="btn small development-back" disabled={!!busy} onClick={() => { if (leaveEdits()) { setDraft(null); draftRef.current = null; setArtifact(null); setError(''); void load() } }}><ArrowLeft size={15}/>开发项目</button>}<div className="preferences-eyebrow"><Code2 size={15}/>若境 · 创造者工作台</div><h1 id="development-title">生态开发<span>让好方法，生长为新能力</span></h1><p>沉淀制作经验，组建专属团队，将灵感装进下一次创作。</p></div>
-      <div className="development-header-actions"><span className={`development-model-status ${llm?.configured ? 'ready' : ''}`}><i/>{llm?.configured ? 'AI 开发助手已就绪' : '手动编辑模式'}</span><div className="development-import-actions"><button className={`btn${draft ? ' small' : ''}`} disabled={!!busy} onClick={() => upload.current?.click()}>{busy === 'import' ? <LoaderCircle className="spin" size={15}/> : <Upload size={15}/>}导入资源</button><button className={`btn ${draft ? 'small' : 'primary'}`} disabled={!!busy || !catalog} onClick={() => { if (leaveEdits()) setConversionOpen(true) }}><FolderInput size={15}/>从项目提炼</button></div></div>
-      <input ref={upload} type="file" accept=".json,application/json" hidden aria-label="导入开发资源" onChange={event => void importFile(event.target.files?.[0])}/>
-    </header>
+    {draft ? <header className="development-header">
+      <button className="btn small development-back" disabled={!!busy} onClick={() => { if (leaveEdits()) { setDraft(null); draftRef.current = null; setArtifact(null); setError(''); void load() } }}><ArrowLeft size={15}/>开发项目</button>
+      <div className="development-import-actions">{importActions}</div>
+    </header> : <StudioPageHeading className="development-header" id="development-title" icon={Code2} title="生态开发" description="创建、试运行和分享自己的技能、专家预设与插件包。">{importActions}</StudioPageHeading>}
+    <input ref={upload} type="file" accept=".json,application/json" hidden aria-label="导入开发资源" onChange={event => void importFile(event.target.files?.[0])}/>
     {error && <div className="development-feedback"><div className="development-error"><Failure error={error} retry={!draft ? () => void load() : undefined}/><button aria-label="关闭错误提示" onClick={() => setError('')}><X size={15}/></button></div></div>}
     {!loaded && <Loading/>}
-    {!draft ? <DevelopmentLibrary items={items} filters={filters} onFilters={setFilters} loaded={loaded} ready={!!catalog} busy={!!busy} refreshing={refreshing} onCreate={kind => void create(kind)} onOpen={id => void select(id)} onRefresh={() => void load()}/> : catalog && artifact && <>
-      <div className="development-draft-head"><span className={`development-symbol small kind-${draft.kind}`} aria-hidden="true">{(() => { const Icon = icons[draft.kind]; return <Icon size={18}/> })()}</span><div className="development-draft-title"><h2>{draft.name}</h2><span>{DEVELOPMENT_LABELS[draft.kind]} · 草稿 v{draft.revision}<em className={`development-state ${dirty ? 'warn' : 'ok'}`}>{dirty ? '有未保存修改' : '结构已校验'}</em></span></div><div className="development-draft-actions">
+    {!draft ? <DevelopmentLibrary items={items} filters={filters} onFilters={setFilters} loaded={loaded} ready={!!catalog} modelConfigured={!!llm?.configured} busy={!!busy} refreshing={refreshing} onCreate={kind => void create(kind)} onOpen={id => void select(id)} onRefresh={() => void load()}/> : catalog && artifact && <>
+      <div className="development-draft-head"><span className={`development-symbol small kind-${draft.kind}`} aria-hidden="true">{(() => { const Icon = icons[draft.kind]; return <Icon size={18}/> })()}</span><div className="development-draft-title" id="development-title"><h2>{draft.name}</h2><span>{DEVELOPMENT_LABELS[draft.kind]} · 草稿 v{draft.revision}<em className={`development-state ${dirty ? 'warn' : 'ok'}`}>{dirty ? '有未保存修改' : '结构已校验'}</em></span></div><div className="development-draft-actions">
         <button className="btn small" disabled={blocked || dirty} title={dirty ? '保存修改后即可创建副本' : '基于当前保存的内容创建独立草稿'} onClick={() => void duplicate()}>{busy === 'duplicate' ? <LoaderCircle className="spin" size={14}/> : <Copy size={14}/>}创建副本</button>
         <button className="btn small" disabled={blocked || dirty} title={dirty ? '保存修改后即可导出' : '导出当前资源 JSON'} onClick={download}><Download size={14}/>导出</button>
         {/* 已安装是状态而不是待办，用标记代替一个永远点不了的主按钮。 */}

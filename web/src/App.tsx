@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { AlertCircle, CheckCircle2, ChevronRight, PanelLeft, X } from 'lucide-react'
+import { AlertCircle, Blocks, CheckCircle2, ChevronRight, Code2, PanelLeft, Users, X } from 'lucide-react'
 import { API_BASE, api, errMsg } from './api'
 import { MetaContext, type LlmInfo, type Meta } from './meta'
 import type { Engine, Project, Providers, Role, Settings, TeamProfile } from './types'
@@ -52,9 +52,9 @@ const CREATION_SCOPE = API_BASE || window.location.origin
 // 特效页按需加载，面包屑只取分类名，不在首屏引入特效渲染代码。
 const EFFECT_FAMILY_LABEL: Record<EffectFamily | 'arena', string> = { pixel: '像素特效', '2d': '2D 特效', '3d': '3D 特效', own: '自制特效', arena: '特效训练场' }
 const ECOSYSTEM_SECTIONS = [
-  { kind: 'development', label: '生态开发' },
-  { kind: 'experts', label: '专家中心' },
-  { kind: 'skills', label: '技能中心' },
+  { kind: 'development', label: '生态开发', icon: Code2 },
+  { kind: 'experts', label: '专家中心', icon: Users },
+  { kind: 'skills', label: '技能中心', icon: Blocks },
 ] as const
 
 const storedTab = (): Tab => {
@@ -441,9 +441,9 @@ export default function App() {
 
             {ecosystemSection && (
               <nav className="ecosystem-nav" aria-label="生态导航">
-                {ECOSYSTEM_SECTIONS.map(({ kind, label }) => (
+                {ECOSYSTEM_SECTIONS.map(({ kind, label, icon: Icon }) => (
                   <button key={kind} aria-current={ecosystemSection.kind === kind ? 'page' : undefined}
-                    onClick={() => { if (view.kind !== kind) setView({ kind }) }}>{label}</button>
+                    onClick={() => { if (view.kind !== kind) setView({ kind }) }}><Icon size={15} aria-hidden="true" />{label}</button>
                 ))}
               </nav>
             )}

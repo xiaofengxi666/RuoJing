@@ -1,21 +1,21 @@
 @media (max-width: 360px) {
-  body:has(.ecosystem-nav) { min-width: 0; }
+  body:has(.ecosystem-nav, .capability-page, .game-effects-page, .pixel-effects-page, .effect-arena-page) { min-width: 0; }
 }
-.ecosystem-nav { display: flex; flex: none; gap: 4px; padding: 0 clamp(8px, 3vw, 40px); background: var(--bg-panel); border-bottom: 1px solid var(--border); }
-.ecosystem-nav button { padding: 10px clamp(7px, 1.5vw, 18px); border-bottom: 2px solid transparent; color: var(--text-dim); font-size: 13px; }
+.ecosystem-nav { display: flex; flex: none; gap: 6px; padding-inline: max(var(--studio-gutter), calc((100% - var(--studio-max-width)) / 2)); background: var(--bg-panel); border-bottom: 1px solid var(--border); }
+.ecosystem-nav button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; padding: 10px 14px; border-bottom: 2px solid transparent; color: var(--text-dim); font-size: 13px; white-space: nowrap; }
 .ecosystem-nav button:hover { color: var(--text); background: var(--bg-hover); }
 .ecosystem-nav button[aria-current='page'] { border-bottom-color: var(--brand-ink); color: var(--brand-ink); font-weight: 600; }
-.capability-body { max-width: 1140px; margin: 0 auto; }
-.capability-tabs { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; border-bottom: 1px solid var(--border); padding-bottom: 16px; margin-bottom: 26px; }
-.capability-tabs button { display: inline-flex; gap: 8px; align-items: center; padding: 10px 16px; border-radius: 9px; color: var(--text-dim); font-size: 12px; }
+.preferences-page.capability-page { padding: clamp(22px, 2.4vw, 34px) max(var(--studio-gutter), calc((100% - var(--studio-max-width)) / 2)) 40px; min-width: 0; scrollbar-gutter: stable; }
+.capability-tabs { display: flex; align-items: center; flex-wrap: wrap; gap: 3px; width: fit-content; max-width: 100%; margin-bottom: 22px; padding: 3px; border: 1px solid var(--border); border-radius: 11px; background: var(--surface); }
+.capability-tabs button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; padding: 7px 13px; border-radius: 7px; color: var(--text-dim); font-size: 12px; }
 .capability-tabs button:hover { background: var(--bg-hover); }
-.capability-tabs button[aria-current='page'] { background: var(--brand-soft); color: var(--brand-ink); font-weight: 600; }
+.capability-tabs button[aria-current='page'] { background: var(--bg-panel); color: var(--brand-ink); font-weight: 600; box-shadow: 0 1px 3px color-mix(in srgb, var(--text) 16%, transparent); }
 .capability-content { display: flex; flex-direction: column; gap: 22px; min-width: 0; }
 .pref-success { display: flex; align-items: center; gap: 8px; color: var(--ok); font-size: 12px; line-height: 1.8; }
 .capability-section-head { display: flex; justify-content: space-between; align-items: center; gap: 14px; }
 .capability-section-head h2 { margin: 0 0 8px; font-size: 18px; font-weight: 600; }
 .capability-section-head p { margin: 0; color: var(--text-dim); font-size: 12px; line-height: 1.8; }
-.capability-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.capability-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: 16px; }
 .capability-card { display: flex; flex-direction: column; align-items: flex-start; gap: 14px; min-width: 0; padding: 24px; border: 1px solid var(--border); border-radius: 16px; background: var(--bg-panel); }
 .capability-card h3 { font-size: 16px; line-height: 1.6; margin: 0; overflow-wrap: anywhere; }
 .capability-card p { font-size: 12px; color: var(--text-dim); line-height: 1.8; margin: 0; overflow-wrap: anywhere; }
@@ -25,7 +25,8 @@
 .capability-card-meta { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; color: var(--brand-ink); }
 .capability-card-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; width: 100%; padding-top: 8px; }
 .capability-card-actions .primary { margin-left: auto; }
-.expert-role-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.team-template-grid .capability-card { gap: 10px; padding: 20px; }
+.team-template-grid .skill-roles { margin: 4px 0 6px; }
 .expert-role-symbol { width: 40px; height: 40px; display: grid; place-items: center; background: var(--surface); border-radius: 12px; }
 .team-member-editor { display: grid; gap: 10px; }
 .team-member-editor > div { padding: 13px; border: 1px solid var(--border); border-radius: 9px; background: var(--bg); }
@@ -35,8 +36,6 @@
 .team-member-editor strong { font-size: 12px; }
 .team-member-editor small { flex: 1; min-width: 120px; font-size: 10px; }
 .team-member-editor textarea { margin-top: 12px; min-height: 65px; }
-.extension-toolbar { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 10px; }
-.extension-toolbar > span { margin-right: auto; color: var(--text-dim); font-size: 12px; }
 .mcp-tools { width: 100%; border-top: 1px solid var(--border); padding-top: 13px; font-size: 11px; overflow-wrap: anywhere; }
 .mcp-tools summary { cursor: pointer; color: var(--brand-ink); }
 .mcp-tools > div { padding: 10px 0; }
@@ -50,11 +49,11 @@
 .home-capability-links button > svg:last-child { margin-left: auto; width: 14px; }
 .home-capability-links strong { display: block; color: var(--text); font-size: 12px; font-weight: 600; }
 .home-capability-links small { display: block; margin-top: 5px; color: var(--text-dim); font-size: 10px; line-height: 1.7; }
-@media (max-width: 1300px) { .capability-grid, .expert-role-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 640px) {
-  .capability-tabs { gap: 3px; margin-bottom: 22px; }
-  .capability-tabs button { font-size: 11px; gap: 5px; padding: 9px 10px; }
-  .capability-grid, .expert-role-grid { grid-template-columns: minmax(0, 1fr); }
+  .ecosystem-nav { gap: 0; padding-inline: 8px; }
+  .ecosystem-nav button { padding: 10px 8px; gap: 5px; font-size: 12px; }
+  .capability-tabs { margin-bottom: 18px; }
+  .capability-tabs button { font-size: 12px; gap: 5px; padding: 7px 8px; }
   .capability-card { padding: 20px; }
   .capability-section-head { align-items: flex-start; }
   .capability-section-head .pref-tag { white-space: nowrap; }
@@ -63,5 +62,11 @@
   .home-capability-links button > svg:last-child { display: none; }
   .home-capability-links strong { font-size: 11px; }
   .home-capability-links small { font-size: 9px; }
-  .extension-toolbar > span { width: 100%; }
+}
+@media (max-width: 430px) {
+  .ecosystem-nav button { flex: 1; }
+  .capability-tabs button svg { display: none; }
+}
+@media (max-width: 360px) {
+  .ecosystem-nav button { padding-inline: 4px; }
 }

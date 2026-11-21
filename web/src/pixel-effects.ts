@@ -99,13 +99,13 @@ export { PITCH, canRender3D }
 export type EffectFamily = 'pixel' | '2d' | '3d' | 'own'
 /** 游戏特效下的分类：名称、介绍、列表和本地草稿的存储键。「自制特效」按来源汇总各种画风里带 own 标记的特效。 */
 export const EFFECT_FAMILIES: Record<EffectFamily, { name: string; summary: string; intro: string; search: string; collection: string; storage: string; effects: GameEffect[] }> = {
-  pixel: { name: '像素特效', summary: '传送、命中、拾取与环境动画。调整配色和播放速度，导出透明精灵图。', intro: '调整特效参数，保存到项目或导出透明精灵图。',
+  pixel: { name: '像素特效', summary: '逐帧像素动画，适合传送、拾取与战斗命中。', intro: '调整特效参数，保存到项目或导出透明精灵图。',
     search: '搜索特效，例如：传送、冰霜、campfire', collection: 'PIXELFX COLLECTION', storage: 'ruojing.pixel-effects', effects: EFFECTS },
-  '2d': { name: '2D 特效', summary: '若境自制的平滑 2D 动画：柔和渐变、叠加发光与拖尾，不做像素化。同样可换配色、调速并导出透明精灵图。', intro: '平滑绘制的 2D 特效，保存到项目或导出透明精灵图。',
+  '2d': { name: '2D 特效', summary: '平滑的光晕、粒子与拖尾，适合技能和状态反馈。', intro: '平滑绘制的 2D 特效，保存到项目或导出透明精灵图。',
     search: '搜索特效，例如：星芒、月晶、护盾', collection: 'RUOJING 2D', storage: 'ruojing.effects-2d', effects: EFFECTS_2D },
-  '3d': { name: '3D 特效', summary: '若境自制的立体特效：three.js 实时渲染网格、着色器与粒子，有透视、遮挡和前后层次。按固定俯角烘焙成透明精灵图，可换配色、调速。', intro: '立体场景实时渲染的 3D 特效，保存到项目或导出透明精灵图。',
+  '3d': { name: '3D 特效', summary: '具有透视和遮挡的立体特效，可烘焙为精灵图。', intro: '立体场景实时渲染的 3D 特效，保存到项目或导出透明精灵图。',
     search: '搜索特效，例如：法球、龙卷、冰刺', collection: 'RUOJING 3D', storage: 'ruojing.effects-3d', effects: EFFECTS_3D },
-  own: { name: '自制特效', summary: '若境原创的全部特效，像素、2D 与 3D 三种画风都收在这里：升级、坠击、斗气、护盾、法球与场景氛围。同样可换配色、调速并导出透明精灵图。', intro: '若境自制的像素、2D 与 3D 特效，保存到项目或导出透明精灵图。',
+  own: { name: '自制特效', summary: '浏览若境原创的像素、2D 与 3D 特效合集。', intro: '若境自制的像素、2D 与 3D 特效，保存到项目或导出透明精灵图。',
     search: '搜索特效，例如：升级、流星、樱花', collection: 'RUOJING ORIGINALS', storage: 'ruojing.effects-own', effects: [...EFFECTS_2D, ...EFFECTS_3D, ...EFFECTS.filter(effect => effect.own)] },
 }
 export const FX_PALETTES = {

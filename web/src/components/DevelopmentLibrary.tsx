@@ -1,26 +1,24 @@
 import { useRef } from 'react'
-import { ArrowRight, ArrowUpRight, Blocks, CheckCheck, ChevronRight, CircleDot, Code2, FolderCode, LoaderCircle, Play, Plus, Puzzle, RefreshCw, Search, Sparkles, Upload, Users, X } from 'lucide-react'
+import { ArrowRight, Blocks, Box, Check, CheckCheck, ChevronDown, ChevronRight, CircleDot, FileCode2, FolderCode, Layers3, LoaderCircle, Network, Plus, Puzzle, RefreshCw, Search, Sparkles, UserRound, Users, X } from 'lucide-react'
 import { DEVELOPMENT_LABELS, filterDevelopmentDrafts } from '../development'
 import type { DevelopmentFilters, DevelopmentKind, DevelopmentSummary } from '../development'
 
 export const developmentIcons = { skill: Blocks, expert: Users, plugin: Puzzle }
 const kinds = ['skill', 'expert', 'plugin'] as const
 const descriptions = {
-  skill: '沉淀你的经验与工作步骤，让专家每次都能用上好方法。',
-  expert: '找到合适的专家组合，用清晰的分工完成你的创作。',
-  plugin: '将技能和画布模板组合成套，复用一整套制作流程。',
+  skill: '将工作步骤写成专家可调用的制作方法。',
+  expert: '组合专家角色，为团队分配职责和技能。',
+  plugin: '打包多个技能与画布模板，安装到其他项目。',
 }
-const includes = {
-  skill: ['工作方法', '适用引擎', '按需调用'],
-  expert: ['角色分工', '协作要求', '技能绑定'],
-  plugin: ['技能合集', '画布模板', '一键安装'],
+const steps = ['创建草稿', '编辑与校验', '独立试运行', '安装与分享']
+
+function ResourcePreview({ kind }: { kind: DevelopmentKind }) {
+  return <span className="development-type-preview" aria-hidden="true">
+    {kind === 'skill' && <span className="development-preview-sheet"><FileCode2 size={19}/><i/><Check size={12}/><i/><Check size={12}/><i/></span>}
+    {kind === 'expert' && <span className="development-preview-team"><span><Users size={19}/></span><i/><span><UserRound size={13}/></span><span><UserRound size={13}/></span></span>}
+    {kind === 'plugin' && <span className="development-preview-pack"><i><Layers3 size={18}/></i><i><Puzzle size={18}/></i><b><Box size={26} strokeWidth={1.5}/></b></span>}
+  </span>
 }
-const steps = [
-  { icon: Sparkles, title: '描述想法', text: '从模板或 AI 对话开始' },
-  { icon: Code2, title: '打磨内容', text: '编辑、校验并保存草稿' },
-  { icon: Play, title: '独立试运行', text: '在测试项目中验证效果' },
-  { icon: Upload, title: '安装与分享', text: '放入能力库，导出给伙伴' },
-]
 const stamp = (value: string) => new Date(value).toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
 const projectStatus = (item: DevelopmentSummary) => item.generating
   ? { tone: 'busy', label: '正在生成' }
@@ -33,6 +31,7 @@ type Props = {
   onFilters: (filters: DevelopmentFilters) => void
   loaded: boolean
   ready: boolean
+  modelConfigured: boolean
   busy: boolean
   refreshing: boolean
   onCreate: (kind: DevelopmentKind) => void
@@ -40,7 +39,7 @@ type Props = {
   onRefresh: () => void
 }
 
-export default function DevelopmentLibrary({ items, filters, onFilters, loaded, ready, busy, refreshing, onCreate, onOpen, onRefresh }: Props) {
+export default function DevelopmentLibrary({ items, filters, onFilters, loaded, ready, modelConfigured, busy, refreshing, onCreate, onOpen, onRefresh }: Props) {
   const library = useRef<HTMLElement>(null)
   const visible = filterDevelopmentDrafts(items, filters)
   const recent = filterDevelopmentDrafts(items, { kind: 'all', query: '', status: 'all', sort: 'updated' })[0]
@@ -64,37 +63,28 @@ export default function DevelopmentLibrary({ items, filters, onFilters, loaded, 
           </button>)}
       </div>
       <button className="development-resume" disabled={busy} onClick={() => onOpen(recent.id)}>
-        <span><small>接着上次的灵感</small><strong>{recent.name}</strong></span><span>继续开发<ArrowRight size={15}/></span>
+        <span><small>最近更新的项目</small><strong>{recent.name}</strong></span><span>继续开发<ArrowRight size={15}/></span>
       </button>
     </div>}
 
-    <div className={`development-section-title${items.length ? ' compact' : ''}`}><div><h2>创建新的能力</h2><p>选择一个起点，把你的制作方法变成可复用的资源。</p></div><span>支持 AI 辅助与手动编辑</span></div>
-    <div className={`development-types${items.length ? ' compact' : ''}`}>{kinds.map((kind, index) => {
+    <div className="development-section-title"><h2 id="development-create-title">创建能力</h2><span className={`development-model-status${modelConfigured ? ' ready' : ''}`}><i/>{modelConfigured ? 'AI 开发助手已就绪' : '手动编辑模式'}</span></div>
+    <div className={`development-types${items.length ? ' compact' : ''}`} role="group" aria-labelledby="development-create-title">{kinds.map(kind => {
       const Icon = developmentIcons[kind]
       const label = `创建${kind === 'skill' ? ' Skill' : DEVELOPMENT_LABELS[kind]}`
-      // 已有项目时入口收成一行，把首屏让给项目列表。
-      if (items.length) return <button className={`development-type kind-${kind}`} key={kind} disabled={busy || !ready} aria-label={label} onClick={() => onCreate(kind)}>
-        <span className="development-symbol small"><Icon size={19}/></span>
-        <span className="development-type-body"><strong>{kind === 'skill' ? 'Skill 技能' : DEVELOPMENT_LABELS[kind]}</strong><span className="development-type-text">{includes[kind].join(' · ')}</span></span>
-        <Plus size={16} aria-hidden="true"/>
-      </button>
       return <button className={`development-type kind-${kind}`} key={kind} disabled={busy || !ready} aria-label={label} onClick={() => onCreate(kind)}>
-        <span className="development-type-heading"><span className="development-symbol"><Icon size={24} strokeWidth={1.7}/></span><span className="development-type-number">0{index + 1}</span></span>
-        <strong>{kind === 'skill' ? 'Skill 技能' : DEVELOPMENT_LABELS[kind]}</strong>
-        <span className="development-type-text">{descriptions[kind]}</span>
-        <span className="development-chips">{includes[kind].map(label => <em key={label}>{label}</em>)}</span>
-        <small>开始创建<ArrowUpRight size={17}/></small>
+        {!items.length && <ResourcePreview kind={kind}/>}
+        <span className="development-type-body">
+          <span className="development-symbol small" aria-hidden="true"><Icon size={18}/></span>
+          <strong>{kind === 'skill' ? 'Skill 技能' : DEVELOPMENT_LABELS[kind]}</strong>
+          <span className="development-type-text">{descriptions[kind]}</span>
+          <Plus className="development-type-add" size={16} aria-hidden="true"/>
+        </span>
       </button>
     })}</div>
-    {/* 流程说明只给第一次来的人看；已有项目时让出位置，使项目列表进入首屏。 */}
-    {loaded && !items.length && <ol className="development-flow" aria-label="开发流程">{steps.map(({ icon: Icon, title, text }, index) => <li key={title}>
-      <span className="development-flow-index">{index + 1}</span><Icon size={16} aria-hidden="true"/><span><strong>{title}</strong><small>{text}</small></span>
-      {index < steps.length - 1 && <ArrowRight className="development-flow-arrow" size={14} aria-hidden="true"/>}
-    </li>)}</ol>}
 
     <section className="development-library" ref={library} aria-labelledby="development-library-title">
       {/* 总数已在标题和类型筛选上；筛选生效时才在标题旁说明结果，不另占一行。 */}
-      <div className="development-library-head"><h2 id="development-library-title">我的开发项目 <span>{items.length}</span></h2>
+      <div className="development-library-head"><h2 id="development-library-title"><FolderCode size={18} aria-hidden="true"/>我的开发项目 <span>{items.length}</span></h2>
         <div className="development-library-result"><span role="status">{filtered ? `找到 ${visible.length} 个项目` : ''}</span>{filtered && visible.length > 0 && <button onClick={clear}><X size={12}/>清除筛选</button>}</div>
         <button className="btn small" disabled={busy || refreshing} onClick={onRefresh}><RefreshCw className={refreshing ? 'spin' : ''} size={14}/>{refreshing ? '刷新中…' : '刷新列表'}</button>
       </div>
@@ -120,10 +110,13 @@ export default function DevelopmentLibrary({ items, filters, onFilters, loaded, 
         </button>
       })}</div>
       {loaded && ready && !visible.length && <div className="development-empty"><span className="development-symbol">{filtered ? <Search size={23}/> : <FolderCode size={23}/>}</span><div>
-        <strong>{filtered ? '没有找到匹配的开发项目' : '让第一个想法，有自己的工作方法'}</strong>
-        <p>{filtered ? '换个关键词，或清除筛选查看全部项目。' : '从一个 Skill 开始，把常用的步骤与经验保存下来。草稿保存在本机，随时回来继续。'}</p>
+        <strong>{filtered ? '没有找到匹配的开发项目' : '还没有开发项目'}</strong>
+        <p>{filtered ? '换个关键词，或清除筛选查看全部项目。' : '选择上方的能力类型创建草稿，或从已有游戏项目中提炼。'}</p>
         {filtered ? <button className="btn small" onClick={clear}>清除筛选</button> : <button className="btn small primary" disabled={busy || !ready} onClick={() => onCreate('skill')}><Plus size={14}/>创建第一个 Skill</button>}
       </div></div>}
+      {loaded && ready && !items.length && <details className="development-flow"><summary><Network size={15} aria-hidden="true"/>开发流程<ChevronDown size={14} aria-hidden="true"/></summary>
+        <ol>{steps.map((step, index) => <li key={step}><span className="development-flow-index">{index + 1}</span>{step}</li>)}</ol>
+      </details>}
     </section>
   </>
 }

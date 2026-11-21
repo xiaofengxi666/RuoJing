@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Box, Check, Download, FlaskConical, Pencil, Play, Plug, Plus, Puzzle, Sparkles, Trash2, Upload } from 'lucide-react'
+import { ArrowUpRight, Box, Check, Download, FlaskConical, Globe, Package, Pencil, Play, Plug, Plus, Puzzle, Sparkles, Terminal, Trash2, Upload } from 'lucide-react'
 import { api, errMsg } from '../api'
 import { useMeta } from '../meta'
 import type { BlenderRTExtension, MCPDiscovery, MCPFields, MCPServer, Plugin, PluginManifest } from '../types'
@@ -7,6 +7,7 @@ import Modal from './Modal'
 import { Failure, Field, Loading, Toggle, useUnsaved } from './settings/controls'
 import { PIXELFX_PLUGIN } from '../pixel-effects-plugin'
 import { engineMcpDraft } from '../engine-mcp'
+import './extensions.css'
 
 const blank = (): MCPFields => ({ name: '', description: '', enabled: false, trusted: false, transport: 'http', url: '', command: '', args: [], env: {}, headers: {}, roles: [] })
 const fields = (item: MCPFields): MCPFields => ({ name: item.name, description: item.description, enabled: item.enabled, trusted: item.trusted ?? false, transport: item.transport, url: item.url, command: item.command, args: [...item.args], env: { ...item.env }, headers: { ...item.headers }, roles: [...item.roles] })
@@ -28,6 +29,7 @@ export default function ExtensionsPage({ onEffects }: { onEffects: () => void })
   const [plugins, setPlugins] = useState<Plugin[] | null>(null)
   const [servers, setServers] = useState<MCPServer[] | null>(null)
   const [blender, setBlender] = useState<BlenderRTExtension | null>(null)
+  const [loadError, setLoadError] = useState('')
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
@@ -38,8 +40,8 @@ export default function ExtensionsPage({ onEffects }: { onEffects: () => void })
   const dirty = !!editor && JSON.stringify(editor.form) !== editor.initial
   useUnsaved(dirty, true)
   const load = useCallback(() => {
-    setError('')
-    Promise.all([api.plugins(), api.mcps(), api.blenderRt()]).then(([packs, connections, channel]) => { setPlugins(packs); setServers(connections); setBlender(channel) }).catch(e => setError(errMsg(e)))
+    setLoadError('')
+    Promise.all([api.plugins(), api.mcps(), api.blenderRt()]).then(([packs, connections, channel]) => { setPlugins(packs); setServers(connections); setBlender(channel) }).catch(e => setLoadError(errMsg(e)))
   }, [])
   useEffect(load, [load])
   const edit = (item?: MCPServer, engine?: 'ue' | 'unity') => {
@@ -121,44 +123,150 @@ export default function ExtensionsPage({ onEffects }: { onEffects: () => void })
     const anchor = document.createElement('a'); anchor.href = url; anchor.download = 'ruojing-plugin-example.json'; anchor.click(); setTimeout(() => URL.revokeObjectURL(url), 1000)
   }
   const form = editor?.form.values
+  const pixelMethodAdded = plugins?.some(item => item.name === PIXELFX_PLUGIN.name)
+  const selectTab = (next: typeof tab) => {
+    if (next === tab) return
+    setTab(next)
+    setError('')
+    setNotice('')
+  }
+
   return <>
-    <nav className="capability-tabs" aria-label="扩展分类"><button data-settings-tab aria-current={tab === 'plugins' ? 'page' : undefined} onClick={() => { setTab('plugins'); setError('') }}><Puzzle size={17}/>插件</button><button data-settings-tab aria-current={tab === 'mcp' ? 'page' : undefined} onClick={() => { setTab('mcp'); setError('') }}><Plug size={17}/>MCP 服务</button></nav>
-    <div className="capability-content">
-      {error && !editor && !preview && <Failure error={error} retry={!plugins || !servers ? load : undefined}/>}
-      {notice && <p className="pref-success" role="status"><Check size={15}/>{notice}</p>}
+    <div className="extensions-bar">
+      <nav className="capability-tabs extensions-tabs" aria-label="扩展分类">
+        <button data-settings-tab aria-current={tab === 'plugins' ? 'page' : undefined} onClick={() => selectTab('plugins')}><Puzzle size={16}/>插件</button>
+        <button data-settings-tab aria-current={tab === 'mcp' ? 'page' : undefined} onClick={() => selectTab('mcp')}><Plug size={16}/>MCP 服务</button>
+      </nav>
+      <div className="extensions-actions">
+        {tab === 'plugins' ? <>
+          <button className="btn small" onClick={download}><Download size={15}/>下载插件示例</button>
+          <button className="btn small primary" disabled={busy} onClick={() => file.current?.click()}><Upload size={15}/>添加插件</button>
+        </> : <button className="btn small primary" disabled={busy || !!testing} onClick={() => edit()}><Plus size={15}/>添加 MCP</button>}
+      </div>
+      <input ref={file} type="file" accept=".json" hidden onChange={e => { const input = e.target.files?.[0]; if (input) void readPlugin(input); e.target.value = '' }}/>
+    </div>
+
+    <div className="capability-content extensions-content">
+      {loadError && <Failure error={loadError} retry={load}/>}
+      {error && !editor && !preview && <Failure error={error}/>}
+      {notice && <p className="pref-success" role="status"><Check size={16}/>{notice}</p>}
+
       {tab === 'plugins' ? <>
-        <div className="pref-callout"><Puzzle size={22}/><div><strong>把一组好方法，装进工作室</strong><p>导入若境 JSON 技能包插件，批量添加 Skill。可启停、卸载，也可在技能广场复制后定制。</p></div></div>
-        <article className="capability-card pixel-extension">
-          <div className="capability-card-meta"><Sparkles size={21}/><span className="pref-tag">内置 · pixelfx</span></div>
-          <h3>游戏特效 · 像素特效</h3><p>12 款像素特效，实时调整配色、速度与镜像。保存为项目资产，或导出透明精灵图与动画 JSON。</p>
-          <small>全部在本地渲染。添加专家方法后，可指导专家读取帧信息并接入游戏。</small>
-          <div className="capability-card-actions"><button className="btn small primary" onClick={onEffects}><Play size={14}/>打开像素特效</button><button className="btn small" disabled={busy || !plugins || plugins.some(item => item.name === PIXELFX_PLUGIN.name)} onClick={() => setPreview(PIXELFX_PLUGIN)}><Plus size={14}/>{plugins?.some(item => item.name === PIXELFX_PLUGIN.name) ? '专家方法已添加' : '添加专家使用方法'}</button></div>
-        </article>
-        {blender && <div className="capability-grid"><article className="capability-card">
-          <div className="capability-card-meta"><Box size={21}/><span className="pref-tag">内置</span></div>
-          <h3>Blender 实时通道</h3>
-          <p>一键打开 Blender、加载内置插件并连接。启用后，3D 建模师可自动启动 Blender，执行 Python 逐步建模、截图检查，并导出 glb 到资产库。</p>
-          <small>已有连接会直接复用；关闭若境后 Blender 窗口仍保留。首次启动可能需要约 90 秒。</small>
-          <Toggle label="启用 Blender 实时通道" checked={blender.enabled} disabled={busy || !!testing} onChange={enabled => void toggleBlender(blender, enabled)}/>
-          <div className="capability-card-actions">
-            <button className="btn small primary" disabled={busy || !!testing} onClick={() => void startBlender()}><Play size={14}/>{testing === 'blender-start' ? '正在启动并连接…' : '启动并连接 Blender'}</button>
-            <button className="btn small" disabled={busy || !!testing} onClick={() => void testBlender()}><FlaskConical size={14}/>{testing === 'blender-rt' ? '检测中…' : '检测连接'}</button>
+        <section className="extensions-section" aria-labelledby="extensions-builtins">
+          <h2 id="extensions-builtins">内置扩展</h2>
+          <div className="extensions-grid">
+            <article className="extensions-card pixel-extension">
+              <div className="extensions-card-head">
+                <span className="extensions-symbol"><Sparkles size={22}/></span>
+                <div><h3>游戏特效 · 像素特效</h3><small>pixelfx · 本地渲染</small></div>
+              </div>
+              <p>预览传送、冰霜与命中特效，调整配色、速度与镜像，保存为项目资产或导出透明精灵图与动画 JSON。</p>
+              <small>添加专家方法后，专家可读取帧信息并将特效接入游戏。</small>
+              <div className="extensions-card-actions">
+                <button className="btn small" onClick={onEffects}><Play size={14}/>打开像素特效</button>
+                <button className="extensions-text-action" disabled={busy || !plugins || pixelMethodAdded} onClick={() => setPreview(PIXELFX_PLUGIN)}>
+                  {pixelMethodAdded ? <Check size={14}/> : <Plus size={14}/>}
+                  {pixelMethodAdded ? '专家方法已添加' : '添加专家使用方法'}
+                </button>
+              </div>
+            </article>
+            {blender && <article className="extensions-card">
+              <div className="extensions-card-head">
+                <span className="extensions-symbol extensions-symbol-blender"><Box size={22}/></span>
+                <div><h3>Blender 实时通道</h3><small>本机连接 · 3D 建模</small></div>
+                <div className="extensions-switch">
+                  <span>{blender.enabled ? '已启用' : '已停用'}</span>
+                  <Toggle label="启用 Blender 实时通道" checked={blender.enabled} disabled={busy || !!testing} onChange={enabled => void toggleBlender(blender, enabled)}/>
+                </div>
+              </div>
+              <p>启动 Blender 并加载内置插件。启用后，3D 建模师可执行 Python 建模、截图检查，并将 GLB 导出到资产库。</p>
+              <small>已有连接会自动复用。首次启动约需 90 秒，退出若境后 Blender 会保持打开。</small>
+              <div className="extensions-card-actions">
+                <button className="btn small" disabled={busy || !!testing} onClick={() => void startBlender()}><Play size={14}/>{testing === 'blender-start' ? '正在启动并连接…' : '启动并连接 Blender'}</button>
+                <button className="extensions-text-action" disabled={busy || !!testing} onClick={() => void testBlender()}><FlaskConical size={14}/>{testing === 'blender-rt' ? '检测中…' : '检测连接'}</button>
+              </div>
+              {testing === 'blender-start' && <small role="status">正在打开 Blender 并等待连接，请稍候…</small>}
+            </article>}
           </div>
-          {testing === 'blender-start' && <small role="status">正在打开 Blender 并等待连接，请稍候…</small>}
-        </article></div>}
-        <div className="extension-toolbar"><span>已安装 {plugins?.length ?? 0} 个插件</span><button className="btn" onClick={download}><Download size={15}/>下载插件示例</button><button className="btn primary" disabled={busy} onClick={() => file.current?.click()}><Upload size={15}/>添加插件</button><input ref={file} type="file" accept=".json" hidden onChange={e => { const input = e.target.files?.[0]; if (input) void readPlugin(input); e.target.value = '' }}/></div>
-        {!plugins && !error && <Loading/>}
-        <div className="capability-grid">{plugins?.map(item => <article className="capability-card" key={item.id}><div className="capability-card-meta"><Puzzle size={21}/><span className="pref-tag">v{item.manifest_version}</span></div><h3>{item.name}</h3><p>{item.description}</p><small>{item.skills.length} 个 Skill</small><Toggle label={`启用 ${item.name}`} checked={item.enabled} disabled={busy} onChange={enabled => void togglePlugin(item, enabled)}/><button className="btn small danger" disabled={busy} onClick={() => void removePlugin(item)}><Trash2 size={14}/>卸载</button></article>)}</div>
-        {plugins?.length === 0 && <div className="pref-empty"><Puzzle size={32}/><strong>为你的工作室添一套新方法</strong><p>下载示例了解格式，修改技能内容后即可导入。</p><button className="btn" onClick={() => file.current?.click()}><Plus size={15}/>添加第一个插件</button></div>}
+        </section>
+
+        <section className="extensions-section" aria-labelledby="extensions-installed">
+          <h2 id="extensions-installed">已安装插件{plugins && <small>{plugins.length} 个</small>}</h2>
+          {!plugins && !loadError && <Loading/>}
+          {plugins?.map(item => <article className="extensions-record" key={item.id}>
+            <div className="extensions-record-main">
+              <span className="extensions-symbol"><Package size={21}/></span>
+              <div className="extensions-record-copy">
+                <h3>{item.name}<small>v{item.manifest_version}</small></h3>
+                <p>{item.description}</p>
+                <small>{item.skills.length} 个 Skill</small>
+              </div>
+              <div className="extensions-record-controls">
+                <div className="extensions-switch">
+                  <span>{item.enabled ? '已启用' : '已停用'}</span>
+                  <Toggle label={`启用 ${item.name}`} checked={item.enabled} disabled={busy} onChange={enabled => void togglePlugin(item, enabled)}/>
+                </div>
+                <button className="btn small danger" disabled={busy} onClick={() => void removePlugin(item)}><Trash2 size={14}/>卸载</button>
+              </div>
+            </div>
+          </article>)}
+          {plugins?.length === 0 && <div className="extensions-empty">
+            <Package size={24}/>
+            <div><strong>尚未安装插件</strong><p>导入若境 JSON 技能包，即可在技能广场使用或复制其中的 Skill。</p></div>
+          </div>}
+        </section>
       </> : <>
-        <div className="pref-callout"><Plug size={22}/><div><strong>连接专家可以调用的外部工具</strong><p>支持 Streamable HTTP 与本地 stdio 服务。测试连接会连接服务或启动填写的命令；启用后，指定专家可在任务中调用服务提供的工具。</p></div></div>
-        <div className="extension-toolbar"><span>已配置 {servers?.length ?? 0} 个服务</span>
-          <button className="btn" disabled={busy || !!testing} title="Unreal 编辑器的本机 HTTP 服务" onClick={() => edit(undefined, 'ue')}><Plug size={15}/>接入 Unreal MCP</button>
-          <button className="btn" disabled={busy || !!testing} title="按 Unity 工程的 Gateway 配置填写命令与参数" onClick={() => edit(undefined, 'unity')}><Plug size={15}/>接入 Unity Gateway</button>
-          <button className="btn primary" disabled={busy || !!testing} onClick={() => edit()}><Plus size={15}/>添加 MCP</button></div>
-        {!servers && !error && <Loading/>}
-        <div className="capability-grid">{servers?.map(item => <article className="capability-card" key={item.id}><div className="capability-card-meta"><Plug size={21}/><span className="pref-tag">{item.transport === 'http' ? 'HTTP' : 'stdio'}</span><span className="pref-tag">{item.trusted ? '已信任' : '需确认'}</span></div><h3>{item.name}</h3><p>{item.description}</p><small>{item.roles.length ? item.roles.map(id => roles.find(role => role.id === id)?.name ?? id).join(' · ') : '所有专家'}</small><Toggle label={`启用 ${item.name}`} checked={item.enabled} disabled={busy || !!testing} onChange={enabled => void toggleMcp(item, enabled)}/><div className="capability-card-actions"><button className="btn small" disabled={busy || !!testing} onClick={() => edit(item)}><Pencil size={14}/>配置</button><button className="btn small" disabled={busy || !!testing} onClick={() => void test(item)}><FlaskConical size={14}/>{testing === item.id ? '连接中…' : '测试连接'}</button><button className="btn small danger" aria-label={`移除 ${item.name}`} disabled={busy || !!testing} onClick={() => void removeMcp(item)}><Trash2 size={14}/></button></div>{results[item.id] && <details className="mcp-tools"><summary>连接成功 · {results[item.id].tools.length} 个工具{results[item.id].truncated && '（仅显示前 100 个）'}</summary>{results[item.id].tools.map((tool, index) => <div key={`${tool.name}-${index}`}><strong>{tool.name}</strong><p>{tool.description}</p></div>)}{!results[item.id].tools.length && <p>服务连接正常，未提供可调用工具。</p>}</details>}</article>)}</div>
-        {servers?.length === 0 && <div className="pref-empty"><Plug size={32}/><strong>连接第一个 MCP 服务</strong><p>填写服务地址，或本地可执行程序与参数。</p><button className="btn" onClick={() => edit()}><Plus size={15}/>添加 MCP</button></div>}
+        <section className="extensions-section" aria-labelledby="extensions-presets">
+          <h2 id="extensions-presets">引擎连接模板</h2>
+          <div className="extensions-grid">
+            <button className="extensions-preset" disabled={busy || !!testing} onClick={() => edit(undefined, 'ue')}>
+              <span className="extensions-symbol"><Globe size={21}/></span>
+              <span><strong>接入 Unreal MCP</strong><small>通过本机 HTTP 服务连接 Unreal 编辑器</small></span><ArrowUpRight size={16}/>
+            </button>
+            <button className="extensions-preset" disabled={busy || !!testing} onClick={() => edit(undefined, 'unity')}>
+              <span className="extensions-symbol extensions-symbol-unity"><Terminal size={21}/></span>
+              <span><strong>接入 Unity Gateway</strong><small>使用 Unity 工程的 Gateway 命令与参数</small></span><ArrowUpRight size={16}/>
+            </button>
+          </div>
+        </section>
+
+        <section className="extensions-section" aria-labelledby="extensions-servers">
+          <h2 id="extensions-servers">已配置服务{servers && <small>{servers.length} 个</small>}</h2>
+          <p className="extensions-section-hint">测试连接会访问 HTTP 地址或启动本地命令。启用后，指定专家可在任务中调用服务提供的工具。</p>
+          {!servers && !loadError && <Loading/>}
+          {servers?.map(item => <article className="extensions-record" key={item.id}>
+            <div className="extensions-record-main">
+              <span className="extensions-symbol"><Plug size={21}/></span>
+              <div className="extensions-record-copy">
+                <h3>{item.name}</h3><p>{item.description}</p>
+                <div className="extensions-metadata">
+                  <span className="pref-tag">{item.transport === 'http' ? 'HTTP' : 'stdio'}</span>
+                  <span className={`pref-tag ${item.trusted ? 'published' : 'draft'}`}>{item.trusted ? '已信任' : '需确认'}</span>
+                  <small>{item.roles.length ? item.roles.map(id => roles.find(role => role.id === id)?.name ?? id).join(' · ') : '所有专家'}</small>
+                </div>
+              </div>
+              <div className="extensions-record-controls">
+                <div className="extensions-switch">
+                  <span>{item.enabled ? '已启用' : '已停用'}</span>
+                  <Toggle label={`启用 ${item.name}`} checked={item.enabled} disabled={busy || !!testing} onChange={enabled => void toggleMcp(item, enabled)}/>
+                </div>
+                <div className="extensions-actions">
+                  <button className="btn small" disabled={busy || !!testing} onClick={() => edit(item)}><Pencil size={14}/>配置</button>
+                  <button className="btn small" disabled={busy || !!testing} onClick={() => void test(item)}><FlaskConical size={14}/>{testing === item.id ? '连接中…' : '测试连接'}</button>
+                  <button className="icon-btn danger" title={`移除 ${item.name}`} aria-label={`移除 ${item.name}`} disabled={busy || !!testing} onClick={() => void removeMcp(item)}><Trash2 size={15}/></button>
+                </div>
+              </div>
+            </div>
+            {results[item.id] && <details className="mcp-tools"><summary>连接成功 · {results[item.id].tools.length} 个工具{results[item.id].truncated && '（仅显示前 100 个）'}</summary>
+              {results[item.id].tools.map((tool, index) => <div key={`${tool.name}-${index}`}><strong>{tool.name}</strong><p>{tool.description}</p></div>)}
+              {!results[item.id].tools.length && <p>服务连接正常，未提供可调用工具。</p>}
+            </details>}
+          </article>)}
+          {servers?.length === 0 && <div className="extensions-empty">
+            <Plug size={24}/>
+            <div><strong>尚未配置 MCP 服务</strong><p>选择引擎模板，或点击「添加 MCP」填写服务地址或本地命令。</p></div>
+          </div>}
+        </section>
       </>}
     </div>
     {preview && <Modal title="安装插件" onClose={() => { if (!busy) setPreview(null) }} footer={<><button className="btn" disabled={busy} onClick={() => setPreview(null)}>取消</button><button className="btn primary" disabled={busy} onClick={() => void install()}>{busy ? '安装中…' : '安装插件'}</button></>}>
