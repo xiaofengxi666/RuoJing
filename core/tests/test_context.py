@@ -8,7 +8,7 @@ from conftest import reply
 from ruojing.llm import LLMError
 from ruojing.model_policy import ModelContextError, estimate_text_tokens, prepare_request
 from ruojing.runtime.context import (
-    ContextLimitError, ContextWindow, STEERING_HEADER, SUMMARY_FIELDS, SUMMARY_MAX_TOKENS, TRUNCATED_SECTION, estimate_tokens,
+    ContextLimitError, ContextWindow, STEERING_HEADER, SUMMARY_FIELDS, SUMMARY_INSTRUCTION, SUMMARY_MAX_TOKENS, TRUNCATED_SECTION, estimate_tokens,
     model_context_window, model_output_ceiling, model_output_limit, parse_summary_output, request_size, salvage_summary
 )
 from ruojing.runtime.tools import MAX_OUTPUT, ToolContext, ToolOutput, ToolRegistry, registry
@@ -18,6 +18,70 @@ def context(services):
     svc = services(lambda messages, tools: reply("ok"))
     project = svc.storage.create_project("context", "web", "2d")
     return ToolContext(svc, project["id"], run_id="run_context", task_id="t1")
+
+
+@pytest.mark.parametrize("legacy,semantic", [(False, False), (True, False), (False, True)])
+def test_resumed_agent_summarizes_receipts_without_repeating_a_write(services, monkeypatch, legacy, semantic):
+    from dataclasses import replace
+    from conftest import call
+    from ruojing.runtime.agent import Agent
+    from ruojing.runtime.rollout import RunPaused
+
+    ctx = context(services)
+    svc = ctx.services
+    ctx.tool_ceiling = {"read_file", "write_file"}
+    svc.settings.update({"agent": {"llm_compaction": semantic}})
+    path = "notes.txt"
+    svc.storage.write_game_file(ctx.project_id, path, "错误码说明")
+    writes = []
+    write_file = svc.storage.write_game_file
+
+    def record_write(*args, **kwargs):
+        writes.append(args[1])
+        return write_file(*args, **kwargs)
+
+    monkeypatch.setattr(svc.storage, "write_game_file", record_write)
+    role = replace(svc.roles["web_engineer"], tools=["read_file", "write_file", "edit_file"])
+    pending = [reply("", call("edit_file", path=path, edits=[{"old": "x" * 15000, "new": "y"}]),
+                     call("read_file", path=path), call("write_file", path=path, content="已修正"))]
+
+    def before(messages, tools):
+        if pending:
+            return pending.pop()
+        raise LLMError("fixture rate limit", code="rate_limited")
+
+    svc.model.script = before
+    first = Agent(role, svc.model, registry, ctx, system="fixture")
+    first.context.budget = 500000
+    with pytest.raises(RunPaused):
+        asyncio.run(first.run("修正 notes.txt"))
+    assert writes == [path]
+    if legacy:
+        snapshot = first.journal.snapshot()
+        snapshot.pop("tool_outcomes")
+        first.journal.append("checkpoint", snapshot)
+
+    summaries = []
+    def after(messages, tools):
+        assert all("_tool_outcome" not in m for m in messages)
+        if messages[-1]["content"] == SUMMARY_INSTRUCTION:
+            summaries.append(json.loads(messages[-2]["content"]))
+            return summary_reply()
+        return reply("完成")
+
+    svc.model.script = after
+    resumed = Agent(role, svc.model, registry, replace(ctx, state={}), system="fixture")
+    resumed.context.budget = 8000
+    assert asyncio.run(resumed.run("修正 notes.txt")).status == "completed"
+    summary = resumed.context.summary
+    assert "edit_file 失败 [PERMISSION_DENIED]" in summary["failures"]
+    assert "read_file 成功" in summary["progress"] and "错误码说明" in summary["progress"]
+    assert "write_file 成功" in summary["progress"] and path in summary["progress"]
+    assert "edit_file" not in summary["progress"] and "read_file" not in summary["failures"]
+    assert writes == [path] and svc.storage.read_game_file(ctx.project_id, path) == "已修正"
+    assert all("_tool_outcome" not in m for req in svc.model.requests for m in req["messages"])
+    if semantic:
+        assert [m["outcome"]["status"] for m in summaries[0]["messages"] if "outcome" in m] == ["失败", "成功", "成功"]
 
 
 def test_reported_window_compacts_history_and_reserves_output_without_replaying_write(services, monkeypatch):
@@ -58,6 +122,27 @@ def test_user_model_limits_override_builtin_windows_and_output_caps():
     assert model_context_window("deepseek-chat", overrides=overrides) == 64_000
     assert model_output_limit("qwen-plus", 8_192, overrides) == 2_048
     assert model_output_limit("unknown-model", 8_192, overrides) == 8_192
+
+
+def test_prefix_summary_gets_receipts_after_unmodified_messages(services):
+    from ruojing.runtime.context import model_messages
+
+    ctx = context(services)
+    history = [{"role": "system", "content": "rules"}, {"role": "user", "content": "task"}] + exchange(1, 6500)
+    outcome = {"call_id": "c1", "tool": "write_file", "status": "失败", "error_code": "PERMISSION_DENIED"}
+    history[-1].update(content="拒绝写入", _tool_outcome=outcome)
+    prefix = model_messages(history)
+    history.extend(exchange(2, 6500))
+
+    async def summarize(messages, limit):
+        assert messages[:-2] == prefix
+        assert "_tool_outcome" not in messages[3] and json.dumps([outcome], ensure_ascii=False) in messages[-2]["content"]
+        return summary_reply(failures="模型补充说明")
+
+    window = ContextWindow(20000)
+    stats = asyncio.run(window.compact(history, None, ctx, [], force=True, summarize=summarize, summarize_prefix=summarize))
+    assert stats["summary_input"] == "original_prefix"
+    assert "PERMISSION_DENIED" in window.summary["failures"] and "模型补充说明" in window.summary["failures"]
 
 
 def test_token_estimate_accepts_a_calibration_factor():

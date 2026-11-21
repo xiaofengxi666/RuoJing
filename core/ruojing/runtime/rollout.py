@@ -248,11 +248,50 @@ class SessionJournal:
         snapshot = {key: value for key, value in latest.items() if key not in {"base", "tail"}}
         # 深拷贝：恢复后的对话会被原地修改，不能改动日志里已校验的事件。
         snapshot["messages"] = json.loads(json.dumps(messages, ensure_ascii=False))
+        # Keep the folded model transcript usable on its own. Outcomes are local checkpoint data.
+        outcomes = {index: message.pop("_tool_outcome")
+                    for index, message in enumerate(snapshot["messages"]) if "_tool_outcome" in message}
+        if outcomes:
+            snapshot["tool_outcomes"] = outcomes
         return snapshot
 
     def tool_record(self, key):
         key = key.split("@approval:", 1)[0]
         return self._tools.get(key)
+
+    def restore_tool_outcomes(self, messages):
+        """Recover an older checkpoint's outcomes only when its receipt is unambiguous."""
+        missing = {}
+        calls = {}
+        for message in messages:
+            if message.get("role") == "assistant":
+                calls = {c["id"]: c["function"]["name"] for c in message.get("tool_calls") or []}
+            elif message.get("role") == "tool" and "_tool_outcome" not in message:
+                cid = message["tool_call_id"]
+                if cid in calls and isinstance(message.get("content"), str):
+                    missing.setdefault((cid, calls[cid], message["content"]), []).append(message)
+        if not missing:
+            return
+        receipts = {}
+        for event in self.events:
+            data = event["data"]
+            call = data.get("call") or {}
+            if event["type"] != "tool.completed" or not call.get("id") or type(data.get("ok")) is not bool:
+                continue
+            key = (call["id"], call.get("name"), data.get("text"))
+            if key not in missing:
+                continue
+            outcome = {"tool": call["name"], "call_id": call["id"], "status": "成功" if data["ok"] else "失败"}
+            if code := data.get("error_code"):
+                outcome["error_code"] = code
+            if key in receipts and receipts[key] != outcome:
+                receipts[key] = None
+            else:
+                receipts[key] = outcome
+        for key, matching in missing.items():
+            if outcome := receipts.get(key):
+                for message in matching:
+                    message["_tool_outcome"] = outcome
 
     def provider_records(self, key):
         """A deliberate fresh retry starts a new receipt epoch; reconnect preserves it."""

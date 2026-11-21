@@ -61,6 +61,18 @@ class ToolOutput:
     elapsed_ms: int = 0
     receipt: dict | None = None
     source_spans: list[dict] = field(default_factory=list)
+    background_pending: bool = False
+
+    def summary_outcome(self, call, ok):
+        status = "成功" if ok else "失败"
+        if self.background_pending:
+            status = "后台处理中"
+        elif self.error_code == "BACKGROUND_PENDING":
+            status = "未执行"
+        outcome = {"call_id": call.id, "tool": call.name, "status": status}
+        if self.error_code:
+            outcome["error_code"] = self.error_code
+        return outcome
 
 
 class ResourceLane:

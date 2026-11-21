@@ -66,7 +66,7 @@ class SessionJobs:
         for previous, entry in self.entries.items():
             if previous != key and entry["call"]["name"] == call.name and signature(entry["call"]["arguments"]) == signature(call.arguments):
                 return True, ToolOutput(json.dumps({"background_job": entry["id"], "status": "running",
-                    "message": "相同请求已提交，复用已有任务；没有再次执行。"}, ensure_ascii=False))
+                    "message": "相同请求已提交，复用已有任务；没有再次执行。"}, ensure_ascii=False), background_pending=True)
         if key not in self.entries:
             # Persist intent before scheduling even the first instruction of the handler.
             identity = f"{self.agent.ctx.run_id}:{self.agent.ctx.session_id or self.agent.ctx.task_id}:{key}"
@@ -83,7 +83,7 @@ class SessionJobs:
         entry = self.entries[key]
         self.agent.ctx.emit("job.background", {"job_id": entry["id"], "call_id": call.id, "tool": call.name})
         return True, ToolOutput(json.dumps({"background_job": entry["id"], "status": "running",
-            "message": "任务已在后台执行；这不是完成结果。可继续独立工作，无独立工作时说明等待，结果会自动送达。"}, ensure_ascii=False))
+            "message": "任务已在后台执行；这不是完成结果。可继续独立工作，无独立工作时说明等待，结果会自动送达。"}, ensure_ascii=False), background_pending=True)
 
     async def wait(self, *, allow_input=True):
         if not self.entries:
@@ -116,8 +116,9 @@ class SessionJobs:
             if not task.done():
                 continue
             ok, output = task.result()  # Recovery, budget and journal errors propagate.
-            self.agent.messages.append({"role": "user", "content":
-                f"后台工具结果（{entry['id']}，{entry['call']['name']}，{'成功' if ok else '失败'}）：\n{output.text}"})
+            call = ToolCall(**entry["call"])
+            message = f"后台工具结果（{entry['id']}，{call.name}，{'成功' if ok else '失败'}）：\n{output.text}"
+            self.agent.append_tool_result({"role": "user", "content": message}, call, ok, output)
             result = self.agent.result
             for name in ("prompt_tokens", "completion_tokens"):
                 result.usage[name] += int(output.usage.get(name, 0) or 0)

@@ -159,9 +159,15 @@ def parse_summary_output(text: str) -> dict[str, str]:
     return {key: parsed[key].strip() for key in SUMMARY_FIELDS}
 
 
+def model_messages(messages: list[dict]) -> list[dict]:
+    """Checkpoints carry local tool outcomes alongside the provider's original message."""
+    return [{k: v for k, v in message.items() if k != "_tool_outcome"}
+            if "_tool_outcome" in message else message for message in messages]
+
+
 def request_size(messages: list[dict], tools: list[dict] | None) -> int:
     # Includes schemas and arguments. This is not a cross-provider token estimate.
-    return len(json.dumps({"messages": messages, "tools": tools or []}, ensure_ascii=False))
+    return len(json.dumps({"messages": model_messages(messages), "tools": tools or []}, ensure_ascii=False))
 
 
 def excerpt(text: str, limit: int) -> str:
@@ -320,7 +326,12 @@ class ContextWindow:
             summary_request = None
             summary_call = summarize
             if summarize_prefix is not None:
-                replay = messages[:start] + removed + [{"role": "user", "content": PREFIX_SUMMARY_INSTRUCTION}]
+                replay = model_messages(messages[:start] + removed)
+                outcomes = [m["_tool_outcome"] for m in removed if "_tool_outcome" in m]
+                if outcomes:
+                    replay.append({"role": "user", "content": "本次归档的工具调用回执（按对话顺序）：\n"
+                                   + json.dumps(outcomes, ensure_ascii=False)})
+                replay.append({"role": "user", "content": PREFIX_SUMMARY_INSTRUCTION})
                 if (request_size(replay, tools) <= summary_budget
                         and (not token_limit or estimate_tokens(replay, tools, factor) <= token_limit)):
                     summary_request = deepcopy(replay)
@@ -332,6 +343,7 @@ class ContextWindow:
             if summary_request is None:
                 summary_error = "input_budget"
             else:
+                recorded = summary
                 try:
                     response = await summary_call(summary_request, SUMMARY_MAX_TOKENS)
                     if response.tool_calls:
@@ -344,6 +356,12 @@ class ContextWindow:
                     else:
                         summary = parse_summary_output(response.content)
                         summary_mode, summary_error = "llm", None
+                    for field in ("progress", "failures"):
+                        if summary[field].strip() in {"", "未记录"}:
+                            summary[field] = recorded[field]
+                    if (any(m.get("_tool_outcome", {}).get("status") == "失败" for m in removed)
+                            and recorded["failures"] not in summary["failures"]):
+                        summary["failures"] = recorded["failures"] + "\n" + summary["failures"]
                 except (LLMError, ValueError, TimeoutError) as error:
                     # 记录可区分的原因（截断、格式无效、空摘要……），不把模型输出原文写进统计。
                     reason = str(error)
@@ -373,11 +391,17 @@ class ContextWindow:
             for call in message.get("tool_calls", []):
                 names[call["id"]] = call["function"]["name"]
             content = message.get("content") or ""
-            if message["role"] == "tool":
-                observation = f"{names.get(message.get('tool_call_id'), '工具')}：{excerpt(content, 360)}"
-                observations.append(observation)
-                if content.startswith(("错误", "内部错误")):
+            outcome = message.get("_tool_outcome")
+            if outcome:
+                code = outcome.get("error_code")
+                label = outcome["status"] + (f" [{code}]" if code else "")
+                observation = f"{outcome['tool']} {label}：{excerpt(content, 360)}"
+                if outcome["status"] == "失败":
                     errors.append(observation)
+                else:
+                    observations.append(observation)
+            elif message["role"] == "tool":
+                observations.append(f"{names.get(message.get('tool_call_id'), '工具')}（历史返回）：{excerpt(content, 360)}")
             elif message["role"] == "user":
                 corrections.append(excerpt(content, 500))
             elif content:
@@ -385,7 +409,8 @@ class ContextWindow:
         for key, values in (("progress", observations[-8:]), ("failures", errors[-4:]),
                             ("constraints", corrections)):
             if values:
-                summary[key] += "\n" + "\n".join(values)
+                previous = [summary[key]] if summary[key] != "未记录" else []
+                summary[key] = "\n".join(previous + values)
         summary["references"] += "\n已记录产出（仍需验收）：" + json.dumps(artifacts, ensure_ascii=False)
         return summary
 
@@ -408,6 +433,8 @@ class ContextWindow:
                 item = {"role": message["role"], "content": excerpt(message.get("content") or "", limit)}
                 if message.get("tool_call_id"):
                     item["tool_call_id"] = message["tool_call_id"]
+                if "_tool_outcome" in message:
+                    item["outcome"] = message["_tool_outcome"]
                 if message.get("tool_calls"):
                     item["tool_calls"] = [{"id": call["id"], "name": call["function"]["name"],
                                            "arguments_excerpt": excerpt(call["function"]["arguments"], limit)}

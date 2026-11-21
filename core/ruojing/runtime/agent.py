@@ -20,7 +20,7 @@ from .source_context import batch_model_texts
 from .jobs import BACKGROUND_GUIDANCE, SessionJobs
 from .budget import RunBudgetPause
 from .context import (STEERING_HEADER, ContextLimitError, ContextWindow, estimate_tokens, model_context_window, model_output_ceiling,
-                      model_output_limit, request_size)
+                      model_messages, model_output_limit, request_size)
 from .production_routes import route_allows_tool
 from .creation_policy import generation_allows_tool
 from .rollout import JournalError, RecoveryRequired, RunPaused, SessionJournal, restore_state, rollout_dir, saved_state
@@ -174,6 +174,14 @@ class Agent:
             self.allowed_tools = [name for name in self.allowed_tools if name not in excluded]
             ctx.delegation_tools = frozenset(self.allowed_tools)
 
+    @property
+    def messages(self):
+        """The provider transcript, without checkpoint-only fields."""
+        return model_messages(self._history)
+
+    def append_tool_result(self, message, call, ok, output):
+        self._history.append({**message, "_tool_outcome": output.summary_outcome(call, ok)})
+
     async def run(self, task: str) -> AgentResult:
         self.journal = None
         if self.ctx.run_id:
@@ -191,7 +199,7 @@ class Agent:
             system += "\n" + DELEGATION_GUIDANCE
         if any(self.registry.supports_background(name) for name in self.allowed_tools):
             system += "\n" + BACKGROUND_GUIDANCE
-        self.messages = [{"role": "system", "content": system}, {"role": "user", "content": task}]
+        self._history = [{"role": "system", "content": system}, {"role": "user", "content": task}]
         self._journaled: list[str] = []  # 已写入日志的消息（逐条序列化），用于只追加变化的后缀
         if self.journal:
             finished = self.journal.finished()
@@ -201,8 +209,11 @@ class Agent:
                 return AgentResult(**finished["result"])
             snapshot = self.journal.snapshot()
             if snapshot:
-                self.messages = snapshot["messages"]
-                self._journaled = [self._encode(message) for message in self.messages]
+                self._history = snapshot["messages"]
+                for index, outcome in snapshot.get("tool_outcomes", {}).items():
+                    self._history[index]["_tool_outcome"] = outcome
+                self._journaled = [self._encode(message) for message in self._history]
+                self.journal.restore_tool_outcomes(self._history)
                 self.execution = snapshot["execution"]
                 if self.execution.pop("escalate_output", False):
                     self.execution["length_retry"] = self.execution.get("length_recoveries", 1)
@@ -214,7 +225,7 @@ class Agent:
                 restore_state(self.ctx, snapshot["state"])
                 self.context.summary = snapshot["summary"]
                 index = snapshot["checkpoint_index"]
-                self.context.checkpoint = self.messages[index] if index is not None else None
+                self.context.checkpoint = self._history[index] if index is not None else None
                 result.diagnostics["resumptions"] = result.diagnostics.get("resumptions", 0) + 1
                 # Replay runtime facts in DURABLE completion order, not model order.
                 last_checkpoint = max(e["seq"] for e in self.journal.events if e["type"] == "checkpoint")
@@ -256,7 +267,7 @@ class Agent:
                 result.text = "；".join(outcome.notes)
                 if correction or self.execution["step"] >= self.max_steps:
                     break
-                self.messages.append({"role": "user", "content": "完成前检查：" + result.text})
+                self._history.append({"role": "user", "content": "完成前检查：" + result.text})
                 self.execution.update(phase="sample", step=self.execution["step"] + 1)
                 result = await self._run(task, result)
         except RecoveryRequired as error:
@@ -308,13 +319,13 @@ class Agent:
         """在原会话追加一轮初始步数，替代重新规划后另开会话从头读取工程。用量、时长和续跑次数沿用原会话累计。"""
         round_no, extra = int(self.reopen["round"]), self.base_max_steps
         # 去掉“不要再调用工具”的总结要求，其余历史原样保留，请求开头与最后一步相同，服务商才有机会命中缓存。
-        index = next((i for i in range(len(self.messages) - 1, -1, -1)
-                      if self.messages[i].get("role") == "user" and self.messages[i].get("content") == STEP_LIMIT_PROMPT), None)
+        index = next((i for i in range(len(self._history) - 1, -1, -1)
+                      if self._history[i].get("role") == "user" and self._history[i].get("content") == STEP_LIMIT_PROMPT), None)
         if index is not None:
-            del self.messages[index]
+            del self._history[index]
         text = (f"已在原会话为本任务追加 {extra} 步（第 {round_no}/{self.reopen['limit']} 次原会话续跑）。"
                 "在现有成果上继续完成剩余工作并验证；不要从头重新读取工程，已读过且之后未修改的文件不必重读。")
-        self.messages.append({"role": "user", "content": text})
+        self._history.append({"role": "user", "content": text})
         self.max_steps = int(self.execution["step"]) - 1 + extra
         self.execution.update(phase="sample", calls=[], next_call=0)
         result.status, result.termination_reason = "incomplete", "session_resume"
@@ -356,14 +367,14 @@ class Agent:
             self.execution["elapsed_seconds"] = self._elapsed()
         if self.journal:
             # 只记录与上次检查点不同的消息后缀：追加只写新消息，压缩改写历史时从首个变化处整段替换。
-            encoded = [self._encode(message) for message in self.messages]
+            encoded = [self._encode(message) for message in self._history]
             base, shared = 0, min(len(encoded), len(self._journaled))
             while base < shared and encoded[base] == self._journaled[base]:
                 base += 1
             self.journal.append("checkpoint", {
-                "base": base, "tail": self.messages[base:], "execution": self.execution, "result": asdict(self.result),
+                "base": base, "tail": self._history[base:], "execution": self.execution, "result": asdict(self.result),
                 "state": saved_state(self.ctx), "summary": self.context.summary,
-                "checkpoint_index": next((i for i, message in enumerate(self.messages)
+                "checkpoint_index": next((i for i, message in enumerate(self._history)
                                           if message is self.context.checkpoint), None),
                 "max_steps": self.max_steps, "allowed_tools": self.allowed_tools,
                 "stop_tools": sorted(self.stop_tools),
@@ -383,7 +394,7 @@ class Agent:
         # 已有证据不能用来限制用户刚追加的工作。
         self.execution["web_wrap_up_ignored_revisions"] = list({
             entry.get("revision") for entry in self.ctx.state.get("playtests", {}).values()})
-        self.messages.append({"role": "user", "content":
+        self._history.append({"role": "user", "content":
             STEERING_HEADER +
             "先检查已有成果，在当前职责内调整工作，不能仅在总结中复述要求。\n\n" +
             "\n\n".join(f"[{item['seq']}] {item['text']}" for item in pending)})
@@ -430,7 +441,7 @@ class Agent:
 
     async def _run(self, task: str, result: AgentResult) -> AgentResult:
         self.ctx.output_model = self._request_models()[0]
-        messages, state = self.messages, self.execution
+        messages, state = self._history, self.execution
         tools = self.registry.specs(self.allowed_tools, guides=self.ctx.harness.tool_guides if self.ctx.harness else None, ctx=self.ctx)
         system_messages = [message for message in messages if message.get("role") == "system"]
         result.diagnostics["prompt_budget"] = dict(
@@ -542,6 +553,7 @@ class Agent:
                     # Durable calls still replay their real results after a restart.
                     await self._discard_prewarmed(calls[index].id)
                     messages.append({"role": "tool", "tool_call_id": calls[index].id,
+                                     "_tool_outcome": {"call_id": calls[index].id, "tool": calls[index].name, "status": "未执行"},
                                      "content": "未执行：用户已追加要求，请先处理新要求后重新决定是否调用此工具。"})
                     state["next_call"] += 1
                     self._checkpoint()
@@ -557,7 +569,8 @@ class Agent:
                     if len(model_text) < len(output.text):
                         result.diagnostics["source_chars_saved"] = (result.diagnostics.get("source_chars_saved", 0)
                                                                    + len(output.text) - len(model_text))
-                    messages.append({"role": "tool", "tool_call_id": call.id, "content": model_text})
+                    self.append_tool_result({"role": "tool", "tool_call_id": call.id, "content": model_text},
+                                            call, ok, output)
                     for key in ("prompt_tokens", "completion_tokens"):
                         result.usage[key] += int(output.usage.get(key, 0) or 0)
                     result.artifacts.extend(a for a in output.artifacts if a not in result.artifacts)
@@ -675,7 +688,7 @@ class Agent:
             return
         text = (f"本阶段还剩 {remaining} 步。优先完成可运行的最小成果并验证；已有文件只做局部修改。"
                 "不要继续大范围读取或重写，不得省略本任务要求的验收或结构化报告。")
-        self.messages.append({"role": "user", "content": text})
+        self._history.append({"role": "user", "content": text})
         self.execution["budget_reminded"] = self.max_steps
         self.ctx.emit("agent.budget", {"message": text, "remaining_steps": remaining})
 
@@ -785,7 +798,7 @@ class Agent:
                     "将剩余 minor/suggestion 记录为可选建议，不再修改样式或启动新一轮视觉打磨。")
         else:
             return
-        self.messages.append({"role": "user", "content": text})
+        self._history.append({"role": "user", "content": text})
         self.ctx.emit("agent.budget", {"message": text, "kind": "web_wrap_up", "max_steps": self.max_steps})
 
     def _continue_budget(self) -> bool:
@@ -814,7 +827,7 @@ class Agent:
         self.result.diagnostics["continuations"] = used + 1
         text = (wrap_up[1].format(extra=extra, n=used + 1, m=self.max_continuations) if wrap_up is not None
                 else f"检测到近期有效产出，自动续跑 {extra} 步（第 {used + 1}/{self.max_continuations} 次）；继续现有成果并完成验证。")
-        self.messages.append({"role": "user", "content": text})
+        self._history.append({"role": "user", "content": text})
         self.ctx.emit("agent.recovery", {"message": text, "kind": "continuation", "max_steps": self.max_steps})
         self._checkpoint()
         return True
@@ -852,7 +865,7 @@ class Agent:
                     and prepare_request(cfg, [], model=selected)[1] == "auto"):
                 text += "自动模式已降低下一次请求的思考强度，优先生成完整工具参数。"
         text = text.format(tools="、".join(sorted(self.stop_tools.intersection(self.allowed_tools))))
-        self.messages.append({"role": "user", "content": text})
+        self._history.append({"role": "user", "content": text})
         self.result.diagnostics["nudges"] = self.result.diagnostics.get("nudges", 0) + 1
         self.ctx.emit("agent.recovery", {"message": text})
         self.execution.update(phase="sample", step=self.execution["step"] + 1)
@@ -897,14 +910,14 @@ class Agent:
             if count == 3 and state["repeated_failures"] < 3:
                 text = (f"工具 {record['tool']} 已在最近 12 步内失败 3 次，错误相同。成功读取其他文件不能解决此问题。"
                         "请修正参数、定位具体原因或换用可用工具；同类失败再次出现时将停止自动返工。")
-                self.messages.append({"role": "user", "content": text})
+                self._history.append({"role": "user", "content": text})
                 self.ctx.emit("agent.recovery", {"kind": "stalled_error", "message": text})
         return None
 
     def _remind_repeat(self, due: dict):
         text = REPEAT_REMINDER if due["count"] == REPEAT_THRESHOLDS[0] else REPEAT_DETAILED.format(**due)
         # 追加在本步全部工具结果之后，不改写已有历史，保持提示词缓存前缀稳定。
-        self.messages.append({"role": "user", "content": text})
+        self._history.append({"role": "user", "content": text})
         self.result.diagnostics["repeat_reminders"] = self.result.diagnostics.get("repeat_reminders", 0) + 1
         self.ctx.emit("agent.recovery", {"message": f"已连续 {due['count']} 次以相同参数调用 {due['tool']}，已提醒专家换用其他方法。"})
 
@@ -1069,6 +1082,7 @@ class Agent:
         if notes:
             messages.append({"role": "user", "content": "运行时检查提醒：\n" + "\n".join(notes[-8:])})
             self._drop_stale_reasoning(messages)
+        messages = model_messages(messages)
         tier = self.ctx.state.get("model_tier")
         selected = self._model_name(purpose)
         cfg = self.ctx.services.settings.section("llm")
