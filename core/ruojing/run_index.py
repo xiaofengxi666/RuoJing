@@ -10,7 +10,11 @@ import tempfile
 from .paths import filesystem_path
 from .run_status import ACTIVE
 
-VERSION = 4
+VERSION = 5
+
+
+def active_corrections(run: dict) -> list[str]:
+    return [item["text"] for item in run.get("steering", []) if item.get("status") != "withdrawn" and item.get("text")]
 
 
 def summary(run: dict) -> dict:
@@ -102,7 +106,7 @@ class RunIndex:
     def schema(db):
         db.execute("CREATE TABLE IF NOT EXISTS runs (pid TEXT, rid TEXT, created TEXT NOT NULL, status TEXT, "
                    "version INTEGER, summary TEXT NOT NULL, fingerprint TEXT, log_fingerprint TEXT, seq INTEGER NOT NULL, "
-                   "PRIMARY KEY(pid, rid))")
+                   "corrections TEXT NOT NULL, PRIMARY KEY(pid, rid))")
         db.execute("CREATE INDEX IF NOT EXISTS runs_page ON runs(pid, created DESC, rid DESC)")
         db.execute("CREATE INDEX IF NOT EXISTS runs_status ON runs(pid, status)")
         db.execute("CREATE INDEX IF NOT EXISTS runs_id ON runs(rid)")
@@ -110,10 +114,10 @@ class RunIndex:
 
     @staticmethod
     def put(db, run, meta_stat, log_stat, seq):
-        db.execute("INSERT OR REPLACE INTO runs VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        db.execute("INSERT OR REPLACE INTO runs VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                    (run["project_id"], run["id"], run.get("created_at", ""), run.get("status"),
                     run.get("runtime_version"), json.dumps(summary(run), ensure_ascii=False),
-                    json.dumps(meta_stat), json.dumps(log_stat), seq))
+                    json.dumps(meta_stat), json.dumps(log_stat), seq, "\n".join(active_corrections(run))))
 
     def reconcile(self, db):
         known = {(row["pid"], row["rid"]): row for row in db.execute("SELECT pid, rid, fingerprint, log_fingerprint, seq FROM runs")}

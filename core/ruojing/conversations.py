@@ -6,6 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from .events import now
 from .paths import filesystem_path
 from .retrieval import rank
+from .run_index import active_corrections
 from .storage import _write_json, new_id
 
 CHAT_ID = r"^chat_[a-f0-9]{12}$"
@@ -52,7 +53,7 @@ def excerpt(text: str, budget: int) -> str:
 def turn_text(run: dict, *, budget=None) -> str:
     parts = [f"### 运行 {run['id']} · {STATUS_LABELS.get(run['status'], run['status'])}",
              "用户需求：\n" + run.get("prompt", "")]
-    corrections = [item["text"] for item in run.get("steering", []) if item.get("status") != "withdrawn"]
+    corrections = active_corrections(run)
     if corrections:
         parts.append("用户补充与修正：\n" + "\n".join(corrections))
     if run.get("attachments"):
@@ -108,9 +109,11 @@ class ProjectConversations:
             raise ValueError("该聊天不在当前项目中，请刷新聊天列表")
         return chat
 
-    def _rows(self, pid):
-        return [json.loads(row["summary"]) for row in self.storage.run_index.query(
-            "SELECT summary FROM runs WHERE pid=? ORDER BY created DESC, rid DESC", (pid,))]
+    def _rows(self, pid, *, corrections=False):
+        fields = "summary, corrections" if corrections else "summary"
+        rows = self.storage.run_index.query(f"SELECT {fields} FROM runs WHERE pid=? ORDER BY created DESC, rid DESC", (pid,))
+        return [{**json.loads(row["summary"]), "corrections": row["corrections"]} if corrections
+                else json.loads(row["summary"]) for row in rows]
 
     @staticmethod
     def _order(run):
@@ -191,13 +194,14 @@ class ProjectConversations:
         with self.storage._lock:
             state = self._state(pid)
             chat = self._chat(state, cid)
-            rows = sorted((run for run in self._rows(pid)
+            rows = sorted((run for run in self._rows(pid, corrections=True)
                            if (run.get("conversation_id") or state.default_id) == cid
                            and (before_sequence is None or run.get("conversation_sequence", 0) < before_sequence)),
                           key=self._order)
             recent = rows[-2:]
             older = rows[:-2]
-            scores = rank(query, [run.get("prompt", "") + "\n" + run.get("summary", "") for run in older])
+            scores = rank(query, ["\n".join((run.get("prompt", ""), run.get("summary", ""), run["corrections"]))
+                                  for run in older])
             relevant = sorted(range(len(older)), key=lambda i: (scores[i], i), reverse=True)
             chosen = {rows[0]["id"]: rows[0]} if older else {}
             for index in relevant:

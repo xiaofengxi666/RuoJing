@@ -85,6 +85,30 @@ def test_snapshot_only_contains_earlier_submissions_and_live_corrections(project
     assert "尚未执行的后续要求" not in snapshot["text"]
 
 
+def test_rebuilt_index_recalls_old_correction_and_drops_withdrawn_text(project):
+    store, pid = project
+    for index in range(7):
+        run = save_turn(store, pid, f"run_{index}")
+        if index == 1:
+            earlier = run
+            earlier["steering"] = [dict(text="保留键盘操作", status="queued")]
+            store.save_run(earlier)
+    cid = earlier["conversation_id"]
+    # Open an older cache to exercise migration from the authoritative run files.
+    with store.run_index.connect() as db:
+        db.execute("PRAGMA user_version=4")
+    store = Storage(store.root.parent)
+    def search():
+        return store.conversations.snapshot(pid, cid, query="保留键盘操作", budget=1800)
+    result = search()
+    assert earlier["id"] in result["source_run_ids"] and "保留键盘操作" in result["text"]
+    assert len(result["text"]) <= 1800
+    earlier["steering"][0]["status"] = "withdrawn"
+    store.save_run(earlier)
+    assert earlier["id"] not in search()["source_run_ids"]
+    assert "保留键盘操作" not in search()["text"]
+
+
 def test_context_has_a_budget_and_retains_recent_and_relevant_older_turns(project):
     store, pid = project
     for index in range(12):
