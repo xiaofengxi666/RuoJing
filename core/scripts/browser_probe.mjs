@@ -38,7 +38,8 @@ export async function openBrowser({ executable, profile, width = 1440, height = 
         target = targets.find(item => item.type === 'page')
         if (target) break
       } catch { /* wait for this profile to finish starting */ }
-      if (child.exitCode !== null) throw Error(`Chromium exited: ${child.exitCode}`)
+      // Edge on Windows may hand off to the browser process before CDP is ready.
+      if (child.exitCode !== null && child.exitCode !== 0) throw Error(`Chromium exited: ${child.exitCode}`)
       await sleep(150)
     }
     if (!target) throw Error('Chromium did not start')

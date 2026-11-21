@@ -260,9 +260,9 @@ body:has(.main-workspace > .home) { min-width: 320px; }
 .model-workbench-modal .mw-statusbar { background: var(--bg-panel); border-color: var(--border); }
 .model-workbench-modal .mw-statusbar>span, .model-workbench-modal .mw-statusbar>small { color: var(--text-dim); font-size: 11px; }
 .model-workbench-modal .mw-statusbar i { background: var(--brand-deep); }
-.model-workbench-modal .mw-stage { display: flex; flex-direction: column; background: #1b1b25; padding: 62px 0 58px; }
+.model-workbench-modal .mw-stage { display: flex; flex-direction: column; background: var(--surface); padding: 62px 0 58px; }
 .model-workbench-modal .mw-stage .model-viewer { height: 100%; min-height: 0; flex: 1; }
-.model-workbench-modal .mw-stage-tools { left: 0; right: 0; bottom: 0; transform: none; justify-content: center; height: 54px; border: 0; border-top: 1px solid #ffffff0d; border-radius: 0; background: #211e29; }
+.model-workbench-modal .mw-stage-tools { left: 0; right: 0; bottom: 0; transform: none; justify-content: center; height: 54px; border: 0; border-top: 1px solid var(--border); border-radius: 0; background: var(--bg-panel); }
 .model-workbench-modal .mw-stage-tools button { font-size: 11px; }
 .model-workbench-modal .mw-viewport-toolbar { top: 14px; }
 .model-workbench-modal .mw-view-buttons button { font-size: 11px; padding: 7px 10px; }

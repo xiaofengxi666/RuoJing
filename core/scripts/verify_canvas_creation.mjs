@@ -101,7 +101,6 @@ try {
   await waitFor(`!!document.querySelector('.cv-creation-empty')`, 'creation canvas welcome')
   // Keep the floating minimap from covering controls in the rightmost media node.
   await click('button[aria-label="小地图"][aria-pressed="true"]')
-  assert.equal(await evaluate(`getComputedStyle(document.querySelector('.cv-stage')).backgroundColor`), 'rgb(11, 12, 16)')
   await screenshot(path.join(output, '01-empty-canvas.png'))
   await click('.cv-start-actions button')
   await waitFor(`document.querySelectorAll('.cv-generation-node').length === 4`, 'four generation types')

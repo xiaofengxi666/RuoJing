@@ -56,13 +56,14 @@ try {
     await screenshot(path.join(output, filename))
   }
   await send('Page.addScriptToEvaluateOnNewDocument', { source: `sessionStorage.setItem('ruojing.session:'+location.origin,${JSON.stringify(token)});localStorage.setItem('ruojing.view','canvas')` })
+  await call('PUT', '/api/settings', { appearance: { theme: 'system' } })
   await send('Page.navigate', { url: base })
   await waitFor('document.readyState === "complete"')
   const load = async pid => {
     // Avoid the editor's intentional before-unload confirmation while an outcome
     // is still in the autosave debounce window.
     await waitFor(`!document.querySelector('.cv-save') || document.querySelector('.cv-save').textContent === '已保存'`, 'autosave before navigation', 15000)
-    await evaluate(`localStorage.setItem('ruojing.canvasProject',${JSON.stringify(pid)})`)
+    await evaluate(`localStorage.setItem('ruojing.lastProject',${JSON.stringify(pid)})`)
     const pageStarted = await evaluate('performance.timeOrigin')
     await send('Page.reload', {})
     await waitFor(`performance.timeOrigin !== ${pageStarted} && document.readyState === 'complete' && document.querySelector('.cv-project select')?.value === ${JSON.stringify(pid)} && !!document.querySelector('.cv-workflow-launch')`, 'fixture canvas ready')
@@ -85,7 +86,16 @@ try {
   await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'a', code: 'KeyA', windowsVirtualKeyCode: 65, modifiers: 2 })
   await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'a', code: 'KeyA', windowsVirtualKeyCode: 65 })
   await preview()
-  assert.equal(await evaluate(`getComputedStyle(document.querySelector('.cv-workflow-modal')).backgroundColor`), 'rgb(21, 23, 30)')
+  const backgrounds = []
+  for (const value of ['light', 'dark']) {
+    await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value }] })
+    await waitFor(`document.documentElement.dataset.theme === '${value}'`)
+    const [modal, header] = await evaluate(`['.cv-workflow-modal', '.cv-top'].map(selector => getComputedStyle(document.querySelector(selector)).backgroundColor)`)
+    assert.equal(modal, header, value + ' workflow dialog follows the canvas header palette')
+    backgrounds.push(modal)
+  }
+  assert.notEqual(backgrounds[0], backgrounds[1])
+  await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] })
   assert.deepEqual(await evaluate(`[...document.querySelectorAll('.cv-workflow-plan li strong')].map(el=>el.textContent)`), ['故事输入', '概念图片', '模型结果'])
   assert.equal(await evaluate(`document.querySelector('.cv-workflow-preview .primary').disabled`), false)
   mark('Scoped selection preflight lists only selected media nodes in consumed-input dependency order')
