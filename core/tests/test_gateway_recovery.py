@@ -1,4 +1,5 @@
 """Exercise HTTP submission, the real SSE adapter, journals and recovery across Core restarts."""
+import asyncio
 import json
 import threading
 import time
@@ -7,6 +8,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import pytest
 
 from conftest import creator_client
+from ruojing.llm import OpenAICompatible, tracked_chat
 
 
 def frame(delta, finish=None):
@@ -18,8 +20,8 @@ def tool_frame(identity, name, arguments, *, complete=True):
     return frame({"tool_calls": [call]}, "tool_calls" if complete else None)
 
 
-@pytest.fixture
-def gateway():
+@pytest.fixture(params=["truncated", "http520"])
+def gateway(request):
     responses = [
         tool_frame("partial", "write_file", '{"path":"partial.js","content":', complete=False),
         tool_frame("write", "write_file", json.dumps({"path": "once.js", "content": "// once"})),
@@ -35,6 +37,9 @@ def gateway():
             requests.append(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
             if self.path != "/v1/chat/completions" or len(requests) > len(responses):
                 self.send_error(400)
+                return
+            if request.param == "http520" and len(requests) == 4:
+                self.send_error(520, "upstream connection failed")
                 return
             body = responses[len(requests) - 1].encode()
             self.send_response(200)
@@ -113,3 +118,53 @@ def test_resume_real_gateway_after_partial_call_and_durable_write(tmp_path, monk
                   if e["type"] == "tool.started"]
         assert starts == ["write_file", "play_game"]
         assert not http.get(f"/api/projects/{pid}/delivery").json()["accepted"]
+
+
+def test_post_tool_heartbeat_expires_but_slow_reasoning_can_finish(monkeypatch):
+    monkeypatch.setenv("NO_PROXY", "127.0.0.1,localhost")
+    monkeypatch.setattr("ruojing.llm.retry_delay", lambda *_: 0)
+    submissions = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            submissions.append(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
+            retry = len(submissions) == 2
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.end_headers()
+            self.wfile.write(frame({"role": "assistant"}).encode())
+            try:
+                for _ in range(12):
+                    self.wfile.write(frame({"reasoning_content": "thinking"}).encode() if retry else b": heartbeat\n\n")
+                    self.wfile.flush()
+                    time.sleep(.06)
+                self.wfile.write(frame({"content": "done"}, "stop").encode())
+            except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+                pass  # The client closed the heartbeat-only attempt.
+
+        def log_message(self, *args):
+            pass
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        async def run():
+            model = OpenAICompatible(lambda: dict(model="fixture", base_url=f"http://127.0.0.1:{server.server_port}/v1"),
+                                     timeout=.4, retries=0, stream_retries=1)
+            record = {}
+            messages = [{"role": "assistant", "tool_calls": [{"id": "a", "type": "function",
+                         "function": {"name": "write_file", "arguments": "{}"}}]},
+                        {"role": "tool", "tool_call_id": "a", "content": "saved"}]
+            try:
+                result = await tracked_chat(record, model, messages)
+            finally:
+                await model.aclose()
+            assert result.content == "done" and result.retries == 1
+            assert [wait["first_event"] for wait in record["post_tool_waits"]] == [None, "reasoning_content"]
+            assert record["post_tool_waits"][0]["wait_ms"] >= 350
+            assert len(submissions) == 2 and submissions[0] == submissions[1]
+        try:
+            asyncio.run(run())
+        finally:
+            server.shutdown()
+            thread.join()

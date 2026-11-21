@@ -65,7 +65,7 @@ jobs:
           tests/test_file_safety.py tests/test_mcp_trust.py tests/test_ask_user.py
           tests/test_rollout.py tests/test_scheduler.py tests/test_run_token_budget.py
           tests/test_llm.py tests/test_context.py tests/test_agent.py tests/test_model_policy.py
-          tests/test_runtime_budgets.py tests/test_runtime_pause.py tests/test_run_status.py
+          tests/test_runtime_budgets.py tests/test_runtime_pause.py tests/test_gateway_recovery.py tests/test_run_status.py
           tests/test_settings_contract.py tests/test_project_memory.py tests/test_steering.py
           tests/test_cassette.py tests/test_runtime_snapshots.py
           tests/test_direct_workflow.py tests/test_canvas.py

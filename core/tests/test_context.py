@@ -20,6 +20,38 @@ def context(services):
     return ToolContext(svc, project["id"], run_id="run_context", task_id="t1")
 
 
+def test_reported_window_compacts_history_and_reserves_output_without_replaying_write(services, monkeypatch):
+    from dataclasses import replace
+    import httpx
+    from ruojing.runtime.agent import Agent
+    from test_llm import client, event
+
+    ctx = context(services)
+    svc = ctx.services
+    svc.settings.update({"llm": {"model": "local-fixture", "base_url": "http://localhost/v1", "max_tokens": 8192},
+                         "agent": {"llm_compaction": False}})
+    content = "sample data " * 3600
+    tool = {"index": 0, "id": "once", "function": {"name": "write_file",
+            "arguments": json.dumps({"path": "once.txt", "content": content})}}
+    model, requests = client(monkeypatch, [
+        httpx.Response(200, text=event({"tool_calls": [tool]}, "tool_calls")),
+        httpx.Response(400, json={"error": {"message": "requested 21000 tokens; exceeds the available context size (8192 tokens)"}}),
+        httpx.Response(200, text=event({"content": "done"}, "stop")),
+    ])
+    model._config = lambda: svc.settings.section("llm")
+    role = replace(svc.roles["web_engineer"], tools=["write_file"])
+    agent = Agent(role, model, registry, ctx, system="fixture")
+    result = asyncio.run(agent.run("write once"))
+    assert result.status == "completed" and result.diagnostics["context_overflow_retries"] == 1
+    before, after = requests[1:]
+    assert estimate_tokens(before["messages"], before["tools"]) + before["max_tokens"] > 8192
+    assert estimate_tokens(after["messages"], after["tools"]) + after["max_tokens"] <= 8192
+    assert len(after["messages"]) < len(before["messages"]) or len(str(after["messages"])) < len(str(before["messages"]))
+    assert (svc.storage.game_dir(ctx.project_id) / "once.txt").read_text("utf-8") == content
+    assert [e["data"]["call"]["name"] for e in agent.journal.events if e["type"] == "tool.completed"] == ["write_file"]
+    assert not svc.settings.get("llm.model_limits")
+
+
 def test_user_model_limits_override_builtin_windows_and_output_caps():
     overrides = [{"pattern": "qwen", "context_window": 32_000, "max_output": 2_048, "vision": True}]
     assert model_context_window("qwen-plus", overrides=overrides) == 32_000

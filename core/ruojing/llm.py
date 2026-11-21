@@ -8,6 +8,7 @@ import json
 import mimetypes
 import random
 import re
+import time
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from dataclasses import dataclass, field
@@ -66,12 +67,13 @@ def is_local_model_host(host: str) -> bool:
 
 class LLMError(RuntimeError):
     def __init__(self, message: str, *, code: str = "model_error", status: int | None = None,
-                 transport_error: str | None = None, retry_after: float | None = None):
+                 transport_error: str | None = None, retry_after: float | None = None, context_window: int | None = None):
         super().__init__(message)
         self.code = code
         self.status = status  # 服务端明确拒绝请求时的 HTTP 状态码
         self.transport_error = transport_error
         self.retry_after = retry_after
+        self.context_window = context_window
 
     @property
     def rejected(self) -> bool:
@@ -82,7 +84,7 @@ class LLMError(RuntimeError):
     @property
     def connection_interrupted(self) -> bool:
         return self.code == "incomplete_stream" or (self.code == "model_error" and (
-            self.status in {408, 502, 504} or self.transport_error in {
+            self.status in {408, 502, 504, 520} or self.transport_error in {
                 "ConnectError", "ConnectTimeout", "ReadError", "ReadTimeout", "RemoteProtocolError",
                 "WriteError", "WriteTimeout", "CloseError", "PoolTimeout", "ProxyError"}))
 
@@ -380,6 +382,12 @@ class OpenAICompatible:
         result = ChatResult()
         calls: dict[int, dict] = {}
         dispatched: set[int] = set()
+        after_tool = bool(body["messages"] and body["messages"][-1].get("role") == "tool")
+        started = time.monotonic()
+        wait = {}
+        if after_tool:
+            for record in _request_records.get():
+                record.setdefault("post_tool_waits", []).append(wait)
 
         async def flush_ready(before_index: int | None = None):
             if not on_tool_call:
@@ -397,7 +405,8 @@ class OpenAICompatible:
         try:
             http = self._client()
             _observe_request(body)
-            async with http.stream("POST", url, headers=headers, json=body) as response:
+            async with (asyncio.timeout(self._timeout if after_tool else None) as deadline,
+                        http.stream("POST", url, headers=headers, json=body) as response):
                 if response.status_code in {408, 429} or response.status_code >= 500:
                     text = (await response.aread()).decode("utf-8", "replace")
                     if response.status_code == 429 and _quota_error(text):
@@ -411,7 +420,7 @@ class OpenAICompatible:
                     code = ("context_limit" if response.status_code in {400, 413} and _context_error(text)
                             else "quota_exceeded" if _quota_error(text) else "model_error")
                     raise LLMError(f"LLM 请求失败 HTTP {response.status_code}: {text[:500]}", code=code,
-                                   status=response.status_code)
+                                   status=response.status_code, context_window=_reported_window(text) if code == "context_limit" else None)
                 async for payload in _sse_payloads(response):
                     if payload == "[DONE]":
                         break
@@ -424,7 +433,7 @@ class OpenAICompatible:
                     if chunk.get("error"):
                         error = json.dumps(chunk["error"], ensure_ascii=False)
                         if not result.content and not calls and _context_error(error):
-                            raise LLMError("LLM 服务报告上下文超限。", code="context_limit")
+                            raise LLMError("LLM 服务报告上下文超限。", code="context_limit", context_window=_reported_window(error))
                         if _quota_error(error):
                             raise LLMError(f"LLM 账户额度或余额不足，请充值或更换 API Key 后继续：{error[:300]}",
                                            code="quota_exceeded")
@@ -436,6 +445,11 @@ class OpenAICompatible:
                         if choice.get("index", 0) != 0:
                             continue
                         delta = choice.get("delta") or {}
+                        if after_tool and "first_event" not in wait:
+                            first = next((key for key in ("reasoning_content", "content", "tool_calls") if delta.get(key)), None)
+                            if first or choice.get("finish_reason"):
+                                wait.update(first_event=first or "finish", wait_ms=round((time.monotonic() - started) * 1000))
+                                deadline.reschedule(None)
                         if isinstance(delta.get("reasoning_content"), str):
                             result.reasoning += delta["reasoning_content"]
                         if delta.get("content"):
@@ -466,6 +480,12 @@ class OpenAICompatible:
                             result.finish_reason = _FINISH_ALIASES.get(choice["finish_reason"], choice["finish_reason"])
                             if result.finish_reason == "tool_calls":
                                 await flush_ready()
+        except TimeoutError:
+            if not after_tool or not deadline.expired():
+                raise
+            wait.update(first_event=None, wait_ms=round((time.monotonic() - started) * 1000))
+            raise _Retryable("工具返回后未收到有效模型事件，已结束等待。", stream=True,
+                             code="incomplete_stream", transport_error="ReadTimeout") from None
         except httpx.TransportError as error:
             transport_error = type(error).__name__
             if not result.content and not result.reasoning and not calls:
@@ -474,6 +494,9 @@ class OpenAICompatible:
                              code="incomplete_stream", emitted=bool(result.content), transport_error=transport_error) from None
         except (TypeError, AttributeError, KeyError):
             raise LLMError("LLM 流数据结构无效，已停止执行本批工具。", code="invalid_stream") from None
+        finally:
+            if after_tool and "wait_ms" not in wait:
+                wait.update(first_event=None, wait_ms=round((time.monotonic() - started) * 1000))
         if result.finish_reason is None:
             if not result.content and not result.reasoning and not calls:
                 raise _Retryable("LLM 未返回有效响应")
@@ -538,9 +561,18 @@ def _retry_hint(headers, text: str) -> float | None:
     return float(match.group(1)) / (1000 if match.group(2).lower().startswith("m") else 1)
 
 
+def _reported_window(text: str) -> int | None:
+    match = re.search(r"(?:maximum context length|available context size)\s*(?:is|of|:|=)?\s*\(?\s*"
+                      r"(\d{1,9}(?:,\d{3})*)\s*tokens?\b", text, re.I)
+    if match:
+        return int(match[1].replace(",", "")) or None
+    return None
+
+
 def _context_error(text: str) -> bool:
     return any(marker in text.lower() for marker in (
         "context_length_exceeded", "maximum context length", "context window", "context_length_error",
+        "exceeds the available context size",
         "range of input length",  # DashScope
         "exceeded model token limit",  # Moonshot
         "prompt is too long", "input is too long", "prompt 超长"))

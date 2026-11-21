@@ -57,14 +57,18 @@ MODEL_CONTEXT_WINDOWS = (
 )
 
 
-def model_context_window(model: str | None, default: int = 128_000, overrides=()) -> int:
+def model_context_window(model: str | None, default: int = 128_000, overrides=(), *, reported=None) -> int:
     if override := model_profile(model, overrides):
         try:
-            return max(4_096, int(override["context_window"]))
+            limit = max(4_096, int(override["context_window"]))
+            return min(limit, reported) if reported else limit
         except (KeyError, TypeError, ValueError):
             pass
     name = (model or "").casefold()
-    return next((limit for pattern, limit in MODEL_CONTEXT_WINDOWS if pattern in name), default)
+    limit = next((limit for pattern, limit in MODEL_CONTEXT_WINDOWS if pattern in name), None)
+    if reported:
+        return min(limit, reported) if limit else reported
+    return limit or default
 
 
 def has_images(messages):
@@ -74,7 +78,7 @@ def has_images(messages):
 
 
 def prepare_request(config, messages, tools=None, *, model=None, max_tokens=None, reasoning_effort=None,
-                    escalated=False, token_factor=1.0):
+                    escalated=False, token_factor=1.0, reported_window=None):
     name = model or config["model"]
     profile = model_profile(name, config.get("model_limits")) or {}
     has_tools = tools or any(message.get("role") == "tool" or message.get("tool_calls") for message in messages)
@@ -96,7 +100,7 @@ def prepare_request(config, messages, tools=None, *, model=None, max_tokens=None
         limit = min(limit, int(max_tokens))
     if profile.get("max_output"):
         limit = min(limit, int(profile["max_output"]))
-    if window := model_context_window(name, default=0, overrides=config.get("model_limits")):
+    if window := model_context_window(name, default=0, overrides=config.get("model_limits"), reported=reported_window):
         room = window - window_margin(window) - estimate_tokens(messages, tools, max(1.0, token_factor))
         if room < min(limit, 256):
             raise ModelContextError(f"模型 {name} 的 {window} Token 窗口无法容纳本次输入和回答，请精简任务或工具，或改用更大窗口。")

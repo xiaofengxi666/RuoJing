@@ -827,7 +827,8 @@ class Agent:
         if ceiling is None:
             return None  # 能力表里没有的模型不猜测，用户可在「模型能力表」补充
         # 输入加输出不能超过上下文窗口，否则会被当成上下文超限而触发无谓的压缩。
-        window = model_context_window(model, overrides=self.model_limits)
+        window = model_context_window(model, overrides=self.model_limits,
+                                      reported=self.execution.get("reported_windows", {}).get(model))
         room = window - window_margin(window) - estimate_tokens(messages, tools, factor=self.token_factor)
         limit = min(int(cfg.get("truncation_max_tokens", 0) or 0), ceiling, room)
         return limit if limit > normal else None
@@ -1021,7 +1022,7 @@ class Agent:
                     try:
                         reply = await self._chat(messages, tools or None, result, purpose or self.model_purpose, **options)
                     except LLMError as error:
-                        if not self._output_escalated or error.status not in {400, 413, 422}:
+                        if error.code == "context_limit" or not self._output_escalated or error.status not in {400, 413, 422}:
                             raise
                         # 服务端不接受提高后的输出上限（内置上限表未逐一实测）：本任务不再尝试，按常规上限重发这一次。
                         self.execution["output_escalation_rejected"] = True
@@ -1036,7 +1037,15 @@ class Agent:
                     raise ContextLimitError(f"模型上下文仍超限，已达到 {self.max_context_retries} 次压缩重试上限。") from error
                 # Retry only inference, never the tool batch that produced history.
                 # compact requires a strict size reduction or stops immediately.
-                await self._compact(messages, tools, result, force=True, shrink_step=attempt, purpose=purpose)
+                learned = False
+                if error.context_window:
+                    name = self._model_name(purpose or self.model_purpose) or self.ctx.services.settings.get("llm.model")
+                    windows = self.execution.setdefault("reported_windows", {})
+                    learned = name not in windows or error.context_window < windows[name]
+                    if learned:
+                        windows[name] = error.context_window
+                # A newly reported window may only require a smaller output allowance.
+                await self._compact(messages, tools, result, force=not learned, shrink_step=attempt, purpose=purpose)
                 self.execution["context_attempt"] = attempt + 1
                 result.diagnostics["context_overflow_retries"] += 1
                 self.ctx.emit("agent.retry", {"kind": "context_overflow", "attempt": attempt + 1,
@@ -1073,7 +1082,8 @@ class Agent:
         limit = min(limit, model_output_limit(selected or cfg["model"], limit, self.model_limits))
         try:
             limit, effort = prepare_request(cfg, messages, tools, model=selected, max_tokens=limit,
-                                            escalated=self._output_escalated, token_factor=self.token_factor)
+                                            escalated=self._output_escalated, token_factor=self.token_factor,
+                                            reported_window=self.execution.get("reported_windows", {}).get(selected or cfg["model"]))
         except ModelCapabilityError as error:
             raise LLMError(str(error), code=error.code) from None
         kwargs["max_tokens"] = limit
@@ -1304,6 +1314,7 @@ class Agent:
             data = await self.context.compact(messages, tools, self.ctx, result.artifacts, force=force,
                                               summarize=summarize if self.llm_compaction else None,
                                               model=selected, shrink_step=shrink_step, output_tokens=output_tokens,
+                                              reported_window=self.execution.get("reported_windows", {}).get(selected),
                                               summarize_prefix=(summarize_prefix if self.llm_compaction
                                                                 and summary_model == selected else None))
         except (OSError, ValueError) as error:

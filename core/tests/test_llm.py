@@ -198,7 +198,7 @@ def test_partial_transport_failure_without_stream_budget_fails_without_tools(mon
 @pytest.mark.parametrize("fault,pauses", [
     (httpx.ConnectTimeout("connect"), True), (httpx.ReadError("read"), True),
     (httpx.RemoteProtocolError("disconnected"), True), (httpx.UnsupportedProtocol("bad URL"), False),
-    (httpx.Response(504), True), (httpx.Response(401), False), (httpx.Response(500), False),
+    (httpx.Response(504), True), (httpx.Response(520), True), (httpx.Response(401), False), (httpx.Response(500), False),
     (httpx.Response(200, text="data: invalid JSON\n\n"), False),
 ])
 def test_exhausted_connection_error_classification(monkeypatch, fault, pauses):

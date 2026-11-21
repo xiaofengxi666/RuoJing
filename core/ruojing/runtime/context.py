@@ -202,12 +202,13 @@ class ContextWindow:
 
     async def compact(self, messages, tools, ctx, artifacts, *, force=False,
                       summarize: Summarizer | None = None, model: str | None = None,
-                      shrink_step: int = 0, summarize_prefix: Summarizer | None = None, output_tokens: int = 0) -> dict | None:
+                      shrink_step: int = 0, summarize_prefix: Summarizer | None = None, output_tokens: int = 0,
+                      reported_window: int | None = None) -> dict | None:
         before = request_size(messages, tools)
-        known_window = model_context_window(model, default=0, overrides=self.model_limits)
+        known_window = model_context_window(model, default=0, overrides=self.model_limits, reported=reported_window)
         factor = max(1.0, self.token_factor) if known_window else self.token_factor
         before_tokens = estimate_tokens(messages, tools, factor=factor)
-        window = model_context_window(model, overrides=self.model_limits) if model else 0
+        window = (known_window or model_context_window(model, overrides=self.model_limits)) if model else 0
         reserve = max(min(RESERVE_MIN_TOKENS, window // 4), min(output_tokens, window // 2))
         token_limit = window - window_margin(window) - reserve if window else None
         over_tokens = bool(token_limit and before_tokens > token_limit)
