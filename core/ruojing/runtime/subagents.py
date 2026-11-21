@@ -18,7 +18,7 @@ from .tools import ToolFailure, registry
 
 READ_TOOLS = frozenset({"read_project", "list_files", "read_file", "search_files", "list_assets",
                         "lookup_api", "read_runtime_errors", "read_notes", "use_skill",
-                        "search_knowledge", "read_knowledge", "read_tool_output"})
+                        "search_knowledge", "read_knowledge", "search_game_wiki", "read_tool_output"})
 DELEGATION_GUIDANCE = """
 可用 delegate_task 委派边界清晰的只读子任务，如代码定位、资料检索、独立复核。
 仅在工作可以独立进行时使用；简单读取直接调用工具，避免重复调查和无必要的模型开销。

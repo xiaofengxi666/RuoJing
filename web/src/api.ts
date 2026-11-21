@@ -202,6 +202,8 @@ export const api = {
   deleteSkill: (item: Skill) => request('DELETE', `/api/skills/${enc(item.id)}?version=${item.version}`),
   knowledge: () => request<Knowledge[]>('GET', '/api/knowledge'),
   knowledgeSpace: () => request<KnowledgeSpace>('GET', '/api/knowledge-space'),
+  searchGameWiki: (query: string, platform: string, version: string) => request<{ revision: string; results: { title: string; excerpt: string; url: string }[] }>(
+    'GET', '/api/knowledge/game-wiki/search?' + new URLSearchParams({ q: query, platform, version })),
   checkKnowledgeCitations: (item: Knowledge) => request<{ checked: number; remaining: number }>('POST', `/api/knowledge/${enc(item.id)}/check-citations`, { expected_version: item.version }),
   knowledgeSources: () => request<KnowledgeSource[]>('GET', '/api/knowledge-sources'),
   createKnowledgeSource: (body: KnowledgeSourceFields) => request<KnowledgeSource>('POST', '/api/knowledge-sources', body),

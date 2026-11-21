@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { FolderOpen, LoaderCircle, Plus, RefreshCw, Trash2 } from 'lucide-react'
+import { ExternalLink, FolderOpen, LoaderCircle, Plus, RefreshCw, Trash2 } from 'lucide-react'
 import { api, errMsg, fmtTime } from '../../api'
 import type { KnowledgeProvider, KnowledgeSource, KnowledgeSourceFields, Project } from '../../types'
 import { useMeta } from '../../meta'
@@ -11,6 +11,51 @@ const blank = (): KnowledgeSourceFields => ({ name: '', provider: 'local', root_
 const providers: Record<KnowledgeProvider, string> = { local: '本地文件夹', github: 'GitHub', juejin: '稀土掘金', atomgit: 'AtomGit', feishu: '飞书文档' }
 const intervals = [[0, '仅手动'], [900, '每 15 分钟'], [3600, '每小时'], [21600, '每 6 小时'], [86400, '每天'], [604800, '每周']] as const
 const intervalOptions = intervals.map(([value, name]) => <option key={value} value={value}>{name}</option>)
+
+const wikiVersions: Record<string, [string, string][]> = {
+  godot: [['4.6', '4.6'], ['4.7', '4.7 开发快照'], ['3.6', '3.6']],
+  blender: [['4.5', '4.5 LTS'], ['5.3', '5.3 开发快照']],
+  unreal: [['5.8', '5.8'], ['5.6', '5.6'], ['5.4', '5.4']],
+  cocos: [['3.8', '3.8 LTS'], ['4.0', '4.0 LTS'], ['2.4', '2.4']],
+  unity: [['6000.3', '6.3 LTS'], ['6000.0', '6.0 LTS'], ['2022.3', '2022.3 LTS']],
+}
+
+function GameWiki() {
+  const [platform, setPlatform] = useState('godot')
+  const [version, setVersion] = useState(wikiVersions.godot[0][0])
+  const [query, setQuery] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [result, setResult] = useState<Awaited<ReturnType<typeof api.searchGameWiki>> | null>(null)
+  const [error, setError] = useState('')
+  const search = async () => {
+    if (!query.trim() || busy) return
+    setBusy(true)
+    setError('')
+    setResult(null)
+    try { setResult(await api.searchGameWiki(query.trim(), platform, version)) }
+    catch (e) { setError(errMsg(e)) }
+    finally { setBusy(false) }
+  }
+  return <section className="knowledge-wiki" aria-label="游戏开发云端知识库">
+    <a href="https://atomgit.com/xiaofengxi/RuoJing-wiki" target="_blank" rel="noreferrer">浏览游戏开发知识库 <ExternalLink size={13}/></a>
+    <form role="search" onSubmit={e => { e.preventDefault(); void search() }}>
+      <select aria-label="文档平台" value={platform} disabled={busy} onChange={e => { setPlatform(e.target.value); setVersion(wikiVersions[e.target.value][0][0]); setResult(null); setError('') }}>
+        <option value="godot">Godot</option><option value="blender">Blender</option><option value="unreal">Unreal Engine</option>
+        <option value="cocos">Cocos Creator</option><option value="unity">Unity</option>
+      </select>
+      <select aria-label="文档版本" value={version} disabled={busy} onChange={e => { setVersion(e.target.value); setResult(null); setError('') }}>
+        {wikiVersions[platform].map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+      </select>
+      <input aria-label="游戏开发文档关键词" placeholder="搜索制作主题或 API 名称" value={query} maxLength={200} disabled={busy} onChange={e => setQuery(e.target.value)}/>
+      <button type="submit" className="btn small" disabled={busy || !query.trim()}>{busy ? '查询中…' : '搜索云端 Wiki'}</button>
+    </form>
+    {error && <p role="alert">{error}</p>}
+    {result && (result.results.length ? <ul aria-label="云端 Wiki 搜索结果">{result.results.map(hit => <li key={hit.url}>
+      <a href={hit.url} target="_blank" rel="noreferrer">{hit.title}</a>
+      <p>{hit.excerpt}</p>
+    </li>)}</ul> : <p role="status">没有找到相关文档。</p>)}
+  </section>
+}
 
 export default function KnowledgeSources({ projects, onChange }: { projects: Project[]; onChange: () => void }) {
   const { roles, engines } = useMeta()
@@ -63,6 +108,7 @@ export default function KnowledgeSources({ projects, onChange }: { projects: Pro
   }
   return <section className="knowledge-sources" aria-label="资料来源">
     <div className="knowledge-source-heading"><div><h3><FolderOpen size={18}/>资料来源 <small>{sources.length} 个来源</small></h3><p>从 GitHub、稀土掘金、AtomGit、飞书或本地资料持续积累制作知识，保留出处与版本。</p></div><button className="btn small" disabled={!!busy} onClick={() => { setForm(blank()); setJuejinMode('articles'); setFormError('') }}><Plus size={14}/>添加来源</button></div>
+    <GameWiki/>
     {error && <Failure error={error} retry={() => { setError(''); void load().catch(e => setError(errMsg(e))) }}/>}
     {notice && <p className="pref-notice" role="status">{notice}</p>}
     {!sources.length && <p className="pref-hint">从策划案、美术规范或素材授权目录开始。首次同步默认生成草稿，发布后才用于任务。</p>}

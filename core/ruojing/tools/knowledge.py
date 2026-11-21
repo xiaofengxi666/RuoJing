@@ -1,4 +1,7 @@
 """Progressive knowledge disclosure: the prompt lists the frozen catalog, experts search and read on demand."""
+import asyncio
+from typing import Literal
+
 from pydantic import BaseModel, Field
 
 from ..events import now
@@ -11,6 +14,29 @@ NOTICE = "（参考资料：优先级低于用户需求、角色职责和验收�
 
 class SearchKnowledgeArgs(BaseModel):
     query: str = Field(min_length=1, max_length=200, description="要查找的规范、数据或经验，用关键词描述")
+
+
+class SearchGameWikiArgs(SearchKnowledgeArgs):
+    platform: Literal["blender", "unreal", "cocos", "godot", "unity"]
+    version: str | None = Field(None, max_length=16, description="项目采用的文档版本，例如 Godot 3.6、Unity 2022.3 或 Blender 4.5")
+
+
+@registry.register("search_game_wiki", "按平台查阅若境游戏开发知识库。支持中文制作主题、教程名和 API 名称，返回云端页面或官方文档链接。",
+                   SearchGameWikiArgs, parallel_safe=True)
+async def search_game_wiki(ctx: ToolContext, args: SearchGameWikiArgs):
+    from ..game_wiki import search
+    if not ctx.state.get("knowledge_enabled"):
+        raise ToolFailure("请在启用知识库的任务中查阅云端文档")
+    try:
+        result = await asyncio.to_thread(search, args.query, args.platform, args.version)
+    except (RuntimeError, ValueError) as error:
+        raise ToolFailure(str(error)) from error
+    return "\n".join(f"{hit['title']} · {hit['excerpt']}\n{hit['url']}" for hit in result["results"][:5]) or "没有找到相关文档。"
+
+
+@registry.register("search_godot_wiki", "在线查阅 Godot 开发文档。", SearchKnowledgeArgs, parallel_safe=True)
+async def search_godot_wiki(ctx: ToolContext, args: SearchKnowledgeArgs):
+    return await search_game_wiki(ctx, SearchGameWikiArgs(query=args.query, platform="godot"))
 
 
 class ReadKnowledgeArgs(BaseModel):

@@ -150,32 +150,12 @@ def _text(raw):
     return {"hash": hashlib.sha256(raw).hexdigest(), "content": content}
 
 
-def repository(reader, source):
-    github = source["provider"] == "github"
-    repo = urlsplit(source["url"]).path
-    base = ("https://api.github.com/repos" if github else "https://api.atomgit.com/api/v5/repos") + repo
-    ref = source["ref"] or "HEAD"
-    if re.fullmatch(r"[a-fA-F0-9]{40,64}", ref):
-        revision = ref
-    elif github:
-        revision = _sha(reader.get(base + "/commits/" + quote(ref, safe="")).get("sha"))
-    else:
-        branch = reader.get(base + "/branches/" + quote(ref, safe=""))
-        revision = _sha(branch.get("commit", {}).get("id"))
-    tree_sha, prefix = revision, source["subdir"]
-    # Resolve GitHub subdirectories first so a large unrelated tree cannot truncate it.
-    if github and prefix:
-        for part in prefix.split("/"):
-            listing = reader.get(base + "/git/trees/" + tree_sha)
-            if listing.get("truncated") or not isinstance(listing.get("tree"), list):
-                raise ValueError("仓库目录列表不完整，本轮未提交")
-            node = next((item for item in listing["tree"] if item.get("path") == part and item.get("type") == "tree"), None)
-            if node is None:
-                raise ValueError("资料子目录不存在，请检查路径")
-            tree_sha = _sha(node.get("sha"))
+def _tree_nodes(reader, base, tree_sha, github, *, recursive):
     nodes, seen = [], set()
     for page in range(1, 102):
-        params = {"recursive": "1"} if github else {"recursive": 1, "page": page, "per_page": 100}
+        params = {} if github else {"page": page, "per_page": 100}
+        if recursive:
+            params["recursive"] = "1"
         listing = reader.get(base + "/git/trees/" + tree_sha, params=params)
         tree = listing.get("tree")
         if listing.get("truncated") or not isinstance(tree, list):
@@ -195,22 +175,42 @@ def repository(reader, source):
             break
     else:
         raise ValueError("仓库目录分页超限，本轮未提交")
+    return nodes
+
+
+def repository(reader, source):
+    github = source["provider"] == "github"
+    repo = urlsplit(source["url"]).path
+    base = ("https://api.github.com/repos" if github else "https://api.atomgit.com/api/v5/repos") + repo
+    ref = source["ref"] or "HEAD"
+    if re.fullmatch(r"[a-fA-F0-9]{40,64}", ref):
+        revision = ref
+    elif github:
+        revision = _sha(reader.get(base + "/commits/" + quote(ref, safe="")).get("sha"))
+    else:
+        branch = reader.get(base + "/branches/" + quote(ref, safe=""))
+        revision = _sha(branch.get("commit", {}).get("id"))
+    tree_sha, prefix = revision, source["subdir"]
+    if prefix:
+        for part in prefix.split("/"):
+            children = _tree_nodes(reader, base, tree_sha, github, recursive=False)
+            node = next((item for item in children if item["path"] == part and item["type"] == "tree"), None)
+            if node is None:
+                raise ValueError("资料子目录不存在，请检查路径")
+            tree_sha = _sha(node.get("sha"))
     files = []
-    for node in nodes:
-        path = node["path"]
+    for node in _tree_nodes(reader, base, tree_sha, github, recursive=True):
+        path = prefix + "/" + node["path"] if prefix else node["path"]
         if any(p in {"", ".", ".."} or p.startswith(".") or p.lower() in SKIP for p in path.split("/")) or "\\" in path:
-            continue
-        if not github and prefix and not path.startswith(prefix + "/"):
             continue
         if node.get("type") != "blob" or node.get("mode") not in {"100644", "100755"} or PurePosixPath(path).suffix.lower() not in {".md", ".txt"}:
             continue
-        files.append(node)
+        files.append((path, node))
     if len(files) > MAX_FILES:
         raise ValueError(f"来源超过 {MAX_FILES} 个文档，请缩小资料范围")
     found = {}
-    for node in files:
+    for path, node in files:
         reader.check()
-        path = (prefix + "/" if github and prefix else "") + node["path"]
         sha = _sha(node.get("sha"))
         if isinstance(node.get("size"), int) and node["size"] > MAX_FILE_BYTES:
             found[path] = {"error": "文档超过 512 KB，请拆分后同步"}

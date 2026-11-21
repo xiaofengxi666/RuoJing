@@ -6,6 +6,7 @@ The scripted expert reads one catalog entry through the real read_knowledge tool
 import argparse
 import asyncio
 import base64
+import hashlib
 import json
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -56,6 +57,21 @@ def remote_fixture(request):
         return httpx.Response(200, json={'sha': revision})
     if '/branches/' in request.url.path:
         return httpx.Response(200, json={'commit': {'id': revision}})
+    if '/RuoJing-wiki/contents/search/' in request.url.path:
+        name = request.url.path.split('/contents/')[1]
+        files = {
+            'search/index.json': [{'path': 'wiki/classes/class_characterbody2d.md', 'title': 'CharacterBody2D',
+                                   'topic': '节点', 'excerpt': '2D 角色移动与碰撞'}],
+            'search/unity/manifest.json': ['search/unity/001.json'],
+            'search/unity/001.json': [{'url': 'https://docs.unity3d.com/6000.0/Documentation/ScriptReference/Rigidbody.html',
+                                      'title': 'Rigidbody', 'topic': '物理', 'excerpt': 'Unity 物理 API'}],
+        }
+        if name not in files:
+            return httpx.Response(404)
+        raw = json.dumps(files[name]).encode()
+        sha = hashlib.sha1(b'blob ' + str(len(raw)).encode() + b'\0' + raw).hexdigest()
+        return httpx.Response(200, json={'type': 'file', 'path': name, 'encoding': 'base64',
+                                         'content': base64.b64encode(raw).decode(), 'sha': sha})
     if '/git/trees/' in request.url.path:
         return httpx.Response(200, json={'tree': [{'path': 'README.md', 'sha': blob_sha, 'type': 'blob', 'mode': '100644'}]})
     if '/git/blobs/' in request.url.path:

@@ -116,6 +116,8 @@ class Agent:
         if knowledge_for(ctx.state, role.id) or indexed_knowledge_for(ctx.state, role.id):
             self.allowed_tools.extend(name for name in ("search_knowledge", "read_knowledge")
                                       if name in registry.names() and name not in self.allowed_tools)
+        if ctx.state.get("knowledge_enabled") and "search_game_wiki" in registry.names():
+            self.allowed_tools.append("search_game_wiki")
         settings = ctx.state.get("runtime_settings") or ctx.services.settings.section("agent")
         self.model_limits = tuple(ctx.services.settings.get("llm.model_limits", ()) or ())
         self.context = ContextWindow(int(settings.get("context_budget", 160_000)), model_limits=self.model_limits)

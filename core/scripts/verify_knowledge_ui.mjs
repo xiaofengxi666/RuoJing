@@ -57,6 +57,7 @@ try {
   await send('Page.reload')
   await waitFor('document.querySelectorAll(".knowledge-card").length === 4')
   const card = title => `[...document.querySelectorAll('.knowledge-card')].find(el => el.innerText.includes(${JSON.stringify(title)}))?.querySelector('.knowledge-meta')?.innerText ?? ''`
+  await waitFor(`(${card('平台跳跃手感规范')}).includes('Godot')`)
   const soundMeta = await evaluate(card('跳跃音效风格'))
   assert.match(soundMeta, /所有引擎/)
   assert.doesNotMatch(soundMeta, /sound_designer|所有专家/)
@@ -190,6 +191,27 @@ try {
   assert.equal((await json('/api/knowledge')).find(item => item.id === imported.id).status, 'archived')
   assert.match(await readFile(inputFile, 'utf8'), /恢复后的文档/)
   mark('source controls fit mobile; removing a source archives knowledge and leaves original files intact')
+
+  assert.equal(await evaluate("document.querySelector('.knowledge-wiki a').href"), 'https://atomgit.com/xiaofengxi/RuoJing-wiki')
+  const localBeforeWiki = await json('/api/knowledge')
+  await setValue('.knowledge-wiki select[aria-label="文档版本"]', '4.7')
+  await setValue('.knowledge-wiki input', 'CharacterBody2D')
+  await clickText('.knowledge-wiki button', '搜索云端 Wiki')
+  await waitFor("!!document.querySelector('.knowledge-wiki li a')")
+  assert.equal(await evaluate("document.querySelector('.knowledge-wiki li a').href"),
+    'https://atomgit.com/xiaofengxi/RuoJing-wiki/blob/' + 'a'.repeat(40) + '/wiki/classes/class_characterbody2d.md')
+  await setValue('.knowledge-wiki select', 'unity')
+  await setValue('.knowledge-wiki input', 'Rigidbody')
+  await clickText('.knowledge-wiki button', '搜索云端 Wiki')
+  await waitFor("document.querySelector('.knowledge-wiki li a')?.textContent === 'Rigidbody'")
+  assert.equal(await evaluate("document.querySelector('.knowledge-wiki li a').href"),
+    'https://docs.unity3d.com/6000.0/Documentation/ScriptReference/Rigidbody.html')
+  await setValue('.knowledge-wiki input', 'absentword')
+  await clickText('.knowledge-wiki button', '搜索云端 Wiki')
+  await waitFor("document.querySelector('.knowledge-wiki [role=status]')?.textContent.includes('没有找到')")
+  assert.deepEqual(await json('/api/knowledge'), localBeforeWiki)
+  assert.deepEqual(await json('/api/knowledge-sources'), [])
+  mark('cloud Wiki search returns a revision-pinned link without importing local knowledge or creating a source')
 
   // All three external providers use the actual adapter pipeline with deterministic HTTP fixtures.
   for (const [provider, label] of [['github', 'GitHub 资料'], ['juejin', '掘金制作经验'], ['atomgit', 'AtomGit 资料']]) {

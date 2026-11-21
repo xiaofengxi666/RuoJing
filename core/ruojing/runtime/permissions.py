@@ -19,7 +19,7 @@ HOST_TOOLS = {"host_read_file", "host_write_file", "host_run_command"}
 # the composer's "ask" mode. Other tools require a call-specific user decision.
 ASK_FREE_TOOLS = {"read_project", "list_files", "read_file", "read_tool_output", "search_files", "list_assets", "engine_detect",
                   "lookup_api", "read_runtime_errors", "read_notes", "search_knowledge",
-                  "read_knowledge", "use_skill", "submit_plan", "post_note", "ask_user",
+                  "read_knowledge", "search_game_wiki", "use_skill", "submit_plan", "post_note", "ask_user",
                   "report_qa", "report_peer_review", "delegate_task"}
 
 

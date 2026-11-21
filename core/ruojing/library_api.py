@@ -102,6 +102,22 @@ async def knowledge(request: Request):
     return library(request).knowledge()
 
 
+@router.get("/knowledge/godot-wiki/search")
+def search_godot_wiki(q: str = Query(min_length=1, max_length=200)):
+    return search_game_wiki("godot", q)
+
+
+@router.get("/knowledge/game-wiki/search")
+def search_game_wiki(platform: str, q: str = Query(min_length=1, max_length=200), version: str | None = None):
+    from .game_wiki import search
+    try:
+        return search(q, platform, version)
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from None
+    except RuntimeError as error:
+        raise HTTPException(503, str(error)) from None
+
+
 @router.get("/knowledge-space")
 async def knowledge_space(request: Request):
     return await asyncio.to_thread(library(request).knowledge_space)

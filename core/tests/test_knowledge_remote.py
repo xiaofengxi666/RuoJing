@@ -73,15 +73,40 @@ def test_atomgit_branch_pin_and_complete_pagination(tmp_path, monkeypatch):
         if '/branches/' in request.url.path:
             return httpx.Response(200, json={'commit': {'id': REV}})
         if '/git/trees/' in request.url.path:
-            assert request.url.path.endswith(REV)
-            page = int(request.url.params['page']); pages.append(page)
-            nodes = [dict(path=f'folder-{i}', type='tree', mode='040000', sha=SUB) for i in range(99)] + [node('docs/first.md')] if page == 1 else [node('docs/last.md')]
+            page = int(request.url.params['page'])
+            tree_sha = request.url.path.rsplit('/', 1)[1]
+            pages.append((tree_sha, page))
+            if tree_sha == REV:
+                assert 'recursive' not in request.url.params
+                nodes = [node(f'other-{i}.md') for i in range(100)] if page == 1 else [dict(path='docs', type='tree', mode='040000', sha=SUB)]
+            else:
+                assert tree_sha == SUB and request.url.params['recursive'] == '1'
+                nodes = [dict(path=f'folder-{i}', type='tree', mode='040000', sha=SUB) for i in range(99)] + [node('first.md')] if page == 1 else [node('last.md')]
             return httpx.Response(200, json={'tree': nodes})
         return httpx.Response(200, json=blob())
     transport(monkeypatch, handler)
     source = library.sources.sync(source['id'], 1)
-    assert pages == [1, 2] and source['document_count'] == 2
-    assert all(item['origin']['revision'] == REV for item in library.knowledge())
+    assert pages == [(REV, 1), (REV, 2), (SUB, 1), (SUB, 2)] and source['document_count'] == 2
+    assert {item['origin']['path'] for item in library.knowledge()} == {'docs/first.md', 'docs/last.md'}
+    assert all(item['source'].startswith(f'https://atomgit.com/team/docs/blob/{REV}/docs/') for item in library.knowledge())
+
+
+def test_atomgit_missing_subdirectory_preserves_previous_sync(tmp_path, monkeypatch):
+    library = Library(tmp_path)
+    source = library.sources.create(SourceInput(name='Wiki', provider='atomgit', url='https://atomgit.com/team/docs', ref=REV, subdir='catalog'))
+    folder = [dict(path='catalog', type='tree', mode='040000', sha=SUB)]
+    def handler(request):
+        if request.url.path.endswith(REV):
+            return httpx.Response(200, json={'tree': folder})
+        if request.url.path.endswith(SUB):
+            return httpx.Response(200, json={'tree': [node()]})
+        return httpx.Response(200, json=blob())
+    transport(monkeypatch, handler)
+    source = library.sources.sync(source['id'], 1)
+    folder.clear()
+    with pytest.raises(ValueError, match='子目录不存在'):
+        library.sources.sync(source['id'], source['version'])
+    assert library._data['knowledge_sources'][0]['files']['catalog/rules.md']['state'] == 'ready'
 
 
 @pytest.mark.parametrize('failure', ['truncated', 'repeat_page', 'rate_limit', 'redirect', 'malformed', 'missing_mode', 'bad_blob'])

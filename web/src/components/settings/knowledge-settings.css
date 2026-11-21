@@ -20,6 +20,18 @@
 .knowledge-source-heading small { color: var(--text-faint); font-size: 11px; font-weight: 400; }
 .knowledge-source-heading p, .knowledge-source-result p { color: var(--text-dim); font-size: 11px; line-height: 1.8; margin: 7px 0 0; }
 .knowledge-source-heading > button { flex-shrink: 0; }
+.knowledge-wiki { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; font-size: 12px; }
+.knowledge-wiki a { display: inline-flex; align-items: center; gap: 5px; color: var(--brand-ink); }
+.knowledge-wiki form { display: flex; flex: 1 1 300px; align-items: center; gap: 8px; }
+.knowledge-wiki input { flex: 1; min-width: 0; }
+.knowledge-wiki select { max-width: 9em; }
+@media (max-width: 550px) {
+  .knowledge-wiki form { flex-wrap: wrap; }
+  .knowledge-wiki input { flex-basis: 45%; }
+}
+.knowledge-wiki ul { width: 100%; margin: 0; padding-left: 18px; }
+.knowledge-wiki li + li { margin-top: 8px; }
+.knowledge-wiki li p { margin: 2px 0; color: var(--text-dim); overflow-wrap: anywhere; }
 .knowledge-source-card { padding: 14px; border: 1px solid var(--border); border-radius: 9px; background: var(--bg); min-width: 0; }
 .knowledge-source-card header { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
 .knowledge-source-card header > div { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
