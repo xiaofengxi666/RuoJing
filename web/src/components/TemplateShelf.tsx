@@ -83,9 +83,15 @@ export default function TemplateShelf({ busy, onCreated }: { busy: boolean; onCr
   const visible = expanded ? matched : matched.slice(0, 6)
 
   return <section className="template-shelf" aria-label="我的创作模板">
-    <div className="template-shelf-heading"><div><strong>我的创作模板</strong><p>保存做过的游戏和制作方法，下次从这里继续创作。</p></div><button className="text-button" onClick={load} aria-label="刷新我的模板"><RefreshCw size={14}/>刷新</button></div>
-    {error ? <p className="template-error" role="alert">{error}<button className="text-button" onClick={load}>重试</button></p> : templates === null ? <p className="muted" role="status">正在读取创作库…</p> : !templates.length ? <div className="template-shelf-empty"><Layers size={22}/><span>游戏完成验收后，在项目页点击「保存为模板」，即可在这里试玩和复用。</span></div> : <>
-      <label className="template-search"><Search size={15}/><input aria-label="搜索我的模板" placeholder="搜索名称、用途或引擎…" value={query} onChange={event => { setQuery(event.target.value); setExpanded(false) }}/></label>
+    <header className="template-shelf-heading">
+      <h2>我的创作模板</h2>
+      {!!templates?.length && <label className="template-search">
+        <Search size={15} aria-hidden="true"/>
+        <input type="search" aria-label="搜索我的模板" placeholder="搜索名称、标签或引擎" value={query} onChange={event => { setQuery(event.target.value); setExpanded(false) }}/>
+      </label>}
+      <button className="text-button" onClick={load} aria-label="刷新我的模板"><RefreshCw size={14}/>刷新</button>
+    </header>
+    {error ? <p className="template-error" role="alert">{error}<button className="text-button" onClick={load}>重试</button></p> : templates === null ? <p className="muted" role="status">正在读取创作库…</p> : !templates.length ? <div className="template-shelf-empty"><Layers size={22} aria-hidden="true"/><span>项目通过验收后，可在项目页选择「保存为模板」。</span></div> : <>
       <div className="template-grid">{visible.map(template => <article className="template-card" key={template.id}>
         <div className="template-card-top"><span><Layers size={18}/>{engineShort(template.engine)} · {template.dimension.toUpperCase()}</span><button className="icon-button" title={`移除模板「${template.name}」`} aria-label={`移除模板「${template.name}」`} disabled={!!removing || busy} onClick={() => void remove(template)}><Trash2 size={14}/></button></div>
         <h3>{template.name}</h3><p>{template.description}</p>

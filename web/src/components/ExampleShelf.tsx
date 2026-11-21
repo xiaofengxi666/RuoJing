@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { ArrowUpRight, CopyPlus, LoaderCircle, Play, RotateCw } from 'lucide-react'
+import { CopyPlus, LoaderCircle, Play, RotateCw } from 'lucide-react'
 import { api, errMsg } from '../api'
 import type { ExampleGame, Project } from '../types'
 import { useToast } from '../ui'
@@ -72,41 +72,40 @@ export default function ExampleShelf({ busy, onCreated }: ExampleShelfProps) {
 
   return (
     <section className="example-shelf" aria-label="示例游戏">
-      <div className="recent-heading">
-        <strong>先玩一个，再改成你的</strong>
-        <span>·</span>
-        <span>免费试玩 · 无需配置模型</span>
-      </div>
+      <header className="example-shelf-heading">
+        <h2>从示例游戏开始</h2>
+        <p>免费试玩，无需配置模型</p>
+      </header>
       <div className="example-grid">
         {examples.map((example) => (
           <article key={example.id} className="example-card" style={{ '--example-accent': example.accent } as React.CSSProperties}>
-            <div className="example-cover" aria-hidden="true"><span>{example.icon}</span><img src={`/example-covers/${encodeURIComponent(example.id)}.png`} alt="" loading="lazy" onError={event => { event.currentTarget.hidden = true }}/></div>
-            <div className="example-body">
-              <strong>{example.name}</strong>
-              <p>{example.summary}</p>
-              <div className="example-meta">
-                {example.tags.map((tag) => <span key={tag} className="example-tag">{tag}</span>)}
-              </div>
-            </div>
-            <div className="example-actions">
-            <button type="button" className="example-action example-play" onClick={() => setPreviewed(example)} aria-label={`立即试玩「${example.name}」`}><Play size={15}/>立即试玩</button>
-            <button
-              type="button"
-              className="example-action"
-              disabled={busy || creating !== null}
-              onClick={() => void remix(example)}
-              aria-label={`复制改造「${example.name}」`}
-            >
-              {creating === example.id ? <LoaderCircle size={15} className="spin" /> : <CopyPlus size={15} />}
-              {creating === example.id ? '创建中…' : '复制改造'}
-              <ArrowUpRight size={13} />
+            <button type="button" className="example-cover example-play" onClick={() => setPreviewed(example)} aria-label={`立即试玩「${example.name}」`}>
+              <span className="example-fallback" aria-hidden="true">{example.icon}</span>
+              <img src={`/example-covers/${encodeURIComponent(example.id)}.png`} alt="" loading="lazy" onError={event => { event.currentTarget.hidden = true }} />
+              <span className="example-play-label"><Play size={13} fill="currentColor" />立即试玩</span>
             </button>
+            <div className="example-body">
+              <h3>{example.name}</h3>
+              <p>{example.summary}</p>
+              <div className="example-actions">
+                <span className="example-meta">{example.tags.join(' · ')}</span>
+                <button
+                  type="button"
+                  className="example-action"
+                  disabled={busy || creating !== null}
+                  onClick={() => void remix(example)}
+                  aria-label={`复制改造「${example.name}」`}
+                >
+                  {creating === example.id ? <LoaderCircle size={14} className="spin" /> : <CopyPlus size={14} />}
+                  {creating === example.id ? '创建中…' : '复制改造'}
+                </button>
+              </div>
             </div>
           </article>
         ))}
       </div>
       {previewed && <Modal wide title={previewed.name} onClose={() => setPreviewed(null)} footer={<>
-        <span className="muted">试玩不创建项目；复制后可用自然语言继续修改。</span>
+        <span className="muted">复制到我的项目后，即可修改这个游戏。</span>
         <button type="button" className="primary" disabled={busy || creating !== null} onClick={() => void remix(previewed)}><CopyPlus size={15}/>{creating ? '创建中…' : '复制这个游戏'}</button>
       </>}>
         <div className="example-preview">

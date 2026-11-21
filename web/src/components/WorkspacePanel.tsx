@@ -159,7 +159,7 @@ export default function WorkspacePanel({ project, subscribe, onBuilt }: Props) {
             {building === id ? <LoaderCircle size={14} className="spin" /> : <Icon size={14} />} {building === id ? `${label}中…` : label}
           </button>
         ))}
-        <span className="toolbar-hint">{localToolchain ? '检测本机工具 · 编译与设备运行 · 下载工程或平台产物' : project.engine === 'aot' ? '双端校验与运行验证 · 选择平台导出 · 下载后独立试玩' : '校验语法 · 无头运行冒烟测试 · 导出 Web 版本'}</span>
+        <span className="toolbar-hint">{localToolchain ? '检测本机工具 · 编译与设备运行 · 下载工程或平台产物' : project.engine === 'aot' ? '双端校验与运行验证 · 选择平台导出 · 下载后独立试玩' : '校验语法 · 无头运行冒烟测试 · 下载导出产物'}</span>
         <span className="grow" />
         <button className="text-button" onClick={loadTree} disabled={loadingTree}>
           <RefreshCw size={13} className={loadingTree ? 'spin' : ''} /> 刷新文件

@@ -24,16 +24,24 @@ await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
 let page
 try {
   page = await openBrowser({ executable: process.argv[2] || process.env.RUOJING_BROWSER,
-    profile: path.join(root, '.validation', `example-covers-${Date.now()}`), width: 960, height: 600 })
+    profile: path.join(root, '.validation', `example-covers-${Date.now()}`), width: 720, height: 360 })
+  await page.send('Emulation.setScrollbarsHidden', { hidden: true })
   for (const id of ids) {
     await page.send('Page.navigate', { url: `http://127.0.0.1:${server.address().port}/${id}/index.html` })
     await page.waitFor('typeof window.__ruojingInspect === "function"')
     await page.click('#start')
-    if (id === 'neon-breakout') {
+    if (id === 'memory-match') {
+      // Turn a card in the first row so the cover shows both sides of the deck.
+      await page.click('#board .card:nth-child(2)')
+      await page.evaluate('window.scrollTo(0, 65)')
+      await sleep(400)
+    } else if (id === 'meteor-dodge') {
+      await page.waitFor('window.__ruojingInspect().hazards.some(meteor => meteor.y > innerHeight * 0.45)')
+    } else if (id === 'neon-breakout') {
       await page.send('Input.dispatchKeyEvent', { type: 'keyDown', code: 'Space', key: ' ', windowsVirtualKeyCode: 32 })
       await page.send('Input.dispatchKeyEvent', { type: 'keyUp', code: 'Space', key: ' ', windowsVirtualKeyCode: 32 })
+      await page.waitFor('window.__ruojingInspect().score > 0')
     }
-    await sleep(650)
     await page.screenshot(path.join(output, id + '.png'))
     console.log('Captured ' + id)
   }

@@ -1,8 +1,8 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, DragEvent as ReactDragEvent, KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from 'react'
 import {
-  AlertCircle, Check, ChevronsDownUp, ChevronsUpDown, CircleHelp, ClipboardPaste, Copy, CopyPlus, Download, FolderOpen, FolderPlus, Gamepad2, GitBranchPlus, Hand,
-  Link2, LoaderCircle, Map as MapIcon, Maximize, Minus, MonitorPlay, MousePointer2, Network, Plus, Redo2, RefreshCw, Scan, Send, Sparkles,
+  AlertCircle, Check, ChevronsDownUp, ChevronsUpDown, CircleHelp, ClipboardPaste, Copy, CopyPlus, Download, FolderOpen, FolderPlus, Gamepad2, GitBranchPlus, Hand, Image as ImageIcon, ListChecks,
+  ChevronDown, Link2, LoaderCircle, Map as MapIcon, Maximize, Minus, MonitorPlay, MousePointer2, Network, Plus, Redo2, RefreshCw, Scan, Send, SlidersHorizontal, Sparkles,
   SquareDashedMousePointer, StickyNote, Trash2, Undo2, Upload, Wand2, Workflow, X,
 } from 'lucide-react'
 import { api, errMsg } from '../api'
@@ -52,6 +52,10 @@ const SIDE_KEY = 'ruojing.canvasSideWidth'
 const MINIMAP_KEY = 'ruojing.canvasMinimap'
 const COMPACT_KEY = 'ruojing.canvasCompact'
 const MIME = 'application/x-ruojing-node'
+const starterDescriptions: Partial<Record<CanvasNodeType, string>> = {
+  image: '生成图像或导入参考图', text: '编写脚本与提示词', video: '从文字或首帧生成视频',
+  model3d: '从文字或图片生成模型', effect: '编辑图层与动画',
+}
 
 type Props = {
   projects: Project[]
@@ -90,27 +94,33 @@ export default function CanvasPage({ projects, loaded, initialPid, onOpenProject
   return (
     <>
     {!project ? (
-      <section className="page cv-page-empty">
-        <Workflow size={30} />
-        <h1>创作画布</h1>
-        <p>在这里新建项目，用节点编排玩法、规则和素材，再同步生成游戏。</p>
-        <button className="btn primary" onClick={() => setShowNew(true)}><FolderPlus size={15} />新建项目</button>
+      <section className="page cv-studio cv-page-empty">
+        <div className="cv-project-welcome">
+          <div className="cv-welcome-copy">
+            <h1>创作画布</h1>
+            <p>新建项目后，在画布上连接素材与玩法规则，制作并试玩你的游戏。</p>
+            <button className="btn primary" onClick={() => setShowNew(true)}><FolderPlus size={16} />新建项目</button>
+          </div>
+          <div className="cv-welcome-graph" aria-hidden="true">
+            <span className="cv-welcome-image"><ImageIcon size={18} />图片生成</span>
+            <span className="cv-welcome-rule"><ListChecks size={18} />玩法规则</span>
+            <span className="cv-welcome-game"><span><Gamepad2 size={22} />游戏</span></span>
+          </div>
+        </div>
       </section>
     ) : (
     <section className="cv-shell cv-studio">
       <div className="cv-top">
-        <Workflow size={18} className="cv-top-icon" />
-        <strong className="cv-top-title">创作画布</strong>
-        <span className="cv-studio-label">CREATIVE CANVAS</span>
+        <div className="cv-top-heading"><Workflow size={18} className="cv-top-icon" /><h1 className="cv-top-title">创作画布</h1></div>
         <label className="cv-project">
-          <span className="sr-only">选择游戏</span>
+          <span className="sr-only">选择项目</span>
           <select value={project.id} onChange={e => onSelectProject(e.target.value)}>
             {projects.map(p => <option key={p.id} value={p.id}>{p.name} · {engineShort(p.engine)}</option>)}
           </select>
         </label>
-        <button className="cv-top-button cv-new-project" onClick={() => setShowNew(true)}><FolderPlus size={14} />新建项目</button>
-        <button className="cv-top-button" title="在项目中打开" onClick={() => onOpenProject(project.id, 'play')}><FolderOpen size={14} />打开项目</button>
         <div className="cv-top-spacer" />
+        <button className="cv-top-button cv-new-project" onClick={() => setShowNew(true)}><FolderPlus size={15} />新建项目</button>
+        <button className="cv-top-button cv-open-project" title="打开项目" aria-label="打开项目" onClick={() => onOpenProject(project.id, 'play')}><FolderOpen size={15} /><span>打开项目</span></button>
       </div>
       {error ? (
         <div className="cv-banner"><AlertCircle size={14} /><span>读取画布失败：{error}</span><button onClick={() => setReload(n => n + 1)}>重试</button>
@@ -200,6 +210,13 @@ function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps
   const [pathDirection, setPathDirection] = useState<PathDirection>('off')
   const [libraryOpen, setLibraryOpen] = useState(true)
   const [mobileLibrary, setMobileLibrary] = useState(false)
+  const [mobileCommands, setMobileCommands] = useState(() => window.matchMedia('(max-width: 760px)').matches)
+  useEffect(() => {
+    const media = window.matchMedia('(max-width: 760px)')
+    const change = (event: MediaQueryListEvent) => setMobileCommands(event.matches)
+    media.addEventListener('change', change)
+    return () => media.removeEventListener('change', change)
+  }, [])
   const [checkRequest, setCheckRequest] = useState(0), [checking, setChecking] = useState(false)
   const [focusMode, setFocusMode] = useState(true)
   const [aiPinned, setAiPinned] = useState(false)
@@ -1398,8 +1415,8 @@ function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps
     selectedNodes.some(n => !n.collapsed)
       ? { label: '折叠', icon: ChevronsDownUp, run: () => collapseSelection(true) }
       : { label: '展开', icon: ChevronsUpDown, run: () => collapseSelection(false) },
-    { label: '让 AI 修改', icon: Sparkles, disabled: !selectedNodes.some(n => n.type !== 'note'), run: () => setPanel('ai') },
-    { label: '节点检查器', icon: Workflow, run: () => setPanel('inspect') },
+    { label: '让 AI 修改', icon: Sparkles, disabled: !selectedNodes.some(n => n.type !== 'note'), run: () => { setFocusMode(false); setPanel('ai') } },
+    { label: '节点检查器', icon: Workflow, run: () => { setFocusMode(false); setPanel('inspect') } },
     { label: '聚焦所选', icon: Scan, keys: 'F', run: () => fit(selRef.current) },
     { label: '高亮上游路径', icon: Network, run: () => setPathDirection('upstream') },
     { label: '高亮下游路径', icon: Network, run: () => setPathDirection('downstream') },
@@ -1416,20 +1433,45 @@ function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps
     { label: '适配视图', icon: Maximize, keys: 'Ctrl 1', disabled: !matchingNodes.length, run: () => fit() },
   ]
 
+  const projectActions = <>
+    <button className="cv-check-toolbar" disabled={checking || !doc.nodes.some(n => n.type !== 'note' && !isGenerationNode(n))} onClick={() => setCheckRequest(v => v + 1)}><ListChecks size={14} />{checking ? '正在检查…' : '检查画布'}</button>
+    <button onClick={() => { setFocusMode(false); setMobileLibrary(false); setPanel('ai') }}><Sparkles size={14} />AI 助手</button>
+    <CanvasWorkflowControls nodeIds={(selectedNodes.length ? selectedNodes : matchingNodes).filter(isGenerationNode).map(node => node.id)} scopeLabel={selectedNodes.length ? '所选节点' : scope ? `子图「${scope}」` : query || filter !== 'all' ? '当前筛选' : '当前画布'} />
+    <button disabled={!!busy || !pendingTotal} onClick={() => setSyncing(true)}><Send size={14} />同步到游戏{pendingTotal ? ` · ${pendingTotal}` : ''}</button>
+    <button className="cv-play-action" onClick={() => setStageOpen(true)}><MonitorPlay size={14} />试玩</button>
+  </>
+  const graphControls = <>
+    <label>新连线 <select aria-label="新连线类型" value={edgeKind} onChange={e => setEdgeKind(e.target.value as typeof edgeKind)}><option value="influence">玩法影响</option><option value="dependency">任务依赖</option></select></label>
+    <select aria-label="关系视图" value={graphView} onChange={e => { const view = e.target.value as GraphView; setGraphView(view); if (view !== 'all') setEdgeKind(view); setSelectedEdge(null) }}><option value="all">全部关系</option><option value="influence">玩法关系</option><option value="dependency">任务执行</option></select>
+    <select aria-label="关联路径" value={pathDirection} onChange={e => setPathDirection(e.target.value as PathDirection)}><option value="off">路径高亮关闭</option><option value="upstream">上游路径</option><option value="downstream">下游路径</option><option value="both">上下游路径</option></select>
+    <button aria-label="紧凑节点" aria-pressed={compact} onClick={() => setCompact(v => !v)}>{compact ? '紧凑节点' : '展开编辑'}</button>
+    <span className="cv-edge-legend"><i />玩法影响 <i className="dependency" />任务依赖</span>
+    {(query || filter !== 'all') && <button onClick={() => { setQuery(''); setFilter('all') }}>清除筛选 · {matchingNodes.length} 个节点</button>}
+  </>
+  const assetActions = <>
+    <button className="cv-dock-game" aria-label="添加游戏节点" title="连接素材和规则，开始制作游戏" draggable
+      onDragStart={e => { e.dataTransfer.setData(MIME, 'game'); e.dataTransfer.effectAllowed = 'copy' }} onClick={() => addAtCenter('game')}>
+      <Gamepad2 size={18} /><span>{doc.nodes.length ? '游戏' : '添加游戏'}</span></button>
+    <button aria-label="上传画布素材" title="上传图片、视频或 GLB 模型" disabled={uploading} onClick={() => mediaInput.current?.click()}>
+      {uploading ? <LoaderCircle size={18} className="spin" /> : <Upload size={18} />}<span>{doc.nodes.length ? '上传' : '上传素材'}</span></button>
+  </>
   return (
     <CanvasMediaContext.Provider value={media}>
     <div className={'cv-editor' + (resizing ? ' resizing' : '') + (focusMode ? ' cv-focus' : '') + (mobileLibrary ? ' cv-library-open' : '')} style={{ '--cv-side-w': `${sideW}px` } as CSSProperties}>
       <input ref={mediaInput} type="file" hidden multiple accept="image/png,image/jpeg,image/webp,image/gif,video/mp4,video/webm,.glb" onChange={e => { if (e.target.files) void importMediaFiles(Array.from(e.target.files)); e.target.value = '' }} />
-      <div className="cv-workspace-actions cv-ui">
-        {scope && <nav className="cv-breadcrumb" aria-label="子图导航"><button onClick={() => { setScope(null); if (rootViewport.current) setViewport(rootViewport.current) }}>完整画布</button><span>› {scope}</span></nav>}
-        <button onClick={() => setFocusMode(v => !v)} aria-pressed={focusMode}>{focusMode ? '退出专注' : '专注画布'}</button>
-        <button className="cv-mobile-library" aria-expanded={mobileLibrary} onClick={() => { setFocusMode(false); setLibraryOpen(true); setMobileLibrary(v => !v) }}>结构与复用</button>
-        <button className="cv-check-toolbar" disabled={checking || !doc.nodes.some(n => n.type !== 'note' && !isGenerationNode(n))} onClick={() => setCheckRequest(v => v + 1)}>{checking ? '正在检查…' : '检查画布'}</button>
-        <button onClick={() => { setFocusMode(false); setPanel('ai') }}><Sparkles size={14} />AI 助手</button>
-        <CanvasWorkflowControls nodeIds={(selectedNodes.length ? selectedNodes : matchingNodes).filter(isGenerationNode).map(node => node.id)} scopeLabel={selectedNodes.length ? '所选节点' : scope ? `子图「${scope}」` : query || filter !== 'all' ? '当前筛选' : '当前画布'} />
-        <button disabled={!!busy || !pendingTotal} onClick={() => setSyncing(true)}><Send size={14} />同步到游戏{pendingTotal ? ` · ${pendingTotal}` : ''}</button>
-        {!!watch.running && <button className="cv-production-progress" onClick={() => onOpenProject(project.id, 'team')}><LoaderCircle size={14} className="spin" />制作任务 · 查看进度</button>}
-        <button onClick={() => setStageOpen(true)}><MonitorPlay size={14} />试玩</button>
+      <div className="cv-command-row cv-ui">
+        <div className="cv-workspace-actions" role="group" aria-label="画布操作">
+          {scope && <nav className="cv-breadcrumb" aria-label="子图导航"><button onClick={() => { setScope(null); if (rootViewport.current) setViewport(rootViewport.current) }}>完整画布</button><span>› {scope}</span></nav>}
+          <button className="cv-focus-toggle" onClick={() => { setMobileLibrary(false); setFocusMode(v => !v) }} aria-pressed={focusMode}><Scan size={14} />{focusMode ? '退出专注' : '专注画布'}</button>
+          <button className="cv-mobile-library" aria-expanded={mobileLibrary} onClick={() => { setFocusMode(false); setLibraryOpen(true); setMobileLibrary(v => !v) }}>结构与复用</button>
+          <div className="cv-project-actions">
+            {mobileCommands && <button className="cv-actions-toggle" popoverTarget="cv-project-tools">更多<ChevronDown size={13} /></button>}
+            <div className="cv-project-tools" id="cv-project-tools" popover={mobileCommands ? 'auto' : undefined} onClick={e => {
+              if (e.currentTarget.matches(':popover-open') && (e.target as Element).closest('button')) e.currentTarget.hidePopover()
+            }}>{projectActions}</div>
+          </div>
+          {!!watch.running && <button className="cv-production-progress" onClick={() => onOpenProject(project.id, 'team')}><LoaderCircle size={14} className="spin" />制作任务 · 查看进度</button>}
+        </div>
         <SaveBadge state={save} />
       </div>
       <aside className="cv-palette cv-ui" aria-label="节点">
@@ -1464,22 +1506,22 @@ function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps
       </aside>
 
       <div className="cv-center">
-      <div ref={stage} className={`cv-stage tool-${spaceDown ? 'pan' : tool}`} onPointerDown={onPointerDown} onDoubleClick={onDoubleClick}
+      <div ref={stage} className={`cv-stage tool-${spaceDown ? 'pan' : tool}`} data-empty={!doc.nodes.length || undefined}
+        style={{ '--cv-stage-height': `${stageSize.h}px` } as CSSProperties}
+        data-narrow={stageSize.w < 680 || undefined} data-small={stageSize.w < 420 || undefined}
+        onPointerDown={onPointerDown} onDoubleClick={onDoubleClick}
         onDragOver={e => { if (e.dataTransfer.types.includes(MIME) || e.dataTransfer.types.includes('Files')) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy' } }} onDrop={onDrop}
         onContextMenu={onContextMenu}>
         <div className="cv-grid" style={{ backgroundSize: `${minor}px ${minor}px, ${major}px ${major}px`, backgroundPosition: `${viewport.x}px ${viewport.y}px, ${viewport.x}px ${viewport.y}px` }} />
-        <nav className="cv-creation-dock cv-ui" aria-label="创作节点">
+        {!!doc.nodes.length && <nav className="cv-creation-dock cv-ui" aria-label="创作节点">
           {CREATION_TYPES.map(type => { const Icon = NODE_ICONS[type]; return <button key={type} className={`cv-dock-${type}`} aria-label={`添加${NODE_SPECS[type].label}节点`} title={NODE_SPECS[type].label} draggable onDragStart={e => { e.dataTransfer.setData(MIME, type); e.dataTransfer.effectAllowed = 'copy' }} onClick={() => addAtCenter(type)}><Icon size={20} strokeWidth={1.6} /><span>{type === 'effect' ? '特效' : type === 'model3d' ? '3D' : type === 'image' ? '图片' : type === 'text' ? '文本' : '视频'}</span></button> })}
-          <button className="cv-dock-game" aria-label="添加游戏节点" title="连接素材和规则，开始制作游戏" draggable onDragStart={e => { e.dataTransfer.setData(MIME, 'game'); e.dataTransfer.effectAllowed = 'copy' }} onClick={() => addAtCenter('game')}><Gamepad2 size={20} strokeWidth={1.6} /><span>游戏</span></button>
-          <i /><button aria-label="上传画布素材" title="上传图片、视频或 GLB 模型" disabled={uploading} onClick={() => mediaInput.current?.click()}>{uploading ? <LoaderCircle size={20} className="spin" /> : <Upload size={20} strokeWidth={1.6} />}<span>上传</span></button>
-        </nav>
+          <i />{assetActions}
+        </nav>}
         <CanvasMediaLoadStatus />
-        <div className="cv-edge-mode cv-ui"><label>新连线 <select aria-label="新连线类型" value={edgeKind} onChange={e => setEdgeKind(e.target.value as typeof edgeKind)}><option value="influence">玩法影响</option><option value="dependency">任务依赖</option></select></label>
-          <select aria-label="关系视图" value={graphView} onChange={e => { const view = e.target.value as GraphView; setGraphView(view); if (view !== 'all') setEdgeKind(view); setSelectedEdge(null) }}><option value="all">全部关系</option><option value="influence">玩法关系</option><option value="dependency">任务执行</option></select>
-          <select aria-label="关联路径" value={pathDirection} onChange={e => setPathDirection(e.target.value as PathDirection)}><option value="off">路径高亮关闭</option><option value="upstream">上游路径</option><option value="downstream">下游路径</option><option value="both">上下游路径</option></select>
-          <button aria-label="紧凑节点" aria-pressed={compact} onClick={() => setCompact(v => !v)}>{compact ? '紧凑节点' : '展开编辑'}</button>
-          <span className="cv-edge-legend"><i />玩法影响 <i className="dependency" />任务依赖</span>
-          {(query || filter !== 'all') && <button onClick={() => { setQuery(''); setFilter('all') }}>清除筛选 · {matchingNodes.length} 个节点</button>}</div>
+        {!!doc.nodes.length && <div className="cv-edge-mode cv-ui">{stageSize.w < 680 ? <details>
+          <summary><SlidersHorizontal size={14} />视图设置<ChevronDown size={13} /></summary>
+          <div className="cv-graph-options">{graphControls}</div>
+        </details> : graphControls}</div>}
         <div className="cv-world" style={{ transform: `translate(${viewport.x}px, ${viewport.y}px) scale(${viewport.zoom})` }}>
           <svg className="cv-edges" width="1" height="1">
             <defs><marker id={`cv-arrow-${writer}`} viewBox="0 0 10 10" refX="10" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" className="cv-edge-arrow" /></marker></defs>
@@ -1553,13 +1595,23 @@ function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps
         )}
         {menu && <CanvasAddMenu x={menu.sx} y={menu.sy} bounds={stageSize} types={menuTypes} connecting={!!menu.from} close={() => setMenu(null)} add={type => addNode(type, menu.wx, menu.wy, menu.from)} />}
         {!doc.nodes.length && (
-          <div className="cv-empty cv-creation-empty">
-            <span className="cv-empty-eyebrow">A SPACE FOR EVERY IDEA</span>
-            <strong>把灵感，连接成作品。</strong>
-            <p>图片、文字、视频、3D 与特效，在同一张画布上自由生长。</p>
-            <div className="cv-start-nodes cv-ui">{CREATION_TYPES.map(type => { const Icon = NODE_ICONS[type]; return <button key={type} className={`cv-start-${type}`} onClick={() => addAtCenter(type)}><span><Icon size={24} strokeWidth={1.5} /></span><strong>{NODE_SPECS[type].label}</strong><small>{type === 'effect' ? '制作技能与场景动画' : type === 'model3d' ? '独立模型工作台' : type === 'image' ? '把想象变成画面' : type === 'text' ? '故事与创意的起点' : '赋予画面生命力'}</small><Plus size={14} /></button> })}</div>
-            <div className="cv-start-actions cv-ui"><button onClick={startCreationGraph}><Workflow size={14} />创建创作工作流</button><button disabled={!!busy} onClick={extract}><Download size={14} />从游戏读取</button><button onClick={startFromTemplate}>规则模板</button></div>
-            <small className="cv-empty-tip">双击空白处添加节点 · 拖入文件即可创建素材节点</small>
+          <div className="cv-empty cv-creation-empty cv-ui">
+            <h2>添加第一个节点</h2>
+            <p>选择素材类型开始创作，或将已有文件拖入画布。</p>
+            <div className="cv-start-nodes cv-ui">{CREATION_TYPES.map(type => {
+              const Icon = NODE_ICONS[type]
+              return <button key={type} className={`cv-start-${type}`} aria-label={`添加${NODE_SPECS[type].label}节点`}
+                draggable onDragStart={e => { e.dataTransfer.setData(MIME, type); e.dataTransfer.effectAllowed = 'copy' }} onClick={() => addAtCenter(type)}>
+                <span><Icon size={23} strokeWidth={1.7} /></span>
+                <strong>{NODE_SPECS[type].label}</strong><small>{starterDescriptions[type]}</small><Plus size={13} />
+              </button>
+            })}</div>
+            <div className="cv-start-actions cv-ui">
+              <button onClick={startCreationGraph}><Workflow size={15} />创建创作工作流</button>
+              <button disabled={!!busy} onClick={extract}><Download size={14} />从游戏读取</button>
+              <button onClick={startFromTemplate}><ListChecks size={14} />规则模板</button>
+              {assetActions}
+            </div>
           </div>
         )}
         <div className="cv-toolbar cv-ui" role="toolbar" aria-label="画布工具">

@@ -5,15 +5,20 @@ const StarSpirit = lazy(() => import('./StarSpirit'))
 
 type Props = {
   inputRef: RefObject<HTMLTextAreaElement | null>
+  expandedSettings: boolean
   mascot: ReactNode
   children: ReactNode
 }
 
-export default function HomeHero({ inputRef, mascot, children }: Props) {
-  const [writing, setWriting] = useState(false)
+export default function HomeHero({ inputRef, expandedSettings, mascot, children }: Props) {
+  const [writing, setWriting] = useState(expandedSettings)
   const stage = useRef<HTMLDivElement>(null)
   const editorEvents = useRef(new WeakSet<Event>())
   const editorPress = useRef<PointerEvent | null>(null)
+
+  useEffect(() => {
+    if (expandedSettings) setWriting(true)
+  }, [expandedSettings])
 
   // React capture also sees the form's menus rendered in document.body.
   // Their clicks and focus changes belong to the editor even outside its DOM subtree.
@@ -61,14 +66,12 @@ export default function HomeHero({ inputRef, mascot, children }: Props) {
     <div className="moon-home-copy">
       <div className="moon-headings">
         <div className="hero-title moon-title-browse" aria-hidden={writing}>
-          <div className="hero-eyebrow"><span />若境 · 游戏创作工作室</div>
-          <h1>从一个念头，<br />到一个<span>世界。</span></h1>
-          <p>说出你的想法，做成能玩的游戏。</p>
+          <h1>想做<wbr/><span>什么游戏？</span></h1>
+          <p>描述玩法，或选择一个灵感模板。</p>
         </div>
         <div className="hero-title moon-title-write" aria-hidden={!writing}>
-          <div className="hero-eyebrow"><span />你的 AI 游戏工作室</div>
-          <h1>让游戏创意，成为现实。</h1>
-          <p>从玩法、角色或一段场景开始。</p>
+          <h1>描述你的<span>游戏创意</span></h1>
+          <p>玩家要做什么、怎样操作、如何获胜？</p>
         </div>
       </div>
       <div className="moon-editor"

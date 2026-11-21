@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import {
-  ArrowUp,
+  ArrowRight,
   ArrowUpRight,
   Blocks,
   Box,
@@ -39,6 +39,7 @@ import ValidationBriefEditor from './ValidationBriefEditor'
 import { briefError, normalizeBrief } from '../iteration'
 import type { CreationStage, ValidationBrief } from '../types'
 import { engineIcon, engineShort, engineerFor, fmtRelative } from '../ui'
+import { exportTargets } from '../toolchains'
 import type { SettingsTab } from './SettingsPage'
 import Mascot from './Mascot'
 import HomeHero from './HomeHero'
@@ -100,6 +101,7 @@ type Starter = {
   icon: LucideIcon
   name: string
   desc: string
+  shortcut?: string
   engine: string
   dimension: Dimension
   roles: string
@@ -113,6 +115,7 @@ const STARTERS: Starter[] = [
     id: 'web-game',
     icon: Globe,
     name: '网页小游戏',
+    shortcut: '像素跳跃',
     desc: '浏览器即开即玩的 HTML5 小游戏',
     engine: 'web',
     dimension: '2d',
@@ -135,6 +138,7 @@ const STARTERS: Starter[] = [
     id: 'godot-3d',
     icon: Box,
     name: 'Godot 3D 场景',
+    shortcut: '小岛探索',
     desc: '3D 关卡、角色控制与镜头',
     engine: 'godot',
     dimension: '3d',
@@ -146,6 +150,7 @@ const STARTERS: Starter[] = [
     id: 'art',
     icon: Palette,
     name: '角色与美术',
+    shortcut: '角色美术',
     desc: '统一风格的精灵、背景与 UI',
     engine: 'web',
     dimension: '2d',
@@ -184,6 +189,11 @@ const HOME_MODE_KEY = 'ruojing.homeMode'
 const HOME_QUALITY_KEY = 'ruojing.homeQuality'
 const HOME_ROUTE_KEY = 'ruojing.homeProductionRoute'
 const HOME_ADVANCED_KEY = 'ruojing.homeAdvanced'
+const dslExportNames = exportTargets('dsl').map(([id]) => engineShort(id)).join('、')
+
+function SettingField({ label, children }: { label: string; children: ReactNode }) {
+  return <div className="home-setting-field"><span>{label}</span>{children}</div>
+}
 
 export default function HomePage({ projects, busy, onStart, onOpenProject, onProjects, onNewProject, onSettings, onGuide, initialTeam, onCapability, onExampleCreated }: Props) {
   const { engines, roles, llm, blender, settings } = useMeta()
@@ -436,12 +446,16 @@ export default function HomePage({ projects, busy, onStart, onOpenProject, onPro
 
   return (
     <section className="home">
-      <HomeHero inputRef={input} mascot={<Mascot
+      <HomeHero inputRef={input} expandedSettings={advanced} mascot={<Mascot
         pick={skill ? { key: `skill:${skill.id}`, line: `「${skill.name}」，好眼光！我记住啦～` } : starter ? { key: `starter:${starter.id}`, line: starter.cheer } : null}
         draft={prompt} ready={canSend} launching={launched && busy}
       />}>
       <form ref={composer} className="composer hero-composer" onSubmit={submit} {...attachments.dropProps}>
         {attachments.input}
+        <div className="home-prompt-heading">
+          <label htmlFor="home-idea">游戏创意</label>
+          {engineId && <span className="creation-current">{engineShort(engineId)} · {dimension.toUpperCase()}</span>}
+        </div>
         {skill && (
           <div className="composer-skill">
             <span className="skill-tag">
@@ -460,6 +474,7 @@ export default function HomePage({ projects, busy, onStart, onOpenProject, onPro
         {attachments.chips}
         <textarea
           ref={input}
+          id="home-idea"
           aria-label="游戏创意"
           onPaste={attachments.onPaste}
           rows={3}
@@ -476,8 +491,18 @@ export default function HomePage({ projects, busy, onStart, onOpenProject, onPro
           onKeyDown={skillKeys}
           aria-controls={skillMenu ? 'home-skill-options' : undefined}
           aria-activedescendant={skillMenu && skillMatches.length ? `home-skill-option-${skillMatches[skillIndex].id}` : undefined}
-          placeholder="描述你想玩的游戏，例如：一只会二段跳的小猫，收集星星，躲开尖刺。"
+          placeholder="例如，让小猫二段跳，收集星星、躲开尖刺。"
         />
+        {!prompt.trim() && !skillId && !starterId && (
+          <div className="home-prompt-ideas" role="group" aria-label="灵感模板">
+            <span>试试</span>
+            {STARTERS.filter(item => item.shortcut).map(item => (
+              <button key={item.id} type="button" disabled={busy} onClick={() => chooseStarter(item)} title={item.sample}>
+                <item.icon size={14} aria-hidden="true"/>{item.shortcut}
+              </button>
+            ))}
+          </div>
+        )}
         {voice.feedback}
         <div className="composer-bar moon-toolbar">
           <div className="moon-tools">
@@ -486,37 +511,47 @@ export default function HomePage({ projects, busy, onStart, onOpenProject, onPro
             <CreationModeSelect value={mode} onChange={value => { setMode(value); if (value !== 'team') setTeamId(''); if (value === 'agent' || value === 'expert' && workflow === 'direct') setWorkflow('auto') }} disabled={busy}/>
             {mode !== 'agent' && expertMenu.chip}
             {runMode.chips}{knowledge.chip}
-            <span className="creation-current">{engineShort(engineId)} · {dimension.toUpperCase()}</span>
           </div>
           <div className="moon-actions">
             <button type="button" className="text-button creation-options-toggle" aria-expanded={advanced} aria-controls="home-advanced-options" onClick={toggleAdvanced}><Settings2 size={15}/>高级设置</button>
             {voice.button}
             <button className="primary creation-start" aria-label="开始制作" title="开始制作（Ctrl + Enter）" disabled={!canSend || !!validationError}>
-              {busy ? <LoaderCircle className="spin" size={17} /> : <ArrowUp size={18} />}开始制作
+              {busy ? '正在创建' : '开始制作'}{busy ? <LoaderCircle className="spin" size={17} /> : <ArrowRight size={16} />}
             </button>
           </div>
         </div>
         <div id="home-advanced-options" className="home-advanced-options" hidden={!advanced}>
-          <div className="composer-bar">
-          <CreationSelect label="游戏引擎" hint="选择适合创意的制作引擎" icon={engineIcon(engineId)} value={engineId} placeholder="正在检测引擎…" disabled={busy || !engines.length}
-            onChange={value => { setEngineId(value); setTeamId(''); setExpertRoles(null); if (value !== 'web' && workflow === 'direct') setWorkflow('auto') }} options={engines.map(engine => ({ value: engine.id, label: engineShort(engine.id), icon: engineIcon(engine.id),
-              description: { web: '浏览器即开即玩，轻量分享', dsl: '声明式 .rj 源码，一次编写导出 Web 与 Godot', aot: '同一 Rust 核心，构建 Web 与 Windows', wechat: '开发者工具预览与小程序自动验证', android: '原生工程、调试 APK 与设备运行', godot: '开源引擎，适合独立游戏', cocos: '轻量跨平台，适合小游戏', unity: '多平台开发，丰富的工具生态', unreal: '高品质画面，构建立体世界' }[engine.id],
-              badge: engine.available ? '已就绪' : '未就绪', tone: engine.available ? 'ready' : 'warning' }))}
-            actions={[{ label: '引擎与工具设置', description: '配置本机引擎与检测状态', icon: Settings2, onClick: () => onSettings('engines') }]}/>
-          <CreationSelect<Dimension> label="维度" hint="选择游戏的空间表现" icon={dimension === '3d' ? Box : Layers3} value={dimension} onChange={setDimension} disabled={busy}
-            options={([{ value: '2d', label: '2D', description: '平面世界 · 横版、俯视与像素玩法', icon: Layers3 }, { value: '3d', label: '3D', description: '立体空间 · 场景探索与空间交互', icon: Box }] as const).map(option => ({ ...option, disabled: !dims.includes(option.value), badge: !dims.includes(option.value) ? '引擎不支持' : undefined }))}/>
-          <ProductionRouteSelect engine={engineId} value={productionRoute} blender={blender} disabled={busy} issue={routeIssue}
-            onChange={value => { setRoutePreference(value); localStorage.setItem(HOME_ROUTE_KEY, value) }}/>
-          {mode !== 'agent' && <CreationSelect<WorkflowMode> label="制作流程" hint="选择自动、快速直出或自定义步骤" icon={Workflow} value={workflow} onChange={setWorkflow} disabled={busy}
-            options={[{ value: 'auto', label: '自动安排', description: '根据需求选择最小充分流程', icon: Sparkles },
-              { value: 'direct', label: '快速直出', description: productionRoute === 'blender' ? 'Blender 建模后接入网页，保留实际验收' : '网页工程师直接制作、自测并验收', icon: Sparkles,
-                disabled: engineId !== 'web' || mode === 'expert' || !!teamId, badge: engineId !== 'web' ? '仅 Web' : mode === 'expert' || teamId ? '使用内置流程' : undefined },
-              { value: 'default', label: '默认流程', description: '按项目类型安排标准步骤', icon: Workflow }, { value: 'custom', label: '自定义流程', description: '只执行你勾选的步骤', icon: Check }]}/>}
-          {workflow === 'custom' && <WorkflowSteps value={workflowSteps} onChange={setWorkflowSteps} productionRoute={productionRoute} disabled={busy}/>}
-          <span className="composer-spacer" />
-          <CreationStageSelect value={creationStage} onChange={setCreationStage} disabled={busy}/>
-          {['web', 'dsl'].includes(engineId) && <QualitySelector value={quality} onChange={value => { qualityInitialized.current = true; setQuality(value) }} disabled={busy}/>}
+          <div className="home-settings-grid">
+            <SettingField label="游戏引擎">
+              <CreationSelect label="游戏引擎" hint="选择适合创意的制作引擎" icon={engineIcon(engineId)} value={engineId} placeholder="正在检测引擎…" disabled={busy || !engines.length}
+                onChange={value => { setEngineId(value); setTeamId(''); setExpertRoles(null); if (value !== 'web' && workflow === 'direct') setWorkflow('auto') }} options={engines.map(engine => ({ value: engine.id, label: engineShort(engine.id), icon: engineIcon(engine.id),
+                  description: { web: '浏览器即开即玩，轻量分享', dsl: `.rj 源码可导出 ${dslExportNames}`, aot: '同一 Rust 核心，构建 Web 与 Windows', wechat: '开发者工具预览与小程序自动验证', android: '原生工程、调试 APK 与设备运行', godot: '开源引擎，适合独立游戏', cocos: '轻量跨平台，适合小游戏', unity: '多平台开发，丰富的工具生态', unreal: '高品质画面，构建立体世界' }[engine.id],
+                  badge: engine.available ? '已就绪' : '未就绪', tone: engine.available ? 'ready' : 'warning' }))}
+                actions={[{ label: '引擎与工具设置', description: '配置本机引擎与检测状态', icon: Settings2, onClick: () => onSettings('engines') }]}/>
+            </SettingField>
+            <SettingField label="空间维度">
+              <CreationSelect<Dimension> label="维度" hint="选择游戏的空间表现" icon={dimension === '3d' ? Box : Layers3} value={dimension} onChange={setDimension} disabled={busy}
+                options={([{ value: '2d', label: '2D', description: '平面世界 · 横版、俯视与像素玩法', icon: Layers3 }, { value: '3d', label: '3D', description: '立体空间 · 场景探索与空间交互', icon: Box }] as const).map(option => ({ ...option, disabled: !dims.includes(option.value), badge: !dims.includes(option.value) ? '引擎不支持' : undefined }))}/>
+            </SettingField>
+            <SettingField label="制作方式">
+              <ProductionRouteSelect engine={engineId} value={productionRoute} blender={blender} disabled={busy} issue={routeIssue}
+                onChange={value => { setRoutePreference(value); localStorage.setItem(HOME_ROUTE_KEY, value) }}/>
+            </SettingField>
+            {mode !== 'agent' && <SettingField label="制作流程">
+              <CreationSelect<WorkflowMode> label="制作流程" hint="选择自动、快速直出或自定义步骤" icon={Workflow} value={workflow} onChange={setWorkflow} disabled={busy}
+                options={[{ value: 'auto', label: '自动安排', description: '根据需求选择最小充分流程', icon: Sparkles },
+                  { value: 'direct', label: '快速直出', description: productionRoute === 'blender' ? 'Blender 建模后接入网页，保留实际验收' : '网页工程师直接制作、自测并验收', icon: Sparkles,
+                    disabled: engineId !== 'web' || mode === 'expert' || !!teamId, badge: engineId !== 'web' ? '仅 Web' : mode === 'expert' || teamId ? '使用内置流程' : undefined },
+                  { value: 'default', label: '默认流程', description: '按项目类型安排标准步骤', icon: Workflow }, { value: 'custom', label: '自定义流程', description: '只执行你勾选的步骤', icon: Check }]}/>
+            </SettingField>}
+            <SettingField label="创作阶段">
+              <CreationStageSelect value={creationStage} onChange={setCreationStage} disabled={busy}/>
+            </SettingField>
+            {['web', 'dsl'].includes(engineId) && <SettingField label="制作投入">
+              <QualitySelector value={quality} onChange={value => { qualityInitialized.current = true; setQuality(value) }} disabled={busy}/>
+            </SettingField>}
           </div>
+          {workflow === 'custom' && <WorkflowSteps value={workflowSteps} onChange={setWorkflowSteps} productionRoute={productionRoute} disabled={busy}/>}
           <CreationCapabilities engine={engineId} mode={mode} teamId={teamId} roles={roles} expertRoles={expertRoles} onExperts={setExpertRoles}
             generation={generation} onGeneration={setGeneration} route={productionRoute} disabled={busy}/>
           <ValidationBriefEditor value={validationBrief} onChange={setValidationBrief} disabled={busy}/>
@@ -536,12 +571,12 @@ export default function HomePage({ projects, busy, onStart, onOpenProject, onPro
         ))}
         {llm && !llm.configured ? (
           <button type="button" className="foot-warning" onClick={() => onSettings('llm')}>
-            生成游戏需要配置模型，先试玩模板也可以
+            配置模型以生成游戏 <ArrowRight size={13} aria-hidden="true"/>
           </button>
         ) : engine && !engine.available ? (
           <span className="foot-warning">{engineShort(engine.id)} 未就绪：可生成工程，但无法构建运行</span>
         ) : (
-          <span>{advanced ? `${skill ? '本次使用所选 Skill' : 'Skill 自动匹配'} · 输入 / 选择` : '沿用当前制作设置 · 高级设置可调整'} · Ctrl + Enter 发送</span>
+          <span>{advanced && `${skill ? '本次使用所选 Skill' : 'Skill 自动匹配'} · `}输入 / 选择技能 · Ctrl + Enter 开始制作</span>
         )}
       </div>
       </HomeHero>

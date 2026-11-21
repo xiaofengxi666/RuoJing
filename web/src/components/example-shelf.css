@@ -1,33 +1,106 @@
-.example-shelf { margin-top: 36px; padding-top: 25px; border-top: 1px solid var(--border); }
-.example-shelf-error { display: flex; align-items: center; gap: 12px; font-size: 12px; color: var(--text-dim); }
-.example-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
-.example-card { display: flex; flex-direction: column; min-width: 0; overflow: hidden; border: 1px solid var(--border); border-radius: 15px; background: var(--bg-panel); }
-.example-card:hover { border-color: var(--example-accent, var(--brand-line)); box-shadow: var(--shadow-sm); }
-.example-cover { display: grid; place-items: center; aspect-ratio: 2.2; font-size: 38px; background: linear-gradient(135deg, color-mix(in srgb, var(--example-accent) 28%, var(--bg-panel)), color-mix(in srgb, var(--example-accent) 8%, var(--bg-panel))); }
-.example-body { display: flex; flex-direction: column; gap: 6px; flex: 1; padding: 12px 14px 4px; }
-.example-body strong { font-size: 13px; font-weight: 600; }
-.example-body p { margin: 0; font-size: 11px; line-height: 1.5; color: var(--text-dim); }
-.example-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin-top: auto; padding-top: 4px; }
-.example-tag { padding: 2px 6px; border-radius: 5px; background: var(--surface); color: var(--text-2); font-size: 9px; }
-.example-price { margin-left: auto; color: var(--brand-ink); font-size: 10px; font-weight: 600; }
-.example-action { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 40px; margin: 10px 14px 14px; border: 1px solid var(--border-strong); border-radius: 10px; background: var(--bg-panel); color: var(--text); font-size: 12px; font-weight: 500; }
-.example-action:hover:not(:disabled) { border-color: var(--text); background: var(--text); color: var(--bg-panel); }
-.example-action:disabled { opacity: .55; cursor: not-allowed; }
-.example-cover { position: relative; aspect-ratio: 16 / 10; }
-.example-cover img { position: absolute; width: 100%; height: 100%; object-fit: cover; }
+.example-shelf {
+  padding-top: 24px;
+  border-top: 1px solid var(--border);
+}
+.example-shelf-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 2px 16px;
+  margin-bottom: 16px;
+}
+.example-shelf-heading h2 {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 600;
+  letter-spacing: -.35px;
+}
+.example-shelf-heading p, .example-shelf-error {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-dim);
+}
+.example-shelf-error { display: flex; align-items: center; gap: 12px; }
+.example-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.example-card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg-panel);
+}
+.example-card:focus-within { border-color: var(--brand-deep); }
+.example-cover {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  aspect-ratio: 2 / 1;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--example-accent) 16%, var(--surface));
+}
+.example-cover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .example-cover img[hidden] { display: none; }
-.example-actions { display: flex; gap: 8px; padding: 12px; }
-.example-actions .example-action { margin: 0; flex: 1; min-height: 44px; }
-.example-play { background: var(--brand-ink); border-color: var(--brand-ink); color: white; }
-.example-preview { height: min(64vh, 600px); min-height: 320px; background: var(--surface); border-radius: 12px; overflow: hidden; }
+.example-fallback { font-size: 34px; }
+.example-play-label {
+  position: absolute;
+  bottom: 10px;
+  right: 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  color: #fff;
+  background: #211d2ae6;
+  border: 1px solid #ffffff52;
+  border-radius: 20px;
+  font-size: 12px;
+  font-weight: 550;
+  line-height: 1.6;
+}
+.example-cover:hover .example-play-label,
+.example-cover:focus-visible .example-play-label { background: #fff; color: #30253f; }
+.example-cover:focus-visible { outline: 3px solid var(--brand-deep); outline-offset: -4px; }
+.example-body { display: flex; flex: 1; flex-direction: column; min-width: 0; padding: 13px 16px 8px; }
+.example-body h3 { margin: 0; font-size: 16px; font-weight: 600; }
+.example-body p { margin: 5px 0 8px; color: var(--text-2); font-size: 13px; line-height: 1.65; }
+.example-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0 6px;
+  margin-top: auto;
+}
+.example-meta { font-size: 11px; color: var(--text-dim); }
+.example-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 38px;
+  padding-inline: 8px;
+  margin-inline-end: -6px;
+  color: var(--brand-ink);
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 550;
+}
+.example-action:hover:not(:disabled) { background: var(--brand-soft); }
+.example-preview { height: min(64vh, 600px); min-height: 220px; background: var(--surface); border-radius: 12px; overflow: hidden; }
 .example-preview iframe { width: 100%; height: 100%; border: 0; }
 .example-preview > p { padding: 24px; }
 .example-preview-note { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 12px; font-size: 12px; color: var(--text-dim); }
-@media (max-width: 800px) {
-  .example-grid { grid-template-columns: minmax(0, 1fr); }
-  .example-card { flex-direction: row; flex-wrap: wrap; }
-  .example-cover { aspect-ratio: 16 / 9; width: 100%; font-size: 30px; }
-  .example-body { min-width: 0; flex: 1; padding: 12px 12px 4px; }
-  .example-action { flex-basis: 100%; margin: 4px 12px 12px; }
-  .example-actions { width: 100%; }
+.example-preview-note button { flex-shrink: 0; }
+@container creation-home (max-width: 680px) {
+  .example-grid { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .example-card { display: grid; grid-template-columns: clamp(88px, 28%, 176px) minmax(0, 1fr); }
+  .example-cover { height: 100%; aspect-ratio: auto; }
+  .example-play-label { inset: auto auto 8px 50%; transform: translateX(-50%); width: max-content; gap: 4px; padding: 2px 8px; }
+  .example-body { padding: 10px 12px 4px; }
+  .example-body p { margin-block: 3px 4px; }
+  .example-action { min-height: 44px; }
 }
