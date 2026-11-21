@@ -3,7 +3,7 @@ import type { Settings } from './types.ts'
 export type ReasoningEffort = Settings['llm']['reasoning_effort']
 export const REASONING_OPTIONS: { value: ReasoningEffort; label: string }[] = [
   { value: 'auto', label: '自动' }, { value: 'off', label: '关闭' },
-  { value: 'low', label: '低' }, { value: 'high', label: '高' }, { value: 'max', label: '最高' },
+  { value: 'low', label: '低' }, { value: 'medium', label: '中' }, { value: 'high', label: '高' }, { value: 'max', label: '最高' },
 ]
 
 const families = [
@@ -26,10 +26,13 @@ export function modelDetails(model: string, config: Settings['llm']) {
   const lower = model.toLowerCase()
   const limit = config.model_limits?.find(row => row.pattern.trim() && lower.includes(row.pattern.trim().toLowerCase()))
   const price = config.model_prices?.find(row => row.model === model && row.base_url.replace(/\/+$/, '') === config.base_url.replace(/\/+$/, ''))
-  let reasoning = false
-  // Keep aligned with supports_reasoning_control in core/ruojing/llm.py.
-  try { reasoning = new URL(config.base_url).hostname === 'api.deepseek.com' && lower === 'deepseek-flash' && limit?.reasoning !== false } catch { /* Unconfigured service. */ }
-  return { family: modelFamily(model), limit, price, reasoning }
+  let host = ''
+  try { host = new URL(config.base_url).hostname } catch { /* Unconfigured service. */ }
+  const astra = host === '8888.name' && lower === 'gpt-6.2-astra'
+  const deepseek = host === 'api.deepseek.com' && lower === 'deepseek-flash'
+  const reasoning = (deepseek || astra) && limit?.reasoning !== false
+  const efforts = astra ? REASONING_OPTIONS : REASONING_OPTIONS.filter(option => option.value !== 'medium')
+  return { family: modelFamily(model), limit, price, reasoning, efforts }
 }
 
 export function formatModelPrice(value: number | null | undefined, currency: string) {

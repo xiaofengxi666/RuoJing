@@ -4,7 +4,7 @@ import { Check, ChevronDown, ChevronRight, Cpu, Info, LoaderCircle, RefreshCw, S
 import { api, errMsg } from '../api'
 import { useMeta } from '../meta'
 import { useToast } from '../ui'
-import { formatModelPrice, modelDetails, modelFamily, REASONING_OPTIONS, type ReasoningEffort } from '../model-picker'
+import { formatModelPrice, modelDetails, modelFamily, type ReasoningEffort } from '../model-picker'
 import './model-selector.css'
 
 type Props = { compact?: boolean; disabled?: boolean; onSettings: () => void }
@@ -231,7 +231,7 @@ export default function ModelSelector({ compact = false, disabled = false, onSet
               {info.limit.vision != null && <span>{info.limit.vision ? '支持图片输入' : '仅文本输入'}</span>}
             </div>}
             {info.price && <div className="model-picker-pricing"><span>已配置单价<small>每百万 Token · {info.price.currency}</small></span><dl><div><dt>输入</dt><dd>{formatModelPrice(info.price.input, info.price.currency)}</dd></div><div><dt>输出</dt><dd>{formatModelPrice(info.price.output, info.price.currency)}</dd></div>{info.price.cache_read != null && <div><dt>缓存命中</dt><dd>{formatModelPrice(info.price.cache_read, info.price.currency)}</dd></div>}{info.price.cache_write != null && <div><dt>缓存写入</dt><dd>{formatModelPrice(info.price.cache_write, info.price.currency)}</dd></div>}</dl></div>}
-            {info.reasoning ? <div className="model-picker-reasoning"><span>思考强度<Info size={13} aria-label="全局思考偏好，选择强度同时应用此模型"/>{savedPreference === previewModel && <small className="model-picker-saved" role="status">已保存</small>}</span><div className="model-picker-efforts" role="group" aria-label="思考强度">{REASONING_OPTIONS.map(option => <button key={option.value} type="button" aria-pressed={previewModel === current && settings.llm.reasoning_effort === option.value} disabled={busy} onClick={() => void choose(previewModel, option.value)}>{option.label}</button>)}</div><small>选择强度将应用此模型，并保存为全局思考偏好。</small></div> : <p className="model-picker-detail-note">{info.limit?.reasoning === false ? '已配置为不支持思考强度调节。' : '当前接口暂未接入思考强度调节。'}</p>}
+            {info.reasoning ? <div className="model-picker-reasoning"><span>思考强度<Info size={13} aria-label="全局思考偏好，选择强度同时应用此模型"/>{savedPreference === previewModel && <small className="model-picker-saved" role="status">已保存</small>}</span><div className="model-picker-efforts" role="group" aria-label="思考强度">{info.efforts.map(option => <button key={option.value} type="button" aria-pressed={previewModel === current && settings.llm.reasoning_effort === option.value} disabled={busy} onClick={() => void choose(previewModel, option.value)}>{option.label}</button>)}</div><small>选择强度将应用此模型，并保存为全局思考偏好。</small></div> : <p className="model-picker-detail-note">{info.limit?.reasoning === false ? '已配置为不支持思考强度调节。' : '当前接口暂未接入思考强度调节。'}</p>}
             {!info.limit && !info.price && <p className="model-picker-detail-note">可在模型管理中补充能力与单价。</p>}
           </div>}
         </> : <div className="model-picker-empty"><Cpu size={26}/><strong>先连接一个模型服务</strong><p>配置服务地址和 API Key 后，即可在这里选择模型。</p></div>}

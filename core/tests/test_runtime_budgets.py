@@ -38,7 +38,22 @@ def test_deepseek_chat_completions_effort_payload(monkeypatch, effort):
         assert "temperature" not in body
 
 
+@pytest.mark.parametrize("preset,sent", [("auto", None), ("off", "none"), ("low", "low"), ("medium", "medium"),
+                                        ("high", "high"), ("max", "max")])
+def test_astra_relay_uses_chat_completions_effort(monkeypatch, preset, sent):
+    model, requests = client(monkeypatch, [httpx.Response(200, text=event({"content": "ok"}, "stop"))])
+    model._config = lambda: dict(base_url="https://8888.name/v1", api_key="test", model="gpt-6.2-astra",
+                                 reasoning_effort=preset, max_tokens=2048)
+    asyncio.run(model.chat([]))
+    body = requests[0]
+    assert body.get("reasoning_effort") == sent
+    assert body["max_completion_tokens"] == 2048
+    assert not {"thinking", "temperature", "max_tokens"}.intersection(body)
+
+
 @pytest.mark.parametrize("endpoint,model_name", [
+    ("https://8888.name.example/v1", "gpt-6.2-astra"),
+    ("https://8888.name/v1", "unverified"),
     ("https://other.example/v1", "deepseek-flash"),
     ("https://api.deepseek.com.example/v1", "deepseek-flash"),
     ("https://api.deepseek.com", "deepseek-chat"),

@@ -38,7 +38,7 @@ def main(argv=None):
     parser.add_argument("--browser", default=os.environ.get("RUOJING_BROWSER", ""))
     parser.add_argument("--url", default=os.environ.get("RJ_TEST_URL", ""))
     parser.add_argument("--model", default=os.environ.get("RJ_TEST_MODEL", ""))
-    parser.add_argument("--reasoning-effort", choices=("off", "low", "high", "max"), default="off")
+    parser.add_argument("--reasoning-effort", choices=("off", "low", "medium", "high", "max"), default="off")
     parser.add_argument("--arms", nargs="+", choices=("web", "dsl", "ts"))
     parser.add_argument("--currency", default="USD")
     parser.add_argument("--price-source", default="")

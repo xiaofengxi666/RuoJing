@@ -51,6 +51,8 @@ def _observe_request(body):
         for record in records:
             record["network_attempts"] += 1
             record["prompt_fingerprints"] = hashes
+            if "reasoning_effort" in body:
+                record["sent_reasoning_effort"] = body["reasoning_effort"]
 
 
 def is_local_model_host(host: str) -> bool:
@@ -256,10 +258,17 @@ def apply_cache_policy(messages: list[dict], tools: list[dict] | None = None, *,
     return out, tools
 
 
+def reasoning_protocol(base_url: str, model: str) -> str | None:
+    host, name = urlparse(base_url).hostname, model.strip().lower()
+    if host == "api.deepseek.com" and name == "deepseek-flash":
+        return "deepseek"
+    if host == "8888.name" and name == "gpt-6.2-astra":
+        return "openai"
+    return None
+
+
 def supports_reasoning_control(base_url: str, model: str) -> bool:
-    # Verified Chat Completions schema: api-docs.deepseek.com/guides/thinking_mode/
-    # Do not send provider-specific fields to proxies or legacy model aliases.
-    return urlparse(base_url).hostname == "api.deepseek.com" and model.lower() == "deepseek-flash"
+    return reasoning_protocol(base_url, model) is not None
 
 
 class OpenAICompatible:
@@ -302,19 +311,22 @@ class OpenAICompatible:
         cached_messages, cached_tools = apply_cache_policy(messages, tools, base_url=base_url, model=name,
                                                            enabled=cfg.get("explicit_cache") is True)
         body = {"model": name, "messages": cached_messages, "stream": True, "stream_options": {"include_usage": True}}
-        if _REASONING_MODEL.match(name.lower()):
+        protocol = reasoning_protocol(base_url, name)
+        if protocol == "openai" or _REASONING_MODEL.match(name.lower()):
             body["max_completion_tokens"] = limit
         else:
             body["temperature"] = cfg.get("temperature", 0.4)
             body["max_tokens"] = limit
-        if supports_reasoning_control(base_url, name):
-            effort = effective_effort
-            if effort != "auto":
-                if effort not in {"off", "low", "high", "max"}:
-                    raise LLMError("不支持的思考强度", code="invalid_reasoning_effort")
+        effort = effective_effort
+        if protocol and effort != "auto":
+            if effort not in {"off", "low", "medium", "high", "max"}:
+                raise LLMError("不支持的思考强度", code="invalid_reasoning_effort")
+            if protocol == "openai":
+                body["reasoning_effort"] = "none" if effort == "off" else effort
+            else:
                 body["thinking"] = {"type": "disabled" if effort == "off" else "enabled"}
                 if effort != "off":
-                    body["reasoning_effort"] = effort
+                    body["reasoning_effort"] = "high" if effort == "medium" else effort
                     body.pop("temperature", None)
         if cached_tools:
             body["tools"] = cached_tools

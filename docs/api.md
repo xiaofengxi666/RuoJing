@@ -481,7 +481,7 @@ type Event = { seq: number; ts: string; project_id: string; run_id: string|null;
 - `llm.explicit_cache`：显式提示词缓存，默认 `false`。只对阿里云百炼上文档列出的千问模型（`qwen-plus`、`qwen-flash`、`qwen3.5/3.6/3.7-plus`、`qwen3.5–3.8-flash`、`qwen3.7/3.8-max`、`qwen3-coder-flash`、`qwen3-vl-plus` 及其日期快照）和 OpenRouter 的 `anthropic/*` 生效；同一服务托管的 DeepSeek、Kimi、GLM 等不受影响。开启后最多加 2 个 `cache_control: {type: "ephemeral"}` 断点：System 中角色说明与引擎指南这段稳定内容的末尾，以及多步循环中最后一条消息；只有 system + user 的一次性请求（摘要、路由）不在尾部写缓存。百炼的显式缓存与隐式缓存互斥，缓存写入、命中价格与有效期应按实际账户和模型的服务商约定确认，因此默认关闭；可在「用量与成本」对比开启前后的 `cached_tokens` 与 `cache_creation_tokens` 再决定。无论是否开启，System 中的内部分界标记 `<!-- ruojing:dynamic-context -->` 都会在发送前替换为空行。
 - `agent.llm_compaction`：是否启用模型交接摘要，默认 `true`。廉价裁剪/归档仍不能满足预算时才调用当前模型，摘要用量计入任务 `usage`；关闭后仍可生成带原文引用的确定性记录。
 - `agent.max_context_retries`：每次推理遇到明确上下文超限后，额外压缩并重试的上限，默认 3，范围 0–5。0 关闭提供方超限重试，不关闭采样前预算检查；每次重试必须缩小请求，不消耗 Agent 步数，不重放工具。
-- `llm.reasoning_effort`：`auto`（默认）/`off`/`low`/`high`/`max`；当前适配官方 DeepSeek `deepseek-flash`，自动策略与截断恢复见 `expert-runtime.md`。
+- `llm.reasoning_effort`：`auto`（默认）、`off`、`low`、`medium`、`high`、`max`。8888.name 的 `gpt-6.2-astra` 支持四档手动强度，关闭时发送 `none`。官方 `deepseek-flash` 的中档偏好映射为 `high`。自动策略与截断恢复见 `expert-runtime.md`。
 - `agent.max_continuations`：有近期成功产出或成功返回的校验、运行、试玩时额外续跑次数，默认 1，范围 0–3；0 关闭，不覆盖质量档位上限。
 - `agent.max_task_output_tokens`：单任务累计输出预算，默认 262144，范围 1024–2000000。
 - `agent.max_task_seconds`：单任务运行时长预算，默认 1800 秒，范围 60–14400；模型请求受超时约束，工具在安全边界停止。

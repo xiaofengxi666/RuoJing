@@ -99,7 +99,7 @@ export type Settings = {
     truncation_max_tokens: number
     /** 白名单模型的显式提示词缓存断点（默认关闭，与隐式缓存互斥） */
     explicit_cache: boolean
-    reasoning_effort: 'auto' | 'off' | 'low' | 'high' | 'max'
+    reasoning_effort: 'auto' | 'off' | 'low' | 'medium' | 'high' | 'max'
     role_models: { producer: string; engineer: string; qa: string; summary: string; canvas: string }
     task_models: { routing: string; focused: string; complex: string }
     team_fusion: TeamFusionSettings

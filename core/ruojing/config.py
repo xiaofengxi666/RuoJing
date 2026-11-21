@@ -257,8 +257,8 @@ def validate_settings(data: dict) -> dict:
     data["llm"]["model_prices"] = prices
     if not data["llm"]["model"].strip():
         raise ValueError("请填写大模型名称")
-    if data["llm"]["reasoning_effort"] not in {"auto", "off", "low", "high", "max"}:
-        raise ValueError("思考强度须为 auto / off / low / high / max")
+    if data["llm"]["reasoning_effort"] not in {"auto", "off", "low", "medium", "high", "max"}:
+        raise ValueError("思考强度须为 auto / off / low / medium / high / max")
     fusion = TeamFusionSettings.model_validate(data["llm"]["team_fusion"])
     if fusion.enabled and not (fusion.lead_model and fusion.executor_model):
         raise ValueError("启用专家团混合模式前，请填写领导模型和执行模型")
