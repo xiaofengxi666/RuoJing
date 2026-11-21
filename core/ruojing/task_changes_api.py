@@ -1,7 +1,7 @@
 """Creator-authenticated task diff reads; this endpoint never applies a patch."""
 from fastapi import APIRouter, HTTPException, Request
 
-from .task_changes import read_changes
+from .task_changes import net_changes, read_changes
 
 router = APIRouter()
 
@@ -15,7 +15,7 @@ def task_changes(request: Request, rid: str, tid: str):
             raise KeyError(tid)
         with storage._lock:
             result = read_changes(storage, run["project_id"], run["id"], tid)
-        return {**result, "run_id": run["id"], "task_id": tid}
+        return {**result, "net_changes": net_changes(result), "run_id": run["id"], "task_id": tid}
     except KeyError:
         raise HTTPException(404, "运行或任务不存在") from None
     except (OSError, ValueError):

@@ -183,7 +183,8 @@ export type ModelPrice = { model: string; base_url: string; currency: string; in
 export type CostEstimate = { currencies: Record<string, { amount: number; calls: number }>; unpriced_calls: number; reasons: Record<string, number> }
 export type TaskDiff = { index: number; path: string; status: 'added' | 'deleted' | 'modified'; before_size: number; after_size: number;
   before_revision: string | null; after_revision: string | null; diff: string; binary: boolean; truncated: boolean; reason: string | null; tool: string; at: string }
-export type TaskDiffs = { run_id: string; task_id: string; changes: TaskDiff[]; incomplete: boolean; limited: boolean }
+export type TaskNetChange = { path: string; status: 'added' | 'deleted' | 'modified' | 'restored' | 'temporary' | 'needs_review'; operations: number }
+export type TaskDiffs = { run_id: string; task_id: string; changes: TaskDiff[]; net_changes: TaskNetChange[]; incomplete: boolean; limited: boolean }
 export type MCPFields = { name: string; description: string; enabled: boolean; trusted: boolean; transport: 'http' | 'stdio'; url: string; command: string; args: string[]; env: Record<string, string>; headers: Record<string, string>; roles: string[] }
 export type MCPServer = MCPFields & { id: string; version: number; updated_at: string }
 export type MCPDiscovery = { tools: { name: string; description?: string; inputSchema?: Record<string, unknown> }[]; truncated: boolean; protocol: string }

@@ -8,6 +8,7 @@ import difflib
 import hashlib
 import json
 import os
+import re
 from contextlib import contextmanager
 from contextvars import ContextVar
 from pathlib import PurePosixPath
@@ -126,6 +127,40 @@ def read_changes(storage, pid, rid, tid):
         except (ValueError, TypeError, AttributeError):
             incomplete = True
     return dict(changes=rows, incomplete=incomplete, limited=limited)
+
+
+def net_changes(records):
+    """Compare only the endpoints of each uninterrupted chain of task-owned writes."""
+    by_path = {}
+    for row in records["changes"]:
+        by_path.setdefault(row["path"], []).append(row)
+    result = []
+    for path, rows in by_path.items():
+        before = rows[0].get("before_revision")
+        after = rows[-1].get("after_revision")
+        complete = not (records["incomplete"] or records["limited"])
+        previous = before
+        for row in rows:
+            start, end = row.get("before_revision"), row.get("after_revision")
+            if (row["truncated"] or previous != start or "before_revision" not in row or "after_revision" not in row
+                    or (start is None) != (row["status"] == "added")
+                    or (end is None) != (row["status"] == "deleted")
+                    or any(not re.fullmatch(r"[0-9a-f]{64}", rev) for rev in (start, end) if rev is not None)):
+                complete = False
+                break
+            previous = end
+        if not complete:
+            status = "needs_review"
+        elif before == after:
+            status = "temporary" if before is None else "restored"
+        elif before is None:
+            status = "added"
+        elif after is None:
+            status = "deleted"
+        else:
+            status = "modified"
+        result.append(dict(path=path, status=status, operations=len(rows)))
+    return result
 
 
 def record_change(ctx, pid, path, before, after):

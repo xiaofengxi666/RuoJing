@@ -7,7 +7,7 @@ from pydantic import BaseModel
 from conftest import creator_client, reply
 from ruojing.runtime.tools import ToolContext, ToolRegistry
 from ruojing.storage import FileConflictError, content_revision
-from ruojing.task_changes import capture, log_path, make_change, read_changes, record_change
+from ruojing.task_changes import capture, log_path, make_change, net_changes, read_changes, record_change
 
 
 def setup(services):
@@ -59,6 +59,30 @@ def test_interleaved_tasks_capture_only_their_actual_writes_even_in_threads(serv
     assert one[0]["after_revision"] == two[0]["before_revision"]
     assert one[1]["before_revision"] == two[0]["after_revision"]
     assert [row["task_id"] for row in one + two] == ["one", "one", "two"]
+    assert net_changes(read_changes(svc.storage, pid, "diffs", "one")) == [
+        dict(path="a.txt", status="needs_review", operations=2)]
+    assert net_changes(read_changes(svc.storage, pid, "diffs", "two")) == [
+        dict(path="a.txt", status="modified", operations=1)]
+
+
+def test_net_changes_distinguish_restoration_and_temporary_files(services):
+    svc, pid, ctx = setup(services)
+    store = svc.storage
+    store.write_game_file(pid, "speed.txt", "8")
+    store.write_game_file(pid, "old.txt", "old")
+    with captured(ctx):
+        store.write_game_file(pid, "speed.txt", "10")
+        store.write_game_file(pid, "temp.txt", "")
+        store.write_game_file(pid, "speed.txt", "8")
+        store.delete_game_file(pid, "temp.txt", expected_revision=content_revision(b""))
+        store.write_game_bytes(pid, "pixel.png", b"\0\xff")
+        store.delete_game_file(pid, "old.txt", expected_revision=content_revision(b"old"))
+    saved = read_changes(store, pid, "diffs", "one")
+    assert [(r["path"], r["status"], r["operations"]) for r in net_changes(saved)] == [
+        ("speed.txt", "restored", 2), ("temp.txt", "temporary", 2), ("pixel.png", "added", 1), ("old.txt", "deleted", 1)]
+    saved["changes"][0]["truncated"] = True
+    del saved["changes"][1]["before_revision"]
+    assert [r["status"] for r in net_changes(saved)] == ["needs_review", "needs_review", "added", "deleted"]
 
 
 def test_noops_conflicts_and_rolled_back_batches_do_not_claim_changes(services, monkeypatch):
@@ -108,10 +132,12 @@ def test_log_caps_and_corruption_are_visible_without_retrying_mutations(services
         svc.storage.write_game_file(pid, "a.txt", "three")
     saved = read_changes(svc.storage, pid, "diffs", "one")
     assert saved["limited"] and len(saved["changes"]) == 1
+    assert net_changes(saved) == [dict(path="a.txt", status="needs_review", operations=1)]
     path = log_path(svc.storage, pid, "diffs", "one")
     with path.open("ab") as stream:
         stream.write(b'{"torn":')
-    assert read_changes(svc.storage, pid, "diffs", "one")["incomplete"]
+    damaged = read_changes(svc.storage, pid, "diffs", "one")
+    assert damaged["incomplete"] and net_changes(damaged)[0]["status"] == "needs_review"
     assert (svc.storage.game_dir(pid) / "a.txt").read_text() == "three"
 
 
@@ -155,6 +181,7 @@ def test_read_api_requires_creator_auth_and_persisted_task_membership(services, 
         endpoint = "/api/runs/run_diffs/tasks/one/changes"
         result = client.get(endpoint)
         assert result.status_code == 200 and len(result.json()["changes"]) == 1
+        assert result.json()["net_changes"] == [dict(path="a.txt", status="added", operations=1)]
         assert client.get(endpoint, headers={"Authorization": ""}).status_code == 401
         assert client.get("/api/runs/run_diffs/tasks/foreign/changes").status_code == 404
         assert client.get("/api/runs/foreign/tasks/one/changes").status_code == 404
