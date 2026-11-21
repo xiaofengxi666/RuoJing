@@ -541,7 +541,7 @@ export type Run = {
   recovery_error?: string
   pending_calls?: { session_id: string; key: string; tool: string; arguments: string; message?: string; reason?: 'approval' | 'question' | 'uncertain'; run_grantable?: boolean; resumable?: boolean; external_tasks?: { provider: string; operation: string; task_id: string }[] }[]
   runtime_settings?: Settings['agent']
-  pause_reason?: 'run_token_budget' | 'rate_limited' | 'quota_exceeded' | 'model_connection' | null
+  pause_reason?: 'run_token_budget' | 'rate_limited' | 'quota_exceeded' | 'model_connection' | 'user_pause' | null
   token_budget?: TokenBudget
   quality?: GameQuality
   production?: { id: GameQuality; version: number; label: string; target: string; polish: boolean; max_steps: number; max_fix_rounds: number }

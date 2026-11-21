@@ -296,6 +296,7 @@ export const api = {
     `/api/projects/${enc(pid)}/runs/page?limit=${limit}${cursor ? `&cursor=${enc(cursor)}` : ''}${conversationId ? `&conversation_id=${enc(conversationId)}` : ''}`),
   activeRuns: (pid: string) => request<RunSummary[]>('GET', `/api/projects/${enc(pid)}/runs/active`),
   run: (rid: string) => request<Run>('GET', `/api/runs/${enc(rid)}`),
+  pauseRun: (rid: string) => request<{ ok: boolean }>('POST', `/api/runs/${enc(rid)}/pause`),
   cancelRun: (rid: string) => request<unknown>('POST', `/api/runs/${enc(rid)}/cancel`),
   decidePlan: (rid: string, body: { action: 'approve' | 'revise'; feedback?: string; answers?: Record<string, number> }) =>
     request<{ action: 'approve' | 'revise'; feedback: string }>('POST', `/api/runs/${enc(rid)}/plan`, body),

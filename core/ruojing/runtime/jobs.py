@@ -10,6 +10,7 @@ import json
 
 from ..llm import ToolCall
 from ..providers.task_receipts import observe
+from .rollout import RunPaused
 from .tools import ToolOutput
 
 FOREGROUND_SECONDS = 5.0
@@ -44,7 +45,13 @@ class SessionJobs:
                         self.agent.ctx.emit("job.submitted", {"job_id": self.entries[key]["id"], **record})
                 journal = self.agent.journal
                 reconnect = bool(journal and journal.reconnecting(key))
-                with observe(receipt, history=journal.provider_records(key) if reconnect else (), reconnect=reconnect):
+                def user_pause():
+                    pending = self.agent.ctx.should_pause
+                    reason = pending() if pending else None
+                    return reason if isinstance(reason, RunPaused) and reason.reason == "user_pause" else None
+
+                with observe(receipt, history=journal.provider_records(key) if reconnect else (), reconnect=reconnect,
+                             pending_pause=user_pause if journal else None):
                     return await self.agent._call(call, key)
             self.running[key] = asyncio.create_task(execute(), name=self.entries[key]["id"])
         return self.running[key]

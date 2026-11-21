@@ -79,12 +79,19 @@ def _blocked(message):
 
 
 @contextmanager
-def observe(callback, *, history=(), reconnect=False):
-    token = _observer.set({"callback": callback, "records": list(history), "reconnect": reconnect})
+def observe(callback, *, history=(), reconnect=False, pending_pause=None):
+    token = _observer.set({"callback": callback, "records": list(history), "reconnect": reconnect,
+                           "pending_pause": pending_pause})
     try:
         yield
     finally:
         _observer.reset(token)
+
+
+def pause_before_poll():
+    scope = _observer.get()
+    if scope and (pending := scope["pending_pause"]) and (pause := pending()) and reconnectable(scope["records"]):
+        raise pause
 
 
 @contextmanager

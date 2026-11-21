@@ -11,6 +11,7 @@ import {
   History,
   Lightbulb,
   LoaderCircle,
+  Pause,
   PenLine,
   Settings2,
   Sparkles,
@@ -130,6 +131,7 @@ export default function TeamPanel({ project, subscribe, initialRunId, onInitialR
       ? !expertRoles.length ? '请至少选择一位专家。' : productionRoute === 'blender' && !expertRoles.includes('modeler') ? 'Blender 制作需要勾选 3D 建模师。' : '' : '')
   const [submitting, setSubmitting] = useState(false)
   const [cancelling, setCancelling] = useState(false)
+  const [pausing, setPausing] = useState(false)
   const [resuming, setResuming] = useState(false)
   const [resolutions, setResolutions] = useState<CallResolution[]>([])
   const [budgetTotal, setBudgetTotal] = useState('')
@@ -462,6 +464,19 @@ export default function TeamPanel({ project, subscribe, initialRunId, onInitialR
     }
   }
 
+  const pause = async () => {
+    if (!run || pausing) return
+    setPausing(true)
+    try {
+      await api.pauseRun(run.id)
+      await refreshRunDetail(run.id)
+    } catch (e) {
+      setError(errMsg(e))
+    } finally {
+      setPausing(false)
+    }
+  }
+
   const cancel = async () => {
     if (!run || cancelling) return
     setCancelling(true)
@@ -638,6 +653,7 @@ export default function TeamPanel({ project, subscribe, initialRunId, onInitialR
                 const pending = run.pending_calls ?? []
                 const asks = pending.filter(item => item.tool === 'ask_user' && parseAskUser(item.arguments))
                 const title = budgetPaused ? 'Token 预算不足，已暂停'
+                  : run.pause_reason === 'user_pause' ? '已按你的要求暂停'
                   : run.pause_reason === 'quota_exceeded' ? '模型服务商额度不足，已暂停'
                   : run.pause_reason === 'model_connection' ? '模型连接中断，已暂停'
                   : run.pause_reason === 'rate_limited' ? '模型服务限流，已暂停' : '继续本次运行'
@@ -895,6 +911,10 @@ export default function TeamPanel({ project, subscribe, initialRunId, onInitialR
               <div className="action-caption">下一步</div>
               {active ? (
                 <>
+                  {run.status !== 'awaiting_approval' && <button className="secondary full" onClick={pause}
+                    disabled={pausing || cancelling || !!run.pause_reason}>
+                    <Pause size={14} />{pausing || run.pause_reason === 'user_pause' ? '正在保存暂停点…' : '暂停运行'}
+                  </button>}
                   <button className="secondary full danger-hover" onClick={cancel} disabled={cancelling}>
                     <Square size={14} />
                     {cancelling ? '正在取消…' : '取消运行'}

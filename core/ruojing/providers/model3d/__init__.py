@@ -12,7 +12,7 @@ import httpx
 
 from ...operations import OperationError, http_error_code
 from ..task_receipts import record as record_task
-from ..task_receipts import Generation, guard
+from ..task_receipts import Generation, guard, pause_before_poll
 
 
 class Model3DError(OperationError):
@@ -61,6 +61,7 @@ def _data_uri(path: Path, mime: str | None = None) -> str:
 async def _poll(client: httpx.AsyncClient, url: str, headers: dict, read, interval: float = 4, attempts: int = 300):
     """`read(json)` returns (done, url_or_None, error_or_None)."""
     for _ in range(attempts):
+        pause_before_poll()
         response = await client.get(url, headers=headers)
         if response.status_code >= 400:
             raise Model3DError(f"3D 状态查询失败 HTTP {response.status_code}",

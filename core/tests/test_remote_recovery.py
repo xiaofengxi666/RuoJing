@@ -209,6 +209,31 @@ def make_service(services, monkeypatch):
     return svc, pid
 
 
+def test_user_pause_after_asset_submission_reconnects_same_task(services, monkeypatch, remote):
+    server, _ = remote("tripo")
+    svc, pid = make_service(services, monkeypatch)
+    async def run():
+        team = Team(svc)
+        active = team.start(pid, "generate prop", "expert", "modeler")
+        rid = active["id"]
+        def pause_after_post(point):
+            if point == ("post", "text"):
+                team.pause(rid)
+        monkeypatch.setattr(server, "interrupt", pause_after_post)
+        await team.active[rid]
+        assert active["status"] == "interrupted" and active["pause_reason"] == "user_pause"
+        assert server.posts == ["text"] and not server.gets
+        assert active["pending_calls"][0]["resumable"]
+        restarted = Team(svc)
+        await restarted.restore()
+        assert not restarted.active and not server.gets
+        resumed = restarted.resume(rid)
+        await restarted.active[rid]
+        assert resumed["status"] == "completed", resumed.get("error")
+        assert server.posts == ["text"] and server.gets == ["text"] and server.downloads == 1
+    asyncio.run(run())
+
+
 @pytest.mark.parametrize("action", ["resume", "startup", "reconnect", "skip", "retry"])
 def test_team_restart_reuses_committed_asset_and_honors_explicit_choices(services, monkeypatch, remote, action):
     server, _ = remote("tripo")

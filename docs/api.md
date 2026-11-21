@@ -280,6 +280,7 @@ type BuildResult = { ok: boolean; action: string; log: string; artifacts: string
 | GET | `/api/projects/{pid}/runs/page?limit=30&cursor=...` | `{items: RunSummary[], next_cursor: string\|null}`；limit 1–100，按 `(created_at,id)` 倒序；摘要省略上下文、任务结果及事件，文本最多 1000 字符；无效/跨项目游标返回 400，limit 越界返回 422 |
 | GET | `/api/projects/{pid}/runs/active` | 全部 queued/planning/running/awaiting_approval/interrupted 的 `RunSummary[]`，不受历史分页限制 |
 | GET | `/api/runs/{rid}` | `Run`，含最近 500 条 `events`；等待确认时 `plan_proposal` 为 `{round, max_rounds, summary, tasks, acceptance, questions, history}`，否则为 null |
+| POST | `/api/runs/{rid}/pause` | 请求主动暂停并返回 `{ok:true}`。运行保存 `pause_reason=user_pause`，到达检查点后状态为 `interrupted`。重启后等待显式 `resume`。 |
 | POST | `/api/runs/{rid}/cancel` | 取消 |
 | POST | `/api/runs/{rid}/steering` | `{text, request_id}` → `SteeringInput`；向当前运行补充要求（等待确认计划时返回 409） |
 | PATCH | `/api/runs/{rid}/steering/{sid}` | `{text}` → `SteeringInput`；修改尚未被专家读取、也未安排任务的补充要求 |
@@ -434,7 +435,7 @@ type RunReplaySource = {
 同一项目的多次运行按队列执行，不同项目及同一次运行中无依赖的任务可以并发。
 运行和任务状态更新时，非 `agent.delta` 事件追加写入 `runs/{rid}.events.jsonl`（每行一个事件），运行快照 `runs/{rid}.json` 不再内嵌事件；`GET /api/runs/{rid}` 返回日志中最近 500 条，列表接口与状态检查不读取日志。读取时逐行容错：进程在写一行的中途退出时只丢弃这半行，追加前若文件不以换行结尾会先补换行，之后的事件不受影响。重启后导入历史并推进序号；旧版运行没有事件时不补造历史。没有 `runtime_version` 的遗留 queued/planning/running 运行仍置为 incomplete，运行中任务置为 incomplete，等待任务置为 skipped，记录 service_restarted。
 
-新运行保存版本化 JSONL 会话日志。服务关闭时进入 `interrupted`，`finished_at=null`；启动后自动恢复未因预算暂停且没有未确认副作用的新格式运行。已完成任务及已确认结果的工具不重放。工具结果未知、等待调用授权或提问时保留 `pending_calls`，`reason` 分别为 `uncertain`、`approval`、`question`，参数完整展示以供核对。`resume` 在非预算暂停时可先传 `{}` 获取待核对状态，也可以提交其中一部分或全部决策：结果未知时 `retry` 表示确认未执行、允许重试，`skip` 表示不重放并向模型报告结果未确认；等待授权时 `retry` 只允许这一次操作，`skip` 表示拒绝，该调用不会执行。单次许可绑定当前工具、参数和连接配置，连接变化后须重新确认。对 `ask_user` 使用 `answer` 并带 `value`，答案会作为工具结果返回，`skip` 则让专家基于现有信息继续。仍有待核对项时返回 interrupted，不启动任务。超时仍记录 `tool.completed`；其中 `uncertain=true` 的调用不会被视为已确认成功。记录损坏/版本不兼容返回 interrupted 和 `recovery_error`，不能从头重放。未知运行返回 404，已在运行、终态或决策过期返回 409，参数无效返回 422。`cancel` 可终止 interrupted 运行；用户取消后不能恢复。运行锁冲突返回 409，不改写另一核心的快照。
+新运行保存版本化 JSONL 会话日志。服务关闭时进入 `interrupted`，`finished_at=null`。启动后自动恢复符合条件且没有未确认副作用的新格式运行。用户主动暂停或服务商连接中断后等待手动继续，预算暂停后等待调整预算。已完成任务及已确认结果的工具不重放。工具结果未知、等待调用授权或提问时保留 `pending_calls`，`reason` 分别为 `uncertain`、`approval`、`question`，参数完整展示以供核对。`resume` 在非预算暂停时可先传 `{}` 获取待核对状态，也可以提交其中一部分或全部决策：结果未知时 `retry` 表示确认未执行、允许重试，`skip` 表示不重放并向模型报告结果未确认；等待授权时 `retry` 只允许这一次操作，`skip` 表示拒绝，该调用不会执行。单次许可绑定当前工具、参数和连接配置，连接变化后须重新确认。对 `ask_user` 使用 `answer` 并带 `value`，答案会作为工具结果返回，`skip` 则让专家基于现有信息继续。仍有待核对项时返回 interrupted，不启动任务。超时仍记录 `tool.completed`；其中 `uncertain=true` 的调用不会被视为已确认成功。记录损坏/版本不兼容返回 interrupted 和 `recovery_error`，不能从头重放。未知运行返回 404，已在运行、终态或决策过期返回 409，参数无效返回 422。`cancel` 可终止 interrupted 运行；用户取消后不能恢复。运行锁冲突返回 409，不改写另一核心的快照。
 
 客户端 WebSocket 心跳无回应时会重建连接，连接建立后重新读取项目、运行、文件树与资产快照，补齐断线期间的变化。订阅队列溢出时，服务端用 `connection.resync` 替换积压帧，`data.reason` 为 `subscriber_overflow`；该控制帧不写入运行历史，前端复用 `connection.restored` 的快照刷新逻辑。服务端 WebSocket 本身不重放历史帧，任务详情的持久化事件用于恢复动态面板。
 详见 [专家团执行与验收](expert-runtime.md)。

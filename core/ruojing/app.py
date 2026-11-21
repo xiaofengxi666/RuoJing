@@ -761,6 +761,18 @@ async def get_run(request: Request, rid: str):
     return run
 
 
+@app.post("/api/runs/{rid}/pause")
+async def pause_run(request: Request, rid: str):
+    from .runtime.rollout import RecoveryRequired
+    try:
+        request.app.state.team.pause(rid)
+        return {"ok": True}
+    except KeyError:
+        raise HTTPException(404, "运行不存在") from None
+    except RecoveryRequired as error:
+        raise HTTPException(409, str(error)) from None
+
+
 @app.post("/api/runs/{rid}/cancel")
 async def cancel_run(request: Request, rid: str):
     from .runtime.rollout import RecoveryRequired

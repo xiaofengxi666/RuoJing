@@ -1,6 +1,8 @@
 """Cooperative pauses with isolated model/tool fixtures; no provider calls."""
 import asyncio
 from dataclasses import replace
+import json
+import threading
 
 import pytest
 
@@ -14,6 +16,57 @@ from ruojing.runtime.rollout import RecoveryRequired, RunPaused
 from ruojing.runtime.team import Team
 from ruojing.runtime.tools import ToolOutput
 from ruojing.tools import playtest
+
+
+@pytest.mark.parametrize("exit_before_pause_settled", [False, True])
+def test_user_pause_api_drains_first_write_and_keeps_second_until_resume(tmp_path, monkeypatch, exit_before_pause_settled):
+    from conftest import creator_client
+    from ruojing.runtime.tools import registry
+    from ruojing.services import Services
+    from test_gateway_recovery import settled
+    monkeypatch.setenv("RUOJING_HOME", str(tmp_path))
+    entered, release = threading.Event(), threading.Event()
+    writes = []
+    original = registry.call
+
+    async def gated(ctx, name, arguments, allowed):
+        if name == "write_file":
+            path = json.loads(arguments)["path"]
+            writes.append(path)
+            if path == "first.txt":
+                entered.set()
+                assert await asyncio.to_thread(release.wait, 10)
+        return await original(ctx, name, arguments, allowed)
+
+    monkeypatch.setattr(registry, "call", gated)
+    model = FakeModel(lambda m, t: reply("done") if tool_results(m) else reply("",
+        call("write_file", path="first.txt", content="one"), call("write_file", path="next.txt", content="two")))
+    create_services = Services.create
+    monkeypatch.setattr(Services, "create", classmethod(lambda cls: create_services(model=model)))
+    with creator_client(monkeypatch) as http:
+        pid = http.post("/api/projects", json={"name": "pause", "engine": "web", "dimension": "2d"}).json()["id"]
+        start = http.post(f"/api/projects/{pid}/runs", json=dict(mode="expert", role="web_engineer", prompt="write twice"))
+        rid = start.json()["id"]
+        try:
+            assert entered.wait(10)
+            http.post(f"/api/runs/{rid}/pause").raise_for_status()
+            assert http.get(f"/api/runs/{rid}").json()["pause_reason"] == "user_pause"
+        finally:
+            release.set()
+        assert settled(http, rid)["status"] == "interrupted" and writes == ["first.txt"]
+        http.post(f"/api/runs/{rid}/pause").raise_for_status()
+        if exit_before_pause_settled:
+            # Recreate the durable snapshot just after Pause was acknowledged, before status was settled.
+            storage = http.app.state.services.storage
+            snapshot = storage.find_run(rid)
+            snapshot["status"] = "running"
+            storage.save_run(snapshot)
+    with creator_client(monkeypatch) as http:
+        assert http.get(f"/api/runs/{rid}").json()["status"] == "interrupted" and len(model.requests) == 1
+        http.post(f"/api/runs/{rid}/resume", json={}).raise_for_status()
+        assert settled(http, rid)["status"] == "completed"
+        assert writes == ["first.txt", "next.txt"]
+        assert http.post(f"/api/runs/{rid}/pause").status_code == 409
 
 
 def test_pause_preserves_inflight_model_decision_for_resume(services, monkeypatch):

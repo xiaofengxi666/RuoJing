@@ -670,6 +670,15 @@ class Team:
     def _pending_steering(run):
         return [item for item in run.get("steering", []) if item["status"] == "queued"]
 
+    def pause(self, rid: str) -> None:
+        run = self.get(rid)
+        if run.get("pause_reason") == "user_pause" and run["status"] in ACTIVE:
+            return
+        task = self.active.get(rid)
+        if not task or task.done() or run["status"] not in EXECUTING or rid in self._pausing:
+            raise RecoveryRequired("只能暂停正在执行或排队的运行。")
+        self._request_pause(run, RunPaused("已按你的要求暂停，点击继续可接回当前任务。", "user_pause"))
+
     async def cancel(self, rid: str) -> bool:
         task = self.active.get(rid)
         if task is None or task.done():
@@ -729,8 +738,22 @@ class Team:
         self.services.bus.advance(store.run_index.high_water())
         runs = store.active_runs()
         for run in sorted(runs, key=lambda r: (r["created_at"], r["id"])):
+            if run.get("pause_reason") == "user_pause" and run["status"] in EXECUTING:
+                # The process may have stopped after acknowledging Pause but before its tools drained.
+                try:
+                    lease = RunLease(rollout_dir(store, run["project_id"], run["id"]))
+                except RecoveryRequired:
+                    continue
+                try:
+                    original = store.find_run(run["id"])
+                    if original.get("pause_reason") == "user_pause" and original["status"] in EXECUTING:
+                        self.services.bus.restore(original["id"], original.get("events", []))
+                        self._set_status(original, "interrupted")
+                finally:
+                    lease.close()
+                continue
             if (run.get("runtime_version") is not None and run["status"] in ACTIVE
-                    and run.get("pause_reason") not in RunPaused.PROVIDER_REASONS):
+                    and run.get("pause_reason") not in RunPaused.MANUAL_RESUME_REASONS):
                 try:
                     self.resume(run["id"])
                 except FileConflictError:
@@ -959,11 +982,11 @@ class Team:
                 run["pause_reason"] = "run_token_budget"
                 self._emit(run, "run.budget", {**self._budgets[run["id"]].snapshot(), "action": "paused",
                                                "message": str(error)})
-            elif isinstance(error, RunPaused) and error.reason in RunPaused.PROVIDER_REASONS:
+            elif isinstance(error, RunPaused) and error.reason in RunPaused.MANUAL_RESUME_REASONS:
                 run["pause_reason"] = error.reason
                 if error.reason == "model_connection" and (checkpoint := playtest_checkpoint(run)):
                     run["playtest_checkpoint"] = checkpoint
-            else:
+            elif run.get("pause_reason") != "user_pause":
                 run.pop("pause_reason", None)
             try:
                 run["pending_calls"] = [p for j in self._journals(run) for p in j.pending(registry)]
@@ -1055,6 +1078,8 @@ class Team:
 
     async def _execute_project(self, run: dict) -> None:
         pid = run["project_id"]
+        if pause := self._pausing.get(run["id"]):
+            raise pause
         if run.get("purpose") == "verification":
             await self._execute_verification(run)
             return
@@ -1093,6 +1118,8 @@ class Team:
                 else:
                     self._adopt_plan(run, project, plan)
         if run["phase"] == "review":
+            if pause := self._pausing.get(run["id"]):
+                raise pause
             self._adopt_plan(run, project, await self._review_plan(run, project))
         self._set_status(run, "running")
         while True:
@@ -1623,7 +1650,7 @@ class Team:
         if run["id"] in self._pausing:
             return
         self._pausing[run["id"]] = error
-        if isinstance(error, RunPaused) and error.reason in RunPaused.PROVIDER_REASONS:
+        if isinstance(error, RunPaused) and error.reason in RunPaused.MANUAL_RESUME_REASONS:
             run["pause_reason"] = error.reason
         self._emit(run, "log", {"level": "info", "message":
             f"正在暂停运行：{error} 已开始的请求和工具完成后保存检查点，不再启动后续调用。"})
@@ -2175,7 +2202,7 @@ class Team:
                           permission_mode=run.get("permission_mode", "auto"))
         ctx.visual_context = lambda: run_visual_context(run, task_id)
         ctx.run_grants = lambda: run.get("permission_grants", ())
-        ctx.should_pause = lambda: run["id"] in self._pausing
+        ctx.should_pause = lambda: self._pausing.get(run["id"])
         ctx.request_pause = lambda error: self._request_pause(run, error)
         ctx.token_budget = self._budget(run)
         if task is not None and role != "producer" and run.get("mode") != "agent" and run.get("purpose") != "verification":

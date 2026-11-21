@@ -13,7 +13,7 @@ from pathlib import Path
 import httpx
 
 from ...operations import OperationError, http_error_code
-from ..task_receipts import Generation, guard, result_meta
+from ..task_receipts import Generation, guard, pause_before_poll, result_meta
 
 PURPOSE_HINTS = {
     "concept": "game concept art, cohesive art direction, detailed, high quality",
@@ -123,6 +123,7 @@ class DashScopeImages(ImageProvider):
                 _submission(response, generation, request, "通义万相提交失败")
                 task_id = _accepted(generation, request, response.json().get("output", {}).get("task_id"))
             for _ in range(180):
+                pause_before_poll()
                 await asyncio.sleep(2)
                 response = await client.get(f"{base}/api/v1/tasks/{task_id}", headers={"Authorization": headers["Authorization"]})
                 response.raise_for_status()
@@ -253,6 +254,7 @@ class ComfyUIImages(ImageProvider):
                 _submission(response, generation, request, "ComfyUI 拒绝工作流")
                 prompt_id = _accepted(generation, request, response.json().get("prompt_id"))
             for _ in range(600):
+                pause_before_poll()
                 await asyncio.sleep(1)
                 response = await client.get(f"{base}/history/{prompt_id}")
                 response.raise_for_status()

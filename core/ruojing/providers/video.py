@@ -7,7 +7,7 @@ from pathlib import Path
 import httpx
 
 from ..operations import OperationError, http_error_code
-from .task_receipts import Generation, guard
+from .task_receipts import Generation, guard, pause_before_poll
 
 
 class VideoError(OperationError):
@@ -57,6 +57,7 @@ async def _generate(config, prompt, *, size, seconds, image, generation):
                 raise VideoError("视频服务未返回有效任务编号，请核对服务商任务后再决定是否重新生成")
             generation.accepted(request, task_id)
         for _ in range(400):
+            pause_before_poll()
             status = task.get("status")
             if status == "completed":
                 async with client.stream("GET", f"{base}/videos/{task_id}/content", headers=headers, follow_redirects=True) as content:

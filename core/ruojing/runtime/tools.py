@@ -150,7 +150,7 @@ class ToolContext:
     session_id: str | None = None
     steering: Callable[[], list[dict]] | None = None
     wait_for_steering: Callable[[int], Awaitable[None]] | None = None
-    should_pause: Callable[[], bool] | None = None
+    should_pause: Callable[[], bool | RecoveryRequired | None] | None = None
     request_pause: Callable[[RecoveryRequired], None] | None = None
     active_call_id: str | None = None
     active_tool: str | None = None

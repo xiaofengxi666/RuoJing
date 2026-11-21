@@ -29,6 +29,7 @@ class RunPaused(RecoveryRequired):
     """运行因外部条件暂停（如模型服务持续限流）：已开始的工作收尾后停下，检查点保留。
     与待核对的调用不同，恢复时不需要用户逐项决定。"""
     PROVIDER_REASONS = frozenset({"rate_limited", "quota_exceeded", "model_connection"})
+    MANUAL_RESUME_REASONS = PROVIDER_REASONS | {"user_pause"}
 
     def __init__(self, message, reason, *, deferred_tool=None):
         super().__init__(message)
