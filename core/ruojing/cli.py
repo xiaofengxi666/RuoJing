@@ -21,6 +21,7 @@ def parser():
     cmd = commands.add_parser("doctor", help="检查项目任务所需模型和本机环境")
     cmd.add_argument("--project", required=True, dest="project_id")
     cmd.add_argument("--task", choices=("auto", "playtest", "blender", "engine"), default="auto")
+    cmd.add_argument("--scope", choices=("expert", "canvas", "team"), default="expert", help="检查执行专家、画布或专家团")
     cmd.add_argument("--json", action="store_true", help="输出结构化检查结果")
     cmd = commands.add_parser("create", help="新建项目工作空间")
     cmd.add_argument("name")
@@ -165,7 +166,7 @@ def run_brief(run):
 def execute(args, client):
     command = args.command
     if command == "doctor":
-        return client.request("GET", f"/api/projects/{segment(args.project_id)}/doctor?task={args.task}")
+        return client.request("GET", f"/api/projects/{segment(args.project_id)}/doctor?task={args.task}&scope={args.scope}")
     if command == "workspaces":
         return client.request("GET", "/api/projects")
     if command == "create":

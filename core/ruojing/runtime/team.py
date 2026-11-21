@@ -21,6 +21,7 @@ from ..verification import (TOOLS as VERIFICATION_TOOLS, assert_revision, outdat
                             playtest_checkpoint, repair_draft, stale_playtest_notice)
 from ..pricing import summarize_calls
 from ..run_status import ACTIVE, EXECUTING, TERMINAL
+from ..model_policy import CANVAS_MODEL_TIERS
 from .agent import Agent
 from .task_worker import TaskSpec, TaskWorker
 from .budget import RunBudgetPause, RunTokenBudget
@@ -2263,7 +2264,7 @@ class Team:
                 # 节点级模型：支持任务模型档（fast/balanced/quality）或显式模型名。
                 model = str(task.get("model") or "").strip()
                 if model:
-                    tier = {"fast": "routing", "balanced": "focused", "quality": "complex"}.get(model)
+                    tier = CANVAS_MODEL_TIERS.get(model)
                     if tier:
                         ctx.state["model_tier"] = tier
                     else:

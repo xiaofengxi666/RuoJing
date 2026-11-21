@@ -1267,15 +1267,10 @@ class Agent:
         return ok, output
 
     def _model_name(self, purpose: str) -> str | None:
-        fusion = self.ctx.state.get("team_fusion")
-        if fusion:
-            if purpose == "summary":
-                return fusion["executor_model"]
-            if self.role.id in {"producer", "qa"} or self.ctx.state.get("fusion_supervision"):
-                return fusion["lead_model"]
-            return self.ctx.state.get("model_override") or fusion["executor_model"]
-        return (self.ctx.state.get("model_override")
-                or self.ctx.services.model_name(self.role.id, purpose, tier=self.ctx.state.get("model_tier")))
+        state = self.ctx.state
+        return self.ctx.services.model_name(self.role.id, purpose, tier=state.get("model_tier"),
+                                            override=state.get("model_override"), fusion=state.get("team_fusion"),
+                                            supervision=state.get("fusion_supervision"))
 
     def _request_models(self) -> tuple[str, str]:
         """任务请求与摘要请求实际使用的模型名；两者相同才值得复用请求前缀。"""

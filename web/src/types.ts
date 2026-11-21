@@ -53,10 +53,13 @@ export type CapabilityInventory = {
 }
 export type Dimension = '2d' | '3d'
 export type DoctorTask = 'auto' | 'playtest' | 'blender' | 'engine'
+export type DoctorScope = 'expert' | 'canvas' | 'team'
 export type DoctorSettings = 'llm' | 'engines' | 'extensions'
 export type ProjectDoctorReport = {
   project_id: string
   task: Exclude<DoctorTask, 'auto'>
+  scope: DoctorScope
+  models: { role: string; model: string; source: string; node_ids: string[] }[]
   status: 'ok' | 'warn' | 'fail'
   checks: { id: string; name: string; status: 'ok' | 'warn' | 'fail'; detail: string; settings: DoctorSettings }[]
 }

@@ -210,7 +210,7 @@ type Knowledge = KnowledgeVersion & { history: KnowledgeVersion[] };
 | POST | `/api/projects` | 新建 `{name, engine, dimension, description?, quality?, parent_directory?}` → `Project` |
 | POST | `/api/projects/open` | 接入已有工程 `{name, engine, dimension, directory, description?, quality?}` → `Project`；不写入模板 |
 | GET | `/api/projects/{pid}` | `Project` |
-| GET | `/api/projects/{pid}/doctor?task=auto` | 按任务检查默认模型和本机依赖，返回 `task`、总体 `status` 和逐项 `checks`。可选任务为 `auto`、`playtest`、`blender`、`engine`。 |
+| GET | `/api/projects/{pid}/doctor?task=auto&scope=expert` | `task` 选择 `auto`、`playtest`、`blender` 或 `engine`。`scope` 选择 `expert`、`canvas` 或 `team`。`models[]` 返回角色、模型、覆盖来源和画布节点编号，`checks[]` 同时检查该模型的工具能力、近期连接记录和本机依赖。 |
 | PATCH | `/api/projects/{pid}` | `{name, description?}` 修改资料；不修改引擎或维度 |
 | GET | `/api/projects/{pid}/download` | 下载工程源码 ZIP；有活动制作任务时返回 409 |
 | GET | `/api/projects/{pid}/artifact?path=` | 下载相对 `game/` 的构建产物，目录及 `build/` 下的 HTML 所在目录打包 ZIP |

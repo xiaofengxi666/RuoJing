@@ -4,7 +4,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from .always_on import ScheduleInput, SchedulePatch
 from .library_api import SkillRestore, mutate
-from .project_doctor import DoctorTask, project_doctor
+from .project_doctor import DoctorScope, DoctorTask, project_doctor
 from .skill_distill import distill
 from .skilldev import CandidateAction, CandidateInput, EvaluationInput
 from .submissions import Submission
@@ -15,13 +15,13 @@ router = APIRouter(prefix="/api/projects/{pid}", tags=["workspace"])
 
 
 @router.get("/doctor")
-async def doctor(request: Request, pid: str, task: DoctorTask = "auto"):
+async def doctor(request: Request, pid: str, task: DoctorTask = "auto", scope: DoctorScope = "expert"):
     svc = request.app.state.services
     try:
         project = svc.storage.get_project(pid)
     except KeyError:
         raise HTTPException(404, "项目不存在") from None
-    return await project_doctor(svc, project, task)
+    return await project_doctor(svc, project, task, scope)
 
 
 @router.get("/workspace")

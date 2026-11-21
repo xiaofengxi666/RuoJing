@@ -2,6 +2,32 @@
 import json
 
 
+CANVAS_MODEL_TIERS = {"fast": "routing", "balanced": "focused", "quality": "complex"}
+
+
+def select_model(cfg, role, purpose="task", *, tier=None, override=None, fusion=None, supervision=False):
+    """Return the request model and the setting responsible for it."""
+    if fusion:
+        if purpose == "summary":
+            return fusion["executor_model"], "llm.team_fusion.executor_model"
+        if role in {"producer", "qa"} or supervision:
+            return fusion["lead_model"], "llm.team_fusion.lead_model"
+    if override:
+        return override, "canvas.node.model"
+    if fusion:
+        return fusion["executor_model"], "llm.team_fusion.executor_model"
+    if purpose != "summary" and role not in {"qa", "playtester"}:
+        category = "routing" if purpose == "routing" else tier
+        if category in {"routing", "focused", "complex"} and (name := cfg.get("task_models", {}).get(category, "").strip()):
+            return name, f"llm.task_models.{category}"
+    group = ("summary" if purpose == "summary" else "canvas" if purpose == "canvas"
+             else "engineer" if role.endswith("_engineer") or role == "agent"
+             else "qa" if role in {"qa", "playtester"} else role)
+    if name := cfg.get("role_models", {}).get(group, "").strip():
+        return name, f"llm.role_models.{group}"
+    return cfg["model"], "llm.model"
+
+
 class ModelCapabilityError(ValueError):
     code = "model_capability"
 

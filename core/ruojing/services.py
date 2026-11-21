@@ -13,6 +13,7 @@ from . import config
 from .engines import Engine, create_engines
 from .events import EventBus, now
 from .llm import ChatModel, OpenAICompatible, image_part, parse_json
+from .model_policy import select_model
 from .library import Library
 from .modeling import gltf
 from .modeling.clip_merge import merge_clips
@@ -176,19 +177,12 @@ class Services:
     def engine_for(self, project: dict) -> Engine:
         return self.engines[project["engine"]]
 
-    def model_name(self, role: str, purpose: str = "task", *, tier: str | None = None) -> str | None:
+    def model_name(self, role: str, purpose: str = "task", *, tier: str | None = None, override=None,
+                   fusion=None, supervision=False) -> str | None:
         """Resolve per request; never mutate the shared client or its default connection."""
-        # Summary and verification retain their dedicated models. Task tiers are opt-in,
-        # only set by automatic runs, and fall back to the established role mapping.
-        if purpose != "summary" and role not in {"qa", "playtester"}:
-            category = "routing" if purpose == "routing" else tier
-            if category in {"routing", "focused", "complex"}:
-                if name := self.settings.get(f"llm.task_models.{category}", "").strip():
-                    return name
-        group = ("summary" if purpose == "summary" else "canvas" if purpose == "canvas"
-                 else "engineer" if role.endswith("_engineer") or role == "agent"
-                 else "qa" if role in {"qa", "playtester"} else role)
-        return self.settings.get(f"llm.role_models.{group}", "").strip() or None
+        name, source = select_model(self.settings.get("llm"), role, purpose, tier=tier, override=override,
+                                    fusion=fusion, supervision=supervision)
+        return None if source == "llm.model" else name
 
     def ensure_scaffold(self, pid: str) -> None:
         project = self.storage.get_project(pid)

@@ -130,11 +130,12 @@ class OperationMonitor:
                     while len(self._records) > 256:
                         del self._records[min(self._records, key=lambda k: self._records[k][1])]
 
-    def view(self, capability, configuration, *, remote=False):
+    def view(self, capability, configuration, *, remote=False, target=None):
         signature = fingerprint(configuration)
         with self._lock:
             records = sorted((value for key, value in self._records.items()
-                              if key[0] == capability and value[0] == signature), key=lambda item: item[1])
+                              if key[0] == capability and value[0] == signature and (target is None or key[2] == target)),
+                             key=lambda item: item[1])
             recent = copy.deepcopy(records[-1]) if records else None
             executions = [copy.deepcopy(value[3]) for value in records]
         connection = "unknown" if remote else "not_required"

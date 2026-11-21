@@ -21,19 +21,20 @@ def planning_status(services):
     return "\n".join(lines)
 
 
-def model_capability(services):
+def model_capability(services, model=None):
     cfg = services.settings.section("llm")
-    profile = model_profile(cfg["model"], cfg.get("model_limits")) or {}
+    selected = cfg["model"] if model is None else model
+    profile = model_profile(selected, cfg.get("model_limits")) or {}
     try:
         parsed = urlsplit(cfg["base_url"])
         local = is_local_model_host(parsed.hostname or "")
-        configured = bool(parsed.hostname and parsed.scheme in {"http", "https"} and cfg["model"]
+        configured = bool(parsed.hostname and parsed.scheme in {"http", "https"} and selected
                           and (cfg.get("api_key") or local))
     except ValueError:
         configured = False
     return dict(id="llm", name="大语言模型", kind="llm", configured=configured,
                 operations={"chat": True, "tools": profile.get("tools"), "vision": profile.get("vision")},
-                **services.operations.view("llm", cfg, remote=True))
+                **services.operations.view("llm", cfg, remote=True, target=model))
 
 
 def snapshot(services):

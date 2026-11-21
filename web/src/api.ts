@@ -4,7 +4,7 @@ import type { RuntimeOverview } from './runtime-overview.ts'
 import type { ConversationList, GenerationOptions, RunPage, RunSummary } from './types'
 import type { CreationStage, ValidationBrief, IterationFeedback, IterationFeedbackInput, IterationDraft } from './types'
 import type {
-  CapabilityInventory, DoctorTask, ProjectDoctorReport,
+  CapabilityInventory, DoctorScope, DoctorTask, ProjectDoctorReport,
   CanvasApplyResult, CanvasCompile, CanvasDoc, CanvasExtract, CanvasModelPolicy, CanvasNode, CanvasProposal, CanvasRunResult,
   CommerceProduct,
   CommerceState,
@@ -221,7 +221,7 @@ export const api = {
   roles: () => request<Role[]>('GET', '/api/roles'),
   engines: () => request<Engine[]>('GET', '/api/engines'),
   capabilityStatus: () => request<CapabilityInventory>('GET', '/api/capabilities/status'),
-  projectDoctor: (pid: string, task: DoctorTask) => request<ProjectDoctorReport>('GET', `/api/projects/${enc(pid)}/doctor?task=${enc(task)}`),
+  projectDoctor: (pid: string, task: DoctorTask, scope: DoctorScope = 'expert') => request<ProjectDoctorReport>('GET', `/api/projects/${enc(pid)}/doctor?task=${enc(task)}&scope=${enc(scope)}`),
   enginePaths: () => request<EnginePaths>('GET', '/api/engines/paths'),
   toolchains: () => request<Record<string, ToolchainEnvironment>>('GET', '/api/engines/toolchains'),
   providers: () => request<Providers>('GET', '/api/providers'),

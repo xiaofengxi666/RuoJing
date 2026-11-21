@@ -207,6 +207,46 @@ def test_project_doctor_scopes_checks_and_cli_exit_status(tmp_path, monkeypatch,
         assert "browser.exe" in capsys.readouterr().out
 
 
+def test_project_doctor_checks_engineer_canvas_and_fusion_request_models(tmp_path, monkeypatch):
+    from ruojing.runtime.agent import Agent
+    from ruojing.runtime.tools import registry
+    from test_canvas import node
+    from test_llm import client, event
+
+    monkeypatch.setenv("RUOJING_HOME", str(tmp_path))
+    with creator_client(monkeypatch) as http:
+        svc = http.app.state.services
+        pid = http.post("/api/projects", json={"name": "routes", "engine": "web", "dimension": "2d"}).json()["id"]
+        cfg = {"base_url": "http://localhost/v1", "model": "default-model", "role_models": {"engineer": "engineer-model"},
+               "model_limits": [dict(pattern=name, tools=tools, context_window=32768, max_output=2048)
+                                for name, tools in (("default-model", True), ("engineer-model", False), ("node-model", True))]}
+        svc.settings.update({"llm": cfg})
+        path = f"/api/projects/{pid}"
+        report = http.get(path + "/doctor").json()
+        assert report["models"][0]["source"] == "llm.role_models.engineer" and report["checks"][1]["status"] == "fail"
+        ctx = ToolContext(svc, pid, role="web_engineer")
+        model, sent = client(monkeypatch, [httpx.Response(200, text=event({"content": "done"}, "stop")) for _ in range(4)])
+        model._config = lambda: svc.settings.section("llm")
+        def dispatch():
+            return asyncio.run(Agent(svc.roles[ctx.role], model, registry, ctx, system="fixture").run("check route"))
+        assert dispatch().termination_reason == "model_capability" and not sent
+        graph = node("rule", "rule", data={"when": "start", "then": "play"})
+        graph["exec"] = {"model": "node-model"}
+        http.put(path + "/canvas", json={"doc": {"nodes": [graph], "edges": []}}).raise_for_status()
+        report = http.get(path + "/doctor?scope=canvas").json()
+        ctx.state["model_override"] = "node-model"
+        assert dispatch().status == "completed"
+        assert report["models"][0] == dict(role="web_engineer", model=sent[-1]["model"], source="canvas.node.model", node_ids=["rule"])
+        assert report["checks"][1]["status"] == "ok"
+        fusion = dict(enabled=True, lead_model="lead", executor_model="worker")
+        svc.settings.update({"llm": {"team_fusion": fusion}})
+        ctx.state = {"team_fusion": fusion}
+        for item in http.get(path + "/doctor?scope=team").json()["models"]:
+            ctx.role = item["role"]
+            assert dispatch().status == "completed"
+            assert item["model"] == sent[-1]["model"] == ("worker" if ctx.role == "web_engineer" else "lead")
+
+
 @pytest.mark.parametrize("status", [401, 429, 503])
 def test_poll_failure_does_not_claim_a_remote_generation_was_stopped(status):
     from ruojing.providers.model3d import Model3DError, _poll
