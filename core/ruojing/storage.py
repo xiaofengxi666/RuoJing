@@ -318,6 +318,15 @@ class Storage:
         shutil.rmtree(directory)
         self.run_index.ready = False
 
+    def discard_project_copy(self, project, parent_directory):
+        """Remove a failed copy, including its newly allocated external workspace."""
+        self.delete_project(project["id"])
+        if project.get("workspace_path") and project.get("source") == "created" and parent_directory:
+            directory = Path(project["workspace_path"])
+            if (directory.resolve().parent == Path(parent_directory).resolve()
+                    and not directory.is_symlink() and not getattr(directory, "is_junction", lambda: False)()):
+                shutil.rmtree(filesystem_path(directory))
+
     # ---- assets ---------------------------------------------------------------------------------
     def url(self, pid: str, path: Path | None) -> str | None:
         if path is None:

@@ -95,6 +95,62 @@ def test_skill_binding_freezes_content_and_uses_new_project_owned_identity(creat
     assert services.workspaces.get(other["id"])["skills"] == []
 
 
+@pytest.mark.parametrize("accepted", [False, True])
+def test_history_fork_starts_independent_and_unaccepted(creator, accepted):
+    from ruojing.runtime.rollout import SessionJournal, rollout_dir
+
+    store = creator.app.state.services.storage
+    source, verified, run = accepted_source(creator)
+    pid = source["id"]
+    path = "src/config.js"
+    old = store.read_game_file(pid, path)
+    version = verified
+    if not accepted:
+        old = "speed = 8"
+        store.write_game_file(pid, path, old)
+        version = store.history.capture(pid, kind="manual", label="速度 8")
+    journal = SessionJournal(rollout_dir(store, pid, run["id"]),
+                             dict(project_id=pid, run_id=run["id"], session_id="paid", role="worker"))
+    journal.append("checkpoint", {"messages": [], "execution": {"background_jobs": {"one": {"id": "pending-image"}}}})
+    store.write_game_file(pid, path, "speed = 10")
+    route = f"/api/projects/{pid}/versions/{version['id']}/fork"
+    assert creator.post(route, headers={"Authorization": ""}).status_code == 401
+    response = creator.post(route)
+    assert response.status_code == 201, response.text
+    child = response.json()
+    cid = child["id"]
+    assert cid != pid and child["history_source"] == dict(project_id=pid, project_name=source["name"],
+        version_id=version["id"], revision=version["revision"], label=version["label"])
+    assert store.read_game_file(cid, path) == old and store.read_game_file(pid, path) == "speed = 10"
+    assert store.read_game_bytes_snapshot(cid, "assets/pixel.bin")[0] == b"\0\xff\x01"
+    [initial] = store.history.list(cid)
+    assert initial["revision"] == version["revision"] and not initial["accepted"] and initial["parent_id"] is None
+    assert store.list_runs(cid) == [] and not (store.project_dir(cid) / "runtime").exists()
+    assert creator.get(f"/api/projects/{cid}/template-sources").json()["versions"] == []
+    store.write_game_file(cid, path, "child edit")
+    assert store.read_game_file(pid, path) == "speed = 10"
+    assert creator.delete(f"/api/projects/{cid}").is_success
+    store.write_game_file(pid, path, "speed = 12")
+    assert store.read_game_file(pid, path) == "speed = 12" and journal.snapshot()["execution"]["background_jobs"]
+
+
+def test_failed_history_fork_cleans_only_new_project_and_workspace(creator, tmp_path, monkeypatch):
+    services = creator.app.state.services
+    store = services.storage
+    source, version, _ = accepted_source(creator)
+    parent = tmp_path / "games"
+    parent.mkdir()
+    (parent / "existing").mkdir()
+    services.settings.update({"creation": {"project_directory": str(parent)}})
+    def fail(pid, name, data):
+        raise OSError("fixture: copy interrupted")
+    monkeypatch.setattr(store, "write_game_bytes", fail)
+    response = creator.post(f"/api/projects/{source['id']}/versions/{version['id']}/fork")
+    assert response.status_code == 409
+    assert [p["id"] for p in store.list_projects()] == [source["id"]]
+    assert [p.name for p in parent.iterdir()] == ["existing"]
+
+
 def test_only_accepted_versions_are_listed_and_saved(creator):
     project, version, _ = accepted_source(creator)
     store = creator.app.state.services.storage

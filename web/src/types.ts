@@ -267,6 +267,7 @@ export type Project = {
   directory?: string
   workspace_path?: string | null
   source?: 'created' | 'existing'
+  history_source?: { project_id: string; project_name: string; version_id: string; label: string; revision: string }
   history_error?: string
   quality?: GameQuality
   id: string

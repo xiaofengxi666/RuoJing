@@ -191,6 +191,27 @@ class Services:
             self.engine_for(project).scaffold(game_dir, project)
         self.refresh_preview(pid)
 
+    def fork_project_version(self, pid: str, vid: str) -> dict:
+        store = self.storage
+        with store._lock:
+            source = store.get_project(pid)
+            version = store.history.get(pid, vid)
+            parent_directory = self.settings.get("creation.project_directory", "")
+            project = store.create_project(source["name"][:75] + " · 试做", source["engine"], source["dimension"],
+                                           source.get("description", ""), source.get("quality", "high"),
+                                           parent_directory=parent_directory)
+            child_id = project["id"]
+            try:
+                for name, entry in version["files"].items():
+                    store.write_game_bytes(child_id, name, store.history.blob(pid, entry))
+                store.update_project(child_id, history_source=dict(project_id=pid, project_name=source["name"],
+                                     version_id=vid, label=version["label"], revision=version["revision"]))
+                store.history.capture(child_id, kind="fork", label=f"试做起点 · {version['label']}")
+                return self.refresh_preview(child_id)
+            except Exception:
+                store.discard_project_copy(project, parent_directory)
+                raise
+
     def refresh_preview(self, pid: str) -> dict:
         project = self.storage.get_project(pid)
         preview = self.engine_for(project).preview_path(self.storage.game_dir(pid))

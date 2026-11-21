@@ -268,9 +268,10 @@ class GameTemplates:
             record = self.get(identity)
             prompt = self.remix_prompt(record, body)
             files = self.files(record)
+            parent_directory = self.services.settings.get("creation.project_directory", "")
             project = self.storage.create_project(body.name, record.engine, record.dimension, record.description,
                 self.services.settings.get("creation.quality", "high"),
-                parent_directory=self.services.settings.get("creation.project_directory", ""))
+                parent_directory=parent_directory)
             pid = project["id"]
             try:
                 for name, data in files.items():
@@ -286,12 +287,6 @@ class GameTemplates:
                     source_revision=record.source.revision, source_version_id=record.source.version_id))
                 self.storage.history.capture(pid, kind="template", label=f"从模板创建：{record.name}")
             except Exception:
-                self.storage.delete_project(pid)
-                # Only the newly allocated directory is owned by this operation; never touch the source game.
-                if project.get("workspace_path"):
-                    directory = Path(project["workspace_path"])
-                    parent = Path(self.services.settings.get("creation.project_directory", "")).resolve()
-                    if directory.resolve().parent == parent and not directory.is_symlink() and not getattr(directory, "is_junction", lambda: False)():
-                        shutil.rmtree(filesystem_path(directory))
+                self.storage.discard_project_copy(project, parent_directory)
                 raise
             return dict(project=self.services.refresh_preview(pid), prompt=prompt)

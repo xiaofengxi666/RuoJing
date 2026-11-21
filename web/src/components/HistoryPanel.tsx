@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { History, Moon, RefreshCw, RotateCcw } from 'lucide-react'
+import { GitFork, History, Moon, RefreshCw, RotateCcw } from 'lucide-react'
 import { api, errMsg } from '../api'
 import { useEvents, type Subscribe } from '../events'
 import type { MemoryDream, Project, ProjectBaseline, ProjectMemory, ProjectVersion, VersionDetail } from '../types'
@@ -11,12 +11,12 @@ import { ValidationBriefSummary } from './ValidationBriefEditor'
 import './history.css'
 import './workspace-settings.css'
 
-const kinds: Record<string, string> = { run_start: '运行前', run_end: '本轮产出', before_restore: '恢复前备份', restore: '恢复记录', example: '示例初始版本', template: '模板初始版本', canvas: '画布同步', playtest: '真人试玩版本' }
+const kinds: Record<string, string> = { run_start: '运行前', run_end: '本轮产出', before_restore: '恢复前备份', restore: '恢复记录', example: '示例初始版本', template: '模板初始版本', fork: '试做初始版本', canvas: '画布同步', playtest: '真人试玩版本' }
 const memoryKinds = { decision: '设计决定', rejected: '否定方案', failure: '历史问题', correction: '用户修正' }
 const memoryStates: Record<string, string> = { resolved: ' · 已解决', superseded: ' · 已被取代', merged: ' · 已合并' }
 
-export default function HistoryPanel({ project, subscribe, onRestored }: {
-  project: Project; subscribe: Subscribe; onRestored: () => void
+export default function HistoryPanel({ project, subscribe, onRestored, onForked }: {
+  project: Project; subscribe: Subscribe; onRestored: () => void; onForked: (project: Project) => void
 }) {
   const [versions, setVersions] = useState<ProjectVersion[]>([])
   const [memories, setMemories] = useState<ProjectMemory[]>([])
@@ -65,6 +65,15 @@ export default function HistoryPanel({ project, subscribe, onRestored }: {
       if (request === selection.current) setDetail(result)
     } catch (e) { if (request === selection.current) setError(errMsg(e)) }
     finally { if (request === selection.current) setLoading(false) }
+  }
+  const fork = async () => {
+    if (!detail || busy) return
+    setBusy(true); setError('')
+    try {
+      const child = await api.forkVersion(project.id, detail.id)
+      if (mounted.current) onForked(child)
+    } catch (e) { if (mounted.current) setError(errMsg(e)) }
+    finally { if (mounted.current) setBusy(false) }
   }
   const restore = async () => {
     if (!detail || busy) return
@@ -130,6 +139,8 @@ export default function HistoryPanel({ project, subscribe, onRestored }: {
     <div className="panel-toolbar"><History size={18}/><strong>工程版本历史</strong><span className="grow"/>
       <button onClick={refresh} disabled={busy}><RefreshCw size={14}/>刷新版本</button></div>
     <p className="muted">每轮保存运行前后的工程，关联当轮验收与试玩记录。恢复前会自动备份当前状态。</p>
+    {project.history_source && <p>试做来源为「{project.history_source.project_name}」的「{project.history_source.label}」版本，
+      文件修订 <code>{project.history_source.revision.slice(0, 12)}</code>。本项目单独记录试玩和验收。</p>}
     {project.history_error && <p className="history-error" role="alert">上次恢复尚未完成：{project.history_error}</p>}
     {error && <p className="history-error" role="alert">{error}</p>}
     {notice && <p role="status">{notice}</p>}
@@ -201,6 +212,7 @@ export default function HistoryPanel({ project, subscribe, onRestored }: {
         {loading ? <p>正在读取差异…</p> : !detail ? <p className="muted">选择一个版本，查看工程改动与验收证据。</p> : <>
           <h3>{detail.label}</h3>
           <p className="muted">{detail.accepted ? '此快照通过了对应工程版本的验收。' : '此快照未标记为已验收。'} · {detail.changes.length} 个文件改动</p>
+          <button className="secondary" disabled={busy} onClick={fork}><GitFork size={14}/>从此版试做</button>
           <button className="secondary" disabled={busy || !revision || detail.revision === sourceRevision} onClick={() => setConfirming(true)}>
             <RotateCcw size={14}/>{detail.accepted ? '恢复到已验收版本' : '恢复此快照'}</button>
           {confirming && <div className="restore-confirm" role="group" aria-label="确认恢复工程">

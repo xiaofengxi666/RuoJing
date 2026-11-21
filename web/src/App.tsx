@@ -492,6 +492,10 @@ export default function App() {
                 onInitialDraftConsumed={() => setTemplateDraft(null)}
                 onTab={(tab) => setView({ kind: 'project', tab })}
                 onConfigure={tab => setView(tab === 'extensions' ? { kind: 'extensions' } : { kind: 'settings', tab })}
+                onForked={child => {
+                  setProjects(items => [child, ...items.filter(p => p.id !== child.id)])
+                  openProject(child.id, 'history')
+                }}
                 onProjectUpdated={updateProject}
                 onError={setError}
                 onDeleted={async () => {

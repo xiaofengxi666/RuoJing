@@ -154,6 +154,7 @@ export const api = {
   verifyProject: (pid: string, body: { request_id: string; expected_revision: string; acceptance: import('./types').AcceptanceContract; source_run_id?: string; max_run_tokens?: number }) =>
     request<Run>('POST', `/api/projects/${enc(pid)}/verifications`, body),
   version: (pid: string, vid: string) => request<VersionDetail>('GET', `/api/projects/${enc(pid)}/versions/${enc(vid)}`),
+  forkVersion: (pid: string, vid: string) => request<Project>('POST', `/api/projects/${enc(pid)}/versions/${enc(vid)}/fork`),
   restoreVersion: (pid: string, vid: string, expected_revision: string) => request<{ version: ProjectVersion; backup_id: string }>('POST', `/api/projects/${enc(pid)}/versions/${enc(vid)}/restore`, { expected_revision }),
   health: () => request<{ ok: boolean; version: string }>('GET', '/api/health'),
   runtimeOverview: () => request<RuntimeOverview>('GET', '/api/runtime/overview'),

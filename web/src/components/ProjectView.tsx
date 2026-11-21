@@ -63,13 +63,14 @@ type Props = {
   initialDraft?: string
   onInitialDraftConsumed?: () => void
   onTab: (tab: Tab) => void
+  onForked: (p: Project) => void
   onProjectUpdated: (p: Project) => void
   onError: (message: string) => void
   onDeleted: () => void
   onConfigure: (tab: DoctorSettings) => void
 }
 
-export default function ProjectView({ project, events, tab, initialRunId, onInitialRunConsumed, initialDraft, onInitialDraftConsumed, onTab, onProjectUpdated, onError, onDeleted, onConfigure }: Props) {
+export default function ProjectView({ project, events, tab, initialRunId, onInitialRunConsumed, initialDraft, onInitialDraftConsumed, onTab, onProjectUpdated, onForked, onError, onDeleted, onConfigure }: Props) {
   const { engines } = useMeta()
   const notify = useToast()
   const { subscribe, connected } = events
@@ -312,7 +313,7 @@ export default function ProjectView({ project, events, tab, initialRunId, onInit
         {tab === 'workspace' && <WorkspacePanel project={project} subscribe={subscribe} onBuilt={refreshProject} />}
         {tab === 'play' && <PlayPanel project={project} active={active} versionSignal={`${latest?.id}:${latest?.status}:${versionTick}`} onRefresh={refreshProject} onOpenTab={onTab} onAskFix={askFix} onIterationDraft={nextIteration} />}
         {tab === 'commerce' && <CommercePanel key={project.id} project={project} active={active} />}
-        {tab === 'history' && <HistoryPanel key={project.id} project={project} subscribe={subscribe} onRestored={refreshProject} />}
+        {tab === 'history' && <HistoryPanel key={project.id} project={project} subscribe={subscribe} onRestored={refreshProject} onForked={onForked} />}
         {tab === 'context' && <WorkspaceSettingsPanel key={project.id} project={project} subscribe={subscribe} onHistory={() => onTab('history')} onRuns={() => onTab('team')} onConfigure={onConfigure}/>}
       </div>
     </div>

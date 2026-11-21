@@ -45,6 +45,18 @@ async def version(request: Request, pid: str, vid: str):
         raise HTTPException(409, str(error)) from None
 
 
+@router.post("/versions/{vid}/fork", status_code=201)
+def fork_version(request: Request, pid: str, vid: str):
+    try:
+        return request.app.state.services.fork_project_version(pid, vid)
+    except KeyError:
+        raise HTTPException(404, "项目或版本不存在") from None
+    except ValueError as error:
+        raise HTTPException(409, str(error)) from None
+    except OSError:
+        raise HTTPException(409, "无法复制快照文件，请检查版本文件和项目目录") from None
+
+
 class RestoreIn(BaseModel):
     expected_revision: str = Field(pattern=r"^[a-f0-9]{64}$")
 
