@@ -123,6 +123,8 @@ Agent 返回结构化 `status`、`termination_reason`、`steps`、`artifacts`、
 
 ## 长上下文、工具输出与恢复
 
+- 工具输出及归档分页采用当前任务模型有效窗口的四分之一，并遵守能力表中更低的工具上限。服务端已报告的窗口按任务和模型保存，续跑时同样生效。
+- 工具回执按调用保存到本地检查点。规则摘要把失败写入“错误与修复”，成功读取中出现的“错误”字样仍属于读取内容。模型摘要可使用同一批回执，后台任务分别记录提交和最终结果。旧检查点通过日志中可明确匹配的完成记录还原状态。
 参考 DeepSeek Harness 的 `packages/compaction/compaction-basic/src/summarizer.ts`、`packages/compaction/compaction-tool-result-pruner/src/index.ts`、`packages/spill/spill-policy`、`packages/llm/llm-retry`、`packages/guard/repeat-tool-reminder`、`packages/llm/token-meter`、`packages/llm/llm-deepseek/src/translate.ts`，以及 Codex 的 `codex-rs/core/src/compact.rs`、`codex-rs/core/src/tools/parallel.rs`、`codex-rs/core/src/session/turn.rs` 和 `codex-rs/http-client/src/retry_after.rs`，若境采用以下机制。实现沿用 Python 运行时，未引入参考项目的依赖或复制其整个执行循环。
 
 - **完整输出可回读。** 工具结果同时受 12000 字符和当前模型窗口四分之一的估算 Token 上限约束。模型能力表可用 `tool_output_tokens` 进一步限制单条结果（256–12000，留空为自动）。超限时保存脱敏后的全文，向模型返回首尾节选和 `read_tool_output` 引用。每个回读页遵守同一上限，按 `next_offset` 可还原全文。归档失败时保留工具原有的执行结果。
@@ -223,6 +225,8 @@ Web 专家团在桌面试玩之后断线时，桌面报告随检查点保存。�
 价格由 `llm.model_prices` 配置，默认空表；地址（忽略末尾 `/`）和模型完整名称精确匹配。每次请求记录价格快照，工具视觉请求另有 `model.call` 日志，在工具完成与下次检查点之间中断仍可恢复。预算账本复用响应时保留原价格和请求身份，同一响应不重复计费。跨币种分别汇总，不换汇，不按费用金额停止运行；已有 Token 预算是独立机制。完整计价公式和未知情况见 [用量与成本](workspace-runtime.md#用量与成本)。
 
 ## 按任务审阅行级差异
+
+「最终改动」按文件汇总本任务的写入。改回原内容显示「已还原」，临时文件显示「新建后删除」。记录截断、日志缺失或相邻修订接不上时显示「需核对」，逐次写入仍可在操作明细中展开。
 
 任务详情的「查看行级差异」按实际修改顺序显示新增、修改、删除及 unified diff。捕获发生在工具执行范围内的 `Storage` 写锁中，保存每次修改当时的前后字节、SHA-256、大小、任务、角色和工具。不是在任务开始/结束时比较整个工程，因此同一文件被其他任务交错修改时不会混淆归属。
 
