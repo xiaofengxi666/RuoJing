@@ -51,6 +51,11 @@ const SIDEBAR_KEY = 'ruojing.sidebarCollapsed'
 const CREATION_SCOPE = API_BASE || window.location.origin
 // 特效页按需加载，面包屑只取分类名，不在首屏引入特效渲染代码。
 const EFFECT_FAMILY_LABEL: Record<EffectFamily | 'arena', string> = { pixel: '像素特效', '2d': '2D 特效', '3d': '3D 特效', own: '自制特效', arena: '特效训练场' }
+const ECOSYSTEM_SECTIONS = [
+  { kind: 'development', label: '生态开发' },
+  { kind: 'experts', label: '专家中心' },
+  { kind: 'skills', label: '技能中心' },
+] as const
 
 const storedTab = (): Tab => {
   const t = localStorage.getItem(TAB_KEY)
@@ -311,6 +316,8 @@ export default function App() {
   const openGameEffects = () => setView({ kind: 'effects' })
   const openEffectFamily = (category: EffectFamily | 'arena') => setView({ kind: 'effects', category })
   const openPixelEffects = () => openEffectFamily('pixel')
+  const ecosystemSection = ECOSYSTEM_SECTIONS.find(section => section.kind === view.kind)
+  const openEcosystem = () => setView({ kind: 'development' })
 
   const crumbs = () => {
     if (view.kind === 'home') return null
@@ -348,7 +355,11 @@ export default function App() {
       <>
         <button onClick={() => setView({ kind: 'home' })}>创作首页</button>
         <ChevronRight size={12} />
-        <span>{view.kind === 'settings' ? '设置' : view.kind === 'updates' ? '应用更新' : view.kind === 'experts' ? '专家中心' : view.kind === 'skills' ? '技能中心' : view.kind === 'extensions' ? '扩展中心' : view.kind === 'development' ? '生态开发' : view.kind === 'community' ? '社区' : view.kind === 'canvas' ? '创作画布' : '使用指南'}</span>
+        {ecosystemSection ? <>
+          <button onClick={openEcosystem}>生态</button>
+          <ChevronRight size={12} />
+          <span>{ecosystemSection.label}</span>
+        </> : <span>{view.kind === 'settings' ? '设置' : view.kind === 'updates' ? '应用更新' : view.kind === 'extensions' ? '扩展中心' : view.kind === 'community' ? '社区' : view.kind === 'canvas' ? '创作画布' : '使用指南'}</span>}
       </>
     )
   }
@@ -366,9 +377,10 @@ export default function App() {
             onGuide={() => setView({ kind: 'guide' })}
             onCommunity={() => setView({ kind: 'community' })}
             onCanvas={() => setView({ kind: 'canvas' })}
-            onCapability={kind => setView({ kind })}
+            onExtensions={() => setView({ kind: 'extensions' })}
             onEffects={openGameEffects}
-            onDevelopment={() => setView({ kind: 'development' })}
+            ecosystemActive={!!ecosystemSection}
+            onEcosystem={openEcosystem}
           />
           {compact && mobileNavOpen && <button className="sidebar-backdrop" tabIndex={-1} aria-label="关闭项目导航" onClick={() => setMobileNavOpen(false)} />}
           <Sidebar
@@ -426,6 +438,15 @@ export default function App() {
                 <button className="btn" disabled={creating} onClick={() => void dismissCreation(attempt.id)}>关闭此请求</button>
               </section>)}
             </div>}
+
+            {ecosystemSection && (
+              <nav className="ecosystem-nav" aria-label="生态导航">
+                {ECOSYSTEM_SECTIONS.map(({ kind, label }) => (
+                  <button key={kind} aria-current={ecosystemSection.kind === kind ? 'page' : undefined}
+                    onClick={() => { if (view.kind !== kind) setView({ kind }) }}>{label}</button>
+                ))}
+              </nav>
+            )}
 
             {view.kind === 'settings' ? (
               <SettingsPage initialTab={view.tab} onSaved={reloadMeta} />

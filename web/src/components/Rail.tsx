@@ -1,6 +1,5 @@
-import { ArrowDownToLine, Blocks, CircleHelp, FolderOpen, Moon, Puzzle, Settings, Sparkles, Users, Users2, WandSparkles, Workflow } from 'lucide-react'
+import { ArrowDownToLine, CircleHelp, FolderOpen, Moon, Puzzle, Settings, Sparkles, Users2, WandSparkles, Workflow } from 'lucide-react'
 import type { View } from '../App'
-import type { CapabilityKind } from './CapabilityPage'
 
 type Props = {
   view: View
@@ -11,12 +10,13 @@ type Props = {
   onGuide: () => void
   onCommunity: () => void
   onCanvas: () => void
-  onCapability: (kind: CapabilityKind) => void
+  onExtensions: () => void
   onEffects: () => void
-  onDevelopment: () => void
+  ecosystemActive: boolean
+  onEcosystem: () => void
 }
 
-export default function Rail({ view, onHome, onProjects, onSettings, onUpdates, onGuide, onCommunity, onCanvas, onCapability, onEffects, onDevelopment }: Props) {
+export default function Rail({ view, onHome, onProjects, onSettings, onUpdates, onGuide, onCommunity, onCanvas, onExtensions, onEffects, ecosystemActive, onEcosystem }: Props) {
   const item = (active: boolean, label: string) => ({
     className: 'rail-item' + (active ? ' active' : ''),
     'aria-label': label,
@@ -41,10 +41,8 @@ export default function Rail({ view, onHome, onProjects, onSettings, onUpdates, 
         <Workflow size={19} /><span>画布</span>
       </button>
       <button {...item(view.kind === 'effects', '游戏特效')} onClick={onEffects}><WandSparkles size={19}/><span>特效</span></button>
-      <button {...item(view.kind === 'experts', '专家中心')} onClick={() => onCapability('experts')}><Users size={19}/><span>专家</span></button>
-      <button {...item(view.kind === 'skills', '技能中心')} onClick={() => onCapability('skills')}><Blocks size={19}/><span>技能</span></button>
-      <button {...item(view.kind === 'extensions', '扩展中心')} onClick={() => onCapability('extensions')}><Puzzle size={19}/><span>扩展</span></button>
-      <button {...item(view.kind === 'development', '生态开发')} onClick={onDevelopment}><Moon size={19}/><span>生态</span></button>
+      <button {...item(ecosystemActive, '生态')} onClick={onEcosystem}><Moon size={19}/><span>生态</span></button>
+      <button {...item(view.kind === 'extensions', '扩展中心')} onClick={onExtensions}><Puzzle size={19}/><span>扩展</span></button>
       <button {...item(view.kind === 'community', '创作者社区')} onClick={onCommunity}>
         <Users2 size={19} /><span>社区</span>
       </button>

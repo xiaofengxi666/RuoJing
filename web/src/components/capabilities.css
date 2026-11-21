@@ -1,3 +1,10 @@
+@media (max-width: 360px) {
+  body:has(.ecosystem-nav) { min-width: 0; }
+}
+.ecosystem-nav { display: flex; flex: none; gap: 4px; padding: 0 clamp(8px, 3vw, 40px); background: var(--bg-panel); border-bottom: 1px solid var(--border); }
+.ecosystem-nav button { padding: 10px clamp(7px, 1.5vw, 18px); border-bottom: 2px solid transparent; color: var(--text-dim); font-size: 13px; }
+.ecosystem-nav button:hover { color: var(--text); background: var(--bg-hover); }
+.ecosystem-nav button[aria-current='page'] { border-bottom-color: var(--brand-ink); color: var(--brand-ink); font-weight: 600; }
 .capability-body { max-width: 1140px; margin: 0 auto; }
 .capability-tabs { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; border-bottom: 1px solid var(--border); padding-bottom: 16px; margin-bottom: 26px; }
 .capability-tabs button { display: inline-flex; gap: 8px; align-items: center; padding: 10px 16px; border-radius: 9px; color: var(--text-dim); font-size: 12px; }

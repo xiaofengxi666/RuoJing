@@ -245,7 +245,7 @@
 .development-editor-toolbar small { display: block; margin-top: 4px; color: var(--text-dim); font-size: 11px; line-height: 1.7; }
 .development-editor-tools { display: flex; flex-wrap: wrap; gap: 7px; }
 .development-json { display: block; width: 100%; min-height: 530px; resize: vertical; padding: 16px; color: var(--text-2); border: 1px solid var(--border-strong); border-radius: 10px; background: var(--surface); font: 12px/1.9 var(--mono); white-space: pre; tab-size: 2; }
-.development-save { position: sticky; bottom: calc(-1 * var(--development-pad-bottom)); z-index: 3; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 12px; align-items: center; padding: 14px var(--development-panel-pad); margin: 26px calc(-1 * var(--development-panel-pad)) calc(-1 * var(--development-panel-pad)); border-top: 1px solid var(--border); border-radius: 0 0 14px 14px; background: var(--bg-panel); box-shadow: 0 -4px 16px #00000004; }
+.development-save { position: sticky; bottom: calc(-1 * var(--development-pad-bottom)); z-index: 3; display: flex; flex-wrap: wrap; gap: 12px; align-items: center; padding: 14px var(--development-panel-pad); margin: 26px calc(-1 * var(--development-panel-pad)) calc(-1 * var(--development-panel-pad)); border-top: 1px solid var(--border); border-radius: 0 0 14px 14px; background: var(--bg-panel); box-shadow: 0 -4px 16px #00000004; }
 .development-save.has-changes { border-top-color: var(--brand-line); background: var(--brand-wash); }
 .development-save > span { color: var(--text-dim); font-size: 12px; line-height: 1.7; }
 .development-save.has-changes > span { color: var(--brand-ink); font-weight: 500; }

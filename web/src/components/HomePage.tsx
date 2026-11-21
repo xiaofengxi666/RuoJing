@@ -213,7 +213,7 @@ export default function HomePage({ projects, busy, onStart, onOpenProject, onPro
   const [quality, setQuality] = useState<GameQuality>(() => (localStorage.getItem(HOME_QUALITY_KEY) as GameQuality | null) ?? 'high')
   const hasSavedQuality = useRef(localStorage.getItem(HOME_QUALITY_KEY) !== null)
   const qualityInitialized = useRef(false)
-  const [mode, setMode] = useState<RunMode>(() => (localStorage.getItem(HOME_MODE_KEY) as RunMode | null) ?? 'agent')
+  const [mode, setMode] = useState<RunMode>(() => initialTeam ? 'team' : (localStorage.getItem(HOME_MODE_KEY) as RunMode | null) ?? 'agent')
   const [expertRoles, setExpertRoles] = useState<string[] | null>(null)
   const [generation, setGeneration] = useState<GenerationOptions>({ image: false, model3d: false })
   const [workflow, setWorkflow] = useState<WorkflowMode>('auto')

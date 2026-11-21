@@ -28,7 +28,7 @@ export function useUnsaved(dirty: boolean, guardCategories = false) {
     const guard = (event: MouseEvent) => {
       if (!dirty || guardedClicks.has(event) || !(event.target instanceof Element)) return
       // Guard workspace navigation; settings categories preserve their shared form state.
-      if (event.target.closest('.rail button, .sidebar button, .main-top button' + (guardCategories ? ', [data-settings-tab]:not([aria-current="page"])' : ''))) {
+      if (event.target.closest('.rail button, .sidebar button, .main-top button, .ecosystem-nav button:not([aria-current="page"])' + (guardCategories ? ', [data-settings-tab]:not([aria-current="page"])' : ''))) {
         guardedClicks.add(event)
         if (!window.confirm('有尚未保存的修改，确定离开吗？')) {
           event.preventDefault(); event.stopImmediatePropagation()
