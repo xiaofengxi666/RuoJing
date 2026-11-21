@@ -116,6 +116,65 @@ def test_reported_window_compacts_history_and_reserves_output_without_replaying_
     assert not svc.settings.get("llm.model_limits")
 
 
+def test_learned_window_limits_tool_output_and_pages_after_restart(services):
+    from dataclasses import replace
+    from ruojing.runtime.agent import Agent
+    from ruojing.runtime.rollout import RunPaused
+
+    ctx = context(services)
+    svc = ctx.services
+    svc.settings.update({"llm": {"model": "local-fixture"}, "agent": {"llm_compaction": False}})
+    role = replace(svc.roles["web_engineer"], tools=["read_file", "read_tool_output"])
+    payload = "界" * 7000
+    svc.storage.write_game_file(ctx.project_id, "notes.txt", payload)
+    errors = iter([LLMError("window", code="context_limit", context_window=8192),
+                   LLMError("pause", code="rate_limited")])
+
+    def pause(messages, tools):
+        raise next(errors)
+
+    svc.model.script = pause
+    with pytest.raises(RunPaused):
+        asyncio.run(Agent(role, svc.model, registry, ctx, system="fixture").run("read"))
+    assert ctx.output_token_limit() == 2048
+    svc.settings.update({"llm": {"model": "other-fixture"}})
+    switched = replace(ctx, state={}, reported_windows={})
+    def pause_other(messages, tools):
+        raise LLMError("pause", code="rate_limited")
+    svc.model.script = pause_other
+    with pytest.raises(RunPaused):
+        asyncio.run(Agent(role, svc.model, registry, switched, system="fixture").run("read"))
+    assert switched.output_model == "other-fixture" and switched.output_token_limit() == MAX_OUTPUT
+    svc.settings.update({"llm": {"model": "local-fixture"}})
+    restored = replace(ctx, state={}, reported_windows={})
+    svc.model.script = lambda messages, tools: reply("done")
+    assert asyncio.run(Agent(role, svc.model, registry, restored, system="fixture").run("read")).status == "completed"
+    assert restored.output_token_limit() == 2048
+
+    def pages(target):
+        ref = target.archive_text(payload)
+        parts, offset = [], 0
+        while offset is not None:
+            ok, result = asyncio.run(registry.call(target, "read_tool_output", dict(reference=ref, offset=offset, limit=4000), ["read_tool_output"]))
+            assert ok and estimate_text_tokens(result.text) <= target.output_token_limit()
+            page = json.loads(result.text)
+            parts.append(page["content"])
+            offset = page["next_offset"]
+        assert "".join(parts) == payload
+        return list(map(len, parts))
+
+    ok, result = asyncio.run(registry.call(restored, "read_file", {"path": "notes.txt"}, ["read_file"]))
+    assert ok and "read_tool_output" in result.text and estimate_text_tokens(result.text) <= 2048
+    learned_pages = pages(restored)
+    assert learned_pages[0] == 2000
+    profile = {"pattern": "local-fixture", "context_window": 8192, "max_output": 2048}
+    svc.settings.update({"llm": {"model_limits": [profile]}})
+    configured = replace(restored, reported_windows={})
+    assert configured.output_token_limit() == 2048 and pages(configured) == learned_pages
+    svc.settings.update({"llm": {"model_limits": [{**profile, "tool_output_tokens": 256}]}})
+    assert restored.output_token_limit() == 256 and pages(restored)[0] < learned_pages[0]
+
+
 def test_user_model_limits_override_builtin_windows_and_output_caps():
     overrides = [{"pattern": "qwen", "context_window": 32_000, "max_output": 2_048, "vision": True}]
     assert model_context_window("qwen-plus", overrides=overrides) == 32_000

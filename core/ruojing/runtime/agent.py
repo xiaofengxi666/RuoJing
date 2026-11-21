@@ -441,6 +441,7 @@ class Agent:
 
     async def _run(self, task: str, result: AgentResult) -> AgentResult:
         self.ctx.output_model = self._request_models()[0]
+        self.ctx.reported_windows = self.execution.setdefault("reported_windows", {})
         messages, state = self._history, self.execution
         tools = self.registry.specs(self.allowed_tools, guides=self.ctx.harness.tool_guides if self.ctx.harness else None, ctx=self.ctx)
         system_messages = [message for message in messages if message.get("role") == "system"]
@@ -983,6 +984,8 @@ class Agent:
             raise
 
     async def _sample(self, messages, tools, result: AgentResult, *, purpose=None):
+        self.ctx.output_model = self._model_name(purpose or self.model_purpose) or self.ctx.services.settings.get("llm.model")
+
         async def retry(data):
             await self._cancel_prewarmed()
             nonlocal prewarm_barrier
