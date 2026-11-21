@@ -1,0 +1,525 @@
+{
+  "date": "2026-11-21",
+  "base_url": "https://8888.name/v1",
+  "model": "gpt-6.2-astra",
+  "runs": [
+    {
+      "run": "run_7244ca35036c",
+      "status": "failed",
+      "tools": [
+        [
+          "read_project",
+          true
+        ],
+        [
+          "read_notes",
+          true
+        ],
+        [
+          "write_file",
+          true
+        ],
+        [
+          "read_file",
+          true
+        ],
+        [
+          "bundle_web_game",
+          true
+        ],
+        [
+          "play_game",
+          true
+        ],
+        [
+          "read_file",
+          true
+        ],
+        [
+          "delete_file",
+          true
+        ],
+        [
+          "engine_validate",
+          true
+        ],
+        [
+          "play_game",
+          true
+        ],
+        [
+          "play_game",
+          true
+        ],
+        [
+          "engine_run",
+          true
+        ]
+      ],
+      "calls": [
+        {
+          "model": "gpt-6.2-astra",
+          "purpose": "task",
+          "status": "completed",
+          "sent_reasoning_effort": "max",
+          "reasoning_effort": "max",
+          "network_attempts": 1,
+          "prompt_tokens": 18422,
+          "completion_tokens": 53,
+          "finish_reason": "tool_calls",
+          "elapsed_ms": 5095
+        },
+        {
+          "model": "gpt-6.2-astra",
+          "purpose": "task",
+          "status": "completed",
+          "sent_reasoning_effort": "max",
+          "reasoning_effort": "max",
+          "network_attempts": 1,
+          "prompt_tokens": 19950,
+          "completion_tokens": 14,
+          "finish_reason": "tool_calls",
+          "post_tool_waits": [
+            {
+              "first_event": "tool_calls",
+              "wait_ms": 4148
+            }
+          ],
+          "elapsed_ms": 4184
+        },
+        {
+          "model": "gpt-6.2-astra",
+          "purpose": "task",
+          "status": "completed",
+          "sent_reasoning_effort": "max",
+          "reasoning_effort": "max",
+          "network_attempts": 1,
+          "prompt_tokens": 19979,
+          "completion_tokens": 2826,
+          "finish_reason": "tool_calls",
+          "post_tool_waits": [
+            {
+              "first_event": "reasoning_content",
+              "wait_ms": 13194
+            }
+          ],
+          "elapsed_ms": 63112
+        },
+        {
+          "model": "gpt-6.2-astra",
+          "purpose": "task",
+          "status": "completed",
+          "sent_reasoning_effort": "max",
+          "reasoning_effort": "max",
+          "network_attempts": 1,
+          "prompt_tokens": 20768,
+          "completion_tokens": 73,
+          "finish_reason": "tool_calls",
+          "post_tool_waits": [
+            {
+              "first_event": "reasoning_content",
+              "wait_ms": 7361
+            }
+          ],
+          "elapsed_ms": 7425
+        },
+        {
+          "model": "gpt-6.2-astra",
+          "purpose": "task",
+          "status": "completed",
+          "sent_reasoning_effort": "max",
+          "reasoning_effort": "max",
+          "network_attempts": 1,
+          "prompt_tokens": 21696,
+          "completion_tokens": 1227,
+          "finish_reason": "tool_calls",
+          "post_tool_waits": [
+            {
+              "first_event": "reasoning_content",
+              "wait_ms": 14881
+            }
+          ],
+          "elapsed_ms": 48011
+        },
+        {
+          "model": "gpt-6.2-astra",
+          "purpose": "task",
+          "status": "completed",
+          "sent_reasoning_effort": "max",
+          "reasoning_effort": "max",
+          "network_attempts": 1,
+          "prompt_tokens": 21851,
+          "completion_tokens": 545,
+          "finish_reason": "tool_calls",
+          "post_tool_waits": [
+            {
+              "first_event": "reasoning_content",
+              "wait_ms": 12433
+            }
+          ],
+          "elapsed_ms": 18639
+        },
+        {
+          "model": "gpt-6.2-astra",
+          "purpose": "task",
+          "status": "completed",
+          "sent_reasoning_effort": "max",
+          "reasoning_effort": "max",
+          "network_attempts": 1,
+          "prompt_tokens": 23634,
+          "completion_tokens": 767,
+          "finish_reason": "tool_calls",
+          "post_tool_waits": [
+            {
+              "first_event": "reasoning_content",
+              "wait_ms": 13085
+            }
+          ],
+          "elapsed_ms": 30563
+        },
+        {
+          "model": "gpt-6.2-astra",
+          "purpose": "task",
+          "status": "completed",
+          "sent_reasoning_effort": "max",
+          "reasoning_effort": "max",
+          "network_attempts": 1,
+          "prompt_tokens": 23749,
+          "completion_tokens": 321,
+          "finish_reason": "tool_calls",
+          "post_tool_waits": [
+            {
+              "first_event": "reasoning_content",
+              "wait_ms": 11431
+            }
+          ],
+          "elapsed_ms": 12519
+        },
+        {
+          "model": "gpt-6.2-astra",
+          "purpose": "task",
+          "status": "completed",
+          "sent_reasoning_effort": "max",
+          "reasoning_effort": "max",
+          "network_attempts": 1,
+          "prompt_tokens": 25513,
+          "completion_tokens": 163,
+          "finish_reason": "tool_calls",
+          "post_tool_waits": [
+            {
+              "first_event": "reasoning_content",
+              "wait_ms": 11730
+            }
+          ],
+          "elapsed_ms": 11840
+        },
+        {
+          "model": "gpt-6.2-astra",
+          "purpose": "task",
+          "status": "failed",
+          "sent_reasoning_effort": "max",
+          "network_attempts": 1,
+          "prompt_tokens": null,
+          "completion_tokens": null,
+          "post_tool_waits": [
+            {
+              "first_event": null,
+              "wait_ms": 1864
+            }
+          ],
+          "elapsed_ms": 1865,
+          "error_code": "model_error"
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 195562,
+        "completion_tokens": 5989
+      },
+      "scenario": "initial_creation",
+      "http_error": 520
+    },
+    {
+      "run": "run_f8aa35b3a1d1",
+      "status": "completed",
+      "tools": [
+        [
+          "read_project",
+          true
+        ],
+        [
+          "read_file",
+          true
+        ]
+      ],
+      "calls": [
+        {
+          "model": "gpt-6.2-astra",
+          "purpose": "task",
+          "status": "completed",
+          "sent_reasoning_effort": "max",
+          "reasoning_effort": "max",
+          "network_attempts": 1,
+          "prompt_tokens": 11358,
+          "completion_tokens": 42,
+          "finish_reason": "tool_calls",
+          "elapsed_ms": 6000
+        },
+        {
+          "model": "gpt-6.2-astra",
+          "purpose": "task",
+          "status": "completed",
+          "sent_reasoning_effort": "max",
+          "reasoning_effort": "max",
+          "network_attempts": 1,
+          "prompt_tokens": 11736,
+          "completion_tokens": 67,
+          "finish_reason": "tool_calls",
+          "post_tool_waits": [
+            {
+              "first_event": "reasoning_content",
+              "wait_ms": 6975
+            }
+          ],
+          "elapsed_ms": 7086
+        },
+        {
+          "model": "gpt-6.2-astra",
+          "purpose": "task",
+          "status": "completed",
+          "sent_reasoning_effort": "max",
+          "reasoning_effort": "max",
+          "network_attempts": 1,
+          "prompt_tokens": 12663,
+          "completion_tokens": 29,
+          "finish_reason": "stop",
+          "post_tool_waits": [
+            {
+              "first_event": "content",
+              "wait_ms": 4585
+            }
+          ],
+          "elapsed_ms": 4851
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 35757,
+        "completion_tokens": 138
+      },
+      "scenario": "read_only_verification"
+    },
+    {
+      "run": "run_fb871b686b21",
+      "status": "completed",
+      "tools": [
+        [
+          "read_project",
+          true
+        ],
+        [
+          "read_notes",
+          true
+        ],
+        [
+          "write_file",
+          true
+        ],
+        [
+          "read_file",
+          true
+        ],
+        [
+          "bundle_web_game",
+          true
+        ],
+        [
+          "read_file",
+          true
+        ],
+        [
+          "engine_validate",
+          true
+        ],
+        [
+          "engine_run",
+          true
+        ],
+        [
+          "read_runtime_errors",
+          true
+        ],
+        [
+          "play_game",
+          true
+        ],
+        [
+          "play_game",
+          true
+        ]
+      ],
+      "calls": [
+        {
+          "model": "gpt-6.2-astra",
+          "purpose": "task",
+          "status": "completed",
+          "sent_reasoning_effort": "max",
+          "reasoning_effort": "max",
+          "network_attempts": 1,
+          "prompt_tokens": 18422,
+          "completion_tokens": 50,
+          "finish_reason": "tool_calls",
+          "elapsed_ms": 7424
+        },
+        {
+          "model": "gpt-6.2-astra",
+          "purpose": "task",
+          "status": "completed",
+          "sent_reasoning_effort": "max",
+          "reasoning_effort": "max",
+          "network_attempts": 1,
+          "prompt_tokens": 19947,
+          "completion_tokens": 44,
+          "finish_reason": "tool_calls",
+          "post_tool_waits": [
+            {
+              "first_event": "reasoning_content",
+              "wait_ms": 10604
+            }
+          ],
+          "elapsed_ms": 10741
+        },
+        {
+          "model": "gpt-6.2-astra",
+          "purpose": "task",
+          "status": "completed",
+          "sent_reasoning_effort": "max",
+          "reasoning_effort": "max",
+          "network_attempts": 1,
+          "prompt_tokens": 19994,
+          "completion_tokens": 2987,
+          "finish_reason": "tool_calls",
+          "post_tool_waits": [
+            {
+              "first_event": "reasoning_content",
+              "wait_ms": 16049
+            }
+          ],
+          "elapsed_ms": 74626
+        },
+        {
+          "model": "gpt-6.2-astra",
+          "purpose": "task",
+          "status": "completed",
+          "sent_reasoning_effort": "max",
+          "reasoning_effort": "max",
+          "network_attempts": 1,
+          "prompt_tokens": 20956,
+          "completion_tokens": 348,
+          "finish_reason": "tool_calls",
+          "post_tool_waits": [
+            {
+              "first_event": "reasoning_content",
+              "wait_ms": 13145
+            }
+          ],
+          "elapsed_ms": 16348
+        },
+        {
+          "model": "gpt-6.2-astra",
+          "purpose": "task",
+          "status": "completed",
+          "sent_reasoning_effort": "max",
+          "reasoning_effort": "max",
+          "network_attempts": 1,
+          "prompt_tokens": 22091,
+          "completion_tokens": 733,
+          "finish_reason": "tool_calls",
+          "post_tool_waits": [
+            {
+              "first_event": "reasoning_content",
+              "wait_ms": 16028
+            }
+          ],
+          "elapsed_ms": 37654
+        },
+        {
+          "model": "gpt-6.2-astra",
+          "purpose": "task",
+          "status": "completed",
+          "sent_reasoning_effort": "max",
+          "reasoning_effort": "max",
+          "network_attempts": 1,
+          "prompt_tokens": 22241,
+          "completion_tokens": 106,
+          "finish_reason": "tool_calls",
+          "post_tool_waits": [
+            {
+              "first_event": "reasoning_content",
+              "wait_ms": 9467
+            }
+          ],
+          "elapsed_ms": 9583
+        },
+        {
+          "model": "gpt-6.2-astra",
+          "purpose": "task",
+          "status": "completed",
+          "sent_reasoning_effort": "max",
+          "reasoning_effort": "max",
+          "network_attempts": 1,
+          "prompt_tokens": 23669,
+          "completion_tokens": 511,
+          "finish_reason": "tool_calls",
+          "post_tool_waits": [
+            {
+              "first_event": "reasoning_content",
+              "wait_ms": 19627
+            }
+          ],
+          "elapsed_ms": 28358
+        },
+        {
+          "model": "gpt-6.2-astra",
+          "purpose": "task",
+          "status": "completed",
+          "sent_reasoning_effort": "max",
+          "reasoning_effort": "max",
+          "network_attempts": 1,
+          "prompt_tokens": 23928,
+          "completion_tokens": 388,
+          "finish_reason": "tool_calls",
+          "post_tool_waits": [
+            {
+              "first_event": "reasoning_content",
+              "wait_ms": 16087
+            }
+          ],
+          "elapsed_ms": 16477
+        },
+        {
+          "model": "gpt-6.2-astra",
+          "purpose": "task",
+          "status": "completed",
+          "sent_reasoning_effort": "max",
+          "reasoning_effort": "max",
+          "network_attempts": 1,
+          "prompt_tokens": 25535,
+          "completion_tokens": 641,
+          "finish_reason": "stop",
+          "post_tool_waits": [
+            {
+              "first_event": "reasoning_content",
+              "wait_ms": 17674
+            }
+          ],
+          "elapsed_ms": 28724
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 196783,
+        "completion_tokens": 5808
+      },
+      "scenario": "creation_after_fix",
+      "manual_resumes": 0
+    }
+  ]
+}
