@@ -34,7 +34,7 @@ def test_sound_designer_is_available_for_teams_skills_and_mcp(tmp_path, monkeypa
 
 
 @pytest.mark.parametrize('engine', sorted(ENGINE_IDS))
-def test_sound_designer_can_write_in_expert_mode_with_the_engine_guide(services, engine):
+def test_sound_designer_can_write_in_expert_mode_with_the_engine_guide(services, engine, monkeypatch):
     def script(messages, tools):
         if not tools or tool_results(messages):
             return reply('已交付音频接入说明')
@@ -50,6 +50,20 @@ def test_sound_designer_can_write_in_expert_mode_with_the_engine_guide(services,
     async def run_expert():
         run = runtime.start(project['id'], '整理音频接入说明', mode='expert', role='sound_designer')
         await runtime.active[run['id']]
+        if engine == 'godot':
+            from ruojing.engines.base import BuildResult
+
+            async def validate_candidate(directory):
+                assert (directory / 'AUDIO.md').read_text('utf-8').endswith('collect')
+                return BuildResult(True, 'validate', '受控音效说明验收')
+
+            assert run['status'] == 'interrupted'
+            [pending] = run['pending_calls']
+            assert pending['tool'] == 'engine_validate'
+            assert not (svc.storage.game_dir(project['id']) / 'AUDIO.md').exists()
+            monkeypatch.setattr(svc.engine_for(project), 'validate_playable', validate_candidate)
+            run = runtime.resume(run['id'], [dict(session_id=pending['session_id'], key=pending['key'], decision='retry')])
+            await runtime.active[run['id']]
         return run
 
     run = asyncio.run(run_expert())
