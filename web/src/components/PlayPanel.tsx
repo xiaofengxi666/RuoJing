@@ -3,6 +3,7 @@ import { ChevronDown, Code2, ExternalLink, Gamepad2, Maximize2, PanelRightOpen, 
 import { api, errMsg } from '../api'
 import type { Project, IterationDraft } from '../types'
 import IterationPanel from './IterationPanel'
+import NativePlayPanel from './NativePlayPanel'
 import type { Tab } from '../ui'
 import { fixRequest, MAX_ISSUES } from '../preview-issues'
 import { usePreviewIssues } from '../preview-frame'
@@ -55,6 +56,9 @@ export default function PlayPanel({ project, active = false, versionSignal, onRe
   }, [onRefresh])
 
   if (!project.preview_url) {
+    if (project.engine === 'unreal') return (
+      <NativePlayPanel key={project.id} project={project} active={active} onRefresh={onRefresh} onOpenWorkspace={() => onOpenTab('workspace')} />
+    )
     return (
       <div className="viewport">
         <div className="empty-viewport">

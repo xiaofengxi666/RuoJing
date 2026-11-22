@@ -19,9 +19,13 @@ test('model prices belong to an exact model and service, with trailing slashes n
 })
 
 test('reasoning controls are shown only where the backend implements them', () => {
-  const relay = config({ base_url: 'https://8888.name/v1' })
-  assert.deepEqual(modelDetails('gpt-6.2-astra', relay).efforts.map(option => option.value), ['auto', 'off', 'low', 'medium', 'high', 'max'])
-  assert.equal(modelDetails('gpt-6.2-astra', relay).reasoning, true)
+  for (const base_url of ['https://8888.name/v1', 'https://api.orange30.top/v1']) {
+    const relay = config({ base_url })
+    assert.deepEqual(modelDetails('gpt-6.2-astra', relay).efforts.map(option => option.value), ['auto', 'off', 'low', 'medium', 'high', 'max'])
+    assert.equal(modelDetails('gpt-6.2-astra', relay).reasoning, true)
+    assert.equal(modelDetails('gpt-6.1-terra', relay).reasoning, false)
+  }
+  assert.equal(modelDetails('gpt-6.2-astra', config({ base_url: 'https://api.orange30.top.example/v1' })).reasoning, false)
   assert.equal(modelDetails('gpt-6.2-astra', config({ base_url: 'https://8888.name.example/v1' })).reasoning, false)
   assert.equal(modelDetails('DeepSeek-Flash', config()).reasoning, true)
   assert.equal(modelDetails('deepseek-chat', config()).reasoning, false)

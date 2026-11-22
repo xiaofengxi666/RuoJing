@@ -27,6 +27,7 @@ from .runtime.roles import Role, load_roles
 from .runtime.harness import HarnessSnapshot
 from .runtime.tools import Lanes
 from .preview import PreviewServer
+from .native_play import NativePlay
 from .storage import Storage, _atomic_write, content_revision, safe_join
 from .operations import ObservedModel, OperationMonitor
 
@@ -63,6 +64,7 @@ class Services:
     roles: dict[str, Role] = field(init=False)
     library: Library = field(init=False)
     preview: PreviewServer = field(init=False)
+    native_play: NativePlay = field(init=False)
     console: dict[str, list] = field(default_factory=dict)  # web game runtime errors per project
     operations: OperationMonitor = field(default_factory=OperationMonitor)
     # Isolated evaluations pin their configuration for the whole experiment.
@@ -95,6 +97,7 @@ class Services:
             finally:
                 lease.close()
         self.preview = PreviewServer(self.storage)
+        self.native_play = NativePlay(self.storage)
         self.blender_gui = BlenderGUI(self.settings)
         self.library = Library(self.settings.path.parent)
         from .skill_market_login import MarketLogin
@@ -214,7 +217,7 @@ class Services:
 
     def refresh_preview(self, pid: str) -> dict:
         project = self.storage.get_project(pid)
-        preview = self.engine_for(project).preview_path(self.storage.game_dir(pid))
+        preview = self.engine_for(project).preview_path(self.storage.published_game_dir(pid))
         url = f"/play/{pid}/{preview}" if preview else None
         if project.get("preview_url") != url:
             project = self.storage.update_project(pid, preview_url=url)

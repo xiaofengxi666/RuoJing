@@ -1359,7 +1359,7 @@ function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps
   }
 
   // --- 试玩工程台：与画布共用文档、撤销栈与运行监听 ---------------------------------------------------
-  const openProjectPage = () => onOpenProject(project.id, project.engine === 'web' ? 'team' : 'workspace')
+  const openProjectPage = () => onOpenProject(project.id, project.engine === 'unreal' ? 'play' : project.engine === 'web' ? 'team' : 'workspace')
   const stageContext: PreviewContext = {
     project, nodes: doc.nodes, pending, pendingTotal, dirtyOf, watch, busy: !!busy, canUndo, canRedo, undo, redo,
     selected: selection.size === 1 ? byId.get([...selection][0]) ?? null : null,

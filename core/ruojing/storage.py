@@ -19,6 +19,8 @@ import threading
 import time
 import uuid
 import zipfile
+from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path
 
 from .events import now
@@ -140,6 +142,7 @@ class Storage:
         self.root = root / "projects"
         self.root.mkdir(parents=True, exist_ok=True)
         self._lock = threading.RLock()
+        self._game_override = ContextVar("run_game_directory", default=None)
         self._event_cursors: dict[str, int] = {}
         self._stat_hash_cache: dict[str, tuple[int, int, str]] = {}
         from .run_index import RunIndex
@@ -160,6 +163,30 @@ class Storage:
         return self.root / pid
 
     def game_dir(self, pid: str) -> Path:
+        active = self._game_override.get()
+        if active and active[0] == pid:
+            return active[1]
+        return self.published_game_dir(pid)
+
+    @contextmanager
+    def use_game_dir(self, pid: str, directory: Path):
+        """Route this task and its child workers to the same candidate directory."""
+        token = self._game_override.set((pid, directory))
+        try:
+            yield
+        finally:
+            self._game_override.reset(token)
+
+    def run_host_path(self, pid: str, path: Path) -> Path:
+        """Resolve explicit project paths from a tool against its working copy as well."""
+        active = self._game_override.get()
+        if active and active[0] == pid:
+            live = self.published_game_dir(pid)
+            if path.is_relative_to(live):
+                return safe_join(active[1], path.relative_to(live).as_posix())
+        return path
+
+    def published_game_dir(self, pid: str) -> Path:
         project = self.get_project(pid)
         if project.get("workspace_path"):
             # Never recreate a missing external drive/folder as an empty project.

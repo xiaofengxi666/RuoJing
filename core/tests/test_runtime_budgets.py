@@ -40,9 +40,10 @@ def test_deepseek_chat_completions_effort_payload(monkeypatch, effort):
 
 @pytest.mark.parametrize("preset,sent", [("auto", None), ("off", "none"), ("low", "low"), ("medium", "medium"),
                                         ("high", "high"), ("max", "max")])
-def test_astra_relay_uses_chat_completions_effort(monkeypatch, preset, sent):
+@pytest.mark.parametrize("endpoint", ["https://8888.name/v1", "https://api.orange30.top/v1"])
+def test_astra_relay_uses_chat_completions_effort(monkeypatch, preset, sent, endpoint):
     model, requests = client(monkeypatch, [httpx.Response(200, text=event({"content": "ok"}, "stop"))])
-    model._config = lambda: dict(base_url="https://8888.name/v1", api_key="test", model="gpt-6.2-astra",
+    model._config = lambda: dict(base_url=endpoint, api_key="test", model="gpt-6.2-astra",
                                  reasoning_effort=preset, max_tokens=2048)
     asyncio.run(model.chat([]))
     body = requests[0]
@@ -54,6 +55,8 @@ def test_astra_relay_uses_chat_completions_effort(monkeypatch, preset, sent):
 @pytest.mark.parametrize("endpoint,model_name", [
     ("https://8888.name.example/v1", "gpt-6.2-astra"),
     ("https://8888.name/v1", "unverified"),
+    ("https://api.orange30.top.example/v1", "gpt-6.2-astra"),
+    ("https://api.orange30.top/v1", "gpt-6.1-terra"),
     ("https://other.example/v1", "deepseek-flash"),
     ("https://api.deepseek.com.example/v1", "deepseek-flash"),
     ("https://api.deepseek.com", "deepseek-chat"),

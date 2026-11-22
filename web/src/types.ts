@@ -100,6 +100,7 @@ export type Settings = {
     max_stream_retries: number
     max_rate_limit_retries: number
     truncation_max_tokens: number
+    use_environment_proxy?: boolean
     /** 白名单模型的显式提示词缓存断点（默认关闭，与隐式缓存互斥） */
     explicit_cache: boolean
     reasoning_effort: 'auto' | 'off' | 'low' | 'medium' | 'high' | 'max'
@@ -282,6 +283,7 @@ export type Project = {
 }
 
 export type FileSnapshot = { path: string; content: string; revision: string; truncated: boolean }
+export type NativePlayStatus = { available: boolean; reason: string }
 
 export type AssetKind = 'image' | 'model' | 'video' | 'audio' | 'file'
 

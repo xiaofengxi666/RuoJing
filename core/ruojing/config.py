@@ -22,7 +22,7 @@ DEFAULTS = {
             # 限流或过载（429/503/529）的独立等待次数；输出被截断后临时使用的输出上限，0 关闭。
             "max_rate_limit_retries": 6, "truncation_max_tokens": 32768,
             # 百炼千问等白名单模型的显式缓存断点；与隐式缓存互斥且写入按 125% 计费，对比实际命中后再决定是否开启。
-            "explicit_cache": False, "reasoning_effort": "auto",
+            "explicit_cache": False, "reasoning_effort": "auto", "use_environment_proxy": True,
             "role_models": {"producer": "", "engineer": "", "qa": "", "summary": "", "canvas": ""},
             "task_models": {"routing": "", "focused": "", "complex": ""},
             "team_fusion": {"enabled": False, "lead_model": "", "executor_model": ""},

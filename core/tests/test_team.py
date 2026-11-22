@@ -94,9 +94,11 @@ def test_team_plans_runs_concurrently_and_fixes_qa_findings(services):
 
 def test_expert_mode_and_cancellation(services):
     svc = services(lambda m, t: None)
+    started = asyncio.Event()
     gate = asyncio.Event()
 
     async def never(*args, **kwargs):
+        started.set()
         await gate.wait()
 
     svc.model.chat = never
@@ -105,7 +107,7 @@ def test_expert_mode_and_cancellation(services):
     async def main():
         team = Team(svc)
         run = team.start(project["id"], "做一个宝箱模型", "expert", "modeler")
-        await asyncio.sleep(0.05)
+        await asyncio.wait_for(started.wait(), timeout=10)
         assert run["tasks"][0]["role"] == "modeler"
         assert await team.cancel(run["id"])
         return run

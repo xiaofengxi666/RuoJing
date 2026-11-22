@@ -22,6 +22,7 @@ import type {
   ToolchainEnvironment,
   FileNode,
   FileSnapshot,
+  NativePlayStatus,
   Project,
   ProjectVersion, VersionDetail, ProjectMemory, ProjectBaseline, WorkspaceContext, WorkspacePolicy, WorkspaceSchedule, ScheduleFields,
   MemoryDream, WorkspaceReport, WorkspaceSkillFields, SkillDraft, SkillCandidate, WorkspaceUsage, FailurePattern, FailurePatternsReport,
@@ -240,6 +241,8 @@ export const api = {
   openProject: (body: { name: string; engine: string; dimension: Dimension; description?: string; quality?: GameQuality; directory: string; creation_stage?: CreationStage }) =>
     request<Project>('POST', '/api/projects/open', body),
   project: (pid: string) => request<Project>('GET', `/api/projects/${enc(pid)}`),
+  nativePlayStatus: (pid: string) => request<NativePlayStatus>('GET', `/api/projects/${enc(pid)}/native-play`),
+  launchNativePlay: (pid: string) => request<{ ok: boolean; already_running: boolean; pid: number }>('POST', `/api/projects/${enc(pid)}/native-play`),
   preview: (pid: string, snapshot = false) => request<{ url: string; revision?: string; accepted?: boolean; snapshot?: boolean }>('GET', `/api/projects/${enc(pid)}/preview${snapshot ? '?snapshot=true' : ''}`),
   previewConsole: (pid: string, body: { level: string; message: string; source: string; line: number }) =>
     request('POST', `/api/projects/${enc(pid)}/console`, body),

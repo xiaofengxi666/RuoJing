@@ -28,7 +28,7 @@ export function modelDetails(model: string, config: Settings['llm']) {
   const price = config.model_prices?.find(row => row.model === model && row.base_url.replace(/\/+$/, '') === config.base_url.replace(/\/+$/, ''))
   let host = ''
   try { host = new URL(config.base_url).hostname } catch { /* Unconfigured service. */ }
-  const astra = host === '8888.name' && lower === 'gpt-6.2-astra'
+  const astra = ['8888.name', 'api.orange30.top'].includes(host) && lower === 'gpt-6.2-astra'
   const deepseek = host === 'api.deepseek.com' && lower === 'deepseek-flash'
   const reasoning = (deepseek || astra) && limit?.reasoning !== false
   const efforts = astra ? REASONING_OPTIONS : REASONING_OPTIONS.filter(option => option.value !== 'medium')

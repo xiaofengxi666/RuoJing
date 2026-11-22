@@ -31,7 +31,7 @@ import { reduceFeed, reduceRun, RUN_STATUS_LABEL, type FeedItem } from '../feed'
 import { mergeRunSummaries, RunHistoryPages } from '../run-history'
 import type { ConversationList, RunSummary } from '../types'
 import { roleName, useMeta } from '../meta'
-import { AGENT_STEPS, progressOf, STEPS } from '../progress'
+import { AGENT_STEPS, progressOf, STEPS, taskProgress } from '../progress'
 import { ACTIVE_RUN_STATUSES, TERMINAL_RUN_STATUSES, type Project, type ProductionRoute, type Run, type RunMode, type RuoEvent, type WorkflowMode } from '../types'
 import { PRODUCTION_ROUTE_LABELS, productionRouteIssue } from '../production-route'
 import ProductionRouteSelect from './ProductionRouteSelect'
@@ -546,8 +546,8 @@ export default function TeamPanel({ project, subscribe, initialRunId, onInitialR
     }
     onDraftConsumed?.()
   }, [draft, iterationDraft, composerDraft.ready, hasActiveRuns, runsLoaded, detailLoading, runId, run, onDraftConsumed])
-  const busyRoles = new Set(run?.tasks.filter((t) => t.status === 'running').map((t) => t.role) ?? [])
-  const done = run?.tasks.filter((t) => t.status === 'completed').length ?? 0
+  const { currentTasks, done, total } = taskProgress(run?.tasks ?? [])
+  const busyRoles = new Set(currentTasks.filter((t) => t.status === 'running').map((t) => t.role))
   const focusComposer = () => input.current?.focus()
   // 详情加载完成前先用列表里的摘要显示进度，切换运行时不闪回空闲状态。
   const shown = run ?? runs.find((r) => r.id === runId) ?? null
@@ -892,7 +892,7 @@ export default function TeamPanel({ project, subscribe, initialRunId, onInitialR
               <dl className="brief-stats">
                 <div>
                   <dt>任务</dt>
-                  <dd>{run.tasks.length ? <>{done}<small> / {run.tasks.length}</small></> : '—'}</dd>
+                  <dd>{total ? <>{done}<small> / {total}</small></> : '—'}</dd>
                 </div>
                 <div>
                   <dt>输入 Tokens</dt>
@@ -928,7 +928,7 @@ export default function TeamPanel({ project, subscribe, initialRunId, onInitialR
                   </button>
                   <p>保留已有成果，核对后继续原任务</p>
                 </>
-              ) : run.status === 'completed' && project.preview_url && !['asset', 'presentation'].includes(run.acceptance?.scope ?? '') ? (
+              ) : run.status === 'completed' && (project.preview_url || project.engine === 'unreal') && !['asset', 'presentation'].includes(run.acceptance?.scope ?? '') ? (
                 <>
                   <button className="primary full" onClick={() => onOpenTab('play')}>
                     <Gamepad2 size={16} />

@@ -50,6 +50,10 @@ def system_prompt(team, role, project: dict, run: dict | None = None, *, task: d
         from ..capability_status import planning_status
         dynamic.append(planning_status(team.services))
     if run:
+        if project["engine"] == "godot" and run.get("permission_mode") == "full":
+            workdir = team.services.storage.game_dir(run["project_id"])
+            dynamic.append(f"本轮 Godot 制作的工作目录为 {workdir}。主机命令请使用此目录内的相对路径，"
+                           "让脚本、资源和导出包一起通过本轮校验。")
         if run.get("team_fusion"):
             dynamic.append("# 专家团混合模式\n领导模型负责规划与独立验收，执行模型负责具体制作和自测。"
                            "任务说明须明确文件范围、接口、产出和验收方法，尽量复用现有成果。"

@@ -307,25 +307,33 @@ def test_reasoning_models_use_completion_token_limit_without_temperature(monkeyp
 
 def test_connection_pool_is_reused_within_one_event_loop(monkeypatch):
     created = []
+    instances = []
     real_client = httpx.AsyncClient
 
     def make(**kwargs):
         created.append(kwargs)
         ok = lambda request: httpx.Response(200, text=event({"content": "ok"}, "stop"))
-        return real_client(transport=httpx.MockTransport(ok), **kwargs)
+        instance = real_client(transport=httpx.MockTransport(ok), **kwargs)
+        instances.append(instance)
+        return instance
 
     monkeypatch.setattr(httpx, "AsyncClient", make)
-    model = OpenAICompatible(lambda: {"base_url": "http://localhost/v1", "model": "test"}, retries=0)
+    config = {"base_url": "http://localhost/v1", "model": "test"}
+    model = OpenAICompatible(lambda: config, retries=0)
 
     async def main():
         await asyncio.gather(model.chat([]), model.chat([]))
+        config["use_environment_proxy"] = False
+        await model.chat([])
+        config["use_environment_proxy"] = True
         await model.chat([])
         await model.aclose()
+        assert all(instance.is_closed for instance in instances)
         await model.chat([])  # 关闭后按需重建
         await model.aclose()
 
     asyncio.run(main())
-    assert len(created) == 2
+    assert [kwargs["trust_env"] for kwargs in created] == [True, False, True]
 
 
 def test_empty_stream_can_retry_before_any_output(monkeypatch):

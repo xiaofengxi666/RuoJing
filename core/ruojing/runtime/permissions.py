@@ -74,11 +74,12 @@ def evaluate(ctx, name, arguments):
             return Decision("deny", "host_credentials", "命令参数含有凭据或脱敏占位符。请移除后重新提交，以便核对实际执行内容。")
         try:
             if name != "host_run_command":
-                if protected_host_file(host_path(arguments["path"]), ctx.services.settings.path, ctx.services.library.path):
+                path = ctx.services.storage.run_host_path(ctx.project_id, host_path(arguments["path"]))
+                if protected_host_file(path, ctx.services.settings.path, ctx.services.library.path):
                     return Decision("deny", "host_credentials", "主机文件工具禁止读写凭据文件。")
             elif high_risk_host_command(arguments["command"]):
                 root = str(ctx.services.storage.game_dir(ctx.project_id).resolve())
-                cwd = str(host_path(arguments["cwd"])) if arguments.get("cwd") else root
+                cwd = str(ctx.services.storage.run_host_path(ctx.project_id, host_path(arguments["cwd"]))) if arguments.get("cwd") else root
                 return call_decision(ctx, name, arguments, root, {"cwd": cwd}, "host_command_confirmation",
                                      "此终端命令可能修改文件、运行程序或访问网络。请核对命令和工作目录并确认本次执行。")
         except (ValueError, OSError, RuntimeError):
