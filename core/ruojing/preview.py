@@ -2,6 +2,7 @@
 import contextlib
 import json
 import mimetypes
+import os
 import re
 import secrets
 import threading
@@ -10,6 +11,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import quote, unquote, urlsplit
 
+from .paths import filesystem_path
 from .storage import safe_join
 
 
@@ -27,6 +29,24 @@ def ordinary_file(root: Path, relative: str) -> Path:
     if not path.is_file():
         raise ValueError("资源不存在")
     return path
+
+
+def _export_manifest(root: Path, entry: str) -> dict:
+    """Track only the browser export, including nested engine data and streaming assets."""
+    directory = filesystem_path(ordinary_file(root, entry)).parent
+    prefix = Path(entry).parent
+    manifest = {}
+    for folder, dirs, names in os.walk(directory):
+        folder = Path(folder)
+        dirs[:] = [name for name in dirs if not name.startswith(".")
+                   and not (folder / name).is_symlink() and not getattr(folder / name, "is_junction", lambda: False)()]
+        for name in names:
+            path = folder / name
+            if name.startswith(".") or path.is_symlink() or not path.is_file():
+                continue
+            stat = path.stat()
+            manifest[(prefix / path.relative_to(directory)).as_posix()] = (stat.st_size, stat.st_mtime_ns, stat.st_ino)
+    return manifest
 
 
 CONSOLE_HOOK = """<script>(function(){var parentOrigin=PARENT_ORIGIN,token=new URLSearchParams(location.search).get("__ruojing_smoke"),errors=0,sent=0;
@@ -67,7 +87,9 @@ class PreviewServer:
         with self.lock:
             self._start()
             self._expire()
-            key = next((k for k, value in self.grants.items() if value[:2] == (identity, parent_origin)), None)
+            # An engine can re-export different bytes without changing the source revision.
+            key = next((k for k, value in self.grants.items() if value[:2] == (identity, parent_origin)
+                        and self.frozen[k][1] == files), None)
             if key is None:
                 while self.grants and (len(self.grants) >= 256 or
                         sum(len(data) for _, items in self.frozen.values() for data in items.values()) + size > self.MAX_CACHE_BYTES):
@@ -80,25 +102,31 @@ class PreviewServer:
             return f"http://127.0.0.1:{self.server.server_port}/p/{key}/{quote(relative, safe='/')}"
 
     def snapshot(self, pid: str, relative: str, parent_origin: str) -> dict:
-        """Freeze current source; edits in another run cannot change this preview's assets."""
+        """Freeze the playable files while keeping the source revision used for feedback."""
         from .delivery import current_delivery
         from .storage import FileConflictError
         with self.storage._lock:
             revision = self.storage.game_revision(pid)
             source_revision = self.storage.source_revision(pid)
             files, size = {}, 0
+            root = self.storage.game_dir(pid)
+            export = None
             if self.storage.get_project(pid)["engine"] == "dsl":
                 from .web_artifact import DSL_WEB, web_build_files
                 names = [(DSL_WEB / name).as_posix() for name in web_build_files(self.storage, pid, revision)]
+            elif Path(relative).parent != Path("."):
+                export = _export_manifest(root, relative)
+                names = export.keys()
             else:
-                names = self.storage.list_game_files(pid)
+                names = (name for name in self.storage.list_game_files(pid)
+                         if not any(part.startswith(".") for part in Path(name).parts))
             for name in names:
-                path = ordinary_file(self.storage.game_dir(pid), name)
-                size += path.stat().st_size
-                if size > self.MAX_SNAPSHOT_BYTES:
+                path = filesystem_path(ordinary_file(root, name))
+                if size + path.stat().st_size > self.MAX_SNAPSHOT_BYTES:
                     raise ValueError("稳定试玩快照超过 64 MiB，请精简资源后重试")
                 files[name] = path.read_bytes()
-            if revision != self.storage.game_revision(pid):
+                size += len(files[name])
+            if revision != self.storage.game_revision(pid) or (export is not None and export != _export_manifest(root, relative)):
                 raise FileConflictError("工程正在变化，请稍后重新加载试玩")
             accepted = current_delivery(self.storage, pid, revision=revision)["accepted"]
             url = self.grant_files(f"snapshot:{pid}:{revision}", files, relative, parent_origin, project_id=pid)

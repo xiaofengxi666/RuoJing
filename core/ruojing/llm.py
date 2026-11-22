@@ -264,7 +264,7 @@ def reasoning_protocol(base_url: str, model: str) -> str | None:
     host, name = urlparse(base_url).hostname, model.strip().lower()
     if host == "api.deepseek.com" and name == "deepseek-flash":
         return "deepseek"
-    if host == "8888.name" and name == "gpt-6.2-astra":
+    if host in {"8888.name", "api.orange30.top"} and name == "gpt-6.2-astra":
         return "openai"
     return None
 
@@ -286,13 +286,16 @@ class OpenAICompatible:
 
     def _client(self) -> httpx.AsyncClient:
         loop = asyncio.get_running_loop()
-        client = self._clients.get(loop)
+        trust_env = self._config().get("use_environment_proxy", True)
+        pools = self._clients.setdefault(loop, {})
+        client = pools.get(trust_env)
         if client is None or client.is_closed:
-            client = self._clients[loop] = httpx.AsyncClient(timeout=httpx.Timeout(self._timeout, connect=20))
+            client = pools[trust_env] = httpx.AsyncClient(timeout=httpx.Timeout(self._timeout, connect=20),
+                                                          trust_env=trust_env)
         return client
 
     async def aclose(self) -> None:
-        if client := self._clients.pop(asyncio.get_running_loop(), None):
+        for client in self._clients.pop(asyncio.get_running_loop(), {}).values():
             await client.aclose()
 
     async def chat(self, messages, tools=None, *, on_delta=None, model=None, on_retry=None, max_tokens=None,

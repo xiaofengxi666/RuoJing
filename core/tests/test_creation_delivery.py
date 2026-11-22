@@ -36,6 +36,7 @@ def test_example_preview_does_not_create_a_project(creator):
 def test_loaded_snapshot_keeps_its_assets_after_source_edit(creator):
     pid = creator.post("/api/examples/memory-match/remix").json()["id"]
     store = creator.app.state.services.storage
+    store.write_game_file(pid, ".gitignore", "local-only")
     first = creator.get(f"/api/projects/{pid}/preview?snapshot=true").json()
     assert first["snapshot"] and not first["accepted"]
     assert first["revision"] == store.game_revision(pid)
@@ -46,6 +47,40 @@ def test_loaded_snapshot_keeps_its_assets_after_source_edit(creator):
     assert second["revision"] != first["revision"] and second["url"] != first["url"]
     assert b"new edition" in read_url(second["url"].replace("index.html", "src/config.js"))
     assert len(store.history.list(pid)) == 1  # Previews do not add source-history entries.
+
+
+@pytest.mark.parametrize(("engine", "folder"), [
+    ("godot", "web"), ("aot", "web"), ("unity", "web"), ("cocos", "web-desktop")
+])
+def test_play_panel_freezes_only_the_browser_export_and_refreshes_after_rebuild(creator, engine, folder):
+    svc = creator.app.state.services
+    store = svc.storage
+    pid = store.create_project("试玩导出", engine, "2d")["id"]
+    store.write_game_file(pid, ".gitignore", "build/")
+    store.write_game_file(pid, "build/windows/readme.txt", "desktop release")
+    export = f"build/{folder}"
+    store.write_game_file(pid, f"{export}/index.html", "<html>expedition</html>")
+    store.write_game_bytes(pid, f"{export}/data/game.pck", b"first pack")
+    store.write_game_bytes(pid, f"{export}/game.wasm", b"wasm")
+    store.write_game_file(pid, f"{export}/.metadata", "local-only")
+
+    def snapshot():
+        response = creator.get(f"/api/projects/{pid}/preview?snapshot=true")
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    first = snapshot()
+    assert first["snapshot"] and first["revision"] == store.game_revision(pid)
+    assert b"expedition" in read_url(first["url"])
+    assert read_url(first["url"].replace("index.html", "game.wasm")) == b"wasm"
+    frozen_files = next(iter(svc.preview.frozen.values()))[1]
+    assert set(frozen_files) == {f"{export}/{name}" for name in ("index.html", "data/game.pck", "game.wasm")}
+    assert snapshot()["url"] == first["url"]
+    store.write_game_bytes(pid, f"{export}/data/game.pck", b"second pack")
+    second = snapshot()
+    assert first["revision"] == second["revision"] and first["url"] != second["url"]
+    assert read_url(first["url"].replace("index.html", "data/game.pck")) == b"first pack"
+    assert read_url(second["url"].replace("index.html", "data/game.pck")) == b"second pack"
 
 
 @pytest.mark.parametrize("scope", ["trial", "full"])

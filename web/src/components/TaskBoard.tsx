@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { ChevronDown, History, LoaderCircle } from 'lucide-react'
 import { TASK_STATUS_LABEL } from '../feed'
+import { taskProgress } from '../progress'
 import { roleColor, roleOf, useMeta } from '../meta'
 import type { Task, SteeringInput } from '../types'
 import ExperienceDetails from './ExperienceDetails'
@@ -43,8 +44,7 @@ export default function TaskBoard({ tasks, selected, onSelect, onOpenRunLog, pla
   }
 
   const byId = new Map(tasks.map((t) => [t.id, t]))
-  const active = tasks.filter((t) => !t.superseded)
-  const done = active.filter((t) => t.status === 'completed').length
+  const { done, total } = taskProgress(tasks)
 
   const toggle = (id: string) =>
     setExpanded((s) => {
@@ -59,10 +59,10 @@ export default function TaskBoard({ tasks, selected, onSelect, onOpenRunLog, pla
       <div className="board-heading">
         <strong>任务看板</strong>
         <span className="muted small">
-          {done} / {active.length} 完成 · 点击任务筛选动态
+          {done} / {total} 完成 · 点击任务筛选动态
         </span>
         <div className="progress">
-          <div style={{ width: `${active.length ? (done / active.length) * 100 : 0}%` }} />
+          <div style={{ width: `${total ? (done / total) * 100 : 0}%` }} />
         </div>
       </div>
       {/* 按制作人规划的顺序平铺，每行标出负责的专家 */}
@@ -105,7 +105,6 @@ export default function TaskBoard({ tasks, selected, onSelect, onOpenRunLog, pla
                   </span>
                 </span>
                 <span className="task-chips">
-                  {t.superseded && <span className="status-chip" title="制作人已安排补救任务替代此任务"><i />已替代</span>}
                   {!!t.changes?.length && <span className="status-chip" title="该任务改动过的文件">{t.changes.length} 个文件</span>}
                   {!!t.subagents?.length && <span className="status-chip" title="展开查看子代理的进度和结果">{t.subagents.length} 个子代理</span>}
                   {t.experience && <span className={'status-chip ' + (t.experience.passed ? 'good' : 'warn')}>{t.experience.passed ? '体验通过' : '体验待修复'}</span>}
@@ -126,10 +125,10 @@ export default function TaskBoard({ tasks, selected, onSelect, onOpenRunLog, pla
                       运行记录
                     </button>
                   )}
-                  <span className={'status-chip ' + (TASK_TONE[t.status] ?? '')}>
+                  {t.superseded ? <span className="status-chip" title="后续任务已接替此项工作，展开可查看原始状态和记录"><i />已替代</span> : <span className={'status-chip ' + (TASK_TONE[t.status] ?? '')}>
                     {t.status === 'running' ? <LoaderCircle size={11} className="spin" /> : <i />}
                     {TASK_STATUS_LABEL[t.status] ?? t.status}
-                  </span>
+                  </span>}
                 </span>
                 <button
                   className={'icon-button tiny task-toggle' + (open ? ' open' : '')}
@@ -146,6 +145,7 @@ export default function TaskBoard({ tasks, selected, onSelect, onOpenRunLog, pla
               </div>
               {open && (
                 <div className="task-detail" onClick={(e) => e.stopPropagation()}>
+                  {t.superseded && <p className="muted small">原任务状态 · {TASK_STATUS_LABEL[t.status] ?? t.status}</p>}
                   {t.instructions && (
                     <>
                       <span className="section-eyebrow">说明</span>

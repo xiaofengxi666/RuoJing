@@ -939,6 +939,26 @@ async def play(request: Request, pid: str, path: str):
     return RedirectResponse(url, status_code=307, headers={"Cache-Control": "no-store"})
 
 
+@app.get("/api/projects/{pid}/native-play")
+def native_play_status(request: Request, pid: str):
+    project = _project(request, pid)
+    return services(request).native_play.status(project)
+
+
+@app.post("/api/projects/{pid}/native-play")
+def launch_native_play(request: Request, pid: str):
+    from .runtime.rollout import RecoveryRequired
+    project = _project(request, pid)
+    try:
+        return services(request).native_play.launch(project)
+    except RecoveryRequired as error:
+        raise HTTPException(409, "工程正在运行或恢复，请稍后再启动游戏") from error
+    except ValueError as error:
+        raise HTTPException(409, str(error)) from error
+    except OSError as error:
+        raise HTTPException(500, f"启动 Windows 游戏失败：{error}") from error
+
+
 @app.get("/api/projects/{pid}/preview")
 def preview_url(request: Request, pid: str, snapshot: bool = False):
     svc = services(request)

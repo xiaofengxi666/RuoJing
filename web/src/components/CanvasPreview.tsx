@@ -34,6 +34,13 @@ const BUILD_ACTIONS: { id: BuildAction; label: string; icon: LucideIcon; hint: s
   { id: 'export', label: '导出', icon: Gamepad2, hint: '导出当前平台产物' },
 ]
 
+function buildActions(engine: Project['engine']) {
+  return engine === 'unreal' ? BUILD_ACTIONS.map(action => action.id === 'run'
+    ? { ...action, label: '本机试玩', hint: '打开项目试玩页，启动 Windows 游戏' } : action) : BUILD_ACTIONS
+}
+
+const UNREAL_PLAY_HINT = '打开项目试玩页，在本机启动已打包的 Windows 游戏。'
+
 export type GameWatch = {
   /** 进行中的运行数。 */
   running: number
@@ -252,10 +259,10 @@ export function PreviewPane({ project, watch, pendingTotal, busy, wide, onWide, 
         ) : rt.status === 'missing' ? (
           <div className="cv-preview-empty">
             <Gamepad2 size={24} />
-            <strong>还没有可试玩的页面</strong>
-            <p>{project.engine === 'web' ? '让专家把游戏做出来后，这里会自动出现试玩画面。' : '引擎项目需要先在项目的工程页导出 Web 版本，导出后即可在这里试玩。'}</p>
+            <strong>{project.engine === 'unreal' ? 'Windows 本机试玩' : '还没有可试玩的页面'}</strong>
+            <p>{project.engine === 'unreal' ? UNREAL_PLAY_HINT : project.engine === 'web' ? '让专家把游戏做出来后，这里会自动出现试玩画面。' : '引擎项目需要先在项目的工程页导出 Web 版本，导出后即可在这里试玩。'}</p>
             <div><button className="btn small" onClick={() => void rt.load()}><RotateCw size={13} />重新检查</button>
-              <button className="btn small" onClick={onOpenProject}>打开项目</button></div>
+              <button className="btn small" onClick={onOpenProject}>{project.engine === 'unreal' ? '前往本机试玩' : '打开项目'}</button></div>
           </div>
         ) : (
           <div className="cv-preview-empty">
@@ -330,6 +337,7 @@ export function PreviewFullView({ context, close }: { context: PreviewContext; c
 
   async function runBuild(action: BuildAction, target?: string) {
     if (building) return
+    if (project.engine === 'unreal' && action === 'run') return context.openProject()
     setBuilding(action)
     setBuildError(null)
     setBuildResult(null)
@@ -391,7 +399,7 @@ export function PreviewFullView({ context, close }: { context: PreviewContext; c
           <Maximize2 size={18} /><span>全屏</span>
         </button>
         <i />
-        {BUILD_ACTIONS.map(({ id, label, icon: Icon, hint }) => (
+        {buildActions(project.engine).map(({ id, label, icon: Icon, hint }) => (
           <button key={id} type="button" className={building === id ? 'active' : ''} disabled={building !== null} title={hint} onClick={() => void runBuild(id)}>
             {building === id ? <LoaderCircle size={18} className="spin" /> : <Icon size={18} />}<span>{label}</span>
           </button>
@@ -409,16 +417,16 @@ export function PreviewFullView({ context, close }: { context: PreviewContext; c
           ) : rt.status === 'missing' ? (
             <div className="st-stage-empty">
               <Gamepad2 size={28} />
-              <strong>还没有可试玩的页面</strong>
-              <p>{isLocalToolchain(project.engine) ? '此项目在对应开发工具、模拟器或真机中运行。左侧可检测环境、运行和下载产物。' : project.engine === 'web' ? '让专家把游戏做出来后，这里会自动出现试玩画面。' : '引擎项目可点左侧「导出」生成 Web 版本，导出后即可在这里试玩。'}</p>
+              <strong>{project.engine === 'unreal' ? 'Windows 本机试玩' : '还没有可试玩的页面'}</strong>
+              <p>{project.engine === 'unreal' ? UNREAL_PLAY_HINT : isLocalToolchain(project.engine) ? '此项目在对应开发工具、模拟器或真机中运行。左侧可检测环境、运行和下载产物。' : project.engine === 'web' ? '让专家把游戏做出来后，这里会自动出现试玩画面。' : '引擎项目可点左侧「导出」生成 Web 版本，导出后即可在这里试玩。'}</p>
               <div>
                 <button type="button" className="st-chip active" onClick={() => void rt.load()}><RotateCw size={13} />重新检查</button>
-                {project.engine !== 'web' && !isLocalToolchain(project.engine) && (
+                {project.engine !== 'web' && project.engine !== 'unreal' && !isLocalToolchain(project.engine) && (
                   <button type="button" className="st-primary" disabled={building !== null} onClick={() => void runBuild('export')}>
                     {building === 'export' ? <LoaderCircle size={14} className="spin" /> : <Gamepad2 size={14} />}导出 Web 试玩
                   </button>
                 )}
-                <button type="button" className="st-chip" onClick={context.openProject}>打开项目工程</button>
+                <button type="button" className="st-chip" onClick={context.openProject}>{project.engine === 'unreal' ? '前往本机试玩' : '打开项目工程'}</button>
               </div>
             </div>
           ) : (
@@ -658,7 +666,7 @@ function StageChecks({
   const actions = [...(isLocalToolchain(project.engine) ? [
     { id: 'detect' as const, label: '检测环境', icon: RefreshCw, hint: '检测工具和设备' },
     { id: 'open' as const, label: '打开开发工具', icon: ExternalLink, hint: '打开本机开发环境' },
-  ] : []), ...BUILD_ACTIONS]
+  ] : []), ...buildActions(project.engine)]
   const [exportTarget, setExportTarget] = useState(targets[0]?.[0] ?? 'web')
   const directCount = directChanges(pending).length
 

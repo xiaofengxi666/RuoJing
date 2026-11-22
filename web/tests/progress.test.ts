@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { progressOf, projectStatus } from '../src/progress.ts'
+import { progressOf, projectStatus, taskProgress } from '../src/progress.ts'
 import type { Project, Run, Task } from '../src/types.ts'
 
 const project = (preview_url: string | null = null) => ({ preview_url } as Project)
@@ -33,6 +33,31 @@ test('completion only claims the playtest step when there is a game to play', ()
   assert.equal(progressOf(run('completed'), project()).done, 4)
   const asset = run('completed', [], { acceptance: { goal: '换图', scope: 'asset', criteria: [] } })
   assert.equal(progressOf(asset, project('/play/p/index.html')).title, '本轮制作完成')
+})
+
+test('a completed Unreal project points to its Windows package when it has no web preview', () => {
+  const unreal: Project = { ...project(), engine: 'unreal' }
+  assert.deepEqual(projectStatus(run('completed'), unreal), { label: '制作完成', tone: 'good' })
+  assert.match(progressOf(run('completed'), unreal).desc, /试玩页.*Windows/)
+})
+
+test('replacement tasks count toward progress while the original attempt stays in history', () => {
+  const original = task('original', 'agent', 'incomplete', true)
+  const delivered = task('delivery', 'agent', 'completed')
+  const checked = task('verification', 'agent', 'completed')
+  const tasks = [original, delivered, checked]
+  assert.deepEqual(taskProgress(tasks), { currentTasks: [delivered, checked], done: 2, total: 2 })
+  assert.equal(tasks.length, 3)
+
+  const inProgress = run('running', [
+    task('old-done', 'agent', 'completed', true), task('old-qa', 'qa', 'running', true),
+    delivered, task('verification', 'agent', 'running'),
+  ])
+  const progress = progressOf(inProgress, project())
+  assert.match(progress.title, /1 \/ 2/)
+  assert.equal(progress.current, 2)
+  assert.equal(progress.desc, '正在进行：verification')
+  assert.equal(projectStatus(inProgress, project()).label, '制作中 1/2')
 })
 
 test('project status names the state that needs the creator', () => {

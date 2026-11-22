@@ -24,7 +24,7 @@ import FileEditor from './FileEditor'
 import BuildDiagnostics from './BuildDiagnostics'
 import { exportTargets, isLocalToolchain, verificationLabel } from '../toolchains'
 
-type Props = { project: Project; subscribe: Subscribe; onBuilt: () => void }
+type Props = { project: Project; subscribe: Subscribe; onBuilt: () => void; onPlay: () => void }
 
 const BUILD_ACTIONS: { id: BuildAction; label: string; icon: typeof Play }[] = [
   { id: 'validate', label: '校验', icon: ShieldCheck },
@@ -39,7 +39,7 @@ function fmtSize(n?: number) {
   return `${(n / 1024 / 1024).toFixed(1)} MB`
 }
 
-export default function WorkspacePanel({ project, subscribe, onBuilt }: Props) {
+export default function WorkspacePanel({ project, subscribe, onBuilt, onPlay }: Props) {
   const [tree, setTree] = useState<FileNode[]>([])
   const [treeError, setTreeError] = useState<string | null>(null)
   const [loadingTree, setLoadingTree] = useState(false)
@@ -154,12 +154,16 @@ export default function WorkspacePanel({ project, subscribe, onBuilt }: Props) {
             {targets.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
           </select>
         )}
-        {actions.map(({ id, label, icon: Icon }) => (
+        {actions.map(({ id, label, icon: Icon }) => id === 'run' && project.engine === 'unreal' ? (
+          <button key={id} className="secondary pill-button" disabled={building !== null} onClick={onPlay}>
+            <Play size={14} /> 本机试玩
+          </button>
+        ) : (
           <button key={id} className="secondary pill-button" disabled={building !== null} onClick={() => build(id)}>
             {building === id ? <LoaderCircle size={14} className="spin" /> : <Icon size={14} />} {building === id ? `${label}中…` : label}
           </button>
         ))}
-        <span className="toolbar-hint">{localToolchain ? '检测本机工具 · 编译与设备运行 · 下载工程或平台产物' : project.engine === 'aot' ? '双端校验与运行验证 · 选择平台导出 · 下载后独立试玩' : '校验语法 · 无头运行冒烟测试 · 下载导出产物'}</span>
+        <span className="toolbar-hint">{localToolchain ? '检测本机工具 · 编译与设备运行 · 下载工程或平台产物' : project.engine === 'unreal' ? '校验工程 · 在本机试玩 Windows 游戏 · 导出游戏包' : project.engine === 'aot' ? '双端校验与运行验证 · 选择平台导出 · 下载后独立试玩' : '校验语法 · 无头运行冒烟测试 · 下载导出产物'}</span>
         <span className="grow" />
         <button className="text-button" onClick={loadTree} disabled={loadingTree}>
           <RefreshCw size={13} className={loadingTree ? 'spin' : ''} /> 刷新文件

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { FileUp, History, Pause, Play, RotateCcw, SkipBack, SkipForward, X } from 'lucide-react'
 import { api, errMsg } from '../api'
 import { RUN_STATUS_LABEL } from '../feed'
+import { taskProgress } from '../progress'
 import { advanceReplay, MAX_REPLAY_BYTES, parseReplay, REPLAY_SPEEDS, ReplayProjector, replayTime, seekReplay,
   type PlaybackPosition, type ReplayDocument } from '../replay'
 import ActivityFeed from './ActivityFeed'
@@ -106,6 +107,7 @@ export default function RunReplayPlayer({ runId, onClose }: Props) {
   }
   const disabled = loading || !total
   const visibleTasks = frame?.tasks ?? []
+  const taskCounts = taskProgress(visibleTasks)
   const selectedFilter = visibleTasks.some(task => task.id === filter) ? filter : null
 
   return <dialog ref={dialog} className="replay-dialog" aria-labelledby="replay-title" onCancel={onClose}>
@@ -152,7 +154,7 @@ export default function RunReplayPlayer({ runId, onClose }: Props) {
         {frame && <>
           <section className="replay-overview" aria-label="当前回放状态">
             <div><span className="section-eyebrow">此刻状态</span><strong>{frame.status ? RUN_STATUS_LABEL[frame.status] : '尚无状态记录'}</strong></div>
-            <div><span className="section-eyebrow">已完成任务</span><strong>{frame.tasks.filter(t => t.status === 'completed').length} / {frame.tasks.length}</strong></div>
+            <div><span className="section-eyebrow">已完成任务</span><strong>{taskCounts.done} / {taskCounts.total}</strong></div>
             <div><span className="section-eyebrow">模型请求记录</span><strong>{frame.modelCalls}</strong></div>
             {frame.budget && <div><span className="section-eyebrow">Token 用量 / 总预算</span><strong>{frame.budget.used.toLocaleString()} / {frame.budget.limit.toLocaleString()}</strong>
               <small>{frame.budget.blocked ? '预算不足，运行等待恢复' : `请求中预留 ${frame.budget.reserved.toLocaleString()}`}</small></div>}
