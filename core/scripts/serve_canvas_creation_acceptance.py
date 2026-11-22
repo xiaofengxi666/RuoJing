@@ -1,6 +1,7 @@
 """Isolated UI fixture: scripted text, existing project art, and a synthetic animated GLB. No paid calls."""
 import argparse
 import asyncio
+import json
 import math
 import struct
 import sys
@@ -77,6 +78,13 @@ def fixture_glb():
 
 class FixtureModel:
     async def chat(self, *args, **kwargs):
+        messages = args[0] if args else kwargs.get("messages", [])
+        prompt = messages[-1]["content"] if messages else ""
+        if "选中的节点（JSON）：" in prompt:
+            selected, _ = json.JSONDecoder().raw_decode(prompt.split("选中的节点（JSON）：", 1)[1].lstrip())
+            patch = {"character": {"identity": "领航员"}} if selected[0]["type"] == "entity" else {"when": "持有两把钥匙"}
+            reply = {"changes": [{"id": selected[0]["id"], "data": patch}]}
+            return ChatResult(content=json.dumps(reply, ensure_ascii=False), tool_calls=[], usage={})
         calls["text"] += 1
         await asyncio.sleep(.2)
         return ChatResult(content="【界面验收测试文本】一个紫色的几何机器人，柔和的工作室灯光，简洁背景。此内容用于验证节点流转。", tool_calls=[], usage={"prompt_tokens": 20, "completion_tokens": 30})

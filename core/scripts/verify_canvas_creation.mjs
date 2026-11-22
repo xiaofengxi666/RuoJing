@@ -137,7 +137,7 @@ try {
   await evaluate(`[...document.querySelectorAll('.mw-tabs button')].find(b => b.textContent.includes('模型候选')).click()`)
   await waitFor(`document.querySelectorAll('.mw-candidates > button').length === 2`, 'candidate history')
   await click('.mw-candidates > button.selected')
-  assert.equal(await evaluate(`document.querySelector('.mw-model-info dd')?.textContent`), '120')
+  await waitFor(`document.querySelector('.mw-model-info dd')?.textContent === '120'`, 'selected model metadata')
   await click('.mw-candidates > button:last-child')
   await waitFor(`document.querySelector('.mw-statusbar')?.textContent.includes('合成验收模型 1')`, 'select older candidate')
   await waitFor(`!!document.querySelector('.mw-export-button[href]')`, 'download link')
@@ -167,18 +167,30 @@ try {
   await send('Emulation.setDeviceMetricsOverride', { width: 1600, height: 1050, deviceScaleFactor: 1, mobile: false })
   mark('Refresh preserves nodes, selected historical candidate and workbench settings; narrow layout stays in viewport')
 
-  // Make a real, explicitly synthetic WebM in this isolated browser and upload it through the file input.
-  const webm = await evaluate(`(async () => { const canvas = document.createElement('canvas'); canvas.width=320; canvas.height=180; const ctx=canvas.getContext('2d'); const stream=canvas.captureStream(10); const recorder=new MediaRecorder(stream,{mimeType:'video/webm'}); const chunks=[]; recorder.ondataavailable=e=>chunks.push(e.data); const done=new Promise(resolve=>recorder.onstop=resolve); recorder.start(); let frame=0; const timer=setInterval(()=>{ctx.fillStyle='#17131f';ctx.fillRect(0,0,320,180);ctx.fillStyle='#bc96ec';ctx.fillRect(25+frame++*5,60,60,60);ctx.fillStyle='white';ctx.font='14px sans-serif';ctx.fillText('ISOLATED VIDEO TEST',18,30)},100); await new Promise(r=>setTimeout(r,1200));clearInterval(timer);recorder.stop();await done;stream.getTracks().forEach(t=>t.stop());return await new Promise(resolve=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result.split(',')[1]);reader.readAsDataURL(new Blob(chunks,{type:'video/webm'}))}) })()`)
-  const videoPath = path.join(output, 'isolated-playback-test.webm')
-  await writeFile(videoPath, Buffer.from(webm, 'base64'))
-  await send('DOM.enable')
-  const { root: dom } = await send('DOM.getDocument', {})
-  const picker = await send('DOM.querySelector', { nodeId: dom.nodeId, selector: '.cv-video input[type=file]' })
-  await send('DOM.setFileInputFiles', { nodeId: picker.nodeId, files: [videoPath] })
-  await waitFor(`document.querySelector('.cv-video video')?.readyState >= 2`, 'uploaded video playable', 15000)
-  await evaluate(`(() => { const video=document.querySelector('.cv-video video');video.muted=true;return video.play() })()`)
-  assert.ok(await evaluate(`document.querySelector('.cv-video video').controls`))
-  mark('Video upload renders a native playable video on the canvas')
+  // Both committed samples contain two seconds of moving test bars.
+  const player = "document.querySelector('.cv-video video')"
+  async function playSample(name) {
+    await waitFor(`${player}?.getAttribute('aria-label') === ${JSON.stringify(name)} && ${player}.readyState >= 1`, 'video metadata')
+    const duration = await evaluate(`${player}.duration`)
+    assert.ok(Math.abs(duration - 2) < 0.12, name + ' sample duration')
+    await evaluate(`(async () => { const v=${player}; v.muted=true; v.currentTime=0; await v.play() })()`)
+    await waitFor(`${player}.currentTime > 0.2 && !${player}.paused`, 'video playback advances')
+    await evaluate(`${player}.pause()`)
+    assert.ok(await evaluate(`${player}.controls && ${player}.paused`))
+  }
+  for (const ext of ['mp4', 'webm']) {
+    const name = 'canvas-motion.' + ext
+    const { root: dom } = await send('DOM.getDocument')
+    const picker = await send('DOM.querySelector', { nodeId: dom.nodeId, selector: '.cv-video input[type=file]' })
+    await send('DOM.setFileInputFiles', { nodeId: picker.nodeId, files: [path.join(root, 'core/scripts/fixtures', name)] })
+    await playSample(name)
+    await waitDocument(project.id, doc => !!doc.nodes.find(n => n.type === 'video')?.data.asset_id && doc.nodes.find(n => n.type === 'video').data.candidates.length >= (ext === 'mp4' ? 1 : 2), 'video attachment saved')
+    const documentTime = await evaluate('performance.timeOrigin')
+    await send('Page.reload')
+    await waitFor(`performance.timeOrigin !== ${documentTime}`, 'video page reloaded')
+    await playSample(name)
+  }
+  mark('MP4 and WebM upload, advance, pause and replay after refresh')
   await click('button[title="框选工具 (V)"]')
   await evaluate(`(() => { const video=document.querySelector('.cv-video video');video.pause();video.focus() })()`)
   await send('Input.dispatchKeyEvent', { type: 'keyDown', key: ' ', code: 'Space', windowsVirtualKeyCode: 32 })

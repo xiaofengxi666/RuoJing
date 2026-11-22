@@ -107,7 +107,11 @@ export async function downloadResource(path: string, filename: string) {
   const grant = await resourceUrl(path)
   const response = await fetch(grant.url)
   if (!response.ok) throw new Error('文件下载失败')
-  const url = URL.createObjectURL(await response.blob())
+  saveDownload(await response.blob(), filename)
+}
+
+export function saveDownload(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob)
   const link = document.createElement('a')
   link.href = url; link.download = filename; link.click()
   window.setTimeout(() => URL.revokeObjectURL(url), 60000)
@@ -252,6 +256,25 @@ export const api = {
   },
   editProject: (pid: string, body: Pick<Project, 'name' | 'description'>) =>
     request<Project>('PATCH', `/api/projects/${enc(pid)}`, body),
+  previewCanvasOffice: async (pid: string, file: File) => {
+    const response = await fetch(API_BASE + `/api/projects/${enc(pid)}/canvas/office-preview?filename=${enc(file.name)}`, {
+      method: 'POST', headers: accessHeaders(), body: file,
+    })
+    if (response.status === 401) accessExpired()
+    if (!response.ok) throw new Error((await response.json()).detail || '无法读取文档')
+    return (await response.json()).rows as import('./canvas-office').OfficeRow[]
+  },
+  downloadCanvasDesign: async (pid: string, body: { game_id: string; expected_revision: string; node_ids: string[]; prompt: string }) => {
+    const response = await fetch(coreUrl(`/api/projects/${enc(pid)}/canvas/design-package`), {
+      method: 'POST', headers: { ...accessHeaders(), 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    })
+    if (!response.ok) {
+      if (response.status === 401) accessExpired()
+      const error = await response.json().catch(() => null)
+      throw new ApiError(response.status, typeof error?.detail === 'string' ? error.detail : '导出设计包失败')
+    }
+    return response.blob()
+  },
   downloadProject: async (pid: string): Promise<Blob> => {
     const response = await fetch(coreUrl(`/api/projects/${enc(pid)}/download`), { headers: accessHeaders(), signal: AbortSignal.timeout(120000) })
     if (!response.ok) {

@@ -1,3 +1,4 @@
+import { questLanes, recipeText } from './canvas-design.ts'
 import { isGenerationNode } from './canvas.ts'
 import type { Asset, AttachmentRef, CanvasDoc, CanvasNode } from './types.ts'
 
@@ -23,10 +24,23 @@ export function canvasGameInputs(doc: CanvasDoc, gameId: string) {
   if (game?.type !== 'game') throw new Error('游戏节点已不存在。')
   const byId = new Map(doc.nodes.map(node => [node.id, node]))
   const incoming = new Map<string, string[]>()
-  for (const edge of doc.edges) {
-    if (edge.kind === 'dependency') continue
-    const list = incoming.get(edge.to) ?? []
-    list.push(edge.from); incoming.set(edge.to, list)
+  function include(id: string, related: string) {
+    const list = incoming.get(id) ?? []
+    list.push(related)
+    incoming.set(id, list)
+  }
+  for (const edge of doc.edges) if (edge.kind !== 'dependency') include(edge.to, edge.from)
+  // Both ends of a story branch or character relationship belong to the same design.
+  for (const node of doc.nodes) {
+    if (node.type === 'level' && node.data.location?.quest_id) include(node.id, node.data.location.quest_id)
+    const links = node.type === 'rule' ? node.data.quest?.next
+      : node.type === 'entity' ? node.data.character?.relations.map(r => r.target) : undefined
+    for (const id of links ?? []) {
+      const other = byId.get(id)
+      if (other?.type !== node.type) continue
+      include(node.id, id)
+      include(id, node.id)
+    }
   }
   const ids = new Set<string>([gameId]), stack = [gameId]
   while (stack.length) {
@@ -41,7 +55,7 @@ export function canvasGameInputs(doc: CanvasDoc, gameId: string) {
 }
 
 export function canvasGameRequest(doc: CanvasDoc, gameId: string, assets: Asset[]): {
-  prompt: string; attachments: AttachmentRef[]; nodeIds: string[]
+  prompt: string; attachments: AttachmentRef[]; nodeIds: string[]; designNodeIds: string[]
 } {
   const { game, nodes, edges } = canvasGameInputs(doc, gameId)
   if (game.data.summary.trim().length < 2) throw new Error('请在游戏节点填写核心玩法。')
@@ -60,6 +74,10 @@ export function canvasGameRequest(doc: CanvasDoc, gameId: string, assets: Asset[
     '沿连线理解素材的用途，保留节点当前选定的版本。素材无法使用时说明具体原因。完成后实际检查操作、胜负流程和资源加载。',
     '', `游戏：${game.name}`, '核心玩法：', game.data.summary.trim(), '胜负条件：', game.data.goal.trim() || '请补全与玩法相符的胜负流程。',
     '', '连入的玩法与数值：', ...design.map(node => `[${node.type}] ${node.name}：${JSON.stringify(node.data)}`),
+    ...design.flatMap(n => n.type === 'rule' && n.data.quest ? [`[${questLanes[n.data.quest.lane]}] ${n.name} · 触发：${n.data.when} · 结果：${n.data.then} · 后续：${n.data.quest.next.map(id => byId.get(id)?.name ?? '缺少任务').join('、') || '无'}`] : []),
+    ...design.flatMap(n => n.type === 'entity' && n.data.character ? n.data.character.relations.map(r => `人物关系：${n.name} → ${byId.get(r.target)?.name ?? '缺少角色'}（${r.label}）`) : []),
+    ...design.flatMap(n => n.type === 'level' && n.data.location ? [`地图地点：${n.name}（${n.data.location.x}%, ${n.data.location.y}%）${n.data.location.quest_id ? ' · 关联任务：' + (byId.get(n.data.location.quest_id)?.name ?? '缺少任务') : ''}`] : []),
+    ...design.flatMap(n => n.type === 'rule' && n.data.recipe ? [`合成配方：${recipeText(n.data.recipe)}`] : []),
     '', '沿连线引用的已有素材：',
     ...materials.map((item, index) => `${index + 1}. ${item.name}；用途参考：${item.usage}\n`
       + (item.asset ? `项目资产 ${item.asset.id}（${item.asset.kind}）：${item.asset.name}` : `文本内容：\n${item.text}`)),
@@ -67,5 +85,5 @@ export function canvasGameRequest(doc: CanvasDoc, gameId: string, assets: Asset[
     '', '节点连接关系：', ...edges.map(edge => `${byId.get(edge.from)!.name} → ${byId.get(edge.to)!.name}`),
   ].join('\n')
   if (prompt.length > 7900) throw new Error('连入的文本与玩法要求过长，请减少连入节点或精简文本内容。')
-  return { prompt, attachments, nodeIds: nodes.filter(node => node.type !== 'note' && !isGenerationNode(node)).map(node => node.id) }
+  return { prompt, attachments, designNodeIds: nodes.map(n => n.id), nodeIds: nodes.filter(node => node.type !== 'note' && !isGenerationNode(node)).map(node => node.id) }
 }

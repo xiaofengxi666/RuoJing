@@ -14,6 +14,16 @@ def creator(tmp_path, monkeypatch):
         yield client
 
 
+def test_office_preview_error_leaves_canvas_untouched(creator):
+    pid = remix(creator)
+    endpoint = f"/api/projects/{pid}/canvas"
+    before = creator.get(endpoint).json()
+    for filename in ("damaged.docx", "old.xls"):
+        response = creator.post(endpoint + "/office-preview", params={"filename": filename}, content=b"document")
+        assert response.status_code == 422
+    assert creator.get(endpoint).json() == before
+
+
 def remix(creator, example="meteor-dodge"):
     return creator.post(f"/api/examples/{example}/remix").json()["id"]
 
@@ -236,6 +246,37 @@ def test_assist_only_changes_selected_nodes_and_keeps_bindings(creator):
     assert spawn["binding"] is None
     assert [n["type"] for n in result["new_nodes"]] == ["rule"]
     assert "让节奏更快" in creator.app.state.services.model.requests[0]["messages"][0]["content"]
+
+
+def test_design_package_uses_the_saved_revision(creator):
+    pid = remix(creator)
+    url = f"/api/projects/{pid}/canvas"
+    game = node("g", "game", data={"summary": "收集钥匙"})
+    saved = creator.put(url, json={"doc": {"nodes": [game]}}).json()
+    request = {"game_id": "g", "expected_revision": saved["revision"], "node_ids": ["g"], "prompt": "收集钥匙"}
+    game["data"]["goal"] = "打开密室"
+    updated = creator.put(url, json={"doc": {"nodes": [game]}, "expected_revision": saved["revision"]})
+    assert updated.status_code == 200
+    assert creator.post(url + "/design-package", json=request).status_code == 409
+    assert creator.post(url + "/design-package", json={**request, "expected_revision": updated.json()["revision"],
+                                                       "node_ids": ["other"]}).status_code == 422
+
+
+def test_design_assist_preserves_character_links_and_story_branches(creator):
+    pid = remix(creator)
+    character = {"identity": "水手", "motivation": "寻家", "portrait": "picture",
+                 "relations": [{"target": "friend", "label": "盟友"}]}
+    quest = {"lane": "side", "next": ["hidden"]}
+    nodes = [node("hero", "entity", data={"character": character}),
+             node("task", "rule", data={"when": "一把钥匙", "then": "开门", "quest": quest})]
+    changes = [{"id": "hero", "data": {"character": {"identity": "领航员", "portrait": "invented"}}},
+               {"id": "task", "data": {"when": "两把钥匙", "quest": {"next": []}}}]
+    creator.app.state.services.model = FakeModel(lambda messages, tools: reply(json.dumps({"changes": changes})))
+    response = creator.post(f"/api/projects/{pid}/canvas/assist", json={"instruction": "修改身份与触发条件", "nodes": nodes})
+    assert response.status_code == 200
+    hero, task = response.json()["changes"]
+    assert hero['data']['character'] == {**character, 'identity': '领航员'}
+    assert task['data']['quest'] == quest and task['data']['then'] == '开门' and task['data']['when'] == '两把钥匙'
 
 
 def test_assist_reports_unconfigured_model(creator):

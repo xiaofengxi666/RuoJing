@@ -60,6 +60,14 @@ export function canvasAIContext(doc: CanvasDoc, selected: Set<string>, limit = 6
     referenceLines.push(`引用 ${n.id} → ${JSON.stringify(r)}：${target?.label ?? '缺失引用'}${target?.item ? ` [${target.item.kind}] = ${String(target.item.value)}` : ''}`)
     relevant.add(r.node_id)
   }
+  for (const n of doc.nodes) {
+    if (n.type === 'entity' && n.data.character) for (const r of n.data.character.relations) {
+      if (selected.has(n.id) || selected.has(r.target)) referenceLines.push(`人物：${n.name} → ${labels.get(r.target) ?? r.target}（${r.label}）`)
+    }
+    if (n.type === 'rule' && n.data.quest) for (const target of n.data.quest.next) {
+      if (selected.has(n.id) || selected.has(target)) referenceLines.push(`后续剧情：${n.name} → ${labels.get(target) ?? target}`)
+    }
+  }
   lines.splice(1, 0, ...referenceLines)
   lines.push(...doc.nodes.filter(n => n.type !== 'note' && !selected.has(n.id)).sort((a,b) => Number(relevant.has(b.id)) - Number(relevant.has(a.id))).map(n => `[id=${n.id}] ${nodeSummary(n)}`))
   let result = '', omitted = 0

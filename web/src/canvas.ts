@@ -19,8 +19,8 @@ export const NODE_SPECS: Record<CanvasNodeType, NodeSpec> = {
   effect: { label: '特效', desc: 'AI 制作新特效、手动编辑图层与时间线，预览并导出像素、2D 与 3D 动画', input: true, output: true, width: 320 },
   game: { label: '游戏', desc: '连接素材与规则，填写玩法和胜负条件后开始制作', input: true, output: false, width: 288 },
   params: { label: '数值表', desc: '全局数值：时长、上限、分数等', input: false, output: true, width: 288 },
-  entity: { label: '角色 / 道具', desc: '玩家、敌人、道具的属性', input: false, output: true, width: 288 },
-  level: { label: '关卡', desc: '关卡与难度曲线', input: false, output: true, width: 288 },
+  entity: { label: '角色 / 道具', desc: '玩家、敌人、道具的属性', input: true, output: true, width: 288 },
+  level: { label: '关卡', desc: '关卡与难度曲线', input: true, output: true, width: 288 },
   rule: { label: '规则', desc: '一条玩法规则：当…则…', input: true, output: true, width: 300 },
   note: { label: '便签', desc: '记录想法，不会同步到游戏', input: false, output: false, width: 240 },
 }
@@ -120,6 +120,7 @@ export function connectionError(nodes: CanvasNode[], edges: CanvasEdge[], from: 
     if (['note', 'game'].includes(source.type) || ['note', 'game'].includes(target.type)) return '任务依赖只能连接可执行节点'
   } else {
     if (!NODE_SPECS[source.type].output) return `「${NODE_SPECS[source.type].label}」不能作为连线起点`
+    if ((target.type === 'entity' || target.type === 'level') && !isGenerationNode(source) && source.type !== 'effect') return '角色与关卡的参考输入接收素材节点'
     if (!NODE_SPECS[target.type].input) return `「${NODE_SPECS[target.type].label}」不接收连线，请连到规则或游戏节点`
   }
   if (edges.some(e => e.from === from && e.to === to && (e.kind ?? 'legacy') === kind)) return '已经连接'
@@ -430,6 +431,14 @@ export function diffData(before: CanvasNodeData[CanvasNodeType], after: CanvasNo
       from: typeof a[field] === 'object' && a[field] ? JSON.stringify(a[field]) : String(a[field] ?? '未保存'),
       to: typeof b[field] === 'object' && b[field] ? JSON.stringify(b[field]) : String(b[field] ?? '未保存') })
   }
+  if (!same(a.quest, b.quest)) diffs.push({ kind: 'text', field: 'quest', label: '剧情分支', from: JSON.stringify(a.quest ?? null), to: JSON.stringify(b.quest ?? null) })
+  const oldCard = 'character' in before ? before.character : undefined
+  const card = 'character' in after ? after.character : undefined
+  if (!same(oldCard, card)) for (const [key, label] of [['identity','身份'],['motivation','动机'],['portrait','立绘'],['relations','角色关系']] as const) {
+    const old = oldCard?.[key], value = card?.[key]
+    const show = (v: unknown) => typeof v === 'string' ? v : v ? JSON.stringify(v) : ''
+    if (!same(old, value)) diffs.push({ kind:'text', field:key, label, from:show(old), to:show(value) })
+  }
   if (!same(a.structure ?? null, b.structure ?? null)) diffs.push({ kind: 'text', field: 'structure', label: '事件 / 条件 / 动作', from: a.structure ? JSON.stringify(a.structure) : '文字规则', to: b.structure ? JSON.stringify(b.structure) : '文字规则' })
   for (const field of Object.keys(TEXT_FIELDS)) {
     if (!(field in b) || a[field] === b[field]) continue
@@ -568,6 +577,7 @@ export function nodeSummary(node: CanvasNode): string {
   const text = isGenerationNode(node) ? `${node.data.prompt} ${node.data.output_text || ''}${node.data.asset_id ? ` · 资产 ${node.data.asset_id}` : ''}`
     : node.type === 'effect' ? `${node.data.effect_id} · ${JSON.stringify(node.data.options)}${node.data.composition ? ` · 自制工程 ${JSON.stringify(node.data.composition)}` : ''}${node.data.asset_id ? ` · 资产 ${node.data.asset_id}` : ' · 尚未保存精灵图'} ${node.data.description}`
     : node.type === 'rule' ? `当 ${node.data.when} 则 ${node.data.then}${node.data.enabled ? '' : '（已停用）'}`
+    : node.type === 'entity' && node.data.character ? [node.data.description,node.data.character.identity,node.data.character.motivation].filter(Boolean).join(' · ')
     : node.type === 'game' ? `${node.data.summary} ${node.data.goal}` : String(d.description ?? d.text ?? '')
   return `[${NODE_SPECS[node.type].label}] ${node.name}：${[text.trim(), items].filter(Boolean).join('；')}`.slice(0, 400)
 }
@@ -588,6 +598,8 @@ export function syncPrompt(gameName: string, pending: Pending[], excluded: Set<s
       if (n.type === 'rule') lines.push(`新增规则「${n.name}」：当 ${n.data.when || '（未写）'}，则 ${n.data.then || '（未写）'}${n.data.enabled ? '' : '（先不启用）'}${n.data.structure ? '\n结构化事件/条件/动作（以此为准）：' + JSON.stringify(n.data.structure) : ''}`)
       else if (hasItems(n)) lines.push(`新增「${n.name}」（${NODE_SPECS[n.type].label}）${'description' in n.data && n.data.description ? '：' + n.data.description : ''}，数值：${n.data.items.map(i => `${i.label}=${fmt(i)}`).join('，') || '无'}`)
       else lines.push(`新增：${nodeSummary(n)}`)
+      if (n.type === 'entity' && n.data.character) lines.push('角色卡：' + JSON.stringify(n.data.character))
+      if (n.type === 'rule' && n.data.quest) lines.push('剧情分支：' + JSON.stringify(n.data.quest))
     } else if (p.kind === 'removed') {
       lines.push(`删除${NODE_SPECS[p.removed.type].label}「${p.removed.name}」${p.removed.summary ? `（原内容：${p.removed.summary}）` : ''}`)
     } else {

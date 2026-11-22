@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { connectionNodeTypes, createNode, emptyDoc, newItem, nodePorts } from '../src/canvas.ts'
+import { reconcilePortraits, remapDesign } from '../src/canvas-design.ts'
 import { canvasCheckKey, canvasProblems, currentCanvasTasks, dependencyIsRunning } from '../src/canvas-diagnostics.ts'
 import { canvasRunProgress } from '../src/canvas-reliability.ts'
 import type { CanvasEdge, Run, Task } from '../src/types.ts'
@@ -9,11 +10,13 @@ test('drag-to-create respects the selected graph semantics, including parameter 
   const source = createNode('rule', 0, 0)
   assert.deepEqual(connectionNodeTypes([source], [], source.id, 'influence'), ['effect', 'game', 'rule'])
   assert.deepEqual(connectionNodeTypes([source], [], source.id, 'dependency'), ['effect', 'params', 'entity', 'level', 'rule'])
+  const image = createNode('image', 0, 0)
+  for (const type of ['entity', 'level'] as const) assert.ok(connectionNodeTypes([image], [], image.id, 'influence').includes(type))
   const game = createNode('game', 0, 0)
   assert.deepEqual(connectionNodeTypes([game], [], game.id, 'dependency'), [])
   for (const type of ['params', 'entity', 'level'] as const) {
     assert.equal(nodePorts(type, 'dependency').input, true)
-    assert.equal(nodePorts(type, 'influence').input, false)
+    assert.equal(nodePorts(type, 'influence').input, type !== 'params')
   }
   assert.deepEqual(nodePorts('game', 'dependency'), { input: false, output: false })
 })
@@ -88,4 +91,35 @@ test('a successful node retry removes its previous failure from current diagnost
   assert.deepEqual(currentCanvasTasks(oldRun, doc).map(t => t.id), ['first'])
   delete b.evidence
   assert.deepEqual(currentCanvasTasks(oldRun, doc).map(t => t.id), ['first', 'second'])
+})
+
+
+test('map copies remap the associated quest and retain coordinates when detaching it', () => {
+  const level = createNode('level', 0, 0, '港口', { items: [], description: '', location: {x: 70, y: 30, quest_id: 'beacon'} })
+  const copy = remapDesign(level, id => id === 'beacon' ? 'copied_beacon' : undefined)
+  const detached = remapDesign(copy, () => undefined)
+  assert.ok(copy.type === 'level' && copy.data.location?.quest_id === 'copied_beacon')
+  assert.ok(detached.type === 'level')
+  assert.deepEqual(detached.data.location, { x: 70, y: 30, quest_id: null })
+})
+
+test('portrait binding and narrative links survive graph copies and detach on disconnect', () => {
+  const image = createNode('image', 0, 0)
+  const actor = createNode('entity', 0, 0)
+  const quest = createNode('rule', 0, 0)
+  if (actor.type !== 'entity' || quest.type !== 'rule') throw Error('fixture type')
+  actor.data.character = { identity: '信使', motivation: '寻路', portrait: null, relations: [{ target:'ally', label:'盟友' }] }
+  quest.data.quest = { lane:'side', next:['vault'] }
+  const doc = { ...emptyDoc(), nodes: [image, actor, quest] }
+  const edge = { id:'portrait', from:image.id, to:actor.id, kind:'influence' as const }
+  const linked = reconcilePortraits(doc, { ...doc, edges:[edge] })
+  const card = linked.nodes[1]
+  assert.ok(card.type === 'entity' && card.data.character?.portrait === image.id)
+  const copy = remapDesign(card, id => id === 'ally' ? 'copied_ally' : undefined)
+  assert.ok(copy.type === 'entity' && copy.data.character?.portrait === null)
+  assert.deepEqual(copy.data.character.relations, [{ target:'copied_ally', label:'盟友' }])
+  const detached = reconcilePortraits(linked, { ...linked, edges:[] }).nodes[1]
+  assert.ok(detached.type === 'entity' && detached.data.character?.portrait === null)
+  const branch = remapDesign(quest, () => 'copied_vault')
+  assert.ok(branch.type === 'rule' && branch.data.quest?.next[0] === 'copied_vault')
 })

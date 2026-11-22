@@ -9,11 +9,15 @@
 import asyncio
 import json
 import re
+import tempfile
+import zipfile
 import threading
 import time
 from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import StreamingResponse
+from starlette.background import BackgroundTask
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from .capabilities import engineer_for
@@ -95,6 +99,32 @@ class DescribedData(Strict):
     items: list[Item] = Field(default_factory=list, max_length=60)
 
 
+class MapLocation(Strict):
+    x: float = Field(ge=0, le=100)
+    y: float = Field(ge=0, le=100)
+    quest_id: str | None = Field(default=None, pattern=ID)
+
+
+class LevelData(DescribedData):
+    location: MapLocation | None = None
+
+
+class CharacterRelation(Strict):
+    target: str = Field(pattern=ID)
+    label: str = Field(min_length=1, max_length=40)
+
+
+class CharacterCard(Strict):
+    identity: str = Field(default='', max_length=240)
+    motivation: str = Field(default='', max_length=600)
+    portrait: str | None = Field(default=None, pattern=ID)
+    relations: list[CharacterRelation] = Field(default_factory=list, max_length=100)
+
+
+class EntityData(DescribedData):
+    character: CharacterCard | None = None
+
+
 class Reference(Strict):
     node_id: str = Field(pattern=ID)
     item_id: str | None = Field(default=None, pattern=ID)
@@ -137,7 +167,30 @@ class RuleStructure(Strict):
         return self
 
 
+class QuestDesign(Strict):
+    lane: Literal['main', 'side', 'hidden'] = 'main'
+    next: list[str] = Field(default_factory=list, max_length=100)
+
+    @model_validator(mode='after')
+    def _targets(self):
+        if len(set(self.next)) != len(self.next) or any(not re.fullmatch(ID, key) for key in self.next):
+            raise ValueError('后续任务标识无效或重复')
+        return self
+
+
+class RecipeAmount(Strict):
+    name: str = Field(min_length=1, max_length=60)
+    quantity: int = Field(strict=True, ge=1, le=1_000_000)
+
+
+class CraftRecipe(Strict):
+    ingredients: list[RecipeAmount] = Field(min_length=1, max_length=60)
+    product: RecipeAmount
+
+
 class RuleData(Strict):
+    recipe: CraftRecipe | None = None
+    quest: QuestDesign | None = None
     when: str = Field(default="", max_length=600)
     then: str = Field(default="", max_length=1200)
     enabled: bool = True
@@ -175,7 +228,7 @@ class EffectData(EffectRecipe):
 
 
 DATA_MODELS: dict[str, type[BaseModel]] = {
-    "game": GameData, "params": ParamsData, "entity": DescribedData, "level": DescribedData, "rule": RuleData, "note": NoteData,
+    "game": GameData, "params": ParamsData, "entity": EntityData, "level": LevelData, "rule": RuleData, "note": NoteData,
     "text": GenerationData, "image": ImageGenerationData, "video": VideoGenerationData, "model3d": ModelGenerationData,
     "effect": EffectData,
 }
@@ -183,6 +236,14 @@ DATA_MODELS: dict[str, type[BaseModel]] = {
 
 def _data(type_: str, data: Any) -> dict:
     value = DATA_MODELS[type_].model_validate(data).model_dump()
+    if type_ == 'rule':
+        for key in ('quest', 'recipe'):
+            if value[key] is None:
+                value.pop(key)
+    if type_ == 'entity' and value['character'] is None:
+        value.pop('character')
+    if type_ == 'level' and value['location'] is None:
+        value.pop('location')
     if type_ == 'effect':
         # Preserve the shape of existing preset nodes and snapshots.
         for key in ('composition', 'ai_draft', 'prompt'):
@@ -359,6 +420,75 @@ def require_canvas_revision(request: Request, pid: str, expected: str | None):
     _, revision = _read(_storage(request, pid), pid)
     if revision != expected:
         raise HTTPException(409, "画布已在其他窗口修改，请比较并合并后重新执行")
+
+
+@router.post("/office-preview")
+async def office_preview(request: Request, pid: str, filename: str):
+    from .canvas_office import LIMIT, preview
+
+    _storage(request, pid)
+    if not filename.lower().endswith((".docx", ".xlsx")):
+        raise HTTPException(422, "请选择 .docx 或 .xlsx 文件。")
+    data = bytearray()
+    async for chunk in request.stream():
+        if len(data) + len(chunk) > LIMIT:
+            raise HTTPException(413, "单个文档最大为 12 MB。")
+        data.extend(chunk)
+    try:
+        return {"rows": await asyncio.to_thread(preview, filename, bytes(data))}
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from None
+
+
+class DesignPackageIn(Strict):
+    game_id: str = Field(pattern=ID)
+    expected_revision: str = Field(pattern=r"^[a-f0-9]{64}$")
+    node_ids: list[str] = Field(min_length=1, max_length=400)
+    prompt: str = Field(min_length=1, max_length=8000)
+
+
+@router.post("/design-package")
+def design_package(request: Request, pid: str, body: DesignPackageIn):
+    storage = _storage(request, pid)
+    doc, revision = _read(storage, pid)
+    _check_revision(revision, body)
+    requested = set(body.node_ids)
+    nodes = [n for n in (doc or {}).get("nodes", []) if n["id"] in requested]
+    if len(nodes) != len(requested) or not any(n['type'] == 'game' and n['id'] == body.game_id for n in nodes):
+        raise HTTPException(422, "请选择已保存的游戏节点")
+    edges = [e for e in doc['edges'] if e['from'] in requested and e['to'] in requested and e['kind'] != 'dependency']
+    manifest = dict(version=1, game_id=body.game_id, revision=revision, nodes=[], edges=edges, assets=[])
+    assets = {}
+    for node in nodes:
+        data = node['data']
+        if node['type'] in GENERATION_TYPES:
+            data = {'output_text': data['output_text']} if node['type'] == 'text' else {'asset_id': data['asset_id']}
+        manifest['nodes'].append(dict(id=node['id'], type=node['type'], name=node['name'], data=data))
+        aid = data.get('asset_id')
+        if aid and aid not in assets:
+            try:
+                asset = storage.get_asset(pid, aid)
+            except KeyError:
+                raise HTTPException(409, '引用的素材已移除，请重新选择') from None
+            source = storage.asset_path(pid, asset)
+            if not source.is_file():
+                raise HTTPException(409, f"素材文件缺失：{asset['name']}")
+            member = f"assets/{aid}{source.suffix.lower()}"
+            assets[aid] = (source, member)
+            manifest['assets'].append(dict(id=aid, name=asset['name'], file=member))
+    output = tempfile.TemporaryFile()
+    try:
+        with zipfile.ZipFile(output, 'w') as archive:
+            archive.writestr('设计说明.md', body.prompt)
+            archive.writestr('design.json', json.dumps(manifest, ensure_ascii=False, indent=2))
+            for source, member in assets.values():
+                archive.write(source, member)
+        output.seek(0)
+        return StreamingResponse(iter(lambda: output.read(256 * 1024), b''), media_type='application/zip',
+                                 background=BackgroundTask(output.close))
+    except BaseException:
+        output.close()
+        raise
 
 
 class SaveIn(Strict):
@@ -1118,6 +1248,7 @@ ASSIST_PROMPT = """你是资深游戏数值与玩法策划。用户在规则画�
  "new_nodes": [{{"type": "rule|params|entity|level", "name": "名称", "data": {{...}}}}]}}
 规则：只能修改选中的节点，data 结构与输入保持一致；数值项保留原 id、key、kind 与 binding，只调整 value（以及必要的 min/max）；
 可以修改规则文字、描述，可以新增数值项（新项不写 binding）；如果规则有 structure，必须同步修改结构化事件、条件和动作，与 when/then 一致；
+角色卡的 character.identity 和 motivation 表达身份与动机。剧情任务用 when 表达解锁条件、then 表达结果、quest.lane 表达 main/side/hidden 分线。保留作者绑定的立绘、角色关系和后续任务引用。
 确有必要时才新增节点，最多 3 个；未改动的节点不要出现在 changes 中。"""
 
 
@@ -1162,7 +1293,18 @@ async def assist(request: Request, pid: str, body: AssistIn):
         node = original.get(raw.get("id")) if isinstance(raw, dict) else None
         if not node or node.type == "note":
             continue
-        cleaned = clean_nodes([{"type": node.type, "name": raw.get("name") or node.name, "data": raw.get("data")}], {})
+        patch = raw.get("data")
+        if not isinstance(patch, dict):
+            continue
+        proposed = {**node.data, **patch}
+        for key, editable in (('character', ('identity', 'motivation')), ('quest', ('lane',)), ('location', ()), ('recipe', ())):
+            if key in node.data:
+                fields = patch.get(key)
+                fields = fields if isinstance(fields, dict) else {}
+                proposed[key] = {**node.data[key], **{k: fields[k] for k in editable if k in fields}}
+            else:
+                proposed.pop(key, None)
+        cleaned = clean_nodes([{"type": node.type, "name": raw.get("name") or node.name, "data": proposed}], {})
         if not cleaned:
             continue
         data = cleaned[0]["data"]

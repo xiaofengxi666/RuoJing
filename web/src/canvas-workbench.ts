@@ -2,6 +2,7 @@ import { createNode, hasItems, isGenerationNode, newId, nodeSummary, NODE_SPECS,
 import { mergeValues, same, type MergeChoices, type MergeConflict } from './canvas-reliability.ts'
 import type { CanvasDoc, CanvasDraftNode, CanvasExtract, CanvasNode, CanvasReference, CanvasRuleStructure, CanvasViewport, Run } from './types.ts'
 import type { Rect } from './canvas.ts'
+import { remapDesign } from './canvas-design.ts'
 import { remapRule, resolveReference, resolveRule, ruleReferences } from './canvas-rules.ts'
 
 export const EVENT_LABELS = { custom: '自定义事件', start: '游戏开始', collision: '碰撞', timer: '计时触发', input: '玩家输入' }
@@ -172,7 +173,7 @@ export function appendGraph(target: CanvasDoc, source: CanvasDoc, at: { x: numbe
     if (node.exec?.group) node.exec = { ...node.exec, group: taskGroups.get(node.exec.group) }
     if (hasItems(node)) node.data.items = node.data.items.map(i => ({ ...i, id: itemIds.get(`${n.id}:${i.id}`)!, binding: null }))
     if (node.type === 'rule' && node.data.structure) node.data.structure = remapRule(node.data.structure, ids, itemIds, external)
-    return node
+    return remapDesign(node, id => ids.get(id))
   })
   return { ...target, nodes: refreshRuleReferences([...target.nodes, ...nodes]), edges: [...target.edges, ...source.edges.filter(e => ids.has(e.from) && ids.has(e.to)).map(e => ({ ...e, id: newId('e'), from: ids.get(e.from)!, to: ids.get(e.to)!, ...(e.points ? { points: e.points.map(p => ({ x: p.x - x + at.x, y: p.y - y + at.y })) } : {}) }))] }
 }

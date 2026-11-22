@@ -897,12 +897,17 @@ export type CanvasRuleStructure = {
   conditions: { id: string; field: string; field_ref?: CanvasReference | null; operator: '==' | '!=' | '>' | '>=' | '<' | '<='; value: string }[]
   actions: { id: string; kind: 'custom' | 'set' | 'add' | 'spawn' | 'destroy' | 'notify'; target: string; target_ref?: CanvasReference | null; value: string }[]
 }
+export type CanvasRecipeAmount = { name: string; quantity: number }
+export type CanvasRecipe = { ingredients: CanvasRecipeAmount[]; product: CanvasRecipeAmount }
+export type CanvasLocation = { x: number; y: number; quest_id: string | null }
+export type CanvasQuest = { lane: 'main' | 'side' | 'hidden'; next: string[] }
+export type CanvasCharacter = { identity: string; motivation: string; portrait: string | null; relations: { target: string; label: string }[] }
 export type CanvasNodeData = {
   game: { summary: string; goal: string }
   params: { items: CanvasItem[] }
-  entity: { description: string; items: CanvasItem[] }
-  level: { description: string; items: CanvasItem[] }
-  rule: { when: string; then: string; enabled: boolean; structure?: CanvasRuleStructure | null }
+  entity: { description: string; items: CanvasItem[]; character?: CanvasCharacter }
+  level: { description: string; items: CanvasItem[]; location?: CanvasLocation }
+  rule: { when: string; then: string; enabled: boolean; quest?: CanvasQuest; recipe?: CanvasRecipe; structure?: CanvasRuleStructure | null }
   note: { text: string }
   text: CanvasGenerationData
   image: CanvasGenerationData & { size: string }

@@ -5,7 +5,7 @@ import {
   ChevronDown, Link2, LoaderCircle, Map as MapIcon, Maximize, Minus, MonitorPlay, MousePointer2, Network, Plus, Redo2, RefreshCw, Scan, Send, SlidersHorizontal, Sparkles,
   SquareDashedMousePointer, StickyNote, Trash2, Undo2, Upload, Wand2, Workflow, X,
 } from 'lucide-react'
-import { api, errMsg } from '../api'
+import { api, errMsg, saveDownload } from '../api'
 import { useMeta } from '../meta'
 import { canvasGameRequest } from '../canvas-production'
 import {
@@ -20,6 +20,11 @@ import { RUN_STATUS_LABEL } from '../feed'
 import { appendGraph, findCanvasNodes, mergeExtraction, refreshRuleReferences, viewportNodes, type CanvasFilter } from '../canvas-workbench'
 import { canvasAIContext, edgeInView, moveRoutePoints, referenceEdges, relatedPath, routedPath, type GraphView, type PathDirection } from '../canvas-graph'
 import { remapRule } from '../canvas-rules'
+import WorldDesign from './WorldDesign'
+import OfficeDesign from './OfficeDesign'
+import QuestDesign from './QuestDesign'
+import CharacterDesign from './CharacterDesign'
+import { questLanes, reconcilePortraits, remapDesign } from '../canvas-design'
 import CanvasInspector from './CanvasInspector'
 import CanvasLibrary from './CanvasLibrary'
 import CanvasAddMenu from './CanvasAddMenu'
@@ -27,7 +32,7 @@ import CanvasDiagnostics from './CanvasDiagnostics'
 import { useCanvasExecution } from './useCanvasExecution'
 import { canvasProblems, dependencyIsRunning } from '../canvas-diagnostics'
 import type {
-  CanvasCompile, CanvasDoc, CanvasEdge, CanvasExtract, CanvasModelPolicy, CanvasNode, CanvasNodeData, CanvasNodeType, CanvasProposal, CanvasViewport,
+  CanvasCompile, CanvasDoc, CanvasDraftNode, CanvasEdge, CanvasExtract, CanvasModelPolicy, CanvasNode, CanvasNodeData, CanvasNodeType, CanvasProposal, CanvasViewport,
   AttachmentRef, GameQuality, Project, Run, RunMode, Skill, TeamProfile, WorkflowMode,
 } from '../types'
 import { engineShort, engineerFor, useToast, type Tab } from '../ui'
@@ -223,6 +228,11 @@ function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps
   const [scope, setScope] = useState<string | null>(null)
   const rootViewport = useRef<CanvasViewport | null>(null)
   const edgeKindRef = useRef(edgeKind); edgeKindRef.current = edgeKind
+  const [worldOpen, setWorldOpen] = useState(false)
+  const [initialQuest, setInitialQuest] = useState('')
+  const [officeOpen, setOfficeOpen] = useState(false)
+  const [questsOpen, setQuestsOpen] = useState(false)
+  const [charactersOpen, setCharactersOpen] = useState(false)
   const [stageOpen, setStageOpen] = useState(false)
   const [workbenchId, setWorkbenchId] = useState<string | null>(null)
   const [uploading, setUploading] = useState(false)
@@ -375,6 +385,7 @@ function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps
     const before = docRef.current
     let next = fn(before)
     if (next === before) return
+    next = reconcilePortraits(before, next)
     const refreshed = refreshRuleReferences(next.nodes)
     if (refreshed !== next.nodes) next = { ...next, nodes: refreshed }
     if (next.nodes.length > 400 || next.edges.length > 1200) { toast('画布最多支持 400 个节点、1200 条连线'); return }
@@ -403,13 +414,13 @@ function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps
     toggle: id => editNode(id, n => ({ ...n, collapsed: !n.collapsed })),
     inspect: id => { setFocusMode(false); setSelection(new Set([id])); setSelectedEdge(null); setPanel('inspect') },
     retry: id => void retryNodes([id]),
-    makeGame: id => makeGame(id),
+    makeGame: (id, download) => makeGame(id, download),
   }
   const nodeActions = useMemo<CanvasNodeActions>(() => ({
     set: (...args) => latestNodeActions.current.set(...args), rename: (...args) => latestNodeActions.current.rename(...args),
     remove: id => latestNodeActions.current.remove(id), toggle: id => latestNodeActions.current.toggle(id),
     inspect: id => latestNodeActions.current.inspect(id), retry: id => latestNodeActions.current.retry(id),
-    makeGame: id => latestNodeActions.current.makeGame(id),
+    makeGame: (id, download) => latestNodeActions.current.makeGame(id, download),
   }), [])
   function locateNode(id: string, field?: string, inspect = true) {
     const node = docRef.current.nodes.find(n => n.id === id)
@@ -431,7 +442,8 @@ function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps
   function removeNodes(ids: Set<string>) {
     ids = new Set(interactionNodes().filter(n => ids.has(n.id)).map(n => n.id))
     if (!ids.size) return
-    mutate(d => ({ nodes: d.nodes.filter(n => !ids.has(n.id)), edges: d.edges.filter(e => !ids.has(e.from) && !ids.has(e.to)),
+    const retained = (id: string) => ids.has(id) ? undefined : id
+    mutate(d => ({ nodes: d.nodes.filter(n => !ids.has(n.id)).map(n => remapDesign(n, retained)), edges: d.edges.filter(e => !ids.has(e.from) && !ids.has(e.to)),
       removed: rememberRemoved({ version: 1, ...d }, ids) }))
     setSelection(new Set())
   }
@@ -454,7 +466,7 @@ function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps
       if (scope) { copy.layout_group = scope; copy.group_collapsed = false }
       if (hasItems(copy)) copy.data.items = copy.data.items.map(i => ({ ...i, binding: null }))
       if (copy.type === 'rule' && copy.data.structure) copy.data.structure = remapRule(copy.data.structure, ids, new Map())
-      return copy
+      return remapDesign(copy, id => ids.get(id))
     })
     const edges = source.edges.filter(e => ids.has(e.from) && ids.has(e.to)).map(e => ({ ...e, id: newId('e'), from: ids.get(e.from)!, to: ids.get(e.to)!, ...(e.points ? { points: e.points.map(p => ({ x: p.x + dx, y: p.y + dy })) } : {}) }))
     mutate(d => ({ ...d, nodes: [...d.nodes, ...nodes], edges: [...d.edges, ...edges] }))
@@ -550,8 +562,8 @@ function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps
       edges: [...d.edges.filter(e => !replacedEdges.has(e.id)), ...result.edges] }))
     setSelection(new Set([result.node.id])); setSelectedEdge(null)
   }
-  function addNode(type: CanvasNodeType, wx: number, wy: number, from?: string) {
-    const node = createNode(type, wx - NODE_SPECS[type].width / 2, wy - 20)
+  function addNode(type: CanvasNodeType, wx: number, wy: number, from?: string, design?: CanvasDraftNode) {
+    const node = createNode(type, wx - NODE_SPECS[type].width / 2, wy - 20, design?.name, design?.data)
     if (scope) node.layout_group = scope
     mutate(d => {
       const ok = from && !connectionError([...d.nodes, node], d.edges, from, node.id, edgeKindRef.current)
@@ -560,7 +572,7 @@ function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps
     setSelection(new Set([node.id])); setSelectedEdge(null); setMenu(null); setPanel('inspect')
     return node
   }
-  function addAtCenter(type: CanvasNodeType) {
+  function addAtCenter(type: CanvasNodeType, design?: CanvasDraftNode) {
     const r = stageRect()
     const c = screenToWorld(viewRef.current, r.width / 2, r.height / 2)
     // 视野中心被占用时向右下错开，避免新节点盖住已有节点。
@@ -572,9 +584,22 @@ function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps
       x += i % 8 === 7 ? -7 * 60 : 60
       if (i % 8 === 7) y += 120
     }
-    const added = addNode(type, x, y)
+    const added = addNode(type, x, y, undefined, design)
     if (isGenerationNode(added)) requestAnimationFrame(() => fit(new Set([added.id])))
     return added
+  }
+  async function importOffice(rows: CanvasDraftNode[], current: () => boolean) {
+    const before = docRef.current
+    if (before.nodes.length + rows.length > 400) throw new Error('画布最多支持 400 个节点，请减少所选条目。')
+    const visible = interactionNodes()
+    const left = visible.length ? Math.max(...visible.map(n => n.x + NODE_SPECS[n.type].width)) + 80 : 0
+    const nodes = rows.map((draft,i) => ({ ...createNode(draft.type, left + (i % 3)*360, Math.floor(i/3)*480, draft.name, draft.data), layout_group: scope }))
+    await api.validateCanvas(project.id, {version:1, ...before, nodes:[...before.nodes, ...nodes], viewport:viewRef.current})
+    if (!current()) return
+    if (docRef.current !== before) throw new Error('画布已更新，请再次确认导入。')
+    mutate(d => ({...d, nodes:[...d.nodes,...nodes]}))
+    const ids = new Set(nodes.map(n => n.id))
+    setSelection(ids); fit(ids,nodes); toast(`已导入 ${nodes.length} 个条目`)
   }
   function addFrame(x: number, y: number) {
     const node = { ...createNode('note', x, y, '注释框'), layout_group: scope, frame: { width: 600, height: 360, color: 'amber' as const } }
@@ -1015,12 +1040,18 @@ function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps
     trackRun(run.id, { snapshot, ids: nodeIds ?? (submitted
       ? pendingChanges(submitted).flatMap(item => item.kind === 'removed' ? [] : [item.node.id]) : []), all: !!submitted })
   }
-  async function makeGame(id: string) {
+  async function makeGame(id: string, download = false) {
     if (gameStarting.current || busy || watch.running) throw new Error('请等待当前制作任务完成。')
     gameStarting.current = true; setBusy('run')
     try {
       const saved = await flushSave()
       const request = canvasGameRequest(saved.doc, id, await api.assets(project.id))
+      if (download) {
+        if (!saved.revision) throw new Error('请先保存画布')
+        const blob = await api.downloadCanvasDesign(project.id, {game_id:id, expected_revision:saved.revision, node_ids:request.designNodeIds, prompt:request.prompt})
+        saveDownload(blob, (saved.doc.nodes.find(n => n.id === id)?.name || project.name) + '-设计包.zip')
+        return
+      }
       await startRun(request.prompt, { mode: settings?.creation.mode ?? 'agent', attachments: request.attachments, quality: project.quality }, saved.doc, request.nodeIds)
       setNotice({ text: '已按游戏节点及连入的素材和规则开始制作。', run: true })
       toast('已按连线开始制作，可在顶部查看进度')
@@ -1113,6 +1144,12 @@ function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps
     } finally {
       setBusy('')
     }
+  }
+  function assistDesignNode(id: string) {
+    setCharactersOpen(false)
+    setQuestsOpen(false)
+    locateNode(id, undefined, false)
+    setPanel('ai')
   }
   function acceptProposal() {
     if (!proposal || !selectedProposal || busy) return
@@ -1436,6 +1473,10 @@ function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps
   const projectActions = <>
     <button className="cv-check-toolbar" disabled={checking || !doc.nodes.some(n => n.type !== 'note' && !isGenerationNode(n))} onClick={() => setCheckRequest(v => v + 1)}><ListChecks size={14} />{checking ? '正在检查…' : '检查画布'}</button>
     <button onClick={() => { setFocusMode(false); setMobileLibrary(false); setPanel('ai') }}><Sparkles size={14} />AI 助手</button>
+    <button onClick={() => setOfficeOpen(true)}><Upload size={14} />导入设计文档</button>
+    <button onClick={() => setCharactersOpen(true)}><Network size={14} />角色与关系</button>
+    <button onClick={() => setWorldOpen(true)}><MapIcon size={14} />世界设计</button>
+    <button onClick={() => { setInitialQuest(''); setQuestsOpen(true) }}><GitBranchPlus size={14} />剧情任务线</button>
     <CanvasWorkflowControls nodeIds={(selectedNodes.length ? selectedNodes : matchingNodes).filter(isGenerationNode).map(node => node.id)} scopeLabel={selectedNodes.length ? '所选节点' : scope ? `子图「${scope}」` : query || filter !== 'all' ? '当前筛选' : '当前画布'} />
     <button disabled={!!busy || !pendingTotal} onClick={() => setSyncing(true)}><Send size={14} />同步到游戏{pendingTotal ? ` · ${pendingTotal}` : ''}</button>
     <button className="cv-play-action" onClick={() => setStageOpen(true)}><MonitorPlay size={14} />试玩</button>
@@ -1752,6 +1793,10 @@ function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps
         )}
       </aside>
 
+      {worldOpen && <WorldDesign doc={doc} mutate={mutate} add={d=>addAtCenter(d.type,d)} close={()=>setWorldOpen(false)} openQuest={id=>{setWorldOpen(false);setInitialQuest(id);setQuestsOpen(true)}}/>}
+      {officeOpen && <OfficeDesign pid={project.id} apply={importOffice} close={() => setOfficeOpen(false)} />}
+      {questsOpen && <QuestDesign initialId={initialQuest} doc={doc} add={lane => addAtCenter('rule', {type:'rule',name:'新' + questLanes[lane] + '任务', data:{when:'',then:'',enabled:true,quest:{lane,next:[]}}})} mutate={mutate} assist={assistDesignNode} close={() => setQuestsOpen(false)} />}
+      {charactersOpen && <CharacterDesign doc={doc} add={() => addAtCenter('entity', {type:'entity',name:'新角色',data:{items:[],description:'',character:{identity:'',motivation:'',portrait:null,relations:[]}}})} mutate={mutate} assist={assistDesignNode} close={() => setCharactersOpen(false)} />}
       {stageOpen && <PreviewFullView context={stageContext} close={() => setStageOpen(false)} />}
       {workbenchId && (() => { const node = doc.nodes.find(n => n.id === workbenchId); return node?.type === 'model3d' ? <ModelWorkbench key={node.id} node={node} close={() => setWorkbenchId(null)} />
         : node?.type === 'effect' ? <Suspense fallback={<div className="cv-loading" role="status">正在打开特效工作台…</div>}><EffectWorkbench key={node.id} node={node} close={() => setWorkbenchId(null)} /></Suspense> : null })()}

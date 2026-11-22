@@ -1,5 +1,6 @@
 import { lazy, memo, Suspense, useEffect, useState } from 'react'
 import CanvasRuleEditor from './CanvasRuleEditor'
+import { recipeText } from '../canvas-design'
 import type { ReactNode } from 'react'
 import { Box, ChevronDown, ChevronRight, Flag, Gamepad2, Image, Link2, LoaderCircle, Map as MapIcon, Plus, ScrollText, Settings2, SlidersHorizontal, Sparkles, StickyNote, Trash2, Type, Users, Video, X } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
@@ -114,7 +115,7 @@ export type CanvasNodeActions = {
   toggle: (id: string) => void
   inspect: (id: string) => void
   retry: (id: string) => void
-  makeGame: (id: string) => Promise<void>
+  makeGame: (id: string, download?: boolean) => Promise<void>
 }
 type Props = {
   node: CanvasNode
@@ -177,7 +178,7 @@ function NodeSummary({ node }: { node: CanvasNode }) {
     <dl className="cv-summary-values">{node.data.items.slice(0, 3).map(item => <div key={item.id}><dt>{item.label}</dt><dd>{item.kind === 'boolean' ? item.value ? '开启' : '关闭' : String(item.value)}{item.unit && <small>{item.unit}</small>}</dd></div>)}</dl>
     <p className="cv-summary-meta">{node.data.items.length ? `${node.data.items.length} 个参数${node.data.items.length > 3 ? ' · 更多参数在详情中编辑' : ''}` : '尚未添加参数'}</p>
   </>
-  if (node.type === 'rule') return <><p className="cv-summary-text"><b>当</b>{node.data.when || '待补充触发条件'}</p><p className="cv-summary-text"><b>则</b>{node.data.then || '待补充规则结果'}</p>{!node.data.enabled && <p className="cv-summary-meta">规则已停用</p>}</>
+  if (node.type === 'rule') return <>{node.data.recipe && <p className="cv-summary-text"><b>配方</b>{recipeText(node.data.recipe)}</p>}<p className="cv-summary-text"><b>当</b>{node.data.when || '待补充触发条件'}</p><p className="cv-summary-text"><b>则</b>{node.data.then || '待补充规则结果'}</p>{!node.data.enabled && <p className="cv-summary-meta">规则已停用</p>}</>
   if (node.type === 'game') return <><p className="cv-summary-text">{node.data.summary || '待补充核心玩法'}</p><p className="cv-summary-text"><b>目标</b>{node.data.goal || '待补充胜负条件'}</p></>
   return <p className="cv-summary-text">{node.data.text || '记录设计想法'}</p>
 }
@@ -195,10 +196,10 @@ export const NodeCard = memo(function NodeCard({ node, related, nodes, suggestio
   const Icon = NODE_ICONS[node.type]
   const [editing, setEditing] = useState(false)
   const [starting, setStarting] = useState(false), [gameError, setGameError] = useState('')
-  const makeGame = async () => {
+  const makeGame = async (download = false) => {
     if (starting || productionBusy) return
     setStarting(true); setGameError('')
-    try { await actions.makeGame(node.id) }
+    try { await actions.makeGame(node.id, download) }
     catch (e) { setGameError(errMsg(e)) }
     finally { setStarting(false) }
   }
@@ -252,6 +253,7 @@ export const NodeCard = memo(function NodeCard({ node, related, nodes, suggestio
         <button type="button" className="cv-generate-button cv-game-start" aria-label="从此游戏节点开始制作"
           disabled={starting || productionBusy || node.data.summary.trim().length < 2} onPointerDown={e => e.stopPropagation()} onClick={() => void makeGame()}>
           {starting ? <LoaderCircle size={14} className="spin" /> : <Gamepad2 size={14} />}{starting ? '正在提交…' : productionBusy ? '制作任务进行中' : '开始制作'}</button>
+        <button type="button" className="btn cv-design-download" disabled={starting || productionBusy || node.data.summary.trim().length < 2} onPointerDown={e=>e.stopPropagation()} onClick={()=>void makeGame(true)}>导出设计包</button>
         {gameError && <p className="cv-generation-error" role="alert">{gameError}</p>}
       </div>}
     </div>
