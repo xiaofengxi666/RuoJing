@@ -213,7 +213,15 @@ try {
   await browser.evaluate(`localStorage.setItem('ruojing.lastProject',${JSON.stringify(pid)});localStorage.setItem('ruojing.view','project');localStorage.setItem('ruojing.tab','team')`)
   await browser.send('Page.reload')
   await browser.waitFor(`document.querySelector('.recovery-panel')?.innerText.includes('模型连接中断')`)
-  await browser.click('.recovery-panel button.primary')
+  const resumeButton = '.recovery-panel button.primary:enabled'
+  await browser.waitFor(`(() => {
+    const button = document.querySelector(${JSON.stringify(resumeButton)})
+    if (!button) return false
+    button.scrollIntoView({ block: 'center', behavior: 'instant' })
+    const rect = button.getBoundingClientRect()
+    return button.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2))
+  })()`)
+  await browser.click(resumeButton)
   const resumed = await waitRun(repair.id, { minResumeCount: (waiting.resume_count ?? 0) + 1 })
   assert.equal(resumed.id, paused.id)
   assert.equal(resumed.status, 'completed', resumed.error)
