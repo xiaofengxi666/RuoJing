@@ -99,11 +99,15 @@ try {
   const saved = async () => (await call('GET', `/api/projects/${project.id}/canvas`)).doc
   mark('Mobile canvas keeps the new-project entry visible; failed creation is retryable, success selects and remembers the new canvas, and the previous design is preserved')
   await waitFor(`!!document.querySelector('.cv-creation-empty')`, 'creation canvas welcome')
-  // Keep the floating minimap from covering controls in the rightmost media node.
-  await click('button[aria-label="小地图"][aria-pressed="true"]')
   await screenshot(path.join(output, '01-empty-canvas.png'))
   await click('.cv-start-actions button')
   await waitFor(`document.querySelectorAll('.cv-generation-node').length === 4`, 'four generation types')
+  // The empty-canvas overlay covers the toolbar until the first nodes have opened.
+  const minimapToggle = 'button[aria-label="小地图"]'
+  if (await evaluate(`document.querySelector('${minimapToggle}').getAttribute('aria-pressed') === 'true'`)) {
+    await click(minimapToggle)
+    await waitFor(`document.querySelector('${minimapToggle}').getAttribute('aria-pressed') === 'false'`, 'minimap hidden before interacting with media nodes')
+  }
   const input = async (selector, value) => evaluate(`(() => { const el = document.querySelector(${JSON.stringify(selector)}); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(el,${JSON.stringify(value)}); el.dispatchEvent(new Event('input',{bubbles:true})); })()`)
   await input('.cv-text .cv-generation-prompt textarea', '写一段用于界面验收的模型提示词')
   await click('.cv-text .cv-generate-button')
