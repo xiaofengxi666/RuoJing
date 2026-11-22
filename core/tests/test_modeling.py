@@ -94,6 +94,7 @@ def test_parametric_tool_returns_fast_preview_and_defaults_name(services, monkey
         Image.new("RGB", (384, 384), "blue").save(out_dir / "perspective.png")
         return {"views": {"perspective": str(out_dir / "perspective.png")}}
 
+    monkeypatch.setattr(svc.blender, "executable", lambda: "fixture-blender")
     monkeypatch.setattr(svc.blender, "call", render)
     ctx = ToolContext(svc, pid, role="modeler")
     ok, output = asyncio.run(registry.call(ctx, "build_parametric_model", {"spec": CHEST},
@@ -136,6 +137,7 @@ def test_parametric_build_failure_does_not_publish_a_preview(services, monkeypat
         calls.append(operation)
         raise BlenderError("受控模型构建失败", error_code="BLENDER_EXECUTION_FAILED")
 
+    monkeypatch.setattr(svc.blender, "executable", lambda: "fixture-blender")
     monkeypatch.setattr(svc.blender, "call", fail)
     ctx = ToolContext(svc, pid, role="modeler")
     ok, output = asyncio.run(registry.call(ctx, "build_parametric_model", {"spec": CHEST},

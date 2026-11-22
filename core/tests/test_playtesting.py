@@ -58,6 +58,24 @@ def test_assertions_require_observed_values_and_real_changes():
         PlayScenario(name="浏览器快捷键", steps=[dict(action="key", label="打开地址栏", key="Control+L")])
 
 
+def test_preview_and_playtest_serve_javascript_despite_system_file_associations(tmp_path, monkeypatch):
+    import mimetypes
+    from contextlib import closing
+    from ruojing.preview import PreviewServer
+
+    files = {"main.js": b"export const value = 1", "scene.mjs": b"import './main.js'"}
+    for name, data in files.items():
+        (tmp_path / name).write_bytes(data)
+    monkeypatch.setattr(mimetypes, "guess_type", lambda name: ("text/plain", None))
+    with closing(PreviewServer(None)) as preview, game_server(tmp_path) as play, httpx.Client(trust_env=False) as http:
+        url = preview.grant_files("script-test", files, "main.js", "http://localhost")
+        for base in (url.rsplit("/", 1)[0], play):
+            for name, data in files.items():
+                response = http.get(f"{base}/{name}")
+                assert response.content == data
+                assert response.headers["content-type"] == "text/javascript; charset=utf-8"
+
+
 def test_playtest_origin_cannot_read_creator_files_or_accept_writes(tmp_path):
     root = tmp_path / "game"
     root.mkdir()

@@ -15,6 +15,16 @@ from .paths import filesystem_path
 from .storage import safe_join
 
 
+def game_content_type(path: Path) -> str:
+    # Local file associations on Windows can label JavaScript modules as plain text.
+    if path.suffix.lower() in {".js", ".mjs"}:
+        return "text/javascript; charset=utf-8"
+    mime = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
+    if mime.startswith("text/") or mime in {"application/javascript", "application/json"}:
+        return mime + "; charset=utf-8"
+    return mime
+
+
 def ordinary_file(root: Path, relative: str) -> Path:
     relative = relative.replace("\\", "/")
     if relative.startswith("/") or any(part.startswith(".") or ":" in part for part in relative.split("/")):
@@ -191,8 +201,7 @@ class PreviewServer:
                     self.send_error(404)
                     return
                 self.send_response(200)
-                mime = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
-                self.send_header("Content-Type", mime + ("; charset=utf-8" if mime.startswith("text/") or mime in {"application/javascript", "application/json"} else ""))
+                self.send_header("Content-Type", game_content_type(path))
                 self.send_header("Content-Length", str(len(data)))
                 self.send_header("Cache-Control", "no-store")
                 self.send_header("X-Content-Type-Options", "nosniff")

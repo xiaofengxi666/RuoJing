@@ -7,7 +7,6 @@ import asyncio
 import base64
 import contextlib
 import json
-import mimetypes
 import os
 import subprocess
 import tempfile
@@ -23,6 +22,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from websockets.asyncio.client import connect
 
 from .engines.base import _kill_tree
+from .preview import game_content_type
 from .process_env import child_environment
 from .storage import safe_join
 from .playtest_diagnostics import PerformanceProbe, tracked_profile
@@ -212,8 +212,7 @@ def game_server(root: Path, *, only_file: str | None = None, embedded_assets: bo
                 self.send_error(404)
                 return
             self.send_response(200)
-            mime = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
-            self.send_header("Content-Type", mime + ("; charset=utf-8" if mime.startswith("text/") or mime in {"application/javascript", "application/json"} else ""))
+            self.send_header("Content-Type", game_content_type(path))
             self.send_header("Content-Length", str(len(data)))
             self.send_header("Cache-Control", "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
