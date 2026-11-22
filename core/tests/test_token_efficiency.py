@@ -116,7 +116,13 @@ def test_summary_reuses_prefix_and_tools_only_on_the_same_model_route(services, 
             summaries.append(json.loads(json.dumps({"messages": messages, "tools": tools})))
             if not summary_model:
                 assert messages[-1]["content"] == PREFIX_SUMMARY_INSTRUCTION
-                assert messages[:-1] == normal[-1]["messages"][:len(messages) - 1]
+                prefix = messages[:-2]
+                assert prefix == normal[-1]["messages"][:len(prefix)]
+                heading, payload = messages[-2]["content"].split("\n", 1)
+                assert messages[-2]["role"] == "user" and "工具调用回执" in heading
+                receipts = json.loads(payload)
+                assert [r["call_id"] for r in receipts] == [m["tool_call_id"] for m in prefix if m["role"] == "tool"]
+                assert receipts and all(r["tool"] == "write_file" and r["status"] == "成功" for r in receipts)
                 assert tools == normal[-1]["tools"]
             else:
                 assert not tools
