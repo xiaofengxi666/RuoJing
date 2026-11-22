@@ -1,0 +1,357 @@
+{
+  "suite": "core",
+  "date": "2026-11-22",
+  "last_reviewed_code_commit": "91e0238",
+  "initial": {
+    "collected": 2762,
+    "passed": 2698,
+    "failed": 50,
+    "skipped": 14
+  },
+  "rerun": {
+    "collected": 65,
+    "passed": 57,
+    "skipped": 8
+  },
+  "combined": {
+    "collected": 2763,
+    "passed": 2755,
+    "skipped": 8,
+    "failed": 0
+  },
+  "rechecked_cases": [
+    {
+      "case": "tests/test_aot_engine.py::test_real_aot_web_windows_and_browser_run",
+      "initial": "skipped",
+      "result": "skipped",
+      "reason": "set RUOJING_AOT_INTEGRATION=1 to run real Rust/WASM/browser integration"
+    },
+    {
+      "case": "tests/test_aot_engine.py::test_real_aot_qa_rejects_broken_revision_and_accepts_repaired_delivery",
+      "initial": "skipped",
+      "result": "skipped",
+      "reason": "real AOT QA/repair needs the Windows, Rust and browser toolchains"
+    },
+    {
+      "case": "tests/test_dsl_check_metrics.py::test_real_compiler_warning_passes_but_a_hand_edited_output_stays_protected",
+      "initial": "skipped",
+      "result": "passed"
+    },
+    {
+      "case": "tests/test_dsl_engine.py::test_real_godot_export_matches_the_web_logic_trace",
+      "initial": "skipped",
+      "result": "passed"
+    },
+    {
+      "case": "tests/test_dsl_engine.py::test_dreamshader_zip_contains_only_current_compiler_outputs",
+      "initial": "failed",
+      "result": "passed"
+    },
+    {
+      "case": "tests/test_dsl_headless_bots.py::test_real_compiler_maps_a_runtime_error_to_the_source_line",
+      "initial": "skipped",
+      "result": "passed"
+    },
+    {
+      "case": "tests/test_dsl_property_edit.py::test_preview_then_commit_preserves_other_rules_and_exact_source_bytes",
+      "initial": "failed",
+      "result": "passed"
+    },
+    {
+      "case": "tests/test_dsl_property_edit.py::test_outline_shows_literal_values_and_marks_what_needs_text_editing",
+      "initial": "failed",
+      "result": "passed"
+    },
+    {
+      "case": "tests/test_dsl_property_edit.py::test_state_initial_values_edit_by_name_together_with_props",
+      "initial": "failed",
+      "result": "passed"
+    },
+    {
+      "case": "tests/test_dsl_property_edit.py::test_rejected_state_keeps_the_entire_mixed_batch[extra.rj-state score: int = 6-score-6-\\u552f\\u4e00\\u7684\\u72b6\\u6001]",
+      "initial": "failed",
+      "result": "passed"
+    },
+    {
+      "case": "tests/test_dsl_property_edit.py::test_rejected_state_keeps_the_entire_mixed_batch[extra.rj-state lives: int-lives-0-\\u4e0d\\u662f\\u6570\\u503c\\u5b57\\u9762\\u91cf]",
+      "initial": "failed",
+      "result": "passed"
+    },
+    {
+      "case": "tests/test_dsl_property_edit.py::test_rejected_state_keeps_the_entire_mixed_batch[extra.rj-state lives: int = 2 * 3-lives-6-\\u4e0d\\u662f\\u6570\\u503c\\u5b57\\u9762\\u91cf]",
+      "initial": "failed",
+      "result": "passed"
+    },
+    {
+      "case": "tests/test_dsl_property_edit.py::test_rejected_state_keeps_the_entire_mixed_batch[extra.rj.ts-let lives: number = 3;-lives-3-\\\\.rj\\\\.ts]",
+      "initial": "failed",
+      "result": "passed"
+    },
+    {
+      "case": "tests/test_dsl_property_edit.py::test_rejected_state_keeps_the_entire_mixed_batch[extra.rj-state lives: int = 3-lives-2-\\u65e7\\u503c\\u4e0d\\u7b26]",
+      "initial": "failed",
+      "result": "passed"
+    },
+    {
+      "case": "tests/test_dsl_property_edit.py::test_signed_unicode_state_preserves_all_other_bytes",
+      "initial": "failed",
+      "result": "passed"
+    },
+    {
+      "case": "tests/test_dsl_property_edit.py::test_one_call_without_a_copied_revision_writes_only_the_target",
+      "initial": "failed",
+      "result": "passed"
+    },
+    {
+      "case": "tests/test_dsl_property_edit.py::test_batch_across_files_is_one_compile_and_all_or_nothing",
+      "initial": "failed",
+      "result": "passed"
+    },
+    {
+      "case": "tests/test_dsl_property_edit.py::test_batch_rolls_back_when_the_second_file_cannot_be_written",
+      "initial": "failed",
+      "result": "passed"
+    },
+    {
+      "case": "tests/test_dsl_property_edit.py::test_rejected_edit_never_writes[True-source0-Player.speed-5-\\u65e7\\u503c\\u4e0d\\u7b26]",
+      "initial": "failed",
+      "result": "passed"
+    },
+    {
+      "case": "tests/test_dsl_property_edit.py::test_rejected_edit_never_writes[True-source1-Ghost.speed-6-\\u552f\\u4e00]",
+      "initial": "failed",
+      "result": "passed"
+    },
+    {
+      "case": "tests/test_dsl_property_edit.py::test_rejected_edit_never_writes[True-source2-Player.speed-6-\\u8868\\u8fbe\\u5f0f]",
+      "initial": "failed",
+      "result": "passed"
+    },
+    {
+      "case": "tests/test_dsl_property_edit.py::test_rejected_edit_never_writes[True-source3-Player.speed-6-\\u552f\\u4e00]",
+      "initial": "failed",
+      "result": "passed"
+    },
+    {
+      "case": "tests/test_dsl_property_edit.py::test_rejected_edit_never_writes[True-source4-Player.speed-6-\\u552f\\u4e00]",
+      "initial": "failed",
+      "result": "passed"
+    },
+    {
+      "case": "tests/test_dsl_property_edit.py::test_rejected_edit_never_writes[True-source5-Player.speed-6-RJD]",
+      "initial": "failed",
+      "result": "passed"
+    },
+    {
+      "case": "tests/test_dsl_property_edit.py::test_rejected_edit_never_writes[False-source0-Player.speed-5-\\u65e7\\u503c\\u4e0d\\u7b26]",
+      "initial": "failed",
+      "result": "passed"
+    },
+    {
+      "case": "tests/test_dsl_property_edit.py::test_rejected_edit_never_writes[False-source1-Ghost.speed-6-\\u552f\\u4e00]",
+      "initial": "failed",
+      "result": "passed"
+    },
+    {
+      "case": "tests/test_dsl_property_edit.py::test_rejected_edit_never_writes[False-source2-Player.speed-6-\\u8868\\u8fbe\\u5f0f]",
+      "initial": "failed",
+      "result": "passed"
+    },
+    {
+      "case": "tests/test_dsl_property_edit.py::test_rejected_edit_never_writes[False-source3-Player.speed-6-\\u552f\\u4e00]",
+      "initial": "failed",
+      "result": "passed"
+    },
+    {
+      "case": "tests/test_dsl_property_edit.py::test_rejected_edit_never_writes[False-source4-Player.speed-6-\\u552f\\u4e00]",
+      "initial": "failed",
+      "result": "passed"
+    },
+    {
+      "case": "tests/test_dsl_property_edit.py::test_rejected_edit_never_writes[False-source5-Player.speed-6-RJD]",
+      "initial": "failed",
+      "result": "passed"
+    },
+    {
+      "case": "tests/test_dsl_property_edit.py::test_repeated_target_and_malformed_requests_are_refused",
+      "initial": "failed",
+      "result": "passed"
+    },
+    {
+      "case": "tests/test_dsl_property_edit.py::test_concurrent_sibling_edit_invalidates_a_compiled_plan[True]",
+      "initial": "failed",
+      "result": "passed"
+    },
+    {
+      "case": "tests/test_dsl_property_edit.py::test_concurrent_sibling_edit_invalidates_a_compiled_plan[False]",
+      "initial": "failed",
+      "result": "passed"
+    },
+    {
+      "case": "tests/test_dsl_source_context.py::test_real_compiler_positions_line_up_with_the_attached_source",
+      "initial": "skipped",
+      "result": "passed"
+    },
+    {
+      "case": "tests/test_dsl_source_context.py::test_every_repair_seed_has_a_located_error_and_its_reference_compiles",
+      "initial": "skipped",
+      "result": "passed"
+    },
+    {
+      "case": "tests/test_dsl_source_context.py::test_only_the_candidate_arm_runs_with_the_switch[True-dsl-False]",
+      "initial": "failed",
+      "result": "passed"
+    },
+    {
+      "case": "tests/test_dsl_source_context.py::test_only_the_candidate_arm_runs_with_the_switch[True-dsl-candidate-True]",
+      "initial": "failed",
+      "result": "passed"
+    },
+    {
+      "case": "tests/test_dsl_sourcemap.py::test_web_stack_maps_back_to_rj",
+      "initial": "failed",
+      "result": "passed"
+    },
+    {
+      "case": "tests/test_dsl_sourcemap.py::test_godot_stack_maps_back_to_rj",
+      "initial": "failed",
+      "result": "passed"
+    },
+    {
+      "case": "tests/test_dsl_sourcemap.py::test_cocos_stack_maps_back_to_rj",
+      "initial": "failed",
+      "result": "passed"
+    },
+    {
+      "case": "tests/test_dsl_sourcemap.py::test_read_runtime_errors_maps_console_entries",
+      "initial": "failed",
+      "result": "passed"
+    },
+    {
+      "case": "tests/test_dsl_sourcemap.py::test_preview_url_with_port_maps_back_to_rj",
+      "initial": "failed",
+      "result": "passed"
+    },
+    {
+      "case": "tests/test_dsl_sourcemap.py::test_console_source_full_url_maps_back_to_rj",
+      "initial": "failed",
+      "result": "passed"
+    },
+    {
+      "case": "tests/test_dsl_sourcemap.py::test_windows_and_file_url_locations_map_back_to_rj",
+      "initial": "failed",
+      "result": "passed"
+    },
+    {
+      "case": "tests/test_dsl_sourcemap.py::test_multiple_locations_in_one_text",
+      "initial": "failed",
+      "result": "passed"
+    },
+    {
+      "case": "tests/test_dsl_sourcemap.py::test_unreal_logic_and_data_locations_map_back_to_rj[False]",
+      "initial": "failed",
+      "result": "passed"
+    },
+    {
+      "case": "tests/test_dsl_sourcemap.py::test_unreal_logic_and_data_locations_map_back_to_rj[True]",
+      "initial": "failed",
+      "result": "passed"
+    },
+    {
+      "case": "tests/test_dsl_sourcemap.py::test_unreal_msvc_line_without_column_maps_back_to_rj",
+      "initial": "failed",
+      "result": "passed"
+    },
+    {
+      "case": "tests/test_dsl_web_delivery.py::test_real_browser_plays_edited_game_after_core_stops",
+      "initial": "failed",
+      "result": "passed"
+    },
+    {
+      "case": "tests/test_engines.py::test_godot_api_lookup",
+      "initial": "skipped",
+      "result": "skipped",
+      "reason": "godot source not present"
+    },
+    {
+      "case": "tests/test_godot_playable.py::test_publication_runs_input_and_rejects_script_errors_after_state_changes",
+      "initial": "skipped",
+      "result": "passed"
+    },
+    {
+      "case": "tests/test_knowledge_sources.py::test_scan_rejects_links",
+      "initial": "skipped",
+      "result": "skipped",
+      "reason": "当前系统不允许创建符号链接"
+    },
+    {
+      "case": "tests/test_modeling.py::test_blender_builds_game_ready_glb",
+      "initial": "skipped",
+      "result": "skipped",
+      "reason": "Blender not installed"
+    },
+    {
+      "case": "tests/test_modeling.py::test_parametric_tool_returns_fast_preview_and_defaults_name[ready]",
+      "initial": "failed",
+      "result": "passed"
+    },
+    {
+      "case": "tests/test_modeling.py::test_parametric_tool_returns_fast_preview_and_defaults_name[render_failed]",
+      "initial": "failed",
+      "result": "passed"
+    },
+    {
+      "case": "tests/test_modeling.py::test_parametric_tool_returns_fast_preview_and_defaults_name[missing_file]",
+      "initial": "failed",
+      "result": "passed"
+    },
+    {
+      "case": "tests/test_modeling.py::test_parametric_build_failure_does_not_publish_a_preview",
+      "initial": "failed",
+      "result": "passed"
+    },
+    {
+      "case": "tests/test_offline_character_animation.py::test_real_browser_renders_merged_clips_and_embedded_material_without_blender",
+      "initial": "failed",
+      "result": "passed"
+    },
+    {
+      "case": "tests/test_playtest_diagnostics.py::test_profile_inventory_does_not_follow_links",
+      "initial": "skipped",
+      "result": "skipped",
+      "reason": "symlink creation not available"
+    },
+    {
+      "case": "tests/test_rigging.py::test_rig_multi_file_merges_clips_in_blender",
+      "initial": "skipped",
+      "result": "skipped",
+      "reason": "Blender not installed"
+    },
+    {
+      "case": "tests/test_sound_designer.py::test_sound_designer_can_write_in_expert_mode_with_the_engine_guide[godot]",
+      "initial": "failed",
+      "result": "passed"
+    },
+    {
+      "case": "tests/test_sprites.py::test_rig_then_render_sprites_in_blender",
+      "initial": "skipped",
+      "result": "skipped",
+      "reason": "Blender not installed"
+    },
+    {
+      "case": "tests/test_subagents.py::test_background_child_overlaps_parent_work_without_polling_or_task_slot_deadlock",
+      "initial": "failed",
+      "result": "passed"
+    },
+    {
+      "case": "tests/test_playtesting.py::test_preview_and_playtest_serve_javascript_despite_system_file_associations",
+      "initial": "new",
+      "result": "passed"
+    },
+    {
+      "case": "tests/test_token_efficiency.py::test_summary_reuses_prefix_and_tools_only_on_the_same_model_route[]",
+      "initial": "failed",
+      "result": "passed"
+    }
+  ]
+}

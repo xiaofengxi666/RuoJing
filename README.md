@@ -56,7 +56,11 @@
 
 ## 最新动态
 
-当前开发分支为 **`develop/0.4.2`**，源码版本为 **0.4.2**。新增[生态开发工作台](docs/ecosystem-development.md)，支持从已有项目提炼 Skill、专家预设与插件；项目「专家团」支持[多个聊天与上下文续接](docs/project-conversations.md)。首页星灵、全窗口 3D 工作台、像素特效与六项内置制作 Skill 继续保留。[完整更新记录](CHANGELOG.md)
+**2026-11-22 开发分支合并验收**
+
+在画布上可把角色、剧情、地图标记、合成配方和引用素材一起送入游戏制作，也可导出同一份设计包。Godot 的修改先在暂存工程试玩，通过后更新正式工程。Unreal 项目可从「试玩」检查并启动已导出的 Windows 游戏包。[画布用法](docs/canvas-creation.md) · [合并与试玩验收报告](docs/evidence/integration-20261122.md)
+
+源码版本为 **0.4.2**。该版本新增[生态开发工作台](docs/ecosystem-development.md)，支持从已有项目提炼 Skill、专家预设与插件；项目「专家团」支持[多个聊天与上下文续接](docs/project-conversations.md)。首页星灵、全窗口 3D 工作台、像素特效与六项内置制作 Skill 继续保留。[完整更新记录](CHANGELOG.md)
 
 openJiuwen 智能体创意大赛的演示文稿、架构图、技术方案、创意亮点、素材来源和实测参考已按初赛提交要求分为六个文件夹。[初赛材料](docs/contest/openjiuwen/)
 
