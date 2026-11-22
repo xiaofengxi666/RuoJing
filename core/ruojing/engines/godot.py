@@ -1,6 +1,7 @@
 """Godot 4 driven entirely from the command line: --import, a short headless run, --export-release."""
 import re
 import json
+import tempfile
 import xml.etree.ElementTree as ET
 from functools import lru_cache
 from pathlib import Path
@@ -166,15 +167,44 @@ class GodotEngine(Engine):
             raise RuntimeError(self.availability()[1])
         return exe
 
-    async def _import(self, exe: str, game_dir: Path) -> tuple[int, str]:
-        code, log = await run_process([exe, "--headless", "--path", str(game_dir), "--import"], timeout=300)
+    async def _import(self, exe: str, game_dir: Path, *, env: dict | None = None) -> tuple[int, str]:
+        code, log = await run_process([exe, "--headless", "--path", str(game_dir), "--import"], timeout=300, env=env)
         if "Unknown option" in log or "--import" in log and code != 0:
             # Godot < 4.2 has no --import: open the editor once headless to build the import cache.
-            code, log = await run_process([exe, "--headless", "--editor", "--quit", "--path", str(game_dir)], timeout=300)
+            code, log = await run_process([exe, "--headless", "--editor", "--quit", "--path", str(game_dir)], timeout=300, env=env)
         return code, log
 
     async def validate(self, game_dir: Path) -> BuildResult:
-        return await self.run(game_dir, seconds=0.2, action="validate")
+        return await self.validate_playable(game_dir)
+
+    async def validate_playable(self, game_dir: Path) -> BuildResult:
+        """Validate the staged project with a fresh player profile and its optional input scenario."""
+        if not (game_dir / "project.godot").is_file():
+            return BuildResult(False, "validate", "缺少 project.godot")
+        exe = self._require()
+        scenario = game_dir / "ruojing-playtest.json"
+        if scenario.is_symlink() or (scenario.exists() and not scenario.is_file()):
+            return BuildResult(False, "validate", "ruojing-playtest.json 须为普通文件")
+        interactive = scenario.is_file()
+        with tempfile.TemporaryDirectory(prefix="ruojing-godot-") as profile:
+            env = dict(APPDATA=profile, LOCALAPPDATA=profile, HOME=profile, XDG_DATA_HOME=profile,
+                       XDG_CONFIG_HOME=profile, XDG_CACHE_HOME=profile)
+            import_code, import_log = await self._import(exe, game_dir, env=env)
+            errors = [line for line in error_lines(import_log) if not BENIGN.search(line)]
+            if import_code != 0 or errors:
+                return BuildResult(False, "validate", "Godot 导入失败。\n" + "\n".join(errors) + "\n" + import_log[-5000:])
+            command = [exe, "--headless", "--path", str(game_dir)]
+            if interactive:
+                runner = Path(__file__).with_name("scripts") / "godot_playtest.gd"
+                command.extend(["--fixed-fps", "60", "--script", str(runner), "--quit-after", "20000"])
+            else:
+                command.extend(["--quit-after", "12"])
+            code, log = await run_process(command, env=env, timeout=90)
+        errors = [line for line in error_lines(log) if not BENIGN.search(line)]
+        ok = code == 0 and not errors and (not interactive or "RUOJING_PLAYTEST_PASSED" in log.splitlines())
+        scope = "主场景与输入状态断言" if interactive else "主场景启动"
+        return BuildResult(ok, "validate", f"{scope}检查{'通过' if ok else '失败'}。\n" + "\n".join(errors) + "\n" + log[-5000:],
+                           details={"godot_playable": "interaction" if interactive else "startup"})
 
     async def run(self, game_dir: Path, seconds: float = 8, action: str = "run") -> BuildResult:
         exe = self._require()

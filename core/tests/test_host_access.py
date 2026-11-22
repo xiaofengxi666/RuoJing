@@ -15,6 +15,31 @@ from ruojing.runtime.roles import Role
 from ruojing.runtime.tools import ToolContext, registry
 
 
+def test_host_tools_and_public_preview_use_their_respective_game_directories(services, tmp_path):
+    svc = services(lambda *_: None)
+    store = svc.storage
+    pid = store.create_project("正在制作", "godot", "2d")["id"]
+    live = store.game_dir(pid)
+    candidate = tmp_path / "candidate"
+    candidate.mkdir()
+    (candidate / "main.gd").write_text("candidate")
+    (live / "main.gd").write_text("playable")
+    store.write_game_file(pid, "build/web/index.html", "<canvas></canvas>")
+    preview = svc.refresh_preview(pid)["preview_url"]
+    ctx = ToolContext(svc, pid, permission_mode="full")
+    path = str(live / "main.gd")
+    with store.use_game_dir(pid, candidate):
+        ok, read = asyncio.run(registry.call(ctx, "host_read_file", {"path": path}, sorted(HOST_TOOLS)))
+        assert ok and "1| candidate" in read.text
+        ok, write = asyncio.run(registry.call(ctx, "host_write_file", {
+            "path": path, "expected_revision": json.loads(read.text)["revision"], "content": "next"
+        }, sorted(HOST_TOOLS)))
+        assert ok, write.text
+        assert svc.refresh_preview(pid)["preview_url"] == preview
+    assert (candidate / "main.gd").read_text() == "next"
+    assert (live / "main.gd").read_text() == "playable"
+
+
 def test_host_tools_are_denied_outside_full_access_even_if_explicitly_listed(services, tmp_path):
     svc = services(lambda *_: None)
     pid = svc.storage.create_project("主机权限边界", "web", "2d")["id"]

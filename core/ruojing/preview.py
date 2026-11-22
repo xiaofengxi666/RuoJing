@@ -178,8 +178,9 @@ class PreviewServer:
                         path = Path(name)
                     else:
                         owner.storage.get_project(pid)
-                        path = ordinary_file(owner.storage.game_dir(pid), parts[3] or "index.html")
-                        data = path.read_bytes()
+                        with owner.storage._lock:
+                            path = ordinary_file(owner.storage.published_game_dir(pid), parts[3] or "index.html")
+                            data = path.read_bytes()
                     if path.suffix.lower() in {".html", ".htm"}:
                         html = data.decode("utf-8", errors="replace")
                         hook = CONSOLE_HOOK.replace("PARENT_ORIGIN", json.dumps(parent_origin).replace("<", "\\u003c"))

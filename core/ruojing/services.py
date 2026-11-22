@@ -217,7 +217,7 @@ class Services:
 
     def refresh_preview(self, pid: str) -> dict:
         project = self.storage.get_project(pid)
-        preview = self.engine_for(project).preview_path(self.storage.game_dir(pid))
+        preview = self.engine_for(project).preview_path(self.storage.published_game_dir(pid))
         url = f"/play/{pid}/{preview}" if preview else None
         if project.get("preview_url") != url:
             project = self.storage.update_project(pid, preview_url=url)

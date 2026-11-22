@@ -1320,6 +1320,11 @@ async def _build(ctx: ToolContext, action: str, target: str | None = None):
         result.log = "检查期间工程发生变化，请对最新版本重新检查。\n" + result.log
     elif source_revision is not None:
         revision = current_revision
+    if result.ok and action == "export" and ctx.run_id and ctx.project["engine"] == "godot":
+        from .. import godot_staging
+        store = ctx.services.storage
+        if store.game_dir(ctx.project_id) == godot_staging.staged_dir(store, ctx.project_id, ctx.run_id):
+            godot_staging.record_export(store, ctx.project_id, ctx.run_id, target)
     checks[action] = {**result.public(), "revision": revision}
     ctx.emit("build.completed", {"action": action, "ok": result.ok})
     if source_revision is not None and action in {"validate", "run", "export"}:

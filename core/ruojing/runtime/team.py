@@ -5,8 +5,10 @@ import asyncio
 import json
 import traceback
 from collections import OrderedDict
+from contextlib import nullcontext
 from dataclasses import replace
 
+from .. import godot_staging
 from ..events import now
 from ..config import TeamFusionSettings
 from ..acceptance import acceptance_error, contract_hash, engine_actions, fallback_contract, normalize_contract
@@ -932,9 +934,15 @@ class Team:
             acquired = True
             project_lease = RunLease(self.services.storage.project_dir(pid) / "runtime" / "project")
             self.services.storage.history.recover_restore(pid)
+            store = self.services.storage
+            project = store.get_project(pid)
+            stage_godot = project["engine"] == "godot" and run.get("purpose") != "verification"
+            if (stage_godot and not run.get("base_version_id") and project.get("source") != "existing"
+                    and not any(store.published_game_dir(pid).iterdir())):
+                self.services.ensure_scaffold(pid)
             if run.get("purpose") == "verification":
                 assert_revision(self.services.storage, pid, run["verification"]["expected_revision"], run=run)
-            if run.get("playtest_checkpoint"):
+            if run.get("playtest_checkpoint") and not stage_godot:
                 self._resume_playtest_checks(run)
             if run.get("iteration_feedback") and not run.get("base_version_id"):
                 # A queued task must not apply feedback to a version changed before execution.
@@ -955,9 +963,17 @@ class Team:
                     if self.services.settings.get("memory.enabled", True) else [])
                 self._save(run)
             self._budget(run)
-            require_hook(await dispatch_hook(self._ctx(run, None, "producer"), "run_start", phase=run["phase"],
-                                              status=run["status"]))
-            await self._execute_project(run)
+            worktree = nullcontext()
+            if stage_godot:
+                candidate = await asyncio.to_thread(godot_staging.begin, store, pid, run["id"])
+                run["godot_candidate"] = str(candidate)
+                worktree = store.use_game_dir(pid, candidate)
+            with worktree:
+                if stage_godot and run.get("playtest_checkpoint"):
+                    self._resume_playtest_checks(run)
+                require_hook(await dispatch_hook(self._ctx(run, None, "producer"), "run_start", phase=run["phase"],
+                                                  status=run["status"]))
+                await self._execute_project(run)
         except asyncio.CancelledError:
             if self._stopping:
                 run["error"] = "核心服务已停止，重新启动后从检查点恢复。"
@@ -1022,6 +1038,13 @@ class Team:
                         run["memory_error"] = str(error)
                         self._emit(run, "log", {"level": "error", "message": "项目记忆保存失败：" + str(error)})
                 persisted = self._save(run)
+                if project_lease and persisted and run["status"] == "completed" and run.get("godot_candidate"):
+                    try:
+                        await asyncio.to_thread(godot_staging.clear_candidate, self.services.storage, pid, run["id"])
+                        run.pop("godot_candidate", None)
+                        self._save(run)
+                    except (OSError, ValueError) as error:
+                        self._emit(run, "log", {"level": "warning", "message": f"Godot 暂存副本清理失败：{error}"})
             finally:
                 if project_lease:
                     project_lease.close()
@@ -1142,11 +1165,79 @@ class Team:
                 await self._apply_steering(run, project)
                 continue
             status, run["error"] = self._delivery_state(run)
+            if status == "completed" and project["engine"] == "godot":
+                run["error"] = await self._publish_godot(run)
+                if self._pending_steering(run):
+                    await self._apply_steering(run, project)
+                    continue
+                if run["error"]:
+                    status = "incomplete"
             if status != "completed":
                 label = "失败" if status == "failed" else "未完成"
                 run["summary"] = f"本次运行{label}：{run['error']}\n\n{run['summary']}"
             self._set_status(run, status)
             break
+
+    async def _publish_godot(self, run):
+        store, pid, rid = self.services.storage, run["project_id"], run["id"]
+        if not await asyncio.to_thread(godot_staging.changed, store, pid, rid):
+            return ""
+        revision = await asyncio.to_thread(godot_staging.revision, store, pid, rid)
+        current = store.game_revision(pid)
+        checks = [task.get("engine_checks", {}).get("validate", {}) for task in self._active_tasks(run)]
+        check = next((item for item in reversed(checks) if item.get("ok") and item.get("revision") == current
+                      and item.get("details", {}).get("godot_playable")), None)
+        if check is None:
+            check = await self._validate_godot_publication(run)
+            if not check["ok"]:
+                return "Godot 候选工程未通过试玩，保留上一版：" + check["log"][-5000:]
+            # The first import can create tracked UID sidecars. Only publish a revision
+            # that remained stable through a complete second check.
+            if revision != await asyncio.to_thread(godot_staging.revision, store, pid, rid):
+                revision = await asyncio.to_thread(godot_staging.revision, store, pid, rid)
+                check = await self._validate_godot_publication(run)
+                if not check["ok"]:
+                    return "Godot 候选工程未通过试玩，保留上一版：" + check["log"][-5000:]
+        if self._pending_steering(run):
+            return "试玩期间收到新的制作要求"
+        files = godot_staging.publish(store, pid, rid, expected_revision=revision)
+        run["godot_publication"] = dict(revision=revision, files=files, verification=check.get("details", {}))
+        self._emit(run, "log", {"level": "info", "message": f"Godot 试玩通过，已同步 {len(files)} 个文件。"})
+        return ""
+
+    async def _validate_godot_publication(self, run):
+        from .permissions import audit, evaluate
+        store, pid, rid = self.services.storage, run["project_id"], run["id"]
+        ctx = self._ctx(run, None, "godot_engineer", session_id="godot:publication")
+        key = "validate"
+        name = "engine_validate"
+        journal = SessionJournal(rollout_dir(store, pid, rid), dict(project_id=pid, run_id=rid,
+            session_id=ctx.session_id, role=ctx.role), redact=self.services.redact)
+        if not journal.latest("checkpoint"):
+            journal.append("checkpoint", dict(kind="godot_publication", messages=[]))
+        ctx.active_call_key = key
+        ctx.record_permission = lambda record: journal.append("permission.decided", record)
+        record = journal.tool_record(key)
+        if record and record["type"] == "tool.resolved":
+            if record["data"]["decision"] == "skip":
+                raise TaskApprovalDenied("用户跳过了 Godot 候选工程试玩，上一版继续可用。")
+            ctx.approval_target = record["data"].get("approval_target")
+
+        def before_execute():
+            decision = evaluate(ctx, name, {})
+            permission = audit(ctx, name, {}, decision)
+            if decision.action == "allow":
+                return
+            if decision.action == "deny":
+                raise TaskApprovalDenied(decision.reason)
+            call = dict(id=key, name=name, arguments="{}")
+            journal.append("tool.approval_required", dict(key=key, call=call, approval_target=decision.target,
+                message=decision.reason, permission=permission))
+            raise RecoveryRequired(decision.reason)
+
+        result = await self.services.build(pid, "validate", before_execute=before_execute)
+        self._emit(run, "build.completed", {"action": "validate", "ok": result["ok"]})
+        return result
 
     async def _execute_verification(self, run):
         """Check a fixed snapshot. No scaffold, planning, repairs or session extension."""

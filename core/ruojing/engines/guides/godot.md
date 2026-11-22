@@ -74,4 +74,18 @@ func load_sheet(json_path: String) -> Dictionary:
   `AnimatedSprite2D` 设 `sprite_frames = sheet.frames`、`centered = false`、`offset = -sheet.anchor`，节点原点即脚底。side 视角角色朝右；朝左时把精灵节点 `scale.x = -1`（以脚底为轴翻转，不要用 `flip_h`，它不随锚点翻转）。动作已原地播放，`advance_px / duration` 是动画对应的移动速度（像素/秒），角色速度按它设置可避免滑步。
 
 ## 自检流程
+对有开始菜单、选人或其他关键状态切换的游戏，在工程根目录编写或更新 `ruojing-playtest.json`，
+用实际按键验证从入口进入游玩的路径。每一步可以发送一个 Godot 键名，并断言当前场景节点的属性。
+例如下列配置适用于主场景以 `mode` 记录状态、用回车进入选人和战斗的游戏。按工程实际的输入、节点和属性编写。
+
+```json
+{"steps":[
+  {"expect":{"property":"mode","equals":"title"}},
+  {"key":"Enter","expect":{"property":"mode","equals":"crew"}},
+  {"key":"Enter","expect":{"property":"mode","equals":"play"}}
+]}
+```
+
+可用 `expect.node` 指定相对主场景的节点路径。执行 `engine_validate` 后检查各步断言和运行时错误。未配置步骤的工程只检查主场景启动。
+
 写完后调用 `engine_validate`（headless 导入 + 运行），根据报错修改直到通过；不确定的 API 用 `lookup_api`（例如 `CharacterBody2D`、`Tween.tween_property`）查询本地 Godot 文档。
