@@ -4,6 +4,7 @@ import json
 import sys
 import uuid
 from pathlib import Path
+from urllib.parse import urlencode
 
 import httpx
 
@@ -21,7 +22,10 @@ def parser():
     cmd = commands.add_parser("doctor", help="检查项目任务所需模型和本机环境")
     cmd.add_argument("--project", required=True, dest="project_id")
     cmd.add_argument("--task", choices=("auto", "playtest", "blender", "engine"), default="auto")
-    cmd.add_argument("--scope", choices=("expert", "canvas", "team"), default="expert", help="检查执行专家、画布或专家团")
+    cmd.add_argument("--scope", choices=("expert", "canvas", "team", "agent"), default="expert",
+                     help="检查执行专家、画布、专家团或单智能体")
+    cmd.add_argument("--role", help="项目专家检查时指定专家角色，如 designer、artist")
+    cmd.add_argument("--team", "--team-id", dest="team_id", help="专家团检查时指定自定义专家团 id")
     cmd.add_argument("--json", action="store_true", help="输出结构化检查结果")
     cmd = commands.add_parser("create", help="新建项目工作空间")
     cmd.add_argument("name")
@@ -107,6 +111,7 @@ def parser():
         cmd.add_argument("--team-id")
         cmd.add_argument("--harness-id", default="default", help="Core 数据目录 harnesses/ 下的变体 id，默认使用内置配置")
         cmd.add_argument("--conversation-id", help="继续本项目中已有的聊天；省略时使用默认聊天")
+        cmd.add_argument("--queue-after-run-id", help="等同一聊天中的指定运行结束后开始，配合 --conversation-id 使用")
         skills = cmd.add_mutually_exclusive_group()
         skills.add_argument("--skill", action="append", dest="skill_ids", help="指定本次技能 ID，可重复使用")
         skills.add_argument("--no-skills", action="store_const", const=[], dest="skill_ids", help="本次不加载技能；不传这两个选项时自动匹配")
@@ -166,7 +171,9 @@ def run_brief(run):
 def execute(args, client):
     command = args.command
     if command == "doctor":
-        return client.request("GET", f"/api/projects/{segment(args.project_id)}/doctor?task={args.task}&scope={args.scope}")
+        query = urlencode({key: value for key, value in (("task", args.task), ("scope", args.scope),
+                           ("role", getattr(args, "role", None)), ("team_id", getattr(args, "team_id", None))) if value})
+        return client.request("GET", f"/api/projects/{segment(args.project_id)}/doctor?{query}")
     if command == "workspaces":
         return client.request("GET", "/api/projects")
     if command == "create":
@@ -248,7 +255,7 @@ def execute(args, client):
                     expert_roles=args.expert_roles, production_route=args.production_route,
                     generation_options=({"image": args.ai_image is not False, "model3d": args.ai_3d is not False}
                                         if args.ai_image is not None or args.ai_3d is not None else None),
-                    harness_id=args.harness_id, conversation_id=args.conversation_id,
+                    harness_id=args.harness_id, conversation_id=args.conversation_id, queue_after_run_id=args.queue_after_run_id,
                     skill_ids=args.skill_ids, quality=args.quality, goal_mode=args.goal_mode,
                     attachments=[dict(kind=kind, ref=ref) for kind, refs in (("file", args.file), ("asset", args.asset)) for ref in refs],
                     review_plan=args.review_plan, knowledge_enabled=not args.no_knowledge,

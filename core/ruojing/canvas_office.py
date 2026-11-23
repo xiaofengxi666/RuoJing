@@ -7,7 +7,16 @@ from xml.etree import ElementTree as ET
 
 LIMIT = 12 * 1024 * 1024
 HEAD = re.compile(r"^(角色|人物|任务|主线(?:任务)?|支线(?:任务)?|隐藏(?:任务)?)[：:\s]+(.+)$")
-FIELDS = {"身份": "identity", "动机": "motivation", "触发条件": "when", "触发": "when",
+CHAPTER = re.compile(r"^第[零一二三四五六七八九十百千万\d]+[章节篇部][\s、.：:]*")
+SECTIONS = {
+    "角色": "character", "人物": "character", "角色设定": "character", "角色表": "character",
+    "任务": "quest", "剧情任务": "quest", "任务线": "quest", "主线": "quest", "支线": "quest", "隐藏": "quest",
+    "主线任务": "quest", "支线任务": "quest", "隐藏任务": "quest",
+    "物品": "item", "道具": "item", "物品表": "item", "道具表": "item",
+}
+LANES = {"支线": "side", "隐藏": "hidden"}
+CHARACTER_ROLES = {"主角", "主人公", "第二主角", "导师", "反派", "盟友", "配角", "势力", "NPC"}
+FIELDS = {"身份": "identity", "动机": "motivation", "性格": "personality", "定位": "role", "触发条件": "when", "触发": "when",
           "条件": "when", "结果": "then", "奖励": "then", "目标": "then", "描述": "description", "说明": "description"}
 NAMES = {"名称", "名字", "物品", "物品名称", "道具", "道具名称", "参数名", "参数名称", "参数", "数值名称", "属性", "项目"}
 
@@ -23,6 +32,8 @@ def word_rows(book):
     rows = []
     current = None
     section = None
+    heading = ""
+    lane = "main"
     for i, p in enumerate(xml(book, "word/document.xml").iterfind(".//{*}body//{*}p"), 1):
         chunks = []
         for child in p.iter():
@@ -37,26 +48,46 @@ def word_rows(book):
         parts = [v.strip() for v in re.split(r"[；;\n]", text) if v.strip()]
         if not parts:
             continue
-        title = HEAD.match(parts[0])
-        if parts[0].rstrip("：:") in ("角色", "人物", "角色设定", "角色表", "任务", "剧情任务", "任务线"):
-            section = "character" if "角" in parts[0] or "人物" in parts[0] else "quest"
+        section_name = CHAPTER.sub("", text).rstrip("：:").strip()
+        if section_name in SECTIONS:
+            heading = text
+            section = SECTIONS[section_name]
+            lane = LANES.get(section_name[:2], "main")
             current = None
             continue
-        key = re.split(r"[:：]", parts[0], 1)[0]
+        title = HEAD.match(parts[0])
+        key = re.split(r"[:：]", parts[0], 1)[0].strip()
         if title or not current or key not in FIELDS:
             kind = ("character" if title[1] in ("角色", "人物") else "quest") if title else section
-            # Untagged paragraphs stay available for manual classification in preview.
-            current = {"kind": kind or "note", "name": title[2] if title else parts[0],
-                       "fields": {}, "at": f"段落 {i}", "source": ""}
-            if title and kind == "quest":
-                current["fields"]["lane"] = {"支线": "side", "隐藏": "hidden"}.get(title[1][:2], "main")
-            rows.append(current)
+            name = title[2].strip() if title else parts[0]
             parts = parts[1:]
+            if kind in ("character", "item"):
+                entry = re.split(r"[：:]", name, maxsplit=1)
+            elif kind == "quest":
+                entry = re.split(r"\s*(?:——|—|\s-\s)\s*", name, maxsplit=1)
+            else:
+                entry = [name]
+            current = {"kind": kind or "note", "name": entry[0].strip() if kind else entry[0].strip()[:40],
+                       "fields": {}, "at": f"段落 {i}", "source": "", "section": heading}
+            if len(entry) > 1:
+                parts.insert(0, entry[1])
+            if kind == "quest":
+                current["fields"]["lane"] = LANES.get(title[1][:2], "main") if title and title[1] != "任务" else lane
+            if kind == "character":
+                role = entry[0].strip()
+                if role not in CHARACTER_ROLES and len(entry) > 1:
+                    role = re.split(r"[，,。；;\s]", entry[1].strip(), maxsplit=1)[0]
+                if role in CHARACTER_ROLES:
+                    current["fields"]["role"] = role
+            rows.append(current)
         current["source"] = (current["source"] + "\n" + text).strip()
         for part in parts:
             pair = re.split(r"[:：]", part, 1)
             if len(pair) == 2 and pair[0].strip() in FIELDS:
-                current["fields"][FIELDS[pair[0].strip()]] = pair[1].strip()
+                field = FIELDS[pair[0].strip()]
+                if current["kind"] == "character" and pair[0].strip() == "目标":
+                    field = "motivation"
+                current["fields"][field] = pair[1].strip()
             else:
                 current["fields"]["description"] = (current["fields"].get("description", "") + "\n" + part).strip()
     return rows
@@ -105,8 +136,11 @@ def excel_rows(book):
             if not cells.get(name_col):
                 continue
             props = {headers.get(k, k): v for k, v in cells.items() if k != name_col}
-            kind = "params" if "参数" in name or "数值" in name or headers[name_col].startswith(("参数", "数值")) else "item"
+            is_item_table = any(word in name or word in headers[name_col] for word in ("物品", "道具"))
+            is_param_table = "参数" in name or "数值" in name or headers[name_col].startswith(("参数", "数值"))
+            kind = "params" if is_param_table and not is_item_table else "item"
             result.append({"kind": kind, "name": cells[name_col], "fields": props,
+                           "section": name, "cells": [[headers.get(k, k), v] for k, v in cells.items()],
                            "at": f"{name} · 第 {row.get('r', index)} 行",
                            "source": "　".join(f"{headers.get(k, k)}：{v}" for k, v in cells.items())})
     return result

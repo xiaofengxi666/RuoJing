@@ -2,6 +2,7 @@
 import asyncio
 import hashlib
 import json
+import re
 import shutil
 import time
 from collections import Counter
@@ -117,33 +118,68 @@ async def verify_repair_seed(case, engine, root):
     return dict(sha256=hashlib.sha256(source).hexdigest(), errors=errors)
 
 
-def reference_web(case):
-    # Deliberately separate implementation from the DSL compiler/runtime.
-    config = json.dumps(case)
-    return """<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
-<style>body{margin:0;background:#101827;color:white;font:18px sans-serif}canvas{width:100vw;height:100vh}
-#hud{position:fixed;top:12px;left:12px}#rjjoy{position:fixed;left:24px;bottom:24px;width:120px;height:120px;border:2px solid #888;border-radius:50%;touch-action:none;box-sizing:border-box}
-#rjover{position:fixed;inset:0;background:#101827bb;display:none;place-items:center}button{min-height:48px;min-width:100px}</style></head>
-<body><canvas id="game"></canvas><div id="hud"></div><div id="rjjoy"></div><div id="rjover"><button id="rjovb">再来一局</button></div>
-<script>const cfg=CONFIG; const canvas=document.querySelector('canvas'),ctx=canvas.getContext('2d'),held={};
-let x=0,y=0,score=0,time=0,over=false,result='',coins=[],axis=0;
-function restart(){x=y=score=time=0;over=false;result='';coins=cfg.positions.map((p,i)=>({x:p,value:cfg.values[i],alive:true}));document.querySelector('#rjover').style.display='none';}
-document.querySelector('#rjovb').onclick=restart;
-addEventListener('keydown',e=>{held[e.code]=true;e.preventDefault()});addEventListener('keyup',e=>{delete held[e.code]});
-const joy=document.querySelector('#rjjoy');joy.onpointerdown=e=>{joy.setPointerCapture(e.pointerId);const r=joy.getBoundingClientRect();axis=Math.sign(e.clientX-r.left-r.width/2)};
-joy.onpointerup=joy.onpointercancel=()=>axis=0;
-function end(r){over=true;result=r;document.querySelector('#rjover').style.display='grid'}
-restart();let last=performance.now();function frame(now){const dt=Math.min(.05,(now-last)/1000);last=now;
-if(!over){time+=dt;x+=4*dt*((held.ArrowRight||held.KeyD?1:0)-(held.ArrowLeft||held.KeyA?1:0)+axis);
-y+=4*dt*((held.ArrowUp||held.KeyW?1:0)-(held.ArrowDown||held.KeyS?1:0));
-for(const c of coins)if(c.alive&&Math.abs(x-c.x)<.8&&Math.abs(y)<.8){score+=c.value;c.alive=false;}
-if(cfg.hazard&&Math.abs(x-cfg.hazard)<.9&&Math.abs(y)<.9)end('lose');else if(score>=cfg.goal)end('win');else if(cfg.deadline&&time>=cfg.deadline)end('lose');}
-canvas.width=innerWidth;canvas.height=innerHeight;ctx.fillStyle='#101827';ctx.fillRect(0,0,innerWidth,innerHeight);const s=Math.min(innerWidth/40,innerHeight/30);
-ctx.fillStyle='#f5c542';for(const c of coins)if(c.alive){ctx.beginPath();ctx.arc(innerWidth/2+c.x*s,innerHeight/2,.35*s,0,7);ctx.fill();}
-ctx.fillStyle='#4f8cff';ctx.fillRect(innerWidth/2+(x-.45)*s,innerHeight/2-(y+.45)*s,.9*s,.9*s);
-document.querySelector('#hud').textContent='得分 '+score+' / 方向键或摇杆移动';requestAnimationFrame(frame)}
-requestAnimationFrame(frame);window.__ruojingInspect=()=>({phase:over?'over':'playing',result,states:{score},time});window.__ruojingReady=true;
-</script></body></html>""".replace("CONFIG", config)
+async def prepare_web_scaffold(output, compiler):
+    # Compile an empty program once. The Web arm gets the very same input library,
+    # DOM and CSS as both compiled arms, without any case-specific game logic.
+    seed = output / "runtime-seed"
+    seed.mkdir()
+    (seed / "main.rj").write_text("game Benchmark 2d\nstate score: int = 0\n", encoding="utf-8")
+    engine = DslEngine({})
+    engine.compiler_cmd = lambda: compiler
+    checked = await engine.validate(seed)
+    if not checked.ok:
+        raise ValueError(f"Cannot prepare the shared input runtime: {checked.log}")
+    scaffold = output / "web-scaffold"
+    fixture = Path(__file__).parents[1] / "benchmarks" / "fixtures" / "dsl-web"
+    shutil.copytree(fixture, scaffold)
+    for name in ("index.html", "style.css", "src/rj.js"):
+        shutil.copyfile(seed / "export/web" / name, scaffold / name)
+    return scaffold
+
+
+def reference_web(case, speed=4):
+    # Only the rules and drawing are a reference solution. Controls, inspection
+    # and restart come from the same scaffold installed before the live Web task.
+    return """import { startGame } from './game-runtime.js';
+const cfg = CONFIG;
+const canvas = document.getElementById('game'), ctx = canvas.getContext('2d');
+startGame({
+  initialState() {
+    return { x: 0, y: 0, score: 0, coins: cfg.positions.map((x, i) => ({ x, value: cfg.values[i], alive: true })) };
+  },
+  update(s, { dt, time, move, end }) {
+    s.x += SPEED * dt * move.x;
+    s.y += SPEED * dt * move.y;
+    for (const coin of s.coins) {
+      if (coin.alive && Math.abs(s.x - coin.x) < .8 && Math.abs(s.y) < .8) {
+        s.score += coin.value;
+        coin.alive = false;
+      }
+    }
+    if (cfg.hazard && Math.abs(s.x - cfg.hazard) < .9 && Math.abs(s.y) < .9) end('lose');
+    else if (s.score >= cfg.goal) end('win');
+    else if (cfg.deadline && time >= cfg.deadline) end('lose');
+  },
+  draw(s) {
+    canvas.width = innerWidth;
+    canvas.height = innerHeight;
+    ctx.fillStyle = '#101827';
+    ctx.fillRect(0, 0, innerWidth, innerHeight);
+    const scale = Math.min(innerWidth / 40, innerHeight / 30);
+    ctx.fillStyle = '#f5c542';
+    for (const coin of s.coins) {
+      if (coin.alive) {
+        ctx.beginPath();
+        ctx.arc(innerWidth / 2 + coin.x * scale, innerHeight / 2, .35 * scale, 0, 7);
+        ctx.fill();
+      }
+    }
+    ctx.fillStyle = '#4f8cff';
+    ctx.fillRect(innerWidth / 2 + (s.x - .45) * scale, innerHeight / 2 - (s.y + .45) * scale, .9 * scale, .9 * scale);
+    document.getElementById('rjui').textContent = '得分 ' + s.score + ' / 方向键或摇杆移动';
+  },
+});
+""".replace("CONFIG", json.dumps(case)).replace("SPEED", str(speed))
 
 
 def reference_ts(case):
@@ -202,8 +238,10 @@ async def evaluate(browser, root, output, case, entry="index.html"):
         for scenario in scenarios(case, device, entry):
             result = await run_scenario(browser, root, output / scenario.name, scenario)
             save(output / scenario.name / "report.json", result)
-            rows.append(dict(name=scenario.name, ok=result["ok"], checks=result["checks"], errors=result["errors"]))
-    return dict(passed=bool(rows) and all(row["ok"] for row in rows), scenarios=rows)
+            rows.append(dict(name=scenario.name, ok=result["ok"], checks=result["checks"], errors=result["errors"],
+                             evaluated=result.get("evaluated", bool(result.get("initial") or result["checks"]))))
+    return dict(passed=bool(rows) and all(row["ok"] for row in rows),
+                evaluated=bool(rows) and all(row["evaluated"] for row in rows), scenarios=rows)
 
 
 def check_metrics(events):
@@ -275,8 +313,12 @@ def comparison(records, expected, arms=("web", "dsl")):
     # Paused runs, transport failures, and duplicate/unpaired tasks cannot approve rollout.
     complete = (bool(pairs) and all(len(pair) == expected and pair == pairs[0] for pair in pairs)
                 and all(group["tasks"] == expected for group in groups.values())
-                and all(row.get("run_status") in {"completed", "incomplete", "failed", "cancelled"}
+                and all(row.get("run_status") in {"completed", "incomplete", "failed"} and not row.get("timed_out")
+                        and ((row.get("after") or {}).get("evaluated") is True
+                             or (row.get("after") is None and (row.get("static") or {}).get("ok") is False))
                         and row.get("usage_complete") and not row.get("error_type") for row in records))
+    for group in groups.values():
+        group["success_rate"] = group["successes"] / expected if complete and expected else None
     adoption = "web" in arms
     base_arm = "web" if adoption else arms[0]
     baseline = groups.get(base_arm, {})
@@ -321,13 +363,19 @@ def markdown(report):
             reported = {key: value for key, value in reported.items() if any(call.get(key) is not None for call in calls)}
         elif row.get("cached_prompt_tokens") is not None:
             cache_cell = str(row["cached_prompt_tokens"])
+        browser_result = row.get("after", {}).get("passed", "—")
+        if row.get("after", {}).get("evaluated") is False:
+            browser_result = "未测得"
         lines.append(f"| {row['case']} | {row['arm']} | {row.get('run_status', 'self-check')} | "
-                     f"{row.get('after', {}).get('passed', False)} | {row.get('steps', '—')} | "
+                     f"{browser_result} | {row.get('steps', '—')} | "
                      f"{row.get('logical_model_calls', '—')} | {attempts} | {coverage} | {reported.get('prompt_tokens', '—')} | "
                      f"{cache_cell} | {reported.get('completion_tokens', '—')} | "
                      f"{first} | {rounds if rounds is not None else '—'} | {passed} |")
     if report.get("comparison"):
         value = report["comparison"]
+        if value["paired_complete"]:
+            rates = [f"{arm} {group['successes']}/{group['tasks']}" for arm, group in value["groups"].items()]
+            lines += ["", "完整配对的功能成功率为 " + "、".join(rates) + "。"]
         lines += ["", "首检失败分布（同一次首检的同一错误码只计一次，不计警告）：", "",
                   "| 写法 | 首检通过/已检查 | 失败分类 | RJD 错误码 | 无结构化回执的失败数 | 检查失败后、改动前的 read_file |",
                   "|---|---:|---|---|---:|---:|"]
@@ -395,14 +443,20 @@ async def run_case(case, arm, folder, browser, config, args):
             svc.storage.write_game_file(pid, "main.rj.ts" if syntax == "ts" else "main.rj", source)
         svc.ensure_scaffold(pid)
         root = svc.storage.game_dir(pid)
+        if syntax == "web":
+            shutil.copytree(args._web_scaffold, root, dirs_exist_ok=True)
         engine = svc.engine_for(project)
         if "repair" in case:
             row["seed_check"] = await verify_repair_seed(case, engine, root)
         source_prompt = "\n使用 .rj.ts TypeScript 子集源码。" if syntax == "ts" else "\n使用 .rj 源码。" if syntax == "dsl" else "\n使用原生 Web JavaScript 源码。"
+        if syntax == "web":
+            source_prompt += (" 从已接好运行库的 src/main.js 实现 initialState、update、draw。"
+                              "move 提供方向键和摇杆输入，end 显示结算。重开和状态检查已连接到游戏状态。")
         row["task_sha"] = hashlib.sha256(prompt(case).encode()).hexdigest()
         save(folder / "input.json", dict(prompt=prompt(case) + source_prompt, files=svc.storage.list_game_files(pid)))
         run = team.start(pid, prompt(case) + source_prompt, mode="expert", role="dsl_engineer" if syntax in {"dsl", "ts"} else "web_engineer",
                          production_route="engine", quality=args.quality, creation_stage="prototype",
+                         knowledge_enabled=False, game_wiki_enabled=False,
                          generation_options={"image": False, "model3d": False}, tool_profile=profile)
         row.update(project_id=pid, run_id=run["id"], harness_sha=run.get("harness_sha"), runtime_sha=run.get("runtime_sha"),
                    production=run.get("production"))
@@ -427,7 +481,9 @@ async def run_case(case, arm, folder, browser, config, args):
         row["static"] = dict(ok=static.ok, error_code=static.error_code)
         if built.ok:
             row["after"] = await evaluate(browser, root, folder / "oracle", case, entry)
-        row["success"] = static.ok and row.get("after", {}).get("passed", False)
+            if row["after"].get("evaluated") is False:
+                row["error_type"] = "OracleUnavailable"
+        row["success"] = None if row.get("error_type") == "OracleUnavailable" else static.ok and row.get("after", {}).get("passed", False)
         row["delivery_success"] = run["status"] == "completed" and row["success"]
         save(folder / "run.json", run)
     except Exception as error:
@@ -467,6 +523,11 @@ async def execute(args, config=None):
     frozen_compiler.parent.mkdir()
     shutil.copyfile(compiler[-1], frozen_compiler)
     args._compiler = [compiler[0], str(frozen_compiler)]
+    web_runtime = None
+    if "web" in args.arms or args.mode == "self-check":
+        args._web_scaffold = await prepare_web_scaffold(args.output, args._compiler)
+        web_runtime = {p.relative_to(args._web_scaffold).as_posix(): benchmark_snapshot.file_hash(p)
+                       for p in sorted(args._web_scaffold.rglob("*")) if p.is_file()}
     harness_service = Services.create(args.output / "harness-home")
     try:
         content = harness_service.load_harness().content
@@ -478,7 +539,8 @@ async def execute(args, config=None):
         content = args._harness.content
         guide = (Path(__file__).parent / "engines" / "guides" / "dsl-ts.md").read_text(encoding="utf-8")
         content["guides"]["dsl/2d"] = content["guides"]["dsl/3d"] = guide
-        content["roles"]["dsl_engineer"]["prompt"] = content["roles"]["dsl_engineer"]["prompt"].replace(".rj", ".rj.ts")
+        role = content["roles"]["dsl_engineer"]
+        role["prompt"] = re.sub(r"\.rj(?![a-zA-Z0-9_]|\.[a-zA-Z0-9_])", ".rj.ts", role["prompt"])
         args._harness_ts = HarnessSnapshot.create("default", content)
         save(args.output / "harness-ts.json", args._harness_ts.to_dict())
     finally:
@@ -493,9 +555,10 @@ async def execute(args, config=None):
                   runner_sha=hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
                   cases=selected, suite_sha=hashlib.sha256(json.dumps(selected, sort_keys=True).encode()).hexdigest(),
                   conditions=dict(repeat=args.repeat, max_steps=args.max_steps, quality=args.quality, creation_stage="prototype",
+                                  knowledge_enabled=False, game_wiki_enabled=False, game_wiki_revision=None,
                                   max_requests=args.max_requests, max_run_tokens=args.max_run_tokens,
                                   max_output_tokens=args.max_output_tokens, timeout=args.timeout, execution_mode="expert",
-                                  arms=args.arms, reasoning_effort=args.reasoning_effort, proxy_environment=False,
+                                  web_scaffold_sha256=web_runtime, arms=args.arms, reasoning_effort=args.reasoning_effort, proxy_environment=False,
                                   retry_transient=getattr(args, "retry_transient", False),
                                   compare_repair_tools=getattr(args, "compare_repair_tools", False),
                                   baseline_agent_settings=dict(getattr(args, "baseline_agent_settings", None) or {}),
@@ -507,14 +570,13 @@ async def execute(args, config=None):
                   records=[])
     if args.mode == "self-check":
         root = args.output / "control" / "game"
-        root.mkdir(parents=True)
-        broken = reference_web(selected[0]).replace("x+=4*dt", "x+=0*dt")
-        (root / "index.html").write_text(broken, encoding="utf-8")
+        shutil.copytree(args._web_scaffold, root)
+        (root / "src/main.js").write_text(reference_web(selected[0], speed=0), encoding="utf-8")
         control = await evaluate(browser, root, args.output / "control" / "oracle", selected[0])
         report["negative_control"] = control
         active = [row for row in control["scenarios"] if "-timeout-" not in row["name"]]
         inconclusive = [row for row in active if not any(not check["passed"] for check in row["checks"])]
-        if not active or inconclusive:
+        if not control["evaluated"] or not active or inconclusive:
             detail = "; ".join(f"{row['name']}: {row['errors'] or 'no failing assertion'}" for row in inconclusive)
             raise ValueError(f"Independent oracle failed its negative control: {detail or 'no active scenario'}")
     for repeat in range(args.repeat):
@@ -545,7 +607,8 @@ async def execute(args, config=None):
                             raise RuntimeError(result.log)
                         entry = "export/web/index.html"
                     else:
-                        (root / "index.html").write_text(reference_web(case), encoding="utf-8")
+                        shutil.copytree(args._web_scaffold, root, dirs_exist_ok=True)
+                        (root / "src/main.js").write_text(reference_web(case), encoding="utf-8")
                         entry = "index.html"
                     after = await evaluate(browser, root, folder / "oracle", case, entry)
                     row.update(after=after, success=after["passed"])
@@ -556,4 +619,6 @@ async def execute(args, config=None):
                 print(f"Finished {case['id']} {arm}: success={row['success']}", flush=True)
                 if args.mode == "self-check" and not row["success"]:
                     return 1
+    if args.mode == "live" and not report["comparison"]["paired_complete"]:
+        return 1
     return 0

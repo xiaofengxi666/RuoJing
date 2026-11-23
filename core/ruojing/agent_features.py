@@ -13,6 +13,7 @@ class AgentFeature:
 
 
 AGENT_FEATURES = {
+    "on_demand_tools": AgentFeature(False, "实验", "可在相同任务、模型和预算下比较工具发现轮数、总输入与交付", dsl_comparison=True),
     "auto_direct_web": AgentFeature(False, "实验", "已有三轮真实配对，预算暂停和缺少规范使结论不完整"),
     "max_session_resumes": AgentFeature(0, "实验", "真实配对中两组均未触发续跑"),
     "max_replans": AgentFeature(1, "稳定", "待独立配对"),

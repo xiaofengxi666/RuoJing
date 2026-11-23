@@ -2,10 +2,12 @@
 // 不依赖 React，node --test 直接测（tests/canvas.test.ts）。
 // 视口、连线曲线与交互手感参考若灵的节点画布。
 import { TERMINAL_RUN_STATUSES } from './types.ts'
+import { tilemapSummary, tilemapText } from './canvas-tilemap.ts'
+import { characterRoles } from './canvas-design.ts'
 import { mergeValues, same, type MergeChoices, type MergeConflict } from './canvas-reliability.ts'
 import { DEFAULT_CANVAS_EFFECT } from './canvas-effects.ts'
 import type {
-  CanvasDoc, CanvasDraftNode, CanvasEdge, CanvasGenerationNode, CanvasGenerationType, CanvasItem, CanvasNode, CanvasNodeData, CanvasNodeType, CanvasProposal, CanvasRemoved, CanvasViewport,
+  CanvasDoc, CanvasDraftNode, CanvasEdge, CanvasGenerationNode, CanvasGenerationType, CanvasItem, CanvasNode, CanvasNodeData, CanvasNodeType, CanvasProposal, CanvasRemoved, CanvasTilemap, CanvasViewport,
   RunStatus,
 } from './types.ts'
 
@@ -432,9 +434,11 @@ export function diffData(before: CanvasNodeData[CanvasNodeType], after: CanvasNo
       to: typeof b[field] === 'object' && b[field] ? JSON.stringify(b[field]) : String(b[field] ?? '未保存') })
   }
   if (!same(a.quest, b.quest)) diffs.push({ kind: 'text', field: 'quest', label: '剧情分支', from: JSON.stringify(a.quest ?? null), to: JSON.stringify(b.quest ?? null) })
+  if (!same(a.tilemap ?? null, b.tilemap ?? null)) diffs.push({ kind: 'text', field: 'tilemap', label: '地图图块',
+    from: a.tilemap ? tilemapSummary(a.tilemap as CanvasTilemap) : '无', to: b.tilemap ? tilemapSummary(b.tilemap as CanvasTilemap) : '无' })
   const oldCard = 'character' in before ? before.character : undefined
   const card = 'character' in after ? after.character : undefined
-  if (!same(oldCard, card)) for (const [key, label] of [['identity','身份'],['motivation','动机'],['portrait','立绘'],['relations','角色关系']] as const) {
+  if (!same(oldCard, card)) for (const [key, label] of [['role','定位'],['identity','身份'],['personality','性格'],['motivation','动机'],['portrait','立绘'],['relations','角色关系']] as const) {
     const old = oldCard?.[key], value = card?.[key]
     const show = (v: unknown) => typeof v === 'string' ? v : v ? JSON.stringify(v) : ''
     if (!same(old, value)) diffs.push({ kind:'text', field:key, label, from:show(old), to:show(value) })
@@ -577,7 +581,8 @@ export function nodeSummary(node: CanvasNode): string {
   const text = isGenerationNode(node) ? `${node.data.prompt} ${node.data.output_text || ''}${node.data.asset_id ? ` · 资产 ${node.data.asset_id}` : ''}`
     : node.type === 'effect' ? `${node.data.effect_id} · ${JSON.stringify(node.data.options)}${node.data.composition ? ` · 自制工程 ${JSON.stringify(node.data.composition)}` : ''}${node.data.asset_id ? ` · 资产 ${node.data.asset_id}` : ' · 尚未保存精灵图'} ${node.data.description}`
     : node.type === 'rule' ? `当 ${node.data.when} 则 ${node.data.then}${node.data.enabled ? '' : '（已停用）'}`
-    : node.type === 'entity' && node.data.character ? [node.data.description,node.data.character.identity,node.data.character.motivation].filter(Boolean).join(' · ')
+    : node.type === 'entity' && node.data.character ? [node.data.character.role ? characterRoles[node.data.character.role] : '',node.data.description,node.data.character.identity,node.data.character.personality,node.data.character.motivation].filter(Boolean).join(' · ')
+    : node.type === 'level' ? `${node.data.description}${node.data.tilemap ? ` · 图块地图 ${node.data.tilemap.cols}×${node.data.tilemap.rows}` : ''}`
     : node.type === 'game' ? `${node.data.summary} ${node.data.goal}` : String(d.description ?? d.text ?? '')
   return `[${NODE_SPECS[node.type].label}] ${node.name}：${[text.trim(), items].filter(Boolean).join('；')}`.slice(0, 400)
 }
@@ -600,12 +605,15 @@ export function syncPrompt(gameName: string, pending: Pending[], excluded: Set<s
       else lines.push(`新增：${nodeSummary(n)}`)
       if (n.type === 'entity' && n.data.character) lines.push('角色卡：' + JSON.stringify(n.data.character))
       if (n.type === 'rule' && n.data.quest) lines.push('剧情分支：' + JSON.stringify(n.data.quest))
+      if (n.type === 'level' && n.data.tilemap) lines.push(tilemapText(n.name, n.data.tilemap))
     } else if (p.kind === 'removed') {
       lines.push(`删除${NODE_SPECS[p.removed.type].label}「${p.removed.name}」${p.removed.summary ? `（原内容：${p.removed.summary}）` : ''}`)
     } else {
       const diffs = p.diffs.filter(d => !(d.kind === 'value' && excluded.has(`${p.node.id}.${d.item.id}`)))
       if (!diffs.length) continue
       lines.push(`「${p.node.name}」（${NODE_SPECS[p.node.type].label}）：\n${diffs.map(d => '   - ' + describeDiff(d)).join('\n')}`)
+      if (p.node.type === 'level' && p.node.data.tilemap && diffs.some(d => d.kind === 'text' && d.field === 'tilemap'))
+        lines.push(tilemapText(p.node.name, p.node.data.tilemap))
     }
   }
   if (!lines.length) return ''

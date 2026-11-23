@@ -135,6 +135,11 @@ def test_plugin_install_and_development_share_validation(tmp_path, monkeypatch):
             assert library.entries("plugins") == []
         local = http.post("/api/skills", json=artifact["skills"][0]).json()["id"]
         legacy = {**artifact, "canvas": [{**preset, "skill_ids": [local]}]}
+        assert http.patch(f"/api/skills/{local}", json={"enabled": False}).is_success
+        disabled = http.post("/api/extensions/plugins", json=legacy)
+        assert disabled.status_code == 422 and "已停用" in disabled.json()["detail"]
+        assert library.entries("plugins") == []
+        assert http.patch(f"/api/skills/{local}", json={"enabled": True}).is_success
         installed = http.post("/api/extensions/plugins", json=legacy)
         assert installed.is_success, installed.text
         package = installed.json()

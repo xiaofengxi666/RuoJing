@@ -6,7 +6,9 @@ from .scheduler import check_graph
 def task_session_id(task):
     session_id = "task:" + task["id"]
     if attempt := task.get("verification_attempt"):
-        return f"{session_id}:verify:{attempt}"
+        session_id += f":verify:{attempt}"
+    if history := task.get("review_history"):
+        session_id += f":revision:{len(history)}"
     return session_id
 
 

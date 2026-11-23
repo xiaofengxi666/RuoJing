@@ -7,6 +7,16 @@ const event = (type: string, task_id: string, data: Record<string, unknown>): Ru
   type, task_id, data, seq: 1, ts: '2026-10-10T10:00:00Z', project_id: 'p', run_id: 'r', agent: 'qa',
 })
 
+test('committed Wiki search sources survive event replay without double counting', () => {
+  const run = { tasks: [] } as unknown as Run
+  const search = { id: 'wiki_1', query: 'Player', platform: 'godot', version: '4.7', revision: 'a'.repeat(40),
+    session_id: 'task:doc', task_id: 'doc', role: 'godot_engineer', ts: '2026-11-23T00:00:00Z', sources: [] }
+  const ev = event('tool.completed', 'doc', { tool: 'search_game_wiki', ok: true, receipt: { game_wiki_search: search } })
+  const updated = reduceRun(run, ev)
+  assert.deepEqual(updated.game_wiki_searches, [search])
+  assert.equal(reduceRun(updated, ev), updated)
+})
+
 test('fusion escalation appears in live plans and survives legacy events', () => {
   const run = { tasks: [], plan_summary: '' } as unknown as Run
   const policy = { enabled: true, lead_model: 'leader', executor_model: 'economy' }

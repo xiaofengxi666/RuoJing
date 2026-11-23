@@ -12,6 +12,7 @@ from ..quality import quality_prompt
 from ..tools.builtin import format_notes
 from .failures import brief as failure_brief
 from .handoff import task_handoff
+from .inbox import steering_text
 from .harness import ENGINE_ROLES
 from .production_routes import route_allows_tool, route_prompt
 from .creation_policy import assignable_experts, generation_allows_tool, generation_prompt, selected_roles
@@ -123,6 +124,23 @@ def task_brief(team, run: dict, task: dict) -> str:
     by_id = {t["id"]: t for t in run["tasks"]}
     upstream = [by_id[d] for d in task["depends_on"] if d in by_id]
     text = [f"# 任务：{task['title']}\n{task['instructions']}", f"# 用户原始需求\n{run['prompt']}"]
+    if history := task.get("review_history"):
+        previous = history[-1]
+        text.append(f"# 第 {len(history)} 轮成果修改\n用户修改意见：{previous['feedback']}\n"
+                    f"上一版交付说明：{previous['result'][:4000]}\n"
+                    f"上一版产物：{', '.join(previous['artifacts'][:30])}\n"
+                    "在已有成果上按意见修改，完成后说明本轮改动，交由用户再次确认。")
+    for skill in run.get("context", {}).get("skills", []):
+        if not skill.get("input_values") or (skill["roles"] and task["role"] not in skill["roles"]):
+            continue
+        if task.get("skill_ids") and skill["id"] not in task["skill_ids"]:
+            continue
+        fields = [{"参数": field["label"], "值": skill["input_values"][field["key"]]} for field in skill["parameters"]
+                  if field["key"] in skill["input_values"]]
+        text.append(f"# 用户填写的技能参数 · {skill['name']} v{skill['version']}\n" + json.dumps(fields, ensure_ascii=False))
+    for item in run.get("steering", []):
+        if item.get("attachments") and item.get("target_task_id") and task["id"] in item.get("tasks", []):
+            text.append(steering_text(item))
     if task.get("failure_ids") and (evidence := failure_brief(run, task)):
         text.append(evidence)
     if task.get("required_artifacts"):

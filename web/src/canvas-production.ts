@@ -1,4 +1,5 @@
-import { questLanes, recipeText } from './canvas-design.ts'
+import { characterRoles, questLanes, questStatuses, questStatusOf, recipeText, roleOf } from './canvas-design.ts'
+import { pinCell, tilemapText } from './canvas-tilemap.ts'
 import { isGenerationNode } from './canvas.ts'
 import type { Asset, AttachmentRef, CanvasDoc, CanvasNode } from './types.ts'
 
@@ -31,13 +32,20 @@ export function canvasGameInputs(doc: CanvasDoc, gameId: string) {
   }
   for (const edge of doc.edges) if (edge.kind !== 'dependency') include(edge.to, edge.from)
   // Both ends of a story branch or character relationship belong to the same design.
+  const maps = doc.nodes.filter((node) => node.type === 'level' && node.data.tilemap)
   for (const node of doc.nodes) {
     if (node.type === 'level' && node.data.location?.quest_id) include(node.id, node.data.location.quest_id)
+    if (node.type === 'level' && node.data.location && !node.data.tilemap) {
+      const owner = node.data.location.map_id
+      for (const map of maps) if (!owner || owner === map.id) include(map.id, node.id)
+      if (owner && maps.some(m => m.id === owner)) include(node.id, owner)
+    }
     const links = node.type === 'rule' ? node.data.quest?.next
       : node.type === 'entity' ? node.data.character?.relations.map(r => r.target) : undefined
     for (const id of links ?? []) {
       const other = byId.get(id)
-      if (other?.type !== node.type) continue
+      const characterPlace = node.type === 'entity' && other?.type === 'level' && other.data.location && !other.data.tilemap
+      if (other?.type !== node.type && !characterPlace) continue
       include(node.id, id)
       include(id, node.id)
     }
@@ -69,14 +77,29 @@ export function canvasGameRequest(doc: CanvasDoc, gameId: string, assets: Asset[
   if (attachments.length > 10) throw new Error('一次最多使用 10 份不同素材，请减少连入的素材。')
   const byId = new Map(nodes.map(node => [node.id, node]))
   const design = nodes.filter(node => node.id !== gameId && !isGenerationNode(node) && node.type !== 'note' && node.type !== 'effect')
+  const mapNodes = design.filter((n): n is Extract<CanvasNode, { type: 'level' }> => n.type === 'level' && !!n.data.tilemap)
   const prompt = [
     '请按游戏节点及其连入的素材与规则制作可玩的游戏。先检查当前项目：已有游戏就在现有工程中接入，空项目则完成首个可玩版本。',
     '沿连线理解素材的用途，保留节点当前选定的版本。素材无法使用时说明具体原因。完成后实际检查操作、胜负流程和资源加载。',
     '', `游戏：${game.name}`, '核心玩法：', game.data.summary.trim(), '胜负条件：', game.data.goal.trim() || '请补全与玩法相符的胜负流程。',
-    '', '连入的玩法与数值：', ...design.map(node => `[${node.type}] ${node.name}：${JSON.stringify(node.data)}`),
-    ...design.flatMap(n => n.type === 'rule' && n.data.quest ? [`[${questLanes[n.data.quest.lane]}] ${n.name} · 触发：${n.data.when} · 结果：${n.data.then} · 后续：${n.data.quest.next.map(id => byId.get(id)?.name ?? '缺少任务').join('、') || '无'}`] : []),
+    '', '连入的玩法与数值：', ...design.map(node => `[${node.type}] ${node.name}：${JSON.stringify(node.data, (key, value) =>
+      key === 'tilemap' && value ? `${value.cols}×${value.rows} 图块地图（见下）` : value)}`),
+    ...design.flatMap(n => n.type === 'rule' && n.data.quest ? [`[${questLanes[n.data.quest.lane]}] ${n.name} · 触发：${n.data.when} · 结果：${n.data.then} · 后续：${n.data.quest.next.map(id => byId.get(id)?.name ?? '缺少任务').join('、') || '无'}${n.data.quest.status ? ' · 进度：' + questStatuses[questStatusOf(n.data.quest)] : ''}`] : []),
+    ...design.flatMap(n => n.type === 'entity' && n.data.character && (n.data.character.role || n.data.character.personality) ? [`角色档案：${n.name}（${characterRoles[roleOf(n.data.character)]}）${n.data.character.personality ? ' · 性格：' + n.data.character.personality : ''}`] : []),
     ...design.flatMap(n => n.type === 'entity' && n.data.character ? n.data.character.relations.map(r => `人物关系：${n.name} → ${byId.get(r.target)?.name ?? '缺少角色'}（${r.label}）`) : []),
-    ...design.flatMap(n => n.type === 'level' && n.data.location ? [`地图地点：${n.name}（${n.data.location.x}%, ${n.data.location.y}%）${n.data.location.quest_id ? ' · 关联任务：' + (byId.get(n.data.location.quest_id)?.name ?? '缺少任务') : ''}`] : []),
+    ...design.flatMap(n => {
+      if (n.type !== 'level' || !n.data.location || n.data.tilemap) return []
+      const loc = n.data.location
+      const maps = mapNodes.filter(m => !loc.map_id || m.id === loc.map_id)
+      const task = loc.quest_id ? ' · 关联任务：' + (byId.get(loc.quest_id)?.name ?? '缺少任务') : ''
+      if (!maps.length) return [`地图地点：${n.name}（${loc.x}%, ${loc.y}%）${task}`]
+      return maps.map(m => {
+        const cell = pinCell(m.data.tilemap!, loc)
+        const scope = loc.map_id || maps.length > 1 ? ' · 地图：' + m.name : ''
+        return `地图地点：${n.name}（${loc.x}%, ${loc.y}%；第 ${cell.x} 列第 ${cell.y} 行）${scope}${task}`
+      })
+    }),
+    ...mapNodes.map(n => tilemapText(n.name, n.data.tilemap!)),
     ...design.flatMap(n => n.type === 'rule' && n.data.recipe ? [`合成配方：${recipeText(n.data.recipe)}`] : []),
     '', '沿连线引用的已有素材：',
     ...materials.map((item, index) => `${index + 1}. ${item.name}；用途参考：${item.usage}\n`

@@ -1,0 +1,39 @@
+{
+  "id": "godot-input-v1",
+  "engine": "godot",
+  "contract": "Godot 4 的入口场景保留 Player（Node2D，每格宽 32 像素）与 Status（Label）两个直接子节点。状态文字为 PLAY、PAUSED 或 WON。左右键移动一格，横坐标初值为 0，活动区域为 0 到 96 像素，到达 96 获胜。R 重新开始。保留已有输入和节点契约。",
+  "cases": [
+    {
+      "id": "godot-restart", "split": "development", "kind": "repair", "seed": "restart",
+      "prompt": "修复重新开始：移动后按 R 要回到起点，仍能向右迈出第一格。",
+      "expected_seed_failures": ["restart-position", "first-step-again"],
+      "steps": [
+        ["initial", "", "Player", "position:x", 0], ["advance", "Right", "Player", "position:x", 32],
+        ["restart-position", "R", "Player", "position:x", 0], ["restart-state", "", "Status", "text", "PLAY"],
+        ["first-step-again", "Right", "Player", "position:x", 32]
+      ]
+    },
+    {
+      "id": "godot-finish", "split": "holdout", "kind": "repair", "seed": "finish",
+      "prompt": "修复终点状态：走到终点后显示胜利，按左右键应停在原地。按 R 后才能开启下一轮。",
+      "expected_seed_failures": ["won-position-frozen"],
+      "steps": [
+        ["left-boundary", "Left", "Player", "position:x", 0], ["move-one", "Right", "Player", "position:x", 32],
+        ["move-two", "Right", "Player", "position:x", 64], ["won", "Right", "Status", "text", "WON"],
+        ["won-position-frozen", "Left", "Player", "position:x", 96], ["restart", "R", "Status", "text", "PLAY"],
+        ["next-round", "Right", "Player", "position:x", 32]
+      ]
+    },
+    {
+      "id": "godot-pause", "split": "holdout", "kind": "feature", "seed": "pause",
+      "prompt": "给已有小游戏增加 P 键暂停与继续。暂停时标记 PAUSED 并锁定位置，恢复后从原位置继续。保留左右和重开。",
+      "expected_seed_failures": ["pause", "frozen", "continued"],
+      "steps": [
+        ["start", "", "Status", "text", "PLAY"], ["advance", "Right", "Player", "position:x", 32],
+        ["pause", "P", "Status", "text", "PAUSED"], ["frozen", "Right", "Player", "position:x", 32],
+        ["resume", "P", "Status", "text", "PLAY"], ["continued", "Right", "Player", "position:x", 64],
+        ["reset", "R", "Player", "position:x", 0]
+      ]
+    }
+  ]
+}

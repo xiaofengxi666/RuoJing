@@ -54,7 +54,20 @@ export function readSettingsBackup(text: string, current: Settings): { next: Set
         result[key] = merge(original, value, name)
       } else if (Array.isArray(original)) {
         if (!Array.isArray(value)) throw new Error(`${name} 必须是列表。`)
-        if (name === 'llm.model_limits') {
+        if (name === 'llm.expert_connections') {
+          const seen = new Set<string>()
+          if (value.length > 80) throw new Error('专家连接最多 80 项。')
+          result[key] = value.map(item => {
+            if (!object(item) || typeof item.role !== 'string' || !/^[a-z][a-z0-9_]{0,79}$/.test(item.role) || seen.has(item.role)
+              || typeof item.model !== 'string' || !item.model.trim() || item.model.length > 200 || typeof item.base_url !== 'string') throw new Error('专家连接的岗位、地址或模型名无效。')
+            const url = new URL(item.base_url)
+            if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password || url.search || url.hash) throw new Error('专家服务地址格式无效。')
+            seen.add(item.role)
+            const baseUrl = item.base_url.trim().replace(/\/+$/, '')
+            const saved = current.llm.expert_connections?.find(row => row.role === item.role && row.base_url === baseUrl)
+            return { role:item.role, base_url:baseUrl, model:item.model.trim(), api_key:saved?.api_key ?? '' }
+          })
+        } else if (name === 'llm.model_limits') {
           result[key] = readModelLimits(value)
         } else if (name === 'llm.model_prices') {
           result[key] = readModelPrices(value)
@@ -75,7 +88,8 @@ export function readSettingsBackup(text: string, current: Settings): { next: Set
           const ranges: Record<string, [number, number]> = { 'llm.temperature': [0, 2], 'llm.max_tokens': [256, 131072], 'llm.max_retries': [0, 8], 'llm.max_stream_retries': [0, 5], 'agent.max_steps': [1, 100], 'agent.max_fix_rounds': [0, 5], 'agent.max_replans': [0, 3], 'agent.context_budget': [16000, 2000000], 'agent.max_context_retries': [0, 5], 'agent.max_continuations': [0, 3], 'agent.max_task_output_tokens': [1024, 2000000], 'agent.max_task_seconds': [60, 14400], 'agent.max_run_tokens': [0, 100000000], 'agent.max_session_resumes': [0, 3] }
           Object.assign(ranges, { 'agent.max_subagents': [0, 8], 'agent.max_subagent_steps': [1, 24],
             'agent.max_subagent_output_tokens': [1024, 65536], 'agent.max_subagent_seconds': [30, 600],
-            'llm.max_rate_limit_retries': [0, 12], 'llm.truncation_max_tokens': [0, 131072] })
+            'llm.max_rate_limit_retries': [0, 12], 'llm.truncation_max_tokens': [0, 131072],
+            'llm.post_tool_first_event_timeout': [0, 900] })
           const range = ranges[name] ?? [1, 16]
           if (!Number.isFinite(value) || value < range[0] || value > range[1] || (name !== 'llm.temperature' && !Number.isInteger(value))) throw new Error(`${name} 必须在 ${range[0]}–${range[1]} 之间。`)
         }

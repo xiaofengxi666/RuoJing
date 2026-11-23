@@ -28,6 +28,14 @@ testpaths = ["tests"]
 include = ["ruojing*"]
 namespaces = false
 
+[tool.setuptools.data-files]
+"share/ruojing/benchmarks" = ["benchmarks/web-v1.json", "benchmarks/godot-v1.json"]
+"share/ruojing/benchmarks/godot-input" = ["benchmarks/godot-input/*.gd"]
+"share/ruojing/benchmarks/fixtures/grid" = ["benchmarks/fixtures/grid/*.html", "benchmarks/fixtures/grid/*.css"]
+"share/ruojing/benchmarks/fixtures/grid/src" = ["benchmarks/fixtures/grid/src/*.js"]
+"share/ruojing/benchmarks/fixtures/input-module/src" = ["benchmarks/fixtures/input-module/src/*.js"]
+"share/ruojing/benchmarks/fixtures/dsl-web/src" = ["benchmarks/fixtures/dsl-web/src/*.js"]
+
 [build-system]
 requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"

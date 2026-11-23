@@ -1,4 +1,5 @@
 import { newItem } from './canvas.ts'
+import { characterRoleOf } from './canvas-design.ts'
 import type { CanvasDraftNode, CanvasQuest } from './types.ts'
 
 export type OfficeRow = {
@@ -7,6 +8,8 @@ export type OfficeRow = {
   fields: Record<string, string>
   at: string
   source: string
+  section?: string
+  cells?: [string, string][]
 }
 
 export const importKinds = { character: '角色', quest: '剧情任务', item: '道具', params: '数值', note: '便签' }
@@ -22,8 +25,11 @@ export function officeDraft(row: OfficeRow): CanvasDraftNode {
         items: [],
         description: fields.description || '',
         character: {
+          role: characterRoleOf(fields.role),
           identity: fields.identity || '',
-          motivation: fields.motivation || '',
+          personality: fields.personality || '',
+          // 文档里角色常写「目标：…」，导入时归入动机/目标。
+          motivation: fields.motivation ?? fields.then ?? '',
           portrait: null,
           relations: []
         }
@@ -35,7 +41,7 @@ export function officeDraft(row: OfficeRow): CanvasDraftNode {
       name,
       data: {
         when: fields.when || '',
-        then: fields.then || fields.description || '',
+        then: fields.then ?? fields.description ?? '',
         enabled: true,
         quest: { lane: (fields.lane || 'main') as CanvasQuest['lane'], next: [] }
       }

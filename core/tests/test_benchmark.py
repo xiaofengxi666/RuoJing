@@ -180,6 +180,7 @@ def test_browser_crash_cannot_reduce_oracle_denominator(tmp_path, monkeypatch):
     result = asyncio.run(evaluate('browser', tmp_path, tmp_path / 'results', ['core']))
     assert not result['passed']
     assert len(result['checks']) >= 30
+    assert result['evaluated'] is False
     assert not any(result['checks'].values())
 
 

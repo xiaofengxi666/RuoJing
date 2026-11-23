@@ -11,6 +11,7 @@ export default defineConfig({
     strictPort: true,
     headers: { 'Content-Security-Policy': "frame-ancestors 'none'; object-src 'none'; base-uri 'self'" },
     proxy: {
+      '/mcp-app-sandbox.html': { target: CORE, changeOrigin: true },
       '/api': { target: CORE, changeOrigin: true, ws: true },
       '/files': { target: CORE, changeOrigin: true },
     },

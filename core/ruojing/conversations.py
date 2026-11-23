@@ -21,6 +21,9 @@ class Handoff(BaseModel):
     captured_at: str
     source_run_ids: list[str]
     text: str
+    # 跨项目交接（从历史版本试做）时记录父项目；同项目内新聊天为 None。
+    source_project_id: str | None = None
+    source_version_id: str | None = None
 
 
 class ChatRecord(BaseModel):
@@ -189,14 +192,17 @@ class ProjectConversations:
             return self.storage.run_index.page(pid, limit=limit, cursor=cursor,
                                                conversation_id=cid, default_id=state.default_id)
 
-    def snapshot(self, pid, cid, *, before_sequence=None, query="", budget=12000):
-        """Use recent turns, matching older turns and the first request; never invent a summary."""
+    def snapshot(self, pid, cid, *, before_sequence=None, until=None, query="", budget=12000):
+        """Use recent turns, matching older turns and the first request; never invent a summary.
+
+        until 为某一轮的排序键（_order），只纳入该轮及之前的提交，用于按历史版本截断。"""
         with self.storage._lock:
             state = self._state(pid)
             chat = self._chat(state, cid)
             rows = sorted((run for run in self._rows(pid, corrections=True)
                            if (run.get("conversation_id") or state.default_id) == cid
-                           and (before_sequence is None or run.get("conversation_sequence", 0) < before_sequence)),
+                           and (before_sequence is None or run.get("conversation_sequence", 0) < before_sequence)
+                           and (until is None or self._order(run) <= until)),
                           key=self._order)
             recent = rows[-2:]
             older = rows[:-2]
@@ -236,6 +242,42 @@ class ProjectConversations:
                         inherited_from=chat.handoff.source_title if chat.handoff else None,
                         source_run_ids=source_ids, total_turns=len(rows), omitted_turns=len(rows) - len(selected),
                         truncated=truncated, text="\n\n".join(parts))
+
+    def fork_handoff(self, pid, version, *, project_name, budget=6000):
+        """The chat context that produced a history version, cut at that version, for a forked project.
+
+        版本绑定运行时以该运行为止；未绑定运行（运行前快照、手动或试玩版本）时，取版本保存前已结束的最后一轮。
+        父项目之后的聊天不会进入交接，避免试做项目误以为后续修改已经存在。"""
+        with self.storage._lock:
+            state = self._state(pid)
+            rows = self._rows(pid)
+            anchor = next((run for run in rows if run["id"] == version.get("run_id")), None) if version.get("run_id") else None
+            if anchor is None:
+                finished = [run for run in rows if run.get("finished_at") and run["finished_at"] <= version["created_at"]]
+                anchor = max(finished, key=lambda run: (run["finished_at"], run["id"]), default=None)
+            if anchor is None:
+                return None
+            cid = anchor.get("conversation_id") or state.default_id
+            if cid not in {item.id for item in state.items}:
+                return None
+            chat = self._chat(state, cid)
+            note = (f"试做起点：「{project_name}」的版本「{version['label']}」（文件修订 {version['revision'][:12]}）。"
+                    "以下只包含该版本及之前的聊天；父项目之后的修改不在本项目中，修改前核对文件。\n\n")
+            snapshot = self.snapshot(pid, cid, until=self._order(anchor), budget=max(0, budget - len(note)))
+            if not snapshot["text"]:
+                return None
+            return Handoff(source_id=cid, source_title=f"{project_name} · {chat.title}"[:200],
+                           captured_at=snapshot["captured_at"], source_run_ids=snapshot["source_run_ids"],
+                           text=note + snapshot["text"], source_project_id=pid, source_version_id=version["id"])
+
+    def seed_handoff(self, pid, handoff):
+        """Attach a handoff to a fresh project's default chat (used by history forks)."""
+        with self.storage._lock:
+            state = self._state(pid)
+            chat = self._chat(state, state.default_id)
+            chat.handoff = handoff
+            _write_json(self._path(pid), state.model_dump())
+            return self.list(pid)
 
 
 def conversation_prompt(snapshot):

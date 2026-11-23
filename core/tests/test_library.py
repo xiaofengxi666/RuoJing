@@ -15,8 +15,8 @@ from ruojing.runtime.team import Team
 def test_library_crud_version_conflicts_and_restart(tmp_path, monkeypatch):
     with client(tmp_path, monkeypatch) as http:
         builtins = [item for item in http.get('/api/skills').json() if not item.get('pack')]
-        assert len(builtins) == 6 and all(item['builtin'] and item['activation'] == 'always' and item['version'] == 3
-                                          for item in builtins)
+        assert len(builtins) == 6 and all(item['builtin'] and item['activation'] == 'always' for item in builtins)
+        assert all(item['version'] == (4 if item['id'] == 'game-art' else 3) for item in builtins)
         assert http.patch('/api/skills/web-game', json={'enabled': False}).json()['enabled'] is False
         body = dict(name='项目测试方法', description='专属检查流程', instructions='先检查存档重开', roles=['qa'], engines=['web'])
         item = http.post('/api/skills', json=body).json()
@@ -612,6 +612,36 @@ def test_model_test_only_reuses_masked_key_for_its_saved_endpoint(tmp_path, monk
         if status == 422:
             assert '重新填写' in response.json()['detail']
         assert (tmp_path / 'settings.json').read_bytes() == before
+
+
+def test_expert_model_test_reuses_only_the_matching_role_connection_key(tmp_path, monkeypatch):
+    from ruojing.llm import ChatResult, OpenAICompatible
+    called = []
+
+    async def fake_chat(self, *args, **kwargs):
+        called.append(self._config())
+        return ChatResult(content='OK')
+
+    monkeypatch.setattr(OpenAICompatible, 'chat', fake_chat)
+    with client(tmp_path, monkeypatch) as http:
+        http.put('/api/settings', json={'llm': {'expert_connections': [
+            {'role': 'web_engineer', 'base_url': 'https://expert.example.test/v1',
+             'api_key': 'expert-private-key', 'model': 'expert-model'}]}})
+        before = (tmp_path / 'settings.json').read_bytes()
+        response = http.post('/api/settings/model/test', json={
+            'role': 'web_engineer', 'base_url': 'https://expert.example.test/v1/',
+            'api_key': '***', 'model': 'draft-model'})
+        assert response.status_code == 200 and response.json()['model'] == 'draft-model'
+        assert called[0]['api_key'] == 'expert-private-key'
+        assert called[0]['base_url'] == 'https://expert.example.test/v1/'
+        assert 'expert-private-key' not in response.text
+        assert (tmp_path / 'settings.json').read_bytes() == before
+
+        response = http.post('/api/settings/model/test', json={
+            'role': 'qa', 'base_url': 'https://expert.example.test/v1',
+            'api_key': '***', 'model': 'draft-model'})
+        assert response.status_code == 422
+        assert len(called) == 1
 
 
 def test_restore_knowledge_appends_version_and_rejects_stale_edits(tmp_path, monkeypatch):

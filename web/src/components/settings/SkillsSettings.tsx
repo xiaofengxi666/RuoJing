@@ -12,7 +12,7 @@ import { Failure, Field, Loading, Toggle, useUnsaved } from './controls'
 import './skills-memory.css'
 
 const blank = (): SkillFields => ({ name: '', description: '', instructions: '', roles: [], engines: [], enabled: true, activation: 'on_demand' })
-const fields = (item: SkillFields): SkillFields => ({ name: item.name, description: item.description, instructions: item.instructions, roles: [...item.roles], engines: [...item.engines], enabled: item.enabled, activation: item.activation ?? 'on_demand' })
+const fields = (item: SkillFields): SkillFields => ({ name: item.name, description: item.description, instructions: item.instructions, roles: [...item.roles], engines: [...item.engines], enabled: item.enabled, activation: item.activation ?? 'on_demand', parameters: item.parameters })
 const ACTIVATION_LABEL: Record<SkillActivation, string> = { always: '常驻', on_demand: '按需' }
 const MAX_INSTRUCTIONS = 8000
 const fingerprint = (item: SkillFields) => JSON.stringify({ ...fields(item), roles: [...item.roles].sort(), engines: [...item.engines].sort() })
@@ -56,7 +56,17 @@ function importedSkill(content: string, filename: string): SkillFields {
   if (enabled !== undefined && enabled !== 'true' && enabled !== 'false') throw new Error('enabled 必须为 true 或 false。')
   const activation = meta('activation') || 'on_demand'
   if (activation !== 'always' && activation !== 'on_demand') throw new Error('activation 必须为 always 或 on_demand。')
-  return { name, description, instructions, roles: listValue('roles'), engines: listValue('engines'), enabled: enabled !== 'false', activation }
+  const declaration = meta('parameters')
+  let parameters: SkillFields['parameters']
+  if (declaration) {
+    try {
+      const fields: unknown = JSON.parse(declaration)
+      if (!Array.isArray(fields) || !fields.every(field => field && typeof field.key === 'string' && typeof field.label === 'string'
+        && (field.options === undefined || Array.isArray(field.options) && field.options.every((option: unknown) => typeof option === 'string')))) throw new Error()
+      parameters = fields
+    } catch { throw new Error('parameters 必须是包含 key、label 及可选 options 的 JSON 数组。') }
+  }
+  return { name, description, instructions, parameters, roles: listValue('roles'), engines: listValue('engines'), enabled: enabled !== 'false', activation }
 }
 
 export default function SkillsSettings({ initialFilter = 'all', startCreating = false, gallery = false }: { initialFilter?: string; startCreating?: boolean; gallery?: boolean } = {}) {
@@ -113,7 +123,7 @@ export default function SkillsSettings({ initialFilter = 'all', startCreating = 
     } catch (e) { setError(errMsg(e)) }
   }
   const exportSkill = (item: SkillFields) => {
-    const blob = new Blob([`---\nname: ${JSON.stringify(item.name)}\ndescription: ${JSON.stringify(item.description)}\nroles: ${JSON.stringify(item.roles)}\nengines: ${JSON.stringify(item.engines)}\nenabled: ${item.enabled}\nactivation: ${item.activation}\n---\n\n${item.instructions}\n`], { type: 'text/markdown;charset=utf-8' })
+    const blob = new Blob([`---\nname: ${JSON.stringify(item.name)}\ndescription: ${JSON.stringify(item.description)}\nroles: ${JSON.stringify(item.roles)}\nengines: ${JSON.stringify(item.engines)}\nenabled: ${item.enabled}\nactivation: ${item.activation}\n${item.parameters?.length ? `parameters: ${JSON.stringify(item.parameters)}\n` : ''}---\n\n${item.instructions}\n`], { type: 'text/markdown;charset=utf-8' })
     const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = `${item.name.replace(/[<>:"/\\|?*\u0000-\u001f]/g, '-').trim() || 'SKILL'}.md`; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000)
   }
   const copySkill = (item: SkillFields) => openEditor({ ...fields(item), name: `${item.name.slice(0, 74)} · 副本` })

@@ -9,18 +9,20 @@ import tempfile
 
 from .paths import filesystem_path
 from .run_status import ACTIVE
+from .runtime.inbox import steering_text
 
 VERSION = 5
 
 
 def active_corrections(run: dict) -> list[str]:
-    return [item["text"] for item in run.get("steering", []) if item.get("status") != "withdrawn" and item.get("text")]
+    return [steering_text(item) for item in run.get("steering", [])
+            if item.get("status") != "withdrawn" and (item.get("text") or item.get("attachments"))]
 
 
 def summary(run: dict) -> dict:
     fields = ("id", "project_id", "status", "created_at", "finished_at", "mode", "role", "requested_mode",
               "production_route", "expert_roles", "generation_options", "creation_stage", "validation_brief", "feedback_id", "runtime_version", "pause_reason",
-              "conversation_id", "conversation_sequence", "purpose", "verification", "delivery_revision", "version_id", "admission_sequence")
+              "conversation_id", "conversation_sequence", "queue_after_run_id", "purpose", "verification", "delivery_revision", "version_id", "admission_sequence")
     result = {key: run[key] for key in fields if key in run}
     for key in ("prompt", "plan_summary", "summary", "error", "recovery_error"):
         result[key] = str(run.get(key) or "")[:1000]

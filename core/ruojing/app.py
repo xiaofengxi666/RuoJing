@@ -13,7 +13,7 @@ from urllib.parse import unquote, urlsplit
 from fastapi import FastAPI, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from starlette.background import BackgroundTask
 
 from . import __version__
@@ -44,11 +44,12 @@ from .avatar_motion_bakes import router as avatar_motion_bakes_router, close as 
 from .workspace_api import router as workspace_router
 from .replay_api import router as replay_router
 from .task_changes_api import router as task_changes_router
+from .mcp_apps import list_apps, router as mcp_apps_router
 from .iteration_api import router as iteration_router
 from .runtime_api import router as runtime_router
 from .conversation_api import router as conversation_router
 from .verification_api import router as verification_router
-from .submissions import PlanDecisionIn, ResumeIn, Submission as RunIn
+from .submissions import AttachmentIn, PlanDecisionIn, ResumeIn, Submission as RunIn
 from .always_on import AlwaysOn
 from .providers import image as image_providers
 from .providers import model3d as model3d_providers
@@ -97,6 +98,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="若境 Core", version=__version__, lifespan=lifespan)
 app.include_router(verification_router)
+app.include_router(mcp_apps_router)
 app.include_router(replay_router)
 app.include_router(task_changes_router)
 app.include_router(iteration_router)
@@ -757,6 +759,7 @@ async def get_run(request: Request, rid: str):
     if rid in request.app.state.team.runs:
         run["events"] = services(request).bus.history(rid)
     run.pop("canvas_plan", None)
+    run["mcp_apps"] = list_apps(services(request).storage, run)
     run["plan_proposal"] = request.app.state.team.proposal_view(run)
     return run
 
@@ -788,10 +791,17 @@ async def cancel_run(request: Request, rid: str):
 
 class SteeringIn(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
-    text: str = Field(min_length=1, max_length=4000)
+    text: str = Field("", max_length=4000)
+    attachment_refs: list[AttachmentIn] = Field(default_factory=list, max_length=10)
     request_id: str = Field(min_length=1, max_length=80, pattern=r"^[A-Za-z0-9_-]+$")
     visual_decision: VisualDecision | None = None
     target_task_id: str | None = Field(None, min_length=1, max_length=100)
+
+    @model_validator(mode="after")
+    def require_content(self):
+        if not self.text and not self.attachment_refs:
+            raise ValueError("请填写补充要求或选择图片。")
+        return self
 
 
 class SteeringUpdateIn(BaseModel):
@@ -804,7 +814,7 @@ async def steer_run(request: Request, rid: str, body: SteeringIn):
     try:
         return request.app.state.team.steer(rid, body.text, body.request_id,
             visual_decision=body.visual_decision.model_dump() if body.visual_decision else None,
-            target_task_id=body.target_task_id)
+            target_task_id=body.target_task_id, attachment_refs=[ref.model_dump() for ref in body.attachment_refs])
     except KeyError:
         raise HTTPException(404, "运行不存在") from None
     except ValueError as error:
@@ -873,10 +883,16 @@ def run_permissions(request: Request, rid: str):
 
 
 @app.websocket("/api/ws")
-async def events(websocket: WebSocket, project: str | None = None):
+async def events(websocket: WebSocket, project: str | None = None, replay: bool = False,
+                 instance: str | None = None, after: int | None = None):
     await websocket.accept()
     bus = websocket.app.state.services.bus
     with bus.subscribe(project) as queue:
+        if replay:
+            hello, frames = bus.resume_frames(project, instance, after)
+            await websocket.send_json(hello)
+            for frame in frames:
+                await websocket.send_json(frame)
         async def pump():
             while True:
                 await websocket.send_json(await queue.get())

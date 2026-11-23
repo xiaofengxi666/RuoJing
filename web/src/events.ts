@@ -14,14 +14,7 @@ export function useProjectEvents(projectId: string | null): { subscribe: Subscri
     const sock = new EventSocket(
       projectId,
       (ev) => listeners.current.forEach((fn) => fn(ev)),
-      (ready) => {
-        setConnected(ready)
-        // A socket reconnects without replaying missed frames. Reload authoritative snapshots.
-        if (ready) listeners.current.forEach((fn) => fn({
-          seq: -1, ts: new Date().toISOString(), project_id: projectId,
-          run_id: null, task_id: null, agent: null, type: 'connection.restored', data: {},
-        }))
-      },
+      setConnected,
     )
     return () => {
       sock.close()

@@ -47,8 +47,8 @@ export async function uploadAttachments(pid: string, items: DraftAttachment[], o
 const flatten = (nodes: FileNode[]): FileNode[] => nodes.flatMap(node => node.type === 'dir' ? flatten(node.children ?? []) : [node])
 
 /** 输入框附件：「+」菜单里的上传附件 / 项目文件 / 我的产物，以及输入框上方的附件标签。 */
-export function useAttachments({ project, disabled, items: controlledItems, onItemsChange }: {
-  project?: { id: string; name: string }; disabled?: boolean
+export function useAttachments({ project, disabled, imagesOnly = false, items: controlledItems, onItemsChange }: {
+  project?: { id: string; name: string }; disabled?: boolean; imagesOnly?: boolean
   items?: DraftAttachment[]; onItemsChange?: Dispatch<SetStateAction<DraftAttachment[]>>
 }) {
   const notify = useToast()
@@ -67,8 +67,8 @@ export function useAttachments({ project, disabled, items: controlledItems, onIt
     if (!project) return
     const id = ++loadId.current
     setLoading(true)
-    Promise.all([api.files(project.id), api.assets(project.id)])
-      .then(([tree, list]) => { if (id === loadId.current) { setFiles(flatten(tree)); setAssets(list); setError('') } })
+    Promise.all([imagesOnly ? Promise.resolve([]) : api.files(project.id), api.assets(project.id)])
+      .then(([tree, list]) => { if (id === loadId.current) { setFiles(flatten(tree)); setAssets(imagesOnly ? list.filter(item => item.kind === 'image') : list); setError('') } })
       .catch(e => { if (id === loadId.current) setError(errMsg(e)) })
       .finally(() => { if (id === loadId.current) setLoading(false) })
   }
@@ -76,7 +76,9 @@ export function useAttachments({ project, disabled, items: controlledItems, onIt
   const addFiles = (list: FileList | File[]) => {
     const accepted: DraftAttachment[] = []
     for (const file of Array.from(list)) {
+      if (imagesOnly && UPLOAD_KINDS[suffix(file.name)] !== 'image') { notify('请选择 PNG、JPEG、WebP 或 GIF 图片'); continue }
       if (!UPLOAD_KINDS[suffix(file.name)]) { notify(`「${file.name}」类型不支持，可上传图片、3D 模型、音频与文本资料`); continue }
+      if (imagesOnly && file.size > 8 * 1024 * 1024) { notify(`「${file.name}」超过 8 MB，请先压缩补充图片`); continue }
       if (file.size > UPLOAD_LIMIT) { notify(`「${file.name}」超过 20 MB`); continue }
       if (!file.size) { notify(`「${file.name}」是空文件`); continue }
       accepted.push({ key: `upload:${crypto.randomUUID()}`, kind: 'upload', name: file.name, file })
@@ -96,9 +98,9 @@ export function useAttachments({ project, disabled, items: controlledItems, onIt
     actions: error ? [{ label: '重新读取', icon: RefreshCw, onClick: refresh }] : undefined }
 
   const entries: PlusEntry[] = [
-    { kind: 'action', id: 'upload', label: '上传附件', icon: Paperclip, disabled: disabled || full, description: full ? `最多 ${MAX_ATTACHMENTS} 个附件` : '参考图、模型、音频或文本资料',
+    { kind: 'action', id: 'upload', label: imagesOnly ? '上传图片' : '上传附件', icon: Paperclip, disabled: disabled || full, description: full ? `最多 ${MAX_ATTACHMENTS} 个附件` : imagesOnly ? 'PNG、JPEG、WebP、GIF' : '参考图、模型、音频或文本资料',
       onClick: () => picker.current?.click() },
-    ...(project ? [
+    ...(project && !imagesOnly ? [
       { kind: 'submenu', id: 'files', label: `${project.name} 的文件`, icon: FolderOpen, searchPlaceholder: '搜索工程文件…', ...status,
         groups: [{ options: (files ?? []).slice(0, MAX_FILE_OPTIONS).map(node => {
           const key = `file:${node.path}`
@@ -106,17 +108,20 @@ export function useAttachments({ project, disabled, items: controlledItems, onIt
             onSelect: () => toggle({ key, kind: 'file', name: node.name, ref: node.path }) }
         }) }],
         ...(files && !files.length && !error ? { note: '工程里还没有文件' } : {}) },
-      { kind: 'submenu', id: 'assets', label: '我的产物', icon: Package, searchPlaceholder: '搜索图片、模型等产物…', ...status,
+    ] satisfies PlusEntry[] : []),
+    ...(project ? [
+      { kind: 'submenu', id: 'assets', label: imagesOnly ? '项目图片' : '我的产物', icon: imagesOnly ? Image : Package, searchPlaceholder: imagesOnly ? '搜索项目图片…' : '搜索图片、模型等产物…', ...status,
         groups: [{ options: (assets ?? []).map(asset => {
           const key = `asset:${asset.id}`
           return { id: key, label: asset.name, description: `${KIND_LABEL[asset.kind]} · ${asset.source === 'upload' ? '上传' : '生成'}`, icon: KIND_ICON[asset.kind],
             checked: attached(key), disabled: full && !attached(key), onSelect: () => toggle({ key, kind: 'asset', name: asset.name, ref: asset.id, assetKind: asset.kind }) }
         }) }],
-        ...(assets && !assets.length && !error ? { note: '还没有产物：专家生成的图片、模型和你上传的附件都会出现在这里' } : {}) },
+        ...(assets && !assets.length && !error ? { note: imagesOnly ? '项目中暂无图片' : '还没有产物：专家生成的图片、模型和你上传的附件都会出现在这里' } : {}) },
     ] satisfies PlusEntry[] : []),
   ]
 
-  const input = <input ref={picker} type="file" multiple hidden accept={Object.keys(UPLOAD_KINDS).map(ext => '.' + ext).join(',')}
+  const input = <input ref={picker} type="file" multiple hidden aria-label={imagesOnly ? '添加补充图片' : undefined}
+    accept={Object.keys(UPLOAD_KINDS).filter(ext => !imagesOnly || UPLOAD_KINDS[ext] === 'image').map(ext => '.' + ext).join(',')}
     onChange={e => { if (e.target.files) addFiles(e.target.files); e.target.value = '' }}/>
 
   const chips = items.length > 0 && <div className="composer-attachments" aria-label="附件">

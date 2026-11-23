@@ -6,6 +6,7 @@ import {
   rewriteAnchor, snapMove, syncPrompt, zoomAt,
 } from '../src/canvas.ts'
 import type { CanvasDoc, CanvasItem, CanvasNode } from '../src/types.ts'
+import { createTilemap, fillRect } from '../src/canvas-tilemap.ts'
 
 const speed: CanvasItem = { id: 'speed', key: 'speed', label: '移动速度', kind: 'number', value: 420, unit: '像素/秒', binding: { file: 'src/main.js', anchor: 'speed: 420' } }
 const lives: CanvasItem = { id: 'lives', key: '', label: '生命', kind: 'number', value: 3, binding: null }
@@ -36,6 +37,24 @@ test('bound numbers are written directly, everything else goes to the expert pro
   assert.match(prompt, /结果：「游戏结束」→「扣一条命」/)
   assert.match(prompt, /新增规则「连击」：当 连续躲避 10 颗，则 分数翻倍/)
   assert.doesNotMatch(prompt, /移动速度/)
+})
+
+test('tilemap edits produce a 地图图块 diff and sync the full grid', () => {
+  const map = markAllSynced([createNode('level', 0, 0, '世界地图', { items: [], description: '', tilemap: createTilemap(8, 8) })])[0]
+  if (map.type !== 'level') throw Error('fixture type')
+  const edited: CanvasNode = { ...map, data: { ...map.data, tilemap: fillRect(map.data.tilemap!, { x: 0, y: 0 }, { x: 2, y: 2 }, 'w') } }
+  const pending = pendingChanges({ ...emptyDoc(), nodes: [edited] })
+  const diffs = pending.flatMap(p => p.kind === 'node' ? p.diffs : [])
+  const tile = diffs.find(d => d.kind === 'text' && d.field === 'tilemap')
+  assert.equal(tile?.label, '地图图块')
+  assert.equal(tile && 'to' in tile ? tile.to : '', '8×8 · 水面 9 格')
+  const prompt = syncPrompt('流星', pending, new Set())
+  assert.match(prompt, /图块地图「世界地图」8×8/)
+  assert.match(prompt, /~~~\.\.\.\.\./)
+  // 新增的整张地图也随同步说明进入游戏。
+  const fresh = createNode('level', 0, 0, '世界地图', { items: [], description: '', tilemap: createTilemap(8, 8) })
+  const added = pendingChanges({ ...emptyDoc(), nodes: [fresh] })
+  assert.match(syncPrompt('流星', added, new Set()), /图块地图「世界地图」8×8/)
 })
 
 test('marking synced keeps anchors in step with the source', () => {

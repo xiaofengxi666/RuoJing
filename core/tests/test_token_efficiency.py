@@ -108,7 +108,7 @@ def test_stalled_task_does_not_start_another_paid_replan(services, monkeypatch, 
     assert run["recovery"] == {"replans": 0, "fixes": 0} and emitted
 
 
-@pytest.mark.parametrize("summary_model", ["", "separate-summary-model"])
+@pytest.mark.parametrize("summary_model", ["", "separate-summary-model", "same-name-different-endpoint"])
 def test_summary_reuses_prefix_and_tools_only_on_the_same_model_route(services, summary_model):
     normal, summaries = [], []
     def script(messages, tools):
@@ -133,7 +133,10 @@ def test_summary_reuses_prefix_and_tools_only_on_the_same_model_route(services, 
             return reply("", call("write_file", path=f"part-{len(normal)}.txt", content="x" * 4000))
         return reply("done")
     svc, agent = make_agent(services, script)
-    svc.settings.update({"llm": {"role_models": {"summary": summary_model}}})
+    config = {"role_models": {"summary": summary_model}}
+    if summary_model == "same-name-different-endpoint":
+        config["expert_connections"] = [dict(role=agent.role.id, model=summary_model, base_url="http://localhost:53534/v1")]
+    svc.settings.update({"llm": config})
     agent.allowed_tools = ["write_file"]
     agent.context.budget = 18000
     result = asyncio.run(agent.run("write six independent fixture documents"))

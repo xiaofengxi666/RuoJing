@@ -9,7 +9,7 @@ from typing import Literal
 
 from ..library import catalog_for, knowledge_for, indexed_knowledge_for
 from ..llm import ChatModel, LLMError, ToolCall, cache_creation_tokens, cached_tokens, supports_reasoning_control, tracked_chat
-from ..model_policy import ModelCapabilityError, prepare_request, window_margin
+from ..model_policy import ModelCapabilityError, connection_config, prepare_request, select_model, window_margin
 from ..pricing import price_snapshot
 from ..quality import PROFILES
 from ..skill_context import request_skill_inputs
@@ -18,6 +18,7 @@ from .hooks import HookBlocked, dispatch as dispatch_hook, remember_notes, requi
 from .tools import ToolContext, ToolOutput, ToolRegistry
 from .source_context import batch_model_texts
 from .jobs import BACKGROUND_GUIDANCE, SessionJobs
+from .inbox import steering_text
 from .budget import RunBudgetPause
 from .context import (STEERING_HEADER, ContextLimitError, ContextWindow, estimate_tokens, model_context_window, model_output_ceiling,
                       model_messages, model_output_limit, request_size)
@@ -92,7 +93,7 @@ class Agent:
         self.max_steps = max_steps
         self.base_max_steps = max_steps
         self.stop_tools = stop_tools
-        self.allowed_tools = list(role.tools)
+        self.allowed_tools = [name for name in role.tools if name != "discover_tools"]
         if role.id.endswith("_engineer") and ctx.state.get("generation_options") is not None:
             self.allowed_tools.extend(name for name in ("generate_image", "prepare_sprite", "generate_3d_model", "rig_and_animate")
                                       if name in registry.names() and name not in self.allowed_tools)
@@ -116,12 +117,16 @@ class Agent:
         if knowledge_for(ctx.state, role.id) or indexed_knowledge_for(ctx.state, role.id):
             self.allowed_tools.extend(name for name in ("search_knowledge", "read_knowledge")
                                       if name in registry.names() and name not in self.allowed_tools)
-        if ctx.state.get("knowledge_enabled") and "search_game_wiki" in registry.names():
-            self.allowed_tools.append("search_game_wiki")
+        if ctx.state.get("game_wiki_enabled") and ctx.state.get("game_wiki_revision"):
+            if "search_game_wiki" in registry.names() and "search_game_wiki" not in self.allowed_tools:
+                self.allowed_tools.append("search_game_wiki")
+        else:
+            self.allowed_tools = [name for name in self.allowed_tools if name not in {"search_game_wiki", "search_godot_wiki"}]
         settings = ctx.state.get("runtime_settings") or ctx.services.settings.section("agent")
         self.model_limits = tuple(ctx.services.settings.get("llm.model_limits", ()) or ())
         self.context = ContextWindow(int(settings.get("context_budget", 160_000)), model_limits=self.model_limits)
         self.token_factor = 1.0
+        self._route_token_factors = {}
         self.max_parallel_tools = int(settings.get("max_parallel_tools", 4))
         self.llm_compaction = bool(settings.get("llm_compaction", True))
         self.max_context_retries = int(settings.get("max_context_retries", 3))
@@ -146,15 +151,8 @@ class Agent:
                               and generation_allows_tool(ctx.state.get("generation_options"), name)]
         # 画布节点可以收窄 MCP 授权：空列表表示本任务不授权 MCP，mcp:服务/工具 限定到具体工具。
         if (task_tools := ctx.state.get("task_tools")) is not None:
-            allow: dict[str, set[str]] = {}
-            for spec in task_tools:
-                if not spec.startswith("mcp:"):
-                    continue
-                server, _, tool = spec[4:].partition("/")
-                if server:
-                    allow.setdefault(server, set())
-                    if tool and tool != "*":
-                        allow[server].add(tool)
+            from ..mcp_apps import canvas_allowlist
+            allow = canvas_allowlist(task_tools)
             ctx.state["mcp_allowlist"] = allow
             if not allow:
                 self.allowed_tools = [name for name in self.allowed_tools if not name.startswith("mcp_")]
@@ -173,6 +171,38 @@ class Agent:
             excluded = {"prepare_sprite", "list_assets", "import_asset", "engine_export", "delete_file", "delegate_task"}
             self.allowed_tools = [name for name in self.allowed_tools if name not in excluded]
             ctx.delegation_tools = frozenset(self.allowed_tools)
+        from ..tools.discovery import OPTIONAL
+        self.optional_tools = OPTIONAL.intersection(self.allowed_tools) - self.stop_tools
+        # A craft specialist's own tools are frequent on their stage. Restricted tasks keep their explicit schemas.
+        if (settings.get("on_demand_tools") is True and self.optional_tools and "discover_tools" in registry.names()
+                and ctx.tool_ceiling is None and ctx.verification_revision is None and not ctx.state.get("peer_review_target")
+                and not ctx.state.get("character_stage") and role.id not in {"modeler", "artist"}):
+            self.allowed_tools.append("discover_tools")
+
+    def _tool_specs(self):
+        specs = self.registry.specs(self.allowed_tools, guides=self.ctx.harness.tool_guides if self.ctx.harness else None,
+                                    ctx=self.ctx)
+        if "discover_tools" not in self.allowed_tools:
+            return specs
+        loaded = self.ctx.state.get("loaded_tools", ())
+        catalog = {spec["function"]["name"]: spec["function"]["description"].split("\n", 1)[0]
+                   for spec in specs if spec["function"]["name"] in self.optional_tools}
+        self.ctx.state["discoverable_tools"] = catalog
+        visible = [spec for spec in specs if spec["function"]["name"] not in catalog or spec["function"]["name"] in loaded]
+        loader = next(spec["function"] for spec in visible if spec["function"]["name"] == "discover_tools")
+        if catalog:
+            loader["description"] += " 当前目录：" + "、".join(catalog)
+        else:
+            visible = [spec for spec in visible if spec["function"] is not loader]
+        return visible
+
+    def _call_scope(self):
+        if "discover_tools" not in self.allowed_tools:
+            return self.allowed_tools
+        # A model may guess a hidden name in the same batch as its load request.
+        # Accept only schemas from the request that produced this batch, including after recovery.
+        presented = self.execution.get("presented_tools", ())
+        return [name for name in self.allowed_tools if name in presented]
 
     @property
     def messages(self):
@@ -397,7 +427,7 @@ class Agent:
         self._history.append({"role": "user", "content":
             STEERING_HEADER +
             "先检查已有成果，在当前职责内调整工作，不能仅在总结中复述要求。\n\n" +
-            "\n\n".join(f"[{item['seq']}] {item['text']}" for item in pending)})
+            "\n\n".join(f"[{item['seq']}] {steering_text(item)}" for item in pending)})
         self.execution["steering_seen"] = pending[-1]["seq"]
         for item in pending:
             item["received"] = True
@@ -440,10 +470,10 @@ class Agent:
                 await entry[2]
 
     async def _run(self, task: str, result: AgentResult) -> AgentResult:
-        self.ctx.output_model = self._request_models()[0]
+        self.ctx.output_model, self.ctx.output_model_key = self._request_model(self.model_purpose)
         self.ctx.reported_windows = self.execution.setdefault("reported_windows", {})
         messages, state = self._history, self.execution
-        tools = self.registry.specs(self.allowed_tools, guides=self.ctx.harness.tool_guides if self.ctx.harness else None, ctx=self.ctx)
+        tools = self._tool_specs()
         system_messages = [message for message in messages if message.get("role") == "system"]
         result.diagnostics["prompt_budget"] = dict(
             system_chars=sum(len(str(message.get("content", ""))) for message in system_messages),
@@ -460,8 +490,9 @@ class Agent:
                 break
             result.steps = state["step"]
             if state["phase"] == "sample":
-                tools = self.registry.specs(self.allowed_tools,
-                    guides=self.ctx.harness.tool_guides if self.ctx.harness else None, ctx=self.ctx)
+                tools = self._tool_specs()
+                if "discover_tools" in self.allowed_tools:
+                    state["presented_tools"] = [spec["function"]["name"] for spec in tools]
                 self._check_budget()
                 self._remind_budget()
                 self._checkpoint()
@@ -641,8 +672,8 @@ class Agent:
         try:
             self._receive_steering()
             # 与上一步相同的工具定义让请求开头保持不变，服务商才有机会命中缓存；换了模型就没有可复用的缓存。
-            task_model, summary_model = self._request_models()
-            reply = await self._sample(messages, tools if summary_model == task_model else None, result, purpose="summary")
+            same_route = self._request_model(self.model_purpose) == self._request_model("summary")
+            reply = await self._sample(messages, tools if same_route else None, result, purpose="summary")
             if reply.tool_calls and not (reply.content or "").strip():
                 # 带着工具定义时模型仍可能无视要求去调用工具：调用不执行，改用不带工具的请求再要一次总结。
                 reply = await self._sample(messages, None, result, purpose="summary")
@@ -833,7 +864,7 @@ class Agent:
         self._checkpoint()
         return True
 
-    def _escalated_limit(self, cfg, model, messages, tools, normal):
+    def _escalated_limit(self, cfg, model, messages, tools, normal, window_key):
         """上一条回复被截断后，本次请求临时使用的输出上限；不适用时返回 None。"""
         if not self.execution.get("length_retry") or self.execution.get("output_escalation_rejected"):
             return None
@@ -842,7 +873,7 @@ class Agent:
             return None  # 能力表里没有的模型不猜测，用户可在「模型能力表」补充
         # 输入加输出不能超过上下文窗口，否则会被当成上下文超限而触发无谓的压缩。
         window = model_context_window(model, overrides=self.model_limits,
-                                      reported=self.execution.get("reported_windows", {}).get(model))
+                                      reported=self.execution.get("reported_windows", {}).get(window_key))
         room = window - window_margin(window) - estimate_tokens(messages, tools, factor=self.token_factor)
         limit = min(int(cfg.get("truncation_max_tokens", 0) or 0), ceiling, room)
         return limit if limit > normal else None
@@ -859,9 +890,8 @@ class Agent:
                 text = MULTIPART_WRITE_NUDGE
             self.execution["length_recoveries"] = used[reason]
             self.execution["length_retry"] = retry_depth + 1
-            cfg = self.ctx.services.settings.section("llm")
-            selected = (self._model_name(self.model_purpose)
-                        or cfg["model"])
+            selected, source, cfg = self._model_route(self.model_purpose)
+            cfg = connection_config(cfg, source)
             if (cfg.get("reasoning_effort", "auto") == "auto" and supports_reasoning_control(cfg["base_url"], selected)
                     and prepare_request(cfg, [], model=selected)[1] == "auto"):
                 text += "自动模式已降低下一次请求的思考强度，优先生成完整工具参数。"
@@ -944,7 +974,7 @@ class Agent:
                 await self.jobs.wait()
                 return [(False, ToolOutput("本次调用未执行：请先读取后台任务结果或用户新要求，再决定下一步。",
                                            error_code="BACKGROUND_PENDING"))]
-            if self.registry.supports_background(call.name) and call.name in self.allowed_tools:
+            if self.registry.supports_background(call.name) and call.name in self._call_scope():
                 return [await self.jobs.launch(call, key)]
             return [await self._call(call, key)]
         semaphore = asyncio.Semaphore(self.max_parallel_tools)
@@ -984,7 +1014,7 @@ class Agent:
             raise
 
     async def _sample(self, messages, tools, result: AgentResult, *, purpose=None):
-        self.ctx.output_model = self._model_name(purpose or self.model_purpose) or self.ctx.services.settings.get("llm.model")
+        self.ctx.output_model, self.ctx.output_model_key = self._request_model(purpose or self.model_purpose)
 
         async def retry(data):
             await self._cancel_prewarmed()
@@ -1010,7 +1040,7 @@ class Agent:
             if prewarm_barrier or not tools or self._has_steering():
                 return
             if (not self._parallel_safe(tc) or not self.registry.replay_safe(tc.name)
-                    or tc.name not in self.allowed_tools):
+                    or tc.name not in self._call_scope()):
                 prewarm_barrier = True
                 return
             if len(self._prewarmed) >= self.max_parallel_tools or tc.id in self._prewarmed:
@@ -1019,7 +1049,7 @@ class Agent:
             call_ctx = replace(self.ctx, active_call_id=tc.id, active_tool=tc.name, staged_state=staged,
                                deadline=self._tool_deadline())
             self._prewarmed[tc.id] = (replace(tc), staged, asyncio.create_task(
-                self.registry.call(call_ctx, tc.name, tc.arguments, self.allowed_tools)
+                self.registry.call(call_ctx, tc.name, tc.arguments, self._call_scope())
             ))
 
         self._drop_stale_reasoning(messages)
@@ -1055,7 +1085,7 @@ class Agent:
                 # compact requires a strict size reduction or stops immediately.
                 learned = False
                 if error.context_window:
-                    name = self._model_name(purpose or self.model_purpose) or self.ctx.services.settings.get("llm.model")
+                    name = getattr(error, "window_key", None) or self.ctx.output_model_key
                     windows = self.execution.setdefault("reported_windows", {})
                     learned = name not in windows or error.context_window < windows[name]
                     if learned:
@@ -1087,29 +1117,39 @@ class Agent:
             self._drop_stale_reasoning(messages)
         messages = model_messages(messages)
         tier = self.ctx.state.get("model_tier")
-        selected = self._model_name(purpose)
-        cfg = self.ctx.services.settings.section("llm")
+        name, source, settings = self._model_route(purpose)
+        selected = None if source == "llm.model" else name
+        cfg = connection_config(settings, source)
+        connection = cfg["base_url"] if cfg is not settings else None
+        window_key = self._window_key(name, connection)
+        self.token_factor = self._route_token_factors.get(window_key, 1.0)
+        self.context.token_factor = self.token_factor
+        provider = self.model
+        if connection and (bind := getattr(provider, "for_connection", None)):
+            provider = bind(cfg)
         remaining = self.max_task_output_tokens - self._output_spent()
         normal = int(kwargs.get("max_tokens") or cfg.get("max_tokens", 8192))
         # 摘要等辅助请求自带上限，不参与截断后的提升。
         raised = (None if purpose == "summary" or kwargs.get("max_tokens") else
-                  self._escalated_limit(cfg, selected or cfg["model"], messages, tools, normal))
+                  self._escalated_limit(cfg, selected or cfg["model"], messages, tools, normal, window_key))
         self._output_escalated = raised is not None
         limit = min(raised or normal, remaining)
         limit = min(limit, model_output_limit(selected or cfg["model"], limit, self.model_limits))
         try:
             limit, effort = prepare_request(cfg, messages, tools, model=selected, max_tokens=limit,
                                             escalated=self._output_escalated, token_factor=self.token_factor,
-                                            reported_window=self.execution.get("reported_windows", {}).get(selected or cfg["model"]))
+                                            reported_window=self.execution.get("reported_windows", {}).get(window_key))
         except ModelCapabilityError as error:
             raise LLMError(str(error), code=error.code) from None
         kwargs["max_tokens"] = limit
         if self._output_escalated:
             kwargs["escalate_output"] = True  # 模型客户端据此放行高于常规上限的值
             result.diagnostics["output_escalations"] = result.diagnostics.get("output_escalations", 0) + 1
-        record = dict(model=selected or self.ctx.services.settings.get("llm.model"), purpose=purpose,
+        record = dict(model=selected or cfg["model"], purpose=purpose,
                       role=self.role.id, tier=tier, status="interrupted", prompt_tokens=None,
                       completion_tokens=None, retries=0, pricing=price_snapshot(cfg, selected or cfg["model"]))
+        if connection:
+            record["connection"] = connection
         if supports_reasoning_control(cfg["base_url"], selected or cfg["model"]):
             if effort == "auto":
                 effort = "high" if self.role.id in {"producer", "qa", "playtester"} or tier == "complex" else "low"
@@ -1131,19 +1171,24 @@ class Agent:
             async with asyncio.timeout(max(0.001, self.max_task_seconds - self._elapsed())):
                 if self.ctx.token_budget is None:
                     self._check_pause()
-                    reply = await tracked_chat(record, self.model, messages, tools, model=selected, **kwargs)
+                    reply = await tracked_chat(record, provider, messages, tools, model=selected, **kwargs)
                 else:
-                    reply = await self.ctx.token_budget.chat(self.model, messages, tools,
+                    reply = await self.ctx.token_budget.chat(provider, messages, tools,
                         identity=[self.ctx.session_id, "agent",
                                   sum(call.get("source") != "tool" for call in result.model_calls), purpose],
                         factor=self.token_factor, on_admitted=admitted, stage_id=self.ctx.budget_stage_id,
                         check_pause=self._check_pause,
-                        accounting=lambda: price_snapshot(self.ctx.services.settings.section("llm"), record["model"]),
+                        accounting=record["pricing"], connection=connection,
                         on_accounting=record.update, model=selected or cfg["model"], **kwargs)
             self._calibrate_tokens(messages, tools, reply)
+            self._route_token_factors[window_key] = self.token_factor
             record.update(status="completed", retries=reply.retries, finish_reason=reply.finish_reason,
                           reasoning_chars=len(reply.reasoning),
                           skill_inputs=request_skill_inputs(self.ctx.state, self.role.id, messages))
+            if "discover_tools" in self.allowed_tools:
+                record["loaded_tools"] = sorted(set(self.ctx.state.get("loaded_tools", ())).intersection(
+                    spec["function"]["name"] for spec in tools or ()))
+                record["discovery_round"] = any(call.name == "discover_tools" for call in reply.tool_calls)
             if "reasoning_effort" in kwargs:
                 record["reasoning_effort"] = kwargs["reasoning_effort"]
             for key in ("prompt_tokens", "completion_tokens"):
@@ -1164,6 +1209,7 @@ class Agent:
             record.update(status="failed", error_code="task_time_budget", unreported_output_reserve=output_reserve)
             raise LLMError("达到单任务运行时长预算，已停止模型请求并保留成果。", code="task_time_budget") from None
         except LLMError as error:
+            error.window_key = window_key
             record.update(status="failed", error_code=error.code)
             if error.rejected:  # 明确拒绝的请求用量为 0，而不是未知
                 record.update(prompt_tokens=0, completion_tokens=0, http_status=error.status)
@@ -1243,7 +1289,7 @@ class Agent:
             call_ctx = replace(self.ctx, active_call_id=call.id, active_tool=call.name,
                                deadline=self._tool_deadline(), approval_target=approval_target, active_call_key=key)
             try:
-                ok, output = await self.registry.call(call_ctx, call.name, call.arguments, self.allowed_tools)
+                ok, output = await self.registry.call(call_ctx, call.name, call.arguments, self._call_scope())
             except (RunBudgetPause, RunPaused) as error:
                 if self.journal and (self.registry.replay_safe(call.name)
                                      or getattr(error, "deferred_tool", None) == call.name):
@@ -1259,6 +1305,9 @@ class Agent:
                 raise
         uncertain = output.uncertain
         receipt = {"receipt": output.receipt} if output.receipt is not None else {}
+        if ok and call.name in {"search_game_wiki", "search_godot_wiki"} and output.receipt:
+            # A speculative read may be discarded. Publish only searches whose calls committed.
+            self.ctx.state.setdefault("game_wiki_searches", []).append(output.receipt["game_wiki_search"])
         if output.timed_out:
             diagnostics = self.result.diagnostics
             diagnostics["tool_timeouts"] = diagnostics.get("tool_timeouts", 0) + 1
@@ -1283,17 +1332,23 @@ class Agent:
                                    self.journal.pending(self.registry))
         return ok, output
 
-    def _model_name(self, purpose: str) -> str | None:
+    def _model_route(self, purpose: str):
         state = self.ctx.state
-        return self.ctx.services.model_name(self.role.id, purpose, tier=state.get("model_tier"),
-                                            override=state.get("model_override"), fusion=state.get("team_fusion"),
-                                            supervision=state.get("fusion_supervision"))
+        cfg = self.ctx.services.settings.section("llm")
+        name, source = select_model(cfg, self.role.id, purpose, tier=state.get("model_tier"),
+                                    override=state.get("model_override"), fusion=state.get("team_fusion"),
+                                    supervision=state.get("fusion_supervision"))
+        return name, source, cfg
 
-    def _request_models(self) -> tuple[str, str]:
-        """任务请求与摘要请求实际使用的模型名；两者相同才值得复用请求前缀。"""
-        default = self.ctx.services.settings.get("llm.model")
-        # 与 _chat 一致：未单独配置角色模型时实际请求的是默认模型，Token 预算也按它估算。
-        return (self._model_name(self.model_purpose) or default, self._model_name("summary") or default)
+    @staticmethod
+    def _window_key(model, connection):
+        # Keep historical default-model journals readable.
+        return json.dumps([connection, model], ensure_ascii=False) if connection else model
+
+    def _request_model(self, purpose):
+        model, source, settings = self._model_route(purpose)
+        cfg = connection_config(settings, source)
+        return model, self._window_key(model, cfg["base_url"] if cfg is not settings else None)
 
     async def _compact(self, messages, tools, result, *, force=False, shrink_step: int = 0, purpose=None):
         async def summarize(history, max_tokens, *, reuse_tools=False):
@@ -1317,18 +1372,18 @@ class Agent:
         async def summarize_prefix(history, max_tokens):
             return await summarize(history, max_tokens, reuse_tools=True)
 
-        selected, summary_model = self._request_models()
-        if purpose == "summary":
-            selected = summary_model
+        selected, window_key = self._request_model(purpose or self.model_purpose)
+        _, summary_key = self._request_model("summary")
+        self.context.token_factor = self._route_token_factors.get(window_key, 1.0)
         normal = self.ctx.services.settings.get("llm.max_tokens", 8192)
         output_tokens = min(normal, model_output_limit(selected, normal, self.model_limits))
         try:
             data = await self.context.compact(messages, tools, self.ctx, result.artifacts, force=force,
                                               summarize=summarize if self.llm_compaction else None,
                                               model=selected, shrink_step=shrink_step, output_tokens=output_tokens,
-                                              reported_window=self.execution.get("reported_windows", {}).get(selected),
+                                              reported_window=self.execution.get("reported_windows", {}).get(window_key),
                                               summarize_prefix=(summarize_prefix if self.llm_compaction
-                                                                and summary_model == selected else None))
+                                                                and summary_key == window_key else None))
         except (OSError, ValueError) as error:
             raise ContextLimitError(f"历史记录无法保存，已停止压缩以保留原始信息：{type(error).__name__}") from error
         if data:

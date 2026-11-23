@@ -14,6 +14,31 @@ def fields(text="先验证重开状态，再提交"):
                 activation="always", engines=["web"], roles=["web_engineer"])
 
 
+@pytest.mark.parametrize("resource", ["roles/web_engineer.md", "tool-guides.json", "lifecycle.json"])
+def test_skill_evaluation_fingerprint_tracks_loaded_configuration(tmp_path, monkeypatch, resource):
+    from ruojing import skilldev
+    from ruojing.runtime import harness
+
+    bundle = tmp_path / "bundle"
+    harness.export_default(bundle, "fixture")
+    monkeypatch.setattr(skilldev, "load_harness", lambda: harness.load_harness("fixture", directory=bundle))
+    before, _ = skilldev.harness()
+    path = bundle / resource
+    if resource.endswith(".md"):
+        path.write_text(path.read_text("utf-8") + "\n复核本轮移动输入。", encoding="utf-8")
+    else:
+        data = json.loads(path.read_text("utf-8"))
+        if resource == "lifecycle.json":
+            data["peer_review"]["enabled"] = not data["peer_review"]["enabled"]
+        else:
+            data["guides"]["read_file"]["instructions"] += "复核文件路径。"
+        path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    after, _ = skilldev.harness()
+    assert after["harness_sha"] != before["harness_sha"]
+    assert after["sha256"] != before["sha256"]
+    assert after["suite"] == before["suite"]
+
+
 def test_skill_versions_restore_conflicts_and_frozen_snapshots(services):
     svc = services(lambda *_: reply("unused"))
     project = svc.storage.create_project("versions", "web", "2d")

@@ -148,9 +148,15 @@ class OperationMonitor:
 
 class ObservedModel:
     """Transparent model adapter: observe requests without changing retries or token accounting."""
-    def __init__(self, model, settings, monitor, *, redact=None):
+    def __init__(self, model, settings, monitor, *, redact=None, configuration=None):
         self._model, self._settings, self._monitor = model, settings, monitor
         self._redact = redact
+        self._configuration = configuration
+
+    def for_connection(self, config):
+        bind = getattr(self._model, "for_connection", None)
+        model = bind(config) if bind else self._model
+        return ObservedModel(model, self._settings, self._monitor, redact=self._redact, configuration=config)
 
     def __getattr__(self, name):
         return getattr(self._model, name)
@@ -165,7 +171,7 @@ class ObservedModel:
         if self._redact:
             messages = redact_strings(messages, self._redact)
             tools = redact_strings(tools, self._redact)
-        cfg = self._settings.section("llm")
+        cfg = self._configuration or self._settings.section("llm")
         model = kwargs.get("model") or cfg["model"]
         with self._monitor.track("llm", "chat", cfg, remote=True, target=model) as observation:
             observation["invoked"] = True

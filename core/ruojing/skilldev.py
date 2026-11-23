@@ -1,4 +1,4 @@
-"""Human-triggered, bounded Web Skill comparisons; candidates never enter live context.
+"""Human-triggered, bounded Web and Godot Skill comparisons; candidates never enter live context.
 
 Workspace JSON is the transaction boundary for publication and version history.
 Evaluation artifacts are isolated per arm and immutable once referenced by a report.
@@ -7,7 +7,6 @@ import asyncio
 import copy
 import hashlib
 import json
-from pathlib import Path
 from types import SimpleNamespace
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -15,6 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from .events import now
 from .harness_benchmark import EVALUATED_RUN_STATUSES
 from .library import LibraryConflict, SkillInput
+from .runtime.harness import load_harness, runtime_fingerprint
 from .runtime.rollout import RunLease
 from .storage import _write_json, new_id, safe_join
 from .usage import UsageLedger
@@ -47,29 +47,35 @@ def digest(value):
     return hashlib.sha256(json.dumps(value, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
 
 
-def harness():
-    from .benchmark import suite
+def harness(engine="web"):
+    if engine == "godot":
+        from .godot_skill_benchmark import suite
+    else:
+        from .benchmark import suite
     spec = suite()
-    # Changes to prompts, tools, model admission or graders invalidate previous evidence.
-    root = Path(__file__).parent
-    code = hashlib.sha256(spec["sha256"].encode())
-    for folder in (root, root / "runtime", root / "tools", root / "roles", root / "engines", root / "engines/guides"):
-        for path in sorted(folder.iterdir()):
-            if path.is_file() and path.suffix in {".py", ".md"}:
-                code.update(path.relative_to(root).as_posix().encode())
-                code.update(path.read_bytes())
-    return {"id": "skill-web-ab-v2", "sha256": code.hexdigest(), "suite": spec["sha256"],
+    components = {"suite": spec["sha256"], "harness_sha": load_harness().sha256, "runtime_sha": runtime_fingerprint()}
+    checksum = digest(components)
+    if engine == "godot":
+        return {"id": "skill-godot-input-v1", "engine": engine, "sha256": checksum, **components,
+                **{split: [c["id"] for c in spec["cases"] if c["split"] == split]
+                   for split in ("development", "holdout")}}, spec
+    return {"id": "skill-web-ab-v2", "sha256": checksum, **components,
             "development": list(DEVELOPMENT_CASES), "holdout": list(HOLDOUT_CASES)}, spec
 
 
-def gate(records, expected):
+def gate(records, expected, *, spec=None):
     """Fixed denominators, independent checks, no claims based on replay/unknown results."""
     reasons = []
+    fixed_checks = {case["id"]: {"runtime", *(step[0] for step in case["steps"])}
+                    for case in spec["cases"]} if spec and spec.get("engine") == "godot" else {}
     pairs = {(row["case"], row["repetition"], row["arm"]): row for row in records}
     if not expected or len(pairs) != len(records) or set(pairs) != set(expected):
         reasons.append("固定任务对照不完整")
     for key in expected:
         row = pairs.get(key, {})
+        if fixed_checks and (row.get("engine") != "godot" or row.get("suite_sha") != spec["sha256"]
+                             or set(row.get("after", {}).get("checks", {})) != fixed_checks.get(key[0])):
+            reasons.append("Godot 评测的引擎、题集或固定输入断言不完整")
         if row.get("request_limit_hit"):
             reasons.append("有任务用尽本次评测的模型请求次数，需统一预算后重新评测")
         elif row.get("pause_reason") == "run_token_budget":
@@ -77,7 +83,8 @@ def gate(records, expected):
         elif (row.get("mode") != "live" or row.get("replayed") or row.get("error_type")
                 or row.get("run_status") not in EVALUATED_RUN_STATUSES
                 or row.get("timed_out") or not row.get("usage_complete")
-                or not row.get("model_responses") or not row.get("after", {}).get("checks")):
+                or not row.get("model_responses") or not row.get("after", {}).get("checks")
+                or any((row.get(stage) or {}).get("evaluated") is False for stage in ("before", "after"))):
             reasons.append("存在失败、中断、回放或未知用量，不能据此发布")
         if key[2] != "candidate":
             continue
@@ -107,8 +114,16 @@ class SkillDevelopment:
 
     def list(self, pid):
         items = copy.deepcopy(self.workspaces.get(pid).get("skill_candidates", []))
+        engine = self.services.storage.get_project(pid)["engine"]
+        if engine == "godot" and items:
+            from .godot_skill_benchmark import suite
+            cases = suite()["cases"]
+            scope = {split: [case["id"] for case in cases if case["split"] == split] for split in ("development", "holdout")}
+        else:
+            scope = dict(development=list(DEVELOPMENT_CASES), holdout=list(HOLDOUT_CASES)) if engine == "web" else {}
         for item in items:
-            item["evaluation_scope"] = dict(development=list(DEVELOPMENT_CASES), holdout=list(HOLDOUT_CASES))
+            if scope:
+                item["evaluation_scope"] = {**scope, "engine": engine}
             if item["status"] == "evaluating" and (pid, item["id"]) not in self.jobs:
                 item["status"] = "interrupted"
         return items
@@ -168,15 +183,18 @@ class SkillDevelopment:
 
     def start(self, pid, cid, body):
         from .benchmark import run_case
+        engine = self.services.storage.get_project(pid)["engine"]
+        if engine not in {"web", "godot"}:
+            raise ValueError("当前独立行为评测支持 Web 和 Godot 项目")
         cfg = copy.deepcopy(self.services.settings.section("llm"))
         if not cfg.get("model") or not cfg.get("base_url"):
             raise ValueError("请先配置真实模型连接")
         from urllib.parse import urlsplit
         if not cfg.get("api_key") and urlsplit(cfg["base_url"]).hostname not in {"localhost", "127.0.0.1", "::1"}:
             raise ValueError("请先配置模型凭据；本地服务可留空")
-        browser = self.services.engines["web"].browser()
-        if not browser:
-            raise ValueError("真实 A/B 需要已安装的 Chromium 浏览器")
+        executable = self.services.engines["godot"].executable() if engine == "godot" else self.services.engines["web"].browser()
+        if not executable:
+            raise ValueError("请在设置中配置 Godot 4 可执行文件" if engine == "godot" else "真实 A/B 需要已安装的 Chromium 浏览器")
         if self.jobs:
             raise LibraryConflict("已有技能评测正在执行，请等待结束")
         self._candidate(self.workspaces.get(pid), cid, body.expected_version)
@@ -187,18 +205,16 @@ class SkillDevelopment:
                 item = self._candidate(data, cid, body.expected_version)
                 if item["status"] == "published":
                     raise ValueError("已发布候选不能重新评测，请创建新候选")
-                if self.services.storage.get_project(pid)["engine"] != "web":
-                    raise ValueError("当前独立判定器仅支持 Web；其他引擎暂不能评测发布")
                 for skill in (item["skill"], item["baseline"]):
-                    if skill and (not skill["enabled"] or skill.get("engines") and "web" not in skill["engines"]):
-                        raise ValueError("候选与基线须启用并适用于 Web")
-                identity, spec = harness()
+                    if skill and (not skill["enabled"] or skill.get("engines") and engine not in skill["engines"]):
+                        raise ValueError(f"候选与基线须启用并适用于 {engine}")
+                identity, spec = harness(engine) if engine == "godot" else harness()
                 eid = new_id("eval")
                 item.update(status="evaluating", version=item["version"] + 1, active_evaluation=eid)
                 item.pop("gate", None)
                 self.workspaces.save(pid, data)
                 snapshot = copy.deepcopy(item)
-            job = asyncio.create_task(self._evaluate(pid, snapshot, eid, cfg, browser, body, identity, spec, run_case))
+            job = asyncio.create_task(self._evaluate(pid, snapshot, eid, cfg, executable, body, identity, spec, run_case))
             self.jobs[(pid, cid)] = job
             def finished(task):
                 self.jobs.pop((pid, cid), None)
@@ -211,7 +227,7 @@ class SkillDevelopment:
             lease.close()
             raise
 
-    async def _evaluate(self, pid, candidate, eid, cfg, browser, body, identity, spec, runner):
+    async def _evaluate(self, pid, candidate, eid, cfg, executable, body, identity, spec, runner):
         output = self._root(pid, candidate["id"]) / eid
         output.mkdir(parents=True, exist_ok=False)
         expected = [(case, rep, arm) for case in identity["development"] + identity["holdout"]
@@ -220,11 +236,14 @@ class SkillDevelopment:
             baseline_hash=digest(candidate["baseline"]), harness=identity, created_at=now(),
             model={k: cfg.get(k) for k in ("model", "temperature", "max_tokens", "reasoning_effort", "explicit_cache", "model_limits")},
             endpoint_hash=digest(cfg.get("base_url")), limits=body.model_dump(exclude={"expected_version"}),
-            status="running", records=[], expected=expected)
+            engine=spec.get("engine", "web"), status="running", records=[], expected=expected)
         args = SimpleNamespace(**body.model_dump(exclude={"expected_version", "repeat"}),
             currency="unknown", input_price=None, output_price=None, execution_mode="team")
         status = "failed"
         try:
+            if spec.get("engine") == "godot":
+                # Keep the exact problem statements, grading coordinates, seed and oracle with the report.
+                _write_json(output / "suite.json", spec)
             _write_json(output / "report.json", report)
             for rep in range(1, body.repeat + 1):
                 for case in (c for c in spec["cases"] if c["id"] in identity["development"] + identity["holdout"]):
@@ -240,12 +259,12 @@ class SkillDevelopment:
                             UsageLedger(self.services.storage).record(pid, "skill_evaluation", call,
                                 candidate_id=candidate["id"], evaluation_id=eid, arm=trial_arm,
                                 case=trial_case, repetition=trial_repeat)
-                        result = await runner(case, spec, folder, browser, cfg, args,
+                        result = await runner(case, spec, folder, executable, cfg, args,
                                               skill=fields or None, on_model_call=record_call)
                         result.update(arm=arm, repetition=rep)
                         report["records"].append(result)
                         _write_json(output / "report.json", report)
-            report["gate"] = gate(report["records"], expected)
+            report["gate"] = gate(report["records"], expected, spec=spec)
             status = "evaluated"
         except BaseException as error:
             # Provider exception text can contain credentials. Never copy it into reports.
@@ -283,11 +302,14 @@ class SkillDevelopment:
             if item["status"] != "evaluated":
                 raise ValueError("候选须先完成真实 A/B 评测")
             report = self.report(pid, cid)
-            identity, _ = harness()
+            engine = self.services.storage.get_project(pid)["engine"]
+            identity, spec = harness(engine) if engine == "godot" else harness()
             if (report["harness"] != identity or report["candidate_hash"] != digest(item["skill"])
                     or report["baseline_hash"] != digest(item["baseline"])):
                 raise LibraryConflict("评测条件或候选已变化，请重新评测")
-            decision = gate(report["records"], [tuple(k) for k in report["expected"]])
+            expected = [(case, rep, arm) for case in identity["development"] + identity["holdout"]
+                        for rep in range(1, report["limits"]["repeat"] + 1) for arm in ("baseline", "candidate")]
+            decision = gate(report["records"], expected, spec=spec)
             if not decision["eligible"]:
                 raise ValueError("；".join(decision["reasons"]))
             body = WorkspaceSkillInput(**item["skill"], expected_version=(item["baseline"] or {}).get("version"))

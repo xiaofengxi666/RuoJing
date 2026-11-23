@@ -125,6 +125,77 @@ def test_pilot_scenarios_fit_real_playtest_limits():
             assert scenarios(case, device)
 
 
+def test_web_pilot_starts_with_the_frozen_controls_and_empty_rules(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from ruojing import dsl_benchmark as pilot
+
+    compiler = pilot.DslEngine({}).compiler_cmd()
+    if not compiler:
+        pytest.skip("requires the local DSL compiler")
+    captured = {}
+
+    def capture_start(team, pid, prompt, **kwargs):
+        game = team.services.storage.game_dir(pid)
+        for path in ("index.html", "style.css", "src/rj.js", "src/game-runtime.js", "src/main.js"):
+            captured[path] = (game / path).read_bytes()
+        captured["prompt"] = prompt
+        raise RuntimeError("captured before any model call")
+
+    monkeypatch.setattr(pilot.Team, "start", capture_start)
+
+    async def run():
+        scaffold = await pilot.prepare_web_scaffold(tmp_path, compiler)
+        args = SimpleNamespace(_web_scaffold=scaffold, _compiler=compiler, _harness=None,
+                               max_steps=8, max_requests=1, max_run_tokens=500, quality="low",
+                               input_price=None, output_price=None, cached_input_price=None)
+        config = dict(base_url="http://127.0.0.1:9", model="unused", api_key="unused", max_tokens=256)
+        result = await pilot.run_case(CASES[0], "web", tmp_path / "attempt", "", config, args)
+        assert result["model_requests"] == 0
+        for path in ("index.html", "style.css", "src/rj.js"):
+            assert captured[path] == (tmp_path / "runtime-seed/export/web" / path).read_bytes()
+        assert b"__ruojingInspect" in captured["src/game-runtime.js"]
+        assert b"./game-runtime.js" in captured["src/main.js"]
+        assert b"cfg.positions" not in captured["src/main.js"]
+        assert "initialState" in captured["prompt"] and "draw" in captured["prompt"]
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("evaluated", [True, False])
+def test_live_cli_freezes_the_production_ts_role_and_requires_play_evidence(tmp_path, monkeypatch, evaluated):
+    from scripts import benchmark_dsl
+    from ruojing import dsl_benchmark as pilot
+
+    compiler = pilot.DslEngine({}).compiler_cmd()
+    if not compiler or Path(compiler[-1]).suffix != ".mjs":
+        pytest.skip("requires the built DSL compiler")
+
+    # Inject the case results at the model boundary. Exercise the real CLI,
+    # production role loading, snapshotting, report generation and exit status.
+    async def run_case(case, arm, *args):
+        measured = evaluated or arm == "web"
+        return dict(case=case["id"], arm=arm, run_status="completed", success=True if measured else None,
+                    after=dict(evaluated=measured, passed=measured), usage_complete=True,
+                    usage=dict(prompt_tokens=20, completion_tokens=5))
+
+    monkeypatch.setattr(pilot, "run_case", run_case)
+    monkeypatch.setattr(benchmark_dsl.benchmark_snapshot, "launch", lambda *args: None)
+    monkeypatch.setenv("RJ_TEST_KEY", "unused")
+    output = tmp_path / "live"
+    rc = benchmark_dsl.main(["--mode", "live", "--arms", "web", "ts", "--case", "collect-three",
+                             "--url", "http://127.0.0.1:9", "--model", "unused", "--browser", "unused",
+                             "--output", str(output)])
+    assert rc == (0 if evaluated else 1)
+    base, ts = (json.loads((output / name).read_text("utf-8"))["content"]["roles"]["dsl_engineer"]["prompt"]
+                for name in ("harness.json", "harness-ts.json"))
+    assert ".rj.ts" in base and "main.rj " in base
+    assert "main.rj.ts " in ts and ".rj.ts.ts" not in ts
+    assert ts.count(".rj.ts") == base.count(".rj")
+    result = json.loads((output / "report.json").read_text("utf-8"))["comparison"]
+    assert result["gate"] == "pending" and result["paired_complete"] is evaluated
+    assert result["groups"]["ts"]["success_rate"] == (1 if evaluated else None)
+
+
 def test_dsl_team_accepts_the_browser_playtester(tmp_path):
     async def run():
         svc = Services.create(tmp_path, model=FakeModel(lambda messages, tools: reply("未执行检查")))
@@ -142,7 +213,7 @@ def test_dsl_team_accepts_the_browser_playtester(tmp_path):
 
 
 def test_pilot_never_infers_cost_savings_from_missing_prices_or_incomplete_pairs():
-    rows = [dict(case=str(i), arm=arm, success=True, run_status="completed", usage_complete=True,
+    rows = [dict(case=str(i), arm=arm, success=True, run_status="completed", usage_complete=True, after={"evaluated": True},
                  usage=dict(prompt_tokens=100 if arm == "web" else 40, completion_tokens=10),
                  cached_prompt_tokens=0, estimated_cost=None)
             for i in range(5) for arm in ("web", "dsl")]
@@ -151,6 +222,10 @@ def test_pilot_never_infers_cost_savings_from_missing_prices_or_incomplete_pairs
     for row in rows:
         row["estimated_cost"] = 10 if row["arm"] == "web" else 5
     assert comparison(rows, 5)["gate"] == "pass"
+    rows[0]["after"]["evaluated"] = False
+    assert not comparison(rows, 5)["paired_complete"]
+    assert comparison(rows, 5)["gate"] == "pending"
+    rows[0]["after"]["evaluated"] = True
     rows[-1]["success"] = False
     assert comparison(rows, 5)["gate"] == "fail"
     rows[-1]["run_status"] = "paused"

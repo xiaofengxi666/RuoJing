@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { CanvasDraftNode, CanvasNode, CanvasRecipe } from '../types'
-import type { DesignDoc, DesignEditor } from '../canvas-design'
+import { recipeText, recipeTiers, type DesignDoc, type DesignEditor } from '../canvas-design'
 import DesignGames from './DesignGames'
 
 type Props = { doc: DesignDoc; mutate: DesignEditor; add: (draft: CanvasDraftNode) => CanvasNode }
@@ -12,6 +12,7 @@ export default function RecipeDesign(props: Props) {
   const node = recipes.find((n) => n.id === id)
   return (
     <section className="cv-design-fields">
+      {!!recipes.length && <RecipeTree recipes={recipes} selected={node?.id} select={select} />}
       <label>
         选择配方
         <select value={node?.id ?? ''} onChange={(e) => select(e.target.value)}>
@@ -129,5 +130,57 @@ function RecipeForm({ node, doc, mutate, add, select }: Props & { node?: Rule; s
       </div>
       {node && <DesignGames doc={doc} id={node.id} mutate={mutate} />}
     </>
+  )
+}
+
+const TIERS = [
+  ['raw', '原材料', '只作为材料，需要采集或购买'],
+  ['intermediate', '中间产物', '由配方产出，再用于其他配方'],
+  ['final', '最终产物', '合成链的终点']
+] as const
+
+/** 三栏合成树：点击产物查看并编辑产出它的配方。 */
+function RecipeTree({ recipes, selected, select }: { recipes: Rule[]; selected?: string; select: (id: string) => void }) {
+  const tiers = recipeTiers(recipes)
+  const byId = new Map(recipes.map((r) => [r.id, r]))
+  return (
+    <div className="cv-recipe-tree" role="group" aria-label="合成配方树">
+      {TIERS.map(([tier, title, hint]) => (
+        <section key={tier} data-tier={tier}>
+          <header>
+            <strong>{title}</strong>
+            <small>{hint}</small>
+          </header>
+          {!tiers[tier].length && <p className="cv-design-hint">暂无</p>}
+          {tiers[tier].map((item) => {
+            const makers = (tiers.makers.get(item) ?? []).flatMap((id) => byId.get(id) ?? [])
+            const uses = tiers.uses.get(item)?.length ?? 0
+            const usage = uses ? `用于 ${uses} 个配方` : ''
+            if (!makers.length)
+              return (
+                <div key={item} className="cv-recipe-item" data-tier={tier}>
+                  <strong>{item}</strong>
+                  {usage && <small>{usage}</small>}
+                </div>
+              )
+            return makers.map((r) => (
+              <button
+                key={item + ':' + r.id}
+                type="button"
+                className="cv-recipe-item"
+                data-tier={tier}
+                aria-pressed={r.id === selected}
+                aria-label={'查看配方：' + r.name}
+                onClick={() => select(r.id)}
+              >
+                <strong>{item}</strong>
+                <small>{recipeText(r.data.recipe!)}</small>
+                {usage && <small>{usage}</small>}
+              </button>
+            ))
+          })}
+        </section>
+      ))}
+    </div>
   )
 }

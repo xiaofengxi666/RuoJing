@@ -80,6 +80,11 @@ class FixtureModel:
     async def chat(self, *args, **kwargs):
         messages = args[0] if args else kwargs.get("messages", [])
         prompt = messages[-1]["content"] if messages else ""
+        if "当前画布（只读参考）：" in prompt:
+            reply = {"summary": "先确定玩家的目标，再决定触发条件。", "new_nodes": []}
+            if "请新增计分规则" in prompt:
+                reply["new_nodes"] = [{"type": "rule", "name": "验收计分规则", "data": {"when": "拾取物品", "then": "分数增加 1"}}]
+            return ChatResult(content=json.dumps(reply, ensure_ascii=False), tool_calls=[], usage={})
         if "选中的节点（JSON）：" in prompt:
             selected, _ = json.JSONDecoder().raw_decode(prompt.split("选中的节点（JSON）：", 1)[1].lstrip())
             patch = {"character": {"identity": "领航员"}} if selected[0]["type"] == "entity" else {"when": "持有两把钥匙"}

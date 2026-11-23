@@ -25,6 +25,15 @@ test('disabled packages disappear and templates with disabled dependencies canno
   assert.equal(availablePluginTemplates([plugin])[0].ready, true)
   assert.equal(availablePluginTemplates([{ ...plugin, skills: [{ ...plugin.skills[0], enabled: false }] }])[0].ready, false)
   assert.equal(availablePluginTemplates([{ ...plugin, skills: [] }])[0].ready, false)
+  assert.equal(availablePluginTemplates([plugin], [{ id: 'plug_fixture-0', enabled: false }])[0].ready, false)
+})
+
+test('legacy templates that reference local skills follow the skill library state', () => {
+  const legacy: Plugin = { ...plugin, canvas: [{ ...plugin.canvas![0], skill_ids: ['skl_local', 'plug_fixture-0'] }] }
+  assert.equal(availablePluginTemplates([legacy], [{ id: 'skl_local', enabled: true }])[0].ready, true)
+  assert.equal(availablePluginTemplates([legacy], [{ id: 'skl_local', enabled: false }])[0].ready, false)
+  assert.equal(availablePluginTemplates([legacy], [])[0].ready, false)
+  assert.equal(availablePluginTemplates([legacy])[0].ready, false)
 })
 
 test('missing optional node data gets normal canvas defaults before server validation', () => {

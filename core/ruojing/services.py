@@ -67,6 +67,7 @@ class Services:
     native_play: NativePlay = field(init=False)
     console: dict[str, list] = field(default_factory=dict)  # web game runtime errors per project
     operations: OperationMonitor = field(default_factory=OperationMonitor)
+    mcp_app_requests: dict = field(default_factory=dict, init=False, repr=False)
     # Isolated evaluations pin their configuration for the whole experiment.
     # Ordinary services continue loading the selected bundle at submission time.
     harness_snapshot: HarnessSnapshot | None = field(default=None, repr=False)
@@ -209,6 +210,13 @@ class Services:
                     store.write_game_bytes(child_id, name, store.history.blob(pid, entry))
                 store.update_project(child_id, history_source=dict(project_id=pid, project_name=source["name"],
                                      version_id=vid, label=version["label"], revision=version["revision"]))
+                try:
+                    handoff = store.conversations.fork_handoff(pid, version, project_name=source["name"])
+                except ValueError:
+                    # 父项目聊天记录无法读取时仍允许试做，只是不附带交接摘要；父项目数据不被改写。
+                    handoff = None
+                if handoff:
+                    store.conversations.seed_handoff(child_id, handoff)
                 store.history.capture(child_id, kind="fork", label=f"试做起点 · {version['label']}")
                 return self.refresh_preview(child_id)
             except Exception:

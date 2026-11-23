@@ -112,6 +112,31 @@ def test_usage_summary_splits_runs_tasks_models_and_ledger(services):
     assert summary['extra'][0]['status'] == 'failed' and summary['run_count'] == 1
 
 
+def test_usage_keeps_legacy_history_and_concurrent_calls_beyond_500(services):
+    from concurrent.futures import ThreadPoolExecutor
+
+    svc = services(lambda *_: reply('unused'))
+    pid = svc.storage.create_project('ledger', 'web', '2d')['id']
+    ledger = UsageLedger(svc.storage)
+    call = dict(model='meter', status='completed', prompt_tokens=10, completion_tokens=2)
+    old = [dict(call, purpose='legacy', sequence=i) for i in range(500)]
+    ledger.path(pid).write_text(json.dumps(old), encoding='utf-8')
+
+    def append(i):
+        UsageLedger(svc.storage).record(pid, 'skill_evaluation', call, sequence=i)
+
+    with ThreadPoolExecutor(max_workers=4) as workers:
+        list(workers.map(append, range(500, 510)))
+    reopened = UsageLedger(svc.storage)
+    rows = reopened.list(pid)
+    assert rows[:500] == old
+    assert sorted(r['sequence'] for r in rows[500:]) == list(range(500, 510))
+    summary = reopened.summary(pid, limit=2)
+    assert summary['extra'] == rows[-2:][::-1]
+    assert summary['totals']['calls'] == summary['models']['meter']['calls'] == 510
+    assert summary['totals']['prompt_tokens'] == 5100
+
+
 def test_distill_draft_save_provenance_and_failures(services, monkeypatch):
     answers = iter([json.dumps(DRAFT, ensure_ascii=False), json.dumps(dict(skill=None, reason='只是一次性修改')), '无法解析'])
     svc = services(scripted(lambda: next(answers)))

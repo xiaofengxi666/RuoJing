@@ -57,7 +57,9 @@ python -B scripts/benchmark_web.py --mode self-check --output ../.validation/web
 python -B scripts/benchmark_web.py --mode live --output ../.validation/web-live-new --max-requests 90 --timeout 900
 ```
 
-支持通过 `--knowledge off|on|compare` 控制知识库注入：
+本地资料和云端 Wiki 有独立开关。`--cloud-wiki` 默认为 `off`，本地知识开关对照的两组都关闭云端。单独测云端时使用 `--cloud-wiki compare`，固定本地资料条件，基线关闭云端，候选组所有任务共用一次解析得到的提交。复测可用 `--cloud-wiki-revision <SHA>` 指定原提交。整轮条件和每次运行记录都保存版本，配对明细见 `wiki_comparison`。
+
+支持通过 `--knowledge off|on|compare` 控制本地资料注入：
 - `off`（默认）：不写入知识库，测试无参考资料时的基准表现。
 - `on`：写入套件定义的项目级常驻约定、按需查阅的《星格寻路 · 护盾补给与裂隙机关规范》及无关领域/引擎干扰项。
 - `compare`：对选定题目依次在 `off` 与 `on` 两个独立隔离工程中运行，并在 `report.json` / `report.md` 的 `knowledge_comparison` 中汇总成功率变化、请求数变化、输入/输出/总 Token 变化及 `read_knowledge` 实际查阅次数：

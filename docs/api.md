@@ -317,7 +317,9 @@ type SteeringInput = { id: string; seq: number; text: string; created_at: string
 
 ### 角色模型与运行中追加要求
 
-`llm.role_models` 的四个值默认为空，空白名称沿用 `llm.model`。`producer` 用于规划、补救与补充任务安排；`engineer` 覆盖网页、Godot、通用引擎工程师；`qa` 覆盖 QA 与体验官推理；`summary` 用于上下文压缩、步数上限总结和团队交付总结。图像检查继续使用 `vision_model`，其他角色沿用主模型。各名称最多 200 字，去除首尾空白，不接受控制字符。局部更新和旧备份保留未指定的值。路由共用现有 Base URL、API Key、温度与输出参数，每个后续请求读取最新配置；不会因指定模型不可用而自动改用主模型。
+`llm.role_models` 的四个值默认为空，空白名称沿用 `llm.model`。`producer` 用于规划、补救与补充任务安排；`engineer` 覆盖网页、Godot、通用引擎工程师；`qa` 覆盖 QA 与体验官推理；`summary` 用于上下文压缩、步数上限总结和团队交付总结。图像检查继续使用 `vision_model`，其他角色沿用主模型。各名称最多 200 字，去除首尾空白，不接受控制字符。局部更新和旧备份保留未指定的值。这些角色模型名称使用默认连接的 Base URL、API Key、温度与输出参数，每个后续请求读取最新配置；不会因指定模型不可用而自动改用主模型。
+
+`llm.expert_connections` 接收按岗位指定的独立连接数组，例如 `[{"role":"web_engineer","model":"coder","base_url":"http://127.0.0.1:11434/v1","api_key":""}]`。提交整个数组可新增、修改或移除连接。每项使用 `GET /api/roles` 的岗位 ID，单智能体使用 `agent`。读取设置时已保存密钥显示为 `***`，设置导出会省略密钥。相同岗位和服务地址可省略密钥或回传掩码，以保留原密钥。替换地址后可为新端点提供凭据。专家独立连接优先于任务档位和角色模型名；画布显式指定和团队混合模式保持更高优先级。运行中的 `session_model_calls` 和项目环境检查在选用独立端点时附带 `connection` 字段。
 
 追加指令只接受当前核心正在执行的 `queued/planning/running` 运行。`text` 去除首尾空白后为 1–4000 字；`request_id` 为 1–80 个英文字母、数字、下划线或连字符，客户端重试同一次发送必须复用此值。同 id 同文本返回已有条目（包括运行已结束后）；同 id 不同文本、非活动运行或超过单次运行 20 条/累计 32000 字返回 409。未知运行 404，格式错误 422，保存失败 503；保存成功才返回接收确认。
 
@@ -437,7 +439,9 @@ type RunReplaySource = {
 
 新运行保存版本化 JSONL 会话日志。服务关闭时进入 `interrupted`，`finished_at=null`。启动后自动恢复符合条件且没有未确认副作用的新格式运行。用户主动暂停或服务商连接中断后等待手动继续，预算暂停后等待调整预算。已完成任务及已确认结果的工具不重放。工具结果未知、等待调用授权或提问时保留 `pending_calls`，`reason` 分别为 `uncertain`、`approval`、`question`，参数完整展示以供核对。`resume` 在非预算暂停时可先传 `{}` 获取待核对状态，也可以提交其中一部分或全部决策：结果未知时 `retry` 表示确认未执行、允许重试，`skip` 表示不重放并向模型报告结果未确认；等待授权时 `retry` 只允许这一次操作，`skip` 表示拒绝，该调用不会执行。单次许可绑定当前工具、参数和连接配置，连接变化后须重新确认。对 `ask_user` 使用 `answer` 并带 `value`，答案会作为工具结果返回，`skip` 则让专家基于现有信息继续。仍有待核对项时返回 interrupted，不启动任务。超时仍记录 `tool.completed`；其中 `uncertain=true` 的调用不会被视为已确认成功。记录损坏/版本不兼容返回 interrupted 和 `recovery_error`，不能从头重放。未知运行返回 404，已在运行、终态或决策过期返回 409，参数无效返回 422。`cancel` 可终止 interrupted 运行；用户取消后不能恢复。运行锁冲突返回 409，不改写另一核心的快照。
 
-客户端 WebSocket 心跳无回应时会重建连接，连接建立后重新读取项目、运行、文件树与资产快照，补齐断线期间的变化。订阅队列溢出时，服务端用 `connection.resync` 替换积压帧，`data.reason` 为 `subscriber_overflow`；该控制帧不写入运行历史，前端复用 `connection.restored` 的快照刷新逻辑。服务端 WebSocket 本身不重放历史帧，任务详情的持久化事件用于恢复动态面板。
+工作台首次连接时在申请 WebSocket 票据的路径中加入 `replay=true`。服务端先发送 `connection.ready`，包含核心实例标识 `instance`、事件序号 `cursor` 和快照刷新原因 `refresh`。短暂断线后，客户端用同一项目、实例和最后已处理的序号（`after`）申请新票据。服务端按序补发该项目错过的运行、审批状态、资产和流式文本事件，随后继续推送实时事件。补发期间再次断线也从最后收到的位置继续。
+
+核心在内存保留最近 2000 个跨项目事件。首次连接、核心重启或游标超出窗口时，`refresh` 分别为 `initial`、`instance_changed` 或 `cursor_expired`，工作台读取一次快照。成功增量重连时 `refresh` 为空。实时订阅队列溢出仍发送 `connection.resync`。握手和溢出标记只用于传输，省略 `replay` 的客户端继续使用原实时协议。
 详见 [专家团执行与验收](expert-runtime.md)。
 
 `GET /api/ws?project={pid}`（省略 project 则接收全部）。服务器推送 JSON：

@@ -251,7 +251,7 @@ Web 项目可点击「验证当前版本」，固定事后清单、设备和流�
 | [图像生成](docs/image-generation-setup.md) · [Blender 实时通道](docs/dsh-blender-setup.md) · [角色动画](docs/character-animation.md) | 外部生成能力、实时建模、绑骨与精灵图管线。 |
 | [本机工具链](docs/local-toolchains.md) · [0.4.0 验证记录](docs/evidence/release-0.4.0.md) | 微信与 Android 配置、构建运行、安装包与验证范围。 |
 | [Web 任务基准](docs/web-benchmark.md) · [API 文档](docs/api.md) | 必需规范校验、配对评测、浏览器错误与行为断言、cassette 和接口协议。 |
-| [游戏 DSL 试点](docs/dsl.md) | `.rj` / TS 子集共享编译到 Web 与 Godot 4；[五题实测](docs/evidence/dsl-stage0-20261116.md)中 DSL 试玩 5/5，估算费用较原生 Web 降低 53.3%；[Godot 导出](docs/evidence/dsl-godot-20261116.md)不调用模型，与 Web 逐帧比对逻辑轨迹。 |
+| [游戏 DSL 试点](docs/dsl.md) | `.rj` / TS 子集共享编译到 Web 与 Godot 4；[五题实测](docs/evidence/dsl-stage0-20261116.md)中 DSL 估算费用较原生 Web 低 53.3%，试玩成功率待同等运行库下重测。[Godot 导出](docs/evidence/dsl-godot-20261116.md)不调用模型，与 Web 逐帧比对逻辑轨迹。 |
 | [申报说明](docs/submission-disclosure.md) · [NOTICE](NOTICE) | 组件来源、使用范围、数据与算法说明、许可和署名。 |
 
 ### 项目结构

@@ -320,7 +320,7 @@ async def execute(args, key):
             'memory': {'enabled': False, 'items': []}, 'concurrency': {'tasks': 1, 'llm': 1},
             'engines': {'browser_path': args.browser}, 'agent': {'max_steps': args.max_steps, 'llm_compaction': False}})
         svc.reload(); team = Team(svc)
-        row = dict(case=case['id'], knowledge_enabled=enabled, success=False)
+        row = dict(case=case['id'], knowledge_enabled=enabled, game_wiki_enabled=False, game_wiki_revision=None, success=False)
         if wiki:
             row.update(arm=arm, repetition=repetition + 1, sources_total=len(case['targets']))
         print('START ' + name, flush=True)
@@ -338,7 +338,8 @@ async def execute(args, key):
                 for filename, content in docs.items(): (root / 'docs' / filename).write_text(content, encoding='utf-8')
                 prompt = case['prompt'] + '\n原始资料位于项目 docs/ 目录；如果本次启用知识库，也可按需检索。不要猜测缺失规格。请实际修改游戏文件并自检。'
             tick = time.monotonic()
-            run = team.start(pid, prompt, mode='expert', role='web_engineer', quality='medium', knowledge_enabled=enabled)
+            run = team.start(pid, prompt, mode='expert', role='web_engineer', quality='medium',
+                             knowledge_enabled=enabled, game_wiki_enabled=False)
             try:
                 await asyncio.wait_for(asyncio.shield(team.active[run['id']]), args.timeout)
             except TimeoutError:

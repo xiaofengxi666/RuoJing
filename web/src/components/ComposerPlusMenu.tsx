@@ -24,7 +24,7 @@ const moveFocus = (root: HTMLElement | null, key: string) => {
 }
 
 /** 输入框左下角的「+」菜单：上传附件，二级面板选择文件/产物/技能/专家，开关切换计划与目标模式。 */
-export default function ComposerPlusMenu({ entries, disabled, onOpen }: { entries: PlusEntry[]; disabled?: boolean; onOpen?: () => void }) {
+export default function ComposerPlusMenu({ entries, disabled, onOpen, label = '技能、专家与运行模式' }: { entries: PlusEntry[]; disabled?: boolean; onOpen?: () => void; label?: string }) {
   const [open, setOpen] = useState(false)
   const [sub, setSub] = useState<string | null>(null)
   const [query, setQuery] = useState('')
@@ -131,7 +131,7 @@ export default function ComposerPlusMenu({ entries, disabled, onOpen }: { entrie
   }
 
   return <>
-    <button ref={trigger} type="button" className={'plus-trigger' + (open ? ' open' : '')} aria-label="更多：技能、专家与运行模式" title="技能、专家与运行模式"
+    <button ref={trigger} type="button" className={'plus-trigger' + (open ? ' open' : '')} aria-label={`更多：${label}`} title={label}
       aria-haspopup="menu" aria-expanded={open} disabled={disabled}
       onClick={() => (open ? close() : setOpen(true))}
       onKeyDown={event => { if (event.key === 'ArrowDown' || event.key === 'ArrowUp') { event.preventDefault(); setOpen(true) } }}>

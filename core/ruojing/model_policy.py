@@ -16,6 +16,10 @@ def select_model(cfg, role, purpose="task", *, tier=None, override=None, fusion=
         return override, "canvas.node.model"
     if fusion:
         return fusion["executor_model"], "llm.team_fusion.executor_model"
+    if purpose not in {"summary", "canvas"}:
+        for entry in cfg.get("expert_connections", ()):
+            if entry["role"] == role:
+                return entry["model"], f"llm.expert_connections.{role}"
     if purpose != "summary" and role not in {"qa", "playtester"}:
         category = "routing" if purpose == "routing" else tier
         if category in {"routing", "focused", "complex"} and (name := cfg.get("task_models", {}).get(category, "").strip()):
@@ -26,6 +30,15 @@ def select_model(cfg, role, purpose="task", *, tier=None, override=None, fusion=
     if name := cfg.get("role_models", {}).get(group, "").strip():
         return name, f"llm.role_models.{group}"
     return cfg["model"], "llm.model"
+
+
+def connection_config(cfg, source):
+    """Resolve the private request configuration from the selected setting."""
+    if source.startswith("llm.expert_connections."):
+        role = source.rsplit(".", 1)[1]
+        entry = next(row for row in cfg["expert_connections"] if row["role"] == role)
+        return {**cfg, "model": entry["model"], "base_url": entry["base_url"], "api_key": entry["api_key"]}
+    return cfg
 
 
 class ModelCapabilityError(ValueError):

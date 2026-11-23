@@ -109,7 +109,7 @@ export default function WorkspaceSettingsPanel({ project, subscribe, onHistory, 
     <p className="muted">「{project.name}」的文件、记忆、专属技能与常驻任务在此独立沉淀。多个项目可同时制作，同一项目的制作按顺序执行。</p>
     {error && <p className="workspace-error" role="alert">{error}</p>}
     {notice && <p className="workspace-notice" role="status">{notice}</p>}
-    <ProjectDoctor pid={project.id} onConfigure={onConfigure}/>
+    <ProjectDoctor pid={project.id} engine={project.engine} onConfigure={onConfigure}/>
     {!workspace ? <p>正在读取工作空间…</p> : <>
       <section className="workspace-card"><h3>资料边界</h3>
         {workspace.legacy && <p className="muted">这是升级前的项目，保留原有共享行为。关闭以下选项即可收紧本项目的资料范围。</p>}

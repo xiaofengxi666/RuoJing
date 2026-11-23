@@ -1694,7 +1694,9 @@ async def mcp_list_tools(ctx: ToolContext, args: MCPListArgs):
     from ..mcp_client import exchange
     if not args.server_id:
         return {"servers": [{key: item[key] for key in ("id", "name", "description")} for item in available_mcps(ctx)]}
-    result = await exchange(selected_mcp(ctx, args.server_id), "tools/list")
+    from ..mcp_apps import ui_catalog
+    server = selected_mcp(ctx, args.server_id)
+    result = await exchange(server, "tools/list")
     tools = result.get("tools") if isinstance(result, dict) else None
     if isinstance(tools, list):
         annotations = {}
@@ -1703,6 +1705,10 @@ async def mcp_list_tools(ctx: ToolContext, args: MCPListArgs):
                 value = item.get("annotations")
                 annotations[str(name)] = value if isinstance(value, dict) else {}
         ctx.state.setdefault("mcp_annotations", {})[args.server_id] = annotations
+        catalog = ui_catalog(server, tools)
+        ctx.state.setdefault("mcp_ui_catalogs", {})[args.server_id] = catalog
+        result = {**result, "tools": [item for item in tools if isinstance(item, dict)
+                                     and item.get("name") not in catalog["app_only"]]}
     return result
 
 
@@ -1744,10 +1750,26 @@ async def mcp_call_tool(ctx: ToolContext, args: MCPCallArgs):
             f"未信任的 MCP 服务请求执行 {args.server_id}/{args.name}，该调用尚未执行。"
             "请在运行详情中选择允许本次或拒绝。",
             target))
+    from ..mcp_apps import connection_id, register_result, ui_catalog
+    catalog = ctx.state.get("mcp_ui_catalogs", {}).get(args.server_id, {})
+    if not ctx.state.get("mcp_app_request") and ctx.run_id and catalog.get("connection") != connection_id(server):
+        catalog = ui_catalog(server, (await exchange(server, "tools/list")).get("tools", []))
+    if not ctx.state.get("mcp_app_request") and args.name in catalog.get("app_only", ()):
+        raise ToolFailure("该工具只允许从 MCP 工具界面调用")
+    if ctx.run_id and not ctx.state.get("mcp_app_request") and args.name not in catalog.get("names", []):
+        raise ToolFailure("服务当前的工具目录没有此工具，请刷新工具列表")
     audit(ctx, "mcp_call_tool", args.model_dump(), Decision("allow", "mcp_authorized", "当前连接及调用已获授权。", target))
     result = await exchange(server, "tools/call", {"name": args.name, "arguments": args.arguments})
+    if ctx.state.get("mcp_app_request"):
+        # Deliver full images and UI-only metadata to the frame. The registry still runs its normal checks and hooks.
+        ctx.state["mcp_app_result"] = result
+        return {"isError": bool(result.get("isError"))}
     if result.get("isError"):
         raise ToolFailure("MCP 工具执行失败：" + json.dumps(result.get("content", []), ensure_ascii=False)[:4000])
+    if not ctx.state.get("mcp_app_request") and (entry := catalog.get("resources", {}).get(args.name)):
+        register_result(ctx, server, args, entry, result)
+    if not ctx.state.get("mcp_app_request") and "_meta" in result:
+        result = {key: value for key, value in result.items() if key != "_meta"}
     return result
 
 

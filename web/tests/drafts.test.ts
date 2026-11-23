@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { blankChatDraft, blankPlaytestDraft, draftKey, DraftStore, isChatDraft, isPlaytestDraft, sameDraftValue,
+import { blankChatDraft, blankPlaytestDraft, draftKey, DraftStore, isChatDraft, isPlaytestDraft, isSteeringDraft, sameDraftValue,
   type DraftBackend, type DraftRecord } from '../src/drafts.ts'
 import { rememberPermissionMode, savedPermissionMode } from '../src/permission-preference.ts'
 
@@ -117,6 +117,26 @@ test('restored malformed attachments are rejected and file identity is not reduc
   const file = new File(['a'], 'one.txt', { lastModified: 1 }), other = new File(['a'], 'two.txt', { lastModified: 1 })
   assert.equal(sameDraftValue({ file }, { file: structuredClone(file) }), true)
   assert.equal(sameDraftValue({ file }, { file: other }), false)
+})
+
+test('steering restores old text drafts and image-only drafts with their original submission identity', async () => {
+  assert.ok(isSteeringDraft({ text: '调整对比度', target: 'design' }))
+  const backend = new MemoryBackend(), first = new DraftStore(backend)
+  const key = draftKey('local', 'game', 'steering', 'run-one')
+  const image = new File(['pixels'], 'phone.png', { type: 'image/png' })
+  const record = first.write(key, { text: '', target: 'design', attachments: [
+    { key: 'upload:screenshot', kind: 'upload', name: image.name, file: image },
+    { key: 'asset:original', kind: 'asset', name: '原图', ref: 'original', assetKind: 'image' },
+  ] })
+  await first.settled(key)
+  const restored = new DraftStore(backend)
+  await restored.load(key)
+  const draft = restored.state(key).record
+  assert.equal(draft?.id, record.id)
+  assert.ok(isSteeringDraft(draft?.value))
+  assert.equal(draft.value.attachments?.length, 2)
+  const wrong = { key: 'asset:sound', kind: 'asset', name: '音频', ref: 'sound', assetKind: 'audio' }
+  assert.equal(isSteeringDraft({ ...draft.value, attachments: [wrong] }), false)
 })
 
 test('full access is never restored after a new composer mount, including legacy saved full preferences', () => {

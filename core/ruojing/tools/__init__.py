@@ -9,3 +9,4 @@ from . import subagents  # noqa: F401 — bounded read-only delegation
 from . import host_access  # noqa: F401 — run-scoped full-access host file and shell tools
 from . import dsl  # noqa: F401 — dsl_check / dsl_outline for .rj projects
 from . import sprite_prep  # noqa: F401 — deterministic background removal for generated sprites
+from . import discovery  # noqa: F401

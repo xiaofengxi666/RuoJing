@@ -158,6 +158,7 @@ async def run_arm(folder, case, arm, config, model, harnesses, args):
                 raise ValueError('拾取基线与题目不符')
         row['source_revision'] = svc.storage.source_revision(pid)
         run = team.start(pid, case['request'], mode='expert', role='dsl_engineer', quality='low', production_route='engine',
+                         game_wiki_enabled=False,
                          creation_stage='prototype', generation_options={'image': False, 'model3d': False},
                          harness_snapshot=harnesses[arm])
         row.update(run_id=run['id'], harness_sha=run.get('harness_sha'))

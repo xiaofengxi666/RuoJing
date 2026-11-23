@@ -6,6 +6,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from .library import MAX_SELECTED_SKILLS, LibraryConflict
+from .skill_parameters import SkillFormInput
 from .quality import Quality
 from .iteration import CreationStage, ValidationBrief
 from .runtime.production_routes import ProductionRoute
@@ -22,6 +23,7 @@ class RunInput(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     prompt: str = Field(min_length=2, max_length=8000)
     conversation_id: str | None = Field(None, pattern=r"^chat_[a-f0-9]{12}$")
+    queue_after_run_id: str | None = Field(None, pattern=r"^run_[a-f0-9]{12,32}$")
     mode: Literal["agent", "auto", "team", "expert"] = "team"
     expert_roles: list[str] | None = Field(None, min_length=1, max_length=12)
     generation_options: GenerationOptions | None = None
@@ -30,11 +32,14 @@ class RunInput(BaseModel):
     team_id: str | None = Field(None, min_length=1, max_length=100)
     harness_id: str = Field("default", pattern=r"^[a-z][a-z0-9_-]{0,63}$")
     skill_ids: list[str] | None = Field(None, max_length=MAX_SELECTED_SKILLS)
+    skill_inputs: list[SkillFormInput] = Field(default_factory=list, max_length=12)
     quality: Quality | None = None
     max_run_tokens: int | None = Field(None, strict=True, ge=1, le=100_000_000)
     review_plan: bool = False
     goal_mode: bool = False
     knowledge_enabled: bool = True
+    game_wiki_enabled: bool | None = None
+    game_wiki_revision: str | None = Field(None, pattern=r"^(?:[a-fA-F0-9]{40}|[a-fA-F0-9]{64})$")
     permission_mode: Literal["ask", "auto", "full"] = "auto"
     full_access_confirmed: bool = False
     attachments: list[AttachmentIn] = Field(default_factory=list, max_length=10)
@@ -75,7 +80,7 @@ class CallResolution(BaseModel):
     session_id: str = Field(min_length=1, max_length=200)
     key: str = Field(min_length=1, max_length=100)
     # allow_run：允许本次调用，并在本次运行内持续允许同类操作（仅 pending_calls 标明 run_grantable 的审批）。
-    decision: Literal["retry", "skip", "answer", "reconnect", "allow_run"]
+    decision: Literal["retry", "skip", "answer", "reconnect", "allow_run", "revise"]
     value: str = Field("", max_length=4000)
 
 
@@ -106,11 +111,13 @@ class TaskGateway:
         # Preserve idempotency for requests saved before harness selection existed.
         fingerprint_payload = {key: value for key, value in payload.items()
                                if key != "full_access_confirmed"
+                               and not (key == "skill_inputs" and not value)
                                and not (key == "harness_id" and value == "default")
                                and not (key == "permission_mode" and value == "auto")
-                               and not (key in {"creation_stage", "validation_brief", "feedback_id", "conversation_id"} and value is None)}
+                               and not (key in {"creation_stage", "validation_brief", "feedback_id", "conversation_id", "queue_after_run_id"} and value is None)}
         fingerprint_payload = {key: value for key, value in fingerprint_payload.items()
-                               if not (key in {"expert_roles", "generation_options", "max_run_tokens", "tool_profile"} and value is None)}
+                               if not (key in {"expert_roles", "generation_options", "max_run_tokens", "tool_profile",
+                                               "game_wiki_enabled", "game_wiki_revision"} and value is None)}
         def start(metadata, identity):
             if before_start:
                 before_start()

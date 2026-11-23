@@ -3,58 +3,138 @@
 }
 .cv-concept-layout {
   display: grid;
-  grid-template-columns: minmax(130px, 1fr) minmax(0, 2fr);
-  gap: 16px;
+  grid-template-columns: clamp(140px, 16vw, 190px) minmax(0, 1fr) minmax(220px, 270px);
+  grid-template-areas: 'gallery preview links';
+  min-height: min(70dvh, 760px);
+  border-block: 1px solid var(--border);
 }
 .cv-concept-gallery {
-  align-content: start;
+  grid-area: gallery;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100px, 100%), 1fr));
-  gap: 8px;
+  grid-template-columns: 1fr;
+  align-content: start;
+  gap: 0;
+  min-width: 0;
+  max-height: min(70dvh, 760px);
+  overflow: auto;
+  padding: 5px 8px;
+  border-inline-end: 1px solid var(--border);
 }
 .cv-concept-tile {
+  display: grid;
+  grid-template-columns: 58px minmax(0, 1fr);
+  align-items: center;
+  gap: 9px;
   min-width: 0;
-  border: 1px solid var(--border);
-  padding: 4px;
+  padding: 8px 4px;
+  border: 0;
+  border-bottom: 1px solid var(--border);
   color: var(--text);
-  border-radius: 8px;
-  background: var(--surface);
+  text-align: start;
+  background: transparent;
 }
 .cv-concept-tile[aria-pressed='true'] {
-  border-color: var(--brand);
-  background: var(--brand-soft);
+  color: var(--brand-ink);
+  background: color-mix(in srgb, var(--brand-soft) 76%, transparent);
 }
 .cv-concept-tile img {
-  width: 100%;
-  aspect-ratio: 4/3;
+  display: block;
+  width: 58px;
+  aspect-ratio: 1;
   object-fit: cover;
-  border-radius: 4px;
+  border-radius: 5px;
+  background: var(--surface);
 }
 .cv-concept-tile span {
   display: block;
-  overflow-wrap: anywhere;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+}
+.cv-concept-preview-panel {
+  grid-area: preview;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+}
+.cv-concept-preview-stage {
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  min-height: 0;
+  padding: 20px;
+  background-color: #17152f;
+  background-image: linear-gradient(#c9bfff0c 1px, transparent 1px), linear-gradient(90deg, #c9bfff0c 1px, transparent 1px);
+  background-size: 24px 24px;
 }
 .cv-concept-preview {
+  display: block;
   width: 100%;
-  max-height: 240px;
+  height: 100%;
+  max-height: min(64dvh, 690px);
   object-fit: contain;
-  background: var(--bg-input);
-  border-radius: 6px;
 }
-@media (max-width: 650px) {
+.cv-concept-preview-panel figcaption {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+  padding: 10px 14px;
+  border-top: 1px solid var(--border);
+}
+.cv-concept-preview-panel figcaption strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+.cv-concept-preview-panel figcaption small { flex: none; color: var(--text-dim); font-size: 10px; }
+.cv-concept-links {
+  grid-area: links;
+  min-width: 0;
+  padding: 14px 12px;
+  overflow: auto;
+  border-inline-start: 1px solid var(--border);
+  background: var(--surface);
+}
+.cv-concept-links > header { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding-bottom: 10px; }
+.cv-concept-links > header strong { font-size: 12px; }
+.cv-concept-links > header small { color: var(--text-dim); font-size: 10px; }
+.cv-concept-links > p, .cv-concept-empty { color: var(--text-dim); font-size: 12px; }
+.cv-concept-link-list { display: grid; }
+.cv-design-dialog .cv-concept-link-list .cv-quest-game {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 0;
+  border-top: 1px solid var(--border);
+  color: var(--text-2);
+  font-size: 11px;
+}
+.cv-concept-link-list input { flex: none; accent-color: var(--brand-strong); }
+@media (max-width: 800px) {
   .cv-concept-layout {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(250px, 46vh) auto auto;
+    grid-template-areas: 'preview' 'gallery' 'links';
+    min-height: 0;
   }
   .cv-concept-gallery {
-    max-height: 180px;
-    overflow: auto;
+    display: flex;
+    max-height: none;
+    overflow-x: auto;
+    padding: 4px 8px;
+    border-inline-end: 0;
+    border-block: 1px solid var(--border);
   }
+  .cv-concept-tile { flex: none; grid-template-columns: 48px minmax(72px, 1fr); width: 150px; padding: 5px; border: 0; }
+  .cv-concept-tile img { width: 48px; }
+  .cv-concept-preview-stage { min-height: 250px; padding: 12px; }
+  .cv-concept-preview { max-height: 42vh; }
+  .cv-concept-links { border-inline-start: 0; }
 }
-.cv-world-tabs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-bottom: 16px;
+@media (max-width: 650px) {
+  .cv-concept-preview-panel figcaption { padding: 8px 10px; }
+  .cv-concept-links { padding: 10px; }
 }
 .cv-recipe-amount {
   display: grid;
@@ -97,6 +177,64 @@
   max-width: 100%;
   white-space: nowrap;
   text-overflow: ellipsis;
+}
+.cv-map-pin[data-lane='main'] svg {
+  color: #e07b24;
+}
+.cv-map-pin[data-lane='side'] svg {
+  color: #3b7bdb;
+}
+.cv-map-pin[data-lane='hidden'] svg {
+  color: #8b5cf6;
+}
+.cv-tilemap-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.cv-tilemap-tools button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  border-radius: 6px;
+  padding: 4px 8px;
+  font-size: 12px;
+}
+.cv-tilemap-tools button[aria-pressed='true'] {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+}
+.cv-terrain-swatch {
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  border: 1px solid rgba(0, 0, 0, 0.18);
+}
+.cv-tilemap-box {
+  height: auto;
+}
+.cv-tilemap {
+  display: block;
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+  touch-action: none;
+}
+.cv-tilemap-preview {
+  position: absolute;
+  border: 2px dashed #e5484d;
+  background: rgba(229, 72, 77, 0.14);
+  pointer-events: none;
+}
+.cv-tilemap-settings {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  border-top: 1px solid var(--border);
+  padding-top: 12px;
 }
 .cv-import-row {
   display: grid;
@@ -196,32 +334,6 @@
   }
 }
 
-.cv-quest-lanes {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
-  margin-bottom: 18px;
-}
-.cv-quest-lanes section {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  align-self: start;
-  padding: 8px;
-  background: var(--surface);
-  border-radius: 8px;
-}
-.cv-quest-lanes header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-.cv-quest-lanes .cv-design-card {
-  display: grid;
-}
-.cv-quest-lanes small {
-  color: var(--text-2);
-}
 .cv-design-dialog .cv-quest-game {
   display: flex;
   align-items: center;
@@ -229,11 +341,6 @@
 }
 .cv-design-dialog .cv-quest-game input {
   width: auto;
-}
-@media (max-width: 500px) {
-  .cv-quest-lanes {
-    grid-template-columns: 1fr;
-  }
 }
 
 .cv-design-network {
@@ -276,4 +383,1001 @@
   content: '';
   width: 16px;
   border-top: 1px solid var(--brand-line);
+}
+
+/* ---- 通用：提示、定位徽章 ---------------------------------------------------------------- */
+.cv-design-hint {
+  margin: 0;
+  color: var(--text-2);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.cv-design-actions > label {
+  flex: 1 1 140px;
+}
+.cv-design-dialog {
+  --lane-main: #e07b24;
+  --lane-side: #3b7bdb;
+  --lane-hidden: #8b5cf6;
+  --role-protagonist: #e07b24;
+  --role-supporting: #3b7bdb;
+  --role-mentor: #8b5cf6;
+  --role-ally: #0e9f8e;
+  --role-antagonist: #d64545;
+  --role-npc: #6b7280;
+  --role-faction: #0f9d76;
+  --tone-kin: #e07b24;
+  --tone-bond: #3b7bdb;
+  --tone-rival: #d64545;
+  --tone-other: #8a8aa3;
+}
+.cv-role-badge {
+  justify-self: start;
+  border-radius: 999px;
+  padding: 1px 9px;
+  font-size: 12px;
+  color: var(--role-color, var(--brand-ink));
+  background: color-mix(in srgb, var(--role-color, var(--brand)) 14%, transparent);
+}
+[data-role='protagonist'] { --role-color: var(--role-protagonist); }
+[data-role='deuteragonist'] { --role-color: #bc604e; }
+[data-role='supporting'] { --role-color: var(--role-supporting); }
+[data-role='mentor'] { --role-color: var(--role-mentor); }
+[data-role='ally'] { --role-color: var(--role-ally); }
+[data-role='antagonist'] { --role-color: var(--role-antagonist); }
+[data-role='npc'] { --role-color: var(--role-npc); }
+[data-role='faction'] { --role-color: var(--role-faction); }
+[data-tone='kin'] { --tone: var(--tone-kin); }
+[data-tone='bond'] { --tone: var(--tone-bond); }
+[data-tone='rival'] { --tone: var(--tone-rival); }
+[data-tone='other'] { --tone: var(--tone-other); }
+
+/* ---- 角色档案卡 --------------------------------------------------------------------------- */
+.cv-character-entry {
+  position: relative;
+}
+.cv-character-profile {
+  display: grid;
+  grid-template-columns: minmax(96px, 150px) minmax(0, 1fr);
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--role-color) 55%, var(--border));
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.06);
+}
+.cv-character-portrait {
+  display: grid;
+  place-items: center;
+  min-height: 140px;
+  background: color-mix(in srgb, var(--role-color) 10%, var(--bg-input));
+}
+.cv-character-portrait img {
+  width: 100%;
+  height: 100%;
+  max-height: 200px;
+  object-fit: cover;
+}
+.cv-character-portrait svg {
+  width: 48px;
+  height: 48px;
+  color: var(--text-2);
+}
+.cv-character-summary {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  min-width: 0;
+  padding: 12px 14px;
+}
+.cv-character-summary > strong {
+  font-size: 20px;
+  overflow-wrap: anywhere;
+}
+.cv-character-summary dl {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+}
+.cv-character-summary dl > div {
+  display: grid;
+  grid-template-columns: 3em minmax(0, 1fr);
+  gap: 8px;
+  padding-top: 4px;
+  border-top: 1px solid var(--border);
+}
+.cv-character-summary dt {
+  color: var(--text);
+  font-weight: 600;
+}
+.cv-character-summary dd {
+  margin: 0;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+.cv-character-summary dd[data-empty] {
+  opacity: 0.6;
+}
+@media (max-width: 500px) {
+  .cv-character-profile {
+    grid-template-columns: 1fr;
+  }
+  .cv-character-portrait {
+    min-height: 110px;
+  }
+}
+
+/* ---- 全员关系图 --------------------------------------------------------------------------- */
+.cv-relation-graph {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  min-height: 240px;
+  max-height: 420px;
+  border-radius: 12px;
+  background-color: var(--surface);
+  background-image: radial-gradient(var(--border) 1px, transparent 1px);
+  background-size: 16px 16px;
+  overflow: hidden;
+}
+.cv-relation-graph svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.cv-relation-graph line {
+  stroke: var(--brand-line, var(--border));
+  stroke-width: 1.5;
+  opacity: 0.55;
+}
+.cv-relation-graph line[data-active] {
+  stroke: var(--brand);
+  stroke-width: 2;
+  opacity: 1;
+}
+.cv-relation-label {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  max-width: 88px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  border-radius: 999px;
+  padding: 1px 8px;
+  font-size: 11px;
+  color: var(--text-2);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  pointer-events: auto;
+}
+.cv-relation-label[data-active] {
+  color: var(--brand-ink);
+  border-color: var(--brand);
+  background: var(--brand-soft);
+}
+.cv-relation-node {
+  position: absolute;
+  z-index: 1;
+  transform: translate(-50%, -50%);
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  max-width: 96px;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font-size: 12px;
+  cursor: pointer;
+}
+.cv-relation-node img,
+.cv-relation-node svg {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 2px solid var(--role-color, var(--border));
+  background: var(--bg-input);
+  padding: 0;
+}
+.cv-relation-node svg {
+  padding: 8px;
+}
+.cv-relation-node[aria-pressed='true'] img,
+.cv-relation-node[aria-pressed='true'] svg {
+  width: 58px;
+  height: 58px;
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--role-color, var(--brand)) 25%, transparent);
+}
+.cv-relation-node span {
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  border-radius: 6px;
+  padding: 0 4px;
+  background: color-mix(in srgb, var(--surface) 80%, transparent);
+}
+@media (max-width: 500px) {
+  .cv-relation-graph {
+    aspect-ratio: 1 / 1;
+  }
+  .cv-relation-label {
+    max-width: 64px;
+  }
+}
+
+/* ---- 任务泳道流程图 ----------------------------------------------------------------------- */
+.cv-quest-flow {
+  max-width: 100%;
+  overflow: auto;
+  margin-bottom: 16px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+}
+.cv-quest-board {
+  position: relative;
+  min-width: 100%;
+}
+.cv-quest-lane {
+  position: absolute;
+  left: 0;
+  right: 0;
+  border-bottom: 1px dashed var(--border);
+}
+.cv-quest-lane:last-of-type {
+  border-bottom: 0;
+}
+.cv-quest-lane[data-lane='main'] { --lane: var(--lane-main); }
+.cv-quest-lane[data-lane='side'] { --lane: var(--lane-side); }
+.cv-quest-lane[data-lane='hidden'] { --lane: var(--lane-hidden); }
+.cv-quest-lane {
+  background: linear-gradient(90deg, color-mix(in srgb, var(--lane) 9%, transparent), transparent 60%);
+}
+.cv-quest-lane header {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 4px;
+  padding-left: 12px;
+}
+.cv-quest-lane header small {
+  color: var(--text-2);
+  font-size: 11px;
+}
+.cv-lane-pill {
+  border-radius: 999px;
+  padding: 3px 14px;
+  color: #fff;
+  background: var(--lane);
+  font-size: 13px;
+}
+.cv-quest-links {
+  position: absolute;
+  top: 0;
+  left: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+.cv-quest-links path {
+  fill: none;
+  stroke: var(--text-2);
+  stroke-width: 1.5;
+  opacity: 0.5;
+}
+.cv-quest-links marker path {
+  fill: var(--text-2);
+  stroke: none;
+  opacity: 1;
+}
+.cv-quest-links path[data-lane='main'] { stroke: var(--lane-main); }
+.cv-quest-links path[data-lane='side'] { stroke: var(--lane-side); }
+.cv-quest-links path[data-lane='hidden'] { stroke: var(--lane-hidden); }
+.cv-quest-links path[data-active] {
+  stroke-width: 2.5;
+  opacity: 1;
+}
+.cv-quest-links path[data-loop] {
+  stroke: var(--role-antagonist);
+  stroke-dasharray: 5 4;
+  opacity: 0.9;
+}
+.cv-quest-lanes .cv-quest-card {
+  position: absolute;
+  z-index: 1;
+  display: grid;
+  align-content: center;
+  gap: 4px;
+  padding: 6px 10px;
+  border-inline-start: 4px solid var(--lane);
+  border-radius: 10px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+  overflow: hidden;
+}
+.cv-quest-card[data-lane='main'] { --lane: var(--lane-main); }
+.cv-quest-card[data-lane='side'] { --lane: var(--lane-side); }
+.cv-quest-card[data-lane='hidden'] { --lane: var(--lane-hidden); }
+.cv-quest-card strong {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 13px;
+}
+.cv-quest-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 11px;
+  color: var(--text-2);
+}
+.cv-quest-place {
+  display: inline-flex;
+  align-items: center;
+}
+.cv-quest-card .cv-quest-meta svg {
+  width: 11px;
+  height: 11px;
+  border-radius: 0;
+  flex: 0 0 auto;
+}
+.cv-quest-place {
+  gap: 2px;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.cv-quest-meta svg.cv-quest-flag {
+  margin-inline-start: auto;
+  flex: 0 0 auto;
+  width: 13px;
+  height: 13px;
+  color: #d9822b;
+}
+.cv-status-badge {
+  flex: 0 0 auto;
+  border-radius: 4px;
+  padding: 0 6px;
+  color: var(--text-2);
+  background: var(--bg-input);
+}
+.cv-status-badge[data-status='writing'] {
+  color: #b7791f;
+  background: color-mix(in srgb, #f6ad55 20%, transparent);
+}
+.cv-status-badge[data-status='implemented'] {
+  color: #15803d;
+  background: color-mix(in srgb, #22c55e 18%, transparent);
+}
+.cv-quest-issues {
+  margin: 0;
+  padding: 8px 12px 8px 28px;
+  border-radius: 8px;
+  color: #b45309;
+  background: color-mix(in srgb, #f59e0b 12%, transparent);
+  overflow-wrap: anywhere;
+}
+.cv-quest-prev {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.cv-quest-chip {
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 3px 10px;
+  color: var(--text);
+  background: var(--surface);
+}
+
+/* ---- 地图：分组工具栏、剧情路线 ----------------------------------------------------------- */
+.cv-tilemap-tools {
+  gap: 8px;
+}
+.cv-tilemap-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+}
+.cv-tilemap-group-title {
+  color: var(--text-2);
+  font-size: 11px;
+  font-weight: 600;
+  padding-inline-end: 2px;
+}
+.cv-map-route {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 0;
+}
+.cv-map-route polyline {
+  fill: none;
+  stroke: var(--lane-main);
+  stroke-width: 3;
+  stroke-dasharray: 8 6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0.85;
+}
+.cv-map-route[data-lane='side'] polyline { stroke: var(--lane-side); }
+.cv-map-route[data-lane='hidden'] polyline { stroke: var(--lane-hidden); }
+.cv-map-route circle {
+  fill: #fff;
+  stroke: var(--text);
+  stroke-width: 1.5;
+}
+.cv-map-pin {
+  z-index: 1;
+}
+.cv-map-pin[data-status='implemented'] {
+  border-color: #22c55e;
+}
+.cv-map-step {
+  position: absolute;
+  top: -8px;
+  right: -8px;
+  display: grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  padding: 0 4px;
+  color: #fff;
+  background: var(--lane-main);
+  font-size: 11px;
+  line-height: 1;
+}
+
+/* ---- 合成配方树 --------------------------------------------------------------------------- */
+.cv-recipe-tree {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.cv-recipe-tree > section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 10px;
+  border-radius: 10px;
+  background: var(--surface);
+  border-top: 3px solid var(--tier);
+}
+.cv-recipe-tree [data-tier='raw'] { --tier: #0f9d76; }
+.cv-recipe-tree [data-tier='intermediate'] { --tier: #3b7bdb; }
+.cv-recipe-tree [data-tier='final'] { --tier: #e07b24; }
+.cv-recipe-tree header {
+  display: grid;
+  gap: 2px;
+}
+.cv-recipe-tree header small {
+  color: var(--text-2);
+  font-size: 11px;
+}
+.cv-recipe-item {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  padding: 6px 9px;
+  text-align: start;
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-inline-start: 3px solid var(--tier);
+  border-radius: 8px;
+  background: var(--bg-input);
+  overflow-wrap: anywhere;
+}
+button.cv-recipe-item {
+  cursor: pointer;
+}
+.cv-recipe-item[aria-pressed='true'] {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+}
+.cv-recipe-item small {
+  color: var(--text-2);
+  font-size: 11px;
+}
+@media (max-width: 560px) {
+  .cv-recipe-tree {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ---- 开发路线图 --------------------------------------------------------------------------- */
+.cv-roadmap {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+.cv-roadmap h3 {
+  margin: 0 0 8px;
+}
+.cv-roadmap-summary {
+  display: grid;
+  grid-template-columns: minmax(160px, 1.2fr) repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.cv-roadmap-total,
+.cv-roadmap-metric {
+  display: grid;
+  align-content: start;
+  gap: 4px;
+  min-width: 0;
+  padding: 12px;
+  border-radius: 10px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+.cv-roadmap-total strong {
+  font-size: 34px;
+  line-height: 1.1;
+  color: var(--brand-ink);
+}
+.cv-roadmap-metric strong {
+  font-size: 22px;
+}
+.cv-roadmap-total span,
+.cv-roadmap-metric span {
+  color: var(--text-2);
+  font-size: 12px;
+}
+.cv-roadmap small {
+  color: var(--text-2);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+.cv-roadmap-bar {
+  height: 6px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--bg-input);
+}
+.cv-roadmap-bar i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--brand);
+  transition: width 0.3s;
+}
+.cv-roadmap-lanes {
+  display: grid;
+  gap: 8px;
+}
+.cv-roadmap-lane {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr) 44px;
+  align-items: center;
+  gap: 10px;
+}
+.cv-roadmap-lane[data-lane='main'] { --lane: var(--lane-main); }
+.cv-roadmap-lane[data-lane='side'] { --lane: var(--lane-side); }
+.cv-roadmap-lane[data-lane='hidden'] { --lane: var(--lane-hidden); }
+.cv-roadmap-lane .cv-lane-pill {
+  text-align: center;
+  padding: 2px 0;
+}
+.cv-roadmap-lane .cv-roadmap-bar {
+  height: 10px;
+}
+.cv-roadmap-lane .cv-roadmap-bar i {
+  background: var(--lane);
+}
+.cv-roadmap-board {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.cv-roadmap-column {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 8px;
+  border-radius: 10px;
+  background: var(--surface);
+}
+.cv-roadmap-column header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.cv-roadmap-card {
+  display: flex;
+  align-items: stretch;
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-inline-start: 4px solid var(--lane);
+  border-radius: 8px;
+  background: var(--bg-input);
+}
+.cv-roadmap-card[data-lane='main'] { --lane: var(--lane-main); }
+.cv-roadmap-card[data-lane='side'] { --lane: var(--lane-side); }
+.cv-roadmap-card[data-lane='hidden'] { --lane: var(--lane-hidden); }
+.cv-roadmap-open {
+  flex: 1;
+  display: grid;
+  min-width: 0;
+  padding: 6px 8px;
+  text-align: start;
+  border: 0;
+  background: none;
+  color: var(--text);
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.cv-roadmap-move {
+  display: flex;
+  align-items: center;
+}
+.cv-roadmap-move button {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 100%;
+  border: 0;
+  background: none;
+  color: var(--text-2);
+  cursor: pointer;
+}
+.cv-roadmap-move button:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+.cv-roadmap-todo {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.cv-roadmap-todo button {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 10px;
+  text-align: start;
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.cv-roadmap-todo button > span:last-child {
+  color: var(--text-2);
+}
+.cv-roadmap-area {
+  border-radius: 4px;
+  padding: 0 6px;
+  font-size: 11px;
+  color: #b45309;
+  background: color-mix(in srgb, #f59e0b 14%, transparent);
+}
+@media (max-width: 720px) {
+  .cv-roadmap-summary {
+    grid-template-columns: 1fr 1fr;
+  }
+  .cv-roadmap-total {
+    grid-column: 1 / -1;
+  }
+}
+@media (max-width: 500px) {
+  .cv-roadmap-summary,
+  .cv-roadmap-board {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ---- 角色卡墙 ----------------------------------------------------------------------------- */
+.cv-character-layout {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+.cv-character-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 10px;
+}
+.cv-character-toolbar > label {
+  flex: 0 1 220px;
+}
+.cv-role-filter {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-inline-start: auto;
+}
+.cv-role-filter button {
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 3px 11px;
+  font-size: 12px;
+  color: var(--role-color, var(--text-2));
+  background: var(--surface);
+}
+.cv-role-filter button[aria-pressed='true'] {
+  border-color: var(--role-color, var(--brand));
+  background: color-mix(in srgb, var(--role-color, var(--brand)) 14%, var(--surface));
+}
+.cv-character-wall {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(128px, 1fr));
+  gap: 12px;
+  max-height: 46vh;
+  overflow: auto;
+  padding: 4px 4px 8px;
+}
+.cv-character-tile {
+  position: relative;
+  display: grid;
+  min-width: 0;
+  border-radius: 14px;
+  background: var(--bg-input);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.07);
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+.cv-character-tile:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.1);
+}
+.cv-character-tile[data-selected] {
+  box-shadow: 0 0 0 2px var(--role-color), 0 8px 22px rgba(0, 0, 0, 0.1);
+}
+.cv-character-tile .cv-character-entry {
+  display: grid;
+  gap: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: 14px 14px 0 0;
+  background: transparent;
+}
+.cv-character-tile .cv-character-entry[aria-pressed='true'] {
+  background: transparent;
+}
+.cv-character-tile .cv-character-entry img,
+.cv-character-tile .cv-character-entry svg {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 4 / 5;
+  border-radius: 0;
+  object-fit: cover;
+  background: color-mix(in srgb, var(--role-color) 10%, var(--surface));
+}
+.cv-character-tile .cv-character-entry svg {
+  padding: 28%;
+  color: var(--text-2);
+}
+.cv-character-tile .cv-character-entry span {
+  padding: 8px 10px 0;
+  font-size: 16px;
+  font-weight: 700;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.cv-character-tile > .cv-role-badge {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  pointer-events: none;
+  font-weight: 600;
+  background: color-mix(in srgb, var(--role-color) 16%, var(--bg-input));
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12);
+}
+.cv-character-tile > small {
+  padding: 2px 10px 10px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--text-2);
+  font-size: 11px;
+}
+.cv-character-tile > small[data-empty] {
+  opacity: 0.6;
+}
+@media (max-width: 500px) {
+  .cv-character-wall {
+    grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+    gap: 8px;
+  }
+  .cv-role-filter {
+    margin-inline-start: 0;
+  }
+}
+
+/* ---- 关系分色、图例与聚焦 ----------------------------------------------------------------- */
+.cv-relation-graph line[data-tone] {
+  stroke: var(--tone);
+}
+.cv-relation-graph line[data-active] {
+  stroke-width: 2.5;
+}
+.cv-relation-label[data-tone] {
+  color: var(--tone);
+  border-color: color-mix(in srgb, var(--tone) 45%, var(--border));
+}
+.cv-relation-label[data-active][data-tone] {
+  color: #fff;
+  border-color: var(--tone);
+  background: var(--tone);
+}
+.cv-relation-graph[data-focus] .cv-relation-node:not([aria-pressed='true']):not([data-near]),
+.cv-relation-graph[data-focus] .cv-relation-label:not([data-active]),
+.cv-relation-graph[data-focus] line:not([data-active]) {
+  opacity: 0.28;
+}
+.cv-relation-graph[data-focus] .cv-relation-node:hover {
+  opacity: 1;
+}
+.cv-relation-legend {
+  position: absolute;
+  right: 10px;
+  bottom: 8px;
+  z-index: 2;
+  display: flex;
+  gap: 10px;
+  margin: 0;
+  padding: 3px 10px;
+  list-style: none;
+  border-radius: 999px;
+  font-size: 11px;
+  color: var(--text-2);
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
+}
+.cv-relation-legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.cv-relation-legend li::before {
+  content: '';
+  width: 14px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--tone);
+}
+.cv-design-link span[data-tone] {
+  color: var(--tone);
+  border-bottom-color: var(--tone);
+}
+
+/* ---- 任务卡片连接点与拖线 ----------------------------------------------------------------- */
+.cv-quest-port {
+  position: absolute;
+  z-index: 2;
+  padding: 0;
+  border: 2px solid var(--lane);
+  border-radius: 50%;
+  background: var(--bg-input);
+  cursor: crosshair;
+  touch-action: none;
+  transition: transform 0.12s ease, background 0.12s ease;
+}
+.cv-quest-port[data-lane='main'] { --lane: var(--lane-main); }
+.cv-quest-port[data-lane='side'] { --lane: var(--lane-side); }
+.cv-quest-port[data-lane='hidden'] { --lane: var(--lane-hidden); }
+.cv-quest-port:hover,
+.cv-quest-port:focus-visible,
+.cv-quest-port[data-active] {
+  transform: scale(1.35);
+  background: var(--lane);
+}
+.cv-quest-flow[data-dragging] {
+  cursor: crosshair;
+  user-select: none;
+}
+.cv-quest-links path.cv-quest-drag {
+  stroke-width: 2.5;
+  stroke-dasharray: 6 4;
+  opacity: 1;
+}
+.cv-quest-links path.cv-quest-drag[data-state='none'] {
+  stroke: var(--text-2);
+  opacity: 0.5;
+}
+.cv-quest-links path.cv-quest-drag[data-state='exists'] {
+  stroke: var(--text-2);
+}
+.cv-quest-ghost {
+  position: absolute;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  border: 2px dashed var(--lane);
+  border-radius: 10px;
+  color: var(--lane);
+  background: color-mix(in srgb, var(--lane) 8%, var(--bg-input));
+  font-size: 12px;
+  pointer-events: none;
+}
+.cv-quest-ghost[data-lane='main'] { --lane: var(--lane-main); }
+.cv-quest-ghost[data-lane='side'] { --lane: var(--lane-side); }
+.cv-quest-ghost[data-lane='hidden'] { --lane: var(--lane-hidden); }
+.cv-quest-lane[data-drop] {
+  background: linear-gradient(90deg, color-mix(in srgb, var(--lane) 18%, transparent), color-mix(in srgb, var(--lane) 6%, transparent));
+}
+.cv-quest-lanes .cv-quest-card[data-drop] {
+  outline: 2px solid var(--lane);
+  outline-offset: 2px;
+}
+.cv-quest-lanes .cv-quest-card[data-fresh] {
+  animation: cv-quest-fresh 1.4s ease-out;
+}
+@keyframes cv-quest-fresh {
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--lane) 60%, transparent); }
+  100% { box-shadow: 0 0 0 12px transparent; }
+}
+.cv-quest-tip {
+  margin: -8px 0 12px;
+  font-size: 12px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .cv-character-tile,
+  .cv-quest-port {
+    transition: none;
+  }
+  .cv-quest-lanes .cv-quest-card[data-fresh] {
+    animation: none;
+  }
+}
+
+/* ---- 地图地名 ----------------------------------------------------------------------------- */
+.cv-map-label {
+  position: absolute;
+  z-index: 1;
+  transform: translate(-50%, -50%);
+  max-width: 120px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  border-radius: 999px;
+  padding: 1px 8px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #2b2b3a;
+  background: rgba(255, 255, 255, 0.92);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.2);
+  pointer-events: none;
+}
+.cv-design-dialog .cv-map-label-input {
+  position: absolute;
+  z-index: 3;
+  transform: translate(-50%, -50%);
+  width: 9em;
+  padding: 3px 8px;
+  border: 2px solid var(--brand-strong, var(--brand));
+  border-radius: 999px;
+  font-size: 12px;
+  text-align: center;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.2);
+}
+.cv-map-pin {
+  border-radius: 999px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
+  font-size: 12px;
+  font-weight: 600;
 }

@@ -21,13 +21,16 @@ DEFAULTS = {
             "vision_model": "qwen-vl-max", "temperature": 0.4, "max_tokens": 8192, "max_retries": 3, "max_stream_retries": 2,
             # 限流或过载（429/503/529）的独立等待次数；输出被截断后临时使用的输出上限，0 关闭。
             "max_rate_limit_retries": 6, "truncation_max_tokens": 32768,
+            # 工具回合后等待首个有效模型事件（思考、正文、工具调用或结束）的秒数；只有心跳时超时补发。
+            # 0 按近期延迟分布自动标定（样本不足时沿用整体读超时）。
+            "post_tool_first_event_timeout": 0,
             # 百炼千问等白名单模型的显式缓存断点；与隐式缓存互斥且写入按 125% 计费，对比实际命中后再决定是否开启。
             "explicit_cache": False, "reasoning_effort": "auto", "use_environment_proxy": True,
             "role_models": {"producer": "", "engineer": "", "qa": "", "summary": "", "canvas": ""},
             "task_models": {"routing": "", "focused": "", "complex": ""},
             "team_fusion": {"enabled": False, "lead_model": "", "executor_model": ""},
             # 用户维护的模型能力表；pattern 按模型名包含匹配，先匹配先生效。
-            "model_limits": [], "model_prices": []},
+            "model_limits": [], "model_prices": [], "expert_connections": []},
     "image": {
         "default": "dashscope",
         "dashscope": {"api_key": "", "model": "wanx2.1-t2i-turbo", "base_url": "https://dashscope.aliyuncs.com"},
@@ -113,6 +116,33 @@ class ModelLimit(BaseModel):
     vision: bool | None = Field(None, strict=True)
     tools: bool | None = Field(None, strict=True)
     reasoning: bool | None = Field(None, strict=True)
+
+
+class ExpertConnection(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    role: str = Field(pattern=r"^[a-z][a-z0-9_]{0,79}$")
+    base_url: str = Field(min_length=1, max_length=2000)
+    model: str = Field(min_length=1, max_length=200)
+    api_key: str = Field("", max_length=8192, repr=False)
+
+    @field_validator("base_url")
+    @classmethod
+    def endpoint(cls, value):
+        from urllib.parse import urlsplit
+        url = urlsplit(value)
+        if (url.scheme not in {"http", "https"} or not url.hostname or url.username is not None
+                or url.password is not None or url.query or url.fragment or "\\" in value
+                or any(char.isspace() or ord(char) < 32 for char in value)):
+            raise ValueError("专家服务地址须为不含凭据、查询参数和片段的 HTTP(S) 地址")
+        url.port  # validate port before retaining credentials for this endpoint
+        return value.rstrip("/")
+
+    @field_validator("api_key")
+    @classmethod
+    def credential(cls, value):
+        if any(ord(char) < 33 or ord(char) > 126 for char in value):
+            raise ValueError("专家 API Key 须为不含空白的 ASCII 字符")
+        return value
 
 
 class ModelPrice(BaseModel):
@@ -228,6 +258,7 @@ def validate_settings(data: dict) -> dict:
                                     ("agent", "max_run_tokens", 0, 100000000),
                                     ("llm", "max_retries", 0, 8), ("llm", "max_stream_retries", 0, 5),
                                     ("llm", "max_rate_limit_retries", 0, 12),
+                                    ("llm", "post_tool_first_event_timeout", 0, 900),
                                     ("llm", "truncation_max_tokens", 0, 131072),
                                     ("llm", "temperature", 0, 2), ("llm", "max_tokens", 256, 131072)):
         if not low <= data[section][key] <= high:
@@ -246,6 +277,10 @@ def validate_settings(data: dict) -> dict:
         seen_patterns.add(key)
         limits.append(limit.model_dump(exclude={"tool_output_tokens"} if limit.tool_output_tokens is None else set()))
     data["llm"]["model_limits"] = limits
+    connections = [ExpertConnection.model_validate(item) for item in data["llm"]["expert_connections"]]
+    if len(connections) > 80 or len({item.role for item in connections}) != len(connections):
+        raise ValueError("每个专家只可指定一个独立连接，最多 80 项")
+    data["llm"]["expert_connections"] = [item.model_dump() for item in connections]
     prices, seen_prices = [], set()
     for item in data["llm"].get("model_prices", []):
         price = ModelPrice.model_validate(item)
@@ -303,7 +338,18 @@ def _merge(base: dict, patch: dict, keep_masked: bool) -> dict:
     if keep_masked and "oauth_provider" in patch and patch["oauth_provider"] != base.get("oauth_provider") and "api_key" in base:
         out["api_key"] = ""
     for key, value in patch.items():
-        if isinstance(value, dict) and isinstance(out.get(key), dict):
+        if keep_masked and key == "expert_connections" and isinstance(value, list):
+            # Lists replace atomically. A masked or omitted key carries over only
+            # for the same role and endpoint, independent of ordering.
+            saved = {item["role"]: item for item in base.get(key, [])}
+            rows = []
+            for item in value:
+                if not isinstance(item, dict):
+                    raise ValueError("专家连接须为对象")
+                previous = saved.get(item.get("role")) if isinstance(item.get("role"), str) else None
+                rows.append(_merge(previous or {"api_key": ""}, item, keep_masked=True))
+            out[key] = rows
+        elif isinstance(value, dict) and isinstance(out.get(key), dict):
             out[key] = _merge(out[key], value, keep_masked)
         elif keep_masked and key in SECRET_KEYS and value == MASK:
             continue
@@ -312,9 +358,12 @@ def _merge(base: dict, patch: dict, keep_masked: bool) -> dict:
     return out
 
 
-def _mask(data: dict) -> dict:
-    return {k: _mask(v) if isinstance(v, dict) else (MASK if v else "") if k in SECRET_KEYS else v
-            for k, v in data.items()}
+def _mask(value):
+    if isinstance(value, dict):
+        return {k: (MASK if item else "") if k in SECRET_KEYS else _mask(item) for k, item in value.items()}
+    if isinstance(value, list):
+        return [_mask(item) for item in value]
+    return value
 
 
 class Settings:

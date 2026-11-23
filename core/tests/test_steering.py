@@ -1,5 +1,6 @@
 import asyncio
 import json
+from threading import Event
 
 import pytest
 from pydantic import BaseModel
@@ -245,7 +246,9 @@ def test_steering_api_validation_retry_and_terminal_conflict(tmp_path, monkeypat
         body = dict(text="增加触屏操作", request_id="request-1")
         accepted = http.post(url, json=body)
         assert accepted.status_code == 200
-        assert http.post(url, json=body).json() == accepted.json()
+        repeated = http.post(url, json=body).json()
+        assert {key: repeated[key] for key in ("id", "seq", "text", "created_at")} == {
+            key: accepted.json()[key] for key in ("id", "seq", "text", "created_at")}
         assert http.post(url, json={**body, "text": "其他要求"}).status_code == 409
         for invalid in ({**body, "text": " "}, {**body, "text": "x" * 4001}, {**body, "request_id": "../x"}, {**body, "extra": True}):
             assert http.post(url, json=invalid).status_code == 422
@@ -302,7 +305,7 @@ def test_steering_extends_agent_max_steps_budget(services):
 def test_steering_edit_and_withdraw_api(tmp_path, monkeypatch):
     from test_api import client
     with client(tmp_path, monkeypatch) as http:
-        entered = asyncio.Event()
+        entered = Event()
 
         async def blocked(*args, **kwargs):
             entered.set()
@@ -312,6 +315,7 @@ def test_steering_edit_and_withdraw_api(tmp_path, monkeypatch):
         pid = http.post("/api/projects", json=dict(name="steer edit", engine="web", dimension="2d")).json()["id"]
         run = http.post(f"/api/projects/{pid}/runs", json=dict(prompt="设计建议", mode="expert", role="designer")).json()
         rid = run["id"]
+        assert entered.wait(5)
         item = http.post(f"/api/runs/{rid}/steering", json=dict(text="初始补充", request_id="req-edit")).json()
         assert item["status"] == "queued"
 

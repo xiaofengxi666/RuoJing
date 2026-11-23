@@ -4,7 +4,7 @@ import { applyTemplateParameters, canvasStatus, parameterKey, templateParameters
 import { hasItems, newId } from '../canvas'
 import { resolveReference } from '../canvas-rules'
 import { availablePluginTemplates, pluginTemplateDoc } from '../canvas-plugin-templates'
-import type { CanvasDoc, CanvasNode, Plugin } from '../types'
+import type { CanvasDoc, CanvasNode, Plugin, Skill } from '../types'
 import Modal from './Modal'
 
 const KEY = 'ruojing.canvasTemplates.v1'
@@ -26,13 +26,15 @@ export default function CanvasLibrary(p: Props) {
   const [exposed, setExposed] = useState<Set<string>>(new Set()), [values, setValues] = useState<Record<string, string>>({})
   const [searchLimit, setSearchLimit] = useState(SEARCH_PAGE_SIZE)
   const [plugins, setPlugins] = useState<Plugin[]>([]), [loadingPlugins, setLoadingPlugins] = useState(false)
+  const [skills, setSkills] = useState<Skill[]>([])
   const [pluginError, setPluginError] = useState('')
   const loadPlugins = useCallback(async () => {
     setLoadingPlugins(true); setPluginError('')
-    try { setPlugins(await api.plugins()) } catch (failure) { setPluginError(errMsg(failure)) } finally { setLoadingPlugins(false) }
+    try { const [items, library] = await Promise.all([api.plugins(), api.skills()]); setPlugins(items); setSkills(library) }
+    catch (failure) { setPluginError(errMsg(failure)) } finally { setLoadingPlugins(false) }
   }, [])
   useEffect(() => { void loadPlugins() }, [loadPlugins])
-  const pluginTemplates = availablePluginTemplates(plugins)
+  const pluginTemplates = availablePluginTemplates(plugins, skills)
   const file = useRef<HTMLInputElement>(null)
   const chosen: CanvasDoc = { version: 1, nodes: p.doc.nodes.filter(n => p.selection.has(n.id)), edges: p.doc.edges.filter(e => p.selection.has(e.from) && p.selection.has(e.to)), removed: [], viewport: null }
   const groups = [...new Set(p.doc.nodes.map(n => n.layout_group).filter((s): s is string => !!s))]
@@ -66,7 +68,7 @@ export default function CanvasLibrary(p: Props) {
     </section>
     <section className="cv-plugin-templates"><h3>插件模板</h3><p className="cv-hint">来自已启用插件，预览后插入为独立节点，保留绑定的 Skill 和专家。</p>
       <button className="btn" disabled={loadingPlugins} onClick={() => void loadPlugins()}>{loadingPlugins ? '读取中…' : '刷新插件模板'}</button>
-      {pluginTemplates.map(({ id, plugin, preset, ready }) => <div className="cv-library-row" key={id}><span title={preset.description}>{preset.name}<small className="muted"> · {plugin.name}{!ready ? '（所需 Skill 已停用）' : ''}</small></span><button disabled={busy || !ready} onClick={() => void prepare(pluginTemplateDoc(plugin, preset), preset.name)}>预览插入</button></div>)}
+      {pluginTemplates.map(({ id, plugin, preset, ready }) => <div className="cv-library-row" key={id}><span title={preset.description}>{preset.name}<small className="muted"> · {plugin.name}{!ready ? '（所需 Skill 已停用或已删除）' : ''}</small></span><button disabled={busy || !ready} onClick={() => void prepare(pluginTemplateDoc(plugin, preset), preset.name)}>预览插入</button></div>)}
       {!loadingPlugins && !pluginTemplates.length && !pluginError && <p className="cv-hint">暂无插件模板。可在「生态开发」创建技能插件包并安装。</p>}
       {pluginError && <p className="cv-workbench-error" role="alert">{pluginError}</p>}
     </section>

@@ -6,6 +6,9 @@ import { useDraft } from '../useDraft'
 import type { Run, SteeringInput } from '../types'
 import './steering.css'
 import ComposerPermissions from './ComposerPermissions'
+import { uploadAttachments, useAttachments } from './ComposerAttachments'
+import ComposerPlusMenu from './ComposerPlusMenu'
+import { ResourceImage, ResourceLink } from './Resource'
 import { useVoiceInput } from './useVoiceInput'
 
 export function SteeringHistory({ run, active, onChanged }: { run: Run; active: boolean; onChanged: () => void }) {
@@ -102,8 +105,13 @@ export function SteeringHistory({ run, active, onChanged }: { run: Run; active: 
                 </button>
               </div>
             ) : (
-              <p>{item.text}</p>
+              item.text && <p>{item.text}</p>
             )}
+            {!!item.attachments?.length && <div className="composer-attachments" aria-label="补充图片">
+              {item.attachments.map(image => <ResourceLink key={image.ref} href={image.url} target="_blank" title={image.name}>
+                <ResourceImage src={image.url} alt={image.name} width={96} height={64} loading="lazy" style={{ objectFit: 'contain' }}/>
+              </ResourceLink>)}
+            </div>}
           </div>
         )
       })}
@@ -111,7 +119,9 @@ export function SteeringHistory({ run, active, onChanged }: { run: Run; active: 
   )
 }
 
-export default function SteeringComposer({ run, onSent, initialText = '' }: { run: Run; onSent: () => void; initialText?: string }) {
+export default function SteeringComposer({ run, onSent, initialText = '', onBusyChange }: {
+  run: Run; onSent: () => void; initialText?: string; onBusyChange?: (busy: boolean) => void
+}) {
   const draft = useDraft(draftKey(API_BASE || window.location.origin, run.project_id, 'steering', run.id), blankSteeringDraft, isSteeringDraft)
   const { text, target } = draft.value
   const setText = (value: SetStateAction<string>) => draft.setValue(previous => ({ ...previous,
@@ -124,45 +134,56 @@ export default function SteeringComposer({ run, onSent, initialText = '' }: { ru
     if (initialText) draft.setValue(previous => ({ ...previous, text: initialText }))
   }, [draft.ready, initialText])
   const [sending, setSending] = useState(false)
+  const attachments = useAttachments({ project: { id: run.project_id, name: '' }, disabled: sending || !draft.ready,
+    imagesOnly: true, items: draft.value.attachments ?? [],
+    onItemsChange: update => draft.setValue(previous => ({ ...previous,
+      attachments: typeof update === 'function' ? update(previous.attachments ?? []) : update })) })
   const voice = useVoiceInput({ onChange: setText, disabled: sending || !draft.ready, maxLength: 4000 })
+  useEffect(() => {
+    onBusyChange?.(sending || voice.active)
+    return () => onBusyChange?.(false)
+  }, [sending, voice.active, onBusyChange])
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
-  const pending = useRef<{ text: string; id: string; target: string } | null>(null)
   const inFlight = useRef(false)
+  const canSend = !!text.trim() || attachments.items.length > 0
   const send = async () => {
-    const value = text.trim()
-    if (!value || inFlight.current || voice.active || !draft.ready) return
+    if (!canSend || inFlight.current || voice.active || !draft.ready) return
     const submitted = draft.capture()
-    if (pending.current?.text !== value || pending.current?.target !== target) pending.current = { text: value, id: submitted?.id ?? crypto.randomUUID(), target }
+    if (!submitted) return
     inFlight.current = true
     setSending(true); setError(''); setMessage('')
     try {
-      await api.steerRun(run.id, value, pending.current.id, undefined, target || undefined)
-      pending.current = null
+      // Keep the draft revision stable until the server acknowledges it, including after a reload.
+      const refs = submitted.value.attachments?.length ? await uploadAttachments(run.project_id, submitted.value.attachments) : undefined
+      await api.steerRun(run.id, submitted.value.text.trim(), submitted.id, undefined, submitted.value.target || undefined, refs)
       draft.clearIfUnchanged(submitted); setMessage('补充要求已保存，专家将结合现有工作继续处理。')
       onSent()
     } catch (e) { setError(errMsg(e)) }
     finally { inFlight.current = false; setSending(false) }
   }
-  return <form className="composer revise-composer steering-composer" onSubmit={e => { e.preventDefault(); void send() }}>
+  return <form className="composer revise-composer steering-composer" {...attachments.dropProps} onSubmit={e => { e.preventDefault(); void send() }}>
+    {attachments.input}
     <label htmlFor={`steering-${run.id}`}><strong>补充本次要求</strong></label>
     <label className="steering-target">发送给 <select value={target} disabled={sending || !draft.ready} onChange={e => setTarget(e.target.value)}>
       <option value="">整个制作流程</option>
       {run.tasks.filter(task => !task.superseded && (task.status === 'pending' || task.status === 'running' || task.id === target))
         .map(task => <option key={task.id} value={task.id}>{task.title}</option>)}
     </select></label>
+    {attachments.chips}
     <textarea id={`steering-${run.id}`} value={text} maxLength={4000} rows={2} disabled={sending || !draft.ready}
-      placeholder="例如：配色改为深蓝，保留现有玩法；请增加手机触屏操作。"
+      placeholder="描述要调整的地方，或粘贴、拖入截图。" onPaste={attachments.onPaste}
       onChange={e => setText(e.target.value)} onKeyDown={e => {
         if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.nativeEvent.isComposing) { e.preventDefault(); void send() }
       }}/>
     {voice.feedback}
     <div className="composer-bar">
+      <ComposerPlusMenu label="添加补充图片" entries={attachments.entries} onOpen={attachments.refresh} disabled={sending || !draft.ready}/>
       <ComposerPermissions value={run.permission_mode ?? 'auto'} locked disabled={sending}/>
       <span className="steering-hint">后台等待期间也可补充要求；已开始的外部操作不会因此撤销。</span>
       <span className="composer-spacer"/><small>{text.length} / 4000</small>
       {voice.button}
-      <button className="send-button" aria-label="发送补充要求" disabled={sending || voice.active || !draft.ready || !text.trim()}>
+      <button className="send-button" aria-label="发送补充要求" disabled={sending || voice.active || !draft.ready || !canSend}>
         {sending ? <LoaderCircle className="spin" size={17}/> : <ArrowUp size={18}/>}
       </button>
     </div>

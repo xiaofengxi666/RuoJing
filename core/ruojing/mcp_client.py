@@ -20,6 +20,7 @@ from .process_env import child_environment
 
 LIMIT = 2_000_000
 PROTOCOL = "2025-03-26"
+APP_MIME = "text/html;profile=mcp-app"
 
 
 class MCPError(ValueError):
@@ -164,7 +165,8 @@ async def exchange(config, method, params=None):
     try:
         async with asyncio.timeout(60), peer(config) as send:
             initial = await send({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
-                "protocolVersion": PROTOCOL, "capabilities": {}, "clientInfo": {"name": "ruojing", "version": __version__}}})
+                "protocolVersion": PROTOCOL, "capabilities": {"extensions": {"io.modelcontextprotocol/ui": {"mimeTypes": [APP_MIME]}}},
+                "clientInfo": {"name": "ruojing", "version": __version__}}})
             if initial.get("protocolVersion") not in {"2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25"}:
                 raise MCPError("MCP 协议版本不受支持")
             config_version = initial["protocolVersion"]

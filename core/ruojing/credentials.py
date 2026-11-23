@@ -13,6 +13,10 @@ def settings_secrets(data, names):
             yield value
         elif isinstance(value, dict):
             yield from settings_secrets(value, names)
+        elif isinstance(value, list):
+            for item in value:
+                if isinstance(item, dict):
+                    yield from settings_secrets(item, names)
 
 
 def library_secrets(data):

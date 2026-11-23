@@ -116,7 +116,8 @@ def test_reported_window_compacts_history_and_reserves_output_without_replaying_
     assert not svc.settings.get("llm.model_limits")
 
 
-def test_learned_window_limits_tool_output_and_pages_after_restart(services):
+@pytest.mark.parametrize("separate_endpoint", [False, True])
+def test_learned_window_limits_tool_output_and_pages_after_restart(services, separate_endpoint):
     from dataclasses import replace
     from ruojing.runtime.agent import Agent
     from ruojing.runtime.rollout import RunPaused
@@ -124,6 +125,9 @@ def test_learned_window_limits_tool_output_and_pages_after_restart(services):
     ctx = context(services)
     svc = ctx.services
     svc.settings.update({"llm": {"model": "local-fixture"}, "agent": {"llm_compaction": False}})
+    expert = dict(role="web_engineer", model="local-fixture", base_url="http://localhost:32001/v1")
+    if separate_endpoint:
+        svc.settings.update({"llm": {"expert_connections": [expert]}})
     role = replace(svc.roles["web_engineer"], tools=["read_file", "read_tool_output"])
     payload = "界" * 7000
     svc.storage.write_game_file(ctx.project_id, "notes.txt", payload)
@@ -137,15 +141,16 @@ def test_learned_window_limits_tool_output_and_pages_after_restart(services):
     with pytest.raises(RunPaused):
         asyncio.run(Agent(role, svc.model, registry, ctx, system="fixture").run("read"))
     assert ctx.output_token_limit() == 2048
-    svc.settings.update({"llm": {"model": "other-fixture"}})
+    switched_model = "local-fixture" if separate_endpoint else "other-fixture"
+    svc.settings.update({"llm": {"model": switched_model, "expert_connections": []}})
     switched = replace(ctx, state={}, reported_windows={})
     def pause_other(messages, tools):
         raise LLMError("pause", code="rate_limited")
     svc.model.script = pause_other
     with pytest.raises(RunPaused):
         asyncio.run(Agent(role, svc.model, registry, switched, system="fixture").run("read"))
-    assert switched.output_model == "other-fixture" and switched.output_token_limit() == MAX_OUTPUT
-    svc.settings.update({"llm": {"model": "local-fixture"}})
+    assert switched.output_model == switched_model and switched.output_token_limit() == MAX_OUTPUT
+    svc.settings.update({"llm": {"model": "local-fixture", "expert_connections": [expert] if separate_endpoint else []}})
     restored = replace(ctx, state={}, reported_windows={})
     svc.model.script = lambda messages, tools: reply("done")
     assert asyncio.run(Agent(role, svc.model, registry, restored, system="fixture").run("read")).status == "completed"

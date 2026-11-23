@@ -299,3 +299,51 @@ def test_copy_failure_removes_only_the_new_project(creator, monkeypatch, tmp_pat
     assert [item["id"] for item in services.storage.list_projects()] == [project["id"]]
     assert not list((tmp_path / "new-games").iterdir())
     assert services.storage.game_revision(project["id"]) == version["revision"]
+
+
+def test_history_fork_hands_off_chat_context_only_up_to_that_version(creator):
+    store = creator.app.state.services.storage
+    pid = store.create_project("交接夹具", "web", "2d")["id"]
+    store.write_game_file(pid, "index.html", "<!doctype html><title>v1</title>")
+
+    def turn(prompt, summary, finished_at=None, **fields):
+        run = dict(id=new_id("run"), project_id=pid, prompt=prompt, summary=summary, status="completed", mode="expert",
+                   role="designer", tasks=[], created_at=now(), finished_at=finished_at or now(), **fields)
+        store.conversations.bind(run)
+        store.save_run(run)
+        return run
+
+    first = turn("做一个像素跑酷", "完成跑酷原型", steering=[dict(text="保留键盘操作", status="consumed")])
+    version = store.history.capture(pid, kind="run_end", label="跑酷原型", run=first)
+    store.write_game_file(pid, "index.html", "<!doctype html><title>v2</title>")
+    turn("改成太空主题", "已换成太空主题")
+
+    def forked_context(target):
+        response = creator.post(f"/api/projects/{pid}/versions/{target['id']}/fork")
+        assert response.status_code == 201, response.text
+        child = response.json()["id"]
+        chats = store.conversations.list(child)
+        assert chats["items"][0]["inherited_from"].startswith("交接夹具 · ")
+        assert store.list_runs(child) == []
+        return store.conversations.snapshot(child, chats["default_id"])["text"]
+
+    text = forked_context(version)
+    assert "像素跑酷" in text and "完成跑酷原型" in text and "保留键盘操作" in text and "跑酷原型" in text
+    assert "太空主题" not in text and version["revision"][:12] in text
+    # A version without its own run hands off the turns that had finished when it was saved.
+    manual = store.history.capture(pid, kind="manual", label="太空版")
+    turn("加入 Boss 战", "Boss 已完成", finished_at="2999-01-01T00:00:00.000+00:00")
+    text = forked_context(manual)
+    assert "像素跑酷" in text and "太空主题" in text and "Boss" not in text
+    # The parent's chat is read, never rewritten.
+    parent = store.conversations.list(pid)
+    assert [item["run_count"] for item in parent["items"]] == [3] and parent["items"][0]["inherited_from"] is None
+
+
+def test_history_fork_without_chat_history_starts_with_an_empty_chat(creator):
+    source, _, _ = accepted_source(creator)
+    store = creator.app.state.services.storage
+    manual = store.history.capture(source["id"], kind="manual", label="无聊天")
+    response = creator.post(f"/api/projects/{source['id']}/versions/{manual['id']}/fork")
+    assert response.status_code == 201, response.text
+    assert store.conversations.list(response.json()["id"])["items"][0]["inherited_from"] is None

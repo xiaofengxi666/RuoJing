@@ -240,6 +240,17 @@ export function reduceFeed(feed: FeedItem[], ev: RuoEvent, taskTitle: (id: strin
 export function reduceRun(run: Run, ev: RuoEvent): Run {
   const d = ev.data ?? {}
   switch (ev.type) {
+    case 'tool.completed': {
+      const search = d.receipt?.game_wiki_search
+      if (!d.ok || !['search_game_wiki', 'search_godot_wiki'].includes(d.tool) || !search?.id || !Array.isArray(search.sources)) return run
+      const searches = run.game_wiki_searches ?? []
+      return searches.some(item => item.id === search.id) ? run : { ...run, game_wiki_searches: [...searches, search] }
+    }
+    case 'mcp.app': {
+      const { id, title, server, tool } = d
+      if (![id, title, server, tool].every(value => typeof value === 'string')) return run
+      return { ...run, mcp_apps: [...(run.mcp_apps ?? []).filter(app => app.id !== id), { id, title, server, tool }] }
+    }
     case 'subagent.status':
       return { ...run, tasks: run.tasks.map(task => {
         if (task.id !== ev.task_id) return task

@@ -34,6 +34,10 @@ def main(argv=None):
     parser.add_argument("--knowledge", choices=["off", "on", "compare"], default="off",
                         help="知识库模式：off 不注入知识；on 注入知识库；compare 对每题分别运行 off 与 on 对照")
     parser.add_argument("--output", required=True, help="全新输出目录，不覆盖已有数据")
+    parser.add_argument("--cloud-wiki", choices=["off", "on", "compare"], default="off",
+                        help="单独控制云端 Wiki。compare 固定本地知识，基线关闭云端，候选使用冻结索引")
+    parser.add_argument("--cloud-wiki-revision", dest="game_wiki_revision",
+                        help="复用指定 Wiki 提交 SHA。启用云端时省略将解析一次主干")
     parser.add_argument("--browser", default=os.environ.get("RUOJING_BROWSER", ""))
     parser.add_argument("--case", action="append", choices=[case["id"] for case in suite()["cases"]])
     parser.add_argument("--repeat", type=int, default=1)
@@ -135,7 +139,7 @@ def main(argv=None):
                       "api_key": os.environ["RJ_TEST_KEY"], "max_tokens": args.max_output_tokens, "temperature": .2}
     try:
         if (args.mode == "live" and not args.cassette_path and
-                (args.knowledge == "compare" or args.compare_harness or args.compare_web_skill or args.compare_agent_settings)):
+                (args.knowledge == "compare" or args.cloud_wiki == "compare" or args.compare_harness or args.compare_web_skill or args.compare_agent_settings)):
             child = benchmark_snapshot.launch(__file__, args.output, argv)
             if child is not None:
                 return child
@@ -146,6 +150,8 @@ def main(argv=None):
     passed = all(record.get("success") if args.mode == "live" else record["expected_result_verified"] for record in report["records"])
     if args.compare_harness:
         passed = passed and report["harness_comparison"]["complete"]
+    if args.cloud_wiki == "compare":
+        passed = passed and report["wiki_comparison"]["complete"]
     if args.compare_web_skill:
         passed = passed and report["skill_comparison"]["complete"]
     if args.compare_agent_settings:

@@ -20,6 +20,7 @@ from urllib.parse import quote, unquote, urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from websockets.asyncio.client import connect
+from websockets.exceptions import WebSocketException
 
 from .engines.base import _kill_tree
 from .preview import game_content_type
@@ -224,6 +225,12 @@ def game_server(root: Path, *, only_file: str | None = None, embedded_assets: bo
             with contextlib.suppress(OSError):
                 self.wfile.write(data)
 
+        def do_PUT(self):
+            raw_length = self.headers.get("Content-Length", "0")
+            if raw_length.isdecimal() and int(raw_length) <= 1_048_576:
+                self.rfile.read(int(raw_length))
+            self.send_error(501)
+
         def log_message(self, *_):
             pass
 
@@ -237,6 +244,10 @@ def game_server(root: Path, *, only_file: str | None = None, embedded_assets: bo
         server.shutdown()
         server.server_close()
         thread.join(timeout=2)
+
+
+class BrowserProtocolError(ValueError):
+    """The browser transport could not carry out an oracle command."""
 
 
 class CDP:
@@ -263,8 +274,8 @@ class CDP:
         try:
             await self.socket.send(json.dumps(message))
             return await asyncio.wait_for(future, 10)
-        except (ValueError, TimeoutError) as error:
-            raise ValueError(f"{method}：{error or '浏览器操作超时'}") from error
+        except (ValueError, TimeoutError, WebSocketException, OSError) as error:
+            raise BrowserProtocolError(f"{method}：{error or '浏览器操作超时'}") from error
         finally:
             self.pending.pop(number, None)
 
@@ -573,7 +584,7 @@ async def run_scenario(browser: str, game_dir: Path, output: Path, scenario: Pla
     entry = safe_join(game_dir, scenario.entry).relative_to(game_dir.resolve()).as_posix()
     output.mkdir(parents=True, exist_ok=True)
     result = {"name": scenario.name, "device": scenario.device, "entry": entry, "standalone": scenario.standalone,
-              "ok": False, "steps": [], "checks": [],
+              "ok": False, "evaluated": False, "steps": [], "checks": [],
               "screenshots": [], "errors": [], "blocked_requests": [], "input_actions": [], "console_logs": []}
     process = None
     with tracked_profile(result) as profile, game_server(game_dir, only_file=entry if scenario.standalone else None, allowed_files=allowed_files) as origin, (output / "browser.log").open("wb") as browser_log:
@@ -607,6 +618,7 @@ async def run_scenario(browser: str, game_dir: Path, output: Path, scenario: Pla
                             await cdp.send("Page.addScriptToEvaluateOnNewDocument", {"source":
                                 "(() => { let s=" + str(scenario.seed) + "; Math.random=()=>{s=(Math.imul(s,1664525)+1013904223)>>>0;return s/4294967296;}; })();"})
                         await cdp.send("Page.navigate", {"url": origin + "/" + quote(entry, safe="/")})
+                        result["evaluated"] = True
                         for _ in range(100):
                             if await cdp.evaluate("document.readyState") == "complete" and await cdp.evaluate("location.origin") == origin:
                                 break
@@ -713,6 +725,8 @@ async def run_scenario(browser: str, game_dir: Path, output: Path, scenario: Pla
                                     entry["screenshot"] = await capture(step.label, final=index == len(steps) - 1, step_index=index)
                                 before = after
                                 await observe_models()
+                            except BrowserProtocolError:
+                                raise
                             except (ValueError, TimeoutError) as error:
                                 entry["error"] = str(error)
                                 result["errors"].append(str(error))
@@ -733,7 +747,10 @@ async def run_scenario(browser: str, game_dir: Path, output: Path, scenario: Pla
                                     await cdp.send("Browser.close", session=False)
                             finally:
                                 await cdp.close()
-        except (ValueError, OSError, TimeoutError) as error:
+        except (BrowserProtocolError, WebSocketException, OSError, TimeoutError) as error:
+            result["evaluated"] = False
+            result["errors"].append(str(error) or "试玩超时")
+        except ValueError as error:
             result["errors"].append(str(error) or "试玩超时")
         finally:
             if process and process.returncode is None:

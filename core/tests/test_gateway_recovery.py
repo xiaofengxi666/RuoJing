@@ -168,3 +168,79 @@ def test_post_tool_heartbeat_expires_but_slow_reasoning_can_finish(monkeypatch):
         finally:
             server.shutdown()
             thread.join()
+
+
+def test_post_tool_wait_is_configured_or_calibrated_from_observed_first_events(monkeypatch):
+    from ruojing import llm
+
+    monkeypatch.setattr(llm, "_post_tool_latency", {})
+    url, model = "http://fixture.invalid/v1/chat/completions", "fixture"
+    assert llm.post_tool_wait({}, url, model, 300) == (300, "default")
+    for wait_ms in (800, 1200, 900, 1500):
+        llm.record_post_tool_latency(url, model, wait_ms)
+    assert llm.post_tool_wait({}, url, model, 300) == (300, "default")  # 样本不足时不缩短
+    llm.record_post_tool_latency(url, model, 1000)
+    assert llm.post_tool_wait({}, url, model, 300) == (llm.POST_TOOL_MIN_WAIT, "calibrated")
+    for _ in range(20):
+        llm.record_post_tool_latency(url, model, 30_000)
+    assert llm.post_tool_latency_profile(url, model)["p95_ms"] == 30_000
+    assert llm.post_tool_wait({}, url, model, 300) == (90.0, "calibrated")
+    assert llm.post_tool_wait({}, url, model, 60) == (60, "calibrated")
+    assert llm.post_tool_wait({}, url, "other-model", 300) == (300, "default")
+    assert llm.post_tool_wait({"post_tool_first_event_timeout": 45}, url, model, 300) == (45.0, "llm.post_tool_first_event_timeout")
+
+
+def test_short_post_tool_wait_backs_off_so_slow_prefill_is_not_cut_twice(monkeypatch):
+    monkeypatch.setenv("NO_PROXY", "127.0.0.1,localhost")
+    monkeypatch.setattr("ruojing.llm.retry_delay", lambda *_: 0)
+    submissions = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            submissions.append(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
+            beats = 24 if len(submissions) == 1 else 10
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.end_headers()
+            try:
+                self.wfile.write(frame({"role": "assistant"}).encode())
+                for _ in range(beats):
+                    self.wfile.write(b": heartbeat\n\n")
+                    self.wfile.flush()
+                    time.sleep(.05)
+                self.wfile.write(frame({"content": "done"}, "stop").encode())
+            except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+                pass  # The client abandoned the heartbeat-only attempt.
+
+        def log_message(self, *args):
+            pass
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        async def run():
+            config = dict(model="fixture", base_url=f"http://127.0.0.1:{server.server_port}/v1",
+                          post_tool_first_event_timeout=.4)
+            model = OpenAICompatible(lambda: config, timeout=5, retries=0, stream_retries=1)
+            record = {}
+            messages = [{"role": "assistant", "tool_calls": [{"id": "a", "type": "function",
+                         "function": {"name": "write_file", "arguments": "{}"}}]},
+                        {"role": "tool", "tool_call_id": "a", "content": "saved"}]
+            try:
+                result = await tracked_chat(record, model, messages)
+            finally:
+                await model.aclose()
+            waits = record["post_tool_waits"]
+            assert result.content == "done" and result.retries == 1
+            assert [wait["first_event"] for wait in waits] == [None, "content"]
+            assert [wait["limit_ms"] for wait in waits] == [400, 800]
+            assert [wait["limit_source"] for wait in waits] == ["llm.post_tool_first_event_timeout",
+                                                                 "llm.post_tool_first_event_timeout+backoff"]
+            # 首次只等 0.4 秒就补发，远早于 5 秒的整体读超时。
+            assert 350 <= waits[0]["wait_ms"] < 2000
+            assert len(submissions) == 2 and submissions[0] == submissions[1]
+        try:
+            asyncio.run(run())
+        finally:
+            server.shutdown()
+            thread.join()

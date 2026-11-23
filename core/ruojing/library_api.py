@@ -255,6 +255,7 @@ class ModelTest(BaseModel):
     base_url: str = Field(max_length=1000)
     api_key: str = Field(max_length=2000)
     model: str = Field(min_length=1, max_length=200)
+    role: str | None = Field(None, pattern=r"^[a-z][a-z0-9_]{0,79}$")
 
 
 @router.post("/settings/model/test")
@@ -263,12 +264,19 @@ async def test_model(request: Request, body: ModelTest):
     parsed = urlparse(body.base_url)
     if parsed.scheme not in {"http", "https"} or not parsed.hostname:
         raise HTTPException(422, "请填写完整的 HTTP 服务地址")
-    cfg = body.model_dump()
+    cfg = body.model_dump(exclude={"role"})
     if cfg["api_key"] == "***":
         settings = request.app.state.services.settings
-        if body.base_url.rstrip("/") != settings.get("llm.base_url", "").rstrip("/"):
-            raise HTTPException(422, "服务地址已变化，请重新填写该服务的 API Key 后再测试")
-        cfg["api_key"] = settings.get("llm.api_key", "")
+        if body.role:
+            saved = next((item for item in settings.get("llm.expert_connections", [])
+                          if item["role"] == body.role), None)
+            if not saved or body.base_url.strip().rstrip("/") != saved["base_url"].strip().rstrip("/"):
+                raise HTTPException(422, "专家服务地址已变化，请重新填写该专家的 API Key 后再测试")
+            cfg["api_key"] = saved.get("api_key", "")
+        else:
+            if body.base_url.rstrip("/") != settings.get("llm.base_url", "").rstrip("/"):
+                raise HTTPException(422, "服务地址已变化，请重新填写该服务的 API Key 后再测试")
+            cfg["api_key"] = settings.get("llm.api_key", "")
     cfg.update(temperature=0, max_tokens=32)
     started = time.perf_counter()
     svc = request.app.state.services

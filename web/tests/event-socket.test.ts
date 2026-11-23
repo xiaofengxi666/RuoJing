@@ -61,6 +61,8 @@ test('heartbeats detect a stalled connection and reconnect with a fresh ticket f
   const second = Socket.all[1]
   const granted = new URL(second.url)
   granted.searchParams.delete('__ticket')
+  assert.equal(granted.searchParams.get('replay'), 'true')
+  granted.searchParams.delete('replay')
   assert.equal(granted.href, wsUrl('prj_one'))
   assert.notEqual(second.url, first.url)
   second.open()
@@ -68,6 +70,37 @@ test('heartbeats detect a stalled connection and reconnect with a fresh ticket f
   client.close()
   assert.equal(intervals.size, 0)
   assert.equal(timeouts.size, 0)
+})
+
+test('resumes with the last delivered sequence and refreshes once only when a snapshot is required', async () => {
+  const seen: string[] = []
+  const client = new EventSocket('prj_one', event => seen.push(event.type))
+  await settled()
+  const first = Socket.all[0]
+  first.open()
+  first.message({ type: 'connection.ready', instance: 'first', cursor: 7, refresh: 'initial' })
+  first.message({ seq: 12, type: 'asset.created' })
+  first.close()
+  ;[...timeouts.values()][0]()
+  await settled()
+  const next = Socket.all[1]
+  const params = new URL(next.url).searchParams
+  assert.equal(params.get('after'), '12')
+  assert.equal(params.get('instance'), 'first')
+  next.open()
+  next.message({ type: 'connection.ready', instance: 'first', cursor: 12, refresh: null })
+  next.message({ seq: 12, type: 'asset.created' })
+  next.message({ seq: 15, type: 'run.status' })
+  assert.deepEqual(seen, ['connection.restored', 'asset.created', 'run.status'])
+  next.close()
+  ;[...timeouts.values()].at(-1)!()
+  await settled()
+  const restarted = Socket.all[2]
+  restarted.open()
+  restarted.message({ type: 'connection.ready', instance: 'new', cursor: 3, refresh: 'instance_changed' })
+  restarted.message({ seq: 4, type: 'run.status' })
+  assert.deepEqual(seen.slice(3), ['connection.restored', 'run.status'])
+  client.close()
 })
 
 test('pong acknowledges liveness and events continue to arrive', async () => {

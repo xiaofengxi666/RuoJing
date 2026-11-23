@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import {
   ArrowRight,
   ArrowUpRight,
@@ -26,7 +26,10 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import { useMeta } from '../meta'
-import { api, errMsg } from '../api'
+import { useComposerSkills } from './useComposerSkills'
+import { prepareSkillInputs, selectSkill } from '../skill-inputs'
+import SkillParameterFields from './SkillParameterFields'
+import type { SkillInputValues } from '../types'
 import type { Dimension, GameQuality, Project, ProductionRoute, RunMode, Skill, TeamProfile, WorkflowMode } from '../types'
 import { productionRouteIssue, routeForEngine } from '../production-route'
 import ProductionRouteSelect from './ProductionRouteSelect'
@@ -75,6 +78,7 @@ export type CreationRequest = {
   generation_options?: GenerationOptions
   role?: string
   skill_ids?: string[]
+  skill_inputs?: SkillInputValues[]
   team_id?: string
   review_plan?: boolean
   goal_mode?: boolean
@@ -211,10 +215,9 @@ export default function HomePage({ projects, busy, onStart, onOpenProject, onPro
   const [validationBrief, setValidationBrief] = useState<ValidationBrief | null>(null)
   const validationError = briefError(validationBrief)
   const [starterId, setStarterId] = useState<string | null>(null)
-  const [skillId, setSkillId] = useState<string | null>(null)
-  const [skills, setSkills] = useState<Skill[] | null>(null)
-  const [skillsLoading, setSkillsLoading] = useState(true)
-  const [skillsError, setSkillsError] = useState('')
+  const [skillDraft, setSkillDraft] = useState<SkillInputValues>()
+  const skillId = skillDraft?.skill_id ?? null
+  const { skills, loading: skillsLoading, error: skillsError, reload: loadSkills } = useComposerSkills()
   const [skillMenu, setSkillMenu] = useState<{ query: string; index: number } | null>(null)
   const [launcher, setLauncher] = useState<'skills' | 'starters'>('skills')
   const [engineId, setEngineId] = useState(() => initialTeam?.engine ?? localStorage.getItem(HOME_ENGINE_KEY) ?? '')
@@ -236,28 +239,6 @@ export default function HomePage({ projects, busy, onStart, onOpenProject, onPro
   const [role, setRole] = useState('')
   // 本次提交是否还在进行：成功会离开首页，留在首页时 busy 结束即没能出发（星灵据此反应）
   const [launched, setLaunched] = useState(false)
-  const loadId = useRef(0)
-
-  const loadSkills = useCallback(async () => {
-    const id = ++loadId.current
-    setSkillsLoading(true)
-    setSkillsError('')
-    try {
-      const items = await api.skills()
-      if (id === loadId.current) setSkills(items)
-    } catch (e) {
-      if (id === loadId.current) setSkillsError(errMsg(e))
-    } finally {
-      if (id === loadId.current) setSkillsLoading(false)
-    }
-  }, [])
-
-  useEffect(() => {
-    void loadSkills()
-    const refresh = () => { void loadSkills() }
-    window.addEventListener('focus', refresh)
-    return () => { ++loadId.current; window.removeEventListener('focus', refresh) }
-  }, [loadSkills])
 
   useEffect(() => {
     if (!skillMenu) return
@@ -321,6 +302,7 @@ export default function HomePage({ projects, busy, onStart, onOpenProject, onPro
 
   const starter = STARTERS.find((s) => s.id === starterId)
   const skill = skills?.find(s => s.id === skillId)
+  const preparedSkill = prepareSkillInputs(skill, skillDraft)
   const SkillIcon = skill ? skillIcon(skill) : Blocks
   // The backend adapts engine-specific experts before validating Skill scope.
   const fittedRole = (id: string, targetEngine: string) => {
@@ -334,7 +316,7 @@ export default function HomePage({ projects, busy, onStart, onOpenProject, onPro
   const skillIndex = Math.min(skillMenu?.index ?? 0, Math.max(skillMatches.length - 1, 0))
   const skillIssue = !skillId ? '' : !skill || !skill.enabled ? '所选 Skill 已停用或删除，请重新选择。'
     : skill.engines.length && !skill.engines.includes(engineId) ? `「${skill.name}」适用于 ${skill.engines.map(engineShort).join('、')}，请调整引擎或重新选择 Skill。`
-    : mode === 'expert' && skill.roles.length && !skill.roles.includes(effectiveRole) ? `「${skill.name}」不适用于当前引擎下的${roles.find(item => item.id === effectiveRole)?.name || '专家'}，请调整引擎、专家或 Skill。` : ''
+    : mode === 'expert' && skill.roles.length && !skill.roles.includes(effectiveRole) ? `「${skill.name}」不适用于当前引擎下的${roles.find(item => item.id === effectiveRole)?.name || '专家'}，请调整引擎、专家或 Skill。` : preparedSkill.error ?? ''
   const slashQuery = /^\/[^\s]*$/.test(prompt)
   const expertMenu = useExpertMenu({ engine: engineId, mode, role, teamId, experts, disabled: busy,
     onMode: value => { setMode(value); if (value === 'agent' || value === 'expert' && workflow === 'direct') setWorkflow('auto') },
@@ -364,7 +346,7 @@ export default function HomePage({ projects, busy, onStart, onOpenProject, onPro
 
   const chooseSkill = (s: Skill, fill = false) => {
     if (busy || !s.enabled) return
-    setSkillId(s.id)
+    setSkillDraft(previous => previous?.skill_id === s.id && previous.version === s.version ? previous : selectSkill(s))
     setStarterId(null)
     setPrompt(current => {
       const kept = /^\/[^\s]*$/.test(current) ? '' : current
@@ -384,7 +366,7 @@ export default function HomePage({ projects, busy, onStart, onOpenProject, onPro
   }
 
   const autoSkills = () => {
-    setSkillId(null)
+    setSkillDraft(undefined)
     setSkillMenu(null)
     setPrompt(current => /^\/[^\s]*$/.test(current) ? '' : current)
     input.current?.focus()
@@ -407,7 +389,7 @@ export default function HomePage({ projects, busy, onStart, onOpenProject, onPro
         return
       }
     }
-    if (e.currentTarget === input.current && e.key === 'Backspace' && skillId && e.currentTarget.selectionStart === 0 && e.currentTarget.selectionEnd === 0) { setSkillId(null); return }
+    if (e.currentTarget === input.current && e.key === 'Backspace' && skillId && e.currentTarget.selectionStart === 0 && e.currentTarget.selectionEnd === 0) { setSkillDraft(undefined); return }
     if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); submit() }
   }
 
@@ -433,7 +415,7 @@ export default function HomePage({ projects, busy, onStart, onOpenProject, onPro
     if (!canSend || validationError) return
     setSkillMenu(null)
     setLaunched(true)
-    onStart({ prompt: prompt.trim(), permission_mode: permission.mode, creation_stage: creationStage, validation_brief: normalizeBrief(validationBrief), engine: engineId, dimension, mode, workflow, production_route: productionRoute, expert_roles: (mode === 'team' || mode === 'auto') && !teamId ? expertRoles ?? undefined : undefined, generation_options: generation, workflow_steps: workflow === 'custom' ? workflowSteps : undefined, quality: ['web', 'dsl'].includes(engineId) ? quality : undefined, role: mode === 'expert' ? role : undefined, skill_ids: skillId ? [skillId] : undefined, team_id: mode === 'team' && teamId ? teamId : undefined, review_plan: runMode.reviewPlan, goal_mode: runMode.goalMode, knowledge_enabled: knowledge.enabled, attachments: attachments.items.length ? attachments.items : undefined })
+    onStart({ prompt: prompt.trim(), permission_mode: permission.mode, creation_stage: creationStage, validation_brief: normalizeBrief(validationBrief), engine: engineId, dimension, mode, workflow, production_route: productionRoute, expert_roles: (mode === 'team' || mode === 'auto') && !teamId ? expertRoles ?? undefined : undefined, generation_options: generation, workflow_steps: workflow === 'custom' ? workflowSteps : undefined, quality: ['web', 'dsl'].includes(engineId) ? quality : undefined, role: mode === 'expert' ? role : undefined, skill_ids: preparedSkill.skill_ids, skill_inputs: preparedSkill.skill_inputs, team_id: mode === 'team' && teamId ? teamId : undefined, review_plan: runMode.reviewPlan, goal_mode: runMode.goalMode, knowledge_enabled: knowledge.enabled, attachments: attachments.items.length ? attachments.items : undefined })
   }
 
   const godot = engines.find((e) => e.id === 'godot')
@@ -469,6 +451,7 @@ export default function HomePage({ projects, busy, onStart, onOpenProject, onPro
             <small>{skill.description}</small>
           </div>
         )}
+        {skill && skillDraft && <SkillParameterFields skill={skill} draft={skillDraft} disabled={busy} onChange={setSkillDraft}/>}
         {starter && <div className="composer-skill"><span className="skill-tag"><starter.icon size={14}/><span className="skill-tag-kind">模板</span>{starter.name}<button type="button" disabled={busy} aria-label={`移除模板 ${starter.name}`} onClick={() => setStarterId(null)}><X size={12}/></button></span><small>{starter.desc}</small></div>}
         {skillIssue && <div className="home-skill-issue" role="alert"><span>{skillIssue}</span><button type="button" disabled={busy} onClick={autoSkills}>恢复自动匹配</button></div>}
         {attachments.chips}

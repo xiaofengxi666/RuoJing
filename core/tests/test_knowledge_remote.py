@@ -1,5 +1,6 @@
 import asyncio
 import base64
+import hashlib
 import json
 import threading
 
@@ -270,3 +271,70 @@ def test_task_opt_out_does_not_offer_retrieval_tools(services):
     run = asyncio.run(run())
     assert offered and 'search_knowledge' not in offered and 'read_knowledge' not in offered
     assert run['context']['skills'] and not run.get('knowledge_reads')
+
+
+@pytest.mark.parametrize(('knowledge', 'wiki', 'pin', 'expected'), [
+    (True, None, None, True), (False, None, None, False),
+    (True, False, None, False), (False, True, 'd' * 40, True),
+])
+def test_expert_request_uses_frozen_wiki(services, monkeypatch, knowledge, wiki, pin, expected):
+    from conftest import call, reply, tool_results
+    from ruojing import game_wiki
+    from ruojing.runtime.team import Team
+    from ruojing.submissions import RunInput
+
+    head = 'e' * 40
+    original = pin or head
+    branch_reads, index_refs, requests, results = [], [], [], []
+    def serve(request):
+        if request.url.path.endswith('/branches/main'):
+            branch_reads.append(head)
+            return httpx.Response(200, json={'commit': {'id': head}})
+        assert request.url.path.endswith('/contents/search/index.json')
+        ref = request.url.params['ref']
+        index_refs.append(ref)
+        raw = json.dumps([{'title': 'CharacterBody2D', 'topic': '移动', 'excerpt': ref,
+                           'path': 'wiki/classes/body.md'}]).encode()
+        return httpx.Response(200, json={
+            'type': 'file', 'path': 'search/index.json', 'encoding': 'base64',
+            'sha': hashlib.sha1(b'blob ' + str(len(raw)).encode() + b'\0' + raw).hexdigest(),
+            'content': base64.b64encode(raw).decode(),
+        })
+    monkeypatch.setattr(game_wiki, '_client', lambda: httpx.Client(transport=httpx.MockTransport(serve)))
+    def model(messages, tools):
+        nonlocal head
+        requests.append([tool['function']['name'] for tool in tools])
+        head = 'b' * 40  # main advances after submission and before the first tool call
+        if len(requests) == 1 and 'search_game_wiki' in requests[0]:
+            return reply('', call('search_game_wiki', platform='godot', query='CharacterBody2D'))
+        results.extend(tool_results(messages))
+        return reply('完成查阅')
+
+    svc = services(model)
+    pid = svc.storage.create_project('Godot 专家知识查询', 'godot', '2d')['id']
+    team = Team(svc)
+    async def run():
+        started = team.gateway.submit(pid, RunInput(prompt='查询角色移动文档', mode='expert', role='godot_engineer',
+            knowledge_enabled=knowledge, game_wiki_enabled=wiki, game_wiki_revision=pin))
+        await team.active[started['id']]
+        return svc.storage.find_run(started['id'])
+
+    finished = asyncio.run(run())
+    frozen = finished['context']
+    assert requests and ('search_game_wiki' in requests[0]) is expected
+    assert frozen['knowledge_enabled'] is knowledge and frozen['game_wiki_enabled'] is expected
+    assert frozen['game_wiki_revision'] == (original if expected else None)
+    assert branch_reads == ([original] if expected and not pin else [])
+    assert index_refs == ([original] if expected else [])
+    if expected:
+        assert any(f'/blob/{original}/wiki/classes/body.md' in text for text in results)
+        [search] = finished['game_wiki_searches']
+        [receipt] = [e['data']['receipt']['game_wiki_search'] for e in finished['events']
+                     if e['type'] == 'tool.completed' and e['data']['tool'] == 'search_game_wiki']
+        assert receipt == search
+        assert (search['query'], search['platform'], search['version'], search['revision']) == (
+            'CharacterBody2D', 'godot', '4.7', original)
+        assert search['sources'] == [dict(title='CharacterBody2D', url=f'{game_wiki.WIKI_URL}/blob/{original}/wiki/classes/body.md',
+                                         index_url=f'{game_wiki.WIKI_URL}/blob/{original}/search/index.json')]
+    else:
+        assert not finished.get('game_wiki_searches')

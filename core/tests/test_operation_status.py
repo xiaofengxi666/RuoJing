@@ -225,7 +225,8 @@ def test_project_doctor_checks_engineer_canvas_and_fusion_request_models(tmp_pat
         report = http.get(path + "/doctor").json()
         assert report["models"][0]["source"] == "llm.role_models.engineer" and report["checks"][1]["status"] == "fail"
         ctx = ToolContext(svc, pid, role="web_engineer")
-        model, sent = client(monkeypatch, [httpx.Response(200, text=event({"content": "done"}, "stop")) for _ in range(4)])
+        model, sent = client(monkeypatch, [httpx.Response(200, text=event({"content": "done"}, "stop"))
+                                           for _ in range(1 + len(svc.roles))])
         model._config = lambda: svc.settings.section("llm")
         def dispatch():
             return asyncio.run(Agent(svc.roles[ctx.role], model, registry, ctx, system="fixture").run("check route"))
@@ -244,7 +245,62 @@ def test_project_doctor_checks_engineer_canvas_and_fusion_request_models(tmp_pat
         for item in http.get(path + "/doctor?scope=team").json()["models"]:
             ctx.role = item["role"]
             assert dispatch().status == "completed"
-            assert item["model"] == sent[-1]["model"] == ("worker" if ctx.role == "web_engineer" else "lead")
+            assert item["model"] == sent[-1]["model"] == ("lead" if ctx.role in {"producer", "qa"} else "worker")
+
+
+def test_project_doctor_follows_chosen_expert_single_agent_and_custom_team(tmp_path, monkeypatch, capsys):
+    from ruojing import cli
+
+    monkeypatch.setenv("RUOJING_HOME", str(tmp_path))
+    with creator_client(monkeypatch) as http:
+        svc = http.app.state.services
+        pid = http.post("/api/projects", json={"name": "members", "engine": "web", "dimension": "2d"}).json()["id"]
+        svc.settings.update({"llm": {"base_url": "http://localhost/v1", "model": "default-model",
+                                     "role_models": {"engineer": "engineer-model", "qa": "qa-model"}}})
+        path = f"/api/projects/{pid}/doctor"
+        designer = http.get(path + "?role=designer").json()
+        assert designer["role"] == "designer"
+        assert designer["models"] == [dict(role="designer", model="default-model", source="llm.model", node_ids=[])]
+        # Engine-specific engineers are swapped exactly like a single-expert run.
+        swapped = http.get(path + "?role=godot_engineer").json()["models"][0]
+        assert swapped == dict(role="web_engineer", model="engineer-model", source="llm.role_models.engineer", node_ids=[])
+        assert http.get(path + "?role=missing").status_code == 422
+        assert http.get(path + "?scope=team&role=designer").status_code == 422
+        agent = http.get(path + "?scope=agent").json()
+        assert agent["models"] == [dict(role="agent", model="engineer-model", source="llm.role_models.engineer", node_ids=[])]
+        assert agent["checks"][0]["name"].startswith("创作智能体")
+
+        svc.storage.update_project(pid, expert_roles=["web_engineer", "qa"])
+        default = http.get(path + "?scope=team").json()
+        assert {item["role"] for item in default["models"]} == {"producer", "web_engineer", "qa"}
+        team = http.post("/api/teams", json=dict(name="关卡小队", description="合成夹具", engine="web", instructions="",
+                         members=[dict(role=r) for r in ("producer", "web_engineer", "qa", "designer")],
+                         skill_ids=[], enabled=True))
+        assert team.status_code == 201, team.text
+        tid = team.json()["id"]
+        custom = http.get(path + f"?scope=team&team_id={tid}").json()
+        assert custom["team_id"] == tid
+        roles = [item["role"] for item in custom["models"]]
+        assert roles[0] == "producer" and set(roles) == {"producer", "web_engineer", "qa", "designer", "playtester"}
+        qa = next(item for item in custom["models"] if item["role"] == "playtester")
+        assert qa["source"] == "llm.role_models.qa"
+        assert next(c for c in custom["checks"] if c["id"] == "team")["detail"].startswith("关卡小队")
+        assert http.get(path + "?scope=team&team_id=team_missing").status_code == 422
+
+        class Client:
+            def request(self, method, url):
+                return http.request(method, url).json()
+        monkeypatch.setattr(cli, "CoreClient", lambda url: Client())
+        monkeypatch.setattr(svc.engines["web"], "browser", lambda: "browser.exe")
+        for flag in ("--team", "--team-id"):
+            assert cli.main(["doctor", "--project", pid, "--scope", "team", flag, tid, "--json"]) == 0
+            assert json.loads(capsys.readouterr().out)["team_id"] == tid
+        assert cli.main(["doctor", "--project", pid, "--role", "designer", "--json"]) == 0
+        assert json.loads(capsys.readouterr().out)["role"] == "designer"
+        svc.settings.update({"llm": {"team_fusion": dict(enabled=True, lead_model="lead", executor_model="worker")}})
+        svc.storage.update_project(pid, expert_roles=["web_engineer"])
+        fusion = http.get(path + "?scope=team").json()
+        assert fusion["status"] == "fail" and next(c for c in fusion["checks"] if c["id"] == "fusion")["status"] == "fail"
 
 
 @pytest.mark.parametrize("status", [401, 429, 503])

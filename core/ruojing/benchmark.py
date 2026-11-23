@@ -13,7 +13,8 @@ from collections import Counter
 from pathlib import Path
 
 from .cassette import CassetteModel
-from . import benchmark_snapshot
+from .benchmark_data import benchmark_directory
+from . import benchmark_snapshot, game_wiki
 from .builtin_skills import BUILTIN_SKILLS
 from .config import DEFAULTS
 from .harness_benchmark import comparison, conditions, execution_order, freeze, markdown as harness_markdown, provenance
@@ -27,7 +28,7 @@ from .runtime.harness import digest as harness_digest
 from .services import Services
 from .storage import _atomic_write
 
-SUITE_PATH = Path(__file__).resolve().parents[1] / "benchmarks/web-v1.json"
+SUITE_PATH = benchmark_directory() / "web-v1.json"
 FIXTURE = SUITE_PATH.parent / "fixtures/grid"
 INPUT_FIXTURE = SUITE_PATH.parent / "fixtures/input-module"
 KNOWLEDGE_MODES = ("off", "on")
@@ -69,7 +70,7 @@ def validate_task_inputs(spec, args):
                 raise ValueError(f"任务 {case['id']} 缺少唯一、完整的知识规范：{title}")
         if required:
             required_cases.append(case["id"])
-    comparing = any(getattr(args, key, None) for key in
+    comparing = getattr(args, "cloud_wiki", "off") == "compare" or any(getattr(args, key, None) for key in
                     ("compare_harness", "compare_web_skill", "compare_agent_settings"))
     baseline_version = getattr(args, "baseline_skill_version", None)
     if baseline_version is not None and (baseline_version < 1 or not getattr(args, "compare_web_skill", None)):
@@ -292,6 +293,7 @@ async def evaluate(browser, root, output, groups):
             observed_labels = {check["label"] for check in result["checks"]}
             save(folder / "report.json", result)
             results.append({"device": device, "scenario": scenario.name, "ok": result["ok"],
+                            "evaluated": result.get("evaluated", bool(result.get("initial") or result.get("checks"))),
                             "runtime_ok": runtime_ok,
                             "runtime_errors": len(errors) if isinstance(errors, list) else None,
                             "failed_assertions": [check["label"] for check in result["checks"] if not check["passed"]],
@@ -303,6 +305,7 @@ async def evaluate(browser, root, output, groups):
         except OSError:
             checks["contract/main-preserved"] = False
     return {"metrics_version": 2,
+            "evaluated": bool(results) and all(scene["evaluated"] for scene in results),
             "passed": bool(checks) and all(checks.values()) and all(scene["ok"] for scene in results),
             "checks": checks, "scenarios": results}
 
@@ -455,15 +458,19 @@ def _rollup(rows):
     total_tokens = (prompt_tokens + completion_tokens) if prompt_tokens is not None and completion_tokens is not None else None
     recovery = {name: sum(r[name] for r in rows) if rows and all(type(r.get(name)) is int and r[name] >= 0 for r in rows)
                 else None for name in ("repair_rounds", "replans", "repeated_failures", "session_resumes", "agent_sessions",
-                                       "play_game_calls", "review_playtest_calls")}
+                                       "play_game_calls", "review_playtest_calls", "discovery_rounds", "first_input_tokens")}
     # 服务商未逐次报告缓存命中时保持未知，不把缺失当作零命中。
     cached = (sum(r["cached_prompt_tokens"] for r in rows) if prompt_tokens is not None
               and all(type(r.get("cached_prompt_tokens")) is int for r in rows) else None)
     recovery.update(cached_prompt_tokens=cached, uncached_prompt_tokens=prompt_tokens - cached if cached is not None else None)
+    oracle_missing = sum(r.get("error_type") == "OracleUnavailable" or (r.get("after") or {}).get("evaluated") is False
+                         for r in rows)
     return {"attempts": len(rows), "successes": sum(bool(r.get("success")) for r in rows),
-            "success_rate": sum(bool(r.get("success")) for r in rows) / len(rows) if rows else None,
+            "oracle_unavailable": oracle_missing,
+            "success_rate": sum(bool(r.get("success")) for r in rows) / len(rows) if rows and not oracle_missing else None,
             "modification_attempts_with_baseline": len(modifications),
-            "regression_rate": sum(bool(r["regression"]["regressed_checks"]) for r in modifications) / len(modifications) if modifications else None,
+            "regression_rate": sum(bool(r["regression"]["regressed_checks"]) for r in modifications) / len(modifications)
+            if modifications and not oracle_missing else None,
             "human_interventions": sum(r.get("human_interventions", 0) for r in rows),
             "model_requests": sum(r.get("model_requests", 0) for r in rows),
             "prompt_tokens": prompt_tokens, "completion_tokens": completion_tokens, "total_tokens": total_tokens,
@@ -504,8 +511,12 @@ def summarize(records):
 
 
 async def run_case(case, spec, output, browser, config, args, knowledge_mode="off", *, skill=None, on_model_call=None,
-                   harness=None, agent_overrides=None):
+                   harness=None, agent_overrides=None, game_wiki_revision=None):
     started = time.monotonic()
+    engine = spec.get("engine", "web")
+    godot = engine == "godot"
+    if godot:
+        from . import godot_skill_benchmark
     meter = model = MeteredModel(config, args.max_requests, on_call=on_model_call)
     cassette = getattr(args, "cassette_path", None)
     if cassette:
@@ -519,12 +530,13 @@ async def run_case(case, spec, output, browser, config, args, knowledge_mode="of
     svc.settings.update({"llm": {**model_options, **({"base_url": config["base_url"]} if config.get("base_url") else {}),
                          "model": config["model"], "vision_model": config["model"], "task_models": task_models},
                          "concurrency": {"tasks": 1, "llm": 1},
-                         "engines": {"browser_path": browser}, "agent": {"max_steps": 20,
+                         "engines": {"godot_path" if godot else "browser_path": browser}, "agent": {"max_steps": 20,
                          "max_run_tokens": getattr(args, "max_run_tokens", 0), **(agent_overrides or {})}})
     svc.reload()
     team = Team(svc)
     replayed = getattr(args, "cassette_mode", "") == "replay"
-    record = {"case": case["id"], "kind": case["kind"], "mode": "live", "knowledge_mode": knowledge_mode,
+    record = {"case": case["id"], "kind": case["kind"], "engine": engine, "mode": "live", "knowledge_mode": knowledge_mode,
+              "game_wiki_enabled": game_wiki_revision is not None, "game_wiki_revision": game_wiki_revision,
               "execution_mode": getattr(args, "execution_mode", "team"), "task_models": task_models,
               "quality": getattr(args, "quality", "medium"),
               "generation_options": getattr(args, "generation_options", None),
@@ -541,18 +553,25 @@ async def run_case(case, spec, output, browser, config, args, knowledge_mode="of
     record.update(conditions_sha=harness_digest(conditions(config, args)), suite_sha=spec["sha256"])
     before = None
     try:
-        project = svc.storage.create_project(case["id"], "web", "2d")
+        project = svc.storage.create_project(case["id"], engine, "2d")
         pid = project["id"]
         if isinstance(model, CassetteModel):
             model.bind("project", pid)
         svc.ensure_scaffold(pid)
         root = svc.storage.game_dir(pid)
         if case["seed"]:
-            seed_game(root, case["seed"])
-            before = await evaluate(browser, root, output / "before", ["core"])
+            if godot:
+                godot_skill_benchmark.seed(root, case["seed"], spec["seed_source"])
+                before = await godot_skill_benchmark.evaluate(browser, root, output / "before", case, spec["oracle_source"])
+                failed_checks = {key for key, passed in before["checks"].items() if not passed}
+                valid_seed = failed_checks == set(case["expected_seed_failures"])
+            else:
+                seed_game(root, case["seed"])
+                before = await evaluate(browser, root, output / "before", ["core"])
+                valid_seed = expected_seed_result(before, case["seed"])
             record["before"] = before
-            if not expected_seed_result(before, case["seed"]):
-                record["error_type"] = "InvalidBaseline"
+            if not valid_seed:
+                record["error_type"] = "OracleUnavailable" if before.get("evaluated") is False else "InvalidBaseline"
                 return record
         record["project_id"] = pid
         record["seeded_knowledge_ids"] = seed_knowledge(svc, pid, spec, knowledge_mode == "on")
@@ -567,12 +586,18 @@ async def run_case(case, spec, output, browser, config, args, knowledge_mode="of
             installed = svc.workspaces.save_skill(pid, SkillInput.model_validate(skill)) if skill else None
         prompt = case["prompt"] + "\n固定验收规格：\n" + spec["contract"]
         run = team.start(pid, prompt, mode=record["execution_mode"], quality=record["quality"],
-                         role="web_engineer" if record["execution_mode"] == "expert" else None,
+                         knowledge_enabled=knowledge_mode == "on", game_wiki_enabled=record["game_wiki_enabled"],
+                         game_wiki_revision=game_wiki_revision,
+                         role=f"{engine}_engineer" if record["execution_mode"] == "expert" else None,
                          harness_id=harness.id if harness is not None else "default",
                          production_route=record["production_route"], generation_options=record["generation_options"])
         if isinstance(model, CassetteModel):
             model.bind("run", run["id"])
         record["run_id"] = run["id"]
+        for field in ("game_wiki_enabled", "game_wiki_revision"):
+            if run["context"].get(field) != record[field]:
+                record["error_type"] = "WikiConditionMismatch"
+                return record
         record.update({key: run[key] for key in ("harness_id", "harness_sha", "runtime_sha", "tool_schema_sha") if key in run})
         generation_started = time.monotonic()
         try:
@@ -587,6 +612,8 @@ async def run_case(case, spec, output, browser, config, args, knowledge_mode="of
         started_tools = Counter(event["data"]["tool"] for event in svc.storage.iter_run_events(pid, run["id"])
                                 if event["type"] == "tool.started")
         record.update(play_game_calls=started_tools["play_game"], review_playtest_calls=started_tools["review_playtest"])
+        record["discovery_rounds"] = sum(call.get("discovery_round") is True for calls in
+                                         run.get("session_model_calls", {}).values() for call in calls)
         failures = refresh_failures(run)
         record.update(repair_rounds=run.get("recovery", {}).get("fixes", 0),
                       replans=run.get("recovery", {}).get("replans", 0),
@@ -607,6 +634,7 @@ async def run_case(case, spec, output, browser, config, args, knowledge_mode="of
         record["routing"] = run.get("routing")
         record["human_interventions"] = len(run.get("steering", []))
         reads = run.get("knowledge_reads", [])
+        record["game_wiki_searches"] = run.get("game_wiki_searches", [])
         record["knowledge_reads_count"] = len(reads)
         record["knowledge_read_chars"] = sum(item.get("chars", 0) for item in reads)
         record["context_knowledge_count"] = len(run.get("context", {}).get("knowledge", []))
@@ -614,9 +642,15 @@ async def run_case(case, spec, output, browser, config, args, knowledge_mode="of
         record["context_index_count"] = len(run.get("context", {}).get("knowledge_index", []))
         record["after_revision"] = svc.storage.game_revision(pid)
         static = await svc.engine_for(project).validate(root)
-        after = await evaluate(browser, root, output / "after", case["acceptance"])
-        record.update(before=before, after=after, regression=regression(before, after), static=static.public())
-        record["success"] = run["status"] == "completed" and static.ok and after["passed"]
+        after = (await godot_skill_benchmark.evaluate(browser, root, output / "after", case, spec["oracle_source"]) if godot
+                 else await evaluate(browser, root, output / "after", case["acceptance"]))
+        if after.get("evaluated") is False:
+            record["error_type"] = "OracleUnavailable"
+        else:
+            record["regression"] = regression(before, after)
+        record.update(before=before, after=after, static=static.public())
+        record["success"] = None if record.get("error_type") == "OracleUnavailable" else (
+            run["status"] == "completed" and static.ok and after["passed"])
         save(output / "run.json", run)
     except Exception as error:
         # Provider diagnostics can contain secrets; keep only the failure class in public reports.
@@ -635,6 +669,8 @@ async def run_case(case, spec, output, browser, config, args, knowledge_mode="of
                       request_limit_hit=meter.request_limit_hit,
                       model_responses=model.responses, usage=model.usage, usage_complete=model.usage_complete,
                       models=models, estimated_cost=cost, model_calls=meter.call_records)
+        first_request = next((call for call in meter.call_records if call["request_number"] == 1), {})
+        record["first_input_tokens"] = first_request.get("prompt_tokens")
         save(output / "result.json", record)
     return record
 
@@ -642,7 +678,7 @@ async def run_case(case, spec, output, browser, config, args, knowledge_mode="of
 def markdown(report):
     summary = report["summary"]
     status = report.get("status", "completed")
-    success_rate = summary["success_rate"] if status == "completed" else "未知/未完成"
+    success_rate = summary["success_rate"] if status == "completed" and summary["success_rate"] is not None else "未知/未完成"
     cassette = report.get("cassette")
     mode = f"{report['mode']}（cassette {cassette['mode']}）" if cassette else report['mode']
     lines = ["# Web 真实任务基准", "", f"套件：`{report['suite']['id']}`，摘要：`{report['suite']['sha256']}`。", "",
@@ -662,10 +698,23 @@ def markdown(report):
         checks = after.get("checks") or {}
         browser = (f"{'通过' if after.get('passed') else '未通过'} {sum(map(bool, checks.values()))}/{len(checks)}"
                    if "passed" in after else "—")
+        outcome = r.get("success", r.get("expected_result_verified", False))
+        if r.get("error_type") == "OracleUnavailable":
+            browser = outcome = "未测得"
         lines.append(f"| {r['case']} | {r.get('arm', '—')} | {r['kind']} | {r.get('knowledge_mode', '—')} | {r['mode']} | "
-                     f"{r.get('success', r.get('expected_result_verified', False))} | {run_status} | {browser} | "
+                     f"{outcome} | {run_status} | {browser} | "
                      f"{r.get('elapsed_seconds', '—')} | "
                      f"{r.get('model_requests', 0)} | {total_tok} | {r.get('knowledge_reads_count', 0)} | {r.get('estimated_cost', '未知')} |")
+    if any(row.get("game_wiki_enabled") for row in report["records"]):
+        lines += ["", "## 云端 Wiki 查询记录", "",
+                  "| 任务 | 组别 | 重复 | 冻结提交 | 已返回查询数 | 返回的来源条数 |",
+                  "| --- | --- | ---: | --- | ---: | ---: |"]
+        for row in report["records"]:
+            searches = row.get("game_wiki_searches")
+            revision = row.get("game_wiki_revision") or ("未知" if row.get("game_wiki_enabled") else "关闭")
+            lines.append(f"| {row['case']} | {row.get('arm', '—')} | {row.get('repetition', '—')} | {revision} | "
+                         f"{len(searches) if searches is not None else '—'} | "
+                         f"{sum(len(s['sources']) for s in searches) if searches is not None else '—'} |")
     detailed = [row for row in report["records"] if (row.get("after") or {}).get("metrics_version") == 2]
     if detailed:
         lines += ["", "## 浏览器场景明细", "",
@@ -702,6 +751,10 @@ def markdown(report):
         lines += ["", "## Harness 配置", ""]
         for arm, item in report["harnesses"].items():
             lines.append(f"- {arm}: `{item['harness_id']}`，SHA-256 `{item['harness_sha']}`")
+    if (cond := report.get("conditions")) and "cloud_wiki" in cond:
+        lines += ["", f"云端 Wiki 设置为 {cond['cloud_wiki']}，索引提交为 {cond.get('game_wiki_revision') or '—'}。"]
+    if report.get("wiki_comparison") is not None:
+        lines += harness_markdown(report["wiki_comparison"], "云端 Wiki").splitlines()
     if report.get("harness_comparison") is not None:
         lines += harness_markdown(report["harness_comparison"]).splitlines()
     if report.get("skill_comparison") is not None:
@@ -716,7 +769,7 @@ def markdown(report):
 
 
 def expected_seed_result(result, broken):
-    if not result.get("checks") or any(scene.get("unverified_assertions") for scene in result.get("scenarios", [])):
+    if result.get("evaluated") is False or not result.get("checks") or any(scene.get("unverified_assertions") for scene in result.get("scenarios", [])):
         return False
     failed = [key for key, passed in result["checks"].items() if not passed]
     if broken == "broken-mobile-layout":
@@ -787,6 +840,18 @@ async def execute(args, config=None):
         settings_arms = {"baseline": {}, "candidate": dict(overrides)}
         snapshots["candidate"] = snapshots["baseline"]
         validations["candidate"] = validations["baseline"]
+    wiki_mode = getattr(args, "cloud_wiki", "off")
+    if wiki_mode != "off" and not getattr(args, "game_wiki_revision", None):
+        try:
+            args.game_wiki_revision = await asyncio.to_thread(game_wiki.resolve_revision)
+        except RuntimeError as error:
+            raise ValueError("无法固定云端 Wiki 版本，本轮基准未启动。") from error
+    wiki_revision = getattr(args, "game_wiki_revision", None)
+    if wiki_mode == "compare":
+        snapshots["candidate"] = snapshots["baseline"]
+        validations["candidate"] = validations["baseline"]
+    wiki_revisions = {arm: wiki_revision if wiki_mode == "on" or (wiki_mode == "compare" and arm == "candidate") else None
+                      for arm in snapshots}
     comparing = "candidate" in snapshots
     knowledge_setting = getattr(args, "knowledge", "off") or "off"
     modes = KNOWLEDGE_MODES if knowledge_setting == "compare" and args.mode == "live" else (
@@ -803,7 +868,8 @@ async def execute(args, config=None):
     runtime = provenance()
     frozen_conditions = conditions(config, args) if config else None
     condition_sha = harness_digest(frozen_conditions) if config else None
-    expected = [dict(case=case["id"], kind=case["kind"], knowledge_mode=modes[0], repetition=rep, arm=arm)
+    expected = [dict(case=case["id"], kind=case["kind"], knowledge_mode=modes[0], repetition=rep, arm=arm,
+                     game_wiki_enabled=wiki_revisions[arm] is not None, game_wiki_revision=wiki_revisions[arm])
                 for rep in range(1, args.repeat + 1) for case in cases for arm in snapshots] if comparing else []
     report = {"schema_version": 3, "status": "running", "mode": args.mode, "knowledge": knowledge_setting, "suite": spec,
               **benchmark_snapshot.provenance(output),
@@ -831,6 +897,9 @@ async def execute(args, config=None):
         elif settings_arms:
             report["settings_comparison"] = comparison(report["records"], expected, harnesses, condition_sha, runtime,
                                                        spec["sha256"], settings_arms=settings_arms)
+        elif wiki_mode == "compare":
+            report["wiki_comparison"] = comparison(report["records"], expected, harnesses, condition_sha, runtime, spec["sha256"],
+                                                  wiki_comparison=True)
         elif comparing:
             report["harness_comparison"] = comparison(report["records"], expected, harnesses, condition_sha, runtime, spec["sha256"])
         save(output / "report.json", report)
@@ -857,6 +926,7 @@ async def execute(args, config=None):
                         else:
                             record = await run_case(case, spec, folder, args.browser, copy.deepcopy(config), args,
                                                     knowledge_mode=k_mode, harness=snapshots[arm],
+                                                    game_wiki_revision=wiki_revisions[arm],
                                                     **({"skill": skill_methods[arm]} if skill_methods else {}),
                                                     **({"agent_overrides": settings_arms[arm]} if settings_arms else {}))
                         record.update(repetition=repetition + 1, arm=arm)

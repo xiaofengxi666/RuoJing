@@ -5,12 +5,14 @@ cached_tokens 是服务商报告的缓存命中输入，cache_covered_prompt_tok
 cache_creation_tokens 是显式缓存新写入的输入 Token（同样含在 prompt_tokens 内），用于对比开启显式缓存前后的实际效果。
 """
 import json
+import sqlite3
+from collections import deque
+from contextlib import closing, contextmanager
 
 from .events import now
-from .storage import _write_json, safe_join
+from .paths import filesystem_path
+from .storage import safe_join
 from .pricing import cost_bucket, add_cost
-
-MAX_EXTRA = 500
 
 
 def bucket():
@@ -63,10 +65,15 @@ def network_attempts_text(target):
     return f"{target['network_attempts']}{suffix}"
 
 
+def model_label(call):
+    name = call.get("model") or "未知模型"
+    return f"{name} · {call['connection']}" if call.get("connection") else name
+
+
 def by_model(calls):
     models = {}
     for call in calls:
-        add(models.setdefault(call.get("model") or "未知模型", bucket()), call)
+        add(models.setdefault(model_label(call), bucket()), call)
     return models
 
 
@@ -84,19 +91,38 @@ class UsageLedger:
     def __init__(self, storage):
         self.storage = storage
 
-    def path(self, pid):
+    def path(self, pid, filename="usage_extra.json"):
         self.storage.get_project(pid)
-        return safe_join(self.storage.project_dir(pid), "usage_extra.json")
+        return safe_join(self.storage.project_dir(pid), filename)
+
+    @staticmethod
+    @contextmanager
+    def _connect(path):
+        with closing(sqlite3.connect(filesystem_path(path), timeout=15)) as db, db:
+            db.execute("CREATE TABLE IF NOT EXISTS calls (id INTEGER PRIMARY KEY, entry TEXT NOT NULL)")
+            yield db
+
+    def _entries(self, pid):
+        # Existing JSON records precede the transactional ledger. Keep the original
+        # file in place so a restart cannot interrupt a migration or duplicate rows.
+        path = self.path(pid)
+        if path.exists():
+            yield from json.loads(path.read_text("utf-8"))
+        database = self.path(pid, "usage_extra.sqlite3")
+        if database.exists():
+            with self._connect(database) as db:
+                for (entry,) in db.execute("SELECT entry FROM calls ORDER BY id"):
+                    yield json.loads(entry)
 
     def list(self, pid):
-        path = self.path(pid)
-        return json.loads(path.read_text("utf-8")) if path.exists() else []
+        return list(self._entries(pid))
 
     def record(self, pid, purpose, call, **details):
-        with self.storage._lock:
-            entry = dict(call, purpose=purpose, at=now(), **details)
-            _write_json(self.path(pid), [*self.list(pid), entry][-MAX_EXTRA:])
-            return entry
+        path = self.path(pid, "usage_extra.sqlite3")
+        entry = dict(call, purpose=purpose, at=now(), **details)
+        with self._connect(path) as db:
+            db.execute("INSERT INTO calls (entry) VALUES (?)", (json.dumps(entry, ensure_ascii=False),))
+        return entry
 
     def summary(self, pid, *, limit=50):
         runs, totals, models = [], bucket(), {}
@@ -113,14 +139,15 @@ class UsageLedger:
                     add(item, call)
                     add(row, call)
                     add(totals, call)
-                    add(models.setdefault(call.get("model") or "未知模型", bucket()), call)
+                    add(models.setdefault(model_label(call), bucket()), call)
                 row["tasks"].append(item)
             # 旧运行没有逐次调用记录，只能给出合计 Token。
             row["legacy_usage"] = None if sessions else run.get("usage")
             runs.append(row)
-        extra = self.list(pid)
-        for call in extra:
+        recent = deque(maxlen=limit)
+        for call in self._entries(pid):
             add(totals, call)
-            add(models.setdefault(call.get("model") or "未知模型", bucket()), call)
+            add(models.setdefault(model_label(call), bucket()), call)
+            recent.append(call)
         return dict(totals=totals, models=models, run_count=len(runs), runs=runs[:limit],
-                    extra=list(reversed(extra))[:limit], legacy_runs=sum(1 for r in runs if r["legacy_usage"]))
+                    extra=list(reversed(recent)), legacy_runs=sum(1 for r in runs if r["legacy_usage"]))

@@ -1,4 +1,4 @@
-import json
+﻿import json
 
 import pytest
 
@@ -248,6 +248,29 @@ def test_assist_only_changes_selected_nodes_and_keeps_bindings(creator):
     assert "让节奏更快" in creator.app.state.services.model.requests[0]["messages"][0]["content"]
 
 
+@pytest.mark.parametrize("new_nodes", [
+    [],
+    [{"type": "rule", "name": "连击", "data": {"when": "连续躲过三颗流星", "then": "得分翻倍"}}],
+])
+def test_assist_without_selected_nodes_answers_and_can_propose_additions(creator, new_nodes):
+    pid = remix(creator)
+    endpoint = f"/api/projects/{pid}/canvas"
+    existing = node("r", "rule", "流星计分", {"when": "躲过流星", "then": "得一分"})
+    creator.put(endpoint, json={"doc": {"nodes": [existing]}}).raise_for_status()
+    before = creator.get(endpoint).json()
+    answer = {"summary": "连续躲过三颗流星可以触发奖励。", "changes": [{"id": "r", "data": {"then": "得两分"}}],
+              "new_nodes": new_nodes}
+    model = FakeModel(lambda messages, tools: reply(json.dumps(answer, ensure_ascii=False)))
+    creator.app.state.services.model = model
+    result = creator.post(endpoint + "/assist", json={"instruction": "有什么连击玩法？", "nodes": [],
+                                                      "context": "流星计分：躲过流星得一分。"})
+    assert result.status_code == 200
+    assert result.json()["summary"] == answer["summary"] and result.json()["changes"] == []
+    assert [n["name"] for n in result.json()["new_nodes"]] == [n["name"] for n in new_nodes]
+    assert "流星计分" in model.requests[0]["messages"][0]["content"]
+    assert creator.get(endpoint).json() == before
+
+
 def test_design_package_uses_the_saved_revision(creator):
     pid = remix(creator)
     url = f"/api/projects/{pid}/canvas"
@@ -260,6 +283,61 @@ def test_design_package_uses_the_saved_revision(creator):
     assert creator.post(url + "/design-package", json=request).status_code == 409
     assert creator.post(url + "/design-package", json={**request, "expected_revision": updated.json()["revision"],
                                                        "node_ids": ["other"]}).status_code == 422
+
+
+def test_design_package_includes_readable_design_documents(creator):
+    import csv
+    import io
+    import zipfile
+    pid = remix(creator)
+    url = f"/api/projects/{pid}/canvas"
+    hero = {"role": "protagonist", "identity": "星航员之女", "personality": "倔强", "motivation": "寻找父亲",
+            "portrait": None, "relations": [{"target": "guild", "label": "委托人"}]}
+    guild = {"role": "faction", "identity": "星航公会", "motivation": "", "portrait": None, "relations": []}
+    captain = {"role": "mentor", "identity": "老船长", "motivation": "", "portrait": None, "relations": []}
+    nodes = [
+        node("g", "game", "星之旅", {"summary": "跑图收集"}),
+        node("hero", "entity", "米诺", {"character": hero}),
+        node("guild", "entity", "公会", {"character": guild}),
+        node("captain", "entity", "白川", {"character": captain}),
+        node("q1", "rule", "启程", {"when": "收到来信", "then": "前往港口 | 领取船票",
+                                   "quest": {"lane": "main", "next": ["q2"], "status": "implemented"}}),
+        node("q2", "rule", "夜航", {"when": "持有船票", "then": "抵达灯塔", "quest": {"lane": "side", "next": []}}),
+        node("port", "level", "港口", {"description": "海风", "location": {"x": 70, "y": 30, "quest_id": "q1"}}),
+        node("map", "level", "世界地图", {"tilemap": {"cols": 8, "rows": 8, "tiles": "g" * 63 + "w", "stamps": []}}),
+        node("craft", "rule", "工具配方", {"when": "合成", "then": "得到工具", "recipe": {
+            "ingredients": [{"name": "木板", "quantity": 2}], "product": {"name": "工具", "quantity": 1}}}),
+        node("plank", "rule", "木板配方", {"when": "合成", "then": "得到木板", "recipe": {
+            "ingredients": [{"name": "原木", "quantity": 1}], "product": {"name": "木板", "quantity": 4}}}),
+        node("p", "params", "数值", {"items": [item("speed", 3.0), {**item("fly", True), "kind": "boolean", "label": "飞行"}]}),
+    ]
+    saved = creator.put(url, json={"doc": {"nodes": nodes}}).json()
+    response = creator.post(url + "/design-package", json={
+        "game_id": "g", "expected_revision": saved["revision"], "node_ids": [n["id"] for n in nodes], "prompt": "制作说明"})
+    assert response.status_code == 200
+    with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
+        names = set(archive.namelist())
+        read = lambda name: archive.read(name).decode("utf-8-sig")  # noqa: E731
+        assert {"设计说明.md", "design.json", "README.md", "文档/角色设定.md", "文档/任务线.md", "文档/开发进度.md",
+                "文档/世界与地图.md", "文档/合成配方.md", "数据/数值表.csv"} <= names
+        assert read("设计说明.md") == "制作说明"
+        characters = read("文档/角色设定.md")
+        assert "## 米诺（主角）" in characters and "性格：倔强" in characters and "委托人 → 公会" in characters
+        assert "## 公会（势力）" in characters and "性格：未填写" in characters
+        assert "## 白川（导师）" in characters
+        quests = read("文档/任务线.md")
+        assert "| 启程 | 已实装 | 收到来信 | 前往港口 \\| 领取船票 | 夜航 | 港口 |" in quests
+        assert "## 支线" in quests and "| 夜航 | 草案 |" in quests
+        assert "任务实装度：50%" in read("文档/开发进度.md")
+        world = read("文档/世界与地图.md")
+        assert "港口（横 70.0%，纵 30.0%） · 关联任务：启程 · 共享地点：世界地图（第 5 列第 2 行） — 海风" in world and "~" in world
+        recipes = read("文档/合成配方.md")
+        assert "- 原材料：原木" in recipes and "- 中间产物：木板" in recipes and "- 最终产物：工具" in recipes
+        assert archive.read("数据/数值表.csv").startswith(b"\xef\xbb\xbf")
+        rows = list(csv.reader(io.StringIO(read("数据/数值表.csv"))))
+        assert rows[0][:4] == ["节点", "类型", "数值项", "值"]
+        assert ["数值", "数值表", "speed", "3"] == rows[1][:4] and rows[2][3] == "开启"
+        assert "`文档/任务线.md`" in read("README.md")
 
 
 def test_design_assist_preserves_character_links_and_story_branches(creator):
@@ -275,8 +353,10 @@ def test_design_assist_preserves_character_links_and_story_branches(creator):
     response = creator.post(f"/api/projects/{pid}/canvas/assist", json={"instruction": "修改身份与触发条件", "nodes": nodes})
     assert response.status_code == 200
     hero, task = response.json()["changes"]
-    assert hero['data']['character'] == {**character, 'identity': '领航员'}
-    assert task['data']['quest'] == quest and task['data']['then'] == '开门' and task['data']['when'] == '两把钥匙'
+    # 旧角色卡/任务缺少定位、性格与进度字段时按默认值补齐。
+    assert hero['data']['character'] == {**character, 'identity': '领航员', 'role': 'supporting', 'personality': ''}
+    assert task['data']['quest'] == {**quest, 'status': 'draft'}
+    assert task['data']['then'] == '开门' and task['data']['when'] == '两把钥匙'
 
 
 def test_assist_reports_unconfigured_model(creator):
@@ -496,3 +576,92 @@ def test_compile_drops_skills_and_tools_that_do_not_apply(creator):
     warnings = " ".join(result["warnings"])
     for ignored in (wrong_engine, wrong_role, disabled, "missing", "rm_rf"):
         assert ignored in warnings
+
+
+def test_tilemap_round_trip_and_validation(creator):
+    pid = remix(creator)
+    url = f"/api/projects/{pid}/canvas"
+    tilemap = {"cols": 8, "rows": 8, "tiles": "g" * 64, "stamps": [{"kind": "tree", "x": 6, "y": 1}]}
+    doc = {"nodes": [node("m", "level", "世界地图", {"description": "", "tilemap": tilemap}),
+                     node("p", "level", "港口", {"location": {"x": 70, "y": 30, "quest_id": None}})]}
+    assert creator.put(url, json={"doc": doc}).status_code == 200
+    nodes = creator.get(url).json()["doc"]["nodes"]
+    assert nodes[0]["data"]["tilemap"] == tilemap
+    assert "tilemap" not in nodes[1]["data"] and nodes[1]["data"]["location"]["x"] == 70
+
+    def bad(patch):
+        data = {**tilemap, **patch}
+        body = {"doc": {"nodes": [node("m", "level", "世界地图", {"tilemap": data})]}}
+        return creator.put(url, json=body).status_code
+
+    assert bad({"tiles": "g" * 63}) == 422
+    assert bad({"tiles": "g" * 63 + "z"}) == 422
+    assert bad({"elevations": "0" * 63}) == 422
+    assert bad({"elevations": "0" * 63 + "5"}) == 422
+    assert bad({"stamps": [{"kind": "tree", "x": 8, "y": 0}]}) == 422
+    assert bad({"stamps": [{"kind": "tree", "x": 1, "y": 1}, {"kind": "boat", "x": 1, "y": 1}]}) == 422
+    assert bad({"stamps": [{"kind": "rock", "x": 1, "y": 1}]}) == 422
+    assert bad({"labels": [{"text": "码头", "x": 8, "y": 0}]}) == 422
+    assert bad({"labels": [{"text": "码头", "x": 1, "y": 1}, {"text": "后厨", "x": 1, "y": 1}]}) == 422
+    assert bad({"labels": [{"text": "   ", "x": 1, "y": 1}]}) == 422
+    assert bad({"labels": [{"text": "超过十二个字的一个很长很长的地名", "x": 1, "y": 1}]}) == 422
+    assert bad({"labels": [{"text": f"地{i}", "x": i % 8, "y": i // 8} for i in range(61)]}) == 422
+
+
+def test_tilemap_place_names_round_trip_and_stay_absent_on_old_maps(creator):
+    pid = remix(creator)
+    url = f"/api/projects/{pid}/canvas"
+    labels = [{"text": "码头", "x": 7, "y": 7}, {"text": "后厨", "x": 1, "y": 2}]
+    named = {"cols": 8, "rows": 8, "tiles": "g" * 64, "stamps": [], "labels": labels, "elevations": "0" * 63 + "3"}
+    empty = {"cols": 8, "rows": 8, "tiles": "g" * 64, "stamps": [], "labels": []}
+    doc = {"nodes": [node("a", "level", "港区", {"tilemap": named}), node("b", "level", "空地", {"tilemap": empty})]}
+    assert creator.put(url, json={"doc": doc}).status_code == 200
+    nodes = creator.get(url).json()["doc"]["nodes"]
+    assert nodes[0]["data"]["tilemap"]["labels"] == labels
+    assert nodes[0]["data"]["tilemap"]["elevations"] == named["elevations"]
+    # 没有地名的地图不写 labels 字段，旧画布保存后内容不变。
+    assert "labels" not in nodes[1]["data"]["tilemap"]
+
+
+def test_node_brief_includes_tilemap_grid_matching_frontend_format():
+    from ruojing.canvas_api import _node_brief
+
+    tiles = list("g" * 64)
+    for y, xs in ((1, (1, 2, 3, 4)), (2, (1, 4)), (3, (1, 2, 3, 4))):
+        for x in xs:
+            tiles[y * 8 + x] = "x"
+    tiles[2 * 8 + 2] = tiles[2 * 8 + 3] = "f"
+    for y in (6, 7):
+        for x in (5, 6, 7):
+            tiles[y * 8 + x] = "w"
+    tilemap = {"cols": 8, "rows": 8, "tiles": "".join(tiles), "stamps": [{"kind": "tree", "x": 6, "y": 1}]}
+    expected = (
+        "图块地图「测试」8×8（每个字符一格，左上角为第 0 列第 0 行）：\n"
+        "图例：. 草地 ~ 水面 = 道路 # 墙 _ 地板 + 门 T 树 P 松树 * 花丛 i 路灯 O 水井 B 船 C 木箱 ! 危险\n"
+        "........\n"
+        ".####.T.\n"
+        ".#__#...\n"
+        ".####...\n"
+        "........\n"
+        "........\n"
+        ".....~~~\n"
+        ".....~~~"
+    )
+    brief = _node_brief({"type": "level", "name": "测试", "data": {"description": "", "tilemap": tilemap}})
+    assert brief == expected
+    # 与前端 tests/canvas-tilemap.test.ts 的地名用例逐字一致。
+    labels = [{"text": "后厨", "x": 1, "y": 2}, {"text": "码头", "x": 7, "y": 7}]
+    named = _node_brief({"type": "level", "name": "测试", "data": {"description": "", "tilemap": {**tilemap, "labels": labels}}})
+    assert named == expected + "\n地名：后厨（第 1 列第 2 行）、码头（第 7 列第 7 行）"
+
+
+def test_assist_preserves_tilemap_untouched(creator):
+    pid = remix(creator)
+    tilemap = {"cols": 8, "rows": 8, "tiles": "g" * 64, "stamps": [{"kind": "tree", "x": 1, "y": 1}]}
+    nodes = [node("m", "level", "世界地图", {"description": "主城", "tilemap": tilemap})]
+    changes = [{"id": "m", "data": {"description": "海边小镇", "tilemap": {"cols": 8, "rows": 8, "tiles": "w" * 64}}}]
+    creator.app.state.services.model = FakeModel(lambda messages, tools: reply(json.dumps({"changes": changes})))
+    response = creator.post(f"/api/projects/{pid}/canvas/assist", json={"instruction": "改描述", "nodes": nodes})
+    assert response.status_code == 200
+    change = response.json()["changes"][0]
+    assert change["data"]["description"] == "海边小镇" and change["data"]["tilemap"] == tilemap

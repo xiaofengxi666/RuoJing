@@ -335,8 +335,13 @@ def test_budget_resume_api_and_cancel(services, monkeypatch):
     pid = svc.storage.create_project("api budget", "web", "2d")["id"]
     monkeypatch.setattr(Services, "create", classmethod(lambda cls: svc))
     with creator_client(monkeypatch) as http:
+        async def wait_for_worker(rid):
+            if worker := http.app.state.team.active.get(rid):
+                await asyncio.wait_for(asyncio.shield(worker), 30)
+
         run = http.post(f"/api/projects/{pid}/runs", json=dict(prompt="write once", mode="expert", role="web_engineer")).json()
         rid = run["id"]
+        http.portal.call(wait_for_worker, rid)
         detail = http.get(f"/api/runs/{rid}").json()
         assert detail["pause_reason"] == "run_token_budget"
         for value in (None, 500, 600):
@@ -344,6 +349,7 @@ def test_budget_resume_api_and_cancel(services, monkeypatch):
             assert http.post(f"/api/runs/{rid}/resume", json=body).status_code == 409
         assert http.post(f"/api/runs/{rid}/resume", json={"max_run_tokens": True}).status_code == 422
         assert http.post(f"/api/runs/{rid}/resume", json={"max_run_tokens": 1200}).status_code == 200
+        http.portal.call(wait_for_worker, rid)
         assert http.get(f"/api/runs/{rid}").json()["status"] == "completed"
         run2 = http.post(f"/api/projects/{pid}/runs", json=dict(prompt="another run", mode="expert", role="designer")).json()
         rid2 = run2["id"]

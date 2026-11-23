@@ -381,7 +381,7 @@ def test_dsl_benchmark_cli_builds_a_paired_switch_comparison(tmp_path, monkeypat
                                "--output", output]) == 0
     assert captured[0].arms == ["dsl", "dsl-candidate"]
     assert captured[0].compare_agent_settings == {"dsl_check_source_context": True}
-    assert benchmark_dsl.SETTING_KEYS == ("dsl_check_source_context", "dsl_check_full_source", "dsl_deduplicate_source", "dsl_headless_bots")
+    assert benchmark_dsl.SETTING_KEYS == ("on_demand_tools", "dsl_check_source_context", "dsl_check_full_source", "dsl_deduplicate_source", "dsl_headless_bots")
     assert benchmark_dsl.main(["--suite", "repair", "--compare-agent-setting", "dsl_check_source_context=true",
                                "--output", output]) == 0
     assert captured[1].suite == "repair" and captured[1].arms == ["dsl", "dsl-candidate"]
@@ -467,7 +467,7 @@ def test_every_repair_seed_has_a_located_error_and_its_reference_compiles(tmp_pa
 
 def test_switch_comparison_reports_both_groups_without_the_web_adoption_gate():
     from ruojing.dsl_benchmark import comparison, markdown
-    rows = [dict(case=str(i), arm=arm, success=True, run_status="completed", usage_complete=True,
+    rows = [dict(case=str(i), arm=arm, success=True, run_status="completed", usage_complete=True, after={"evaluated": True},
                  usage=dict(prompt_tokens=100 if arm == "dsl" else 80, completion_tokens=10), cached_prompt_tokens=0,
                  estimated_cost=1.0 if arm == "dsl" else .8, first_check_passed=False,
                  reads_before_repair=2 if arm == "dsl" else 0)

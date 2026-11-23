@@ -72,18 +72,18 @@ class RunLease:
 def saved_state(ctx):
     # These are runtime facts, never provider settings/secrets or executable objects.
     keys = ("file_revisions", "output_references", "engine_checks", "plan", "qa", "team_notes", "skill_loads",
-            "skill_reference_reads", "knowledge_reads", "playtests", "experience", "blender_artifacts",
-            "file_changes", "mcp_annotations", "visual_reviews", "hook_notes", "peer_review_report", "strategy_comparisons")
+            "skill_reference_reads", "knowledge_reads", "game_wiki_searches", "playtests", "experience", "blender_artifacts",
+            "file_changes", "mcp_annotations", "mcp_ui_catalogs", "visual_reviews", "hook_notes", "peer_review_report", "strategy_comparisons", "loaded_tools")
     return {key: ctx.state[key] for key in keys if key in ctx.state}
 
 
 def restore_state(ctx, state):
     for key, value in state.items():
-        if key in {"team_notes", "skill_loads", "skill_reference_reads", "knowledge_reads"}:
+        if key in {"team_notes", "skill_loads", "skill_reference_reads", "knowledge_reads", "game_wiki_searches"}:
             if key in ctx.state:
                 merge_notes(ctx.state[key], value)
         elif key in {"file_revisions", "output_references", "engine_checks", "plan", "qa", "playtests", "experience",
-                     "blender_artifacts", "file_changes", "mcp_annotations", "visual_reviews", "hook_notes", "peer_review_report", "strategy_comparisons"}:
+                     "blender_artifacts", "file_changes", "mcp_annotations", "mcp_ui_catalogs", "visual_reviews", "hook_notes", "peer_review_report", "strategy_comparisons", "loaded_tools"}:
             ctx.state[key] = json.loads(json.dumps(value))
 
 
@@ -365,23 +365,33 @@ class SessionJournal:
                 item["message"] = (item["message"] + "\n提交回执不完整或不支持自动恢复；不能据此判断远程任务未执行。").strip()
         return pending
 
-    def resolve(self, key, decision, value="", *, scope="call"):
-        """scope="run" 只用于允许审批：返回可在本次运行内持续生效的授权标识，由调用方保存。"""
+    def validate_resolution(self, key, decision, value="", *, scope="call"):
         event = self.tool_record(key)
         if (not event or not self.unresolved(event) or key != self.decision_key(event)
-                or decision not in {"retry", "skip", "answer", "reconnect"}):
+                or decision not in {"retry", "skip", "answer", "reconnect", "revise"}):
             raise RecoveryRequired("待核对调用已改变，请刷新运行详情后重试")
         if decision == "reconnect" and not self.can_reconnect(key):
             raise RecoveryRequired("此调用没有完整且受支持的远程回执，不能自动接回。")
         grant = (event["data"].get("permission") or {}).get("run_grant") if scope == "run" else None
         if scope == "run" and (decision != "retry" or event["type"] != "tool.approval_required" or not grant):
             raise RecoveryRequired("此调用只能逐次确认，不能在本次运行内持续允许。")
-        key = event["data"]["key"]
         if decision == "answer":
             if event["data"]["call"]["name"] != "ask_user" or not str(value or "").strip():
                 raise RecoveryRequired("只有待回答的问题可以提交回答，且回答不能为空")
+        elif decision == "revise":
+            if (event["type"] != "tool.approval_required" or self.identity["role"] != "human"
+                    or event["data"]["call"]["name"] != "approve_task_result"):
+                raise RecoveryRequired("只有等待完成后确认的阶段可以要求修改。")
+            if not isinstance(value, str) or not 1 <= len(value.strip()) <= 4000:
+                raise RecoveryRequired("请填写 1 至 4000 字的修改意见。")
         elif str(value or "").strip():
             raise RecoveryRequired("接回、重试或跳过不需要回答内容")
+        return event, grant
+
+    def resolve(self, key, decision, value="", *, scope="call"):
+        """scope="run" 只用于允许审批：返回可在本次运行内持续生效的授权标识，由调用方保存。"""
+        event, grant = self.validate_resolution(key, decision, value, scope=scope)
+        key = event["data"]["key"]
         remote_resume = decision == "reconnect" or (event["type"] == "tool.approval_required"
                                                     and decision == "retry" and self.reconnecting(key))
         if event["type"] == "tool.approval_required":
@@ -390,9 +400,12 @@ class SessionJournal:
                 "target": event["data"].get("approval_target"), "actor": "user", "rule": "human_decision",
                 "decision": "allow" if decision == "retry" else "deny", "scope": scope,
                 "reason": ("用户允许在本次运行内持续执行此类操作。" if grant else
-                           "用户允许本次操作。" if decision == "retry" else "用户拒绝本次操作。")})
+                           "用户允许本次操作。" if decision == "retry" else
+                           "用户要求专家修改成果，再次送审。" if decision == "revise" else "用户拒绝本次操作。")})
+        if decision == "revise":
+            value = value.strip()
         self.append("tool.resolved", {"key": key, "decision": decision, "value": str(value or "")[:4000],
                                       "remote_resume": remote_resume,
-                                      "approval_target": event["data"].get("approval_target") if decision in {"retry", "reconnect"} else None,
+                                      "approval_target": event["data"].get("approval_target") if decision in {"retry", "reconnect", "revise"} else None,
                                       "reason": "approval" if event["type"] == "tool.approval_required" else "uncertain"})
         return grant

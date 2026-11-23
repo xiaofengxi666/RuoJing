@@ -21,8 +21,8 @@ def planning_status(services):
     return "\n".join(lines)
 
 
-def model_capability(services, model=None):
-    cfg = services.settings.section("llm")
+def model_capability(services, model=None, *, cfg=None):
+    cfg = cfg or services.settings.section("llm")
     selected = cfg["model"] if model is None else model
     profile = model_profile(selected, cfg.get("model_limits")) or {}
     try:

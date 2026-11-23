@@ -1,5 +1,5 @@
 import type { DraftAttachment } from './components/ComposerAttachments'
-import type { IterationFeedbackInput } from './types'
+import type { IterationFeedbackInput, SkillInputValues } from './types'
 
 export type DraftRecord<T = unknown> = { version: 1; id: string; value: T }
 export type DraftState = { record: DraftRecord | null; ready: boolean; status: 'loading' | 'saving' | 'saved' | 'memory' }
@@ -14,9 +14,9 @@ export function draftKey(server: string, projectId: string, kind: 'chat' | 'play
   return JSON.stringify([server.replace(/\/+$/, ''), projectId, kind, identity])
 }
 
-export type ChatDraft = { prompt: string; attachments: DraftAttachment[]; feedbackId?: string }
+export type ChatDraft = { prompt: string; attachments: DraftAttachment[]; feedbackId?: string; skill?: SkillInputValues }
 export const blankChatDraft = (): ChatDraft => ({ prompt: '', attachments: [] })
-export type SteeringDraft = { text: string; target: string }
+export type SteeringDraft = { text: string; target: string; attachments?: DraftAttachment[] }
 export const blankSteeringDraft = (): SteeringDraft => ({ text: '', target: '' })
 export type PlaytestDraft = Omit<IterationFeedbackInput, 'request_id' | 'expected_revision' | 'confirmed'>
 export const blankPlaytestDraft = (): PlaytestDraft => ({ reviewer: '', player: 'self', understanding: 'unknown', replay: 'unknown',
@@ -25,10 +25,17 @@ export const blankPlaytestDraft = (): PlaytestDraft => ({ reviewer: '', player: 
 const object = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object'
 const text = (value: unknown, limit: number): value is string => typeof value === 'string' && value.length <= limit
 export function isChatDraft(value: unknown): value is ChatDraft {
-  if (!object(value) || !text(value.prompt, 8000) || !Array.isArray(value.attachments) || value.attachments.length > 10
-    || value.feedbackId !== undefined && !text(value.feedbackId, 200)) return false
+  return object(value) && text(value.prompt, 8000) && validAttachments(value.attachments)
+    && (value.feedbackId === undefined || text(value.feedbackId, 200))
+    && (value.skill === undefined || (object(value.skill) && text(value.skill.skill_id, 200)
+      && typeof value.skill.version === 'number' && Number.isSafeInteger(value.skill.version) && value.skill.version > 0
+      && object(value.skill.values) && !Array.isArray(value.skill.values)
+      && Object.values(value.skill.values).every(item => text(item, 1000))))
+}
+function validAttachments(items: unknown): items is DraftAttachment[] {
+  if (!Array.isArray(items) || items.length > 10) return false
   const keys = new Set<string>()
-  return value.attachments.every(item => {
+  return items.every(item => {
     if (!object(item) || !text(item.key, 500) || !text(item.name, 1000) || keys.has(item.key)) return false
     keys.add(item.key)
     if (item.kind === 'upload') return typeof File !== 'undefined' && item.file instanceof File && item.file.size <= 20 * 1024 * 1024
@@ -44,6 +51,8 @@ export function isPlaytestDraft(value: unknown): value is PlaytestDraft {
 }
 export function isSteeringDraft(value: unknown): value is SteeringDraft {
   return object(value) && text(value.text, 4000) && text(value.target, 200)
+    && (value.attachments === undefined || validAttachments(value.attachments) && value.attachments.every(item =>
+      item.kind === 'upload' ? /\.(?:png|jpe?g|webp|gif)$/i.test(item.file.name) : item.kind === 'asset' && item.assetKind === 'image'))
 }
 
 /** File objects are immutable; their draft attachment key also changes for every local selection. */

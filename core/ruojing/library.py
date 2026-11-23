@@ -21,6 +21,7 @@ from .retrieval import rank
 from .capabilities import TeamInput, MCPInput, BROWSER_ENGINES, ENGINE_IDS, ROLE_IDS, engineer_for
 from .skillpacks import pack_skills
 from .skill_context import catalog_prompt, ranked_skills, select_catalog, skill_section
+from .skill_parameters import SkillParameter
 ENGINEER_ROLES = {"godot_engineer", "web_engineer", "dsl_engineer", "engine_engineer"}
 BLENDER_MCP_ID = "mcp-blender"
 BLENDER_MCP_DESCRIPTION = ("在 Blender 中提示式建模、改材质与场景（随安装包的第三方 MIT 组件，默认关闭）。"
@@ -45,7 +46,15 @@ class SkillInput(BaseModel):
     enabled: bool = True
     # always：每次任务整段注入（适合必须遵守的规则）；on_demand：列入目录，由专家按需加载。
     activation: Literal["always", "on_demand"] = "on_demand"
+    parameters: list[SkillParameter] = Field(default_factory=list, max_length=12)
     expected_version: int | None = Field(None, ge=1)
+
+    @field_validator("parameters")
+    @classmethod
+    def distinct_parameters(cls, value):
+        if len({field.key for field in value}) != len(value):
+            raise ValueError("技能参数的名称不能重复")
+        return value
 
     @field_validator("roles", "engines")
     @classmethod
@@ -175,6 +184,9 @@ class PluginInput(BaseModel):
                 skill = local_skills.get(identity)
                 if skill is None:
                     raise ValueError(f"{label}引用的本机 Skill「{identity}」不存在。")
+                if not skill.get("enabled", True):
+                    # 与画布就绪判断一致：停用的本机 Skill 不会进入运行上下文，模板不能据此安装为可用。
+                    raise ValueError(f"{label}引用的本机 Skill「{identity}」已停用，请先在技能库启用或改用 skill_names 引用包内技能。")
                 if preset.role and skill["roles"] and preset.role not in skill["roles"]:
                     raise ValueError(f"{label}的专家不在 Skill「{identity}」的适用范围内。")
             try:

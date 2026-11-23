@@ -52,8 +52,11 @@ export function canvasAIContext(doc: CanvasDoc, selected: Set<string>, limit = 6
   const relevant = relatedPath([...doc.edges, ...referenceEdges(doc.nodes)], selected, 'both').nodes
   const labels = new Map(doc.nodes.map(n => [n.id, n.name]))
   const lines = ['关系使用稳定 ID。玩法影响说明设计关系；任务依赖才控制专家执行先后。引用必须保留 node_id / item_id，不得按名称猜测。']
-  const edges = doc.edges.filter(e => relevant.has(e.from) || relevant.has(e.to)).sort((a, b) => Number(selected.has(b.from) || selected.has(b.to)) - Number(selected.has(a.from) || selected.has(a.to)))
-  lines.push(...edges.map(e => `${e.kind ?? 'legacy'}: ${e.from}「${labels.get(e.from) ?? '缺失'}」 → ${e.to}「${labels.get(e.to) ?? '缺失'}」`))
+  const edges = selected.size
+    ? doc.edges.filter(e => relevant.has(e.from) || relevant.has(e.to)).sort((a, b) => Number(selected.has(b.from) || selected.has(b.to)) - Number(selected.has(a.from) || selected.has(a.to)))
+    : doc.edges
+  const edgeLines = edges.map(e => `${e.kind ?? 'legacy'}: ${e.from}「${labels.get(e.from) ?? '缺失'}」 → ${e.to}「${labels.get(e.to) ?? '缺失'}」`)
+  if (selected.size) lines.push(...edgeLines)
   const referenceLines: string[] = []
   for (const n of doc.nodes.filter(n => relevant.has(n.id))) if (n.type === 'rule' && n.data.structure) for (const r of ruleReferences(n.data.structure)) {
     const target = resolveReference(doc.nodes, r)
@@ -70,6 +73,7 @@ export function canvasAIContext(doc: CanvasDoc, selected: Set<string>, limit = 6
   }
   lines.splice(1, 0, ...referenceLines)
   lines.push(...doc.nodes.filter(n => n.type !== 'note' && !selected.has(n.id)).sort((a,b) => Number(relevant.has(b.id)) - Number(relevant.has(a.id))).map(n => `[id=${n.id}] ${nodeSummary(n)}`))
+  if (!selected.size) lines.push(...edgeLines)
   let result = '', omitted = 0
   for (const line of lines) {
     if (result.length + line.length + 80 <= limit) result += line + '\n'

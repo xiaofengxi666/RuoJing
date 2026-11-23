@@ -166,7 +166,12 @@ class CreatorBoundary:
                               (b"access-control-expose-headers", b"Content-Disposition")]
                 # Artifacts may contain active HTML/SVG. Never execute them with creator authority,
                 # even when opened directly instead of through the Play panel.
-                if scope["path"].startswith("/files/"):
+                if scope["path"] == "/mcp-app-sandbox.html":
+                    # Only this fixed relay runs UI code. Its nested srcdoc inherits the sandbox and network policy.
+                    extra += [(b"content-security-policy", b"sandbox allow-scripts; default-src 'none'; "
+                               b"script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; "
+                               b"media-src data: blob:; font-src data:; frame-src about:; base-uri 'none'; form-action 'none'")]
+                elif scope["path"].startswith("/files/"):
                     extra += [(b"content-security-policy", b"sandbox; default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'")]
                 else:
                     # Bundled model decoders need WebAssembly and local Blob workers; JS eval stays disallowed.

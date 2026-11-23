@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { createNode, emptyDoc } from '../src/canvas.ts'
 import { canvasGameInputs, canvasGameRequest } from '../src/canvas-production.ts'
+import { createTilemap, fillRect } from '../src/canvas-tilemap.ts'
 import type { Asset, CanvasDoc, CanvasNode } from '../src/types.ts'
 
 const image = { id: 'selected_image', kind: 'image', name: 'Chosen portrait' } as Asset
@@ -73,6 +74,65 @@ test('a connected node without an available output blocks submission instead of 
   assert.deepEqual(canvasGameRequest(doc, game.id, []).attachments, [])
   game.data.summary = ''
   assert.throws(() => canvasGameRequest(doc, game.id, []), /核心玩法/)
+})
+
+test('character relationships include the named map location and its design text in game production', () => {
+  const { game, doc } = fixture()
+  const port = createNode('level', 0, 0, '云海港', { items: [], description: '浮在云层上的码头', location: { x: 20, y: 70, quest_id: null } })
+  const hero = createNode('entity', 0, 0, '信使', { items: [], description: '', character: {
+    identity: '', motivation: '', portrait: null, relations: [{ target: port.id, label: '故乡' }]
+  } })
+  doc.nodes.push(hero, port)
+  doc.edges.push({ id: 'hero_game', from: hero.id, to: game.id, kind: 'influence' })
+  const request = canvasGameRequest(doc, game.id, [image])
+  assert.ok(request.designNodeIds.includes(port.id))
+  assert.match(request.prompt, /信使 → 云海港（故乡）/)
+  assert.match(request.prompt, /浮在云层上的码头/)
+})
+
+test('a connected tile map feeds its grid once and pulls pinned locations in by cell', () => {
+  const { game, doc } = fixture()
+  const map = createNode('level', 0, 800, '世界地图', { items: [], description: '', tilemap: createTilemap(32, 20) })
+  const harbor = createNode('level', 400, 800, '港口', { items: [], description: '', location: { x: 70, y: 30, quest_id: null } })
+  doc.nodes.push(map, harbor)
+  doc.edges.push({ id: 'map_game', from: map.id, to: game.id, kind: 'influence' })
+  const body = canvasGameRequest(doc, game.id, [image])
+  // 图块文本只出现一次；原始 tiles 字符串不进入提示词。
+  assert.equal(body.prompt.split('图块地图「世界地图」32×20').length - 1, 1)
+  assert.ok(!body.prompt.includes('gggggggg'))
+  assert.ok(body.prompt.includes('地图地点：港口（70%, 30%；第 22 列第 6 行）'))
+  assert.ok(body.nodeIds.includes(harbor.id))
+  // 地图节点本身不输出“地图地点”行。
+  assert.ok(!body.prompt.includes('地图地点：世界地图'))
+})
+
+test('locations and grid coordinates follow their own map across different board sizes', () => {
+  const { game, doc } = fixture()
+  const map = (name: string, size: number) => createNode('level', 0, 0, name, { items: [], description: '', tilemap: createTilemap(size, size) })
+  const first = map('海岸', 8), second = map('群山', 16)
+  const place = (name: string, map_id?: string) => createNode('level', 0, 0, name, {
+    items: [], description: '', location: { x: 50, y: 50, quest_id: null, ...(map_id && { map_id }) },
+  })
+  const pier = place('石桥', first.id), peak = place('观星台', second.id), shared = place('转移点')
+  doc.nodes.push(first, second, pier, peak, shared)
+  doc.edges.push({ id: 'map_game', from: second.id, to: game.id, kind: 'influence' })
+  const one = canvasGameRequest(doc, game.id, [image])
+  assert.ok(!one.nodeIds.includes(pier.id) && !one.nodeIds.includes(first.id))
+  assert.match(one.prompt, /地图地点：观星台（50%, 50%；第 8 列第 8 行） · 地图：群山/)
+  doc.edges.push({ id: 'other_game', from: pier.id, to: game.id, kind: 'influence' })
+  const both = canvasGameRequest(doc, game.id, [image])
+  assert.match(both.prompt, /地图地点：转移点（50%, 50%；第 4 列第 4 行） · 地图：海岸/)
+  assert.match(both.prompt, /地图地点：转移点（50%, 50%；第 8 列第 8 行） · 地图：群山/)
+})
+
+test('a large map still fits the production prompt cap', () => {
+  const { game, doc } = fixture()
+  const map = createNode('level', 0, 800, '世界地图', { items: [], description: '', tilemap: fillRect(createTilemap(48, 30), { x: 0, y: 0 }, { x: 47, y: 14 }, 'w') })
+  doc.nodes.push(map)
+  doc.edges.push({ id: 'map_game', from: map.id, to: game.id, kind: 'influence' })
+  const body = canvasGameRequest(doc, game.id, [image])
+  assert.ok(body.prompt.includes('图块地图「世界地图」48×30'))
+  assert.ok(body.prompt.length <= 7900)
 })
 
 test('oversized text and excessive assets are rejected; multiple connected uses of an asset attach it once', () => {

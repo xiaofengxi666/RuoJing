@@ -35,6 +35,16 @@ test('rate limit and truncation settings survive backup, disabling and old impor
   ]) assert.throws(() => readSettingsBackup(JSON.stringify({ llm }), current))
 })
 
+test('expert backup omits credentials and restores only matching role and endpoint keys', () => {
+  const current = fixture()
+  current.llm.expert_connections = [{ role:'qa', model:'audit', base_url:'http://localhost:10401/v1', api_key:'saved-fixture' }]
+  const exported = JSON.stringify(makeSettingsBackup(current))
+  assert.ok(!exported.includes('saved-fixture'))
+  assert.deepEqual(readSettingsBackup(exported, current).next, current)
+  const imported = { llm:{ expert_connections:[{ role:'qa', base_url:'http://localhost:10402/v1', model:'same', api_key:'injected' }] } }
+  assert.equal(readSettingsBackup(JSON.stringify(imported), current).next.llm.expert_connections?.[0].api_key, '')
+})
+
 test('team fusion choices survive backup and old imports and reject incomplete configurations', () => {
   const current = fixture()
   current.llm.team_fusion = { enabled: false, lead_model: '', executor_model: '' }

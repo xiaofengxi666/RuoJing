@@ -1,0 +1,31 @@
+/* 专家阶段确认卡：沿用制作计划卡的视觉层级，放在运行卡上方 */
+.stage-review { display: flex; flex-direction: column; gap: 10px; margin: 0 0 14px; padding: 16px 18px; border: 1px solid var(--brand-line); border-radius: 16px; background: var(--brand-wash); }
+.stage-review.changed { border-color: var(--warn-line); }
+.stage-review header { display: flex; align-items: center; gap: 8px; color: var(--brand-ink); }
+.stage-review header strong { font-size: 15px; color: var(--text); min-width: 0; overflow-wrap: anywhere; }
+.stage-review-kind { margin-left: auto; padding: 1px 7px; border-radius: 6px; background: var(--brand-soft); color: var(--brand-ink); font-size: 11px; white-space: nowrap; }
+.stage-review-changed { margin: 0; padding: 8px 10px; border-radius: 10px; background: var(--warn-soft); font-size: 12px; color: var(--warn); }
+.stage-review-result { margin: 0; font-size: 13px; line-height: 1.6; color: var(--text-2); white-space: pre-wrap; max-height: 9.6em; overflow: auto; }
+.stage-review-images { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 8px; }
+.stage-review-images a { display: flex; flex-direction: column; gap: 4px; padding: 6px; border-radius: 10px; background: var(--bg-panel); color: var(--text-dim); text-decoration: none; min-width: 0; }
+.stage-review-images img { width: 100%; aspect-ratio: 1; object-fit: contain; border-radius: 6px; background: var(--surface); }
+.stage-review-images small { font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stage-review-files { font-size: 12px; color: var(--text-2); }
+.stage-review-files summary { cursor: pointer; color: var(--text-dim); }
+.stage-review-files ul { margin: 6px 0; padding-left: 18px; }
+.stage-review-files li.deleted code { text-decoration: line-through; }
+.stage-review-links { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.stage-review-links button { display: inline-flex; align-items: center; gap: 5px; }
+.stage-review-links small { flex-basis: 100%; font-size: 11px; }
+.stage-review-context { margin: 0; font-size: 12px; color: var(--text-dim); overflow-wrap: anywhere; }
+.stage-review-next { display: flex; align-items: center; gap: 6px; margin: 0; font-size: 12px; color: var(--text-2); }
+.stage-review-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
+.stage-review-actions button { display: inline-flex; align-items: center; gap: 6px; }
+.stage-review-warn { margin-right: auto; font-size: 12px; color: var(--danger); }
+.stage-review-editor { flex: 1 0 100%; display: grid; gap: 5px; font-size: 13px; }
+.stage-review-editor textarea { width: 100%; box-sizing: border-box; resize: vertical; font: inherit; }
+.stage-review-feedback { margin: 0; padding: 8px 10px; border-left: 2px solid var(--brand-line); white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; }
+@media (max-width: 640px) {
+  .stage-review { padding: 14px; }
+  .stage-review-actions button { flex: 1; justify-content: center; }
+}

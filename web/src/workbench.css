@@ -271,6 +271,10 @@ button.foot-warning:hover { text-decoration: underline; }
 /* 停靠条用页面底色遮住滚到下面的内容 */
 .composer-dock { position: sticky; bottom: 0; z-index: 4; margin-top: auto; padding: 14px 0 18px; background: linear-gradient(to bottom, transparent, var(--bg) 16px); }
 .composer-dock .error-banner { margin: 0 0 10px; }
+.round-input-mode { margin-bottom: 6px; }
+.queued-followups { display: grid; gap: 2px; max-height: 5.5rem; overflow: auto; margin-bottom: 6px; }
+.queued-followups .text-button { justify-content: flex-start; text-align: start; }
+.queued-followups .text-button > span { flex: none; color: var(--text-dim); }
 .revise-composer { flex-shrink: 0; gap: 8px; padding: 12px 12px 10px 14px; border-color: var(--border-strong); border-radius: 18px; background: var(--bg-panel); box-shadow: 0 2px 6px rgba(36, 28, 88, .04), 0 10px 30px rgba(36, 28, 88, .07); }
 .revise-composer textarea { width: 100%; min-height: 54px; max-height: 240px; padding: 3px 2px; font-size: 14px; line-height: 1.75; field-sizing: content; }
 .composer-hint { color: var(--text-faint); font-size: 11px; white-space: nowrap; }

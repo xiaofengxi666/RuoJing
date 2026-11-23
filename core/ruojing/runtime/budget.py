@@ -125,9 +125,11 @@ class RunTokenBudget:
 
     async def chat(self, provider, messages, tools=None, *, identity, factor=1.0, stage_id=None,
                    on_admitted=lambda output: None, accounting=None, on_accounting=lambda data: None,
-                   check_pause=lambda: None, **kwargs):
+                   check_pause=lambda: None, connection=None, **kwargs):
         # Store only a request hash and the response. Credentials/callbacks are never part of the ledger.
         request = {key: value for key, value in kwargs.items() if not key.startswith("on_")}
+        if connection:
+            request["connection"] = connection
         key = self._digest(dict(identity=identity, messages=messages, tools=tools, options=request))
         if stage_id is not None:
             if stage_id not in self.data.get("stages", {}):

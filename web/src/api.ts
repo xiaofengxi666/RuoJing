@@ -40,10 +40,10 @@ import type {
   SettingsPatch,
   SteeringInput,
   StorageInfo,
-  Skill, SkillFields, Knowledge, KnowledgeFields, RunContext, KnowledgeSource, KnowledgeSourceFields, KnowledgeSpace,
+  Skill, SkillFields, SkillInputValues, Knowledge, KnowledgeFields, RunContext, KnowledgeSource, KnowledgeSourceFields, KnowledgeSpace,
   TeamFields, TeamProfile, MCPFields, MCPServer, MCPDiscovery, PluginManifest, Plugin, BlenderRTExtension, BlenderRTStatus, BlenderRTLaunch,
 } from './types'
-import type { TaskDiffs } from './types'
+import type { McpAppRequest, McpAppResource, TaskDiffs } from './types'
 
 /** Base URL of the core. Empty string = same origin (served by core or proxied by Vite). */
 export const API_BASE: string = (window.ruojing?.coreUrl ?? '').replace(/\/+$/, '')
@@ -141,11 +141,11 @@ export const api = {
   skillCandidates: (pid: string) => request<SkillCandidate[]>('GET', `/api/projects/${enc(pid)}/workspace/skill-candidates`),
   failurePatterns: (pid: string) => request<FailurePatternsReport>('GET', `/api/projects/${enc(pid)}/workspace/failure-patterns`),
   failureCandidate: (pid: string, pattern: FailurePattern) => request<SkillCandidate>('POST', `/api/projects/${enc(pid)}/workspace/failure-patterns/${enc(pattern.id)}/candidate`, { expected_digest: pattern.digest }),
-  createSkillCandidate: (pid: string, skill: WorkspaceSkillFields, target?: Skill) => request<SkillCandidate>('POST', `/api/projects/${enc(pid)}/workspace/skill-candidates`, { skill: { name: skill.name, description: skill.description, instructions: skill.instructions, roles: skill.roles, engines: skill.engines, enabled: skill.enabled, activation: skill.activation, source_run_id: skill.source_run_id }, target_id: target?.id, expected_version: target?.version }),
+  createSkillCandidate: (pid: string, skill: WorkspaceSkillFields, target?: Skill) => request<SkillCandidate>('POST', `/api/projects/${enc(pid)}/workspace/skill-candidates`, { skill: { name: skill.name, description: skill.description, instructions: skill.instructions, roles: skill.roles, engines: skill.engines, enabled: skill.enabled, activation: skill.activation, parameters: skill.parameters, source_run_id: skill.source_run_id }, target_id: target?.id, expected_version: target?.version }),
   evaluateSkillCandidate: (pid: string, item: SkillCandidate, limits: { repeat: number; max_requests: number; max_run_tokens: number; timeout: number }) => request<SkillCandidate>('POST', `/api/projects/${enc(pid)}/workspace/skill-candidates/${enc(item.id)}/evaluate`, { expected_version: item.version, ...limits }),
   skillCandidateReport: (pid: string, cid: string) => request<Record<string, unknown>>('GET', `/api/projects/${enc(pid)}/workspace/skill-candidates/${enc(cid)}/report`),
   publishSkillCandidate: (pid: string, item: SkillCandidate) => request<Skill>('POST', `/api/projects/${enc(pid)}/workspace/skill-candidates/${enc(item.id)}/publish`, { expected_version: item.version }),
-  editWorkspaceSkill: (pid: string, skill: Skill) => request<Skill>('PUT', `/api/projects/${enc(pid)}/workspace/skills/${enc(skill.id)}`, { name: skill.name, description: skill.description, instructions: skill.instructions, roles: skill.roles, engines: skill.engines, enabled: skill.enabled, activation: skill.activation, expected_version: skill.version }),
+  editWorkspaceSkill: (pid: string, skill: Skill) => request<Skill>('PUT', `/api/projects/${enc(pid)}/workspace/skills/${enc(skill.id)}`, { name: skill.name, description: skill.description, instructions: skill.instructions, roles: skill.roles, engines: skill.engines, enabled: skill.enabled, activation: skill.activation, parameters: skill.parameters, expected_version: skill.version }),
   deleteWorkspaceSkill: (pid: string, skill: Skill) => request<{ ok: boolean }>('DELETE', `/api/projects/${enc(pid)}/workspace/skills/${enc(skill.id)}?version=${skill.version}`),
   workspaceSchedules: (pid: string) => request<WorkspaceSchedule[]>('GET', `/api/projects/${enc(pid)}/schedules`),
   createSchedule: (pid: string, body: ScheduleFields) => request<WorkspaceSchedule>('POST', `/api/projects/${enc(pid)}/schedules`, body),
@@ -167,7 +167,7 @@ export const api = {
   defaultSettings: () => request<Settings>('GET', '/api/settings/defaults'),
   models: () => request<{ models: string[] }>('GET', '/api/settings/models'),
   putSettings: (patch: SettingsPatch) => request<Settings>('PUT', '/api/settings', patch),
-  testModel: (body: Pick<Settings['llm'], 'base_url' | 'api_key' | 'model'>) => request<{ ok: boolean; latency_ms: number; model: string }>('POST', '/api/settings/model/test', body),
+  testModel: (body: Pick<Settings['llm'], 'base_url' | 'api_key' | 'model'> & { role?: string }) => request<{ ok: boolean; latency_ms: number; model: string }>('POST', '/api/settings/model/test', body),
   skills: () => request<Skill[]>('GET', '/api/skills'),
   exportSkillHub: async (body: { skill: SkillFields; slug: string; author: string; version: string }): Promise<Blob> => {
     const response = await fetch(coreUrl('/api/skills/skillhub-export'), {
@@ -227,7 +227,9 @@ export const api = {
   roles: () => request<Role[]>('GET', '/api/roles'),
   engines: () => request<Engine[]>('GET', '/api/engines'),
   capabilityStatus: () => request<CapabilityInventory>('GET', '/api/capabilities/status'),
-  projectDoctor: (pid: string, task: DoctorTask, scope: DoctorScope = 'expert') => request<ProjectDoctorReport>('GET', `/api/projects/${enc(pid)}/doctor?task=${enc(task)}&scope=${enc(scope)}`),
+  projectDoctor: (pid: string, task: DoctorTask, scope: DoctorScope = 'expert', options: { role?: string; teamId?: string } = {}) =>
+    request<ProjectDoctorReport>('GET', `/api/projects/${enc(pid)}/doctor?task=${enc(task)}&scope=${enc(scope)}`
+      + (options.role ? `&role=${enc(options.role)}` : '') + (options.teamId ? `&team_id=${enc(options.teamId)}` : '')),
   enginePaths: () => request<EnginePaths>('GET', '/api/engines/paths'),
   toolchains: () => request<Record<string, ToolchainEnvironment>>('GET', '/api/engines/toolchains'),
   providers: () => request<Providers>('GET', '/api/providers'),
@@ -314,7 +316,7 @@ export const api = {
     `/api/projects/${enc(pid)}/conversations`, { source_id: sourceId }),
   activateConversation: (pid: string, cid: string) => request<ConversationList>('POST',
     `/api/projects/${enc(pid)}/conversations/${enc(cid)}/activate`),
-  createRun: (pid: string, body: { prompt: string; conversation_id?: string; mode: RunMode; tool_profile?: 'dsl_repair'; expert_roles?: string[]; generation_options?: GenerationOptions; permission_mode?: PermissionMode; expected_canvas_revision?: string | null; role?: string; skill_ids?: string[]; team_id?: string; quality?: GameQuality; review_plan?: boolean; goal_mode?: boolean; knowledge_enabled?: boolean; attachments?: AttachmentRef[]; workflow?: WorkflowMode; workflow_steps?: string[]; production_route?: ProductionRoute; creation_stage?: CreationStage; validation_brief?: ValidationBrief | null; feedback_id?: string }, requestId?: string) =>
+  createRun: (pid: string, body: { prompt: string; conversation_id?: string; queue_after_run_id?: string; mode: RunMode; tool_profile?: 'dsl_repair'; expert_roles?: string[]; generation_options?: GenerationOptions; permission_mode?: PermissionMode; expected_canvas_revision?: string | null; role?: string; skill_ids?: string[]; skill_inputs?: SkillInputValues[]; team_id?: string; quality?: GameQuality; review_plan?: boolean; goal_mode?: boolean; knowledge_enabled?: boolean; attachments?: AttachmentRef[]; workflow?: WorkflowMode; workflow_steps?: string[]; production_route?: ProductionRoute; creation_stage?: CreationStage; validation_brief?: ValidationBrief | null; feedback_id?: string }, requestId?: string) =>
     runSubmissions.submit(`/api/projects/${enc(pid)}/runs`,
       { ...body, ...(body.permission_mode === 'full' ? { full_access_confirmed: true } : {}) },
       submission => request<Run>('POST', `/api/projects/${enc(pid)}/runs`, submission), requestId),
@@ -327,13 +329,18 @@ export const api = {
   cancelRun: (rid: string) => request<unknown>('POST', `/api/runs/${enc(rid)}/cancel`),
   decidePlan: (rid: string, body: { action: 'approve' | 'revise'; feedback?: string; answers?: Record<string, number> }) =>
     request<{ action: 'approve' | 'revise'; feedback: string }>('POST', `/api/runs/${enc(rid)}/plan`, body),
-  steerRun: (rid: string, text: string, request_id: string, visual_decision?: Pick<NonNullable<SteeringInput['visual_decision']>, 'evidence_id' | 'issue_id' | 'action' | 'reason'>, target_task_id?: string) => request<SteeringInput>('POST', `/api/runs/${enc(rid)}/steering`, { text, request_id, visual_decision, target_task_id }),
+  steerRun: (rid: string, text: string, request_id: string, visual_decision?: Pick<NonNullable<SteeringInput['visual_decision']>, 'evidence_id' | 'issue_id' | 'action' | 'reason'>, target_task_id?: string, attachment_refs?: AttachmentRef[]) => request<SteeringInput>('POST', `/api/runs/${enc(rid)}/steering`, { text, request_id, visual_decision, target_task_id, attachment_refs }),
   updateSteering: (rid: string, sid: string, text: string) => request<SteeringInput>('PATCH', `/api/runs/${enc(rid)}/steering/${enc(sid)}`, { text }),
   withdrawSteering: (rid: string, sid: string) => request<SteeringInput>('DELETE', `/api/runs/${enc(rid)}/steering/${enc(sid)}`),
   resumeRun: (rid: string, resolutions: CallResolution[] = [], maxRunTokens?: number, stageTokens?: Record<string, number>) => request<Run>('POST', `/api/runs/${enc(rid)}/resume`, { resolutions, max_run_tokens: maxRunTokens, stage_tokens: stageTokens }),
   runReplay: (rid: string) => request<RunReplaySource>('GET', `/api/runs/${enc(rid)}/replay`),
   runPermissions: (rid: string) => request<{ records: import('./types').PermissionRecord[]; total: number }>('GET', `/api/runs/${enc(rid)}/permissions`),
   taskChanges: (rid: string, tid: string) => request<TaskDiffs>('GET', `/api/runs/${enc(rid)}/tasks/${enc(tid)}/changes`),
+  mcpApp: (rid: string, aid: string) => request<McpAppResource>('GET', `/api/runs/${enc(rid)}/mcp-apps/${enc(aid)}`),
+  prepareAppTool: (rid: string, aid: string, name: string, args: Record<string, unknown>) =>
+    request<McpAppRequest>('POST', `/api/runs/${enc(rid)}/mcp-apps/${enc(aid)}/requests`, { name, arguments: args }),
+  decideAppTool: (rid: string, aid: string, id: string, approve: boolean) =>
+    request<{ result: Record<string, unknown> }>('POST', `/api/runs/${enc(rid)}/mcp-apps/${enc(aid)}/requests/${enc(id)}/decision`, { approve }),
 
   // Storage APIs
   getStorage: () => request<StorageInfo>('GET', '/api/storage'),
@@ -452,6 +459,7 @@ export class EventSocket {
   private reconnectTimer: number | undefined
   private awaitingPong = false
   private projectId?: string
+  private cursor?: { instance: string; seq: number }
   private onEvent: Listener
   private onStatus?: (connected: boolean) => void
 
@@ -466,7 +474,13 @@ export class EventSocket {
     if (this.closed) return
     let ws: WebSocket
     try {
-      const ticket = await resourceUrl('/api/ws' + (this.projectId ? '?project=' + enc(this.projectId) : ''))
+      const params = new URLSearchParams({ replay: 'true' })
+      if (this.projectId) params.set('project', this.projectId)
+      if (this.cursor) {
+        params.set('instance', this.cursor.instance)
+        params.set('after', String(this.cursor.seq))
+      }
+      const ticket = await resourceUrl('/api/ws?' + params)
       if (this.closed) return
       ws = new WebSocket(ticket.url)
     } catch {
@@ -491,10 +505,20 @@ export class EventSocket {
       if (this.closed || this.ws !== ws) return
       try {
         const data = JSON.parse(msg.data)
-        if (data?.type === 'pong') this.awaitingPong = false
-        // The server can request a snapshot refresh without disconnecting a slow client.
+        if (data?.type === 'pong') { this.awaitingPong = false; return }
+        if (data?.type === 'connection.ready') {
+          this.cursor = { instance: data.instance, seq: data.cursor }
+          if (data.refresh) this.onEvent({
+            type: 'connection.restored', seq: -1, project_id: this.projectId ?? '', ts: new Date().toISOString(),
+            run_id: null, task_id: null, agent: null, data: { reason: data.refresh },
+          })
+          return
+        }
+        if (!data?.type || !Number.isSafeInteger(data.seq)) return
+        if (this.cursor && data.seq <= this.cursor.seq) return
         if (data?.type === 'connection.resync') data.type = 'connection.restored'
-        if (data && data.type && data.type !== 'pong') this.onEvent(data as RuoEvent)
+        this.onEvent(data as RuoEvent)
+        if (this.cursor) this.cursor.seq = data.seq
       } catch {
         /* ignore malformed frame */
       }

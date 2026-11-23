@@ -1,0 +1,4 @@
+.skill-parameters { display: flex; flex-wrap: wrap; gap: 8px 16px; min-width: 0; margin: 6px 0; padding: 8px 0; border: 0; }
+.skill-parameters legend, .skill-parameters label { color: var(--text-2); font-size: 12px; }
+.skill-parameters label { flex: 1 1 150px; min-width: 0; display: grid; gap: 4px; }
+.skill-parameters :is(input, select) { width: 100%; min-width: 0; padding: 6px 8px; border: 1px solid var(--border); border-radius: 7px; color: var(--text); background: var(--bg-panel); font: inherit; }

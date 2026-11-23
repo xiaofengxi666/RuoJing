@@ -7,6 +7,7 @@ from .always_on import ScheduleInput, SchedulePatch
 from .client import CoreClient, segment
 from .iteration import CreationStage, ValidationBrief
 from .quality import Quality
+from .skill_parameters import SkillFormInput
 from .runtime.production_routes import ProductionRoute
 from .runtime.creation_policy import GenerationOptions
 from .submissions import AttachmentIn, CallResolution, PlanDecisionIn, ResumeIn, RunInput
@@ -80,7 +81,9 @@ def create_server(client=None):
                     conversation_id: str | None = None, expert_roles: list[str] | None = None,
                     generation_options: GenerationOptions | None = None,
                     max_run_tokens: Annotated[int, Field(strict=True, ge=1, le=100_000_000)] | None = None,
-                    tool_profile: Literal["dsl_repair"] | None = None) -> dict:
+                    tool_profile: Literal["dsl_repair"] | None = None, queue_after_run_id: str | None = None,
+                    game_wiki_enabled: bool | None = None, game_wiki_revision: str | None = None,
+                    skill_inputs: list[SkillFormInput] | None = None) -> dict:
         """Start work that may modify project files. Reuse request_id only to retry identical content.
 
         Read get_run, then decide_plan after the user approves. References are existing project files/assets.
@@ -91,12 +94,15 @@ def create_server(client=None):
         """
         task = RunInput(prompt=prompt, mode=mode, role=role, review_plan=review_plan,
                         expert_roles=expert_roles, generation_options=generation_options, tool_profile=tool_profile,
-                        knowledge_enabled=knowledge_enabled, team_id=team_id, skill_ids=skill_ids,
+                        knowledge_enabled=knowledge_enabled, game_wiki_enabled=game_wiki_enabled,
+                        game_wiki_revision=game_wiki_revision, team_id=team_id, skill_ids=skill_ids,
+                        skill_inputs=skill_inputs or [],
                         quality=quality, max_run_tokens=max_run_tokens, goal_mode=goal_mode, attachments=attachments or [],
                         permission_mode=permission_mode, full_access_confirmed=full_access_confirmed,
                         workflow=workflow, workflow_steps=workflow_steps or [], production_route=production_route,
                         harness_id=harness_id, creation_stage=creation_stage,
-                        validation_brief=validation_brief, feedback_id=feedback_id, conversation_id=conversation_id)
+                        validation_brief=validation_brief, feedback_id=feedback_id, conversation_id=conversation_id,
+                        queue_after_run_id=queue_after_run_id)
         return core.submit(project_id, task.model_dump(), channel="mcp", request_id=request_id)
 
     @server.tool(annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False))

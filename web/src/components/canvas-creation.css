@@ -51,7 +51,7 @@ body:has(.app-shell.canvas-mode) { min-width: 320px; }
 .cv-studio .cv-workspace-actions button { min-height: 30px; }
 .cv-actions-toggle { anchor-name: --cv-more; }
 .cv-project-tools:not([popover]) { display: flex; gap: 2px; align-items: center; }
-.cv-focus-toggle[aria-pressed=true] { background: var(--brand-soft); color: var(--brand-ink); }
+.cv-focus-toggle[aria-pressed=true], .cv-assistant-toggle[aria-expanded=true] { background: var(--brand-soft); color: var(--brand-ink); }
 .cv-studio .cv-workflow-controls { margin-inline: 5px; padding-inline: 7px; border-inline: 1px solid var(--border); }
 .cv-studio .cv-play-action { background: var(--surface-2); color: var(--text); }
 .cv-command-row > .cv-save { flex: none; }

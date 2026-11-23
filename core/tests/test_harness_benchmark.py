@@ -157,6 +157,61 @@ def compare(rows, expected, variants, runtime):
     return comparison(rows, expected, variants, "test-conditions", runtime, "test-suite")
 
 
+def test_cloud_wiki_comparison_freezes_once_and_preserves_local_setting(tmp_path, monkeypatch):
+    revision = "a" * 40
+    resolutions, tool_lists = [], []
+
+    def resolve():
+        resolutions.append(1)
+        return revision
+
+    async def model(self, messages, tools=None, **kwargs):
+        if tools:
+            names = {t["function"]["name"] for t in tools}
+            tool_lists.append(names)
+            if "search_game_wiki" in names and not tool_results(messages):
+                return reply("", call("search_game_wiki", platform="godot", query="Player"))
+        return ChatResult(content="受控测试", usage={"prompt_tokens": 30, "completion_tokens": 8})
+
+    async def grade(*_args):
+        return dict(passed=False, evaluated=True, checks={"win": False}, scenarios=[])
+
+    monkeypatch.setattr("ruojing.game_wiki.resolve_revision", resolve)
+    monkeypatch.setattr("ruojing.game_wiki.search", lambda *args, **kw: dict(version="4.7", results=[]))
+    monkeypatch.setattr("ruojing.llm.OpenAICompatible.chat", model)
+    monkeypatch.setattr("ruojing.benchmark.evaluate", grade)
+    args = options(tmp_path, cloud_wiki="compare", repeat=2, execution_mode="expert")
+    report = asyncio.run(execute(args, {"model": "fixture-model"}))
+    assert len(resolutions) == 1
+    assert report["conditions"]["game_wiki_revision"] == revision
+    assert report["wiki_comparison"]["complete"], report["wiki_comparison"]["problems"]
+    assert any("search_game_wiki" in names for names in tool_lists)
+    assert any("search_game_wiki" not in names for names in tool_lists)
+    for row in report["records"]:
+        enabled = row["arm"] == "candidate"
+        run_file = args.output / f"create-grid-{row['arm']}-{row['repetition']}/run.json"
+        context = json.loads(run_file.read_text("utf-8"))["context"]
+        assert context["knowledge_enabled"] is False
+        assert row["game_wiki_enabled"] is context["game_wiki_enabled"] is enabled
+        assert row["game_wiki_revision"] == context["game_wiki_revision"] == (revision if enabled else None)
+        assert len(row["game_wiki_searches"]) == int(enabled)
+        if enabled:
+            [search] = row["game_wiki_searches"]
+            assert search["query"] == "Player" and search["sources"] == [] and search["revision"] == revision
+    assert "已返回查询数" in (args.output / "report.md").read_text("utf-8")
+    report["records"][1]["game_wiki_revision"] = "b" * 40
+    assert not comparison(report["records"], report["expected"], report["harnesses"], report["conditions_sha"],
+                          report["runtime"], report["suite"]["sha256"], wiki_comparison=True)["complete"]
+
+
+def test_unavailable_browser_invalidates_even_a_recorded_baseline_failure():
+    rows, expected, variants, runtime = synthetic_comparison_inputs()
+    rows[0]["success"] = False
+    rows[0]["after"].update(passed=False, checks={"win": False}, evaluated=False)
+    result = compare(rows, expected, variants, runtime)
+    assert result["recorded_complete"] and not result["complete"] and result["candidate_wins"] is None
+
+
 def test_comparison_counts_failures_and_preserves_unknown_costs():
     rows, expected, variants, runtime = synthetic_comparison_inputs()
     result = compare(rows, expected, variants, runtime)
@@ -364,7 +419,7 @@ def test_strategy_catalog_preserves_web_comparison_defaults_and_help(capsys):
     from ruojing.config import DEFAULTS
 
     assert {key: DEFAULTS["agent"][key] for key in SETTING_KEYS} == {
-        "auto_direct_web": False, "max_session_resumes": 0, "max_replans": 1,
+        "on_demand_tools": False, "auto_direct_web": False, "max_session_resumes": 0, "max_replans": 1,
         "max_continuations": 1, "web_wrap_up_limits": True,
     }
     with pytest.raises(SystemExit) as exited:

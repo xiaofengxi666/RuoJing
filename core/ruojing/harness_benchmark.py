@@ -27,7 +27,8 @@ def conditions(config, args):
                 max_run_tokens=getattr(args, "max_run_tokens", 0),
                 pricing=dict(input=args.input_price, output=args.output_price,
                              cached_input=getattr(args, "cached_input_price", None), models=getattr(args, "model_prices", {})),
-                knowledge=getattr(args, "knowledge", "off"), currency=args.currency,
+                knowledge=getattr(args, "knowledge", "off"), cloud_wiki=getattr(args, "cloud_wiki", "off"),
+                game_wiki_revision=getattr(args, "game_wiki_revision", None), currency=args.currency,
                 browser_sha=digest(str(getattr(args, "browser", ""))))
 
 
@@ -36,6 +37,18 @@ def check_options(args):
     candidate = getattr(args, "compare_harness", None)
     skill = getattr(args, "compare_web_skill", None)
     settings = getattr(args, "compare_agent_settings", None)
+    wiki = getattr(args, "cloud_wiki", "off")
+    if getattr(args, "game_wiki_revision", None) is not None:
+        from .knowledge_remote import _sha
+        args.game_wiki_revision = _sha(args.game_wiki_revision).lower()
+        if wiki == "off":
+            raise ValueError("--cloud-wiki-revision 需要启用 --cloud-wiki")
+    if wiki != "off" and args.mode != "live":
+        raise ValueError("--cloud-wiki 需要 --mode live")
+    if wiki != "off" and getattr(args, "knowledge", "off") == "compare":
+        raise ValueError("--knowledge compare 对照本地知识时固定 --cloud-wiki off")
+    if wiki == "compare" and (candidate or skill or settings):
+        raise ValueError("--cloud-wiki compare 需要固定 Harness、Skill 和运行设置")
     if skill and candidate:
         raise ValueError("对照 Skill 正文时请固定同一个 Harness")
     if settings and (skill or candidate):
@@ -45,7 +58,7 @@ def check_options(args):
     if settings and not getattr(args, "max_run_tokens", 0):
         # 两组须在同一个有限的整次运行预算内比较，避免一组靠不受限的补救“完成”。
         raise ValueError("运行开关对照需要设置 --max-run-tokens")
-    candidate = candidate or settings
+    candidate = candidate or settings or wiki == "compare"
     if skill and args.mode != "live":
         raise ValueError("Skill 对照需要 --mode live；self-check 只验证判定器")
     if (selected or candidate) and args.mode != "live":
@@ -89,7 +102,8 @@ def provenance():
     return dict(runtime_sha=runtime_fingerprint(), tool_schema_sha=digest(registry.specs(registry.names())))
 
 
-def comparison(records, expected, harnesses, condition_sha, runtime, suite_sha, *, skill_methods=None, settings_arms=None):
+def comparison(records, expected, harnesses, condition_sha, runtime, suite_sha, *, skill_methods=None, settings_arms=None,
+               wiki_comparison=False):
     """Pair only declared trials; incomplete evidence never becomes an improvement claim."""
     from .benchmark import summarize
 
@@ -149,6 +163,11 @@ def comparison(records, expected, harnesses, condition_sha, runtime, suite_sha, 
             reasons.append("模型、预算或评测条件不匹配")
         if row.get("knowledge_mode") != expected_row["knowledge_mode"]:
             reasons.append("知识条件不匹配")
+        if any(field in expected_row and (field not in row or row[field] != expected_row[field])
+               for field in ("game_wiki_enabled", "game_wiki_revision")):
+            reasons.append("云端 Wiki 条件与计划不匹配")
+        if any((row.get(stage) or {}).get("evaluated") is False for stage in ("before", "after")):
+            reasons.append("浏览器判定器未完成验收")
         if not row.get("before_revision") or not valid_outcome(row):
             reasons.append("缺少初始工程或独立验收结果")
         if row.get("kind") != expected_row["kind"]:
@@ -195,7 +214,7 @@ def comparison(records, expected, harnesses, condition_sha, runtime, suite_sha, 
     for metric in ("success_rate", "regression_rate", "model_requests", "prompt_tokens", "completion_tokens", "total_tokens",
                    "cached_prompt_tokens", "uncached_prompt_tokens", "elapsed_seconds", "estimated_cost",
                    "repair_rounds", "replans", "repeated_failures", "session_resumes", "agent_sessions",
-                   "play_game_calls", "review_playtest_calls"):
+                   "play_game_calls", "review_playtest_calls", "first_input_tokens", "discovery_rounds"):
         a, b = (by_arm[arm].get(metric) for arm in ARMS)
         differences[metric] = round(b - a, 6) if complete and a is not None and b is not None else None
     return dict(complete=complete, recorded_complete=bool(expected) and not (missing or duplicates or unexpected),
@@ -206,7 +225,7 @@ def comparison(records, expected, harnesses, condition_sha, runtime, suite_sha, 
                 candidate_wins=sum(p["candidate_success"] and not p["baseline_success"] for p in pairs) if complete else None,
                 candidate_losses=sum(p["baseline_success"] and not p["candidate_success"] for p in pairs) if complete else None,
                 usage_complete=complete and all(valid_usage(row) for row in indexed.values()),
-                identical_content=(skill_methods["baseline"]["instructions"] == skill_methods["candidate"]["instructions"] if skill_methods else
+                identical_content=False if wiki_comparison else (skill_methods["baseline"]["instructions"] == skill_methods["candidate"]["instructions"] if skill_methods else
                                    settings_arms["baseline"] == settings_arms["candidate"] if settings_arms is not None else
                                    harnesses["baseline"]["harness_sha"] == harnesses["candidate"]["harness_sha"]))
 
@@ -223,7 +242,8 @@ def markdown(result, label="Harness"):
                   completion_tokens="输出 Token", elapsed_seconds="总耗时（秒）", estimated_cost="估算费用",
                   agent_sessions="模型会话数", repair_rounds="修复轮数", replans="重新规划轮数",
                   session_resumes="原会话续跑次数", repeated_failures="跨轮重复问题计数",
-                  play_game_calls="试玩调用次数", review_playtest_calls="截图评审调用次数")
+                  play_game_calls="试玩调用次数", review_playtest_calls="截图评审调用次数",
+                  prompt_tokens="累计输入 Token", first_input_tokens="各次运行首请求输入 Token 合计", discovery_rounds="工具发现轮数")
     for key, label in labels.items():
         lines.append(f"| {label} | {show(rows['baseline'].get(key))} | {show(rows['candidate'].get(key))} | "
                      f"{show(result['candidate_minus_baseline'][key])} |")

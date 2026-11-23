@@ -26,22 +26,23 @@ export default function SkillCandidates({ project, revision, onPublished }: { pr
   }
   if (!items.length && !error) return null
   const running = items.some(item => item.status === 'evaluating')
-  const developmentCount = items[0]?.evaluation_scope?.development.length ?? 1
-  const holdoutCount = items[0]?.evaluation_scope?.holdout.length ?? 4
+  const supported = project.engine === 'web' || project.engine === 'godot'
+  const scope = items[0]?.evaluation_scope
   const validLimits = Number.isInteger(limits.repeat) && limits.repeat >= 1 && limits.repeat <= 3
     && Number.isInteger(limits.max_requests) && limits.max_requests >= 2 && limits.max_requests <= 40
     && Number.isInteger(limits.max_run_tokens) && limits.max_run_tokens >= 10000 && limits.max_run_tokens <= 1000000
     && Number.isInteger(limits.timeout) && limits.timeout >= 30 && limits.timeout <= 600
   return <section className="workspace-card" aria-label="技能候选与评测">
     <h3>候选技能与发布</h3>
-    <p className="muted">候选不会用于日常任务。真实 A/B 使用独立工程，运行 {developmentCount} 道开发任务与 {holdoutCount} 道留出任务；通过后仍需人工发布。当前仅支持 Web。</p>
+    {scope && <p className="muted">{`基线和候选分别在独立的 ${project.engine === 'godot' ? 'Godot' : 'Web'} 工程上完成 ${scope.development.length} 道开发题和 ${scope.holdout.length} 道留出题。通过后可确认发布。`}</p>}
+    {!supported && <p className="muted">当前可为 Web 和 Godot 项目执行独立评测。</p>}
     <div className="workspace-form">
       <label>每组重复次数<input type="number" min={1} max={3} value={limits.repeat} onChange={e => setLimits({ ...limits, repeat: Number(e.target.value) })}/></label>
       <label>每次任务请求上限<input type="number" min={2} max={40} value={limits.max_requests} onChange={e => setLimits({ ...limits, max_requests: Number(e.target.value) })}/></label>
       <label>每次任务 Token 上限<input type="number" min={10000} max={1000000} value={limits.max_run_tokens} onChange={e => setLimits({ ...limits, max_run_tokens: Number(e.target.value) })}/></label>
       <label>每次任务时限（秒）<input type="number" min={30} max={600} value={limits.timeout} onChange={e => setLimits({ ...limits, timeout: Number(e.target.value) })}/></label>
     </div>
-    <p>开始评测将调用已配置的模型，最多 {2 * (developmentCount + holdoutCount) * limits.repeat * limits.max_requests} 次请求。Token 为估算准入上限，实际费用按服务商计费。</p>
+    {scope && <p>开始评测将调用已配置的模型，最多 {2 * (scope.development.length + scope.holdout.length) * limits.repeat * limits.max_requests} 次请求。Token 为估算准入上限，实际费用按服务商计费。</p>}
     {error && <p role="alert" className="workspace-error">{error}</p>}
     <div className="workspace-items">{items.map(item => <article key={item.id}>
       <strong>{item.skill.name} · {labels[item.status]}</strong>
@@ -56,7 +57,7 @@ export default function SkillCandidates({ project, revision, onPublished }: { pr
         {Object.entries(item.gate.metrics).map(([arm, row]) => <tr key={arm}><td>{arm === 'baseline' ? '基线' : '候选'}</td><td>{row.successes}/{row.attempts}</td><td>{row.model_requests}</td><td>{row.total_tokens ?? '未知'}</td></tr>)}
       </tbody></table></div>}
       <div className="workspace-actions">
-        {item.status !== 'published' && <button disabled={busy || running || !validLimits || project.engine !== 'web'} onClick={() => void act(() => api.evaluateSkillCandidate(project.id, item, limits))}>开始真实 A/B</button>}
+        {item.status !== 'published' && <button disabled={busy || running || !validLimits || !supported} onClick={() => void act(() => api.evaluateSkillCandidate(project.id, item, limits))}>开始真实 A/B</button>}
         {!!item.evaluations.length && <button disabled={busy} onClick={() => void act(async () => { setReport(await api.skillCandidateReport(project.id, item.id)) })}>查看评测报告</button>}
         {item.status === 'evaluated' && <button disabled={busy || !item.gate?.eligible} onClick={() => void act(async () => { await api.publishSkillCandidate(project.id, item); onPublished() })}>确认发布到本项目</button>}
       </div>

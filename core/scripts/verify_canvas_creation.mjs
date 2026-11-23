@@ -65,11 +65,60 @@ try {
   const firstProject = (await call('GET', '/api/projects'))[0]
   assert.equal(firstProject.directory, path.join(projectDirectory, firstProject.name))
   assert.equal(await evaluate(`document.querySelector('.cv-project select').value`), firstProject.id)
+  const assistantToggle = '.cv-assistant-toggle'
+  const collapseAssistant = '[aria-label="收起 AI 助手"]'
+  const focusAndLibrary = () => evaluate(`[
+    document.querySelector('.cv-focus-toggle').getAttribute('aria-pressed'),
+    document.querySelector('.cv-palette').getBoundingClientRect().width
+  ]`)
+  const beforeAssistant = await focusAndLibrary()
+  const emptyCanvas = (await call('GET', `/api/projects/${firstProject.id}/canvas`)).doc
+  await click(assistantToggle)
+  await fill('.cv-instruction', '如何开始设计玩法？')
+  const stageWithAssistant = await evaluate("document.querySelector('.cv-stage').clientWidth")
+  await click(collapseAssistant)
+  await waitFor("document.querySelector('.cv-side').getBoundingClientRect().width === 0", 'AI panel collapsed')
+  assert.ok(await evaluate("document.querySelector('.cv-stage').clientWidth") > stageWithAssistant)
+  assert.deepEqual(await focusAndLibrary(), beforeAssistant)
+  await click(assistantToggle)
+  assert.equal(await evaluate("document.querySelector('.cv-instruction').value"), '如何开始设计玩法？')
+  await click('.cv-side-body > button.primary')
+  await waitFor(`document.querySelector('.cv-side-body')?.innerText.includes('先确定玩家的目标') && !!document.querySelector('.cv-instruction')`, 'empty canvas question answered')
+  assert.deepEqual((await call('GET', `/api/projects/${firstProject.id}/canvas`)).doc, emptyCanvas)
+  await click(assistantToggle)
+  await click('.cv-focus-toggle')
+  const visibleLibrary = await focusAndLibrary()
+  assert.ok(visibleLibrary[1] > 0)
+  if (await evaluate("document.querySelector('.cv-assistant-toggle').getAttribute('aria-expanded') === 'false'")) await click(assistantToggle)
+  await click(collapseAssistant)
+  assert.deepEqual(await focusAndLibrary(), visibleLibrary)
+  await click('.cv-focus-toggle')
+  mark('Empty canvas accepts questions; collapsing and reopening the assistant preserves the draft, focus mode and library and gives space back to the canvas')
+
   await evaluate(`[...document.querySelectorAll('.cv-start-actions button')].find(button => button.textContent === '规则模板').click()`)
-  const firstCanvas = await waitDocument(firstProject.id, doc => doc?.nodes.length === 3, 'first design saved')
+  const starterCanvas = await waitDocument(firstProject.id, doc => doc?.nodes.length === 3, 'first design saved')
   mark('Canvas creates its first project in the configured directory; cancelling creates nothing and keeps the canvas open')
 
   await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true })
+  await click(assistantToggle)
+  await fill('.cv-instruction', '请新增计分规则')
+  await evaluate("document.querySelector('.cv-side-body > button.primary').scrollIntoView({block:'center'})")
+  await waitFor(`(() => {
+    const submit = document.querySelector('.cv-side-body > button.primary')
+    const r = submit.getBoundingClientRect()
+    return !submit.disabled && submit.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))
+  })()`, 'mobile submit reachable')
+  await click('.cv-side-body > button.primary')
+  await waitFor(`document.querySelector('.cv-proposal')?.innerText.includes('验收计分规则')`, 'canvas-wide proposed node')
+  assert.deepEqual((await call('GET', `/api/projects/${firstProject.id}/canvas`)).doc.nodes, starterCanvas.nodes)
+  await click(collapseAssistant)
+  await click(assistantToggle)
+  assert.ok(await evaluate(`document.querySelector('.cv-proposal')?.innerText.includes('验收计分规则')`))
+  await click('.cv-proposal-actions button.primary')
+  const firstCanvas = await waitDocument(firstProject.id, doc => doc.nodes.some(node => node.name === '验收计分规则'), 'accepted new rule')
+  await click(collapseAssistant)
+  mark('Mobile assistant can suggest a node without selection, preserve the proposal across collapse, and add it only after confirmation')
+
   assert.ok(await evaluate(`(() => { const button=document.querySelector('.cv-new-project'), r=button.getBoundingClientRect();return getComputedStyle(button).display !== 'none' && r.width > 0 && r.left >= 0 && r.right <= innerWidth && document.documentElement.scrollWidth <= innerWidth + 1 })()`))
   await click('.cv-new-project')
   await fill('.modal input[maxlength="80"]', '创作画布 · 界面验收')

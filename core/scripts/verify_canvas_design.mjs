@@ -105,7 +105,7 @@ try {
   const a = make('image', '立绘', 0, 0, { asset_id: portrait.id }),
     b = make('image', '场景图', 0, 520, { asset_id: scene.id })
   const hero = make('entity', '领航员', 440, 0),
-    level = make('level', '港口', 440, 520)
+    level = make('level', '港口', 440, 520, { location: { x: 50, y: 50, quest_id: null } })
   const game = make('game', '港口调查', 850, 200, {
     summary:
       '制作可在浏览器交互的中文港口调查小样，index.html 作入口。玩家用界面收信（按钮 id=letter），访问港口，反复拾取一把钥匙（按钮 id=key，每次加一），进入灯塔密室（按钮 id=vault，钥匙不足时禁用或隐藏）。展示连入的港口场景和信使立绘。采用任务线定义的触发条件。',
@@ -188,6 +188,7 @@ try {
     }
   }
   const closeDialog = () => evaluate("document.querySelector('.cv-design-dialog [aria-label=关闭弹窗]').click()")
+  const openCharacter = (name) => evaluate(`[...document.querySelectorAll('.cv-cast-card')].find(b=>b.getAttribute('aria-label')===${JSON.stringify('查看角色档案：' + name)}).click()`)
   const untilSaved = async (predicate) => {
     for (let i = 0; i < 100; i++) {
       const d = await saved()
@@ -200,25 +201,45 @@ try {
   await field('从画布添加角色', hero.id)
   await field('身份', '信使')
   await field('动机', '寻找灯塔的钥匙')
+  await byText('返回卡册')
   await byText('新建角色')
   await field('角色名称', '守塔人')
-  await field('关系角色', hero.id)
+  await field('定位', 'deuteragonist')
+  await byText('查看角色关系')
+  await field('关系对象', hero.id)
   await field('关系名称', '盟友')
   await byText('添加关系')
-  await byText('领航员')
+  await field('关系网中心角色', hero.id)
+  await field('关系对象', level.id)
+  await field('关系名称', '故乡')
+  await byText('添加关系')
+  await byText('查看档案')
+  await byText('编辑档案')
   await field('角色名称', '港口信使')
-  await waitFor(
-    "document.querySelector('.cv-design-network')?.textContent.includes('港口信使') && document.querySelector('.cv-design-link')?.textContent.includes('盟友')"
-  )
+  await byText('查看角色关系')
+  await waitFor("document.querySelector('.cv-cast-links')?.textContent.includes('港口信使') && document.querySelector('.cv-cast-links')?.textContent.includes('盟友')")
   await untilSaved((d) => d.nodes.some((n) => n.name === '港口信使' && n.data.character?.portrait === a.id))
   await closeDialog()
   await reloadReady()
   await openDialog('角色与关系')
-  await waitFor(
-    "document.querySelector('.cv-design-card img')?.naturalWidth>0 && document.querySelector('.cv-design-link')?.textContent.includes('守塔人')"
-  )
-  assert.equal(await evaluate("document.querySelector('.cv-design-fields textarea').value"), '寻找灯塔的钥匙')
+  await waitFor("document.querySelector('.cv-cast-card img')?.naturalWidth>0")
+  await screenshot(path.join(output, 'character-gallery.png'))
+  await field('搜索角色设定', '钥匙')
+  assert.equal(await evaluate("document.querySelectorAll('.cv-cast-card').length"), 1)
+  await openCharacter('港口信使')
+  assert.ok(await evaluate("document.querySelector('.cv-cast-profile dl')?.textContent.includes('寻找灯塔的钥匙')"))
   await screenshot(path.join(output, 'character-cards.png'))
+  await byText('查看角色关系')
+  await waitFor("document.querySelector('.cv-cast-links')?.textContent.includes('守塔人')")
+  await evaluate("document.querySelector('[aria-label=\"打开地图地点：港口\"]').click()")
+  await waitFor("document.querySelector('.modal-title')?.textContent==='世界设计' && [...document.querySelectorAll('.design-content input')].some(el=>el.value==='港口')")
+  await evaluate("document.querySelectorAll('.design-sidebar nav button').forEach(b=>{if(b.textContent==='关系网')b.click()})")
+  await field('关系网中心角色', hero.id)
+  await evaluate("document.querySelector('[aria-label=\"修改关系：盟友\"]').click()")
+  await field('新的关系名称', '搭档')
+  await byText('保存')
+  await untilSaved(d => d.nodes.some(n => n.name === '守塔人' && n.data.character?.relations.some(r => r.target === hero.id && r.label === '搭档')))
+  await screenshot(path.join(output, 'character-relations.png'))
   await closeDialog()
   console.log(
     'PASS: two character cards share names with their relationship graph; portrait, motivation and ally persist across reload'
@@ -255,6 +276,12 @@ try {
   await reloadReady()
   await openDialog('剧情任务线')
   assert.equal(await evaluate("document.querySelectorAll('.cv-quest-lanes .cv-design-card').length"), 4)
+  await field('搜索任务或地点', '灯塔密室')
+  await waitFor("document.querySelector('.design-quest-results')?.textContent.includes('匹配 1 个任务')")
+  await field('筛选制作进度', 'implemented')
+  await waitFor("document.querySelector('.design-quest-results')?.textContent.includes('没有匹配的任务')")
+  await byText('清除筛选')
+  await waitFor("!document.querySelector('.design-quest-results')")
   await selectQuest('收到来信')
   assert.equal(await evaluate("document.querySelectorAll('.cv-design-link').length"), 2)
   await selectQuest('灯塔密室')
@@ -274,6 +301,7 @@ try {
       "document.querySelector('.cv-design-dialog .modal-body').scrollWidth<=document.querySelector('.cv-design-dialog .modal-body').clientWidth+1"
     )
   )
+  await evaluate("Promise.all(document.querySelector('.cv-design-dialog').getAnimations({subtree:true}).filter(a=>a.effect.getTiming().iterations!==Infinity).map(a=>a.finished.catch(()=>{})))")
   await screenshot(path.join(output, 'quest-mobile-dark.png'))
   await send('Emulation.setDeviceMetricsOverride', {
     width: 1600,
@@ -285,6 +313,45 @@ try {
 
   await closeDialog()
   console.log('PASS: main, side and hidden story lanes, two forks and unlock condition survived reload')
+  // 从卡片连接点拖线：落在泳道空白处新建后续任务，落在另一张卡片上接为后续任务。
+  await openDialog('剧情任务线')
+  const rectOf = (selector) =>
+    evaluate(`(()=>{const r=document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2,left:r.left,top:r.top}})()`)
+  const dragMouse = async (from, to) => {
+    await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: from.x, y: from.y, button: 'left', clickCount: 1 })
+    for (let i = 1; i <= 12; i++)
+      await send('Input.dispatchMouseEvent', {
+        type: 'mouseMoved',
+        x: from.x + ((to.x - from.x) * i) / 12,
+        y: from.y + ((to.y - from.y) * i) / 12,
+        button: 'left'
+      })
+    await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: to.x, y: to.y, button: 'left', clickCount: 1 })
+  }
+  const portOf = (name) => `[aria-label="为「${name}」新建后续任务"]`
+  const hiddenLane = await rectOf('.cv-quest-lane[data-lane="hidden"]')
+  const board = await rectOf('.cv-quest-board')
+  await dragMouse(await rectOf(portOf('访问港口')), { x: board.left + 118 + 90, y: hiddenLane.y })
+  let dragged = await untilSaved((d) => {
+    const created = d.nodes.find((n) => n.name === '新隐藏任务')
+    return created?.data.quest?.lane === 'hidden' && d.nodes.find((n) => n.name === '访问港口').data.quest.next.includes(created.id)
+  })
+  assert.equal(await evaluate("document.querySelector('.cv-quest-card[aria-pressed=true] strong').textContent"), '新隐藏任务')
+  const visitId = dragged.nodes.find((n) => n.name === '访问港口').id
+  await waitFor(`!!document.querySelector(${JSON.stringify(portOf('收集钥匙'))})`)
+  const visitCard = await evaluate(
+    `(()=>{const b=[...document.querySelectorAll('.cv-quest-card')].find(b=>b.firstChild.textContent==='访问港口').getBoundingClientRect();return {x:b.left+b.width/2,y:b.top+b.height/2}})()`
+  )
+  await dragMouse(await rectOf(portOf('收集钥匙')), visitCard)
+  dragged = await untilSaved((d) => d.nodes.find((n) => n.name === '收集钥匙').data.quest.next.includes(visitId))
+  assert.deepEqual(
+    dragged.nodes.find((n) => n.name === '收集钥匙').data.quest.next.length,
+    2,
+    'dragging onto an existing card adds exactly one successor'
+  )
+  await screenshot(path.join(output, 'quest-drag.png'))
+  await closeDialog()
+  console.log('PASS: dragged a quest port onto an empty lane to create a hidden successor and onto a card to link it')
   await openDialog('剧情任务线')
   await selectQuest('灯塔密室')
   await byText('请 AI 修改')
@@ -324,7 +391,7 @@ try {
   await untilSaved((d) => d.nodes.find((n) => n.name === '灯塔密室')?.data.when === proposedCondition)
 
   await openDialog('角色与关系')
-  await byText('港口信使')
+  await openCharacter('港口信使')
   await byText('请 AI 修改')
   await requestDesignEdit('只将角色身份改为「领航员」，保留立绘、动机与关系。', '信使', '领航员')
   await evaluate("document.querySelector('.cv-proposal-actions .primary').click()")

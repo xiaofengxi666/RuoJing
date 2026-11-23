@@ -14,6 +14,88 @@ from ruojing.runtime.roles import Role
 from ruojing.runtime.tools import ToolContext, ToolRegistry
 
 
+def test_two_expert_connections_route_and_account_same_model(tmp_path):
+    from contextlib import ExitStack, contextmanager
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from threading import Thread
+    from ruojing.services import Services
+    from ruojing.usage import by_model
+    from ruojing.project_doctor import project_doctor
+
+    @contextmanager
+    def endpoint():
+        requests = []
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def do_POST(self):
+                body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                requests.append((self.path, self.headers.get("Authorization"), body["model"]))
+                event = {"choices": [{"delta": {"content": "done"}, "finish_reason": "stop"}],
+                         "usage": {"prompt_tokens": 2, "completion_tokens": 1}}
+                stream = ("data: " + json.dumps(event) + "\n\ndata: [DONE]\n\n").encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.send_header("Content-Length", str(len(stream)))
+                self.end_headers()
+                self.wfile.write(stream)
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        worker = Thread(target=server.serve_forever, daemon=True)
+        worker.start()
+        try:
+            yield f"http://127.0.0.1:{server.server_port}/v1", requests
+        finally:
+            server.shutdown()
+            server.server_close()
+            worker.join()
+
+    with ExitStack() as stack:
+        a, calls_a = stack.enter_context(endpoint())
+        b, calls_b = stack.enter_context(endpoint())
+        svc = Services.create(tmp_path)
+        rows = [dict(role="web_engineer", base_url=a, model="same", api_key="fixture-one"),
+                dict(role="qa", base_url=b, model="same", api_key="fixture-two")]
+        prices = [dict(base_url=url, model="same", currency="CNY", input=rate, output=rate) for url, rate in [(a, 1), (b, 2)]]
+        svc.settings.update({"llm": {"expert_connections": rows, "use_environment_proxy": False, "model_prices": prices}})
+        loaded = Settings(svc.settings.path)
+        assert loaded.masked()["llm"]["expert_connections"][0]["api_key"] == "***"
+        assert "fixture-two" not in loaded.redact("saved fixture-two")
+        project = svc.storage.create_project("endpoints", "web", "2d")
+
+        async def run(role):
+            agent = Agent(replace(svc.roles[role], tools=[]), svc.model, ToolRegistry(),
+                          ToolContext(svc, project["id"]), system="s")
+            return await agent.run(role)
+
+        async def main():
+            try:
+                results = await asyncio.gather(run("web_engineer"), run("qa"))
+                report = await project_doctor(svc, project, "engine", role="qa")
+                assert report["models"][0]["connection"] == b
+                assert next(c for c in report["checks"] if c["id"] == "model")["status"] == "ok"
+                return results
+            finally:
+                await svc.model.aclose()
+
+        results = asyncio.run(main())
+        assert all(result.status == "completed" for result in results)
+        assert calls_a == [("/v1/chat/completions", "Bearer fixture-one", "same")]
+        assert calls_b == [("/v1/chat/completions", "Bearer fixture-two", "same")]
+        calls = [result.model_calls[0] for result in results]
+        assert [c["pricing"]["input"] for c in calls] == [1, 2]
+        assert set(by_model(calls)) == {"same · " + a, "same · " + b}
+        assert "fixture-" not in json.dumps(calls)
+        masked = list(reversed(loaded.masked()["llm"]["expert_connections"]))
+        loaded.update({"llm": {"expert_connections": masked}})
+        assert loaded.get("llm.expert_connections")[0]["api_key"] == "fixture-two"
+        masked[0]["base_url"] = a
+        loaded.update({"llm": {"expert_connections": masked}})
+        assert loaded.get("llm.expert_connections")[0]["api_key"] == ""
+
+
 def test_old_settings_and_partial_route_updates(tmp_path):
     path = tmp_path / "settings.json"
     path.write_text(json.dumps({"llm": {"model": "default", "api_key": "test-key"}}), "utf-8")

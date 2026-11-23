@@ -31,7 +31,9 @@ BUILTIN_SKILLS = [
 3. 先用占位物连走两次：看不见落点先调镜头或构图；能站到物品上却不触发，再查形状、检测方 mask 与目标 layer、body_entered / area_entered。重进场景只应结算一次。
 
 交付：给出可进入的场景、要试的路线和一个可调参数。engine_validate、engine_run 只证明各自检查；仅有 headless 启动时，不宣称镜头或手感已经试玩。"""),
-    dict(id="game-art", name="游戏美术与视觉引导", version=3,
+    dict(id="game-art", name="游戏美术与视觉引导", version=4,
+         parameters=[dict(key="visual_style", label="美术风格"),
+                     dict(key="perspective", label="镜头视角", options=["侧视", "俯视", "等距"])],
          description="以游戏镜头做一张能指导整套资产的样板，靠轮廓、明度和动作姿势区分可玩信息与布景。",
          roles=["artist", "designer"], engines=[], instructions="""适用：角色、场景、图标或界面。策划先给游戏视角、显示尺寸和玩家此刻最该看见的东西；原画师从已有资产与参考图中提取必须保留的形状和允许变化的风格。
 

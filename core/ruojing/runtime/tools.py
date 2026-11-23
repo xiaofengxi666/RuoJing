@@ -189,6 +189,7 @@ class ToolContext:
     verification_revision: str | None = None
     subagent_id: str | None = None
     output_model: str | None = None
+    output_model_key: str | None = None
     reported_windows: dict[str, int] = field(default_factory=dict)
 
     @property
@@ -370,7 +371,7 @@ class ToolContext:
         model = self.output_model or settings.get("llm.model")
         limits = settings.get("llm.model_limits", ())
         profile = model_profile(model, limits) or {}
-        window = model_context_window(model, overrides=limits, reported=self.reported_windows.get(model))
+        window = model_context_window(model, overrides=limits, reported=self.reported_windows.get(self.output_model_key or model))
         return min(window // 4, profile.get("tool_output_tokens") or MAX_OUTPUT)
 
     def fit_output(self, text: str, suffix: str) -> str:

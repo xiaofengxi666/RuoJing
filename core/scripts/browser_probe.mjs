@@ -8,17 +8,18 @@ export const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
 export async function openBrowser({ executable, profile, width = 1440, height = 1000 }) {
   await mkdir(profile, { recursive: true })
   const child = spawn(executable, [
-    '--headless=new', '--disable-extensions', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
+    '--headless=new', '--no-sandbox', '--disable-extensions', '--disable-gpu', '--use-gl=angle', '--use-angle=swiftshader-webgl',
+    '--enable-webgl', '--enable-unsafe-swiftshader', '--no-first-run', '--no-default-browser-check',
     '--remote-debugging-port=0', `--user-data-dir=${profile}`, 'about:blank',
   ], { windowsHide: true, stdio: 'ignore' })
   let socket
   const pending = new Map(), errors = [], consoleErrors = []
   let sequence = 0
-  const send = (method, params = {}) => new Promise((resolve, reject) => {
+  const send = (method, params = {}, sessionId) => new Promise((resolve, reject) => {
     const id = ++sequence
     const timer = setTimeout(() => { pending.delete(id); reject(Error(`CDP timeout: ${method}`)) }, 20000)
     pending.set(id, { resolve, reject, timer })
-    socket.send(JSON.stringify({ id, method, params }))
+    socket.send(JSON.stringify({ id, method, params, sessionId }))
   })
   const close = async () => {
     if (socket?.readyState === WebSocket.OPEN) {

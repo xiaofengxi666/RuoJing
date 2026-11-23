@@ -5,6 +5,7 @@ from copy import deepcopy
 from collections import defaultdict, deque
 from datetime import datetime, timezone
 from typing import Any
+from uuid import uuid4
 
 
 def now() -> str:
@@ -12,8 +13,11 @@ def now() -> str:
 
 
 class EventBus:
-    def __init__(self, history: int = 500, queue_size: int = 2000):
+    def __init__(self, history: int = 500, queue_size: int = 2000, replay_size: int = 2000):
         self._seq = 0
+        self._instance = uuid4().hex
+        self._frames: deque[dict] = deque(maxlen=max(1, replay_size))
+        self._expired = 0
         self._subscribers: set[tuple[asyncio.Queue, str | None]] = set()
         self._history: dict[str, deque] = defaultdict(lambda: deque(maxlen=history))
         self._queue_size = queue_size
@@ -23,6 +27,9 @@ class EventBus:
         self._seq += 1
         event = dict(seq=self._seq, ts=now(), project_id=project_id, run_id=run_id, task_id=task_id,
                      agent=agent, type=type, data=deepcopy(data or {}))
+        if len(self._frames) == self._frames.maxlen:
+            self._expired = max(self._expired, self._frames[0]["seq"])
+        self._frames.append(event)
         if run_id and type != "agent.delta":
             self._history[run_id].append(event)
         for queue, project in list(self._subscribers):
@@ -43,11 +50,31 @@ class EventBus:
     def history(self, run_id: str) -> list[dict]:
         return list(self._history.get(run_id, ()))
 
+    def resume_frames(self, project_id: str | None, instance: str | None, after: int | None):
+        """Capture the handshake and backlog immediately after subscribing, before the first await."""
+        reason = None
+        if instance != self._instance:
+            reason = "instance_changed" if instance else "initial"
+        elif after is None or after < self._expired or after > self._seq:
+            reason = "cursor_expired"
+        frames = [] if reason else [event for event in self._frames if event["seq"] > after
+                                    and (project_id is None or event["project_id"] == project_id)]
+        # A pending backlog starts at the client's cursor so a second disconnect
+        # cannot skip unread frames. An empty backlog can advance to the live edge.
+        hello = dict(type="connection.ready", instance=self._instance,
+                     cursor=self._seq if reason or not frames else after, refresh=reason)
+        return hello, frames
+
     def forget(self, run_id: str) -> None:
         """Release a persisted run's cache without resetting transport sequence IDs."""
         self._history.pop(run_id, None)
 
     def forget_project(self, project_id: str) -> None:
+        removed = [event["seq"] for event in self._frames if event["project_id"] == project_id]
+        if removed:
+            self._expired = max(self._expired, removed[-1])
+            self._frames = deque((event for event in self._frames if event["project_id"] != project_id),
+                                 maxlen=self._frames.maxlen)
         for rid, events in list(self._history.items()):
             if any(event["project_id"] == project_id for event in events):
                 self.forget(rid)

@@ -2,6 +2,7 @@ import json
 import sys
 from pathlib import Path
 
+import httpx
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -10,6 +11,19 @@ from ruojing.llm import ChatResult, ToolCall  # noqa: E402
 
 
 TEST_AUTH_TOKEN = "fixture-creator-token-only-for-tests-0123456789"
+
+
+@pytest.fixture(autouse=True)
+def offline_game_wiki(monkeypatch):
+    """Ordinary production-task tests freeze a fixture SHA without contacting AtomGit."""
+    from ruojing import game_wiki
+
+    def serve(request):
+        if request.url.path.endswith("/branches/main"):
+            return httpx.Response(200, json={"commit": {"id": "f" * 40}})
+        return httpx.Response(404)
+
+    monkeypatch.setattr(game_wiki, "_client", lambda: httpx.Client(transport=httpx.MockTransport(serve)))
 
 
 def enable_shared_context(service, pid):

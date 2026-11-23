@@ -1,8 +1,8 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, DragEvent as ReactDragEvent, KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from 'react'
 import {
-  AlertCircle, Check, ChevronsDownUp, ChevronsUpDown, CircleHelp, ClipboardPaste, Copy, CopyPlus, Download, FolderOpen, FolderPlus, Gamepad2, GitBranchPlus, Hand, Image as ImageIcon, ListChecks,
-  ChevronDown, Link2, LoaderCircle, Map as MapIcon, Maximize, Minus, MonitorPlay, MousePointer2, Network, Plus, Redo2, RefreshCw, Scan, Send, SlidersHorizontal, Sparkles,
+  AlertCircle, BookOpen, Check, ChevronsDownUp, ChevronsUpDown, CircleHelp, ClipboardPaste, Copy, CopyPlus, Download, FolderOpen, FolderPlus, Gamepad2, GitBranchPlus, Hand, Image as ImageIcon, ListChecks,
+  ChevronDown, Link2, LoaderCircle, Map as MapIcon, Maximize, Milestone, Minus, MonitorPlay, MousePointer2, Network, Plus, Redo2, RefreshCw, Scan, Send, SlidersHorizontal, Sparkles,
   SquareDashedMousePointer, StickyNote, Trash2, Undo2, Upload, Wand2, Workflow, X,
 } from 'lucide-react'
 import { api, errMsg, saveDownload } from '../api'
@@ -20,11 +20,9 @@ import { RUN_STATUS_LABEL } from '../feed'
 import { appendGraph, findCanvasNodes, mergeExtraction, refreshRuleReferences, viewportNodes, type CanvasFilter } from '../canvas-workbench'
 import { canvasAIContext, edgeInView, moveRoutePoints, referenceEdges, relatedPath, routedPath, type GraphView, type PathDirection } from '../canvas-graph'
 import { remapRule } from '../canvas-rules'
-import WorldDesign from './WorldDesign'
-import OfficeDesign from './OfficeDesign'
-import QuestDesign from './QuestDesign'
-import CharacterDesign from './CharacterDesign'
-import { questLanes, reconcilePortraits, remapDesign } from '../canvas-design'
+import DesignWorkspace, { type DesignPage } from './DesignWorkspace'
+import { isStructuredText, textDiff } from '../text-diff'
+import { reconcilePortraits, remapDesign } from '../canvas-design'
 import CanvasInspector from './CanvasInspector'
 import CanvasLibrary from './CanvasLibrary'
 import CanvasAddMenu from './CanvasAddMenu'
@@ -164,6 +162,12 @@ type ContextMenu = { sx: number; sy: number; wx: number; wy: number; kind: 'pane
 
 const editable = (target: EventTarget | null) => target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))
 const QUICK = ['平衡数值，让难度曲线更平滑', '提高挑战性，但保持公平', '降低上手门槛，前 30 秒更友好', '让节奏更爽快、反馈更强', '检查规则漏洞并补全']
+// 选中角色卡或剧情任务时，额外给出贴合设计文档的快捷指令。
+const CHARACTER_QUICK = ['补全性格与动机，让人设更鲜明', '让身份和动机与主线任务呼应']
+const QUEST_QUICK = ['让触发条件更具体、可验证', '补充任务奖励与后续悬念']
+function quickInstructions(nodes: CanvasNode[]) {
+  return [...(nodes.some(n => n.type === 'entity' && n.data.character) ? CHARACTER_QUICK : []), ...(nodes.some(n => n.type === 'rule' && n.data.quest) ? QUEST_QUICK : []), ...QUICK]
+}
 
 type EditorProps = {
   project: Project
@@ -224,15 +228,15 @@ function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps
   }, [])
   const [checkRequest, setCheckRequest] = useState(0), [checking, setChecking] = useState(false)
   const [focusMode, setFocusMode] = useState(true)
+  const [sideVisibility, setSideVisibility] = useState<'auto' | 'open' | 'closed'>('auto')
+  const sideOpen = sideVisibility === 'open' || (sideVisibility === 'auto' && !focusMode)
+  const assistantOpen = sideOpen && panel === 'ai'
+  const assistantToggle = useRef<HTMLButtonElement>(null)
   const [aiPinned, setAiPinned] = useState(false)
   const [scope, setScope] = useState<string | null>(null)
   const rootViewport = useRef<CanvasViewport | null>(null)
   const edgeKindRef = useRef(edgeKind); edgeKindRef.current = edgeKind
-  const [worldOpen, setWorldOpen] = useState(false)
-  const [initialQuest, setInitialQuest] = useState('')
-  const [officeOpen, setOfficeOpen] = useState(false)
-  const [questsOpen, setQuestsOpen] = useState(false)
-  const [charactersOpen, setCharactersOpen] = useState(false)
+  const [designPage, setDesignPage] = useState<DesignPage | null>(null)
   const [stageOpen, setStageOpen] = useState(false)
   const [workbenchId, setWorkbenchId] = useState<string | null>(null)
   const [uploading, setUploading] = useState(false)
@@ -253,6 +257,7 @@ function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps
   const [extractChoices, setExtractChoices] = useState<MergeChoices>({})
   const [syncing, setSyncing] = useState(false)
   const [instruction, setInstruction] = useState('')
+  const [projectReply, setProjectReply] = useState<{ question: string; answer: string } | null>(null)
   const [modelPolicy, setModelPolicy] = useState<CanvasModelPolicy>('balanced')
   const [proposal, setProposal] = useState<(CanvasProposal & { base: Record<string, CanvasNode> }) | null>(null)
   const [proposalSelection, setProposalSelection] = useState<Set<string>>(new Set())
@@ -407,12 +412,20 @@ function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps
   const media = useCanvasMedia({ pid: project.id, doc: { version: 1, ...doc, viewport }, getDoc: fullDoc, set: updateNode, flush: flushSave, openWorkbench: setWorkbenchId, openTasks: runId => onOpenProject(project.id, 'team', runId) })
   function editNode(id: string, fn: (node: CanvasNode) => CanvasNode) { mutate(d => ({ ...d, nodes: d.nodes.map(n => n.id === id ? fn(n) : n) }), `inspect:${id}`) }
   const latestNodeActions = useRef<CanvasNodeActions>(null!)
+  function openPanel(tab: typeof panel) {
+    setPanel(tab)
+    setSideVisibility('open')
+  }
+  function collapseAssistant() {
+    setSideVisibility('closed')
+    assistantToggle.current?.focus()
+  }
   latestNodeActions.current = {
     set: updateNode,
     rename: (id, name) => editNode(id, n => ({ ...n, name })),
     remove: id => removeNodes(new Set([id])),
     toggle: id => editNode(id, n => ({ ...n, collapsed: !n.collapsed })),
-    inspect: id => { setFocusMode(false); setSelection(new Set([id])); setSelectedEdge(null); setPanel('inspect') },
+    inspect: id => { setFocusMode(false); setSelection(new Set([id])); setSelectedEdge(null); openPanel('inspect') },
     retry: id => void retryNodes([id]),
     makeGame: (id, download) => makeGame(id, download),
   }
@@ -425,11 +438,10 @@ function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps
   function locateNode(id: string, field?: string, inspect = true) {
     const node = docRef.current.nodes.find(n => n.id === id)
     if (scope && node?.layout_group !== scope) setScope(null)
-    setFocusMode(false)
     setMobileLibrary(false)
     if (node?.layout_group && node.group_collapsed) mutate(d => ({ ...d, nodes: d.nodes.map(n => n.layout_group === node.layout_group ? { ...n, group_collapsed: false } : n) }))
     setQuery(''); setFilter('all'); setSelection(new Set([id])); setSelectedEdge(null)
-    if (inspect) setPanel('inspect')
+    if (inspect) { setFocusMode(false); openPanel('inspect') }
     requestAnimationFrame(() => {
       fit(new Set([id]))
       if (field) {
@@ -1106,19 +1118,35 @@ function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps
     requestAnimationFrame(() => fit(undefined, [...docRef.current.nodes]))
   }
 
-  // --- AI 修改选中节点 ------------------------------------------------------------------------------
+  // --- 项目问答与节点修改建议 ------------------------------------------------------------------------
   const selectedNodes = interactionNodes().filter(n => selection.has(n.id))
   const aiNodes = selectedNodes.filter(n => n.type !== 'note')
+  function projectAIContext(lastExchange = '') {
+    const snapshot = fullDoc()
+    const header = `项目「${project.name}」 · 画布有 ${snapshot.nodes.length} 个节点、${snapshot.edges.length} 条连线。\n${lastExchange}`
+    return header + canvasAIContext(snapshot, new Set(), 6000 - header.length)
+  }
   async function askAI(retry = false) {
-    if (busy) return
+    const question = instruction.trim()
+    if (busy || (!retry && !question)) return
     const jobs = retry ? aiFailures.map(f => ({ node: docRef.current.nodes.find(n => n.id === f.id), instruction: f.instruction }))
-      : aiNodes.map(node => ({ node, instruction: instruction.trim() }))
-    if (!jobs.length || jobs.some(j => !j.instruction)) return
+      : aiNodes.map(node => ({ node, instruction: question }))
     if (jobs.length > 30) { setNotice({ text: '每次最多对 30 个节点生成建议，请缩小选区' }); return }
     setBusy('assist'); setNotice(null)
     const failures: typeof aiFailures = []
     const results: { proposal: CanvasProposal; node: CanvasNode }[] = []
     try {
+      if (!retry && !jobs.length) {
+        const lastExchange = projectReply ? `上次提问：${projectReply.question}\n上次回答：${projectReply.answer.slice(0, 1500)}\n` : ''
+        const reply = await api.assistCanvas(project.id, { instruction: question, nodes: [], context: projectAIContext(lastExchange), model_policy: modelPolicy })
+        setAiFailures([])
+        setProposalChoices({})
+        setProposalSelection(new Set(reply.new_nodes.map((_, i) => `new:${i}`)))
+        setProposal(reply.new_nodes.length ? { ...reply, base: {} } : null)
+        setProjectReply({ question, answer: reply.summary })
+        setInstruction(current => current.trim() === question ? '' : current)
+        return
+      }
       // Bounded per-node requests preserve successful suggestions when another node fails.
       let next = 0
       await Promise.all(Array.from({ length: Math.min(3, jobs.length) }, async () => {
@@ -1146,10 +1174,9 @@ function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps
     }
   }
   function assistDesignNode(id: string) {
-    setCharactersOpen(false)
-    setQuestsOpen(false)
+    setDesignPage(null)
     locateNode(id, undefined, false)
-    setPanel('ai')
+    openPanel('ai')
   }
   function acceptProposal() {
     if (!proposal || !selectedProposal || busy) return
@@ -1172,10 +1199,12 @@ function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps
     toast('已采纳 AI 建议，点「同步到游戏」生效')
   }
   async function runDirect(mode: RunMode) {
-    if (!aiNodes.length || !instruction.trim()) return
+    if (busy || !instruction.trim()) return
     setBusy('run'); setNotice(null)
-    const prompt = [`请按以下要求修改游戏「${project.name}」：${instruction.trim()}`, '', '涉及的规则画布节点：',
-      ...aiNodes.map(n => '- ' + nodeSummary(n)), '', '只改与这些节点相关的玩法与数值，其余保持不变，改完自测确保游戏可正常运行。'].join('\n').slice(0, 7900)
+    const details = aiNodes.length
+      ? ['涉及的规则画布节点：', ...aiNodes.map(n => '- ' + nodeSummary(n)), '', '只改与这些节点相关的玩法与数值，其余保持不变。']
+      : [projectAIContext()]
+    const prompt = [`请按以下要求修改游戏「${project.name}」：${instruction.trim()}`, '', ...details, '改完自测确保游戏可正常运行。'].join('\n').slice(0, 7900)
     try {
       await startRun(prompt, { mode, quality: project.quality })
       setNotice({ text: '已交给专家修改游戏。完成后会在这里提示，预览台也会自动刷新。', run: true })
@@ -1452,8 +1481,8 @@ function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps
     selectedNodes.some(n => !n.collapsed)
       ? { label: '折叠', icon: ChevronsDownUp, run: () => collapseSelection(true) }
       : { label: '展开', icon: ChevronsUpDown, run: () => collapseSelection(false) },
-    { label: '让 AI 修改', icon: Sparkles, disabled: !selectedNodes.some(n => n.type !== 'note'), run: () => { setFocusMode(false); setPanel('ai') } },
-    { label: '节点检查器', icon: Workflow, run: () => { setFocusMode(false); setPanel('inspect') } },
+    { label: '让 AI 修改', icon: Sparkles, disabled: !selectedNodes.some(n => n.type !== 'note'), run: () => openPanel('ai') },
+    { label: '节点检查器', icon: Workflow, run: () => { setFocusMode(false); openPanel('inspect') } },
     { label: '聚焦所选', icon: Scan, keys: 'F', run: () => fit(selRef.current) },
     { label: '高亮上游路径', icon: Network, run: () => setPathDirection('upstream') },
     { label: '高亮下游路径', icon: Network, run: () => setPathDirection('downstream') },
@@ -1472,11 +1501,12 @@ function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps
 
   const projectActions = <>
     <button className="cv-check-toolbar" disabled={checking || !doc.nodes.some(n => n.type !== 'note' && !isGenerationNode(n))} onClick={() => setCheckRequest(v => v + 1)}><ListChecks size={14} />{checking ? '正在检查…' : '检查画布'}</button>
-    <button onClick={() => { setFocusMode(false); setMobileLibrary(false); setPanel('ai') }}><Sparkles size={14} />AI 助手</button>
-    <button onClick={() => setOfficeOpen(true)}><Upload size={14} />导入设计文档</button>
-    <button onClick={() => setCharactersOpen(true)}><Network size={14} />角色与关系</button>
-    <button onClick={() => setWorldOpen(true)}><MapIcon size={14} />世界设计</button>
-    <button onClick={() => { setInitialQuest(''); setQuestsOpen(true) }}><GitBranchPlus size={14} />剧情任务线</button>
+    <button onClick={() => setDesignPage('overview')}><BookOpen size={14} />设计工作台</button>
+    <button onClick={() => setDesignPage('documents')}><Upload size={14} />导入设计文档</button>
+    <button onClick={() => setDesignPage('characters')}><Network size={14} />角色与关系</button>
+    <button onClick={() => setDesignPage('maps')}><MapIcon size={14} />世界设计</button>
+    <button onClick={() => setDesignPage('quests')}><GitBranchPlus size={14} />剧情任务线</button>
+    <button onClick={() => setDesignPage('roadmap')}><Milestone size={14} />开发路线图</button>
     <CanvasWorkflowControls nodeIds={(selectedNodes.length ? selectedNodes : matchingNodes).filter(isGenerationNode).map(node => node.id)} scopeLabel={selectedNodes.length ? '所选节点' : scope ? `子图「${scope}」` : query || filter !== 'all' ? '当前筛选' : '当前画布'} />
     <button disabled={!!busy || !pendingTotal} onClick={() => setSyncing(true)}><Send size={14} />同步到游戏{pendingTotal ? ` · ${pendingTotal}` : ''}</button>
     <button className="cv-play-action" onClick={() => setStageOpen(true)}><MonitorPlay size={14} />试玩</button>
@@ -1498,12 +1528,18 @@ function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps
   </>
   return (
     <CanvasMediaContext.Provider value={media}>
-    <div className={'cv-editor' + (resizing ? ' resizing' : '') + (focusMode ? ' cv-focus' : '') + (mobileLibrary ? ' cv-library-open' : '')} style={{ '--cv-side-w': `${sideW}px` } as CSSProperties}>
+    <div className={'cv-editor' + (resizing ? ' resizing' : '') + (focusMode ? ' cv-focus' : '') + (sideOpen ? '' : ' cv-side-closed') + (mobileLibrary ? ' cv-library-open' : '')} style={{ '--cv-side-w': `${sideW}px` } as CSSProperties}>
       <input ref={mediaInput} type="file" hidden multiple accept="image/png,image/jpeg,image/webp,image/gif,video/mp4,video/webm,.glb" onChange={e => { if (e.target.files) void importMediaFiles(Array.from(e.target.files)); e.target.value = '' }} />
       <div className="cv-command-row cv-ui">
         <div className="cv-workspace-actions" role="group" aria-label="画布操作">
           {scope && <nav className="cv-breadcrumb" aria-label="子图导航"><button onClick={() => { setScope(null); if (rootViewport.current) setViewport(rootViewport.current) }}>完整画布</button><span>› {scope}</span></nav>}
-          <button className="cv-focus-toggle" onClick={() => { setMobileLibrary(false); setFocusMode(v => !v) }} aria-pressed={focusMode}><Scan size={14} />{focusMode ? '退出专注' : '专注画布'}</button>
+          <button className="cv-focus-toggle" onClick={() => {
+            setMobileLibrary(false)
+            if (!focusMode && sideVisibility === 'open') setSideVisibility('auto')
+            setFocusMode(v => !v)
+          }} aria-pressed={focusMode}><Scan size={14} />{focusMode ? '退出专注' : '专注画布'}</button>
+          <button ref={assistantToggle} className="cv-assistant-toggle" aria-expanded={assistantOpen} aria-controls="cv-side-panel"
+            title={assistantOpen ? '收起 AI 助手' : '展开 AI 助手'} onClick={() => assistantOpen ? collapseAssistant() : openPanel('ai')}><Sparkles size={14} />AI 助手</button>
           <button className="cv-mobile-library" aria-expanded={mobileLibrary} onClick={() => { setFocusMode(false); setLibraryOpen(true); setMobileLibrary(v => !v) }}>结构与复用</button>
           <div className="cv-project-actions">
             {mobileCommands && <button className="cv-actions-toggle" popoverTarget="cv-project-tools">更多<ChevronDown size={13} /></button>}
@@ -1535,7 +1571,7 @@ function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps
             {busy === 'extract' ? <LoaderCircle size={16} className="spin" /> : <Download size={16} />}<strong>从游戏读取</strong></button>
         </div>
         <div className="cv-palette-group"><span>管理</span><button title="搜索、分组、模板与导入导出" onClick={() => setLibraryOpen(v => !v)}><Scan size={16} /><strong>搜索与复用</strong></button>
-          <button title="节点执行配置与试玩证据" onClick={() => setPanel('inspect')}><Workflow size={16} /><strong>节点检查器</strong></button>
+          <button title="节点执行配置与试玩证据" onClick={() => { setMobileLibrary(false); openPanel('inspect') }}><Workflow size={16} /><strong>节点检查器</strong></button>
         </div>
         {libraryOpen && <CanvasLibrary pid={project.id} doc={fullDoc()} selection={selection} query={query} filter={filter} matches={matchingNodes} runs={nodeRun}
             enter={enterGroup}
@@ -1699,18 +1735,21 @@ function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps
       <CanvasDiagnostics pid={project.id} doc={fullDoc()} sourceState={`${watch.version}:${watch.pending}:${watch.running}`} runs={currentRuns} running={!!busy || tracked.size > 0}
         checkRequest={checkRequest} onChecking={setChecking}
         flush={flushSave} locate={locateNode} retry={ids => void retryNodes(ids)} openRun={() => onOpenProject(project.id, 'team')}
-        locateEdge={id => { const edge = docRef.current.edges.find(e => e.id === id); if (!edge) return; setScope(null); setGraphView('all'); setQuery(''); setFilter('all'); setSelectedEdge(id); setSelection(new Set()); setPanel('inspect'); fit(new Set([edge.from, edge.to]), docRef.current.nodes) }} />
+        locateEdge={id => { const edge = docRef.current.edges.find(e => e.id === id); if (!edge) return; setScope(null); setGraphView('all'); setQuery(''); setFilter('all'); setSelectedEdge(id); setSelection(new Set()); openPanel('inspect'); fit(new Set([edge.from, edge.to]), docRef.current.nodes) }} />
       </div>
 
-      <aside ref={side} className="cv-side cv-ui" aria-label="AI、同步与预览">
+      <aside ref={side} id="cv-side-panel" className="cv-side cv-ui" aria-label="AI、同步与预览">
         <div className="cv-side-resize" role="separator" aria-orientation="vertical" aria-label="调整侧栏宽度" aria-valuenow={sideW}
           tabIndex={0} title="拖动调整宽度，双击恢复默认" onPointerDown={startResize} onDoubleClick={() => resizeSide(SIDE_DEFAULT)} onKeyDown={resizeKey} />
-        <div className="cv-side-tabs" role="tablist">
-          <button role="tab" aria-selected={panel === 'ai'} className={panel === 'ai' ? 'active' : ''} onClick={() => setPanel('ai')}><Sparkles size={14} />AI 助手</button>
-          <button role="tab" aria-selected={panel === 'sync'} className={panel === 'sync' ? 'active' : ''} onClick={() => setPanel('sync')}><Send size={14} />待同步{pendingTotal ? <b>{pendingTotal}</b> : null}</button>
-          <button role="tab" aria-selected={panel === 'preview'} className={panel === 'preview' ? 'active' : ''} onClick={() => setPanel('preview')}>
-            <MonitorPlay size={14} />预览台{watch.running ? <i className="cv-tab-live" title="专家正在修改游戏" /> : null}</button>
-          <button role="tab" aria-selected={panel === 'inspect'} className={panel === 'inspect' ? 'active' : ''} onClick={() => setPanel('inspect')}>节点</button>
+        <div className="cv-side-heading">
+          <div className="cv-side-tabs" role="tablist">
+            <button role="tab" aria-selected={panel === 'ai'} className={panel === 'ai' ? 'active' : ''} onClick={() => setPanel('ai')}><Sparkles size={14} />AI 助手</button>
+            <button role="tab" aria-selected={panel === 'sync'} className={panel === 'sync' ? 'active' : ''} onClick={() => setPanel('sync')}><Send size={14} />待同步{pendingTotal ? <b>{pendingTotal}</b> : null}</button>
+            <button role="tab" aria-selected={panel === 'preview'} className={panel === 'preview' ? 'active' : ''} onClick={() => setPanel('preview')}>
+              <MonitorPlay size={14} />预览台{watch.running ? <i className="cv-tab-live" title="专家正在修改游戏" /> : null}</button>
+            <button role="tab" aria-selected={panel === 'inspect'} className={panel === 'inspect' ? 'active' : ''} onClick={() => setPanel('inspect')}>节点</button>
+          </div>
+          {panel === 'ai' && <button className="cv-side-collapse" aria-label="收起 AI 助手" title="收起 AI 助手" onClick={collapseAssistant}><ChevronDown size={16} /></button>}
         </div>
         {notice && (
           <div className={'cv-notice' + (notice.run || notice.extract ? ' run' : '')}>
@@ -1742,9 +1781,12 @@ function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps
               <ProposalView proposal={proposal} conflicts={proposalConflicts} choices={proposalChoices} onChoice={(path, value) => setProposalChoices(c => ({ ...c, [path]: value }))}
                 selected={proposalSelection} busy={!!busy} onToggle={key => setProposalSelection(old => { const next = new Set(old); if (next.has(key)) next.delete(key); else next.add(key); return next })}
                 onAccept={acceptProposal} onDiscard={() => setProposal(null)} />
-            ) : aiNodes.length ? (
+            ) : (
               <>
-                <p className="cv-side-lead">让 AI 修改选中的 <b>{aiNodes.length}</b> 个节点</p>
+                <p className="cv-side-lead">{aiNodes.length ? <>让 AI 修改选中的 <b>{aiNodes.length}</b> 个节点</> : <>询问 AI · {project.name}</>}</p>
+                {!aiNodes.length && projectReply && <div className="cv-project-reply" role="status">
+                  <strong>{projectReply.question}</strong><p className="cv-proposal-summary">{projectReply.answer}</p>
+                </div>}
                 <label className="cv-model">
                   <span>模型</span>
                   <select value={modelPolicy} disabled={!!busy} onChange={e => setModelPolicy(e.target.value as CanvasModelPolicy)}>
@@ -1754,24 +1796,19 @@ function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps
                   </select>
                   <small>画布模型可在设置 → 大语言模型 → 按角色选择模型中指定。</small>
                 </label>
-                <div className="cv-chosen">{aiNodes.slice(0, 8).map(n => { const Icon = NODE_ICONS[n.type]; return <span key={n.id}><Icon size={12} />{n.name}</span> })}
-                  {aiNodes.length > 8 && <span>+{aiNodes.length - 8}</span>}</div>
-                <div className="cv-quick">{QUICK.map(q => <button key={q} className={instruction === q ? 'active' : ''} onClick={() => setInstruction(q)}>{q}</button>)}</div>
-                <textarea className="cv-instruction" rows={4} maxLength={1000} value={instruction} placeholder="描述你想要的效果，例如：敌人前期慢一点，30 秒后逐渐加速"
-                  onChange={e => setInstruction(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) askAI() }} />
+                {!!aiNodes.length && <div className="cv-chosen">{aiNodes.slice(0, 8).map(n => { const Icon = NODE_ICONS[n.type]; return <span key={n.id}><Icon size={12} />{n.name}</span> })}
+                  {aiNodes.length > 8 && <span>+{aiNodes.length - 8}</span>}</div>}
+                {!!aiNodes.length && <div className="cv-quick">{quickInstructions(aiNodes).map(q => <button key={q} className={instruction === q ? 'active' : ''} onClick={() => setInstruction(q)}>{q}</button>)}</div>}
+                <textarea className="cv-instruction" aria-label="给 AI 助手的消息" rows={4} maxLength={1000} value={instruction}
+                  placeholder={aiNodes.length ? '描述你想要的效果，例如：敌人前期慢一点，30 秒后逐渐加速' : '询问游戏设计，或描述想添加的玩法节点…'}
+                  onChange={e => setInstruction(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); void askAI() } }} />
                 <button className="btn primary block" disabled={!!busy || !instruction.trim()} onClick={() => void askAI()}>
-                  {busy === 'assist' ? <LoaderCircle size={15} className="spin" /> : <Wand2 size={15} />}生成修改建议</button>
-                <p className="cv-hint">每个节点单独生成建议，最多选择 30 个节点、同时处理 3 项，用量随节点数增加。可逐项采纳，再同步到游戏。</p>
+                  {busy === 'assist' ? <LoaderCircle size={15} className="spin" /> : <Wand2 size={15} />}{aiNodes.length ? '生成修改建议' : '询问 AI'}</button>
+                {!!aiNodes.length && <p className="cv-hint">每个节点单独生成建议，最多选择 30 个节点、同时处理 3 项，用量随节点数增加。可逐项采纳，再同步到游戏。</p>}
                 <div className="cv-or"><span>或</span></div>
                 <button className="btn block" disabled={!!busy || !instruction.trim()} onClick={() => runDirect('expert')}>
                   {busy === 'run' ? <LoaderCircle size={15} className="spin" /> : <Send size={15} />}直接让专家按要求改游戏</button>
               </>
-            ) : (
-              <div className="cv-side-empty">
-                <Sparkles size={22} />
-                <strong>选中节点，让 AI 帮你改</strong>
-                <p>点击或框选（<kbd>Shift</kbd>+拖动）数值表、角色、关卡或规则节点，描述想要的效果，AI 会给出修改建议供你逐项确认。</p>
-              </div>
             )}
           </div>
         ) : (
@@ -1793,10 +1830,11 @@ function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps
         )}
       </aside>
 
-      {worldOpen && <WorldDesign doc={doc} mutate={mutate} add={d=>addAtCenter(d.type,d)} close={()=>setWorldOpen(false)} openQuest={id=>{setWorldOpen(false);setInitialQuest(id);setQuestsOpen(true)}}/>}
-      {officeOpen && <OfficeDesign pid={project.id} apply={importOffice} close={() => setOfficeOpen(false)} />}
-      {questsOpen && <QuestDesign initialId={initialQuest} doc={doc} add={lane => addAtCenter('rule', {type:'rule',name:'新' + questLanes[lane] + '任务', data:{when:'',then:'',enabled:true,quest:{lane,next:[]}}})} mutate={mutate} assist={assistDesignNode} close={() => setQuestsOpen(false)} />}
-      {charactersOpen && <CharacterDesign doc={doc} add={() => addAtCenter('entity', {type:'entity',name:'新角色',data:{items:[],description:'',character:{identity:'',motivation:'',portrait:null,relations:[]}}})} mutate={mutate} assist={assistDesignNode} close={() => setCharactersOpen(false)} />}
+      {designPage && <DesignWorkspace project={project} initialPage={designPage} doc={doc} mutate={mutate}
+        saveStatus={<SaveBadge state={save} />}
+        add={draft => addAtCenter(draft.type, draft)} importOffice={importOffice} assist={assistDesignNode}
+        openAssistant={() => { setDesignPage(null); openPanel('ai') }}
+        close={() => setDesignPage(null)} />}
       {stageOpen && <PreviewFullView context={stageContext} close={() => setStageOpen(false)} />}
       {workbenchId && (() => { const node = doc.nodes.find(n => n.id === workbenchId); return node?.type === 'model3d' ? <ModelWorkbench key={node.id} node={node} close={() => setWorkbenchId(null)} />
         : node?.type === 'effect' ? <Suspense fallback={<div className="cv-loading" role="status">正在打开特效工作台…</div>}><EffectWorkbench key={node.id} node={node} close={() => setWorkbenchId(null)} /></Suspense> : null })()}
@@ -1842,7 +1880,15 @@ function DiffLine({ d }: { d: Diff }) {
   if (d.kind === 'value') return <li><span>{d.item.label}</span><del>{show(d.from, d.item.unit)}</del><ins>{show(d.item.value, d.item.unit)}</ins>{d.item.binding && <em title="可直接写入源码">直写</em>}</li>
   if (d.kind === 'item-added') return <li><span>新增 {d.item.label}</span><ins>{show(d.item.value, d.item.unit)}</ins></li>
   if (d.kind === 'item-removed') return <li><span>移除 {d.item.label}</span></li>
-  return <li className="text"><span>{d.label}</span><del>{d.from || '（空）'}</del><ins>{d.to || '（空）'}</ins></li>
+  if (!d.from || !d.to || isStructuredText(d.from) || isStructuredText(d.to))
+    return <li className="text"><span>{d.label}</span><del>{d.from || '（空）'}</del><ins>{d.to || '（空）'}</ins></li>
+  // 原文标出删去的字词、修改后标出新增的字词，两行都保留完整文字便于通读。
+  const parts = textDiff(d.from, d.to)
+  return <li className="text cv-diff-words">
+    <span>{d.label}</span>
+    <del>{parts.map((p, i) => p.kind === 'ins' ? null : p.kind === 'del' ? <mark key={i} className="cv-diff-cut">{p.text}</mark> : p.text)}</del>
+    <ins>{parts.map((p, i) => p.kind === 'del' ? null : p.kind === 'ins' ? <mark key={i} className="cv-diff-add">{p.text}</mark> : p.text)}</ins>
+  </li>
 }
 
 function PendingList({ pending }: { pending: Pending[] }) {

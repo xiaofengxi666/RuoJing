@@ -2,6 +2,13 @@
 import asyncio
 
 
+def steering_text(item: dict) -> str:
+    lines = [item["text"]] if item.get("text") else []
+    for image in item.get("attachments", []):
+        lines.append(f"附图「{image['name']}」，请用 view_image 查看，asset_id={image['ref']}。")
+    return "\n".join(lines)
+
+
 class RunInbox:
     def __init__(self, run):
         self.run = run

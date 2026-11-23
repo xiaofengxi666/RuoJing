@@ -15,13 +15,17 @@ router = APIRouter(prefix="/api/projects/{pid}", tags=["workspace"])
 
 
 @router.get("/doctor")
-async def doctor(request: Request, pid: str, task: DoctorTask = "auto", scope: DoctorScope = "expert"):
+async def doctor(request: Request, pid: str, task: DoctorTask = "auto", scope: DoctorScope = "expert",
+                 role: str | None = Query(None, max_length=80), team_id: str | None = Query(None, max_length=80)):
     svc = request.app.state.services
     try:
         project = svc.storage.get_project(pid)
     except KeyError:
         raise HTTPException(404, "项目不存在") from None
-    return await project_doctor(svc, project, task, scope)
+    try:
+        return await project_doctor(svc, project, task, scope, role=role or None, team_id=team_id or None)
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from None
 
 
 @router.get("/workspace")

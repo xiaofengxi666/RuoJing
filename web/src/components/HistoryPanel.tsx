@@ -212,9 +212,9 @@ export default function HistoryPanel({ project, subscribe, onRestored, onForked 
         {loading ? <p>正在读取差异…</p> : !detail ? <p className="muted">选择一个版本，查看工程改动与验收证据。</p> : <>
           <h3>{detail.label}</h3>
           <p className="muted">{detail.accepted ? '此快照通过了对应工程版本的验收。' : '此快照未标记为已验收。'} · {detail.changes.length} 个文件改动</p>
-          <button className="secondary" disabled={busy} onClick={fork}><GitFork size={14}/>从此版试做</button>
           <button className="secondary" disabled={busy || !revision || detail.revision === sourceRevision} onClick={() => setConfirming(true)}>
             <RotateCcw size={14}/>{detail.accepted ? '恢复到已验收版本' : '恢复此快照'}</button>
+          <button className="secondary" disabled={busy} onClick={fork}><GitFork size={14}/>从此版试做</button>
           {confirming && <div className="restore-confirm" role="group" aria-label="确认恢复工程">
             <p>将当前工程恢复为「{detail.label}」。原工程会保存为备份；引擎缓存和构建产物需要重新生成。模型外部状态不随文件恢复，恢复后需重新验证。</p>
             <button className="primary" disabled={busy} onClick={restore}>{busy ? '正在恢复…' : '备份并恢复'}</button>

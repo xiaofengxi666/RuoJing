@@ -1,9 +1,12 @@
-"""Isolated synthetic runtime/UI fixtures. No model execution or real production records."""
+"""Isolated synthetic runtime/UI fixtures with no external model calls."""
 import argparse
 import asyncio
 import json
+import re
 from contextlib import asynccontextmanager
+from io import BytesIO
 from pathlib import Path
+from shutil import copyfile
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -11,13 +14,17 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import uvicorn
 from ruojing.app import app
 from ruojing.always_on import AlwaysOn
+from ruojing.events import now
+from ruojing.llm import ChatResult, ToolCall
 from ruojing.runtime.team import Team
 from ruojing.security import Access
 from ruojing.services import Services
+from ruojing.task_changes import capture, record_change
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--output", type=Path, required=True)
 parser.add_argument("--port", type=int, required=True)
+parser.add_argument("--stage-review", action="store_true", help="Seed independent stage approval and rejection runs")
 args = parser.parse_args()
 
 
@@ -26,17 +33,10 @@ class NeverModel:
         raise AssertionError("Synthetic UI fixture must not call a model")
 
 
-@asynccontextmanager
-async def lifespan(application):
-    svc = Services.create(args.output, model=NeverModel())
-    team = Team(svc)
+def seed_runtime(svc, team):
     async def hold(_):
         await asyncio.Event().wait()
     team._execute = hold
-    scheduler = AlwaysOn(svc, team.gateway)
-    application.state.access = Access()
-    application.state.services, application.state.team = svc, team
-    application.state.gateway, application.state.always_on = team.gateway, scheduler
     pid = svc.storage.create_project("隔离界面夹具：待处理项目", "web", "2d")["id"]
     waiting = team.start(pid, "合成记录：请确认角色移动方式", mode="expert", role="designer")
     later = team.start(pid, "合成记录：后续已完成任务", mode="expert", role="designer")
@@ -54,7 +54,96 @@ async def lifespan(application):
     previous = team.start(retry_pid, "合成记录：已完成的起始任务", mode="expert", role="designer")
     previous["status"] = "completed"
     team._save(previous)
-    (args.output / "manifest.json").write_text(json.dumps(dict(project_id=pid, waiting_id=waiting["id"], retry_project=retry_pid)), "utf-8")
+    return dict(project_id=pid, waiting_id=waiting["id"], retry_project=retry_pid)
+
+
+class StageModel:
+    async def chat(self, messages, tools=None, **kwargs):
+        revision = next((str(m.get("content", "")) for m in messages if
+                         "用户修改意见：把角色披风改成深蓝色" in str(m.get("content", ""))), "")
+        if revision:
+            if not any(m.get("role") == "tool" for m in messages):
+                previous = re.search(r"上一版产物：[^\n]*?(ast_[a-f0-9]{12})", revision)
+                assert previous, "Expected the previous delivery to include the night palette asset"
+                return ChatResult(tool_calls=[ToolCall("revise-palette", "import_asset", json.dumps(
+                    {"asset_id": previous[1], "target": "assets/hero-night.webp"}))])
+            return ChatResult(content="已将深蓝色夜景方案应用到新版立绘。")
+        return ChatResult(content="已按确认的任务范围完成本阶段。")
+
+
+async def seed_stage_review(svc, team, title, *, mixed=False):
+    """Seed a delivered illustration, then let the production scheduler issue and resolve its gate."""
+    from PIL import Image
+    media = Path(__file__).resolve().parents[2] / "web" / "public"
+    store = svc.storage
+    pid = store.create_project(title, "web", "2d")["id"]
+    from ruojing.workspaces import WorkspaceUpdate
+    svc.workspaces.update(pid, WorkspaceUpdate(expected_version=1, shared_mcps=True))
+    run = team.start(pid, "确认主角立绘后开始场景制作", mode="expert", role="artist")
+    hero = team._task("hero", "artist", "主角立绘", "交付星灵的角色图和配色说明")
+    scene = team._task("scene", "designer", "场景制作", "将已确认的立绘放入场景", ["hero"])
+    run.update(phase="tasks", tasks=[hero, scene])
+    expected_gates = {("review:hero", "approve_task_result")}
+    if mixed:
+        audio = team._task("audio", "sound_designer", "场景音效", "确认后编写星灵的场景音效说明")
+        audio["approval"] = True
+        run["tasks"].append(audio)
+        expected_gates.add(("approval:audio", "approve_task"))
+    ctx = team._ctx(run, "hero", "artist")
+    # Keep the actual change journal so the browser can retrieve and display a line diff.
+    with Image.open(media / "star-spirit.webp") as img, BytesIO() as preview:
+        img.thumbnail((512, 512))
+        img.save(preview, format="PNG")
+        files = [("assets/hero.png", preview.getvalue(), None), ("style.md", "主角使用浅色轮廓，夜景保留星光。\n".encode(), None)]
+    with capture(lambda *change: record_change(ctx, *change)):
+        store.write_game_files(pid, files)
+    for path, data, _ in files:
+        ctx.emit("file.changed", {"path": path, "size": len(data)})
+    night = store.new_asset_path(pid, "image", ".webp")
+    copyfile(media / "star-spirit-night.webp", night)
+    asset = store.add_asset(pid, "image", night, name="星灵 · 夜景配色", source="fixture")
+    hero.update(review_after=True, review_pending=True, result="星灵立绘与夜景配色已交付，待确认后用于首个场景。",
+                artifacts=["hero.png", "style.md", asset["id"]], changes=ctx.state["file_changes"])
+    skill = dict(task_id=hero["id"], role=hero["role"], session_id=ctx.session_id, ts=now(), skill_id="character-art")
+    run["skill_loads"] = [dict(**skill, name="角色造型设计", version=2)]
+    run["skill_reference_reads"] = [dict(**skill, path="references/palette.md", offset=0, chars=28)]
+    team._save(run)
+    await team.active[run["id"]]
+    gates = {(item["session_id"], item["tool"]) for item in run["pending_calls"]}
+    assert run["status"] == "interrupted" and gates == expected_gates, (run["error"], gates)
+    return dict(project_id=pid, run_id=run["id"])
+
+
+async def seed_mcp(svc, team, source):
+    from ruojing.capabilities import MCPInput
+    from ruojing.tools.builtin import MCPListArgs, MCPCallArgs, mcp_list_tools, mcp_call_tool
+
+    server = svc.library.save("mcps", MCPInput(name="Blender 视口夹具", description="隔离的视口资源与两张截图",
+        transport="stdio", command=sys.executable, args=["-B", str(Path(__file__).with_name("viewport_app_fixture.py").resolve())],
+        enabled=True, trusted=True, roles=["artist"]))
+    run = team.get(source["run_id"])
+    ctx = team._ctx(run, "hero", "artist")
+    await mcp_list_tools(ctx, MCPListArgs(server_id=server["id"]))
+    await mcp_call_tool(ctx, MCPCallArgs(server_id=server["id"], name="get_viewport_screenshot"))
+    return {**source, "server_id": server["id"]}
+
+
+@asynccontextmanager
+async def lifespan(application):
+    svc = Services.create(args.output, model=StageModel() if args.stage_review else NeverModel())
+    team = Team(svc)
+    scheduler = AlwaysOn(svc, team.gateway)
+    application.state.access = Access()
+    application.state.services, application.state.team = svc, team
+    application.state.gateway, application.state.always_on = team.gateway, scheduler
+    if args.stage_review:
+        manifest = dict(stage_review=await seed_stage_review(svc, team, "星灵 · 角色确认"),
+                        stage_reject=await seed_stage_review(svc, team, "星灵 · 拒绝验收"),
+                        stage_mixed=await seed_stage_review(svc, team, "星灵 · 并行阶段确认", mixed=True))
+        manifest["stage_mcp"] = await seed_mcp(svc, team, manifest["stage_review"])
+    else:
+        manifest = seed_runtime(svc, team)
+    (args.output / "manifest.json").write_text(json.dumps(manifest), "utf-8")
     scheduler.start()
     try:
         yield

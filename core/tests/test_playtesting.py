@@ -30,6 +30,14 @@ window.__ruojingInspect=()=>({phase,score,player:{x}});render();
 </script></body></html>"""
 
 
+def test_missing_browser_reports_unevaluated_scenario(tmp_path):
+    game = tmp_path / "game"
+    game.mkdir()
+    (game / "index.html").write_text(GAME, encoding="utf-8")
+    result = asyncio.run(run_scenario(str(tmp_path / "missing-browser.exe"), game, tmp_path / "oracle", scenario("desktop")))
+    assert not result["evaluated"] and not result["ok"] and result["errors"]
+
+
 def scenario(device):
     # Buttons wrap on mobile; use real touch coordinates based on this fixture's known layout.
     start = dict(action="click", selector="#start") if device == "desktop" else dict(action="touch", x=90, y=131)

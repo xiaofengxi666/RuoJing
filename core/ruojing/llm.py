@@ -3,12 +3,15 @@
 Streams text deltas to a callback and reassembles streamed tool calls; the agent loop only sees ChatResult."""
 import asyncio
 import base64
+import copy
 import hashlib
 import json
+import math
 import mimetypes
 import random
 import re
 import time
+from collections import deque
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from dataclasses import dataclass, field
@@ -23,11 +26,50 @@ import httpx
 
 from .paths import filesystem_path
 
+
 DeltaCallback = Callable[[str], Awaitable[None] | None]
 RetryCallback = Callable[[dict], Awaitable[None] | None]
 ToolCallCallback = Callable[["ToolCall", int], Awaitable[None] | None]
 
 _request_records = ContextVar("model_request_records", default=())
+# 本次请求在工具回合后等待首个有效事件的秒数与来源；由 chat() 设置，_stream() 读取（不改 _stream 签名）。
+_first_event_wait = ContextVar("post_tool_first_event_wait", default=None)
+
+# 工具回合后首事件等待的标定：按（服务地址, 模型）记录近期实际观测到的首事件延迟。
+# 样本不足时沿用整体读超时；样本足够后取 P95 的 3 倍作为短阈值，再以下限兜底，避免慢推理被误判为挂死。
+POST_TOOL_MIN_WAIT = 20.0
+POST_TOOL_MIN_SAMPLES = 5
+POST_TOOL_HEADROOM = 3.0
+_post_tool_latency: dict[tuple[str, str], deque] = {}
+
+
+def record_post_tool_latency(url: str, model: str, wait_ms: int) -> None:
+    _post_tool_latency.setdefault((url, model), deque(maxlen=50)).append(max(0, int(wait_ms)))
+
+
+def post_tool_latency_profile(url: str, model: str) -> dict:
+    samples = sorted(_post_tool_latency.get((url, model), ()))
+    if not samples:
+        return dict(samples=0, p50_ms=None, p95_ms=None)
+    def pick(q):
+        return samples[min(len(samples) - 1, max(0, math.ceil(q * len(samples)) - 1))]
+    return dict(samples=len(samples), p50_ms=pick(.5), p95_ms=pick(.95))
+
+
+def post_tool_wait(cfg: dict, url: str, model: str, ceiling: float) -> tuple[float, str]:
+    """Seconds to wait for the first meaningful event after tool results, and the setting that chose it.
+
+    llm.post_tool_first_event_timeout > 0 固定阈值；0（默认）按近期延迟分布自动标定，样本不足时等于整体读超时。"""
+    try:
+        configured = float(cfg.get("post_tool_first_event_timeout", 0) or 0)
+    except (TypeError, ValueError):
+        configured = 0
+    if configured > 0:
+        return configured, "llm.post_tool_first_event_timeout"
+    profile = post_tool_latency_profile(url, model)
+    if profile["samples"] < POST_TOOL_MIN_SAMPLES:
+        return ceiling, "default"
+    return min(ceiling, max(POST_TOOL_MIN_WAIT, POST_TOOL_HEADROOM * profile["p95_ms"] / 1000)), "calibrated"
 
 
 async def tracked_chat(record, provider, messages, tools=None, *, include_parent=False, **options):
@@ -284,6 +326,12 @@ class OpenAICompatible:
         # 同一事件循环内复用连接池，避免每一步都重新建立 TCP/TLS 连接。
         self._clients: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
 
+    def for_connection(self, config):
+        """Share connection pools, keeping endpoint credentials local to one request."""
+        client = copy.copy(self)
+        client._config = lambda: config
+        return client
+
     def _client(self) -> httpx.AsyncClient:
         loop = asyncio.get_running_loop()
         trust_env = self._config().get("use_environment_proxy", True)
@@ -343,12 +391,22 @@ class OpenAICompatible:
                   "rate": self._rate_retries if self._rate_retries is not None else int(cfg.get("max_rate_limit_retries", 6))}
         # 连接失败、限流与输出中途断开分开计数：前两者尚无输出，后者需要丢弃已推送的文本片段。
         used = dict.fromkeys(limits, 0)
+        # 工具回合后的首事件阈值：标定/配置的短阈值用于识别纯心跳挂死；每次挂死重发后翻倍，
+        # 最多放宽到整体读超时，避免慢推理（大上下文预填充）被反复截断。
+        first_wait, wait_source = post_tool_wait(cfg, url, name, self._timeout)
+        stalls = 0
         while True:
             try:
-                if on_tool_call is not None:
-                    result = await self._stream(url, headers, body, on_delta, on_tool_call)
-                else:
-                    result = await self._stream(url, headers, body, on_delta)
+                limit_seconds = (first_wait if not stalls
+                                 else min(max(first_wait, self._timeout), first_wait * 2 ** stalls))
+                token = _first_event_wait.set((limit_seconds, wait_source if not stalls else wait_source + "+backoff"))
+                try:
+                    if on_tool_call is not None:
+                        result = await self._stream(url, headers, body, on_delta, on_tool_call)
+                    else:
+                        result = await self._stream(url, headers, body, on_delta)
+                finally:
+                    _first_event_wait.reset(token)
                 result.retries = sum(used.values())
                 return result
             except _Retryable as error:
@@ -367,6 +425,8 @@ class OpenAICompatible:
                     raise LLMError(f"{error}；服务要求等待超过 {longest} 秒，请稍后继续。", **details) from None
                 used[kind] += 1
                 attempt = used[kind]
+                if error.stalled:
+                    stalls += 1
                 delay = retry_delay(kind, attempt, error.retry_after)
                 if on_retry:
                     data = {"attempt": attempt, "max_retries": limits[kind],
@@ -386,11 +446,9 @@ class OpenAICompatible:
         calls: dict[int, dict] = {}
         dispatched: set[int] = set()
         after_tool = bool(body["messages"] and body["messages"][-1].get("role") == "tool")
-        started = time.monotonic()
+        started = None
         wait = {}
-        if after_tool:
-            for record in _request_records.get():
-                record.setdefault("post_tool_waits", []).append(wait)
+        first_wait, wait_source = _first_event_wait.get() or (self._timeout, "default")
 
         async def flush_ready(before_index: int | None = None):
             if not on_tool_call:
@@ -408,7 +466,13 @@ class OpenAICompatible:
         try:
             http = self._client()
             _observe_request(body)
-            async with (asyncio.timeout(self._timeout if after_tool else None) as deadline,
+            if after_tool:
+                wait.update(limit_ms=round(first_wait * 1000), limit_source=wait_source)
+                for record in _request_records.get():
+                    record.setdefault("post_tool_waits", []).append(wait)
+            # Measure the same interval as the deadline, after local client setup.
+            started = time.monotonic()
+            async with (asyncio.timeout(first_wait if after_tool else None) as deadline,
                         http.stream("POST", url, headers=headers, json=body) as response):
                 if response.status_code in {408, 429} or response.status_code >= 500:
                     text = (await response.aread()).decode("utf-8", "replace")
@@ -452,6 +516,7 @@ class OpenAICompatible:
                             first = next((key for key in ("reasoning_content", "content", "tool_calls") if delta.get(key)), None)
                             if first or choice.get("finish_reason"):
                                 wait.update(first_event=first or "finish", wait_ms=round((time.monotonic() - started) * 1000))
+                                record_post_tool_latency(url, body["model"], wait["wait_ms"])
                                 deadline.reschedule(None)
                         if isinstance(delta.get("reasoning_content"), str):
                             result.reasoning += delta["reasoning_content"]
@@ -484,11 +549,11 @@ class OpenAICompatible:
                             if result.finish_reason == "tool_calls":
                                 await flush_ready()
         except TimeoutError:
-            if not after_tool or not deadline.expired():
+            if not after_tool or started is None or not deadline.expired():
                 raise
             wait.update(first_event=None, wait_ms=round((time.monotonic() - started) * 1000))
             raise _Retryable("工具返回后未收到有效模型事件，已结束等待。", stream=True,
-                             code="incomplete_stream", transport_error="ReadTimeout") from None
+                             code="incomplete_stream", transport_error="ReadTimeout", stalled=True) from None
         except httpx.TransportError as error:
             transport_error = type(error).__name__
             if not result.content and not result.reasoning and not calls:
@@ -498,7 +563,7 @@ class OpenAICompatible:
         except (TypeError, AttributeError, KeyError):
             raise LLMError("LLM 流数据结构无效，已停止执行本批工具。", code="invalid_stream") from None
         finally:
-            if after_tool and "wait_ms" not in wait:
+            if after_tool and started is not None and "wait_ms" not in wait:
                 wait.update(first_event=None, wait_ms=round((time.monotonic() - started) * 1000))
         if result.finish_reason is None:
             if not result.content and not result.reasoning and not calls:
@@ -526,8 +591,9 @@ class OpenAICompatible:
 class _Retryable(Exception):
     def __init__(self, message: str, *, retry_after: float | None = None, stream: bool = False,
                  code: str = "model_error", emitted: bool = False, rate: bool = False,
-                 status: int | None = None, transport_error: str | None = None):
+                 status: int | None = None, transport_error: str | None = None, stalled: bool = False):
         super().__init__(message)
+        self.stalled = stalled  # 工具回合后只收到心跳、超过首事件阈值
         self.retry_after = retry_after
         self.status = status
         self.transport_error = transport_error

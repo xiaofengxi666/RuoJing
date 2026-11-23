@@ -31,8 +31,9 @@ server.stdout.on('data', chunk => { serverLog += chunk.toString() })
 server.stderr.on('data', chunk => { serverLog += chunk.toString() })
 const checks = []
 const mark = label => { checks.push(label); console.log('PASS: ' + label) }
-const json = async url => {
-  const response = await fetch(base + url, { headers: { Authorization: 'Bearer ' + token } })
+const json = async (url, body) => {
+  const response = await fetch(base + url, { method: body ? 'POST' : 'GET', body: body ? JSON.stringify(body) : undefined,
+    headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' } })
   assert.ok(response.ok, await response.clone().text())
   return response.json()
 }
@@ -80,7 +81,14 @@ try {
     await waitFor(`document.querySelector(${JSON.stringify(selector)}).value === ${JSON.stringify(String(value))}`)
   }
   const value = async label => evaluate(`document.querySelector(${JSON.stringify(await field(label))}).value`)
-  const toggleSelector = '.preferences-group input[role="switch"]'
+  const toggle = async label => {
+    const expr = `[...document.querySelectorAll('.pref-toggle')].find(el => el.querySelector('strong')?.textContent === ${JSON.stringify(label)})?.querySelector('input')`
+    await waitFor(`!!(${expr})`)
+    await evaluate(`(${expr}).dataset.runtimeSwitch = ${JSON.stringify(label)}`)
+    return `[data-runtime-switch=${JSON.stringify(label)}]`
+  }
+  const directLabel = '自动安排的 Web 需求直接制作'
+  const discoveryLabel = '按需加载低频工具'
   const resumes = '步数用完后原会话续跑次数（0 改为重新规划）'
   const retries = '限流与过载等待重试次数'
   const ceiling = '截断后最大输出 Tokens（0 关闭）'
@@ -108,7 +116,8 @@ try {
   if (await evaluate(`!!document.querySelector('[aria-label="收起星灵"]')`)) await click('[aria-label="收起星灵"]')
   assert.deepEqual(await evaluate(`[...document.querySelectorAll('.preferences-content h3')].map(el => el.textContent)`),
     ['执行范围', '对照实验开关', '长任务与恢复', '并发控制', '动态子代理'])
-  assert.equal(await evaluate(`document.querySelector(${JSON.stringify(toggleSelector)}).checked`), false)
+  assert.equal(await evaluate(`document.querySelector(${JSON.stringify(await toggle(directLabel))}).checked`), false)
+  assert.equal(await evaluate(`document.querySelector(${JSON.stringify(await toggle(discoveryLabel))}).checked`), false)
   assert.equal(await value(resumes), '0')
   assert.equal(await value(retries), String(defaults.llm.max_rate_limit_retries))
   await snapshot('settings-desktop', 1440, 1000)
@@ -118,7 +127,8 @@ try {
   await evaluate(`document.documentElement.dataset.theme = 'light'`)
   mark('five settings groups, disabled experiment defaults, desktop and 390px light/dark layouts')
 
-  await click(toggleSelector)
+  await click(await toggle(directLabel))
+  await click(await toggle(discoveryLabel))
   await fill(resumes, 2)
   await fill('整次运行 Token 总预算（0 关闭）', 1500000)
   await fill(retries, 0)
@@ -127,6 +137,7 @@ try {
   await save()
   const saved = await json('/api/settings')
   assert.equal(saved.agent.auto_direct_web, true)
+  assert.equal(saved.agent.on_demand_tools, true)
   assert.equal(saved.agent.max_session_resumes, 2)
   assert.equal(saved.agent.max_run_tokens, 1500000)
   assert.equal(saved.llm.max_rate_limit_retries, 0)
@@ -137,7 +148,9 @@ try {
   await choose('Agent 运行')
   assert.equal(await value(resumes), '2')
   assert.equal(await value(retries), '0')
-  assert.equal(await evaluate(`document.querySelector(${JSON.stringify(toggleSelector)}).checked`), true)
+  assert.equal(await evaluate(`document.querySelector(${JSON.stringify(await toggle(directLabel))}).checked`), true)
+  assert.equal(await evaluate(`document.querySelector(${JSON.stringify(await toggle(discoveryLabel))}).checked`), true)
+  mark('on-demand tools are off by default and survive saving and reopening the Agent form')
   mark('cross-category edits persist together and survive reload, including zero rate-limit retries')
 
   await choose('备份与迁移')
@@ -186,6 +199,68 @@ try {
   assert.equal(restored.llm.max_rate_limit_retries, 0)
   assert.equal(restored.llm.truncation_max_tokens, 65536)
   mark('backup import previews changes and restores both switches and recovery limits after saving')
+
+  await choose('大语言模型')
+  const selectRole = '[aria-label="选择连接的专家"]'
+  const group = `document.querySelector('${selectRole}').closest('section')`
+  for (const [i, role] of ['designer', 'qa'].entries()) {
+    await waitFor(`!!document.querySelector('${selectRole}')?.querySelector('option[value="${role}"]')`)
+    await evaluate(`(() => { const el = document.querySelector('${selectRole}'); el.value = '${role}'; el.dispatchEvent(new Event('change', {bubbles:true})); })()`)
+    await click(`${selectRole} + button`)
+    await waitFor(`${group}.querySelectorAll('fieldset').length === ${i + 1}`)
+    for (const [j, input] of [`http://127.0.0.1:${7710 + i}/v1`, 'test-' + role, 'fixture-only-' + role].entries()) {
+      await evaluate(`${group}.querySelectorAll('fieldset')[${i}].querySelectorAll('input')[${j}].focus()`)
+      await send('Input.insertText', {text: input})
+    }
+  }
+  await save()
+  await reload()
+  await waitFor(`document.querySelector('${selectRole}') && ${group}.querySelectorAll('fieldset').length === 2`)
+  const experts = (await json('/api/settings')).llm.expert_connections
+  assert.deepEqual(experts.map(row => [row.role, row.model, row.base_url, row.api_key]), [
+    ['designer', 'test-designer', 'http://127.0.0.1:7710/v1', '***'], ['qa', 'test-qa', 'http://127.0.0.1:7711/v1', '***']])
+  const secrets = await evaluate(`[...${group}.querySelectorAll('input[type=password]')].map(el => [el.value, el.placeholder])`)
+  assert.deepEqual(secrets, [['', '已保存密钥，输入以替换'], ['', '已保存密钥，输入以替换']])
+  await evaluate(`${group}.scrollIntoView({block:'center'})`)
+  await browser.screenshot(path.join(output, 'expert-connections-masked.png'))
+  for (const remaining of [1, 0]) {
+    await evaluate(`${group}.querySelector('fieldset > button').dataset.runtimeRemove = '1'`)
+    await click('[data-runtime-remove]')
+    await save()
+    await reload()
+    await waitFor(`document.querySelector('${selectRole}') && ${group}.querySelectorAll('fieldset').length === ${remaining}`)
+    assert.deepEqual((await json('/api/settings')).llm.expert_connections.map(row => [row.role, row.api_key]),
+      remaining ? [['qa', '***']] : [])
+  }
+  mark('two distinct expert endpoints save together, reopen masked, and can each be removed independently')
+
+  const godot = await json('/api/projects', { name:'Godot 候选浏览器验收', engine:'godot', dimension:'2d' })
+  const candidateUrl = `/api/projects/${godot.id}/workspace/skill-candidates`
+  const panel = `document.querySelector('[aria-label="技能候选与评测"]')`
+  await evaluate(`localStorage.setItem('ruojing.lastProject',${JSON.stringify(godot.id)}); localStorage.setItem('ruojing.view','project'); localStorage.setItem('ruojing.tab','context')`)
+  await send('Page.reload')
+  await waitFor(`!!document.querySelector('.workspace-policies')`)
+  assert.equal(await evaluate(`!!${panel}`), false)
+  mark('empty Godot workspace has no candidate evaluation or estimated request count')
+  await json(candidateUrl, {skill:{name:'Godot 输入方法', description:'在隔离夹具中评测移动输入', instructions:'按实际输入轴测试移动，并验证方向切换。', engines:['godot']}})
+  const [{evaluation_scope: scope}] = await json(candidateUrl)
+  assert.equal(scope.engine, 'godot')
+  const cases = scope.development.length + scope.holdout.length
+  await send('Page.reload')
+  await waitFor(`${panel}?.innerText.includes('Godot 输入方法')`)
+  assert.ok(await evaluate(`${panel}.innerText.includes(${JSON.stringify(scope.development.length + ' 道开发题和 ' + scope.holdout.length + ' 道留出题')})`))
+  assert.ok(await evaluate(`${panel}.innerText.includes('最多 ${cases * 24} 次请求')`))
+  const start = `[...${panel}.querySelectorAll('button')].find(el => el.textContent === '开始真实 A/B')`
+  assert.ok(await evaluate(`!!(${start}) && !(${start}).disabled`))
+  await evaluate(`${panel}.querySelector('input').focus(); ${panel}.querySelector('input').select()`)
+  await send('Input.insertText', {text:'0'})
+  await waitFor(`(${start}).disabled`)
+  await evaluate(`${panel}.querySelector('input').select()`)
+  await send('Input.insertText', {text:'2'})
+  await waitFor(`!(${start}).disabled && ${panel}.innerText.includes('最多 ${cases * 48} 次请求')`)
+  await evaluate(`${panel}.scrollIntoView({block:'center'})`)
+  await browser.screenshot(path.join(output, 'godot-skill-candidates.png'))
+  mark(`Godot candidate offers ${scope.development.length} development and ${scope.holdout.length} holdout cases, validates limits and recalculates request count`)
 
   assert.deepEqual(browser.errors, [])
   assert.deepEqual(browser.consoleErrors, [])

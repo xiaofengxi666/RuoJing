@@ -16,6 +16,7 @@ export default function ConceptBoard({ doc, mutate }: { doc: DesignDoc; mutate: 
   const asset = images.find((a) => a.id === selected) ?? images[0]
   const targets = doc.nodes.filter((n) => n.type === 'level' || (n.type === 'entity' && !!n.data.character))
   const sources = new Set(asset ? imageSources(doc, asset).map((n) => n.id) : [])
+  const linkedCount = targets.filter((n) => doc.edges.some((e) => sources.has(e.from) && e.to === n.id && e.kind !== 'dependency')).length
   function link(target: CanvasNode, checked: boolean) {
     if (!asset) return
     mutate((d) => {
@@ -34,10 +35,16 @@ export default function ConceptBoard({ doc, mutate }: { doc: DesignDoc; mutate: 
       }
     })
   }
-  if (!asset) return <p>{media?.loadError || '项目中暂无图片。请先从画布上传图片或生成参考图。'}</p>
+  if (!asset) return <p className="cv-concept-empty">{media?.loadError || '项目中暂无图片'}</p>
   return (
     <div className="cv-concept-layout">
-      <div className="cv-concept-gallery" aria-label="项目图片">
+      <figure className="cv-concept-preview-panel">
+        <div className="cv-concept-preview-stage">
+          <ResourceImage src={asset.url} alt={asset.name} className="cv-concept-preview" />
+        </div>
+        <figcaption><strong>{asset.name}</strong><small>已关联 {linkedCount} 项</small></figcaption>
+      </figure>
+      <aside className="cv-concept-gallery" aria-label="项目图片">
         {images.map((a) => (
           <button
             key={a.id}
@@ -49,13 +56,11 @@ export default function ConceptBoard({ doc, mutate }: { doc: DesignDoc; mutate: 
             <span>{a.name}</span>
           </button>
         ))}
-      </div>
-      <section className="cv-design-fields">
-        <ResourceImage src={asset.url} alt={asset.name} className="cv-concept-preview" />
-        <strong>{asset.name}</strong>
-        <fieldset>
-          <legend>关联角色与场景</legend>
-          {!targets.length && <p>先创建角色或关卡，再关联这张参考图。</p>}
+      </aside>
+      <aside className="cv-concept-links" aria-label="关联角色与场景">
+        <header><strong>关联角色与场景</strong><small>{linkedCount} / {targets.length}</small></header>
+        {!targets.length && <p>暂无角色或场景</p>}
+        <div className="cv-concept-link-list">
           {targets.map((n) => (
             <label className="cv-quest-game" key={n.id}>
               <input
@@ -66,8 +71,8 @@ export default function ConceptBoard({ doc, mutate }: { doc: DesignDoc; mutate: 
               {n.type === 'level' ? '场景' : '角色'} · {n.name}
             </label>
           ))}
-        </fieldset>
-      </section>
+        </div>
+      </aside>
     </div>
   )
 }

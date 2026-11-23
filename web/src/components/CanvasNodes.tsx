@@ -92,7 +92,7 @@ function ItemRow({ item, before, set, remove }: { item: CanvasItem; before?: Can
   )
 }
 
-function Items({ items, before, set }: { items: CanvasItem[]; before?: CanvasItem[]; set: (items: CanvasItem[]) => void }) {
+export function Items({ items, before, set }: { items: CanvasItem[]; before?: CanvasItem[]; set: (items: CanvasItem[]) => void }) {
   const old = new Map((before ?? []).map(i => [i.id, i]))
   return (
     <div className="cv-items">

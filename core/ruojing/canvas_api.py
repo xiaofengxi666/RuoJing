@@ -4,9 +4,11 @@
 - 数值项可以带 binding（文件 + 源码锚点），修改后由 /apply 直接改写源码里的字面量，无需等待 AI；
 - 规则、描述等文字类改动交给专家（前端发起运行）；
 - /extract 让模型读游戏源码生成节点，失败时退回到确定性的常量扫描；
-- /assist 让模型只修改用户选中的节点，返回建议，由用户在画布上采纳。
+- /assist 回答画布设计问题，或针对选中节点返回供用户采纳的修改建议。
 """
 import asyncio
+import csv
+import io
 import json
 import re
 import tempfile
@@ -103,10 +105,57 @@ class MapLocation(Strict):
     x: float = Field(ge=0, le=100)
     y: float = Field(ge=0, le=100)
     quest_id: str | None = Field(default=None, pattern=ID)
+    map_id: str | None = Field(default=None, pattern=ID)
+
+
+class MapStamp(Strict):
+    kind: Literal['tree', 'pine', 'flower', 'lamp', 'well', 'boat', 'crate', 'hazard']
+    x: int = Field(ge=0)
+    y: int = Field(ge=0)
+
+
+class MapLabel(Strict):
+    # 地名标注（码头、后厨等）：落在某一格，每格至多一个。
+    text: str = Field(min_length=1, max_length=12)
+    x: int = Field(ge=0)
+    y: int = Field(ge=0)
+
+
+class TileMap(Strict):
+    cols: int = Field(ge=8, le=48)
+    rows: int = Field(ge=8, le=32)
+    tiles: str = Field(pattern=r'^[gwrxfd]+$', max_length=1536)
+    elevations: str | None = Field(default=None, pattern=r'^[0-4]+$', max_length=1536)
+    stamps: list[MapStamp] = Field(default_factory=list, max_length=400)
+    # 后加字段：旧地图没有地名；为空时保存不落盘，旧画布内容不变。
+    labels: list[MapLabel] = Field(default_factory=list, max_length=60)
+
+    @model_validator(mode='after')
+    def _cells(self):
+        if len(self.tiles) != self.cols * self.rows:
+            raise ValueError('图块数量与地图尺寸不符')
+        if self.elevations is not None and len(self.elevations) != len(self.tiles):
+            raise ValueError('地形高度数量与地图尺寸不符')
+        seen: set[tuple[int, int]] = set()
+        for stamp in self.stamps:
+            if stamp.x >= self.cols or stamp.y >= self.rows:
+                raise ValueError('地图图标超出范围')
+            if (stamp.x, stamp.y) in seen:
+                raise ValueError('地图图标位置重复')
+            seen.add((stamp.x, stamp.y))
+        named: set[tuple[int, int]] = set()
+        for label in self.labels:
+            if label.x >= self.cols or label.y >= self.rows:
+                raise ValueError('地名标注超出范围')
+            if (label.x, label.y) in named:
+                raise ValueError('地名标注位置重复')
+            named.add((label.x, label.y))
+        return self
 
 
 class LevelData(DescribedData):
     location: MapLocation | None = None
+    tilemap: TileMap | None = None
 
 
 class CharacterRelation(Strict):
@@ -115,7 +164,10 @@ class CharacterRelation(Strict):
 
 
 class CharacterCard(Strict):
+    # 定位与性格是后加字段：旧画布缺省为配角、空性格，读写都兼容。
+    role: Literal['protagonist', 'deuteragonist', 'supporting', 'mentor', 'ally', 'antagonist', 'npc', 'faction'] = 'supporting'
     identity: str = Field(default='', max_length=240)
+    personality: str = Field(default='', max_length=240)
     motivation: str = Field(default='', max_length=600)
     portrait: str | None = Field(default=None, pattern=ID)
     relations: list[CharacterRelation] = Field(default_factory=list, max_length=100)
@@ -170,6 +222,8 @@ class RuleStructure(Strict):
 class QuestDesign(Strict):
     lane: Literal['main', 'side', 'hidden'] = 'main'
     next: list[str] = Field(default_factory=list, max_length=100)
+    # 制作进度只由作者标记，AI 修改不会改动它。
+    status: Literal['draft', 'writing', 'implemented'] = 'draft'
 
     @model_validator(mode='after')
     def _targets(self):
@@ -242,8 +296,16 @@ def _data(type_: str, data: Any) -> dict:
                 value.pop(key)
     if type_ == 'entity' and value['character'] is None:
         value.pop('character')
-    if type_ == 'level' and value['location'] is None:
-        value.pop('location')
+    if type_ == 'level':
+        for key in ('location', 'tilemap'):
+            if value[key] is None:
+                value.pop(key)
+        if value.get('location') and value['location']['map_id'] is None:
+            value['location'].pop('map_id')
+        if value.get('tilemap') is not None and not value['tilemap']['labels']:
+            value['tilemap'].pop('labels')
+        if value.get('tilemap') is not None and not (value['tilemap']['elevations'] or '').strip('0'):
+            value['tilemap'].pop('elevations')
     if type_ == 'effect':
         # Preserve the shape of existing preset nodes and snapshots.
         for key in ('composition', 'ai_draft', 'prompt'):
@@ -447,6 +509,142 @@ class DesignPackageIn(Strict):
     prompt: str = Field(min_length=1, max_length=8000)
 
 
+QUEST_LANES = {'main': '主线', 'side': '支线', 'hidden': '隐藏'}
+QUEST_STATUSES = {'draft': '草案', 'writing': '编写中', 'implemented': '已实装'}
+CHARACTER_ROLES = {'protagonist': '主角', 'deuteragonist': '第二主角', 'supporting': '配角', 'mentor': '导师', 'ally': '盟友',
+                   'antagonist': '反派', 'npc': 'NPC', 'faction': '势力'}
+
+
+def _cell(value) -> str:
+    """Markdown 表格单元格：换行转 <br>，竖线转义，空值显示为破折号。"""
+    text = str(value or '').strip()
+    return text.replace('|', '\\|').replace('\r', '').replace('\n', '<br>') if text else '—'
+
+
+def _design_documents(nodes: list[dict]) -> dict[str, str | bytes]:
+    """设计包里给人读的文档：角色、任务线、世界地图、配方、开发进度和数值表；没有内容的部分不生成。"""
+    by_id = {n['id']: n for n in nodes}
+    name = lambda key: by_id[key]['name'] if key in by_id else '（未导出）'  # noqa: E731
+    files: dict[str, str | bytes] = {}
+    quests = [n for n in nodes if n['type'] == 'rule' and n['data'].get('quest')]
+    places = [n for n in nodes if n['type'] == 'level' and n['data'].get('location')]
+    place_of: dict[str, list[str]] = {}
+    for n in places:
+        if n['data']['location'].get('quest_id'):
+            place_of.setdefault(n['data']['location']['quest_id'], []).append(n['name'])
+
+    cards = [n for n in nodes if n['type'] == 'entity' and n['data'].get('character')]
+    if cards:
+        lines = ['# 角色设定', '']
+        for n in cards:
+            card = n['data']['character']
+            lines += [f"## {n['name']}（{CHARACTER_ROLES.get(card.get('role') or 'supporting', '配角')}）", '',
+                      f"- 身份：{card.get('identity') or '未填写'}",
+                      f"- 性格：{card.get('personality') or '未填写'}",
+                      f"- 动机 / 目标：{card.get('motivation') or '未填写'}"]
+            if n['data'].get('description'):
+                lines.append(f"- 描述：{n['data']['description']}")
+            if card.get('relations'):
+                lines.append('- 关系：' + '；'.join(f"{r['label']} → {name(r['target'])}" for r in card['relations']))
+            lines.append('')
+        files['文档/角色设定.md'] = '\n'.join(lines)
+
+    if quests:
+        lines = ['# 剧情任务线', '']
+        for lane, title in QUEST_LANES.items():
+            rows = [q for q in quests if q['data']['quest'].get('lane', 'main') == lane]
+            if not rows:
+                continue
+            lines += [f'## {title}', '', '| 任务 | 进度 | 触发条件 | 任务结果 | 后续任务 | 发生地点 |', '| --- | --- | --- | --- | --- | --- |']
+            for q in rows:
+                quest = q['data']['quest']
+                lines.append('| ' + ' | '.join(_cell(v) for v in (
+                    q['name'], QUEST_STATUSES.get(quest.get('status') or 'draft', '草案'), q['data'].get('when'),
+                    q['data'].get('then'), '、'.join(name(t) for t in quest.get('next') or []),
+                    '、'.join(place_of.get(q['id'], [])))) + ' |')
+            lines.append('')
+        files['文档/任务线.md'] = '\n'.join(lines)
+
+        total = len(quests)
+        counts = {key: sum(1 for q in quests if (q['data']['quest'].get('status') or 'draft') == key) for key in QUEST_STATUSES}
+        done = counts['implemented'] + counts['writing'] / 2
+        lines = ['# 开发进度', '', f"任务实装度：{round(100 * done / total)}%（已实装算 1、编写中算 0.5）", '',
+                 '| 任务线 | 已实装 | 编写中 | 草案 |', '| --- | --- | --- | --- |']
+        for lane, title in QUEST_LANES.items():
+            rows = [q for q in quests if q['data']['quest'].get('lane', 'main') == lane]
+            if rows:
+                lines.append(f"| {title} | " + ' | '.join(
+                    str(sum(1 for q in rows if (q['data']['quest'].get('status') or 'draft') == key))
+                    for key in ('implemented', 'writing', 'draft')) + ' |')
+        lines.append(f"| 合计 | {counts['implemented']} | {counts['writing']} | {counts['draft']} |")
+        files['文档/开发进度.md'] = '\n'.join(lines) + '\n'
+
+    maps = [n for n in nodes if n['type'] == 'level' and n['data'].get('tilemap')]
+    if places or maps:
+        lines = ['# 世界与地图', '']
+        if places:
+            lines += ['## 地点', '']
+            for n in places:
+                loc = n['data']['location']
+                quest = f" · 关联任务：{name(loc['quest_id'])}" if loc.get('quest_id') else ''
+                owner = loc.get('map_id')
+                visible_maps = [m for m in maps if not owner or m['id'] == owner]
+                cells = []
+                for m in visible_maps:
+                    grid = m['data']['tilemap']
+                    x = min(grid['cols'] - 1, int(loc['x'] * grid['cols'] / 100))
+                    y = min(grid['rows'] - 1, int(loc['y'] * grid['rows'] / 100))
+                    cells.append(f"{m['name']}（第 {x} 列第 {y} 行）")
+                scope = (' · 所属地图：' if owner else ' · 共享地点：') + '、'.join(cells) if cells else ''
+                desc = f" — {n['data']['description']}" if n['data'].get('description') else ''
+                lines.append(f"- {n['name']}（横 {loc['x']}%，纵 {loc['y']}%）{quest}{scope}{desc}")
+            lines.append('')
+        for n in maps:
+            lines += [f"## {n['name']}", '', '```', _tilemap_text(n['name'], n['data']['tilemap']), '```', '']
+        files['文档/世界与地图.md'] = '\n'.join(lines)
+
+    recipes = [n for n in nodes if n['type'] == 'rule' and n['data'].get('recipe')]
+    if recipes:
+        made = {r['data']['recipe']['product']['name'] for r in recipes}
+        used = {i['name'] for r in recipes for i in r['data']['recipe']['ingredients']}
+        amount = lambda a: f"{a['quantity']} × {a['name']}"  # noqa: E731
+        lines = ['# 合成配方', '']
+        lines += [f"- {r['name']}：" + ' + '.join(amount(i) for i in r['data']['recipe']['ingredients'])
+                  + ' → ' + amount(r['data']['recipe']['product']) for r in recipes]
+        order = list(dict.fromkeys([i['name'] for r in recipes for i in r['data']['recipe']['ingredients']]
+                                   + [r['data']['recipe']['product']['name'] for r in recipes]))
+        lines += ['', '## 合成层级', '',
+                  '- 原材料：' + ('、'.join(x for x in order if x in used and x not in made) or '无'),
+                  '- 中间产物：' + ('、'.join(x for x in order if x in used and x in made) or '无'),
+                  '- 最终产物：' + ('、'.join(x for x in order if x in made and x not in used) or '无'), '']
+        files['文档/合成配方.md'] = '\n'.join(lines)
+
+    table = [(n['name'], NODE_LABELS.get(n['type'], n['type']), item) for n in nodes for item in n['data'].get('items') or []]
+    if table:
+        out = io.StringIO()
+        writer = csv.writer(out, lineterminator='\r\n')
+        writer.writerow(['节点', '类型', '数值项', '值', '单位', '说明'])
+        for node_name, kind, item in table:
+            value = item.get('value')
+            if isinstance(value, float) and value.is_integer():
+                value = int(value)
+            writer.writerow([node_name, kind, item.get('label') or item.get('key'),
+                             ('开启' if value else '关闭') if isinstance(value, bool) else value,
+                             item.get('unit') or '', item.get('hint') or ''])
+        # 带 BOM，Excel 直接双击打开不会乱码。
+        files['数据/数值表.csv'] = out.getvalue().encode('utf-8-sig')
+
+    if files:
+        index = {'设计说明.md': '交给 AI 实现游戏的完整制作说明', 'design.json': '结构化的节点、连线与素材清单',
+                 '文档/角色设定.md': '角色定位、身份、性格、动机与关系', '文档/任务线.md': '主线 / 支线 / 隐藏任务的条件、结果、后续与地点',
+                 '文档/开发进度.md': '各任务线的实装进度', '文档/世界与地图.md': '地点坐标与图块地图',
+                 '文档/合成配方.md': '配方与原材料 → 中间产物 → 最终产物层级', '数据/数值表.csv': '全部数值项，可用 Excel 打开'}
+        present = ['设计说明.md', 'design.json', *files]
+        files['README.md'] = '# 设计包内容\n\n' + '\n'.join(f"- `{f}`：{index[f]}" for f in present if f in index) + \
+            ('\n- `assets/`：引用的素材文件' if any(n['data'].get('asset_id') for n in nodes) else '') + '\n'
+    return files
+
+
 @router.post("/design-package")
 def design_package(request: Request, pid: str, body: DesignPackageIn):
     storage = _storage(request, pid)
@@ -481,6 +679,8 @@ def design_package(request: Request, pid: str, body: DesignPackageIn):
         with zipfile.ZipFile(output, 'w') as archive:
             archive.writestr('设计说明.md', body.prompt)
             archive.writestr('design.json', json.dumps(manifest, ensure_ascii=False, indent=2))
+            for member, content in _design_documents(manifest['nodes']).items():
+                archive.writestr(member, content)
             for source, member in assets.values():
                 archive.write(source, member)
         output.seek(0)
@@ -547,6 +747,33 @@ def _fmt_value(item: dict) -> str:
     return f"{value}{(' ' + unit) if unit else ''}"
 
 
+# 与前端 canvas-tilemap.ts 的 TERRAINS / STAMPS 一致，tilemapText 输出必须逐字相同。
+TILE_TERRAINS = {'g': ('草地', '.'), 'w': ('水面', '~'), 'r': ('道路', '='),
+                 'x': ('墙', '#'), 'f': ('地板', '_'), 'd': ('门', '+')}
+TILE_STAMPS = {'tree': ('树', 'T'), 'pine': ('松树', 'P'), 'flower': ('花丛', '*'), 'lamp': ('路灯', 'i'),
+               'well': ('水井', 'O'), 'boat': ('船', 'B'), 'crate': ('木箱', 'C'), 'hazard': ('危险', '!')}
+
+
+def _tilemap_text(name: str, tilemap: dict) -> str:
+    legend = ' '.join(f"{char} {label}" for label, char in TILE_TERRAINS.values()) + ' ' + \
+             ' '.join(f"{char} {label}" for label, char in TILE_STAMPS.values())
+    cols = tilemap['cols']
+    stamp_at = {s['y'] * cols + s['x']: TILE_STAMPS[s['kind']][1] for s in tilemap.get('stamps') or []}
+    tiles = tilemap['tiles']
+    lines = [''.join(stamp_at.get(y * cols + x) or TILE_TERRAINS.get(tiles[y * cols + x], ('?', '?'))[1]
+                     for x in range(cols)) for y in range(tilemap['rows'])]
+    names = ''
+    if tilemap.get('labels'):
+        names = '\n地名：' + '、'.join(f"{l['text']}（第 {l['x']} 列第 {l['y']} 行）" for l in tilemap['labels'])
+    elevations = tilemap.get('elevations')
+    heights = ''
+    if elevations and any(h != '0' for h in elevations):
+        heights = '\n地形高度（0–4 层）：\n' + '\n'.join(
+            elevations[i:i + cols] for i in range(0, len(elevations), cols))
+    return (f"图块地图「{name}」{cols}×{tilemap['rows']}（每个字符一格，左上角为第 0 列第 0 行）：\n"
+            f"图例：{legend}\n" + '\n'.join(lines) + names + heights)
+
+
 def _node_brief(node: dict) -> str:
     """给任务说明的一行节点摘要，与前端 nodeSummary 保持同样的信息层级。"""
     data, type_ = node.get("data") or {}, node["type"]
@@ -574,6 +801,8 @@ def _node_brief(node: dict) -> str:
             text += '；尚未保存特效资产，请先在特效工作台保存精灵图'
     else:
         text = str(data.get("description") or "")
+        if type_ == 'level' and data.get('tilemap'):
+            text += ('；' if text else '') + _tilemap_text(node['name'], data['tilemap'])
     items = data.get("items") or []
     if items:
         summary = "，".join(f"{item.get('label') or item.get('key')}={_fmt_value(item)}" for item in items)
@@ -1228,7 +1457,7 @@ async def extract(request: Request, pid: str, body: ExtractIn | None = None):
     return {"nodes": nodes, "edges": edges, "source": source, "warning": warning, "usage": usage}
 
 
-# ---- AI 修改选中节点 ------------------------------------------------------------------------------
+# ---- AI 画布助手 ---------------------------------------------------------------------------------
 ASSIST_PROMPT = """你是资深游戏数值与玩法策划。用户在规则画布上选中了一些节点，请按要求修改它们。
 要求：{instruction}
 
@@ -1248,13 +1477,27 @@ ASSIST_PROMPT = """你是资深游戏数值与玩法策划。用户在规则画�
  "new_nodes": [{{"type": "rule|params|entity|level", "name": "名称", "data": {{...}}}}]}}
 规则：只能修改选中的节点，data 结构与输入保持一致；数值项保留原 id、key、kind 与 binding，只调整 value（以及必要的 min/max）；
 可以修改规则文字、描述，可以新增数值项（新项不写 binding）；如果规则有 structure，必须同步修改结构化事件、条件和动作，与 when/then 一致；
-角色卡的 character.identity 和 motivation 表达身份与动机。剧情任务用 when 表达解锁条件、then 表达结果、quest.lane 表达 main/side/hidden 分线。保留作者绑定的立绘、角色关系和后续任务引用。
+角色卡的 character.identity、personality 和 motivation 表达身份、性格与动机/目标，character.role 取 protagonist/deuteragonist/supporting/mentor/ally/antagonist/npc/faction 表达主角/第二主角/配角/导师/盟友/反派/NPC/势力。剧情任务用 when 表达解锁条件、then 表达结果、quest.lane 表达 main/side/hidden 分线。保留作者绑定的立绘、角色关系、后续任务引用和任务制作进度 quest.status。
 确有必要时才新增节点，最多 3 个；未改动的节点不要出现在 changes 中。"""
+
+
+CANVAS_ADVICE_PROMPT = """你是资深游戏策划。用户正在规则画布上向你提问，请根据项目资料和当前画布给出具体答复。
+问题：{instruction}
+游戏：{name}（{engine}）{description}
+当前画布（只读参考）：
+{context}
+可用的技能与项目资料：
+{skill_context}
+
+输出 JSON：{{"summary": "给用户的答复", "changes": [], "new_nodes": []}}。
+用户没有选中节点。咨询或讨论时直接在 summary 中回答；仅当用户需要新增设计时，在 new_nodes 中提供最多 3 个待采纳节点。
+每个新节点包含 type、name、data。rule 的 data 含 when 和 then，params 含 items，entity 和 level 含 description 和可选的 items。
+数值项包含 label、kind（number、boolean 或 text）和对应类型的 value。"""
 
 
 class AssistIn(Strict):
     instruction: str = Field(min_length=1, max_length=1000)
-    nodes: list[Node] = Field(min_length=1, max_length=30)
+    nodes: list[Node] = Field(max_length=30)
     context: str = Field(default="", max_length=6000)
     skill_ids: list[str] | None = Field(default=None, max_length=100)
     knowledge_enabled: bool = True
@@ -1267,7 +1510,7 @@ async def assist(request: Request, pid: str, body: AssistIn):
     storage = _storage(request, pid)
     project = storage.get_project(pid)
     selected = [{"id": n.id, "type": n.type, "name": n.name, "data": n.data} for n in body.nodes if n.type != "note"]
-    if not selected:
+    if body.nodes and not selected:
         raise HTTPException(400, "便签不能交给 AI 修改，请选择规则、数值或角色节点")
     try:
         snapshot = svc.context_snapshot(project, body.instruction, skill_ids=body.skill_ids,
@@ -1275,10 +1518,11 @@ async def assist(request: Request, pid: str, body: AssistIn):
     except ValueError as e:
         raise HTTPException(422, str(e)) from None
     skill_context = context_prompt(snapshot, "designer")[:8000]
-    prompt = ASSIST_PROMPT.format(instruction=body.instruction, name=project["name"], engine=project["engine"],
-                                  description=("\n描述：" + project["description"][:600]) if project.get("description") else "",
-                                  context=body.context or "（无）", skill_context=skill_context or "（无）",
-                                  selected=json.dumps(selected, ensure_ascii=False)[:24_000])
+    template = ASSIST_PROMPT if selected else CANVAS_ADVICE_PROMPT
+    prompt = template.format(instruction=body.instruction, name=project["name"], engine=project["engine"],
+                             description=("\n描述：" + project["description"][:600]) if project.get("description") else "",
+                             context=body.context or "（无）", skill_context=skill_context or "（无）",
+                             selected=json.dumps(selected, ensure_ascii=False)[:24_000])
     try:
         reply, usage = await _ask(svc, pid, prompt, purpose="canvas_assist", model_policy=body.model_policy)
     except LLMError as e:
@@ -1297,7 +1541,7 @@ async def assist(request: Request, pid: str, body: AssistIn):
         if not isinstance(patch, dict):
             continue
         proposed = {**node.data, **patch}
-        for key, editable in (('character', ('identity', 'motivation')), ('quest', ('lane',)), ('location', ()), ('recipe', ())):
+        for key, editable in (('character', ('identity', 'motivation', 'personality', 'role')), ('quest', ('lane',)), ('location', ()), ('recipe', ()), ('tilemap', ())):
             if key in node.data:
                 fields = patch.get(key)
                 fields = fields if isinstance(fields, dict) else {}
@@ -1314,9 +1558,13 @@ async def assist(request: Request, pid: str, body: AssistIn):
             changes.append({"id": node.id, "name": cleaned[0]["name"], "data": data})
     new_nodes = [{"type": n["type"], "name": n["name"], "data": n["data"]}
                  for n in clean_nodes(reply.get("new_nodes"), {}, limit=3) if n["type"] != "game"]
-    if not changes and not new_nodes:
+    summary = reply.get("summary")
+    summary = summary.strip() if isinstance(summary, str) else ""
+    if not selected and not summary and not new_nodes:
+        raise HTTPException(422, "AI 没有给出有效的答复，请再试一次")
+    if selected and not changes and not new_nodes:
         raise HTTPException(422, "AI 没有给出有效的修改，换个说法再试试")
-    return {"summary": str(reply.get("summary") or "")[:600], "changes": changes, "new_nodes": new_nodes, "usage": usage}
+    return {"summary": summary[:600] if selected else summary[:6000], "changes": changes, "new_nodes": new_nodes, "usage": usage}
 
 
 class ComposeEffectIn(Strict):

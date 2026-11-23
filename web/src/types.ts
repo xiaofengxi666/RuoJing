@@ -53,12 +53,14 @@ export type CapabilityInventory = {
 }
 export type Dimension = '2d' | '3d'
 export type DoctorTask = 'auto' | 'playtest' | 'blender' | 'engine'
-export type DoctorScope = 'expert' | 'canvas' | 'team'
+export type DoctorScope = 'expert' | 'canvas' | 'team' | 'agent'
 export type DoctorSettings = 'llm' | 'engines' | 'extensions'
 export type ProjectDoctorReport = {
   project_id: string
   task: Exclude<DoctorTask, 'auto'>
   scope: DoctorScope
+  role?: string | null
+  team_id?: string | null
   models: { role: string; model: string; source: string; node_ids: string[] }[]
   status: 'ok' | 'warn' | 'fail'
   checks: { id: string; name: string; status: 'ok' | 'warn' | 'fail'; detail: string; settings: DoctorSettings }[]
@@ -88,6 +90,7 @@ export type Providers = { image: ProviderInfo[]; model3d: ProviderInfo[] }
 
 export type TeamFusionSettings = { enabled: boolean; lead_model: string; executor_model: string }
 
+export type ExpertConnection = { role: string; model: string; base_url: string; api_key: string }
 export type Settings = {
   llm: {
     base_url: string
@@ -98,13 +101,16 @@ export type Settings = {
     max_tokens: number
     max_retries: number
     max_stream_retries: number
-    max_rate_limit_retries: number
+  max_rate_limit_retries: number
+  /** 工具回合后等待首个有效模型事件的秒数；0 按近期延迟分布自动标定 */
+  post_tool_first_event_timeout?: number
     truncation_max_tokens: number
     use_environment_proxy?: boolean
     /** 白名单模型的显式提示词缓存断点（默认关闭，与隐式缓存互斥） */
     explicit_cache: boolean
     reasoning_effort: 'auto' | 'off' | 'low' | 'medium' | 'high' | 'max'
     role_models: { producer: string; engineer: string; qa: string; summary: string; canvas: string }
+    expert_connections?: ExpertConnection[]
     task_models: { routing: string; focused: string; complex: string }
     team_fusion: TeamFusionSettings
     /** 用户维护的模型能力表；pattern 按模型名包含匹配，先匹配先生效 */
@@ -144,7 +150,7 @@ export type Settings = {
     cocos_source: string
   }
   concurrency: { tasks: number; subagents: number; llm: number; image: number; model3d: number; blender: number; engine: number }
-  agent: { max_steps: number; max_fix_rounds: number; max_replans: number; context_budget: number; max_parallel_tools: number; llm_compaction: boolean; max_context_retries: number; max_continuations: number; max_task_output_tokens: number; max_task_seconds: number; max_run_tokens: number; max_session_resumes: number; auto_direct_web: boolean; max_subagents: number; max_subagent_steps: number; max_subagent_output_tokens: number; max_subagent_seconds: number }
+  agent: { max_steps: number; max_fix_rounds: number; max_replans: number; context_budget: number; max_parallel_tools: number; llm_compaction: boolean; max_context_retries: number; max_continuations: number; max_task_output_tokens: number; max_task_seconds: number; max_run_tokens: number; max_session_resumes: number; auto_direct_web: boolean; on_demand_tools: boolean; max_subagents: number; max_subagent_steps: number; max_subagent_output_tokens: number; max_subagent_seconds: number }
   creation: { engine: EngineId; dimension: Dimension; mode: RunMode; quality: GameQuality; project_directory: string }
   appearance: { theme: 'light' | 'dark' | 'system'; reduce_motion: boolean }
   memory: { enabled: boolean; items: MemoryItem[] }
@@ -159,7 +165,9 @@ export type SettingsPatch = DeepPartial<Settings>
 export type MemoryItem = { id: string; text: string; enabled: boolean }
 // always：每次任务整段注入；on_demand：列入目录，由专家按需加载。内置固定常驻，插件固定按需。
 export type SkillActivation = 'always' | 'on_demand'
-export type SkillFields = { name: string; description: string; instructions: string; roles: string[]; engines: string[]; enabled: boolean; activation: SkillActivation }
+export type SkillParameter = { key: string; label: string; options?: string[] }
+export type SkillInputValues = { skill_id: string; version: number; values: Record<string, string> }
+export type SkillFields = { name: string; description: string; instructions: string; roles: string[]; engines: string[]; enabled: boolean; activation: SkillActivation; parameters?: SkillParameter[] }
 // pack：随安装包内置的技能包（默认不启用、固定按需加载），original 为 true 时是若境原创、没有第三方上游；references 为可用 use_skill 读取的资料路径。
 export type SkillPack = { id: string; name: string; label: string; license: string; homepage: string; original?: boolean }
 export type Skill = SkillFields & { id: string; builtin: boolean; version: number; updated_at?: string; plugin_id?: string; plugin_name?: string; source_run_id?: string
@@ -221,9 +229,14 @@ export type ProjectConversation = {
   last_run_id: string | null; status: RunStatus | null; inherited_from: string | null
 }
 export type ConversationList = { items: ProjectConversation[]; active_id: string; default_id: string }
-export type RunContext = { captured_at: string; conversation?: ConversationContext; workspace?: Pick<WorkspaceContext, 'project_id' | 'version' | 'policy' | 'legacy'>; knowledge_enabled?: boolean; skills: Skill[]; skill_catalog?: Skill[]; memories: MemoryItem[]; project_memories?: ProjectMemory[]; knowledge: (KnowledgeVersion & { truncated?: boolean })[]; knowledge_catalog?: (KnowledgeVersion & { digest: string })[]; knowledge_index?: KnowledgeIndexEntry[]; omitted_knowledge: number; omitted_skills: number; team?: TeamProfile }
+export type RunContext = { captured_at: string; conversation?: ConversationContext; workspace?: Pick<WorkspaceContext, 'project_id' | 'version' | 'policy' | 'legacy'>; knowledge_enabled?: boolean; game_wiki_enabled?: boolean; game_wiki_revision?: string | null; game_wiki_error?: string; skills: (Skill & { input_values?: Record<string, string> })[]; skill_catalog?: Skill[]; memories: MemoryItem[]; project_memories?: ProjectMemory[]; knowledge: (KnowledgeVersion & { truncated?: boolean })[]; knowledge_catalog?: (KnowledgeVersion & { digest: string })[]; knowledge_index?: KnowledgeIndexEntry[]; omitted_knowledge: number; omitted_skills: number; team?: TeamProfile }
 export type SkillLoad = { skill_id: string; name: string; version: number; role: string; task_id: string | null; session_id: string; ts: string }
 export type KnowledgeRead = { knowledge_id: string; title: string; version: number; role: string; task_id: string | null; session_id: string; ranges: [number, number][]; chars: number; ts: string }
+export type GameWikiSearch = {
+  id: string; query: string; platform: string; version: string; revision: string
+  task_id: string | null; session_id: string; role: string; ts: string
+  sources: { title: string; url: string; index_url: string }[]
+}
 
 export type MemoryState = 'active' | 'resolved' | 'superseded' | 'merged'
 export type MemoryRevision = { revision: number; text: string; enabled: boolean; state?: MemoryState; updated_at?: string }
@@ -466,7 +479,11 @@ export type PermissionMode = 'ask' | 'auto' | 'full'
 export type WorkflowMode = 'auto' | 'direct' | 'default' | 'custom'
 export type ProductionRoute = 'auto' | 'engine' | 'html' | 'blender'
 export type GenerationOptions = { image: boolean; model3d: boolean }
-export type CallResolution = { session_id: string; key: string; decision: 'retry' | 'skip' | 'answer' | 'reconnect' | 'allow_run'; value?: string }
+export type StageDecision = 'retry' | 'skip' | 'revise'
+export type McpAppSummary = { id: string; title: string; tool: string; server: string }
+export type McpAppResource = { html: string; arguments: Record<string, unknown>; result: Record<string, unknown> }
+export type McpAppRequest = { id: string; name: string; arguments: Record<string, unknown>; server: string }
+export type CallResolution = { session_id: string; key: string; decision: StageDecision | 'answer' | 'reconnect' | 'allow_run'; value?: string }
 export type PermissionRecord = {
   ts: string; seq: number; session_id: string; task_id?: string; tool: string
   decision: 'allow' | 'deny' | 'ask'; actor: 'policy' | 'user'; rule: string; reason: string
@@ -496,6 +513,7 @@ export type SteeringInput = {
   received?: boolean
   received_by?: string[]
   target_task_id?: string
+  attachments?: (RunAttachment & { kind: 'asset'; asset_kind: 'image'; url: string })[]
   tasks: string[]
   visual_decision?: { evidence_id: string; issue_id: string; action: 'accept_difference' | 'request_change'; reason: string;
     revision?: string; frame_sha256?: string; actor?: 'user'; effect?: 'replan_and_recheck' }
@@ -506,6 +524,7 @@ export type AttachmentRef = { kind: 'asset' | 'file'; ref: string }
 export type RunAttachment = AttachmentRef & { name: string; asset_kind?: AssetKind; source?: string }
 
 export type Run = {
+  queue_after_run_id?: string
   tool_profile?: 'dsl_repair'
   purpose?: 'creation' | 'verification'
   verification?: { expected_revision: string; source_revision: string; source_run_id?: string | null; contract_origin: 'post_creation'; contract_hash: string; stale?: boolean }
@@ -527,7 +546,7 @@ export type Run = {
   fusion_escalations?: { task_id: string; reason: string; at: string }[]
   routing?: { version: number; strategy: 'pending' | 'focused' | 'team'; reason: string; escalated?: boolean;
     history: { strategy: string; reason: string; at: string }[] }
-  session_model_calls?: Record<string, { model: string; purpose: string; role: string; tier: string | null;
+  session_model_calls?: Record<string, { model: string; connection?: string; purpose: string; role: string; tier: string | null;
     status: string; prompt_tokens: number | null; completion_tokens: number | null; cached_tokens?: number; cache_creation_tokens?: number; retries: number; network_attempts?: number; elapsed_ms: number;
     skill_inputs?: { skill_id: string; version: number; via: 'system' | 'tool' }[] }[]>
   cost_summary?: CostEstimate
@@ -570,14 +589,17 @@ export type Run = {
   final_playtest_id?: string
   notes?: TeamNote[]
   skill_loads?: SkillLoad[]
+  mcp_apps?: McpAppSummary[]
+  skill_reference_reads?: { skill_id: string; path: string; offset: number; chars: number; role: string; task_id: string | null; session_id: string; ts: string }[]
   knowledge_reads?: KnowledgeRead[]
+  game_wiki_searches?: GameWikiSearch[]
   replans?: { round: number; summary: string; replaced: string[]; tasks: string[] }[]
 }
 
 /** List rows omit execution context, outputs, tool arguments and replay events. */
 export type RunSummary = Pick<Run, 'id' | 'project_id' | 'prompt' | 'mode' | 'role' | 'requested_mode' | 'status'
   | 'purpose' | 'verification'
-  | 'conversation_id' | 'conversation_sequence'
+  | 'conversation_id' | 'conversation_sequence' | 'queue_after_run_id'
   | 'expert_roles' | 'generation_options'
   | 'created_at' | 'finished_at' | 'production_route' | 'creation_stage' | 'validation_brief' | 'feedback_id'
   | 'plan_summary' | 'summary' | 'error'> & {
@@ -901,14 +923,30 @@ export type CanvasRuleStructure = {
 }
 export type CanvasRecipeAmount = { name: string; quantity: number }
 export type CanvasRecipe = { ingredients: CanvasRecipeAmount[]; product: CanvasRecipeAmount }
-export type CanvasLocation = { x: number; y: number; quest_id: string | null }
-export type CanvasQuest = { lane: 'main' | 'side' | 'hidden'; next: string[] }
-export type CanvasCharacter = { identity: string; motivation: string; portrait: string | null; relations: { target: string; label: string }[] }
+export type CanvasLocation = { x: number; y: number; quest_id: string | null; map_id?: string }
+export type CanvasTerrain = 'g' | 'w' | 'r' | 'x' | 'f' | 'd' // 草地 水面 道路 墙 地板 门
+export type CanvasStampKind = 'tree' | 'pine' | 'flower' | 'lamp' | 'well' | 'boat' | 'crate' | 'hazard'
+/** 地图上的地名标注（码头、后厨等），落在某一格；旧地图没有该字段。 */
+export type CanvasMapLabel = { text: string; x: number; y: number }
+export type CanvasTilemap = {
+  cols: number; rows: number; tiles: string; stamps: { kind: CanvasStampKind; x: number; y: number }[]; labels?: CanvasMapLabel[]
+  /** One height digit (0–4) per cell, in the same order as tiles. Absent on level ground. */
+  elevations?: string
+}
+/** 任务制作进度：草案 / 编写中 / 已实装；旧数据没有该字段时按草案处理。 */
+export type CanvasQuestStatus = 'draft' | 'writing' | 'implemented'
+export type CanvasQuest = { lane: 'main' | 'side' | 'hidden'; next: string[]; status?: CanvasQuestStatus }
+/** 角色定位：主角 / 配角 / 导师 / 盟友 / 反派 / NPC / 势力（组织、城市等也可进入关系网）；旧数据缺省为配角。 */
+export type CanvasCharacterRole = 'protagonist' | 'deuteragonist' | 'supporting' | 'mentor' | 'ally' | 'antagonist' | 'npc' | 'faction'
+export type CanvasCharacter = {
+  identity: string; motivation: string; portrait: string | null; relations: { target: string; label: string }[]
+  role?: CanvasCharacterRole; personality?: string
+}
 export type CanvasNodeData = {
   game: { summary: string; goal: string }
   params: { items: CanvasItem[] }
   entity: { description: string; items: CanvasItem[]; character?: CanvasCharacter }
-  level: { description: string; items: CanvasItem[]; location?: CanvasLocation }
+  level: { description: string; items: CanvasItem[]; location?: CanvasLocation; tilemap?: CanvasTilemap }
   rule: { when: string; then: string; enabled: boolean; quest?: CanvasQuest; recipe?: CanvasRecipe; structure?: CanvasRuleStructure | null }
   note: { text: string }
   text: CanvasGenerationData

@@ -43,6 +43,7 @@ import TaskBoard from './TaskBoard'
 import ActivityFeed from './ActivityFeed'
 import RunReplayPlayer from './RunReplayPlayer'
 import RunContextDetails from './settings/RunContextDetails'
+import { useChatSkill } from './useChatSkill'
 import { useExpertMenu } from './ExpertMenu'
 import ComposerPlusMenu from './ComposerPlusMenu'
 import { useAttachments } from './ComposerAttachments'
@@ -57,11 +58,14 @@ import PermissionAudit from './PermissionAudit'
 import { useKnowledgeToggle } from './KnowledgeToggle'
 import PlanReviewCard, { useRunModeMenu } from './PlanReviewCard'
 import CreationSelect from './CreationSelect'
-import type { CallResolution, GameQuality } from '../types'
+import type { CallResolution, GameQuality, StageDecision } from '../types'
 import RunEfficiency from './RunEfficiency'
 import ComposerPermissions, { useComposerPermission } from './ComposerPermissions'
 import { useVoiceInput } from './useVoiceInput'
 import ConversationBar from './ConversationBar'
+import StageReviewCard from './StageReviewCard'
+import McpAppCard from './McpAppCard'
+import { isStageGate, parseStageSpec } from '../stage-review'
 
 type Props = {
   project: Project
@@ -102,6 +106,11 @@ const RUN_TONE: Record<string, string> = {
   interrupted: 'warn',
 }
 
+function defaultRun(list: RunSummary[]) {
+  const predecessors = new Set(list.filter(item => item.status === 'queued').map(item => item.queue_after_run_id))
+  return list.find(item => item.status !== 'queued' && predecessors.has(item.id)) ?? list[0]
+}
+
 export default function TeamPanel({ project, subscribe, initialRunId, onInitialRunConsumed, onOpenTab, draft, iterationDraft, onDraftConsumed }: Props) {
   const { roles, blender, settings } = useMeta()
   const fusion = settings?.llm.team_fusion
@@ -139,6 +148,8 @@ export default function TeamPanel({ project, subscribe, initialRunId, onInitialR
   const [replayRunId, setReplayRunId] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [steerDraft, setSteerDraft] = useState('')
+  const [queueFor, setQueueFor] = useState<string | null>(null)
+  const [steeringBusy, setSteeringBusy] = useState(false)
 
   const [conversations, setConversations] = useState<ConversationList | null>(null)
   const [conversationId, setConversationId] = useState<string | null>(null)
@@ -153,6 +164,8 @@ export default function TeamPanel({ project, subscribe, initialRunId, onInitialR
     blankChatDraft, isChatDraft)
   const prompt = composerDraft.value.prompt
   const feedbackId = composerDraft.value.feedbackId
+  const chatSkill = useChatSkill(project.id, project.engine, mode === 'expert' ? roles.find(item => item.id === role) : undefined,
+    composerDraft.value.skill, skill => composerDraft.setValue(previous => ({ ...previous, skill })), submitting || !composerDraft.ready)
   const setPrompt = useCallback((next: SetStateAction<string>) => composerDraft.setValue(previous => ({ ...previous,
     prompt: typeof next === 'function' ? next(previous.prompt) : next })), [composerDraft.setValue])
   const setFeedbackId = (value: string | undefined) => composerDraft.setValue(previous => ({ ...previous, feedbackId: value }))
@@ -180,6 +193,12 @@ export default function TeamPanel({ project, subscribe, initialRunId, onInitialR
   const runRef = useRef<Run | null>(null)
   const selectionVersion = useRef(0)
   runRef.current = run
+  const active = !!run && ACTIVE_RUN_STATUSES.includes(run.status)
+  const awaiting = run?.status === 'awaiting_approval' && !!run.plan_proposal
+  const canQueue = !!run && (active || run.status === 'interrupted')
+  const queueMode = !!run && queueFor === run.id
+  const steeringMode = active && !awaiting && !queueMode && run?.purpose !== 'verification'
+  const followUps = run ? runs.filter(item => item.queue_after_run_id === run.id) : []
 
   useEffect(() => {
     if (!role && roles.length) setRole(roles[0].id)
@@ -194,7 +213,7 @@ export default function TeamPanel({ project, subscribe, initialRunId, onInitialR
     onItemsChange: next => composerDraft.setValue(previous => ({ ...previous,
       attachments: typeof next === 'function' ? next(previous.attachments) : next })) })
   const permission = useComposerPermission()
-  const voice = useVoiceInput({ onChange: setPrompt, disabled: submitting || conversationBusy || !conversationId || !composerDraft.ready || !!(run && ACTIVE_RUN_STATUSES.includes(run.status)) })
+  const voice = useVoiceInput({ onChange: setPrompt, disabled: submitting || conversationBusy || !conversationId || !composerDraft.ready || steeringMode })
 
   const loadRuns = useCallback(async () => {
     if (!conversationId) return []
@@ -289,7 +308,7 @@ export default function TeamPanel({ project, subscribe, initialRunId, onInitialR
   }
 
   const changeConversation = async (cid?: string) => {
-    if (conversationBusy || submitting || voice.active || !conversationRef.current || cid === conversationRef.current) return
+    if (conversationBusy || submitting || voice.active || steeringBusy || !conversationRef.current || cid === conversationRef.current) return
     if (attachments.items.length) {
       setError('请先发送或移除输入框中的附件，再切换聊天。')
       return
@@ -323,7 +342,7 @@ export default function TeamPanel({ project, subscribe, initialRunId, onInitialR
       const target = requestedRun.current
       requestedRun.current = null
       if (target) void selectRun(target)
-      else if (!runIdRef.current && list.length) void selectRun(list[0].id)
+      else if (!runIdRef.current && list.length) void selectRun(defaultRun(list).id)
       setRunsLoaded(true)
     })
     return () => { current = false; pages.invalidate(); listRequest.current++; selectionVersion.current++ }
@@ -333,7 +352,7 @@ export default function TeamPanel({ project, subscribe, initialRunId, onInitialR
 
   // A status event can replace the initial list request before it finishes.
   useEffect(() => {
-    if (runsLoaded && !runIdRef.current && !conversationBusy && runs[0]) void selectRun(runs[0].id)
+    if (runsLoaded && !runIdRef.current && !conversationBusy && runs.length) void selectRun(defaultRun(runs).id)
   }, [runsLoaded, runs, conversationBusy])
 
   const applyEvent = (ev: RuoEvent) => {
@@ -347,6 +366,7 @@ export default function TeamPanel({ project, subscribe, initialRunId, onInitialR
 
   const selectRun = async (rid: string | null) => {
     const version = ++selectionVersion.current
+    if (rid !== runIdRef.current) setQueueFor(null)
     runIdRef.current = rid
     setRunId(rid)
     setTaskFilter(null)
@@ -408,7 +428,7 @@ export default function TeamPanel({ project, subscribe, initialRunId, onInitialR
     if (ev.type === 'connection.restored') {
       void refreshConversations()
       loadRuns().then((list) => {
-        const selected = runIdRef.current ?? list[0]?.id
+        const selected = runIdRef.current ?? defaultRun(list)?.id
         if (selected) selectRun(selected)
       })
       return
@@ -431,11 +451,12 @@ export default function TeamPanel({ project, subscribe, initialRunId, onInitialR
     e?.preventDefault()
     const text = prompt.trim()
     if (text.length < 2 || submitting || voice.active || conversationBusy || !conversationId || !composerDraft.ready || !runsLoaded || detailLoading) return
+    if (chatSkill.issue) { setError(chatSkill.issue); return }
     if (validationError) { setError(validationError); return }
     if (routeIssue) { setError(routeIssue); return }
     if (mode === 'expert' && !role) return
     if (mode === 'team' && expertMenu.teamIssue) return
-    const action = mode === 'auto' && !attachments.items.length && !feedbackId ? localIntent(text) : null
+    const action = !queueMode && mode === 'auto' && !attachments.items.length && !feedbackId && !composerDraft.value.skill ? localIntent(text) : null
     if (action) {
       setPrompt('')
       onOpenTab(action)
@@ -451,11 +472,12 @@ export default function TeamPanel({ project, subscribe, initialRunId, onInitialR
         submittedDraft = { ...submittedDraft, attachments: submittedDraft.attachments.map(item => item.key === key
           ? { key: `asset:${asset.id}`, kind: 'asset', name: asset.name, ref: asset.id, assetKind: asset.kind } : item) }
       }) : undefined
-      const r = await api.createRun(project.id, { conversation_id: conversationId, attachments: refs, prompt: text, permission_mode: permission.mode, creation_stage: creationStage, validation_brief: normalizeBrief(validationBrief), feedback_id: feedbackId, mode, expert_roles: (mode === 'team' || mode === 'auto') && !teamId ? expertRoles ?? undefined : undefined, generation_options: generation, quality: project.engine === 'web' ? quality : undefined, role: mode === 'expert' ? role : undefined, team_id: mode === 'team' && teamId ? teamId : undefined, review_plan: runMode.reviewPlan, goal_mode: runMode.goalMode, knowledge_enabled: knowledge.enabled, workflow, workflow_steps: workflow === 'custom' ? workflowSteps : undefined, production_route: productionRoute })
+      const r = await api.createRun(project.id, { conversation_id: conversationId, queue_after_run_id: queueMode ? run.id : undefined, attachments: refs, prompt: text, permission_mode: permission.mode, creation_stage: creationStage, validation_brief: normalizeBrief(validationBrief), feedback_id: feedbackId, mode, skill_ids: chatSkill.skill_ids, skill_inputs: chatSkill.skill_inputs, expert_roles: (mode === 'team' || mode === 'auto') && !teamId ? expertRoles ?? undefined : undefined, generation_options: generation, quality: project.engine === 'web' ? quality : undefined, role: mode === 'expert' ? role : undefined, team_id: mode === 'team' && teamId ? teamId : undefined, review_plan: runMode.reviewPlan, goal_mode: runMode.goalMode, knowledge_enabled: knowledge.enabled, workflow, workflow_steps: workflow === 'custom' ? workflowSteps : undefined, production_route: productionRoute })
       setRuns((rs) => [r, ...rs.filter((x) => x.id !== r.id)])
       composerDraft.clearMatching(submittedDraft)
       knowledge.reset()
-      await selectRun(r.id)
+      if (queueMode) setQueueFor(null)
+      else await selectRun(r.id)
       void refreshConversations()
     } catch (e) {
       setError(errMsg(e))
@@ -490,7 +512,6 @@ export default function TeamPanel({ project, subscribe, initialRunId, onInitialR
     }
   }
 
-  const active = run ? ACTIVE_RUN_STATUSES.includes(run.status) : false
   const budgetPaused = run?.pause_reason === 'run_token_budget' || !!run?.token_budget?.blocked
   const blockedStages = Object.entries(run?.token_budget?.stages ?? {}).filter(([, stage]) => stage.blocked)
   const globalBudgetPaused = budgetPaused && (run?.token_budget?.global_blocked ?? !blockedStages.length)
@@ -498,7 +519,7 @@ export default function TeamPanel({ project, subscribe, initialRunId, onInitialR
     ? Math.max(run.token_budget.limit + 1, run.token_budget.used + Math.max(1, run.token_budget.required)) : 1
   const validBudget = (!globalBudgetPaused || (Number.isSafeInteger(Number(budgetTotal)) && Number(budgetTotal) >= minimumBudget && Number(budgetTotal) <= 100_000_000))
     && blockedStages.every(([id, stage]) => Number.isSafeInteger(Number(stageTotals[id])) && Number(stageTotals[id]) >= Math.max(stage.limit + 1, stage.used + Math.max(1, stage.required)) && Number(stageTotals[id]) <= 100_000_000)
-  const resume = async () => {
+  const resume = async (override?: CallResolution[]) => {
     if (!run || resuming) return
     if (budgetPaused && !validBudget) {
       setError('请按每项最低额度填写需要提高的运行或阶段预算。')
@@ -507,7 +528,7 @@ export default function TeamPanel({ project, subscribe, initialRunId, onInitialR
     setResuming(true)
     setError(null)
     try {
-      const restored = await api.resumeRun(run.id, resolutions, globalBudgetPaused ? Number(budgetTotal) : undefined,
+      const restored = await api.resumeRun(run.id, override ?? resolutions, globalBudgetPaused ? Number(budgetTotal) : undefined,
         Object.fromEntries(blockedStages.map(([id]) => [id, Number(stageTotals[id])])))
       setResolutions([])
       if (runIdRef.current === restored.id) await selectRun(restored.id)
@@ -524,8 +545,16 @@ export default function TeamPanel({ project, subscribe, initialRunId, onInitialR
       ...items.filter((item) => item.session_id !== pending.session_id || item.key !== pending.key),
       { session_id: pending.session_id, key: pending.key, ...patch },
     ])
+  // 阶段确认卡：只剩这一项待处理且没有预算暂停时直接继续；否则记下选择，与其他待处理项一起提交。
+  const stageDirect = (pending: NonNullable<Run['pending_calls']>[number]) =>
+    !budgetPaused && (run?.pending_calls ?? []).every((item) => item.session_id === pending.session_id && item.key === pending.key)
+  const decideStage = (pending: NonNullable<Run['pending_calls']>[number], decision: StageDecision, value?: string) => {
+    if (!stageDirect(pending)) return resolveCall(pending, { decision, value })
+    void resume([{ session_id: pending.session_id, key: pending.key, decision, value }])
+  }
+  const stageGates = run?.status === 'interrupted' && !run.recovery_error
+    ? (run.pending_calls ?? []).filter(item => isStageGate(item) && parseStageSpec(item.arguments)) : []
   const planning = run?.status === 'planning'
-  const awaiting = run?.status === 'awaiting_approval' && !!run.plan_proposal
 
   // 外部传来的草稿：运行中（非待确认）放进补充要求，否则放进新任务输入框。
   useEffect(() => {
@@ -537,6 +566,7 @@ export default function TeamPanel({ project, subscribe, initialRunId, onInitialR
       return
     }
     if (run && ACTIVE_RUN_STATUSES.includes(run.status)) {
+      setQueueFor(null)
       setSteerDraft(text)
     } else {
       setPrompt(text)
@@ -569,12 +599,18 @@ export default function TeamPanel({ project, subscribe, initialRunId, onInitialR
     <div className="team-layout">
       <div className="team-main">
         <ConversationBar chats={conversations} selected={conversationId} busy={conversationBusy}
-          disabled={submitting || voice.active} onSelect={cid => void changeConversation(cid)}
+          disabled={submitting || voice.active || steeringBusy} onSelect={cid => void changeConversation(cid)}
           onCreate={() => void changeConversation()} onReload={() => void loadConversations()}/>
         {run ? (
           <div className="team-stream">
             {awaiting && <PlanReviewCard key={run.id} run={run} proposal={run.plan_proposal!} initialFeedback={steerDraft}
               cancelling={cancelling} onCancel={cancel} onDecided={() => { setSteerDraft(''); void refreshRunDetail(run.id) }} />}
+            {stageGates.map((pending) => <StageReviewCard key={`${pending.session_id}:${pending.key}`} run={run} pending={pending}
+              busy={resuming || cancelling} submitsDirectly={stageDirect(pending)} onOpenTab={onOpenTab}
+              canPlay={!!project.preview_url || project.engine === 'unreal'}
+              resolution={resolutions.find((item) => item.session_id === pending.session_id && item.key === pending.key)}
+              onDecide={(decision, value) => decideStage(pending, decision, value)}/>)}
+            {run.mcp_apps?.map(app => <McpAppCard key={run.id + app.id} runId={run.id} app={app}/>)}
             <section className="run-card">
               <div className="run-card-head">
                 <strong>本次需求</strong>
@@ -618,7 +654,7 @@ export default function TeamPanel({ project, subscribe, initialRunId, onInitialR
                 {Object.entries(run.session_model_calls).map(([session, calls]) => <div key={session}>
                   <small className="muted">{session.startsWith('plan') ? '规划' : session.startsWith('summary') ? '交付总结' : roleName(roles, calls[0]?.role)}</small>
                   {calls.map((call, index) => <p key={index}>
-                    {call.model} · {(call.elapsed_ms / 1000).toFixed(1)} 秒 · {call.status === 'completed' ? '已返回' : '未完成'}
+                    {call.model}{call.connection && ' · ' + call.connection} · {(call.elapsed_ms / 1000).toFixed(1)} 秒 · {call.status === 'completed' ? '已返回' : '未完成'}
                     {' · '}{call.prompt_tokens == null || call.completion_tokens == null ? '用量未知' : `${call.prompt_tokens + call.completion_tokens} Tokens`}
                     {call.cached_tokens != null ? ` · 缓存命中 ${call.cached_tokens}` : ' · 缓存命中未知'}
                     {call.cache_creation_tokens != null && ` · 缓存写入 ${call.cache_creation_tokens}`}
@@ -632,7 +668,7 @@ export default function TeamPanel({ project, subscribe, initialRunId, onInitialR
                 <span className="section-eyebrow">附件</span>
                 <p>{run.attachments.map(item => item.kind === 'file' ? item.ref : item.name).join('、')}</p>
               </div>}
-              <RunContextDetails context={run.context} loads={run.skill_loads} reads={run.knowledge_reads} calls={run.session_model_calls}/>
+              <RunContextDetails context={run.context} loads={run.skill_loads} reads={run.knowledge_reads} wikiSearches={run.game_wiki_searches} calls={run.session_model_calls}/>
               {run.plan_summary && (
                 <div className="run-block">
                   <span className="section-eyebrow">{run.mode === 'agent' ? '制作方式' : '制作人规划'}</span>
@@ -678,7 +714,13 @@ export default function TeamPanel({ project, subscribe, initialRunId, onInitialR
                     const ask = pending.tool === 'ask_user' ? parseAskUser(pending.arguments) : null
                     const resolution = resolutions.find((item) => item.session_id === pending.session_id && item.key === pending.key)
                     return <div className="recovery-call" key={`${pending.session_id}:${pending.key}`}>
-                      {ask ? <>
+                      {stageGates.includes(pending) ? <>
+                        <strong>{pending.tool === 'approve_task_result' ? '阶段产出确认' : '阶段开工确认'}</strong>
+                        {!resolution && <p>请在上方的阶段确认卡中查看并决定。</p>}
+                        {resolution?.decision === 'retry' && <p>已选择：批准此阶段。</p>}
+                        {resolution?.decision === 'skip' && <p>已选择：拒绝并结束运行。</p>}
+                        {resolution?.decision === 'revise' && <p className="stage-review-feedback">发回专家修改：{resolution.value}</p>}
+                      </> : ask ? <>
                         <strong>专家提问</strong>
                         <p>{ask.question}</p>
                         {!!ask.options.length && <div className="recovery-options">{ask.options.map((option) => <button type="button" key={option} className={resolution?.decision === 'answer' && resolution.value === option ? 'btn small primary' : 'btn small'} disabled={resuming} onClick={() => resolveCall(pending, { decision: 'answer', value: option })}>{option}</button>)}</div>}
@@ -706,7 +748,7 @@ export default function TeamPanel({ project, subscribe, initialRunId, onInitialR
                     </div>
                   })}
                   {run.recovery_error && <p className="job-error">{run.recovery_error}</p>}
-                  <button className="primary" onClick={resume} disabled={resuming || cancelling || !!run.recovery_error || (budgetPaused && !validBudget) || pending.some((pending) => {
+                  <button className="primary" onClick={() => void resume()} disabled={resuming || cancelling || !!run.recovery_error || (budgetPaused && !validBudget) || pending.some((pending) => {
                     const item = resolutions.find((entry) => entry.session_id === pending.session_id && entry.key === pending.key)
                     return (!item && !pending.resumable) || (item?.decision === 'answer' && !item.value?.trim())
                   })}>
@@ -767,7 +809,7 @@ export default function TeamPanel({ project, subscribe, initialRunId, onInitialR
         )}
 
         {/* 输入框停靠在底部：内容很长时随页面滚动保持可见 */}
-        {(error || !awaiting) && <div className="composer-dock">
+        <div className="composer-dock">
           {conversationId && !composerDraft.ready && <p role="status">正在恢复此聊天的草稿…</p>}
           {composerDraft.warning && <p role="status" className="editor-notice">{composerDraft.warning}</p>}
           {error && (
@@ -779,19 +821,31 @@ export default function TeamPanel({ project, subscribe, initialRunId, onInitialR
             </div>
           )}
 
-          {awaiting ? null : active && run ? <SteeringComposer key={run.id + (steerDraft ? ':draft' : '')} run={run} initialText={steerDraft} onSent={() => { setSteerDraft(''); void refreshRunDetail(run.id) }}/> : <form className="composer revise-composer" onSubmit={submit} {...attachments.dropProps}>
+          {!!followUps.length && <div className="queued-followups" aria-label="后续轮次" aria-live="polite">
+            {followUps.slice().reverse().map(item => <button type="button" key={item.id} className="text-button" disabled={submitting || steeringBusy || voice.active} onClick={() => void selectRun(item.id)}>
+              <span>{RUN_STATUS_LABEL[item.status]}</span>{item.prompt}<ArrowRight size={13}/>
+            </button>)}
+          </div>}
+          {canQueue && <div className="segmented round-input-mode" role="group" aria-label="需求处理方式">
+            <button type="button" aria-pressed={!queueMode} className={!queueMode ? 'active' : ''} disabled={submitting || steeringBusy || voice.active} onClick={() => setQueueFor(null)}>
+              {run.status === 'interrupted' ? '新建任务' : awaiting ? '本轮计划' : run.purpose === 'verification' ? '本轮验证' : '调整本轮'}
+            </button>
+            <button type="button" aria-pressed={queueMode} className={queueMode ? 'active' : ''} disabled={submitting || steeringBusy || voice.active} onClick={() => setQueueFor(run.id)}>排到下一轮</button>
+          </div>}
+          {steeringMode && run ? <SteeringComposer key={run.id + (steerDraft ? ':draft' : '')} run={run} initialText={steerDraft} onBusyChange={setSteeringBusy} onSent={() => { setSteerDraft(''); void refreshRunDetail(run.id) }}/> : active && !queueMode ? null : <form className="composer revise-composer" onSubmit={submit} {...attachments.dropProps}>
             {attachments.input}
             {attachments.chips}
+            {chatSkill.fields}
             <textarea
               ref={input}
-              aria-label={mode === 'agent' ? '给智能体的需求' : '给专家团的需求'}
+              aria-label={queueMode ? '下一轮需求' : mode === 'agent' ? '给智能体的需求' : '给专家团的需求'}
               onPaste={attachments.onPaste}
               value={prompt}
               maxLength={8000}
               disabled={submitting || conversationBusy || !conversationId || !composerDraft.ready}
               onChange={(e) => setPrompt(e.target.value)}
               placeholder={
-                mode !== 'expert'
+                queueMode ? '填写下一轮需求，本轮结束后按提交顺序开始…' : mode !== 'expert'
                   ? run
                     ? '继续制作…（例如：把主角换成像素风小狐狸，再加一个 Boss 关）'
                     : project.preview_url ? '想怎么改？例如：降低难度，换成太空主题，再加一关。' : '描述你想做的游戏…（例如：一个像素风横版平台跳跃游戏，主角是一只会二段跳的猫）'
@@ -803,7 +857,7 @@ export default function TeamPanel({ project, subscribe, initialRunId, onInitialR
               }}
             />
             <div className="composer-bar">
-              <ComposerPlusMenu onOpen={attachments.refresh} entries={[...attachments.entries, { kind: 'divider', id: 'attachments' }, expertMenu.entry, { kind: 'divider', id: 'modes' }, ...runMode.entries, knowledge.entry]} disabled={submitting}/>
+              <ComposerPlusMenu onOpen={attachments.refresh} entries={[...attachments.entries, { kind: 'divider', id: 'attachments' }, chatSkill.entry, expertMenu.entry, { kind: 'divider', id: 'modes' }, ...runMode.entries, knowledge.entry]} disabled={submitting}/>
               <ComposerPermissions value={permission.mode} onChange={permission.change} disabled={submitting}/>
               <CreationModeSelect value={mode} disabled={submitting} onChange={value => { optionsTouched.current = true; setMode(value); if (value !== 'team') setTeamId(''); if (value === 'agent' || value === 'expert' && workflow === 'direct') setWorkflow('auto') }}/>
               {mode !== 'agent' && expertMenu.chip}
@@ -822,7 +876,7 @@ export default function TeamPanel({ project, subscribe, initialRunId, onInitialR
               {project.engine === 'web' && <QualitySelector value={quality} onChange={setQuality} disabled={submitting}/>}
               <span className="composer-hint">Ctrl + Enter 发送</span>
               {voice.button}
-              <button className="send-button" aria-label={mode === 'agent' ? '发送给智能体' : '发送给专家团'} disabled={conversationBusy || !conversationId || !composerDraft.ready || !runsLoaded || detailLoading || voice.active || !!routeIssue || prompt.trim().length < 2 || submitting || (mode === 'team' && expertMenu.teamIssue) || (workflow === 'custom' && workflowSteps.length === 0)}>
+              <button className="send-button" aria-label={queueMode ? '提交下一轮需求' : mode === 'agent' ? '发送给智能体' : '发送给专家团'} disabled={conversationBusy || !conversationId || !composerDraft.ready || !runsLoaded || detailLoading || voice.active || !!chatSkill.issue || !!routeIssue || prompt.trim().length < 2 || submitting || (mode === 'team' && expertMenu.teamIssue) || (workflow === 'custom' && workflowSteps.length === 0)}>
                 {submitting ? <LoaderCircle className="spin" size={17} /> : <ArrowUp size={18} />}
               </button>
             </div>
@@ -841,7 +895,7 @@ export default function TeamPanel({ project, subscribe, initialRunId, onInitialR
             {expertMenu.dialog}
             {routeIssue && <p role="alert">{routeIssue}</p>}
           </form>}
-        </div>}
+        </div>
       </div>
 
       <aside className="inspector" aria-label="制作面板">

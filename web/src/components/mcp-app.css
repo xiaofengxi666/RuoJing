@@ -1,0 +1,7 @@
+.mcp-app-card { display: grid; gap: 12px; min-width: 0; padding: 16px; margin-bottom: 14px; border: 1px solid var(--brand-line); border-radius: 16px; background: var(--bg-panel); color: var(--text); }
+.mcp-app-card > header, .mcp-app-approval > div { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.mcp-app-card > header { justify-content: space-between; }
+.mcp-app-card > header small { display: block; margin-top: 3px; color: var(--text-dim); overflow-wrap: anywhere; }
+.mcp-app-card iframe { display: block; width: 100%; min-width: 0; border: 1px solid var(--brand-line); border-radius: 10px; box-sizing: border-box; }
+.mcp-app-approval { padding: 12px; background: var(--brand-wash); border-radius: 10px; overflow-wrap: anywhere; }
+.mcp-app-approval pre { max-height: 9rem; overflow: auto; white-space: pre-wrap; }
