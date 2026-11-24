@@ -39,7 +39,7 @@ try {
     if (child.exitCode !== null) throw Error(log)
     await sleep(100)
   }
-  await call('PUT', '/api/settings', { creation: { engine: 'web', dimension: '2d', mode: 'agent', project_directory: path.join(output, 'projects') } })
+  await call('PUT', '/api/settings', { creation: { engine: 'web', dimension: '2d', mode: 'agent', project_directory: path.join(output, 'projects') }, appearance: { theme: 'dark' } })
   const projectA = (await call('GET', '/api/projects'))[0]
   const projectB = await call('POST', '/api/projects', { name: '素材交接验收', engine: 'web', dimension: '2d' })
   const image = await call('POST', `/api/projects/${projectB.id}/uploads`, {
@@ -124,7 +124,7 @@ try {
   await clickReady('button[aria-label="适配视图"]')
   await settledCanvas()
   assert.ok(await evaluate(`(() => {const r=document.querySelector('.cv-game-start').getBoundingClientRect();return document.documentElement.scrollWidth <= innerWidth + 1 && r.left>=0 && r.right<=innerWidth})()`))
-  assert.equal(await evaluate(`getComputedStyle(document.querySelector('.cv-game textarea')).backgroundColor`), 'rgb(16, 17, 22)')
+  assert.equal(await evaluate(`getComputedStyle(document.querySelector('.cv-game textarea')).backgroundColor`), 'rgb(36, 32, 47)')
   await screenshot(path.join(output, '02-connected-game-mobile.png'))
   await clickReady('.cv-game-start')
   await waitFor(`!document.querySelector('.modal-backdrop') && document.querySelector('.cv-production-progress')?.getClientRects().length > 0`, 'game request stays on canvas with visible progress')
@@ -145,6 +145,12 @@ try {
   mark('The game node directly submits its connected full text, selected assets, gameplay and victory rules; disconnected outputs stay out and mobile controls remain usable')
 
   await click('.rail button[aria-label="创作首页"]')
+  await click('.hero-composer button[aria-label^="创作模式："]')
+  await click('[role=menuitemradio]:first-child')
+  await waitFor('!!document.querySelector(".hero-composer button[aria-label^=智能体运行时：]")', 'single-agent runtime selector')
+  await click('.hero-composer button[aria-label^="智能体运行时："]')
+  await click('[role=menuitemradio]:nth-child(2)')
+  assert.match(await evaluate('document.querySelector(".hero-composer button[aria-label^=智能体运行时]").getAttribute("aria-label")'), /Codex CLI/)
   const failedIdea = '失败后保留的宝石收集游戏请求'
   await fill('[aria-label="游戏创意"]', failedIdea)
   await evaluate(`(() => { const real=fetch.bind(window); let once=true; window.fetch=async(input,init)=>{
@@ -158,12 +164,20 @@ try {
   assert.equal((await call('GET', '/api/projects')).length, beforeFailure)
   await send('Page.reload')
   await waitFor(`document.querySelector('[aria-label="游戏创意"]')?.value === ${JSON.stringify(failedIdea)} && !!document.querySelector('.creation-recovery')`, 'draft and request survive reload')
+  await evaluate(`(() => { const real=fetch.bind(window); window.__creationRuntime=null; window.fetch=async(input,init)=>{
+    const url=new URL(input instanceof Request?input.url:input,location.href);
+    if(init?.method==='POST' && url.pathname.endsWith('/runs')) {
+      const body=JSON.parse(init.body); window.__creationRuntime=body.runtime; body.runtime='native';
+      return real(input,{...init,body:JSON.stringify(body)});
+    } return real(input,init)
+  } })()`)
   await retry()
   await waitFor(`!!document.querySelector('#project-tab-team') && !document.querySelector('.creation-recovery')`, 'creation recovered')
   const afterRetry = await call('GET', '/api/projects')
   assert.equal(afterRetry.length, beforeFailure + 1)
   const recovered = afterRetry.find(project => project.description === failedIdea)
   assert.equal((await call('GET', `/api/projects/${recovered.id}/runs`)).length, 1)
+  assert.equal(await evaluate('window.__creationRuntime'), 'codex')
   assert.equal(await evaluate(`localStorage.getItem('ruojing.homeDraft')`), null)
   mark('Project creation failure retains the draft and recoverable request across reload; retry creates one project and one task')
 

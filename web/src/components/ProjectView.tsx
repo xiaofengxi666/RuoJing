@@ -42,6 +42,8 @@ import './creation-workbench.css'
 import './directory-field.css'
 import type { IterationDraft } from '../types'
 import type { DoctorSettings } from '../types'
+import PublishPlatformDialog from './PublishPlatformDialog'
+import { releasePlatformPrompt, type GameReleasePlatform } from '../platform-publishing'
 
 const TABS: { id: Tab; label: string; icon: typeof Users }[] = [
   { id: 'team', label: '创作', icon: Users },
@@ -63,6 +65,7 @@ type Props = {
   initialDraft?: string
   onInitialDraftConsumed?: () => void
   onTab: (tab: Tab) => void
+  onPublishToCommunity: (projectId: string) => void
   onForked: (p: Project) => void
   onProjectUpdated: (p: Project) => void
   onError: (message: string) => void
@@ -70,7 +73,7 @@ type Props = {
   onConfigure: (tab: DoctorSettings) => void
 }
 
-export default function ProjectView({ project, events, tab, initialRunId, onInitialRunConsumed, initialDraft, onInitialDraftConsumed, onTab, onProjectUpdated, onForked, onError, onDeleted, onConfigure }: Props) {
+export default function ProjectView({ project, events, tab, initialRunId, onInitialRunConsumed, initialDraft, onInitialDraftConsumed, onTab, onPublishToCommunity, onProjectUpdated, onForked, onError, onDeleted, onConfigure }: Props) {
   const { engines } = useMeta()
   const notify = useToast()
   const { subscribe, connected } = events
@@ -78,6 +81,7 @@ export default function ProjectView({ project, events, tab, initialRunId, onInit
   const [verificationRunId, setVerificationRunId] = useState<string | undefined>()
   const [editing, setEditing] = useState(false)
   const [publishing, setPublishing] = useState(false)
+  const [publishingToPlatform, setPublishingToPlatform] = useState(false)
   const [savingTemplate, setSavingTemplate] = useState(false)
   const [versionTick, setVersionTick] = useState(0)
   const [downloading, setDownloading] = useState(false)
@@ -105,6 +109,12 @@ export default function ProjectView({ project, events, tab, initialRunId, onInit
   const nextIteration = useCallback((value: IterationDraft) => { setDraft(''); setIterationDraft(value); onTab('team') }, [onTab])
   const askFix = useCallback((text: string) => {
     setDraft(text)
+    onTab('team')
+  }, [onTab])
+  const preparePlatformRelease = useCallback((platform: GameReleasePlatform) => {
+    setPublishingToPlatform(false)
+    setIterationDraft(null)
+    setDraft(releasePlatformPrompt(platform))
     onTab('team')
   }, [onTab])
   latestRef.current = latest
@@ -235,6 +245,9 @@ export default function ProjectView({ project, events, tab, initialRunId, onInit
         </div>
         <div className="header-actions">
           {hasWebDelivery(project) && <button className="primary" onClick={() => setPublishing(true)}><Upload size={15}/>发布作品</button>}
+          {!hasWebDelivery(project) && <button type="button" className="primary" disabled={active} onClick={() => setPublishingToPlatform(true)}>
+            <Store size={15}/>发布到平台
+          </button>}
           {/* 次要操作收进按钮组，主操作（试玩）单独突出 */}
           <div className="action-group" role="group" aria-label="项目操作">
             {/* 项目头变窄时按钮只留图标，文字保留给读屏与悬停提示 */}
@@ -261,7 +274,16 @@ export default function ProjectView({ project, events, tab, initialRunId, onInit
       {editing && <ProjectDetailsDialog project={project} onClose={() => setEditing(false)} onSaved={(updated) => {
         onProjectUpdated(updated); setEditing(false); notify('项目资料已保存')
       }}/>}
-      {publishing && <PublishDialog project={project} active={active} onClose={() => setPublishing(false)} onCommerce={() => { setPublishing(false); onTab('commerce') }}/>}
+      {publishingToPlatform && <PublishPlatformDialog active={active} onClose={() => setPublishingToPlatform(false)} onSelect={preparePlatformRelease}/>}
+      {publishing && (
+        <PublishDialog
+          project={project}
+          active={active}
+          onClose={() => setPublishing(false)}
+          onCommerce={() => { setPublishing(false); onTab('commerce') }}
+          onCommunity={() => { setPublishing(false); onPublishToCommunity(project.id) }}
+        />
+      )}
       {savingTemplate && <TemplateDialog project={project} onClose={() => setSavingTemplate(false)} onSaved={template => {
         setSavingTemplate(false); notify(`「${template.name}」已保存，可在首页「我的创作模板」中使用。`)
       }}/>}

@@ -1,4 +1,4 @@
-import { createElement, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Archive, BookOpen, Check, ChevronRight, Download, Edit3, FileText, History, LoaderCircle, Plus, RotateCcw, Search, Sparkles, Trash2, Upload } from 'lucide-react'
 import { api, errMsg, fmtTime } from '../../api'
 import type { Knowledge, KnowledgeFields, KnowledgeStatus, KnowledgeVersion, Project, RunContext } from '../../types'
@@ -9,6 +9,7 @@ import './knowledge-settings.css'
 import KnowledgeSources from './KnowledgeSources'
 import { KnowledgeTopics, KnowledgeRelations } from './KnowledgeOrganization'
 import type { KnowledgeSpace } from '../../types'
+import Markdown, { safeLink } from '../Markdown'
 
 const labels: Record<KnowledgeStatus, string> = { draft: '草稿', published: '已发布', archived: '已归档' }
 const blank = (): KnowledgeFields => ({ title: '', content: '', source: '', tags: [], roles: [], engines: [], project_id: null, status: 'draft' })
@@ -19,78 +20,6 @@ const templates = [
   { title: '技术解决方案', description: '把排查过程整理成可复用的解决步骤', tags: ['技术经验'], content: '# 问题描述\n记录问题现象、触发条件与预期结果。\n\n## 适用环境\n- 引擎和版本：\n- 平台与依赖：\n\n## 原因分析\n说明已经验证的原因和依据。\n\n## 解决步骤\n1. 准备与检查\n2. 实施修复\n3. 验证结果\n\n## 示例\n```text\n在这里填写配置、命令或代码示例\n```\n\n## 注意事项\n记录已知限制、回退方法与参考来源。' },
   { title: '项目复盘', description: '留下有效做法、踩坑记录和下一步建议', tags: ['复盘'], content: '# 项目背景\n记录项目目标、范围与交付结果。\n\n## 做得好的地方\n- 有效做法：\n- 可以复用的资源或流程：\n\n## 问题与经验\n- 遇到的问题：\n- 根因与解决办法：\n\n## 下一次怎么做\n1. 继续保持\n2. 优先改进\n3. 需要验证的假设\n\n## 相关资料\n附上项目记录、验收结果或可核验的文档来源。' },
 ]
-
-function safeLink(value: string) {
-  try {
-    const url = new URL(value)
-    return ['https:', 'http:', 'mailto:'].includes(url.protocol) ? url.href : null
-  } catch { return null }
-}
-
-// Only build React text and known elements. HTML and unsafe link schemes stay plain text.
-function inlineMarkdown(text: string): ReactNode[] {
-  const pieces: ReactNode[] = []
-  const pattern = /(`[^`\n]+`|\*\*[^*\n]+\*\*|\*[^*\n]+\*|\[[^\]\n]+\]\([^\s)]+\))/g
-  let start = 0
-  for (const match of text.matchAll(pattern)) {
-    const index = match.index ?? 0
-    if (index > start) pieces.push(text.slice(start, index))
-    const token = match[0], key = `inline-${index}`
-    if (token.startsWith('`')) pieces.push(<code key={key}>{token.slice(1, -1)}</code>)
-    else if (token.startsWith('**')) pieces.push(<strong key={key}>{token.slice(2, -2)}</strong>)
-    else if (token.startsWith('*')) pieces.push(<em key={key}>{token.slice(1, -1)}</em>)
-    else {
-      const link = /^\[([^\]]+)\]\(([^)]+)\)$/.exec(token)
-      const href = link && safeLink(link[2])
-      pieces.push(href && link ? <a key={key} href={href} target="_blank" rel="noopener noreferrer">{link[1]}</a> : token)
-    }
-    start = index + token.length
-  }
-  if (start < text.length) pieces.push(text.slice(start))
-  return pieces
-}
-
-function Markdown({ content }: { content: string }) {
-  const lines = content.replace(/\r\n?/g, '\n').split('\n')
-  const blocks: ReactNode[] = []
-  const isBoundary = (line: string) => !line.trim() || /^\s*(```|~~~)/.test(line) || /^(#{1,6})\s|^\s*>|^\s*([-*+]\s|\d+[.)]\s)|^\s*(?:-{3,}|\*{3,}|_{3,})\s*$/.test(line)
-  for (let index = 0; index < lines.length;) {
-    const line = lines[index], key = `block-${index}`
-    if (!line.trim()) { index++; continue }
-    const fence = /^\s*(`{3,}|~{3,})(.*)$/.exec(line)
-    if (fence) {
-      const body: string[] = []; index++
-      while (index < lines.length && !lines[index].trim().startsWith(fence[1])) body.push(lines[index++])
-      if (index < lines.length) index++
-      blocks.push(<div className="knowledge-code" key={key}>{fence[2].trim() && <small>{fence[2].trim()}</small>}<pre><code>{body.join('\n')}</code></pre></div>)
-      continue
-    }
-    const heading = /^(#{1,6})\s+(.+)$/.exec(line)
-    if (heading) { blocks.push(createElement(`h${heading[1].length}`, { key }, inlineMarkdown(heading[2]))); index++; continue }
-    if (/^\s*(?:-{3,}|\*{3,}|_{3,})\s*$/.test(line)) { blocks.push(<hr key={key}/>); index++; continue }
-    if (/^\s*>/.test(line)) {
-      const body: string[] = []
-      while (index < lines.length && /^\s*>/.test(lines[index])) body.push(lines[index++].replace(/^\s*>\s?/, ''))
-      blocks.push(<blockquote key={key}>{inlineMarkdown(body.join('\n'))}</blockquote>); continue
-    }
-    const list = /^\s*(?:([-*+])|(\d+)[.)])\s+(.+)$/.exec(line)
-    if (list) {
-      const ordered = !!list[2], children: ReactNode[] = []
-      while (index < lines.length) {
-        const entry = /^\s*(?:([-*+])|(\d+)[.)])\s+(.+)$/.exec(lines[index])
-        if (!entry || !!entry[2] !== ordered) break
-        const task = /^\[([ xX])\]\s*(.*)$/.exec(entry[3])
-        children.push(<li key={index} className={task ? 'knowledge-check-item' : undefined}>{task ? <><input type="checkbox" checked={task[1].toLowerCase() === 'x'} disabled aria-label={task[2] || '检查项'}/><span>{inlineMarkdown(task[2])}</span></> : inlineMarkdown(entry[3])}</li>)
-        index++
-      }
-      blocks.push(ordered ? <ol start={Number(list[2])} key={key}>{children}</ol> : <ul key={key}>{children}</ul>); continue
-    }
-    const body = [line]; index++
-    while (index < lines.length && !isBoundary(lines[index])) body.push(lines[index++])
-    blocks.push(<p key={key}>{inlineMarkdown(body.join('\n'))}</p>)
-  }
-  return <article className="knowledge-markdown">{blocks.length ? blocks : <p className="pref-hint">暂无内容</p>}</article>
-}
 
 type Editor = { item?: Knowledge; form: KnowledgeFields; initial: KnowledgeFields }
 

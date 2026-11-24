@@ -1,0 +1,87 @@
+{
+  "schema_version": 1,
+  "id": "tpl_00000000a11a",
+  "created_at": "2026-11-24T00:00:00+08:00",
+  "name": "雨港：静海撤离",
+  "description": "Godot 4 第一人称港区撤离射击模板，包含三处通信终端、触发增援与最终撤离流程。",
+  "instructions": "独立原创实现，玩法流程受雨夜港区撤离题材启发。工程使用 Godot 4.3+ 与程序生成的基础几何体，不包含参考游戏的源码、文案、截图或素材。请在本机用 Godot 导入、校验并运行。模板改造项会作为新项目需求，发送后才由专家修改源码。",
+  "tags": ["Godot", "3D", "第一人称", "撤离任务"],
+  "customizations": [
+    {
+      "key": "harbor_theme",
+      "label": "场景主题",
+      "description": "调整雨港、工业区或其他战场主题",
+      "default_value": "雨夜港区"
+    },
+    {
+      "key": "objective_flow",
+      "label": "任务流程",
+      "description": "替换终端数量、推进目标与撤离条件",
+      "default_value": "激活三处终端后撤离"
+    },
+    {
+      "key": "enemy_style",
+      "label": "敌人类型",
+      "description": "指定敌人外观与战斗行为方向",
+      "default_value": "机械守卫增援"
+    }
+  ],
+  "engine": "godot",
+  "dimension": "3d",
+  "source": {
+    "kind": "builtin",
+    "project_id": "ruojing-builtins",
+    "project_name": "若境内置游戏模板",
+    "version_id": "tpl_00000000a11a",
+    "run_id": null,
+    "revision": "606a430270762b421c196d4cddd3578507e6cf8ff6b02c650b7e80b69cd5704f",
+    "accepted": false
+  },
+  "files": {
+    ".gitignore": {
+      "hash": "4f13d23298417ec81d5e5293ee042e87c77b751790640293aa67b8fddd52ba45",
+      "size": 15
+    },
+    "project.godot": {
+      "hash": "40f82e5fc4a0cfb4a6d3af208bf55648dba9025d28a6632e25b8c9ae63f5e704",
+      "size": 1221
+    },
+    "README.md": {
+      "hash": "38f122940ee6e95124390d56529a5c21f1d74ef70d9d7fde25b5bd9daa47606e",
+      "size": 1395
+    },
+    "scenes/enemy.tscn": {
+      "hash": "6233eb5fc7f0aa130d9241e9fd47d7e41e75fcf307ddef0bdd3bd5e09e353c55",
+      "size": 793
+    },
+    "scenes/main.tscn": {
+      "hash": "8eaeb451472aadf93badb906433c415cb39cea68edb5cef3bf8d8928ecad396e",
+      "size": 167
+    },
+    "scenes/player.tscn": {
+      "hash": "e3110c5a5d0e99e466291f1f3c48a9c66f662a4e80b2b9953460f2642920a4be",
+      "size": 514
+    },
+    "scenes/relay.tscn": {
+      "hash": "5445d309d81675eb6cc7d26791607d6034b781eabaeb77f1af2f7703849f5fb2",
+      "size": 603
+    },
+    "scripts/enemy.gd": {
+      "hash": "bba9c026910004d57620e3dc0fa7aaf9ee08a651c79d4354395a5df0e6dabd53",
+      "size": 1437
+    },
+    "scripts/main.gd": {
+      "hash": "229609051d633c28175a599ef21312ca9fd9bcea40d77af74bf32a017abd725a",
+      "size": 15237
+    },
+    "scripts/player.gd": {
+      "hash": "e5e8e2a92d7b006c0dbf7413086ddd88f8b79af038c3753fec4efe1c71ba83a3",
+      "size": 3713
+    },
+    "scripts/relay.gd": {
+      "hash": "c64ac41851a48dbc20b460e7c4a4f8f41afe03081322d00ad03b3351be6c4371",
+      "size": 699
+    }
+  },
+  "skills": []
+}

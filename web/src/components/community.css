@@ -252,6 +252,7 @@
   color: var(--text-faint);
   cursor: pointer;
 }
+.post-cover > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .post-cover:hover { color: var(--brand-ink); background: var(--brand-wash); }
 
 .post-badge {
@@ -301,6 +302,29 @@
 .detail-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .detail-actions button { display: inline-flex; align-items: center; gap: 5px; }
 .detail-footer { display: flex; justify-content: space-between; }
+.detail-cover { display: block; width: 100%; max-height: 280px; object-fit: cover; border-radius: 6px; background: var(--bg-elev); }
+.detail-manage-actions { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.community-share { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 8px; padding: 12px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); }
+.community-share-info { display: grid; gap: 4px; min-width: 0; }
+.community-share-info strong { font-size: 13px; }
+.community-share-info small { color: var(--text-dim); font-size: 11px; }
+.community-share-link { color: var(--brand-ink); overflow-wrap: anywhere; font-size: 12px; }
+.community-share .btn { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.community-release-history { border-top: 1px solid var(--border); padding-top: 12px; }
+.community-release-history summary { cursor: pointer; font-size: 13px; font-weight: 600; }
+.community-release-history ul { display: grid; gap: 8px; margin: 10px 0 0; padding: 0; list-style: none; }
+.community-release-history li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 3px 10px; font-size: 12px; }
+.community-release-history li span { overflow-wrap: anywhere; }
+.community-release-history li a { grid-column: 2; grid-row: 1 / span 2; color: var(--brand-ink); }
+.community-release-history li small { color: var(--text-dim); }
+.community-publish-form .community-release-toggle { flex-direction: row; align-items: center; gap: 8px; font-size: 12px; }
+.community-publish-form .community-release-toggle input { width: auto; }
+.community-release-settings { display: grid; gap: 14px; min-width: 0; padding: 12px; border: 1px solid var(--border); border-radius: 6px; }
+.community-release-version { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; }
+.community-release-version small { color: var(--text-dim); }
+.community-release-settings .cover-picker { min-width: 0; }
+.community-publish-form .modal-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.community-publish-form .modal-actions button { display: inline-flex; align-items: center; gap: 6px; }
 
 .form-hint { margin: -4px 0 0; font-size: 12px; color: var(--text-dim); }
 .form-error { margin: 0; font-size: 13px; color: var(--danger); }
@@ -309,4 +333,9 @@
   .community-grid { grid-template-columns: minmax(0, 1fr); }
   .detail-actions { width: 100%; }
   .detail-actions button { flex: 1; justify-content: center; }
+  .community-share { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .community-share-info { grid-column: 1 / -1; }
+  .community-share .btn { justify-content: center; }
+  .detail-footer { align-items: flex-start; gap: 8px; flex-direction: column; }
+  .detail-manage-actions { width: 100%; justify-content: space-between; }
 }

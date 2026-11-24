@@ -270,8 +270,8 @@ class Library:
             return self._skills(self._data)
 
     def _skills(self, data):
-        # 内置 Skill 固定常驻；技能包与插件 Skill 来自第三方，固定按需；旧版自定义 Skill 没有该字段时按需。
-        builtins = [dict(item, builtin=True, activation="always", enabled=item["id"] not in data["disabled_builtin"])
+        # 内置 Skill 默认常驻，也可声明按需加载；技能包与插件 Skill 固定按需；旧版自定义 Skill 没有该字段时按需。
+        builtins = [dict(item, builtin=True, activation=item.get("activation", "always"), enabled=item["id"] not in data["disabled_builtin"])
                     for item in self.builtin_skills]
         enabled_packs = set(data.get("enabled_pack_skills", []))
         packs = [dict(item, builtin=True, activation="on_demand", enabled=item["id"] in enabled_packs) for item in pack_skills()]

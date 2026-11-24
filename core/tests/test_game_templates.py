@@ -53,13 +53,40 @@ def save_template(creator, project, version, **fields):
     return response.json()
 
 
+def user_templates(creator):
+    return [item for item in creator.get("/api/templates").json() if not item["is_builtin"]]
+
+
+def test_builtin_godot_template_is_listed_and_copied_as_an_independent_project(creator):
+    services = creator.app.state.services
+    templates = creator.get("/api/templates").json()
+    template = next(item for item in templates if item["id"] == "tpl_00000000a11a")
+    assert template["is_builtin"] and template["source"]["kind"] == "builtin"
+    assert not template["source"]["accepted"]
+    assert template["engine"] == "godot" and template["dimension"] == "3d"
+    assert creator.delete(f"/api/templates/{template['id']}").status_code == 422
+
+    response = creator.post(f"/api/templates/{template['id']}/remix", json={
+        "name": "港区演练副本", "values": {"harbor_theme": "冬季研究站"}})
+    assert response.status_code == 201, response.text
+    assert "内置模板只提供起始工程" in response.json()["prompt"]
+    assert "来源版本的验收" not in response.json()["prompt"]
+    project = response.json()["project"]
+    assert project["engine"] == "godot" and project["dimension"] == "3d"
+    assert project["template_source"]["source_kind"] == "builtin"
+    copied = services.storage.game_dir(project["id"])
+    assert (copied / "project.godot").is_file()
+    assert (copied / "scenes/main.tscn").is_file()
+    assert (copied / "scripts/main.gd").is_file()
+
+
 def test_template_survives_source_changes_and_deletion_and_copies_exact_bytes(creator):
     project, version, _ = accepted_source(creator)
     services = creator.app.state.services
     template = save_template(creator, project, version)
     services.storage.write_game_file(project["id"], "src/config.js", "changed later")
     services.storage.delete_project(project["id"])
-    assert creator.get("/api/templates").json()[0]["id"] == template["id"]
+    assert any(item["id"] == template["id"] for item in creator.get("/api/templates").json())
     response = creator.post(f"/api/templates/{template['id']}/remix", json={"name": "第二个游戏"})
     assert response.status_code == 201, response.text
     copied = response.json()["project"]
@@ -159,7 +186,7 @@ def test_only_accepted_versions_are_listed_and_saved(creator):
     assert [item["id"] for item in sources["versions"]] == [version["id"]]
     response = creator.post(f"/api/projects/{project['id']}/templates", json=template_body(draft))
     assert response.status_code == 422 and "验收" in response.json()["detail"]
-    assert creator.get("/api/templates").json() == []
+    assert user_templates(creator) == []
 
 
 def test_source_revision_and_skill_versions_are_checked_before_save(creator):
@@ -169,7 +196,7 @@ def test_source_revision_and_skill_versions_are_checked_before_save(creator):
     assert creator.post(f"/api/projects/{project['id']}/templates", json=body).status_code == 409
     body = template_body(version, skills=[dict(id="wsk_missing", version=1)])
     assert creator.post(f"/api/projects/{project['id']}/templates", json=body).status_code == 409
-    assert creator.get("/api/templates").json() == []
+    assert user_templates(creator) == []
     assert not list(creator.app.state.services.templates.root.glob(".template-*"))
 
 
@@ -210,10 +237,10 @@ def test_template_publication_retries_windows_lock_without_partial_or_duplicate_
     assert not list(service.templates.root.glob(".template-*"))
     if persistent:
         assert result.status_code == 409 and len(attempts) == 5
-        assert service.templates.list() == []
+        assert user_templates(creator) == []
     else:
         assert result.status_code == 201 and len(attempts) == 2
-        assert len(service.templates.list()) == 1
+        assert len(user_templates(creator)) == 1
         saved = service.templates.get(result.json()["id"])
         assert service.templates.files(saved)["src/config.js"] == b"export const THEME = 'forest';\n"
     assert service.storage.source_revision(project["id"]) == version["revision"]
@@ -252,7 +279,7 @@ def test_ai_authoring_returns_reviewable_draft_and_records_usage_only(creator):
     assert response.json()["draft"]["name"] == fields["name"]
     assert "src/config.js" in response.json()["coverage"]["files_read"]
     assert len(model.requests) == 1 and "forest" in model.requests[0]["messages"][0]["content"]
-    assert creator.get("/api/templates").json() == []
+    assert user_templates(creator) == []
     assert services.storage.game_revision(project["id"]) == version["revision"]
     receipt = UsageLedger(services.storage).list(project["id"])[0]
     assert receipt["purpose"] == "template_draft" and receipt["status"] == "completed"
@@ -266,7 +293,7 @@ def test_invalid_ai_draft_does_not_save_a_template_or_hide_the_call(creator):
     response = creator.post(f"/api/projects/{project['id']}/templates/draft", json=dict(
         source_version_id=version["id"], expected_revision=version["revision"]))
     assert response.status_code == 422
-    assert creator.get("/api/templates").json() == []
+    assert user_templates(creator) == []
     assert UsageLedger(services.storage).list(project["id"])[0]["status"] == "failed"
 
 
@@ -275,7 +302,7 @@ def test_removing_a_template_keeps_source_and_previously_created_projects(creato
     template = save_template(creator, project, version)
     copied = creator.post(f"/api/templates/{template['id']}/remix", json={"name": "独立副本"}).json()["project"]
     assert creator.delete(f"/api/templates/{template['id']}").status_code == 204
-    assert creator.get("/api/templates").json() == []
+    assert user_templates(creator) == []
     store = creator.app.state.services.storage
     assert store.game_revision(project["id"]) == version["revision"]
     assert store.game_revision(copied["id"]) == version["revision"]

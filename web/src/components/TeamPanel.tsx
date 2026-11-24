@@ -16,6 +16,7 @@ import {
   Settings2,
   Sparkles,
   Square,
+  Terminal,
   Target,
   Users,
   Workflow,
@@ -29,7 +30,7 @@ import { localIntent } from '../intent'
 import { useEvents, type Subscribe } from '../events'
 import { reduceFeed, reduceRun, RUN_STATUS_LABEL, type FeedItem } from '../feed'
 import { mergeRunSummaries, RunHistoryPages } from '../run-history'
-import type { ConversationList, RunSummary } from '../types'
+import type { AgentRuntime, ConversationList, RunSummary } from '../types'
 import { roleName, useMeta } from '../meta'
 import { AGENT_STEPS, progressOf, STEPS, taskProgress } from '../progress'
 import { ACTIVE_RUN_STATUSES, TERMINAL_RUN_STATUSES, type Project, type ProductionRoute, type Run, type RunMode, type RuoEvent, type WorkflowMode } from '../types'
@@ -41,6 +42,8 @@ import WorkflowSteps from './WorkflowSteps'
 import { fmtRelative, type Tab } from '../ui'
 import TaskBoard from './TaskBoard'
 import ActivityFeed from './ActivityFeed'
+import Markdown from './Markdown'
+import { ResourceImage, ResourceLink } from './Resource'
 import RunReplayPlayer from './RunReplayPlayer'
 import RunContextDetails from './settings/RunContextDetails'
 import { useChatSkill } from './useChatSkill'
@@ -119,10 +122,12 @@ export default function TeamPanel({ project, subscribe, initialRunId, onInitialR
 
   // Composer
   const [mode, setMode] = useState<RunMode>(project.creation_mode ?? 'agent')
+  const [runtime, setRuntime] = useState<AgentRuntime>('native')
   const [expertRoles, setExpertRoles] = useState<string[] | null>(project.expert_roles ?? null)
   const [generation, setGeneration] = useState<GenerationOptions>(project.generation_options ?? { image: false, model3d: false })
   const [creationSettingsOpen, setCreationSettingsOpen] = useState(false)
   const optionsTouched = useRef(false)
+  const runtimeTouched = useRef(false)
   const [quality, setQuality] = useState<GameQuality>(project.quality ?? 'high')
   const [creationStage, setCreationStage] = useState<CreationStage>(project.creation_stage ?? 'refine')
   const [validationBrief, setValidationBrief] = useState<ValidationBrief | null>(project.validation_brief ?? null)
@@ -213,6 +218,9 @@ export default function TeamPanel({ project, subscribe, initialRunId, onInitialR
     onItemsChange: next => composerDraft.setValue(previous => ({ ...previous,
       attachments: typeof next === 'function' ? next(previous.attachments) : next })) })
   const permission = useComposerPermission()
+  useEffect(() => {
+    if (runtime === 'deepseek_harness' && permission.mode === 'ask') permission.change('auto')
+  }, [runtime, permission.mode])
   const voice = useVoiceInput({ onChange: setPrompt, disabled: submitting || conversationBusy || !conversationId || !composerDraft.ready || steeringMode })
 
   const loadRuns = useCallback(async () => {
@@ -232,6 +240,7 @@ export default function TeamPanel({ project, subscribe, initialRunId, onInitialR
         setExpertRoles(list[0].expert_roles ?? project.expert_roles ?? null)
         setGeneration(list[0].generation_options ?? project.generation_options ?? { image: false, model3d: false })
       }
+      if (!runtimeTouched.current && list[0]) setRuntime(list[0].runtime ?? 'native')
       return list
     } catch (e) {
       if (ticket === listRequest.current) setError(errMsg(e))
@@ -450,7 +459,7 @@ export default function TeamPanel({ project, subscribe, initialRunId, onInitialR
   const submit = async (e?: React.FormEvent) => {
     e?.preventDefault()
     const text = prompt.trim()
-    if (text.length < 2 || submitting || voice.active || conversationBusy || !conversationId || !composerDraft.ready || !runsLoaded || detailLoading) return
+    if ((text.length < 2 && !attachments.items.length) || submitting || voice.active || conversationBusy || !conversationId || !composerDraft.ready || !runsLoaded || detailLoading) return
     if (chatSkill.issue) { setError(chatSkill.issue); return }
     if (validationError) { setError(validationError); return }
     if (routeIssue) { setError(routeIssue); return }
@@ -464,6 +473,7 @@ export default function TeamPanel({ project, subscribe, initialRunId, onInitialR
     }
     setSubmitting(true)
     setError(null)
+    const submittedPrompt = text.length >= 2 ? text : `${text ? `${text}\n\n` : ''}请结合我附上的附件继续处理。`
     // Uploads replace local files with stable asset references. Only this exact submitted
     // content may be cleared; a remounted composer may already contain a later edit.
     let submittedDraft = composerDraft.value
@@ -472,7 +482,7 @@ export default function TeamPanel({ project, subscribe, initialRunId, onInitialR
         submittedDraft = { ...submittedDraft, attachments: submittedDraft.attachments.map(item => item.key === key
           ? { key: `asset:${asset.id}`, kind: 'asset', name: asset.name, ref: asset.id, assetKind: asset.kind } : item) }
       }) : undefined
-      const r = await api.createRun(project.id, { conversation_id: conversationId, queue_after_run_id: queueMode ? run.id : undefined, attachments: refs, prompt: text, permission_mode: permission.mode, creation_stage: creationStage, validation_brief: normalizeBrief(validationBrief), feedback_id: feedbackId, mode, skill_ids: chatSkill.skill_ids, skill_inputs: chatSkill.skill_inputs, expert_roles: (mode === 'team' || mode === 'auto') && !teamId ? expertRoles ?? undefined : undefined, generation_options: generation, quality: project.engine === 'web' ? quality : undefined, role: mode === 'expert' ? role : undefined, team_id: mode === 'team' && teamId ? teamId : undefined, review_plan: runMode.reviewPlan, goal_mode: runMode.goalMode, knowledge_enabled: knowledge.enabled, workflow, workflow_steps: workflow === 'custom' ? workflowSteps : undefined, production_route: productionRoute })
+      const r = await api.createRun(project.id, { conversation_id: conversationId, queue_after_run_id: queueMode ? run.id : undefined, attachments: refs, prompt: submittedPrompt, permission_mode: mode === 'agent' && runtime === 'jiuwenswarm' ? 'auto' : permission.mode, creation_stage: creationStage, validation_brief: normalizeBrief(validationBrief), feedback_id: feedbackId, mode, runtime: mode === 'agent' ? runtime : 'native', skill_ids: chatSkill.skill_ids, skill_inputs: chatSkill.skill_inputs, expert_roles: (mode === 'team' || mode === 'auto') && !teamId ? expertRoles ?? undefined : undefined, generation_options: generation, quality: project.engine === 'web' ? quality : undefined, role: mode === 'expert' ? role : undefined, team_id: mode === 'team' && teamId ? teamId : undefined, review_plan: runMode.reviewPlan, goal_mode: runMode.goalMode, knowledge_enabled: knowledge.enabled, workflow, workflow_steps: workflow === 'custom' ? workflowSteps : undefined, production_route: productionRoute })
       setRuns((rs) => [r, ...rs.filter((x) => x.id !== r.id)])
       composerDraft.clearMatching(submittedDraft)
       knowledge.reset()
@@ -625,7 +635,7 @@ export default function TeamPanel({ project, subscribe, initialRunId, onInitialR
                 <button className="secondary small" onClick={() => setReplayRunId(run.id)}><History size={13} />运行回放</button>
                 <small className="muted">{fmtRelative(run.created_at)}</small>
               </div>
-              <p className="run-prompt">{run.prompt}</p>
+              <div className="run-prompt"><Markdown content={run.prompt} className="run-markdown" /></div>
               {run.token_budget && <div className="run-block" role="status">
                 <span className="section-eyebrow">本次运行 Token 预算</span>
                 <p>已用 {run.token_budget.used.toLocaleString()} / {run.token_budget.limit ? run.token_budget.limit.toLocaleString() : '未设总上限'}
@@ -638,7 +648,7 @@ export default function TeamPanel({ project, subscribe, initialRunId, onInitialR
               </div>}
               {run.routing && <div className="run-block" role="status">
                 <span className="section-eyebrow">{run.routing.strategy === 'pending' ? '正在安排' : run.routing.strategy === 'focused' ? '局部制作 · 保留验收' : run.routing.escalated ? '已升级为专家团' : '专家团协作'}</span>
-                <p>{run.routing.reason}</p>
+                <Markdown content={run.routing.reason} className="run-markdown" />
               </div>}
               <RunEfficiency run={run}/>
               {run.team_fusion && <div className="run-block" role="status">
@@ -666,19 +676,23 @@ export default function TeamPanel({ project, subscribe, initialRunId, onInitialR
               {!!run.steering?.length && <SteeringHistory run={run} active={active} onChanged={() => void refreshRunDetail(run.id)} />}
               {!!run.attachments?.length && <div className="run-block">
                 <span className="section-eyebrow">附件</span>
-                <p>{run.attachments.map(item => item.kind === 'file' ? item.ref : item.name).join('、')}</p>
+                <div className="run-attachments">{run.attachments.map(item => item.kind === 'asset' && item.asset_kind === 'image' && item.url
+                  ? <ResourceLink key={item.ref} href={item.url} target="_blank" className="run-attachment-image" title={item.name}>
+                    <ResourceImage src={item.preview_url || item.url} alt={item.name} loading="lazy"/>
+                  </ResourceLink>
+                  : <span key={`${item.kind}:${item.ref}`} className="run-attachment-name">{item.kind === 'file' ? item.ref : item.name}</span>)}</div>
               </div>}
               <RunContextDetails context={run.context} loads={run.skill_loads} reads={run.knowledge_reads} wikiSearches={run.game_wiki_searches} calls={run.session_model_calls}/>
               {run.plan_summary && (
                 <div className="run-block">
                   <span className="section-eyebrow">{run.mode === 'agent' ? '制作方式' : '制作人规划'}</span>
-                  <p>{run.plan_summary}</p>
+                  <Markdown content={run.plan_summary} className="run-markdown" />
                 </div>
               )}
               {run.summary && (
                 <div className="run-block">
                   <span className="section-eyebrow">交付总结</span>
-                  <p>{run.summary}</p>
+                  <Markdown content={run.summary} className="run-markdown" />
                 </div>
               )}
               <AcceptanceDetails contract={run.acceptance} history={run.acceptance_history}
@@ -858,8 +872,18 @@ export default function TeamPanel({ project, subscribe, initialRunId, onInitialR
             />
             <div className="composer-bar">
               <ComposerPlusMenu onOpen={attachments.refresh} entries={[...attachments.entries, { kind: 'divider', id: 'attachments' }, chatSkill.entry, expertMenu.entry, { kind: 'divider', id: 'modes' }, ...runMode.entries, knowledge.entry]} disabled={submitting}/>
-              <ComposerPermissions value={permission.mode} onChange={permission.change} disabled={submitting}/>
+              {runtime === 'jiuwenswarm' && mode === 'agent'
+                ? <span className="muted" title="工具权限由 JiuwenSwarm Gateway 管理；ACP 授权请求需在 Gateway 侧预先配置">Gateway 工具权限</span>
+                : <ComposerPermissions value={permission.mode} onChange={permission.change} disabled={submitting} askDisabled={runtime === 'deepseek_harness'}/>}
               <CreationModeSelect value={mode} disabled={submitting} onChange={value => { optionsTouched.current = true; setMode(value); if (value !== 'team') setTeamId(''); if (value === 'agent' || value === 'expert' && workflow === 'direct') setWorkflow('auto') }}/>
+              {mode === 'agent' && <CreationSelect<AgentRuntime> label="智能体运行时" hint={runtime === 'jiuwenswarm' ? '需先启动 Gateway 并配置工具权限；整次运行 Token 总预算须为 0' : runtime === 'deepseek_harness' ? '使用独立的 DeepSeek Harness SDK、模型连接和会话' : runtime === 'claude_code' ? '使用本机 Claude Code 登录；整次运行 Token 总预算须为 0' : '选择处理此任务的智能体执行环境'} icon={Terminal} value={runtime} disabled={submitting}
+                onChange={value => { runtimeTouched.current = true; setRuntime(value); if (value === 'deepseek_harness' && permission.mode === 'ask') permission.change('auto') }} options={[
+                  { value: 'native', label: '若境 Agent', description: '使用若境内置运行时', icon: Bot },
+                  { value: 'codex', label: 'Codex CLI', description: '使用 Codex App Server，并通过若境工具权限执行', icon: Terminal },
+                  { value: 'claude_code', label: 'Claude Code', description: '使用本机 CLI 登录，并通过若境工具权限执行', icon: Terminal },
+                  { value: 'jiuwenswarm', label: 'JiuwenSwarm', description: '通过 ACP 连接已启动的 Gateway', icon: Terminal },
+                  { value: 'deepseek_harness', label: 'DeepSeek Harness', description: '通过 Python SDK 使用独立 Harness 会话', icon: Terminal },
+                ]}/>}
               {mode !== 'agent' && expertMenu.chip}
               {runMode.chips}{knowledge.chip}
               <ProductionRouteSelect engine={project.engine} value={productionRoute} blender={blender} disabled={submitting} issue={routeIssue}
@@ -876,7 +900,7 @@ export default function TeamPanel({ project, subscribe, initialRunId, onInitialR
               {project.engine === 'web' && <QualitySelector value={quality} onChange={setQuality} disabled={submitting}/>}
               <span className="composer-hint">Ctrl + Enter 发送</span>
               {voice.button}
-              <button className="send-button" aria-label={queueMode ? '提交下一轮需求' : mode === 'agent' ? '发送给智能体' : '发送给专家团'} disabled={conversationBusy || !conversationId || !composerDraft.ready || !runsLoaded || detailLoading || voice.active || !!chatSkill.issue || !!routeIssue || prompt.trim().length < 2 || submitting || (mode === 'team' && expertMenu.teamIssue) || (workflow === 'custom' && workflowSteps.length === 0)}>
+              <button className="send-button" aria-label={queueMode ? '提交下一轮需求' : mode === 'agent' ? '发送给智能体' : '发送给专家团'} disabled={conversationBusy || !conversationId || !composerDraft.ready || !runsLoaded || detailLoading || voice.active || !!chatSkill.issue || !!routeIssue || (prompt.trim().length < 2 && !attachments.items.length) || submitting || (mode === 'team' && expertMenu.teamIssue) || (workflow === 'custom' && workflowSteps.length === 0)}>
                 {submitting ? <LoaderCircle className="spin" size={17} /> : <ArrowUp size={18} />}
               </button>
             </div>

@@ -25,6 +25,7 @@ class RunInput(BaseModel):
     conversation_id: str | None = Field(None, pattern=r"^chat_[a-f0-9]{12}$")
     queue_after_run_id: str | None = Field(None, pattern=r"^run_[a-f0-9]{12,32}$")
     mode: Literal["agent", "auto", "team", "expert"] = "team"
+    runtime: Literal["native", "codex", "claude_code", "jiuwenswarm", "deepseek_harness"] = "native"
     expert_roles: list[str] | None = Field(None, min_length=1, max_length=12)
     generation_options: GenerationOptions | None = None
     tool_profile: Literal["dsl_repair"] | None = None
@@ -52,6 +53,16 @@ class RunInput(BaseModel):
 
     @model_validator(mode="after")
     def validate_workflow(self):
+        if self.runtime in {"codex", "claude_code", "jiuwenswarm", "deepseek_harness"} and self.mode != "agent":
+            labels = {"codex": "Codex CLI", "claude_code": "Claude Code CLI", "jiuwenswarm": "JiuwenSwarm ACP",
+                      "deepseek_harness": "DeepSeek Harness"}
+            raise ValueError(f"{labels[self.runtime]} 运行时仅支持单智能体模式")
+        if self.runtime == "claude_code" and self.max_run_tokens is not None:
+            raise ValueError("Claude Code CLI 无法在单次生成中强制执行若境的 Token 总上限")
+        if self.runtime == "deepseek_harness" and self.permission_mode == "ask":
+            raise ValueError("DeepSeek Harness 暂不支持若境逐工具审批，请切换为自动或完全访问权限")
+        if self.runtime == "jiuwenswarm" and self.permission_mode != "auto":
+            raise ValueError("JiuwenSwarm 工具权限由 Gateway 管理，请使用 Gateway 权限配置")
         if self.mode == "agent" and (self.role or self.team_id or self.expert_roles is not None):
             raise ValueError("单智能体模式不指定专家或专家团")
         if self.expert_roles is not None:
@@ -118,6 +129,8 @@ class TaskGateway:
         fingerprint_payload = {key: value for key, value in fingerprint_payload.items()
                                if not (key in {"expert_roles", "generation_options", "max_run_tokens", "tool_profile",
                                                "game_wiki_enabled", "game_wiki_revision"} and value is None)}
+        if fingerprint_payload.get("runtime") == "native":
+            fingerprint_payload.pop("runtime")  # Older clients omitted the native runtime selector.
         def start(metadata, identity):
             if before_start:
                 before_start()

@@ -315,7 +315,7 @@ class ToolContext:
         return self.services.storage.get_project(self.project_id)
 
     def emit(self, type: str, data: dict | None = None):
-        if data and type in {"log", "agent.message", "tool.started", "tool.completed", "tool.progress"}:
+        if data and type in {"log", "agent.delta", "agent.message", "tool.started", "tool.completed", "tool.progress"}:
             data = redact_strings(data, self.services.redact)
         if self.subagent_id:
             data = {**(data or {}), "subagent_id": self.subagent_id}

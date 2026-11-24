@@ -4,6 +4,8 @@ import { API_BASE, api, errMsg } from '../api'
 import { blankSteeringDraft, draftKey, isSteeringDraft } from '../drafts'
 import { useDraft } from '../useDraft'
 import type { Run, SteeringInput } from '../types'
+import { roleName, useMeta } from '../meta'
+import { TASK_STATUS_LABEL } from '../feed'
 import './steering.css'
 import ComposerPermissions from './ComposerPermissions'
 import { uploadAttachments, useAttachments } from './ComposerAttachments'
@@ -12,6 +14,7 @@ import { ResourceImage, ResourceLink } from './Resource'
 import { useVoiceInput } from './useVoiceInput'
 
 export function SteeringHistory({ run, active, onChanged }: { run: Run; active: boolean; onChanged: () => void }) {
+  const { roles } = useMeta()
   const [editingId, setEditingId] = useState<string | null>(null)
   const [editText, setEditText] = useState('')
   const [busyId, setBusyId] = useState<string | null>(null)
@@ -21,6 +24,14 @@ export function SteeringHistory({ run, active, onChanged }: { run: Run; active: 
   if (!items.length) return null
 
   const canModify = (item: SteeringInput) => active && item.status === 'queued' && !item.received
+  const readerNames = (item: SteeringInput) => [...new Set(item.received_by ?? [])].map(sessionId => {
+    if (sessionId.startsWith('task:')) {
+      const taskId = sessionId.split(':', 2)[1]
+      return run.tasks.find(task => task.id === taskId)?.title ?? taskId
+    }
+    if (sessionId === 'plan' || sessionId.startsWith('plan:') || sessionId.startsWith('steer:')) return '制作人'
+    return roleName(roles, sessionId)
+  })
 
   const startEdit = (item: SteeringInput) => {
     setEditingId(item.id)
@@ -64,11 +75,22 @@ export function SteeringHistory({ run, active, onChanged }: { run: Run; active: 
       {items.map(item => {
         const editable = canModify(item)
         const isEditing = editingId === item.id
+        const readers = readerNames(item)
+        const relatedTasks = (item.tasks ?? []).flatMap(id => {
+          const task = run.tasks.find(entry => entry.id === id)
+          return task ? [task] : []
+        })
+        const completedTasks = relatedTasks.filter(task => task.status === 'completed').length
+        const allRelatedTasksCompleted = relatedTasks.length > 0 && completedTasks === relatedTasks.length
         const statusLabel = item.status === 'withdrawn'
           ? '已撤回'
           : item.status === 'queued'
             ? (item.received ? '专家已读取，处理中' : '已接收，等待安排')
-            : '已安排后续任务'
+            : allRelatedTasksCompleted
+              ? `后续任务已完成（${completedTasks} 项）`
+              : relatedTasks.length > 0
+                ? `后续任务 ${completedTasks}/${relatedTasks.length} 项完成`
+                : '已安排后续任务'
         return (
           <div key={item.id} className={item.status === 'withdrawn' ? 'faint' : undefined}>
             <div className="steering-item-head">
@@ -86,6 +108,9 @@ export function SteeringHistory({ run, active, onChanged }: { run: Run; active: 
                 </span>
               )}
             </div>
+            {readers.length > 0 && <small className="steering-readers">已读取：{readers.join('、')}</small>}
+            {relatedTasks.length > 0 && <small className="steering-followups">后续任务：{relatedTasks.map(task =>
+              `${task.title} · ${TASK_STATUS_LABEL[task.status] ?? task.status}`).join('；')}</small>}
             {isEditing ? (
               <div className="steering-edit">
                 <input

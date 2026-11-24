@@ -429,10 +429,10 @@ class Agent:
             "先检查已有成果，在当前职责内调整工作，不能仅在总结中复述要求。\n\n" +
             "\n\n".join(f"[{item['seq']}] {steering_text(item)}" for item in pending)})
         self.execution["steering_seen"] = pending[-1]["seq"]
+        reader = self.ctx.session_id or self.ctx.task_id or self.role.id
         for item in pending:
             item["received"] = True
             readers = item.setdefault("received_by", [])
-            reader = self.ctx.session_id or self.ctx.task_id or self.role.id
             if reader not in readers:
                 readers.append(reader)
         self.execution.pop("repeat", None)  # 新要求下再次调用同一工具不算原地打转
@@ -446,7 +446,8 @@ class Agent:
         self.result.diagnostics["steering_revision"] = pending[-1]["seq"]
         self._checkpoint()  # The cursor and messages are persisted together before inference.
         self.ctx.emit("agent.steered", {"ids": [item["id"] for item in pending],
-                                       "revision": pending[-1]["seq"], "max_steps": self.max_steps})
+                                       "revision": pending[-1]["seq"], "max_steps": self.max_steps,
+                                       "reader": reader})
         return True
 
     def _has_steering(self) -> bool:

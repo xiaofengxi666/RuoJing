@@ -1,7 +1,7 @@
 import { accessHeaders, accessExpired } from './access.ts'
 import { RunSubmissions } from './run-submission.ts'
 import type { RuntimeOverview } from './runtime-overview.ts'
-import type { ConversationList, GenerationOptions, RunPage, RunSummary } from './types'
+import type { AgentRuntime, ConversationList, GenerationOptions, RunPage, RunSummary } from './types'
 import type { CreationStage, ValidationBrief, IterationFeedback, IterationFeedbackInput, IterationDraft } from './types'
 import type {
   CapabilityInventory, DoctorScope, DoctorTask, ProjectDoctorReport,
@@ -164,6 +164,8 @@ export const api = {
   health: () => request<{ ok: boolean; version: string }>('GET', '/api/health'),
   runtimeOverview: () => request<RuntimeOverview>('GET', '/api/runtime/overview'),
   getSettings: () => request<Settings>('GET', '/api/settings'),
+  onboarding: () => request<{ required: boolean; completed: boolean }>('GET', '/api/onboarding'),
+  completeOnboarding: () => request<{ required: boolean; completed: boolean }>('POST', '/api/onboarding/complete'),
   defaultSettings: () => request<Settings>('GET', '/api/settings/defaults'),
   models: () => request<{ models: string[] }>('GET', '/api/settings/models'),
   putSettings: (patch: SettingsPatch) => request<Settings>('PUT', '/api/settings', patch),
@@ -316,7 +318,7 @@ export const api = {
     `/api/projects/${enc(pid)}/conversations`, { source_id: sourceId }),
   activateConversation: (pid: string, cid: string) => request<ConversationList>('POST',
     `/api/projects/${enc(pid)}/conversations/${enc(cid)}/activate`),
-  createRun: (pid: string, body: { prompt: string; conversation_id?: string; queue_after_run_id?: string; mode: RunMode; tool_profile?: 'dsl_repair'; expert_roles?: string[]; generation_options?: GenerationOptions; permission_mode?: PermissionMode; expected_canvas_revision?: string | null; role?: string; skill_ids?: string[]; skill_inputs?: SkillInputValues[]; team_id?: string; quality?: GameQuality; review_plan?: boolean; goal_mode?: boolean; knowledge_enabled?: boolean; attachments?: AttachmentRef[]; workflow?: WorkflowMode; workflow_steps?: string[]; production_route?: ProductionRoute; creation_stage?: CreationStage; validation_brief?: ValidationBrief | null; feedback_id?: string }, requestId?: string) =>
+  createRun: (pid: string, body: { prompt: string; conversation_id?: string; queue_after_run_id?: string; mode: RunMode; runtime?: AgentRuntime; tool_profile?: 'dsl_repair'; expert_roles?: string[]; generation_options?: GenerationOptions; permission_mode?: PermissionMode; expected_canvas_revision?: string | null; role?: string; skill_ids?: string[]; skill_inputs?: SkillInputValues[]; team_id?: string; quality?: GameQuality; review_plan?: boolean; goal_mode?: boolean; knowledge_enabled?: boolean; attachments?: AttachmentRef[]; workflow?: WorkflowMode; workflow_steps?: string[]; production_route?: ProductionRoute; creation_stage?: CreationStage; validation_brief?: ValidationBrief | null; feedback_id?: string }, requestId?: string) =>
     runSubmissions.submit(`/api/projects/${enc(pid)}/runs`,
       { ...body, ...(body.permission_mode === 'full' ? { full_access_confirmed: true } : {}) },
       submission => request<Run>('POST', `/api/projects/${enc(pid)}/runs`, submission), requestId),
@@ -414,9 +416,10 @@ export const api = {
   remixExample: (id: string) => request<Project>('POST', `/api/examples/${enc(id)}/remix`),
 
   // Community APIs (local to this machine)
-  getCommunityPosts: (params?: { tag?: string; limit?: number; offset?: number }) => {
+  getCommunityPosts: (params?: { tag?: string; project_id?: string; limit?: number; offset?: number }) => {
     const query = new URLSearchParams()
     if (params?.tag) query.set('tag', params.tag)
+    if (params?.project_id) query.set('project_id', params.project_id)
     if (params?.limit) query.set('limit', String(params.limit))
     if (params?.offset) query.set('offset', String(params.offset))
     const qs = query.toString()
@@ -429,6 +432,14 @@ export const api = {
     project_id: string
     tags: string[]
   }) => request<CommunityPost>('POST', '/api/community/posts', body),
+  updatePost: (postId: string, body: { title: string; description: string; project_id: string; tags: string[] }) =>
+    request<CommunityPost>('PATCH', `/api/community/posts/${enc(postId)}`, body),
+  publishCommunityRelease: (postId: string, body: {
+    expected_revision: string
+    scope: 'full' | 'trial'
+    public_content_confirmed: true
+    cover: import('./types').CoverChoice | null
+  }) => request<CommunityPost>('POST', `/api/community/posts/${enc(postId)}/releases`, body),
   deletePost: (postId: string) => request<void>('DELETE', `/api/community/posts/${enc(postId)}`),
   likePost: (postId: string) => request<{ likes: number; liked: boolean }>('POST', `/api/community/posts/${enc(postId)}/like`),
   getComments: (postId: string) => request<Comment[]>('GET', `/api/community/posts/${enc(postId)}/comments`),

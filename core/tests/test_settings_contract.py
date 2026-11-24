@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from ruojing.config import DEFAULTS, validate_settings
+from ruojing.config import DEFAULTS, Settings, validate_settings
 
 
 def test_backend_defaults_round_trip_through_web_settings():
@@ -28,3 +28,17 @@ process.stdout.write(JSON.stringify(next));
     restored = json.loads(completed.stdout)
     assert restored == DEFAULTS
     assert validate_settings(restored) == DEFAULTS
+
+
+def test_jiuwenswarm_acp_settings_validate_and_round_trip(tmp_path):
+    settings = Settings(tmp_path / "settings.json")
+    updated = settings.update({"agent": {
+        "jiuwenswarm_acp_command": '"D:\\Tools\\agent-gateway-acp.exe"',
+        "jiuwenswarm_gateway_url": "wss://swarm.example.invalid:9443/acp",
+    }})
+
+    assert updated["agent"]["jiuwenswarm_acp_command"] == "D:\\Tools\\agent-gateway-acp.exe"
+    assert updated["agent"]["jiuwenswarm_gateway_url"] == "wss://swarm.example.invalid:9443/acp"
+    with pytest.raises(ValueError, match="ws:// 或 wss://"):
+        settings.update({"agent": {"jiuwenswarm_gateway_url": "https://swarm.example.invalid/acp"}})
+    assert settings.get("agent.jiuwenswarm_gateway_url") == "wss://swarm.example.invalid:9443/acp"

@@ -219,8 +219,13 @@ def attachments_prompt(items: list[dict]) -> str:
     for item in items:
         if item["kind"] == "asset":
             origin = "用户上传" if item.get("source") == "upload" else "项目已有产物"
-            lines.append(f"- 资产 {item['ref']}「{item['name']}」（{ASSET_KIND_LABEL.get(item.get('asset_kind'), '资料')}，{origin}）")
+            if item.get("asset_kind") == "image":
+                lines.append(f"- 附图「{item['name']}」（{origin}），请用 view_image 查看，asset_id={item['ref']}。")
+            else:
+                lines.append(f"- 资产 {item['ref']}「{item['name']}」（{ASSET_KIND_LABEL.get(item.get('asset_kind'), '资料')}，{origin}）")
+        elif item.get("name", "").lower().endswith((".png", ".jpg", ".jpeg", ".webp", ".gif")):
+            lines.append(f"- 工程内附图「{item['name']}」，请用 view_image 查看，path={item['ref']}。")
         else:
             lines.append(f"- 工程文件 {item['ref']}")
-    lines.append("资产用 list_assets 查看详情、import_asset 导入工程，图片可作为 generate_3d_model 的 image_asset_id；工程文件用 read_file 查看。")
+    lines.append("其他资产可用 list_assets 查看，3D 资产可用 import_asset 导入工程；工程文件用 read_file 查看。")
     return "\n".join(lines)

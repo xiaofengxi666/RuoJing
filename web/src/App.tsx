@@ -30,6 +30,7 @@ const PixelEffectsPage = lazy(() => import('./components/PixelEffectsPage'))
 const GameEffectsPage = lazy(() => import('./components/GameEffectsPage'))
 const EffectArenaPage = lazy(() => import('./components/EffectArenaPage'))
 const DevelopmentPage = lazy(() => import('./components/DevelopmentPage'))
+const FirstRunSetup = lazy(() => import('./components/FirstRunSetup'))
 
 export type View =
   | { kind: 'home'; team?: TeamProfile }
@@ -39,7 +40,7 @@ export type View =
   | { kind: 'settings'; tab?: SettingsTab }
   | { kind: 'updates' }
   | { kind: 'guide' }
-  | { kind: 'community' }
+  | { kind: 'community'; projectId?: string }
   | { kind: 'canvas' }
   | { kind: 'effects'; category?: EffectFamily | 'arena' }
   | { kind: 'development'; resource?: DevelopmentKind }
@@ -130,6 +131,7 @@ export default function App() {
   const [providers, setProviders] = useState<Providers>({ image: [], model3d: [] })
   const [llm, setLlm] = useState<LlmInfo>(null)
   const [settings, setSettings] = useState<Settings | null>(null)
+  const [onboardingRequired, setOnboardingRequired] = useState(false)
   const [changingModel, setChangingModel] = useState(false)
   const modelSavePending = useRef(false)
 
@@ -175,6 +177,7 @@ export default function App() {
   useEffect(() => {
     reloadMeta()
     reloadProjects()
+    api.onboarding().then(result => setOnboardingRequired(result.required)).catch(() => {})
   }, [reloadMeta, reloadProjects])
 
   const project = projects.find((p) => p.id === selectedPid) ?? null
@@ -455,7 +458,7 @@ export default function App() {
             ) : view.kind === 'guide' ? (
               <GuidePage onStart={() => setView({ kind: 'home' })} onSettings={(tab) => setView({ kind: 'settings', tab })} />
             ) : view.kind === 'community' ? (
-              <CommunityPage projects={projects} onOpenProject={openProject} />
+              <CommunityPage projects={projects} onOpenProject={openProject} initialProjectId={view.projectId} />
             ) : view.kind === 'canvas' ? (
               <CanvasPage projects={projects} loaded={loaded} initialPid={selectedPid} onOpenProject={openProject} onSelectProject={selectProject} onProjectCreated={p => {
                 setProjects(ps => [p, ...ps.filter(x => x.id !== p.id)])
@@ -491,6 +494,7 @@ export default function App() {
                 initialDraft={templateDraft?.pid === project.id ? templateDraft.text : undefined}
                 onInitialDraftConsumed={() => setTemplateDraft(null)}
                 onTab={(tab) => setView({ kind: 'project', tab })}
+                onPublishToCommunity={projectId => setView({ kind: 'community', projectId })}
                 onConfigure={tab => setView(tab === 'extensions' ? { kind: 'extensions' } : { kind: 'settings', tab })}
                 onForked={child => {
                   setProjects(items => [child, ...items.filter(p => p.id !== child.id)])
@@ -555,6 +559,10 @@ export default function App() {
             }}
           />
         )}
+
+        {onboardingRequired && settings && <Suspense fallback={<div className="page-loading muted" role="status">正在打开首次设置…</div>}>
+          <FirstRunSetup settings={settings} onSettingsSaved={applySettings} onComplete={() => setOnboardingRequired(false)} />
+        </Suspense>}
 
         <FloatingPet subscribe={events.subscribe} hidden={view.kind === 'home' || view.kind === 'canvas' || (view.kind === 'project' && view.tab === 'play')}
           project={project}

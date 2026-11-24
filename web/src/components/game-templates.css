@@ -12,6 +12,7 @@
 .template-card { display: flex; flex-direction: column; min-width: 0; padding: 16px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--bg-panel); }
 .template-card-top { color: var(--text-dim, #777083); font-size: 12px; }
 .template-card-top > span { display: flex; align-items: center; gap: 7px; }
+.template-origin { padding: 2px 6px; border: 1px solid var(--border); border-radius: 4px; color: var(--text); font-size: 10px; line-height: 1.2; }
 .template-card h3 { margin: 14px 0 6px; font-size: 16px; overflow-wrap: anywhere; }
 .template-card > p { margin: 0 0 14px; font-size: 13px; line-height: 1.7; color: var(--text-dim, #777083); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .template-tags { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }

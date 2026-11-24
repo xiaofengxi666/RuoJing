@@ -111,3 +111,83 @@ def test_community_rejects_unknown_project_and_invalid_input(creator):
     post = creator.post("/api/community/posts", json={"title": "x", "description": "y", "project_id": pid}).json()
     # No product saved yet, so the store is not ready even though the game is playable.
     assert post["price_cents"] is None and post["store_ready"] is False
+
+
+def test_community_releases_are_immutable_public_and_revocable(creator):
+    from fastapi.testclient import TestClient
+
+    pid = creator.post("/api/examples/neon-breakout/remix").json()["id"]
+    store = creator.app.state.services.storage
+    game = store.game_dir(pid)
+    post = creator.post("/api/community/posts", json={
+        "title": "霓虹打砖块", "description": "可公开试玩", "project_id": pid,
+    }).json()
+
+    stale_revision = store.game_revision(pid)
+    config_path = game / "trial" / "src" / "config.js"
+    store.write_game_file(pid, "trial/src/config.js", config_path.read_text("utf-8") + "\n// edit after reading revision\n")
+    stale_response = creator.post(f"/api/community/posts/{post['id']}/releases", json={
+        "expected_revision": stale_revision, "scope": "trial", "public_content_confirmed": True,
+    })
+    assert stale_response.status_code == 409
+
+    revision = store.game_revision(pid)
+    first_response = creator.post(f"/api/community/posts/{post['id']}/releases", json={
+        "expected_revision": revision, "scope": "trial", "public_content_confirmed": True,
+    })
+    assert first_response.status_code == 200, first_response.text
+    first = first_response.json()
+    first_release_id = first["latest_release"]["id"]
+    share_url = first["share_url"]
+    assert share_url.endswith(f"/community/play/{post['id']}/")
+    updated = creator.patch(f"/api/community/posts/{post['id']}", json={
+        "title": "霓虹打砖块：公开试玩", "description": "公开试玩说明已更新",
+        "project_id": pid, "tags": ["街机"],
+    })
+    assert updated.status_code == 200, updated.text
+    assert updated.json()["latest_release"]["id"] == first_release_id
+    assert updated.json()["share_url"] == share_url
+
+    anonymous = TestClient(creator.app, headers={"Authorization": ""}, follow_redirects=False)
+    redirect = anonymous.get(share_url)
+    assert redirect.status_code == 302
+    cross_site_redirect = anonymous.get(share_url, headers={
+        "Sec-Fetch-Site": "cross-site", "Referer": "https://outside.example/",
+    })
+    assert cross_site_redirect.status_code == 302
+    assert anonymous.get("/api/community/posts").status_code == 401
+    release_root = f"/community/play/{post['id']}/releases/{first_release_id}/"
+    assert redirect.headers["location"].endswith(release_root)
+    release_page = anonymous.get(release_root)
+    assert release_page.status_code == 302
+    assert release_page.headers["location"].endswith(release_root + "index.html")
+    old_asset_url = release_root + "play/src/config.js"
+    old_asset = anonymous.get(old_asset_url)
+    assert old_asset.status_code == 200
+    assert anonymous.get(old_asset_url, headers={"Origin": "null"}).status_code == 200
+    first_config = old_asset.content
+
+    store.write_game_file(pid, "trial/src/config.js", config_path.read_text("utf-8") + "\n// next release\n")
+    next_revision = store.game_revision(pid)
+    second_response = creator.post(f"/api/community/posts/{post['id']}/releases", json={
+        "expected_revision": next_revision, "scope": "trial", "public_content_confirmed": True,
+    })
+    assert second_response.status_code == 200, second_response.text
+    second = second_response.json()
+    second_release_id = second["latest_release"]["id"]
+    assert second_release_id != first_release_id
+    assert len(second["releases"]) == 2
+    assert anonymous.get(old_asset_url).content == first_config
+
+    latest_redirect = anonymous.get(share_url)
+    assert latest_redirect.status_code == 302
+    second_release_root = f"/community/play/{post['id']}/releases/{second_release_id}/"
+    assert latest_redirect.headers["location"].endswith(second_release_root)
+    latest_asset = anonymous.get(second_release_root + "play/src/config.js")
+    assert latest_asset.status_code == 200
+    assert b"next release" in latest_asset.content
+
+    assert creator.delete(f"/api/community/posts/{post['id']}").status_code == 204
+    assert anonymous.get(share_url).status_code == 404
+    assert anonymous.get(old_asset_url).status_code == 404
+    assert anonymous.get(second_release_root + "play/src/config.js").status_code == 404

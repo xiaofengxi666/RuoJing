@@ -15,8 +15,10 @@ from ruojing.runtime.team import Team
 def test_library_crud_version_conflicts_and_restart(tmp_path, monkeypatch):
     with client(tmp_path, monkeypatch) as http:
         builtins = [item for item in http.get('/api/skills').json() if not item.get('pack')]
-        assert len(builtins) == 6 and all(item['builtin'] and item['activation'] == 'always' for item in builtins)
-        assert all(item['version'] == (4 if item['id'] == 'game-art' else 3) for item in builtins)
+        assert len(builtins) == 9 and all(item['builtin'] for item in builtins)
+        on_demand = {'steam-release', 'taptap-release', 'minigame-release'}
+        assert all(item['activation'] == ('on_demand' if item['id'] in on_demand else 'always') for item in builtins)
+        assert all(item['version'] == (4 if item['id'] == 'game-art' else 1 if item['id'] in on_demand else 3) for item in builtins)
         assert http.patch('/api/skills/web-game', json={'enabled': False}).json()['enabled'] is False
         body = dict(name='项目测试方法', description='专属检查流程', instructions='先检查存档重开', roles=['qa'], engines=['web'])
         item = http.post('/api/skills', json=body).json()
@@ -37,6 +39,40 @@ def test_library_crud_version_conflicts_and_restart(tmp_path, monkeypatch):
     assert next(s for s in restarted.skills() if s['id'] == item['id'])['instructions'] == '检查键盘'
     with client(tmp_path, monkeypatch) as http:
         assert http.delete(f"/api/skills/{item['id']}?version=2").status_code == 200
+
+
+def test_taptap_release_skill_is_loaded_on_demand_for_a_publish_request(services):
+    svc = services(lambda messages, tools: reply('已完成'))
+    project = svc.storage.create_project('TapTap Android 项目', 'android', '2d')
+    skill = next(item for item in svc.library.skills() if item['id'] == 'taptap-release')
+
+    assert skill['enabled'] and skill['activation'] == 'on_demand'
+    assert 'taptap-cli' in skill['instructions'] and 'Spark' in skill['instructions']
+    snapshot = svc.library.snapshot(project, '准备 TapTap 发布', svc.settings, role='producer')
+    assert 'taptap-release' in {item['id'] for item in snapshot['skill_catalog']}
+
+
+def test_steam_release_skill_is_loaded_on_demand_for_a_publish_request(services):
+    svc = services(lambda messages, tools: reply('已完成'))
+    project = svc.storage.create_project('Steam Windows 项目', 'godot', '3d')
+    skill = next(item for item in svc.library.skills() if item['id'] == 'steam-release')
+
+    assert skill['enabled'] and skill['activation'] == 'on_demand'
+    assert all(term in skill['instructions'] for term in ('SteamPipe', 'AppID', 'BuildID', 'config.vdf'))
+    snapshot = svc.library.snapshot(project, '准备发布到 Steam', svc.settings, role='producer')
+    assert 'steam-release' in {item['id'] for item in snapshot['skill_catalog']}
+
+
+def test_minigame_release_skill_covers_platform_readiness_without_claiming_upload_support(services):
+    svc = services(lambda messages, tools: reply('已完成'))
+    project = svc.storage.create_project('Cocos 小游戏项目', 'cocos', '2d')
+    skill = next(item for item in svc.library.skills() if item['id'] == 'minigame-release')
+
+    assert skill['enabled'] and skill['activation'] == 'on_demand'
+    assert all(name in skill['instructions'] for name in ('微信小游戏', '抖音小游戏', '快手小游戏'))
+    assert '不要调用上传或发布 CLI 命令' in skill['instructions']
+    snapshot = svc.library.snapshot(project, '准备抖音小游戏发布', svc.settings, role='producer')
+    assert 'minigame-release' in {item['id'] for item in snapshot['skill_catalog']}
 
 
 def test_knowledge_publication_history_scope_and_delete(tmp_path, monkeypatch):
@@ -265,7 +301,11 @@ def test_skill_activation_defaults_legacy_data_and_always_budget(tmp_path):
         item.pop('activation')
     (tmp_path / 'library.json').write_text(json.dumps(data, ensure_ascii=False), 'utf-8')
     assert {item['activation'] for item in Library(tmp_path).skills() if not item['builtin']} == {'on_demand'}
-    assert {item['activation'] for item in Library(tmp_path).skills() if item['builtin'] and not item.get('pack')} == {'always'}
+    on_demand = {'steam-release', 'taptap-release', 'minigame-release'}
+    assert {item['activation'] for item in Library(tmp_path).skills()
+            if item['builtin'] and not item.get('pack') and item['id'] not in on_demand} == {'always'}
+    assert all(next(item for item in Library(tmp_path).skills() if item['id'] == skill_id)['activation'] == 'on_demand'
+               for skill_id in on_demand)
 
 
 def test_skill_loads_survive_restart_without_reloading(services):

@@ -20,6 +20,30 @@ Agent 返回结构化 `status`、`termination_reason`、`steps`、`artifacts`、
 
 步数用尽后的最后一次总结只描述进度，不改变未完成状态。总结与任务使用同一模型时，请求沿用上一步的工具定义以保持请求前缀不变，返回的工具调用不执行（见 token-efficiency.md）。普通专家仍可提交文字成果；文字本身不证明全部需求已实现。制作人必须使用 `submit_plan`，QA 必须使用 `report_qa`。
 
+### Claude Code CLI 单智能体运行
+
+创建器与项目聊天可选择 Claude Code。若境启动本机 Claude Code CLI，复用 CLI 已有的登录账户和模型设置；Agent 设置中的 `agent.claude_code_command` 可指定 `claude.exe` 路径，留空时从服务进程 PATH 自动搜索。若境不读取或保存 Claude 凭据。
+
+Claude Code 使用 stream-json 长驻进程协议。会话内只注册一个由若境进程处理的 SDK MCP 服务，Claude 的内置文件和命令工具关闭，MCP 工具调用回到若境 `ToolRegistry`，沿用现有权限、工具验证、事件流和恢复日志。任务状态保存 Claude CLI Session ID，后续恢复继续该会话。
+
+该运行时仅支持单智能体模式，`ask`、`auto` 和经过若境确认的 `full` 权限均由工具注册表执行。CLI 会返回 Token 用量并记入运行账本，但若境不能逐请求限制 Claude Code 的生成额度，因此 `agent.max_run_tokens` 必须为 0。费用由 CLI 账户侧计费，若境不估算 Claude Code 价格。
+
+### JiuwenSwarm ACP 单智能体运行
+
+创建器和项目聊天中的「智能体运行时」可选择 JiuwenSwarm。该选项只用于单智能体模式，后端启动本机 ACP 命令，通过 stdio JSON-RPC 连接已运行的 JiuwenSwarm Gateway；模型、登录状态和可用工具由 Gateway 管理。默认搜索 `jiuwenswarm-acp` 和 `agent-gateway-acp`，也可在设置中指定 `agent.jiuwenswarm_acp_command`。`agent.jiuwenswarm_gateway_url` 默认为 `ws://127.0.0.1:19001/acp`。
+
+ACP `session/new` 会收到若境项目的 `cwd`，提示词也会要求检查工具实际访问的工程目录。ACP 没有会话加载能力，若境的任务恢复会创建新会话，并附上上次结果和已登记的变更供其检查后继续。`agent.max_steps` 按 Gateway 发出的工具调用通知计数；取消或超过 `agent.max_task_seconds` 时，若境会发送 ACP 取消请求并结束本地进程。
+
+Gateway 是外部运行时的权限边界。此模式的创建请求使用 `permission_mode: auto`；API 拒绝 `ask` 和 `full`，因为若境不会把内置工具注册表、逐工具审批或文件版本检查应用到 Gateway 工具。ACP 权限请求目前不会进入若境的审批界面，会被拒绝；需由 Gateway 配置可直接执行的权限策略。`cwd` 只是 ACP 请求参数，不构成工作区沙箱，实际文件访问范围取决于 Gateway 版本、配置及其工具。超出 `agent.max_steps` 后若境会请求 Gateway 取消会话，但 ACP 通知抵达时对应工具可能已启动，因此这不是远端操作的硬上限。ACP 未提供可核算的 Token 用量，因此若境拒绝在 `agent.max_run_tokens` 大于 0 时启动该运行时；令该上限为 0 后，用量与费用也不会显示在若境账本中。若境专属工具没有通过 Gateway 提供给 ACP 会话。
+
+### DeepSeek Harness SDK 单智能体运行
+
+创建器的「智能体运行时」可选择 DeepSeek Harness。安装 `ruojing-core[dsh]` 后，若境通过 Harness Python SDK 在项目工作目录启动本地运行时。Agent 设置中的 Provider、Model、Profile、Base URL、API Key 和 `DSH_HOME` 独立于若境的原生模型连接；默认 Profile 为 `sdk`，默认 `DSH_HOME` 按项目隔离。恢复任务会沿用保存的 Harness Session ID 与运行时配置。
+
+此运行时只支持单智能体模式。`auto` 映射为 Harness 的 `workspace-write`，`full` 映射为 `danger-full-access` 并仍要求若境的完全访问确认；`ask` 被拒绝，因为 SDK 审批请求没有接入若境的逐工具审批和恢复流程。Harness 只使用所选 Profile 提供的工具，若境的原生游戏、媒体与 MCP 工具没有桥接到该会话。若境会记录工作目录的文件变化，但不能把未执行的引擎检查或试玩宣称为已通过。
+
+SDK 用量无法参与若境整次运行 Token 上限核算，因此 `agent.max_run_tokens` 必须为 0。超出 `agent.max_steps` 时，若境会请求结束 Harness 会话，但工具调用通知可能在工具启动后才抵达，所以该设置不是执行前的硬上限。Harness 与若境会分别保存会话状态，若境不读取或修改 Harness 的会话日志格式。
+
 计划可在 `required_artifacts` 声明必须存在的工程相对文件路径。系统在任务结束及整轮交付时检查；缺少文件会阻断下游任务。该检查证明文件存在，内容质量由 QA 和引擎检查共同评估。两个任务声明同一产出（按规范化路径比较）时，二者之间必须有直接或间接依赖，否则 `submit_plan` 拒绝计划，要求制作人补上 `depends_on` 或重新划分文件归属；这样执行顺序确定，后做的任务能拿到前者的完整交接。
 
 ## 最终 QA

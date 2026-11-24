@@ -19,6 +19,7 @@ import {
   Rocket,
   Settings2,
   Sparkles,
+  Terminal,
   Users,
   Wrench,
   Workflow,
@@ -30,7 +31,7 @@ import { useComposerSkills } from './useComposerSkills'
 import { prepareSkillInputs, selectSkill } from '../skill-inputs'
 import SkillParameterFields from './SkillParameterFields'
 import type { SkillInputValues } from '../types'
-import type { Dimension, GameQuality, Project, ProductionRoute, RunMode, Skill, TeamProfile, WorkflowMode } from '../types'
+import type { AgentRuntime, Dimension, GameQuality, Project, ProductionRoute, RunMode, Skill, TeamProfile, WorkflowMode } from '../types'
 import { productionRouteIssue, routeForEngine } from '../production-route'
 import ProductionRouteSelect from './ProductionRouteSelect'
 import CreationCapabilities, { CreationModeSelect } from './CreationCapabilities'
@@ -71,6 +72,7 @@ export type CreationRequest = {
   engine: string
   dimension: Dimension
   mode: RunMode
+  runtime?: AgentRuntime
   workflow?: WorkflowMode
   workflow_steps?: string[]
   production_route?: ProductionRoute
@@ -227,6 +229,7 @@ export default function HomePage({ projects, busy, onStart, onOpenProject, onPro
   const hasSavedQuality = useRef(localStorage.getItem(HOME_QUALITY_KEY) !== null)
   const qualityInitialized = useRef(false)
   const [mode, setMode] = useState<RunMode>(() => initialTeam ? 'team' : (localStorage.getItem(HOME_MODE_KEY) as RunMode | null) ?? 'agent')
+  const [runtime, setRuntime] = useState<AgentRuntime>('native')
   const [expertRoles, setExpertRoles] = useState<string[] | null>(null)
   const [generation, setGeneration] = useState<GenerationOptions>({ image: false, model3d: false })
   const [workflow, setWorkflow] = useState<WorkflowMode>('auto')
@@ -415,7 +418,7 @@ export default function HomePage({ projects, busy, onStart, onOpenProject, onPro
     if (!canSend || validationError) return
     setSkillMenu(null)
     setLaunched(true)
-    onStart({ prompt: prompt.trim(), permission_mode: permission.mode, creation_stage: creationStage, validation_brief: normalizeBrief(validationBrief), engine: engineId, dimension, mode, workflow, production_route: productionRoute, expert_roles: (mode === 'team' || mode === 'auto') && !teamId ? expertRoles ?? undefined : undefined, generation_options: generation, workflow_steps: workflow === 'custom' ? workflowSteps : undefined, quality: ['web', 'dsl'].includes(engineId) ? quality : undefined, role: mode === 'expert' ? role : undefined, skill_ids: preparedSkill.skill_ids, skill_inputs: preparedSkill.skill_inputs, team_id: mode === 'team' && teamId ? teamId : undefined, review_plan: runMode.reviewPlan, goal_mode: runMode.goalMode, knowledge_enabled: knowledge.enabled, attachments: attachments.items.length ? attachments.items : undefined })
+    onStart({ prompt: prompt.trim(), permission_mode: mode === 'agent' && runtime === 'jiuwenswarm' ? 'auto' : permission.mode, creation_stage: creationStage, validation_brief: normalizeBrief(validationBrief), engine: engineId, dimension, mode, runtime: mode === 'agent' ? runtime : 'native', workflow, production_route: productionRoute, expert_roles: (mode === 'team' || mode === 'auto') && !teamId ? expertRoles ?? undefined : undefined, generation_options: generation, workflow_steps: workflow === 'custom' ? workflowSteps : undefined, quality: ['web', 'dsl'].includes(engineId) ? quality : undefined, role: mode === 'expert' ? role : undefined, skill_ids: preparedSkill.skill_ids, skill_inputs: preparedSkill.skill_inputs, team_id: mode === 'team' && teamId ? teamId : undefined, review_plan: runMode.reviewPlan, goal_mode: runMode.goalMode, knowledge_enabled: knowledge.enabled, attachments: attachments.items.length ? attachments.items : undefined })
   }
 
   const godot = engines.find((e) => e.id === 'godot')
@@ -490,8 +493,18 @@ export default function HomePage({ projects, busy, onStart, onOpenProject, onPro
         <div className="composer-bar moon-toolbar">
           <div className="moon-tools">
             <ComposerPlusMenu entries={plusEntries} disabled={busy}/>
-            <ComposerPermissions value={permission.mode} onChange={permission.change} disabled={busy}/>
+            {runtime === 'jiuwenswarm' && mode === 'agent'
+              ? <span className="muted" title="工具权限由 JiuwenSwarm Gateway 管理；ACP 授权请求需在 Gateway 侧预先配置">Gateway 工具权限</span>
+              : <ComposerPermissions value={permission.mode} onChange={permission.change} disabled={busy} askDisabled={runtime === 'deepseek_harness'}/>}
             <CreationModeSelect value={mode} onChange={value => { setMode(value); if (value !== 'team') setTeamId(''); if (value === 'agent' || value === 'expert' && workflow === 'direct') setWorkflow('auto') }} disabled={busy}/>
+            {mode === 'agent' && <CreationSelect<AgentRuntime> label="智能体运行时" hint={runtime === 'jiuwenswarm' ? '需先启动 Gateway 并配置工具权限；整次运行 Token 总预算须为 0' : runtime === 'deepseek_harness' ? '使用独立 Harness SDK 与工具集；整次运行 Token 总预算须为 0' : runtime === 'claude_code' ? '使用本机 Claude Code 登录；整次运行 Token 总预算须为 0' : '选择处理此任务的智能体执行环境'} icon={Terminal} value={runtime} disabled={busy}
+              onChange={value => { setRuntime(value); if (value === 'deepseek_harness' && permission.mode === 'ask') permission.change('auto') }} options={[
+                { value: 'native', label: '若境 Agent', description: '使用若境内置运行时', icon: Blocks },
+                { value: 'codex', label: 'Codex CLI', description: '使用 Codex App Server，并通过若境工具权限执行', icon: Terminal },
+                { value: 'claude_code', label: 'Claude Code', description: '使用本机 CLI 登录，并通过若境工具权限执行', icon: Terminal },
+                { value: 'jiuwenswarm', label: 'JiuwenSwarm', description: '通过 ACP 连接已启动的 Gateway', icon: Terminal },
+                { value: 'deepseek_harness', label: 'DeepSeek Harness', description: '使用 Harness SDK 与自身提供的工具', icon: Terminal },
+              ]}/>}
             {mode !== 'agent' && expertMenu.chip}
             {runMode.chips}{knowledge.chip}
           </div>

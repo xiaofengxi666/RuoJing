@@ -16,11 +16,12 @@ export function useComposerPermission() {
   return { mode, change }
 }
 
-export default function ComposerPermissions({ value, onChange, disabled, locked = false }: {
+export default function ComposerPermissions({ value, onChange, disabled, locked = false, askDisabled = false }: {
   value: PermissionMode
   onChange?: (mode: PermissionMode) => void
   disabled?: boolean
   locked?: boolean
+  askDisabled?: boolean
 }) {
   const [confirming, setConfirming] = useState(false)
   const [acknowledged, setAcknowledged] = useState(false)
@@ -36,11 +37,11 @@ export default function ComposerPermissions({ value, onChange, disabled, locked 
   const close = () => setConfirming(false)
 
   return <>
-    <CreationSelect<PermissionMode> label="执行权限" hint={locked ? '本次任务的权限已固定，新任务开始前可重新选择' : '选择本次任务的工具审批方式'}
+    <CreationSelect<PermissionMode> label="执行权限" hint={locked ? '本次任务的权限已固定，新任务开始前可重新选择' : askDisabled ? 'DeepSeek Harness 暂不支持若境逐工具审批' : '选择本次任务的工具审批方式'}
       icon={value === 'ask' ? ShieldCheck : value === 'full' ? TriangleAlert : CirclePlay} value={value} disabled={disabled}
       onChange={select} warning={value === 'full'}
       options={[
-        { value: 'ask', label: '每次询问', icon: ShieldCheck, disabled: locked,
+        { value: 'ask', label: '每次询问', icon: ShieldCheck, disabled: locked || askDisabled,
           description: '修改工程、生成资源或调用执行工具前，逐次询问' },
         { value: 'auto', label: '自动审批', icon: CirclePlay, disabled: locked,
           description: '工程内常规操作自动执行，本机执行和未信任扩展仍需确认' },

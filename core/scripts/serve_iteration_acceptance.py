@@ -13,6 +13,7 @@ from ruojing.app import app
 from ruojing.always_on import AlwaysOn
 from ruojing.canvas_generation import CanvasGenerationJobs
 from ruojing.canvas_workflows import CanvasWorkflows
+from ruojing.onboarding import OnboardingState
 from ruojing.runtime.team import Team
 from ruojing.security import Access
 from ruojing.services import Services
@@ -32,6 +33,7 @@ class NeverModel:
 async def lifespan(application):
     application.state.access = Access()
     svc = Services.create(args.output, model=NeverModel())
+    application.state.onboarding = OnboardingState(svc.settings)
     team = Team(svc)
     async def hold(_):
         await asyncio.Event().wait()

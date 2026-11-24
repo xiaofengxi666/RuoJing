@@ -4,21 +4,45 @@ There is no online service behind this; posts live in RUOJING_HOME/community.jso
 creator can present finished games and their storefront status in one place.
 """
 import json
+import os
+import re
+import shutil
 import threading
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import FileResponse, RedirectResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from .commerce_api import read_product, readiness
 from .events import now
+from .preview import game_content_type, ordinary_file
+from .promo import CoverChoice
 from .storage import _write_json, new_id
 
 router = APIRouter(prefix="/api/community", tags=["community"])
+public_router = APIRouter(tags=["community-public"])
 AUTHOR = "本机创作者"
 MAX_POSTS = 500
 MAX_COMMENTS = 200
+MAX_RELEASES = 100
+MAX_RELEASE_BYTES = 512 * 1024 * 1024
+POST_ID = re.compile(r"^post_[a-f0-9]{12}$")
+RELEASE_ID = re.compile(r"^rel_[a-f0-9]{12}$")
 _lock = threading.Lock()
+
+
+def _clean_tags(value):
+    tags = []
+    for tag in (item.strip() for item in value):
+        if not tag:
+            continue
+        if len(tag) > 20:
+            raise ValueError("每个标签不超过 20 字")
+        if tag not in tags:
+            tags.append(tag)
+    return tags
 
 
 class PostIn(BaseModel):
@@ -31,15 +55,22 @@ class PostIn(BaseModel):
     @field_validator("tags")
     @classmethod
     def clean_tags(cls, value):
-        tags = []
-        for tag in (item.strip() for item in value):
-            if not tag:
-                continue
-            if len(tag) > 20:
-                raise ValueError("每个标签不超过 20 字")
-            if tag not in tags:
-                tags.append(tag)
-        return tags
+        return _clean_tags(value)
+
+
+class PostPatchIn(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    title: str | None = Field(default=None, min_length=1, max_length=100)
+    description: str | None = Field(default=None, min_length=1, max_length=500)
+    project_id: str | None = Field(default=None, min_length=1, max_length=80)
+    tags: list[str] | None = Field(default=None, max_length=6)
+
+    @field_validator("tags")
+    @classmethod
+    def clean_tags(cls, value):
+        if value is None:
+            return value
+        return _clean_tags(value)
 
 
 class CommentIn(BaseModel):
@@ -47,8 +78,69 @@ class CommentIn(BaseModel):
     content: str = Field(min_length=1, max_length=500)
 
 
+class ReleaseIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    expected_revision: str = Field(pattern=r"^[a-f0-9]{64}$")
+    scope: str = Field(pattern=r"^(full|trial)$")
+    public_content_confirmed: bool = Field(strict=True)
+    cover: CoverChoice | None = None
+
+    @field_validator("public_content_confirmed")
+    @classmethod
+    def require_public_confirmation(cls, value):
+        if not value:
+            raise ValueError("请确认公开当前版本内容")
+        return value
+
+
 def _path(request: Request) -> Path:
     return request.app.state.services.settings.path.parent / "community.json"
+
+
+def _release_root(request: Request) -> Path:
+    return request.app.state.services.settings.path.parent / "community_releases"
+
+
+def _public_base(request: Request) -> str:
+    configured = os.environ.get("RUOJING_COMMUNITY_PUBLIC_URL", "").strip().rstrip("/")
+    if not configured:
+        return str(request.base_url).rstrip("/")
+    try:
+        parsed = urlsplit(configured)
+        if (parsed.scheme not in {"http", "https"} or not parsed.hostname or parsed.username or parsed.password
+                or parsed.path not in {"", "/"} or parsed.query or parsed.fragment):
+            raise ValueError
+    except ValueError:
+        raise HTTPException(500, "RUOJING_COMMUNITY_PUBLIC_URL 必须是无路径的 HTTP(S) 根地址") from None
+    return configured
+
+
+def _post_id(value: str) -> str:
+    if not POST_ID.fullmatch(value):
+        raise HTTPException(404, "作品不存在或已撤下")
+    return value
+
+
+def _release_record(post: dict, release_id: str) -> dict:
+    if not RELEASE_ID.fullmatch(release_id):
+        raise HTTPException(404, "作品版本不存在或已撤下")
+    release = next((item for item in post.get("releases", []) if item.get("id") == release_id), None)
+    if not release:
+        raise HTTPException(404, "作品版本不存在或已撤下")
+    return release
+
+
+def _release_url(base: str, post_id: str, release_id: str) -> str:
+    return f"{base}/community/play/{post_id}/releases/{release_id}/"
+
+
+def _release_view(base: str, post_id: str, release: dict) -> dict:
+    result = {key: release[key] for key in
+              ("id", "version", "revision", "source_revision", "scope", "created_at") if key in release}
+    result["url"] = _release_url(base, post_id, release["id"])
+    if release.get("cover"):
+        result["cover_url"] = result["url"] + "cover.jpg"
+    return result
 
 
 def _read(path: Path) -> dict:
@@ -79,15 +171,24 @@ def _view(request: Request, post: dict, data: dict) -> dict:
     except (KeyError, OSError, ValueError, HTTPException):
         pass  # The project was removed or its external folder is unavailable.
     comments = sum(1 for comment in data["comments"] if comment["post_id"] == post["id"])
-    return {**post, **store, "author": AUTHOR, "preview_url": None, "comments": comments}
+    base = _public_base(request)
+    releases = [_release_view(base, post["id"], release) for release in post.get("releases", [])]
+    latest = releases[-1] if releases else None
+    return {**post, **store, "author": AUTHOR, "preview_url": None, "comments": comments,
+            "releases": releases, "latest_release": latest,
+            "share_url": f"{base}/community/play/{post['id']}/" if latest else None,
+            "cover_url": latest.get("cover_url") if latest else None}
 
 
 @router.get("/posts")
-def list_posts(request: Request, tag: str | None = None, limit: int = 50, offset: int = 0):
+def list_posts(request: Request, tag: str | None = None, project_id: str | None = None,
+               limit: int = 50, offset: int = 0):
     data = _read(_path(request))
     posts = sorted(data["posts"], key=lambda post: post["updated_at"], reverse=True)
     if tag:
         posts = [post for post in posts if tag in post["tags"]]
+    if project_id:
+        posts = [post for post in posts if post["project_id"] == project_id]
     limit, offset = max(1, min(limit, 100)), max(0, offset)
     return [_view(request, post, data) for post in posts[offset:offset + limit]]
 
@@ -127,6 +228,69 @@ def publish(body: PostIn, request: Request):
     return _view(request, post, data)
 
 
+@router.patch("/posts/{post_id}")
+def update_post(post_id: str, body: PostPatchIn, request: Request):
+    storage = request.app.state.services.storage
+    with _lock:
+        data = _read(_path(request))
+        post = _post(data, post_id)
+        if body.project_id is not None and body.project_id != post["project_id"]:
+            raise HTTPException(409, "作品所属项目不能更改")
+        try:
+            storage.get_project(post["project_id"])
+        except KeyError:
+            raise HTTPException(404, "项目不存在") from None
+        changes = body.model_dump(exclude_unset=True)
+        if not changes or any(value is None for value in changes.values()):
+            raise HTTPException(422, "请至少更新一项作品资料")
+        post.update(changes, updated_at=now())
+        _write_json(_path(request), data)
+    return _view(request, post, data)
+
+
+@router.post("/posts/{post_id}/releases")
+def publish_release(post_id: str, body: ReleaseIn, request: Request):
+    post_id = _post_id(post_id)
+    path = _path(request)
+    with _lock:
+        data = _read(path)
+        post = _post(data, post_id)
+        if len(post.get("releases", [])) >= MAX_RELEASES:
+            raise HTTPException(400, f"每个作品最多保留 {MAX_RELEASES} 个发布版本")
+        project_id = post["project_id"]
+        title, description = post["title"], post["description"]
+
+    release_id = new_id("rel")
+    destination = _release_root(request) / post_id / release_id
+    from .community_release_artifacts import create_release_snapshot
+    metadata = create_release_snapshot(request.app.state.services.storage, project_id, body.expected_revision,
+        body.scope, destination, body.cover, title=title, description=description)
+    release = {"id": release_id, "revision": metadata["revision"],
+               "source_revision": metadata["source_revision"], "scope": metadata["scope"],
+               "created_at": now(), "files": metadata["files"], **({"cover": metadata["cover"]} if metadata.get("cover") else {})}
+    release_size = sum(item.get("size", 0) for item in metadata["files"])
+    try:
+        with _lock:
+            data = _read(path)
+            post = _post(data, post_id)
+            releases = post.setdefault("releases", [])
+            if post["project_id"] != project_id:
+                raise HTTPException(409, "作品所属项目已更改")
+            if len(releases) >= MAX_RELEASES:
+                raise HTTPException(400, f"每个作品最多保留 {MAX_RELEASES} 个发布版本")
+            used = sum(sum(item.get("size", 0) for item in release_item.get("files", [])) for release_item in releases)
+            if used + release_size > MAX_RELEASE_BYTES:
+                raise HTTPException(400, "作品发布版本总资源不能超过 512 MiB")
+            release["version"] = f"v{len(releases) + 1}"
+            releases.append(release)
+            post["updated_at"] = now()
+            _write_json(path, data)
+    except Exception:
+        shutil.rmtree(destination, ignore_errors=True)
+        raise
+    return _view(request, post, data)
+
+
 @router.delete("/posts/{post_id}", status_code=204)
 def unpublish(post_id: str, request: Request):
     path = _path(request)
@@ -136,6 +300,8 @@ def unpublish(post_id: str, request: Request):
         data["posts"] = [post for post in data["posts"] if post["id"] != post_id]
         data["comments"] = [comment for comment in data["comments"] if comment["post_id"] != post_id]
         _write_json(path, data)
+    if POST_ID.fullmatch(post_id):
+        shutil.rmtree(_release_root(request) / post_id, ignore_errors=True)
 
 
 @router.post("/posts/{post_id}/like")
@@ -170,3 +336,38 @@ def add_comment(post_id: str, body: CommentIn, request: Request):
         data["comments"].append(comment)
         _write_json(path, data)
     return {**comment, "author": AUTHOR}
+
+
+@public_router.get("/community/play/{post_id}")
+@public_router.get("/community/play/{post_id}/")
+def share_current(post_id: str, request: Request):
+    post_id = _post_id(post_id)
+    post = _post(_read(_path(request)), post_id)
+    releases = post.get("releases", [])
+    if not releases:
+        raise HTTPException(404, "作品尚无公开版本")
+    return RedirectResponse(_release_url(_public_base(request), post_id, releases[-1]["id"]), status_code=302)
+
+
+@public_router.get("/community/play/{post_id}/releases/{release_id}")
+@public_router.get("/community/play/{post_id}/releases/{release_id}/")
+def share_release(post_id: str, release_id: str, request: Request):
+    post_id = _post_id(post_id)
+    post = _post(_read(_path(request)), post_id)
+    _release_record(post, release_id)
+    return RedirectResponse(_release_url(_public_base(request), post_id, release_id) + "index.html", status_code=302)
+
+
+@public_router.get("/community/play/{post_id}/releases/{release_id}/{asset:path}")
+def read_release_asset(post_id: str, release_id: str, asset: str, request: Request):
+    post_id = _post_id(post_id)
+    post = _post(_read(_path(request)), post_id)
+    release = _release_record(post, release_id)
+    allowed = {item.get("path") for item in release.get("files", [])}
+    if asset != "index.html" and asset not in allowed:
+        raise HTTPException(404, "作品资源不存在")
+    try:
+        source = ordinary_file(_release_root(request) / post_id / release_id, asset)
+    except (ValueError, OSError):
+        raise HTTPException(404, "作品资源不存在") from None
+    return FileResponse(source, media_type=game_content_type(source), content_disposition_type="inline")

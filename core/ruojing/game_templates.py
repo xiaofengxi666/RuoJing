@@ -96,12 +96,20 @@ class TemplateSkill(SkillInput):
 
 class TemplateOrigin(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    kind: Literal["project", "builtin"] = "project"
     project_id: str
     project_name: str
     version_id: str
     run_id: str | None
     revision: str = Field(pattern=r"^[a-f0-9]{64}$")
-    accepted: Literal[True] = True
+    accepted: bool = True
+
+    @model_validator(mode="after")
+    def check_acceptance_source(self):
+        expected = self.kind == "project"
+        if self.accepted != expected:
+            raise ValueError("模板来源类型与验收状态不符")
+        return self
 
 
 class TemplateRecord(TemplateFields):
@@ -134,6 +142,7 @@ class GameTemplates:
         self.services = services
         self.storage = services.storage
         self.root = filesystem_path(self.storage.root.parent / "templates")
+        self.builtin_root = Path(__file__).with_name("game_starters")
         self.root.mkdir(parents=True, exist_ok=True)
 
     def _directory(self, identity):
@@ -147,11 +156,28 @@ class GameTemplates:
     @staticmethod
     def public(record):
         return {**record.model_dump(exclude={"files"}), "file_count": len(record.files),
-                "size": sum(item.size for item in record.files.values())}
+                "size": sum(item.size for item in record.files.values()),
+                "is_builtin": record.source.kind == "builtin"}
+
+    def _builtin(self, identity):
+        directory = self.builtin_root / identity
+        metadata_path = directory / "template.json"
+        game_root = directory / "game"
+        is_link = lambda path: path.is_symlink() or getattr(path, "is_junction", lambda: False)()
+        if (is_link(directory) or not metadata_path.is_file() or is_link(metadata_path)
+                or not game_root.is_dir() or is_link(game_root)):
+            return None
+        record = TemplateRecord.model_validate_json(metadata_path.read_text("utf-8"))
+        if record.id != identity or record.source.kind != "builtin":
+            raise ValueError("内置模板元数据无效")
+        return record
 
     def get(self, identity):
         path = self._directory(identity) / "template.json"
         if not path.is_file():
+            builtin = self._builtin(identity)
+            if builtin is not None:
+                return builtin
             raise KeyError(identity)
         record = TemplateRecord.model_validate_json(path.read_text("utf-8"))
         if record.id != identity:
@@ -161,6 +187,10 @@ class GameTemplates:
     def list(self):
         with self.storage._lock:
             items = [self.public(self.get(path.parent.name)) for path in self.root.glob("tpl_*/template.json")]
+            for path in self.builtin_root.glob("tpl_*/template.json"):
+                record = self._builtin(path.parent.name)
+                if record is not None:
+                    items.append(self.public(record))
         return sorted(items, key=lambda item: (item["created_at"], item["id"]), reverse=True)
 
     def sources(self, pid):
@@ -231,7 +261,10 @@ class GameTemplates:
             return self.public(record)
 
     def files(self, record):
-        root = self._directory(record.id) / "game"
+        if record.source.kind == "builtin":
+            root = self.builtin_root / record.id / "game"
+        else:
+            root = self._directory(record.id) / "game"
         files = {}
         for name, entry in record.files.items():
             path = safe_join(root, name)
@@ -245,7 +278,9 @@ class GameTemplates:
 
     def remove(self, identity):
         with self.storage._lock:
-            self.get(identity)
+            record = self.get(identity)
+            if record.source.kind == "builtin":
+                raise ValueError("内置模板不能移除")
             shutil.rmtree(self._directory(identity))
 
     @staticmethod
@@ -259,9 +294,12 @@ class GameTemplates:
             changes.append(body.changes)
         if not changes:
             return ""
+        validation_note = ("来源版本的验收不代表本轮修改已经通过验收。"
+                           if record.source.kind == "project"
+                           else "这个内置模板只提供起始工程，复制后的项目仍需重新校验与试玩。")
         return (f"在已复制的「{record.name}」游戏工程上继续改造，保留未要求变更的玩法。\n\n"
                 + "\n".join(changes) + (f"\n\n模板使用说明：\n{record.instructions}" if record.instructions else "")
-                + "\n\n完成后重新校验并试玩；来源版本的验收不代表本轮修改已经通过。")
+                + f"\n\n完成后重新校验并试玩；{validation_note}")
 
     def remix(self, identity, body: TemplateRemix):
         with self.storage._lock:
@@ -284,7 +322,8 @@ class GameTemplates:
                             template_id=record.id, template_name=record.name, source_skill_id=skill.source_id,
                             source_skill_version=skill.source_version, actor="user"))
                 self.storage.update_project(pid, template_source=dict(id=record.id, name=record.name,
-                    source_revision=record.source.revision, source_version_id=record.source.version_id))
+                    source_revision=record.source.revision, source_version_id=record.source.version_id,
+                    source_kind=record.source.kind))
                 self.storage.history.capture(pid, kind="template", label=f"从模板创建：{record.name}")
             except Exception:
                 self.storage.discard_project_copy(project, parent_directory)

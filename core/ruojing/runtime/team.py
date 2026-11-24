@@ -318,11 +318,13 @@ class Team:
               expert_roles: list[str] | None = None, generation_options: dict | None = None,
               max_run_tokens: int | None = None, verification: dict | None = None, tool_profile: str | None = None,
               skill_inputs: list[dict] | None = None, game_wiki_enabled: bool | None = None,
-              game_wiki_revision: str | None = None) -> dict:
+              game_wiki_revision: str | None = None, runtime: str = "native") -> dict:
         if max_run_tokens is not None and (type(max_run_tokens) is not int or not 1 <= max_run_tokens <= 100_000_000):
             raise ValueError("运行 Token 总预算须为 1 至 100000000 的整数")
         if permission_mode not in {"ask", "auto", "full"}:
             raise ValueError("权限模式须为 ask、auto 或 full")
+        if runtime == "jiuwenswarm" and permission_mode != "auto":
+            raise ValueError("JiuwenSwarm 工具权限由 Gateway 管理，请使用 Gateway 权限配置")
         if permission_mode == "full" and not full_access_confirmed:
             raise ValueError("启用完全访问前必须明确确认本机文件与命令执行风险")
         project = self.services.storage.get_project(pid)
@@ -358,6 +360,14 @@ class Team:
             raise ValueError("指定专家与制作方式不兼容：HTML 请选网页工程师，Blender 请选 3D 建模师或自动安排")
         if mode not in {"agent", "auto", "team", "expert"}:
             raise ValueError("制作模式须为 agent、auto、team 或 expert")
+        if runtime not in {"native", "codex", "claude_code", "jiuwenswarm", "deepseek_harness"}:
+            raise ValueError("未知智能体运行时")
+        if runtime in {"codex", "claude_code", "jiuwenswarm", "deepseek_harness"} and mode != "agent":
+            labels = {"codex": "Codex CLI", "claude_code": "Claude Code CLI", "jiuwenswarm": "JiuwenSwarm ACP",
+                      "deepseek_harness": "DeepSeek Harness"}
+            raise ValueError(f"{labels[runtime]} 运行时仅支持单智能体模式")
+        if runtime == "deepseek_harness" and permission_mode == "ask":
+            raise ValueError("DeepSeek Harness 暂不支持若境逐工具审批，请切换为自动或完全访问权限")
         if mode == "agent" and (role or team_id or expert_roles is not None):
             raise ValueError("单智能体模式不指定专家或专家团")
         if expert_roles is None and mode in {"auto", "team"} and not team_id and development_team is None:
@@ -458,7 +468,8 @@ class Team:
                         item["roles"] = [*item["roles"], "agent"]
         if profile:
             context["team"] = profile
-        run = dict(id=identity or new_id("run"), project_id=pid, prompt=prompt, mode=mode, role=role, status="queued",
+        run = dict(id=identity or new_id("run"), project_id=pid, prompt=prompt, mode=mode, runtime=runtime,
+                   role=role, status="queued",
                    skill_ids=list(dict.fromkeys(skill_ids)) if skill_ids is not None else None,
                    team_id=team_id, quality=selected_quality, goal_mode=bool(goal_mode), attachments=attached,
                    knowledge_enabled=knowledge_enabled, workflow=workflow, permission_mode=permission_mode,
@@ -527,11 +538,20 @@ class Team:
             # 计划确认：制作人提交计划后暂停，等用户批准或提出修改意见再执行；目标模式下自动持续执行。
             run["review_plan"] = bool(review_plan) and not bool(goal_mode)
         run["runtime_settings"] = self.services.settings.section("agent")
+        run["runtime_settings"].pop("deepseek_harness_api_key", None)
         if max_run_tokens is not None:
             run["runtime_settings"]["max_run_tokens"] = max_run_tokens
         if brief and brief.get("max_tokens"):
             configured = int(run["runtime_settings"].get("max_run_tokens", 0) or 0)
             run["runtime_settings"]["max_run_tokens"] = min(configured, brief["max_tokens"]) if configured else brief["max_tokens"]
+        if runtime == "codex" and int(run["runtime_settings"].get("max_run_tokens", 0) or 0) > 0:
+            raise ValueError("Codex CLI 无法遵守若境的 Token 总上限，请将 Token 上限设为 0 后重试")
+        if runtime == "claude_code" and int(run["runtime_settings"].get("max_run_tokens", 0) or 0) > 0:
+            raise ValueError("Claude Code CLI 无法在单次生成中强制执行若境的 Token 总上限，请将 Token 上限设为 0 后重试")
+        if runtime == "jiuwenswarm" and int(run["runtime_settings"].get("max_run_tokens", 0) or 0) > 0:
+            raise ValueError("JiuwenSwarm ACP 未提供可核算的 Token 用量，无法遵守若境的 Token 总上限；请将 Token 上限设为 0 后重试")
+        if runtime == "deepseek_harness" and int(run["runtime_settings"].get("max_run_tokens", 0) or 0) > 0:
+            raise ValueError("DeepSeek Harness 无法遵守若境的 Token 总上限，请将 Token 上限设为 0 后重试")
         run["steering"] = []
         run.update(runtime_version=1, phase="plan", resume_count=0, session_usage={}, recovery={"replans": 0, "fixes": 0})
         if project["engine"] in BROWSER_ENGINES:
@@ -1953,6 +1973,10 @@ class Team:
         if ctx.state.get("qa_self_playtest"):
             system += "\n本次未选择独立体验官。由你自行调用 play_game 和 review_playtest 收集当前版本的交互与截图证据，再提交 report_qa；不能把未验证的项目标为通过。"
         brief = self._brief(run, task)
+        reopen = task.get("session_resume")
+        if run.get("runtime") == "jiuwenswarm" and reopen:
+            reopen = {**reopen, "previous_result": task.get("result", ""),
+                      "artifacts": task.get("artifacts", []), "changes": task.get("changes", [])}
         max_steps = run.get("production", {}).get("max_steps", int(run.get("runtime_settings", {}).get("max_steps", 24)))
         if task.get("peer_review"):
             system += "\n\n本次职责覆盖普通制作职责：仅独立交叉复核已完成产出，禁止修改工程。先读取下列范围的当前源码，按关注点提交 report_peer_review；不另写设计文件、不执行最终 QA。"
@@ -1966,7 +1990,13 @@ class Team:
         try:
             result = await self._task_worker.execute(spec, role, ctx, system=system, prompt=brief,
                                                      max_steps=max_steps, stop_tools=stop_tools,
-                                                     reopen=task.get("session_resume"))
+                                                     reopen=reopen, runtime=run.get("runtime", "native"),
+                                                     codex_thread_id=task.get("codex_thread_id"),
+                                                     on_codex_thread=lambda thread_id: self._save_codex_thread(run, task, thread_id),
+                                                     claude_code_session_id=task.get("claude_code_session_id"),
+                                                     on_claude_code_session=lambda session_id: self._save_claude_code_session(run, task, session_id),
+                                                     deepseek_harness_session_id=task.get("deepseek_harness_session_id"),
+                                                     on_deepseek_harness_session=lambda session_id: self._save_deepseek_harness_session(run, task, session_id))
         except RecoveryRequired as error:
             partial = error.task_result
             task.update(status="pending", finished_at=None, steps=partial.steps,
@@ -2006,6 +2036,24 @@ class Team:
             # Keep this slot running through task_end until the gate pauses or completes it.
             task.update(status="running", review_pending=True)
         self._task_changed(run, task)
+
+    def _save_codex_thread(self, run, task, thread_id):
+        if task.get("codex_thread_id") == thread_id:
+            return
+        task["codex_thread_id"] = thread_id
+        self._save(run)
+
+    def _save_claude_code_session(self, run, task, session_id):
+        if task.get("claude_code_session_id") == session_id:
+            return
+        task["claude_code_session_id"] = session_id
+        self._save(run)
+
+    def _save_deepseek_harness_session(self, run, task, session_id):
+        if task.get("deepseek_harness_session_id") == session_id:
+            return
+        task["deepseek_harness_session_id"] = session_id
+        self._save(run)
 
     async def _recover(self, run: dict, project: dict) -> None:
         """Unfinished work goes back to the producer; a failed final QA verdict becomes fix tasks.
@@ -2268,6 +2316,8 @@ class Team:
                 except KeyError:
                     raise ValueError(f"附件资产不存在：{item['ref']}") from None
                 entry = dict(kind="asset", ref=asset["id"], name=asset["name"], asset_kind=asset["kind"], source=asset["source"])
+                if asset["kind"] == "image":
+                    entry.update(url=asset["url"], preview_url=asset.get("preview_url"))
             else:
                 root = storage.game_dir(pid).resolve()
                 path = safe_join(root, item["ref"])

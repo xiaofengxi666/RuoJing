@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Download, ExternalLink, LoaderCircle, Store } from 'lucide-react'
+import { Download, ExternalLink, LoaderCircle, Store, Users } from 'lucide-react'
 import type { CoverChoice, Project, PromoInfo } from '../types'
 import { errMsg } from '../api'
 import { downloadPublication, publicationInfo, type PublicationInfo } from '../publishing'
@@ -8,7 +8,7 @@ import Modal from './Modal'
 import PromoPoster from './PromoPoster'
 import './publishing.css'
 
-export default function PublishDialog({ project, active, onClose, onCommerce }: { project: Project; active: boolean; onClose: () => void; onCommerce: () => void }) {
+export default function PublishDialog({ project, active, onClose, onCommerce, onCommunity }: { project: Project; active: boolean; onClose: () => void; onCommerce: () => void; onCommunity: () => void }) {
   const [info, setInfo] = useState<PublicationInfo | null>(null)
   const [scope, setScope] = useState<'full' | 'trial'>('trial')
   const [confirmed, setConfirmed] = useState(false)
@@ -53,6 +53,7 @@ export default function PublishDialog({ project, active, onClose, onCommerce }: 
     finally { setBusy(false) }
   }
   return <Modal wide title="发布作品" onClose={() => { if (!busy) onClose() }} footer={<>
+    <button type="button" className="secondary" disabled={busy || active} onClick={onCommunity}><Users size={15}/>发布到社区</button>
     {project.engine === 'web' && <button type="button" className="secondary" disabled={busy} onClick={onCommerce}><Store size={15}/>付费发布</button>}
     <button type="button" className="primary" disabled={!info || !!info.issues.length || !confirmed || busy || active} onClick={() => void download()}>
       {busy ? <LoaderCircle size={15} className="spin"/> : <Download size={15}/>}{busy ? '正在打包…' : '下载独立部署包'}

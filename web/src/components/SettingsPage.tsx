@@ -138,7 +138,27 @@ export default function SettingsPage({ initialTab, onSaved }: { initialTab?: Set
     if (tab === 'video') content = <Group title="OpenAI 兼容 Videos API" description="用于画布中的视频生成节点，支持文字提示和首帧图片。填写服务商提供的模型名称，画幅与时长须为该模型支持的选项。">{secret('video.openai.api_key')}<div className="pref-form-grid">{input('video.openai.base_url', 'Base URL')}{input('video.openai.model', '视频模型名称')}</div><p className="pref-hint">服务需支持 POST /videos 提交、GET /videos/:id 查询及 GET /videos/:id/content 下载。生成的视频会保存在项目素材中。</p></Group>
     if (tab === 'engines' && original) content = <EngineSettings value={form.engines} savedValue={original.engines} onChange={(key, value) => set(`engines.${key}`, value)} onDetected={fillDetectedPaths}/>
     if (tab === 'agent') content = <><Group title="执行范围" description="剩余 4 步时提醒收尾。初始不少于 8 步且近期有新产出时，按初始步数续跑，自动续跑后最多 100 步；设为 0 可关闭。用量、时长预算跨续跑累计，执行中的工具在安全边界停止。单任务预算以任务为单位；整次运行预算由所有专家共享，0 关闭；额度不足会保留成果并暂停，可在运行卡片中提高总预算后继续。"><div className="pref-form-grid">{number('agent.max_steps', '单任务初始步数', 1, 100)}{number('agent.max_continuations', '有进展时自动续跑次数', 0, 3)}{number('agent.max_task_output_tokens', '单任务累计输出 Token 预算', 1024, 2000000, 1024)}{number('agent.max_task_seconds', '单任务运行时长预算（秒）', 60, 14400, 60)}{number('agent.max_fix_rounds', 'QA 最大修复轮数', 0, 5)}{number('agent.max_replans', '失败后重新规划轮数', 0, 3)}{number('agent.max_run_tokens', '整次运行 Token 总预算（0 关闭）', 0, 100000000, 100000)}</div></Group><Group title="对照实验开关" description="默认关闭，保持原有流程。建议先设好整次运行 Token 总预算，再用固定需求对比开启前后的完成率、未缓存输入与试玩验收结果。"><Toggle label="按需加载低频工具" hint="先显示常用工具和验收工具。需要导出、打包或生成素材等能力时，专家可先查询目录，再加载完整参数。" checked={form.agent.on_demand_tools} onChange={v => set('agent.on_demand_tools', v)}/><Toggle label="自动安排的 Web 需求直接制作" hint="仅影响制作方式为「自动选择技术」的 Web 运行：跳过制作人规划，由网页工程师直接制作，试玩与 QA 照常执行。HTML 程序化路线原本就直接制作。" checked={form.agent.auto_direct_web} onChange={v => set('agent.auto_direct_web', v)}/><div className="pref-form-grid">{number('agent.max_session_resumes', '步数用完后原会话续跑次数（0 改为重新规划）', 0, 3)}</div><p className="pref-hint">步数用完且上一段有新的写入或成功校验时，在原会话追加一轮初始步数，不另开会话从头读取工程；没有新进展、用完次数或仍未完成时，按原规则重新规划。用量、时长预算跨续跑累计。</p></Group><Group title="长任务与恢复" description="历史超过预算时保存完整记录并自动整理。字符预算不等同于模型 Token 上限，小上下文模型建议调低。"><div className="pref-form-grid">{number('agent.context_budget', '上下文字符预算', 16000, 2000000, 1000)}{number('agent.max_parallel_tools', '每任务并行读取上限', 1, 16)}{number('llm.max_retries', '模型暂时失败重试次数', 0, 8)}{number('llm.max_stream_retries', '输出中断重新生成次数', 0, 5)}{number('llm.max_rate_limit_retries', '限流与过载等待重试次数', 0, 12)}{number('llm.post_tool_first_event_timeout', '工具后首个模型事件等待（秒，0 自动）', 0, 900)}</div><p className="pref-hint">网络故障、输出中断和限流分别计数。限流或过载等待用尽后保留检查点并暂停，可稍后继续；输出中途断开时丢弃不完整内容并整段重新生成（工具只在完整回复后执行）。余额或额度耗尽不重试。工具执行后若模型只发心跳、迟迟没有思考、正文或工具调用，超过等待秒数即整段重发（计入输出中断次数），每次重发等待翻倍；设为 0 时按本机近期观测到的首事件延迟自动标定，样本不足时沿用整体超时。重试可能增加模型用量。相同工具错误重复出现时，专家会收到纠错提示。</p></Group><Group title="并发控制" description="配置同一时间执行的任务、模型调用和本机进程上限。"><div className="pref-form-grid">{[['tasks', '专家任务'], ['llm', 'LLM 请求'], ['image', '图片生成'], ['model3d', '3D 生成'], ['blender', 'Blender 进程'], ['engine', '引擎进程']].map(([key, name]) => <div key={key}>{number(`concurrency.${key}`, name, 1, 16)}</div>)}</div></Group></>
-    if (tab === 'agent') content = <>{content}<Group title="动态子代理" description="专家可以委派一层只读调查，结果自动返回父任务。子代理共享整轮和父阶段的 Token 预算；本节限制每个子代理的执行规模。设数量为 0 可关闭，保存后用于新运行。">
+    if (tab === 'agent') content = <>{content}<Group title="Claude Code CLI" description="使用本机 Claude Code CLI 及其登录账户，不需要在若境中保存 Claude API Key。CLI 负责模型选择与登录，若境负责工具权限和项目工具。">
+      <div className="pref-form-grid">
+        {input('agent.claude_code_command', 'CLI 可执行文件', '留空自动搜索 claude。若应用未找到命令，可填写 claude.exe 的完整路径。')}
+      </div>
+      <p className="pref-hint">先在命令行运行 claude auth login 完成登录。Claude Code 运行时只提供若境工具，不会直接开放文件或命令行工具；使用前须将整次运行 Token 总预算设为 0。</p>
+    </Group><Group title="DeepSeek Harness" description="安装 ruojing-core[dsh] 后，可在单智能体模式使用 DeepSeek Harness Python SDK。模型访问采用此处独立配置的 Provider 与 Model；默认 DSH_HOME 按项目隔离，可指定已有 Harness 主目录以复用自定义 profile 和插件。">
+      <div className="pref-form-grid">
+        {input('agent.deepseek_harness_provider', 'Provider', '默认 deepseek-official。自定义 Provider 需在指定 DSH_HOME 的 SDK profile 中配置。')}
+        {input('agent.deepseek_harness_model', 'Model', '默认 deepseek-v4-flash。')}
+        {input('agent.deepseek_harness_profile', 'Profile', '默认 sdk。需在 DSH_HOME 中预先配置该 profile。')}
+        {input('agent.deepseek_harness_base_url', 'Base URL', '可留空沿用 DeepSeek Harness 环境或 profile 配置。')}
+        {secret('agent.deepseek_harness_api_key')}
+        {input('agent.deepseek_harness_dsh_home', 'DSH_HOME', '留空时每个项目单独保存 Harness 会话与设置。')}
+      </div>
+    </Group><Group title="JiuwenSwarm ACP" description="单智能体运行可通过 ACP 连接已启动的 JiuwenSwarm Gateway；模型、登录和工具权限沿用 Gateway 配置。ACP 授权请求需在 Gateway 侧预先配置。命令留空时自动搜索 ACP 可执行文件。">
+      <div className="pref-form-grid">
+        {input('agent.jiuwenswarm_acp_command', 'ACP 可执行文件', '留空自动搜索 agent-gateway-acp 或 jiuwenswarm-acp。需要时填写该可执行文件的完整路径。')}
+        {input('agent.jiuwenswarm_gateway_url', 'Gateway ACP 地址', '默认 ws://127.0.0.1:19001/acp。需先启动 JiuwenSwarm Gateway。')}
+      </div>
+      <p className="pref-hint">JiuwenSwarm ACP 未提供可核算的 Token 用量；使用该运行时前须将整次运行 Token 总预算设为 0。</p>
+    </Group><Group title="动态子代理" description="专家可以委派一层只读调查，结果自动返回父任务。子代理共享整轮和父阶段的 Token 预算；本节限制每个子代理的执行规模。设数量为 0 可关闭，保存后用于新运行。">
       <div className="pref-form-grid">
         {number('agent.max_subagents', '每个专家任务最多委派数量（0 关闭）', 0, 8)}
         {number('concurrency.subagents', '子代理全局并发上限', 1, 16)}

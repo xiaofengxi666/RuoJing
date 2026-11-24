@@ -4,6 +4,7 @@ import { fmtTime } from '../api'
 import type { FeedItem } from '../feed'
 import { roleColor, roleName, useMeta } from '../meta'
 import type { Task } from '../types'
+import Markdown from './Markdown'
 
 type Props = {
   items: FeedItem[]
@@ -101,7 +102,9 @@ export default function ActivityFeed({ items, tasks, taskFilter, active, onClear
                       <strong>{w.name}</strong>
                       <time>{clock(it.ts)}</time>
                     </div>
-                    <div className={'feed-text' + (it.streaming ? ' streaming' : '')}>{it.text}</div>
+                    <div className={'feed-text' + (it.streaming ? ' streaming' : '')}>
+                      {it.streaming ? it.text : <Markdown content={it.text} className="feed-markdown" />}
+                    </div>
                   </div>
                 )
               case 'tool':

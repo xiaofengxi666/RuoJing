@@ -23,6 +23,14 @@ Core 是一个本地 FastAPI 服务（默认 `http://127.0.0.1:8765`），前端
 
 文件票据绑定完整路径与查询参数，仅 GET/HEAD、有效期 300 秒；WebSocket 票据绑定项目、有效期 30 秒、仅使用一次。票据随 `__ticket` 查询参数提交，不能替代其他接口的主凭据。`/play/` 返回独立只读预览地址（3600 秒），不会在创作来源执行游戏。参见 [安全边界与部署说明](creator-security.md)。
 
+## 社区作品发布
+
+`POST /api/community/posts` 创建或更新项目的社区资料；`PATCH /api/community/posts/{post_id}` 局部更新标题、描述和标签。两者都需要创作凭据。发布静态试玩版本时，使用 `POST /api/community/posts/{post_id}/releases` 并提交当前 `expected_revision`、`scope`（`trial` 或 `full`）和 `public_content_confirmed: true`，可选传入当前版本封面。只接受现有发布校验支持的 Web 与 DSL 项目。每次发布都会把白名单文件复制为独立版本快照。
+
+帖子响应包含 `latest_release`、`releases`、`share_url` 和可选的 `cover_url`。访客无需创作凭据即可打开 `GET /community/play/{post_id}/`；稳定链接跳转到最新版本，版本 URL 保持不变。撤回社区作品会删除所有版本文件，并让稳定链接与历史版本链接返回 404。发布版本不会替换项目文件。
+
+默认分享地址使用当前服务的请求地址。若 Core 部署在 HTTPS 反向代理之后，可将 `RUOJING_COMMUNITY_PUBLIC_URL` 设为对外根域名。桌面版 Core 默认只监听本机回环地址，因此默认链接只能在运行若境的电脑上访问；配置公网域名不会自动开放本机端口或创建公网服务。
+
 ## 基础
 
 | 方法 | 路径 | 说明 |
@@ -275,7 +283,7 @@ type BuildResult = { ok: boolean; action: string; log: string; artifacts: string
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| POST | `/api/projects/{pid}/runs` | 接受 `prompt`、`mode`（auto/team/expert）、`role`、`team_id`、`skill_ids`、`quality`、`review_plan`、`goal_mode`、`knowledge_enabled`、`attachments`，及可选的 `request_id`、`channel` → `Run`。团队/自动模式开启计划确认且未开启目标模式时进入 `awaiting_approval`；附件最多 10 个，`asset` 引用资产 id、`file` 引用工程内相对路径，不存在或越界返回 400；保存版本快照并注入专家上下文 |
+| POST | `/api/projects/{pid}/runs` | 接受 `prompt`、`mode`、`runtime`、`role`、`team_id`、`skill_ids`、`quality`、`review_plan`、`goal_mode`、`knowledge_enabled`、`attachments`，及可选的 `request_id`、`channel` → `Run`。`runtime` 支持 `native`、`codex`、`claude_code`、`jiuwenswarm`、`deepseek_harness`，外部运行时仅支持 `mode: agent`；团队/自动模式开启计划确认且未开启目标模式时进入 `awaiting_approval`；附件最多 10 个，`asset` 引用资产 id、`file` 引用工程内相对路径，不存在或越界返回 400；保存版本快照并注入专家上下文 |
 | GET | `/api/projects/{pid}/runs` | `Run[]`（不含 events，也不读取各运行的事件日志） |
 | GET | `/api/projects/{pid}/runs/page?limit=30&cursor=...` | `{items: RunSummary[], next_cursor: string\|null}`；limit 1–100，按 `(created_at,id)` 倒序；摘要省略上下文、任务结果及事件，文本最多 1000 字符；无效/跨项目游标返回 400，limit 越界返回 422 |
 | GET | `/api/projects/{pid}/runs/active` | 全部 queued/planning/running/awaiting_approval/interrupted 的 `RunSummary[]`，不受历史分页限制 |
@@ -296,7 +304,7 @@ type Task = { id: string; role: string; title: string; instructions: string; dep
               playtests?: PlaytestEvidence[]; experience?: ExperienceReport;
               changes?: {path: string; deleted: boolean; size: number; edits: number}[];
               result: string; error: string; artifacts: string[]; started_at: string|null; finished_at: string|null };
-type Run = { id: string; project_id: string; prompt: string; mode: "team"|"expert"; role: string|null;
+type Run = { id: string; project_id: string; prompt: string; mode: "agent"|"auto"|"team"|"expert"; runtime?: "native"|"codex"|"claude_code"|"jiuwenswarm"|"deepseek_harness"; role: string|null;
              tool_profile?: "dsl_repair";
              skill_ids: string[]|null;
              status: "queued"|"planning"|"running"|"completed"|"incomplete"|"failed"|"cancelled"|"interrupted";
@@ -310,6 +318,12 @@ type Run = { id: string; project_id: string; prompt: string; mode: "team"|"exper
 type SteeringInput = { id: string; seq: number; text: string; created_at: string; updated_at?: string;
                        status: "queued"|"scheduled"|"withdrawn"; received?: boolean; tasks: string[] };
 ```
+
+`runtime` 省略或传 `native` 时使用若境运行时；`jiuwenswarm` 通过 `agent.jiuwenswarm_acp_command` 和 `agent.jiuwenswarm_gateway_url` 启动本机 ACP stdio 客户端并连接 Gateway，默认命令自动搜索 `jiuwenswarm-acp`、`agent-gateway-acp`，默认地址为 `ws://127.0.0.1:19001/acp`。Gateway 必须已启动。该运行时只支持单智能体模式，`permission_mode` 只接受 `auto`，且 `agent.max_run_tokens` 必须为 0，因为 ACP 没有可核算的 Token 用量。Gateway 自己管理模型、登录、工具和权限；若境内置工具权限与工作区隔离不作用于 Gateway。提交的项目 `cwd` 不保证成为 Gateway 工具的沙箱边界。超出 `agent.max_steps` 后会请求 ACP 取消，但已启动的远端工具可能继续执行。详见 [专家运行时](expert-runtime.md#jiuwenswarm-acp-单智能体运行)。
+
+`claude_code` 启动本机 Claude Code CLI，复用该 CLI 的登录账户和模型选择，不需要在若境保存 Claude API Key。可在 Agent 设置的 `agent.claude_code_command` 指定可执行文件，留空时自动搜索 `claude`。该运行时只支持单智能体模式，使用 Claude Code stream-json 协议和宿主内 MCP 桥接。Claude 的内置文件与命令工具被禁用，所有工具调用由若境 `ToolRegistry` 校验权限并记录。运行用量从 CLI 结果读取，但若境不能在单轮生成中硬性截断总 Token，因此 `agent.max_run_tokens` 必须为 0。详见 [Claude Code CLI 单智能体运行](expert-runtime.md#claude-code-cli-单智能体运行)。
+
+`deepseek_harness` 使用可选依赖 `ruojing-core[dsh]` 和 DeepSeek Harness Python SDK。Agent 设置分别配置 Provider、Model、Profile、Base URL、API Key 与 `DSH_HOME`。仅支持单智能体模式；`auto` 使用 Harness `workspace-write`，`full` 仍要求若境完全访问确认，`ask` 暂不支持。运行只可调用 Harness Profile 提供的工具，不包含若境原生工具与 MCP 桥接。SDK 用量不能核算若境总 Token 预算，因此 `agent.max_run_tokens` 必须为 0；超出 `agent.max_steps` 时会请求结束 Harness 会话，但工具调用通知可能在工具启动后才抵达。详见 [DeepSeek Harness SDK 单智能体运行](expert-runtime.md#deepseek-harness-sdk-单智能体运行)。
 
 `skill_ids` 省略或为 `null` 时沿用自动匹配；`[]` 表示本次不使用 Skill；非空列表仅使用所选技能，按顺序去重，最多 106 项。已删除、停用、引擎不兼容或不适用于本次专家的选择返回 400。任务保存选择及技能内容版本快照，后续修改不影响已创建的任务。
 

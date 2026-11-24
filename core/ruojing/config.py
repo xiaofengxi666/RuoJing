@@ -14,7 +14,7 @@ from .credentials import SecretFilter, settings_secrets
 from .quality import Quality
 
 MASK = "***"
-SECRET_KEYS = {"api_key"}
+SECRET_KEYS = {"api_key", "deepseek_harness_api_key"}
 
 DEFAULTS = {
     "llm": {"base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1", "api_key": "", "model": "qwen-plus",
@@ -56,6 +56,11 @@ DEFAULTS = {
     "agent": {"max_steps": 24, "max_fix_rounds": 2, "context_budget": 160000,
               "max_parallel_tools": 4, "max_context_retries": 3,
               "max_task_output_tokens": 262144, "max_task_seconds": 1800,
+              "claude_code_command": "", "jiuwenswarm_acp_command": "",
+              "jiuwenswarm_gateway_url": "ws://127.0.0.1:19001/acp",
+              "deepseek_harness_provider": "deepseek-official", "deepseek_harness_model": "deepseek-v4-flash",
+              "deepseek_harness_profile": "sdk",
+              "deepseek_harness_base_url": "", "deepseek_harness_api_key": "", "deepseek_harness_dsh_home": "",
               "max_subagents": 4, "max_subagent_steps": 8, "max_subagent_output_tokens": 8192,
               "max_subagent_seconds": 300,
               # 0 disables the run-level cap; prompt + completion tokens across the whole run.
@@ -263,6 +268,62 @@ def validate_settings(data: dict) -> dict:
                                     ("llm", "temperature", 0, 2), ("llm", "max_tokens", 256, 131072)):
         if not low <= data[section][key] <= high:
             raise ValueError(f"{section}.{key} 必须在 {low}–{high} 之间")
+    claude_command = data["agent"]["claude_code_command"].strip().strip('"').strip()
+    if len(claude_command) > 2000 or any(ord(char) < 32 for char in claude_command):
+        raise ValueError("Claude Code CLI 路径须为不超过 2000 字且不含控制字符的文本")
+    data["agent"]["claude_code_command"] = claude_command
+    acp_command = data["agent"]["jiuwenswarm_acp_command"].strip().strip('"').strip()
+    if len(acp_command) > 2000 or any(ord(char) < 32 for char in acp_command):
+        raise ValueError("JiuwenSwarm ACP 命令须为不超过 2000 字且不含控制字符的文本")
+    data["agent"]["jiuwenswarm_acp_command"] = acp_command
+    gateway_url = data["agent"]["jiuwenswarm_gateway_url"].strip()
+    from urllib.parse import urlsplit
+    parsed_gateway = urlsplit(gateway_url)
+    try:
+        parsed_gateway.port
+    except ValueError:
+        raise ValueError("JiuwenSwarm Gateway URL 的端口无效") from None
+    if (len(gateway_url) > 2000 or parsed_gateway.scheme not in {"ws", "wss"} or not parsed_gateway.hostname
+            or parsed_gateway.username or parsed_gateway.password or parsed_gateway.query or parsed_gateway.fragment
+            or "\\" in gateway_url or any(ord(char) < 33 for char in gateway_url)):
+        raise ValueError("JiuwenSwarm Gateway URL 须为不含凭据、查询参数或片段的 ws:// 或 wss:// 地址")
+    data["agent"]["jiuwenswarm_gateway_url"] = gateway_url.rstrip("/")
+    dsh = data["agent"]
+    provider = dsh["deepseek_harness_provider"].strip()
+    if not provider or len(provider) > 64 or not provider[0].islower() or not provider[0].isascii() or any(
+            not (char.isascii() and (char.islower() or char.isdigit() or char in "_-")) for char in provider):
+        raise ValueError("DeepSeek Harness Provider 须为小写字母开头的标识符")
+    dsh["deepseek_harness_provider"] = provider
+    dsh_model = dsh["deepseek_harness_model"].strip()
+    if not dsh_model or len(dsh_model) > 200 or any(ord(char) < 32 for char in dsh_model):
+        raise ValueError("DeepSeek Harness Model 须为 1–200 个字符")
+    dsh["deepseek_harness_model"] = dsh_model
+    profile = dsh["deepseek_harness_profile"].strip()
+    if (not profile or len(profile) > 64 or not profile[0].isascii() or not profile[0].islower()
+            or any(not (char.isascii() and (char.islower() or char.isdigit() or char in "_-"))
+                   for char in profile)):
+        raise ValueError("DeepSeek Harness Profile 须为小写字母开头的标识符")
+    dsh["deepseek_harness_profile"] = profile
+    dsh_url = dsh["deepseek_harness_base_url"].strip()
+    if dsh_url:
+        parsed_dsh_url = urlsplit(dsh_url)
+        try:
+            parsed_dsh_url.port
+        except ValueError:
+            raise ValueError("DeepSeek Harness Base URL 的端口无效") from None
+        if (parsed_dsh_url.scheme not in {"http", "https"} or not parsed_dsh_url.hostname
+                or parsed_dsh_url.username or parsed_dsh_url.password or parsed_dsh_url.query
+                or parsed_dsh_url.fragment or "\\" in dsh_url
+                or any(ord(char) < 33 for char in dsh_url)):
+            raise ValueError("DeepSeek Harness Base URL 须为不含凭据、查询参数或片段的 HTTP(S) 地址")
+        dsh["deepseek_harness_base_url"] = dsh_url.rstrip("/")
+    api_key = dsh["deepseek_harness_api_key"]
+    if len(api_key) > 8192 or any(ord(char) < 33 or ord(char) > 126 for char in api_key):
+        raise ValueError("DeepSeek Harness API Key 须为不含空白的 ASCII 字符")
+    dsh_home = dsh["deepseek_harness_dsh_home"].strip().strip('"')
+    if len(dsh_home) > 2000 or any(ord(char) < 32 for char in dsh_home):
+        raise ValueError("DeepSeek Harness DSH_HOME 须为不超过 2000 字且不含控制字符的路径")
+    dsh["deepseek_harness_dsh_home"] = dsh_home
     limits = []
     if len(data["llm"].get("model_limits", [])) > 50 or len(data["llm"].get("model_prices", [])) > 50:
         raise ValueError("模型能力表与价格表各最多 50 条")

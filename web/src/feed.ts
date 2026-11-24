@@ -1,4 +1,4 @@
-import { TERMINAL_RUN_STATUSES, TERMINAL_TASK_STATUSES, type KnowledgeRead, type Run, type RunStatus, type RuoEvent, type SkillLoad, type Task, type TaskStatus, type TeamNote } from './types.ts'
+import { TERMINAL_RUN_STATUSES, TERMINAL_TASK_STATUSES, type KnowledgeRead, type Run, type RunStatus, type RuoEvent, type SkillLoad, type SteeringInput, type Task, type TaskStatus, type TeamNote } from './types.ts'
 
 export const TASK_STATUS_LABEL: Record<TaskStatus, string> = {
   pending: '等待',
@@ -268,8 +268,18 @@ export function reduceRun(run: Run, ev: RuoEvent): Run {
     case 'agent.steered': {
       // 专家读取后不能再编辑或撤回；后端只在读取时推送这条事件，这里同步标记，按钮立即变灰而不是等 409。
       const ids = new Set(Array.isArray(d.ids) ? d.ids.map(String) : [])
-      if (!run.steering?.some(item => ids.has(item.id) && !item.received)) return run
-      return { ...run, steering: run.steering.map(item => ids.has(item.id) ? { ...item, received: true } : item) }
+      const steering = run.steering ?? []
+      const reader = typeof d.reader === 'string' && d.reader ? d.reader : null
+      const needsUpdate = (item: SteeringInput) => ids.has(item.id)
+        && (!item.received || !!reader && !item.received_by?.includes(reader))
+      if (!steering.some(needsUpdate)) return run
+      return { ...run, steering: steering.map(item => {
+        if (!ids.has(item.id)) return item
+        const receivedBy = reader && !item.received_by?.includes(reader)
+          ? [...(item.received_by ?? []), reader]
+          : item.received_by
+        return { ...item, received: true, received_by: receivedBy }
+      }) }
     }
     case 'skill.loaded': {
       const loads = run.skill_loads ?? []

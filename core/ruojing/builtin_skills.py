@@ -63,4 +63,37 @@ BUILTIN_SKILLS = [
 3. 记录设备、版本、最短路线、预期与实见及证据编号。修复后在新版本按原路复验，再走相邻正常路。一次自动试玩能证明操作发生，不能代表真人喜好或长线乐趣；主观建议与阻断问题分列。
 
 交付：体验官用 report_experience，QA 用 report_qa，制作人不代验。必需项缺证据不通过；已有同版证据能回答问题，不为可选打磨重复评审。"""),
+    dict(id="steam-release", name="Steam 发布与 SteamPipe", version=1, activation="on_demand",
+         description="检查 Steamworks 商店与本地构建准备，使用官方 SteamPipe 流程，并对每次远端写入单独确认。",
+         roles=["producer"], engines=["godot", "aot", "wechat", "android", "cocos", "unity", "unreal"], instructions="""适用：创作者明确要求准备将当前游戏发布或更新到 Steam。
+
+流程
+1. 核对当前引擎、平台支持的原生构建目标、可运行构建产物、AppID、Steamworks app/depot/package 配置、启动项及商店页状态。没有受支持的原生构建路径时说明需要的转换或移植，不把网页试玩包直接当作 Steam 成品。
+2. 通过 Steamworks 官方文档和本机 Steamworks SDK 的 ContentBuilder 核实 SteamPipe 配置、VDF 字段、内容映射及目标 depots。已有 app_build VDF 先检查 AppID、ContentRoot、DepotID、路径和排除项。Preview 模式只校验映射，不上传；命令及本机路径必须以已安装 SDK 和官方文档为准，不猜参数。
+3. 发布准备需覆盖商店页资料、图形素材、启动项、操作系统与语言 depots、package 关联、开发者测试包、Game Build 清单和商店页审核。Steam Direct、首发等待期、Coming Soon 与审核时限等要求会调整，按 Steamworks 当前官方页面核实后报告，不硬编码旧时限。
+4. 不索取或读取密码、Steam Guard 信息或 config.vdf 登录令牌，不提交任何凭据。需要登录时由创作者在本机使用权限最小化的 Steamworks 构建账号完成交互式认证；凭据不得写入工程或输出。
+5. 修改 Steamworks 配置、上传构建、将构建设为 beta 分支、切换 default 分支、提交任一审核或正式 Release App 都会影响远端状态。每项操作先说明已核实的准确命令或页面操作、AppID、depot/分支及后果，再用 ask_user 等待创作者单独确认；一次确认不覆盖后续步骤。不得自动发布到 default 或触发正式发售。
+6. 只依据 Steamworks/SteamCMD 实际返回报告 AppID、BuildID、分支、审核或发售状态。BuildID 只证明构建上传登记成功，不表示玩家分支已更新；beta 分支验证、default 上线、店页与构建审核、正式发售分别报告。
+
+交付：本地构建与内容映射检查、商店/depots/packages 缺项、待确认的具体远端步骤，以及各步骤的真实状态。"""),
+    dict(id="taptap-release", name="TapTap 发布与送审", version=1, activation="on_demand",
+         description="使用 TapTap 官方 CLI 检查游戏发布准备、商店资料、Spark 版本绑定、预检与送审，并在每次远端写入前取得明确确认。",
+         roles=["producer"], engines=["godot", "aot", "wechat", "android", "cocos", "unity", "unreal"], instructions="""适用：仅在创作者明确要求将当前游戏发布到 TapTap 时使用。
+
+流程
+1. 先检查当前引擎、现有工程、可用的正式构建方式和已有构建产物。区分本地构建成功与 TapTap 已发布；判断目标应使用商店版本还是 Spark 版本，不确定时先询问。
+2. 盘点商店页名称、简介、分类、图标、截图、包名、版本号及隐私材料。沿用可验证的现有资料，把缺项列给创作者，不编造内容或应用标识。
+3. 只使用 TapTap 官方 taptap-cli。若当前权限允许运行本机命令，先查阅 CLI 自带帮助并核对具体子命令与参数，不猜命令。CLI 未安装、未登录或本次任务没有相应权限时，停止远端操作并说明创作者需要完成的准备。不得索取或读取密码、令牌、Cookie 或 CLI 凭据文件。
+4. 创建或修改商店页、上传构建、绑定 Spark 版本、提交预检或送审都会影响 TapTap 远端状态。每一步先说明准确命令、目标及后果，再用 ask_user 等待创作者明确同意；未获同意时停在准备阶段。不得把一次同意扩展为后续不同写入的授权。
+5. 仅依据 CLI 的实际返回报告应用标识、构建版本、预检或审核状态。失败、待审核或未运行的步骤必须明确保留原状态。"""),
+    dict(id="minigame-release", name="小游戏平台发布准备", version=1, activation="on_demand",
+         description="检查微信、抖音、快手小游戏的工程兼容性、官方工具、构建材料和发布要求，不猜测平台命令或伪造发布结果。",
+         roles=["producer"], engines=["godot", "aot", "wechat", "android", "cocos", "unity", "unreal"], instructions="""适用：创作者明确选择微信小游戏、抖音小游戏或快手小游戏。
+
+流程
+1. 先核对当前引擎、工程类型、目标平台导出能力、AppID 与已有构建材料。不能仅凭项目名称推断工程可直接发布；不兼容时说明所需转换或移植工作并询问创作者。
+2. 微信工程使用现有微信适配。对 compileType=game 只运行源码检查和 engine_export(target="preview") 编译预览，不要调用上传或发布 CLI 命令。页面自动化不适用于小游戏；不得报告为已实机验收。正式上传与送审交由创作者在微信开发者工具完成，并准备准确的材料与操作清单。
+3. 抖音与快手尚无若境专用导出器或发布 CLI。只有工程自身已有经验证的平台导出目标时才检查该产物；如需安装官方 SDK/工具或运行 CLI，先确认当前任务权限，再只查阅厂商官方帮助与本机可用状态，不猜命令、不改写工程配置来伪造兼容性。没有受支持的导出路径时停止并给出兼容性结论、官方手工步骤或移植清单。
+4. 商店资料、AppID、图标、截图、隐私材料与版本号只沿用已核实内容，不编造信息，不索取密码、令牌或 Cookie。
+5. 对微信以外的远端写入，以及任何平台资料修改、上传、版本提交或送审，每一步先说明准确官方操作、目标和后果，再用 ask_user 等待创作者明确确认。仅依据官方工具的实际返回报告状态。"""),
 ]

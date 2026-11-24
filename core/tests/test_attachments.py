@@ -42,12 +42,14 @@ def test_run_attachments_are_validated_and_reach_the_expert_prompt(tmp_path, mon
         refs = [dict(kind="asset", ref=asset["id"]), dict(kind="file", ref="src\\main.js"), dict(kind="asset", ref=asset["id"])]
         run = http.post(runs, json={**body, "attachments": refs}).json()
         assert run["attachments"] == [
-            dict(kind="asset", ref=asset["id"], name="hero.png", asset_kind="image", source="upload"),
+            dict(kind="asset", ref=asset["id"], name="hero.png", asset_kind="image", source="upload",
+                 url=asset["url"], preview_url=asset["preview_url"]),
             dict(kind="file", ref="src/main.js", name="main.js"),
         ]
         for _ in range(50):
             if seen:
                 break
             asyncio.run(asyncio.sleep(0.05))
-        assert seen and "# 用户附件" in seen[0] and asset["id"] in seen[0] and "工程文件 src/main.js" in seen[0]
+        assert seen and "# 用户附件" in seen[0] and asset["id"] in seen[0]
+        assert "请用 view_image 查看" in seen[0] and "工程文件 src/main.js" in seen[0]
         http.post(f"/api/runs/{run['id']}/cancel")

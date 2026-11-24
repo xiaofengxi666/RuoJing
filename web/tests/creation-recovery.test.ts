@@ -6,7 +6,7 @@ import type { Project, Run } from '../src/types.ts'
 const project = { id: 'project_one', name: 'Original project' } as Project
 const run = { id: 'original_run' } as Run
 const attempt = (): CreationAttempt => ({ version: 1, id: 'stable_request', uploaded: {}, error: '', request: {
-  prompt: 'Original game and constraints', engine: 'web', dimension: '2d', mode: 'agent', quality: 'low',
+  prompt: 'Original game and constraints', engine: 'web', dimension: '2d', mode: 'agent', runtime: 'codex', quality: 'low',
   generation_options: { image: false, model3d: false },
   attachments: [1, 2].map(number => ({ key: `upload_${number}`, name: `${number}.txt`, kind: 'upload', file: new File([String(number)], `${number}.txt`) })),
 } })
@@ -22,8 +22,9 @@ test('a partial upload failure resumes the original project and only the unfinis
       if (item.key === 'upload_2' && secondUploads++ === 0) throw new Error('upload interrupted')
       return { kind: 'asset' as const, ref: item.key }
     },
-    run: async (_pid: string, body: { attachments: { ref: string }[] }, requestId: string) => {
+    run: async (_pid: string, body: { attachments: { ref: string }[]; runtime?: string }, requestId: string) => {
       assert.deepEqual(body.attachments.map(item => item.ref), ['upload_1', 'upload_2'])
+      assert.equal(body.runtime, 'codex')
       assert.equal(requestId, 'stable_request')
       return run
     },
@@ -56,6 +57,7 @@ test('a lost run response keeps the frozen settings, uploaded references and req
   })
   assert.equal(bodies[0], bodies[1])
   assert.equal(saved.body?.quality, 'low')
+  assert.equal(saved.body?.runtime, 'codex')
   assert.deepEqual(saved.body?.generation_options, { image: false, model3d: false })
 })
 

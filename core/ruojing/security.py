@@ -89,26 +89,40 @@ class CreatorBoundary:
         host = headers.get(b"host", b"").decode("latin1")
         own = origin(scheme + "://" + host)
         configured = os.environ.get("RUOJING_CREATOR_ORIGINS", "http://127.0.0.1:5173,http://localhost:5173")
-        allowed = {own, *(origin(item.strip()) for item in configured.split(","))} - {""}
+        public_url = os.environ.get("RUOJING_COMMUNITY_PUBLIC_URL", "").strip()
+        public_origin = origin(public_url) if public_url else ""
+        allowed = {own, public_origin, *(origin(item.strip()) for item in configured.split(","))} - {""}
         protected = scope["type"] == "websocket" or scope["path"].startswith(("/api/", "/files/", "/play/")) or scope["path"] in {"/docs", "/redoc", "/openapi.json"}
         source = origin(request_origin or headers.get(b"referer", b"").decode("latin1"))
         scope.setdefault("state", {})["creator_origin"] = source if source in allowed else own
         trusted_hosts = {item.strip().lower() for item in os.environ.get(
             "RUOJING_CREATOR_HOSTS", "127.0.0.1,localhost,::1").split(",")}
+        if public_url:
+            try:
+                configured_url = urlsplit(public_url)
+                if configured_url.hostname:
+                    trusted_hosts.add(configured_url.hostname.lower())
+            except ValueError:
+                pass
         try:
-            host_denied = urlsplit(scheme + "://" + host).hostname not in trusted_hosts
+            request_url = urlsplit(scheme + "://" + host)
+            host_denied = request_url.hostname not in trusted_hosts
             server_port = (scope.get("server") or (None, 80))[1]
-            host_denied = host_denied or urlsplit(own).port != server_port
+            request_port = request_url.port or (443 if scheme == "https" else 80)
+            public_host = bool(public_origin and origin(scheme + "://" + host) == public_origin)
+            host_denied = host_denied or (request_port != server_port and not public_host)
         except ValueError:
             host_denied = True
-        denied = host_denied or bool(request_origin) and origin(request_origin) not in allowed
         # The public entry page can be opened from another site; this grants no API access.
         entry_navigation = (scope["type"] == "http" and scope["method"] in {"GET", "HEAD"}
             and scope["path"] in {"/", "/index.html"}
             and headers.get(b"sec-fetch-mode") == b"navigate"
             and headers.get(b"sec-fetch-dest") == b"document")
+        community_navigation = (scope["type"] == "http" and scope["method"] in {"GET", "HEAD"}
+            and scope["path"].startswith("/community/play/"))
+        denied = host_denied or bool(request_origin) and origin(request_origin) not in allowed and not community_navigation
         # Forms, images, frames and protected navigations may omit Origin. Check their source too.
-        if not request_origin and not entry_navigation and headers.get(b"sec-fetch-site") in {b"cross-site", b"same-site"}:
+        if not request_origin and not entry_navigation and not community_navigation and headers.get(b"sec-fetch-site") in {b"cross-site", b"same-site"}:
             denied = denied or origin(headers.get(b"referer", b"").decode("latin1")) not in allowed
         access = getattr(scope["app"].state, "access", None)
         if access is None:
@@ -156,6 +170,7 @@ class CreatorBoundary:
         async def guarded_send(message):
             if message["type"] == "http.response.start":
                 extra = [(b"x-content-type-options", b"nosniff"), (b"referrer-policy", b"no-referrer"), (b"cache-control", b"no-store")]
+                community_play = scope["type"] == "http" and scope["path"].startswith("/community/play/")
                 if protected:
                     # Approved development UIs also load images/models with no-CORS requests.
                     policy = b"cross-origin" if capability or source in allowed and source != own else b"same-origin"
@@ -164,9 +179,31 @@ class CreatorBoundary:
                 if request_origin and not denied and protected:
                     extra += [(b"access-control-allow-origin", request_origin.encode("latin1")), (b"vary", b"Origin"),
                               (b"access-control-expose-headers", b"Content-Disposition")]
+                if community_play:
+                    extra += [(b"access-control-allow-origin", b"*"),
+                              (b"cross-origin-resource-policy", b"cross-origin"),
+                              (b"content-security-policy", b"default-src http: https: data: blob:; "
+                               b"script-src http: https: data: blob: 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval'; "
+                               b"style-src http: https: data: 'unsafe-inline'; img-src http: https: data: blob:; "
+                               b"media-src http: https: data: blob:; font-src http: https: data:; "
+                               b"connect-src http: https: ws: wss: data: blob:; worker-src http: https: blob:; "
+                               b"frame-src http: https: data: blob:; object-src 'none'; base-uri 'none'; form-action 'none'; "
+                               b"frame-ancestors 'none'")]
                 # Artifacts may contain active HTML/SVG. Never execute them with creator authority,
                 # even when opened directly instead of through the Play panel.
-                if scope["path"] == "/mcp-app-sandbox.html":
+                game_asset = community_play and bool(re.search(
+                    r"/releases/rel_[a-f0-9]{12}/play/", scope["path"]))
+                if game_asset:
+                    extra[-1] = (b"content-security-policy", b"sandbox allow-scripts allow-pointer-lock; "
+                                 b"default-src http: https: data: blob:; "
+                                 b"script-src http: https: data: blob: 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval'; "
+                                 b"style-src http: https: data: 'unsafe-inline'; img-src http: https: data: blob:; "
+                                 b"media-src http: https: data: blob:; font-src http: https: data:; "
+                                 b"connect-src http: https: ws: wss: data: blob:; worker-src http: https: blob:; "
+                                 b"frame-src http: https: data: blob:; object-src 'none'; base-uri 'none'; form-action 'none'")
+                elif community_play:
+                    pass
+                elif scope["path"] == "/mcp-app-sandbox.html":
                     # Only this fixed relay runs UI code. Its nested srcdoc inherits the sandbox and network policy.
                     extra += [(b"content-security-policy", b"sandbox allow-scripts; default-src 'none'; "
                                b"script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; "

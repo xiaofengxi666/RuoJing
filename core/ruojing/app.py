@@ -34,7 +34,7 @@ from .promo_api import router as promo_router
 from .history_api import router as history_router
 from .examples_api import router as examples_router
 from .templates_api import router as templates_router
-from .community_api import router as community_router
+from .community_api import public_router as community_public_router, router as community_router
 from .canvas_api import require_canvas_revision, router as canvas_router
 from .canvas_generation import CanvasGenerationJobs, router as canvas_generation_router
 from .canvas_workflows import CanvasWorkflows, router as canvas_workflow_router
@@ -57,6 +57,7 @@ from .runtime.team import Team
 from .quality import Quality
 from .iteration import CreationStage, ValidationBrief
 from .services import Services
+from .onboarding import OnboardingState
 from .visual import VisualDecision
 from .security import Access, CreatorBoundary, RESOURCE_API
 from .preview import ordinary_file
@@ -68,6 +69,7 @@ async def lifespan(app: FastAPI):
     app.state.access = Access()
     services = Services.create()
     app.state.services = services
+    app.state.onboarding = OnboardingState(services.settings)
     app.state.canvas_generations = CanvasGenerationJobs(services)
     app.state.canvas_workflows = CanvasWorkflows(services, app.state.canvas_generations)
     app.state.team = Team(services)
@@ -118,6 +120,7 @@ app.include_router(history_router)
 app.include_router(examples_router)
 app.include_router(templates_router)
 app.include_router(community_router)
+app.include_router(community_public_router)
 app.include_router(canvas_router)
 app.include_router(canvas_generation_router)
 app.include_router(canvas_workflow_router)
@@ -204,6 +207,16 @@ async def resource_url(request: Request, body: ResourceIn):
 @app.get("/api/settings")
 async def get_settings(request: Request):
     return services(request).settings.masked()
+
+
+@app.get("/api/onboarding")
+async def get_onboarding(request: Request):
+    return request.app.state.onboarding.status()
+
+
+@app.post("/api/onboarding/complete")
+async def complete_onboarding(request: Request):
+    return request.app.state.onboarding.complete()
 
 
 @app.put("/api/settings")

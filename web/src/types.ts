@@ -150,7 +150,7 @@ export type Settings = {
     cocos_source: string
   }
   concurrency: { tasks: number; subagents: number; llm: number; image: number; model3d: number; blender: number; engine: number }
-  agent: { max_steps: number; max_fix_rounds: number; max_replans: number; context_budget: number; max_parallel_tools: number; llm_compaction: boolean; max_context_retries: number; max_continuations: number; max_task_output_tokens: number; max_task_seconds: number; max_run_tokens: number; max_session_resumes: number; auto_direct_web: boolean; on_demand_tools: boolean; max_subagents: number; max_subagent_steps: number; max_subagent_output_tokens: number; max_subagent_seconds: number }
+  agent: { max_steps: number; max_fix_rounds: number; max_replans: number; context_budget: number; max_parallel_tools: number; llm_compaction: boolean; max_context_retries: number; max_continuations: number; max_task_output_tokens: number; max_task_seconds: number; max_run_tokens: number; max_session_resumes: number; auto_direct_web: boolean; on_demand_tools: boolean; claude_code_command: string; jiuwenswarm_acp_command: string; jiuwenswarm_gateway_url: string; deepseek_harness_provider: string; deepseek_harness_model: string; deepseek_harness_profile: string; deepseek_harness_base_url: string; deepseek_harness_api_key: string; deepseek_harness_dsh_home: string; max_subagents: number; max_subagent_steps: number; max_subagent_output_tokens: number; max_subagent_seconds: number }
   creation: { engine: EngineId; dimension: Dimension; mode: RunMode; quality: GameQuality; project_directory: string }
   appearance: { theme: 'light' | 'dark' | 'system'; reduce_motion: boolean }
   memory: { enabled: boolean; items: MemoryItem[] }
@@ -475,6 +475,7 @@ export type TeamNote = { task_id: string; role: string; kind: 'decision' | 'inte
 
 export type RunStatus = 'queued' | 'planning' | 'awaiting_approval' | 'running' | 'completed' | 'incomplete' | 'failed' | 'cancelled' | 'interrupted'
 export type RunMode = 'agent' | 'auto' | 'team' | 'expert'
+export type AgentRuntime = 'native' | 'codex' | 'claude_code' | 'jiuwenswarm' | 'deepseek_harness'
 export type PermissionMode = 'ask' | 'auto' | 'full'
 export type WorkflowMode = 'auto' | 'direct' | 'default' | 'custom'
 export type ProductionRoute = 'auto' | 'engine' | 'html' | 'blender'
@@ -521,10 +522,11 @@ export type SteeringInput = {
 
 /** 运行引用的用户附件：资产库条目或工程文件，创建运行时冻结名称与类型。 */
 export type AttachmentRef = { kind: 'asset' | 'file'; ref: string }
-export type RunAttachment = AttachmentRef & { name: string; asset_kind?: AssetKind; source?: string }
+export type RunAttachment = AttachmentRef & { name: string; asset_kind?: AssetKind; source?: string; url?: string; preview_url?: string | null }
 
 export type Run = {
   queue_after_run_id?: string
+  runtime?: AgentRuntime
   tool_profile?: 'dsl_repair'
   purpose?: 'creation' | 'verification'
   verification?: { expected_revision: string; source_revision: string; source_run_id?: string | null; contract_origin: 'post_creation'; contract_hash: string; stale?: boolean }
@@ -598,6 +600,7 @@ export type Run = {
 
 /** List rows omit execution context, outputs, tool arguments and replay events. */
 export type RunSummary = Pick<Run, 'id' | 'project_id' | 'prompt' | 'mode' | 'role' | 'requested_mode' | 'status'
+  | 'runtime'
   | 'purpose' | 'verification'
   | 'conversation_id' | 'conversation_sequence' | 'queue_after_run_id'
   | 'expert_roles' | 'generation_options'
@@ -697,6 +700,21 @@ export type CommunityPost = {
   playable: boolean
   price_cents: number | null
   store_ready: boolean
+  share_url?: string | null
+  cover_url?: string | null
+  latest_release?: CommunityRelease | null
+  releases?: CommunityRelease[]
+}
+
+export type CommunityRelease = {
+  id: string
+  version: string
+  revision: string
+  source_revision?: string
+  scope: 'full' | 'trial'
+  created_at: string
+  url?: string
+  cover_url?: string | null
 }
 
 export type Comment = {

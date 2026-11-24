@@ -146,7 +146,7 @@ class SessionJournal:
                             raise ValueError("checksum mismatch")
                         if event["type"] not in {"header", "checkpoint", "tool.started", "tool.completed", "tool.resolved",
                                                  "tool.uncertain", "tool.approval_required", "tool.deferred", "model.call", "finished",
-                                                 "permission.decided", "provider.task", "provider.request", "provider.rejected"}:
+                                                 "model.usage", "permission.decided", "provider.task", "provider.request", "provider.rejected"}:
                             raise ValueError("unknown event")
                         if not self.events and event["type"] != "header":
                             raise ValueError("missing header")

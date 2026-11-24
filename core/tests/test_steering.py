@@ -293,13 +293,15 @@ def test_steering_extends_agent_max_steps_budget(services):
 
     svc = services(script)
     project = svc.storage.create_project("step bonus", "web", "2d")
-    ctx = ToolContext(svc, project["id"], run_id="run_bonus")
+    ctx = ToolContext(svc, project["id"], run_id="run_bonus", task_id="build", session_id="task:build")
     ctx.steering = lambda: steering
     # 初始 max_steps=3 在第 2 步收到 steering 后会自动扩充步数配额，顺利跑完 6 步。
     agent = Agent(svc.roles["web_engineer"], svc.model, registry, ctx, system="s", max_steps=3)
     result = asyncio.run(agent.run("x"))
     assert result.status == "completed" and result.steps == 7
     assert agent.max_steps > 3
+    steered = next(event for event in svc.bus.history("run_bonus") if event["type"] == "agent.steered")
+    assert steered["data"]["reader"] == "task:build"
 
 
 def test_steering_edit_and_withdraw_api(tmp_path, monkeypatch):

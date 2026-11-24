@@ -11,8 +11,8 @@ export type TemplateFields = {
 }
 export type TemplateSelection = { source_version_id: string; expected_revision: string }
 export type GameTemplate = TemplateFields & {
-  id: string; created_at: string; engine: string; dimension: '2d' | '3d'; file_count: number; size: number
-  source: { project_id: string; project_name: string; version_id: string; run_id: string | null; revision: string; accepted: true }
+  id: string; created_at: string; engine: string; dimension: '2d' | '3d'; file_count: number; size: number; is_builtin: boolean
+  source: { kind: 'project' | 'builtin'; project_id: string; project_name: string; version_id: string; run_id: string | null; revision: string; accepted: boolean }
   skills: (SkillFields & { source_id: string; source_version: number })[]
 }
 export type TemplateSources = { project: Project; versions: ProjectVersion[]; total_versions: number; skills: Skill[] }

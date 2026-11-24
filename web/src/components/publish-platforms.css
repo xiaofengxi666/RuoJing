@@ -1,0 +1,8 @@
+.publish-platform-options { display: grid; gap: 8px; }
+.publish-platform-option { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 64px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--text); text-align: left; cursor: pointer; }
+.publish-platform-option:hover:not(:disabled) { border-color: var(--accent); background: var(--surface-2); }
+.publish-platform-option > span { display: grid; gap: 3px; flex: 1; min-width: 0; }
+.publish-platform-option strong { font-size: 13px; }
+.publish-platform-option small { color: var(--text-dim); font-size: 12px; overflow-wrap: anywhere; }
+.publish-platform-option > svg:last-child { color: var(--text-dim); flex: none; }
+@media (max-width: 600px) { .publish-platform-option { align-items: flex-start; } .publish-platform-option > svg:first-child { margin-top: 2px; } }

@@ -11,6 +11,8 @@
 .steering-composer > p { font-size: 12px; }
 .steering-history p { white-space: pre-wrap; overflow-wrap: anywhere; }
 .steering-history small { color: var(--text-dim); }
+.steering-history .steering-readers { display: block; margin-top: 2px; overflow-wrap: anywhere; }
+.steering-history .steering-followups { display: block; margin-top: 2px; overflow-wrap: anywhere; }
 .steering-history > div + div { margin-top: 12px; }
 .steering-history .faint p { text-decoration: line-through; }
 .steering-item-head { display: flex; align-items: center; gap: 8px; }

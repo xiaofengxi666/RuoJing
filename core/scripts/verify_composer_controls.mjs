@@ -56,6 +56,7 @@ try {
   await waitFor('!!document.querySelector("textarea[aria-label=游戏创意]")')
   const mic = '.hero-composer .voice-input-button'
   const permission = '.hero-composer button[aria-label^="执行权限："]'
+  await waitFor(`document.querySelector(${JSON.stringify(permission)})?.disabled === false`, 'creation composer ready')
   assert.equal(await evaluate('window.__speechStarts'), 0)
   await click(permission)
   assert.equal(await evaluate(`document.querySelector('[role=menuitemradio]:last-child').disabled`), false)
@@ -63,12 +64,12 @@ try {
   await waitFor('!!document.querySelector(".permission-risk-modal")')
   assert.equal(await evaluate(`document.querySelector(${JSON.stringify(permission)})?.getAttribute('aria-label').includes('自动审批')`), true)
   assert.equal(await evaluate('document.querySelector(".permission-risk-modal .modal-footer .primary").disabled'), true)
-  await click('.permission-risk-ack input')
+  await evaluate(`document.querySelector('.permission-risk-ack input').click()`)
   assert.equal(await evaluate('document.querySelector(".permission-risk-modal .modal-footer .primary").disabled'), false)
-  await click('.permission-risk-modal .modal-footer .primary')
+  await evaluate(`document.querySelector('.permission-risk-modal .modal-footer .primary').click()`)
   await waitFor(`document.querySelector(${JSON.stringify(permission)})?.getAttribute('aria-label').includes('完全访问')`)
   await send('Page.reload')
-  await waitFor(`document.querySelector(${JSON.stringify(permission)})?.getAttribute('aria-label').includes('完全访问')`)
+  await waitFor(`document.querySelector(${JSON.stringify(permission)})?.getAttribute('aria-label').includes('自动审批')`)
   await click(permission)
   await click('[role=menuitemradio]:first-child')
   await waitFor(`document.querySelector(${JSON.stringify(permission)})?.getAttribute('aria-label').includes('每次询问')`)
@@ -149,19 +150,44 @@ try {
   mark('首页权限传入真实运行，运行中权限固定，语音补充可提交')
 
   await json(`/api/runs/${runs[0].id}/cancel`, 'POST')
-  await waitFor('!!document.querySelector("textarea[aria-label=给专家团的需求]")')
+  await waitFor('!!document.querySelector("textarea[aria-label=给智能体的需求]")')
+  await click('.revise-composer button[aria-label^="创作模式："]')
+  await click('[role=menuitemradio]')
+  await waitFor('!!document.querySelector("textarea[aria-label=给智能体的需求]")')
+  await click('.revise-composer button[aria-label^="智能体运行时："]')
+  await click('[role=menuitemradio]:nth-child(2)')
+  assert.match(await evaluate('document.querySelector(".revise-composer button[aria-label^=智能体运行时]").getAttribute("aria-label")'), /Codex CLI/)
   await click('.revise-composer button[aria-label^="执行权限："]')
   await click('[role=menuitemradio]:nth-child(2)')
   await click('.revise-composer .voice-input-button')
   await result([['增加一个新关卡。', true]])
   await click('.revise-composer .voice-input-button')
-  await waitFor('!document.querySelector("button[aria-label=发送给专家团]").disabled')
-  await click('button[aria-label=发送给专家团]')
+  await waitFor('!document.querySelector("button[aria-label=发送给智能体]").disabled')
+  await evaluate(`(() => {
+    const real = fetch.bind(window);
+    window.__requestedRuntime = null;
+    window.fetch = async (input, init) => {
+      const url = new URL(input instanceof Request ? input.url : input, location.href);
+      if (init?.method === 'POST' && url.pathname.endsWith('/runs')) {
+        const body = JSON.parse(init.body);
+        window.__requestedRuntime = body.runtime;
+        body.runtime = 'native';
+        return real(input, { ...init, body: JSON.stringify(body) });
+      }
+      return real(input, init);
+    };
+  })()`)
+  await waitFor('!document.querySelector("button[aria-label=发送给智能体]").disabled')
+  await click('button[aria-label=发送给智能体]')
   await waitFor('!!document.querySelector(".steering-composer")')
+  assert.equal(await evaluate('window.__requestedRuntime'), 'codex')
   const next = (await json(`/api/projects/${project.id}/runs`)).find(item => item.id !== runs[0].id)
   assert.equal(next.permission_mode, 'auto')
+  assert.equal(next.runtime, 'native')
   assert.equal(next.prompt, '增加一个新关卡。')
+  await waitFor(`document.querySelector('.steering-composer .voice-input-button')?.disabled === false`, 'steering composer ready')
   await click('.steering-composer .voice-input-button')
+  await waitFor(`document.querySelector('.steering-composer .voice-input-button')?.getAttribute('aria-pressed') === 'true'`, 'steering speech started')
   const aborted = await evaluate('window.__speechAborts')
   await evaluate(`window.dispatchEvent(new Event('pagehide'))`)
   await waitFor(`window.__speechAborts > ${aborted}`)

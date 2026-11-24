@@ -173,6 +173,19 @@ test('steering receipt and scheduling update in place while delivery stays visib
   assert.ok(feed[0].kind === 'status' && feed[0].text.includes('补充要求'))
 })
 
+test('steering follow-up task links receive live task status updates', () => {
+  const item = { id: 'one', seq: 1, text: '新增键盘操作', status: 'scheduled', tasks: ['fix'] }
+  const run = { tasks: [], steering: [item] } as unknown as Run
+  const planned = reduceRun(run, event('plan.created', '', { tasks: [{
+    id: 'fix', title: '补充键盘操作', status: 'pending', role: 'web_engineer', instructions: '', depends_on: [],
+    result: '', error: '', artifacts: [],
+  }] }))
+  assert.equal(planned.tasks[0].status, 'pending')
+  const completed = reduceRun(planned, event('task.status', 'fix', { status: 'completed' }))
+  assert.equal(completed.tasks[0].status, 'completed')
+  assert.deepEqual(completed.steering?.[0].tasks, ['fix'])
+})
+
 test('tool results match the open call in the same task even when ids repeat', () => {
   let feed: FeedItem[] = []
   for (const task of ['first', 'second']) feed = reduceFeed(feed, event('tool.started', task, { call_id: 'same', tool: 'read_file' }), () => '')
@@ -274,8 +287,10 @@ test('a stream retry drops the unfinished text of its own task so the regenerate
 test('steering read by an expert is marked received so edit/withdraw disable immediately', () => {
   const item = (id: string, seq: number) => ({ id, seq, text: id, created_at: '', status: 'queued' as const, tasks: [] })
   const run = { tasks: [], steering: [item('s1', 1), item('s2', 2)] } as unknown as Run
-  const next = reduceRun(run, event('agent.steered', 't1', { ids: ['s1'], revision: 1 }))
+  const received = event('agent.steered', 't1', { ids: ['s1'], revision: 1, reader: 'task:t1' })
+  const next = reduceRun(run, received)
   assert.deepEqual(next.steering?.map(entry => !!entry.received), [true, false])
+  assert.deepEqual(next.steering?.[0].received_by, ['task:t1'])
   // 重复回放不产生新对象
-  assert.equal(reduceRun(next, event('agent.steered', 't1', { ids: ['s1'], revision: 1 })), next)
+  assert.equal(reduceRun(next, received), next)
 })
