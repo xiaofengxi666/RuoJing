@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api, errMsg } from '../api'
-import type { Project, SkillCandidate } from '../types'
+import type { Project, SkillCandidate, SkillEvaluationReport } from '../types'
+import SkillEvaluationDetails from './SkillEvaluationDetails'
 
 const labels: Record<SkillCandidate['status'], string> = { draft: '待评测', evaluating: '评测中', interrupted: '评测已中断', failed: '评测失败', evaluated: '评测结束', published: '已人工发布' }
 
@@ -8,7 +9,7 @@ export default function SkillCandidates({ project, revision, onPublished }: { pr
   const [items, setItems] = useState<SkillCandidate[]>([])
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  const [report, setReport] = useState<Record<string, unknown> | null>(null)
+  const [report, setReport] = useState<SkillEvaluationReport | null>(null)
   const [limits, setLimits] = useState({ repeat: 1, max_requests: 12, max_run_tokens: 80000, timeout: 180 })
   const refresh = useCallback(async () => { setItems(await api.skillCandidates(project.id)) }, [project.id])
   useEffect(() => {
@@ -46,6 +47,7 @@ export default function SkillCandidates({ project, revision, onPublished }: { pr
     {error && <p role="alert" className="workspace-error">{error}</p>}
     <div className="workspace-items">{items.map(item => <article key={item.id}>
       <strong>{item.skill.name} · {labels[item.status]}</strong>
+      {item.gate?.delivery_effect && <p><strong>预算内完整交付 · {item.gate.delivery_effect.verdict}</strong></p>}
       <p>{item.baseline ? `对照现有 v${item.baseline.version}` : '对照未安装此技能'} · {item.id}</p>
       <details><summary>查看候选方法</summary><pre style={{ whiteSpace: 'pre-wrap' }}>{item.skill.instructions}</pre></details>
       {item.source_evidence && <details><summary>历史失败来源 · {item.source_evidence.run_count} 次运行</summary>
@@ -54,14 +56,15 @@ export default function SkillCandidates({ project, revision, onPublished }: { pr
       </details>}
       {item.gate && <p>{item.gate.eligible ? '达到发布门槛；这不代表在其他任务上有效。' : item.gate.reasons.join('；')}</p>}
       {item.gate?.metrics && <div className="workspace-usage-table"><table><thead><tr><th>组别</th><th>任务通过</th><th>模型请求</th><th>Token</th></tr></thead><tbody>
-        {Object.entries(item.gate.metrics).map(([arm, row]) => <tr key={arm}><td>{arm === 'baseline' ? '基线' : '候选'}</td><td>{row.successes}/{row.attempts}</td><td>{row.model_requests}</td><td>{row.total_tokens ?? '未知'}</td></tr>)}
+        {Object.entries(item.gate.metrics).map(([arm, row]) => <tr key={arm}><td>{arm === 'baseline' ? '基线' : '候选'}</td><td>{row.successes}/{row.attempts}</td><td>{row.model_requests ?? '未知'}</td><td>{row.total_tokens ?? '未知'}</td></tr>)}
       </tbody></table></div>}
       <div className="workspace-actions">
+        {item.can_resume && <button disabled={busy || running || !supported} title="沿用本轮的模型和额度，校验并跳过已完成题组" onClick={() => void act(() => api.resumeSkillCandidate(project.id, item))}>继续本轮</button>}
         {item.status !== 'published' && <button disabled={busy || running || !validLimits || !supported} onClick={() => void act(() => api.evaluateSkillCandidate(project.id, item, limits))}>开始真实 A/B</button>}
         {!!item.evaluations.length && <button disabled={busy} onClick={() => void act(async () => { setReport(await api.skillCandidateReport(project.id, item.id)) })}>查看评测报告</button>}
         {item.status === 'evaluated' && <button disabled={busy || !item.gate?.eligible} onClick={() => void act(async () => { await api.publishSkillCandidate(project.id, item); onPublished() })}>确认发布到本项目</button>}
       </div>
     </article>)}</div>
-    {report && <details open><summary>评测报告</summary><pre style={{ whiteSpace: 'pre-wrap', maxHeight: 420, overflow: 'auto' }}>{JSON.stringify(report, null, 2)}</pre></details>}
+    {report && <SkillEvaluationDetails report={report}/>}
   </section>
 }

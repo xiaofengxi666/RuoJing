@@ -8,6 +8,8 @@
 """
 import codecs
 import hashlib
+import heapq
+import io
 import json
 import logging
 import os
@@ -21,6 +23,7 @@ import uuid
 import zipfile
 from contextlib import contextmanager
 from contextvars import ContextVar
+from itertools import islice
 from pathlib import Path
 
 from .events import now
@@ -53,6 +56,57 @@ class FileConflictError(ValueError):
 
 def content_revision(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
+
+
+def event_log_lines(stream, boundary):
+    """Read physical lines within an append-only log snapshot, including a torn last line."""
+    position = 0
+    stream.seek(0)
+    while position < boundary:
+        raw = stream.readline(boundary - position)
+        if not raw:
+            raise OSError("运行日志在读取期间被截短")
+        yield position, raw
+        position += len(raw)
+
+
+def scan_text_lines(stream, size, visit, *, offset=0, limit=None, digest=None) -> int:
+    """Visit the requested numbered lines and count all lines using str.splitlines() semantics."""
+    decoder = io.IncrementalNewlineDecoder(codecs.getincrementaldecoder("utf-8")(errors="replace"), translate=True)
+    fragments = []
+    count = 0
+    end = size if limit is None else offset + limit  # A file has at most one line per byte.
+    remaining = size
+    has_tail = False
+    while True:
+        block = stream.read(16 * 1024)
+        remaining -= len(block)
+        if remaining < 0 or (not block and remaining):
+            raise FileConflictError("文件大小在读取期间改变，请重新读取")
+        if digest is not None:
+            digest.update(block)
+        text = decoder.decode(block, final=not block)
+        if text:
+            # The decoder normalizes CR/LF across blocks. splitlines() also recognizes Unicode line breaks.
+            parts = text.splitlines()
+            has_tail = text[-1] not in "\n\v\f\x1c\x1d\x1e\x85\u2028\u2029"
+            complete = len(parts) - int(has_tail)
+            if fragments and complete:
+                fragments.append(parts[0])
+                parts[0] = "".join(fragments)
+                fragments.clear()
+            for index in range(max(0, offset - count), min(complete, end - count)):
+                visit(count + index + 1, parts[index])
+            count += complete
+            if has_tail and offset <= count < end:
+                fragments.append(parts[-1])
+        if not block:
+            break
+    if has_tail:
+        count += 1
+        if fragments:
+            visit(count, "".join(fragments))
+    return count
 
 
 def checked_directory(value: str, *, must_exist: bool = True) -> Path:
@@ -143,6 +197,7 @@ class Storage:
         self.root.mkdir(parents=True, exist_ok=True)
         self._lock = threading.RLock()
         self._game_override = ContextVar("run_game_directory", default=None)
+        self._reserved_writes = ContextVar("other_task_files", default=None)
         self._event_cursors: dict[str, int] = {}
         self._stat_hash_cache: dict[str, tuple[int, int, str]] = {}
         from .run_index import RunIndex
@@ -176,6 +231,15 @@ class Storage:
             yield
         finally:
             self._game_override.reset(token)
+
+    @contextmanager
+    def protect_task_files(self, pid: str, reserved: dict[str, str]):
+        """Keep an independent worker's declared paths out of this worker's file tools."""
+        token = self._reserved_writes.set((pid, reserved))
+        try:
+            yield
+        finally:
+            self._reserved_writes.reset(token)
 
     def run_host_path(self, pid: str, path: Path) -> Path:
         """Resolve explicit project paths from a tool against its working copy as well."""
@@ -453,14 +517,23 @@ class Storage:
     def read_game_file(self, pid: str, relative: str, limit: int = 200_000) -> str:
         return self.read_game_file_snapshot(pid, relative, limit)[0]
 
-    def project_instructions(self, pid: str) -> dict | None:
-        """Snapshot a regular UTF-8 rules file in the selected game root."""
-        name = "AGENTS.md"
+    def project_instructions(self, pid: str, name: str = "AGENTS.md") -> dict | None:
+        """Snapshot an unlinked UTF-8 rules file inside the selected game tree."""
         try:
             with self._lock:
-                root = self.game_dir(pid)
+                root = self.game_dir(pid).resolve()
+                relative = Path(name)
+                if (relative.is_absolute() or relative.drive or relative.name != "AGENTS.md"
+                        or ".." in relative.parts or any(part in IGNORED_DIRS for part in relative.parts)):
+                    return None
+                target = root
+                for part in relative.parts:
+                    target /= part
+                    entry = filesystem_path(target)
+                    if entry.is_symlink() or getattr(entry, "is_junction", lambda: False)():
+                        return None
                 path = filesystem_path(safe_join(root, name))
-                if (root / name).is_symlink() or not path.is_file():
+                if not path.is_file():
                     return None
                 # Validate and hash the whole file, retaining only the catalogued prefix.
                 decoder = codecs.getincrementaldecoder("utf-8-sig")()
@@ -482,7 +555,9 @@ class Storage:
         source = f"{name} · SHA-256 {revision}"
         if len(content) > PROJECT_RULES_LIMIT:
             source += f"（已收录前 {PROJECT_RULES_LIMIT} 字）"
-        return dict(id=f"agents_{revision}", version=1, title=name, source=source, content=content[:PROJECT_RULES_LIMIT],
+        # Equal bodies in sibling directories still have distinct applicability and provenance.
+        identity = revision if name == "AGENTS.md" else hashlib.sha256(f"{name}\0{revision}".encode()).hexdigest()
+        return dict(id=f"agents_{identity}", version=1, title=name, source=source, content=content[:PROJECT_RULES_LIMIT],
                     source_revision=revision, roles=[], engines=[], tags=["工程规则"], project_id=pid, status="published")
 
     def game_file_key(self, pid: str, relative: str) -> str:
@@ -513,10 +588,35 @@ class Storage:
             cached = self._stat_hash_cache.get(cache_key)
             if cached and cached[0] == stat.st_mtime_ns and cached[1] == stat.st_size:
                 return cached[2], stat.st_size
-            data = path.read_bytes()
-            digest = content_revision(data)
-            self._stat_hash_cache[cache_key] = (stat.st_mtime_ns, len(data), digest)
-            return digest, len(data)
+            with path.open("rb") as stream:
+                digest = hashlib.file_digest(stream, "sha256").hexdigest()
+            self._stat_hash_cache[cache_key] = (stat.st_mtime_ns, stat.st_size, digest)
+            return digest, stat.st_size
+
+    def read_game_file_page(self, pid: str, relative: str, offset: int, limit: int) -> tuple[list[str] | None, int, str]:
+        """Return the requested lines, total line count and fresh digest; for binaries return None and byte size."""
+        with self._lock:
+            target = safe_join(self.game_dir(pid), relative)
+            path = filesystem_path(target)
+            if not path.is_file():
+                raise FileNotFoundError(relative)
+            with path.open("rb") as stream:
+                stat = os.fstat(stream.fileno())
+                if target.suffix.lower() in TEXT_SUFFIXES:
+                    page = []
+                    digest = hashlib.sha256()
+                    count = scan_text_lines(stream, stat.st_size, lambda _, line: page.append(line),
+                                            offset=offset, limit=limit, digest=digest)
+                    revision = digest.hexdigest()
+                else:
+                    page, count = None, stat.st_size
+                    revision = hashlib.file_digest(stream, "sha256").hexdigest()
+                current = path.stat()
+                if (not os.path.samestat(stat, current) or stat.st_mtime_ns != current.st_mtime_ns
+                        or stat.st_size != current.st_size):
+                    raise FileConflictError(f"文件 {relative} 在读取期间改变，请重新读取")
+            self._stat_hash_cache[os.path.normcase(str(target))] = (stat.st_mtime_ns, stat.st_size, revision)
+            return page, count, revision
 
     def read_game_file_snapshot(self, pid: str, relative: str, limit: int = 200_000) -> tuple[str, str]:
         path = safe_join(self.game_dir(pid), relative)
@@ -627,6 +727,9 @@ class Storage:
         root = self.game_dir(pid)
         path = safe_join(root, relative)
         parts = path.relative_to(root.resolve()).parts
+        reserved = self._reserved_writes.get()
+        if reserved and reserved[0] == pid and (owner := reserved[1].get(os.path.normcase(str(path)))):
+            raise FileConflictError(f"文件 {relative} 由并行任务 {owner} 负责，请通过团队笔记交接改动。")
         if any(part.lower() in VCS_DIRS for part in parts):
             raise PathError(f"不能修改版本库元数据：{relative}")
         if parts and parts[0].lower() == "export" and self.get_project(pid).get("engine") == "dsl":
@@ -704,7 +807,9 @@ class Storage:
             return
         try:
             with log_path.open("rb") as stream:
-                for raw in self._reverse_lines(stream) if reverse else stream:
+                lines = (self._reverse_lines(stream) if reverse else
+                         (raw for _, raw in event_log_lines(stream, os.fstat(stream.fileno()).st_size)))
+                for raw in lines:
                     # 逐行容错：崩溃时写了一半的行只丢弃这一行，不影响之后追加的事件。
                     try:
                         event = json.loads(raw.decode("utf-8"))
@@ -716,10 +821,39 @@ class Storage:
             pass
 
     def _read_events_log(self, pid: str, rid: str, *, limit: int | None = None) -> list[dict]:
-        from itertools import islice
         if limit is None:
             return list(self.iter_run_events(pid, rid))
         return list(reversed(list(islice(self.iter_run_events(pid, rid, reverse=True), limit))))
+
+    def run_event_page(self, run: dict, live, *, before_seq=None, limit=500):
+        pid, rid = run["project_id"], run["id"]
+
+        def eligible(events):
+            seen = set()
+            for event in events:
+                if not isinstance(event, dict):
+                    continue
+                seq = event.get("seq")
+                if (type(seq) is not int or seq < 0 or seq in seen or (before_seq is not None and seq >= before_seq)
+                        or event.get("project_id", pid) != pid or event.get("run_id", rid) != rid):
+                    continue
+                seen.add(seq)
+                yield event
+
+        # New logs are appended in sequence order. Only imported, unordered logs need a full scan.
+        try:
+            rows = self.run_index.query("SELECT log_ordered FROM runs WHERE pid=? AND rid=?", (pid, rid))
+        except (sqlite3.Error, OSError):
+            rows = []
+        disk = eligible(self.iter_run_events(pid, rid, reverse=True))
+        recent = (islice(disk, limit + 1) if rows and rows[0][0]
+                  else heapq.nlargest(limit + 1, disk, key=lambda e: e["seq"]))
+        indexed = {event["seq"]: event for event in recent}
+        for source in (run.get("events") or [], live):
+            indexed.update((event["seq"], event) for event in eligible(source))
+        keys = sorted(indexed)[-limit:]
+        return dict(items=[indexed[key] for key in keys],
+                    next_before_seq=keys[0] if len(indexed) > limit else None)
 
     @staticmethod
     def _ends_with_newline(path: Path) -> bool:
@@ -795,6 +929,37 @@ class Storage:
             except (OSError, json.JSONDecodeError):
                 continue
         return sorted(runs, key=lambda r: (r["created_at"], r["id"]), reverse=True)
+
+    def recent_terminal_runs(self, pid: str, limit: int) -> tuple[list[dict], int]:
+        """Full evidence for the most recent finished runs, plus the exact number omitted."""
+        if limit < 1:
+            raise ValueError("运行记录读取上限须为正数")
+        directory = self.project_dir(pid) / "runs"
+        statuses = ("completed", "failed", "incomplete")
+        where = "pid=? AND status IN (?, ?, ?)"
+        filters = (pid, *statuses)
+        with self._lock:
+            try:
+                rows = self.run_index.query(
+                    f"SELECT rid, created, status, (SELECT COUNT(*) FROM runs WHERE {where}) AS total FROM runs WHERE {where} "
+                    "ORDER BY created DESC, rid DESC LIMIT ?", (*filters, *filters, limit))
+                runs = []
+                for row in rows:
+                    if not re.fullmatch(r"run_[A-Za-z0-9_]+", row["rid"]):
+                        raise ValueError("运行索引包含无效编号")
+                    path = filesystem_path(directory / (row["rid"] + ".json"))
+                    run = self._load_run_file(path, include_events=False)
+                    if (run.get("id") != row["rid"] or run.get("project_id") != pid
+                            or run.get("status") != row["status"] or run.get("created_at") != row["created"]):
+                        raise ValueError("运行索引与文件不一致")
+                    runs.append(run)
+                return runs, rows[0]["total"] - len(runs) if rows else 0
+            except (OSError, sqlite3.Error, ValueError):
+                # The files remain authoritative when an old cache is stale or unavailable.
+                self.run_index.ready = False
+                runs = [run for run in self.list_runs(pid, include_events=False)
+                        if run.get("project_id") == pid and run.get("status") in statuses]
+                return runs[:limit], max(0, len(runs) - limit)
 
     def runs_page(self, pid: str, *, limit=30, cursor=None, conversation_id=None) -> dict:
         self.project_dir(pid)

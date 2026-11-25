@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { advanceReplay, parseReplay, ReplayProjector, seekReplay, replayTime } from '../src/replay.ts'
+import { openReplayFile, PagedReplay } from '../src/paged-replay.ts'
 import type { RuoEvent, Run } from '../src/types.ts'
 
 const event = (seq: number, type: string, data: Record<string, unknown>, task_id: string | null = null, ms = seq * 1000): RuoEvent => ({
@@ -146,4 +147,51 @@ test('incomplete logs can create a task from its first observed status without i
   assert.deepEqual(projector.at(0).tasks, [])
   assert.equal(projector.at(1).tasks[0].id, 'missing-plan')
   assert.equal(projector.at(1).tasks[0].result, 'known')
+})
+
+test('paged local replay handles 50,001 events, loads the end, bounds the feed and rewinds', async () => {
+  const events = Array.from({ length: 50_001 }, (_, index) => event(index + 1,
+    index === 0 ? 'run.status' : 'log', index === 0 ? { status: 'queued' } : { message: `event ${index}` }))
+  const source = events.map(item => JSON.stringify(item)).join('\n') + '\n'
+  const replay = await openReplayFile(new Blob([source]))
+  assert.equal(replay.manifest.total, 50_001)
+  const end = await replay.at(50_001)
+  assert.equal(end.frame.status, 'queued')
+  assert.equal(end.frame.feed.length, 2000)
+  assert.equal(end.event?.seq, 50_001)
+  const earlier = await replay.at(1)
+  assert.equal(earlier.frame.feed.length, 1)
+  assert.equal(earlier.event?.seq, 1)
+})
+
+test('paged local replay reports damaged physical lines and conflicting sequence numbers', async () => {
+  const first = JSON.stringify(event(1, 'run.status', { status: 'queued' }))
+  const valid = JSON.stringify(event(2, 'run.status', { status: 'running' }))
+  const damaged = await openReplayFile(new Blob([`${first}\n{broken\n${valid}\n`]))
+  assert.match(damaged.manifest.warnings[0], /第 2 行/)
+  const conflict = JSON.stringify(event(1, 'run.status', { status: 'failed' }))
+  await assert.rejects(openReplayFile(new Blob([`${first}\n${conflict}\n`])), /序号 1.*第 1、2 行/)
+})
+
+test('replay interprets legacy timestamps without an offset as UTC', async () => {
+  const previousTimezone = process.env.TZ
+  process.env.TZ = 'Asia/Shanghai'
+  try {
+    const first = { ...recording[0], ts: '2026-10-23T00:00:01' }
+    const second = { ...recording[1], ts: '2026-10-23T08:00:03+08:00' }
+    const source = log(first, second)
+    const file = new Blob([source])
+    const hosted = new PagedReplay({ version: 2, source: 'events.jsonl', run: { id: 'r', project_id: 'p' },
+      boundary: file.size, total: 2, start_ms: Date.UTC(2026, 9, 23, 0, 0, 1), warnings: [],
+      pages: [{ count: 2, ranges: [[0, file.size]], end_time: 2000, has_state: true, model_calls: 0, plain_feed: false }],
+    }, () => file.arrayBuffer())
+    assert.deepEqual(parseReplay(source).offsets, [0, 2000])
+    for (const replay of [hosted, await openReplayFile(file)]) {
+      assert.equal(await replay.cursorAt(1000), 1)
+      assert.equal((await replay.at(2)).time, 2000)
+    }
+  } finally {
+    if (previousTimezone === undefined) delete process.env.TZ
+    else process.env.TZ = previousTimezone
+  }
 })

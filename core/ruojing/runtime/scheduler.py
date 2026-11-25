@@ -4,7 +4,7 @@ finishes; tasks downstream of a failure are skipped instead of guessing."""
 import asyncio
 from typing import Awaitable, Callable
 
-from .rollout import JournalError, RecoveryRequired
+from .rollout import JournalError, RecoveryRequired, TaskQuestion
 
 TERMINAL = {"completed", "incomplete", "failed", "cancelled", "skipped"}
 
@@ -50,30 +50,29 @@ def check_graph(tasks: list[dict]) -> None:
         visit(node, [])
 
 
-def _downstream_counts(tasks: list[dict]) -> dict[str, int]:
-    """Count transitive dependents so tasks unlocking more downstream work take free slots first."""
-    dependents: dict[str, list[str]] = {t["id"]: [] for t in tasks}
-    for task in tasks:
-        for dep in task.get("depends_on", []):
-            dependents[dep].append(task["id"])
+def task_ancestors(tasks: list[dict]) -> dict[str, set[str]]:
+    """Transitive dependencies inside an already validated plan (a replan may reference earlier tasks)."""
+    dependencies = {task["id"]: task.get("depends_on", []) for task in tasks}
     memo: dict[str, set[str]] = {}
 
-    def reach(node: str) -> set[str]:
+    def ancestors(node: str) -> set[str]:
         if node not in memo:
-            seen = set(dependents[node])
-            for child in dependents[node]:
-                seen |= reach(child)
+            seen = set(dependencies[node])
+            for parent in dependencies[node]:
+                if parent in dependencies:
+                    seen.update(ancestors(parent))
             memo[node] = seen
         return memo[node]
 
-    return {node: len(reach(node)) for node in dependents}
+    return {node: ancestors(node) for node in dependencies}
 
 
 async def execute(tasks: list[dict], worker: Callable[[dict], Awaitable[None]], *, limit: int,
                   on_change: Callable[[dict], None] = lambda task: None,
                   preserve_on_cancel: bool = False, duration: Callable[[dict], int] = lambda task: 0,
                   on_pause: Callable[[BaseException], None] = lambda error: None,
-                  pending_pause: Callable[[], RecoveryRequired | None] = lambda: None) -> None:
+                  pending_pause: Callable[[], RecoveryRequired | None] = lambda: None,
+                  wakeup: asyncio.Event | None = None) -> None:
     """Run each task after completed dependencies or explicit optional capability skips.
     `duration` ranks expected run time: among ready tasks unlocking equal work, longer ones start first.
     `on_pause` 在第一个任务需要用户决定或外部条件恢复时调用一次：此后不再派发新任务，
@@ -82,22 +81,31 @@ async def execute(tasks: list[dict], worker: Callable[[dict], Awaitable[None]], 
     check_graph(tasks)
     by_id = {t["id"]: t for t in tasks}
     order = {t["id"]: idx for idx, t in enumerate(tasks)}
-    downstream = _downstream_counts(tasks)
+    downstream = dict.fromkeys(by_id, 0)
+    for parents in task_ancestors(tasks).values():
+        for parent in parents:
+            downstream[parent] += 1
     expected = {t["id"]: duration(t) for t in tasks}
     max_slots = max(1, limit)
     running: dict[asyncio.Task, dict] = {}
     pause = None
+    notified = None
     try:
         while True:
+            if wakeup is not None:
+                wakeup.clear()
             if pause is None and (requested := pending_pause()) is not None:
                 pause = requested
                 on_pause(pause)
             skipped = False
             ready: list[dict] = []
+            in_flight = {task["id"] for task in running.values()}
             for task in tasks:
                 if pause:
                     break
-                if task["status"] != "pending":
+                if task["status"] != "pending" or task["id"] in in_flight:
+                    continue
+                if in_flight.intersection(task.get("depends_on", [])):
                     continue
                 deps = [by_id[d] for d in task.get("depends_on", [])]
                 if any(d["status"] in TERMINAL and not dependency_satisfied(d) for d in deps):
@@ -120,9 +128,19 @@ async def execute(tasks: list[dict], worker: Callable[[dict], Awaitable[None]], 
                 if skipped:
                     # Plans need not be topologically sorted; propagate skips to a fixed point.
                     continue
+                if any(t["status"] == "waiting_for_user" for t in tasks):
+                    raise TaskQuestion("其余可执行分支已结束，等待用户回答任务问题。")
                 # Pending tasks remain only when limit blocks them, which cannot happen with nothing running.
                 raise PlanError("调度停滞：存在无法满足的依赖")
-            done, _ = await asyncio.wait(running, return_when=asyncio.FIRST_COMPLETED)
+            watched = set(running)
+            if wakeup is not None and not pause and any(t["status"] == "waiting_for_user" for t in tasks):
+                notified = asyncio.create_task(wakeup.wait())
+                watched.add(notified)
+            done, _ = await asyncio.wait(watched, return_when=asyncio.FIRST_COMPLETED)
+            if notified is not None:
+                done.discard(notified)
+                notified.cancel()
+                notified = None
             for future in done:
                 task = running.pop(future)
                 if future.cancelled():
@@ -134,6 +152,10 @@ async def execute(tasks: list[dict], worker: Callable[[dict], Awaitable[None]], 
                         task["status"] = "pending"
                         raise future.exception()
                     if isinstance(future.exception(), RecoveryRequired):
+                        if isinstance(future.exception(), TaskQuestion):
+                            task.update(status="waiting_for_user", finished_at=None, waiting_calls=future.exception().pending)
+                            on_change(task)
+                            continue
                         # 审批、提问、预算或限流暂停：取消并行任务会白费它们在途的模型请求，
                         # 非幂等工具还会留下待核对的调用。先记下第一个暂停，等其余任务停稳。
                         task["status"] = "pending"
@@ -161,3 +183,6 @@ async def execute(tasks: list[dict], worker: Callable[[dict], Awaitable[None]], 
                                   else "cancelled")
                 on_change(task)
         raise
+    finally:
+        if notified is not None:
+            notified.cancel()

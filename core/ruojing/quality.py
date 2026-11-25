@@ -1,7 +1,7 @@
 """Versioned production targets, captured per run rather than read from mutable preferences."""
 from typing import Literal
 
-Quality = Literal["high", "medium", "low"]
+Quality = Literal["low", "medium", "high"]
 
 PROFILES = {
     "high": {

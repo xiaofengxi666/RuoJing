@@ -69,18 +69,24 @@ test('only nodes that need the creator count as unread on the bell', () => {
 })
 
 test('a message goes to the working run, else to plan review, else starts a new run', () => {
-  const run = (id: string, status: string) => ({ id, status })
-  assert.deepEqual(petRoute([]), { kind: 'start' })
+  const chats = { active_id: 'current', default_id: 'first' }
+  const run = (id: string, status: string, conversation_id = 'current') => ({ id, status, conversation_id })
+  const route = (active: Parameters<typeof petRoute>[0]) => petRoute(active, chats)
+  assert.deepEqual(route([]), { kind: 'start' })
   // 等待恢复的运行收不了补充要求
-  assert.deepEqual(petRoute([run('a', 'interrupted')]), { kind: 'start' })
-  assert.deepEqual(petRoute([run('a', 'running')]), { kind: 'steer', runId: 'a' })
-  assert.deepEqual(petRoute([run('a', 'planning')]), { kind: 'steer', runId: 'a' })
-  assert.deepEqual(petRoute([run('a', 'queued')]), { kind: 'steer', runId: 'a' })
+  assert.deepEqual(route([run('a', 'interrupted')]), { kind: 'start' })
+  assert.deepEqual(route([run('a', 'running')]), { kind: 'steer', runId: 'a' })
+  assert.deepEqual(route([run('a', 'planning')]), { kind: 'steer', runId: 'a' })
+  assert.deepEqual(route([run('a', 'queued')]), { kind: 'steer', runId: 'a' })
   // 排队中的排在前面（新的在前），仍交给正在制作的那个
-  assert.deepEqual(petRoute([run('b', 'queued'), run('a', 'running')]), { kind: 'steer', runId: 'a' })
+  assert.deepEqual(route([run('b', 'queued'), run('a', 'running')]), { kind: 'steer', runId: 'a' })
   // 计划待确认时后端不收补充要求
-  assert.deepEqual(petRoute([run('a', 'awaiting_approval')]), { kind: 'review', runId: 'a' })
-  assert.deepEqual(petRoute([run('b', 'queued'), run('a', 'awaiting_approval')]), { kind: 'review', runId: 'a' })
+  assert.deepEqual(route([run('a', 'awaiting_approval')]), { kind: 'review', runId: 'a' })
+  assert.deepEqual(route([run('b', 'queued'), run('a', 'awaiting_approval')]), { kind: 'review', runId: 'a' })
+  const legacy = { id: 'old', status: 'running' }
+  assert.deepEqual(route([legacy, run('b', 'running', 'other'), run('a', 'awaiting_approval')]), { kind: 'review', runId: 'a' })
+  assert.deepEqual(route([legacy, run('b', 'queued', 'other'), { ...run('v', 'running'), purpose: 'verification' }]), { kind: 'start' })
+  assert.deepEqual(petRoute([legacy], { ...chats, active_id: 'first' }), { kind: 'steer', runId: 'old' })
 })
 
 test('process events and events without a run stay silent', () => {

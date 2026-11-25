@@ -54,7 +54,8 @@ body:has(.app-shell.canvas-mode) { min-width: 320px; }
 .cv-focus-toggle[aria-pressed=true], .cv-assistant-toggle[aria-expanded=true] { background: var(--brand-soft); color: var(--brand-ink); }
 .cv-studio .cv-workflow-controls { margin-inline: 5px; padding-inline: 7px; border-inline: 1px solid var(--border); }
 .cv-studio .cv-play-action { background: var(--surface-2); color: var(--text); }
-.cv-command-row > .cv-save { flex: none; }
+/* Changing save state must not resize the stage and trigger another viewport save. */
+.cv-command-row > .cv-save { flex: none; box-sizing: content-box; min-inline-size: calc(5em + 17px); justify-content: center; }
 .cv-studio .cv-edge-mode { left: 96px; top: 14px; border-radius: 10px; background: var(--bg-panel); color: var(--text-dim); border-color: var(--border); max-width: calc(100% - 112px); }
 .cv-studio .cv-toolbar { border-radius: 13px; padding: 5px; bottom: 16px; background: var(--bg-panel); border-color: var(--border-strong); box-shadow: var(--shadow-md); }
 .cv-studio .cv-toolbar > button, .cv-studio .cv-seg button { width: 32px; height: 32px; border-radius: 8px; }
@@ -161,6 +162,7 @@ body:has(.app-shell.canvas-mode) { min-width: 320px; }
 .cv-creation-empty > * { flex-shrink: 0; }
 .cv-creation-empty h2 { margin: 0; font-size: clamp(24px, 2.4vw, 34px); font-weight: 600; letter-spacing: -.04em; line-height: 1.35; }
 .cv-creation-empty > p { margin: 0; font-size: 13px; color: var(--text-2); }
+.cv-project-brief { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
 .cv-creation-empty > .cv-start-nodes { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); margin-top: 14px; gap: 9px; }
 .cv-start-nodes button { --tile-accent: var(--cv-hue-game); position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 5px; padding: 15px 12px; border: 1px solid var(--border-strong); border-radius: 11px; background: linear-gradient(145deg, color-mix(in srgb, var(--tile-accent) 8%, var(--bg-panel)), var(--bg-panel) 76%); text-align: left; transition: border-color .15s, background .15s; }
 .cv-start-nodes button:hover, .cv-start-nodes button:focus-visible { border-color: var(--tile-accent); background: color-mix(in srgb, var(--tile-accent) 12%, var(--bg-panel)); }

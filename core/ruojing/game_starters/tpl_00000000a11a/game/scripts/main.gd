@@ -3,11 +3,15 @@ extends Node3D
 const PLAYER_SCENE := preload("res://scenes/player.tscn")
 const ENEMY_SCENE := preload("res://scenes/enemy.tscn")
 const RELAY_SCENE := preload("res://scenes/relay.tscn")
+const Relay := preload("res://scripts/relay.gd")
+const GUIDANCE_DIRECTIONS: Array[String] = ["↑", "↗", "→", "↘", "↓", "↙", "←", "↖"]
+
+@export var relay_positions: Array[Vector3] = [Vector3(0, 0, 7), Vector3(0, 0, -13), Vector3(0, 0, -32)]
 
 var state := "title"
 var player: Variant
-var extraction: Variant
-var relays: Array[Node3D] = []
+var extraction: StaticBody3D
+var relays: Array[Relay] = []
 var active_relays := 0
 var live_enemies := 0
 var confirmed_kills := 0
@@ -20,10 +24,14 @@ var overlay_title: Label
 var overlay_body: Label
 var overlay_button: Button
 var objective_label: Label
+var guidance_label: Label
 var health_label: Label
 var ammo_label: Label
 var message_label: Label
 var hit_label: Label
+var interaction_label: Label
+var interaction_progress_bar: ProgressBar
+var crosshair_label: Label
 
 func _ready() -> void:
 	build_environment()
@@ -32,18 +40,19 @@ func _ready() -> void:
 	spawn_relays()
 	build_hud()
 	update_hud()
-	show_overlay("HARBOR SIGNAL", "\n午夜值班线路出现异常回波。\n启动三座信号终端，清除守卫机，再前往北侧撤离信标。", "开始部署")
+	show_overlay("雨港：静海撤离", "跟随方位提示找到终端，靠近并对准它，按住 E 直到同步完成。\n清除增援后，前往北侧信标撤离。\n\nWASD 移动　鼠标左键开火　右键瞄准　R 装填", "开始部署")
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
+	if event.is_action_pressed("ui_cancel"):
 		if state == "playing":
 			pause_mission()
 		elif state == "paused":
 			resume_mission()
 
 func _process(_delta: float) -> void:
-	update_objective()
+	if state == "playing":
+		update_objective()
 
 func build_environment() -> void:
 	var world := WorldEnvironment.new()
@@ -165,16 +174,15 @@ func spawn_player() -> void:
 	add_child(player)
 
 func spawn_relays() -> void:
-	var positions := [Vector3(0, 0, 7), Vector3(0, 0, -13), Vector3(0, 0, -32)]
-	for index in range(positions.size()):
-		var relay: Variant = RELAY_SCENE.instantiate()
-		relay.position = positions[index]
-		relay.terminal_name = "TERMINAL %02d" % (index + 1)
+	for index in range(relay_positions.size()):
+		var relay := RELAY_SCENE.instantiate() as Relay
+		relay.position = relay_positions[index]
+		relay.terminal_name = "终端 %02d" % (index + 1)
 		relay.add_to_group("relays")
 		relay.activated.connect(_on_relay_activated)
 		add_child(relay)
 		relays.append(relay)
-		add_relay_light(positions[index])
+		add_relay_light(relay.position)
 
 func add_relay_light(at: Vector3) -> void:
 	var light := OmniLight3D.new()
@@ -222,14 +230,22 @@ func build_hud() -> void:
 	var layer := CanvasLayer.new()
 	add_child(layer)
 	hud = Control.new()
-	hud.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	layer.add_child(hud)
+	hud.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
 	var sector := make_label("DOCK 04   /   NIGHT SHIFT", 17, Color("#9dc3c5"))
 	sector.position = Vector2(32, 24)
 	hud.add_child(sector)
-	objective_label = make_label("三座终端待启动", 18, Color("#e3f2eb"))
+	guidance_label = make_label("", 17, Color("#8be0d4"))
+	guidance_label.anchor_left = 0.5
+	guidance_label.anchor_right = 0.5
+	guidance_label.offset_left = -180
+	guidance_label.offset_right = 180
+	guidance_label.offset_top = 24
+	guidance_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	hud.add_child(guidance_label)
+	objective_label = make_label("", 18, Color("#e3f2eb"))
 	objective_label.position = Vector2(32, 55)
 	hud.add_child(objective_label)
 	health_label = make_label("生命 100", 18, Color("#e3f2eb"))
@@ -247,26 +263,39 @@ func build_hud() -> void:
 	ammo_label.offset_top = 54
 	hud.add_child(ammo_label)
 
-	var crosshair := make_label("+", 28, Color("#e0f1df"))
-	crosshair.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
-	crosshair.position = Vector2(-10, -21)
-	hud.add_child(crosshair)
+	var interaction_box := VBoxContainer.new()
+	hud.add_child(interaction_box)
+	interaction_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	interaction_box.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	interaction_box.offset_left = -110
+	interaction_box.offset_right = 110
+	interaction_box.offset_top = 28
+	interaction_label = make_label("", 16, Color("#8be0d4"))
+	interaction_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	interaction_box.add_child(interaction_label)
+	interaction_progress_bar = ProgressBar.new()
+	interaction_progress_bar.custom_minimum_size.y = 7
+	interaction_progress_bar.max_value = 1.0
+	interaction_progress_bar.step = 0.0
+	interaction_progress_bar.show_percentage = false
+	interaction_box.add_child(interaction_progress_bar)
 	message_label = make_label("", 16, Color("#8be0d4"))
-	message_label.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
-	message_label.position = Vector2(-210, -92)
-	message_label.custom_minimum_size = Vector2(420, 28)
-	message_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hud.add_child(message_label)
-	hit_label = make_label("×", 24, Color("#f6d78d"))
-	hit_label.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
-	hit_label.position = Vector2(9, -20)
-	hit_label.visible = false
-	hud.add_child(hit_label)
-
+	message_label.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+	message_label.offset_left = -210
+	message_label.offset_right = 210
+	message_label.offset_top = -92
+	message_label.offset_bottom = -64
+	message_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	var center := CenterContainer.new()
+	hud.add_child(center)
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	hud.add_child(center)
+	crosshair_label = make_label("+", 28, Color("#e0f1df"))
+	center.add_child(crosshair_label)
+	hit_label = make_label("×", 24, Color("#f6d78d"))
+	hit_label.hide()
+	center.add_child(hit_label)
 	overlay = PanelContainer.new()
 	overlay.custom_minimum_size = Vector2(500, 280)
 	var style := StyleBoxFlat.new()
@@ -303,22 +332,25 @@ func make_label(text: String, size: int, tint: Color) -> Label:
 	return label
 
 func show_overlay(title: String, description: String, action: String) -> void:
+	player.reset_controls()
+	guidance_label.hide()
 	overlay_title.text = title
 	overlay_body.text = description
 	overlay_button.text = action
 	overlay.visible = true
+	overlay_button.grab_focus()
 
 func start_mission() -> void:
 	state = "playing"
 	mission_started_at = Time.get_ticks_msec()
 	overlay.visible = false
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
-	set_message("寻找第一座信号终端")
+	update_objective()
 
 func pause_mission() -> void:
 	state = "paused"
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	show_overlay("行动暂停", "\n终端 %d / 3   ·   确认击毁 %d\n\n按 Esc 或点击按钮继续。" % [active_relays, confirmed_kills], "继续行动")
+	show_overlay("行动暂停", "\n终端 %d / %d   ·   确认击毁 %d\n\n按 Esc 或点击按钮继续。" % [active_relays, relays.size(), confirmed_kills], "继续行动")
 
 func resume_mission() -> void:
 	state = "playing"
@@ -334,7 +366,7 @@ func complete_mission() -> void:
 func fail_mission() -> void:
 	state = "failed"
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	show_overlay("行动中断", "\n队员失去行动能力。\n已恢复终端 %d / 3   ·   确认击毁 %d" % [active_relays, confirmed_kills], "重新部署")
+	show_overlay("行动中断", "\n队员失去行动能力。\n已恢复终端 %d / %d   ·   确认击毁 %d" % [active_relays, relays.size(), confirmed_kills], "重新部署")
 
 func format_time(seconds: float) -> String:
 	var minutes := int(seconds) / 60
@@ -349,18 +381,14 @@ func _on_overlay_action() -> void:
 	else:
 		get_tree().reload_current_scene()
 
-func activate_relay(relay: Node3D) -> void:
-	if relay.has_method("activate"):
-		relay.call("activate")
-
-func _on_relay_activated(relay: Node3D) -> void:
+func _on_relay_activated(relay: Relay) -> void:
 	active_relays += 1
-	set_message("%s 已上线 · 敌方守卫正在靠近" % String(relay.get("terminal_name")))
+	set_message("%s 已上线 · 敌方守卫正在靠近" % relay.terminal_name)
 	spawn_wave(relay.global_position, active_relays)
 	update_hud()
 
 func spawn_wave(origin: Vector3, wave: int) -> void:
-	var count := 2 if wave < 3 else 3
+	var count := 3 if wave == relays.size() else 2
 	for index in range(count):
 		var enemy: Variant = ENEMY_SCENE.instantiate()
 		enemy.position = origin + Vector3(-2.8 + float(index) * 2.8, 0, -4.2)
@@ -401,13 +429,15 @@ func show_impact(point: Vector3) -> void:
 	add_child(spark)
 	get_tree().create_timer(0.08).timeout.connect(spark.queue_free)
 
-func try_extract() -> void:
-	if active_relays < 3:
-		set_message("需要先恢复全部三座终端")
+func try_extract(requested: bool) -> void:
+	if active_relays < relays.size():
+		set_interaction_prompt("信标待机 · 还有 %d 座终端离线" % (relays.size() - active_relays), 0.0)
 	elif live_enemies > 0:
-		set_message("还有守卫机没有清除")
-	else:
+		set_interaction_prompt("信标待机 · 剩余守卫机 %d" % live_enemies, 0.0)
+	elif requested:
 		complete_mission()
+	else:
+		set_interaction_prompt("按 E · 确认撤离", 0.0)
 
 func set_message(text: String) -> void:
 	message_token += 1
@@ -418,19 +448,42 @@ func set_message(text: String) -> void:
 			message_label.text = ""
 	)
 
+func set_interaction_prompt(text: String, progress: float) -> void:
+	interaction_label.text = text
+	interaction_label.visible = not text.is_empty()
+	interaction_progress_bar.value = progress
+	interaction_progress_bar.visible = progress > 0.0
+
+func set_aiming(aimed: bool) -> void:
+	crosshair_label.text = "·" if aimed else "+"
+	crosshair_label.add_theme_font_size_override("font_size", 22 if aimed else 28)
+	crosshair_label.add_theme_color_override("font_color", Color("#8be0d4") if aimed else Color("#e0f1df"))
+
 func update_hud() -> void:
 	if not is_instance_valid(player):
 		return
 	health_label.text = "生命 %d" % player.health
 	ammo_label.text = "弹药 %d / %d" % [player.ammo, player.reserve_ammo]
-	update_objective()
 
 func update_objective() -> void:
-	if not is_instance_valid(objective_label):
-		return
-	if active_relays < 3:
-		objective_label.text = "信号终端 %d / 3" % active_relays
+	var destination: Node3D = extraction
+	var target_name := "撤离信标"
+	if active_relays < relays.size():
+		objective_label.text = "信号终端 %d / %d" % [active_relays, relays.size()]
+		var nearest_distance := INF
+		for relay in relays:
+			var distance := relay.global_position.distance_squared_to(player.global_position)
+			if not relay.is_active and distance < nearest_distance:
+				nearest_distance = distance
+				destination = relay
+				target_name = relay.terminal_name
 	elif live_enemies > 0:
 		objective_label.text = "清除守卫机 %d" % live_enemies
+		guidance_label.hide()
+		return
 	else:
-		objective_label.text = "前往撤离信标 · 按 E 确认撤离"
+		objective_label.text = "前往撤离信标"
+	var offset: Vector3 = player.to_local(destination.global_position)
+	var sector := roundi(atan2(offset.x, -offset.z) / (PI / 4.0))
+	guidance_label.text = "%s  %s  ·  %.0f 米" % [GUIDANCE_DIRECTIONS[posmod(sector, 8)], target_name, offset.length()]
+	guidance_label.show()

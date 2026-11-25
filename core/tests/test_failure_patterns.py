@@ -63,8 +63,8 @@ def test_same_timestamp_run_order_does_not_change_evidence_identity(services, mo
     second["created_at"] = first["created_at"]
     svc.storage.save_run(second)
     before = analyze(svc.storage, pid)
-    original = svc.storage.list_runs
-    monkeypatch.setattr(svc.storage, "list_runs", lambda *args, **kwargs: list(reversed(original(*args, **kwargs))))
+    assert [row["run_id"] for row in before["patterns"][0]["evidence"]] == [second["id"], first["id"]]
+    svc.storage.rebuild_run_index()
     assert analyze(svc.storage, pid) == before
 
 
@@ -103,7 +103,10 @@ def test_bounds_environment_failures_and_explicit_omission_counts(services, monk
         save_fixture(svc, pid, str(number).zfill(2))
     monkeypatch.setattr("ruojing.failure_patterns.MAX_RUNS", 2)
     monkeypatch.setattr("ruojing.failure_patterns.MAX_EVIDENCE", 1)
-    report = analyze(svc.storage, pid)
+    from unittest.mock import patch
+    with patch.object(svc.storage, "_load_run_file", wraps=svc.storage._load_run_file) as read:
+        report = analyze(svc.storage, pid)
+    assert [call.args[0].stem for call in read.call_args_list] == ["run_fixture_04", "run_fixture_03"]
     assert report["scanned_runs"] == report["omitted_runs"] == 2
     assert report["patterns"][0]["evidence_omitted"] == 1
     save_fixture(svc, pid, "05", tasks=[dict(id="env", role="artist", status="incomplete",
@@ -144,3 +147,70 @@ def test_workspace_endpoints_and_cli_share_evidence_identity(services, monkeypat
     execute(parser().parse_args(["failure-candidate", pid, pattern["id"], "--digest", pattern["digest"]]), Client())
     assert calls == [("GET", root + "/failure-patterns"),
                      ("POST", path, {"expected_digest": pattern["digest"]})]
+
+
+def test_mobile_failure_opens_old_tie_and_new_regression_in_the_same_project(services, monkeypatch):
+    from ruojing.benchmark import expected_check_names
+    from ruojing.services import Services
+    from ruojing.skilldev import digest, gate, harness
+    from ruojing.storage import _write_json
+    svc = services(lambda *_: reply("unused"))
+    monkeypatch.setattr(Services, "create", lambda: svc)
+    pid = svc.storage.create_project("mobile", "web", "2d")["id"]
+    other = svc.storage.create_project("other", "web", "2d")["id"]
+    issue = dict(severity="major", owner="web_engineer", detail="手机页面溢出，触控目标过小")
+    tasks = [dict(id="qa", role="qa", status="completed", qa=dict(issues=[issue]))]
+    save_fixture(svc, pid, "01", tasks=tasks)
+    pattern, = analyze(svc.storage, pid)["patterns"]
+    candidate = svc.skilldev.create_from_failure(pid, pattern["id"], pattern["digest"])
+    cid = candidate["id"]
+    workspace = svc.workspaces.get(pid)
+    item = workspace["skill_candidates"][0]
+    identity, spec = harness()
+    case = "fix-mobile-layout"
+    expected = [(case, 1, arm) for arm in ("baseline", "candidate")]
+    names = expected_check_names(next(c["acceptance"] for c in spec["cases"] if c["id"] == case))
+    limits = dict(max_requests=8, max_run_tokens=80000)
+    failures = ["mobile/core/layout", "mobile/core/touch-targets"]
+    for eid, baseline_passes in (("eval_old", False), ("eval_new", True)):
+        records = []
+        for _, rep, arm in expected:
+            checks = dict.fromkeys(names, True)
+            if arm == "candidate" or not baseline_passes:
+                checks.update(dict.fromkeys(failures, False))
+            records.append(dict(case=case, arm=arm, repetition=rep, mode="live", engine="web", before_revision="seed",
+                run_status="completed", model_requests=2, model_responses=2, usage_complete=True,
+                usage=dict(prompt_tokens=100, completion_tokens=20), success=all(checks.values()), skill_used=True,
+                suite_sha=identity["suite"], **{k: identity[k] for k in ("runtime_sha", "tool_schema_sha", "harness_sha")},
+                after=dict(evaluated=True, checks=checks)))
+        decision = gate(records, expected, spec=spec, identity=identity, limits=limits)
+        report = dict(id=eid, records=records, expected=expected, harness=identity, limits=limits,
+                      baseline_hash=digest(None), candidate_hash=digest(item["skill"]),
+                      gate=decision if baseline_passes else {"eligible": False})
+        _write_json(svc.skilldev._root(pid, cid) / eid / "report.json", report)
+        item["evaluations"].append(dict(id=eid, checksum=digest(report), status="evaluated", engine="web",
+            finished_at=eid, verdict=decision["delivery_effect"]["verdict"]))
+    item.update(active_evaluation="eval_new", status="evaluated")
+    svc.workspaces.save(pid, workspace)
+    save_fixture(svc, pid, "02", tasks=tasks)
+    save_fixture(svc, pid, "03", tasks=[dict(id="art", role="artist", error="missing art", status="failed")])
+    path = f"/api/projects/{pid}/workspace"
+    with creator_client(monkeypatch) as client:
+        patterns = client.get(path + "/failure-patterns").json()["patterns"]
+        mobile = next(p for p in patterns if p["role"] == "web_engineer")
+        assert mobile["digest"] != pattern["digest"]
+        assert {e["verdict"] for e in mobile["comparisons"]} == {"持平", "退化"}
+        assert not next(p for p in patterns if p["role"] == "artist")["comparisons"]
+        report_path = path + f"/skill-candidates/{cid}/report"
+        old = client.get(report_path, params={"evaluation_id": "eval_old"}).json()
+        assert old["candidate_hash"] == digest(item["skill"]) and old["id"] == "eval_old"
+        assert old["gate"] == {"eligible": False}
+        pair, = old["derived_delivery"]["delivery_pairs"]
+        assert pair["verdict"] == "持平" and not (pair["gained_checks"] or pair["regressed_checks"])
+        for arm in ("baseline", "candidate"):
+            assert pair[arm]["failed_checks"] == failures and pair[arm]["passed_checks"] == 38
+            assert pair[arm]["requests"] == 2 and pair[arm]["total_tokens"] == 120
+        assert client.get(report_path).json()["gate"]["delivery_pairs"][0]["regressed_checks"] == failures
+        assert client.get(report_path, params={"evaluation_id": "eval_foreign"}).status_code == 404
+        assert client.get(report_path.replace(pid, other), params={"evaluation_id": "eval_old"}).status_code == 404
+    assert svc.model.requests == []

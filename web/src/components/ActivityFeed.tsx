@@ -13,6 +13,9 @@ type Props = {
   active: boolean
   onClearFilter: () => void
   replay?: boolean
+  onLoadEarlier?: (captureScroll: () => void) => void
+  earlierLoading?: boolean
+  earlierError?: string
 }
 
 function fmtArgs(args: unknown): string {
@@ -38,11 +41,13 @@ function argHint(args: unknown): string {
 /** "15:40:02" — the feed is per-run, so the date part is noise. */
 const clock = (iso: string) => fmtTime(iso).split(' ')[1] ?? ''
 
-export default function ActivityFeed({ items, tasks, taskFilter, active, onClearFilter, replay = false }: Props) {
+export default function ActivityFeed({ items, tasks, taskFilter, active, onClearFilter, replay = false,
+  onLoadEarlier, earlierLoading = false, earlierError = '' }: Props) {
   const { roles } = useMeta()
   const [open, setOpen] = useState(true)
   const scrollRef = useRef<HTMLDivElement>(null)
   const stickRef = useRef(true)
+  const anchor = useRef<{ node?: HTMLElement; offset: number; bottom: number } | null>(null)
 
   const visible = taskFilter ? items.filter((i) => i.task_id === taskFilter) : items
   const filterTask = taskFilter ? tasks.find((t) => t.id === taskFilter) : undefined
@@ -50,7 +55,13 @@ export default function ActivityFeed({ items, tasks, taskFilter, active, onClear
   // Keep pinned to the bottom unless the user scrolled up.
   useLayoutEffect(() => {
     const el = scrollRef.current
-    if (el && stickRef.current) el.scrollTop = el.scrollHeight
+    if (!el) return
+    if (anchor.current) {
+      const { node, offset, bottom } = anchor.current
+      if (node && el.contains(node)) el.scrollTop += node.getBoundingClientRect().top - el.getBoundingClientRect().top - offset
+      else el.scrollTop = el.scrollHeight - bottom
+      anchor.current = null
+    } else if (stickRef.current) el.scrollTop = el.scrollHeight
   }, [visible, open])
 
   useEffect(() => {
@@ -60,6 +71,14 @@ export default function ActivityFeed({ items, tasks, taskFilter, active, onClear
   const onScroll = () => {
     const el = scrollRef.current
     if (el) stickRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40
+  }
+
+  const captureScroll = () => {
+    const el = scrollRef.current
+    if (!el) return
+    const top = el.getBoundingClientRect().top
+    const node = Array.from(el.querySelectorAll<HTMLElement>('[data-feed-id]')).find(row => row.getBoundingClientRect().bottom > top)
+    anchor.current = { node, offset: node ? node.getBoundingClientRect().top - top : 0, bottom: el.scrollHeight - el.scrollTop }
   }
 
   const who = (it: FeedItem) => {
@@ -90,13 +109,18 @@ export default function ActivityFeed({ items, tasks, taskFilter, active, onClear
       </div>
       {open && (
         <div className="activity-content" ref={scrollRef} onScroll={onScroll}>
+          {onLoadEarlier && <button type="button" className="activity-earlier" disabled={earlierLoading}
+            onClick={() => onLoadEarlier(captureScroll)}>
+            {earlierLoading ? '正在加载更早记录…' : earlierError ? '重试加载更早记录' : '加载更早记录'}
+          </button>}
+          {earlierError && <p className="activity-earlier-error" role="alert">{earlierError}</p>}
           {visible.length === 0 && <div className="log-empty">{active ? '等待专家的第一条动态…' : '暂无动态'}</div>}
           {visible.map((it) => {
             const w = who(it)
             switch (it.kind) {
               case 'text':
                 return (
-                  <div key={it.id} className="feed-message" style={{ ['--role' as string]: w.color }}>
+                  <div key={it.id} data-feed-id={it.id} className="feed-message" style={{ ['--role' as string]: w.color }}>
                     <div className="feed-meta">
                       <span className="role-avatar small">{w.name.slice(0, 1)}</span>
                       <strong>{w.name}</strong>
@@ -109,7 +133,7 @@ export default function ActivityFeed({ items, tasks, taskFilter, active, onClear
                 )
               case 'tool':
                 return (
-                  <details key={it.id} className="feed-tool" style={{ ['--role' as string]: w.color }}>
+                  <details key={it.id} data-feed-id={it.id} className="feed-tool" style={{ ['--role' as string]: w.color }}>
                     <summary>
                       {!it.done ? (
                         <LoaderCircle size={13} className="spin" />
@@ -144,7 +168,7 @@ export default function ActivityFeed({ items, tasks, taskFilter, active, onClear
                 )
               case 'log':
                 return (
-                  <div key={it.id} className={'log-line level-' + it.level}>
+                  <div key={it.id} data-feed-id={it.id} className={'log-line level-' + it.level}>
                     <time>{clock(it.ts)}</time>
                     <span className="log-level">{it.level}</span>
                     <span>{it.message}</span>
@@ -152,7 +176,7 @@ export default function ActivityFeed({ items, tasks, taskFilter, active, onClear
                 )
               case 'status':
                 return (
-                  <div key={it.id} className={'log-line status tone-' + it.tone}>
+                  <div key={it.id} data-feed-id={it.id} className={'log-line status tone-' + it.tone}>
                     <time>{clock(it.ts)}</time>
                     <Info size={13} />
                     <span>{it.text}</span>

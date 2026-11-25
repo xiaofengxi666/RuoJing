@@ -10,6 +10,7 @@ import httpx
 
 from .client import CoreClient, segment
 from .library import ENGINE_IDS
+from .runtime.creation_policy import RUNTIME_CONTRACTS
 from .submissions import PlanDecisionIn, ResumeIn, RunInput
 from .watch import watch
 
@@ -101,6 +102,7 @@ def parser():
         cmd.add_argument("project_id")
         cmd.add_argument("prompt")
         cmd.add_argument("--mode", choices=("agent", "auto", "team", "expert"), help="省略时使用设置中的默认制作模式")
+        cmd.add_argument("--runtime", choices=tuple(RUNTIME_CONTRACTS), default="native", help="执行本次任务的智能体运行时")
         cmd.add_argument("--max-run-tokens", type=int, help="本次运行的 Token 总预算；省略时使用全局设置")
         cmd.add_argument("--tool-profile", choices=("dsl_repair",), help="DSL 工程师单专家修复时可选的精简工具集")
         cmd.add_argument("--expert", action="append", dest="expert_roles", help="勾选参与的专家角色 ID，可重复使用")
@@ -146,7 +148,7 @@ def without_harness_content(run):
 
 def run_brief(run):
     """保留受理、用量、跟踪和恢复所需字段；完整快照用 --full 读取。"""
-    keys = ("id", "project_id", "status", "phase", "mode", "requested_mode", "production_route", "harness_id",
+    keys = ("id", "project_id", "status", "phase", "mode", "runtime", "requested_mode", "production_route", "harness_id",
             "harness_sha", "conversation_id", "created_at", "finished_at", "pause_reason", "error", "plan_summary",
             "token_budget", "usage", "cost_summary", "pending_calls", "submission")
     brief = {key: run[key] for key in keys if key in run}
@@ -250,7 +252,7 @@ def execute(args, client):
     mode = args.mode
     if mode is None:
         mode = client.request("GET", "/api/settings")["creation"]["mode"]
-    task = RunInput(prompt=args.prompt, mode=mode, role=args.role, team_id=args.team_id,
+    task = RunInput(prompt=args.prompt, mode=mode, runtime=args.runtime, role=args.role, team_id=args.team_id,
                     max_run_tokens=args.max_run_tokens, tool_profile=args.tool_profile,
                     expert_roles=args.expert_roles, production_route=args.production_route,
                     generation_options=({"image": args.ai_image is not False, "model3d": args.ai_3d is not False}

@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { appendFile, mkdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:net'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -65,12 +65,19 @@ try {
     "window.failReplay=false;const originalFetch=window.fetch.bind(window);",
     "window.fetch=async(input,init={})=>{",
     "const url=typeof input==='string'?input:input.url;const method=init.method||input.method||'GET';",
+    "if(url.includes('/replay/page?')) (window.replayPageReads??=[]).push(Number(new URL(url,location.href).searchParams.get('length')));",
     "if(!['GET','HEAD'].includes(method)){const a=JSON.parse(sessionStorage.getItem('replayMutationLog')||'[]');a.push({url,method});sessionStorage.setItem('replayMutationLog',JSON.stringify(a));}",
-    "if(window.failReplay&&url.endsWith('/replay')) return new Response(JSON.stringify({detail:'受控日志读取失败'}),{status:503,headers:{'Content-Type':'application/json'}});",
+    "if(window.failReplay&&new URL(url,location.origin).pathname.endsWith('/replay')) return new Response(JSON.stringify({detail:'受控日志读取失败'}),{status:503,headers:{'Content-Type':'application/json'}});",
     "return originalFetch(input,init);};",
   ].join('\n') })
   await send('Page.navigate', { url: base })
   await waitFor('document.querySelectorAll(".run-log-chip").length === 2', 'task log entries appear')
+  const ruleDetails = await evaluate('document.querySelector(".run-context")?.textContent')
+  for (const folder of ['addons', 'levels']) {
+    const hash = createHash('sha256').update(folder + ' rules v1').digest('hex')
+    assert.ok(ruleDetails.includes(folder + '/AGENTS.md · ' + hash.slice(0, 12)) && ruleDetails.includes(hash))
+  }
+  mark('the saved context identifies both task-scoped rule paths and their frozen versions')
   await evaluate("sessionStorage.setItem('replayMutationLog','[]')")
   await click('.task-card .run-log-chip')
   await waitFor('!!document.querySelector(".replay-dialog[open]") && document.querySelector(".replay-position")?.textContent.includes("0 / 11")')
@@ -120,6 +127,52 @@ try {
   const mutations = requests.filter(item => item.method !== 'POST' || item.url !== '/api/access/url')
   assert.deepEqual(mutations, []) // Resource tickets authorize reads; they do not execute a task or modify project data.
   assert.deepEqual(await Promise.all(manifest.immutable_paths.map(digest)), original)
+  // Act as a separate log writer while the original eleven-event replay is still open.
+  const logPath = manifest.immutable_paths.find(file => file.endsWith('.events.jsonl'))
+  const sample = { run_id: manifest.run_id, project_id: manifest.project_id, ts: '2026-10-25T00:00:00Z',
+    agent: null, task_id: null, type: 'log', data: { message: 'fixture event', payload: 'x'.repeat(640) } }
+  for (let start = 12; start <= 50_001; start += 512) {
+    const rows = []
+    for (let seq = start; seq < start + 512 && seq <= 50_001; seq++) {
+      const state = seq === 12_000 ? 'running' : seq === 50_001 ? 'completed' : null
+      rows.push(JSON.stringify(state ? { ...sample, type: 'run.status', data: { status: state }, seq } : { ...sample, seq }))
+    }
+    await appendFile(logPath, rows.join('\n') + '\n')
+  }
+  await appendFile(logPath, '{broken\n')
+  const bytes = (await stat(logPath)).size
+  assert.ok(bytes > 32 * 1024 * 1024)
+  assert.match(await evaluate('document.querySelector(".replay-position").textContent'), /0 \/ 11/)
+  await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1080, deviceScaleFactor: 1, mobile: false })
+  await evaluate('window.replayPageReads=[]')
+  await click('.replay-source button')
+  await waitFor('document.querySelector(".replay-timeline").max === "50001"', 'large replay opens', 30000)
+  assert.match(await evaluate('document.querySelector(".replay-notice.warning").textContent'), /第 50002 行/)
+  assert.deepEqual(await evaluate('window.replayPageReads'), [])
+  await click('.replay-controls .text-button')
+  await waitFor('document.querySelector(".replay-position").textContent.includes("#50001")', 'seek to last event', 30000)
+  const reads = await evaluate('window.replayPageReads')
+  assert.ok(reads.length && reads.every(length => length <= 512 * 1024))
+  const transferred = reads.reduce((total, length) => total + length, 0)
+  assert.ok(transferred < bytes / 4)
+  assert.equal(await evaluate('document.querySelector(".replay-overview strong").textContent'), '已完成')
+  await evaluate(`const timeline=document.querySelector('.replay-timeline');
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(timeline,25000);
+    timeline.dispatchEvent(new Event('input',{bubbles:true}));`)
+  await waitFor('document.querySelector(".replay-position").textContent.includes("#25000") && document.querySelector(".replay-overview strong").textContent==="执行中"', 'seeking backwards restores the earlier state')
+  const bounds = await evaluate('(() => {const el=document.querySelector(".replay-timeline");el.scrollIntoView({block:"center",behavior:"instant"});const r=el.getBoundingClientRect();return {x:r.x,y:r.y+r.height/2,width:r.width}})()')
+  const y = bounds.y, endX = bounds.x + bounds.width - 8, midX = bounds.x + bounds.width * 0.4
+  await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: endX, y })
+  await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: endX, y, button: 'left', buttons: 1, clickCount: 1 })
+  await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: midX, y, button: 'left', buttons: 1 })
+  await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: midX, y, button: 'left', clickCount: 1 })
+  await waitFor('document.querySelector(".replay-overview").textContent.includes("执行中") && +document.querySelector(".replay-timeline").value < 25000', 'backward drag restores earlier running state', 30000)
+  mark(`large replay: ${bytes} bytes, 50,001 events, ${reads.length} range reads (${transferred} bytes) on the first seek to the end, backward drag restores running status`)
+  await appendFile(logPath, JSON.stringify({ ...sample, seq: 512, data: { message: 'conflicting duplicate' } }) + '\n')
+  await click('.replay-source button')
+  await waitFor('document.querySelector(".replay-dialog [role=alert]")?.textContent.includes("第 512、50003 行")')
+  assert.match(await evaluate('document.querySelector(".replay-dialog [role=alert]").textContent'), /序号 512/)
+  mark('a damaged physical line and a conflicting sequence are both identified in the player')
   assert.deepEqual(browser.errors, [])
   assert.deepEqual(browser.consoleErrors, [])
   mark('replay only requests read-resource tickets, changes no artifacts/logs, and raises no browser errors')

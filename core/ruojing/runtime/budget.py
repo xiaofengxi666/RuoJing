@@ -28,6 +28,10 @@ class RunBudgetPause(RecoveryRequired):
                          "已保留成果和检查点。请提高对应预算后继续，或结束本次运行。")
 
 
+class OptionalRequestSkipped(Exception):
+    """A discretionary request could not reserve its allowance immediately."""
+
+
 class RunTokenBudget:
     def __init__(self, root, limit, *, baseline=None, changed=lambda budget, usage: None):
         self.path = root / "budget.json"
@@ -125,7 +129,7 @@ class RunTokenBudget:
 
     async def chat(self, provider, messages, tools=None, *, identity, factor=1.0, stage_id=None,
                    on_admitted=lambda output: None, accounting=None, on_accounting=lambda data: None,
-                   check_pause=lambda: None, connection=None, **kwargs):
+                   check_pause=lambda: None, connection=None, optional=False, **kwargs):
         # Store only a request hash and the response. Credentials/callbacks are never part of the ledger.
         request = {key: value for key, value in kwargs.items() if not key.startswith("on_")}
         if connection:
@@ -160,6 +164,8 @@ class RunTokenBudget:
                     if not scope["limit"]:
                         continue  # A phase-only ledger has no aggregate run cap.
                     snapshot = self.snapshot(name)
+                    if optional and (scope["blocked"] or snapshot["remaining"] < prompt + output):
+                        raise OptionalRequestSkipped
                     if scope["blocked"] or (snapshot["remaining"] < required and not snapshot["reserved"]):
                         scope.update(blocked=True, required=max(required, scope["required"]))
                         self._persist()

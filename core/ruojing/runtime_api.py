@@ -3,8 +3,14 @@ import asyncio
 from fastapi import APIRouter, Request
 
 from .runtime_status import overview
+from .runtime.creation_policy import RUNTIME_CONTRACTS
 
 router = APIRouter(prefix="/api/runtime", tags=["runtime"])
+
+
+@router.get("/capabilities")
+def runtime_capabilities():
+    return RUNTIME_CONTRACTS
 
 
 @router.get("/overview")

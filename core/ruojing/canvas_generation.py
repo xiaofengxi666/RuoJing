@@ -24,6 +24,7 @@ from .usage import UsageLedger
 router = APIRouter(prefix="/api/projects/{pid}/canvas/generations", tags=["canvas"])
 log = logging.getLogger(__name__)
 ACTIVE = {"queued", "running"}
+PROJECT_RUNNING_LIMIT = 12
 
 
 class GenerateIn(BaseModel):
@@ -103,8 +104,9 @@ class CanvasGenerationJobs:
     def __init__(self, services):
         self.svc = services
         self.running: dict[tuple[str, str], asyncio.Task] = {}
-        self.video_lane = asyncio.Semaphore(2)
+        self._active_lanes: dict[tuple[str, str], tuple[str, ...]] = {}
         self.reservations: dict[tuple[str, str], str] = {}
+        self._workflow_wakeups: dict[str, asyncio.Event] = {}
         self.epoch = uuid.uuid4().hex
         self._latest: dict[str, dict[str, dict]] = {}
         self._versions: dict[str, int] = {}
@@ -158,7 +160,8 @@ class CanvasGenerationJobs:
         for job in list(self._latest[pid].values()):
             if job["status"] in ACTIVE and (pid, job["id"]) not in self.running:
                 job = copy.deepcopy(job)
-                job.update(status="interrupted", error="服务已重启，生成结果尚未确认。请检查资产库及服务商任务，再决定是否重新生成。")
+                job.update(status="interrupted", finished_at=None,
+                           error="服务已重启，生成结果尚未确认。请检查资产库及服务商任务，再决定是否重新生成。")
                 self._save(pid, job)
         return sorted(self._latest[pid].values(), key=self._order, reverse=True)
 
@@ -169,7 +172,8 @@ class CanvasGenerationJobs:
             return None
         job = json.loads(path.read_text("utf-8"))
         if job["status"] in ACTIVE and (pid, job["id"]) not in self.running:
-            job.update(status="interrupted", error="服务已重启，生成结果尚未确认。请检查资产库及服务商任务，再决定是否重新生成。")
+            job.update(status="interrupted", finished_at=None,
+                       error="服务已重启，生成结果尚未确认。请检查资产库及服务商任务，再决定是否重新生成。")
             self._save(pid, job)
         return job
 
@@ -187,12 +191,14 @@ class CanvasGenerationJobs:
             if not cfg.get("api_key") and urlsplit(cfg["base_url"]).hostname not in {"localhost", "127.0.0.1", "::1"}:
                 raise HTTPException(400, "请先在设置 → 大语言模型填写 API Key")
         elif kind == "image":
+            provider = provider or settings.get("image.default")
             try:
-                backend = image_providers.create(provider or settings.get("image.default"), settings)
+                backend = image_providers.create(provider, settings)
             except OperationError as e:
                 raise HTTPException(400, str(e)) from None
             if not backend.configured():
                 raise HTTPException(400, "请先在设置 → 图片生成配置所选服务")
+            data["provider"] = provider
         elif kind == "model3d":
             provider = provider or settings.get("model3d.default")
             if provider == "parametric":
@@ -222,7 +228,8 @@ class CanvasGenerationJobs:
             raise HTTPException(400, "请选择图片、文本、视频或 3D 生成节点")
         return self.start_snapshot(pid, doc, node, body.request_id, acknowledge_job_id=body.acknowledge_job_id)
 
-    def start_snapshot(self, pid, doc, node, request_id, *, workflow_id=None, acknowledge_job_id=None):
+    def start_snapshot(self, pid, doc, node, request_id, *, workflow_id=None, workflow_attempt=None,
+                       acknowledge_job_id=None, provider=None):
         job_id = "gen_" + request_id
         existing = self.get(pid, job_id)
         if existing:
@@ -241,7 +248,7 @@ class CanvasGenerationJobs:
                 if workflow_id and job.get("workflow_id") != workflow_id:
                     raise HTTPException(409, "此节点已有正在运行的生成任务")
                 return job
-        if sum(key[0] == pid for key in self.running) >= 12:
+        if self.available_slots(pid) <= 0:
             raise HTTPException(429, "同时生成的节点过多，请等待当前任务完成")
         snapshot = generation_input(self.svc.storage, pid, doc, node)
         # Keep the requested provider here: resolving a default must not make the
@@ -249,6 +256,8 @@ class CanvasGenerationJobs:
         inputs = GenerationInput(type=node["type"], prompt=snapshot["prompt"], images=snapshot["images"],
             provider=snapshot["data"]["provider"], size=snapshot["data"].get("size"),
             seconds=snapshot["data"].get("seconds"), mode=snapshot["data"].get("mode")).model_dump()
+        if provider:
+            snapshot["data"]["provider"] = provider
         self._check_provider(node["type"], snapshot["data"])
         previous_id = node["data"].get("job_id")
         previous = self.get(pid, previous_id) if previous_id else None
@@ -257,7 +266,8 @@ class CanvasGenerationJobs:
             ancestors += previous.get("previous_job_ids", [previous.get("previous_job_id")])
         job = dict(id=job_id, node_id=node["id"], type=node["type"], status="queued", created_at=now(), created_ns=time.time_ns(),
                    updated_at=now(), assets=[], text="", error="", input=inputs, name=snapshot["name"],
-                   previous_job_id=previous_id, previous_job_ids=list(dict.fromkeys(ancestors))[-120:], workflow_id=workflow_id)
+                   previous_job_id=previous_id, previous_job_ids=list(dict.fromkeys(ancestors))[-120:],
+                   workflow_id=workflow_id, workflow_attempt=workflow_attempt, finished_at=None)
         self._save(pid, job)
         self._launch(pid, job, snapshot)
         return copy.deepcopy(job)
@@ -266,9 +276,45 @@ class CanvasGenerationJobs:
         key = pid, job["id"]
         task = asyncio.create_task(self._execute(pid, job, snapshot, reconnect=reconnect), name=job["id"])
         self.running[key] = task
-        task.add_done_callback(lambda _: self.running.pop(key, None) if self.running.get(key) is task else None)
+        provider = job["provider_records"][0]["provider"] if reconnect else snapshot["data"]["provider"]
+        self._active_lanes[key] = self._job_lanes(job["type"], provider)
 
-    def resume(self, pid, job_id, *, workflow_id=None):
+        def finished(_):
+            if self.running.get(key) is task:
+                del self.running[key]
+                self._active_lanes.pop(key, None)
+                self.wake_workflows()
+
+        task.add_done_callback(finished)
+
+    def available_slots(self, pid):
+        return PROJECT_RUNNING_LIMIT - sum(project == pid for project, _ in self.running)
+
+    @staticmethod
+    def _job_lanes(kind, provider):
+        if kind in {"image", "model3d"} and provider:
+            return (kind, f"{kind}_{provider}")
+        return ("llm" if kind == "text" else kind,)
+
+    def provider_available(self, kind, provider):
+        # Reserve both limits at dispatch so a busy service cannot occupy DAG slots
+        # while an independent node for another service is ready.
+        for lane in self._job_lanes(kind, provider):
+            limit = self.svc.settings.get(f"concurrency.{lane}", 0)
+            if limit and sum(lane in active for active in self._active_lanes.values()) >= limit:
+                return False
+        return True
+
+    async def wait_for_workflow_update(self, pid):
+        await self._workflow_wakeups.setdefault(pid, asyncio.Event()).wait()
+
+    def wake_workflows(self, pid=None):
+        for project in list(self._workflow_wakeups) if pid is None else [pid]:
+            event = self._workflow_wakeups.pop(project, None)
+            if event is not None:
+                event.set()
+
+    def resume(self, pid, job_id, *, workflow_id=None, workflow_attempt=None):
         job = self.get(pid, job_id)
         if not job:
             raise HTTPException(404, "生成任务不存在")
@@ -284,11 +330,11 @@ class CanvasGenerationJobs:
         owner = self.reservations.get((pid, job["node_id"]))
         if owner and owner != workflow_id:
             raise HTTPException(409, "此节点已被另一个工作流占用")
-        if sum(key[0] == pid for key in self.running) >= 12:
+        if self.available_slots(pid) <= 0:
             raise HTTPException(429, "同时生成的节点过多，请等待当前任务完成")
         inputs = GenerationInput.model_validate(job["input"]).model_dump()
         snapshot = dict(data=inputs, prompt=inputs["prompt"], images=inputs["images"], name=job.get("name", job["node_id"]))
-        job.update(status="queued", error="", error_code=None)
+        job.update(status="queued", error="", error_code=None, workflow_attempt=workflow_attempt, finished_at=None)
         self._save(pid, job)
         self._launch(pid, job, snapshot, reconnect=True)
         return copy.deepcopy(job)
@@ -316,6 +362,7 @@ class CanvasGenerationJobs:
                     job.update(status="interrupted", error="已停止接回等待，原服务商任务的结果仍待确认。")
                 else:
                     job.update(status="cancelled", error="已停止排队，未提交生成请求。")
+                job["finished_at"] = now()
                 self._save(pid, job)
         return job
 
@@ -384,6 +431,7 @@ class CanvasGenerationJobs:
                        error_code=getattr(error, "error_code", None))
         finally:
             try:
+                job["finished_at"] = now()
                 self._save(pid, job)
             except (KeyError, OSError):
                 log.warning("Could not persist canvas generation %s", job["id"])
@@ -405,7 +453,7 @@ class CanvasGenerationJobs:
             receipt = video.generation_receipt(config, snapshot["prompt"], size=data["size"], seconds=data["seconds"], image=image)
             job["assets"] = committed_results(svc.storage, pid, "video", "video.openai", receipt)
             if not job["assets"]:
-                async with self.video_lane:
+                async with svc.lanes.use("video"):
                     content, suffix, task_id = await video.generate(config,
                         snapshot["prompt"], size=data["size"], seconds=data["seconds"], image=image)
                 path = svc.storage.new_asset_path(pid, "video", suffix, snapshot["name"])
@@ -436,6 +484,7 @@ class CanvasGenerationJobs:
         await asyncio.gather(*tasks, return_exceptions=True)
         self._latest.pop(pid, None)
         self._versions.pop(pid, None)
+        self.wake_workflows(pid)
 
 
 def _jobs(request, pid):
@@ -467,6 +516,16 @@ async def generation_state(request: Request, pid: str, since: str | None = None)
 @router.post("", status_code=202)
 async def start_generation(request: Request, pid: str, body: GenerateIn):
     return _jobs(request, pid).start(pid, body)
+
+
+@router.get("/{job_id}")
+async def get_generation(request: Request, pid: str, job_id: str):
+    if not re.fullmatch(r"gen_[A-Za-z0-9_-]{1,48}", job_id):
+        raise HTTPException(422, "生成任务编号无效")
+    job = _jobs(request, pid).get(pid, job_id)
+    if job is None:
+        raise HTTPException(404, "生成任务不存在")
+    return job
 
 
 @router.post("/{job_id}/resume", status_code=202)

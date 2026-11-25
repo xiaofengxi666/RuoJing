@@ -45,7 +45,7 @@ test('replay reads an authenticated snapshot without a body or mutation', async 
   await api.runReplay('run_replay')
   assert.equal(calls.length, before + 1)
   const { url, options } = calls.at(-1)!
-  assert.equal(url, 'http://127.0.0.1:8765/api/runs/run_replay/replay')
+  assert.equal(url, 'http://127.0.0.1:8765/api/runs/run_replay/replay?paged=true')
   assert.equal(options.method, 'GET')
   assert.equal(options.body, undefined)
   assert.equal(new Headers(options.headers).get('Authorization'), 'Bearer ' + token)

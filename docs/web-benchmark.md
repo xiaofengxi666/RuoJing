@@ -21,7 +21,7 @@
 
 ## 内置网页小游戏 Skill 的配对对照
 
-`core/benchmarks/web-game-v2.md` 保存上一版「网页小游戏」正文，v1 原件也保留。以下命令让同一个网页小游戏工程师完成五道任务的 v2/v3 对照。两组都从真实专家入口开始，交付后由独立浏览器判定器操作游戏。先配置下文的评测模型环境变量，并选择一个新的输出目录。这是复测方法，不是 v3 的实测结果。
+`core/benchmarks/web-game-v2.md` 保存上一版「网页小游戏」正文，v1 原件也保留。以下命令让同一个网页小游戏工程师完成五道任务的 v2/v3 对照。两组都从真实专家入口开始，交付后由独立浏览器判定器操作游戏。先配置下文的评测模型环境变量，并选择一个新的输出目录。手机暂停时的负向移动支持检查已被禁用的方向键，恢复后仍要求实际移动并获胜。[2026 年 11 月 25 日的模型与浏览器实测](evidence/expert-skill-acceptance-20261125.md#网页技能-v2v3)
 
 ```powershell
 .\.venv\Scripts\python.exe core/scripts/benchmark_web.py --mode live --execution-mode expert --compare-web-skill core/benchmarks/web-game-v2.md --baseline-skill-version 2 --case fix-restart --case create-grid --case add-pause --case fix-mobile-layout --case extend-input-module --repeat 1 --max-requests 36 --max-run-tokens 600000 --timeout 660 --output ../output/web-skill-v2-v3
@@ -102,7 +102,9 @@ python -B scripts/benchmark_web.py --mode live --compare-harness ../storage/harn
 
 在 `core` 下执行 `python scripts/benchmark_web.py --help` 可查看 Agent 策略登记表，包括各项默认值、阶段和现有对照证据。登记表支持开发中、实验、稳定、弃用和已移除五个阶段。配置默认值和命令行可对照的开关均取自 `ruojing/agent_features.py`。原会话续跑和自动 Web 直出维持默认关闭。已有三轮直出实验的结果见[真实配对记录](token-efficiency.md#2026-11-14-第三轮直出对照)。
 
-`--compare-agent-setting KEY=VALUE` 只改变候选组的运行开关，基线保持默认值。两组共用同一份冻结的 Harness、模型、题目、制作方式和预算。可选键为 `auto_direct_web`、`max_session_resumes`、`max_replans`、`max_continuations`、`web_wrap_up_limits`，按正式设置的类型和范围校验；值与默认相同会报错。必须同时设置 `--max-run-tokens`，两组在同一个有限预算内比较。`--production-route auto|engine|html|blender` 固定制作方式，省略时为 `auto`。
+`--compare-agent-setting KEY=VALUE` 只改变候选组的运行开关，基线保持默认值。两组共用同一份冻结的 Harness、模型、题目、制作方式和预算。可选键包括 `on_demand_tools`、`auto_direct_web`、`max_session_resumes`、`max_replans`、`max_continuations`、`web_wrap_up_limits`、`reuse_regression_playtests` 和 `producer_handoff_review`，按正式设置的类型和范围校验。值与默认相同会报错。必须同时设置 `--max-run-tokens`，两组在同一个有限预算内比较。`--production-route auto|engine|html|blender` 固定制作方式，省略时为 `auto`。
+
+在 `--execution-mode team` 下对比 `producer_handoff_review=true` 时，报告还列出制作人、QA、试玩和互评首次报告问题的时间、实际启动的返工制作任务数，以及交接复核消耗的 Token。
 
 ```powershell
 # 原会话续跑：撞步数上限后原会话追加步数 vs 重新规划
@@ -112,6 +114,14 @@ python -B scripts/benchmark_web.py --mode live --execution-mode auto --productio
 ```
 
 两个开关分开对照，不同时开启，避免无法区分各自的效果。报告的 `settings_comparison` 与 Harness 对照使用同一套配对规则，另外按组汇总缓存命中输入、未缓存输入、输出、模型会话数、原会话续跑次数和重新规划轮数。任一次请求没有上报缓存数量时，缓存与未缓存输入保持未知。服务商缓存用量来自 `prompt_cache_hit_tokens` 或 `prompt_tokens_details.cached_tokens`。记录的运行开关与计划不一致的试验不计入改善差值。每题每组的少量重复只能作为初步观察。
+
+### 自动回归的试玩次数和岗位用量
+
+自动回归优先查找当前任务的相同场景。Web 的 `reuse_regression_playtests` 默认为开启，允许复用同一运行内先前任务通过的证据。系统比对验收清单、整个工程修订、设备和操作场景，并校验报告、原始截图和关联评审资源。证据失效或缺少摘要会重新试玩。显式调用 `play_game` 与基准自己的独立判定每次都重新执行。
+
+逐题报告中的 `playtest_executions` 统计运行发起的浏览器试玩，`regression_sources` 记录每次自动回归采用的来源，分别为本任务 `current_task`、先前任务 `previous_task` 或重新执行 `fresh`。`regression_reuses` 只计跨任务复用。`wrap_up_reminders` 来自实际收尾提醒事件，`stage_usage` 按岗位汇总模型会话、请求、输入及输出 Token。缺少服务商用量时保留未知值。
+
+在一个 Edge 样例里开关各跑一次，均包含首次试玩、跨任务回归、显式试玩、同任务回归及改动工程后的回归。关闭跨任务复用启动了 4 次浏览器试玩，开启后启动 3 次。两组的显式试玩和修改工程后的回归均产生新证据。
 
 ### 视觉收尾限制对照
 
@@ -123,7 +133,20 @@ python -B scripts/benchmark_web.py --mode live --execution-mode auto --productio
 
 **baseline 开、candidate 关**。每题跨轮交换先后顺序。只比较运行时的一轮提醒、复验后窗口和有限续跑；两组都有相同的静态打磨指引、新建首写指引和截断恢复，不是对整套历史版本做比较。预算中断保留实际用量与断言，不能算作交付完成。逐题核对完成率、独立断言、`play_game_calls`、`review_playtest_calls`、缓存与未缓存输入、输出及耗时；两项工具计数来自运行中实际开始执行的调用，包含失败尝试，不含独立浏览器判定。用运行日志的 `agent.budget`（`kind=web_wrap_up`）核对限额是否触发。若开启组丢失独立断言，或有必要修复被提前停止，不能仅凭用量下降宣称改善。
 
-2026-11-20 用指定网关的 `gpt-6.2-astra` 跑完上述三轮。原始开启组交付 5/6，关闭组 3/6，四次中断均有传输错误。固定运行时并补齐六对后，两组各交付 6/6，分别通过 240/240 项独立断言。开启组 6 次均未触发收尾提醒。[逐次结果与用量](evidence/agent-live-20261120.md#web-固定版本补测)
+2026-11-20 用指定网关的 `gpt-6.2-astra` 跑完上述三轮。原始开启组交付 5/6，关闭组 3/6，四次中断均有传输错误。固定运行时并补齐六对后，两组各交付 6/6，分别通过 240/240 项独立断言。开启组 6 次均未触发收尾提醒，因此这批数据无法估算提醒节省的 Token。[逐次结果与用量](evidence/agent-live-20261120.md#web-固定版本补测)
+
+### Harness² 启发的提示词试点
+
+参照 Harness² 的 Propose–Probe–Compose，在重开修复题上分别测试共享编辑工具指引和网页工程师提示，记录文字进入哪些已完成请求，再冻结组合，和基线配对执行两道留出题。最多 8 次独立执行，每次最多 8 次请求、80,000 个准入 Token，制作阶段限时 120 秒。受控模式的回复器对所有组执行相同逻辑，只掌握一条重开修复。
+
+从 `core/` 使用 PowerShell 执行，输出使用一个新目录。
+
+```powershell
+$pilotOutput = 'E:\rjp' + [guid]::NewGuid().ToString('N').Substring(0,6)
+..\.venv\Scripts\python.exe -B scripts/benchmark_restart_pilot.py --mode controlled --output $pilotOutput
+```
+
+2026-11-25 的受控试验有 20 次本地回复、0 次外部模型调用。四次开发执行各通过 40/40 项检查，最终工程修订相同。两道留出题双方分别通过 38/40 和 53/64 项，两组失败项也相同。真实模型的对照入口为 `--mode live`，从环境读取 `RJ_TEST_URL`、`RJ_TEST_MODEL` 和 `RJ_TEST_KEY`。[逐组记录](evidence/harness2-restart-pilot-20261125.md)
 
 ### Cassette 录制与回放
 
@@ -148,7 +171,9 @@ python -B scripts/benchmark_web.py --mode live --case add-pause \
 - 录制不会覆盖已有文件。一个 cassette 只对应一个 `--case`、`--repeat 1` 和单一 `--knowledge off|on`；回放应复用录制时的 case、执行方式、知识设置、角色模型与任务模型参数，否则请求哈希可能不同。回放不读取 `RJ_TEST_*`。
 - JSONL 可读，删除或手工修改前请保留备份；不要把含敏感生成内容的 cassette 提交到公共仓库。
 
-运行时另有可读的协议快照：`core/tests/snapshots/` 保存网页工程师完整 system prompt、关键工具 schema、写入/回读事件及模型消息。`python -m pytest tests/test_runtime_snapshots.py tests/test_cassette.py -q` 离线验证这些契约和真实 Agent 往返。快照测试固定事件时钟并只归零真实耗时；默认不更新文件。确定修改契约后可临时设置 `RUOJING_UPDATE_SNAPSHOTS=1` 重新生成，检查快照 diff 后移除环境变量。
+`core/tests/snapshots/` 保存网页工程师完整 system prompt、全部注册工具的 schema、写入与回读事件及模型消息。创作端与独立商店的 OpenAPI 快照记录各路径的方法、参数、请求体、响应和组件 schema。测试还通过 HTTP 检查项目创建、列表、详情和商店首页状态的返回字段。
+
+在 `core/` 运行 `python -m pytest tests/test_runtime_snapshots.py tests/test_cassette.py -q` 可离线验证这些契约及 Agent 往返。更新某项契约时，临时设置 `RUOJING_UPDATE_SNAPSHOTS=1`，只运行对应的快照用例。检查差异后清除该变量，再次运行验证。
 
 默认每题最多 90 次模型请求、生成阶段 900 秒，当前六题单组单次重复共最多 540 次；Harness A/B 有两组，共最多 1,080 次，重复次数另行相乘。禁用传输自动重试，失败和中断请求也计入上限。`--case add-pause` 可单独运行一题；`--repeat 3` 对每题重复三次，每次都使用独立工程。修改类任务先验证基准输入，输入或浏览器异常时不调用模型。
 

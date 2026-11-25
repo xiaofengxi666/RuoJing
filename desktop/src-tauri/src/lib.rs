@@ -160,7 +160,7 @@ fn is_splash(url: &Url) -> bool {
 fn fail(app: &AppHandle, message: String) {
     let tail = app.state::<Shell>().core.tail(STDERR_TAIL);
     let body = format!("{message}\n\n{}", if tail.is_empty() { "（无输出）" } else { &tail });
-    app.dialog().message(body).title("若境核心服务启动失败").kind(MessageDialogKind::Error).blocking_show();
+    app.dialog().message(body).title("若境核心服务不可用").kind(MessageDialogKind::Error).blocking_show();
     app.state::<Shell>().core.kill();
     app.exit(1);
 }
@@ -314,10 +314,15 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         match Url::parse(&format!("{target}/")) {
             Ok(url) => {
                 if let Err(e) = window.navigate(url) {
-                    fail(&handle, format!("无法打开工作台：{e}"));
+                    return fail(&handle, format!("无法打开工作台：{e}"));
                 }
             }
-            Err(e) => fail(&handle, format!("无效的地址 {target}：{e}")),
+            Err(e) => return fail(&handle, format!("无效的地址 {target}：{e}")),
+        }
+        if let Some(layout) = &plan.layout {
+            if let Err(reason) = shell.core.supervise(layout, &launch) {
+                fail(&handle, reason);
+            }
         }
     });
     Ok(())

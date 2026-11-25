@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>断桥白盒</title>
+<style>
+  body { max-width: 40rem; margin: 10vh auto; padding: 1rem; font: 1.1rem/1.6 system-ui, sans-serif; }
+  canvas { display: block; width: 100%; background: #e1edf2; }
+</style>
+<main>
+  <h1>断桥白盒</h1>
+  <p>空格短跳，右方向键走出桥沿，R 回到近岸。</p>
+  <canvas id="bridge" width="600" height="240" aria-label="断桥侧视图"></canvas>
+  <p id="status"></p>
+</main>
+<script type="module" src="main.js"></script>
+</html>

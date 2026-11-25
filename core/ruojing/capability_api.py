@@ -80,6 +80,9 @@ async def test_mcp(request: Request, item_id: str):
     item = next((item for item in library(request).entries("mcps") if item["id"] == item_id), None)
     if item is None:
         raise HTTPException(404, "MCP 服务不存在")
+    if item.get("plugin_id") and not any(p["id"] == item["plugin_id"] and p["enabled"]
+                                         for p in library(request).entries("plugins")):
+        raise HTTPException(409, "所属插件已停用")
     try:
         return await exchange(item, "tools/list")
     except MCPError as error:
@@ -91,9 +94,27 @@ async def plugins(request: Request):
     return library(request).entries("plugins")
 
 
+@router.get("/extensions/project-types")
+def project_types(request: Request):
+    return [{**{key: item[key] for key in ("name", "engine", "dimension")},
+             "id": plugin["id"] + "/" + item["key"], "plugin_name": plugin["name"]}
+            for plugin in library(request).entries("plugins") if plugin["enabled"]
+            for item in plugin.get("project_types", [])]
+
+
 @router.post("/extensions/plugins", status_code=201)
 async def install_plugin(request: Request, body: PluginInput):
     return mutate(lambda: library(request).install_plugin(body))
+
+
+@router.post("/extensions/plugins/preview")
+def preview_plugin(request: Request, body: PluginInput):
+    def validate():
+        body.check_host()
+        skills = {s["id"]: s for s in library(request).skills()} if any(p.skill_ids for p in body.canvas) else {}
+        body.normalized_canvas(local_skills=skills)
+        return body.model_dump()
+    return mutate(validate)
 
 
 class PluginToggle(BaseModel):

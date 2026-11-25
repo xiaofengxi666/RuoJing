@@ -1,0 +1,24 @@
+[
+  {
+    "name": "菜单确认键与下一次搬箱",
+    "steps": [
+      {"action":"inspect","label":"起点焦点在场景","expect":{"criterion_id":"confirm","area":"start","path":"focus","value":"yard"}},
+      {"action":"key","key":"KeyM","label":"从场景打开菜单","expect":{"criterion_id":"confirm","area":"controls","path":"focus","value":"resume"}},
+      {"action":"key","key":"Enter","duration_ms":150,"label":"按下并松开一次确认","expect":{"criterion_id":"confirm","area":"controls","path":"menuOpen","value":false}},
+      {"action":"inspect","label":"焦点回到原场景","expect":{"criterion_id":"confirm","area":"controls","path":"focus","value":"yard"}},
+      {"action":"inspect","label":"同一次确认未搬箱","capture":true,"expect":{"criterion_id":"confirm","area":"controls","path":"moves","value":0}},
+      {"action":"key","key":"Enter","label":"重新按下确认搬一次箱","expect":{"criterion_id":"confirm","area":"progress","path":"moves","value":1}},
+      {"action":"inspect","label":"场景共搬一箱","expect":{"criterion_id":"confirm","area":"progress","source":"text","operator":"contains","value":"已搬箱数 1"}}
+    ]
+  },
+  {
+    "name": "取消菜单后正常搬箱",
+    "steps": [
+      {"action":"key","key":"KeyM","label":"打开菜单","expect":{"criterion_id":"cancel","area":"controls","path":"menuOpen","value":true}},
+      {"action":"key","key":"Escape","label":"取消并回到场景","expect":{"criterion_id":"cancel","area":"controls","path":"focus","value":"yard"}},
+      {"action":"inspect","label":"菜单已经隐藏","expect":{"criterion_id":"cancel","area":"controls","path":"menuOpen","value":false}},
+      {"action":"inspect","label":"取消未搬箱","expect":{"criterion_id":"cancel","area":"controls","path":"moves","value":0}},
+      {"action":"key","key":"Enter","label":"新的输入只搬一箱","expect":{"criterion_id":"cancel","area":"progress","path":"moves","value":1}}
+    ]
+  }
+]

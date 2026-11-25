@@ -252,10 +252,12 @@ def test_claude_code_reports_cli_exit_promptly(services):
         asyncio.run(asyncio.wait_for(runner.run("继续任务"), timeout=2))
 
 
-def test_claude_code_runtime_is_single_agent_and_requires_disabled_run_token_cap(services):
-    assert RunInput(prompt="制作游戏", mode="agent", runtime="claude_code").runtime == "claude_code"
-    with pytest.raises(ValueError, match="仅支持单智能体模式"):
-        RunInput(prompt="制作游戏", mode="team", runtime="claude_code")
+@pytest.mark.parametrize("mode", ["agent", "auto", "team", "expert"])
+def test_claude_code_runtime_supports_creation_modes(mode):
+    assert RunInput(prompt="制作游戏", mode=mode, runtime="claude_code").runtime == "claude_code"
+
+
+def test_claude_code_runtime_requires_disabled_run_token_cap(services):
     with pytest.raises(ValueError, match="Token 总上限"):
         RunInput(prompt="制作游戏", mode="agent", runtime="claude_code", max_run_tokens=1000)
 

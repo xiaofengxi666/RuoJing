@@ -30,6 +30,11 @@ def test_overview_uses_live_state_and_only_surfaces_the_latest_failed_result(ser
     assert result["counts"] == dict(running=1, queued=0, awaiting_action=1, pending_reports=0)
     assert result["problems"] == []
     assert result["scheduler"]["last_tick_at"] == scheduler.last_tick_at
+    assert [item["run_id"] for item in result["completed"]] == ["run_finished"]
+    other_finish = run(b, "run_slow", "completed", 0)
+    other_finish["finished_at"] = "2026-11-01T02:00:00+00:00"
+    svc.storage.save_run(other_finish)
+    assert [item["run_id"] for item in overview(svc, team, scheduler)["completed"]] == ["run_slow", "run_finished"]
     # A newer failed result requires action; a previous completed run cannot hide it.
     latest = run(b, "run_failure", "incomplete", 6)
     svc.storage.save_run(latest)

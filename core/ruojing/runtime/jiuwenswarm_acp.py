@@ -1,5 +1,6 @@
 """Single-task JiuwenSwarm integration over the ACP stdio protocol."""
 import asyncio
+import json
 import os
 import shutil
 import subprocess
@@ -59,7 +60,8 @@ class JiuwenSwarmAcpAgent:
         self.result = AgentResult(text="", diagnostics={"runtime": "jiuwenswarm", "usage_available": False,
                                                             "workspace_binding": "gateway_dependent"})
         self._message_parts: list[str] = []
-        self._active_requests: set[str] = set()
+        self._tool_names: dict[str, str] = {}
+        self._finished_tools: set[str] = set()
         self._limit_reached = False
         self._cancel_task: asyncio.Task | None = None
 
@@ -188,22 +190,51 @@ class JiuwenSwarmAcpAgent:
             if isinstance(text, str) and text:
                 self._message_parts.append(text)
                 self.ctx.emit("agent.delta", {"text": text})
-        elif kind == "tool_call":
-            call_id = update.get("toolCallId") or update.get("id")
-            title = update.get("title")
-            if isinstance(call_id, str) and call_id not in self._active_requests:
-                self._active_requests.add(call_id)
-                if self.result.steps >= self.max_steps and not self._limit_reached:
+        elif kind in {"tool_call", "tool_call_update"}:
+            self._tool_update(update)
+
+    def _tool_text(self, value, limit):
+        if value is None:
+            return ""
+        text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
+        return self.ctx.services.redact(text)[:limit]
+
+    def _tool_update(self, update):
+        call = update.get("toolCall")
+        call = call if isinstance(call, dict) else {}
+        call_id = update.get("toolCallId") or call.get("id") or update.get("id")
+        if not isinstance(call_id, str) or not call_id or call_id in self._finished_tools:
+            return
+        title = update.get("title")
+        name = update.get("toolName") or call.get("name") or self._tool_names.get(call_id) or title or "JiuwenSwarm"
+        name = self._tool_text(name, 300)
+        if update["sessionUpdate"] == "tool_call" and call_id not in self._tool_names:
+            if self.result.steps >= self.max_steps:
+                self._finished_tools.add(call_id)
+                if not self._limit_reached:
                     self._limit_reached = True
                     self._cancel_task = asyncio.create_task(self._cancel())
-                else:
-                    self.result.steps += 1
-            if isinstance(title, str) and title.strip():
-                self.ctx.progress(title.strip()[:300], tool="JiuwenSwarm")
-        elif kind == "tool_call_update":
-            title = update.get("title")
-            if isinstance(title, str) and title.strip():
-                self.ctx.progress(title.strip()[:300], tool="JiuwenSwarm")
+                return
+            self.result.steps += 1
+            self._tool_names[call_id] = name
+            args = update.get("rawInput", call.get("arguments", update.get("arguments")))
+            self.ctx.emit("tool.started", {"call_id": call_id, "tool": name, "arguments": self._tool_text(args, 2000)})
+        status = update.get("status")
+        if status in {"completed", "failed", "cancelled"}:
+            self._finished_tools.add(call_id)
+            output = next((update[key] for key in ("result", "error", "rawOutput") if update.get(key) is not None), None)
+            if output is None:
+                content = update.get("content")
+                if isinstance(content, list):
+                    blocks = [block.get("content", block) for block in content if isinstance(block, dict)]
+                    output = "\n".join(block["text"] for block in blocks
+                                       if isinstance(block, dict) and isinstance(block.get("text"), str))
+                elif isinstance(content, str):
+                    output = content
+            self.ctx.emit("tool.completed", {"call_id": call_id, "tool": name, "ok": status == "completed",
+                                             "output": self._tool_text(output, 12000)})
+        elif isinstance(title, str) and title.strip():
+            self.ctx.progress(self._tool_text(title.strip(), 300), call_id=call_id, tool=name)
 
 
 def _acp_command(command, configured: str, gateway_url: str) -> tuple[str, ...] | None:

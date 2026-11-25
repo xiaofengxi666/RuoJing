@@ -1,4 +1,5 @@
 import io
+import json
 import zipfile
 
 import pytest
@@ -116,12 +117,16 @@ def test_community_rejects_unknown_project_and_invalid_input(creator):
 def test_community_releases_are_immutable_public_and_revocable(creator):
     from fastapi.testclient import TestClient
 
+    anonymous = TestClient(creator.app, headers={"Authorization": ""}, follow_redirects=False)
+    directory = "/community/play/"
     pid = creator.post("/api/examples/neon-breakout/remix").json()["id"]
     store = creator.app.state.services.storage
     game = store.game_dir(pid)
     post = creator.post("/api/community/posts", json={
-        "title": "霓虹打砖块", "description": "可公开试玩", "project_id": pid,
+        "title": "霓虹 <打砖块>", "description": '试玩 "A&B"', "project_id": pid,
     }).json()
+    assert "暂时没有已发布的作品" in anonymous.get(directory).text
+    assert post["id"] not in anonymous.get(directory).text
 
     stale_revision = store.game_revision(pid)
     config_path = game / "trial" / "src" / "config.js"
@@ -148,7 +153,19 @@ def test_community_releases_are_immutable_public_and_revocable(creator):
     assert updated.json()["latest_release"]["id"] == first_release_id
     assert updated.json()["share_url"] == share_url
 
-    anonymous = TestClient(creator.app, headers={"Authorization": ""}, follow_redirects=False)
+    gallery = anonymous.get(directory, headers={"Sec-Fetch-Site": "cross-site"})
+    assert gallery.status_code == 200
+    assert "霓虹 &lt;打砖块&gt;" in gallery.text and "试玩 &quot;A&amp;B&quot;" in gallery.text
+    assert pid not in gallery.text and "公开试玩说明已更新" not in gallery.text
+    assert anonymous.get(directory + "gallery.js").headers["content-type"].startswith("text/javascript")
+    assert anonymous.get(directory + "gallery.css").headers["content-type"].startswith("text/css")
+    # A pre-directory release only has the confirmed title/description in its landing page.
+    path = creator.app.state.services.settings.path.parent / "community.json"
+    data = json.loads(path.read_text("utf-8"))
+    legacy = data["posts"][0]["releases"][0]
+    del legacy["title"], legacy["description"]
+    path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    assert anonymous.get(directory).text == gallery.text
     redirect = anonymous.get(share_url)
     assert redirect.status_code == 302
     cross_site_redirect = anonymous.get(share_url, headers={
@@ -161,6 +178,7 @@ def test_community_releases_are_immutable_public_and_revocable(creator):
     release_page = anonymous.get(release_root)
     assert release_page.status_code == 302
     assert release_page.headers["location"].endswith(release_root + "index.html")
+    assert 'href="/community/play/"' in anonymous.get(release_root + "index.html").text
     old_asset_url = release_root + "play/src/config.js"
     old_asset = anonymous.get(old_asset_url)
     assert old_asset.status_code == 200
@@ -183,11 +201,29 @@ def test_community_releases_are_immutable_public_and_revocable(creator):
     assert latest_redirect.status_code == 302
     second_release_root = f"/community/play/{post['id']}/releases/{second_release_id}/"
     assert latest_redirect.headers["location"].endswith(second_release_root)
+    updated_gallery = anonymous.get(directory).text
+    assert updated_gallery.count('class="card"') == 1 and "公开试玩说明已更新" in updated_gallery
+    assert second_release_id in updated_gallery and first_release_id not in updated_gallery
     latest_asset = anonymous.get(second_release_root + "play/src/config.js")
     assert latest_asset.status_code == 200
     assert b"next release" in latest_asset.content
 
+    # A downloaded version survives source edits and removal of the author's original project.
+    assert creator.delete(f"/api/projects/{pid}").is_success
+    assert anonymous.get(directory).text == updated_gallery
+    download = f"/api/community/posts/{post['id']}/releases/{first_release_id}/download"
+    assert anonymous.get(download).status_code == 401
+    player = creator.get(download)
+    player.raise_for_status()
+    with zipfile.ZipFile(io.BytesIO(player.content)) as archive:
+        assert archive.read("play/src/config.js") == first_config
+        assert {"index.html", "README.txt", "play/index.html"} <= set(archive.namelist())
+        assert all(name in {"README.txt", "index.html", "cover.jpg"} or name.startswith("play/")
+                   for name in archive.namelist())
+
     assert creator.delete(f"/api/community/posts/{post['id']}").status_code == 204
+    assert post["id"] not in anonymous.get(directory).text
     assert anonymous.get(share_url).status_code == 404
     assert anonymous.get(old_asset_url).status_code == 404
+    assert creator.get(download).status_code == 404
     assert anonymous.get(second_release_root + "play/src/config.js").status_code == 404

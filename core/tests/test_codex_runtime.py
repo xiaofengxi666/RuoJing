@@ -135,11 +135,10 @@ def fake_interrupt_server():
     return sys.executable, "-u", "-c", FAKE_INTERRUPT_SERVER
 
 
-def test_codex_runtime_is_limited_to_single_agent_mode():
+@pytest.mark.parametrize("mode", ["agent", "auto", "team", "expert"])
+def test_codex_runtime_supports_creation_modes(mode):
     assert RunInput(prompt="制作游戏", mode="agent").runtime == "native"
-    assert RunInput(prompt="制作游戏", mode="agent", runtime="codex").runtime == "codex"
-    with pytest.raises(ValueError, match="仅支持单智能体模式"):
-        RunInput(prompt="制作游戏", mode="team", runtime="codex")
+    assert RunInput(prompt="制作游戏", mode=mode, runtime="codex").runtime == "codex"
 
 
 def test_codex_runtime_rejects_unenforceable_run_token_limit(services):

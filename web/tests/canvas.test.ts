@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
   NODE_SPECS, SIDE_MAX, SIDE_MIN, alignRects, applyProposal, clampSide, connectionError, createNode, directChanges, emptyDoc, insertOnEdge,
-  isPreviewSize, layoutDrafts, markAllSynced, markSynced, minimapFrame, organize, pendingChanges, pendingCount, previewEffect, rememberRemoved,
+  isPreviewSize, layoutDrafts, markAllSynced, markSynced, minimapFrame, organize, pendingChanges, pendingCount, previewEffect, projectGameNode, rememberRemoved,
   rewriteAnchor, snapMove, syncPrompt, zoomAt,
 } from '../src/canvas.ts'
 import type { CanvasDoc, CanvasItem, CanvasNode } from '../src/types.ts'
@@ -21,6 +21,21 @@ const edit = (doc: CanvasDoc, i: number, fn: (n: CanvasNode) => CanvasNode) => (
 
 test('a freshly read game has nothing to sync', () => {
   assert.equal(pendingChanges(syncedDoc()).length, 0)
+})
+
+test('the project game node carries the brief within canvas limits and preserves whole characters', () => {
+  const name = '星'.repeat(39) + '🚀'
+  const summary = '航'.repeat(1999) + '🚀'
+  const game = projectGameNode({ name: name + '结尾', description: ' ' + summary + '结尾' }, 80, 120)
+  assert.equal(game.type, 'game')
+  assert.equal(game.name, name)
+  assert.deepEqual(game.data, { summary, goal: '' })
+  assert.deepEqual([game.x, game.y], [80, 120])
+  assert.equal(game.synced, null)
+  assert.equal(game.source_key, 'game')
+  const blank = projectGameNode({ name: '空项目', description: '   ' })
+  assert.equal(blank.name, '空项目')
+  assert.deepEqual(blank.data, { summary: '', goal: '' })
 })
 
 test('bound numbers are written directly, everything else goes to the expert prompt', () => {

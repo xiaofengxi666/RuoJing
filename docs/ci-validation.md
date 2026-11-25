@@ -4,9 +4,24 @@
 
 [Offline regression](../.github/workflows/offline-regression.yml) 保留 push、pull request 和手动触发时的后端定向回归、前端完整测试及生产构建，并增加以下全量后端入口：
 
-定向回归包含模型协议、上下文压缩、Agent 与任务预算、协作暂停、运行状态、项目记忆及运行中补充要求。`test_settings_contract.py` 将后端真实 `DEFAULTS` 交给前端设置备份解析器，再校验往返结果，防止新增设置只更新一端；此项使用工作流已有的 Node.js 24。
+快速回归由 pytest 从 `core/tests/` 发现用例。新测试默认参加每次 push 和 pull request。若某个文件只需全量运行，在 `core/tests/fast-ci.args` 加一行 `--ignore=tests/test_文件名.py`。Windows 开发机可在 `core/` 执行 `python -m pytest tests -q "@tests/fast-ci.args" -p no:cacheprovider --basetemp=E:/rjpt` 复现 CI 的选择，加 `--collect-only` 可查看用例清单。`E:/rjpt` 应指向本机专供 pytest 使用的短临时目录。
 
-创作鉴权（`test_creator_auth.py`）、预览隔离（`test_preview_security.py`）、支付（`test_payments.py`）和对话框权限模式（`test_composer_permissions.py`）也在每次 push 和 pull request 运行，不再只依赖夜间全量。
+协议测试记录创作端和独立商店的 OpenAPI 声明及运行时工具定义，还通过 HTTP 检查项目创建、列表、详情和商店状态的实际响应。协议有意变更时，在 `core/` 选择对应的测试更新基线。例如，以下 PowerShell 命令仅更新创作端 OpenAPI 快照。检查快照差异后，在常规模式重跑该测试。
+
+```powershell
+$env:RUOJING_UPDATE_SNAPSHOTS = '1'
+try {
+    python -m pytest tests/test_runtime_snapshots.py::test_creator_openapi_snapshot -q -p no:cacheprovider --basetemp=E:/rjpt
+} finally {
+    Remove-Item Env:RUOJING_UPDATE_SNAPSHOTS
+}
+```
+
+定向回归包含模型协议、上下文压缩、Agent 与任务预算、协作暂停、运行状态、项目记忆及运行中补充要求。`test_settings_contract.py` 将后端真实 `DEFAULTS` 交给前端设置备份解析器，再校验往返结果，防止新增设置只更新一端。此项使用工作流已有的 Node.js 24。
+
+创作鉴权（`test_creator_auth.py`）、预览隔离（`test_preview_security.py`）、支付（`test_payments.py`）和对话框权限模式（`test_composer_permissions.py`）也在每次 push 和 pull request 运行。
+
+后端与桌面共用带 SHA-256 的 `core/requirements.lock`，CI 额外安装 `core/requirements-test.lock`。工作流指定 Python 3.12.8 和 Node.js 24.14.1，桌面壳测试与安装包构建指定 Rust 1.98.1。Ubuntu 作业运行 `python scripts/lock_requirements.py --check` 检查声明与锁文件一致。
 
 `desktop` 作业在 Windows runner 上运行更新清单脚本测试（`desktop/scripts/tests/updates.test.mjs`）和桌面壳的 `cargo test --locked`（来源策略、更新、后端识别）。`tauri-build` 在编译期检查随包资源目录，作业先创建空的占位目录；它不构建安装包，也不启动窗口。
 
@@ -32,6 +47,6 @@
 
 ## 证据边界
 
-新增 YAML 的存在不代表安装器已经验收通过。当前新增工作流尚未在 GitHub runner 执行，实际结果应以对应运行日志和成功产出的验证清单为准。
+工作流中的 GitHub Actions 固定到完整提交 SHA。新增 YAML 的存在不代表安装器已经验收通过。实际结果应以对应运行日志和成功产出的验证清单为准。
 
 同版本覆盖安装只能检查重装和一个数据文件的保留行为，不能证明旧版本到新版本的数据迁移、完整工程兼容或 Electron 升级流程。Core 冒烟也不等于 Tauri 窗口/WebView2 的首次启动、完整界面创作流程、真实模型生成质量或支付退款闭环已经验证，这些仍需分别记录。

@@ -64,7 +64,7 @@ export default function RoadmapDesign({ doc, mutate, openQuest, openCharacters, 
   return (
     <>
       {empty ? (
-        <p>还没有角色卡、剧情任务或地图地点。在「角色与关系」「剧情任务线」「世界设计」里添加后，这里会统计开发进度。</p>
+        <p>在「角色档案」「剧情任务线」或「地图设计」添加内容后，这里会显示开发进度。</p>
       ) : (
         <div className="cv-roadmap">
           <section className="cv-roadmap-summary" aria-label="总体进度">

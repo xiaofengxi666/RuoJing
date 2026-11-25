@@ -5,7 +5,8 @@ import binascii
 import os
 import struct
 import tempfile
-from contextlib import asynccontextmanager
+import uuid
+from contextlib import asynccontextmanager, closing
 from pathlib import Path
 from typing import Literal
 from urllib.parse import unquote, urlsplit
@@ -17,6 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from starlette.background import BackgroundTask
 
 from . import __version__
+from .config import home
 from . import tools as _tools  # noqa: F401 — registers the built-in tools
 from .modeling.spec import ModelSpec
 from .library import LibraryConflict
@@ -35,6 +37,7 @@ from .history_api import router as history_router
 from .examples_api import router as examples_router
 from .templates_api import router as templates_router
 from .community_api import public_router as community_public_router, router as community_router
+from .player_api import router as player_router
 from .canvas_api import require_canvas_revision, router as canvas_router
 from .canvas_generation import CanvasGenerationJobs, router as canvas_generation_router
 from .canvas_workflows import CanvasWorkflows, router as canvas_workflow_router
@@ -49,11 +52,13 @@ from .iteration_api import router as iteration_router
 from .runtime_api import router as runtime_router
 from .conversation_api import router as conversation_router
 from .verification_api import router as verification_router
+from .project_transfer import recover_project_imports, router as project_transfer_router
 from .submissions import AttachmentIn, PlanDecisionIn, ResumeIn, Submission as RunIn
 from .always_on import AlwaysOn
 from .providers import image as image_providers
 from .providers import model3d as model3d_providers
 from .runtime.team import Team
+from .runtime.rollout import RecoveryRequired, RunLease
 from .quality import Quality
 from .iteration import CreationStage, ValidationBrief
 from .services import Services
@@ -66,8 +71,21 @@ from .tools import builtin as _builtin  # noqa: F401
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    profile = home().resolve()
+    try:
+        lease = RunLease(profile)
+    except RecoveryRequired as error:
+        raise RuntimeError(f"数据目录已由另一个若境 Core 使用：{profile}。请关闭原服务或设置单独的 RUOJING_HOME。") from error
+    with closing(lease):
+        async with core_services(app):
+            yield
+
+
+@asynccontextmanager
+async def core_services(app: FastAPI):
     app.state.access = Access()
     services = Services.create()
+    recover_project_imports(services)
     app.state.services = services
     app.state.onboarding = OnboardingState(services.settings)
     app.state.canvas_generations = CanvasGenerationJobs(services)
@@ -100,6 +118,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="若境 Core", version=__version__, lifespan=lifespan)
 app.include_router(verification_router)
+app.include_router(project_transfer_router)
 app.include_router(mcp_apps_router)
 app.include_router(replay_router)
 app.include_router(task_changes_router)
@@ -120,6 +139,7 @@ app.include_router(history_router)
 app.include_router(examples_router)
 app.include_router(templates_router)
 app.include_router(community_router)
+app.include_router(player_router)
 app.include_router(community_public_router)
 app.include_router(canvas_router)
 app.include_router(canvas_generation_router)
@@ -229,6 +249,8 @@ async def put_settings(request: Request, patch: dict):
         detail = "；".join(e["msg"] for e in error.errors()) if isinstance(error, ValidationError) else str(error)
         raise HTTPException(422, detail) from None
     services(request).reload()
+    if "concurrency" in patch and (jobs := getattr(request.app.state, "canvas_generations", None)):
+        jobs.wake_workflows()
     return masked
 
 
@@ -283,6 +305,7 @@ class ProjectDetails(BaseModel):
 
 
 class ProjectIn(ProjectDetails):
+    plugin_type: str | None = Field(None, pattern=r"^plug_[a-f0-9]{12}/[a-z][a-z0-9_-]{0,39}$")
     engine: Literal["godot", "web", "dsl", "aot", "wechat", "android", "cocos", "unity", "unreal"]
     dimension: Literal["2d", "3d"]
     quality: Quality | None = None
@@ -313,8 +336,11 @@ async def create_project(request: Request, body: ProjectIn):
         raise HTTPException(400, "该引擎不支持所选维度")
     parent = body.parent_directory if body.parent_directory is not None else svc.settings.get("creation.project_directory", "")
     try:
-        if body.request_id:
-            return creation_requests.create_project(svc, body.model_dump(exclude={"request_id"}), body.request_id)
+        if body.request_id or body.plugin_type:
+            payload = body.model_dump(exclude={"request_id"})
+            if not body.plugin_type:
+                payload.pop("plugin_type")
+            return creation_requests.create_project(svc, payload, body.request_id or uuid.uuid4().hex)
         project = svc.storage.create_project(body.name, body.engine, body.dimension, body.description,
                                              body.quality or svc.settings.get("creation.quality", "high"), parent_directory=parent,
                                              creation_stage=body.creation_stage,
@@ -322,6 +348,10 @@ async def create_project(request: Request, body: ProjectIn):
         svc.ensure_scaffold(project["id"])
     except creation_requests.CreationConflict as error:
         raise HTTPException(409, str(error)) from error
+    except PathError:
+        raise  # Use the shared HTTP 400 response for project directory errors.
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from None
     except OSError as error:
         raise HTTPException(400, "无法创建工程，请检查保存位置、磁盘空间与写入权限") from error
     return svc.storage.get_project(project["id"])
@@ -763,14 +793,27 @@ async def active_runs(request: Request, pid: str):
                   key=lambda run: (run["created_at"], run["id"]), reverse=True)
 
 
-@app.get("/api/runs/{rid}")
-async def get_run(request: Request, rid: str):
+def _run_metadata(request, rid):
     try:
-        run = dict(request.app.state.team.get(rid))
+        return dict(request.app.state.team.get(rid, include_events=False))
     except KeyError:
         raise HTTPException(404, "运行不存在") from None
-    if rid in request.app.state.team.runs:
-        run["events"] = services(request).bus.history(rid)
+
+
+@app.get("/api/runs/{rid}/events")
+async def run_events(request: Request, rid: str, before_seq: int | None = Query(None, ge=0),
+                     limit: int = Query(200, ge=1, le=500)):
+    run = _run_metadata(request, rid)
+    svc = services(request)
+    return await asyncio.to_thread(svc.storage.run_event_page, run, svc.bus.history(rid), before_seq=before_seq, limit=limit)
+
+
+@app.get("/api/runs/{rid}")
+async def get_run(request: Request, rid: str):
+    run = _run_metadata(request, rid)
+    svc = services(request)
+    page = await asyncio.to_thread(svc.storage.run_event_page, run, svc.bus.history(rid))
+    run.update(events=page["items"], next_before_seq=page["next_before_seq"])
     run.pop("canvas_plan", None)
     run["mcp_apps"] = list_apps(services(request).storage, run)
     run["plan_proposal"] = request.app.state.team.proposal_view(run)

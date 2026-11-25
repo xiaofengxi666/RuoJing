@@ -80,10 +80,11 @@ class CanvasWorkflows:
                         elif step["status"] == "running":
                             step.update(status="pending", job_id=None)
                 completed = all(step["status"] == "completed" for step in workflow["nodes"])
-                cancelled = workflow.get("cancel_requested", False)
-                workflow.update(status="completed" if completed else "cancelled" if cancelled else "interrupted",
-                                error="" if completed else STOP_NOTICE if cancelled else RESTART_NOTICE,
-                                cancel_requested=False)
+                # The process stopped at an unknown time. Only job receipts can close a running interval.
+                self._mark_stopped(workflow, RESTART_NOTICE)
+                if completed:
+                    workflow.update(status="completed", error="")
+                workflow["cancel_requested"] = False
                 self._save(pid, workflow)
 
     @staticmethod
@@ -95,7 +96,7 @@ class CanvasWorkflows:
                                                for step in workflow["nodes"]),
             "nodes": [{key: copy.deepcopy(step[key]) for key in
                        ("node_id", "name", "type", "depends_on", "status", "job_id", "error")}
-                      | {"resumable": step.get("resumable", False)}
+                      | {"resumable": step.get("resumable", False), "timings": copy.deepcopy(step.get("timings", []))}
                       for step in workflow["nodes"]],
         }
 
@@ -131,7 +132,8 @@ class CanvasWorkflows:
                                "message": "此节点已删除或不是文本、图片、视频、3D 生成节点"})
                 continue
             dependencies = [source["id"] for source in generation_sources(doc, node) if source["id"] in selected]
-            steps.append(dict(node_id=node_id, name=node["name"], type=node["type"], depends_on=dependencies))
+            step = dict(node_id=node_id, name=node["name"], type=node["type"], depends_on=dependencies)
+            steps.append(step)
             try:
                 reservation = self.jobs.reservations.get((pid, node_id))
                 prior = latest.get(node_id)
@@ -151,6 +153,8 @@ class CanvasWorkflows:
                 else:
                     data = generation_input(self.svc.storage, pid, doc, node, pending=selected)["data"]
                 self.jobs._check_provider(node["type"], data)
+                if node["type"] in {"image", "model3d"}:
+                    step["provider"] = data["provider"]
             except HTTPException as error:
                 issues.append({"node_id": node_id, "name": node["name"], "message": str(error.detail)})
         remaining = {step["node_id"]: step for step in steps}
@@ -195,6 +199,48 @@ class CanvasWorkflows:
         self.running[key] = task
         task.add_done_callback(lambda _: self.running.pop(key, None) if self.running.get(key) is task else None)
 
+    @staticmethod
+    def _begin_attempt(workflow, queued_at):
+        completed = {step["node_id"] for step in workflow["nodes"] if step["status"] == "completed"}
+        for step in workflow["nodes"]:
+            if step["status"] == "pending":
+                ready_at = queued_at if completed.issuperset(step["depends_on"]) else None
+                step.setdefault("timings", []).append(dict(attempt=workflow["attempt"], queued_at=queued_at,
+                    ready_at=ready_at, started_at=None, finished_at=None, outcome=None))
+
+    @staticmethod
+    def _inputs_ready_at(timing, dependencies):
+        ready_at = timing["queued_at"]
+        for parent in dependencies:
+            if parent["status"] != "completed":
+                return None
+            # Results retained from an earlier attempt were available at enqueue.
+            history = parent.get("timings")
+            if history and history[-1]["attempt"] == timing["attempt"]:
+                finished_at = history[-1]["finished_at"]
+                if finished_at is None:
+                    return None
+                ready_at = max(ready_at, finished_at)
+        return ready_at
+
+    def _mark_stopped(self, workflow, notice, stopped_at=None):
+        status = "cancelled" if workflow.get("cancel_requested") else "interrupted"
+        workflow.update(status=status, error=STOP_NOTICE if status == "cancelled" else notice)
+        steps = {step["node_id"]: step for step in workflow["nodes"]}
+        for step in steps.values():
+            timings = step.get("timings")
+            if not timings or timings[-1]["attempt"] != workflow["attempt"]:
+                continue
+            timing = timings[-1]
+            if timing["outcome"] is None:
+                timing.update(outcome=status, finished_at=None if timing["started_at"] else stopped_at)
+            # Cancellation can precede collecting a parent's already-persisted result.
+            if timing["outcome"] in {"cancelled", "interrupted"} and timing["ready_at"] is None:
+                ready_at = self._inputs_ready_at(timing, (steps[dep] for dep in step["depends_on"]))
+                end = timing["finished_at"]
+                if ready_at and (end is None or ready_at <= end):
+                    timing["ready_at"] = ready_at
+
     def start(self, pid, body):
         self._load(pid)
         workflow_id = "wf_" + body.request_id
@@ -210,12 +256,19 @@ class CanvasWorkflows:
         workflow = dict(id=workflow_id, status="queued", created_at=now(), created_ns=time.time_ns(), updated_at=now(),
             attempt=1, source_revision=revision, error="", snapshot=copy.deepcopy(doc), cancel_requested=False, retry_ids=[],
             nodes=[dict(**step, status="pending", job_id=None, request_id=uuid.uuid4().hex, error="") for step in plan["nodes"]])
+        self._begin_attempt(workflow, workflow["created_at"])
         self._save(pid, workflow)
         self._launch(pid, workflow)
         return self.public(workflow)
 
     @staticmethod
     def _receive(workflow, step, job):
+        if job.get("workflow_id") == workflow["id"] and job["status"] not in JOB_ACTIVE:
+            # A reconnect can reuse the job ID, and a cancelled retry can still point at its predecessor.
+            for timing in reversed(step.get("timings", [])):
+                if timing["attempt"] == job.get("workflow_attempt"):
+                    timing.update(outcome=job["status"], finished_at=job.get("finished_at"))
+                    break
         step.update(status=job["status"], job_id=job["id"], error=job["error"], resumable=job.get("resumable", False))
         node = next(node for node in workflow["snapshot"]["nodes"] if node["id"] == step["node_id"])
         node["data"]["job_id"] = job["id"]
@@ -234,67 +287,140 @@ class CanvasWorkflows:
             job = self.jobs.get(pid, step["acknowledge_job_id"])
         return job
 
-    async def _execute(self, pid, workflow):
-        current = None
+    def _start_step(self, pid, workflow, step, node):
+        # Persist intent before submitting or reconnecting a potentially paid job.
+        job_id = step["job_id"] if step.get("reconnect") else "gen_" + step["request_id"]
+        timing = step["timings"][-1]
+        timing["started_at"] = now()
+        step.update(status="running", job_id=job_id, error="")
+        self._save(pid, workflow)
         try:
-            workflow["status"] = "running"
+            if step.get("reconnect"):
+                job = self.jobs.resume(pid, job_id, workflow_id=workflow["id"], workflow_attempt=timing["attempt"])
+            else:
+                job = self.jobs.start_snapshot(pid, workflow["snapshot"], node, step["request_id"],
+                    workflow_id=workflow["id"], workflow_attempt=timing["attempt"],
+                    acknowledge_job_id=step.get("acknowledge_job_id"), provider=step.get("provider"))
+        except HTTPException as error:
+            existing = self._step_job(pid, step)
+            if existing:
+                self._receive(workflow, step, existing)
+            else:
+                step.update(status="failed", job_id=None)
+            if timing["outcome"] is None:
+                timing.update(outcome="failed", finished_at=now())
+            step["error"] = str(error.detail)
+            return
+        if job["status"] not in JOB_ACTIVE:
+            self._receive(workflow, step, job)
+            if timing["outcome"] is None:
+                timing.update(outcome=job["status"], finished_at=now())
+        elif job["id"] != job_id:
+            step["job_id"] = job["id"]
             self._save(pid, workflow)
-            by_id = {node["id"]: node for node in workflow["snapshot"]["nodes"]}
-            states = {step["node_id"]: step for step in workflow["nodes"]}
-            for step in workflow["nodes"]:
-                if workflow["cancel_requested"]:
-                    break
-                if step["status"] != "pending":
+
+    async def _run_nodes(self, pid, workflow):
+        nodes = {node["id"]: node for node in workflow["snapshot"]["nodes"]}
+        steps = {step["node_id"]: step for step in workflow["nodes"]}
+        limit = int(self.svc.settings.get("concurrency.tasks", 2))
+        while True:
+            running = 0
+            for step in steps.values():
+                if step["status"] != "running":
                     continue
-                if any(states[dep]["status"] != "completed" for dep in step["depends_on"]):
-                    step.update(status="blocked", error="上游节点未完成，保留此节点供后续重试。")
-                    self.jobs.reservations.pop((pid, step["node_id"]), None)
-                    self._save(pid, workflow)
+                if (pid, step["job_id"]) in self.jobs.running:
+                    running += 1
                     continue
-                current = step
-                # Persist intent before a potentially paid submission. Reusing
-                # this ID after a lost response cannot start a second attempt.
-                job_id = step["job_id"] if step.get("reconnect") else "gen_" + step["request_id"]
-                step.update(status="running", job_id=job_id, error="")
-                self._save(pid, workflow)
-                try:
-                    if step.get("reconnect"):
-                        job = self.jobs.resume(pid, step["job_id"], workflow_id=workflow["id"])
-                    else:
-                        job = self.jobs.start_snapshot(pid, workflow["snapshot"], by_id[step["node_id"]],
-                            step["request_id"], workflow_id=workflow["id"], acknowledge_job_id=step.get("acknowledge_job_id"))
-                    job = await self.jobs.wait(pid, job["id"])
-                    self._receive(workflow, step, job)
-                except HTTPException as error:
-                    existing = self._step_job(pid, step)
-                    if existing:
-                        self._receive(workflow, step, existing)
-                        step["error"] = str(error.detail)
-                    else:
-                        step.update(status="failed", error=str(error.detail), job_id=None)
+                self._receive(workflow, step, self.jobs.get(pid, step["job_id"]))
                 self.jobs.reservations.pop((pid, step["node_id"]), None)
                 self._save(pid, workflow)
-                current = None
+
             if workflow["cancel_requested"]:
-                for step in workflow["nodes"]:
-                    if step["status"] == "pending":
-                        step.update(status="cancelled", error="工作流已停止，此节点尚未提交。")
-                workflow.update(status="cancelled", error=STOP_NOTICE)
+                if not running:
+                    return
+            else:
+                slots = min(limit - running, self.jobs.available_slots(pid))
+                newly_waiting = False
+                # Preview stores nodes in topological order. Publish each result
+                # to the frozen inputs before dispatching its dependents.
+                for node_id, step in steps.items():
+                    if step["status"] != "pending":
+                        continue
+                    timing = step["timings"][-1]
+                    dependencies = [steps[dep] for dep in step["depends_on"]]
+                    if any(parent["status"] not in {"pending", "running", "completed"} for parent in dependencies):
+                        step.update(status="blocked", error="上游节点未完成，保留此节点供后续重试。")
+                        timing.update(outcome="blocked", finished_at=now())
+                    elif all(parent["status"] == "completed" for parent in dependencies):
+                        available = slots > 0 and self.jobs.provider_available(step["type"], step.get("provider"))
+                        if timing["ready_at"] is None:
+                            timing["ready_at"] = self._inputs_ready_at(timing, dependencies) or now()
+                            newly_waiting = newly_waiting or not available
+                        if not available:
+                            continue
+                        self._start_step(pid, workflow, step, nodes[node_id])
+                        if step["status"] == "running":
+                            slots -= 1
+                            continue
+                    else:
+                        continue
+                    self.jobs.reservations.pop((pid, node_id), None)
+                    self._save(pid, workflow)
+                if newly_waiting:
+                    self._save(pid, workflow)
+                if all(step["status"] not in {"pending", "running"} for step in steps.values()):
+                    return
+            await self.jobs.wait_for_workflow_update(pid)
+
+    def _cancel_started_job(self, pid, job_id):
+        task = self.jobs.running.get((pid, job_id))
+        if task is None or task.cancelling():
+            return
+        try:
+            self.jobs.cancel(pid, job_id)
+        except (HTTPException, KeyError, OSError, ValueError):
+            # A temporarily unreadable job record must not keep this job or its siblings running.
+            task.cancel()
+            log.exception("Could not read or persist cancellation for %s", job_id)
+
+    async def _interrupt(self, pid, workflow, notice):
+        # Retry must see an active workflow until every submitted job is reconciled.
+        workflow["status"] = "cancelling"
+        stopped_at = now()
+        started = [step for step in workflow["nodes"] if step["status"] == "running"]
+        try:
+            for step in started:
+                self._cancel_started_job(pid, step["job_id"])
+            for step in started:
+                try:
+                    job = await self.jobs.wait(pid, step["job_id"]) or self._step_job(pid, step)
+                except (KeyError, OSError, ValueError):
+                    log.exception("Could not reconcile canvas generation %s", step["job_id"])
+                    step.update(status="interrupted", resumable=False, error="暂时无法读取生成记录，请核对任务后重试。")
+                    continue
+                if job:
+                    self._receive(workflow, step, job)
+                else:
+                    step.update(status="pending", job_id=None)
+        finally:
+            self._mark_stopped(workflow, notice, stopped_at)
+
+    async def _execute(self, pid, workflow):
+        try:
+            if not workflow["cancel_requested"]:
+                workflow["status"] = "running"
+                self._save(pid, workflow)
+            await self._run_nodes(pid, workflow)
+            if workflow["cancel_requested"]:
+                self._mark_stopped(workflow, STOP_NOTICE)
             else:
                 completed = all(step["status"] == "completed" for step in workflow["nodes"])
                 workflow.update(status="completed" if completed else "failed", error="" if completed else "部分节点未完成。重试会保留已完成结果，仅运行其余节点。")
         except asyncio.CancelledError:
-            if current and current.get("job_id"):
-                self.jobs.cancel(pid, current["job_id"])
-                job = await self.jobs.wait(pid, current["job_id"])
-                if job:
-                    self._receive(workflow, current, job)
-            workflow.update(status="interrupted", error=RESTART_NOTICE)
+            await self._interrupt(pid, workflow, RESTART_NOTICE)
         except Exception:
             log.exception("Canvas workflow failed: %s", workflow["id"])
-            if current:
-                current.update(status="interrupted", error="工作流等待意外中断，请检查生成记录后重试。")
-            workflow.update(status="interrupted", error="工作流未完成，已保留进度。请检查生成记录后重试。")
+            await self._interrupt(pid, workflow, "工作流未完成，已保留进度。请检查生成记录后重试。")
         finally:
             self._release(pid, workflow)
             try:
@@ -304,18 +430,21 @@ class CanvasWorkflows:
 
     def cancel(self, pid, workflow_id):
         workflow = self._get(pid, workflow_id)
-        if workflow["status"] in ACTIVE:
+        if workflow["status"] in {"queued", "running"}:
             workflow.update(status="cancelling", cancel_requested=True, error=STOP_NOTICE)
+            stopped_at = now()
             for step in workflow["nodes"]:
                 if step["status"] == "pending":
+                    step["timings"][-1].update(outcome="cancelled", finished_at=stopped_at)
                     existing = self._step_job(pid, step)
                     if existing:
                         self._receive(workflow, step, existing)
                     else:
                         step.update(status="cancelled", error="工作流已停止，此节点尚未提交。")
                 elif step["status"] == "running" and step.get("job_id"):
-                    self.jobs.cancel(pid, step["job_id"])
+                    self._cancel_started_job(pid, step["job_id"])
             self._save(pid, workflow)
+            self.jobs.wake_workflows(pid)
         return self.public(workflow)
 
     def retry(self, pid, workflow_id, body):
@@ -332,12 +461,19 @@ class CanvasWorkflows:
         if self.public(workflow)["requires_retry_confirmation"] and not body.acknowledge_uncertain:
             raise HTTPException(409, "存在结果未确认的任务。请先核对服务商任务，并确认重试可能产生重复计费。")
         remaining = [step["node_id"] for step in workflow["nodes"] if step["status"] != "completed"]
+        if not remaining:
+            workflow.update(status="completed", error="", cancel_requested=False)
+            self._save(pid, workflow)
+            return self.public(workflow)
         recovery_jobs = {step["node_id"]: step["job_id"] for step in workflow["nodes"]
                          if step["status"] == "interrupted" and step.get("job_id")}
         plan = self._plan(pid, workflow["snapshot"], remaining, owner=workflow_id, recovery_jobs=recovery_jobs)
         self._require_valid(plan)
+        providers = {s["node_id"]: s["provider"] for s in plan["nodes"] if "provider" in s}
         for step in workflow["nodes"]:
             if step["status"] != "completed":
+                if step["node_id"] in providers:
+                    step["provider"] = providers[step["node_id"]]
                 reconnect = step["status"] == "interrupted" and step.get("resumable", False)
                 acknowledge = step["job_id"] if step["status"] == "interrupted" and not reconnect else None
                 if not reconnect:
@@ -345,21 +481,23 @@ class CanvasWorkflows:
                 step.update(status="pending", error="", reconnect=reconnect, acknowledge_job_id=acknowledge, resumable=False)
         workflow["retry_ids"].append(body.request_id)
         workflow.update(status="queued", cancel_requested=False, error="", attempt=workflow["attempt"] + 1)
+        self._begin_attempt(workflow, now())
         self._save(pid, workflow)
         self._launch(pid, workflow)
         return self.public(workflow)
 
     async def _stop(self, entries):
-        tasks = [task for _, task in entries]
-        for task in tasks:
-            task.cancel()
-        await asyncio.gather(*tasks, return_exceptions=True)
+        for (pid, workflow_id), task in entries:
+            # A second cancellation would interrupt reconciliation itself.
+            if self._records[pid][workflow_id]["status"] != "cancelling" and not task.cancelling():
+                task.cancel()
+        await asyncio.gather(*(task for _, task in entries), return_exceptions=True)
         # A coroutine cancelled before its first instruction has no finally
         # block to persist its outcome or release its pending reservations.
-        for (pid, workflow_id), _ in entries:
+        for (pid, workflow_id), task in entries:
             workflow = self._records[pid][workflow_id]
-            if workflow["status"] in ACTIVE:
-                workflow.update(status="interrupted", error=RESTART_NOTICE)
+            if task.cancelled() and workflow["status"] in ACTIVE:
+                self._mark_stopped(workflow, RESTART_NOTICE, now())
                 self._release(pid, workflow)
                 self._save(pid, workflow)
 

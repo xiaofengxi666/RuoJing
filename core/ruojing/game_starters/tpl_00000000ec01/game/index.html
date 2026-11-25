@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>潮汐货栈</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="src/main.js" defer></script>
+</head>
+<body>
+  <main>
+    <header class="mast">
+      <div>
+        <h1>潮汐货栈</h1>
+        <p id="mission"></p>
+      </div>
+      <img class="harbor-art" src="harbor.png" alt="" width="144" height="80">
+      <fieldset class="quotes">
+        <legend>扩容报价</legend>
+        <div id="prices"></div>
+        <small>换价会重开本局</small>
+      </fieldset>
+    </header>
+
+    <section class="dispatch" aria-labelledby="voyage-title">
+      <div class="dispatch-head">
+        <h2 id="voyage-title"></h2>
+        <button id="restart" class="quiet" type="button">重新开账</button>
+      </div>
+      <ol id="route" aria-label="运货进度"></ol>
+      <div class="ships">
+        <article class="ship saving">
+          <h3>存钱船</h3>
+          <span class="ship-status">全程保留工票</span>
+          <p><strong id="saving-balance"></strong> <span>枚工票</span></p>
+          <small id="saving-rate"></small>
+        </article>
+        <article class="ship freight">
+          <h3>扩容船</h3>
+          <span class="ship-status" id="hold"></span>
+          <p><strong id="freight-balance"></strong> <span>枚工票</span></p>
+          <small id="freight-rate"></small>
+        </article>
+      </div>
+      <div class="actions">
+        <button id="voyage" type="button"></button>
+        <button id="upgrade" type="button"></button>
+      </div>
+      <p class="notice" id="notice" role="status" aria-live="polite"></p>
+    </section>
+
+    <section class="accounts" aria-labelledby="ledger-title">
+      <div class="ledger-head">
+        <h2 id="ledger-title">回港账本</h2>
+        <span>期初 − 扩容支出 + 到账</span>
+      </div>
+      <table>
+        <thead><tr><th scope="col">航次</th><th scope="col">存钱船期末</th><th scope="col">扩容船期末</th></tr></thead>
+        <tbody id="ledger"></tbody>
+      </table>
+      <p id="inspection"></p>
+    </section>
+  </main>
+</body>
+</html>

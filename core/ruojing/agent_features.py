@@ -15,10 +15,12 @@ class AgentFeature:
 AGENT_FEATURES = {
     "on_demand_tools": AgentFeature(False, "实验", "可在相同任务、模型和预算下比较工具发现轮数、总输入与交付", dsl_comparison=True),
     "auto_direct_web": AgentFeature(False, "实验", "已有三轮真实配对，预算暂停和缺少规范使结论不完整"),
+    "producer_handoff_review": AgentFeature(False, "实验", "对照跨岗位交接的问题发现时间、返工任务数和额外 Token"),
     "max_session_resumes": AgentFeature(0, "实验", "真实配对中两组均未触发续跑"),
     "max_replans": AgentFeature(1, "稳定", "待独立配对"),
     "max_continuations": AgentFeature(1, "稳定", "待独立配对"),
     "web_wrap_up_limits": AgentFeature(True, "实验", "11-20 固定版本开启组 6/6 交付，6 次均未触发收尾提醒，节省量未知"),
+    "reuse_regression_playtests": AgentFeature(True, "实验", "复用同一运行中清单、工程版本、场景和产物一致的自动回归试玩，可配对比较浏览器执行次数"),
     "llm_compaction": AgentFeature(True, "稳定", "已有压缩与恢复回归，独立配对待完成", web_comparison=False),
     "dsl_check_source_context": AgentFeature(False, "实验", "受控修复省一次读取。统一编辑提示后，真实单步复测中开关组唯一有效响应仍读文件。整次用量待验证",
                                              web_comparison=False, dsl_comparison=True),

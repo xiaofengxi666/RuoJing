@@ -89,6 +89,7 @@ try {
     name: '聊天续接验收（合成数据）', engine: 'web', dimension: '2d', description: '像素风平台游戏，支持二段跳和手柄操作。',
   })
   const pid = project.id
+  const background = await request('POST', '/api/projects', { name: '后台消息验收', engine: 'web', dimension: '2d' })
   const first = await request('POST', `/api/projects/${pid}/runs`, {
     prompt: '确认青绿色像素主角、二段跳和手柄操作', mode: 'expert', role: 'designer',
   })
@@ -128,6 +129,31 @@ try {
   await click('.task-inbox-item')
   await waitFor(`document.querySelector('.run-prompt')?.textContent === ${JSON.stringify(attention.prompt)} && !document.querySelector(${JSON.stringify(chatSelect)})?.disabled`)
   mark('a task notification locates the existing run in its project chat')
+
+  const finishInBackground = async prompt => {
+    const run = await request('POST', `/api/projects/${background.id}/runs`, { prompt, mode: 'expert', role: 'designer' })
+    assert.equal((await waitRun(run.id)).status, 'completed')
+  }
+  await finishInBackground('后台项目完成第一轮')
+  await click('.task-inbox-trigger')
+  await waitFor('document.querySelector(".task-inbox-completion:not(.is-read)")?.innerText.includes("后台项目完成第一轮")')
+  await click('.task-inbox-section-heading button')
+  await waitFor('!document.querySelector(".task-inbox-completion:not(.is-read)")')
+  await send('Page.reload')
+  await waitFor(`document.querySelector('.run-prompt')?.textContent === ${JSON.stringify(attention.prompt)}`)
+  await click('.task-inbox-trigger')
+  await waitFor('document.querySelector(".task-inbox-completion.is-read")?.innerText.includes("后台项目完成第一轮")')
+  await click('[aria-label="关闭消息"]')
+  await finishInBackground('后台项目完成第二轮')
+  await click('.task-inbox-trigger')
+  await waitFor('document.querySelector(".task-inbox-completion:not(.is-read)")?.innerText.includes("后台项目完成第二轮")')
+  await click('.task-inbox-completion:not(.is-read)')
+  await waitFor('document.querySelector(".run-prompt")?.textContent === "后台项目完成第二轮"')
+  await click('.task-inbox-trigger')
+  await waitFor('document.querySelector(".task-inbox-completion.is-read")?.innerText.includes("后台项目完成第二轮")')
+  await click('.task-inbox-item:not(.task-inbox-completion)')
+  await waitFor(`document.querySelector('.run-prompt')?.textContent === ${JSON.stringify(attention.prompt)} && !document.querySelector(${JSON.stringify(chatSelect)}).disabled`)
+  mark('cross-project completions open their own chat, retain read receipts after reload, and support mark-all-read')
 
   await click('.conversation-bar button')
   await waitFor(`document.querySelector(${JSON.stringify(chatSelect)})?.value !== ${JSON.stringify(original)} && !document.querySelector(${JSON.stringify(chatSelect)})?.disabled`)

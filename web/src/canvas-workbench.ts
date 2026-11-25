@@ -1,4 +1,4 @@
-import { createNode, hasItems, isGenerationNode, newId, nodeSummary, NODE_SPECS, estimateHeight, intersects, pendingChanges } from './canvas.ts'
+import { createNode, defaultData, hasItems, isGenerationNode, newId, nodeSummary, NODE_SPECS, estimateHeight, intersects, pendingChanges } from './canvas.ts'
 import { mergeValues, same, type MergeChoices, type MergeConflict } from './canvas-reliability.ts'
 import type { CanvasDoc, CanvasDraftNode, CanvasExtract, CanvasNode, CanvasReference, CanvasRuleStructure, CanvasViewport, Run } from './types.ts'
 import type { Rect } from './canvas.ts'
@@ -60,7 +60,8 @@ export function mergeExtraction(current: CanvasDoc, extraction: CanvasExtract, c
       nodes.push(node); added.push(node.id); mapping.set(index, node.id); matched.add(node.id)
       return
     }
-    const baseline = structuredClone(old.synced ?? old.data)
+    // Before the first source read, the project brief and any edits are local design input.
+    const baseline = structuredClone(old.synced ?? (old.type === 'game' && old.source_key === 'game' ? defaultData('game') : old.data))
     const incoming = structuredClone(draft.data)
     if ('items' in incoming && 'items' in baseline) {
       incoming.items = incoming.items.map(item => {

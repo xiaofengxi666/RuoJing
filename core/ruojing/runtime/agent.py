@@ -24,7 +24,7 @@ from .context import (STEERING_HEADER, ContextLimitError, ContextWindow, estimat
                       model_messages, model_output_limit, request_size)
 from .production_routes import route_allows_tool
 from .creation_policy import generation_allows_tool
-from .rollout import JournalError, RecoveryRequired, RunPaused, SessionJournal, restore_state, rollout_dir, saved_state
+from .rollout import JournalError, RecoveryRequired, RunPaused, SessionJournal, TaskQuestion, restore_state, rollout_dir, saved_state
 
 
 TRUNCATED_REPLY = "（上一条回复未完整结束，其中的工具调用没有执行。）"
@@ -76,6 +76,11 @@ class AgentResult:
         "context_compactions": 0, "model_retries": 0, "peak_request_chars": 0,
         "context_overflow_retries": 0, "summary_calls": 0, "summary_fallbacks": 0,
     })
+
+    def record_tool_receipt(self, data):
+        self.artifacts.extend(path for path in data.get("artifacts", ()) if path not in self.artifacts)
+        if not data["ok"]:
+            self.tool_errors.append(dict(call_id=data["call"]["id"], tool=data["call"]["name"], error=data["text"]))
 
 
 class Agent:
@@ -380,7 +385,7 @@ class Agent:
         return json.dumps(message, ensure_ascii=False, sort_keys=True)
 
     async def _drain_for_pause(self, error):
-        if self.ctx.request_pause:
+        if self.ctx.request_pause and not isinstance(error, TaskQuestion):
             self.ctx.request_pause(error)
         # 已提交的后台工具先落盘；结果仍由原交付游标在恢复时接收。
         outcomes = await self.jobs.close(cancel=False)
@@ -388,6 +393,14 @@ class Agent:
             if isinstance(outcome, JournalError):
                 raise outcome
         self._checkpoint()
+        if isinstance(error, TaskQuestion):
+            for outcome in outcomes:
+                if isinstance(outcome, RecoveryRequired) and not isinstance(outcome, TaskQuestion):
+                    raise outcome
+            if self.journal:
+                error.pending = self.journal.pending(self.registry)
+                if any(item.get("scope") != "task" for item in error.pending):
+                    raise RecoveryRequired("工具结果需要核对，已保存检查点。", error.pending)
 
     def _check_pause(self):
         self.ctx.check_pause()
@@ -991,7 +1004,7 @@ class Agent:
                 except RecoveryRequired as error:
                     if pause is None:
                         pause = error
-                        if self.ctx.request_pause:
+                        if self.ctx.request_pause and not isinstance(error, TaskQuestion):
                             self.ctx.request_pause(error)
                     raise
 

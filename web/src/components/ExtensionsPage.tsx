@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ArrowUpRight, Box, Check, Download, FlaskConical, Globe, Package, Pencil, Play, Plug, Plus, Puzzle, Sparkles, Terminal, Trash2, Upload } from 'lucide-react'
-import { api, errMsg } from '../api'
+import { api, coreUrl, errMsg } from '../api'
 import { useMeta } from '../meta'
 import type { BlenderRTExtension, MCPDiscovery, MCPFields, MCPServer, Plugin, PluginManifest } from '../types'
 import Modal from './Modal'
@@ -22,6 +22,21 @@ const object = (text: string, label: string): Record<string, string> => {
 }
 const sample: PluginManifest = { name: '游戏交付工具包', description: '一套可复用的游戏交付检查方法。', version: '1.0.0', skills: [{ name: '交付前检查', description: '检查操作说明、入口与已知问题。', instructions: '逐项验证游戏入口、控制方式、胜负和重开流程，记录实际检查结果。交付时附上文件路径、操作说明和仍待解决的问题。', roles: ['qa', 'producer'], engines: [], enabled: true }] }
 
+function PluginPanelFrame({ name, html }: { name: string; html: string }) {
+  const frame = useRef<HTMLIFrameElement>(null)
+  useLayoutEffect(() => {
+    function receive(event: MessageEvent) {
+      const target = frame.current?.contentWindow
+      if (target && event.source === target && event.origin === 'null' && event.data?.type === 'ruojing.mcp.sandbox-ready') {
+        target.postMessage({ type: 'ruojing.mcp.load', html }, '*')
+      }
+    }
+    window.addEventListener('message', receive)
+    return () => window.removeEventListener('message', receive)
+  }, [html])
+  return <iframe ref={frame} className="plugin-panel-frame" title={name} sandbox="allow-scripts" referrerPolicy="no-referrer" src={coreUrl('/mcp-app-sandbox.html')}/>
+}
+
 export default function ExtensionsPage({ onEffects }: { onEffects: () => void }) {
   const { roles } = useMeta()
   const file = useRef<HTMLInputElement>(null)
@@ -37,6 +52,9 @@ export default function ExtensionsPage({ onEffects }: { onEffects: () => void })
   const [results, setResults] = useState<Record<string, MCPDiscovery>>({})
   const [editor, setEditor] = useState<Editor | null>(null)
   const [preview, setPreview] = useState<PluginManifest | null>(null)
+  const [panel, setPanel] = useState<{ pluginId: string; key: string } | null>(null)
+  const openPanel = plugins?.find(item => item.enabled && item.id === panel?.pluginId)?.panels?.find(item => item.key === panel?.key)
+  const visibleServers = servers?.filter(server => !server.plugin_id || plugins?.some(item => item.id === server.plugin_id && item.enabled))
   const dirty = !!editor && JSON.stringify(editor.form) !== editor.initial
   useUnsaved(dirty, true)
   const load = useCallback(() => {
@@ -79,28 +97,26 @@ export default function ExtensionsPage({ onEffects }: { onEffects: () => void })
   }
   const readPlugin = async (input: File) => {
     setError('')
+    setPreview(null)
     try {
       if (input.size > 512_000) throw new Error('请选择不超过 512 KB 的插件 JSON 文件。')
       const content: unknown = JSON.parse(await input.text())
-      if (!content || typeof content !== 'object') throw new Error('插件格式不正确，请参考示例文件。')
-      const value = content as PluginManifest
-      if (typeof value.name !== 'string' || typeof value.description !== 'string' || typeof value.version !== 'string' || !Array.isArray(value.skills) || !value.skills.length || value.skills.some(skill => !skill || typeof skill.name !== 'string' || typeof skill.description !== 'string' || typeof skill.instructions !== 'string')) throw new Error('插件需包含名称、简介、版本和 skills 技能列表，请参考示例文件。')
-      setPreview(value)
+      setPreview(await api.previewPlugin(content))
     } catch (e) { setError(errMsg(e)) }
   }
   const install = async () => {
     if (!preview) return
     setBusy(true); setError('')
-    try { const saved = await api.installPlugin(preview); setPlugins(items => [saved, ...(items ?? [])]); setPreview(null); setNotice('插件已安装，其中的技能已加入技能广场。') } catch (e) { setError(errMsg(e)) } finally { setBusy(false) }
+    try { const saved = await api.installPlugin(preview); setPlugins(items => [saved, ...(items ?? [])]); setPreview(null); setNotice(`已安装「${saved.name}」。`); load() } catch (e) { setError(errMsg(e)) } finally { setBusy(false) }
   }
   const togglePlugin = async (item: Plugin, enabled: boolean) => {
     setBusy(true); setError('')
     try { const saved = await api.togglePlugin(item, enabled); setPlugins(items => items?.map(entry => entry.id === saved.id ? saved : entry) ?? []) } catch (e) { setError(errMsg(e)) } finally { setBusy(false) }
   }
   const removePlugin = async (item: Plugin) => {
-    if (!window.confirm(`卸载「${item.name}」及其技能？已复制的自定义 Skill 和历史任务会保留。`)) return
+    if (!window.confirm(`卸载「${item.name}」及其扩展功能？`)) return
     setBusy(true); setError('')
-    try { await api.deletePlugin(item); setPlugins(items => items?.filter(entry => entry.id !== item.id) ?? []) } catch (e) { setError(errMsg(e)) } finally { setBusy(false) }
+    try { await api.deletePlugin(item); setPlugins(items => items?.filter(entry => entry.id !== item.id) ?? []); load() } catch (e) { setError(errMsg(e)) } finally { setBusy(false) }
   }
   const toggleBlender = async (item: BlenderRTExtension, enabled: boolean) => {
     if (enabled && !window.confirm('启用后，3D 建模师可以在你打开的 Blender 中执行 Python 代码，这些代码拥有你的文件和网络权限。确定启用？')) return
@@ -199,7 +215,13 @@ export default function ExtensionsPage({ onEffects }: { onEffects: () => void })
               <div className="extensions-record-copy">
                 <h3>{item.name}<small>v{item.manifest_version}</small></h3>
                 <p>{item.description}</p>
-                <small>{item.skills.length} 个 Skill</small>
+                <small>{[
+                  item.skills.length ? `${item.skills.length} 个 Skill` : '',
+                  item.canvas?.length ? `${item.canvas.length} 个画布模板` : '',
+                  item.panels?.length ? `${item.panels.length} 个面板` : '',
+                  item.project_types?.length ? `${item.project_types.length} 个项目类型` : '',
+                  item.mcp_server_ids?.length ? `${item.mcp_server_ids.length} 个 MCP 连接` : '',
+                ].filter(Boolean).join(' · ')}</small>
               </div>
               <div className="extensions-record-controls">
                 <div className="extensions-switch">
@@ -209,10 +231,13 @@ export default function ExtensionsPage({ onEffects }: { onEffects: () => void })
                 <button className="btn small danger" disabled={busy} onClick={() => void removePlugin(item)}><Trash2 size={14}/>卸载</button>
               </div>
             </div>
+            {item.enabled && !!item.panels?.length && <div className="extensions-actions plugin-panels">
+              {item.panels.map(entry => <button className="btn small" key={entry.key} onClick={() => setPanel({ pluginId: item.id, key: entry.key })}>{entry.name}</button>)}
+            </div>}
           </article>)}
           {plugins?.length === 0 && <div className="extensions-empty">
             <Package size={24}/>
-            <div><strong>尚未安装插件</strong><p>导入若境 JSON 技能包，即可在技能广场使用或复制其中的 Skill。</p></div>
+            <div><strong>尚未安装插件</strong><p>导入 JSON 插件，添加技能、画布模板、面板、项目类型或 MCP 工具。</p></div>
           </div>}
         </section>
       </> : <>
@@ -231,10 +256,10 @@ export default function ExtensionsPage({ onEffects }: { onEffects: () => void })
         </section>
 
         <section className="extensions-section" aria-labelledby="extensions-servers">
-          <h2 id="extensions-servers">已配置服务{servers && <small>{servers.length} 个</small>}</h2>
+          <h2 id="extensions-servers">已配置服务{visibleServers && <small>{visibleServers.length} 个</small>}</h2>
           <p className="extensions-section-hint">测试连接会访问 HTTP 地址或启动本地命令。启用后，指定专家可在任务中调用服务提供的工具。</p>
           {!servers && !loadError && <Loading/>}
-          {servers?.map(item => <article className="extensions-record" key={item.id}>
+          {visibleServers?.map(item => <article className="extensions-record" key={item.id}>
             <div className="extensions-record-main">
               <span className="extensions-symbol"><Plug size={21}/></span>
               <div className="extensions-record-copy">
@@ -262,15 +287,23 @@ export default function ExtensionsPage({ onEffects }: { onEffects: () => void })
               {!results[item.id].tools.length && <p>服务连接正常，未提供可调用工具。</p>}
             </details>}
           </article>)}
-          {servers?.length === 0 && <div className="extensions-empty">
+          {visibleServers?.length === 0 && <div className="extensions-empty">
             <Plug size={24}/>
             <div><strong>尚未配置 MCP 服务</strong><p>选择引擎模板，或点击「添加 MCP」填写服务地址或本地命令。</p></div>
           </div>}
         </section>
       </>}
     </div>
+    {openPanel && <Modal wide title={openPanel.name} onClose={() => setPanel(null)}>
+      <PluginPanelFrame name={openPanel.name} html={openPanel.html}/>
+    </Modal>}
     {preview && <Modal title="安装插件" onClose={() => { if (!busy) setPreview(null) }} footer={<><button className="btn" disabled={busy} onClick={() => setPreview(null)}>取消</button><button className="btn primary" disabled={busy} onClick={() => void install()}>{busy ? '安装中…' : '安装插件'}</button></>}>
-      {error && <Failure error={error}/>}<h3>{preview.name}</h3><p>{preview.description}</p><p className="pref-hint">版本 {preview.version} · 将添加以下 {preview.skills.length} 个 Skill（插件 Skill 均按需加载）：</p><ul>{preview.skills.map((skill, index) => <li key={index}>{skill.name} — {skill.description}</li>)}</ul>
+      {error && <Failure error={error}/>}<h3>{preview.name}</h3><p>{preview.description}</p><p className="pref-hint">版本 {preview.version} · 兼容宿主 API v{preview.host_api_version ?? 1}</p>
+      {!!preview.skills.length && <><h4>Skill（按需加载）</h4><ul>{preview.skills.map((skill, index) => <li key={index}>{skill.name} — {skill.description}</li>)}</ul></>}
+      {!!preview.canvas?.length && <><h4>画布模板</h4><ul>{preview.canvas.map((item, index) => <li key={index}>{item.name} — {item.description}</li>)}</ul></>}
+      {!!preview.panels?.length && <><h4>面板</h4><ul>{preview.panels.map((item, index) => <li key={index}>{item.name}</li>)}</ul></>}
+      {!!preview.project_types?.length && <><h4>项目类型</h4><ul>{preview.project_types.map((item, index) => <li key={index}>{item.name} · {item.engine} · {item.dimension ?? '2d'}</li>)}</ul></>}
+      {!!preview.mcp_servers?.length && <><h4>MCP 工具连接</h4><ul>{preview.mcp_servers.map((item, index) => <li key={index}>{item.name} · {item.transport === 'stdio' ? [item.command, ...item.args ?? []].join(' ') : item.url}</li>)}</ul><p className="pref-hint">连接安装后默认停用，可在「MCP 服务」中配置和启用。</p></>}
     </Modal>}
     {editor && form && <Modal wide title={editor.item ? '配置 MCP 服务' : '添加 MCP 服务'} onClose={close} footer={<><button className="btn" disabled={busy} onClick={close}>取消</button><button className="btn primary" disabled={busy || !dirty || !form.name.trim() || !form.description.trim() || !(form.transport === 'http' ? form.url.trim() : form.command.trim())} onClick={() => void save()}>{busy ? '保存中…' : '保存配置'}</button></>}>
       {error && <Failure error={error}/>}<fieldset className="pref-fieldset" disabled={busy}>

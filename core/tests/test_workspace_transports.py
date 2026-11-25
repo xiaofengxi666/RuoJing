@@ -1,8 +1,10 @@
 """Frontend adapters must preserve Core's snapshots, conflicts and approval gates."""
 import asyncio
 import ast
+import base64
 import json
 import socket
+import sys
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -30,7 +32,7 @@ class ApiCore(CoreClient):
     def __init__(self, http):
         self.http = http
 
-    def request(self, method, path, body=None):
+    def request(self, method, path, body=None, *, timeout=30):
         response = self.http.request(method, path, json=body)
         if not response.is_success:
             raise ValueError(f"{response.status_code}: {response.json()['detail']}")
@@ -128,6 +130,70 @@ def test_mcp_discovery_exposes_full_task_contract_and_write_annotations():
         assert tools[name].annotations.readOnlyHint is False
     for name in ('list_runs', 'list_schedules', 'list_dreams', 'get_memories'):
         assert tools[name].annotations.readOnlyHint is True
+
+
+def test_external_agent_uses_canvas_generation_and_game_frames_over_stdio(services, monkeypatch):
+    from contextlib import AsyncExitStack
+    from unittest.mock import AsyncMock
+    from ruojing.providers.image import GeneratedImage, OpenAIImages
+    from test_canvas_generation import PNG
+
+    mcp = pytest.importorskip("mcp")
+    from mcp.client.stdio import stdio_client
+
+    svc = services(lambda *_: reply("unused"))
+    monkeypatch.setattr(Services, "create", lambda: svc)
+    svc.settings.update({"image": {"default": "openai", "openai": {"api_key": "fixture-only"}}})
+    image_provider = AsyncMock(return_value=[GeneratedImage(PNG)])
+    monkeypatch.setattr(OpenAIImages, "generate", image_provider)
+    pid = svc.storage.create_project("外部智能体", "web", "2d")["id"]
+    svc.storage.write_game_file(pid, "index.html", "<!doctype html><title>Fixture</title><button>Ready</button>")
+
+    async def exercise(url):
+        params = mcp.StdioServerParameters(command=sys.executable, args=["-m", "ruojing.mcp_server"],
+            cwd=str(Path(__file__).resolve().parents[1]), env={"RUOJING_CORE_URL": url,
+            "RUOJING_AUTH_TOKEN": TEST_AUTH_TOKEN, "PYTHONUTF8": "1"})
+        async with AsyncExitStack() as stack:
+            streams = await stack.enter_async_context(stdio_client(params))
+            session = await stack.enter_async_context(mcp.ClientSession(*streams))
+            await session.initialize()
+            names = {tool.name for tool in (await session.list_tools()).tools}
+            assert {"canvas_check", "canvas_save", "generate_canvas_media", "get_generation", "game_use", "game_frame"} <= names
+
+            async def invoke(tool, **args):
+                result = await session.call_tool(tool, {"project_id": pid, **args})
+                assert not result.isError, result.content
+                return json.loads(result.content[0].text)
+
+            assert (await invoke("canvas_check"))["revision"] is None
+            doc = {"nodes": [{"id": "cover", "type": "image", "name": "封面", "x": 1, "y": 1, "data": {"prompt": "游戏封面"}}]}
+            revision = (await invoke("canvas_save", doc=doc, expected_revision=None))["revision"]
+            conflict = await session.call_tool("canvas_save", {"project_id": pid, "doc": {"nodes": []}, "expected_revision": None})
+            assert conflict.isError and "409" in conflict.content[0].text
+            args = dict(node_id="cover", expected_revision=revision, request_id="stdio-job")
+            job = await invoke("generate_canvas_media", **args)
+            assert (await invoke("generate_canvas_media", **args))["id"] == job["id"]
+            for _ in range(50):
+                job = await invoke("get_generation", job_id=job["id"])
+                if job["status"] not in {"queued", "running"}:
+                    break
+                await asyncio.sleep(.05)
+            assert job["status"] == "completed", job
+            image_provider.assert_awaited_once()
+            asset, = job["assets"]
+            assert asset["kind"] == "image" and asset["meta"]["canvas_generation_job_id"] == job["id"]
+            assert svc.storage.asset_path(pid, svc.storage.get_asset(pid, asset["id"])).read_bytes() == PNG
+            if not svc.engine_for(svc.storage.get_project(pid)).browser():
+                pytest.skip("本机没有可用于 MCP 截图验收的浏览器")
+            result = await invoke("game_use", scenario={"name": "读取首屏", "steps": [{"action": "inspect", "label": "首屏",
+                "expect": {"area": "start", "source": "text", "operator": "contains", "value": "Ready"}}]})
+            assert result["ok"] and result["checks"][0]["passed"], result
+            frame = await session.call_tool("game_frame", {"project_id": pid, "evidence_id": result["id"], "frame": 0})
+            assert not frame.isError and frame.content[0].mimeType == "image/png"
+            assert base64.b64decode(frame.content[0].data).startswith(b"\x89PNG")
+
+    with live_core(monkeypatch) as url:
+        asyncio.run(exercise(url))
 
 
 def test_cli_preserves_every_task_field_for_submission_and_scheduling():

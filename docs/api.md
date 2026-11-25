@@ -31,6 +31,22 @@ Core 是一个本地 FastAPI 服务（默认 `http://127.0.0.1:8765`），前端
 
 默认分享地址使用当前服务的请求地址。若 Core 部署在 HTTPS 反向代理之后，可将 `RUOJING_COMMUNITY_PUBLIC_URL` 设为对外根域名。桌面版 Core 默认只监听本机回环地址，因此默认链接只能在运行若境的电脑上访问；配置公网域名不会自动开放本机端口或创建公网服务。
 
+玩家接口统一以 `/community/play/{post_id}/player` 为前缀。需登录的请求使用本作品登录或注册响应中的 `token` 作为 Bearer 凭据。
+
+| 方法 | 前缀之后的路径 | 说明 |
+| --- | --- | --- |
+| POST | `/register`、`/login` | 提交 `{name, password}`，返回 `{player, token}` |
+| GET | `/me`、`/saves` | 分别查询当前玩家及其存档槽列表 |
+| DELETE | `/session` | 注销当前会话 |
+| GET、PUT | `/saves/{slot}` | 读取 `{data, revision}`，写入时提交 `{data, expected_revision}` |
+| GET、POST | `/boards/{board}` | 公开读取前 50 名。登录后提交 `{score}`，返回个人最高分 |
+| GET | `/room` | 查询自己的房间，无房间时返回 `null` |
+| POST | `/rooms`、`/rooms/{code}/join` | 分别创建房间（可指定 `capacity`）或使用房间码加入 |
+| PUT | `/rooms/{code}` | 成员以 `{data, expected_revision}` 更新共享状态，版本冲突返回 409 |
+| DELETE | `/rooms/{code}/membership` | 离开房间 |
+
+托管作品页持有玩家令牌，代游戏内的 SDK 调用这些接口。[玩家 SDK 用法与部署](creation-delivery.md#社区作品链接与玩家服务)
+
 ## 基础
 
 | 方法 | 路径 | 说明 |
@@ -160,9 +176,11 @@ type Knowledge = KnowledgeVersion & { history: KnowledgeVersion[] };
 | GET / POST | `/api/extensions/mcp` | 列出 / 添加 MCP 配置；返回的环境变量与请求头值为 `***` |
 | PUT / DELETE | `/api/extensions/mcp/{id}` | 编辑 / 删除 MCP 配置，检查版本 |
 | POST | `/api/extensions/mcp/{id}/test` | 初始化并发现工具，返回 `{tools, truncated, protocol}`，最多 100 个工具；允许测试未启用服务 |
-| GET / POST | `/api/extensions/plugins` | 列出 / 导入若境 JSON 技能包 |
+| GET / POST | `/api/extensions/plugins` | 列出 / 导入若境 JSON 插件清单 |
+| POST | `/api/extensions/plugins/preview` | 校验并预览清单，不安装技能或其他贡献 |
+| GET | `/api/extensions/project-types` | 列出已启用插件的项目类型，含 `id`、`name`、`engine`、`dimension`、`plugin_name` |
 | PATCH | `/api/extensions/plugins/{id}` | `{enabled, expected_version}` 启停插件及其技能 |
-| DELETE | `/api/extensions/plugins/{id}?version=N` | 卸载插件；已复制的自定义技能与历史任务不受影响 |
+| DELETE | `/api/extensions/plugins/{id}?version=N` | 卸载插件；已创建项目文件与历史任务不受影响 |
 | GET / PATCH | `/api/extensions/blender-rt` | 读取 / 启停 Blender 实时通道 `{enabled, expected_version}`，返回 `{enabled, version, updated_at, backend_url}`；默认关闭，启用后 3D 建模师才获得 `blender_rt_*` 工具 |
 | POST | `/api/extensions/blender-rt/test` | 只读调用 dsh-blender-plugin 后端 `/doctor`，返回 `{summary, protocol, ping_ms}`；Blender 未就绪时 400 并给出修法，允许在启用前检测 |
 | POST | `/api/extensions/blender-rt/start` | 需 creator 鉴权。后端连接被拒绝时先自动补启动内置 Node 后端（最多约 12 秒），再启动 Blender GUI、加载内置 addon 并 Connect（最多约 90 秒）；已有健康连接则复用。返回 `{summary, protocol, ping_ms, launched, pid}`，失败为 400，不改变 AI 启用状态。超时保留 GUI，重复请求不会重复启动；检测接口仍不会启动进程 |
@@ -171,7 +189,11 @@ type Knowledge = KnowledgeVersion & { history: KnowledgeVersion[] };
 
 `MCPInput`：`{name, description, enabled: false, transport: "http"|"stdio", url, command, args: string[], env: Record<string,string>, headers: Record<string,string>, roles: string[], expected_version?}`。`roles` 为空表示所有专家。保存不连接服务；鉴权值 `***` 仅在目标未变且已有该配置项时保留原值，清空字典移除鉴权。HTTP 使用 Streamable HTTP，stdio 直接运行可执行程序（按 PATH/PATHEXT 解析，Windows 上可直接填 `npx`、`uvx`），跳过 stdout 中的非 JSON 日志行，结束时清理整个进程树；每次操作独立连接，超时 60 秒。工具执行时再次检查启用状态与专家范围。
 
-插件清单：`{name, description, version: string, skills: SkillFields[]}`；最多 30 个插件，每包 1–20 个 Skill。未知字段拒绝，安装后的技能携带 `plugin_id` / `plugin_name`，`builtin: true` 表示只读、可复制。插件条目的 `version` 为整数编辑版本，清单版本保存在 `manifest_version`。插件不运行任意代码。
+插件清单要求 `name`、`description` 及至少一项扩展内容。`version` 默认为 `"1.0.0"`。每个插件最多提供 20 个 Skill（`skills`）、20 个画布模板（`canvas`）、12 个面板（`panels`）、12 个项目类型（`project_types`）和 8 个 MCP 连接（`mcp_servers`）。Core 最多保存 30 个插件。安装结果中的 `manifest_version` 保存清单版本，`version` 是启停与卸载时校验的整数版本。
+
+`host_api_version` 声明所需的宿主 API 主版本，当前为整数 `1`。省略时按 v1 读取。安装预览和直接安装在版本不兼容时均返回 422，并说明所需版本和当前版本。
+
+`panels` 项为 `{key, name, html}`，在隔离 iframe 内运行。`project_types` 项为 `{key, name, engine, dimension, files}`，其中 `files` 把工程相对路径映射到 UTF-8 文本。这两类条目的 `key` 均匹配 `^[a-z][a-z0-9_-]{0,39}$`。向 `POST /api/projects` 提交项目名称、所选类型的 `engine` 和 `dimension`，并将类型列表返回的 `id` 传入 `plugin_type`，即可创建带这些文件的项目。重试同次创建时复用相同 `request_id`。MCP 连接沿用 `MCPInput`，每个新连接初始为停用且未信任，凭据由创作者在本机配置。[可导入的插件示例](usage-guide.md#6-专家广场技能广场与扩展)
 
 `POST /api/projects/{pid}/runs` 可传 `team_id` 选择已启用且引擎匹配的专家团。省略 `skill_ids` 时优先使用团队绑定的 Skill，未绑定时自动匹配。传非空列表时与绑定项合并去重，传 `[]` 时本次关闭全部 Skill。运行返回 `team_id` 和 `context.team` 快照，制作人派工和 QA 修复均按该次团队分工执行。
 
@@ -221,6 +243,10 @@ type Knowledge = KnowledgeVersion & { history: KnowledgeVersion[] };
 | GET | `/api/projects/{pid}/doctor?task=auto&scope=expert` | `task` 选择 `auto`、`playtest`、`blender` 或 `engine`。`scope` 选择 `expert`、`canvas` 或 `team`。`models[]` 返回角色、模型、覆盖来源和画布节点编号，`checks[]` 同时检查该模型的工具能力、近期连接记录和本机依赖。 |
 | PATCH | `/api/projects/{pid}` | `{name, description?}` 修改资料；不修改引擎或维度 |
 | GET | `/api/projects/{pid}/download` | 下载工程源码 ZIP；有活动制作任务时返回 409 |
+| GET | `/api/projects/{pid}/transfer` | 导出 v2 创作归档，导出期间项目发生变化时返回 409 |
+| POST | `/api/projects/transfer` | 请求体为 v1 或 v2 归档的 ZIP 字节，成功返回 201 和恢复的项目，编号冲突返回 409 |
+| GET | `/api/projects/{pid}/undo-run` | 获取最近一轮可撤销的文件、冲突和校验值，无候选时返回 null |
+| POST | `/api/projects/{pid}/undo-run` | 提交 `{version_id, expected_revision, decisions}`，按路径为每个冲突指定 `keep` 或 `restore`，成功返回 `{version, backup_id}`，清单已过期时返回 409 |
 | GET | `/api/projects/{pid}/artifact?path=` | 下载相对 `game/` 的构建产物，目录及 `build/` 下的 HTML 所在目录打包 ZIP |
 | DELETE | `/api/projects/{pid}` | 删除内部项目数据；自选目录中的源码保留 |
 | GET | `/api/projects/{pid}/assets` | `Asset[]` |
@@ -283,7 +309,7 @@ type BuildResult = { ok: boolean; action: string; log: string; artifacts: string
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| POST | `/api/projects/{pid}/runs` | 接受 `prompt`、`mode`、`runtime`、`role`、`team_id`、`skill_ids`、`quality`、`review_plan`、`goal_mode`、`knowledge_enabled`、`attachments`，及可选的 `request_id`、`channel` → `Run`。`runtime` 支持 `native`、`codex`、`claude_code`、`jiuwenswarm`、`deepseek_harness`，外部运行时仅支持 `mode: agent`；团队/自动模式开启计划确认且未开启目标模式时进入 `awaiting_approval`；附件最多 10 个，`asset` 引用资产 id、`file` 引用工程内相对路径，不存在或越界返回 400；保存版本快照并注入专家上下文 |
+| POST | `/api/projects/{pid}/runs` | 接受 `prompt`、`mode`、`runtime`、`role`、`team_id`、`skill_ids`、`quality`、`review_plan`、`goal_mode`、`knowledge_enabled`、`attachments`，及可选的 `request_id`、`channel` → `Run`。`native`、`codex`、`claude_code` 支持全部四种模式。`jiuwenswarm` 和 `deepseek_harness` 仅支持 `agent`。团队或自动模式开启计划确认且关闭目标模式时进入 `awaiting_approval`。附件最多 10 个，`asset` 引用资产 id，`file` 引用工程内相对路径，不存在或越界返回 400。若境保存版本快照并注入专家上下文 |
 | GET | `/api/projects/{pid}/runs` | `Run[]`（不含 events，也不读取各运行的事件日志） |
 | GET | `/api/projects/{pid}/runs/page?limit=30&cursor=...` | `{items: RunSummary[], next_cursor: string\|null}`；limit 1–100，按 `(created_at,id)` 倒序；摘要省略上下文、任务结果及事件，文本最多 1000 字符；无效/跨项目游标返回 400，limit 越界返回 422 |
 | GET | `/api/projects/{pid}/runs/active` | 全部 queued/planning/running/awaiting_approval/interrupted 的 `RunSummary[]`，不受历史分页限制 |
@@ -294,12 +320,12 @@ type BuildResult = { ok: boolean; action: string; log: string; artifacts: string
 | PATCH | `/api/runs/{rid}/steering/{sid}` | `{text}` → `SteeringInput`；修改尚未被专家读取、也未安排任务的补充要求 |
 | DELETE | `/api/runs/{rid}/steering/{sid}` | → `SteeringInput`（`status: "withdrawn"`）；撤回尚未被读取或安排的补充要求 |
 | POST | `/api/runs/{rid}/plan` | `{action:"approve"|"revise", feedback?, answers?: {问题id: 选项下标}}`；选择非推荐选项或填写意见即重新规划，最多修改 3 次；非等待状态返回 409 |
-| POST | `/api/runs/{rid}/resume` | `{resolutions?: [{session_id, key, decision, value?}], max_run_tokens?: integer}` → `Run`；`decision` 为 retry、skip、answer、reconnect 或 allow_run。`answer` 只用于 `ask_user` 且必须带非空 `value`；`allow_run` 只用于带 `run_grantable` 的审批，允许本次调用并在本次运行内不再询问同一工具（见 [permissions.md](permissions.md)）。预算暂停须显式提高 `max_run_tokens` 总上限（1–100000000），新值须满足 `token_budget.used + token_budget.required`，未增加/过时/不足返回 409。仍有未核对调用时返回 interrupted 与 pending_calls，不启动任务 |
+| POST | `/api/runs/{rid}/resume` | `{resolutions?: [{session_id, key, decision, value?}], max_run_tokens?: integer}` → `Run`；`decision` 为 retry、skip、answer、reconnect 或 allow_run。`answer` 只用于 `ask_user` 且必须带非空 `value`；`allow_run` 只用于带 `run_grantable` 的审批，允许本次调用并在本次运行内不再询问同一工具（见 [permissions.md](permissions.md)）。预算暂停须显式提高 `max_run_tokens` 总上限（1–100000000），新值须满足 `token_budget.used + token_budget.required`，未增加/过时/不足返回 409。运行中的任务级问题可提交 answer 或 skip。仍有运行级未核对调用时返回 interrupted 与 pending_calls |
 
 ```ts
 type Task = { id: string; role: string; title: string; instructions: string; depends_on: string[];
-              status: "pending"|"running"|"completed"|"incomplete"|"failed"|"cancelled"|"skipped";
-              required_artifacts?: string[]; termination_reason?: string; steps?: number;
+              status: "pending"|"running"|"waiting_for_user"|"completed"|"incomplete"|"failed"|"cancelled"|"skipped";
+              required_artifacts?: string[]; owned_files?: string[]; waiting_calls?: Run["pending_calls"]; termination_reason?: string; steps?: number;
               tool_errors?: {call_id: string; tool: string; error: string}[];
               playtests?: PlaytestEvidence[]; experience?: ExperienceReport;
               changes?: {path: string; deleted: boolean; size: number; edits: number}[];
@@ -309,7 +335,7 @@ type Run = { id: string; project_id: string; prompt: string; mode: "agent"|"auto
              skill_ids: string[]|null;
              status: "queued"|"planning"|"running"|"completed"|"incomplete"|"failed"|"cancelled"|"interrupted";
              runtime_version?: number; resume_count?: number; recovery_error?: string;
-             pending_calls?: {session_id: string; key: string; tool: string; arguments: string; reason?: 'approval' | 'question' | 'uncertain'; run_grantable?: boolean}[]; // 完整调用参数；旧记录可无 reason
+             pending_calls?: {session_id: string; key: string; tool: string; arguments: string; reason?: 'approval' | 'question' | 'uncertain'; scope?: 'task'; run_grantable?: boolean}[]; // 完整调用参数；旧记录可无 reason
              steering?: SteeringInput[];
              final_qa_id?: string;
              plan_summary: string; tasks: Task[]; summary: string; error: string;
@@ -321,7 +347,9 @@ type SteeringInput = { id: string; seq: number; text: string; created_at: string
 
 `runtime` 省略或传 `native` 时使用若境运行时；`jiuwenswarm` 通过 `agent.jiuwenswarm_acp_command` 和 `agent.jiuwenswarm_gateway_url` 启动本机 ACP stdio 客户端并连接 Gateway，默认命令自动搜索 `jiuwenswarm-acp`、`agent-gateway-acp`，默认地址为 `ws://127.0.0.1:19001/acp`。Gateway 必须已启动。该运行时只支持单智能体模式，`permission_mode` 只接受 `auto`，且 `agent.max_run_tokens` 必须为 0，因为 ACP 没有可核算的 Token 用量。Gateway 自己管理模型、登录、工具和权限；若境内置工具权限与工作区隔离不作用于 Gateway。提交的项目 `cwd` 不保证成为 Gateway 工具的沙箱边界。超出 `agent.max_steps` 后会请求 ACP 取消，但已启动的远端工具可能继续执行。详见 [专家运行时](expert-runtime.md#jiuwenswarm-acp-单智能体运行)。
 
-`claude_code` 启动本机 Claude Code CLI，复用该 CLI 的登录账户和模型选择，不需要在若境保存 Claude API Key。可在 Agent 设置的 `agent.claude_code_command` 指定可执行文件，留空时自动搜索 `claude`。该运行时只支持单智能体模式，使用 Claude Code stream-json 协议和宿主内 MCP 桥接。Claude 的内置文件与命令工具被禁用，所有工具调用由若境 `ToolRegistry` 校验权限并记录。运行用量从 CLI 结果读取，但若境不能在单轮生成中硬性截断总 Token，因此 `agent.max_run_tokens` 必须为 0。详见 [Claude Code CLI 单智能体运行](expert-runtime.md#claude-code-cli-单智能体运行)。
+创建 CLI 专家团可提交 `{"prompt":"实现并验收金币收集规则","mode":"team","runtime":"codex","review_plan":true}`，Claude Code 使用 `"runtime":"claude_code"`。两者均支持 `agent`、`auto`、`team`、`expert`，使用 Core 所在机器的 CLI 登录与模型配置。Codex 通过 App Server 动态工具调用若境，Claude Code 使用 stream-json 和宿主内的 SDK MCP 工具桥。若境工具统一通过 `ToolRegistry` 验证。
+
+运行详情的 `producer_sessions` 按规划或修订阶段保存 CLI 会话 ID。任务分别保存 `codex_thread_id` 或 `claude_code_session_id`。`session_model_calls` 和 `session_usage` 按若境会话记录 CLI 回报的用量。全局 `agent.max_run_tokens` 须为 0，请省略请求中的 `max_run_tokens`、`validation_brief.max_tokens` 和阶段预算。参见[使用 Codex 或 Claude Code 运行专家团](expert-runtime.md#使用-codex-或-claude-code-运行专家团)。
 
 `deepseek_harness` 使用可选依赖 `ruojing-core[dsh]` 和 DeepSeek Harness Python SDK。Agent 设置分别配置 Provider、Model、Profile、Base URL、API Key 与 `DSH_HOME`。仅支持单智能体模式；`auto` 使用 Harness `workspace-write`，`full` 仍要求若境完全访问确认，`ask` 暂不支持。运行只可调用 Harness Profile 提供的工具，不包含若境原生工具与 MCP 桥接。SDK 用量不能核算若境总 Token 预算，因此 `agent.max_run_tokens` 必须为 0；超出 `agent.max_steps` 时会请求结束 Harness 会话，但工具调用通知可能在工具启动后才抵达。详见 [DeepSeek Harness SDK 单智能体运行](expert-runtime.md#deepseek-harness-sdk-单智能体运行)。
 
@@ -427,7 +455,7 @@ type TaskDiffs = {run_id: string; task_id: string; incomplete: boolean; limited:
 
 ## 只读运行回放
 
-`GET /api/runs/{rid}/replay` 使用创作鉴权，返回读取时刻的完整事件日志快照，不受运行详情最近 500 条事件的限制，不调用模型、恢复运行或修改文件：
+`GET /api/runs/{rid}/replay` 使用创作鉴权。现有调用方读取 32 MiB 以内的日志时仍收到版本 1 的内联响应。
 
 ```ts
 type RunReplaySource = {
@@ -440,7 +468,9 @@ type RunReplaySource = {
 
 优先读取 `runs/{rid}.events.jsonl`，固定本次打开文件时的字节边界；正在运行时新增的事件须再次读取才能看到。缺少日志时回退到旧版运行 JSON 内的事件（`legacy`），两者都没有则为 `missing` 和空字符串。返回的运行元数据不含最终状态、任务结果和用量，前端只按播放位置之前的事件重建画面。
 
-日志上限为 32 MiB，超出返回 413；未知运行返回 404，非 UTF-8 或无法读取返回 422。有效 UTF-8 中的损坏 JSON 行与未完成尾行原样返回，由前端跳过并提示；同一序号内容冲突或混入其他运行的日志拒绝播放。前端另限制 50,000 条去重后事件，按 `seq` 排序（序号可以有间隔），对回退的时间戳作单调对齐。
+播放器请求 `?paged=true` 取得版本 2 目录。大于 32 MiB 的日志也自动返回该目录。响应包含冻结的字节边界 `boundary`、去重事件总数 `total`、首事件时间 `start_ms`、诊断 `warnings` 和按序号排列的 `pages`。每页记录事件数、对齐后的结束时间和按回放顺序读取的字节范围。常规页最多 512 条、512 KiB，单条超长事件独占一页，可以跨多个字节范围。
+
+`GET /api/runs/{rid}/replay/page` 接收目录中的 `boundary` 和范围三元组对应的 `offset`、`length`、`digest`，返回最多 512 KiB 原始字节。追加日志后旧目录继续有效。分段内容改变或文件被截短返回 409，未知运行返回 404。损坏行与撕裂尾行按物理行号报告，混入其他运行或同序号内容冲突返回 422。
 
 界面入口、播放控制及本地导入说明见 [运行回放](run-replay.md)。这是历史查看功能，不能恢复当时的工程文件，也不执行记录中的工具调用。
 
@@ -451,7 +481,7 @@ type RunReplaySource = {
 同一项目的多次运行按队列执行，不同项目及同一次运行中无依赖的任务可以并发。
 运行和任务状态更新时，非 `agent.delta` 事件追加写入 `runs/{rid}.events.jsonl`（每行一个事件），运行快照 `runs/{rid}.json` 不再内嵌事件；`GET /api/runs/{rid}` 返回日志中最近 500 条，列表接口与状态检查不读取日志。读取时逐行容错：进程在写一行的中途退出时只丢弃这半行，追加前若文件不以换行结尾会先补换行，之后的事件不受影响。重启后导入历史并推进序号；旧版运行没有事件时不补造历史。没有 `runtime_version` 的遗留 queued/planning/running 运行仍置为 incomplete，运行中任务置为 incomplete，等待任务置为 skipped，记录 service_restarted。
 
-新运行保存版本化 JSONL 会话日志。服务关闭时进入 `interrupted`，`finished_at=null`。启动后自动恢复符合条件且没有未确认副作用的新格式运行。用户主动暂停或服务商连接中断后等待手动继续，预算暂停后等待调整预算。已完成任务及已确认结果的工具不重放。工具结果未知、等待调用授权或提问时保留 `pending_calls`，`reason` 分别为 `uncertain`、`approval`、`question`，参数完整展示以供核对。`resume` 在非预算暂停时可先传 `{}` 获取待核对状态，也可以提交其中一部分或全部决策：结果未知时 `retry` 表示确认未执行、允许重试，`skip` 表示不重放并向模型报告结果未确认；等待授权时 `retry` 只允许这一次操作，`skip` 表示拒绝，该调用不会执行。单次许可绑定当前工具、参数和连接配置，连接变化后须重新确认。对 `ask_user` 使用 `answer` 并带 `value`，答案会作为工具结果返回，`skip` 则让专家基于现有信息继续。仍有待核对项时返回 interrupted，不启动任务。超时仍记录 `tool.completed`；其中 `uncertain=true` 的调用不会被视为已确认成功。记录损坏/版本不兼容返回 interrupted 和 `recovery_error`，不能从头重放。未知运行返回 404，已在运行、终态或决策过期返回 409，参数无效返回 422。`cancel` 可终止 interrupted 运行；用户取消后不能恢复。运行锁冲突返回 409，不改写另一核心的快照。
+新运行保存版本化 JSONL 会话日志。服务关闭时进入 `interrupted`，`finished_at=null`。启动后自动恢复符合条件且没有未确认副作用的新格式运行。用户主动暂停或服务商连接中断后等待手动继续，预算暂停后等待调整预算。已完成任务及已确认结果的工具不重放。工具结果未知、等待调用授权或提问时保留 `pending_calls`，`reason` 分别为 `uncertain`、`approval`、`question`，参数完整展示以供核对。`resume` 在非预算暂停时可先传 `{}` 获取待核对状态，也可以提交其中一部分或全部决策：结果未知时 `retry` 表示确认未执行、允许重试，`skip` 表示不重放并向模型报告结果未确认；等待授权时 `retry` 只允许这一次操作，`skip` 表示拒绝，该调用不会执行。单次许可绑定当前工具、参数和连接配置，连接变化后须重新确认。对 `ask_user` 使用 `answer` 并带 `value`，答案会作为工具结果返回，`skip` 则让专家基于现有信息继续。仍有运行级待核对项时返回 interrupted。`scope="task"` 的提问记录在对应任务的 `waiting_calls` 中，独立分支可继续执行。运行中可用同一接口逐题提交 `answer` 或 `skip`，所有可执行分支结束后仍有问题时，运行以 `pause_reason="task_questions"` 等待恢复。超时仍记录 `tool.completed`；其中 `uncertain=true` 的调用不会被视为已确认成功。记录损坏/版本不兼容返回 interrupted 和 `recovery_error`，不能从头重放。未知运行返回 404，运行中提交非任务级回答、终态或决策过期返回 409，参数无效返回 422。`cancel` 可终止 interrupted 运行；用户取消后不能恢复。运行锁冲突返回 409，不改写另一核心的快照。
 
 工作台首次连接时在申请 WebSocket 票据的路径中加入 `replay=true`。服务端先发送 `connection.ready`，包含核心实例标识 `instance`、事件序号 `cursor` 和快照刷新原因 `refresh`。短暂断线后，客户端用同一项目、实例和最后已处理的序号（`after`）申请新票据。服务端按序补发该项目错过的运行、审批状态、资产和流式文本事件，随后继续推送实时事件。补发期间再次断线也从最后收到的位置继续。
 

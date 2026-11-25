@@ -1,0 +1,22 @@
+{
+  "native": {
+    "label": "若境 Agent", "description": "使用若境内置模型与工具",
+    "modes": ["agent", "auto", "team", "expert"], "permissions": ["ask", "auto", "full"], "run_budget": true
+  },
+  "codex": {
+    "label": "Codex CLI", "description": "使用本机 Codex App Server 与若境工具",
+    "modes": ["agent", "auto", "team", "expert"], "permissions": ["ask", "auto", "full"], "run_budget": false
+  },
+  "claude_code": {
+    "label": "Claude Code CLI", "description": "使用本机 Claude Code 登录与若境工具",
+    "modes": ["agent", "auto", "team", "expert"], "permissions": ["ask", "auto", "full"], "run_budget": false
+  },
+  "jiuwenswarm": {
+    "label": "JiuwenSwarm ACP", "description": "通过 ACP 连接已启动的 Gateway，工具权限由 Gateway 管理",
+    "modes": ["agent"], "permissions": ["auto"], "run_budget": false
+  },
+  "deepseek_harness": {
+    "label": "DeepSeek Harness", "description": "使用独立的 Harness SDK、模型连接与会话",
+    "modes": ["agent"], "permissions": ["auto", "full"], "run_budget": false
+  }
+}

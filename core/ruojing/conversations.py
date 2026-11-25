@@ -185,12 +185,12 @@ class ProjectConversations:
                 chat.titled = True
             _write_json(self._path(pid), state.model_dump())
 
-    def page(self, pid, cid, *, limit=30, cursor=None):
+    def page(self, pid, cid, *, limit=30, cursor=None, search=None):
         with self.storage._lock:
             state = self._state(pid)
             self._chat(state, cid)
             return self.storage.run_index.page(pid, limit=limit, cursor=cursor,
-                                               conversation_id=cid, default_id=state.default_id)
+                                               conversation_id=cid, default_id=state.default_id, search=search)
 
     def snapshot(self, pid, cid, *, before_sequence=None, until=None, query="", budget=12000):
         """Use recent turns, matching older turns and the first request; never invent a summary.

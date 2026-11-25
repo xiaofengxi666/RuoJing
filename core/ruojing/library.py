@@ -14,9 +14,10 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 
 from .bundled import mcp_for_blender
 from .credentials import SecretFilter, library_secrets
+from .plugin_contributions import PluginPanel, PluginProjectType, PluginToolServer
 from .builtin_skills import BUILTIN_SKILLS
 from .events import now
-from .storage import new_id
+from .storage import FileConflictError, new_id
 from .retrieval import rank
 from .capabilities import TeamInput, MCPInput, BROWSER_ENGINES, ENGINE_IDS, ROLE_IDS, engineer_for
 from .skillpacks import pack_skills
@@ -99,6 +100,17 @@ class LibraryConflict(ValueError):
     pass
 
 
+class ArchivedKnowledgeVersion(KnowledgeInput):
+    id: str = Field(pattern=r"^kn_[0-9a-f]{12}$")
+    version: int = Field(ge=1, strict=True)
+    created_at: str
+    updated_at: str
+
+
+class ArchivedKnowledge(ArchivedKnowledgeVersion):
+    history: list[ArchivedKnowledgeVersion] = Field(max_length=20)
+
+
 
 MAX_SELECTED_SKILLS = len(BUILTIN_SKILLS) + len(pack_skills()) + 100
 # 每个专家会话的 Skill 正文上限：预先选定的与按需加载的合计。
@@ -156,13 +168,31 @@ class CanvasPreset(BaseModel):
         return self
 
 
+PLUGIN_HOST_API_VERSION = 1
+
+
 class PluginInput(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
     name: str = Field(min_length=1, max_length=80)
     description: str = Field(min_length=1, max_length=300)
     version: str = Field(default="1.0.0", min_length=1, max_length=40)
-    skills: list[SkillInput] = Field(min_length=1, max_length=20)
+    host_api_version: int = Field(default=1, ge=1, strict=True)
+    skills: list[SkillInput] = Field(default_factory=list, max_length=20)
     canvas: list[CanvasPreset] = Field(default_factory=list, max_length=20)
+    panels: list[PluginPanel] = Field(default_factory=list, max_length=12)
+    project_types: list[PluginProjectType] = Field(default_factory=list, max_length=12)
+    mcp_servers: list[PluginToolServer] = Field(default_factory=list, max_length=8)
+
+    @model_validator(mode="after")
+    def check_contributions(self):
+        if not any((self.skills, self.canvas, self.panels, self.project_types, self.mcp_servers)):
+            raise ValueError("插件至少需要提供一项功能")
+        for entries in (self.panels, self.project_types):
+            if len({item.key for item in entries}) != len(entries):
+                raise ValueError("插件贡献的标识不能重复")
+        if (self.panels or self.project_types or self.mcp_servers) and len(self.model_dump_json().encode()) > 512_000:
+            raise ValueError("插件清单不能超过 512 KB")
+        return self
 
     def normalized_canvas(self, *, local_skills=None):
         from .canvas_api import _data
@@ -197,6 +227,10 @@ class PluginInput(BaseModel):
                 raise ValueError(f"{label}的默认数据无效：{field} {details['msg']}") from None
             templates.append({**preset.model_dump(), "data": data})
         return templates
+
+    def check_host(self):
+        if self.host_api_version != PLUGIN_HOST_API_VERSION:
+            raise ValueError(f"插件需要宿主 API v{self.host_api_version}，当前若境提供 v{PLUGIN_HOST_API_VERSION}")
 
 
 class Library:
@@ -311,7 +345,24 @@ class Library:
             raise ValueError("专家团与项目引擎不匹配，请选择对应引擎的专家团")
         return item
 
+    def project_type(self, reference):
+        plugin_id, _, key = reference.partition("/")
+        with self._lock:
+            for plugin in self._data["plugins"]:
+                if plugin["id"] == plugin_id and plugin["enabled"]:
+                    for item in plugin.get("project_types", []):
+                        if item["key"] == key:
+                            return copy.deepcopy(item)
+        raise ValueError("所选插件项目类型已停用或移除")
+
+    def enabled_mcps(self):
+        with self._lock:
+            plugins = {p["id"] for p in self._data["plugins"] if p["enabled"]}
+            return copy.deepcopy([m for m in self._data["mcps"] if m["enabled"]
+                                  and (not m.get("plugin_id") or m["plugin_id"] in plugins)])
+
     def install_plugin(self, body: PluginInput, *, development_source: dict | None = None):
+        body.check_host()
         with self._lock:
             if development_source:
                 existing = next((item for item in self._data["plugins"]
@@ -321,9 +372,18 @@ class Library:
             if len(self._data["plugins"]) >= 30:
                 raise ValueError("最多安装 30 个插件")
             data = copy.deepcopy(self._data)
-            item = dict(body.model_dump(exclude={"version", "canvas"}), id=new_id("plug"), manifest_version=body.version,
+            item = dict(body.model_dump(exclude={"version", "canvas", "mcp_servers"}), id=new_id("plug"), manifest_version=body.version,
                         version=1, enabled=True, created_at=now(), updated_at=now())
             item["skills"] = [dict(skill.model_dump(exclude={"expected_version"}), activation="on_demand") for skill in body.skills]
+            if body.mcp_servers:
+                if len(data["mcps"]) + len(body.mcp_servers) > 100:
+                    raise ValueError("安装后 MCP 服务将超过 100 个")
+                item["mcp_server_ids"] = []
+                for server in body.mcp_servers:
+                    connection = dict(server.model_dump(exclude={"expected_version"}), id=new_id("mcp"),
+                                      plugin_id=item["id"], version=1, created_at=now(), updated_at=now())
+                    data["mcps"].append(connection)
+                    item["mcp_server_ids"].append(connection["id"])
             if development_source:
                 item["development_source"] = copy.deepcopy(development_source)
             # 插件清单用 Skill 名称引用模板所需技能；安装后固化成实际生成的 Skill id。
@@ -370,6 +430,50 @@ class Library:
     def knowledge(self):
         with self._lock:
             return copy.deepcopy(sorted(self._data["knowledge"], key=lambda item: item["updated_at"], reverse=True))
+
+    def project_knowledge(self, pid):
+        """Export independent project documents, retaining only history that belonged to this project."""
+        def document(item):
+            return {key: value for key, value in item.items() if key in ArchivedKnowledgeVersion.model_fields}
+
+        with self._lock:
+            result = []
+            for item in self._data["knowledge"]:
+                if item["project_id"] != pid:
+                    continue
+                row = document(item)
+                row["history"] = [document(old) for old in item.get("history", []) if old.get("project_id") == pid]
+                if item["status"] == "published" and not self.sources.usable(item, self._data["knowledge_sources"]):
+                    row["status"] = "draft"
+                result.append(row)
+            return copy.deepcopy(result)
+
+    def merged_project_knowledge(self, pid, documents):
+        """Prepare one library commit. The importer holds the library lock through publication."""
+        if not isinstance(documents, list) or len(documents) > MAX_KNOWLEDGE:
+            raise ValueError("归档中的项目知识数量无效")
+        existing = {item["id"] for item in self._data["knowledge"]}
+        local = {item["id"]: item for item in self.project_knowledge(pid)}
+        seen, additions = set(), []
+        for raw in documents:
+            row = ArchivedKnowledge.model_validate(raw)
+            identity = row.id
+            versions = [*row.history, row]
+            numbers = [v.version for v in versions]
+            if (identity in seen or numbers != sorted(set(numbers))
+                    or any(v.id != identity or v.project_id != pid for v in versions)):
+                raise ValueError("归档中的知识编号、归属或版本无效")
+            seen.add(identity)
+            document = row.model_dump(exclude={"expected_version": True, "history": {"__all__": {"expected_version"}}})
+            if identity in existing:
+                if local.get(identity) != document:
+                    raise FileConflictError(f"本机已有不同内容的知识 {identity}，无法覆盖恢复")
+            else:
+                additions.append(document)
+        if len(existing) + len(additions) > MAX_KNOWLEDGE:
+            raise FileConflictError("导入后知识数量将超过知识库上限")
+        if additions:
+            return {**self._data, "knowledge": [*additions, *self._data["knowledge"]]}
 
     def knowledge_space(self):
         from .knowledge_space import build_space
@@ -429,6 +533,8 @@ class Library:
                         version=old["version"] + 1 if old else 1, created_at=old["created_at"] if old else stamp, updated_at=stamp)
             if development_source or (old and old.get("development_source")):
                 item["development_source"] = copy.deepcopy(development_source or old["development_source"])
+            if kind == "mcps" and old and old.get("plugin_id"):
+                item["plugin_id"] = old["plugin_id"]
             if kind == "skills":
                 item["builtin"] = False
                 if old:
@@ -512,6 +618,13 @@ class Library:
             if kind == "skills":
                 data.setdefault("skill_versions", {}).setdefault(item_id, []).append(copy.deepcopy(old))
             data[kind] = [item for item in data[kind] if item["id"] != item_id]
+            if kind == "plugins":
+                data["mcps"] = [m for m in data["mcps"] if m.get("plugin_id") != item_id]
+            elif kind == "mcps" and old.get("plugin_id"):
+                for plugin in data["plugins"]:
+                    if plugin["id"] == old["plugin_id"]:
+                        plugin["mcp_server_ids"] = [sid for sid in plugin.get("mcp_server_ids", []) if sid != item_id]
+                        plugin.update(version=plugin["version"] + 1, updated_at=now())
             self._commit(data)
 
     def skill_versions(self, item_id):
@@ -673,14 +786,19 @@ class Library:
         return {**{key: value for key, value in item.items() if key not in {"content", "history"}},
                 "digest": digest(item["content"]), "chars": len(item["content"]), "content_hash": fingerprint}
 
-    def frozen_content(self, item: dict) -> str:
+    def frozen_content(self, item: dict, *, project_dir: Path | None = None) -> str:
         if "content" in item:
             return item["content"]
         fingerprint = item.get("content_hash", "")
         if not re.fullmatch(r"[0-9a-f]{64}", fingerprint):
             raise ValueError("知识版本索引无效")
         try:
-            raw = (self.path.parent / "knowledge_versions" / f"{fingerprint}.txt").read_bytes()
+            path = self.path.parent / "knowledge_versions" / f"{fingerprint}.txt"
+            if project_dir is not None:
+                imported = project_dir / "knowledge-versions" / f"{fingerprint}.txt"
+                if imported.is_file():
+                    path = imported
+            raw = path.read_bytes()
         except OSError as error:
             raise ValueError("本次任务的知识版本文件不可用，请检查存储目录") from error
         if hashlib.sha256(raw).hexdigest() != fingerprint:

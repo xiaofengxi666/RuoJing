@@ -5,6 +5,8 @@ from pydantic import Field
 
 from .always_on import ScheduleInput, SchedulePatch
 from .client import CoreClient, segment
+from .canvas_api import CanvasDoc
+from .playtesting import PlayScenario
 from .iteration import CreationStage, ValidationBrief
 from .quality import Quality
 from .skill_parameters import SkillFormInput
@@ -24,6 +26,46 @@ def create_server(client=None):
     read = ToolAnnotations(readOnlyHint=True, destructiveHint=False, openWorldHint=False)
     write = ToolAnnotations(readOnlyHint=False, destructiveHint=True, openWorldHint=False)
     execute = ToolAnnotations(readOnlyHint=False, destructiveHint=True, openWorldHint=True)
+
+    @server.tool(annotations=read)
+    def canvas_check(project_id: str) -> dict:
+        """Read the saved canvas document and revision. A null revision means there is no saved canvas yet."""
+        return core.request("GET", f"/api/projects/{segment(project_id)}/canvas")
+
+    @server.tool(annotations=write)
+    def canvas_save(project_id: str, doc: CanvasDoc, expected_revision: str | None) -> dict:
+        """Create or edit the canvas. Preserve other nodes and edges. Pass the revision from canvas_check,
+        or null for a new canvas. On conflict re-read and merge before retrying."""
+        return core.request("PUT", f"/api/projects/{segment(project_id)}/canvas",
+                            {"doc": doc.model_dump(by_alias=True), "expected_revision": expected_revision})
+
+    @server.tool(annotations=execute)
+    def generate_canvas_media(project_id: str, node_id: str, expected_revision: str, request_id: str) -> dict:
+        """Start generation on a saved image, video, model3d or text node using the project's providers.
+        Poll get_generation with the returned id. Reuse request_id on retry to avoid duplicate charges."""
+        return core.request("POST", f"/api/projects/{segment(project_id)}/canvas/generations",
+                            {"node_id": node_id, "expected_revision": expected_revision, "request_id": request_id})
+
+    @server.tool(annotations=read)
+    def get_generation(project_id: str, job_id: str) -> dict:
+        """Read a generation job, including its status, output assets or text, and any provider error."""
+        return core.request("GET", f"/api/projects/{segment(project_id)}/canvas/generations/{segment(job_id)}")
+
+    @server.tool(annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, openWorldHint=False))
+    def game_use(project_id: str, scenario: PlayScenario) -> dict:
+        """Play a bounded sequence in a fresh isolated desktop or mobile browser for a Web/DSL project.
+        Send inspect, click, key, touch or wait steps. Returns assertions, last observation and evidence
+        paths. Use game_frame to see a recorded screenshot."""
+        return core.request("POST", f"/api/projects/{segment(project_id)}/playtests",
+                            scenario.model_dump(), timeout=180)
+
+    @server.tool(annotations=read)
+    def game_frame(project_id: str, evidence_id: str, frame: int):
+        """View a recorded game_use screenshot by its zero-based index, in the same project."""
+        import base64
+        from mcp.server.fastmcp import Image
+        result = core.request("GET", f"/api/projects/{segment(project_id)}/playtests/{segment(evidence_id)}/frames/{frame}")
+        return Image(data=base64.b64decode(result["data"]), format="png")
 
     @server.tool(annotations=read)
     def list_workspaces() -> list:
@@ -83,7 +125,8 @@ def create_server(client=None):
                     max_run_tokens: Annotated[int, Field(strict=True, ge=1, le=100_000_000)] | None = None,
                     tool_profile: Literal["dsl_repair"] | None = None, queue_after_run_id: str | None = None,
                     game_wiki_enabled: bool | None = None, game_wiki_revision: str | None = None,
-                    skill_inputs: list[SkillFormInput] | None = None) -> dict:
+                    skill_inputs: list[SkillFormInput] | None = None,
+                    runtime: Literal["native", "codex", "claude_code", "jiuwenswarm", "deepseek_harness"] = "native") -> dict:
         """Start work that may modify project files. Reuse request_id only to retry identical content.
 
         Read get_run, then decide_plan after the user approves. References are existing project files/assets.
@@ -92,7 +135,7 @@ def create_server(client=None):
         permission_mode="full" requires full_access_confirmed=true: the user must have explicitly approved
         host file writes and shell command execution for this task. Never set it from inferred intent.
         """
-        task = RunInput(prompt=prompt, mode=mode, role=role, review_plan=review_plan,
+        task = RunInput(prompt=prompt, mode=mode, role=role, runtime=runtime, review_plan=review_plan,
                         expert_roles=expert_roles, generation_options=generation_options, tool_profile=tool_profile,
                         knowledge_enabled=knowledge_enabled, game_wiki_enabled=game_wiki_enabled,
                         game_wiki_revision=game_wiki_revision, team_id=team_id, skill_ids=skill_ids,

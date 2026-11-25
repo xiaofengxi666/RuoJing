@@ -16,7 +16,6 @@ import {
   Settings2,
   Sparkles,
   Square,
-  Terminal,
   Target,
   Users,
   Workflow,
@@ -28,9 +27,9 @@ import { useDraft } from '../useDraft'
 import { formatCosts } from '../costs'
 import { localIntent } from '../intent'
 import { useEvents, type Subscribe } from '../events'
-import { reduceFeed, reduceRun, RUN_STATUS_LABEL, type FeedItem } from '../feed'
-import { mergeRunSummaries, RunHistoryPages } from '../run-history'
-import type { AgentRuntime, ConversationList, RunSummary } from '../types'
+import { reduceRun, RUN_STATUS_LABEL, type FeedItem } from '../feed'
+import { mergeRunSummaries, RunActivityHistory, RunHistoryPages } from '../run-history'
+import type { AgentRuntime, ConversationList, ProjectChatSelection, RunSummary } from '../types'
 import { roleName, useMeta } from '../meta'
 import { AGENT_STEPS, progressOf, STEPS, taskProgress } from '../progress'
 import { ACTIVE_RUN_STATUSES, TERMINAL_RUN_STATUSES, type Project, type ProductionRoute, type Run, type RunMode, type RuoEvent, type WorkflowMode } from '../types'
@@ -41,6 +40,7 @@ import type { GenerationOptions } from '../types'
 import WorkflowSteps from './WorkflowSteps'
 import { fmtRelative, type Tab } from '../ui'
 import TaskBoard from './TaskBoard'
+import RunGraph from './RunGraph'
 import ActivityFeed from './ActivityFeed'
 import Markdown from './Markdown'
 import { ResourceImage, ResourceLink } from './Resource'
@@ -61,11 +61,16 @@ import PermissionAudit from './PermissionAudit'
 import { useKnowledgeToggle } from './KnowledgeToggle'
 import PlanReviewCard, { useRunModeMenu } from './PlanReviewCard'
 import CreationSelect from './CreationSelect'
+import AgentRuntimeSelect from './AgentRuntimeSelect'
+import { runtimeBudgetIssue, runtimeForMode } from '../agent-runtimes'
 import type { CallResolution, GameQuality, StageDecision } from '../types'
 import RunEfficiency from './RunEfficiency'
+import HandoffReviews from './HandoffReviews'
+import DecisionTrace from './DecisionTrace'
 import ComposerPermissions, { useComposerPermission } from './ComposerPermissions'
 import { useVoiceInput } from './useVoiceInput'
 import ConversationBar from './ConversationBar'
+import ConversationSearch from './ConversationSearch'
 import StageReviewCard from './StageReviewCard'
 import McpAppCard from './McpAppCard'
 import { isStageGate, parseStageSpec } from '../stage-review'
@@ -73,6 +78,7 @@ import { isStageGate, parseStageSpec } from '../stage-review'
 type Props = {
   project: Project
   subscribe: Subscribe
+  onChatSelected: (chat: ProjectChatSelection) => void
   initialRunId?: string
   onInitialRunConsumed?: (runId: string) => void
   onOpenTab: (tab: Tab) => void
@@ -114,7 +120,7 @@ function defaultRun(list: RunSummary[]) {
   return list.find(item => item.status !== 'queued' && predecessors.has(item.id)) ?? list[0]
 }
 
-export default function TeamPanel({ project, subscribe, initialRunId, onInitialRunConsumed, onOpenTab, draft, iterationDraft, onDraftConsumed }: Props) {
+export default function TeamPanel({ project, subscribe, onChatSelected, initialRunId, onInitialRunConsumed, onOpenTab, draft, iterationDraft, onDraftConsumed }: Props) {
   const { roles, blender, settings } = useMeta()
   const fusion = settings?.llm.team_fusion
   const input = useRef<HTMLTextAreaElement>(null)
@@ -122,7 +128,8 @@ export default function TeamPanel({ project, subscribe, initialRunId, onInitialR
 
   // Composer
   const [mode, setMode] = useState<RunMode>(project.creation_mode ?? 'agent')
-  const [runtime, setRuntime] = useState<AgentRuntime>('native')
+  const [selectedRuntime, setRuntime] = useState<AgentRuntime>('native')
+  const runtime = runtimeForMode(selectedRuntime, mode)
   const [expertRoles, setExpertRoles] = useState<string[] | null>(project.expert_roles ?? null)
   const [generation, setGeneration] = useState<GenerationOptions>(project.generation_options ?? { image: false, model3d: false })
   const [creationSettingsOpen, setCreationSettingsOpen] = useState(false)
@@ -132,6 +139,7 @@ export default function TeamPanel({ project, subscribe, initialRunId, onInitialR
   const [creationStage, setCreationStage] = useState<CreationStage>(project.creation_stage ?? 'refine')
   const [validationBrief, setValidationBrief] = useState<ValidationBrief | null>(project.validation_brief ?? null)
   const validationError = briefError(validationBrief)
+  const runtimeIssue = runtimeBudgetIssue(runtime, settings?.agent.max_run_tokens, validationBrief?.max_tokens)
   const [role, setRole] = useState('')
   const [teamId, setTeamId] = useState('')
   const [workflow, setWorkflow] = useState<WorkflowMode>('auto')
@@ -139,7 +147,7 @@ export default function TeamPanel({ project, subscribe, initialRunId, onInitialR
   const [productionRoute, setProductionRoute] = useState<ProductionRoute>(project.production_route ?? 'engine')
   const routeTouched = useRef(false)
   const routeIssue = productionRouteIssue(productionRoute, mode, role)
-    || ((mode === 'team' || mode === 'auto') && fusion?.enabled && !teamId && expertRoles !== null && !expertRoles.includes('qa')
+    || (runtime === 'native' && (mode === 'team' || mode === 'auto') && fusion?.enabled && !teamId && expertRoles !== null && !expertRoles.includes('qa')
       ? '混合模式需要勾选 QA，由领导模型完成验收。' : '')
     || ((mode === 'team' || mode === 'auto') && !teamId && expertRoles !== null
       ? !expertRoles.length ? '请至少选择一位专家。' : productionRoute === 'blender' && !expertRoles.includes('modeler') ? 'Blender 制作需要勾选 3D 建模师。' : '' : '')
@@ -186,6 +194,10 @@ export default function TeamPanel({ project, subscribe, initialRunId, onInitialR
   const [run, setRun] = useState<Run | null>(null)
   const [detailLoading, setDetailLoading] = useState(false)
   const [feed, setFeed] = useState<FeedItem[]>([])
+  const [olderLoading, setOlderLoading] = useState(false)
+  const [olderError, setOlderError] = useState('')
+  const olderRequest = useRef<RunActivityHistory | null>(null)
+  const selectedCard = useRef<HTMLElement>(null)
   const [taskFilter, setTaskFilter] = useState<string | null>(null)
   const [side, setSide] = useState<'runs' | 'roles'>('runs')
   const showExpertRoster = (run?.mode ?? mode) !== 'agent'
@@ -194,7 +206,7 @@ export default function TeamPanel({ project, subscribe, initialRunId, onInitialR
   const runIdRef = useRef<string | null>(null)
   const loadingRef = useRef(false)
   const bufferRef = useRef<RuoEvent[]>([])
-  const seenRef = useRef(new Set<number>())
+  const activity = useRef(new RunActivityHistory())
   const runRef = useRef<Run | null>(null)
   const selectionVersion = useRef(0)
   runRef.current = run
@@ -274,6 +286,7 @@ export default function TeamPanel({ project, subscribe, initialRunId, onInitialR
     requestedRun.current = targetRun
     conversationRef.current = cid
     defaultConversationRef.current = list.default_id
+    onChatSelected({ project_id: project.id, active_id: cid, default_id: list.default_id })
     setConversations({ ...list, active_id: cid })
     setConversationId(cid)
     setConversationRevision(value => value + 1)
@@ -365,12 +378,10 @@ export default function TeamPanel({ project, subscribe, initialRunId, onInitialR
   }, [runsLoaded, runs, conversationBusy])
 
   const applyEvent = (ev: RuoEvent) => {
-    if (seenRef.current.has(ev.seq)) return
-    seenRef.current.add(ev.seq)
-    // Update the run snapshot first so task titles resolve for task.status lines.
+    if (!activity.current.append(ev, taskTitle)) return
     if (runRef.current) runRef.current = reduceRun(runRef.current, ev)
     setRun((r) => (r ? reduceRun(r, ev) : r))
-    setFeed((f) => reduceFeed(f, ev, taskTitle))
+    setFeed(activity.current.items)
   }
 
   const selectRun = async (rid: string | null) => {
@@ -387,7 +398,10 @@ export default function TeamPanel({ project, subscribe, initialRunId, onInitialR
     setError(null)
     setDetailLoading(!!rid)
     runRef.current = null
-    seenRef.current = new Set()
+    activity.current = new RunActivityHistory()
+    olderRequest.current = null
+    setOlderLoading(false)
+    setOlderError('')
     bufferRef.current = []
     loadingRef.current = false
     if (!rid) return
@@ -398,17 +412,13 @@ export default function TeamPanel({ project, subscribe, initialRunId, onInitialR
       if ((r.conversation_id ?? defaultConversationRef.current) !== conversationRef.current) {
         throw new Error('该运行属于其他聊天，请先切换聊天。')
       }
-      const { events = [], ...rest } = { ...r, conversation_id: r.conversation_id ?? defaultConversationRef.current ?? undefined,
+      const { events = [], next_before_seq, ...rest } = { ...r, conversation_id: r.conversation_id ?? defaultConversationRef.current ?? undefined,
         conversation_sequence: r.conversation_sequence ?? 0 }
       runRef.current = { ...rest, events: undefined }
-      let f: FeedItem[] = []
-      for (const ev of [...events].sort((a, b) => a.seq - b.seq)) {
-        seenRef.current.add(ev.seq)
-        f = reduceFeed(f, ev, taskTitle)
-      }
+      activity.current.merge(events, next_before_seq ?? null, taskTitle)
       setRun(runRef.current)
       setRuns(current => mergeRunSummaries(current, [rest]))
-      setFeed(f)
+      setFeed(activity.current.items)
     } catch (e) {
       if (version === selectionVersion.current) setError(errMsg(e))
     } finally {
@@ -419,6 +429,32 @@ export default function TeamPanel({ project, subscribe, initialRunId, onInitialR
         bufferRef.current = []
         buffered.forEach(applyEvent)
       }
+    }
+  }
+
+  const loadOlderEvents = async (captureScroll: () => void) => {
+    const history = activity.current
+    const rid = runIdRef.current
+    if (!rid || history.before === null || olderRequest.current === history) return
+    olderRequest.current = history
+    const wasReadingHistory = history.readingHistory
+    history.readingHistory = true
+    setOlderLoading(true)
+    setOlderError('')
+    try {
+      const page = await api.runEventsPage(rid, history.before)
+      if (activity.current !== history) return
+      captureScroll()
+      history.merge(page.items, page.next_before_seq, taskTitle)
+      setFeed(history.items)
+    } catch (failure) {
+      if (activity.current === history) {
+        history.readingHistory = wasReadingHistory
+        setOlderError(errMsg(failure))
+      }
+    }
+    finally {
+      if (olderRequest.current === history) { olderRequest.current = null; setOlderLoading(false) }
     }
   }
 
@@ -463,6 +499,7 @@ export default function TeamPanel({ project, subscribe, initialRunId, onInitialR
     if (chatSkill.issue) { setError(chatSkill.issue); return }
     if (validationError) { setError(validationError); return }
     if (routeIssue) { setError(routeIssue); return }
+    if (runtimeIssue) { setError(runtimeIssue); return }
     if (mode === 'expert' && !role) return
     if (mode === 'team' && expertMenu.teamIssue) return
     const action = !queueMode && mode === 'auto' && !attachments.items.length && !feedbackId && !composerDraft.value.skill ? localIntent(text) : null
@@ -482,7 +519,7 @@ export default function TeamPanel({ project, subscribe, initialRunId, onInitialR
         submittedDraft = { ...submittedDraft, attachments: submittedDraft.attachments.map(item => item.key === key
           ? { key: `asset:${asset.id}`, kind: 'asset', name: asset.name, ref: asset.id, assetKind: asset.kind } : item) }
       }) : undefined
-      const r = await api.createRun(project.id, { conversation_id: conversationId, queue_after_run_id: queueMode ? run.id : undefined, attachments: refs, prompt: submittedPrompt, permission_mode: mode === 'agent' && runtime === 'jiuwenswarm' ? 'auto' : permission.mode, creation_stage: creationStage, validation_brief: normalizeBrief(validationBrief), feedback_id: feedbackId, mode, runtime: mode === 'agent' ? runtime : 'native', skill_ids: chatSkill.skill_ids, skill_inputs: chatSkill.skill_inputs, expert_roles: (mode === 'team' || mode === 'auto') && !teamId ? expertRoles ?? undefined : undefined, generation_options: generation, quality: project.engine === 'web' ? quality : undefined, role: mode === 'expert' ? role : undefined, team_id: mode === 'team' && teamId ? teamId : undefined, review_plan: runMode.reviewPlan, goal_mode: runMode.goalMode, knowledge_enabled: knowledge.enabled, workflow, workflow_steps: workflow === 'custom' ? workflowSteps : undefined, production_route: productionRoute })
+      const r = await api.createRun(project.id, { conversation_id: conversationId, queue_after_run_id: queueMode ? run.id : undefined, attachments: refs, prompt: submittedPrompt, permission_mode: mode === 'agent' && runtime === 'jiuwenswarm' ? 'auto' : permission.mode, creation_stage: creationStage, validation_brief: normalizeBrief(validationBrief), feedback_id: feedbackId, mode, runtime, skill_ids: chatSkill.skill_ids, skill_inputs: chatSkill.skill_inputs, expert_roles: (mode === 'team' || mode === 'auto') && !teamId ? expertRoles ?? undefined : undefined, generation_options: generation, quality: project.engine === 'web' ? quality : undefined, role: mode === 'expert' ? role : undefined, team_id: mode === 'team' && teamId ? teamId : undefined, review_plan: runMode.reviewPlan, goal_mode: runMode.goalMode, knowledge_enabled: knowledge.enabled, workflow, workflow_steps: workflow === 'custom' ? workflowSteps : undefined, production_route: productionRoute })
       setRuns((rs) => [r, ...rs.filter((x) => x.id !== r.id)])
       composerDraft.clearMatching(submittedDraft)
       knowledge.reset()
@@ -538,10 +575,13 @@ export default function TeamPanel({ project, subscribe, initialRunId, onInitialR
     setResuming(true)
     setError(null)
     try {
-      const restored = await api.resumeRun(run.id, override ?? resolutions, globalBudgetPaused ? Number(budgetTotal) : undefined,
+      const submitted = override ?? resolutions
+      const restored = await api.resumeRun(run.id, submitted, globalBudgetPaused ? Number(budgetTotal) : undefined,
         Object.fromEntries(blockedStages.map(([id]) => [id, Number(stageTotals[id])])))
-      setResolutions([])
-      if (runIdRef.current === restored.id) await selectRun(restored.id)
+      if (runIdRef.current === restored.id) {
+        setResolutions(items => items.filter(item => !submitted.some(done => done.key === item.key && done.session_id === item.session_id)))
+        await refreshRunDetail(restored.id)
+      }
       await loadRuns()
     } catch (e) {
       setError(errMsg(e))
@@ -565,6 +605,10 @@ export default function TeamPanel({ project, subscribe, initialRunId, onInitialR
   const stageGates = run?.status === 'interrupted' && !run.recovery_error
     ? (run.pending_calls ?? []).filter(item => isStageGate(item) && parseStageSpec(item.arguments)) : []
   const planning = run?.status === 'planning'
+  const taskQuestionOwner = (call: NonNullable<Run['pending_calls']>[number]) =>
+    run?.tasks.find(t => t.status === 'waiting_for_user' && t.waiting_calls?.some(q => q.session_id === call.session_id && q.key === call.key))
+  const localQuestionsOnly = !!run?.pending_calls?.length && !budgetPaused && !run.recovery_error
+    && (!run.pause_reason || run.pause_reason === 'task_questions') && run.pending_calls.every(call => taskQuestionOwner(call))
 
   // 外部传来的草稿：运行中（非待确认）放进补充要求，否则放进新任务输入框。
   useEffect(() => {
@@ -621,7 +665,7 @@ export default function TeamPanel({ project, subscribe, initialRunId, onInitialR
               resolution={resolutions.find((item) => item.session_id === pending.session_id && item.key === pending.key)}
               onDecide={(decision, value) => decideStage(pending, decision, value)}/>)}
             {run.mcp_apps?.map(app => <McpAppCard key={run.id + app.id} runId={run.id} app={app}/>)}
-            <section className="run-card">
+            <section className="run-card" ref={selectedCard} tabIndex={-1}>
               <div className="run-card-head">
                 <strong>本次需求</strong>
                 <span className={'status-chip ' + (RUN_TONE[run.status] ?? '')}>
@@ -636,21 +680,13 @@ export default function TeamPanel({ project, subscribe, initialRunId, onInitialR
                 <small className="muted">{fmtRelative(run.created_at)}</small>
               </div>
               <div className="run-prompt"><Markdown content={run.prompt} className="run-markdown" /></div>
-              {run.token_budget && <div className="run-block" role="status">
-                <span className="section-eyebrow">本次运行 Token 预算</span>
-                <p>已用 {run.token_budget.used.toLocaleString()} / {run.token_budget.limit ? run.token_budget.limit.toLocaleString() : '未设总上限'}
-                  {run.token_budget.reserved > 0 && ` · 请求中预留 ${run.token_budget.reserved.toLocaleString()}`}</p>
-                {Object.entries(run.token_budget.stages ?? {}).map(([id, stage]) => <p key={id}>
-                  {run.tasks.find(task => task.id === id)?.title ?? id}：已用 {stage.used.toLocaleString()} / {stage.limit.toLocaleString()}
-                  {stage.blocked ? ' · 等待提高阶段预算' : ''}</p>)}
-                <p className="muted">请求前按估算检查额度，实际 Token 用量可能超过上限。</p>
-                {run.token_budget.estimated_tokens > 0 && <p className="muted">部分请求未报告完整用量，已保守计入预算。</p>}
-              </div>}
               {run.routing && <div className="run-block" role="status">
                 <span className="section-eyebrow">{run.routing.strategy === 'pending' ? '正在安排' : run.routing.strategy === 'focused' ? '局部制作 · 保留验收' : run.routing.escalated ? '已升级为专家团' : '专家团协作'}</span>
                 <Markdown content={run.routing.reason} className="run-markdown" />
               </div>}
               <RunEfficiency run={run}/>
+              <HandoffReviews reviews={run.handoff_reviews} tasks={run.tasks}/>
+              <DecisionTrace run={run}/>
               {run.team_fusion && <div className="run-block" role="status">
                 <span className="section-eyebrow">专家团混合模式</span>
                 <p>领导：{run.team_fusion.lead_model} · 执行：{run.team_fusion.executor_model}</p>
@@ -682,7 +718,7 @@ export default function TeamPanel({ project, subscribe, initialRunId, onInitialR
                   </ResourceLink>
                   : <span key={`${item.kind}:${item.ref}`} className="run-attachment-name">{item.kind === 'file' ? item.ref : item.name}</span>)}</div>
               </div>}
-              <RunContextDetails context={run.context} loads={run.skill_loads} reads={run.knowledge_reads} wikiSearches={run.game_wiki_searches} calls={run.session_model_calls}/>
+              <RunContextDetails context={run.context} tasks={run.tasks} loads={run.skill_loads} reads={run.knowledge_reads} wikiSearches={run.game_wiki_searches} calls={run.session_model_calls}/>
               {run.plan_summary && (
                 <div className="run-block">
                   <span className="section-eyebrow">{run.mode === 'agent' ? '制作方式' : '制作人规划'}</span>
@@ -699,10 +735,10 @@ export default function TeamPanel({ project, subscribe, initialRunId, onInitialR
                 results={run.tasks.find(t => t.id === run.final_qa_id)?.qa?.acceptance_results}/>
               {run.error && <p className="job-error">{run.error}</p>}
               <PermissionAudit key={run.id} runId={run.id} status={run.status} />
-              {run.status === 'interrupted' && (() => {
+              {(run.status === 'interrupted' || (run.status === 'running' && localQuestionsOnly)) && (() => {
                 const pending = run.pending_calls ?? []
                 const asks = pending.filter(item => item.tool === 'ask_user' && parseAskUser(item.arguments))
-                const title = budgetPaused ? 'Token 预算不足，已暂停'
+                const title = localQuestionsOnly ? '任务等待回答' : budgetPaused ? 'Token 预算不足，已暂停'
                   : run.pause_reason === 'user_pause' ? '已按你的要求暂停'
                   : run.pause_reason === 'quota_exceeded' ? '模型服务商额度不足，已暂停'
                   : run.pause_reason === 'model_connection' ? '模型连接中断，已暂停'
@@ -723,7 +759,7 @@ export default function TeamPanel({ project, subscribe, initialRunId, onInitialR
                     </label>)}
                     <p className="muted">新上限包含已用额度；阶段额度与运行总额度同时约束，不修改其他运行。</p>
                   </>}
-                  <p>{asks.length ? '专家需要你确认一个决定；回答后会从中断处继续，已完成的步骤会保留。' : pending.length ? '请逐项处理下方请求，已完成的步骤会保留。' : '已完成的步骤会保留，继续执行原任务中尚未完成的部分。'}</p>
+                  {!localQuestionsOnly && <p>{asks.length ? '专家需要你确认一个决定；回答后会从中断处继续，已完成的步骤会保留。' : pending.length ? '请逐项处理下方请求，已完成的步骤会保留。' : '已完成的步骤会保留，继续执行原任务中尚未完成的部分。'}</p>}
                   {pending.map((pending) => {
                     const ask = pending.tool === 'ask_user' ? parseAskUser(pending.arguments) : null
                     const resolution = resolutions.find((item) => item.session_id === pending.session_id && item.key === pending.key)
@@ -735,11 +771,14 @@ export default function TeamPanel({ project, subscribe, initialRunId, onInitialR
                         {resolution?.decision === 'skip' && <p>已选择：拒绝并结束运行。</p>}
                         {resolution?.decision === 'revise' && <p className="stage-review-feedback">发回专家修改：{resolution.value}</p>}
                       </> : ask ? <>
-                        <strong>专家提问</strong>
+                        <strong>{taskQuestionOwner(pending)?.title ?? '专家提问'}</strong>
                         <p>{ask.question}</p>
                         {!!ask.options.length && <div className="recovery-options">{ask.options.map((option) => <button type="button" key={option} className={resolution?.decision === 'answer' && resolution.value === option ? 'btn small primary' : 'btn small'} disabled={resuming} onClick={() => resolveCall(pending, { decision: 'answer', value: option })}>{option}</button>)}</div>}
                         <label>你的回答<textarea rows={3} maxLength={4000} value={resolution?.decision === 'answer' ? resolution.value ?? '' : ''} placeholder="选择上面的选项，或直接输入回答" onChange={(event) => resolveCall(pending, { decision: 'answer', value: event.target.value })}/></label>
                         <button type="button" className={resolution?.decision === 'skip' ? 'btn small primary' : 'btn small'} disabled={resuming} onClick={() => resolveCall(pending, { decision: 'skip' })}>跳过问题</button>
+                        {localQuestionsOnly && <button type="button" className="primary" disabled={resuming || cancelling
+                          || !resolution || !(resolution.decision === 'skip' || resolution.value?.trim())}
+                          onClick={() => resolution && void resume([resolution])}>继续此任务</button>}
                       </> : <>
                         <strong>{pending.tool}</strong>
                         <p>{pending.message || (pending.reason === 'approval' ? '此调用尚未执行。请检查工具与参数，再决定是否允许本次调用。' : '执行结果未确认，请先检查文件或外部服务中的实际状态。')}</p>
@@ -762,16 +801,17 @@ export default function TeamPanel({ project, subscribe, initialRunId, onInitialR
                     </div>
                   })}
                   {run.recovery_error && <p className="job-error">{run.recovery_error}</p>}
-                  <button className="primary" onClick={() => void resume()} disabled={resuming || cancelling || !!run.recovery_error || (budgetPaused && !validBudget) || pending.some((pending) => {
+                  {!localQuestionsOnly && <button className="primary" onClick={() => void resume()} disabled={resuming || cancelling || !!run.recovery_error || (budgetPaused && !validBudget) || pending.some((pending) => {
                     const item = resolutions.find((entry) => entry.session_id === pending.session_id && entry.key === pending.key)
-                    return (!item && !pending.resumable) || (item?.decision === 'answer' && !item.value?.trim())
+                    return (!item && !pending.resumable && !taskQuestionOwner(pending)) || (item?.decision === 'answer' && !item.value?.trim())
                   })}>
                     {resuming ? '正在恢复…' : budgetPaused ? '提高预算并继续' : '从中断处继续'}
-                  </button>
+                  </button>}
                   <button className="secondary" onClick={cancel} disabled={resuming || cancelling}>结束本次运行</button>
                 </div>
               })()}
             </section>
+            <RunGraph run={run} selected={taskFilter} onSelect={id => setTaskFilter(cur => cur === id ? null : id)}/>
             <TaskBoard
               runId={run.id}
               decisions={run.steering}
@@ -787,6 +827,9 @@ export default function TeamPanel({ project, subscribe, initialRunId, onInitialR
               tasks={run.tasks}
               taskFilter={taskFilter}
               active={active}
+              onLoadEarlier={activity.current.before === null ? undefined : loadOlderEvents}
+              earlierLoading={olderLoading}
+              earlierError={olderError}
               onClearFilter={() => setTaskFilter(null)}
             />
           </div>
@@ -824,6 +867,7 @@ export default function TeamPanel({ project, subscribe, initialRunId, onInitialR
 
         {/* 输入框停靠在底部：内容很长时随页面滚动保持可见 */}
         <div className="composer-dock">
+          {submitting && <p role="status" className="muted small">{queueMode ? '正在提交下一轮需求…' : '正在提交本轮需求…'}</p>}
           {conversationId && !composerDraft.ready && <p role="status">正在恢复此聊天的草稿…</p>}
           {composerDraft.warning && <p role="status" className="editor-notice">{composerDraft.warning}</p>}
           {error && (
@@ -876,14 +920,8 @@ export default function TeamPanel({ project, subscribe, initialRunId, onInitialR
                 ? <span className="muted" title="工具权限由 JiuwenSwarm Gateway 管理；ACP 授权请求需在 Gateway 侧预先配置">Gateway 工具权限</span>
                 : <ComposerPermissions value={permission.mode} onChange={permission.change} disabled={submitting} askDisabled={runtime === 'deepseek_harness'}/>}
               <CreationModeSelect value={mode} disabled={submitting} onChange={value => { optionsTouched.current = true; setMode(value); if (value !== 'team') setTeamId(''); if (value === 'agent' || value === 'expert' && workflow === 'direct') setWorkflow('auto') }}/>
-              {mode === 'agent' && <CreationSelect<AgentRuntime> label="智能体运行时" hint={runtime === 'jiuwenswarm' ? '需先启动 Gateway 并配置工具权限；整次运行 Token 总预算须为 0' : runtime === 'deepseek_harness' ? '使用独立的 DeepSeek Harness SDK、模型连接和会话' : runtime === 'claude_code' ? '使用本机 Claude Code 登录；整次运行 Token 总预算须为 0' : '选择处理此任务的智能体执行环境'} icon={Terminal} value={runtime} disabled={submitting}
-                onChange={value => { runtimeTouched.current = true; setRuntime(value); if (value === 'deepseek_harness' && permission.mode === 'ask') permission.change('auto') }} options={[
-                  { value: 'native', label: '若境 Agent', description: '使用若境内置运行时', icon: Bot },
-                  { value: 'codex', label: 'Codex CLI', description: '使用 Codex App Server，并通过若境工具权限执行', icon: Terminal },
-                  { value: 'claude_code', label: 'Claude Code', description: '使用本机 CLI 登录，并通过若境工具权限执行', icon: Terminal },
-                  { value: 'jiuwenswarm', label: 'JiuwenSwarm', description: '通过 ACP 连接已启动的 Gateway', icon: Terminal },
-                  { value: 'deepseek_harness', label: 'DeepSeek Harness', description: '通过 Python SDK 使用独立 Harness 会话', icon: Terminal },
-                ]}/>}
+              <AgentRuntimeSelect mode={mode} value={runtime} disabled={submitting}
+                onChange={value => { runtimeTouched.current = true; setRuntime(value); if (value === 'deepseek_harness' && permission.mode === 'ask') permission.change('auto') }}/>
               {mode !== 'agent' && expertMenu.chip}
               {runMode.chips}{knowledge.chip}
               <ProductionRouteSelect engine={project.engine} value={productionRoute} blender={blender} disabled={submitting} issue={routeIssue}
@@ -900,14 +938,16 @@ export default function TeamPanel({ project, subscribe, initialRunId, onInitialR
               {project.engine === 'web' && <QualitySelector value={quality} onChange={setQuality} disabled={submitting}/>}
               <span className="composer-hint">Ctrl + Enter 发送</span>
               {voice.button}
-              <button className="send-button" aria-label={queueMode ? '提交下一轮需求' : mode === 'agent' ? '发送给智能体' : '发送给专家团'} disabled={conversationBusy || !conversationId || !composerDraft.ready || !runsLoaded || detailLoading || voice.active || !!chatSkill.issue || !!routeIssue || (prompt.trim().length < 2 && !attachments.items.length) || submitting || (mode === 'team' && expertMenu.teamIssue) || (workflow === 'custom' && workflowSteps.length === 0)}>
+              <button className="send-button" aria-label={queueMode ? '提交下一轮需求' : mode === 'agent' ? '发送给智能体' : '发送给专家团'} disabled={conversationBusy || !conversationId || !composerDraft.ready || !runsLoaded || detailLoading || voice.active || !!chatSkill.issue || !!routeIssue || !!runtimeIssue || (prompt.trim().length < 2 && !attachments.items.length) || submitting || (mode === 'team' && expertMenu.teamIssue) || (workflow === 'custom' && workflowSteps.length === 0)}>
                 {submitting ? <LoaderCircle className="spin" size={17} /> : <ArrowUp size={18} />}
               </button>
             </div>
             {voice.feedback}
-            {(mode === 'team' || mode === 'auto') && fusion?.enabled && <p className="muted small" role="status">
+            {runtime === 'native' && (mode === 'team' || mode === 'auto') && fusion?.enabled && <p className="muted small" role="status">
               混合模型 · 领导：{fusion.lead_model} · 执行：{fusion.executor_model}。可在设置 → 大语言模型调整。
             </p>}
+            {runtime !== 'native' && (mode === 'team' || mode === 'auto') && fusion?.enabled &&
+              <p className="muted small" role="status">本次使用外部 CLI 模型，未启用若境专家团混合模式。</p>}
             <div id="team-creation-settings" hidden={!creationSettingsOpen}>
               <CreationCapabilities engine={project.engine} mode={mode} teamId={teamId} roles={roles} expertRoles={expertRoles}
                 onExperts={value => { optionsTouched.current = true; setExpertRoles(value) }} generation={generation}
@@ -918,6 +958,7 @@ export default function TeamPanel({ project, subscribe, initialRunId, onInitialR
             {feedbackId && <div className="iteration-source">来源试玩反馈：{feedbackId}<button type="button" className="text-button" onClick={() => setFeedbackId(undefined)}>移除关联</button></div>}
             {expertMenu.dialog}
             {routeIssue && <p role="alert">{routeIssue}</p>}
+            {runtimeIssue && <p role="alert">{runtimeIssue}</p>}
           </form>}
         </div>
       </div>
@@ -1047,7 +1088,11 @@ export default function TeamPanel({ project, subscribe, initialRunId, onInitialR
           </div>
           <div className="inspector-body">
             {side === 'runs' || !showExpertRoster ? (
-              <>
+              conversationId && <ConversationSearch key={conversationId} projectId={project.id} chatId={conversationId}
+                selected={runId} onSelect={async id => {
+                  if (id !== runIdRef.current) await selectRun(id)
+                  requestAnimationFrame(() => { if (runIdRef.current === id) selectedCard.current?.focus() })
+                }}>
                 {runs.length ? (
                   <div className="version-list">
                     {runs.map((r) => (
@@ -1078,7 +1123,7 @@ export default function TeamPanel({ project, subscribe, initialRunId, onInitialR
                     <p>本聊天提交的每一次需求都会记录在这里，可随时切回查看</p>
                   </div>
                 )}
-              </>
+              </ConversationSearch>
             ) : (
               <div className="role-list">
                 {roles.map((r) => (

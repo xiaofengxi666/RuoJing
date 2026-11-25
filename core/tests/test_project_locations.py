@@ -27,6 +27,63 @@ def create(http, **extra):
     return response.json()
 
 
+@pytest.mark.parametrize("external", [False, True])
+def test_creator_archive_restores_source_assets_and_history(http, tmp_path, external):
+    project = create(http, parent_directory=str(tmp_path / "external") if external else "")
+    store = http.app.state.services.storage
+    pid = project["id"]
+    store.write_game_file(pid, "notes.txt", "版本一")
+    version = store.history.capture(pid, kind="manual", label="第一版")
+    store.write_game_file(pid, "notes.txt", "版本二")
+    file = store.new_asset_path(pid, "file", ".txt")
+    file.write_text("未导入工程的素材", encoding="utf-8")
+    asset = store.add_asset(pid, "file", file, name="素材", source="upload")
+    store.update_project(pid, expert_roles=["producer"])
+    downloaded = http.get(f"/api/projects/{pid}/transfer")
+    downloaded.raise_for_status()
+    with zipfile.ZipFile(io.BytesIO(downloaded.content)) as package:
+        assert "workspace.json" in package.namelist() and "game/notes.txt" in package.namelist()
+        assert json.loads(package.read("project.json"))["workspace_path"] is None
+    def restore(data):
+        return http.post("/api/projects/transfer", content=data, headers={"Content-Type": "application/zip"})
+    assert restore(downloaded.content).status_code == 409
+    assert store.read_game_file(pid, "notes.txt") == "版本二"
+    http.delete(f"/api/projects/{pid}").raise_for_status()
+    damaged = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(downloaded.content)) as original, zipfile.ZipFile(damaged, "w") as changed:
+        for name in original.namelist():
+            changed.writestr(name, b"wrong data" if name == "game/notes.txt" else original.read(name))
+    assert restore(damaged.getvalue()).status_code == 422
+    assert not store.project_dir(pid).exists()
+    restored = restore(downloaded.content)
+    assert restored.status_code == 201, restored.text
+    assert restored.json()["id"] == pid and restored.json()["workspace_path"] is None
+    assert restored.json()["expert_roles"] == ["producer"] and restored.json()["preview_url"] == project["preview_url"]
+    assert store.game_dir(pid) == store.project_dir(pid) / "game"
+    assert store.asset_path(pid, store.get_asset(pid, asset["id"])).read_text("utf-8") == "未导入工程的素材"
+    assert store.read_game_file(pid, "notes.txt") == "版本二"
+    store.history.restore(pid, version["id"], store.game_revision(pid))
+    assert store.read_game_file(pid, "notes.txt") == "版本一"
+    if external:
+        assert (Path(project["directory"]) / "notes.txt").read_text("utf-8") == "版本二"
+
+
+def test_empty_creator_archive(http, tmp_path):
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    (empty / "index.html").write_text("", encoding="utf-8")
+    opened = http.post("/api/projects/open", json=dict(name="空工程", engine="web", dimension="2d", directory=str(empty)))
+    opened.raise_for_status()
+    pid = opened.json()["id"]
+    (empty / "index.html").unlink()
+    package = http.get(f"/api/projects/{pid}/transfer")
+    package.raise_for_status()
+    http.delete(f"/api/projects/{pid}").raise_for_status()
+    restored = http.post("/api/projects/transfer", content=package.content)
+    assert restored.status_code == 201, restored.text
+    assert restored.json()["preview_url"] is None and Path(restored.json()["directory"]).is_dir()
+
+
 def test_opened_project_rules_are_local_versioned_and_use_the_knowledge_budget(http, tmp_path):
     from ruojing.library import context_prompt
 
@@ -58,6 +115,89 @@ def test_opened_project_rules_are_local_versioned_and_use_the_knowledge_budget(h
     assert not preview()["knowledge_catalog"]
     (game / "AGENTS.md").unlink()
     assert "PARENT-RULE" not in context_prompt(preview(), "web_engineer")
+
+
+def test_rules_freeze_by_task_path_and_restore_the_saved_directory_versions(http):
+    from ruojing.runtime.team import Team
+
+    project = create(http)
+    services = http.app.state.services
+    root = services.storage.game_dir(project["id"])
+    plugin_dir = root / "addons" / "menu kit"
+    plugin_dir.mkdir(parents=True)
+    dotted_dir = root / "plugins" / "ui.v2"
+    dotted_dir.mkdir(parents=True)
+    (root / "levels").mkdir()
+    (root / "AGENTS.md").write_text("ROOT-RULE", encoding="utf-8")
+    (root / "addons" / "AGENTS.md").write_text("PLUGIN-V1", encoding="utf-8")
+    (plugin_dir / "AGENTS.md").write_text("MENU-KIT", encoding="utf-8")
+    (dotted_dir / "AGENTS.md").write_text("DOTTED-RULE", encoding="utf-8")
+    (root / "levels" / "AGENTS.md").write_text("LEVEL-V1", encoding="utf-8")
+    team = http.app.state.team
+    role = services.roles["web_engineer"]
+    tasks = [team._task("plugin", role.id, "插件", "修改「`addons/menu kit`」，忽略口号「只需完整交付」中的伪路径。",
+                        required_artifacts=["addons/menu.js"]),
+             team._task("level", role.id, "关卡", "修改 levels/room.js"),
+             team._task("directory", role.id, "核对规则", "检查 `addons` 和 `plugins/ui.v2`。")]
+    context = services.context_snapshot(project, "制作", [])
+    context["task_rules"] = {}
+    run = dict(id="run_scoped_rules", project_id=project["id"], context=context, created_at="2026-11-25",
+               prompt="制作", status="interrupted", tasks=tasks)
+    team._emit(run, "plan.created", {"tasks": tasks})
+    services.storage.save_run(run)
+    plugin, level = (run["context"]["task_rules"][key] for key in ("plugin", "level"))
+    assert [item["title"] for item in plugin["knowledge"]] == ["addons/AGENTS.md", "addons/menu kit/AGENTS.md"]
+    assert [item["title"] for item in level["knowledge"]] == ["levels/AGENTS.md"]
+    plugin_prompt, level_prompt, directory_prompt = [team._system(role, project, run, task=task) for task in tasks]
+    assert "ROOT-RULE" in plugin_prompt and "PLUGIN-V1" in plugin_prompt and "LEVEL-V1" not in plugin_prompt
+    assert "ROOT-RULE" in level_prompt and "LEVEL-V1" in level_prompt and "PLUGIN-V1" not in level_prompt
+    assert "MENU-KIT" in plugin_prompt and "MENU-KIT" not in level_prompt
+    assert "PLUGIN-V1" in directory_prompt and "DOTTED-RULE" in directory_prompt
+    assert "LEVEL-V1" not in directory_prompt and "MENU-KIT" not in directory_prompt
+    assert plugin_prompt.count("ROOT-RULE") == level_prompt.count("ROOT-RULE") == 1
+    (root / "addons" / "AGENTS.md").write_text("PLUGIN-V2", encoding="utf-8")
+    restarted = Team(services)
+    saved = restarted.get(run["id"])
+    restarted._emit(saved, "plan.created", {"tasks": saved["tasks"]})
+    restored = restarted._system(role, project, saved, task=saved["tasks"][0])
+    assert "PLUGIN-V1" in restored and "PLUGIN-V2" not in restored
+    assert plugin["knowledge"][0]["source_revision"] in plugin["knowledge"][0]["source"]
+
+
+def test_directory_rules_share_knowledge_budgets_and_remain_task_local(http, monkeypatch):
+    from ruojing.library import PINNED_KNOWLEDGE_BUDGET
+    from ruojing.project_rules import freeze_task_rules
+    from ruojing.tools.knowledge import ReadKnowledgeArgs, ToolFailure, read_knowledge
+
+    services, team = http.app.state.services, http.app.state.team
+    project = create(http)
+    root = services.storage.game_dir(project["id"])
+    (root / "AGENTS.md").write_text("R" * PINNED_KNOWLEDGE_BUDGET, "utf-8")
+    for directory in ["addons", "addons/ui", "levels"]:
+        (root / directory).mkdir()
+        (root / directory / "AGENTS.md").write_text(f"saved rules for {directory}", "utf-8")
+    role = "web_engineer"
+    tasks = [team._task("menu", role, "插件", "修改菜单"), team._task("room", role, "关卡", "修改 levels/")]
+    tasks[0]["owned_files"] = ["res://addons/ui/menu.js"]
+    context = services.context_snapshot(project, "制作", [])
+    run = dict(id="run_directory_budget", project_id=project["id"], tasks=tasks, context=context)
+    freeze_task_rules(services, run, tasks)
+    assert "task_rules" not in context  # Pre-feature runs keep their original snapshot.
+    context.update(task_rules={}, knowledge_enabled=False)
+    freeze_task_rules(services, run, tasks)
+    assert context["task_rules"] == {}
+    context["knowledge_enabled"] = True
+    monkeypatch.setattr("ruojing.project_rules.MAX_CATALOG_KNOWLEDGE", 1)
+    freeze_task_rules(services, run, tasks)
+    menu = context["task_rules"]["menu"]
+    assert not menu["knowledge"] and menu["knowledge_catalog"][0]["title"] == "addons/AGENTS.md"
+    indexed, = menu["knowledge_index"]
+    assert indexed["title"] == "addons/ui/AGENTS.md" and "content" not in indexed
+    (root / indexed["title"]).unlink()
+    args = ReadKnowledgeArgs(knowledge_id=indexed["id"])
+    assert "saved rules for addons/ui" in asyncio.run(read_knowledge(team._ctx(run, "menu", role), args))
+    with pytest.raises(ToolFailure):
+        asyncio.run(read_knowledge(team._ctx(run, "room", role), args))
 
 
 def test_default_parent_per_project_override_and_legacy_location(http, tmp_path):

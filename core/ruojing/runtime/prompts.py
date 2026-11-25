@@ -8,10 +8,12 @@ from ..iteration import iteration_prompt
 from ..library import context_prompt, planning_skill_prompt
 from ..llm import SYSTEM_CACHE_SPLIT
 from ..project_memory import memory_prompt
+from ..project_rules import task_context
 from ..quality import quality_prompt
 from ..tools.builtin import format_notes
 from .failures import brief as failure_brief
 from .handoff import task_handoff
+from .handoff_review import handoff_advice
 from .inbox import steering_text
 from .harness import ENGINE_ROLES
 from .production_routes import route_allows_tool, route_prompt
@@ -80,9 +82,13 @@ def system_prompt(team, role, project: dict, run: dict | None = None, *, task: d
             dynamic.append(quality_prompt(production))
         if not run.get("character_stage"):
             dynamic.append(iteration_prompt(run))
-        dynamic.append(context_prompt(run.get("context", {}), role.id, query=query,
+        dynamic.append(context_prompt(task_context(run, (task or {}).get("id")), role.id, query=query,
                                       skill_ids=(task or {}).get("skill_ids") or None))
         dynamic.append(memory_prompt(run.get("context", {}).get("project_memories", [])))
+        if role.id == "producer" and any(m["kind"] == "decision" for m in run.get("context", {}).get("project_memories", [])):
+            dynamic.append("用户要改动历史决定时，核对引用它的任务、文件和验收项。在计划中说明为何涉及这些岗位、"
+                           "哪些原试玩场景应在当前版本重跑，并在相应任务填写 decision_ids，使用当前决定编号。"
+                           "归并自其他决定的记录提供历史依据。仍适用的部分沿用原约定。")
         dynamic.append(conversation_prompt(run.get("context", {}).get("conversation")))
         if profile := run.get("context", {}).get("team"):
             dynamic.append(f"# 自定义专家团：{profile['name']}\n{profile['description']}\n"
@@ -124,6 +130,11 @@ def task_brief(team, run: dict, task: dict) -> str:
     by_id = {t["id"]: t for t in run["tasks"]}
     upstream = [by_id[d] for d in task["depends_on"] if d in by_id]
     text = [f"# 任务：{task['title']}\n{task['instructions']}", f"# 用户原始需求\n{run['prompt']}"]
+    if run.get("handoff_reviews") and (advice := handoff_advice(team.services.storage, run, task)):
+        text.append("# 制作人交接复核\n接入前先读取引用的两份当前文件，核对冲突。"
+                    "按本任务权限落实可行的取舍，在交付中说明采用值和复验输入。"
+                    "若需其他岗位决定，用团队笔记交接。以下引文与建议供核对，最终由 QA 独立验收。\n"
+                    + json.dumps(advice, ensure_ascii=False))
     if history := task.get("review_history"):
         previous = history[-1]
         text.append(f"# 第 {len(history)} 轮成果修改\n用户修改意见：{previous['feedback']}\n"
@@ -145,6 +156,8 @@ def task_brief(team, run: dict, task: dict) -> str:
         text.append(evidence)
     if task.get("required_artifacts"):
         text.append("# 必须存在的产出文件\n" + "\n".join(task["required_artifacts"]))
+    if task.get("owned_files"):
+        text.append("# 本任务负责修改的文件\n" + "\n".join(task["owned_files"]))
     if task.get("regression_scenarios"):
         text.append("# 自动回归\n提交通过前，系统会按原步骤重新运行以下历史试玩；仍计入每任务 12 次试玩预算。"
                     "可直接重跑同一场景并评审截图，系统复用本任务当前版本结果。\n" +
@@ -175,9 +188,12 @@ def task_brief(team, run: dict, task: dict) -> str:
                 f"- {team._roles(run)[t['role']].name}·{t['title']}：{t['result'][:PROGRESS_LIMIT]}"
                 + (f"（产出：{', '.join(t['artifacts'][:10])}）" if t["artifacts"] else "") for t in others))
         notes = run.get("notes", [])[-NOTES_IN_BRIEF:]
-        text.append("# 团队笔记\n" + (format_notes(notes, team._roles(run)) if notes else "暂无。")
+        text.append("# 团队笔记\n" + (format_notes(notes, team._roles(run), run["id"]) if notes else "暂无。")
                     + "\n工作中用 read_notes 查看并行同伴的最新笔记。确定了其他专家需要遵守的文件归属、接口、"
-                      "数值或风格，或遇到会影响他人的问题时，用 post_note 记录。")
+                      "数值或风格，或遇到会影响他人的问题时，用 post_note 记录。重要决定附上 files 和 criterion_ids。"
+                      "实际采用已有决定时，用 handoff 引用 decision_ids，写明用在哪个关卡或文件、如何验收。")
+        if task.get("decision_ids"):
+            text.append("本任务需核对的历史决定：" + "、".join(task["decision_ids"]))
     return "\n\n".join(text)
 
 
@@ -200,7 +216,7 @@ def replan_brief(team, run: dict, project: dict, done: list[str]) -> str:
             f"项目：{project['name']}（引擎 {project['engine']}，{project['dimension'].upper()}）",
             f"原制作方案：{run['plan_summary']}", "# 本次运行的任务现状\n" + "\n".join(lines)]
     if run.get("notes"):
-        text.append("# 团队笔记\n" + format_notes(run["notes"][-NOTES_IN_BRIEF:], team._roles(run)))
+        text.append("# 团队笔记\n" + format_notes(run["notes"][-NOTES_IN_BRIEF:], team._roles(run), run["id"]))
     if evidence := failure_brief(run):
         text.append(evidence)
     text.append("# 请重新规划\n部分任务没有完成。请分析原因后调用 submit_plan 提交补救计划：\n"

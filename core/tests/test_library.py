@@ -12,6 +12,21 @@ from ruojing.library import MAX_SELECTED_SKILLS, KnowledgeInput, Library, SkillI
 from ruojing.runtime.team import Team
 
 
+def test_plugin_preview_and_install_enforce_the_same_host_version(tmp_path, monkeypatch):
+    body = {"name": "Layout", "description": "Layout rules", "version": "5.0",
+            "skills": [{"name": "Grid", "description": "Grid size", "instructions": "Use 24 px."}]}
+    with client(tmp_path, monkeypatch) as http:
+        url = "/api/extensions/plugins"
+        for endpoint in (url + "/preview", url):
+            response = http.post(endpoint, json={**body, "host_api_version": 2})
+            assert response.status_code == 422 and "v2" in response.json()["detail"] and "v1" in response.json()["detail"]
+        assert http.get(url).json() == []
+        preview = http.post(url + "/preview", json=body).json()
+        assert preview["host_api_version"] == 1 and preview["version"] == "5.0"
+        installed = http.post(url, json=preview)
+        assert installed.status_code == 201 and installed.json()["manifest_version"] == "5.0"
+
+
 def test_library_crud_version_conflicts_and_restart(tmp_path, monkeypatch):
     with client(tmp_path, monkeypatch) as http:
         builtins = [item for item in http.get('/api/skills').json() if not item.get('pack')]

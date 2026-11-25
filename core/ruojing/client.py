@@ -36,8 +36,8 @@ class CoreClient:
         if not self.token:
             raise ValueError("请用 RUOJING_AUTH_TOKEN 设置本次核心服务的创作凭据")
 
-    def request(self, method, path, body=None):
-        with httpx.Client(timeout=30, follow_redirects=False, trust_env=False) as client:
+    def request(self, method, path, body=None, *, timeout=30):
+        with httpx.Client(timeout=timeout, follow_redirects=False, trust_env=False) as client:
             response = client.request(method, self.base_url + path, json=body,
                                       headers={"Authorization": "Bearer " + self.token})
         if not response.is_success:

@@ -1,0 +1,91 @@
+{
+  "schema_version": 1,
+  "id": "tpl_00000000ec01",
+  "created_at": "2026-11-25T00:00:00+08:00",
+  "name": "潮汐货栈",
+  "description": "两艘货船各跑四趟。给一艘船扩容，对照两份运货账本，看看能否按时攒够 11 枚工票。",
+  "instructions": "可直接试玩，也可交给「资源经营小组」。数值策划先在 BALANCE.md 写下预测，工程师核对实际扣款和到账时点，体验官在桌面、手机重走 playtests/ 下的三条路线，QA 用同一工程版本复核。游戏内切换 5 枚或 4 枚报价会立即重开。",
+  "tags": [
+    "资源经营",
+    "数值策划",
+    "双路线"
+  ],
+  "customizations": [
+    {
+      "key": "target",
+      "label": "验票门槛",
+      "description": "调整第三趟返港需要的工票数，并据此重算两条路线。",
+      "default_value": "11 枚"
+    }
+  ],
+  "engine": "web",
+  "dimension": "2d",
+  "source": {
+    "kind": "builtin",
+    "project_id": "ruojing-builtins",
+    "project_name": "若境内置游戏模板",
+    "version_id": "tpl_00000000ec01",
+    "run_id": null,
+    "revision": "b8d12331009b936487c5dcb4cca17d25022c1ddaf9b2be09809b3f26a5716a1f",
+    "accepted": false
+  },
+  "files": {
+    "BALANCE.md": {
+      "hash": "70c1119398fe449edc582aad3cff75667fc454ccea95a3982ca7e79653486a84",
+      "size": 2180
+    },
+    "harbor.png": {
+      "hash": "88d2864ea986a9655a585f5efd2bd3bb09300672f26eee4b403e123e84a4cf5e",
+      "size": 942
+    },
+    "index.html": {
+      "hash": "3a6b6d0e7571d4320891f4af42c6377a60319243e19094d0c4b0cec09683bb37",
+      "size": 2231
+    },
+    "playtests/acceptance.json": {
+      "hash": "dfa7ab130d53ed67fa65455689a1736ceda6ad091b51f8297f2b25a71a3bcc35",
+      "size": 1102
+    },
+    "playtests/quote-4.json": {
+      "hash": "69a6b34def7b6ce0c83b4c381a19b482c08723419a2d9f93c164fe6d06a427c2",
+      "size": 3514
+    },
+    "playtests/quote-5.json": {
+      "hash": "0225284c2de3a25a2c1d84b0f53f1b73f7f2d25df9886e95761dcac8d6c28c33",
+      "size": 3520
+    },
+    "playtests/repeat-purchase.json": {
+      "hash": "8106c8661442b5dc8728fe73e5387ebe1959e5f0b793e1eb7259bd84dc41174a",
+      "size": 2044
+    },
+    "src/main.js": {
+      "hash": "d801383b8fc1363354aeafdcc7feeb5c0f7ebd416e670814138d3203c47026e5",
+      "size": 5789
+    },
+    "style.css": {
+      "hash": "104a8f79f2a90b965af2870d936338d41e0bdd1411b97baf380e6d630ff3ccf4",
+      "size": 4830
+    }
+  },
+  "skills": [
+    {
+      "source_id": "tide-freight-ledger",
+      "source_version": 1,
+      "name": "货栈运货账本复验",
+      "description": "使用当前工程的两条运货路线验证首购时点、验票余额与重复扩容。",
+      "roles": [
+        "systems_designer",
+        "ux_designer",
+        "web_engineer",
+        "playtester",
+        "qa"
+      ],
+      "engines": [
+        "web"
+      ],
+      "activation": "on_demand",
+      "enabled": true,
+      "instructions": "先读 BALANCE.md，计算报价改变后两船每趟的期初、支出、到账与期末，保留第四趟出港前的验票余额。工程师核对 src/main.js 中的 rules 和结算顺序。体验官读取 playtests/quote-5.json、playtests/quote-4.json 和 playtests/repeat-purchase.json，通过 play_game 从头分别复走。手机使用 touch。QA 沿用 playtests/acceptance.json 的条件，凭同版引擎和试玩记录判定。若需改设计，先说明哪些预期应变，保留其他回归。"
+    }
+  ]
+}

@@ -1,0 +1,2 @@
+# Built-in template manifests verify the exact bytes of each game file.
+* text=auto eol=lf

@@ -1,5 +1,6 @@
 """Disposable workspace acceptance core. Uses production lifespan and a controlled model."""
 import argparse
+import asyncio
 import json
 import sys
 from pathlib import Path
@@ -15,6 +16,7 @@ from ruojing.submissions import RunInput
 from ruojing.library import SkillInput
 from ruojing.llm import ChatResult, ToolCall
 from ruojing.services import Services
+from ruojing import benchmark
 
 
 class Model:
@@ -51,6 +53,17 @@ def main():
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=False)
     services = Services.create(args.output, model=Model())
+    services.settings.update({"llm": {"base_url": "http://127.0.0.1:1/v1", "model": "workspace-fixture"}})
+    trials = 0
+    async def interrupted_trial(case, *args, **kwargs):
+        nonlocal trials
+        trials += 1
+        if trials == 2:
+            raise asyncio.CancelledError()
+        return dict(case=case["id"], mode="controlled", before_revision="fixture", success=False,
+                    model_requests=0, model_responses=0, usage_complete=True,
+                    usage=dict(prompt_tokens=0, completion_tokens=0), after={"checks": {"fixture": False}})
+    benchmark.run_case = interrupted_trial
     projects = [services.storage.create_project(name, 'web', '2d') for name in ('星海探索', '森林工坊')]
     for project in projects:
         services.ensure_scaffold(project['id'])

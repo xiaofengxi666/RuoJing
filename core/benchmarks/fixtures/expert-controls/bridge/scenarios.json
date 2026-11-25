@@ -1,0 +1,23 @@
+[
+  {
+    "name": "从桥沿普通短跳到对岸",
+    "steps": [
+      {"action":"inspect","label":"脚底在近岸桥沿","expect":{"criterion_id":"cross","area":"start","path":"phase","value":"近岸"}},
+      {"action":"inspect","label":"起跳标记为零米","expect":{"criterion_id":"cross","area":"start","path":"x","value":0}},
+      {"action":"key","key":"Space","duration_ms":40,"label":"从标记处短按跳跃"},
+      {"action":"wait","duration_ms":1000,"capture":true,"label":"稳定落在对岸","expect":{"criterion_id":"cross","area":"ending","path":"phase","value":"对岸"}},
+      {"action":"inspect","label":"同高时脚底前进约 2.8 米","expect":{"criterion_id":"cross","area":"progress","path":"crossingX","value":2.8}},
+      {"action":"inspect","label":"落点可读","expect":{"criterion_id":"cross","area":"feedback","source":"text","operator":"contains","value":"位置：对岸"}}
+    ]
+  },
+  {
+    "name": "不跳走出桥沿后返回起点",
+    "steps": [
+      {"action":"key","key":"ArrowRight","label":"直接迈出桥沿"},
+      {"action":"wait","duration_ms":850,"capture":true,"label":"跌落后等待重试","expect":{"criterion_id":"retry","area":"ending","path":"phase","value":"跌落"}},
+      {"action":"key","key":"KeyR","label":"按 R 重试","expect":{"criterion_id":"retry","area":"restart","path":"phase","value":"近岸"}},
+      {"action":"inspect","label":"回到同一零米起点","expect":{"criterion_id":"retry","area":"restart","path":"x","value":0}},
+      {"action":"inspect","label":"脚底回到桥面高度","expect":{"criterion_id":"retry","area":"restart","path":"y","value":0}}
+    ]
+  }
+]

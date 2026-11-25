@@ -7,15 +7,18 @@ import asyncio
 import copy
 import hashlib
 import json
+from pathlib import Path
 from types import SimpleNamespace
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from .benchmark_effects import arm_result, budget_stop, delivery_effect, delivery_pair
 from .events import now
-from .harness_benchmark import EVALUATED_RUN_STATUSES
+from .harness_benchmark import EVALUATED_RUN_STATUSES, execution_order, provenance
 from .library import LibraryConflict, SkillInput
-from .runtime.harness import load_harness, runtime_fingerprint
+from .runtime.harness import load_harness
 from .runtime.rollout import RunLease
+from . import skill_trials
 from .storage import _write_json, new_id, safe_join
 from .usage import UsageLedger
 from .workspaces import WorkspaceSkillInput
@@ -47,13 +50,17 @@ def digest(value):
     return hashlib.sha256(json.dumps(value, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
 
 
-def harness(engine="web"):
+def evaluation_suite(engine):
     if engine == "godot":
         from .godot_skill_benchmark import suite
     else:
         from .benchmark import suite
-    spec = suite()
-    components = {"suite": spec["sha256"], "harness_sha": load_harness().sha256, "runtime_sha": runtime_fingerprint()}
+    return suite()
+
+
+def harness(engine="web"):
+    spec = evaluation_suite(engine)
+    components = {"suite": spec["sha256"], "harness_sha": load_harness().sha256, **provenance()}
     checksum = digest(components)
     if engine == "godot":
         return {"id": "skill-godot-input-v1", "engine": engine, "sha256": checksum, **components,
@@ -63,19 +70,47 @@ def harness(engine="web"):
             "development": list(DEVELOPMENT_CASES), "holdout": list(HOLDOUT_CASES)}, spec
 
 
-def gate(records, expected, *, spec=None):
+def gate(records, expected, *, spec=None, identity=None, limits=None):
     """Fixed denominators, independent checks, no claims based on replay/unknown results."""
     reasons = []
-    fixed_checks = {case["id"]: {"runtime", *(step[0] for step in case["steps"])}
-                    for case in spec["cases"]} if spec and spec.get("engine") == "godot" else {}
+    fixed_checks = {}
+    if spec:
+        engine = spec.get("engine", "web")
+        if engine == "godot":
+            fixed_checks = {case["id"]: {"runtime", *(step[0] for step in case["steps"])} for case in spec["cases"]}
+        else:
+            from .benchmark import expected_check_names
+            fixed_checks = {case["id"]: expected_check_names(case["acceptance"]) for case in spec["cases"]}
+    planned = {} if identity is None else {
+        "suite_sha": identity["suite"], "runtime_sha": identity["runtime_sha"],
+        "tool_schema_sha": identity["tool_schema_sha"], "harness_sha": identity["harness_sha"]}
     pairs = {(row["case"], row["repetition"], row["arm"]): row for row in records}
-    if not expected or len(pairs) != len(records) or set(pairs) != set(expected):
+    complete_plan = bool(expected and len(set(expected)) == len(expected) and len(pairs) == len(records) and set(pairs) == set(expected))
+    if not complete_plan:
         reasons.append("固定任务对照不完整")
+    comparable = set()
     for key in expected:
         row = pairs.get(key, {})
-        if fixed_checks and (row.get("engine") != "godot" or row.get("suite_sha") != spec["sha256"]
-                             or set(row.get("after", {}).get("checks", {})) != fixed_checks.get(key[0])):
-            reasons.append("Godot 评测的引擎、题集或固定输入断言不完整")
+        checks = (row.get("after") or {}).get("checks") or {}
+        matches_plan = all(row.get(field) == value for field, value in planned.items())
+        if row.get("model_responses") and not matches_plan:
+            reasons.append("题组实际使用的题集、运行代码、工具或 Harness 与评测计划不同")
+        if row.get("error_type") == "UnconfirmedUsage":
+            reasons.append("先前请求的用量未知，此题已停止继续请求")
+        if row.get("error_type") == "BudgetExhausted":
+            reasons.append("先前尝试已用尽此题的请求或 Token 额度")
+        matches_suite = not spec or (row.get("engine") == engine and row.get("suite_sha") == spec["sha256"]
+                                     and set(checks) == fixed_checks.get(key[0]))
+        if not matches_suite:
+            reasons.append("评测的引擎、题集或预定断言不完整")
+        observed = (row.get("mode") == "live" and not (row.get("replayed") or row.get("error_type"))
+                    and row.get("model_responses") and checks and all(type(v) is bool for v in checks.values())
+                    and all((row.get(k) or {}).get("evaluated") is not False for k in ("before", "after"))
+                    and type(row.get("success")) is bool and
+                    (not row["success"] or row.get("run_status") == "completed" and all(checks.values())))
+        if (observed and matches_plan and matches_suite and (row.get("run_status") in EVALUATED_RUN_STATUSES or budget_stop(row))
+                and (key[2] != "candidate" or row.get("skill_used"))):
+            comparable.add(key)
         if row.get("request_limit_hit"):
             reasons.append("有任务用尽本次评测的模型请求次数，需统一预算后重新评测")
         elif row.get("pause_reason") == "run_token_budget":
@@ -83,27 +118,38 @@ def gate(records, expected, *, spec=None):
         elif (row.get("mode") != "live" or row.get("replayed") or row.get("error_type")
                 or row.get("run_status") not in EVALUATED_RUN_STATUSES
                 or row.get("timed_out") or not row.get("usage_complete")
-                or not row.get("model_responses") or not row.get("after", {}).get("checks")
+                or not row.get("model_responses") or not checks
                 or any((row.get(stage) or {}).get("evaluated") is False for stage in ("before", "after"))):
             reasons.append("存在失败、中断、回放或未知用量，不能据此发布")
         if key[2] != "candidate":
             continue
-        checks = row.get("after", {}).get("checks", {})
         if not row.get("success") or not checks or not all(v is True for v in checks.values()):
             reasons.append("候选未通过全部固定任务与留出任务")
         if not row.get("skill_used"):
             reasons.append("候选技能未被实际使用，尚不能证明效果")
         base = pairs.get((*key[:2], "baseline"), {})
-        if any(passed and checks.get(name) is not True for name, passed in base.get("after", {}).get("checks", {}).items()):
+        if not base.get("before_revision") or base["before_revision"] != row.get("before_revision"):
+            reasons.append("基线和候选的初始工程不同")
+        if any(passed and checks.get(name) is not True for name, passed in ((base.get("after") or {}).get("checks") or {}).items()):
             reasons.append("候选出现已通过检查的退化")
     metrics = {}
     for arm in ("baseline", "candidate"):
         rows = [r for r in records if r["arm"] == arm]
-        complete = bool(rows) and all(r.get("usage_complete") for r in rows)
+        totals = [r.get("trial_totals") or skill_trials.trial_totals(r, [], 0) for r in rows]
         metrics[arm] = dict(attempts=len(rows), successes=sum(bool(r.get("success")) for r in rows),
-            model_requests=sum(r.get("model_requests", 0) for r in rows),
-            total_tokens=sum(sum(r.get("usage", {}).values()) for r in rows) if complete else None)
-    return {"eligible": not reasons, "reasons": list(dict.fromkeys(reasons)), "metrics": metrics}
+            **{key: sum(t[key] for t in totals) if totals and all(t[key] is not None for t in totals) else None
+               for key in ("model_requests", "total_tokens")})
+    measured = []
+    for case, rep in dict.fromkeys(key[:2] for key in expected):
+        a, b = (case, rep, "baseline"), (case, rep, "candidate")
+        if a in pairs and b in pairs:
+            base, candidate = pairs[a], pairs[b]
+            matched = (a in comparable and b in comparable and base.get("before_revision")
+                       and base["before_revision"] == candidate.get("before_revision")
+                       and base["after"]["checks"].keys() == candidate["after"]["checks"].keys())
+            measured.append(delivery_pair(case, rep, arm_result(base, limits), arm_result(candidate, limits), matched))
+    return dict(eligible=not reasons, reasons=list(dict.fromkeys(reasons)), metrics=metrics, delivery_pairs=measured,
+                delivery_effect=delivery_effect(measured, len(expected) // 2, valid_plan=complete_plan))
 
 
 class SkillDevelopment:
@@ -126,6 +172,7 @@ class SkillDevelopment:
                 item["evaluation_scope"] = {**scope, "engine": engine}
             if item["status"] == "evaluating" and (pid, item["id"]) not in self.jobs:
                 item["status"] = "interrupted"
+            item["can_resume"] = bool(item.get("evaluation_plan_sha") and item["status"] in {"failed", "interrupted"})
         return items
 
     @staticmethod
@@ -181,7 +228,7 @@ class SkillDevelopment:
     def _root(self, pid, cid):
         return safe_join(self.services.storage.project_dir(pid), "skilldev/" + cid)
 
-    def start(self, pid, cid, body):
+    def start(self, pid, cid, body, *, resume=False):
         from .benchmark import run_case
         engine = self.services.storage.get_project(pid)["engine"]
         if engine not in {"web", "godot"}:
@@ -209,12 +256,45 @@ class SkillDevelopment:
                     if skill and (not skill["enabled"] or skill.get("engines") and engine not in skill["engines"]):
                         raise ValueError(f"候选与基线须启用并适用于 {engine}")
                 identity, spec = harness(engine) if engine == "godot" else harness()
-                eid = new_id("eval")
+                previous = None
+                if resume:
+                    if item["status"] not in {"evaluating", "interrupted", "failed"} or not item.get("evaluation_plan_sha"):
+                        raise LibraryConflict("此候选没有可继续的评测，请开始新一轮 A/B")
+                    previous = self.report(pid, cid)
+                    body = EvaluationInput(expected_version=body.expected_version, **previous["limits"])
+                cases = [case["id"] for case in spec["cases"] if case["id"] in identity["development"] + identity["holdout"]]
+                order = [[case, rep, arm] for rep in range(1, body.repeat + 1)
+                         for index, case in enumerate(cases) for arm in execution_order(index + rep - 1)]
+                binary = Path(executable).resolve()
+                plan = dict(candidate_id=cid, candidate_hash=digest(item["skill"]), baseline_hash=digest(item["baseline"]),
+                    harness=identity, engine=engine, expected=order, limits=body.model_dump(exclude={"expected_version"}),
+                    model={k: cfg.get(k) for k in ("model", "temperature", "max_tokens", "truncation_max_tokens",
+                                                   "reasoning_effort", "explicit_cache", "model_limits")},
+                    endpoint_hash=digest(cfg.get("base_url")), executable_hash=digest(
+                        [str(binary), [binary.stat().st_size, binary.stat().st_mtime_ns] if binary.is_file() else None]))
+                plan_sha = digest(plan)
+                if resume:
+                    if (previous.get("id") != item["active_evaluation"] or item["evaluation_plan_sha"] != plan_sha or previous.get("plan_sha") != plan_sha
+                            or digest({k: previous.get(k) for k in plan}) != plan_sha):
+                        raise LibraryConflict("评测题面、配置、模型或环境已改变，请重新开始 A/B")
+                    eid = item["active_evaluation"]
+                    report = previous
+                    report["resumes"] += 1
+                    item["evaluations"] = [entry for entry in item["evaluations"] if entry["id"] != eid]
+                else:
+                    eid = new_id("eval")
+                    report = dict(id=eid, **plan, plan_sha=plan_sha, created_at=now(), records=[], resumes=0, status="running")
+                    output = self._root(pid, cid) / eid
+                    output.mkdir(parents=True, exist_ok=False)
+                    if engine == "godot":
+                        _write_json(output / "suite.json", spec)
+                    _write_json(output / "report.json", report)
+                item["evaluation_plan_sha"] = plan_sha
                 item.update(status="evaluating", version=item["version"] + 1, active_evaluation=eid)
                 item.pop("gate", None)
                 self.workspaces.save(pid, data)
                 snapshot = copy.deepcopy(item)
-            job = asyncio.create_task(self._evaluate(pid, snapshot, eid, cfg, executable, body, identity, spec, run_case))
+            job = asyncio.create_task(self._evaluate(pid, snapshot, report, cfg, executable, body, spec, run_case))
             self.jobs[(pid, cid)] = job
             def finished(task):
                 self.jobs.pop((pid, cid), None)
@@ -227,72 +307,141 @@ class SkillDevelopment:
             lease.close()
             raise
 
-    async def _evaluate(self, pid, candidate, eid, cfg, executable, body, identity, spec, runner):
+    async def _evaluate(self, pid, candidate, report, cfg, executable, body, spec, runner):
+        eid = report["id"]
         output = self._root(pid, candidate["id"]) / eid
-        output.mkdir(parents=True, exist_ok=False)
-        expected = [(case, rep, arm) for case in identity["development"] + identity["holdout"]
-                    for rep in range(1, body.repeat + 1) for arm in ("baseline", "candidate")]
-        report = dict(id=eid, candidate_id=candidate["id"], candidate_hash=digest(candidate["skill"]),
-            baseline_hash=digest(candidate["baseline"]), harness=identity, created_at=now(),
-            model={k: cfg.get(k) for k in ("model", "temperature", "max_tokens", "reasoning_effort", "explicit_cache", "model_limits")},
-            endpoint_hash=digest(cfg.get("base_url")), limits=body.model_dump(exclude={"expected_version"}),
-            engine=spec.get("engine", "web"), status="running", records=[], expected=expected)
+        expected = [tuple(key) for key in report["expected"]]
+        cases = {case["id"]: case for case in spec["cases"]}
         args = SimpleNamespace(**body.model_dump(exclude={"expected_version", "repeat"}),
             currency="unknown", input_price=None, output_price=None, execution_mode="team")
         status = "failed"
         try:
-            if spec.get("engine") == "godot":
-                # Keep the exact problem statements, grading coordinates, seed and oracle with the report.
-                _write_json(output / "suite.json", spec)
+            if report["resumes"]:
+                report["records"] = await asyncio.to_thread(skill_trials.completed_trials, output, report)
+            done = {(row["case"], row["repetition"], row["arm"]) for row in report["records"]}
+            report.update(status="running")
+            for field in ("gate", "finished_at", "error_type"):
+                report.pop(field, None)
             _write_json(output / "report.json", report)
-            for rep in range(1, body.repeat + 1):
-                for case in (c for c in spec["cases"] if c["id"] in identity["development"] + identity["holdout"]):
-                    # Alternate execution order to reduce a systematic first-arm advantage.
-                    order = ("baseline", "candidate") if rep % 2 else ("candidate", "baseline")
-                    for arm in order:
-                        skill = candidate["baseline"] if arm == "baseline" else candidate["skill"]
-                        fields = {k: v for k, v in (skill or {}).items() if k in SkillInput.model_fields and k != "expected_version"}
-                        folder = output / f"{case['id']}-{rep}-{arm}"
-                        folder.mkdir()
-                        # An arm receives neither the other arm's work nor its grader results.
-                        def record_call(call, *, trial_arm=arm, trial_case=case["id"], trial_repeat=rep):
-                            UsageLedger(self.services.storage).record(pid, "skill_evaluation", call,
-                                candidate_id=candidate["id"], evaluation_id=eid, arm=trial_arm,
-                                case=trial_case, repetition=trial_repeat)
-                        result = await runner(case, spec, folder, executable, cfg, args,
-                                              skill=fields or None, on_model_call=record_call)
-                        result.update(arm=arm, repetition=rep)
-                        report["records"].append(result)
-                        _write_json(output / "report.json", report)
-            report["gate"] = gate(report["records"], expected, spec=spec)
+            for key in expected:
+                if key in done:
+                    continue
+                case, rep, arm = key
+                skill = candidate["baseline"] if arm == "baseline" else candidate["skill"]
+                fields = {k: v for k, v in (skill or {}).items() if k in SkillInput.model_fields and k != "expected_version"}
+                attempt, previous_calls, previous_tokens = skill_trials.prior_usage(output, key)
+                folder = skill_trials.trial_directory(output, key, attempt)
+                folder.mkdir()
+                calls = skill_trials.TrialCalls(folder)
+                def record_call(call):
+                    calls.finish(call)
+                    UsageLedger(self.services.storage).record(pid, "skill_evaluation", call,
+                        candidate_id=candidate["id"], evaluation_id=eid, arm=arm,
+                        case=case, repetition=rep, attempt=attempt)
+                trial_args = copy.copy(args)
+                trial_args.max_requests -= len(previous_calls)
+                trial_args.max_run_tokens -= previous_tokens or 0
+                if previous_tokens is None or min(trial_args.max_requests, trial_args.max_run_tokens) <= 0:
+                    result = dict(case=case, mode="live", success=False, run_status="interrupted",
+                        error_type="UnconfirmedUsage" if previous_tokens is None else "BudgetExhausted",
+                        model_requests=0, model_responses=0, usage_complete=True,
+                        usage=dict(prompt_tokens=0, completion_tokens=0))
+                else:
+                    # Web seed files are read from disk by the runner. Check the suite on
+                    # both sides of execution before giving this attempt a reusable receipt.
+                    if evaluation_suite(report["engine"])["sha256"] != spec["sha256"]:
+                        raise LibraryConflict("当前题集与本轮计划不同")
+                    result = await runner(cases[case], spec, folder, executable, cfg, trial_args, skill=fields or None,
+                                          on_model_call=record_call, on_model_start=calls.start)
+                    if evaluation_suite(report["engine"])["sha256"] != spec["sha256"]:
+                        raise LibraryConflict("评测期间题集已变化")
+                if previous_calls:
+                    result["prior_model_calls"] = previous_calls
+                result["trial_totals"] = skill_trials.trial_totals(result, previous_calls, previous_tokens)
+                result.update(arm=arm, repetition=rep, attempt=attempt)
+                if result.get("case") != case:
+                    raise ValueError("评测结果的题号与计划不符")
+                commit = asyncio.create_task(asyncio.to_thread(skill_trials.commit_trial, output, key, attempt, report["plan_sha"], result))
+                try:
+                    await asyncio.shield(commit)
+                except asyncio.CancelledError:
+                    await commit
+                    raise
+                report["records"].append(result)
+                _write_json(output / "report.json", report)
+            report["gate"] = gate(report["records"], expected, spec=spec, identity=report["harness"], limits=report["limits"])
             status = "evaluated"
         except BaseException as error:
             # Provider exception text can contain credentials. Never copy it into reports.
             report["error_type"] = type(error).__name__
             if isinstance(error, asyncio.CancelledError):
                 status = "interrupted"
-            report["gate"] = {"eligible": False, "reasons": ["评测中断或失败，需重新运行"]}
+            report["gate"] = {"eligible": False, "reasons": ["评测中断或失败，可继续本轮或重新评测"]}
         finally:
             report.update(status=status, finished_at=now())
             _write_json(output / "report.json", report)
             with self.services.storage._lock:
                 data = self.workspaces.get(pid)
                 item = self._candidate(data, candidate["id"])
-                item.update(status=status, version=item["version"] + 1, gate=report["gate"])
-                item["evaluations"].append(dict(id=eid, checksum=digest(report), status=status, finished_at=report["finished_at"]))
+                item.update(status=status, version=item["version"] + 1,
+                            gate={k: v for k, v in report["gate"].items() if k != "delivery_pairs"})
+                item["evaluations"].append(dict(id=eid, checksum=digest(report), status=status,
+                    engine=report["engine"], verdict=report["gate"].get("delivery_effect", {}).get("verdict"),
+                    finished_at=report["finished_at"]))
                 self.workspaces.save(pid, data)
 
-    def report(self, pid, cid):
+    def report(self, pid, cid, evaluation_id=None):
         data = self.workspaces.get(pid)
         item = self._candidate(data, cid)
-        eid = item.get("active_evaluation")
+        eid = evaluation_id or item.get("active_evaluation")
         if not eid:
             raise ValueError("此候选尚未执行评测")
+        if eid != item.get("active_evaluation") and not any(entry["id"] == eid for entry in item["evaluations"]):
+            raise KeyError(eid)
         path = safe_join(self._root(pid, cid), eid + "/report.json")
         report = json.loads(path.read_text("utf-8"))
         completed = next((e for e in item["evaluations"] if e["id"] == eid), None)
         if completed and completed["checksum"] != digest(report):
             raise ValueError("评测报告校验失败，不能发布")
+        return report
+
+    def failure_patterns(self, pid):
+        from .failure_patterns import analyze
+        report = analyze(self.services.storage, pid)
+        candidates = self.workspaces.get(pid).get("skill_candidates", [])
+        for pattern in report["patterns"]:
+            history = []
+            for item in candidates:
+                source = item.get("source_evidence") or {}
+                skill = item["skill"]
+                same_source = (source.get("project_id") == pid and source.get("engine") == pattern["engine"]
+                               and source.get("role") == pattern["role"])
+                explicit_role = pattern["role"] in skill.get("roles", [])
+                if not (same_source or explicit_role) or (skill["engines"] and pattern["engine"] not in skill["engines"]):
+                    continue
+                for entry in item["evaluations"]:
+                    if entry.get("engine", pattern["engine"]) == pattern["engine"]:
+                        history.append(dict(candidate_id=item["id"], candidate_name=skill["name"],
+                            evaluation_id=entry["id"], finished_at=entry.get("finished_at", ""), verdict=entry.get("verdict")))
+            pattern["comparisons"] = sorted(history, key=lambda e: e["finished_at"], reverse=True)
+        return report
+
+    def report_details(self, pid, cid, evaluation_id=None):
+        report = self.report(pid, cid, evaluation_id)
+        # Older immutable reports can still be viewed after a candidate is re-evaluated.
+        decision = report.get("gate") or {}
+        if "delivery_effect" not in decision and report.get("expected") and report.get("harness"):
+            spec = evaluation_suite(report.get("engine", "web"))
+            original_suite = spec["sha256"] == report["harness"].get("suite")
+            measured = gate(report["records"], list(map(tuple, report["expected"])), spec=spec if original_suite else None,
+                            identity=report["harness"], limits=report.get("limits"))
+            pairs = measured["delivery_pairs"]
+            if not original_suite:
+                # Keep the actual historical assertions visible when the old rubric is unavailable.
+                for pair in pairs:
+                    pair.update(comparable=False, verdict="证据不足")
+            report["derived_delivery"] = dict(delivery_pairs=pairs, delivery_effect=measured["delivery_effect"] if original_suite
+                                              else delivery_effect(pairs, len(report["expected"]) // 2, valid_plan=False))
         return report
 
     def publish(self, pid, cid, version):
@@ -309,7 +458,11 @@ class SkillDevelopment:
                 raise LibraryConflict("评测条件或候选已变化，请重新评测")
             expected = [(case, rep, arm) for case in identity["development"] + identity["holdout"]
                         for rep in range(1, report["limits"]["repeat"] + 1) for arm in ("baseline", "candidate")]
-            decision = gate(report["records"], expected, spec=spec)
+            if report.get("plan_sha"):
+                checked = skill_trials.completed_trials(self._root(pid, cid) / report["id"], report)
+                if checked != report["records"]:
+                    raise ValueError("已完成题组与评测报告不符")
+            decision = gate(report["records"], expected, spec=spec, identity=identity)
             if not decision["eligible"]:
                 raise ValueError("；".join(decision["reasons"]))
             body = WorkspaceSkillInput(**item["skill"], expected_version=(item["baseline"] or {}).get("version"))

@@ -62,10 +62,11 @@ def gallery_page(title, description, games):
         name = html.escape(game['title'])
         summary = html.escape(game['description'] or '打开作品，开始体验。')
         label = '免费试玩版' if game['scope'] == 'trial' else '公开完整版'
+        platform = f"{game['dimension'].upper()} · WEB" if game.get('dimension') else 'WEB'
         art = (f'<img src="./{game["cover"]}" alt="" loading="lazy">' if game.get('cover')
                else f'<strong>{html.escape(game["title"][:2])}</strong>')
         cards.append(f'''<a class="card" data-scope="{game['scope']}" href="./{game['entry']}" aria-label="试玩：{name}">
-<div class="art tone-{index % 4}" aria-hidden="true"><span class="dimension">{game['dimension'].upper()} · WEB</span>{art}</div>
+<div class="art tone-{index % 4}" aria-hidden="true"><span class="dimension">{platform}</span>{art}</div>
 <div class="body"><span class="scope">{label}</span><h2>{name}</h2><p>{summary}</p><div class="card-footer"><span>版本 {game['revision'][:12]}</span><span class="play">立即试玩 ↗</span></div></div></a>''')
     return f'''<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
@@ -74,6 +75,6 @@ def gallery_page(title, description, games):
 <section class="hero"><div class="eyebrow">MADE TO BE PLAYED</div><h1>{html.escape(title)}</h1><p>{html.escape(description)}</p></section>
 <div class="toolbar"><label class="search" for="search">找一个想玩的游戏<input id="search" type="search" placeholder="搜索作品名称或简介" aria-controls="games"></label><label for="scope">公开内容<select id="scope" aria-controls="games"><option value="all">全部作品</option><option value="trial">免费试玩版</option><option value="full">公开完整版</option></select></label></div>
 <p id="count" class="count" role="status">{len(games)} 个作品</p><div id="games" class="grid" tabindex="-1">{''.join(cards)}</div>
-<div id="empty" class="empty" hidden><h2>没有找到匹配的作品</h2><p>试试其他关键词，或查看全部作品。</p><button id="reset" type="button">清除筛选</button></div>
+<div id="empty" class="empty"{' hidden' if games else ''}><h2>{'没有找到匹配的作品' if games else '暂时没有已发布的作品'}</h2><button id="reset" type="button"{'' if games else ' hidden'}>清除筛选</button></div>
 <noscript><p>搜索需要启用 JavaScript。下方作品链接仍可直接打开。</p></noscript>
 <footer>使用若境创作 · 每个作品均为固定版本<br>选择作品进入游戏，无需安装创作工具。</footer></main></body></html>'''

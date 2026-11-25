@@ -1,13 +1,22 @@
 import { useEffect, useRef, useState } from 'react'
 import { Copy, Download, ExternalLink, Eye, Heart, LoaderCircle, MessageCircle, Pencil, Play, Plus, Send, Store, Tag, Trash2, Upload } from 'lucide-react'
-import { api, coreUrl, errMsg } from '../api'
-import type { CommunityPost, Comment, CoverChoice, Project } from '../types'
+import { api, coreUrl, errMsg, saveDownload } from '../api'
+import type { CommunityPost, CommunityRelease, Comment, CoverChoice, Project } from '../types'
 import { hasWebDelivery, publicationInfo, type PublicationInfo } from '../publishing'
 import { engineIcon, fmtPrice, useToast, type Tab } from '../ui'
 import Modal from './Modal'
 import CoverPicker from './CoverPicker'
 import { ResourceLink } from './Resource'
 import './community.css'
+
+function isLoopbackShareUrl(value: string) {
+  try {
+    const hostname = new URL(value).hostname.toLowerCase()
+    return hostname === 'localhost' || hostname.endsWith('.localhost') || /^127\.\d+\.\d+\.\d+$/.test(hostname) || hostname === '[::1]'
+  } catch {
+    return false
+  }
+}
 
 type CommunityPageProps = {
   projects: Project[]
@@ -86,7 +95,7 @@ export default function CommunityPage({ projects, onOpenProject, initialProjectI
   }
 
   const handleDelete = async (post: CommunityPost) => {
-    if (!window.confirm(`撤下作品「${post.title}」？评论会一并删除，所有分享链接都会失效，项目本身不受影响。`)) return
+    if (!window.confirm(`撤下作品「${post.title}」？分享链接会失效，作品的评论、玩家账号、云存档、成绩和房间会一并删除。`)) return
     try {
       await api.deletePost(post.id)
       setPosts((prev) => prev.filter((p) => p.id !== post.id))
@@ -103,7 +112,8 @@ export default function CommunityPage({ projects, onOpenProject, initialProjectI
     <div className="page">
       <div className="page-head">
         <h1>社区</h1>
-        <p>发布 Web 或 DSL 游戏版本并分享链接。作品资料保存在本机。</p>
+        <p>发布 Web 或 DSL 游戏版本。作品资料保存在本机，链接的外部访问范围取决于 Core 的网络部署。</p>
+        <ResourceLink className="btn" href="/community/play" target="_blank"><ExternalLink size={16} />浏览公开作品</ResourceLink>
         <button className="primary" onClick={() => setComposer({ mode: 'publish' })} disabled={loading || !!error || !projects.some(hasWebDelivery)}>
           <Plus size={16} />
           发布作品
@@ -418,8 +428,22 @@ function PostDetailDialog({
   const [submitting, setSubmitting] = useState(false)
   const [exporting, setExporting] = useState(false)
   const [copied, setCopied] = useState(false)
+  const [playerDownload, setPlayerDownload] = useState<string | null>(null)
   const notify = useToast()
   const shareUrl = post.share_url || post.latest_release?.url
+  const localOnlyShare = shareUrl ? isLoopbackShareUrl(shareUrl) : false
+
+  const downloadPlayer = async (release: CommunityRelease) => {
+    setPlayerDownload(release.id)
+    try {
+      saveDownload(await api.downloadPlayerRelease(post.id, release.id), `${post.id}-${release.version}-player.zip`)
+      notify('已下载玩家包，解压后按 README 启动')
+    } catch (error) {
+      notify(errMsg(error))
+    } finally {
+      setPlayerDownload(null)
+    }
+  }
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -463,10 +487,11 @@ function PostDetailDialog({
 
         {post.latest_release && <section className="community-share">
           <div className="community-share-info">
-            <strong>在线版本 · {post.latest_release.scope === 'trial' ? '免费试玩' : '完整游戏'}</strong>
+            <strong>试玩链接 · {post.latest_release.scope === 'trial' ? '免费试玩' : '完整游戏'}</strong>
             <ResourceLink href={shareUrl} target="_blank" rel="noreferrer" className="community-share-link">
               {shareUrl}
             </ResourceLink>
+            <small>{localOnlyShare ? '此地址默认只能在运行若境的电脑访问。' : '链接访问范围取决于 Core 的部署和网络配置。'}</small>
             <small>版本 {post.latest_release.revision.slice(0, 12)} · {new Date(post.latest_release.created_at).toLocaleString('zh-CN')}</small>
           </div>
           <button type="button" className="btn" onClick={() => {
@@ -477,6 +502,9 @@ function PostDetailDialog({
             }).catch(() => notify('复制失败，请选中分享链接后复制'))
           }}>{copied ? <><Copy size={14} />已复制</> : <><Copy size={14} />复制链接</>}</button>
           <ResourceLink className="btn" href={shareUrl} target="_blank" rel="noreferrer"><ExternalLink size={14} />打开</ResourceLink>
+          <button type="button" className="btn" disabled={!!playerDownload} onClick={() => post.latest_release && void downloadPlayer(post.latest_release)}>
+            <Download size={14}/>{playerDownload === post.latest_release.id ? '正在打包…' : '下载玩家包'}
+          </button>
         </section>}
 
         {!!post.releases?.length && <details className="community-release-history">
@@ -484,6 +512,7 @@ function PostDetailDialog({
           <ul>{post.releases.map((release) => <li key={release.id}>
             <span>{release.version} · {release.scope === 'trial' ? '试玩版' : '完整游戏'} · {release.revision.slice(0, 12)}</span>
             {release.url && <ResourceLink href={release.url} target="_blank" rel="noreferrer" aria-label={`打开版本 ${release.version}`}><ExternalLink size={14} /></ResourceLink>}
+            <button type="button" className="icon-button" disabled={!!playerDownload} aria-label={`下载 ${release.version} 玩家包`} onClick={() => void downloadPlayer(release)}><Download size={14}/></button>
             <small>{new Date(release.created_at).toLocaleString('zh-CN')}</small>
           </li>)}</ul>
         </details>}
@@ -492,7 +521,7 @@ function PostDetailDialog({
           <div>
             <strong><Store size={15} />Vibe Pay 商店</strong>
             <p>
-              {!post.project_available ? '原项目已被移除，无法试玩或导出商店。'
+              {!post.project_available ? '原项目已被移除，商店导出已停用。'
                 : post.price_cents === null ? '尚未配置商品。到商业化页填写价格与售后联系方式后即可导出。'
                 : post.store_ready ? `完整版定价 ${fmtPrice(post.price_cents)}，可导出独立商店包部署收款。`
                 : `完整版定价 ${fmtPrice(post.price_cents)}，但工程尚不满足导出条件，请到商业化页查看。`}

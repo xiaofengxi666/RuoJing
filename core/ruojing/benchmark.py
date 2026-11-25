@@ -9,7 +9,8 @@ import json
 import platform
 import shutil
 import time
-from collections import Counter
+from collections import Counter, defaultdict
+from datetime import datetime
 from pathlib import Path
 
 from .cassette import CassetteModel
@@ -73,6 +74,8 @@ def validate_task_inputs(spec, args):
     comparing = getattr(args, "cloud_wiki", "off") == "compare" or any(getattr(args, key, None) for key in
                     ("compare_harness", "compare_web_skill", "compare_agent_settings"))
     baseline_version = getattr(args, "baseline_skill_version", None)
+    if getattr(args, "candidate_web_skill", None) and not getattr(args, "compare_web_skill", None):
+        raise ValueError("--candidate-web-skill 须与 --compare-web-skill 一起使用")
     if baseline_version is not None and (baseline_version < 1 or not getattr(args, "compare_web_skill", None)):
         raise ValueError("--baseline-skill-version 必须是正整数，且须与 --compare-web-skill 一起使用")
     if (getattr(args, "mode", "self-check") == "live" and comparing and required_cases
@@ -194,12 +197,15 @@ def scenarios(device, groups):
         return dict(action="key", key="Arrow" + direction.title(), label=label, duration_ms=30,
                     expect=dict(area=area, path=path, value=value))
 
+    def frozen_move(direction, label, path):
+        step = move(direction, label, path=path)
+        step["expect"].update(operator="unchanged", value=None)
+        if device == "mobile":
+            step["allow_blocked"] = True
+        return step
+
     result = []
     if "core" in groups:
-        frozen = move("left", "frozen-after-win", path="x", value=2)
-        frozen["expect"].update(operator="unchanged", value=None)
-        if device == "mobile":
-            frozen["allow_blocked"] = True
         steps = [button("start", "start", "start", value="playing"),
                  move("left", "boundary", path="moves", value=0),
                  move("right", "move-right"), move("right", "advance", "progress", "x", 2),
@@ -207,7 +213,7 @@ def scenarios(device, groups):
                  move("down", "win", "ending", "phase", "won"),
                  dict(action="inspect", label="visible-win", duration_ms=0,
                       expect=dict(area="ending", source="text", operator="contains", value="won")),
-                 frozen,
+                 frozen_move("left", "frozen-after-win", "x"),
                  button("restart", "restart-win", "restart", value="playing"),
                  inspect("reset-moves", "restart", "moves", 0),
                  inspect("reset-x", "restart", "x", 0), inspect("reset-y", "restart", "y", 0),
@@ -219,7 +225,8 @@ def scenarios(device, groups):
         result.append(PlayScenario(name="pause", device=device, steps=[
             button("start", "start", "start", value="playing"), move("right", "move"),
             button("pause", "pause", "controls", value="paused"),
-            move("down", "ignore-while-paused", path="y", value=0),
+            frozen_move("down", "ignore-while-paused", "y"),
+            inspect("paused-x", "progress", "x", 1), inspect("paused-y", "progress", "y", 0),
             inspect("keep-moves", "progress", "moves", 1),
             button("resume", "resume", "controls", value="playing"),
             move("right", "continue", "progress", "x", 2), move("down", "down", path="y", value=1),
@@ -257,15 +264,27 @@ def scenarios(device, groups):
     return result
 
 
+def expected_check_names(groups):
+    names = set()
+    for device in ("desktop", "mobile"):
+        for scenario in scenarios(device, groups):
+            prefix = f"{device}/{scenario.name}/"
+            names.update(prefix + step.label for step in scenario.steps if step.expect)
+            names.update(prefix + name for name in ("layout", "touch-targets", "controls-in-viewport", "runtime"))
+    if "module-contract" in groups:
+        names.add("contract/main-preserved")
+    return names
+
+
 async def evaluate(browser, root, output, groups):
-    results, checks = [], {}
+    results = []
+    checks = {name: False for name in expected_check_names(groups)}
     for device in ("desktop", "mobile"):
         for scenario in scenarios(device, groups):
             folder = output / f"{device}-{scenario.name}"
             result = await run_scenario(browser, root, folder, scenario)
             # Populate absent checks as failures: a crash cannot shrink the denominator.
             prefix = f"{device}/{scenario.name}/"
-            checks.update({prefix + step.label: False for step in scenario.steps if step.expect})
             checks.update({prefix + check["label"]: bool(check["passed"]) for check in result["checks"]})
             observations = [result.get("initial", {}), *(step.get("observation", {}) for step in result["steps"])]
             width = scenario.width or (390 if device == "mobile" else 1440)
@@ -312,7 +331,7 @@ async def evaluate(browser, root, output, groups):
 
 def regression(before, after):
     previously_passed = [key for key, passed in (before or {}).get("checks", {}).items() if passed]
-    failed = [key for key in previously_passed if not after.get("checks", {}).get(key, False)]
+    failed = sorted(key for key in previously_passed if not after.get("checks", {}).get(key, False))
     return {"eligible_checks": len(previously_passed), "regressed_checks": failed,
             "rate": len(failed) / len(previously_passed) if previously_passed else None}
 
@@ -326,7 +345,7 @@ def _transient_before_output(error):
 
 
 class MeteredModel:
-    def __init__(self, config, limit, *, on_call=None, retry_transient=False):
+    def __init__(self, config, limit, *, on_call=None, on_start=None, retry_transient=False):
         config = {"truncation_max_tokens": DEFAULTS["llm"]["truncation_max_tokens"], **config}
         self.client = OpenAICompatible(lambda: config, retries=0, stream_retries=0, rate_retries=0, timeout=120)
         self.limit, self.calls, self.responses = limit, 0, 0
@@ -337,6 +356,8 @@ class MeteredModel:
         self.default_model = config.get("model", "unknown")
         self.by_model = {}
         self.config, self.on_call, self.call_records = config, on_call, []
+        self.on_start = on_start
+        self.observe_request = None
 
     async def chat(self, messages, tools=None, **kwargs):
         first_request = self.calls + 1
@@ -378,10 +399,14 @@ class MeteredModel:
                       pricing=price_snapshot(self.config, name))
         if retry_of is not None:
             record["retry_of"] = retry_of
+        if self.on_start is not None:
+            self.on_start(record)
         started = time.monotonic()
         try:
             result = await tracked_chat(record, self.client, messages, tools, include_parent=True, **kwargs)
             record["status"] = "completed"
+            if self.observe_request is not None:
+                record["configuration_inputs"] = self.observe_request(messages, tools)
             for key in ("prompt_tokens", "completion_tokens"):
                 value = result.usage.get(key)
                 if type(value) is int and value >= 0:
@@ -449,6 +474,60 @@ def estimate_cost(usage, complete, input_price, output_price, *, cached_tokens=N
     return round((incoming + usage["completion_tokens"] * output_price) / 1_000_000, 8)
 
 
+def run_observations(run, events):
+    """Use published reports and started maker tasks, including superseded recovery work."""
+    tools = Counter()
+    browser_runs = wrap_up_reminders = 0
+    regression_sources = Counter()
+    first_reports = {}
+    created = datetime.fromisoformat(run["created_at"])
+    for event in events:
+        kind, data = event["type"], event.get("data") or {}
+        if kind == "tool.started":
+            tools[data["tool"]] += 1
+            continue
+        if kind == "playtest.executed":
+            browser_runs += 1
+        elif kind == "playtest.regression":
+            regression_sources[data["source"]] += 1
+        elif kind == "agent.budget" and data.get("kind") == "web_wrap_up":
+            wrap_up_reminders += 1
+        if kind == "producer.handoff_review" and data.get("status") == "advice" and data.get("findings"):
+            sources = ["producer"]
+        elif kind == "peer_review.report" and data.get("issues"):
+            sources = ["peer_review"]
+        elif kind == "task.status" and data.get("termination_reason") != "experience_gate":
+            # The experience gate copies the playtester's issues into QA without running QA.
+            sources = [name for name in ("qa", "experience") if (data.get(name) or {}).get("issues")]
+        else:
+            continue
+        for source in sources:
+            if source not in first_reports:
+                seconds = (datetime.fromisoformat(event["ts"]) - created).total_seconds()
+                first_reports[source] = dict(seconds=round(seconds, 3), task_id=event.get("task_id") or data.get("task_id"))
+    rework = [t["id"] for t in run["tasks"] if t.get("started_at") and t["status"] != "skipped"
+              and (t.get("recovery_round") or "").startswith(("fix:", "replan:"))
+              and t["role"] not in {"qa", "playtester", "producer"} and not t.get("peer_review")]
+    reviews = run.get("handoff_reviews", [])
+    costs = [r.get("tokens") for r in reviews]
+    stage_calls, stage_sessions = defaultdict(list), defaultdict(set)
+    for session, calls in run.get("session_model_calls", {}).items():
+        for call in calls:
+            role = call.get("role") or session
+            stage_calls[role].append(call)
+            stage_sessions[role].add(session)
+    stages = {role: dict(sessions=len(stage_sessions[role]), requests=len(records), **{
+            key: sum(c[key] for c in records) if all(type(c.get(key)) is int and c[key] >= 0 for c in records) else None
+            for key in ("prompt_tokens", "completion_tokens")})
+        for role, records in stage_calls.items()}
+    return dict(play_game_calls=tools["play_game"], review_playtest_calls=tools["review_playtest"],
+                playtest_executions=browser_runs, regression_reuses=regression_sources["previous_task"],
+                regression_sources=dict(regression_sources), stage_usage=stages, wrap_up_reminders=wrap_up_reminders,
+                handoff_metrics=dict(first_reports=first_reports, review_count=len(reviews),
+                    rework_tasks=len(rework), rework_task_ids=rework,
+                    advisory_tokens=sum(costs) if all(type(cost) is int and cost >= 0 for cost in costs) else None))
+
+
 def _rollup(rows):
     modifications = [r for r in rows if r["kind"] != "create" and r.get("regression", {}).get("eligible_checks")]
     costs = [r.get("estimated_cost") for r in rows]
@@ -458,11 +537,19 @@ def _rollup(rows):
     total_tokens = (prompt_tokens + completion_tokens) if prompt_tokens is not None and completion_tokens is not None else None
     recovery = {name: sum(r[name] for r in rows) if rows and all(type(r.get(name)) is int and r[name] >= 0 for r in rows)
                 else None for name in ("repair_rounds", "replans", "repeated_failures", "session_resumes", "agent_sessions",
-                                       "play_game_calls", "review_playtest_calls", "discovery_rounds", "first_input_tokens")}
+                                       "play_game_calls", "review_playtest_calls", "playtest_executions", "regression_reuses",
+                                       "wrap_up_reminders", "discovery_rounds", "first_input_tokens")}
     # 服务商未逐次报告缓存命中时保持未知，不把缺失当作零命中。
     cached = (sum(r["cached_prompt_tokens"] for r in rows) if prompt_tokens is not None
               and all(type(r.get("cached_prompt_tokens")) is int for r in rows) else None)
     recovery.update(cached_prompt_tokens=cached, uncached_prompt_tokens=prompt_tokens - cached if cached is not None else None)
+    stage_usage = {}
+    for role in {role for row in rows for role in (row.get("stage_usage") or {})}:
+        calls = [row["stage_usage"][role] for row in rows if role in (row.get("stage_usage") or {})]
+        stage_usage[role] = dict(requests=sum(call["requests"] for call in calls),
+            sessions=sum(call["sessions"] for call in calls), **{
+                key: sum(call[key] for call in calls) if all(type(call.get(key)) is int for call in calls) else None
+                for key in ("prompt_tokens", "completion_tokens")})
     oracle_missing = sum(r.get("error_type") == "OracleUnavailable" or (r.get("after") or {}).get("evaluated") is False
                          for r in rows)
     return {"attempts": len(rows), "successes": sum(bool(r.get("success")) for r in rows),
@@ -472,6 +559,7 @@ def _rollup(rows):
             "regression_rate": sum(bool(r["regression"]["regressed_checks"]) for r in modifications) / len(modifications)
             if modifications and not oracle_missing else None,
             "human_interventions": sum(r.get("human_interventions", 0) for r in rows),
+            "stage_usage": stage_usage if rows and all(isinstance(r.get("stage_usage"), dict) for r in rows) else None,
             "model_requests": sum(r.get("model_requests", 0) for r in rows),
             "prompt_tokens": prompt_tokens, "completion_tokens": completion_tokens, "total_tokens": total_tokens,
             "knowledge_reads": sum(r.get("knowledge_reads_count", 0) for r in rows),
@@ -510,14 +598,17 @@ def summarize(records):
             "knowledge_comparison": comparison}
 
 
-async def run_case(case, spec, output, browser, config, args, knowledge_mode="off", *, skill=None, on_model_call=None,
-                   harness=None, agent_overrides=None, game_wiki_revision=None):
+async def run_case(case, spec, output, browser, config, args, knowledge_mode="off", *, skill=None, on_model_call=None, on_model_start=None,
+                   harness=None, agent_overrides=None, game_wiki_revision=None, controlled_provider=None, observe_request=None):
     started = time.monotonic()
     engine = spec.get("engine", "web")
     godot = engine == "godot"
     if godot:
         from . import godot_skill_benchmark
-    meter = model = MeteredModel(config, args.max_requests, on_call=on_model_call)
+    meter = model = MeteredModel(config, args.max_requests, on_call=on_model_call, on_start=on_model_start)
+    if controlled_provider is not None:
+        meter.client = controlled_provider
+    meter.observe_request = observe_request
     cassette = getattr(args, "cassette_path", None)
     if cassette:
         model = CassetteModel(model, cassette, mode=getattr(args, "cassette_mode", "replay"),
@@ -535,7 +626,8 @@ async def run_case(case, spec, output, browser, config, args, knowledge_mode="of
     svc.reload()
     team = Team(svc)
     replayed = getattr(args, "cassette_mode", "") == "replay"
-    record = {"case": case["id"], "kind": case["kind"], "engine": engine, "mode": "live", "knowledge_mode": knowledge_mode,
+    record = {"case": case["id"], "kind": case["kind"], "engine": engine,
+              "mode": "controlled" if controlled_provider is not None else "live", "knowledge_mode": knowledge_mode,
               "game_wiki_enabled": game_wiki_revision is not None, "game_wiki_revision": game_wiki_revision,
               "execution_mode": getattr(args, "execution_mode", "team"), "task_models": task_models,
               "quality": getattr(args, "quality", "medium"),
@@ -609,9 +701,7 @@ async def run_case(case, spec, output, browser, config, args, knowledge_mode="of
         record["run_status"] = run["status"]
         if run.get("pause_reason"):
             record["pause_reason"] = run["pause_reason"]
-        started_tools = Counter(event["data"]["tool"] for event in svc.storage.iter_run_events(pid, run["id"])
-                                if event["type"] == "tool.started")
-        record.update(play_game_calls=started_tools["play_game"], review_playtest_calls=started_tools["review_playtest"])
+        record.update(run_observations(run, svc.storage.iter_run_events(pid, run["id"])))
         record["discovery_rounds"] = sum(call.get("discovery_round") is True for calls in
                                          run.get("session_model_calls", {}).values() for call in calls)
         failures = refresh_failures(run)
@@ -829,9 +919,14 @@ async def execute(args, config=None):
                             engines=builtin["engines"], instructions=builtin["instructions"], activation="always")
         candidate = method.model_dump(exclude={"expected_version"})
         baseline = SkillInput(**{**candidate, "instructions": Path(baseline_path).read_text("utf-8-sig")})
+        candidate_version = builtin["version"]
+        if proposed := getattr(args, "candidate_web_skill", None):
+            draft = SkillInput(**{**candidate, "instructions": Path(proposed).read_text("utf-8-sig")})
+            candidate = draft.model_dump(exclude={"expected_version"})
+            candidate_version += 1
         skill_methods = {"baseline": dict(baseline.model_dump(exclude={"expected_version"}), id=builtin["id"],
                                           version=getattr(args, "baseline_skill_version", None) or 1),
-                         "candidate": dict(candidate, id=builtin["id"], version=builtin["version"])}
+                         "candidate": dict(candidate, id=builtin["id"], version=candidate_version)}
         snapshots["candidate"] = snapshots["baseline"]
         validations["candidate"] = validations["baseline"]
     settings_arms = None
@@ -901,7 +996,8 @@ async def execute(args, config=None):
             report["wiki_comparison"] = comparison(report["records"], expected, harnesses, condition_sha, runtime, spec["sha256"],
                                                   wiki_comparison=True)
         elif comparing:
-            report["harness_comparison"] = comparison(report["records"], expected, harnesses, condition_sha, runtime, spec["sha256"])
+            report["harness_comparison"] = comparison(report["records"], expected, harnesses, condition_sha, runtime,
+                                                      spec["sha256"], limits=frozen_conditions)
         save(output / "report.json", report)
         _atomic_write(output / "report.md", markdown(report).encode("utf-8"))
 

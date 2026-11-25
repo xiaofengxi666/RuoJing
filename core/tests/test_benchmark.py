@@ -10,6 +10,20 @@ from ruojing.llm import ChatResult, LLMError
 from ruojing.services import Services
 
 
+def test_stage_usage_and_regression_reuses_reflect_actual_events():
+    from ruojing.benchmark import run_observations
+    call = dict(role="qa", prompt_tokens=10, completion_tokens=3)
+    run = dict(created_at="2026-11-25T00:00:00", tasks=[], session_model_calls={
+        "task:review": [call, call], "task:recheck": [{**call, "completion_tokens": None}]})
+    events = [dict(type=kind, data=data) for kind, data in [
+        ("tool.started", {"tool": "play_game"}), ("playtest.executed", {}), ("playtest.executed", {}),
+        ("playtest.regression", {"source": "previous_task"}), ("playtest.regression", {"source": "current_task"}),
+        ("playtest.regression", {"source": "fresh"}), ("agent.budget", {"kind": "web_wrap_up"})]]
+    row = run_observations(run, events)
+    assert row["stage_usage"]["qa"] == dict(sessions=2, requests=3, prompt_tokens=30, completion_tokens=None)
+    assert (row["play_game_calls"], row["playtest_executions"], row["regression_reuses"], row["wrap_up_reminders"]) == (1, 2, 1, 1)
+
+
 def test_suite_fixed_tasks_and_seed_fault(tmp_path):
     spec = suite()
     assert {case['kind'] for case in spec['cases']} == {'create', 'feature', 'fix'}
@@ -46,6 +60,16 @@ def test_mobile_and_module_tasks_have_independent_inputs_and_assertions(tmp_path
     (tmp_path / 'oracle/src/main.js').write_text('// changed main module', encoding='utf-8')
     result = asyncio.run(evaluate('unused', tmp_path / 'oracle', tmp_path / 'checks', ['module-contract']))
     assert not result['passed']
+
+
+def test_paused_touch_may_be_blocked_only_for_the_no_movement_check():
+    [pause] = scenarios("mobile", ["pause"])
+    [blocked] = [step for step in pause.steps if step.allow_blocked]
+    assert (blocked.label, blocked.action, blocked.expect.path, blocked.expect.operator) == (
+        "ignore-while-paused", "touch", "y", "unchanged")
+    assert {step.expect.path: step.expect.value for step in pause.steps
+            if step.label in {"paused-x", "paused-y", "keep-moves"}} == {"x": 1, "y": 0, "moves": 1}
+    assert any(step.label == "win-after-resume" and step.expect.value == "won" for step in pause.steps)
 
 
 def test_mobile_viewport_expansion_cannot_hide_layout_or_offscreen_controls(tmp_path, monkeypatch):

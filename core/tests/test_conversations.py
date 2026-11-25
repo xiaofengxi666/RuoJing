@@ -85,6 +85,44 @@ def test_snapshot_only_contains_earlier_submissions_and_live_corrections(project
     assert "尚未执行的后续要求" not in snapshot["text"]
 
 
+def test_chat_search_full_fields_paging_and_legacy_isolation(project, monkeypatch):
+    store, pid = project
+    chats = store.conversations
+    cid = chats.active_id(pid)
+    needle = "Mix_100%中文"
+    text = "长文本" * 500 + needle
+    for key, fields in [
+        ("prompt", {"prompt": text}), ("summary", {"result": text}), ("plan", {"proposal": {"plan": {"summary": text}}}),
+        ("error", {"tasks": [{"id": "t", "title": "任务", "status": "failed", "error": text}]}),
+        ("steering", {"steering": [dict(text=text, status="consumed")]}),
+    ]:
+        save_turn(store, pid, "run_" + key, cid=cid, **fields)
+    legacy = dict(id="run_legacy", project_id=pid, prompt=needle, status="completed", tasks=[], created_at="2000")
+    store.save_run(legacy)
+    save_turn(store, pid, "run_withdrawn", steering=[dict(text=needle, status="withdrawn")])
+    other = chats.create(pid)["active_id"]
+    save_turn(store, pid, "run_hidden", cid=other, result=needle)
+    # Search uses only the rebuilt index and doesn't reopen source runs to produce excerpts.
+    store.rebuild_run_index()
+    monkeypatch.setattr(store, "_load_run_file", lambda *_a, **_kw: pytest.fail("search opened a run"))
+    first = chats.page(pid, cid, search=needle.lower(), limit=2)
+    with pytest.raises(ValueError, match="游标"):
+        chats.page(pid, cid, search="another", cursor=first["next_cursor"])
+    with pytest.raises(ValueError, match="游标"):
+        chats.page(pid, other, search=needle.lower(), cursor=first["next_cursor"])
+    hits = []
+    page = first
+    while True:
+        hits.extend(page["items"])
+        if not page["next_cursor"]:
+            break
+        page = chats.page(pid, cid, search=needle.lower(), limit=2, cursor=page["next_cursor"])
+    assert [hit["id"] for hit in hits] == ["run_steering", "run_error", "run_plan", "run_summary", "run_prompt", "run_legacy"]
+    assert {hit["field"] for hit in hits} == {"prompt", "summary", "plan", "error", "steering"}
+    assert all(needle in hit["excerpt"] and len(hit["excerpt"]) < 180 for hit in hits)
+    assert chats.page(pid, cid, search="mixA100Z中文")["items"] == []
+
+
 def test_rebuilt_index_recalls_old_correction_and_drops_withdrawn_text(project):
     store, pid = project
     for index in range(7):
@@ -200,6 +238,9 @@ def test_chat_api_switching_and_project_associations(services, monkeypatch):
         pid = svc.storage.create_project("合成聊天 API", "web", "2d")["id"]
         root = f"/api/projects/{pid}/conversations"
         original = client.get(root).json()["active_id"]
+        save_turn(svc.storage, pid, "run_search", cid=original, prompt="历史搜索")
+        assert client.get(f"{root}/{original}/search", params={"q": "搜索"}).json()["items"][0]["id"] == "run_search"
+        assert client.get(f"{root}/{original}/search", params={"q": "  "}).status_code == 400
         created = client.post(root, json={"source_id": original})
         assert created.status_code == 200
         selected = created.json()["active_id"]

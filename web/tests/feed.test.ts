@@ -7,6 +7,20 @@ const event = (type: string, task_id: string, data: Record<string, unknown>): Ru
   type, task_id, data, seq: 1, ts: '2026-10-10T10:00:00Z', project_id: 'p', run_id: 'r', agent: 'qa',
 })
 
+test('a running team receives the frozen decision evidence and its planned roles', () => {
+  const run = { tasks: [], context: { captured_at: 'earlier' } } as unknown as Run
+  const memories = [{ id: 'mem_jump', kind: 'decision', revision: 1, decision_links: [
+    { relation: 'adopted', run_id: 'previous', task_id: 'cliff' }] }]
+  const recalled = event('decisions.recalled', '', { project_memories: memories })
+  const saved = reduceRun(run, recalled)
+  assert.deepEqual(reduceRun(saved, recalled), saved)
+  const planned = reduceRun(saved, event('plan.created', '', { tasks: [
+    { id: 'cliff2', role: 'level_designer', decision_ids: ['mem_jump'] }] }))
+  assert.equal(planned.context?.captured_at, 'earlier')
+  assert.deepEqual(planned.context?.project_memories, memories)
+  assert.deepEqual(planned.tasks[0].decision_ids, ['mem_jump'])
+})
+
 test('committed Wiki search sources survive event replay without double counting', () => {
   const run = { tasks: [] } as unknown as Run
   const search = { id: 'wiki_1', query: 'Player', platform: 'godot', version: '4.7', revision: 'a'.repeat(40),
@@ -15,6 +29,17 @@ test('committed Wiki search sources survive event replay without double counting
   const updated = reduceRun(run, ev)
   assert.deepEqual(updated.game_wiki_searches, [search])
   assert.equal(reduceRun(updated, ev), updated)
+})
+
+test('producer advice replays once on a legacy run and leaves the QA verdict independent', () => {
+  const run = { tasks: [{ id: 'qa', qa: { passed: false } }] } as unknown as Run
+  const review = { id: 'check-1', task_id: 'build', status: 'advice', findings: [{ detail: '短跳距离不足' }] }
+  const ev = event('producer.handoff_review', '', review)
+  const updated = reduceRun(reduceRun(run, ev), ev)
+  assert.deepEqual(updated.handoff_reviews, [review])
+  assert.equal(updated.tasks, run.tasks)
+  assert.match((reduceFeed([], ev, () => '实现')[0] as { text: string }).text, /实现.*1 条建议/)
+  assert.deepEqual(reduceFeed([], event('producer.handoff_review', '', { ...review, status: 'unverified' }), () => ''), [])
 })
 
 test('fusion escalation appears in live plans and survives legacy events', () => {

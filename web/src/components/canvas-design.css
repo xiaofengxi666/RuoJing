@@ -187,35 +187,6 @@
 .cv-map-pin[data-lane='hidden'] svg {
   color: #8b5cf6;
 }
-.cv-tilemap-tools {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 5px;
-}
-.cv-tilemap-tools button {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  border: 1px solid var(--border);
-  background: var(--surface);
-  color: var(--text);
-  border-radius: 6px;
-  padding: 4px 8px;
-  font-size: 12px;
-}
-.cv-tilemap-tools button[aria-pressed='true'] {
-  border-color: var(--brand);
-  background: var(--brand-soft);
-}
-.cv-terrain-swatch {
-  width: 12px;
-  height: 12px;
-  border-radius: 3px;
-  border: 1px solid rgba(0, 0, 0, 0.18);
-}
-.cv-tilemap-box {
-  height: auto;
-}
 .cv-tilemap {
   display: block;
   width: 100%;
@@ -228,13 +199,6 @@
   border: 2px dashed #e5484d;
   background: rgba(229, 72, 77, 0.14);
   pointer-events: none;
-}
-.cv-tilemap-settings {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  border-top: 1px solid var(--border);
-  padding-top: 12px;
 }
 .cv-import-row {
   display: grid;
@@ -777,26 +741,7 @@
   background: var(--surface);
 }
 
-/* ---- 地图：分组工具栏、剧情路线 ----------------------------------------------------------- */
-.cv-tilemap-tools {
-  gap: 8px;
-}
-.cv-tilemap-group {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 5px;
-  padding: 5px 8px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--surface);
-}
-.cv-tilemap-group-title {
-  color: var(--text-2);
-  font-size: 11px;
-  font-weight: 600;
-  padding-inline-end: 2px;
-}
+/* ---- 地图剧情路线 ------------------------------------------------------------------------- */
 .cv-map-route {
   position: absolute;
   inset: 0;

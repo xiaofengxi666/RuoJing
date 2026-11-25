@@ -95,6 +95,13 @@ def role_of(messages):
 
 
 @pytest.fixture
+def team_cli_peer(monkeypatch):
+    command = (sys.executable, "-u", str(Path(__file__).parent / "fixtures" / "team_cli.py"))
+    monkeypatch.setattr("ruojing.runtime.codex_agent.codex_app_server_command", lambda: command)
+    monkeypatch.setattr("ruojing.runtime.claude_code.claude_code_command", lambda _: command)
+
+
+@pytest.fixture
 def services(tmp_path):
     from ruojing import tools  # noqa: F401
     from ruojing.services import Services

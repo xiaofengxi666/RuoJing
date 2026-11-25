@@ -1,10 +1,54 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { mergeRunSummaries, RunHistoryPages } from '../src/run-history.ts'
-import type { RunPage, RunSummary } from '../src/types.ts'
+import { mergeRunSummaries, RunActivityHistory, RunHistoryPages } from '../src/run-history.ts'
+import type { RuoEvent, RunPage, RunSummary } from '../src/types.ts'
 
 const row = (id: string) => ({ id, created_at: '2026-01-01', status: 'completed' } as RunSummary)
 const page = (ids: string[], cursor: string | null = null): RunPage => ({ items: ids.map(row), next_cursor: cursor })
+const event = (seq: number, type: string, data: RuoEvent['data']): RuoEvent => ({
+  seq, type, data, project_id: 'p', run_id: 'r', task_id: 't', agent: 'a', ts: '2026-01-01',
+})
+
+test('older event pages pair tool calls and retain new live events without duplicates', () => {
+  const history = new RunActivityHistory()
+  const title = () => '测试'
+  const end = event(4, 'tool.completed', { call_id: 'c', tool: 'read', ok: true, output: 'result' })
+  history.merge([end], 4, title)
+  assert.equal(history.append(end, title), false)
+  history.append(event(6, 'agent.delta', { text: '新消息' }), title)
+  history.merge([event(2, 'tool.started', { call_id: 'c', tool: 'read', arguments: 'args' }), end], null, title)
+  assert.deepEqual(history.items.map(it => it.id), ['2', '6'])
+  const tool = history.items[0]
+  assert.ok(tool.kind === 'tool' && tool.done && tool.arguments === 'args' && tool.output === 'result')
+  assert.equal(history.before, null)
+})
+
+test('explicit history can include more than 2000 visible records', () => {
+  const history = new RunActivityHistory()
+  const title = () => ''
+  history.readingHistory = true
+  history.merge(Array.from({ length: 2100 }, (_, i) => event(i + 2, 'log', { message: 'entry' })), 2, title)
+  history.append(event(2102, 'log', { message: 'live' }), title)
+  history.merge([event(1, 'log', { message: 'first' })], null, title)
+  assert.equal(history.items[0].id, '1')
+  assert.equal(history.items.length, 2102)
+})
+
+test('trimming a long live stream preserves the full pending response and history paging deduplicates its prefix', () => {
+  const history = new RunActivityHistory()
+  const title = () => ''
+  const chunks = Array.from({ length: 2601 }, (_, i) => `part-${i};`)
+  chunks.forEach((text, i) => history.append(event(i + 1, 'agent.delta', { text }), title))
+  const [stream] = history.items
+  assert.ok(stream?.kind === 'text' && stream.streaming)
+  assert.equal(stream.text, chunks.join(''))
+
+  history.readingHistory = true
+  history.merge(Array.from({ length: 500 }, (_, i) => event(i + 1, 'agent.delta', { text: chunks[i] })), 1, title)
+  const [afterPage] = history.items
+  assert.ok(afterPage?.kind === 'text' && afterPage.streaming)
+  assert.equal(afterPage.text, chunks.join(''))
+})
 function deferred<T>() {
   let resolve!: (value: T) => void
   let reject!: (error: Error) => void

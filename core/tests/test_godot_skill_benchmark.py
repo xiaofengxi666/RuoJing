@@ -49,11 +49,11 @@ def test_godot_failure_candidate_runs_both_arms_and_publishes(services, monkeypa
     monkeypatch.setattr(svc.engines["godot"], "executable", lambda: "godot-test")
     seen = []
 
-    async def runner(case, spec, folder, executable, cfg, args, *, skill, on_model_call):
+    async def runner(case, spec, folder, executable, cfg, args, *, skill, **callbacks):
         assert spec["engine"] == "godot" and executable == "godot-test"
         assert folder not in seen and not folder.is_relative_to(svc.storage.game_dir(pid))
         seen.append(folder)
-        result = passing(case["id"])
+        result = passing(case["id"], spec=spec)
         result["after"]["checks"] = {step[0]: True for step in case["steps"]}
         result["after"]["checks"]["runtime"] = True
         result.update(engine="godot", suite_sha=spec["sha256"])

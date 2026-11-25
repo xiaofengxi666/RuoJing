@@ -31,6 +31,14 @@
 .cv-workflow-run li > div { display: flex; justify-content: space-between; gap: 12px; }
 .cv-workflow-run li strong { font-weight: 500; overflow-wrap: anywhere; }
 .cv-workflow-run li span { white-space: nowrap; color: var(--text-dim); }
+.cv-workflow-times { display: flex; flex-wrap: wrap; gap: 3px 16px; margin: 5px 0 0; font-size: 11px; color: var(--text-2); }
+.cv-workflow-times > div { display: flex; gap: 4px; align-items: baseline; }
+.cv-workflow-times dt, .cv-workflow-attempt { color: var(--text-dim); }
+.cv-workflow-times dd { margin: 0; font-variant-numeric: tabular-nums; }
+.cv-workflow-attempt { display: block; margin-top: 5px; }
+.cv-workflow-attempts { margin-top: 6px; }
+.cv-workflow-attempts summary { font-size: 11px; }
+.cv-workflow-attempts section { margin-top: 6px; padding-left: 10px; border-left: 2px solid var(--border); }
 .cv-workflow-run li .completed, .cv-workflow-state.completed { color: var(--ok); }
 .cv-workflow-run li .failed, .cv-workflow-run li .interrupted { color: var(--warn); }
 .cv-workflow-run li .running { color: var(--brand-ink); }

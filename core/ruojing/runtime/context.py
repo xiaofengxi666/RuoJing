@@ -5,7 +5,8 @@ from copy import deepcopy
 from typing import Awaitable, Callable
 
 from ..llm import ChatResult, LLMError, parse_json
-from ..model_policy import estimate_text_tokens, estimate_tokens, model_context_window, model_profile as _model_limit, window_margin
+from ..model_policy import (calibrated_tokens, estimate_text_tokens, estimate_tokens, message_tokens,
+                            model_context_window, model_profile as _model_limit, window_margin)
 
 
 class ContextLimitError(RuntimeError):
@@ -159,15 +160,60 @@ def parse_summary_output(text: str) -> dict[str, str]:
     return {key: parsed[key].strip() for key in SUMMARY_FIELDS}
 
 
+def _model_message(message: dict) -> dict:
+    return {k: v for k, v in message.items() if k != "_tool_outcome"} if "_tool_outcome" in message else message
+
+
 def model_messages(messages: list[dict]) -> list[dict]:
     """Checkpoints carry local tool outcomes alongside the provider's original message."""
-    return [{k: v for k, v in message.items() if k != "_tool_outcome"}
-            if "_tool_outcome" in message else message for message in messages]
+    return [_model_message(message) for message in messages]
 
 
 def request_size(messages: list[dict], tools: list[dict] | None) -> int:
     # Includes schemas and arguments. This is not a cross-provider token estimate.
     return len(json.dumps({"messages": model_messages(messages), "tools": tools or []}, ensure_ascii=False))
+
+
+class _RequestSize:
+    """Exact default json.dumps character counts and unrounded token costs for one reduction."""
+    def __init__(self, messages, tools, factor):
+        schemas = json.dumps(tools or [], ensure_ascii=False)
+        self.base_chars = len('{"messages": [], "tools": }') + len(schemas)
+        self.base_tokens = estimate_text_tokens(schemas) if tools else 0
+        self.chars = self.base_chars
+        self.raw_tokens = self.base_tokens
+        self.factor = factor
+        self.count = 0
+        self.costs = {}
+        for message in messages:
+            self.add(message)
+
+    def add(self, message):
+        chars = len(json.dumps(_model_message(message), ensure_ascii=False))
+        tokens = message_tokens(message)
+        self.costs[id(message)] = (chars, tokens)
+        self.chars += chars + (2 if self.count else 0)
+        self.raw_tokens += tokens
+        self.count += 1
+
+    def remove(self, message):
+        chars, tokens = self.costs[id(message)]
+        self.count -= 1
+        self.chars -= chars + (2 if self.count else 0)
+        self.raw_tokens -= tokens
+
+    def subset(self, messages):
+        chars = self.base_chars + 2 * max(0, len(messages) - 1)
+        tokens = self.base_tokens
+        for message in messages:
+            size, cost = self.costs[id(message)]
+            chars += size
+            tokens += cost
+        return chars, calibrated_tokens(tokens, self.factor)
+
+    @property
+    def tokens(self):
+        return calibrated_tokens(self.raw_tokens, self.factor)
 
 
 def excerpt(text: str, limit: int) -> str:
@@ -210,10 +256,10 @@ class ContextWindow:
                       summarize: Summarizer | None = None, model: str | None = None,
                       shrink_step: int = 0, summarize_prefix: Summarizer | None = None, output_tokens: int = 0,
                       reported_window: int | None = None) -> dict | None:
-        before = request_size(messages, tools)
         known_window = model_context_window(model, default=0, overrides=self.model_limits, reported=reported_window)
         factor = max(1.0, self.token_factor) if known_window else self.token_factor
-        before_tokens = estimate_tokens(messages, tools, factor=factor)
+        size = _RequestSize(messages, tools, factor)
+        before, before_tokens = size.chars, size.tokens
         window = (known_window or model_context_window(model, overrides=self.model_limits)) if model else 0
         reserve = max(min(RESERVE_MIN_TOKENS, window // 4), min(output_tokens, window // 2))
         token_limit = window - window_margin(window) - reserve if window else None
@@ -224,8 +270,7 @@ class ContextWindow:
         steering = next((message for message in reversed(messages[2:]) if message.get("role") == "user"
                          and isinstance(message.get("content"), str) and message["content"].startswith(STEERING_HEADER)), None)
         fixed = prefix + ([steering] if steering else [])
-        fixed_size = request_size(fixed, tools)
-        fixed_tokens = estimate_tokens(fixed, tools, factor)
+        fixed_size, fixed_tokens = size.subset(fixed)
         max_input = window - window_margin(window) - min(256, output_tokens or 256) if window else None
         if max_input is not None and fixed_tokens > max_input:
             raise ContextLimitError(f"任务说明、补充要求和工具定义无法放入 {window} Token 窗口，请精简角色工具或改用更大窗口。")
@@ -246,39 +291,50 @@ class ContextWindow:
             raise ContextLimitError("上下文已无足够可压缩空间，请缩短任务说明或工具定义后继续。")
         start = 3 if len(messages) > 2 and messages[2] is self.checkpoint else 2
         original_groups = _groups(messages[start:])
-        groups = [[dict(message) for message in group] for group in original_groups]
-        candidate = messages[:start] + [m for group in groups for m in group]
-        references: dict[int, str] = {}
+        groups = [group.copy() for group in original_groups]
+        references = {}
         stages = []
 
-        def fits(candidate):
-            return request_size(candidate, tools) <= target and (not token_limit or estimate_tokens(candidate, tools, factor) <= token_limit)
+        def fits():
+            return size.chars <= target and (not token_limit or size.tokens <= token_limit)
+
+        def verify(candidate):
+            chars, tokens = request_size(candidate, tools), estimate_tokens(candidate, tools, factor)
+            if chars > target or (token_limit and tokens > token_limit) or chars >= before:
+                raise ContextLimitError("压缩未能缩小上下文至目标预算，已停止重试。")
+            return {"before_chars": before, "before_tokens": before_tokens, "after_chars": chars, "after_tokens": tokens}
 
         # Cheap passes protect the two newest exchanges. Later summarization may
         # have to consume them too, but only as whole assistant/tool exchanges.
         for stage, threshold, preview in (("prune", 2400, 1200), ("offload", 600, 0)):
             changed = False
-            for group in groups[:-2]:
-                for message in group[1:]:
-                    if fits(candidate):
+            for group_index, group in enumerate(groups[:-2]):
+                if fits():
+                    break
+                for index, message in enumerate(group[1:], 1):
+                    if fits():
                         break
                     content = message.get("content") or ""
                     if len(content) <= threshold:
                         continue
-                    key = id(message)
+                    key = (group_index, index)
                     if key not in references:
                         references[key] = ctx.archive_text(content)
                     reference = references[key]
-                    message["content"] = (excerpt(content, preview) + "\n" if preview else "") + (
+                    content = (excerpt(content, preview) + "\n" if preview else "") + (
                         f'[较早工具输出已归档；用 read_tool_output(reference="{reference}") 回读。]'
                     )
+                    size.remove(message)
+                    group[index] = dict(message, content=content)
+                    size.add(group[index])
                     changed = True
             if changed:
                 stages.append(stage)
-            if fits(candidate):
+            if fits():
+                candidate = messages[:start] + [m for group in groups for m in group]
+                stats = verify(candidate)
                 messages[:] = candidate
-                return {"before_chars": before, "after_chars": request_size(messages, tools),
-                        "before_tokens": before_tokens, "after_tokens": estimate_tokens(messages, tools, factor=factor),
+                return {**stats,
                         "archived_messages": 0, "pruned_outputs": len(references), "stages": stages,
                         "summary_mode": "none", "reference": next(iter(references.values()))}
 
@@ -288,29 +344,47 @@ class ContextWindow:
         checkpoint = None
         summary = {}
         section_limit = min(700, max(80, (target - fixed_size) // 14))
-        while groups:
-            groups.pop(0)
-            removed.extend(original_groups[len(original_groups) - len(groups) - 1])
+        if start == 3:
+            size.remove(self.checkpoint)
+        consumed = 0
+        pinned = []
+        for consumed, group in enumerate(groups, 1):
+            for message in group:
+                size.remove(message)
+            removed.extend(original_groups[consumed - 1])
+            if steering is group[0]:
+                pinned = [steering]
+                size.add(steering)
+            # A checkpoint can only increase the size of the remaining history.
+            if not fits() and consumed < len(groups):
+                continue
             summary = self._fallback(removed, artifacts)
             checkpoint = {"role": "user", "content": self._render(summary, reference, section_limit, artifacts)}
-            pinned = [steering] if steering is not None and any(item is steering for item in removed) else []
-            candidate = prefix + [checkpoint] + pinned + [m for group in groups for m in group]
-            if fits(candidate):
+            size.add(checkpoint)
+            if fits() or consumed == len(groups):
                 break
+            size.remove(checkpoint)
         # A repeated overflow may leave only a checkpoint, which can be reduced
         # while preserving its predecessor in the durable archive chain.
         if checkpoint is None and self.checkpoint is not None:
             summary = self._fallback([], artifacts)
             checkpoint = {"role": "user", "content": self._render(summary, reference, section_limit, artifacts)}
-            candidate = prefix + [checkpoint]
+            size.add(checkpoint)
         if checkpoint is None:
             raise ContextLimitError("没有可归档的完整历史，无法继续压缩上下文。")
-        while not fits(candidate) and section_limit > 24:
-            section_limit = max(24, section_limit // 2)
+        candidate = prefix + [checkpoint] + pinned + [m for group in groups[consumed:] for m in group]
+
+        def render_checkpoint():
+            size.remove(checkpoint)
             checkpoint["content"] = self._render(summary, reference, section_limit, artifacts)
-        if over_tokens and not fits(candidate):
+            size.add(checkpoint)
+
+        while not fits() and section_limit > 24:
+            section_limit = max(24, section_limit // 2)
+            render_checkpoint()
+        if over_tokens and not fits():
             token_limit = max_input
-        if not fits(candidate):
+        if not fits():
             raise ContextLimitError("保留任务与回读信息后仍超过上下文预算，无法继续压缩。")
 
         # Persist before the auxiliary request or any visible mutation.
@@ -367,18 +441,16 @@ class ContextWindow:
                     reason = str(error)
                     summary_error = (error.code if isinstance(error, LLMError)
                                      else reason if reason in SUMMARY_FAILURES else type(error).__name__)
-        checkpoint["content"] = self._render(summary, reference, section_limit, artifacts)
+        render_checkpoint()
         # JSON escaping is part of the budget, even for malicious model output.
-        while not fits(candidate) and section_limit > 0:
+        while not fits() and section_limit > 0:
             section_limit //= 2
-            checkpoint["content"] = self._render(summary, reference, section_limit, artifacts)
-        if not fits(candidate) or request_size(candidate, tools) >= before:
-            raise ContextLimitError("压缩未能缩小上下文，已停止重试。")
+            render_checkpoint()
+        stats = verify(candidate)
         self.summary = {key: excerpt(value, section_limit) for key, value in summary.items()}
         self.checkpoint = checkpoint
         messages[:] = candidate
-        return {"before_chars": before, "after_chars": request_size(messages, tools),
-                "before_tokens": before_tokens, "after_tokens": estimate_tokens(messages, tools, factor=factor),
+        return {**stats,
                 "archived_messages": len(removed), "pruned_outputs": len(references),
                 "reference": reference, "stages": stages + ["summary"],
                 "summary_mode": summary_mode, "summary_error": summary_error, "summary_input": summary_input}

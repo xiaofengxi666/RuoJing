@@ -11,6 +11,8 @@
 .extensions-bar .extensions-tabs { margin: 0; }
 .extensions-bar .extensions-tabs button { min-height: 32px; }
 .extensions-actions, .extensions-card-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.plugin-panels { margin-top: 12px; }
+.plugin-panel-frame { width: 100%; height: min(60vh, 640px); border: 0; background: white; }
 .extensions-bar .btn.small, .extensions-content .btn.small { min-height: 33px; }
 .extensions-content.capability-content { gap: 26px; }
 .extensions-content .pref-error, .extensions-content .pref-success { margin: 0; }

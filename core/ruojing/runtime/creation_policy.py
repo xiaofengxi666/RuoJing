@@ -1,8 +1,36 @@
 """Run-scoped choices for makers, generation services and engine-native production."""
+import json
+from importlib.resources import files
+
 from pydantic import BaseModel, ConfigDict
 
 from ..capabilities import BROWSER_ENGINES, engineer_for
 from .roles import Role
+
+
+RUNTIME_CONTRACTS = json.loads(files("ruojing").joinpath("agent-runtimes.json").read_text("utf-8"))
+CLI_RUNTIMES = {key: RUNTIME_CONTRACTS[key]["label"] for key in ("codex", "claude_code")}
+
+
+def validate_runtime_mode(runtime: str, mode: str):
+    if runtime not in RUNTIME_CONTRACTS:
+        raise ValueError("未知智能体运行时")
+    contract = RUNTIME_CONTRACTS[runtime]
+    if mode not in contract["modes"]:
+        raise ValueError(f"{contract['label']} 运行时仅支持单智能体模式")
+
+
+def validate_runtime_limits(runtime, permission_mode, max_tokens, *, stage_limited=False):
+    contract = RUNTIME_CONTRACTS[runtime]
+    if permission_mode not in contract["permissions"]:
+        if runtime == "jiuwenswarm":
+            raise ValueError("JiuwenSwarm 工具权限由 Gateway 管理，请使用 Gateway 权限配置")
+        raise ValueError(f"{contract['label']} 暂不支持若境逐工具审批，请切换为自动或完全访问权限")
+    if max_tokens and not contract["run_budget"]:
+        reason = "未提供可核算的 Token 用量，" if runtime == "jiuwenswarm" else ""
+        raise ValueError(f"{contract['label']} {reason}无法强制执行若境的 Token 总上限，请调整运行预算")
+    if stage_limited and not contract["run_budget"]:
+        raise ValueError(f"{contract['label']} 无法强制执行阶段 Token 上限")
 
 
 class GenerationOptions(BaseModel):

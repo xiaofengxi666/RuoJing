@@ -99,8 +99,13 @@ try {
     await evaluate(`(${find}).click()`)
   }
   const modal = "document.querySelector('.cv-design-dialog')"
+  async function openPage(page) {
+    await button('设计工作台')
+    await waitFor("!!document.querySelector('select[aria-label=设计分区]')")
+    await field('设计分区', page)
+  }
   async function upload(files, rows) {
-    await button('导入设计文档')
+    await openPage('documents')
     const { root: dom } = await send('DOM.getDocument')
     const { nodeId } = await send('DOM.querySelector', {
       nodeId: dom.nodeId,
@@ -110,7 +115,7 @@ try {
     await waitFor(`document.querySelectorAll('.cv-import-row').length===${rows}`, files.join(', '))
   }
   async function dropOfficeFiles(files, rows) {
-    await button('导入设计文档')
+    await openPage('documents')
     const payload = await Promise.all(files.map(async name => ({
       name,
       data: (await readFile(path.join(root, 'core/scripts/fixtures', name))).toString('base64')
@@ -151,8 +156,8 @@ try {
   await evaluate("document.querySelector('.office-passage[data-source=\"0\"]').click()")
   await field('身份', '领航员', row(0))
   await evaluate(`${row(2)}.querySelector('[type=checkbox]').click()`)
-  await button('概览', modal)
-  await button('文档', modal)
+  await field('设计分区', 'overview')
+  await field('设计分区', 'documents')
   assert.equal(await evaluate(`${row(2)}.querySelector('[type=checkbox]').checked`), false)
   await evaluate("document.querySelectorAll('.office-files button')[1].click()")
   await waitFor("document.querySelectorAll('.cv-import-row').length===4")
@@ -186,20 +191,19 @@ try {
   await evaluate(`(${todo}).click()`)
   await waitFor(`document.querySelector('.cv-cast-profile')?.getAttribute('aria-label')===${JSON.stringify(character.name + '的角色档案')}`)
   assert.ok((await evaluate("document.querySelector('.cv-cast-profile').textContent")).includes('领航员'))
-  await button('物品', modal)
+  await field('设计分区', 'items')
   await field('搜索物品或属性', '石块')
   await field('售价', '10', "document.querySelector('.design-entry-form')")
   await until(d => d.nodes.find(n => n.name === '石块').data.items.some(i => i.label === '售价' && i.value === 10))
   await reload()
-  await button('设计工作台')
-  await button('物品', modal)
+  await openPage('items')
   await field('搜索物品或属性', '石块')
   assert.equal(await evaluate(`document.querySelector('.design-entry-form input[aria-label="售价"]').value`), '10')
   await screenshot(path.join(output, 'item-editor.png'))
   await button('关闭弹窗', modal)
   checks.push('Overview opens the intended imported character dossier and the item editor reloads the updated price')
   const quest = doc.nodes.find((n) => n.name === '重启灯塔')
-  await button('世界设计')
+  await openPage('maps')
   await button('在地图上标注', modal)
   await field('关联任务', quest.id)
   await evaluate(
@@ -210,16 +214,16 @@ try {
     return p?.quest_id === quest.id && Math.abs(p.x - 70) <= 1
   })
   await reload()
-  await button('世界设计')
+  await openPage('maps')
   await screenshot(path.join(output, 'location-map.png'))
   await button('地图标记：港口', modal)
+  await button('打开关联任务', modal)
   await waitFor(
-    "document.querySelector('.design-workbench-heading strong')?.textContent==='剧情任务线' && document.querySelector('.cv-design-fields input')?.value==='重启灯塔'"
+    "document.querySelector('[aria-label=设计分区]').value==='quests' && document.querySelector('.design-quest-name input')?.value==='重启灯塔'"
   )
   await button('关闭弹窗', modal)
   checks.push('saved map coordinates and opened the linked quest from its pin after reload')
-  await button('世界设计')
-  await button('合成配方', modal)
+  await openPage('recipes')
   await field('材料 1', '石块')
   await field('材料 1数量', '3')
   await button('添加材料', modal)
@@ -234,8 +238,7 @@ try {
     d.nodes.some((n) => n.data.recipe && d.edges.some((e) => e.from === n.id && e.to === game.id))
   )
   await reload()
-  await button('世界设计')
-  await button('合成配方', modal)
+  await openPage('recipes')
   assert.equal(await evaluate('document.querySelector(\'input[aria-label="材料 2数量"]\').value'), '2')
   await screenshot(path.join(output, 'recipe.png'))
   await button('关闭弹窗', modal)
@@ -255,10 +258,10 @@ try {
     assert.ok(r.ok)
     return r.body
   }
-  await button('世界设计')
+  await openPage('maps')
   await evaluate("document.querySelector('.cv-design-dialog .cv-quest-game input').click()")
   await until((d) => d.edges.some((e) => e.from === level.id && e.to === game.id))
-  await button('概念图', modal)
+  await field('设计分区', 'concepts')
   await waitFor("document.querySelector('.cv-concept-preview')?.naturalWidth > 0")
   const checkTarget = async (text) =>
     evaluate(
@@ -286,8 +289,7 @@ try {
   await checkTarget('角色 · 港口信使')
   await until(linked)
   await reload()
-  await button('世界设计')
-  await button('概念图', modal)
+  await openPage('concepts')
   await waitFor(
     "document.querySelectorAll('.cv-concept-layout input:checked').length===2 && document.querySelector('.cv-concept-preview').naturalWidth>0"
   )
@@ -300,8 +302,7 @@ try {
     mobile: false
   })
   await button('更多')
-  await button('世界设计')
-  await button('概念图', modal)
+  await openPage('concepts')
   await waitFor("document.querySelector('.cv-concept-preview')?.naturalWidth>0")
   assert.ok(
     await evaluate(
@@ -316,7 +317,7 @@ try {
     deviceScaleFactor: 1,
     mobile: false
   })
-  await button('世界设计')
+  await openPage('maps')
   await button('新建图块地图', modal)
   await waitFor("!!document.querySelector('.cv-tilemap')")
   const cellPoint = (cx, cy) =>
@@ -344,13 +345,15 @@ try {
   await dragCells([2, 5], [20, 5])
   await button('房间', modal)
   await dragCells([8, 10], [14, 14])
+  await button('布景', modal)
   await button('树', modal)
   await clickCell(5, 3)
+  await button('地点属性', modal)
   await field('地点', level.id)
   await button('放置地点', modal)
   await clickCell(26, 12)
-  await waitFor("!!document.querySelector('.cv-tilemap-settings .cv-quest-game input')")
-  await evaluate("document.querySelector('.cv-tilemap-settings .cv-quest-game input').click()")
+  await button('地图属性', modal)
+  await evaluate("document.querySelector('.world-inspector .cv-quest-game input').click()")
   doc = await until((d) => {
     const t = d.nodes.find((n) => n.data.tilemap)?.data.tilemap
     const loc = d.nodes.find((n) => n.id === level.id).data.location
@@ -391,6 +394,7 @@ try {
   await waitFor("document.querySelector('.cv-map-three-host')?.dataset.ready==='true'", 'desktop Three.js map render')
   await button('向右旋转地图', modal)
   await waitFor("document.querySelector('.cv-map-three-host')?.dataset.ready==='true'", 'rotated Three.js map render')
+  await button('高程', modal)
   await field('绘制高度', '3')
   const clickInScene = async (map, x, y) => {
     const scene = buildMapScene(map, 1)
@@ -402,6 +406,7 @@ try {
   const sourceMap = doc.nodes.find(n => n.data.tilemap).data.tilemap
   await clickInScene(sourceMap, 18, 8)
   doc = await until(d => d.nodes.find(n => n.data.tilemap).data.tilemap.elevations?.[8 * 32 + 18] === '3')
+  await button('布景', modal)
   await button('松树', modal)
   await clickInScene(doc.nodes.find(n => n.data.tilemap).data.tilemap, 18, 8)
   await until(d => d.nodes.find(n => n.data.tilemap).data.tilemap.stamps.some(s => s.x === 18 && s.y === 8 && s.kind === 'pine'))
@@ -410,7 +415,7 @@ try {
   await button('2D 平面', modal)
   const raised = await cellPoint(18, 8)
   await send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...raised })
-  await waitFor("document.querySelector('.cv-map-inspector dl div:nth-child(2) dd')?.textContent.includes('3 层') && document.querySelector('.cv-map-inspector dl div:nth-child(3) dd')?.textContent==='松树'")
+  await waitFor("document.querySelector('.cv-map-readout')?.textContent.includes('3 层 · 松树')")
   await reload()
   doc = await saved()
   const tm = doc.nodes.find((n) => n.data.tilemap).data.tilemap
@@ -419,7 +424,7 @@ try {
   assert.ok(tm.stamps.some(s => s.kind === 'pine' && s.x === 18 && s.y === 8))
   checks.push('rotated the 3D map and picked a tile, sculpted a hill, planted a pine, verified its 2D position and reloaded the saved elevation')
   assert.equal(doc.nodes.find((n) => n.id === level.id).data.location.x, 82.8)
-  await button('世界设计')
+  await openPage('maps')
   await waitFor("!!document.querySelector('.cv-tilemap')")
   await screenshot(path.join(output, 'tilemap.png'))
   await send('Emulation.setDeviceMetricsOverride', {
@@ -429,18 +434,26 @@ try {
     mobile: false
   })
   await evaluate("document.documentElement.dataset.theme='dark'")
-  await sleep(200)
-  assert.ok(
-    await evaluate(
-      "document.querySelector('.cv-design-dialog .modal-body').scrollWidth <= document.querySelector('.cv-design-dialog .modal-body').clientWidth + 1"
-    )
-  )
+  await send('Emulation.setTouchEmulationEnabled', { enabled: true })
+  await button('地形', modal)
+  await button('道路', modal)
+  const mobileCell = await cellPoint(4, 17)
+  await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ ...mobileCell, id: 1 }] })
+  await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+  await until(d => d.nodes.find(n => n.data.tilemap)?.data.tilemap.tiles[17 * 32 + 4] === 'r')
+  await waitFor("!!document.querySelector('.cv-design-dialog .cv-save-saved')")
+  assert.ok(await evaluate(`(()=>{const main=document.querySelector('.design-content'),r=document.querySelector('.cv-tilemap').getBoundingClientRect();
+    return main.scrollWidth<=main.clientWidth+1 && r.width>300 && r.height>170 && r.left>=0 && r.right<=innerWidth})()`))
   await screenshot(path.join(output, 'tilemap-mobile-dark.png'))
+  await button('浏览', modal)
+  await browser.click('button[aria-label="地图标记：港口"]', true)
+  await waitFor("document.querySelector('select[aria-label=地点]')?.value===" + JSON.stringify(level.id))
   await button('3D 立体', modal)
   await waitFor("document.querySelector('.cv-map-three-host')?.dataset.ready==='true'", 'mobile Three.js map render')
   assert.ok(await evaluate("(()=>{const c=document.querySelector('.cv-map-three-host canvas'),r=c?.getBoundingClientRect();return !!c&&r.width>0&&r.height>0})()"))
   await screenshot(path.join(output, 'tilemap-mobile-dark-3d.png'))
   await button('2D 平面', modal)
+  await send('Emulation.setTouchEmulationEnabled', { enabled: false })
   await evaluate("document.documentElement.dataset.theme='light'")
   await send('Emulation.setDeviceMetricsOverride', {
     width: 1440,
@@ -448,15 +461,20 @@ try {
     deviceScaleFactor: 1,
     mobile: false
   })
-  checks.push('tile map persisted across reload, saved with a 用于游戏 edge, and fit a 390px dark dialog')
+  checks.push('tile map persisted across reload, accepted touch painting and pin selection in a 390px dark dialog')
   const originalMapId = doc.nodes.find(n => n.data.tilemap).id
-  await button('新建港镇地图', modal)
-  await waitFor("document.querySelector('.cv-map-heading strong')?.textContent==='潮汐港镇'")
+  await field('新建地图', 'harbor')
+  await waitFor("document.querySelector('select[aria-label=地图] option:checked')?.textContent==='潮汐港镇'")
+  await button('地点属性', modal)
   await button('新建地点', modal)
   await field('地点名称', '海崖哨站')
   doc = await until(d => d.nodes.some(n => n.name === '海崖哨站' && n.data.location?.map_id))
   const harborMapId = doc.nodes.find(n => n.name === '潮汐港镇').id
-  assert.equal(doc.nodes.find(n => n.name === '海崖哨站').data.location.map_id, harborMapId)
+  const outpost = doc.nodes.find(n => n.name === '海崖哨站')
+  assert.equal(outpost.data.location.map_id, harborMapId)
+  assert.equal(await evaluate("!!document.querySelector('select[aria-label=剧情路线]')"), false)
+  await field('关联任务', quest.id)
+  await waitFor("!!document.querySelector('.cv-map-route[data-lane=side] polyline')")
   await button('3D 立体', modal)
   await waitFor("document.querySelector('.cv-map-three-host')?.dataset.ready==='true'", 'harbor Three.js map render')
   await evaluate("document.querySelector('.cv-map-head').scrollIntoView({block:'start'})")
@@ -471,9 +489,49 @@ try {
   await field('地图', harborMapId)
   await waitFor("!!document.querySelector('button[aria-label=\"地图标记：海崖哨站\"]')")
   checks.push('new harbor preset, zoom controls, shared legacy pin and map-specific location visibility across two maps')
+  const cardSelector = id => '.cv-node[data-node="' + id + '"]'
+  async function locateCard(id) {
+    await button('在画布中定位', modal)
+    await waitFor("!document.querySelector('.cv-design-dialog') && !!document.querySelector(" + JSON.stringify(cardSelector(id) + '.selected') + ")", 'canvas located ' + id)
+  }
+  async function reopenCard(id) {
+    await browser.click(cardSelector(id) + ' .cv-map-edit')
+    await waitFor("document.querySelector('select[aria-label=地图]')?.value===" + JSON.stringify(harborMapId))
+  }
+  await button('网格', modal)
+  await waitFor("!!document.querySelector('button[aria-label=网格][aria-pressed=false]')")
+  const preview = await evaluate("document.querySelector('.cv-tilemap').toDataURL()")
+  await locateCard(harborMapId)
+  const separateCards = await evaluate(`(()=>{
+    const map=document.querySelector(${JSON.stringify(cardSelector(harborMapId))}).getBoundingClientRect();
+    const place=document.querySelector(${JSON.stringify(cardSelector(outpost.id))}).getBoundingClientRect();
+    return map.bottom<=place.top || place.bottom<=map.top || map.right<=place.left || place.right<=map.left
+  })()`)
+  assert.ok(separateCards, 'the new place leaves the existing map card accessible')
+  const thumbnail = 'document.querySelector(' + JSON.stringify(cardSelector(harborMapId) + ' .cv-map-thumbnail') + ')'
+  await waitFor(`!!(${thumbnail})`)
+  assert.ok(await evaluate(thumbnail + '.toDataURL()') === preview, 'map card matches the edited terrain and scenery')
+  await browser.screenshot(path.join(output, 'canvas-map-node.png'))
+  await reopenCard(harborMapId)
+  assert.equal(await evaluate("document.querySelector('.world-properties input').value"), '潮汐港镇')
+  await browser.click('button[aria-label="地图标记：海崖哨站"]')
+  await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 })
+  await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 })
+  await until(d => d.nodes.find(n => n.id === outpost.id)?.data.location?.x === 54.7)
+  await locateCard(outpost.id)
+  await reopenCard(outpost.id)
+  assert.equal(await evaluate("document.querySelector('select[aria-label=地点]').value"), outpost.id)
+  await field('地点名称', '海崖灯台')
+  await until(d => d.nodes.some(n => n.id === outpost.id && n.name === '海崖灯台' && n.data.location?.map_id === harborMapId))
+  await locateCard(outpost.id)
+  await reload()
+  await reopenCard(outpost.id)
+  assert.equal(await evaluate("document.querySelector('.world-properties input').value"), '海崖灯台')
+  checks.push('canvas and editor round trips target the exact second map and its place, including a name edit after reload')
   await button('关闭弹窗', modal)
   const boardRun = await submitGame()
   assert.ok(boardRun.prompt.includes('图块地图「世界地图」32×20'))
+  assert.ok(!boardRun.prompt.includes('潮汐港镇') && !boardRun.prompt.includes('海崖灯台'), 'only the connected map is submitted')
   assert.ok(boardRun.prompt.includes('地名：码头（第 20 列第 6 行）'))
   assert.ok(boardRun.prompt.includes('地形高度（0–4 层）'))
   assert.ok(boardRun.prompt.includes('地图地点：港口（82.8%, 62.5%；第 26 列第 12 行）'))

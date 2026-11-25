@@ -10,7 +10,7 @@ from ruojing.playtesting import PlayScenario, scenario_key
 from ruojing.runtime.team import Team
 from ruojing.runtime.tools import ToolContext, ToolFailure
 from ruojing.tools.builtin import PlanArgs, QAArgs, ReadFileArgs, read_file, report_qa, submit_plan
-from ruojing.tools.playtest import ExperienceArgs, play_game, report_experience
+from ruojing.tools.playtest import ExperienceArgs, VisualReviewArgs, play_game, report_experience, review_playtest
 
 
 def contract(method="source_review", *, scope="increment", required=True):
@@ -45,6 +45,43 @@ def test_contract_requires_unique_ids_required_items_and_supported_methods():
         AcceptanceContract.model_validate(value)
     with pytest.raises(ValueError, match="仅支持 Web"):
         normalize_contract(contract("playtest"), "unreal")
+
+
+@pytest.mark.parametrize("change", ["none", "run", "contract", "revision", "scenario", "frame", "report", "disabled", "legacy"])
+def test_automatic_regression_only_reuses_verified_evidence(services, scripted_playtesting, change):
+    from ruojing.tools.playtest import regression_evidence, record_playtest
+    ctx = context(services, contract("playtest"))
+    ctx.role, ctx.run_id = "playtester", "run_origin"
+    definition = PlayScenario(name="重开验收", steps=[dict(action="inspect", label="检查计步器")])
+
+    async def exercise():
+        first, _ = await record_playtest(ctx, definition)
+        second = ToolContext(ctx.services, ctx.project_id, run_id=ctx.run_id, role=ctx.role, state={
+            "visual_baselines": [first], "acceptance": copy.deepcopy(ctx.state["acceptance"])})
+        scenario = definition.model_dump()
+        folder = ctx.services.storage.project_dir(ctx.project_id) / first["directory"]
+        if change == "run":
+            second.run_id = "run_other"
+        elif change == "contract":
+            second.state["acceptance"]["goal"] += "改变目标"
+        elif change == "revision":
+            ctx.services.storage.write_game_file(ctx.project_id, "new.txt", "changed")
+        elif change == "scenario":
+            scenario["device"] = "mobile"
+        elif change == "frame":
+            (folder / first["screenshots"][0]["file"]).write_bytes(b"changed")
+        elif change == "report":
+            path = folder / "report.json"
+            path.write_bytes(path.read_bytes() + b" ")
+        elif change == "disabled":
+            second.state["runtime_settings"] = {"reuse_regression_playtests": False}
+        elif change == "legacy":
+            first.pop("report_sha")
+        entry = await regression_evidence(second, scenario)
+        assert (entry["id"] == first["id"]) == (change == "none")
+        explicit, _ = await record_playtest(second, PlayScenario.model_validate(scenario))
+        assert explicit["id"] not in {entry["id"], first["id"]}
+    asyncio.run(exercise())
 
 
 def test_missing_initial_contract_and_weakened_recovery_plan_are_rejected(services):
@@ -157,7 +194,7 @@ def test_auto_regression_cannot_be_skipped_by_submitting_only_new_successes(serv
             result = await play_game(ctx, PlayScenario(name="只检查新攻击", device=device, steps=[dict(action="inspect", label="检查新功能")]))
             identity = json.loads(result.text)["id"]
             ids.append(identity)
-            ctx.state["playtests"][identity]["visual_review"] = {"observations": "夹具"}
+            await review_playtest(ctx, VisualReviewArgs(evidence_id=identity, focus="检查布局"))
         with pytest.raises(ToolFailure, match="保留重开功能") as failure:
             await report_experience(ctx, ExperienceArgs(passed=True, summary="试图遗漏旧行为", evidence_ids=ids))
         failed = json.loads(str(failure.value).split("回归失败记录：", 1)[1])
@@ -218,7 +255,7 @@ def test_edit_during_automatic_replay_invalidates_earlier_evidence(services, scr
     ctx.role = "playtester"
     baseline = PlayScenario(name="旧行为回归", steps=[dict(action="inspect", label="验证")]).model_dump()
     ctx.state["regression_scenarios"] = [baseline]
-    original = playtest.play_game
+    original = playtest.record_playtest
 
     async def edit_before_replay(context, scenario):
         context.services.storage.write_game_file(context.project_id, "external-edit.txt", "external change")
@@ -227,11 +264,11 @@ def test_edit_during_automatic_replay_invalidates_earlier_evidence(services, scr
     async def run():
         identities = []
         for device in ("desktop", "mobile"):
-            output = await original(ctx, PlayScenario(name="新功能检查", device=device, steps=[dict(action="inspect", label="验证")]))
+            output = await play_game(ctx, PlayScenario(name="新功能检查", device=device, steps=[dict(action="inspect", label="验证")]))
             identity = json.loads(output.text)["id"]
             identities.append(identity)
-            ctx.state["playtests"][identity]["visual_review"] = {"observations": "夹具"}
-        monkeypatch.setattr(playtest, "play_game", edit_before_replay)
+            await review_playtest(ctx, VisualReviewArgs(evidence_id=identity, focus="检查布局"))
+        monkeypatch.setattr(playtest, "record_playtest", edit_before_replay)
         with pytest.raises(ToolFailure, match="旧工程版本"):
             await report_experience(ctx, ExperienceArgs(passed=True, summary="不应复用修改前记录", evidence_ids=identities))
         assert "experience" not in ctx.state
@@ -272,7 +309,7 @@ def test_user_amendment_records_previous_contract_and_preserves_fixed_copy(servi
     assert saved["acceptance"] == revised and saved["acceptance_history"][0]["contract"] == original
 
 
-def test_real_browser_replays_original_steps_detects_regression_and_passes_repair(services):
+def test_real_browser_replays_original_steps_detects_regression_and_passes_repair(services, monkeypatch):
     from test_playtesting import GAME, scenario
 
     ctx = context(services, contract("playtest"))
@@ -313,7 +350,10 @@ def test_real_browser_replays_original_steps_detects_regression_and_passes_repai
         fixed = json.loads((await play_game(final_ctx, PlayScenario.model_validate(baseline))).text)
         assert fixed["ok"], fixed
         # This test verifies input/state regression, not model vision quality.
-        final_ctx.state["playtests"][fixed["id"]]["visual_review"] = {"observations": "视觉模型适配器测试占位，不作为品质结论"}
+        async def vision(*args, **kwargs):
+            return reply(json.dumps(dict(observations="已收到截图", limitations="受控视觉响应")))
+        monkeypatch.setattr(final_ctx, "chat", vision)
+        await review_playtest(final_ctx, VisualReviewArgs(evidence_id=fixed["id"], focus="检查布局"))
         await report_experience(final_ctx, ExperienceArgs(passed=True, summary="原步骤回归通过", evidence_ids=[fixed["id"]]))
         assert final_ctx.state["experience"]["passed"]
         assert len(final_ctx.state["playtests"]) == 1

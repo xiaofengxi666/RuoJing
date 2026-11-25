@@ -2,7 +2,8 @@ import type { KnowledgeRead, Run, RunContext, SkillLoad } from '../../types'
 import { fmtTime } from '../../api'
 import { roleName, useMeta } from '../../meta'
 
-export default function RunContextDetails({ context, loads = [], reads = [], wikiSearches = [], calls = {} }: {
+export default function RunContextDetails({ context, tasks = [], loads = [], reads = [], wikiSearches = [], calls = {} }: {
+  tasks?: Run['tasks']
   context?: RunContext; loads?: SkillLoad[]; reads?: KnowledgeRead[]; wikiSearches?: Run['game_wiki_searches']; calls?: Run['session_model_calls']
 }) {
   const { roles } = useMeta()
@@ -10,6 +11,11 @@ export default function RunContextDetails({ context, loads = [], reads = [], wik
   const catalog = context.skill_catalog ?? []
   const shelf = context.knowledge_catalog ?? []
   const index = context.knowledge_index ?? []
+  const scoped = Object.entries(context.task_rules ?? {}).flatMap(([id, scope]) => {
+    const task = tasks.find(t => t.id === id)
+    const items = [...scope.knowledge, ...scope.knowledge_catalog, ...scope.knowledge_index]
+    return items.length ? [{ id, task, scope, items }] : []
+  })
   const loadedIds = new Set(loads.map(item => item.skill_id))
   const recipients = new Map<string, Set<string>>()
   for (const call of Object.values(calls).flat()) {
@@ -60,6 +66,10 @@ export default function RunContextDetails({ context, loads = [], reads = [], wik
       return <details key={skill.id}><summary>{skill.name} · v{skill.version} · {who.length ? `工具已加载（${who.join('、')}） · ${delivery(skill.id, skill.version)}` : '未加载'}</summary><pre>{skill.instructions}</pre></details>
     })}</div>}
     {!!context.memories.length && <div><h4>长期记忆</h4>{context.memories.map(item => <p key={item.id}>{item.text}</p>)}</div>}
+    {!!scoped.length && <div><h4>任务目录规则</h4>{scoped.map(({ id, task, scope, items }) =>
+      <section key={id}><h5>{task ? task.title + ' · ' + roleName(roles, task.role) : id}</h5>
+        {items.map(item => <details key={item.id}><summary>{item.title} · {item.source_revision?.slice(0, 12)} · {scope.knowledge.some(k => k.id === item.id) ? '随任务提供' : '按需可读'}</summary>
+          <p>{item.source}</p>{'content' in item && <pre>{item.content}</pre>}</details>)}</section>)}</div>}
     {!!context.knowledge.length && <div><h4>引用的知识</h4>{context.knowledge.map(item => <details key={item.id}><summary>{item.title} · {item.source_revision?.slice(0, 12) ?? `v${item.version}`}{item.truncated ? ' · 节选' : ''}</summary><p>来源：{item.source}</p><pre>{item.content}</pre></details>)}</div>}
     {!!shelf.length && <div><h4>知识目录 · 专家按需查阅</h4>{shelf.map(item => {
       const mine = reads.filter(read => read.knowledge_id === item.id)

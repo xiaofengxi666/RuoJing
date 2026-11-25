@@ -118,8 +118,9 @@ class CreatorBoundary:
             and scope["path"] in {"/", "/index.html"}
             and headers.get(b"sec-fetch-mode") == b"navigate"
             and headers.get(b"sec-fetch-dest") == b"document")
+        player_api = re.match(r"^/community/play/post_[a-f0-9]{12}/player/", scope["path"])
         community_navigation = (scope["type"] == "http" and scope["method"] in {"GET", "HEAD"}
-            and scope["path"].startswith("/community/play/"))
+            and (scope["path"] == "/community/play" or scope["path"].startswith("/community/play/")) and not player_api)
         denied = host_denied or bool(request_origin) and origin(request_origin) not in allowed and not community_navigation
         # Forms, images, frames and protected navigations may omit Origin. Check their source too.
         if not request_origin and not entry_navigation and not community_navigation and headers.get(b"sec-fetch-site") in {b"cross-site", b"same-site"}:
@@ -170,7 +171,7 @@ class CreatorBoundary:
         async def guarded_send(message):
             if message["type"] == "http.response.start":
                 extra = [(b"x-content-type-options", b"nosniff"), (b"referrer-policy", b"no-referrer"), (b"cache-control", b"no-store")]
-                community_play = scope["type"] == "http" and scope["path"].startswith("/community/play/")
+                community_play = community_navigation
                 if protected:
                     # Approved development UIs also load images/models with no-CORS requests.
                     policy = b"cross-origin" if capability or source in allowed and source != own else b"same-origin"

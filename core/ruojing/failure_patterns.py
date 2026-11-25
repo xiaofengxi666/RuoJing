@@ -48,11 +48,7 @@ LABELS = {**{key: value[0] for key, value in TEMPLATES.items()},
 
 def analyze(storage, pid):
     project = storage.get_project(pid)
-    terminal = [run for run in storage.list_runs(pid, include_events=False)
-                if run.get("project_id") == pid and run.get("status") in {"completed", "failed", "incomplete"}]
-    # Filesystem enumeration may differ for runs with the same creation time.
-    terminal.sort(key=lambda run: (run.get("created_at", ""), run["id"]), reverse=True)
-    runs = terminal[:MAX_RUNS]
+    runs, omitted_runs = storage.recent_terminal_runs(pid, MAX_RUNS)
     groups, seen = {}, set()
 
     def observe(run, task, category, source, detail, role=None):
@@ -102,5 +98,5 @@ def analyze(storage, pid):
             roles=[role] if role else [], engines=[project["engine"]], enabled=True, activation="on_demand") if template else None)
         patterns.append(pattern)
     patterns.sort(key=lambda item: (item["run_count"], item["occurrences"], item["latest_at"], item["id"]), reverse=True)
-    return dict(project_id=pid, scanned_runs=len(runs), omitted_runs=max(0, len(terminal) - MAX_RUNS),
+    return dict(project_id=pid, scanned_runs=len(runs), omitted_runs=omitted_runs,
                 patterns=patterns[:MAX_PATTERNS], omitted_patterns=max(0, len(patterns) - MAX_PATTERNS))

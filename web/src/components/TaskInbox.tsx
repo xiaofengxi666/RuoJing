@@ -1,11 +1,13 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import { createPortal } from 'react-dom'
-import { ArrowRight, Bell, CheckCircle2, LoaderCircle, RefreshCw, X } from 'lucide-react'
-import { api, errMsg } from '../api'
-import type { RuntimeOverview } from '../runtime-overview'
+import { ArrowRight, Bell, CheckCheck, CheckCircle2, LoaderCircle, RefreshCw, X } from 'lucide-react'
+import { API_BASE, api, errMsg } from '../api'
+import { CompletionReceipts, type RuntimeOverview } from '../runtime-overview'
+import { fmtRelative } from '../ui'
 import './task-inbox.css'
 
 type Props = { onOpen: (projectId: string, runId?: string) => void }
+const receiptsKey = 'ruojing.completions.v1:' + (API_BASE || window.location.origin)
 
 /** One shared inbox in the toolbar, without streaming every project's activity. */
 export default function TaskInbox({ onOpen }: Props) {
@@ -14,6 +16,8 @@ export default function TaskInbox({ onOpen }: Props) {
   const [open, setOpen] = useState(false)
   const [loading, setLoading] = useState(true)
   const [revision, setRevision] = useState(0)
+  const [receipts] = useState(() => new CompletionReceipts(receiptsKey, () => localStorage))
+  const [unreadIds, setUnreadIds] = useState(() => receipts.unread())
   const [position, setPosition] = useState<CSSProperties>({})
   const trigger = useRef<HTMLButtonElement>(null)
   const panel = useRef<HTMLDivElement>(null)
@@ -28,7 +32,11 @@ export default function TaskInbox({ onOpen }: Props) {
       setLoading(true)
       try {
         const snapshot = await api.runtimeOverview()
-        if (!disposed) { setData(snapshot); setError('') }
+        if (!disposed) {
+          if (snapshot.completed) setUnreadIds(receipts.observe(snapshot.completed.map(item => item.run_id)))
+          setData(snapshot)
+          setError('')
+        }
       } catch (failure) { if (!disposed) setError(errMsg(failure)) }
       finally { pending = false; if (!disposed) setLoading(false) }
     }
@@ -44,7 +52,13 @@ export default function TaskInbox({ onOpen }: Props) {
       window.removeEventListener('online', refresh)
       document.removeEventListener('visibilitychange', refresh)
     }
-  }, [revision])
+  }, [revision, receipts])
+
+  useEffect(() => {
+    const sync = (event: StorageEvent) => { if (event.key === receiptsKey) setUnreadIds(receipts.unread()) }
+    window.addEventListener('storage', sync)
+    return () => window.removeEventListener('storage', sync)
+  }, [receipts])
 
   useLayoutEffect(() => {
     if (!open) return
@@ -92,12 +106,16 @@ export default function TaskInbox({ onOpen }: Props) {
     if (!loading) setRevision(value => value + 1)
   }
   const openItem = (projectId: string, runId?: string) => {
+    if (runId && unreadIds.has(runId)) setUnreadIds(receipts.markRead([runId]))
     close(true)
     onOpen(projectId, runId)
   }
   const pendingCount = data?.counts.awaiting_action ?? 0
+  const completed = data?.completed ?? []
+  const unreadCompleted = completed.filter(item => unreadIds.has(item.run_id))
+  const unreadCount = pendingCount + unreadCompleted.length
   const hasWarning = !!error || !!data?.problems.length
-  const label = error ? '消息，待处理状态暂未更新' : pendingCount ? `消息，${pendingCount} 项待处理`
+  const label = error ? '消息，待处理状态暂未更新' : unreadCount ? `消息，${pendingCount} 项待处理，${unreadCompleted.length} 条完成提醒未读`
     : hasWarning ? '消息，有工作空间提醒' : data ? '消息，暂无待处理事项' : '消息，正在读取待处理事项'
 
   return <>
@@ -108,7 +126,7 @@ export default function TaskInbox({ onOpen }: Props) {
         if (event.key === 'Escape') close()
       }}>
       <Bell size={18} aria-hidden="true" />
-      {pendingCount > 0 ? <span className="task-inbox-badge" aria-hidden="true">{pendingCount > 99 ? '99+' : pendingCount}</span>
+      {unreadCount > 0 ? <span className="task-inbox-badge" aria-hidden="true">{unreadCount > 99 ? '99+' : unreadCount}</span>
         : hasWarning && <span className="task-inbox-dot" aria-hidden="true" />}
     </button>
     {open && createPortal(<div ref={panel} id={id} className="task-inbox" role="dialog" aria-labelledby={`${id}-title`}
@@ -116,7 +134,7 @@ export default function TaskInbox({ onOpen }: Props) {
         if (event.key === 'Escape' && !event.nativeEvent.isComposing) { event.preventDefault(); event.stopPropagation(); close(true) }
       }}>
       <div className="task-inbox-header">
-        <div className="task-inbox-heading"><Bell size={17} aria-hidden="true" /><h2 id={`${id}-title`}>待处理事项</h2>
+        <div className="task-inbox-heading"><Bell size={17} aria-hidden="true" /><h2 id={`${id}-title`}>任务消息</h2>
           <button type="button" className="icon-button" aria-label="刷新待处理事项" title="刷新待处理事项" disabled={loading} onClick={() => setRevision(value => value + 1)}><RefreshCw size={15} className={loading ? 'spin' : ''} /></button>
           <button type="button" className="icon-button" aria-label="关闭消息" title="关闭消息" onClick={() => close(true)}><X size={16} /></button>
         </div>
@@ -137,7 +155,23 @@ export default function TaskInbox({ onOpen }: Props) {
           </span>
           <span className="task-inbox-open">查看并处理<ArrowRight size={14} /></span>
         </button>)}
-        {data && !error && !data.items.length && !data.problems.length && <div className="task-inbox-empty" role="status">
+        {!!completed.length && <section className="task-inbox-completed" aria-label="最近完成">
+          <div className="task-inbox-section-heading"><strong>最近完成</strong>
+            {!!unreadCompleted.length && <button type="button" onClick={() => setUnreadIds(receipts.markRead([...unreadIds]))}>
+              <CheckCheck size={13} />全部已读
+            </button>}
+          </div>
+          {completed.map(item => <button type="button" className={'task-inbox-item task-inbox-completion' + (unreadIds.has(item.run_id) ? '' : ' is-read')}
+            key={item.run_id} onClick={() => openItem(item.project_id, item.run_id)}>
+            <span className="task-inbox-item-text">
+              <span className="task-inbox-item-heading"><strong title={item.project_name}>{item.project_name}</strong>
+                <span>{unreadIds.has(item.run_id) ? '未读' : '已读'}</span></span>
+              <span className="task-inbox-item-title">{item.title}</span>
+            </span>
+            <span className="task-inbox-open">{fmtRelative(item.finished_at)} · 查看记录<ArrowRight size={14} /></span>
+          </button>)}
+        </section>}
+        {data && !error && !data.items.length && !data.problems.length && !completed.length && <div className="task-inbox-empty" role="status">
           <CheckCircle2 size={28} aria-hidden="true" /><strong>暂无待处理事项</strong>
           <p>{data.counts.running || data.counts.queued ? '任务正在制作或排队中，进展会自动更新。' : '需要你确认或处理的任务会显示在这里。'}</p>
         </div>}

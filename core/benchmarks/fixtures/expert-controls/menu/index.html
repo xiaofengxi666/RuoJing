@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>搬箱工坊</title>
+<style>
+  body { max-width: 32rem; margin: 10vh auto; padding: 1rem; font: 1.1rem/1.6 system-ui, sans-serif; }
+  #yard, #menu { padding: 1rem; border: 2px solid #61766b; }
+  button { padding: .6rem 1rem; }
+  :focus-visible { outline: 3px solid #246697; outline-offset: 3px; }
+</style>
+<h1>搬箱工坊</h1>
+<main id="yard" tabindex="0">
+  <p>Enter 搬一箱，M 打开工坊菜单。</p>
+  <p>已搬箱数 <output id="moves">0</output></p>
+</main>
+<section id="menu" role="dialog" aria-modal="true" aria-label="工坊菜单" hidden>
+  <button id="resume">返回搬箱</button>
+</section>
+<script type="module" src="main.js"></script>
+</html>

@@ -70,7 +70,7 @@ def _shelf(ctx: ToolContext) -> list[dict]:
 
 def _content(ctx, item):
     try:
-        return ctx.services.library.frozen_content(item)
+        return ctx.services.library.frozen_content(item, project_dir=ctx.services.storage.project_dir(ctx.project_id))
     except ValueError as error:
         raise ToolFailure(str(error)) from error
 

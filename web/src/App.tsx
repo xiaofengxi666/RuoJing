@@ -2,21 +2,19 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import { AlertCircle, Blocks, CheckCircle2, ChevronRight, Code2, PanelLeft, Users, X } from 'lucide-react'
 import { API_BASE, api, errMsg } from './api'
 import { MetaContext, type LlmInfo, type Meta } from './meta'
-import type { Engine, Project, Providers, Role, Settings, TeamProfile } from './types'
+import type { Engine, Project, ProjectChatSelection, Providers, Role, Settings, TeamProfile } from './types'
 import { useProjectEvents } from './events'
 import { TAB_LABEL, ToastContext, nameFromPrompt, type Tab } from './ui'
 import Rail from './components/Rail'
 import Sidebar from './components/Sidebar'
-import ProjectView from './components/ProjectView'
 import ProjectsPage from './components/ProjectsPage'
-import SettingsPage, { type SettingsTab } from './components/SettingsPage'
 import UpdatesPage from './components/UpdatesPage'
 import GuidePage from './components/GuidePage'
 import NewProjectDialog from './components/NewProjectDialog'
 import HomePage, { HOME_DRAFT_KEY, type CreationRequest } from './components/HomePage'
 import { uploadAttachments } from './components/ComposerAttachments'
 import CommunityPage from './components/CommunityPage'
-import CanvasPage from './components/CanvasPage'
+import type { SettingsTab } from './components/SettingsPage'
 import ModelSelector from './components/ModelSelector'
 import TaskInbox from './components/TaskInbox'
 import FloatingPet from './components/FloatingPet'
@@ -31,6 +29,9 @@ const GameEffectsPage = lazy(() => import('./components/GameEffectsPage'))
 const EffectArenaPage = lazy(() => import('./components/EffectArenaPage'))
 const DevelopmentPage = lazy(() => import('./components/DevelopmentPage'))
 const FirstRunSetup = lazy(() => import('./components/FirstRunSetup'))
+const ProjectView = lazy(() => import('./components/ProjectView'))
+const SettingsPage = lazy(() => import('./components/SettingsPage'))
+const CanvasPage = lazy(() => import('./components/CanvasPage'))
 
 export type View =
   | { kind: 'home'; team?: TeamProfile }
@@ -83,6 +84,7 @@ export default function App() {
   const [loaded, setLoaded] = useState(false)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [selectedPid, setSelectedPid] = useState<string | null>(() => localStorage.getItem(LAST_PROJECT_KEY))
+  const [selectedChat, setSelectedChat] = useState<ProjectChatSelection | null>(null)
   const [view, setView] = useState<View>(storedView)
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem(SIDEBAR_KEY) === '1')
   const [compact, setCompact] = useState(() => window.matchMedia('(max-width: 1100px)').matches)
@@ -452,7 +454,9 @@ export default function App() {
             )}
 
             {view.kind === 'settings' ? (
-              <SettingsPage initialTab={view.tab} onSaved={reloadMeta} />
+              <Suspense fallback={<div className="page-loading muted">正在打开设置…</div>}>
+                <SettingsPage initialTab={view.tab} onSaved={reloadMeta} />
+              </Suspense>
             ) : view.kind === 'updates' ? (
               <UpdatesPage />
             ) : view.kind === 'guide' ? (
@@ -460,11 +464,13 @@ export default function App() {
             ) : view.kind === 'community' ? (
               <CommunityPage projects={projects} onOpenProject={openProject} initialProjectId={view.projectId} />
             ) : view.kind === 'canvas' ? (
-              <CanvasPage projects={projects} loaded={loaded} initialPid={selectedPid} onOpenProject={openProject} onSelectProject={selectProject} onProjectCreated={p => {
-                setProjects(ps => [p, ...ps.filter(x => x.id !== p.id)])
-                selectProject(p.id)
-                notify(`已${p.source === 'existing' ? '打开' : '创建'}项目「${p.name}」，可以开始编排画布`)
-              }} />
+              <Suspense fallback={<div className="page-loading muted">正在打开规则画布…</div>}>
+                <CanvasPage projects={projects} loaded={loaded} initialPid={selectedPid} onOpenProject={openProject} onSelectProject={selectProject} onProjectCreated={p => {
+                  setProjects(ps => [p, ...ps.filter(x => x.id !== p.id)])
+                  selectProject(p.id)
+                  notify(`已${p.source === 'existing' ? '打开' : '创建'}项目「${p.name}」，可以开始编排画布`)
+                }} />
+              </Suspense>
             ) : view.kind === 'effects' ? (
               <Suspense fallback={<div className="page-loading muted">正在打开游戏特效…</div>}>
                 {view.category === 'arena'
@@ -483,33 +489,36 @@ export default function App() {
             ) : view.kind === 'experts' || view.kind === 'skills' || view.kind === 'extensions' ? (
               <CapabilityPage key={`${view.kind}-${view.section ?? 'square'}`} kind={view.kind} initialSection={view.section} onUseTeam={team => setView({ kind: 'home', team })} onEffects={openPixelEffects} onDevelop={resource => setView({ kind: 'development', resource })}/>
             ) : view.kind === 'project' && project ? (
-              <ProjectView
-                key={project.id}
-                project={project}
-                tab={view.tab}
-                events={events}
-                initialRunId={view.runId}
-                onInitialRunConsumed={rid => setView(current => current.kind === 'project' && current.runId === rid
-                  ? { kind: 'project', tab: current.tab } : current)}
-                initialDraft={templateDraft?.pid === project.id ? templateDraft.text : undefined}
-                onInitialDraftConsumed={() => setTemplateDraft(null)}
-                onTab={(tab) => setView({ kind: 'project', tab })}
-                onPublishToCommunity={projectId => setView({ kind: 'community', projectId })}
-                onConfigure={tab => setView(tab === 'extensions' ? { kind: 'extensions' } : { kind: 'settings', tab })}
-                onForked={child => {
-                  setProjects(items => [child, ...items.filter(p => p.id !== child.id)])
-                  openProject(child.id, 'history')
-                }}
-                onProjectUpdated={updateProject}
-                onError={setError}
-                onDeleted={async () => {
-                  localStorage.removeItem(LAST_PROJECT_KEY)
-                  setSelectedPid(null)
-                  setView({ kind: 'projects' })
-                  notify('项目已从列表移除')
-                  await reloadProjects()
-                }}
-              />
+              <Suspense fallback={<div className="page-loading muted">正在打开项目…</div>}>
+                <ProjectView
+                  key={project.id}
+                  project={project}
+                  tab={view.tab}
+                  events={events}
+                  initialRunId={view.runId}
+                  onChatSelected={setSelectedChat}
+                  onInitialRunConsumed={rid => setView(current => current.kind === 'project' && current.runId === rid
+                    ? { kind: 'project', tab: current.tab } : current)}
+                  initialDraft={templateDraft?.pid === project.id ? templateDraft.text : undefined}
+                  onInitialDraftConsumed={() => setTemplateDraft(null)}
+                  onTab={(tab) => setView({ kind: 'project', tab })}
+                  onPublishToCommunity={projectId => setView({ kind: 'community', projectId })}
+                  onConfigure={tab => setView(tab === 'extensions' ? { kind: 'extensions' } : { kind: 'settings', tab })}
+                  onForked={child => {
+                    setProjects(items => [child, ...items.filter(p => p.id !== child.id)])
+                    openProject(child.id, 'history')
+                  }}
+                  onProjectUpdated={updateProject}
+                  onError={setError}
+                  onDeleted={async () => {
+                    localStorage.removeItem(LAST_PROJECT_KEY)
+                    setSelectedPid(null)
+                    setView({ kind: 'projects' })
+                    notify('项目已从列表移除')
+                    await reloadProjects()
+                  }}
+                />
+              </Suspense>
             ) : view.kind === 'project' && !loaded ? (
               <div className="page-loading muted">正在读取项目…</div>
             ) : view.kind === 'projects' || view.kind === 'project' ? (
@@ -520,6 +529,12 @@ export default function App() {
                 onOpen={(pid) => openProject(pid, 'team')}
                 onNew={() => setShowNew('create')}
                 onImport={() => setShowNew('open')}
+                onRestored={p => {
+                  setProjects(items => [p, ...items.filter(item => item.id !== p.id)])
+                  setLoadError(null)
+                  openProject(p.id, 'team')
+                  notify('已恢复创作归档')
+                }}
                 onCreate={() => setView({ kind: 'home' })}
                 onRetry={reloadProjects}
               />
@@ -565,7 +580,7 @@ export default function App() {
         </Suspense>}
 
         <FloatingPet subscribe={events.subscribe} hidden={view.kind === 'home' || view.kind === 'canvas' || (view.kind === 'project' && view.tab === 'play')}
-          project={project}
+          project={project} selectedChat={selectedChat}
           onOpenRun={(pid, rid) => openProject(pid, 'team', rid)}
           // 正看着专家团页时切到新任务；在别的页面不打断，进展由星灵播报
           onStarted={(pid, rid) => { if (view.kind === 'project' && view.tab === 'team') openProject(pid, 'team', rid) }}

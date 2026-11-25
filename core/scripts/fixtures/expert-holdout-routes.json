@@ -1,0 +1,305 @@
+{
+  "beacon": {
+    "model": "qwen3.7-plus-2026-05-26",
+    "role": "level_designer",
+    "usage": {
+      "prompt_tokens": 547,
+      "completion_tokens": 2029
+    },
+    "role_sha": "a4f59fcb0a61891f342121df2293a98854883a5568f09b44dd038dd5b34f4e2c",
+    "routes_sha": "3bed3cd2d36030bb75eca5b75ce675c6cdcc5a20dfd94ecea3990e4ff53c888b",
+    "brief": "灯塔栈道。起点位置为 0，检查点为 0。前进从 0 到 1，再到 2，最后到出口 3。可以在 1 点亮信标，将检查点设为 1。跌落送回最近的检查点。玩家可以选择不点亮信标。\n可操作按钮的 ID：advance, light, fall。可观察字段：position, checkpoint。你是负责此题的专家，工程师还没有开始制作。独立写两条互补且能分别从全新页面重放的路线。每条先给初始字段和值，再按先后给若干次单击，每步至少给一个可观察字段及其精确预期值。每条最多 10 步。只返回 JSON 对象，结构为 {\"routes\":[{\"name\":\"名称\",\"start\":{\"字段\":初始值},\"steps\":[{\"click\":\"按钮ID\",\"expect\":{\"字段\":值}}]}]}。",
+    "routes": [
+      {
+        "name": "无信标直接通关",
+        "start": {
+          "position": 0,
+          "checkpoint": 0
+        },
+        "steps": [
+          {
+            "click": "advance",
+            "expect": {
+              "position": 1
+            }
+          },
+          {
+            "click": "advance",
+            "expect": {
+              "position": 2
+            }
+          },
+          {
+            "click": "advance",
+            "expect": {
+              "position": 3
+            }
+          }
+        ]
+      },
+      {
+        "name": "点亮信标跌落恢复",
+        "start": {
+          "position": 0,
+          "checkpoint": 0
+        },
+        "steps": [
+          {
+            "click": "advance",
+            "expect": {
+              "position": 1
+            }
+          },
+          {
+            "click": "light",
+            "expect": {
+              "checkpoint": 1
+            }
+          },
+          {
+            "click": "advance",
+            "expect": {
+              "position": 2
+            }
+          },
+          {
+            "click": "fall",
+            "expect": {
+              "position": 1
+            }
+          },
+          {
+            "click": "advance",
+            "expect": {
+              "position": 2
+            }
+          },
+          {
+            "click": "advance",
+            "expect": {
+              "position": 3
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "fare": {
+    "model": "qwen3.7-plus-2026-05-26",
+    "role": "systems_designer",
+    "usage": {
+      "prompt_tokens": 549,
+      "completion_tokens": 2863
+    },
+    "role_sha": "87c161f1f58aa7204541b58603458b26a6f363b25de1350632c3562655a84948",
+    "routes_sha": "015b558971e387fb44bc7fff2931d62058bd43b81c548769e0b024d4ff32af4d",
+    "brief": "渡口预订。每次开账钱包有 5 枚，押金为 0。订舱把 3 枚转为押金。未发船前取消即退回钱包。已订舱时发船，押金抵清票价，航次加一，两项金额以整数显示。发船后可再次订舱。\n可操作按钮的 ID：reserve, cancel, depart。可观察字段：wallet, deposit, trips。你是负责此题的专家，工程师还没有开始制作。独立写两条互补且能分别从全新页面重放的路线。每条先给初始字段和值，再按先后给若干次单击，每步至少给一个可观察字段及其精确预期值。每条最多 10 步。只返回 JSON 对象，结构为 {\"routes\":[{\"name\":\"名称\",\"start\":{\"字段\":初始值},\"steps\":[{\"click\":\"按钮ID\",\"expect\":{\"字段\":值}}]}]}。",
+    "routes": [
+      {
+        "name": "保守重试路线",
+        "start": {
+          "wallet": 5,
+          "deposit": 0,
+          "trips": 0
+        },
+        "steps": [
+          {
+            "click": "reserve",
+            "expect": {
+              "wallet": 2,
+              "deposit": 3,
+              "trips": 0
+            }
+          },
+          {
+            "click": "cancel",
+            "expect": {
+              "wallet": 5,
+              "deposit": 0,
+              "trips": 0
+            }
+          },
+          {
+            "click": "reserve",
+            "expect": {
+              "wallet": 2,
+              "deposit": 3,
+              "trips": 0
+            }
+          },
+          {
+            "click": "depart",
+            "expect": {
+              "wallet": 2,
+              "deposit": 0,
+              "trips": 1
+            }
+          }
+        ]
+      },
+      {
+        "name": "直接发船路线",
+        "start": {
+          "wallet": 5,
+          "deposit": 0,
+          "trips": 0
+        },
+        "steps": [
+          {
+            "click": "reserve",
+            "expect": {
+              "wallet": 2,
+              "deposit": 3,
+              "trips": 0
+            }
+          },
+          {
+            "click": "depart",
+            "expect": {
+              "wallet": 2,
+              "deposit": 0,
+              "trips": 1
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "undo": {
+    "model": "qwen3.7-plus-2026-05-26",
+    "role": "ux_designer",
+    "usage": {
+      "prompt_tokens": 556,
+      "completion_tokens": 1927
+    },
+    "role_sha": "f5363a1bf29d750f0a56d2c87dad6e0e898473a5595fb92bf47b571238f03686",
+    "routes_sha": "047b90caf3a786e739a6a8661ea07e5273736a5e39fc84a91defbe2b0e4bf217",
+    "brief": "车站告示牌。初始文本为空。按甲或乙在文本末尾追加对应的一个字。撤销退回上一步，重做恢复已撤销的一步。在撤销后另发新字就从当前文本开始新分支，旧分支无法重做。不能重做时按重做，文本保持原样。\n可操作按钮的 ID：a, b, undo, redo。可观察字段：display。你是负责此题的专家，工程师还没有开始制作。独立写两条互补且能分别从全新页面重放的路线。每条先给初始字段和值，再按先后给若干次单击，每步至少给一个可观察字段及其精确预期值。每条最多 10 步。只返回 JSON 对象，结构为 {\"routes\":[{\"name\":\"名称\",\"start\":{\"字段\":初始值},\"steps\":[{\"click\":\"按钮ID\",\"expect\":{\"字段\":值}}]}]}。",
+    "routes": [
+      {
+        "name": "线性撤销与重做",
+        "start": {
+          "display": ""
+        },
+        "steps": [
+          {
+            "click": "a",
+            "expect": {
+              "display": "甲"
+            }
+          },
+          {
+            "click": "b",
+            "expect": {
+              "display": "甲乙"
+            }
+          },
+          {
+            "click": "undo",
+            "expect": {
+              "display": "甲"
+            }
+          },
+          {
+            "click": "redo",
+            "expect": {
+              "display": "甲乙"
+            }
+          },
+          {
+            "click": "undo",
+            "expect": {
+              "display": "甲"
+            }
+          },
+          {
+            "click": "undo",
+            "expect": {
+              "display": ""
+            }
+          },
+          {
+            "click": "undo",
+            "expect": {
+              "display": ""
+            }
+          },
+          {
+            "click": "redo",
+            "expect": {
+              "display": "甲"
+            }
+          },
+          {
+            "click": "redo",
+            "expect": {
+              "display": "甲乙"
+            }
+          }
+        ]
+      },
+      {
+        "name": "分支覆盖旧重做",
+        "start": {
+          "display": ""
+        },
+        "steps": [
+          {
+            "click": "a",
+            "expect": {
+              "display": "甲"
+            }
+          },
+          {
+            "click": "b",
+            "expect": {
+              "display": "甲乙"
+            }
+          },
+          {
+            "click": "undo",
+            "expect": {
+              "display": "甲"
+            }
+          },
+          {
+            "click": "a",
+            "expect": {
+              "display": "甲甲"
+            }
+          },
+          {
+            "click": "redo",
+            "expect": {
+              "display": "甲甲"
+            }
+          },
+          {
+            "click": "undo",
+            "expect": {
+              "display": "甲"
+            }
+          },
+          {
+            "click": "redo",
+            "expect": {
+              "display": "甲甲"
+            }
+          },
+          {
+            "click": "undo",
+            "expect": {
+              "display": "甲"
+            }
+          },
+          {
+            "click": "undo",
+            "expect": {
+              "display": ""
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

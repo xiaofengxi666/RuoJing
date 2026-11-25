@@ -116,7 +116,7 @@ python core/scripts/submission_source_inventory.py --output docs/evidence/submis
 | Pillow | 12.3.0 | MIT-CMU | [python-pillow/Pillow](https://github.com/python-pillow/Pillow)，图像处理 |
 | Vite / TypeScript | 6.4.4 / 5.9.3 | MIT / Apache-2.0 | [Vite](https://github.com/vitejs/vite)、[TypeScript](https://github.com/microsoft/TypeScript)，前端构建与类型检查 |
 
-前端版本取自 `web/package-lock.json`，Rust 版本取自 `desktop/src-tauri/Cargo.lock`，Python 版本取自 `desktop/python-constraints.txt`；锁定计划不等于已重新验证整个安装包。Python 构建脚本固定 Windows embeddable 3.12.8（[Python](https://www.python.org/)，PSF-2.0 及附带许可），Node.js 当前暂存记录为 v24.14.1（[Node.js](https://nodejs.org/)，MIT 及附带依赖许可）。Node.js 随实际构建环境取版本，正式封版需以当次暂存记录为准。
+前端版本取自 `web/package-lock.json`，Rust 版本取自 `desktop/src-tauri/Cargo.lock`，Python 包版本与 wheel 哈希取自 `core/requirements.lock`；锁定计划不等于已重新验证整个安装包。Python 构建脚本固定 Windows embeddable 3.12.8（[Python](https://www.python.org/)，PSF-2.0 及附带许可），Node.js 当前暂存记录为 v24.14.1（[Node.js](https://nodejs.org/)，MIT 及附带依赖许可）。CI 固定使用 Node.js 24.14.1 与 Rust 1.98.1；发布包仍以构建清单记录的实际版本为准。
 
 Godot、Unity、Unreal Engine、Blender 等由用户安装的外部工具，及调用的云端模型服务，应按演示时实际版本和服务条款另外记录；兼容这些工具不意味着将其源码纳入若境。安装器中的 WebView2 等再分发组件也不能归为若境自有开源代码。
 

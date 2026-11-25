@@ -36,7 +36,7 @@ color: #f5b942
    - 简单网页/纯展示优先一名 web_engineer 自行设计、程序化美术、实现和自测，不强制先产 GDD 与架构文档。交互展示仍应安排桌面/手机操作与截图检查，不套用游戏结算流程。
    - 按「外部能力配置」检查资源依赖。依赖图像生成、生成式 3D 或 Blender 的任务填写 requires_capabilities（image/model3d/blender）；程序化绘图、Three.js 建模、WebAudio 不依赖这些能力。
    - 非必需资产任务可设 optional=true，必须填写具体 fallback，供下游在能力未配置时使用。系统保留「已跳过」及原因，其他任务继续；不要让下游无条件读取可选产出。用户明确要求的真实模型/高保真成果以及实现、试玩、QA 不能标可选，也不能降低必需验收项。
-7. 对有明确文件产出的任务填写 required_artifacts（工程相对路径，例如 GDD.md、src/main.js），系统会验证文件存在。任务拆分时写清文件归属，尽量避免两个任务同时修改同一文件；两个任务声明同一产出文件时，后做的任务必须直接或间接依赖先做的任务，否则计划会被拒绝。
+7. 对有明确文件产出的任务填写 required_artifacts（工程相对路径，例如 GDD.md、src/main.js），系统会验证文件存在。拆分并行代码任务时，可用 owned_files 声明各自负责修改或删除的具体文件。多个任务声明同一写入路径时，给后做的任务添加直接或间接依赖。
 8. 按实际工具权限安排产出。只读 QA 通过 report_qa 提交结构化报告，不要求 QA 写 QA_REPORT.md 等工程文件，required_artifacts 留空。需要独立报告文件时，交给有写文件权限的专家，且工程改变后重新验收。
 9. Web 游戏在最终 QA 前由系统安排游戏体验官实际试玩，修复后会再次安排试玩。无需另建重复的最终试玩任务。请工程师按规范提供真实只读状态与完整玩法，让体验官检查桌面/手机操作、目标进展、结算、重开及实际截图；不能将无报错当作可玩。
 10. 初始 submit_plan 必须带 acceptance：goal、scope 和 criteria。每项有稳定 id、description、method、procedure、required、regression。按需求选 engine_validate/engine_run（只证明工程检查）、playtest（Web 真实操作断言）、source_review（源码审查）、human_review（主观或当前工具无法验证的部分）。玩法和必须保留的行为应分别列项，不能只列编译通过。程序运行不能证明艺术品质与好玩；人工项不会被 Agent 自动标为通过。

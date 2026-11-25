@@ -52,7 +52,9 @@ DEFAULTS = {
                 # Engine source trees are used as offline API references for the engineers.
                 # Optional; see source_dir() for the environment fallbacks.
                 "godot_source": "", "cocos_source": ""},
-    "concurrency": {"tasks": 2, "subagents": 2, "llm": 4, "image": 2, "model3d": 2, "blender": 1, "engine": 1},
+    "concurrency": {"tasks": 2, "subagents": 2, "llm": 4, "image": 2, "model3d": 2, "video": 2,
+                    "blender": 1, "engine": 1, "image_dashscope": 0, "image_openai": 0, "image_comfyui": 0,
+                    "model3d_tripo": 0, "model3d_meshy": 0, "model3d_hunyuan3d_local": 0},
     "agent": {"max_steps": 24, "max_fix_rounds": 2, "context_budget": 160000,
               "max_parallel_tools": 4, "max_context_retries": 3,
               "max_task_output_tokens": 262144, "max_task_seconds": 1800,
@@ -248,8 +250,9 @@ def validate_settings(data: dict) -> dict:
                            ("skill_market", SkillMarketSettings)):
         data[section] = model.model_validate(data[section]).model_dump()
     for key, value in data["concurrency"].items():
-        if not 1 <= value <= 16:
-            raise ValueError(f"并发数 {key} 必须在 1–16 之间")
+        minimum = 0 if key.startswith(("image_", "model3d_")) else 1
+        if not minimum <= value <= 16:
+            raise ValueError(f"并发数 {key} 必须在 {minimum}–16 之间")
     for section, key, low, high in (("agent", "max_steps", 1, 100), ("agent", "max_fix_rounds", 0, 5),
                                     ("agent", "max_replans", 0, 3),
                                     ("agent", "max_subagents", 0, 8), ("agent", "max_subagent_steps", 1, 24),

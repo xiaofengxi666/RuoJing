@@ -18,7 +18,7 @@ type Props = {
   planning: boolean
 }
 
-const TASK_TONE: Record<string, string> = { running: 'busy', completed: 'good', incomplete: 'warn', failed: 'bad', cancelled: 'warn' }
+const TASK_TONE: Record<string, string> = { running: 'busy', waiting_for_user: 'warn', completed: 'good', incomplete: 'warn', failed: 'bad', cancelled: 'warn' }
 const REVIEW_SOURCE_LABEL = { qa: '验收', experience: '试玩验收', peer_review: '源码互评' }
 const REVIEW_DECISION_LABEL = { passed: '通过', failed: '未通过', unverified: '尚未验证', not_applicable: '不适用' }
 const REVIEW_SEVERITY_LABEL: Record<string, string> = { minor: '轻微', major: '重要', blocker: '阻断', unrated: '未分级' }
@@ -146,6 +146,7 @@ export default function TaskBoard({ tasks, selected, onSelect, onOpenRunLog, pla
               {open && (
                 <div className="task-detail" onClick={(e) => e.stopPropagation()}>
                   {t.superseded && <p className="muted small">原任务状态 · {TASK_STATUS_LABEL[t.status] ?? t.status}</p>}
+                  {!!t.owned_files?.length && <p className="muted small">负责文件 · {t.owned_files.join('、')}</p>}
                   {t.instructions && (
                     <>
                       <span className="section-eyebrow">说明</span>

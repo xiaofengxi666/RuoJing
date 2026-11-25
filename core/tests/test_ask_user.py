@@ -98,3 +98,75 @@ def test_team_resume_routes_an_answer_to_the_ask_user_call(services):
     run = asyncio.run(main())
     assert run["status"] == "completed", run["error"]
     assert run["tasks"][0]["status"] == "completed"
+
+
+@pytest.mark.parametrize("restart", [False, True], ids=["while-sibling-runs", "after-restart"])
+def test_task_question_releases_slot_and_resumes_only_its_branch(services, monkeypatch, restart):
+    writes = []
+    def script(messages, tools):
+        prompt = next(m["content"] for m in messages if m["role"] == "user")
+        if not prompt.startswith("# 任务：choose\n"):
+            return reply("独立工作已完成")
+        results = tool_results(messages)
+        if not results:
+            writes.append("before.txt")
+            return reply("", call("write_file", path="before.txt", content="once"))
+        if len(results) == 1:
+            return reply("", call("ask_user", question="采用哪个布局？", scope="task"))
+        return reply("确认布局：" + results[-1])
+
+    svc = services(script)
+    pid = svc.storage.create_project("任务提问并行恢复", "web", "2d")["id"]
+    team = Team(svc)
+
+    async def main():
+        release, spare_done, child_done = asyncio.Event(), asyncio.Event(), asyncio.Event()
+        original = team._work
+        async def work(run, task):
+            if task["id"] == "slow":
+                await release.wait()
+            await original(run, task)
+            if task["id"] == "spare":
+                spare_done.set()
+            if task["id"] == "child":
+                child_done.set()
+        monkeypatch.setattr(team, "_work", work)
+        run = team.start(pid, "确定布局", mode="expert", role="web_engineer")
+        tasks = [team._task(tid, "web_engineer", tid, tid, deps) for tid, deps in
+                 [("choose", []), ("slow", []), ("spare", []), ("child", ["choose"])]]
+        run.update(phase="tasks", tasks=tasks)
+        rid = run["id"]
+        worker = team.active[rid]
+        try:
+            await asyncio.wait_for(spare_done.wait(), 8)
+            assert [t["status"] for t in tasks] == ["waiting_for_user", "running", "completed", "pending"]
+            pending, = run["pending_calls"]
+            assert tasks[0]["waiting_calls"] == [pending] and pending["scope"] == "task"
+            answer = dict(session_id=pending["session_id"], key=pending["key"], decision="answer", value="双栏")
+            if restart:
+                release.set()
+                await worker
+                assert run["status"] == "interrupted" and run["pause_reason"] == "task_questions"
+                restored = Team(svc)
+                await restored.restore()
+                assert not restored.active and restored.get(rid)["pending_calls"] == [pending]
+                run = restored.resume(rid, [answer])
+                await restored.active[rid]
+            else:
+                with pytest.raises(RecoveryRequired):
+                    team.resume(rid, [answer, {**answer, "key": "stale"}])
+                assert run["pending_calls"] == [pending]
+                team.resume(rid, [answer])
+                await asyncio.wait_for(child_done.wait(), 8)
+                assert tasks[1]["status"] == "running" and not run["pending_calls"]
+                with pytest.raises(RecoveryRequired):
+                    team.resume(rid, [answer])
+        finally:
+            release.set()
+            await worker
+        assert run["status"] == "completed", run["error"]
+        assert [task["status"] for task in run["tasks"]] == ["completed"] * 4
+        assert "双栏" in run["tasks"][0]["result"] and not run["pending_calls"]
+        assert writes == ["before.txt"] and run["tasks"][0]["changes"][0]["edits"] == 1
+
+    asyncio.run(main())

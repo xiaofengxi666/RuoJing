@@ -332,6 +332,38 @@ def read_archive(ctx, reference):
     return json.loads("".join(pieces))
 
 
+def test_compaction_serialization_work_scales_with_tool_history(services, monkeypatch):
+    processed_chars = []
+    for groups in (32, 128):
+        ctx = context(services)
+        messages = [{"role": "system", "content": "rules"}, {"role": "user", "content": "task"}]
+        for i in range(groups):
+            messages.extend([{"role": "assistant", "content": None, "tool_calls": [
+                {"id": str(i), "type": "function", "function": {"name": "read_file", "arguments": '{"path":"main.js"}'}}]},
+                {"role": "tool", "tool_call_id": str(i), "content": "x" * 3200}])
+        tools = [{"name": "read_file", "description": "schema " * 100}]
+        original = json.dumps
+        packet_lengths = []
+        total_chars = 0
+
+        def measured(value, *args, **kwargs):
+            nonlocal total_chars
+            text = original(value, *args, **kwargs)
+            total_chars += len(text)
+            if isinstance(value, dict) and "messages" in value and "tools" in value:
+                packet_lengths.append(len(text))
+            return text
+
+        with monkeypatch.context() as patch:
+            patch.setattr(json, "dumps", measured)
+            stats = asyncio.run(ContextWindow(12000).compact(messages, tools, ctx, []))
+        assert packet_lengths == [stats["after_chars"]]
+        assert stats["after_chars"] == request_size(messages, tools)
+        assert stats["after_tokens"] == estimate_tokens(messages, tools)
+        processed_chars.append(total_chars)
+    assert processed_chars[1] <= processed_chars[0] * 5, processed_chars
+
+
 def test_compaction_counts_arguments_and_schemas_and_preserves_pairs(services):
     ctx = context(services)
     prefix = [{"role": "system", "content": "original rules"}, {"role": "user", "content": "original task"}]

@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { api, errMsg } from '../api'
 import { useMeta } from '../meta'
-import type { Dimension, GameQuality, Project } from '../types'
+import type { Dimension, GameQuality, PluginProjectType, Project } from '../types'
 import QualitySelector from './QualitySelector'
 import CreationStageSelect from './CreationStageSelect'
 import type { CreationStage } from '../types'
@@ -24,6 +24,17 @@ export default function NewProjectDialog({ onClose, onCreated, initialMode = 'cr
   const [directory, setDirectory] = useState('')
   const [existingDirectory, setExistingDirectory] = useState('')
   const [locationInitialized, setLocationInitialized] = useState(false)
+  const [types, setTypes] = useState<PluginProjectType[]>([])
+  const [typeId, setTypeId] = useState('')
+  const creationRequest = useRef({ payload: '', id: '' })
+  const selectedType = mode === 'create' ? types.find(item => item.id === typeId) : undefined
+
+  useEffect(() => {
+    let active = true
+    api.pluginProjectTypes().then(items => { if (active) setTypes(items) })
+      .catch(reason => { if (active) setError(errMsg(reason)) })
+    return () => { active = false }
+  }, [])
 
   useEffect(() => {
     if (settings && !locationInitialized) {
@@ -62,9 +73,13 @@ export default function NewProjectDialog({ onClose, onCreated, initialMode = 'cr
         quality: ['web', 'dsl'].includes(engineId) ? quality : undefined,
         description: description.trim() || undefined,
       }
+      const payload = { ...details, parent_directory: directory.trim(), plugin_type: selectedType?.id }
+      if (selectedType && creationRequest.current.payload !== JSON.stringify(payload)) {
+        creationRequest.current = { payload: JSON.stringify(payload), id: crypto.randomUUID() }
+      }
       const p = mode === 'open'
         ? await api.openProject({ ...details, directory: existingDirectory.trim() })
-        : await api.createProject({ ...details, parent_directory: directory.trim() })
+        : await api.createProject({ ...payload, request_id: selectedType ? creationRequest.current.id : undefined })
       onCreated(p)
     } catch (e) {
       setError(errMsg(e))
@@ -91,7 +106,7 @@ export default function NewProjectDialog({ onClose, onCreated, initialMode = 'cr
       <div className="form">
         <div className="segmented project-dialog-mode" aria-label="项目来源">
           <button type="button" disabled={busy} aria-pressed={mode === 'create'} className={mode === 'create' ? 'active' : ''} onClick={() => { setMode('create'); setCreationStage('prototype'); setError(null) }}>新建项目</button>
-          <button type="button" disabled={busy} aria-pressed={mode === 'open'} className={mode === 'open' ? 'active' : ''} onClick={() => { setMode('open'); setCreationStage('refine'); setError(null) }}>打开已有项目</button>
+          <button type="button" disabled={busy} aria-pressed={mode === 'open'} className={mode === 'open' ? 'active' : ''} onClick={() => { setMode('open'); setTypeId(''); setCreationStage('refine'); setError(null) }}>打开已有项目</button>
         </div>
         <label className="field">
           <span>项目名称</span>
@@ -109,6 +124,18 @@ export default function NewProjectDialog({ onClose, onCreated, initialMode = 'cr
           hint={mode === 'open' ? (engineId === 'dsl' ? '选择直接包含 .rj 或 .rj.ts 源文件的工程根目录。' : '选择包含游戏入口的工程根目录。直接使用现有源码，不创建模板；请核对下方引擎。')
             : '已填入默认位置；可直接创建或更改。指定位置后会新建以项目命名的子文件夹，同名目录不会覆盖。留空使用应用管理的位置。'}/>
 
+        {mode === 'create' && types.length > 0 && <label className="field">
+          <span>项目类型</span>
+          <select value={typeId} disabled={busy} onChange={event => {
+            const id = event.target.value
+            setTypeId(id)
+            const type = types.find(item => item.id === id)
+            if (type) { setEngineId(type.engine); setDimension(type.dimension) }
+          }}>
+            <option value="">标准引擎项目</option>
+            {types.map(item => <option key={item.id} value={item.id}>{item.name} · {item.plugin_name}</option>)}
+          </select>
+        </label>}
         <div className="field">
           <span>游戏引擎</span>
           <div className="engine-grid">
@@ -117,6 +144,7 @@ export default function NewProjectDialog({ onClose, onCreated, initialMode = 'cr
               <button
                 key={e.id}
                 type="button"
+                disabled={busy || !!selectedType}
                 className={'engine-option' + (e.id === engineId ? ' active' : '') + (e.available ? '' : ' unavailable')}
                 onClick={() => setEngineId(e.id)}
                 title={e.detail}
@@ -143,7 +171,7 @@ export default function NewProjectDialog({ onClose, onCreated, initialMode = 'cr
                 key={d}
                 type="button"
                 className={d === dimension ? 'active' : ''}
-                disabled={!dims.includes(d)}
+                disabled={busy || !!selectedType || !dims.includes(d)}
                 onClick={() => setDimension(d)}
               >
                 {d.toUpperCase()}

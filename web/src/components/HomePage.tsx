@@ -19,7 +19,6 @@ import {
   Rocket,
   Settings2,
   Sparkles,
-  Terminal,
   Users,
   Wrench,
   Workflow,
@@ -41,6 +40,8 @@ import QualitySelector from './QualitySelector'
 import CreationStageSelect from './CreationStageSelect'
 import ValidationBriefEditor from './ValidationBriefEditor'
 import { briefError, normalizeBrief } from '../iteration'
+import { runtimeBudgetIssue, runtimeForMode } from '../agent-runtimes'
+import AgentRuntimeSelect from './AgentRuntimeSelect'
 import type { CreationStage, ValidationBrief } from '../types'
 import { engineIcon, engineShort, engineerFor, fmtRelative } from '../ui'
 import { exportTargets } from '../toolchains'
@@ -229,7 +230,8 @@ export default function HomePage({ projects, busy, onStart, onOpenProject, onPro
   const hasSavedQuality = useRef(localStorage.getItem(HOME_QUALITY_KEY) !== null)
   const qualityInitialized = useRef(false)
   const [mode, setMode] = useState<RunMode>(() => initialTeam ? 'team' : (localStorage.getItem(HOME_MODE_KEY) as RunMode | null) ?? 'agent')
-  const [runtime, setRuntime] = useState<AgentRuntime>('native')
+  const [selectedRuntime, setRuntime] = useState<AgentRuntime>('native')
+  const runtime = runtimeForMode(selectedRuntime, mode)
   const [expertRoles, setExpertRoles] = useState<string[] | null>(null)
   const [generation, setGeneration] = useState<GenerationOptions>({ image: false, model3d: false })
   const [workflow, setWorkflow] = useState<WorkflowMode>('auto')
@@ -327,10 +329,11 @@ export default function HomePage({ projects, busy, onStart, onOpenProject, onPro
   const runMode = useRunModeMenu(mode === 'auto' || mode === 'team', busy)
   const knowledge = useKnowledgeToggle(busy)
   const attachments = useAttachments({ disabled: busy })
+  const runtimeIssue = runtimeBudgetIssue(runtime, settings?.agent.max_run_tokens, validationBrief?.max_tokens)
   const routeIssue = productionRouteIssue(productionRoute, mode, role)
     || ((mode === 'team' || mode === 'auto') && !teamId && expertRoles !== null
       ? !expertRoles.length ? '请至少选择一位专家。' : productionRoute === 'blender' && !expertRoles.includes('modeler') ? 'Blender 制作需要勾选 3D 建模师。' : '' : '')
-  const canSend = !busy && !voice.active && !routeIssue && !slashQuery && !skillIssue && !(mode === 'team' && expertMenu.teamIssue) && (!skillId || (!skillsLoading && !skillsError)) && prompt.trim().length >= 2 && !!engineId && (mode !== 'expert' || !!role) && (workflow !== 'custom' || workflowSteps.length > 0)
+  const canSend = !busy && !voice.active && !routeIssue && !runtimeIssue && !slashQuery && !skillIssue && !(mode === 'team' && expertMenu.teamIssue) && (!skillId || (!skillsLoading && !skillsError)) && prompt.trim().length >= 2 && !!engineId && (mode !== 'expert' || !!role) && (workflow !== 'custom' || workflowSteps.length > 0)
 
   const chooseStarter = (s: Starter) => {
     setStarterId(s.id)
@@ -418,7 +421,7 @@ export default function HomePage({ projects, busy, onStart, onOpenProject, onPro
     if (!canSend || validationError) return
     setSkillMenu(null)
     setLaunched(true)
-    onStart({ prompt: prompt.trim(), permission_mode: mode === 'agent' && runtime === 'jiuwenswarm' ? 'auto' : permission.mode, creation_stage: creationStage, validation_brief: normalizeBrief(validationBrief), engine: engineId, dimension, mode, runtime: mode === 'agent' ? runtime : 'native', workflow, production_route: productionRoute, expert_roles: (mode === 'team' || mode === 'auto') && !teamId ? expertRoles ?? undefined : undefined, generation_options: generation, workflow_steps: workflow === 'custom' ? workflowSteps : undefined, quality: ['web', 'dsl'].includes(engineId) ? quality : undefined, role: mode === 'expert' ? role : undefined, skill_ids: preparedSkill.skill_ids, skill_inputs: preparedSkill.skill_inputs, team_id: mode === 'team' && teamId ? teamId : undefined, review_plan: runMode.reviewPlan, goal_mode: runMode.goalMode, knowledge_enabled: knowledge.enabled, attachments: attachments.items.length ? attachments.items : undefined })
+    onStart({ prompt: prompt.trim(), permission_mode: mode === 'agent' && runtime === 'jiuwenswarm' ? 'auto' : permission.mode, creation_stage: creationStage, validation_brief: normalizeBrief(validationBrief), engine: engineId, dimension, mode, runtime, workflow, production_route: productionRoute, expert_roles: (mode === 'team' || mode === 'auto') && !teamId ? expertRoles ?? undefined : undefined, generation_options: generation, workflow_steps: workflow === 'custom' ? workflowSteps : undefined, quality: ['web', 'dsl'].includes(engineId) ? quality : undefined, role: mode === 'expert' ? role : undefined, skill_ids: preparedSkill.skill_ids, skill_inputs: preparedSkill.skill_inputs, team_id: mode === 'team' && teamId ? teamId : undefined, review_plan: runMode.reviewPlan, goal_mode: runMode.goalMode, knowledge_enabled: knowledge.enabled, attachments: attachments.items.length ? attachments.items : undefined })
   }
 
   const godot = engines.find((e) => e.id === 'godot')
@@ -497,16 +500,12 @@ export default function HomePage({ projects, busy, onStart, onOpenProject, onPro
               ? <span className="muted" title="工具权限由 JiuwenSwarm Gateway 管理；ACP 授权请求需在 Gateway 侧预先配置">Gateway 工具权限</span>
               : <ComposerPermissions value={permission.mode} onChange={permission.change} disabled={busy} askDisabled={runtime === 'deepseek_harness'}/>}
             <CreationModeSelect value={mode} onChange={value => { setMode(value); if (value !== 'team') setTeamId(''); if (value === 'agent' || value === 'expert' && workflow === 'direct') setWorkflow('auto') }} disabled={busy}/>
-            {mode === 'agent' && <CreationSelect<AgentRuntime> label="智能体运行时" hint={runtime === 'jiuwenswarm' ? '需先启动 Gateway 并配置工具权限；整次运行 Token 总预算须为 0' : runtime === 'deepseek_harness' ? '使用独立 Harness SDK 与工具集；整次运行 Token 总预算须为 0' : runtime === 'claude_code' ? '使用本机 Claude Code 登录；整次运行 Token 总预算须为 0' : '选择处理此任务的智能体执行环境'} icon={Terminal} value={runtime} disabled={busy}
-              onChange={value => { setRuntime(value); if (value === 'deepseek_harness' && permission.mode === 'ask') permission.change('auto') }} options={[
-                { value: 'native', label: '若境 Agent', description: '使用若境内置运行时', icon: Blocks },
-                { value: 'codex', label: 'Codex CLI', description: '使用 Codex App Server，并通过若境工具权限执行', icon: Terminal },
-                { value: 'claude_code', label: 'Claude Code', description: '使用本机 CLI 登录，并通过若境工具权限执行', icon: Terminal },
-                { value: 'jiuwenswarm', label: 'JiuwenSwarm', description: '通过 ACP 连接已启动的 Gateway', icon: Terminal },
-                { value: 'deepseek_harness', label: 'DeepSeek Harness', description: '使用 Harness SDK 与自身提供的工具', icon: Terminal },
-              ]}/>}
+            <AgentRuntimeSelect mode={mode} value={runtime} disabled={busy}
+              onChange={value => { setRuntime(value); if (value === 'deepseek_harness' && permission.mode === 'ask') permission.change('auto') }}/>
             {mode !== 'agent' && expertMenu.chip}
             {runMode.chips}{knowledge.chip}
+            {(mode === 'team' || mode === 'auto') && runtime !== 'native' && settings?.llm.team_fusion.enabled &&
+              <span className="muted small" role="status">本次使用外部 CLI 模型，未启用若境专家团混合模式。</span>}
           </div>
           <div className="moon-actions">
             <button type="button" className="text-button creation-options-toggle" aria-expanded={advanced} aria-controls="home-advanced-options" onClick={toggleAdvanced}><Settings2 size={15}/>高级设置</button>
@@ -556,6 +555,7 @@ export default function HomePage({ projects, busy, onStart, onOpenProject, onPro
         {validationError && <p role="status" className="iteration-source">{validationError}</p>}
         {expertMenu.dialog}
         {routeIssue && <p role="alert">{routeIssue}</p>}
+        {runtimeIssue && <p role="alert">{runtimeIssue}</p>}
         {skillMenu && <HomeSkillMenu skills={skillMatches} loading={skillsLoading} error={skillsError} selectedId={skillId} busy={busy} onSelect={s => chooseSkill(s)} onRetry={() => void loadSkills()} query={skillMenu.query} index={skillIndex} onQuery={query => setSkillMenu({ query, index: 0 })} onIndex={index => setSkillMenu(current => current ? { ...current, index } : null)} onKeys={skillKeys} onAuto={autoSkills} onManage={manageSkills}/>}
       </form>
       <div className="composer-foot" id="creation-hint">
@@ -565,7 +565,7 @@ export default function HomePage({ projects, busy, onStart, onOpenProject, onPro
             {s.name} {s.ok ? '已就绪' : '未检测到'}
           </span>
         ))}
-        {llm && !llm.configured ? (
+        {runtime === 'native' && llm && !llm.configured ? (
           <button type="button" className="foot-warning" onClick={() => onSettings('llm')}>
             配置模型以生成游戏 <ArrowRight size={13} aria-hidden="true"/>
           </button>

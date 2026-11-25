@@ -1,0 +1,18 @@
+{
+  "name": "余额仍买得起第二次时重按扩容",
+  "device": "desktop",
+  "steps": [
+    {"action": "click", "selector": "#price-5", "label": "选择五枚报价", "expect": {"area": "start", "criterion_id": "upgrade_once", "path": "price", "operator": "equals", "value": 5}},
+    {"action": "click", "selector": "#voyage", "label": "第一趟出港"},
+    {"action": "click", "selector": "#voyage", "label": "第一趟返港", "expect": {"area": "progress", "criterion_id": "upgrade_once", "path": "freight", "operator": "equals", "value": 5}},
+    {"action": "click", "selector": "#voyage", "label": "第二趟出港"},
+    {"action": "click", "selector": "#voyage", "label": "第二趟返港", "expect": {"area": "progress", "criterion_id": "upgrade_once", "path": "freight", "operator": "equals", "value": 8}},
+    {"action": "click", "selector": "#voyage", "label": "第三趟出港"},
+    {"action": "click", "selector": "#voyage", "label": "留够两次扩容的工票", "expect": {"area": "progress", "criterion_id": "upgrade_once", "path": "freight", "operator": "equals", "value": 11}},
+    {"action": "click", "selector": "#upgrade", "label": "第一次付款后剩六枚", "expect": {"area": "controls", "criterion_id": "upgrade_once", "path": "freight", "operator": "equals", "value": 6}},
+    {"action": "click", "selector": "#upgrade", "label": "仍付得起第二次，再按不重复扣款", "capture": true, "expect": {"area": "controls", "criterion_id": "upgrade_once", "path": "freight", "operator": "equals", "value": 6}},
+    {"action": "click", "selector": "#voyage", "label": "第四趟出港"},
+    {"action": "click", "selector": "#voyage", "label": "一次扩容只领一份五枚运费", "expect": {"area": "ending", "criterion_id": "upgrade_once", "path": "freight", "operator": "equals", "value": 11}},
+    {"action": "inspect", "label": "验票仍保存第三趟余额", "expect": {"area": "ending", "criterion_id": "upgrade_once", "path": "checkpoint.freight", "operator": "equals", "value": 11}}
+  ]
+}

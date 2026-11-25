@@ -112,6 +112,16 @@ def evaluate_criteria(ctx, reviews: list[CriterionReview]) -> list[dict]:
     storage = ctx.services.storage
     revision = storage.game_revision(ctx.project_id)
     entries = ctx.state.get("acceptance_playtests", [])
+    invalid_reports = set()
+    for entry in entries:
+        if entry.get("report_sha") and entry.get("revision") == revision:
+            from .tools.playtest import verify_capture
+            try:
+                if entry.get("run_id") != (ctx.run_id or None) or entry.get("contract_hash") != contract_hash(contract):
+                    raise ValueError("试玩来自不同运行或验收清单")
+                verify_capture(ctx, entry)
+            except (OSError, ValueError, KeyError):
+                invalid_reports.add(entry["report_url"])
     rows = []
     for criterion in contract["criteria"]:
         identity, method = criterion["id"], criterion["method"]
@@ -168,6 +178,8 @@ def evaluate_criteria(ctx, reviews: list[CriterionReview]) -> list[dict]:
             detail = "需要人工评审：" + criterion["procedure"]
             if identity in submitted and submitted[identity].status == "passed":
                 raise ToolFailure(f"{identity} 需要人工评审，Agent 不能代替人工标为通过")
+        if invalid_reports.intersection(evidence):
+            status, detail = "unverified", "试玩报告、截图或验收清单已经变化，请重新验证"
         rows.append({**criterion, "status": status, "detail": detail, "evidence": evidence, "revision": revision})
     return rows
 

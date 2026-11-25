@@ -1,4 +1,4 @@
-import { lazy, memo, Suspense, useEffect, useState } from 'react'
+import { lazy, memo, Suspense, useEffect, useRef, useState } from 'react'
 import CanvasRuleEditor from './CanvasRuleEditor'
 import { recipeText } from '../canvas-design'
 import type { ReactNode } from 'react'
@@ -9,7 +9,8 @@ import GenerationNodeContent from './CanvasGenerationNodes'
 import { generationBusy, GENERATION_STATUS } from '../canvas-generation'
 import { useMediaNode } from './useCanvasMedia'
 import { errMsg } from '../api'
-import type { CanvasEdge, CanvasItem, CanvasNode, CanvasNodeData, CanvasNodeType } from '../types'
+import type { CanvasEdge, CanvasItem, CanvasNode, CanvasNodeData, CanvasNodeType, CanvasTilemap } from '../types'
+import { drawTilemap, TILE_PX } from './tilemap-render'
 
 const EffectNodeContent = lazy(() => import('./CanvasEffectNode'))
 
@@ -114,6 +115,7 @@ export type CanvasNodeActions = {
   remove: (id: string) => void
   toggle: (id: string) => void
   inspect: (id: string) => void
+  openMap: (id: string) => void
   retry: (id: string) => void
   makeGame: (id: string, download?: boolean) => Promise<void>
 }
@@ -170,9 +172,24 @@ const RUN_LABELS: Record<string, string> = {
   queued: '排队中', pending: '等待前置任务', planning: '规划中', awaiting_approval: '待确认', running: '执行中', completed: '已生效', failed: '失败', incomplete: '失败·未完成', cancelled: '已取消', skipped: '已跳过', interrupted: '执行暂停',
 }
 
+function MapThumbnail({ map }: { map: CanvasTilemap }) {
+  const ref = useRef<HTMLCanvasElement>(null)
+  useEffect(() => {
+    const ctx = ref.current?.getContext('2d')
+    if (ctx) drawTilemap(ctx, map, false)
+  }, [map])
+  return <canvas className="cv-map-thumbnail" ref={ref} width={map.cols * TILE_PX} height={map.rows * TILE_PX} aria-label="地图缩略图" role="img" />
+}
+
 function NodeSummary({ node }: { node: CanvasNode }) {
   if (isGenerationNode(node)) return <p className="cv-summary-text">{node.data.prompt || node.data.output_text || '添加提示词，开始创作'}</p>
   if (node.type === 'effect') return <p className="cv-summary-text">{node.data.description || node.data.effect_id}</p>
+  if (node.type === 'level' && !node.data.items.length && (node.data.tilemap || node.data.location)) return <>
+    {node.data.description && <p className="cv-summary-text">{node.data.description}</p>}
+    <p className="cv-summary-meta">{node.data.tilemap
+      ? `${node.data.tilemap.cols} × ${node.data.tilemap.rows} 格 · ${node.data.tilemap.stamps.length} 个布景`
+      : `地图位置 · ${node.data.location!.x}% / ${node.data.location!.y}%`}</p>
+  </>
   if (hasItems(node)) return <>
     {node.type !== 'params' && node.data.description && <p className="cv-summary-text">{node.data.description}</p>}
     <dl className="cv-summary-values">{node.data.items.slice(0, 3).map(item => <div key={item.id}><dt>{item.label}</dt><dd>{item.kind === 'boolean' ? item.value ? '开启' : '关闭' : String(item.value)}{item.unit && <small>{item.unit}</small>}</dd></div>)}</dl>
@@ -192,6 +209,7 @@ export const NodeCard = memo(function NodeCard({ node, related, nodes, suggestio
   const rename = (name: string) => actions.rename(node.id, name)
   const remove = () => actions.remove(node.id), toggle = () => actions.toggle(node.id), inspect = () => actions.inspect(node.id), retry = () => actions.retry(node.id)
   const spec = NODE_SPECS[node.type]
+  const mapAction = node.type === 'level' ? (node.data.tilemap ? '编辑地图' : '编辑地点') : undefined
   const ports = nodePorts(node.type, edgeKind)
   const Icon = NODE_ICONS[node.type]
   const [editing, setEditing] = useState(false)
@@ -243,11 +261,16 @@ export const NodeCard = memo(function NodeCard({ node, related, nodes, suggestio
             <i className={'cv-dot' + (outputLinked ? ' filled' : '')} /></span>}
         </div>
       )}
-      <div className="cv-node-body">{body}</div>
+      <div className="cv-node-body">
+        {!node.collapsed && detail !== 'overview' && node.type === 'level' && node.data.tilemap && <MapThumbnail map={node.data.tilemap} />}
+        {body}
+      </div>
       {suggestion && <div className="cv-proposal-delta"><b>AI 建议 · 未采纳</b>{suggestion.name !== node.name && <strong>{node.name} → {suggestion.name}</strong>}<NodeSummary node={suggestion} /></div>}
       {detail !== 'overview' && execution && <p className="cv-node-execution" title={execution}>{execution}</p>}
       {verification && <button className={`cv-node-verification ${verification}`} onPointerDown={e => e.stopPropagation()} onClick={inspect}>{{ passed:'当前版本试玩通过', failed:'试玩发现问题', stale:'试玩证据已过期', unverified:'当前版本未验证' }[verification]}</button>}
-      {detail !== 'overview' && <div className="cv-node-summary-foot"><span>{node.exec?.group || spec.label}</span><button type="button" onPointerDown={e => e.stopPropagation()} onClick={inspect}>编辑详情</button></div>}
+      {(detail !== 'overview' || mapAction) && <div className="cv-node-summary-foot"><span>{node.exec?.group || spec.label}</span>
+        {mapAction && <button className="cv-map-edit" type="button" onPointerDown={e => e.stopPropagation()} onClick={() => actions.openMap(node.id)}>{mapAction}</button>}
+        {detail !== 'overview' && <button type="button" onPointerDown={e => e.stopPropagation()} onClick={inspect}>编辑详情</button>}</div>}
       {node.type === 'game' && !node.collapsed && detail !== 'overview' && <div className="cv-game-production">
         <p className="cv-node-foot"><Flag size={12} />将素材和规则连入此节点后开始制作</p>
         <button type="button" className="cv-generate-button cv-game-start" aria-label="从此游戏节点开始制作"

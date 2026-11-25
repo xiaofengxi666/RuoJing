@@ -3,6 +3,7 @@ import { TERMINAL_RUN_STATUSES, TERMINAL_TASK_STATUSES, type KnowledgeRead, type
 export const TASK_STATUS_LABEL: Record<TaskStatus, string> = {
   pending: '等待',
   running: '进行中',
+  waiting_for_user: '待回答',
   completed: '完成',
   incomplete: '未完成',
   failed: '失败',
@@ -45,7 +46,7 @@ export type FeedItem =
   | (Base & { kind: 'log'; level: string; message: string })
   | (Base & { kind: 'status'; text: string; tone: 'info' | 'ok' | 'warn' | 'bad' })
 
-const MAX_FEED = 2000
+export const MAX_FEED = 2000
 
 function findLastIndex<T>(arr: T[], pred: (x: T) => boolean): number {
   for (let i = arr.length - 1; i >= 0; i--) if (pred(arr[i])) return i
@@ -58,7 +59,7 @@ function replaceAt<T>(arr: T[], i: number, item: T): T[] {
   return next
 }
 
-function push(feed: FeedItem[], item: FeedItem): FeedItem[] {
+function pushRecent(feed: FeedItem[], item: FeedItem): FeedItem[] {
   const next = feed.length >= MAX_FEED ? feed.slice(feed.length - MAX_FEED + 1) : feed.slice()
   next.push(item)
   return next
@@ -75,7 +76,7 @@ function finishPending(feed: FeedItem[], taskId?: string | null, subagentId?: st
 }
 
 /** Fold one event into the activity feed. Deltas are aggregated per task_id. */
-export function reduceFeed(feed: FeedItem[], ev: RuoEvent, taskTitle: (id: string) => string): FeedItem[] {
+export function reduceFeed(feed: FeedItem[], ev: RuoEvent, taskTitle: (id: string) => string, push = pushRecent): FeedItem[] {
   const base: Base = { id: String(ev.seq), ts: ev.ts, task_id: ev.task_id, agent: ev.agent }
   const d = ev.data ?? {}
   if (d.subagent_id) base.subagent_id = d.subagent_id
@@ -196,6 +197,10 @@ export function reduceFeed(feed: FeedItem[], ev: RuoEvent, taskTitle: (id: strin
     }
     case 'plan.proposed':
       return push(feed, { ...base, kind: 'status', tone: 'warn', text: `制作人提交了第 ${d.round} 版计划（${Array.isArray(d.tasks) ? d.tasks.length : 0} 个任务），等待你确认。` })
+    case 'producer.handoff_review':
+      return d.status === 'advice' && d.findings?.length
+        ? push(feed, { ...base, kind: 'status', tone: 'warn', text: `制作人在「${taskTitle(d.task_id)}」交接时提出了 ${d.findings.length} 条建议。` })
+        : feed
     case 'plan.decided':
       return push(feed, { ...base, kind: 'status', tone: 'info', text: d.action === 'approve' ? '你已批准计划，专家团开始制作。' : `你要求修改计划：${String(d.feedback ?? '')}` })
     case 'plan.created': {
@@ -251,6 +256,9 @@ export function reduceRun(run: Run, ev: RuoEvent): Run {
       if (![id, title, server, tool].every(value => typeof value === 'string')) return run
       return { ...run, mcp_apps: [...(run.mcp_apps ?? []).filter(app => app.id !== id), { id, title, server, tool }] }
     }
+    case 'decisions.recalled':
+      return run.context && Array.isArray(d.project_memories)
+        ? { ...run, context: { ...run.context, project_memories: d.project_memories } } : run
     case 'subagent.status':
       return { ...run, tasks: run.tasks.map(task => {
         if (task.id !== ev.task_id) return task
@@ -261,6 +269,13 @@ export function reduceRun(run: Run, ev: RuoEvent): Run {
       }) }
     case 'run.routing':
       return { ...run, routing: d.routing }
+    case 'producer.handoff_review': {
+      const review = d as NonNullable<Run['handoff_reviews']>[number]
+      if (!review.id || !Array.isArray(review.findings)) return run
+      const reviews = run.handoff_reviews ?? []
+      return { ...run, handoff_reviews: reviews.some(item => item.id === review.id)
+        ? reviews.map(item => item.id === review.id ? review : item) : [...reviews, review] }
+    }
     case 'acceptance.updated':
       return { ...run, acceptance: d.acceptance, acceptance_history: d.acceptance_history ?? [] }
     case 'run.steering':
@@ -296,14 +311,23 @@ export function reduceRun(run: Run, ev: RuoEvent): Run {
       return {
         ...run,
         status,
+        phase: d.phase ?? run.phase,
         error: d.error ?? run.error,
         pause_reason: d.pause_reason === undefined ? run.pause_reason : d.pause_reason,
         finished_at: status === 'interrupted' || status === 'queued' ? null : TERMINAL_RUN_STATUSES.includes(status) ? ev.ts : run.finished_at,
       }
     }
+    case 'run.phase':
+      return { ...run, phase: d.phase ?? run.phase }
     case 'run.budget':
-      return { ...run, token_budget: { limit: d.limit, used: d.used, reserved: d.reserved,
+      if (d.stage_id && run.token_budget) {
+        return { ...run, token_budget: { ...run.token_budget, stages: { ...run.token_budget.stages,
+          [d.stage_id]: { ...run.token_budget.stages?.[d.stage_id], ...d } } } }
+      }
+      return { ...run, token_budget: { ...run.token_budget, limit: d.limit, used: d.used, reserved: d.reserved,
         remaining: d.remaining, exhausted: d.exhausted, blocked: d.blocked, required: d.required,
+        ...(d.global_blocked === undefined ? {} : { global_blocked: d.global_blocked }),
+        ...(d.stages === undefined ? {} : { stages: d.stages }),
         estimated_tokens: d.estimated_tokens, unknown_requests: d.unknown_requests },
         usage: d.usage ?? run.usage,
         pause_reason: d.action === 'paused' ? 'run_token_budget' : d.action === 'increased' ? null : run.pause_reason }
@@ -330,6 +354,7 @@ export function reduceRun(run: Run, ev: RuoEvent): Run {
         return {
           ...t,
           status,
+          waiting_calls: d.waiting_calls ?? (status === 'waiting_for_user' ? t.waiting_calls : undefined),
           result: d.result ?? t.result,
           error: d.error ?? t.error,
           artifacts: d.artifacts ?? t.artifacts,
@@ -351,6 +376,7 @@ export function reduceRun(run: Run, ev: RuoEvent): Run {
       return {
         ...run,
         tasks,
+        pending_calls: d.pending_calls ?? run.pending_calls,
         review_results: tasks.flatMap(task => task.review_results ?? []),
         cost_summary: d.cost_summary ?? run.cost_summary,
       }

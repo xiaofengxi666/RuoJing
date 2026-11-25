@@ -1,6 +1,7 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { AlertCircle, ArrowUpRight, Clock3, FolderOpen, GalleryHorizontal, LoaderCircle, Play, Plus, RefreshCw, Search, Sparkles, X } from 'lucide-react'
 import type { Project } from '../types'
+import { api, errMsg } from '../api'
 import { engineIcon, fmtRelative, projectKind } from '../ui'
 import './projects.css'
 import GalleryDialog from './GalleryDialog'
@@ -22,13 +23,29 @@ type Props = {
   onOpen: (pid: string) => void
   onNew: () => void
   onImport: () => void
+  onRestored: (project: Project) => void
   onCreate: () => void
   onRetry: () => void
 }
 
-export default function ProjectsPage({ projects, loaded, loadError, onOpen, onNew, onImport, onCreate, onRetry }: Props) {
+export default function ProjectsPage({ projects, loaded, loadError, onOpen, onNew, onImport, onRestored, onCreate, onRetry }: Props) {
   const [query, setQuery] = useState('')
   const [gallery, setGallery] = useState(false)
+  const archiveInput = useRef<HTMLInputElement>(null)
+  const [restoring, setRestoring] = useState(false)
+  const [restoreError, setRestoreError] = useState('')
+  const restore = async (file?: File) => {
+    if (!file || restoring) return
+    setRestoring(true)
+    setRestoreError('')
+    try {
+      onRestored(await api.restoreCreatorProject(file))
+    } catch (error) {
+      setRestoreError(errMsg(error))
+    } finally {
+      setRestoring(false)
+    }
+  }
   const search = query.trim().toLowerCase()
   const matching = projects
     .filter(project => `${project.name} ${project.description} ${projectKind(project)}`.toLowerCase().includes(search))
@@ -46,6 +63,15 @@ export default function ProjectsPage({ projects, loaded, loadError, onOpen, onNe
       </header>
 
       <div className="projects-toolbar">
+        <input hidden ref={archiveInput} type="file" accept=".zip" aria-label="选择若境创作归档" onChange={event => {
+          const file = event.target.files?.[0]
+          event.target.value = ''
+          void restore(file)
+        }}/>
+        <button type="button" disabled={restoring} onClick={() => archiveInput.current?.click()}>
+          {restoring ? <LoaderCircle size={16} className="spin"/> : <FolderOpen size={16}/>}
+          {restoring ? '正在恢复…' : '恢复创作归档'}
+        </button>
         <button type="button" disabled={!loaded || !!loadError || !projects.some(hasWebDelivery)} onClick={() => setGallery(true)}><GalleryHorizontal size={16}/>导出作品画廊</button>
         <label className="projects-search">
           <Search size={16} />
@@ -55,6 +81,7 @@ export default function ProjectsPage({ projects, loaded, loadError, onOpen, onNe
         {loaded && !loadError && <span role="status">{search ? `${matching.length} / ${projects.length}` : projects.length} 个项目 · 最近更新优先</span>}
       </div>
 
+      {restoreError && <p role="alert">{restoreError}</p>}
       {loadError ? (
         <div className="projects-state" role="alert">
           <AlertCircle size={32} />

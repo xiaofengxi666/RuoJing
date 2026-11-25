@@ -176,6 +176,23 @@ try {
   await workspaceFits()
   await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false })
   mark('用量按运行、任务与模型分项展示，技能提炼计入本项目，手机布局无溢出')
+  const card = `[...document.querySelectorAll('[aria-label="技能候选与评测"] article')].find(a=>a.innerText.includes('配色回归验收'))`
+  await button('开始真实 A/B', card)
+  await waitFor(`${card}?.innerText.includes('继续本轮')`)
+  const reportUrl = `/api/projects/${pid}/workspace/skill-candidates/${distilled.id}/report`
+  const interrupted = await json(reportUrl)
+  assert.equal(interrupted.status, 'interrupted')
+  assert.equal(interrupted.records.length, 1)
+  await button('继续本轮', card)
+  await waitFor(`${card}?.innerText.includes('评测结束')`)
+  const resumed = await json(reportUrl)
+  assert.equal(resumed.id, interrupted.id)
+  assert.equal(resumed.resumes, 1)
+  assert.equal(resumed.records.length, 10)
+  assert.deepEqual(resumed.records[0], interrupted.records[0])
+  assert.equal(resumed.gate.eligible, false)
+  assert.ok(await evaluate(`[...${card}.querySelectorAll('button')].find(b=>b.textContent.includes('确认发布')).disabled`))
+  mark('中断后从候选卡继续同一轮，保留已完成题组，受控结果禁止发布')
   assert.deepEqual(browser.errors, [])
   if (process.env.RUOJING_MCP_PYTHON) {
     const result = await new Promise((resolve, reject) => {

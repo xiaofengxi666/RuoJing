@@ -16,6 +16,7 @@ from ruojing.app import app
 from ruojing.always_on import AlwaysOn
 from ruojing.events import now
 from ruojing.llm import ChatResult, ToolCall
+from ruojing.onboarding import OnboardingState
 from ruojing.runtime.team import Team
 from ruojing.security import Access
 from ruojing.services import Services
@@ -28,20 +29,45 @@ parser.add_argument("--stage-review", action="store_true", help="Seed independen
 args = parser.parse_args()
 
 
-class NeverModel:
-    async def chat(self, *args, **kwargs):
-        raise AssertionError("Synthetic UI fixture must not call a model")
+class BranchModel:
+    def __init__(self):
+        self.child_started = asyncio.Event()
+
+    async def chat(self, messages, tools=None, **kwargs):
+        prompt = next(m["content"] for m in messages if m["role"] == "user")
+        if prompt.startswith("# 任务：操作方式\n"):
+            answer = next((m["content"] for m in messages if m["role"] == "tool"), None)
+            if answer:
+                return ChatResult(content="已确认：" + answer)
+            return ChatResult(tool_calls=[ToolCall("question", "ask_user", json.dumps(dict(
+                scope="task", question="使用方向键还是 WASD？", options=["方向键", "WASD"]), ensure_ascii=False))])
+        elif prompt.startswith("# 任务：地图制作\n"):
+            await self.child_started.wait()
+        elif prompt.startswith("# 任务：实现移动\n"):
+            self.child_started.set()
+        else:
+            raise AssertionError("Unexpected runtime fixture task")
+        return ChatResult(content="已完成当前步骤")
 
 
-def seed_runtime(svc, team):
+async def seed_runtime(svc, team):
     async def hold(_):
         await asyncio.Event().wait()
-    team._execute = hold
     pid = svc.storage.create_project("隔离界面夹具：待处理项目", "web", "2d")["id"]
-    waiting = team.start(pid, "合成记录：请确认角色移动方式", mode="expert", role="designer")
+    waiting = team.start(pid, "合成记录：请确认角色移动方式", mode="expert", role="designer",
+                         max_run_tokens=900000, game_wiki_enabled=False)
+    controls = team._task("controls", "designer", "操作方式", "请用户选定按键")
+    controls["max_stage_tokens"] = 300000
+    waiting.update(phase="tasks", tasks=[controls, team._task("map", "designer", "地图制作", "独立制作地图"),
+                                        team._task("move", "designer", "实现移动", "按选定的按键实现", ["controls"])])
+    async with asyncio.timeout(15):
+        while controls["status"] != "waiting_for_user":
+            if team.active.get(waiting["id"]) is None:
+                raise RuntimeError(waiting.get("error") or str(controls))
+            await asyncio.sleep(.02)
+    # Keep later history and submission fixtures inert while this DAG stays live.
+    team._execute = hold
     later = team.start(pid, "合成记录：后续已完成任务", mode="expert", role="designer")
-    waiting.update(status="interrupted", pending_calls=[dict(session_id="fixture", key="question", tool="ask_user",
-        arguments=json.dumps(dict(question="使用方向键还是 WASD？", options=["方向键", "WASD"]), ensure_ascii=False), reason="question")])
     later.update(status="completed", created_at="2099-01-01T00:00:00+00:00")
     team._save(waiting)
     team._save(later)
@@ -49,6 +75,9 @@ def seed_runtime(svc, team):
     for index in range(65):
         historical = {**later, "id": f"run_synthetic_history_{index:03}", "events": [],
                       "prompt": f"合成分页历史：{index:03}", "created_at": "2098-01-01T00:00:00+00:00"}
+        if index == 0:
+            historical["events"] = [svc.bus.publish("log", pid, {"level": "info", "message": f"历史行 {i:03}"},
+                                                     run_id=historical["id"]) for i in range(705)]
         svc.storage.save_run(historical)
     retry_pid = svc.storage.create_project("隔离界面夹具：提交重试", "web", "2d")["id"]
     previous = team.start(retry_pid, "合成记录：已完成的起始任务", mode="expert", role="designer")
@@ -130,11 +159,12 @@ async def seed_mcp(svc, team, source):
 
 @asynccontextmanager
 async def lifespan(application):
-    svc = Services.create(args.output, model=StageModel() if args.stage_review else NeverModel())
+    svc = Services.create(args.output, model=StageModel() if args.stage_review else BranchModel())
     team = Team(svc)
     scheduler = AlwaysOn(svc, team.gateway)
     application.state.access = Access()
     application.state.services, application.state.team = svc, team
+    application.state.onboarding = OnboardingState(svc.settings)
     application.state.gateway, application.state.always_on = team.gateway, scheduler
     if args.stage_review:
         manifest = dict(stage_review=await seed_stage_review(svc, team, "星灵 · 角色确认"),
@@ -142,7 +172,7 @@ async def lifespan(application):
                         stage_mixed=await seed_stage_review(svc, team, "星灵 · 并行阶段确认", mixed=True))
         manifest["stage_mcp"] = await seed_mcp(svc, team, manifest["stage_review"])
     else:
-        manifest = seed_runtime(svc, team)
+        manifest = await seed_runtime(svc, team)
     (args.output / "manifest.json").write_text(json.dumps(manifest), "utf-8")
     scheduler.start()
     try:

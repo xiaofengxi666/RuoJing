@@ -119,14 +119,17 @@ def test_fixed_and_canvas_plans_are_reviewed_before_work(services, options):
             return reply("", call("read_project"))
         template = json.loads(messages[1]["content"].split("固定流程：", 1)[1])
         seen.append(copy.deepcopy(template))
+        template["tasks"][0]["decision_ids"] = [recalled]
         return reply("", call("submit_plan", **template))
 
     svc = services(respond)
     enable(svc)
     pid = svc.storage.create_project("固定流程", "web", "2d")["id"]
+    recalled = svc.storage.memory.add(pid, "核对第一关的跳跃距离")["id"]
     options = copy.deepcopy(options)
     if "canvas_plan" in options:
-        options["canvas_plan"]["tasks"][0].update(model="explicit-code", skill_ids=["sample"], tools=[])
+        original = svc.storage.memory.add(pid, "保留重开操作")["id"]
+        options["canvas_plan"]["tasks"][0].update(model="explicit-code", skill_ids=["sample"], tools=[], decision_ids=[original])
 
     async def main():
         team = Team(svc)
@@ -137,9 +140,11 @@ def test_fixed_and_canvas_plans_are_reviewed_before_work(services, options):
         assert seen
         proposal = run["proposal"]["plan"]
         assert proposal["acceptance"] == seen[0].get("acceptance", proposal["acceptance"])
+        task = proposal["tasks"][0]
+        assert recalled in task["decision_ids"]
         if "canvas_plan" in options:
-            task = proposal["tasks"][0]
             assert task["model"] == "explicit-code" and task["skill_ids"] == ["sample"] and task["tools"] == []
+            assert task["decision_ids"] == [original, recalled]
         assert all(row["model"] == "leader" for row in run["session_model_calls"]["plan:lead"])
         await team.shutdown()
 

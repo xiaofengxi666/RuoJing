@@ -1,5 +1,6 @@
 import { accessHeaders, accessExpired } from './access.ts'
 import { RunSubmissions } from './run-submission.ts'
+import type { UndoDecisions, UndoPreview } from './undo-run'
 import type { RuntimeOverview } from './runtime-overview.ts'
 import type { AgentRuntime, ConversationList, GenerationOptions, RunPage, RunSummary } from './types'
 import type { CreationStage, ValidationBrief, IterationFeedback, IterationFeedbackInput, IterationDraft } from './types'
@@ -25,11 +26,11 @@ import type {
   NativePlayStatus,
   Project,
   ProjectVersion, VersionDetail, ProjectMemory, ProjectBaseline, WorkspaceContext, WorkspacePolicy, WorkspaceSchedule, ScheduleFields,
-  MemoryDream, WorkspaceReport, WorkspaceSkillFields, SkillDraft, SkillCandidate, WorkspaceUsage, FailurePattern, FailurePatternsReport,
+  MemoryDream, WorkspaceReport, WorkspaceSkillFields, SkillDraft, SkillCandidate, SkillEvaluationReport, WorkspaceUsage, FailurePattern, FailurePatternsReport,
   Providers,
   Role,
   Run,
-  RunReplaySource,
+  ReplayManifest, ReplayRange,
   RunMode,
   PermissionMode,
   WorkflowMode,
@@ -63,9 +64,10 @@ export class ApiError extends Error {
   }
 }
 
-export async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+async function requestResponse(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<Response> {
   const res = await fetch(API_BASE + path, {
     method,
+    signal,
     headers: { ...accessHeaders(), ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}) },
     body: body !== undefined ? JSON.stringify(body) : undefined,
   })
@@ -85,6 +87,11 @@ export async function request<T>(method: string, path: string, body?: unknown): 
     }
     throw new ApiError(res.status, msg)
   }
+  return res
+}
+
+export async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const res = await requestResponse(method, path, body)
   if (res.status === 204) return undefined as T
   const text = await res.text()
   return (text ? JSON.parse(text) : undefined) as T
@@ -118,6 +125,18 @@ export function saveDownload(blob: Blob, filename: string) {
   window.setTimeout(() => URL.revokeObjectURL(url), 60000)
 }
 
+async function archiveResponse(path: string, file?: File) {
+  const response = await fetch(coreUrl(path), file
+    ? { method: 'POST', headers: { ...accessHeaders(), 'Content-Type': 'application/zip' }, body: file }
+    : { headers: accessHeaders() })
+  if (!response.ok) {
+    if (response.status === 401) accessExpired()
+    const error = await response.json().catch(() => null)
+    throw new ApiError(response.status, typeof error?.detail === 'string' ? error.detail : '归档传输失败，请重试')
+  }
+  return response
+}
+
 export const api = {
   projectMemories: (pid: string) => request<{ enabled: boolean; items: ProjectMemory[] }>('GET', `/api/projects/${enc(pid)}/memories`),
   playtestBaselines: (pid: string) => request<{ items: ProjectBaseline[]; limit: number }>('GET', `/api/projects/${enc(pid)}/playtest-baselines`),
@@ -143,7 +162,8 @@ export const api = {
   failureCandidate: (pid: string, pattern: FailurePattern) => request<SkillCandidate>('POST', `/api/projects/${enc(pid)}/workspace/failure-patterns/${enc(pattern.id)}/candidate`, { expected_digest: pattern.digest }),
   createSkillCandidate: (pid: string, skill: WorkspaceSkillFields, target?: Skill) => request<SkillCandidate>('POST', `/api/projects/${enc(pid)}/workspace/skill-candidates`, { skill: { name: skill.name, description: skill.description, instructions: skill.instructions, roles: skill.roles, engines: skill.engines, enabled: skill.enabled, activation: skill.activation, parameters: skill.parameters, source_run_id: skill.source_run_id }, target_id: target?.id, expected_version: target?.version }),
   evaluateSkillCandidate: (pid: string, item: SkillCandidate, limits: { repeat: number; max_requests: number; max_run_tokens: number; timeout: number }) => request<SkillCandidate>('POST', `/api/projects/${enc(pid)}/workspace/skill-candidates/${enc(item.id)}/evaluate`, { expected_version: item.version, ...limits }),
-  skillCandidateReport: (pid: string, cid: string) => request<Record<string, unknown>>('GET', `/api/projects/${enc(pid)}/workspace/skill-candidates/${enc(cid)}/report`),
+  resumeSkillCandidate: (pid: string, item: SkillCandidate) => request<SkillCandidate>('POST', `/api/projects/${enc(pid)}/workspace/skill-candidates/${enc(item.id)}/resume`, { expected_version: item.version }),
+  skillCandidateReport: (pid: string, cid: string, evaluation?: string) => request<SkillEvaluationReport>('GET', `/api/projects/${enc(pid)}/workspace/skill-candidates/${enc(cid)}/report${evaluation ? '?evaluation_id=' + enc(evaluation) : ''}`),
   publishSkillCandidate: (pid: string, item: SkillCandidate) => request<Skill>('POST', `/api/projects/${enc(pid)}/workspace/skill-candidates/${enc(item.id)}/publish`, { expected_version: item.version }),
   editWorkspaceSkill: (pid: string, skill: Skill) => request<Skill>('PUT', `/api/projects/${enc(pid)}/workspace/skills/${enc(skill.id)}`, { name: skill.name, description: skill.description, instructions: skill.instructions, roles: skill.roles, engines: skill.engines, enabled: skill.enabled, activation: skill.activation, parameters: skill.parameters, expected_version: skill.version }),
   deleteWorkspaceSkill: (pid: string, skill: Skill) => request<{ ok: boolean }>('DELETE', `/api/projects/${enc(pid)}/workspace/skills/${enc(skill.id)}?version=${skill.version}`),
@@ -161,6 +181,10 @@ export const api = {
   version: (pid: string, vid: string) => request<VersionDetail>('GET', `/api/projects/${enc(pid)}/versions/${enc(vid)}`),
   forkVersion: (pid: string, vid: string) => request<Project>('POST', `/api/projects/${enc(pid)}/versions/${enc(vid)}/fork`),
   restoreVersion: (pid: string, vid: string, expected_revision: string) => request<{ version: ProjectVersion; backup_id: string }>('POST', `/api/projects/${enc(pid)}/versions/${enc(vid)}/restore`, { expected_revision }),
+  undoPreview: (pid: string) => request<UndoPreview | null>('GET', `/api/projects/${enc(pid)}/undo-run`),
+  undoRun: (pid: string, preview: UndoPreview, decisions: UndoDecisions) =>
+    request<{ version: ProjectVersion; backup_id: string }>('POST', `/api/projects/${enc(pid)}/undo-run`,
+      { version_id: preview.version_id, expected_revision: preview.revision, decisions }),
   health: () => request<{ ok: boolean; version: string }>('GET', '/api/health'),
   runtimeOverview: () => request<RuntimeOverview>('GET', '/api/runtime/overview'),
   getSettings: () => request<Settings>('GET', '/api/settings'),
@@ -195,7 +219,9 @@ export const api = {
   deleteMcp: (item: MCPServer) => request('DELETE', `/api/extensions/mcp/${enc(item.id)}?version=${item.version}`),
   testMcp: (id: string) => request<MCPDiscovery>('POST', `/api/extensions/mcp/${enc(id)}/test`),
   plugins: () => request<Plugin[]>('GET', '/api/extensions/plugins'),
+  pluginProjectTypes: () => request<import('./types').PluginProjectType[]>('GET', '/api/extensions/project-types'),
   installPlugin: (body: PluginManifest) => request<Plugin>('POST', '/api/extensions/plugins', body),
+  previewPlugin: (body: unknown) => request<PluginManifest>('POST', '/api/extensions/plugins/preview', body),
   togglePlugin: (item: Plugin, enabled: boolean) => request<Plugin>('PATCH', `/api/extensions/plugins/${enc(item.id)}`, { enabled, expected_version: item.version }),
   blenderRt: () => request<BlenderRTExtension>('GET', '/api/extensions/blender-rt'),
   toggleBlenderRt: (item: BlenderRTExtension, enabled: boolean) => request<BlenderRTExtension>('PATCH', '/api/extensions/blender-rt', { enabled, expected_version: item.version }),
@@ -240,7 +266,7 @@ export const api = {
   iterations: (pid: string) => request<{ current_revision: string; items: IterationFeedback[] }>('GET', '/api/projects/' + enc(pid) + '/iterations'),
   addIteration: (pid: string, body: IterationFeedbackInput) => request<IterationFeedback>('POST', '/api/projects/' + enc(pid) + '/iterations', body),
   iterationDraft: (pid: string, id: string) => request<IterationDraft>('GET', '/api/projects/' + enc(pid) + '/iterations/' + enc(id) + '/draft'),
-  createProject: (body: { name: string; engine: string; dimension: Dimension; description?: string; quality?: GameQuality; parent_directory?: string; creation_stage?: CreationStage; validation_brief?: ValidationBrief | null; request_id?: string }) =>
+  createProject: (body: { name: string; engine: string; dimension: Dimension; description?: string; quality?: GameQuality; parent_directory?: string; creation_stage?: CreationStage; validation_brief?: ValidationBrief | null; request_id?: string; plugin_type?: string }) =>
     request<Project>('POST', '/api/projects', body),
   openProject: (body: { name: string; engine: string; dimension: Dimension; description?: string; quality?: GameQuality; directory: string; creation_stage?: CreationStage }) =>
     request<Project>('POST', '/api/projects/open', body),
@@ -290,6 +316,10 @@ export const api = {
     }
     return response.blob()
   },
+  exportCreatorProject: async (pid: string) => (await archiveResponse(`/api/projects/${enc(pid)}/transfer`)).blob(),
+  restoreCreatorProject: async (file: File): Promise<Project> => (await archiveResponse('/api/projects/transfer', file)).json(),
+  downloadPlayerRelease: async (postId: string, releaseId: string) =>
+    (await archiveResponse(`/api/community/posts/${enc(postId)}/releases/${enc(releaseId)}/download`)).blob(),
   deleteProject: (pid: string) => request<void>('DELETE', `/api/projects/${enc(pid)}`),
   assets: (pid: string) => request<Asset[]>('GET', `/api/projects/${enc(pid)}/assets`),
   files: (pid: string) => request<FileNode[]>('GET', `/api/projects/${enc(pid)}/files`),
@@ -314,6 +344,9 @@ export const api = {
     request<BuildResult>('POST', `/api/projects/${enc(pid)}/build`, { action, target }),
 
   conversations: (pid: string) => request<ConversationList>('GET', `/api/projects/${enc(pid)}/conversations`),
+  searchConversation: (pid: string, cid: string, query: string, cursor?: string | null) =>
+    request<import('./types').ConversationSearchPage>('GET',
+      `/api/projects/${enc(pid)}/conversations/${enc(cid)}/search?q=${enc(query)}${cursor ? `&cursor=${enc(cursor)}` : ''}`),
   createConversation: (pid: string, sourceId?: string) => request<ConversationList>('POST',
     `/api/projects/${enc(pid)}/conversations`, { source_id: sourceId }),
   activateConversation: (pid: string, cid: string) => request<ConversationList>('POST',
@@ -327,6 +360,9 @@ export const api = {
     `/api/projects/${enc(pid)}/runs/page?limit=${limit}${cursor ? `&cursor=${enc(cursor)}` : ''}${conversationId ? `&conversation_id=${enc(conversationId)}` : ''}`),
   activeRuns: (pid: string) => request<RunSummary[]>('GET', `/api/projects/${enc(pid)}/runs/active`),
   run: (rid: string) => request<Run>('GET', `/api/runs/${enc(rid)}`),
+  runEventsPage: (rid: string, beforeSeq: number, limit = 200) =>
+    request<{ items: RuoEvent[]; next_before_seq: number | null }>('GET',
+      `/api/runs/${enc(rid)}/events?before_seq=${beforeSeq}&limit=${limit}`),
   pauseRun: (rid: string) => request<{ ok: boolean }>('POST', `/api/runs/${enc(rid)}/pause`),
   cancelRun: (rid: string) => request<unknown>('POST', `/api/runs/${enc(rid)}/cancel`),
   decidePlan: (rid: string, body: { action: 'approve' | 'revise'; feedback?: string; answers?: Record<string, number> }) =>
@@ -335,7 +371,11 @@ export const api = {
   updateSteering: (rid: string, sid: string, text: string) => request<SteeringInput>('PATCH', `/api/runs/${enc(rid)}/steering/${enc(sid)}`, { text }),
   withdrawSteering: (rid: string, sid: string) => request<SteeringInput>('DELETE', `/api/runs/${enc(rid)}/steering/${enc(sid)}`),
   resumeRun: (rid: string, resolutions: CallResolution[] = [], maxRunTokens?: number, stageTokens?: Record<string, number>) => request<Run>('POST', `/api/runs/${enc(rid)}/resume`, { resolutions, max_run_tokens: maxRunTokens, stage_tokens: stageTokens }),
-  runReplay: (rid: string) => request<RunReplaySource>('GET', `/api/runs/${enc(rid)}/replay`),
+  runReplay: (rid: string, signal?: AbortSignal): Promise<ReplayManifest> =>
+    requestResponse('GET', `/api/runs/${enc(rid)}/replay?paged=true`, undefined, signal).then(res => res.json()),
+  replayRange: (rid: string, boundary: number, [offset, length, digest]: ReplayRange, signal?: AbortSignal) =>
+    requestResponse('GET', `/api/runs/${enc(rid)}/replay/page?boundary=${boundary}&offset=${offset}&length=${length}&digest=${digest}`,
+      undefined, signal).then(res => res.arrayBuffer()),
   runPermissions: (rid: string) => request<{ records: import('./types').PermissionRecord[]; total: number }>('GET', `/api/runs/${enc(rid)}/permissions`),
   taskChanges: (rid: string, tid: string) => request<TaskDiffs>('GET', `/api/runs/${enc(rid)}/tasks/${enc(tid)}/changes`),
   mcpApp: (rid: string, aid: string) => request<McpAppResource>('GET', `/api/runs/${enc(rid)}/mcp-apps/${enc(aid)}`),

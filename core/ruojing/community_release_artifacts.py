@@ -19,6 +19,31 @@ from .publishing_api import (
 )
 from .runtime.rollout import RecoveryRequired, RunLease
 from .storage import FileConflictError
+from .preview import ordinary_file
+
+
+def write_player_zip(destination, root: Path, release: dict) -> None:
+    """Package only the files belonging to this release, even if the project was deleted."""
+    with zipfile.ZipFile(destination, "w", zipfile.ZIP_DEFLATED) as archive:
+        archive.write(ordinary_file(root, "index.html"), "index.html")
+        for entry in release["files"]:
+            name = entry["path"]
+            source = ordinary_file(root, name)
+            if source.stat().st_size != entry["size"]:
+                raise ValueError("发布快照文件大小与清单不符")
+            digest = hashlib.sha256()
+            with source.open("rb") as reader, archive.open(name, "w") as writer:
+                while chunk := reader.read(1024 * 1024):
+                    digest.update(chunk)
+                    writer.write(chunk)
+            if digest.hexdigest() != entry["sha256"]:
+                raise ValueError("发布快照校验失败")
+        archive.writestr("README.txt", (
+            f"若境玩家包 · {release['version']} · {release['revision'][:12]}\n"
+            "解压全部文件。在此目录用静态 HTTP 服务打开 index.html 即可试玩。\n"
+            "例如安装 Python 3 后运行 python -m http.server 8080 --bind 127.0.0.1\n"
+            "用浏览器打开 http://127.0.0.1:8080/ ，退出时按 Ctrl+C。\n"
+        ))
 
 
 def _extract_site(archive_path: Path, staging: Path, files: list[dict]) -> None:

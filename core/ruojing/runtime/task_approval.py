@@ -16,7 +16,7 @@ def start_task_revision(task, request):
     for field in ("result", "artifacts", "changes", "steps", "termination_reason", "diagnostics",
                   "tool_errors", "engine_checks", "blender_artifacts", "playtests", "experience", "qa",
                   "peer_review_report", "review_results", "visual_reviews", "strategy_comparisons",
-                  "started_at", "finished_at"):
+                  "started_at", "finished_at", "codex_thread_id", "claude_code_session_id"):
         if field in task:
             previous[field] = task.pop(field)
     task.setdefault("review_history", []).append(previous)
@@ -31,6 +31,8 @@ def require_task_approval(storage, run, task, *, after=False, redact=None):
     spec = {key: task.get(key) for key in ("id", "role", "title", "instructions", "depends_on", "required_artifacts",
                                           "canvas_node_ids", "skill_ids", "model", "tools", "retries", "max_stage_tokens")}
     key = "stage"
+    if task.get("owned_files"):
+        spec["owned_files"] = task["owned_files"]
     if after:
         spec.update(result=task.get("result", ""), artifacts=task.get("artifacts", []),
                     revision=storage.game_revision(run["project_id"]))

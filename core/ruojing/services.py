@@ -277,7 +277,7 @@ class Services:
                 return previous
             partial = {asset["meta"].get("provider_result_index", 0): asset
                        for asset in committed_results(self.storage, pid, "image", provider_id, receipt, partial=True)}
-            async with self.lanes.use("image"):
+            async with self.lanes.use_provider("image", provider_id):
                 observation["invoked"] = True
                 images = await backend.generate(full_prompt, size=size, n=n,
                                                 **({"reference": reference} if reference is not None else {}))
@@ -373,7 +373,7 @@ class Services:
             observation["artifacts"].append(previous[0]["id"])
             observation["usage"]["models"] = 0
             return previous[0]
-        async with self.lanes.use("model3d"):
+        async with self.lanes.use_provider("model3d", provider_id):
             observation["invoked"] = True
             generated = await backend.generate(prompt=prompt, image=image, **multi)
             observation["connected"] = True
@@ -461,7 +461,7 @@ class Services:
         # 只有同一服务商生成、且本地文件与生成时一致才凭任务 id 引用；旧资产没有指纹，一律上传
         unchanged = asset["meta"].get("provider_glb_sha256") == content_revision(source_glb.read_bytes())
         task_id = asset["meta"].get("provider_task_id") if asset.get("source") == provider_id and unchanged else None
-        async with self.lanes.use("model3d"):
+        async with self.lanes.use_provider("model3d", provider_id):
             observation["invoked"] = True
             animated = await backend.animate(model3d_providers.RigSource(task_id, source_glb), rig_type=rig_type,
                                              motions=motions, height=height)

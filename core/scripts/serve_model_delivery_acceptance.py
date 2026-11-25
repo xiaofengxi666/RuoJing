@@ -11,6 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import uvicorn
 from ruojing.app import app
 from ruojing.modeling.gltf import write_glb
+from ruojing.project_rules import freeze_task_rules
 from ruojing.runtime.team import Team
 from ruojing.security import Access
 from ruojing.services import Services
@@ -64,6 +65,13 @@ async def lifespan(application):
         tasks=tasks, summary="界面验收夹具，不代表真实模型生成。", error="", notes=[], steering=[],
         created_at=events[0]["ts"], finished_at=events[-1]["ts"],
         usage={"prompt_tokens": 0, "completion_tokens": 0}, events=events)
+    for task, folder in zip(tasks, ("addons", "levels")):
+        svc.storage.write_game_file(pid, folder + "/AGENTS.md", folder + " rules v1")
+        task["required_artifacts"] = [folder + "/sample.js"]
+    svc.storage.write_game_file(pid, "AGENTS.md", "global project rules")
+    run["context"] = svc.context_snapshot(project, run["prompt"], [])
+    run["context"]["task_rules"] = {}
+    freeze_task_rules(svc, run, tasks)
     svc.storage.save_run(run)
     glb = svc.storage.new_asset_path(pid, "model", ".glb", "external_reference")
     glb.write_bytes(write_glb({"asset": {"version": "2.0"}, "images": [{"uri": "missing_texture.png"}]}, None))

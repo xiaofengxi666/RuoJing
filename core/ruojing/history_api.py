@@ -3,6 +3,7 @@ from fastapi import APIRouter, HTTPException, Request
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
+from starlette.concurrency import run_in_threadpool
 
 from .history import HistoryError
 from .project_baselines import MAX_BASELINES
@@ -61,6 +62,25 @@ class RestoreIn(BaseModel):
     expected_revision: str = Field(pattern=r"^[a-f0-9]{64}$")
 
 
+class UndoIn(RestoreIn):
+    version_id: str = Field(pattern=r"^ver_[a-f0-9]{12}$")
+    decisions: dict[str, Literal["keep", "restore"]] = Field(default_factory=dict)
+
+
+@router.get("/undo-run")
+def preview_undo(request: Request, pid: str):
+    try:
+        return storage(request, pid).history.undo_preview(pid)
+    except (FileConflictError, HistoryError) as error:
+        raise HTTPException(409, str(error)) from None
+
+
+@router.post("/undo-run")
+async def undo_run(request: Request, pid: str, body: UndoIn):
+    return await apply_restore(request, pid, lambda history: history.undo_run(
+        pid, body.version_id, body.expected_revision, body.decisions), undo=True)
+
+
 class BaselineSource(BaseModel):
     model_config = ConfigDict(extra="forbid")
     version_id: str = Field(pattern=r"^ver_[a-f0-9]{12}$")
@@ -108,7 +128,7 @@ async def memories(request: Request, pid: str):
         for item in run.get("context", {}).get("project_memories", []):
             uses.setdefault(item["id"], []).append(dict(run_id=run["id"], revision=item.get("revision", 1),
                                                        captured_at=run.get("context", {}).get("captured_at")))
-    items = store.memory.list(pid)
+    items = store.memory.list(pid, include_merged_links=True)
     stale, recur = store.memory.version_flags(pid, items)
     return {"enabled": request.app.state.services.settings.get("memory.enabled", True),
             "items": [dict(item, used_by=uses.get(item["id"], []), stale=item["id"] in stale,
@@ -193,17 +213,25 @@ async def undo_dream(request: Request, pid: str, did: str):
 
 @router.post("/versions/{vid}/restore")
 async def restore(request: Request, pid: str, vid: str, body: RestoreIn):
+    return await apply_restore(request, pid, lambda history: history.restore(pid, vid, body.expected_revision))
+
+
+async def apply_restore(request, pid, operation, *, undo=False):
     store = storage(request, pid)
-    # An interrupted run still owns checkpoints for this source; require ending it first.
-    if store.has_active_runs(pid, statuses=EXECUTING | {"interrupted"}):
-        raise HTTPException(409, "请先结束或取消本项目的运行，再恢复工程版本")
+    services = request.app.state.services
+
+    def write():
+        with store._lock:
+            if store.has_active_runs(pid, statuses=None if undo else EXECUTING | {"interrupted"}):
+                raise HTTPException(409, "请先结束或取消本项目的运行，再恢复工程版本")
+            result = operation(store.history)
+            store.update_project(pid, history_error="")
+            return result, services.refresh_preview(pid)
+
     lease = None
     try:
         lease = RunLease(store.project_dir(pid) / "runtime" / "project")
-        result = store.history.restore(pid, vid, body.expected_revision)
-        store.update_project(pid, history_error="")
-        services = request.app.state.services
-        project = services.refresh_preview(pid)
+        result, project = await run_in_threadpool(write)
         services.console.pop(pid, None)
         services.bus.publish("project.restored", pid, result)
         services.bus.publish("project.updated", pid, project)

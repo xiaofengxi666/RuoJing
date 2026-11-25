@@ -1,10 +1,18 @@
 """Authenticated workspace operations, shared by web, CLI and bridge adapters."""
+import base64
+import json
+from typing import Annotated
+
 from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi import Path as PathParam
 from pydantic import BaseModel, ConfigDict, Field
 
 from .always_on import ScheduleInput, SchedulePatch
 from .library_api import SkillRestore, mutate
 from .project_doctor import DoctorScope, DoctorTask, project_doctor
+from .playtesting import PlayScenario
+from .preview import ordinary_file
+from .runtime.tools import ToolContext, ToolFailure
 from .skill_distill import distill
 from .skilldev import CandidateAction, CandidateInput, EvaluationInput
 from .submissions import Submission
@@ -12,6 +20,37 @@ from .usage import UsageLedger
 from .workspaces import WorkspaceSkillInput, WorkspaceUpdate
 
 router = APIRouter(prefix="/api/projects/{pid}", tags=["workspace"])
+
+
+@router.post("/playtests")
+async def playtest(request: Request, pid: str, body: PlayScenario):
+    from .tools.playtest import model_observation, record_playtest
+
+    svc = request.app.state.services
+    mutate(lambda: svc.storage.get_project(pid))
+    try:
+        summary, observation = await record_playtest(ToolContext(svc, pid, role="playtester"), body)
+    except (ToolFailure, ValueError) as error:
+        raise HTTPException(422, str(error)) from None
+    return {**summary, "last_observation": model_observation(observation)}
+
+
+@router.get("/playtests/{evidence_id}/frames/{frame}")
+def playtest_frame(request: Request, pid: str, evidence_id: Annotated[str, PathParam(pattern=r"^pt_[a-f0-9]{32}$")],
+                   frame: Annotated[int, PathParam(ge=0, le=7)]):
+    storage = request.app.state.services.storage
+    mutate(lambda: storage.get_project(pid))
+    root = storage.project_dir(pid)
+    folder = f"runtime/playtests/{evidence_id}/"
+    try:
+        report = json.loads(ordinary_file(root, folder + "report.json").read_bytes())
+        name = report["screenshots"][frame]["file"]
+        if name != f"frame-{frame:02}.png":
+            raise ValueError("截图文件名无效")
+        content = ordinary_file(root, folder + name).read_bytes()
+    except (IndexError, KeyError, OSError, ValueError):
+        raise HTTPException(404, "未找到该次试玩的截图") from None
+    return {"data": base64.b64encode(content).decode("ascii")}
 
 
 @router.get("/doctor")
@@ -70,8 +109,7 @@ def skill_candidates(request: Request, pid: str):
 
 @router.get("/workspace/failure-patterns")
 def failure_patterns(request: Request, pid: str):
-    from .failure_patterns import analyze
-    return mutate(lambda: analyze(request.app.state.services.storage, pid))
+    return mutate(lambda: request.app.state.services.skilldev.failure_patterns(pid))
 
 
 class FailureCandidateInput(BaseModel):
@@ -89,18 +127,27 @@ def create_candidate(request: Request, pid: str, body: CandidateInput):
     return mutate(lambda: request.app.state.services.skilldev.create(pid, body))
 
 
-@router.post("/workspace/skill-candidates/{cid}/evaluate", status_code=202)
-async def evaluate_candidate(request: Request, pid: str, cid: str, body: EvaluationInput):
+def _start_evaluation(request, pid, cid, body, *, resume=False):
     from .runtime.rollout import RecoveryRequired
     try:
-        return mutate(lambda: request.app.state.services.skilldev.start(pid, cid, body))
+        return mutate(lambda: request.app.state.services.skilldev.start(pid, cid, body, resume=resume))
     except RecoveryRequired as error:
         raise HTTPException(409, str(error)) from None
 
 
+@router.post("/workspace/skill-candidates/{cid}/evaluate", status_code=202)
+async def evaluate_candidate(request: Request, pid: str, cid: str, body: EvaluationInput):
+    return _start_evaluation(request, pid, cid, body)
+
+
+@router.post("/workspace/skill-candidates/{cid}/resume", status_code=202)
+async def resume_candidate(request: Request, pid: str, cid: str, body: CandidateAction):
+    return _start_evaluation(request, pid, cid, body, resume=True)
+
+
 @router.get("/workspace/skill-candidates/{cid}/report")
-def candidate_report(request: Request, pid: str, cid: str):
-    return mutate(lambda: request.app.state.services.skilldev.report(pid, cid))
+def candidate_report(request: Request, pid: str, cid: str, evaluation_id: str | None = None):
+    return mutate(lambda: request.app.state.services.skilldev.report_details(pid, cid, evaluation_id))
 
 
 @router.post("/workspace/skill-candidates/{cid}/publish")

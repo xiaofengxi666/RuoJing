@@ -25,6 +25,10 @@ class RecoveryRequired(RuntimeError):
         self.permission = permission
 
 
+class TaskQuestion(RecoveryRequired):
+    """A clarification that blocks one task and its dependents, not the whole run."""
+
+
 class RunPaused(RecoveryRequired):
     """运行因外部条件暂停（如模型服务持续限流）：已开始的工作收尾后停下，检查点保留。
     与待核对的调用不同，恢复时不需要用户逐项决定。"""
@@ -348,6 +352,13 @@ class SessionJournal:
         ]
 
         for item in pending:
+            if item["reason"] == "question":
+                try:
+                    arguments = json.loads(item["arguments"])
+                except (TypeError, ValueError):
+                    arguments = {}
+                if isinstance(arguments, dict) and arguments.get("scope") == "task":
+                    item["scope"] = "task"
             key = item["key"].split("@approval:", 1)[0]
             records = self.provider_records(key)
             receipts = [{name: record[name] for name in ("provider", "task_id", "operation")}

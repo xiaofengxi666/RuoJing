@@ -141,7 +141,7 @@ function createMediaController(initial: Options) {
   }
   async function startWorkflow(plan: CanvasWorkflowPreview, requestId: string) {
     const saved = await options.flush()
-    if (!submittedWorkflows.has(requestId) && saved.revision !== plan.revision) throw Error('画布已修改，请重新检查执行顺序和输入后再生成。')
+    if (!submittedWorkflows.has(requestId) && saved.revision !== plan.revision) throw Error('画布已修改，请重新检查依赖关系和输入后再生成。')
     submittedWorkflows.add(requestId)
     try {
       const workflow = await api.startCanvasWorkflow(pid, { node_ids: plan.nodes.map(node => node.node_id), request_id: requestId, expected_revision: plan.revision })

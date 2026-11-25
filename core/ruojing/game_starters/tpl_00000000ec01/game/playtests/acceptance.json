@@ -1,0 +1,40 @@
+{
+  "goal": "比较两艘船在两种报价下的第四趟出港前余额，验证扩容只扣一次。",
+  "scope": "increment",
+  "web_coverage": {
+    "devices": [
+      "desktop",
+      "mobile"
+    ],
+    "areas": [
+      "start",
+      "controls",
+      "progress",
+      "ending",
+      "restart"
+    ]
+  },
+  "criteria": [
+    {
+      "id": "quote_5",
+      "method": "playtest",
+      "description": "五枚报价只有存钱船按时达标",
+      "procedure": "使用 quote-5.json。核对验票 11/10、期末 14/15 和重开。",
+      "regression": true
+    },
+    {
+      "id": "quote_4",
+      "method": "playtest",
+      "description": "四枚报价两船都按时达标",
+      "procedure": "使用 quote-4.json。核对验票 11/11、期末 14/16 和重开。",
+      "regression": true
+    },
+    {
+      "id": "upgrade_once",
+      "method": "playtest",
+      "description": "相同货舱只能付一次扩容费",
+      "procedure": "使用 repeat-purchase.json。从 11 枚用 5 枚扩容，连续两次办理后的余额都应为 6 枚。",
+      "regression": true
+    }
+  ]
+}

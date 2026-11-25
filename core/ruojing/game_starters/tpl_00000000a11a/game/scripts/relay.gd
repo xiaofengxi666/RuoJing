@@ -2,7 +2,8 @@ extends StaticBody3D
 
 signal activated(relay: Node3D)
 
-@export var terminal_name := "TERMINAL 01"
+@export var terminal_name := "终端 01"
+@export_range(0.1, 5.0, 0.05, "suffix:s") var sync_seconds := 1.2
 var is_active := false
 
 @onready var terminal: MeshInstance3D = $Terminal

@@ -5,6 +5,7 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -40,6 +41,8 @@ pub struct Launch<'a> {
 
 #[derive(Default)]
 pub struct Core {
+    stopping: AtomicBool,
+    lifecycle: Mutex<()>,
     child: Mutex<Option<Child>>,
     blender_child: Mutex<Option<Child>>,
     #[cfg(windows)]
@@ -157,6 +160,10 @@ impl Core {
     }
 
     pub fn start(&self, layout: &Layout, launch: &Launch) -> Result<(), String> {
+        let _guard = self.lifecycle.lock().unwrap();
+        if self.stopping.load(Ordering::Acquire) {
+            return Err("桌面应用正在退出".into());
+        }
         let (python, prefix, bundled) = find_python(&layout.bundled_python).ok_or_else(|| {
             if cfg!(debug_assertions) {
                 "未找到 Python。请运行 npm run prepare:python 准备内置运行时，或安装 Python 3.11+，或设置环境变量 RUOJING_PYTHON。"
@@ -320,13 +327,7 @@ impl Core {
         }
     }
 
-    pub fn kill(&self) {
-        if let Some(mut child) = self.blender_child.lock().unwrap().take() {
-            let _ = child.kill();
-            let _ = child.wait();
-        }
-        #[cfg(windows)]
-        drop(self.blender_job.lock().unwrap().take());
+    fn stop_python(&self) {
         if let Some(mut child) = self.child.lock().unwrap().take() {
             let _ = child.kill();
             let _ = child.wait();
@@ -334,6 +335,48 @@ impl Core {
         // 关闭 Job 句柄会结束仍在运行的孙进程。
         #[cfg(windows)]
         drop(self.job.lock().unwrap().take());
+    }
+
+    /// Called only for a Core started by this shell, after initial readiness.
+    pub fn supervise(&self, layout: &Layout, launch: &Launch) -> Result<(), String> {
+        let mut attempts = VecDeque::new();
+        let mut last_error = String::new();
+        while !self.stopping.load(Ordering::Acquire) {
+            thread::sleep(Duration::from_secs(1));
+            if self.stopping.load(Ordering::Acquire) { break; }
+            let Some(reason) = self.exited() else { continue };
+            let now = Instant::now();
+            attempts.retain(|at| now.duration_since(*at) < Duration::from_secs(60));
+            if attempts.len() >= 2 {
+                return Err(format!("核心服务在一分钟内已重启两次。{reason}\n{last_error}"));
+            }
+            attempts.push_back(now);
+            self.push_log(format!("[desktop] {reason}，正在重启核心服务"));
+            self.stop_python();
+            let started = self.start(layout, launch)
+                .and_then(|_| wait_for_health(launch.port, Some(self)));
+            match started {
+                Ok(()) => self.push_log("[desktop] 核心服务已恢复"),
+                Err(error) => {
+                    self.stop_python();
+                    self.push_log(format!("[desktop] 重启失败：{error}"));
+                    last_error = error;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub fn kill(&self) {
+        self.stopping.store(true, Ordering::Release);
+        let _guard = self.lifecycle.lock().unwrap();
+        self.stop_python();
+        if let Some(mut child) = self.blender_child.lock().unwrap().take() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+        #[cfg(windows)]
+        drop(self.blender_job.lock().unwrap().take());
     }
 }
 

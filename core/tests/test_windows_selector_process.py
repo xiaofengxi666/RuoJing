@@ -45,9 +45,14 @@ def test_selector_reaps_children_before_returning(tmp_path, cancel):
     async def scenario():
         job = asyncio.create_task(run_process([sys.executable, "-c", script], tmp_path, timeout=3))
         async with asyncio.timeout(8):
-            while not (tmp_path / "pids.json").exists():
-                await asyncio.sleep(0.01)
-            pids = json.loads((tmp_path / "pids.json").read_text())
+            pid_file = tmp_path / "pids.json"
+            while True:
+                try:
+                    pids = json.loads(pid_file.read_text())
+                    break
+                except (FileNotFoundError, PermissionError):
+                    # Windows can expose the new name before the rename handle closes.
+                    await asyncio.sleep(0.01)
             assert all(map(alive, pids))
             if cancel:
                 job.cancel()

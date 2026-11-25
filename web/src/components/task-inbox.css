@@ -20,6 +20,11 @@
 .task-inbox-item-heading > span { flex-shrink: 0; padding: 2px 6px; border-radius: 5px; background: var(--brand-soft); color: var(--brand-ink); font-size: 10px; }
 .task-inbox-item-title, .task-inbox-item-text small { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; font-size: 12px; line-height: 1.65; color: var(--text-2); }
 .task-inbox-item-text small { color: var(--text-dim); font-size: 11px; }
+.task-inbox-section-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 11px 12px 5px; border-top: 1px solid var(--border); }
+.task-inbox-section-heading strong { font-size: 12px; }
+.task-inbox-section-heading button { display: inline-flex; align-items: center; gap: 5px; color: var(--brand-ink); font-size: 11px; }
+.task-inbox-completion.is-read .task-inbox-item-heading > span { background: var(--surface-2); color: var(--text-dim); }
+.task-inbox-completion.is-read .task-inbox-item-text { opacity: .68; }
 .task-inbox-open, .task-inbox-problem > button { display: inline-flex; align-items: center; gap: 5px; align-self: flex-start; font-size: 11px; color: var(--brand-ink); }
 .task-inbox-problem { display: flex; flex-direction: column; gap: 8px; padding: 12px; margin: 6px; border-radius: 9px; background: var(--warn-soft); color: var(--warn); font-size: 12px; }
 .task-inbox-problem p { margin: 0; overflow-wrap: anywhere; }

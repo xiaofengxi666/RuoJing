@@ -93,8 +93,10 @@ export const petBusy = (state: PetState) => Object.values(state).some(run => run
  */
 export type PetRoute = { kind: 'steer' | 'review'; runId: string } | { kind: 'start' }
 
-export function petRoute(active: { id: string; status: string }[]): PetRoute {
-  const find = (...statuses: string[]) => active.find(run => statuses.includes(run.status))
+export function petRoute(active: { id: string; status: string; conversation_id?: string; purpose?: string }[],
+  chats: { active_id: string; default_id: string }): PetRoute {
+  const current = active.filter(run => (run.conversation_id ?? chats.default_id) === chats.active_id && run.purpose !== 'verification')
+  const find = (...statuses: string[]) => current.find(run => statuses.includes(run.status))
   const working = find('planning', 'running')
   if (working) return { kind: 'steer', runId: working.id }
   const review = find('awaiting_approval')

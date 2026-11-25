@@ -155,6 +155,48 @@ def test_plugin_skill_can_be_enabled_from_disabled_manifest(tmp_path, monkeypatc
         assert next(item for item in Library(tmp_path).skills() if item['id'] == skill_id)['enabled']
 
 
+def test_plugin_panel_project_type_and_tool_lifecycle(tmp_path, monkeypatch):
+    definition = dict(name="开发面板", description="带有项目类型的插件", version="1",
+        panels=[dict(key="status", name="状态", html="<p>状态</p>")],
+        project_types=[dict(key="arcade", name="街机", engine="web", dimension="2d",
+                            files={"index.html": "<p>街机游戏</p>", "src/settings.json": "{}"})],
+        mcp_servers=[dict(name="示例工具", description="测试服务", url="http://localhost:8764/mcp")])
+    with client(tmp_path, monkeypatch) as http:
+        svc = http.app.state.services
+        path = "/api/extensions/plugins"
+        preview = http.post(path + "/preview", json=definition)
+        assert preview.status_code == 200 and preview.json()["skills"] == []
+        assert not http.get(path).json()
+        bad = {**definition["project_types"][0], "files": {"../outside": "invalid"}}
+        assert http.post(path, json={**definition, "project_types": [bad]}).status_code == 422
+        item = http.post(path, json=preview.json()).json()
+        plugin = path + "/" + item["id"]
+        kind, = http.get("/api/extensions/project-types").json()
+        assert kind["id"] == item["id"] + "/arcade"
+        assert item["panels"] == definition["panels"]
+        sid, = item["mcp_server_ids"]
+        conn = next(m for m in http.get("/api/extensions/mcp").json() if m["id"] == sid)
+        assert not conn["enabled"] and not conn["trusted"]
+        enabled = http.put("/api/extensions/mcp/" + sid, json={**definition["mcp_servers"][0], "enabled": True, "expected_version": 1})
+        enabled.raise_for_status()
+        assert sid in [m["id"] for m in svc.library.enabled_mcps()]
+        details = dict(name="街机测试", engine="web", dimension="2d", plugin_type=kind["id"])
+        project = http.post("/api/projects", json=details).json()
+        game = svc.storage.game_dir(project["id"])
+        assert (game / "index.html").read_text("utf-8") == "<p>街机游戏</p>"
+        assert "starter_files" not in project
+        version = http.patch(plugin, json={"enabled": False, "expected_version": item["version"]}).json()["version"]
+        assert http.get("/api/extensions/project-types").json() == []
+        assert sid not in [m["id"] for m in svc.library.enabled_mcps()]
+        assert http.post("/api/extensions/mcp/" + sid + "/test").status_code == 409
+        assert http.post("/api/projects", json=details).status_code == 422
+        version = http.patch(plugin, json={"enabled": True, "expected_version": version}).json()["version"]
+        assert sid in [m["id"] for m in svc.library.enabled_mcps()]
+        http.delete(plugin, params={"version": version}).raise_for_status()
+        assert sid not in [m["id"] for m in http.get("/api/extensions/mcp").json()]
+        assert (game / "src/settings.json").read_text("utf-8") == "{}"
+
+
 def test_mcp_config_masks_secrets_preserves_and_clears_credentials(tmp_path, monkeypatch):
     with client(tmp_path, monkeypatch) as http:
         body = dict(name='服务', description='工具', url='http://localhost:8123/mcp', headers={'Authorization': 'Bearer local-test'}, env={'TOKEN': 'local-token'})

@@ -45,6 +45,99 @@ def test_plan_rejects_shared_artifacts_without_dependency_path(services):
     asyncio.run(main())
 
 
+def test_owned_file_survives_planning_and_blocks_an_independent_batch_edit(services, monkeypatch):
+    from ruojing.runtime.team import Team
+    from ruojing.storage import FileConflictError
+
+    svc = services(lambda m, t: None)
+    project = svc.storage.create_project("并行代码文件归属", "web", "2d")
+    pid = project["id"]
+    team = Team(svc)
+    ctx = ToolContext(svc, pid, role="producer")
+    tasks = [dict(id="owner", role="web_engineer", title="拆分代码", instructions="移除旧文件", owned_files=["src/old.js"]),
+             dict(id="peer", role="web_engineer", title="布局", instructions="改布局", required_artifacts=["src\\old.js"]),
+             dict(id="join", role="web_engineer", title="接入", instructions="接入接口", depends_on=["owner", "peer"])]
+    plan = dict(tasks=tasks, summary="并行改动")
+    svc.storage.write_game_file(pid, "src/old.js", "old")
+
+    async def main():
+        ok, output = await registry.call(ctx, "submit_plan", plan, svc.roles["producer"].tools)
+        assert not ok and "owner" in output.text and "peer" in output.text
+        tasks[1]["required_artifacts"] = ["layout.css"]
+        tasks[2]["owned_files"] = ["res://src/old.js"]
+        ok, output = await registry.call(ctx, "submit_plan", plan, svc.roles["producer"].tools)
+        assert ok, output.text
+        records = [team._planned_task(task, project) for task in ctx.state["plan"]["tasks"]]
+        assert records[0]["owned_files"] == ["src/old.js"] and "owned_files" not in records[1]
+        run = dict(id="run_owned", project_id=pid, tasks=records, mode="expert")
+        # Exercise the same storage preflight as the built-in batch and deletion tools.
+        checked = asyncio.Event()
+        async def worker(run, task):
+            if task["id"] == "peer":
+                _, version = svc.storage.read_game_file_snapshot(pid, "src/old.js")
+                with pytest.raises(FileConflictError, match="owner"):
+                    svc.storage.apply_game_changes(pid, [("new.js", b"partial", None)], [("res://src/old.js", version)])
+                assert not (svc.storage.game_dir(pid) / "new.js").exists()
+                svc.storage.write_game_file(pid, "layout.css", "")
+                checked.set()
+            elif task["id"] == "owner":
+                await asyncio.wait_for(checked.wait(), 3)
+                _, version = svc.storage.read_game_file_snapshot(pid, "src/old.js")
+                svc.storage.delete_game_file(pid, "src/old.js", expected_revision=version)
+                assert not team._missing_artifacts(run, task)
+            else:
+                svc.storage.write_game_file(pid, "src/old.js", "handoff", expected_revision=None)
+            task["status"] = "completed"
+
+        monkeypatch.setattr(team, "_work", worker)
+        monkeypatch.setattr(team, "_task_changed", lambda run, task: None)
+        await team._run_tasks(run)
+        assert all(task["status"] == "completed" for task in records), records
+        assert svc.storage.read_game_file_snapshot(pid, "src/old.js")[0] == "handoff"
+        retry = team._retry_plan(run, records[:1], 1)["tasks"][0]
+        assert retry["owned_files"] == ["src/old.js"]
+
+    asyncio.run(main())
+
+
+@pytest.mark.parametrize("followup", ["fix", "steer"])
+def test_file_ownership_survives_resume_and_allows_a_later_plan(services, monkeypatch, followup):
+    from ruojing.runtime.team import Team
+
+    svc = services(lambda m, t: None)
+    pid = svc.storage.create_project("归属恢复", "web", "2d")["id"]
+    team = Team(svc)
+    owner = team._task("owner", "web_engineer", "玩法", "维护玩法入口")
+    owner.update(owned_files=["main.js"], status="completed")
+    sibling = team._task("layout", "web_engineer", "布局", "恢复后继续实现布局")
+    run = dict(id="run_resumed_owner", project_id=pid, tasks=[owner, sibling], mode="expert")
+    svc.storage.write_game_file(pid, "main.js", "original")
+
+    async def worker(_, task):
+        svc.storage.write_game_file(pid, "main.js", task["id"])
+        task["status"] = "completed"
+
+    monkeypatch.setattr(team, "_work", worker)
+    monkeypatch.setattr(team, "_task_changed", lambda run, task: None)
+
+    async def scenario():
+        await team._run_tasks(run)
+        assert sibling["status"] == "failed" and "owner" in sibling["error"]
+        assert svc.storage.read_game_file_snapshot(pid, "main.js")[0] == "original"
+
+        next_task = team._task("revise", "web_engineer", "调整玩法", "修改玩法入口")
+        if followup == "fix":
+            next_task["recovery_round"] = "fix:1"
+        else:
+            run["steering"] = [dict(seq=1, status="scheduled", tasks=["revise"])]
+        run["tasks"].append(next_task)
+        await team._run_tasks(run)
+        assert next_task["status"] == "completed"
+        assert svc.storage.read_game_file_snapshot(pid, "main.js")[0] == "revise"
+
+    asyncio.run(scenario())
+
+
 def test_passing_qa_requires_current_successful_engine_evidence(services):
     svc = services(lambda m, t: None)
     pid = svc.storage.create_project("QA", "web", "2d")["id"]

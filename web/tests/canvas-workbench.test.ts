@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { appendGraph, findCanvasNodes, mergeExtraction, ruleStructure, ruleText, verificationState, viewportNodes } from '../src/canvas-workbench.ts'
-import { connectionError, createNode, emptyDoc, hasItems, insertOnEdge, pendingChanges, syncPrompt } from '../src/canvas.ts'
+import { connectionError, createNode, emptyDoc, hasItems, insertOnEdge, pendingChanges, projectGameNode, syncPrompt } from '../src/canvas.ts'
 import type { CanvasDoc, CanvasExtract, CanvasItem, Run } from '../src/types.ts'
 
 const speed: CanvasItem = { id:'speed', key:'SPEED', label:'速度',kind:'number',value:10,binding:{file:'main.js',anchor:'const SPEED = 10'} }
@@ -52,6 +52,25 @@ test('legacy read nodes migrate without duplication; text extraction cannot sile
   const p=mergeExtraction(doc,x); assert.equal(p.conflicts.length,1)
   const kept=mergeExtraction(doc,x,{[p.conflicts[0].path]:'local'}); assert.deepEqual(kept.doc.nodes[0].data,r.data); assert.equal(pendingChanges(kept.doc).length,1)
   assert.deepEqual(mergeExtraction(doc,x,{[p.conflicts[0].path]:'incoming'}).doc.nodes[0].data,x.nodes[0].data)
+})
+
+test('reading source reuses the project game node and asks before replacing a different brief', () => {
+  const game = projectGameNode({ name: '星舰守卫', description: '守护空间站' })
+  const doc = { ...emptyDoc(), nodes: [game] }
+  const source: CanvasExtract = {
+    nodes: [{ type: 'game', name: '源码标题', data: { summary: '守护空间站', goal: '存活到最后' } }],
+    edges: [], source: 'ai', warning: '',
+  }
+  const result = mergeExtraction(doc, source)
+  assert.deepEqual(result.doc.nodes.map(n => n.id), [game.id])
+  assert.deepEqual(result.conflicts, [])
+  assert.deepEqual(result.doc.nodes[0].data, source.nodes[0].data)
+  const changed = { ...source, nodes: [{ ...source.nodes[0], data: { summary: '修复飞船', goal: '存活到最后' } }] }
+  const comparison = mergeExtraction(doc, changed)
+  const path = game.id + '.data.summary'
+  assert.deepEqual(comparison.conflicts.map(c => c.path), [path])
+  assert.deepEqual(comparison.doc.nodes[0].data, { summary: '守护空间站', goal: '存活到最后' })
+  assert.deepEqual(mergeExtraction(doc, changed, { [path]: 'incoming' }).doc.nodes[0].data, changed.nodes[0].data)
 })
 
 test('influence cycles do not create execution cycles, dependencies can target parameter nodes and split preserves type', () => {

@@ -166,7 +166,9 @@ async def adjust(manager, pid, nid, body):
             current = phase["attempts"][-1]
             if current["id"] != aid or current["status"] != "running" or state["active_version_id"] != version["id"]:
                 raise ValueError("制作版本已改变")
-            model = manager.storage.add_asset(pid, "model", folder / "model.glb", name="比例调整 · " + version["name"],
+            asset_path = manager.storage.new_asset_path(pid, "model", ".glb", "character_proportions")
+            shutil.copyfile(folder / "model.glb", asset_path)
+            model = manager.storage.add_asset(pid, "model", asset_path, name="比例调整 · " + version["name"],
                 source="character_proportions", meta={"adjustment": attempt["adjustment"], "source_asset_id": body.source_asset_id})
             current["result"] = manager.validate_result(pid, version, "proportions", StageResult(
                 outputs=[dict(slot="model", asset_id=model["id"])], tool=tool,
@@ -176,7 +178,7 @@ async def adjust(manager, pid, nid, body):
             version["height_m"] = body.height_m
             current.update(status="review", error="")
             _, _, hashes = files(manager, pid, current["result"])
-            bind_report(manager, pid, current, result["validation"], folder / "model.glb", hashes)
+            bind_report(manager, pid, current, result["validation"], asset_path, hashes)
             manager.save(state)
     except (Exception, asyncio.CancelledError) as error:
         with manager.storage._lock:

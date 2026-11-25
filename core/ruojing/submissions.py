@@ -10,7 +10,7 @@ from .skill_parameters import SkillFormInput
 from .quality import Quality
 from .iteration import CreationStage, ValidationBrief
 from .runtime.production_routes import ProductionRoute
-from .runtime.creation_policy import GenerationOptions
+from .runtime.creation_policy import GenerationOptions, validate_runtime_limits, validate_runtime_mode
 
 
 class AttachmentIn(BaseModel):
@@ -53,16 +53,9 @@ class RunInput(BaseModel):
 
     @model_validator(mode="after")
     def validate_workflow(self):
-        if self.runtime in {"codex", "claude_code", "jiuwenswarm", "deepseek_harness"} and self.mode != "agent":
-            labels = {"codex": "Codex CLI", "claude_code": "Claude Code CLI", "jiuwenswarm": "JiuwenSwarm ACP",
-                      "deepseek_harness": "DeepSeek Harness"}
-            raise ValueError(f"{labels[self.runtime]} 运行时仅支持单智能体模式")
-        if self.runtime == "claude_code" and self.max_run_tokens is not None:
-            raise ValueError("Claude Code CLI 无法在单次生成中强制执行若境的 Token 总上限")
-        if self.runtime == "deepseek_harness" and self.permission_mode == "ask":
-            raise ValueError("DeepSeek Harness 暂不支持若境逐工具审批，请切换为自动或完全访问权限")
-        if self.runtime == "jiuwenswarm" and self.permission_mode != "auto":
-            raise ValueError("JiuwenSwarm 工具权限由 Gateway 管理，请使用 Gateway 权限配置")
+        validate_runtime_mode(self.runtime, self.mode)
+        validate_runtime_limits(self.runtime, self.permission_mode,
+                                self.max_run_tokens or (self.validation_brief and self.validation_brief.max_tokens))
         if self.mode == "agent" and (self.role or self.team_id or self.expert_roles is not None):
             raise ValueError("单智能体模式不指定专家或专家团")
         if self.expert_roles is not None:

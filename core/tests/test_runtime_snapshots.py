@@ -1,14 +1,10 @@
-"""Reviewed wire contracts; update explicitly, then inspect the snapshot diff.
-
-PowerShell: $env:RUOJING_UPDATE_SNAPSHOTS='1'; python -m pytest tests/test_runtime_snapshots.py
-Remove the variable afterwards. Normal test runs never create or update baselines.
-"""
+"""Reviewed wire contracts. See docs/ci-validation.md for updating an individual snapshot."""
 import asyncio
 import json
 import os
 from pathlib import Path
 
-from conftest import call, reply, tool_results
+from conftest import call, creator_client, reply, tool_results
 
 from ruojing.runtime.agent import Agent
 from ruojing.runtime.team import Team
@@ -36,11 +32,74 @@ def test_web_engineer_system_prompt_snapshot(services):
 
 def test_runtime_tool_schema_snapshot(services):
     services(lambda messages, tools: reply("unused"))
-    names = ["read_file", "write_file", "edit_file", "patch_files", "ask_user", "view_image", "mcp_call_tool",
-             "bundle_web_game", "play_game"]
+    names = registry.names()
     specs = registry.specs(names)
-    assert len(specs) == len(names)
+    assert [spec["function"]["name"] for spec in specs] == names
     assert_snapshot("runtime_tool_schemas.json", specs)
+
+
+def assert_http_contract(name, app):
+    document = app.openapi()
+    paths = {}
+    for path, item in document["paths"].items():
+        methods = {}
+        for method, operation in item.items():
+            if method not in {"get", "post", "put", "patch", "delete", "head", "options", "trace"}:
+                methods[method] = operation  # Shared path parameters and references.
+                continue
+            fields = {k: v for k, v in operation.items()
+                      if k not in {"summary", "description", "operationId", "tags", "externalDocs"}}
+            fields["responses"] = {
+                status: {k: v for k, v in response.items() if k != "description"}
+                for status, response in operation["responses"].items()
+            }
+            methods[method] = fields
+        paths[path] = methods
+    contract = {k: v for k, v in document.items() if k in {"openapi", "components", "security", "webhooks"}}
+    assert_snapshot(name, {**contract, "paths": paths})
+
+
+def test_creator_openapi_snapshot():
+    from ruojing.app import app
+    assert_http_contract("creator_openapi.json", app)
+
+
+def test_project_responses_expose_frontend_fields(tmp_path, monkeypatch):
+    monkeypatch.setenv("RUOJING_HOME", str(tmp_path))
+    details = {"name": "契约项目", "engine": "web", "dimension": "2d", "description": "项目列表与详情"}
+    with creator_client(monkeypatch) as http:
+        response = http.post("/api/projects", json=details)
+        assert response.status_code == 200, response.text
+        created = response.json()
+        pid = created["id"]
+        assert isinstance(pid, str) and pid
+        detail = http.get(f"/api/projects/{pid}")
+        listing = http.get("/api/projects")
+        assert detail.status_code == listing.status_code == 200
+        only_project, = listing.json()
+        expected = {**details, "id": pid, "preview_url": f"/play/{pid}/index.html"}
+        for project in (created, detail.json(), only_project):
+            assert {k: project[k] for k in expected} == expected
+            for field in ("created_at", "updated_at"):
+                assert isinstance(project[field], str) and project[field]
+
+
+def test_storefront_openapi_and_response_contract(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+    from ruojing.payments.alipay import PayConfig
+    from ruojing.payments.public_app import create_storefront
+
+    product = {"id": "snapshot_game", "title": "协议测试", "description": "独立商店",
+               "price_cents": 990, "support": "support@example.com"}
+    monkeypatch.delenv("RUOJING_ORDERS_DIR", raising=False)
+    (tmp_path / "product.json").write_text(json.dumps(product, ensure_ascii=False), encoding="utf-8")
+    storefront = create_storefront(tmp_path, PayConfig(mode="demo"))
+    with TestClient(storefront, base_url="http://localhost", headers={"X-Ruojing-Store": "1"}) as http:
+        assert_http_contract("storefront_openapi.json", http.app)
+        response = http.get("/api/store")
+        assert response.status_code == 200
+        assert response.json() == dict(product=product, mode="demo", ready=True, issue="",
+                                       trial=False, entitled=False, order=None)
 
 
 def test_write_read_events_and_messages_snapshot(services, monkeypatch):

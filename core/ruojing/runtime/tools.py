@@ -19,10 +19,10 @@ from ..paths import filesystem_path
 from ..credentials import redact_strings
 from .context import estimate_text_tokens, excerpt, model_context_window
 from .rollout import JournalError, RecoveryRequired, RunPaused
-from .budget import RunBudgetPause, RunTokenBudget
+from .budget import OptionalRequestSkipped, RunBudgetPause, RunTokenBudget
 from .hooks import dispatch as dispatch_hook, remember_notes, require as require_hook
 from ..llm import LLMError, cached_tokens, cache_creation_tokens, supports_reasoning_control, tracked_chat
-from ..model_policy import ModelCapabilityError, has_images, model_profile, prepare_request
+from ..model_policy import ModelCapabilityError, connection_config, has_images, model_profile, prepare_request, select_model
 from ..pricing import price_snapshot
 from ..task_changes import capture as capture_changes, record_change
 from ..operations import error_code, error_category
@@ -140,6 +140,8 @@ class Lanes:
 
     def configure(self, limits: dict[str, int]) -> None:
         for name, limit in limits.items():
+            if limit == 0 and name.startswith(("image_", "model3d_")):
+                limit = limits[name.split("_", 1)[0]]
             if name in self._semaphores:
                 self._semaphores[name].resize(limit)
             else:
@@ -149,6 +151,12 @@ class Lanes:
     def use(self, lane: str):
         semaphore = self._semaphores.get(lane)
         return semaphore if semaphore is not None else contextlib.nullcontext()
+
+    @contextlib.asynccontextmanager
+    async def use_provider(self, resource: str, provider: str):
+        # Wait for the provider first so its queue cannot occupy other providers' resource slots.
+        async with self.use(f"{resource}_{provider}"), self.use(resource):
+            yield
 
 
 @dataclass
@@ -191,6 +199,7 @@ class ToolContext:
     output_model: str | None = None
     output_model_key: str | None = None
     reported_windows: dict[str, int] = field(default_factory=dict)
+    review_runtime: str | None = None
 
     @property
     def deduplicate_source(self):
@@ -226,19 +235,37 @@ class ToolContext:
             self.request_pause(pause)
         raise pause from None
 
-    async def chat(self, messages, tools=None, *, budget_defer_safe=False, **kwargs):
+    async def chat(self, messages, tools=None, *, budget_defer_safe=False, role_purpose=None, optional=False, **kwargs):
         """Model-backed tools share the run allowance, including their vision calls.
 
         budget_defer_safe means this handler has performed no user-content or
         external mutations before this request (immutable diagnostic snapshots
         are safe to recreate). It does not authorize replay after an uncertain tool timeout.
         """
-        outcome = await dispatch_hook(self, "before_model", purpose=self.active_tool or "tool",
+        purpose = role_purpose or self.active_tool or "tool"
+        outcome = await dispatch_hook(self, "before_model", purpose=purpose,
                                       message_count=len(messages), tool_count=len(tools or []))
         require_hook(outcome)
         if outcome.notes:
             messages = [*messages, {"role": "user", "content": "运行时检查提醒：\n" + "\n".join(outcome.notes)}]
+        if self.review_runtime:
+            from .cli_review import review
+            if tools:
+                raise LLMError("CLI 评审仅支持独立的文本和图片请求")
+            self.check_pause(deferred_tool=self.active_tool if budget_defer_safe else None)
+            return await review(self, messages, purpose, max_tokens=kwargs.get("max_tokens"))
         cfg = self.services.settings.section("llm")
+        provider = self.services.model
+        connection = None
+        if role_purpose:
+            model, source = select_model(cfg, self.role, purpose, tier=self.state.get("model_tier"),
+                                         fusion=self.state.get("team_fusion"))
+            routed = connection_config(cfg, source)
+            if routed is not cfg:
+                connection = routed["base_url"]
+                if bind := getattr(provider, "for_connection", None):
+                    provider = bind(routed)
+            cfg, kwargs["model"] = routed, model
         kwargs["model"] = kwargs.get("model") or cfg["model"]
         try:
             limit, effort = prepare_request(cfg, messages, tools, model=kwargs["model"],
@@ -252,9 +279,12 @@ class ToolContext:
         kwargs.update(max_tokens=limit, reasoning_effort=effort)
         ordinal = self.model_request_index
         self.model_request_index += 1
-        record = dict(model=kwargs["model"], purpose=self.active_tool or "tool", role=self.role,
+        record = dict(model=kwargs["model"], purpose=purpose, role=self.role,
                       status="interrupted", prompt_tokens=None, completion_tokens=None,
-                      pricing=price_snapshot(cfg, kwargs["model"]), source="tool", request_id=uuid.uuid4().hex)
+                      pricing=price_snapshot(cfg, kwargs["model"]), source="agent" if role_purpose else "tool",
+                      request_id=uuid.uuid4().hex)
+        if connection:
+            record["connection"] = connection
         if supports_reasoning_control(cfg["base_url"], kwargs["model"]):
             record["reasoning_effort"] = effort
         started, paused = time.monotonic(), False
@@ -266,14 +296,14 @@ class ToolContext:
         try:
             if self.token_budget is None:
                 check_pause()
-                reply = await tracked_chat(record, self.services.model, messages, tools, **kwargs)
+                reply = await tracked_chat(record, provider, messages, tools, **kwargs)
             else:
                 identity = [self.session_id, "tool", self.active_call_key, self.active_call_id, self.active_tool]
                 if ordinal:
                     identity.append(ordinal)
-                reply = await self.token_budget.chat(self.services.model, messages, tools,
-                    identity=identity, stage_id=self.budget_stage_id,
-                    accounting=lambda: price_snapshot(self.services.settings.section("llm"), kwargs["model"]),
+                reply = await self.token_budget.chat(provider, messages, tools,
+                    identity=identity, stage_id=self.budget_stage_id, connection=connection, optional=optional,
+                    accounting=lambda: price_snapshot(cfg, kwargs["model"]),
                     on_accounting=record.update, check_pause=check_pause, **kwargs)
             record.update(status="completed", retries=reply.retries, finish_reason=reply.finish_reason)
             for key in ("prompt_tokens", "completion_tokens"):
@@ -284,7 +314,7 @@ class ToolContext:
                 if value is not None:
                     record[key] = value
             return reply
-        except RunPaused:
+        except (RunPaused, OptionalRequestSkipped):
             paused = True
             raise
         except RunBudgetPause as error:
@@ -296,7 +326,8 @@ class ToolContext:
             record.update(status="failed", error_code=error.code)
             if error.rejected:  # 明确拒绝的请求用量为 0，而不是未知
                 record.update(prompt_tokens=0, completion_tokens=0, http_status=error.status)
-            self.pause_for_provider_error(error, deferred_tool=deferred_tool)
+            if not optional:
+                self.pause_for_provider_error(error, deferred_tool=deferred_tool)
             raise
         finally:
             if not paused:
@@ -304,7 +335,7 @@ class ToolContext:
                 if self.record_model_call:
                     self.record_model_call(record)
                     self.emit("agent.model_call", record)
-                remember_notes(self, await dispatch_hook(self, "after_model", purpose=self.active_tool or "tool",
+                remember_notes(self, await dispatch_hook(self, "after_model", purpose=purpose,
                     status=record["status"], model=record["model"], elapsed_ms=record["elapsed_ms"]))
 
     def writable_state(self) -> dict:

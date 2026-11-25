@@ -62,7 +62,7 @@ def _request(storage, operation, request_id, payload, *, project_id=None):
             if path.exists():
                 try:
                     record = json.loads(path.read_text("utf-8"))
-                    phases = ({"reserved", "materializing", "registered", "scaffolding", "done"}
+                    phases = ({"reserved", "materializing", "registered", "scaffolding", "installing_starter", "done"}
                               if operation == "project" else {"reserved", "materializing", "registering", "done"})
                     if (type(record["schema"]) is not int or record["schema"] != 1 or record["operation"] != operation
                             or record.get("project_id") != project_id or not isinstance(record["resource"], dict)
@@ -94,10 +94,17 @@ def create_project(services, payload, request_id):
     with _request(storage, "project", request_id, payload) as (key, record, save):
         if record is None:
             fields = dict(payload)
+            reference = fields.pop("plugin_type", None)
+            starter = services.library.project_type(reference) if reference else None
+            if starter and (starter["engine"], starter["dimension"]) != (fields["engine"], fields["dimension"]):
+                raise ValueError("项目引擎或维度与所选插件类型不符")
             fields["quality"] = fields.get("quality") or services.settings.get("creation.quality", "high")
             if fields.get("parent_directory") is None:
                 fields["parent_directory"] = services.settings.get("creation.project_directory", "")
             project = storage.prepare_project(**fields)
+            if starter:
+                project["plugin_type"] = {"id": reference, "name": starter["name"]}
+                project["starter_files"] = starter["files"]
             save(project)
             phase = "reserved"
         else:
@@ -111,30 +118,61 @@ def create_project(services, payload, request_id):
                 raise CreationConflict("原项目已改变所属目录或类型，请检查原项目")
             if phase == "done":
                 return current
+            if phase == "installing_starter":
+                return _install_starter(services, project, save)
             if phase == "scaffolding":
                 # Web refresh_preview is the final scaffold step. Its saved URL
                 # confirms completion without copying vendor files again.
-                if (current["engine"] == "web" and current.get("preview_url") == f"/play/{pid}/index.html"
-                        and (storage.game_dir(pid) / "index.html").is_file()):
+                if (current.get("plugin_type_ready") or
+                        (not project.get("plugin_type") and current["engine"] == "web"
+                         and current.get("preview_url") == f"/play/{pid}/index.html"
+                         and (storage.game_dir(pid) / "index.html").is_file())):
                     save(phase="done")
                     return current
                 raise CreationConflict("工程已创建，但初始化结果尚不明确；请打开原项目检查，不会重新写入工程")
-        elif phase in {"registered", "scaffolding", "done"}:
+        elif phase in {"registered", "scaffolding", "installing_starter", "done"}:
             raise CreationConflict("该请求创建的项目已删除，不会通过重试重新创建")
         else:
             if phase != "reserved" and not directory.is_dir():
                 raise CreationConflict("项目创建结果无法确认，不会另建副本；请检查原保存位置")
             save(phase="materializing")
             try:
-                storage.materialize_project(project, request_key=key, resume=phase != "reserved")
+                metadata = {k: v for k, v in project.items() if k != "starter_files"}
+                storage.materialize_project(metadata, request_key=key, resume=phase != "reserved")
             except FileConflictError as error:
                 raise CreationConflict(str(error)) from error
         # A completed registration remains durable if scaffolding or the HTTP response fails.
         save(phase="registered")
         save(phase="scaffolding")
         services.ensure_scaffold(pid)
+        if "starter_files" in project:
+            baseline = {}
+            for name in project["starter_files"]:
+                try:
+                    baseline[name] = storage.game_file_digest(pid, name)[0]
+                except FileNotFoundError:
+                    baseline[name] = None
+            project["starter_baseline"] = baseline
+            save(project, phase="installing_starter")
+            return _install_starter(services, project, save)
         save(phase="done")
         return storage.get_project(pid)
+
+
+def _install_starter(services, project, save):
+    pid = project["id"]
+    storage = services.storage
+    if not storage.get_project(pid).get("plugin_type_ready"):
+        writes = [(name, content.encode("utf-8"), project["starter_baseline"][name])
+                  for name, content in project["starter_files"].items()]
+        try:
+            storage.write_game_files(pid, writes, allow_identical=True)
+        except FileConflictError as error:
+            raise CreationConflict(str(error)) from error
+        services.refresh_preview(pid)
+        storage.update_project(pid, plugin_type_ready=True)
+    save(phase="done")
+    return storage.get_project(pid)
 
 
 def _matching_file(path, data):

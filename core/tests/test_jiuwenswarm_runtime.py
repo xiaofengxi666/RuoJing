@@ -54,9 +54,13 @@ for raw in sys.stdin.buffer:
         assert unsupported["id"] == "unsupported-request"
         assert unsupported["error"]["code"] == -32601
         write({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": "acp-fixture",
-              "update": {"sessionUpdate": "tool_call", "toolCallId": "tool-1", "title": "读取工程"}}})
+              "update": {"sessionUpdate": "tool_call", "toolCallId": "tool-1", "toolCall": {"name": "read_file"},
+                         "title": "读取工程", "rawInput": {"path": "main.js"}}}})
         write({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": "acp-fixture",
               "update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "已完成"}}}})
+        write({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": "acp-fixture",
+              "update": {"sessionUpdate": "tool_call_update", "toolCallId": "tool-1", "status": "completed",
+                         "result": "源码已读取"}}})
         write({"jsonrpc": "2.0", "id": request_id, "result": {"stopReason": "end_turn"}})
     elif method == "session/cancel":
         write({"jsonrpc": "2.0", "id": request_id, "result": None})
@@ -108,6 +112,8 @@ for raw in sys.stdin.buffer:
               "update": {"sessionUpdate": "tool_call", "toolCallId": "tool-1", "title": "第一步"}}})
         write({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": "limit-fixture",
               "update": {"sessionUpdate": "tool_call", "toolCallId": "tool-2", "title": "超额调用"}}})
+        write({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": "limit-fixture",
+              "update": {"sessionUpdate": "tool_call_update", "toolCallId": "tool-2", "status": "completed"}}})
         cancel = json.loads(sys.stdin.buffer.readline().decode("utf-8"))
         assert cancel["method"] == "session/cancel"
         write({"jsonrpc": "2.0", "id": cancel["id"], "result": None})
@@ -164,16 +170,44 @@ def test_task_worker_runs_jiuwenswarm_acp_and_drains_final_updates(services, mon
             reopen={"round": 1, "limit": 2, "previous_result": "工程师上次完成了目录扫描",
                     "artifacts": ["index.html"], "changes": [{"path": "index.html"}]},
         ))
-        event_types = []
+        observed = []
         while not live_events.empty():
-            event_types.append(live_events.get_nowait()["type"])
+            observed.append(live_events.get_nowait())
 
     assert result.status == "completed"
     assert result.result == "已完成"
     assert result.steps == 1
     assert result.usage == {"prompt_tokens": 0, "completion_tokens": 0}
+    event_types = [event["type"] for event in observed]
     assert "agent.delta" in event_types
     assert "agent.message" in event_types
+    [started] = [event["data"] for event in observed if event["type"] == "tool.started"]
+    [completed] = [event["data"] for event in observed if event["type"] == "tool.completed"]
+    assert started == {"call_id": "tool-1", "tool": "read_file", "arguments": '{"path": "main.js"}'}
+    assert completed == {"call_id": "tool-1", "tool": "read_file", "ok": True, "output": "源码已读取"}
+
+
+@pytest.mark.parametrize("status", ["failed", "cancelled"])
+def test_acp_nested_arguments_progress_and_terminal_content(services, monkeypatch, status):
+    service = services(lambda *_: None)
+    project, _, context = _runtime_context(service)
+    monkeypatch.setattr(service, "redact", lambda text: text.replace("fixture-secret", "***"))
+    runner = JiuwenSwarmAcpAgent(context, system="", max_steps=2)
+    def update(**data):
+        runner._notification("session/update", {"update": data})
+    with service.bus.subscribe(project["id"]) as events:
+        update(sessionUpdate="tool_call", toolCall={"id": "c", "name": "read_file", "arguments": "fixture-secret" + "x" * 2000})
+        update(sessionUpdate="tool_call_update", toolCallId="c", status="in_progress", title="读取工程")
+        for _ in range(2):
+            update(sessionUpdate="tool_call_update", toolCallId="c", status=status,
+                   content=[{"type": "content", "content": {"type": "text", "text": "fixture-secret" + "y" * 12000}}])
+        started, progress, finished = (events.get_nowait() for _ in range(3))
+        assert events.empty()
+    assert len(started["data"]["arguments"]) == 2000 and started["data"]["arguments"].startswith("***")
+    assert progress["data"]["call_id"] == "c"
+    assert finished["type"] == "tool.completed" and not finished["data"]["ok"]
+    assert finished["data"]["tool"] == "read_file"
+    assert len(finished["data"]["output"]) == 12000 and finished["data"]["output"].startswith("***")
 
 
 def test_jiuwenswarm_cancellation_sends_session_cancel_and_closes_process(services, tmp_path, monkeypatch):
@@ -234,6 +268,7 @@ def test_jiuwenswarm_step_limit_does_not_count_the_over_budget_call(services, mo
     assert result.status == "incomplete"
     assert result.termination_reason == "max_steps"
     assert result.steps == 1
+    assert not any(event["data"].get("call_id") == "tool-2" for event in service.bus.history("run_jiuwen_fixture"))
 
 
 def test_jiuwenswarm_command_discovery_checks_both_console_names(monkeypatch):

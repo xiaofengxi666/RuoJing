@@ -1,5 +1,10 @@
 import asyncio
+import hashlib
+import json
+import os
+import tracemalloc
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 from threading import Barrier
 
 import pytest
@@ -286,6 +291,104 @@ def test_partial_read_points_to_batched_continuation(services):
     assert output.text.endswith("…（还有 50 行，用 offset 继续读取；需要多段时在同一步一起发出）")
     ok, output = invoke(ctx, "read_file", path="src/long.js", offset=200)
     assert ok and output.text.startswith("  201| const v200 = 200;") and "还有" not in output.text
+
+
+def test_two_line_page_keeps_memory_bounded_and_checks_edits_outside_the_page(services):
+    from ruojing.tools.builtin import ReadFileArgs, read_file
+
+    svc = services(lambda *_: None)
+    pid = svc.storage.create_project("bounded paging", "web", "2d")["id"]
+    path = svc.storage.game_dir(pid) / "large.txt"
+    ctx = ToolContext(svc, pid)
+    args = ReadFileArgs(path="large.txt", offset=510, limit=2)
+    line = b"x" * 63 + b"\n"
+    for size in (64 * 1024, 8 * 1024 * 1024):
+        count = size // len(line)
+        data = line * count
+        path.write_bytes(data)
+        tracemalloc.start()
+        try:
+            result = asyncio.run(read_file(ctx, args))
+            _, peak = tracemalloc.get_traced_memory()
+        finally:
+            tracemalloc.stop()
+        assert result.splitlines()[:2] == [f"{n:>5}| {'x' * 63}" for n in (511, 512)]
+        assert f"还有 {count - 512} 行" in result
+        assert ctx.state["file_revisions"][svc.storage.game_file_key(pid, args.path)] == hashlib.sha256(data).hexdigest()
+        assert peak < 2 * 1024 * 1024
+
+    stat = path.stat()
+    with path.open("r+b") as stream:
+        stream.seek(-2, os.SEEK_END)
+        stream.write(b"y")
+    os.utime(path, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+    ok, output = invoke(ctx, "edit_file", path=args.path, old="x", new="z")
+    assert not ok and "版本冲突" in output.text, output.text
+
+
+def test_line_pages_preserve_splitlines_across_byte_boundaries(services):
+    svc = services(lambda *_: None)
+    pid = svc.storage.create_project("chunk boundaries", "web", "2d")["id"]
+    path = svc.storage.game_dir(pid) / "lines.txt"
+    first = b"\xef\xbb\xbf" + b"x" * (65536 - 4) + b"\r"
+    second = b"\n" + b"y" * (65536 - 2) + "界".encode()
+    data = first + second + "\n\r\v\f\x1c\x1d\x1e\x85\u2028\u2029".encode() + b"tail\xe2\x82"
+    for raw in (data, b"", b"\r\n\n", b"last", b"last\n"):
+        path.write_bytes(raw)
+        expected = raw.decode("utf-8", errors="replace").splitlines()
+        for offset, limit in [(0, 1), (1, 4), (0, 30), (len(expected) + 1, 2)]:
+            rows, count, revision = svc.storage.read_game_file_page(pid, path.name, offset, limit)
+            assert (rows, count) == (expected[offset:offset + limit], len(expected))
+            assert revision == hashlib.sha256(raw).hexdigest()
+
+
+def test_binary_read_registers_fresh_digest_when_stat_is_unchanged(services):
+    svc = services(lambda *_: None)
+    pid = svc.storage.create_project("binary version", "web", "2d")["id"]
+    path = svc.storage.game_dir(pid) / "mesh.bin"
+    path.write_bytes(b"a" * 100000)
+    svc.storage.game_file_digest(pid, path.name)
+    stat = path.stat()
+    data = b"b" * 100000
+    path.write_bytes(data)
+    os.utime(path, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+    ctx = ToolContext(svc, pid)
+    ok, output = invoke(ctx, "read_file", path=path.name)
+    revision = hashlib.sha256(data).hexdigest()
+    assert ok and json.loads(output.text) == dict(path=path.name, binary=True, size=len(data), revision=revision)
+    assert ctx.state["file_revisions"][svc.storage.game_file_key(pid, path.name)] == revision
+
+
+def test_search_bounds_memory_and_skips_oversized_files_before_open(services, monkeypatch):
+    from ruojing.tools.builtin import SEARCH_FILE_LIMIT, SearchFilesArgs, search_files
+
+    svc = services(lambda *_: None)
+    pid = svc.storage.create_project("streaming search", "web", "2d")["id"]
+    root = svc.storage.game_dir(pid)
+    oversized = root / "oversized.txt"
+    oversized.write_bytes(b"x" * (SEARCH_FILE_LIMIT + 1))
+    prefix = "one\r\nneedle\u2028needle\n".encode()
+    for i in range(8):
+        (root / f"part{i}.txt").write_bytes(prefix + (b"x" * 127 + b"\n") * 4096)
+    open_file = Path.open
+
+    def checked_open(path, *args, **kwargs):
+        assert path.name != oversized.name
+        return open_file(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", checked_open)
+    ctx = ToolContext(svc, pid)
+    tracemalloc.start()
+    try:
+        result = asyncio.run(search_files(ctx, SearchFilesArgs(query="needle", glob="*.txt", limit=2)))
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    assert "8 个文件中找到 16 处匹配" in result and "搜索了 8 个文本文件" in result
+    assert "1 个超过 2 MB 的文件未搜索" in result
+    assert result.splitlines()[1:] == ["part0.txt:2: needle", "part0.txt:3: needle"]
+    assert not ctx.state.get("file_revisions")
+    assert peak < 2 * 1024 * 1024
 
 
 def test_search_files_finds_lines_with_glob_regex_and_limits(services):

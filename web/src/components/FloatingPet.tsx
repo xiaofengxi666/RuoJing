@@ -1,10 +1,10 @@
 import { Component, useEffect, useId, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import { ArrowUp, Bell, LoaderCircle, Minus, PenLine, Sparkles } from 'lucide-react'
-import { api, errMsg } from '../api'
+import { ApiError, api, errMsg } from '../api'
 import { useEvents, type Subscribe } from '../events'
 import { PET_ASK, PET_BUSY_CHAT, PET_CHAT, PET_HELLO, PET_SENT, PET_TOO_SHORT, petBusy, petReact, petRoute, petTarget, type PetState } from '../pet-lines'
 import type { PetScene } from '../pet-scene'
-import type { Project } from '../types'
+import type { Project, ProjectChatSelection } from '../types'
 import { fmtRelative } from '../ui'
 import { savedPermissionMode } from './ComposerPermissions'
 import { useVoiceInput } from './useVoiceInput'
@@ -66,6 +66,7 @@ type Props = {
   hidden: boolean
   /** 当前项目（最近打开的那个）；没有时说的话带回首页 */
   project: Project | null
+  selectedChat: ProjectChatSelection | null
   /** 打开某次运行的制作记录 */
   onOpenRun: (projectId: string, runId: string) => void
   /** 星灵替创作者发起了新任务 */
@@ -85,7 +86,7 @@ export default function FloatingPet(props: Props) {
   return <PetBoundary><Pet {...props} /></PetBoundary>
 }
 
-function Pet({ subscribe, hidden, project, onOpenRun, onStarted, onIdea }: Props) {
+function Pet({ subscribe, hidden, project, selectedChat, onOpenRun, onStarted, onIdea }: Props) {
   const [saved, setSaved] = useState(load)
   const [narrow, setNarrow] = useState(() => window.matchMedia('(max-width: 600px)').matches)
   const [, setViewport] = useState(0)
@@ -116,7 +117,8 @@ function Pet({ subscribe, hidden, project, onOpenRun, onStarted, onIdea }: Props
   const drag = useRef<{ id: number; x: number; y: number; from: Place; moved: boolean } | null>(null)
   const skipClick = useRef(false)
   /** 没发出去的那句话的发送标识：重试时沿用，后端据此去重 */
-  const unsent = useRef<{ text: string; id: string } | null>(null)
+  const unsent = useRef<{ project: string; chat: string; text: string; route: ReturnType<typeof petRoute>; id: string; permission: 'auto' | 'ask' } | null>(null)
+  const sendPending = useRef(false)
   const inboxId = useId()
 
   const shown = !hidden && !narrow
@@ -322,26 +324,34 @@ function Pet({ subscribe, hidden, project, onOpenRun, onStarted, onIdea }: Props
   }
   const send = async () => {
     const value = text.trim()
-    if (sending || voice.active) return
+    if (sendPending.current || voice.active) return
     if (value.length < 2) { speak(PET_TOO_SHORT); return }
     if (!project) {
       onIdea(value)
       setText('')
       return
     }
+    sendPending.current = true
     setSending(true)
     const heard = seq.current
     try {
-      const route = petRoute(await api.activeRuns(project.id))
+      const chats = selectedChat?.project_id === project.id ? selectedChat : await api.conversations(project.id)
+      let attempt = unsent.current
+      if (!attempt || attempt.project !== project.id || attempt.chat !== chats.active_id || attempt.text !== value) {
+        attempt = { project: project.id, chat: chats.active_id, text: value, route: petRoute(await api.activeRuns(project.id), chats),
+          id: crypto.randomUUID(), permission: savedPermissionMode() === 'ask' ? 'ask' : 'auto' }
+      }
+      const { route } = attempt
+      unsent.current = attempt
       if (route.kind === 'steer') {
-        if (unsent.current?.text !== value) unsent.current = { text: value, id: crypto.randomUUID() }
-        await api.steerRun(route.runId, value, unsent.current.id)
-        unsent.current = null
+        await api.steerRun(route.runId, value, attempt.id)
       } else if (route.kind === 'start') {
         // 这里看不到权限选项：沿用创作者选过的「逐项确认」，但不替他开启完全访问
-        const run = await api.createRun(project.id, { prompt: value, mode: 'auto', permission_mode: savedPermissionMode() === 'ask' ? 'ask' : 'auto' })
+        const run = await api.createRun(project.id, { prompt: value, mode: 'auto', conversation_id: attempt.chat,
+          permission_mode: attempt.permission }, attempt.id)
         onStarted(project.id, run.id)
       }
+      unsent.current = null
       // 请求返回前运行的事件可能已经到了（比如一开工就失败）：她播报过进展，就不再用「收到」盖住它
       if (seq.current === heard) {
         speak(PET_SENT[route.kind], 6000)
@@ -351,8 +361,10 @@ function Pet({ subscribe, hidden, project, onOpenRun, onStarted, onIdea }: Props
       if (route.kind === 'review') onOpenRun(project.id, route.runId)
       else { setText(''); setCompose(false) }
     } catch (failure) {
+      if (failure instanceof ApiError && [400, 404, 409, 422].includes(failure.status)) unsent.current = null
       speak(errMsg(failure), 8000)
     } finally {
+      sendPending.current = false
       setSending(false)
     }
   }

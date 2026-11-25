@@ -3,6 +3,7 @@ import copy
 from collections import Counter
 from pathlib import Path
 
+from .benchmark_effects import arm_result, budget_stop, delivery_effect, delivery_pair, effect_markdown
 from .config import DEFAULTS
 from .harness_check import validate
 from .runtime.harness import HarnessManifest, digest, load_harness, runtime_fingerprint
@@ -102,8 +103,40 @@ def provenance():
     return dict(runtime_sha=runtime_fingerprint(), tool_schema_sha=digest(registry.specs(registry.names())))
 
 
+HANDOFF_FIELDS = ("review_count", "first_issue", "independent", "rework_tasks", "advisory_tokens")
+
+
+def _handoff_trial(metrics):
+    if metrics is None:
+        return {}
+    times = {source: report["seconds"] for source, report in metrics["first_reports"].items()}
+    return {**metrics, "first_issue": min(times.values(), default=None),
+            "independent": min((t for source, t in times.items() if source != "producer"), default=None)}
+
+
+def _handoff_summary(pairs, complete):
+    # Only completed, matched arms enter a delta. A missing observation is never a zero-second discovery.
+    paired_times = {}
+    for field in ("first_issue", "independent"):
+        values = [pair["handoff_delta"][field] for pair in pairs if pair["handoff_delta"][field] is not None]
+        paired_times[field] = dict(observed=len(values), mean=round(sum(values) / len(values), 3) if complete and values else None)
+
+    by_arm = {}
+    for arm in ARMS:
+        totals = {}
+        for field in ("review_count", "rework_tasks", "advisory_tokens"):
+            values = [pair["handoff"][arm].get(field) for pair in pairs]
+            totals[field] = sum(values) if complete and all(value is not None for value in values) else None
+        by_arm[arm] = totals
+    def difference(field):
+        a, b = (by_arm[arm][field] for arm in ARMS)
+        return b - a if a is not None and b is not None else None
+    return dict(by_arm=by_arm, paired_time_delta_seconds=paired_times,
+                paired_rework_task_delta=difference("rework_tasks"), paired_advisory_token_delta=difference("advisory_tokens"))
+
+
 def comparison(records, expected, harnesses, condition_sha, runtime, suite_sha, *, skill_methods=None, settings_arms=None,
-               wiki_comparison=False):
+               wiki_comparison=False, limits=None):
     """Pair only declared trials; incomplete evidence never becomes an improvement claim."""
     from .benchmark import summarize
 
@@ -117,6 +150,7 @@ def comparison(records, expected, harnesses, condition_sha, runtime, suite_sha, 
     duplicates = [list(k) for k, count in counts.items() if count > 1]
     unexpected = [list(k) for k in counts if k not in wanted]
     problems, usable, pairs = [], set(), []
+    behavior_observed, delivery_observed, delivery_pairs = set(), set(), []
 
     def valid_outcome(row):
         checks = (row.get("after") or {}).get("checks")
@@ -138,13 +172,8 @@ def comparison(records, expected, harnesses, condition_sha, runtime, suite_sha, 
         reasons = []
         if row.get("mode") != "live" or row.get("replayed"):
             reasons.append("非真实执行或为回放")
-        if row.get("error_type") or row.get("timed_out") or not row.get("model_responses"):
-            reasons.append("执行失败、中断或没有模型响应")
-        if row.get("request_limit_hit"):
-            reasons.append("评测器已拒绝超出本组请求上限的模型调用")
-        if row.get("run_status") not in EVALUATED_RUN_STATUSES:
-            reasons.append("运行因 Token 预算暂停" if row.get("pause_reason") == "run_token_budget"
-                           else "运行未执行到交付结束")
+        if row.get("error_type") or not row.get("model_responses"):
+            reasons.append("执行失败或没有模型响应")
         task_input = row.get("task_input") or {}
         if task_input.get("complete") is False or task_input.get("missing_knowledge"):
             reasons.append("任务缺少必需知识规范")
@@ -174,6 +203,19 @@ def comparison(records, expected, harnesses, condition_sha, runtime, suite_sha, 
             reasons.append("任务类型不匹配")
         if row.get("kind") != "create" and not (row.get("before") or {}).get("checks"):
             reasons.append("修改任务缺少原工程验收结果")
+        # An enforced budget cutoff with a scored project is an observed non-delivery.
+        # The existing comparison/publication checks still require a finished run.
+        if not reasons:
+            behavior_observed.add(trial_key)
+            if row.get("run_status") in EVALUATED_RUN_STATUSES or budget_stop(row):
+                delivery_observed.add(trial_key)
+        if row.get("timed_out"):
+            reasons.append("达到制作时限")
+        if row.get("request_limit_hit"):
+            reasons.append("评测器已拒绝超出本组请求上限的模型调用")
+        if row.get("run_status") not in EVALUATED_RUN_STATUSES:
+            reasons.append("运行因 Token 预算暂停" if row.get("pause_reason") == "run_token_budget"
+                           else "运行未执行到交付结束")
         if reasons:
             problems.append(dict(trial=list(trial_key), reasons=reasons))
         else:
@@ -181,20 +223,35 @@ def comparison(records, expected, harnesses, condition_sha, runtime, suite_sha, 
 
     for case, repetition in sorted({(item["case"], item["repetition"]) for item in expected}):
         keys = [(case, repetition, arm) for arm in ARMS]
-        if not all(k in usable for k in keys):
+        if not all(k in indexed for k in keys):
             continue
         base, candidate = (indexed[k] for k in keys)
-        if base["before_revision"] != candidate["before_revision"]:
+        matched = all(k in behavior_observed for k in keys)
+        if base.get("before_revision") != candidate.get("before_revision"):
             problems.append(dict(trial=[case, repetition], reasons=["两组初始工程内容不同"]))
-            continue
+            matched = False
         if any(base.get(field) != candidate.get(field) for field in
                ("model", "execution_mode", "task_models", "knowledge_mode", "currency", "production_route")):
             problems.append(dict(trial=[case, repetition], reasons=["两组模型、执行方式、知识或计价条件不同"]))
+            matched = False
+        if matched and base["after"]["checks"].keys() != candidate["after"]["checks"].keys():
+            problems.append(dict(trial=[case, repetition], reasons=["两组行为断言不同"]))
+            matched = False
+        pair = delivery_pair(case, repetition, arm_result(base, limits), arm_result(candidate, limits),
+                             matched and all(k in delivery_observed for k in keys), behavior_matched=matched)
+        delivery_pairs.append(pair)
+        if not matched or not all(k in usable for k in keys):
             continue
-        checks = candidate["after"]["checks"]
-        regressed = [name for name, passed in base["after"]["checks"].items() if passed and checks.get(name) is not True]
-        pairs.append(dict(case=case, repetition=repetition, baseline_success=base["success"],
-                          candidate_success=candidate["success"], regressed_checks=regressed))
+        pairs.append(dict(case=case, repetition=repetition, baseline_success=base["success"], candidate_success=candidate["success"],
+                          regressed_checks=sorted(k for k, v in base["after"]["checks"].items() if v and not candidate["after"]["checks"][k])))
+        if settings_arms and "producer_handoff_review" in settings_arms["candidate"]:
+            values = {row["arm"]: _handoff_trial(row.get("handoff_metrics")) for row in (base, candidate)}
+            pairs[-1]["handoff"] = values
+            pairs[-1]["handoff_delta"] = {
+                field: round(values["candidate"][field] - values["baseline"][field], 3)
+                if all(arm.get(field) is not None for arm in values.values()) else None
+                for field in HANDOFF_FIELDS
+            }
 
     complete = bool(expected) and not (missing or duplicates or unexpected or problems)
     by_arm = {}
@@ -214,17 +271,22 @@ def comparison(records, expected, harnesses, condition_sha, runtime, suite_sha, 
     for metric in ("success_rate", "regression_rate", "model_requests", "prompt_tokens", "completion_tokens", "total_tokens",
                    "cached_prompt_tokens", "uncached_prompt_tokens", "elapsed_seconds", "estimated_cost",
                    "repair_rounds", "replans", "repeated_failures", "session_resumes", "agent_sessions",
-                   "play_game_calls", "review_playtest_calls", "first_input_tokens", "discovery_rounds"):
+                   "play_game_calls", "review_playtest_calls", "playtest_executions", "regression_reuses",
+                   "wrap_up_reminders", "first_input_tokens", "discovery_rounds"):
         a, b = (by_arm[arm].get(metric) for arm in ARMS)
         differences[metric] = round(b - a, 6) if complete and a is not None and b is not None else None
     return dict(complete=complete, recorded_complete=bool(expected) and not (missing or duplicates or unexpected),
                 expected_trials=len(expected), recorded_trials=len(records),
                 missing=missing, duplicates=duplicates, unexpected=unexpected, problems=problems,
                 by_arm=by_arm, candidate_minus_baseline=differences, pairs=pairs,
+                delivery_effect=delivery_effect(delivery_pairs, len(expected) // 2, valid_plan=not (duplicates or unexpected or missing)),
+                delivery_pairs=delivery_pairs,
                 paired_regressions=sum(bool(pair["regressed_checks"]) for pair in pairs),
                 candidate_wins=sum(p["candidate_success"] and not p["baseline_success"] for p in pairs) if complete else None,
                 candidate_losses=sum(p["baseline_success"] and not p["candidate_success"] for p in pairs) if complete else None,
                 usage_complete=complete and all(valid_usage(row) for row in indexed.values()),
+                **({"handoff_comparison": _handoff_summary(pairs, complete)}
+                   if settings_arms and "producer_handoff_review" in settings_arms["candidate"] else {}),
                 identical_content=False if wiki_comparison else (skill_methods["baseline"]["instructions"] == skill_methods["candidate"]["instructions"] if skill_methods else
                                    settings_arms["baseline"] == settings_arms["candidate"] if settings_arms is not None else
                                    harnesses["baseline"]["harness_sha"] == harnesses["candidate"]["harness_sha"]))
@@ -243,17 +305,50 @@ def markdown(result, label="Harness"):
                   agent_sessions="模型会话数", repair_rounds="修复轮数", replans="重新规划轮数",
                   session_resumes="原会话续跑次数", repeated_failures="跨轮重复问题计数",
                   play_game_calls="试玩调用次数", review_playtest_calls="截图评审调用次数",
+                  playtest_executions="运行内浏览器试玩次数", regression_reuses="跨任务回归复用次数",
+                  wrap_up_reminders="收尾提醒次数",
                   prompt_tokens="累计输入 Token", first_input_tokens="各次运行首请求输入 Token 合计", discovery_rounds="工具发现轮数")
-    for key, label in labels.items():
-        lines.append(f"| {label} | {show(rows['baseline'].get(key))} | {show(rows['candidate'].get(key))} | "
-                     f"{show(result['candidate_minus_baseline'][key])} |")
+    for key, metric_label in labels.items():
+        lines.append(f"| {metric_label} | {show(rows['baseline'].get(key))} | {show(rows['candidate'].get(key))} | "
+                     f"{show(result['candidate_minus_baseline'].get(key))} |")
     lines += ["", f"已完成可比任务对：{len(result['pairs'])}；候选丢失基线已通过断言的任务对：{result['paired_regressions']}。",
               "两组都成功也可能发生断言退化，请检查配对明细。未知用量不按零计算；不完整或回放结果不用于改善结论。"]
+    if "delivery_effect" in result:
+        lines.extend(["", effect_markdown(result["delivery_effect"], result["delivery_pairs"])])
     if result["identical_content"]:
         lines.append(f"两组 {label} 内容相同，本次仅观察重复执行波动。")
+    if any(rows[arm].get("stage_usage") for arm in ARMS):
+        lines += ["", "### 岗位用量", "", "| 组别 | 岗位 | 会话数 | 模型请求 | 输入 Token | 输出 Token |",
+                  "| --- | --- | ---: | ---: | ---: | ---: |"]
+        for arm in ARMS:
+            for role, stage in sorted((rows[arm].get("stage_usage") or {}).items()):
+                lines.append(f"| {arm} | {role} | {stage['sessions']} | {stage['requests']} | "
+                             f"{show(stage['prompt_tokens'])} | {show(stage['completion_tokens'])} |")
     for pair in result["pairs"]:
         if pair["regressed_checks"]:
             lines.append(f"- {pair['case']} / 第 {pair['repetition']} 次退化：" + ", ".join(pair["regressed_checks"]))
+    if summary := result.get("handoff_comparison"):
+        lines += ["", "### 制作人交接复核", "",
+                  "秒数从运行创建起算，记录各来源首次报告问题的时间。不同来源可能报告不同问题。"
+                  "返工只统计修复及重规划中实际启动的制作任务。", "",
+                  "| 任务 | 重复 | 组别 | 复核次数 | 首个问题（秒） | 制作人（秒） | QA（秒） | 试玩（秒） | 互评（秒） | 返工任务 | 复核 Token |",
+                  "| --- | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |"]
+        for pair in result["pairs"]:
+            for arm in ARMS:
+                trial = pair["handoff"][arm]
+                reports = trial.get("first_reports")
+                times = ["未知" if reports is None else str(reports.get(source, {}).get("seconds", "—"))
+                         for source in ("producer", "qa", "experience", "peer_review")]
+                first = trial.get("first_issue")
+                lines.append(f"| {pair['case']} | {pair['repetition']} | {arm} | {show(trial.get('review_count'))} | "
+                             + ("—" if first is None and reports is not None else show(first)) + " | " + " | ".join(times)
+                             + f" | {show(trial.get('rework_tasks'))} | {show(trial.get('advisory_tokens'))} |")
+            delta = pair["handoff_delta"]
+            lines.append(f"| {pair['case']} | {pair['repetition']} | candidate − baseline | {show(delta['review_count'])} | "
+                         f"{show(delta['first_issue'])} | | | | | {show(delta['rework_tasks'])} | {show(delta['advisory_tokens'])} |")
+        for title, key in (("首次问题报告", "first_issue"), ("QA/试玩/互评首次问题", "independent")):
+            stat = summary["paired_time_delta_seconds"][key]
+            lines += ["", f"{title}的候选减基线平均时间差为 {show(stat['mean'])} 秒，两组均观测到问题的有 {stat['observed']} 对。"]
     if not result["complete"]:
         lines.append(f"缺失或重复任务：{len(result['missing'])}；条件/证据问题：{len(result['problems'])}。详见 report.json。")
     lines.append("这是固定 Web 任务上的观察结果，不自动发布候选，也不代表其他任务或真人体验的质量。")

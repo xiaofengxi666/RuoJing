@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import {
   Boxes,
+  Archive,
   Code2,
   ExternalLink,
   FolderOpen,
@@ -17,14 +18,14 @@ import {
   Trash2,
   Users,
 } from 'lucide-react'
-import { api, errMsg } from '../api'
+import { api, errMsg, saveDownload } from '../api'
 import { hasWebDelivery } from '../publishing'
 import { ResourceLink } from './Resource'
 import { useEvents, type Subscribe } from '../events'
 import { reduceRun } from '../feed'
 import { useMeta } from '../meta'
 import { projectStatus } from '../progress'
-import { ACTIVE_RUN_STATUSES, TERMINAL_RUN_STATUSES, type Project, type Run } from '../types'
+import { ACTIVE_RUN_STATUSES, TERMINAL_RUN_STATUSES, type Project, type ProjectChatSelection, type Run } from '../types'
 import { engineIcon, engineName, fmtRelative, useToast, type Tab } from '../ui'
 import TeamPanel from './TeamPanel'
 import AssetsPanel from './AssetsPanel'
@@ -61,6 +62,7 @@ type Props = {
   events: { subscribe: Subscribe; connected: boolean }
   tab: Tab
   initialRunId?: string
+  onChatSelected: (chat: ProjectChatSelection) => void
   onInitialRunConsumed?: (runId: string) => void
   initialDraft?: string
   onInitialDraftConsumed?: () => void
@@ -73,7 +75,7 @@ type Props = {
   onConfigure: (tab: DoctorSettings) => void
 }
 
-export default function ProjectView({ project, events, tab, initialRunId, onInitialRunConsumed, initialDraft, onInitialDraftConsumed, onTab, onPublishToCommunity, onProjectUpdated, onForked, onError, onDeleted, onConfigure }: Props) {
+export default function ProjectView({ project, events, tab, initialRunId, onChatSelected, onInitialRunConsumed, initialDraft, onInitialDraftConsumed, onTab, onPublishToCommunity, onProjectUpdated, onForked, onError, onDeleted, onConfigure }: Props) {
   const { engines } = useMeta()
   const notify = useToast()
   const { subscribe, connected } = events
@@ -84,7 +86,7 @@ export default function ProjectView({ project, events, tab, initialRunId, onInit
   const [publishingToPlatform, setPublishingToPlatform] = useState(false)
   const [savingTemplate, setSavingTemplate] = useState(false)
   const [versionTick, setVersionTick] = useState(0)
-  const [downloading, setDownloading] = useState(false)
+  const [downloading, setDownloading] = useState<'source' | 'creator' | null>(null)
   const latestRef = useRef<Run | null>(null)
   const latestRequest = useRef(0)
   const tabsRef = useRef<HTMLDivElement>(null)
@@ -182,20 +184,15 @@ export default function ProjectView({ project, events, tab, initialRunId, onInit
     } catch (e) { onError('无法打开或复制工程路径：' + errMsg(e)) }
   }
 
-  const download = async () => {
+  const download = async (kind: 'source' | 'creator') => {
     if (downloading) return
-    setDownloading(true)
+    setDownloading(kind)
     try {
-      const blob = await api.downloadProject(project.id)
-      const url = URL.createObjectURL(blob)
-      const link = document.createElement('a')
-      link.href = url
-      link.download = `${project.name.replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_')}-source.zip`
-      link.click()
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000)
-      notify('工程源码已打包下载')
+      const blob = kind === 'creator' ? await api.exportCreatorProject(project.id) : await api.downloadProject(project.id)
+      saveDownload(blob, `${project.name.replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_')}-${kind}.zip`)
+      notify(kind === 'creator' ? '已导出创作归档，可在另一台电脑的「我的项目」恢复' : '工程源码已打包下载')
     } catch (e) { onError(errMsg(e)) }
-    finally { setDownloading(false) }
+    finally { setDownloading(null) }
   }
 
   const navigateTabs = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
@@ -254,8 +251,11 @@ export default function ProjectView({ project, events, tab, initialRunId, onInit
             <button onClick={() => setEditing(true)} title="编辑资料"><PenLine size={15}/><span className="action-label">编辑资料</span></button>
             <button onClick={() => setSavingTemplate(true)} title="保存为模板"><Layers size={15}/><span className="action-label">保存为模板</span></button>
             {project.directory && <button onClick={openDirectory} title={`${folderAction}：${project.directory}`}><FolderOpen size={15}/><span className="action-label">{folderAction}</span></button>}
-            <button onClick={download} disabled={downloading} title={downloading ? '打包中…' : '下载工程'}>
-              {downloading ? <LoaderCircle size={15} className="spin"/> : <Download size={15}/>}<span className="action-label">{downloading ? '打包中…' : '下载工程'}</span>
+            <button onClick={() => void download('source')} disabled={!!downloading} title="下载工程源码">
+              {downloading === 'source' ? <LoaderCircle size={15} className="spin"/> : <Download size={15}/>}<span className="action-label">下载源码</span>
+            </button>
+            <button onClick={() => void download('creator')} disabled={!!downloading || active} title="导出源码、项目设置、素材与版本历史，在另一台电脑继续创作">
+              {downloading === 'creator' ? <LoaderCircle size={15} className="spin"/> : <Archive size={15}/>}<span className="action-label">导出创作归档</span>
             </button>
             <span className="action-divider" aria-hidden="true" />
             <button className="icon-only danger-hover" aria-label={project.workspace_path ? '移除项目' : '删除项目'} title={project.workspace_path ? '移除项目（保留源码）' : '删除项目'} onClick={remove}>
@@ -323,11 +323,12 @@ export default function ProjectView({ project, events, tab, initialRunId, onInit
       }
       <div className="tab-body" id="project-view-panel" role="tabpanel" aria-labelledby={`project-tab-${tab}`}>
         {tab === 'team' && <>
-          {project.engine === 'web' && <div className="creation-toolbar">
-            <span className="muted">在这里描述需求，切换到「试玩」检查游戏效果。</span><span className="grow"/>
+          <div className="creation-toolbar">
+            {project.engine === 'web' && <span className="muted">在这里描述需求，切换到「试玩」检查游戏效果。</span>}
+            <span className="grow"/>
             <UndoRunButton pid={project.id} active={active} onRestored={refreshProject} onHistory={() => onTab('history')}/>
-          </div>}
-          <TeamPanel project={project} subscribe={subscribe}
+          </div>
+          <TeamPanel project={project} subscribe={subscribe} onChatSelected={onChatSelected}
             initialRunId={verificationRunId ?? initialRunId} onInitialRunConsumed={id => { if (id === verificationRunId) setVerificationRunId(undefined); else onInitialRunConsumed?.(id) }}
             onOpenTab={onTab} draft={draft} iterationDraft={iterationDraft} onDraftConsumed={clearDraft}/>
         </>}

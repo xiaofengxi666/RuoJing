@@ -3,7 +3,7 @@
   "id": "tpl_00000000a11a",
   "created_at": "2026-11-24T00:00:00+08:00",
   "name": "雨港：静海撤离",
-  "description": "Godot 4 第一人称港区撤离射击模板，包含三处通信终端、触发增援与最终撤离流程。",
+  "description": "Godot 4 第一人称港区撤离模板。跟随方位指引，长按同步三处通信终端，应对增援并前往信标撤离。",
   "instructions": "独立原创实现，玩法流程受雨夜港区撤离题材启发。工程使用 Godot 4.3+ 与程序生成的基础几何体，不包含参考游戏的源码、文案、截图或素材。请在本机用 Godot 导入、校验并运行。模板改造项会作为新项目需求，发送后才由专家修改源码。",
   "tags": ["Godot", "3D", "第一人称", "撤离任务"],
   "customizations": [
@@ -34,7 +34,7 @@
     "project_name": "若境内置游戏模板",
     "version_id": "tpl_00000000a11a",
     "run_id": null,
-    "revision": "606a430270762b421c196d4cddd3578507e6cf8ff6b02c650b7e80b69cd5704f",
+    "revision": "b323debb3fce9785f9b05224ba01b706cb19d713f5f8417140aaa31046e11db9",
     "accepted": false
   },
   "files": {
@@ -47,8 +47,12 @@
       "size": 1221
     },
     "README.md": {
-      "hash": "38f122940ee6e95124390d56529a5c21f1d74ef70d9d7fde25b5bd9daa47606e",
-      "size": 1395
+      "hash": "e2afb6d5da0851c20bdaeb976969f421b926032898c64d1cb2519693c529cfc0",
+      "size": 1931
+    },
+    "ruojing-playtest.json": {
+      "hash": "7c8af2cc7aedb66a7a9c7ea984936c0f25656bd73c07ca3ead9e4329bb798ce4",
+      "size": 306
     },
     "scenes/enemy.tscn": {
       "hash": "6233eb5fc7f0aa130d9241e9fd47d7e41e75fcf307ddef0bdd3bd5e09e353c55",
@@ -71,16 +75,16 @@
       "size": 1437
     },
     "scripts/main.gd": {
-      "hash": "229609051d633c28175a599ef21312ca9fd9bcea40d77af74bf32a017abd725a",
-      "size": 15237
+      "hash": "5c9dc2207ccdffcd209a3e1f35d34c3c00d81369653225521e3873964536cbc9",
+      "size": 17815
     },
     "scripts/player.gd": {
-      "hash": "e5e8e2a92d7b006c0dbf7413086ddd88f8b79af038c3753fec4efe1c71ba83a3",
-      "size": 3713
+      "hash": "4bf130f0ad3107fdc9e526cde6de2c4f1698a4ff437fb6b1dddb851358b579f0",
+      "size": 4571
     },
     "scripts/relay.gd": {
-      "hash": "c64ac41851a48dbc20b460e7c4a4f8f41afe03081322d00ad03b3351be6c4371",
-      "size": 699
+      "hash": "0d3712b3833e30d2c0acd85f36de9e4f1f370cb040ba50a76e23e98f8f426b31",
+      "size": 763
     }
   },
   "skills": []

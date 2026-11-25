@@ -212,6 +212,13 @@ def test_workflow_retry_reconnects_original_video_and_reuses_completed_siblings(
     completed = wait_workflow(creator, pid, wid)
     assert completed["status"] == "completed" and completed["attempt"] == 2
     assert completed["nodes"][1]["job_id"] == job_id
+    assert completed["nodes"][0]["timings"] == interrupted["nodes"][0]["timings"]
+    first_wait, second_wait = completed["nodes"][1]["timings"]
+    assert [first_wait] == interrupted["nodes"][1]["timings"]
+    assert first_wait["outcome"] == "interrupted" and second_wait["outcome"] == "completed"
+    assert first_wait["finished_at"] <= second_wait["queued_at"] <= second_wait["started_at"] <= second_wait["finished_at"]
+    receipt = creator.get(f"/api/projects/{pid}/canvas/generations/{job_id}").json()
+    assert receipt["workflow_attempt"] == 2 and receipt["finished_at"] == second_wait["finished_at"]
     assert len(svc.model.requests) == 1
     assert sum(r.method == "POST" for r in remote_video["calls"]) == 1
 
@@ -304,6 +311,10 @@ def test_restart_before_retry_dispatch_retains_the_original_unknown_job(creator,
     restored = creator.get(f"/api/projects/{pid}/canvas/workflows").json()[0]
     # Pending retries with no replacement still point to the accepted/unknown task.
     assert restored["nodes"][0]["job_id"] == original
+    first_wait, stopped_wait = restored["nodes"][0]["timings"]
+    assert [first_wait] == first["nodes"][0]["timings"]
+    assert stopped_wait["started_at"] is None and stopped_wait["ready_at"] <= stopped_wait["finished_at"]
+    assert stopped_wait["outcome"] == ("interrupted" if stop == "shutdown" else "cancelled")
     assert restored["requires_retry_confirmation"] is (fault == "submission")
     remote_video["fault"] = None
     endpoint = f"/api/projects/{pid}/canvas/workflows/{wid}/retry"

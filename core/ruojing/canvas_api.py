@@ -25,6 +25,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_valida
 from .capabilities import engineer_for
 from .library import LibraryConflict, context_prompt
 from .llm import LLMError, cache_creation_tokens, cached_tokens, parse_json, tracked_chat
+from .quality import Quality
 from .runtime.scheduler import PlanError, check_graph
 from .storage import FileConflictError, PathError, _write_json, content_revision
 from .usage import UsageLedger
@@ -35,7 +36,7 @@ from .pixel_effects import EffectOptions
 from .effect_composition import CUSTOM_EFFECT_ID, EffectComposition, EffectDraft, effect_creation_prompt
 
 router = APIRouter(prefix="/api/projects/{pid}/canvas", tags=["canvas"])
-_lock = threading.Lock()
+_lock = threading.RLock()
 
 NodeType = Literal["game", "params", "entity", "level", "rule", "note", "text", "image", "video", "model3d", "effect"]
 ID = r"^[A-Za-z0-9_-]{1,48}$"
@@ -462,9 +463,12 @@ def _canvas_path(storage, pid: str):
 
 def _read(storage, pid: str) -> tuple[dict | None, str | None]:
     path = _canvas_path(storage, pid)
-    if not path.is_file():
-        return None, None
-    data = path.read_bytes()
+    # On Windows a reader can hit a sharing violation during a concurrent atomic replace.
+    with _lock:
+        try:
+            data = path.read_bytes()
+        except FileNotFoundError:
+            return None, None
     try:
         return dump(CanvasDoc.model_validate(json.loads(data))), content_revision(data)
     except (ValueError, ValidationError):
@@ -1002,7 +1006,7 @@ class CanvasRunIn(Strict):
     prompt: str = Field(default="", max_length=8000)
     team_id: str | None = Field(default=None, max_length=100)
     skill_ids: list[str] | None = Field(default=None, max_length=200)
-    quality: Literal["low", "medium", "high"] | None = None
+    quality: Quality | None = None
     knowledge_enabled: bool = True
     review_plan: bool = False
 

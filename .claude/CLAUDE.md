@@ -27,7 +27,7 @@
 2. **React SPA**（`web/src/`）：无路由库——`App.tsx` 用 `View` 判别联合类型切换页面并持久化到 localStorage；状态只用 `useState` + Context。`api.ts` fetch + Bearer，`events.ts` WebSocket 指数退避重连。
 3. **Tauri 壳**（`desktop/src-tauri/src/`）：`core.rs` 随机端口启动 uvicorn 子进程（优先用安装包内置的 embeddable Python 3.12，见 `desktop/scripts/prepare-python.mjs`），子进程放入 KILL_ON_JOB_CLOSE 的 Job Object，日志写 `%APPDATA%\若境\logs\core.log`；token 走 `RUOJING_AUTH_TOKEN` 环境变量，并由 `lib.rs` 的 `initialization_script` 在页面脚本前注入 `window.ruojing`（只给应用文档本身）。桌面命令仅 `open_path`（只开目录）与 `select_directory`，capability 在运行时按 core 的确切端口下发，命令内再用 `policy.rs` 校验调用方；外链与 `_blank` 交给系统浏览器。数据目录沿用 Electron 时代的 `%APPDATA%\若境`。
    - 内置 Python 的 `sys.path` 只由 `python312._pth` 决定（不含当前目录），core 通过 `uvicorn --app-dir` 加载；core 代码不要依赖 `python -c` 时当前目录在 `sys.path` 里。
-   - 新增 core 运行时依赖：同时更新 `core/requirements.txt`，并运行 `node scripts/prepare-python.mjs --lock` 刷新 `desktop/python-constraints.txt`。
+   - 新增 Core 运行时依赖时更新 `core/requirements.txt` 和项目元数据，在 `core/` 运行 `python scripts/lock_requirements.py` 刷新运行时和测试锁。
 
 **通信**：HTTP REST + WebSocket + Tauri 命令；游戏预览走独立 `ThreadingHTTPServer` 的能力 URL，与创作 API 隔离。
 

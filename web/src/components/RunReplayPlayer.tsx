@@ -1,109 +1,124 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { FileUp, History, Pause, Play, RotateCcw, SkipBack, SkipForward, X } from 'lucide-react'
 import { api, errMsg } from '../api'
 import { RUN_STATUS_LABEL } from '../feed'
 import { taskProgress } from '../progress'
-import { advanceReplay, MAX_REPLAY_BYTES, parseReplay, REPLAY_SPEEDS, ReplayProjector, replayTime, seekReplay,
-  type PlaybackPosition, type ReplayDocument } from '../replay'
+import { emptyFrame, REPLAY_SPEEDS, replayTime } from '../replay'
+import { openReplayFile, PagedReplay, type ReplayView } from '../paged-replay'
 import ActivityFeed from './ActivityFeed'
 import TaskBoard from './TaskBoard'
 import './replay.css'
 
 type Props = { runId: string; onClose: () => void }
-type Loaded = { document: ReplayDocument; label: string; notice?: string }
+type Loaded = { replay: PagedReplay; label: string; notice?: string }
+const start: ReplayView = { frame: emptyFrame, time: 0 }
 
 /** A modal isolates playback controls from the live run's composer and approval actions. */
 export default function RunReplayPlayer({ runId, onClose }: Props) {
   const dialog = useRef<HTMLDialogElement>(null)
   const fileInput = useRef<HTMLInputElement>(null)
-  const generation = useRef(0)
+  const loadingRequest = useRef<AbortController | null>(null)
+  const seekRequest = useRef<AbortController | null>(null)
   const [loaded, setLoaded] = useState<Loaded | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
-  const [position, setPosition] = useState<PlaybackPosition>({ cursor: 0, time: 0 })
+  const [view, setView] = useState<ReplayView>(start)
+  const [seeking, setSeeking] = useState<number | null>(null)
   const [playing, setPlaying] = useState(false)
   const [speed, setSpeed] = useState(1)
   const [filter, setFilter] = useState<string | null>(null)
-  const doc = loaded?.document
-  const projector = useMemo(() => doc ? new ReplayProjector(doc) : null, [doc])
-  const frame = useMemo(() => projector?.at(position.cursor), [projector, position.cursor])
-  const event = position.cursor ? doc?.events[position.cursor - 1] : undefined
-  const total = doc?.events.length ?? 0
+  const replay = loaded?.replay
+  const doc = replay?.manifest
+  const frame = loaded ? view.frame : null
+  const event = view.event
+  const cursor = view.frame.cursor
+  const total = doc?.total ?? 0
 
   useEffect(() => {
     const el = dialog.current
     el?.showModal()
-    return () => { el?.close(); generation.current++ }
+    return () => { el?.close(); loadingRequest.current?.abort(); seekRequest.current?.abort() }
   }, [])
 
-  const install = (next: Loaded) => {
-    setLoaded(next)
-    setPosition({ cursor: 0, time: 0 })
+  const load = async (open: (signal: AbortSignal) => Promise<Loaded>) => {
+    loadingRequest.current?.abort()
+    seekRequest.current?.abort()
+    const controller = new AbortController()
+    loadingRequest.current = controller
     setPlaying(false)
-    setFilter(null)
-    setError('')
-  }
-
-  const loadRun = async () => {
-    const revision = ++generation.current
-    setPlaying(false)
+    setSeeking(null)
     setLoading(true)
     setError('')
     try {
-      const source = await api.runReplay(runId)
-      if (revision !== generation.current) return
-      install({ document: parseReplay(source.jsonl, source.run), label: `${runId}.events.jsonl`,
-        notice: source.source === 'legacy' ? '该运行只保留了旧版事件摘要，可能缺少早期记录。' :
-          source.source === 'missing' ? '该运行尚无已保存的事件，可稍后重新读取或导入本地日志。' : undefined })
+      const next = await open(controller.signal)
+      if (controller.signal.aborted) return
+      setLoaded(next)
+      setView(start)
+      setFilter(null)
     } catch (e) {
-      if (revision === generation.current) setError(errMsg(e))
+      if (!controller.signal.aborted) setError(errMsg(e))
     } finally {
-      if (revision === generation.current) setLoading(false)
+      if (!controller.signal.aborted) setLoading(false)
     }
   }
 
-  useEffect(() => { void loadRun() }, [runId]) // This component is also keyed by run ID.
+  const loadRun = () => load(async signal => {
+    const source = await api.runReplay(runId, signal)
+    return { replay: new PagedReplay(source, (range, pageSignal) => api.replayRange(runId, source.boundary, range, pageSignal)),
+      label: `${runId}.events.jsonl`, notice: source.source === 'legacy' ? '该运行只保留了旧版事件摘要，可能缺少早期记录。' :
+        source.source === 'missing' ? '该运行尚无已保存的事件，可稍后重新读取或导入本地日志。' : undefined }
+  })
+
+  useEffect(() => { void loadRun() }, [runId])
 
   const importFile = async (file?: File) => {
     if (!file) return
-    const revision = ++generation.current
-    setLoading(true)
-    setPlaying(false)
-    setError('')
-    try {
-      if (file.size > MAX_REPLAY_BYTES) throw new Error('日志超过 32 MB，暂不支持回放。')
-      const content = await file.text()
-      if (revision !== generation.current) return
-      install({ document: parseReplay(content), label: file.name, notice: '本地日志仅在浏览器中读取，不会上传。' })
-    } catch (e) {
-      if (revision === generation.current) setError(errMsg(e))
-    } finally {
-      if (revision === generation.current) setLoading(false)
-    }
+    await load(async signal => ({ replay: await openReplayFile(file, signal), label: file.name, notice: '本地日志仅在浏览器中读取，不会上传。' }))
   }
 
   useEffect(() => {
-    if (!playing || !doc || position.cursor >= total) return
-    let previous = performance.now()
-    const timer = window.setInterval(() => {
-      const now = performance.now()
-      const elapsed = now - previous
-      previous = now
-      setPosition(current => advanceReplay(doc, current, elapsed, speed))
-    }, 50)
-    return () => window.clearInterval(timer)
-  }, [playing, doc, speed, total, position.cursor >= total])
+    if (!playing || !replay) return
+    const controller = new AbortController()
+    const began = performance.now(), from = view.time
+    let timer: number
+    const tick = async () => {
+      try {
+        const next = await replay.advance(from, performance.now() - began, speed, controller.signal)
+        if (controller.signal.aborted) return
+        setView(next)
+        if (next.frame.cursor === total) setPlaying(false)
+        else timer = window.setTimeout(tick, 50)
+      } catch (e) {
+        if (!controller.signal.aborted) { setPlaying(false); setError(errMsg(e)) }
+      }
+    }
+    timer = window.setTimeout(tick, 0)
+    return () => { controller.abort(); window.clearTimeout(timer) }
+  }, [playing, replay, speed, total])
 
-  useEffect(() => { if (playing && position.cursor >= total) setPlaying(false) }, [playing, position.cursor, total])
-
-  const seek = (cursor: number) => {
+  const seek = async (target: number, playFromHere = false) => {
+    if (!replay) return
+    seekRequest.current?.abort()
+    const controller = new AbortController()
+    seekRequest.current = controller
     setPlaying(false)
-    if (doc) setPosition(seekReplay(doc, cursor))
+    setSeeking(target)
+    setError('')
+    try {
+      const next = await replay.at(target, controller.signal)
+      if (controller.signal.aborted) return
+      setView(next)
+      setPlaying(playFromHere)
+    } catch (e) {
+      if (!controller.signal.aborted) setError(errMsg(e))
+    } finally {
+      if (!controller.signal.aborted) setSeeking(null)
+    }
   }
   const togglePlay = () => {
     if (!total || loading) return
-    if (position.cursor === total) seek(0)
-    setPlaying(current => !current)
+    if (cursor === total) void seek(0, true)
+    else setPlaying(current => !current)
   }
   const disabled = loading || !total
   const visibleTasks = frame?.tasks ?? []
@@ -125,27 +140,28 @@ export default function RunReplayPlayer({ runId, onClose }: Props) {
           aria-label="导入 events.jsonl" onChange={e => { void importFile(e.target.files?.[0]); e.target.value = '' }} />
       </div>
       {error && <p className="replay-notice job-error" role="alert">{error}</p>}
-      {loading && <p className="replay-notice" role="status">正在读取事件记录…</p>}
+      {loading && <p className="replay-notice" role="status">正在读取事件目录…</p>}
       <section className="replay-controls" aria-label="回放控制">
         <div className="replay-buttons">
           <button className="icon-button" title="回到开头" aria-label="回到开头" onClick={() => seek(0)} disabled={disabled}><RotateCcw size={17} /></button>
-          <button className="icon-button" title="上一事件" aria-label="上一事件" onClick={() => seek(position.cursor - 1)} disabled={disabled || !position.cursor}><SkipBack size={17} /></button>
-          <button className="primary" onClick={togglePlay} disabled={disabled} aria-label={playing ? '暂停回放' : '播放回放'}>
-            {playing ? <Pause size={16} /> : <Play size={16} />}{playing ? '暂停' : position.cursor === total && total ? '重播' : '播放'}
+          <button className="icon-button" title="上一事件" aria-label="上一事件" onClick={() => seek(cursor - 1)} disabled={disabled || !cursor}><SkipBack size={17} /></button>
+          <button className="primary" onClick={togglePlay} disabled={disabled || seeking !== null} aria-label={playing ? '暂停回放' : '播放回放'}>
+            {playing ? <Pause size={16} /> : <Play size={16} />}{playing ? '暂停' : cursor === total && total ? '重播' : '播放'}
           </button>
-          <button className="icon-button" title="下一事件" aria-label="下一事件" onClick={() => seek(position.cursor + 1)} disabled={disabled || position.cursor === total}><SkipForward size={17} /></button>
+          <button className="icon-button" title="下一事件" aria-label="下一事件" onClick={() => seek(cursor + 1)} disabled={disabled || cursor === total}><SkipForward size={17} /></button>
           <label className="replay-speed">速度<select value={speed} onChange={e => setSpeed(Number(e.target.value))} aria-label="回放速度">
             {REPLAY_SPEEDS.map(value => <option key={value} value={value}>{value}×</option>)}
           </select></label>
           <span className="grow" />
-          <span className="replay-clock">{replayTime(position.time)} / {replayTime(doc?.duration ?? 0)}</span>
-          <button className="text-button" onClick={() => seek(total)} disabled={disabled || position.cursor === total}>到结尾</button>
+          <span className="replay-clock">{replayTime(view.time)} / {replayTime(replay?.duration ?? 0)}</span>
+          <button className="text-button" onClick={() => seek(total)} disabled={disabled || cursor === total}>到结尾</button>
         </div>
-        <input className="replay-timeline" type="range" min={0} max={Math.max(1, total)} step={1} value={position.cursor}
+        <input className="replay-timeline" type="range" min={0} max={Math.max(1, total)} step={1} value={seeking ?? cursor}
           onChange={e => seek(Number(e.target.value))} disabled={disabled} aria-label="回放时间线"
-          aria-valuetext={`第 ${position.cursor} / ${total} 条事件，${replayTime(position.time)}`} />
-        <div className="replay-position"><span>事件 {position.cursor.toLocaleString()} / {total.toLocaleString()}</span>
-          <span>{event ? `#${event.seq} · ${event.type}` : '起点 · 尚未播放事件'}</span></div>
+          aria-valuetext={`第 ${seeking ?? cursor} / ${total} 条事件`} />
+        <div className="replay-position"><span>事件 {cursor.toLocaleString()} / {total.toLocaleString()}</span>
+          <span>{seeking !== null ? `正在读取第 ${seeking.toLocaleString()} 条事件…` :
+            event ? `#${event.seq} · ${event.type}` : '起点 · 尚未播放事件'}</span></div>
       </section>
       <div className="replay-body">
         {loaded?.notice && <p className="replay-notice">{loaded.notice}</p>}
@@ -159,7 +175,7 @@ export default function RunReplayPlayer({ runId, onClose }: Props) {
             {frame.budget && <div><span className="section-eyebrow">Token 用量 / 总预算</span><strong>{frame.budget.used.toLocaleString()} / {frame.budget.limit.toLocaleString()}</strong>
               <small>{frame.budget.blocked ? '预算不足，运行等待恢复' : `请求中预留 ${frame.budget.reserved.toLocaleString()}`}</small></div>}
           </section>
-          {doc?.metadata.prompt && <details className="replay-detail"><summary>原始需求</summary><p>{doc.metadata.prompt}</p></details>}
+          {doc?.run.prompt && <details className="replay-detail"><summary>原始需求</summary><p>{doc.run.prompt}</p></details>}
           {frame.plan && <details className="replay-detail"><summary>此刻的任务计划</summary><p>{frame.plan}</p></details>}
           {frame.error && <p className="replay-notice job-error">{frame.error}</p>}
           <TaskBoard tasks={frame.tasks} selected={selectedFilter} onSelect={id => setFilter(current => current === id ? null : id)} planning={false} />

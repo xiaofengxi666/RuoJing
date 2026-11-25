@@ -4,6 +4,7 @@ import contextlib
 import difflib
 import fnmatch
 import json
+import os
 import re
 import uuid
 from pathlib import Path, PurePosixPath
@@ -13,8 +14,10 @@ from pydantic import BaseModel, Field, model_validator
 
 from ..acceptance import AcceptanceContract, CriterionReview, contract_hash, engine_actions, evaluate_criteria, normalize_contract
 from ..capabilities import BROWSER_ENGINES
+from ..decision_trace import DECISION_KINDS, decision_revisions, note_decision_id, note_evidence
 from ..engines.capabilities import DSL_TARGETS, ExportTarget
 from ..modeling.spec import ModelSpec
+from ..paths import filesystem_path
 from ..providers.model3d import MOTIONS, RIG_TYPES
 from ..runtime.tools import ToolContext, ToolFailure, ToolOutput, registry
 from ..runtime.source_context import source_span
@@ -22,8 +25,8 @@ from ..skill_context import skill_section
 from ..runtime.actions import BUILD_MODEL, EXPORT_MODEL, IMPORT_ASSET, VALIDATE, RUN, EXPORT_GAME, REPORT_QA
 from ..runtime.actions import BLENDER_START, BLENDER_OBSERVE, BLENDER_EDIT, BLENDER_PLAN, CHECK_MODELS
 from .. import creation_sources
-from ..runtime.rollout import RecoveryRequired
-from ..storage import TEXT_SUFFIXES, FileConflictError, _atomic_write, content_revision, safe_join
+from ..runtime.rollout import RecoveryRequired, TaskQuestion
+from ..storage import TEXT_SUFFIXES, FileConflictError, _atomic_write, content_revision, safe_join, scan_text_lines
 from ..visual import ImageRegion
 from ..visual_context import visual_context, visual_context_prompt, remember_visual_review
 from .syntax import syntax_hint
@@ -108,18 +111,15 @@ async def read_file(ctx: ToolContext, args: ReadFileArgs):
     if _dsl_generated(ctx, args.path):
         raise ToolFailure("export/ 是编译产物，请用 dsl_outline 定位 .rj 源码；诊断会指向源码位置。")
     storage = ctx.services.storage
-    data, revision = storage.read_game_bytes_snapshot(ctx.project_id, args.path)
+    chunk, total, revision = await asyncio.to_thread(
+        storage.read_game_file_page, ctx.project_id, args.path, args.offset, args.limit)
     # 预热调用记到暂存区，结果被采用后才生效
     file_key = storage.game_file_key(ctx.project_id, args.path)
     ctx.writable_state().setdefault("file_revisions", {})[file_key] = revision
-    path = safe_join(storage.game_dir(ctx.project_id), args.path)
-    if path.suffix.lower() not in TEXT_SUFFIXES:
-        return {"path": args.path, "binary": True, "size": len(data), "revision": revision}
-    text = data.decode("utf-8", errors="replace")
-    lines = text.splitlines()
-    chunk = lines[args.offset:args.offset + args.limit]
+    if chunk is None:
+        return {"path": args.path, "binary": True, "size": total, "revision": revision}
     body = "\n".join(f"{i + args.offset + 1:>5}| {line}" for i, line in enumerate(chunk))
-    more = len(lines) - args.offset - len(chunk)
+    more = total - args.offset - len(chunk)
     # 片段读取本身省上下文，贵的是一步只读一段：每多一步都要重发整段历史，提示放在模型决定下一步的位置。
     text = body + (f"\n…（还有 {more} 行，用 offset 继续读取；需要多段时在同一步一起发出）" if more > 0 else "")
     if body and file_key.endswith((".rj", ".rj.ts")) and ctx.deduplicate_source:
@@ -139,25 +139,27 @@ class SearchFilesArgs(BaseModel):
     limit: int = Field(100, ge=1, le=300, description="最多返回的匹配行数")
 
 
-def _search(files: list[tuple[str, bytes]], args: SearchFilesArgs) -> tuple[list[str], int, int]:
-    flags = 0 if args.case_sensitive else re.IGNORECASE
-    try:
-        pattern = re.compile(args.query if args.regex else re.escape(args.query), flags)
-    except re.error as error:
-        raise ToolFailure(f"正则表达式无效：{error}") from None
-    hits, total, matched_files = [], 0, 0
-    for path, data in files:
-        found = False
-        for number, line in enumerate(data.decode("utf-8", errors="replace").splitlines(), 1):
-            if not pattern.search(line):
-                continue
-            total += 1
-            found = True
-            if len(hits) < args.limit:
+def _search_file(root: Path, relative: str, pattern: re.Pattern, remaining: int) -> tuple[list[str], int] | None:
+    hits, count = [], 0
+
+    def match(number, line):
+        nonlocal count
+        if pattern.search(line):
+            count += 1
+            if len(hits) < remaining:
                 text = line.strip()
-                hits.append(f"{path}:{number}: {text[:SEARCH_LINE_CHARS]}{'…' if len(text) > SEARCH_LINE_CHARS else ''}")
-        matched_files += found
-    return hits, total, matched_files
+                hits.append(f"{relative}:{number}: {text[:SEARCH_LINE_CHARS]}{'…' if len(text) > SEARCH_LINE_CHARS else ''}")
+
+    path = filesystem_path(safe_join(root, relative))
+    if path.stat().st_size > SEARCH_FILE_LIMIT:
+        return None
+    with path.open("rb") as stream:
+        # An external editor may have replaced the file between discovery and open().
+        size = os.fstat(stream.fileno()).st_size
+        if size > SEARCH_FILE_LIMIT:
+            return None
+        scan_text_lines(stream, size, match)
+    return hits, count
 
 
 # Codex 的专家靠 shell 中的 rg 定位代码；若境专家没有 shell，用这个只读工具代替整文件阅读。
@@ -172,24 +174,29 @@ async def search_files(ctx: ToolContext, args: SearchFilesArgs):
             return False
         return not glob or fnmatch.fnmatch(path if "/" in glob else path.rsplit("/", 1)[-1], glob)
 
-    def collect():
-        files, skipped = [], 0
+    def run():
+        try:
+            pattern = re.compile(args.query if args.regex else re.escape(args.query), 0 if args.case_sensitive else re.IGNORECASE)
+        except re.error as error:
+            raise ToolFailure(f"正则表达式无效：{error}") from None
+        root = storage.game_dir(ctx.project_id)
+        hits, total, matched_files, searched, skipped = [], 0, 0, 0, 0
         for path in _authoring_files(ctx):
             if not wanted(path):
                 continue
             try:
-                data, _ = storage.read_game_bytes_snapshot(ctx.project_id, path)
-            except OSError:
+                result = _search_file(root, path, pattern, args.limit - len(hits))
+            except (OSError, FileConflictError):
                 continue  # 遍历后被删除或无法读取的文件直接跳过
-            if len(data) > SEARCH_FILE_LIMIT:
+            if result is None:
                 skipped += 1
                 continue
-            files.append((path, data))
-        return files, skipped
-
-    def run():
-        files, skipped = collect()
-        return (*_search(files, args), len(files), skipped)
+            rows, matches = result
+            hits.extend(rows)
+            total += matches
+            matched_files += bool(matches)
+            searched += 1
+        return hits, total, matched_files, searched, skipped
 
     hits, total, matched_files, searched, skipped = await asyncio.to_thread(run)
     notes = [f"搜索了 {searched} 个文本文件"]
@@ -1365,8 +1372,12 @@ class PlannedTask(BaseModel):
     title: str = Field(max_length=80)
     instructions: str = Field(max_length=4000, description="给该专家的具体要求：目标、约束、产出物、验收标准")
     depends_on: list[str] = Field(default_factory=list)
+    decision_ids: list[str] = Field(default_factory=list, max_length=8,
+        description="本任务因哪些已有决定而需要参与或复核，引用项目记忆中的决定编号，在 instructions 说明原因")
     required_artifacts: list[str] = Field(default_factory=list, max_length=40,
                                          description="任务必须产出的工程相对文件路径；系统会检查文件确实存在。只读 QA 通过 report_qa 提交报告，此列表应为空")
+    owned_files: list[str] = Field(default_factory=list, max_length=40,
+        description="可选。此任务负责修改或删除的具体工程文件，例如 src/input.js。并行任务可读，写入交接须声明依赖。")
     optional: bool = Field(False, description="仅非必需的资产生成可选；能力未配置时跳过，并交接 fallback，不能放宽验收")
     requires_capabilities: list[Literal["image", "model3d", "blender"]] = Field(default_factory=list, max_length=3,
         description="本任务确实依赖的外部能力；程序化绘图/WebAudio/Three.js 不依赖这些服务")
@@ -1406,24 +1417,15 @@ class PlanArgs(BaseModel):
 
 def _artifact_clash(ctx: ToolContext, tasks: list[PlannedTask]) -> tuple[str, str, str] | None:
     """Find two tasks declaring the same output with no dependency path between them; the graph is acyclic here."""
-    planned = {t.id: t for t in tasks}
-    upstream: dict[str, set[str]] = {}
-
-    def ancestors(task_id: str) -> set[str]:
-        if task_id not in upstream:
-            found: set[str] = set()
-            for dep in planned[task_id].depends_on:
-                if dep in planned:  # 补救计划里的旧任务已完成，不会与新任务并发
-                    found |= {dep} | ancestors(dep)
-            upstream[task_id] = found
-        return upstream[task_id]
+    from ..runtime.scheduler import task_ancestors
+    upstream = task_ancestors([task.model_dump(include={"id", "depends_on"}) for task in tasks])
 
     claims: dict[str, list[str]] = {}
     for task in tasks:
-        for path in task.required_artifacts:
+        for path in (*task.required_artifacts, *task.owned_files):
             owners = claims.setdefault(ctx.services.storage.game_file_key(ctx.project_id, path), [])
             for other in owners:
-                if other != task.id and other not in ancestors(task.id) and task.id not in ancestors(other):
+                if other != task.id and other not in upstream[task.id] and task.id not in upstream[other]:
                     return other, task.id, path
             owners.append(task.id)
     return None
@@ -1470,7 +1472,10 @@ async def submit_plan(ctx: ToolContext, args: PlanArgs):
             and any(t.role in {"web_engineer", "godot_engineer", "engine_engineer"} for t in args.tasks)
             and not any(t.role == "modeler" for t in args.tasks)):
         raise ToolFailure("Blender 路线尚无已完成的模型产出，必须先安排 Blender 建模专家再接入项目")
+    known_decisions = decision_revisions(ctx)
     for task in args.tasks:
+        if any(key not in known_decisions for key in task.decision_ids):
+            raise ToolFailure(f"任务 {task.id} 引用了本轮上下文中不存在的决定编号")
         if route_error := route_task_error(ctx.state.get("production_route", "auto"), task.model_dump()):
             raise ToolFailure(f"任务 {task.id}：{route_error}")
         options = ctx.state.get("generation_options") or {}
@@ -1482,6 +1487,12 @@ async def submit_plan(ctx: ToolContext, args: PlanArgs):
             raise ToolFailure(f"任务 {task.id} 的 QA 没有写文件权限，不能要求其生成 {', '.join(task.required_artifacts)}。"
                               "QA 使用 report_qa 提交结构化验收报告，required_artifacts 应为空；"
                               "确需额外文档时，另交给有写文件权限的专家。")
+        if task.owned_files and not {"write_file", "edit_file", "delete_file", "patch_files"}.intersection(roles[task.role].tools):
+            raise ToolFailure(f"任务 {task.id} 的专家没有写文件权限，不能声明 owned_files")
+        for path in task.owned_files:
+            target = safe_join(ctx.services.storage.game_dir(ctx.project_id), path)
+            if not path.strip() or path.endswith(("/", "\\")) or any(char in path for char in "*?") or target.is_dir():
+                raise ToolFailure(f"任务 {task.id} 的 owned_files 需要具体文件路径：{path}")
         for path in task.required_artifacts:
             safe_join(ctx.services.storage.game_dir(ctx.project_id), path)
     # 补救计划：只能新增任务，并且只能依赖已经成功的旧任务。
@@ -1504,9 +1515,14 @@ async def submit_plan(ctx: ToolContext, args: PlanArgs):
     clash = _artifact_clash(ctx, args.tasks)
     if clash:
         first, second, path = clash
-        raise ToolFailure(f"任务 {first} 与 {second} 都声明产出 {path}，但两者之间没有依赖关系，并发执行会互相覆盖。"
+        raise ToolFailure(f"任务 {first} 与 {second} 都声明写入 {path}，但两者之间没有依赖关系，并发执行会互相覆盖。"
                           "请让后做的任务 depends_on 先做的任务，或重新划分文件归属")
     ctx.state["plan"] = args.model_dump()
+    for task in ctx.state["plan"]["tasks"]:
+        if not task["decision_ids"]:
+            task.pop("decision_ids")
+        if not task["owned_files"]:
+            task.pop("owned_files")
     ctx.state["plan"]["acceptance"] = acceptance
     if not ctx.state.get("plan_review"):
         ctx.state["plan"]["questions"] = []  # Nobody is waiting to answer them outside plan review.
@@ -1523,6 +1539,12 @@ class NoteArgs(BaseModel):
     kind: Literal["decision", "interface", "issue", "handoff", "rejected"] = Field(
         description="decision 设计/风格决定；interface 文件归属、函数/事件/数据约定；issue 踩过的坑或阻碍；handoff 给下游的交接；rejected 被否定的方案及原因")
     text: str = Field(min_length=1, max_length=600, description="简洁、可执行的一条笔记，写清涉及的文件或数值")
+    decision_ids: list[str] = Field(default_factory=list, max_length=8,
+        description="仅 handoff 使用。列出本任务已实际采用的决定编号，text 说明用在何处")
+    files: list[str] = Field(default_factory=list, max_length=8,
+        description="与该决定或采用记录直接相关、本任务已读取或写入的当前工程文件")
+    criterion_ids: list[str] = Field(default_factory=list, max_length=8,
+        description="当前验收清单中直接验证该决定的验收项编号")
 
 
 @registry.register("post_note", "向团队笔记写一条其他专家需要知道的约定、决定、阻碍或交接事项。", NoteArgs, replay_safe=True)
@@ -1530,18 +1552,26 @@ async def post_note(ctx: ToolContext, args: NoteArgs):
     notes = ctx.state.get("team_notes")
     if notes is None:
         raise ToolFailure("当前不是专家团协作运行，没有团队笔记")
-    text = args.text.strip()
+    text = ctx.services.redact(args.text.strip())
+    if not text:
+        raise ToolFailure("请填写具体的团队笔记")
+    note = {"task_id": ctx.task_id, "role": ctx.role, "kind": args.kind, "text": text, **note_evidence(ctx, args)}
+    suffix = ""
+    if args.kind in DECISION_KINDS:
+        note["decision_id"] = note_decision_id(ctx.run_id, note)
+        suffix = "，决定编号 " + note["decision_id"]
     # 崩溃恢复会重放这次调用（replay_safe）：同一任务的同一条笔记只记一次。
     for index, existing in enumerate(notes, 1):
-        if (existing.get("task_id"), existing.get("kind"), existing.get("text")) == (ctx.task_id, args.kind, text):
-            return f"第 {index} 条团队笔记已记录相同内容"
+        keys = ("task_id", "role", "kind", "text", "files", "criteria", "contract_hash", "decisions")
+        if all(existing.get(key) == note.get(key) for key in keys):
+            return f"第 {index} 条团队笔记已记录相同内容" + suffix
     if len(notes) >= NOTE_LIMIT:
         raise ToolFailure(f"团队笔记已达 {NOTE_LIMIT} 条上限，请把剩余内容写进任务总结")
     from ..events import now
-    note = {"task_id": ctx.task_id, "role": ctx.role, "kind": args.kind, "text": text, "ts": now()}
+    note["ts"] = now()
     notes.append(note)
     ctx.emit("team.note", note)
-    return f"已记录第 {len(notes)} 条团队笔记"
+    return f"已记录第 {len(notes)} 条团队笔记" + suffix
 
 
 @registry.register("read_notes", "读取团队笔记：其他专家（包括正在并行工作的专家）记录的约定、决定、阻碍和交接。", NoArgs,
@@ -1550,13 +1580,18 @@ async def read_notes(ctx: ToolContext, _: NoArgs):
     notes = ctx.state.get("team_notes")
     if not notes:
         return "暂无团队笔记"
-    return format_notes(notes, ctx.roles)
+    return format_notes(notes, ctx.roles, ctx.run_id)
 
 
-def format_notes(notes: list[dict], roles: dict) -> str:
+def format_notes(notes: list[dict], roles: dict, run_id=None) -> str:
     labels = {"decision": "决定", "interface": "约定", "issue": "问题", "handoff": "交接", "rejected": "否定方案"}
+    def citations(note):
+        ids = ([note_decision_id(run_id, note)] if run_id and note["kind"] in DECISION_KINDS else
+               [ref["id"] for ref in note.get("decisions", [])])
+        return " [" + ", ".join(ids) + "]" if ids else ""
+
     return "\n".join(f"- [{labels.get(n['kind'], n['kind'])}] {roles[n['role']].name if n['role'] in roles else n['role']}"
-                     f"（{n['task_id']}）：{n['text']}" for n in notes)
+                     f"（{n['task_id']}）：{n['text']}{citations(n)}" for n in notes)
 
 
 # ---- skills -------------------------------------------------------------------------------------
@@ -1640,6 +1675,8 @@ class AskUserArgs(BaseModel):
     question: str = Field(min_length=1, max_length=2000, description="需要用户决定的问题")
     options: list[str] = Field(default_factory=list, max_length=6,
                                description="可选项 2–6 个；留空表示自由回答")
+    scope: Literal["run", "task"] = Field(default="run",
+        description="影响整轮需求时选 run；只阻塞当前任务及其下游时选 task")
 
     @model_validator(mode="after")
     def clean_options(self):
@@ -1657,9 +1694,11 @@ class AskUserArgs(BaseModel):
         return self
 
 
-@registry.register("ask_user", "在缺少关键决定时暂停运行，向用户提出一个带选项的问题；用户回答后本工具返回其回答。",
+@registry.register("ask_user", "在缺少关键决定时等待用户回答。scope=run 暂停整轮，scope=task 只等待当前任务和依赖它的任务。",
                    AskUserArgs)
 async def ask_user(ctx: ToolContext, args: AskUserArgs):
+    if args.scope == "task" and ctx.task_id:
+        raise TaskQuestion(f"等待用户回答：{args.question}")
     raise RecoveryRequired(f"等待用户回答：{args.question}")
 
 
@@ -1677,8 +1716,7 @@ def available_mcps(ctx):
     workspace = ctx.state.get("workspace") or ctx.services.workspaces.get(ctx.project_id)
     if not workspace["policy"]["shared_mcps"]:
         return []
-    return [item for item in ctx.services.library.entries("mcps")
-            if item["enabled"] and (not item["roles"] or ctx.role in item["roles"])]
+    return [item for item in ctx.services.library.enabled_mcps() if not item["roles"] or ctx.role in item["roles"]]
 
 
 def selected_mcp(ctx, server_id):

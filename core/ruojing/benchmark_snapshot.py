@@ -71,7 +71,7 @@ def provenance(output):
     return {}
 
 
-def launch(script, output, argv=None):
+def launch(script, output, argv=None, *, resume=False):
     """Reserve the result directory and run its copied entry point in a fresh interpreter."""
     output = Path(output).resolve()
     if frozen(output):
@@ -80,16 +80,24 @@ def launch(script, output, argv=None):
     # A destination inside the runtime inputs would recursively copy its own output.
     if any(output.is_relative_to(path) for path in input_roots(ROOT)):
         raise ValueError("基准输出目录必须位于被采集的源码目录之外。")
-    output.mkdir(parents=True, exist_ok=False)
-    try:
-        with TemporaryDirectory(dir=output) as stage:
-            staged = Path(stage) / "source"
-            staged.mkdir()
-            capture(ROOT, staged)
-            staged.rename(output / "source")
-    except (OSError, ValueError):
-        if not any(output.iterdir()):
-            output.rmdir()
-        raise
+    if resume:
+        source = output / "source"
+        manifest = json.loads((source / "manifest.json").read_text("utf-8"))
+        hashes = {p.relative_to(source).as_posix(): file_hash(p) for p in inputs(source)}
+        expected_sha = hashlib.sha256(json.dumps(hashes, sort_keys=True).encode()).hexdigest()
+        if hashes != manifest.get("files") or expected_sha != manifest.get("sha256"):
+            raise ValueError("本轮冻结源码或清单已改变，无法继续。")
+    else:
+        output.mkdir(parents=True, exist_ok=False)
+        try:
+            with TemporaryDirectory(dir=output) as stage:
+                staged = Path(stage) / "source"
+                staged.mkdir()
+                capture(ROOT, staged)
+                staged.rename(output / "source")
+        except (OSError, ValueError):
+            if not any(output.iterdir()):
+                output.rmdir()
+            raise
     return subprocess.run([sys.executable, "-I", "-B", str(output / "source" / entry),
                            *(sys.argv[1:] if argv is None else argv)], check=False).returncode

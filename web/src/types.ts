@@ -149,8 +149,10 @@ export type Settings = {
     godot_source: string
     cocos_source: string
   }
-  concurrency: { tasks: number; subagents: number; llm: number; image: number; model3d: number; blender: number; engine: number }
-  agent: { max_steps: number; max_fix_rounds: number; max_replans: number; context_budget: number; max_parallel_tools: number; llm_compaction: boolean; max_context_retries: number; max_continuations: number; max_task_output_tokens: number; max_task_seconds: number; max_run_tokens: number; max_session_resumes: number; auto_direct_web: boolean; on_demand_tools: boolean; claude_code_command: string; jiuwenswarm_acp_command: string; jiuwenswarm_gateway_url: string; deepseek_harness_provider: string; deepseek_harness_model: string; deepseek_harness_profile: string; deepseek_harness_base_url: string; deepseek_harness_api_key: string; deepseek_harness_dsh_home: string; max_subagents: number; max_subagent_steps: number; max_subagent_output_tokens: number; max_subagent_seconds: number }
+  concurrency: { tasks: number; subagents: number; llm: number; image: number; model3d: number; blender: number; engine: number
+    video: number; image_dashscope: number; image_openai: number; image_comfyui: number
+    model3d_tripo: number; model3d_meshy: number; model3d_hunyuan3d_local: number }
+  agent: { max_steps: number; max_fix_rounds: number; max_replans: number; context_budget: number; max_parallel_tools: number; llm_compaction: boolean; max_context_retries: number; max_continuations: number; max_task_output_tokens: number; max_task_seconds: number; max_run_tokens: number; max_session_resumes: number; auto_direct_web: boolean; producer_handoff_review: boolean; on_demand_tools: boolean; claude_code_command: string; jiuwenswarm_acp_command: string; jiuwenswarm_gateway_url: string; deepseek_harness_provider: string; deepseek_harness_model: string; deepseek_harness_profile: string; deepseek_harness_base_url: string; deepseek_harness_api_key: string; deepseek_harness_dsh_home: string; max_subagents: number; max_subagent_steps: number; max_subagent_output_tokens: number; max_subagent_seconds: number }
   creation: { engine: EngineId; dimension: Dimension; mode: RunMode; quality: GameQuality; project_directory: string }
   appearance: { theme: 'light' | 'dark' | 'system'; reduce_motion: boolean }
   memory: { enabled: boolean; items: MemoryItem[] }
@@ -175,9 +177,16 @@ export type Skill = SkillFields & { id: string; builtin: boolean; version: numbe
   marketplace?: { market_url: string; asset_id: string; version: string; sha256: string; installed_at: string; locally_modified: boolean } }
 export type WorkspaceSkillFields = SkillFields & { source_run_id?: string }
 export type FailureEvidence = { run_id: string; task_id: string | null; source: string; run_status: string; task_status: string | null; detail: string; termination_reason: string; harness_sha: string | null; at: string }
-export type FailurePattern = { id: string; digest: string; project_id: string; engine: string; role: string; category: string; title: string; occurrences: number; run_count: number; latest_at: string; evidence: FailureEvidence[]; evidence_omitted: number; draft: SkillFields | null }
+export type DeliveryArm = { delivered: boolean | null; passed_checks: number; checks: number; failed_checks: string[]; requests: number | null; total_tokens: number | null }
+export type DeliveryPair = { case: string; repetition: number; verdict: string; baseline: DeliveryArm; candidate: DeliveryArm; gained_checks: string[] | null; regressed_checks: string[] | null }
+type DeliveryTotals = { deliveries: number | null; recorded_deliveries?: number; requests: number | null; total_tokens: number | null }
+export type DeliveryEffect = { verdict: string; planned_pairs: number; comparable_pairs: number; baseline: DeliveryTotals; candidate: DeliveryTotals }
+type EvaluationDelivery = { delivery_effect?: DeliveryEffect; delivery_pairs?: DeliveryPair[] }
+export type SkillEvaluationReport = { id: string; mode?: string; engine?: string; baseline_hash?: string; candidate_hash?: string; gate?: EvaluationDelivery; derived_delivery?: EvaluationDelivery }
+export type FailureComparison = { candidate_id: string; candidate_name: string; evaluation_id: string; finished_at: string; verdict: string | null }
+export type FailurePattern = { id: string; digest: string; project_id: string; engine: string; role: string; category: string; title: string; occurrences: number; run_count: number; latest_at: string; evidence: FailureEvidence[]; evidence_omitted: number; draft: SkillFields | null; comparisons?: FailureComparison[] }
 export type FailurePatternsReport = { project_id: string; scanned_runs: number; omitted_runs: number; omitted_patterns: number; patterns: FailurePattern[] }
-export type SkillCandidate = { id: string; version: number; status: 'draft' | 'evaluating' | 'interrupted' | 'failed' | 'evaluated' | 'published'; skill: WorkspaceSkillFields; target_id: string | null; baseline: Skill | null; source_evidence?: Omit<FailurePattern, 'draft'>; evaluation_scope?: { development: string[]; holdout: string[] }; gate?: { eligible: boolean; reasons: string[]; metrics?: Record<string, { attempts: number; successes: number; model_requests: number; total_tokens: number | null }> }; evaluations: { id: string }[] }
+export type SkillCandidate = { id: string; version: number; status: 'draft' | 'evaluating' | 'interrupted' | 'failed' | 'evaluated' | 'published'; can_resume?: boolean; skill: WorkspaceSkillFields; target_id: string | null; baseline: Skill | null; source_evidence?: Omit<FailurePattern, 'draft'>; evaluation_scope?: { development: string[]; holdout: string[] }; gate?: { eligible: boolean; reasons: string[]; delivery_effect?: DeliveryEffect; metrics?: Record<string, { attempts: number; successes: number; model_requests: number | null; total_tokens: number | null }> }; evaluations: { id: string }[] }
 export type TokenBudget = { limit: number; used: number; reserved: number; remaining: number; exhausted: boolean; blocked: boolean; required: number; estimated_tokens: number; unknown_requests: number; global_blocked?: boolean; stages?: Record<string, TokenBudget> }
 export type SkillDraft = { draft: Omit<SkillFields, 'engines' | 'enabled'> & Partial<SkillFields> | null; reason: string; source_run_id: string }
 // cached_tokens：服务商报告的提示词缓存命中输入 Token；cache_creation_tokens：显式缓存新写入的输入 Token。两者都已含在 prompt_tokens 内
@@ -195,12 +204,16 @@ export type TaskDiff = { index: number; path: string; status: 'added' | 'deleted
 export type TaskNetChange = { path: string; status: 'added' | 'deleted' | 'modified' | 'restored' | 'temporary' | 'needs_review'; operations: number }
 export type TaskDiffs = { run_id: string; task_id: string; changes: TaskDiff[]; net_changes: TaskNetChange[]; incomplete: boolean; limited: boolean }
 export type MCPFields = { name: string; description: string; enabled: boolean; trusted: boolean; transport: 'http' | 'stdio'; url: string; command: string; args: string[]; env: Record<string, string>; headers: Record<string, string>; roles: string[] }
-export type MCPServer = MCPFields & { id: string; version: number; updated_at: string }
+export type MCPServer = MCPFields & { id: string; version: number; updated_at: string; plugin_id?: string }
 export type MCPDiscovery = { tools: { name: string; description?: string; inputSchema?: Record<string, unknown> }[]; truncated: boolean; protocol: string }
 export type PluginCanvasPreset = { name: string; description: string; kind: 'rule' | 'params' | 'entity' | 'level';
   role?: string | null; skill_names?: string[]; skill_ids?: string[]; tools?: string[]; model?: string | null; group?: string | null; data: Record<string, unknown> }
-export type PluginManifest = { name: string; description: string; version: string; skills: Omit<SkillFields, 'activation'>[]; canvas?: PluginCanvasPreset[] }
-export type Plugin = Omit<PluginManifest, 'version'> & { id: string; version: number; manifest_version: string; enabled: boolean }
+export type PluginPanel = { key: string; name: string; html: string }
+export type PluginProjectType = { id: string; name: string; plugin_name: string; engine: string; dimension: Dimension }
+export type PluginManifest = { name: string; description: string; version: string; host_api_version?: number; skills: Omit<SkillFields, 'activation'>[]; canvas?: PluginCanvasPreset[];
+  panels?: PluginPanel[]; project_types?: { key: string; name: string; engine: string; dimension?: Dimension; files: Record<string, string> }[];
+  mcp_servers?: (Pick<MCPFields, 'name' | 'description'> & Partial<MCPFields>)[] }
+export type Plugin = Omit<PluginManifest, 'version' | 'mcp_servers'> & { id: string; version: number; manifest_version: string; enabled: boolean; mcp_server_ids?: string[] }
 // Blender 实时通道（dsh-blender-plugin）：启用后 3D 建模师才获得 blender_rt_* 工具。
 export type BlenderRTExtension = { enabled: boolean; version: number; updated_at: string | null; backend_url: string }
 export type BlenderRTStatus = { summary: string; protocol: string | null; ping_ms: number | null }
@@ -214,6 +227,9 @@ export type KnowledgeSpace = { revision: string; generated_at: string; record_co
 export type KnowledgeVersion = KnowledgeFields & { id: string; version: number; created_at: string; updated_at: string; origin?: KnowledgeOrigin; source_revision?: string }
 export type Knowledge = KnowledgeVersion & { history: KnowledgeVersion[] }
 export type KnowledgeIndexEntry = Omit<KnowledgeVersion, 'content'> & { content_hash: string; chars: number; digest: string }
+export type TaskRuleScope = {
+  knowledge: KnowledgeVersion[]; knowledge_catalog: KnowledgeVersion[]; knowledge_index: KnowledgeIndexEntry[]
+}
 export type KnowledgeProvider = 'local' | 'github' | 'juejin' | 'atomgit' | 'feishu'
 export type KnowledgeSourceFields = { name: string; provider: KnowledgeProvider; root_dir: string; url: string; ref: string; subdir: string; article_urls: string[]; author_url: string; max_articles: number; app_id: string; app_secret?: string; token?: string; interval_seconds: number; project_id: string | null; roles: string[]; engines: string[]; tags: string[]; auto_publish: boolean; use_enabled: boolean }
 export type KnowledgeSourceIssue = { path: string; kind: 'conflict' | 'missing' | 'error'; message: string }
@@ -229,7 +245,8 @@ export type ProjectConversation = {
   last_run_id: string | null; status: RunStatus | null; inherited_from: string | null
 }
 export type ConversationList = { items: ProjectConversation[]; active_id: string; default_id: string }
-export type RunContext = { captured_at: string; conversation?: ConversationContext; workspace?: Pick<WorkspaceContext, 'project_id' | 'version' | 'policy' | 'legacy'>; knowledge_enabled?: boolean; game_wiki_enabled?: boolean; game_wiki_revision?: string | null; game_wiki_error?: string; skills: (Skill & { input_values?: Record<string, string> })[]; skill_catalog?: Skill[]; memories: MemoryItem[]; project_memories?: ProjectMemory[]; knowledge: (KnowledgeVersion & { truncated?: boolean })[]; knowledge_catalog?: (KnowledgeVersion & { digest: string })[]; knowledge_index?: KnowledgeIndexEntry[]; omitted_knowledge: number; omitted_skills: number; team?: TeamProfile }
+export type ProjectChatSelection = Pick<ConversationList, 'active_id' | 'default_id'> & { project_id: string }
+export type RunContext = { captured_at: string; task_rules?: Record<string, TaskRuleScope>; conversation?: ConversationContext; workspace?: Pick<WorkspaceContext, 'project_id' | 'version' | 'policy' | 'legacy'>; knowledge_enabled?: boolean; game_wiki_enabled?: boolean; game_wiki_revision?: string | null; game_wiki_error?: string; skills: (Skill & { input_values?: Record<string, string> })[]; skill_catalog?: Skill[]; memories: MemoryItem[]; project_memories?: ProjectMemory[]; knowledge: (KnowledgeVersion & { truncated?: boolean })[]; knowledge_catalog?: (KnowledgeVersion & { digest: string })[]; knowledge_index?: KnowledgeIndexEntry[]; omitted_knowledge: number; omitted_skills: number; team?: TeamProfile }
 export type SkillLoad = { skill_id: string; name: string; version: number; role: string; task_id: string | null; session_id: string; ts: string }
 export type KnowledgeRead = { knowledge_id: string; title: string; version: number; role: string; task_id: string | null; session_id: string; ranges: [number, number][]; chars: number; ts: string }
 export type GameWikiSearch = {
@@ -240,7 +257,23 @@ export type GameWikiSearch = {
 
 export type MemoryState = 'active' | 'resolved' | 'superseded' | 'merged'
 export type MemoryRevision = { revision: number; text: string; enabled: boolean; state?: MemoryState; updated_at?: string }
-export type ProjectMemory = { id: string; project_id: string; kind: 'decision' | 'rejected' | 'failure' | 'correction'; text: string; enabled: boolean; state?: MemoryState; merged_into?: string; dream_id?: string; state_updated_at?: string; created_at: string; run_id: string; task_id: string | null; source: string; run_status: string; version_id: string | null; confirmed_versions?: string[]; resolved_version?: string; stale?: boolean; may_recur?: boolean; revision?: number; history?: MemoryRevision[]; used_by?: { run_id: string; revision: number; captured_at: string }[] }
+export type DecisionLink = {
+  relation: 'source' | 'adopted'
+  merged_from?: string
+  run_id: string
+  task_id: string | null
+  title: string
+  role: string | null
+  reason: string
+  decision_text?: string
+  decision_revision: number
+  version_id: string | null
+  contract_hash: string | null
+  files: { path: string; revision: string }[]
+  criteria: { id: string; description: string; method: string
+    scenarios: { id: string; name: string; device: string; revision: string; report_url?: string }[] }[]
+}
+export type ProjectMemory = { decision_links?: DecisionLink[]; link_count?: number; matches_request?: boolean; id: string; project_id: string; kind: 'decision' | 'rejected' | 'failure' | 'correction'; text: string; enabled: boolean; state?: MemoryState; merged_into?: string; dream_id?: string; state_updated_at?: string; created_at: string; run_id: string; task_id: string | null; source: string; run_status: string; version_id: string | null; confirmed_versions?: string[]; resolved_version?: string; stale?: boolean; may_recur?: boolean; revision?: number; history?: MemoryRevision[]; used_by?: { run_id: string; revision: number; captured_at: string }[] }
 
 export type WorkspacePolicy = { shared_skills: boolean; shared_memory: boolean; shared_knowledge: boolean; shared_mcps: boolean }
 export type MemoryDream = { id: string; trigger: 'manual' | 'idle'; at: string; scanned: number; changes: { memory_id: string; merged_into: string; revision: number; text: string; kept_text: string }[]; undone_at: string | null; restored: string[]; skipped: string[] }
@@ -352,7 +385,7 @@ export type BuildResult = {
     asset_import?: { required: number; performed: boolean; complete: boolean; report?: string } }
 }
 
-export type TaskStatus = 'pending' | 'running' | 'completed' | 'incomplete' | 'failed' | 'cancelled' | 'skipped'
+export type TaskStatus = 'pending' | 'running' | 'waiting_for_user' | 'completed' | 'incomplete' | 'failed' | 'cancelled' | 'skipped'
 
 export type EngineChecks = Record<string, BuildResult & { revision: string }>
 export type AcceptanceCriterion = {
@@ -438,8 +471,11 @@ export type Subagent = {
 
 export type Task = {
   id: string
+  decision_ids?: string[]
   canvas_node_ids?: string[]
   subagents?: Subagent[]
+  waiting_calls?: PendingCall[]
+  max_stage_tokens?: number
   role: string
   title: string
   instructions: string
@@ -450,6 +486,8 @@ export type Task = {
   artifacts: string[]
   changes?: TaskChange[]
   required_artifacts?: string[]
+  owned_files?: string[]
+  peer_review_budget_stage?: string
   optional?: boolean
   requires_capabilities?: ('image' | 'model3d' | 'blender')[]
   fallback?: string
@@ -472,6 +510,13 @@ export type Task = {
 }
 
 export type TeamNote = { task_id: string; role: string; kind: 'decision' | 'interface' | 'issue' | 'handoff' | 'rejected'; text: string; ts: string }
+
+export type HandoffReview = {
+  id: string; task_id: string; started_at: string; finished_at: string | null; tokens?: number | null
+  status: 'advice' | 'no_finding' | 'unverified' | 'stale' | 'budget_skipped'
+  findings: { detail: string; recommendation: string; affected_task_ids: string[]
+    evidence: { task_id: string; role: string; path: string; revision: string; line: number; quote: string }[] }[]
+}
 
 export type RunStatus = 'queued' | 'planning' | 'awaiting_approval' | 'running' | 'completed' | 'incomplete' | 'failed' | 'cancelled' | 'interrupted'
 export type RunMode = 'agent' | 'auto' | 'team' | 'expert'
@@ -498,7 +543,7 @@ export type PlanProposal = {
   round: number
   max_rounds: number
   summary: string
-  tasks: { id: string; role: string; title: string; instructions: string; depends_on: string[] }[]
+  tasks: Pick<Task, 'id' | 'role' | 'title' | 'instructions' | 'depends_on' | 'decision_ids'>[]
   acceptance: AcceptanceContract | null
   questions: PlanQuestion[]
   history: { round: number; feedback: string; summary: string }[]
@@ -524,7 +569,12 @@ export type SteeringInput = {
 export type AttachmentRef = { kind: 'asset' | 'file'; ref: string }
 export type RunAttachment = AttachmentRef & { name: string; asset_kind?: AssetKind; source?: string; url?: string; preview_url?: string | null }
 
+export type PendingCall = { session_id: string; key: string; tool: string; arguments: string; message?: string
+  reason?: 'approval' | 'question' | 'uncertain'; scope?: 'task'; run_grantable?: boolean; resumable?: boolean
+  external_tasks?: { provider: string; operation: string; task_id: string }[] }
+
 export type Run = {
+  phase?: 'plan' | 'review' | 'tasks' | 'summary'
   queue_after_run_id?: string
   runtime?: AgentRuntime
   tool_profile?: 'dsl_repair'
@@ -564,9 +614,9 @@ export type Run = {
   runtime_version?: number
   resume_count?: number
   recovery_error?: string
-  pending_calls?: { session_id: string; key: string; tool: string; arguments: string; message?: string; reason?: 'approval' | 'question' | 'uncertain'; run_grantable?: boolean; resumable?: boolean; external_tasks?: { provider: string; operation: string; task_id: string }[] }[]
+  pending_calls?: PendingCall[]
   runtime_settings?: Settings['agent']
-  pause_reason?: 'run_token_budget' | 'rate_limited' | 'quota_exceeded' | 'model_connection' | 'user_pause' | null
+  pause_reason?: 'run_token_budget' | 'rate_limited' | 'quota_exceeded' | 'model_connection' | 'user_pause' | 'task_questions' | null
   token_budget?: TokenBudget
   quality?: GameQuality
   production?: { id: GameQuality; version: number; label: string; target: string; polish: boolean; max_steps: number; max_fix_rounds: number }
@@ -586,10 +636,12 @@ export type Run = {
   finished_at: string | null
   usage: { prompt_tokens: number; completion_tokens: number }
   events?: RuoEvent[]
+  next_before_seq?: number | null
   context?: RunContext
   final_qa_id?: string
   final_playtest_id?: string
   notes?: TeamNote[]
+  handoff_reviews?: HandoffReview[]
   skill_loads?: SkillLoad[]
   mcp_apps?: McpAppSummary[]
   skill_reference_reads?: { skill_id: string; path: string; offset: number; chars: number; role: string; task_id: string | null; session_id: string; ts: string }[]
@@ -611,6 +663,8 @@ export type RunSummary = Pick<Run, 'id' | 'project_id' | 'prompt' | 'mode' | 'ro
   plan_proposal?: Pick<PlanProposal, 'summary'> | null
 }
 export type RunPage = { items: RunSummary[]; next_cursor: string | null }
+export type ConversationSearchPage = { items: { id: string; prompt: string; created_at: string; field: string; excerpt: string }[]
+  next_cursor: string | null }
 
 export type DeliveryStatus = {
   target?: 'web'; build_issue?: string
@@ -636,6 +690,12 @@ export type PromoCapture = { id: string; revision: string; device: 'desktop' | '
 // Named RuoEvent to avoid clashing with the DOM Event type.
 export type ReplayMetadata = { id: string; project_id: string; prompt?: string; created_at?: string }
 export type RunReplaySource = { version: 1; run: ReplayMetadata; source: 'events.jsonl' | 'legacy' | 'missing'; jsonl: string }
+export type ReplayRange = [offset: number, length: number, digest?: string]
+export type ReplayPage = { count: number; end_time: number; ranges: ReplayRange[];
+  has_state: boolean; model_calls: number; plain_feed: boolean }
+export type ReplayManifest = Omit<RunReplaySource, 'jsonl' | 'version'> & {
+  version: 2; boundary: number; start_ms: number; total: number; pages: ReplayPage[]; warnings: string[]
+}
 
 export type RuoEvent = {
   seq: number
@@ -795,12 +855,14 @@ export type CanvasGenerationJob = {
   created_at: string
   created_ns?: number
   updated_at: string
+  finished_at?: string | null
   assets: Asset[]
   text: string
   error: string
   previous_job_id?: string | null
   previous_job_ids?: (string | null)[]
   workflow_id?: string | null
+  workflow_attempt?: number | null
   input?: CanvasGenerationInput
 }
 export type CanvasWorkflowStep = {
@@ -808,6 +870,11 @@ export type CanvasWorkflowStep = {
   status: 'pending' | 'running' | 'completed' | 'failed' | 'blocked' | 'interrupted' | 'cancelled' | 'incomplete'
   resumable?: boolean
   job_id: string | null; error: string
+  timings?: CanvasWorkflowTiming[]
+}
+export type CanvasWorkflowTiming = {
+  attempt: number; queued_at: string; ready_at: string | null; started_at: string | null
+  finished_at: string | null; outcome: Exclude<CanvasWorkflowStep['status'], 'pending' | 'running'> | null
 }
 export type CanvasWorkflow = {
   id: string; status: 'queued' | 'running' | 'cancelling' | 'completed' | 'failed' | 'interrupted' | 'cancelled'

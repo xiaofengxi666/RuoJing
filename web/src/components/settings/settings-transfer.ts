@@ -90,7 +90,8 @@ export function readSettingsBackup(text: string, current: Settings): { next: Set
             'agent.max_subagent_output_tokens': [1024, 65536], 'agent.max_subagent_seconds': [30, 600],
             'llm.max_rate_limit_retries': [0, 12], 'llm.truncation_max_tokens': [0, 131072],
             'llm.post_tool_first_event_timeout': [0, 900] })
-          const range = ranges[name] ?? [1, 16]
+          const providerConcurrency = path === 'concurrency' && (key.startsWith('image_') || key.startsWith('model3d_'))
+          const range = ranges[name] ?? [providerConcurrency ? 0 : 1, 16]
           if (!Number.isFinite(value) || value < range[0] || value > range[1] || (name !== 'llm.temperature' && !Number.isInteger(value))) throw new Error(`${name} 必须在 ${range[0]}–${range[1]} 之间。`)
         }
         if (typeof value === 'string') {

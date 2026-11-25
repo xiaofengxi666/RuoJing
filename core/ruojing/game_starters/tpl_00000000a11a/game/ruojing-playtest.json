@@ -1,0 +1,8 @@
+{
+  "steps": [
+    {"expect": {"property": "state", "equals": "title"}},
+    {"key": "Enter", "expect": {"property": "state", "equals": "playing"}},
+    {"key": "Escape", "expect": {"property": "state", "equals": "paused"}},
+    {"key": "Enter", "expect": {"property": "state", "equals": "playing"}}
+  ]
+}

@@ -55,6 +55,8 @@ def main(argv=None):
                         help="以指定的网页小游戏正文为基线，使用同一 Harness 对比当前内置方法，两组均隔离运行")
     parser.add_argument("--baseline-skill-version", type=int, metavar="N",
                         help="--compare-web-skill 基线正文的版本号；旧命令省略时仍记为 v1")
+    parser.add_argument("--candidate-web-skill", type=Path, metavar="CANDIDATE.md",
+                        help="配合 --compare-web-skill 评测未发布的候选正文，版本记为当前内置版本加一")
     parser.add_argument("--input-price", type=float, help="每百万输入 token 单价")
     parser.add_argument("--output-price", type=float, help="每百万输出 token 单价")
     parser.add_argument("--cached-input-price", type=float, help="每百万缓存命中输入 Token 单价；使用时必须有服务商缓存用量，缺失费用保持未知")

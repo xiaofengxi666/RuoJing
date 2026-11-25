@@ -91,9 +91,59 @@ try {
   assert.equal(await evaluate('new Set([...document.querySelectorAll(".version-prompt")].map(el => el.textContent)).size'), 67)
   await browser.screenshot(path.join(output, 'history-pagination.png'))
   mark('pagination loads 67 unique records and preserves selection of an actionable run beyond page one')
+  const graph = '.run-graph'
+  await waitFor('document.querySelector(".run-graph-counts")?.innerText.includes("1 待回答")')
+  assert.ok(await evaluate('document.querySelector(".run-graph-counts").innerText.includes("1 运行中") && document.querySelector(".run-graph-counts").innerText.includes("1 等上游")'))
+  assert.equal(await evaluate('document.querySelectorAll(".run-graph-layer").length'), 2)
+  assert.ok(await evaluate('document.querySelectorAll(".run-graph-layer")[1].innerText.includes("依赖 操作方式")'))
+  assert.ok(await evaluate('document.querySelector(".run-graph-budget").innerText.includes((900000).toLocaleString())'))
+  assert.ok(await evaluate('document.querySelector(".run-graph-node.status-waiting_for_user").innerText.includes((300000).toLocaleString())'))
+  await click(graph + ' .status-waiting_for_user')
+  await waitFor('document.querySelector(".task-card.selected .task-title")?.textContent === "操作方式"')
+  await browser.screenshot(path.join(output, 'task-question-graph.png'))
+  await click('.recovery-options button:last-child')
+  await click('.recovery-call > button.primary:enabled')
+  await waitFor('document.querySelectorAll(".run-graph-node.status-completed").length === 3')
+  await waitFor('document.querySelector(".run-graph header")?.innerText.includes("已完成")')
+  const completed = await json('/api/runs/' + manifest.waiting_id)
+  assert.equal(completed.status, 'completed')
+  assert.ok(completed.tasks[0].result.includes('WASD'))
+  assert.deepEqual(completed.pending_calls, [])
+  mark('run graph shows live branches, blocked dependency and budgets; answering releases the child during an independent task')
+  const search = 'input[aria-label="搜索本聊天记录"]'
+  const fillSearch = async value => {
+    await evaluate(`document.querySelector(${JSON.stringify(search)}).focus(); document.querySelector(${JSON.stringify(search)}).select()`)
+    await send('Input.insertText', { text: value })
+  }
+  const results = '[aria-label="聊天搜索结果"]'
+  await fillSearch('合成分页历史')
+  await waitFor(`document.querySelectorAll('${results} .version-item').length === 20`)
+  await click(results + ' .btn')
+  await waitFor(`document.querySelectorAll('${results} .version-item').length === 40`)
+  await fillSearch('合成分页历史：000')
+  await waitFor(`document.querySelectorAll('${results} .version-item').length === 1`)
+  await click(results + ' .version-item .version-dot')
+  await waitFor('document.querySelector(".run-prompt")?.textContent === "合成分页历史：000"')
+  await waitFor('document.querySelectorAll(".activity-content .log-line").length === 500')
+  const anchor = await evaluate(`(() => {
+    const pane = document.querySelector('.activity-content');
+    pane.scrollTop = 0;
+    const row = pane.querySelector('[data-feed-id]');
+    const offset = row.getBoundingClientRect().top - pane.getBoundingClientRect().top;
+    pane.querySelector('.activity-earlier').click();
+    return { id: row.dataset.feedId, offset };
+  })()`)
+  await waitFor('document.querySelectorAll(".activity-content .log-line").length === 700')
+  const after = await evaluate(`document.querySelector('[data-feed-id="${anchor.id}"]').getBoundingClientRect().top
+    - document.querySelector('.activity-content').getBoundingClientRect().top`)
+  assert.ok(Math.abs(after - anchor.offset) < 2, `scroll anchor moved from ${anchor.offset} to ${after}`)
+  await click('.activity-earlier')
+  await waitFor('document.querySelectorAll(".activity-content .log-line").length === 705 && !document.querySelector(".activity-earlier")')
+  assert.equal(await evaluate('new Set([...document.querySelectorAll(".activity-content [data-feed-id]")].map(row => row.dataset.feedId)).size'), 705)
+  mark('chat search paginates and opens a matching run; prepending two event pages preserves the visible row')
   await evaluate(`localStorage.setItem('ruojing.view', 'project'); localStorage.setItem('ruojing.tab', 'team'); localStorage.setItem('ruojing.lastProject', ${JSON.stringify(manifest.retry_project)})`)
   await send('Page.reload')
-  await waitFor('!!document.querySelector("textarea[aria-label=给专家团的需求]")')
+  await waitFor('!!document.querySelector("textarea[aria-label=给专家团的需求]:enabled") && document.querySelector(".run-prompt")?.textContent.includes("已完成的起始任务")')
   await evaluate(`(() => {
     const original = window.fetch.bind(window); let drop = true; window.fixtureRequestIds = [];
     window.fetch = async (url, options) => {
@@ -105,9 +155,11 @@ try {
       return response;
     };
     const field = document.querySelector('textarea[aria-label=给专家团的需求]');
-    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), 'value').set.call(field, '合成验收：为角色添加跳跃动作');
-    field.dispatchEvent(new Event('input', { bubbles: true }));
+    field.focus();
+    field.select();
   })()`)
+  await send('Input.insertText', { text: '合成验收：为角色添加跳跃动作' })
+  await waitFor('document.querySelector("textarea[aria-label=给专家团的需求]")?.value === "合成验收：为角色添加跳跃动作" && !document.querySelector("button[aria-label=发送给专家团]")?.disabled')
   await click('button[aria-label=发送给专家团]')
   await waitFor('document.body.innerText.includes("响应丢失")')
   await click('button[aria-label=发送给专家团]')
@@ -120,6 +172,61 @@ try {
   assert.ok(await evaluate('document.querySelector(".project-page").innerText.includes("排队")'))
   mark('lost response retry creates one run, preserves its request ID and displays queued state')
 
+  const chat = '.conversation-bar select'
+  const firstChat = await evaluate(`document.querySelector('${chat}').value`)
+  await click('.conversation-controls button')
+  await waitFor(`document.querySelector('${chat}:enabled') && document.querySelector('${chat}').value !== ${JSON.stringify(firstChat)} && !document.querySelector('.run-card')`)
+  const newChat = await evaluate(`document.querySelector('${chat}').value`)
+  await evaluate(`(() => {
+    const original = window.fetch.bind(window);
+    window.petPosts = [];
+    window.fetch = async (url, options) => {
+      const response = await original(url, options);
+      const target = String(url).split('/').pop();
+      if (options?.method === 'POST' && ['runs', 'steering'].includes(target)) {
+        const first = !window.petPosts.some(post => post.target === target);
+        window.petPosts.push({ target, ...JSON.parse(options.body) });
+        if (first) throw new TypeError('星灵测试：回执丢失');
+      }
+      return response;
+    };
+  })()`)
+  const sendWithPetRetry = async text => {
+    if (!await evaluate('!!document.querySelector(".float-pet-write")')) await click('.float-pet-body')
+    await click('.float-pet-write')
+    await waitFor('document.activeElement === document.querySelector(".float-pet-dock input")')
+    await send('Input.insertText', { text })
+    await click('.float-pet-send')
+    await waitFor('document.querySelector(".float-pet-bubble")?.textContent.includes("回执丢失") && !!document.querySelector(".float-pet-send:enabled")')
+    assert.equal(await evaluate('document.querySelector(".float-pet-dock input").value'), text)
+    await click('.float-pet-send')
+    await waitFor('!document.querySelector(".float-pet-send")')
+  }
+  const petPrompt = '新聊天的星灵需求'
+  const petFollowup = '给这一轮星灵任务补充移动速度'
+  // Another window can change the project's remembered chat while this window still shows newChat.
+  const activateFirst = () => json('/api/projects/' + manifest.retry_project + '/conversations/' + firstChat + '/activate', 'POST')
+  assert.equal((await activateFirst()).active_id, firstChat)
+  await sendWithPetRetry(petPrompt)
+  await waitFor(`document.querySelector('.run-prompt')?.textContent === ${JSON.stringify(petPrompt)}`)
+  assert.equal((await activateFirst()).active_id, firstChat)
+  await sendWithPetRetry(petFollowup)
+  const petPosts = await evaluate('window.petPosts')
+  assert.deepEqual(petPosts.map(post => post.target), ['runs', 'runs', 'steering', 'steering'])
+  assert.equal(petPosts[0].request_id, petPosts[1].request_id)
+  assert.equal(petPosts[2].request_id, petPosts[3].request_id)
+  const turns = (await json('/api/projects/' + manifest.retry_project + '/runs/page?conversation_id=' + newChat)).items
+  assert.equal(turns.length, 1)
+  const petRun = await json('/api/runs/' + turns[0].id)
+  assert.equal(petRun.prompt, petPrompt)
+  assert.equal(petRun.conversation_id, newChat)
+  assert.deepEqual(petRun.steering.map(item => [item.text, item.id]), [[petFollowup, petPosts[2].request_id]])
+  assert.deepEqual((await json('/api/runs/' + created[0].id)).steering ?? [], [])
+  mark('pet creates and steers in the visible chat despite another window switching chats; lost receipts create no duplicates')
+
+  await evaluate(`(() => { const select = document.querySelector('${chat}'); select.value = ${JSON.stringify(firstChat)};
+    select.dispatchEvent(new Event('change', { bubbles: true })); })()`)
+  await waitFor(`document.querySelector('.run-prompt')?.textContent === ${JSON.stringify(created[0].prompt)}`)
   await json('/api/fixture/overflow/' + created[0].id, 'POST')
   await waitFor('document.querySelector(".project-page")?.innerText.includes("合成记录：同步后的完成状态")')
   await browser.screenshot(path.join(output, 'resynced-run.png'))

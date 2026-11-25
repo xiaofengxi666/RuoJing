@@ -18,7 +18,7 @@
 
 停留在试玩页时，制作或文件变更不会替换已加载的预览；结束后提示「试玩新版本」，由用户选择切换。只有对应内容版本存在已通过的历史验收记录时显示「已验收版本」，其余显示「可玩草稿」。外部文件编辑同样会使内容版本变化。
 
-「撤销本轮修改」只选择当前最新产出对应的运行前快照；恢复前确认并自动备份。工程有后续编辑、恢复记录或不具备明确的本轮快照关系时，引导到版本历史选择。服务端继续校验当前版本和项目占用状态。
+「撤销本轮修改」比较最近一轮开始和结束时的源码快照，列出本轮新增、删除和修改的文件。若后来手工改了同一文件，可以逐项选择保留当前内容或恢复到运行前。确认时 Core 再次校验清单，备份当前工程，再应用所选文件。其他路径的编辑可以继续保留。没有对应运行快照时可在版本历史中选择整版恢复。
 
 ## 收尾与消耗
 
@@ -42,6 +42,46 @@ Web 项目顶部「发布作品」检查当前工程，再选择独立试玩版�
 接口：`GET /api/projects/{pid}/publication` 返回当前版本与准备状态；`POST /api/projects/{pid}/publication/download` 接收 `scope: full|trial`、`expected_revision`、`public_content_confirmed: true`，可选 `cover: {source_id, file}`。导出使用项目锁，并在前后核对工程版本，变更时要求重新检查。静态资源总量上限 128 MiB。
 
 仅导出不代表上线。当前没有服务器配置、上传服务或远端版本切换；部署后由使用者核验公网地址，再进行分享。导出包自带固定版本，不随本地修改变化。trial 只打包独立试玩目录；静态公开完整版没有付费保护。付费游戏继续使用独立 Vibe Pay 商店，真实商户交易尚需联调。
+
+## 社区作品链接与玩家服务
+
+在「社区」创建作品资料，发布 Web 或 DSL 的试玩版或完整版，然后复制分享链接。玩家打开链接会进入最新发布版本，也可通过版本链接游玩指定版本。
+
+「社区 → 浏览公开作品」打开当前 Core 的玩家目录 `/community/play/`。访客可以按名称、简介和公开范围找游戏。每个作品显示最近一次发布时确认的标题、简介和封面。只保存作品资料时，访客仍看到上次发布的内容。发布新版本后目录更新，撤下作品后移除。玩家也可以从游戏页返回目录。
+
+桌面端默认链接仅在本机可用。对外分享时，让 Core 持续运行，将域名上的 `/community/play/` 路径及其子路径通过 HTTPS 代理到 Core，并把 `RUOJING_COMMUNITY_PUBLIC_URL` 设为玩家能访问的根地址，例如 `https://games.example.com`。代理需转发玩家请求的方法、正文和 Authorization 头。创作接口继续在内网访问。更新或迁移服务时保留数据目录里的 `community.json` 和 `community_releases/`，其中 `{post_id}/players.sqlite3` 位于对应作品的发布目录内。[Core 部署与访问边界](creator-security.md)
+
+托管作品页的「玩家中心」提供注册和登录。账号按作品隔离。玩家会话令牌由分享页持有，游戏在隔离的 iframe 中通过 SDK 请求当前作品的玩家操作。下面的游戏示例在玩家解锁关卡时保存最高进度。两台设备同时写入时，它会读取最新进度，合并后再尝试一次。
+
+```html
+<script src="/community/play/sdk/player.js"></script>
+<script>
+  async function saveUnlockedLevel(level) {
+    const player = window.RuoJingPlayer
+    if (!player?.hosted || !(await player.me())) return
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const { data, revision } = await player.saves.get("progress")
+      const unlockedLevel = Math.max(data?.unlockedLevel ?? 0, level)
+      try {
+        return await player.saves.put("progress", { unlockedLevel }, revision)
+      } catch (error) {
+        if (error.status !== 409 || attempt === 1) throw error
+      }
+    }
+  }
+</script>
+```
+
+| 游戏操作 | SDK 用法 |
+| --- | --- |
+| 查询玩家和存档 | `me()` 返回当前玩家，未登录时为 `null`。`saves.list()` 列出自己的存档槽。`saves.get(slot)` 返回 `{data, revision}`，空槽的版本为 0。`saves.put(slot, data, revision)` 成功后返回新版本。每人最多 32 个槽，每槽最多 64 KiB JSON。 |
+| 提交和查询成绩 | 登录后调用 `scores.submit(score, board)`，每人每榜保留最高整数分。访客可用 `scores.list(board)` 查询前 50 名。默认榜单名为 `main`。 |
+| 加入和离开房间 | `rooms.create(capacity)` 创建 2–8 人的房间，默认 4 人。将返回的 `code` 发给其他玩家，对方登录后调用 `rooms.join(code)`。每位玩家可加入一个房间，调用 `rooms.leave(code)` 离开，最后一人离开时房间关闭。 |
+| 同步状态 | 成员用 `rooms.current()` 轮询 `{code, capacity, members, revision, data}`，用 `rooms.update(code, data, revision)` 写入最多 64 KiB 的共享 JSON。加入、离开和写入都会推进版本。收到 409 后应重读房间，按游戏规则决定是否重做这步操作。 |
+
+轮询适合轮流行动、房间准备等低频同步。游戏自行定义回合规则和计分逻辑，Core 负责成员资格、版本检查和持久化。更新同一作品的版本或重启 Core 后，账号、存档、成绩和房间可继续使用。撤下作品会使所有版本的分享链接和玩家 API 失效，并删除该作品的玩家数据。
+
+独立发布 ZIP 和下载的玩家包提供静态文件。游戏如需同时支持静态部署，可用 `window.RuoJingPlayer?.hosted` 判断玩家服务是否可用，未载入 SDK 时也能继续单机游玩。账号、云存档、房间和排行榜通过 Core 托管的分享页使用。
 
 ## 独立作品画廊
 

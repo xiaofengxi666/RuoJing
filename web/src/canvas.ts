@@ -8,7 +8,7 @@ import { mergeValues, same, type MergeChoices, type MergeConflict } from './canv
 import { DEFAULT_CANVAS_EFFECT } from './canvas-effects.ts'
 import type {
   CanvasDoc, CanvasDraftNode, CanvasEdge, CanvasGenerationNode, CanvasGenerationType, CanvasItem, CanvasNode, CanvasNodeData, CanvasNodeType, CanvasProposal, CanvasRemoved, CanvasTilemap, CanvasViewport,
-  RunStatus,
+  Project, RunStatus,
 } from './types.ts'
 
 export type NodeSpec = { label: string; desc: string; input: boolean; output: boolean; width: number }
@@ -58,7 +58,10 @@ export function estimateHeight(node: CanvasNode) {
   if (node.frame && !node.collapsed) return node.frame.height
   const ports = hasPorts(node.type) ? PORT_ROW : 0
   if (node.collapsed) return HEADER_H + ports + 34
-  if (hasItems(node)) return HEADER_H + ports + 90 + node.data.items.length * 40
+  if (hasItems(node)) {
+    const thumbnailHeight = node.type === 'level' && node.data.tilemap ? 110 : 0
+    return HEADER_H + ports + 90 + thumbnailHeight + node.data.items.length * 40
+  }
   return HEADER_H + ports + ({ game: 170, rule: 170, note: 110, image: 420, text: 350, video: 460, model3d: 600, effect: 490 } as Record<string, number>)[node.type]
 }
 
@@ -88,7 +91,7 @@ export function defaultData<T extends CanvasNodeType>(type: T): CanvasNodeData[T
 }
 
 export function createNode(type: CanvasNodeType, x: number, y: number, name?: string, data?: CanvasNodeData[CanvasNodeType]): CanvasNode {
-  return { id: newId(), type, name: (name || NODE_SPECS[type].label).slice(0, 40), x: Math.round(x), y: Math.round(y),
+  return { id: newId(), type, name: Array.from(name || NODE_SPECS[type].label).slice(0, 40).join(''), x: Math.round(x), y: Math.round(y),
     data: structuredClone(data ?? defaultData(type)), synced: null } as CanvasNode
 }
 
@@ -97,6 +100,11 @@ export function newItem(kind: CanvasItem['kind'] = 'number'): CanvasItem {
 }
 
 export const emptyDoc = (): CanvasDoc => ({ version: 1, nodes: [], edges: [], viewport: null, removed: [] })
+
+export function projectGameNode(project: Pick<Project, 'name' | 'description'>, x = 0, y = 0): CanvasNode {
+  const summary = Array.from((project.description ?? '').trim()).slice(0, 2000).join('')
+  return { ...createNode('game', x, y, project.name, { summary, goal: '' }), source_key: 'game' }
+}
 
 /** 新游戏的起点：一个游戏节点 + 一张数值表 + 一条规则，演示工作流的样子。 */
 export function starterGraph(cx: number, cy: number, title: string): { nodes: CanvasNode[]; edges: CanvasEdge[] } {

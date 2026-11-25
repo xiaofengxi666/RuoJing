@@ -206,7 +206,8 @@ cargo test --manifest-path src-tauri/Cargo.toml bundled_blender_lifecycle -- --i
 
 安装包自带 Python 与 Node.js 运行时，**用户电脑无需另装 Python 或 Node.js**：
 
-- `npm run prepare:python` 下载官方 Windows embeddable Python 3.12.8（SHA-256 锁定在 `scripts/prepare-python.mjs`），按 `python-constraints.txt` 锁定的版本安装 `core/requirements.txt` 的依赖，产物在 `desktop/python-runtime/`（约 58 MB），打包为安装目录下的 `python/`。构建机需要任意带 pip 的 Python，或用 `RUOJING_BUILD_PYTHON` 指定。升级依赖时运行 `node scripts/prepare-python.mjs --lock`，重新生成锁定文件。
+- `npm run prepare:python` 下载官方 Windows embeddable Python 3.12.8，校验归档及 `core/requirements.lock` 中各 wheel 的 SHA-256。产物在 `desktop/python-runtime/`，打包到安装目录的 `python/`。构建机需要带 pip 的 Python，可用 `RUOJING_BUILD_PYTHON` 指定。
+- 维护依赖锁时使用 Python 3.12 和 uv 0.11.15。在 `core/` 执行 `python scripts/lock_requirements.py` 以保留满足声明的现有版本，加 `--upgrade` 可更新版本，加 `--check` 可检查两个锁文件。CI 额外安装 `requirements-test.lock` 中的测试依赖。在 `desktop/` 执行 `node scripts/prepare-python.mjs --lock` 会先升级两个锁文件，再按新版本准备内置 Python。
 - `npm run stage:core` 把 core 白名单、`integrations/dsh-blender-plugin` 和 Node.js 运行时复制到 `desktop/.stage/`，避免把测试临时目录、浏览器验收配置等开发数据打进安装包；并用内置 Python 预编译字节码，加快首次启动。桌面应用会自动启动 Blender 实时后端；在「扩展 → 插件」点击「启动并连接 Blender」即可自动打开 GUI、加载 addon 并 Connect，启用通道后 AI 建模师也能自动启动。关闭若境会保留 Blender 窗口。开发环境或排查问题时仍可在插件目录手动运行 `node start-server.mjs`。
 - Node.js 完整许可证优先从构建所用的 Node 分发目录读取；未随附时从官方源码的对应版本下载，并按版本缓存到 `desktop/.cache/`。离线构建请使用自带 `LICENSE` 的 Node 分发包运行暂存脚本。
 - 打包完成后，`scripts/check-core.mjs --packaged` 会用安装资源里的 Python 实际启动 core，核对健康接口版本、前端页面、鉴权、示例和微信 / Android 模板与源码导出。该检查不启动外部开发工具或设备；平台编译与运行需单独验证。也可以单独运行 `npm run check:core` 检查开发目录。

@@ -8,7 +8,7 @@ import pytest
 
 from conftest import call, reply, tool_results
 from ruojing.benchmark import execute, suite
-from ruojing.harness_benchmark import comparison, freeze
+from ruojing.harness_benchmark import comparison, freeze, markdown as harness_markdown
 from ruojing.llm import ChatResult
 from ruojing.runtime.harness import export_default, load_harness
 
@@ -105,11 +105,14 @@ def synthetic_comparison_inputs():
 def test_web_skill_comparison_runs_frozen_native_methods_and_requires_delivery(tmp_path, monkeypatch, mode):
     baseline = tmp_path / 'old.md'
     baseline.write_text('BASELINE_WEB_METHOD', encoding='utf-8')
+    proposal = tmp_path / 'proposed.md'
+    proposal.write_text('PROPOSED_WEB_METHOD', encoding='utf-8')
     prompts = []
 
     async def controlled(self, messages, tools=None, **kwargs):
         prompts.append(messages[0]['content'])
         baseline.write_text('EDIT_DURING_TRIAL', encoding='utf-8')
+        proposal.write_text('EDIT_DURING_TRIAL', encoding='utf-8')
         if any(tool['function']['name'] == 'submit_plan' for tool in tools or []):
             return reply('', call('submit_plan', summary='受控 Web 任务', tasks=[
                 dict(id='web', role='web_engineer', title='实现移动', instructions='实现移动输入')]))
@@ -121,11 +124,14 @@ def test_web_skill_comparison_runs_frozen_native_methods_and_requires_delivery(t
     monkeypatch.setattr('ruojing.llm.OpenAICompatible.chat', controlled)
     monkeypatch.setattr('ruojing.benchmark.evaluate', grade)
     args = options(tmp_path, compare_web_skill=baseline, repeat=2, max_requests=12, execution_mode=mode,
-                   baseline_skill_version=2 if mode == 'expert' else None)
+                   baseline_skill_version=2 if mode == 'expert' else None,
+                   candidate_web_skill=proposal if mode == 'expert' else None)
     report = asyncio.run(execute(args, {'model': 'fixture-model'}))
     methods = report['skill_methods']
     assert methods['baseline']['version'] == (2 if mode == 'expert' else 1)
-    assert methods['candidate']['version'] == 3
+    assert methods['candidate']['version'] == (4 if mode == 'expert' else 3)
+    if mode == 'expert':
+        assert methods['candidate']['instructions'] == 'PROPOSED_WEB_METHOD'
     assert methods['baseline']['instructions'] == 'BASELINE_WEB_METHOD'
     assert all('EDIT_DURING_TRIAL' not in text for text in prompts)
     for arm in methods:
@@ -224,6 +230,21 @@ def test_comparison_counts_failures_and_preserves_unknown_costs():
     assert result["by_arm"]["candidate"]["expected_attempts"] == 1
 
 
+def test_budgeted_delivery_verdict_counts_behavior_and_separates_transport_failure():
+    rows, expected, variants, runtime = synthetic_comparison_inputs()
+    lost = compare(rows, expected, variants, runtime)
+    assert lost["delivery_effect"]["verdict"] == "退化"
+    assert lost["delivery_pairs"][0]["regressed_checks"] == ["old"]
+    assert lost["delivery_effect"]["candidate"] == dict(deliveries=0, recorded_deliveries=0, requests=2, total_tokens=12)
+    rows[0].update(success=False, run_status="interrupted", pause_reason="run_token_budget")
+    rows[1].update(success=True)
+    rows[1]["after"].update(passed=True, checks={"old": True, "new": True})
+    win = compare(rows, expected, variants, runtime)
+    assert win["delivery_effect"]["verdict"] == "改善" and not win["complete"]
+    rows[0]["pause_reason"] = "model_connection"
+    assert compare(rows, expected, variants, runtime)["delivery_effect"]["verdict"] == "证据不足"
+
+
 def test_recovery_metrics_are_paired_and_missing_history_is_unknown():
     rows, expected, variants, runtime = synthetic_comparison_inputs()
     rows[0].update(repair_rounds=3, replans=1, repeated_failures=2)
@@ -236,6 +257,34 @@ def test_recovery_metrics_are_paired_and_missing_history_is_unknown():
     result = compare(rows, expected, variants, runtime)
     assert result["candidate_minus_baseline"]["repeated_failures"] is None
     assert result["by_arm"]["candidate"]["repeated_failures"] is None
+
+
+def test_handoff_comparison_keeps_first_report_timing_and_unknown_tokens_honest():
+    rows, expected, variants, runtime = synthetic_comparison_inputs()
+    settings_arms = {"baseline": {}, "candidate": {"producer_handoff_review": True}}
+    rows[0].update(agent_overrides={}, handoff_metrics=dict(first_reports={"qa": {"seconds": 100}},
+        review_count=0, rework_tasks=2, advisory_tokens=0))
+    rows[1].update(agent_overrides={"producer_handoff_review": True},
+        handoff_metrics=dict(first_reports={"producer": {"seconds": 15}, "qa": {"seconds": 110}},
+        review_count=1, rework_tasks=2, advisory_tokens=15))
+    result = comparison(rows, expected, variants, "test-conditions", runtime, "test-suite", settings_arms=settings_arms)
+    metrics = result["handoff_comparison"]
+    assert metrics["paired_time_delta_seconds"]["first_issue"] == {"observed": 1, "mean": -85}
+    assert metrics["paired_time_delta_seconds"]["independent"] == {"observed": 1, "mean": 10}
+    assert metrics["paired_rework_task_delta"] == 0 and metrics["paired_advisory_token_delta"] == 15
+    assert result["pairs"][0]["handoff"]["baseline"]["review_count"] == 0
+    assert result["pairs"][0]["handoff"]["candidate"]["advisory_tokens"] == 15
+    assert "QA/试玩/互评" in harness_markdown(result, "运行开关")
+    rows[1]["handoff_metrics"]["advisory_tokens"] = None
+    result = comparison(rows, expected, variants, "test-conditions", runtime, "test-suite", settings_arms=settings_arms)
+    assert result["handoff_comparison"]["paired_advisory_token_delta"] is None
+    assert result["handoff_comparison"]["by_arm"]["candidate"]["advisory_tokens"] is None
+    rows[0]["handoff_metrics"]["first_reports"] = {}
+    result = comparison(rows, expected, variants, "test-conditions", runtime, "test-suite", settings_arms=settings_arms)
+    assert result["pairs"][0]["handoff_delta"]["first_issue"] is None
+    for timing in result["handoff_comparison"]["paired_time_delta_seconds"].values():
+        assert timing == {"observed": 0, "mean": None}
+    assert "两组均观测到问题的有 0 对" in harness_markdown(result, "运行开关")
 
 
 @pytest.mark.parametrize("field,value", [
@@ -262,7 +311,9 @@ def test_partial_duplicate_and_identical_configuration_comparisons():
         assert result["by_arm"]["baseline"]["success_rate"] is None
     variants["candidate"]["harness_sha"] = variants["baseline"]["harness_sha"]
     rows[1]["harness_sha"] = rows[0]["harness_sha"]
-    assert compare(rows, expected, variants, runtime)["identical_content"]
+    result = compare(rows, expected, variants, runtime)
+    assert result["identical_content"]
+    assert "两组 网页小游戏 Skill 内容相同" in harness_markdown(result, "网页小游戏 Skill")
 
 
 @pytest.mark.parametrize("changes,match", [
@@ -419,8 +470,8 @@ def test_strategy_catalog_preserves_web_comparison_defaults_and_help(capsys):
     from ruojing.config import DEFAULTS
 
     assert {key: DEFAULTS["agent"][key] for key in SETTING_KEYS} == {
-        "on_demand_tools": False, "auto_direct_web": False, "max_session_resumes": 0, "max_replans": 1,
-        "max_continuations": 1, "web_wrap_up_limits": True,
+        "on_demand_tools": False, "auto_direct_web": False, "producer_handoff_review": False, "max_session_resumes": 0, "max_replans": 1,
+        "max_continuations": 1, "web_wrap_up_limits": True, "reuse_regression_playtests": True,
     }
     with pytest.raises(SystemExit) as exited:
         main(["--help"])

@@ -177,7 +177,7 @@ python -m pip install ".[mcp]"
 python -m ruojing.mcp_server
 ```
 
-在 MCP 宿主中将 `command` 设为安装了该包的 Python 路径，`args` 设为 `["-m", "ruojing.mcp_server"]`，通过宿主的环境配置传入 Core 地址及凭据。服务使用 stdio，协议由官方 SDK 处理，不向 stdout 输出业务日志。当前提供 22 个工具：
+在 MCP 宿主中将 `command` 设为安装了该包的 Python 路径，`args` 设为 `["-m", "ruojing.mcp_server"]`。宿主的进程环境应包含 `RUOJING_CORE_URL`（默认 `http://127.0.0.1:8765`）和 `RUOJING_AUTH_TOKEN`（当前 Core 的创作凭据）。服务通过 stdio 提供以下 28 个工具。
 
 | 范围 | 工具 |
 | --- | --- |
@@ -186,10 +186,39 @@ python -m ruojing.mcp_server
 | 白盒记忆与 Dream | `get_memories`、`add_memory`、`update_memory`、`list_dreams`、`dream_memories`、`undo_dream` |
 | 常驻任务与汇报 | `list_schedules`、`create_schedule`、`set_schedule_enabled`、`delete_schedule`、`list_reports`、`read_report` |
 | 技能沉淀 | `distill_skill`（调用一次模型，仅返回待确认草稿） |
+| 画布与媒体 | `canvas_check`、`canvas_save`、`generate_canvas_media`、`get_generation` |
+| 游戏试玩 | `game_use`、`game_frame` |
+
+`canvas_check(project_id)` 返回已保存的 `doc` 和 `revision`。编辑文档后，将完整文档和读到的版本传给 `canvas_save` 的 `doc`、`expected_revision`。首次创建时版本为 `null`。收到 409 后重新读取画布，合并其他窗口的编辑再保存。
+
+要执行已保存的图片、视频、3D 或文本生成节点，向 `generate_canvas_media` 传入 `project_id`、`node_id`、`expected_revision` 和自选的 `request_id`。若响应丢失，重发原请求会取得同一任务。把返回的 `id` 作为 `job_id` 传给 `get_generation`，查询状态、结果或服务商错误。生成费用取决于若境中配置的服务商。
+
+`game_use` 用本机 Edge/Chrome 在新的隔离浏览器会话中试玩 Web 或已生成网页入口的 DSL 工程。参数 `scenario` 包含名称、桌面或手机视口及 1–40 个步骤。检查、点击、按键、触屏和等待步骤可附断言。用返回的试玩 `id` 作为 `game_frame` 的 `evidence_id`，传入从 0 开始的 `frame` 可取得对应 PNG。
 
 写操作带有修改性标注，模型调用与可能访问外部工具的执行操作声明开放世界属性。`submit_task` 接受与 Web 相同的全部任务字段；`create_schedule` 的 `schedule.task` 复用 Core 的 `RunInput`，包含相同的验证与上限。MCP 提交默认要求计划确认，可以在本入口经用户确认后调用 `decide_plan`；单专家与明确开启的目标模式沿用直接执行行为。记忆修改及常驻任务管理必须提供观察到的修订号或版本号。
 
 若境作为 MCP 客户端的能力仍保留，项目必须先启用「MCP 扩展工具」，并遵守服务启停与专家角色限制。
+
+### 从 OpenCode 调用若境
+
+启动若境 Core，在启动 OpenCode 的终端设置 `RUOJING_AUTH_TOKEN`。将下面的 `mcp.ruojing` 合并到 OpenCode 的 `opencode.json`，把示例 Python 路径换成本机安装了 `ruojing-core[mcp]` 的解释器。如果 Core 使用其他端口，一并修改地址。
+
+```json
+{
+  "mcp": {
+    "ruojing": {
+      "type": "local",
+      "command": ["C:/RuoJing/.venv/Scripts/python.exe", "-m", "ruojing.mcp_server"],
+      "environment": {
+        "RUOJING_CORE_URL": "http://127.0.0.1:8765",
+        "RUOJING_AUTH_TOKEN": "{env:RUOJING_AUTH_TOKEN}"
+      }
+    }
+  }
+}
+```
+
+运行 `opencode mcp list` 应显示 `ruojing connected`。在 OpenCode 对话中输入“列出若境项目，读取项目 X 的画布”，即可核对项目名称和画布版本。要在若境窗口中选择运行后端，见[使用 Codex 或 Claude Code 运行专家团](expert-runtime.md#使用-codex-或-claude-code-运行专家团)。
 
 ## API 与验证
 

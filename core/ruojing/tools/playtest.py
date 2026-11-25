@@ -74,12 +74,15 @@ async def record_playtest(ctx: ToolContext, args: PlayScenario):
             if options and storage.game_revision(ctx.project_id) != revision:
                 raise ToolFailure("准备试玩快照时工程版本已改变，请重新验证")
             scenario = args.model_copy(update={"entry": "index.html"}) if options else args
+            ctx.emit("playtest.executed", {"evidence_id": identity, "device": args.device})
             result = await run_scenario(browser, playable, output, scenario, **options)
     result.update(id=identity, revision=revision, scenario=args.model_dump())
     if bots_check is not None:
         result["headless_bots"] = bots_check
     if ctx.run_id:
         result["run_id"] = ctx.run_id
+    if contract:
+        result["contract_hash"] = contract_hash(contract)
     await ctx.services.scene_observer.refresh_imports(ctx.project_id, required=False)
     if storage.game_revision(ctx.project_id) != revision:
         result["ok"] = False
@@ -101,10 +104,12 @@ async def record_playtest(ctx: ToolContext, args: PlayScenario):
         if isinstance(entry, dict) and isinstance(entry.get("text"), str):
             entry["text"] = engine.map_locations(game_dir, entry["text"])
     result["report_url"] = f"/files/{ctx.project_id}/{relative}/report.json"
-    _atomic_write(output / "report.json", json.dumps(result, ensure_ascii=False, indent=2).encode("utf-8"))
+    report_bytes = json.dumps(result, ensure_ascii=False, indent=2).encode("utf-8")
+    _atomic_write(output / "report.json", report_bytes)
     summary = {key: result[key] for key in ("id", "name", "device", "ok", "revision", "checks", "screenshots",
                                            "report_url", "errors", "blocked_requests", "input_actions")}
     summary["directory"] = relative
+    summary.update(report_sha=digest(report_bytes), contract_hash=result.get("contract_hash"), run_id=ctx.run_id or None)
     if bots_check is not None:
         summary["headless_bots"] = bots_check
     summary["scenario"] = args.model_dump()
@@ -123,7 +128,7 @@ async def record_playtest(ctx: ToolContext, args: PlayScenario):
     return summary, observation
 
 
-MODEL_VIEW_OMITTED = ("scenario", "report_url", "screenshots", "checks", "performance")
+MODEL_VIEW_OMITTED = ("scenario", "report_url", "screenshots", "checks", "performance", "report_sha", "contract_hash", "run_id")
 REVIEW_VIEW_OMITTED = ("sources", "references", "frames", "review_context", "contract_hash")
 ORIGIN_VIEW_KEYS = ("evidence_id", "device", "frame", "label", "step_index", "revision")
 INTERACTABLE_IMPLIES = ("display", "visibility", "pointer_events", "visible", "enabled", "in_viewport",
@@ -179,16 +184,39 @@ class EvidenceArgs(BaseModel):
     evidence_id: str = Field(pattern=r"^pt_[a-f0-9]{32}$")
 
 
+def verify_capture(ctx, entry):
+    """Check the archived browser report and the original screenshot bytes."""
+    folder = safe_join(ctx.services.storage.project_dir(ctx.project_id), "runtime/playtests/" + entry["id"])
+    report = filesystem_path(folder / "report.json").read_bytes()
+    if digest(report) != entry["report_sha"]:
+        raise ValueError("试玩报告内容已改变")
+    saved = json.loads(report)
+    for field in ("id", "revision", "run_id", "contract_hash", "scenario", "screenshots", "device",
+                  "ok", "checks", "errors", "input_actions", "visual_review"):
+        if field == "scenario":
+            matches = scenario_key(saved.get(field)) == scenario_key(entry.get(field))
+        else:
+            matches = saved.get(field) == entry.get(field)
+        if not matches:
+            raise ValueError(f"试玩记录的 {field} 与保存报告不符")
+    for frame in saved["screenshots"]:
+        if digest(filesystem_path(safe_join(folder, frame["file"])).read_bytes()) != frame["sha256"]:
+            raise ValueError("试玩原始截图已改变")
+    validate_visual_sources(ctx.services.storage, ctx.project_id, entry.get("visual_review"))
+
+
 def get_evidence(ctx, identity):
     evidence = ctx.state.get("playtests", {}).get(identity)
     if not evidence:
         raise ToolFailure("试玩证据不属于当前任务，请先调用 play_game")
     if evidence["revision"] != ctx.services.storage.game_revision(ctx.project_id):
         raise ToolFailure("试玩证据对应旧工程版本，请重新试玩")
-    review = evidence.get("visual_review") or {}
     try:
-        validate_visual_sources(ctx.services.storage, ctx.project_id, review)
-    except (ValueError, OSError) as error:
+        if evidence.get("report_sha"):
+            verify_capture(ctx, evidence)
+        else:
+            validate_visual_sources(ctx.services.storage, ctx.project_id, evidence.get("visual_review"))
+    except (KeyError, ValueError, OSError) as error:
         raise ToolFailure("视觉证据已失效，请重新截图和评审：" + str(error)) from None
     return evidence
 
@@ -430,10 +458,13 @@ async def review_playtest(ctx: ToolContext, args: VisualReviewArgs):
         saved = json.loads(filesystem_path(path).read_text("utf-8"))
         saved["visual_review"] = review
         saved.setdefault("visual_review_history", []).append(review)
-        _atomic_write(path, json.dumps(saved, ensure_ascii=False, indent=2).encode("utf-8"))
+        report_bytes = json.dumps(saved, ensure_ascii=False, indent=2).encode("utf-8")
+        _atomic_write(path, report_bytes)
     except (ToolFailure, OSError, ValueError) as error:
         return ToolOutput("视觉评审未能保存或已失效：" + str(error)[:300], usage=reply.usage)
     evidence["visual_review"] = review
+    if evidence.get("report_sha"):
+        evidence["report_sha"] = digest(report_bytes)
     evidence.setdefault("visual_review_history", []).append(review)
     return ToolOutput(json.dumps(review_model_view(args.evidence_id, review), ensure_ascii=False), usage=reply.usage)
 
@@ -445,6 +476,39 @@ class ExperienceArgs(BaseModel):
     issues: list[QAIssue] = Field(default_factory=list, max_length=30)
     suggestions: list[str] = Field(default_factory=list, max_length=12, description="主观体验建议，不冒充已证实故障")
     unverified: list[str] = Field(default_factory=list, max_length=12, description="尚未实测的玩法、音频、长时体验等")
+
+
+async def regression_evidence(ctx, scenario):
+    storage = ctx.services.storage
+    await ctx.services.scene_observer.refresh_imports(ctx.project_id)
+    revision = storage.game_revision(ctx.project_id)
+    key = scenario_key(scenario)
+    contract = ctx.state.get("acceptance")
+    contract_sha = contract_hash(contract) if contract else None
+    if ctx.verification_revision is not None and ctx.verification_revision != revision:
+        raise ToolFailure("回归试玩前工程版本已改变，请重新验证")
+    current = list(ctx.state.get("playtests", {}).values())
+    earlier = (ctx.state.get("visual_baselines", []) if contract and ctx.run_id
+               and ctx.project["engine"] == "web" and ctx.state.get("runtime_settings", {}).get("reuse_regression_playtests", True)
+               else [])
+    for source, records in (("current_task", current), ("previous_task", earlier)):
+        entry = next((item for item in reversed(records)
+                      if item.get("revision") == revision and scenario_key(item.get("scenario")) == key), None)
+        if entry is None:
+            continue
+        if (not entry.get("report_sha") or entry.get("contract_hash") != contract_sha or entry.get("run_id") != (ctx.run_id or None)
+                or source == "previous_task" and (not entry.get("ok") or any(issue.get("severity") in {"major", "blocker"}
+                    for issue in active_visual_issues(entry.get("visual_review") or {})))):
+            break
+        try:
+            verify_capture(ctx, entry)
+        except (OSError, ValueError, KeyError):
+            break
+        ctx.emit("playtest.regression", dict(source=source, evidence_id=entry["id"]))
+        return entry
+    entry, _ = await record_playtest(ctx, PlayScenario.model_validate(scenario))
+    ctx.emit("playtest.regression", dict(source="fresh", evidence_id=entry["id"]))
+    return entry
 
 
 @registry.register("report_experience", "提交游戏体验报告。按固定清单的设备与流程核对真实操作、断言和截图评审；无清单则桌面/手机全流程。通过前自动重跑本轮修复前的场景，缺失/失败不能绕过。", ExperienceArgs,
@@ -460,12 +524,7 @@ async def report_experience(ctx: ToolContext, args: ExperienceArgs):
     # 12-call budget and restart in an isolated browser; replay cannot mutate a game.
     if args.passed:
         for scenario in ctx.state.get("regression_scenarios", []):
-            current_revision = ctx.services.storage.game_revision(ctx.project_id)
-            existing = next((entry for entry in ctx.state.get("playtests", {}).values()
-                if scenario_key(entry.get("scenario")) == scenario_key(scenario) and entry["revision"] == current_revision), None)
-            if existing is None:
-                await play_game(ctx, PlayScenario.model_validate(scenario))
-                existing = next(entry for entry in reversed(list(ctx.state["playtests"].values())) if scenario_key(entry.get("scenario")) == scenario_key(scenario))
+            existing = await regression_evidence(ctx, scenario)
             if existing["id"] not in {entry["id"] for entry in entries}:
                 entries.append(existing)
     else:
@@ -477,7 +536,16 @@ async def report_experience(ctx: ToolContext, args: ExperienceArgs):
                 entries.append(get_evidence(ctx, entry["id"]))
     # Automatic replay awaits browser work; earlier records may have become stale
     # while a later scenario ran. Never bind those records to the newest revision.
-    entries = [get_evidence(ctx, entry["id"]) for entry in entries]
+    for entry in entries:
+        if entry["id"] in ctx.state.get("playtests", {}):
+            get_evidence(ctx, entry["id"])
+        else:
+            try:
+                verify_capture(ctx, entry)
+            except (OSError, ValueError, KeyError) as error:
+                raise ToolFailure(f"复用的试玩证据已失效：{error}") from None
+            if entry["revision"] != ctx.services.storage.game_revision(ctx.project_id):
+                raise ToolFailure("复用的试玩证据对应旧工程版本，请重新试玩")
     coverage = (ctx.state.get("acceptance") or {}).get("web_coverage") or WebCoverage().model_dump()
     if args.passed:
         if any(issue.severity in {"blocker", "major"} for issue in args.issues):

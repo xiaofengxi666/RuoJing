@@ -160,6 +160,49 @@ def test_unconfirmed_scaffold_is_not_repeated_over_user_source(tmp_path, monkeyp
         svc.preview.close()
 
 
+@pytest.mark.parametrize("edit_entry", [False, True], ids=["resume", "preserve-user-edit"])
+def test_plugin_starter_retry_after_partial_write(tmp_path, monkeypatch, edit_entry):
+    files = {"already.txt": "first", "remaining.txt": "second", "index.html": "<p>插件入口</p>"}
+    kind = dict(key="demo", name="示例", engine="web", files=files)
+    with client(tmp_path, monkeypatch) as http:
+        plugin = http.post("/api/extensions/plugins", json={
+            "name": "示例插件", "description": "初始化项目", "project_types": [kind],
+        }).json()
+        body = {**PROJECT, "plugin_type": plugin["id"] + "/demo", "request_id": "starter-retry"}
+        store = http.app.state.services.storage
+        write = store.write_game_files
+
+        def interrupt(pid, writes, **kwargs):
+            # Simulate a process stopping after its first atomic file replacement.
+            write(pid, [item for item in writes if item[0] == "already.txt"], **kwargs)
+            raise OSError("模拟安装中断")
+
+        monkeypatch.setattr(store, "write_game_files", interrupt)
+        assert http.post("/api/projects", json=body).status_code == 400
+        project, = http.get("/api/projects").json()
+        game = store.game_dir(project["id"])
+        assert (game / "already.txt").read_text("utf-8") == "first"
+        assert not (game / "remaining.txt").exists()
+        if edit_entry:
+            (game / "index.html").write_text("用户编辑的入口", "utf-8")
+        (game / "notes.txt").write_text("用户笔记", "utf-8")
+        http.delete("/api/extensions/plugins/" + plugin["id"], params={"version": plugin["version"]}).raise_for_status()
+
+    with client(tmp_path, monkeypatch) as restarted:
+        retry = restarted.post("/api/projects", json=body)
+        if edit_entry:
+            assert retry.status_code == 409 and "index.html" in retry.text
+            assert (game / "index.html").read_text("utf-8") == "用户编辑的入口"
+            assert not (game / "remaining.txt").exists()
+        else:
+            retry.raise_for_status()
+            assert retry.json()["plugin_type_ready"]
+            assert {name: (game / name).read_text("utf-8") for name in files} == files
+            assert restarted.post("/api/projects", json=body).json()["id"] == project["id"]
+        assert [p["id"] for p in restarted.get("/api/projects").json()] == [project["id"]]
+        assert (game / "notes.txt").read_text("utf-8") == "用户笔记"
+
+
 def test_upload_api_retries_conflicts_and_deleted_bytes(tmp_path, monkeypatch):
     with client(tmp_path, monkeypatch) as http:
         pid = http.post("/api/projects", json=PROJECT).json()["id"]

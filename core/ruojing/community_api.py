@@ -1,22 +1,22 @@
-"""Local community: publish projects on this machine, browse, like and comment, linked to the Vibe Pay store.
-
-There is no online service behind this; posts live in RUOJING_HOME/community.json so a single
-creator can present finished games and their storefront status in one place.
-"""
+"""Creator community and the public directory of this Core instance's released games."""
 import json
 import os
 import re
 import shutil
+import tempfile
 import threading
+from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import urlsplit
 
 from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import FileResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
+from starlette.background import BackgroundTask
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from .commerce_api import read_product, readiness
 from .events import now
+from .gallery_site import GALLERY_CSS, GALLERY_JS, gallery_page
 from .preview import game_content_type, ordinary_file
 from .promo import CoverChoice
 from .storage import _write_json, new_id
@@ -265,7 +265,7 @@ def publish_release(post_id: str, body: ReleaseIn, request: Request):
     from .community_release_artifacts import create_release_snapshot
     metadata = create_release_snapshot(request.app.state.services.storage, project_id, body.expected_revision,
         body.scope, destination, body.cover, title=title, description=description)
-    release = {"id": release_id, "revision": metadata["revision"],
+    release = {"id": release_id, "revision": metadata["revision"], "title": title, "description": description,
                "source_revision": metadata["source_revision"], "scope": metadata["scope"],
                "created_at": now(), "files": metadata["files"], **({"cover": metadata["cover"]} if metadata.get("cover") else {})}
     release_size = sum(item.get("size", 0) for item in metadata["files"])
@@ -289,6 +289,27 @@ def publish_release(post_id: str, body: ReleaseIn, request: Request):
         shutil.rmtree(destination, ignore_errors=True)
         raise
     return _view(request, post, data)
+
+
+@router.get("/posts/{post_id}/releases/{release_id}/download")
+def download_player_release(post_id: str, release_id: str, request: Request):
+    from .community_release_artifacts import write_player_zip
+    post = _post(_read(_path(request)), _post_id(post_id))
+    release = _release_record(post, release_id)
+    root = _release_root(request) / post_id / release_id
+    with tempfile.NamedTemporaryFile(suffix=".zip", delete=False) as output:
+        archive = Path(output.name)
+    try:
+        write_player_zip(archive, root, release)
+        return FileResponse(archive, media_type="application/zip",
+            filename=f"{post_id}-{release['version']}-player.zip",
+            background=BackgroundTask(archive.unlink, missing_ok=True))
+    except (OSError, ValueError) as error:
+        archive.unlink(missing_ok=True)
+        raise HTTPException(409, "无法读取完整的已发布版本，请检查发布快照") from error
+    except BaseException:
+        archive.unlink(missing_ok=True)
+        raise
 
 
 @router.delete("/posts/{post_id}", status_code=204)
@@ -338,6 +359,79 @@ def add_comment(post_id: str, body: CommentIn, request: Request):
     return {**comment, "author": AUTHOR}
 
 
+class _ReleasedPageMetadata(HTMLParser):
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.title = ""
+        self.description = ""
+        self._in_title = False
+
+    def handle_starttag(self, tag, attrs):
+        values = dict(attrs)
+        if tag == "title":
+            self._in_title = True
+        elif tag == "meta" and values.get("name", "").lower() == "description":
+            self.description = values.get("content", "")
+
+    def handle_endtag(self, tag):
+        if tag == "title":
+            self._in_title = False
+
+    def handle_data(self, data):
+        if self._in_title:
+            self.title += data
+
+
+def _gallery_game(root: Path, post_id: str, release: dict):
+    entry = f"{post_id}/releases/{release['id']}/"
+    title, description = release.get("title"), release.get("description")
+    if title is None or description is None:
+        # Older releases stored the approved copy only in the generated landing page.
+        try:
+            page = ordinary_file(root / post_id / release["id"], "index.html").read_text("utf-8")
+        except (OSError, ValueError):
+            return None
+        metadata = _ReleasedPageMetadata()
+        metadata.feed(page)
+        if not metadata.title:
+            return None
+        title = metadata.title
+        description = metadata.description
+    return {"title": title, "description": description, "scope": release["scope"], "revision": release["revision"],
+            "entry": entry, "cover": entry + "cover.jpg" if release.get("cover") else None}
+
+
+@public_router.get("/community/play", include_in_schema=False)
+def gallery_redirect(request: Request):
+    address = f"{_public_base(request)}/community/play/"
+    if request.url.query:
+        address += "?" + request.url.query
+    return RedirectResponse(address, status_code=302)
+
+
+@public_router.get("/community/play/", response_class=HTMLResponse)
+def public_gallery(request: Request):
+    posts = [post for post in _read(_path(request))["posts"] if post.get("releases")]
+    posts.sort(key=lambda post: post["releases"][-1]["created_at"], reverse=True)
+    root = _release_root(request)
+    games = []
+    for post in posts:
+        game = _gallery_game(root, post["id"], post["releases"][-1])
+        if game:
+            games.append(game)
+    return gallery_page("社区作品", "选择一个已发布的游戏，直接在浏览器中试玩。", games)
+
+
+@public_router.get("/community/play/gallery.css", include_in_schema=False)
+def public_gallery_styles():
+    return Response(GALLERY_CSS, media_type="text/css")
+
+
+@public_router.get("/community/play/gallery.js", include_in_schema=False)
+def public_gallery_script():
+    return Response(GALLERY_JS, media_type="text/javascript")
+
+
 @public_router.get("/community/play/{post_id}")
 @public_router.get("/community/play/{post_id}/")
 def share_current(post_id: str, request: Request):
@@ -370,4 +464,15 @@ def read_release_asset(post_id: str, release_id: str, asset: str, request: Reque
         source = ordinary_file(_release_root(request) / post_id / release_id, asset)
     except (ValueError, OSError):
         raise HTTPException(404, "作品资源不存在") from None
+    if asset == "index.html":
+        # Only the trusted landing page is enhanced. Downloads keep the static snapshot.
+        document = source.read_text("utf-8").replace("</head>",
+            '<link rel="stylesheet" href="/community/play/sdk/player.css">'
+            '<script src="/community/play/sdk/host.js"></script></head>', 1)
+        document = document.replace('sandbox="allow-scripts allow-same-origin allow-pointer-lock"',
+                                    'sandbox="allow-scripts allow-pointer-lock"', 1)
+        document = document.replace('<a href="./play/index.html">全屏玩</a>',
+                                    '<button type="button" id="player-fullscreen">全屏玩</button>', 1)
+        document = document.replace("<body><main>", '<body><main><a href="/community/play/">← 社区作品</a>', 1)
+        return HTMLResponse(document)
     return FileResponse(source, media_type=game_content_type(source), content_disposition_type="inline")

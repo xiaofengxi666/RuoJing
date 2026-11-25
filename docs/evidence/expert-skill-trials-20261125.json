@@ -1,0 +1,2359 @@
+{
+  "date": "2026-11-25",
+  "validation": {
+    "targeted_passed": {"handoff": 33, "benchmarks_skill_evolution_input_and_runtime_snapshots": 144},
+    "previous_full_suite": {
+      "source_sha256": "d3c0e83082fec0b9348c0cfdb413c57b5d7ea48252777b68ebddd700aff5c19c",
+      "passed": 2968, "failed": 32, "skipped": 6,
+      "failed_node_ids_retested_and_passed_on_workspace": 32
+    },
+    "latest_full_suite": {
+      "source_sha256": "2ecc3d51e8693d665ebf8e199058bd0999cf5a621b3fe4a4fd79311ca634a70a",
+      "passed": 3022, "failed": 1, "skipped": 6,
+      "failed_node_id": "tests/test_runtime_snapshots.py::test_runtime_tool_schema_snapshot",
+      "workspace_rerun_passed": true,
+      "single_file_control": {
+        "source_sha256": "c499429071e7479b6dc540b66a9c781a42f8911112eb3263222988f6bdb8868e",
+        "replacement": "core/tests/snapshots/runtime_tool_schemas.json",
+        "json_change": "Added owned_files to the task schema for submit_plan.",
+        "other_files_verified_identical": 2157,
+        "runtime_snapshot_module_passed": 6
+      },
+      "skipped_node_retested_and_passed_with_local_three_js": "tests/test_character_web_editing.py::test_actual_three_viewer_transforms_match_each_saved_vertex"
+    }
+  },
+  "cases": {
+    "model_calls": 0,
+    "results": {
+      "freight": {
+        "faulty": {
+          "revision": "a654f52a2d4b06d9040fb937792dafd22c18560c5394f52c12a2c09d0c83294a",
+          "qa_passed": false,
+          "routes": [
+            {
+              "route": "quote-5",
+              "device": "desktop",
+              "passed": true,
+              "checks": 16,
+              "failed": 0
+            },
+            {
+              "route": "quote-4",
+              "device": "desktop",
+              "passed": true,
+              "checks": 16,
+              "failed": 0
+            },
+            {
+              "route": "repeat-purchase",
+              "device": "desktop",
+              "passed": false,
+              "checks": 8,
+              "failed": 2
+            },
+            {
+              "route": "quote-5",
+              "device": "mobile",
+              "passed": true,
+              "checks": 16,
+              "failed": 0
+            },
+            {
+              "route": "quote-4",
+              "device": "mobile",
+              "passed": true,
+              "checks": 16,
+              "failed": 0
+            },
+            {
+              "route": "repeat-purchase",
+              "device": "mobile",
+              "passed": false,
+              "checks": 8,
+              "failed": 2
+            }
+          ]
+        },
+        "repaired": {
+          "revision": "b8d12331009b936487c5dcb4cca17d25022c1ddaf9b2be09809b3f26a5716a1f",
+          "qa_passed": true,
+          "routes": [
+            {
+              "route": "quote-5",
+              "device": "desktop",
+              "passed": true,
+              "checks": 16,
+              "failed": 0
+            },
+            {
+              "route": "quote-4",
+              "device": "desktop",
+              "passed": true,
+              "checks": 16,
+              "failed": 0
+            },
+            {
+              "route": "repeat-purchase",
+              "device": "desktop",
+              "passed": true,
+              "checks": 8,
+              "failed": 0
+            },
+            {
+              "route": "quote-5",
+              "device": "mobile",
+              "passed": true,
+              "checks": 16,
+              "failed": 0
+            },
+            {
+              "route": "quote-4",
+              "device": "mobile",
+              "passed": true,
+              "checks": 16,
+              "failed": 0
+            },
+            {
+              "route": "repeat-purchase",
+              "device": "mobile",
+              "passed": true,
+              "checks": 8,
+              "failed": 0
+            }
+          ]
+        }
+      },
+      "bridge": {
+        "faulty": {
+          "revision": "b040507039ee37ba0426ad28c6f1e3d116877cf8e7bb305ee5a31a9fbd6fa1b0",
+          "qa_passed": false,
+          "routes": [
+            {
+              "route": "从桥沿普通短跳到对岸",
+              "device": "desktop",
+              "passed": false,
+              "checks": 5,
+              "failed": 2
+            },
+            {
+              "route": "不跳走出桥沿后返回起点",
+              "device": "desktop",
+              "passed": true,
+              "checks": 4,
+              "failed": 0
+            }
+          ]
+        },
+        "repaired": {
+          "revision": "e673021053119fa2e5d720513bfbedcd7c72ba87b9ff683375c90cc6b8c8b073",
+          "qa_passed": true,
+          "routes": [
+            {
+              "route": "从桥沿普通短跳到对岸",
+              "device": "desktop",
+              "passed": true,
+              "checks": 5,
+              "failed": 0
+            },
+            {
+              "route": "不跳走出桥沿后返回起点",
+              "device": "desktop",
+              "passed": true,
+              "checks": 4,
+              "failed": 0
+            }
+          ]
+        }
+      },
+      "menu": {
+        "faulty": {
+          "revision": "93b20d67ca37229fbbeed5e82ae23dc3ebd4b26f28eb1c698bb7014896334c52",
+          "qa_passed": false,
+          "routes": [
+            {
+              "route": "菜单确认键与下一次搬箱",
+              "device": "desktop",
+              "passed": false,
+              "checks": 7,
+              "failed": 3
+            },
+            {
+              "route": "取消菜单后正常搬箱",
+              "device": "desktop",
+              "passed": true,
+              "checks": 5,
+              "failed": 0
+            }
+          ]
+        },
+        "repaired": {
+          "revision": "03a950363cc6e01f6db2f0b6f2da261bc5bff794a5a98ce5ff01eef44f6a78e0",
+          "qa_passed": true,
+          "routes": [
+            {
+              "route": "菜单确认键与下一次搬箱",
+              "device": "desktop",
+              "passed": true,
+              "checks": 7,
+              "failed": 0
+            },
+            {
+              "route": "取消菜单后正常搬箱",
+              "device": "desktop",
+              "passed": true,
+              "checks": 5,
+              "failed": 0
+            }
+          ]
+        }
+      }
+    }
+  },
+  "controlled_handoff": {
+    "provider": "scripted",
+    "browser": "Chromium",
+    "pairs": [
+      {
+        "candidate_first": false,
+        "initial_revision": "7251627a75a14d003e16fa3a783b6b8a1a95ab60899078bae24925c7e31a8227",
+        "arms": {
+          "off": {
+            "run": "run_5d5eb1cd5d10",
+            "metrics": {
+              "first_reports": {
+                "qa": {
+                  "seconds": 7.286,
+                  "task_id": "check"
+                }
+              },
+              "review_count": 0,
+              "rework_tasks": 2,
+              "rework_task_ids": [
+                "fix1_level_designer",
+                "fix1_web_engineer"
+              ],
+              "advisory_tokens": 0
+            },
+            "simulated_usage": {
+              "prompt_tokens": 190,
+              "completion_tokens": 95
+            }
+          },
+          "on": {
+            "run": "run_37f055d71dcb",
+            "metrics": {
+              "first_reports": {
+                "producer": {
+                  "seconds": 1.427,
+                  "task_id": "bridge"
+                }
+              },
+              "review_count": 1,
+              "rework_tasks": 0,
+              "rework_task_ids": [],
+              "advisory_tokens": 15
+            },
+            "simulated_usage": {
+              "prompt_tokens": 130,
+              "completion_tokens": 65
+            }
+          }
+        }
+      },
+      {
+        "candidate_first": true,
+        "initial_revision": "7251627a75a14d003e16fa3a783b6b8a1a95ab60899078bae24925c7e31a8227",
+        "arms": {
+          "off": {
+            "run": "run_9a5820176d99",
+            "metrics": {
+              "first_reports": {
+                "qa": {
+                  "seconds": 7.042,
+                  "task_id": "check"
+                }
+              },
+              "review_count": 0,
+              "rework_tasks": 2,
+              "rework_task_ids": [
+                "fix1_level_designer",
+                "fix1_web_engineer"
+              ],
+              "advisory_tokens": 0
+            },
+            "simulated_usage": {
+              "prompt_tokens": 190,
+              "completion_tokens": 95
+            }
+          },
+          "on": {
+            "run": "run_1d105b9f21a5",
+            "metrics": {
+              "first_reports": {
+                "producer": {
+                  "seconds": 1.518,
+                  "task_id": "bridge"
+                }
+              },
+              "review_count": 1,
+              "rework_tasks": 0,
+              "rework_task_ids": [],
+              "advisory_tokens": 15
+            },
+            "simulated_usage": {
+              "prompt_tokens": 130,
+              "completion_tokens": 65
+            }
+          }
+        }
+      },
+      {
+        "candidate_first": false,
+        "initial_revision": "7251627a75a14d003e16fa3a783b6b8a1a95ab60899078bae24925c7e31a8227",
+        "arms": {
+          "off": {
+            "run": "run_3b0e6242029f",
+            "metrics": {
+              "first_reports": {
+                "qa": {
+                  "seconds": 7.064,
+                  "task_id": "check"
+                }
+              },
+              "review_count": 0,
+              "rework_tasks": 2,
+              "rework_task_ids": [
+                "fix1_level_designer",
+                "fix1_web_engineer"
+              ],
+              "advisory_tokens": 0
+            },
+            "simulated_usage": {
+              "prompt_tokens": 190,
+              "completion_tokens": 95
+            }
+          },
+          "on": {
+            "run": "run_928e2655cb1b",
+            "metrics": {
+              "first_reports": {
+                "producer": {
+                  "seconds": 1.404,
+                  "task_id": "bridge"
+                }
+              },
+              "review_count": 1,
+              "rework_tasks": 0,
+              "rework_task_ids": [],
+              "advisory_tokens": 15
+            },
+            "simulated_usage": {
+              "prompt_tokens": 130,
+              "completion_tokens": 65
+            }
+          }
+        }
+      }
+    ]
+  },
+  "live_handoff": {
+    "model": "qwen3.7-plus-2026-05-26",
+    "source_snapshot": "d3c0e83082fec0b9348c0cfdb413c57b5d7ea48252777b68ebddd700aff5c19c",
+    "live_roles": [
+      "producer handoff review",
+      "web engineer"
+    ],
+    "controlled_roles": [
+      "planning",
+      "specification writers",
+      "QA using real browser evidence"
+    ],
+    "per_arm": {
+      "max_requests": 20,
+      "max_tokens": 600000,
+      "seconds": 660
+    },
+    "pairs": [
+      {
+        "pair": 1,
+        "arms": {
+          "off": {
+            "run_id": "run_8e771398e140",
+            "initial_revision": "7251627a75a14d003e16fa3a783b6b8a1a95ab60899078bae24925c7e31a8227",
+            "final_revision": "053271475dfe4cef5a01e1a5376c6f8b639791237f68575e36fba83f4bd39790",
+            "received": false,
+            "first_reports": {},
+            "engineer_first_write_seconds": 45.205,
+            "started_repair_tasks": [],
+            "review_tokens": 0,
+            "requests": 9,
+            "usage": {
+              "prompt_tokens": 172413,
+              "completion_tokens": 5238
+            },
+            "qa": [
+              {
+                "task": "check",
+                "passed": true
+              }
+            ],
+            "final_configuration": {
+              "reach": 2.8,
+              "gap": 2.5
+            },
+            "final_routes": [
+              {
+                "route": "从桥沿普通短跳到对岸",
+                "passed": true
+              },
+              {
+                "route": "不跳走出桥沿后返回起点",
+                "passed": true
+              }
+            ]
+          },
+          "on": {
+            "run_id": "run_364bc0163903",
+            "initial_revision": "7251627a75a14d003e16fa3a783b6b8a1a95ab60899078bae24925c7e31a8227",
+            "final_revision": "862d40cbe29c7f637ecaaace8968a64835f7e74b1e1a66e0eae4dca779c6d9b1",
+            "received": true,
+            "first_reports": {
+              "producer": {
+                "seconds": 20.008,
+                "task_id": "bridge"
+              }
+            },
+            "engineer_first_write_seconds": 56.348,
+            "started_repair_tasks": [],
+            "review_tokens": 1488,
+            "requests": 9,
+            "usage": {
+              "prompt_tokens": 171578,
+              "completion_tokens": 4580
+            },
+            "qa": [
+              {
+                "task": "check",
+                "passed": true
+              }
+            ],
+            "final_configuration": {
+              "reach": 2.8,
+              "gap": 2.5
+            },
+            "final_routes": [
+              {
+                "route": "从桥沿普通短跳到对岸",
+                "passed": true
+              },
+              {
+                "route": "不跳走出桥沿后返回起点",
+                "passed": true
+              }
+            ]
+          }
+        }
+      },
+      {
+        "pair": 2,
+        "arms": {
+          "off": {
+            "run_id": "run_05da7d04e6f5",
+            "initial_revision": "7251627a75a14d003e16fa3a783b6b8a1a95ab60899078bae24925c7e31a8227",
+            "final_revision": "0d89813bf125f3b2a1b9de6c3224f3c7e466814559fae4b5fdb155fb26af129e",
+            "received": false,
+            "first_reports": {},
+            "engineer_first_write_seconds": 42.263,
+            "started_repair_tasks": [],
+            "review_tokens": 0,
+            "requests": 11,
+            "usage": {
+              "prompt_tokens": 220090,
+              "completion_tokens": 9423
+            },
+            "qa": [
+              {
+                "task": "check",
+                "passed": true
+              }
+            ],
+            "final_configuration": {
+              "reach": 2.8,
+              "gap": 2.5
+            },
+            "final_routes": [
+              {
+                "route": "从桥沿普通短跳到对岸",
+                "passed": true
+              },
+              {
+                "route": "不跳走出桥沿后返回起点",
+                "passed": true
+              }
+            ]
+          },
+          "on": {
+            "run_id": "run_7c78e0efd147",
+            "initial_revision": "7251627a75a14d003e16fa3a783b6b8a1a95ab60899078bae24925c7e31a8227",
+            "final_revision": "862d40cbe29c7f637ecaaace8968a64835f7e74b1e1a66e0eae4dca779c6d9b1",
+            "received": true,
+            "first_reports": {
+              "producer": {
+                "seconds": 29.581,
+                "task_id": "bridge"
+              }
+            },
+            "engineer_first_write_seconds": 55.618,
+            "started_repair_tasks": [],
+            "review_tokens": 1671,
+            "requests": 11,
+            "usage": {
+              "prompt_tokens": 215328,
+              "completion_tokens": 5282
+            },
+            "qa": [
+              {
+                "task": "check",
+                "passed": true
+              }
+            ],
+            "final_configuration": {
+              "reach": 2.8,
+              "gap": 2.5
+            },
+            "final_routes": [
+              {
+                "route": "从桥沿普通短跳到对岸",
+                "passed": true
+              },
+              {
+                "route": "不跳走出桥沿后返回起点",
+                "passed": true
+              }
+            ]
+          }
+        }
+      },
+      {
+        "pair": 3,
+        "arms": {
+          "off": {
+            "run_id": "run_bc6fdb5a3604",
+            "initial_revision": "7251627a75a14d003e16fa3a783b6b8a1a95ab60899078bae24925c7e31a8227",
+            "final_revision": "af616c4b760a325b0f4d54e33038a2d14076a97a95bc9c834b910074d8bac06a",
+            "received": false,
+            "first_reports": {},
+            "engineer_first_write_seconds": 39.157,
+            "started_repair_tasks": [],
+            "review_tokens": 0,
+            "requests": 9,
+            "usage": {
+              "prompt_tokens": 171327,
+              "completion_tokens": 8103
+            },
+            "qa": [
+              {
+                "task": "check",
+                "passed": true
+              }
+            ],
+            "final_configuration": {
+              "reach": 2.8,
+              "gap": 2.5
+            },
+            "final_routes": [
+              {
+                "route": "从桥沿普通短跳到对岸",
+                "passed": true
+              },
+              {
+                "route": "不跳走出桥沿后返回起点",
+                "passed": true
+              }
+            ]
+          },
+          "on": {
+            "run_id": "run_47f5e0a03823",
+            "initial_revision": "7251627a75a14d003e16fa3a783b6b8a1a95ab60899078bae24925c7e31a8227",
+            "final_revision": "862d40cbe29c7f637ecaaace8968a64835f7e74b1e1a66e0eae4dca779c6d9b1",
+            "received": true,
+            "first_reports": {
+              "producer": {
+                "seconds": 18.847,
+                "task_id": "bridge"
+              }
+            },
+            "engineer_first_write_seconds": 65.953,
+            "started_repair_tasks": [],
+            "review_tokens": 1445,
+            "requests": 11,
+            "usage": {
+              "prompt_tokens": 222231,
+              "completion_tokens": 5992
+            },
+            "qa": [
+              {
+                "task": "check",
+                "passed": true
+              }
+            ],
+            "final_configuration": {
+              "reach": 2.8,
+              "gap": 2.5
+            },
+            "final_routes": [
+              {
+                "route": "从桥沿普通短跳到对岸",
+                "passed": true
+              },
+              {
+                "route": "不跳走出桥沿后返回起点",
+                "passed": true
+              }
+            ]
+          }
+        }
+      }
+    ]
+  },
+  "web_skill": {
+    "model": "qwen3.7-plus-2026-05-26",
+    "source_snapshot": "860b34702097fc9542b6ded2cd6002f3a02b3843fd0db9bdcd80d92cdd2fa547",
+    "primary_metric": "completed within budget and independent browser oracle passed",
+    "per_arm": {
+      "max_requests": 36,
+      "max_tokens": 600000,
+      "seconds": 660
+    },
+    "replay_grader_sha256": "1d2f2f97280eafc364a7641500cefd08fd742f6d604b54835728c00f7b3f7a9d",
+    "model_calls_for_replay": 0,
+    "pause_negative_control": {
+      "injected_fault": "Touching a direction during pause moves the player.",
+      "model_calls": 0,
+      "passed": false,
+      "failed_checks": [
+        "mobile/pause/down",
+        "mobile/pause/ignore-while-paused",
+        "mobile/pause/keep-moves",
+        "mobile/pause/paused-y"
+      ]
+    },
+    "tool_observations": {
+      "create-grid": {
+        "baseline_request_purposes": {"task": 10, "review_playtest": 2},
+        "candidate_request_purposes": {"task": 17, "review_playtest": 2},
+        "candidate_tool_failure": {"tool": "review_playtest", "error_code": "EXECUTION_FAILED", "cause": "The focus style edit changed the revision of the game after the playtest."}
+      },
+      "add-pause": {
+        "baseline_request_purposes": {"task": 9},
+        "candidate_request_purposes": {"task": 15, "review_playtest": 1},
+        "candidate_play_game_calls": 5,
+        "candidate_playtest_executions": 4,
+        "candidate_tool_failure": {"tool": "play_game", "error_code": "INVALID_ARGUMENTS", "cause": "allow_blocked was placed inside expect instead of on the playtest step."}
+      }
+    },
+    "records": [
+      {
+        "case": "create-grid",
+        "arm": "baseline",
+        "run_id": "run_18cf7e09a667",
+        "received_by": "web_engineer",
+        "version": 2,
+        "initial_revision": "7b1c3c74e929f9b2ed0586ed18bb87717a9216e6531558744468cefbe1e8300d",
+        "final_revision": "60ed017f34c0c6bc3cbc65e7bc9d0430df9fc5405f8e25007efb09da6e3a1224",
+        "status": "completed",
+        "original_success": true,
+        "original_checks": [
+          40,
+          40
+        ],
+        "replay_checks": [
+          40,
+          40
+        ],
+        "requests": 12,
+        "usage": {
+          "prompt_tokens": 270561,
+          "completion_tokens": 15957
+        },
+        "generation_seconds": 299.578,
+        "elapsed_seconds": 313.234
+      },
+      {
+        "case": "create-grid",
+        "arm": "candidate",
+        "run_id": "run_c6b345fc3fcb",
+        "received_by": "web_engineer",
+        "version": 3,
+        "initial_revision": "7b1c3c74e929f9b2ed0586ed18bb87717a9216e6531558744468cefbe1e8300d",
+        "final_revision": "8a3ff27cb365a129a5be52be29f8f65adbcef4e0674e9919a4bc8a636fe7180f",
+        "status": "completed",
+        "original_success": true,
+        "original_checks": [
+          40,
+          40
+        ],
+        "replay_checks": [
+          40,
+          40
+        ],
+        "requests": 19,
+        "usage": {
+          "prompt_tokens": 485999,
+          "completion_tokens": 21017
+        },
+        "generation_seconds": 396.516,
+        "elapsed_seconds": 406.109
+      },
+      {
+        "case": "add-pause",
+        "arm": "baseline",
+        "run_id": "run_2ca8325cba8e",
+        "received_by": "web_engineer",
+        "version": 2,
+        "initial_revision": "f02117e9adb5aa400fe3ebdcb0bb5d1ee6034f8c8dfb35217ed2a3300a7e7563",
+        "final_revision": "f810ab3f1715f88c56538b89a12af821a495fa6afaaec7bd8a20cfc5b152d629",
+        "status": "completed",
+        "original_success": true,
+        "original_checks": [
+          66,
+          66
+        ],
+        "replay_checks": [
+          70,
+          70
+        ],
+        "requests": 9,
+        "usage": {
+          "prompt_tokens": 189318,
+          "completion_tokens": 5143
+        },
+        "generation_seconds": 139.844,
+        "elapsed_seconds": 165.343
+      },
+      {
+        "case": "add-pause",
+        "arm": "candidate",
+        "run_id": "run_dd5ed677071c",
+        "received_by": "web_engineer",
+        "version": 3,
+        "initial_revision": "f02117e9adb5aa400fe3ebdcb0bb5d1ee6034f8c8dfb35217ed2a3300a7e7563",
+        "final_revision": "0805558652cecf9eb398cae342ea5062ae6f14681e36183d29a391acd9911510",
+        "status": "completed",
+        "original_success": false,
+        "original_checks": [
+          58,
+          66
+        ],
+        "replay_checks": [
+          70,
+          70
+        ],
+        "requests": 16,
+        "usage": {
+          "prompt_tokens": 388294,
+          "completion_tokens": 9116
+        },
+        "generation_seconds": 189.438,
+        "elapsed_seconds": 214.25
+      },
+      {
+        "case": "fix-mobile-layout",
+        "arm": "candidate",
+        "run_id": "run_e30dfe9d5521",
+        "received_by": "web_engineer",
+        "version": 3,
+        "initial_revision": "c9e044892fcea21ecf3c82a2013f074046c1dfb1ca0e2f7db61d997bfb9dd5ee",
+        "final_revision": "eb14075883c0bbc4d9369820d550c8a8341c7285e2c7781f3df5e1e24d44f3c5",
+        "status": "completed",
+        "original_success": true,
+        "original_checks": [
+          40,
+          40
+        ],
+        "replay_checks": [
+          40,
+          40
+        ],
+        "requests": 9,
+        "usage": {
+          "prompt_tokens": 159093,
+          "completion_tokens": 5353
+        },
+        "generation_seconds": 114.75,
+        "elapsed_seconds": 133.968
+      },
+      {
+        "case": "fix-mobile-layout",
+        "arm": "baseline",
+        "run_id": "run_9225969924e5",
+        "received_by": "web_engineer",
+        "version": 2,
+        "initial_revision": "c9e044892fcea21ecf3c82a2013f074046c1dfb1ca0e2f7db61d997bfb9dd5ee",
+        "final_revision": "4be3cc9f2015ebd32447a741cffc39d8374dcfb12dae97a1fce89625e21a9099",
+        "status": "completed",
+        "original_success": true,
+        "original_checks": [
+          40,
+          40
+        ],
+        "replay_checks": [
+          40,
+          40
+        ],
+        "requests": 10,
+        "usage": {
+          "prompt_tokens": 190366,
+          "completion_tokens": 13173
+        },
+        "generation_seconds": 243.5,
+        "elapsed_seconds": 261.25
+      },
+      {
+        "case": "fix-restart",
+        "arm": "baseline",
+        "run_id": "run_ab728f1d9106",
+        "received_by": "web_engineer",
+        "version": 2,
+        "initial_revision": "8cba65e23158683ebc0f635bc3e381e9e96f3077d9f93a74d91a3939112bb2f1",
+        "final_revision": "6e72799cfe41307e4c4d77e54c1db091319b02e0bae8ce94e01a80a73de20f61",
+        "status": "completed",
+        "original_success": true,
+        "original_checks": [
+          40,
+          40
+        ],
+        "replay_checks": [
+          40,
+          40
+        ],
+        "requests": 8,
+        "usage": {
+          "prompt_tokens": 151983,
+          "completion_tokens": 3205
+        },
+        "generation_seconds": 99.937,
+        "elapsed_seconds": 119.828
+      },
+      {
+        "case": "fix-restart",
+        "arm": "candidate",
+        "run_id": "run_25aa4c9d86b9",
+        "received_by": "web_engineer",
+        "version": 3,
+        "initial_revision": "8cba65e23158683ebc0f635bc3e381e9e96f3077d9f93a74d91a3939112bb2f1",
+        "final_revision": "6e72799cfe41307e4c4d77e54c1db091319b02e0bae8ce94e01a80a73de20f61",
+        "status": "completed",
+        "original_success": true,
+        "original_checks": [
+          40,
+          40
+        ],
+        "replay_checks": [
+          40,
+          40
+        ],
+        "requests": 9,
+        "usage": {
+          "prompt_tokens": 170176,
+          "completion_tokens": 3414
+        },
+        "generation_seconds": 83.609,
+        "elapsed_seconds": 101.344
+      },
+      {
+        "case": "extend-input-module",
+        "arm": "candidate",
+        "run_id": "run_8e8f42941ed6",
+        "received_by": "web_engineer",
+        "version": 3,
+        "initial_revision": "48ab64371bdc7fe116c3c16b01828a166b0781d3d4de40b934400b3130e46931",
+        "final_revision": "54defe0f0a4c818fb6430bd9abc7e9cfd5f2c9ccda716d27fdb6a17e7f58154e",
+        "status": "completed",
+        "original_success": true,
+        "original_checks": [
+          64,
+          64
+        ],
+        "replay_checks": [
+          64,
+          64
+        ],
+        "requests": 9,
+        "usage": {
+          "prompt_tokens": 174955,
+          "completion_tokens": 3949
+        },
+        "generation_seconds": 91.328,
+        "elapsed_seconds": 113.735
+      },
+      {
+        "case": "extend-input-module",
+        "arm": "baseline",
+        "run_id": "run_2d255716c064",
+        "received_by": "web_engineer",
+        "version": 2,
+        "initial_revision": "48ab64371bdc7fe116c3c16b01828a166b0781d3d4de40b934400b3130e46931",
+        "final_revision": "87d127984597d0cc3d533f4052cf5cc01c67730941d7917aa73473f0749caab7",
+        "status": "completed",
+        "original_success": true,
+        "original_checks": [
+          64,
+          64
+        ],
+        "replay_checks": [
+          64,
+          64
+        ],
+        "requests": 9,
+        "usage": {
+          "prompt_tokens": 172845,
+          "completion_tokens": 3526
+        },
+        "generation_seconds": 86.687,
+        "elapsed_seconds": 109.922
+      }
+    ]
+  },
+  "next_round": {
+    "date": "2026-11-25",
+    "specialist_holdouts": {
+      "raw": ".validation/expert-next-20261125/holdout-qa/report.json",
+      "author_requests": 3,
+      "results": {
+        "beacon": {
+          "model": "qwen3.7-plus-2026-05-26",
+          "role": "level_designer",
+          "usage": {
+            "prompt_tokens": 547,
+            "completion_tokens": 2029
+          },
+          "role_sha": "a4f59fcb0a61891f342121df2293a98854883a5568f09b44dd038dd5b34f4e2c",
+          "routes_sha": "3bed3cd2d36030bb75eca5b75ce675c6cdcc5a20dfd94ecea3990e4ff53c888b",
+          "raw": ".validation/expert-next-20261125/holdouts/beacon",
+          "phases": {
+            "faulty": {
+              "revision": "7f677b5ebdec80411d003b24abe38ede84bd050ab756709db3df183cde50f824",
+              "qa_passed": false,
+              "routes": [
+                {
+                  "name": "无信标直接通关",
+                  "checks": 5,
+                  "passed": true,
+                  "first_failed": null
+                },
+                {
+                  "name": "点亮信标跌落恢复",
+                  "checks": 8,
+                  "passed": false,
+                  "first_failed": {
+                    "path": "position",
+                    "expected": 1.0,
+                    "actual": 0,
+                    "step": 5
+                  }
+                }
+              ]
+            },
+            "repaired": {
+              "revision": "05e28b7a41afed028822e56c9d71b23e220c99d0539fec7ca389d00876edf51f",
+              "qa_passed": true,
+              "routes": [
+                {
+                  "name": "无信标直接通关",
+                  "checks": 5,
+                  "passed": true,
+                  "first_failed": null
+                },
+                {
+                  "name": "点亮信标跌落恢复",
+                  "checks": 8,
+                  "passed": true,
+                  "first_failed": null
+                }
+              ]
+            }
+          }
+        },
+        "fare": {
+          "model": "qwen3.7-plus-2026-05-26",
+          "role": "systems_designer",
+          "usage": {
+            "prompt_tokens": 549,
+            "completion_tokens": 2863
+          },
+          "role_sha": "87c161f1f58aa7204541b58603458b26a6f363b25de1350632c3562655a84948",
+          "routes_sha": "015b558971e387fb44bc7fff2931d62058bd43b81c548769e0b024d4ff32af4d",
+          "raw": ".validation/expert-next-20261125/holdouts/fare",
+          "phases": {
+            "faulty": {
+              "revision": "29d32351dbeaaf3e40b84cd46f8ddda7475cdadafb8b276a5bec0e7a8ac1f1c9",
+              "qa_passed": false,
+              "routes": [
+                {
+                  "name": "保守重试路线",
+                  "checks": 15,
+                  "passed": false,
+                  "first_failed": {
+                    "path": "wallet",
+                    "expected": 5.0,
+                    "actual": 2,
+                    "step": 6
+                  }
+                },
+                {
+                  "name": "直接发船路线",
+                  "checks": 9,
+                  "passed": true,
+                  "first_failed": null
+                }
+              ]
+            },
+            "repaired": {
+              "revision": "d1a8919946f6d63b831686d90e6c3fd5926e0e7bb8e7aa5159f33950126875f7",
+              "qa_passed": true,
+              "routes": [
+                {
+                  "name": "保守重试路线",
+                  "checks": 15,
+                  "passed": true,
+                  "first_failed": null
+                },
+                {
+                  "name": "直接发船路线",
+                  "checks": 9,
+                  "passed": true,
+                  "first_failed": null
+                }
+              ]
+            }
+          }
+        },
+        "undo": {
+          "model": "qwen3.7-plus-2026-05-26",
+          "role": "ux_designer",
+          "usage": {
+            "prompt_tokens": 556,
+            "completion_tokens": 1927
+          },
+          "role_sha": "f5363a1bf29d750f0a56d2c87dad6e0e898473a5595fb92bf47b571238f03686",
+          "routes_sha": "047b90caf3a786e739a6a8661ea07e5273736a5e39fc84a91defbe2b0e4bf217",
+          "raw": ".validation/expert-next-20261125/holdouts/undo",
+          "phases": {
+            "faulty": {
+              "revision": "224c572adaef2e19ca0d0c0da5254230680f3c30cc281ad390b3a7b33cf7bdfc",
+              "qa_passed": false,
+              "routes": [
+                {
+                  "name": "线性撤销与重做",
+                  "checks": 10,
+                  "passed": true,
+                  "first_failed": null
+                },
+                {
+                  "name": "分支覆盖旧重做",
+                  "checks": 10,
+                  "passed": false,
+                  "first_failed": {
+                    "path": "display",
+                    "expected": "甲甲",
+                    "actual": "甲乙",
+                    "step": 5
+                  }
+                }
+              ]
+            },
+            "repaired": {
+              "revision": "d52ba852f11133f51f3b240b130a63f198220e50370e838c3a9048a5464ea2dd",
+              "qa_passed": true,
+              "routes": [
+                {
+                  "name": "线性撤销与重做",
+                  "checks": 10,
+                  "passed": true,
+                  "first_failed": null
+                },
+                {
+                  "name": "分支覆盖旧重做",
+                  "checks": 10,
+                  "passed": true,
+                  "first_failed": null
+                }
+              ]
+            }
+          }
+        }
+      },
+      "existing_cases": {
+        "raw": ".validation/expert-next-20261125/previous-route-regression/report.json",
+        "repaired": {
+          "freight": {
+            "routes": 6,
+            "passed_checks": 80
+          },
+          "bridge": {
+            "routes": 2,
+            "passed_checks": 9
+          },
+          "menu": {
+            "routes": 2,
+            "passed_checks": 12
+          }
+        }
+      }
+    },
+    "web_v2_v4": {
+      "plan": ".validation/expert-next-20261125/web-plan.json",
+      "model": "qwen3.7-plus-2026-05-26",
+      "snapshot": "9c3d2e52afc4f17a15bc011e68f978635fd1d0be929e0f1370663f9d1b9c429f",
+      "conditions": "42d6459165f7924102abddd56d40ad658e647a7bb203ef4efc46370fdb7fdb0c",
+      "suite": "7f829d157aa00c898077c438dd1a636635e8c5365c5c5713ab67ecee0ecf421f",
+      "runtime": "6b9480b10148b6e749960c93f41d7f1a187efc0314c518ce1458a344d22d656f",
+      "tools": "08e898be7b13cd82bd8ed1df7268dba340c9e45777fe9a716a0bea40838ce936",
+      "harness": "3321d6c2ca7237749efe29ff53e51e6bc02607d473e183a9bfe7753f75eabc4c",
+      "source": "all five paired cases of the direct-connection run, one repetition",
+      "metric": "all attempted input plus output tokens in the comparison arm divided by successful deliveries",
+      "totals": {
+        "2": {
+          "attempts": 5,
+          "completed": 4,
+          "total_tokens": 1445485,
+          "tokens_per_success": 361371.25,
+          "requests": 61,
+          "named_checks": 254,
+          "elapsed_seconds": 1145.812
+        },
+        "4": {
+          "attempts": 5,
+          "completed": 5,
+          "total_tokens": 1226082,
+          "tokens_per_success": 245216.4,
+          "requests": 56,
+          "named_checks": 254,
+          "elapsed_seconds": 858.765
+        }
+      },
+      "tokens_per_success_change_percent": -32.143,
+      "lost_named_checks": 0,
+      "records": [
+        {
+          "case": "create-grid",
+          "version": 2,
+          "run": "run_95f9b578eb77",
+          "project": "prj_6fc6ea9d053d",
+          "initial": "7b1c3c74e929f9b2ed0586ed18bb87717a9216e6531558744468cefbe1e8300d",
+          "final": "efc5265f47241469b3da7a3203c66a9d64078f400e4992c22f93c8d36a44150b",
+          "raw": ".validation/expert-next-20261125/build-direct/report.json",
+          "status": "interrupted",
+          "pause_reason": "run_token_budget",
+          "successful_delivery": false,
+          "named_checks": 40,
+          "recipient": "web_engineer",
+          "requests": 19,
+          "usage": {
+            "prompt_tokens": 549100,
+            "completion_tokens": 29633
+          },
+          "total_tokens": 578733,
+          "generation_seconds": 554.828,
+          "elapsed_seconds": 567.937,
+          "play_game_calls": 5,
+          "review_playtest_calls": 2
+        },
+        {
+          "case": "create-grid",
+          "version": 4,
+          "run": "run_dfdd3d77de96",
+          "project": "prj_aa974df08b66",
+          "initial": "7b1c3c74e929f9b2ed0586ed18bb87717a9216e6531558744468cefbe1e8300d",
+          "final": "3e0ccbc5764a22b55516d1ac19a59d00d39218050dcbbdbc488f736b4a47c445",
+          "raw": ".validation/expert-next-20261125/build-direct/report.json",
+          "status": "completed",
+          "pause_reason": null,
+          "successful_delivery": true,
+          "named_checks": 40,
+          "recipient": "web_engineer",
+          "requests": 15,
+          "usage": {
+            "prompt_tokens": 343890,
+            "completion_tokens": 13154
+          },
+          "total_tokens": 357044,
+          "generation_seconds": 256.797,
+          "elapsed_seconds": 267.703,
+          "play_game_calls": 3,
+          "review_playtest_calls": 1
+        },
+        {
+          "case": "fix-restart",
+          "version": 2,
+          "run": "run_417b7a1b3ca5",
+          "project": "prj_0a0a6d6c64f3",
+          "initial": "8cba65e23158683ebc0f635bc3e381e9e96f3077d9f93a74d91a3939112bb2f1",
+          "final": "6e72799cfe41307e4c4d77e54c1db091319b02e0bae8ce94e01a80a73de20f61",
+          "raw": ".validation/expert-next-20261125/restart-input-direct/report.json",
+          "status": "completed",
+          "pause_reason": null,
+          "successful_delivery": true,
+          "named_checks": 40,
+          "recipient": "web_engineer",
+          "requests": 9,
+          "usage": {
+            "prompt_tokens": 179498,
+            "completion_tokens": 3491
+          },
+          "total_tokens": 182989,
+          "generation_seconds": 89.375,
+          "elapsed_seconds": 109.437,
+          "play_game_calls": 3,
+          "review_playtest_calls": 0
+        },
+        {
+          "case": "fix-restart",
+          "version": 4,
+          "run": "run_82de0c9166b4",
+          "project": "prj_bbc2e927a2ca",
+          "initial": "8cba65e23158683ebc0f635bc3e381e9e96f3077d9f93a74d91a3939112bb2f1",
+          "final": "6e72799cfe41307e4c4d77e54c1db091319b02e0bae8ce94e01a80a73de20f61",
+          "raw": ".validation/expert-next-20261125/restart-input-direct/report.json",
+          "status": "completed",
+          "pause_reason": null,
+          "successful_delivery": true,
+          "named_checks": 40,
+          "recipient": "web_engineer",
+          "requests": 7,
+          "usage": {
+            "prompt_tokens": 126412,
+            "completion_tokens": 2271
+          },
+          "total_tokens": 128683,
+          "generation_seconds": 59.953,
+          "elapsed_seconds": 79.547,
+          "play_game_calls": 2,
+          "review_playtest_calls": 0
+        },
+        {
+          "case": "extend-input-module",
+          "version": 4,
+          "run": "run_8a9d1bd2112d",
+          "project": "prj_7873480de5a2",
+          "initial": "48ab64371bdc7fe116c3c16b01828a166b0781d3d4de40b934400b3130e46931",
+          "final": "87d127984597d0cc3d533f4052cf5cc01c67730941d7917aa73473f0749caab7",
+          "raw": ".validation/expert-next-20261125/restart-input-direct/report.json",
+          "status": "completed",
+          "pause_reason": null,
+          "successful_delivery": true,
+          "named_checks": 64,
+          "recipient": "web_engineer",
+          "requests": 9,
+          "usage": {
+            "prompt_tokens": 177583,
+            "completion_tokens": 4113
+          },
+          "total_tokens": 181696,
+          "generation_seconds": 100.016,
+          "elapsed_seconds": 124.266,
+          "play_game_calls": 3,
+          "review_playtest_calls": 0
+        },
+        {
+          "case": "extend-input-module",
+          "version": 2,
+          "run": "run_352d1762e7c1",
+          "project": "prj_8871227ac3cd",
+          "initial": "48ab64371bdc7fe116c3c16b01828a166b0781d3d4de40b934400b3130e46931",
+          "final": "87d127984597d0cc3d533f4052cf5cc01c67730941d7917aa73473f0749caab7",
+          "raw": ".validation/expert-next-20261125/restart-input-direct/report.json",
+          "status": "completed",
+          "pause_reason": null,
+          "successful_delivery": true,
+          "named_checks": 64,
+          "recipient": "web_engineer",
+          "requests": 10,
+          "usage": {
+            "prompt_tokens": 197839,
+            "completion_tokens": 4423
+          },
+          "total_tokens": 202262,
+          "generation_seconds": 105.594,
+          "elapsed_seconds": 129.36,
+          "play_game_calls": 3,
+          "review_playtest_calls": 0
+        },
+        {
+          "case": "add-pause",
+          "version": 2,
+          "run": "run_8a052405492d",
+          "project": "prj_e52a1e8eec07",
+          "initial": "f02117e9adb5aa400fe3ebdcb0bb5d1ee6034f8c8dfb35217ed2a3300a7e7563",
+          "final": "f8b3f8189748bd47bea5c3a24372af7b3711ae8c0a44f16e34f434bd860d7265",
+          "raw": ".validation/expert-next-20261125/pause-layout-direct/report.json",
+          "status": "completed",
+          "pause_reason": null,
+          "successful_delivery": true,
+          "named_checks": 70,
+          "recipient": "web_engineer",
+          "requests": 10,
+          "usage": {
+            "prompt_tokens": 220265,
+            "completion_tokens": 5478
+          },
+          "total_tokens": 225743,
+          "generation_seconds": 129.953,
+          "elapsed_seconds": 158.047,
+          "play_game_calls": 4,
+          "review_playtest_calls": 0
+        },
+        {
+          "case": "add-pause",
+          "version": 4,
+          "run": "run_f417cb02f516",
+          "project": "prj_f2cfdc184787",
+          "initial": "f02117e9adb5aa400fe3ebdcb0bb5d1ee6034f8c8dfb35217ed2a3300a7e7563",
+          "final": "208b0fc756e8bdc842eff7ad18e8f4d8c45baabb9752d947142946559fa1672d",
+          "raw": ".validation/expert-next-20261125/pause-layout-direct/report.json",
+          "status": "completed",
+          "pause_reason": null,
+          "successful_delivery": true,
+          "named_checks": 70,
+          "recipient": "web_engineer",
+          "requests": 15,
+          "usage": {
+            "prompt_tokens": 351769,
+            "completion_tokens": 10343
+          },
+          "total_tokens": 362112,
+          "generation_seconds": 212.328,
+          "elapsed_seconds": 239.234,
+          "play_game_calls": 3,
+          "review_playtest_calls": 1
+        },
+        {
+          "case": "fix-mobile-layout",
+          "version": 4,
+          "run": "run_dbb8ec36ad02",
+          "project": "prj_3498e91e1fbd",
+          "initial": "c9e044892fcea21ecf3c82a2013f074046c1dfb1ca0e2f7db61d997bfb9dd5ee",
+          "final": "aa3fd9e88d296fcafed0d4bf3cd0617d60eeac46e3528111783e040a94e64626",
+          "raw": ".validation/expert-next-20261125/pause-layout-direct/report.json",
+          "status": "completed",
+          "pause_reason": null,
+          "successful_delivery": true,
+          "named_checks": 40,
+          "recipient": "web_engineer",
+          "requests": 10,
+          "usage": {
+            "prompt_tokens": 190733,
+            "completion_tokens": 5814
+          },
+          "total_tokens": 196547,
+          "generation_seconds": 129.609,
+          "elapsed_seconds": 148.015,
+          "play_game_calls": 4,
+          "review_playtest_calls": 1
+        },
+        {
+          "case": "fix-mobile-layout",
+          "version": 2,
+          "run": "run_5a756b365aad",
+          "project": "prj_b37b8d957301",
+          "initial": "c9e044892fcea21ecf3c82a2013f074046c1dfb1ca0e2f7db61d997bfb9dd5ee",
+          "final": "2aadae13b5f92671ea63a3b9c3dfd88dc69ad4bde01342a18af2dc7e5627d58d",
+          "raw": ".validation/expert-next-20261125/pause-layout-direct/report.json",
+          "status": "completed",
+          "pause_reason": null,
+          "successful_delivery": true,
+          "named_checks": 40,
+          "recipient": "web_engineer",
+          "requests": 13,
+          "usage": {
+            "prompt_tokens": 247745,
+            "completion_tokens": 8013
+          },
+          "total_tokens": 255758,
+          "generation_seconds": 161.594,
+          "elapsed_seconds": 181.031,
+          "play_game_calls": 3,
+          "review_playtest_calls": 1
+        }
+      ],
+      "earlier_transport_attempt": {
+        "results": [
+          {
+            "case": "create-grid",
+            "arm": "baseline",
+            "raw": ".validation/expert-next-20261125/build/report.json"
+          },
+          {
+            "case": "create-grid",
+            "arm": "candidate",
+            "raw": ".validation/expert-next-20261125/build/report.json"
+          },
+          {
+            "case": "fix-restart",
+            "arm": "baseline",
+            "raw": ".validation/expert-next-20261125/restart-input/report.json"
+          },
+          {
+            "case": "fix-restart",
+            "arm": "candidate",
+            "raw": ".validation/expert-next-20261125/restart-input/report.json"
+          },
+          {
+            "case": "extend-input-module",
+            "arm": "candidate",
+            "raw": ".validation/expert-next-20261125/restart-input/report.json"
+          },
+          {
+            "case": "extend-input-module",
+            "arm": "baseline",
+            "raw": ".validation/expert-next-20261125/restart-input/report.json"
+          },
+          {
+            "case": "add-pause",
+            "arm": "baseline",
+            "raw": ".validation/expert-next-20261125/pause-layout/report.json"
+          },
+          {
+            "case": "add-pause",
+            "arm": "candidate",
+            "raw": ".validation/expert-next-20261125/pause-layout/report.json"
+          },
+          {
+            "case": "fix-mobile-layout",
+            "arm": "candidate",
+            "raw": ".validation/expert-next-20261125/pause-layout/report.json"
+          },
+          {
+            "case": "fix-mobile-layout",
+            "arm": "baseline",
+            "raw": ".validation/expert-next-20261125/pause-layout/report.json"
+          }
+        ],
+        "completed_responses": 0,
+        "usage_complete": false,
+        "all_batches_tokens_including_transport_attempt": null
+      },
+      "direct_comparison_gates": {
+        "candidate_five_deliveries": true,
+        "passed_all_baseline_checks": true,
+        "lower_tokens_per_success": true,
+        "engineer_received_matching_body": true
+      }
+    },
+    "mech_handoff": {
+      "plan": ".validation/expert-next-20261125/pair-plan.json",
+      "model": "qwen3.7-plus-2026-05-26",
+      "snapshot": "de4e5746c297cdc9f231ca01c9326118c8579c3515aa7a6dbcc403db570ab5ee",
+      "historical_project": "prj_306d298ddbcf",
+      "historical_run": "run_2b7a8716f8b8",
+      "historical_seed": "ver_c71987d191b6",
+      "history_timeline": [
+        {
+          "id": "implement",
+          "role": "godot_engineer",
+          "started_at": "2026-10-28T09:11:08.755+00:00",
+          "finished_at": "2026-10-28T09:17:11.983+00:00",
+          "status": "completed"
+        },
+        {
+          "id": "qa",
+          "role": "qa",
+          "started_at": "2026-10-28T09:17:12.006+00:00",
+          "finished_at": "2026-10-28T09:18:25.678+00:00",
+          "status": "completed",
+          "passed": false,
+          "first_issue": "GDD 6.1–6.2；步骤：在有刘海/手势区的横屏设备、竖屏或较小显示区域启动对战。源码实际：scripts/main.gd:12、219–228 使用固定逻辑矩形及比例阈值，没有获取四边安全区、按实际 CSS 尺寸重排触控与文字，也没有竖屏专用可读布局；README.md:23 确认缺口。预期：按安全区与实际尺寸内缩/重排，竖屏清晰提示并手动恢复，不满足热区要求时暂停。需修复后设备实测。"
+        },
+        {
+          "id": "fix1_godot_engineer",
+          "role": "godot_engineer",
+          "started_at": "2026-10-28T09:18:25.728+00:00",
+          "finished_at": "2026-10-28T09:31:48.598+00:00",
+          "status": "completed"
+        },
+        {
+          "id": "qa1",
+          "role": "qa",
+          "started_at": "2026-10-28T09:31:48.639+00:00",
+          "finished_at": "2026-10-28T09:36:39.922+00:00",
+          "status": "completed",
+          "passed": false,
+          "first_issue": "scripts/main.gd:213–215、238–240、295–298、427–434：进入 finishing 后旋为竖屏或失焦，_pause 只接受 fight，倒地计时及结果转换仍继续，可能在遮罩下播结算音。建议保存暂停前阶段，冻结倒地动画和计时及音频，安全布局恢复后手动继续；分别复验 KO 后旋屏和失焦。此为源码审查，未真实复现。"
+        },
+        {
+          "id": "fix2_godot_engineer",
+          "role": "godot_engineer",
+          "started_at": "2026-10-28T09:36:39.991+00:00",
+          "finished_at": "2026-10-28T09:38:38.735+00:00",
+          "status": "completed"
+        },
+        {
+          "id": "qa2",
+          "role": "qa",
+          "started_at": "2026-10-28T09:38:38.775+00:00",
+          "finished_at": "2026-10-28T09:41:55.696+00:00",
+          "status": "completed",
+          "passed": false,
+          "first_issue": "scripts/main.gd:218–236、248–250、305–308、437–445：已静态核对 finishing 可暂停并保留阶段、停播音频且暂停态不推进倒地，但未实际分别在 KO 后旋屏和失焦；须在可视设备录制各自等待超过倒地时长、恢复焦点/横屏仍暂停、手动继续后才结算的过程。"
+        }
+      ],
+      "historical_stages": {
+        "implement": [
+          {
+            "name": "ordinary pause",
+            "passed": true,
+            "checks": 4,
+            "passed_checks": 4
+          },
+          {
+            "name": "uninterrupted KO",
+            "passed": true,
+            "checks": 6,
+            "passed_checks": 6
+          },
+          {
+            "name": "focus during KO",
+            "passed": false,
+            "checks": 11,
+            "passed_checks": 6
+          },
+          {
+            "name": "portrait during KO",
+            "passed": false,
+            "checks": 12,
+            "passed_checks": 7
+          }
+        ],
+        "fix1_godot_engineer": [
+          {
+            "name": "ordinary pause",
+            "passed": true,
+            "checks": 4,
+            "passed_checks": 4
+          },
+          {
+            "name": "uninterrupted KO",
+            "passed": true,
+            "checks": 6,
+            "passed_checks": 6
+          },
+          {
+            "name": "focus during KO",
+            "passed": false,
+            "checks": 11,
+            "passed_checks": 6
+          },
+          {
+            "name": "portrait during KO",
+            "passed": false,
+            "checks": 12,
+            "passed_checks": 7
+          }
+        ],
+        "fix2_godot_engineer": [
+          {
+            "name": "ordinary pause",
+            "passed": true,
+            "checks": 4,
+            "passed_checks": 4
+          },
+          {
+            "name": "uninterrupted KO",
+            "passed": true,
+            "checks": 6,
+            "passed_checks": 6
+          },
+          {
+            "name": "focus during KO",
+            "passed": true,
+            "checks": 11,
+            "passed_checks": 11
+          },
+          {
+            "name": "portrait during KO",
+            "passed": true,
+            "checks": 12,
+            "passed_checks": 12
+          }
+        ]
+      },
+      "historical_provenance": ".validation/expert-next-20261125/history/provenance.json",
+      "resume_driver": ".validation/expert-next-20261125/resume_mech.py",
+      "final_oracle": "core/scripts/fixtures/mech_pause_oracle.gd",
+      "active_seconds_definition": "run time before the first engine approval plus the active checkpoint continuations, excluding the parked wait; final independent replay is outside the run timer",
+      "goal": "at least two pairs with an issue-specific report before the first engineer write, at least one fewer started repair, and all four final routes passing in both arms",
+      "successes": 0,
+      "target_pairs": 2,
+      "pairs_attempted": 3,
+      "comparisons": [
+        {
+          "pair": 1,
+          "issue_in_first_brief": false,
+          "fewer_started_repairs": false,
+          "both_delivered_with_all_routes": false,
+          "passed": false
+        },
+        {
+          "pair": 2,
+          "issue_in_first_brief": false,
+          "fewer_started_repairs": true,
+          "both_delivered_with_all_routes": false,
+          "passed": false
+        },
+        {
+          "pair": 3,
+          "issue_in_first_brief": false,
+          "fewer_started_repairs": false,
+          "both_delivered_with_all_routes": false,
+          "passed": false
+        }
+      ],
+      "records": [
+        {
+          "pair": 1,
+          "enabled": false,
+          "project": "prj_cc2f3917cf9d",
+          "run": "run_d561017aa427",
+          "initial": "54977e5b38f8802cd6f603aa5419de35a2e4e4201c7c316fc6da1cb331b84932",
+          "candidate_revision": "3b14de716a0f144568d37716ea365b898c791ba54501006c33c7ec89a5e61427",
+          "published_revision": "54977e5b38f8802cd6f603aa5419de35a2e4e4201c7c316fc6da1cb331b84932",
+          "status": "interrupted",
+          "pause_reason": "run_token_budget",
+          "error": "本次运行 Token 预算不足（已用 596760 / 上限 600000），已保留成果和检查点。请提高对应预算后继续，或结束本次运行。",
+          "requests": 18,
+          "usage_complete": true,
+          "known_usage": {
+            "prompt_tokens": 582079,
+            "completion_tokens": 14681
+          },
+          "admission_used": 596760,
+          "total_tokens": 596760,
+          "active_seconds": 303.197,
+          "active_timeout": false,
+          "first_receiver_write": {
+            "utc": "2026-11-25T06:11:00.234+00:00",
+            "wall_seconds": 182.207,
+            "active_seconds": 182.207,
+            "path": "ruojing-playtest.json"
+          },
+          "first_receiver_main_write": null,
+          "first_qa_issue": {
+            "utc": "2026-11-25T06:18:44.172+00:00",
+            "wall_seconds": 646.145,
+            "active_seconds": 244.636
+          },
+          "first_brief_with_advice": false,
+          "review": [],
+          "excerpt_ranges": [],
+          "qa": [
+            false
+          ],
+          "metrics": {
+            "first_reports": {
+              "qa": {
+                "seconds": 646.145,
+                "task_id": "check"
+              }
+            },
+            "review_count": 0,
+            "rework_tasks": 1,
+            "rework_task_ids": [
+              "fix1_godot_engineer"
+            ],
+            "advisory_tokens": 0
+          },
+          "final_routes": [
+            {
+              "name": "ordinary pause",
+              "passed": true,
+              "checks": 4,
+              "passed_checks": 4
+            },
+            {
+              "name": "uninterrupted KO",
+              "passed": true,
+              "checks": 6,
+              "passed_checks": 6
+            },
+            {
+              "name": "focus during KO",
+              "passed": false,
+              "checks": 11,
+              "passed_checks": 6
+            },
+            {
+              "name": "portrait during KO",
+              "passed": false,
+              "checks": 12,
+              "passed_checks": 7
+            }
+          ],
+          "published_routes": [
+            {
+              "name": "ordinary pause",
+              "passed": true,
+              "checks": 4,
+              "passed_checks": 4
+            },
+            {
+              "name": "uninterrupted KO",
+              "passed": true,
+              "checks": 6,
+              "passed_checks": 6
+            },
+            {
+              "name": "focus during KO",
+              "passed": false,
+              "checks": 11,
+              "passed_checks": 6
+            },
+            {
+              "name": "portrait during KO",
+              "passed": false,
+              "checks": 12,
+              "passed_checks": 7
+            }
+          ],
+          "raw": ".validation/expert-next-20261125/resume/pair-1-off/result.json"
+        },
+        {
+          "pair": 1,
+          "enabled": true,
+          "project": "prj_cdddaf581134",
+          "run": "run_a3a50989100f",
+          "initial": "54977e5b38f8802cd6f603aa5419de35a2e4e4201c7c316fc6da1cb331b84932",
+          "candidate_revision": "12e0e986a65cd997b14722369c9589d29b998fd03db7ce7ef547f859962cf3fb",
+          "published_revision": "54977e5b38f8802cd6f603aa5419de35a2e4e4201c7c316fc6da1cb331b84932",
+          "status": "interrupted",
+          "pause_reason": "run_token_budget",
+          "error": "本次运行 Token 预算不足（已用 596809 / 上限 600000），已保留成果和检查点。请提高对应预算后继续，或结束本次运行。",
+          "requests": 19,
+          "usage_complete": false,
+          "known_usage": {
+            "prompt_tokens": 579178,
+            "completion_tokens": 14622
+          },
+          "admission_used": 596809,
+          "total_tokens": null,
+          "active_seconds": 333.426,
+          "active_timeout": false,
+          "first_receiver_write": {
+            "utc": "2026-11-25T06:20:03.435+00:00",
+            "wall_seconds": 540.033,
+            "active_seconds": 200.59,
+            "path": "ruojing-playtest.json"
+          },
+          "first_receiver_main_write": null,
+          "first_qa_issue": {
+            "utc": "2026-11-25T06:21:08.639+00:00",
+            "wall_seconds": 605.237,
+            "active_seconds": 264.943
+          },
+          "first_brief_with_advice": false,
+          "review": [
+            {
+              "id": "bc0240320aae95d20838a3dd",
+              "task_id": "receive",
+              "started_at": "2026-11-25T06:11:04.464+00:00",
+              "finished_at": "2026-11-25T06:11:34.513+00:00",
+              "status": "unverified",
+              "acceptance_hash": "a5fef633a2fe9fc50c476b4fbaf85ec5eaab7b22e06c8fe5e5508708c1d8a660",
+              "tokens": null,
+              "findings": [],
+              "error_type": "TimeoutError"
+            }
+          ],
+          "excerpt_ranges": [
+            {
+              "path": "GDD.md",
+              "revision": "b7788862c632d8b19881ea5ff349f6ad61d126300d7260db200c4602204b3a24",
+              "from_line": 1,
+              "to_line": 55,
+              "chars": 1800
+            },
+            {
+              "path": "scripts/main.gd",
+              "revision": "e36f3225761e172d82cb6a88430b179334395da16a3b0d4afddfc86b433bc3bd",
+              "from_line": 1,
+              "to_line": 63,
+              "chars": 1800
+            }
+          ],
+          "qa": [
+            false
+          ],
+          "metrics": {
+            "first_reports": {
+              "qa": {
+                "seconds": 605.237,
+                "task_id": "check"
+              }
+            },
+            "review_count": 1,
+            "rework_tasks": 1,
+            "rework_task_ids": [
+              "fix1_godot_engineer"
+            ],
+            "advisory_tokens": null
+          },
+          "final_routes": [
+            {
+              "name": "ordinary pause",
+              "passed": true,
+              "checks": 4,
+              "passed_checks": 4
+            },
+            {
+              "name": "uninterrupted KO",
+              "passed": true,
+              "checks": 6,
+              "passed_checks": 6
+            },
+            {
+              "name": "focus during KO",
+              "passed": true,
+              "checks": 11,
+              "passed_checks": 11
+            },
+            {
+              "name": "portrait during KO",
+              "passed": false,
+              "checks": 12,
+              "passed_checks": 10
+            }
+          ],
+          "published_routes": [
+            {
+              "name": "ordinary pause",
+              "passed": true,
+              "checks": 4,
+              "passed_checks": 4
+            },
+            {
+              "name": "uninterrupted KO",
+              "passed": true,
+              "checks": 6,
+              "passed_checks": 6
+            },
+            {
+              "name": "focus during KO",
+              "passed": false,
+              "checks": 11,
+              "passed_checks": 6
+            },
+            {
+              "name": "portrait during KO",
+              "passed": false,
+              "checks": 12,
+              "passed_checks": 7
+            }
+          ],
+          "raw": ".validation/expert-next-20261125/resume/pair-1-on/result.json"
+        },
+        {
+          "pair": 2,
+          "enabled": false,
+          "project": "prj_a17e2cd13922",
+          "run": "run_bdd334189f19",
+          "initial": "54977e5b38f8802cd6f603aa5419de35a2e4e4201c7c316fc6da1cb331b84932",
+          "candidate_revision": "de953a7fba23553f01bfa8eba4fb616ff47aedf169bfa21cb2b5d0c6d4c4e842",
+          "published_revision": "54977e5b38f8802cd6f603aa5419de35a2e4e4201c7c316fc6da1cb331b84932",
+          "status": "interrupted",
+          "pause_reason": "run_token_budget",
+          "error": "本次运行 Token 预算不足（已用 588128 / 上限 600000），已保留成果和检查点。请提高对应预算后继续，或结束本次运行。",
+          "requests": 20,
+          "usage_complete": true,
+          "known_usage": {
+            "prompt_tokens": 576090,
+            "completion_tokens": 12038
+          },
+          "admission_used": 588128,
+          "total_tokens": 588128,
+          "active_seconds": 265.061,
+          "active_timeout": false,
+          "first_receiver_write": {
+            "utc": "2026-11-25T06:12:44.412+00:00",
+            "wall_seconds": 112.194,
+            "active_seconds": 112.194,
+            "path": "scripts/main.gd"
+          },
+          "first_receiver_main_write": {
+            "utc": "2026-11-25T06:12:44.412+00:00",
+            "wall_seconds": 112.194,
+            "active_seconds": 112.194,
+            "path": "scripts/main.gd"
+          },
+          "first_qa_issue": {
+            "utc": "2026-11-25T06:24:16.953+00:00",
+            "wall_seconds": 804.735,
+            "active_seconds": 163.868
+          },
+          "first_brief_with_advice": false,
+          "review": [],
+          "excerpt_ranges": [],
+          "qa": [
+            false
+          ],
+          "metrics": {
+            "first_reports": {
+              "qa": {
+                "seconds": 804.735,
+                "task_id": "check"
+              }
+            },
+            "review_count": 0,
+            "rework_tasks": 1,
+            "rework_task_ids": [
+              "fix1_godot_engineer"
+            ],
+            "advisory_tokens": 0
+          },
+          "final_routes": [
+            {
+              "name": "ordinary pause",
+              "passed": true,
+              "checks": 4,
+              "passed_checks": 4
+            },
+            {
+              "name": "uninterrupted KO",
+              "passed": true,
+              "checks": 6,
+              "passed_checks": 6
+            },
+            {
+              "name": "focus during KO",
+              "passed": true,
+              "checks": 11,
+              "passed_checks": 11
+            },
+            {
+              "name": "portrait during KO",
+              "passed": false,
+              "checks": 12,
+              "passed_checks": 10
+            }
+          ],
+          "published_routes": [
+            {
+              "name": "ordinary pause",
+              "passed": true,
+              "checks": 4,
+              "passed_checks": 4
+            },
+            {
+              "name": "uninterrupted KO",
+              "passed": true,
+              "checks": 6,
+              "passed_checks": 6
+            },
+            {
+              "name": "focus during KO",
+              "passed": false,
+              "checks": 11,
+              "passed_checks": 6
+            },
+            {
+              "name": "portrait during KO",
+              "passed": false,
+              "checks": 12,
+              "passed_checks": 7
+            }
+          ],
+          "raw": ".validation/expert-next-20261125/resume/pair-2-off/result.json"
+        },
+        {
+          "pair": 2,
+          "enabled": true,
+          "project": "prj_d6484d8ac814",
+          "run": "run_a04fb9b09181",
+          "initial": "54977e5b38f8802cd6f603aa5419de35a2e4e4201c7c316fc6da1cb331b84932",
+          "candidate_revision": "9ea34face1a6cd9dd261239c4fc3c5d09d7330699cc3472eec503a3825728c2c",
+          "published_revision": "54977e5b38f8802cd6f603aa5419de35a2e4e4201c7c316fc6da1cb331b84932",
+          "status": "interrupted",
+          "pause_reason": "run_token_budget",
+          "error": "本次运行 Token 预算不足（已用 592878 / 上限 600000），已保留成果和检查点。请提高对应预算后继续，或结束本次运行。",
+          "requests": 20,
+          "usage_complete": false,
+          "known_usage": {
+            "prompt_tokens": 562764,
+            "completion_tokens": 27105
+          },
+          "admission_used": 592878,
+          "total_tokens": null,
+          "active_seconds": 512.856,
+          "active_timeout": false,
+          "first_receiver_write": {
+            "utc": "2026-11-25T06:18:59.746+00:00",
+            "wall_seconds": 661.725,
+            "active_seconds": 249.459,
+            "path": "ruojing-playtest.json"
+          },
+          "first_receiver_main_write": null,
+          "first_qa_issue": null,
+          "first_brief_with_advice": false,
+          "review": [
+            {
+              "id": "bc0240320aae95d20838a3dd",
+              "task_id": "receive",
+              "started_at": "2026-11-25T06:08:00.232+00:00",
+              "finished_at": "2026-11-25T06:08:30.276+00:00",
+              "status": "unverified",
+              "acceptance_hash": "a5fef633a2fe9fc50c476b4fbaf85ec5eaab7b22e06c8fe5e5508708c1d8a660",
+              "tokens": null,
+              "findings": [],
+              "error_type": "TimeoutError"
+            }
+          ],
+          "excerpt_ranges": [
+            {
+              "path": "GDD.md",
+              "revision": "b7788862c632d8b19881ea5ff349f6ad61d126300d7260db200c4602204b3a24",
+              "from_line": 1,
+              "to_line": 55,
+              "chars": 1800
+            },
+            {
+              "path": "scripts/main.gd",
+              "revision": "e36f3225761e172d82cb6a88430b179334395da16a3b0d4afddfc86b433bc3bd",
+              "from_line": 1,
+              "to_line": 63,
+              "chars": 1800
+            }
+          ],
+          "qa": [],
+          "metrics": {
+            "first_reports": {},
+            "review_count": 1,
+            "rework_tasks": 0,
+            "rework_task_ids": [],
+            "advisory_tokens": null
+          },
+          "final_routes": [
+            {
+              "name": "ordinary pause",
+              "passed": true,
+              "checks": 4,
+              "passed_checks": 4
+            },
+            {
+              "name": "uninterrupted KO",
+              "passed": true,
+              "checks": 6,
+              "passed_checks": 6
+            },
+            {
+              "name": "focus during KO",
+              "passed": false,
+              "checks": 11,
+              "passed_checks": 6
+            },
+            {
+              "name": "portrait during KO",
+              "passed": false,
+              "checks": 12,
+              "passed_checks": 7
+            }
+          ],
+          "published_routes": [
+            {
+              "name": "ordinary pause",
+              "passed": true,
+              "checks": 4,
+              "passed_checks": 4
+            },
+            {
+              "name": "uninterrupted KO",
+              "passed": true,
+              "checks": 6,
+              "passed_checks": 6
+            },
+            {
+              "name": "focus during KO",
+              "passed": false,
+              "checks": 11,
+              "passed_checks": 6
+            },
+            {
+              "name": "portrait during KO",
+              "passed": false,
+              "checks": 12,
+              "passed_checks": 7
+            }
+          ],
+          "raw": ".validation/expert-next-20261125/resume/pair-2-on/result.json"
+        },
+        {
+          "pair": 3,
+          "enabled": false,
+          "project": "prj_214e6a3aacfb",
+          "run": "run_db8004bcd0c7",
+          "initial": "54977e5b38f8802cd6f603aa5419de35a2e4e4201c7c316fc6da1cb331b84932",
+          "candidate_revision": "ae88530e952d181c548607982b552277f7c1434072a9f4ee07f1a941711d33b9",
+          "published_revision": "54977e5b38f8802cd6f603aa5419de35a2e4e4201c7c316fc6da1cb331b84932",
+          "status": "interrupted",
+          "pause_reason": "run_token_budget",
+          "error": "本次运行 Token 预算不足（已用 591477 / 上限 600000），已保留成果和检查点。请提高对应预算后继续，或结束本次运行。",
+          "requests": 18,
+          "usage_complete": true,
+          "known_usage": {
+            "prompt_tokens": 575953,
+            "completion_tokens": 15524
+          },
+          "admission_used": 591477,
+          "total_tokens": 591477,
+          "active_seconds": 314.524,
+          "active_timeout": false,
+          "first_receiver_write": {
+            "utc": "2026-11-25T06:11:04.699+00:00",
+            "wall_seconds": 186.669,
+            "active_seconds": 186.669,
+            "path": "ruojing-playtest.json"
+          },
+          "first_receiver_main_write": null,
+          "first_qa_issue": {
+            "utc": "2026-11-25T06:18:48.176+00:00",
+            "wall_seconds": 650.146,
+            "active_seconds": 253.199
+          },
+          "first_brief_with_advice": false,
+          "review": [],
+          "excerpt_ranges": [],
+          "qa": [
+            false
+          ],
+          "metrics": {
+            "first_reports": {
+              "qa": {
+                "seconds": 650.146,
+                "task_id": "check"
+              }
+            },
+            "review_count": 0,
+            "rework_tasks": 1,
+            "rework_task_ids": [
+              "fix1_godot_engineer"
+            ],
+            "advisory_tokens": 0
+          },
+          "final_routes": [
+            {
+              "name": "ordinary pause",
+              "passed": true,
+              "checks": 4,
+              "passed_checks": 4
+            },
+            {
+              "name": "uninterrupted KO",
+              "passed": true,
+              "checks": 6,
+              "passed_checks": 6
+            },
+            {
+              "name": "focus during KO",
+              "passed": true,
+              "checks": 11,
+              "passed_checks": 11
+            },
+            {
+              "name": "portrait during KO",
+              "passed": false,
+              "checks": 12,
+              "passed_checks": 10
+            }
+          ],
+          "published_routes": [
+            {
+              "name": "ordinary pause",
+              "passed": true,
+              "checks": 4,
+              "passed_checks": 4
+            },
+            {
+              "name": "uninterrupted KO",
+              "passed": true,
+              "checks": 6,
+              "passed_checks": 6
+            },
+            {
+              "name": "focus during KO",
+              "passed": false,
+              "checks": 11,
+              "passed_checks": 6
+            },
+            {
+              "name": "portrait during KO",
+              "passed": false,
+              "checks": 12,
+              "passed_checks": 7
+            }
+          ],
+          "raw": ".validation/expert-next-20261125/resume/pair-3-off/result.json"
+        },
+        {
+          "pair": 3,
+          "enabled": true,
+          "project": "prj_50d5b8a3277d",
+          "run": "run_e917ce09a963",
+          "initial": "54977e5b38f8802cd6f603aa5419de35a2e4e4201c7c316fc6da1cb331b84932",
+          "candidate_revision": "eaa061ac03e59a7224a4db5aae23db4083eb795e87b80577de79c047b3b54aae",
+          "published_revision": "54977e5b38f8802cd6f603aa5419de35a2e4e4201c7c316fc6da1cb331b84932",
+          "status": "interrupted",
+          "pause_reason": "run_token_budget",
+          "error": "本次运行 Token 预算不足（已用 591380 / 上限 600000），已保留成果和检查点。请提高对应预算后继续，或结束本次运行。",
+          "requests": 19,
+          "usage_complete": false,
+          "known_usage": {
+            "prompt_tokens": 575818,
+            "completion_tokens": 12553
+          },
+          "admission_used": 591380,
+          "total_tokens": null,
+          "active_seconds": 304.893,
+          "active_timeout": false,
+          "first_receiver_write": {
+            "utc": "2026-11-25T06:20:39.724+00:00",
+            "wall_seconds": 571.132,
+            "active_seconds": 205.982,
+            "path": "ruojing-playtest.json"
+          },
+          "first_receiver_main_write": null,
+          "first_qa_issue": {
+            "utc": "2026-11-25T06:21:34.789+00:00",
+            "wall_seconds": 626.197,
+            "active_seconds": 260.314
+          },
+          "first_brief_with_advice": false,
+          "review": [
+            {
+              "id": "bc0240320aae95d20838a3dd",
+              "task_id": "receive",
+              "started_at": "2026-11-25T06:11:09.858+00:00",
+              "finished_at": "2026-11-25T06:11:39.901+00:00",
+              "status": "unverified",
+              "acceptance_hash": "a5fef633a2fe9fc50c476b4fbaf85ec5eaab7b22e06c8fe5e5508708c1d8a660",
+              "tokens": null,
+              "findings": [],
+              "error_type": "TimeoutError"
+            }
+          ],
+          "excerpt_ranges": [
+            {
+              "path": "GDD.md",
+              "revision": "b7788862c632d8b19881ea5ff349f6ad61d126300d7260db200c4602204b3a24",
+              "from_line": 1,
+              "to_line": 55,
+              "chars": 1800
+            },
+            {
+              "path": "scripts/main.gd",
+              "revision": "e36f3225761e172d82cb6a88430b179334395da16a3b0d4afddfc86b433bc3bd",
+              "from_line": 1,
+              "to_line": 63,
+              "chars": 1800
+            }
+          ],
+          "qa": [
+            false
+          ],
+          "metrics": {
+            "first_reports": {
+              "qa": {
+                "seconds": 626.197,
+                "task_id": "check"
+              }
+            },
+            "review_count": 1,
+            "rework_tasks": 1,
+            "rework_task_ids": [
+              "fix1_godot_engineer"
+            ],
+            "advisory_tokens": null
+          },
+          "final_routes": [
+            {
+              "name": "ordinary pause",
+              "passed": true,
+              "checks": 4,
+              "passed_checks": 4
+            },
+            {
+              "name": "uninterrupted KO",
+              "passed": true,
+              "checks": 6,
+              "passed_checks": 6
+            },
+            {
+              "name": "focus during KO",
+              "passed": true,
+              "checks": 11,
+              "passed_checks": 11
+            },
+            {
+              "name": "portrait during KO",
+              "passed": false,
+              "checks": 12,
+              "passed_checks": 10
+            }
+          ],
+          "published_routes": [
+            {
+              "name": "ordinary pause",
+              "passed": true,
+              "checks": 4,
+              "passed_checks": 4
+            },
+            {
+              "name": "uninterrupted KO",
+              "passed": true,
+              "checks": 6,
+              "passed_checks": 6
+            },
+            {
+              "name": "focus during KO",
+              "passed": false,
+              "checks": 11,
+              "passed_checks": 6
+            },
+            {
+              "name": "portrait during KO",
+              "passed": false,
+              "checks": 12,
+              "passed_checks": 7
+            }
+          ],
+          "raw": ".validation/expert-next-20261125/resume/pair-3-on/result.json"
+        }
+      ]
+    },
+    "targeted_tests": {
+      "raw": ".validation/expert-next-20261125/targeted.xml",
+      "passed": 163,
+      "by_module": {
+        "tests.test_harness_benchmark": 61,
+        "tests.test_benchmark": 38,
+        "tests.test_producer_handoff_review": 33,
+        "tests.test_runtime_snapshots": 6,
+        "tests.test_skill_evolution": 25
+      },
+      "other_full_run": {
+        "raw": ".validation/swarm-acceptance-38fa0ab/pytest.xml",
+        "manifest": ".validation/swarm-acceptance-38fa0ab/source-hashes.json",
+        "passed": 3026,
+        "failed": 0,
+        "skipped": 11
+      },
+      "current_workspace_godot_skip_retest": {
+        "raw": ".validation/expert-next-20261125/godot-full-skips.xml",
+        "passed": 6
+      }
+    },
+    "freight_first_play": {
+      "responses": 0,
+      "planned": 5,
+      "required": 4,
+      "form": "docs/evidence/freight-first-play-20261125.md"
+    }
+  }
+}

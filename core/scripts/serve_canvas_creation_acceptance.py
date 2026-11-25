@@ -11,8 +11,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import uvicorn
-from fastapi import Request, HTTPException
-from ruojing.app import app, lifespan as production_lifespan
+from fastapi import APIRouter, Request, HTTPException
+from ruojing.app import lifespan as production_lifespan
 from ruojing.canvas_api import CanvasDoc, dump
 from ruojing.canvas_generation import generation_input
 from ruojing.canvas_media import GenerationInput
@@ -24,6 +24,7 @@ from ruojing.storage import _write_json, now
 ROOT = Path(__file__).resolve().parents[2]
 calls = {"text": 0, "image": 0, "model3d": 0}
 workflow_fixtures = {}
+fixture_routes = APIRouter()
 
 
 def fixture_glb():
@@ -126,16 +127,12 @@ async def lifespan(application):
         yield
 
 
-@app.get("/api/acceptance/canvas-creation")
+@fixture_routes.get("/api/acceptance/canvas-creation")
 async def fixture_calls():
     return {"isolated_fixture": True, "calls": calls}
 
 
-# Register this fixture endpoint before the production app's catch-all static mount.
-app.router.routes.insert(0, app.router.routes.pop())
-
-
-@app.post("/api/acceptance/canvas-workflow")
+@fixture_routes.post("/api/acceptance/canvas-workflow")
 async def fixture_workflow_behavior(request: Request):
     body = await request.json()
     request.app.state.services.storage.get_project(body["pid"])
@@ -144,10 +141,7 @@ async def fixture_workflow_behavior(request: Request):
     return {"isolated_fixture": True}
 
 
-app.router.routes.insert(0, app.router.routes.pop())
-
-
-@app.post("/api/acceptance/canvas-media-benchmark")
+@fixture_routes.post("/api/acceptance/canvas-media-benchmark")
 async def fixture_media_benchmark(request: Request):
     """Seed explicitly synthetic mixed media and completed jobs, never live providers."""
     from PIL import Image, ImageDraw
@@ -217,12 +211,13 @@ async def fixture_media_benchmark(request: Request):
     return {"synthetic_fixture": True, "nodes": count, "edges": len(edges)}
 
 
-app.router.routes.insert(0, app.router.routes.pop())
-
-
 if __name__ == "__main__":
+    from ruojing.app import app
+
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", required=True, type=int)
     args = parser.parse_args()
+    # The isolated server's routes must precede the creator's static mount.
+    app.router.routes[:0] = fixture_routes.routes
     app.router.lifespan_context = lifespan
     uvicorn.run(app, host="127.0.0.1", port=args.port)

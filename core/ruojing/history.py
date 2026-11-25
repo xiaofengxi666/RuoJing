@@ -227,6 +227,111 @@ class ProjectHistory:
                     shutil.rmtree(path)
             marker.unlink()
 
+    def undo_preview(self, pid):
+        with self.storage._lock:
+            if (self.root(pid) / "restore.json").exists():
+                raise FileConflictError("请先完成上一次版本恢复")
+            head = self.lineage(pid)[0]
+            if not head:
+                return None
+            end = self.get(pid, head)
+            seen = set()
+            while end["kind"] == "before_undo" and end["parent_id"] and end["id"] not in seen:
+                seen.add(end["id"])
+                end = self.get(pid, end["parent_id"])
+            if end["kind"] != "run_end" or not end["run_id"]:
+                return None
+            base = end
+            while base["parent_id"] and base["id"] not in seen:
+                seen.add(base["id"])
+                base = self.get(pid, base["parent_id"])
+                if base["kind"] == "run_start":
+                    break
+                if base["kind"] in {"restore", "run_end", "before_undo"}:
+                    return None
+            if base["kind"] != "run_start" or base["run_id"] not in (None, end["run_id"]):
+                return None
+            files = []
+            game = self.storage.game_dir(pid)
+            for name in sorted(base["files"].keys() | end["files"].keys()):
+                original = base["files"].get(name, {}).get("hash")
+                produced = end["files"].get(name, {}).get("hash")
+                if original == produced:
+                    continue
+                path = self._restore_path(game, name)
+                current = content_revision(path.read_bytes()) if path.is_file() else None
+                if current != original:
+                    files.append(dict(path=name, current=current, conflict=current != produced))
+            if files:
+                return dict(version_id=end["id"], base_id=base["id"], label=end["label"], files=files,
+                            revision=content_revision(json.dumps(files, ensure_ascii=False).encode()))
+
+    def undo_run(self, pid, version_id, expected_revision, decisions):
+        with self.storage._lock:
+            self.recover_restore(pid)
+            preview = self.undo_preview(pid)
+            if not preview or preview["version_id"] != version_id or preview["revision"] != expected_revision:
+                raise FileConflictError("本轮涉及的文件或版本已更新，请重新查看撤销清单")
+            conflicts = {row["path"] for row in preview["files"] if row["conflict"]}
+            if decisions.keys() != conflicts or any(value not in {"keep", "restore"} for value in decisions.values()):
+                raise FileConflictError("请为每个冲突文件选择保留当前内容或恢复运行前内容")
+            selected = [row for row in preview["files"] if decisions.get(row["path"]) != "keep"]
+            if not selected:
+                raise FileConflictError("已选择保留所有文件，没有需要撤销的内容")
+            target = self.get(pid, preview["base_id"])
+            paths = [row["path"] for row in selected]
+            self._check_undo_layout(pid, paths, target["files"])
+            for name in paths:
+                if name in target["files"]:
+                    self.blob(pid, target["files"][name])
+            before = self.capture(pid, kind="before_undo", label="撤销前自动备份")
+            if any(before["files"].get(row["path"], {}).get("hash") != row["current"] for row in selected):
+                raise FileConflictError("备份期间文件已更新，请重新查看撤销清单")
+            state = dict(mode="files", workspace=str(self.storage.game_dir(pid)), paths=paths,
+                         target_id=target["id"], label=preview["label"], before_id=before["id"], after_id=new_id("ver"))
+            _write_json(self.root(pid) / "restore.json", state)
+            self.recover_restore(pid)
+            return {"version": self.public(self.get(pid, state["after_id"])), "backup_id": before["id"]}
+
+    @staticmethod
+    def _restore_path(game, name):
+        if {".git", ".hg", ".svn"}.intersection(part.lower() for part in PurePosixPath(name).parts):
+            raise HistoryError("旧快照含版本库数据，已停止原地恢复")
+        lexical = game / name
+        for part in (lexical, *lexical.parents):
+            if part == game:
+                break
+            io_part = filesystem_path(part)
+            if io_part.is_symlink() or getattr(io_part, "is_junction", lambda: False)():
+                raise PathError("恢复路径含链接，已停止恢复")
+        return filesystem_path(safe_join(game, name))
+
+    def _check_undo_layout(self, pid, selected, target):
+        game = self.storage.game_dir(pid)
+        root = filesystem_path(game)
+        deleting = {name for name in selected if name not in target}
+        removable_dirs = {parent.as_posix() for name in deleting for parent in PurePosixPath(name).parents}
+        for name in selected:
+            if name not in target:
+                continue
+            path = self._restore_path(game, name)
+            for parent in path.parents:
+                if parent == root:
+                    break
+                if parent.is_file() and parent.relative_to(root).as_posix() not in deleting:
+                    raise FileConflictError(f"请先移开挡住 {name} 的文件，再撤销")
+            if path.is_dir():
+                if name not in removable_dirs:
+                    raise FileConflictError(f"目录 {name} 含有需要保留的内容，请先移开后再撤销")
+                # An interrupted undo may already have deleted some known children.
+                # Keep every other entry, including empty user-created directories.
+                for child in path.rglob("*"):
+                    relative = child.relative_to(root).as_posix()
+                    allowed = removable_dirs if child.is_dir() else deleting
+                    if (child.is_symlink() or getattr(child, "is_junction", lambda: False)()
+                            or relative not in allowed):
+                        raise FileConflictError(f"目录 {name} 含有需要保留的内容，请先移开后再撤销")
+
     def restore(self, pid, identity, expected_revision):
         with self.storage._lock:
             self.recover_restore(pid)
@@ -288,43 +393,48 @@ class ProjectHistory:
         before = self.get(pid, state["before_id"])
         target = self.get(pid, state["target_id"])
         names = before["files"].keys() | target["files"].keys()
+        scoped = "paths" in state
+        if scoped:
+            if not set(state["paths"]) <= names:
+                raise HistoryError("撤销事务包含快照以外的文件")
+            names = set(state["paths"])
+            self._check_undo_layout(pid, names, target["files"])
         for name in names:
-            if {".git", ".hg", ".svn"}.intersection(PurePosixPath(name).parts):
-                raise HistoryError("旧快照含版本库数据，已停止原地恢复")
-            lexical = game / name
-            for part in (lexical, *lexical.parents):
-                if part == game:
-                    break
-                io_part = filesystem_path(part)
-                if io_part.is_symlink() or getattr(io_part, "is_junction", lambda: False)():
-                    raise PathError("恢复路径含链接，已停止恢复")
-            path = filesystem_path(safe_join(game, name))
+            path = self._restore_path(game, name)
             actual = content_revision(path.read_bytes()) if path.is_file() else None
             old = before["files"].get(name, {}).get("hash")
             new = target["files"].get(name, {}).get("hash")
             if actual not in (old, new):
                 raise FileConflictError(f"恢复期间 {name} 被外部修改，已停止以保留修改")
         # Validate every blob before changing any source file.
-        for entry in target["files"].values():
-            self.blob(pid, entry)
-        for name in sorted(before["files"].keys() - target["files"].keys(), reverse=True):
+        for name in names & target["files"].keys():
+            self.blob(pid, target["files"][name])
+        restoring = names & target["files"].keys()
+        for name in sorted(names - target["files"].keys(), reverse=True):
             path = safe_join(game, name)
             if filesystem_path(path).is_file():
                 self.storage.delete_game_file(pid, name, expected_revision=before["files"][name]["hash"])
-                parent = path.parent
-                while parent != game:
-                    try:
-                        filesystem_path(parent).rmdir()  # Only empty directories, never caches or Git metadata.
-                    except OSError:
-                        break
-                    parent = parent.parent
-        for name, entry in target["files"].items():
+            if scoped and not any(parent.as_posix() in restoring for parent in PurePosixPath(name).parents):
+                continue
+            parent = path.parent
+            while parent != game:
+                try:
+                    filesystem_path(parent).rmdir()  # Only empty directories, never caches or Git metadata.
+                except FileNotFoundError:
+                    pass  # A previous attempt may already have removed this parent.
+                except OSError:
+                    break
+                parent = parent.parent
+        for name in sorted(restoring):
+            entry = target["files"][name]
             path = filesystem_path(safe_join(game, name))
             if path.is_file() and content_revision(path.read_bytes()) == entry["hash"]:
                 continue
             expected = before["files"].get(name, {}).get("hash")
             self.storage.write_game_bytes(pid, name, self.blob(pid, entry), expected_revision=expected)
-        if self.storage.source_revision(pid) != target["revision"]:
+        exact = self.storage.source_revision(pid) == target["revision"]
+        if not scoped and not exact:
             raise FileConflictError("恢复期间有新文件加入工程，已保留文件；请检查后继续恢复")
-        self.capture(pid, kind="restore", label="恢复：" + state["label"], parent_id=state["before_id"],
-                     identity=state["after_id"], restored_from=state["target_id"])
+        self.capture(pid, kind="restore", label=("撤销：" if scoped else "恢复：") + state["label"],
+                     parent_id=state["before_id"], identity=state["after_id"],
+                     restored_from=state["target_id"] if exact else None)

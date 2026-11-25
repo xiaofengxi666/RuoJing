@@ -56,24 +56,32 @@ def estimate_text_tokens(text: str) -> int:
     return max(1, round(ascii_chars / 4 + (len(text) - ascii_chars) / 1.5))
 
 
+def message_tokens(message) -> int:
+    total = 4
+    content = message.get("content")
+    if isinstance(content, str):
+        total += estimate_text_tokens(content)
+    elif isinstance(content, list):
+        for part in content:
+            if isinstance(part, dict):
+                total += (1500 if part.get("type") in {"image_url", "image", "input_image"}
+                          else estimate_text_tokens(str(part.get("text") or "")))
+    total += estimate_text_tokens(str(message.get("reasoning_content") or ""))
+    for call in message.get("tool_calls") or []:
+        function = call.get("function") or {}
+        total += estimate_text_tokens(str(function.get("name", ""))) + estimate_text_tokens(str(function.get("arguments", "")))
+    return total
+
+
+def calibrated_tokens(total, factor) -> int:
+    return max(1, round(total * max(0.1, factor))) if total else 0
+
+
 def estimate_tokens(messages, tools=None, factor=1.0) -> int:
-    total = 4 * len(messages)
-    for message in messages:
-        content = message.get("content")
-        if isinstance(content, str):
-            total += estimate_text_tokens(content)
-        elif isinstance(content, list):
-            for part in content:
-                if isinstance(part, dict):
-                    total += (1500 if part.get("type") in {"image_url", "image", "input_image"}
-                              else estimate_text_tokens(str(part.get("text") or "")))
-        total += estimate_text_tokens(str(message.get("reasoning_content") or ""))
-        for call in message.get("tool_calls") or []:
-            function = call.get("function") or {}
-            total += estimate_text_tokens(str(function.get("name", ""))) + estimate_text_tokens(str(function.get("arguments", "")))
+    total = sum(message_tokens(message) for message in messages)
     if tools:
         total += estimate_text_tokens(json.dumps(tools, ensure_ascii=False))
-    return max(1, round(total * max(0.1, factor))) if total else 0
+    return calibrated_tokens(total, factor)
 
 
 def window_margin(window):
