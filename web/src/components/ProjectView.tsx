@@ -230,6 +230,9 @@ export default function ProjectView({ project, events, tab, initialRunId, onChat
   const teamSignal = status.tone === 'busy' || status.tone === 'warn' ? status : null
   const EngineIcon = engineIcon(project.engine)
   const folderAction = window.ruojing?.openPath ? '打开文件夹' : '复制路径'
+  const verification = hasWebDelivery(project) && <VerificationPanel project={project} subscribe={subscribe} active={active}
+    compact={tab === 'team'} onBuilt={refreshProject} signal={`${latest?.id}:${latest?.status}:${versionTick}`} onAskFix={askFix}
+    onRun={id => { setVerificationRunId(id); onTab('team'); void loadLatest() }}/>
 
   return (
     <div className={'project-page' + (tab === 'team' ? ' is-team' : '')}>
@@ -334,15 +337,11 @@ export default function ProjectView({ project, events, tab, initialRunId, onChat
         </span>
       </div>
 
-      {hasWebDelivery(project) && <VerificationPanel project={project} subscribe={subscribe} active={active} onBuilt={refreshProject}
-        signal={`${latest?.id}:${latest?.status}:${versionTick}`} onAskFix={askFix}
-        onRun={id => { setVerificationRunId(id); onTab('team'); void loadLatest() }}/>
-      }
+      {tab !== 'team' && verification}
       <div className="tab-body" id="project-view-panel" role="tabpanel" aria-labelledby={`project-tab-${tab}`}>
         {tab === 'team' && <>
           <div className="creation-toolbar">
-            {project.engine === 'web' && <span className="muted">在这里描述需求，切换到「试玩」检查游戏效果。</span>}
-            <span className="grow"/>
+            {verification}
             <UndoRunButton pid={project.id} active={active} onRestored={refreshProject} onHistory={() => onTab('history')}/>
           </div>
           <TeamPanel project={project} subscribe={subscribe} onChatSelected={onChatSelected}

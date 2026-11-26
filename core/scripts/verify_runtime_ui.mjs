@@ -126,17 +126,19 @@ try {
   await waitFor('document.querySelector(".run-prompt")?.textContent === "合成分页历史：000"')
   await waitFor('document.querySelectorAll(".activity-content .log-line").length === 500')
   const anchor = await evaluate(`(() => {
-    const pane = document.querySelector('.activity-content');
-    pane.scrollTop = 0;
-    const row = pane.querySelector('[data-feed-id]');
+    const pane = document.querySelector('[data-activity-viewport]');
+    const feed = pane.querySelector('.activity-content');
+    feed.scrollIntoView({block:'start'});
+    const row = feed.querySelector('[data-feed-id]');
     const offset = row.getBoundingClientRect().top - pane.getBoundingClientRect().top;
-    pane.querySelector('.activity-earlier').click();
+    feed.querySelector('.activity-earlier').click();
     return { id: row.dataset.feedId, offset };
   })()`)
   await waitFor('document.querySelectorAll(".activity-content .log-line").length === 700')
   const after = await evaluate(`document.querySelector('[data-feed-id="${anchor.id}"]').getBoundingClientRect().top
-    - document.querySelector('.activity-content').getBoundingClientRect().top`)
+    - document.querySelector('[data-activity-viewport]').getBoundingClientRect().top`)
   assert.ok(Math.abs(after - anchor.offset) < 2, `scroll anchor moved from ${anchor.offset} to ${after}`)
+  await evaluate("document.querySelector('.activity-earlier').scrollIntoView({block:'center'})")
   await click('.activity-earlier')
   await waitFor('document.querySelectorAll(".activity-content .log-line").length === 705 && !document.querySelector(".activity-earlier")')
   assert.equal(await evaluate('new Set([...document.querySelectorAll(".activity-content [data-feed-id]")].map(row => row.dataset.feedId)).size'), 705)

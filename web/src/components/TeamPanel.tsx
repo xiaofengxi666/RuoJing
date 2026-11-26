@@ -10,6 +10,7 @@ import {
   Gamepad2,
   History,
   Lightbulb,
+  ListChecks,
   LoaderCircle,
   Pause,
   PenLine,
@@ -199,6 +200,8 @@ export default function TeamPanel({ project, subscribe, onChatSelected, initialR
   const [olderError, setOlderError] = useState('')
   const olderRequest = useRef<RunActivityHistory | null>(null)
   const selectedCard = useRef<HTMLElement>(null)
+  const dialogue = useRef<HTMLDivElement>(null)
+  const taskArea = useRef<HTMLDivElement>(null)
   const [taskFilter, setTaskFilter] = useState<string | null>(null)
   const [side, setSide] = useState<'runs' | 'roles'>('runs')
   const showExpertRoster = (run?.mode ?? mode) !== 'agent'
@@ -639,6 +642,10 @@ export default function TeamPanel({ project, subscribe, onChatSelected, initialR
   const shown = run ?? runs.find((r) => r.id === runId) ?? null
   const progress = progressOf(shown, project)
   const SummaryIcon = progress.tone === 'bad' || progress.tone === 'warn' ? AlertCircle : progress.tone === 'busy' ? LoaderCircle : progress.tone === 'done' ? CheckCheck : Sparkles
+  const filterActivity = (id: string) => {
+    setTaskFilter(current => current === id ? null : id)
+    dialogue.current?.scrollIntoView({ block: 'start' })
+  }
   // 空项目一键把项目简介放进输入框；已有输入时追加在后面，不覆盖。
   const startFromBrief = () => {
     const brief = project.description.trim()
@@ -658,7 +665,7 @@ export default function TeamPanel({ project, subscribe, onChatSelected, initialR
           disabled={submitting || voice.active || steeringBusy} onSelect={cid => void changeConversation(cid)}
           onCreate={() => void changeConversation()} onReload={() => void loadConversations()}/>
         {run ? (
-          <div className="team-stream">
+          <div className="team-stream" data-activity-viewport>
             {awaiting && <PlanReviewCard key={run.id} run={run} proposal={run.plan_proposal!} initialFeedback={steerDraft}
               cancelling={cancelling} onCancel={cancel} onDecided={() => { setSteerDraft(''); void refreshRunDetail(run.id) }} />}
             {stageGates.map((pending) => <StageReviewCard key={`${pending.session_id}:${pending.key}`} run={run} pending={pending}
@@ -667,7 +674,7 @@ export default function TeamPanel({ project, subscribe, onChatSelected, initialR
               resolution={resolutions.find((item) => item.session_id === pending.session_id && item.key === pending.key)}
               onDecide={(decision, value) => decideStage(pending, decision, value)}/>)}
             {run.mcp_apps?.map(app => <McpAppCard key={run.id + app.id} runId={run.id} app={app}/>)}
-            <section className="run-card" ref={selectedCard} tabIndex={-1}>
+            <section className="run-card run-thread" ref={selectedCard} tabIndex={-1}>
               <div className="run-card-head">
                 <strong>本次需求</strong>
                 <span className={'status-chip ' + (RUN_TONE[run.status] ?? '')}>
@@ -676,12 +683,42 @@ export default function TeamPanel({ project, subscribe, onChatSelected, initialR
                 </span>
                 <span className="note-shot">{run.mode === 'agent' ? '单智能体' : run.requested_mode === 'auto' ? '自动安排' : run.mode === 'team' ? '专家团' : roleName(roles, run.role)}</span>
                 {run.goal_mode && <span className="note-shot"><Target size={12}/> 目标模式</span>}
-                {project.engine === 'web' && <span className="note-shot">制作质量：{run.quality ? qualityLabel(run.quality) : '未记录'}</span>}
+                {project.engine === 'web' && run.quality && <span className="note-shot">{qualityLabel(run.quality)}</span>}
                 <span className="grow" />
+                {run.tasks.length > 0 && <button type="button" className="text-button" onClick={() => taskArea.current?.scrollIntoView({ block: 'start' })}><ListChecks size={14} />任务看板</button>}
                 <button className="secondary small" onClick={() => setReplayRunId(run.id)}><History size={13} />运行回放</button>
                 <small className="muted">{fmtRelative(run.created_at)}</small>
               </div>
-              <div className="run-prompt"><Markdown content={run.prompt} className="run-markdown" /></div>
+              <div className="run-dialogue">
+                <div className="run-user-message">
+                  <div className="run-prompt"><Markdown content={run.prompt} className="run-markdown" /></div>
+                  {!!run.attachments?.length && <div className="run-attachments" aria-label="本次需求的附件">{run.attachments.map(item => item.pixel_effect
+                    ? <span key={item.ref} className="run-attachment-name">特效 · {item.pixel_effect.name || item.name}{item.effect_usage && ` · ${item.effect_usage}`}</span>
+                    : item.kind === 'asset' && item.asset_kind === 'image' && item.url
+                    ? <ResourceLink key={item.ref} href={item.url} target="_blank" className="run-attachment-image" title={item.name}>
+                      <ResourceImage src={item.preview_url || item.url} alt={item.name} loading="lazy"/>
+                    </ResourceLink>
+                    : <span key={`${item.kind}:${item.ref}`} className="run-attachment-name">{item.kind === 'file' ? item.ref : item.name}</span>)}</div>}
+                </div>
+                <div ref={dialogue} className="run-dialogue-body">
+                  <ActivityFeed
+                    key={run.id}
+                    conversationProject={project.id}
+                    items={feed}
+                    tasks={run.tasks}
+                    taskFilter={taskFilter}
+                    active={active}
+                    onLoadEarlier={activity.current.before === null ? undefined : loadOlderEvents}
+                    earlierLoading={olderLoading}
+                    earlierError={olderError}
+                    onClearFilter={() => setTaskFilter(null)}
+                  />
+                  {run.summary && <section className="run-delivery">
+                    <h3>交付总结</h3>
+                    <Markdown content={run.summary} className="run-markdown" />
+                  </section>}
+                </div>
+              </div>
               {run.routing && <div className="run-block" role="status">
                 <span className="section-eyebrow">{run.routing.strategy === 'pending' ? '正在安排' : run.routing.strategy === 'focused' ? '局部制作 · 保留验收' : run.routing.escalated ? '已升级为专家团' : '专家团协作'}</span>
                 <Markdown content={run.routing.reason} className="run-markdown" />
@@ -712,27 +749,11 @@ export default function TeamPanel({ project, subscribe, onChatSelected, initialR
                 </div>)}
               </details>}
               {!!run.steering?.length && <SteeringHistory run={run} active={active} onChanged={() => void refreshRunDetail(run.id)} />}
-              {!!run.attachments?.length && <div className="run-block">
-                <span className="section-eyebrow">附件</span>
-                <div className="run-attachments">{run.attachments.map(item => item.pixel_effect
-                  ? <span key={item.ref} className="run-attachment-name">特效 · {item.pixel_effect.name || item.name}{item.effect_usage && ` · ${item.effect_usage}`}</span>
-                  : item.kind === 'asset' && item.asset_kind === 'image' && item.url
-                  ? <ResourceLink key={item.ref} href={item.url} target="_blank" className="run-attachment-image" title={item.name}>
-                    <ResourceImage src={item.preview_url || item.url} alt={item.name} loading="lazy"/>
-                  </ResourceLink>
-                  : <span key={`${item.kind}:${item.ref}`} className="run-attachment-name">{item.kind === 'file' ? item.ref : item.name}</span>)}</div>
-              </div>}
               <RunContextDetails context={run.context} tasks={run.tasks} loads={run.skill_loads} reads={run.knowledge_reads} wikiSearches={run.game_wiki_searches} calls={run.session_model_calls}/>
               {run.plan_summary && (
                 <div className="run-block">
                   <span className="section-eyebrow">{run.mode === 'agent' ? '制作方式' : '制作人规划'}</span>
                   <Markdown content={run.plan_summary} className="run-markdown" />
-                </div>
-              )}
-              {run.summary && (
-                <div className="run-block">
-                  <span className="section-eyebrow">交付总结</span>
-                  <Markdown content={run.summary} className="run-markdown" />
                 </div>
               )}
               <AcceptanceDetails contract={run.acceptance} history={run.acceptance_history}
@@ -815,27 +836,19 @@ export default function TeamPanel({ project, subscribe, onChatSelected, initialR
                 </div>
               })()}
             </section>
-            <RunGraph run={run} selected={taskFilter} onSelect={id => setTaskFilter(cur => cur === id ? null : id)}/>
-            <TaskBoard
-              runId={run.id}
-              decisions={run.steering}
-              feedbackEnabled={['queued', 'planning', 'running'].includes(run.status)}
-              tasks={run.tasks}
-              selected={taskFilter}
-              onSelect={(id) => setTaskFilter((cur) => (cur === id ? null : id))}
-              onOpenRunLog={() => setReplayRunId(run.id)}
-              planning={planning}
-            />
-            <ActivityFeed
-              items={feed}
-              tasks={run.tasks}
-              taskFilter={taskFilter}
-              active={active}
-              onLoadEarlier={activity.current.before === null ? undefined : loadOlderEvents}
-              earlierLoading={olderLoading}
-              earlierError={olderError}
-              onClearFilter={() => setTaskFilter(null)}
-            />
+            <RunGraph run={run} selected={taskFilter} onSelect={filterActivity}/>
+            <div ref={taskArea} className="run-task-area">
+              <TaskBoard
+                runId={run.id}
+                decisions={run.steering}
+                feedbackEnabled={['queued', 'planning', 'running'].includes(run.status)}
+                tasks={run.tasks}
+                selected={taskFilter}
+                onSelect={filterActivity}
+                onOpenRunLog={() => setReplayRunId(run.id)}
+                planning={planning}
+              />
+            </div>
           </div>
         ) : (
           <div className="viewport">
@@ -869,7 +882,6 @@ export default function TeamPanel({ project, subscribe, onChatSelected, initialR
           </div>
         )}
 
-        {/* 输入框停靠在底部：内容很长时随页面滚动保持可见 */}
         <div className="composer-dock">
           {submitting && <p role="status" className="muted small">{queueMode ? '正在提交下一轮需求…' : '正在提交本轮需求…'}</p>}
           {conversationId && !composerDraft.ready && <p role="status">正在恢复此聊天的草稿…</p>}

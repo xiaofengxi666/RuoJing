@@ -11,8 +11,7 @@
 .preview-error { padding: 12px; color: var(--danger); }
 .preview-actions { display: flex; flex-wrap: wrap; gap: 8px; padding: 10px 12px; border-top: 1px solid var(--border); }
 .preview-actions button { min-height: 44px; }
-.creation-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; }
-.creation-toolbar .muted { font-size: 12px; }
+.creation-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; margin-bottom: 10px; }
 .phase-table-scroll { overflow-x: auto; margin: 10px 0; }
 .run-efficiency table { width: 100%; border-collapse: collapse; text-align: left; font-size: 12px; }
 .run-efficiency th, .run-efficiency td { padding: 8px; border-bottom: 1px solid var(--border); }
@@ -21,5 +20,4 @@
   .creation-current { font-size: 10px; }
   .creation-start { padding-inline: 12px; }
   .home .composer-bar { gap: 6px; flex-wrap: wrap; }
-  .creation-toolbar > .muted { display: none; }
 }

@@ -40,11 +40,12 @@ export type FeedItem =
       done: boolean
       ok?: boolean
       output?: string
+      artifacts?: string[]
       progress?: string
       percent?: number
     })
   | (Base & { kind: 'log'; level: string; message: string })
-  | (Base & { kind: 'status'; text: string; tone: 'info' | 'ok' | 'warn' | 'bad' })
+  | (Base & { kind: 'status'; text: string; tone: 'info' | 'ok' | 'warn' | 'bad'; routine?: boolean })
 
 export const MAX_FEED = 2000
 
@@ -143,10 +144,12 @@ export function reduceFeed(feed: FeedItem[], ev: RuoEvent, taskTitle: (id: strin
       return push(feed, { ...base, kind: 'status', tone: 'info', text: pct !== undefined ? `${msg} (${pct}%)` : msg })
     }
     case 'tool.completed': {
+      const artifacts = Array.isArray(d.artifacts) ? d.artifacts.filter((value: unknown): value is string => typeof value === 'string') : []
+      const result = { done: true, ok: !!d.ok, output: d.output ?? '', ...(artifacts.length ? { artifacts } : {}) }
       const i = findLastIndex(feed, (x) => x.kind === 'tool' && !x.done && sameSession(x) && x.call_id === String(d.call_id))
       if (i >= 0) {
         const it = feed[i] as Extract<FeedItem, { kind: 'tool' }>
-        return replaceAt(feed, i, { ...it, done: true, ok: !!d.ok, output: d.output ?? '' })
+        return replaceAt(feed, i, { ...it, ...result })
       }
       return push(feed, {
         ...base,
@@ -154,9 +157,7 @@ export function reduceFeed(feed: FeedItem[], ev: RuoEvent, taskTitle: (id: strin
         call_id: String(d.call_id ?? ev.seq),
         tool: d.tool ?? '?',
         arguments: undefined,
-        done: true,
-        ok: !!d.ok,
-        output: d.output ?? '',
+        ...result,
       })
     }
     case 'agent.steered':
@@ -193,7 +194,8 @@ export function reduceFeed(feed: FeedItem[], ev: RuoEvent, taskTitle: (id: strin
       const st = d.status as RunStatus
       const tone = st === 'failed' ? 'bad' : st === 'incomplete' ? 'warn' : st === 'completed' ? 'ok' : 'info'
       const text = `运行状态：${RUN_STATUS_LABEL[st] ?? st}` + (d.error ? ` — ${d.error}` : '')
-      return push(TERMINAL_RUN_STATUSES.includes(st) ? finishPending(feed) : feed, { ...base, kind: 'status', text, tone })
+      const routine = !d.error && (st === 'queued' || st === 'planning' || st === 'running' || st === 'completed')
+      return push(TERMINAL_RUN_STATUSES.includes(st) ? finishPending(feed) : feed, { ...base, kind: 'status', text, tone, routine })
     }
     case 'plan.proposed':
       return push(feed, { ...base, kind: 'status', tone: 'warn', text: `制作人提交了第 ${d.round} 版计划（${Array.isArray(d.tasks) ? d.tasks.length : 0} 个任务），等待你确认。` })
@@ -217,7 +219,8 @@ export function reduceFeed(feed: FeedItem[], ev: RuoEvent, taskTitle: (id: strin
       const tone = st === 'failed' ? 'bad' : st === 'incomplete' ? 'warn' : st === 'completed' ? 'ok' : 'info'
       const title = ev.task_id ? taskTitle(ev.task_id) : ''
       const text = `任务「${title}」${TASK_STATUS_LABEL[st] ?? st}` + (d.error ? ` — ${d.error}` : '')
-      return push(TERMINAL_TASK_STATUSES.includes(st) ? finishPending(feed, ev.task_id) : feed, { ...base, kind: 'status', text, tone })
+      const routine = !d.error && (st === 'pending' || st === 'running' || st === 'completed')
+      return push(TERMINAL_TASK_STATUSES.includes(st) ? finishPending(feed, ev.task_id) : feed, { ...base, kind: 'status', text, tone, routine })
     }
     case 'skill.loaded':
       return push(feed, { ...base, kind: 'status', tone: 'info', text: `加载技能：${String(d.name ?? d.skill_id ?? '')} · v${String(d.version ?? '')}` })

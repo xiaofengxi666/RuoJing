@@ -2,6 +2,9 @@
 .verification-heading { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .verification-panel p { margin: 5px 0; overflow-wrap: anywhere; }
 .verification-panel .text-button { margin-right: 12px; }
+.verification-panel.verification-compact { flex: 1 1 320px; min-width: 0; margin: 0; padding: 5px 10px; }
+.verification-compact .verification-heading .text-button { margin-right: 0; }
+.verification-toggle[aria-expanded='true'] svg:last-child { transform: rotate(180deg); }
 .verification-results { max-height: 34vh; overflow: auto; padding-top: 8px; }
 .verification-form, .verification-form fieldset, .verification-form label { display: grid; gap: 8px; min-width: 0; }
 .verification-form fieldset { padding: 0; border: 0; gap: 14px; }

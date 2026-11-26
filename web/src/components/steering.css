@@ -2,11 +2,18 @@
 /* 组件样式先于全局 workbench.css 加载，提高优先级以覆盖 .revise-composer 的内边距（含窄屏） */
 .steering-composer.revise-composer { padding: 12px 12px 10px 14px; }
 .steering-composer label { display: block; font-size: 13px; }
-.steering-composer label.steering-target { display: flex; align-items: center; gap: 8px; margin: 8px 0; }
-.steering-target select { max-width: 100%; min-width: 0; }
+.steering-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 12px; }
+.steering-composer label.steering-target { display: flex; align-items: center; gap: 6px; min-width: 0; color: var(--text-dim); white-space: nowrap; }
+.steering-target select { max-width: min(210px, 100%); min-width: 0; text-overflow: ellipsis; }
 .steering-composer .composer-bar { display: flex; align-items: center; gap: 10px; }
 .steering-composer .steering-hint { flex: 1; min-width: 0; color: var(--text-dim); font-size: 12px; }
 .steering-composer .composer-spacer { display: none; }
+@media (max-width: 600px) {
+  .steering-composer .composer-bar { gap: 6px 8px; }
+  .steering-composer .composer-spacer { display: block; flex: 1; }
+  .steering-composer .steering-hint { order: 1; flex: 1 0 calc(100% - 68px); }
+  .steering-composer .composer-bar > small { order: 2; align-self: flex-start; }
+}
 .steering-composer .composer-bar > small { color: var(--text-faint); font-size: 11px; font-variant-numeric: tabular-nums; }
 .steering-composer > p { font-size: 12px; }
 .steering-history p { white-space: pre-wrap; overflow-wrap: anywhere; }

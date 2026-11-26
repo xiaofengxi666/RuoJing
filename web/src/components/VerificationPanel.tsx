@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { CheckCircle2, ClipboardCheck, Hammer, RefreshCw } from 'lucide-react'
+import { CheckCircle2, ChevronDown, ClipboardCheck, Hammer, RefreshCw } from 'lucide-react'
 import { api, errMsg } from '../api'
 import { useEvents, type Subscribe } from '../events'
 import type { AcceptanceContract, DeliveryStatus, Project } from '../types'
@@ -25,8 +25,9 @@ function initialContract(project: Project, delivery: DeliveryStatus): Acceptance
     ], web_coverage: { devices: ['desktop', 'mobile'], areas: ['layout', 'feedback'] } }
 }
 
-export default function VerificationPanel({ project, subscribe, signal, active, onRun, onAskFix, onBuilt }: {
+export default function VerificationPanel({ project, subscribe, signal, active, compact = false, onRun, onAskFix, onBuilt }: {
   project: Project; subscribe: Subscribe; signal: string; active: boolean
+  compact?: boolean
   onRun: (id: string) => void; onAskFix: (text: string) => void
   onBuilt: () => Promise<void>
 }) {
@@ -36,6 +37,7 @@ export default function VerificationPanel({ project, subscribe, signal, active, 
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [expanded, setExpanded] = useState(false)
+  const [showDetails, setShowDetails] = useState(false)
   const sequence = useRef(0)
   const attempt = useRef<{ fingerprint: string; id: string; sourceRunId?: string } | null>(null)
   const refresh = useCallback(async () => {
@@ -80,15 +82,18 @@ export default function VerificationPanel({ project, subscribe, signal, active, 
   const valid = !!contract && contract.goal.trim().length >= 2 && budget >= 1 && Number.isInteger(budget)
     && !!contract.web_coverage?.devices.length && !!contract.web_coverage?.areas.length
     && contract.criteria.some(c => c.required) && contract.criteria.every(c => c.description.trim().length >= 2 && c.procedure.trim().length >= 2)
-  return <section className="verification-panel" aria-label="当前版本交付验证">
+  const title = project.engine === 'dsl' ? '网页交付验证' : '交付验证'
+  return <section className={'verification-panel' + (compact ? ' verification-compact' : '')} aria-label="当前版本交付验证">
     <div className="verification-heading">
-      <ClipboardCheck size={16}/><strong>{project.engine === 'dsl' ? '网页交付验证' : '交付验证'}</strong>
+      {compact ? <button type="button" className="text-button verification-toggle" aria-expanded={showDetails} onClick={() => setShowDetails(!showDetails)}>
+        <ClipboardCheck size={15} aria-hidden="true"/><strong>{title}</strong><ChevronDown size={13} aria-hidden="true"/>
+      </button> : <><ClipboardCheck size={16}/><strong>{title}</strong></>}
       <span className={'status-chip ' + (delivery?.accepted ? 'good' : 'warn')}>{delivery ? labels[delivery.state] : '读取中…'}</span>
       <span className="grow"/>
       <button type="button" className="text-button" aria-label="刷新验证状态" onClick={() => void refresh()}><RefreshCw size={14}/></button>
       {delivery?.build_issue ? <button type="button" className="secondary small" disabled={active || busy} onClick={() => void prepare()}><Hammer size={14}/>{busy ? '正在生成…' : '生成网页版本'}</button> : <button type="button" className="secondary small" disabled={!delivery || active || busy} onClick={() => { if (delivery) setContract(initialContract(project, delivery)) }}><CheckCircle2 size={14}/>验证当前版本</button>}
     </div>
-    {delivery && <>
+    {delivery && (!compact || showDetails) && <>
       <p>{delivery.build_issue || delivery.reason} {delivery.current_revision && <small>{delivery.target === 'web' ? 'Web 版本' : '当前版本'} {delivery.current_revision.slice(0, 10)}</small>}</p>
       {delivery.acceptance && <button type="button" className="text-button" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>{expanded ? '收起' : '查看'}验证范围与结果</button>}
       {delivery.run_id && <button type="button" className="text-button" onClick={() => onRun(delivery.run_id!)}>查看运行与证据</button>}

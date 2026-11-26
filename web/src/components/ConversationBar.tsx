@@ -29,8 +29,6 @@ export default function ConversationBar({ chats, selected, busy, disabled, onSel
         <RefreshCw size={14} />重试
       </button>}
     </div>
-    {chat && <p>{chat.inherited_from ? `已继承「${chat.inherited_from}」的交接摘要。` : ''}
-      继续发送会接续本聊天，重新打开项目可恢复。
-    </p>}
+    {chat?.inherited_from && <p>已继承「{chat.inherited_from}」的交接摘要。</p>}
   </section>
 }

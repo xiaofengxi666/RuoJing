@@ -189,12 +189,14 @@ export default function SteeringComposer({ run, onSent, initialText = '', onBusy
   }
   return <form className="composer revise-composer steering-composer" {...attachments.dropProps} onSubmit={e => { e.preventDefault(); void send() }}>
     {attachments.input}
-    <label htmlFor={`steering-${run.id}`}><strong>补充本次要求</strong></label>
-    <label className="steering-target">发送给 <select value={target} disabled={sending || !draft.ready} onChange={e => setTarget(e.target.value)}>
-      <option value="">整个制作流程</option>
-      {run.tasks.filter(task => !task.superseded && (task.status === 'pending' || task.status === 'running' || task.id === target))
-        .map(task => <option key={task.id} value={task.id}>{task.title}</option>)}
-    </select></label>
+    <div className="steering-heading">
+      <label htmlFor={`steering-${run.id}`}><strong>补充本次要求</strong></label>
+      <label className="steering-target">发送给 <select value={target} disabled={sending || !draft.ready} onChange={e => setTarget(e.target.value)}>
+        <option value="">整个制作流程</option>
+        {run.tasks.filter(task => !task.superseded && (task.status === 'pending' || task.status === 'running' || task.id === target))
+          .map(task => <option key={task.id} value={task.id}>{task.title}</option>)}
+      </select></label>
+    </div>
     {attachments.chips}
     <textarea id={`steering-${run.id}`} value={text} maxLength={4000} rows={2} disabled={sending || !draft.ready}
       placeholder="描述要调整的地方，或粘贴、拖入截图。" onPaste={attachments.onPaste}
@@ -205,7 +207,7 @@ export default function SteeringComposer({ run, onSent, initialText = '', onBusy
     <div className="composer-bar">
       <ComposerPlusMenu label="添加补充图片" entries={attachments.entries} onOpen={attachments.refresh} disabled={sending || !draft.ready}/>
       <ComposerPermissions value={run.permission_mode ?? 'auto'} locked disabled={sending}/>
-      <span className="steering-hint">后台等待期间也可补充要求；已开始的外部操作不会因此撤销。</span>
+      <span className="steering-hint">已开始的外部操作会继续执行。</span>
       <span className="composer-spacer"/><small>{text.length} / 4000</small>
       {voice.button}
       <button className="send-button" aria-label="发送补充要求" disabled={sending || voice.active || !draft.ready || !canSend}>

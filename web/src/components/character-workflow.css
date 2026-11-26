@@ -139,10 +139,8 @@
 .cw-agent .feed-message { padding:9px 6px; }
 .cw-agent .feed-text { font-size:11px; }
 .cw-agent .feed-tool { padding:8px 4px; font-size:10px; }
-.cw-agent .feed-tool summary { flex-wrap:wrap; gap:4px; }
-.cw-agent .feed-tool summary > code { max-width:100%; overflow-wrap:anywhere; }
-.cw-agent .feed-tool summary > time { margin-left:auto; }
-.cw-agent .feed-tool summary > .ellipsis { width:100%; flex-basis:100%; }
+.cw-agent .feed-tool-line { column-gap:4px; }
+.cw-agent .feed-tool-agent { flex-basis:100%; max-width:100%; margin-left:0; }
 .cw-agent .feed-tool pre, .cw-pending pre { white-space:pre-wrap; overflow-wrap:anywhere; max-height:180px; overflow:auto; font-size:10px; background:#17121e; padding:9px; }
 .cw-agent .feed-meta { font-size:9px; gap:5px; }
 .cw-agent .log-line { font-size:10px; gap:6px; align-items:flex-start; }
