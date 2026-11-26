@@ -192,8 +192,11 @@ function NodeSummary({ node }: { node: CanvasNode }) {
   </>
   if (hasItems(node)) return <>
     {node.type !== 'params' && node.data.description && <p className="cv-summary-text">{node.data.description}</p>}
-    <dl className="cv-summary-values">{node.data.items.slice(0, 3).map(item => <div key={item.id}><dt>{item.label}</dt><dd>{item.kind === 'boolean' ? item.value ? '开启' : '关闭' : String(item.value)}{item.unit && <small>{item.unit}</small>}</dd></div>)}</dl>
-    <p className="cv-summary-meta">{node.data.items.length ? `${node.data.items.length} 个参数${node.data.items.length > 3 ? ' · 更多参数在详情中编辑' : ''}` : '尚未添加参数'}</p>
+    {node.data.items.length > 0 && <>
+      <dl className="cv-summary-values">{node.data.items.slice(0, 3).map(item => <div key={item.id}><dt>{item.label}</dt><dd>{item.kind === 'boolean' ? item.value ? '开启' : '关闭' : String(item.value)}{item.unit && <small>{item.unit}</small>}</dd></div>)}</dl>
+      <p className="cv-summary-meta">{node.data.items.length} 个参数{node.data.items.length > 3 ? ' · 更多参数在详情中编辑' : ''}</p>
+    </>}
+    {node.type === 'params' && !node.data.items.length && <p className="cv-summary-meta">尚未添加参数</p>}
   </>
   if (node.type === 'rule') return <>{node.data.recipe && <p className="cv-summary-text"><b>配方</b>{recipeText(node.data.recipe)}</p>}<p className="cv-summary-text"><b>当</b>{node.data.when || '待补充触发条件'}</p><p className="cv-summary-text"><b>则</b>{node.data.then || '待补充规则结果'}</p>{!node.data.enabled && <p className="cv-summary-meta">规则已停用</p>}</>
   if (node.type === 'game') return <><p className="cv-summary-text">{node.data.summary || '待补充核心玩法'}</p><p className="cv-summary-text"><b>目标</b>{node.data.goal || '待补充胜负条件'}</p></>

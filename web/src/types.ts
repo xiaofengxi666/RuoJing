@@ -1087,7 +1087,7 @@ export type CanvasDoc = {
 }
 /** A node proposed by the model, before it gets an id and a position. */
 export type CanvasDraftNode = { id?: string; source_key?: string; type: CanvasNodeType; name: string; data: CanvasNodeData[CanvasNodeType] }
-export type CanvasExtract = { nodes: CanvasDraftNode[]; edges: [number, number][]; source: 'ai' | 'scan'; warning: string; usage?: CanvasUsage | null; source_revision?: string }
+export type CanvasExtract = { nodes: CanvasDraftNode[]; edges: [number, number][]; source: 'ai' | 'scan'; warning: string; usage?: CanvasUsage | null; source_revision?: string; dependency_dirs?: string[] }
 export type CanvasApplyResult = { results: { id: string; ok: boolean; anchor?: string; error?: string }[]; files: string[]; version_id: string | null }
 export type CanvasProposal = { summary: string; changes: { id: string; name: string; data: CanvasNodeData[CanvasNodeType] }[]; new_nodes: CanvasDraftNode[]; usage?: CanvasUsage | null }
 /** 画布编译出的工作流预览；tasks 与运行时 task 形状一致。 */

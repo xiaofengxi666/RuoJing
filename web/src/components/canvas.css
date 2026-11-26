@@ -670,6 +670,13 @@ p.cv-preview-empty { flex-direction: row; }
 .cv-workbench-actions { display: flex; flex-wrap: wrap; gap: 7px; }
 .cv-workbench-error { color: var(--danger); white-space: pre-wrap; }
 .cv-workbench pre, .modal-body pre { max-width: 100%; max-height: 280px; overflow: auto; padding: 10px; border-radius: 7px; background: var(--surface); font-size: 11px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.cv-extract-cleanup { margin: 12px 0; align-items: start; }
+.cv-extract-cleanup small, .cv-extract-changes li span > small { display: block; margin-top: 2px; overflow-wrap: anywhere; }
+.cv-extract-changes details { border-top: 1px solid var(--border); padding: 9px 0; }
+.cv-extract-changes summary { cursor: pointer; font-weight: 600; }
+.cv-extract-changes ul { padding: 0 0 0 18px; margin: 5px 0 0; }
+.cv-extract-changes li { display: flex; justify-content: space-between; gap: 12px; padding: 4px 0; }
+.cv-extract-changes li > small { flex-shrink: 0; }
 .cv-task-groups article, .cv-node-evidence article { padding: 10px; margin-top: 10px; border: 1px solid var(--border); border-radius: 8px; }
 .cv-task-groups small { display: block; margin: 4px 0; color: var(--text-dim); }
 .cv-task-groups article button { margin: 3px; padding: 2px 6px; border-radius: 5px; background: var(--brand-soft); }

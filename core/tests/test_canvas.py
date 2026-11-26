@@ -227,6 +227,57 @@ def test_extract_falls_back_to_constant_scan(creator):
     assert all(edge[1] == 0 for edge in result["edges"])
 
 
+@pytest.mark.parametrize("model_reply", ["{}", json.dumps({"nodes": [
+    {"type": "rule", "name": "受伤反击", "data": {"when": "受伤", "then": "开放反击窗口"}},
+    {"type": "entity", "name": "旅人", "data": {"description": "模型摘要"}},
+]}, ensure_ascii=False)])
+def test_extract_reads_static_gameplay_tables_even_with_a_partial_model_reply(creator, model_reply):
+    from ruojing.engines.web_bundle import bundled_node, esbuild_module
+
+    svc = creator.app.state.services
+    node_paths = (bundled_node(), svc.engines["web"].node())
+    if not any(node and esbuild_module(node) for node in node_paths):
+        pytest.skip("JavaScript table extraction uses the bundled Babel parser")
+    project = svc.storage.create_project("山谷", "web", "3d", "游览山谷")
+    pid = project["id"]
+    sources = {
+        "src/config.ts": """
+export const heroes = Object.freeze([{id:'traveler', name:'旅人', hp:95, speed:.5, active:true}]) as const;
+export const scenes = [{id:'camp', name:'林间营地', heroes:['traveler']}];
+export const questSteps = [['探访营地', '找到营地的信件']];
+export const rules = {gate:{name:'营门开启', when:'出示通行证', then:'打开营门', enabled:false}};
+export function createInitialState() { return {stamina:80, stage:0, marker:new Map()}; }
+throw new Error('game code must never run during extraction');
+""",
+        "vendor/three/GLTFLoader.js": "const BINARY_EXTENSION_HEADER_LENGTH = 12;",
+        "third_party/framework.js": "const START_LIVES = 20;",
+        "src/appearance.js": "const SIZE = 256;\nconst MAX_PARTICLES = 60;",
+        "data/items.json": '{"items":[{"id":"pass","name":"通行证"}]}',
+    }
+    for file, content in sources.items():
+        svc.storage.write_game_file(pid, file, content)
+    svc.model = FakeModel(lambda messages, tools: reply(model_reply))
+    result = creator.post(f"/api/projects/{pid}/canvas/extract")
+    assert result.status_code == 200, result.text
+    graph = result.json()
+    nodes = {n["name"]: (i, n) for i, n in enumerate(graph["nodes"])}
+    assert set(nodes) == {"山谷", "通行证", "旅人", "林间营地", "探访营地", "营门开启", "初始数值"} | (
+        {"受伤反击"} if graph["source"] == "ai" else set())
+    assert len(nodes) == len(graph["nodes"])
+    hero_index, hero = nodes["旅人"]
+    assert hero["source_key"] == "code:src/config.ts:heroes:traveler"
+    hp, speed, active = hero["data"]["items"]
+    assert (hp["label"], hp["value"], hp["binding"]["anchor"]) == ("生命值", 95, "hp:95")
+    assert speed["value"] == .5 and speed["binding"] is None
+    assert active["value"] is True and active["binding"]["anchor"] == "active:true"
+    assert [hero_index, nodes["林间营地"][0]] in graph["edges"]
+    assert nodes["营门开启"][1]["data"]["enabled"] is False
+    assert nodes["探访营地"][1]["data"]["then"] == "找到营地的信件"
+    assert [item["key"] for item in nodes["初始数值"][1]["data"]["items"]] == ["stamina"]
+    prompt = svc.model.requests[0]["messages"][0]["content"]
+    assert "src/config.ts" in prompt and "GLTFLoader.js" not in prompt and "third_party/framework.js" not in prompt
+
+
 def test_production_canvas_publishes_only_finished_source_and_reuses_its_graph(creator):
     svc = creator.app.state.services
     project = svc.storage.create_project("药草谷", "web", "2d", "寻找药草")
@@ -242,6 +293,9 @@ def test_production_canvas_publishes_only_finished_source_and_reuses_its_graph(c
     svc.storage.write_game_file(pid, "data/world.json", json.dumps(game, ensure_ascii=False))
     run = {"id": "run_canvas", "project_id": pid, "status": "completed"}
     published = svc.storage.history.capture(pid, kind="run_end", label="第一版", run=run)
+    cache = svc.storage.project_dir(pid) / "runtime" / "canvas-production.json"
+    cache.parent.mkdir(exist_ok=True)
+    cache.write_text(json.dumps({"source_revision": published["revision"], "nodes": []}), encoding="utf-8")
     result = creator.post(api + "/production", json={}).json()
     assert result["source_revision"] == published["revision"]
     by_name = {n["name"]: (i, n) for i, n in enumerate(result["nodes"])}

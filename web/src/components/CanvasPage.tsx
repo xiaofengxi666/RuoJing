@@ -275,6 +275,7 @@ function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps
   const [production, setProduction] = useState<CanvasExtract | null>(null)
   const [readingProduction, setReadingProduction] = useState(false)
   const [extractChoices, setExtractChoices] = useState<MergeChoices>({})
+  const [cleanDependencies, setCleanDependencies] = useState(true)
   const [syncing, setSyncing] = useState(false)
   const [instruction, setInstruction] = useState('')
   const [projectReply, setProjectReply] = useState<{ question: string; answer: string } | null>(null)
@@ -1136,7 +1137,7 @@ function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps
     setBusy('extract')
     try {
       const result = await api.extractCanvas(project.id, modelPolicy)
-      setExtractChoices({}); setExtraction(result)
+      setExtractChoices({}); setCleanDependencies(true); setExtraction(result)
     } catch (e) {
       setNotice({ text: '从游戏读取失败：' + errMsg(e) })
     } finally {
@@ -1400,7 +1401,8 @@ function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps
   const automatic = !extraction && canMergeProduction && production?.source_revision !== doc.game_source_revision ? production : null
   const currentExtraction = extraction ?? automatic
   const extracted = useMemo(() => currentExtraction ? mergeExtraction({ version: 1, ...doc }, currentExtraction, extractChoices,
-    automatic ? project.description ?? '' : undefined) : null, [currentExtraction, extractChoices, doc, automatic, project.description])
+    automatic ? project.description ?? '' : undefined, cleanDependencies) : null,
+  [currentExtraction, extractChoices, doc, automatic, project.description, cleanDependencies])
   const exceedsCanvas = !!extracted && (extracted.doc.nodes.length > 400 || extracted.doc.edges.length > 1200)
   function applyExtraction() {
     if (!extracted || exceedsCanvas || docRef.current !== doc) return
@@ -1408,7 +1410,8 @@ function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps
     setExtraction(null); setProduction(null)
     if (extracted.initialLayout || !automatic) requestAnimationFrame(() => fit())
     if (!automatic) setSelection(new Set([...extracted.updated, ...extracted.added]))
-    toast(`已从游戏同步，新增 ${extracted.added.length} 个节点，更新 ${extracted.updated.length} 个${currentExtraction?.warning ? '。' + currentExtraction.warning : ''}`)
+    const cleaned = extracted.cleaned ? `，移除 ${extracted.cleaned} 个依赖节点` : ''
+    toast(`已从游戏读取，新增 ${extracted.added.length} 个节点，更新 ${extracted.updated.length} 个${cleaned}${currentExtraction?.warning ? '。' + currentExtraction.warning : ''}`)
   }
   useEffect(() => {
     if (automatic && extracted && !exceedsCanvas && !extracted.conflicts.length) applyExtraction()
@@ -1908,11 +1911,17 @@ function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps
       {workbenchId && (() => { const node = doc.nodes.find(n => n.id === workbenchId); return node?.type === 'model3d' ? <ModelWorkbench key={node.id} node={node} close={() => setWorkbenchId(null)} />
         : node?.type === 'effect' ? <Suspense fallback={<div className="cv-loading" role="status">正在打开特效工作台…</div>}><EffectWorkbench key={node.id} node={node} close={() => setWorkbenchId(null)} /></Suspense> : null })()}
       {currentExtraction && extracted && (extraction || exceedsCanvas || extracted.conflicts.length > 0) && <Modal title={automatic ? '游戏已更新 · 核对画布改动' : '从游戏增量读取 · 修改预览'} onClose={dismissExtraction} footer={<><button className="btn" onClick={dismissExtraction}>稍后处理</button><button className="btn primary" disabled={exceedsCanvas || extracted.conflicts.some(c => !extractChoices[c.path])} onClick={applyExtraction}>应用增量更新</button></>}>
-        <p>新增 {extracted.added.length} 个节点，更新 {extracted.updated.length} 个节点，保留 {extracted.retained} 个其他节点。布局和执行配置保持原样；源码中未再次识别的节点不会自动删除。</p>
+        <p>{extracted.added.length + extracted.updated.length ? `新增 ${extracted.added.length} 个节点，更新 ${extracted.updated.length} 个节点。` : '本次读取没有新增或更新的玩法节点。'}</p>
         {exceedsCanvas && <p>合并后超过画布容量，请先整理节点或连线，再从游戏读取。</p>}
         {currentExtraction.warning && <p>{currentExtraction.warning}</p>}
+        {!!extracted.obsolete.length && <label className="cv-check cv-extract-cleanup">
+          <input type="checkbox" checked={cleanDependencies} onChange={event => setCleanDependencies(event.target.checked)} />
+          <span>从画布移除 {extracted.obsolete.length} 个旧的依赖节点
+            <small>{extracted.obsolete.map(node => node.name).join('、')}</small>
+          </span>
+        </label>}
         <ConflictFields conflicts={extracted.conflicts} choices={extractChoices} nodes={doc.nodes} incomingLabel="游戏源码当前值" onChoice={(path,value) => setExtractChoices(old => ({...old,[path]:value}))} />
-        <ul>{[...extracted.updated,...extracted.added].map(id => <li key={id}>{extracted.doc.nodes.find(n => n.id === id)?.name} · {extracted.added.includes(id) ? '新增' : '更新'}</li>)}</ul>
+        <ExtractionChanges nodes={extracted.doc.nodes} added={extracted.added} updated={extracted.updated} />
       </Modal>}
       {!!drafts.length && !comparison && <Modal title="发现本地草稿" onClose={() => setDrafts([])} footer={<button className="btn" onClick={() => setDrafts([])}>暂不恢复（保留草稿）</button>}>
         <p>以下修改尚未确认保存。恢复前会与服务器版本比较，保留其他窗口的新内容。</p>
@@ -1935,6 +1944,31 @@ function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps
     </div>
     </CanvasMediaContext.Provider>
   )
+}
+
+const EXTRACT_TYPES = [
+  ['entity', '角色与道具'], ['level', '场景与关卡'], ['params', '玩法数值'], ['rule', '规则与任务'], ['game', '游戏概况'],
+] as const
+
+function ExtractionChanges({ nodes, added, updated }: { nodes: CanvasNode[]; added: string[]; updated: string[] }) {
+  const newIds = new Set(added), changedIds = new Set(updated)
+  const changes = nodes.filter(node => newIds.has(node.id) || changedIds.has(node.id))
+  return <div className="cv-extract-changes">
+    {EXTRACT_TYPES.map(([kind, label]) => {
+      const group = changes.filter(node => node.type === kind)
+      return group.length > 0 && <details key={kind}>
+        <summary>{label} · {group.length}</summary>
+        <ul>{group.map(node => {
+          const file = node.source_key?.match(/^(?:json|code):([^:]+):/)?.[1]
+            ?? (hasItems(node) ? node.data.items.find(item => item.binding)?.binding?.file : undefined)
+          return <li key={node.id}>
+            <span>{node.name}{file && <small>{file}</small>}</span>
+            <small>{newIds.has(node.id) ? '新增' : '更新'}</small>
+          </li>
+        })}</ul>
+      </details>
+    })}
+  </div>
 }
 
 function SaveBadge({ state }: { state: SaveState }) {

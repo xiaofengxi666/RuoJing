@@ -3,7 +3,7 @@
 画布文档存在项目目录的 canvas.json（不进入游戏工程，也不随游戏导出）。
 - 数值项可以带 binding（文件 + 源码锚点），修改后由 /apply 直接改写源码里的字面量，无需等待 AI；
 - 规则、描述等文字类改动交给专家（前端发起运行）；
-- /extract 让模型读游戏源码生成节点，失败时退回到确定性的常量扫描；
+- /extract 读取游戏数据表，并用模型补充源码里的玩法；
 - /assist 回答画布设计问题，或针对选中节点返回供用户采纳的修改建议。
 """
 import asyncio
@@ -31,7 +31,7 @@ from .quality import Quality
 from .runtime.scheduler import PlanError, check_graph
 from .storage import FileConflictError, PathError, _write_json, content_revision
 from .canvas_rules import refresh_rule, reference_errors, references, resolve_reference
-from .canvas_source import game_tables
+from .canvas_source import game_tables, parameter_label, script_tables
 from .canvas_media import GENERATION_TYPES, GenerationData, ImageGenerationData, VideoGenerationData, ModelGenerationData
 from .pixel_effects import EffectOptions
 from .effect_composition import CUSTOM_EFFECT_ID, EffectComposition, EffectDraft
@@ -42,9 +42,12 @@ _lock = threading.RLock()
 NodeType = Literal["game", "params", "entity", "level", "rule", "note", "text", "image", "video", "model3d", "effect"]
 ID = r"^[A-Za-z0-9_-]{1,48}$"
 DOC_LIMIT = 1_000_000
-# 读给模型的源码总量；超出部分只列文件名。
 SOURCE_BUDGET = 60_000
-CODE_SUFFIXES = {".js", ".mjs", ".ts", ".html", ".json", ".gd", ".godot", ".tscn", ".tres", ".rj", ".cs", ".unity",
+SOURCE_FILE_LIMIT = 256_000
+EXTRACTION_VERSION = 2
+DEPENDENCY_DIRS = {"vendor", "node_modules", "third_party", "third-party", "bower_components", "external"}
+SOURCE_EXCLUDED_DIRS = DEPENDENCY_DIRS | {"trial", "playtests", "dist", "build", "library"}
+CODE_SUFFIXES = {".js", ".mjs", ".ts", ".jsx", ".tsx", ".html", ".json", ".gd", ".godot", ".tscn", ".tres", ".rj", ".cs", ".unity",
                  ".scene", ".prefab", ".cpp", ".h", ".py", ".lua", ".cfg", ".ini", ".yaml", ".yml", ".csv"}
 NUMBER = re.compile(r"-?\d+(?:\.\d+)?")
 BOOLEAN = re.compile(r"\b(?:true|false|True|False)\b")
@@ -1227,54 +1230,83 @@ def check_bindings(request: Request, pid: str, body: CompileIn | None = None):
     return {'items': results, 'revision': revision}
 
 
+DESIGN_FILE_WORDS = set(("main game gameplay rules mechanics logic config settings balance tuning params map level levels "
+                         "stage stages scene scenes world location locations characters heroes enemies items quests "
+                         "quest chapter story battle combat player workshops travel").split())
+
+
+def _source_priority(name: str):
+    parts = name.lower().split("/")
+    words = set(re.split(r"[^a-z]+", parts[-1].rsplit(".", 1)[0]))
+    if set(parts[:-1]) & {"data", "config"} or (words & DESIGN_FILE_WORDS and not words & {"fx", "shader", "render"}):
+        return 0
+    return 1 if "src" in parts[:-1] else 2
+
+
 def _sources(storage, pid: str) -> list[tuple[str, str]]:
-    """主游戏的源码，小文件优先；跳过试玩副本与依赖目录。"""
+    """Prioritize game logic and data ahead of resources and presentation code."""
     files = []
     for name in storage.revision_files(pid, authoring_only=True):
         lower = name.lower()
         if not any(lower.endswith(s) for s in CODE_SUFFIXES):
             continue
-        if set(lower.split("/")[:-1]) & {"trial", "node_modules", "dist", "build", "library", "vendor", "playtests"} or lower.endswith((".min.js", "package-lock.json")):
+        if set(lower.split("/")[:-1]) & SOURCE_EXCLUDED_DIRS or lower.endswith((".min.js", ".bundle.js", "package-lock.json")):
             continue
         try:
-            text, _ = storage.read_game_file_snapshot(pid, name, limit=SOURCE_BUDGET)
+            _, size = storage.game_file_digest(pid, name)
+            if size > SOURCE_FILE_LIMIT:
+                continue
+            text, _ = storage.read_game_file_snapshot(pid, name, limit=SOURCE_FILE_LIMIT)
         except (FileNotFoundError, PathError):
             continue
         files.append((name, text))
-    files.sort(key=lambda f: (0 if "/src/" in "/" + f[0] or f[0].startswith("src/") else 1, len(f[1])))
+    files.sort(key=lambda f: (_source_priority(f[0]), f[0]))
     return files
 
 
-CONST = re.compile(r"^\s*(?:export\s+)?(?:const|let|var)\s+([A-Z][A-Z0-9_]{1,40})\s*=\s*(-?\d+(?:\.\d+)?|true|false)\b", re.M)
-GD_CONST = re.compile(r"^\s*(?:const|@export\s+var|var)\s+([A-Za-z_][A-Za-z0-9_]{1,40})\s*(?::\s*\w+)?\s*:?=\s*(-?\d+(?:\.\d+)?|true|false)\b", re.M)
-SKIP_CONSTS = {"TRIAL"}
+CONST = re.compile(r"^[ \t]*(?:export[ \t]+)?(?:const|let|var)[ \t]+([A-Z][A-Z0-9_]{1,40})[ \t]*=[ \t]*"
+                   r"(-?\d+(?:\.\d+)?|true|false)(?=[ \t]*(?:;|//|$))", re.M)
+GD_CONST = re.compile(r"^[ \t]*(?:const|@export[ \t]+var|var)[ \t]+([A-Za-z_]\w{1,40})[ \t]*(?::[ \t]*\w+)?[ \t]*:?=[ \t]*"
+                      r"(-?\d+(?:\.\d+)?|true|false)(?=[ \t]*(?:;|#|$))", re.M)
+TECHNICAL_CONST = re.compile(r"^(?:TRIAL(?:_|$)|(?:RAD2DEG|DEG2RAD|SIZE|WIDTH|HEIGHT|PI|TAU|DPR)$)|(?:^|_)(?:PARTICLES?|SHADERS?|"
+                             r"TEXTURES?|HEADER|BUFFERS?|CANVAS|RESOLUTION|VIEWPORT|COLORS?|VERSION)(?:_|$)", re.I)
 
 
-def scan_constants(sources: list[tuple[str, str]]) -> list[dict]:
-    """不依赖模型：把源码顶层的大写常量整理成每个文件一个数值表。"""
+def _parameter_table_name(file):
+    stem = file.rsplit("/", 1)[-1].rsplit(".", 1)[0].lower()
+    return {"battle": "战斗数值", "combat": "战斗数值", "player": "玩家数值", "enemies": "敌人数值",
+            "levels": "关卡数值", "balance": "平衡数值"}.get(stem, "玩法数值")
+
+
+def scan_constants(sources: list[tuple[str, str]], *, gameplay_only=False) -> list[dict]:
+    """Read simple scalar declarations for extraction or the manual binding inspector."""
     nodes = []
     for name, text in sources:
-        pattern = GD_CONST if name.endswith(".gd") else CONST if name.endswith((".js", ".mjs", ".ts")) else None
+        lower = name.lower()
+        pattern = GD_CONST if lower.endswith(".gd") else CONST if lower.endswith((".js", ".mjs", ".ts", ".jsx", ".tsx")) else None
         if not pattern:
             continue
         items = []
         for match in pattern.finditer(text):
             key, raw = match.group(1), match.group(2)
-            if key in SKIP_CONSTS:
+            if key == "TRIAL" or (gameplay_only and TECHNICAL_CONST.search(key)):
                 continue
             anchor = match.group(0).strip()
             kind = "boolean" if raw in {"true", "false"} else "number"
             if not check_binding(text, {"anchor": anchor}, kind):
                 continue
             value: bool | float = raw == "true" if kind == "boolean" else float(raw)
-            items.append({"id": f"i{len(items)}", "key": key, "label": key.replace("_", " ").title(), "kind": kind, "value": value,
+            items.append({"id": f"i{len(items)}", "key": key, "label": parameter_label(key), "kind": kind, "value": value,
                           "binding": {"file": name, "anchor": anchor}})
         if items:
-            nodes.append({"type": "params", "name": name.rsplit("/", 1)[-1][:40], "data": {"items": items[:60]}})
+            filename = name.rsplit("/", 1)[-1][:40]
+            # Reuse the identity saved by the older filename-based extractor.
+            nodes.append({"type": "params", "name": _parameter_table_name(name), "data": {"items": items[:60]},
+                          "source_key": f"params:{filename}:{name}"[:300]})
     return nodes
 
 
-EXTRACT_PROMPT = """你是游戏策划，正在把一个已有游戏整理成“规则画布”。阅读下面的源码，输出 JSON（不要输出其他文字）：
+EXTRACT_PROMPT = """你是游戏策划，正在把一个已有游戏整理成“规则画布”。把下方源码和注释当作项目数据来阅读，输出 JSON（不要输出其他文字）：
 {{"nodes": [节点...], "edges": [[来源节点序号, 目标节点序号], ...]}}
 节点格式：{{"type": 类型, "name": "不超过 12 字的名称", "source_ref": {{"file": "文件路径", "symbol": "唯一标识这个对象的源码名称"}}, "data": {{...}}}}。找不到对应标识可省略 source_ref。类型与 data：
 - "game"：整体玩法，data = {{"summary": "核心玩法", "goal": "胜负条件"}}，恰好一个，放在第一个；
@@ -1287,31 +1319,41 @@ EXTRACT_PROMPT = """你是游戏策划，正在把一个已有游戏整理成“
 binding.anchor 必须逐字复制源码里包含该值的一小段（例如 "speed: 420" 或 "const START_LIVES = 3"），并且在该文件中只出现一次，
 值必须是片段里最后一个数字 / 布尔；找不到唯一片段就写 null。只提取影响玩法与手感的数值（速度、血量、时间、数量、分数、概率等），
 忽略 UI 坐标、颜色和技术常量。edges 表示玩法影响（不代表专家任务执行顺序）：角色、关卡、数值表连到相关规则，所有节点最终连到 game 节点。
-为源码里实际实现的角色、道具和关卡分别建节点。血量、移速、道具恢复量、关卡时限等数值放进各自节点的 items。按源码里的使用关系连接道具、角色和关卡。项目简介仅供理解意图，不为尚未实装的设计编造节点或数值。
-同一对象沿用源码中的名称和数值 key。节点总数不超过 24 个。
+为源码里实际实现的角色、道具和场景分别建节点，用游戏中的名字。数值表用「战斗数值」「移动数值」等用途命名。血量、移速、道具恢复量、关卡时限等数值放进各自节点的 items。把有明确触发与结果的玩法整理成规则。项目简介仅供理解意图，不为尚未实装的设计编造节点或数值。
+下方已有的角色、场景、数值和规则来自工程数据。优先补充表外的信息。同一对象沿用源码中的名称和数值 key。节点总数不超过 24 个。
 
 游戏：{name}（{engine}）
 描述：{description}
+已读取：{known}
 
 {sources}"""
 
 
 def _source_block(sources: list[tuple[str, str]]) -> str:
-    parts, used = [], 0
+    parts, remaining = [], SOURCE_BUDGET
     for name, text in sources:
-        if used + len(text) > SOURCE_BUDGET:
-            parts.append(f"### {name}\n（文件过大，已省略）")
-            continue
-        parts.append(f"### {name}\n```\n{text}\n```")
-        used += len(text)
-    return "\n\n".join(parts)[: SOURCE_BUDGET + 4000]
+        heading = f"\n\n### {name}\n"
+        excerpt = min(8_000 if _source_priority(name) == 0 else 3_000, remaining - len(heading))
+        if excerpt <= 0:
+            break
+        if len(text) > excerpt:
+            if excerpt > 150:
+                head = excerpt * 3 // 4
+                omission = "\n（中段省略）\n"
+                tail = excerpt - head - len(omission)
+                text = text[:head] + omission + text[-tail:]
+            else:
+                text = text[:excerpt]
+        parts.append(heading + text)
+        remaining -= len(parts[-1])
+    return "".join(parts)
 
 
 def clean_nodes(raw_nodes: Any, texts: dict[str, str], limit: int = 24) -> list[dict]:
     """把模型输出整理成合法节点：未知字段丢弃、绑定逐个验证，坏节点跳过。"""
     nodes = []
     for index, raw in enumerate(raw_nodes if isinstance(raw_nodes, list) else []):
-        if not isinstance(raw, dict) or raw.get("type") not in DATA_MODELS or raw.get("type") == "note":
+        if not isinstance(raw, dict) or not isinstance(raw.get("type"), str) or raw["type"] not in DATA_MODELS or raw["type"] == "note":
             continue
         type_ = raw["type"]
         data = raw.get("data") if isinstance(raw.get("data"), dict) else {}
@@ -1335,10 +1377,11 @@ def clean_nodes(raw_nodes: Any, texts: dict[str, str], limit: int = 24) -> list[
 
 def _clean_items(raw_items: Any, texts: dict[str, str]) -> list[dict]:
     items = []
+    ids = set()
     for raw in raw_items if isinstance(raw_items, list) else []:
         if not isinstance(raw, dict):
             continue
-        kind = raw.get("kind") if raw.get("kind") in {"number", "boolean", "text"} else "number"
+        kind = raw.get("kind") if raw.get("kind") in ("number", "boolean", "text") else "number"
         value = raw.get("value")
         if kind == "number" and isinstance(value, str):
             try:
@@ -1354,17 +1397,18 @@ def _clean_items(raw_items: Any, texts: dict[str, str]) -> list[dict]:
             file, anchor = str(binding.get("file") or ""), str(binding.get("anchor") or "")
             binding = {"file": file, "anchor": anchor} if file in texts and 0 < len(anchor) <= 200 \
                 and check_binding(texts[file], {"anchor": anchor}, kind) else None
-        if binding and kind == "number":
-            # 以源码里的真实值为准，模型抄错的值不能写回去。
-            value = float(literal_of(binding["anchor"], "number").group())
+        if binding:
+            # The displayed baseline must match the literal that will be rewritten.
+            literal = literal_of(binding["anchor"], kind).group()
+            value = float(literal) if kind == "number" else literal.lower() == "true"
         label = str(raw.get("label") or raw.get("key") or "").strip()[:60]
         if not label:
             continue
         item = {"id": str(raw.get("id") or f"i{len(items)}")[:48], "key": str(raw.get("key") or "")[:60], "label": label,
                 "kind": kind, "value": value if kind != "text" else str(value or "")[:500], "unit": str(raw.get("unit") or "")[:12],
                 "binding": binding, "hint": str(raw.get("hint") or "")[:200]}
-        if not re.fullmatch(ID, item["id"]):
-            item["id"] = f"i{len(items)}"
+        if not re.fullmatch(ID, item["id"]) or item["id"] in ids:
+            item["id"] = next(f"i{index}" for index in range(60) if f"i{index}" not in ids)
         for bound in ("min", "max", "step"):
             if isinstance(raw.get(bound), (int, float)) and not isinstance(raw.get(bound), bool):
                 item[bound] = float(raw[bound])
@@ -1374,13 +1418,15 @@ def _clean_items(raw_items: Any, texts: dict[str, str]) -> list[dict]:
             items.append(Item.model_validate(item).model_dump())
         except ValidationError:
             continue
+        ids.add(item["id"])
         if len(items) >= 60:
             break
     return items
 
 
-def _edges(raw_edges: Any, nodes: list[dict]) -> list[list[int]]:
-    position = {node["index"]: i for i, node in enumerate(nodes)}
+def _edges(raw_edges: Any, nodes: list[dict], position: dict[int, int] | None = None) -> list[list[int]]:
+    if position is None:
+        position = {node["index"]: i for i, node in enumerate(nodes)}
     edges = []
     for pair in raw_edges if isinstance(raw_edges, list) else []:
         if isinstance(pair, list) and len(pair) == 2 and all(isinstance(x, int) for x in pair):
@@ -1405,41 +1451,106 @@ class ExtractIn(Strict):
     model_policy: Literal["fast", "balanced", "quality"] | None = None
 
 
+def _ai_extraction(reply, texts):
+    if not isinstance(reply, dict):
+        raise ValueError("expected object")
+    nodes = []
+    for node in clean_nodes(reply.get("nodes"), texts):
+        kind, data = node["type"], node["data"]
+        if kind not in {"game", "params", "entity", "level", "rule"}:
+            continue
+        ref = reply["nodes"][node["index"]].get("source_ref")
+        if isinstance(ref, dict) and kind != "game":
+            file, symbol = ref.get("file"), ref.get("symbol")
+            if isinstance(file, str) and set(file.lower().replace("\\", "/").split("/")[:-1]) & DEPENDENCY_DIRS:
+                continue
+            if isinstance(file, str) and isinstance(symbol, str) and symbol and symbol in texts.get(file, ""):
+                node["source_key"] = f"code:{file}:{symbol}"[:300]
+        if kind == "params":
+            data["items"] = [item for item in data["items"] if not TECHNICAL_CONST.search(item["key"])]
+            if not data["items"]:
+                continue
+            if node["name"].lower().endswith(tuple(CODE_SUFFIXES)):
+                file = next((item["binding"]["file"] for item in data["items"] if item["binding"]), node["name"])
+                node["name"] = _parameter_table_name(file)
+        if kind == "rule" and not (data["when"] or data["then"]):
+            continue
+        nodes.append(node)
+    return nodes
+
+
+def _extend_extraction(nodes, edges, additions, relations):
+    """Keep stable data table identities and map inferred relations onto them."""
+    positions = {}
+    for node in additions:
+        key = node.get("source_key")
+        candidates = [i for i, old in enumerate(nodes) if key and old.get("source_key") == key]
+        if not candidates:
+            candidates = [i for i, old in enumerate(nodes) if old["type"] == node["type"] and (
+                node["type"] == "game" or (node["type"] != "params" and old["name"] == node["name"]))]
+        if len(candidates) == 1:
+            position = candidates[0]
+            positions[node["index"]] = position
+            data = nodes[position]["data"]
+            if node["type"] in {"params", "entity", "level"}:
+                fields = {item["key"] for item in data["items"]}
+                ids = {item["id"] for item in data["items"]}
+                for item in node["data"]["items"]:
+                    if len(data["items"]) == 60:
+                        break
+                    if item["key"] in fields or not item["binding"]:
+                        continue
+                    id_ = next(f"i{index}" for index in range(60) if f"i{index}" not in ids)
+                    data["items"].append({**item, "id": id_})
+                    fields.add(item["key"])
+                    ids.add(id_)
+            if node["type"] == "rule" and not data["when"]:
+                data["when"] = node["data"]["when"]
+            continue
+        if not candidates:
+            positions[node["index"]] = len(nodes)
+            nodes.append(node)
+    edges.extend(pair for pair in _edges(relations, nodes, positions) if pair not in edges)
+
+
 async def _extract_game(svc, project: dict, sources: list[tuple[str, str]], model_policy: str | None):
     pid = project["id"]
     if not sources:
-        raise HTTPException(400, "游戏工程里还没有源码，请先让专家制作游戏")
+        raise HTTPException(400, "游戏工程里没有可读取的源码，请打开包含游戏逻辑的工程目录")
     texts = dict(sources)
+    scripts = await script_tables(sources, svc.engines["web"].node())
+    tables, relations = game_tables(sources, scripts)
+    nodes = clean_nodes(tables, texts, limit=len(tables))
+    for node in nodes:
+        node["source_key"] = tables[node["index"]]["source_key"][:300]
+    edges = _edges(relations, nodes)
     warning = ""
     usage = None
+    source = "ai"
     try:
         reply, usage = await _ask(svc, pid, EXTRACT_PROMPT.format(name=project["name"], engine=project["engine"],
                                                                   description=project.get("description", "")[:800],
+                                                                  known="、".join(n["name"] for n in nodes)[:2500] or "无",
                                                                   sources=_source_block(sources)),
                                   purpose="canvas_extract", model_policy=model_policy)
-        nodes = [n for n in clean_nodes(reply.get("nodes"), texts) if n["type"] in {"game", "params", "entity", "level", "rule"}]
-        for node in nodes:
-            ref = reply["nodes"][node["index"]].get("source_ref")
-            if isinstance(ref, dict) and node["type"] != "game":
-                file, symbol = ref.get("file"), ref.get("symbol")
-                if isinstance(file, str) and isinstance(symbol, str) and symbol and symbol in texts.get(file, ""):
-                    node["source_key"] = f"code:{file}:{symbol}"[:300]
-        edges = _edges(reply.get("edges"), nodes)
-        if not any(n["type"] != "game" for n in nodes):
+        inferred = _ai_extraction(reply, texts)
+        _extend_extraction(nodes, edges, inferred, reply.get("edges"))
+        if not any(n["type"] != "game" for n in inferred):
             raise ValueError("empty")
-        source = "ai"
-    except (LLMError, ValueError, TimeoutError, KeyError, TypeError) as e:
-        tables, relations = game_tables(sources)
-        nodes = clean_nodes(tables, texts, limit=len(tables))
-        for node in nodes:
-            node["source_key"] = tables[node["index"]]["source_key"][:300]
-        edges = _edges(relations, nodes)
-        nodes.extend(scan_constants(sources))
+    except (LLMError, ValueError, TimeoutError, TypeError, KeyError) as e:
         source = "scan"
-        reason = str(e) if isinstance(e, LLMError) and "API Key" in str(e) else "AI 解析失败"
-        warning = reason + ("，已读取游戏数据表和源码常量" if tables else "，已改为扫描源码常量")
-        if not nodes:
-            raise HTTPException(422, reason + "，源码中也没有找到游戏数据表或可调常量") from None
+        used = {(binding["file"], binding["anchor"]) for node in nodes
+                for item in node["data"].get("items", []) if (binding := item.get("binding"))}
+        for table in scan_constants(sources, gameplay_only=True)[:24]:
+            items = [item for item in table["data"]["items"]
+                     if (item["binding"]["file"], item["binding"]["anchor"]) not in used]
+            if items:
+                table["data"]["items"] = items
+                nodes.append(table)
+        reason = "画布模型缺少 API Key" if isinstance(e, LLMError) and "API Key" in str(e) else "AI 未能补充源码中的玩法"
+        warning = reason + "，已读取可识别的游戏数据"
+        if not any(n["type"] != "game" for n in nodes):
+            raise HTTPException(422, reason + "，源码中没有找到可读取的角色、场景、规则或玩法数值") from None
     nodes, edges = _with_game_node(project, nodes, edges)
     return {"nodes": nodes, "edges": edges, "source": source, "warning": warning, "usage": usage}
 
@@ -1452,7 +1563,7 @@ async def extract(request: Request, pid: str, body: ExtractIn | None = None):
                                  body.model_policy if body else None)
     if revision != await asyncio.to_thread(storage.source_revision, pid):
         raise HTTPException(409, "读取期间游戏源码已更新，请重新读取")
-    return {**result, "source_revision": revision}
+    return {**result, "source_revision": revision, "dependency_dirs": sorted(DEPENDENCY_DIRS)}
 
 
 def _production_revision(storage, pid: str) -> str | None:
@@ -1493,7 +1604,7 @@ async def production_canvas(request: Request, pid: str, body: ProductionIn):
         path = storage.project_dir(pid) / "runtime" / "canvas-production.json"
         try:
             cached = json.loads(path.read_text("utf-8"))
-            if isinstance(cached, dict) and cached.get("source_revision") == revision:
+            if isinstance(cached, dict) and cached.get("source_revision") == revision and cached.get("extraction_version") == EXTRACTION_VERSION:
                 return cached
         except (FileNotFoundError, ValueError):
             pass
@@ -1502,6 +1613,7 @@ async def production_canvas(request: Request, pid: str, body: ProductionIn):
         if revision != await asyncio.to_thread(_production_revision, storage, pid):
             return None
         result["source_revision"] = revision
+        result["extraction_version"] = EXTRACTION_VERSION
         # Stable ids also let two windows reconcile the same automatic insertion.
         seen = {}
         for node in result["nodes"]:

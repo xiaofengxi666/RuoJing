@@ -41,6 +41,30 @@ test('refresh preserves omitted source items and nodes and ignores a deliberate 
   assert.deepEqual(mergeExtraction(doc,x).doc.nodes[0].data,doc.nodes[0].data)
 })
 
+test('game read can remove obsolete dependency tables without requesting a source edit', () => {
+  const game = projectGameNode({ name: '山谷', description: '探索山谷' })
+  const library = (file: string) => {
+    const name = file.split('/').at(-1)!
+    const table = createNode('params', 0, 0, name, { items: [{ ...speed, binding: { file, anchor: 'const SPEED = 10' } }] })
+    return { ...table, synced: structuredClone(table.data), source_key: `params:${name}:${file}` }
+  }
+  const old = library('vendor/three/GLTFLoader.js')
+  const edited = library('vendor/three/three.core.js')
+  assert.ok(hasItems(edited))
+  edited.data.items[0].value = 20
+  const linked = library('vendor/three/OrbitControls.js')
+  const link = (from: string, kind: 'influence' | 'dependency' = 'influence') => ({ id: from, from, to: game.id, kind })
+  const doc = { ...emptyDoc(), nodes: [game, old, edited, linked], edges: [link(old.id), link(edited.id), link(linked.id, 'dependency')] }
+  const incoming: CanvasExtract = { nodes: [], edges: [], source: 'scan', warning: '', dependency_dirs: ['vendor'] }
+  const preview = mergeExtraction(doc, incoming)
+  assert.deepEqual(preview.obsolete.map(n => n.id), [old.id])
+  assert.deepEqual(preview.doc.nodes.map(n => n.id), [game.id, edited.id, linked.id])
+  assert.deepEqual(preview.doc.edges, [link(edited.id), link(linked.id, 'dependency')])
+  assert.deepEqual(preview.doc.removed, [])
+  assert.deepEqual(mergeExtraction(doc, incoming, {}, undefined, false).doc, doc)
+  assert.deepEqual(mergeExtraction(preview.doc, incoming).doc, preview.doc)
+})
+
 test('legacy read nodes migrate without duplication; text extraction cannot silently discard a structured rule', () => {
   const r=createNode('rule',1,2,'碰撞',{when:'碰撞',then:'扣分',enabled:true}); r.synced=structuredClone(r.data)
   const doc={...emptyDoc(),nodes:[r]}

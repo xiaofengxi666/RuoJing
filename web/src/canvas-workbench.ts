@@ -35,6 +35,7 @@ export function refreshRuleReferences(nodes: CanvasNode[]) {
 
 const itemKey = (item: { key: string; binding?: { file: string; anchor: string } | null }) =>
   item.binding ? `${item.binding.file}:${item.key || item.binding.anchor.replace(/(?:-?\d+(?:\.\d+)?|true|false)\s*$/i, '#')}` : `key:${item.key}`
+const sourceFile = (key?: string | null) => key?.match(/^(?:json|code):([^:]+):/)?.[1]
 function sourceKey(node: CanvasDraftNode) {
   if (node.source_key) return node.source_key
   if (node.type === 'game') return 'game'
@@ -42,15 +43,40 @@ function sourceKey(node: CanvasDraftNode) {
   return `${node.type}:${node.name}:${[...new Set(files)].sort().join('|')}`.slice(0, 300)
 }
 
-/** Conservative source refresh: never delete absent nodes/items or overwrite unrelated local fields. */
-export function mergeExtraction(current: CanvasDoc, extraction: CanvasExtract, choices: MergeChoices = {}, projectBrief?: string) {
-  const nodes = [...current.nodes], edges = [...current.edges], conflicts: MergeConflict[] = []
+function obsoleteDependencyNodes(doc: CanvasDoc, directories: string[]) {
+  const byId = new Map(doc.nodes.map(node => [node.id, node]))
+  const referenced = new Set(doc.nodes.flatMap(node => node.type === 'rule' && node.data.structure
+    ? ruleReferences(node.data.structure).map(ref => ref.node_id) : []))
+  return doc.nodes.filter(node => {
+    if (node.type !== 'params' || !node.synced || !same(node.data, node.synced) || node.exec || node.evidence ||
+      node.layout_group || referenced.has(node.id) || !node.data.items.length) return false
+    const file = node.data.items[0].binding?.file
+    if (!file || node.name !== file.split('/').at(-1)?.slice(0, 40) ||
+      node.source_key !== `params:${node.name}:${file}`.slice(0, 300)) return false
+    if (!file.toLowerCase().split('/').slice(0, -1).some(part => directories.includes(part)) ||
+      !node.data.items.every(item => item.binding?.file === file)) return false
+    const links = doc.edges.filter(edge => edge.from === node.id || edge.to === node.id)
+    return links.length <= 1 && links.every(edge => edge.from === node.id && byId.get(edge.to)?.type === 'game' &&
+      (edge.kind === 'influence' || edge.kind === 'legacy') && !edge.points?.length)
+  })
+}
+
+/** Refresh known source data without treating an absent object as a deletion. */
+export function mergeExtraction(current: CanvasDoc, extraction: CanvasExtract, choices: MergeChoices = {}, projectBrief?: string, cleanDependencies = true) {
+  const obsolete = extraction.dependency_dirs?.length ? obsoleteDependencyNodes(current, extraction.dependency_dirs) : []
+  const cleaned = new Set(cleanDependencies ? obsolete.map(node => node.id) : [])
+  const existing = current.nodes.filter(node => !cleaned.has(node.id))
+  const nodes = [...existing], edges = current.edges.filter(edge => !cleaned.has(edge.from) && !cleaned.has(edge.to))
+  const conflicts: MergeConflict[] = []
   const matched = new Set<string>(), mapping = new Map<number, string>(), added: string[] = [], updated: string[] = []
   const requestedKeys = new Set(extraction.nodes.map(sourceKey))
   const right = Math.max(0, ...nodes.map(n => n.x + NODE_SPECS[n.type].width)) + (nodes.length ? 120 : 0)
+  const top = nodes.find(n => n.type === 'game')?.y ?? Math.min(0, ...nodes.map(n => n.y))
+  const columns = Math.min(5, Math.max(1, Math.ceil(Math.sqrt(extraction.nodes.length))))
+  const nextY = Array<number>(columns).fill(top)
   extraction.nodes.forEach((draft, index) => {
     const key = sourceKey(draft)
-    const available = current.nodes.filter(n => n.type === draft.type && !matched.has(n.id))
+    const available = existing.filter(n => n.type === draft.type && !matched.has(n.id))
     let candidates = available.filter(n => n.id === draft.id)
     if (!candidates.length) candidates = available.filter(n => n.source_key === key)
     // An earlier new row can share a bound field (e.g. hp) with a later, already matched source identity.
@@ -61,13 +87,16 @@ export function mergeExtraction(current: CanvasDoc, extraction: CanvasExtract, c
         && (!draft.source_key?.startsWith('json:') || !n.source_key?.startsWith('json:')))
     }
     if (!candidates.length && draft.type === 'game') candidates = unmatched.filter(n => !!n.synced || projectBrief !== undefined)
+    const file = sourceFile(draft.source_key)
     if (!candidates.length) candidates = unmatched.filter(n => n.name === draft.name
-      && (projectBrief !== undefined || (!!n.synced && !n.source_key)))
+      && (projectBrief !== undefined || (!!n.synced && (!n.source_key || (file && file === sourceFile(n.source_key))))))
     const old = candidates.length === 1 ? candidates[0] : undefined
     if (!old) {
       // Do not resurrect a deliberately deleted source node.
       if (current.removed.some(r => (draft.id && r.id === draft.id) || (r.type === draft.type && r.name === draft.name))) return
-      const node = createNode(draft.type, right + Math.floor(added.length / 6) * 370, (added.length % 6) * 550, draft.name, draft.data)
+      const column = added.length % columns
+      const node = createNode(draft.type, right + column * 370, nextY[column], draft.name, draft.data)
+      nextY[column] += estimateHeight(node) + 56
       if (draft.id && !nodes.some(n => n.id === draft.id)) node.id = draft.id
       node.synced = structuredClone(node.data) as typeof node.synced; node.source_key = key
       nodes.push(node); added.push(node.id); mapping.set(index, node.id); matched.add(node.id)
@@ -83,6 +112,10 @@ export function mergeExtraction(current: CanvasDoc, extraction: CanvasExtract, c
       incoming.items = incoming.items.map(item => {
         const previous = baseline.items.filter(i => itemKey(i) === itemKey(item) && (item.binding || item.key))
         if (previous.length === 1) return { ...item, id: previous[0].id }
+        if (item.key && old.source_key === key && file) {
+          const previousField = baseline.items.filter(i => i.key === item.key && (!item.binding || !i.binding))
+          if (previousField.length === 1) return { ...item, id: previousField[0].id }
+        }
         if (!old.synced && hasItems(old) && item.key) {
           const manual = old.data.items.filter(i => i.key === item.key)
           if (manual.length === 1) return { ...item, id: manual[0].id }
@@ -111,15 +144,17 @@ export function mergeExtraction(current: CanvasDoc, extraction: CanvasExtract, c
       }
     }
     conflicts.push(...result.conflicts)
-    const next = { ...old, data: result.value, synced: incoming, source_key: key } as CanvasNode
+    const replaceFilename = old.type === 'params' && /\.(?:[cm]?js|tsx?|gd)$/i.test(old.name) && old.source_key?.startsWith(`params:${old.name}:`)
+    const next = { ...old, name: replaceFilename ? draft.name : old.name, data: result.value, synced: incoming, source_key: key } as CanvasNode
     nodes[nodes.findIndex(n => n.id === old.id)] = next
-    if (!same(old.data, next.data) || !same(old.synced, next.synced)) updated.push(old.id)
+    if (next.name !== old.name || !same(old.data, next.data) || !same(old.synced, next.synced)) updated.push(old.id)
     mapping.set(index, old.id); matched.add(old.id)
   })
   for (const [from, to] of extraction.edges) {
     const a = mapping.get(from), b = mapping.get(to)
     if (a && b && a !== b && !edges.some(e => e.from === a && e.to === b)) {
-      const id = extraction.source_revision ? `ge_${extraction.source_revision.slice(0, 20)}_${from}_${to}` : newId('e')
+      const sourceId = extraction.source_revision && `ge_${extraction.source_revision.slice(0, 20)}_${from}_${to}`
+      const id = sourceId && !edges.some(e => e.id === sourceId) ? sourceId : newId('e')
       edges.push({ id, from: a, to: b, kind: 'influence' })
     }
   }
@@ -132,7 +167,7 @@ export function mergeExtraction(current: CanvasDoc, extraction: CanvasExtract, c
     doc.nodes = nodes.map(n => ({ ...n, ...positions[n.id] }))
     doc.viewport = null
   }
-  return { doc, conflicts, added, updated, initialLayout, retained: current.nodes.filter(n => !matched.has(n.id)).length }
+  return { doc, conflicts, added, updated, initialLayout, obsolete, cleaned: cleaned.size, retained: existing.filter(n => !matched.has(n.id)).length }
 }
 
 export type CanvasFilter = 'all' | 'pending' | 'running' | 'failed' | 'applied'
