@@ -30,6 +30,7 @@ from ..storage import TEXT_SUFFIXES, FileConflictError, _atomic_write, content_r
 from ..visual import ImageRegion
 from ..visual_context import visual_context, visual_context_prompt, remember_visual_review
 from .syntax import syntax_hint
+from ..providers.tts import SpeechInput
 
 
 class NoArgs(BaseModel):
@@ -70,7 +71,16 @@ async def read_project(ctx: ToolContext, _: NoArgs):
     if ctx.role == "producer":
         action_names = sorted({name for member in ctx.roles.values()
                                if not member.engines or project["engine"] in member.engines for name in member.tools})
+    origin = project.get("template_source", {})
+    reference = {}
+    if origin.get("reference_archive"):
+        reference["template_reference"] = {
+            "name": origin["name"], "engine": origin["source_engine"], "dimension": origin["source_dimension"],
+            "instructions": origin["instructions"],
+            "read": '用 read_file(source="template", path=".") 列出原工程文件，再按相对路径分页读取。',
+        }
     return {**({"iteration": ctx.state["iteration"]} if "iteration" in ctx.state else {}),
+            **reference,
             "project": {**{k: project[k] for k in ("name", "engine", "dimension", "description")},
                         "quality": ctx.state.get("production", {}).get("id", project.get("quality", "high"))},
             "production": ctx.state.get("production"),
@@ -98,6 +108,7 @@ async def list_files(ctx: ToolContext, _: NoArgs):
 
 class ReadFileArgs(BaseModel):
     path: str = Field(description="相对游戏工程根目录的路径，如 scripts/player.gd")
+    source: Literal["game", "template"] = Field("game", description="game 读取制作中的工程。template 读取跨引擎制作的原版参考，路径 . 表示目录清单")
     offset: int = Field(0, ge=0, description="起始行（0 开始）")
     limit: int = Field(200, ge=1, le=4000, description="最多读取行数，需要多段时在同一步发出多个调用")
 
@@ -108,21 +119,27 @@ def _file_versions(ctx: ToolContext) -> dict[str, str]:
 
 @registry.register("read_file", "读取工程文件并登记当前版本。文本带行号，二进制返回大小和版本。", ReadFileArgs, parallel_safe=True)
 async def read_file(ctx: ToolContext, args: ReadFileArgs):
-    if _dsl_generated(ctx, args.path):
-        raise ToolFailure("export/ 是编译产物，请用 dsl_outline 定位 .rj 源码；诊断会指向源码位置。")
     storage = ctx.services.storage
-    chunk, total, revision = await asyncio.to_thread(
-        storage.read_game_file_page, ctx.project_id, args.path, args.offset, args.limit)
-    # 预热调用记到暂存区，结果被采用后才生效
-    file_key = storage.game_file_key(ctx.project_id, args.path)
-    ctx.writable_state().setdefault("file_revisions", {})[file_key] = revision
-    if chunk is None:
-        return {"path": args.path, "binary": True, "size": total, "revision": revision}
+    if args.source == "template":
+        chunk, total = await asyncio.to_thread(
+            ctx.services.templates.reference_page, ctx.project_id, args.path, args.offset, args.limit)
+        if chunk is None:
+            return {"source": "template", "path": args.path, "binary": True, "size": total}
+    else:
+        if _dsl_generated(ctx, args.path):
+            raise ToolFailure("export/ 是编译产物，请用 dsl_outline 定位 .rj 源码；诊断会指向源码位置。")
+        chunk, total, revision = await asyncio.to_thread(
+            storage.read_game_file_page, ctx.project_id, args.path, args.offset, args.limit)
+        # 预热调用记到暂存区，结果被采用后才生效
+        file_key = storage.game_file_key(ctx.project_id, args.path)
+        ctx.writable_state().setdefault("file_revisions", {})[file_key] = revision
+        if chunk is None:
+            return {"path": args.path, "binary": True, "size": total, "revision": revision}
     body = "\n".join(f"{i + args.offset + 1:>5}| {line}" for i, line in enumerate(chunk))
     more = total - args.offset - len(chunk)
     # 片段读取本身省上下文，贵的是一步只读一段：每多一步都要重发整段历史，提示放在模型决定下一步的位置。
     text = body + (f"\n…（还有 {more} 行，用 offset 继续读取；需要多段时在同一步一起发出）" if more > 0 else "")
-    if body and file_key.endswith((".rj", ".rj.ts")) and ctx.deduplicate_source:
+    if args.source == "game" and body and file_key.endswith((".rj", ".rj.ts")) and ctx.deduplicate_source:
         return ToolOutput(text, source_spans=[source_span(storage.game_dir(ctx.project_id), file_key, revision, 0, len(body))])
     return text
 
@@ -807,6 +824,14 @@ async def generate_image(ctx: ToolContext, args: GenerateImageArgs):
         ctx.services.publish_asset(ctx.project_id, asset, ctx.run_id, ctx.task_id, ctx.role)
     return ToolOutput("已生成图片：" + json.dumps([_asset_brief(a) for a in assets], ensure_ascii=False),
                       [a["id"] for a in assets], usage={"images": len(assets)})
+
+
+@registry.register("generate_speech", "朗读台词或旁白，使用配置的语音服务合成音频并保存为项目资产。",
+                   SpeechInput, timeout=135)
+async def generate_speech(ctx: ToolContext, args: SpeechInput):
+    asset = await ctx.services.generate_speech(ctx.project_id, args)
+    ctx.services.publish_asset(ctx.project_id, asset, ctx.run_id, ctx.task_id, ctx.role)
+    return ToolOutput("已生成语音：" + json.dumps(_asset_brief(asset), ensure_ascii=False), [asset["id"]])
 
 
 class ParametricArgs(BaseModel):

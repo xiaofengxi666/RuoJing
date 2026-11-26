@@ -22,7 +22,7 @@ from .modeling.blender_gui import BlenderGUI
 from .modeling.spec import ModelSpec
 from .providers import image as image_providers
 from .providers import model3d as model3d_providers
-from .providers import task_receipts
+from .providers import task_receipts, tts
 from .runtime.roles import Role, load_roles
 from .runtime.harness import HarnessSnapshot
 from .runtime.tools import Lanes
@@ -233,6 +233,22 @@ class Services:
 
     def publish_asset(self, pid: str, asset: dict, run_id: str | None = None, task_id: str | None = None, agent=None):
         self.bus.publish("asset.created", pid, {"asset": asset}, run_id=run_id, task_id=task_id, agent=agent)
+
+    async def speech_audio(self, body: tts.SpeechInput):
+        settings = self.settings.section("tts")
+        provider = body.provider or settings["default"]
+        cfg = settings[provider]
+        async with self.lanes.use("tts"):
+            data, suffix = await tts.synthesize(provider, cfg, body.text)
+        meta = {"voice": cfg["voice"], "model": cfg.get("model") or cfg.get("resource_id")}
+        return data, suffix, provider, meta
+
+    async def generate_speech(self, pid: str, body: tts.SpeechInput) -> dict:
+        data, suffix, provider, meta = await self.speech_audio(body)
+        path = self.storage.new_asset_path(pid, "audio", suffix, "speech")
+        _atomic_write(path, data)
+        return self.storage.add_asset(pid, "audio", path, name=body.text[:40], source=provider,
+                                      prompt=body.text, meta=meta)
 
     # ---- images ---------------------------------------------------------------------------------
     async def generate_image(self, pid: str, prompt: str, *, purpose: str = "concept", size: str = "1024x1024",

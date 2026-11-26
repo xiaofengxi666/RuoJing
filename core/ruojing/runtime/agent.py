@@ -535,6 +535,8 @@ class Agent:
                     assistant["tool_calls"] = [{"id": c.id, "type": "function",
                                                 "function": {"name": c.name, "arguments": c.arguments}}
                                                for c in reply.tool_calls]
+                    if reply.native_history:
+                        assistant["_native_history"] = reply.native_history
                     if reply.reasoning:
                         # DeepSeek 等思考模式要求工具调用轮次回传推理内容，缺失会被拒绝；新一轮用户消息后再清除。
                         assistant["reasoning_content"] = reply.reasoning

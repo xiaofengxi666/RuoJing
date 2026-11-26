@@ -14,8 +14,8 @@ import re
 import tempfile
 import zipfile
 import threading
-import time
 from typing import Any, Literal
+from weakref import WeakValueDictionary
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import StreamingResponse
@@ -24,16 +24,17 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_valida
 
 from .capabilities import engineer_for
 from .library import LibraryConflict, context_prompt
-from .llm import LLMError, cache_creation_tokens, cached_tokens, parse_json, tracked_chat
+from .llm import LLMError
+from .creator_model import ask_creator_model as _ask
+from .effects_api import compose_effect_draft
 from .quality import Quality
 from .runtime.scheduler import PlanError, check_graph
 from .storage import FileConflictError, PathError, _write_json, content_revision
-from .usage import UsageLedger
-from .pricing import price_snapshot
 from .canvas_rules import refresh_rule, reference_errors, references, resolve_reference
+from .canvas_source import game_tables
 from .canvas_media import GENERATION_TYPES, GenerationData, ImageGenerationData, VideoGenerationData, ModelGenerationData
 from .pixel_effects import EffectOptions
-from .effect_composition import CUSTOM_EFFECT_ID, EffectComposition, EffectDraft, effect_creation_prompt
+from .effect_composition import CUSTOM_EFFECT_ID, EffectComposition, EffectDraft
 
 router = APIRouter(prefix="/api/projects/{pid}/canvas", tags=["canvas"])
 _lock = threading.RLock()
@@ -43,10 +44,10 @@ ID = r"^[A-Za-z0-9_-]{1,48}$"
 DOC_LIMIT = 1_000_000
 # 读给模型的源码总量；超出部分只列文件名。
 SOURCE_BUDGET = 60_000
-CODE_SUFFIXES = {".js", ".mjs", ".ts", ".html", ".json", ".gd", ".cs", ".cpp", ".h", ".py", ".lua", ".cfg", ".ini", ".yaml", ".yml", ".csv"}
+CODE_SUFFIXES = {".js", ".mjs", ".ts", ".html", ".json", ".gd", ".godot", ".tscn", ".tres", ".rj", ".cs", ".unity",
+                 ".scene", ".prefab", ".cpp", ".h", ".py", ".lua", ".cfg", ".ini", ".yaml", ".yml", ".csv"}
 NUMBER = re.compile(r"-?\d+(?:\.\d+)?")
 BOOLEAN = re.compile(r"\b(?:true|false|True|False)\b")
-MODEL_POLICIES = {"fast": "routing", "balanced": "focused", "quality": "complex"}
 NODE_LABELS = {"game": "游戏", "params": "数值表", "entity": "角色 / 道具", "level": "关卡", "rule": "规则", "note": "便签"}
 NODE_LABELS.update(text="文本生成", image="图片生成", video="视频生成", model3d="3D 生成")
 NODE_LABELS['effect'] = '特效'
@@ -415,6 +416,7 @@ class Removed(Strict):
 
 class CanvasDoc(Strict):
     version: Literal[1] = 1
+    game_source_revision: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
     nodes: list[Node] = Field(default_factory=list, max_length=400)
     edges: list[Edge] = Field(default_factory=list, max_length=1200)
     viewport: Viewport | None = None
@@ -438,6 +440,8 @@ class CanvasDoc(Strict):
 
 def dump(doc: CanvasDoc) -> dict:
     value = doc.model_dump(by_alias=True)
+    if value['game_source_revision'] is None:
+        value.pop('game_source_revision')
     for edge in value['edges']:
         if not edge['points']:
             edge.pop('points')
@@ -698,6 +702,7 @@ def design_package(request: Request, pid: str, body: DesignPackageIn):
 class SaveIn(Strict):
     doc: CanvasDoc
     expected_revision: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
+    expected_source_revision: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
 
 
 @router.post('/validate')
@@ -725,6 +730,8 @@ def save_canvas(request: Request, pid: str, body: SaveIn):
             return {"revision": current}
         if current != body.expected_revision:
             raise HTTPException(409, "画布已在其他窗口修改，请保留本地草稿并比较合并")
+        if body.expected_source_revision and storage.source_revision(pid) != body.expected_source_revision:
+            raise HTTPException(409, "游戏已有更新版本，请重新读取")
         _write_json(path, payload)
     return {"revision": content_revision(encoded)}
 
@@ -1223,11 +1230,11 @@ def check_bindings(request: Request, pid: str, body: CompileIn | None = None):
 def _sources(storage, pid: str) -> list[tuple[str, str]]:
     """主游戏的源码，小文件优先；跳过试玩副本与依赖目录。"""
     files = []
-    for name in storage.list_game_files(pid):
+    for name in storage.revision_files(pid, authoring_only=True):
         lower = name.lower()
         if not any(lower.endswith(s) for s in CODE_SUFFIXES):
             continue
-        if lower.startswith(("trial/", "node_modules/", "dist/", "build/", "library/")) or lower.endswith((".min.js", "package-lock.json")):
+        if set(lower.split("/")[:-1]) & {"trial", "node_modules", "dist", "build", "library", "vendor", "playtests"} or lower.endswith((".min.js", "package-lock.json")):
             continue
         try:
             text, _ = storage.read_game_file_snapshot(pid, name, limit=SOURCE_BUDGET)
@@ -1269,9 +1276,9 @@ def scan_constants(sources: list[tuple[str, str]]) -> list[dict]:
 
 EXTRACT_PROMPT = """你是游戏策划，正在把一个已有游戏整理成“规则画布”。阅读下面的源码，输出 JSON（不要输出其他文字）：
 {{"nodes": [节点...], "edges": [[来源节点序号, 目标节点序号], ...]}}
-节点格式：{{"type": 类型, "name": "不超过 12 字的名称", "data": {{...}}}}，类型与 data：
+节点格式：{{"type": 类型, "name": "不超过 12 字的名称", "source_ref": {{"file": "文件路径", "symbol": "唯一标识这个对象的源码名称"}}, "data": {{...}}}}。找不到对应标识可省略 source_ref。类型与 data：
 - "game"：整体玩法，data = {{"summary": "核心玩法", "goal": "胜负条件"}}，恰好一个，放在第一个；
-- "params"：全局数值表，data = {{"items": [数值项...]}}；
+- "params"：只收跨角色、跨关卡共用的全局数值，data = {{"items": [数值项...]}}；
 - "entity"：角色 / 敌人 / 道具，data = {{"description": "说明", "items": [数值项...]}}；
 - "level"：关卡或难度曲线，data = {{"description": "说明", "items": [数值项...]}}；
 - "rule"：一条玩法规则，data = {{"when": "触发条件", "then": "结果"}}。
@@ -1280,7 +1287,8 @@ EXTRACT_PROMPT = """你是游戏策划，正在把一个已有游戏整理成“
 binding.anchor 必须逐字复制源码里包含该值的一小段（例如 "speed: 420" 或 "const START_LIVES = 3"），并且在该文件中只出现一次，
 值必须是片段里最后一个数字 / 布尔；找不到唯一片段就写 null。只提取影响玩法与手感的数值（速度、血量、时间、数量、分数、概率等），
 忽略 UI 坐标、颜色和技术常量。edges 表示玩法影响（不代表专家任务执行顺序）：角色、关卡、数值表连到相关规则，所有节点最终连到 game 节点。
-节点总数不超过 16 个。
+为源码里实际实现的角色、道具和关卡分别建节点。血量、移速、道具恢复量、关卡时限等数值放进各自节点的 items。按源码里的使用关系连接道具、角色和关卡。项目简介仅供理解意图，不为尚未实装的设计编造节点或数值。
+同一对象沿用源码中的名称和数值 key。节点总数不超过 24 个。
 
 游戏：{name}（{engine}）
 描述：{description}
@@ -1390,53 +1398,15 @@ def _with_game_node(project: dict, nodes: list[dict], edges: list[list[int]]) ->
     game = next(i for i, n in enumerate(nodes) if n["type"] == "game")
     linked = {a for a, _ in edges}
     edges += [[i, game] for i in range(len(nodes)) if i != game and i not in linked]
-    return [{"type": n["type"], "name": n["name"], "data": n["data"]} for n in nodes], edges
-
-
-async def _ask(svc, pid: str, prompt: str, *, purpose: str, model_policy: str | None = None) -> tuple[dict, dict]:
-    """一次画布模型调用；记录用量，模型档只影响本次请求。"""
-    tier = MODEL_POLICIES.get(model_policy or "")
-    selected = svc.model_name("designer", purpose="canvas", tier=tier)
-    call = dict(model=selected or svc.settings.get("llm.model"), status="interrupted",
-                prompt_tokens=None, completion_tokens=None,
-                pricing=price_snapshot(svc.settings.section("llm"), selected or svc.settings.get("llm.model")))
-    started = time.monotonic()
-    try:
-        async with svc.lanes.use("llm"):
-            call["pricing"] = price_snapshot(svc.settings.section("llm"), call["model"])
-            reply = await asyncio.wait_for(
-                tracked_chat(call, svc.model, [{"role": "user", "content": prompt}], model=call["model"]), timeout=180)
-        call["status"] = "completed"
-        usage = reply.usage or {}
-        for key in ("prompt_tokens", "completion_tokens"):
-            if type(usage.get(key)) is int:
-                call[key] = usage[key]
-        if (cached := cached_tokens(usage)) is not None:
-            call["cached_tokens"] = cached
-        if (created := cache_creation_tokens(usage)) is not None:
-            call["cache_creation_tokens"] = created
-        return parse_json(reply.content), call
-    except (LLMError, TimeoutError, asyncio.TimeoutError):
-        call["status"] = "failed"
-        raise
-    finally:
-        call["elapsed_ms"] = round((time.monotonic() - started) * 1000)
-        try:
-            UsageLedger(svc.storage).record(pid, purpose, call)
-        except OSError:
-            pass
+    return [{k: n[k] for k in ("type", "name", "data", "source_key") if k in n} for n in nodes], edges
 
 
 class ExtractIn(Strict):
     model_policy: Literal["fast", "balanced", "quality"] | None = None
 
 
-@router.post("/extract")
-async def extract(request: Request, pid: str, body: ExtractIn | None = None):
-    svc = request.app.state.services
-    storage = _storage(request, pid)
-    project = storage.get_project(pid)
-    sources = _sources(storage, pid)
+async def _extract_game(svc, project: dict, sources: list[tuple[str, str]], model_policy: str | None):
+    pid = project["id"]
     if not sources:
         raise HTTPException(400, "游戏工程里还没有源码，请先让专家制作游戏")
     texts = dict(sources)
@@ -1446,19 +1416,101 @@ async def extract(request: Request, pid: str, body: ExtractIn | None = None):
         reply, usage = await _ask(svc, pid, EXTRACT_PROMPT.format(name=project["name"], engine=project["engine"],
                                                                   description=project.get("description", "")[:800],
                                                                   sources=_source_block(sources)),
-                                  purpose="canvas_extract", model_policy=body.model_policy if body else None)
-        nodes = clean_nodes(reply.get("nodes"), texts)
+                                  purpose="canvas_extract", model_policy=model_policy)
+        nodes = [n for n in clean_nodes(reply.get("nodes"), texts) if n["type"] in {"game", "params", "entity", "level", "rule"}]
+        for node in nodes:
+            ref = reply["nodes"][node["index"]].get("source_ref")
+            if isinstance(ref, dict) and node["type"] != "game":
+                file, symbol = ref.get("file"), ref.get("symbol")
+                if isinstance(file, str) and isinstance(symbol, str) and symbol and symbol in texts.get(file, ""):
+                    node["source_key"] = f"code:{file}:{symbol}"[:300]
         edges = _edges(reply.get("edges"), nodes)
         if not any(n["type"] != "game" for n in nodes):
             raise ValueError("empty")
         source = "ai"
     except (LLMError, ValueError, TimeoutError, KeyError, TypeError) as e:
-        nodes, edges, source = [dict(n, index=i) for i, n in enumerate(scan_constants(sources))], [], "scan"
-        warning = (str(e) if isinstance(e, LLMError) and "API Key" in str(e) else "AI 解析失败") + "，已改为扫描源码常量"
+        tables, relations = game_tables(sources)
+        nodes = clean_nodes(tables, texts, limit=len(tables))
+        for node in nodes:
+            node["source_key"] = tables[node["index"]]["source_key"][:300]
+        edges = _edges(relations, nodes)
+        nodes.extend(scan_constants(sources))
+        source = "scan"
+        reason = str(e) if isinstance(e, LLMError) and "API Key" in str(e) else "AI 解析失败"
+        warning = reason + ("，已读取游戏数据表和源码常量" if tables else "，已改为扫描源码常量")
         if not nodes:
-            raise HTTPException(422, warning.replace("已改为扫描源码常量", "源码中也没有找到可调的常量")) from None
+            raise HTTPException(422, reason + "，源码中也没有找到游戏数据表或可调常量") from None
     nodes, edges = _with_game_node(project, nodes, edges)
     return {"nodes": nodes, "edges": edges, "source": source, "warning": warning, "usage": usage}
+
+
+@router.post("/extract")
+async def extract(request: Request, pid: str, body: ExtractIn | None = None):
+    storage = _storage(request, pid)
+    revision = await asyncio.to_thread(storage.source_revision, pid)
+    result = await _extract_game(request.app.state.services, storage.get_project(pid), await asyncio.to_thread(_sources, storage, pid),
+                                 body.model_policy if body else None)
+    if revision != await asyncio.to_thread(storage.source_revision, pid):
+        raise HTTPException(409, "读取期间游戏源码已更新，请重新读取")
+    return {**result, "source_revision": revision}
+
+
+def _production_revision(storage, pid: str) -> str | None:
+    if storage.has_active_runs(pid):
+        return None
+    versions = storage.history.list(pid)
+    if versions:
+        latest = versions[0]
+        if latest["kind"] not in {"template", "example", "fork"} and not (
+                latest["kind"] == "run_end" and latest["run_status"] == "completed"):
+            return None
+        return latest["revision"] if latest["revision"] == storage.source_revision(pid) else None
+    # A linked game already has source. Older creator builds can have finished runs without snapshots.
+    runs = storage.runs_page(pid, limit=1)["items"]
+    if runs:
+        if runs[0]["status"] != "completed":
+            return None
+    elif storage.get_project(pid).get("source") != "existing":
+        return None
+    return storage.source_revision(pid)
+
+
+class ProductionIn(Strict):
+    known_revision: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
+
+
+@router.post("/production")
+async def production_canvas(request: Request, pid: str, body: ProductionIn):
+    storage = _storage(request, pid)
+    locks = getattr(request.app.state, "canvas_production_locks", None)
+    if locks is None:
+        locks = request.app.state.canvas_production_locks = WeakValueDictionary()
+    # Creation and multiple editors may request the same finished game at once.
+    async with locks.setdefault(pid, asyncio.Lock()):
+        revision = await asyncio.to_thread(_production_revision, storage, pid)
+        if not revision or revision == body.known_revision:
+            return None
+        path = storage.project_dir(pid) / "runtime" / "canvas-production.json"
+        try:
+            cached = json.loads(path.read_text("utf-8"))
+            if isinstance(cached, dict) and cached.get("source_revision") == revision:
+                return cached
+        except (FileNotFoundError, ValueError):
+            pass
+        result = await _extract_game(request.app.state.services, storage.get_project(pid),
+                                     await asyncio.to_thread(_sources, storage, pid), "balanced")
+        if revision != await asyncio.to_thread(_production_revision, storage, pid):
+            return None
+        result["source_revision"] = revision
+        # Stable ids also let two windows reconcile the same automatic insertion.
+        seen = {}
+        for node in result["nodes"]:
+            key = node.get("source_key") or node["type"] + ":" + node["name"]
+            ordinal = seen.get(key, 0)
+            seen[key] = ordinal + 1
+            node["id"] = "src_" + content_revision(f"{pid}:{key}:{ordinal}".encode())[:20]
+        await asyncio.to_thread(_write_json, path, result)
+        return result
 
 
 # ---- AI 画布助手 ---------------------------------------------------------------------------------
@@ -1581,20 +1633,5 @@ class ComposeEffectIn(Strict):
 async def compose_effect(request: Request, pid: str, body: ComposeEffectIn):
     """AI returns a validated editable draft. Adoption and canvas saving stay explicit."""
     _storage(request, pid)
-    try:
-        result, usage = await _ask(request.app.state.services, pid,
-            effect_creation_prompt(body.prompt, body.composition), purpose='canvas_effect_create', model_policy=body.model_policy)
-    except LLMError as error:
-        raise HTTPException(502, f'AI 特效制作失败：{error}') from None
-    except (TimeoutError, asyncio.TimeoutError):
-        raise HTTPException(504, 'AI 特效制作超时，请稍后重试') from None
-    except (ValueError, TypeError):
-        raise HTTPException(422, 'AI 没有返回有效的特效工程，请调整描述后重试') from None
-    try:
-        composition = EffectComposition.model_validate(result['composition'])
-        if not any(layer.enabled for layer in composition.layers):
-            raise ValueError('没有启用的图层')
-        summary = str(result.get('summary') or '已制作新的可编辑特效')[:600]
-    except (KeyError, TypeError, ValueError):
-        raise HTTPException(422, 'AI 返回的特效工程无效或超出制作范围，请调整描述后重试') from None
-    return {'composition': composition.model_dump(), 'summary': summary, 'usage': usage}
+    return await compose_effect_draft(request.app.state.services, pid, body.prompt, body.composition,
+                                      purpose='canvas_effect_create', model_policy=body.model_policy)

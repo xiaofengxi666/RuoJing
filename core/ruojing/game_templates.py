@@ -3,6 +3,7 @@ import re
 import shutil
 import tempfile
 import time
+import zipfile
 from pathlib import Path, PurePosixPath
 from typing import Literal
 
@@ -13,7 +14,7 @@ from .events import now
 from .history import manifest_revision
 from .library import LibraryConflict, SkillInput
 from .paths import filesystem_path, sensitive_project_file
-from .storage import _atomic_write, _write_json, content_revision, new_id, safe_join
+from .storage import TEXT_SUFFIXES, _atomic_write, _write_json, content_revision, new_id, safe_join, scan_text_lines
 from .workspaces import WorkspaceSkillInput
 
 MAX_TEMPLATE_BYTES = 128 * 1024 * 1024
@@ -71,6 +72,8 @@ class TemplateCreate(TemplateFields, TemplateSelection):
 class TemplateRemix(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     name: str = Field(min_length=1, max_length=80)
+    target_engine: str | None = Field(default=None, min_length=1, max_length=40)
+    target_dimension: Literal["2d", "3d"] | None = None
     values: dict[str, str] = Field(default_factory=dict, max_length=8)
     changes: str = Field(default="", max_length=2000)
     include_skills: bool = True
@@ -283,8 +286,7 @@ class GameTemplates:
                 raise ValueError("内置模板不能移除")
             shutil.rmtree(self._directory(identity))
 
-    @staticmethod
-    def remix_prompt(record, body):
+    def remix_prompt(self, record, body, engine, dimension):
         fields = {item.key: item for item in record.customizations}
         if set(body.values) - fields.keys():
             raise ValueError("改造项已改变，请重新打开模板")
@@ -292,6 +294,14 @@ class GameTemplates:
                    if value and value != fields[key].default_value]
         if body.changes:
             changes.append(body.changes)
+        if (engine.id, dimension) != (record.engine, record.dimension):
+            source = self.services.engines[record.engine].name
+            return "\n\n".join(part for part in (
+                f"参考「{record.name}」的 {source} {record.dimension.upper()} 版本，"
+                f"用 {engine.name} 制作 {dimension.upper()} 游戏。",
+                "\n".join(changes),
+                "请查阅本项目保存的原版工程与模板说明，按上述要求还原玩法、操作反馈和关卡流程，完成后校验并试玩。",
+            ) if part)
         if not changes:
             return ""
         validation_note = ("来源版本的验收不代表本轮修改已经通过验收。"
@@ -304,16 +314,29 @@ class GameTemplates:
     def remix(self, identity, body: TemplateRemix):
         with self.storage._lock:
             record = self.get(identity)
-            prompt = self.remix_prompt(record, body)
+            engine = self.services.engines.get(body.target_engine or record.engine)
+            dimension = body.target_dimension or record.dimension
+            if engine is None:
+                raise ValueError("请选择受支持的制作引擎")
+            porting = (engine.id, dimension) != (record.engine, record.dimension)
+            if porting and dimension not in engine.dimensions:
+                raise ValueError(f"{engine.name} 不支持所选的 {dimension.upper()} 维度")
+            prompt = self.remix_prompt(record, body, engine, dimension)
             files = self.files(record)
             parent_directory = self.services.settings.get("creation.project_directory", "")
-            project = self.storage.create_project(body.name, record.engine, record.dimension, record.description,
+            project = self.storage.create_project(body.name, engine.id, dimension, record.description,
                 self.services.settings.get("creation.quality", "high"),
                 parent_directory=parent_directory)
             pid = project["id"]
             try:
-                for name, data in files.items():
-                    self.storage.write_game_bytes(pid, name, data)
+                if porting:
+                    self.services.ensure_scaffold(pid)
+                    with zipfile.ZipFile(self._reference_path(pid), "x") as archive:
+                        for name, data in files.items():
+                            archive.writestr(name, data)
+                else:
+                    for name, data in files.items():
+                        self.storage.write_game_bytes(pid, name, data)
                 if body.include_skills:
                     for skill in record.skills:
                         fields = skill.model_dump(include=set(SkillInput.model_fields), exclude={"expected_version"})
@@ -323,9 +346,34 @@ class GameTemplates:
                             source_skill_version=skill.source_version, actor="user"))
                 self.storage.update_project(pid, template_source=dict(id=record.id, name=record.name,
                     source_revision=record.source.revision, source_version_id=record.source.version_id,
-                    source_kind=record.source.kind))
+                    source_kind=record.source.kind, source_engine=record.engine, source_dimension=record.dimension,
+                    **({"reference_archive": "template-source.zip", "instructions": record.instructions} if porting else {})))
                 self.storage.history.capture(pid, kind="template", label=f"从模板创建：{record.name}")
+                return dict(project=self.services.refresh_preview(pid), prompt=prompt)
             except Exception:
                 self.storage.discard_project_copy(project, parent_directory)
                 raise
-            return dict(project=self.services.refresh_preview(pid), prompt=prompt)
+
+    def _reference_path(self, pid):
+        return filesystem_path(self.storage.project_dir(pid) / "template-source.zip")
+
+    def reference_page(self, pid, name, offset, limit):
+        """Page the project's frozen source without exposing it to the target engine's importer."""
+        path = self._reference_path(pid)
+        if not path.is_file() or path.is_symlink():
+            raise ValueError("此项目没有跨引擎模板参考")
+        with zipfile.ZipFile(path) as archive:
+            if name == ".":
+                names = sorted(archive.namelist())
+                return names[offset:offset + limit], len(names)
+            try:
+                entry = archive.getinfo(name)
+            except KeyError:
+                raise ValueError("模板参考中没有该文件，请先读取目录") from None
+            if PurePosixPath(name).suffix.lower() not in TEXT_SUFFIXES:
+                return None, entry.file_size
+            lines = []
+            with archive.open(entry) as stream:
+                total = scan_text_lines(stream, entry.file_size, lambda _, line: lines.append(line),
+                                        offset=offset, limit=limit)
+            return lines, total

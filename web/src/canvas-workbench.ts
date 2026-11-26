@@ -1,4 +1,4 @@
-import { createNode, defaultData, hasItems, isGenerationNode, newId, nodeSummary, NODE_SPECS, estimateHeight, intersects, pendingChanges } from './canvas.ts'
+import { createNode, defaultData, hasItems, isGenerationNode, newId, nodeSummary, NODE_SPECS, estimateHeight, intersects, organize, pendingChanges } from './canvas.ts'
 import { mergeValues, same, type MergeChoices, type MergeConflict } from './canvas-reliability.ts'
 import type { CanvasDoc, CanvasDraftNode, CanvasExtract, CanvasNode, CanvasReference, CanvasRuleStructure, CanvasViewport, Run } from './types.ts'
 import type { Rect } from './canvas.ts'
@@ -35,38 +35,61 @@ export function refreshRuleReferences(nodes: CanvasNode[]) {
 
 const itemKey = (item: { key: string; binding?: { file: string; anchor: string } | null }) =>
   item.binding ? `${item.binding.file}:${item.key || item.binding.anchor.replace(/(?:-?\d+(?:\.\d+)?|true|false)\s*$/i, '#')}` : `key:${item.key}`
-const sourceKey = (node: CanvasDraftNode) => node.type === 'game' ? 'game' : `${node.type}:${node.name}:` + ('items' in node.data ? [...new Set(node.data.items.map(i => i.binding?.file).filter(Boolean))].sort().join('|') : '')
+function sourceKey(node: CanvasDraftNode) {
+  if (node.source_key) return node.source_key
+  if (node.type === 'game') return 'game'
+  const files = 'items' in node.data ? node.data.items.map(i => i.binding?.file).filter(Boolean) : []
+  return `${node.type}:${node.name}:${[...new Set(files)].sort().join('|')}`.slice(0, 300)
+}
 
 /** Conservative source refresh: never delete absent nodes/items or overwrite unrelated local fields. */
-export function mergeExtraction(current: CanvasDoc, extraction: CanvasExtract, choices: MergeChoices = {}) {
+export function mergeExtraction(current: CanvasDoc, extraction: CanvasExtract, choices: MergeChoices = {}, projectBrief?: string) {
   const nodes = [...current.nodes], edges = [...current.edges], conflicts: MergeConflict[] = []
   const matched = new Set<string>(), mapping = new Map<number, string>(), added: string[] = [], updated: string[] = []
+  const requestedKeys = new Set(extraction.nodes.map(sourceKey))
   const right = Math.max(0, ...nodes.map(n => n.x + NODE_SPECS[n.type].width)) + (nodes.length ? 120 : 0)
   extraction.nodes.forEach((draft, index) => {
-    const key = sourceKey(draft).slice(0, 300)
-    let candidates = nodes.filter(n => n.type === draft.type && !matched.has(n.id) && n.source_key === key)
+    const key = sourceKey(draft)
+    const available = current.nodes.filter(n => n.type === draft.type && !matched.has(n.id))
+    let candidates = available.filter(n => n.id === draft.id)
+    if (!candidates.length) candidates = available.filter(n => n.source_key === key)
+    // An earlier new row can share a bound field (e.g. hp) with a later, already matched source identity.
+    const unmatched = available.filter(n => !n.source_key || !requestedKeys.has(n.source_key))
     if (!candidates.length && 'items' in draft.data) {
       const keys = new Set(draft.data.items.filter(i => i.binding).map(itemKey))
-      candidates = nodes.filter(n => n.type === draft.type && !matched.has(n.id) && hasItems(n) && n.data.items.some(i => i.binding && keys.has(itemKey(i))))
+      candidates = unmatched.filter(n => hasItems(n) && n.data.items.some(i => i.binding && keys.has(itemKey(i)))
+        && (!draft.source_key?.startsWith('json:') || !n.source_key?.startsWith('json:')))
     }
-    if (!candidates.length && draft.type === 'game') candidates = nodes.filter(n => n.type === 'game' && !!n.synced)
-    if (!candidates.length) candidates = nodes.filter(n => n.type === draft.type && n.name === draft.name && !!n.synced && !n.source_key && !matched.has(n.id))
+    if (!candidates.length && draft.type === 'game') candidates = unmatched.filter(n => !!n.synced || projectBrief !== undefined)
+    if (!candidates.length) candidates = unmatched.filter(n => n.name === draft.name
+      && (projectBrief !== undefined || (!!n.synced && !n.source_key)))
     const old = candidates.length === 1 ? candidates[0] : undefined
     if (!old) {
       // Do not resurrect a deliberately deleted source node.
-      if (current.removed.some(r => r.type === draft.type && r.name === draft.name)) return
+      if (current.removed.some(r => (draft.id && r.id === draft.id) || (r.type === draft.type && r.name === draft.name))) return
       const node = createNode(draft.type, right + Math.floor(added.length / 6) * 370, (added.length % 6) * 550, draft.name, draft.data)
+      if (draft.id && !nodes.some(n => n.id === draft.id)) node.id = draft.id
       node.synced = structuredClone(node.data) as typeof node.synced; node.source_key = key
       nodes.push(node); added.push(node.id); mapping.set(index, node.id); matched.add(node.id)
       return
     }
     // Before the first source read, the project brief and any edits are local design input.
-    const baseline = structuredClone(old.synced ?? (old.type === 'game' && old.source_key === 'game' ? defaultData('game') : old.data))
-    const incoming = structuredClone(draft.data)
+    const initialGame = defaultData('game')
+    if (projectBrief !== undefined && old.source_key === 'game') initialGame.summary = Array.from(projectBrief.trim()).slice(0, 2000).join('')
+    const baseline = structuredClone(old.synced ?? (old.type === 'game' ? initialGame : defaultData(old.type)))
+    const incoming = { ...structuredClone(baseline), ...structuredClone(draft.data) }
+    if ('when' in incoming && !('structure' in draft.data)) delete incoming.structure
     if ('items' in incoming && 'items' in baseline) {
       incoming.items = incoming.items.map(item => {
         const previous = baseline.items.filter(i => itemKey(i) === itemKey(item) && (item.binding || item.key))
-        return { ...item, id: previous.length === 1 ? previous[0].id : newId('i') }
+        if (previous.length === 1) return { ...item, id: previous[0].id }
+        if (!old.synced && hasItems(old) && item.key) {
+          const manual = old.data.items.filter(i => i.key === item.key)
+          if (manual.length === 1) return { ...item, id: manual[0].id }
+        }
+        const preferred = item.id
+        const used = baseline.items.some(i => i.id === preferred) || ('items' in old.data && old.data.items.some(i => i.id === preferred))
+        return { ...item, id: used ? newId('i') : preferred }
       })
       // Extraction can omit fields; absence is not an instruction to delete them.
       incoming.items.push(...baseline.items.filter(i => !incoming.items.some(v => v.id === i.id)))
@@ -95,9 +118,21 @@ export function mergeExtraction(current: CanvasDoc, extraction: CanvasExtract, c
   })
   for (const [from, to] of extraction.edges) {
     const a = mapping.get(from), b = mapping.get(to)
-    if (a && b && a !== b && !edges.some(e => e.from === a && e.to === b)) edges.push({ id: newId('e'), from: a, to: b, kind: 'influence' })
+    if (a && b && a !== b && !edges.some(e => e.from === a && e.to === b)) {
+      const id = extraction.source_revision ? `ge_${extraction.source_revision.slice(0, 20)}_${from}_${to}` : newId('e')
+      edges.push({ id, from: a, to: b, kind: 'influence' })
+    }
   }
-  return { doc: { ...current, nodes, edges }, conflicts, added, updated, retained: current.nodes.filter(n => !matched.has(n.id)).length }
+  const doc = { ...current, nodes, edges }
+  if (extraction.source_revision) doc.game_source_revision = extraction.source_revision
+  const initialLayout = projectBrief !== undefined && !current.game_source_revision && !current.removed.length
+    && current.nodes.every(n => n.type === 'game' && n.source_key === 'game' && !n.synced && !n.x && !n.y)
+  if (initialLayout) {
+    const positions = organize(nodes, edges, n => ({ w: NODE_SPECS[n.type].width, h: estimateHeight(n) }))
+    doc.nodes = nodes.map(n => ({ ...n, ...positions[n.id] }))
+    doc.viewport = null
+  }
+  return { doc, conflicts, added, updated, initialLayout, retained: current.nodes.filter(n => !matched.has(n.id)).length }
 }
 
 export type CanvasFilter = 'all' | 'pending' | 'running' | 'failed' | 'applied'

@@ -1,4 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { QUALITY_OPTIONS, selectableQuality } from '../production-quality'
 import type { CSSProperties, DragEvent as ReactDragEvent, KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from 'react'
 import {
   AlertCircle, BookOpen, Check, ChevronsDownUp, ChevronsUpDown, CircleHelp, ClipboardPaste, Copy, CopyPlus, Download, FolderOpen, FolderPlus, Gamepad2, GitBranchPlus, Hand, Image as ImageIcon, ListChecks,
@@ -15,7 +16,7 @@ import {
   rememberRemoved, screenToWorld, snapMove, starterGraph, syncPrompt, unionRects, zoomAt,
 } from '../canvas'
 import type { AlignMode, Diff, Guide, Pending, Rect } from '../canvas'
-import { CanvasSaver, canvasRunProgress, draftKey, mergeDocuments, readDrafts, same, type CanvasDraft, type MergeChoices, type MergeConflict, type SaveState } from '../canvas-reliability'
+import { CanvasSaver, canvasRunProgress, draftKey, hasDesignEdits, mergeDocuments, readDrafts, same, type CanvasDraft, type MergeChoices, type MergeConflict, type SaveState } from '../canvas-reliability'
 import { RUN_STATUS_LABEL } from '../feed'
 import { appendGraph, findCanvasNodes, mergeExtraction, refreshRuleReferences, viewportNodes, type CanvasFilter } from '../canvas-workbench'
 import { canvasAIContext, edgeInView, moveRoutePoints, referenceEdges, relatedPath, routedPath, type GraphView, type PathDirection } from '../canvas-graph'
@@ -163,7 +164,7 @@ export default function CanvasPage({ projects, loaded, initialPid, onOpenProject
   )
 }
 
-type Doc = Pick<CanvasDoc, 'nodes' | 'edges' | 'removed'>
+type Doc = Pick<CanvasDoc, 'nodes' | 'edges' | 'removed' | 'game_source_revision'>
 type Drag =
   | { kind: 'pan'; x: number; y: number; start: CanvasViewport }
   | { kind: 'nodes'; x: number; y: number; origin: Record<string, { x: number; y: number }>; box: Rect; others: Rect[]; before: Doc; moved: boolean }
@@ -209,7 +210,8 @@ function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps
   const toast = useToast()
   const { settings } = useMeta()
   const gameStarting = useRef(false)
-  const [doc, setDocState] = useState<Doc>({ nodes: refreshRuleReferences(initial.nodes), edges: initial.edges, removed: initial.removed })
+  const [doc, setDocState] = useState<Doc>({ nodes: refreshRuleReferences(initial.nodes), edges: initial.edges, removed: initial.removed,
+    game_source_revision: initial.game_source_revision })
   const [viewport, setViewport] = useState<CanvasViewport>(initial.viewport?.zoom ? initial.viewport : { x: 0, y: 0, zoom: 1 })
   const [selection, setSelection] = useState<Set<string>>(new Set())
   const [selectedEdge, setSelectedEdge] = useState<string | null>(null)
@@ -262,13 +264,16 @@ function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps
   const [save, setSave] = useState<SaveState>('saved')
   const [saveError, setSaveError] = useState('')
   const [draftError, setDraftError] = useState('')
-  const [drafts, setDrafts] = useState(() => readDrafts(localStorage, project.id).filter(d => !same(d.doc, initial)))
+  const [drafts, setDrafts] = useState(() => readDrafts(localStorage, project.id).filter(d => !same(d.doc, initial)
+    && (!initial.game_source_revision || d.base.game_source_revision === initial.game_source_revision || hasDesignEdits(d))))
   const [comparison, setComparison] = useState<{ base: CanvasDoc; remote: CanvasDoc; revision: string | null; draft?: CanvasDraft } | null>(null)
   const [mergeChoices, setMergeChoices] = useState<MergeChoices>({})
   const [merging, setMerging] = useState(false)
   const [proposalChoices, setProposalChoices] = useState<MergeChoices>({})
   const [busy, setBusy] = useState<'' | 'extract' | 'assist' | 'run' | 'sync'>('')
   const [extraction, setExtraction] = useState<CanvasExtract | null>(null)
+  const [production, setProduction] = useState<CanvasExtract | null>(null)
+  const [readingProduction, setReadingProduction] = useState(false)
   const [extractChoices, setExtractChoices] = useState<MergeChoices>({})
   const [syncing, setSyncing] = useState(false)
   const [instruction, setInstruction] = useState('')
@@ -415,12 +420,12 @@ function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps
   function undo() {
     const h = history.current, last = h.past.pop()
     if (!last) return
-    h.future.push(docRef.current); setDoc(last.doc); setTick(t => t + 1)
+    h.future.push(docRef.current); setDoc({ ...last.doc, game_source_revision: docRef.current.game_source_revision }); setTick(t => t + 1)
   }
   function redo() {
     const h = history.current, next = h.future.pop()
     if (!next) return
-    h.past.push({ doc: docRef.current, at: 0 }); setDoc(next); setTick(t => t + 1)
+    h.past.push({ doc: docRef.current, at: 0 }); setDoc({ ...next, game_source_revision: docRef.current.game_source_revision }); setTick(t => t + 1)
   }
   const updateNode = useCallback((id: string, patch: Partial<CanvasNodeData[CanvasNodeType]>, key?: string) =>
     mutate(d => ({ ...d, nodes: d.nodes.map(n => n.id === id ? { ...n, data: { ...n.data, ...patch } } as CanvasNode : n) }), key ? `${id}:${key}` : undefined), [])
@@ -472,7 +477,7 @@ function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps
     ids = new Set(interactionNodes().filter(n => ids.has(n.id)).map(n => n.id))
     if (!ids.size) return
     const retained = (id: string) => ids.has(id) ? undefined : id
-    mutate(d => ({ nodes: d.nodes.filter(n => !ids.has(n.id)).map(n => remapDesign(n, retained)), edges: d.edges.filter(e => !ids.has(e.from) && !ids.has(e.to)),
+    mutate(d => ({ ...d, nodes: d.nodes.filter(n => !ids.has(n.id)).map(n => remapDesign(n, retained)), edges: d.edges.filter(e => !ids.has(e.from) && !ids.has(e.to)),
       removed: rememberRemoved({ version: 1, ...d }, ids) }))
     setSelection(new Set())
   }
@@ -1052,7 +1057,7 @@ function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps
       team_id: options.mode === 'team' ? options.teamId : undefined,
       skill_ids: options.skillIds?.length ? options.skillIds : undefined,
       quality: project.engine === 'web' ? options.quality : undefined,
-      knowledge_enabled: options.knowledgeEnabled ?? true,
+      knowledge_enabled: options.knowledgeEnabled ?? false,
       review_plan: options.reviewPlan ?? false,
     }).catch(e => { if ((e as { status?: number }).status === 409) saver.blockConflict(e); throw e })
     trackRun(result.run_id, { snapshot: saved.doc, ids: [...new Set(result.canvas.tasks.flatMap(task => task.node_ids))], all: false })
@@ -1072,7 +1077,7 @@ function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps
       quality: project.engine === 'web' ? options.quality : undefined,
       workflow: options.workflow ?? 'auto',
       workflow_steps: options.workflow === 'custom' ? options.workflowSteps : undefined,
-      knowledge_enabled: options.knowledgeEnabled ?? true,
+      knowledge_enabled: options.knowledgeEnabled ?? false,
       review_plan: options.reviewPlan ?? false,
     }).catch(e => { if ((e as { status?: number }).status === 409) saver.blockConflict(e); throw e })
     // A game-node run acknowledges only the connected design captured at submission.
@@ -1218,7 +1223,7 @@ function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps
     mutate(d => {
       const result = applyProposal({ version: 1, ...d }, selectedProposal, box ? { x: box.x + box.w + 80, y: box.y } : { x: 0, y: 0 }, proposalChoices)
       added = result.added
-      return { nodes: result.doc.nodes, edges: result.doc.edges, removed: result.doc.removed }
+      return { ...d, nodes: result.doc.nodes, edges: result.doc.edges, removed: result.doc.removed }
     })
     setSelection(new Set([...Object.keys(proposal.base), ...added]))
     const remaining = { ...proposal, changes: proposal.changes.filter(c => !proposalSelection.has(c.id)), new_nodes: proposal.new_nodes.filter((_,i) => !proposalSelection.has(`new:${i}`)) }
@@ -1372,7 +1377,43 @@ function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps
   }, [proposal, proposalSelection, proposalChoices, doc])
   const related = useMemo(() => relatedPath([...doc.edges, ...referenceEdges(doc.nodes)], proposal ? new Set(proposal.changes.filter(c => proposalSelection.has(c.id)).map(c => c.id)) : selection, proposal ? 'both' : pathDirection, graphView), [doc.edges, doc.nodes, proposal, proposalSelection, selection, pathDirection, graphView])
   const proposalConflicts = selectedProposal ? applyProposal(fullDoc(), { ...selectedProposal, new_nodes: [] }, { x: 0, y: 0 }).conflicts : []
-  const extracted = extraction ? mergeExtraction(fullDoc(), extraction, extractChoices) : null
+  const makingGame = watch.running > 0
+  useEffect(() => {
+    let live = true
+    setProduction(null)
+    setReadingProduction(!makingGame)
+    if (!makingGame) {
+      api.productionCanvas(project.id, docRef.current.game_source_revision)
+        .then(result => { if (live && result) { setExtractChoices({}); setProduction(result) } })
+        .catch(error => {
+          if (live) {
+            const text = '自动读取游戏节点失败：' + errMsg(error)
+            setNotice({ text, extract: true }); toast(text)
+          }
+        })
+        .finally(() => { if (live) setReadingProduction(false) })
+    }
+    return () => { live = false }
+  }, [project.id, watch.productionVersion, watch.version, makingGame])
+  const canMergeProduction = !makingGame && !tracked.size && !busy && !syncing && !drafts.length && !comparison
+    && save !== 'conflict' && !proposal && !drag.current
+  const automatic = !extraction && canMergeProduction && production?.source_revision !== doc.game_source_revision ? production : null
+  const currentExtraction = extraction ?? automatic
+  const extracted = useMemo(() => currentExtraction ? mergeExtraction({ version: 1, ...doc }, currentExtraction, extractChoices,
+    automatic ? project.description ?? '' : undefined) : null, [currentExtraction, extractChoices, doc, automatic, project.description])
+  const exceedsCanvas = !!extracted && (extracted.doc.nodes.length > 400 || extracted.doc.edges.length > 1200)
+  function applyExtraction() {
+    if (!extracted || exceedsCanvas || docRef.current !== doc) return
+    mutate(() => extracted.doc)
+    setExtraction(null); setProduction(null)
+    if (extracted.initialLayout || !automatic) requestAnimationFrame(() => fit())
+    if (!automatic) setSelection(new Set([...extracted.updated, ...extracted.added]))
+    toast(`已从游戏同步，新增 ${extracted.added.length} 个节点，更新 ${extracted.updated.length} 个${currentExtraction?.warning ? '。' + currentExtraction.warning : ''}`)
+  }
+  useEffect(() => {
+    if (automatic && extracted && !exceedsCanvas && !extracted.conflicts.length) applyExtraction()
+  }, [automatic, extracted, exceedsCanvas])
+  function dismissExtraction() { setExtraction(null); setProduction(null) }
   const matchingNodes = useMemo(() => findCanvasNodes(doc.nodes.filter(n => !scope || n.layout_group === scope), query, filter, nodeRun), [doc.nodes, query, filter, nodeRun, scope])
   useEffect(() => {
     const ids = new Set(matchingNodes.map(n => n.id))
@@ -1573,6 +1614,7 @@ function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps
             }}>{projectActions}</div>
           </div>
           {!!watch.running && <button className="cv-production-progress" onClick={() => onOpenProject(project.id, 'team')}><LoaderCircle size={14} className="spin" />制作任务 · 查看进度</button>}
+          {readingProduction && <span className="cv-production-progress" role="status"><LoaderCircle size={14} className="spin" />正在读取游戏节点…</span>}
         </div>
         <SaveBadge state={save} />
       </div>
@@ -1865,11 +1907,10 @@ function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps
       {stageOpen && <PreviewFullView context={stageContext} close={() => setStageOpen(false)} />}
       {workbenchId && (() => { const node = doc.nodes.find(n => n.id === workbenchId); return node?.type === 'model3d' ? <ModelWorkbench key={node.id} node={node} close={() => setWorkbenchId(null)} />
         : node?.type === 'effect' ? <Suspense fallback={<div className="cv-loading" role="status">正在打开特效工作台…</div>}><EffectWorkbench key={node.id} node={node} close={() => setWorkbenchId(null)} /></Suspense> : null })()}
-      {extraction && extracted && <Modal title="从游戏增量读取 · 修改预览" onClose={() => setExtraction(null)} footer={<><button className="btn" onClick={() => setExtraction(null)}>取消</button><button className="btn primary" disabled={extracted.doc.nodes.length > 400 || extracted.doc.edges.length > 1200 || extracted.conflicts.some(c => !extractChoices[c.path])} onClick={() => {
-        mutate(() => extracted.doc); setExtraction(null); setSelection(new Set([...extracted.updated,...extracted.added])); toast('已增量更新，手工节点、布局和执行配置已保留'); requestAnimationFrame(() => fit())
-      }}>应用增量更新</button></>}>
+      {currentExtraction && extracted && (extraction || exceedsCanvas || extracted.conflicts.length > 0) && <Modal title={automatic ? '游戏已更新 · 核对画布改动' : '从游戏增量读取 · 修改预览'} onClose={dismissExtraction} footer={<><button className="btn" onClick={dismissExtraction}>稍后处理</button><button className="btn primary" disabled={exceedsCanvas || extracted.conflicts.some(c => !extractChoices[c.path])} onClick={applyExtraction}>应用增量更新</button></>}>
         <p>新增 {extracted.added.length} 个节点，更新 {extracted.updated.length} 个节点，保留 {extracted.retained} 个其他节点。布局和执行配置保持原样；源码中未再次识别的节点不会自动删除。</p>
-        {extraction.warning && <p>{extraction.warning}</p>}
+        {exceedsCanvas && <p>合并后超过画布容量，请先整理节点或连线，再从游戏读取。</p>}
+        {currentExtraction.warning && <p>{currentExtraction.warning}</p>}
         <ConflictFields conflicts={extracted.conflicts} choices={extractChoices} nodes={doc.nodes} incomingLabel="游戏源码当前值" onChoice={(path,value) => setExtractChoices(old => ({...old,[path]:value}))} />
         <ul>{[...extracted.updated,...extracted.added].map(id => <li key={id}>{extracted.doc.nodes.find(n => n.id === id)?.name} · {extracted.added.includes(id) ? '新增' : '更新'}</li>)}</ul>
       </Modal>}
@@ -1999,10 +2040,10 @@ function SyncDialog({ project, pending, busy, onCompile, onClose, onSync }: {
   const [extra, setExtra] = useState('')
   const [teamId, setTeamId] = useState('')
   const [skillIds, setSkillIds] = useState<string[]>([])
-  const [quality, setQuality] = useState<GameQuality>(project.quality ?? 'high')
+  const [quality, setQuality] = useState<GameQuality>(selectableQuality(project.quality))
   const [workflow, setWorkflow] = useState<WorkflowMode>('auto')
   const [workflowSteps, setWorkflowSteps] = useState<string[]>(['viewer'])
-  const [knowledge, setKnowledge] = useState(true)
+  const [knowledge, setKnowledge] = useState(false)
   const [reviewPlan, setReviewPlan] = useState(false)
   const [teams, setTeams] = useState<TeamProfile[]>([])
   const [skills, setSkills] = useState<Skill[]>([])
@@ -2059,9 +2100,7 @@ function SyncDialog({ project, pending, busy, onCompile, onClose, onSync }: {
             {project.engine === 'web' && <label className="cv-sync-field">
               <span>制作质量</span>
               <select value={quality} onChange={event => setQuality(event.target.value as GameQuality)}>
-                <option value="high">高 · 精致成品</option>
-                <option value="medium">中 · 完整体验</option>
-                <option value="low">低 · 快速原型</option>
+                {QUALITY_OPTIONS.map(option => <option key={option.id} value={option.id}>{option.label} · {option.title}</option>)}
               </select>
             </label>}
             <label className="cv-sync-field">

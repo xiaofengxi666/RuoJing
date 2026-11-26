@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import { LoaderCircle, Zap } from 'lucide-react'
 import { api, errMsg } from '../../api'
-import type { ExpertConnection, Role } from '../../types'
+import type { ExpertConnection, ModelProtocol, Role } from '../../types'
+import { protocolHints, protocolOptions } from '../../model-protocols'
 import { Failure, Field, Group, Secret } from './controls'
 
 export default function ExpertConnections({ rows, onChange }: { rows: ExpertConnection[]; onChange: (rows: ExpertConnection[]) => void }) {
@@ -35,12 +36,15 @@ export default function ExpertConnections({ rows, onChange }: { rows: ExpertConn
       setTesting('')
     }
   }
-  return <Group title="专家独立连接" description="为专家的规划或制作请求指定兼容 Chat Completions 的服务。画布显式模型和专家团混合模式优先；摘要与视觉工具使用各自的设置。">
+  return <Group title="专家独立连接" description="为专家的规划或制作请求单独指定协议、服务地址和模型。画布显式模型和专家团混合模式优先，摘要与视觉工具使用各自的设置。">
     {error && <Failure error={error}/>}
     {rows.map(row => <fieldset key={row.role} className="pref-fieldset" disabled={testing === row.role}>
       <legend>{options.get(row.role) ?? row.role}</legend>
       <div className="pref-form-grid">
-        <Field label="专家服务地址"><input value={row.base_url} onChange={event => update(row.role, { base_url:event.target.value, api_key:'' })}/></Field>
+        <Field label="专家模型协议"><select value={row.protocol ?? 'openai'} onChange={event => update(row.role, { protocol: event.target.value as ModelProtocol })}>
+          {protocolOptions.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+        </select></Field>
+        <Field label="专家服务地址" hint={protocolHints[row.protocol ?? 'openai']}><input value={row.base_url} onChange={event => update(row.role, { base_url:event.target.value, api_key:'' })}/></Field>
         <Field label="专家模型名"><input value={row.model} maxLength={200} onChange={event => update(row.role, { model:event.target.value })}/></Field>
         <Field label="专家 API Key" hint="本机服务可留空。"><Secret value={row.api_key} onChange={api_key => update(row.role, {api_key})}/></Field>
       </div>

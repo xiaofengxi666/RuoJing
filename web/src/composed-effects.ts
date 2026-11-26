@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { EFFECT_FAMILIES, type GameEffect } from './pixel-effects.ts'
+import { ALL_EFFECTS, type GameEffect } from './pixel-effects.ts'
 import type { CanvasEffectRecipe } from './types.ts'
 import type { Effect2DModule } from './effects-2d.ts'
 import type { Effect3DModule } from './effects-3d.ts'
@@ -146,5 +146,5 @@ export function composedEffect(composition: EffectComposition): GameEffect {
 }
 export function resolveCanvasEffect(recipe: CanvasEffectRecipe): GameEffect | undefined {
   if (recipe.effect_id === CUSTOM_EFFECT_ID) return recipe.composition ? composedEffect(recipe.composition) : undefined
-  return Object.values(EFFECT_FAMILIES).flatMap(family => family.effects).find(effect => effect.id === recipe.effect_id)
+  return ALL_EFFECTS.find(effect => effect.id === recipe.effect_id)
 }

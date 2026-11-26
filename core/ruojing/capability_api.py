@@ -2,6 +2,7 @@
 from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
+from .bundled import PINOC_AUTH_SECONDS, is_pinoc
 from .capabilities import MCPInput, TeamInput
 from .library import PluginInput
 from .library_api import library, mutate
@@ -84,6 +85,8 @@ async def test_mcp(request: Request, item_id: str):
                                          for p in library(request).entries("plugins")):
         raise HTTPException(409, "所属插件已停用")
     try:
+        if is_pinoc(item):
+            return await exchange(item, "tools/list", timeout=PINOC_AUTH_SECONDS + 30)
         return await exchange(item, "tools/list")
     except MCPError as error:
         raise HTTPException(400, str(error)) from None

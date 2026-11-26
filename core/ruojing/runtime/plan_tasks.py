@@ -31,7 +31,8 @@ def ensure_web_polish(run: dict, tasks: list[dict]) -> None:
     """Serialize a dedicated polish pass before final QA, including custom team plans."""
     if run.get("routing", {}).get("strategy") == "focused":
         return  # The single maker owns the requested polish; verification remains mandatory.
-    if not run.get("production", {}).get("polish") or not any(t["role"] == "web_engineer" for t in tasks):
+    production = run.get("production", {})
+    if not production.get("polish") or not any(t["role"] == "web_engineer" for t in tasks):
         return
     if run.get("acceptance", {}).get("scope") in {"asset", "presentation"}:
         return
@@ -40,6 +41,7 @@ def ensure_web_polish(run: dict, tasks: list[dict]) -> None:
                       "按本次固定验收清单的范围在已有游戏上进行独立打磨，先读 GDD 和实现。"
                       "增量任务聚焦所修改的体验及相关回归，不扩大为整款游戏改造。按范围检查玩法与数值节奏、统一视觉层级、操作/命中/结算反馈、音效开关、"
                       "手机触控与安全区、暂停恢复、重复重开及性能。修复缺项，避免只改标题或文字。"
+                      + production.get("polish_focus", "") +
                       "完成后实际调用 engine_validate、engine_run 并读取错误，向 QA 交接已检查与未实测事项。",
                       final["depends_on"])
     tasks.insert(tasks.index(final), polish)

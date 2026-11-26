@@ -235,7 +235,12 @@ def attachments_prompt(items: list[dict]) -> str:
     for item in items:
         if item["kind"] == "asset":
             origin = "用户上传" if item.get("source") == "upload" else "项目已有产物"
-            if item.get("asset_kind") == "image":
+            if sheet := item.get("pixel_effect"):
+                usage = item.get("effect_usage") or "按本次需求确定播放事件、位置和生命周期"
+                playback = "循环" if sheet.get("loop") else "单次"
+                lines.append(f"- 待接入的特效「{sheet.get('name') or item['name']}」"
+                             f"（{sheet.get('effect_id', '')}，{playback}），asset_id={item['ref']}。用途：{usage}。")
+            elif item.get("asset_kind") == "image":
                 lines.append(f"- 附图「{item['name']}」（{origin}），请用 view_image 查看，asset_id={item['ref']}。")
             else:
                 lines.append(f"- 资产 {item['ref']}「{item['name']}」（{ASSET_KIND_LABEL.get(item.get('asset_kind'), '资料')}，{origin}）")
@@ -244,4 +249,8 @@ def attachments_prompt(items: list[dict]) -> str:
         else:
             lines.append(f"- 工程文件 {item['ref']}")
     lines.append("其他资产可用 list_assets 查看，3D 资产可用 import_asset 导入工程；工程文件用 read_file 查看。")
+    if any(item.get("pixel_effect") for item in items):
+        lines.append("接入游戏时，用 import_asset 将指定特效及同名动画 JSON 导入工程。保留帧数据和来源，按帧率、锚点和循环设置播放。"
+                     "像素图集使用近邻过滤，平滑图集使用线性过滤，按游戏镜头和场景设定位置与大小。"
+                     "把播放绑定到实际玩法事件，确保导出的游戏能从本地资源播放。试玩时实际触发该事件，核对画面和触发时机。")
     return "\n".join(lines)

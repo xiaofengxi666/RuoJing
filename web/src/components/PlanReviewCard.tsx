@@ -6,23 +6,7 @@ import type { PlanProposal, Run } from '../types'
 import { ComposerChip, type PlusEntry } from './ComposerPlusMenu'
 import './plan-review.css'
 
-const REVIEW_KEY = 'ruojing.reviewPlan'
 const GOAL_KEY = 'ruojing.goalMode'
-
-/** 「计划模式（先确认计划）」偏好：默认开启，按浏览器记住。 */
-export function useReviewPlanPreference(): [boolean, (value: boolean) => void] {
-  const [value, setValue] = useState(() => {
-    try { return localStorage.getItem(REVIEW_KEY) !== '0' && localStorage.getItem(GOAL_KEY) !== '1' } catch { return true }
-  })
-  const update = (next: boolean) => {
-    setValue(next)
-    try {
-      localStorage.setItem(REVIEW_KEY, next ? '1' : '0')
-      if (next) localStorage.setItem(GOAL_KEY, '0')
-    } catch { /* 存储受限时只在本页生效 */ }
-  }
-  return [value, update]
-}
 
 /** 「目标模式（追求目标）」偏好：与计划模式互斥，按浏览器记住。 */
 export function useGoalModePreference(): [boolean, (value: boolean) => void] {
@@ -33,7 +17,6 @@ export function useGoalModePreference(): [boolean, (value: boolean) => void] {
     setValue(next)
     try {
       localStorage.setItem(GOAL_KEY, next ? '1' : '0')
-      if (next) localStorage.setItem(REVIEW_KEY, '0')
     } catch { /* 存储受限时只在本页生效 */ }
   }
   return [value, update]
@@ -41,7 +24,7 @@ export function useGoalModePreference(): [boolean, (value: boolean) => void] {
 
 /** 「+」菜单里的计划/目标模式开关（互斥，仅专家团协作可用），以及输入框里对应的标签。 */
 export function useRunModeMenu(teamMode: boolean, disabled?: boolean) {
-  const [reviewPlan, setReviewPlan] = useReviewPlanPreference()
+  const [reviewPlan, setReviewPlan] = useState(false)
   const [goalMode, setGoalMode] = useGoalModePreference()
   const plan = (on: boolean) => { setReviewPlan(on); if (on) setGoalMode(false) }
   const goal = (on: boolean) => { setGoalMode(on); if (on) setReviewPlan(false) }

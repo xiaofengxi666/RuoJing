@@ -2,10 +2,10 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react
 import { Box, ExternalLink, File, ImageIcon, LoaderCircle, Music, RefreshCw, Sparkles, Video } from 'lucide-react'
 import { ResourceVideo } from './CanvasGenerationNodes'
 import { api, downloadResource, errMsg, fmtTime } from '../api'
-import { ResourceImage, ResourceLink } from './Resource'
+import { ResourceImage, ResourceLink, useResourceUrl } from './Resource'
 import { useEvents, type Subscribe } from '../events'
 import { useMeta } from '../meta'
-import type { Asset, AssetKind, Project } from '../types'
+import type { Asset, AssetKind, Project, SpeechProvider } from '../types'
 import Modal from './Modal'
 
 // three.js is heavy; load the viewer on demand.
@@ -48,7 +48,7 @@ export default function AssetsPanel({ project, subscribe }: Props) {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [viewing, setViewing] = useState<Asset | null>(null)
-  const [gen, setGen] = useState<'image' | 'model'>('image')
+  const [gen, setGen] = useState<'image' | 'model' | 'speech'>('image')
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -81,7 +81,7 @@ export default function AssetsPanel({ project, subscribe }: Props) {
   const images = sorted.filter((a) => a.kind === 'image')
 
   const open = (a: Asset) => {
-    if (a.kind === 'image' || a.kind === 'model' || a.kind === 'video') setViewing(a)
+    if (a.kind === 'image' || a.kind === 'model' || a.kind === 'video' || a.kind === 'audio') setViewing(a)
     else void downloadResource(a.url, a.name).catch(e => setError(errMsg(e)))
   }
 
@@ -112,7 +112,7 @@ export default function AssetsPanel({ project, subscribe }: Props) {
                 <span />
               </div>
               <h2>{loading ? '正在读取资产…' : '让每一张图，都有它的位置。'}</h2>
-              <p>原画师与建模师在协作中产出的图片和 3D 模型会出现在这里；也可以用右侧面板直接生成。</p>
+              <p>协作中生成的素材会出现在这里，也可以在右侧生成图片、3D 模型或语音。</p>
             </div>
           </div>
         ) : (
@@ -154,10 +154,13 @@ export default function AssetsPanel({ project, subscribe }: Props) {
           <button className={gen === 'model' ? 'active' : ''} aria-pressed={gen === 'model'} onClick={() => setGen('model')}>
             3D 模型
           </button>
+          <button className={gen === 'speech' ? 'active' : ''} aria-pressed={gen === 'speech'} onClick={() => setGen('speech')}>语音</button>
         </div>
         <div className="inspector-body">
           {gen === 'image' ? (
             <ImageGenForm projectId={project.id} onCreated={addAsset} />
+          ) : gen === 'speech' ? (
+            <SpeechGenForm projectId={project.id} onCreated={addAsset}/>
           ) : (
             <ModelGenForm projectId={project.id} images={images} onCreated={addAsset} />
           )}
@@ -179,7 +182,7 @@ export default function AssetsPanel({ project, subscribe }: Props) {
             </ResourceLink>
           }
         >
-          {viewing.kind === 'video' ? <div style={{ height: 420, position: 'relative' }}><ResourceVideo asset={viewing} /></div> : viewing.kind === 'model' ? (
+          {viewing.kind === 'audio' ? <AudioPlayer asset={viewing}/> : viewing.kind === 'video' ? <div style={{ height: 420, position: 'relative' }}><ResourceVideo asset={viewing} /></div> : viewing.kind === 'model' ? (
             <Suspense fallback={<div className="model-viewer" />}>
               <ModelViewer url={viewing.url} />
             </Suspense>
@@ -193,6 +196,37 @@ export default function AssetsPanel({ project, subscribe }: Props) {
       )}
     </div>
   )
+}
+
+function AudioPlayer({ asset }: { asset: Asset }) {
+  const { url, error, retry } = useResourceUrl(asset.url)
+  if (error) return <p role="alert">{error} <button onClick={retry}>重试</button></p>
+  return url ? <audio src={url} controls aria-label={asset.name}/> : <p>正在读取音频…</p>
+}
+
+function SpeechGenForm({ projectId, onCreated }: { projectId: string; onCreated: (asset: Asset) => void }) {
+  const { providers } = useMeta()
+  const [text, setText] = useState('')
+  const [provider, setProvider] = useState<SpeechProvider | ''>('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const submit = async () => {
+    setBusy(true); setError('')
+    try { onCreated(await api.generateSpeech(projectId, text.trim(), provider || undefined)) }
+    catch (reason) { setError(errMsg(reason)) }
+    finally { setBusy(false) }
+  }
+  return <div className="form-stack">
+    <label>台词或旁白<textarea rows={4} maxLength={10000} value={text} onChange={event => setText(event.target.value)}/></label>
+    <label>语音服务商<select value={provider} onChange={event => setProvider(event.target.value as SpeechProvider | '')}>
+      <option value="">使用设置中的默认服务</option>
+      {providers.tts.map(item => <option key={item.id} value={item.id}>{item.name}{item.configured ? '' : '（未配置）'}</option>)}
+    </select></label>
+    {error && <p className="job-error" role="alert">{error}</p>}
+    <button className="primary full" disabled={busy || !text.trim()} onClick={() => void submit()}>
+      {busy ? <LoaderCircle size={15} className="spin"/> : <Music size={15}/>} {busy ? '生成中…' : '生成语音'}
+    </button>
+  </div>
 }
 
 function ImageGenForm({ projectId, onCreated }: { projectId: string; onCreated: (a: Asset) => void }) {

@@ -7,7 +7,7 @@ from ..runtime.tools import ToolFailure, registry
 # Everything else (including validation, reporting and ordinary editing) stays resident.
 OPTIONAL = frozenset({
     "engine_export", "engine_open", "bundle_web_game", "install_model_delivery_runtime",
-    "prepare_sprite", "generate_image", "generate_3d_model", "build_parametric_model",
+    "prepare_sprite", "generate_image", "generate_speech", "generate_3d_model", "build_parametric_model",
     "render_sprites", "rig_and_animate", "blender_rt_start", "blender_rt_see", "blender_rt_do",
     "blender_rt_plan", "blender_rt_export", "inspect_character_avatar", "export_character_avatar",
     "export_character_motion", "mcp_list_tools", "mcp_call_tool", "lookup_api", "import_asset",

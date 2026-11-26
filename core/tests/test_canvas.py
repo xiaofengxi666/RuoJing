@@ -227,6 +227,69 @@ def test_extract_falls_back_to_constant_scan(creator):
     assert all(edge[1] == 0 for edge in result["edges"])
 
 
+def test_production_canvas_publishes_only_finished_source_and_reuses_its_graph(creator):
+    svc = creator.app.state.services
+    project = svc.storage.create_project("药草谷", "web", "2d", "寻找药草")
+    pid = project["id"]
+    api = f"/api/projects/{pid}/canvas"
+    svc.model = FakeModel(lambda messages, tools: reply("{}"))
+    svc.ensure_scaffold(pid)
+    assert creator.post(api + "/production", json={}).json() is None
+    assert not svc.model.requests
+    game = {"params": {"difficulty": 2}, "characters": [{"id": "hero", "name": "药师", "stats": {"hp": 80}}],
+            "items": [{"id": "potion", "name": "药水", "heal": 20}],
+            "levels": [{"id": "valley", "name": "药草谷", "time": 60, "characters": ["hero"], "items": ["potion"]}]}
+    svc.storage.write_game_file(pid, "data/world.json", json.dumps(game, ensure_ascii=False))
+    run = {"id": "run_canvas", "project_id": pid, "status": "completed"}
+    published = svc.storage.history.capture(pid, kind="run_end", label="第一版", run=run)
+    result = creator.post(api + "/production", json={}).json()
+    assert result["source_revision"] == published["revision"]
+    by_name = {n["name"]: (i, n) for i, n in enumerate(result["nodes"])}
+    for name, kind, key, value in [("全局数值", "params", "difficulty", 2), ("药师", "entity", "hp", 80),
+                                    ("药水", "entity", "heal", 20), ("药草谷", "level", "time", 60)]:
+        _, node_ = by_name[name]
+        stat, = node_["data"]["items"]
+        assert (node_["type"], stat["key"], stat["value"], stat["binding"]["file"]) == (kind, key, value, "data/world.json")
+    assert [by_name["药水"][0], by_name["药草谷"][0]] in result["edges"]
+    assert creator.post(api + "/production", json={}).json() == result
+    assert creator.post(api + "/production", json={"known_revision": published["revision"]}).json() is None
+    assert len(svc.model.requests) == 1
+    game["items"][0]["heal"] = 25
+    svc.storage.write_game_file(pid, "data/world.json", json.dumps(game, ensure_ascii=False))
+    assert creator.post(api + "/production", json={}).json() is None
+    assert creator.put(api, json={"doc": {"nodes": []}, "expected_source_revision": published["revision"]}).status_code == 409
+    assert creator.get(api).json()["doc"] is None
+    svc.storage.history.capture(pid, kind="run_end", label="失败", run={**run, "status": "failed"})
+    assert creator.post(api + "/production", json={}).json() is None
+    svc.storage.history.capture(pid, kind="run_end", label="第二版", run=run)
+    next_graph = creator.post(api + "/production", json={"known_revision": published["revision"]}).json()
+    potion = next(n for n in next_graph["nodes"] if n["name"] == "药水")
+    assert potion["id"] == by_name["药水"][1]["id"] and potion["data"]["items"][0]["value"] == 25
+
+
+def test_production_discards_a_read_when_the_source_changes_during_inference(creator):
+    pid = remix(creator)
+    svc = creator.app.state.services
+
+    def revise_source(messages, tools):
+        svc.storage.write_game_file(pid, "src/config.js", "export const START_LIVES = 8")
+        return reply("{}")
+
+    svc.model = FakeModel(revise_source)
+    response = creator.post(f"/api/projects/{pid}/canvas/production", json={})
+    assert response.status_code == 200 and response.json() is None
+    assert not (svc.storage.project_dir(pid) / "runtime" / "canvas-production.json").exists()
+
+
+def test_game_table_fallback_accepts_wrapped_files_and_binds_only_unique_fields():
+    from ruojing.canvas_source import game_tables
+    rows, _ = game_tables([("data/items.json", '\ufeff{"items":[{"id":"a","heal":2,"rare":true},{"id":"b","heal":2}]}')])
+    assert [n["name"] for n in rows] == ["a", "b"]
+    heal, rare = rows[0]["data"]["items"]
+    assert heal["binding"] is None and rows[1]["data"]["items"][0]["binding"] is None
+    assert rare["binding"] == {"file": "data/items.json", "anchor": '"rare":true'}
+
+
 def test_assist_only_changes_selected_nodes_and_keeps_bindings(creator):
     pid = remix(creator)
     params = node("p", "params", "数值", {"items": [item("speed", 420, "speed: 420", min=100, max=800)]})

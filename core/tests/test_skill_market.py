@@ -1,10 +1,12 @@
 """Isolated synthetic marketplace fixtures; never publish to a real service."""
+import asyncio
 import hashlib
 import io
 import json
 import zipfile
 from email import policy
 from email.parser import BytesParser
+from functools import lru_cache
 from urllib.parse import parse_qs, urlencode, urlsplit
 
 import httpx
@@ -31,17 +33,67 @@ def package(version):
     return output.getvalue()
 
 
+EQUIPMENT = {
+    "synthetic-expert": ("agent-template", "隔离市场专家"),
+    "synthetic-group": ("agent-group", "隔离市场专家团"),
+    "synthetic-plugin": ("agent-plugin", "隔离市场插件"),
+    "synthetic-system": ("system-plugin", "隔离系统插件"),
+}
+
+
+@lru_cache(maxsize=8)
+def equipment_package(asset_id, version):
+    kind, name = EQUIPMENT[asset_id]
+    output = io.BytesIO()
+    manifest = {"name": asset_id, "display_name": {"zh": name},
+                "description": "用于验收的游戏制作方法", "version": version}
+    with zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED) as archive:
+        if kind == "agent-template":
+            manifest.update(package_type="agent_template", persona={"dir": "./persona"},
+                            skills=[{"dir": "./skills/material-check"}])
+            archive.writestr("package/persona/artist.md", "检查素材的像素网格")
+        elif kind == "agent-group":
+            manifest.update(package_type="agent_group", agents=["leader", "artist"],
+                            instruction="先进行素材评审", skills=["material-check"])
+            for agent in manifest["agents"]:
+                folder = f"package/agents/{agent}/"
+                archive.writestr(folder + "manifest.json", json.dumps({
+                    "packageType": "agent_template", "name": agent, "persona": {"dir": "."},
+                }))
+                archive.writestr(folder + ("AGENT.md" if agent == "leader" else "persona.md"), f"{agent} 的素材评审要求")
+        elif kind == "agent-plugin":
+            folders = ["./skills/material-check", "./skills/delivery-check"]
+            if version == "2.0.0":
+                folders.reverse()
+            manifest.update(package_type="plugin", skills=[{"dir": path} for path in folders],
+                            tools=[{"file": "tools/unavailable.py", "class": "Unavailable"}])
+            archive.writestr("package/tools/unavailable.py", "raise RuntimeError('Fixture must never execute')\n")
+            archive.writestr("package/skills/delivery-check/SKILL.md",
+                             "---\nname: delivery-check\ndescription: 检查游戏交付入口\n---\n确认游戏可以启动。")
+        else:
+            manifest.update(package_type="extension")
+        archive.writestr("package/manifest.json", json.dumps(manifest, ensure_ascii=False))
+        archive.writestr("package/skills/material-check/SKILL.md",
+                         "---\nname: material-check\ndescription: 检查美术素材\n---\n确认素材符合像素网格。")
+        archive.writestr("package/skills/material-check/references/grid.md", "附件版本 " + version)
+    return output.getvalue()
+
+
 @pytest.fixture
 def upstream(monkeypatch):
     state = {"requests": [], "latest": "1.0.0", "publish_status": 200,
              "packages": {version: package(version) for version in ("1.0.0", "2.0.0")}}
 
-    def asset():
-        return {"asset_id": "synthetic-asset", "name": "game-checklist", "display_name": "隔离测试技能",
-                "short_desc": "仅用于隔离测试", "plugin_type": "skill", "publisher_id": "synthetic-user",
+    def asset(asset_id="synthetic-asset"):
+        kind, name = EQUIPMENT.get(asset_id, ("skill", "隔离测试技能"))
+        return {"asset_id": asset_id, "name": asset_id if asset_id in EQUIPMENT else "game-checklist", "display_name": name,
+                "short_desc": "仅用于隔离测试", "plugin_type": kind, "publisher_id": "synthetic-user",
                 "publisher_name": "测试发布者", "public_latest_version": state["latest"],
                 "latest_version": state["latest"], "all_versions": ["1.0.0", "2.0.0"],
                 "moderation_status": "APPROVED"}
+
+    def contents(asset_id, version):
+        return equipment_package(asset_id, version) if asset_id in EQUIPMENT else state["packages"][version]
 
     async def handle(request):
         content = await request.aread()
@@ -49,27 +101,35 @@ def upstream(monkeypatch):
         path = request.url.path
         data = None
         if request.url.host == "isolated-storage.example":
-            return httpx.Response(200, content=state["packages"][path.strip("/").removesuffix(".zip")])
+            _, asset_id, version = path.split("/")
+            return httpx.Response(200, content=contents(asset_id, version.removesuffix(".zip")))
         if path == "/api/v1/auth/me":
             data = {"id": "synthetic-user", "name": "隔离测试用户"}
         elif path.endswith("/auth/oauth/gitcode/session"):
             data = {"access_token": TOKEN, "provider": "gitcode", "user": {"id": "synthetic-user", "name": "隔离测试用户"}}
         elif path == "/api/v1/plugins" and request.method == "GET":
-            data = {"page": 1, "page_size": 12, "total": 1, "items": [asset()]}
+            plugin_type = request.url.params.get("plugin_type")
+            asset_id = request.url.params.get("asset_id")
+            ids = [asset_id] if asset_id else ["synthetic-asset", *EQUIPMENT]
+            items = [asset(key) for key in ids if not plugin_type or asset(key)["plugin_type"] == plugin_type]
+            data = {"page": 1, "page_size": 12, "total": len(items), "items": items}
         elif path == "/api/v1/plugins" and request.method == "POST":
             if state["publish_status"] != 200:
                 return httpx.Response(state["publish_status"], json={"detail": "synthetic upstream unavailable"})
             data = {"plugin_id": "synthetic-published", "version": "1.0.0", "status": "PENDING",
                     "publish_result": "pending_moderation", "visibility": "public"}
         elif path.startswith("/api/v1/artifacts/"):
+            asset_id = path.split("/")[-1]
             version = request.url.params["version"]
-            raw = state["packages"][version]
-            data = {"asset_id": "synthetic-asset", "name": "game-checklist", "version": version,
-                    "plugin_type": state.get("type", "skill"), "file_size": len(raw),
+            assert request.url.params["is_cli_download"] == "false"
+            raw = contents(asset_id, version)
+            data = {"asset_id": asset_id, "name": asset(asset_id)["name"], "version": version,
+                    "plugin_type": state.get("type", asset(asset_id)["plugin_type"]), "file_size": len(raw),
                     "checksum_sha256": hashlib.sha256(raw).hexdigest(),
-                    "download_url": "https://isolated-storage.example/" + version + ".zip"}
+                    "download_url": f"https://isolated-storage.example/{asset_id}/{version}.zip"}
         elif "/versions/" in path:
-            data = {"asset_id": "synthetic-asset", "deleted": True} if request.method == "DELETE" else {**asset(), "version": path.split("/")[-1]}
+            _, asset_id, _, version = path.rsplit("/", 3)
+            data = {"asset_id": asset_id, "deleted": True} if request.method == "DELETE" else {**asset(asset_id), "version": version}
         assert data is not None, (request.method, str(request.url))
         return httpx.Response(200, json={"code": 200, "message": "ok", "data": data})
 
@@ -83,20 +143,20 @@ def configure(http, **changes):
     return response.json()
 
 
-def selection(version="1.0.0"):
-    return {"asset_id": "synthetic-asset", "version": version}
+def selection(version="1.0.0", asset_id="synthetic-asset"):
+    return {"asset_id": asset_id, "version": version}
 
 
-def preview(http, version="1.0.0"):
-    response = http.post("/api/skill-market/preview", json=selection(version))
+def preview(http, version="1.0.0", asset_id="synthetic-asset"):
+    response = http.post("/api/skill-market/preview", json=selection(version, asset_id))
     assert response.status_code == 200, response.text
     return response.json()
 
 
-def install(http, reviewed, expected_version=None):
+def install(http, reviewed, expected_version=None, **changes):
     return http.post("/api/skill-market/install", json={
-        **selection(reviewed["version"]), "market_url": reviewed["market_url"], "sha256": reviewed["sha256"],
-        "expected_version": expected_version,
+        **selection(reviewed["version"], reviewed["asset_id"]), "market_url": reviewed["market_url"], "sha256": reviewed["sha256"],
+        "expected_version": expected_version, **changes,
     })
 
 
@@ -166,6 +226,78 @@ def test_other_asset_protocols_remain_downloadable(tmp_path, monkeypatch, upstre
         assert response.status_code == 200
         assert response.content == upstream["packages"]["1.0.0"]
         assert not [skill for skill in http.get("/api/skills").json() if skill.get("marketplace")]
+
+
+@pytest.mark.parametrize("asset_id,roles", [
+    ("synthetic-expert", ["artist"]),
+    ("synthetic-group", ["producer", "artist"]),
+])
+def test_market_experts_install_as_usable_teams(tmp_path, monkeypatch, upstream, asset_id, roles):
+    from ruojing.runtime.team import Team
+
+    with client(tmp_path, monkeypatch) as http:
+        configure(http)
+        asset_type, label = EQUIPMENT[asset_id]
+        rows = http.get("/api/skill-market/assets", params={"plugin_type": asset_type}).json()
+        assert [item["asset_id"] for item in rows["items"]] == [asset_id]
+        reviewed = preview(http, asset_id=asset_id)
+        assert reviewed["compatible"] and reviewed["equipment"]["name"] == label
+        assert install(http, reviewed).status_code == 409
+        assert install(http, reviewed, kind="expert", expert={"engine": "godot", "roles": ["web_engineer"]}).status_code == 422
+        options = {"kind": "expert", "expert": {"engine": "web", "roles": roles}}
+        response = install(http, reviewed, **options)
+        assert response.status_code == 200, response.text
+        team = response.json()
+        assert team["enabled"] and team["marketplace"]["asset_id"] == asset_id
+        assert {member["role"] for member in team["members"]} == {"producer", "web_engineer", "artist", "qa", "playtester"}
+        assert install(http, reviewed, **options).json()["id"] == team["id"]
+        assert [entry["id"] for entry in http.get("/api/teams").json()] == [team["id"]]
+        assert not any(skill.get("marketplace") for skill in http.get("/api/skills").json())
+
+        services = http.app.state.services
+        project = services.storage.create_project("核对素材", "web", "2d")
+        runtime = Team(services)
+
+        async def verify():
+            run = runtime.start(project["id"], "检查游戏中的美术素材", team_id=team["id"])
+            try:
+                bundled, = [skill for skill in run["context"]["skill_catalog"] if skill.get("marketplace")]
+                expected_roles = [] if asset_id == "synthetic-group" else ["artist"]
+                assert bundled["roles"] == expected_roles
+                assert read_market_reference(tmp_path, bundled, "references/grid.md") == "附件版本 1.0.0"
+                system = runtime._system(services.roles["artist"], project, run=run)
+                assert reviewed["equipment"]["members"][-1]["instructions"] in system
+            finally:
+                await runtime.cancel(run["id"])
+
+        asyncio.run(verify())
+
+
+def test_market_plugin_update_keeps_skill_identity_and_frozen_references(tmp_path, monkeypatch, upstream):
+    with client(tmp_path, monkeypatch) as http:
+        configure(http)
+        reviewed = preview(http, asset_id="synthetic-plugin")
+        assert reviewed["compatible"] and reviewed["equipment"]["skills"][0]["references"] == ["references/grid.md"]
+        assert install(http, reviewed, kind="plugin", sha256="0" * 64).status_code == 409
+        installed = install(http, reviewed, kind="plugin").json()
+        plugin_id = installed["id"]
+        assert not installed["enabled"] and installed["marketplace"]["version"] == "1.0.0"
+        assert [item["id"] for item in http.get("/api/extensions/plugins").json()] == [plugin_id]
+        assert not http.post("/api/skill-market/updates").json()
+        first, = [item for item in http.get("/api/skills").json() if item.get("plugin_id") == plugin_id and item["name"] == "material-check"]
+        assert not first["enabled"]
+        assert not any(item.get("plugin_id") == plugin_id for item in http.get("/api/extensions/mcp").json())
+        enabled = http.patch(f"/api/extensions/plugins/{plugin_id}", json={"enabled": True, "expected_version": 1}).json()
+        assert next(item for item in http.get("/api/skills").json() if item["id"] == first["id"])["enabled"]
+
+        later = preview(http, "2.0.0", "synthetic-plugin")
+        assert install(http, later, expected_version=1, kind="plugin").status_code == 409
+        updated = install(http, later, expected_version=enabled["version"], kind="plugin").json()
+        assert updated["id"] == plugin_id and not updated["enabled"]
+        current = next(item for item in http.get("/api/skills").json() if item["id"] == first["id"])
+        assert current["name"] == "material-check"
+        assert read_market_reference(tmp_path, current, "references/grid.md") == "附件版本 2.0.0"
+        assert read_market_reference(tmp_path, first, "references/grid.md") == "附件版本 1.0.0"
 
 
 def publish_body():

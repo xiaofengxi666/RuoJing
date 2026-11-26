@@ -20,7 +20,7 @@ export type Meta = {
 export const MetaContext = createContext<Meta>({
   roles: [],
   engines: [],
-  providers: { image: [], model3d: [] },
+  providers: { image: [], model3d: [], tts: [] },
   llm: null,
   settings: null,
   changingModel: false,

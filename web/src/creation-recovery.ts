@@ -45,7 +45,9 @@ export async function continueCreation(attempt: CreationAttempt, deps: {
     for (const item of current.request.attachments ?? []) {
       let ref = current.uploaded[item.key]
       if (!ref) {
-        ref = item.kind === 'upload' ? await deps.upload(project.id, item, await uploadRequestId(current.id, item.key)) : { kind: item.kind, ref: item.ref }
+        ref = item.kind === 'upload' ? await deps.upload(project.id, item, await uploadRequestId(current.id, item.key)) : {
+          kind: item.kind, ref: item.ref, ...(item.kind === 'asset' && item.effectUsage ? { effect_usage: item.effectUsage } : {}),
+        }
         await save({ uploaded: { ...current.uploaded, [item.key]: ref } })
       }
       attachments.push(ref)

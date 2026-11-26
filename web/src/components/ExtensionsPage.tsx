@@ -5,6 +5,7 @@ import { useMeta } from '../meta'
 import type { BlenderRTExtension, MCPDiscovery, MCPFields, MCPServer, Plugin, PluginManifest } from '../types'
 import Modal from './Modal'
 import { Failure, Field, Loading, Toggle, useUnsaved } from './settings/controls'
+import SkillMarket from './settings/SkillMarket'
 import { PIXELFX_PLUGIN } from '../pixel-effects-plugin'
 import { engineMcpDraft } from '../engine-mcp'
 import './extensions.css'
@@ -40,7 +41,7 @@ function PluginPanelFrame({ name, html }: { name: string; html: string }) {
 export default function ExtensionsPage({ onEffects }: { onEffects: () => void }) {
   const { roles } = useMeta()
   const file = useRef<HTMLInputElement>(null)
-  const [tab, setTab] = useState<'plugins' | 'mcp'>('plugins')
+  const [tab, setTab] = useState<'plugins' | 'market' | 'mcp'>('plugins')
   const [plugins, setPlugins] = useState<Plugin[] | null>(null)
   const [servers, setServers] = useState<MCPServer[] | null>(null)
   const [blender, setBlender] = useState<BlenderRTExtension | null>(null)
@@ -151,13 +152,14 @@ export default function ExtensionsPage({ onEffects }: { onEffects: () => void })
     <div className="extensions-bar">
       <nav className="capability-tabs extensions-tabs" aria-label="扩展分类">
         <button data-settings-tab aria-current={tab === 'plugins' ? 'page' : undefined} onClick={() => selectTab('plugins')}><Puzzle size={16}/>插件</button>
+        <button data-settings-tab aria-current={tab === 'market' ? 'page' : undefined} onClick={() => selectTab('market')}><Globe size={16}/>在线市场</button>
         <button data-settings-tab aria-current={tab === 'mcp' ? 'page' : undefined} onClick={() => selectTab('mcp')}><Plug size={16}/>MCP 服务</button>
       </nav>
       <div className="extensions-actions">
         {tab === 'plugins' ? <>
           <button className="btn small" onClick={download}><Download size={15}/>下载插件示例</button>
           <button className="btn small primary" disabled={busy} onClick={() => file.current?.click()}><Upload size={15}/>添加插件</button>
-        </> : <button className="btn small primary" disabled={busy || !!testing} onClick={() => edit()}><Plus size={15}/>添加 MCP</button>}
+        </> : tab === 'mcp' && <button className="btn small primary" disabled={busy || !!testing} onClick={() => edit()}><Plus size={15}/>添加 MCP</button>}
       </div>
       <input ref={file} type="file" accept=".json" hidden onChange={e => { const input = e.target.files?.[0]; if (input) void readPlugin(input); e.target.value = '' }}/>
     </div>
@@ -167,7 +169,7 @@ export default function ExtensionsPage({ onEffects }: { onEffects: () => void })
       {error && !editor && !preview && <Failure error={error}/>}
       {notice && <p className="pref-success" role="status"><Check size={16}/>{notice}</p>}
 
-      {tab === 'plugins' ? <>
+      {tab === 'market' ? <SkillMarket scope="plugin" onChanged={load}/> : tab === 'plugins' ? <>
         <section className="extensions-section" aria-labelledby="extensions-builtins">
           <h2 id="extensions-builtins">内置扩展</h2>
           <div className="extensions-grid">
@@ -216,6 +218,7 @@ export default function ExtensionsPage({ onEffects }: { onEffects: () => void })
                 <h3>{item.name}<small>v{item.manifest_version}</small></h3>
                 <p>{item.description}</p>
                 <small>{[
+                  item.marketplace ? 'Agentic Hub' : '',
                   item.skills.length ? `${item.skills.length} 个 Skill` : '',
                   item.canvas?.length ? `${item.canvas.length} 个画布模板` : '',
                   item.panels?.length ? `${item.panels.length} 个面板` : '',

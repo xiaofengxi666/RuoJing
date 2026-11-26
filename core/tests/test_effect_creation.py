@@ -22,6 +22,66 @@ def project_data(**patch):
     return value
 
 
+PORTAL = dict(id='arcane/portal', name='星环传送门', kind='pixel', description='粒子向中心聚拢的光环', loop=True)
+CHEST = dict(id='ruojing/coin-fountain', name='星币喷泉', kind='3d', description='金币在空中翻转并落下', loop=False)
+
+
+def test_effect_picker_recommends_only_distinct_listed_presets_and_keeps_trigger(creator):
+    svc = creator.app.state.services
+    matches = [dict(id='invented/absent', usage='不存在的特效'), dict(id=CHEST['id'], usage='开箱时在箱口播放'),
+               dict(id=CHEST['id'], usage='重复推荐'), dict(id=PORTAL['id'], usage=''),
+               dict(id=PORTAL['id'], usage='遗迹入口开启后开始循环')]
+    svc.model = FakeModel(lambda *_: reply(json.dumps({'matches': matches}, ensure_ascii=False)))
+    body = dict(dimension='3d', context='在遗迹里开启宝箱和传送门', presets=[PORTAL, CHEST])
+    assert creator.post('/api/effects/recommend', json={**body, 'project_id': 'prj_missing'}).status_code == 404
+    assert creator.post('/api/effects/recommend', json={**body, 'presets': [CHEST, CHEST]}).status_code == 422
+    assert not svc.model.requests
+    assert creator.post('/api/effects/recommend', json=body, headers={'Authorization': 'Bearer invalid'}).status_code == 401
+    result = creator.post('/api/effects/recommend', json=body)
+    assert result.status_code == 200, result.text
+    assert result.json() == {'matches': [matches[1], matches[-1]]}
+    request, = svc.model.requests
+    assert request['tools'] == []
+    assert '在遗迹里开启宝箱和传送门' in request['messages'][0]['content']
+
+
+def test_effect_picker_remix_is_validated_and_saves_its_reference_in_the_game_sidecar(creator):
+    pid = remix(creator)
+    svc = creator.app.state.services
+    recipe = project_data(duration=1, dimension='3d', layers=[dict(id='shine', name='蓝色扬尘', type='particles', duration=.8, color='#77ccff')])
+    svc.model = FakeModel(lambda *_: reply(json.dumps({'composition': recipe})))
+    body = dict(project_id=pid, dimension='3d', context='开启宝箱的奖励反馈', preset=CHEST, prompt='金光改成冰蓝色')
+    invalid = creator.post('/api/effects/remix', json={**body, 'preset': {**CHEST, 'id': '../unsafe'}})
+    assert invalid.status_code == 422 and not svc.model.requests
+    response = creator.post('/api/effects/remix', json=body)
+    assert response.status_code == 200, response.text
+    result = response.json()['composition']
+    assert result['dimension'] == '3d' and result['layers'][0]['color'] == '#77ccff'
+    prompt = svc.model.requests[0]['messages'][0]['content']
+    assert all(value in prompt for value in [CHEST['id'], CHEST['description'], body['context'], body['prompt']])
+    assert UsageLedger(svc.storage).list(pid)[-1]['purpose'] == 'effect_remix'
+    recipe['layers'][0]['enabled'] = False
+    assert creator.post('/api/effects/remix', json=body).status_code == 422
+    assert not creator.get(f'/api/projects/{pid}/assets').json()
+
+    image = io.BytesIO()
+    Image.new('RGBA', (1536, 1280), (119, 204, 255, 120)).save(image, 'PNG')
+    sheet = dict(effect_id='custom/composed', name=result['name'], dimension='3d', style='smooth',
+                 frame_width=256, frame_height=256, frames=30, columns=6, loop=False, origin=[128, 128],
+                 composition=result, reference_effect_id=CHEST['id'])
+    upload = dict(name='冰蓝宝箱.png', data=base64.b64encode(image.getvalue()).decode(), pixel_effect=sheet,
+                  request_id='effect-remix-retry')
+    url = f'/api/projects/{pid}/uploads'
+    saved = creator.post(url, json=upload)
+    assert saved.status_code == 200, saved.text
+    asset = saved.json()
+    assert creator.post(url, json=upload).json()['id'] == asset['id']
+    assert asset['meta']['pixel_effect']['reference_effect_id'] == CHEST['id']
+    _, _, sidecar = svc.import_asset_snapshot(pid, asset['id'], 'assets/fx/chest.png')
+    data = json.loads((svc.storage.game_dir(pid) / sidecar[0]).read_text('utf-8'))
+    assert data['reference_effect_id'] == CHEST['id'] and data['composition'] == result
+
+
 def test_ai_creates_editable_project_using_canvas_model_and_records_usage_without_changing_canvas(creator):
     pid = remix(creator)
     svc = creator.app.state.services

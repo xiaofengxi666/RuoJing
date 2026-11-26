@@ -81,6 +81,8 @@ class FixtureModel:
     async def chat(self, *args, **kwargs):
         messages = args[0] if args else kwargs.get("messages", [])
         prompt = messages[-1]["content"] if messages else ""
+        if "一个已有游戏整理成" in prompt:
+            return ChatResult(content="{}", tool_calls=[], usage={})
         if "当前画布（只读参考）：" in prompt:
             reply = {"summary": "先确定玩家的目标，再决定触发条件。", "new_nodes": []}
             if "请新增计分规则" in prompt:
@@ -130,6 +132,27 @@ async def lifespan(application):
 @fixture_routes.get("/api/acceptance/canvas-creation")
 async def fixture_calls():
     return {"isolated_fixture": True, "calls": calls}
+
+
+@fixture_routes.post("/api/acceptance/canvas-publication")
+async def fixture_publication(request: Request):
+    svc = request.app.state.services
+    body = await request.json()
+    pid, heal = body["pid"], int(body["heal"])
+    world = {"characters": [{"id": "hero", "name": "药师", "hp": 10}],
+             "items": [{"id": "potion", "name": "药水", "heal": heal}],
+             "levels": [{"id": "garden", "name": "药园", "items": ["potion"], "characters": ["hero"]}],
+             "params": {"target": 30}}
+    svc.storage.write_game_file(pid, "world.json", json.dumps(world, ensure_ascii=False))
+    svc.storage.write_game_file(pid, "index.html", """<!doctype html><meta charset="utf-8"><button>喝药水</button>
+<output></output><script type="module">const w = await (await fetch('./world.json')).json();
+let hp = w.characters[0].hp; document.querySelector('button').onclick = () => {
+  hp += w.items[0].heal; document.querySelector('output').value = hp >= w.params.target ? w.levels[0].name + '通关' : hp;
+};</script>""")
+    run = {"id": "run_canvasfixture", "project_id": pid, "status": "completed"}
+    version = svc.storage.history.capture(pid, kind="run_end", label="药园试玩", run=run)
+    svc.bus.publish("project.version", pid, svc.storage.history.public(version))
+    return {"revision": version["revision"]}
 
 
 @fixture_routes.post("/api/acceptance/canvas-workflow")

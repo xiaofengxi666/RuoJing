@@ -281,6 +281,7 @@ def test_mcp_http_session_sse_pagination_and_cleanup(monkeypatch):
 
 def test_bundled_blender_mcp_is_preinstalled_once(tmp_path, monkeypatch):
     from ruojing import library as library_module
+    monkeypatch.setattr(library_module, 'MCP_PRESETS', {})
     launcher = tmp_path / 'bundle' / 'mcp_server.py'
     launcher.parent.mkdir()
     launcher.write_text('# stub', 'utf-8')
@@ -302,6 +303,7 @@ def test_bundled_blender_mcp_is_preinstalled_once(tmp_path, monkeypatch):
 
 def test_bundled_blender_mcp_follows_the_current_launcher(tmp_path, monkeypatch):
     from ruojing import library as library_module
+    monkeypatch.setattr(library_module, 'MCP_PRESETS', {})
     old = tmp_path / 'old' / 'mcp_server.py'
     old.parent.mkdir()
     old.write_text('# stub', 'utf-8')
@@ -317,3 +319,31 @@ def test_bundled_blender_mcp_follows_the_current_launcher(tmp_path, monkeypatch)
     old.unlink()
     refreshed = Library(tmp_path).entries('mcps')[0]
     assert refreshed['args'] == [str(new)] and refreshed['version'] == 2
+
+
+def test_bundled_mcp_upgrade_keeps_existing_pinoc_and_records_removal(tmp_path, monkeypatch):
+    from ruojing import library as library_module
+    from ruojing.library import PluginInput
+
+    with monkeypatch.context() as previous_release:
+        previous_release.setattr(library_module, 'MCP_PRESETS', {})
+        old = Library(tmp_path)
+        args = ['--yes', '--prefer-offline', '--registry=https://registry.npmjs.org/',
+                'mcp-remote@0.17.1', 'https://pinoc.mcp.viggle.ai/mcp',
+                '--transport', 'http-only', '--auth-timeout', '45', '--ipv4']
+        plugin = old.install_plugin(PluginInput(name='PINOC MCP', description='动作库', mcp_servers=[
+            dict(name='PINOC MCP', description='动作库', transport='stdio', command='npx', args=args),
+        ]))
+        item_id, = plugin['mcp_server_ids']
+        saved = old.save('mcps', MCPInput(name='PINOC MCP', description='动作库', transport='stdio',
+                                         command='npx', args=args, enabled=True, expected_version=1), item_id)
+
+    updated = Library(tmp_path)
+    entries = {item['id']: item for item in updated.entries('mcps')}
+    assert entries[item_id] == saved
+    assert 'mcp-pinoc' not in entries
+    for identity in ('mcp-godot', 'mcp-cocos', 'mcp-unreal', 'mcp-unity'):
+        assert entries[identity]['version'] == 1
+        assert entries[identity]['enabled'] is entries[identity]['trusted'] is False
+    updated.delete('plugins', plugin['id'], plugin['version'])
+    assert all(item['name'] != 'PINOC MCP' for item in Library(tmp_path).entries('mcps'))

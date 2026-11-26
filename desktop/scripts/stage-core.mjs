@@ -98,13 +98,14 @@ copyFileSync(nodeLicense, path.join(path.dirname(nodeStage), 'LICENSE'))
 writeFileSync(path.join(path.dirname(nodeStage), 'runtime.json'), JSON.stringify({ version: process.version, arch: process.arch }, null, 2) + '\n')
 
 // 单文件 HTML 由本地编译器生成；运行时不安装依赖，也不依赖开发机的 node_modules。
-// 逐项复制这些小型依赖目录，避免 Windows 上递归 cpSync 暂存 npm 包时的进程异常退出。
-function copyCompilerDirectory(source, destination) {
+// 逐项复制安装包的 Node 依赖。嵌套依赖按 lockfile 中的位置复制。
+function copyNodePackage(source, destination) {
   mkdirSync(destination, { recursive: true })
   for (const entry of readdirSync(source, { withFileTypes: true })) {
+    if (entry.name === 'node_modules') continue
     const from = path.join(source, entry.name)
     const to = path.join(destination, entry.name)
-    if (entry.isDirectory()) copyCompilerDirectory(from, to)
+    if (entry.isDirectory()) copyNodePackage(from, to)
     else if (entry.isFile()) copyFileSync(from, to)
     else throw Error(`打包组件包含非普通文件，请安装标准依赖包：${from}`)
   }
@@ -113,7 +114,15 @@ const webModules = path.join(desktop, '..', 'web', 'node_modules')
 for (const name of ['esbuild', `@esbuild/${process.platform}-${process.arch}`, '@babel/parser']) {
   const source = path.join(webModules, name)
   if (!existsSync(source)) throw Error(`缺少打包组件 ${name}，请先安装 web 依赖`)
-  copyCompilerDirectory(source, path.join(path.dirname(nodeStage), 'node_modules', name))
+  copyNodePackage(source, path.join(path.dirname(nodeStage), 'node_modules', name))
+}
+
+const desktopPackages = JSON.parse(readFileSync(path.join(desktop, 'package-lock.json'), 'utf8')).packages
+for (const [relative, info] of Object.entries(desktopPackages)) {
+  if (!relative || info.dev) continue
+  const source = path.join(desktop, relative)
+  if (!existsSync(source)) throw Error(`缺少打包组件 ${relative}，请先安装 desktop 依赖`)
+  copyNodePackage(source, path.join(path.dirname(nodeStage), relative))
 }
 
 // DSL 编译器：先用暂存的 esbuild 打单文件 dist/rjc.mjs，再随包携带——用户机上无 dsl/node_modules。

@@ -196,6 +196,7 @@ npm run build             # TypeScript 检查与生产构建
 
 ```bash
 cd desktop
+npm ci            # 安装锁定的桌面依赖和随包 MCP 程序
 npm run dist      # 准备内置 Python → 构建前端 → 暂存并预编译 core → tauri build（NSIS）→ 冒烟检查
 npm test          # 桌面壳来源策略、后端识别与端口占用保护测试（cargo test）
 node scripts/check-core.mjs --packaged src-tauri/target/release --without-toolchains
@@ -210,6 +211,7 @@ cargo test --manifest-path src-tauri/Cargo.toml bundled_blender_lifecycle -- --i
 - 维护依赖锁时使用 Python 3.12 和 uv 0.11.15。在 `core/` 执行 `python scripts/lock_requirements.py` 以保留满足声明的现有版本，加 `--upgrade` 可更新版本，加 `--check` 可检查两个锁文件。CI 额外安装 `requirements-test.lock` 中的测试依赖。在 `desktop/` 执行 `node scripts/prepare-python.mjs --lock` 会先升级两个锁文件，再按新版本准备内置 Python。
 - `npm run stage:core` 把 core 白名单、`integrations/dsh-blender-plugin` 和 Node.js 运行时复制到 `desktop/.stage/`，避免把测试临时目录、浏览器验收配置等开发数据打进安装包；并用内置 Python 预编译字节码，加快首次启动。桌面应用会自动启动 Blender 实时后端；在「扩展 → 插件」点击「启动并连接 Blender」即可自动打开 GUI、加载 addon 并 Connect，启用通道后 AI 建模师也能自动启动。关闭若境会保留 Blender 窗口。开发环境或排查问题时仍可在插件目录手动运行 `node start-server.mjs`。
 - Node.js 完整许可证优先从构建所用的 Node 分发目录读取；未随附时从官方源码的对应版本下载，并按版本缓存到 `desktop/.cache/`。离线构建请使用自带 `LICENSE` 的 Node 分发包运行暂存脚本。
+- `stage:core` 还会把 Godot MCP、PINOC 的 `mcp-remote` 桥接程序及锁定依赖复制到随包 Node 目录。安装后通过内置 Node 运行，`legal` 会汇总这些依赖的许可文本。
 - 打包完成后，`scripts/check-core.mjs --packaged` 会用安装资源里的 Python 实际启动 core，核对健康接口版本、前端页面、鉴权、示例和微信 / Android 模板与源码导出。该检查不启动外部开发工具或设备；平台编译与运行需单独验证。也可以单独运行 `npm run check:core` 检查开发目录。
 - 桌面端按以下顺序选择 Python：环境变量 `RUOJING_PYTHON` → 内置运行时 → 系统 Python。开发时运行一次 `npm run prepare:python`，`npm run dev` 也会使用内置运行时。
 

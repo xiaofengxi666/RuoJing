@@ -20,7 +20,7 @@
 .pref-fieldset { border: 0; padding: 0; margin: 0; min-width: 0; display: flex; flex-direction: column; gap: 18px; }
 .preferences-group { border: 1px solid var(--border); border-radius: 15px; background: var(--bg-panel); overflow: hidden; }
 .preferences-group-head { padding: 21px 24px 0; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.preferences-group-head h3 { margin: 0; font-size: 14px; font-weight: 600; }
+.preferences-group-head :is(h2, h3) { margin: 0; font-size: 14px; font-weight: 600; }
 .preferences-group-head p { margin: 7px 0 0; color: var(--text-dim); line-height: 1.7; font-size: 12px; }
 .preferences-fields { display: flex; flex-direction: column; gap: 20px; padding: 22px 24px 24px; }
 .pref-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
@@ -88,8 +88,14 @@
 .pref-shortcuts button:hover { border-color: var(--brand-deep); }
 .pref-shortcuts strong { font-size: 13px; }
 .pref-shortcuts span { font-size: 11px; color: var(--text-dim); line-height: 1.8; }
+.guide-quality { margin-top: 24px; }
+.guide-quality-table { width: 100%; margin-top: 12px; border-collapse: collapse; font-size: 13px; line-height: 1.65; }
+.guide-quality-table :is(th, td) { padding: 10px clamp(10px, 2vw, 24px); border-top: 1px solid var(--border); text-align: left; vertical-align: top; }
+.guide-quality-table th { white-space: nowrap; }
+.guide-quality-table thead { background: var(--surface-2); }
+.guide-quality-table td { color: var(--text-2); overflow-wrap: anywhere; }
 .preferences-save { position: sticky; bottom: -40px; display: flex; align-items: center; gap: 10px; padding: 18px 0; border-top: 1px solid var(--border); background: var(--bg); margin-top: 24px; z-index: 3; }
-.preferences-save > span { display: flex; align-items: center; gap: 6px; flex: 1; font-size: 11px; color: var(--text-dim); }
+.preferences-save > span { display: flex; align-items: center; gap: 6px; margin-inline-end: 10px; font-size: 11px; color: var(--text-dim); }
 .pref-error { border: 1px solid var(--danger-line); color: var(--danger); background: var(--danger-soft); border-radius: 9px; display: flex; align-items: center; gap: 10px; padding: 13px; font-size: 12px; margin-bottom: 16px; overflow-wrap: anywhere; }
 .pref-error span { flex: 1; }
 .pref-error svg { flex-shrink: 0; }

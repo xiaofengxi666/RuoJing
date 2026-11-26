@@ -108,6 +108,7 @@ export const EFFECT_FAMILIES: Record<EffectFamily, { name: string; summary: stri
   own: { name: '自制特效', summary: '浏览若境原创的像素、2D 与 3D 特效合集。', intro: '若境自制的像素、2D 与 3D 特效，保存到项目或导出透明精灵图。',
     search: '搜索特效，例如：升级、流星、樱花', collection: 'RUOJING ORIGINALS', storage: 'ruojing.effects-own', effects: [...EFFECTS_2D, ...EFFECTS_3D, ...EFFECTS.filter(effect => effect.own)] },
 }
+export const ALL_EFFECTS: readonly GameEffect[] = [...EFFECTS, ...EFFECTS_2D, ...EFFECTS_3D]
 export const FX_PALETTES = {
   original: { label: '原始', colors: undefined, swatch: '#b3a1dc' },
   violet: { label: '月紫', colors: ['#181327', '#362349', '#594379', '#8970ba', '#b6a0e5', '#e2d1fa', '#fff6ff'], swatch: '#a68ad4' },
@@ -123,6 +124,7 @@ export type PixelEffectSheet = {
   frame_width: number; frame_height: number; frames: number; columns: number;
   fps: 30; loop: boolean; origin: [number, number]; options: EffectOptions;
   composition?: EffectComposition
+  reference_effect_id?: string
 }
 
 export function describeSheet(effect: GameEffect, options: EffectOptions): PixelEffectSheet {

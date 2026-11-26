@@ -50,6 +50,8 @@ export type GameWatch = {
   changedAt: number
   /** 专家运行中已改动游戏文件，等运行结束再刷新。 */
   pending: boolean
+  /** Publication and reconnect events also cover games made outside the canvas. */
+  productionVersion: number
 }
 
 /** 订阅项目事件：跟踪进行中的运行与游戏文件变化，供预览台决定何时刷新。切换侧栏页签时不丢状态。 */
@@ -58,6 +60,7 @@ export function useGameWatch(pid: string, onRunEnd: (runId: string, status: RunS
   const { subscribe } = useProjectEvents(pid)
   const runs = useRef(new Set<string>())
   const [running, setRunning] = useState(0)
+  const [productionVersion, setProductionVersion] = useState(0)
   const [change, setChange] = useState({ version: 0, changedAt: 0, pending: false })
   const timer = useRef<number | undefined>(undefined)
   const runRequest = useRef(0)
@@ -82,6 +85,7 @@ export function useGameWatch(pid: string, onRunEnd: (runId: string, status: RunS
   useEffect(() => () => window.clearTimeout(timer.current), [])
 
   useEvents(subscribe, ev => {
+    if (['project.version', 'connection.restored', 'project.restored'].includes(ev.type)) setProductionVersion(v => v + 1)
     if (ev.type === 'connection.restored') { loadRuns(); return }
     if (ev.type === 'run.status' && ev.run_id) {
       runChanges.current?.set(ev.run_id, ev.data.status)
@@ -101,7 +105,7 @@ export function useGameWatch(pid: string, onRunEnd: (runId: string, status: RunS
       timer.current = window.setTimeout(() => setChange(c => ({ version: c.version + 1, changedAt: at, pending: false })), 350)
     }
   })
-  return { running, ...change }
+  return { running, productionVersion, ...change }
 }
 
 /** 侧栏预览与独立工程台共享的画布上下文，保证两处状态与撤销栈完全一致。 */

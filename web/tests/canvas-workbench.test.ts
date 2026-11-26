@@ -73,6 +73,27 @@ test('reading source reuses the project game node and asks before replacing a di
   assert.deepEqual(mergeExtraction(doc, changed, { [path]: 'incoming' }).doc.nodes[0].data, changed.nodes[0].data)
 })
 
+test('automatic production replaces the original project brief and compares authored edits against it', () => {
+  const seed = projectGameNode({ name: '药谷', description: '寻找药草' })
+  const graph: CanvasExtract = { nodes: [
+    { type: 'game', id: 'source_game', name: '药谷', data: { summary: '采药并补充生命', goal: '到达营地' } },
+    { type: 'entity', id: 'source_hero', name: '药师', data: { description: '主角', items: [] } },
+  ], edges: [[1, 0]], source: 'ai', warning: '', source_revision: 'a'.repeat(64) }
+  const current = { ...emptyDoc(), nodes: [seed] }
+  const first = mergeExtraction(current, graph, {}, '寻找药草')
+  assert.deepEqual(first.conflicts, [])
+  assert.equal(first.doc.game_source_revision, graph.source_revision)
+  assert.equal(first.doc.nodes[1].id, 'source_hero')
+  assert.deepEqual(first.doc, mergeExtraction(current, graph, {}, '寻找药草').doc)
+  assert.deepEqual(mergeExtraction(first.doc, graph, {}, '寻找药草').doc, first.doc)
+  assert.equal(pendingChanges(first.doc).length, 0)
+  const edited = { ...seed, x: 150, data: { summary: '由玩家决定是否采药', goal: '' } }
+  const review = mergeExtraction({ ...current, nodes: [edited] }, graph, {}, '寻找药草')
+  assert.equal(review.conflicts.length, 1)
+  assert.equal(review.conflicts[0].local, edited.data.summary)
+  assert.equal(review.doc.nodes[0].x, 150)
+})
+
 test('influence cycles do not create execution cycles, dependencies can target parameter nodes and split preserves type', () => {
   const a=createNode('params',0,0), b=createNode('rule',400,0)
   const influence={id:'i',from:a.id,to:b.id,kind:'influence' as const}

@@ -1,4 +1,4 @@
-"""Discover model IDs from the saved OpenAI-compatible service."""
+"""Discover model IDs from the configured model service."""
 import asyncio
 from urllib.parse import urlsplit
 
@@ -6,6 +6,7 @@ import httpx
 from fastapi import APIRouter, HTTPException, Request
 
 from .llm import is_local_model_host
+from .model_protocols import model_headers
 
 router = APIRouter(prefix="/api/settings")
 
@@ -36,12 +37,32 @@ async def models(request: Request):
     api_key = cfg.get("api_key", "")
     if not api_key and not is_local_model_host(host):
         raise HTTPException(400, "尚未配置模型服务 API Key，请先在设置中配置")
-    headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
+    protocol = cfg.get("protocol", "openai")
+    headers = model_headers(protocol, api_key)
+    params, cursors, items = {}, set(), []
     try:
         async with asyncio.timeout(8):
-            async with httpx.AsyncClient(timeout=httpx.Timeout(6, connect=3), follow_redirects=False) as client:
-                response = await client.get(url, headers=headers)
-        response.raise_for_status()
+            async with httpx.AsyncClient(timeout=httpx.Timeout(6, connect=3), follow_redirects=False,
+                                         trust_env=cfg.get("use_environment_proxy", True)) as client:
+                while True:
+                    response = await client.get(url, headers=headers, params=params)
+                    response.raise_for_status()
+                    try:
+                        payload = response.json()
+                        page = payload.get("models" if protocol == "google" else "data") if isinstance(payload, dict) else None
+                        if not isinstance(page, list):
+                            raise ValueError
+                        items.extend(page)
+                        cursor = (payload.get("nextPageToken") if protocol == "google"
+                                  else payload.get("last_id") if protocol == "anthropic" and payload.get("has_more") else None)
+                        if not cursor:
+                            break
+                        if not isinstance(cursor, str) or cursor in cursors:
+                            raise ValueError
+                        cursors.add(cursor)
+                        params = {"pageToken" if protocol == "google" else "after_id": cursor}
+                    except (ValueError, UnicodeError):
+                        raise HTTPException(502, "模型服务返回的列表格式不兼容，请手动填写模型名称") from None
     except (TimeoutError, httpx.TimeoutException):
         raise HTTPException(504, "获取模型列表超时，请稍后重试或手动填写模型名称") from None
     except httpx.HTTPStatusError as error:
@@ -54,17 +75,18 @@ async def models(request: Request):
         # Never expose provider bodies or exception text, which can contain credentials.
         raise HTTPException(502, "无法连接模型服务，请检查服务地址和网络，或手动填写模型名称") from None
 
-    try:
-        payload = response.json()
-        if not isinstance(payload, dict) or not isinstance(payload.get("data"), list):
-            raise ValueError
-    except (ValueError, UnicodeError):
-        raise HTTPException(502, "模型服务返回的列表格式不兼容，请手动填写模型名称") from None
-
     ids = []
     seen = set()
-    for item in payload["data"]:
-        model_id = item.get("id") if isinstance(item, dict) else None
+    for item in items:
+        if protocol == "google" and isinstance(item, dict):
+            methods = item.get("supportedGenerationMethods")
+            if methods is not None and (not isinstance(methods, list) or "generateContent" not in methods):
+                continue
+            model_id = item.get("name")
+            if isinstance(model_id, str):
+                model_id = model_id.removeprefix("models/")
+        else:
+            model_id = item.get("id") if isinstance(item, dict) else None
         if isinstance(model_id, str):
             model_id = model_id.strip()
             if 0 < len(model_id) <= 200 and model_id not in seen:

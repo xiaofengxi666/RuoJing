@@ -1,14 +1,18 @@
-import { useRef, useState, type ClipboardEvent, type DragEvent, type Dispatch, type SetStateAction } from 'react'
-import { Box, FileCode2, FileText, FolderOpen, Image, Music, Package, Paperclip, RefreshCw, Video, type LucideIcon } from 'lucide-react'
+import { lazy, Suspense, useRef, useState, type ClipboardEvent, type DragEvent, type Dispatch, type SetStateAction } from 'react'
+import { Box, FileCode2, FileText, FolderOpen, Image, Music, Package, Paperclip, RefreshCw, Video, WandSparkles, type LucideIcon } from 'lucide-react'
 import { api, errMsg } from '../api'
 import { uploadRequestId } from '../creation-recovery'
+import type { EffectContext } from '../effect-requests'
+import type { PixelEffectSheet } from '../pixel-effects'
 import type { Asset, AssetKind, AttachmentRef, FileNode } from '../types'
 import { useToast } from '../ui'
 import { ComposerChip, type PlusEntry } from './ComposerPlusMenu'
 
+const EffectAttachmentPicker = lazy(() => import('./EffectAttachmentPicker'))
+
 export type DraftAttachment =
-  | { key: string; kind: 'upload'; name: string; file: File }
-  | { key: string; kind: 'asset'; name: string; ref: string; assetKind: AssetKind }
+  | { key: string; kind: 'upload'; name: string; file: File; pixelEffect?: PixelEffectSheet; effectUsage?: string }
+  | { key: string; kind: 'asset'; name: string; ref: string; assetKind: AssetKind; effect?: true; effectUsage?: string }
   | { key: string; kind: 'file'; name: string; ref: string }
 
 // 与后端 UPLOAD_KINDS / UPLOAD_LIMIT / MAX_ATTACHMENTS 保持一致。
@@ -22,7 +26,14 @@ const KIND_ICON: Record<AssetKind, LucideIcon> = { image: Image, model: Box, vid
 const KIND_LABEL: Record<AssetKind, string> = { image: '图片', model: '3D 模型', video: '视频', audio: '音频', file: '资料' }
 const CODE = new Set(['js', 'ts', 'mjs', 'gd', 'cs', 'cpp', 'h', 'html', 'css', 'json', 'tscn', 'tres', 'gdshader', 'py'])
 const fileIcon = (name: string): LucideIcon => UPLOAD_KINDS[suffix(name)] && UPLOAD_KINDS[suffix(name)] !== 'file' ? KIND_ICON[UPLOAD_KINDS[suffix(name)]] : CODE.has(suffix(name)) ? FileCode2 : FileText
-const attachmentIcon = (item: DraftAttachment) => item.kind === 'asset' ? KIND_ICON[item.assetKind] : fileIcon(item.name)
+const isEffect = (item: DraftAttachment) => item.kind === 'upload' ? !!item.pixelEffect : item.kind === 'asset' && !!item.effect
+const attachmentIcon = (item: DraftAttachment) => isEffect(item) ? WandSparkles : item.kind === 'asset' ? KIND_ICON[item.assetKind] : fileIcon(item.name)
+
+export function assetAttachment(asset: Asset, source?: DraftAttachment): Extract<DraftAttachment, { kind: 'asset' }> {
+  return { key: `asset:${asset.id}`, kind: 'asset', name: asset.name, ref: asset.id, assetKind: asset.kind,
+    ...(asset.meta.pixel_effect ? { effect: true } : {}),
+    ...(source && source.kind !== 'file' && source.effectUsage ? { effectUsage: source.effectUsage } : {}) }
+}
 
 const readBase64 = (file: File) => new Promise<string>((resolve, reject) => {
   const reader = new FileReader()
@@ -35,11 +46,13 @@ const readBase64 = (file: File) => new Promise<string>((resolve, reject) => {
 export async function uploadAttachments(pid: string, items: DraftAttachment[], onUploaded?: (key: string, asset: Asset) => void, requestId?: string): Promise<AttachmentRef[]> {
   const refs: AttachmentRef[] = []
   for (const item of items) {
-    if (item.kind !== 'upload') { refs.push({ kind: item.kind, ref: item.ref }); continue }
+    const extra = item.kind !== 'file' && item.effectUsage ? { effect_usage: item.effectUsage } : {}
+    if (item.kind !== 'upload') { refs.push({ kind: item.kind, ref: item.ref, ...extra }); continue }
     const id = requestId && items.length === 1 ? requestId : await uploadRequestId(requestId ?? pid, item.key)
-    const asset = await api.uploadAsset(pid, item.name, await readBase64(item.file), id)
+    const data = await readBase64(item.file)
+    const asset = item.pixelEffect ? await api.uploadPixelEffect(pid, item.name, data, item.pixelEffect, id) : await api.uploadAsset(pid, item.name, data, id)
     onUploaded?.(item.key, asset)
-    refs.push({ kind: 'asset', ref: asset.id })
+    refs.push({ kind: 'asset', ref: asset.id, ...extra })
   }
   return refs
 }
@@ -47,8 +60,9 @@ export async function uploadAttachments(pid: string, items: DraftAttachment[], o
 const flatten = (nodes: FileNode[]): FileNode[] => nodes.flatMap(node => node.type === 'dir' ? flatten(node.children ?? []) : [node])
 
 /** 输入框附件：「+」菜单里的上传附件 / 项目文件 / 我的产物，以及输入框上方的附件标签。 */
-export function useAttachments({ project, disabled, imagesOnly = false, items: controlledItems, onItemsChange }: {
+export function useAttachments({ project, disabled, imagesOnly = false, effects, items: controlledItems, onItemsChange }: {
   project?: { id: string; name: string }; disabled?: boolean; imagesOnly?: boolean
+  effects?: Omit<EffectContext, 'project_id'>
   items?: DraftAttachment[]; onItemsChange?: Dispatch<SetStateAction<DraftAttachment[]>>
 }) {
   const notify = useToast()
@@ -60,6 +74,7 @@ export function useAttachments({ project, disabled, imagesOnly = false, items: c
   const [assets, setAssets] = useState<Asset[] | null>(null)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
+  const [effectContext, setEffectContext] = useState<EffectContext | null>(null)
   const loadId = useRef(0)
   const full = items.length >= MAX_ATTACHMENTS
 
@@ -100,6 +115,10 @@ export function useAttachments({ project, disabled, imagesOnly = false, items: c
   const entries: PlusEntry[] = [
     { kind: 'action', id: 'upload', label: imagesOnly ? '上传图片' : '上传附件', icon: Paperclip, disabled: disabled || full, description: full ? `最多 ${MAX_ATTACHMENTS} 个附件` : imagesOnly ? 'PNG、JPEG、WebP、GIF' : '参考图、模型、音频或文本资料',
       onClick: () => picker.current?.click() },
+    ...(effects && !imagesOnly ? [{ kind: 'action', id: 'effects', label: '关联特效', icon: WandSparkles,
+      description: full ? `最多 ${MAX_ATTACHMENTS} 个附件` : '选用特效库预设，或用 AI 筛选和改作', disabled: disabled || full,
+      onClick: () => setEffectContext({ ...effects, project_id: project?.id, context: effects.context.trim().slice(0, 8000) }),
+    }] satisfies PlusEntry[] : []),
     ...(project && !imagesOnly ? [
       { kind: 'submenu', id: 'files', label: `${project.name} 的文件`, icon: FolderOpen, searchPlaceholder: '搜索工程文件…', ...status,
         groups: [{ options: (files ?? []).slice(0, MAX_FILE_OPTIONS).map(node => {
@@ -113,6 +132,9 @@ export function useAttachments({ project, disabled, imagesOnly = false, items: c
       { kind: 'submenu', id: 'assets', label: imagesOnly ? '项目图片' : '我的产物', icon: imagesOnly ? Image : Package, searchPlaceholder: imagesOnly ? '搜索项目图片…' : '搜索图片、模型等产物…', ...status,
         groups: [{ options: (assets ?? []).map(asset => {
           const key = `asset:${asset.id}`
+          const effect = !imagesOnly && !!asset.meta.pixel_effect
+          if (effect) return { id: key, label: asset.name, description: '特效图集', icon: WandSparkles,
+            checked: attached(key), disabled: full && !attached(key), onSelect: () => toggle(assetAttachment(asset)) }
           return { id: key, label: asset.name, description: `${KIND_LABEL[asset.kind]} · ${asset.source === 'upload' ? '上传' : '生成'}`, icon: KIND_ICON[asset.kind],
             checked: attached(key), disabled: full && !attached(key), onSelect: () => toggle({ key, kind: 'asset', name: asset.name, ref: asset.id, assetKind: asset.kind }) }
         }) }],
@@ -125,7 +147,7 @@ export function useAttachments({ project, disabled, imagesOnly = false, items: c
     onChange={e => { if (e.target.files) addFiles(e.target.files); e.target.value = '' }}/>
 
   const chips = items.length > 0 && <div className="composer-attachments" aria-label="附件">
-    {items.map(item => <ComposerChip key={item.key} icon={attachmentIcon(item)} label={item.name} kind={item.kind === 'file' ? '文件' : item.kind === 'asset' ? '产物' : undefined}
+    {items.map(item => <ComposerChip key={item.key} icon={attachmentIcon(item)} label={item.name} kind={isEffect(item) ? '特效' : item.kind === 'file' ? '文件' : item.kind === 'asset' ? '产物' : undefined}
       disabled={disabled} onRemove={() => setItems(current => current.filter(x => x.key !== item.key))}/>)}
   </div>
 
@@ -142,9 +164,21 @@ export function useAttachments({ project, disabled, imagesOnly = false, items: c
 
   /** 项目页发送前上传：已上传的条目就地换成资产引用，失败重试不会重复上传。 */
   const resolve = (pid: string, onUploaded?: (key: string, asset: Asset) => void) => uploadAttachments(pid, items, (key, asset) => {
-    setItems(current => current.map(item => item.key === key ? { key: `asset:${asset.id}`, kind: 'asset', name: asset.name, ref: asset.id, assetKind: asset.kind } : item))
+    setItems(current => current.map(item => item.key === key ? assetAttachment(asset, item) : item))
     onUploaded?.(key, asset)
   })
 
-  return { items, entries, input, chips, onPaste, dropProps, refresh, resolve, clear: () => setItems([]) }
+  const effectPicker = effectContext && effectContext.project_id === project?.id && <Suspense fallback={null}>
+    <EffectAttachmentPicker context={effectContext} onClose={() => setEffectContext(null)} onAttach={(png, sheet, usage) => {
+      if (full || disabled) throw Error(`当前无法添加特效，每次最多可附带 ${MAX_ATTACHMENTS} 个附件`)
+      if (png.size > UPLOAD_LIMIT) throw Error('图集超过 20 MB，请选择时长较短的特效')
+      const name = `${sheet.name.replace(/[\\/]/g, '_')}.png`
+      const item: DraftAttachment = { key: `upload:${crypto.randomUUID()}`, kind: 'upload', name,
+        file: new File([png], name, { type: 'image/png' }), pixelEffect: sheet, ...(usage ? { effectUsage: usage } : {}) }
+      setItems(current => current.length < MAX_ATTACHMENTS ? [...current, item] : current)
+      setEffectContext(null)
+    }}/>
+  </Suspense>
+
+  return { items, entries, input, chips, effectPicker, onPaste, dropProps, refresh, resolve, clear: () => setItems([]) }
 }

@@ -2,10 +2,14 @@
 chcp 65001 >nul
 cd /d "%~dp0"
 
-rem ---- Backend: create .venv and install deps on first run ----
+rem ---- Backend: create .venv and install missing runtime dependencies ----
 if not exist ".venv\Scripts\python.exe" (
-  echo [RuoJing] .venv not found, creating and installing backend deps...
+  echo [RuoJing] .venv not found, creating it...
   python -m venv .venv || (echo [RuoJing] Python 3.11+ not found in PATH & pause & exit /b 1)
+)
+".venv\Scripts\python.exe" -c "import fastapi, uvicorn, msgpack" >nul 2>nul
+if errorlevel 1 (
+  echo [RuoJing] Installing backend deps...
   ".venv\Scripts\python.exe" -m pip install -r core\requirements.txt || (echo [RuoJing] pip install failed & pause & exit /b 1)
 )
 

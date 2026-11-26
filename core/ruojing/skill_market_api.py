@@ -4,6 +4,7 @@ from fastapi.responses import Response
 from pydantic import BaseModel, ConfigDict, Field
 from typing import Literal
 
+from .capabilities import ROLE_IDS
 from .config import SkillMarketSettings
 from .library import LibraryConflict
 from .skill_market import MarketError, SkillMarket
@@ -24,7 +25,7 @@ async def call(action):
     except LibraryConflict as error:
         raise HTTPException(409, str(error)) from None
     except OSError:
-        raise HTTPException(503, "无法保存技能包，请检查本地存储空间和访问权限") from None
+        raise HTTPException(503, "无法保存市场包，请检查本地存储空间和访问权限") from None
     except ValueError as error:
         raise HTTPException(422, str(error)) from None
 
@@ -35,10 +36,18 @@ class Selection(BaseModel):
     version: str = Field(min_length=1, max_length=100, pattern=r"^[A-Za-z0-9][A-Za-z0-9._+-]*$")
 
 
+class ExpertMapping(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    engine: str = Field(min_length=1, max_length=40)
+    roles: list[str] = Field(min_length=1, max_length=len(ROLE_IDS))
+
+
 class Install(Selection):
     market_url: str = Field(max_length=2000)
     sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     expected_version: int | None = Field(default=None, ge=1)
+    kind: Literal["skill", "expert", "plugin"] = "skill"
+    expert: ExpertMapping | None = None
 
 
 class Publish(SkillHubExport):
@@ -83,7 +92,8 @@ async def test_connection(request: Request):
 
 @router.get("/assets")
 async def assets(request: Request, keyword: str = Query("", max_length=200),
-                 plugin_type: Literal["", "skill", "swarmskill", "agent-plugin", "agent-connector", "agent-expert", "agent-expert-group"] = "",
+                 plugin_type: Literal["", "skill", "swarmskill", "agent-plugin", "system-plugin", "agent-connector",
+                                      "agent-mcp", "agent-template", "agent-group", "agent-expert", "agent-expert-group"] = "",
                  page: int = Query(1, ge=1), page_size: int = Query(12, ge=1, le=50),
                  order_by: Literal["install_count", "update_time", "create_time"] = "install_count",
                  mine: bool = False):
@@ -108,7 +118,8 @@ async def preview(request: Request, body: Selection):
 async def install(request: Request, body: Install):
     client = market(request)
     same_market(client, body.market_url)
-    return await call(client.install(body.asset_id, body.version, body.sha256, body.expected_version))
+    return await call(client.install(body.asset_id, body.version, body.sha256, body.expected_version,
+                                     kind=body.kind, expert=body.expert))
 
 
 @router.post("/updates")

@@ -15,6 +15,7 @@ from ruojing.cassette import CassetteError, cassette_path, read_cassette_model
 from ruojing.config import DEFAULTS, Settings
 from ruojing.engines.web import WebEngine
 from ruojing.harness_benchmark import check_options
+from ruojing.quality import PROFILES
 
 
 # 可在对照中切换的运行开关；其余设置在两组之间保持一致。
@@ -44,7 +45,7 @@ def main(argv=None):
     parser.add_argument("--max-requests", type=int, default=90)
     parser.add_argument("--timeout", type=int, default=900)
     parser.add_argument("--max-run-tokens", type=int, default=0, help="每次团队运行的 Token 准入上限；0 不另设上限")
-    parser.add_argument("--quality", choices=("high", "medium", "low"), default="medium")
+    parser.add_argument("--quality", choices=tuple(PROFILES), default="medium")
     parser.add_argument("--max-output-tokens", type=int, default=10000, help="每次模型响应的输出上限，计入推理 Token")
     parser.add_argument("--ai-image", action=argparse.BooleanOptionalAction, default=None)
     parser.add_argument("--ai-3d", action=argparse.BooleanOptionalAction, default=None)

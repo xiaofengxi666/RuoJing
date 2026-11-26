@@ -9,6 +9,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from .events import now
+from .quality import PROFILES
 from .runtime.rollout import RecoveryRequired, RunLease
 from .storage import FileConflictError, _atomic_write, _write_json, content_revision, new_id, safe_join
 
@@ -33,7 +34,7 @@ def _valid_resource(operation, resource, payload):
         fields = ("name", "engine", "dimension", "description", "quality", "created_at", "updated_at", "source")
         return (all(isinstance(resource.get(field), str) for field in fields)
                 and resource["engine"] and resource["dimension"] in {"2d", "3d"}
-                and resource["quality"] in {"high", "medium", "low"}
+                and resource["quality"] in PROFILES
                 and resource["source"] in {"created", "existing"}
                 and (resource.get("workspace_path") is None or
                      isinstance(resource["workspace_path"], str) and bool(resource["workspace_path"])))

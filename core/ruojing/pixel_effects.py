@@ -35,11 +35,14 @@ class PixelEffectSheet(BaseModel):
     origin: tuple[int, int]
     options: EffectOptions = Field(default_factory=EffectOptions)
     composition: EffectComposition | None = None
+    reference_effect_id: str | None = Field(None, pattern=r"^[a-z-]+/[a-z-]+$", max_length=80)
 
     @model_validator(mode="after")
     def layout(self):
         if (self.effect_id == CUSTOM_EFFECT_ID) != (self.composition is not None):
             raise ValueError('自制特效必须附带可编辑工程，预设特效不接收自制工程')
+        if self.reference_effect_id and (not self.composition or self.reference_effect_id == CUSTOM_EFFECT_ID):
+            raise ValueError('改作特效须保存可编辑工程及原预设 ID')
         if self.composition:
             c = self.composition
             size = 64 if c.style == 'pixel' else 256

@@ -20,7 +20,7 @@ const templates: (TeamFields & { tag: string })[] = [
 
 type Editor = { form: TeamFields; item?: TeamProfile }
 
-export default function ExpertLibrary({ section, onUse }: { section: CapabilitySection; onUse: (team: TeamProfile) => void }) {
+export default function ExpertLibrary({ section, onUse }: { section: Exclude<CapabilitySection, 'market'>; onUse: (team: TeamProfile) => void }) {
   const { roles } = useMeta()
   const [teams, setTeams] = useState<TeamProfile[] | null>(null)
   const [query, setQuery] = useState('')

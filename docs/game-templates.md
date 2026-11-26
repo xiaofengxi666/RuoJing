@@ -16,7 +16,9 @@
 
 ## 从模板创建新游戏
 
-在首页选择「使用模板」，填写新项目名称，调整改造项或补充要求。保留默认设定且不填写额外要求时，直接复制原版工程。Web 副本进入试玩页；其他引擎的副本保留对应引擎和维度，需本机相应工具链运行。
+在首页的「游戏模板」中选择「使用模板」，填写项目名称并选择「制作引擎」。默认使用模板原引擎，直接复制原版工程。保留默认玩法的 Web 副本会进入试玩页。
+
+选择其他引擎时，若境会创建该引擎的起始工程，并在项目资料中保存一份独立的原版源码和素材。弹窗会显示新工程的维度，例如「雨港：静海撤离」可以选择 Cocos Creator 创建 3D 工程，选择只支持 2D 的引擎则会提示按 2D 改编。创建后进入专家团，发送预填的需求，专家即可参考原版实现玩法。构建和试玩使用目标引擎的工具链。
 
 首页也包含随程序分发的内置游戏模板。内置模板是单独实现并经过项目维护者检查的工程，不会伪装成用户项目的验收历史，也不能从创作库移除。当前内置的「雨港：静海撤离」是 Godot 4 的 3D 第一人称任务模板，包含三处通信终端、触发增援和撤离流程；它借鉴雨夜港区撤离题材，不包含外部参考游戏的代码、文案、截图或素材。修改项目仍需在本机安装 Godot。
 
@@ -51,7 +53,7 @@ Web 和 Godot 项目可以在「工作空间 → 候选技能与发布」完成�
 | 创建独立项目 | `POST /api/templates/{id}/remix` |
 | 移除模板 | `DELETE /api/templates/{id}` |
 
-草稿与保存接口要求 `source_version_id` 和 `expected_revision`。保存还接收 `name`、`description`、`instructions`、`tags`、`customizations` 和 `skills: [{id, version}]`；关联技能在提交时已改变则返回冲突。复制接口接收 `name`、`values`、`changes`、`include_skills`，返回 `{project, prompt}`；`prompt` 是待发送的改造需求。
+草稿与保存接口要求 `source_version_id` 和 `expected_revision`。保存还接收 `name`、`description`、`instructions`、`tags`、`customizations` 和 `skills: [{id, version}]`；关联技能在提交时已改变则返回冲突。复制接口接收 `name`、`values`、`changes`、`include_skills`，以及可选的 `target_engine`、`target_dimension`。省略目标参数时沿用模板的引擎和维度。返回的 `{project, prompt}` 包含新工程和待发送的制作需求。
 
 ## 验证
 

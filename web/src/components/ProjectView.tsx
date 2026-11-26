@@ -19,6 +19,9 @@ import {
   Users,
 } from 'lucide-react'
 import { api, errMsg, saveDownload } from '../api'
+import { emptyDoc } from '../canvas'
+import { hasDesignEdits, readDrafts } from '../canvas-reliability'
+import { mergeExtraction } from '../canvas-workbench'
 import { hasWebDelivery } from '../publishing'
 import { ResourceLink } from './Resource'
 import { useEvents, type Subscribe } from '../events'
@@ -147,7 +150,21 @@ export default function ProjectView({ project, events, tab, initialRunId, onChat
     return () => { latestRequest.current++ }
   }, [loadLatest])
 
+  async function syncProducedGame() {
+    const result = await api.productionCanvas(project.id)
+    if (!result || readDrafts(localStorage, project.id).some(hasDesignEdits)) return
+    const saved = await api.canvas(project.id)
+    if (saved.doc?.game_source_revision === result.source_revision) return
+    const merged = mergeExtraction(saved.doc ?? emptyDoc(), result, {}, project.description ?? '')
+    if (!merged.conflicts.length && merged.doc.nodes.length <= 400 && merged.doc.edges.length <= 1200) {
+      await api.saveCanvas(project.id, merged.doc, saved.revision, result.source_revision)
+    }
+  }
+
   useEvents(subscribe, (ev) => {
+    if (ev.type === 'project.version' && ev.data.kind === 'run_end' && ev.data.run_status === 'completed') {
+      void syncProducedGame().catch(() => {}) // Opening the canvas retries and shows any outstanding error.
+    }
     if (['file.updated', 'project.version', 'project.restored'].includes(ev.type)) setVersionTick(value => value + 1)
     if (ev.type === 'connection.restored') { loadLatest(); refreshProject() }
     if (['project.updated', 'project.restored', 'project.version'].includes(ev.type)) refreshProject()

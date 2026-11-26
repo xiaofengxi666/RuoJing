@@ -364,6 +364,19 @@
       "AttachmentIn": {
         "additionalProperties": false,
         "properties": {
+          "effect_usage": {
+            "anyOf": [
+              {
+                "maxLength": 240,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Effect Usage"
+          },
           "kind": {
             "enum": [
               "asset",
@@ -880,6 +893,18 @@
             "title": "Edges",
             "type": "array"
           },
+          "game_source_revision": {
+            "anyOf": [
+              {
+                "pattern": "^[a-f0-9]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Game Source Revision"
+          },
           "nodes": {
             "items": {
               "$ref": "#/components/schemas/Node"
@@ -1055,7 +1080,10 @@
                 "enum": [
                   "low",
                   "medium",
-                  "high"
+                  "high",
+                  "very_high",
+                  "maximum",
+                  "ultra"
                 ],
                 "type": "string"
               },
@@ -2231,6 +2259,51 @@
         "title": "EffectOptions",
         "type": "object"
       },
+      "EffectPreset": {
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "maxLength": 600,
+            "minLength": 1,
+            "title": "Description",
+            "type": "string"
+          },
+          "id": {
+            "maxLength": 80,
+            "pattern": "^[a-z-]+/[a-z-]+$",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "pixel",
+              "2d",
+              "3d"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "loop": {
+            "title": "Loop",
+            "type": "boolean"
+          },
+          "name": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "description",
+          "loop"
+        ],
+        "title": "EffectPreset",
+        "type": "object"
+      },
       "EvaluationInput": {
         "additionalProperties": false,
         "properties": {
@@ -2439,6 +2512,32 @@
           "area"
         ],
         "title": "Expectation",
+        "type": "object"
+      },
+      "ExpertMapping": {
+        "additionalProperties": false,
+        "properties": {
+          "engine": {
+            "maxLength": 40,
+            "minLength": 1,
+            "title": "Engine",
+            "type": "string"
+          },
+          "roles": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 18,
+            "minItems": 1,
+            "title": "Roles",
+            "type": "array"
+          }
+        },
+        "required": [
+          "engine",
+          "roles"
+        ],
+        "title": "ExpertMapping",
         "type": "object"
       },
       "ExportMotions": {
@@ -3010,6 +3109,26 @@
               }
             ],
             "title": "Expected Version"
+          },
+          "expert": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExpertMapping"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "kind": {
+            "default": "skill",
+            "enum": [
+              "skill",
+              "expert",
+              "plugin"
+            ],
+            "title": "Kind",
+            "type": "string"
           },
           "market_url": {
             "maxLength": 2000,
@@ -3731,6 +3850,17 @@
             "title": "Model",
             "type": "string"
           },
+          "protocol": {
+            "default": "openai",
+            "enum": [
+              "openai",
+              "openai_responses",
+              "anthropic",
+              "google"
+            ],
+            "title": "Protocol",
+            "type": "string"
+          },
           "role": {
             "anyOf": [
               {
@@ -4127,6 +4257,19 @@
             ],
             "title": "Origin",
             "type": "array"
+          },
+          "reference_effect_id": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "pattern": "^[a-z-]+/[a-z-]+$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reference Effect Id"
           },
           "style": {
             "default": "pixel",
@@ -4927,6 +5070,25 @@
         "title": "ProductFields",
         "type": "object"
       },
+      "ProductionIn": {
+        "additionalProperties": false,
+        "properties": {
+          "known_revision": {
+            "anyOf": [
+              {
+                "pattern": "^[a-f0-9]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Known Revision"
+          }
+        },
+        "title": "ProductionIn",
+        "type": "object"
+      },
       "ProjectDetails": {
         "additionalProperties": false,
         "properties": {
@@ -5057,7 +5219,10 @@
                 "enum": [
                   "low",
                   "medium",
-                  "high"
+                  "high",
+                  "very_high",
+                  "maximum",
+                  "ultra"
                 ],
                 "type": "string"
               },
@@ -5160,7 +5325,10 @@
                 "enum": [
                   "low",
                   "medium",
-                  "high"
+                  "high",
+                  "very_high",
+                  "maximum",
+                  "ultra"
                 ],
                 "type": "string"
               },
@@ -5380,6 +5548,54 @@
         "title": "Publish",
         "type": "object"
       },
+      "RecommendEffectsIn": {
+        "additionalProperties": false,
+        "properties": {
+          "context": {
+            "maxLength": 8000,
+            "minLength": 2,
+            "title": "Context",
+            "type": "string"
+          },
+          "dimension": {
+            "enum": [
+              "2d",
+              "3d"
+            ],
+            "title": "Dimension",
+            "type": "string"
+          },
+          "presets": {
+            "items": {
+              "$ref": "#/components/schemas/EffectPreset"
+            },
+            "maxItems": 64,
+            "minItems": 1,
+            "title": "Presets",
+            "type": "array"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
+          }
+        },
+        "required": [
+          "dimension",
+          "context",
+          "presets"
+        ],
+        "title": "RecommendEffectsIn",
+        "type": "object"
+      },
       "ReleaseIn": {
         "additionalProperties": false,
         "properties": {
@@ -5414,6 +5630,54 @@
           "public_content_confirmed"
         ],
         "title": "ReleaseIn",
+        "type": "object"
+      },
+      "RemixEffectIn": {
+        "additionalProperties": false,
+        "properties": {
+          "context": {
+            "default": "",
+            "maxLength": 8000,
+            "title": "Context",
+            "type": "string"
+          },
+          "dimension": {
+            "enum": [
+              "2d",
+              "3d"
+            ],
+            "title": "Dimension",
+            "type": "string"
+          },
+          "preset": {
+            "$ref": "#/components/schemas/EffectPreset"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
+          },
+          "prompt": {
+            "maxLength": 2000,
+            "minLength": 2,
+            "title": "Prompt",
+            "type": "string"
+          }
+        },
+        "required": [
+          "dimension",
+          "preset",
+          "prompt"
+        ],
+        "title": "RemixEffectIn",
         "type": "object"
       },
       "Removed": {
@@ -5987,7 +6251,10 @@
                 "enum": [
                   "low",
                   "medium",
-                  "high"
+                  "high",
+                  "very_high",
+                  "maximum",
+                  "ultra"
                 ],
                 "type": "string"
               },
@@ -6144,6 +6411,18 @@
               }
             ],
             "title": "Expected Revision"
+          },
+          "expected_source_revision": {
+            "anyOf": [
+              {
+                "pattern": "^[a-f0-9]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Source Revision"
           }
         },
         "required": [
@@ -6750,6 +7029,40 @@
         "title": "SourcePatch",
         "type": "object"
       },
+      "SpeechInput": {
+        "additionalProperties": false,
+        "properties": {
+          "provider": {
+            "anyOf": [
+              {
+                "enum": [
+                  "fishaudio",
+                  "minimax",
+                  "volcengine",
+                  "qwentts"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider"
+          },
+          "text": {
+            "description": "要朗读的台词或旁白",
+            "maxLength": 10000,
+            "minLength": 1,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "title": "SpeechInput",
+        "type": "object"
+      },
       "StageResult": {
         "additionalProperties": false,
         "properties": {
@@ -7125,7 +7438,10 @@
                 "enum": [
                   "low",
                   "medium",
-                  "high"
+                  "high",
+                  "very_high",
+                  "maximum",
+                  "ultra"
                 ],
                 "type": "string"
               },
@@ -7478,6 +7794,34 @@
             "minLength": 1,
             "title": "Name",
             "type": "string"
+          },
+          "target_dimension": {
+            "anyOf": [
+              {
+                "enum": [
+                  "2d",
+                  "3d"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Dimension"
+          },
+          "target_engine": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Engine"
           },
           "values": {
             "additionalProperties": {
@@ -9343,6 +9687,70 @@
             }
           }
         ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/effects/recommend": {
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecommendEffectsIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/effects/remix": {
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RemixEffectIn"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {
@@ -11636,6 +12044,49 @@
             }
           }
         ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{pid}/canvas/production": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pid",
+            "required": true,
+            "schema": {
+              "title": "Pid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProductionIn"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {
@@ -15053,6 +15504,49 @@
         }
       }
     },
+    "/api/projects/{pid}/speech": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pid",
+            "required": true,
+            "schema": {
+              "title": "Pid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SpeechInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/projects/{pid}/template-sources": {
       "get": {
         "parameters": [
@@ -17250,6 +17744,47 @@
         }
       }
     },
+    "/api/settings/tts/preview": {
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SpeechInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "audio/mpeg": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "audio/wav": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/skill-market/assets": {
       "get": {
         "parameters": [
@@ -17275,7 +17810,11 @@
                 "skill",
                 "swarmskill",
                 "agent-plugin",
+                "system-plugin",
                 "agent-connector",
+                "agent-mcp",
+                "agent-template",
+                "agent-group",
                 "agent-expert",
                 "agent-expert-group"
               ],

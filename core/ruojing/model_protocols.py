@@ -1,0 +1,330 @@
+"""Translate the agent's message history and streaming events for native model APIs."""
+import json
+import uuid
+from typing import Literal, get_args
+from urllib.parse import quote
+
+
+ModelProtocol = Literal["openai", "openai_responses", "anthropic", "google"]
+MODEL_PROTOCOLS = get_args(ModelProtocol)
+
+
+def model_headers(protocol, key):
+    if protocol == "anthropic":
+        return {"anthropic-version": "2023-06-01", **({"x-api-key": key} if key else {})}
+    if protocol == "google":
+        return {"x-goog-api-key": key} if key else {}
+    return {"Authorization": f"Bearer {key}"} if key else {}
+
+
+def chat_url(base, protocol, model):
+    base = base.rstrip("/")
+    if protocol == "google":
+        name = quote(model.removeprefix("models/"), safe="")
+        return f"{base}/models/{name}:streamGenerateContent?alt=sse"
+    paths = {"openai": "/chat/completions", "openai_responses": "/responses", "anthropic": "/messages"}
+    return base + paths[protocol]
+
+
+def _content_parts(content, protocol):
+    if isinstance(content, str):
+        content = [{"type": "text", "text": content}]
+    parts = []
+    for part in content or []:
+        if part["type"] == "text":
+            if part["text"]:
+                parts.append({"type": "text", "text": part["text"]} if protocol == "anthropic" else {"text": part["text"]})
+        elif part["type"] == "image_url":
+            url = part["image_url"]["url"]
+            if url.startswith("data:") and ";base64," in url:
+                mime, data = url[5:].split(";base64,", 1)
+                parts.append({"type": "image", "source": {"type": "base64", "media_type": mime, "data": data}}
+                             if protocol == "anthropic" else {"inlineData": {"mimeType": mime, "data": data}})
+            elif protocol == "anthropic":
+                parts.append({"type": "image", "source": {"type": "url", "url": url}})
+            else:
+                parts.append({"fileData": {"fileUri": url}})
+        else:
+            raise ValueError("模型协议不支持此消息内容类型")
+    return parts
+
+
+def native_request(protocol, body):
+    """Group consecutive tool results into one user turn and preserve their call identities."""
+    if protocol == "openai_responses":
+        return _responses_request(body)
+    anthropic = protocol == "anthropic"
+    system, turns, functions = [], [], {}
+    parts_key = "content" if anthropic else "parts"
+    for message in body["messages"]:
+        role = message["role"]
+        content = message.get("content")
+        if role in {"system", "developer"}:
+            system.extend(_content_parts(content, protocol))
+            continue
+        if role == "tool":
+            call_id = message["tool_call_id"]
+            if anthropic:
+                parts = [{"type": "tool_result", "tool_use_id": call_id,
+                          "content": content if isinstance(content, str) else _content_parts(content, protocol)}]
+            else:
+                function = functions[call_id]
+                parts = [{"functionResponse": {**function, "response": {"result": content}}}]
+        else:
+            parts = _content_parts(content, protocol)
+            history = message.get("_native_history", {})
+            calls = message.get("tool_calls") or []
+            # Gemini requires signed parts to be sent back verbatim, including their order.
+            if protocol == "google" and history.get("google"):
+                parts = list(history["google"])
+                native_calls = [p["functionCall"] for p in parts if "functionCall" in p]
+                for call, native in zip(calls, native_calls, strict=True):
+                    functions[call["id"]] = {k: native[k] for k in ("name", "id") if k in native}
+            else:
+                if anthropic and history.get("anthropic"):
+                    parts = [*history["anthropic"], *parts]
+                for call in calls:
+                    function = call["function"]
+                    arguments = json.loads(function["arguments"] or "{}")
+                    if anthropic:
+                        parts.append({"type": "tool_use", "id": call["id"], "name": function["name"], "input": arguments})
+                    else:
+                        functions[call["id"]] = {"name": function["name"], "id": call["id"]}
+                        parts.append({"functionCall": {**functions[call["id"]], "args": arguments}})
+        if not parts:
+            continue
+        speaker = ("assistant" if anthropic else "model") if role == "assistant" else "user"
+        if turns and turns[-1]["role"] == speaker:
+            turns[-1][parts_key].extend(parts)
+        else:
+            turns.append({"role": speaker, parts_key: parts})
+
+    tools = [t["function"] for t in body.get("tools", [])]
+    if anthropic:
+        request = {"model": body["model"], "max_tokens": body["max_tokens"], "stream": True, "messages": turns}
+        if system:
+            request["system"] = system
+        if tools:
+            request["tools"] = [{"name": t["name"], "description": t.get("description", ""),
+                                 "input_schema": t["parameters"]} for t in tools]
+        # Current Claude models use provider-managed sampling.
+        return request
+    request = {"contents": turns, "generationConfig": {"maxOutputTokens": body["max_tokens"],
+                                                       "temperature": body["temperature"]}}
+    if system:
+        request["systemInstruction"] = {"parts": system}
+    if tools:
+        request["tools"] = [{"functionDeclarations": [{"name": t["name"], "description": t.get("description", ""),
+                                                       "parametersJsonSchema": t["parameters"]} for t in tools]}]
+    return request
+
+
+def _chunk(delta=None, finish=None, usage=None):
+    return {"choices": [{"delta": delta or {}, "finish_reason": finish}], "usage": usage}
+
+
+def _responses_request(body):
+    items = []
+    for message in body["messages"]:
+        history = message.get("_native_history", {}).get("openai_responses")
+        if history:
+            items.extend(history)
+            continue
+        role, content = message["role"], message.get("content")
+        if role == "tool":
+            items.append({"type": "function_call_output", "call_id": message["tool_call_id"], "output": content})
+            continue
+        if isinstance(content, list):
+            parts = []
+            for part in content:
+                if part["type"] == "text":
+                    parts.append({"type": "input_text", "text": part["text"]})
+                elif part["type"] == "image_url":
+                    image = part["image_url"]
+                    parts.append({"type": "input_image", "image_url": image["url"], "detail": image.get("detail", "auto")})
+                else:
+                    raise ValueError("Responses 不支持此消息内容类型")
+            content = parts
+        if content:
+            items.append({"role": role, "content": content})
+        for call in message.get("tool_calls") or []:
+            items.append({"type": "function_call", "call_id": call["id"], **call["function"]})
+    request = {"model": body["model"], "input": items, "stream": True, "store": False,
+               "include": ["reasoning.encrypted_content"],
+               "max_output_tokens": body.get("max_completion_tokens") or body["max_tokens"]}
+    if "temperature" in body:
+        request["temperature"] = body["temperature"]
+    if "reasoning_effort" in body:
+        request["reasoning"] = {"effort": body["reasoning_effort"]}
+    if body.get("tools"):
+        # Responses otherwise converts optional tool parameters into required ones by default.
+        request["tools"] = [{"type": "function", "strict": False, **tool["function"]} for tool in body["tools"]]
+    return request
+
+
+class ResponsesStream:
+    def __init__(self):
+        self.indices = {}
+        self.done = set()
+        self.text = {}
+        self.output = []
+
+    def history(self):
+        return {"openai_responses": self.output} if self.output else {}
+
+    def _call(self, index, item, done):
+        if index in self.done:
+            return None
+        slot = self.indices.setdefault(index, len(self.indices))
+        if done:
+            self.done.add(index)
+        return {"index": slot, "id": item["call_id"], "function": {"name": item["name"],
+                "arguments": item["arguments"] if done else ""}}
+
+    def chunk(self, event):
+        kind = event["type"]
+        if kind in {"error", "response.failed"}:
+            return {"error": event.get("response", {}).get("error") or event.get("message") or "Responses 请求失败"}
+        if kind == "response.output_text.delta":
+            index = event["output_index"]
+            self.text[index] = self.text.get(index, "") + event["delta"]
+            return _chunk({"content": event["delta"]})
+        if kind == "response.reasoning_summary_text.delta":
+            return _chunk({"reasoning_content": event["delta"]})
+        if kind in {"response.output_item.added", "response.output_item.done"}:
+            item = event["item"]
+            if item["type"] == "function_call":
+                call = self._call(event["output_index"], item, kind == "response.output_item.done")
+                return _chunk({"tool_calls": [call]}) if call else {}
+        if kind not in {"response.completed", "response.incomplete"}:
+            return {}
+        response = event["response"]
+        self.output = response["output"]
+        delta, refused = {}, False
+        for index, item in enumerate(self.output):
+            if item["type"] == "function_call":
+                call = self._call(index, item, True)
+                if call:
+                    delta.setdefault("tool_calls", []).append(call)
+            elif item["type"] == "message":
+                full = "".join(part["text"] for part in item["content"] if part["type"] == "output_text")
+                emitted = self.text.get(index, "")
+                if not full.startswith(emitted):
+                    raise ValueError("Responses 文本分片与最终响应不一致")
+                delta["content"] = delta.get("content", "") + full[len(emitted):]
+                refused |= any(part["type"] == "refusal" for part in item["content"])
+        finish = "tool_calls" if self.indices else "stop"
+        if kind == "response.incomplete":
+            reason = (response.get("incomplete_details") or {}).get("reason")
+            finish = "length" if reason == "max_output_tokens" else reason or "incomplete"
+        if refused:
+            finish = "content_filter"
+        meta = response.get("usage") or {}
+        usage = {}
+        for key, target in (("input_tokens", "prompt_tokens"), ("output_tokens", "completion_tokens"),
+                            ("input_tokens_details", "prompt_tokens_details"), ("total_tokens", "total_tokens")):
+            if key in meta:
+                usage[target] = meta[key]
+        return _chunk(delta, finish, usage)
+
+
+class AnthropicStream:
+    def __init__(self):
+        self.usage = {}
+        self.stop = None
+        self.thinking = {}
+        self.call_indices = {}
+
+    def history(self):
+        return {"anthropic": list(self.thinking.values())} if self.thinking else {}
+
+    def chunk(self, event):
+        kind = event["type"]
+        if kind == "error":
+            return event
+        if kind == "message_start":
+            self.usage.update(event["message"].get("usage") or {})
+        elif kind == "content_block_start":
+            block = event["content_block"]
+            index = event["index"]
+            if block["type"] == "tool_use":
+                self.call_indices[index] = len(self.call_indices)
+                args = json.dumps(block["input"], ensure_ascii=False) if block.get("input") else ""
+                return _chunk({"tool_calls": [{"index": self.call_indices[index], "id": block["id"],
+                               "function": {"name": block["name"], "arguments": args}}]})
+            if block["type"] in {"thinking", "redacted_thinking"}:
+                self.thinking[index] = dict(block)
+            if block["type"] == "text":
+                return _chunk({"content": block.get("text", "")})
+        elif kind == "content_block_delta":
+            delta = event["delta"]
+            if delta["type"] == "text_delta":
+                return _chunk({"content": delta["text"]})
+            if delta["type"] == "thinking_delta":
+                self.thinking[event["index"]]["thinking"] += delta["thinking"]
+                return _chunk({"reasoning_content": delta["thinking"]})
+            if delta["type"] == "signature_delta":
+                self.thinking[event["index"]]["signature"] = delta["signature"]
+            if delta["type"] == "input_json_delta":
+                return _chunk({"tool_calls": [{"index": self.call_indices[event["index"]],
+                                               "function": {"arguments": delta["partial_json"]}}]})
+        elif kind == "message_delta":
+            self.usage.update(event.get("usage") or {})
+            self.stop = event["delta"].get("stop_reason") or self.stop
+        elif kind == "message_stop":
+            finish = {"end_turn": "stop", "stop_sequence": "stop", "max_tokens": "length",
+                      "model_context_window_exceeded": "length", "tool_use": "tool_calls", "refusal": "content_filter"}
+            usage = {}
+            if "input_tokens" in self.usage:
+                read = self.usage.get("cache_read_input_tokens", 0)
+                created = self.usage.get("cache_creation_input_tokens", 0)
+                usage.update(prompt_tokens=self.usage["input_tokens"] + read + created,
+                             prompt_tokens_details={"cached_tokens": read}, cache_creation_input_tokens=created)
+            if "output_tokens" in self.usage:
+                usage["completion_tokens"] = self.usage["output_tokens"]
+            if "prompt_tokens" in usage and "completion_tokens" in usage:
+                usage["total_tokens"] = usage["prompt_tokens"] + usage["completion_tokens"]
+            return _chunk(finish=finish.get(self.stop, self.stop), usage=usage)
+        return {}
+
+
+class GeminiStream:
+    def __init__(self):
+        self.parts = []
+        self.calls = 0
+
+    def history(self):
+        return {"google": self.parts} if self.calls else {}
+
+    def chunk(self, event):
+        if event.get("error"):
+            return event
+        if event.get("promptFeedback", {}).get("blockReason"):
+            return _chunk(finish="content_filter")
+        candidate = next((c for c in event.get("candidates", []) if c.get("index", 0) == 0), {})
+        delta = {}
+        for part in candidate.get("content", {}).get("parts", []):
+            self.parts.append(part)
+            if "text" in part:
+                key = "reasoning_content" if part.get("thought") else "content"
+                delta[key] = delta.get(key, "") + part["text"]
+            if "functionCall" in part:
+                call = part["functionCall"]
+                delta.setdefault("tool_calls", []).append({"index": self.calls, "id": call.get("id") or uuid.uuid4().hex,
+                    "function": {"name": call["name"], "arguments": json.dumps(call.get("args", {}), ensure_ascii=False)}})
+                self.calls += 1
+        reason = candidate.get("finishReason")
+        finish = {"STOP": "tool_calls" if self.calls else "stop", "MAX_TOKENS": "length"}
+        if reason in {"SAFETY", "RECITATION", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII", "IMAGE_SAFETY"}:
+            reason = "content_filter"
+        meta = event.get("usageMetadata", {})
+        usage = {}
+        if "promptTokenCount" in meta:
+            usage["prompt_tokens"] = meta["promptTokenCount"]
+        if "candidatesTokenCount" in meta or "thoughtsTokenCount" in meta:
+            usage["completion_tokens"] = meta.get("candidatesTokenCount", 0) + meta.get("thoughtsTokenCount", 0)
+        if "totalTokenCount" in meta:
+            usage["total_tokens"] = meta["totalTokenCount"]
+        if "cachedContentTokenCount" in meta:
+            usage["prompt_tokens_details"] = {"cached_tokens": meta["cachedContentTokenCount"]}
+        return _chunk(delta, finish.get(reason, reason), usage)

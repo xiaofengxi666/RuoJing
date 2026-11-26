@@ -130,7 +130,7 @@ export default function App() {
 
   const [roles, setRoles] = useState<Role[]>([])
   const [engines, setEngines] = useState<Engine[]>([])
-  const [providers, setProviders] = useState<Providers>({ image: [], model3d: [] })
+  const [providers, setProviders] = useState<Providers>({ image: [], model3d: [], tts: [] })
   const [llm, setLlm] = useState<LlmInfo>(null)
   const [settings, setSettings] = useState<Settings | null>(null)
   const [onboardingRequired, setOnboardingRequired] = useState(false)
@@ -579,7 +579,7 @@ export default function App() {
           <FirstRunSetup settings={settings} onSettingsSaved={applySettings} onComplete={() => setOnboardingRequired(false)} />
         </Suspense>}
 
-        <FloatingPet subscribe={events.subscribe} hidden={view.kind === 'home' || view.kind === 'canvas' || (view.kind === 'project' && view.tab === 'play')}
+        <FloatingPet subscribe={events.subscribe} hidden={view.kind === 'home' || view.kind === 'guide' || view.kind === 'canvas' || (view.kind === 'project' && view.tab === 'play')}
           project={project} selectedChat={selectedChat}
           onOpenRun={(pid, rid) => openProject(pid, 'team', rid)}
           // 正看着专家团页时切到新任务；在别的页面不打断，进展由星灵播报

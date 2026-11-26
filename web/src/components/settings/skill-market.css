@@ -17,6 +17,8 @@
 .market-preview pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 360px; overflow: auto; padding: 14px; border: 1px solid var(--border); border-radius: 8px; font: inherit; font-size: 13px; line-height: 1.7; }
 .market-preview ul, .market-checksum { overflow-wrap: anywhere; }
 .market-preview details { max-height: 240px; overflow: auto; }
+.market-member { display: grid; gap: 8px; min-width: 0; padding: 12px; border: 1px solid var(--border); border-radius: 8px; }
+.market-member select { width: 100%; min-width: 0; }
 .market-publish { display: grid; gap: 12px; margin-top: 14px; }
 @media (max-width: 600px) {
   .skill-market .pref-callout { flex-wrap: wrap; }

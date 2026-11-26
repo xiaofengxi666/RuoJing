@@ -58,6 +58,10 @@ const mcpSdk = spawnSync(python, ['-c', 'import mcp'], { windowsHide: true })  /
 if (mcpSdk.status !== 0) fail('内置 Python 缺少 mcp SDK，请重新运行 npm run prepare:python')
 if (resources) {
   if (!existsSync(bundledNode)) fail(`内置 Node.js 不存在：${bundledNode}`)
+  for (const entry of ['@coding-solo/godot-mcp/build/index.js', 'mcp-remote/dist/proxy.js']) {
+    if (!existsSync(path.join(resources, 'node', 'node_modules', entry))) fail(`内置 MCP 启动文件缺失：${entry}`)
+  }
+  if (!existsSync(path.join(core, 'ruojing', 'pinoc-browser.mjs'))) fail('PINOC 浏览器启动模块缺失')
   const dslCompiler = path.join(resources, 'dsl', 'dist', 'rjc.mjs')
   if (!existsSync(dslCompiler)) fail(`内置 DSL 编译器不存在：${dslCompiler}`)
   const dslVersion = spawnSync(bundledNode, [dslCompiler, 'version'], { encoding: 'utf8', windowsHide: true })
@@ -125,12 +129,21 @@ try {
   if (!examples.ok || !(await examples.json()).length) fail(`示例游戏列表不可用：HTTP ${examples.status}`)
   const mcpList = await fetch(base + '/api/extensions/mcp', { headers: { Authorization: 'Bearer ' + token } })
   if (!mcpList.ok) fail(`读取 MCP 扩展失败：HTTP ${mcpList.status}`)
-  const bundledMcp = (await mcpList.json()).find((item) => item.id === 'mcp-blender')
+  const mcps = await mcpList.json()
+  const bundledMcp = mcps.find((item) => item.id === 'mcp-blender')
   if (!bundledMcp) fail('随包的 Blender MCP 未注册到扩展列表')
   if (bundledMcp.transport !== 'stdio' || bundledMcp.args[0] !== path.join(blenderMcp, 'mcp_server.py')) {
     fail(`Blender MCP 启动配置异常：${JSON.stringify({ transport: bundledMcp.transport, args: bundledMcp.args })}`)
   }
-  console.log('✓ 随包 Blender MCP 已注册')
+  for (const [id, transport] of Object.entries({
+    'mcp-godot': 'stdio', 'mcp-cocos': 'http', 'mcp-unreal': 'http', 'mcp-unity': 'http', 'mcp-pinoc': 'stdio',
+  })) {
+    const item = mcps.find(entry => entry.id === id)
+    if (item?.transport !== transport || item.enabled !== false || item.trusted !== false) {
+      fail(`随包 MCP 配置不完整或默认状态有误：${id}`)
+    }
+  }
+  console.log('✓ 随包 Blender、Godot、Cocos、Unreal、Unity 和 PINOC MCP 已注册')
   console.log('✓ 鉴权、项目与示例接口正常')
   const created = await fetch(base + '/api/projects', { method: 'POST',
     headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },

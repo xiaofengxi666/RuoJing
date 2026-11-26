@@ -166,7 +166,7 @@ test('a changed memory list is sent intact and a changed endpoint includes its c
 test('invalid preferences, injection keys and unsupported versions are rejected', () => {
   for (const input of [
     '{"__proto__":{"polluted":true}}', '{"constructor":{}}', '{"llm":{"max_tokens":1}}',
-    '{"creation":{"engine":"unknown"}}', '{"creation":{"quality":"ultra"}}', '{"appearance":{"reduce_motion":"yes"}}',
+    '{"creation":{"engine":"unknown"}}', '{"creation":{"quality":"invalid"}}', '{"appearance":{"reduce_motion":"yes"}}',
     '{"llm":{"base_url":"javascript:alert(1)"}}', '{"concurrency":{"llm":1.5}}',
     '{"format":"ruojing-settings","version":2,"settings":{}}',
   ]) assert.throws(() => readSettingsBackup(input, fixture()))
@@ -186,7 +186,7 @@ test('invalid or duplicated memories cannot replace a valid saved list', () => {
 test('older settings backups keep the default quality and valid quality choices round trip', () => {
   const current = fixture()
   assert.equal(readSettingsBackup('{"creation":{"engine":"web"}}', current).next.creation.quality, 'high')
-  for (const quality of ['high', 'medium', 'low']) {
+  for (const quality of ['medium', 'high', 'very_high', 'maximum', 'ultra', 'low']) {
     const { next } = readSettingsBackup(JSON.stringify({ creation: { quality } }), current)
     assert.equal(next.creation.quality, quality)
     assert.deepEqual(readSettingsBackup(JSON.stringify(makeSettingsBackup(next)), current).next, next)

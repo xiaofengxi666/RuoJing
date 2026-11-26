@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { installedMarketSkill, marketStatus, marketVersion, marketVersions } from '../src/skill-market.ts'
+import { installedMarketAsset, marketStatus, marketVersion, marketVersions } from '../src/skill-market.ts'
 import type { Skill } from '../src/types.ts'
 
 test('the approved version is preferred over a newer pending version', () => {
@@ -12,8 +12,8 @@ test('the approved version is preferred over a newer pending version', () => {
 
 test('assets with identical IDs from different markets stay distinct', () => {
   const skills = [{ id: 'local-synthetic-skill', marketplace: { market_url: 'https://isolated-a.example', asset_id: 'same-id' } }] as Skill[]
-  assert.equal(installedMarketSkill(skills, 'https://isolated-a.example', 'same-id')?.id, 'local-synthetic-skill')
-  assert.equal(installedMarketSkill(skills, 'https://isolated-b.example', 'same-id'), undefined)
+  assert.equal(installedMarketAsset(skills, 'https://isolated-a.example', 'same-id')?.id, 'local-synthetic-skill')
+  assert.equal(installedMarketAsset(skills, 'https://isolated-b.example', 'same-id'), undefined)
 })
 
 test('Git revisions remain valid versions and acceptance is not publication', () => {

@@ -1,9 +1,10 @@
 import { useState } from 'react'
-import { Blocks, Code2, Compass, Plus, Puzzle, Users } from 'lucide-react'
+import { Blocks, Code2, Compass, Globe, Plus, Puzzle, Users } from 'lucide-react'
 import type { DevelopmentKind } from '../development'
 import type { TeamProfile } from '../types'
 import ExpertLibrary from './ExpertLibrary'
 import SkillsSettings from './settings/SkillsSettings'
+import SkillMarket from './settings/SkillMarket'
 import ExtensionsPage from './ExtensionsPage'
 import StudioPageHeading from './StudioPageHeading'
 import './settings/settings.css'
@@ -11,7 +12,7 @@ import './settings/settings-center.css'
 import './capabilities.css'
 
 export type CapabilityKind = 'experts' | 'skills' | 'extensions'
-export type CapabilitySection = 'square' | 'mine' | 'create'
+export type CapabilitySection = 'square' | 'mine' | 'create' | 'market'
 
 type Props = { kind: CapabilityKind; initialSection?: CapabilitySection; onUseTeam: (team: TeamProfile) => void; onEffects: () => void; onDevelop: (kind: DevelopmentKind) => void }
 
@@ -33,10 +34,14 @@ export default function CapabilityPage({ kind, initialSection = 'square', onUseT
       {kind === 'extensions' ? <ExtensionsPage onEffects={onEffects}/> : <>
         <nav className="capability-tabs" aria-label={title}>
           <button data-settings-tab aria-current={section === 'square' ? 'page' : undefined} onClick={() => setSection('square')}><Compass size={17}/>{kind === 'experts' ? '专家广场' : '技能广场'}</button>
+          {kind === 'experts' && <button data-settings-tab aria-current={section === 'market' ? 'page' : undefined} onClick={() => setSection('market')}><Globe size={17}/>在线市场</button>}
           <button data-settings-tab aria-current={section === 'mine' ? 'page' : undefined} onClick={() => setSection('mine')}><Icon size={17}/>{kind === 'experts' ? '我的专家团' : '我的 Skill'}</button>
           <button data-settings-tab aria-current={section === 'create' ? 'page' : undefined} onClick={() => setSection('create')}><Plus size={17}/>{kind === 'experts' ? '创建专家团' : '创建 Skill'}</button>
         </nav>
-        {kind === 'experts' ? <ExpertLibrary key={section} section={section} onUse={onUseTeam}/> : <div className="capability-content"><SkillsSettings key={section} initialFilter={section === 'square' ? 'builtin' : 'custom'} startCreating={section === 'create'} gallery={section === 'square'}/></div>}
+        {kind === 'experts' ? section === 'market'
+          ? <div className="capability-content"><SkillMarket scope="expert"/></div>
+          : <ExpertLibrary key={section} section={section} onUse={onUseTeam}/>
+          : <div className="capability-content"><SkillsSettings key={section} initialFilter={section === 'square' ? 'builtin' : 'custom'} startCreating={section === 'create'} gallery={section === 'square'}/></div>}
       </>}
     </div>
   </section>

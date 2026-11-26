@@ -49,8 +49,9 @@ import RunContextDetails from './settings/RunContextDetails'
 import { useChatSkill } from './useChatSkill'
 import { useExpertMenu } from './ExpertMenu'
 import ComposerPlusMenu from './ComposerPlusMenu'
-import { useAttachments } from './ComposerAttachments'
-import QualitySelector, { qualityLabel } from './QualitySelector'
+import { assetAttachment, useAttachments } from './ComposerAttachments'
+import QualitySelector from './QualitySelector'
+import { qualityLabel, selectableQuality } from '../production-quality'
 import CreationStageSelect from './CreationStageSelect'
 import ValidationBriefEditor, { ValidationBriefSummary } from './ValidationBriefEditor'
 import { briefError, normalizeBrief } from '../iteration'
@@ -135,7 +136,7 @@ export default function TeamPanel({ project, subscribe, onChatSelected, initialR
   const [creationSettingsOpen, setCreationSettingsOpen] = useState(false)
   const optionsTouched = useRef(false)
   const runtimeTouched = useRef(false)
-  const [quality, setQuality] = useState<GameQuality>(project.quality ?? 'high')
+  const [quality, setQuality] = useState<GameQuality>(selectableQuality(project.quality))
   const [creationStage, setCreationStage] = useState<CreationStage>(project.creation_stage ?? 'refine')
   const [validationBrief, setValidationBrief] = useState<ValidationBrief | null>(project.validation_brief ?? null)
   const validationError = briefError(validationBrief)
@@ -226,6 +227,7 @@ export default function TeamPanel({ project, subscribe, onChatSelected, initialR
   const runMode = useRunModeMenu(mode === 'auto' || mode === 'team', submitting)
   const knowledge = useKnowledgeToggle(submitting)
   const attachments = useAttachments({ project, disabled: submitting || conversationBusy || !conversationId || !composerDraft.ready,
+    effects: { dimension: project.dimension, context: prompt.trim() || project.description },
     items: composerDraft.value.attachments,
     onItemsChange: next => composerDraft.setValue(previous => ({ ...previous,
       attachments: typeof next === 'function' ? next(previous.attachments) : next })) })
@@ -517,7 +519,7 @@ export default function TeamPanel({ project, subscribe, onChatSelected, initialR
     try {
       const refs = attachments.items.length ? await attachments.resolve(project.id, (key, asset) => {
         submittedDraft = { ...submittedDraft, attachments: submittedDraft.attachments.map(item => item.key === key
-          ? { key: `asset:${asset.id}`, kind: 'asset', name: asset.name, ref: asset.id, assetKind: asset.kind } : item) }
+          ? assetAttachment(asset, item) : item) }
       }) : undefined
       const r = await api.createRun(project.id, { conversation_id: conversationId, queue_after_run_id: queueMode ? run.id : undefined, attachments: refs, prompt: submittedPrompt, permission_mode: mode === 'agent' && runtime === 'jiuwenswarm' ? 'auto' : permission.mode, creation_stage: creationStage, validation_brief: normalizeBrief(validationBrief), feedback_id: feedbackId, mode, runtime, skill_ids: chatSkill.skill_ids, skill_inputs: chatSkill.skill_inputs, expert_roles: (mode === 'team' || mode === 'auto') && !teamId ? expertRoles ?? undefined : undefined, generation_options: generation, quality: project.engine === 'web' ? quality : undefined, role: mode === 'expert' ? role : undefined, team_id: mode === 'team' && teamId ? teamId : undefined, review_plan: runMode.reviewPlan, goal_mode: runMode.goalMode, knowledge_enabled: knowledge.enabled, workflow, workflow_steps: workflow === 'custom' ? workflowSteps : undefined, production_route: productionRoute })
       setRuns((rs) => [r, ...rs.filter((x) => x.id !== r.id)])
@@ -712,7 +714,9 @@ export default function TeamPanel({ project, subscribe, onChatSelected, initialR
               {!!run.steering?.length && <SteeringHistory run={run} active={active} onChanged={() => void refreshRunDetail(run.id)} />}
               {!!run.attachments?.length && <div className="run-block">
                 <span className="section-eyebrow">附件</span>
-                <div className="run-attachments">{run.attachments.map(item => item.kind === 'asset' && item.asset_kind === 'image' && item.url
+                <div className="run-attachments">{run.attachments.map(item => item.pixel_effect
+                  ? <span key={item.ref} className="run-attachment-name">特效 · {item.pixel_effect.name || item.name}{item.effect_usage && ` · ${item.effect_usage}`}</span>
+                  : item.kind === 'asset' && item.asset_kind === 'image' && item.url
                   ? <ResourceLink key={item.ref} href={item.url} target="_blank" className="run-attachment-image" title={item.name}>
                     <ResourceImage src={item.preview_url || item.url} alt={item.name} loading="lazy"/>
                   </ResourceLink>
@@ -960,6 +964,7 @@ export default function TeamPanel({ project, subscribe, onChatSelected, initialR
             {routeIssue && <p role="alert">{routeIssue}</p>}
             {runtimeIssue && <p role="alert">{runtimeIssue}</p>}
           </form>}
+          {attachments.effectPicker}
         </div>
       </div>
 

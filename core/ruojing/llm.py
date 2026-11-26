@@ -1,4 +1,4 @@
-"""OpenAI-compatible Chat Completions client (Qwen/DeepSeek/GLM/Kimi/Doubao/OpenAI/vLLM/Ollama ...).
+"""Streaming model client for OpenAI Chat Completions and Responses, Anthropic Messages and Google Gemini.
 
 Streams text deltas to a callback and reassembles streamed tool calls; the agent loop only sees ChatResult."""
 import asyncio
@@ -25,6 +25,8 @@ import weakref
 import httpx
 
 from .paths import filesystem_path
+from .http_sse import sse_payloads
+from .model_protocols import MODEL_PROTOCOLS, AnthropicStream, GeminiStream, ResponsesStream, chat_url, model_headers, native_request
 
 
 DeltaCallback = Callable[[str], Awaitable[None] | None]
@@ -162,6 +164,8 @@ class ChatResult:
     retries: int = 0
     # 思考模式（DeepSeek/Kimi/GLM/Qwen 等）的推理过程；工具调用轮次需原样回传。
     reasoning: str = ""
+    # Signed provider blocks required when continuing a tool turn.
+    native_history: dict = field(default_factory=dict, repr=False)
 
 
 def cached_tokens(usage: dict) -> int | None:
@@ -361,11 +365,15 @@ class OpenAICompatible:
             raise LLMError("尚未配置 LLM API Key（设置 → 大模型）")
         name = model or cfg["model"]
         base_url = cfg.get("base_url", "")
+        wire_protocol = cfg.get("protocol", "openai")
+        if wire_protocol not in MODEL_PROTOCOLS:
+            raise LLMError("未知的大模型协议，请检查模型连接设置")
         cached_messages, cached_tools = apply_cache_policy(messages, tools, base_url=base_url, model=name,
-                                                           enabled=cfg.get("explicit_cache") is True)
+                    enabled=wire_protocol == "openai" and cfg.get("explicit_cache") is True)
         body = {"model": name, "messages": cached_messages, "stream": True, "stream_options": {"include_usage": True}}
-        protocol = reasoning_protocol(base_url, name)
-        if protocol == "openai" or _REASONING_MODEL.match(name.lower()):
+        openai_wire = wire_protocol in {"openai", "openai_responses"}
+        protocol = reasoning_protocol(base_url, name) if openai_wire else None
+        if openai_wire and (protocol == "openai" or _REASONING_MODEL.match(name.lower())):
             body["max_completion_tokens"] = limit
         else:
             body["temperature"] = cfg.get("temperature", 0.4)
@@ -384,8 +392,11 @@ class OpenAICompatible:
         if cached_tools:
             body["tools"] = cached_tools
             body["tool_choice"] = "auto"
-        headers = {"Authorization": f"Bearer {cfg['api_key']}"} if cfg.get("api_key") else {}
-        url = cfg["base_url"].rstrip("/") + "/chat/completions"
+        headers = model_headers(wire_protocol, cfg.get("api_key"))
+        url = chat_url(base_url, wire_protocol, name)
+        stream_options = {"protocol": wire_protocol} if wire_protocol != "openai" else {}
+        if on_tool_call is not None:
+            stream_options["on_tool_call"] = on_tool_call
         limits = {"request": self._retries if self._retries is not None else int(cfg.get("max_retries", 3)),
                   "stream": self._stream_retries if self._stream_retries is not None else int(cfg.get("max_stream_retries", 2)),
                   "rate": self._rate_retries if self._rate_retries is not None else int(cfg.get("max_rate_limit_retries", 6))}
@@ -401,10 +412,7 @@ class OpenAICompatible:
                                  else min(max(first_wait, self._timeout), first_wait * 2 ** stalls))
                 token = _first_event_wait.set((limit_seconds, wait_source if not stalls else wait_source + "+backoff"))
                 try:
-                    if on_tool_call is not None:
-                        result = await self._stream(url, headers, body, on_delta, on_tool_call)
-                    else:
-                        result = await self._stream(url, headers, body, on_delta)
+                    result = await self._stream(url, headers, body, on_delta, **stream_options)
                 finally:
                     _first_event_wait.reset(token)
                 result.retries = sum(used.values())
@@ -441,7 +449,7 @@ class OpenAICompatible:
                         await pending
                 await asyncio.sleep(delay)
 
-    async def _stream(self, url, headers, body, on_delta, on_tool_call=None) -> ChatResult:
+    async def _stream(self, url, headers, body, on_delta, on_tool_call=None, *, protocol="openai") -> ChatResult:
         result = ChatResult()
         calls: dict[int, dict] = {}
         dispatched: set[int] = set()
@@ -449,6 +457,17 @@ class OpenAICompatible:
         started = None
         wait = {}
         first_wait, wait_source = _first_event_wait.get() or (self._timeout, "default")
+        adapter_type = {"anthropic": AnthropicStream, "google": GeminiStream, "openai_responses": ResponsesStream}.get(protocol)
+        adapter = adapter_type() if adapter_type else None
+        wire_body = body
+        if adapter:
+            try:
+                wire_body = native_request(protocol, body)
+            except (KeyError, ValueError, TypeError) as error:
+                raise LLMError("无法转换模型消息，请检查工具调用历史或图片格式") from error
+        elif any("_native_history" in message for message in body["messages"]):
+            wire_body = {**body, "messages": [{k: v for k, v in m.items() if k != "_native_history"}
+                                              for m in body["messages"]]}
 
         async def flush_ready(before_index: int | None = None):
             if not on_tool_call:
@@ -473,7 +492,7 @@ class OpenAICompatible:
             # Measure the same interval as the deadline, after local client setup.
             started = time.monotonic()
             async with (asyncio.timeout(first_wait if after_tool else None) as deadline,
-                        http.stream("POST", url, headers=headers, json=body) as response):
+                        http.stream("POST", url, headers=headers, json=wire_body) as response):
                 if response.status_code in {408, 429} or response.status_code >= 500:
                     text = (await response.aread()).decode("utf-8", "replace")
                     if response.status_code == 429 and _quota_error(text):
@@ -488,7 +507,7 @@ class OpenAICompatible:
                             else "quota_exceeded" if _quota_error(text) else "model_error")
                     raise LLMError(f"LLM 请求失败 HTTP {response.status_code}: {text[:500]}", code=code,
                                    status=response.status_code, context_window=_reported_window(text) if code == "context_limit" else None)
-                async for payload in _sse_payloads(response):
+                async for payload in sse_payloads(response):
                     if payload == "[DONE]":
                         break
                     try:
@@ -497,6 +516,11 @@ class OpenAICompatible:
                         raise LLMError("LLM 流返回了无效 JSON，已停止执行本批工具。", code="invalid_stream") from None
                     if not isinstance(chunk, dict):
                         raise LLMError("LLM 流格式无效。", code="invalid_stream")
+                    if adapter:
+                        try:
+                            chunk = adapter.chunk(chunk)
+                        except (KeyError, TypeError, ValueError, AttributeError):
+                            raise LLMError("LLM 流数据结构无效，已停止执行本批工具。", code="invalid_stream") from None
                     if chunk.get("error"):
                         error = json.dumps(chunk["error"], ensure_ascii=False)
                         if not result.content and not calls and _context_error(error):
@@ -535,7 +559,8 @@ class OpenAICompatible:
                                 index = 0 if last is None else last + 1 if fresh else last
                             if not isinstance(index, int) or index < 0:
                                 raise LLMError("LLM 工具调用索引无效。", code="invalid_stream")
-                            if index > 0:
+                            # Native APIs can interleave parallel calls before either one's arguments are complete.
+                            if index > 0 and adapter is None:
                                 await flush_ready(before_index=index)
                             slot = calls.setdefault(index, {"id": "", "name": "", "arguments": ""})
                             slot["id"] = call.get("id") or slot["id"]
@@ -585,6 +610,8 @@ class OpenAICompatible:
             raise _Retryable("LLM 返回了空响应", code="empty_response")
         result.tool_calls = [ToolCall(id=c["id"], name=c["name"], arguments=c["arguments"] or "{}")
                              for i, c in sorted(calls.items())]
+        if adapter and result.tool_calls:
+            result.native_history = adapter.history()
         return result
 
 
@@ -652,17 +679,3 @@ def _quota_error(text: str) -> bool:
     return any(marker in text.lower() for marker in (
         "insufficient_quota", "exceeded_current_quota", "usage_limit_reached", "insufficient balance",
         "insufficient_balance", "arrearage", "billing_hard_limit", "credit balance", "余额不足", "欠费"))
-
-
-async def _sse_payloads(response):
-    """SSE data may span several lines; blank lines terminate one event."""
-    parts = []
-    async for line in response.aiter_lines():
-        if not line:
-            if parts:
-                yield "\n".join(parts)
-                parts = []
-        elif line.startswith("data:"):
-            parts.append(line[5:].lstrip(" "))
-    if parts:
-        yield "\n".join(parts)

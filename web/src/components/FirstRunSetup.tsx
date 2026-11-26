@@ -1,20 +1,13 @@
 import { useEffect, useState } from 'react'
 import { ArrowLeft, ArrowRight, Check, LoaderCircle, Moon, Monitor, Palette, Sparkles, Sun, Zap } from 'lucide-react'
 import { api, errMsg } from '../api'
-import type { Settings, SettingsPatch } from '../types'
+import type { ModelProtocol, Settings, SettingsPatch } from '../types'
+import { modelPresets as presets, protocolHints, protocolOptions } from '../model-protocols'
 import Modal from './Modal'
 import { Field, Secret } from './settings/controls'
 import './first-run-setup.css'
 
 type Theme = Settings['appearance']['theme']
-
-const presets = [
-  { name: '通义千问', base_url: 'https://dashscope.aliyuncs.com/compatible-mode/v1', model: 'qwen-plus', vision_model: 'qwen-vl-max' },
-  { name: 'DeepSeek', base_url: 'https://api.deepseek.com/v1', model: 'deepseek-chat', vision_model: '' },
-  { name: '智谱 GLM', base_url: 'https://open.bigmodel.cn/api/paas/v4', model: 'glm-4-plus', vision_model: '' },
-  { name: 'Kimi', base_url: 'https://api.moonshot.cn/v1', model: 'moonshot-v1-128k', vision_model: '' },
-  { name: 'Ollama 本地', base_url: 'http://127.0.0.1:11434/v1', model: 'qwen3:8b', vision_model: '' },
-]
 
 const themes: { id: Theme; name: string; icon: typeof Sun }[] = [
   { id: 'light', name: '浅色', icon: Sun },
@@ -29,6 +22,7 @@ export default function FirstRunSetup({ settings, onSettingsSaved, onComplete }:
 }) {
   const [step, setStep] = useState(0)
   const [baseUrl, setBaseUrl] = useState(settings.llm.base_url)
+  const [protocol, setProtocol] = useState<ModelProtocol>(settings.llm.protocol ?? 'openai')
   const [apiKey, setApiKey] = useState(settings.llm.api_key)
   const [model, setModel] = useState(settings.llm.model)
   const [visionModel, setVisionModel] = useState(settings.llm.vision_model)
@@ -53,6 +47,7 @@ export default function FirstRunSetup({ settings, onSettingsSaved, onComplete }:
   const selectPreset = (preset: typeof presets[number]) => {
     if (preset.base_url !== baseUrl) setApiKey('')
     setBaseUrl(preset.base_url)
+    setProtocol(preset.protocol)
     setModel(preset.model)
     setVisionModel(preset.vision_model)
     setTestResult('')
@@ -63,7 +58,7 @@ export default function FirstRunSetup({ settings, onSettingsSaved, onComplete }:
     setTestResult('')
     setError('')
     try {
-      const result = await api.testModel({ base_url: baseUrl, api_key: apiKey, model })
+      const result = await api.testModel({ base_url: baseUrl, api_key: apiKey, model, protocol })
       setTestResult(`连接成功 · ${result.model} · ${result.latency_ms} ms`)
     } catch (cause) {
       setError(errMsg(cause))
@@ -78,7 +73,7 @@ export default function FirstRunSetup({ settings, onSettingsSaved, onComplete }:
     try {
       if (save) {
         const patch: SettingsPatch = {
-          llm: { base_url: baseUrl, api_key: apiKey, model, vision_model: visionModel },
+          llm: { base_url: baseUrl, api_key: apiKey, model, protocol, vision_model: visionModel },
           appearance: { theme },
         }
         onSettingsSaved(await api.putSettings(patch))
@@ -118,11 +113,14 @@ export default function FirstRunSetup({ settings, onSettingsSaved, onComplete }:
 
     {step === 1 && <div className="first-run-config">
       <section className="first-run-model-section">
-        <div className="first-run-section-heading"><div><h2>连接模型</h2><p>兼容 OpenAI Chat Completions 的服务都可以使用。</p></div></div>
+        <div className="first-run-section-heading"><div><h2>连接模型</h2><p>选择服务商预设，或填写兼容服务的连接信息。</p></div></div>
         <div className="first-run-presets" aria-label="模型服务商">
-          {presets.map(preset => <button type="button" key={preset.name} className={baseUrl === preset.base_url ? 'active' : ''} aria-pressed={baseUrl === preset.base_url} onClick={() => selectPreset(preset)}>{preset.name}</button>)}
+          {presets.map(preset => <button type="button" key={preset.name} className={baseUrl === preset.base_url && protocol === preset.protocol ? 'active' : ''} aria-pressed={baseUrl === preset.base_url && protocol === preset.protocol} onClick={() => selectPreset(preset)}>{preset.name}</button>)}
         </div>
-        <Field label="服务地址 Base URL"><input autoComplete="url" value={baseUrl} onChange={event => { if (event.target.value !== baseUrl) setVisionModel(''); setBaseUrl(event.target.value); setTestResult('') }}/></Field>
+        <Field label="模型协议"><select value={protocol} onChange={event => { setProtocol(event.target.value as ModelProtocol); setTestResult('') }}>
+          {protocolOptions.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+        </select></Field>
+        <Field label="服务地址 Base URL" hint={protocolHints[protocol]}><input autoComplete="url" value={baseUrl} onChange={event => { if (event.target.value !== baseUrl) { setVisionModel(''); setApiKey('') } setBaseUrl(event.target.value); setTestResult('') }}/></Field>
         <Field label="API Key" hint="密钥保存在本机。Ollama 等本地服务可留空。"><Secret value={apiKey} onChange={setApiKey}/></Field>
         <Field label="主模型" hint="模型需支持工具调用。"><input autoComplete="off" value={model} onChange={event => { setModel(event.target.value); setTestResult('') }}/></Field>
         <div className="first-run-test"><button type="button" className="btn" disabled={testing || !baseUrl || !model} onClick={() => void testConnection()}>{testing ? <LoaderCircle size={15} className="spin"/> : <Zap size={15}/>}测试连接</button><span role="status">{testResult}</span></div>

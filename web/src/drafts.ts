@@ -38,8 +38,11 @@ function validAttachments(items: unknown): items is DraftAttachment[] {
   return items.every(item => {
     if (!object(item) || !text(item.key, 500) || !text(item.name, 1000) || keys.has(item.key)) return false
     keys.add(item.key)
+    if (item.effectUsage !== undefined && !text(item.effectUsage, 240)) return false
     if (item.kind === 'upload') return typeof File !== 'undefined' && item.file instanceof File && item.file.size <= 20 * 1024 * 1024
-    return text(item.ref, 4000) && (item.kind === 'file' || item.kind === 'asset' && ['image', 'model', 'video', 'audio', 'file'].includes(String(item.assetKind)))
+      && (item.pixelEffect === undefined || object(item.pixelEffect) && item.pixelEffect.format === 'pixelfx-spritesheet' && item.pixelEffect.version === 1)
+    return text(item.ref, 4000) && (item.kind === 'file' || item.kind === 'asset' && ['image', 'model', 'video', 'audio', 'file'].includes(String(item.assetKind))
+      && (item.effect === undefined || item.effect === true && item.assetKind === 'image'))
   })
 }
 export function isPlaytestDraft(value: unknown): value is PlaytestDraft {

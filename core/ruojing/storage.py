@@ -28,6 +28,7 @@ from pathlib import Path
 
 from .events import now
 from .paths import filesystem_path
+from .quality import PROFILES
 from .run_status import ACTIVE, EXECUTING
 from .task_changes import notify as notify_game_change
 
@@ -283,8 +284,8 @@ class Storage:
                         parent_directory: str = "", source_directory: str = "", creation_stage: str | None = None,
                         validation_brief: dict | None = None) -> dict:
         """Choose a stable identity and location before creating any resource."""
-        if quality not in {"high", "medium", "low"}:
-            raise ValueError("制作质量须为 high、medium 或 low")
+        if quality not in PROFILES:
+            raise ValueError("未知制作质量")
         from .iteration import STAGES, ValidationBrief
         if creation_stage is not None and creation_stage not in STAGES:
             raise ValueError("请选择有效的创作阶段")

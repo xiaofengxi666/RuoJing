@@ -1,8 +1,11 @@
 """用户附件：上传进资产库，运行时引用资产与工程文件并写入专家的系统提示。"""
 import asyncio
 import base64
+import hashlib
+import json
 
 from test_api import client
+from test_pixel_effects import SHEET, atlas
 
 PNG = base64.b64encode(b"\x89PNG\r\n\x1a\n" + b"\0" * 32).decode()
 
@@ -53,3 +56,48 @@ def test_run_attachments_are_validated_and_reach_the_expert_prompt(tmp_path, mon
         assert seen and "# 用户附件" in seen[0] and asset["id"] in seen[0]
         assert "请用 view_image 查看" in seen[0] and "工程文件 src/main.js" in seen[0]
         http.post(f"/api/runs/{run['id']}/cancel")
+
+
+def test_submitted_effect_preserves_its_playback_trigger_and_legacy_attachment_identity(tmp_path, monkeypatch):
+    with client(tmp_path, monkeypatch) as http:
+        seen = []
+
+        async def hold(messages, *args, **kwargs):
+            seen.append(messages[0]['content'])
+            await asyncio.Event().wait()
+
+        http.app.state.services.model.chat = hold
+        pid = http.post('/api/projects', json=dict(name='特效关联', engine='web', dimension='3d')).json()['id']
+        uploads = f'/api/projects/{pid}/uploads'
+        effect = http.post(uploads, json=dict(name='portal.png', data=atlas(), pixel_effect=SHEET)).json()
+        image = http.post(uploads, json=dict(name='hero.png', data=PNG)).json()
+        url = f'/api/projects/{pid}/runs'
+        trigger = '传送门开启后在入口持续播放'
+        request = dict(prompt='给遗迹加入入口反馈', mode='expert', role='web_engineer')
+        assert http.post(url, json={**request, 'attachments': [dict(kind='asset', ref=image['id'], effect_usage=trigger)]}).status_code == 400
+        assert http.post(url, json={**request, 'attachments': [dict(kind='file', ref='src/main.js', effect_usage=trigger)]}).status_code == 400
+
+        ref = dict(kind='asset', ref=effect['id'])
+        response = http.post(url, json={**request, 'request_id': 'fx-trigger', 'attachments': [{**ref, 'effect_usage': trigger}]})
+        assert response.status_code == 200, response.text
+        run = response.json()
+        assert run['attachments'][0]['effect_usage'] == trigger
+        assert run['attachments'][0]['pixel_effect']['effect_id'] == SHEET['effect_id']
+        assert run['attachments'][0]['pixel_effect']['loop'] is True
+        assert http.post(url, json={**request, 'request_id': 'fx-trigger', 'attachments': [ref]}).status_code == 409
+        for _ in range(50):
+            if seen:
+                break
+            asyncio.run(asyncio.sleep(.05))
+        assert seen and all(value in seen[0] for value in (trigger, effect['id'], '同名动画 JSON', '实际玩法事件'))
+        http.post(f"/api/runs/{run['id']}/cancel")
+
+        # Historical requests with an attached image stored only kind and ref.
+        legacy = {**request, 'team_id': None, 'skill_ids': None, 'quality': None, 'review_plan': False,
+                  'goal_mode': False, 'knowledge_enabled': True, 'attachments': [dict(kind='asset', ref=image['id'])],
+                  'workflow': 'auto', 'workflow_steps': [], 'production_route': None}
+        expected = hashlib.sha256(json.dumps(legacy, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+        original = http.post(url, json={**legacy, 'request_id': 'legacy-image'}).json()
+        assert original['submission']['fingerprint'] == expected
+        assert http.post(url, json={**legacy, 'request_id': 'legacy-image'}).json()['id'] == original['id']
+        http.post(f"/api/runs/{original['id']}/cancel")

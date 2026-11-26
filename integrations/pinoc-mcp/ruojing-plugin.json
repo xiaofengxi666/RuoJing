@@ -1,0 +1,26 @@
+{
+  "name": "PINOC MCP",
+  "description": "在若境中使用 PINOC 动作库及 JST-2 的角色、动作和场景生成。首次使用需在浏览器完成 Google 授权。",
+  "version": "1.0.0",
+  "mcp_servers": [
+    {
+      "name": "PINOC MCP",
+      "description": "浏览 PINOC 动作库，生成 3D 角色、动作和场景。首次测试连接时在浏览器完成 Google 授权。",
+      "transport": "stdio",
+      "command": "npx",
+      "args": [
+        "--yes",
+        "--prefer-offline",
+        "--registry=https://registry.npmjs.org/",
+        "mcp-remote@0.17.1",
+        "https://pinoc.mcp.viggle.ai/mcp",
+        "--transport",
+        "http-only",
+        "--ipv4",
+        "--auth-timeout",
+        "180"
+      ],
+      "roles": ["modeler", "motion_designer"]
+    }
+  ]
+}

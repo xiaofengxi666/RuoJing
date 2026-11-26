@@ -11,10 +11,12 @@ import shutil
 import signal
 import subprocess
 from contextlib import asynccontextmanager
+from urllib.parse import urlsplit
 
 import httpx
 
 from . import __version__
+from .bundled import node_mcp_command
 from .engines.base import _kill_tree
 from .process_env import child_environment
 
@@ -80,9 +82,12 @@ async def peer(config):
                    if os.name == "nt" else {"start_new_session": True})
         env = child_env(config)
         # Windows 上 npx/uvx 是 .cmd，需按 PATHEXT 解析成完整路径才能直接启动。
-        command = shutil.which(config["command"], path=env.get("PATH")) or config["command"]
+        bundled = node_mcp_command(config, env)
+        command, args = bundled or (
+            shutil.which(config["command"], path=env.get("PATH")) or config["command"], config["args"],
+        )
         process = await asyncio.create_subprocess_exec(
-            command, *config["args"], stdin=asyncio.subprocess.PIPE,
+            command, *args, stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
             env=env, limit=LIMIT, **options)
 
@@ -114,7 +119,8 @@ async def peer(config):
             await _stop(process)
     else:
         headers = {**config["headers"], "Accept": "application/json, text/event-stream"}
-        async with httpx.AsyncClient(timeout=30, follow_redirects=False) as client:
+        loopback = urlsplit(config["url"]).hostname in {"127.0.0.1", "localhost", "::1"}
+        async with httpx.AsyncClient(timeout=30, follow_redirects=False, trust_env=not loopback) as client:
             async def send(message):
                 def received(item):
                     result = checked(item)
@@ -161,9 +167,9 @@ async def peer(config):
                         pass
 
 
-async def exchange(config, method, params=None):
+async def exchange(config, method, params=None, *, timeout=60):
     try:
-        async with asyncio.timeout(60), peer(config) as send:
+        async with asyncio.timeout(timeout), peer(config) as send:
             initial = await send({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
                 "protocolVersion": PROTOCOL, "capabilities": {"extensions": {"io.modelcontextprotocol/ui": {"mimeTypes": [APP_MIME]}}},
                 "clientInfo": {"name": "ruojing", "version": __version__}}})
@@ -189,7 +195,7 @@ async def exchange(config, method, params=None):
     except MCPError:
         raise
     except TimeoutError:
-        raise MCPTimeout("MCP 调用超时（上限 60 秒），执行结果未确认，请先检查实际状态") from None
+        raise MCPTimeout(f"MCP 调用超时（上限 {timeout} 秒），执行结果未确认，请先检查实际状态") from None
     except httpx.TimeoutException:
         raise MCPTimeout("MCP 传输超时，执行结果未确认，请先检查实际状态与网络") from None
     except httpx.HTTPStatusError as error:
@@ -197,4 +203,4 @@ async def exchange(config, method, params=None):
     except httpx.HTTPError as error:
         raise MCPError(f"MCP 传输失败（{type(error).__name__}），请检查服务地址、命令、鉴权和网络") from None
     except Exception:
-        raise MCPError("MCP 连接或调用失败，请检查服务地址、命令、鉴权和网络（超时上限 60 秒）") from None
+        raise MCPError(f"MCP 连接或调用失败，请检查服务地址、命令、鉴权和网络（超时上限 {timeout} 秒）") from None

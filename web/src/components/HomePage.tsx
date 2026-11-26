@@ -37,6 +37,7 @@ import CreationCapabilities, { CreationModeSelect } from './CreationCapabilities
 import type { GenerationOptions } from '../types'
 import WorkflowSteps from './WorkflowSteps'
 import QualitySelector from './QualitySelector'
+import { selectableQuality } from '../production-quality'
 import CreationStageSelect from './CreationStageSelect'
 import ValidationBriefEditor from './ValidationBriefEditor'
 import { briefError, normalizeBrief } from '../iteration'
@@ -226,7 +227,7 @@ export default function HomePage({ projects, busy, onStart, onOpenProject, onPro
   const [engineId, setEngineId] = useState(() => initialTeam?.engine ?? localStorage.getItem(HOME_ENGINE_KEY) ?? '')
   const [teamId, setTeamId] = useState(initialTeam?.id ?? '')
   const [dimension, setDimension] = useState<Dimension>(() => (localStorage.getItem(HOME_DIMENSION_KEY) as Dimension | null) ?? '2d')
-  const [quality, setQuality] = useState<GameQuality>(() => (localStorage.getItem(HOME_QUALITY_KEY) as GameQuality | null) ?? 'high')
+  const [quality, setQuality] = useState<GameQuality>(() => selectableQuality(localStorage.getItem(HOME_QUALITY_KEY)))
   const hasSavedQuality = useRef(localStorage.getItem(HOME_QUALITY_KEY) !== null)
   const qualityInitialized = useRef(false)
   const [mode, setMode] = useState<RunMode>(() => initialTeam ? 'team' : (localStorage.getItem(HOME_MODE_KEY) as RunMode | null) ?? 'agent')
@@ -257,7 +258,7 @@ export default function HomePage({ projects, busy, onStart, onOpenProject, onPro
   // Initialize once; a later metadata refresh must not overwrite an in-progress idea.
   useEffect(() => {
     if (!settings || qualityInitialized.current) return
-    if (!hasSavedQuality.current) setQuality(settings.creation.quality ?? 'high')
+    if (!hasSavedQuality.current) setQuality(selectableQuality(settings.creation.quality))
     qualityInitialized.current = true
   }, [settings])
 
@@ -328,7 +329,7 @@ export default function HomePage({ projects, busy, onStart, onOpenProject, onPro
     onRole: setRole, onTeam: value => { setTeamId(value); if (value && workflow === 'direct') setWorkflow('auto') } })
   const runMode = useRunModeMenu(mode === 'auto' || mode === 'team', busy)
   const knowledge = useKnowledgeToggle(busy)
-  const attachments = useAttachments({ disabled: busy })
+  const attachments = useAttachments({ disabled: busy, effects: { dimension, context: prompt } })
   const runtimeIssue = runtimeBudgetIssue(runtime, settings?.agent.max_run_tokens, validationBrief?.max_tokens)
   const routeIssue = productionRouteIssue(productionRoute, mode, role)
     || ((mode === 'team' || mode === 'auto') && !teamId && expertRoles !== null
@@ -558,6 +559,7 @@ export default function HomePage({ projects, busy, onStart, onOpenProject, onPro
         {runtimeIssue && <p role="alert">{runtimeIssue}</p>}
         {skillMenu && <HomeSkillMenu skills={skillMatches} loading={skillsLoading} error={skillsError} selectedId={skillId} busy={busy} onSelect={s => chooseSkill(s)} onRetry={() => void loadSkills()} query={skillMenu.query} index={skillIndex} onQuery={query => setSkillMenu({ query, index: 0 })} onIndex={index => setSkillMenu(current => current ? { ...current, index } : null)} onKeys={skillKeys} onAuto={autoSkills} onManage={manageSkills}/>}
       </form>
+      {attachments.effectPicker}
       <div className="composer-foot" id="creation-hint">
         {advanced && status.map((s) => (
           <span key={s.name} className={s.ok ? 'online' : ''}>

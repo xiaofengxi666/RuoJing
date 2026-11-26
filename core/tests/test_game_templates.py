@@ -1,4 +1,5 @@
 """Template round trips use isolated, explicitly synthetic acceptance records and models."""
+import asyncio
 import json
 import urllib.request
 
@@ -6,7 +7,9 @@ import pytest
 
 from conftest import FakeModel, creator_client, reply
 from ruojing.events import now
+from ruojing.runtime.tools import ToolContext
 from ruojing.storage import new_id
+from ruojing.tools.builtin import NoArgs, ReadFileArgs, read_file, read_project
 from ruojing.usage import UsageLedger
 from ruojing.workspaces import WorkspaceSkillInput
 
@@ -78,6 +81,50 @@ def test_builtin_godot_template_is_listed_and_copied_as_an_independent_project(c
     assert (copied / "project.godot").is_file()
     assert (copied / "scenes/main.tscn").is_file()
     assert (copied / "scripts/main.gd").is_file()
+
+
+def test_port_uses_target_scaffold_and_independent_source_reference(creator):
+    services = creator.app.state.services
+    store = services.storage
+    source, version, _ = accepted_source(creator)
+    template = save_template(creator, source, version)
+    response = creator.post(f"/api/templates/{template['id']}/remix", json={
+        "name": "港口改编", "target_engine": "cocos", "values": {"theme": "港口"}, "changes": "加入第二关"})
+    assert response.status_code == 201, response.text
+    project, prompt = response.json()["project"], response.json()["prompt"]
+    pid = project["id"]
+    assert (project["engine"], project["dimension"]) == ("cocos", "2d")
+    assert all(text in prompt for text in ("Cocos Creator", "港口", "加入第二关"))
+    assert project["template_source"]["source_revision"] == version["revision"]
+    assert "assets/scripts/GameRoot.ts" in store.list_game_files(pid)
+    assert "index.html" not in store.list_game_files(pid)
+    assert store.list_runs(pid) == [] and not store.history.list(pid)[0]["accepted"]
+
+    store.delete_project(source["id"])
+    assert creator.delete(f"/api/templates/{template['id']}").status_code == 204
+    context = ToolContext(services, pid, role="producer")
+    reference = asyncio.run(read_project(context, NoArgs()))["template_reference"]
+    assert reference["engine"] == "web" and reference["instructions"] == template["instructions"]
+    def read_source(path, **options):
+        return asyncio.run(read_file(context, ReadFileArgs(path=path, source="template", **options)))
+    assert "src/config.js" in read_source(".")
+    assert "forest" in read_source("src/config.js", limit=1)
+    assert read_source("assets/pixel.bin")["size"] == 3
+    assert not context.state.get("file_revisions")
+
+
+def test_port_checks_target_dimension_before_creation_and_supports_explicit_2d_adaptation(creator):
+    url = "/api/templates/tpl_00000000a11a/remix"
+    for body in ({"target_engine": "missing"}, {"target_engine": "aot"}):
+        assert creator.post(url, json={"name": "校验目标", **body}).status_code == 422
+    assert creator.get("/api/projects").json() == []
+    result = creator.post(url, json={"name": "港区平面版", "target_engine": "aot", "target_dimension": "2d"})
+    assert result.status_code == 201, result.text
+    project = result.json()["project"]
+    assert project["dimension"] == "2d" and project["engine"] == "aot"
+    assert "Godot 4 3D" in result.json()["prompt"] and "2D 游戏" in result.json()["prompt"]
+    files = creator.app.state.services.storage.list_game_files(project["id"])
+    assert "Cargo.toml" in files and "project.godot" not in files
 
 
 def test_template_survives_source_changes_and_deletion_and_copies_exact_bytes(creator):

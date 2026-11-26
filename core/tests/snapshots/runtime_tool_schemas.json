@@ -1811,6 +1811,45 @@
   },
   {
     "function": {
+      "description": "朗读台词或旁白，使用配置的语音服务合成音频并保存为项目资产。",
+      "name": "generate_speech",
+      "parameters": {
+        "additionalProperties": false,
+        "properties": {
+          "provider": {
+            "anyOf": [
+              {
+                "enum": [
+                  "fishaudio",
+                  "minimax",
+                  "volcengine",
+                  "qwentts"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "text": {
+            "description": "要朗读的台词或旁白",
+            "maxLength": 10000,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "type": "object"
+      }
+    },
+    "type": "function"
+  },
+  {
+    "function": {
       "description": "【完全访问】读取本机非凭据文件，返回文本行号与内容版本，二进制仅返回元数据。",
       "name": "host_read_file",
       "parameters": {
@@ -2676,6 +2715,15 @@
           },
           "path": {
             "description": "相对游戏工程根目录的路径，如 scripts/player.gd",
+            "type": "string"
+          },
+          "source": {
+            "default": "game",
+            "description": "game 读取制作中的工程。template 读取跨引擎制作的原版参考，路径 . 表示目录清单",
+            "enum": [
+              "game",
+              "template"
+            ],
             "type": "string"
           }
         },

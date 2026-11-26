@@ -1,7 +1,6 @@
 import { accessExpired, accessHeaders } from './access'
 import { ApiError, coreUrl, request } from './api'
-import type { Skill } from './types'
-import type { MarketAccount, MarketAsset, MarketConfig, MarketLoginStatus, MarketPage, MarketPreview, MarketPublish, MarketUpdate } from './skill-market'
+import type { ExpertMapping, MarketAccount, MarketAsset, MarketConfig, MarketInstalled, MarketLoginStatus, MarketPage, MarketPreview, MarketPublish, MarketUpdate } from './skill-market'
 
 const base = '/api/skill-market'
 const selection = (asset_id: string, version: string) => ({ asset_id, version })
@@ -15,8 +14,9 @@ export const marketApi = {
   search: (params: Record<string, string>) => request<MarketPage>('GET', base + '/assets?' + new URLSearchParams(params)),
   detail: (id: string, version: string) => request<MarketAsset>('GET', base + '/assets/' + encodeURIComponent(id) + '/versions/' + encodeURIComponent(version)),
   preview: (id: string, version: string) => request<MarketPreview>('POST', base + '/preview', selection(id, version)),
-  install: (preview: MarketPreview, expected_version?: number) => request<Skill>('POST', base + '/install', {
-    ...selection(preview.asset_id, preview.version), market_url: preview.market_url, sha256: preview.sha256, expected_version,
+  install: (preview: MarketPreview, expected_version?: number, expert?: ExpertMapping) => request<MarketInstalled>('POST', base + '/install', {
+    ...selection(preview.asset_id, preview.version), market_url: preview.market_url, sha256: preview.sha256,
+    kind: preview.kind, expected_version, expert,
   }),
   updates: () => request<MarketUpdate[]>('POST', base + '/updates'),
   publish: (body: MarketPublish) => request<{ asset_id?: string; plugin_id?: string; version: string; publish_result?: string; status?: string; visibility?: string; deduplicated?: boolean }>('POST', base + '/publish', body),

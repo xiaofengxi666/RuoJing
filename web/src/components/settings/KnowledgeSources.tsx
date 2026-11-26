@@ -139,7 +139,7 @@ export default function KnowledgeSources({ projects, onChange }: { projects: Pro
       </div>}
       {source.detached_paths.length > 0 && <details className="knowledge-source-result"><summary>{source.detached_paths.length} 个文件已停止同步</summary>{source.detached_paths.map(path => <div className="knowledge-source-issue" key={path}><strong>{path}</strong><div><button className="btn small" disabled={!!busy || running} onClick={() => void act(source, () => api.resolveKnowledgeSource(source, path, 'resume'), '文件已重新纳入同步，点击“立即同步”检查最新变化。')}>重新纳入同步</button></div></div>)}</details>}
     </article>)}
-    {!!sources.length && <p className="pref-hint">手动或定时同步，不调用模型。关闭“用于新任务”仍可同步和阅读；任务输入区的“+”可单独关闭本次知识库使用。已启动任务继续使用原版本。</p>}
+    {!!sources.length && <p className="pref-hint">手动或定时同步，不调用模型。关闭“用于新任务”仍可同步和阅读。在任务输入区的“+”菜单中可为本次任务开启知识库。已启动任务继续使用原版本。</p>}
     {form && <Modal wide title="添加资料来源" onClose={close} footer={<><button className="btn" disabled={!!busy} onClick={close}>取消</button><button className="btn primary" disabled={!!busy || !form.name.trim() || (form.provider === 'local' ? !form.root_dir.trim() : form.provider === 'feishu' || form.provider === 'juejin' ? !form.article_urls.some(url => url.trim()) && !form.author_url.trim() : !form.url.trim() || (form.provider === 'atomgit' && !form.ref.trim()))} onClick={() => void create()}>{busy ? '添加中…' : '添加来源'}</button></>}>
       {formError && <Failure error={formError}/>}<fieldset className="pref-fieldset" disabled={!!busy}>
         <Field label="来源名称"><input autoFocus maxLength={80} placeholder="例如：像素游戏制作资料" value={form.name} onChange={e => change({ name: e.target.value })}/></Field>

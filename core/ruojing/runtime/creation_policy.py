@@ -75,6 +75,8 @@ def creator_role(roles: dict[str, Role], engine: str) -> Role:
     sources = [engineer_for(engine), "artist", "modeler"]
     excluded = {"submit_plan", "delegate_task", "report_qa", "report_experience", "report_peer_review", "read_notes", "post_note"}
     tools = list(dict.fromkeys(tool for identity in sources for tool in roles[identity].tools if tool not in excluded))
+    if "sound_designer" in roles and "generate_speech" in roles["sound_designer"].tools and "generate_speech" not in tools:
+        tools.append("generate_speech")
     return Role(id="agent", name="创作智能体", title="单智能体创作", description="独立制作与自测",
                 tools=tools, prompt=AGENT_PROMPT, color="#8b9bb4")
 

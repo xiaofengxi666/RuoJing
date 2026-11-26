@@ -115,6 +115,7 @@ try {
   await clickText('.modal button', '添加来源')
   await waitFor('document.querySelectorAll(".knowledge-source-card").length === 1')
   const sync = async expected => {
+    await waitFor(`document.querySelector('.knowledge-source-controls button:enabled')?.textContent.includes('立即同步')`)
     await clickText('.knowledge-source-controls button', '立即同步')
     await waitFor(`!document.querySelector('.knowledge-source-controls button').disabled && ${text('.knowledge-source-card')}.includes(${JSON.stringify(expected)})`)
   }
@@ -347,9 +348,16 @@ try {
   await browser.screenshot(path.join(output, 'run-context-mobile.png'))
   mark('390px layout has no page overflow with the knowledge catalog open')
 
+  const knowledgeChip = '.revise-composer button[aria-label="移除 知识库"]'
+  assert.equal(await evaluate(`!!document.querySelector('${knowledgeChip}')`), false)
   await click('.revise-composer .plus-trigger')
   await clickText('[role="menuitemcheckbox"]', '使用知识库')
-  assert.equal(await evaluate(`!!document.querySelector('.revise-composer button[aria-label="移除 知识库"]')`), false)
+  assert.ok(await evaluate(`!!document.querySelector('${knowledgeChip}')`))
+  await click('.rail button[aria-label="我的项目"]')
+  await waitFor('!!document.querySelector(".project-card")')
+  await click('.project-card')
+  await waitFor(`!!document.querySelector('textarea[aria-label="给专家团的需求"]:enabled')`)
+  assert.equal(await evaluate(`!!document.querySelector('${knowledgeChip}')`), false)
   await setValue('textarea[aria-label="给专家团的需求"]', '介绍已有制作规范，本次不使用知识库')
   await click('button[aria-label="发送给专家团"]')
   await waitFor(`${text('details.run-context')}.includes('本次未启用知识库')`)

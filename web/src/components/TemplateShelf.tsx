@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from 'react'
 import { CopyPlus, Layers, LoaderCircle, Play, RefreshCw, Search, Trash2 } from 'lucide-react'
 import { errMsg } from '../api'
+import { useMeta } from '../meta'
 import { templateApi, templateSize, type GameTemplate } from '../template-api'
-import type { Project } from '../types'
+import type { EngineId, Project } from '../types'
 import { engineShort, useToast } from '../ui'
 import Modal from './Modal'
 import './game-templates.css'
@@ -10,6 +11,11 @@ import './game-templates.css'
 function RemixDialog({ template, onClose, onCreated }: {
   template: GameTemplate; onClose: () => void; onCreated: (project: Project, prompt?: string) => void
 }) {
+  const { engines } = useMeta()
+  const [engineId, setEngineId] = useState(template.engine)
+  const engine = engines.find(item => item.id === engineId)
+  const porting = engineId !== template.engine
+  const dimension = porting && engine && !engine.dimensions.includes(template.dimension) ? engine.dimensions[0] : template.dimension
   const [name, setName] = useState(`${template.name.slice(0, 70)} · 新作品`)
   const [values, setValues] = useState<Record<string, string>>(() => Object.fromEntries(template.customizations.map(item => [item.key, item.default_value])))
   const [changes, setChanges] = useState('')
@@ -20,7 +26,7 @@ function RemixDialog({ template, onClose, onCreated }: {
     if (busy) return
     setBusy(true); setError('')
     try {
-      const result = await templateApi.remix(template.id, { name, values, changes, include_skills: includeSkills })
+      const result = await templateApi.remix(template.id, { name, target_engine: engineId, target_dimension: dimension, values, changes, include_skills: includeSkills })
       onCreated(result.project, result.prompt)
     } catch (e) { setError(errMsg(e)) }
     finally { setBusy(false) }
@@ -30,15 +36,23 @@ function RemixDialog({ template, onClose, onCreated }: {
   </>}>
     <div className="template-editor template-remix">
       <p>{template.description}</p>
-      <p className="template-source-note">{engineShort(template.engine)} · {template.dimension.toUpperCase()} · {template.file_count} 个文件。复制工程不调用模型。</p>
+      <p className="template-source-note">原版工程 · {engineShort(template.engine)} · {template.dimension.toUpperCase()} · {template.file_count} 个文件</p>
       <fieldset disabled={busy}>
         <label>新项目名称<input value={name} maxLength={80} onChange={event => setName(event.target.value)}/></label>
+        <label>制作引擎<select value={engineId} onChange={event => setEngineId(event.target.value as EngineId)}>
+          {!engines.some(item => item.id === template.engine) && <option value={template.engine}>{engineShort(template.engine)}（模板原引擎）</option>}
+          {engines.map(item => <option key={item.id} value={item.id}>{item.name}{item.id === template.engine ? '（模板原引擎）' : ''}</option>)}
+        </select></label>
+        <p className="muted" role="status">{porting
+          ? `将创建 ${engine?.name ?? engineShort(engineId)} 的 ${dimension.toUpperCase()} 起始工程。发送制作需求后，专家团会参考原版实现玩法。`
+          : '直接复制模板工程。填写改造要求后，可在新项目中发送给专家团。'}
+          {dimension !== template.dimension && ` 当前引擎支持 ${dimension.toUpperCase()}，原版玩法将按此维度改编。`}
+          {engine && !engine.available && ' 本机工具链就绪后可构建运行。'}</p>
         {template.customizations.map(item => <label key={item.key}>{item.label}<input value={values[item.key] ?? ''} maxLength={600} onChange={event => setValues({ ...values, [item.key]: event.target.value })}/>{item.description && <small className="muted">{item.description}</small>}</label>)}
-        <label>其他改造要求<textarea rows={3} value={changes} maxLength={2000} placeholder="例如：替换为太空主题，保留原有操作方式。留空可直接试玩原版。" onChange={event => setChanges(event.target.value)}/></label>
+        <label>其他改造要求<textarea rows={3} value={changes} maxLength={2000} placeholder="例如，把场景改为太空站，保留原有操作方式。" onChange={event => setChanges(event.target.value)}/></label>
         {!!template.skills.length && <label className="template-checkbox"><input type="checkbox" checked={includeSkills} onChange={event => setIncludeSkills(event.target.checked)}/><span><strong>复制关联的 {template.skills.length} 个 Skill</strong><small>{template.skills.map(skill => `${skill.name} v${skill.source_version}`).join('、')}，在新项目中按需加载。</small></span></label>}
       </fieldset>
       {template.instructions && <details className="template-instructions"><summary>查看复用与验收说明</summary><p>{template.instructions}</p></details>}
-      <p className="muted">先复制已保存的游戏。填写的改造要求会放进新项目的需求框，发送后才调用专家修改；修改完成后需重新验收。</p>
       {error && <p className="template-error" role="alert">{error}</p>}
     </div>
   </Modal>
@@ -105,7 +119,7 @@ export default function TemplateShelf({ busy, onCreated }: { busy: boolean; onCr
     </>}
     {remixing && <RemixDialog key={remixing.id} template={remixing} onClose={() => setRemixing(null)} onCreated={(project, prompt) => {
       setRemixing(null)
-      notify(prompt ? '独立项目已创建，改造要求已放入需求框。' : '独立项目已创建，可以直接试玩或继续修改。')
+      notify(prompt ? `${engineShort(project.engine)} 工程已创建，制作需求已填好。` : '独立项目已创建。')
       onCreated(project, prompt)
     }}/>}
     {previewed && <Modal wide title={previewed.name} className="template-modal" onClose={() => setPreviewed(null)} footer={<>

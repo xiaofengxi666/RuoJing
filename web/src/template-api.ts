@@ -1,5 +1,5 @@
 import { request } from './api'
-import type { Project, ProjectVersion, Skill, SkillFields } from './types'
+import type { Dimension, EngineId, Project, ProjectVersion, Skill, SkillFields } from './types'
 
 export type TemplateCustomization = { key: string; label: string; description: string; default_value: string }
 export type TemplateFields = {
@@ -11,7 +11,7 @@ export type TemplateFields = {
 }
 export type TemplateSelection = { source_version_id: string; expected_revision: string }
 export type GameTemplate = TemplateFields & {
-  id: string; created_at: string; engine: string; dimension: '2d' | '3d'; file_count: number; size: number; is_builtin: boolean
+  id: string; created_at: string; engine: EngineId; dimension: Dimension; file_count: number; size: number; is_builtin: boolean
   source: { kind: 'project' | 'builtin'; project_id: string; project_name: string; version_id: string; run_id: string | null; revision: string; accepted: boolean }
   skills: (SkillFields & { source_id: string; source_version: number })[]
 }
@@ -26,7 +26,7 @@ export const templateApi = {
     request<GameTemplate>('POST', `/api/projects/${enc(pid)}/templates`, body),
   draft: (pid: string, body: TemplateSelection) => request<TemplateDraft>('POST', `/api/projects/${enc(pid)}/templates/draft`, body),
   preview: (id: string) => request<{ url: string }>('GET', `/api/templates/${enc(id)}/preview`),
-  remix: (id: string, body: { name: string; values: Record<string, string>; changes: string; include_skills: boolean }) =>
+  remix: (id: string, body: { name: string; target_engine?: EngineId; target_dimension?: Dimension; values: Record<string, string>; changes: string; include_skills: boolean }) =>
     request<{ project: Project; prompt: string }>('POST', `/api/templates/${enc(id)}/remix`, body),
   remove: (id: string) => request<void>('DELETE', `/api/templates/${enc(id)}`),
 }

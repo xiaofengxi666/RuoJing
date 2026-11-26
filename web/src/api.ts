@@ -39,6 +39,7 @@ import type {
   RuoEvent,
   Settings,
   SettingsPatch,
+  SpeechProvider,
   SteeringInput,
   StorageInfo,
   Skill, SkillFields, SkillInputValues, Knowledge, KnowledgeFields, RunContext, KnowledgeSource, KnowledgeSourceFields, KnowledgeSpace,
@@ -90,8 +91,8 @@ async function requestResponse(method: string, path: string, body?: unknown, sig
   return res
 }
 
-export async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
-  const res = await requestResponse(method, path, body)
+export async function request<T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
+  const res = await requestResponse(method, path, body, signal)
   if (res.status === 204) return undefined as T
   const text = await res.text()
   return (text ? JSON.parse(text) : undefined) as T
@@ -193,7 +194,11 @@ export const api = {
   defaultSettings: () => request<Settings>('GET', '/api/settings/defaults'),
   models: () => request<{ models: string[] }>('GET', '/api/settings/models'),
   putSettings: (patch: SettingsPatch) => request<Settings>('PUT', '/api/settings', patch),
-  testModel: (body: Pick<Settings['llm'], 'base_url' | 'api_key' | 'model'> & { role?: string }) => request<{ ok: boolean; latency_ms: number; model: string }>('POST', '/api/settings/model/test', body),
+  testModel: (body: Pick<Settings['llm'], 'base_url' | 'api_key' | 'model'> & { role?: string; protocol?: Settings['llm']['protocol'] }) => request<{ ok: boolean; latency_ms: number; model: string }>('POST', '/api/settings/model/test', body),
+  previewSpeech: async (text: string, provider: SpeechProvider, signal?: AbortSignal) =>
+    (await requestResponse('POST', '/api/settings/tts/preview', { text, provider }, signal)).blob(),
+  generateSpeech: (pid: string, text: string, provider?: SpeechProvider) =>
+    request<Asset>('POST', `/api/projects/${pid}/speech`, { text, provider }),
   skills: () => request<Skill[]>('GET', '/api/skills'),
   exportSkillHub: async (body: { skill: SkillFields; slug: string; author: string; version: string }): Promise<Blob> => {
     const response = await fetch(coreUrl('/api/skills/skillhub-export'), {
@@ -326,8 +331,12 @@ export const api = {
   /** data 为 base64（不含 data: 前缀）。 */
   uploadAsset: (pid: string, name: string, data: string, request_id?: string) => request<Asset>('POST', `/api/projects/${enc(pid)}/uploads`, { name, data, request_id }),
   importLocalModel: (pid: string, path: string, request_id: string) => request<Asset>('POST', `/api/projects/${enc(pid)}/imports/local-model`, { path, request_id }),
-  uploadPixelEffect: (pid: string, name: string, data: string, pixel_effect: import('./pixel-effects').PixelEffectSheet) =>
-    request<Asset>('POST', `/api/projects/${enc(pid)}/uploads`, { name, data, pixel_effect }),
+  uploadPixelEffect: (pid: string, name: string, data: string, pixel_effect: import('./pixel-effects').PixelEffectSheet, request_id?: string) =>
+    request<Asset>('POST', `/api/projects/${enc(pid)}/uploads`, { name, data, pixel_effect, request_id }),
+  recommendEffects: (body: import('./effect-requests').EffectContext & { presets: import('./effect-requests').EffectPreset[] }, signal?: AbortSignal) =>
+    request<{ matches: import('./effect-requests').EffectMatch[] }>('POST', '/api/effects/recommend', body, signal),
+  remixEffect: (body: import('./effect-requests').EffectContext & { preset: import('./effect-requests').EffectPreset; prompt: string }, signal?: AbortSignal) =>
+    request<{ composition: import('./effect-composition').EffectComposition; summary: string }>('POST', '/api/effects/remix', body, signal),
   composeCanvasEffect: (pid: string, body: { prompt: string; composition?: import('./effect-composition').EffectComposition | null; model_policy?: CanvasModelPolicy }) =>
     request<{ composition: import('./effect-composition').EffectComposition; summary: string }>('POST', `/api/projects/${enc(pid)}/canvas/effects/compose`, body),
   file: (pid: string, path: string) =>
@@ -431,13 +440,15 @@ export const api = {
     request<import('./types').CanvasGenerationJob>('POST', `/api/projects/${enc(pid)}/canvas/generations`, body),
   resumeCanvasGeneration: (pid: string, id: string) =>
     request<import('./types').CanvasGenerationJob>('POST', `/api/projects/${enc(pid)}/canvas/generations/${enc(id)}/resume`),
-  saveCanvas: (pid: string, doc: CanvasDoc, expected_revision: string | null) =>
-    request<{ revision: string }>('PUT', `/api/projects/${enc(pid)}/canvas`, { doc, expected_revision }),
+  saveCanvas: (pid: string, doc: CanvasDoc, expected_revision: string | null, expected_source_revision?: string) =>
+    request<{ revision: string }>('PUT', `/api/projects/${enc(pid)}/canvas`, { doc, expected_revision, expected_source_revision }),
   validateCanvas: (pid: string, doc: unknown) => request<{ doc: CanvasDoc }>('POST', `/api/projects/${enc(pid)}/canvas/validate`, { doc }),
   canvasBindings: (pid: string, expected_revision: string | null) => request<{ items: import('./types').CanvasBindingCheck[] }>('POST', `/api/projects/${enc(pid)}/canvas/bindings`, { expected_revision }),
   validateCanvasBinding: (pid: string, binding: import('./types').CanvasBinding, kind: 'number' | 'boolean') => request<{ binding: import('./types').CanvasBinding; value: number | boolean }>('POST', `/api/projects/${enc(pid)}/canvas/binding`, { binding, kind }),
   extractCanvas: (pid: string, model_policy?: CanvasModelPolicy) =>
     request<CanvasExtract>('POST', `/api/projects/${enc(pid)}/canvas/extract`, model_policy ? { model_policy } : undefined),
+  productionCanvas: (pid: string, known_revision?: string) =>
+    request<CanvasExtract | null>('POST', `/api/projects/${enc(pid)}/canvas/production`, { known_revision }),
   applyCanvas: (pid: string, changes: { id: string; file: string; anchor: string; kind: 'number' | 'boolean'; value: number | boolean }[], label?: string, expected_revision?: string | null) =>
     request<CanvasApplyResult>('POST', `/api/projects/${enc(pid)}/canvas/apply`, { changes, label, expected_revision }),
   assistCanvas: (pid: string, body: { instruction: string; nodes: CanvasNode[]; context: string; model_policy?: CanvasModelPolicy
@@ -446,7 +457,7 @@ export const api = {
   compileCanvas: (pid: string, node_ids: string[] = [], expected_revision?: string | null) =>
     request<CanvasCompile>('POST', `/api/projects/${enc(pid)}/canvas/compile`, { node_ids, expected_revision }),
   runCanvas: (pid: string, body: { node_ids?: string[]; expected_revision?: string | null; prompt?: string; team_id?: string; skill_ids?: string[]
-    quality?: 'low' | 'medium' | 'high'; knowledge_enabled?: boolean; review_plan?: boolean }) =>
+    quality?: GameQuality; knowledge_enabled?: boolean; review_plan?: boolean }) =>
     runSubmissions.submit(`/api/projects/${enc(pid)}/canvas/run`, body,
       submission => request<CanvasRunResult>('POST', `/api/projects/${enc(pid)}/canvas/run`, submission)),
 

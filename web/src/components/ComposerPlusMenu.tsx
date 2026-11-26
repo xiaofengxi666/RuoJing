@@ -142,7 +142,7 @@ export default function ComposerPlusMenu({ entries, disabled, onOpen, label = 'æ
         {entries.map(entry => {
           if (entry.kind === 'divider') return <div key={entry.id} className="plus-menu-divider" role="separator"/>
           if (entry.kind === 'action') return <button key={entry.id} type="button" role="menuitem" disabled={entry.disabled} tabIndex={-1}
-            className="plus-menu-item" title={entry.description} onMouseEnter={() => openSub(null)} onClick={() => { close(); entry.onClick() }}>
+            className="plus-menu-item" title={entry.description} onMouseEnter={() => openSub(null)} onClick={() => { close(true); entry.onClick() }}>
             <entry.icon size={16}/><span className="plus-menu-label"><strong>{entry.label}</strong>{entry.description && <small>{entry.description}</small>}</span>
           </button>
           if (entry.kind === 'toggle') return <button key={entry.id} type="button" role="menuitemcheckbox" aria-checked={entry.checked} disabled={entry.disabled} tabIndex={-1}

@@ -65,7 +65,7 @@ export type ProjectDoctorReport = {
   status: 'ok' | 'warn' | 'fail'
   checks: { id: string; name: string; status: 'ok' | 'warn' | 'fail'; detail: string; settings: DoctorSettings }[]
 }
-export type GameQuality = 'high' | 'medium' | 'low'
+export type GameQuality = 'medium' | 'high' | 'very_high' | 'maximum' | 'ultra' | 'low'
 
 export type EngineTargetStatus = {
   supported: boolean
@@ -86,13 +86,17 @@ export type Engine = {
 }
 
 export type ProviderInfo = { id: string; name: string; configured: boolean; modes?: string[] }
-export type Providers = { image: ProviderInfo[]; model3d: ProviderInfo[] }
+export type Providers = { image: ProviderInfo[]; model3d: ProviderInfo[]; tts: ProviderInfo[] }
 
 export type TeamFusionSettings = { enabled: boolean; lead_model: string; executor_model: string }
 
-export type ExpertConnection = { role: string; model: string; base_url: string; api_key: string }
+export type ModelProtocol = 'openai' | 'openai_responses' | 'anthropic' | 'google'
+export type SpeechProvider = 'fishaudio' | 'minimax' | 'volcengine' | 'qwentts'
+type SpeechConnection = { base_url: string; api_key: string; voice: string }
+export type ExpertConnection = { role: string; model: string; base_url: string; api_key: string; protocol?: ModelProtocol }
 export type Settings = {
   llm: {
+    protocol: ModelProtocol
     base_url: string
     api_key: string
     model: string
@@ -124,6 +128,13 @@ export type Settings = {
     comfyui: { base_url: string; checkpoint: string; workflow_path: string }
   }
   video: { openai: { api_key: string; base_url: string; model: string } }
+  tts: {
+    default: SpeechProvider
+    fishaudio: SpeechConnection & { model: string }
+    minimax: SpeechConnection & { model: string }
+    volcengine: SpeechConnection & { app_id: string; resource_id: string }
+    qwentts: SpeechConnection & { model: string }
+  }
   model3d: {
     default: 'parametric' | 'tripo' | 'meshy' | 'hunyuan3d_local'
     tripo: { api_key: string }
@@ -150,7 +161,7 @@ export type Settings = {
     cocos_source: string
   }
   concurrency: { tasks: number; subagents: number; llm: number; image: number; model3d: number; blender: number; engine: number
-    video: number; image_dashscope: number; image_openai: number; image_comfyui: number
+    video: number; tts: number; image_dashscope: number; image_openai: number; image_comfyui: number
     model3d_tripo: number; model3d_meshy: number; model3d_hunyuan3d_local: number }
   agent: { max_steps: number; max_fix_rounds: number; max_replans: number; context_budget: number; max_parallel_tools: number; llm_compaction: boolean; max_context_retries: number; max_continuations: number; max_task_output_tokens: number; max_task_seconds: number; max_run_tokens: number; max_session_resumes: number; auto_direct_web: boolean; producer_handoff_review: boolean; on_demand_tools: boolean; claude_code_command: string; jiuwenswarm_acp_command: string; jiuwenswarm_gateway_url: string; deepseek_harness_provider: string; deepseek_harness_model: string; deepseek_harness_profile: string; deepseek_harness_base_url: string; deepseek_harness_api_key: string; deepseek_harness_dsh_home: string; max_subagents: number; max_subagent_steps: number; max_subagent_output_tokens: number; max_subagent_seconds: number }
   creation: { engine: EngineId; dimension: Dimension; mode: RunMode; quality: GameQuality; project_directory: string }
@@ -172,9 +183,10 @@ export type SkillInputValues = { skill_id: string; version: number; values: Reco
 export type SkillFields = { name: string; description: string; instructions: string; roles: string[]; engines: string[]; enabled: boolean; activation: SkillActivation; parameters?: SkillParameter[] }
 // pack：随安装包内置的技能包（默认不启用、固定按需加载），original 为 true 时是若境原创、没有第三方上游；references 为可用 use_skill 读取的资料路径。
 export type SkillPack = { id: string; name: string; label: string; license: string; homepage: string; original?: boolean }
+export type MarketSource = { market_url: string; asset_id: string; version: string; sha256: string; installed_at: string; locally_modified: boolean }
 export type Skill = SkillFields & { id: string; builtin: boolean; version: number; updated_at?: string; plugin_id?: string; plugin_name?: string; source_run_id?: string
   pack?: SkillPack; category?: string; category_label?: string; upstream?: string; references?: string[]
-  marketplace?: { market_url: string; asset_id: string; version: string; sha256: string; installed_at: string; locally_modified: boolean } }
+  marketplace?: MarketSource }
 export type WorkspaceSkillFields = SkillFields & { source_run_id?: string }
 export type FailureEvidence = { run_id: string; task_id: string | null; source: string; run_status: string; task_status: string | null; detail: string; termination_reason: string; harness_sha: string | null; at: string }
 export type DeliveryArm = { delivered: boolean | null; passed_checks: number; checks: number; failed_checks: string[]; requests: number | null; total_tokens: number | null }
@@ -195,7 +207,7 @@ export type WorkspaceUsage = { totals: UsageBucket; models: Record<string, Usage
   runs: (UsageBucket & { run_id: string; prompt: string; status: string; channel: string; created_at: string; strategy: string | null; models: Record<string, UsageBucket>; tasks: (UsageBucket & { session: string; label: string })[]; legacy_usage: { prompt_tokens: number; completion_tokens: number } | null })[]
   extra: { purpose: string; model: string; status: string; at: string; run_id?: string; prompt_tokens: number | null; completion_tokens: number | null }[] }
 export type TeamFields = { name: string; description: string; engine: EngineId; instructions: string; members: { role: string; instructions: string }[]; skill_ids: string[]; enabled: boolean }
-export type TeamProfile = TeamFields & { id: string; version: number; updated_at: string }
+export type TeamProfile = TeamFields & { id: string; version: number; updated_at: string; marketplace?: MarketSource }
 export type ModelLimit = { pattern: string; context_window: number; max_output: number; tool_output_tokens?: number | null; vision?: boolean | null; tools?: boolean | null; reasoning?: boolean | null }
 export type ModelPrice = { model: string; base_url: string; currency: string; input: number | null; output: number | null; cache_read: number | null; cache_write: number | null; source: string }
 export type CostEstimate = { currencies: Record<string, { amount: number; calls: number }>; unpriced_calls: number; reasons: Record<string, number> }
@@ -213,7 +225,7 @@ export type PluginProjectType = { id: string; name: string; plugin_name: string;
 export type PluginManifest = { name: string; description: string; version: string; host_api_version?: number; skills: Omit<SkillFields, 'activation'>[]; canvas?: PluginCanvasPreset[];
   panels?: PluginPanel[]; project_types?: { key: string; name: string; engine: string; dimension?: Dimension; files: Record<string, string> }[];
   mcp_servers?: (Pick<MCPFields, 'name' | 'description'> & Partial<MCPFields>)[] }
-export type Plugin = Omit<PluginManifest, 'version' | 'mcp_servers'> & { id: string; version: number; manifest_version: string; enabled: boolean; mcp_server_ids?: string[] }
+export type Plugin = Omit<PluginManifest, 'version' | 'mcp_servers'> & { id: string; version: number; manifest_version: string; enabled: boolean; mcp_server_ids?: string[]; marketplace?: MarketSource }
 // Blender 实时通道（dsh-blender-plugin）：启用后 3D 建模师才获得 blender_rt_* 工具。
 export type BlenderRTExtension = { enabled: boolean; version: number; updated_at: string | null; backend_url: string }
 export type BlenderRTStatus = { summary: string; protocol: string | null; ping_ms: number | null }
@@ -566,8 +578,9 @@ export type SteeringInput = {
 }
 
 /** 运行引用的用户附件：资产库条目或工程文件，创建运行时冻结名称与类型。 */
-export type AttachmentRef = { kind: 'asset' | 'file'; ref: string }
-export type RunAttachment = AttachmentRef & { name: string; asset_kind?: AssetKind; source?: string; url?: string; preview_url?: string | null }
+export type AttachmentRef = { kind: 'asset' | 'file'; ref: string; effect_usage?: string }
+export type RunAttachment = AttachmentRef & { name: string; asset_kind?: AssetKind; source?: string; url?: string; preview_url?: string | null;
+  pixel_effect?: Pick<import('./pixel-effects').PixelEffectSheet, 'effect_id' | 'name' | 'dimension' | 'style' | 'frames' | 'fps' | 'loop' | 'reference_effect_id'> }
 
 export type PendingCall = { session_id: string; key: string; tool: string; arguments: string; message?: string
   reason?: 'approval' | 'question' | 'uncertain'; scope?: 'task'; run_grantable?: boolean; resumable?: boolean
@@ -619,7 +632,7 @@ export type Run = {
   pause_reason?: 'run_token_budget' | 'rate_limited' | 'quota_exceeded' | 'model_connection' | 'user_pause' | 'task_questions' | null
   token_budget?: TokenBudget
   quality?: GameQuality
-  production?: { id: GameQuality; version: number; label: string; target: string; polish: boolean; max_steps: number; max_fix_rounds: number }
+  production?: { id: GameQuality; version: number; label: string; target: string; polish: boolean; polish_focus?: string; max_steps: number; max_fix_rounds: number }
   id: string
   project_id: string
   prompt: string
@@ -1065,6 +1078,7 @@ export type CanvasViewport = { x: number; y: number; zoom: number }
 export type CanvasRemoved = { id?: string | null; type: CanvasNodeType; name: string; summary: string }
 export type CanvasDoc = {
   version: 1
+  game_source_revision?: string
   nodes: CanvasNode[]
   edges: CanvasEdge[]
   viewport?: CanvasViewport | null
@@ -1072,8 +1086,8 @@ export type CanvasDoc = {
   removed: CanvasRemoved[]
 }
 /** A node proposed by the model, before it gets an id and a position. */
-export type CanvasDraftNode = { type: CanvasNodeType; name: string; data: CanvasNodeData[CanvasNodeType] }
-export type CanvasExtract = { nodes: CanvasDraftNode[]; edges: [number, number][]; source: 'ai' | 'scan'; warning: string; usage?: CanvasUsage | null }
+export type CanvasDraftNode = { id?: string; source_key?: string; type: CanvasNodeType; name: string; data: CanvasNodeData[CanvasNodeType] }
+export type CanvasExtract = { nodes: CanvasDraftNode[]; edges: [number, number][]; source: 'ai' | 'scan'; warning: string; usage?: CanvasUsage | null; source_revision?: string }
 export type CanvasApplyResult = { results: { id: string; ok: boolean; anchor?: string; error?: string }[]; files: string[]; version_id: string | null }
 export type CanvasProposal = { summary: string; changes: { id: string; name: string; data: CanvasNodeData[CanvasNodeType] }[]; new_nodes: CanvasDraftNode[]; usage?: CanvasUsage | null }
 /** 画布编译出的工作流预览；tasks 与运行时 task 形状一致。 */

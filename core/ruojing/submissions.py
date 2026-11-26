@@ -17,6 +17,7 @@ class AttachmentIn(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     kind: Literal["asset", "file"]
     ref: str = Field(min_length=1, max_length=300)
+    effect_usage: str | None = Field(None, min_length=1, max_length=240)
 
 
 class RunInput(BaseModel):
@@ -124,6 +125,8 @@ class TaskGateway:
                                                "game_wiki_enabled", "game_wiki_revision"} and value is None)}
         if fingerprint_payload.get("runtime") == "native":
             fingerprint_payload.pop("runtime")  # Older clients omitted the native runtime selector.
+        fingerprint_payload["attachments"] = [{k: v for k, v in item.items() if v is not None}
+                                              for item in payload["attachments"]]
         def start(metadata, identity):
             if before_start:
                 before_start()

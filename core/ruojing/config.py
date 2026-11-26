@@ -11,13 +11,14 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from .agent_features import AGENT_FEATURES
 from .credentials import SecretFilter, settings_secrets
+from .model_protocols import MODEL_PROTOCOLS, ModelProtocol
 from .quality import Quality
 
 MASK = "***"
 SECRET_KEYS = {"api_key", "deepseek_harness_api_key"}
 
 DEFAULTS = {
-    "llm": {"base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1", "api_key": "", "model": "qwen-plus",
+    "llm": {"protocol": "openai", "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1", "api_key": "", "model": "qwen-plus",
             "vision_model": "qwen-vl-max", "temperature": 0.4, "max_tokens": 8192, "max_retries": 3, "max_stream_retries": 2,
             # 限流或过载（429/503/529）的独立等待次数；输出被截断后临时使用的输出上限，0 关闭。
             "max_rate_limit_retries": 6, "truncation_max_tokens": 32768,
@@ -38,6 +39,14 @@ DEFAULTS = {
         "comfyui": {"base_url": "http://127.0.0.1:8188", "checkpoint": "sd_xl_base_1.0.safetensors", "workflow_path": ""},
     },
     "video": {"openai": {"api_key": "", "base_url": "https://api.openai.com/v1", "model": ""}},
+    "tts": {
+        "default": "fishaudio",
+        "fishaudio": {"base_url": "https://api.fish.audio", "api_key": "", "model": "s2.1-pro", "voice": ""},
+        "minimax": {"base_url": "https://api.minimaxi.com", "api_key": "", "model": "speech-2.8-hd", "voice": "female-shaonv"},
+        "volcengine": {"base_url": "https://openspeech.bytedance.com", "api_key": "", "app_id": "",
+                       "resource_id": "seed-tts-2.0", "voice": "zh_female_vv_uranus_bigtts"},
+        "qwentts": {"base_url": "https://dashscope.aliyuncs.com", "api_key": "", "model": "qwen3-tts-flash", "voice": "Cherry"},
+    },
     "model3d": {
         "default": "parametric",
         "tripo": {"api_key": ""},
@@ -52,7 +61,7 @@ DEFAULTS = {
                 # Engine source trees are used as offline API references for the engineers.
                 # Optional; see source_dir() for the environment fallbacks.
                 "godot_source": "", "cocos_source": ""},
-    "concurrency": {"tasks": 2, "subagents": 2, "llm": 4, "image": 2, "model3d": 2, "video": 2,
+    "concurrency": {"tasks": 2, "subagents": 2, "llm": 4, "image": 2, "model3d": 2, "video": 2, "tts": 2,
                     "blender": 1, "engine": 1, "image_dashscope": 0, "image_openai": 0, "image_comfyui": 0,
                     "model3d_tripo": 0, "model3d_meshy": 0, "model3d_hunyuan3d_local": 0},
     "agent": {"max_steps": 24, "max_fix_rounds": 2, "context_budget": 160000,
@@ -125,9 +134,21 @@ class ModelLimit(BaseModel):
     reasoning: bool | None = Field(None, strict=True)
 
 
+def service_endpoint(value):
+    from urllib.parse import urlsplit
+    url = urlsplit(value)
+    if (url.scheme not in {"http", "https"} or not url.hostname or url.username is not None
+            or url.password is not None or url.query or url.fragment or "\\" in value
+            or any(char.isspace() or ord(char) < 32 for char in value)):
+        raise ValueError("服务地址须为不含凭据、查询参数和片段的 HTTP(S) 地址")
+    url.port  # Validate the port before retaining credentials.
+    return value.rstrip("/")
+
+
 class ExpertConnection(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     role: str = Field(pattern=r"^[a-z][a-z0-9_]{0,79}$")
+    protocol: ModelProtocol = "openai"
     base_url: str = Field(min_length=1, max_length=2000)
     model: str = Field(min_length=1, max_length=200)
     api_key: str = Field("", max_length=8192, repr=False)
@@ -135,14 +156,7 @@ class ExpertConnection(BaseModel):
     @field_validator("base_url")
     @classmethod
     def endpoint(cls, value):
-        from urllib.parse import urlsplit
-        url = urlsplit(value)
-        if (url.scheme not in {"http", "https"} or not url.hostname or url.username is not None
-                or url.password is not None or url.query or url.fragment or "\\" in value
-                or any(char.isspace() or ord(char) < 32 for char in value)):
-            raise ValueError("专家服务地址须为不含凭据、查询参数和片段的 HTTP(S) 地址")
-        url.port  # validate port before retaining credentials for this endpoint
-        return value.rstrip("/")
+        return service_endpoint(value)
 
     @field_validator("api_key")
     @classmethod
@@ -356,6 +370,8 @@ def validate_settings(data: dict) -> dict:
     data["llm"]["model_prices"] = prices
     if not data["llm"]["model"].strip():
         raise ValueError("请填写大模型名称")
+    if data["llm"]["protocol"] not in MODEL_PROTOCOLS:
+        raise ValueError("未知的大模型协议")
     if data["llm"]["reasoning_effort"] not in {"auto", "off", "low", "medium", "high", "max"}:
         raise ValueError("思考强度须为 auto / off / low / medium / high / max")
     fusion = TeamFusionSettings.model_validate(data["llm"]["team_fusion"])
@@ -371,6 +387,21 @@ def validate_settings(data: dict) -> dict:
     for key, value in data["engines"].items():
         data["engines"][key] = value.strip().strip('"').strip()
     from urllib.parse import urlparse
+    speech = data["tts"]
+    if speech["default"] not in DEFAULTS["tts"].keys() - {"default"}:
+        raise ValueError("未知的语音生成服务商")
+    for provider, cfg in speech.items():
+        if provider == "default":
+            continue
+        for key, value in cfg.items():
+            cfg[key] = value.strip()
+        if cfg["base_url"]:
+            try:
+                cfg["base_url"] = service_endpoint(cfg["base_url"])
+            except ValueError:
+                raise ValueError("语音服务地址须为不含凭据和查询参数的完整 HTTP(S) 地址") from None
+        if any(ord(char) < 33 or ord(char) > 126 for char in cfg["api_key"]):
+            raise ValueError("语音 API Key 须为不含空白的 ASCII 字符")
     for section in (data["llm"], *[v for v in data["image"].values() if isinstance(v, dict)],
                     *[v for v in data["model3d"].values() if isinstance(v, dict)]):
         url = section.get("base_url", "")
@@ -411,7 +442,7 @@ def _merge(base: dict, patch: dict, keep_masked: bool) -> dict:
                 if not isinstance(item, dict):
                     raise ValueError("专家连接须为对象")
                 previous = saved.get(item.get("role")) if isinstance(item.get("role"), str) else None
-                rows.append(_merge(previous or {"api_key": ""}, item, keep_masked=True))
+                rows.append(_merge(previous or {"api_key": ""}, {"protocol": "openai", **item}, keep_masked=True))
             out[key] = rows
         elif isinstance(value, dict) and isinstance(out.get(key), dict):
             out[key] = _merge(out[key], value, keep_masked)

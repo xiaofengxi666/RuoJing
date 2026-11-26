@@ -12,7 +12,7 @@ from typing import Literal
 from urllib.parse import unquote, urlsplit
 
 from fastapi import FastAPI, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from starlette.background import BackgroundTask
@@ -39,6 +39,7 @@ from .templates_api import router as templates_router
 from .community_api import public_router as community_public_router, router as community_router
 from .player_api import router as player_router
 from .canvas_api import require_canvas_revision, router as canvas_router
+from .effects_api import router as effects_router
 from .canvas_generation import CanvasGenerationJobs, router as canvas_generation_router
 from .canvas_workflows import CanvasWorkflows, router as canvas_workflow_router
 from .character_workflow import router as character_workflow_router
@@ -57,6 +58,7 @@ from .submissions import AttachmentIn, PlanDecisionIn, ResumeIn, Submission as R
 from .always_on import AlwaysOn
 from .providers import image as image_providers
 from .providers import model3d as model3d_providers
+from .providers import tts
 from .runtime.team import Team
 from .runtime.rollout import RecoveryRequired, RunLease
 from .quality import Quality
@@ -142,6 +144,7 @@ app.include_router(community_router)
 app.include_router(player_router)
 app.include_router(community_public_router)
 app.include_router(canvas_router)
+app.include_router(effects_router)
 app.include_router(canvas_generation_router)
 app.include_router(canvas_workflow_router)
 app.include_router(character_workflow_router)
@@ -292,7 +295,9 @@ def providers(request: Request):
     model3d = [dict(id="parametric", name="参数化建模（Blender）", configured=bool(blender), modes=["parametric"])]
     model3d += [dict(id=pid, name=cls.name, configured=cls(settings.get(f"model3d.{pid}", {})).configured(),
                      modes=list(cls.modes)) for pid, cls in model3d_providers.PROVIDERS.items()]
-    return {"image": image, "model3d": model3d}
+    speech = [dict(id=key, name=name, configured=tts.configured(key, settings.get(f"tts.{key}")))
+              for key, name in tts.NAMES.items()]
+    return {"image": image, "model3d": model3d, "tts": speech}
 
 
 # ---- projects -----------------------------------------------------------------------------------
@@ -525,6 +530,30 @@ async def create_image(request: Request, pid: str, body: ImageIn):
     for asset in created:
         svc.publish_asset(pid, asset)
     return created[0]
+
+
+@app.post("/api/settings/tts/preview", response_class=Response, responses={
+    200: {"content": {mime: {"schema": {"type": "string", "format": "binary"}} for mime in ("audio/mpeg", "audio/wav")}}
+})
+async def preview_speech(request: Request, body: tts.SpeechInput):
+    try:
+        audio, suffix, _, _ = await services(request).speech_audio(body)
+    except tts.SpeechError as error:
+        raise HTTPException(400, str(error)) from None
+    return Response(audio, media_type="audio/wav" if suffix == ".wav" else "audio/mpeg",
+                    headers={"Cache-Control": "no-store"})
+
+
+@app.post("/api/projects/{pid}/speech")
+async def create_speech(request: Request, pid: str, body: tts.SpeechInput):
+    _project(request, pid)
+    svc = services(request)
+    try:
+        asset = await svc.generate_speech(pid, body)
+    except tts.SpeechError as error:
+        raise HTTPException(400, str(error)) from None
+    svc.publish_asset(pid, asset)
+    return asset
 
 
 UPLOAD_LIMIT = 20 * 1024 * 1024

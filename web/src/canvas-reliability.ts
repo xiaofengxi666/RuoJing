@@ -52,6 +52,9 @@ export function mergeDocuments(base: CanvasDoc, local: CanvasDoc, incoming: Canv
 }
 
 export type CanvasDraft = { version: 1; pid: string; writer: string; updatedAt: number; revision: string | null; base: CanvasDoc; doc: CanvasDoc }
+export function hasDesignEdits(draft: CanvasDraft) {
+  return !same(draft.base.nodes, draft.doc.nodes) || !same(draft.base.edges, draft.doc.edges) || !same(draft.base.removed, draft.doc.removed)
+}
 const draftPrefix = (pid: string) => `ruojing.canvasDraft:${encodeURIComponent(pid)}:`
 export const draftKey = (pid: string, writer: string) => draftPrefix(pid) + writer
 

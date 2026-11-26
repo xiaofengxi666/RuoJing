@@ -47,7 +47,7 @@ python -B scripts/benchmark_web.py --mode self-check --output ../.validation/web
 
 支持 `--execution-mode auto` 与默认 `team` 做执行路径对照，并通过 `--model-price` 记录不同模型的费用；具体参数和边界见 [自动安排与评测](automatic-routing.md#调用记录与评测)。
 
-也可使用 `--execution-mode agent --production-route engine` 复现普通单智能体路径。`--quality high|medium|low` 控制制作质量（默认 `medium`），`--max-output-tokens` 控制每次响应额度（默认 `10000`，包括推理 Token）；`--no-ai-image --no-ai-3d` 可关闭两种生成服务。运行记录和条件指纹包含这些选择，便于核对实验条件；独立浏览器验收仍在模型运行后执行。
+也可使用 `--execution-mode agent --production-route engine` 复现普通单智能体路径。`--quality` 可选 `medium`（默认）、`high`、`very_high`、`maximum`、`ultra` 或旧版 `low`。`--max-output-tokens` 控制每次响应额度（默认 `10000`，包括推理 Token）。`--no-ai-image --no-ai-3d` 可关闭两种生成服务。运行记录和条件指纹包含这些选择，便于核对实验条件。独立浏览器验收在模型运行后执行。
 
 `--max-run-tokens` 是多轮请求输入与输出的累计准入预算，包含缓存命中的输入，不是模型上下文窗口。`--max-output-tokens` 也不表示一定输出这么多。比如 10 次各输入 40000、输出 2000，累计为 420000，但单次上下文约为 42000。缓存命中、未命中输入与输出应分别统计；未完成的运行不能用来宣称完整交付提效。
 

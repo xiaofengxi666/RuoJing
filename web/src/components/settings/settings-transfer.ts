@@ -1,8 +1,10 @@
+import { QUALITY_VALUES } from '../../production-quality.ts'
 import type { Settings, SettingsPatch } from '../../types'
 import { readModelLimits, readModelPrices } from './model-tables.ts'
+import { protocolOptions } from '../../model-protocols.ts'
 
 export const SETTING_LABELS: Record<keyof Settings, string> = {
-  creation: '创作偏好', appearance: '外观', llm: '大语言模型', image: '图片生成', video: '视频生成', model3d: '3D 生成', engines: '引擎与工具', agent: 'Agent 运行', concurrency: '并发控制', memory: '长期记忆', skill_market: '在线技能市场',
+  creation: '创作偏好', appearance: '外观', llm: '大语言模型', image: '图片生成', video: '视频生成', tts: '语音生成', model3d: '3D 生成', engines: '引擎与工具', agent: 'Agent 运行', concurrency: '并发控制', memory: '长期记忆', skill_market: '在线技能市场',
 }
 
 function object(value: unknown): value is Record<string, unknown> { return !!value && typeof value === 'object' && !Array.isArray(value) }
@@ -28,8 +30,10 @@ export function makeSettingsBackup(settings: Settings) {
 }
 
 const enums: Record<string, string[]> = {
+  'llm.protocol': protocolOptions.map(([value]) => value),
+  'tts.default': ['fishaudio', 'minimax', 'volcengine', 'qwentts'],
   'llm.reasoning_effort': ['auto', 'off', 'low', 'medium', 'high', 'max'],
-  'creation.quality': ['high', 'medium', 'low'],
+  'creation.quality': [...QUALITY_VALUES],
   'creation.engine': ['web', 'godot', 'aot', 'wechat', 'android', 'cocos', 'unity', 'unreal'], 'creation.dimension': ['2d', '3d'], 'creation.mode': ['agent', 'auto', 'team', 'expert'],
   'appearance.theme': ['light', 'dark', 'system'], 'image.default': ['dashscope', 'openai', 'comfyui'], 'model3d.default': ['parametric', 'tripo', 'meshy', 'hunyuan3d_local'],
   'skill_market.oauth_provider': ['gitcode', 'github', 'agentos'],
@@ -65,7 +69,10 @@ export function readSettingsBackup(text: string, current: Settings): { next: Set
             seen.add(item.role)
             const baseUrl = item.base_url.trim().replace(/\/+$/, '')
             const saved = current.llm.expert_connections?.find(row => row.role === item.role && row.base_url === baseUrl)
-            return { role:item.role, base_url:baseUrl, model:item.model.trim(), api_key:saved?.api_key ?? '' }
+            const protocol = item.protocol ?? 'openai'
+            if (typeof protocol !== 'string' || !enums['llm.protocol'].includes(protocol)) throw new Error('专家模型协议无效。')
+            return { role:item.role, base_url:baseUrl, ...(item.protocol === undefined && !current.llm.protocol ? {} : { protocol }),
+              model:item.model.trim(), api_key:saved?.api_key ?? '' }
           })
         } else if (name === 'llm.model_limits') {
           result[key] = readModelLimits(value)
@@ -109,6 +116,9 @@ export function readSettingsBackup(text: string, current: Settings): { next: Set
     }
     // A key saved for one provider must never be sent to an imported different endpoint.
     if (Object.hasOwn(changes, 'base_url') && result.base_url !== base.base_url && Object.hasOwn(base, 'api_key')) result.api_key = ''
+    // Complete connections exported before protocol selection used Chat Completions.
+    if (path === 'llm' && Object.hasOwn(base, 'protocol') && !Object.hasOwn(changes, 'protocol')
+      && Object.hasOwn(changes, 'base_url') && Object.hasOwn(changes, 'model') && Object.hasOwn(changes, 'role_models')) result.protocol = 'openai'
     return result
   }
   const next = merge(current as unknown as Record<string, unknown>, patch) as unknown as Settings

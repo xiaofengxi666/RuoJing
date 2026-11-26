@@ -176,7 +176,7 @@ class Team:
             mode = "team"  # Automatic production shares every team acceptance/recovery gate.
         attached = self._attachments(pid, attachments or [])
         selected_quality = quality if quality is not None else project.get("quality", "high")
-        production = quality_snapshot(selected_quality, self.services.settings, stage=creation_stage)
+        production = quality_snapshot(selected_quality, self.services.settings, stage=creation_stage, dimension=project["dimension"])
         if team_id and mode != "team":
             raise ValueError("自定义专家团只能用于专家团协作模式")
         if development_team is not None:
@@ -231,8 +231,10 @@ class Team:
         if mode == "team":
             experts = assignable_experts(harness.roles, project["engine"], production_route, expert_roles=expert_roles, profile=profile)
             team_roles = ["producer", *(expert.id for expert in experts)]
+        team_skills = profile.pop("market_skills", []) if profile else []
         context = self.services.context_snapshot(project, prompt, skill_ids, team_roles=team_roles,
-                                                 role=role if mode == "expert" else None, knowledge_enabled=knowledge_enabled)
+                                                 role=role if mode == "expert" else None, knowledge_enabled=knowledge_enabled,
+                                                 team_skills=team_skills)
         if knowledge_enabled:
             context["task_rules"] = {}
         context["game_wiki_enabled"] = knowledge_enabled if game_wiki_enabled is None else game_wiki_enabled
@@ -2195,6 +2197,7 @@ class Team:
         storage = self.services.storage
         resolved, seen = [], set()
         for item in items[:MAX_ATTACHMENTS]:
+            usage = item.get("effect_usage")
             if item["kind"] == "asset":
                 try:
                     asset = storage.get_asset(pid, item["ref"])
@@ -2203,12 +2206,21 @@ class Team:
                 entry = dict(kind="asset", ref=asset["id"], name=asset["name"], asset_kind=asset["kind"], source=asset["source"])
                 if asset["kind"] == "image":
                     entry.update(url=asset["url"], preview_url=asset.get("preview_url"))
+                sheet = asset.get("meta", {}).get("pixel_effect")
+                if isinstance(sheet, dict) and sheet.get("format") == "pixelfx-spritesheet":
+                    entry["pixel_effect"] = {key: sheet[key] for key in (
+                        "effect_id", "name", "dimension", "style", "frames", "fps", "loop", "reference_effect_id"
+                    ) if key in sheet}
             else:
                 root = storage.game_dir(pid).resolve()
                 path = safe_join(root, item["ref"])
                 if not path.is_file():
                     raise ValueError(f"附件文件不存在：{item['ref']}")
                 entry = dict(kind="file", ref=path.relative_to(root).as_posix(), name=path.name)
+            if usage:
+                if "pixel_effect" not in entry:
+                    raise ValueError("只有特效图集可以填写播放用途")
+                entry["effect_usage"] = usage
             if (entry["kind"], entry["ref"]) not in seen:
                 seen.add((entry["kind"], entry["ref"]))
                 resolved.append(entry)

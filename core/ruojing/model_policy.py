@@ -37,7 +37,8 @@ def connection_config(cfg, source):
     if source.startswith("llm.expert_connections."):
         role = source.rsplit(".", 1)[1]
         entry = next(row for row in cfg["expert_connections"] if row["role"] == role)
-        return {**cfg, "model": entry["model"], "base_url": entry["base_url"], "api_key": entry["api_key"]}
+        return {**cfg, "model": entry["model"], "base_url": entry["base_url"], "api_key": entry["api_key"],
+                "protocol": entry.get("protocol", "openai")}
     return cfg
 
 

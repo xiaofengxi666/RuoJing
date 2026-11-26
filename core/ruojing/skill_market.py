@@ -1,4 +1,4 @@
-"""Agentic Hub HTTP client and immutable, local Skill packages.
+"""Agentic Hub client and immutable packages for Skills, experts and plugins.
 
 The upstream server owns accounts, visibility and moderation. Packages are data:
 this adapter never runs their installers, scripts or dependency commands.
@@ -10,6 +10,7 @@ import json
 import re
 import stat
 import zipfile
+import zlib
 from pathlib import Path, PurePosixPath
 from urllib.parse import quote, urljoin, urlsplit
 
@@ -18,9 +19,10 @@ import yaml
 from pydantic import ValidationError
 
 from . import __version__
+from .capabilities import BROWSER_ENGINES, ROLE_IDS, TeamInput, engineer_for
 from .config import SkillMarketSettings
 from .events import now
-from .library import SkillInput
+from .library import PluginInput, SkillInput
 from .skillhub import SkillHubExport, export_skill_package
 from .storage import _atomic_write
 
@@ -30,10 +32,12 @@ MAX_TEXT = 256 * 1024
 TEXT_TYPES = {".md", ".txt", ".json", ".yaml", ".yml", ".toml", ".csv", ".tsv", ".rst"}
 ASSET_FIELDS = {
     "asset_id", "name", "display_name", "short_desc", "detail_desc", "publisher_id", "publisher_name",
-    "publisher_official", "plugin_type", "tags", "latest_version", "public_latest_version", "all_versions",
+    "publisher_official", "plugin_type", "asset_type", "tags", "latest_version", "public_latest_version", "all_versions",
     "version", "visibility", "moderation_status", "version_moderation_status", "publish_result",
     "moderation_reject_reason", "version_moderation_reject_reason", "install_count", "update_time", "changelog",
 }
+EXPERT_TYPES = {"agent-template": "agent_template", "agent-group": "agent_group",
+                "agent-expert": "agent_template", "agent-expert-group": "agent_group"}
 
 
 class MarketError(ValueError):
@@ -104,6 +108,8 @@ def _asset(data):
             result[key] = value is True
         elif isinstance(value, str):
             result[key] = value[:16000]
+    if not result.get("plugin_type") and result.get("asset_type"):
+        result["plugin_type"] = result["asset_type"]
     return result
 
 
@@ -166,15 +172,16 @@ class SkillMarket:
         return _asset(await self.request("GET", "/plugins/" + _segment(asset_id) + "/versions/" + _segment(version)))
 
     async def download(self, asset_id, version):
+        # Equipment uses the original archive served by Hub's web download.
         data = await self.request("GET", "/artifacts/" + _segment(asset_id),
-                                  params={"version": version, "is_cli_download": "true"})
+                                  params={"version": version, "is_cli_download": "false"})
         checksum = str(data.get("checksum_sha256", "")).lower()
         if (data.get("asset_id") != asset_id or data.get("version") != version
                 or not re.fullmatch(r"[0-9a-f]{64}", checksum)):
             raise MarketError("市场返回的版本或 SHA-256 信息不完整")
         size = data.get("file_size")
         if type(size) is not int or not 0 < size <= MAX_DOWNLOAD:
-            raise MarketError("技能包大小无效或超过 32 MiB")
+            raise MarketError("市场包大小无效或超过 32 MiB")
         url = _url(data.get("download_url", ""), query=True)
         try:
             # Presigned object-storage URLs never receive the market's credential.
@@ -194,35 +201,54 @@ class SkillMarket:
                 else:
                     raise MarketError("下载地址重定向次数过多")
         except httpx.HTTPError:
-            raise MarketError("技能包下载失败，请检查网络后重试") from None
+            raise MarketError("市场包下载失败，请检查网络后重试") from None
         if len(raw) != size or hashlib.sha256(raw).hexdigest() != checksum:
-            raise MarketError("技能包与市场声明的大小或 SHA-256 不一致，请重新获取")
+            raise MarketError("市场包与市场声明的大小或 SHA-256 不一致，请重新获取")
         return data, raw
 
     async def preview(self, asset_id, version):
         metadata, raw = await self.download(asset_id, version)
-        return {**inspect_package(raw, metadata.get("plugin_type")),
+        return {**inspect_package(raw, metadata.get("plugin_type") or metadata.get("asset_type"), version),
                 "market_url": self.base, "asset_id": asset_id, "version": version,
                 "sha256": metadata["checksum_sha256"].lower(), "file_size": len(raw)}
 
-    async def install(self, asset_id, version, checksum, expected_version):
+    async def install(self, asset_id, version, checksum, expected_version, *, kind="skill", expert=None):
         metadata, raw = await self.download(asset_id, version)
         if hashlib.sha256(raw).hexdigest() != checksum:
-            raise MarketError("技能包已变化，请重新预览后安装", 409)
-        package = inspect_package(raw, metadata.get("plugin_type"))
+            raise MarketError("市场包已变化，请重新预览后安装", 409)
+        package = inspect_package(raw, metadata.get("plugin_type") or metadata.get("asset_type"), version)
         if not package["compatible"]:
             raise MarketError(package["reason"], 422)
+        if package["kind"] != kind:
+            raise MarketError("市场包类型与待安装内容不一致，请重新预览", 409)
+        if (kind == "expert") != (expert is not None):
+            raise MarketError("导入专家需要选择游戏引擎和成员角色", 422)
         source = {"market_url": self.base, "asset_id": asset_id, "version": version,
-                  "sha256": checksum, "skill_path": package["skill_path"], "installed_at": now(),
-                  "locally_modified": False}
-        directory = self.services.library.path.parent / "market_packages"
-        directory.mkdir(parents=True, exist_ok=True)
-        _atomic_write(directory / (checksum + ".zip"), raw)
-        return self.services.library.install_market_skill(SkillInput(**package["skill"]), source,
-                                                         package["references"], expected_version)
+                  "sha256": checksum, "installed_at": now(), "locally_modified": False}
+        library = self.services.library
+        team = expert_team(package["equipment"], expert.engine, expert.roles) if expert else None
+        _atomic_write(library.path.parent / "market_packages" / (checksum + ".zip"), raw)
+        if kind == "skill":
+            return library.install_market_skill(SkillInput(**package["skill"]),
+                                                {**source, "skill_path": package["skill_path"]},
+                                                package["references"], expected_version)
+        equipment = package["equipment"]
+        skills = []
+        for entry in equipment["skills"]:
+            skill = {**entry["skill"], "marketplace": {**source, "skill_path": entry["skill_path"]},
+                     "references": entry["references"], "market_path": entry["market_path"]}
+            if expert:
+                skill["roles"] = [expert.roles[index] for index in entry["members"]]
+            skills.append(skill)
+        if team is not None:
+            return library.install_market_team(team, source, skills, expected_version)
+        plugin = PluginInput(name=equipment["name"], description=equipment["description"], version=version,
+                             skills=[entry["skill"] for entry in equipment["skills"]])
+        return library.install_plugin(plugin, market_source=source, market_skills=skills,
+                                      expected_version=expected_version)
 
     async def updates(self):
-        installed = [item for item in self.services.library.skills()
+        installed = [item for item in self.services.library.entries("skills")
                      if item.get("marketplace", {}).get("market_url") == self.base]
         semaphore = asyncio.Semaphore(4)
 
@@ -263,76 +289,224 @@ class SkillMarket:
 def _members(archive):
     members = archive.infolist()
     if len(members) > 1000 or sum(info.file_size for info in members) > MAX_EXPANDED:
-        raise MarketError("技能包的文件数或解压后大小超过限制", 422)
+        raise MarketError("市场包的文件数或解压后大小超过限制", 422)
     seen = set()
     for info in members:
         path = PurePosixPath(info.filename)
+        name = path.as_posix().casefold()
         if (not info.filename or "\\" in info.filename or path.is_absolute() or ".." in path.parts
                 or ":" in info.filename or any(ord(c) < 32 for c in info.filename)
-                or info.filename.casefold() in seen or stat.S_ISLNK(info.external_attr >> 16)
+                or name in seen or stat.S_ISLNK(info.external_attr >> 16)
                 or info.flag_bits & 1):
-            raise MarketError("技能包包含不支持的路径、重复条目或文件类型", 422)
-        seen.add(info.filename.casefold())
+            raise MarketError("市场包包含不支持的路径、重复条目或文件类型", 422)
+        seen.add(name)
     return members
 
 
-def inspect_package(raw, plugin_type):
+def _text(archive, entry):
+    if entry.file_size > MAX_TEXT:
+        raise ValueError(f"{entry.filename} 超出 256 KiB 的文本读取限制")
+    return archive.read(entry).decode("utf-8-sig").strip()
+
+
+def _import_skill(archive, files, path, *, enabled=False):
+    text = _text(archive, files[path])
+    match = re.match(r"\A---\r?\n(.*?)\r?\n---(?:\r?\n|$)", text, flags=re.S)
+    if not match or len(match[1]) > 16384:
+        raise ValueError("SKILL.md 缺少有效的 YAML 元数据")
+    if any(isinstance(event, yaml.events.AliasEvent) for event in yaml.parse(match[1])):
+        raise ValueError("Skill 元数据不支持 YAML 别名")
+    metadata = yaml.safe_load(match[1])
+    if not isinstance(metadata, dict):
+        raise ValueError("Skill 元数据必须是对象")
+    body = text[match.end():].strip()
+    references = []
+    for candidate, info in files.items():
+        if candidate == path or not candidate.is_relative_to(path.parent):
+            continue
+        relative = candidate.relative_to(path.parent).as_posix()
+        if candidate.suffix.lower() in TEXT_TYPES and info.file_size <= MAX_TEXT and len(relative) <= 200:
+            try:
+                _text(archive, info)
+            except UnicodeError:
+                continue
+            references.append(relative)
+    if references:
+        listing = "\n".join("- " + name for name in references)
+        body += "\n\n## 随包资料\n使用 use_skill 的 reference 参数按需读取以下路径：\n" + listing
+    try:
+        skill = SkillInput(name=metadata.get("display_name") or metadata.get("name"),
+                           description=metadata.get("description"), instructions=body, enabled=enabled)
+    except ValidationError:
+        raise ValueError("Skill 需提供名称、简介和指令。名称最多 80 字、简介 300 字、指令及资料目录合计 8000 字") from None
+    return {"skill": skill.model_dump(exclude={"expected_version"}), "skill_path": files[path].filename,
+            "references": references}
+
+
+def _manifest(archive, files, path, package_type):
+    try:
+        document = json.loads(_text(archive, files[path]))
+    except (KeyError, json.JSONDecodeError):
+        raise ValueError(f"缺少有效的 {path}") from None
+    if not isinstance(document, dict):
+        raise ValueError(f"{path} 应为 JSON 对象")
+    declared = document.get("package_type") or document.get("packageType")
+    if declared not in (package_type, package_type.replace("_", "-")):
+        raise ValueError(f"{path} 的包类型与市场类型不符")
+    return document
+
+
+def _localized(*values):
+    for value in values:
+        if isinstance(value, dict):
+            value = next((value[key] for key in ("zh", "zh-CN", "en")
+                          if isinstance(value.get(key), str) and value[key].strip()), "")
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+    return ""
+
+
+def _package_path(value):
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError("市场包使用了无效的文件路径")
+    value = value.strip().replace("\\", "/")
+    path = PurePosixPath(value)
+    if path.is_absolute() or ".." in path.parts or ":" in value or any(ord(c) < 32 for c in value):
+        raise ValueError("市场包使用了包外路径")
+    return path
+
+
+def _persona(archive, files, root, manifest):
+    spec = manifest.get("persona")
+    directory = root / _package_path(spec.get("dir", "persona") if isinstance(spec, dict) else "persona")
+    rules = root / "AGENT.md"
+    paths = [path for path in sorted(files) if path.is_relative_to(directory) and path.suffix.lower() == ".md"
+             and path != rules and not path.stem.casefold().startswith(("readme", "license"))
+             and (directory != root or path.parent == root)]
+    texts = [_text(archive, files[path]) for path in ([rules] if rules in files else []) + paths]
+    result = "\n\n".join(text for text in texts if text)
+    if not result or len(result) > 3000:
+        raise ValueError("每位专家需包含 1 至 3000 字的角色指令")
+    return result
+
+
+def _equipment(archive, files, kind, package_type, version, notes):
+    manifests = sorted((path for path in files if path.name == "manifest.json"), key=lambda path: len(path.parts))
+    if not manifests or (len(manifests) > 1 and len(manifests[0].parts) == len(manifests[1].parts)):
+        raise ValueError("市场包需包含唯一的顶层 manifest.json")
+    root = manifests[0].parent
+    manifest = _manifest(archive, files, manifests[0], package_type)
+    name = _localized(manifest.get("display_name"), manifest.get("displayName"), manifest.get("name"), manifest.get("id"))
+    description = _localized(manifest.get("display_description"), manifest.get("displayDescription"), manifest.get("description"))
+    if not name or not description or len(name) > 80 or len(description) > 300:
+        raise ValueError("市场包需提供名称和简介，最多分别为 80 字和 300 字")
+    members, sources = [], [(root, manifest, None)]
+    instructions = ""
+    if kind == "expert":
+        if package_type == "agent_group":
+            instructions = _localized(manifest.get("instruction"))
+            agents = manifest.get("agents")
+            if not isinstance(agents, list) or not 1 <= len(agents) <= len(ROLE_IDS):
+                raise ValueError("专家团清单缺少有效的成员目录")
+            names = [_package_path(agent) for agent in agents]
+            if len(set(names)) != len(names) or any(len(agent.parts) != 1 for agent in names):
+                raise ValueError("专家团清单的成员目录无效或重复")
+            for index, agent in enumerate(names):
+                folder = root / "agents" / agent
+                member = _manifest(archive, files, folder / "manifest.json", "agent_template")
+                label = _localized(member.get("display_name"), member.get("displayName"), member.get("name"), agent.name)
+                members.append({"name": label[:80], "lead": agent.name == "leader",
+                                "instructions": _persona(archive, files, folder, member)})
+                sources.append((folder, member, index))
+        else:
+            members.append({"name": name, "lead": False, "instructions": _persona(archive, files, root, manifest)})
+            sources[0] = (root, manifest, 0)
+        if len(instructions) > 8000:
+            raise ValueError("专家团协作说明超出 8000 字")
+
+    indexed = {}
+    for folder, document, member_index in sources:
+        specs = document.get("skills", [])
+        if not isinstance(specs, list):
+            raise ValueError("市场包的 skills 清单格式不兼容")
+        for spec in specs:
+            directory = _package_path(spec.get("dir") if isinstance(spec, dict) else spec)
+            if isinstance(spec, str) and len(directory.parts) == 1:
+                path = folder / "skills" / directory / "SKILL.md"
+                if path not in files:
+                    path = folder / directory / "SKILL.md"
+            else:
+                path = folder / directory / "SKILL.md"
+            if path not in indexed:
+                if len(indexed) >= 20:
+                    raise ValueError("每个市场包最多可导入 20 个 Skill")
+                try:
+                    entry = _import_skill(archive, files, path, enabled=True)
+                except (KeyError, ValueError, yaml.YAMLError) as error:
+                    reason = "找不到声明的 SKILL.md" if isinstance(error, KeyError) else str(error)
+                    notes.append(f"跳过 {path} · {reason}")
+                    continue
+                indexed[path] = {**entry, "market_path": path.relative_to(root).as_posix(), "members": []}
+            if member_index is not None and member_index not in indexed[path]["members"]:
+                indexed[path]["members"].append(member_index)
+    skills = list(indexed.values())
+    if kind == "plugin":
+        if not skills:
+            raise ValueError("此插件没有可导入的文本 Skill，可下载完整包")
+        PluginInput(name=name, description=description, version=version, skills=[entry["skill"] for entry in skills])
+    if any(document.get(key) for _, document, _ in sources
+           for key in ("tools", "rails", "mcps", "mcp", "connectors", "hooks", "workflow")):
+        notes.append("随包工具、连接器、钩子和工作流需要九问运行时。")
+    return {"name": name, "description": description, "instructions": instructions, "members": members, "skills": skills}
+
+
+def expert_team(equipment, engine, roles):
+    members = equipment["members"]
+    if len(roles) != len(members) or len(set(roles)) != len(roles):
+        raise MarketError("请为每位专家选择不同的若境角色", 422)
+    assigned = dict(zip(roles, (member["instructions"] for member in members)))
+    required = ["producer", engineer_for(engine), "qa"]
+    if engine in BROWSER_ENGINES:
+        required.append("playtester")
+    for role in required:
+        assigned.setdefault(role, "")
+    try:
+        return TeamInput(name=equipment["name"], description=equipment["description"], engine=engine,
+                         instructions=equipment["instructions"],
+                         members=[{"role": role, "instructions": text} for role, text in assigned.items()])
+    except ValidationError:
+        raise MarketError("请选择与游戏引擎匹配的若境角色", 422) from None
+
+
+def inspect_package(raw, plugin_type, version="1.0.0"):
     result = {"compatible": False, "reason": "", "skill": None, "skill_path": "",
-              "references": [], "files": [], "notes": []}
+              "references": [], "files": [], "notes": [], "kind": None, "equipment": None}
     try:
         with zipfile.ZipFile(io.BytesIO(raw)) as archive:
-            members = _members(archive)
-            result["files"] = [info.filename for info in members if not info.is_dir()]
-            if plugin_type != "skill":
-                result["reason"] = "此资产需要上游运行协议，目前可下载完整包，不能直接作为若境 Skill 安装"
-                return result
-            candidates = [info for info in members if not info.is_dir() and PurePosixPath(info.filename).name == "SKILL.md"]
-            if len(candidates) != 1 or candidates[0].file_size > MAX_TEXT:
-                result["reason"] = "需要且只能包含一个不超过 256 KiB 的 SKILL.md"
-                return result
-            entry = candidates[0]
-            text = archive.read(entry).decode("utf-8-sig")
-            match = re.match(r"\A---\r?\n(.*?)\r?\n---(?:\r?\n|$)", text, flags=re.S)
-            if not match or len(match[1]) > 16384:
-                result["reason"] = "SKILL.md 缺少有效的 YAML 元数据"
-                return result
-            # Frontmatter is scalar metadata; aliases and tagged objects have no role here.
-            if any(isinstance(event, yaml.events.AliasEvent) for event in yaml.parse(match[1])):
-                raise MarketError("Skill 元数据不支持 YAML 别名", 422)
-            metadata = yaml.safe_load(match[1])
-            if not isinstance(metadata, dict):
-                raise MarketError("Skill 元数据必须是对象", 422)
-            body = text[match.end():].strip()
-            base = PurePosixPath(entry.filename).parent
-            references = []
-            has_scripts = False
-            for info in members:
-                candidate = PurePosixPath(info.filename)
-                if info.is_dir() or candidate == PurePosixPath(entry.filename) or not candidate.is_relative_to(base):
-                    continue
-                relative = candidate.relative_to(base).as_posix()
-                if candidate.suffix.lower() in TEXT_TYPES and info.file_size <= MAX_TEXT and len(relative) <= 200:
-                    try:
-                        archive.read(info).decode("utf-8-sig")
-                    except UnicodeError:
-                        continue
-                    references.append(relative)
-                elif candidate.suffix.lower() in {".py", ".js", ".mjs", ".sh", ".ps1", ".bat", ".exe"}:
-                    has_scripts = True
-            if references:
-                listing = "\n".join("- " + name for name in references)
-                body += "\n\n## 随包资料\n使用 use_skill 的 reference 参数按需读取以下路径：\n" + listing
-            if has_scripts:
-                result["notes"].append("包中有脚本或程序。安装仅加载指令和文本资料，不安装依赖、不执行随包程序；原文件保留在 ZIP 中。")
-            result.update(skill_path=entry.filename, references=references)
-            skill = SkillInput(name=metadata.get("display_name") or metadata.get("name"),
-                               description=metadata.get("description"), instructions=body,
-                               enabled=False, activation="on_demand")
-            result.update(compatible=True, skill=skill.model_dump(exclude={"expected_version"}))
-    except (zipfile.BadZipFile, UnicodeError, RuntimeError, NotImplementedError, yaml.YAMLError, RecursionError):
-        raise MarketError("无法读取技能 ZIP 或 SKILL.md，请在市场检查原始包", 422) from None
-    except ValidationError:
-        result["reason"] = "此 Skill 超出若境内容限制：名称 80 字、描述 300 字、正文及资料目录合计 8000 字；可下载后适配"
+            files = {PurePosixPath(info.filename): info for info in _members(archive) if not info.is_dir()}
+            result["files"] = [info.filename for info in files.values()]
+            if plugin_type == "skill":
+                candidates = [path for path in files if path.name == "SKILL.md"]
+                if len(candidates) != 1 or files[candidates[0]].file_size > MAX_TEXT:
+                    raise ValueError("需要且只能包含一个不超过 256 KiB 的 SKILL.md")
+                result.update(kind="skill", **_import_skill(archive, files, candidates[0]))
+            elif plugin_type in EXPERT_TYPES:
+                result.update(kind="expert", equipment=_equipment(archive, files, "expert", EXPERT_TYPES[plugin_type],
+                                                                  version, result["notes"]))
+            elif plugin_type in {"agent-plugin", "plugin"}:
+                result.update(kind="plugin", equipment=_equipment(archive, files, "plugin", "plugin", version,
+                                                                  result["notes"]))
+            else:
+                raise ValueError("此资产需要九问运行时，可下载完整包")
+            if any(path.suffix.lower() in {".py", ".js", ".mjs", ".sh", ".ps1", ".bat", ".exe"} for path in files):
+                result["notes"].append("随包脚本和程序保留在原始 ZIP 中，若境只读取指令和文本资料。")
+            result["compatible"] = True
+    except (zipfile.BadZipFile, zlib.error, UnicodeError, RuntimeError, NotImplementedError, yaml.YAMLError, RecursionError):
+        raise MarketError("无法读取市场 ZIP 或其中的配置，请在市场检查原始包", 422) from None
+    except MarketError:
+        raise
+    except ValueError as error:
+        result["reason"] = str(error)
     return result
 
 

@@ -3,6 +3,7 @@ import { api, errMsg } from '../api'
 import { useMeta } from '../meta'
 import type { Dimension, GameQuality, PluginProjectType, Project } from '../types'
 import QualitySelector from './QualitySelector'
+import { selectableQuality } from '../production-quality'
 import CreationStageSelect from './CreationStageSelect'
 import type { CreationStage } from '../types'
 import Modal from './Modal'
@@ -50,7 +51,7 @@ export default function NewProjectDialog({ onClose, onCreated, initialMode = 'cr
     if (engineId || engines.length === 0 || !settings) return
     setEngineId(settings.creation.engine)
     setDimension(settings.creation.dimension)
-    setQuality(settings.creation.quality ?? 'high')
+    setQuality(selectableQuality(settings.creation.quality))
   }, [engines, engineId, settings])
 
   const engine = engines.find((e) => e.id === engineId)
@@ -181,7 +182,7 @@ export default function NewProjectDialog({ onClose, onCreated, initialMode = 'cr
         </div>
 
         <div className="field"><span>创作阶段</span><CreationStageSelect value={creationStage} onChange={setCreationStage} disabled={busy}/></div>
-        {['web', 'dsl'].includes(engineId) && <div className="field"><span>制作投入</span><QualitySelector value={quality} onChange={setQuality} disabled={busy}/></div>}
+        {['web', 'dsl'].includes(engineId) && <div className="field"><span>制作质量</span><QualitySelector value={quality} onChange={setQuality} disabled={busy}/></div>}
 
         <label className="field">
           <span>项目描述（可选）</span>

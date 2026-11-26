@@ -6,7 +6,7 @@ import { effectDataFromAsset, effectRecipeKey, effectResultIsCurrent } from '../
 import { CUSTOM_EFFECT_ID, readEffectComposition, type EffectComposition } from '../effect-composition'
 import { composedEffect, resolveCanvasEffect } from '../composed-effects'
 import {
-  DEFAULT_EFFECT_OPTIONS, EFFECT_FAMILIES, FX_PALETTES, blobBase64, canRender3D, canvasBlob,
+  ALL_EFFECTS, DEFAULT_EFFECT_OPTIONS, EFFECT_FAMILIES, FX_PALETTES, blobBase64, canRender3D, canvasBlob,
   describeSheet, downloadBlob, renderSheet, sheetJson, type EffectFamily, type EffectOptions,
 } from '../pixel-effects'
 import { useToast } from '../ui'
@@ -17,7 +17,6 @@ import { useMedia } from './useCanvasMedia'
 import './effect-workbench.css'
 
 const FAMILIES: EffectFamily[] = ['pixel', '2d', '3d', 'own']
-const ALL_EFFECTS = [...new Map(FAMILIES.flatMap(family => EFFECT_FAMILIES[family].effects).map(effect => [effect.id, effect])).values()]
 
 export default function EffectWorkbench({ node, close }: { node: Extract<CanvasNode, { type: 'effect' }>; close: () => void }) {
   const media = useMedia()!

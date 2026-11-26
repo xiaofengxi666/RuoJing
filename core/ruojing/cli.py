@@ -10,6 +10,7 @@ import httpx
 
 from .client import CoreClient, segment
 from .library import ENGINE_IDS
+from .quality import PROFILES
 from .runtime.creation_policy import RUNTIME_CONTRACTS
 from .submissions import PlanDecisionIn, ResumeIn, RunInput
 from .watch import watch
@@ -33,7 +34,7 @@ def parser():
     cmd.add_argument("--engine", choices=sorted(ENGINE_IDS), default="web")
     cmd.add_argument("--dimension", choices=("2d", "3d"), default="2d")
     cmd.add_argument("--description", default="")
-    cmd.add_argument("--quality", choices=("high", "medium", "low"), help="省略时使用设置中的默认品质")
+    cmd.add_argument("--quality", choices=tuple(PROFILES), help="省略时使用设置中的默认品质")
     cmd.add_argument("--directory", help="工程保存位置（Core 所在机器上的目录）；省略时使用设置中的位置")
     cmd = commands.add_parser("watch", help="持续输出一次运行的进展，直到结束或需要你决定；只读，Ctrl+C 不会取消运行")
     cmd.add_argument("run_id")
@@ -117,7 +118,7 @@ def parser():
         skills = cmd.add_mutually_exclusive_group()
         skills.add_argument("--skill", action="append", dest="skill_ids", help="指定本次技能 ID，可重复使用")
         skills.add_argument("--no-skills", action="store_const", const=[], dest="skill_ids", help="本次不加载技能；不传这两个选项时自动匹配")
-        cmd.add_argument("--quality", choices=("high", "medium", "low"))
+        cmd.add_argument("--quality", choices=tuple(PROFILES))
         cmd.add_argument("--goal-mode", action="store_true", help="目标模式：持续修复并跳过计划确认，与 Web 相同")
         cmd.add_argument("--file", action="append", default=[], help="本项目已有的工程文件路径，可重复使用")
         cmd.add_argument("--asset", action="append", default=[], help="本项目已有的资产 ID，可重复使用")

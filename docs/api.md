@@ -59,12 +59,13 @@ Core 是一个本地 FastAPI 服务（默认 `http://127.0.0.1:8765`），前端
 | GET | `/api/settings/defaults` | 默认设置副本，API Key 为空，不修改当前配置 |
 | GET | `/api/settings/export` | 当前设置副本，递归省略 API Key，可用作局部配置备份 |
 | GET | `/api/settings/models` | 从已保存模型服务的 `/models` 获取 `{models: string[]}`；密钥仅用于后端请求，不返回前端 |
-| POST | `/api/settings/model/test` | 用当前表单 `{base_url, api_key, model}` 测试流式连接；返回 `{ok, latency_ms, model}`，不保存配置 |
+| POST | `/api/settings/model/test` | 用当前表单 `{base_url, api_key, model, protocol?, role?}` 测试流式连接，返回 `{ok, latency_ms, model}`。协议可选 `openai`（Chat Completions，默认）、`openai_responses`、`anthropic`、`google` |
+| POST | `/api/settings/tts/preview` | 用已保存的语音配置合成 `{text, provider?}`，返回 MP3 或 WAV 音频，可直接试听 |
 | GET | `/api/roles` | 专家列表 `Role[]` |
 | GET | `/api/engines` | 引擎列表 `Engine[]` |
 | GET | `/api/engines/paths` | 返回 Godot、Blender、Cocos Creator、Unity、Unreal、浏览器与 Node.js 的实际可执行文件绝对路径；键对应 `settings.engines` 的 `*_path`，未检测到为 `null`，不修改配置 |
 | GET | `/api/engines/toolchains` | 返回微信与 Android 的组件路径、操作就绪条件和官方安装入口；检测后端主机，不启动或安装工具 |
-| GET | `/api/providers` | `{image: ProviderInfo[], model3d: ProviderInfo[]}` |
+| GET | `/api/providers` | `{image: ProviderInfo[], model3d: ProviderInfo[], tts: ProviderInfo[]}` |
 | GET | `/api/capabilities/status` | 只读能力与执行概览；不发送模型或素材生成请求，字段见下方 |
 
 ```ts
@@ -103,7 +104,7 @@ type Settings = {
              android_serial: string; android_avd: string };
   concurrency: { tasks: number; llm: number; image: number; model3d: number; blender: number; engine: number };
   agent: { max_steps: number; max_fix_rounds: number; max_replans: number };
-  creation: { engine: "web"|"dsl"|"godot"|"aot"|"wechat"|"android"|"cocos"|"unity"|"unreal"; dimension: "2d"|"3d"; mode: "auto"|"team"|"expert"; quality: "high"|"medium"|"low"; project_directory: string };
+  creation: { engine: "web"|"dsl"|"godot"|"aot"|"wechat"|"android"|"cocos"|"unity"|"unreal"; dimension: "2d"|"3d"; mode: "auto"|"team"|"expert"; quality: "medium"|"high"|"very_high"|"maximum"|"ultra"|"low"; project_directory: string };
   appearance: { theme: "light"|"dark"|"system"; reduce_motion: boolean };
   memory: { enabled: boolean; items: {id: string; text: string; enabled: boolean}[] };
 };
@@ -253,13 +254,14 @@ type Knowledge = KnowledgeVersion & { history: KnowledgeVersion[] };
 | GET | `/api/projects/{pid}/files` | 游戏工程文件树 `FileNode[]`（相对 `game/`） |
 | GET | `/api/projects/{pid}/file?path=` | `{path, content, revision, truncated}`（UTF-8 文本文件） |
 | PUT | `/api/projects/{pid}/file?path=` | `{content, expected_revision}` 保存已存在的文本文件，返回最新文件快照 |
-| POST | `/api/projects/{pid}/uploads` | 用户附件 `{name, data}`（`data` 为 base64，≤ 20 MB；仅图片 png/jpg/webp/gif、模型 glb/obj/fbx、音频 mp3/wav/ogg、文本 txt/md/json/csv，其他类型 415）→ `Asset`（`source: "upload"`），同时推送 `asset.created` |
+| POST | `/api/projects/{pid}/uploads` | 用户附件 `{name, data}`（`data` 为 base64，≤ 20 MB；仅图片 png/jpg/webp/gif、模型 glb/obj/fbx、音频 mp3/wav/ogg、文本 txt/md/json/csv，其他类型 415）→ `Asset`（`source: "upload"`），同时推送 `asset.created`。上传 PNG 特效图集时提供 `pixel_effect` 帧信息，可同时传 `request_id` |
 | POST | `/api/projects/{pid}/images` | 直接生图 `{prompt, purpose?, size?, provider?}` → `Asset` |
+| POST | `/api/projects/{pid}/speech` | 将 `{text, provider?}` 合成为项目音频资产并返回 `Asset`。服务商可选 `fishaudio`、`minimax`、`volcengine`、`qwentts`，省略时使用 `tts.default` |
 | POST | `/api/projects/{pid}/models` | 直接建模 `{mode:"parametric"|"text"|"image", prompt, image_asset_id?, provider?}` → `Asset` |
 | POST | `/api/projects/{pid}/build` | `{action:"detect"|"open"|"validate"|"run"|"export", target?}` → `BuildResult`；detect/open 用于本机平台工具链 |
 
 ```ts
-type Project = { id: string; name: string; engine: string; dimension: "2d"|"3d"; description: string; quality?: "high"|"medium"|"low";
+type Project = { id: string; name: string; engine: string; dimension: "2d"|"3d"; description: string; quality?: "medium"|"high"|"very_high"|"maximum"|"ultra"|"low";
                  created_at: string; updated_at: string; preview_url: string|null;
                  directory: string; workspace_path?: string|null; source?: "created"|"existing" };
 type Asset = { id: string; kind: "image"|"model"|"audio"|"file"; name: string; path: string; url: string;
@@ -300,6 +302,15 @@ type BuildResult = { ok: boolean; action: string; log: string; artifacts: string
 `POST /api/projects/{pid}/verifications` 请求 `{request_id, expected_revision, acceptance, source_run_id?, max_run_tokens?}`，返回 201 与固定检查运行。支持 Web 工程以及 DSL 已生成的 Web 目标。DSL 的 `delivery.target` 为 `web`；存在 `build_issue` 时先调用项目 `/build`（`action: validate`）生成网页，缺少有效构建的验证／发布请求返回 409。须明确设备和覆盖流程，清单标记为事后固定。只读试玩 → QA，跳过工程初始化和自动修复，不改创作偏好；沿用取消、预算和恢复接口，拒绝运行中追加要求。相同请求返回原运行；版本变化、项目忙碌或请求内容冲突返回 409。通过仅表示选定范围通过，详见 [Web 交付闭环](web-delivery.md)。
 
 项目创建与本地附件上传新增可选 `request_id`（1–120 个字母、数字、`_ . : -`）。同一编号在产生副作用前持久预留资源身份，响应丢失及重启后可重试。不同内容、资源删除／改变或结果无法安全确认返回 409，不覆盖或另建副本。未传编号沿用旧接口行为，详见 [创建恢复](creation-recovery.md)。
+
+#### 关联特效
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| POST | `/api/effects/recommend` | `{dimension, context, project_id?, presets}` → `{matches: [{id, usage}]}`。按需求推荐最多三项，`id` 来自传入的预设列表 |
+| POST | `/api/effects/remix` | `{dimension, context?, project_id?, preset, prompt}` → `{composition, summary, usage}`。返回经过校验的可编辑特效工程 |
+
+`preset` 包含 `id`、`name`、`kind`（`pixel`、`2d` 或 `3d`）、`description` 和 `loop`。传 `project_id` 时模型用量记录在对应项目。改作烘焙后随 `pixel_effect` 上传，保留 `composition` 和原预设的 `reference_effect_id`。制作请求的 `attachments` 可以为特效资产指定 `effect_usage`，最多 240 字。若境冻结本轮帧信息和播放用途并提供给专家。`import_asset` 将图集和同名动画 JSON 写入工程。
 
 ## 运行（专家团队）
 
@@ -371,9 +382,9 @@ type SteeringInput = { id: string; seq: number; text: string; created_at: string
 
 ### 网页游戏制作质量
 
-创建项目和 `POST /api/projects/{pid}/runs` 均接受 `quality: "high"|"medium"|"low"`，无效值返回 422。新建项目省略或传 null 时使用 `creation.quality`（初始默认 high）；运行省略或传 null 时继承项目，旧项目缺字段时使用 high。运行覆盖不改写项目默认值，旧运行不补写未记录的质量。
+创建项目和运行时，`quality` 可填 `medium`（标准）、`high`（高）、`very_high`（极高）、`maximum`（最高）或 `ultra`（Ultra），旧项目和客户端仍可提交 `low`。无效值返回 422。新建项目省略或传 null 时使用 `creation.quality`，初始默认 `high`。运行省略或传 null 时继承项目，旧项目缺字段时使用 `high`。运行级 `quality` 只作用于该次运行，历史记录以当时保存的数据为准。
 
-新运行保存 `quality`；Web 运行还保存 `production: {id, version, label, target, polish, max_steps, max_fix_rounds}`。提示词、每任务步数与修复预算使用这个快照，不受后续设置变化影响。high 沿用用户 Agent 上限，团队中的网页工程任务后增加独立打磨，并让最终 QA 依赖打磨；medium 限 20 步/1 轮修复，low 限 12 步/1 轮修复，均取用户配置与档位限制的较小值。其他引擎维持原流程。
+新运行保存 `quality`。网页游戏运行还保存 `production: {id, version, label, target, polish, polish_focus?, max_steps, max_fix_rounds}`，提示词、每任务步数与修复预算使用该快照。`high`、`very_high`、`maximum` 和 `ultra` 使用用户配置的 Agent 上限，在适用的 Web 团队流程中安排独立打磨。`medium` 的档次上限为每任务 20 步、1 轮修复，旧版 `low` 为 12 步、1 轮修复，各自取档次上限与用户配置中的较小值。
 
 Web 静态检查包含入口文件资源、模块导入、CSS url/@import 资源和 Node 脚本语法（含 HTML 内联可执行脚本），忽略注释与 JSON 数据脚本。URL 查询参数和片段不参与文件名解析。无头运行仅验证启动和运行错误，不代替实际玩法验收。
 

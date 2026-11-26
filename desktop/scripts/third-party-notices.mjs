@@ -41,6 +41,14 @@ function webPackages() {
   })
 }
 
+function desktopPackages() {
+  const lock = JSON.parse(read(path.join(desktop, 'package-lock.json')))
+  return Object.entries(lock.packages).filter(([key, info]) => key && !info.dev).map(([key, info]) => ({
+    name: key.replace(/^.*node_modules\//, ''), version: info.version, license: info.license,
+    files: legalFiles(path.join(nodeInstall, key)),
+  }))
+}
+
 function dslCompilerPackages() {
   // TypeScript is a development dependency but its parser is bundled into rjc.mjs.
   const require = createRequire(import.meta.url)
@@ -129,6 +137,7 @@ const sections = [section('前端界面（web/dist）', webPackages()),
     name: 'Node.js', version: JSON.parse(readFileSync(path.join(nodeInstall, 'runtime.json'), 'utf8')).version,
     license: 'MIT + bundled dependencies', files: [path.join(nodeInstall, 'LICENSE')]
   }]),
+  section('Godot 与 PINOC MCP（随安装包）', desktopPackages()),
   section('Blender 实时通道（项目内置）', [
     { name: 'dsh-blender-plugin runtime', version: '2.1.0', license: 'BSD-3-Clause', files: [path.join(blenderPlugin, 'LICENSE')] },
     { name: 'DSH Blender Bridge addon', version: '1.7', license: 'MIT', files: [path.join(blenderPlugin, 'THIRD_PARTY_NOTICES.md')] },

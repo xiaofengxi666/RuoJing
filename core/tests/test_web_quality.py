@@ -15,7 +15,7 @@ pytestmark = pytest.mark.usefixtures("scripted_playtesting")
 
 
 @pytest.mark.parametrize("quality,steps,rounds,polish", [
-    ("high", 24, 2, True), ("medium", 20, 1, False), ("low", 12, 1, False),
+    ("high", 24, 2, True), ("medium", 20, 1, False), ("low", 12, 1, False), ("ultra", 24, 2, True),
 ])
 def test_quality_controls_actual_execution_and_is_snapshotted(services, quality, steps, rounds, polish):
     def model(messages, tools):
@@ -49,7 +49,10 @@ def test_quality_controls_actual_execution_and_is_snapshotted(services, quality,
         assert run["production"]["max_steps"] == steps
         assert run["production"]["max_fix_rounds"] == rounds
         assert run["production"]["polish"] is polish
-        assert len([task for task in run["tasks"] if task["id"] == "web_polish"]) == int(polish)
+        polish_tasks = [task for task in run["tasks"] if task["id"] == "web_polish"]
+        assert len(polish_tasks) == int(polish)
+        if focus := run["production"].get("polish_focus"):
+            assert focus in polish_tasks[0]["instructions"]
         final = next(task for task in run["tasks"] if task["id"] == run["final_qa_id"])
         assert final["depends_on"] == ["playtest"]
         experience = next(task for task in run["tasks"] if task["id"] == run["final_playtest_id"])
@@ -70,11 +73,23 @@ def test_quality_controls_actual_execution_and_is_snapshotted(services, quality,
 def test_quality_keeps_explicit_resource_limits(tmp_path):
     settings = Settings(tmp_path / "settings.json")
     settings.update({"agent": {"max_steps": 3, "max_fix_rounds": 0}})
-    for quality in ("high", "medium", "low"):
+    for quality in ("medium", "high", "very_high", "maximum", "ultra", "low"):
         assert quality_snapshot(quality, settings)["max_steps"] == 3
         assert quality_snapshot(quality, settings)["max_fix_rounds"] == 0
     with pytest.raises(ValueError):
-        quality_snapshot("ultra", settings)
+        quality_snapshot("invalid", settings)
+
+
+@pytest.mark.parametrize("quality", ["maximum", "ultra"])
+def test_3d_reference_respects_dimension_and_prototype_scope(tmp_path, quality):
+    settings = Settings(tmp_path / "settings.json")
+    for key in ("target", "polish_focus"):
+        assert "《Saltline》" in quality_snapshot(quality, settings, dimension="3d")[key]
+        assert "《Saltline》" not in quality_snapshot(quality, settings, dimension="2d")[key]
+    prototype = quality_snapshot(quality, settings, dimension="3d", stage="prototype")
+    assert prototype["id"] == quality
+    assert not prototype["polish"] and "polish_focus" not in prototype
+    assert "最小可玩范围" in prototype["target"] and "《Saltline》" not in prototype["target"]
 
 
 def test_project_and_run_quality_api_defaults_overrides_and_validation(tmp_path, monkeypatch):
@@ -87,16 +102,24 @@ def test_project_and_run_quality_api_defaults_overrides_and_validation(tmp_path,
         assert http.post("/api/projects", json=base).json()["quality"] == "low"
         medium = http.post("/api/projects", json={**base, "quality": "medium"}).json()
         assert http.get(f"/api/projects/{medium['id']}").json()["quality"] == "medium"
+        assert http.put("/api/settings", json={"creation": {"quality": "ultra"}}).status_code == 200
+        ultra = http.post("/api/projects", json={**base, "name": "Ultra 质量测试", "dimension": "3d",
+                                                "creation_stage": "deliver"}).json()
+        assert ultra["quality"] == "ultra"
         # Hold execution so this API test never requests a model or changes the project.
         async def hold(_):
             await asyncio.Event().wait()
         http.app.state.team._execute = hold
-        for quality in (None, "high", "medium", "low"):
+        for quality in (None, "high", "medium", "very_high", "maximum", "ultra", "low"):
             body = {"prompt": "测试质量", **({"quality": quality} if quality else {})}
             run = http.post(f"/api/projects/{medium['id']}/runs", json=body).json()
             assert run["quality"] == (quality or "medium")
             http.post(f"/api/runs/{run['id']}/cancel")
-        for invalid in ("ultra", "", 1):
+        run = http.post(f"/api/projects/{ultra['id']}/runs", json={"prompt": "测试 Ultra 继承"}).json()
+        snapshot = http.get(f"/api/runs/{run['id']}").json()["production"]
+        assert snapshot["id"] == "ultra" and "《Saltline》" in snapshot["target"]
+        http.post(f"/api/runs/{run['id']}/cancel")
+        for invalid in ("invalid", "", 1):
             assert http.post("/api/projects", json={**base, "quality": invalid}).status_code == 422
             assert http.post(f"/api/projects/{medium['id']}/runs", json={"prompt": "测试", "quality": invalid}).status_code == 422
             assert http.put("/api/settings", json={"creation": {"quality": invalid}}).status_code == 422

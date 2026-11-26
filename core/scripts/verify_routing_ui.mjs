@@ -53,9 +53,9 @@ try {
     await send('Input.insertText', { text })
   }
   const textButton = async text => {
-    await evaluate(`(() => { const el=[...document.querySelectorAll('button')].find(b=>b.textContent.trim()===${JSON.stringify(text)}); if(!el)throw Error('Missing button'); el.dataset.routingClick='yes' })()`)
-    await click('[data-routing-click="yes"]')
-    await evaluate(`document.querySelector('[data-routing-click="yes"]')?.removeAttribute('data-routing-click')`)
+    const button = `[...document.querySelectorAll('button:enabled')].find(el => el.textContent.trim() === ${JSON.stringify(text)})`
+    await waitFor(`!!${button}`)
+    await evaluate(`${button}.click()`)
   }
   await evaluate(`localStorage.setItem('ruojing.view','settings');localStorage.setItem('ruojing.settingsTab','llm')`)
   await reload()
@@ -65,7 +65,7 @@ try {
     await evaluate(`(() => { document.querySelector('[data-tier]')?.removeAttribute('data-tier'); const el=[...document.querySelectorAll('.pref-field')].find(f=>f.querySelector('span')?.textContent===${JSON.stringify(label)});el.querySelector('input').dataset.tier='current' })()`)
     await fill('[data-tier="current"]', name)
   }
-  await click('.preferences-save button.primary')
+  await evaluate(`document.querySelector('.preferences-save button.primary').click()`)
   await waitFor(`document.body.innerText.includes('设置已保存并生效')`)
   assert.deepEqual((await json('/api/settings')).llm.task_models, { routing: 'routing-fixture', focused: 'focused-fixture', complex: 'complex-fixture' })
   await reload()
@@ -78,15 +78,25 @@ try {
   await browser.screenshot(path.join(output, 'settings-mobile.png'))
   mark('390px model settings have no horizontal overflow')
 
-  await evaluate(`localStorage.setItem('ruojing.view','project');localStorage.setItem('ruojing.tab','team');localStorage.setItem('ruojing.lastProject',${JSON.stringify(pid)});localStorage.setItem('ruojing.reviewPlan','1');localStorage.setItem('ruojing.goalMode','0')`)
-  await reload()
+  await evaluate(`localStorage.setItem('ruojing.reviewPlan','1')`)
+  await click('.rail button[aria-label="我的项目"]', true)
+  await waitFor('!!document.querySelector(".project-card")')
+  await click('.project-card', true)
   await waitFor(`!!document.querySelector('.revise-composer textarea')`)
-  assert.ok(await evaluate(`document.querySelector('.revise-composer').textContent.includes('自动安排')`))
+  await click('.revise-composer button[title="创作模式"]', true)
+  await evaluate(`[...document.querySelectorAll('[role="menuitemradio"]')].find(el => el.querySelector('strong')?.textContent === '自动安排').click()`)
+  await click('.revise-composer .plus-trigger', true)
+  const planOption = `[...document.querySelectorAll('[role="menuitemcheckbox"]')].find(el => el.querySelector('strong')?.textContent === '计划模式')`
+  assert.equal(await evaluate(`${planOption}.getAttribute('aria-checked')`), 'false')
+  await evaluate(`${planOption}.click()`)
+  await click('.revise-composer .plus-trigger', true)
   await fill('.revise-composer textarea', '把配色说明改成蓝色')
   await click('[aria-label="发送给专家团"]', true)
   await waitFor(`!!document.querySelector('.plan-review')`)
   let runs = await json(`/api/projects/${pid}/runs`)
   let run = await json(`/api/runs/${runs[0].id}`)
+  assert.equal(run.review_plan, true)
+  assert.equal(run.knowledge_enabled, false)
   assert.equal(run.requested_mode, 'auto')
   assert.equal(run.routing.strategy, 'focused')
   assert.equal(run.tasks.length, 0)
@@ -111,9 +121,8 @@ try {
   assert.equal((await json(`/api/projects/${pid}/runs`)).length, count)
   mark('explicit preview command navigates locally without starting a model run')
 
-  await evaluate(`localStorage.setItem('ruojing.tab','history')`)
-  await reload()
-  await waitFor(`!!document.querySelector('.project-memories')`)
+  await click('#project-tab-history', true)
+  await waitFor(`!!document.querySelector('.project-memory button')`)
   await click('.project-memories summary', true)
   await textButton('标记为已解决')
   await waitFor(`[...document.querySelectorAll('.project-memory strong')].some(el=>el.textContent.includes(' · 已解决'))`)

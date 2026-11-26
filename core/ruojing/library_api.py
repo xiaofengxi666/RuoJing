@@ -11,6 +11,7 @@ from .config import DEFAULTS, SECRET_KEYS
 from .library import KnowledgeInput, LibraryConflict, SkillInput
 from .knowledge_sources import SourceInput, SourcePatch, SyncInput, ResolveInput
 from .llm import OpenAICompatible
+from .model_protocols import ModelProtocol
 from .skillhub import SkillHubExport, export_skill_package
 
 router = APIRouter(prefix="/api")
@@ -255,6 +256,7 @@ class ModelTest(BaseModel):
     base_url: str = Field(max_length=1000)
     api_key: str = Field(max_length=2000)
     model: str = Field(min_length=1, max_length=200)
+    protocol: ModelProtocol = "openai"
     role: str | None = Field(None, pattern=r"^[a-z][a-z0-9_]{0,79}$")
 
 
@@ -277,12 +279,13 @@ async def test_model(request: Request, body: ModelTest):
             if body.base_url.rstrip("/") != settings.get("llm.base_url", "").rstrip("/"):
                 raise HTTPException(422, "服务地址已变化，请重新填写该服务的 API Key 后再测试")
             cfg["api_key"] = settings.get("llm.api_key", "")
-    cfg.update(temperature=0, max_tokens=32)
+    cfg.update(temperature=0, max_tokens=256 if body.protocol in {"google", "openai_responses"} else 32)
     started = time.perf_counter()
     svc = request.app.state.services
     saved = svc.settings.section("llm")
+    cfg["use_environment_proxy"] = saved.get("use_environment_proxy", True)
     # Unsaved form tests must never validate the currently saved endpoint/model.
-    observed_config = saved if all(cfg[key] == saved[key] for key in ("base_url", "api_key", "model")) else cfg
+    observed_config = saved if all(cfg[key] == saved[key] for key in ("protocol", "base_url", "api_key", "model")) else cfg
     model = OpenAICompatible(lambda: cfg, retries=0, stream_retries=0, rate_retries=0, timeout=20)
     try:
         with svc.operations.track("llm", "connection_test", observed_config, remote=True, target=body.model) as observation:
@@ -293,7 +296,7 @@ async def test_model(request: Request, body: ModelTest):
                                     if key in {"prompt_tokens", "completion_tokens", "total_tokens"}
                                     and type(value) is int and value >= 0}
             if not response.content.strip():
-                raise HTTPException(400, "连接成功，但模型未返回文本；请检查模型是否支持 Chat Completions 流式输出")
+                raise HTTPException(400, "连接成功，但模型未返回文本，请检查模型和所选协议是否支持流式输出")
     except HTTPException:
         raise
     except Exception:
