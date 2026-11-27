@@ -810,7 +810,7 @@ class GenerateImageArgs(BaseModel):
     name: str = Field("", max_length=60, description="资产名称，如 player_idle")
     count: int = Field(1, ge=1, le=4)
     reference_asset_id: str | None = Field(None, description="以此图片资产为实际编辑输入，保留角色身份、服装和配色；不支持的服务会明确报错")
-    provider: Literal["openai", "dashscope", "comfyui"] | None = None
+    provider: Literal["openai", "dashscope", "comfyui", "kling"] | None = None
 
 
 @registry.register("generate_image", "调用图片生成后端生成游戏美术图（原画、精灵、贴图、UI、背景、图标），结果存入资产库。",

@@ -35,7 +35,8 @@ const enums: Record<string, string[]> = {
   'llm.reasoning_effort': ['auto', 'off', 'low', 'medium', 'high', 'max'],
   'creation.quality': [...QUALITY_VALUES],
   'creation.engine': ['web', 'godot', 'aot', 'wechat', 'android', 'cocos', 'unity', 'unreal'], 'creation.dimension': ['2d', '3d'], 'creation.mode': ['agent', 'auto', 'team', 'expert'],
-  'appearance.theme': ['light', 'dark', 'system'], 'image.default': ['dashscope', 'openai', 'comfyui'], 'model3d.default': ['parametric', 'tripo', 'meshy', 'hunyuan3d_local'],
+  'appearance.theme': ['light', 'dark', 'system'], 'image.default': ['dashscope', 'openai', 'comfyui', 'kling'], 'video.default': ['openai', 'kling'],
+  'image.kling.model': ['kling-4.0'], 'video.kling.model': ['kling-4.0', 'kling-4.0-flash'], 'model3d.default': ['parametric', 'tripo', 'meshy', 'hunyuan3d_local'],
   'skill_market.oauth_provider': ['gitcode', 'github', 'agentos'],
 }
 

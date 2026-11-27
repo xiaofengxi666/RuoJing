@@ -74,8 +74,8 @@ export function GenerationSettings({ node }: { node: CanvasGenerationNode }) {
       {node.type === 'text' ? <label><span>文本模型</span><input aria-label="文本生成模型" value={node.data.provider} maxLength={200} placeholder="使用默认模型" onChange={e => set({ provider: e.target.value }, 'provider')} /></label>
         : <label><span>生成服务</span><select aria-label={`${node.name}生成服务`} value={node.data.provider} onChange={e => set({ provider: e.target.value })}>
           <option value="">使用默认服务</option>
-          {node.type === 'image' ? <><option value="dashscope">通义万相</option><option value="openai">OpenAI 兼容</option><option value="comfyui">ComfyUI</option></>
-            : node.type === 'video' ? <option value="openai">Videos API</option>
+          {node.type === 'image' ? <><option value="dashscope">通义万相</option><option value="openai">OpenAI 兼容</option><option value="comfyui">ComfyUI</option><option value="kling">可灵 AI</option></>
+            : node.type === 'video' ? <><option value="openai">Videos API</option><option value="kling">可灵 AI</option></>
               : <><option value="tripo">Tripo</option><option value="meshy">Meshy</option><option value="hunyuan3d_local">混元 3D</option></>}
         </select></label>}
       {node.type === 'image' && <label><span>画面尺寸</span><select aria-label="图片尺寸" value={node.data.size} onChange={e => set({ size: e.target.value })}>

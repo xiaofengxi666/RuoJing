@@ -36,9 +36,14 @@ DEFAULTS = {
         "default": "dashscope",
         "dashscope": {"api_key": "", "model": "wanx2.1-t2i-turbo", "base_url": "https://dashscope.aliyuncs.com"},
         "openai": {"api_key": "", "base_url": "https://api.openai.com/v1", "model": "gpt-image-1"},
+        "kling": {"api_key": "", "base_url": "https://api-beijing.klingai.com", "model": "kling-4.0"},
         "comfyui": {"base_url": "http://127.0.0.1:8188", "checkpoint": "sd_xl_base_1.0.safetensors", "workflow_path": ""},
     },
-    "video": {"openai": {"api_key": "", "base_url": "https://api.openai.com/v1", "model": ""}},
+    "video": {
+        "default": "openai",
+        "openai": {"api_key": "", "base_url": "https://api.openai.com/v1", "model": ""},
+        "kling": {"api_key": "", "base_url": "https://api-beijing.klingai.com", "model": "kling-4.0"},
+    },
     "tts": {
         "default": "fishaudio",
         "fishaudio": {"base_url": "https://api.fish.audio", "api_key": "", "model": "s2.1-pro", "voice": ""},
@@ -62,7 +67,7 @@ DEFAULTS = {
                 # Optional; see source_dir() for the environment fallbacks.
                 "godot_source": "", "cocos_source": ""},
     "concurrency": {"tasks": 2, "subagents": 2, "llm": 4, "image": 2, "model3d": 2, "video": 2, "tts": 2,
-                    "blender": 1, "engine": 1, "image_dashscope": 0, "image_openai": 0, "image_comfyui": 0,
+                    "blender": 1, "engine": 1, "image_dashscope": 0, "image_openai": 0, "image_comfyui": 0, "image_kling": 0,
                     "model3d_tripo": 0, "model3d_meshy": 0, "model3d_hunyuan3d_local": 0},
     "agent": {"max_steps": 24, "max_fix_rounds": 2, "context_budget": 160000,
               "max_parallel_tools": 4, "max_context_retries": 3,
@@ -407,8 +412,20 @@ def validate_settings(data: dict) -> dict:
         url = section.get("base_url", "")
         if url and (urlparse(url).scheme not in {"http", "https"} or not urlparse(url).hostname):
             raise ValueError("服务地址须为完整的 http:// 或 https:// URL")
-    if data["image"]["default"] not in {"dashscope", "openai", "comfyui"} or data["model3d"]["default"] not in {"parametric", "tripo", "meshy", "hunyuan3d_local"}:
+    if data["model3d"]["default"] not in {"parametric", "tripo", "meshy", "hunyuan3d_local"}:
         raise ValueError("未知的生成服务商")
+    for kind in ("image", "video"):
+        if data[kind]["default"] not in DEFAULTS[kind].keys() - {"default"}:
+            raise ValueError("未知的生成服务商")
+        cfg = data[kind]["kling"]
+        if cfg["base_url"]:
+            cfg["base_url"] = service_endpoint(cfg["base_url"].strip())
+        cfg["api_key"] = cfg["api_key"].strip()
+        if any(ord(char) < 33 or ord(char) > 126 for char in cfg["api_key"]):
+            raise ValueError("可灵 API Key 须为不含空白的 ASCII 字符")
+        models = {"kling-4.0", "kling-4.0-flash"} if kind == "video" else {"kling-4.0"}
+        if cfg["model"] not in models:
+            raise ValueError("请选择支持的可灵模型：" + "、".join(sorted(models)))
     return data
 
 

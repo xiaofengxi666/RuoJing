@@ -271,7 +271,7 @@ class Services:
         reference, reference_meta = None, {}
         if reference_asset_id:
             if not backend.supports_reference:
-                raise image_providers.ImageError("所选图片服务未接入参考图编辑，请配置支持 Images edits 的服务；不会改为文生图。",
+                raise image_providers.ImageError("所选图片服务未接入参考图编辑，请配置可灵 AI 或支持 Images edits 的服务。",
                                                  error_code="UNSUPPORTED_OPERATION")
             asset = self.storage.get_asset(pid, reference_asset_id)
             if asset["kind"] != "image":

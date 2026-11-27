@@ -1748,7 +1748,8 @@
                 "enum": [
                   "openai",
                   "dashscope",
-                  "comfyui"
+                  "comfyui",
+                  "kling"
                 ],
                 "type": "string"
               },

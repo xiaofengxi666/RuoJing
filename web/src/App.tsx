@@ -130,7 +130,7 @@ export default function App() {
 
   const [roles, setRoles] = useState<Role[]>([])
   const [engines, setEngines] = useState<Engine[]>([])
-  const [providers, setProviders] = useState<Providers>({ image: [], model3d: [], tts: [] })
+  const [providers, setProviders] = useState<Providers>({ image: [], video: [], model3d: [], tts: [] })
   const [llm, setLlm] = useState<LlmInfo>(null)
   const [settings, setSettings] = useState<Settings | null>(null)
   const [onboardingRequired, setOnboardingRequired] = useState(false)

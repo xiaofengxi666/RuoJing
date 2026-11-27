@@ -3070,6 +3070,18 @@
             "title": "Purpose",
             "type": "string"
           },
+          "reference_asset_id": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9_-]{1,120}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reference Asset Id"
+          },
           "size": {
             "default": "1024x1024",
             "pattern": "^\\d{3,4}x\\d{3,4}$",

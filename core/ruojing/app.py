@@ -58,7 +58,7 @@ from .submissions import AttachmentIn, PlanDecisionIn, ResumeIn, Submission as R
 from .always_on import AlwaysOn
 from .providers import image as image_providers
 from .providers import model3d as model3d_providers
-from .providers import tts
+from .providers import tts, video
 from .runtime.team import Team
 from .runtime.rollout import RecoveryRequired, RunLease
 from .quality import Quality
@@ -297,7 +297,9 @@ def providers(request: Request):
                      modes=list(cls.modes)) for pid, cls in model3d_providers.PROVIDERS.items()]
     speech = [dict(id=key, name=name, configured=tts.configured(key, settings.get(f"tts.{key}")))
               for key, name in tts.NAMES.items()]
-    return {"image": image, "model3d": model3d, "tts": speech}
+    videos = [dict(id=key, name=name, configured=video.configured(settings.get(f"video.{key}")))
+              for key, name in video.NAMES.items()]
+    return {"image": image, "video": videos, "model3d": model3d, "tts": speech}
 
 
 # ---- projects -----------------------------------------------------------------------------------
@@ -515,6 +517,7 @@ class ImageIn(BaseModel):
     purpose: Literal["concept", "sprite", "texture", "ui", "background", "icon"] = "concept"
     size: str = Field("1024x1024", pattern=r"^\d{3,4}x\d{3,4}$")
     provider: str | None = None
+    reference_asset_id: str | None = Field(None, pattern=r"^[A-Za-z0-9_-]{1,120}$")
     style: str = ""
 
 
@@ -524,7 +527,9 @@ async def create_image(request: Request, pid: str, body: ImageIn):
     svc = services(request)
     try:
         created = await svc.generate_image(pid, body.prompt, purpose=body.purpose, size=body.size,
-                                           provider=body.provider, style=body.style)
+                                           provider=body.provider, style=body.style, reference_asset_id=body.reference_asset_id)
+    except (KeyError, FileNotFoundError):
+        raise HTTPException(404, "未找到生成所需的资产或文件") from None
     except (image_providers.ImageError, ValueError) as error:
         raise HTTPException(400, str(error)) from None
     for asset in created:

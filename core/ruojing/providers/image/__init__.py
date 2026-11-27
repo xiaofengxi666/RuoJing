@@ -11,8 +11,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import httpx
+from PIL import Image, ImageOps
 
 from ...operations import OperationError, http_error_code
+from .. import kling
 from ..task_receipts import Generation, guard, pause_before_poll, result_meta
 
 PURPOSE_HINTS = {
@@ -164,7 +166,6 @@ class OpenAIImages(ImageProvider):
             headers = {"Authorization": f"Bearer {self.config['api_key']}"}
             if reference is not None:
                 # Normalize supported uploads (including WebP/GIF) without changing the source asset.
-                from PIL import Image, ImageOps
                 output = io.BytesIO()
                 with Image.open(reference) as picture:
                     ImageOps.exif_transpose(picture).convert("RGBA").save(output, format="PNG")
@@ -186,6 +187,48 @@ class OpenAIImages(ImageProvider):
             if not images:
                 raise ImageError("图片接口没有返回结果", error_code="ARTIFACT_MISSING")
             return images
+
+
+class KlingImages(ImageProvider):
+    id = "kling"
+    name = "可灵 AI"
+    supports_reference = True
+    ratios = ((1, 1), (16, 9), (9, 16), (4, 3), (3, 4), (3, 2), (2, 3), (21, 9))
+
+    def configured(self):
+        return all(self.config.get(key) for key in ("api_key", "base_url", "model"))
+
+    def generation_receipt(self, prompt, *, size="1024x1024", negative=NEGATIVE, n=1, reference=None):
+        return Generation(self.id, self.config["base_url"].rstrip("/"), self.config,
+                          {"size": size, "negative": negative, "n": max(1, min(n, 4))}, prompt=prompt, image=reference)
+
+    async def generate(self, prompt, *, size="1024x1024", negative=NEGATIVE, n=1, reference=None):
+        receipt = self.generation_receipt(prompt, size=size, negative=negative, n=n, reference=reference)
+        width, height = map(int, size.split("x"))
+        if min(width, height) <= 0:
+            raise ImageError("图片宽高须大于零", error_code="INVALID_INPUT")
+        x, y = min(self.ratios, key=lambda ratio: abs(width / height - ratio[0] / ratio[1]))
+        contents = [{"type": "prompt", "text": f"{prompt}\nAvoid: {negative}" if negative else prompt}]
+        if reference is not None and not receipt.final_task:
+            contents.append({"type": "refer_image", "id": "reference", "url": kling.frame(reference)})
+        body = {"contents": contents, "settings": {"aspect_ratio": f"{x}:{y}", "n": receipt.recipe["n"]}}
+        with guard(receipt.records):
+            async with httpx.AsyncClient(timeout=120) as client:
+                try:
+                    _, urls = await kling.run_task(client, self.config, receipt, "image-generation", body, "image", ImageError)
+                    images = []
+                    for url in urls:
+                        response = await client.get(url, follow_redirects=True)
+                        response.raise_for_status()
+                        with Image.open(io.BytesIO(response.content)) as picture:
+                            output = io.BytesIO()
+                            ImageOps.fit(picture, (width, height), method=Image.Resampling.LANCZOS).save(output, format="PNG")
+                        images.append(GeneratedImage(output.getvalue()))
+                    return _results(images, receipt)
+                except httpx.HTTPError as exc:
+                    raise ImageError("可灵图片服务连接或下载失败，请检查网络后重试", error_code="CONNECTION_FAILED") from exc
+                except OSError as exc:
+                    raise ImageError("可灵返回的图片无法读取", error_code="ARTIFACT_MISSING") from exc
 
 
 DEFAULT_WORKFLOW = {
@@ -282,7 +325,7 @@ class ComfyUIImages(ImageProvider):
         raise ImageError("ComfyUI 生成超时", error_code="TIMEOUT", uncertain=True)
 
 
-PROVIDERS: dict[str, type[ImageProvider]] = {cls.id: cls for cls in (DashScopeImages, OpenAIImages, ComfyUIImages)}
+PROVIDERS: dict[str, type[ImageProvider]] = {cls.id: cls for cls in (DashScopeImages, OpenAIImages, ComfyUIImages, KlingImages)}
 
 
 def create(provider_id: str, settings) -> ImageProvider:

@@ -149,11 +149,12 @@ class CanvasWorkflows:
                     # Reconnection uses the original provider even after the
                     # user's default has changed, just like standalone resume.
                     data = copy.deepcopy(prior["input"])
-                    data["provider"] = "openai" if node["type"] == "video" else prior["provider_records"][0]["provider"]
+                    provider = prior["provider_records"][0]["provider"]
+                    data["provider"] = provider.removeprefix("video.") if node["type"] == "video" else provider
                 else:
                     data = generation_input(self.svc.storage, pid, doc, node, pending=selected)["data"]
                 self.jobs._check_provider(node["type"], data)
-                if node["type"] in {"image", "model3d"}:
+                if node["type"] in {"image", "video", "model3d"}:
                     step["provider"] = data["provider"]
             except HTTPException as error:
                 issues.append({"node_id": node_id, "name": node["name"], "message": str(error.detail)})

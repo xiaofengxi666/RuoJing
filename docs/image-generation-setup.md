@@ -57,5 +57,6 @@
 
 - **OpenAI Images API**：`settings.json` 中配置 `image.openai.api_key` 和 `base_url`
 - **ComfyUI**：本地运行 ComfyUI 服务，配置 `image.comfyui.base_url`（默认 `http://127.0.0.1:8188`）
+- **可灵 AI** 使用 Kling Image 4.0。进入「设置 → 图片生成 → 可灵 AI」，填写可灵控制台签发的 API Key，选择可灵作为默认图片服务并保存。北京节点为 `https://api-beijing.klingai.com`，新加坡节点为 `https://api-singapore.klingai.com`。[官方鉴权说明](https://kling.ai/document-api/api/get-started/authentication)
 
-切换后端：在设置中修改 `image.default`（可选值：`dashscope`、`openai`、`comfyui`）
+默认图片服务 `image.default` 可选 `dashscope`、`openai`、`comfyui` 或 `kling`。

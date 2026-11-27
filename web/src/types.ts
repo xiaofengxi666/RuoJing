@@ -86,7 +86,7 @@ export type Engine = {
 }
 
 export type ProviderInfo = { id: string; name: string; configured: boolean; modes?: string[] }
-export type Providers = { image: ProviderInfo[]; model3d: ProviderInfo[]; tts: ProviderInfo[] }
+export type Providers = { image: ProviderInfo[]; video: ProviderInfo[]; model3d: ProviderInfo[]; tts: ProviderInfo[] }
 
 export type TeamFusionSettings = { enabled: boolean; lead_model: string; executor_model: string }
 
@@ -122,12 +122,17 @@ export type Settings = {
     model_prices: ModelPrice[]
   }
   image: {
-    default: 'dashscope' | 'openai' | 'comfyui'
+    default: 'dashscope' | 'openai' | 'comfyui' | 'kling'
     dashscope: { api_key: string; model: string; base_url: string }
     openai: { api_key: string; base_url: string; model: string }
+    kling: { api_key: string; base_url: string; model: string }
     comfyui: { base_url: string; checkpoint: string; workflow_path: string }
   }
-  video: { openai: { api_key: string; base_url: string; model: string } }
+  video: {
+    default: 'openai' | 'kling'
+    openai: { api_key: string; base_url: string; model: string }
+    kling: { api_key: string; base_url: string; model: string }
+  }
   tts: {
     default: SpeechProvider
     fishaudio: SpeechConnection & { model: string }
@@ -161,7 +166,7 @@ export type Settings = {
     cocos_source: string
   }
   concurrency: { tasks: number; subagents: number; llm: number; image: number; model3d: number; blender: number; engine: number
-    video: number; tts: number; image_dashscope: number; image_openai: number; image_comfyui: number
+    video: number; tts: number; image_dashscope: number; image_openai: number; image_comfyui: number; image_kling: number
     model3d_tripo: number; model3d_meshy: number; model3d_hunyuan3d_local: number }
   agent: { max_steps: number; max_fix_rounds: number; max_replans: number; context_budget: number; max_parallel_tools: number; llm_compaction: boolean; max_context_retries: number; max_continuations: number; max_task_output_tokens: number; max_task_seconds: number; max_run_tokens: number; max_session_resumes: number; auto_direct_web: boolean; producer_handoff_review: boolean; on_demand_tools: boolean; claude_code_command: string; jiuwenswarm_acp_command: string; jiuwenswarm_gateway_url: string; deepseek_harness_provider: string; deepseek_harness_model: string; deepseek_harness_profile: string; deepseek_harness_base_url: string; deepseek_harness_api_key: string; deepseek_harness_dsh_home: string; max_subagents: number; max_subagent_steps: number; max_subagent_output_tokens: number; max_subagent_seconds: number }
   creation: { engine: EngineId; dimension: Dimension; mode: RunMode; quality: GameQuality; project_directory: string }

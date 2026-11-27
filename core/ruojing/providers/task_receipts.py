@@ -15,15 +15,19 @@ _observer = ContextVar("provider_task_receipt", default=None)
 STAGES = {
     ("dashscope", "text"): {"text": "image-synthesis"},
     ("comfyui", "text"): {"text": "prompt"},
+    ("kling", "text"): {"text": "image-generation"},
+    ("kling", "image"): {"image": "image-generation"},
     ("video.openai", "text"): {"text": "videos"},
     ("video.openai", "image"): {"image": "videos"},
+    ("video.kling", "text"): {"text": "text-to-video"},
+    ("video.kling", "image"): {"image": "image-to-video"},
     ("tripo", "text"): {"text": "generation/text-to-model"},
     ("tripo", "image"): {"image": "generation/image-to-model"},
     ("meshy", "text"): {"preview": "v2/text-to-3d", "refine": "v2/text-to-3d"},
     ("meshy", "image"): {"image": "v1/image-to-3d"},
     ("meshy", "multiview"): {"multiview": "v1/multi-image-to-3d"},
 }
-GENERATION_KINDS = {"dashscope": "image", "comfyui": "image", "video.openai": "video",
+GENERATION_KINDS = {"dashscope": "image", "comfyui": "image", "kling": "image", "video.openai": "video", "video.kling": "video",
                     "tripo": "model3d", "meshy": "model3d"}
 
 

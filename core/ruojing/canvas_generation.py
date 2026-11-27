@@ -208,11 +208,12 @@ class CanvasGenerationJobs:
                 raise HTTPException(400, "请先在设置 → 3D 生成配置 Tripo、Meshy 或混元 3D")
             data["provider"] = provider
         elif kind == "video":
-            if provider not in {"", "openai"}:
-                raise HTTPException(400, "请选择兼容 Videos API 的视频服务")
-            cfg = settings.get("video.openai", {})
-            if not all(cfg.get(key) for key in ("base_url", "api_key", "model")):
+            provider = provider or settings.get("video.default")
+            if provider not in video.NAMES:
+                raise HTTPException(400, "未知的视频生成服务")
+            if not video.configured(settings.get(f"video.{provider}", {})):
                 raise HTTPException(400, "请先在设置 → 视频生成填写服务地址、API Key 和模型名称")
+            data["provider"] = provider
 
     def start(self, pid, body):
         job_id = "gen_" + body.request_id
@@ -449,16 +450,19 @@ class CanvasGenerationJobs:
                 image_asset_id=snapshot["images"][0] if snapshot["images"] else None)]
         else:
             image = svc.storage.asset_path(pid, svc.storage.get_asset(pid, snapshot["images"][0])) if snapshot["images"] else None
-            config = svc.settings.get("video.openai", {})
-            receipt = video.generation_receipt(config, snapshot["prompt"], size=data["size"], seconds=data["seconds"], image=image)
-            job["assets"] = committed_results(svc.storage, pid, "video", "video.openai", receipt)
+            source = task_receipts.recovery_provider(f"video.{data['provider']}" if data["provider"] else None, kind="video")
+            provider = source.removeprefix("video.")
+            config = svc.settings.get(source, {})
+            receipt = video.generation_receipt(config, snapshot["prompt"], size=data["size"], seconds=data["seconds"],
+                                              image=image, provider=provider)
+            job["assets"] = committed_results(svc.storage, pid, "video", source, receipt)
             if not job["assets"]:
                 async with svc.lanes.use("video"):
                     content, suffix, task_id = await video.generate(config,
-                        snapshot["prompt"], size=data["size"], seconds=data["seconds"], image=image)
+                        snapshot["prompt"], size=data["size"], seconds=data["seconds"], image=image, provider=provider)
                 path = svc.storage.new_asset_path(pid, "video", suffix, snapshot["name"])
                 _atomic_write(path, content)
-                job["assets"] = [svc.storage.add_asset(pid, "video", path, name=snapshot["name"], source="video.openai",
+                job["assets"] = [svc.storage.add_asset(pid, "video", path, name=snapshot["name"], source=source,
                     prompt=snapshot["prompt"], meta={**task_receipts.result_meta(receipt, content, task_id=task_id),
                                                    "seconds": data["seconds"], "size": data["size"]})]
         if kind != "text" and not job["assets"]:

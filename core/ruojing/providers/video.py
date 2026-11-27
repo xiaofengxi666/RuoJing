@@ -1,4 +1,4 @@
-"""An explicitly configured, OpenAI-compatible Videos API (submit / poll / content)."""
+"""Video generation via the OpenAI-compatible and Kling APIs."""
 import asyncio
 import mimetypes
 import re
@@ -7,25 +7,68 @@ from pathlib import Path
 import httpx
 
 from ..operations import OperationError, http_error_code
+from . import kling
 from .task_receipts import Generation, guard, pause_before_poll
+
+NAMES = {"openai": "OpenAI 兼容 Videos API", "kling": "可灵 AI"}
 
 
 class VideoError(OperationError):
     pass
 
 
-def generation_receipt(config, prompt, *, size, seconds, image=None):
-    return Generation("video.openai", config.get("base_url", "").rstrip("/"), config,
+def configured(config):
+    return all(config.get(key) for key in ("base_url", "api_key", "model"))
+
+
+def generation_receipt(config, prompt, *, size, seconds, image=None, provider="openai"):
+    return Generation(f"video.{provider}", config.get("base_url", "").rstrip("/"), config,
                       {"size": size, "seconds": seconds}, prompt=prompt, image=image)
 
 
-async def generate(config: dict, prompt: str, *, size: str, seconds: int, image: Path | None = None) -> tuple[bytes, str, str]:
-    base = config.get("base_url", "").rstrip("/")
-    if not base or not config.get("api_key") or not config.get("model"):
+async def generate(config: dict, prompt: str, *, size: str, seconds: int, image: Path | None = None,
+                   provider: str = "openai") -> tuple[bytes, str, str]:
+    if provider not in NAMES:
+        raise VideoError(f"未知的视频服务商：{provider}")
+    if not configured(config):
         raise VideoError("请先在设置 → 视频生成填写服务地址、API Key 和模型名称")
-    generation = generation_receipt(config, prompt, size=size, seconds=seconds, image=image)
+    generation = generation_receipt(config, prompt, size=size, seconds=seconds, image=image, provider=provider)
     with guard(generation.records):
+        if provider == "kling":
+            settings = {"duration": seconds, "resolution": "720p"}
+            width, height = map(int, size.split("x"))
+            if image is None:
+                operation = "text-to-video"
+                settings["aspect_ratio"] = {"1280x720": "16:9", "720x1280": "9:16"}[size]
+                body = {"prompt": prompt, "settings": settings}
+            else:
+                operation = "image-to-video"
+                contents = [{"type": "prompt", "text": prompt}]
+                if not generation.final_task:
+                    contents.append({"type": "first_frame", "id": "frame_1", "url": kling.frame(image, (width, height))})
+                body = {"contents": contents, "settings": settings}
+            async with httpx.AsyncClient(timeout=120) as client:
+                task_id, urls = await kling.run_task(client, config, generation, operation, body, "video", VideoError)
+                return await _download(client, urls[0], task_id)
         return await _generate(config, prompt, size=size, seconds=seconds, image=image, generation=generation)
+
+
+async def _download(client, url, task_id, headers=None):
+    async with client.stream("GET", url, headers=headers, follow_redirects=True) as content:
+        if content.is_error:
+            raise VideoError(f"下载视频失败（HTTP {content.status_code}），服务端任务编号：{task_id}")
+        parts, total = [], 0
+        async for chunk in content.aiter_bytes():
+            total += len(chunk)
+            if total > 100 * 1024 * 1024:
+                raise VideoError("生成视频超过 100 MB，请在服务商后台下载")
+            parts.append(chunk)
+        data = b"".join(parts)
+        if data[4:8] == b"ftyp":
+            return data, ".mp4", task_id
+        if data.startswith(b"\x1a\x45\xdf\xa3"):
+            return data, ".webm", task_id
+        raise VideoError("视频服务没有返回可播放的 MP4 / WebM 文件")
 
 
 async def _generate(config, prompt, *, size, seconds, image, generation):
@@ -60,21 +103,7 @@ async def _generate(config, prompt, *, size, seconds, image, generation):
             pause_before_poll()
             status = task.get("status")
             if status == "completed":
-                async with client.stream("GET", f"{base}/videos/{task_id}/content", headers=headers, follow_redirects=True) as content:
-                    if content.is_error:
-                        raise VideoError(f"下载视频失败（HTTP {content.status_code}），服务端任务编号：{task_id}")
-                    parts, total = [], 0
-                    async for chunk in content.aiter_bytes():
-                        total += len(chunk)
-                        if total > 100 * 1024 * 1024:
-                            raise VideoError("生成视频超过 100 MB，请在服务商后台下载")
-                        parts.append(chunk)
-                    data = b"".join(parts)
-                    if data[4:8] == b"ftyp":
-                        return data, ".mp4", task_id
-                    if data.startswith(b"\x1a\x45\xdf\xa3"):
-                        return data, ".webm", task_id
-                    raise VideoError("视频服务没有返回可播放的 MP4 / WebM 文件")
+                return await _download(client, f"{base}/videos/{task_id}/content", task_id, headers)
             if status in {"failed", "cancelled", "canceled", "expired"}:
                 raise VideoError(f"视频生成未完成（{status}），请在服务商后台检查任务 {task_id}",
                                  error_code="REMOTE_TASK_FAILED")

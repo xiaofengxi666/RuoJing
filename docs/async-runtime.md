@@ -59,7 +59,7 @@ Blender 建模、绑骨动画、精灵图渲染，以及只读子代理 `delegat
 检查点提交，因此完成后丢失唤醒或重启，可以回放结果而不重新生成资产。
 界面 EventBus 只负责展示，不作为可靠任务队列。
 
-`generate_image` 对通义万相 / ComfyUI、`generate_3d_model` 对 Tripo / Meshy
+`generate_image` 对通义万相 / ComfyUI / 可灵 AI、`generate_3d_model` 对 Tripo / Meshy
 支持接回远程任务。Agent 与画布生成共用回执契约和结果复用规则；画布视频
 也沿用该契约，执行入口与 UI 生命周期仍分别保留。每次生成 POST 前
 持久保存 `provider.request`；获得任务编号后立即保存 `provider.task`。
