@@ -483,6 +483,8 @@ button.foot-warning:hover { text-decoration: underline; }
 .run-attachment-image { display: block; width: 112px; height: 84px; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; background: var(--surface); }
 .run-attachment-image img { display: block; width: 100%; height: 100%; object-fit: contain; }
 .run-attachment-name { align-self: center; padding: 5px 8px; border-radius: 5px; background: var(--surface); color: var(--text-dim); font-size: 11px; overflow-wrap: anywhere; }
+/* 屏幕阅读器的隐藏文字定位在记录行内，避免撑高外层页面。 */
+.feed-tool > summary, .feed-tool-group > summary { position: relative; }
 .feed-tool { font-size: 11px; margin: 8px 0; padding: 8px 10px; background: var(--surface); border-radius: 9px; }
 .feed-tool > summary { display: grid; grid-template-columns: 13px minmax(0, 1fr) auto 13px; align-items: center; gap: 4px 7px; cursor: pointer; }
 .feed-tool summary:focus-visible { outline: 2px solid var(--brand-strong); outline-offset: 3px; border-radius: 3px; }
