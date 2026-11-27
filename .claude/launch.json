@@ -34,6 +34,15 @@
       "port": 8792
     },
     {
+      "name": "canvas-core-venv",
+      "runtimeExecutable": ".venv/Scripts/python.exe",
+      "runtimeArgs": [
+        "-c",
+        "import os, sys, tempfile; os.environ['RUOJING_HOME'] = tempfile.mkdtemp(prefix='ruojing-canvas-'); os.environ['RUOJING_CREATOR_ORIGINS'] = 'http://127.0.0.1:5181,http://localhost:5181'; sys.path.insert(0, 'core'); import uvicorn; uvicorn.run('ruojing.app:app', host='127.0.0.1', port=8792)"
+      ],
+      "port": 8792
+    },
+    {
       "name": "canvas-web",
       "runtimeExecutable": "python",
       "runtimeArgs": [
