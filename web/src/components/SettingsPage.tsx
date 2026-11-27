@@ -78,7 +78,8 @@ export default function SettingsPage({ initialTab, onSaved }: { initialTab?: Set
       const next = structuredClone(current); const keys = path.split('.')
       let node = next as unknown as Record<string, unknown>
       for (const key of keys.slice(0, -1)) node = node[key] as Record<string, unknown>
-      if (keys.at(-1) === 'base_url' && node.base_url !== value && Object.hasOwn(node, 'api_key')) node.api_key = ''
+      // 已保存的密钥（回显为 ***）属于旧地址，后端也不会让它跟到新地址；本次表单里刚填的密钥保留。
+      if (keys.at(-1) === 'base_url' && node.base_url !== value && node.api_key === '***') node.api_key = ''
       // 视觉模型名跟随服务地址：换地址后沿用主模型，预设会随后填入该服务的视觉模型。
       if (keys.at(-1) === 'base_url' && node.base_url !== value && Object.hasOwn(node, 'vision_model')) node.vision_model = ''
       node[keys[keys.length - 1]] = value

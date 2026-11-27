@@ -59,7 +59,7 @@ Core 是一个本地 FastAPI 服务（默认 `http://127.0.0.1:8765`），前端
 | GET | `/api/settings/defaults` | 默认设置副本，API Key 为空，不修改当前配置 |
 | GET | `/api/settings/export` | 当前设置副本，递归省略 API Key，可用作局部配置备份 |
 | GET | `/api/settings/models` | 从已保存模型服务的 `/models` 获取 `{models: string[]}`；密钥仅用于后端请求，不返回前端 |
-| POST | `/api/settings/model/test` | 用当前表单 `{base_url, api_key, model, protocol?, role?}` 测试流式连接，返回 `{ok, latency_ms, model}`。协议可选 `openai`（Chat Completions，默认）、`openai_responses`、`anthropic`、`google` |
+| POST | `/api/settings/model/test` | 用当前表单 `{base_url, api_key, model, protocol?, role?}` 测试流式连接，返回 `{ok, latency_ms, model}`。协议可选 `openai`（Chat Completions，默认）、`openai_responses`、`anthropic`、`google`。`anthropic` 的服务地址末段不是版本号（如 `/v1`）时，对话与模型列表请求会自动补上 `/v1`，保存的地址不变 |
 | POST | `/api/settings/tts/preview` | 用已保存的语音配置合成 `{text, provider?}`，返回 MP3 或 WAV 音频，可直接试听 |
 | GET | `/api/roles` | 专家列表 `Role[]` |
 | GET | `/api/engines` | 引擎列表 `Engine[]` |

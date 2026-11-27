@@ -1,8 +1,9 @@
 """Translate the agent's message history and streaming events for native model APIs."""
 import json
+import re
 import uuid
 from typing import Literal, get_args
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 
 ModelProtocol = Literal["openai", "openai_responses", "anthropic", "google"]
@@ -17,8 +18,16 @@ def model_headers(protocol, key):
     return {"Authorization": f"Bearer {key}"} if key else {}
 
 
-def chat_url(base, protocol, model):
+def api_base(base, protocol):
+    """Anthropic 官方 SDK 的基础地址不带版本号；末段不是版本号（/v1 等）时补上 /v1。"""
     base = base.rstrip("/")
+    if protocol == "anthropic" and not re.fullmatch(r"v\d+", urlsplit(base).path.rsplit("/", 1)[-1]):
+        base += "/v1"
+    return base
+
+
+def chat_url(base, protocol, model):
+    base = api_base(base, protocol)
     if protocol == "google":
         name = quote(model.removeprefix("models/"), safe="")
         return f"{base}/models/{name}:streamGenerateContent?alt=sse"

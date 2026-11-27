@@ -44,7 +44,7 @@ export default function ExpertConnections({ rows, onChange }: { rows: ExpertConn
         <Field label="专家模型协议"><select value={row.protocol ?? 'openai'} onChange={event => update(row.role, { protocol: event.target.value as ModelProtocol })}>
           {protocolOptions.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
         </select></Field>
-        <Field label="专家服务地址" hint={protocolHints[row.protocol ?? 'openai']}><input value={row.base_url} onChange={event => update(row.role, { base_url:event.target.value, api_key:'' })}/></Field>
+        <Field label="专家服务地址" hint={protocolHints[row.protocol ?? 'openai']}><input value={row.base_url} onChange={event => update(row.role, { base_url:event.target.value, api_key:row.api_key === '***' ? '' : row.api_key })}/></Field>
         <Field label="专家模型名"><input value={row.model} maxLength={200} onChange={event => update(row.role, { model:event.target.value })}/></Field>
         <Field label="专家 API Key" hint="本机服务可留空。"><Secret value={row.api_key} onChange={api_key => update(row.role, {api_key})}/></Field>
       </div>

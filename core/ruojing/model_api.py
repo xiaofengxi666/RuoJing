@@ -6,12 +6,12 @@ import httpx
 from fastapi import APIRouter, HTTPException, Request
 
 from .llm import is_local_model_host
-from .model_protocols import model_headers
+from .model_protocols import api_base, model_headers
 
 router = APIRouter(prefix="/api/settings")
 
 
-def _service_url(base_url: str) -> tuple[str, str]:
+def _service_url(base_url: str, protocol: str = "openai") -> tuple[str, str]:
     if not isinstance(base_url, str) or not base_url.strip():
         raise HTTPException(400, "尚未配置模型服务地址，请先在设置中配置")
     base_url = base_url.strip()
@@ -24,7 +24,7 @@ def _service_url(base_url: str) -> tuple[str, str]:
             raise ValueError
         # Reading port validates malformed or out-of-range ports before any request.
         parsed.port
-        url = httpx.URL(base_url.rstrip("/") + "/models")
+        url = httpx.URL(api_base(base_url, protocol) + "/models")
     except (ValueError, httpx.InvalidURL):
         raise HTTPException(422, "模型服务地址无效，请填写不含账号、查询参数或片段的完整 HTTP 地址") from None
     return str(url), parsed.hostname
@@ -33,11 +33,11 @@ def _service_url(base_url: str) -> tuple[str, str]:
 @router.get("/models")
 async def models(request: Request):
     cfg = request.app.state.services.settings.section("llm")
-    url, host = _service_url(cfg.get("base_url", ""))
+    protocol = cfg.get("protocol", "openai")
+    url, host = _service_url(cfg.get("base_url", ""), protocol)
     api_key = cfg.get("api_key", "")
     if not api_key and not is_local_model_host(host):
         raise HTTPException(400, "尚未配置模型服务 API Key，请先在设置中配置")
-    protocol = cfg.get("protocol", "openai")
     headers = model_headers(protocol, api_key)
     params, cursors, items = {}, set(), []
     try:

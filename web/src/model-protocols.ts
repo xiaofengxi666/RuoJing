@@ -8,7 +8,7 @@ export const protocolOptions: [ModelProtocol, string][] = [
 export const protocolHints: Record<ModelProtocol, string> = {
   openai: '填写含版本号的基础地址，系统会追加 /chat/completions。',
   openai_responses: '填写含 /v1 的基础地址，系统会追加 /responses。',
-  anthropic: '填写含 /v1 的基础地址，系统会追加 /messages。',
+  anthropic: '填写基础地址，系统会追加 /messages；末尾没有 /v1 时会自动补上。',
   google: '填写 Gemini API 基础地址（通常以 /v1beta 结尾），系统会按模型调用 streamGenerateContent。',
 }
 

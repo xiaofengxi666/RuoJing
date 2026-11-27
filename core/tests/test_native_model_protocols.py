@@ -5,7 +5,9 @@ import httpx
 import pytest
 
 from ruojing.llm import LLMError, OpenAICompatible
+from ruojing.model_api import _service_url
 from ruojing.model_policy import connection_config
+from ruojing.model_protocols import chat_url
 from test_api import client
 
 
@@ -112,6 +114,25 @@ def test_settings_discovery_and_unsaved_connection_test(protocol, tmp_path, monk
             assert request.headers["x-api-key" if protocol == "anthropic" else "x-goog-api-key"] == "test-secret"
         settings = {**cfg, "protocol": protocol, "expert_connections": [{"role": "qa", **cfg}]}
         assert connection_config(settings, "llm.expert_connections.qa")["protocol"] == "openai"
+
+
+@pytest.mark.parametrize("base, protocol, expected", [
+    ("https://api.anthropic.com", "anthropic", "https://api.anthropic.com/v1/messages"),
+    ("https://api.anthropic.com/", "anthropic", "https://api.anthropic.com/v1/messages"),
+    ("https://api.anthropic.com/v1/", "anthropic", "https://api.anthropic.com/v1/messages"),
+    ("https://relay.test/anthropic", "anthropic", "https://relay.test/anthropic/v1/messages"),
+    ("https://relay.test/api/v2", "anthropic", "https://relay.test/api/v2/messages"),
+    # 其他协议的版本段各家不同（/v4、/v1beta、/compatible-mode/v1），不做推断。
+    ("https://open.bigmodel.cn/api/paas/v4", "openai", "https://open.bigmodel.cn/api/paas/v4/chat/completions"),
+    ("https://example.test", "openai_responses", "https://example.test/responses"),
+])
+def test_anthropic_base_url_gets_missing_version(base, protocol, expected):
+    assert chat_url(base, protocol, "test") == expected
+
+
+def test_anthropic_model_list_gets_missing_version():
+    assert _service_url("https://api.anthropic.com", "anthropic")[0] == "https://api.anthropic.com/v1/models"
+    assert _service_url("https://example.test", "openai")[0] == "https://example.test/models"
 
 
 def test_interrupted_anthropic_stream_does_not_complete_tool_call(monkeypatch):
