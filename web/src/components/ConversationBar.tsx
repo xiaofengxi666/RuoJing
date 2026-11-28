@@ -1,7 +1,8 @@
-import { LoaderCircle, MessageSquare, Plus, RefreshCw } from 'lucide-react'
+import { useEffect, useRef } from 'react'
+import { LoaderCircle, Maximize2, MessageSquare, Minimize2, Plus, RefreshCw } from 'lucide-react'
 import type { ConversationList } from '../types'
 
-export default function ConversationBar({ chats, selected, busy, disabled, onSelect, onCreate, onReload }: {
+export default function ConversationBar({ chats, selected, busy, disabled, onSelect, onCreate, onReload, focused, onFocusChange }: {
   chats: ConversationList | null
   selected: string | null
   busy: boolean
@@ -9,8 +10,25 @@ export default function ConversationBar({ chats, selected, busy, disabled, onSel
   onSelect: (id: string) => void
   onCreate: () => void
   onReload: () => void
+  focused: boolean
+  onFocusChange: (focused: boolean) => void
 }) {
   const chat = chats?.items.find(item => item.id === selected)
+  const focusButton = useRef<HTMLButtonElement>(null)
+  const focusLabel = focused ? '退出专注' : '专注模式'
+
+  useEffect(() => {
+    if (!focused) return
+    const exitOnEscape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing || event.repeat) return
+      if (document.activeElement?.closest('dialog, [role="dialog"], [role="menu"]')) return
+      onFocusChange(false)
+      focusButton.current?.focus({ preventScroll: true })
+    }
+    window.addEventListener('keydown', exitOnEscape)
+    return () => window.removeEventListener('keydown', exitOnEscape)
+  }, [focused, onFocusChange])
+
   return <section className="conversation-bar" aria-label="项目聊天">
     <div className="conversation-controls">
       <MessageSquare size={17} aria-hidden="true" />
@@ -28,6 +46,11 @@ export default function ConversationBar({ chats, selected, busy, disabled, onSel
       {!selected && !busy && <button type="button" className="secondary small" onClick={onReload}>
         <RefreshCw size={14} />重试
       </button>}
+      <button ref={focusButton} type="button" className="secondary small conversation-focus" aria-label={focusLabel}
+        title={focused ? '退出专注（Esc）' : focusLabel} onClick={() => onFocusChange(!focused)}>
+        {focused ? <Minimize2 size={14} aria-hidden="true" /> : <Maximize2 size={14} aria-hidden="true" />}
+        <span>{focusLabel}</span>
+      </button>
     </div>
     {chat?.inherited_from && <p>已继承「{chat.inherited_from}」的交接摘要。</p>}
   </section>

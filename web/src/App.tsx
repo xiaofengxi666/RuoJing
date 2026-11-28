@@ -37,7 +37,7 @@ export type View =
   | { kind: 'home'; team?: TeamProfile }
   | { kind: 'projects' }
   | { kind: CapabilityKind; section?: CapabilitySection }
-  | { kind: 'project'; tab: Tab; runId?: string }
+  | { kind: 'project'; tab: Tab; runId?: string; chatFocused?: boolean }
   | { kind: 'settings'; tab?: SettingsTab }
   | { kind: 'updates' }
   | { kind: 'guide' }
@@ -183,6 +183,11 @@ export default function App() {
   }, [reloadMeta, reloadProjects])
 
   const project = projects.find((p) => p.id === selectedPid) ?? null
+  const chatFocused = !!project && view.kind === 'project' && view.tab === 'team' && view.chatFocused === true
+  const changeChatFocus = useCallback((focused: boolean) => {
+    setView(current => current.kind === 'project' && current.tab === 'team'
+      ? { ...current, chatFocused: focused } : current)
+  }, [])
   // 当前项目的事件连接放在这里：离开项目页也保持，悬浮星灵才能继续播报进展。
   const events = useProjectEvents(project?.id ?? null)
 
@@ -372,7 +377,7 @@ export default function App() {
   return (
     <MetaContext.Provider value={meta}>
       <ToastContext.Provider value={notify}>
-        <div className={'app-shell' + (view.kind === 'canvas' ? ' canvas-mode' : '') + (!sidebarVisible ? ' sidebar-collapsed' : '') + (compact && mobileNavOpen ? ' sidebar-open' : '')}>
+        <div className={'app-shell' + (view.kind === 'canvas' ? ' canvas-mode' : '') + (!sidebarVisible ? ' sidebar-collapsed' : '') + (compact && mobileNavOpen ? ' sidebar-open' : '') + (chatFocused ? ' is-chat-focused' : '')}>
           <Rail
             view={view}
             onHome={() => setView({ kind: 'home' })}
@@ -495,10 +500,12 @@ export default function App() {
                   project={project}
                   tab={view.tab}
                   events={events}
+                  chatFocused={chatFocused}
+                  onChatFocusChange={changeChatFocus}
                   initialRunId={view.runId}
                   onChatSelected={setSelectedChat}
                   onInitialRunConsumed={rid => setView(current => current.kind === 'project' && current.runId === rid
-                    ? { kind: 'project', tab: current.tab } : current)}
+                    ? { ...current, runId: undefined } : current)}
                   initialDraft={templateDraft?.pid === project.id ? templateDraft.text : undefined}
                   onInitialDraftConsumed={() => setTemplateDraft(null)}
                   onTab={(tab) => setView({ kind: 'project', tab })}
@@ -579,7 +586,7 @@ export default function App() {
           <FirstRunSetup settings={settings} onSettingsSaved={applySettings} onComplete={() => setOnboardingRequired(false)} />
         </Suspense>}
 
-        <FloatingPet subscribe={events.subscribe} hidden={view.kind === 'home' || view.kind === 'guide' || view.kind === 'canvas' || (view.kind === 'project' && view.tab === 'play')}
+        <FloatingPet subscribe={events.subscribe} hidden={chatFocused || view.kind === 'home' || view.kind === 'guide' || view.kind === 'canvas' || (view.kind === 'project' && view.tab === 'play')}
           project={project} selectedChat={selectedChat}
           onOpenRun={(pid, rid) => openProject(pid, 'team', rid)}
           // 正看着专家团页时切到新任务；在别的页面不打断，进展由星灵播报

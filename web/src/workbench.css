@@ -237,7 +237,7 @@ button.foot-warning:hover { text-decoration: underline; }
 
 /* 创作记录滚动，输入框占用独立的一行。 */
 .team-layout { display: grid; grid-template-columns: minmax(0, 1fr) 296px; grid-template-rows: minmax(0, 1fr); gap: 22px; flex: 1; min-height: min(460px, 76dvh); }
-.team-main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.team-main { --conversation-font-size: 14px; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .team-stream { display: flex; flex: 1; flex-direction: column; gap: 16px; min-width: 0; min-height: 0; padding: 2px 2px 10px; overflow-y: auto; overflow-anchor: none; scrollbar-width: thin; }
 .team-stream > * { flex-shrink: 0; }
 .conversation-bar { flex-shrink: 0; margin-bottom: 10px; padding: 9px 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
@@ -276,7 +276,7 @@ button.foot-warning:hover { text-decoration: underline; }
 .queued-followups .text-button { justify-content: flex-start; text-align: start; }
 .queued-followups .text-button > span { flex: none; color: var(--text-dim); }
 .revise-composer { flex-shrink: 0; gap: 8px; padding: 12px 12px 10px 14px; border-color: var(--border-strong); border-radius: 18px; background: var(--bg-panel); box-shadow: 0 2px 6px rgba(36, 28, 88, .04), 0 10px 30px rgba(36, 28, 88, .07); }
-.revise-composer textarea { width: 100%; min-height: 54px; max-height: 240px; padding: 3px 2px; font-size: 14px; line-height: 1.75; field-sizing: content; }
+.revise-composer textarea { width: 100%; min-height: 54px; max-height: 240px; padding: 3px 2px; font-size: var(--conversation-font-size); line-height: 1.75; field-sizing: content; }
 .composer-hint { color: var(--text-faint); font-size: 11px; white-space: nowrap; }
 
 /* 制作面板 */
@@ -376,18 +376,17 @@ button.foot-warning:hover { text-decoration: underline; }
 .run-card-head > strong { margin-right: 2px; font-size: 13px; font-weight: 650; }
 .note-shot { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 6px; background: var(--brand-soft); color: var(--brand-ink); font-size: 11px; }
 .run-prompt { margin-top: 12px; padding: 12px 15px; border: 0; border-radius: 12px; background: var(--surface); box-shadow: none; font-size: 14px; line-height: 1.8; white-space: pre-wrap; overflow-wrap: anywhere; }
-.run-thread { padding: 12px clamp(14px, 2.4vw, 34px) 18px; box-shadow: none; }
+.run-thread { padding: 12px clamp(14px, 2vw, 24px) 18px; box-shadow: none; }
 .run-thread .run-card-head { padding-bottom: 10px; border-bottom: 1px solid var(--border); }
 .run-thread .run-card-head .note-shot { padding: 0; background: transparent; color: var(--text-dim); }
-.run-dialogue { width: min(100%, 840px); margin: 20px auto 0; min-width: 0; }
-.run-user-message { width: fit-content; max-width: min(89%, 650px); margin: 0 0 26px auto; }
+.run-dialogue { margin-top: 18px; }
+.run-user-message { width: fit-content; max-width: min(89%, 720px); margin: 0 0 24px auto; }
 .run-user-message .run-prompt { margin: 0; padding: 12px 17px; border-radius: 18px 18px 6px 18px; background: var(--brand-wash); }
-.run-user-message .run-markdown { font-size: 15px; color: var(--text); }
 .run-user-message .run-attachments { justify-content: flex-end; margin: 6px 0 0; }
+.run-dialogue-body { max-width: 900px; }
 .run-dialogue-body, .run-task-area { scroll-margin-block-start: 12px; }
 .run-delivery { margin: 18px 0; padding-top: 14px; border-top: 1px solid var(--border); }
 .run-delivery h3 { margin: 0 0 6px; font-size: 12px; color: var(--text-dim); font-weight: 600; }
-.run-delivery .run-markdown { font-size: 16px; line-height: 1.8; color: var(--text); }
 .run-block { margin-top: 14px; border-top: 1px solid var(--border); padding-top: 12px; }
 .run-block p, .job-error { font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.75; margin-top: 6px; }
 .handoff-reviews article + article { margin-top: 12px; }
@@ -477,6 +476,7 @@ button.foot-warning:hover { text-decoration: underline; }
 .feed-markdown .knowledge-code pre, .run-markdown .knowledge-code pre { max-width: 100%; margin: 0; padding: 8px 10px; overflow: auto; font: 11px/1.65 var(--mono); white-space: pre; }
 .feed-markdown .knowledge-code pre code, .run-markdown .knowledge-code pre code { padding: 0; background: none; }
 .run-markdown { font-size: 13px; line-height: 1.75; color: var(--text-2); overflow-wrap: anywhere; }
+.run-dialogue :is(.run-markdown, .feed-text) { font-size: var(--conversation-font-size); line-height: 1.75; color: var(--text); }
 .run-markdown > :first-child { margin-top: 0; }
 .run-markdown > :last-child { margin-bottom: 0; }
 .run-attachments { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px; margin-top: 8px; }
@@ -513,7 +513,7 @@ button.foot-warning:hover { text-decoration: underline; }
 .activity-conversation .feed-message { padding: 8px 0; border: 0; }
 .activity-conversation .feed-meta { margin: 3px 0 6px; font-size: 12px; }
 .activity-conversation .feed-meta strong { font-weight: 550; }
-.activity-conversation .feed-text { margin: 0; color: var(--text); font-size: 16px; line-height: 1.8; }
+.activity-conversation .feed-text { margin: 0; }
 .activity-conversation .feed-text.streaming { white-space: pre-wrap; }
 .activity-conversation .log-line { gap: 6px; }
 .feed-tool-group { margin: 3px 0; color: var(--text-dim); font-size: 13px; }
@@ -704,13 +704,15 @@ button.foot-warning:hover { text-decoration: underline; }
   .team-main .empty-viewport h2 { font-size: 17px; }
   .team-main .empty-viewport > p { font-size: 12px; }
   .team-main .empty-viewport > .prompt-tip { align-items: flex-start; font-size: 11px; text-align: left; }
+  .conversation-controls { gap: 6px; }
+  .conversation-controls > svg, .app-shell:not(.is-chat-focused) .conversation-focus > span { display: none; }
+  .conversation-controls .conversation-focus { padding-inline: 8px; }
   .composer-dock { padding-bottom: 12px; }
   .revise-composer { padding: 10px 10px 8px 12px; border-radius: 16px; }
-  .revise-composer textarea { min-height: 48px; font-size: 13px; }
+  .revise-composer textarea { min-height: 48px; }
   .run-card { padding: 14px; }
   .run-user-message { max-width: 94%; margin-bottom: 20px; }
   .run-user-message .run-prompt { padding: 10px 12px; }
-  .activity-conversation .feed-text, .run-delivery .run-markdown { font-size: 14px; }
   /* 手机上状态标签换到第二行，展开按钮留在标题右侧 */
   .task-card-head { flex-wrap: wrap; row-gap: 6px; }
   .task-chips { order: 1; width: 100%; padding-left: 33px; justify-content: flex-start; }
@@ -730,6 +732,26 @@ button.foot-warning:hover { text-decoration: underline; }
   .modal-footer { flex-wrap: wrap; }
   .error-banner { margin: 10px 14px; }
 }
+
+.app-shell.is-chat-focused { grid-template-columns: minmax(0, 1fr); }
+.app-shell.is-chat-focused > :is(.rail, .sidebar),
+.is-chat-focused .main-workspace > :is(.main-top, .workspace-footer, .creation-recoveries),
+.is-chat-focused .project-page > :is(.project-header, .project-toolbar),
+.is-chat-focused .tab-body > .creation-toolbar,
+.is-chat-focused .team-layout > .inspector { display: none; }
+.is-chat-focused .project-page.is-team {
+  width: min(100%, 1440px);
+  margin-inline: auto;
+  padding: clamp(8px, 1.5vw, 24px) clamp(10px, 3vw, 32px) 0;
+}
+.is-chat-focused .project-page.is-team > .tab-body { flex: 1 1 auto; }
+.is-chat-focused .team-layout { grid-template: minmax(0, 1fr) / minmax(0, 1fr); min-height: min(440px, 100dvh); }
+.is-chat-focused .team-main { height: auto; min-height: 0; }
+.is-chat-focused .team-main > :is(.team-stream, .viewport) { min-height: 128px; }
+.is-chat-focused .conversation-bar { position: sticky; top: 0; z-index: 5; }
+.is-chat-focused .conversation-focus { background: var(--brand-wash); border-color: var(--brand-line); color: var(--brand-ink); }
+.is-chat-focused .conversation-focus:hover { background: var(--brand-soft); }
+
 .recovery-panel { display: grid; gap: 12px; }
 .recovery-call { min-width: 0; padding: 12px; border: 1px solid var(--border); border-radius: 12px; }
 .recovery-call pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 180px; overflow: auto; }

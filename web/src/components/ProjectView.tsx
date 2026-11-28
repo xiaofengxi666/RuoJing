@@ -64,6 +64,8 @@ type Props = {
   /** 本项目的事件连接，由 App 持有 */
   events: { subscribe: Subscribe; connected: boolean }
   tab: Tab
+  chatFocused: boolean
+  onChatFocusChange: (focused: boolean) => void
   initialRunId?: string
   onChatSelected: (chat: ProjectChatSelection) => void
   onInitialRunConsumed?: (runId: string) => void
@@ -78,7 +80,7 @@ type Props = {
   onConfigure: (tab: DoctorSettings) => void
 }
 
-export default function ProjectView({ project, events, tab, initialRunId, onChatSelected, onInitialRunConsumed, initialDraft, onInitialDraftConsumed, onTab, onPublishToCommunity, onProjectUpdated, onForked, onError, onDeleted, onConfigure }: Props) {
+export default function ProjectView({ project, events, tab, chatFocused, onChatFocusChange, initialRunId, onChatSelected, onInitialRunConsumed, initialDraft, onInitialDraftConsumed, onTab, onPublishToCommunity, onProjectUpdated, onForked, onError, onDeleted, onConfigure }: Props) {
   const { engines } = useMeta()
   const notify = useToast()
   const { subscribe, connected } = events
@@ -345,6 +347,7 @@ export default function ProjectView({ project, events, tab, initialRunId, onChat
             <UndoRunButton pid={project.id} active={active} onRestored={refreshProject} onHistory={() => onTab('history')}/>
           </div>
           <TeamPanel project={project} subscribe={subscribe} onChatSelected={onChatSelected}
+            chatFocused={chatFocused} onChatFocusChange={onChatFocusChange}
             initialRunId={verificationRunId ?? initialRunId} onInitialRunConsumed={id => { if (id === verificationRunId) setVerificationRunId(undefined); else onInitialRunConsumed?.(id) }}
             onOpenTab={onTab} draft={draft} iterationDraft={iterationDraft} onDraftConsumed={clearDraft}/>
         </>}

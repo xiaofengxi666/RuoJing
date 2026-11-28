@@ -45,6 +45,11 @@ try {
   assert.ok((await json('/api/projects/' + manifest.project_id + '/runs/active')).some(run => run.id === manifest.waiting_id))
   browser = await openBrowser({ executable: process.env.RUOJING_BROWSER, profile: path.join(output, 'browser'), width: 1440, height: 1000 })
   const { send, evaluate, waitFor, click } = browser
+  const escape = async () => {
+    const key = { key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 }
+    await send('Input.dispatchKeyEvent', { type: 'keyDown', ...key })
+    await send('Input.dispatchKeyEvent', { type: 'keyUp', ...key })
+  }
   await send('Page.navigate', { url: base })
   await waitFor('document.readyState === "complete"')
   await evaluate(`sessionStorage.setItem(${JSON.stringify('ruojing.session:' + base)}, ${JSON.stringify(token)}); localStorage.setItem('ruojing.view', 'home')`)
@@ -55,8 +60,7 @@ try {
   await click('.task-inbox-trigger')
   await waitFor('document.querySelector(".task-inbox")?.innerText.includes("待回答问题")')
   await waitFor('document.activeElement === document.querySelector(".task-inbox")')
-  await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape' })
-  await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape' })
+  await escape()
   await waitFor('!document.querySelector(".task-inbox")')
   assert.ok(await evaluate('document.activeElement === document.querySelector(".task-inbox-trigger")'))
   await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'ArrowDown' })
@@ -110,6 +114,82 @@ try {
   assert.ok(completed.tasks[0].result.includes('WASD'))
   assert.deepEqual(completed.pending_calls, [])
   mark('run graph shows live branches, blocked dependency and budgets; answering releases the child during an independent task')
+
+  await send('Emulation.setDeviceMetricsOverride', { width: 1706, height: 996, deviceScaleFactor: 1, mobile: false })
+  const composer = 'textarea[aria-label="给专家团的需求"]'
+  const focusToggle = '.conversation-focus'
+  const chatLayout = () => evaluate(`(() => {
+    const header = document.querySelector('.run-card-head').getBoundingClientRect();
+    return {
+      replyInset: document.querySelector('.run-dialogue-body').getBoundingClientRect().left - header.left,
+      bubbleInset: header.right - document.querySelector('.run-user-message').getBoundingClientRect().right,
+      sizes: ['.run-user-message .run-markdown', '.activity-conversation .feed-text', '.run-delivery .run-markdown', ${JSON.stringify(composer)}]
+        .map(selector => getComputedStyle(document.querySelector(selector)).fontSize),
+    };
+  })()`)
+  const checkChatLayout = async () => {
+    const layout = await chatLayout()
+    assert.ok(Math.abs(layout.replyInset) < 1 && Math.abs(layout.bubbleInset) < 1, JSON.stringify(layout))
+    assert.deepEqual(layout.sizes, ['14px', '14px', '14px', '14px'])
+  }
+  await waitFor(`!!(document.querySelector('.activity-conversation .feed-text') && document.querySelector('.run-delivery .run-markdown') && document.querySelector(${JSON.stringify(composer + ':enabled')}))`)
+  await checkChatLayout()
+  await click('#workspace-sidebar [aria-label="收起侧栏"]')
+  await waitFor('!!document.querySelector(".app-shell.sidebar-collapsed")')
+  await checkChatLayout()
+  await evaluate('document.querySelector(".team-stream").scrollTop = 0; document.querySelector(".inspector-inner").scrollTop = 0')
+  await browser.screenshot(path.join(output, 'chat-sidebar-collapsed.png'))
+  mark('messages align with the card and use consistent body text with the project sidebar open or collapsed')
+
+  const preservedDraft = '切换专注模式时保留输入草稿'
+  const selectedChat = await evaluate('document.querySelector(".conversation-bar select").value')
+  const selectedRun = await evaluate('document.querySelector(".run-prompt").textContent')
+  await evaluate(`document.querySelector(${JSON.stringify(composer)}).focus()`)
+  await send('Input.insertText', { text: preservedDraft })
+  await click(focusToggle)
+  await waitFor('!!document.querySelector(".app-shell.is-chat-focused")')
+  assert.ok(await evaluate(`[...document.querySelectorAll('.rail, #workspace-sidebar, .main-top, .project-header, .creation-toolbar, .inspector, .workspace-footer')]
+    .every(element => !element.getClientRects().length) && !document.querySelector('.float-pet-body')`))
+  await checkChatLayout()
+  await browser.screenshot(path.join(output, 'chat-focus-desktop.png'))
+  await click('.run-card-head button.secondary')
+  await waitFor('!!document.querySelector(".replay-dialog[open]")')
+  await escape()
+  await waitFor('!document.querySelector(".replay-dialog[open]")')
+  assert.ok(await evaluate('!!document.querySelector(".app-shell.is-chat-focused")'))
+  await escape()
+  await waitFor('!!document.querySelector(".app-shell.sidebar-collapsed:not(.is-chat-focused)")')
+  assert.ok(await evaluate(`document.activeElement === document.querySelector('${focusToggle}')`))
+  assert.equal(await evaluate(`document.querySelector(${JSON.stringify(composer)}).value`), preservedDraft)
+  assert.equal(await evaluate('document.querySelector(".conversation-bar select").value'), selectedChat)
+  assert.equal(await evaluate('document.querySelector(".run-prompt").textContent'), selectedRun)
+
+  await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true })
+  await click(focusToggle, true)
+  await waitFor(`(() => {
+    const stream = document.querySelector('.is-chat-focused .team-stream');
+    const dock = document.querySelector('.composer-dock');
+    return stream?.clientHeight > 200 && dock.getBoundingClientRect().bottom <= window.innerHeight
+      && document.documentElement.scrollWidth <= window.innerWidth;
+  })()`)
+  await checkChatLayout()
+  await browser.screenshot(path.join(output, 'chat-focus-mobile.png'))
+
+  await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 500, deviceScaleFactor: 1, mobile: true })
+  await evaluate(`document.querySelector(${JSON.stringify(composer)}).focus()`)
+  await send('Input.insertText', { text: '\n短窗口中的多行草稿'.repeat(30) })
+  await waitFor('document.querySelector(".project-page").scrollHeight > window.innerHeight')
+  assert.ok(await evaluate('document.querySelector(".team-stream").clientHeight >= 128'))
+  await evaluate('document.querySelector(".composer-dock").scrollIntoView({block:"end"})')
+  assert.ok(await evaluate('document.querySelector(".composer-dock").getBoundingClientRect().bottom <= window.innerHeight + 1'))
+  assert.ok(await evaluate('document.querySelector(".conversation-focus").getBoundingClientRect().top >= 0'))
+  await click(focusToggle, true)
+  await waitFor('!document.querySelector(".app-shell.is-chat-focused")')
+  await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false })
+  await click('.sidebar-toggle[aria-label="展开侧栏"]')
+  await waitFor('!!document.querySelector(".app-shell:not(.sidebar-collapsed)")')
+  mark('focus mode fits desktop and mobile, keeps messages and a long draft reachable in a short window, and restores the layout by button or Escape')
+
   const search = 'input[aria-label="搜索本聊天记录"]'
   const fillSearch = async value => {
     await evaluate(`document.querySelector(${JSON.stringify(search)}).focus(); document.querySelector(${JSON.stringify(search)}).select()`)

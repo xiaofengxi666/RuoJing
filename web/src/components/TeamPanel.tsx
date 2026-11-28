@@ -81,6 +81,8 @@ type Props = {
   project: Project
   subscribe: Subscribe
   onChatSelected: (chat: ProjectChatSelection) => void
+  chatFocused: boolean
+  onChatFocusChange: (focused: boolean) => void
   initialRunId?: string
   onInitialRunConsumed?: (runId: string) => void
   onOpenTab: (tab: Tab) => void
@@ -122,7 +124,7 @@ function defaultRun(list: RunSummary[]) {
   return list.find(item => item.status !== 'queued' && predecessors.has(item.id)) ?? list[0]
 }
 
-export default function TeamPanel({ project, subscribe, onChatSelected, initialRunId, onInitialRunConsumed, onOpenTab, draft, iterationDraft, onDraftConsumed }: Props) {
+export default function TeamPanel({ project, subscribe, onChatSelected, chatFocused, onChatFocusChange, initialRunId, onInitialRunConsumed, onOpenTab, draft, iterationDraft, onDraftConsumed }: Props) {
   const { roles, blender, settings } = useMeta()
   const fusion = settings?.llm.team_fusion
   const input = useRef<HTMLTextAreaElement>(null)
@@ -663,7 +665,8 @@ export default function TeamPanel({ project, subscribe, onChatSelected, initialR
       <div className="team-main">
         <ConversationBar chats={conversations} selected={conversationId} busy={conversationBusy}
           disabled={submitting || voice.active || steeringBusy} onSelect={cid => void changeConversation(cid)}
-          onCreate={() => void changeConversation()} onReload={() => void loadConversations()}/>
+          onCreate={() => void changeConversation()} onReload={() => void loadConversations()}
+          focused={chatFocused} onFocusChange={onChatFocusChange}/>
         {run ? (
           <div className="team-stream" data-activity-viewport>
             {awaiting && <PlanReviewCard key={run.id} run={run} proposal={run.plan_proposal!} initialFeedback={steerDraft}
