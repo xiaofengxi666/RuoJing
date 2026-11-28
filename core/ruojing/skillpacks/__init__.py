@@ -6,8 +6,9 @@ from functools import lru_cache
 from pathlib import Path
 
 from ..capabilities import ENGINE_IDS, ROLE_IDS
+from ..paths import filesystem_path
 
-ROOT = Path(__file__).parent
+ROOT = filesystem_path(Path(__file__).parent)
 PACKS = ["awesome_gamedev", "game_studios", "ruojing_craft"]
 # 专家用 use_skill 读取技能资料时每页的字数，以及每个专家会话读取资料的合计上限。
 REFERENCE_PAGE = 8000

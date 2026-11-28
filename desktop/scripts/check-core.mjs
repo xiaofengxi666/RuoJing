@@ -176,6 +176,16 @@ try {
   if (!containsLicense(await treeResponse.json())) fail('离线 3D 工程缺少 Three.js LICENSE')
   console.log('✓ 离线 3D 脚手架及 GLTFLoader / OrbitControls 完整')
   const auth = { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }
+  const harborId = 'tpl_00000000a11a'
+  const remix = await fetch(base + `/api/templates/${harborId}/remix`, {
+    method: 'POST', headers: auth,
+    body: JSON.stringify({ name: '雨港模板安装检查', target_engine: 'web', target_dimension: '3d' }),
+  })
+  if (remix.status !== 201) throw Error(`从雨港模板创建网页项目失败：HTTP ${remix.status} ${await remix.text()}`)
+  const { project: harbor } = await remix.json()
+  if (harbor.engine !== 'web' || harbor.dimension !== '3d' || harbor.template_source?.id !== harborId ||
+      harbor.template_source.reference_archive !== 'template-source.zip') throw Error('雨港网页项目的引擎、维度或模板来源错误')
+  console.log('✓ 雨港模板已成功创建 HTML5 3D 独立项目（HTTP 201）')
   // Isolated fixture only: verify bundled APIs without a model call or a real-player verdict.
   const iterationRequest = async (url, method = 'GET', body) => {
     const response = await fetch(base + url, { method, headers: auth,

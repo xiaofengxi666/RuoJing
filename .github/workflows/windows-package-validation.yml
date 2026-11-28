@@ -43,7 +43,12 @@ jobs:
           $installers = @(Get-ChildItem -LiteralPath 'desktop/src-tauri/target/release/bundle/nsis' -Filter '*_x64-setup.exe' -File)
           if ($installers.Count -ne 1) { throw 'Expected exactly one Windows NSIS installer.' }
           $installer = $installers[0]
-          $installPath = Join-Path $env:RUNNER_TEMP '若境 安装验收'
+          $parent = $env:RUNNER_TEMP
+          while ($parent.Length -lt 150) { $parent = Join-Path $parent '自定义安装位置 中文和空格' }
+          $installPath = Join-Path $parent '若境 安装验收'
+          $deepResource = 'core\ruojing\skillpacks\awesome_gamedev\skills\disciplines\ai-behavior-trees-utility-ai\references\best-practices-and-pitfalls.md'
+          $installedResource = Join-Path $installPath $deepResource
+          $resourceHash = (Get-FileHash -LiteralPath $deepResource).Hash
           if (Test-Path -LiteralPath $installPath) { throw 'The isolated install directory must not already exist.' }
           # NSIS requires /D to be the last argument, unquoted even when it contains spaces.
           $installResult = Start-Process -FilePath $installer.FullName -ArgumentList @('/S', "/D=$installPath") -WindowStyle Hidden -Wait -PassThru
@@ -52,6 +57,11 @@ jobs:
           $uninstaller = Join-Path $installPath 'uninstall.exe'
           if (-not (Test-Path -LiteralPath $application -PathType Leaf)) { throw 'Installed application executable is missing.' }
           if (-not (Test-Path -LiteralPath $uninstaller -PathType Leaf)) { throw 'Installed uninstaller is missing.' }
+          if ((Get-FileHash -LiteralPath $installedResource).Hash -ne $resourceHash) { throw 'Long-path resource installation failed.' }
+          $blockedParent = Join-Path $env:RUNNER_TEMP '若境 路径已被文件占用'
+          New-Item -ItemType File -Path $blockedParent | Out-Null
+          $blocked = Start-Process -FilePath $installer.FullName -ArgumentList @('/S', '/NS', "/D=$blockedParent\若境") -WindowStyle Hidden -Wait -PassThru
+          if ($blocked.ExitCode -eq 0) { throw 'Installer reported success for an unwritable location.' }
           node desktop/scripts/check-core.mjs --packaged $installPath --without-toolchains
           if ($LASTEXITCODE -ne 0) { throw 'Installed Core smoke checks failed.' }
           $dataPath = Join-Path $env:APPDATA '若境'
@@ -61,12 +71,14 @@ jobs:
           $upgradeResult = Start-Process -FilePath $installer.FullName -ArgumentList @('/S', "/D=$installPath") -WindowStyle Hidden -Wait -PassThru
           if ($upgradeResult.ExitCode -ne 0) { throw "Upgrade installer exited with code $($upgradeResult.ExitCode)." }
           if (-not (Test-Path -LiteralPath $application -PathType Leaf)) { throw 'Application executable is missing after upgrade.' }
+          if ((Get-FileHash -LiteralPath $installedResource).Hash -ne $resourceHash) { throw 'Long-path resource reinstall failed.' }
           if ([IO.File]::ReadAllText($sentinel) -ne 'preserve across upgrade and uninstall') { throw 'User data changed during upgrade.' }
           node desktop/scripts/check-core.mjs --packaged $installPath --without-toolchains
           if ($LASTEXITCODE -ne 0) { throw 'Reinstalled Core smoke checks failed.' }
           $uninstallResult = Start-Process -FilePath $uninstaller -ArgumentList '/S' -WindowStyle Hidden -Wait -PassThru
           if ($uninstallResult.ExitCode -ne 0) { throw "Uninstaller exited with code $($uninstallResult.ExitCode)." }
           if (Test-Path -LiteralPath $application) { throw 'Application executable remains after uninstall.' }
+          if (Test-Path -LiteralPath $installedResource) { throw 'Long-path resource remains after uninstall.' }
           if ([IO.File]::ReadAllText($sentinel) -ne 'preserve across upgrade and uninstall') { throw 'User data was removed during uninstall.' }
           $hash = (Get-FileHash -LiteralPath $installer.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
           "$hash  $($installer.Name)" | Set-Content -LiteralPath "$($installer.FullName).sha256" -Encoding ascii

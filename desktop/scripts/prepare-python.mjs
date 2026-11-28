@@ -4,7 +4,7 @@
 //   --lock  升级 Core 运行时与 CI 依赖锁，再用新锁准备内置 Python。
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -83,6 +83,7 @@ async function main() {
   const target = ['--target', sitePackages, '--platform', 'win_amd64', '--python-version', '3.12',
     '--implementation', 'cp', '--only-binary=:all:', '--no-compile', '--disable-pip-version-check']
   run(cmd, [...prefix, '-m', 'pip', 'install', ...target, '--require-hashes', '-r', runtimeLock, '-r', requirements])
+  copyFileSync(new URL('./embedded-sitecustomize.py', import.meta.url), path.join(runtime, 'sitecustomize.py'))
 
   // 用内置解释器预编译，避免首次启动时在安装目录里写字节码，同时确认依赖可导入。
   const python = path.join(runtime, 'python.exe')

@@ -1,12 +1,14 @@
 // 把 core 和 Blender 实时插件复制到 desktop/.stage，供 tauri build 作为资源打包。
 // 开发目录里有测试临时目录、浏览器验收的 Chrome 配置等，不能进入安装包，所以只复制白名单内容。
 import { spawnSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { cpSync, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const desktop = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const core = path.join(desktop, '..', 'core')
+const starters = path.join(core, 'ruojing', 'game_starters')
 const stage = path.join(desktop, '.stage', 'core')
 const blenderPlugin = path.join(desktop, '..', 'integrations', 'dsh-blender-plugin')
 const blenderStage = path.join(desktop, '.stage', 'dsh-blender-plugin')
@@ -63,9 +65,32 @@ for (const name of INCLUDE) {
     // 跳过开发机上的字节码缓存与隐藏文件，下面用内置 Python 重新编译。
     filter: (source) => {
       const base = path.basename(source)
-      return !SKIP.has(base) && !base.endsWith('.pyc') && !(base.startsWith('.') && source !== from)
+      return source !== starters && !SKIP.has(base) && !base.endsWith('.pyc') && !(base.startsWith('.') && source !== from)
     },
   })
+}
+
+// 内置模板按清单复制，保留工程所需的点文件，并在文件缺失或内容不符时终止打包。
+for (const entry of readdirSync(starters, { withFileTypes: true })) {
+  if (!entry.isDirectory() || !/^tpl_[a-f0-9]{12}$/.test(entry.name)) continue
+  const source = path.join(starters, entry.name)
+  const target = path.join(stage, 'ruojing', 'game_starters', entry.name)
+  const manifest = path.join(source, 'template.json')
+  const { files } = JSON.parse(readFileSync(manifest, 'utf8'))
+  mkdirSync(target, { recursive: true })
+  copyFileSync(manifest, path.join(target, 'template.json'))
+  for (const [name, expected] of Object.entries(files)) {
+    if (/[:\\]/.test(name) || name.split('/').some(part => !part || part === '.' || part === '..')) {
+      throw Error(`模板文件路径无效：${entry.name}/${name}`)
+    }
+    const data = readFileSync(path.join(source, 'game', name))
+    if (data.length !== expected.size || createHash('sha256').update(data).digest('hex') !== expected.hash) {
+      throw Error(`模板文件与清单不符：${entry.name}/${name}`)
+    }
+    const destination = path.join(target, 'game', name)
+    mkdirSync(path.dirname(destination), { recursive: true })
+    writeFileSync(destination, data)
+  }
 }
 
 if (!existsSync(blenderPlugin)) throw Error('缺少 integrations/dsh-blender-plugin')

@@ -13,12 +13,14 @@ from pathlib import Path
 from urllib.parse import parse_qsl, unquote, urlencode, urlsplit, urlunsplit
 
 from ..config import find_executable
+from ..paths import filesystem_path
 from ..storage import write_archive
 from .base import BuildResult, Engine, run_process, write_if_missing
 from .web_markers import residual_warnings, unfinished_parts
 
 ROOT = Path(__file__).resolve().parents[3]
-THREE_SOURCES = [Path(__file__).with_name("vendor") / "three", ROOT / "web" / "node_modules" / "three"]
+THREE_SOURCES = [filesystem_path(Path(__file__).with_name("vendor") / "three"),
+                 filesystem_path(ROOT / "web" / "node_modules" / "three")]
 # LICENSE 随游戏一起复制：扩展文件没有版权头，MIT 要求随副本保留许可声明（游戏可能被售卖分发）。
 THREE_FILES = ["build/three.module.js", "build/three.core.js", "examples/jsm/loaders/GLTFLoader.js",
                "examples/jsm/utils/BufferGeometryUtils.js", "examples/jsm/controls/OrbitControls.js",

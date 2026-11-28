@@ -145,7 +145,7 @@ class GameTemplates:
         self.services = services
         self.storage = services.storage
         self.root = filesystem_path(self.storage.root.parent / "templates")
-        self.builtin_root = Path(__file__).with_name("game_starters")
+        self.builtin_root = filesystem_path(Path(__file__).with_name("game_starters"))
         self.root.mkdir(parents=True, exist_ok=True)
 
     def _directory(self, identity):
