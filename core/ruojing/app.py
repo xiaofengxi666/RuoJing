@@ -666,6 +666,10 @@ async def upload_asset(request: Request, pid: str, body: UploadIn):
             sheet.update(source="https://github.com/patch-gg/pixelfx", library_version="0.3.0", license="MIT",
                          attribution="Copyright (c) 2026 Patch; Copyright (c) 2026 Hugo Duprez")
             metadata.update(license="MIT", source_url=sheet["source"])
+        elif body.pixel_effect.is_small_magic_preset:
+            sheet.update(source="https://patch.gg/play/blendi/small-magic", reference_version="2.2.1",
+                         attribution="灵感参考 Small Magic · blendi，特效由若境原创")
+            metadata["source_url"] = sheet["source"]
         else:
             sheet["source"] = "若境自制"
         metadata.update(purpose="pixel_effect", pixel_effect=sheet)

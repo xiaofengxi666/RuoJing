@@ -3,8 +3,9 @@ import { ArrowLeft, ArrowUpRight, Check, Download, FolderOpen, Heart, Pause, Pla
 import { api, errMsg } from '../api'
 import { useToast } from '../ui'
 import type { Asset, Project } from '../types'
-import { EFFECT_FAMILIES, FX_PALETTES, DEFAULT_EFFECT_OPTIONS, blobBase64, PITCH, canRender3D, canvasBlob, describeSheet, downloadBlob, renderSheet, sheetJson, type EffectFamily, type EffectOptions, type GameEffect, type PixelEffectSheet } from '../pixel-effects'
+import { EFFECT_FAMILIES, FX_PALETTES, DEFAULT_EFFECT_OPTIONS, blobBase64, PITCH, canRender3D, canvasBlob, describeSheet, downloadBlob, matchesEffectSearch, renderSheet, sheetJson, type EffectFamily, type EffectOptions, type GameEffect, type PixelEffectSheet } from '../pixel-effects'
 import PixelEffectCanvas from './PixelEffectCanvas'
+import { SMALL_MAGIC_SOURCE } from '../effects/3d/small-magic/index'
 import './pixel-effects.css'
 
 type Props = { family: EffectFamily; projects: Project[]; initialPid: string | null; onBack: () => void; onArena: () => void; onOpenAssets: (pid: string) => void; onCreate: () => void }
@@ -36,7 +37,7 @@ export default function PixelEffectsPage({ family, projects, initialPid, onBack,
   const canvas = useRef<HTMLCanvasElement>(null), inspector = useRef<HTMLElement>(null), controller = useRef<AbortController | null>(null)
   const cache = useRef<{ key: string; png: Blob; meta: PixelEffectSheet } | null>(null)
   const notify = useToast(), effect = EFFECTS.find(item => item.id === selected)!
-  const list = EFFECTS.filter(item => (category === '全部' || item.category === category) && (!favoriteOnly || favorites.includes(item.id)) && `${item.name} ${item.id} ${item.description}`.toLowerCase().includes(query.trim().toLowerCase()))
+  const list = EFFECTS.filter(item => (category === '全部' || item.category === category) && (!favoriteOnly || favorites.includes(item.id)) && matchesEffectSearch(item, query))
   const categories = ['全部', ...new Set(EFFECTS.map(item => item.category))]
   const currentProject = projects.find(item => item.id === pid)
   // 3D 特效依赖 WebGL；无法创建上下文时预览为空，也不能导出
@@ -96,7 +97,7 @@ export default function PixelEffectsPage({ family, projects, initialPid, onBack,
       </article>)}</div> : <div className="pfx-empty"><Search size={28}/><strong>暂时没有匹配的特效</strong><button className="btn" onClick={() => { setQuery(''); setCategory('全部'); setFavoriteOnly(false) }}>查看全部特效</button></div>}
       {family === 'pixel' ? <footer className="pfx-source"><span>pixelfx · v0.3.0 · MIT</span><a href="/licenses/pixelfx/LICENSE" target="_blank" rel="noreferrer">许可</a><a href="/licenses/pixelfx/NOTICE.md" target="_blank" rel="noreferrer">来源与署名<ArrowUpRight size={12}/></a></footer>
         : family === 'own' ? <footer className="pfx-source"><span>若境自制 · 2D 款为 Canvas 2D 绘制，3D 款为 three.js 渲染，像素款由 pixelfx 运行时渲染</span><a href="/licenses/pixelfx/LICENSE" target="_blank" rel="noreferrer">pixelfx 许可</a></footer>
-        : family === '3d' ? <footer className="pfx-source"><span>若境自制 · three.js 实时渲染，俯角 {PITCH}° 透视相机</span></footer>
+        : family === '3d' ? <footer className="pfx-source"><span>three.js 实时渲染 · 俯角 {PITCH}°</span><a href={SMALL_MAGIC_SOURCE.source} target="_blank" rel="noreferrer">Small Magic · blendi<ArrowUpRight size={12}/></a></footer>
         : <footer className="pfx-source"><span>若境自制 · Canvas 2D 绘制</span></footer>}
     </section><aside ref={inspector} className="pfx-inspector" aria-label="所选特效详情">
       <div className="pfx-detail-heading"><div><span>{info.name} / {effect.category}{badge(effect) && ` · ${badge(effect)}`}</span><h2>{effect.name}</h2></div><button className="btn icon" aria-label="收藏当前特效" aria-pressed={favorites.includes(effect.id)} onClick={() => favorite(effect.id)}><Heart size={17}/></button></div>

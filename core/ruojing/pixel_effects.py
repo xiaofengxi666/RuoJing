@@ -8,6 +8,10 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from .effect_composition import CUSTOM_EFFECT_ID, EffectComposition
 
 
+# These original spells retain their published IDs so existing projects can reopen them.
+_ORIGINAL_SPELL_IDS = {"small-magic/frost", "small-magic/singularity", "small-magic/cleave"}
+
+
 class EffectOptions(BaseModel):
     model_config = ConfigDict(extra="forbid")
     palette: Literal["original", "violet", "frost", "gold"] = "original"
@@ -29,6 +33,7 @@ class PixelEffectSheet(BaseModel):
     frame_width: int = Field(ge=1, le=512)
     frame_height: int = Field(ge=1, le=512)
     frames: int = Field(ge=1, le=720)
+    preview_frame: int | None = Field(None, ge=0)
     columns: int = Field(ge=1, le=64)
     fps: Literal[30] = 30
     loop: bool
@@ -37,8 +42,15 @@ class PixelEffectSheet(BaseModel):
     composition: EffectComposition | None = None
     reference_effect_id: str | None = Field(None, pattern=r"^[a-z-]+/[a-z-]+$", max_length=80)
 
+    @property
+    def is_small_magic_preset(self) -> bool:
+        return (self.dimension == "3d" and self.effect_id.startswith("small-magic/")
+                and self.effect_id not in _ORIGINAL_SPELL_IDS)
+
     @model_validator(mode="after")
     def layout(self):
+        if self.preview_frame is not None and self.preview_frame >= self.frames:
+            raise ValueError("特效预览帧超出图集范围")
         if (self.effect_id == CUSTOM_EFFECT_ID) != (self.composition is not None):
             raise ValueError('自制特效必须附带可编辑工程，预设特效不接收自制工程')
         if self.reference_effect_id and (not self.composition or self.reference_effect_id == CUSTOM_EFFECT_ID):
@@ -66,7 +78,7 @@ class PixelEffectSheet(BaseModel):
                 if image.format != "PNG" or image.size != expected or image.mode != "RGBA":
                     raise ValueError("特效 PNG 的尺寸或透明通道与帧信息不一致")
                 image.load()
-                index = min(self.frames - 1, self.frames // 3)
+                index = self.preview_frame if self.preview_frame is not None else self.frames // 3
                 x, y = index % self.columns * self.frame_width, index // self.columns * self.frame_height
                 preview = io.BytesIO()
                 image.crop((x, y, x + self.frame_width, y + self.frame_height)).save(preview, format="PNG")

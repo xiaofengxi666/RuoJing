@@ -15,7 +15,7 @@ export default function PixelEffectCanvas({ effect, active = true, paused = fals
     const context = target.getContext('2d')!
     let player = makePlayer(effect, options)
     const { duration, loop } = effect.module.meta
-    player.fx.update(seek ?? (thumbnail ? Math.min(duration * .32, 1) : .08)); player.draw(context)
+    player.fx.update(seek ?? (thumbnail ? effect.previewTime ?? Math.min(duration * .32, 1) : .08)); player.draw(context)
     let frame = 0, last: number | undefined, updated = 0
     const tick = (time: number) => {
       frame = requestAnimationFrame(tick)

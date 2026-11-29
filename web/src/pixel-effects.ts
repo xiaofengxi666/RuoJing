@@ -13,6 +13,9 @@ import spiritAura from './effects/spirit-aura.ts'
 import sakuraFall from './effects/sakura-fall.ts'
 import poisonBubbles from './effects/poison-bubbles.ts'
 import bladeCombo from './effects/blade-combo.ts'
+import constellationSeal from './effects/constellation-seal.ts'
+import misprintImpact from './effects/misprint-impact.ts'
+import leafCurrent from './effects/leaf-current.ts'
 import { PITCH, canRender3D, create3DFx, type Effect3DModule } from './effects-3d.ts'
 import astralOrb from './effects/3d/astral-orb.ts'
 import galeTornado from './effects/3d/gale-tornado.ts'
@@ -24,12 +27,16 @@ import skyMeteor from './effects/3d/sky-meteor.ts'
 import energyBolt from './effects/3d/energy-bolt.ts'
 import thunderSlash from './effects/3d/thunder-slash.ts'
 import ultimateCombo from './effects/3d/ultimate-combo.ts'
+import siderealTransit from './effects/3d/sidereal-transit.ts'
+import bassQuake from './effects/3d/bass-quake.ts'
+import tideLotus from './effects/3d/tide-lotus.ts'
+import { isSmallMagicPreset, SMALL_MAGIC_SOURCE, SPELL_EFFECTS } from './effects/3d/small-magic/index.ts'
 import type { EffectComposition } from './effect-composition.ts'
 
 // own 标记若境自制的特效（src/effects/），其余像素特效来自 pixelfx 上游。
 // kind 缺省为像素特效，由 pixelfx 运行时逐像素合成；'2d' 为 Canvas 2D 平滑绘制的特效（src/effects-2d.ts）；
 // '3d' 为 three.js 渲染的立体特效（src/effects-3d.ts），按固定俯角的透视相机烘焙成同样的精灵图。
-type EffectInfo = { id: string; name: string; category: string; description: string; own?: true; composition?: EffectComposition }
+type EffectInfo = { id: string; name: string; category: string; description: string; own?: true; previewTime?: number; composition?: EffectComposition }
 export type PixelEffect = EffectInfo & { kind?: 'pixel'; module: EffectModule }
 export type Smooth2DEffect = EffectInfo & { kind: '2d'; module: Effect2DModule }
 export type Stage3DEffect = EffectInfo & { kind: '3d'; module: Effect3DModule }
@@ -68,6 +75,12 @@ export const EFFECTS_2D: Smooth2DEffect[] = [
     description: '远、中、近三层花瓣随风斜落，边落边摆动、翻转，间有柔光上浮。适合庭院、春日场景与过场氛围。' },
   { id: 'ruojing/poison-bubbles', name: '毒沼气泡', category: '环境', kind: '2d', module: poisonBubbles, own: true,
     description: '一摊缓缓游走的毒液，液面气泡鼓起后破裂、溅起毒滴，小气泡摇晃着上浮，毒雾贴着液面升起。适合毒沼、酸池与陷阱区域。' },
+  { id: 'ruojing/constellation-seal', name: '星图回响', category: '反馈', kind: '2d', module: constellationSeal, own: true, previewTime: 1.06,
+    description: '两条斜轨围住黄铜刻度盘，一点金芒依次串起七颗星，最亮的星向外送出一圈回响。适合解锁或增益提示。星图演出参考《崩坏：星穹铁道》。' },
+  { id: 'ruojing/misprint-impact', name: '错版震击', category: '战斗', kind: '2d', module: misprintImpact, own: true, previewTime: .27,
+    description: '青红两色沿出手方向错开，墨色网点托出一道亮黄折线。命中时定格两帧，碎色片随后飞散。适合格挡反击或破防，套色与节奏参考《绝区零》。' },
+  { id: 'ruojing/leaf-current', name: '回风游叶', category: '魔法', kind: '2d', module: leafCurrent, own: true, previewTime: .8,
+    description: '两束薄如笔锋的风带盘旋上升，青叶和金叶沿风带翻面，叶脉时隐时现。可循环叠在角色身上表示风属性增益，元素表现参考《原神》。' },
 ]
 export const EFFECTS_3D: Stage3DEffect[] = [
   { id: 'ruojing/astral-orb', name: '星轨法球', category: '魔法', kind: '3d', module: astralOrb, own: true,
@@ -90,6 +103,13 @@ export const EFFECTS_3D: Stage3DEffect[] = [
     description: '四道弯月刀光交错斩过受击点，每刀都闪出冲击环与火花；三道雷霆自高处劈下作预兆，随后两道更宽的刀光交叉成 X 形斩落，落雷与电弧自受击点迸出，冲击环扩开，余烬上浮。适合近战连击、雷系技能与终结技；锚点在受击点下方的地面。' },
   { id: 'ruojing/ultimate-combo', name: '终极连招', category: '战斗', kind: '3d', module: ultimateCombo, own: true,
     description: '能量弹、紫电斩与天降陨星接成一套 5.55 秒的连招：能量弹命中后刀光接连斩落，交叉终结斩的余烬未散，落点已亮起火焰法阵，陨星砸下收尾。原始配色下三招各用自己的颜色，换配色后统一。适合大招演出与过场；锚点在受击点下方的地面，攻击者在右侧时用镜像。' },
+  ...SPELL_EFFECTS,
+  { id: 'ruojing/sidereal-transit', name: '折轨星矢', category: '战斗', kind: '3d', module: siderealTransit, own: true, previewTime: .78,
+    description: '三道星门沿弧线依次展开，金色棱矢自左侧施法点穿门而过，每过一道就点亮一圈刻度，命中时星屑向前飞散。空间演出参考《崩坏：星穹铁道》。' },
+  { id: 'ruojing/bass-quake', name: '断拍震场', category: '战斗', kind: '3d', module: bassQuake, own: true, previewTime: .74,
+    description: '八角振膜先轻击一拍，第二拍向上猛弹，荧光绿和玫红音柱沿地面错落掀起。两次命中分别触发轻重反馈，节拍和网印色块参考《绝区零》。' },
+  { id: 'ruojing/tide-lotus', name: '潮生莲华', category: '魔法', kind: '3d', module: tideLotus, own: true, previewTime: 1.13,
+    description: '水珠从地面升起，外层八瓣先向四周铺开，内层六瓣托起金色水滴。花心亮起时水滴跃出，两道涟漪随后扩散。水元素的通透感参考《原神》。' },
 ]
 // 特效训练场里可释放的招式：带命中时刻的 3D 攻击特效，先列演示页原有的四招，快捷键依次为 1、2、3……
 const ARENA_FIRST = [energyBolt, thunderSlash, skyMeteor, ultimateCombo]
@@ -106,9 +126,17 @@ export const EFFECT_FAMILIES: Record<EffectFamily, { name: string; summary: stri
   '3d': { name: '3D 特效', summary: '具有透视和遮挡的立体特效，可烘焙为精灵图。', intro: '立体场景实时渲染的 3D 特效，保存到项目或导出透明精灵图。',
     search: '搜索特效，例如：法球、龙卷、冰刺', collection: 'RUOJING 3D', storage: 'ruojing.effects-3d', effects: EFFECTS_3D },
   own: { name: '自制特效', summary: '浏览若境原创的像素、2D 与 3D 特效合集。', intro: '若境自制的像素、2D 与 3D 特效，保存到项目或导出透明精灵图。',
-    search: '搜索特效，例如：升级、流星、樱花', collection: 'RUOJING ORIGINALS', storage: 'ruojing.effects-own', effects: [...EFFECTS_2D, ...EFFECTS_3D, ...EFFECTS.filter(effect => effect.own)] },
+    search: '搜索特效，例如：升级、流星、樱花', collection: 'RUOJING ORIGINALS', storage: 'ruojing.effects-own', effects: [...EFFECTS_2D, ...EFFECTS_3D, ...EFFECTS].filter(effect => effect.own) },
 }
 export const ALL_EFFECTS: readonly GameEffect[] = [...EFFECTS, ...EFFECTS_2D, ...EFFECTS_3D]
+/** 同时接受作品名带／不带书名标点的写法，例如「崩坏星穹铁道」。 */
+export function matchesEffectSearch(effect: GameEffect, query: string) {
+  const normalize = (value: string) => value.toLowerCase().replace(/[：:《》]/g, '')
+  const term = normalize(query.trim())
+  // 完整 ID 仍可直接查找，按名称搜索时使用当前分组。
+  const id = effect.own && !term.includes('/') ? `若境自制 ruojing ${effect.id.split('/')[1]}` : effect.id
+  return normalize(`${effect.name} ${id} ${effect.category} ${effect.description}`).includes(term)
+}
 export const FX_PALETTES = {
   original: { label: '原始', colors: undefined, swatch: '#b3a1dc' },
   violet: { label: '月紫', colors: ['#181327', '#362349', '#594379', '#8970ba', '#b6a0e5', '#e2d1fa', '#fff6ff'], swatch: '#a68ad4' },
@@ -122,7 +150,7 @@ export const DEFAULT_EFFECT_OPTIONS: EffectOptions = { palette: 'original', spee
 export type PixelEffectSheet = {
   format: 'pixelfx-spritesheet'; version: 1; effect_id: string; name: string; style: 'pixel' | 'smooth'; dimension: '2d' | '3d';
   frame_width: number; frame_height: number; frames: number; columns: number;
-  fps: 30; loop: boolean; origin: [number, number]; options: EffectOptions;
+  fps: 30; loop: boolean; origin: [number, number]; options: EffectOptions; preview_frame?: number;
   composition?: EffectComposition
   reference_effect_id?: string
 }
@@ -134,6 +162,7 @@ export function describeSheet(effect: GameEffect, options: EffectOptions): Pixel
     frame_width: width, frame_height: height, frames, columns: Math.ceil(Math.sqrt(frames * height / width)),
     fps: 30, loop: effect.module.meta.loop,
     origin: [options.mirror ? width - effect.module.meta.origin[0] : effect.module.meta.origin[0], effect.module.meta.origin[1]], options: { ...options },
+    ...(effect.previewTime !== undefined ? { preview_frame: Math.min(frames - 1, Math.round(effect.previewTime * 30 / options.speed)) } : {}),
     ...(effect.composition ? { composition: structuredClone(effect.composition) } : {}) }
 }
 
@@ -201,6 +230,7 @@ export function downloadBlob(blob: Blob, name: string) {
 }
 export function sheetJson(meta: PixelEffectSheet, image: string) {
   if (meta.composition) return JSON.stringify({ ...meta, image, source: '用户制作' }, null, 2)
+  if (isSmallMagicPreset(meta.effect_id)) return JSON.stringify({ ...meta, image, ...SMALL_MAGIC_SOURCE }, null, 2)
   if (meta.style === 'smooth') return JSON.stringify({ ...meta, image, source: '若境自制' }, null, 2)
   return JSON.stringify({ ...meta, image, source: 'https://github.com/patch-gg/pixelfx', library_version: '0.3.0', license: 'MIT',
     attribution: 'Copyright (c) 2026 Patch; Copyright (c) 2026 Hugo Duprez' }, null, 2)

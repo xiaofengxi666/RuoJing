@@ -3,6 +3,7 @@ import base64
 import io
 import json
 
+import pytest
 from PIL import Image
 from test_api import client
 from ruojing.runtime.tools import ToolContext
@@ -78,6 +79,48 @@ def test_smooth_2d_effect_is_stored_as_own_asset_without_pixelfx_attribution(tmp
         assert legacy["meta"]["pixel_effect"]["license"] == "MIT"
         assert http.post(f"/api/projects/{pid}/uploads", json=dict(name="x.png", data=atlas(),
                                                                     pixel_effect={**SHEET, "style": "vector"})).status_code == 422
+
+
+@pytest.mark.parametrize(("key", "name", "references_small_magic"), [
+    ("fire", "蓄焰火球", True),
+    ("singularity", "引力奇点", False),
+    ("frost", "寒霜喷流", False),
+    ("cleave", "断界斩", False),
+])
+def test_spell_source_survives_project_save_and_game_import(tmp_path, monkeypatch, key, name, references_small_magic):
+    with client(tmp_path, monkeypatch) as http:
+        pid = http.post("/api/projects", json=dict(name=name, engine="web", dimension="3d")).json()["id"]
+        sheet = {**SHEET, "effect_id": f"small-magic/{key}", "name": name, "style": "smooth", "dimension": "3d"}
+        response = http.post(f"/api/projects/{pid}/uploads", json=dict(name="spell.png", data=atlas(), pixel_effect=sheet))
+        assert response.status_code == 200, response.text
+        asset = response.json()
+        assert asset["source"] == "effect_3d"
+        svc = http.app.state.services
+        asyncio.run(import_asset(ToolContext(svc, pid, role="web_engineer"), ImportAssetArgs(asset_id=asset["id"], target="assets/spell.png")))
+        sidecar = json.loads((svc.storage.game_dir(pid) / "assets/spell.json").read_text("utf-8"))
+        for record in (asset["meta"]["pixel_effect"], sidecar):
+            assert record["effect_id"] == sheet["effect_id"]
+            if references_small_magic:
+                assert record["source"] == asset["meta"]["source_url"] == "https://patch.gg/play/blendi/small-magic"
+                assert record["reference_version"] == "2.2.1" and "blendi" in record["attribution"]
+            else:
+                assert record["source"] == "若境自制" and "source_url" not in asset["meta"]
+                assert "reference_version" not in record and "attribution" not in record
+
+
+def test_effect_preview_frame_indexes_the_atlas_across_rows():
+    from pydantic import ValidationError
+    from ruojing.pixel_effects import PixelEffectSheet
+
+    image = Image.new("RGBA", (8, 6))
+    image.putpixel((0, 3), (25, 68, 103, 255))
+    data = io.BytesIO()
+    image.save(data, format="PNG")
+    sheet = PixelEffectSheet(**SHEET, preview_frame=2)
+    with Image.open(io.BytesIO(sheet.inspect(data.getvalue()))) as cover:
+        assert cover.getpixel((0, 0)) == (25, 68, 103, 255)
+    with pytest.raises(ValidationError):
+        PixelEffectSheet(**SHEET, preview_frame=3)
 
 
 def test_3d_effect_atlas_is_stored_as_own_3d_asset_and_requires_smooth_style(tmp_path, monkeypatch):

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import * as THREE from 'three'
-import { ARENA_SKILLS, DEFAULT_EFFECT_OPTIONS, EFFECTS, EFFECTS_2D, EFFECTS_3D, EFFECT_FAMILIES, describeSheet, instantiateEffect, makePlayer, sheetJson } from '../src/pixel-effects.ts'
+import { ARENA_SKILLS, DEFAULT_EFFECT_OPTIONS, EFFECTS, EFFECTS_2D, EFFECTS_3D, EFFECT_FAMILIES, describeSheet, instantiateEffect, makePlayer, matchesEffectSearch, sheetJson } from '../src/pixel-effects.ts'
 import { ARENA_DEFAULTS, createArena, type ArenaSettings } from '../src/effects-arena.ts'
 import { canRender3D, create3DFx, stageCamera } from '../src/effects-3d.ts'
 import { createFrame, composite } from '../src/vendor/pixelfx/library.js'
@@ -27,6 +27,10 @@ test('export layout covers every frame at every supported speed and retains the 
     assert.ok((rows - 1) * meta.columns < meta.frames && rows * meta.columns >= meta.frames)
     assert.ok(Math.abs(meta.frames / meta.fps - effect.module.meta.duration / speed) < 1 / 30 + 1e-9)
     assert.equal(meta.origin[0], mirror ? meta.frame_width - effect.module.meta.origin[0] : effect.module.meta.origin[0])
+    if (effect.previewTime !== undefined) {
+      assert.equal(meta.preview_frame, Math.round(effect.previewTime * meta.fps / speed))
+      assert.ok(meta.preview_frame! < meta.frames)
+    }
     const saved = JSON.parse(sheetJson(meta, 'portal.png'))
     assert.deepEqual(saved.options, { ...DEFAULT_EFFECT_OPTIONS, speed, mirror })
     assert.equal(saved.image, 'portal.png'); assert.equal(saved.license, effect.kind ? undefined : 'MIT')
@@ -86,11 +90,23 @@ test('the self-made family gathers every own effect of both styles under unique 
   const all = [...EFFECTS, ...EFFECTS_2D, ...EFFECTS_3D], own = EFFECT_FAMILIES.own.effects
   assert.deepEqual(own.map(effect => effect.id).sort(), all.filter(effect => effect.own).map(effect => effect.id).sort())
   for (const kind of ['2d', '3d', undefined]) assert.ok(own.some(effect => effect.kind === kind), `own family lacks ${kind ?? 'pixel'} effects`)
-  for (const effect of own) assert.match(effect.id, /^ruojing\/[a-z-]+$/)
+  for (const effect of all) assert.match(effect.id, /^[a-z-]+\/[a-z-]+$/)
   assert.equal(new Set(all.map(effect => effect.id)).size, all.length)
   assert.equal(new Set(all.map(effect => effect.name)).size, all.length)
   const families = Object.values(EFFECT_FAMILIES)
   assert.equal(new Set(families.map(family => family.storage)).size, families.length)
+})
+
+test('three original reference-inspired effect pairs are searchable from the effects library and canvas workbench', () => {
+  const references = [
+    ['崩坏星穹铁道', 'ruojing/constellation-seal', 'ruojing/sidereal-transit'],
+    ['绝区零', 'ruojing/misprint-impact', 'ruojing/bass-quake'],
+    ['原神', 'ruojing/leaf-current', 'ruojing/tide-lotus'],
+  ] as const
+  for (const [query, effect2d, effect3d] of references) {
+    const matches = EFFECT_FAMILIES.own.effects.filter(effect => matchesEffectSearch(effect, query))
+    assert.deepEqual(matches.map(effect => effect.id), [effect2d, effect3d])
+  }
 })
 
 /** 3D 场景当前的状态：每个可见网格或光点组的世界矩阵、uniform 与已提交的顶点数据。Node 里没有 WebGL，用它代替画面比较。 */
@@ -103,6 +119,9 @@ function state(scene: THREE.Scene) {
     const used = geometry.index ? geometry.drawRange.count / 6 * 4 : geometry.drawRange.count
     const buffers = node.frustumCulled ? [] : Object.entries(geometry.attributes).map(([name, attribute]) =>
       [name, Array.from((attribute.array as Float32Array).slice(0, Math.min(used, attribute.count) * attribute.itemSize), round)])
+    if (node instanceof THREE.InstancedMesh) {
+      buffers.push(['instanceMatrix', Array.from(node.instanceMatrix.array.subarray(0, node.count * 16), round)])
+    }
     // uPhase 不取余地送进着色器，着色器里的周期项都走整数圈，所以按单位圆上的位置比较
     const uniforms = Object.entries(material.uniforms).map(([name, { value }]) =>
       [name, value instanceof THREE.Vector3 ? value.toArray().map(round) : name === 'uPhase' ? [Math.cos(value * Math.PI * 2), Math.sin(value * Math.PI * 2)].map(round)
@@ -130,7 +149,7 @@ const palette = (scene: THREE.Object3D) => {
 
 test('3D effects pose purely from time, loop seamlessly, end empty and vary by seed and palette', () => {
   assert.deepEqual(EFFECT_FAMILIES['3d'].effects, EFFECTS_3D)
-  assert.ok(EFFECTS_3D.length >= 6 && EFFECTS_3D.every(effect => effect.kind === '3d' && effect.own && /^ruojing\/[a-z-]+$/.test(effect.id)))
+  assert.ok(EFFECTS_3D.length >= 6 && EFFECTS_3D.every(effect => effect.kind === '3d'))
   // Node 没有 WebGL：渲染器不可用，draw 只清空自己那一格，不抛错
   assert.equal(canRender3D(), false)
   for (const effect of EFFECTS_3D) {
@@ -157,6 +176,41 @@ test('3D effects pose purely from time, loop seamlessly, end empty and vary by s
     const [ox, oy] = project(0), [ux] = project(1)
     assert.ok(Math.abs(ox - origin[0]) < .01 && Math.abs(oy - origin[1]) < .01, `${effect.id} anchor drifts to ${ox},${oy}`)
     assert.ok(Math.abs(ux - ox - unit) / unit < .02, `${effect.id} unit scale is ${ux - ox}`)
+  }
+})
+
+test('Small Magic presets are selectable by source and keep the original game credit on export', () => {
+  const adapted = EFFECTS_3D.filter(effect => effect.category === 'Small Magic')
+  assert.deepEqual(adapted.map(effect => effect.id), [
+    'fire', 'wind', 'growth', 'explosion', 'tornado', 'time', 'colossus', 'lightning', 'ward', 'wall', 'dash',
+  ].map(key => 'small-magic/' + key))
+  for (const query of ['Small Magic', 'small-magic']) {
+    assert.deepEqual(EFFECTS_3D.filter(effect => matchesEffectSearch(effect, query)), adapted)
+  }
+  for (const effect of adapted) {
+    assert.ok(!EFFECT_FAMILIES.own.effects.includes(effect))
+    const exported = JSON.parse(sheetJson(describeSheet(effect, DEFAULT_EFFECT_OPTIONS), 'effect.png'))
+    assert.equal(exported.source, 'https://patch.gg/play/blendi/small-magic')
+    assert.equal(exported.reference_version, '2.2.1')
+    assert.match(exported.attribution, /blendi/)
+  }
+})
+
+test('the three original combat spells keep their saved IDs and export as Ruojing originals', () => {
+  for (const [name, id] of [
+    ['引力奇点', 'small-magic/singularity'], ['寒霜喷流', 'small-magic/frost'], ['断界斩', 'small-magic/cleave'],
+  ]) {
+    const effect = EFFECTS_3D.find(item => item.id === id)
+    assert.ok(effect)
+    assert.equal(effect.name, name)
+    assert.equal(effect.category, '战斗')
+    assert.deepEqual(EFFECT_FAMILIES.own.effects.filter(item => matchesEffectSearch(item, name)), [effect])
+    assert.ok(matchesEffectSearch(effect, id))
+    const exported = JSON.parse(sheetJson(describeSheet(effect, DEFAULT_EFFECT_OPTIONS), 'effect.png'))
+    assert.equal(exported.effect_id, id)
+    assert.equal(exported.source, '若境自制')
+    assert.equal(exported.reference_version, undefined)
+    assert.equal(exported.attribution, undefined)
   }
 })
 

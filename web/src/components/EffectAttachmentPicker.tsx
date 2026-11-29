@@ -5,7 +5,7 @@ import { api, errMsg } from '../api'
 import { composedEffect } from '../composed-effects'
 import type { EffectContext, EffectMatch, EffectPreset } from '../effect-requests'
 import type { EffectComposition } from '../effect-composition'
-import { ALL_EFFECTS, DEFAULT_EFFECT_OPTIONS, canRender3D, renderSheet, type GameEffect, type PixelEffectSheet } from '../pixel-effects'
+import { ALL_EFFECTS, DEFAULT_EFFECT_OPTIONS, canRender3D, matchesEffectSearch, renderSheet, type GameEffect, type PixelEffectSheet } from '../pixel-effects'
 import Modal from './Modal'
 import PixelEffectCanvas from './PixelEffectCanvas'
 import './effect-attachment-picker.css'
@@ -36,10 +36,9 @@ export default function EffectAttachmentPicker({ context, onAttach, onClose }: {
   useEffect(() => () => active.current?.abort(), [])
 
   const effect = useMemo(() => draft ? composedEffect(draft.composition) : selection, [draft, selection])
-  const term = query.trim().toLocaleLowerCase()
   const catalog = matches?.length ? matches.flatMap(match => presets.filter(item => item.id === match.id)) : presets
   const visible = catalog.filter(item => (format === 'all' || (item.kind ?? 'pixel') === format)
-    && `${item.name} ${item.id} ${item.category} ${item.description}`.toLocaleLowerCase().includes(term))
+    && matchesEffectSearch(item, query))
   const busy = operation !== null
   const supported = effect.kind !== '3d' || supports3D
 

@@ -7,7 +7,7 @@ import { CUSTOM_EFFECT_ID, readEffectComposition, type EffectComposition } from 
 import { composedEffect, resolveCanvasEffect } from '../composed-effects'
 import {
   ALL_EFFECTS, DEFAULT_EFFECT_OPTIONS, EFFECT_FAMILIES, FX_PALETTES, blobBase64, canRender3D, canvasBlob,
-  describeSheet, downloadBlob, renderSheet, sheetJson, type EffectFamily, type EffectOptions,
+  describeSheet, downloadBlob, matchesEffectSearch, renderSheet, sheetJson, type EffectFamily, type EffectOptions,
 } from '../pixel-effects'
 import { useToast } from '../ui'
 import Modal from './Modal'
@@ -15,6 +15,7 @@ import PixelEffectCanvas from './PixelEffectCanvas'
 import EffectComposer, { EffectLayerProperties, EffectTimeline } from './EffectComposer'
 import { useMedia } from './useCanvasMedia'
 import './effect-workbench.css'
+import { SMALL_MAGIC_SOURCE } from '../effects/3d/small-magic/index'
 
 const FAMILIES: EffectFamily[] = ['pixel', '2d', '3d', 'own']
 
@@ -42,7 +43,7 @@ export default function EffectWorkbench({ node, close }: { node: Extract<CanvasN
   const working = busy || media.busy.has(node.id)
   const empty = !!composition && !composition.layers.some(layer => layer.enabled)
   const unsupported = effect?.kind === '3d' && !canRender3D()
-  const available = EFFECT_FAMILIES[family].effects.filter(item => `${item.name} ${item.id} ${item.category}`.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()))
+  const available = EFFECT_FAMILIES[family].effects.filter(item => matchesEffectSearch(item, query))
   const saved = media.assets.filter(asset => !!effectDataFromAsset(asset))
   const current = effectResultIsCurrent(node.data) && media.assets.some(asset => asset.id === node.data.asset_id)
   const meta = effect ? describeSheet(effect, options) : null
@@ -121,7 +122,7 @@ export default function EffectWorkbench({ node, close }: { node: Extract<CanvasN
           <strong>{item.name}</strong><small>{item.category} · {item.module.meta.loop ? '循环' : `${item.module.meta.duration}s`}</small>
         </button>)}</div>
         {!available.length && <p className="efw-hint">没有匹配的特效，请尝试其他名称或分类。</p>}
-        <p className="efw-source">像素库：pixelfx · MIT<br />2D / 3D：若境自制 <a href="/licenses/pixelfx/NOTICE.md" target="_blank" rel="noreferrer">来源与署名</a></p>
+        <p className="efw-source">像素库：<a href="/licenses/pixelfx/NOTICE.md" target="_blank" rel="noreferrer">pixelfx · MIT</a><br />2D / 3D：若境自制 · <a href={SMALL_MAGIC_SOURCE.source} target="_blank" rel="noreferrer">Small Magic · blendi</a></p>
         </>}
       </aside>
       <main className="efw-stage">

@@ -99,6 +99,7 @@ export function create3DFx(module: Effect3DModule, { palette, seed, flip }: { pa
 /** 释放一棵场景子树里全部几何体与材质占用的显存。 */
 export function disposeTree(root: THREE.Object3D) {
   root.traverse(node => {
+    if (node instanceof THREE.InstancedMesh) node.dispose()
     const { geometry, material } = node as THREE.Mesh
     geometry?.dispose()
     for (const item of Array.isArray(material) ? material : material ? [material] : []) item.dispose()

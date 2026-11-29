@@ -23,8 +23,8 @@ export const QUALITY_OPTIONS = [
   },
   {
     id: 'ultra', label: 'Ultra', title: '全流程精修',
-    detail: '精修整条可玩路线，实测发行构建的帧时间与加载。',
-    goal: '精修本次要求的整条可玩路线，统一关键场景与转场的表现。3D 沿用《Saltline》画质基准。在目标设备试玩发行构建，记录高负载场景的帧时间和加载耗时，并提供实机截图。',
+    detail: '全流程精修。自动提供可试玩的《风吟草甸》制作参考。',
+    goal: '精修整条可玩路线，按《Small Magic》的完成度打磨开场、菜单、HUD 和声音。Ultra 创作会读取原创模板《风吟草甸》的制作方法。3D 还会核对场景密度、光照和世界对操作的反馈。在目标设备实测发行构建并记录关键画面的帧时间和加载耗时。',
   },
 ] as const satisfies readonly { id: GameQuality; label: string; title: string; detail: string; goal: string }[]
 
