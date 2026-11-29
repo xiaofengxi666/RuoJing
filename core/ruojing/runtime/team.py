@@ -177,6 +177,9 @@ class Team:
         attached = self._attachments(pid, attachments or [])
         selected_quality = quality if quality is not None else project.get("quality", "high")
         production = quality_snapshot(selected_quality, self.services.settings, stage=creation_stage, dimension=project["dimension"])
+        if project["engine"] in BROWSER_ENGINES and selected_quality == "ultra" and not (character_stage or verification):
+            if reference := self.services.templates.ultra_reference():
+                production["reference"] = reference
         if team_id and mode != "team":
             raise ValueError("自定义专家团只能用于专家团协作模式")
         if development_team is not None:

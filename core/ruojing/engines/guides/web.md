@@ -4,7 +4,7 @@
 
 ## 制作质量与设计
 - 纯展示页面以 presentation 验收清单为准：检查加载状态、旋转/缩放/光照、桌面与手机布局，不强加游戏循环、分数、胜负、重开或音效。快速直出不强制新增设计文档，工程师负责设计与实现。
-- 按本次任务保存的制作质量完成可玩的指定流程。标准档交付玩法闭环和基础反馈，高档打磨手感与表现，极高档精修主场景和关键资产，最高档按代表场景验收画面和性能。Ultra 档沿指定路线精修关键场景和转场，并用目标设备实测发行构建的帧时间和加载。
+- 按本次任务保存的制作质量完成可玩的指定流程。标准档交付玩法闭环和基础反馈，高档打磨手感与表现，极高档精修主场景和关键资产，最高档按代表场景验收画面和性能。Ultra 档沿指定路线精修关键场景和转场，按快照中的成品参考补齐开场与加载、各级菜单、HUD 和声音分层，并用目标设备实测发行构建的帧时间和加载。
 - 开工先读用户需求、现有代码、GDD 与资产；已有脚手架只是技术演示，必须实现用户指定的玩法，不能只修改名称后交付。
 - 先确定 3–5 个主题色、字体层级、角色轮廓、场景层次和 HUD 位置。资源缺失时制作符合主题的程序化美术，不把所有对象画成同色方块。
 - 高档要有清晰的新手引导、有节奏的挑战变化、及时可辨的操作/受击/得分反馈、结算与再来一局。游戏规模服从核心体验，不堆砌与需求无关的系统。
@@ -56,6 +56,7 @@ function drawSprite(ctx, name, t, x, y, facing = 1, scale = 1) {
 - 从 `src/main.js` 加载模型：`const url = new URL('../assets/x.glb', import.meta.url).href; const gltf = await new GLTFLoader().loadAsync(url); scene.add(gltf.scene);`。单文件打包会内嵌 glTF/GLB 引用的本地缓冲和贴图；不要改成运行时拼接路径。
 - 像素比封顶，避免高分屏超采样：`renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2))`；色调映射用 `renderer.toneMapping = THREE.ACESFilmicToneMapping`。
 - 灯光与氛围决定底价：一盏主光定方向（夜景用冷色主光）加若干补光或点光，不要让全场只靠一个白色平行光；用 `scene.fog`（或 `FogExp2`）把远景压进背景色拉开纵深；阴影只给主要投射者开启，`castShadow` 不开全场。
+- 极高及以上档的开阔场景：成片植被用 `InstancedMesh`，风在顶点着色器里按世界坐标和时间摆动（`onBeforeCompile` 注入 uniform），不逐帧改实例矩阵。方向光与阴影相机跟随玩家，视锥只包住可玩范围并按阴影纹素对齐，移动时阴影不闪。骨骼角色用 `AnimationMixer`，切换动作时 `crossFadeTo` 过渡。
 - 高档画面搭后处理链：`RenderPass` → `UnrealBloomPass`（泛光）→ `OutputPass`（色调映射与色彩空间输出）→ `FXAAPass`（抗锯齿）；颗粒与暗角用 `FilmPass`、`VignetteShader` 经 `ShaderPass` 轻量叠加，强度以几乎不可察觉为准。
 - 泛光很强，自发光与高亮材质的颜色分量峰值控制在 2–3 倍；画面过曝成一片白时，先降材质亮度与 `bloomPass.strength`，再调 `renderer.toneMappingExposure`，不要一上来加更多光。
 

@@ -108,7 +108,8 @@ async def list_files(ctx: ToolContext, _: NoArgs):
 
 class ReadFileArgs(BaseModel):
     path: str = Field(description="相对游戏工程根目录的路径，如 scripts/player.gd")
-    source: Literal["game", "template"] = Field("game", description="game 读取制作中的工程。template 读取跨引擎制作的原版参考，路径 . 表示目录清单")
+    source: Literal["game", "template", "quality"] = Field("game",
+        description="game 读取制作中的工程。template 读取跨引擎原版。quality 读取本次 Ultra 制作参考。参考路径 . 表示目录清单")
     offset: int = Field(0, ge=0, description="起始行（0 开始）")
     limit: int = Field(200, ge=1, le=4000, description="最多读取行数，需要多段时在同一步发出多个调用")
 
@@ -120,7 +121,15 @@ def _file_versions(ctx: ToolContext) -> dict[str, str]:
 @registry.register("read_file", "读取工程文件并登记当前版本。文本带行号，二进制返回大小和版本。", ReadFileArgs, parallel_safe=True)
 async def read_file(ctx: ToolContext, args: ReadFileArgs):
     storage = ctx.services.storage
-    if args.source == "template":
+    if args.source == "quality":
+        reference = ctx.state.get("production", {}).get("reference")
+        if not reference:
+            raise ToolFailure("本轮没有 Ultra 制作参考")
+        chunk, total = await asyncio.to_thread(
+            ctx.services.templates.quality_reference_page, reference, args.path, args.offset, args.limit)
+        if chunk is None:
+            return {"source": "quality", "path": args.path, "binary": True, "size": total}
+    elif args.source == "template":
         chunk, total = await asyncio.to_thread(
             ctx.services.templates.reference_page, ctx.project_id, args.path, args.offset, args.limit)
         if chunk is None:

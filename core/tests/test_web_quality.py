@@ -8,8 +8,11 @@ from conftest import call, reply, role_of
 from test_api import client
 from ruojing.config import Settings
 from ruojing.engines.web import WebEngine
+from ruojing.game_templates import MEADOW_TEMPLATE_ID
 from ruojing.quality import quality_snapshot
 from ruojing.runtime.team import Team, _is_model_asset_request, _workflow_plan, default_plan
+from ruojing.runtime.tools import ToolContext
+from ruojing.tools.builtin import ReadFileArgs, read_file
 
 pytestmark = pytest.mark.usefixtures("scripted_playtesting")
 
@@ -63,6 +66,8 @@ def test_quality_controls_actual_execution_and_is_snapshotted(services, quality,
         for request in svc.model.requests:
             if request["tools"]:
                 assert run["production"]["label"] in request["messages"][0]["content"]
+                if quality == "ultra":
+                    assert 'read_file(source="quality", path="README.md")' in request["messages"][0]["content"]
         ctx = team._ctx(run, "game", "web_engineer")
         from ruojing.tools.builtin import read_project, NoArgs
         assert (await read_project(ctx, NoArgs()))["project"]["quality"] == quality
@@ -80,16 +85,27 @@ def test_quality_keeps_explicit_resource_limits(tmp_path):
         quality_snapshot("invalid", settings)
 
 
-@pytest.mark.parametrize("quality", ["maximum", "ultra"])
-def test_3d_reference_respects_dimension_and_prototype_scope(tmp_path, quality):
+@pytest.mark.parametrize("quality,reference", [("maximum", "《Saltline》"), ("ultra", "3D 画面以《Small Magic》")])
+def test_3d_reference_respects_dimension_and_prototype_scope(tmp_path, quality, reference):
     settings = Settings(tmp_path / "settings.json")
     for key in ("target", "polish_focus"):
-        assert "《Saltline》" in quality_snapshot(quality, settings, dimension="3d")[key]
-        assert "《Saltline》" not in quality_snapshot(quality, settings, dimension="2d")[key]
+        assert reference in quality_snapshot(quality, settings, dimension="3d")[key]
+        assert reference not in quality_snapshot(quality, settings, dimension="2d")[key]
     prototype = quality_snapshot(quality, settings, dimension="3d", stage="prototype")
     assert prototype["id"] == quality
     assert not prototype["polish"] and "polish_focus" not in prototype
-    assert "最小可玩范围" in prototype["target"] and "《Saltline》" not in prototype["target"]
+    assert "最小可玩范围" in prototype["target"] and "《" not in prototype["target"]
+
+
+def test_only_ultra_benchmarks_small_magic(tmp_path):
+    settings = Settings(tmp_path / "settings.json")
+    for dimension in ("2d", "3d"):
+        ultra = quality_snapshot("ultra", settings, dimension=dimension)
+        for key in ("target", "polish_focus"):
+            assert "《Small Magic》" in ultra[key] and "《Saltline》" not in ultra[key]
+        assert "原创" in ultra["target"]
+        for quality in ("low", "medium", "high", "very_high", "maximum"):
+            assert "Small Magic" not in json.dumps(quality_snapshot(quality, settings, dimension=dimension), ensure_ascii=False)
 
 
 def test_project_and_run_quality_api_defaults_overrides_and_validation(tmp_path, monkeypatch):
@@ -106,6 +122,11 @@ def test_project_and_run_quality_api_defaults_overrides_and_validation(tmp_path,
         ultra = http.post("/api/projects", json={**base, "name": "Ultra 质量测试", "dimension": "3d",
                                                 "creation_stage": "deliver"}).json()
         assert ultra["quality"] == "ultra"
+        services = http.app.state.services
+        game = services.storage.game_dir(ultra["id"])
+        assert (game / "vendor/ruojing-meadow.js").is_file()
+        assert (game / "vendor/ruojing-spellfx.js").is_file()
+        assert not (game / "src/audio.js").exists()
         # Hold execution so this API test never requests a model or changes the project.
         async def hold(_):
             await asyncio.Event().wait()
@@ -114,10 +135,18 @@ def test_project_and_run_quality_api_defaults_overrides_and_validation(tmp_path,
             body = {"prompt": "测试质量", **({"quality": quality} if quality else {})}
             run = http.post(f"/api/projects/{medium['id']}/runs", json=body).json()
             assert run["quality"] == (quality or "medium")
+            assert ("reference" in run["production"]) == (quality == "ultra")
             http.post(f"/api/runs/{run['id']}/cancel")
         run = http.post(f"/api/projects/{ultra['id']}/runs", json={"prompt": "测试 Ultra 继承"}).json()
         snapshot = http.get(f"/api/runs/{run['id']}").json()["production"]
-        assert snapshot["id"] == "ultra" and "《Saltline》" in snapshot["target"]
+        assert snapshot["id"] == "ultra" and "3D 画面以《Small Magic》" in snapshot["target"]
+        assert snapshot["reference"]["id"] == MEADOW_TEMPLATE_ID
+        context = ToolContext(services, ultra["id"], state={"production": snapshot})
+        index = asyncio.run(read_file(context, ReadFileArgs(path=".", source="quality")))
+        assert "src/audio.js" in index and "vendor/ruojing-spellfx.js" in index
+        article = asyncio.run(read_file(context, ReadFileArgs(path="README.md", source="quality", limit=2)))
+        assert "风吟草甸" in article
+        assert "file_revisions" not in context.state
         http.post(f"/api/runs/{run['id']}/cancel")
         for invalid in ("invalid", "", 1):
             assert http.post("/api/projects", json={**base, "quality": invalid}).status_code == 422

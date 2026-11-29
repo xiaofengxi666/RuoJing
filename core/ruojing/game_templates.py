@@ -1,4 +1,5 @@
-"""Private, immutable game templates copied from accepted source-history versions."""
+"""Immutable games from the built-in library or from accepted project versions."""
+from io import BytesIO
 import re
 import shutil
 import tempfile
@@ -10,6 +11,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from .capabilities import ENGINE_IDS
+from .engines.web import MEADOW_MODULES, VENDOR_DIR
 from .events import now
 from .history import manifest_revision
 from .library import LibraryConflict, SkillInput
@@ -20,6 +22,9 @@ from .workspaces import WorkspaceSkillInput
 MAX_TEMPLATE_BYTES = 128 * 1024 * 1024
 MAX_TEMPLATE_FILES = 2000
 MAX_TEMPLATES = 100
+MEADOW_TEMPLATE_ID = "tpl_00000000ead0"
+MEADOW_VENDOR_FILES = frozenset("vendor/" + name for name in (
+    *MEADOW_MODULES, "ruojing-movement.js", "three/three.core.js", "three/three.module.js", "three/LICENSE"))
 
 
 class Customization(BaseModel):
@@ -264,20 +269,44 @@ class GameTemplates:
             return self.public(record)
 
     def files(self, record):
-        if record.source.kind == "builtin":
-            root = self.builtin_root / record.id / "game"
+        return {name: self._read_record_file(record, name) for name in record.files}
+
+    def _read_record_file(self, record, name):
+        entry = record.files[name]
+        if record.source.kind != "builtin":
+            path = safe_join(self._directory(record.id) / "game", name)
+        elif record.id == MEADOW_TEMPLATE_ID and name in MEADOW_VENDOR_FILES:
+            path = safe_join(VENDOR_DIR, name.removeprefix("vendor/"))
         else:
-            root = self._directory(record.id) / "game"
-        files = {}
-        for name, entry in record.files.items():
-            path = safe_join(root, name)
-            if path.stat().st_size != entry.size:
-                raise ValueError("模板文件大小已改变，请从来源版本重新保存模板")
-            data = path.read_bytes()
-            if content_revision(data) != entry.hash:
-                raise ValueError("模板文件校验失败，请从来源版本重新保存模板")
-            files[name] = data
-        return files
+            path = safe_join(self.builtin_root / record.id / "game", name)
+        if path.stat().st_size != entry.size:
+            raise ValueError("模板文件大小已改变，请检查模板")
+        data = path.read_bytes()
+        if content_revision(data) != entry.hash:
+            raise ValueError("模板文件校验失败，请检查模板")
+        return data
+
+    def ultra_reference(self):
+        record = self._builtin(MEADOW_TEMPLATE_ID)
+        if record is not None:
+            return dict(id=record.id, name=record.name, revision=record.source.revision)
+
+    def quality_reference_page(self, reference, name, offset, limit):
+        record = self._builtin(reference["id"])
+        if record is None or record.source.revision != reference["revision"]:
+            raise ValueError("本次运行引用的制作模板版本不可用")
+        if name == ".":
+            names = sorted(name for name in record.files if not name.startswith("vendor/three/"))
+            return names[offset:offset + limit], len(names)
+        entry = record.files.get(name)
+        if entry is None or name.startswith("vendor/three/"):
+            raise ValueError("参考中没有该文件，请先读取目录")
+        if PurePosixPath(name).suffix.lower() not in TEXT_SUFFIXES:
+            return None, entry.size
+        lines = []
+        with BytesIO(self._read_record_file(record, name)) as stream:
+            total = scan_text_lines(stream, entry.size, lambda _, line: lines.append(line), offset=offset, limit=limit)
+        return lines, total
 
     def remove(self, identity):
         with self.storage._lock:

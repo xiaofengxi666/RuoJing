@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+  <title>风吟草甸</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
+  <script>window.__ruojingReady = false;</script>
+  <script type="importmap">
+  { "imports": { "three": "./vendor/three/three.module.js" } }
+  </script>
+</head>
+<body class="titled">
+  <div id="view"></div>
+
+  <div id="hud" hidden>
+    <div id="goal"><span class="label">石灯</span><span id="pips" role="img" aria-label="已点亮 0 / 6"></span><span id="timer"></span></div>
+    <button id="pause-btn" type="button" aria-label="暂停">Ⅱ</button>
+    <div id="aim"></div>
+    <p id="toast" role="status" aria-live="polite"></p>
+    <p id="hint"></p>
+    <div id="spells"></div>
+    <div id="touch" hidden>
+      <div id="stick-zone"></div>
+      <div id="look-zone"></div>
+      <div id="stick"><i id="knob"></i></div>
+      <button id="btn-next" type="button" aria-label="切换法术">换</button>
+      <button id="btn-jump" type="button" aria-label="跳跃">跳</button>
+      <button id="btn-cast" type="button" aria-label="施法">施法</button>
+    </div>
+  </div>
+
+  <div id="title">
+    <div class="shade"></div>
+    <div class="column">
+      <h1 class="logo">风吟草甸</h1>
+      <p class="tagline">一片会被法术改变的草甸</p>
+      <div id="loading">
+        <div id="sigils"></div>
+        <div id="bar"><i></i></div>
+        <p id="loading-label">正在载入</p>
+      </div>
+      <button id="begin" type="button" hidden>点击开始</button>
+    </div>
+  </div>
+
+  <div id="screen" hidden>
+    <div class="shade"></div>
+    <div class="column">
+      <h1 class="logo">风吟草甸</h1>
+      <p class="tagline">一片会被法术改变的草甸</p>
+      <h2 id="menu-title" hidden></h2>
+      <div id="menu-body" hidden></div>
+      <nav id="menu-list" aria-label="菜单"></nav>
+    </div>
+  </div>
+
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>

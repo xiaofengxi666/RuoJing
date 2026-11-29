@@ -2720,10 +2720,11 @@
           },
           "source": {
             "default": "game",
-            "description": "game 读取制作中的工程。template 读取跨引擎制作的原版参考，路径 . 表示目录清单",
+            "description": "game 读取制作中的工程。template 读取跨引擎原版。quality 读取本次 Ultra 制作参考。参考路径 . 表示目录清单",
             "enum": [
               "game",
-              "template"
+              "template",
+              "quality"
             ],
             "type": "string"
           }

@@ -1,12 +1,14 @@
 """Template round trips use isolated, explicitly synthetic acceptance records and models."""
 import asyncio
 import json
+import urllib.parse
 import urllib.request
 
 import pytest
 
 from conftest import FakeModel, creator_client, reply
 from ruojing.events import now
+from ruojing.game_templates import MEADOW_TEMPLATE_ID, MEADOW_VENDOR_FILES
 from ruojing.runtime.tools import ToolContext
 from ruojing.storage import new_id
 from ruojing.tools.builtin import NoArgs, ReadFileArgs, read_file, read_project
@@ -81,6 +83,28 @@ def test_builtin_godot_template_is_listed_and_copied_as_an_independent_project(c
     assert (copied / "project.godot").is_file()
     assert (copied / "scenes/main.tscn").is_file()
     assert (copied / "scripts/main.gd").is_file()
+
+
+def test_builtin_meadow_serves_and_copies_its_shared_runtime(creator):
+    services = creator.app.state.services
+    endpoint = f"/api/templates/{MEADOW_TEMPLATE_ID}"
+    item = next(item for item in creator.get("/api/templates").json() if item["id"] == MEADOW_TEMPLATE_ID)
+    assert item["is_builtin"] and (item["engine"], item["dimension"]) == ("web", "3d")
+
+    result = creator.get(endpoint + "/preview")
+    assert result.status_code == 200, result.text
+    url = result.json()["url"]
+    for path in ("index.html", "assets/opening.webp", *sorted(MEADOW_VENDOR_FILES)):
+        with urllib.request.urlopen(urllib.parse.urljoin(url, path), timeout=5) as response:
+            assert response.read(1)
+
+    result = creator.post(endpoint + "/remix", json={"name": "草甸副本"})
+    assert result.status_code == 201, result.text
+    pid = result.json()["project"]["id"]
+    assert not result.json()["prompt"]
+    paths = services.storage.list_game_files(pid)
+    assert MEADOW_VENDOR_FILES <= set(paths)
+    assert services.storage.history.list(pid)[0]["revision"] == item["source"]["revision"]
 
 
 def test_port_uses_target_scaffold_and_independent_source_reference(creator):

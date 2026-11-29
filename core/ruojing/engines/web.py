@@ -36,6 +36,8 @@ THREE_FILES = ["build/three.module.js", "build/three.core.js", "examples/jsm/loa
                "examples/jsm/shaders/FilmShader.js",
                # 技能包 three.js 正文推荐的两项：带骨骼模型多实例克隆，无 HDR 文件时的 PBR 环境光。
                "examples/jsm/utils/SkeletonUtils.js", "examples/jsm/environments/RoomEnvironment.js", "LICENSE"]
+MEADOW_MODULES = ("ruojing-meadow.js", "ruojing-meadow-flora.js", "ruojing-spellfx.js")
+VENDOR_DIR = Path(__file__).with_name("vendor")
 BROWSERS = ["C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe",
             "C:/Program Files/Microsoft/Edge/Application/msedge.exe",
             "C:/Program Files/Google/Chrome/Application/chrome.exe",
@@ -325,6 +327,9 @@ class WebEngine(Engine):
         if project.get("dimension") == "3d":
             local = vendor_three(game_dir)
             if local:
+                if project.get("quality") == "ultra" and not (game_dir / "index.html").exists() and not (game_dir / "src/main.js").exists():
+                    for module in MEADOW_MODULES:
+                        write_if_missing(game_dir / "vendor" / module, (VENDOR_DIR / module).read_text("utf-8"))
                 write_if_missing(game_dir / "vendor/ruojing-rig.js",
                                  (Path(__file__).with_name("vendor") / "ruojing-rig.js").read_text("utf-8"))
                 write_if_missing(game_dir / "index.html", INDEX_3D.format(

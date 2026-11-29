@@ -7,9 +7,17 @@ PROFILES = {
     "ultra": {
         "label": "Ultra · 全流程精修", "step_cap": 100, "fix_cap": 5, "polish": True,
         "target": "精修本次要求的整条可玩路线，统一关键场景、角色、动画、音画反馈与转场的质量。"
+                  "成品完成度以《Small Magic》为参考，对标它的制作密度与收尾程度；题材、画风和玩法按本次需求，素材与设计须原创。"
+                  "开场有主视觉、标题字和随真实加载推进的进度，就绪后由玩家点击进入。"
+                  "标题、暂停、操作说明、设置与写明素材来源的制作名单共用一套字体、配色和动效，菜单打开时游戏画面退到背景。"
+                  "HUD 图标与边框按题材专门制作，蓄力、冷却等状态直接显示在图标上，操作提示在上手后淡出。"
+                  "同一动作的音效有多个变体并微调音高，环境声随地点分层，角色脚步随地面材质变化，"
+                  "音乐与音效可分别开关，总输出加压缩限幅。"
                   "用目标设备试玩发行构建，覆盖开场、关键交互、高负载场景与结算。"
                   "记录设备、画面设置、帧时间和加载耗时，交付实机截图与测试记录。",
         "polish_focus": "沿本次指定的可玩路线核对各关键场景和转场，检查运动中的细节、操作反馈与音画同步。"
+                        "对照《Small Magic》的完成度复看开场与加载、各级菜单的一致性、HUD 图标状态、"
+                        "音效变体和环境声分层，补齐缺项。"
                         "在目标设备的发行构建中实测场景加载和高负载片段的帧时间，修复影响体验的问题后复测。",
     },
     "maximum": {
@@ -53,6 +61,16 @@ SALTLINE_3D_TARGET = (
     "并控制高光与后期曝光。按场景需要使用反射和体积感，确保移动中看得清角色、目标与落脚点。"
 )
 
+SMALL_MAGIC_3D_TARGET = (
+    "3D 画面以《Small Magic》的场景密度、光照和世界反馈为参考。地表用实例化植被或同等密度的细节铺满，"
+    "近、中、远景分层，远处由大气雾和天空色收住。日光阴影跟随镜头覆盖可玩范围，角色与植被都投射并接收，"
+    "色调映射后高光不溢出。植被随风摆动，角色经过、技能命中和爆炸会推开、点燃、击碎周围物体或留下痕迹，重开时复原。"
+    "角色动作在待机、移动、跳跃、出招与受击之间平滑过渡，脚步与位移对得上。"
+    "像素比封顶，目标设备上的高负载镜头保持稳定帧时间。"
+)
+
+REFERENCE_3D_TARGETS = {"maximum": SALTLINE_3D_TARGET, "ultra": SMALL_MAGIC_3D_TARGET}
+
 
 def quality_snapshot(quality: str, settings, *, stage: str | None = None, dimension: str | None = None) -> dict:
     if quality not in PROFILES:
@@ -70,14 +88,22 @@ def quality_snapshot(quality: str, settings, *, stage: str | None = None, dimens
                         "，仅制作验证问题需要的画面与反馈，不扩展关卡数量、系统或独立打磨。")
     elif focus := profile.get("polish_focus"):
         snapshot.update(version=2, polish_focus=focus)
-        if quality in {"maximum", "ultra"} and dimension == "3d":
-            snapshot["target"] += SALTLINE_3D_TARGET
-            snapshot["polish_focus"] += SALTLINE_3D_TARGET
+        if dimension == "3d" and (reference := REFERENCE_3D_TARGETS.get(quality)):
+            snapshot["target"] += reference
+            snapshot["polish_focus"] += reference
     return snapshot
 
 
 def quality_prompt(profile: dict) -> str:
+    reference = profile.get("reference")
+    example = ""
+    if reference:
+        example = (f"本轮附有可运行的原创 Ultra 示例「{reference['name']}」。先用 "
+                   'read_file(source="quality", path="README.md") 查看制作与验收方法，路径 "." 可列出源码。'
+                   "按需求采用相关部分：开阔 3D 场景可复用草地和施法模块，其他题材可沿用镜头、音效和界面方法。"
+                   "新建时已选择 Ultra 的 Web 3D 工程提供本地模块。原型与局部工作使用当前范围需要的部分。\n")
     return (f"# 本次网页游戏制作质量：{profile['label']}\n{profile['target']}\n"
+            + example +
             "以下为新建完整小游戏的默认要求；有固定验收清单时，以清单的 scope、设备与流程为本次范围，"
             "局部修改、独立资产或演出按需求裁剪，不扩展为重做整款游戏；主观品质需人工评审。\n"
             "所有档位的交付底线：开始/操作说明 → 实际游玩 → 胜利或失败 → 可重复重开；"
