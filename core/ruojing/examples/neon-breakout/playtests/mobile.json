@@ -1,0 +1,136 @@
+{
+  "name": "霓虹打砖块 · 一局与重开",
+  "device": "mobile",
+  "steps": [
+    {
+      "action": "touch",
+      "label": "开始游戏",
+      "selector": "#start",
+      "duration_ms": 180,
+      "capture": true,
+      "expect": {
+        "area": "start",
+        "value": "playing"
+      }
+    },
+    {
+      "action": "touch",
+      "label": "控制挡板",
+      "x": 355.0,
+      "y": 640.0,
+      "duration_ms": 220,
+      "expect": {
+        "area": "controls",
+        "path": "paddle.x",
+        "operator": "changed"
+      }
+    },
+    {
+      "action": "wait",
+      "label": "击中砖块并得分",
+      "duration_ms": 2650,
+      "capture": true,
+      "expect": {
+        "area": "progress",
+        "path": "score",
+        "operator": "greater_than",
+        "value": 0.0
+      }
+    },
+    {
+      "action": "wait",
+      "label": "等第一颗球落地",
+      "duration_ms": 5000
+    },
+    {
+      "action": "touch",
+      "label": "发球并把挡板移到左边",
+      "x": 46.0,
+      "y": 640.0,
+      "duration_ms": 220
+    },
+    {
+      "action": "wait",
+      "label": "等待本次球落地",
+      "duration_ms": 5000
+    },
+    {
+      "action": "wait",
+      "label": "继续等待落地结算",
+      "duration_ms": 2100
+    },
+    {
+      "action": "touch",
+      "label": "发球并把挡板移到右边",
+      "x": 355.0,
+      "y": 640.0,
+      "duration_ms": 220
+    },
+    {
+      "action": "wait",
+      "label": "等待本次球落地",
+      "duration_ms": 5000
+    },
+    {
+      "action": "wait",
+      "label": "继续等待落地结算",
+      "duration_ms": 2100
+    },
+    {
+      "action": "touch",
+      "label": "发球并把挡板移到左边",
+      "x": 46.0,
+      "y": 640.0,
+      "duration_ms": 220
+    },
+    {
+      "action": "wait",
+      "label": "等待本次球落地",
+      "duration_ms": 5000
+    },
+    {
+      "action": "wait",
+      "label": "继续等待落地结算",
+      "duration_ms": 2100
+    },
+    {
+      "action": "touch",
+      "label": "发球并把挡板移到右边",
+      "x": 355.0,
+      "y": 640.0,
+      "duration_ms": 220
+    },
+    {
+      "action": "wait",
+      "label": "等待本次球落地",
+      "duration_ms": 5000
+    },
+    {
+      "action": "wait",
+      "label": "继续等待落地结算",
+      "duration_ms": 2100
+    },
+    {
+      "action": "inspect",
+      "label": "生命耗尽后进入结算",
+      "capture": true,
+      "expect": {
+        "area": "ending",
+        "value": "lost"
+      }
+    },
+    {
+      "action": "touch",
+      "label": "重开后分数归零",
+      "selector": "#start",
+      "duration_ms": 180,
+      "capture": true,
+      "expect": {
+        "area": "restart",
+        "path": "score",
+        "value": 0.0
+      }
+    }
+  ],
+  "seed": 123
+}

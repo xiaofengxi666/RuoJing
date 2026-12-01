@@ -1,0 +1,88 @@
+{
+  "name": "萌宠货车 · 记忆三消与救援",
+  "device": "mobile",
+  "seed": 783,
+  "steps": [
+    {
+      "action": "touch",
+      "label": "开始记牌",
+      "selector": "#start",
+      "capture": true,
+      "expect": { "area": "start", "value": "preview" }
+    },
+    {
+      "action": "wait",
+      "label": "预览结束后进入装车阶段",
+      "duration_ms": 4500,
+      "expect": { "area": "controls", "path": "phase", "value": "playing" }
+    },
+    {
+      "action": "touch",
+      "label": "装入第一张萌宠",
+      "selector": "#board .card:nth-child(1)",
+      "expect": { "area": "controls", "path": "tray", "operator": "greater_than", "value": 0 }
+    },
+    {
+      "action": "touch",
+      "label": "完成一组三消",
+      "selector": "#board .card:nth-child(3)"
+    },
+    {
+      "action": "touch",
+      "label": "第三只同伴装车",
+      "selector": "#board .card:nth-child(5)",
+      "capture": true,
+      "expect": { "area": "progress", "path": "matched", "value": 1 }
+    },
+    {
+      "action": "touch",
+      "label": "装入猫咪",
+      "selector": "#board .card:nth-child(2)"
+    },
+    {
+      "action": "touch",
+      "label": "再装入一只猫咪",
+      "selector": "#board .card:nth-child(17)"
+    },
+    {
+      "action": "touch",
+      "label": "装入狐狸",
+      "selector": "#board .card:nth-child(4)"
+    },
+    {
+      "action": "touch",
+      "label": "再装入一只狐狸",
+      "selector": "#board .card:nth-child(7)"
+    },
+    {
+      "action": "touch",
+      "label": "装入熊猫",
+      "selector": "#board .card:nth-child(6)"
+    },
+    {
+      "action": "touch",
+      "label": "再装入一只熊猫",
+      "selector": "#board .card:nth-child(11)"
+    },
+    {
+      "action": "touch",
+      "label": "卡槽满格进入结算",
+      "selector": "#board .card:nth-child(8)",
+      "capture": true,
+      "expect": { "area": "ending", "value": "lost" }
+    },
+    {
+      "action": "touch",
+      "label": "撤回最后一张",
+      "selector": "#start",
+      "expect": { "area": "controls", "path": "tray", "value": 6 }
+    },
+    {
+      "action": "touch",
+      "label": "重新出发",
+      "selector": "#restart",
+      "capture": true,
+      "expect": { "area": "restart", "path": "phase", "value": "preview" }
+    }
+  ]
+}

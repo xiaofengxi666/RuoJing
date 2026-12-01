@@ -1,0 +1,110 @@
+{
+  "schema_version": 1,
+  "id": "meteor-dodge",
+  "created_at": "2026-11-30T00:00:00+08:00",
+  "engine": "web",
+  "dimension": "2d",
+  "name": "流星闪避",
+  "description": "带纵深透视的 2D 街机飞行。移入锁定范围并发射脉冲，赶在赤色彗星撞击前保护中继站。擦身闪避补充冲刺能量，飞过信标修复双方护盾。支持桌面键鼠与手机触屏。",
+  "tags": [
+    "飞行",
+    "护航",
+    "2D"
+  ],
+  "instructions": "桌面用方向键或 A/D 转向、空格冲刺、X 发射脉冲。手机拖动飞船并使用冲刺、脉冲按钮。",
+  "customizations": [],
+  "source": {
+    "kind": "builtin",
+    "project_id": "meteor-dodge",
+    "project_name": "流星闪避",
+    "version_id": "meteor-dodge",
+    "run_id": null,
+    "accepted": false,
+    "revision": "e977a4bf7533a37f791a83deb7b8689827018ec7d53beed49c0708dc4cd5b317"
+  },
+  "skills": [],
+  "example": {
+    "summary": "躲避碎岩，拦截赤色彗星，护送中继站穿越三段航线。",
+    "accent": "#55bbad",
+    "icon": "☄️",
+    "product": {
+      "title": "流星闪避 · 完整版",
+      "description": "解锁三段共 66 秒的完整护航路线，通关后可继续挑战深空纪录。试玩版可护航 30 秒。",
+      "price_cents": 300,
+      "support": "示例商品，请替换为你的售后联系方式"
+    }
+  },
+  "files": {
+    "assets/horizon.webp": {
+      "hash": "5551137c39181918bfa4ace1344dc03efa91180f41acd8c579148fb0a7b79883",
+      "size": 52370
+    },
+    "assets/interceptor.webp": {
+      "hash": "bc26d655281dd6243002ff72327684e7478ca0a00622c3486851e14d1ca3c78d",
+      "size": 22672
+    },
+    "assets/relay.webp": {
+      "hash": "94a05352ab96a4521bb7a5e8434d7a84b6db83e3519c9acda5be3d14d056e893",
+      "size": 35202
+    },
+    "assets/rocks.webp": {
+      "hash": "9e44bc05a96acc511bb90ed52e20d98b140606229cded7958e521dcd0ca87097",
+      "size": 20594
+    },
+    "index.html": {
+      "hash": "c632eb413cf7bde1da328b8dbcdb2b67534b2f751f173051d9ac19ce768c6846",
+      "size": 3883
+    },
+    "README.md": {
+      "hash": "e63af78bf48f59f0670c52b48b27e60118127ccad2530c11dc3a2c42760130aa",
+      "size": 2077
+    },
+    "src/audio.js": {
+      "hash": "312a6564b37bb9dfad05ea23b2f07a6a642145f6fcf1e1bbf6daed504be544b9",
+      "size": 2917
+    },
+    "src/config.js": {
+      "hash": "944517f290b0c1ba3666d045354c9d33cbdbb19c3c583ca5ae4ef7e3e73374c1",
+      "size": 127
+    },
+    "src/flight.js": {
+      "hash": "0a69facb3b902f9b8c60895e6b0a4dfd47e0bcaeda10ef806db90fc8c118c117",
+      "size": 9264
+    },
+    "src/main.js": {
+      "hash": "04e8c604343eec6df3c0bb837e60a8ebc9ffb1a372fcb5fc6ea5be6a3c55cfc5",
+      "size": 14429
+    },
+    "src/scene.js": {
+      "hash": "28de69452b2025fd3db154ec1f0f49c5875475efb434a1eee1482e696e1a948e",
+      "size": 37824
+    },
+    "style.css": {
+      "hash": "6b704d98f0f8d6f6cc4e0133f0c73552fe4a41c3f8bb3894d11e0b3ee8dd6d47",
+      "size": 10964
+    }
+  },
+  "entry": "index.html",
+  "cover": {
+    "hash": "eabed3a00680a4c615d0f57565944b53afeb8f0857fba5b3609bcc166d0f489e",
+    "size": 48588
+  },
+  "controls": "桌面用方向键或 A/D 转向、空格冲刺、X 发射脉冲。手机拖动飞船并使用冲刺、脉冲按钮。",
+  "translations": {
+    "en": {
+      "name": "Meteor Dodge",
+      "description": "Guide a ship and its relay through three meteor belts, dodging rocks and intercepting comets.",
+      "controls": "Use arrows or A/D to steer, Space to boost, and X to fire a pulse. Drag to steer and use the on-screen buttons on mobile."
+    }
+  },
+  "playtests": {
+    "desktop": {
+      "hash": "91b1ee9b346d0685ef2fd1adf2ed72bf77544887b5010741414d2edde5200a05",
+      "size": 2375
+    },
+    "mobile": {
+      "hash": "c80118d371d39416f79cac211d4b83ef6b66014da99eaf60f2330f8a772c656d",
+      "size": 2452
+    }
+  }
+}

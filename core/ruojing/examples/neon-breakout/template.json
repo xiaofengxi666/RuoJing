@@ -1,0 +1,94 @@
+{
+  "schema_version": 1,
+  "id": "neon-breakout",
+  "created_at": "2026-11-30T00:00:00+08:00",
+  "engine": "web",
+  "dimension": "2d",
+  "name": "霓虹打砖块",
+  "description": "《霓虹弹球：怪潮突围》每关包含三波敌阵。用挡板控制反弹角度，清场后从三种强化中选一项，迎战半血时会进入过载的风暴核心。",
+  "tags": [
+    "街机",
+    "经典",
+    "2D"
+  ],
+  "instructions": "桌面用方向键或 A/D 移动挡板、空格发球。手机点击发球，左右拖动挡板。",
+  "customizations": [],
+  "source": {
+    "kind": "builtin",
+    "project_id": "neon-breakout",
+    "project_name": "霓虹打砖块",
+    "version_id": "neon-breakout",
+    "run_id": null,
+    "accepted": false,
+    "revision": "0f2d61d01f6afb1563727b77985836de6b11aa6c18f62267be1e7b522675cb41"
+  },
+  "skills": [],
+  "example": {
+    "summary": "反弹清场、波间三选一强化，击破每关的风暴核心。",
+    "accent": "#c77dff",
+    "icon": "🧱",
+    "product": {
+      "title": "霓虹打砖块 · 完整版",
+      "description": "解锁三关共九波挑战。试玩版开放第一关，包含两次强化选择和一场 Boss 战。",
+      "price_cents": 600,
+      "support": "示例商品，请替换为你的售后联系方式"
+    }
+  },
+  "files": {
+    "index.html": {
+      "hash": "1afa5caeb01e2ee4ff3d8d7bb82b8a792b62794499d67da458926bd8cc519398",
+      "size": 2242
+    },
+    "playtests/rules.json": {
+      "hash": "f7d8ca494ef274f4f6285216b621c4d7d7ac28228dafeed8d9b3a4fec65e412b",
+      "size": 7091
+    },
+    "src/audio.js": {
+      "hash": "4d7c6330ea400adddf519d04b05a5bdcd92a2556ab9f26b9c27405b024a83ec7",
+      "size": 985
+    },
+    "src/config.js": {
+      "hash": "39233da12702d1d51b258517bb767c13f867d485cf8f4d06a5cf33028c87d8f6",
+      "size": 132
+    },
+    "src/levels.js": {
+      "hash": "f663dd8b9329b763f252fc365bf0758347d49a06065bbd58593ba25abd38179b",
+      "size": 102
+    },
+    "src/main.js": {
+      "hash": "21bb4b9440e36c0abced7be64e5134aa74ff3be60d0e2bcdc82a35d6f3e42768",
+      "size": 20483
+    },
+    "src/rules.js": {
+      "hash": "b90bc47d2d4ec2372296b97c6170c6b836c718afd0b8732af9eba016bb533798",
+      "size": 10192
+    },
+    "style.css": {
+      "hash": "7201c720feb70f9457abc09ef7d54ee7a02cde0b27034a2d75f92d62d708666c",
+      "size": 6526
+    }
+  },
+  "entry": "index.html",
+  "cover": {
+    "hash": "9e3a0d6ee93bee0c557696647f1a28c9dbae0df4d4266ed4861a40e4cf9fd9dc",
+    "size": 12958
+  },
+  "controls": "桌面用方向键或 A/D 移动挡板、空格发球。手机点击发球，左右拖动挡板。",
+  "translations": {
+    "en": {
+      "name": "Neon Breakout",
+      "description": "Clear neon formations, choose an upgrade between waves, and defeat a Storm Core at the end of each stage.",
+      "controls": "Use arrows or A/D to move the paddle and Space to serve. On mobile, tap to serve and drag to steer the paddle."
+    }
+  },
+  "playtests": {
+    "desktop": {
+      "hash": "6d1add4232ee0d5e0e0b613a09a954c4f5f3d0364260cc8067729174afc6c570",
+      "size": 1915
+    },
+    "mobile": {
+      "hash": "81012fb78491cd7a1092e0004c7b6d4a279a95b5be70f7eba4842875c362a7f6",
+      "size": 2803
+    }
+  }
+}
