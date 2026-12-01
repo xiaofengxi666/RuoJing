@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "weak": [
+    {"action":"click","label":"第一波开闸前未部署风扇","selector":"#open-sluice","duration_ms":75,"expect":{"area":"progress","path":"shield","value":0}},
+    {"action":"inspect","label":"防线失守进入结算","duration_ms":0,"expect":{"area":"ending","path":"phase","value":"lost"}},
+    {"action":"click","label":"重开恢复屏障","selector":"#restart","duration_ms":75,"expect":{"area":"restart","path":"shield","value":3}}
+  ],
+  "idle": [
+    {"action":"wait","label":"没有开闸时涌潮不推进","duration_ms":1100,"expect":{"area":"progress","path":"wave","value":0}},
+    {"action":"inspect","label":"等待下一次有效输入","duration_ms":0,"expect":{"area":"ending","path":"phase","value":"playing"}}
+  ]
+}

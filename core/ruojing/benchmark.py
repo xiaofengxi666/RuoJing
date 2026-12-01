@@ -22,7 +22,7 @@ from .harness_benchmark import comparison, conditions, execution_order, freeze, 
 from .library import KnowledgeInput, SkillInput
 from .llm import LLMError, OpenAICompatible, cache_creation_tokens, cached_tokens, retry_delay, tracked_chat
 from .pricing import price_snapshot
-from .playtesting import PlayScenario, run_scenario
+from .playtesting import PlayScenario, gameplay_checks, run_scenario
 from .runtime.team import Team
 from .runtime.failures import refresh as refresh_failures
 from .runtime.harness import digest as harness_digest
@@ -285,7 +285,8 @@ async def evaluate(browser, root, output, groups):
             result = await run_scenario(browser, root, folder, scenario)
             # Populate absent checks as failures: a crash cannot shrink the denominator.
             prefix = f"{device}/{scenario.name}/"
-            checks.update({prefix + check["label"]: bool(check["passed"]) for check in result["checks"]})
+            action_checks = gameplay_checks(result)
+            checks.update({prefix + check["label"]: bool(check["passed"]) for check in action_checks})
             observations = [result.get("initial", {}), *(step.get("observation", {}) for step in result["steps"])]
             width = scenario.width or (390 if device == "mobile" else 1440)
             height = scenario.height or (844 if device == "mobile" else 900)
@@ -309,7 +310,7 @@ async def evaluate(browser, root, output, groups):
             runtime_ok = isinstance(errors, list) and not errors
             checks[prefix + "runtime"] = runtime_ok
             expected_labels = {step.label for step in scenario.steps if step.expect}
-            observed_labels = {check["label"] for check in result["checks"]}
+            observed_labels = {check["label"] for check in action_checks}
             save(folder / "report.json", result)
             results.append({"device": device, "scenario": scenario.name, "ok": result["ok"],
                             "evaluated": result.get("evaluated", bool(result.get("initial") or result.get("checks"))),

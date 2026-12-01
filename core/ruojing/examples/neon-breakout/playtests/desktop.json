@@ -1,0 +1,75 @@
+{
+  "name": "霓虹打砖块 · 一局与重开",
+  "device": "desktop",
+  "seed": 123,
+  "steps": [
+    {
+      "action": "click",
+      "label": "开始游戏",
+      "selector": "#start",
+      "capture": true,
+      "expect": { "area": "start", "value": "playing" }
+    },
+    {
+      "action": "key",
+      "label": "移动挡板",
+      "key": "ArrowLeft",
+      "duration_ms": 140,
+      "expect": { "area": "controls", "path": "paddle.x", "operator": "changed" }
+    },
+    {
+      "action": "key",
+      "label": "发球并把挡板移到右边",
+      "key": "Space",
+      "hold": ["ArrowRight"],
+      "duration_ms": 1350
+    },
+    {
+      "action": "wait",
+      "label": "击中敌阵并得分",
+      "duration_ms": 1500,
+      "capture": true,
+      "expect": { "area": "progress", "path": "score", "operator": "greater_than", "value": 0 }
+    },
+    {
+      "action": "wait",
+      "label": "第一颗球落地",
+      "duration_ms": 3200,
+      "expect": { "area": "progress", "path": "lives", "value": 2 }
+    },
+    {
+      "action": "key",
+      "label": "从右边发球并移向左边",
+      "key": "Space",
+      "hold": ["ArrowLeft"],
+      "duration_ms": 1500
+    },
+    {
+      "action": "wait",
+      "label": "第二颗球落地",
+      "duration_ms": 4400,
+      "expect": { "area": "progress", "path": "lives", "value": 1 }
+    },
+    {
+      "action": "key",
+      "label": "从左边发球并移向右边",
+      "key": "Space",
+      "hold": ["ArrowRight"],
+      "duration_ms": 1500
+    },
+    {
+      "action": "wait",
+      "label": "生命耗尽后进入结算",
+      "duration_ms": 4400,
+      "capture": true,
+      "expect": { "area": "ending", "value": "lost" }
+    },
+    {
+      "action": "click",
+      "label": "重开后分数归零",
+      "selector": "#start",
+      "capture": true,
+      "expect": { "area": "restart", "path": "score", "value": 0 }
+    }
+  ]
+}

@@ -6,6 +6,7 @@ import { templateApi, templateSize, type GameTemplate } from '../template-api'
 import type { EngineId, Project } from '../types'
 import { engineShort, useToast } from '../ui'
 import Modal from './Modal'
+import TemplateCover from './TemplateCover'
 import './game-templates.css'
 
 function RemixDialog({ template, onClose, onCreated }: {
@@ -45,10 +46,24 @@ function RemixDialog({ template, onClose, onCreated }: {
         </select></label>
         <p className="muted" role="status">{porting
           ? `将创建 ${engine?.name ?? engineShort(engineId)} 的 ${dimension.toUpperCase()} 起始工程。发送制作需求后，专家团会参考原版实现玩法。`
-          : '直接复制模板工程。填写改造要求后，可在新项目中发送给专家团。'}
+          : template.playable_options
+            ? '送信目标和限时会直接应用到新项目，创建后即可试玩。'
+            : '直接复制模板工程。填写改造要求后，可在新项目中发送给专家团。'}
           {dimension !== template.dimension && ` 当前引擎支持 ${dimension.toUpperCase()}，原版玩法将按此维度改编。`}
           {engine && !engine.available && ' 本机工具链就绪后可构建运行。'}</p>
-        {template.customizations.map(item => <label key={item.key}>{item.label}<input value={values[item.key] ?? ''} maxLength={600} onChange={event => setValues({ ...values, [item.key]: event.target.value })}/>{item.description && <small className="muted">{item.description}</small>}</label>)}
+        {template.customizations.map(item => {
+          const choices = template.playable_options?.[item.key]
+          const value = values[item.key] ?? ''
+          const setValue = (next: string) => setValues(current => ({ ...current, [item.key]: next }))
+          return <label key={item.key}>{item.label}
+            {choices
+              ? <select name={item.key} value={value} onChange={event => setValue(event.target.value)}>
+                {choices.map(choice => <option key={choice} value={choice}>{choice}</option>)}
+              </select>
+              : <input value={value} maxLength={600} onChange={event => setValue(event.target.value)}/>}
+            {item.description && <small className="muted">{item.description}</small>}
+          </label>
+        })}
         <label>其他改造要求<textarea rows={3} value={changes} maxLength={2000} placeholder="例如，把场景改为太空站，保留原有操作方式。" onChange={event => setChanges(event.target.value)}/></label>
         {!!template.skills.length && <label className="template-checkbox"><input type="checkbox" checked={includeSkills} onChange={event => setIncludeSkills(event.target.checked)}/><span><strong>复制关联的 {template.skills.length} 个 Skill</strong><small>{template.skills.map(skill => `${skill.name} v${skill.source_version}`).join('、')}，在新项目中按需加载。</small></span></label>}
       </fieldset>
@@ -107,6 +122,7 @@ export default function TemplateShelf({ busy, onCreated }: { busy: boolean; onCr
     </header>
     {error ? <p className="template-error" role="alert">{error}<button className="text-button" onClick={load}>重试</button></p> : templates === null ? <p className="muted" role="status">正在读取创作库…</p> : !templates.length ? <div className="template-shelf-empty"><Layers size={22} aria-hidden="true"/><span>项目通过验收后，可在项目页选择「保存为模板」。</span></div> : <>
       <div className="template-grid">{visible.map(template => <article className="template-card" key={template.id}>
+        {template.cover_url && <div className="template-card-cover"><TemplateCover path={template.cover_url}/></div>}
         <div className="template-card-top"><span><Layers size={18}/>{engineShort(template.engine)} · {template.dimension.toUpperCase()}{template.is_builtin && <small className="template-origin">内置</small>}</span>{!template.is_builtin && <button className="icon-button" title={`移除模板「${template.name}」`} aria-label={`移除模板「${template.name}」`} disabled={!!removing || busy} onClick={() => void remove(template)}><Trash2 size={14}/></button>}</div>
         <h3>{template.name}</h3><p>{template.description}</p>
         <div className="template-tags">{template.tags.map(tag => <span key={tag}>{tag}</span>)}</div>
@@ -125,7 +141,7 @@ export default function TemplateShelf({ busy, onCreated }: { busy: boolean; onCr
     {previewed && <Modal wide title={previewed.name} className="template-modal" onClose={() => setPreviewed(null)} footer={<>
       <span className="muted">试玩固定版本，不创建新项目。</span><button className="primary" onClick={() => { setRemixing(previewed); setPreviewed(null) }}><CopyPlus size={15}/>使用这个模板</button>
     </>}><div className="template-preview">{previewUrl ? <iframe src={previewUrl} title={`${previewed.name}模板试玩`} sandbox="allow-scripts allow-same-origin allow-pointer-lock" referrerPolicy="no-referrer" allow="autoplay; fullscreen; gamepad" allowFullScreen/> : <p role="status">{previewError || '正在准备试玩…'}</p>}</div>
-      <div className="template-action-row"><p className="muted">{previewed.description}</p><button className="text-button" onClick={() => setPreviewAttempt(value => value + 1)}><RefreshCw size={14}/>重新加载</button></div>
+      <div className="template-action-row"><p className="muted">{previewed.controls ?? previewed.description}</p><button className="text-button" onClick={() => setPreviewAttempt(value => value + 1)}><RefreshCw size={14}/>重新加载</button></div>
     </Modal>}
   </section>
 }

@@ -1,0 +1,132 @@
+{
+  "name": "云岛温室 · 通关与重开",
+  "device": "desktop",
+  "steps": [
+    {
+      "action": "click",
+      "label": "进入游戏",
+      "selector": "#start",
+      "duration_ms": 75,
+      "capture": true,
+      "expect": {
+        "area": "start",
+        "path": "phase",
+        "value": "playing"
+      }
+    },
+    {
+      "action": "key",
+      "label": "浇一格香草水",
+      "key": "Digit1",
+      "duration_ms": 75,
+      "capture": true,
+      "expect": {
+        "area": "controls",
+        "path": "water",
+        "value": 2
+      }
+    },
+    {
+      "action": "key",
+      "label": "香草成熟",
+      "key": "Digit1",
+      "duration_ms": 75,
+      "capture": true,
+      "expect": {
+        "area": "progress",
+        "path": "mature",
+        "value": 1
+      }
+    },
+    {
+      "action": "key",
+      "label": "给萝卜第一格水",
+      "key": "Digit2",
+      "duration_ms": 75
+    },
+    {
+      "action": "key",
+      "label": "等待第二天",
+      "key": "KeyN",
+      "duration_ms": 75
+    },
+    {
+      "action": "key",
+      "label": "给萝卜第二格水",
+      "key": "Digit2",
+      "duration_ms": 75
+    },
+    {
+      "action": "key",
+      "label": "等待第三天",
+      "key": "KeyN",
+      "duration_ms": 75
+    },
+    {
+      "action": "key",
+      "label": "红萝卜成熟",
+      "key": "Digit2",
+      "duration_ms": 75,
+      "expect": {
+        "area": "progress",
+        "path": "mature",
+        "value": 2
+      }
+    },
+    {
+      "action": "key",
+      "label": "开始浇风铃花",
+      "key": "Digit3",
+      "duration_ms": 75
+    },
+    {
+      "action": "key",
+      "label": "等待最后一天",
+      "key": "KeyN",
+      "duration_ms": 75
+    },
+    {
+      "action": "key",
+      "label": "三格苗圃同时成熟",
+      "key": "Digit3",
+      "duration_ms": 75,
+      "capture": true,
+      "expect": {
+        "area": "ending",
+        "path": "phase",
+        "value": "won"
+      }
+    },
+    {
+      "action": "inspect",
+      "label": "游戏区无横向溢出",
+      "duration_ms": 0,
+      "expect": {
+        "area": "layout",
+        "path": "overflow",
+        "value": false
+      }
+    },
+    {
+      "action": "click",
+      "label": "重开并核对初始状态",
+      "selector": "#restart",
+      "duration_ms": 75,
+      "expect": {
+        "area": "restart",
+        "path": "water",
+        "value": 3
+      }
+    },
+    {
+      "action": "inspect",
+      "label": "重开返回可操作状态",
+      "duration_ms": 0,
+      "expect": {
+        "area": "restart",
+        "path": "phase",
+        "value": "playing"
+      }
+    }
+  ]
+}

@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "genre_signal": "磁带、值班表和拨频选择说明末班电台的分支路线。",
+  "core_fun": "把三短一长与值班表对上后决定回应、留档或照常播报，体会同一个信号的不同意义。",
+  "outcome": "操作进入回声、留档或天气结局，选择余量归零可错过最后一班。",
+  "signature": "听带和对照值班表解锁中继，具体播报选择再决定故事落点。",
+  "climax": "继电塔已连通，玩家决定把晚班铃声送到山谷。",
+  "climax_label": "播出晚班铃声",
+  "failure_conditions": [
+    {
+      "description": "播放回呼磁带后没有记录线索",
+      "check_id": "primary_input"
+    },
+    {
+      "description": "拨通中继并播铃后错到普通天气结局",
+      "check_id": "reach_conclusion"
+    },
+    {
+      "description": "重新开始仍保留上局线索",
+      "check_id": "restore_start"
+    }
+  ],
+  "tuning_ids": [
+    "required_clues",
+    "decision_limit",
+    "text_size",
+    "preview_locked"
+  ]
+}

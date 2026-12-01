@@ -1,0 +1,168 @@
+{
+  "name": "选左门扩编、两次强化、击倒首领",
+  "device": "desktop",
+  "steps": [
+    {
+      "action": "key",
+      "label": "标题页先选左车道，对准 +5 加码门",
+      "key": "ArrowLeft",
+      "expect": {
+        "area": "controls",
+        "path": "tx",
+        "value": -0.6
+      }
+    },
+    {
+      "action": "click",
+      "label": "出发",
+      "selector": "#start",
+      "expect": {
+        "area": "start",
+        "path": "phase",
+        "value": "run"
+      }
+    },
+    {
+      "action": "wait",
+      "label": "射击加码门并穿过两道左门",
+      "duration_ms": 19000,
+      "capture": true,
+      "expect": {
+        "area": "progress",
+        "path": "phase",
+        "value": "pick"
+      }
+    },
+    {
+      "action": "inspect",
+      "label": "两道门后小队扩编到 30 人以上",
+      "expect": {
+        "area": "progress",
+        "path": "squad",
+        "operator": "greater_than",
+        "value": 29
+      }
+    },
+    {
+      "action": "click",
+      "label": "选第一张强化卡",
+      "selector": "#pick-0",
+      "expect": {
+        "area": "controls",
+        "path": "picks",
+        "value": 1
+      }
+    },
+    {
+      "action": "key",
+      "label": "换到右侧倍率门",
+      "key": "ArrowRight",
+      "expect": {
+        "area": "controls",
+        "path": "tx",
+        "value": 0.6
+      }
+    },
+    {
+      "action": "wait",
+      "label": "连过两道 ×2 门，绕开左侧尸群",
+      "duration_ms": 25000,
+      "expect": {
+        "area": "progress",
+        "path": "phase",
+        "value": "pick"
+      }
+    },
+    {
+      "action": "inspect",
+      "label": "第二次强化前已过百人",
+      "expect": {
+        "area": "progress",
+        "path": "squad",
+        "operator": "greater_than",
+        "value": 100
+      }
+    },
+    {
+      "action": "click",
+      "label": "选第二张强化卡",
+      "selector": "#pick-0",
+      "expect": {
+        "area": "controls",
+        "path": "picks",
+        "value": 2
+      }
+    },
+    {
+      "action": "key",
+      "label": "回到左侧 ×3 门",
+      "key": "ArrowLeft",
+      "expect": {
+        "area": "controls",
+        "path": "tx",
+        "value": -0.6
+      }
+    },
+    {
+      "action": "wait",
+      "label": "冲过全宽尸群，进入首领擂台",
+      "duration_ms": 30000,
+      "capture": true,
+      "expect": {
+        "area": "progress",
+        "path": "phase",
+        "value": "boss"
+      }
+    },
+    {
+      "action": "wait",
+      "label": "火力压倒首领",
+      "duration_ms": 22000,
+      "expect": {
+        "area": "ending",
+        "path": "phase",
+        "value": "won"
+      }
+    },
+    {
+      "action": "inspect",
+      "label": "剩余兵力达到两星",
+      "expect": {
+        "area": "ending",
+        "path": "stars",
+        "operator": "greater_than",
+        "value": 1
+      }
+    },
+    {
+      "action": "inspect",
+      "label": "结算页写明突围成功",
+      "capture": true,
+      "expect": {
+        "area": "ending",
+        "source": "text",
+        "operator": "contains",
+        "value": "突围成功"
+      }
+    },
+    {
+      "action": "click",
+      "label": "再来一局",
+      "selector": "#restart",
+      "expect": {
+        "area": "restart",
+        "path": "phase",
+        "value": "run"
+      }
+    },
+    {
+      "action": "inspect",
+      "label": "重开后兵力回到 6 人",
+      "expect": {
+        "area": "restart",
+        "path": "squad",
+        "value": 6
+      }
+    }
+  ]
+}

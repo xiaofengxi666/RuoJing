@@ -7,11 +7,36 @@ import json
 import re
 from contextlib import contextmanager
 from pathlib import Path
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, ConfigDict, Field
 
 from .events import now
-from .quality import PROFILES
+from .iteration import CreationStage, ValidationBrief
+from .quality import PROFILES, Quality
 from .runtime.rollout import RecoveryRequired, RunLease
 from .storage import FileConflictError, _atomic_write, _write_json, content_revision, new_id, safe_join
+
+
+RequestId = Annotated[str, Field(min_length=1, max_length=120, pattern=r"^[A-Za-z0-9_.:-]+$")]
+
+
+class ProjectDetails(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
+
+    name: str = Field(min_length=1, max_length=80)
+    description: str = Field("", max_length=4000)
+
+
+class ProjectIn(ProjectDetails):
+    plugin_type: str | None = Field(None, pattern=r"^plug_[a-f0-9]{12}/[a-z][a-z0-9_-]{0,39}$")
+    engine: Literal["godot", "web", "dsl", "aot", "wechat", "android", "cocos", "unity", "unreal"]
+    dimension: Literal["2d", "3d"]
+    quality: Quality | None = None
+    parent_directory: str | None = Field(None, max_length=2000)
+    creation_stage: CreationStage = "prototype"
+    validation_brief: ValidationBrief | None = None
+    request_id: RequestId | None = None
 
 
 class CreationConflict(FileConflictError):

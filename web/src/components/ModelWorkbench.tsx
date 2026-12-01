@@ -19,6 +19,7 @@ export default function ModelWorkbench({ node, close }: { node: Extract<CanvasNo
   const media = useMedia()!
   const modeKey = `ruojing.workbench-mode:${media.pid}:${node.id}`
   const [mode, setMode] = useState(() => sessionStorage.getItem(modeKey) === 'character' ? 'character' : 'quick')
+  const [startFromModel, setStartFromModel] = useState(false)
   const [tab, setTab] = useState<'references' | 'candidates'>('references')
   const [info, setInfo] = useState<ModelInfo | null>(null)
   const [motion, setMotion] = useState<AvatarMotion>()
@@ -49,7 +50,7 @@ export default function ModelWorkbench({ node, close }: { node: Extract<CanvasNo
   const busy = generationBusy(media.jobs[node.id]) || media.busy.has(node.id)
   return <Modal className={'model-workbench-modal' + (focused && mode === 'quick' ? ' mw-focused' : '')} wide fullWindow title={<div className="mw-title"><button className="mw-back" onClick={leave}><ArrowLeft size={16} />返回画布</button><span><Box size={20} /></span><div><strong>3D 工作台</strong><small>{node.name}</small></div></div>} onClose={leave} headerActions={<div className="mw-window-actions">{mode === 'quick' && <button aria-label={focused ? '恢复工作台侧栏' : '专注模型预览'} aria-pressed={focused} onClick={() => setFocused(value => !value)}>{focused ? <PanelLeftOpen size={17} /> : <PanelLeftClose size={17} />}<span>{focused ? '恢复侧栏' : '专注预览'}</span></button>}<button aria-label={fullscreen ? '退出浏览器全屏' : '浏览器全屏'} onClick={() => void toggleFullscreen()}>{fullscreen ? <Minimize size={17} /> : <Expand size={17} />}<span>{fullscreen ? '退出全屏' : '全屏'}</span></button></div>}>
     <div className="mw-mode-tabs" role="tablist" aria-label="3D 制作方式">{[['quick', '快速生成'], ['character', '角色工作流']].map(([key, label]) => <button role="tab" key={key} aria-selected={mode === key} onClick={() => { setMode(key); sessionStorage.setItem(modeKey, key) }}>{label}</button>)}<span>按阶段制作 · 人工确认 · 版本保留</span></div>
-    {mode === 'character' ? <CharacterWorkflow node={node} close={leave} /> : <>
+    {mode === 'character' ? <CharacterWorkflow node={node} close={leave} startFromModel={startFromModel} /> : <>
     <div className="mw-steps"><span className={reference || node.data.mode === 'text' ? 'done' : 'active'}><i>{reference || node.data.mode === 'text' ? <Check size={12} /> : '1'}</i>参考与构思</span><b /><span className={asset ? 'done' : busy ? 'active' : ''}><i>{asset ? <Check size={12} /> : '2'}</i>生成模型</span><b /><span className={asset ? 'active' : ''}><i>3</i>检查与导出</span><small>与画布实时同步</small></div>
     <div className="mw-layout">
       <aside className="mw-library">
@@ -82,7 +83,7 @@ export default function ModelWorkbench({ node, close }: { node: Extract<CanvasNo
         <section><div className="mw-section-heading"><SparkleMark /><h3>生成设置</h3></div><GenerationSettings node={node} /><GenerationActions node={node} workbench /><p className="mw-tip">使用设置中配置的生成服务。每次生成都会保留为新的候选模型。</p></section>
         <section><h3>查看设置</h3><label className="mw-exposure"><span>环境亮度 <b>{settings.exposure.toFixed(1)}</b></span><input type="range" aria-label="环境亮度" min={0.2} max={2} step={0.1} value={settings.exposure} onChange={e => setView({ exposure: Number(e.target.value) })} /></label><p className="mw-tip">视角、线框与亮度用于预览，下载保留模型原始数据。</p></section>
         <section className="mw-model-info"><h3>模型信息</h3>{info ? <dl><div><dt>三角面</dt><dd>{info.triangles.toLocaleString()}</dd></div><div><dt>网格</dt><dd>{info.meshes}</dd></div><div><dt>动画</dt><dd>{info.animations.length} 个</dd></div><div><dt>尺寸</dt><dd>{info.dimensions}</dd></div></dl> : <p className="mw-tip">加载模型后显示尺寸与网格信息</p>}</section>
-        <div className="mw-export">{asset ? <ResourceLink href={asset.url} download={asset.path.split('/').pop()} className="mw-export-button"><Download size={16} />下载模型</ResourceLink> : <button className="mw-export-button" disabled><Download size={16} />生成后下载模型</button>}<button onClick={leave}>返回画布</button></div>
+        <div className="mw-export">{asset ? <ResourceLink href={asset.url} download={asset.path.split('/').pop()} className="mw-export-button"><Download size={16} />下载模型</ResourceLink> : <button className="mw-export-button" disabled><Download size={16} />生成后下载模型</button>}{asset?.kind === 'model' && /\.glb$/i.test(asset.path) && <button disabled={busy} onClick={() => { setStartFromModel(true); setMode('character'); sessionStorage.setItem(modeKey, 'character') }}><Layers3 size={15} />整理角色部件</button>}<button onClick={leave}>返回画布</button></div>
       </aside>
     </div>
     <div className="mw-statusbar"><span><i className={busy ? 'busy' : ''} />{busy ? '模型生成中，返回画布后任务会继续' : asset ? asset.name : '准备好创造你的第一个模型'}</span><small>左键旋转 · 右键平移 · 滚轮缩放</small></div>

@@ -3,7 +3,7 @@ id: sound_designer
 name: 音效师
 title: 音效设计 / 游戏音频
 description: 用音色、节拍和留白让玩家听出预警、确认与奖励，设计混音优先级并把声音接在正确的玩法时刻。
-tools: [read_project, list_files, read_file, search_files, write_file, edit_file, list_assets, generate_speech, import_asset, lookup_api, engine_validate, engine_run, read_runtime_errors]
+tools: [read_project, list_files, read_file, search_files, write_file, edit_file, list_assets, generate_speech, generate_game_audio, import_asset, lookup_api, engine_validate, engine_run, read_runtime_errors]
 lane: llm
 color: #f59e0b
 ---

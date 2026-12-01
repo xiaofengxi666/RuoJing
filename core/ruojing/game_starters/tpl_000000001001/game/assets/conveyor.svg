@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="360" height="410" viewBox="0 0 360 410">
+  <defs><pattern id="s" width="24" height="24" patternUnits="userSpaceOnUse"><path fill="#ffdb8f" d="M0 0h10v24H0z"/></pattern><pattern id="t" width="16" height="32" patternUnits="userSpaceOnUse"><path stroke="#19594b" stroke-width="3" d="M0 1h16"/><path stroke="#4b947b" d="M0 5h16"/></pattern></defs>
+  <path fill="#ffc65a" d="M0 0h360v410H0z"/><path fill="url(#s)" d="M0 0h360v410H0z"/>
+  <path fill="#16564d" d="M72 0h216v410H72z"/><path fill="#398b71" d="M94 0h172v410H94z"/><path fill="url(#t)" d="M94 0h172v410H94z"/>
+  <path stroke="#8db79a" stroke-width="3" d="M82 0v410M277 0v410"/>
+  <rect x="30" y="142" width="300" height="129" rx="17" fill="#703c39" opacity=".25"/>
+  <rect x="31" y="139" width="298" height="125" rx="14" fill="#fcebc8" stroke="#a85348" stroke-width="3"/>
+  <rect x="44" y="151" width="272" height="100" rx="7" fill="none" stroke="#ed7061" stroke-width="4"/>
+  <path fill="#e0b582" d="M51 153h9v8h-9zM299 153h9v8h-9zM51 239h9v8h-9zM299 239h9v8h-9z"/>
+</svg>

@@ -14,6 +14,7 @@ import re
 import tempfile
 import zipfile
 import threading
+from contextlib import closing
 from typing import Any, Literal
 from weakref import WeakValueDictionary
 
@@ -22,6 +23,9 @@ from fastapi.responses import StreamingResponse
 from starlette.background import BackgroundTask
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
+from . import canvas_balance, dsl_properties
+from .canvas_balance import BalanceIn, CanvasBalanceReport
+from .canvas_dsl import DslBinding, DslBindingQuery, DslChangeIn, property_item, property_nodes
 from .capabilities import engineer_for
 from .library import LibraryConflict, context_prompt
 from .llm import LLMError
@@ -29,6 +33,7 @@ from .creator_model import ask_creator_model as _ask
 from .effects_api import compose_effect_draft
 from .quality import Quality
 from .runtime.scheduler import PlanError, check_graph
+from .runtime.rollout import RecoveryRequired, RunLease
 from .storage import FileConflictError, PathError, _write_json, content_revision
 from .canvas_rules import refresh_rule, reference_errors, references, resolve_reference
 from .canvas_source import game_tables, parameter_label, script_tables
@@ -44,7 +49,7 @@ ID = r"^[A-Za-z0-9_-]{1,48}$"
 DOC_LIMIT = 1_000_000
 SOURCE_BUDGET = 60_000
 SOURCE_FILE_LIMIT = 256_000
-EXTRACTION_VERSION = 2
+EXTRACTION_VERSION = 3
 DEPENDENCY_DIRS = {"vendor", "node_modules", "third_party", "third-party", "bower_components", "external"}
 SOURCE_EXCLUDED_DIRS = DEPENDENCY_DIRS | {"trial", "playtests", "dist", "build", "library"}
 CODE_SUFFIXES = {".js", ".mjs", ".ts", ".jsx", ".tsx", ".html", ".json", ".gd", ".godot", ".tscn", ".tres", ".rj", ".cs", ".unity",
@@ -77,11 +82,13 @@ class Item(Strict):
     min: float | None = None
     max: float | None = None
     step: float | None = Field(default=None, gt=0)
-    binding: Binding | None = None
+    binding: Binding | DslBinding | None = None
     hint: str = Field(default="", max_length=200)
 
     @model_validator(mode="after")
     def _value_matches_kind(self):
+        if isinstance(self.binding, DslBinding) and self.kind != "number":
+            raise ValueError("DSL 属性只支持数值项")
         if self.kind == "number" and (isinstance(self.value, bool) or not isinstance(self.value, (int, float))):
             raise ValueError("数值项的值必须是数字")
         if self.kind == "boolean" and not isinstance(self.value, bool):
@@ -466,6 +473,29 @@ def _storage(request: Request, pid: str):
 
 def _canvas_path(storage, pid: str):
     return storage.project_dir(pid) / "canvas.json"
+
+
+def _balance_storage(request, pid):
+    storage = _storage(request, pid)
+    if storage.get_project(pid)["engine"] != "dsl":
+        raise HTTPException(422, "平衡性试玩仅适用于 DSL 工程")
+    return storage
+
+
+@router.get("/balance")
+def latest_balance(request: Request, pid: str) -> CanvasBalanceReport | None:
+    return canvas_balance.latest(_balance_storage(request, pid), pid)
+
+
+@router.post("/balance")
+async def run_balance(request: Request, pid: str, body: BalanceIn) -> CanvasBalanceReport:
+    storage = _balance_storage(request, pid)
+    try:
+        return await canvas_balance.measure(storage, request.app.state.services.engines["dsl"], pid, body.seeds)
+    except (FileConflictError, RecoveryRequired) as error:
+        raise HTTPException(409, str(error)) from None
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from None
 
 
 def _read(storage, pid: str) -> tuple[dict | None, str | None]:
@@ -1113,29 +1143,86 @@ class ChangeIn(Strict):
 
 
 class ApplyIn(Strict):
-    changes: list[ChangeIn] = Field(min_length=1, max_length=200)
+    changes: list[ChangeIn | DslChangeIn] = Field(min_length=1, max_length=200)
     label: str = Field(default="画布数值同步", max_length=120)
     expected_revision: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
 
 
-@router.post("/apply")
-def apply_values(request: Request, pid: str, body: ApplyIn):
-    # Serialize the revision check and direct writes with canvas saves from other windows.
+class CanvasWriteResult(Strict):
+    id: str
+    ok: bool
+    anchor: str | None = None
+    binding: DslBinding | None = None
+    error: str | None = None
+
+
+class CanvasApplyResult(Strict):
+    results: list[CanvasWriteResult]
+    files: list[str]
+    version_id: str | None
+    preview_error: str | None = None
+
+
+@router.post("/apply", response_model=CanvasApplyResult, response_model_exclude_unset=True)
+async def apply_values(request: Request, pid: str, body: ApplyIn):
+    storage = _storage(request, pid)
+    svc = request.app.state.services
+    is_dsl = storage.get_project(pid)["engine"] == "dsl"
+    semantic = [c for c in body.changes if isinstance(c, DslChangeIn)]
+    if semantic and not is_dsl:
+        raise HTTPException(422, "DSL 属性绑定仅适用于 DSL 工程")
+    if is_dsl and any(isinstance(c, ChangeIn) and c.kind == "number" and c.file.endswith((".rj", ".rj.ts"))
+                      for c in body.changes):
+        raise HTTPException(422, "DSL 数值需要属性绑定，请从游戏读取或在检查器中重新关联")
+    plan = None
+    try:
+        if semantic:
+            if "expected_revision" in body.model_fields_set:
+                require_canvas_revision(request, pid, body.expected_revision)
+            edits = [dict(path=c.file, target=c.target, expected=c.expected, value=c.value) for c in semantic]
+            plan = await dsl_properties.plan_edits(svc.engines["dsl"], storage, pid, edits)
+        result = await asyncio.to_thread(_commit_canvas_values, request, pid, body, plan)
+    except (dsl_properties.PropertyError, FileConflictError) as e:
+        # A semantic conflict leaves the whole batch pending for the editor to reconcile.
+        raise HTTPException(422, str(e)) from None
+    try:
+        if plan:
+            with closing(RunLease(storage.project_dir(pid) / "runtime" / "project")):
+                build = await svc.build(pid, "validate", "web")
+            if not build["ok"]:
+                result["preview_error"] = build["log"]
+    except (ValueError, OSError, RuntimeError) as e:
+        result["preview_error"] = str(e)
+    finally:
+        # Preview subscribers reload on file.updated, including when a pane is already open.
+        if result["files"]:
+            svc.bus.publish("project.updated", pid, {"project": storage.get_project(pid)})
+            for file in result["files"]:
+                svc.bus.publish("file.updated", pid, {"path": file})
+    return result
+
+
+def _commit_canvas_values(request, pid, body, plan):
     with _lock:
         if "expected_revision" in body.model_fields_set:
             require_canvas_revision(request, pid, body.expected_revision)
-        return _apply_values(request, pid, body)
+        return _apply_values(request, pid, body, plan)
 
 
-def _apply_values(request: Request, pid: str, body: ApplyIn):
-    """按锚点改写源码中的字面量。每个文件一次比较交换写入；锚点失效的项返回错误交给 AI 处理。"""
-    svc = request.app.state.services
+def _apply_values(request: Request, pid: str, body: ApplyIn, plan):
     storage = _storage(request, pid)
     results: list[dict] = []
     by_file: dict[str, list[ChangeIn]] = {}
-    for change in body.changes:
-        by_file.setdefault(change.file, []).append(change)
     written: list[str] = []
+    if plan:
+        plan.commit(storage, pid, apply=True)
+        written.extend(name for name, _, _ in plan.files)
+    for change in body.changes:
+        if isinstance(change, DslChangeIn):
+            results.append({"id": change.id, "ok": True, "binding": {
+                "file": change.file, "target": change.target, "expected": change.value}})
+        else:
+            by_file.setdefault(change.file, []).append(change)
     for file, changes in by_file.items():
         try:
             text, revision = storage.read_game_file_snapshot(pid, file, limit=2_000_000)
@@ -1166,10 +1253,7 @@ def _apply_values(request: Request, pid: str, body: ApplyIn):
         results += outcome
     version_id = None
     if written:
-        project = storage.update_project(pid)
-        svc.bus.publish("project.updated", pid, {"project": project})
-        for file in written:
-            svc.bus.publish("file.updated", pid, {"path": file})
+        storage.update_project(pid)
         try:
             version_id = storage.history.capture(pid, kind="canvas", label=body.label)["id"]
         except Exception:  # noqa: BLE001 — 版本记录失败不影响已写入的数值
@@ -1179,13 +1263,37 @@ def _apply_values(request: Request, pid: str, body: ApplyIn):
 
 # ---- 读取游戏 -------------------------------------------------------------------------------------
 class BindingIn(Strict):
-    binding: Binding
+    binding: Binding | DslBindingQuery
     kind: Literal['number', 'boolean']
 
 
-@router.post('/binding')
-def validate_binding(request: Request, pid: str, body: BindingIn):
+class BindingResult(Strict):
+    binding: Binding | DslBinding
+    value: bool | float
+
+
+async def _dsl_values(svc, pid):
+    try:
+        return await dsl_properties.property_values(svc.engines["dsl"], svc.storage, pid)
+    except FileConflictError as e:
+        raise HTTPException(409, str(e)) from None
+    except (ValueError, OSError) as e:
+        raise HTTPException(422, str(e)) from None
+
+
+@router.post('/binding', response_model=BindingResult)
+async def validate_binding(request: Request, pid: str, body: BindingIn):
     storage = _storage(request, pid)
+    is_dsl = storage.get_project(pid)["engine"] == "dsl"
+    if isinstance(body.binding, DslBindingQuery):
+        if is_dsl and body.kind == "number":
+            properties = await _dsl_values(request.app.state.services, pid)
+            for prop in properties:
+                if (prop["path"], prop["target"]) == (body.binding.file, body.binding.target):
+                    return {"binding": property_item(prop)["binding"], "value": prop["value"]}
+        raise HTTPException(422, "未找到此文件中的可编辑 DSL 数值")
+    if is_dsl and body.kind == "number" and body.binding.file.endswith((".rj", ".rj.ts")):
+        raise HTTPException(422, "请关联 DSL 数值属性")
     try:
         text, _ = storage.read_game_file_snapshot(pid, body.binding.file, limit=2_000_000)
     except (FileNotFoundError, PathError):
@@ -1197,12 +1305,17 @@ def validate_binding(request: Request, pid: str, body: BindingIn):
 
 
 @router.post('/bindings')
-def check_bindings(request: Request, pid: str, body: CompileIn | None = None):
+async def check_bindings(request: Request, pid: str, body: CompileIn | None = None):
     storage = _storage(request, pid)
     doc, revision = _read(storage, pid)
     _check_revision(revision, body)
     sources = dict(_sources(storage, pid))
     candidates = [i for n in scan_constants(list(sources.items())) for i in n['data']['items']]
+    is_dsl = storage.get_project(pid)["engine"] == "dsl"
+    properties = await _dsl_values(request.app.state.services, pid) if is_dsl else []
+    dsl_items = {(p["path"], p["target"]): property_item(p) for p in properties if len(p["target"]) <= 200}
+    if is_dsl:
+        candidates = [*dsl_items.values(), *(i for i in candidates if not i["binding"]["file"].endswith((".rj", ".rj.ts")))]
     results = []
     for node in (doc or {}).get('nodes', []):
         if body and body.node_ids and node['id'] not in body.node_ids:
@@ -1211,21 +1324,30 @@ def check_bindings(request: Request, pid: str, body: CompileIn | None = None):
             if item['kind'] == 'text':
                 continue
             binding = item.get('binding')
-            text = sources.get((binding or {}).get('file', ''))
-            if binding and text is None:
-                try:
-                    text, _ = storage.read_game_file_snapshot(pid, binding['file'], limit=2_000_000)
-                except (FileNotFoundError, PathError):
-                    text = ''
-            ok = bool(binding and check_binding(text or '', binding, item['kind']))
+            value = None
+            ok = False
+            if binding and "target" in binding:
+                actual = dsl_items.get((binding["file"], binding["target"]))
+                value = actual["value"] if actual else None
+                ok = value is not None and value == binding["expected"]
+            elif binding and not (is_dsl and item["kind"] == "number" and binding["file"].endswith((".rj", ".rj.ts"))):
+                text = sources.get(binding['file'])
+                if text is None:
+                    try:
+                        text, _ = storage.read_game_file_snapshot(pid, binding['file'], limit=2_000_000)
+                    except (FileNotFoundError, PathError):
+                        text = ''
+                ok = check_binding(text, binding, item['kind'])
+                if ok:
+                    literal = literal_of(binding['anchor'], item['kind']).group()
+                    value = literal.lower() == 'true' if item['kind'] == 'boolean' else float(literal)
             matches = [i for i in candidates if i['kind'] == item['kind']]
             matches.sort(key=lambda i: (i.get('key') != item.get('key'), i['binding']['file'] != (binding or {}).get('file')))
             result = {'node_id': node['id'], 'item_id': item['id'], 'ok': ok,
                       'error': '' if ok else '源码绑定失效' if binding else '未关联源码',
                       'candidates': [{'binding': i['binding'], 'value': i['value'], 'key': i.get('key', '')} for i in matches[:12]]}
-            if ok:
-                literal = literal_of(binding['anchor'], item['kind']).group()
-                result['value'] = literal.lower() == 'true' if item['kind'] == 'boolean' else float(literal)
+            if value is not None:
+                result['value'] = value
             results.append(result)
     return {'items': results, 'revision': revision}
 
@@ -1449,13 +1571,14 @@ def _with_game_node(project: dict, nodes: list[dict], edges: list[list[int]]) ->
 
 class ExtractIn(Strict):
     model_policy: Literal["fast", "balanced", "quality"] | None = None
+    numeric_only: bool = False
 
 
-def _ai_extraction(reply, texts):
+def _ai_extraction(reply, texts, anchor_texts):
     if not isinstance(reply, dict):
         raise ValueError("expected object")
     nodes = []
-    for node in clean_nodes(reply.get("nodes"), texts):
+    for node in clean_nodes(reply.get("nodes"), anchor_texts):
         kind, data = node["type"], node["data"]
         if kind not in {"game", "params", "entity", "level", "rule"}:
             continue
@@ -1513,17 +1636,30 @@ def _extend_extraction(nodes, edges, additions, relations):
     edges.extend(pair for pair in _edges(relations, nodes, positions) if pair not in edges)
 
 
-async def _extract_game(svc, project: dict, sources: list[tuple[str, str]], model_policy: str | None):
+async def _extract_game(svc, project: dict, model_policy: str | None, *, numeric_only=False):
     pid = project["id"]
+    is_dsl = project["engine"] == "dsl"
+    if numeric_only and not is_dsl:
+        raise HTTPException(422, "读取 DSL 数值仅适用于 DSL 工程")
+    semantic_nodes = property_nodes(await _dsl_values(svc, pid)) if is_dsl else []
+    if numeric_only:
+        nodes, edges = _with_game_node(project, semantic_nodes, [])
+        return {"nodes": nodes, "edges": edges, "source": "scan", "usage": None,
+                "warning": "" if len(nodes) > 1 else "当前工程没有可直接编辑的 .rj 数值字面量"}
+    sources = await asyncio.to_thread(_sources, svc.storage, pid)
     if not sources:
         raise HTTPException(400, "游戏工程里没有可读取的源码，请打开包含游戏逻辑的工程目录")
     texts = dict(sources)
-    scripts = await script_tables(sources, svc.engines["web"].node())
-    tables, relations = game_tables(sources, scripts)
-    nodes = clean_nodes(tables, texts, limit=len(tables))
+    # The compiler owns bindings into DSL sources. Text extraction can still describe their rules.
+    anchor_sources = [(file, text) for file, text in sources if not (is_dsl and file.endswith((".rj", ".rj.ts")))]
+    anchor_texts = dict(anchor_sources)
+    scripts = await script_tables(anchor_sources, svc.engines["web"].node())
+    tables, relations = game_tables(anchor_sources, scripts)
+    nodes = clean_nodes(tables, anchor_texts, limit=len(tables))
     for node in nodes:
         node["source_key"] = tables[node["index"]]["source_key"][:300]
     edges = _edges(relations, nodes)
+    nodes.extend(semantic_nodes)
     warning = ""
     usage = None
     source = "ai"
@@ -1533,15 +1669,15 @@ async def _extract_game(svc, project: dict, sources: list[tuple[str, str]], mode
                                                                   known="、".join(n["name"] for n in nodes)[:2500] or "无",
                                                                   sources=_source_block(sources)),
                                   purpose="canvas_extract", model_policy=model_policy)
-        inferred = _ai_extraction(reply, texts)
+        inferred = _ai_extraction(reply, texts, anchor_texts)
         _extend_extraction(nodes, edges, inferred, reply.get("edges"))
         if not any(n["type"] != "game" for n in inferred):
             raise ValueError("empty")
     except (LLMError, ValueError, TimeoutError, TypeError, KeyError) as e:
         source = "scan"
         used = {(binding["file"], binding["anchor"]) for node in nodes
-                for item in node["data"].get("items", []) if (binding := item.get("binding"))}
-        for table in scan_constants(sources, gameplay_only=True)[:24]:
+                for item in node["data"].get("items", []) if (binding := item.get("binding")) and "anchor" in binding}
+        for table in scan_constants(anchor_sources, gameplay_only=True)[:24]:
             items = [item for item in table["data"]["items"]
                      if (item["binding"]["file"], item["binding"]["anchor"]) not in used]
             if items:
@@ -1559,8 +1695,8 @@ async def _extract_game(svc, project: dict, sources: list[tuple[str, str]], mode
 async def extract(request: Request, pid: str, body: ExtractIn | None = None):
     storage = _storage(request, pid)
     revision = await asyncio.to_thread(storage.source_revision, pid)
-    result = await _extract_game(request.app.state.services, storage.get_project(pid), await asyncio.to_thread(_sources, storage, pid),
-                                 body.model_policy if body else None)
+    result = await _extract_game(request.app.state.services, storage.get_project(pid), body.model_policy if body else None,
+                                 numeric_only=body.numeric_only if body else False)
     if revision != await asyncio.to_thread(storage.source_revision, pid):
         raise HTTPException(409, "读取期间游戏源码已更新，请重新读取")
     return {**result, "source_revision": revision, "dependency_dirs": sorted(DEPENDENCY_DIRS)}
@@ -1608,8 +1744,7 @@ async def production_canvas(request: Request, pid: str, body: ProductionIn):
                 return cached
         except (FileNotFoundError, ValueError):
             pass
-        result = await _extract_game(request.app.state.services, storage.get_project(pid),
-                                     await asyncio.to_thread(_sources, storage, pid), "balanced")
+        result = await _extract_game(request.app.state.services, storage.get_project(pid), "balanced")
         if revision != await asyncio.to_thread(_production_revision, storage, pid):
             return None
         result["source_revision"] = revision

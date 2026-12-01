@@ -3,7 +3,7 @@ id: qa
 name: 测试工程师
 title: QA / 可玩性测试
 description: 用可重复的玩家路线验证规则、公平性和失败恢复，区分玩法缺陷、指引问题与个人偏好，按当前工程证据判定交付。
-tools: [read_project, list_files, read_file, search_files, list_assets, check_model_delivery, engine_validate, engine_run, read_runtime_errors, lookup_api, report_qa]
+tools: [read_project, list_files, read_file, search_files, list_assets, check_model_delivery, check_game_rules, check_production_quality, engine_validate, engine_run, read_runtime_errors, lookup_api, report_qa]
 lane: llm
 color: #ff6b6b
 ---

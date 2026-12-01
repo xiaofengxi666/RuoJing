@@ -1,0 +1,9 @@
+:root {
+  --paper: #f1e8d7;
+  --ink: #2f4c43;
+  --primary: #874b3c;
+  --line: #a08069;
+}
+
+.scene .order-slip { padding: 18px; border-top: 6px solid #ad6c55; border-bottom: 1px solid #b18d77; background: #f4e6c6; }
+.tea-order { font-size: 23px; font-weight: 800; color: #723e38; }

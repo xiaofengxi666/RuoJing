@@ -5,7 +5,7 @@
 .creation-start { min-height: 44px; padding-inline: 18px; white-space: nowrap; }
 .creation-options-toggle { min-height: 44px; }
 .home .hero-title { margin-bottom: 34px; }
-.home .example-shelf { margin-top: 28px; }
+.home .example-shelf { margin-bottom: 22px; }
 .preview-build-note { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 12px; background: var(--surface); color: var(--text-dim); font-size: 12px; }
 .preview-build-note button { margin-left: auto; }
 .preview-error { padding: 12px; color: var(--danger); }

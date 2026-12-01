@@ -7,8 +7,9 @@ from pydantic import BaseModel, Field
 
 from ..llm import LLMError, image_part, parse_json
 from ..acceptance import WebCoverage, contract_hash
+from ..game_production import RUBRIC
 from ..paths import filesystem_path
-from ..playtesting import PlayScenario, run_scenario, scenario_key, is_controlled_visual
+from ..playtesting import PlayScenario, gameplay_checks, run_scenario, scenario_key, is_controlled_visual
 from ..visual_context import visual_context, visual_context_prompt
 from ..visual_diff import pixel_comparison
 from ..runtime.tools import ToolContext, ToolFailure, ToolOutput, registry
@@ -18,7 +19,13 @@ from ..visual import (ROLE_FOCUS, ImageRegion, VisualIssue, VisualReview, active
                       digest, image_source, read_image, snapshot_image, validate_visual_sources,
                       issue_origin, visual_ledger)
 from .builtin import QAIssue
+from ..web_rules import RuleSuite, check_rules
 from ..runtime.actions import PLAY_GAME, REPORT_EXPERIENCE
+
+
+@registry.register("check_game_rules", "在 QuickJS 中重放 src/rules.js，检查终值和两次完整轨迹哈希。criterion_id 可绑定 simulate 验收项。兼容旧版浏览器 __ruojingRules。", RuleSuite, timeout=90, replay_safe=True)
+async def check_game_rules(ctx: ToolContext, args: RuleSuite):
+    return await check_rules(ctx, args)
 
 
 @registry.register("play_game", "在隔离浏览器实际试玩 Web 游戏：桌面键盘/鼠标或手机触屏，保存操作、状态断言、错误和截图。每次从全新页面开始，不能执行任意 JS。", PlayScenario,
@@ -75,6 +82,8 @@ async def record_playtest(ctx: ToolContext, args: PlayScenario):
                 raise ToolFailure("准备试玩快照时工程版本已改变，请重新验证")
             scenario = args.model_copy(update={"entry": "index.html"}) if options else args
             ctx.emit("playtest.executed", {"evidence_id": identity, "device": args.device})
+            if ctx.state.get("game_production") and not args.visual_setup:
+                options["production"] = True
             result = await run_scenario(browser, playable, output, scenario, **options)
     result.update(id=identity, revision=revision, scenario=args.model_dump())
     if bots_check is not None:
@@ -97,6 +106,10 @@ async def record_playtest(ctx: ToolContext, args: PlayScenario):
         screenshot["url"] = f"/files/{ctx.project_id}/{relative}/{screenshot['file']}"
         _, metadata = read_image(safe_join(output, screenshot["file"]))
         screenshot.update(metadata)
+        for frame in burst_frames(screenshot):
+            _, metadata = read_image(safe_join(output, frame["file"]))
+            frame.update(metadata)
+            frame["url"] = f"/files/{ctx.project_id}/{relative}/{frame['file']}"
     engine = ctx.services.engine_for(ctx.project)
     game_dir = storage.game_dir(ctx.project_id)
     result["errors"] = [engine.map_locations(game_dir, e) for e in result.get("errors", [])]
@@ -143,8 +156,9 @@ def _compact(value):
 def model_view(summary: dict) -> dict:
     view = {key: summary[key] for key in ("id", "name", "device", "ok", "revision", "errors")}
     view["checks"] = [check if not check["passed"] else
-                      {key: check[key] for key in ("step", "label", "criterion_id", "actual", "passed")
-                       if key in check and check[key] is not None and (key != "actual" or _compact(check[key]))}
+                      {key: check[key] for key in ("step", "label", "criterion_id", "actual", "passed", "source")
+                       if key in check and check[key] is not None and (key != "actual" or _compact(check[key]))
+                       and (key != "source" or check[key] == "self_test")}
                       for check in summary["checks"]]
     view["screenshots"] = [{key: frame[key] for key in ("file", "label", "step_index", "state", "state_error")
                             if frame.get(key) not in (None, "") and (key != "state" or _compact(frame[key]))}
@@ -185,8 +199,18 @@ class EvidenceArgs(BaseModel):
 
 
 def verify_capture(ctx, entry):
+    verify_playtest_files(ctx.services.storage, ctx.project_id, entry)
+
+
+def burst_frames(frame):
+    if baseline := frame.get("before"):
+        yield baseline
+    yield from frame.get("sequence", [])
+
+
+def verify_playtest_files(storage, pid, entry):
     """Check the archived browser report and the original screenshot bytes."""
-    folder = safe_join(ctx.services.storage.project_dir(ctx.project_id), "runtime/playtests/" + entry["id"])
+    folder = safe_join(storage.project_dir(pid), "runtime/playtests/" + entry["id"])
     report = filesystem_path(folder / "report.json").read_bytes()
     if digest(report) != entry["report_sha"]:
         raise ValueError("试玩报告内容已改变")
@@ -199,10 +223,11 @@ def verify_capture(ctx, entry):
             matches = saved.get(field) == entry.get(field)
         if not matches:
             raise ValueError(f"试玩记录的 {field} 与保存报告不符")
-    for frame in saved["screenshots"]:
+    for frame in (item for shot in saved["screenshots"] for item in (shot, *burst_frames(shot))):
         if digest(filesystem_path(safe_join(folder, frame["file"])).read_bytes()) != frame["sha256"]:
             raise ValueError("试玩原始截图已改变")
-    validate_visual_sources(ctx.services.storage, ctx.project_id, entry.get("visual_review"))
+    validate_visual_sources(storage, pid, entry.get("visual_review"))
+    return saved
 
 
 def get_evidence(ctx, identity):
@@ -308,6 +333,18 @@ async def review_playtest(ctx: ToolContext, args: VisualReviewArgs):
     if is_controlled_visual(evidence):
         setup = (evidence.get("scenario") or {}).get("visual_setup") or evidence.get("capture_environment", {}).get("visual_setup")
         content[0]["text"] += "\n此证据为预设场景截图，不能证明状态能经真实操作到达。预设参数：" + json.dumps(setup, ensure_ascii=False)
+    policy = ctx.state.get("game_production") or {}
+    applies = "visual" in policy.get("gates", []) and not is_controlled_visual(evidence)
+    if applies:
+        content[0]["text"] += (
+            "\n成品量表是必填验收。另返回 production_rubric 对象，以下五项各填 "
+            "{score:0/1/2/null,frame:本次截图文件名,reason:可见依据及位置}。"
+            "0 是明确缺陷，1 是可用但有局部问题，2 是表现完整，证据不足用 null。"
+            "纯色主体在明显充当未完成占位时给 0，刻意且一致的几何表现、可翻开的问号牌背按实际规则判断。"
+            "连拍图是一组按时间排序的实机帧，使用它观察输入反馈。0 分是 major。"
+            "上文把主观美感记为 suggestion/minor 的规则不覆盖本量表：占位素材、同镜头风格断崖、核心反馈缺失属于可见缺陷，按量表打分。"
+            + json.dumps(RUBRIC, ensure_ascii=False)
+        )
     sources, references, reviewed_frames, comparisons = [], [], [], []
     compared_ids = set()
     try:
@@ -381,6 +418,15 @@ async def review_playtest(ctx: ToolContext, args: VisualReviewArgs):
             raise ValueError("视觉评审响应不完整")
         review = VisualReview.model_validate(parse_json(reply.content)).model_dump()
         selected_names = {frame["file"] for frame in selected}
+        rubric = review.pop("production_rubric")
+        if applies and rubric:
+            if set(rubric) != set(RUBRIC) or any(item["frame"] not in selected_names for item in rubric.values()):
+                raise ValueError("成品量表须包含全部五项及有效截图")
+            review["production_rubric"] = rubric
+            review["issues"].extend(dict(severity="major", owner="web_engineer", detail=item["reason"],
+                                         expected=RUBRIC[key], fix="", frame=item["frame"], region=None,
+                                         criterion_id="", kind="defect")
+                                    for key, item in rubric.items() if item["score"] == 0)
         issues = json.loads(json.dumps(prior_issues))
         issues = [dict(item) if isinstance(item, dict) else dict(id=f"legacy_{index}", severity="major", owner="web_engineer",
             detail=item, status="open", frame="", kind="defect") for index, item in enumerate(issues)]
@@ -515,10 +561,12 @@ async def regression_evidence(ctx, scenario):
                    replay_safe=True, contract=REPORT_EXPERIENCE)
 async def report_experience(ctx: ToolContext, args: ExperienceArgs):
     entries = [get_evidence(ctx, identity) for identity in dict.fromkeys(args.evidence_ids)]
-    # Visual findings cannot be hidden by omitting an evidence ID from the report.
+    # Current-version findings also apply when the caller omits their evidence ID.
     current_revision = ctx.services.storage.game_revision(ctx.project_id)
     for entry in ctx.state.get("playtests", {}).values():
-        if entry.get("revision") == current_revision and entry.get("visual_review") and entry["id"] not in {item["id"] for item in entries}:
+        failed_self_test = any(c.get("source") == "self_test" and not c["passed"] for c in entry.get("checks", []))
+        if (entry.get("revision") == current_revision and (failed_self_test or entry.get("visual_review"))
+                and entry["id"] not in {item["id"] for item in entries}):
             entries.append(get_evidence(ctx, entry["id"]))
     # Reuse exactly the recorded scenarios after repairs. They are bounded by the same
     # 12-call budget and restart in an isolated browser; replay cannot mutate a game.
@@ -559,7 +607,7 @@ async def report_experience(ctx: ToolContext, args: ExperienceArgs):
         for device in coverage["devices"]:
             chosen = [entry for entry in entries if entry["device"] == device]
             interactive = [entry for entry in chosen if not is_controlled_visual(entry)]
-            areas = {check["area"] for entry in interactive for check in entry["checks"]
+            areas = {check["area"] for entry in interactive for check in gameplay_checks(entry)
                      if check["passed"] and check.get("operator") != "unchanged"}
             if missing := set(coverage["areas"]) - areas:
                 raise ToolFailure(f"{device} 缺少成功的玩法断言：" + ", ".join(sorted(missing)))

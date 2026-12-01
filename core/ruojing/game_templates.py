@@ -8,54 +8,24 @@ import zipfile
 from pathlib import Path, PurePosixPath
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from .capabilities import ENGINE_IDS
-from .engines.web import MEADOW_MODULES, VENDOR_DIR
 from .events import now
 from .history import manifest_revision
 from .library import LibraryConflict, SkillInput
 from .paths import filesystem_path, sensitive_project_file
+from .postbox_template import POSTBOX_OPTIONS, POSTBOX_TEMPLATE_ID, RULES_FILE, configure_postbox, postbox_scenarios
+from .quality import PROFILES
 from .storage import TEXT_SUFFIXES, _atomic_write, _write_json, content_revision, new_id, safe_join, scan_text_lines
 from .workspaces import WorkspaceSkillInput
 
-MAX_TEMPLATE_BYTES = 128 * 1024 * 1024
-MAX_TEMPLATE_FILES = 2000
+from .template_manifest import (
+    BUNDLED_STARTERS, MAX_TEMPLATE_BYTES, MAX_TEMPLATE_FILES, MEADOW_TEMPLATE_ID, MEADOW_VENDOR_FILES,
+    BundledTemplate, TemplateFields, TemplateOrigin, TemplateRecord, TemplateSkill,
+    bundled_cover, bundled_scenarios, read_bundled_file, read_bundled_manifest, verify_template_file,
+)
+
 MAX_TEMPLATES = 100
-MEADOW_TEMPLATE_ID = "tpl_00000000ead0"
-MEADOW_VENDOR_FILES = frozenset("vendor/" + name for name in (
-    *MEADOW_MODULES, "ruojing-movement.js", "three/three.core.js", "three/three.module.js", "three/LICENSE"))
-
-
-class Customization(BaseModel):
-    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
-    key: str = Field(pattern=r"^[a-z][a-z0-9_]{0,31}$")
-    label: str = Field(min_length=1, max_length=40)
-    description: str = Field(default="", max_length=200)
-    default_value: str = Field(default="", max_length=300)
-
-
-class TemplateFields(BaseModel):
-    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
-    name: str = Field(min_length=1, max_length=80)
-    description: str = Field(min_length=1, max_length=1000)
-    instructions: str = Field(default="", max_length=4000)
-    tags: list[str] = Field(default_factory=list, max_length=6)
-    customizations: list[Customization] = Field(default_factory=list, max_length=8)
-
-    @field_validator("tags")
-    @classmethod
-    def clean_tags(cls, values):
-        tags = list(dict.fromkeys(value.strip() for value in values if value.strip()))
-        if any(len(value) > 24 for value in tags):
-            raise ValueError("每个标签最多 24 个字符")
-        return tags
-
-    @model_validator(mode="after")
-    def unique_customizations(self):
-        if len({item.key for item in self.customizations}) != len(self.customizations):
-            raise ValueError("改造项标识不能重复")
-        return self
 
 
 class TemplateSelection(BaseModel):
@@ -91,66 +61,12 @@ class TemplateRemix(BaseModel):
         return {key: value.strip() for key, value in values.items()}
 
 
-class TemplateFile(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    hash: str = Field(pattern=r"^[a-f0-9]{64}$")
-    size: int = Field(ge=0, le=MAX_TEMPLATE_BYTES)
-
-
-class TemplateSkill(SkillInput):
-    source_id: str
-    source_version: int = Field(ge=1)
-
-
-class TemplateOrigin(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    kind: Literal["project", "builtin"] = "project"
-    project_id: str
-    project_name: str
-    version_id: str
-    run_id: str | None
-    revision: str = Field(pattern=r"^[a-f0-9]{64}$")
-    accepted: bool = True
-
-    @model_validator(mode="after")
-    def check_acceptance_source(self):
-        expected = self.kind == "project"
-        if self.accepted != expected:
-            raise ValueError("模板来源类型与验收状态不符")
-        return self
-
-
-class TemplateRecord(TemplateFields):
-    schema_version: Literal[1] = 1
-    id: str = Field(pattern=r"^tpl_[a-f0-9]{12}$")
-    created_at: str
-    engine: str
-    dimension: Literal["2d", "3d"]
-    source: TemplateOrigin
-    files: dict[str, TemplateFile] = Field(min_length=1, max_length=MAX_TEMPLATE_FILES)
-    skills: list[TemplateSkill] = Field(default_factory=list, max_length=20)
-
-    @model_validator(mode="after")
-    def check_files(self):
-        if self.engine not in ENGINE_IDS:
-            raise ValueError("模板使用了未知引擎")
-        for name in self.files:
-            parts = PurePosixPath(name).parts
-            if not parts or name.startswith("/") or "\\" in name or any(part in {".", ".."} or ":" in part for part in parts):
-                raise ValueError("模板文件路径无效")
-        if sum(item.size for item in self.files.values()) > MAX_TEMPLATE_BYTES:
-            raise ValueError("模板资源总量不能超过 128 MiB")
-        if manifest_revision({name: item.model_dump() for name, item in self.files.items()}) != self.source.revision:
-            raise ValueError("模板工程清单与来源版本不一致")
-        return self
-
-
 class GameTemplates:
     def __init__(self, services):
         self.services = services
         self.storage = services.storage
         self.root = filesystem_path(self.storage.root.parent / "templates")
-        self.builtin_root = filesystem_path(Path(__file__).with_name("game_starters"))
+        self.builtin_root = filesystem_path(BUNDLED_STARTERS)
         self.root.mkdir(parents=True, exist_ok=True)
 
     def _directory(self, identity):
@@ -163,22 +79,22 @@ class GameTemplates:
 
     @staticmethod
     def public(record):
-        return {**record.model_dump(exclude={"files"}), "file_count": len(record.files),
-                "size": sum(item.size for item in record.files.values()),
-                "is_builtin": record.source.kind == "builtin"}
+        result = {**record.model_dump(exclude={"files"}), "file_count": len(record.files),
+                  "size": sum(item.size for item in record.files.values()),
+                  "is_builtin": record.source.kind == "builtin"}
+        if record.source.kind == "builtin" and record.id == POSTBOX_TEMPLATE_ID:
+            result["playable_options"] = POSTBOX_OPTIONS
+        if isinstance(record, BundledTemplate):
+            result.update(cover_url=f"/api/templates/{record.id}/cover", controls=record.controls)
+            for key in ("cover", "playtests", "example"):
+                result.pop(key, None)
+        return result
 
     def _builtin(self, identity):
         directory = self.builtin_root / identity
-        metadata_path = directory / "template.json"
-        game_root = directory / "game"
-        is_link = lambda path: path.is_symlink() or getattr(path, "is_junction", lambda: False)()
-        if (is_link(directory) or not metadata_path.is_file() or is_link(metadata_path)
-                or not game_root.is_dir() or is_link(game_root)):
+        if not (directory / "template.json").is_file():
             return None
-        record = TemplateRecord.model_validate_json(metadata_path.read_text("utf-8"))
-        if record.id != identity or record.source.kind != "builtin":
-            raise ValueError("内置模板元数据无效")
-        return record
+        return read_bundled_manifest(directory, example=False)
 
     def get(self, identity):
         path = self._directory(identity) / "template.json"
@@ -268,30 +184,49 @@ class GameTemplates:
                     shutil.rmtree(stage)
             return self.public(record)
 
+    def cover(self, identity):
+        record = self.get(identity)
+        if not isinstance(record, BundledTemplate):
+            raise KeyError(identity)
+        return bundled_cover(self.builtin_root / identity, record)
+
     def files(self, record):
         return {name: self._read_record_file(record, name) for name in record.files}
 
     def _read_record_file(self, record, name):
-        entry = record.files[name]
-        if record.source.kind != "builtin":
-            path = safe_join(self._directory(record.id) / "game", name)
-        elif record.id == MEADOW_TEMPLATE_ID and name in MEADOW_VENDOR_FILES:
-            path = safe_join(VENDOR_DIR, name.removeprefix("vendor/"))
-        else:
-            path = safe_join(self.builtin_root / record.id / "game", name)
-        if path.stat().st_size != entry.size:
-            raise ValueError("模板文件大小已改变，请检查模板")
-        data = path.read_bytes()
-        if content_revision(data) != entry.hash:
-            raise ValueError("模板文件校验失败，请检查模板")
-        return data
+        if isinstance(record, BundledTemplate):
+            return read_bundled_file(self.builtin_root / record.id, name, record.files[name])
+        path = safe_join(self._directory(record.id) / "game", name)
+        return verify_template_file(path, record.files[name])
 
-    def ultra_reference(self):
-        record = self._builtin(MEADOW_TEMPLATE_ID)
-        if record is not None:
+    def quality_reference(self, dimension, quality):
+        from .examples_api import example_reference
+
+        if dimension == "2d" and PROFILES[quality]["polish"]:
+            if snapshot := example_reference("meteor-dodge"):
+                return snapshot[0]
+        if quality == "ultra" and (record := self._builtin(MEADOW_TEMPLATE_ID)) is not None:
             return dict(id=record.id, name=record.name, revision=record.source.revision)
 
     def quality_reference_page(self, reference, name, offset, limit):
+        from .examples_api import example_reference
+
+        if reference.get("kind") == "example":
+            snapshot = example_reference(reference["id"])
+            if snapshot is None or snapshot[0]["revision"] != reference["revision"]:
+                raise ValueError("本次运行引用的示例版本不可用")
+            files = snapshot[1]
+            if name == ".":
+                return sorted(files)[offset:offset + limit], len(files)
+            if name not in files:
+                raise ValueError("参考中没有该文件，请先读取目录")
+            data = files[name]
+            if PurePosixPath(name).suffix.lower() not in TEXT_SUFFIXES:
+                return None, len(data)
+            lines = []
+            with BytesIO(data) as stream:
+                total = scan_text_lines(stream, len(data), lambda _, line: lines.append(line), offset=offset, limit=limit)
+            return lines, total
         record = self._builtin(reference["id"])
         if record is None or record.source.revision != reference["revision"]:
             raise ValueError("本次运行引用的制作模板版本不可用")
@@ -315,12 +250,12 @@ class GameTemplates:
                 raise ValueError("内置模板不能移除")
             shutil.rmtree(self._directory(identity))
 
-    def remix_prompt(self, record, body, engine, dimension):
+    def remix_prompt(self, record, body, engine, dimension, applied=()):
         fields = {item.key: item for item in record.customizations}
         if set(body.values) - fields.keys():
             raise ValueError("改造项已改变，请重新打开模板")
         changes = [f"- {fields[key].label}：{value}" for key, value in body.values.items()
-                   if value and value != fields[key].default_value]
+                   if key not in applied and value and value != fields[key].default_value]
         if body.changes:
             changes.append(body.changes)
         if (engine.id, dimension) != (record.engine, record.dimension):
@@ -350,8 +285,17 @@ class GameTemplates:
             porting = (engine.id, dimension) != (record.engine, record.dimension)
             if porting and dimension not in engine.dimensions:
                 raise ValueError(f"{engine.name} 不支持所选的 {dimension.upper()} 维度")
-            prompt = self.remix_prompt(record, body, engine, dimension)
+            local_postbox = not porting and record.source.kind == "builtin" and record.id == POSTBOX_TEMPLATE_ID
+            prompt = self.remix_prompt(record, body, engine, dimension, POSTBOX_OPTIONS if local_postbox else ())
             files = self.files(record)
+            scenarios = []
+            if not porting and isinstance(record, BundledTemplate) and record.engine == "web":
+                scenarios = bundled_scenarios(self.builtin_root / record.id, record)
+            if local_postbox:
+                original_rules = files[RULES_FILE]
+                rules = configure_postbox(files, body.values)
+                if files[RULES_FILE] != original_rules:
+                    scenarios = postbox_scenarios(files, rules)
             parent_directory = self.services.settings.get("creation.project_directory", "")
             project = self.storage.create_project(body.name, engine.id, dimension, record.description,
                 self.services.settings.get("creation.quality", "high"),
@@ -377,7 +321,9 @@ class GameTemplates:
                     source_revision=record.source.revision, source_version_id=record.source.version_id,
                     source_kind=record.source.kind, source_engine=record.engine, source_dimension=record.dimension,
                     **({"reference_archive": "template-source.zip", "instructions": record.instructions} if porting else {})))
-                self.storage.history.capture(pid, kind="template", label=f"从模板创建：{record.name}")
+                version = self.storage.history.capture(pid, kind="template", label=f"从模板创建：{record.name}")
+                if scenarios:
+                    self.storage.baselines.install_template(pid, version, scenarios)
                 return dict(project=self.services.refresh_preview(pid), prompt=prompt)
             except Exception:
                 self.storage.discard_project_copy(project, parent_directory)

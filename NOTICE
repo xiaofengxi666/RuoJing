@@ -33,8 +33,9 @@ This product is licensed under the Apache License, Version 2.0 (see LICENSE).
    https://github.com/gamedev-skills/awesome-gamedev-agent-skills
 
    core/ruojing/skillpacks/awesome_gamedev/ 收录了其中 52 个技能的 SKILL.md 及 references/、assets/
-   资料，原文未修改；同目录附有上游的 LICENSE 与 NOTICE。若境加载时为每个技能补充中文名称、
-   描述和适配说明，并排除了与若境引擎规范冲突的技能，清单与原因见同目录的 pack.json。
+   资料。create-game-assets 的正文和资产清单模板由若境改编，同目录附有上游的 LICENSE 与 NOTICE。
+   若境加载时补充中文名称、描述和适配说明，并排除了与若境引擎规范冲突的技能。
+   清单与原因见同目录的 pack.json。
    上游 create-game-assets 的 scripts/ 未收录；core/ruojing/sprite_prep.py 只参考了其
    asset_report.py 的检查思路（尺寸、Alpha、内容外框），去底与锚点算法为若境独立实现，未复制代码。
 

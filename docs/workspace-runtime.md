@@ -177,17 +177,22 @@ python -m pip install ".[mcp]"
 python -m ruojing.mcp_server
 ```
 
-在 MCP 宿主中将 `command` 设为安装了该包的 Python 路径，`args` 设为 `["-m", "ruojing.mcp_server"]`。宿主的进程环境应包含 `RUOJING_CORE_URL`（默认 `http://127.0.0.1:8765`）和 `RUOJING_AUTH_TOKEN`（当前 Core 的创作凭据）。服务通过 stdio 提供以下 28 个工具。
+在 MCP 宿主中将 `command` 设为安装了该包的 Python 路径，`args` 设为 `["-m", "ruojing.mcp_server"]`。宿主的进程环境应包含 `RUOJING_CORE_URL`（默认 `http://127.0.0.1:8765`）和 `RUOJING_AUTH_TOKEN`（当前 Core 的创作凭据）。通过 stdio 连接后可读取工作流资源 `ruojing://workflow/game/start`。
 
 | 范围 | 工具 |
 | --- | --- |
 | 工作空间、运行与用量 | `list_workspaces`、`get_workspace`、`list_runs`、`get_run`、`get_usage` |
+| 建项与模板 | `create_workspace`、`list_game_templates`、`remix_game_template` |
 | 制作与恢复 | `submit_task`、`decide_plan`、`resume_run`、`cancel_run` |
 | 白盒记忆与 Dream | `get_memories`、`add_memory`、`update_memory`、`list_dreams`、`dream_memories`、`undo_dream` |
 | 常驻任务与汇报 | `list_schedules`、`create_schedule`、`set_schedule_enabled`、`delete_schedule`、`list_reports`、`read_report` |
 | 技能沉淀 | `distill_skill`（调用一次模型，仅返回待确认草稿） |
 | 画布与媒体 | `canvas_check`、`canvas_save`、`generate_canvas_media`、`get_generation` |
-| 游戏试玩 | `game_use`、`game_frame` |
+| 游戏预览、规则与验收 | `game_preview`、`game_check_rules`、`game_use`、`game_frame`、`game_delivery`、`verify_game` |
+
+新建 Web 草稿时，向 `create_workspace` 传入 `{"project":{"name":"双门解谜","engine":"web","dimension":"2d","request_id":"doors-draft"}}`。相同内容重试时沿用请求编号。模板路线先用 `list_game_templates` 选模板，再用 `remix_game_template` 创建独立副本，每次复制会产生一个新项目。用项目 ID 和单独的请求编号向 `submit_task` 提交制作需求。
+
+在 `game_preview` 打开当前网页，运行 `game_use` 获得操作与截图证据。针对实现 `__ruojingRules` 的 Web 游戏，`game_check_rules` 返回种子、逐路线断言和检查时的工程版本。需要体验官与 QA 对当前 Web 或 DSL 网页产物重新验收时，先读取 `game_delivery.current_revision`，通过 `verify_game` 提交该版本、请求编号和带设备与检查范围的验收清单，随后用 `get_run` 跟踪，用 `game_delivery` 查看结论。
 
 `canvas_check(project_id)` 返回已保存的 `doc` 和 `revision`。编辑文档后，将完整文档和读到的版本传给 `canvas_save` 的 `doc`、`expected_revision`。首次创建时版本为 `null`。收到 409 后重新读取画布，合并其他窗口的编辑再保存。
 

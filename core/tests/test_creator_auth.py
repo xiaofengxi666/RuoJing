@@ -124,6 +124,19 @@ def test_resource_ticket_is_get_only_exact_target_and_expires(tmp_path, monkeypa
             assert http.post('/api/access/url', json={'path': path}).status_code == 400
 
 
+def test_each_bundled_cover_uses_a_ticket_for_its_own_path(tmp_path, monkeypatch):
+    with client(tmp_path, monkeypatch) as http:
+        paths = [item['cover_url'] for shelf in ('examples', 'templates') for item in http.get(f'/api/{shelf}').json()]
+        assert len(paths) >= 7
+        for path in paths:
+            assert anonymous(http, 'GET', path).status_code == 401
+            url = http.post('/api/access/url', json={'path': path}).json()['url']
+            image = anonymous(http, 'GET', url)
+            assert image.status_code == 200 and image.headers['content-type'] == 'image/webp'
+            assert image.content[:4] == b'RIFF' and image.content[8:12] == b'WEBP'
+            assert anonymous(http, 'GET', '/api/projects?' + urlsplit(url).query).status_code == 401
+
+
 def test_websocket_ticket_is_one_use_and_project_scoped(tmp_path, monkeypatch):
     with client(tmp_path, monkeypatch) as http:
         url = http.post('/api/access/url', json={'path': '/api/ws?project=prj_one'}).json()['url']

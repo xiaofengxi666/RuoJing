@@ -1,0 +1,51 @@
+.game-components-page { min-height: 100%; }
+.game-components-toolbar { display: flex; align-items: end; gap: 16px; margin: 20px 0; }
+.game-components-project { display: grid; gap: 6px; width: min(420px, 100%); color: var(--muted, #65707c); font-size: 13px; }
+.game-components-project select { min-height: 40px; padding: 8px 10px; border: 1px solid var(--line, #d8dfe5); border-radius: 6px; color: var(--text, #202b35); background: var(--surface, #fff); font: inherit; }
+.game-components-installed-count { display: inline-flex; align-items: center; gap: 6px; padding: 9px 0; color: var(--muted, #65707c); font-size: 13px; white-space: nowrap; }
+.game-components-category { width: min(180px, 100%); }
+.game-components-search { display: grid; flex: 1; gap: 6px; min-width: 0; max-width: 360px; color: var(--muted, #65707c); font-size: 13px; }
+.game-components-search-field { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 10px; border: 1px solid var(--line, #d8dfe5); border-radius: 6px; background: var(--surface, #fff); }
+.game-components-search-field:focus-within { border-color: #6959ae; }
+.game-components-search-field input { flex: 1; min-width: 0; padding: 8px 0; border: 0; outline: 0; color: var(--text, #202b35); background: transparent; font: inherit; }
+.game-component-installed.update { color: #8a5a00; }
+.game-components-notice, .game-components-error, .game-components-empty { display: flex; align-items: center; gap: 8px; margin: 12px 0; padding: 11px 13px; border-radius: 6px; font-size: 13px; }
+.game-components-notice { color: #216b50; background: #eaf7f0; }
+.game-components-error { color: #9b3d4b; background: #fff0f1; }
+.game-components-empty { color: var(--muted, #65707c); background: var(--surface-muted, #f3f6f8); }
+.game-components-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 360px), 1fr)); gap: 14px; align-items: start; }
+.game-component-card { min-width: 0; padding: 16px; border: 1px solid var(--line, #d8dfe5); border-radius: 6px; background: var(--surface, #fff); }
+.game-component-card-head { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.game-component-icon { display: grid; flex: 0 0 36px; width: 36px; height: 36px; place-items: center; border: 1px solid #d8d1f3; border-radius: 6px; color: #6959ae; background: #f4f0ff; }
+.game-component-title { min-width: 0; flex: 1; }
+.game-component-title h2 { overflow-wrap: anywhere; margin: 0; font-size: 16px; font-weight: 650; }
+.game-component-title p { margin: 3px 0 0; color: var(--muted, #65707c); font: 11px/1.4 var(--mono, "IBM Plex Mono", monospace); overflow-wrap: anywhere; }
+.game-component-installed { display: inline-flex; align-items: center; gap: 4px; color: #216b50; font-size: 12px; white-space: nowrap; }
+.game-component-description { min-height: 42px; margin: 13px 0 10px; color: var(--text, #202b35); font-size: 13px; line-height: 1.55; }
+.game-component-meta { display: flex; flex-wrap: wrap; gap: 6px 12px; padding: 9px 0; border-block: 1px solid var(--line, #d8dfe5); color: var(--muted, #65707c); font-size: 11px; }
+.game-component-dependencies { margin: 8px 0; color: var(--muted, #65707c); font-size: 11px; overflow-wrap: anywhere; }
+.game-component-features { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 16px; margin: 12px 0; padding-left: 17px; color: var(--text, #202b35); font-size: 12px; }
+.game-component-details { margin: 10px 0; color: var(--muted, #65707c); font-size: 12px; }
+.game-component-details summary { display: flex; align-items: center; gap: 6px; cursor: pointer; color: var(--text, #202b35); }
+.game-component-details ul { display: grid; gap: 5px; padding-left: 17px; overflow-wrap: anywhere; }
+.game-component-details p { overflow-wrap: anywhere; line-height: 1.5; }
+.game-component-effects { display: grid; gap: 7px; min-width: 0; margin: 12px 0; padding: 10px; border: 1px solid var(--line, #d8dfe5); border-radius: 6px; }
+.game-component-effects legend { display: flex; align-items: center; gap: 5px; padding: 0 5px; color: var(--muted, #65707c); font-size: 12px; }
+.game-component-effects label { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; align-items: center; gap: 7px; min-width: 0; font-size: 12px; }
+.game-component-effects label span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.game-component-effects label small { color: var(--muted, #65707c); font: 10px var(--mono, "IBM Plex Mono", monospace); }
+.game-component-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; padding-top: 12px; border-top: 1px solid var(--line, #d8dfe5); }
+.game-component-actions > small { flex-basis: 100%; color: #9b3d4b; font-size: 12px; }
+.game-component-actions .icon-button { margin-left: auto; }
+.game-components-installed-list { margin-top: 26px; border-top: 1px solid var(--line, #d8dfe5); }
+.game-components-installed-list h2 { margin: 18px 0 10px; font-size: 15px; }
+.game-components-installed-row { display: grid; grid-template-columns: minmax(160px, 1fr) minmax(160px, 2fr) auto; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line, #d8dfe5); }
+.game-components-installed-row div { display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; }
+.game-components-installed-row span, .game-components-installed-row small { color: var(--muted, #65707c); font-size: 11px; overflow-wrap: anywhere; }
+.game-components-installed-row > small { font-family: var(--mono, "IBM Plex Mono", monospace); }
+@media (max-width: 700px) {
+  .game-components-toolbar { align-items: stretch; flex-direction: column; }
+  .game-components-search, .game-components-category { max-width: none; width: 100%; }
+  .game-components-installed-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .game-components-installed-row > small { grid-column: 1 / -1; grid-row: 2; }
+}

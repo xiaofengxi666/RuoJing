@@ -11,6 +11,7 @@ from .always_on import ScheduleInput, SchedulePatch
 from .library_api import SkillRestore, mutate
 from .project_doctor import DoctorScope, DoctorTask, project_doctor
 from .playtesting import PlayScenario
+from .web_rules import RuleSuite, check_rules
 from .preview import ordinary_file
 from .runtime.tools import ToolContext, ToolFailure
 from .skill_distill import distill
@@ -20,6 +21,16 @@ from .usage import UsageLedger
 from .workspaces import WorkspaceSkillInput, WorkspaceUpdate
 
 router = APIRouter(prefix="/api/projects/{pid}", tags=["workspace"])
+
+
+@router.post("/rule-checks")
+async def rule_checks(request: Request, pid: str, body: RuleSuite):
+    svc = request.app.state.services
+    mutate(lambda: svc.storage.get_project(pid))
+    try:
+        return await check_rules(ToolContext(svc, pid, role="qa"), body)
+    except (ValueError, TimeoutError, OSError) as error:
+        raise HTTPException(422, str(error) or "规则测试超时") from None
 
 
 @router.post("/playtests")

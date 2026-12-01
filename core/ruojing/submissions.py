@@ -9,6 +9,7 @@ from .library import MAX_SELECTED_SKILLS, LibraryConflict
 from .skill_parameters import SkillFormInput
 from .quality import Quality
 from .iteration import CreationStage, ValidationBrief
+from .runtime.adapters import RuntimeId
 from .runtime.production_routes import ProductionRoute
 from .runtime.creation_policy import GenerationOptions, validate_runtime_limits, validate_runtime_mode
 
@@ -26,7 +27,7 @@ class RunInput(BaseModel):
     conversation_id: str | None = Field(None, pattern=r"^chat_[a-f0-9]{12}$")
     queue_after_run_id: str | None = Field(None, pattern=r"^run_[a-f0-9]{12,32}$")
     mode: Literal["agent", "auto", "team", "expert"] = "team"
-    runtime: Literal["native", "codex", "claude_code", "jiuwenswarm", "deepseek_harness"] = "native"
+    runtime: RuntimeId = "native"
     expert_roles: list[str] | None = Field(None, min_length=1, max_length=12)
     generation_options: GenerationOptions | None = None
     tool_profile: Literal["dsl_repair"] | None = None

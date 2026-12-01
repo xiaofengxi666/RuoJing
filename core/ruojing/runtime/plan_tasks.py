@@ -27,21 +27,29 @@ def unique_id(tasks: list[dict], base: str) -> str:
     return candidate
 
 
-def ensure_web_polish(run: dict, tasks: list[dict]) -> None:
+def ensure_web_polish(run: dict, tasks: list[dict], engineer: str) -> None:
     """Serialize a dedicated polish pass before final QA, including custom team plans."""
     if run.get("routing", {}).get("strategy") == "focused":
         return  # The single maker owns the requested polish; verification remains mandatory.
     production = run.get("production", {})
-    if not production.get("polish") or not any(t["role"] == "web_engineer" for t in tasks):
+    if not production.get("polish") or not any(t["role"] == engineer for t in tasks):
         return
-    if run.get("acceptance", {}).get("scope") in {"asset", "presentation"}:
+    scope = (run.get("acceptance") or {}).get("scope")
+    full_game = scope == "game" and not (run.get("validation_brief") or run.get("iteration_feedback"))
+    if scope in {"asset", "presentation"} or (engineer == "dsl_engineer" and not full_game):
         return
     final = next(t for t in tasks if t["id"] == run["final_qa_id"])
-    polish = new_task(unique_id(tasks, "web_polish"), "web_engineer", "高质量体验打磨",
+    play_and_revise = (
+        "改动前用 play_game 走完一条可玩路线，给开场、玩家的关键动作反馈和结算截图加标签，记录影响阅读或操作的问题。"
+        "视觉模型可用时用 review_playtest 对照制作基准。修复后用同一设备、操作路径和截图标签复测。"
+        "如无须修复，交接实际检查结果。视觉评审不可用时保留截图与功能证据，记录尚未复看的部分。"
+        if full_game else ""
+    )
+    polish = new_task(unique_id(tasks, "web_polish"), engineer, "高质量体验打磨",
                       "按本次固定验收清单的范围在已有游戏上进行独立打磨，先读 GDD 和实现。"
                       "增量任务聚焦所修改的体验及相关回归，不扩大为整款游戏改造。按范围检查玩法与数值节奏、统一视觉层级、操作/命中/结算反馈、音效开关、"
                       "手机触控与安全区、暂停恢复、重复重开及性能。修复缺项，避免只改标题或文字。"
-                      + production.get("polish_focus", "") +
+                      + production.get("polish_focus", "") + play_and_revise +
                       "完成后实际调用 engine_validate、engine_run 并读取错误，向 QA 交接已检查与未实测事项。",
                       final["depends_on"])
     tasks.insert(tasks.index(final), polish)

@@ -924,7 +924,7 @@ def planning_skill_prompt(snapshot: dict, roles: list[str], query: str) -> str:
     shortlist = (matched + [item for item in candidates if item["id"] in other_pinned])[:MAX_PLANNING_SKILLS]
     if not shortlist:
         return ""
-    lines = ["## 派工可参考的制作方法", "每项列出本次可接手的专家。按需方法由接手人加载，正文交付见任务参考记录，验收结论见报告。"]
+    lines = ["## 派工可参考的制作方法", "在匹配任务的 skill_ids 填入选定的方法编号。每项列出可接手的专家，按需方法由接手人加载，实际使用见任务参考记录。"]
     for item in shortlist:
         identity = item["id"]
         delivery = "随任务提供" if identity in pinned else "按需可读"

@@ -1,0 +1,41 @@
+{
+  "version": 1,
+  "parameters": [
+    {
+      "id": "fuel_capacity",
+      "name": "燃料容量",
+      "unit": "点",
+      "value": 12,
+      "min": 8,
+      "max": 24,
+      "step": 1
+    },
+    {
+      "id": "sailing_cost",
+      "name": "每次航行耗油",
+      "unit": "点",
+      "value": 1,
+      "min": 1,
+      "max": 2,
+      "step": 1
+    },
+    {
+      "id": "grounding_cost",
+      "name": "触礁燃料损失",
+      "unit": "点",
+      "value": 0,
+      "min": 0,
+      "max": 3,
+      "step": 1
+    },
+    {
+      "id": "steering",
+      "name": "转向响应",
+      "unit": "倍率",
+      "value": 0.2,
+      "min": 0.05,
+      "max": 0.5,
+      "step": 0.05
+    }
+  ]
+}

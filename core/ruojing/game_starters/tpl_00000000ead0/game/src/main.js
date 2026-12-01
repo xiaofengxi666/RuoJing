@@ -21,6 +21,7 @@ const player = { position: new THREE.Vector3(0, 0, 2), velocity: new THREE.Vecto
 const view = { yaw: 0, pitch: 0.17, distance: coarse ? 6.9 : 5.25, menuAngle: 0.32 };
 const aim = { point: new THREE.Vector3(), distance: 0 };
 let renderer, scene, camera, meadow, sails, fx, wizard, lanterns, reticle, input, ui, castWasHeld = false, autoLevel = coarse ? 'medium' : 'high';
+let trialClockUpdatedAt = 0;
 
 // ---- 界面与输入回调 ----
 const actions = {
@@ -84,9 +85,12 @@ function startRun(mode) {
   ui.hud.setHint(settings.hints);
   ui.hud.toast(mode === 'trial' ? '点亮全部石灯' : '自由漫步：随意施法，R 复原草甸');
   placeCamera(1);
+  trialClockUpdatedAt = performance.now();
 }
 function pause() {
   if (game.phase !== 'playing') return;
+  updatePlayClock(performance.now());
+  if (game.phase === 'lost') return;
   game.phase = 'paused'; game.charging = false; game.charge = 0;
   audio.charge(0);
   input.release(); input.unlock();
@@ -98,6 +102,7 @@ function resume() {
   castWasHeld = true;
   input.lock();
   ui.closeAll();
+  trialClockUpdatedAt = performance.now();
 }
 function toTitle() {
   game.phase = 'menu';
@@ -334,7 +339,7 @@ function simulate(dt, frame) {
   wizard.update(dt, { speed, airborne: !player.grounded, casting, charge: game.charge });
   meadow.pushers = [{ x: player.position.x, z: player.position.z, radius: 1.25, strength: player.grounded ? 0.7 + Math.min(0.5, speed * 0.06) : 0 }];
 
-  // 准星落点、火焰与计时。
+  // 准星落点与火焰。
   reticle.visible = spell.id !== 'gust';
   reticle.position.copy(aim.point).setY(aim.point.y + 0.3);
   reticle.scale.setScalar(spell.id === 'grow' ? 4.5 : spell.id === 'bolt' ? 0.85 : 0.48 + game.charge * 0.85);
@@ -344,12 +349,6 @@ function simulate(dt, frame) {
   audio.setFire(Math.min(1, burning.length / 30));
   ui.hud.setCasting(game.spell, game.charge, game.cooldowns.map((left, i) => left / SPELLS[i].cooldown));
   if (settings.hints && game.walked > 8 && game.casts > 0) ui.hud.setHint(false);
-  game.elapsed += dt;
-  if (game.mode === 'trial') {
-    game.timeLeft -= dt;
-    ui.hud.setTime(game.timeLeft);
-    if (game.timeLeft <= 0 && game.phase === 'playing') finish(false);
-  }
 }
 function idle(dt) {
   // 标题与结算画面：镜头绕着巫师缓慢转动，世界继续运转。
@@ -398,10 +397,23 @@ function watchFrameTime(seconds) {
   applyQuality();
   if (game.phase === 'playing') ui.hud.toast(`画质已自动调为「${autoLevel === 'medium' ? '中' : '低'}」`);
 }
+function updatePlayClock(time) {
+  // 画面掉帧时缩短物理步长，试炼仍按实际游玩时间结算。
+  const clockTime = Math.max(time, trialClockUpdatedAt);
+  game.elapsed += (clockTime - trialClockUpdatedAt) / 1000;
+  trialClockUpdatedAt = clockTime;
+  if (game.mode === 'trial') {
+    game.elapsed = Math.min(game.elapsed, RULES.trialSeconds);
+    game.timeLeft = RULES.trialSeconds - game.elapsed;
+    ui.hud.setTime(game.timeLeft);
+    if (game.timeLeft === 0) finish(false);
+  }
+}
 function frame(time) {
   const elapsed = Math.max(0, (time - last) / 1000), dt = Math.min(elapsed, 0.05);
   last = time;
   const sample = input.sample();
+  if (game.phase === 'playing') updatePlayClock(time);
   if (game.phase === 'playing') simulate(dt, sample); else idle(dt);
   const worldDt = game.phase === 'paused' ? 0 : dt;
   sails.rotation.z += worldDt * 0.23;

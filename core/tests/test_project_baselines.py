@@ -107,6 +107,76 @@ def test_baseline_limit_never_evicts_a_creator_choice(tmp_path):
     assert store.baselines.list(pid) == [replaced, *items[1:]]
 
 
+def test_manual_regression_replays_current_desktop_and_mobile_baselines_and_saves_failure(tmp_path, monkeypatch):
+    monkeypatch.setenv("RUOJING_HOME", str(tmp_path))
+    with creator_client(monkeypatch) as client:
+        services = client.app.state.services
+        store = services.storage
+        project = store.create_project("手动回归", "web", "2d")
+        pid = project["id"]
+        engine = services.engine_for(project)
+        if not engine.browser():
+            pytest.skip("需要已安装的 Chromium/Edge/Chrome")
+        fixed = GAME.replace("RESTART", "start")
+        store.write_game_file(pid, "index.html", fixed)
+        url = f"/api/projects/{pid}/playtest-regression"
+        revision = store.game_revision(pid)
+        assert client.get(url).json() == dict(current_revision=revision, items=[], report=None)
+        assert client.post(url, json={"expected_revision": revision}).status_code == 400
+
+        desktop = restart_scenario()
+        desktop["device"] = "desktop"
+        desktop["steps"][0]["action"] = desktop["steps"][2]["action"] = "click"
+        desktop["steps"][1].update(action="key", key="ArrowRight", selector="")
+        store.baselines.save(pid, **snapshot(store, pid, desktop, input_actions=["click", "key"]))
+
+        mobile = restart_scenario()
+        for step in mobile["steps"][:2]:
+            step["capture"] = True
+        mobile["steps"][2:2] = [dict(action="inspect", label=f"关键帧 {i + 1}", capture=True) for i in range(4)]
+        mobile["steps"].append(dict(action="inspect", label="读回分数", expect=dict(area="restart", path="score", value=0)))
+        definition = PlayScenario.model_validate(mobile).model_dump()
+        store.baselines.save(pid, **snapshot(store, pid, definition))
+
+        def run(expected):
+            current = store.game_revision(pid)
+            response = client.post(url, json={"expected_revision": current})
+            assert response.status_code == 200, response.text
+            result = response.json()
+            assert current == result["current_revision"] == result["report"]["revision"]
+            assert client.get(url).json() == result
+            rows = result["report"]["results"]
+            assert [(r["device"], r["status"]) for r in rows] == [("desktop", expected), ("mobile", expected)], rows
+            return rows
+
+        broken = GAME.replace("RESTART", "()=>{phase='playing';render()}")
+        store.write_game_file(pid, "index.html", broken)
+        assert client.post(url, json={"expected_revision": revision}).status_code == 409
+        failed = run("failed")
+        stale_revision = store.game_revision(pid)
+        for row, actions, fail_step in zip(failed, (["click", "key", "click"], ["touch"] * 3), (2, 6)):
+            evidence = row["evidence"]
+            failed_check = next(check for check in evidence["checks"] if not check["passed"])
+            assert (failed_check["step"], failed_check["actual"]) == (fail_step, 1)
+            assert "重开分数" in row["detail"]
+            failure_frame = next(shot for shot in evidence["screenshots"] if shot["step_index"] == fail_step)
+            assert client.get(failure_frame["url"]).content.startswith(b"\x89PNG")
+            download = client.get(evidence["report_url"] + "?download=true")
+            assert download.status_code == 200 and "attachment" in download.headers["content-disposition"]
+            assert download.json()["input_actions"] == actions
+
+        store.write_game_file(pid, "index.html", fixed)
+        state = client.get(url).json()
+        assert state["current_revision"] == revision and state["report"]["revision"] == stale_revision
+        repaired = run("passed")
+        assert all(old["evidence"]["id"] != new["evidence"]["id"] for old, new in zip(failed, repaired))
+        assert store.list_runs(pid) == [] and store.read_game_file(pid, "index.html") == fixed
+
+        monkeypatch.setattr(type(engine), "browser", lambda _: None)
+        missing = run("unverified")
+        assert all("Edge/Chrome" in row["detail"] and row["evidence"] is None for row in missing)
+
+
 def test_dsl_baseline_never_uses_stale_browser_export(services, monkeypatch):
     from ruojing.tools import playtest
     from ruojing.web_artifact import DSL_WEB, record_web_build

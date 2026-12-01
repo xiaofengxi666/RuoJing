@@ -1,0 +1,8 @@
+:root {
+  --paper: #e5ecda;
+  --ink: #254740;
+  --primary: #1f665d;
+  --line: #739991;
+}
+
+.banks { display: flex; justify-content: space-between; gap: 10px; padding-block: 10px; flex-wrap: wrap; font-weight: 700; }

@@ -13,7 +13,7 @@ from typing import Literal
 from pydantic import BaseModel, Field, model_validator
 
 from ..acceptance import AcceptanceContract, CriterionReview, contract_hash, engine_actions, evaluate_criteria, normalize_contract
-from ..capabilities import BROWSER_ENGINES
+from ..capabilities import BROWSER_ENGINES, engineer_for
 from ..decision_trace import DECISION_KINDS, decision_revisions, note_decision_id, note_evidence
 from ..engines.capabilities import DSL_TARGETS, ExportTarget
 from ..modeling.spec import ModelSpec
@@ -109,7 +109,7 @@ async def list_files(ctx: ToolContext, _: NoArgs):
 class ReadFileArgs(BaseModel):
     path: str = Field(description="相对游戏工程根目录的路径，如 scripts/player.gd")
     source: Literal["game", "template", "quality"] = Field("game",
-        description="game 读取制作中的工程。template 读取跨引擎原版。quality 读取本次 Ultra 制作参考。参考路径 . 表示目录清单")
+        description="game 读取制作中的工程。template 读取跨引擎原版。quality 读取本次制作参考。参考路径 . 表示目录清单")
     offset: int = Field(0, ge=0, description="起始行（0 开始）")
     limit: int = Field(200, ge=1, le=4000, description="最多读取行数，需要多段时在同一步发出多个调用")
 
@@ -124,7 +124,7 @@ async def read_file(ctx: ToolContext, args: ReadFileArgs):
     if args.source == "quality":
         reference = ctx.state.get("production", {}).get("reference")
         if not reference:
-            raise ToolFailure("本轮没有 Ultra 制作参考")
+            raise ToolFailure("本轮没有制作参考")
         chunk, total = await asyncio.to_thread(
             ctx.services.templates.quality_reference_page, reference, args.path, args.offset, args.limit)
         if chunk is None:
@@ -825,9 +825,18 @@ class GenerateImageArgs(BaseModel):
 @registry.register("generate_image", "调用图片生成后端生成游戏美术图（原画、精灵、贴图、UI、背景、图标），结果存入资产库。",
                    GenerateImageArgs, timeout=360, background_safe=True)
 async def generate_image(ctx: ToolContext, args: GenerateImageArgs):
+    style = args.style
+    if ctx.state.get("game_production") and "assets" in ctx.state["game_production"]["gates"]:
+        from ..game_production import data_file
+        try:
+            style = data_file(ctx.services.storage.game_dir(ctx.project_id), "STYLE.md", 1024).decode("utf-8").strip()
+        except (ValueError, OSError):
+            raise ToolFailure("先在 STYLE.md 写入统一的英文画风描述，再生成游戏素材") from None
+        if not style:
+            raise ToolFailure("STYLE.md 缺少画风描述")
     ctx.progress(f"正在生成美术图：{args.name or args.purpose}（{args.size}）")
     assets = await ctx.services.generate_image(ctx.project_id, args.prompt, purpose=args.purpose, size=args.size,
-                                               style=args.style, name=args.name, n=args.count,
+                                               style=style, name=args.name, n=args.count,
                                                reference_asset_id=args.reference_asset_id, provider=args.provider)
     for asset in assets:
         ctx.services.publish_asset(ctx.project_id, asset, ctx.run_id, ctx.task_id, ctx.role)
@@ -1406,6 +1415,8 @@ class PlannedTask(BaseModel):
     title: str = Field(max_length=80)
     instructions: str = Field(max_length=4000, description="给该专家的具体要求：目标、约束、产出物、验收标准")
     depends_on: list[str] = Field(default_factory=list)
+    skill_ids: list[str] = Field(default_factory=list, max_length=20,
+        description="按需指定本任务使用的技能 ID，从本轮已启用且适合接手专家的技能中选取。省略时沿用该专家的目录。")
     decision_ids: list[str] = Field(default_factory=list, max_length=8,
         description="本任务因哪些已有决定而需要参与或复核，引用项目记忆中的决定编号，在 instructions 说明原因")
     required_artifacts: list[str] = Field(default_factory=list, max_length=40,
@@ -1497,7 +1508,6 @@ async def submit_plan(ctx: ToolContext, args: PlanArgs):
     if ctx.project["engine"] not in BROWSER_ENGINES and any(t.role == "playtester" for t in args.tasks):
         raise ToolFailure("游戏体验官当前仅支持 Web 项目，不能替换为其他工程师")
     if allowed := ctx.state.get("allowed_roles"):
-        from ..capabilities import engineer_for
         engine = ctx.project["engine"]
         fitted = {engineer_for(engine) if roles[t.role].engines and engine not in roles[t.role].engines else t.role for t in args.tasks}
         if not fitted <= set(allowed):
@@ -1508,6 +1518,15 @@ async def submit_plan(ctx: ToolContext, args: PlanArgs):
         raise ToolFailure("Blender 路线尚无已完成的模型产出，必须先安排 Blender 建模专家再接入项目")
     known_decisions = decision_revisions(ctx)
     for task in args.tasks:
+        if task.skill_ids:
+            role = roles[task.role]
+            recipient = engineer_for(ctx.project["engine"]) if role.engines and ctx.project["engine"] not in role.engines else task.role
+            available = {item["id"] for key in ("skills", "skill_catalog") for item in ctx.state.get(key, [])
+                         if not item["roles"] or recipient in item["roles"]}
+            missing = set(task.skill_ids) - available
+            if missing:
+                raise ToolFailure(f"任务 {task.id} 的 {recipient} 无法使用这些技能：" + ", ".join(sorted(missing)))
+            task.skill_ids = list(dict.fromkeys(task.skill_ids))
         if any(key not in known_decisions for key in task.decision_ids):
             raise ToolFailure(f"任务 {task.id} 引用了本轮上下文中不存在的决定编号")
         if route_error := route_task_error(ctx.state.get("production_route", "auto"), task.model_dump()):
@@ -1553,6 +1572,8 @@ async def submit_plan(ctx: ToolContext, args: PlanArgs):
                           "请让后做的任务 depends_on 先做的任务，或重新划分文件归属")
     ctx.state["plan"] = args.model_dump()
     for task in ctx.state["plan"]["tasks"]:
+        if not task["skill_ids"]:
+            task.pop("skill_ids")
         if not task["decision_ids"]:
             task.pop("decision_ids")
         if not task["owned_files"]:
@@ -1868,6 +1889,9 @@ async def report_qa(ctx: ToolContext, args: QAArgs):
     checks = ctx.state.get("engine_checks", {})
     contract = ctx.state.get("acceptance")
     rows = evaluate_criteria(ctx, args.criterion_reviews)
+    if ctx.state.get("game_production"):
+        from .game_assets import production_quality_checks
+        rows.extend(production_quality_checks(ctx))
     unresolved = [row for row in rows if row["required"] and row["status"] != "passed"]
     if args.passed and unresolved:
         raise ToolFailure("必需验收项未通过：" + "；".join(f"{r['id']}（{r['status']}）：{r['detail']}" for r in unresolved))

@@ -1,0 +1,109 @@
+{
+  "schema_version": 1,
+  "id": "tpl_00000000d311",
+  "created_at": "2026-11-30T00:00:00+08:00",
+  "name": "山间邮差",
+  "description": "骑车在山村送信。上石脊绕行，或踩准时机冲过泥地，在限时内完成投递并拿到三星。",
+  "instructions": "在路口用方向键、WASD 或屏幕方向键选路，骑车到亮灯处自动投递。泥地近路上等冲刺按钮亮起再按空格或点冲刺。Web 副本可直接设置目标和限时，试玩页可跑桌面和手机回归。工程内 README.md 记录路线、评分与复验方法。",
+  "tags": [
+    "路线规划",
+    "限时挑战",
+    "触屏"
+  ],
+  "customizations": [
+    {
+      "key": "delivery_goal",
+      "label": "送信目标（封）",
+      "default_value": "3"
+    },
+    {
+      "key": "time_limit",
+      "label": "每局限时（秒）",
+      "default_value": "45"
+    }
+  ],
+  "engine": "web",
+  "dimension": "2d",
+  "source": {
+    "kind": "builtin",
+    "project_id": "ruojing-builtins",
+    "project_name": "若境内置游戏模板",
+    "version_id": "tpl_00000000d311",
+    "run_id": null,
+    "revision": "4a411d871456ca65ee4817fe5052cfca2272cfdba2c6e37f5c1c741c3dc8e80d",
+    "accepted": false
+  },
+  "files": {
+    "index.html": {
+      "hash": "34c1bed62d5d1ca12c1cb533907438fca9e04bf60951ddc65d83f98a9f8869e3",
+      "size": 2872
+    },
+    "playtests/replay.mjs": {
+      "hash": "86981e159c9bb63b9075a92450898f6182b6990d5af0eef51082728ce0f89501",
+      "size": 3156
+    },
+    "playtests/route.json": {
+      "hash": "eeba02dd60baaf7ab05c7a2c9e65c1558d848aadecd3b1df7c25ae1b3d83fbeb",
+      "size": 611
+    },
+    "playtests/rules.json": {
+      "hash": "dadeaf29a10895ea9f20407a17318244ccf80851ceb0d4c81d2ffa8116e27610",
+      "size": 1290
+    },
+    "README.md": {
+      "hash": "a3e4782e1ffb4ec123299dd08f3ae8172656c44e8c34ccbd876af0fa871420ac",
+      "size": 1638
+    },
+    "src/audio.js": {
+      "hash": "c8f352f0adca32cdf5501249338dec6da2fbef4cb6748879f770b708d4aae7b7",
+      "size": 2697
+    },
+    "src/logic.js": {
+      "hash": "b70ee90ed747ddf2e2dd91e0f5a0a7a51f780b4c626bd0d539f55c6c245ca316",
+      "size": 28
+    },
+    "src/main.js": {
+      "hash": "13bc0658c34237ad074f17b8501088fbfe42d1a062b413df5f79ae34a5ddd07a",
+      "size": 9587
+    },
+    "src/map.js": {
+      "hash": "d5c5313c0c67f8ea13584dc0c8b7c931d596644eba492aeae1543a93f87402e0",
+      "size": 12071
+    },
+    "src/rules.js": {
+      "hash": "269ab223c367d4b87e2f0c1f9b920de2844be6ac1078ee080826b8c181b2fd3f",
+      "size": 7601
+    },
+    "src/rules.json": {
+      "hash": "0f475fcd98aa5606ee8b2178bd2f330edbaee53b2678c1e940c6af8cc09a9bfb",
+      "size": 67
+    },
+    "style.css": {
+      "hash": "4d3f89d6492d298135b756b3de4f78227a3a74bfec72d9284e6da2395f4f3091",
+      "size": 7757
+    }
+  },
+  "entry": "index.html",
+  "cover": {
+    "hash": "ecf669a92e2f16c4a482692fe55a7f67e27600261813e655d475e2ccdb5889e5",
+    "size": 86574
+  },
+  "controls": "桌面用方向键选路、空格冲刺。手机点方向和冲刺按钮。进入泥地冲刺区时抓准时机。",
+  "translations": {
+    "en": {
+      "name": "Mountain Post",
+      "description": "Choose routes through a mountain village and deliver the mail before time runs out.",
+      "controls": "Use arrow keys to choose a route and Space to boost. On mobile, tap the direction and boost buttons. Time your boost in the mud."
+    }
+  },
+  "playtests": {
+    "desktop": {
+      "hash": "5026b72bde4e946694aca541e01d103f501c3b6d3c499e943dc39548f27da543",
+      "size": 4130
+    },
+    "mobile": {
+      "hash": "cca0061c5056c4c3bd94c7e47b0c30c1b17c191c2899a906243e6812990dac03",
+      "size": 4184
+    }
+  }
+}

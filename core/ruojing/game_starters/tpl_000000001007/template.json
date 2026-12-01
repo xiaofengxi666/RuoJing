@@ -1,0 +1,105 @@
+{
+  "schema_version": 1,
+  "id": "tpl_000000001007",
+  "created_at": "2026-11-30T00:00:00+08:00",
+  "name": "灯阵校准",
+  "description": "每次点按会反转当前灯和它的相邻灯，熄灭两套面板。",
+  "instructions": "panels 由可达的按键集合产生初态，位掩码描述相邻关系。",
+  "tags": [
+    "益智"
+  ],
+  "customizations": [],
+  "engine": "web",
+  "dimension": "2d",
+  "source": {
+    "kind": "builtin",
+    "project_id": "ruojing-builtins",
+    "project_name": "若境内置游戏模板",
+    "version_id": "tpl_000000001007",
+    "run_id": null,
+    "revision": "d745af82b3a929d04a41ad938eecefc36b5268c05f44ae68ee97be56e4e7ae1f",
+    "accepted": false
+  },
+  "files": {
+    "DESIGN.md": {
+      "hash": "7aecdef41b2aae859f36d02f1b8d2e615dc98dd3712768d6788c58e92ab46c56",
+      "size": 471
+    },
+    "PLAN.md": {
+      "hash": "91143e4a5cbf6e08088fcfdfc45002b753aeec88d9938c68f1b3c78b9f8b4c11",
+      "size": 555
+    },
+    "STYLE.md": {
+      "hash": "b30f19d96e45551daede1ec49be40b941427028386ced68a40c9bb8b84ca71d3",
+      "size": 165
+    },
+    "assets/lamp-face.svg": {
+      "hash": "7d382238a1f04d20482dddfdbd910684532a8b0c44263395ef7e969fa4fbb47d",
+      "size": 628
+    },
+    "game-assets.json": {
+      "hash": "e4c62a1b5e9334f6d682cb2c4744f4851966df7e8a9fd78a7aeaeea143d69f6c",
+      "size": 473
+    },
+    "game-design.json": {
+      "hash": "bd7f592d3ffbbd2e7b7c981a4832cffb6cd0116c30de48b7efa7c94ef7eacb96",
+      "size": 967
+    },
+    "index.html": {
+      "hash": "41beeb50dc7e40d977deef79e5ecbd70b99f287c1de70fd1f71409e9f9401b51",
+      "size": 693
+    },
+    "playtests/strategies.json": {
+      "hash": "9a8b46ae9b1da088e7a18e3c506ba3e34d096a8f7b5a07d5d12221275971981f",
+      "size": 772
+    },
+    "src/main.js": {
+      "hash": "a225bfde6523fd3b72b97c66d8c93f8aba094ade5d3c61181cd26b75c4a254cf",
+      "size": 2595
+    },
+    "style.css": {
+      "hash": "e21d70d4f6f9931472eca401c66ad2e4e731c26e5dc6760f59025f24e8ec0fdc",
+      "size": 512
+    },
+    "tuning.json": {
+      "hash": "22814e84182ef5f41c34d40facd254ada91bdcbc5c97cc345a8cf46323e9ed97",
+      "size": 699
+    },
+    "vendor/ruojing-production.js": {
+      "hash": "01cbbb9146b3a8175954e507664e047d086b0ccc1e2c584ab178e682f2cd4dff",
+      "size": 4880
+    },
+    "vendor/ruojing-starters/game.css": {
+      "hash": "709663d15476fc1c355d172bceaed95a270e69f4b657b6c57febaf7efe44c772",
+      "size": 3902
+    },
+    "vendor/ruojing-starters/game.js": {
+      "hash": "034da3de52a47046e298e079243239231edec2ca6784e9f7c5e0ff6f9f59105e",
+      "size": 5453
+    }
+  },
+  "skills": [],
+  "entry": "index.html",
+  "cover": {
+    "hash": "132932f2efeb595467921037edcf7fb7d55012373de7e7c6efc1ca101f231c05",
+    "size": 17932
+  },
+  "controls": "点击或触摸灯位切换，全部熄灭后再进入下一面板。",
+  "translations": {
+    "en": {
+      "name": "Lights Out Bench",
+      "description": "Toggle a lamp and its neighbors to extinguish two panels.",
+      "controls": "Click or tap the lamps. Advance after every lamp on the panel is off."
+    }
+  },
+  "playtests": {
+    "desktop": {
+      "hash": "2f6284ff375dba71f16353ae6efad65c8a7a74da229e87dfbfc554ee0fde1c04",
+      "size": 2516
+    },
+    "mobile": {
+      "hash": "77c3d6e1bab66623c5f3de85bd3e5e800f0ce8e2fe4c0338344ea80011a7a45d",
+      "size": 2515
+    }
+  }
+}

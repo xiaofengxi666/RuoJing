@@ -1,0 +1,10 @@
+:root {
+  --paper: #fff1cc;
+  --ink: #285149;
+  --primary: #ba4b45;
+  --line: #95634a;
+}
+
+.fruit-berry { color: #9f2f32; }
+.fruit-lemon { color: #725600; }
+.fruit-plum { color: #603982; }

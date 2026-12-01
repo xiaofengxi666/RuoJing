@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "slots": [
+    {
+      "id": "conveyor",
+      "priority": "P0",
+      "kind": "image",
+      "path": "assets/conveyor.svg",
+      "source": "original",
+      "license": "Apache-2.0",
+      "gameplay_label": "把草莓送入对应罐线"
+    }
+  ],
+  "fallbacks": {
+    "image": "内置原版使用随工程分发的主题素材。",
+    "music": "内置原版使用 WebAudio 循环配乐。",
+    "sfx": "内置原版使用 WebAudio 局内操作音。"
+  }
+}

@@ -1,0 +1,12 @@
+[
+  { "stop": "orchard", "name": "杏树坡", "moves": [{ "direction": "up", "to": "orchard" }] },
+  { "stop": "spring", "name": "山泉屋", "moves": [{ "direction": "right", "to": "spring" }] },
+  {
+    "stop": "bridge",
+    "name": "溪桥口",
+    "moves": [{ "direction": "down", "to": "bridge", "boost": true }],
+    "detour": [{ "direction": "right", "to": "ridge" }, { "direction": "down", "to": "bridge" }]
+  },
+  { "stop": "mill", "name": "老磨坊", "moves": [{ "direction": "right", "to": "mill" }] },
+  { "stop": "watch", "name": "望峰台", "moves": [{ "direction": "down", "to": "watch" }] }
+]

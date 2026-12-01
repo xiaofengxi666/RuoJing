@@ -1,7 +1,7 @@
 import type { AcceptanceContract, AcceptanceResult } from '../types'
 import './acceptance.css'
 
-const methods = { engine_validate: '工程校验', engine_run: '实际运行', playtest: '实际试玩', visual_review: '截图视觉验收', source_review: '源码审查', human_review: '人工评审' }
+const methods = { engine_validate: '工程校验', engine_run: '实际运行', simulate: '规则仿真', playtest: '实际试玩', visual_review: '截图视觉验收', source_review: '源码审查', human_review: '人工评审' }
 const scopes = { game: '完整游戏', increment: '已有项目修改', asset: '资产制作', presentation: '演出制作' }
 const states = { passed: '通过', failed: '未通过', unverified: '未验证' }
 

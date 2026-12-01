@@ -1,0 +1,88 @@
+{
+  "name": "萌爪割草王 · 走位、清怪与重开",
+  "device": "mobile",
+  "seed": 783,
+  "steps": [
+    {
+      "action": "touch",
+      "label": "开始割草",
+      "selector": "#start",
+      "capture": true,
+      "expect": {
+        "area": "start",
+        "value": "playing"
+      }
+    },
+    {
+      "action": "touch",
+      "x": 195,
+      "y": 600,
+      "end_x": 300,
+      "end_y": 600,
+      "duration_ms": 460,
+      "label": "走位移动小猫",
+      "expect": {
+        "area": "controls",
+        "path": "player.x",
+        "operator": "changed"
+      }
+    },
+    {
+      "action": "wait",
+      "label": "自动射击清掉第一圈小怪",
+      "duration_ms": 4000,
+      "capture": true,
+      "expect": {
+        "area": "progress",
+        "path": "kills",
+        "operator": "greater_than",
+        "value": 0
+      }
+    },
+    {
+      "action": "wait",
+      "label": "站桩等待怪潮包围",
+      "duration_ms": 15000
+    },
+    {
+      "action": "wait",
+      "label": "站桩等待怪潮包围",
+      "duration_ms": 15000
+    },
+    {
+      "action": "wait",
+      "label": "站桩等待怪潮包围",
+      "duration_ms": 14000
+    },
+    {
+      "action": "inspect",
+      "label": "被怪潮淹没进入结算",
+      "capture": true,
+      "expect": {
+        "area": "ending",
+        "value": "lost"
+      }
+    },
+    {
+      "action": "touch",
+      "label": "再来一局",
+      "selector": "#start",
+      "capture": true,
+      "expect": {
+        "area": "restart",
+        "path": "kills",
+        "value": 0
+      }
+    },
+    {
+      "action": "inspect",
+      "label": "新一局满血开始",
+      "duration_ms": 0,
+      "expect": {
+        "area": "restart",
+        "path": "hp",
+        "value": 100
+      }
+    }
+  ]
+}

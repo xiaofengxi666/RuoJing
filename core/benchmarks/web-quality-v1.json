@@ -1,0 +1,23 @@
+{
+  "id": "web-quality-v1",
+  "version": 1,
+  "rubric": {
+    "readability": "主体、目标和危险在入局和关键状态是否可辨",
+    "cohesion": "主体与主要场景的材质、视角和画风是否协调",
+    "feedback": "核心操作前后的可见变化是否能解释结果",
+    "hud": "桌面与手机关键状态的文字和操作区是否完整清楚",
+    "assets": "玩法中的主体与场景是否落实题材，有无临时占位"
+  },
+  "cases": [
+    {"id":"rooftop-platformer","dimension":"2d","prompt":"做一款雨夜屋顶送信的平台跳跃游戏，玩家可以安全绕路，也可以连续跳跃走捷径。","choice":"同一投递点，安全绕路与冒险连跳花费不同时间","metric":"deliveryTime","relation":"different"},
+    {"id":"convoy-shooter","dimension":"2d","prompt":"做一款保护货船穿越碎石带的街机射击游戏。玩家既可以专注躲避，也可以拦截撞向货船的彗星。","choice":"A 成功拦截，B 放行同一颗彗星，比较货船护盾","metric":"cargoShield","relation":"greater"},
+    {"id":"garden-match","dimension":"2d","prompt":"做一款限步修复花园的三消游戏，玩家可以消除普通组合，也可以安排会连锁的组合。","choice":"A 连锁消除，B 普通消除，比较修复进度","metric":"restoration","relation":"greater"},
+    {"id":"bridge-defense","dimension":"2d","prompt":"做一款守桥塔防游戏，玩家可以建新塔或升级旧塔抵御一波敌人。","choice":"同一波建塔或升级，比较到达桥头的敌人数","metric":"breaches","relation":"different"},
+    {"id":"ember-cards","dimension":"2d","prompt":"做一款以余火换护盾的卡牌战游戏，同一手牌可以选择防守或积攒余火。","choice":"A 花费余火，B 保留余火，比较下一回合可用余火","metric":"embers","relation":"less"},
+    {"id":"last-train","dimension":"2d","prompt":"做一款发生在末班车上的视觉小说，一次对话决定之后遇到谁以及最终结局。","choice":"选择信任或拒绝陌生人，比较剧情结局标识","metric":"endingId","relation":"different"},
+    {"id":"harbor-runner","dimension":"3d","prompt":"做一款 3D 海港跑酷游戏，在视野中提前展示岔路、风险和奖励。","choice":"在同一岔路穿过奖励门或走安全道，比较奖励","metric":"routeReward","relation":"different"},
+    {"id":"valley-exploration","dimension":"3d","prompt":"做一款山谷遗迹 3D 探索游戏，沿可见地标探索可发现遗物，也可回营结束本次探险。","choice":"A 探索地标，B 略过地标，比较已发现遗物数","metric":"discoveries","relation":"greater"},
+    {"id":"one-thumb-stack","dimension":"2d","prompt":"做一款 9:16 单手竖屏叠塔游戏，精确落点和偏移落点会留下不同的平台宽度。","choice":"A 精确放置，B 偏移放置，比较留下的平台宽度","metric":"platformWidth","relation":"greater"},
+    {"id":"frozen-lake","dimension":"2d","prompt":"做一款冰湖取物回合解谜游戏，玩家可以等冰面变化或选择立刻滑行。","choice":"同一回合等待或滑行，比较玩家所在格子标识","metric":"tileId","relation":"different"}
+  ]
+}

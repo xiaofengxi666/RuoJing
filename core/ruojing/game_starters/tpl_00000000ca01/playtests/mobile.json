@@ -1,0 +1,115 @@
+{
+  "name": "三个泊位按车道顺序派车会停运",
+  "device": "mobile",
+  "steps": [
+    {
+      "action": "touch",
+      "label": "改成 3 个泊位，本局重开",
+      "selector": "#slots-3",
+      "expect": {
+        "area": "start",
+        "path": "slots",
+        "value": 3
+      }
+    },
+    {
+      "action": "touch",
+      "label": "红 3 座载走三位红衣",
+      "selector": "#lane-0",
+      "expect": {
+        "area": "controls",
+        "path": "served",
+        "value": 3
+      }
+    },
+    {
+      "action": "touch",
+      "label": "绿 3 座进站，没人上车",
+      "selector": "#lane-0",
+      "expect": {
+        "area": "controls",
+        "path": "free",
+        "value": 2
+      }
+    },
+    {
+      "action": "touch",
+      "label": "蓝 2 座载走两位蓝衣",
+      "selector": "#lane-0",
+      "expect": {
+        "area": "progress",
+        "path": "served",
+        "value": 5
+      }
+    },
+    {
+      "action": "touch",
+      "label": "绿 4 座停靠，空泊位只剩一个",
+      "selector": "#lane-1",
+      "expect": {
+        "area": "progress",
+        "path": "free",
+        "value": 1
+      }
+    },
+    {
+      "action": "touch",
+      "label": "蓝 2 座停满最后一个泊位",
+      "selector": "#lane-1",
+      "expect": {
+        "area": "ending",
+        "path": "phase",
+        "value": "stuck"
+      }
+    },
+    {
+      "action": "inspect",
+      "label": "队首是黄衣游客",
+      "expect": {
+        "area": "ending",
+        "path": "front",
+        "value": "Y"
+      }
+    },
+    {
+      "action": "inspect",
+      "label": "停运原因写在画面上",
+      "capture": true,
+      "expect": {
+        "area": "ending",
+        "source": "text",
+        "operator": "contains",
+        "value": "停运：5/30 位游客上山"
+      }
+    },
+    {
+      "action": "touch",
+      "label": "重新排班，保留 3 个泊位",
+      "selector": "#restart",
+      "expect": {
+        "area": "restart",
+        "path": "slots",
+        "value": 3
+      }
+    },
+    {
+      "action": "inspect",
+      "label": "泊位和队伍复原",
+      "expect": {
+        "area": "restart",
+        "path": "free",
+        "value": 3
+      }
+    },
+    {
+      "action": "inspect",
+      "label": "重开提示",
+      "expect": {
+        "area": "restart",
+        "source": "text",
+        "operator": "contains",
+        "value": "3 个泊位已清空"
+      }
+    }
+  ]
+}

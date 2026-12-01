@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "weak": [
+    {"action":"click","label":"一直留在右侧接星","selector":"#right","duration_ms":75,"expect":{"area":"progress","path":"lane","value":2}},
+    {"action":"click","label":"引下第一颗星","selector":"#release","duration_ms":75},
+    {"action":"wait","label":"错过中央星","duration_ms":1680,"expect":{"area":"progress","path":"round","value":1}},
+    {"action":"click","label":"引下第二颗星","selector":"#release","duration_ms":75},
+    {"action":"wait","label":"错过左侧星","duration_ms":1680,"expect":{"area":"progress","path":"round","value":2}},
+    {"action":"click","label":"引下第三颗星","selector":"#release","duration_ms":75},
+    {"action":"wait","label":"右侧接住一颗","duration_ms":1680,"expect":{"area":"progress","path":"caught","value":1}},
+    {"action":"click","label":"引下第四颗星","selector":"#release","duration_ms":75},
+    {"action":"wait","label":"仍停在右侧","duration_ms":1680,"expect":{"area":"progress","path":"round","value":4}},
+    {"action":"click","label":"引下第五颗星","selector":"#release","duration_ms":75},
+    {"action":"wait","label":"仅接到右侧的一颗星","duration_ms":1680,"expect":{"area":"progress","path":"caught","value":1}},
+    {"action":"inspect","label":"接星过少进入失败结算","duration_ms":0,"expect":{"area":"ending","path":"phase","value":"lost"}},
+    {"action":"click","label":"重开恢复首轮计数","selector":"#restart","duration_ms":75,"expect":{"area":"restart","path":"round","value":0}}
+  ],
+  "idle": [
+    {"action":"wait","label":"未引下星星时仍在第一轮","duration_ms":1300,"expect":{"area":"progress","path":"round","value":0}},
+    {"action":"inspect","label":"等待下一次有效输入","duration_ms":0,"expect":{"area":"ending","path":"phase","value":"playing"}}
+  ]
+}

@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "genre_signal": "纸翼、树冠和上升箭头占据四条俯视航线。",
+  "core_fun": "提前看前方路段，用安全换道保住机翼，有机会时连吃气流达到离场门槛。",
+  "outcome": "通过航线并收集足够气流后飞离森林，机翼损坏或气流不足时落地。",
+  "signature": "每个方向输入改变横向位置并推进一段，把避障和收集绑在同一动作上。",
+  "climax": "保住机翼穿过终段，判断累计气流能否带出林地。",
+  "climax_label": "穿过最后一段林道",
+  "failure_conditions": [
+    {
+      "description": "合法左移后没有切换航线",
+      "check_id": "primary_input"
+    },
+    {
+      "description": "满足气流和耐久后未能飞出林地",
+      "check_id": "reach_conclusion"
+    },
+    {
+      "description": "重开后错误地保留气流",
+      "check_id": "restore_start"
+    }
+  ],
+  "tuning_ids": [
+    "wing_strength",
+    "lift_goal",
+    "gust_yield",
+    "route_length"
+  ]
+}

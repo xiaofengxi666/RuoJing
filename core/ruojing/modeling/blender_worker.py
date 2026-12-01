@@ -741,7 +741,7 @@ def main(args):
         import runpy
         worker = runpy.run_path(str(Path(__file__).with_name("motion_worker.py")))
         emit(worker["run"](args, globals()))
-    elif op in {"character_adjust", "character_validate"}:
+    elif op in {"character_adjust", "character_validate", "character_parts_check"}:
         import runpy
         worker = runpy.run_path(str(Path(__file__).with_name("character_worker.py")))
         emit(worker["run"](args, globals()))

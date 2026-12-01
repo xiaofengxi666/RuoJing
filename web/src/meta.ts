@@ -4,6 +4,16 @@ import type { Engine, Providers, Role, Settings } from './types'
 /** What the top bar shows about the configured LLM; null until settings load. */
 export type LlmInfo = { model: string; configured: boolean } | null
 
+export function modelConnectionReady({ base_url, api_key, model }: Pick<Settings['llm'], 'base_url' | 'api_key' | 'model'>) {
+  try {
+    const url = new URL(base_url)
+    return ['http:', 'https:'].includes(url.protocol) && !!model.trim()
+      && (!!api_key.trim() || ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname))
+  } catch {
+    return false
+  }
+}
+
 export type Meta = {
   roles: Role[]
   engines: Engine[]
@@ -15,6 +25,7 @@ export type Meta = {
   /** Blender availability, inferred from the parametric 3D provider. */
   blender: boolean
   reloadMeta: () => void
+  promptForModel: () => boolean
 }
 
 export const MetaContext = createContext<Meta>({
@@ -27,6 +38,7 @@ export const MetaContext = createContext<Meta>({
   changeModel: async () => {},
   blender: false,
   reloadMeta: () => {},
+  promptForModel: () => false,
 })
 
 export const useMeta = () => useContext(MetaContext)

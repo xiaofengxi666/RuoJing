@@ -1,0 +1,41 @@
+{
+  "version": 1,
+  "parameters": [
+    {
+      "id": "effort_limit",
+      "name": "体力额度",
+      "unit": "点",
+      "value": 30,
+      "min": 16,
+      "max": 48,
+      "step": 1
+    },
+    {
+      "id": "move_cost",
+      "name": "空走消耗",
+      "unit": "点",
+      "value": 1,
+      "min": 1,
+      "max": 3,
+      "step": 1
+    },
+    {
+      "id": "push_cost",
+      "name": "推箱消耗",
+      "unit": "点",
+      "value": 1,
+      "min": 1,
+      "max": 4,
+      "step": 1
+    },
+    {
+      "id": "strict_corners",
+      "name": "墙角卡死判负",
+      "unit": "档",
+      "value": 1,
+      "min": 0,
+      "max": 1,
+      "step": 1
+    }
+  ]
+}

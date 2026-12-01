@@ -8,14 +8,14 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from .playtesting import PlayScenario, run_scenario, scenario_key
+from .playtesting import PlayScenario, ReplayScenario, run_scenario, scenario_key
 from .storage import IGNORED_DIRS, VCS_DIRS, _atomic_write
 
 
 class ScenarioAsset(BaseModel):
     model_config = ConfigDict(extra="forbid")
     schema_version: Literal[1] = 1
-    scenario: PlayScenario
+    scenario: PlayScenario | ReplayScenario = Field(union_mode="left_to_right")
     source_revision: str = Field("", max_length=128)
     source_evidence_id: str = Field("", max_length=80)
 
@@ -38,7 +38,7 @@ def read_json(path: Path, *, limit=2_000_000):
 def load_scenario(path: Path) -> ScenarioAsset:
     data = read_json(path, limit=256_000)
     if isinstance(data, dict) and "schema_version" not in data and "scenario" not in data:
-        data = {"scenario": data}  # Existing plain PlayScenario files remain usable.
+        data = {"scenario": data}  # Existing plain scenario files remain usable.
     return ScenarioAsset.model_validate(data)
 
 
@@ -46,7 +46,7 @@ def export_scenario(report_path: Path, destination: Path) -> ScenarioAsset:
     report = read_json(report_path)
     if not isinstance(report, dict) or report.get("ok") is not True or not report.get("scenario"):
         raise ValueError("只能从已通过且包含 scenario 的试玩记录导出场景")
-    asset = ScenarioAsset(scenario=PlayScenario.model_validate(report["scenario"]),
+    asset = ScenarioAsset(scenario=report["scenario"],
                           source_revision=report.get("revision", ""), source_evidence_id=report.get("id", ""))
     destination.parent.mkdir(parents=True, exist_ok=True)
     with destination.open("x", encoding="utf-8", newline="\n") as stream:
@@ -73,7 +73,7 @@ def source_revision(root: Path) -> str:
     return digest.hexdigest()
 
 
-async def replay_scenario(browser: str, game: Path, asset_path: Path, output: Path) -> dict:
+async def replay_scenario(browser: str, game: Path, asset_path: Path, output: Path, *, production=False) -> dict:
     game, output = game.resolve(), output.resolve()
     if not (game / "index.html").is_file():
         raise ValueError("游戏目录缺少 index.html")
@@ -82,7 +82,7 @@ async def replay_scenario(browser: str, game: Path, asset_path: Path, output: Pa
     asset = load_scenario(asset_path)
     revision = source_revision(game)
     output.mkdir(parents=True, exist_ok=False)
-    result = await run_scenario(browser, game, output, asset.scenario)
+    result = await run_scenario(browser, game, output, asset.scenario, production=production)
     result.update(scenario=asset.scenario.model_dump(), revision=revision, source_revision=asset.source_revision,
                   kind="standalone_playtest", evidence_scope="standalone")
     if source_revision(game) != revision:
@@ -100,7 +100,7 @@ def compare_performance(before: dict, after: dict) -> dict:
         for field in ("scenario", "performance", "capture_environment"):
             if not isinstance(report.get(field), dict):
                 raise ValueError(label + "报告缺少对象字段 " + field)
-        PlayScenario.model_validate(report["scenario"])
+        ReplayScenario.model_validate(report["scenario"])
         for field in ("frames", "metrics", "metric_deltas", "environment"):
             if field in report["performance"] and not isinstance(report["performance"][field], dict):
                 raise ValueError(label + "性能字段必须是对象：" + field)

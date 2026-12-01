@@ -7,11 +7,12 @@ import subprocess
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from .adapters import AgentRuntimeError
 from .agent import AgentResult
 from .codex_app_server import CodexAppServerError, CodexAppServerRpcError, CodexAppServerTransport
 
 
-class JiuwenSwarmAcpError(RuntimeError):
+class JiuwenSwarmAcpError(AgentRuntimeError):
     """A JiuwenSwarm ACP process or request failed."""
 
 

@@ -4,7 +4,8 @@ import { applyTemplateParameters, canvasStatus, parameterKey, templateParameters
 import { hasItems, newId } from '../canvas'
 import { resolveReference } from '../canvas-rules'
 import { availablePluginTemplates, pluginTemplateDoc } from '../canvas-plugin-templates'
-import type { CanvasDoc, CanvasNode, Plugin, Skill } from '../types'
+import { componentReferenceNode, hasComponentReference } from '../game-components'
+import type { CanvasDoc, CanvasNode, InstalledGameComponent, Plugin, Skill } from '../types'
 import Modal from './Modal'
 
 const KEY = 'ruojing.canvasTemplates.v1'
@@ -26,6 +27,7 @@ export default function CanvasLibrary(p: Props) {
   const [exposed, setExposed] = useState<Set<string>>(new Set()), [values, setValues] = useState<Record<string, string>>({})
   const [searchLimit, setSearchLimit] = useState(SEARCH_PAGE_SIZE)
   const [plugins, setPlugins] = useState<Plugin[]>([]), [loadingPlugins, setLoadingPlugins] = useState(false)
+  const [gameComponents, setGameComponents] = useState<InstalledGameComponent[]>([]), [componentError, setComponentError] = useState('')
   const [skills, setSkills] = useState<Skill[]>([])
   const [pluginError, setPluginError] = useState('')
   const loadPlugins = useCallback(async () => {
@@ -34,6 +36,12 @@ export default function CanvasLibrary(p: Props) {
     catch (failure) { setPluginError(errMsg(failure)) } finally { setLoadingPlugins(false) }
   }, [])
   useEffect(() => { void loadPlugins() }, [loadPlugins])
+  useEffect(() => {
+    let live = true
+    api.projectGameComponents(p.pid).then(items => { if (live) setGameComponents(items) })
+      .catch(failure => { if (live) setComponentError(errMsg(failure)) })
+    return () => { live = false }
+  }, [p.pid])
   const pluginTemplates = availablePluginTemplates(plugins, skills)
   const file = useRef<HTMLInputElement>(null)
   const chosen: CanvasDoc = { version: 1, nodes: p.doc.nodes.filter(n => p.selection.has(n.id)), edges: p.doc.edges.filter(e => p.selection.has(e.from) && p.selection.has(e.to)), removed: [], viewport: null }
@@ -71,6 +79,21 @@ export default function CanvasLibrary(p: Props) {
       {pluginTemplates.map(({ id, plugin, preset, ready }) => <div className="cv-library-row" key={id}><span title={preset.description}>{preset.name}<small className="muted"> · {plugin.name}{!ready ? '（所需 Skill 已停用或已删除）' : ''}</small></span><button disabled={busy || !ready} onClick={() => void prepare(pluginTemplateDoc(plugin, preset), preset.name)}>预览插入</button></div>)}
       {!loadingPlugins && !pluginTemplates.length && !pluginError && <p className="cv-hint">暂无插件模板。可在「生态开发」创建技能插件包并安装。</p>}
       {pluginError && <p className="cv-workbench-error" role="alert">{pluginError}</p>}
+    </section>
+    <section className="cv-plugin-templates"><h3>已安装游戏组件</h3>
+      <p className="cv-hint">插入组件引用后，画布上的玩法设计会带上组件接口、源码位置和关联特效。</p>
+      {gameComponents.map(component => {
+        const exists = hasComponentReference(p.doc, component)
+        return <div className="cv-library-row" key={`${component.id}@${component.version}`}>
+          <span>{component.name}<small className="muted"> · {component.id}@{component.version}</small></span>
+          <button className="btn" disabled={exists || p.doc.nodes.length >= 400}
+            onClick={() => p.insert({ version: 1, nodes: [componentReferenceNode(component)], edges: [], removed: [], viewport: null })}>
+            {exists ? '画布已有引用' : '插入引用'}
+          </button>
+        </div>
+      })}
+      {!gameComponents.length && !componentError && <p className="cv-hint">当前项目还没有安装组件。</p>}
+      {componentError && <p className="cv-workbench-error" role="alert">{componentError}</p>}
     </section>
     <section><h3>画布导入 / 导出</h3><div className="cv-workbench-actions"><button className="btn" onClick={() => downloadCanvas(p.doc,'规则画布')}>导出完整画布</button><button className="btn" disabled={busy} onClick={() => file.current?.click()}>导入 JSON</button></div>
       <input ref={file} hidden type="file" accept=".json,application/json" onChange={e => { const selected = e.target.files?.[0]; e.target.value = ''; if (!selected) return; if (selected.size > 1_000_000) { setError('文件不能超过 1 MB'); return } void selected.text().then(text => { const raw = JSON.parse(text); return prepare(raw.doc ?? raw, selected.name, raw.parameters) }).catch(e => setError(errMsg(e))) }} />

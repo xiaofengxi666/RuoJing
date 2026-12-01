@@ -49,8 +49,12 @@ def workflow_stages(delivery="glb"):
     return ALL_STAGES if delivery == "vrm" else STAGES
 
 
-def stage_spec(stage, route="refined"):
+def stage_spec(stage, route="refined", *, imported_parts=False):
     spec = STAGE_MAP[stage]
+    if imported_parts and stage == "materials":
+        return {**spec, "title": "分件装配", "short": "分件装配", "requires": [],
+                "description": "标记部件与覆盖关系，多视角检查贴合和材质，再确认装配模型。",
+                "checks": ["已从正面、侧面和背面检查装配轮廓", "已核对素体、衣物和配饰的层次与贴合", "已检查材质、UV 和内嵌贴图"]}
     if route == "refined" or stage in {"references", "candidates"}:
         return spec
     descriptions = dict(materials="拼装已选头身并整理材质，交付贴图内嵌的 GLB。工程文件可选。",
@@ -84,7 +88,8 @@ INSTRUCTIONS = {
 
 def stage_prompt(version, stage, attempt, inputs, game_dir):
     from .character_methods import default_method, EXPORT_NOTES, METHOD_MAP, REPAIR_NOTE, TOOLS
-    spec = STAGE_MAP[stage]
+    imported_parts = bool(version.get("source_model_id"))
+    spec = stage_spec(stage, imported_parts=imported_parts)
     method = METHOD_MAP[attempt.get("method") or default_method(version, stage)]
     tool = attempt.get("tool", method["tool"])
     output_dir = f"character-studio/{version['id']}/{stage}/{attempt['id']}"
@@ -106,6 +111,11 @@ def stage_prompt(version, stage, attempt, inputs, game_dir):
         instruction += f" 所选工具：{TOOLS[tool]}。工程文件可选；如提供，提交 project_file={{tool,path}}，路径相对于 game 目录。切换工具从已确认 GLB 继续，不沿用其他工具的工程。"
         if tool in EXPORT_NOTES and stage != "avatar":
             instruction += " 导出设置：" + EXPORT_NOTES[tool] + (REPAIR_NOTE if stage in {"proportions", "rigging", "animation"} else "")
+    if imported_parts and stage == "materials":
+        instruction = ("从 current_edit 的分件 GLB 或对应 Blender 工程副本继续。用清单中的部件 ID 和问题位置找准网格，"
+                       "只对反馈指定的部件做位移、旋转、缩放、局部变形或删面。素体及其他部件锁定，禁止生成替换网格。"
+                       "保留各部件名称、贴图、UV 和自定义属性 ruojing_part_id、ruojing_part_role、ruojing_part_covers。"
+                       "在 Blender 的 GLB 导出中开启 Custom Properties。结合已有参考图，记录处理过的视角与尚需人工确认的问题。")
     targets = attempt.get("target_slots", [])
     slots = [s for s in spec["slots"] if not targets or s["id"] in targets]
     if targets:

@@ -1,0 +1,95 @@
+{
+  "schema_version": 1,
+  "id": "merge-drop",
+  "created_at": "2026-12-01T00:00:00+08:00",
+  "engine": "web",
+  "dimension": "2d",
+  "name": "萌兽合成乐",
+  "description": "把萌兽丢进箱子，两只相同的碰到就合成更大的一只，从小老鼠一路合到大象。三关目标越来越大，前两关限投放次数，堆过红线太久就溢出失败。支持桌面键鼠与手机触屏。",
+  "tags": [
+    "合成",
+    "物理",
+    "休闲",
+    "2D"
+  ],
+  "instructions": "移动鼠标瞄准、点击放下，或方向键瞄准、空格放下，Q 交换下一只，P 或 Esc 暂停。手机按住拖动瞄准，松手放下。",
+  "customizations": [],
+  "source": {
+    "kind": "builtin",
+    "project_id": "merge-drop",
+    "project_name": "萌兽合成乐",
+    "version_id": "merge-drop",
+    "run_id": null,
+    "accepted": false,
+    "revision": "ec0161e20053112379bdc628b52c31f6858edad74d19699ff3bef6b6679dc8ba"
+  },
+  "skills": [],
+  "example": {
+    "summary": "合成掉落：同级萌兽相撞合体，三关冲刺猫咪、熊猫和狮子，小心溢出。",
+    "accent": "#ffa53d",
+    "icon": "🐼",
+    "product": {
+      "title": "萌兽合成乐 · 完整版",
+      "description": "解锁第三关「地狱」：投放不限，冲刺狮子与终极大象。试玩版开放前两关。",
+      "price_cents": 300,
+      "support": "示例商品，请替换为你的售后联系方式"
+    }
+  },
+  "files": {
+    "index.html": {
+      "hash": "937e0b7be9282e003cd47a2c9c754ac6eab6124878e0ab2dcaa5513cbd349c65",
+      "size": 2819
+    },
+    "playtests/rules.json": {
+      "hash": "d32e1b265a8a55caa42f0cde78227d964087bee0e1d5341914ba061aafa05e47",
+      "size": 18188
+    },
+    "README.md": {
+      "hash": "cdb65f9b119bdd6a092bbce469b5bcb2a927fb6ab4d4d4bae6001de4cd7e9ccb",
+      "size": 1521
+    },
+    "src/audio.js": {
+      "hash": "4d7c6330ea400adddf519d04b05a5bdcd92a2556ab9f26b9c27405b024a83ec7",
+      "size": 985
+    },
+    "src/config.js": {
+      "hash": "1d4118057c1d281bd3eced4eb3f8db96361d54c00f8a19a6fba50e76c4b88c23",
+      "size": 126
+    },
+    "src/main.js": {
+      "hash": "f1c158fb38a19a353fe53dc0acf30daefd0097d416bbfd8c8e52dc7aba0add32",
+      "size": 15100
+    },
+    "src/rules.js": {
+      "hash": "5f6ce5e39f353e0759581ce54dd7b736d22d0222514291e1cecc34dd779d3039",
+      "size": 10278
+    },
+    "style.css": {
+      "hash": "e6e4586616d4560f37a3a19dd2a546a4093ddca4e913a8952d34d7e6c1ff6322",
+      "size": 5322
+    }
+  },
+  "entry": "index.html",
+  "cover": {
+    "hash": "b43827873832d9017921f3874f53807e47589a1fc8c8af2e187612162304d95b",
+    "size": 14664
+  },
+  "controls": "移动鼠标瞄准、点击放下，或方向键瞄准、空格放下，Q 交换下一只，P 或 Esc 暂停。手机按住拖动瞄准，松手放下。",
+  "translations": {
+    "en": {
+      "name": "Critter Merge",
+      "description": "Drop critters into a box; two of the same kind merge into the next size, from mouse to elephant. Three levels with bigger targets and drop limits. Don't overflow.",
+      "controls": "Move the mouse to aim and click to drop, or use arrows and Space. Q swaps the next critter, P or Esc pauses. On mobile, drag to aim and release to drop."
+    }
+  },
+  "playtests": {
+    "desktop": {
+      "hash": "531c60f7b10f4947319228f83af4efafc029dd5f21d3bd4b62864567a6c359ba",
+      "size": 2919
+    },
+    "mobile": {
+      "hash": "db157dfbe51f0b056ecd098e093624a2e2669a9126a1b411aacf72947da40ca7",
+      "size": 2918
+    }
+  }
+}

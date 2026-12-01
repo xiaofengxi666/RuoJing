@@ -50,12 +50,15 @@
 .cw-progress small { font-size:10px; color:#9b8aa7; }
 .cw-stages { display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); padding:0 24px 16px; gap:7px; flex-shrink:0; }
 .cw-stages[data-vrm=true] { grid-template-columns:repeat(7,minmax(0,1fr)); }
+.cw-stages[data-parts=true] { grid-template-columns:repeat(4,minmax(0,1fr)); }
+.cw-stages[data-parts=true][data-vrm=true] { grid-template-columns:repeat(5,minmax(0,1fr)); }
 .cw-avatar-settings { border-top:1px solid #523b61; padding-top:16px; margin-top:16px; }
 .cw-avatar-settings fieldset { border:0; padding:0; margin:0; display:flex; flex-direction:column; gap:10px; }
 .cw-avatar-settings .cw-toggle { flex-direction:row; align-items:center; font-size:11px; }
 .cw-avatar-report p { font-size:11px; overflow-wrap:anywhere; }
 @media(max-width:1100px) { .cw-stages[data-vrm=true] { grid-template-columns:repeat(4,minmax(0,1fr)); } }
 @media(max-width:800px) { .cw-stages[data-vrm=true] { grid-template-columns:repeat(3,minmax(0,1fr)); } }
+@media(max-width:650px) { .cw-stages[data-parts=true], .cw-stages[data-parts=true][data-vrm=true] { grid-template-columns:repeat(2,minmax(0,1fr)); } }
 .cw-stages button { justify-content:flex-start; background:#1d1824; border-color:#32283d; padding:11px 12px; gap:10px; }
 .cw-stages button[aria-current=step] { background:#34243f; border-color:#9b74b6; }
 .cw-stages button[data-status=locked] { color:#84758e; }
@@ -115,6 +118,7 @@
 .cw-execution-strip i[data-running=true] { background:#a0d5ba; box-shadow:0 0 7px #a0d5ba66; }
 .cw-execution-strip button { font-size:10px; padding:4px 9px; }
 .cw-panel-tabs { display:grid; grid-template-columns:repeat(4,1fr); gap:3px; border-bottom:1px solid #4b3859; padding-bottom:10px; margin-bottom:18px; }
+.cw-panel-tabs[data-parts=true] { grid-template-columns:repeat(5,minmax(0,1fr)); }
 .cw-panel-tabs button { padding:8px 4px; border-color:transparent; background:transparent; font-size:10px; position:relative; }
 .cw-panel-tabs button[aria-selected=true] { background:#493455; border-color:#77518e; color:#eed8fd; }
 .cw-panel-tabs i { width:5px; height:5px; background:#e8b188; border-radius:50%; }

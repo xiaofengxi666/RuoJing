@@ -1,9 +1,31 @@
 """Request classification, deterministic production plans, and their acceptance criteria."""
+import re
+
 from ..acceptance import normalize_contract
 from ..capabilities import engineer_for
 from .production_routes import blender_criterion, blender_model_task, route_prompt
 
-CAPABILITY_LABELS = {"image": "图像生成", "model3d": "生成式 3D", "blender": "Blender"}
+CAPABILITY_LABELS = {"image": "图像生成", "model3d": "生成式 3D", "blender": "Blender", "music": "背景音乐生成", "sfx": "音效生成"}
+
+
+_WEB_PLANNING_SIGNALS = re.compile(
+    r"(?<!第)(?:多|若干|[两二三四五六七八九十百]+|[2-9]|\d{2,})\s*(?:个|道)?\s*(?:关卡|关(?!闭|注|系)|场景联动)"
+    r"|\b(?:multi|two|three|four|[2-9]|\d{2,})[- ](?:levels?|stages?)\b"
+    r"|跨系统|多系统联动|组合结算|卡牌连锁|复杂规则|资产联动|\bcross[- ]system\b", re.I)
+
+
+def needs_web_planning(prompt: str) -> bool:
+    """Detect explicitly requested scope, ignoring references to existing or excluded features."""
+    for clause in re.split(r"[。！？；;，,\n]", prompt.casefold()):
+        if re.match(r"\s*(?:只|仅)?(?:修复|修正|调整|微调|重命名|修一下|fix\b|rename\b|tweak\b)", clause):
+            continue
+        for signal in _WEB_PLANNING_SIGNALS.finditer(clause):
+            prefix = clause[:signal.start()]
+            if re.search(r"(?:不需要|无需|不要|不做|不改|已有|现有|仅调整|只改|只修|仅修改|"
+                         r"\b(?:existing|without|skip|only fix|only change)\b)[^，。；]{0,16}$", prefix):
+                continue
+            return True
+    return False
 
 
 def direct_plan(project: dict, prompt: str, *, presentation: bool, production_route: str = "auto",
@@ -63,7 +85,7 @@ def direct_plan(project: dict, prompt: str, *, presentation: bool, production_ro
     ], acceptance=normalize_contract(contract, project["engine"]))
 
 
-def default_plan(project: dict, prompt: str) -> dict:
+def default_plan(project: dict, prompt: str, *, production=None) -> dict:
     engineer = engineer_for(project["engine"])
     if is_model_asset_request(prompt):
         return model_asset_plan(project, prompt)
@@ -88,7 +110,7 @@ def default_plan(project: dict, prompt: str) -> dict:
              "instructions": "engine_validate 编译与静态检查通过、engine_run 浏览器冒烟通过；play_game 实际试玩核心循环，"
                              "需要画面证据时 review_playtest；区分编译诊断与运行时错误，提交 report_qa。"}]}
     if project["engine"] == "web":
-        return {"summary": "网页游戏：玩法与视觉设计 → 音效制作 → 完整实现 → 按所选质量打磨与验收", "tasks": [
+        plan = {"summary": "网页游戏：玩法与视觉设计 → 音效制作 → 完整实现 → 按所选质量打磨与验收", "tasks": [
             {"id": "design", "role": "designer", "title": "玩法与视觉设计", "depends_on": [],
              "instructions": f"根据需求与本次质量标准编写 GDD.md，包含核心循环、操作、胜负、视觉规范、难度与验收清单：{prompt}",
              "required_artifacts": ["GDD.md"]},
@@ -98,12 +120,29 @@ def default_plan(project: dict, prompt: str) -> dict:
                              "只负责音频模块，交由工程师接入玩法；用户要求静音时保留无声接口并说明。",
              "required_artifacts": ["src/audio.js", "AUDIO.md"]},
             {"id": "build", "role": engineer, "title": "实现完整网页游戏", "depends_on": ["design", "audio"],
-             "instructions": "先读 GDD 和现有代码，实现需求中的玩法。复用已导入资产，缺少资源时用程序化美术；"
-                             "无需依赖未配置的图像或建模服务。按 AUDIO.md 接入音效模块与静音控制。"
+             "instructions": "先读 GDD 和现有代码，实现需求中的玩法。先复用已导入资产并查项目与内置素材库，"
+                             "仍缺少且无已配置的图像或建模服务时才用程序化美术，并在 README 写明哪些素材为程序化及原因。按 AUDIO.md 接入音效模块与静音控制。"
                              "完成键盘/触控、开始/结算/重开、暂停与适配，自测并修复。",
              "required_artifacts": ["index.html", "src/main.js", "style.css"]},
             {"id": "qa", "role": "qa", "title": "质量与可玩性验收", "depends_on": ["build"],
              "instructions": "对照本次质量标准、用户需求与 GDD 检查工程，执行校验和运行，读取错误并提交 report_qa。"}]}
+        if production:
+            design, audio, build, qa = plan["tasks"]
+            design["instructions"] += "先确定可玩的代表片段、P0 素材槽；成品档位按说明提供 STYLE.md、设计契约与断言 ID。"
+            audio["instructions"] = ("写 src/audio.js 和 AUDIO.md，导出可由玩法调用的 createAudio()。音乐和音效槽已配置时用 generate_game_audio 补齐，"
+                "失败记录原因并用共享模块的 WebAudio。静音按用户要求执行。"
+                "把两路音频挂到同一个静音控制，约定事件与初始化接口。")
+            build["depends_on"] = ["design"]
+            build["instructions"] = ("先用已有素材与共享模块完成可玩代表片段。遵循 GDD、STYLE、参数、资产和试玩契约，"
+                "从 assets 读取真实素材，导入 src/audio.js 的 createAudio()，音乐与事件音共用静音。"
+                "音频和美术并行产出时先按约定路径编写加载逻辑。")
+            if production["capabilities"].get("image"):
+                plan["summary"] = "网页游戏：设计 → 美术、音频与玩法并行 → 一次接入 → 成品验收"
+                plan["tasks"].insert(-1, dict(id="art", role="artist", title="制作玩法主素材", depends_on=["design"],
+                    instructions="先查项目与 CC0 库。按 STYLE.md 的统一画风并行生成仍缺的主角、背景、目标和 UI 并导入 GDD 约定的路径。"))
+                qa["depends_on"].append("art")
+            qa["depends_on"].append("audio")
+        return plan
     art = "modeler" if project["dimension"] == "3d" else "artist"
     return {"summary": "默认流程：策划 → 美术与音效 → 程序接入 → 测试", "tasks": [
         {"id": "design", "role": "designer", "title": "游戏设计文档", "depends_on": [],

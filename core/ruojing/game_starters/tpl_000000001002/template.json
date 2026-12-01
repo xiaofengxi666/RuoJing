@@ -1,0 +1,106 @@
+{
+  "schema_version": 1,
+  "id": "tpl_000000001002",
+  "created_at": "2026-11-30T00:00:00+08:00",
+  "name": "雨滴织谱",
+  "description": "读出玻璃窗上的雨谱，再用三种音高复现三段逐渐加长的乐句。",
+  "instructions": "motifs 定义每段音符顺序。声音由 Web Audio 生成，音名和位置用于读谱。",
+  "tags": [
+    "竖屏记忆",
+    "竖屏"
+  ],
+  "customizations": [],
+  "engine": "web",
+  "dimension": "2d",
+  "source": {
+    "kind": "builtin",
+    "project_id": "ruojing-builtins",
+    "project_name": "若境内置游戏模板",
+    "version_id": "tpl_000000001002",
+    "run_id": null,
+    "revision": "9cbaf6134b2e67465ebd6d9846d30c15654f7ddf9217a479469a4b41dec7e8c8",
+    "accepted": false
+  },
+  "files": {
+    "DESIGN.md": {
+      "hash": "6c5ee9bae34729177165b1f648c9d8fd4527237c7c2baad269a0801c4abfa5c4",
+      "size": 546
+    },
+    "PLAN.md": {
+      "hash": "35aa9522f8218b3aae1069f73b080bd7b65ca9db8fdfb3e331e3183982adefdd",
+      "size": 570
+    },
+    "STYLE.md": {
+      "hash": "9882d4509cde41da7432583be38fda4a84cfec4e811dd04cdb1a47bdac1a9836",
+      "size": 169
+    },
+    "assets/rain-window.svg": {
+      "hash": "3bc7e3272b7a328eb285acaa117de95957721693ae8e17aba235c81bea38f8d9",
+      "size": 953
+    },
+    "game-assets.json": {
+      "hash": "7c0ba6f9c129b19f7809e7c423d2318e412581f6c619be7c4a863c386dacd63e",
+      "size": 486
+    },
+    "game-design.json": {
+      "hash": "964d5160886944e5e7b95a272e65047cea890b21bfbb2d3da19ef03afc24bbe4",
+      "size": 980
+    },
+    "index.html": {
+      "hash": "d46d0a4c819aa95c394d43110048fa47b4598e22ee632700556c4ab4ba232065",
+      "size": 691
+    },
+    "playtests/strategies.json": {
+      "hash": "8aae5539da3bdbeec3fa0a3f46e0677a3e746afaff1ebedc418783342cfd8394",
+      "size": 1527
+    },
+    "src/main.js": {
+      "hash": "337ea072026a31f7a561f56f7a74d3978ff46239b9425130219026af1730cb82",
+      "size": 3309
+    },
+    "style.css": {
+      "hash": "d347bc83154a64dcb5b1439d3bfe425071a1ee3a88055b3883f6852ef565cb88",
+      "size": 198
+    },
+    "tuning.json": {
+      "hash": "853aac978645c59f5aa148bae3c9e1a39bf9c66bb02b933e226fae00650ecf04",
+      "size": 693
+    },
+    "vendor/ruojing-production.js": {
+      "hash": "01cbbb9146b3a8175954e507664e047d086b0ccc1e2c584ab178e682f2cd4dff",
+      "size": 4880
+    },
+    "vendor/ruojing-starters/game.css": {
+      "hash": "709663d15476fc1c355d172bceaed95a270e69f4b657b6c57febaf7efe44c772",
+      "size": 3902
+    },
+    "vendor/ruojing-starters/game.js": {
+      "hash": "034da3de52a47046e298e079243239231edec2ca6784e9f7c5e0ff6f9f59105e",
+      "size": 5453
+    }
+  },
+  "skills": [],
+  "entry": "index.html",
+  "cover": {
+    "hash": "c45bc48725c9d6de82ddb7b9fbfba5571a2b2d5016a308d2ee7c6976ce476b7f",
+    "size": 14810
+  },
+  "controls": "点击开始回奏，用三个音高按钮作答。空格切换到回奏，1、2、3 输入音高。",
+  "translations": {
+    "en": {
+      "name": "Rain Score",
+      "description": "Read the rain score and echo three phrases that grow longer.",
+      "controls": "Tap Echo, then use the three note buttons. Space starts an echo, and 1–3 play the notes."
+    }
+  },
+  "playtests": {
+    "desktop": {
+      "hash": "a98a276e77ad4f95ebd799556fe88bc03d6eb3a7c5ae7fb878d3a87ebf3ce11c",
+      "size": 3356
+    },
+    "mobile": {
+      "hash": "637749842353ca2b77c050c2f77b0f37fe5b9cba803c9dc4acc84fd2021f9ca4",
+      "size": 3448
+    }
+  }
+}

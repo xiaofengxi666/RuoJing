@@ -1,22 +1,11 @@
-(() => {
-  'use strict'
+import { createState, fare, rules, step } from './rules.js'
 
-  const rules = {
-    startingTickets: 2,
-    baseFare: 3,
-    expandedFare: 5,
-    upgradeQuotes: [5, 4],
-    voyages: 4,
-    inspectAfter: 3,
-    target: 11,
-  }
+{
   const byId = id => document.getElementById(id)
-  const newShip = () => ({ balance: rules.startingTickets, opening: rules.startingTickets, spent: 0, expanded: false })
-  const fare = ship => ship.expanded ? rules.expandedFare : rules.baseFare
-  let book
+  let book = createState()
 
   function startBook(price) {
-    book = { price, phase: 'dock', saving: newShip(), freight: newShip(), rows: [], checkpoint: null }
+    book = step(book, { type: 'restart', price })
     render(`两船各领 ${rules.startingTickets} 枚工票。出港运货，回港才收运费。`)
   }
 
@@ -31,19 +20,8 @@
       render(`还差 ${book.price - ship.balance} 枚工票。可以先完成一趟免费运输。`)
       return
     }
-    ship.balance -= book.price
-    ship.spent += book.price
-    ship.expanded = true
-    render(`已付 ${book.price} 枚，本趟返港起领取 ${fare(ship)} 枚运费。`)
-  }
-
-  function settle(ship) {
-    const income = fare(ship)
-    ship.balance += income
-    const entry = { opening: ship.opening, spent: ship.spent, income, closing: ship.balance }
-    ship.opening = ship.balance
-    ship.spent = 0
-    return entry
+    book = step(book, 'purchase')
+    render(`已付 ${book.price} 枚，本趟返港起领取 ${fare(book.freight)} 枚运费。`)
   }
 
   function sail() {
@@ -51,18 +29,13 @@
       startBook(book.price)
       return
     }
-    if (book.phase === 'dock') {
-      book.phase = 'sea'
+    book = step(book, 'sail')
+    if (book.phase === 'sea') {
       render('两船在途，工票还未到账。')
       return
     }
-    const row = { saving: settle(book.saving), freight: settle(book.freight) }
-    book.rows.push(row)
+    const row = book.rows.at(-1)
     const completed = book.rows.length
-    if (completed === rules.inspectAfter) {
-      book.checkpoint = { saving: row.saving.closing, freight: row.freight.closing }
-    }
-    book.phase = completed === rules.voyages ? 'complete' : 'dock'
     render(`第 ${completed} 趟返港。存钱船到账 ${row.saving.income} 枚，扩容船到账 ${row.freight.income} 枚。`)
   }
 
@@ -138,4 +111,10 @@
     saving: book.saving.balance, freight: book.freight.balance, expanded: book.freight.expanded,
     checkpoint: book.checkpoint && { ...book.checkpoint },
   })
-})()
+  window.__ruojingSelfTests = () => [
+    { name: '两船余额非负', passed: book.saving.balance >= 0 && book.freight.balance >= 0 },
+    { name: '流水收支相符', passed: book.rows.every(row => Object.values(row).every(
+      e => e.opening - e.spent + e.income === e.closing)) },
+    { name: '第三趟封存验票', passed: Boolean(book.checkpoint) === (book.rows.length >= rules.inspectAfter) },
+  ]
+}

@@ -1,7 +1,6 @@
 // 把 core 和 Blender 实时插件复制到 desktop/.stage，供 tauri build 作为资源打包。
 // 开发目录里有测试临时目录、浏览器验收的 Chrome 配置等，不能进入安装包，所以只复制白名单内容。
 import { spawnSync } from 'node:child_process'
-import { createHash } from 'node:crypto'
 import { cpSync, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -15,8 +14,11 @@ const blenderStage = path.join(desktop, '.stage', 'dsh-blender-plugin')
 const blenderMcp = path.join(desktop, '..', 'integrations', 'mcp-for-blender')
 const blenderMcpStage = path.join(desktop, '.stage', 'mcp-for-blender')
 const nodeStage = path.join(desktop, '.stage', 'node', 'node.exe')
+const python = path.join(desktop, 'python-runtime', 'python.exe')
 const INCLUDE = ['ruojing', 'benchmarks', 'requirements.txt', 'pyproject.toml']
 const SKIP = new Set(['__pycache__', '.pytest_cache', 'tmp'])
+
+if (!existsSync(python)) throw Error('缺少内置 Python，请先运行 npm run prepare:python')
 
 // Bundled projects cannot fall back to the developer's web/node_modules.
 const threeBundle = path.join(core, 'ruojing', 'engines', 'vendor', 'three')
@@ -75,23 +77,27 @@ for (const entry of readdirSync(starters, { withFileTypes: true })) {
   if (!entry.isDirectory() || !/^tpl_[a-f0-9]{12}$/.test(entry.name)) continue
   const source = path.join(starters, entry.name)
   const target = path.join(stage, 'ruojing', 'game_starters', entry.name)
-  const manifest = path.join(source, 'template.json')
-  const { files } = JSON.parse(readFileSync(manifest, 'utf8'))
-  mkdirSync(target, { recursive: true })
-  copyFileSync(manifest, path.join(target, 'template.json'))
-  for (const [name, expected] of Object.entries(files)) {
+  const { files, playtests } = JSON.parse(readFileSync(path.join(source, 'template.json'), 'utf8'))
+  const packageFiles = ['template.json', 'cover.webp', ...Object.keys(playtests).map(device => `playtests/${device}.json`),
+    ...Object.keys(files).map(name => `game/${name}`)]
+  for (const name of packageFiles) {
     if (/[:\\]/.test(name) || name.split('/').some(part => !part || part === '.' || part === '..')) {
       throw Error(`模板文件路径无效：${entry.name}/${name}`)
     }
-    const data = readFileSync(path.join(source, 'game', name))
-    if (data.length !== expected.size || createHash('sha256').update(data).digest('hex') !== expected.hash) {
-      throw Error(`模板文件与清单不符：${entry.name}/${name}`)
-    }
-    const destination = path.join(target, 'game', name)
+    const from = path.join(source, name)
+    // 共享运行库已随 engines/vendor 暂存，由清单校验器核对实际使用的文件。
+    if (name.startsWith('game/') && !existsSync(from)) continue
+    const destination = path.join(target, name)
     mkdirSync(path.dirname(destination), { recursive: true })
-    writeFileSync(destination, data)
+    copyFileSync(from, destination)
   }
 }
+
+const catalog = spawnSync(python, ['-B', '-c',
+  'import sys; sys.path.insert(0, "."); from ruojing.template_catalog import main; raise SystemExit(main(["check"]))',
+], { cwd: stage, encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'], windowsHide: true })
+if (catalog.status !== 0) throw Error(`随包游戏清单校验失败：${catalog.error ?? catalog.status}`)
+console.log(`已校验 ${JSON.parse(catalog.stdout).templates.length} 份随包游戏清单`)
 
 if (!existsSync(blenderPlugin)) throw Error('缺少 integrations/dsh-blender-plugin')
 rmSync(blenderStage, { recursive: true, force: true })
@@ -160,8 +166,6 @@ mkdirSync(dslStage, { recursive: true })
 copyFileSync(dslBundle, path.join(dslStage, 'rjc.mjs'))
 
 // 用内置解释器预编译字节码（版本一致），省去用户首次启动时的编译时间。
-const python = path.join(desktop, 'python-runtime', 'python.exe')
-if (!existsSync(python)) throw Error('缺少内置 Python，请先运行 npm run prepare:python')
 const compiled = spawnSync(python, ['-m', 'compileall', '-q', '-j', '0', stage], { stdio: ['ignore', 'ignore', 'inherit'], windowsHide: true })
 if (compiled.status !== 0) throw Error(`预编译 core 失败，退出码 ${compiled.status}`)
 console.log(`core 已暂存并预编译到 ${path.relative(desktop, stage)}`)

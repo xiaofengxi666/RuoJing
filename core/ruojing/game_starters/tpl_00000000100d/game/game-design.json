@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "genre_signal": "三路风渠、风力、来潮和有限的风机组成小型塔防。",
+  "core_fun": "读波次的左右偏压，在功率有限时换布置，减少破盾损耗。",
+  "outcome": "完成三波且屏障尚存获胜，屏障归零则失守。",
+  "signature": "相邻风机可覆盖同一水渠，实际引流由布置和每波来潮相交决定。",
+  "climax": "第三波的偏东来潮检验前两轮积累的防线。",
+  "climax_label": "挡住第三轮逆潮",
+  "failure_conditions": [
+    {
+      "description": "启用西风机后已启动设备数错误",
+      "check_id": "primary_input"
+    },
+    {
+      "description": "清完末波后胜负没有反映屏障情况",
+      "check_id": "reach_conclusion"
+    },
+    {
+      "description": "重开没有恢复屏障强度",
+      "check_id": "restore_start"
+    }
+  ],
+  "tuning_ids": [
+    "fan_limit",
+    "shield_limit",
+    "fan_bonus",
+    "surge"
+  ]
+}

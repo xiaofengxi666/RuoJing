@@ -1,0 +1,40 @@
+{
+  "goal": "核对四泊位与三泊位两种排班：队首颜色决定上车，泊位停满且无同色车时停运，重开复原。",
+  "scope": "increment",
+  "web_coverage": {
+    "devices": [
+      "desktop",
+      "mobile"
+    ],
+    "areas": [
+      "start",
+      "controls",
+      "progress",
+      "ending",
+      "restart"
+    ]
+  },
+  "criteria": [
+    {
+      "id": "four_berths",
+      "method": "playtest",
+      "description": "四个泊位按参考路线十次派车送完 30 位游客",
+      "procedure": "使用 four-berths.json。核对上车人数 3、5、14、16、17、30，发车 10 辆，结算后重开复原。",
+      "regression": true
+    },
+    {
+      "id": "three_berths",
+      "method": "playtest",
+      "description": "三个泊位按车道顺序派车，第五次派车后停运",
+      "procedure": "使用 three-berths.json。核对 5/30 停运、队首黄衣、重开后保留 3 个泊位。",
+      "regression": true
+    },
+    {
+      "id": "rule_routes",
+      "method": "simulate",
+      "description": "离线规则路线与页面共用 src/rules.js",
+      "procedure": "运行 playtests/rules.json。reference 与 three-berths 收工，weak 停运于 5 人，idle 无状态变化。",
+      "regression": true
+    }
+  ]
+}

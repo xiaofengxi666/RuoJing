@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "slots": [
+    {
+      "id": "survey_compass",
+      "priority": "P0",
+      "kind": "image",
+      "path": "assets/survey-compass.svg",
+      "source": "original",
+      "license": "Apache-2.0",
+      "gameplay_label": "转动观测仪到下一方位"
+    }
+  ],
+  "fallbacks": {
+    "image": "内置原版使用随工程分发的主题素材。",
+    "music": "内置原版使用 WebAudio 循环配乐。",
+    "sfx": "内置原版使用 WebAudio 局内操作音。"
+  }
+}

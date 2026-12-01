@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "slots": [
+    {
+      "id": "spring_valve",
+      "priority": "P0",
+      "kind": "image",
+      "path": "assets/spring-valve.svg",
+      "source": "original",
+      "license": "Apache-2.0",
+      "gameplay_label": "转动泉眼旁的弯管"
+    }
+  ],
+  "fallbacks": {
+    "image": "内置原版使用随工程分发的主题素材。",
+    "music": "内置原版使用 WebAudio 循环配乐。",
+    "sfx": "内置原版使用 WebAudio 局内操作音。"
+  }
+}

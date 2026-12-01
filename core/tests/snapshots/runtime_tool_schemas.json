@@ -678,8 +678,154 @@
   },
   {
     "function": {
+      "description": "在 QuickJS 中重放 src/rules.js，检查终值和两次完整轨迹哈希。criterion_id 可绑定 simulate 验收项。兼容旧版浏览器 __ruojingRules。",
+      "name": "check_game_rules",
+      "parameters": {
+        "additionalProperties": false,
+        "properties": {
+          "criterion_id": {
+            "anyOf": [
+              {
+                "pattern": "^[a-z][a-z0-9_]{0,39}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "routes": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "actions": {
+                  "items": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "additionalProperties": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "boolean"
+                            },
+                            {
+                              "type": "integer"
+                            },
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "type": "object"
+                      }
+                    ]
+                  },
+                  "maxItems": 256,
+                  "type": "array"
+                },
+                "expect": {
+                  "maxProperties": 24,
+                  "minProperties": 1,
+                  "patternProperties": {
+                    "^[\\w-]+(?:\\.[\\w-]+)*$": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "boolean"
+                        },
+                        {
+                          "type": "integer"
+                        },
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "propertyNames": {
+                    "maxLength": 120,
+                    "minLength": 1
+                  },
+                  "type": "object"
+                },
+                "name": {
+                  "maxLength": 80,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "repetitions": {
+                  "anyOf": [
+                    {
+                      "items": {
+                        "maximum": 8192,
+                        "minimum": 1,
+                        "type": "integer"
+                      },
+                      "maxItems": 256,
+                      "type": "array"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null
+                }
+              },
+              "required": [
+                "name",
+                "actions",
+                "expect"
+              ],
+              "type": "object"
+            },
+            "maxItems": 12,
+            "minItems": 1,
+            "type": "array"
+          },
+          "seed": {
+            "maximum": 4294967295,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "seed",
+          "routes"
+        ],
+        "type": "object"
+      }
+    },
+    "type": "function"
+  },
+  {
+    "function": {
       "description": "按工程 MODEL_DELIVERY.json 检查已导入 GLB 的尺寸、原点、材质、碰撞代理和动画剪辑；需 Blender。运行引用由 play_game 另行核对。",
       "name": "check_model_delivery",
+      "parameters": {
+        "properties": {},
+        "type": "object"
+      }
+    },
+    "type": "function"
+  },
+  {
+    "function": {
+      "description": "检查当前完整 Web 游戏已采集的质量数据，返回每项门槛和缺失证据。",
+      "name": "check_production_quality",
       "parameters": {
         "properties": {},
         "type": "object"
@@ -752,6 +898,11 @@
                   "description": "仅负向输入检查：搭配 selector 与 state/unchanged 断言；目标不可交互时记录阻止原因，不派发输入，也不算实际操作成功",
                   "type": "boolean"
                 },
+                "burst": {
+                  "default": false,
+                  "description": "本步操作后连续抓取四帧并生成拼图，每条路线至多一组",
+                  "type": "boolean"
+                },
                 "button": {
                   "default": "left",
                   "description": "click 使用的鼠标键；right 按住 duration_ms 后松开",
@@ -813,6 +964,19 @@
                             "feedback"
                           ],
                           "type": "string"
+                        },
+                        "check_id": {
+                          "anyOf": [
+                            {
+                              "pattern": "^[a-z][a-z0-9_]{0,39}$",
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "default": null,
+                          "description": "设计契约硬性失败条件引用的断言 ID"
                         },
                         "criterion_id": {
                           "anyOf": [
@@ -901,6 +1065,26 @@
                   "maxLength": 120,
                   "minLength": 1,
                   "type": "string"
+                },
+                "purpose": {
+                  "anyOf": [
+                    {
+                      "enum": [
+                        "core",
+                        "peak",
+                        "climax",
+                        "mute",
+                        "muted_core",
+                        "unmute"
+                      ],
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "description": "成品验收证据标签。core、peak、climax 是局内动作或状态，其他标签用于实测音频"
                 },
                 "selector": {
                   "default": "",
@@ -1720,6 +1904,46 @@
   },
   {
     "function": {
+      "description": "使用已配置的音乐或音效服务生成 WAV、MP3 或 Ogg 到项目资产库。",
+      "name": "generate_game_audio",
+      "parameters": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "enum": [
+              "music",
+              "sfx"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "default": "",
+            "maxLength": 64,
+            "type": "string"
+          },
+          "prompt": {
+            "maxLength": 800,
+            "minLength": 3,
+            "type": "string"
+          },
+          "seconds": {
+            "default": 4,
+            "maximum": 45,
+            "minimum": 0.25,
+            "type": "number"
+          }
+        },
+        "required": [
+          "kind",
+          "prompt"
+        ],
+        "type": "object"
+      }
+    },
+    "type": "function"
+  },
+  {
+    "function": {
       "description": "调用图片生成后端生成游戏美术图（原画、精灵、贴图、UI、背景、图标），结果存入资产库。",
       "name": "generate_image",
       "parameters": {
@@ -1994,6 +2218,39 @@
         },
         "required": [
           "asset_id"
+        ],
+        "type": "object"
+      }
+    },
+    "type": "function"
+  },
+  {
+    "function": {
+      "description": "把指定 CC0 素材复制到当前工程 assets 目录并返回来源与许可。",
+      "name": "import_game_asset",
+      "parameters": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "maxLength": 80,
+            "minLength": 1,
+            "type": "string"
+          },
+          "target": {
+            "anyOf": [
+              {
+                "maxLength": 240,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        },
+        "required": [
+          "id"
         ],
         "type": "object"
       }
@@ -2305,6 +2562,11 @@
                   "description": "仅负向输入检查：搭配 selector 与 state/unchanged 断言；目标不可交互时记录阻止原因，不派发输入，也不算实际操作成功",
                   "type": "boolean"
                 },
+                "burst": {
+                  "default": false,
+                  "description": "本步操作后连续抓取四帧并生成拼图，每条路线至多一组",
+                  "type": "boolean"
+                },
                 "button": {
                   "default": "left",
                   "description": "click 使用的鼠标键；right 按住 duration_ms 后松开",
@@ -2366,6 +2628,19 @@
                             "feedback"
                           ],
                           "type": "string"
+                        },
+                        "check_id": {
+                          "anyOf": [
+                            {
+                              "pattern": "^[a-z][a-z0-9_]{0,39}$",
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "default": null,
+                          "description": "设计契约硬性失败条件引用的断言 ID"
                         },
                         "criterion_id": {
                           "anyOf": [
@@ -2454,6 +2729,26 @@
                   "maxLength": 120,
                   "minLength": 1,
                   "type": "string"
+                },
+                "purpose": {
+                  "anyOf": [
+                    {
+                      "enum": [
+                        "core",
+                        "peak",
+                        "climax",
+                        "mute",
+                        "muted_core",
+                        "unmute"
+                      ],
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "description": "成品验收证据标签。core、peak、climax 是局内动作或状态，其他标签用于实测音频"
                 },
                 "selector": {
                   "default": "",
@@ -2720,7 +3015,7 @@
           },
           "source": {
             "default": "game",
-            "description": "game 读取制作中的工程。template 读取跨引擎原版。quality 读取本次 Ultra 制作参考。参考路径 . 表示目录清单",
+            "description": "game 读取制作中的工程。template 读取跨引擎原版。quality 读取本次制作参考。参考路径 . 表示目录清单",
             "enum": [
               "game",
               "template",
@@ -3462,6 +3757,40 @@
   },
   {
     "function": {
+      "description": "搜索内置 CC0 游戏素材，返回 ID、用途、作者和许可。",
+      "name": "search_game_assets",
+      "parameters": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "model",
+                  "image",
+                  "audio"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "query": {
+            "default": "",
+            "maxLength": 120,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      }
+    },
+    "type": "function"
+  },
+  {
+    "function": {
       "description": "按平台查阅若境游戏开发知识库。支持中文制作主题、教程名和 API 名称，返回云端页面或官方文档链接。",
       "name": "search_game_wiki",
       "parameters": {
@@ -3695,6 +4024,7 @@
                           "enum": [
                             "engine_validate",
                             "engine_run",
+                            "simulate",
                             "playtest",
                             "visual_review",
                             "source_review",
@@ -3990,6 +4320,14 @@
                 "role": {
                   "description": "专家 id",
                   "type": "string"
+                },
+                "skill_ids": {
+                  "description": "按需指定本任务使用的技能 ID，从本轮已启用且适合接手专家的技能中选取。省略时沿用该专家的目录。",
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 20,
+                  "type": "array"
                 },
                 "title": {
                   "maxLength": 80,

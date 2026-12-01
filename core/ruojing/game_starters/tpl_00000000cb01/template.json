@@ -1,0 +1,205 @@
+{
+  "schema_version": 1,
+  "id": "tpl_00000000cb01",
+  "created_at": "2026-12-01T00:00:00+08:00",
+  "name": "雾潮突围",
+  "description": "竖屏 3D 跑道射击短局。小队沿雾中高架自动推进开火，左右换道选数值门让人数翻倍，射击加码门抬高数值，绕开半边尸群，途中两次三选一强化，终点击倒石巨人首领按剩余兵力评星。",
+  "instructions": "可直接试玩，也可交给小组改造。关卡设计先读 BALANCE.md，改动门、尸群或首领后重新穷举 64 种选门组合。工程师只改 src/rules.js 里的数据和规则，页面与离线规则路线共用这份代码；模型、场景、特效和音效都在 src/ 下用代码生成，没有外部素材。体验官在桌面、手机重走 playtests/ 下的两条路线，QA 按 playtests/acceptance.json 判定。低帧率设备会自动降低画质。",
+  "tags": [
+    "跑道射击",
+    "倍率门",
+    "3D 竖屏",
+    "首领战"
+  ],
+  "customizations": [
+    {
+      "key": "theme",
+      "label": "题材",
+      "description": "替换小队、尸群、首领模型和配色，规则不变。",
+      "default_value": "雾中高架与石巨人"
+    },
+    {
+      "key": "gates",
+      "label": "门与尸群",
+      "description": "调整门的数值、可射击加码上限和尸群规模，并重新穷举难度。",
+      "default_value": "6 道门、8 群尸潮"
+    },
+    {
+      "key": "upgrades",
+      "label": "强化池",
+      "description": "增删三选一强化或改变倍率。",
+      "default_value": "火力、速射、增援、防爆盾、破甲弹、远射"
+    },
+    {
+      "key": "stars",
+      "label": "星级线",
+      "description": "调整两星、三星所需的剩余兵力。",
+      "default_value": "150 / 400 人"
+    }
+  ],
+  "engine": "web",
+  "dimension": "3d",
+  "source": {
+    "kind": "builtin",
+    "project_id": "ruojing-builtins",
+    "project_name": "若境内置游戏模板",
+    "version_id": "tpl_00000000cb01",
+    "run_id": null,
+    "revision": "ebe80cfe270a3517e6410a84fac21f617e4acb5632d12782f5ab1aa3be154608",
+    "accepted": false
+  },
+  "files": {
+    "BALANCE.md": {
+      "hash": "3fb5237e696352c9d9648ba20cb4789f0bc10dfe8817cc8c3454642b0a103fa3",
+      "size": 3374
+    },
+    "index.html": {
+      "hash": "47d80e01142ee0f2fce614c79cc77aed0e64a240fdf6299ca7281e4fbc3f5aa2",
+      "size": 3211
+    },
+    "playtests/acceptance.json": {
+      "hash": "d0c58bd57b34c72021791a1ffcd687e3e21358dae786678374876a193fc44a28",
+      "size": 1331
+    },
+    "playtests/breakthrough.json": {
+      "hash": "2a43eabab05990797921a336d12bc294e03815ffe4b4a27efeed28a4e96decf9",
+      "size": 4199
+    },
+    "playtests/overrun.json": {
+      "hash": "7f2f43aa4ea3a12ac53faf77d5ff12230f2f99304782d0a7ebc5028d5af72781",
+      "size": 2151
+    },
+    "playtests/rules.json": {
+      "hash": "b67e427179f01b117213ad951835b762b7b3ae8ab294d35aa95f170efa4cc4a5",
+      "size": 1270
+    },
+    "src/actors.js": {
+      "hash": "3a3201a60bac24c3daaf04944f8f6fffe4bd5ddccadbb9234071a92d0122b5ee",
+      "size": 11748
+    },
+    "src/audio.js": {
+      "hash": "97203b7cd7ed50e60052a99159438508b98b60fcef96c99d677fa6165be72f27",
+      "size": 5695
+    },
+    "src/fx.js": {
+      "hash": "6efc3443c0d7ebd8a0c8f386d3c27d6334fba66a9e054214a236fa1e52ad93e1",
+      "size": 6235
+    },
+    "src/main.js": {
+      "hash": "edc28b021f954232a7777722cd8b30ad0cbec551ab975179bf7cda67a9bb51e7",
+      "size": 14655
+    },
+    "src/models.js": {
+      "hash": "6147aaaa4d77cb6000767433580542b23d3f2f357f5aadf79b6f61fafe9c9e1d",
+      "size": 4601
+    },
+    "src/rules.js": {
+      "hash": "4f4b667e102c2c48969b5e7296b156c840980db2f6fe9a3987606d7158c4a324",
+      "size": 9147
+    },
+    "src/scene.js": {
+      "hash": "a3b312eeeb4f8650f274f3f82e094e6ecc5e4661ce5c5b4266ad577d2ce6e698",
+      "size": 5231
+    },
+    "style.css": {
+      "hash": "b4347a9a2d504979e5b27ad19789810d2ea2d1151b7867353bcd0f38d3b9ae9d",
+      "size": 9933
+    },
+    "vendor/three/LICENSE": {
+      "hash": "bfe119ea4fd413f5f7ca3fcd63adb0c4a073ed39daa2fe7d3e6b769e21272601",
+      "size": 1081
+    },
+    "vendor/three/addons/postprocessing/EffectComposer.js": {
+      "hash": "4b8c855f28eed2570bed898adc0ab89c585a8a281ecb6d905c09d00697f9f50a",
+      "size": 8477
+    },
+    "vendor/three/addons/postprocessing/MaskPass.js": {
+      "hash": "7cd08eee9d5d6f5578beaddbdcbe9c384f6873810af27f22ab7db3ceeb127aa3",
+      "size": 4694
+    },
+    "vendor/three/addons/postprocessing/OutputPass.js": {
+      "hash": "f5b81c96e76b6b28b4b3ba8c41c4aeb982b1e03f3d82883242d951b2ab082fa2",
+      "size": 4029
+    },
+    "vendor/three/addons/postprocessing/Pass.js": {
+      "hash": "444b409c235ead986893c472e720da1b779a56985c7d10b279c7944b52bd61c5",
+      "size": 4218
+    },
+    "vendor/three/addons/postprocessing/RenderPass.js": {
+      "hash": "fd91229aacc5830e3984b0f2bdefcf566163ea028f4c1f1ab233fa6665a133ac",
+      "size": 4112
+    },
+    "vendor/three/addons/postprocessing/ShaderPass.js": {
+      "hash": "e2500a5913b26bbf5148ceaae644c6edcff06a18b01494ee37bf856353d2ab9d",
+      "size": 3228
+    },
+    "vendor/three/addons/postprocessing/UnrealBloomPass.js": {
+      "hash": "d92742959879b461f25348b2abddc7ca0d48527e7718340bcfa29fa771e2799a",
+      "size": 14388
+    },
+    "vendor/three/addons/shaders/CopyShader.js": {
+      "hash": "a33057d5ac91c43304c186ac0e8816e62bb2ed471d3a00ff3018dfd5c0389718",
+      "size": 729
+    },
+    "vendor/three/addons/shaders/LuminosityHighPassShader.js": {
+      "hash": "5044f780b6e6cf863947f64c36fe1587132f7fbe395ada863cd1e5f0388dcf1e",
+      "size": 1291
+    },
+    "vendor/three/addons/shaders/OutputShader.js": {
+      "hash": "353479f77a8d7e2629d49ccac9fc2f5dbfdda5442e0adf867b00377a2fcb0cb2",
+      "size": 1876
+    },
+    "vendor/three/three.core.js": {
+      "hash": "eb077d2417f61d3e6d9264c317cabc4ea35769ed6b0ab533067292a550784c20",
+      "size": 1403455
+    },
+    "vendor/three/three.module.js": {
+      "hash": "c8211c69345d2e9949dc7a8ac969380497aa0600a5a8ac6a459c8cd02dd9cb8a",
+      "size": 603113
+    }
+  },
+  "skills": [
+    {
+      "source_id": "fog-tide-balance",
+      "source_version": 1,
+      "name": "雾潮突围数值复验",
+      "description": "改动门、尸群、强化或首领后，重新核对难度分布与两条回归路线。",
+      "roles": [
+        "level_designer",
+        "systems_designer",
+        "web_engineer",
+        "playtester",
+        "qa"
+      ],
+      "engines": [
+        "web"
+      ],
+      "activation": "on_demand",
+      "enabled": true,
+      "instructions": "先读 BALANCE.md。改动 src/rules.js 的 gates、hordes、boss、stars 或 upgrades 后，用 createState 和 step 穷举 6 道门的 64 种左右组合（绕开半边尸群、三选一取第一张），记录覆灭与各星级的组合数，覆灭保持在 60% 到 75%，并确认全部走右门和不操作都会覆灭。工程师运行 playtests/rules.json，体验官用 play_game 重走 breakthrough.json 和 overrun.json，手机使用 touch。若改了设计，先写明哪些预期人数和等待时长应变，再更新路线，保留其余回归。"
+    }
+  ],
+  "entry": "index.html",
+  "cover": {
+    "hash": "39ec3e5c2446b5eb13353dbd5130b047c6a47bbe94a9d67a4e594a1e87eb21ad",
+    "size": 90392
+  },
+  "controls": "左右拖动屏幕或按方向键、A/D 换道，小队自动前进开火。选门前先射击加码门，三选一可点卡片或按 1 到 3，Esc 暂停。",
+  "translations": {
+    "en": {
+      "name": "Fog Tide Breakout",
+      "description": "A portrait 3D lane shooter. Your squad marches and fires along a foggy overpass; switch lanes to pick number gates that multiply your troops, shoot boost gates to raise their value, dodge half-lane hordes, take two three-card upgrades, then topple a stone giant at the end. Stars depend on survivors.",
+      "controls": "Drag left or right, or use the arrow keys or A/D, to switch lanes; the squad moves and fires on its own. Shoot boost gates before passing them. Pick upgrades by tapping a card or pressing 1 to 3. Esc pauses."
+    }
+  },
+  "playtests": {
+    "desktop": {
+      "hash": "b3c7d4fc145a191a9ab015f7b1022fd5b9e18457e3bb7b2af49a3bffe022c8d5",
+      "size": 3559
+    },
+    "mobile": {
+      "hash": "c12f6083bed9467a821df6738e2b66d8547d2cc5493af92480c086490fcc227b",
+      "size": 1871
+    }
+  }
+}

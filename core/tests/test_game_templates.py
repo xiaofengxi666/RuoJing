@@ -1,14 +1,18 @@
 """Template round trips use isolated, explicitly synthetic acceptance records and models."""
 import asyncio
+import io
 import json
+import shutil
 import urllib.parse
 import urllib.request
+import zipfile
 
 import pytest
 
 from conftest import FakeModel, creator_client, reply
 from ruojing.events import now
 from ruojing.game_templates import MEADOW_TEMPLATE_ID, MEADOW_VENDOR_FILES
+from ruojing.postbox_template import POSTBOX_TEMPLATE_ID, RULES_FILE
 from ruojing.runtime.tools import ToolContext
 from ruojing.storage import new_id
 from ruojing.tools.builtin import NoArgs, ReadFileArgs, read_file, read_project
@@ -85,8 +89,19 @@ def test_builtin_godot_template_is_listed_and_copied_as_an_independent_project(c
     assert (copied / "scripts/main.gd").is_file()
 
 
-def test_builtin_meadow_serves_and_copies_its_shared_runtime(creator):
+def test_builtin_meadow_serves_and_copies_its_shared_runtime(creator, tmp_path, monkeypatch):
     services = creator.app.state.services
+    templates = services.templates
+    record = templates.get(MEADOW_TEMPLATE_ID)
+    bundle = tmp_path / "builtins" / MEADOW_TEMPLATE_ID
+    shutil.copytree(templates.builtin_root / MEADOW_TEMPLATE_ID, bundle)
+    index = bundle / "game/index.html"
+    lf = index.read_bytes().replace(b"\r\n", b"\n")
+    entry = record.files["index.html"]
+    changed = lf.replace(b"\n", b"\r\n") if len(lf) == entry.size else lf
+    assert len(changed) != entry.size
+    index.write_bytes(changed)
+    monkeypatch.setattr(templates, "builtin_root", bundle.parent)
     endpoint = f"/api/templates/{MEADOW_TEMPLATE_ID}"
     item = next(item for item in creator.get("/api/templates").json() if item["id"] == MEADOW_TEMPLATE_ID)
     assert item["is_builtin"] and (item["engine"], item["dimension"]) == ("web", "3d")
@@ -104,7 +119,108 @@ def test_builtin_meadow_serves_and_copies_its_shared_runtime(creator):
     assert not result.json()["prompt"]
     paths = services.storage.list_game_files(pid)
     assert MEADOW_VENDOR_FILES <= set(paths)
+    assert services.storage.read_game_bytes_snapshot(pid, "index.html")[1] == entry.hash
     assert services.storage.history.list(pid)[0]["revision"] == item["source"]["revision"]
+    exported = creator.post(f"/api/projects/{pid}/publication/download", json={
+        "scope": "full", "expected_revision": item["source"]["revision"], "public_content_confirmed": True,
+    })
+    assert exported.status_code == 200, exported.text
+    with zipfile.ZipFile(io.BytesIO(exported.content)) as archive:
+        assert b"MIT License" in archive.read("site/play/vendor/three/LICENSE")
+
+
+def test_expanded_catalog_remixes_a_3d_template_without_model_calls_or_acceptance(creator):
+    services = creator.app.state.services
+    store = services.storage
+    model = FakeModel(lambda _messages, _tools: pytest.fail("Copying a bundled template called the model"))
+    services.model = model
+
+    catalog = creator.get("/api/templates")
+    assert catalog.status_code == 200, catalog.text
+    builtins = [item for item in catalog.json() if item["is_builtin"]]
+    assert len(builtins) >= 20
+    assert all(item["controls"] and item["cover_url"] and item["translations"]["en"]["controls"] for item in builtins)
+    template = next(item for item in builtins if item["id"] == "tpl_00000000100f")
+    assert (template["engine"], template["dimension"]) == ("web", "3d")
+
+    copied = creator.post(f"/api/templates/{template['id']}/remix", json={"name": "Blue Bay copy"})
+    assert copied.status_code == 201, copied.text
+    assert copied.json()["prompt"] == ""
+    project = copied.json()["project"]
+    pid = project["id"]
+    assert (project["engine"], project["dimension"]) == ("web", "3d")
+    files = services.templates.files(services.templates.get(template["id"]))
+    assert {"vendor/ruojing-starters/scene.js", "vendor/three/three.module.js",
+            "vendor/three/three.core.js", "vendor/three/LICENSE"} <= files.keys()
+    assert set(store.list_game_files(pid)) == files.keys()
+    for name, expected in files.items():
+        assert store.read_game_bytes_snapshot(pid, name)[0] == expected
+
+    initial, = store.history.list(pid)
+    assert initial["kind"] == "template" and not initial["accepted"]
+    assert initial["revision"] == template["source"]["revision"]
+    regression = creator.get(f"/api/projects/{pid}/playtest-regression").json()
+    assert regression["report"] is None and regression["current_revision"] == initial["revision"]
+    assert {row["scenario"]["device"] for row in regression["items"]} == {"desktop", "mobile"}
+    for row in regression["items"]:
+        assert row["source"] == "template" and row["evidence_id"] is None
+        assert row["version_id"] == initial["id"] and row["source_revision"] == initial["revision"]
+    assert store.list_runs(pid) == [] and model.requests == []
+
+
+def test_postbox_remix_applies_choices_and_installs_current_project_baselines(creator):
+    services = creator.app.state.services
+    store = services.storage
+    endpoint = f"/api/templates/{POSTBOX_TEMPLATE_ID}"
+    template = creator.get(endpoint).json()
+    assert template["is_builtin"] and template["dimension"] == "2d"
+    assert template["playable_options"] == {"delivery_goal": ["3", "5"], "time_limit": ["45", "60"]}
+    source = services.templates.files(services.templates.get(POSTBOX_TEMPLATE_ID))
+    assert creator.post(endpoint + "/remix", json={"name": "Invalid", "values": {"delivery_goal": "4"}}).status_code == 422
+    assert store.list_projects() == []
+
+    projects = []
+    for goal, limit in ((3, 45), (5, 60)):
+        response = creator.post(endpoint + "/remix", json={
+            "name": f"Postbox {goal}", "values": {"delivery_goal": str(goal), "time_limit": str(limit)}})
+        assert response.status_code == 201, response.text
+        assert response.json()["prompt"] == ""
+        pid = response.json()["project"]["id"]
+        projects.append(pid)
+        raw_rules, _ = store.read_game_bytes_snapshot(pid, RULES_FILE)
+        assert json.loads(raw_rules) == {**json.loads(source[RULES_FILE]), "delivery_goal": goal, "time_limit": limit}
+        version = store.history.list(pid)[0]
+        assert version["kind"] == "template" and not version["accepted"]
+        assert store.list_runs(pid) == []
+        regression = creator.get(f"/api/projects/{pid}/playtest-regression").json()
+        assert regression["report"] is None and regression["current_revision"] == version["revision"]
+        assert {row["scenario"]["device"] for row in regression["items"]} == {"desktop", "mobile"}
+        for row in regression["items"]:
+            assert row["source"] == "template" and row["evidence_id"] is None
+            assert row["version_id"] == version["id"]
+            assert any(step["expect"]["value"] == goal for step in row["scenario"]["steps"]
+                       if step["expect"] and step["expect"]["path"] == "goal")
+    assert len(set(projects)) == 2
+    assert json.loads(store.read_game_bytes_snapshot(projects[0], RULES_FILE)[0])["delivery_goal"] == 3
+    assert services.templates.files(services.templates.get(POSTBOX_TEMPLATE_ID)) == source
+
+
+def test_postbox_remix_keeps_other_changes_and_cross_engine_requests(creator):
+    endpoint = f"/api/templates/{POSTBOX_TEMPLATE_ID}/remix"
+    services = creator.app.state.services
+    values = {"delivery_goal": "5", "time_limit": "60"}
+    local = creator.post(endpoint, json={"name": "More changes", "values": values, "changes": "把邮局改成驿站"})
+    assert local.status_code == 201, local.text
+    assert "把邮局改成驿站" in local.json()["prompt"]
+    assert json.loads(services.storage.read_game_bytes_snapshot(local.json()["project"]["id"], RULES_FILE)[0])["delivery_goal"] == 5
+
+    port = creator.post(endpoint, json={"name": "Cocos copy", "values": values, "target_engine": "cocos"})
+    assert port.status_code == 201, port.text
+    assert "送信目标（封）：5" in port.json()["prompt"]
+    pid = port.json()["project"]["id"]
+    assert not services.storage.baselines.list(pid)
+    with zipfile.ZipFile(services.storage.project_dir(pid) / "template-source.zip") as archive:
+        assert json.loads(archive.read(RULES_FILE))["delivery_goal"] == 3
 
 
 def test_port_uses_target_scaffold_and_independent_source_reference(creator):

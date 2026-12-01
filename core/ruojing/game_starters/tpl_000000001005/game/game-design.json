@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "genre_signal": "泉眼、苗床、弯直管件和水压着色构成三乘三管线。",
+  "core_fun": "顺着目前通水方向读管组，优先旋转拐点，在有限次数内把下一段水送进苗床。",
+  "outcome": "苗床通水且满足连通目标时胜利，旋转额度用尽时停止。",
+  "signature": "旋转一格即重新计算连通区域，已通水路线用连续颜色提示。",
+  "climax": "最后一段转角闭合，泉眼水压抵达右下苗床。",
+  "climax_label": "转角连接苗床",
+  "failure_conditions": [
+    {
+      "description": "转动可交互管件后未记入步数",
+      "check_id": "primary_input"
+    },
+    {
+      "description": "有效路径抵达苗床后未结算",
+      "check_id": "reach_conclusion"
+    },
+    {
+      "description": "重开没有清空旋转次数",
+      "check_id": "restore_start"
+    }
+  ],
+  "tuning_ids": [
+    "turn_limit",
+    "rotation_step",
+    "pressure_range",
+    "wet_goal"
+  ]
+}

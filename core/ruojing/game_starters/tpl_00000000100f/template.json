@@ -1,0 +1,121 @@
+{
+  "schema_version": 1,
+  "id": "tpl_00000000100f",
+  "created_at": "2026-11-30T00:00:00+08:00",
+  "name": "深蓝浮标",
+  "description": "驾驶测量船穿过浅礁，完成三座浮标测量并靠岸。",
+  "instructions": "beacons 与 reefs 同时控制测量判定和 Three.js 场景坐标，所有依赖随副本复制。",
+  "tags": [
+    "3D 航线"
+  ],
+  "customizations": [],
+  "engine": "web",
+  "dimension": "3d",
+  "source": {
+    "kind": "builtin",
+    "project_id": "ruojing-builtins",
+    "project_name": "若境内置游戏模板",
+    "version_id": "tpl_00000000100f",
+    "run_id": null,
+    "revision": "887424ea2454f424350146dd1e26696e39535cd30dda4904e12d3c9c00b82d34",
+    "accepted": false
+  },
+  "files": {
+    "DESIGN.md": {
+      "hash": "c8a44fabcdcf9e803aa6a8c42cfd47880351b277947aa466cfdad0113ebeeefd",
+      "size": 524
+    },
+    "PLAN.md": {
+      "hash": "cd85ad352f1ef9fbaf466d42539f0595d74ac2aad8734c89fbadc2113afa29cc",
+      "size": 537
+    },
+    "STYLE.md": {
+      "hash": "5d772ad9a78c5706ea3c5318c8c915150cbf94cf8828fa7396b3ef8453054908",
+      "size": 172
+    },
+    "assets/survey-livery.svg": {
+      "hash": "68a6521fd2140a044b58edde5fd64961cc077fad2eae7d83e016376600703f47",
+      "size": 429
+    },
+    "game-assets.json": {
+      "hash": "19d675eafe569e50bf1cb01ac2b0e505201bec77cd19dbf1e054baca71956ea1",
+      "size": 496
+    },
+    "game-design.json": {
+      "hash": "968cd5b22acd6110d8e4821c3e89800e53167c5a5465a2329ee55674a9c18673",
+      "size": 963
+    },
+    "index.html": {
+      "hash": "5811bc350bf79ac1a5e430818f44e99ccc3770817dfa0b74c07eb30800c4fde2",
+      "size": 690
+    },
+    "playtests/strategies.json": {
+      "hash": "cf1dac85797c518c9171767ae411b7b618dc3c2d6a62b9dbcb75d0da70e19b13",
+      "size": 2484
+    },
+    "src/main.js": {
+      "hash": "11d6439a51ab873192c06e537c106eaeac68ecc2239e82fcc2665e23c44b0861",
+      "size": 5562
+    },
+    "style.css": {
+      "hash": "f75c2efb4be9b42293c6d775f1b9fe00bfac37688c83a2f7ee3c45d43c9ca629",
+      "size": 89
+    },
+    "tuning.json": {
+      "hash": "3d8d596c2dd6a9ff9fb8b101ca7c8631a3ad9291aba0df31a09a7a20a70ec0f8",
+      "size": 699
+    },
+    "vendor/ruojing-production.js": {
+      "hash": "01cbbb9146b3a8175954e507664e047d086b0ccc1e2c584ab178e682f2cd4dff",
+      "size": 4880
+    },
+    "vendor/ruojing-starters/game.css": {
+      "hash": "709663d15476fc1c355d172bceaed95a270e69f4b657b6c57febaf7efe44c772",
+      "size": 3902
+    },
+    "vendor/ruojing-starters/game.js": {
+      "hash": "034da3de52a47046e298e079243239231edec2ca6784e9f7c5e0ff6f9f59105e",
+      "size": 5453
+    },
+    "vendor/ruojing-starters/scene.js": {
+      "hash": "db88565c999c3de161260869ec6ee17b8d3feb29b4f02da6fe6e418bdad82a11",
+      "size": 2380
+    },
+    "vendor/three/LICENSE": {
+      "hash": "bfe119ea4fd413f5f7ca3fcd63adb0c4a073ed39daa2fe7d3e6b769e21272601",
+      "size": 1081
+    },
+    "vendor/three/three.core.js": {
+      "hash": "eb077d2417f61d3e6d9264c317cabc4ea35769ed6b0ab533067292a550784c20",
+      "size": 1403455
+    },
+    "vendor/three/three.module.js": {
+      "hash": "c8211c69345d2e9949dc7a8ac969380497aa0600a5a8ac6a459c8cd02dd9cb8a",
+      "size": 603113
+    }
+  },
+  "skills": [],
+  "entry": "index.html",
+  "cover": {
+    "hash": "81cf6c40e1281faa5e404c1a2744164c9da1728d864797d55b75846ee500928c",
+    "size": 18940
+  },
+  "controls": "方向键或屏上箭头航行，经过浮标即测量，最后停靠木码头。",
+  "translations": {
+    "en": {
+      "name": "Blue Bay Beacons",
+      "description": "Navigate the reef channel, survey three buoys, and dock before the fuel runs out.",
+      "controls": "Use the arrow keys or the on-screen controls. Cross each buoy, then dock at the wooden pier."
+    }
+  },
+  "playtests": {
+    "desktop": {
+      "hash": "a985f6080a8fc88861f2d57e2fc4fdfa57d4faa8ea92d2d6adace66313fe622a",
+      "size": 2669
+    },
+    "mobile": {
+      "hash": "d0a9bee3f0027bc2d88f0ee92377da66a948cbf4663b0d694c8a235edb61e449",
+      "size": 2696
+    }
+  }
+}

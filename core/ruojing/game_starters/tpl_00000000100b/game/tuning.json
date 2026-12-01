@@ -1,0 +1,41 @@
+{
+  "version": 1,
+  "parameters": [
+    {
+      "id": "required_clues",
+      "name": "分支所需线索",
+      "unit": "条",
+      "value": 1,
+      "min": 1,
+      "max": 2,
+      "step": 1
+    },
+    {
+      "id": "decision_limit",
+      "name": "选择余量",
+      "unit": "次",
+      "value": 8,
+      "min": 4,
+      "max": 12,
+      "step": 1
+    },
+    {
+      "id": "text_size",
+      "name": "叙事字号",
+      "unit": "像素",
+      "value": 16,
+      "min": 14,
+      "max": 22,
+      "step": 1
+    },
+    {
+      "id": "preview_locked",
+      "name": "预示未解锁选项",
+      "unit": "档",
+      "value": 0,
+      "min": 0,
+      "max": 1,
+      "step": 1
+    }
+  ]
+}

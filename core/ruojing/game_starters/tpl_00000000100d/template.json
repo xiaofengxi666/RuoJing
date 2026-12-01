@@ -1,0 +1,105 @@
+{
+  "schema_version": 1,
+  "id": "tpl_00000000100d",
+  "created_at": "2026-11-30T00:00:00+08:00",
+  "name": "风渠守护",
+  "description": "在三条风渠上调配两台风机，引开三轮方向不同的逆潮。",
+  "instructions": "sites 定义风机覆盖，waves 指定三渠来潮，保持各波存在可防守配置。",
+  "tags": [
+    "策略防守"
+  ],
+  "customizations": [],
+  "engine": "web",
+  "dimension": "2d",
+  "source": {
+    "kind": "builtin",
+    "project_id": "ruojing-builtins",
+    "project_name": "若境内置游戏模板",
+    "version_id": "tpl_00000000100d",
+    "run_id": null,
+    "revision": "e0198c7353c411d60f1688ea76eb641cf1618f14a1e26bbad6be6ed0feb38371",
+    "accepted": false
+  },
+  "files": {
+    "DESIGN.md": {
+      "hash": "289de5452eb1e9adae29b664218d71a30ee5e43ee657b06ef47b1cdfdb7a50de",
+      "size": 509
+    },
+    "PLAN.md": {
+      "hash": "7c921e7f24f955da14ec62abc35a3476be4b582af5581fa841e0481eece1db04",
+      "size": 549
+    },
+    "STYLE.md": {
+      "hash": "43571395c53b26bb9625c64d9e7370e6b6e1b0cc6617add2ae25481bea672851",
+      "size": 180
+    },
+    "assets/wind-turbine.svg": {
+      "hash": "70724192597ded410fa928acdf9fa2b552ede04856ca7b5cd4bf7158933a1417",
+      "size": 716
+    },
+    "game-assets.json": {
+      "hash": "2df30185d609b726877c0f707d8ce91eed2bd559477f368c561cf30aa31fc1f5",
+      "size": 479
+    },
+    "game-design.json": {
+      "hash": "1b25387efd706b357fe494fb827bb33ae68baa8e92524368f977e0222a8256ff",
+      "size": 960
+    },
+    "index.html": {
+      "hash": "b7acc065f16470b5503fe62bdd0a5a9ef90737bb38ba5d670aa537bb2669ef37",
+      "size": 674
+    },
+    "playtests/strategies.json": {
+      "hash": "b5601293cceae6919016e49ff014f0102534c80bb9c62b56382457aceed2097b",
+      "size": 773
+    },
+    "src/main.js": {
+      "hash": "55be7147a72817b863bf4fc064ecaa8d91224a0ff426fd5537946a8ae9cda93f",
+      "size": 3796
+    },
+    "style.css": {
+      "hash": "027e0daf2dca449fe338b4b8d97a41cb78cc87192b09edafbb7e39e2ecabc586",
+      "size": 238
+    },
+    "tuning.json": {
+      "hash": "88b9f5dec41e4afe1f8075279e0d8b6758f4897d30a4f28f8dde5607ccf5266c",
+      "size": 682
+    },
+    "vendor/ruojing-production.js": {
+      "hash": "01cbbb9146b3a8175954e507664e047d086b0ccc1e2c584ab178e682f2cd4dff",
+      "size": 4880
+    },
+    "vendor/ruojing-starters/game.css": {
+      "hash": "709663d15476fc1c355d172bceaed95a270e69f4b657b6c57febaf7efe44c772",
+      "size": 3902
+    },
+    "vendor/ruojing-starters/game.js": {
+      "hash": "034da3de52a47046e298e079243239231edec2ca6784e9f7c5e0ff6f9f59105e",
+      "size": 5453
+    }
+  },
+  "skills": [],
+  "entry": "index.html",
+  "cover": {
+    "hash": "2b2045ca15955dfd03533067bbcb5af27d88d376b0c8200d2357f0c1b7558731",
+    "size": 13852
+  },
+  "controls": "点按风机开关和开闸。数字 1、2、3 切换风机，空格开闸。",
+  "translations": {
+    "en": {
+      "name": "Windgate",
+      "description": "Route power to two fans and deflect three surges across three channels.",
+      "controls": "Tap the fans and sluice controls. Press 1–3 to switch fans and Space to open the sluice."
+    }
+  },
+  "playtests": {
+    "desktop": {
+      "hash": "f95a10848c5f8c2573902dfff4ecdef2b496df11b9fd53ed81ad265f97ad7104",
+      "size": 2559
+    },
+    "mobile": {
+      "hash": "bb00aceed8233342e089033dac210a0444daa1313d2601af4d9930d30d3b5c5d",
+      "size": 2642
+    }
+  }
+}

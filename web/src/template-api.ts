@@ -12,6 +12,9 @@ export type TemplateFields = {
 export type TemplateSelection = { source_version_id: string; expected_revision: string }
 export type GameTemplate = TemplateFields & {
   id: string; created_at: string; engine: EngineId; dimension: Dimension; file_count: number; size: number; is_builtin: boolean
+  cover_url?: string
+  controls?: string
+  playable_options?: Record<string, string[]>
   source: { kind: 'project' | 'builtin'; project_id: string; project_name: string; version_id: string; run_id: string | null; revision: string; accepted: boolean }
   skills: (SkillFields & { source_id: string; source_version: number })[]
 }

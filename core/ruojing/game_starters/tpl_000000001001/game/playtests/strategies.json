@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "weak": [
+    {"action":"click","label":"把草莓分进柠檬格","selector":"#lemon","duration_ms":75,"expect":{"area":"progress","path":"errors","value":1}},
+    {"action":"click","label":"再把柠檬分进草莓格","selector":"#berry","duration_ms":75,"expect":{"area":"ending","path":"phase","value":"lost"}},
+    {"action":"click","label":"重开后清空错误计数","selector":"#restart","duration_ms":75,"expect":{"area":"restart","path":"errors","value":0}}
+  ],
+  "idle": [
+    {"action":"wait","label":"分拣批次等候玩家","duration_ms":1100,"expect":{"area":"progress","path":"batch","value":0}},
+    {"action":"inspect","label":"等待下一次有效输入","duration_ms":0,"expect":{"area":"ending","path":"phase","value":"playing"}}
+  ]
+}

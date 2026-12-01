@@ -4,6 +4,7 @@ import { api, errMsg } from '../api'
 import type { ExampleGame, Project } from '../types'
 import { useToast } from '../ui'
 import Modal from './Modal'
+import TemplateCover from './TemplateCover'
 import './example-shelf.css'
 
 type ExampleShelfProps = {
@@ -73,15 +74,15 @@ export default function ExampleShelf({ busy, onCreated }: ExampleShelfProps) {
   return (
     <section className="example-shelf" aria-label="示例游戏">
       <header className="example-shelf-heading">
-        <h2>从示例游戏开始</h2>
+        <h2>先玩一局</h2>
         <p>免费试玩，无需配置模型</p>
       </header>
       <div className="example-grid">
-        {examples.map((example) => (
+        {[...examples].sort((a, b) => Number(b.id === 'neon-breakout') - Number(a.id === 'neon-breakout')).map((example) => (
           <article key={example.id} className="example-card" style={{ '--example-accent': example.accent } as React.CSSProperties}>
             <button type="button" className="example-cover example-play" onClick={() => setPreviewed(example)} aria-label={`立即试玩「${example.name}」`}>
               <span className="example-fallback" aria-hidden="true">{example.icon}</span>
-              <img src={`/example-covers/${encodeURIComponent(example.id)}.png`} alt="" loading="lazy" onError={event => { event.currentTarget.hidden = true }} />
+              <TemplateCover path={example.cover_url} fallback={`/example-covers/${encodeURIComponent(example.id)}.png`}/>
               <span className="example-play-label"><Play size={13} fill="currentColor" />立即试玩</span>
             </button>
             <div className="example-body">
@@ -111,7 +112,7 @@ export default function ExampleShelf({ busy, onCreated }: ExampleShelfProps) {
         <div className="example-preview">
           {previewUrl ? <iframe title={`${previewed.name}模板试玩`} src={previewUrl} sandbox="allow-scripts allow-same-origin allow-pointer-lock" referrerPolicy="no-referrer" allow="autoplay; fullscreen; gamepad" allowFullScreen/> : <p role="status">{previewError || '正在准备试玩…'}</p>}
         </div>
-        <div className="example-preview-note"><p>{previewed.summary}</p><button type="button" className="text-button" onClick={() => setPreviewAttempt(value => value + 1)}><RotateCw size={14}/>重新加载</button></div>
+        <div className="example-preview-note"><p>{previewed.controls ?? previewed.summary}</p><button type="button" className="text-button" onClick={() => setPreviewAttempt(value => value + 1)}><RotateCw size={14}/>重新加载</button></div>
       </Modal>}
     </section>
   )

@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "weak": [
+    {"action":"click","label":"未校准方位就测绘第 1 次","selector":"#scan","duration_ms":75,"expect":{"area":"progress","path":"charge","value":4}},
+    {"action":"click","label":"未校准方位就测绘第 2 次","selector":"#scan","duration_ms":75,"expect":{"area":"progress","path":"charge","value":3}},
+    {"action":"click","label":"未校准方位就测绘第 3 次","selector":"#scan","duration_ms":75,"expect":{"area":"progress","path":"charge","value":2}},
+    {"action":"click","label":"未校准方位就测绘第 4 次","selector":"#scan","duration_ms":75,"expect":{"area":"progress","path":"charge","value":1}},
+    {"action":"click","label":"未校准方位就测绘第 5 次","selector":"#scan","duration_ms":75,"expect":{"area":"progress","path":"charge","value":0}},
+    {"action":"inspect","label":"耗尽电量且未完成测绘","duration_ms":0,"expect":{"area":"ending","path":"phase","value":"lost"}},
+    {"action":"click","label":"重开补足电量","selector":"#restart","duration_ms":75,"expect":{"area":"restart","path":"charge","value":5}}
+  ],
+  "idle": [
+    {"action":"wait","label":"设备等待操作时保留测次","duration_ms":1100,"expect":{"area":"progress","path":"charge","value":5}},
+    {"action":"inspect","label":"等待下一次有效输入","duration_ms":0,"expect":{"area":"ending","path":"phase","value":"playing"}}
+  ]
+}

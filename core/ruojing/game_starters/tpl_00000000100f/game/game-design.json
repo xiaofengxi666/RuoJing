@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "genre_signal": "可见浅礁、测量船、三座浮标和木码头定义三维航线。",
+  "core_fun": "比较可航格和燃料代价，计划尽量少的掉头，离最后一座浮标最近的路线未必最好靠岸。",
+  "outcome": "测齐浮标并泊岸为胜，燃料用尽为失败。",
+  "signature": "靠近浮标即登记，触礁受拦并按设置计损。",
+  "climax": "验完最后一座浮标后驶入近岸泊位。",
+  "climax_label": "完成测量并靠岸",
+  "failure_conditions": [
+    {
+      "description": "有效东移后测量船未抵达下一格",
+      "check_id": "primary_input"
+    },
+    {
+      "description": "测齐浮标有效靠岸却没有完成",
+      "check_id": "reach_conclusion"
+    },
+    {
+      "description": "重开没有恢复初始燃料",
+      "check_id": "restore_start"
+    }
+  ],
+  "tuning_ids": [
+    "fuel_capacity",
+    "sailing_cost",
+    "grounding_cost",
+    "steering"
+  ]
+}

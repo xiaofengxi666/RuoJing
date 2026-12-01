@@ -1,0 +1,106 @@
+{
+  "schema_version": 1,
+  "id": "tpl_000000001004",
+  "created_at": "2026-11-30T00:00:00+08:00",
+  "name": "月湾接星",
+  "description": "引下五颗星，在星星落水前驾船换轨，接住至少三颗。",
+  "instructions": "stars 定义轨道次序，fallTime 定义单颗星的下落时间。改变时间会影响回放等待。",
+  "tags": [
+    "竖屏街机",
+    "竖屏"
+  ],
+  "customizations": [],
+  "engine": "web",
+  "dimension": "2d",
+  "source": {
+    "kind": "builtin",
+    "project_id": "ruojing-builtins",
+    "project_name": "若境内置游戏模板",
+    "version_id": "tpl_000000001004",
+    "run_id": null,
+    "revision": "a0c93128868858b24b0cb7bf1d6c9fd95c2f4aa7995fffe37477177cc1ba79d0",
+    "accepted": false
+  },
+  "files": {
+    "DESIGN.md": {
+      "hash": "24dc2a24c6d25ed762784867dfbad6d027da74521cec3abbad1eada834b1d5f2",
+      "size": 533
+    },
+    "PLAN.md": {
+      "hash": "712c225c040be7dcb8ace6935c750bb0a69b0a28c04af6ecce2cf6315b137711",
+      "size": 561
+    },
+    "STYLE.md": {
+      "hash": "cbe2d96b13f7d27bc054a7e1d5c3e0a282ba35a16ac8782cb7bca9b773a3ab3a",
+      "size": 169
+    },
+    "assets/moon-skiff.svg": {
+      "hash": "0ef1ef784cd3644668c7a666a2884c508536002daca32c75157855a0f56f12b7",
+      "size": 574
+    },
+    "game-assets.json": {
+      "hash": "45542b73b7ff47c6cc9e734bac8c0fa6c3c923cb36827af66ed8a25d502c4385",
+      "size": 475
+    },
+    "game-design.json": {
+      "hash": "c82f0b3cc2571fd2589affac0399055cb583fed1c973b689a5afa6d51e4feab2",
+      "size": 982
+    },
+    "index.html": {
+      "hash": "17ed61e389e037c278eed8b4ec3ff57a21e08307469a065fc6f4b8afbd4498f6",
+      "size": 691
+    },
+    "playtests/strategies.json": {
+      "hash": "3b65ff45b1ebbed14c1ea62369b8bdb8b512d6245037bc4203b67e226281ca0b",
+      "size": 1858
+    },
+    "src/main.js": {
+      "hash": "81a3166f44faac7a4a9d083cd41e1732715c9ac3c1743cfb1d1a09cf93ad0585",
+      "size": 3697
+    },
+    "style.css": {
+      "hash": "0b7a62d80940dd94e641f0de2e550bf37bf3e3bed3a3a7d8e68b2483423091f0",
+      "size": 89
+    },
+    "tuning.json": {
+      "hash": "c0d3412bbe8ac1a4a19e8bcc906169f061f2d20eb9fa96800a507fa6a72013bd",
+      "size": 673
+    },
+    "vendor/ruojing-production.js": {
+      "hash": "01cbbb9146b3a8175954e507664e047d086b0ccc1e2c584ab178e682f2cd4dff",
+      "size": 4880
+    },
+    "vendor/ruojing-starters/game.css": {
+      "hash": "709663d15476fc1c355d172bceaed95a270e69f4b657b6c57febaf7efe44c772",
+      "size": 3902
+    },
+    "vendor/ruojing-starters/game.js": {
+      "hash": "034da3de52a47046e298e079243239231edec2ca6784e9f7c5e0ff6f9f59105e",
+      "size": 5453
+    }
+  },
+  "skills": [],
+  "entry": "index.html",
+  "cover": {
+    "hash": "8f0b1a2e213da328b2bc82edc37440891d3807ef6136be370408cd12603c5ffb",
+    "size": 12502
+  },
+  "controls": "触摸方向和引星按钮，或用方向键 ←、↓、→ 换轨、空格引星。",
+  "translations": {
+    "en": {
+      "name": "Moon Bay Catch",
+      "description": "Release five stars and steer your boat to catch at least three.",
+      "controls": "Tap the arrows and Release, or use Left, Down, and Right to steer and Space to release."
+    }
+  },
+  "playtests": {
+    "desktop": {
+      "hash": "0937dcb8f6df0ad8bd179286dbb9e546df5ed1b010e363a4ed285b31cffcaf57",
+      "size": 3218
+    },
+    "mobile": {
+      "hash": "b61ec9137d9b9a071e9b22defc61010c4dd04acf90bd84e014cbd33eb88434c9",
+      "size": 3281
+    }
+  }
+}

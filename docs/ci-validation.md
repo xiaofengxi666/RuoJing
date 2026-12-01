@@ -19,6 +19,8 @@ try {
 
 定向回归包含模型协议、上下文压缩、Agent 与任务预算、协作暂停、运行状态、项目记忆及运行中补充要求。`test_settings_contract.py` 将后端真实 `DEFAULTS` 交给前端设置备份解析器，再校验往返结果，防止新增设置只更新一端。此项使用工作流已有的 Node.js 24。
 
+修改创作端 HTTP 模型、WebSocket 消息结构或运行时注册表后，在 `web/` 执行 `npm run contracts:generate`。它读取 FastAPI 的 OpenAPI 和 WebSocket 类型，更新 `src/generated/creator-api.ts` 与离线运行时目录。生成器优先使用仓库的 Python 虚拟环境，也可通过 `RUOJING_CONTRACT_PYTHON` 指定装有 Core 依赖的解释器。CI 用 `npm run contracts:check` 比较生成结果。
+
 创作鉴权（`test_creator_auth.py`）、预览隔离（`test_preview_security.py`）、支付（`test_payments.py`）和对话框权限模式（`test_composer_permissions.py`）也在每次 push 和 pull request 运行。
 
 后端与桌面共用带 SHA-256 的 `core/requirements.lock`，CI 额外安装 `core/requirements-test.lock`。工作流指定 Python 3.12.8 和 Node.js 24.14.1，桌面壳测试与安装包构建指定 Rust 1.98.1。Ubuntu 作业运行 `python scripts/lock_requirements.py --check` 检查声明与锁文件一致。

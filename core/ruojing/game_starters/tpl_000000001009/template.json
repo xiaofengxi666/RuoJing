@@ -1,0 +1,105 @@
+{
+  "schema_version": 1,
+  "id": "tpl_000000001009",
+  "created_at": "2026-11-30T00:00:00+08:00",
+  "name": "云岛温室",
+  "description": "在四天的雨季中分配蓄水，使三格苗圃都能成熟。",
+  "instructions": "rain 决定逐日补水量，crops 定义各苗床需水；蓄水容量为 4。",
+  "tags": [
+    "资源经营"
+  ],
+  "customizations": [],
+  "engine": "web",
+  "dimension": "2d",
+  "source": {
+    "kind": "builtin",
+    "project_id": "ruojing-builtins",
+    "project_name": "若境内置游戏模板",
+    "version_id": "tpl_000000001009",
+    "run_id": null,
+    "revision": "3696d04345e92e517fd4a6142e76831bf8e758ff7abd50bb193b3ec31c8d509f",
+    "accepted": false
+  },
+  "files": {
+    "DESIGN.md": {
+      "hash": "8f9ea119d5137402f0ee4482c45b1a216ab9ef4d5f87bc4c815bcc9166e76f47",
+      "size": 508
+    },
+    "PLAN.md": {
+      "hash": "07c029c7ef992f4f9afdfc4428da9b7102ccb4092e406f0af54e2a7d92613bfb",
+      "size": 591
+    },
+    "STYLE.md": {
+      "hash": "52ff3f78a7db10bf3195b841f9d685a5e64ef710bf4f32729d6e2905605ecc40",
+      "size": 168
+    },
+    "assets/greenhouse.svg": {
+      "hash": "059fb9b7b012cde541733cf30e0e1e32cfdc3823f29d636511f66ff01845d340",
+      "size": 804
+    },
+    "game-assets.json": {
+      "hash": "c6a0c9437925e9ed95ff804430398b215a35b3aa69c34618dbf4afa6d7475af7",
+      "size": 475
+    },
+    "game-design.json": {
+      "hash": "0f9c775ec5e4f05ebda4fb10f5a2f089446f21134b68c2a28aecbced34506dee",
+      "size": 997
+    },
+    "index.html": {
+      "hash": "f5327ab1cf16b55ed23097eb34009385f2d6d69c43c6cfb808d15f6221ff875f",
+      "size": 674
+    },
+    "playtests/strategies.json": {
+      "hash": "dd5e0c5a9e086a70dca638a48ed2a083ad5cba91bece2ee55ab27260f84d9b2f",
+      "size": 1068
+    },
+    "src/main.js": {
+      "hash": "38873998be7ef3d5540abc906f9055ee11891b500262daa6c02b96c0b35ac52f",
+      "size": 3535
+    },
+    "style.css": {
+      "hash": "eca55a1695b65a4430d3e1b212ef176667663c395eab3c3caebeaab31ad508fa",
+      "size": 238
+    },
+    "tuning.json": {
+      "hash": "46913f973ed599745ccff0a166b795365832775e4b529da8a9de88fbd5e5d09f",
+      "size": 697
+    },
+    "vendor/ruojing-production.js": {
+      "hash": "01cbbb9146b3a8175954e507664e047d086b0ccc1e2c584ab178e682f2cd4dff",
+      "size": 4880
+    },
+    "vendor/ruojing-starters/game.css": {
+      "hash": "709663d15476fc1c355d172bceaed95a270e69f4b657b6c57febaf7efe44c772",
+      "size": 3902
+    },
+    "vendor/ruojing-starters/game.js": {
+      "hash": "034da3de52a47046e298e079243239231edec2ca6784e9f7c5e0ff6f9f59105e",
+      "size": 5453
+    }
+  },
+  "skills": [],
+  "entry": "index.html",
+  "cover": {
+    "hash": "c6cac054d79c63faa846b4c420b59401bbfb19f8001aba548d85e369d052409b",
+    "size": 17730
+  },
+  "controls": "选对应的浇水按钮并按时等次日。键盘 1、2、3 浇水，N 推进一天。",
+  "translations": {
+    "en": {
+      "name": "Cloud Garden",
+      "description": "Budget rainwater over four days to grow all three beds.",
+      "controls": "Tap the crop buttons to water, then advance the day. Use 1–3 to water or N for the next day."
+    }
+  },
+  "playtests": {
+    "desktop": {
+      "hash": "598c899f748bf28545c0003030e0ab07dead633492d07c99607e349c11252ac9",
+      "size": 2657
+    },
+    "mobile": {
+      "hash": "7f71f9413f246eeb61d3f0d5a9345325c31719b4b4aa2a42611d7f5ba6d5f6ae",
+      "size": 2728
+    }
+  }
+}

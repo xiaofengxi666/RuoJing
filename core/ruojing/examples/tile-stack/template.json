@@ -1,0 +1,95 @@
+{
+  "schema_version": 1,
+  "id": "tile-stack",
+  "created_at": "2026-12-01T00:00:00+08:00",
+  "engine": "web",
+  "dimension": "2d",
+  "name": "甜品叠叠消",
+  "description": "层层叠放的甜品牌，点开没被压住的牌放进 7 格卡槽，三张相同就消除。三关牌堆越来越高，用撤回、移出、洗牌和一次复活清空整座甜品山。支持桌面键鼠与手机触屏。",
+  "tags": [
+    "消除",
+    "益智",
+    "闯关",
+    "2D"
+  ],
+  "instructions": "点击没被压住的甜品牌放进卡槽，三张相同自动消除。Z 撤回、X 移出三张、C 洗牌。手机直接点牌和道具按钮。",
+  "customizations": [],
+  "source": {
+    "kind": "builtin",
+    "project_id": "tile-stack",
+    "project_name": "甜品叠叠消",
+    "version_id": "tile-stack",
+    "run_id": null,
+    "accepted": false,
+    "revision": "8959a31dfc9edc46d4fbb14f6161f8226d7dd4b2d882f69a4944c8ee360138e6"
+  },
+  "skills": [],
+  "example": {
+    "summary": "叠叠乐式三消：7 格卡槽凑三张，三关越叠越高，道具和复活救急。",
+    "accent": "#ff6fa8",
+    "icon": "🍰",
+    "product": {
+      "title": "甜品叠叠消 · 完整版",
+      "description": "解锁第三关「地狱糖果山」共 96 张牌与全部 12 种甜品。试玩版开放前两关。",
+      "price_cents": 300,
+      "support": "示例商品，请替换为你的售后联系方式"
+    }
+  },
+  "files": {
+    "index.html": {
+      "hash": "3434b5e535a0d20c43de50da13d2a6ec11eb03cb7b5a5c09acd54499d928f059",
+      "size": 3571
+    },
+    "playtests/rules.json": {
+      "hash": "0c1deb0caf03da1638643d831de744ec2ea02dd606ebd9526fb02d6adde850ba",
+      "size": 13825
+    },
+    "README.md": {
+      "hash": "acdb8562fc6995288c4ebf9a93497682bf08509496d1b308b327903db94c6125",
+      "size": 1416
+    },
+    "src/audio.js": {
+      "hash": "4d7c6330ea400adddf519d04b05a5bdcd92a2556ab9f26b9c27405b024a83ec7",
+      "size": 985
+    },
+    "src/config.js": {
+      "hash": "a023c2536f7094c0aedc8d34f39f8f77a87e5dd837e6c6d3573100562ad0adab",
+      "size": 123
+    },
+    "src/main.js": {
+      "hash": "71f44b029e58eebae48bcd3896a7071a877cd6fe47339e5208757968bd4431f5",
+      "size": 13576
+    },
+    "src/rules.js": {
+      "hash": "6a04d6755a4cdffd1f00b26fbd5052f398d255c1bbc5a02cfe11e71d4468d9b9",
+      "size": 10258
+    },
+    "style.css": {
+      "hash": "4ecfaad938eb97c259463df6a19f7f9befec225da38c3893f785553968ee98d6",
+      "size": 8259
+    }
+  },
+  "entry": "index.html",
+  "cover": {
+    "hash": "f809dea201f98fbe9b98a51288a59d8d880eac1b32c96f568b3747110bbba1a6",
+    "size": 24670
+  },
+  "controls": "点击没被压住的甜品牌放进卡槽，三张相同自动消除。Z 撤回、X 移出三张、C 洗牌。手机直接点牌和道具按钮。",
+  "translations": {
+    "en": {
+      "name": "Sweet Stack",
+      "description": "Tap uncovered dessert tiles into a seven-slot tray and clear matching triples. Three ever-taller stacks, with undo, pop-out, shuffle and one revive.",
+      "controls": "Click an uncovered tile to move it into the tray; three of a kind clear. Z undo, X pop three tiles out, C shuffle. Tap tiles and tool buttons on mobile."
+    }
+  },
+  "playtests": {
+    "desktop": {
+      "hash": "cdae23c9310639c50d17ffe95ff7aa631340464dc7f29b2f741a8aedff24a045",
+      "size": 2594
+    },
+    "mobile": {
+      "hash": "3c87f60b47a69aa61ac9ffa47844b72d8350801e3a6d00f4e2c8c9dc5cfa1511",
+      "size": 2593
+    }
+  }
+}

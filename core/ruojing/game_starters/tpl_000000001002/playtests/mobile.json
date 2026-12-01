@@ -1,0 +1,167 @@
+{
+  "name": "雨滴织谱 · 通关与重开",
+  "device": "mobile",
+  "steps": [
+    {
+      "action": "touch",
+      "label": "进入游戏",
+      "selector": "#start",
+      "duration_ms": 75,
+      "capture": true,
+      "expect": {
+        "area": "start",
+        "path": "phase",
+        "value": "playing"
+      }
+    },
+    {
+      "action": "touch",
+      "label": "遮住谱面并进入回奏",
+      "selector": "#echo",
+      "duration_ms": 75,
+      "capture": true,
+      "expect": {
+        "area": "controls",
+        "path": "reading",
+        "value": false
+      }
+    },
+    {
+      "action": "touch",
+      "label": "奏出第一个低音",
+      "selector": "#blue",
+      "duration_ms": 75,
+      "capture": true,
+      "expect": {
+        "area": "progress",
+        "path": "note",
+        "value": 1
+      }
+    },
+    {
+      "action": "touch",
+      "label": "第一次回奏中音",
+      "selector": "#gold",
+      "duration_ms": 75
+    },
+    {
+      "action": "touch",
+      "label": "完成第一句",
+      "selector": "#blue",
+      "duration_ms": 75,
+      "expect": {
+        "area": "progress",
+        "path": "phrases",
+        "value": 1
+      }
+    },
+    {
+      "action": "touch",
+      "label": "进入第二句回奏",
+      "selector": "#echo",
+      "duration_ms": 75
+    },
+    {
+      "action": "touch",
+      "label": "第二句高音",
+      "selector": "#rose",
+      "duration_ms": 75
+    },
+    {
+      "action": "touch",
+      "label": "第二句低音",
+      "selector": "#blue",
+      "duration_ms": 75
+    },
+    {
+      "action": "touch",
+      "label": "第二句中音",
+      "selector": "#gold",
+      "duration_ms": 75
+    },
+    {
+      "action": "touch",
+      "label": "完成第二句",
+      "selector": "#rose",
+      "duration_ms": 75,
+      "expect": {
+        "area": "progress",
+        "path": "phrases",
+        "value": 2
+      }
+    },
+    {
+      "action": "touch",
+      "label": "进入第三句回奏",
+      "selector": "#echo",
+      "duration_ms": 75
+    },
+    {
+      "action": "touch",
+      "label": "第三句中音",
+      "selector": "#gold",
+      "duration_ms": 75
+    },
+    {
+      "action": "touch",
+      "label": "第三句高音",
+      "selector": "#rose",
+      "duration_ms": 75
+    },
+    {
+      "action": "touch",
+      "label": "第三句低音",
+      "selector": "#blue",
+      "duration_ms": 75
+    },
+    {
+      "action": "touch",
+      "label": "回到高音",
+      "selector": "#rose",
+      "duration_ms": 75
+    },
+    {
+      "action": "touch",
+      "label": "完成三句",
+      "selector": "#gold",
+      "duration_ms": 75,
+      "capture": true,
+      "expect": {
+        "area": "ending",
+        "path": "phase",
+        "value": "won"
+      }
+    },
+    {
+      "action": "inspect",
+      "label": "游戏区无横向溢出",
+      "duration_ms": 0,
+      "expect": {
+        "area": "layout",
+        "path": "overflow",
+        "value": false
+      }
+    },
+    {
+      "action": "touch",
+      "label": "重开并核对初始状态",
+      "selector": "#restart",
+      "duration_ms": 75,
+      "expect": {
+        "area": "restart",
+        "path": "phrases",
+        "value": 0
+      }
+    },
+    {
+      "action": "inspect",
+      "label": "重开返回可操作状态",
+      "duration_ms": 0,
+      "expect": {
+        "area": "restart",
+        "path": "phase",
+        "value": "playing"
+      }
+    }
+  ]
+}

@@ -17,25 +17,33 @@ from ruojing.tools.builtin import ReadFileArgs, read_file
 pytestmark = pytest.mark.usefixtures("scripted_playtesting")
 
 
-@pytest.mark.parametrize("quality,steps,rounds,polish", [
-    ("high", 24, 2, True), ("medium", 20, 1, False), ("low", 12, 1, False), ("ultra", 24, 2, True),
+@pytest.mark.parametrize("engine,quality,steps,rounds,polish", [
+    ("web", "high", 40, 2, True), ("web", "medium", 20, 1, False),
+    ("web", "low", 12, 1, False), ("web", "ultra", 64, 2, True), ("dsl", "high", 24, 2, True),
 ])
-def test_quality_controls_actual_execution_and_is_snapshotted(services, quality, steps, rounds, polish):
+def test_quality_controls_actual_execution_and_is_snapshotted(services, engine, quality, steps, rounds, polish):
+    engineer = f"{engine}_engineer"
+
     def model(messages, tools):
         if not tools:
             return reply("交付记录")
         if role_of(messages).startswith("制作人"):
-            return reply("", call("submit_plan", summary="制作", tasks=[
-                dict(id="game", role="web_engineer", title="实现", instructions="实现玩法"),
-                dict(id="test", role="qa", title="验收", instructions="验收", depends_on=["game"]),
-            ]))
+            return reply("", call("submit_plan", summary="制作",
+                acceptance=dict(goal="制作一个小游戏", scope="game", criteria=[
+                    dict(id="validate", description="工程可校验", method="engine_validate", procedure="运行校验"),
+                    dict(id="run", description="游戏可运行", method="engine_run", procedure="运行游戏"),
+                ]),
+                tasks=[
+                    dict(id="game", role=engineer, title="实现", instructions="实现玩法"),
+                    dict(id="test", role="qa", title="验收", instructions="验收", depends_on=["game"]),
+                ]))
         if role_of(messages).startswith("QA"):
             return reply("", call("engine_validate"), call("engine_run"),
                          call("report_qa", passed=True, summary="适配器检查通过", issues=[]))
         return reply("已实现")
 
     svc = services(model)
-    project = svc.storage.create_project("分档测试", "web", "2d", quality="low")
+    project = svc.storage.create_project("分档测试", engine, "2d", quality="low")
 
     async def build(*args, **kwargs):
         return dict(ok=True, action=args[1], log="测试适配器", artifacts=[])
@@ -54,8 +62,13 @@ def test_quality_controls_actual_execution_and_is_snapshotted(services, quality,
         assert run["production"]["polish"] is polish
         polish_tasks = [task for task in run["tasks"] if task["id"] == "web_polish"]
         assert len(polish_tasks) == int(polish)
-        if focus := run["production"].get("polish_focus"):
-            assert focus in polish_tasks[0]["instructions"]
+        if polish:
+            task = polish_tasks[0]
+            assert task["role"] == engineer
+            if focus := run["production"].get("polish_focus"):
+                assert focus in task["instructions"]
+            assert "play_game" in task["instructions"] and "review_playtest" in task["instructions"]
+            assert "同一设备、操作路径和截图标签复测" in task["instructions"]
         final = next(task for task in run["tasks"] if task["id"] == run["final_qa_id"])
         assert final["depends_on"] == ["playtest"]
         experience = next(task for task in run["tasks"] if task["id"] == run["final_playtest_id"])
@@ -66,9 +79,10 @@ def test_quality_controls_actual_execution_and_is_snapshotted(services, quality,
         for request in svc.model.requests:
             if request["tools"]:
                 assert run["production"]["label"] in request["messages"][0]["content"]
+                assert ("# 完整游戏的制作基准" in request["messages"][0]["content"]) is polish
                 if quality == "ultra":
                     assert 'read_file(source="quality", path="README.md")' in request["messages"][0]["content"]
-        ctx = team._ctx(run, "game", "web_engineer")
+        ctx = team._ctx(run, "game", engineer)
         from ruojing.tools.builtin import read_project, NoArgs
         assert (await read_project(ctx, NoArgs()))["project"]["quality"] == quality
 
@@ -135,7 +149,16 @@ def test_project_and_run_quality_api_defaults_overrides_and_validation(tmp_path,
             body = {"prompt": "测试质量", **({"quality": quality} if quality else {})}
             run = http.post(f"/api/projects/{medium['id']}/runs", json=body).json()
             assert run["quality"] == (quality or "medium")
-            assert ("reference" in run["production"]) == (quality == "ultra")
+            uses_reference = quality in {"high", "very_high", "maximum", "ultra"}
+            assert ("reference" in run["production"]) == uses_reference
+            if uses_reference:
+                assert run["production"]["reference"]["id"] == "meteor-dodge"
+            if quality == "high":
+                context = ToolContext(services, medium["id"], state={"production": run["production"]})
+                index = asyncio.run(read_file(context, ReadFileArgs(path=".", source="quality")))
+                assert "assets/horizon.webp" in index and "src/flight.js" in index
+                article = asyncio.run(read_file(context, ReadFileArgs(path="README.md", source="quality", limit=2)))
+                assert "流星闪避" in article and "file_revisions" not in context.state
             http.post(f"/api/runs/{run['id']}/cancel")
         run = http.post(f"/api/projects/{ultra['id']}/runs", json={"prompt": "测试 Ultra 继承"}).json()
         snapshot = http.get(f"/api/runs/{run['id']}").json()["production"]
@@ -172,6 +195,8 @@ def test_legacy_project_defaults_high_and_other_engines_keep_original_flow(servi
     asyncio.run(main())
     plan = default_plan(project, "制作小游戏")
     assert not any(task["role"] in {"artist", "modeler"} for task in plan["tasks"])
+    build = next(task for task in plan["tasks"] if task["id"] == "build")
+    assert "素材库" in build["instructions"] and "原因" in build["instructions"]
 
 
 def test_model_viewer_request_uses_asset_flow_without_audio():

@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <meta name="description" content="把萌兽丢进箱子，两只相同的会合成更大的一只。一路合到大象！">
+  <meta name="theme-color" content="#ffcf6e">
+  <title>萌兽合成乐</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main class="shell">
+    <header class="topbar">
+      <div class="score-box"><span>得分</span><strong id="score">0</strong></div>
+      <div class="next-box" aria-label="下一只"><span>下一只</span><b id="next" aria-hidden="true">🐭</b></div>
+      <div class="actions">
+        <button id="swap" class="icon-button swap" type="button" aria-label="交换当前和下一只">⇄<b id="swapCount">3</b></button>
+        <button id="pause" class="icon-button" type="button" aria-label="暂停">Ⅱ</button>
+        <button id="sound" class="icon-button" type="button" aria-label="关闭音效" aria-pressed="true">🔊</button>
+      </div>
+    </header>
+
+    <section class="goal" aria-label="合成进度">
+      <p class="level-line"><b id="levelName">第 1 关 · 热身</b><span id="dropsLeft">剩 25 次</span></p>
+      <ol id="ladder" class="ladder"></ol>
+    </section>
+
+    <section class="stage">
+      <canvas id="box" width="360" height="600" aria-label="合成箱。左右拖动瞄准，松手放下萌兽"></canvas>
+      <div id="combo" class="combo" aria-hidden="true"></div>
+    </section>
+    <p id="status" class="sr-only" role="status" aria-live="polite"></p>
+  </main>
+
+  <div id="overlay" class="overlay" role="dialog" aria-modal="true" aria-labelledby="title" aria-describedby="message">
+    <div class="card">
+      <div class="art" aria-hidden="true"><span>🐭</span><span>➕</span><span>🐭</span><span>＝</span><span>🐹</span></div>
+      <p id="kicker" class="kicker">两只相同 · 合成更大</p>
+      <h1 id="title">萌兽合成乐</h1>
+      <p id="message">把萌兽丢进箱子，两只一样的碰到就会合体。三关目标越来越大，前两关限投放次数；萌兽堆过红线太久就输了。</p>
+      <dl id="result" class="result" hidden>
+        <div><dt>得分</dt><dd id="resultScore">0</dd></div>
+        <div><dt>最大萌兽</dt><dd id="resultTier">🐭</dd></div>
+        <div><dt>最高分</dt><dd id="resultBest">0</dd></div>
+      </dl>
+      <button id="start" class="primary" type="button">开始合成</button>
+      <button id="share" class="text-button" type="button" hidden>晒出我的萌兽</button>
+      <button id="restart" class="text-button" type="button" hidden>从第一关重新开始</button>
+    </div>
+  </div>
+
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>

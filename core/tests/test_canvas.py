@@ -37,6 +37,15 @@ def item(id, value, anchor=None, file="src/main.js", **extra):
             "binding": {"file": file, "anchor": anchor} if anchor else None, **extra}
 
 
+@pytest.fixture
+def anchor_project(creator):
+    storage = creator.app.state.services.storage
+    pid = storage.create_project("锚点测试", "web", "2d")["id"]
+    storage.write_game_file(pid, "src/main.js", "const TRIAL_SECONDS = 30\nconst player = { speed: 420 }\n"
+                                                "const a = { score: 0 }\nconst b = { score: 0 }\n")
+    return pid
+
+
 def test_canvas_round_trip_with_revision_check(creator):
     pid = remix(creator)
     assert creator.get(f"/api/projects/{pid}/canvas").json() == {"doc": None, "revision": None}
@@ -82,8 +91,8 @@ def test_stale_execution_reports_conflict_before_compiling_a_deleted_selection(c
     assert creator.get(f"/api/projects/{pid}/runs").json() == []
 
 
-def test_direct_write_checks_canvas_revision_before_touching_source(creator):
-    pid = remix(creator)
+def test_direct_write_checks_canvas_revision_before_touching_source(creator, anchor_project):
+    pid = anchor_project
     url = f"/api/projects/{pid}/canvas"
     first = creator.put(url, json={"doc": {"nodes": [node("r", "rule")]}}).json()["revision"]
     latest = creator.put(url, json={"doc": {"nodes": [node("r", "rule", data={"then": "另一窗口"})]},
@@ -150,8 +159,8 @@ def test_expert_execution_accepts_saved_canvas_revision_without_forwarding_guard
     assert "expected_canvas_revision" not in captured
 
 
-def test_apply_rewrites_bound_literals_and_records_version(creator):
-    pid = remix(creator)
+def test_apply_rewrites_bound_literals_and_records_version(creator, anchor_project):
+    pid = anchor_project
     storage = creator.app.state.services.storage
     changes = [
         {"id": "nabc.a", "file": "src/main.js", "anchor": "const TRIAL_SECONDS = 30", "kind": "number", "value": 45},
@@ -188,8 +197,95 @@ def test_apply_refuses_ambiguous_or_partial_anchors(creator):
     assert escape["results"][0]["ok"] is False
 
 
-def test_extract_with_model_validates_bindings(creator):
-    pid = remix(creator)
+def test_dsl_numeric_canvas_reads_compiles_and_refreshes_the_web_preview(creator, monkeypatch):
+    svc = creator.app.state.services
+    pid = creator.post("/api/projects", json={"name": "DSL 画布", "engine": "dsl", "dimension": "2d"}).json()["id"]
+    endpoint = f"/api/projects/{pid}/canvas"
+    main = "game Canvas 2d\nstate lives: int = 3\nstate limit: int = 1 + 2\n"
+    source = "\ufeff// 同名属性\r\nentity Rival { prop speed: float = 6 }\r\nentity Player { prop speed: float = (-6) }\r\n"
+    svc.storage.write_game_file(pid, "main.rj", main)
+    svc.storage.write_game_bytes(pid, "actors.rj", source.encode())
+    monkeypatch.setattr("ruojing.canvas_api._ask", lambda *a, **k: pytest.fail("数值读取调用了模型"))
+    extraction = creator.post(endpoint + "/extract", json={"numeric_only": True}).json()
+    assert extraction["source"] == "scan" and extraction["usage"] is None
+    rows = {i["binding"]["target"]: i for n in extraction["nodes"] for i in n["data"].get("items", [])}
+    assert set(rows) == {"lives", "Player.speed", "Rival.speed"}
+    player = rows["Player.speed"]
+    doc = {"nodes": [node("p", "params", data={"items": [player]})]}
+    revision = creator.put(endpoint, json={"doc": doc}).json()["revision"]
+    assert creator.post(endpoint + "/bindings", json={"expected_revision": revision}).json()["items"][0]["ok"]
+    changes = [dict(id=key.replace(".", "_"), kind="number", value=value, **rows[key]["binding"])
+               for key, value in [("Player.speed", 7), ("lives", 5)]]
+    # One ill-typed state rejects the other file in the same batch.
+    refused = creator.post(endpoint + "/apply", json={"changes": [changes[0], {**changes[1], "value": 3.5}]})
+    assert refused.status_code == 422 and "RJD" in refused.text
+    assert svc.storage.read_game_bytes_snapshot(pid, "actors.rj")[0] == source.encode()
+    assert svc.storage.read_game_file(pid, "main.rj") == main
+    published_previews = []
+    publish = svc.bus.publish
+
+    def record_preview(event, project_id, *args, **kwargs):
+        if project_id == pid and event == "file.updated":
+            published_previews.append(svc.storage.get_project(pid)["preview_url"])
+        return publish(event, project_id, *args, **kwargs)
+
+    monkeypatch.setattr(svc.bus, "publish", record_preview)
+    applied = creator.post(endpoint + "/apply", json={"changes": changes, "expected_revision": revision})
+    assert applied.status_code == 200, applied.text
+    result = applied.json()
+    assert result["version_id"] and set(result["files"]) == {"actors.rj", "main.rj"}
+    assert not result.get("preview_error"), result
+    assert result["results"][0]["binding"] == {**player["binding"], "expected": 7}
+    assert svc.storage.read_game_bytes_snapshot(pid, "actors.rj")[0] == source.replace("(-6)", "(7)").encode()
+    assert svc.storage.read_game_file(pid, "main.rj") == main.replace("lives: int = 3", "lives: int = 5")
+    preview = svc.storage.get_project(pid)["preview_url"]
+    assert preview.endswith("export/web/index.html") and published_previews == [preview, preview]
+    assert (svc.storage.game_dir(pid) / "export/web/index.html").is_file()
+    # A stale window keeps its unsaved edit and can validate a fresh binding.
+    assert creator.post(endpoint + "/apply", json={"changes": changes}).status_code == 422
+    check = creator.post(endpoint + "/bindings", json={"expected_revision": revision}).json()["items"][0]
+    assert not check["ok"] and check["value"] == 7
+    refreshed = creator.post(endpoint + "/binding", json={"kind": "number", "binding": player["binding"]})
+    assert refreshed.json()["binding"]["expected"] == 7
+    wrong_file = {**changes[0], "expected": 7, "value": 8, "file": "main.rj"}
+    assert creator.post(endpoint + "/apply", json={"changes": [wrong_file]}).status_code == 422
+    assert creator.get(f"/api/projects/{pid}/runs").json() == []
+
+
+def test_dsl_balance_uses_completed_rounds_and_rechecks_source(creator, monkeypatch):
+    svc = creator.app.state.services
+    pid = creator.post("/api/projects", json={"name": "平衡性", "engine": "dsl", "dimension": "2d"}).json()["id"]
+    url = f"/api/projects/{pid}/canvas/balance"
+    source = ('game Trial 2d\nstate score: int = 0\nentity Player { prop speed: float = 4 }\n'
+              'spawn Player at (0, 0)\nwhen time >= 1 { end(win, "done") }\n')
+    svc.storage.write_game_file(pid, "main.rj", source)
+    assert creator.get(url).json() is None
+    assert creator.post(url, json={"seeds": 0}).status_code == 422
+    response = creator.post(url, json={"seeds": 2})
+    assert response.status_code == 200, response.text
+    first = response.json()
+    assert first["seeds"] == 2 and first["source_revision"] == svc.storage.source_revision(pid)
+    assert sum(s["win"] for s in first["strategies"].values()) == len(first["settled_seconds"]) == 6
+    assert all(1 <= t < 1.1 for t in first["settled_seconds"])
+    assert first["ranges"]["Player.speed"] == {"min": 4, "max": 4}
+    assert not first["stale"] and creator.get(url).json() == first
+
+    engine = svc.engines["dsl"]
+    bots = engine.bots
+
+    async def edit_during_run(snapshot, **options):
+        assert snapshot != svc.storage.game_dir(pid)
+        svc.storage.write_game_file(pid, "main.rj", source.replace(">= 1", ">= 2"))
+        return await bots(snapshot, **options)
+
+    monkeypatch.setattr(engine, "bots", edit_during_run)
+    assert creator.post(url, json={"seeds": 1}).status_code == 409
+    assert creator.get(url).json() == {**first, "stale": True}
+    assert creator.get(f"/api/projects/{pid}/runs").json() == []
+
+
+def test_extract_with_model_validates_bindings(creator, anchor_project):
+    pid = anchor_project
     answer = {"nodes": [
         {"type": "game", "name": "流星闪避", "data": {"summary": "左右移动躲避流星", "goal": "坚持更久"}},
         {"type": "entity", "name": "飞船", "data": {"description": "玩家", "items": [

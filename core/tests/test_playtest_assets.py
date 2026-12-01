@@ -8,7 +8,7 @@ from ruojing.config import Settings
 from ruojing.engines.web import WebEngine
 from ruojing.playtest_assets import ScenarioAsset, compare_performance, export_scenario, load_scenario, replay_scenario, source_revision
 from ruojing.playtest_cli import main
-from ruojing.playtesting import PlayScenario
+from ruojing.playtesting import PlayScenario, ReplayScenario
 from ruojing.storage import Storage
 
 
@@ -52,6 +52,17 @@ def test_invalid_arbitrary_scripts_and_oversized_assets_are_rejected(tmp_path):
         load_scenario(path)
 
 
+def test_extended_replays_keep_live_input_and_duration_limits():
+    idle = dict(action='wait', duration_ms=152000, label='试炼倒计时')
+    definition = dict(name='自然结算', steps=[idle])
+    assert isinstance(ScenarioAsset(scenario=definition).scenario, ReplayScenario)
+    with pytest.raises(ValueError):
+        PlayScenario.model_validate(definition)
+    for steps in ([{**idle, 'action': 'key'}], [{**idle, 'hold': ['KeyW']}], [idle, idle]):
+        with pytest.raises(ValueError):
+            ScenarioAsset(scenario={**definition, 'steps': steps})
+
+
 def test_revision_matches_storage_including_vcs_metadata_files(tmp_path):
     storage = Storage(tmp_path)
     project = storage.create_project('revision fixture', 'web', '2d')
@@ -70,7 +81,7 @@ def test_replay_rejects_changes_during_run_and_outputs_inside_source(tmp_path, m
     path = tmp_path / 'scenario.json'
     path.write_text(ScenarioAsset(scenario=scenario()).model_dump_json(), encoding='utf-8')
 
-    async def changed(browser, game, output, definition):
+    async def changed(browser, game, output, definition, *, production=False):
         (game / 'index.html').write_text('second')
         return dict(ok=True, errors=[])
 

@@ -44,6 +44,20 @@ def static_part_fixture(slot, variant=0):
     return write_glb(doc, bytes(binary))
 
 
+def layered_fixture():
+    """Simple textured shapes with a nested mesh and a sock crossing the shoe rim."""
+    doc, binary = read_glb(static_part_fixture("body"))
+    doc["nodes"] = [
+        dict(name="Role", children=[1, 3, 4, 5]),
+        dict(name="Coat", mesh=0, children=[2], translation=[0, .88, 0], scale=[.8, .9, .6]),
+        dict(name="Base", mesh=0, scale=[.85, 1.1, .8]),
+        dict(name="Long hair", mesh=0, translation=[0, 1.3, -.38], scale=[.5, .8, .24]),
+        dict(name="Shoe", mesh=0, translation=[0, .11, 0], scale=[.28, .24, .45]),
+        dict(name="Sock", mesh=0, translation=[0, .24, 0], scale=[.18, .35, .3]),
+    ]
+    return write_glb(doc, binary)
+
+
 def skinned_fixture():
     doc, raw = read_glb(fixture_glb())
     binary = bytearray(raw)

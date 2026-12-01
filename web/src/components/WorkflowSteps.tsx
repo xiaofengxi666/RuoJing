@@ -1,8 +1,8 @@
-import type { ProductionRoute } from '../types'
+import type { ProductionRoute, WorkflowStep } from '../types'
 
 type Props = {
-  value: string[]
-  onChange: (value: string[]) => void
+  value: WorkflowStep[]
+  onChange: (value: WorkflowStep[]) => void
   productionRoute: ProductionRoute
   disabled?: boolean
 }
@@ -10,7 +10,7 @@ type Props = {
 export default function WorkflowSteps({ value, onChange, productionRoute, disabled }: Props) {
   const needsBlender = productionRoute === 'blender' && value.includes('viewer')
   const labels = [['design', '设计规格'], ['model', productionRoute === 'html' ? '程序化 3D 模型' : '3D 模型'],
-    ['viewer', 'HTML 展示'], ['audio', '音频模块']]
+    ['viewer', 'HTML 展示'], ['audio', '音频模块']] as const
   return <div className="workflow-checks" role="group" aria-label="自定义制作步骤">
     {labels.map(([id, label]) => {
       const required = needsBlender && id === 'model'

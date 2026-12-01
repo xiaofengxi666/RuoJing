@@ -1,0 +1,121 @@
+{
+  "schema_version": 1,
+  "id": "tpl_000000001010",
+  "created_at": "2026-11-30T00:00:00+08:00",
+  "name": "云台测绘",
+  "description": "旋转观测仪并切换近远焦，逐一定位三座测绘碑。",
+  "instructions": "markers 同时定义目标方位、焦距和实验场景。调整标志物时同步确认正反转向。",
+  "tags": [
+    "3D 测绘"
+  ],
+  "customizations": [],
+  "engine": "web",
+  "dimension": "3d",
+  "source": {
+    "kind": "builtin",
+    "project_id": "ruojing-builtins",
+    "project_name": "若境内置游戏模板",
+    "version_id": "tpl_000000001010",
+    "run_id": null,
+    "revision": "1de8805de9ff6c9c2015a704af83960083b089d53b9e9cd926853e8b2fb4acb5",
+    "accepted": false
+  },
+  "files": {
+    "DESIGN.md": {
+      "hash": "0d75ee913d740bbcb494c0ed762b0e2dc5ee2e0875ed25a7b2f2cd32271456ae",
+      "size": 526
+    },
+    "PLAN.md": {
+      "hash": "082f6a66da808e2dba0b85dd27996aa971ff2fe698f4d3b41c0870f658b1dc29",
+      "size": 558
+    },
+    "STYLE.md": {
+      "hash": "8f0292d34cfec29e481f34b2119faf75686a05c731e37e3f43f5b073580151f4",
+      "size": 188
+    },
+    "assets/survey-compass.svg": {
+      "hash": "7b444d7d734f87639c6246092a81f09a37a5ded5056170dfd501f5324fe973f3",
+      "size": 554
+    },
+    "game-assets.json": {
+      "hash": "5e378c30737848944df37fc254d78da6e6f22960103cea1e1021cb33f9f62e80",
+      "size": 495
+    },
+    "game-design.json": {
+      "hash": "6bb6fc7dcdce4e9030e0ccc63d337df1c819235f6bb27b2d822d439ee8ab36b7",
+      "size": 993
+    },
+    "index.html": {
+      "hash": "84d3fda395087e08a0958b1a5135503f3ea3b09275eb8c66326a51da799ae6e9",
+      "size": 690
+    },
+    "playtests/strategies.json": {
+      "hash": "012a3d7cc048814c2100d2b06e0dccb702c7f71ae632cee26484d8473ab2ad5e",
+      "size": 1413
+    },
+    "src/main.js": {
+      "hash": "27198e740a6b0f72b5947384835e5a6706d7f2d0eb5edf28beb144a3a143bb5d",
+      "size": 5212
+    },
+    "style.css": {
+      "hash": "f3d2b151dbb3f9a5c9bdffe71c3eae13bf3b17543e62bd67cd18411096d67686",
+      "size": 89
+    },
+    "tuning.json": {
+      "hash": "0abd59954c872b2e74033cdcf5d9bd92bc0ba09024ad1e6ca5781ca8bf835eef",
+      "size": 697
+    },
+    "vendor/ruojing-production.js": {
+      "hash": "01cbbb9146b3a8175954e507664e047d086b0ccc1e2c584ab178e682f2cd4dff",
+      "size": 4880
+    },
+    "vendor/ruojing-starters/game.css": {
+      "hash": "709663d15476fc1c355d172bceaed95a270e69f4b657b6c57febaf7efe44c772",
+      "size": 3902
+    },
+    "vendor/ruojing-starters/game.js": {
+      "hash": "034da3de52a47046e298e079243239231edec2ca6784e9f7c5e0ff6f9f59105e",
+      "size": 5453
+    },
+    "vendor/ruojing-starters/scene.js": {
+      "hash": "db88565c999c3de161260869ec6ee17b8d3feb29b4f02da6fe6e418bdad82a11",
+      "size": 2380
+    },
+    "vendor/three/LICENSE": {
+      "hash": "bfe119ea4fd413f5f7ca3fcd63adb0c4a073ed39daa2fe7d3e6b769e21272601",
+      "size": 1081
+    },
+    "vendor/three/three.core.js": {
+      "hash": "eb077d2417f61d3e6d9264c317cabc4ea35769ed6b0ab533067292a550784c20",
+      "size": 1403455
+    },
+    "vendor/three/three.module.js": {
+      "hash": "c8211c69345d2e9949dc7a8ac969380497aa0600a5a8ac6a459c8cd02dd9cb8a",
+      "size": 603113
+    }
+  },
+  "skills": [],
+  "entry": "index.html",
+  "cover": {
+    "hash": "dd9ac3609556df4a77fe811d63d2be37def258391b778f63d3b6ff026a8e2bdb",
+    "size": 14512
+  },
+  "controls": "左右转向，向上切换焦距，回车测绘，也可以触摸对应控件。",
+  "translations": {
+    "en": {
+      "name": "Cloud Observatory",
+      "description": "Turn the surveying instrument and adjust focus to locate three landmarks.",
+      "controls": "Turn with Left and Right, change focus with Up, and scan with Enter, or tap the controls."
+    }
+  },
+  "playtests": {
+    "desktop": {
+      "hash": "c8c37fa6787d1fb028a97485280c4dd54ac4d23943fe9388ccf50580833aa604",
+      "size": 3024
+    },
+    "mobile": {
+      "hash": "1a99ddc7cf195cb2f92811dffdad8f7de8dd58c655152ae3ec21e6259c5f5657",
+      "size": 3118
+    }
+  }
+}

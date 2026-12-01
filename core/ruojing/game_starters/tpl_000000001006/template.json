@@ -1,0 +1,105 @@
+{
+  "schema_version": 1,
+  "id": "tpl_000000001006",
+  "created_at": "2026-11-30T00:00:00+08:00",
+  "name": "盐丘推箱",
+  "description": "在海盐仓中把两只木箱推到标记货位，小心卡在墙角。",
+  "instructions": "yard 是 ASCII 地图。箱子只能推，目标外的墙角会判定死局。",
+  "tags": [
+    "益智"
+  ],
+  "customizations": [],
+  "engine": "web",
+  "dimension": "2d",
+  "source": {
+    "kind": "builtin",
+    "project_id": "ruojing-builtins",
+    "project_name": "若境内置游戏模板",
+    "version_id": "tpl_000000001006",
+    "run_id": null,
+    "revision": "e7f6f0347f8263cbce2ce70dcb7b044812af7cace62c9e63af4cc3bbc420262e",
+    "accepted": false
+  },
+  "files": {
+    "DESIGN.md": {
+      "hash": "742ee8933c69b95a1eae7f44d6631fb19837f42a19c24300407dfbc71fb331f3",
+      "size": 479
+    },
+    "PLAN.md": {
+      "hash": "4bd83efa994988abb0c1c6d018d13d7c18313084729365dc70d8ae7bf8736ab4",
+      "size": 531
+    },
+    "STYLE.md": {
+      "hash": "bc30250c6ecea682fb8133e5a6b5a6626a7ea0bc62b657c617bda1985b4e0f4d",
+      "size": 171
+    },
+    "assets/salt-crate.svg": {
+      "hash": "3d314fb8412eb8d78ccd753b0d1e10dd9b1a7346e8a5dfdb0204a3c991b0d77b",
+      "size": 591
+    },
+    "game-assets.json": {
+      "hash": "39ff2248ba31d31f82fdd5fba30f48cb69e11c07f8c3a08b31ba29e699416e57",
+      "size": 478
+    },
+    "game-design.json": {
+      "hash": "013913a2fe3f816fb8437a463762fb002b086ff0e3bcee85248b6a7275092cff",
+      "size": 942
+    },
+    "index.html": {
+      "hash": "97254897cf40b7c190ef87b3c8290096fb1941cfc2dd67a69eddb03e26326603",
+      "size": 693
+    },
+    "playtests/strategies.json": {
+      "hash": "7d61c5bdc66bc30364e0b9540a15023152d5cbab898baf85bc872cca14dd466d",
+      "size": 2178
+    },
+    "src/main.js": {
+      "hash": "1853c00df6212227ae62667683ca69394f9f0c786d8c7c640143f4eda99d6800",
+      "size": 3547
+    },
+    "style.css": {
+      "hash": "9511df921a321e8ac568b348047314d5a44d30a132ed215e89b51723d4a2b479",
+      "size": 885
+    },
+    "tuning.json": {
+      "hash": "e6648199b98fe2eacb26ad4a96029ce672c6e7c646ecab5de53862e3d64c7f39",
+      "size": 678
+    },
+    "vendor/ruojing-production.js": {
+      "hash": "01cbbb9146b3a8175954e507664e047d086b0ccc1e2c584ab178e682f2cd4dff",
+      "size": 4880
+    },
+    "vendor/ruojing-starters/game.css": {
+      "hash": "709663d15476fc1c355d172bceaed95a270e69f4b657b6c57febaf7efe44c772",
+      "size": 3902
+    },
+    "vendor/ruojing-starters/game.js": {
+      "hash": "034da3de52a47046e298e079243239231edec2ca6784e9f7c5e0ff6f9f59105e",
+      "size": 5453
+    }
+  },
+  "skills": [],
+  "entry": "index.html",
+  "cover": {
+    "hash": "4c8ed3836b6a881beba7478bee581df579163699f78a58d1063911952d365018",
+    "size": 9062
+  },
+  "controls": "方向键或屏上方向按钮移动与推箱，R 或重置按钮可重来。",
+  "translations": {
+    "en": {
+      "name": "Salt Yard",
+      "description": "Push two crates into marked bays in a sea-salt warehouse.",
+      "controls": "Use the arrows to move and push. Press R or tap Reset to restore the yard."
+    }
+  },
+  "playtests": {
+    "desktop": {
+      "hash": "27a0f51b3caeb087ebd4c0695fa2e8ff4eeba526deaa3222f8dc5f0424641547",
+      "size": 2340
+    },
+    "mobile": {
+      "hash": "8826ac52e6e6964bbd2591e34097000908de8c8279fe0364a4d5cc104f246ad8",
+      "size": 2363
+    }
+  }
+}

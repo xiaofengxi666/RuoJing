@@ -1,0 +1,126 @@
+{
+  "name": "风渠守护 · 通关与重开",
+  "device": "mobile",
+  "steps": [
+    {
+      "action": "touch",
+      "label": "进入游戏",
+      "selector": "#start",
+      "duration_ms": 75,
+      "capture": true,
+      "expect": {
+        "area": "start",
+        "path": "phase",
+        "value": "playing"
+      }
+    },
+    {
+      "action": "touch",
+      "label": "启用西侧风机",
+      "selector": "#west",
+      "duration_ms": 75,
+      "capture": true,
+      "expect": {
+        "area": "controls",
+        "path": "fans",
+        "value": 1
+      }
+    },
+    {
+      "action": "touch",
+      "label": "启用中渠风机",
+      "selector": "#middle",
+      "duration_ms": 75
+    },
+    {
+      "action": "touch",
+      "label": "引开第一轮来潮",
+      "selector": "#open-sluice",
+      "duration_ms": 75,
+      "capture": true,
+      "expect": {
+        "area": "progress",
+        "path": "wave",
+        "value": 1
+      }
+    },
+    {
+      "action": "touch",
+      "label": "关闭中渠风机",
+      "selector": "#middle",
+      "duration_ms": 75
+    },
+    {
+      "action": "touch",
+      "label": "启用东渠风机",
+      "selector": "#east",
+      "duration_ms": 75
+    },
+    {
+      "action": "touch",
+      "label": "引开第二轮来潮",
+      "selector": "#open-sluice",
+      "duration_ms": 75,
+      "expect": {
+        "area": "progress",
+        "path": "diverted",
+        "value": 10
+      }
+    },
+    {
+      "action": "touch",
+      "label": "关闭西渠风机",
+      "selector": "#west",
+      "duration_ms": 75
+    },
+    {
+      "action": "touch",
+      "label": "重新启用中渠风机",
+      "selector": "#middle",
+      "duration_ms": 75
+    },
+    {
+      "action": "touch",
+      "label": "挡住第三轮逆潮",
+      "selector": "#open-sluice",
+      "duration_ms": 75,
+      "capture": true,
+      "expect": {
+        "area": "ending",
+        "path": "phase",
+        "value": "won"
+      }
+    },
+    {
+      "action": "inspect",
+      "label": "游戏区无横向溢出",
+      "duration_ms": 0,
+      "expect": {
+        "area": "layout",
+        "path": "overflow",
+        "value": false
+      }
+    },
+    {
+      "action": "touch",
+      "label": "重开并核对初始状态",
+      "selector": "#restart",
+      "duration_ms": 75,
+      "expect": {
+        "area": "restart",
+        "path": "shield",
+        "value": 3
+      }
+    },
+    {
+      "action": "inspect",
+      "label": "重开返回可操作状态",
+      "duration_ms": 0,
+      "expect": {
+        "area": "restart",
+        "path": "phase",
+        "value": "playing"
+      }
+    }
+  ]
+}

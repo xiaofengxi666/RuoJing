@@ -668,6 +668,28 @@ p.cv-preview-empty { flex-direction: row; }
 .cv-workbench .btn { padding: 6px 9px; font-size: 12px; white-space: normal; text-align: left; }
 .cv-workbench button:focus-visible, .cv-group-card button:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
 .cv-workbench-actions { display: flex; flex-wrap: wrap; gap: 7px; }
+.cv-balance { margin-bottom: 12px; padding-bottom: 8px; border-bottom: 1px solid var(--border); }
+.cv-balance > summary, .cv-balance caption, .cv-balance h4 { font-size: 13px; font-weight: 600; color: var(--text); }
+.cv-balance-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+.cv-balance-controls label { display: flex; align-items: center; gap: 5px; }
+.cv-balance-controls input[type=number] { width: 58px; margin: 0; }
+.cv-balance-result { margin: 12px 0; }
+.cv-balance-result strong { font-size: 22px; font-variant-numeric: tabular-nums; }
+.cv-balance small { display: block; color: var(--text-dim); }
+.cv-balance table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.cv-balance caption, .cv-balance th { text-align: left; }
+.cv-balance th, .cv-balance td { padding: 3px 0; border-bottom: 1px solid var(--border); }
+.cv-balance h4 { margin: 12px 0 4px; }
+.cv-balance-band { display: grid; grid-template-columns: 7em minmax(0, 1fr) 3em; gap: 8px; align-items: center; }
+.cv-balance-band progress { appearance: none; width: 100%; height: 6px; border: 0; border-radius: 3px; overflow: hidden; background: var(--surface-2); }
+.cv-balance-band progress::-webkit-progress-bar { background: var(--surface-2); }
+.cv-balance-band progress::-webkit-progress-value { background: var(--brand); }
+.cv-balance-band progress::-moz-progress-bar { background: var(--brand); }
+.cv-balance-band span:last-child { text-align: right; }
+.cv-balance dl { margin: 0; }
+.cv-balance dl div { display: flex; justify-content: space-between; gap: 8px; }
+.cv-balance dd { margin: 0; }
+.cv-balance ul { margin: 0; padding-left: 18px; }
 .cv-workbench-error { color: var(--danger); white-space: pre-wrap; }
 .cv-workbench pre, .modal-body pre { max-width: 100%; max-height: 280px; overflow: auto; padding: 10px; border-radius: 7px; background: var(--surface); font-size: 11px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .cv-extract-cleanup { margin: 12px 0; align-items: start; }

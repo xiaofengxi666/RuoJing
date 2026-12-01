@@ -3,6 +3,11 @@ from typing import Literal
 
 Quality = Literal["low", "medium", "high", "very_high", "maximum", "ultra"]
 
+WEB_STEPS = {"low": 12, "medium": 20, "high": 40, "very_high": 48, "maximum": 56, "ultra": 64}
+BASE_GATES = ("scaffold", "input", "tuning")
+STANDARD_GATES = (*BASE_GATES, "mobile_hud", "touch_targets", "audio")
+HIGH_GATES = (*STANDARD_GATES, "feedback", "visual", "design", "assets", "performance")
+
 PROFILES = {
     "ultra": {
         "label": "Ultra · 全流程精修", "step_cap": 100, "fix_cap": 5, "polish": True,
@@ -72,13 +77,16 @@ SMALL_MAGIC_3D_TARGET = (
 REFERENCE_3D_TARGETS = {"maximum": SALTLINE_3D_TARGET, "ultra": SMALL_MAGIC_3D_TARGET}
 
 
-def quality_snapshot(quality: str, settings, *, stage: str | None = None, dimension: str | None = None) -> dict:
+def quality_snapshot(quality: str, settings, *, stage: str | None = None, dimension: str | None = None,
+                     engine: str = "web") -> dict:
     if quality not in PROFILES:
         raise ValueError("制作质量须为 medium、high、very_high、maximum、ultra 或旧版 low")
     profile = PROFILES[quality]
+    limit = int(settings.get("agent.max_steps", 0))
+    auto = WEB_STEPS[quality] if engine == "web" and stage != "prototype" else 24
     snapshot = {"id": quality, "version": 1, "label": profile["label"], "target": profile["target"],
             "polish": profile["polish"],
-            "max_steps": min(int(settings.get("agent.max_steps", 24)), profile["step_cap"]),
+            "max_steps": min(limit or auto, profile["step_cap"]),
             "max_fix_rounds": min(int(settings.get("agent.max_fix_rounds", 2)), profile["fix_cap"])}
     if stage == "prototype":
         presentation = {"ultra": "Ultra 级表现", "maximum": "最高表现", "very_high": "极高表现",
@@ -91,19 +99,42 @@ def quality_snapshot(quality: str, settings, *, stage: str | None = None, dimens
         if dimension == "3d" and (reference := REFERENCE_3D_TARGETS.get(quality)):
             snapshot["target"] += reference
             snapshot["polish_focus"] += reference
+    if engine == "web":
+        gates = (BASE_GATES if stage == "prototype" or quality == "low" else HIGH_GATES
+                 if profile["polish"] else STANDARD_GATES)
+        snapshot.update(version=3, step_source="explicit" if limit else "profile", gates=list(gates))
     return snapshot
 
 
-def quality_prompt(profile: dict) -> str:
+def quality_prompt(profile: dict, *, full_game: bool = False) -> str:
     reference = profile.get("reference")
     example = ""
-    if reference:
+    if reference and reference.get("kind") == "example":
+        example = (f"本轮提供可玩的 2D 游戏「{reference['name']}」作为参考。可用 "
+                   'read_file(source="quality", path="README.md") 查看玩法与实机检查，路径 "." 可列出源码。'
+                   "做完整游戏时，先把核心操作、玩家的取舍和即时反馈做到同一条可玩路线里，再增加关卡内容。"
+                   "覆盖首次上手、难度变化和结算，查看这几个时刻的实机画面。"
+                   "按用户题材选择合适的玩法和美术。原型与局部修改按本次范围使用相关部分。\n")
+    elif reference:
         example = (f"本轮附有可运行的原创 Ultra 示例「{reference['name']}」。先用 "
                    'read_file(source="quality", path="README.md") 查看制作与验收方法，路径 "." 可列出源码。'
                    "按需求采用相关部分：开阔 3D 场景可复用草地和施法模块，其他题材可沿用镜头、音效和界面方法。"
                    "新建时已选择 Ultra 的 Web 3D 工程提供本地模块。原型与局部工作使用当前范围需要的部分。\n")
+    production_brief = ""
+    if full_game and profile["polish"]:
+        production_brief = (
+            "# 完整游戏的制作基准\n"
+            "在本次需求是完整游戏时，在设计或制作任务中用几句话定下主视觉、主体与目标的轮廓、"
+            "危险与安全的配色、HUD 的信息优先级，"
+            "并说明玩家要反复做的动作如何用画面和声音回应。实现沿用这套约定。"
+            "先把可复用或专门制作的关键资产放进实际镜头，看清主体、目标和危险后再扩展内容。"
+            "资产可用本地绘制、程序化素材或引擎原生能力制作，按本轮选择使用已配置的生成服务。\n"
+            "先做一条从首次上手到结算、可重开的完整路线，把难度变化和关键选择放进这条路线。"
+            "打磨时用 play_game 真实操作并捕捉开场、关键动作反馈和结算，优先修复影响理解与操作的问题，再复走同一路线。"
+            "可用时用 review_playtest 复看带标签的截图。视觉评审不可用时保留实机截图和功能证据，并记录未实测项。\n"
+        )
     return (f"# 本次网页游戏制作质量：{profile['label']}\n{profile['target']}\n"
-            + example +
+            + example + production_brief +
             "以下为新建完整小游戏的默认要求；有固定验收清单时，以清单的 scope、设备与流程为本次范围，"
             "局部修改、独立资产或演出按需求裁剪，不扩展为重做整款游戏；主观品质需人工评审。\n"
             "所有档位的交付底线：开始/操作说明 → 实际游玩 → 胜利或失败 → 可重复重开；"

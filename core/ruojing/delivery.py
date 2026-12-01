@@ -75,7 +75,11 @@ def current_delivery(store, pid, *, revision=None):
             from .visual import validate_visual_sources
             try:
                 for entry in experience.get("evidence", []):
-                    validate_visual_sources(store, pid, entry.get("visual_review"))
+                    if run.get("agent_game_gate"):
+                        from .tools.playtest import verify_playtest_files
+                        verify_playtest_files(store, pid, entry)
+                    else:
+                        validate_visual_sources(store, pid, entry.get("visual_review"))
             except (ValueError, OSError, KeyError):
                 result.update(state="incomplete", reason="已保存的视觉证据缺失或发生变化，请重新验证。")
             else:

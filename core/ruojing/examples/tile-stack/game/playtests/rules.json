@@ -1,0 +1,804 @@
+{
+  "seed": 783,
+  "routes": [
+    {
+      "name": "reference",
+      "actions": [
+        "start",
+        {
+          "type": "take",
+          "id": "t10"
+        },
+        {
+          "type": "take",
+          "id": "t14"
+        },
+        {
+          "type": "take",
+          "id": "t11"
+        },
+        {
+          "type": "take",
+          "id": "t13"
+        },
+        {
+          "type": "take",
+          "id": "t15"
+        },
+        {
+          "type": "take",
+          "id": "t16"
+        },
+        {
+          "type": "take",
+          "id": "t5"
+        },
+        {
+          "type": "take",
+          "id": "t9"
+        },
+        {
+          "type": "take",
+          "id": "t1"
+        },
+        {
+          "type": "take",
+          "id": "t17"
+        },
+        {
+          "type": "take",
+          "id": "t12"
+        },
+        {
+          "type": "take",
+          "id": "t8"
+        },
+        {
+          "type": "take",
+          "id": "t2"
+        },
+        {
+          "type": "take",
+          "id": "t7"
+        },
+        {
+          "type": "take",
+          "id": "t4"
+        },
+        {
+          "type": "take",
+          "id": "t3"
+        },
+        {
+          "type": "take",
+          "id": "t0"
+        },
+        {
+          "type": "take",
+          "id": "t6"
+        },
+        "next",
+        {
+          "type": "take",
+          "id": "t36"
+        },
+        {
+          "type": "take",
+          "id": "t45"
+        },
+        {
+          "type": "take",
+          "id": "t34"
+        },
+        {
+          "type": "take",
+          "id": "t33"
+        },
+        {
+          "type": "take",
+          "id": "t35"
+        },
+        {
+          "type": "take",
+          "id": "t32"
+        },
+        {
+          "type": "take",
+          "id": "t29"
+        },
+        {
+          "type": "take",
+          "id": "t20"
+        },
+        {
+          "type": "take",
+          "id": "t23"
+        },
+        {
+          "type": "take",
+          "id": "t28"
+        },
+        {
+          "type": "take",
+          "id": "t22"
+        },
+        {
+          "type": "take",
+          "id": "t3"
+        },
+        {
+          "type": "take",
+          "id": "t25"
+        },
+        {
+          "type": "take",
+          "id": "t15"
+        },
+        {
+          "type": "take",
+          "id": "t4"
+        },
+        {
+          "type": "take",
+          "id": "t16"
+        },
+        {
+          "type": "take",
+          "id": "t37"
+        },
+        {
+          "type": "take",
+          "id": "t27"
+        },
+        {
+          "type": "take",
+          "id": "t31"
+        },
+        {
+          "type": "take",
+          "id": "t21"
+        },
+        {
+          "type": "take",
+          "id": "t53"
+        },
+        {
+          "type": "take",
+          "id": "t0"
+        },
+        {
+          "type": "take",
+          "id": "t26"
+        },
+        {
+          "type": "take",
+          "id": "t24"
+        },
+        {
+          "type": "take",
+          "id": "t30"
+        },
+        {
+          "type": "take",
+          "id": "t17"
+        },
+        {
+          "type": "take",
+          "id": "t5"
+        },
+        {
+          "type": "take",
+          "id": "t1"
+        },
+        {
+          "type": "take",
+          "id": "t7"
+        },
+        {
+          "type": "take",
+          "id": "t44"
+        },
+        {
+          "type": "take",
+          "id": "t18"
+        },
+        {
+          "type": "take",
+          "id": "t19"
+        },
+        {
+          "type": "take",
+          "id": "t11"
+        },
+        {
+          "type": "take",
+          "id": "t9"
+        },
+        {
+          "type": "take",
+          "id": "t8"
+        },
+        {
+          "type": "take",
+          "id": "t6"
+        },
+        {
+          "type": "take",
+          "id": "t12"
+        },
+        {
+          "type": "take",
+          "id": "t14"
+        },
+        {
+          "type": "take",
+          "id": "t43"
+        },
+        {
+          "type": "take",
+          "id": "t42"
+        },
+        {
+          "type": "take",
+          "id": "t13"
+        },
+        {
+          "type": "take",
+          "id": "t41"
+        },
+        {
+          "type": "take",
+          "id": "t52"
+        },
+        {
+          "type": "take",
+          "id": "t2"
+        },
+        {
+          "type": "take",
+          "id": "t51"
+        },
+        {
+          "type": "take",
+          "id": "t50"
+        },
+        {
+          "type": "take",
+          "id": "t49"
+        },
+        {
+          "type": "take",
+          "id": "t40"
+        },
+        {
+          "type": "take",
+          "id": "t48"
+        },
+        {
+          "type": "take",
+          "id": "t47"
+        },
+        {
+          "type": "take",
+          "id": "t39"
+        },
+        {
+          "type": "take",
+          "id": "t46"
+        },
+        {
+          "type": "take",
+          "id": "t10"
+        },
+        {
+          "type": "take",
+          "id": "t38"
+        },
+        "next",
+        {
+          "type": "take",
+          "id": "t73"
+        },
+        {
+          "type": "take",
+          "id": "t67"
+        },
+        {
+          "type": "take",
+          "id": "t61"
+        },
+        {
+          "type": "take",
+          "id": "t66"
+        },
+        {
+          "type": "take",
+          "id": "t71"
+        },
+        {
+          "type": "take",
+          "id": "t49"
+        },
+        {
+          "type": "take",
+          "id": "t29"
+        },
+        {
+          "type": "take",
+          "id": "t68"
+        },
+        {
+          "type": "take",
+          "id": "t70"
+        },
+        {
+          "type": "take",
+          "id": "t95"
+        },
+        {
+          "type": "take",
+          "id": "t65"
+        },
+        {
+          "type": "take",
+          "id": "t64"
+        },
+        {
+          "type": "take",
+          "id": "t60"
+        },
+        {
+          "type": "take",
+          "id": "t59"
+        },
+        {
+          "type": "take",
+          "id": "t47"
+        },
+        {
+          "type": "take",
+          "id": "t58"
+        },
+        {
+          "type": "take",
+          "id": "t57"
+        },
+        {
+          "type": "take",
+          "id": "t53"
+        },
+        {
+          "type": "take",
+          "id": "t44"
+        },
+        {
+          "type": "take",
+          "id": "t69"
+        },
+        {
+          "type": "take",
+          "id": "t63"
+        },
+        {
+          "type": "take",
+          "id": "t52"
+        },
+        {
+          "type": "take",
+          "id": "t72"
+        },
+        {
+          "type": "take",
+          "id": "t46"
+        },
+        {
+          "type": "take",
+          "id": "t62"
+        },
+        {
+          "type": "take",
+          "id": "t33"
+        },
+        {
+          "type": "take",
+          "id": "t26"
+        },
+        {
+          "type": "take",
+          "id": "t23"
+        },
+        {
+          "type": "take",
+          "id": "t56"
+        },
+        {
+          "type": "take",
+          "id": "t55"
+        },
+        {
+          "type": "take",
+          "id": "t84"
+        },
+        {
+          "type": "take",
+          "id": "t48"
+        },
+        {
+          "type": "take",
+          "id": "t39"
+        },
+        {
+          "type": "take",
+          "id": "t54"
+        },
+        {
+          "type": "take",
+          "id": "t34"
+        },
+        {
+          "type": "take",
+          "id": "t41"
+        },
+        {
+          "type": "take",
+          "id": "t11"
+        },
+        {
+          "type": "take",
+          "id": "t17"
+        },
+        {
+          "type": "take",
+          "id": "t83"
+        },
+        {
+          "type": "take",
+          "id": "t28"
+        },
+        {
+          "type": "take",
+          "id": "t4"
+        },
+        {
+          "type": "take",
+          "id": "t38"
+        },
+        {
+          "type": "take",
+          "id": "t40"
+        },
+        {
+          "type": "take",
+          "id": "t5"
+        },
+        {
+          "type": "take",
+          "id": "t27"
+        },
+        {
+          "type": "take",
+          "id": "t45"
+        },
+        {
+          "type": "take",
+          "id": "t94"
+        },
+        {
+          "type": "take",
+          "id": "t51"
+        },
+        {
+          "type": "take",
+          "id": "t37"
+        },
+        {
+          "type": "take",
+          "id": "t82"
+        },
+        {
+          "type": "take",
+          "id": "t19"
+        },
+        {
+          "type": "take",
+          "id": "t18"
+        },
+        {
+          "type": "take",
+          "id": "t32"
+        },
+        {
+          "type": "take",
+          "id": "t43"
+        },
+        {
+          "type": "take",
+          "id": "t50"
+        },
+        {
+          "type": "take",
+          "id": "t30"
+        },
+        {
+          "type": "take",
+          "id": "t3"
+        },
+        {
+          "type": "take",
+          "id": "t10"
+        },
+        {
+          "type": "take",
+          "id": "t42"
+        },
+        {
+          "type": "take",
+          "id": "t9"
+        },
+        {
+          "type": "take",
+          "id": "t0"
+        },
+        {
+          "type": "take",
+          "id": "t31"
+        },
+        {
+          "type": "take",
+          "id": "t1"
+        },
+        {
+          "type": "take",
+          "id": "t15"
+        },
+        {
+          "type": "take",
+          "id": "t22"
+        },
+        {
+          "type": "take",
+          "id": "t36"
+        },
+        {
+          "type": "take",
+          "id": "t21"
+        },
+        {
+          "type": "take",
+          "id": "t81"
+        },
+        {
+          "type": "take",
+          "id": "t2"
+        },
+        {
+          "type": "take",
+          "id": "t14"
+        },
+        {
+          "type": "take",
+          "id": "t24"
+        },
+        {
+          "type": "take",
+          "id": "t25"
+        },
+        {
+          "type": "take",
+          "id": "t16"
+        },
+        {
+          "type": "take",
+          "id": "t8"
+        },
+        {
+          "type": "take",
+          "id": "t20"
+        },
+        {
+          "type": "take",
+          "id": "t93"
+        },
+        {
+          "type": "take",
+          "id": "t92"
+        },
+        {
+          "type": "take",
+          "id": "t80"
+        },
+        {
+          "type": "take",
+          "id": "t35"
+        },
+        {
+          "type": "take",
+          "id": "t7"
+        },
+        {
+          "type": "take",
+          "id": "t12"
+        },
+        {
+          "type": "take",
+          "id": "t91"
+        },
+        {
+          "type": "take",
+          "id": "t6"
+        },
+        {
+          "type": "take",
+          "id": "t13"
+        },
+        {
+          "type": "take",
+          "id": "t79"
+        },
+        {
+          "type": "take",
+          "id": "t78"
+        },
+        {
+          "type": "take",
+          "id": "t90"
+        },
+        {
+          "type": "take",
+          "id": "t89"
+        },
+        {
+          "type": "take",
+          "id": "t77"
+        },
+        {
+          "type": "take",
+          "id": "t88"
+        },
+        {
+          "type": "take",
+          "id": "t87"
+        },
+        {
+          "type": "take",
+          "id": "t76"
+        },
+        {
+          "type": "take",
+          "id": "t86"
+        },
+        {
+          "type": "take",
+          "id": "t75"
+        },
+        {
+          "type": "take",
+          "id": "t74"
+        },
+        {
+          "type": "take",
+          "id": "t85"
+        }
+      ],
+      "expect": {
+        "phase": "won",
+        "level": 3,
+        "matched": 32,
+        "tray.length": 0,
+        "score": 5070,
+        "bestCombo": 6
+      }
+    },
+    {
+      "name": "full-tray-revive",
+      "actions": [
+        "start",
+        {
+          "type": "take",
+          "id": "t10"
+        },
+        {
+          "type": "take",
+          "id": "t14"
+        },
+        {
+          "type": "take",
+          "id": "t11"
+        },
+        {
+          "type": "take",
+          "id": "t2"
+        },
+        {
+          "type": "take",
+          "id": "t9"
+        },
+        {
+          "type": "take",
+          "id": "t0"
+        },
+        {
+          "type": "take",
+          "id": "t12"
+        },
+        {
+          "type": "take",
+          "id": "t13"
+        },
+        {
+          "type": "take",
+          "id": "t1"
+        },
+        {
+          "type": "take",
+          "id": "t3"
+        },
+        "revive",
+        "revive"
+      ],
+      "expect": {
+        "phase": "playing",
+        "tray.length": 4,
+        "buffer.length": 3,
+        "revived": true,
+        "matched": 1
+      }
+    },
+    {
+      "name": "tools-are-limited",
+      "actions": [
+        "start",
+        {
+          "type": "take",
+          "id": "t10"
+        },
+        "undo",
+        "undo",
+        "shuffle",
+        "shuffle",
+        {
+          "type": "take",
+          "id": "t10"
+        },
+        "pop",
+        "pop"
+      ],
+      "expect": {
+        "phase": "playing",
+        "used.undo": 1,
+        "used.shuffle": 1,
+        "used.pop": 1,
+        "buffer.length": 1,
+        "tray.length": 0
+      }
+    },
+    {
+      "name": "weak",
+      "actions": [
+        "start",
+        {
+          "type": "take",
+          "id": "t10"
+        }
+      ],
+      "expect": {
+        "phase": "playing",
+        "matched": 0,
+        "moves": 1,
+        "tray.length": 1
+      }
+    },
+    {
+      "name": "idle",
+      "actions": [
+        "start"
+      ],
+      "expect": {
+        "phase": "playing",
+        "moves": 0,
+        "matched": 0,
+        "tray.length": 0
+      }
+    }
+  ]
+}

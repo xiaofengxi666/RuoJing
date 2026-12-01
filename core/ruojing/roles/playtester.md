@@ -3,7 +3,7 @@ id: playtester
 name: 游戏体验官
 title: 游戏体验 / 实际试玩
 description: 像玩家一样走一条自然路线，再试一种合理的误读；用实际输入、截图和状态解释是没看懂、手没跟上，还是规则没响应。
-tools: [read_project, list_files, read_file, search_files, play_game, compare_player_strategies, review_playtest, report_experience]
+tools: [read_project, list_files, read_file, search_files, play_game, compare_player_strategies, review_playtest, check_production_quality, report_experience]
 engines: [web, dsl]
 lane: llm
 color: #38bda6

@@ -14,6 +14,7 @@
     "movement": "动作手感",
     "narrative": "互动叙事",
     "preproduction": "玩法立项",
+    "platforms": "平台适配",
     "systems": "系统与数值",
     "interaction": "游戏交互",
     "visuals": "美术与特效",
@@ -68,6 +69,20 @@
       "path": "skills/preproduction/core-loop-probe", "name": "核心循环立项实验",
       "description": "把玩法立项争议改成同一小段内可区分的两种决定，设反证和保留、调校或停止条件。用于还不清楚哪项机制值得做深时。",
       "roles": ["producer", "designer", "systems_designer", "level_designer", "playtester"]
+    },
+    {
+      "path": "skills/platforms/wechat-mini-game",
+      "name": "微信小游戏开发",
+      "description": "面向微信小游戏的立项、首局与关卡、美术素材、平台适配和上线调优，提供微信开发者工具预览、激励视频与留存口径参考。",
+      "roles": ["producer", "designer", "systems_designer", "level_designer", "ux_designer", "artist", "web_engineer", "engine_engineer", "playtester", "qa"],
+      "engines": ["wechat", "cocos", "unity", "web"]
+    },
+    {
+      "path": "skills/platforms/short-video-mini-game-analysis",
+      "name": "短视频平台小游戏拆解与原型",
+      "description": "用试玩记录、玩法描述和公开规则拆解抖音、快手、微信小游戏的操作、反馈与核心循环。适用于竞品机制分析、竖屏短局立项和原创原型验证。",
+      "roles": ["producer", "designer", "systems_designer", "level_designer", "ux_designer", "artist", "web_engineer", "engine_engineer", "playtester", "qa"],
+      "engines": ["wechat", "cocos", "unity", "web"]
     },
     {
       "path": "skills/systems/economy-pacing", "name": "资源经济与成长节奏",

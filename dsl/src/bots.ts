@@ -28,6 +28,9 @@ export type BotReport = {
   strategies: Record<StrategyName, StrategyStats>;
   /** 数值状态在所有对局里出现过的范围，用来判断玩法有没有推进（如得分从未增加）。 */
   states: Record<string, { min: number; max: number }>;
+  entityProperties: Record<string, { min: number; max: number }>;
+  /** Elapsed simulation time for wins and losses only, excluding post-game probes. */
+  settledSeconds: number[];
   /** seek 策略据源码推断的角色：读取输入的实体、要去碰的目标、要躲开的危险。 */
   roles: { player: string[]; goals: string[]; hazards: string[] };
   frames: number;
@@ -60,7 +63,8 @@ export async function runBots(ir: Ir, files: Iterable<[string, string | Uint8Arr
   const roles = inferRoles(ir);
   const findings = new Findings();
   const report: BotReport = {
-    ok: true, diagnostics: [], states: {}, frames: 0, truncated: false,
+    ok: true, diagnostics: [], states: Object.create(null), entityProperties: Object.create(null),
+    settledSeconds: [], frames: 0, truncated: false,
     strategies: Object.fromEntries(STRATEGIES.map(s => [s, { runs: 0, win: 0, lose: 0, unfinished: 0, crashed: 0 }])) as BotReport["strategies"],
     roles: { player: [...roles.players].sort(), goals: [...roles.goals].sort(), hazards: [...roles.hazards].sort() },
   };
@@ -148,6 +152,7 @@ async function play(files: [string, string | Uint8Array][], ir: Ir, roles: Roles
               else allSeekStalled = false;
             }
           } else {
+            report.settledSeconds.push(round(frame * dt));
             if (snap.result === "win") {
               stats.win++;
               stats.firstWinSeconds = Math.min(stats.firstWinSeconds ?? Infinity, round(snap.t));
@@ -235,25 +240,32 @@ function openingBounds(snap: Snap): { min: number[]; max: number[] } {
   return { min, max };
 }
 
+function observeNumber(ranges: BotReport["states"], name: string, value: unknown): void {
+  if (typeof value !== "number" || !Number.isFinite(value)) return;
+  const range = ranges[name] ??= { min: value, max: value };
+  range.min = Math.min(range.min, value);
+  range.max = Math.max(range.max, value);
+}
+
 /** 检查一帧的快照；返回 false 表示该局不能继续（实体失控）。 */
 function observe(snap: Snap, frame: number, strategy: StrategyName, seed: number,
   limit: { opening: number; growth: number; bounds: ReturnType<typeof openingBounds> }, findings: Findings, report: BotReport): boolean {
   const where = `${strategy} 策略、种子 ${seed}、第 ${frame} 帧（${snap.t.toFixed(2)} 秒）`;
   const { bounds } = limit;
   for (const [name, value] of Object.entries(snap.S)) {
-    if (typeof value === "number" && Number.isFinite(value)) {
-      const range = report.states[name] ??= { min: value, max: value };
-      range.min = Math.min(range.min, value);
-      range.max = Math.max(range.max, value);
-    }
+    observeNumber(report.states, name, value);
     if (nonFinite(value)) findings.add(`nan:state:${name}`, diag("RJD5002", `全局状态 ${name} 变为 ${show(value)}（${where}）`));
   }
   for (const e of snap.E) {
+    const properties = Object.entries(e.props);
+    for (const [name, value] of properties) {
+      observeNumber(report.entityProperties, `${e.type}.${name}`, value);
+    }
     const axis = e.p.findIndex((v, i) => Number.isFinite(v) && (v < bounds.min[i]! || v > bounds.max[i]!));
     if (axis !== -1) findings.add(`bounds:${e.type}`, warn("RJD5006",
       `实体 ${e.type} 的 ${"xyz"[axis]}=${round(e.p[axis]!)} 超出开场布局的试玩警戒范围 [${round(bounds.min[axis]!)}, ${round(bounds.max[axis]!)}]（${where}）`));
     const fields: [string, unknown][] = [["position", e.p], ["rotation", e.r], ["scale", e.s], ["朝向", e.yaw],
-      ...Object.entries(e.props).map(([k, v]) => [k, v] as [string, unknown])];
+      ...properties];
     for (const [field, value] of fields) {
       if (nonFinite(value)) findings.add(`nan:${e.type}.${field}`, diag("RJD5002", `实体 ${e.type} 的 ${field} 变为 ${show(value)}（${where}）`));
     }

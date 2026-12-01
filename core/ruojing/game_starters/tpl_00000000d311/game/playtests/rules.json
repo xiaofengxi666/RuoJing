@@ -1,0 +1,88 @@
+{
+  "seed": 3668339987,
+  "routes": [
+    {
+      "name": "reference",
+      "actions": [
+        "up",
+        "wait",
+        "right",
+        "wait",
+        "down",
+        "wait",
+        "boost",
+        "wait",
+        "right",
+        "wait",
+        "down",
+        "wait"
+      ],
+      "repetitions": [
+        1,
+        42,
+        1,
+        44,
+        1,
+        15,
+        1,
+        23,
+        1,
+        62,
+        1,
+        64
+      ],
+      "expect": {
+        "phase": "won",
+        "skids": 0,
+        "cleanShortcuts": 1
+      }
+    },
+    {
+      "name": "weak",
+      "actions": [
+        "up",
+        "wait",
+        "right",
+        "wait",
+        "down",
+        "wait",
+        "right",
+        "wait",
+        "down",
+        "wait"
+      ],
+      "repetitions": [
+        1,
+        42,
+        1,
+        44,
+        1,
+        155,
+        1,
+        62,
+        1,
+        64
+      ],
+      "expect": {
+        "phase": "won",
+        "skids": 1,
+        "cleanShortcuts": 0
+      }
+    },
+    {
+      "name": "idle",
+      "actions": [
+        "wait"
+      ],
+      "repetitions": [
+        1800
+      ],
+      "expect": {
+        "phase": "lost",
+        "skids": 0,
+        "cleanShortcuts": 0,
+        "delivered.length": 0
+      }
+    }
+  ]
+}

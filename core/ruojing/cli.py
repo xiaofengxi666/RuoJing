@@ -11,7 +11,7 @@ import httpx
 from .client import CoreClient, segment
 from .library import ENGINE_IDS
 from .quality import PROFILES
-from .runtime.creation_policy import RUNTIME_CONTRACTS
+from .runtime.adapters import RUNTIME_CONTRACTS
 from .submissions import PlanDecisionIn, ResumeIn, RunInput
 from .watch import watch
 

@@ -54,6 +54,8 @@ type PlanReviewCardProps = {
 /** 计划确认卡：展示制作人的计划与关键问题，批准后才开始制作。 */
 export default function PlanReviewCard({ run, proposal, initialFeedback = '', onDecided, onCancel, cancelling }: PlanReviewCardProps) {
   const { roles } = useMeta()
+  const skillNames = new Map([...(run.context?.skills ?? []), ...(run.context?.skill_catalog ?? [])]
+    .map(skill => [skill.id, skill.name]))
   const recommended = useMemo(
     () => Object.fromEntries(proposal.questions.map((q) => [q.id, q.recommended])),
     [proposal],
@@ -100,6 +102,7 @@ export default function PlanReviewCard({ run, proposal, initialFeedback = '', on
           <li key={task.id}>
             <span className="plan-role">{roleName(roles, task.role)}</span>
             <span className="plan-task-title">{task.title}</span>
+            {!!task.skill_ids?.length && <small>技能 · {task.skill_ids.map(id => skillNames.get(id) ?? id).join('、')}</small>}
             {!!task.depends_on?.length && <small>在 {task.depends_on.map((id) => proposal.tasks.find((t) => t.id === id)?.title ?? id).join('、')} 之后</small>}
           </li>
         ))}

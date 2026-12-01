@@ -30,7 +30,7 @@ import { useComposerSkills } from './useComposerSkills'
 import { prepareSkillInputs, selectSkill } from '../skill-inputs'
 import SkillParameterFields from './SkillParameterFields'
 import type { SkillInputValues } from '../types'
-import type { AgentRuntime, Dimension, GameQuality, Project, ProductionRoute, RunMode, Skill, TeamProfile, WorkflowMode } from '../types'
+import type { AgentRuntime, Dimension, GameQuality, Project, ProductionRoute, RunMode, Skill, TeamProfile, WorkflowMode, WorkflowStep } from '../types'
 import { productionRouteIssue, routeForEngine } from '../production-route'
 import ProductionRouteSelect from './ProductionRouteSelect'
 import CreationCapabilities, { CreationModeSelect } from './CreationCapabilities'
@@ -76,7 +76,7 @@ export type CreationRequest = {
   mode: RunMode
   runtime?: AgentRuntime
   workflow?: WorkflowMode
-  workflow_steps?: string[]
+  workflow_steps?: WorkflowStep[]
   production_route?: ProductionRoute
   expert_roles?: string[]
   generation_options?: GenerationOptions
@@ -215,7 +215,7 @@ export default function HomePage({ projects, busy, onStart, onOpenProject, onPro
   const [prompt, setPrompt] = useState(() => localStorage.getItem(HOME_DRAFT_KEY) ?? '')
   const permission = useComposerPermission()
   const voice = useVoiceInput({ onChange: setPrompt, disabled: busy })
-  const [creationStage, setCreationStage] = useState<CreationStage>('prototype')
+  const [selectedStage, setSelectedStage] = useState<CreationStage | null>(null)
   const [validationBrief, setValidationBrief] = useState<ValidationBrief | null>(null)
   const validationError = briefError(validationBrief)
   const [starterId, setStarterId] = useState<string | null>(null)
@@ -225,6 +225,8 @@ export default function HomePage({ projects, busy, onStart, onOpenProject, onPro
   const [skillMenu, setSkillMenu] = useState<{ query: string; index: number } | null>(null)
   const [launcher, setLauncher] = useState<'skills' | 'starters'>('skills')
   const [engineId, setEngineId] = useState(() => initialTeam?.engine ?? localStorage.getItem(HOME_ENGINE_KEY) ?? '')
+  const browserGame = engineId === 'web' || engineId === 'dsl'
+  const creationStage = selectedStage ?? (browserGame && !validationBrief ? 'deliver' : 'prototype')
   const [teamId, setTeamId] = useState(initialTeam?.id ?? '')
   const [dimension, setDimension] = useState<Dimension>(() => (localStorage.getItem(HOME_DIMENSION_KEY) as Dimension | null) ?? '2d')
   const [quality, setQuality] = useState<GameQuality>(() => selectableQuality(localStorage.getItem(HOME_QUALITY_KEY)))
@@ -236,7 +238,7 @@ export default function HomePage({ projects, busy, onStart, onOpenProject, onPro
   const [expertRoles, setExpertRoles] = useState<string[] | null>(null)
   const [generation, setGeneration] = useState<GenerationOptions>({ image: false, model3d: false })
   const [workflow, setWorkflow] = useState<WorkflowMode>('auto')
-  const [workflowSteps, setWorkflowSteps] = useState<string[]>(['viewer'])
+  const [workflowSteps, setWorkflowSteps] = useState<WorkflowStep[]>(['viewer'])
   const [routePreference, setRoutePreference] = useState<ProductionRoute>(() => {
     const saved = localStorage.getItem(HOME_ROUTE_KEY)
     return saved === 'auto' || saved === 'blender' || saved === 'html' ? saved : 'engine'
@@ -422,7 +424,7 @@ export default function HomePage({ projects, busy, onStart, onOpenProject, onPro
     if (!canSend || validationError) return
     setSkillMenu(null)
     setLaunched(true)
-    onStart({ prompt: prompt.trim(), permission_mode: mode === 'agent' && runtime === 'jiuwenswarm' ? 'auto' : permission.mode, creation_stage: creationStage, validation_brief: normalizeBrief(validationBrief), engine: engineId, dimension, mode, runtime, workflow, production_route: productionRoute, expert_roles: (mode === 'team' || mode === 'auto') && !teamId ? expertRoles ?? undefined : undefined, generation_options: generation, workflow_steps: workflow === 'custom' ? workflowSteps : undefined, quality: ['web', 'dsl'].includes(engineId) ? quality : undefined, role: mode === 'expert' ? role : undefined, skill_ids: preparedSkill.skill_ids, skill_inputs: preparedSkill.skill_inputs, team_id: mode === 'team' && teamId ? teamId : undefined, review_plan: runMode.reviewPlan, goal_mode: runMode.goalMode, knowledge_enabled: knowledge.enabled, attachments: attachments.items.length ? attachments.items : undefined })
+    onStart({ prompt: prompt.trim(), permission_mode: mode === 'agent' && runtime === 'jiuwenswarm' ? 'auto' : permission.mode, creation_stage: creationStage, validation_brief: normalizeBrief(validationBrief), engine: engineId, dimension, mode, runtime, workflow, production_route: productionRoute, expert_roles: (mode === 'team' || mode === 'auto') && !teamId ? expertRoles ?? undefined : undefined, generation_options: generation, workflow_steps: workflow === 'custom' ? workflowSteps : undefined, quality: browserGame ? quality : undefined, role: mode === 'expert' ? role : undefined, skill_ids: preparedSkill.skill_ids, skill_inputs: preparedSkill.skill_inputs, team_id: mode === 'team' && teamId ? teamId : undefined, review_plan: runMode.reviewPlan, goal_mode: runMode.goalMode, knowledge_enabled: knowledge.enabled, attachments: attachments.items.length ? attachments.items : undefined })
   }
 
   const godot = engines.find((e) => e.id === 'godot')
@@ -435,6 +437,7 @@ export default function HomePage({ projects, busy, onStart, onOpenProject, onPro
 
   return (
     <section className="home">
+      <ExampleShelf busy={busy} onCreated={onExampleCreated} />
       <HomeHero inputRef={input} expandedSettings={advanced} mascot={<Mascot
         pick={skill ? { key: `skill:${skill.id}`, line: `「${skill.name}」，好眼光！我记住啦～` } : starter ? { key: `starter:${starter.id}`, line: starter.cheer } : null}
         draft={prompt} ready={canSend} launching={launched && busy}
@@ -501,6 +504,7 @@ export default function HomePage({ projects, busy, onStart, onOpenProject, onPro
               ? <span className="muted" title="工具权限由 JiuwenSwarm Gateway 管理；ACP 授权请求需在 Gateway 侧预先配置">Gateway 工具权限</span>
               : <ComposerPermissions value={permission.mode} onChange={permission.change} disabled={busy} askDisabled={runtime === 'deepseek_harness'}/>}
             <CreationModeSelect value={mode} onChange={value => { setMode(value); if (value !== 'team') setTeamId(''); if (value === 'agent' || value === 'expert' && workflow === 'direct') setWorkflow('auto') }} disabled={busy}/>
+            {browserGame && <CreationStageSelect value={creationStage} onChange={setSelectedStage} disabled={busy}/>}
             <AgentRuntimeSelect mode={mode} value={runtime} disabled={busy}
               onChange={value => { setRuntime(value); if (value === 'deepseek_harness' && permission.mode === 'ask') permission.change('auto') }}/>
             {mode !== 'agent' && expertMenu.chip}
@@ -540,10 +544,10 @@ export default function HomePage({ projects, busy, onStart, onOpenProject, onPro
                     disabled: engineId !== 'web' || mode === 'expert' || !!teamId, badge: engineId !== 'web' ? '仅 Web' : mode === 'expert' || teamId ? '使用内置流程' : undefined },
                   { value: 'default', label: '默认流程', description: '按项目类型安排标准步骤', icon: Workflow }, { value: 'custom', label: '自定义流程', description: '只执行你勾选的步骤', icon: Check }]}/>
             </SettingField>}
-            <SettingField label="创作阶段">
-              <CreationStageSelect value={creationStage} onChange={setCreationStage} disabled={busy}/>
-            </SettingField>
-            {['web', 'dsl'].includes(engineId) && <SettingField label="制作投入">
+            {!browserGame && <SettingField label="创作阶段">
+              <CreationStageSelect value={creationStage} onChange={setSelectedStage} disabled={busy}/>
+            </SettingField>}
+            {browserGame && <SettingField label="制作投入">
               <QualitySelector value={quality} onChange={value => { qualityInitialized.current = true; setQuality(value) }} disabled={busy}/>
             </SettingField>}
           </div>
@@ -578,7 +582,6 @@ export default function HomePage({ projects, busy, onStart, onOpenProject, onPro
         )}
       </div>
       </HomeHero>
-      <ExampleShelf busy={busy} onCreated={onExampleCreated} />
       <TemplateShelf busy={busy} onCreated={onExampleCreated} />
 
       <section className="home-professional" hidden={!advanced} aria-label="专业创作工具">

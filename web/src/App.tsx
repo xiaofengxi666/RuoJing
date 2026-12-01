@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AlertCircle, Blocks, CheckCircle2, ChevronRight, Code2, PanelLeft, Users, X } from 'lucide-react'
 import { API_BASE, api, errMsg } from './api'
-import { MetaContext, type LlmInfo, type Meta } from './meta'
+import { MetaContext, modelConnectionReady, type LlmInfo, type Meta } from './meta'
 import type { Engine, Project, ProjectChatSelection, Providers, Role, Settings, TeamProfile } from './types'
 import { useProjectEvents } from './events'
 import { TAB_LABEL, ToastContext, nameFromPrompt, type Tab } from './ui'
@@ -32,6 +32,7 @@ const FirstRunSetup = lazy(() => import('./components/FirstRunSetup'))
 const ProjectView = lazy(() => import('./components/ProjectView'))
 const SettingsPage = lazy(() => import('./components/SettingsPage'))
 const CanvasPage = lazy(() => import('./components/CanvasPage'))
+const GameComponentsPage = lazy(() => import('./components/GameComponentsPage'))
 
 export type View =
   | { kind: 'home'; team?: TeamProfile }
@@ -41,8 +42,9 @@ export type View =
   | { kind: 'settings'; tab?: SettingsTab }
   | { kind: 'updates' }
   | { kind: 'guide' }
-  | { kind: 'community'; projectId?: string }
+  | { kind: 'community'; projectId?: string; scope?: 'full' | 'trial' }
   | { kind: 'canvas' }
+  | { kind: 'components' }
   | { kind: 'effects'; category?: EffectFamily | 'arena' }
   | { kind: 'development'; resource?: DevelopmentKind }
 
@@ -72,7 +74,7 @@ const storedView = (): View => {
   if (kind === 'storage') return { kind: 'settings', tab: 'storage' }
   const family = (Object.keys(EFFECT_FAMILY_LABEL) as (EffectFamily | 'arena')[]).find(key => kind === `effects/${key}`)
   if (family) return { kind: 'effects', category: family }
-  if (kind === 'projects' || kind === 'settings' || kind === 'updates' || kind === 'guide' || kind === 'community' || kind === 'canvas' || kind === 'experts' || kind === 'skills' || kind === 'extensions' || kind === 'effects' || kind === 'development') {
+  if (kind === 'projects' || kind === 'settings' || kind === 'updates' || kind === 'guide' || kind === 'community' || kind === 'canvas' || kind === 'components' || kind === 'experts' || kind === 'skills' || kind === 'extensions' || kind === 'effects' || kind === 'development') {
     return { kind }
   }
   // Remembering a project alone must not bypass the creation home page.
@@ -134,15 +136,20 @@ export default function App() {
   const [llm, setLlm] = useState<LlmInfo>(null)
   const [settings, setSettings] = useState<Settings | null>(null)
   const [onboardingRequired, setOnboardingRequired] = useState(false)
+  const [showModelSetup, setShowModelSetup] = useState(false)
   const [changingModel, setChangingModel] = useState(false)
   const modelSavePending = useRef(false)
 
   const applySettings = useCallback((s: Settings) => {
     setSettings(s)
-    let local = false
-    try { local = ['localhost', '127.0.0.1', '[::1]'].includes(new URL(s.llm.base_url).hostname) } catch { /* invalid URL */ }
-    setLlm({ model: s.llm.model, configured: !!s.llm.base_url && (!!s.llm.api_key || local) })
+    setLlm({ model: s.llm.model, configured: modelConnectionReady(s.llm) })
   }, [])
+
+  const promptForModel = useCallback(() => {
+    if (!onboardingRequired || !settings || llm?.configured !== false) return false
+    setShowModelSetup(true)
+    return true
+  }, [onboardingRequired, settings, llm])
 
   const reloadMeta = useCallback(() => {
     api.roles().then(setRoles).catch(() => {})
@@ -311,6 +318,7 @@ export default function App() {
 
   /** Repeating the same failed home request continues its saved project and uploaded attachments. */
   const startCreation = (request: CreationRequest) => {
+    if ((request.runtime ?? 'native') === 'native' && promptForModel()) return
     const key = creationRequestKey(request)
     const attempt = pendingCreationsRef.current.find(item => creationRequestKey(item.request) === key)
       ?? { version: 1 as const, id: crypto.randomUUID(), request, uploaded: {}, error: '' }
@@ -319,8 +327,8 @@ export default function App() {
 
   const blender = providers.model3d.some((p) => p.id === 'parametric' && p.configured)
   const meta = useMemo<Meta>(
-    () => ({ roles, engines, providers, llm, settings, changingModel, changeModel, blender, reloadMeta }),
-    [roles, engines, providers, llm, settings, changingModel, changeModel, blender, reloadMeta],
+    () => ({ roles, engines, providers, llm, settings, changingModel, changeModel, blender, reloadMeta, promptForModel }),
+    [roles, engines, providers, llm, settings, changingModel, changeModel, blender, reloadMeta, promptForModel],
   )
 
   const openGameEffects = () => setView({ kind: 'effects' })
@@ -369,7 +377,7 @@ export default function App() {
           <button onClick={openEcosystem}>生态</button>
           <ChevronRight size={12} />
           <span>{ecosystemSection.label}</span>
-        </> : <span>{view.kind === 'settings' ? '设置' : view.kind === 'updates' ? '应用更新' : view.kind === 'extensions' ? '扩展中心' : view.kind === 'community' ? '社区' : view.kind === 'canvas' ? '创作画布' : '使用指南'}</span>}
+        </> : <span>{view.kind === 'settings' ? '设置' : view.kind === 'updates' ? '应用更新' : view.kind === 'extensions' ? '扩展中心' : view.kind === 'community' ? '社区' : view.kind === 'canvas' ? '创作画布' : view.kind === 'components' ? '游戏组件' : '使用指南'}</span>}
       </>
     )
   }
@@ -387,6 +395,7 @@ export default function App() {
             onGuide={() => setView({ kind: 'guide' })}
             onCommunity={() => setView({ kind: 'community' })}
             onCanvas={() => setView({ kind: 'canvas' })}
+            onComponents={() => setView({ kind: 'components' })}
             onExtensions={() => setView({ kind: 'extensions' })}
             onEffects={openGameEffects}
             ecosystemActive={!!ecosystemSection}
@@ -467,7 +476,7 @@ export default function App() {
             ) : view.kind === 'guide' ? (
               <GuidePage onStart={() => setView({ kind: 'home' })} onSettings={(tab) => setView({ kind: 'settings', tab })} />
             ) : view.kind === 'community' ? (
-              <CommunityPage projects={projects} onOpenProject={openProject} initialProjectId={view.projectId} />
+              <CommunityPage projects={projects} onOpenProject={openProject} initialProjectId={view.projectId} initialScope={view.scope} />
             ) : view.kind === 'canvas' ? (
               <Suspense fallback={<div className="page-loading muted">正在打开规则画布…</div>}>
                 <CanvasPage projects={projects} loaded={loaded} initialPid={selectedPid} onOpenProject={openProject} onSelectProject={selectProject} onProjectCreated={p => {
@@ -475,6 +484,12 @@ export default function App() {
                   selectProject(p.id)
                   notify(`已${p.source === 'existing' ? '打开' : '创建'}项目「${p.name}」，可以开始编排画布`)
                 }} />
+              </Suspense>
+            ) : view.kind === 'components' ? (
+              <Suspense fallback={<div className="page-loading muted">正在打开游戏组件…</div>}>
+                <GameComponentsPage projects={projects} initialPid={selectedPid}
+                  onOpenCanvas={pid => { selectProject(pid); setView({ kind: 'canvas' }) }}
+                  onStartAgent={(pid, prompt) => { setTemplateDraft({ pid, text: prompt }); openProject(pid, 'team') }} />
               </Suspense>
             ) : view.kind === 'effects' ? (
               <Suspense fallback={<div className="page-loading muted">正在打开游戏特效…</div>}>
@@ -509,7 +524,7 @@ export default function App() {
                   initialDraft={templateDraft?.pid === project.id ? templateDraft.text : undefined}
                   onInitialDraftConsumed={() => setTemplateDraft(null)}
                   onTab={(tab) => setView({ kind: 'project', tab })}
-                  onPublishToCommunity={projectId => setView({ kind: 'community', projectId })}
+                  onPublishToCommunity={(projectId, scope) => setView({ kind: 'community', projectId, scope })}
                   onConfigure={tab => setView(tab === 'extensions' ? { kind: 'extensions' } : { kind: 'settings', tab })}
                   onForked={child => {
                     setProjects(items => [child, ...items.filter(p => p.id !== child.id)])
@@ -582,8 +597,9 @@ export default function App() {
           />
         )}
 
-        {onboardingRequired && settings && <Suspense fallback={<div className="page-loading muted" role="status">正在打开首次设置…</div>}>
-          <FirstRunSetup settings={settings} onSettingsSaved={applySettings} onComplete={() => setOnboardingRequired(false)} />
+        {showModelSetup && settings && <Suspense fallback={<div className="page-loading muted" role="status">正在打开模型设置…</div>}>
+          <FirstRunSetup settings={settings} onSettingsSaved={applySettings} onClose={() => setShowModelSetup(false)}
+            onComplete={() => { setOnboardingRequired(false); setShowModelSetup(false) }} />
         </Suspense>}
 
         <FloatingPet subscribe={events.subscribe} hidden={chatFocused || view.kind === 'home' || view.kind === 'guide' || view.kind === 'canvas' || (view.kind === 'project' && view.tab === 'play')}

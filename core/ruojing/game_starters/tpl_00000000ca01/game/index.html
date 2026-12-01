@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>岭上缆车站</title>
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="src/main.js"></script>
+</head>
+<body>
+  <main>
+    <header class="top">
+      <div>
+        <h1>岭上缆车站</h1>
+        <p>游客按外套颜色排队，只坐同色缆车。泊位停满且没有车能载走队首时，本站停运。</p>
+      </div>
+      <fieldset class="options">
+        <legend>站台泊位</legend>
+        <div id="slot-options"></div>
+      </fieldset>
+    </header>
+
+    <section class="line" aria-labelledby="queue-title">
+      <div class="row-head">
+        <h2 id="queue-title">候车队伍</h2>
+        <span id="remaining"></span>
+      </div>
+      <div class="progress" id="progress" aria-hidden="true"><i></i></div>
+      <div id="queue" class="queue" aria-live="polite"></div>
+    </section>
+
+    <section class="station" aria-labelledby="platform-title">
+      <div class="row-head">
+        <h2 id="platform-title">上车站台</h2>
+        <span id="stats"></span>
+      </div>
+      <ol id="platform" class="platform"></ol>
+      <p class="notice" id="notice" role="status" aria-live="polite"></p>
+      <p class="result" id="result" hidden></p>
+    </section>
+
+    <section class="garage" aria-labelledby="depot-title">
+      <div class="row-head">
+        <h2 id="depot-title">车库 · 点最前面的车派出</h2>
+        <button id="restart" class="quiet" type="button">重新排班</button>
+      </div>
+      <div id="depot" class="depot"></div>
+    </section>
+  </main>
+</body>
+</html>

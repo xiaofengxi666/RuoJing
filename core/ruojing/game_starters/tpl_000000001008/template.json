@@ -1,0 +1,105 @@
+{
+  "schema_version": 1,
+  "id": "tpl_000000001008",
+  "created_at": "2026-11-30T00:00:00+08:00",
+  "name": "渡口公约",
+  "description": "每次渡河只能带一件货，兼顾盐桶和另外两件货的留守限制。",
+  "instructions": "cargo 的中间项为两条相斥关系的共享物件。修改配对关系后复查全程渡河解法。",
+  "tags": [
+    "益智"
+  ],
+  "customizations": [],
+  "engine": "web",
+  "dimension": "2d",
+  "source": {
+    "kind": "builtin",
+    "project_id": "ruojing-builtins",
+    "project_name": "若境内置游戏模板",
+    "version_id": "tpl_000000001008",
+    "run_id": null,
+    "revision": "ba967a8f5abcebeac417596fc1577e3997fdfb715704e859fe99e7a3670b71d6",
+    "accepted": false
+  },
+  "files": {
+    "DESIGN.md": {
+      "hash": "08c95ad63d288adb500a8fdb79a6031304b8c6ff8a6a25d721aaac2cc5a4cc8d",
+      "size": 535
+    },
+    "PLAN.md": {
+      "hash": "c427361f546bd128d37177209827e9ad9b89d9d4909c8b2d871cd95250198447",
+      "size": 552
+    },
+    "STYLE.md": {
+      "hash": "95e90c012c4e7875454a4dd5bce347c265ffd4fd0049f6afadee7e53f8706d2b",
+      "size": 164
+    },
+    "assets/ferry.svg": {
+      "hash": "5476254d435d160bd6269984444f29fae1dd95a64614cfbe2dbeabacf11c2b73",
+      "size": 581
+    },
+    "game-assets.json": {
+      "hash": "025936a80071d4d73e96e55c28c81c548af859506ab17508b6eb82e4b8bd2a35",
+      "size": 459
+    },
+    "game-design.json": {
+      "hash": "de463354e33662d6698675b90b4c8b6d9bfb6eb6fab5f3c42071b3c3bda89b8b",
+      "size": 1009
+    },
+    "index.html": {
+      "hash": "544da802fe4c5882b356b678768ebb675df6255342260e0b16d3e5aceae0e840",
+      "size": 674
+    },
+    "playtests/strategies.json": {
+      "hash": "9b39674a20d834006d6fc3ceaafcb9661e4d818bb3302b130facffec67d9f40c",
+      "size": 778
+    },
+    "src/main.js": {
+      "hash": "61153ca37fcf1098dcb7709c2d854a58fe08964df720a1cb57cb27a4527b4528",
+      "size": 4029
+    },
+    "style.css": {
+      "hash": "56b979f2f93702fe741840edef65bf1993b2bb46cfbe5146cea511cd7cf1dacc",
+      "size": 215
+    },
+    "tuning.json": {
+      "hash": "2eb4746404d5f191f46c8775e026bb59d984dd265279d7ca57e99c4f9daf017e",
+      "size": 690
+    },
+    "vendor/ruojing-production.js": {
+      "hash": "01cbbb9146b3a8175954e507664e047d086b0ccc1e2c584ab178e682f2cd4dff",
+      "size": 4880
+    },
+    "vendor/ruojing-starters/game.css": {
+      "hash": "709663d15476fc1c355d172bceaed95a270e69f4b657b6c57febaf7efe44c772",
+      "size": 3902
+    },
+    "vendor/ruojing-starters/game.js": {
+      "hash": "034da3de52a47046e298e079243239231edec2ca6784e9f7c5e0ff6f9f59105e",
+      "size": 5453
+    }
+  },
+  "skills": [],
+  "entry": "index.html",
+  "cover": {
+    "hash": "9f178e1cbb6fe48dd1dcad671424f6b44fa1712fb1228304dc4d526300f0f7d5",
+    "size": 17452
+  },
+  "controls": "选择同岸货物或选择空船过河。数字 1、2、3 选货，回车开船。",
+  "translations": {
+    "en": {
+      "name": "Crossing Rules",
+      "description": "Ferry three pieces of cargo across while respecting the salt barrel's storage restriction.",
+      "controls": "Select cargo on your bank or cross alone. Press 1–3 to select and Enter to cross."
+    }
+  },
+  "playtests": {
+    "desktop": {
+      "hash": "6c9fd550da7a6a1ecc1ea97a3a250b1195d281fe8f9dac73c2db463766b55c01",
+      "size": 2813
+    },
+    "mobile": {
+      "hash": "82c660a0ca4d5ea98241b3a096d0cb2bb58f81c98f5bc793eeb06229c1cc030b",
+      "size": 2903
+    }
+  }
+}

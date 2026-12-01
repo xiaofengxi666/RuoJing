@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "slots": [
+    {
+      "id": "skater",
+      "priority": "P0",
+      "kind": "image",
+      "path": "assets/skater.svg",
+      "source": "original",
+      "license": "Apache-2.0",
+      "gameplay_label": "向右滑到第一块冰岸"
+    }
+  ],
+  "fallbacks": {
+    "image": "内置模板使用随工程分发的原创信使剪影。",
+    "music": "离线模板使用 WebAudio 循环伴奏。",
+    "sfx": "离线模板使用方向相关的 WebAudio 事件音。"
+  }
+}

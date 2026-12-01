@@ -4,11 +4,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from ..llm import LLMError
-from .codex_app_server import CodexAppServerError
-from .claude_code import ClaudeCodeError
-from .agent import Agent
-from .jiuwenswarm_acp import JiuwenSwarmAcpError
-from .deepseek_harness import DeepSeekHarnessError
+from .adapters import AgentOptions, AgentRuntimeError, get_runtime
 from .rollout import RecoveryRequired
 from .tools import ToolContext, ToolRegistry
 
@@ -99,27 +95,8 @@ class TaskWorker:
 
     def create_agent(self, role, ctx, *, system, max_steps, stop_tools=frozenset(), reopen=None,
                      runtime="native", session_id=None, on_session=None, model_purpose="task"):
-        if runtime == "codex":
-            if reopen:
-                raise ValueError("Codex CLI 运行时不支持内置 Agent 的步数续跑")
-            from .codex_agent import CodexAgent
-            return CodexAgent(self.tools, ctx, role, system=system, max_steps=max_steps,
-                              stop_tools=stop_tools, thread_id=session_id, on_thread=on_session)
-        if runtime == "claude_code":
-            from .claude_code import ClaudeCodeAgent
-            return ClaudeCodeAgent(self.tools, ctx, role, system=system, max_steps=max_steps,
-                                   stop_tools=stop_tools, session_id=session_id, on_session=on_session, reopen=reopen)
-        if runtime == "jiuwenswarm":
-            from .jiuwenswarm_acp import JiuwenSwarmAcpAgent
-            return JiuwenSwarmAcpAgent(ctx, system=system, max_steps=max_steps, reopen=reopen)
-        if runtime == "deepseek_harness":
-            from .deepseek_harness import DeepSeekHarnessAgent
-            return DeepSeekHarnessAgent(ctx, system=system, max_steps=max_steps, session_id=session_id,
-                                        on_session=on_session)
-        if runtime != "native":
-            raise ValueError("未知智能体运行时")
-        return Agent(role, self.model, self.tools, ctx, system=system, max_steps=max_steps,
-                     stop_tools=stop_tools, reopen=reopen, model_purpose=model_purpose)
+        options = AgentOptions(system, max_steps, stop_tools, reopen, session_id, on_session, model_purpose)
+        return get_runtime(runtime).create(role, self.model, self.tools, ctx, options)
 
     async def execute(self, spec: TaskSpec, role, ctx: ToolContext, *, system: str, prompt: str,
                       max_steps: int, stop_tools: frozenset[str] = frozenset(), reopen: dict | None = None,
@@ -133,6 +110,6 @@ class TaskWorker:
         except RecoveryRequired as error:
             error.task_result = TaskResult.capture(agent.result, ctx.state)
             raise
-        except (CodexAppServerError, ClaudeCodeError, JiuwenSwarmAcpError, DeepSeekHarnessError, LLMError) as error:
+        except (AgentRuntimeError, LLMError) as error:
             return TaskResult.capture(agent.result, ctx.state, error=str(error))
         return TaskResult.capture(result, ctx.state)

@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "weak": [
+    {"action":"click","label":"在下游重复旋转第 1 次","selector":"#pipe-5","duration_ms":75,"expect":{"area":"progress","path":"turns","value":1}},
+    {"action":"click","label":"在下游重复旋转第 2 次","selector":"#pipe-5","duration_ms":75,"expect":{"area":"progress","path":"turns","value":2}},
+    {"action":"click","label":"在下游重复旋转第 3 次","selector":"#pipe-5","duration_ms":75,"expect":{"area":"progress","path":"turns","value":3}},
+    {"action":"click","label":"在下游重复旋转第 4 次","selector":"#pipe-5","duration_ms":75,"expect":{"area":"progress","path":"turns","value":4}},
+    {"action":"click","label":"在下游重复旋转第 5 次","selector":"#pipe-5","duration_ms":75,"expect":{"area":"progress","path":"turns","value":5}},
+    {"action":"click","label":"在下游重复旋转第 6 次","selector":"#pipe-5","duration_ms":75,"expect":{"area":"progress","path":"turns","value":6}},
+    {"action":"click","label":"在下游重复旋转第 7 次","selector":"#pipe-5","duration_ms":75,"expect":{"area":"progress","path":"turns","value":7}},
+    {"action":"click","label":"在下游重复旋转第 8 次","selector":"#pipe-5","duration_ms":75,"expect":{"area":"progress","path":"turns","value":8}},
+    {"action":"click","label":"在下游重复旋转第 9 次","selector":"#pipe-5","duration_ms":75,"expect":{"area":"progress","path":"turns","value":9}},
+    {"action":"click","label":"在下游重复旋转第 10 次","selector":"#pipe-5","duration_ms":75,"expect":{"area":"progress","path":"turns","value":10}},
+    {"action":"click","label":"在下游重复旋转第 11 次","selector":"#pipe-5","duration_ms":75,"expect":{"area":"progress","path":"turns","value":11}},
+    {"action":"click","label":"在下游重复旋转第 12 次","selector":"#pipe-5","duration_ms":75,"expect":{"area":"progress","path":"turns","value":12}},
+    {"action":"click","label":"在下游重复旋转第 13 次","selector":"#pipe-5","duration_ms":75,"expect":{"area":"progress","path":"turns","value":13}},
+    {"action":"click","label":"在下游重复旋转第 14 次","selector":"#pipe-5","duration_ms":75,"expect":{"area":"progress","path":"turns","value":14}},
+    {"action":"click","label":"在下游重复旋转第 15 次","selector":"#pipe-5","duration_ms":75,"expect":{"area":"progress","path":"turns","value":15}},
+    {"action":"click","label":"在下游重复旋转第 16 次","selector":"#pipe-5","duration_ms":75,"expect":{"area":"progress","path":"turns","value":16}},
+    {"action":"inspect","label":"没有接通源头便耗完转动次数","duration_ms":0,"expect":{"area":"ending","path":"phase","value":"lost"}},
+    {"action":"click","label":"重开恢复剩余转动次数","selector":"#restart","duration_ms":75,"expect":{"area":"restart","path":"turns","value":0}}
+  ],
+  "idle": [
+    {"action":"wait","label":"水管保持初始方向","duration_ms":1100,"expect":{"area":"progress","path":"turns","value":0}},
+    {"action":"inspect","label":"等待下一次有效输入","duration_ms":0,"expect":{"area":"ending","path":"phase","value":"playing"}}
+  ]
+}

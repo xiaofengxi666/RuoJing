@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "genre_signal": "两岸、唯一渡船和三件带限制的货物可同时查看。",
+  "core_fun": "把盐桶往返调度，利用空渡和短暂回运避免不相容货物单独留岸。",
+  "outcome": "全部货物过岸获胜，遇到违规留守或用光渡航额度则失败。",
+  "signature": "选货与开船是两次输入，结算后用两岸货物状态说明规则后果。",
+  "climax": "载最后一件货抵岸，核对三件货都安全到达。",
+  "climax_label": "三件货全部安全渡河",
+  "failure_conditions": [
+    {
+      "description": "点按盐桶后未记录上船货物",
+      "check_id": "primary_input"
+    },
+    {
+      "description": "三件货安全到岸但没有结束",
+      "check_id": "reach_conclusion"
+    },
+    {
+      "description": "重开错误带入上次渡航次数",
+      "check_id": "restore_start"
+    }
+  ],
+  "tuning_ids": [
+    "crossing_limit",
+    "empty_crossing_cost",
+    "metal_sensitive",
+    "plant_sensitive"
+  ]
+}

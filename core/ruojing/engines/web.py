@@ -16,6 +16,8 @@ from ..config import find_executable
 from ..paths import filesystem_path
 from ..storage import write_archive
 from .base import BuildResult, Engine, run_process, write_if_missing
+from .web_dependencies import stylesheet_references
+from .rule_source import RULE_MODULE, inspect_rule_source
 from .web_markers import residual_warnings, unfinished_parts
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -364,6 +366,10 @@ class WebEngine(Engine):
                    and "build" not in p.relative_to(game_dir).parts]
         for script in scripts:
             text = script.read_text("utf-8", errors="replace")
+            relative = script.relative_to(game_dir).as_posix()
+            if relative in {RULE_MODULE, f"trial/{RULE_MODULE}"}:
+                _, errors = inspect_rule_source(text, relative)
+                problems += errors
             specifiers = [next(s for s in groups if s) for groups in IMPORT.findall(text)]
             problems += _missing_references(game_dir, script, [s for s in specifiers if s.startswith(".")])
         node = self.node()
@@ -371,9 +377,8 @@ class WebEngine(Engine):
         for stylesheet in game_dir.rglob("*.css"):
             if any(part in {"vendor", "build", "node_modules"} for part in stylesheet.relative_to(game_dir).parts):
                 continue
-            css = re.sub(r"/\*.*?\*/", "", stylesheet.read_text("utf-8", errors="replace"), flags=re.S)
-            refs = re.findall(r'''url\(\s*["']?([^\s"')]+)["']?\s*\)|@import\s+["']([^"']+)["']''', css, re.I)
-            problems += _missing_references(game_dir, stylesheet, [a or b for a, b in refs])
+            css = stylesheet.read_text("utf-8", errors="replace")
+            problems += _missing_references(game_dir, stylesheet, stylesheet_references(css))
         if node:
             sources = [(script.relative_to(game_dir).as_posix(), script.read_bytes(), True) for script in scripts]
             sources += [(f"index.html 内联脚本 {i + 1}", source.encode("utf-8"), module)

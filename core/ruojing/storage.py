@@ -400,6 +400,65 @@ class Storage:
             _write_json(self.project_dir(pid) / "project.json", project)
             return project
 
+    def install_game_component(self, pid: str, component: dict, effect_asset_ids: list[str]) -> tuple[dict, list[dict]]:
+        """Install immutable component source files and atomically register the project reference."""
+        with self._lock:
+            project = self.get_project(pid)
+            identity = component["id"]
+            version = component["version"]
+            root = f"ruojing-components/{identity}/{version}"
+            manifest_path = f"{root}/component.json"
+            manifest = json.dumps(component, ensure_ascii=False, indent=2).encode("utf-8")
+            package_sha256 = content_revision(manifest)
+            previous = next((item for item in project.get("game_components", []) if item.get("id") == identity), None)
+            writes = [(f"{root}/{item['path']}", item["content"].encode("utf-8"), None)
+                      for item in component["files"]]
+            writes.append((manifest_path, manifest, None))
+            same_version = previous and previous.get("version") == version
+            if same_version and previous.get("package_sha256") != package_sha256:
+                raise FileConflictError("同一组件版本的清单内容已变化，请发布新版本后再安装")
+            if same_version:
+                missing_writes = []
+                for relative, content, expected in writes:
+                    try:
+                        self.read_game_bytes_snapshot(pid, relative)
+                    except FileNotFoundError:
+                        missing_writes.append((relative, content, expected))
+                self.apply_game_changes(pid, missing_writes, [], allow_identical=True)
+            else:
+                self.apply_game_changes(pid, writes, [], allow_identical=True)
+
+            installed = {key: value for key, value in component.items() if key != "files"}
+            installed.update(
+                files=[{"path": f"{root}/{item['path']}", "size": len(item["content"].encode("utf-8"))}
+                       for item in component["files"]],
+                manifest_path=manifest_path,
+                package_sha256=package_sha256,
+                effect_asset_ids=list(dict.fromkeys(effect_asset_ids)),
+                installed_at=previous.get("installed_at") if previous and previous.get("version") == version else now(),
+            )
+            components = [item for item in project.get("game_components", []) if item.get("id") != identity]
+            components.append(installed)
+            project.update(game_components=components, updated_at=now())
+            _write_json(self.project_dir(pid) / "project.json", project)
+            return installed, components
+
+    def remove_game_component(self, pid: str, identity: str) -> list[dict]:
+        """Remove the project reference while preserving source files for review and recovery."""
+        with self._lock:
+            project = self.get_project(pid)
+            components = project.get("game_components", [])
+            remaining = [item for item in components if item.get("id") != identity]
+            if len(remaining) == len(components):
+                raise KeyError(identity)
+            dependents = [item.get("name", item.get("id", "组件")) for item in remaining
+                          if identity in item.get("dependencies", [])]
+            if dependents:
+                raise ValueError("仍有组件依赖此组件：" + "、".join(dependents))
+            project.update(game_components=remaining, updated_at=now())
+            _write_json(self.project_dir(pid) / "project.json", project)
+            return remaining
+
     def delete_project(self, pid: str) -> None:
         directory = self.project_dir(pid)
         if not (directory / "project.json").is_file():

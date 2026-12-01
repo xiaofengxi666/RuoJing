@@ -1,0 +1,9 @@
+:root {
+  --paper: #ede6db;
+  --ink: #3e3a42;
+  --primary: #704a52;
+  --line: #9a8379;
+}
+
+.scene-copy p { font-size: 17px; }
+.scene-copy h2 { font-size: 23px; color: #6c4451; }

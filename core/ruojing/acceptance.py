@@ -14,7 +14,7 @@ class Criterion(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     id: str = Field(pattern=r"^[a-z][a-z0-9_]{0,39}$")
     description: str = Field(min_length=2, max_length=600)
-    method: Literal["engine_validate", "engine_run", "playtest", "visual_review", "source_review", "human_review"]
+    method: Literal["engine_validate", "engine_run", "simulate", "playtest", "visual_review", "source_review", "human_review"]
     procedure: str = Field(min_length=2, max_length=1000, description="具体检查步骤和可观察的预期结果")
     required: bool = True
     regression: bool = Field(False, description="是否为本次修改必须保留的已有行为")
@@ -60,6 +60,8 @@ class CriterionReview(BaseModel):
 
 def normalize_contract(contract: dict, engine: str) -> dict:
     value = AcceptanceContract.model_validate(contract).model_dump()
+    if engine != "web" and any(c["method"] == "simulate" for c in value["criteria"]):
+        raise ValueError("无浏览器规则仿真仅支持 Web 游戏")
     needs_play = value["scope"] in {"game", "increment"} or any(c["method"] in {"playtest", "visual_review"} for c in value["criteria"])
     if engine not in BROWSER_ENGINES:
         if value["web_coverage"] or any(c["method"] in {"playtest", "visual_review"} for c in value["criteria"]):
@@ -133,6 +135,13 @@ def evaluate_criteria(ctx, reviews: list[CriterionReview]) -> list[dict]:
                 status = "passed" if check.get("ok") else "failed"
                 detail = check.get("log", "")[:1200] or method
                 evidence = [method]
+        elif method == "simulate":
+            key = "simulate/" + identity
+            check = ctx.state.get("engine_checks", {}).get(key, {})
+            if check.get("revision") == revision and check.get("contract_hash") == contract_hash(contract):
+                status = "passed" if check["ok"] else "failed"
+                detail = "固定种子规则仿真：" + "、".join(r["name"] for r in check["routes"])
+                evidence = [key]
         elif method == "playtest":
             devices = (contract.get("web_coverage") or {}).get("devices", ["desktop", "mobile"])
             matched = [entry for entry in entries if entry.get("revision") == revision and not is_controlled_visual(entry) and any(

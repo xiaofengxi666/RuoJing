@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "genre_signal": "复古面板上的四乘四灯阵展示亮灭与切换计数。",
+  "core_fun": "推断交叉邻接关系，先找角位再处理内圈，比盲按更快熄灭两面板。",
+  "outcome": "按额度熄灭所选面板获胜，切换次数用完仍有亮灯则失败。",
+  "signature": "每次点击联动本格和十字邻格，亮与灭都呈现同一灯具的不同状态。",
+  "climax": "最后一盏灯反转时收尽整盘亮光。",
+  "climax_label": "熄灭第二块面板",
+  "failure_conditions": [
+    {
+      "description": "首个灯没有记录有效切换",
+      "check_id": "primary_input"
+    },
+    {
+      "description": "末面板清空后没有胜利",
+      "check_id": "reach_conclusion"
+    },
+    {
+      "description": "重开保留上轮切换次数",
+      "check_id": "restore_start"
+    }
+  ],
+  "tuning_ids": [
+    "panel_count",
+    "touch_limit",
+    "scramble_extra",
+    "lamp_brightness"
+  ]
+}

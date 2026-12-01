@@ -4,7 +4,7 @@ import { recipeText } from '../canvas-design'
 import type { ReactNode } from 'react'
 import { Box, ChevronDown, ChevronRight, Flag, Gamepad2, Image, Link2, LoaderCircle, Map as MapIcon, Plus, ScrollText, Settings2, SlidersHorizontal, Sparkles, StickyNote, Trash2, Type, Users, Video, X } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
-import { NODE_SPECS, nodePorts, hasPorts, hasItems, isGenerationNode, newItem } from '../canvas'
+import { bindingText, NODE_SPECS, nodePorts, hasPorts, hasItems, isGenerationNode, newItem } from '../canvas'
 import GenerationNodeContent from './CanvasGenerationNodes'
 import { generationBusy, GENERATION_STATUS } from '../canvas-generation'
 import { useMediaNode } from './useCanvasMedia'
@@ -65,7 +65,7 @@ function ItemRow({ item, before, set, remove }: { item: CanvasItem; before?: Can
         )}
         {item.unit && <em className="cv-unit">{item.unit}</em>}
         {item.binding
-          ? <span className="cv-bound" title={`直接写入 ${item.binding.file}：${item.binding.anchor}`}><Link2 size={12} /></span>
+          ? <span className="cv-bound" title={`直接写入 ${item.binding.file}：${bindingText(item.binding)}`}><Link2 size={12} /></span>
           : <span className="cv-bound none" title="未关联源码，同步时交给专家修改" />}
         <button type="button" className="cv-item-btn" aria-label="数值设置" aria-expanded={open} onClick={() => setOpen(!open)}><Settings2 size={12} /></button>
       </div>
@@ -84,7 +84,7 @@ function ItemRow({ item, before, set, remove }: { item: CanvasItem; before?: Can
             <label>步长<input inputMode="decimal" defaultValue={item.step ?? ''} onBlur={e => { const v = optional(e.target.value); set({ step: v && v > 0 ? v : null }) }} /></label>
           </>}
           <label className="wide">说明<input value={item.hint ?? ''} maxLength={200} placeholder="给 AI 的提示，例如：越大越难" onChange={e => set({ hint: e.target.value })} /></label>
-          {item.binding && <p className="cv-hint">源码位置：{item.binding.file} · <code>{item.binding.anchor}</code>
+          {item.binding && <p className="cv-hint">源码位置：{item.binding.file} · <code>{bindingText(item.binding)}</code>
             <button type="button" onClick={() => set({ binding: null })}>解除关联</button></p>}
           <button type="button" className="cv-item-remove" onClick={remove}><Trash2 size={12} />删除这一项</button>
         </div>

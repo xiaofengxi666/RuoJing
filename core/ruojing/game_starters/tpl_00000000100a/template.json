@@ -1,0 +1,105 @@
+{
+  "schema_version": 1,
+  "id": "tpl_00000000100a",
+  "created_at": "2026-11-30T00:00:00+08:00",
+  "name": "青檐茶档",
+  "description": "按顾客茶类与浓淡的要求出杯，连续完成四张订单。",
+  "instructions": "queue 存储订单。已选茶叶随上次出杯清空，错误订单累计两次就提前收档。",
+  "tags": [
+    "订单经营"
+  ],
+  "customizations": [],
+  "engine": "web",
+  "dimension": "2d",
+  "source": {
+    "kind": "builtin",
+    "project_id": "ruojing-builtins",
+    "project_name": "若境内置游戏模板",
+    "version_id": "tpl_00000000100a",
+    "run_id": null,
+    "revision": "1ad1e44200d292eb4bbd61682954874beb1ae51b3c9e969fde59134a664eadec",
+    "accepted": false
+  },
+  "files": {
+    "DESIGN.md": {
+      "hash": "40055342a43cf5cf001a0c2cd869f9f7d581603882c6911fdd0c2e046090b775",
+      "size": 530
+    },
+    "PLAN.md": {
+      "hash": "46a66ceb674f2773d89efa62018eb7ac28881491c3c976a3b65a9eeb723bef21",
+      "size": 549
+    },
+    "STYLE.md": {
+      "hash": "8856026501f330175a2276b86fa93ecfa2a7d15350c289caf0f0e2178ba61dcd",
+      "size": 162
+    },
+    "assets/porcelain-cup.svg": {
+      "hash": "5be86a051c587ffe4babe177491ec25f00bbdefd51b2f5ce3f18537ff26430ce",
+      "size": 606
+    },
+    "game-assets.json": {
+      "hash": "1418db8af1f2b69a3e6e60128cdc73045a5cbe78c05f0296d3af65ce4f951c86",
+      "size": 478
+    },
+    "game-design.json": {
+      "hash": "862421e51d32e0f8a6c28c3a6a9d34fa64398a28b06d772c0ff62558ceee3ec0",
+      "size": 981
+    },
+    "index.html": {
+      "hash": "eecd374361c37959bd9e3d49abc19548317c3d92d6a7f115b87940b5e316a7dc",
+      "size": 674
+    },
+    "playtests/strategies.json": {
+      "hash": "2e73aa3aa1e1a9ca538c3d0cafd65051a74d167c8231712159b91b15fbcd31e5",
+      "size": 1101
+    },
+    "src/main.js": {
+      "hash": "2fb8b6bd35a55ab687e3be72df1a22f8a2acfdee8a4e65a5da870c7ee5627a11",
+      "size": 4072
+    },
+    "style.css": {
+      "hash": "7df1d7b25c30af79cc8c2b42e84c0ced0aad42051ea431f56e59c0a4f3b5d095",
+      "size": 280
+    },
+    "tuning.json": {
+      "hash": "7d1d192378f1be0a6854ea5d61edd7e7f05290217d73043245c265f9098e6284",
+      "size": 681
+    },
+    "vendor/ruojing-production.js": {
+      "hash": "01cbbb9146b3a8175954e507664e047d086b0ccc1e2c584ab178e682f2cd4dff",
+      "size": 4880
+    },
+    "vendor/ruojing-starters/game.css": {
+      "hash": "709663d15476fc1c355d172bceaed95a270e69f4b657b6c57febaf7efe44c772",
+      "size": 3902
+    },
+    "vendor/ruojing-starters/game.js": {
+      "hash": "034da3de52a47046e298e079243239231edec2ca6784e9f7c5e0ff6f9f59105e",
+      "size": 5453
+    }
+  },
+  "skills": [],
+  "entry": "index.html",
+  "cover": {
+    "hash": "d4ca52821af58ee8910c6e4b008c349287d5c57e9bed2803fd6a48ea324fefe9",
+    "size": 19528
+  },
+  "controls": "选择茶叶和浓淡，再点击出杯。键盘 1、2、3 选茶，T 调浓淡，F 出杯。",
+  "translations": {
+    "en": {
+      "name": "Tea Counter",
+      "description": "Match each customer's tea and strength across four orders.",
+      "controls": "Choose tea and strength, then serve. Press 1–3 for tea, T for strength, and F to serve."
+    }
+  },
+  "playtests": {
+    "desktop": {
+      "hash": "b6e13da9bfbc86ffb71911382fca9c83da61440a3c5c4cd7def7bd8502b14cdc",
+      "size": 2860
+    },
+    "mobile": {
+      "hash": "3f1a066f85e85746656df15158105127f632db7ae0a6dbfd26adb31ca61a1ab6",
+      "size": 2961
+    }
+  }
+}

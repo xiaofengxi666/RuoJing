@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "genre_signal": "订单牌、茶叶按钮和青边瓷杯共同说明当前制作状态。",
+  "core_fun": "看清每张订单的茶类和浓淡，用最少的调整准确出杯，控制可挽回的错单。",
+  "outcome": "完成这一轮订单便收档，退杯达到上限则提前结束。",
+  "signature": "点击浓淡档位同时改变蒸汽数量并参与配方判定。",
+  "climax": "最后一张订单核销，茶档结算整轮售出和退杯。",
+  "climax_label": "营业结束",
+  "failure_conditions": [
+    {
+      "description": "选中青叶后泡杯没有进入青叶状态",
+      "check_id": "primary_input"
+    },
+    {
+      "description": "最后一张订单没有触发收档",
+      "check_id": "reach_conclusion"
+    },
+    {
+      "description": "重开继承上局售出杯数",
+      "check_id": "restore_start"
+    }
+  ],
+  "tuning_ids": [
+    "order_count",
+    "return_limit",
+    "exact_strength",
+    "initial_strength"
+  ]
+}

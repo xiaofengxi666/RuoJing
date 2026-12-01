@@ -1,0 +1,173 @@
+{
+  "name": "报价五枚时只有存钱船准时达标",
+  "steps": [
+    {
+      "action": "click",
+      "label": "选择 5 枚报价",
+      "selector": "#price-5",
+      "expect": {
+        "area": "start",
+        "path": "price",
+        "value": 5.0
+      }
+    },
+    {
+      "action": "click",
+      "label": "初始工票不足，试购后仍是标准货舱",
+      "selector": "#upgrade",
+      "expect": {
+        "area": "controls",
+        "path": "expanded",
+        "value": false
+      }
+    },
+    {
+      "action": "click",
+      "label": "两船首次出港，试购和出港均未改变余额",
+      "selector": "#voyage",
+      "expect": {
+        "area": "controls",
+        "path": "freight",
+        "value": 2.0
+      }
+    },
+    {
+      "action": "click",
+      "label": "第一趟返港才到账",
+      "selector": "#voyage",
+      "expect": {
+        "area": "progress",
+        "path": "freight",
+        "value": 5.0
+      }
+    },
+    {
+      "action": "click",
+      "label": "第二趟出港前付款",
+      "selector": "#upgrade",
+      "expect": {
+        "area": "controls",
+        "path": "freight",
+        "value": 0.0
+      }
+    },
+    {
+      "action": "click",
+      "label": "扩容船在途，不预支运费",
+      "selector": "#voyage",
+      "expect": {
+        "area": "progress",
+        "path": "freight",
+        "value": 0.0
+      }
+    },
+    {
+      "action": "click",
+      "label": "第二趟返港结算新运费",
+      "selector": "#voyage",
+      "expect": {
+        "area": "progress",
+        "path": "freight",
+        "value": 5.0
+      }
+    },
+    {
+      "action": "inspect",
+      "label": "存钱船第二趟保留八枚",
+      "expect": {
+        "area": "progress",
+        "path": "saving",
+        "value": 8.0
+      }
+    },
+    {
+      "action": "click",
+      "label": "两船第三趟出港",
+      "selector": "#voyage"
+    },
+    {
+      "action": "click",
+      "label": "登记扩容船验票余额",
+      "selector": "#voyage",
+      "capture": true,
+      "expect": {
+        "area": "progress",
+        "path": "checkpoint.freight",
+        "value": 10.0
+      }
+    },
+    {
+      "action": "inspect",
+      "label": "存钱船验票余额",
+      "expect": {
+        "area": "progress",
+        "path": "checkpoint.saving",
+        "value": 11.0
+      }
+    },
+    {
+      "action": "click",
+      "label": "两船第四趟出港",
+      "selector": "#voyage"
+    },
+    {
+      "action": "click",
+      "label": "最后一笔运费到账",
+      "selector": "#voyage",
+      "expect": {
+        "area": "ending",
+        "path": "freight",
+        "value": 15.0
+      }
+    },
+    {
+      "action": "inspect",
+      "label": "存钱船收工余额",
+      "expect": {
+        "area": "ending",
+        "path": "saving",
+        "value": 14.0
+      }
+    },
+    {
+      "action": "inspect",
+      "label": "第四趟运费没有补进验票时点",
+      "expect": {
+        "area": "ending",
+        "path": "checkpoint.freight",
+        "value": 10.0
+      }
+    },
+    {
+      "action": "inspect",
+      "label": "两船验票结论出现在画面上",
+      "capture": true,
+      "expect": {
+        "area": "ending",
+        "source": "text",
+        "operator": "contains",
+        "value": "扩容船 10 枚未达标"
+      }
+    },
+    {
+      "action": "click",
+      "label": "重新开账，工票还原",
+      "selector": "#restart",
+      "expect": {
+        "area": "restart",
+        "path": "freight",
+        "value": 2.0
+      }
+    },
+    {
+      "action": "inspect",
+      "label": "重开恢复待验票提示",
+      "expect": {
+        "area": "restart",
+        "source": "text",
+        "operator": "contains",
+        "value": "第 3 趟返港验票，目标 11 枚。"
+      }
+    }
+  ]
+}

@@ -1,6 +1,5 @@
 """DSL 工程工具：dsl_check 跑编译诊断（比 engine_validate 更贴近编译器），
 dsl_outline 只返回结构大纲——修诊断时先看结构再读具体片段，不用每次读全文。"""
-import difflib
 import json
 import re
 from pathlib import PurePosixPath
@@ -10,7 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from ..runtime.tools import MAX_OUTPUT, ToolContext, ToolFailure, ToolOutput, registry
 from ..engines.base import BuildResult, format_diagnostic
 from ..engines.dsl import DslEngine
-from ..preview import ordinary_file
+from .. import dsl_properties
 from ..runtime.permissions import evaluate
 from ..runtime.source_context import source_span
 from ..storage import FileConflictError, PathError, content_revision
@@ -283,7 +282,7 @@ async def dsl_outline(ctx: ToolContext, _: DslCheckArgs):
 
 class DslPropertyEdit(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
-    target: str = Field(pattern=r"^[A-Za-z_一-鿿][A-Za-z_0-9一-鿿]*(\.[A-Za-z_一-鿿][A-Za-z_0-9一-鿿]*)?$", max_length=200,
+    target: str = Field(pattern=dsl_properties.TARGET, max_length=200,
                         description="实体名.属性名（如 Player.speed），或全局状态名（如 lives）；不要填文件名、prop 或 state")
     expected: float = Field(description="当前值（dsl_outline 里 = 后的数）")
     value: float = Field(description="新值")
@@ -301,68 +300,17 @@ class DslEditPropertyArgs(BaseModel):
                    "全部通过才写入（apply=true），否则一项都不写。表达式和 .rj.ts 请用文本编辑。",
                    DslEditPropertyArgs, timeout=120)
 async def dsl_edit_property(ctx: ToolContext, args: DslEditPropertyArgs):
-    from ..engines.base import run_process
-    engine = _engine(ctx)
     storage, pid = ctx.services.storage, ctx.project_id
-    root = storage.game_dir(pid)
-    cmd = engine.compiler_cmd()
-    if not cmd:
-        raise ToolFailure("未找到 Node 或 DSL 编译器", error_code="DSL_COMPILER_MISSING")
-
-    # 版本和源码在同一把锁里取：没传 source_revision 时，以工具自己读到的这一版为准，写入前再核对一次。
-    with storage._lock:
-        snapshot = storage.source_revision(pid)
-        if args.source_revision not in (None, snapshot):
-            raise FileConflictError("源码版本冲突，请重新 dsl_outline 后再编辑")
-        sources = {}
-        for path in sorted(root.iterdir()):
-            if path.name.endswith((".rj", ".rj.ts")):
-                ordinary_file(root, path.name)
-                sources[path.name] = storage.read_game_bytes_snapshot(pid, path.name)[0]
-        natives = [PurePosixPath(name).stem for name in storage.revision_files(pid, authoring_only=True)
-                   if PurePosixPath(name).parent == PurePosixPath("native/web") and name.endswith((".js", ".mjs"))]
-    request = dict(inputs=[dict(path=name, source=data.decode("utf-8")) for name, data in sources.items()],
-                   natives=natives, edits=[edit.model_dump() for edit in args.edits])
-    code, log = await run_process([*cmd, "plan-edit"], cwd=root, timeout=60, input=json.dumps(request).encode())
     try:
-        plan = json.loads(log)
-        if code or plan.get("ok") is not True:
-            raise ToolFailure(str(plan.get("error") or "\n".join(format_diagnostic(diag) for diag in plan.get("diagnostics", [])[:15])
-                                  or "候选源码未通过编译"), error_code="DSL_EDIT_REJECTED")
-        files = plan["files"]
-        names = [item["path"] for item in files]
-        if not 1 <= len(files) <= len(args.edits) or len(set(names)) != len(names):
-            raise ValueError
-        changed, diffs = [], []
-        for item in files:
-            name, edits = item["path"], item["edits"]
-            before = after = sources[name]
-            if not name.endswith(".rj") or not 1 <= len(edits) <= 2 * len(args.edits):
-                raise ValueError
-            limit = len(before)
-            for edit in edits:
-                start, old, new = edit["offset"], edit["before"].encode("ascii"), edit["after"].encode("ascii")
-                end = start + len(old)
-                if type(start) is not int or not 0 <= start < end <= limit or before[start:end] != old:
-                    raise ValueError
-                after = after[:start] + new + after[end:]
-                limit = start
-            changed.append((name, before, after))
-            diffs.extend(difflib.unified_diff(before.decode().splitlines(), after.decode().splitlines(),
-                                              fromfile=name, tofile=name, n=1, lineterm=""))
-    except (ValueError, TypeError, AttributeError, KeyError) as error:
-        raise ToolFailure("编译器未返回有效编辑计划，未写入源码", error_code="DSL_CHECK_FAILED") from error
-    with storage._lock:
-        if storage.source_revision(pid) != snapshot:
-            raise FileConflictError("编辑期间源码已改变，未写入；请重新 dsl_outline 核对当前值后再试")
-        if args.apply:
-            storage.apply_game_changes(pid, [(name, after, content_revision(before)) for name, before, after in changed], [])
-            for name, _, after in changed:
-                ctx.state.setdefault("file_revisions", {})[storage.game_file_key(pid, name)] = content_revision(after)
-        revision = storage.source_revision(pid)
+        plan = await dsl_properties.plan_edits(_engine(ctx), storage, pid, [edit.model_dump() for edit in args.edits],
+                                               args.source_revision)
+        revision = plan.commit(storage, pid, apply=args.apply)
+    except dsl_properties.PropertyError as error:
+        raise ToolFailure(str(error), error_code=error.code) from error
     if args.apply:
         ctx.services.refresh_preview(pid)
-        for name, _, after in changed:
+        for name, _, after in plan.files:
+            ctx.state.setdefault("file_revisions", {})[storage.game_file_key(pid, name)] = content_revision(after)
             ctx.emit("file.changed", {"path": name, "size": len(after)})
-    return dict(targets=[edit.target for edit in args.edits], paths=[name for name, _, _ in changed], applied=args.apply,
-                source_revision=revision, diff="\n".join(diffs))
+    return dict(targets=[edit.target for edit in args.edits], paths=[name for name, _, _ in plan.files],
+                applied=args.apply, source_revision=revision, diff=plan.diff())

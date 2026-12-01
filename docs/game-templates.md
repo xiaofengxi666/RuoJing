@@ -6,7 +6,7 @@
 
 1. 在项目页点击「保存为模板」，选择一个已验收版本。列表显示最近 30 个合格版本，来源包含工程版本、运行编号和文件清单。
 2. 手动填写名称、用途、复用与验收说明，也可点击「AI 整理模板说明」。这会调用一次总结模型，参考来源快照中的验收记录和最多 6 个文本文件的有界节选，只返回可编辑草稿，不修改工程、不保存模板。
-3. 编辑主题、角色、难度等「可改造项」。这些字段用于准备后续制作需求，不是直接执行的代码替换规则。
+3. 编辑主题、角色、难度等「可改造项」。从项目保存的模板用这些字段准备后续制作需求。
 4. 按需选择项目中已经保存的 Skill。模板保存所选技能的具体版本与正文，后续编辑来源技能不会改变模板。
 5. 点击「保存模板」。复制固定工程文件、素材和所选方法不调用模型；模板保存在本机，不会自动发布到在线市场。
 
@@ -22,7 +22,15 @@
 
 首页也包含随程序分发的内置游戏模板。内置模板是单独实现并经过项目维护者检查的工程，不会伪装成用户项目的验收历史，也不能从创作库移除。当前内置的「雨港：静海撤离」是 Godot 4 的 3D 第一人称任务模板，包含三处通信终端、触发增援和撤离流程；它借鉴雨夜港区撤离题材，不包含外部参考游戏的代码、文案、截图或素材。修改项目仍需在本机安装 Godot。
 
-「风吟草甸」是可直接试玩的 Web 3D 模板，包含风车旁的草地和花带、六座石灯、四种法术与合成声音。网页和 DSL 的 Ultra 制作会自动获得这份原创工程作为参考，专家可以按次读取场景、特效、声音和界面源码。新建时选 Ultra 的 Web 3D 工程还附带草地和法术模块，可以按题材使用。也可以从模板卡片复制成独立项目，再修改地点、点灯目标或难度。
+「风吟草甸」是可直接试玩的 Web 3D 模板，包含风车旁的草地和花带、六座石灯、四种法术与合成声音。Web 和 DSL 的 3D Ultra 制作会获得这份原创工程作为参考，专家可以读取场景、特效、声音和界面源码。新建时选 Ultra 的 Web 3D 工程还附带草地和法术模块，可以按题材使用。也可以从模板卡片复制成独立项目，再修改地点、点灯目标或难度。
+
+Web 和 DSL 的 2D「高」及以上制作会附带《流星闪避》作为可玩参考。用 `read_file(source="quality", path="README.md")` 可读取它的玩法、难度变化和桌面与触屏试玩路线，也可按需查看画面、状态和音效源码。首页「先玩一局」可直接体验或复制该示例。
+
+「山间邮差」是 Web 2D 限时投递模板。玩家在路口选路，可以绕行石脊，也可以踩准时机冲过泥地。使用原引擎复制时，所选目标（3 或 5 封）和限时（45 或 60 秒）直接写入副本的 `src/rules.json`，创建后可直接试玩。副本自带桌面键盘和手机触屏两条回归基线，从「试玩 → 玩法回归」可重放冲刺、投递、三星结算和重开。后续制作交付会重新验证这些基线，创作者可以在版本历史里用新的通过记录替换它们。
+
+「岭上缆车站」是 Web 2D 竖屏槽位分拣模板。游客按外套颜色排队，只坐同色缆车；玩家从三条车道派车进站，泊位停满且队首没有同色车时停运。站台可切换 4 或 3 个泊位，`BALANCE.md` 记录了穷举全部派车顺序得到的收工占比（4 泊位 30.0%，3 泊位 1.3%）和参考路线。副本自带桌面收工、手机停运两条回归基线，以及可离线重放的 `playtests/rules.json`。题材和规则为原创，借用的是短视频平台常见的有限槽位整理机制。
+
+「雾潮突围」是 Web 3D 竖屏跑道射击模板。小队沿雾中高架自动推进开火。玩家左右换道选数值门让人数翻倍，或先射击加码门抬高数值；半边尸群可以绕开，全宽尸群只能硬冲。途中有两次三选一强化，终点击倒石巨人首领后，按剩余兵力评一到三星。模型、场景、特效和音效都在 `src/` 下用代码生成，不含外部素材；帧率持续偏低时会先关闭泛光，再关闭阴影。`BALANCE.md` 记录了穷举 6 道门 64 种选门组合的结果：覆灭 45 种，一星 3 种，两星 10 种，三星 6 种。副本自带桌面突围、手机覆灭两条回归基线，以及可离线重放的 `playtests/rules.json`。题材和规则为原创，借用的是短视频平台常见的倍率门与尸潮射击机制。
 
 填写改造要求时，创建后进入「专家团」，输入框带有这些要求与模板说明。用户发送后才开始模型制作，不会把填写参数描述成已经改好了游戏。模板内的关联 Skill 可选择一并复制；它们拥有新项目自己的标识和版本，保留来源，统一按需加载，启停状态沿用来源技能。新项目的共享资料开关保持默认，不开启全局共享。
 
@@ -52,17 +60,42 @@ Web 和 Godot 项目可以在「工作空间 → 候选技能与发布」完成�
 | 保存固定模板 | `POST /api/projects/{pid}/templates` |
 | 本机模板列表／详情 | `GET /api/templates`、`GET /api/templates/{id}` |
 | Web 模板试玩 | `GET /api/templates/{id}/preview` |
+| 示例和内置模板封面 | `GET /api/examples/{id}/cover`、`GET /api/templates/{id}/cover` |
 | 创建独立项目 | `POST /api/templates/{id}/remix` |
 | 移除模板 | `DELETE /api/templates/{id}` |
 
 草稿与保存接口要求 `source_version_id` 和 `expected_revision`。保存还接收 `name`、`description`、`instructions`、`tags`、`customizations` 和 `skills: [{id, version}]`；关联技能在提交时已改变则返回冲突。复制接口接收 `name`、`values`、`changes`、`include_skills`，以及可选的 `target_engine`、`target_dimension`。省略目标参数时沿用模板的引擎和维度。返回的 `{project, prompt}` 包含新工程和待发送的制作需求。
+
+## 随包工程的清单与回放
+
+首页的 3 个试玩示例和 20 个内置模板共用 `template.json`。清单记录入口、每个工程文件的字节数和 SHA-256、16:9 WebP 封面（至少 960×540）、中英文名称、介绍与操作说明。`playtests/` 保存可重放的操作与断言。模板本身的 `source.revision` 由工程文件计算，封面和回放定义各有独立的哈希。
+
+16 个新增 Web 模板覆盖果酱分拣、雨滴织谱等竖屏休闲玩法，花房管线、盐丘推箱等解谜玩法，云岛温室、青檐茶档等资源经营，以及《雾港来信》《终班电台》两款分支叙事和《深蓝浮标》《云台测绘》两款 3D 游戏。各模板带 `DESIGN.md` 和实机封面。共享运行库随若境分发，复制 Web 副本时按该模板的清单写入所需文件。桌面安装包暂存阶段会用内置 Python 校验随包示例、模板及其依赖。
+
+使用原引擎复制一个 Web 工程时，桌面和触屏基线关联到新项目的初始版本。此时 `evidence_id` 为空，运行「试玩 → 玩法回归」可取得当前副本的报告。邮差模板按选择的投递目标和限时生成对应场景。创建或试玩副本均可在未配置模型时完成。
+
+在 `core` 目录运行以下命令。后两条使用已安装的 Edge 或 Chrome，在每次指定的新目录中保存 `catalog.json`、各游戏的 `report.json` 和截图。
+
+```powershell
+python -m ruojing.template_catalog check
+python -m ruojing.template_catalog run --device desktop --output "$env:TEMP/rj-catalog-desktop-$(Get-Date -Format yyyyMMdd-HHmmss)"
+python -m ruojing.template_catalog run --device mobile --output "$env:TEMP/rj-catalog-mobile-$(Get-Date -Format yyyyMMdd-HHmmss)"
+```
+
+桌面视口为 1440×900，手机视口为 390×844，手机操作由 Chromium 的触屏输入接口派发。每个 Web 工程须覆盖开始、操控、进展、结算和重开。草甸的基线使用低画质，在真实施法后等待 150 秒试炼自然结算。Godot 模板的 `playtests/native.json` 指向工程内的 `ruojing-playtest.json`，原生输入需由 Godot 执行。CI 在 Linux、Windows 上校验清单，并按桌面、手机分开执行 Windows Web 回放。
+
+2026-11-30 在本机 Windows 上校验了 23 份随包清单，22 个 Web 工程的桌面和手机回放各通过 22 份。手机使用 Edge 的触屏模拟。Godot 模板本轮通过清单校验，已有的 Godot 4.7.2 原生输入记录覆盖标题、开始、暂停和恢复。[本机复验记录](evidence/opengame-gap-review.md#p0-1-的本机复验)
+
+同日用 `core/scripts/verify_postbox_template.mjs` 在生产界面复制了 3 封／45 秒和 5 封／60 秒两种邮差工程，创建与回归共使用 0 个模型任务。修改工程后，界面要求按新版本重放。关闭创作端并阻断浏览器外网后，从完整导出包启动的游戏仍能通关和重开。
 
 ## 验证
 
 后端回归覆盖快照独立性、源项目删除后的复用、Skill 内容冻结、验收门禁、版本冲突、独立新项目、非 Web 引擎保留、复制失败清理、模型草稿和用量。
 
 ```powershell
-python -B -m pytest core/tests/test_game_templates.py -q
+Push-Location core
+python -B -m pytest tests/test_game_templates.py tests/test_examples_community.py tests/test_project_baselines.py tests/test_playtest_assets.py -q -p no:cacheprovider --basetemp E:/rj-cat-pt
+Pop-Location
 npm --prefix web run build
 node core/scripts/verify_templates_ui.mjs 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'
 ```

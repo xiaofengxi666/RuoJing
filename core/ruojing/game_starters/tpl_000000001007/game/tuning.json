@@ -1,0 +1,41 @@
+{
+  "version": 1,
+  "parameters": [
+    {
+      "id": "panel_count",
+      "name": "校准面板数量",
+      "unit": "块",
+      "value": 2,
+      "min": 1,
+      "max": 2,
+      "step": 1
+    },
+    {
+      "id": "touch_limit",
+      "name": "最大切换次数",
+      "unit": "次",
+      "value": 24,
+      "min": 9,
+      "max": 40,
+      "step": 1
+    },
+    {
+      "id": "scramble_extra",
+      "name": "附加灯组",
+      "unit": "档",
+      "value": 0,
+      "min": 0,
+      "max": 1,
+      "step": 1
+    },
+    {
+      "id": "lamp_brightness",
+      "name": "亮灯强度",
+      "unit": "倍率",
+      "value": 1,
+      "min": 0.8,
+      "max": 1.4,
+      "step": 0.1
+    }
+  ]
+}

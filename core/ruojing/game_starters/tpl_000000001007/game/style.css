@@ -1,0 +1,12 @@
+:root {
+  --paper: #d8e8e4;
+  --ink: #273f4b;
+  --primary: #48786c;
+  --line: #789996;
+}
+
+.lamp-cabinet { padding: 20px; background: #35535d; border: 4px solid #718a85; }
+.lamps { --columns: 4; --board-width: 404px; gap: 8px; }
+.lamp { background: #243e47; border-color: #68858b; color: #e5b969; }
+.bulb { width: 57%; height: 57%; border-radius: 50%; background: #3e5f65; border: 3px solid #789799; }
+.lamp[aria-pressed='true'] .bulb { background: #f6cb73; border-color: #fcdfa2; box-shadow: 0 0 16px #eabc63; }

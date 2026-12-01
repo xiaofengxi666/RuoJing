@@ -8,11 +8,12 @@ import time
 from pathlib import Path
 from types import SimpleNamespace
 
+from .adapters import AgentRuntimeError
 from .agent import AgentResult
 from .hooks import dispatch as dispatch_hook, remember_notes
 
 
-class DeepSeekHarnessError(RuntimeError):
+class DeepSeekHarnessError(AgentRuntimeError):
     """A DeepSeek Harness SDK runtime or session failed."""
 
 

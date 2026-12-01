@@ -4,7 +4,7 @@ from .storage import FileConflictError
 from .web_artifact import web_build_files
 
 TOOLS = frozenset({"read_project", "list_files", "read_file", "search_files", "list_assets",
-                   "check_model_delivery", "engine_validate", "engine_run", "read_runtime_errors",
+                   "check_model_delivery", "check_game_rules", "engine_validate", "engine_run", "read_runtime_errors",
                    "play_game", "compare_player_strategies", "review_playtest", "report_experience", "report_qa", "read_tool_output"})
 
 

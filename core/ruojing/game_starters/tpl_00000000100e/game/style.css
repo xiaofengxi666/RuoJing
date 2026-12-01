@@ -1,0 +1,20 @@
+:root {
+  --paper: #dceaf0;
+  --ink: #16363d;
+  --primary: #287083;
+  --line: #879dad;
+}
+
+.ice-field { padding: 13px; background: #37666b; border-bottom: 5px solid #234f55; }
+.ice-board { --columns: 9; --board-width: 620px; gap: 3px; }
+.floe { background: #bce8e9; font-weight: 800; }
+.floe:nth-child(2n) { background: #aed8e1; }
+.floe.bank { background: #42837d; box-shadow: inset 0 -3px #385b5d; }
+.floe.launch { box-shadow: inset 0 0 0 2px #72aead; }
+.floe.finish { color: #623d2c; background: #f4ce7e; }
+.floe.trace { background: #7fbdc5; animation: skate-trace .3s ease-out both; }
+.skater { width: 90%; height: 90%; object-fit: contain; animation: skate-landing .24s ease-out both; }
+.quiet { margin-top: 8px; }
+@keyframes skate-landing { from { transform: rotate(-18deg) scale(.73); } to { transform: rotate(0) scale(1); } }
+@keyframes skate-trace { from { box-shadow: inset 0 0 0 2px #f0fcff; } to { box-shadow: inset 0 0 0 2px #398c91; } }
+@media (prefers-reduced-motion: reduce) { .skater, .floe.trace { animation: none; } }

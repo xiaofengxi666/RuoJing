@@ -9,15 +9,13 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from ..llm import ChatResult, LLMError
-from .claude_code import ClaudeCodeError
-from .codex_app_server import CodexAppServerError
-from .creation_policy import CLI_RUNTIMES
+from .adapters import AgentRuntimeError, get_runtime
 from .hooks import dispatch, remember_notes
 from .task_worker import TaskWorker
 from .tools import registry
 
 
-def _input(runtime, messages):
+def _input(messages, *, local_images):
     instructions, parts = [], []
     for message in messages:
         content = message["content"]
@@ -34,7 +32,7 @@ def _input(runtime, messages):
             header, separator, data = url.partition(";base64,")
             if part["type"] != "image_url" or not header.startswith("data:image/") or not separator or not data:
                 raise LLMError("CLI 评审需要实际图片数据")
-            if runtime == "codex":
+            if local_images:
                 parts.append({"type": "image_data", "media_type": header.removeprefix("data:"), "data": data})
             else:
                 parts.append({"type": "image", "source": {
@@ -65,7 +63,11 @@ def _codex_input(parts, directory):
 
 async def review(ctx, messages, purpose, *, max_tokens):
     runtime = ctx.review_runtime
-    instructions, parts = _input(runtime, messages)
+    adapter = get_runtime(runtime)
+    transport = adapter.review
+    if not transport:
+        raise LLMError("该运行时未提供独立 CLI 评审")
+    instructions, parts = _input(messages, local_images=transport.local_images)
     instructions.append("只根据本次附上的材料回答评审问题，只输出所要求的评审结果。")
     if max_tokens:
         instructions.append(f"请将评审答复控制在 {max_tokens} tokens 以内。")
@@ -82,7 +84,7 @@ async def review(ctx, messages, purpose, *, max_tokens):
     result = agent.result
     status = "failed"
     try:
-        if runtime == "codex":
+        if transport.local_images:
             with TemporaryDirectory(prefix="ruojing-cli-review-") as image_dir:
                 result = await agent.run(_codex_input(parts, image_dir))
         else:
@@ -91,12 +93,12 @@ async def review(ctx, messages, purpose, *, max_tokens):
             raise LLMError(result.text or "CLI 评审没有返回结论")
         status = "completed"
         return ChatResult(content=result.text, usage=result.usage, finish_reason="stop")
-    except (CodexAppServerError, ClaudeCodeError) as error:
+    except AgentRuntimeError as error:
         raise LLMError(str(error)) from error
     finally:
         # Attribute the auxiliary turn to the calling tool, including unreported CLI usage.
-        calls = result.model_calls or [dict(request_id=f"cli-review:{key}", model=CLI_RUNTIMES[runtime],
-            source="codex_app_server" if runtime == "codex" else "claude_code_cli", pricing=None,
+        calls = result.model_calls or [dict(request_id=f"cli-review:{key}", model=adapter.contract.label,
+            source=transport.usage_source, pricing=None,
             role=ctx.role, status=status, prompt_tokens=None, completion_tokens=None)]
         elapsed = round((time.monotonic() - started) * 1000)
         for call in calls:

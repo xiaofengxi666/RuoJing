@@ -1,0 +1,41 @@
+{
+  "version": 1,
+  "parameters": [
+    {
+      "id": "herb_demand",
+      "name": "香草所需浇水",
+      "unit": "格",
+      "value": 2,
+      "min": 1,
+      "max": 4,
+      "step": 1
+    },
+    {
+      "id": "radish_demand",
+      "name": "红萝卜所需浇水",
+      "unit": "格",
+      "value": 3,
+      "min": 1,
+      "max": 4,
+      "step": 1
+    },
+    {
+      "id": "bell_demand",
+      "name": "风铃花所需浇水",
+      "unit": "格",
+      "value": 2,
+      "min": 1,
+      "max": 4,
+      "step": 1
+    },
+    {
+      "id": "tank_capacity",
+      "name": "水箱容量",
+      "unit": "格",
+      "value": 4,
+      "min": 2,
+      "max": 7,
+      "step": 1
+    }
+  ]
+}

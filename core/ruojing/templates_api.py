@@ -1,5 +1,5 @@
 """Creator-only template authoring, local discovery, preview and independent copies."""
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Request, Response
 
 from .game_templates import TemplateCreate, TemplateRemix, TemplateSelection
 from .library import LibraryConflict
@@ -76,6 +76,14 @@ def preview_template(identity: str, request: Request):
                                                "index.html", request.state.creator_origin)
             return dict(url=url)
     return operation(preview)
+
+
+@router.get("/templates/{identity}/cover", response_class=Response, responses={
+    200: {"content": {"image/webp": {"schema": {"type": "string", "format": "binary"}}}}
+})
+def template_cover(identity: str, request: Request):
+    data = operation(lambda: request.app.state.services.templates.cover(identity))
+    return Response(data, media_type="image/webp")
 
 
 @router.delete("/templates/{identity}", status_code=204)

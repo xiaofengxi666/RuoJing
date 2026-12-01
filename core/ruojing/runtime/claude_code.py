@@ -9,6 +9,7 @@ import uuid
 from dataclasses import asdict, replace
 from pathlib import Path
 
+from .adapters import AgentRuntimeError
 from .agent import Agent, AgentResult
 from .cli_tools import CliToolCalls
 from .hooks import dispatch as dispatch_hook, remember_notes
@@ -16,7 +17,7 @@ from .rollout import RecoveryRequired, SessionJournal, restore_state, rollout_di
 from .tools import ToolContext, ToolOutput
 
 
-class ClaudeCodeError(RuntimeError):
+class ClaudeCodeError(AgentRuntimeError):
     """A Claude Code CLI process or stream-protocol request failed."""
 
 

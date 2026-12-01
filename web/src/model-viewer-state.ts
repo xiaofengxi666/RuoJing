@@ -10,7 +10,14 @@ export function readCamera(value: string | null, view: string): SavedCamera | nu
 }
 export type Playback = { clip: string | null; playing: boolean; speed: number; time: number; duration: number; started: number }
 export type ProportionAdjustment = { part_names: string[]; scale: number; offset: Vec3; height_m: number }
+export type PartTransform = { offset: Vec3; rotation: Vec3; scale: number }
+export type PartInspection = { selected: string[]; hidden: string[]; solo: string | null; colors: boolean
+  transforms: Record<string, PartTransform>; focus?: [Vec3, Vec3] }
 export type ReferenceOverlay = { url: string; opacity: number; height_m: number; horizontal: number; floor: number }
+
+const PART_COLORS = [0x59c7f0, 0xe8b86c, 0xcf9af5, 0x89d8a3, 0xf08b99, 0x9eaeff, 0x80d7c9, 0xe9ce6f]
+
+export function partColor(id: string) { return PART_COLORS[Number(id.slice(5)) % PART_COLORS.length] ?? PART_COLORS[0] }
 
 /** Shared clocks preserve animation phase when the compared clips have different durations. */
 export function playbackTime(state: Playback, now: number, duration = state.duration) {
@@ -25,7 +32,7 @@ export class ModelViewerSync {
   camera: CameraPose | null = null
   playback: Playback | null = null
   skeleton = false
-  private sizes = new Map<string, Vec3>()
+  private sizes = new Map<string, { size: Vec3; center?: Vec3 }>()
   private listeners = new Set<(source: string, kind: Change) => void>()
 
   subscribe(listener: (source: string, kind: Change) => void) {
@@ -36,11 +43,18 @@ export class ModelViewerSync {
   setCamera(source: string, pose: CameraPose) { this.camera = pose; this.emit(source, 'camera') }
   setPlayback(source: string, playback: Playback) { this.playback = playback; this.emit(source, 'playback') }
   setSkeleton(source: string, value: boolean) { this.skeleton = value; this.emit(source, 'skeleton') }
-  setSize(source: string, value: Vec3) { this.sizes.set(source, value); this.emit(source, 'bounds') }
+  setSize(source: string, size: Vec3, center?: Vec3) { this.sizes.set(source, { size, center }); this.emit(source, 'bounds') }
   remove(source: string) { this.sizes.delete(source); this.emit(source, 'bounds') }
   get size(): Vec3 {
     const sizes = [...this.sizes.values()]
-    return [0, 1, 2].map(axis => Math.max(.001, ...sizes.map(size => size[axis]))) as Vec3
+    return this.worldBounds?.size ?? [0, 1, 2].map(axis => Math.max(.001, ...sizes.map(value => value.size[axis]))) as Vec3
+  }
+  get worldBounds() {
+    const values = [...this.sizes.values()].filter(value => value.center !== undefined)
+    if (!values.length) return undefined
+    const low = [0, 1, 2].map(axis => Math.min(...values.map(value => value.center![axis] - value.size[axis] / 2)))
+    const high = [0, 1, 2].map(axis => Math.max(...values.map(value => value.center![axis] + value.size[axis] / 2)))
+    return { center: low.map((v, axis) => (v + high[axis]) / 2) as Vec3, size: low.map((v, axis) => high[axis] - v) as Vec3 }
   }
 }
 

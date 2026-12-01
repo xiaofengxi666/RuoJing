@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react'
 import { api, errMsg } from '../api'
-import { connectionError, hasItems, isGenerationNode, pendingChanges } from '../canvas'
+import { bindingText, connectionError, hasItems, isGenerationNode, pendingChanges } from '../canvas'
 import { same } from '../canvas-reliability'
 import { verificationState } from '../canvas-workbench'
 import type { CanvasBindingCheck, CanvasCompile, CanvasDoc, CanvasEdge, CanvasItem, CanvasNode, CanvasNodeExec, Project, ProjectVersion, Role, Run, Skill, TaskDiffs, VersionDetail } from '../types'
 import ExperienceDetails from './ExperienceDetails'
 import Modal from './Modal'
 import { NodeFields } from './CanvasNodes'
+import CanvasBalance from './CanvasBalance'
 
 type Props = {
   project: Project; doc: CanvasDoc; node?: CanvasNode; edge?: CanvasEdge
@@ -21,6 +22,7 @@ type Props = {
   flush: () => Promise<{ revision: string | null }>
   restore: (id: string, revision: string) => Promise<void>
   sourceState: string; sourcePending: boolean
+  balanceRequest: number; designPending: boolean
 }
 export default function CanvasInspector(props: Props) {
   const { project, doc, node, edge, update, locate } = props
@@ -48,6 +50,8 @@ export default function CanvasInspector(props: Props) {
     } catch (e) { setError(errMsg(e)) } finally { setBusy(false) }
   }
   return <div className="cv-workbench cv-inspector">
+    {project.engine === 'dsl' && <CanvasBalance key={project.id} pid={project.id} doc={doc} node={node}
+      sourceState={props.sourceState} designPending={props.designPending} openRequest={props.balanceRequest} locate={locate} />}
     {error && <p role="alert" className="cv-workbench-error">{error}</p>}
     {edge && <section><h3>连线含义</h3><label className="cv-field"><span>{doc.nodes.find(n => n.id === edge.from)?.name} → {doc.nodes.find(n => n.id === edge.to)?.name}</span>
       <select aria-label="连线含义" value={edge.kind ?? 'legacy'} onChange={e => props.updateEdge(edge.id, e.target.value as CanvasEdge['kind'])}>
@@ -90,7 +94,7 @@ export default function CanvasInspector(props: Props) {
         <button className="btn" disabled={!target} onClick={() => props.dependency(node.id, target)}>添加任务依赖</button>
         <p className="cv-hint">玩法影响只说明设计关系；任务依赖控制执行先后。任务分组决定哪些节点一起交给同一位专家。</p>
       </section>}
-      {hasItems(node) && <section><h3>源码绑定</h3>{node.data.items.filter(i => i.kind !== 'text').map(item => <BindingEditor key={item.id} pid={project.id} item={item}
+      {hasItems(node) && <section><h3>源码绑定</h3>{node.data.items.filter(i => i.kind !== 'text').map(item => <BindingEditor key={item.id} pid={project.id} dsl={project.engine === 'dsl'} item={item}
         check={checksAt === bindingKey ? checks?.find(c => c.node_id === node.id && c.item_id === item.id) : undefined}
         onBind={(binding, value) => update(node.id, n => {
           if (!hasItems(n)) return n
@@ -109,23 +113,25 @@ export default function CanvasInspector(props: Props) {
   </div>
 }
 
-function BindingEditor({ pid, item, check, onBind }: { pid: string; item: CanvasItem; check?: CanvasBindingCheck; onBind: (binding: NonNullable<CanvasItem['binding']>, value: number | boolean) => void }) {
-  const [file, setFile] = useState(item.binding?.file ?? ''), [anchor, setAnchor] = useState(item.binding?.anchor ?? '')
+function BindingEditor({ pid, dsl, item, check, onBind }: { pid: string; dsl: boolean; item: CanvasItem; check?: CanvasBindingCheck; onBind: (binding: NonNullable<CanvasItem['binding']>, value: number | boolean) => void }) {
+  const savedFile = item.binding?.file ?? '', savedText = item.binding ? bindingText(item.binding) : ''
+  const [file, setFile] = useState(savedFile), [anchor, setAnchor] = useState(savedText)
+  const semantic = dsl && item.kind === 'number' && file.endsWith('.rj')
   const [error, setError] = useState(''), [busy, setBusy] = useState(false)
-  useEffect(() => { setFile(item.binding?.file ?? ''); setAnchor(item.binding?.anchor ?? '') }, [item.binding?.file, item.binding?.anchor])
+  useEffect(() => { setFile(savedFile); setAnchor(savedText) }, [savedFile, savedText])
   async function bind() {
     if (item.kind === 'text') return
     setBusy(true); setError('')
-    try { const result = await api.validateCanvasBinding(pid, { file, anchor }, item.kind); onBind(result.binding, result.value) }
+    try { const result = await api.validateCanvasBinding(pid, semantic ? { file, target: anchor } : { file, anchor }, item.kind); onBind(result.binding, result.value) }
     catch (e) { setError(errMsg(e)) } finally { setBusy(false) }
   }
   return <details className="cv-binding-editor" open={check?.ok === false}>
     <summary>{item.label} · {check ? check.ok ? '绑定有效' : check.error : item.binding ? '已关联' : '未关联'}</summary>
-    {check?.candidates.length ? <select aria-label={`${item.label}关联候选`} value="" onChange={e => { const c = check.candidates[Number(e.target.value)]; if (c) { setFile(c.binding.file); setAnchor(c.binding.anchor) } }}><option value="">选择源码候选</option>{check.candidates.map((c,i) => <option key={i} value={i}>{c.binding.file} · {c.key} = {String(c.value)}</option>)}</select> : null}
-    <input aria-label={`${item.label}源码文件`} maxLength={300} placeholder="src/main.js" value={file} onChange={e => setFile(e.target.value)} />
-    <textarea aria-label={`${item.label}源码锚点`} maxLength={200} placeholder="源码中的唯一片段，例如 const SPEED = 10" value={anchor} onChange={e => setAnchor(e.target.value)} />
+    {check?.candidates.length ? <select aria-label={`${item.label}关联候选`} value="" onChange={e => { const c = check.candidates[Number(e.target.value)]; if (c) { setFile(c.binding.file); setAnchor(bindingText(c.binding)) } }}><option value="">选择源码候选</option>{check.candidates.map((c,i) => <option key={i} value={i}>{c.binding.file} · {'target' in c.binding ? c.binding.target : c.key} = {String(c.value)}</option>)}</select> : null}
+    <input aria-label={`${item.label}源码文件`} maxLength={300} placeholder={dsl ? 'main.rj' : 'src/main.js'} value={file} onChange={e => setFile(e.target.value)} />
+    <textarea aria-label={`${item.label}${semantic ? 'DSL 属性' : '源码锚点'}`} maxLength={200} placeholder={semantic ? 'Player.speed 或 lives' : '源码中的唯一片段，例如 const SPEED = 10'} value={anchor} onChange={e => setAnchor(e.target.value)} />
     <button className="btn" disabled={busy || !file || !anchor} onClick={() => void bind()}>校验并关联</button>
-    <p className="cv-hint">保留画布当前目标值；将源码实际值作为同步基线。候选来自顶层常量扫描，也可手动填写唯一锚点。</p>{error && <p role="alert" className="cv-workbench-error">{error}</p>}
+    <p className="cv-hint">关联后以源码当前值作为同步基线，保留画布上的目标值。</p>{error && <p role="alert" className="cv-workbench-error">{error}</p>}
   </details>
 }
 

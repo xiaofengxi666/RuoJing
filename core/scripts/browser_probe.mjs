@@ -5,12 +5,12 @@ import path from 'node:path'
 
 export const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
 
-export async function openBrowser({ executable, profile, width = 1440, height = 1000 }) {
+export async function openBrowser({ executable, profile, width = 1440, height = 1000, extraArgs = [] }) {
   await mkdir(profile, { recursive: true })
   const child = spawn(executable, [
     '--headless=new', '--no-sandbox', '--disable-extensions', '--disable-gpu', '--use-gl=angle', '--use-angle=swiftshader-webgl',
     '--enable-webgl', '--enable-unsafe-swiftshader', '--no-first-run', '--no-default-browser-check',
-    '--remote-debugging-port=0', `--user-data-dir=${profile}`, 'about:blank',
+    '--remote-debugging-port=0', `--user-data-dir=${profile}`, ...extraArgs, 'about:blank',
   ], { windowsHide: true, stdio: 'ignore' })
   let socket
   const pending = new Map(), errors = [], consoleErrors = []

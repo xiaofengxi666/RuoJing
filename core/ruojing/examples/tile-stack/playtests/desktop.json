@@ -1,0 +1,114 @@
+{
+  "name": "甜品叠叠消 · 消除、满槽与复活",
+  "device": "desktop",
+  "seed": 783,
+  "steps": [
+    {
+      "action": "click",
+      "label": "开始挑战",
+      "selector": "#start",
+      "capture": true,
+      "expect": {
+        "area": "start",
+        "value": "playing"
+      }
+    },
+    {
+      "action": "click",
+      "selector": "#board .tile[data-id=\"t10\"]",
+      "label": "点开第 1 张甜品",
+      "expect": {
+        "area": "controls",
+        "path": "tray",
+        "value": 1
+      }
+    },
+    {
+      "action": "click",
+      "selector": "#board .tile[data-id=\"t14\"]",
+      "label": "点开第 2 张甜品"
+    },
+    {
+      "action": "click",
+      "selector": "#board .tile[data-id=\"t11\"]",
+      "label": "凑齐三张同款消除",
+      "capture": true,
+      "expect": {
+        "area": "progress",
+        "path": "matched",
+        "value": 1
+      }
+    },
+    {
+      "action": "click",
+      "selector": "#board .tile[data-id=\"t2\"]",
+      "label": "装入第 1 张未配对甜品"
+    },
+    {
+      "action": "click",
+      "selector": "#board .tile[data-id=\"t9\"]",
+      "label": "装入第 2 张未配对甜品"
+    },
+    {
+      "action": "click",
+      "selector": "#board .tile[data-id=\"t0\"]",
+      "label": "装入第 3 张未配对甜品"
+    },
+    {
+      "action": "click",
+      "selector": "#board .tile[data-id=\"t12\"]",
+      "label": "装入第 4 张未配对甜品"
+    },
+    {
+      "action": "click",
+      "selector": "#board .tile[data-id=\"t13\"]",
+      "label": "装入第 5 张未配对甜品"
+    },
+    {
+      "action": "click",
+      "selector": "#board .tile[data-id=\"t1\"]",
+      "label": "装入第 6 张未配对甜品"
+    },
+    {
+      "action": "click",
+      "label": "卡槽满七张",
+      "selector": "#board .tile[data-id=\"t3\"]",
+      "capture": true,
+      "expect": {
+        "area": "ending",
+        "value": "lost"
+      }
+    },
+    {
+      "action": "click",
+      "label": "移出三张复活",
+      "selector": "#start",
+      "expect": {
+        "area": "controls",
+        "path": "buffer",
+        "value": 3
+      }
+    },
+    {
+      "action": "click",
+      "label": "从第一关重新开始",
+      "selector": "#restart",
+      "capture": true,
+      "expect": {
+        "area": "restart",
+        "path": "tray",
+        "value": 0
+      }
+    },
+    {
+      "action": "inspect",
+      "label": "重开后分数归零",
+      "duration_ms": 0,
+      "expect": {
+        "area": "restart",
+        "path": "score",
+        "value": 0
+      }
+    }
+  ]
+}

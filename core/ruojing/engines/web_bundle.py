@@ -2,7 +2,6 @@
 import base64
 import html
 import json
-import mimetypes
 import os
 import posixpath
 import re
@@ -10,6 +9,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
+from ..preview import game_content_type
 from .base import run_process
 
 
@@ -44,7 +44,7 @@ def local_reference(value: str, source: str) -> str:
 
 
 def data_url(content: bytes, path: str) -> str:
-    mime = mimetypes.guess_type(path)[0] or "application/octet-stream"
+    mime = game_content_type(Path(path)).split(";", 1)[0]
     return f"data:{mime};base64," + base64.b64encode(content).decode("ascii")
 
 

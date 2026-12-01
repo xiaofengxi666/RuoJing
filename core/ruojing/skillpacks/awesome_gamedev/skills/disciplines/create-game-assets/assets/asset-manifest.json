@@ -1,12 +1,15 @@
 {
   "schema_version": 1,
+  "template_notice": "Adapted by RuoJing to track imported assets and their verification evidence.",
   "art_direction_brief": "docs/art-direction-brief.md",
   "assets": [
     {
       "id": "player-idle",
       "role": "player base pose",
-      "path": "assets/player/player-idle.png",
       "status": "planned",
+      "asset_id": "",
+      "path": "",
+      "source_sha256": "",
       "technical": {
         "dimensions": "64x64",
         "alpha": true,
@@ -34,6 +37,8 @@
         "native_scale_reviewed": false,
         "in_engine_reviewed": false,
         "technical_checks_passed": false,
+        "evidence": [],
+        "notes": "",
         "approved_by": ""
       }
     }

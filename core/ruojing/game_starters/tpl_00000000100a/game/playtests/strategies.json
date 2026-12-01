@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "weak": [
+    {"action":"click","label":"第一张订单错选红釉","selector":"#black","duration_ms":75,"expect":{"area":"progress","path":"leaf","value":"black"}},
+    {"action":"click","label":"第一杯退单","selector":"#serve","duration_ms":75,"expect":{"area":"progress","path":"returned","value":1}},
+    {"action":"click","label":"第二张订单错选青叶","selector":"#green","duration_ms":75,"expect":{"area":"progress","path":"leaf","value":"green"}},
+    {"action":"click","label":"第二次退单后停止出杯","selector":"#serve","duration_ms":75,"expect":{"area":"ending","path":"phase","value":"lost"}},
+    {"action":"click","label":"重开恢复零退单","selector":"#restart","duration_ms":75,"expect":{"area":"restart","path":"returned","value":0}}
+  ],
+  "idle": [
+    {"action":"wait","label":"无人冲泡时订单留在台面","duration_ms":1100,"expect":{"area":"progress","path":"order","value":0}},
+    {"action":"inspect","label":"等待下一次有效输入","duration_ms":0,"expect":{"area":"ending","path":"phase","value":"playing"}}
+  ]
+}

@@ -1,0 +1,41 @@
+{
+  "version": 1,
+  "parameters": [
+    {
+      "id": "fall_ms",
+      "name": "下落时间",
+      "unit": "毫秒",
+      "value": 1150,
+      "min": 650,
+      "max": 1650,
+      "step": 50
+    },
+    {
+      "id": "rounds",
+      "name": "落星回合",
+      "unit": "颗",
+      "value": 5,
+      "min": 4,
+      "max": 5,
+      "step": 1
+    },
+    {
+      "id": "catch_goal",
+      "name": "接星目标",
+      "unit": "颗",
+      "value": 3,
+      "min": 2,
+      "max": 4,
+      "step": 1
+    },
+    {
+      "id": "starting_lane",
+      "name": "起始轨道",
+      "unit": "档",
+      "value": 1,
+      "min": 0,
+      "max": 2,
+      "step": 1
+    }
+  ]
+}

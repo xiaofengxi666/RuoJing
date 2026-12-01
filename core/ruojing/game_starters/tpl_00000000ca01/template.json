@@ -1,0 +1,126 @@
+{
+  "schema_version": 1,
+  "id": "tpl_00000000ca01",
+  "created_at": "2026-12-01T00:00:00+08:00",
+  "name": "岭上缆车站",
+  "description": "竖屏槽位分拣短局。游客按外套颜色排队，只坐同色缆车。从三条车道派车进站，泊位停满且队首无车可坐就停运。",
+  "instructions": "可直接试玩，也可交给小组改造。关卡设计先读 BALANCE.md，改动队伍或车道后重新穷举两种泊位数的收工占比。工程师只改 src/rules.js 里的数据和规则，页面与离线规则路线共用这份代码。体验官在桌面、手机重走 playtests/ 下的两条路线，QA 按 playtests/acceptance.json 判定。切换泊位数会立即重开。",
+  "tags": [
+    "槽位分拣",
+    "竖屏短局",
+    "关卡设计"
+  ],
+  "customizations": [
+    {
+      "key": "theme",
+      "label": "题材",
+      "description": "替换缆车、游客和颜色名称，规则不变。",
+      "default_value": "山间缆车站"
+    },
+    {
+      "key": "slots",
+      "label": "泊位数",
+      "description": "调整站台泊位，并据此重算收工占比和参考路线。",
+      "default_value": "4 个，可切换为 3 个"
+    },
+    {
+      "key": "levels",
+      "label": "关卡数",
+      "description": "增加更多队伍与车道排布，每关单独穷举难度。",
+      "default_value": "1 关"
+    }
+  ],
+  "engine": "web",
+  "dimension": "2d",
+  "source": {
+    "kind": "builtin",
+    "project_id": "ruojing-builtins",
+    "project_name": "若境内置游戏模板",
+    "version_id": "tpl_00000000ca01",
+    "run_id": null,
+    "revision": "5e935c0a623ca12c8450fd4be54710b01f4d0ec569b062293891ab802829665a",
+    "accepted": false
+  },
+  "files": {
+    "BALANCE.md": {
+      "hash": "1dd4611884b271d19f51fdb309efffedaa8795d791843a5bc193a28820edcb32",
+      "size": 1991
+    },
+    "index.html": {
+      "hash": "c53fb20e99bcfec05aef94f35b5183af638091a02f782bdc85427988ae759c7d",
+      "size": 1705
+    },
+    "playtests/acceptance.json": {
+      "hash": "ab56378a51feac572f8219897d07563a104267c63abea96e25f6f8c8f77ee26b",
+      "size": 1275
+    },
+    "playtests/four-berths.json": {
+      "hash": "3d5c7bf33d3384675b710775e2175f86f1bbf7b5f18366bfa38ccfe9bae72dbb",
+      "size": 4070
+    },
+    "playtests/rules.json": {
+      "hash": "4fe9d86841eb4f607431d6573b59fbd0e787e6acaf9c2c84d22ce5c6cf97c626",
+      "size": 1235
+    },
+    "playtests/three-berths.json": {
+      "hash": "096cd4bfa18b8cb1a642bea452f8c489b03bd3dbc08326a9efecbb737ba346bd",
+      "size": 2894
+    },
+    "src/main.js": {
+      "hash": "e39b97ed139b8ad381d71ebb3a9084ef3d38fc1257cf35283823945c24cea3a9",
+      "size": 6271
+    },
+    "src/rules.js": {
+      "hash": "65b165a38de0cefa68c4dbdaabce302474f3f097ae856ff54143a2e54b2bf7db",
+      "size": 2714
+    },
+    "style.css": {
+      "hash": "f1865e7b75db43b0f23e9aca99a4b90ccbebd6a55fc48c4698f12ae9d2fecb11",
+      "size": 4592
+    }
+  },
+  "skills": [
+    {
+      "source_id": "cable-station-levels",
+      "source_version": 1,
+      "name": "缆车站关卡复验",
+      "description": "改动队伍、车道或泊位数后，重新核对难度与两条回归路线。",
+      "roles": [
+        "level_designer",
+        "systems_designer",
+        "web_engineer",
+        "playtester",
+        "qa"
+      ],
+      "engines": [
+        "web"
+      ],
+      "activation": "on_demand",
+      "enabled": true,
+      "instructions": "先读 BALANCE.md，确认各色座位仍等于各色人数。改动 src/rules.js 的 queue 或 depot 后，穷举全部派车顺序，记录 4 泊位和 3 泊位的收工占比，并确认按车道顺序派车会停运。工程师运行 playtests/rules.json，体验官用 play_game 重走 four-berths.json 和 three-berths.json，手机使用 touch。若改了设计，先写明哪些预期人数应变，再更新路线，保留其余回归。"
+    }
+  ],
+  "entry": "index.html",
+  "cover": {
+    "hash": "8e31e94358756c31e00a336f4b40eea790aeee899deb5b51e68b2bd66c1f6cc4",
+    "size": 39578
+  },
+  "controls": "点击或触摸车道最前面的缆车，把它派进站台空泊位。看队首外套颜色决定派哪辆车，泊位停满且无车可坐会停运。",
+  "translations": {
+    "en": {
+      "name": "Ridge Cable Station",
+      "description": "A portrait slot-sorting puzzle. Riders queue by jacket colour and only board cabins of the same colour. Dispatch cabins from three lanes; if every berth is full and the front rider has no cabin, the station stops.",
+      "controls": "Click or tap the front cabin of a lane to send it to a free berth. Watch the front rider's colour; a full platform with no matching cabin stops the station."
+    }
+  },
+  "playtests": {
+    "desktop": {
+      "hash": "be0f52163d354148dccbef5222489737ef1787d4f213d7bbcb95d54f21cb9df0",
+      "size": 3485
+    },
+    "mobile": {
+      "hash": "a5bdcbbd1a4921bf0f42901ccd97b3f6e1b5197b2a43f2b07e1c97babd8fdb13",
+      "size": 2454
+    }
+  }
+}

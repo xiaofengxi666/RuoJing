@@ -2,11 +2,12 @@ import { useEffect, useRef, useState } from 'react'
 import { Copy, Download, ExternalLink, Eye, Heart, LoaderCircle, MessageCircle, Pencil, Play, Plus, Send, Store, Tag, Trash2, Upload } from 'lucide-react'
 import { api, coreUrl, errMsg, saveDownload } from '../api'
 import type { CommunityPost, CommunityRelease, Comment, CoverChoice, Project } from '../types'
-import { hasWebDelivery, publicationInfo, type PublicationInfo } from '../publishing'
+import { hasWebDelivery, publicationInfo, publicationIssues, type PublicationInfo } from '../publishing'
 import { engineIcon, fmtPrice, useToast, type Tab } from '../ui'
 import Modal from './Modal'
 import CoverPicker from './CoverPicker'
 import { ResourceLink } from './Resource'
+import PublishedRelease from './PublishedRelease'
 import './community.css'
 
 function isLoopbackShareUrl(value: string) {
@@ -22,6 +23,7 @@ type CommunityPageProps = {
   projects: Project[]
   onOpenProject: (pid: string, tab?: Tab) => void
   initialProjectId?: string
+  initialScope?: 'full' | 'trial'
 }
 
 /** 下载项目的独立 Vibe Pay 商店包（与商业化页相同的导出流程）。 */
@@ -38,12 +40,12 @@ function StoreBadge({ post }: { post: CommunityPost }) {
   return <span className={'post-badge' + (post.store_ready ? ' ready' : '')}>完整版 {fmtPrice(post.price_cents)}</span>
 }
 
-export default function CommunityPage({ projects, onOpenProject, initialProjectId }: CommunityPageProps) {
+export default function CommunityPage({ projects, onOpenProject, initialProjectId, initialScope }: CommunityPageProps) {
   const [posts, setPosts] = useState<CommunityPost[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [selectedTag, setSelectedTag] = useState<string | null>(null)
-  const [composer, setComposer] = useState<{ post?: CommunityPost; projectId?: string; mode: 'publish' | 'edit' | 'release' } | null>(null)
+  const [composer, setComposer] = useState<{ post?: CommunityPost; projectId?: string; scope?: 'full' | 'trial'; mode: 'publish' | 'edit' | 'release' } | null>(null)
   const [selectedPost, setSelectedPost] = useState<CommunityPost | null>(null)
   const [comments, setComments] = useState<Comment[]>([])
   const notify = useToast()
@@ -65,8 +67,8 @@ export default function CommunityPage({ projects, onOpenProject, initialProjectI
   }, [selectedTag])
 
   useEffect(() => {
-    if (initialProjectId) setComposer({ projectId: initialProjectId, mode: 'publish' })
-  }, [initialProjectId])
+    if (initialProjectId) setComposer({ projectId: initialProjectId, scope: initialScope, mode: 'publish' })
+  }, [initialProjectId, initialScope])
 
   const replacePost = (post: CommunityPost) => setPosts((prev) => prev.map((p) => (p.id === post.id ? post : p)))
 
@@ -185,12 +187,14 @@ export default function CommunityPage({ projects, onOpenProject, initialProjectI
         projects={projects}
         initialPost={composer.post}
         initialProjectId={composer.projectId}
+        initialScope={composer.scope}
         mode={composer.mode}
         onClose={() => setComposer(null)}
         onSaved={(post, released) => {
           setPosts((prev) => [post, ...prev.filter((p) => p.id !== post.id)])
           setSelectedPost((current) => current?.id === post.id ? post : current)
           setComposer(null)
+          if (released && composer.projectId) void handleViewPost(post)
           notify(released ? '新版本已发布，可复制分享链接' : '作品资料已更新')
         }}
       />}
@@ -206,6 +210,7 @@ export default function CommunityPage({ projects, onOpenProject, initialProjectI
           canRelease={projects.some((item) => item.id === selectedPost.project_id && hasWebDelivery(item))}
           onEdit={() => setComposer({ post: selectedPost, mode: 'edit' })}
           onRelease={() => setComposer({ post: selectedPost, mode: 'release' })}
+          onPostUpdated={post => { replacePost(post); setSelectedPost(post) }}
           onCommentAdded={(comment) => {
             setComments((prev) => [...prev, comment])
             const updated = { ...selectedPost, comments: selectedPost.comments + 1 }
@@ -222,6 +227,7 @@ function CommunityPublishDialog({
   projects,
   initialPost,
   initialProjectId,
+  initialScope,
   mode,
   onClose,
   onSaved,
@@ -229,6 +235,7 @@ function CommunityPublishDialog({
   projects: Project[]
   initialPost?: CommunityPost
   initialProjectId?: string
+  initialScope?: 'full' | 'trial'
   mode: 'publish' | 'edit' | 'release'
   onClose: () => void
   onSaved: (post: CommunityPost, released: boolean) => void
@@ -249,6 +256,7 @@ function CommunityPublishDialog({
   const projectRequest = useRef(0)
   const project = projects.find((item) => item.id === projectId)
   const canRelease = !!project && hasWebDelivery(project)
+  const releaseIssues = publication ? publicationIssues(publication, scope) : []
 
   useEffect(() => {
     if (!projectId || initialPost?.project_id === projectId) return
@@ -289,12 +297,12 @@ function CommunityPublishDialog({
     void publicationInfo(projectId).then((info) => {
       if (!active) return
       setPublication(info)
-      setScope(project?.engine !== 'dsl' && info.trial ? 'trial' : 'full')
+      setScope(project?.engine !== 'dsl' && info.trial ? (projectId === initialProjectId ? initialScope ?? 'trial' : 'trial') : 'full')
     }).catch((cause) => {
       if (active) setError(errMsg(cause))
     }).finally(() => { if (active) setLoadingPublication(false) })
     return () => { active = false }
-  }, [projectId, publishRelease, canRelease])
+  }, [projectId, publishRelease, canRelease, project?.engine, initialProjectId, initialScope])
 
   const chooseProject = (pid: string) => {
     setProjectId(pid)
@@ -311,7 +319,7 @@ function CommunityPublishDialog({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!title.trim() || !description.trim() || !projectId || submitting) return
-    if (publishRelease && (!publication || publication.issues.length || !confirmed || loadingPublication)) return
+    if (publishRelease && (!publication || releaseIssues.length || !confirmed || loadingPublication)) return
     setSubmitting(true)
     setError('')
     try {
@@ -383,8 +391,11 @@ function CommunityPublishDialog({
                   <option value="full">完整游戏免费公开</option>
                 </select>
               </label>
-              <CoverPicker pid={projectId} name={publication.title} revision={publication.current_revision} value={cover} onChange={chooseCover} disabled={submitting} />
-              <label className="publish-confirm"><input type="checkbox" checked={confirmed} disabled={submitting} onChange={(event) => setConfirmed(event.target.checked)} />确认所选内容及封面可以公开访问。</label>
+              {releaseIssues.map(issue => <p className="form-error" role="alert" key={issue}>{issue}</p>)}
+              {!releaseIssues.length && <>
+                <CoverPicker pid={projectId} name={publication.title} revision={publication.current_revision} value={cover} onChange={chooseCover} disabled={submitting} />
+                <label className="publish-confirm"><input type="checkbox" checked={confirmed} disabled={submitting} onChange={(event) => setConfirmed(event.target.checked)} />确认所选内容及封面可以公开访问。</label>
+              </>}
             </>}
           </> : <p role="status">当前项目无法发布新版本。</p>}
         </section>}
@@ -392,7 +403,7 @@ function CommunityPublishDialog({
         {error && <p className="form-error" role="alert">{error}</p>}
         <div className="modal-actions">
           <button type="button" className="secondary" onClick={onClose} disabled={submitting}>取消</button>
-          <button type="submit" className="primary" disabled={submitting || (publishRelease && (!publication || !!publication.issues.length || !confirmed || loadingPublication))}>
+          <button type="submit" className="primary" disabled={submitting || (publishRelease && (!publication || !!releaseIssues.length || !confirmed || loadingPublication))}>
             {submitting ? <><LoaderCircle size={15} className="spin" />提交中…</> : publishRelease ? <><Upload size={15} />{savedPost ? '更新并发布版本' : '发布作品'}</> : <><Pencil size={15} />保存资料</>}
           </button>
         </div>
@@ -411,6 +422,7 @@ function PostDetailDialog({
   canRelease,
   onEdit,
   onRelease,
+  onPostUpdated,
   onCommentAdded,
 }: {
   post: CommunityPost
@@ -422,6 +434,7 @@ function PostDetailDialog({
   canRelease: boolean
   onEdit: () => void
   onRelease: () => void
+  onPostUpdated: (post: CommunityPost) => void
   onCommentAdded: (comment: Comment) => void
 }) {
   const [commentText, setCommentText] = useState('')
@@ -506,6 +519,8 @@ function PostDetailDialog({
             <Download size={14}/>{playerDownload === post.latest_release.id ? '正在打包…' : '下载玩家包'}
           </button>
         </section>}
+        {post.latest_release && <PublishedRelease key={post.latest_release.url} postId={post.id}
+          release={post.latest_release} onUpdated={onPostUpdated} />}
 
         {!!post.releases?.length && <details className="community-release-history">
           <summary>版本历史（{post.releases.length}）</summary>

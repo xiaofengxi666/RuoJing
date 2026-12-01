@@ -52,6 +52,10 @@ DEFAULTS = {
                        "resource_id": "seed-tts-2.0", "voice": "zh_female_vv_uranus_bigtts"},
         "qwentts": {"base_url": "https://dashscope.aliyuncs.com", "api_key": "", "model": "qwen3-tts-flash", "voice": "Cherry"},
     },
+    "game_audio": {
+        "music": {"base_url": "", "api_key": "", "model": ""},
+        "sfx": {"base_url": "", "api_key": "", "model": ""},
+    },
     "model3d": {
         "default": "parametric",
         "tripo": {"api_key": ""},
@@ -69,7 +73,7 @@ DEFAULTS = {
     "concurrency": {"tasks": 2, "subagents": 2, "llm": 4, "image": 2, "model3d": 2, "video": 2, "tts": 2,
                     "blender": 1, "engine": 1, "image_dashscope": 0, "image_openai": 0, "image_comfyui": 0, "image_kling": 0,
                     "model3d_tripo": 0, "model3d_meshy": 0, "model3d_hunyuan3d_local": 0},
-    "agent": {"max_steps": 24, "max_fix_rounds": 2, "context_budget": 160000,
+    "agent": {"max_steps": 0, "max_fix_rounds": 2, "context_budget": 160000,
               "max_parallel_tools": 4, "max_context_retries": 3,
               "max_task_output_tokens": 262144, "max_task_seconds": 1800,
               "claude_code_command": "", "jiuwenswarm_acp_command": "",
@@ -272,7 +276,7 @@ def validate_settings(data: dict) -> dict:
         minimum = 0 if key.startswith(("image_", "model3d_")) else 1
         if not minimum <= value <= 16:
             raise ValueError(f"并发数 {key} 必须在 {minimum}–16 之间")
-    for section, key, low, high in (("agent", "max_steps", 1, 100), ("agent", "max_fix_rounds", 0, 5),
+    for section, key, low, high in (("agent", "max_steps", 0, 100), ("agent", "max_fix_rounds", 0, 5),
                                     ("agent", "max_replans", 0, 3),
                                     ("agent", "max_subagents", 0, 8), ("agent", "max_subagent_steps", 1, 24),
                                     ("agent", "max_subagent_output_tokens", 1024, 65536),
@@ -407,6 +411,13 @@ def validate_settings(data: dict) -> dict:
                 raise ValueError("语音服务地址须为不含凭据和查询参数的完整 HTTP(S) 地址") from None
         if any(ord(char) < 33 or ord(char) > 126 for char in cfg["api_key"]):
             raise ValueError("语音 API Key 须为不含空白的 ASCII 字符")
+    for cfg in data["game_audio"].values():
+        for key in cfg:
+            cfg[key] = cfg[key].strip()
+        if cfg["base_url"]:
+            cfg["base_url"] = service_endpoint(cfg["base_url"])
+        if any(ord(char) < 33 or ord(char) > 126 for char in cfg["api_key"]):
+            raise ValueError("游戏音频 API Key 须为不含空白的 ASCII 字符")
     for section in (data["llm"], *[v for v in data["image"].values() if isinstance(v, dict)],
                     *[v for v in data["model3d"].values() if isinstance(v, dict)]):
         url = section.get("base_url", "")

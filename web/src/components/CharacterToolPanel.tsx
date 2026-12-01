@@ -8,6 +8,7 @@ import { useMedia } from './useCanvasMedia'
 import { errMsg } from '../api'
 
 type Props = { nodeId: string; versionId: string; phase: CharacterPhase; tool: CharacterTool; exportNotes?: string; editable: boolean; pending: boolean; busy: boolean
+  partFeedback?: string; modular?: boolean
   prepare: () => void; edit: (feedback: string) => void; submit: (result: CharacterExternalResult, id: string) => void; changed: () => void
   repair: (assetId: string, clips: Partial<Record<'idle' | 'walk', number>>) => void }
 

@@ -1,335 +1,352 @@
 import { TRIAL } from './config.js'
-import { beep, toggleSound, unlockAudio } from './audio.js'
+import { createAudio } from './audio.js'
+import { createScene } from './scene.js'
+import {
+  activateBoost, continueFlight, firePulse, lockedComet, newFlight, stepFlight, BOOST_COST, ROUTE_SECONDS,
+  RELAY_MAX, SECTORS, SHIELD_MAX, SHIP_DEPTH, SHIP_RADIUS, TRACK_WIDTH, TRIAL_SECONDS,
+} from './flight.js'
 
-const TRIAL_SECONDS = 30
-const BEST_KEY = 'meteor-dodge.best'
-const MAX_METEORS = 60
-const MAX_PARTICLES = 160
-const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-
-const canvas = document.getElementById('game')
-const ctx = canvas.getContext('2d')
+const RECORD_KEY = 'meteor-dodge.best'
+const STEP = 1 / 120
+const get = id => document.getElementById(id)
+const canvas = get('game')
+const art = { horizon: get('horizon-art'), rocks: get('rock-art'), ship: get('ship-art'), relay: get('relay-art') }
+const coarse = matchMedia('(pointer: coarse)')
+const audio = createAudio()
 const ui = {
-  score: document.getElementById('score'),
-  best: document.getElementById('best'),
-  overlay: document.getElementById('overlay'),
-  title: document.getElementById('title'),
-  message: document.getElementById('message'),
-  start: document.getElementById('start'),
-  sound: document.getElementById('sound'),
-  pause: document.getElementById('pause'),
+  instruments: get('instruments'), sector: get('sector'), bars: [...get('route-bars').children],
+  shield: get('hull'), pips: [...get('hull').children], score: get('score'), clock: get('clock'),
+  relay: get('relay'), relayPips: [...get('relay').children], pulse: get('pulse'), pulseState: get('pulse-state'),
+  clockLabel: get('clock-label'), controls: get('flight-controls'), tip: get('tip'),
+  energy: get('energy'), charge: get('charge'), boost: get('boost'), pause: get('pause'), sound: get('sound'),
+  overlay: get('overlay'), title: get('title'), message: get('message'), start: get('start'),
+  continue: get('continue'), results: get('results'), resultScore: get('result-score'),
+  resultGates: get('result-gates'), resultGrazes: get('result-grazes'), record: get('record'),
+  resultIntercepts: get('result-intercepts'), best: get('best'), instructions: get('instructions'),
+}
+const scene = createScene(canvas, art, matchMedia('(prefers-reduced-motion: reduce)'),
+  [ui.instruments, document.querySelector('.actions')])
+const directionKeys = new Map([['ArrowLeft', -1], ['KeyA', -1], ['ArrowRight', 1], ['KeyD', 1]])
+const keys = new Set()
+const input = { direction: 0, target: null, firing: false }
+let pointerId = null
+let pulsePointer = null
+let flight = newFlight()
+let phase = 'menu'
+let accumulator = 0
+let lastFrame = null
+let tip = null
+const displayed = {}
+let best = 0
+try {
+  const stored = Number(localStorage.getItem(RECORD_KEY))
+  if (Number.isFinite(stored) && stored > 0) best = Math.floor(stored)
+} catch {
+  // Private and embedded previews can run with storage disabled.
 }
 
-const view = { width: 0, height: 0 }
-const input = { left: false, right: false, pointerX: null }
-const game = {
-  phase: 'menu', // menu / playing / paused / won / lost
-  score: 0,
-  time: 0,
-  best: readBest(),
-  level: 1,
-  spawnTimer: 0,
-  shake: 0,
-  player: { x: 0, y: 0, size: 34, speed: 420 },
-  meteors: [],
-  particles: [],
-  stars: [],
+function setText(element, value) {
+  const text = String(value)
+  if (element.textContent !== text) element.textContent = text
 }
 
-function readBest() {
-  try {
-    const value = Number(localStorage.getItem(BEST_KEY))
-    return Number.isFinite(value) && value > 0 ? Math.floor(value) : 0
-  } catch {
-    return 0
+function updateHud(target) {
+  const remaining = (TRIAL ? TRIAL_SECONDS : ROUTE_SECONDS) - flight.time
+  const seconds = flight.endless ? Math.floor(flight.time - ROUTE_SECONDS) : Math.max(0, Math.ceil(remaining))
+  const clock = Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0')
+  setText(ui.clock, clock)
+  setText(ui.clockLabel, flight.endless ? '延长' : '剩余')
+  setText(ui.score, flight.score)
+  if (displayed.sector !== flight.sector || displayed.endless !== flight.endless) {
+    setText(ui.sector, flight.endless ? '深空航行' : SECTORS[flight.sector].name)
+    ui.bars.forEach((bar, index) => {
+      bar.classList.toggle('done', flight.endless || index < flight.sector)
+      bar.classList.toggle('current', !flight.endless && index === flight.sector)
+    })
+    displayed.sector = flight.sector
+    displayed.endless = flight.endless
   }
+  if (displayed.shield !== flight.shield) {
+    ui.shield.setAttribute('aria-label', `${flight.shield} / ${SHIELD_MAX}`)
+    ui.pips.forEach((pip, index) => pip.classList.toggle('current', index < flight.shield))
+    displayed.shield = flight.shield
+  }
+  if (displayed.relayShield !== flight.relayShield) {
+    ui.relay.setAttribute('aria-label', `${flight.relayShield} / ${RELAY_MAX}`)
+    ui.relayPips.forEach((pip, index) => pip.classList.toggle('current', index < flight.relayShield))
+    displayed.relayShield = flight.relayShield
+  }
+  const warning = flight.threats.length > 0
+  if (displayed.warning !== warning) {
+    ui.relay.parentElement.dataset.warning = String(warning)
+    displayed.warning = warning
+  }
+  const pulseState = flight.cooldown > 0 ? '冷却中' : target ? '已锁定' : '待锁定'
+  if (displayed.pulseState !== pulseState) {
+    setText(ui.pulseState, pulseState)
+    ui.pulse.dataset.ready = String(pulseState === '已锁定')
+    displayed.pulseState = pulseState
+  }
+  const boosting = flight.boost > 0
+  if (displayed.charge !== flight.charge || displayed.boosting !== boosting) {
+    ui.boost.setAttribute('aria-disabled', String(boosting || flight.charge < BOOST_COST))
+    setText(ui.charge, flight.charge + '%')
+    ui.energy.style.transform = `scaleX(${flight.charge / 100})`
+    audio.flight(phase === 'playing', boosting)
+    displayed.charge = flight.charge
+    displayed.boosting = boosting
+  }
+  let hint = ''
+  if (tip && tip.until > flight.time) {
+    hint = tip.text
+  } else if (warning) {
+    hint = target
+      ? (coarse.matches ? '已锁定 · 按住脉冲拦截' : '已锁定 · 按住 X 发射脉冲')
+      : '赤色彗星接近 · 向它转向以锁定'
+  } else if (flight.beacon && flight.beacon.depth < SHIP_DEPTH) {
+    hint = '穿过信标光环，补充护盾与能量'
+  } else if (flight.time < 4.7) {
+    hint = coarse.matches ? '拖动飞船，避开前方陨石' : '按 ← → 或拖动，避开前方陨石'
+  } else if (flight.time < 7.8) {
+    hint = '擦身而过可以补充冲刺能量'
+  }
+  setText(ui.tip, hint)
+  const tone = (hint && tip?.text === hint ? tip.danger : warning) ? 'danger' : 'normal'
+  if (ui.tip.dataset.tone !== tone) ui.tip.dataset.tone = tone
 }
 
-function saveBest() {
-  if (game.score <= game.best) return
-  game.best = game.score
-  try { localStorage.setItem(BEST_KEY, String(game.best)) } catch { /* 存储受限时仍可游玩 */ }
+function clearInput() {
+  keys.clear()
+  input.direction = 0
+  input.target = null
+  input.firing = false
+  const activePointer = pointerId
+  pointerId = null
+  if (activePointer !== null && canvas.hasPointerCapture(activePointer)) canvas.releasePointerCapture(activePointer)
+  const activePulse = pulsePointer
+  pulsePointer = null
+  if (activePulse !== null && ui.pulse.hasPointerCapture(activePulse)) ui.pulse.releasePointerCapture(activePulse)
 }
 
-function resize() {
-  const ratio = Math.min(window.devicePixelRatio || 1, 2)
-  view.width = window.innerWidth
-  view.height = window.innerHeight
-  canvas.width = Math.round(view.width * ratio)
-  canvas.height = Math.round(view.height * ratio)
-  ctx.setTransform(ratio, 0, 0, ratio, 0, 0)
-  game.player.y = view.height - Math.max(70, view.height * 0.12)
-  // 首次布局时视口可能尚为 0 宽，菜单阶段始终居中，进行中只夹紧到新边界。
-  if (game.phase === 'menu') game.player.x = view.width / 2
-  game.player.x = clamp(game.player.x, game.player.size, Math.max(game.player.size, view.width - game.player.size))
-  game.stars = Array.from({ length: 80 }, () => ({ x: Math.random() * view.width, y: Math.random() * view.height, r: Math.random() * 1.6 + 0.3, speed: Math.random() * 30 + 10 }))
+function show(next) {
+  phase = next
+  document.body.dataset.phase = phase
+  clearInput()
+  accumulator = 0
+  lastFrame = null
+  const live = phase === 'playing'
+  const paused = phase === 'paused'
+  const ended = phase === 'won' || phase === 'lost'
+  ui.instruments.hidden = !live && !paused
+  ui.controls.hidden = !live
+  ui.overlay.hidden = live
+  ui.pause.hidden = !live && !paused
+  setText(ui.pause, paused ? '继续' : '暂停')
+  ui.continue.hidden = phase !== 'won' || TRIAL
+  ui.results.hidden = !ended
+  ui.instructions.hidden = ended
+  ui.record.hidden = live || best === 0
+  scene.resize()
+  setText(ui.best, best)
+  if (live) {
+    canvas.focus({ preventScroll: true })
+  } else if (phase !== 'menu') {
+    const failure = flight.loss === 'relay' ? '中继站失守' : '飞船护盾耗尽'
+    setText(ui.title, paused ? '航行暂停' : phase === 'lost' ? failure : TRIAL ? '试玩结束' : '护航完成')
+    let message = '继续航行，从暂停位置接着走。'
+    if (phase === 'lost') message = flight.loss === 'relay'
+      ? '赤色彗星能摧毁中继站。移入锁定范围并持续发射脉冲。'
+      : '利用擦身积攒能量，穿过信标修复护盾。'
+    if (phase === 'won') message = TRIAL ? '你已完成 30 秒的护航试飞。' : '中继站已穿越三段航线。可以再飞一次，或留在深空挑战纪录。'
+    setText(ui.message, message)
+    ui.start.firstChild.textContent = paused ? '继续航行 ' : '再飞一次 '
+    setText(ui.resultScore, flight.score)
+    const beaconsOnRoute = TRIAL ? SECTORS.filter(sector => sector.beacon.time <= TRIAL_SECONDS).length : SECTORS.length
+    setText(ui.resultGates, `${flight.beacons} / ${beaconsOnRoute}`)
+    setText(ui.resultGrazes, flight.grazes)
+    setText(ui.resultIntercepts, flight.intercepts)
+    ui.start.focus({ preventScroll: true })
+  }
+  updateHud(lockedComet(flight))
+  audio.flight(live, flight.boost > 0)
 }
 
-function clamp(value, low, high) {
-  return Math.max(low, Math.min(high, value))
-}
-
-function startGame() {
-  unlockAudio()
-  Object.assign(game, { phase: 'playing', score: 0, time: 0, level: 1, spawnTimer: 0.6, shake: 0, meteors: [], particles: [] })
-  game.player.x = view.width / 2
-  input.left = input.right = false
-  input.pointerX = null
-  ui.overlay.hidden = true
-  lastTime = performance.now()
-  beep(660, 0.1, 'triangle')
-}
-
-function showOverlay(title, message, button) {
-  ui.title.textContent = title
-  ui.message.textContent = message
-  ui.start.textContent = button
-  ui.overlay.hidden = false
-  ui.start.focus({ preventScroll: true })
+function start() {
+  if (ui.start.disabled) return
+  flight = newFlight()
+  tip = null
+  scene.reset()
+  show('playing')
+  audio.play('launch')
 }
 
 function pause() {
-  if (game.phase !== 'playing') return
-  game.phase = 'paused'
-  input.left = input.right = false
-  input.pointerX = null
-  showOverlay('已暂停', '休息一下，准备好了就继续。', '继续游戏')
+  if (phase === 'playing') show('paused')
 }
 
-function resume() {
-  game.phase = 'playing'
-  ui.overlay.hidden = true
-  lastTime = performance.now()
+function finish(outcome) {
+  if (flight.score > best) {
+    best = flight.score
+    try { localStorage.setItem(RECORD_KEY, String(best)) } catch { /* Storage is optional. */ }
+  }
+  audio.play(outcome)
+  show(outcome)
 }
 
-function finish(won) {
-  game.phase = won ? 'won' : 'lost'
-  saveBest()
-  if (won) {
-    beep(880, 0.25, 'triangle')
-    showOverlay('试玩结束', `你坚持了 ${TRIAL_SECONDS} 秒，得分 ${game.score}。解锁完整版，挑战无限难度！`, '再试一次')
-  } else {
-    beep(140, 0.35, 'sawtooth', 0.08)
-    game.shake = reduceMotion ? 0 : 14
-    showOverlay('飞船被击中', `本局得分 ${game.score}，最高 ${game.best}。`, '再来一局')
+function notify(name, x, points, detail) {
+  scene.event(name, x, points, detail)
+  audio.play(name)
+  const messages = {
+    boost: '冲刺中 · 可撞碎陨石',
+    break: `冲刺碎岩 +${points}`,
+    graze: `擦身 +${points} · 能量恢复`,
+    hit: '飞船护盾受损',
+    relayHit: '中继站受损',
+    intercept: `彗星拦截 +${points} · 能量恢复`,
+    beacon: '信标通过 · 护盾与能量已补充',
+    miss: '信标错过 · 继续前进',
+    sector: SECTORS[flight.sector].name,
   }
+  if (messages[name]) tip = { text: messages[name], danger: name === 'hit' || name === 'relayHit', until: flight.time + 1.7 }
 }
 
-function spawnMeteor() {
-  if (game.meteors.length >= MAX_METEORS) return
-  const radius = 12 + Math.random() * (14 + game.level * 2)
-  game.meteors.push({
-    x: radius + Math.random() * (view.width - radius * 2),
-    y: -radius,
-    r: radius,
-    vy: 160 + Math.random() * 80 + game.level * 38,
-    vx: (Math.random() - 0.5) * 40 * game.level,
-    spin: Math.random() * Math.PI,
-  })
+function boost() {
+  if (phase === 'playing') activateBoost(flight, notify)
 }
 
-function burst(x, y, color, count) {
-  for (let i = 0; i < count && game.particles.length < MAX_PARTICLES; i++) {
-    const angle = Math.random() * Math.PI * 2
-    const speed = 60 + Math.random() * 180
-    game.particles.push({ x, y, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed, life: 0.6, color })
-  }
-}
-
-function update(dt) {
-  const player = game.player
-  game.time += dt
-  game.score = Math.floor(game.time * 10)
-  game.level = 1 + Math.floor(game.time / 12)
-
-  // 键盘与拖动二选一：拖动时直接追随手指，否则按速度移动。
-  if (input.pointerX !== null) {
-    player.x += clamp(input.pointerX - player.x, -player.speed * 1.6 * dt, player.speed * 1.6 * dt)
-  } else {
-    player.x += ((input.right ? 1 : 0) - (input.left ? 1 : 0)) * player.speed * dt
-  }
-  player.x = clamp(player.x, player.size, view.width - player.size)
-
-  game.spawnTimer -= dt
-  if (game.spawnTimer <= 0) {
-    spawnMeteor()
-    // 按屏宽换算生成间隔，保证手机窄屏与桌面的流星密度相当。
-    const density = clamp(view.width / 900, 0.35, 1.5)
-    game.spawnTimer = Math.max(0.16, 0.7 - game.level * 0.07) * (0.6 + Math.random() * 0.8) / density
-  }
-
-  for (const meteor of game.meteors) {
-    meteor.y += meteor.vy * dt
-    meteor.x += meteor.vx * dt
-    meteor.spin += dt * 2
-    if (meteor.x < meteor.r || meteor.x > view.width - meteor.r) meteor.vx *= -1
-    // 圆与飞船（近似圆）碰撞，略微收缩判定让擦边更宽容。
-    if (Math.hypot(meteor.x - player.x, meteor.y - player.y) < meteor.r + player.size * 0.55) {
-      burst(player.x, player.y, '#ff6b6b', 40)
-      finish(false)
-      return
-    }
-  }
-  const before = game.meteors.length
-  game.meteors = game.meteors.filter((meteor) => meteor.y < view.height + meteor.r)
-  if (game.meteors.length < before) beep(420 + game.level * 30, 0.03, 'square', 0.02)
-
-  if (TRIAL && game.time >= TRIAL_SECONDS) finish(true)
-}
-
-function updateEffects(dt) {
-  for (const star of game.stars) {
-    star.y += star.speed * dt * (game.phase === 'playing' ? 1 + game.level * 0.3 : 0.3)
-    if (star.y > view.height) { star.y = 0; star.x = Math.random() * view.width }
-  }
-  for (const particle of game.particles) {
-    particle.x += particle.vx * dt
-    particle.y += particle.vy * dt
-    particle.life -= dt
-  }
-  game.particles = game.particles.filter((particle) => particle.life > 0)
-  game.shake = Math.max(0, game.shake - dt * 40)
-}
-
-function drawShip(x, y, size) {
-  ctx.save()
-  ctx.translate(x, y)
-  ctx.fillStyle = '#7bdff2'
-  ctx.beginPath()
-  ctx.moveTo(0, -size)
-  ctx.lineTo(size * 0.8, size * 0.7)
-  ctx.lineTo(0, size * 0.35)
-  ctx.lineTo(-size * 0.8, size * 0.7)
-  ctx.closePath()
-  ctx.fill()
-  ctx.fillStyle = '#ffd166'
-  ctx.beginPath()
-  ctx.ellipse(0, size * 0.75, size * 0.22, size * (0.35 + Math.random() * 0.2), 0, 0, Math.PI * 2)
-  ctx.fill()
-  ctx.restore()
-}
-
-function draw() {
-  ctx.save()
-  if (game.shake) ctx.translate((Math.random() - 0.5) * game.shake, (Math.random() - 0.5) * game.shake)
-  const sky = ctx.createLinearGradient(0, 0, 0, view.height)
-  sky.addColorStop(0, '#0b1026')
-  sky.addColorStop(1, '#2b1650')
-  ctx.fillStyle = sky
-  ctx.fillRect(-20, -20, view.width + 40, view.height + 40)
-
-  ctx.fillStyle = '#ffffff'
-  for (const star of game.stars) {
-    ctx.globalAlpha = 0.3 + star.r / 2.5
-    ctx.fillRect(star.x, star.y, star.r, star.r)
-  }
-  ctx.globalAlpha = 1
-
-  for (const meteor of game.meteors) {
-    ctx.save()
-    ctx.translate(meteor.x, meteor.y)
-    ctx.rotate(meteor.spin)
-    ctx.fillStyle = 'rgba(255,107,107,.25)'
-    ctx.beginPath()
-    ctx.ellipse(0, -meteor.r * 1.2, meteor.r * 0.6, meteor.r * 1.6, 0, 0, Math.PI * 2)
-    ctx.fill()
-    ctx.fillStyle = '#c77dff'
-    ctx.beginPath()
-    for (let i = 0; i < 7; i++) {
-      const angle = (i / 7) * Math.PI * 2
-      const r = meteor.r * (0.82 + ((i * 37) % 10) / 50)
-      ctx.lineTo(Math.cos(angle) * r, Math.sin(angle) * r)
-    }
-    ctx.closePath()
-    ctx.fill()
-    ctx.restore()
-  }
-
-  if (game.phase !== 'lost') drawShip(game.player.x, game.player.y, game.player.size)
-
-  for (const particle of game.particles) {
-    ctx.globalAlpha = Math.max(0, particle.life / 0.6)
-    ctx.fillStyle = particle.color
-    ctx.fillRect(particle.x - 2, particle.y - 2, 4, 4)
-  }
-  ctx.globalAlpha = 1
-
-  if (TRIAL && game.phase === 'playing') {
-    ctx.fillStyle = 'rgba(255,255,255,.75)'
-    ctx.font = '14px system-ui, sans-serif'
-    ctx.textAlign = 'center'
-    ctx.fillText(`试玩剩余 ${Math.max(0, Math.ceil(TRIAL_SECONDS - game.time))} 秒`, view.width / 2, view.height - 18)
-  }
-  ctx.restore()
-
-  ui.score.textContent = String(game.score)
-  ui.best.textContent = String(Math.max(game.best, game.score))
-}
-
-let lastTime = performance.now()
 function frame(now) {
-  const dt = Math.min((now - lastTime) / 1000, 0.05)
-  lastTime = now
-  // 嵌入 iframe 时尺寸可能在加载后才确定且不触发 resize，每帧核对一次。
-  if (view.width !== window.innerWidth || view.height !== window.innerHeight) resize()
-  if (game.phase === 'playing') update(dt)
-  updateEffects(dt)
-  draw()
+  const dt = lastFrame === null ? 0 : Math.min(.075, (now - lastFrame) / 1000)
+  lastFrame = now
+  if (phase === 'playing') {
+    accumulator += dt
+    while (accumulator >= STEP && phase === 'playing') {
+      accumulator -= STEP
+      stepFlight(flight, input, STEP, TRIAL, notify)
+      if (flight.outcome) finish(flight.outcome)
+    }
+  }
+  const target = lockedComet(flight)
+  if (phase === 'playing') updateHud(target)
+  scene.draw(flight, phase, now / 1000, phase === 'paused' ? 0 : dt, target)
   requestAnimationFrame(frame)
 }
 
-const GAME_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'KeyA', 'KeyD', 'Space', 'KeyP', 'Escape'])
-window.addEventListener('keydown', (event) => {
-  if (!GAME_KEYS.has(event.code)) return
-  event.preventDefault()
-  if (event.code === 'ArrowLeft' || event.code === 'KeyA') input.left = true
-  if (event.code === 'ArrowRight' || event.code === 'KeyD') input.right = true
-  if (event.code === 'KeyP' || event.code === 'Escape') game.phase === 'paused' ? resume() : pause()
-  if (event.code === 'Space' && game.phase !== 'playing' && !event.repeat) game.phase === 'paused' ? resume() : startGame()
-})
-window.addEventListener('keyup', (event) => {
-  if (event.code === 'ArrowLeft' || event.code === 'KeyA') input.left = false
-  if (event.code === 'ArrowRight' || event.code === 'KeyD') input.right = false
-})
-
-canvas.addEventListener('pointerdown', (event) => {
-  if (game.phase !== 'playing') return
-  canvas.setPointerCapture(event.pointerId)
-  input.pointerX = event.clientX - canvas.getBoundingClientRect().left
-})
-canvas.addEventListener('pointermove', (event) => {
-  if (input.pointerX === null) return
-  input.pointerX = event.clientX - canvas.getBoundingClientRect().left
-})
-for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
-  canvas.addEventListener(type, () => { input.pointerX = null })
+function readInput() {
+  input.direction = Number(keys.has('ArrowRight') || keys.has('KeyD')) - Number(keys.has('ArrowLeft') || keys.has('KeyA'))
+  input.firing = keys.has('KeyX') || pulsePointer !== null
 }
 
-ui.start.addEventListener('click', () => (game.phase === 'paused' ? resume() : startGame()))
-ui.pause.addEventListener('click', () => (game.phase === 'paused' ? resume() : pause()))
+window.addEventListener('keydown', event => {
+  if (event.altKey || event.ctrlKey || event.metaKey) return
+  const { code } = event
+  if (code === 'KeyP' || code === 'Escape') {
+    if (phase !== 'playing' && phase !== 'paused') return
+    event.preventDefault()
+    if (!event.repeat) phase === 'paused' ? show('playing') : pause()
+  } else if ((directionKeys.has(code) || code === 'KeyX') && phase === 'playing') {
+    event.preventDefault()
+    keys.add(code)
+    readInput()
+    if (code === 'KeyX' && !event.repeat) firePulse(flight, notify)
+  } else if (code === 'Space' && !event.target.closest?.('button')) {
+    event.preventDefault()
+    if (!event.repeat) {
+      if (phase === 'playing') boost()
+      else if (phase === 'paused') show('playing')
+      else start()
+    }
+  } else if (code === 'KeyR' && !event.repeat && phase !== 'menu') {
+    event.preventDefault()
+    start()
+  }
+})
+window.addEventListener('keyup', event => {
+  keys.delete(event.code)
+  readInput()
+})
+function steer(event) {
+  input.target = (event.clientX - canvas.getBoundingClientRect().left - scene.view.width / 2) / scene.view.scale + TRACK_WIDTH / 2
+}
+canvas.addEventListener('pointerdown', event => {
+  if (event.button !== 0 || phase !== 'playing' || pointerId !== null) return
+  pointerId = event.pointerId
+  canvas.setPointerCapture(pointerId)
+  steer(event)
+})
+canvas.addEventListener('pointermove', event => {
+  if (event.pointerId === pointerId) steer(event)
+})
+for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+  canvas.addEventListener(name, event => {
+    if (event.pointerId !== pointerId) return
+    pointerId = null
+    input.target = null
+  })
+}
+
+ui.start.addEventListener('click', () => phase === 'paused' ? show('playing') : start())
+ui.continue.addEventListener('click', () => {
+  if (phase !== 'won' || TRIAL) return
+  continueFlight(flight)
+  tip = null
+  show('playing')
+})
+ui.boost.addEventListener('click', () => {
+  boost()
+  canvas.focus({ preventScroll: true })
+})
+ui.pulse.addEventListener('pointerdown', event => {
+  if (event.button !== 0 || phase !== 'playing' || pulsePointer !== null) return
+  event.preventDefault()
+  pulsePointer = event.pointerId
+  ui.pulse.setPointerCapture(pulsePointer)
+  readInput()
+  firePulse(flight, notify)
+})
+for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+  ui.pulse.addEventListener(name, event => {
+    if (event.pointerId !== pulsePointer) return
+    pulsePointer = null
+    readInput()
+  })
+}
+ui.pulse.addEventListener('click', event => {
+  if (event.detail === 0 && phase === 'playing') firePulse(flight, notify)
+})
+ui.pause.addEventListener('click', () => phase === 'paused' ? show('playing') : pause())
 ui.sound.addEventListener('click', () => {
-  unlockAudio()
-  ui.sound.textContent = toggleSound() ? '🔊' : '🔇'
+  ui.sound.setAttribute('aria-pressed', String(audio.toggle()))
+  audio.flight(phase === 'playing', flight.boost > 0)
+  if (phase === 'playing') canvas.focus({ preventScroll: true })
 })
 window.addEventListener('blur', pause)
 document.addEventListener('visibilitychange', () => { if (document.hidden) pause() })
-window.addEventListener('resize', resize)
-
-// 只读观测接口：供若境体验官读取真实状态，不修改任何数据。
-window.__ruojingInspect = () => ({
-  phase: game.phase,
-  score: game.score,
-  best: game.best,
-  level: game.level,
-  time: Math.round(game.time * 10) / 10,
-  trial: TRIAL,
-  player: { x: Math.round(game.player.x), y: Math.round(game.player.y), size: game.player.size },
-  meteors: game.meteors.length,
-  // 离飞船最近的流星，便于体验官判断躲避是否成功。
-  hazards: game.meteors.filter((m) => m.y > 0).sort((a, b) => b.y - a.y).slice(0, 8)
-    .map((m) => ({ x: Math.round(m.x), y: Math.round(m.y), r: Math.round(m.r) })),
+new ResizeObserver(scene.resize).observe(canvas)
+if (TRIAL) setText(ui.message, '护送中继站飞行 30 秒。躲开碎岩，锁定赤色彗星并发射脉冲。')
+show('menu')
+Promise.allSettled(Object.values(art).map(image => image.decode())).then(() => {
+  ui.start.firstChild.textContent = '开始航行 '
+  ui.start.disabled = false
 })
-
-if (TRIAL) ui.message.textContent += `（试玩版限时 ${TRIAL_SECONDS} 秒）`
-resize()
 requestAnimationFrame(frame)
+
+// Read-only state for playtest scenarios. Coordinates match the current viewport.
+window.__ruojingInspect = () => {
+  const ship = scene.project(flight.player.x, SHIP_DEPTH)
+  return {
+    phase, trial: TRIAL, score: flight.score, best, level: flight.sector + 1,
+    time: Math.round(flight.time * 10) / 10, shield: flight.shield, charge: flight.charge,
+    relayShield: flight.relayShield, intercepts: flight.intercepts, locked: !!lockedComet(flight), loss: flight.loss,
+    boost: flight.boost > 0, grazes: flight.grazes, beacons: flight.beacons, endless: flight.endless,
+    player: { x: Math.round(ship.x), y: Math.round(ship.y), size: SHIP_RADIUS * ship.scale },
+    meteors: flight.rocks.length,
+    threats: flight.threats.map(comet => {
+      const point = scene.project(comet.x, comet.depth)
+      return { x: Math.round(point.x), y: Math.round(point.y), armor: comet.armor }
+    }),
+    hazards: flight.rocks.map(rock => {
+      const point = scene.project(rock.x, rock.depth)
+      return { x: Math.round(point.x), y: Math.round(point.y), r: Math.round(rock.radius * point.scale) }
+    }).sort((a, b) => b.y - a.y).slice(0, 8),
+  }
+}

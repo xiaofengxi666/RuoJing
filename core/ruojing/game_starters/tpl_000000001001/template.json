@@ -1,0 +1,106 @@
+{
+  "schema_version": 1,
+  "id": "tpl_000000001001",
+  "created_at": "2026-11-30T00:00:00+08:00",
+  "name": "果酱分拣",
+  "description": "将六枚水果送到对应的罐头轨道，累计两次错放即停线。",
+  "instructions": "调整 batches 编排四至八个待分拣批次，保持错放阈值与回放一致。",
+  "tags": [
+    "竖屏休闲",
+    "竖屏"
+  ],
+  "customizations": [],
+  "engine": "web",
+  "dimension": "2d",
+  "source": {
+    "kind": "builtin",
+    "project_id": "ruojing-builtins",
+    "project_name": "若境内置游戏模板",
+    "version_id": "tpl_000000001001",
+    "run_id": null,
+    "revision": "39e9beb2e3780e334a1f3e9d89d777004ff8624a410c335e3135f6eadb700f7c",
+    "accepted": false
+  },
+  "files": {
+    "DESIGN.md": {
+      "hash": "ac9be312afe2a0c44b8b0b5a44323824e3274861b14273dd4bd7b1d2da029814",
+      "size": 497
+    },
+    "PLAN.md": {
+      "hash": "a8d3192d251038aa5f9313eea90d05699b6cd8f10b60fdf60a4166e8fbbed818",
+      "size": 558
+    },
+    "STYLE.md": {
+      "hash": "2ec705dec3a72e12f209b8da5fc3c65d897938e0797e8af6698cd065c495d89c",
+      "size": 181
+    },
+    "assets/conveyor.svg": {
+      "hash": "d67bb3edcf8a293c07b0c7a9bffc3efbcab289403359584807f2fac37cd72854",
+      "size": 1077
+    },
+    "game-assets.json": {
+      "hash": "2c6c3125bab2f8059544c0fd9f8b8246a5678d163ff12412968782ed24f3d9f1",
+      "size": 480
+    },
+    "game-design.json": {
+      "hash": "7777edd42648b1a62023fb76c95e1c397b35c00b66a3e1f28e0814f42a325a61",
+      "size": 985
+    },
+    "index.html": {
+      "hash": "eb801d426bed9bbd0af7761d50d796b317bc7401090eba1ef690209ec6b354ae",
+      "size": 691
+    },
+    "playtests/strategies.json": {
+      "hash": "83ec482a476fe52ad8197b4e8e5d7451e7ecec217fde2b07d580701c82893a6b",
+      "size": 784
+    },
+    "src/main.js": {
+      "hash": "1f3bdd049e743f1a997f6ef2b6b28d43fe0884cf04e0deda47fd2655fc78b32a",
+      "size": 3324
+    },
+    "style.css": {
+      "hash": "8685830be0e427f46244b6be340df3c8d54f332f4fda237b075b0e76037ac297",
+      "size": 188
+    },
+    "tuning.json": {
+      "hash": "0c061ed2fece7a37808e55f6b9bfbe222f2751a6c33f8566f77160e5ae263311",
+      "size": 673
+    },
+    "vendor/ruojing-production.js": {
+      "hash": "01cbbb9146b3a8175954e507664e047d086b0ccc1e2c584ab178e682f2cd4dff",
+      "size": 4880
+    },
+    "vendor/ruojing-starters/game.css": {
+      "hash": "709663d15476fc1c355d172bceaed95a270e69f4b657b6c57febaf7efe44c772",
+      "size": 3902
+    },
+    "vendor/ruojing-starters/game.js": {
+      "hash": "034da3de52a47046e298e079243239231edec2ca6784e9f7c5e0ff6f9f59105e",
+      "size": 5453
+    }
+  },
+  "skills": [],
+  "entry": "index.html",
+  "cover": {
+    "hash": "b84c00c57360454d90fea06aa6a4d1a0a9bd5690419acb082a162b6fdba03a29",
+    "size": 16278
+  },
+  "controls": "点击或触摸水果名称，键盘 1、2、3 对应草莓、柠檬、李子。",
+  "translations": {
+    "en": {
+      "name": "Jam Line",
+      "description": "Sort six fruits into their jars. Two mistakes stop the line.",
+      "controls": "Click or tap a fruit name, or press 1, 2, or 3 for strawberry, lemon, or plum."
+    }
+  },
+  "playtests": {
+    "desktop": {
+      "hash": "3be97d9ec857670ba18778adfe7e12ed6ed447d70e93ea2b75f69c7e77a5fe06",
+      "size": 2106
+    },
+    "mobile": {
+      "hash": "cc88522005b92f66541745f3905f457d3e9095bc14ec3b349857ead9f98bba4a",
+      "size": 2145
+    }
+  }
+}

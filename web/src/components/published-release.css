@@ -1,0 +1,7 @@
+.published-release { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius-lg); }
+.published-release-info, .published-release-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.published-release-url { color: var(--brand-ink); font-size: 12px; overflow-wrap: anywhere; }
+.published-release p { margin: 0; color: var(--text-2); font-size: 12px; }
+.published-release [role=alert] { color: var(--danger); }
+.published-release-confirm { display: flex; align-items: flex-start; gap: 6px; }
+.published-release > button { justify-self: start; }

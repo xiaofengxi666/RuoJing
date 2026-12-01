@@ -1,0 +1,41 @@
+{
+  "version": 1,
+  "parameters": [
+    {
+      "id": "order_count",
+      "name": "本轮订单",
+      "unit": "张",
+      "value": 4,
+      "min": 2,
+      "max": 4,
+      "step": 1
+    },
+    {
+      "id": "return_limit",
+      "name": "最大退杯",
+      "unit": "杯",
+      "value": 2,
+      "min": 1,
+      "max": 4,
+      "step": 1
+    },
+    {
+      "id": "exact_strength",
+      "name": "校验浓淡",
+      "unit": "档",
+      "value": 1,
+      "min": 0,
+      "max": 1,
+      "step": 1
+    },
+    {
+      "id": "initial_strength",
+      "name": "默认浓淡档",
+      "unit": "档",
+      "value": 1,
+      "min": 1,
+      "max": 3,
+      "step": 1
+    }
+  ]
+}

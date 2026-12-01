@@ -6,7 +6,9 @@ import shutil
 import tempfile
 import threading
 from html.parser import HTMLParser
+from ipaddress import ip_address
 from pathlib import Path
+from typing import Literal
 from urllib.parse import urlsplit
 
 from fastapi import APIRouter, HTTPException, Request
@@ -93,6 +95,12 @@ class ReleaseIn(BaseModel):
         return value
 
 
+class PublicPlayIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    expected_url: str = Field(min_length=1, max_length=512)
+    public_play_confirmed: Literal[True]
+
+
 def _path(request: Request) -> Path:
     return request.app.state.services.settings.path.parent / "community.json"
 
@@ -134,10 +142,30 @@ def _release_url(base: str, post_id: str, release_id: str) -> str:
     return f"{base}/community/play/{post_id}/releases/{release_id}/"
 
 
+def _configured_https(base):
+    if not os.environ.get("RUOJING_COMMUNITY_PUBLIC_URL", "").strip():
+        return False
+    parsed = urlsplit(base)
+    host = (parsed.hostname or "").rstrip(".").lower()
+    if parsed.scheme != "https":
+        return False
+    try:
+        return ip_address(host).is_global
+    except ValueError:
+        return "." in host and not host.endswith((".localhost", ".local", ".internal"))
+
+
 def _release_view(base: str, post_id: str, release: dict) -> dict:
     result = {key: release[key] for key in
               ("id", "version", "revision", "source_revision", "scope", "created_at") if key in release}
     result["url"] = _release_url(base, post_id, release["id"])
+    checked = release.get("public_play") or {}
+    if _configured_https(base):
+        result["share_access"] = "verified" if checked.get("url") == result["url"] else "pending"
+        if result["share_access"] == "verified":
+            result["public_verified_at"] = checked["at"]
+    else:
+        result["share_access"] = "local"
     if release.get("cover"):
         result["cover_url"] = result["url"] + "cover.jpg"
     return result
@@ -288,6 +316,26 @@ def publish_release(post_id: str, body: ReleaseIn, request: Request):
     except Exception:
         shutil.rmtree(destination, ignore_errors=True)
         raise
+    return _view(request, post, data)
+
+
+@router.post("/posts/{post_id}/releases/{release_id}/confirm-public-play")
+def confirm_public_play(post_id: str, release_id: str, body: PublicPlayIn, request: Request):
+    post_id = _post_id(post_id)
+    base = _public_base(request)
+    if not _configured_https(base):
+        raise HTTPException(409, "请先配置玩家可访问的 HTTPS 地址")
+    path = _path(request)
+    with _lock:
+        data = _read(path)
+        post = _post(data, post_id)
+        release = _release_record(post, release_id)
+        url = _release_url(base, post_id, release_id)
+        if body.expected_url != url:
+            raise HTTPException(409, "固定版本链接已变更，请重新试玩后确认")
+        if (release.get("public_play") or {}).get("url") != url:
+            release["public_play"] = {"url": url, "at": now()}
+            _write_json(path, data)
     return _view(request, post, data)
 
 

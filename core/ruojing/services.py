@@ -189,10 +189,15 @@ class Services:
         return None if source == "llm.model" else name
 
     def ensure_scaffold(self, pid: str) -> None:
-        project = self.storage.get_project(pid)
-        game_dir = self.storage.game_dir(pid)
-        if project.get("source") != "existing":
-            self.engine_for(project).scaffold(game_dir, project)
+        store = self.storage
+        with store._lock:
+            project = store.get_project(pid)
+            if project.get("source") != "existing":
+                fresh_web = (project["engine"] == "web" and project.get("source") == "created"
+                             and "initial_scaffold_revision" not in project and not store.list_game_files(pid))
+                self.engine_for(project).scaffold(store.game_dir(pid), project)
+                if fresh_web:
+                    store.update_project(pid, initial_scaffold_revision=store.game_revision(pid))
         self.refresh_preview(pid)
 
     def fork_project_version(self, pid: str, vid: str) -> dict:

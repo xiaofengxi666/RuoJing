@@ -7,5 +7,6 @@ cryptography>=43
 websockets>=15
 pillow>=12.0
 PyYAML>=6.0.3,<7
+quickjs-ng>=0.18.0.2,<0.19
 # Server SDK for the bundled mcp-for-blender extension (disabled by default).
 mcp>=1.26,<2

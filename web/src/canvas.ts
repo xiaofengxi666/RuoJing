@@ -7,7 +7,7 @@ import { characterRoles } from './canvas-design.ts'
 import { mergeValues, same, type MergeChoices, type MergeConflict } from './canvas-reliability.ts'
 import { DEFAULT_CANVAS_EFFECT } from './canvas-effects.ts'
 import type {
-  CanvasDoc, CanvasDraftNode, CanvasEdge, CanvasGenerationNode, CanvasGenerationType, CanvasItem, CanvasNode, CanvasNodeData, CanvasNodeType, CanvasProposal, CanvasRemoved, CanvasTilemap, CanvasViewport,
+  CanvasApplyInput, CanvasBinding, CanvasDoc, CanvasDraftNode, CanvasEdge, CanvasGenerationNode, CanvasGenerationType, CanvasItem, CanvasNode, CanvasNodeData, CanvasNodeType, CanvasProposal, CanvasRemoved, CanvasTilemap, CanvasViewport,
   Project, RunStatus,
 } from './types.ts'
 
@@ -488,16 +488,24 @@ export function pendingChanges(doc: CanvasDoc): Pending[] {
 }
 export const pendingCount = (pending: Pending[]) => pending.reduce((n, p) => n + (p.kind === 'node' ? p.diffs.length : 1), 0)
 
-/** 能直接改写源码的改动：带锚点、类型未变的数字 / 开关。 */
-export type DirectChange = { id: string; nodeId: string; itemId: string; file: string; anchor: string; kind: 'number' | 'boolean'; value: number | boolean }
+export const bindingText = (binding: CanvasBinding) => 'target' in binding ? binding.target : binding.anchor
+export type WrittenBindings = Record<string, string | Extract<CanvasBinding, { target: string }>>
+export type DirectChange = CanvasApplyInput['changes'][number]
 export function directChanges(pending: Pending[]): DirectChange[] {
   const out: DirectChange[] = []
   for (const p of pending) {
     if (p.kind !== 'node') continue
     for (const d of p.diffs) {
       if (d.kind !== 'value' || !d.item.binding || (d.item.kind !== 'number' && d.item.kind !== 'boolean') || typeof d.from !== typeof d.item.value) continue
-      out.push({ id: `${p.node.id}.${d.item.id}`, nodeId: p.node.id, itemId: d.item.id, file: d.item.binding.file, anchor: d.item.binding.anchor,
-        kind: d.item.kind, value: d.item.value as number | boolean })
+      const id = `${p.node.id}.${d.item.id}`
+      const binding = d.item.binding
+      if ('target' in binding) {
+        if (d.item.kind === 'number' && typeof d.item.value === 'number') {
+          out.push({ ...binding, id, kind: 'number', value: d.item.value })
+        }
+      } else {
+        out.push({ ...binding, id, kind: d.item.kind, value: d.item.value as number | boolean })
+      }
     }
   }
   return out
@@ -521,16 +529,16 @@ export function rewriteAnchor(anchor: string, kind: 'number' | 'boolean', value:
 /**
  * 标记已同步。仅用于已确认写入的快照；all 只能在专家成功完成后传入。
  */
-export function markSynced(doc: CanvasDoc, anchors: Record<string, string>, all: boolean): CanvasDoc {
+export function markSynced(doc: CanvasDoc, anchors: WrittenBindings, all: boolean): CanvasDoc {
   const nodes = doc.nodes.map(node => {
     if (node.type === 'note') return node
     if (!hasItems(node)) return all ? { ...node, synced: structuredClone(node.data) } as CanvasNode : node
     const synced = node.synced as CanvasNodeData['params'] | null | undefined
     const items = node.data.items.map(item => {
-      const anchor = anchors[`${node.id}.${item.id}`]
-      if (anchor && item.binding) return { ...item, binding: { ...item.binding, anchor } }
+      const receipt = anchors[`${node.id}.${item.id}`]
+      if (receipt && item.binding) return { ...item, binding: typeof receipt === 'string' ? { file: item.binding.file, anchor: receipt } : receipt }
       const before = synced?.items.find(i => i.id === item.id)
-      if (all && item.binding && before && before.value !== item.value && (item.kind === 'number' || item.kind === 'boolean'))
+      if (all && item.binding && 'anchor' in item.binding && before && before.value !== item.value && (item.kind === 'number' || item.kind === 'boolean'))
         return { ...item, binding: { ...item.binding, anchor: rewriteAnchor(item.binding.anchor, item.kind, item.value as number | boolean) } }
       return item
     })
@@ -547,7 +555,7 @@ export function markSynced(doc: CanvasDoc, anchors: Record<string, string>, all:
 }
 
 /** Acknowledge the submitted values, keeping edits made while execution was in flight pending. */
-export function acknowledgeSync(current: CanvasDoc, submitted: CanvasDoc, anchors: Record<string, string>, completed?: Set<string>, all = false): CanvasDoc {
+export function acknowledgeSync(current: CanvasDoc, submitted: CanvasDoc, anchors: WrittenBindings, completed?: Set<string>, all = false): CanvasDoc {
   const acknowledged = markSynced(submitted, anchors, all || !!completed)
   const nodes = current.nodes.map(node => {
     const before = submitted.nodes.find(n => n.id === node.id)
@@ -580,7 +588,7 @@ export function acknowledgeSync(current: CanvasDoc, submitted: CanvasDoc, anchor
 
 const fmt = (item: CanvasItem, value: CanvasItem['value'] = item.value) =>
   typeof value === 'boolean' ? (value ? '开启' : '关闭') : `${value}${item.unit ? ' ' + item.unit : ''}`
-const where = (item: CanvasItem) => item.binding ? `（${item.binding.file} 中的 \`${item.binding.anchor}\`）` : item.key ? `（源码名 ${item.key}）` : ''
+const where = (item: CanvasItem) => item.binding ? `（${item.binding.file} 中的 \`${bindingText(item.binding)}\`）` : item.key ? `（源码名 ${item.key}）` : ''
 
 /** 节点的一行说明，供 AI 理解上下文。 */
 export function nodeSummary(node: CanvasNode): string {

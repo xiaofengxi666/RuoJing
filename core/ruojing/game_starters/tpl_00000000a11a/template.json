@@ -5,7 +5,12 @@
   "name": "雨港：静海撤离",
   "description": "Godot 4 第一人称港区撤离模板。跟随方位指引，长按同步三处通信终端，应对增援并前往信标撤离。",
   "instructions": "独立原创实现，玩法流程受雨夜港区撤离题材启发。工程使用 Godot 4.3+ 与程序生成的基础几何体，不包含参考游戏的源码、文案、截图或素材。请在本机用 Godot 导入、校验并运行。模板改造项会作为新项目需求，发送后才由专家修改源码。",
-  "tags": ["Godot", "3D", "第一人称", "撤离任务"],
+  "tags": [
+    "Godot",
+    "3D",
+    "第一人称",
+    "撤离任务"
+  ],
   "customizations": [
     {
       "key": "harbor_theme",
@@ -87,5 +92,24 @@
       "size": 763
     }
   },
-  "skills": []
+  "skills": [],
+  "entry": "project.godot",
+  "cover": {
+    "hash": "852d9514e9547e715fb3085b3e8c02319e92965fc7dff82821fc130f4c1b44bb",
+    "size": 21164
+  },
+  "controls": "在 Godot 4 中运行。使用 WASD 和鼠标移动、瞄准，E 与终端交互。具体按键见工程说明。",
+  "translations": {
+    "en": {
+      "name": "Rainport: Silent Sea Evacuation",
+      "description": "A Godot 4 first-person mission with three terminals, reinforcements, and an extraction route through a rain-soaked port.",
+      "controls": "Run in Godot 4. Use WASD and the mouse to move and aim. Press E to interact with terminals. See the project README for the full controls."
+    }
+  },
+  "playtests": {
+    "native": {
+      "hash": "c23b453e47bb35d12584c982a7cb7ee55066149f586f818cdeefc413a1e4c4e2",
+      "size": 63
+    }
+  }
 }

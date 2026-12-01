@@ -19,6 +19,40 @@
 
 版本 5 修正交互脚本的两项假设：重开可同时存在于工具栏与结算层，脚本显式选择第一个当前可交互的同名入口；结算后禁止移动使用 unchanged 断言，手机方向键若已禁用或被结算层挡住，记录阻止原因后核对状态不变，不将它当成成功移动。透明、被遮挡的正向输入、目标缺失、索引越界及真实状态变化仍失败。历史版本的结果保留原值，新版本重放另存，不将预算暂停改写为已完成。
 
+## 多题材成品质量
+
+`web-quality-v1` 使用十道创作题，包含两道浏览器 3D 和一道竖屏题。默认按首页完整游戏口径运行单智能体、引擎制作、高档、交付阶段。每题默认重复两次。两组运行使用隔离项目、相同提示词和浏览器种子，交替先后顺序。默认关闭外部图片和模型资产生成。离线自检同时运行 22 道模板路由题，报告有匹配模板的命中数以及原创题的误选数。[玩法题与量表](../core/benchmarks/web-quality-v1.json) · [模板路由标签](../core/benchmarks/web-template-routing-v1.json)
+
+以下命令在 `core` 目录执行。输出目录须为新目录。离线自检会冻结当前源码到输出中的 `source`，校验双端实际输入、同一游戏两条不同路线的结果、相反预期和静态页交付反例。给出旧版冻结源码时，会用同一个受控模型分别运行旧版及当前版本。
+
+```powershell
+..\.venv\Scripts\python.exe -B scripts/benchmark_web_quality.py --mode self-check --output E:\rjq-selfcheck-new
+```
+
+改动前源码与受控反例已保存。两组的最终 HTML 工程版本相同，旧版返回 `completed`，新版指出缺少校验、运行、桌面与手机证据。实机参考夹具在两端均观察到两条选择路线的数值为 1 和 0。[基线指纹与运行编号](evidence/web-quality-v1-baseline.json)
+
+真实生成使用与格子基准相同的 `RJ_TEST_URL`、`RJ_TEST_MODEL`、`RJ_TEST_KEY`。评审模型需要支持图像输入，可单独设置 `RJ_TEST_JUDGE_MODEL`。已有旧版冻结源码的本机可用以下命令运行 20 对。可用 `--case convoy-shooter --repeat 1` 先跑一对，使用 `--max-run-tokens` 限制每款游戏的生成预算。每个产物另用至多一次独立视觉请求。该请求与生成用量分别记录。
+
+```powershell
+..\.venv\Scripts\python.exe -B scripts/benchmark_web_quality.py --mode live --baseline-source E:\rjq-before-38279ed9\source --output E:\rjq-live-new
+```
+
+Qwen4-Max 样品通过普通单智能体高档入口实测，双端浏览器流程和 8/10 视觉量表有记录。运行在 Token 预算边缘暂停，两条选择路线的检查点相同；因此 `completed` 与 `choice` 均未通过，不能记为成功样本。复现时可将模型与裁判模型设为 `qwen4-max`，使用单题和足够预算；模型 Token 价格按百炼账户单独填入，未填费用保持未知。[样品报告与实机帧](evidence/web-quality-qwen4-pilot.md)
+
+每款游戏把两端的 A/B 操作步骤写入 `quality-routes.json`。独立浏览器加载默认入口并重放这四条路线，采集实际输入、只读状态和截图。选择结果取自带标签的实机观测。题目规定比较字段和比较关系，例如拦截后的货船护盾必须高于放行彗星后。路线由作品提供，这项检查仍需和玩法画面、人工试玩一起解读。
+
+新版判定器用 A 路线采集响应、峰值 HUD、触控尺寸、音乐与音效、前后帧变化、设计断言、资源和性能。附加 `--image-provider dashscope` 或 `--image-provider openai` 可以单独跑启用生图的配对分组。两组共用 `RJ_TEST_IMAGE_KEY`，可选 `RJ_TEST_IMAGE_URL` 和 `RJ_TEST_IMAGE_MODEL`。报告分别记录声明的 P0 素材数、实际局内可见数和覆盖所有 P0 的作品数。生图密钥只保留在进程内存中。
+
+`report.md` 展示逐题门槛、实际采用的模板、五项评分、总分、时长和费用。`report.json` 附来源指纹、预算、配对结果及分母。每个产物目录有试玩证据、可重开的工程和实机拼图。分项 0 分表示可观察缺陷，1 分表示部分达到，2 分表示达到。证据不足时记未验证。高档量表门槛为至少 8/10 且无 0 分项。模型费用需同时提供 `--input-price`、`--output-price`（每百万 token）且调用用量齐全。生成与裁判模型价格不同时，总模型费用暂记未知。生图费用以服务账单为准。
+
+校准输入是 JSON 数组。每条含 `result`（相对该 JSON 的产物 `result.json` 路径）和 `reviewers`（至少两位独立评审的名字映射至通过/阻断布尔值）。出现分歧时提供 `adjudicated`。评审先盲看实机证据，再录入结论。校准会核对拼图哈希并拒绝重复样本。发布目标为至少 20 份包含合格和不合格作品的样本，一致率 ≥80%，同时公布误放与误拦。
+
+```powershell
+..\.venv\Scripts\python.exe -B scripts/benchmark_web_quality.py --mode calibrate --labels E:\rjq-human\labels.json --output E:\rjq-calibration-new
+```
+
+默认单智能体在完整 Web 游戏收尾时会检查实际版本的 `engine_validate`、`engine_run`、桌面键鼠与手机触控试玩。每端需覆盖开始、操作、进展、结局或里程碑、重开，并且至少一次操作改变了可观测的玩法状态。只在测试页或预置镜头中出现的行为不能计入。证据不足时运行显示 `incomplete` 和原因。通过记录进入版本历史与试玩页。[运行时判定](../core/ruojing/runtime/agent_delivery.py)
+
 ## 内置网页小游戏 Skill 的配对对照
 
 `core/benchmarks/web-game-v2.md` 保存上一版「网页小游戏」正文，v1 原件也保留。以下命令让同一个网页小游戏工程师完成五道任务的 v2/v3 对照。两组都从真实专家入口开始，交付后由独立浏览器判定器操作游戏。先配置下文的评测模型环境变量，并选择一个新的输出目录。手机暂停时的负向移动支持检查已被禁用的方向键，恢复后仍要求实际移动并获胜。[2026 年 11 月 25 日的模型与浏览器实测](evidence/expert-skill-acceptance-20261125.md#网页技能-v2v3)

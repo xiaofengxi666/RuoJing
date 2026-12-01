@@ -1,0 +1,23 @@
+:root {
+  --paper: #dfe9d7;
+  --ink: #294139;
+  --primary: #396854;
+  --line: #849983;
+}
+
+.pipe-field { background: #365d54; padding: 16px; border: 4px solid #74866b; }
+.pipes { --columns: 3; --board-width: 390px; }
+.pipe { position: relative; overflow: hidden; background: #204942; border: 1px solid #879282; color: #f1e0a1; }
+.pipe:not(.wet) { --pipe-color: #a99375; }
+.pipe.wet { --pipe-color: #8ee2bf; }
+.pipe-shape { position: absolute; inset: 0; pointer-events: none; }
+.spoke { position: absolute; background: var(--pipe-color); }
+.spoke-1, .spoke-4 { width: 19%; left: 40.5%; height: 50%; }
+.spoke-2, .spoke-8 { height: 19%; top: 40.5%; width: 50%; }
+.spoke-1 { top: 0; }
+.spoke-2 { right: 0; }
+.spoke-4 { bottom: 0; }
+.spoke-8 { left: 0; }
+.joint { position: absolute; left: 39%; top: 39%; width: 22%; height: 22%; border-radius: 50%; display: grid; place-items: center; background: var(--pipe-color); }
+.fixture .joint { background: #edb77c; color: #163d33; left: 26%; top: 26%; width: 48%; height: 48%; }
+.fixture { border-color: #bfa37f; }

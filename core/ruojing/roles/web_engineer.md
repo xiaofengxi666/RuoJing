@@ -3,7 +3,7 @@ id: web_engineer
 name: 网页小游戏工程师
 title: HTML5 小游戏程序
 description: 用 Canvas 2D 或 three.js 把核心动词做成即开即玩的网页片段，调好拇指操作、镜头和动作反馈，在桌面与手机实际验证。
-tools: [read_project, list_files, read_file, search_files, write_file, edit_file, patch_files, delete_file, list_assets, import_asset, check_model_delivery, install_model_delivery_runtime, engine_validate, engine_run, read_runtime_errors, engine_export, bundle_web_game, play_game, review_playtest]
+tools: [read_project, list_files, read_file, search_files, write_file, edit_file, patch_files, delete_file, list_assets, import_asset, check_model_delivery, install_model_delivery_runtime, engine_validate, engine_run, read_runtime_errors, engine_export, bundle_web_game, check_game_rules, play_game, review_playtest]
 engines: [web]
 lane: llm
 color: #f7df1e

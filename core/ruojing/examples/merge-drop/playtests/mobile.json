@@ -1,0 +1,148 @@
+{
+  "name": "萌兽合成乐 · 投放、合体、过关与重开",
+  "device": "mobile",
+  "seed": 783,
+  "steps": [
+    {
+      "action": "touch",
+      "label": "开始合成",
+      "selector": "#start",
+      "capture": true,
+      "expect": {
+        "area": "start",
+        "value": "playing"
+      }
+    },
+    {
+      "action": "touch",
+      "x": 195,
+      "y": 758,
+      "duration_ms": 700,
+      "label": "放下第一只萌兽",
+      "expect": {
+        "area": "controls",
+        "path": "drops",
+        "value": 1
+      }
+    },
+    {
+      "action": "touch",
+      "x": 134,
+      "y": 758,
+      "duration_ms": 700,
+      "label": "点箱子放下萌兽"
+    },
+    {
+      "action": "touch",
+      "x": 256,
+      "y": 758,
+      "duration_ms": 700,
+      "label": "点箱子放下萌兽"
+    },
+    {
+      "action": "touch",
+      "x": 104,
+      "y": 758,
+      "duration_ms": 700,
+      "label": "点箱子放下萌兽"
+    },
+    {
+      "action": "touch",
+      "x": 287,
+      "y": 758,
+      "duration_ms": 700,
+      "label": "点箱子放下萌兽"
+    },
+    {
+      "action": "touch",
+      "x": 165,
+      "y": 758,
+      "duration_ms": 700,
+      "label": "点箱子放下萌兽"
+    },
+    {
+      "action": "touch",
+      "x": 226,
+      "y": 758,
+      "duration_ms": 700,
+      "label": "点箱子放下萌兽"
+    },
+    {
+      "action": "touch",
+      "x": 195,
+      "y": 758,
+      "duration_ms": 700,
+      "label": "点箱子放下萌兽"
+    },
+    {
+      "action": "touch",
+      "x": 134,
+      "y": 758,
+      "duration_ms": 700,
+      "label": "点箱子放下萌兽"
+    },
+    {
+      "action": "touch",
+      "x": 256,
+      "y": 758,
+      "duration_ms": 700,
+      "label": "点箱子放下萌兽",
+      "capture": true,
+      "expect": {
+        "area": "progress",
+        "path": "merges",
+        "operator": "greater_than",
+        "value": 0
+      }
+    },
+    {
+      "action": "touch",
+      "x": 104,
+      "y": 758,
+      "duration_ms": 700,
+      "label": "点箱子放下萌兽"
+    },
+    {
+      "action": "touch",
+      "x": 287,
+      "y": 758,
+      "duration_ms": 700,
+      "label": "点箱子放下萌兽"
+    },
+    {
+      "action": "wait",
+      "label": "等连锁合体落定",
+      "duration_ms": 4000
+    },
+    {
+      "action": "inspect",
+      "label": "合出猫咪过第一关",
+      "capture": true,
+      "expect": {
+        "area": "ending",
+        "value": "won"
+      }
+    },
+    {
+      "action": "touch",
+      "label": "从第一关重新开始",
+      "selector": "#restart",
+      "capture": true,
+      "expect": {
+        "area": "restart",
+        "path": "drops",
+        "value": 0
+      }
+    },
+    {
+      "action": "inspect",
+      "label": "新一局回到第一关",
+      "duration_ms": 0,
+      "expect": {
+        "area": "restart",
+        "path": "level",
+        "value": 1
+      }
+    }
+  ]
+}

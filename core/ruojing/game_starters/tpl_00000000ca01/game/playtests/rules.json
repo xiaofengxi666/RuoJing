@@ -1,0 +1,45 @@
+{
+  "seed": 0,
+  "routes": [
+    {
+      "name": "reference",
+      "actions": [
+        {"type": "pick", "column": 0},
+        {"type": "pick", "column": 2},
+        {"type": "pick", "column": 1},
+        {"type": "pick", "column": 2}
+      ],
+      "repetitions": [3, 3, 3, 1],
+      "expect": {"phase": "won", "served": 30, "departed": 10, "picks": 10}
+    },
+    {
+      "name": "three-berths",
+      "actions": [
+        {"type": "restart", "slots": 3},
+        {"type": "pick", "column": 1},
+        {"type": "pick", "column": 2},
+        {"type": "pick", "column": 0},
+        {"type": "pick", "column": 1},
+        {"type": "pick", "column": 2},
+        {"type": "pick", "column": 0}
+      ],
+      "repetitions": [1, 2, 3, 1, 1, 1, 2],
+      "expect": {"phase": "won", "slots": 3, "served": 30, "picks": 10}
+    },
+    {
+      "name": "weak",
+      "actions": [
+        {"type": "pick", "column": 0},
+        {"type": "pick", "column": 1}
+      ],
+      "repetitions": [3, 3],
+      "expect": {"phase": "stuck", "served": 5, "front": "Y", "picks": 6}
+    },
+    {
+      "name": "idle",
+      "actions": ["wait"],
+      "repetitions": [120],
+      "expect": {"phase": "play", "served": 0, "picks": 0, "front": "R"}
+    }
+  ]
+}

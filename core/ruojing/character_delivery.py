@@ -200,7 +200,7 @@ async def assemble(manager, pid, nid, body):
         state, version, phase = manager.change(pid, nid, body)
         if version is None:
             return
-        if version.get("route", "refined") == "refined" or version["id"] != state["active_version_id"] or next_stage(version) is not phase or phase["id"] != "materials":
+        if version.get("source_model_id") or version.get("route", "refined") == "refined" or version["id"] != state["active_version_id"] or next_stage(version) is not phase or phase["id"] != "materials":
             raise HTTPException(409, "请在快速或自由路线的当前部件阶段拼装")
         manager.ensure_no_pending(phase)
         manager.verify_inputs(pid, version)

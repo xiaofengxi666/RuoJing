@@ -1,0 +1,1199 @@
+{
+  "seed": 783,
+  "routes": [
+    {
+      "name": "reference",
+      "actions": [
+        {
+          "type": "start",
+          "seed": 783
+        },
+        {
+          "type": "drop",
+          "x": 180
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 120
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 240
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 90
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 270
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 150
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 210
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 180
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 120
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 240
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 90
+        },
+        "tick",
+        "next",
+        "tick"
+      ],
+      "repetitions": [
+        1,
+        1,
+        20,
+        1,
+        20,
+        1,
+        20,
+        1,
+        20,
+        1,
+        20,
+        1,
+        20,
+        1,
+        20,
+        1,
+        20,
+        1,
+        20,
+        1,
+        20,
+        1,
+        20,
+        1,
+        15
+      ],
+      "expect": {
+        "phase": "playing",
+        "level": 2,
+        "target": 7,
+        "dropsLeft": 70,
+        "score": 40,
+        "balls.length": 0
+      }
+    },
+    {
+      "name": "out-of-drops",
+      "actions": [
+        {
+          "type": "start",
+          "seed": 783,
+          "level": 2
+        },
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        "tick"
+      ],
+      "repetitions": [
+        1,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        54
+      ],
+      "expect": {
+        "phase": "lost",
+        "reason": "drops",
+        "level": 2,
+        "dropsLeft": 0,
+        "maxTier": 6
+      }
+    },
+    {
+      "name": "swap-is-limited",
+      "actions": [
+        {
+          "type": "start",
+          "seed": 783
+        },
+        "swap",
+        "swap",
+        "swap",
+        "swap",
+        "swap"
+      ],
+      "expect": {
+        "phase": "playing",
+        "used.swap": 3,
+        "current": 1,
+        "queued": 0
+      }
+    },
+    {
+      "name": "retry-keeps-level",
+      "actions": [
+        {
+          "type": "start",
+          "seed": 783,
+          "level": 2
+        },
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        {
+          "type": "drop",
+          "x": 300
+        },
+        "tick",
+        "tick",
+        "retry"
+      ],
+      "repetitions": [
+        1,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        1,
+        16,
+        54,
+        1
+      ],
+      "expect": {
+        "phase": "playing",
+        "level": 2,
+        "dropsLeft": 70,
+        "score": 0,
+        "balls.length": 0
+      }
+    },
+    {
+      "name": "weak",
+      "actions": [
+        {
+          "type": "start",
+          "seed": 783
+        },
+        {
+          "type": "drop",
+          "x": 180
+        },
+        "tick"
+      ],
+      "repetitions": [
+        1,
+        1,
+        30
+      ],
+      "expect": {
+        "phase": "playing",
+        "drops": 1,
+        "dropsLeft": 24,
+        "maxTier": 0,
+        "balls.length": 1
+      }
+    },
+    {
+      "name": "idle",
+      "actions": [
+        {
+          "type": "start",
+          "seed": 783
+        },
+        "tick"
+      ],
+      "repetitions": [
+        1,
+        900
+      ],
+      "expect": {
+        "phase": "playing",
+        "drops": 0,
+        "balls.length": 0,
+        "score": 0,
+        "tick": 900
+      }
+    }
+  ]
+}

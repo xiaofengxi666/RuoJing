@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "weak": [
+    {"action":"click","label":"直飞撞到第一道树冠","selector":"#ahead","duration_ms":75,"expect":{"area":"progress","path":"integrity","value":1}},
+    {"action":"click","label":"带伤横切第二片树冠","selector":"#left","duration_ms":75,"expect":{"area":"ending","path":"phase","value":"lost"}},
+    {"action":"click","label":"重开恢复机翼","selector":"#restart","duration_ms":75,"expect":{"area":"restart","path":"integrity","value":2}}
+  ],
+  "idle": [
+    {"action":"wait","label":"滑翔航段等候转向","duration_ms":1100,"expect":{"area":"progress","path":"leg","value":0}},
+    {"action":"inspect","label":"等待下一次有效输入","duration_ms":0,"expect":{"area":"ending","path":"phase","value":"playing"}}
+  ]
+}

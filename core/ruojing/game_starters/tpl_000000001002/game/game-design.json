@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "genre_signal": "玻璃窗上的三条音阶与低、中、高三个回奏键。",
+  "core_fun": "先在乐谱里记住相对音高和顺序，再在遮住提示时复现越来越长的乐句。",
+  "outcome": "复现指定句数获胜，错音到上限时结束，重开回第一句。",
+  "signature": "读谱与回奏交替，正确音逐个点亮，错音退回这一句的读谱。",
+  "climax": "连续回奏最后一段长乐句，随后公开完整雨谱。",
+  "climax_label": "完成三句",
+  "failure_conditions": [
+    {
+      "description": "确认回奏后仍泄露整段乐谱",
+      "check_id": "primary_input"
+    },
+    {
+      "description": "最后一段正确完成却不结算",
+      "check_id": "reach_conclusion"
+    },
+    {
+      "description": "重开保留上局完成的乐句",
+      "check_id": "restore_start"
+    }
+  ],
+  "tuning_ids": [
+    "phrase_count",
+    "mistake_limit",
+    "preview_notes",
+    "pitch_shift"
+  ]
+}

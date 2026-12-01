@@ -1,0 +1,105 @@
+{
+  "schema_version": 1,
+  "id": "tpl_000000001005",
+  "created_at": "2026-11-30T00:00:00+08:00",
+  "name": "花房管线",
+  "description": "旋转管件，让泉眼与苗床之间形成连续水路。",
+  "instructions": "ports 使用北东南西四位掩码，starts 定义初始角度。只有互相对接的管口可传水。",
+  "tags": [
+    "益智"
+  ],
+  "customizations": [],
+  "engine": "web",
+  "dimension": "2d",
+  "source": {
+    "kind": "builtin",
+    "project_id": "ruojing-builtins",
+    "project_name": "若境内置游戏模板",
+    "version_id": "tpl_000000001005",
+    "run_id": null,
+    "revision": "1a7b8f4454815fb7d3cc52483c13853c7651d2287cd6560df4bf2213edcd120f",
+    "accepted": false
+  },
+  "files": {
+    "DESIGN.md": {
+      "hash": "a279ccbbbc0504d1354ef9dd1f8927ff71de558aed2992012be4e17d6429f07e",
+      "size": 497
+    },
+    "PLAN.md": {
+      "hash": "06a3b64def6fcd10fdf0c6a75182b47612a1edaae960d73f49a4c357b05adc1a",
+      "size": 585
+    },
+    "STYLE.md": {
+      "hash": "23f6926235420e8cd17c3de3743ad97f49be2cb7722e67c51d5c455a8b02d04b",
+      "size": 181
+    },
+    "assets/spring-valve.svg": {
+      "hash": "22e605ffe30c1929e2eb30cc256487915047eaf9db5f649471216624b2b713cf",
+      "size": 516
+    },
+    "game-assets.json": {
+      "hash": "10b89b9d1c4db38d32ab123f6ab341f48aacd9df6a6c1bd951c9313766d36044",
+      "size": 485
+    },
+    "game-design.json": {
+      "hash": "4f6a08c452a9e1d02f499e4b8cc967e42b55689247ce9c61a98dca2306c526bd",
+      "size": 994
+    },
+    "index.html": {
+      "hash": "6594d54a1b524b48414428e64f651ce1c7a1f85b1e3adfd323c62e8d9f4debf3",
+      "size": 693
+    },
+    "playtests/strategies.json": {
+      "hash": "e7656f583feb030d6a5f02abf7c9a6343f3ffe71aa7d6b94b42275bbb4debfbf",
+      "size": 3154
+    },
+    "src/main.js": {
+      "hash": "936bad665c9cf577cb2acef77f58e9a45455f0bfd60ba0cd7929f83c7aa27a56",
+      "size": 3268
+    },
+    "style.css": {
+      "hash": "15a44ab45d535883bd2f85b279e37b34cfe5f37a9d30ac1cd87df7477d9efbe1",
+      "size": 1052
+    },
+    "tuning.json": {
+      "hash": "743537d33d9a64858de8c88167e991eb459ee423ffeeebce242cc2eadf41f05a",
+      "size": 691
+    },
+    "vendor/ruojing-production.js": {
+      "hash": "01cbbb9146b3a8175954e507664e047d086b0ccc1e2c584ab178e682f2cd4dff",
+      "size": 4880
+    },
+    "vendor/ruojing-starters/game.css": {
+      "hash": "709663d15476fc1c355d172bceaed95a270e69f4b657b6c57febaf7efe44c772",
+      "size": 3902
+    },
+    "vendor/ruojing-starters/game.js": {
+      "hash": "034da3de52a47046e298e079243239231edec2ca6784e9f7c5e0ff6f9f59105e",
+      "size": 5453
+    }
+  },
+  "skills": [],
+  "entry": "index.html",
+  "cover": {
+    "hash": "06e6be10f4c6031c9577644b110c2428ff4e476e9c09107b4d21d307e6e24e44",
+    "size": 11220
+  },
+  "controls": "点击或触摸管件旋转 90°。两端固定，16 次内通水。",
+  "translations": {
+    "en": {
+      "name": "Greenhouse Pipes",
+      "description": "Rotate the pipes to connect the spring to the seed bed.",
+      "controls": "Click or tap to rotate a pipe by 90°. Connect the fixed ends within 16 turns."
+    }
+  },
+  "playtests": {
+    "desktop": {
+      "hash": "686d07b5255257bcd0d74ca9ac53b7488ecbc8ef8be021e8cb3a5e854bcc7141",
+      "size": 1762
+    },
+    "mobile": {
+      "hash": "3e731cb73ddadfdc6fc2e382e251fdf1ff25fb61af1eb53fd7d34daecec53308",
+      "size": 1761
+    }
+  }
+}

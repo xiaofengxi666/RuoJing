@@ -58,7 +58,11 @@ jobs:
         run: python -m ruojing.harness_check validate
       - name: Shared build capability documentation
         run: python -B scripts/generate_build_capabilities.py --check
-      - name: Fast backend regression (offline)
+      - name: Install the DSL compiler dependencies for canvas regression
+        run: npm --prefix ../dsl ci
+      - name: Shipped template manifests and file hashes
+        run: python -m ruojing.template_catalog check
+      - name: Fast backend regression and four standalone rule suites (offline)
         run: >-
           python -m pytest tests -q "@tests/fast-ci.args" -p no:cacheprovider
           "--basetemp=${{ runner.temp }}/rjpt"
@@ -93,14 +97,64 @@ jobs:
         working-directory: web
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.12.8'
+          cache: pip
+          cache-dependency-path: core/requirements.lock
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '24.14.1'
           cache: npm
           cache-dependency-path: web/package-lock.json
       - run: npm ci
+      - run: python -m pip install --require-hashes --only-binary=:all: -r ../core/requirements.lock
+      - run: npm run contracts:check
       - run: npm test
       - run: npm run build
+  template-playtests:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        device: [desktop, mobile]
+    defaults:
+      run:
+        working-directory: core
+    env:
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.12.8'
+          cache: pip
+          cache-dependency-path: core/requirements.lock
+      - run: python -m pip install --require-hashes --only-binary=:all: -r requirements.lock
+      - name: Play the bundled Web templates
+        shell: pwsh
+        run: >-
+          python -m ruojing.template_catalog run
+          --device ${{ matrix.device }}
+          --output "$env:RUNNER_TEMP/template-playtests"
+      - name: Verify machine-checkable high-quality gates on both devices
+        if: matrix.device == 'desktop'
+        shell: pwsh
+        run: >-
+          python -m ruojing.template_catalog high
+          --output "$env:RUNNER_TEMP/template-playtests/high"
+      - name: Upload template screenshots and replay reports
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: template-playtests-${{ matrix.device }}
+          path: |
+            ${{ runner.temp }}/template-playtests/**/*.json
+            ${{ runner.temp }}/template-playtests/**/*.png
+            ${{ runner.temp }}/template-playtests/**/browser.log
+          if-no-files-found: warn
+          retention-days: 14
   delivery-journey:
     runs-on: windows-latest
     timeout-minutes: 20
@@ -146,6 +200,12 @@ jobs:
           node core/scripts/verify_delivery_journey.mjs
           --browser "$env:RUOJING_BROWSER"
           --output "$env:RUNNER_TEMP/ruojing-delivery-journey"
+      - name: Live game tuning and version history in the production UI
+        shell: pwsh
+        run: >-
+          node core/scripts/verify_game_tuning.mjs
+          --browser "$env:RUOJING_BROWSER"
+          --output "$env:RUNNER_TEMP/ruojing-game-tuning"
       - name: Upload journey screenshots and validation reports
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -154,6 +214,8 @@ jobs:
           path: |
             ${{ runner.temp }}/ruojing-delivery-journey/**/*.png
             ${{ runner.temp }}/ruojing-delivery-journey/**/*report*.json
+            ${{ runner.temp }}/ruojing-game-tuning/*.png
+            ${{ runner.temp }}/ruojing-game-tuning/acceptance.json
           if-no-files-found: warn
           retention-days: 14
   desktop:
@@ -206,6 +268,8 @@ jobs:
           node-version: '24.14.1'
       - run: >-
           python -m pip install --require-hashes --only-binary=:all: -r requirements.lock -r requirements-test.lock
+      - name: Install the DSL compiler dependencies for integration tests
+        run: npm --prefix ../dsl ci
       - name: Full backend regression (offline)
         run: >-
           python -m pytest tests -q -rs -p no:cacheprovider -o faulthandler_timeout=45

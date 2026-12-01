@@ -15,7 +15,7 @@ import time
 from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Literal
+from typing import ClassVar, Literal
 from urllib.parse import quote, unquote, urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -27,6 +27,7 @@ from .preview import game_content_type
 from .process_env import child_environment
 from .storage import safe_join
 from .playtest_diagnostics import PerformanceProbe, tracked_profile
+from .game_capture import blank_canvas, burst_pixel_change, compose_burst
 
 Area = Literal["start", "controls", "progress", "ending", "restart", "layout", "feedback"]
 CORE_AREAS = {"start", "controls", "progress", "ending", "restart"}
@@ -46,10 +47,14 @@ class Expectation(BaseModel):
     model_config = ConfigDict(extra="forbid")
     area: Area
     criterion_id: str | None = Field(None, pattern=r"^[a-z][a-z0-9_]{0,39}$", description="对应固定验收清单的 playtest 项 id")
+    check_id: str | None = Field(None, pattern=r"^[a-z][a-z0-9_]{0,39}$", description="设计契约硬性失败条件引用的断言 ID")
     source: Literal["state", "text"] = "state"
     path: str = Field("phase", max_length=120, description="state 的点分隔字段，如 phase、player.x；text 忽略此字段")
     operator: Literal["equals", "not_equals", "greater_than", "less_than", "contains", "changed", "unchanged"] = "equals"
     value: str | float | bool | None = None
+
+
+MAX_INPUT_STEP_MS = 5000
 
 
 class PlayStep(BaseModel):
@@ -65,8 +70,11 @@ class PlayStep(BaseModel):
     key: str = Field("Enter", max_length=30, description="ArrowLeft/Right/Up/Down、Space、Enter、Escape、ShiftLeft、KeyA 至 KeyZ 或 Digit0 至 Digit9")
     hold: list[str] = Field(default_factory=list, max_length=3, description="key/click/wait 期间同时按住的键，键名同 key；先按下约 0.1 秒再执行本步，结束后松开。用于边移动边闪避、按住格挡时移动、Shift 冲刺")
     button: Literal["left", "right"] = Field("left", description="click 使用的鼠标键；right 按住 duration_ms 后松开")
-    duration_ms: int = Field(150, ge=0, le=5000)
+    duration_ms: int = Field(150, ge=0, le=MAX_INPUT_STEP_MS)
     capture: bool = False
+    burst: bool = Field(False, description="本步操作后连续抓取四帧并生成拼图，每条路线至多一组")
+    purpose: Literal["core", "peak", "climax", "mute", "muted_core", "unmute"] | None = Field(
+        None, description="成品验收证据标签。core、peak、climax 是局内动作或状态，其他标签用于实测音频")
     expect: Expectation | None = None
     allow_blocked: bool = Field(False, strict=True, description="仅负向输入检查：搭配 selector 与 state/unchanged 断言；目标不可交互时记录阻止原因，不派发输入，也不算实际操作成功")
 
@@ -91,6 +99,16 @@ class PlayStep(BaseModel):
         return self
 
 
+class ReplayStep(PlayStep):
+    duration_ms: int = Field(150, ge=0, le=180000)
+
+    @model_validator(mode="after")
+    def long_wait_is_idle(self):
+        if self.duration_ms > MAX_INPUT_STEP_MS and (self.action != "wait" or self.hold):
+            raise ValueError("只有无输入的等待步骤可以超过 5 秒")
+        return self
+
+
 class VisualSetup(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     scene: str = Field(min_length=1, max_length=100, description="项目定义的场景标识")
@@ -101,6 +119,7 @@ class VisualSetup(BaseModel):
 
 class PlayScenario(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    max_step_ms: ClassVar[int] = 60000
     name: str = Field(min_length=2, max_length=120)
     entry: str = Field("index.html", min_length=1, max_length=240, description="相对工程根目录的 HTML 入口；可指定打包产物 standalone.html")
     standalone: bool = Field(False, description="只提供入口 HTML 文件，用于检查单文件产物是否仍依赖工程中的其他文件")
@@ -113,13 +132,25 @@ class PlayScenario(BaseModel):
 
     @model_validator(mode="after")
     def bounded(self):
+        if sum(step.burst for step in self.steps) > 1:
+            raise ValueError("单次试玩最多一组连拍")
         if self.visual_setup is not None and self.seed is None:
             raise ValueError("受控视觉场景必须提供 seed")
-        if sum(step.duration_ms + 150 + (HOLD_LEAD_MS if step.hold else 0) for step in self.steps) > 60000:
-            raise ValueError("单次试玩操作时长不能超过 60 秒，请拆分场景")
+        if self.step_budget_ms() > self.max_step_ms:
+            raise ValueError(f"单次试玩操作时长不能超过 {self.max_step_ms // 1000} 秒，请拆分场景")
         if len({len(self.steps) - 1, *(i for i, step in enumerate(self.steps) if step.capture)}) > 7:
             raise ValueError("显式关键帧加结束画面最多七张（另保留初始画面），请拆分场景")
         return self
+
+    def step_budget_ms(self):
+        return sum(step.duration_ms + 150 + (HOLD_LEAD_MS if step.hold else 0) for step in self.steps)
+
+
+class ReplayScenario(PlayScenario):
+    """Local standalone replays and shipped baselines can cover longer games."""
+
+    max_step_ms: ClassVar[int] = 210000
+    steps: list[ReplayStep] = Field(min_length=1, max_length=64)
 
 
 def scenario_key(scenario: dict | None) -> str:
@@ -137,8 +168,12 @@ def scenario_key(scenario: dict | None) -> str:
             normalized["steps"] = [
                 {key: value for key, value in step.items()
                  if not (key == "allow_blocked" and value is False or key == "selector_index" and value is None
-                         or key == "hold" and value == [] or key == "button" and value == "left")}
+                         or key == "hold" and value == [] or key == "button" and value == "left"
+                         or key == "burst" and value is False or key == "purpose" and value is None)}
                 for step in normalized["steps"]]
+            for step in normalized["steps"]:
+                if isinstance(step.get("expect"), dict) and step["expect"].get("check_id") is None:
+                    step["expect"] = {key: value for key, value in step["expect"].items() if key != "check_id"}
         for key, default in (("entry", "index.html"), ("standalone", False)):
             if normalized.get(key, default) == default:
                 normalized.pop(key, None)
@@ -335,8 +370,9 @@ class CDP:
         if await_promise:
             params["awaitPromise"] = True
         result = await self.send("Runtime.evaluate", params)
-        if result.get("exceptionDetails"):
-            raise ValueError("页面观测失败：" + result["exceptionDetails"].get("text", "脚本异常"))
+        if details := result.get("exceptionDetails"):
+            message = details.get("exception", {}).get("description") or details.get("text") or "脚本异常"
+            raise ValueError("页面观测失败：" + message[:1500])
         return result.get("result", {}).get("value")
 
     async def close(self):
@@ -362,6 +398,7 @@ CONTROL_STATUS = """(el) => {
   return {id:el.id, tag:el.tagName.toLowerCase(),
     text:(el.innerText || el.getAttribute('aria-label') || '').slice(0,80),
     x:r.x, y:r.y, width:r.width, height:r.height,
+    clipped:el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1,
     display:style.display, visibility:style.visibility, opacity:Number(style.opacity),
     effective_opacity:effectiveOpacity, pointer_events:style.pointerEvents,
     visible, enabled, in_viewport:inViewport, receives_pointer:receivesPointer,
@@ -381,8 +418,11 @@ OBSERVE = """(() => {
     device:{maxTouchPoints:navigator.maxTouchPoints,pointerCoarse:matchMedia('(pointer:coarse)').matches,
       hover:matchMedia('(hover:hover)').matches},
     viewport:{width:innerWidth,height:innerHeight}, overflow:document.documentElement.scrollWidth > innerWidth + 1,
-    canvases:[...document.querySelectorAll('canvas')].slice(0,8).map(c => ({width:c.width,height:c.height}))};
-})()""".replace("CONTROL_STATUS", CONTROL_STATUS)
+    canvases:[...document.querySelectorAll('canvas')].slice(0,8).map(c => ({width:c.width,height:c.height})),
+    canvas_rects:[...document.querySelectorAll('canvas')].slice(0,8).filter(c=>CONTROL_STATUS(c).visible)
+      .map(c=>c.getBoundingClientRect().toJSON()),
+    hud:[...document.querySelectorAll('[data-rj-hud]')].slice(0,24).map(CONTROL_STATUS)};
+})()""".replace("CONTROL_STATUS", f"({CONTROL_STATUS})")
 
 
 MODEL_OBSERVE = """(() => {
@@ -392,6 +432,53 @@ MODEL_OBSERVE = """(() => {
     return text && text.length <= 64000 ? JSON.parse(text) : {error:'模型观测过大'};
   } catch (error) { return {error:String(error).slice(0,500)}; }
 })()"""
+
+
+SELF_TESTS = """(() => {
+  const checks = [];
+  const fail = message => checks.push({source:'self_test', label:'只读自检', passed:false, detail:message});
+  function json(value) {
+    const raw = JSON.stringify(value, (key, v) => {
+      if (v === undefined || typeof v === 'function' || typeof v === 'symbol' ||
+          (typeof v === 'number' && !Number.isFinite(v)) || (v && typeof v.then === 'function'))
+        throw new Error('需要同步的 JSON 数据');
+      return v;
+    });
+    if (new TextEncoder().encode(raw).length > 8192) throw new Error('数据超过 8 KiB');
+    return raw;
+  }
+  function snapshot() {
+    const state = window.__ruojingInspect();
+    if (!state || typeof state !== 'object') throw new Error('缺少有效的只读快照');
+    return json(state);
+  }
+  try {
+    if (!('__ruojingSelfTests' in window)) return [];
+    const before = snapshot();
+    try {
+      const items = JSON.parse(json(window.__ruojingSelfTests()));
+      if (!Array.isArray(items) || items.length < 1 || items.length > 32)
+        throw new Error('自检需要返回 1 到 32 条检查');
+      const names = new Set();
+      for (const item of items) {
+        if (typeof item?.name !== 'string' || !item.name.trim() || item.name.length > 120 ||
+            names.has(item.name) || typeof item.passed !== 'boolean' ||
+            (item.detail !== undefined && typeof item.detail !== 'string')) {
+          fail('自检项的名称、结果或说明无效');
+        } else {
+          names.add(item.name);
+          checks.push({source:'self_test', label:item.name, passed:item.passed, detail:item.detail || ''});
+        }
+      }
+    } catch (error) { fail(String(error).slice(0,400)); }
+    if (snapshot() !== before) fail('自检改变了 __ruojingInspect() 快照');
+  } catch (error) { fail(String(error).slice(0,400)); }
+  return checks;
+})()"""
+
+
+def gameplay_checks(entry):
+    return [check for check in entry.get("checks", []) if check.get("source") != "self_test"]
 
 
 CONTROL_SETTLE_SECONDS = 1.0
@@ -579,7 +666,8 @@ def _browser_start_error(browser: str, log: Path, code: int | None) -> str:
             + (tail or "浏览器未输出诊断日志；请检查浏览器路径、系统权限及安全软件拦截。"))
 
 
-async def run_scenario(browser: str, game_dir: Path, output: Path, scenario: PlayScenario, *, allowed_files=None, first_screen_only=False) -> dict:
+async def run_scenario(browser: str, game_dir: Path, output: Path, scenario: PlayScenario, *,
+                       allowed_files=None, first_screen_only=False, production=False) -> dict:
     steps = scenario.steps
     entry = safe_join(game_dir, scenario.entry).relative_to(game_dir.resolve()).as_posix()
     output.mkdir(parents=True, exist_ok=True)
@@ -592,7 +680,11 @@ async def run_scenario(browser: str, game_dir: Path, output: Path, scenario: Pla
             process = await asyncio.create_subprocess_exec(
                 *_launch_args(browser, profile, tuple(PROBE_ARGS)), stdout=asyncio.subprocess.DEVNULL, stderr=browser_log,
                 env=child_environment(), **_spawn_options())
-            async with asyncio.timeout(SCENARIO_TIMEOUT_SECONDS) as scenario_timeout:
+            timeout = SCENARIO_TIMEOUT_SECONDS
+            if isinstance(scenario, ReplayScenario):
+                # Slow 3D replays spend time loading WebGL and capturing frames in addition to the scripted waits.
+                timeout = 2 * SCENARIO_TIMEOUT_SECONDS + scenario.step_budget_ms() / 1000
+            async with asyncio.timeout(timeout) as scenario_timeout:
                 lines = await _debug_port(Path(profile), process, browser, output / "browser.log")
                 async with connect(f"ws://127.0.0.1:{int(lines[0])}{lines[1]}", max_size=16_000_000, proxy=None) as socket:
                     cdp = CDP(socket)
@@ -616,7 +708,11 @@ async def run_scenario(browser: str, game_dir: Path, output: Path, scenario: Pla
                         await cdp.send("Emulation.setTouchEmulationEnabled", {"enabled": mobile, "maxTouchPoints": 1})
                         if scenario.seed is not None:
                             await cdp.send("Page.addScriptToEvaluateOnNewDocument", {"source":
-                                "(() => { let s=" + str(scenario.seed) + "; Math.random=()=>{s=(Math.imul(s,1664525)+1013904223)>>>0;return s/4294967296;}; })();"})
+                                "(() => { let s=" + str(scenario.seed) + "; Object.defineProperty(window,'__ruojingSeed',{value:s});"
+                                "Math.random=()=>{s=(Math.imul(s,1664525)+1013904223)>>>0;return s/4294967296;}; })();"})
+                        if production:
+                            await cdp.send("Page.addScriptToEvaluateOnNewDocument", {
+                                "source": Path(__file__).with_name("game_probe.js").read_text("utf-8")})
                         await cdp.send("Page.navigate", {"url": origin + "/" + quote(entry, safe="/")})
                         result["evaluated"] = True
                         for _ in range(100):
@@ -679,13 +775,36 @@ async def run_scenario(browser: str, game_dir: Path, output: Path, scenario: Pla
                             name = f"frame-{len(result['screenshots']):02}.png"
                             await wait_ready()
                             observation = await cdp.evaluate(OBSERVE)
+                            runtime = await cdp.evaluate("window.__rjProductionProbe.snapshot()") if production else None
                             frame = await cdp.send("Page.captureScreenshot", {"format": "png"})
                             (output / name).write_bytes(base64.b64decode(frame["data"]))
+                            rects = observation.get("canvas_rects", [])
                             result["screenshots"].append({"file": name, "label": label,
                                 "elapsed_ms": round((time.monotonic() - started) * 1000), "width": width, "height": height,
                                 "state": observation.get("state"), "state_error": observation.get("stateError", ""),
+                                "blank_canvas": bool(rects and blank_canvas(output / name, rects)),
                                 "step_index": step_index})
+                            if runtime is not None:
+                                result["screenshots"][-1]["runtime"] = runtime
                             return name
+
+                        async def capture_burst(step, step_index, before_frame):
+                            frames = []
+                            for i in range(4):
+                                tick = time.monotonic()
+                                frame = await cdp.send("Page.captureScreenshot", {"format": "png"})
+                                name = f"burst-{i + 1}.png"
+                                (output / name).write_bytes(base64.b64decode(frame["data"]))
+                                frames.append(dict(file=name, elapsed_ms=round((tick - started) * 1000)))
+                                if i < 3:
+                                    await asyncio.sleep(max(0, tick + .1 - time.monotonic()))
+                            result["burst"] = {**compose_burst(output, frames, step.label), "step_index": step_index}
+                            if before_frame:
+                                data, elapsed = before_frame
+                                name = "before-burst.png"
+                                (output / name).write_bytes(base64.b64decode(data))
+                                baseline = dict(file=name, elapsed_ms=elapsed)
+                                result["burst"].update(before=baseline, changed_pixel_fraction=burst_pixel_change(output, baseline, frames))
 
                         if first_screen_only:
                             from .player_strategies import hint_steps, read_first_screen
@@ -698,16 +817,32 @@ async def run_scenario(browser: str, game_dir: Path, output: Path, scenario: Pla
                         # assertion screenshots; an early busy scene must not crowd them out.
                         capture_indices = {len(steps) - 1, *(i for i, step in enumerate(steps) if step.capture)}
                         for i, step in enumerate(steps):
+                            if step.purpose in {"core", "peak", "climax"} and len(capture_indices) < 7:
+                                capture_indices.add(i)
+                        for i, step in enumerate(steps):
                             if step.expect and len(capture_indices) < 7:
                                 capture_indices.add(i)
+                        failed_assertion = False
                         for index, step in enumerate(steps):
                             entry = {"index": index, "action": step.model_dump()}
                             result["steps"].append(entry)
                             try:
+                                before_frame = None
+                                if production and step.burst and step.purpose == "core":
+                                    elapsed = round((time.monotonic() - started) * 1000)
+                                    shot = await cdp.send("Page.captureScreenshot", {"format": "png"})
+                                    before_frame = (shot["data"], elapsed)
+                                if production:
+                                    spec = step.expect.model_dump() if step.expect else None
+                                    await cdp.evaluate("window.__rjProductionProbe.arm(" + json.dumps(spec) + ")")
+                                await performance.interval(True)
                                 blocked = await perform(cdp, step)
                                 if not await settle_controls(cdp):
                                     result["control_settle_timeouts"] = result.get("control_settle_timeouts", 0) + 1
                                 after = await cdp.evaluate(OBSERVE)
+                                await performance.interval(False)
+                                if production:
+                                    entry["runtime"] = await cdp.evaluate("window.__rjProductionProbe.result()")
                                 entry["observation"] = after
                                 if blocked is not None:
                                     entry["blocked_input"] = blocked
@@ -717,21 +852,30 @@ async def run_scenario(browser: str, game_dir: Path, output: Path, scenario: Pla
                                 elif step.hold:
                                     # wait 期间按住的键同样是真实键盘输入。
                                     result["input_actions"].append("key")
+                                first_failure = False
                                 if step.expect:
                                     check = check_expectation(step.expect, before, after)
                                     result["checks"].append({"step": index, "label": step.label, **check})
                                     entry["check"] = check
-                                if index in capture_indices:
-                                    entry["screenshot"] = await capture(step.label, final=index == len(steps) - 1, step_index=index)
+                                    first_failure = not check["passed"] and not failed_assertion
+                                    failed_assertion = failed_assertion or first_failure
+                                if first_failure or index in capture_indices:
+                                    label = "断言失败：" + step.label if first_failure else step.label
+                                    entry["screenshot"] = await capture(
+                                        label, final=first_failure or index == len(steps) - 1, step_index=index)
+                                if step.burst and blocked is None:
+                                    await capture_burst(step, index, before_frame)
                                 before = after
                                 await observe_models()
                             except BrowserProtocolError:
                                 raise
                             except (ValueError, TimeoutError) as error:
+                                await performance.interval(False)
                                 entry["error"] = str(error)
                                 result["errors"].append(str(error))
                                 await capture("操作失败：" + step.label, final=True, step_index=index)
                                 break
+                        result["checks"].extend(await cdp.evaluate(SELF_TESTS))
                     finally:
                         if not scenario_timeout.expired():
                             scenario_timeout.reschedule(None)
@@ -759,6 +903,16 @@ async def run_scenario(browser: str, game_dir: Path, output: Path, scenario: Pla
                 except TimeoutError:
                     _kill_tree(process.pid)
                     await process.wait()
+    if burst := result.get("burst"):
+        result["screenshots"].append(burst)
+    if any(frame.get("blank_canvas") for frame in result["screenshots"]):
+        result["warnings"] = ["画布在部分关键帧接近单色，请对照操作前后确认"]
+        core = [frame for frame in result["screenshots"] if not frame.get("sequence") and frame["step_index"] >= 0
+                and steps[frame["step_index"]].purpose in {"core", "peak", "climax"}]
+        if core and all(frame.get("blank_canvas") for frame in core):
+            result["errors"].append("进入实际玩法后画布持续空白")
+    if production and (result.get("performance", {}).get("max_long_task_ms") or 0) >= 200:
+        result["errors"].append("试玩主线程出现至少 200 ms 的长任务")
     result["ok"] = (not result["errors"] and len(result["steps"]) == len(steps)
                     and all(c["passed"] for c in result["checks"]))
     return result

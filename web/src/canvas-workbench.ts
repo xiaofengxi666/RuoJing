@@ -1,6 +1,6 @@
 import { createNode, defaultData, hasItems, isGenerationNode, newId, nodeSummary, NODE_SPECS, estimateHeight, intersects, organize, pendingChanges } from './canvas.ts'
 import { mergeValues, same, type MergeChoices, type MergeConflict } from './canvas-reliability.ts'
-import type { CanvasDoc, CanvasDraftNode, CanvasExtract, CanvasNode, CanvasReference, CanvasRuleStructure, CanvasViewport, Run } from './types.ts'
+import type { CanvasItem, CanvasDoc, CanvasDraftNode, CanvasExtract, CanvasNode, CanvasReference, CanvasRuleStructure, CanvasViewport, Run } from './types.ts'
 import type { Rect } from './canvas.ts'
 import { remapDesign } from './canvas-design.ts'
 import { remapRule, resolveReference, resolveRule, ruleReferences } from './canvas-rules.ts'
@@ -33,8 +33,12 @@ export function refreshRuleReferences(nodes: CanvasNode[]) {
   return changed ? next : nodes
 }
 
-const itemKey = (item: { key: string; binding?: { file: string; anchor: string } | null }) =>
-  item.binding ? `${item.binding.file}:${item.key || item.binding.anchor.replace(/(?:-?\d+(?:\.\d+)?|true|false)\s*$/i, '#')}` : `key:${item.key}`
+function itemKey(item: Pick<CanvasItem, 'key' | 'binding'>) {
+  const { binding } = item
+  if (!binding) return `key:${item.key}`
+  if ('target' in binding) return `dsl:${binding.target}`
+  return `${binding.file}:${item.key || binding.anchor.replace(/(?:-?\d+(?:\.\d+)?|true|false)\s*$/i, '#')}`
+}
 const sourceFile = (key?: string | null) => key?.match(/^(?:json|code):([^:]+):/)?.[1]
 function sourceKey(node: CanvasDraftNode) {
   if (node.source_key) return node.source_key

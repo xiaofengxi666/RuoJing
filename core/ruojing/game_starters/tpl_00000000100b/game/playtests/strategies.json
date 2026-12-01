@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "weak": [
+    {"action":"click","label":"跳过线索直接去码头","selector":"#straight","duration_ms":75,"expect":{"area":"progress","path":"node","value":"pier"}},
+    {"action":"click","label":"错过线索后只能退回信件","selector":"#wait","duration_ms":75,"expect":{"area":"ending","path":"ending","value":"returned"}},
+    {"action":"click","label":"重开后回到邮务所","selector":"#restart","duration_ms":75,"expect":{"area":"restart","path":"node","value":"office"}}
+  ],
+  "idle": [
+    {"action":"wait","label":"线索调查等待读者作决定","duration_ms":1100,"expect":{"area":"progress","path":"node","value":"office"}},
+    {"action":"inspect","label":"等待下一次有效输入","duration_ms":0,"expect":{"area":"ending","path":"phase","value":"playing"}}
+  ]
+}

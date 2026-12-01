@@ -13,7 +13,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.background import BackgroundTask
 
-from .commerce_api import PRIVATE_NAMES, SKIP_DIRS, STATIC_EXTENSIONS, readiness
+from .engines.web_dependencies import publication_dependencies
 from .events import now
 from .history_api import storage
 from .iteration import ensure_idle
@@ -21,7 +21,7 @@ from .library import LibraryConflict
 from .preview import ordinary_file
 from .promo import COVER_FILE, CoverChoice, compose_cover, cover_path
 from .runtime.rollout import RecoveryRequired, RunLease
-from .web_artifact import DSL_WEB, web_build_files
+from .web_artifact import DSL_WEB, SKIP_DIRS, is_public_web_file, web_build_files
 
 router = APIRouter(prefix="/api/projects/{pid}/publication", tags=["publication"])
 MAX_BYTES = 128 * 1024 * 1024
@@ -40,8 +40,14 @@ def publication_source(store, project, revision):
     root = store.game_dir(pid)
     if project["engine"] == "dsl":
         return root / DSL_WEB, web_build_files(store, pid, revision), [], False
-    issues, trial = readiness(store, project)
-    return root, None, issues, trial
+    if project["engine"] != "web":
+        return root, None, ["当前支持发布 Web 项目和 DSL 的网页导出"], False
+    try:
+        ordinary_file(root, "trial/index.html")
+        trial = True
+    except (ValueError, OSError):
+        trial = False
+    return root, None, [], trial
 
 
 @router.get("")
@@ -52,12 +58,20 @@ def publication_info(pid: str, request: Request):
     with store._lock:
         revision = store.game_revision(pid)
         delivery = current_delivery(store, pid, revision=revision)
+        scope_issues = {}
         if delivery.get("build_issue"):
             issues, trial = [delivery["build_issue"]], False
         else:
-            _, _, issues, trial = publication_source(store, project, revision)
+            root, allowed, issues, trial = publication_source(store, project, revision)
+            if not issues:
+                for scope in ("full", "trial") if trial else ("full",):
+                    try:
+                        source, files = site_files(root, scope, allowed)
+                        scope_issues[scope] = publication_dependencies(source, files)
+                    except (OSError, ValueError) as error:
+                        scope_issues[scope] = [f"无法检查发布资源：{error}"]
         return dict(title=project["name"], current_revision=revision, current_source_revision=store.source_revision(pid),
-                    trial=trial, issues=issues, accepted=delivery["accepted"], delivery=delivery)
+                    trial=trial, issues=issues, scope_issues=scope_issues, accepted=delivery["accepted"], delivery=delivery)
 
 
 def public_delivery(store, pid, revision):
@@ -141,7 +155,7 @@ delivery 记录导出时的验证状态与 checked_revision；scope 是验收清
 
 site/ 内的所有文件均可被访客下载。trial 只导出独立试玩目录，full 导出完整游戏。
 此包没有支付、购买权益或订单服务；付费游戏使用若境「商业化」导出的独立商店。
-外部接口、CDN、服务端逻辑或绝对资源路径仍需按原游戏要求单独配置。
+包内资源使用相对路径。外部接口、CDN 和服务端逻辑按原游戏的部署要求配置。
 公开前确认素材授权、公开范围及游戏内容，并在实际部署地址复测。
 '''
 
@@ -156,15 +170,22 @@ def _static_paths(source_root, scope):
         for name in sorted(names):
             source = folder / name
             relative = source.relative_to(source_root).as_posix()
-            if not name.startswith(".") and name.lower() not in PRIVATE_NAMES and source.suffix.lower() in STATIC_EXTENSIONS:
+            if is_public_web_file(relative):
                 yield relative
 
 
-def write_site(archive, root, scope, *, prefix="play/", max_bytes=MAX_BYTES, allowed=None):
+def site_files(root, scope, allowed):
     source_root = root / "trial" if scope == "trial" else root
-    ordinary_file(source_root, "index.html")
+    return source_root, frozenset(_static_paths(source_root, scope)) if allowed is None else allowed
+
+
+def write_site(archive, root, scope, *, prefix="play/", max_bytes=MAX_BYTES, allowed=None):
+    source_root, paths = site_files(root, scope, allowed)
+    issues = publication_dependencies(source_root, paths)
+    if issues:
+        raise HTTPException(400, "；".join(issues))
     files, size = [], 0
-    for relative in sorted(allowed) if allowed is not None else _static_paths(source_root, scope):
+    for relative in sorted(paths):
         source = ordinary_file(source_root, relative)
         if size + source.stat().st_size > max_bytes:
             raise ValueError("公开作品包超过资源大小限制，请精简资源后重试")
@@ -211,9 +232,12 @@ def export_publication(pid: str, body: PublicationIn, request: Request):
                 archive.writestr("release.json", json.dumps(dict(schema_version=1, title=project["name"],
                     revision=body.expected_revision, source_revision=source_revision,
                     scope=body.scope, exported_at=now(), status="exported",
+                    dependency_check={"status": "passed", "method": "static", "entry": "play/index.html"},
                     delivery=delivery, **({"cover": COVER_FILE} if cover else {}), files=files), ensure_ascii=False, indent=2))
             if store.game_revision(pid) != body.expected_revision:
                 raise HTTPException(409, "导出期间工程发生变化，请停止外部编辑后重试")
+        with archive_path.open("rb") as stream:
+            archive_digest = hashlib.file_digest(stream, "sha256").hexdigest()
     except Exception as error:
         if archive_path:
             archive_path.unlink(missing_ok=True)
@@ -225,4 +249,5 @@ def export_publication(pid: str, body: PublicationIn, request: Request):
             lease.close()
     return FileResponse(archive_path, media_type="application/zip",
         filename=f"{pid}-{body.scope}-{body.expected_revision[:12]}-site.zip",
+        headers={"X-RuoJing-Archive-SHA256": archive_digest},
         background=BackgroundTask(archive_path.unlink, missing_ok=True))

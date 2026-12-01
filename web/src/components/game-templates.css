@@ -10,6 +10,9 @@
 .template-search input { width: 100%; min-height: 36px; padding-inline: 32px 10px; font-size: 13px; }
 .template-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
 .template-card { display: flex; flex-direction: column; min-width: 0; padding: 16px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--bg-panel); }
+.template-card-cover { width: 100%; aspect-ratio: 16 / 9; overflow: hidden; border-radius: var(--radius); margin-bottom: 12px; }
+.template-card-cover img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.template-card-cover img[hidden] { display: none; }
 .template-card-top { color: var(--text-dim, #777083); font-size: 12px; }
 .template-card-top > span { display: flex; align-items: center; gap: 7px; }
 .template-origin { padding: 2px 6px; border: 1px solid var(--border); border-radius: 4px; color: var(--text); font-size: 10px; line-height: 1.2; }

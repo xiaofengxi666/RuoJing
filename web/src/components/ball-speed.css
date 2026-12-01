@@ -1,0 +1,17 @@
+.ball-speed-panel {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg-panel);
+}
+.ball-speed-field, .ball-speed-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.ball-speed-field input { width: 7ch; padding: 6px; }
+.ball-speed-field span, .ball-speed-panel > p { margin: 0; color: var(--text-2); font-size: 12px; }
+.ball-speed-panel > [role=alert] { color: var(--danger); }
+.ball-speed-panel > button { justify-self: start; }
+.game-tuning-fields { display: grid; gap: 8px 16px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); }
+.game-tuning-field { display: grid; grid-template-columns: minmax(4rem, 1fr) minmax(4rem, 2fr) minmax(3rem, auto); align-items: center; gap: 8px; font-size: 13px; }
+.game-tuning-field input { width: 100%; min-width: 0; }
+.game-tuning-field output { text-align: right; font-variant-numeric: tabular-nums; }

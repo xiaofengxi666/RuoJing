@@ -1,9 +1,11 @@
 """Fixed character editing/inspection operations, executed inside headless Blender."""
+import json
 import math
 from pathlib import Path
 
 import bpy
 from mathutils import Matrix, Vector
+from mathutils.bvhtree import BVHTree
 
 
 def _roots(objects):
@@ -169,9 +171,64 @@ def validate(args, helpers):
                 scope="实际 Blender 加载、依赖、尺度、权重和动作采样；不替代外观与游戏内验收")
 
 
+def _part_surface(ob, depsgraph):
+    evaluated = ob.evaluated_get(depsgraph)
+    mesh = evaluated.to_mesh()
+    try:
+        mesh.calc_loop_triangles()
+        transform = evaluated.matrix_world
+        vertices = [transform @ vertex.co for vertex in mesh.vertices]
+        triangles = [tuple(face.vertices) for face in mesh.loop_triangles]
+        tree = BVHTree.FromPolygons(vertices, triangles, all_triangles=True) if triangles else None
+        return tree, vertices, triangles
+    finally:
+        evaluated.to_mesh_clear()
+
+
+def check_parts(args, helpers):
+    part_pairs = json.loads(Path(args["pairs_file"]).read_text("utf-8"))
+    declared = {part for pair in part_pairs for part in pair}
+    objects = helpers["load"](args["path"])
+    groups = {}
+    for ob in objects:
+        part_id = ob.get("ruojing_part_id")
+        if isinstance(part_id, str) and part_id in declared:
+            groups.setdefault(part_id, []).append(ob)
+    depsgraph = bpy.context.evaluated_depsgraph_get()
+    surfaces = {}
+    for part_id, group in groups.items():
+        if len(group) == 1:
+            surfaces[part_id] = _part_surface(group[0], depsgraph)
+    rows = []
+    for outer, inner in part_pairs:
+        row = dict(outer=outer, inner=inner, status="unknown")
+        rows.append(row)
+        if outer not in surfaces or inner not in surfaces:
+            continue
+        a, vertices_a, faces_a = surfaces[outer]
+        b, vertices_b, faces_b = surfaces[inner]
+        if a is None or b is None:
+            continue
+        hits = a.overlap(b)
+        row.update(status="intersection" if hits else "clear", count=len(hits))
+        if hits:
+            # Use the common bounds of intersecting faces to localize the visible review.
+            low, high = [math.inf]*3, [-math.inf]*3
+            for ia, ib in hits[:128]:
+                points_a = [vertices_a[i] for i in faces_a[ia]]
+                points_b = [vertices_b[i] for i in faces_b[ib]]
+                for axis in range(3):
+                    low[axis] = min(low[axis], max(min(p[axis] for p in points_a), min(p[axis] for p in points_b)))
+                    high[axis] = max(high[axis], min(max(p[axis] for p in points_a), max(p[axis] for p in points_b)))
+            row["bounds"] = [[low[0], low[2], -high[1]], [high[0], high[2], -low[1]]]
+    return dict(pairs=rows)
+
+
 def run(args, helpers):
     if args["operation"] == "character_adjust":
         return adjust(args, helpers)
     if args["operation"] == "character_validate":
         return validate(args, helpers)
+    if args["operation"] == "character_parts_check":
+        return check_parts(args, helpers)
     raise ValueError("unknown character operation")

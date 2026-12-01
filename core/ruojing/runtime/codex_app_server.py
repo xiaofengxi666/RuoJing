@@ -7,8 +7,10 @@ import os
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from typing import Any
 
+from .adapters import AgentRuntimeError
 
-class CodexAppServerError(RuntimeError):
+
+class CodexAppServerError(AgentRuntimeError):
     """Base error for App Server transport failures."""
 
 

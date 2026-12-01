@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "weak": [
+    {"action":"click","label":"读完第 1 次提示","selector":"#echo","duration_ms":75,"expect":{"area":"progress","path":"reading","value":false}},
+    {"action":"click","label":"第 1 次按错首音","selector":"#gold","duration_ms":75,"expect":{"area":"progress","path":"mistakes","value":1}},
+    {"action":"click","label":"读完第 2 次提示","selector":"#echo","duration_ms":75,"expect":{"area":"progress","path":"reading","value":false}},
+    {"action":"click","label":"第 2 次按错首音","selector":"#gold","duration_ms":75,"expect":{"area":"progress","path":"mistakes","value":2}},
+    {"action":"click","label":"读完第 3 次提示","selector":"#echo","duration_ms":75,"expect":{"area":"progress","path":"reading","value":false}},
+    {"action":"click","label":"第 3 次按错首音","selector":"#gold","duration_ms":75,"expect":{"area":"progress","path":"mistakes","value":3}},
+    {"action":"inspect","label":"三次错音结束本局","duration_ms":0,"expect":{"area":"ending","path":"phase","value":"lost"}},
+    {"action":"click","label":"重开恢复零失误","selector":"#restart","duration_ms":75,"expect":{"area":"restart","path":"mistakes","value":0}}
+  ],
+  "idle": [
+    {"action":"wait","label":"不录入时乐谱停在第一小节","duration_ms":1100,"expect":{"area":"progress","path":"reading","value":true}},
+    {"action":"inspect","label":"等待下一次有效输入","duration_ms":0,"expect":{"area":"ending","path":"phase","value":"playing"}}
+  ]
+}

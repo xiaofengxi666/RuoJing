@@ -26,7 +26,7 @@
     "project_name": "若境内置游戏模板",
     "version_id": "tpl_00000000ec01",
     "run_id": null,
-    "revision": "b8d12331009b936487c5dcb4cca17d25022c1ddaf9b2be09809b3f26a5716a1f",
+    "revision": "c4c4ad7b0c3ff2e2cc9f742e5a9e183a279d5bc45f1d33651635a199f440b67e",
     "accepted": false
   },
   "files": {
@@ -39,8 +39,8 @@
       "size": 942
     },
     "index.html": {
-      "hash": "3a6b6d0e7571d4320891f4af42c6377a60319243e19094d0c4b0cec09683bb37",
-      "size": 2231
+      "hash": "00afc1ce9847f463698aea8b654e6e12231231e8f08b6bb9918c1639f3f6a9dc",
+      "size": 2239
     },
     "playtests/acceptance.json": {
       "hash": "dfa7ab130d53ed67fa65455689a1736ceda6ad091b51f8297f2b25a71a3bcc35",
@@ -58,9 +58,17 @@
       "hash": "8106c8661442b5dc8728fe73e5387ebe1959e5f0b793e1eb7259bd84dc41174a",
       "size": 2044
     },
+    "playtests/rules.json": {
+      "hash": "fd990fac2c9bff0214aea1077b2a6155710e69ac9184b76752aebea0e80d9daa",
+      "size": 973
+    },
     "src/main.js": {
-      "hash": "d801383b8fc1363354aeafdcc7feeb5c0f7ebd416e670814138d3203c47026e5",
-      "size": 5789
+      "hash": "9d34aa18f14ed5660084d078e52f3477fe900ed898f00b6a16b2266c10e085e2",
+      "size": 5278
+    },
+    "src/rules.js": {
+      "hash": "570efa655989a61877c03763d82ed1b70b0b05e15cfe5d5c4703faef511f0162",
+      "size": 1812
     },
     "style.css": {
       "hash": "104a8f79f2a90b965af2870d936338d41e0bdd1411b97baf380e6d630ff3ccf4",
@@ -87,5 +95,28 @@
       "enabled": true,
       "instructions": "先读 BALANCE.md，计算报价改变后两船每趟的期初、支出、到账与期末，保留第四趟出港前的验票余额。工程师核对 src/main.js 中的 rules 和结算顺序。体验官读取 playtests/quote-5.json、playtests/quote-4.json 和 playtests/repeat-purchase.json，通过 play_game 从头分别复走。手机使用 touch。QA 沿用 playtests/acceptance.json 的条件，凭同版引擎和试玩记录判定。若需改设计，先说明哪些预期应变，保留其他回归。"
     }
-  ]
+  ],
+  "entry": "index.html",
+  "cover": {
+    "hash": "b3531ec039a80142f4b9765459f174afe3407f61f4af2d79622ccebb2a015bef",
+    "size": 49722
+  },
+  "controls": "点击或触摸选择扩容报价，依次出港和回港。决定何时付工票扩容，再比较两艘船的验票余额。",
+  "translations": {
+    "en": {
+      "name": "Tidewater Freight",
+      "description": "Compare two cargo boats and decide when to pay for extra capacity. The balance at the checkpoint determines whether a boat meets its goal.",
+      "controls": "Click or tap to choose an upgrade price, depart, and return. Decide when to upgrade and compare both boats at the checkpoint."
+    }
+  },
+  "playtests": {
+    "desktop": {
+      "hash": "198ed4f14bdd1b4ba7ad5395b5d3f37870cd93790e7b83733eeb65bb5ccb1845",
+      "size": 3815
+    },
+    "mobile": {
+      "hash": "3e129bebf26cceb7d1d957e27b70624603749fd7619d4a3b9ca52af1dba36e01",
+      "size": 3837
+    }
+  }
 }

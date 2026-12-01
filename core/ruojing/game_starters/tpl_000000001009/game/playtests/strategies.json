@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "weak": [
+    {"action":"click","label":"第一天不灌溉","selector":"#dusk","duration_ms":75,"expect":{"area":"progress","path":"day","value":2}},
+    {"action":"click","label":"第二天不灌溉","selector":"#dusk","duration_ms":75,"expect":{"area":"progress","path":"day","value":3}},
+    {"action":"click","label":"第三天不灌溉","selector":"#dusk","duration_ms":75,"expect":{"area":"progress","path":"day","value":4}},
+    {"action":"click","label":"截止时三种苗圃都未成熟","selector":"#dusk","duration_ms":75,"expect":{"area":"ending","path":"phase","value":"lost"}},
+    {"action":"click","label":"重开回到第一天","selector":"#restart","duration_ms":75,"expect":{"area":"restart","path":"day","value":1}}
+  ],
+  "idle": [
+    {"action":"wait","label":"无人安排日期时温室保持第一天","duration_ms":1100,"expect":{"area":"progress","path":"day","value":1}},
+    {"action":"inspect","label":"等待下一次有效输入","duration_ms":0,"expect":{"area":"ending","path":"phase","value":"playing"}}
+  ]
+}

@@ -16,6 +16,29 @@
       "port": 8790
     },
     {
+      "name": "starters",
+      "runtimeExecutable": "python",
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "8792",
+        "--bind",
+        "127.0.0.1",
+        "--directory",
+        "core/ruojing/game_starters"
+      ],
+      "port": 8792
+    },
+    {
+      "name": "horde-preview",
+      "runtimeExecutable": "python",
+      "runtimeArgs": [
+        "-c",
+        "import http.server, os; G=os.path.abspath('core/ruojing/game_starters/tpl_00000000cb01/game'); V=os.path.abspath('core/ruojing/engines/vendor');\nclass H(http.server.SimpleHTTPRequestHandler):\n  def translate_path(self, p):\n    p=p.split('?')[0]\n    if p.startswith('/vendor/three/three.') or p=='/vendor/three/LICENSE': return os.path.join(V, p[len('/vendor/'):])\n    return os.path.join(G, p.lstrip('/').replace('/', os.sep)) if p!='/' else os.path.join(G,'index.html')\n  def end_headers(self): self.send_header('Cache-Control','no-store'); super().end_headers()\nH.extensions_map['.js']='text/javascript'\nhttp.server.ThreadingHTTPServer(('127.0.0.1',8793),H).serve_forever()"
+      ],
+      "port": 8793
+    },
+    {
       "name": "core-ui-check",
       "runtimeExecutable": "python",
       "runtimeArgs": [
@@ -50,6 +73,24 @@
         "import os, subprocess; os.environ['RUOJING_CORE_URL'] = 'http://127.0.0.1:8792'; subprocess.run('npx vite --port 5181 --host 127.0.0.1', shell=True, cwd='web')"
       ],
       "port": 5181
+    },
+    {
+      "name": "components-core-venv",
+      "runtimeExecutable": ".venv/Scripts/python.exe",
+      "runtimeArgs": [
+        "-c",
+        "import os, sys, tempfile; os.environ['RUOJING_HOME'] = tempfile.mkdtemp(prefix='ruojing-components-'); os.environ['RUOJING_CREATOR_ORIGINS'] = 'http://127.0.0.1:5184,http://localhost:5184'; sys.path.insert(0, 'core'); import uvicorn; uvicorn.run('ruojing.app:app', host='127.0.0.1', port=8794)"
+      ],
+      "port": 8794
+    },
+    {
+      "name": "components-web",
+      "runtimeExecutable": "python",
+      "runtimeArgs": [
+        "-c",
+        "import os, subprocess; os.environ['RUOJING_CORE_URL'] = 'http://127.0.0.1:8794'; subprocess.run('npx vite --port 5184 --host 127.0.0.1', shell=True, cwd='web')"
+      ],
+      "port": 5184
     },
     {
       "name": "plan-review-fixture",

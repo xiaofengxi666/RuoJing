@@ -399,11 +399,14 @@ class DslEngine(Engine):
         # 要求页面完成 DSL 运行时初始化，而不是只加载到 HTML 骨架。
         return await self._web.smoke(url, seconds, ready_marker or "dsl-ready")
 
-    async def bots(self, game_dir: Path) -> BuildResult:
+    async def bots(self, game_dir: Path, *, seeds: int | None = None) -> BuildResult:
         """rjc bots 无头试玩：Node 里批量跑生成的游戏逻辑，报告 RJD5xxx 运行期问题。
 
         不开浏览器、不调用模型。含 extern 或依赖模型播放的工程由编译器跳过，记为通过。"""
-        _, result, raw = await self._rjc(game_dir, ["bots", str(game_dir)])
+        args = ["bots", str(game_dir)]
+        if seeds is not None:
+            args.extend(["--runs", str(seeds)])
+        _, result, raw = await self._rjc(game_dir, args)
         diags = result.get("diagnostics", [])
         if "ok" not in result or result.get("error"):
             detail = str(result.get("error") or raw[-2000:])
@@ -431,8 +434,12 @@ class DslEngine(Engine):
                + (f"，{len(diags) - errors} 条警告" if len(diags) > errors else "") + ("；已到时间上限，部分对局未跑" if summary["truncated"] else ""))
         if diags:
             log += "\n" + "\n".join(_diag_line(d) for d in diags[:20])
+        details = {"bots": summary}
+        if seeds is not None:
+            details["balance"] = {key: result.get(key) for key in
+                                  ("strategies", "states", "entityProperties", "settledSeconds", "truncated")}
         return BuildResult(result["ok"], "bots", log, error_code=None if result["ok"] else "DSL_BOTS_FAILED",
-                           diagnostics=diags, details={"bots": summary}, usage={"processes": 1})
+                           diagnostics=diags, details=details, usage={"processes": 1})
 
     async def export(self, game_dir: Path, target: str | None = None) -> BuildResult:
         if target == "godot":

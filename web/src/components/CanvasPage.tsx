@@ -15,7 +15,7 @@ import {
   newId, nodeSummary, normalizeRect, organize, outputAnchor, pendingChanges, pendingCount, projectGameNode,
   rememberRemoved, screenToWorld, snapMove, starterGraph, syncPrompt, unionRects, zoomAt,
 } from '../canvas'
-import type { AlignMode, Diff, Guide, Pending, Rect } from '../canvas'
+import type { AlignMode, Diff, Guide, Pending, Rect, WrittenBindings } from '../canvas'
 import { CanvasSaver, canvasRunProgress, draftKey, hasDesignEdits, mergeDocuments, readDrafts, same, type CanvasDraft, type MergeChoices, type MergeConflict, type SaveState } from '../canvas-reliability'
 import { RUN_STATUS_LABEL } from '../feed'
 import { appendGraph, findCanvasNodes, mergeExtraction, refreshRuleReferences, viewportNodes, type CanvasFilter } from '../canvas-workbench'
@@ -32,7 +32,7 @@ import { useCanvasExecution } from './useCanvasExecution'
 import { canvasProblems, dependencyIsRunning } from '../canvas-diagnostics'
 import type {
   CanvasCompile, CanvasDoc, CanvasDraftNode, CanvasEdge, CanvasExtract, CanvasModelPolicy, CanvasNode, CanvasNodeData, CanvasNodeType, CanvasProposal, CanvasViewport,
-  AttachmentRef, GameQuality, Project, Run, RunMode, Skill, TeamProfile, WorkflowMode,
+  AttachmentRef, GameQuality, Project, Run, RunMode, Skill, TeamProfile, WorkflowMode, WorkflowStep,
 } from '../types'
 import { engineShort, engineerFor, useToast, type Tab } from '../ui'
 import Modal from './Modal'
@@ -200,7 +200,7 @@ type RunOptions = {
   skillIds?: string[]
   quality?: GameQuality
   workflow?: WorkflowMode
-  workflowSteps?: string[]
+  workflowSteps?: WorkflowStep[]
   knowledgeEnabled?: boolean
   reviewPlan?: boolean
 }
@@ -244,6 +244,7 @@ function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps
     return () => media.removeEventListener('change', change)
   }, [])
   const [checkRequest, setCheckRequest] = useState(0), [checking, setChecking] = useState(false)
+  const [balanceRequest, setBalanceRequest] = useState(0)
   const [focusMode, setFocusMode] = useState(true)
   const [sideVisibility, setSideVisibility] = useState<'auto' | 'open' | 'closed'>('auto')
   const sideOpen = sideVisibility === 'open' || (sideVisibility === 'auto' && !focusMode)
@@ -1132,11 +1133,11 @@ function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps
 
   // --- 读取游戏 / 模板 -----------------------------------------------------------------------------
   const requestExtract = () => void extract()
-  async function extract() {
+  async function extract(numericOnly = false) {
     if (tracked.size) { setNotice({ text: '请等待当前执行完成，再从游戏增量读取' }); return }
     setBusy('extract')
     try {
-      const result = await api.extractCanvas(project.id, modelPolicy)
+      const result = await api.extractCanvas(project.id, modelPolicy, numericOnly)
       setExtractChoices({}); setCleanDependencies(true); setExtraction(result)
     } catch (e) {
       setNotice({ text: '从游戏读取失败：' + errMsg(e) })
@@ -1253,19 +1254,20 @@ function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps
   const pending = useMemo(() => pendingChanges({ version: 1, ...doc }), [doc])
   const pendingTotal = pendingCount(pending)
   const dirtyOf = useMemo(() => Object.fromEntries(pending.flatMap(p => p.kind === 'node' ? [[p.node.id, p.diffs.length]] : [])), [pending])
-  /** 把关联源码的数值直接写入游戏，返回写入成功的新锚点与失败原因。 */
-  async function writeDirect(snapshot: CanvasDoc, expectedRevision: string | null): Promise<{ anchors: Record<string, string>; failures: string[] }> {
+  async function writeDirect(snapshot: CanvasDoc, expectedRevision: string | null) {
     const direct = directChanges(pendingChanges(snapshot))
-    const anchors: Record<string, string> = {}
+    const anchors: WrittenBindings = {}
     const failures: string[] = []
     if (!direct.length) return { anchors, failures }
-    const result = await api.applyCanvas(project.id, direct.map(({ id, file, anchor, kind, value }) => ({ id, file, anchor, kind, value })),
+    const result = await api.applyCanvas(project.id, direct,
       `画布数值同步（${direct.length} 项）`, expectedRevision)
       .catch(e => { if ((e as { status?: number }).status === 409) saver.blockConflict(e); throw e })
     for (const r of result.results) {
-      if (r.ok && r.anchor) anchors[r.id] = r.anchor
+      if (r.ok && r.binding) anchors[r.id] = r.binding
+      else if (r.ok && r.anchor) anchors[r.id] = r.anchor
       else failures.push(r.error ?? '写入失败')
     }
+    if (result.preview_error) failures.push('源码已写入，预览构建失败：' + result.preview_error)
     return { anchors, failures }
   }
   /** 工程台的「直写」：只写入可直写的数值，其余改动继续留在待同步里。 */
@@ -1572,6 +1574,8 @@ function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps
   ]
 
   const projectActions = <>
+    {project.engine === 'dsl' && <button disabled={!!busy} onClick={() => void extract(true)}><SlidersHorizontal size={14} />读取 DSL 数值</button>}
+    {project.engine === 'dsl' && <button onClick={() => { setFocusMode(false); openPanel('inspect'); setBalanceRequest(n => n + 1) }}><Gamepad2 size={14} />平衡性试玩</button>}
     {!!doc.nodes.length && (focusMode || mobileCommands) && <button disabled={!!busy} onClick={requestExtract}>
       {busy === 'extract' ? <LoaderCircle size={14} className="spin" /> : <Download size={14} />}从游戏读取</button>}
     <button className="cv-check-toolbar" disabled={checking || !doc.nodes.some(n => n.type !== 'note' && !isGenerationNode(n))} onClick={() => setCheckRequest(v => v + 1)}><ListChecks size={14} />{checking ? '正在检查…' : '检查画布'}</button>
@@ -1757,7 +1761,7 @@ function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps
             <div className="cv-start-actions cv-ui">
               {loadBrief && gameAction}
               <button onClick={startCreationGraph}><Workflow size={15} />创建创作工作流</button>
-              <button disabled={!!busy} onClick={extract}><Download size={14} />从游戏读取</button>
+              <button disabled={!!busy} onClick={requestExtract}><Download size={14} />从游戏读取</button>
               <button onClick={startFromTemplate}><ListChecks size={14} />规则模板</button>
               {!loadBrief && gameAction}{uploadAction}
             </div>
@@ -1833,6 +1837,7 @@ function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps
           </div>
         )}
         {panel === 'inspect' ? <CanvasInspector project={project} doc={fullDoc()} edit={updateNode} sourceState={`${watch.version}:${watch.pending}:${watch.running}`} sourcePending={watch.pending || !!watch.running} node={selection.size === 1 ? byId.get([...selection][0]) : undefined}
+          balanceRequest={balanceRequest} designPending={pendingTotal > 0}
           edge={doc.edges.find(e => e.id === selectedEdge)} update={editNode} updateEdge={changeEdge} reconnect={reconnectEdge} clearRoute={id => mutate(d => ({ ...d, edges: d.edges.map(e => e.id === id ? { ...e, points: [] } : e) }))} locate={locateNode}
           dependency={(from,to) => { const error = connectionError(docRef.current.nodes,docRef.current.edges,from,to,'dependency'); if (error) { toast(error); return } mutate(d => ({ ...d,edges:[...d.edges,{id:newId('e'),from,to,kind:'dependency'}] })) }}
           compile={() => compileSaved(docRef.current.nodes.filter(n => n.type !== 'note').map(n => n.id))} flush={flushSave} restore={restoreCanvasVersion} />
@@ -2076,7 +2081,7 @@ function SyncDialog({ project, pending, busy, onCompile, onClose, onSync }: {
   const [skillIds, setSkillIds] = useState<string[]>([])
   const [quality, setQuality] = useState<GameQuality>(selectableQuality(project.quality))
   const [workflow, setWorkflow] = useState<WorkflowMode>('auto')
-  const [workflowSteps, setWorkflowSteps] = useState<string[]>(['viewer'])
+  const [workflowSteps, setWorkflowSteps] = useState<WorkflowStep[]>(['viewer'])
   const [knowledge, setKnowledge] = useState(false)
   const [reviewPlan, setReviewPlan] = useState(false)
   const [teams, setTeams] = useState<TeamProfile[]>([])
@@ -2088,7 +2093,7 @@ function SyncDialog({ project, pending, busy, onCompile, onClose, onSync }: {
   const availableTeams = teams.filter(team => team.enabled && team.engine === project.engine)
   const availableSkills = skills.filter(skill => skill.enabled && (!skill.engines.length || skill.engines.includes(project.engine)))
   const toggleSkill = (id: string) => setSkillIds(current => current.includes(id) ? current.filter(item => item !== id) : [...current, id])
-  const toggleStep = (id: string) => setWorkflowSteps(current => current.includes(id) ? current.filter(item => item !== id) : [...current, id])
+  const toggleStep = (id: WorkflowStep) => setWorkflowSteps(current => current.includes(id) ? current.filter(item => item !== id) : [...current, id])
   const invalid = workflow === 'custom' && !workflowSteps.length
 
   useEffect(() => {
@@ -2147,8 +2152,8 @@ function SyncDialog({ project, pending, busy, onCompile, onClose, onSync }: {
             </label>
           </div>
           {workflow === 'custom' && <div className="cv-sync-steps" role="group" aria-label="自定义制作步骤">
-            {[['design', '设计规格'], ['model', project.production_route === 'html' ? '程序化 3D 模型' : '3D 模型'],
-              ['viewer', 'HTML 展示'], ['audio', '音频模块']].map(([id, label]) => <label key={id} className="cv-check">
+            {([['design', '设计规格'], ['model', project.production_route === 'html' ? '程序化 3D 模型' : '3D 模型'],
+              ['viewer', 'HTML 展示'], ['audio', '音频模块']] as const).map(([id, label]) => <label key={id} className="cv-check">
               <input type="checkbox" checked={workflowSteps.includes(id)} onChange={() => toggleStep(id)} />{label}
             </label>)}
           </div>}

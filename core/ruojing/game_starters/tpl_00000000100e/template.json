@@ -1,0 +1,105 @@
+{
+  "schema_version": 1,
+  "id": "tpl_00000000100e",
+  "created_at": "2026-11-30T00:00:00+08:00",
+  "name": "冰湖滑行",
+  "description": "在冰面持续滑到岸边或旗标，计算停靠位置并在 14 步内抵达。",
+  "instructions": "lake 描述固定冰面，滑行在遇岸或抵达旗标时停止。调整地图后用真实方向输入复核。",
+  "tags": [
+    "滑行益智"
+  ],
+  "customizations": [],
+  "engine": "web",
+  "dimension": "2d",
+  "source": {
+    "kind": "builtin",
+    "project_id": "ruojing-builtins",
+    "project_name": "若境内置游戏模板",
+    "version_id": "tpl_00000000100e",
+    "run_id": null,
+    "revision": "447e1ca67796ca4cd137387c17039dde7de0777020c1c0a0cf86efc92663eb26",
+    "accepted": false
+  },
+  "files": {
+    "DESIGN.md": {
+      "hash": "f55cb638290f64cf562f51b39a02d5432236ce9f17cc62519a01e28430c0c8b3",
+      "size": 471
+    },
+    "PLAN.md": {
+      "hash": "f9d59f5238531b8afa31c2cfa1f20c349bb245040515226064dad04027e411d1",
+      "size": 534
+    },
+    "STYLE.md": {
+      "hash": "6c343af1dec2cb713b84456517ef638136b533ff77a92015b993cec9f03c4146",
+      "size": 163
+    },
+    "assets/skater.svg": {
+      "hash": "8bcb737677f456c327c2af906b5ab2c339a55cf0bc172ec79308e11bdc50f122",
+      "size": 940
+    },
+    "game-assets.json": {
+      "hash": "4f4f06f8a0ae68fc3c193cfabc0d632a78d0494647744bbc19f9681199fe6196",
+      "size": 491
+    },
+    "game-design.json": {
+      "hash": "c063c3dc5bfa21344a82ae7e19ed8c1c76a4f5c59c921a90aa5413f87d12cb77",
+      "size": 884
+    },
+    "index.html": {
+      "hash": "794f9f2c77dee7ea358b48fde7d5cab0a7a05f0001b677702f3a457087c37b65",
+      "size": 705
+    },
+    "playtests/strategies.json": {
+      "hash": "b4b1aab8a7a15889d54a8135e02b97873caf70e6dcf1bb80beb5ce30d21d5648",
+      "size": 2668
+    },
+    "src/main.js": {
+      "hash": "7a7e426895647f4a7ce62dc07c3f7eea73855080943ac22de72c38269c5f058a",
+      "size": 2566
+    },
+    "style.css": {
+      "hash": "317fe8fbd0c3db3e7e938949691d7ceb5dc52ad90f7c2d20d423a812c21af2a6",
+      "size": 1035
+    },
+    "tuning.json": {
+      "hash": "aa868962a7acb80144e89cd268377374528da1f0de65ca836c34dd0cd8347976",
+      "size": 497
+    },
+    "vendor/ruojing-production.js": {
+      "hash": "01cbbb9146b3a8175954e507664e047d086b0ccc1e2c584ab178e682f2cd4dff",
+      "size": 4880
+    },
+    "vendor/ruojing-starters/game.css": {
+      "hash": "709663d15476fc1c355d172bceaed95a270e69f4b657b6c57febaf7efe44c772",
+      "size": 3902
+    },
+    "vendor/ruojing-starters/game.js": {
+      "hash": "034da3de52a47046e298e079243239231edec2ca6784e9f7c5e0ff6f9f59105e",
+      "size": 5453
+    }
+  },
+  "skills": [],
+  "entry": "index.html",
+  "cover": {
+    "hash": "4b27ed6a63d061c80af1d6a1f0f13aac99b0d04097ae16cd88af6289d1f626c7",
+    "size": 19014
+  },
+  "controls": "方向键或触摸箭头选择滑行方向。",
+  "translations": {
+    "en": {
+      "name": "Ice Drift",
+      "description": "Slide until you hit the bank or the flag. Reach the flag within 14 moves.",
+      "controls": "Use arrow keys or tap an arrow to choose a direction."
+    }
+  },
+  "playtests": {
+    "desktop": {
+      "hash": "1cc7d36e31f799584529fa2bf1b330104b449e8f06ec200f6c36856aaea023c3",
+      "size": 1878
+    },
+    "mobile": {
+      "hash": "4cd31f8f57fd26cbc7213ced8557922a90a984ba84ae7a9bfe48929ab12f62b9",
+      "size": 1889
+    }
+  }
+}

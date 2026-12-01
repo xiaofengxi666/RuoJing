@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Download, LoaderCircle, Search } from 'lucide-react'
 import type { CoverChoice, Project } from '../types'
 import { errMsg } from '../api'
-import { downloadGallery, hasWebDelivery, publicationInfo, type GalleryGame, type PublicationInfo } from '../publishing'
+import { downloadGallery, hasWebDelivery, publicationInfo, publicationIssues, type GalleryGame, type PublicationInfo } from '../publishing'
 import CoverPicker from './CoverPicker'
 import Modal from './Modal'
 import './publishing.css'
@@ -27,7 +27,7 @@ export default function GalleryDialog({ projects, onClose }: { projects: Project
   const choices = Object.values(selected)
   const webProjects = projects.filter(hasWebDelivery)
   const visible = webProjects.filter(project => project.name.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()))
-  const ready = choices.length > 0 && choices.every(item => item.info && !item.error && !item.info.issues.length && (item.scope === 'full' || item.info.trial))
+  const ready = choices.length > 0 && choices.every(item => item.info && !item.error && !publicationIssues(item.info, item.scope).length && (item.scope === 'full' || item.info.trial))
 
   const check = (project: Project) => {
     const request = ++sequence.current
@@ -106,8 +106,8 @@ export default function GalleryDialog({ projects, onClose }: { projects: Project
               <option value="full">完整游戏免费公开</option>
             </select></label>
             <label>公开简介（选填）<textarea aria-label={`${item.project.name}的公开简介`} placeholder="告诉朋友怎么玩、有什么乐趣" value={item.description} rows={2} maxLength={600} onChange={event => change(item.project.id, { description: event.target.value })}/></label>
-            {!item.info.issues.length && <CoverPicker compact pid={item.project.id} name={item.project.name} revision={item.info.current_revision} value={item.cover} onChange={cover => change(item.project.id, { cover })}/>}
-            {item.info.issues.map(issue => <p className="job-error" key={issue}>{issue}</p>)}
+            {!publicationIssues(item.info, item.scope).length && <CoverPicker compact pid={item.project.id} name={item.project.name} revision={item.info.current_revision} value={item.cover} onChange={cover => change(item.project.id, { cover })}/>}
+            {publicationIssues(item.info, item.scope).map(issue => <p className="job-error" key={issue}>{issue}</p>)}
           </> : item.error ? <p className="job-error" role="alert">{item.error}</p> : <p role="status">正在检查作品版本…</p>}
           <div className="gallery-entry-actions"><button type="button" className="text-button" onClick={() => check(item.project)}>重新检查</button><button type="button" className="text-button" aria-label={`移除：${item.project.name}`} onClick={() => remove(item.project.id)}>移出画廊</button></div>
         </fieldset>)}

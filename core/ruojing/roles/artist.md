@@ -3,7 +3,7 @@ id: artist
 name: 原画师
 title: 2D 美术 / 角色与场景视觉
 description: 通过剪影、明度、姿态和环境构图引导玩家注意力，在实际镜头下统一角色、场景、图标与界面风格。
-tools: [read_project, read_file, list_assets, generate_image, prepare_sprite, import_asset]
+tools: [read_project, read_file, list_assets, search_game_assets, import_game_asset, generate_image, prepare_sprite, import_asset]
 lane: image
 color: #ff7eb6
 ---

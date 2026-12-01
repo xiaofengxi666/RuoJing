@@ -3,10 +3,12 @@ goes back to the producer for a recovery plan, QA findings flow back as fix task
 rounds, and the producer writes the hand-off. Experts share run-scoped team notes while they work."""
 import asyncio
 import json
+import re
 import traceback
 from collections import OrderedDict
 from contextlib import nullcontext
 from dataclasses import replace
+from pathlib import Path
 
 from .. import godot_staging
 from ..events import now
@@ -25,7 +27,10 @@ from ..verification import (TOOLS as VERIFICATION_TOOLS, assert_revision, outdat
 from ..pricing import summarize_calls
 from ..run_status import ACTIVE, EXECUTING, TERMINAL
 from ..model_policy import CANVAS_MODEL_TIERS
+from .adapters import CLI_RUNTIMES, get_runtime
 from .task_worker import TaskSpec, TaskWorker
+from .agent_delivery import game_contract, verify_agent_delivery
+from ..game_production import SUPPORT as PRODUCTION_SUPPORT, TYPES as PRODUCTION_MEDIA, production_results
 from .budget import RunBudgetPause, RunTokenBudget
 from .harness import HarnessSnapshot, digest as harness_digest, runtime_fingerprint
 from .failures import ids_for_tasks, issue_identity, refresh as refresh_failures
@@ -34,11 +39,11 @@ from .scheduler import TERMINAL as TASK_TERMINAL, check_graph, dependency_satisf
 from .routing import CAPACITY_FAILURES, needs_escalation, plan_route
 from .workflows import (
     CAPABILITY_LABELS, default_plan, direct_plan, is_model_asset_request as _is_model_asset_request,
-    is_presentation_request as _is_presentation_request, model_asset_plan as _model_asset_plan,
+    is_presentation_request as _is_presentation_request, model_asset_plan as _model_asset_plan, needs_web_planning,
     requires_reference_model as _requires_reference_model, workflow_plan as _workflow_plan,
 )
 from .production_routes import blender_criterion, blender_model_task, route_task_error
-from .creation_policy import (CLI_RUNTIMES, GenerationOptions, assignable_experts, constrain_plan, creator_role,
+from .creation_policy import (GenerationOptions, assignable_experts, constrain_plan, creator_role,
                               role_enabled, selected_roles, validate_runtime_limits, validate_runtime_mode)
 from .tools import ToolContext, ToolFailure, registry
 from .task_approval import TaskApprovalDenied, require_task_approval, start_task_revision
@@ -176,9 +181,10 @@ class Team:
             mode = "team"  # Automatic production shares every team acceptance/recovery gate.
         attached = self._attachments(pid, attachments or [])
         selected_quality = quality if quality is not None else project.get("quality", "high")
-        production = quality_snapshot(selected_quality, self.services.settings, stage=creation_stage, dimension=project["dimension"])
-        if project["engine"] in BROWSER_ENGINES and selected_quality == "ultra" and not (character_stage or verification):
-            if reference := self.services.templates.ultra_reference():
+        production = quality_snapshot(selected_quality, self.services.settings, stage=creation_stage,
+                                      dimension=project["dimension"], engine=project["engine"])
+        if project["engine"] in BROWSER_ENGINES and not (character_stage or verification):
+            if reference := self.services.templates.quality_reference(project["dimension"], selected_quality):
                 production["reference"] = reference
         if team_id and mode != "team":
             raise ValueError("自定义专家团只能用于专家团协作模式")
@@ -223,7 +229,7 @@ class Team:
                 raise ValueError(f"未知的专家：{role}")
             role = self._fit_role(role, project, role_scope)
         fusion = TeamFusionSettings.model_validate(self.services.settings.get("llm.team_fusion", {}))
-        fusion_enabled = fusion.enabled and mode == "team" and runtime == "native" and not verification
+        fusion_enabled = fusion.enabled and mode == "team" and get_runtime(runtime).supports_fusion and not verification
         if fusion_enabled:
             if not fusion.lead_model or not fusion.executor_model:
                 raise ValueError("启用专家团混合模式前，请填写领导模型和执行模型")
@@ -331,6 +337,8 @@ class Team:
             run["acceptance_version"] = 1
             # 计划确认：制作人提交计划后暂停，等用户批准或提出修改意见再执行；目标模式下自动持续执行。
             run["review_plan"] = bool(review_plan) and not bool(goal_mode)
+        elif contract := game_contract(project, run, self.services.storage):
+            run.update(agent_game_gate=1, acceptance=contract)
         run["runtime_settings"] = runtime_settings
         run["steering"] = []
         run.update(runtime_version=1, phase="plan", resume_count=0, session_usage={}, recovery={"replans": 0, "fixes": 0})
@@ -338,6 +346,24 @@ class Team:
             run["production"] = production
             if mode == "team" and role_enabled(run, "playtester"):
                 run["playtest_version"] = 1
+        if run.get("agent_game_gate") or (mode == "team" and creation_stage == "deliver" and not canvas_plan
+                and game_contract(project, {**run, "mode": "agent"})):
+            from .production_routes import route_allows_tool
+            capabilities = {key: self._capability_available(key) for key in PRODUCTION_MEDIA}
+            if (generation_options or {}).get("image") is False or not route_allows_tool(production_route, "generate_image"):
+                capabilities["image"] = False
+            silent = bool(re.search(r"静音游戏|(?:不要|无需|不需要)(?:任何)?(?:声音|音频|音乐和音效)|无声(?:游戏|版本)|"
+                                    r"\b(?:silent game|no audio|without sound)\b", prompt, re.I))
+            if run.get("agent_game_gate") and re.fullmatch(r"(?:继续.*|重试|重新验收|continue|retry)[！!？?\s]*", prompt.strip(), re.I):
+                previous = self.services.storage.run_index.latest_delivery(pid)
+                if previous:
+                    old = self.services.storage.find_run(previous["id"], include_events=False)
+                    silent = old.get("game_production", {}).get("silent", silent)
+            run["game_production"] = dict(version=1, mode=mode, gates=production["gates"],
+                                          capabilities=capabilities, silent=silent)
+            from ..skeletons import select
+            if route := select(self.services, project, run):
+                run["remix_route"] = route
         self._leases[run["id"]] = RunLease(rollout_dir(self.services.storage, pid, run["id"]))
         self.runs[run["id"]] = run
         try:
@@ -870,6 +896,12 @@ class Team:
                 # A queued task must not apply feedback to a version changed before execution.
                 resolve_feedback(self.services.storage, pid, run["iteration_feedback"]["id"])
             if not run.get("base_version_id"):
+                if (run.get("remix_route") or {}).get("kind") == "template":
+                    from ..skeletons import install
+                    install(self.services, run)
+                    route = run["remix_route"]
+                    if route.get("installed"):
+                        self._emit(run, "log", {"level": "info", "message": f'从「{route["name"]}」的可玩版本开始制作'})
                 base = self.services.storage.history.capture(pid, kind="run_start", label="运行前：" + run["prompt"][:100])
                 run["base_version_id"] = base["id"]
                 self._save(run)
@@ -1033,9 +1065,23 @@ class Team:
         if run.get("purpose") == "verification":
             await self._execute_verification(run)
             return
-        self.services.ensure_scaffold(pid)
+        if not (run.get("remix_route") or {}).get("installed"):
+            self.services.ensure_scaffold(pid)
         project = self.services.storage.get_project(pid)
         if run["phase"] == "plan":
+            if policy := run.get("game_production"):
+                store = self.services.storage
+                if PRODUCTION_SUPPORT not in store.list_game_files(pid):
+                    support = Path(__file__).resolve().parents[1] / "engines" / PRODUCTION_SUPPORT
+                    store.write_game_bytes(pid, PRODUCTION_SUPPORT, support.read_bytes())
+                unavailable = [kind for kind, enabled in policy["capabilities"].items()
+                               if not enabled and (kind == "image" or not policy["silent"])]
+                if unavailable and "capability_notice" not in policy:
+                    names = {"image": "图片生成", "music": "音乐生成", "sfx": "音效生成"}
+                    message = ("本轮未启用" + "、".join(names[kind] for kind in unavailable)
+                               + "。优先使用本地素材与 WebAudio，实际降级会记录在工程清单。生成服务可在设置中配置。")
+                    policy["capability_notice"] = message
+                    self._emit(run, "log", {"level": "info", "message": message})
             if canvas_plan := run.get("canvas_plan"):
                 if run.get("team_fusion"):
                     canvas_plan = await self._lead_fixed_plan(run, project, canvas_plan)
@@ -1232,7 +1278,11 @@ class Team:
                 self._set_acceptance(run, plan["acceptance"], steering_revision=revision)
             tasks = [self._planned_task(t, project, run) for t in plan["tasks"]]
         else:
-            if run.get("acceptance_version"):
+            if run.get("agent_game_gate"):
+                contract = dict(run["acceptance"])
+                contract["goal"] = f"{run['prompt'][:950]}\n补充要求（{revision}）：{instructions[:1000]}"
+                self._set_acceptance(run, contract, steering_revision=revision)
+            elif run.get("acceptance_version"):
                 # No revised plan means the new request has not been given verifiable
                 # acceptance. Preserve it explicitly rather than pass the old contract.
                 contract = json.loads(json.dumps(run["acceptance"]))
@@ -1268,7 +1318,7 @@ class Team:
         if previous := run.get("acceptance"):
             run.setdefault("acceptance_history", []).append(dict(contract=previous, steering_revision=steering_revision))
         run["acceptance"] = contract
-        if self.services.storage.get_project(run["project_id"])["engine"] in BROWSER_ENGINES:
+        if not run.get("agent_game_gate") and self.services.storage.get_project(run["project_id"])["engine"] in BROWSER_ENGINES:
             if contract.get("web_coverage") and role_enabled(run, "playtester"):
                 run["playtest_version"] = 1
             else:
@@ -1303,6 +1353,8 @@ class Team:
         if run.get("production_route") == "blender" and run.get("blender_required"):
             if not any(t["status"] == "completed" and t.get("blender_artifacts") for t in run["tasks"]):
                 return "incomplete", "所选 Blender 路线缺少成功的实际建模或导出记录"
+        if run.get("agent_game_gate"):
+            return verify_agent_delivery(self.services.storage, run, active)
         experiences = [t for t in active if t["role"] == "playtester"]
         if run.get("playtest_version"):
             experiences = [t for t in experiences if t["id"] == run.get("final_playtest_id")]
@@ -1342,6 +1394,25 @@ class Team:
                 return "incomplete", "QA 缺少当前工程版本的校验或运行通过记录，请重新验收"
             if error := acceptance_error(run.get("acceptance"), verdict, revision):
                 return "incomplete", error
+        if run.get("game_production") and (run.get("acceptance") or {}).get("scope") == "game":
+            from ..tools.playtest import verify_playtest_files
+            store = self.services.storage
+            revision = store.game_revision(run["project_id"])
+            checksum = contract_hash(run["acceptance"])
+            evidence = {e["id"]: e for task in active for e in task.get("playtests", []) if e.get("revision") == revision
+                        and e.get("run_id") == run["id"] and e.get("contract_hash") == checksum}
+            try:
+                reports = [verify_playtest_files(store, run["project_id"], entry) for entry in evidence.values()]
+            except (KeyError, OSError, TypeError, ValueError) as error:
+                return "incomplete", "成品验收证据失效：" + str(error)
+            quality = production_results(store.game_dir(run["project_id"]), run["game_production"], reports, revision)
+            run["quality_results"] = quality
+            if qa_tasks:
+                verdict = qa_tasks[-1]["qa"]
+                verdict["acceptance_results"] = [r for r in verdict.get("acceptance_results", [])
+                                                 if not r["id"].startswith("production_")] + quality
+            if missing := [row["detail"] for row in quality if row["status"] != "passed"]:
+                return "incomplete", "；".join(missing)
         return "completed", ""
 
     def _producer_agent(self, run, project, role, ctx, *, focus="", purpose="task"):
@@ -1373,7 +1444,10 @@ class Team:
                      instructions=run["prompt"] + "\n在当前项目引擎内完成必要的设计、场景、模型和代码；"
                      "生成能力按用户开关使用，完成后自行校验和运行。"),
             ], acceptance=fallback_contract(run["prompt"], project["engine"]))
-        if not previous and run.get("production_route") in {"html", "blender"}:
+        plan_complex_web = (automatic and project["engine"] == "web" and run.get("workflow") == "auto"
+                            and not run.get("character_stage") and needs_web_planning(run["prompt"])
+                            and not _is_presentation_request(run["prompt"]))
+        if not previous and not plan_complex_web and run.get("production_route") in {"html", "blender"}:
             route = run["production_route"]
             presentation = _is_presentation_request(run["prompt"])
             if project["engine"] == "web" and (run.get("workflow") != "default" or presentation):
@@ -1382,7 +1456,7 @@ class Team:
             if _is_model_asset_request(run["prompt"]):
                 plan = _workflow_plan(project, run["prompt"], ["model"], route)
             else:
-                plan = default_plan(project, run["prompt"])
+                plan = default_plan(project, run["prompt"], production=run.get("game_production"))
                 if project["engine"] == "web":
                     plan["acceptance"] = direct_plan(project, run["prompt"], presentation=False, production_route=route)["acceptance"]
                 else:
@@ -1405,7 +1479,7 @@ class Team:
             self._set_route(run, "team", "按所选制作方式安排标准步骤")
             return plan
         if not previous and run.get("workflow") == "default":
-            plan = default_plan(project, run["prompt"])
+            plan = default_plan(project, run["prompt"], production=run.get("game_production"))
             if "acceptance" not in plan:
                 plan["acceptance"] = {"goal": run["prompt"][:2000], "scope": "game",
                                        "criteria": [{"id": "build_validate", "description": "工程校验成功",
@@ -1426,7 +1500,7 @@ class Team:
             return plan
         # 实验开关：自动安排的 Web 需求由网页工程师直接制作，省去制作人规划和文档交接，试玩与 QA 照常执行。
         # 指定专家团、角色阶段和要求真实模型的需求仍交给制作人规划；未完成时按原规则升级并重新规划。
-        if (automatic and not previous and project["engine"] == "web" and not run.get("team_id")
+        if (automatic and not previous and not plan_complex_web and project["engine"] == "web" and not run.get("team_id")
                 and not run.get("character_stage") and not _requires_reference_model(run["prompt"])
                 and (run.get("runtime_settings") or {}).get("auto_direct_web")):
             self._set_route(run, "focused", "自动安排：Web 需求由网页工程师直接制作，保留实际试玩与最终验收")
@@ -1444,6 +1518,8 @@ class Team:
                  "若用户只要求角色/道具/模型资产或 HTML 3D 展示，不得扩展成完整游戏，不得无依据安排音效、动作、特效或试玩；"
                  "严格遵循用户锁定的制作方式与生成开关；项目引擎内制作时直接使用当前引擎，允许的生成资产也导入当前工程。"
                  "不能用基础体低模冒充高保真角色。")
+        if plan_complex_web:
+            brief += "\n明确关卡间状态、规则与资产交接，按需要选关卡、数值或美术专家。规则型网页用真实规则模块复验通关、失败与边界，再独立试玩。"
         if run.get("review_plan"):
             brief += ("\n\n本次计划会先交给用户确认再执行。若存在会显著改变方案的关键取舍（如核心玩法、美术风格、操作方式），"
                       "可在 questions 中提出最多 3 个选择题，每题 2–4 个选项并标出 recommended，计划按推荐项制定；"
@@ -1471,7 +1547,7 @@ class Team:
         if not plan:
             self._emit(run, "log", {"level": "warning", "message": "制作人未提交计划，使用默认流程"})
             plan = (await self._plan(run, project) if run.get("production_route") in {"html", "blender"}
-                    else default_plan(project, run["prompt"]))
+                    else default_plan(project, run["prompt"], production=run.get("game_production")))
             if profile := run.get("context", {}).get("team"):
                 allowed = {member["role"] for member in profile["members"]}
                 engineer = engineer_for(project["engine"])
@@ -1523,6 +1599,8 @@ class Team:
                 updated["decision_ids"] = list(dict.fromkeys(decision_ids))
             if owned := [*task.get("owned_files", []), *refinement.get("owned_files", [])]:
                 updated["owned_files"] = list(dict.fromkeys(owned))
+            if not task.get("skill_ids") and refinement.get("skill_ids"):
+                updated["skill_ids"] = refinement["skill_ids"]
             tasks.append(updated)
         from ..tools.builtin import PlannedTask, _artifact_clash
         if _artifact_clash(ctx, [PlannedTask.model_validate({**proposed[task["id"]],
@@ -1541,7 +1619,7 @@ class Team:
         return next((identity for identity in run["expert_roles"] if "write_file" in self._roles(run)[identity].tools),
                     run["expert_roles"][0])
 
-    def _ensure_selected_checks(self, run, tasks, taken=(), *, polish=False):
+    def _ensure_selected_checks(self, run, tasks, taken=(), *, polish_engineer=None):
         """Keep automatic reviewers inside the explicitly selected team."""
         qa = role_enabled(run, "qa")
         if qa:
@@ -1554,8 +1632,8 @@ class Team:
             run["final_qa_id"] = placeholder["id"]
         else:
             return
-        if polish and role_enabled(run, "web_engineer"):
-            self._ensure_web_polish(run, tasks)
+        if polish_engineer and role_enabled(run, polish_engineer):
+            self._ensure_web_polish(run, tasks, polish_engineer)
         self._ensure_playtest(run, tasks, taken)
         if not qa:
             tasks.remove(placeholder)
@@ -1604,7 +1682,8 @@ class Team:
         if run.get("production_route") == "blender" and any(t["role"] == "modeler" for t in tasks):
             run["blender_required"] = True
         check_graph(tasks)
-        self._ensure_selected_checks(run, tasks, polish=True)
+        polish_engineer = engineer_for(project["engine"]) if project["engine"] in BROWSER_ENGINES else None
+        self._ensure_selected_checks(run, tasks, polish_engineer=polish_engineer)
         run.update(tasks=tasks, phase="tasks")
         run.pop("proposal", None)
         self._emit(run, "plan.created", {"summary": run["plan_summary"], "tasks": tasks})
@@ -1870,10 +1949,10 @@ class Team:
             system += "\n本次未选择独立体验官。由你自行调用 play_game 和 review_playtest 收集当前版本的交互与截图证据，再提交 report_qa；不能把未验证的项目标为通过。"
         brief = self._brief(run, task)
         reopen = task.get("session_resume")
-        if run.get("runtime") == "jiuwenswarm" and reopen:
+        if reopen and get_runtime(run.get("runtime", "native")).reopen_with_context:
             reopen = {**reopen, "previous_result": task.get("result", ""),
                       "artifacts": task.get("artifacts", []), "changes": task.get("changes", [])}
-        max_steps = run.get("production", {}).get("max_steps", int(run.get("runtime_settings", {}).get("max_steps", 24)))
+        max_steps = run.get("production", {}).get("max_steps", int(run.get("runtime_settings", {}).get("max_steps") or 24))
         if task.get("peer_review"):
             system += "\n\n本次职责覆盖普通制作职责：仅独立交叉复核已完成产出，禁止修改工程。先读取下列范围的当前源码，按关注点提交 report_peer_review；不另写设计文件、不执行最终 QA。"
             brief += "\n\n# 冻结的互评范围与先前问题\n" + json.dumps(task["review_scope"], ensure_ascii=False)
@@ -1929,8 +2008,7 @@ class Team:
 
     def _session_options(self, run, ctx, owner=None):
         runtime = run.get("runtime", "native")
-        field = {"codex": "codex_thread_id", "claude_code": "claude_code_session_id",
-                 "deepseek_harness": "deepseek_harness_session_id"}.get(runtime)
+        field = get_runtime(runtime).session_field
         if not field:
             return {"runtime": runtime}
         if owner is None:
@@ -2286,6 +2364,8 @@ class Team:
             from ..providers import image
             provider = self.services.settings.get("image.default")
             return provider in image.PROVIDERS and image.create(provider, self.services.settings).configured()
+        if name in {"music", "sfx"}:
+            return bool(self.services.settings.get(f"game_audio.{name}.base_url"))
         return False
 
     def _planned_task(self, task: dict, project: dict, run: dict | None = None) -> dict:
@@ -2384,6 +2464,9 @@ class Team:
             ctx.state["visual_baselines"] = baselines
         if production := run.get("production"):
             ctx.state["production"] = production
+        if policy := run.get("game_production"):
+            if (run.get("acceptance") or {}).get("scope", "game") == "game":
+                ctx.state["game_production"] = policy
         if profile := run.get("context", {}).get("team"):
             ctx.state["allowed_roles"] = [member["role"] for member in profile["members"]]
         if run.get("expert_roles") is not None:

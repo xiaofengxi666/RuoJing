@@ -1,0 +1,62 @@
+{
+  "seed": 42,
+  "routes": [
+    {
+      "name": "reference",
+      "actions": [
+        {
+          "type": "restart",
+          "price": 4
+        },
+        "sail",
+        "sail",
+        "purchase",
+        "sail"
+      ],
+      "repetitions": [
+        1,
+        1,
+        1,
+        1,
+        6
+      ],
+      "expect": {
+        "phase": "complete",
+        "checkpoint.freight": 11,
+        "freight.balance": 16
+      }
+    },
+    {
+      "name": "weak",
+      "actions": [
+        "sail",
+        "purchase",
+        "sail"
+      ],
+      "repetitions": [
+        2,
+        1,
+        6
+      ],
+      "expect": {
+        "phase": "complete",
+        "checkpoint.freight": 10,
+        "checkpoint.saving": 11
+      }
+    },
+    {
+      "name": "idle",
+      "actions": [
+        "wait"
+      ],
+      "repetitions": [
+        120
+      ],
+      "expect": {
+        "phase": "dock",
+        "rows.length": 0,
+        "freight.balance": 2
+      }
+    }
+  ]
+}

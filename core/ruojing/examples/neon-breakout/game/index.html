@@ -3,22 +3,40 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>霓虹打砖块</title>
+  <meta name="theme-color" content="#0b1026">
+  <title>霓虹弹球：怪潮突围</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <canvas id="game" aria-label="霓虹打砖块游戏画面"></canvas>
-  <div class="hud">
-    <span>关卡 <strong id="level">1</strong></span>
-    <span>得分 <strong id="score">0</strong></span>
-    <span>生命 <strong id="lives">3</strong></span>
-    <button id="sound" type="button" aria-label="切换音效">🔊</button>
-    <button id="pause" type="button" aria-label="暂停">⏸</button>
+  <canvas id="game" aria-label="霓虹弹球怪潮突围游戏画面"></canvas>
+  <div class="hud" inert>
+    <span class="stat">关卡 <strong id="level">1</strong></span>
+    <span class="stat">波次 <strong id="wave">1/3</strong></span>
+    <span class="stat">得分 <strong id="score">0</strong></span>
+    <span class="stat combo-stat">连击 <strong id="combo">0</strong></span>
+    <span class="stat lives">生命 <strong id="lives">3</strong><span id="pips" class="pips" aria-hidden="true"></span></span>
+    <button id="sound" type="button" aria-label="音效" aria-pressed="true" title="音效">🔊</button>
+    <button id="pause" type="button" aria-label="暂停" title="暂停">⏸</button>
+    <button id="restart" type="button" aria-label="重新开始" title="重新开始">↻</button>
   </div>
-  <div id="overlay" class="overlay">
-    <h1 id="title">霓虹打砖块</h1>
-    <p id="message">← → / A D 或拖动屏幕移动挡板，空格或点击发球。击碎全部砖块进入下一关。</p>
-    <button id="start" type="button">开始游戏</button>
+  <div id="bossHud" class="boss-hud" hidden>
+    <div class="boss-copy"><strong>风暴核心</strong><span id="bossHealthText">0 / 0</span></div>
+    <div class="boss-track"><div id="bossHealth" class="boss-fill"></div></div>
+  </div>
+  <p id="status" class="sr-only" role="status"></p>
+  <div id="overlay" class="overlay" role="dialog" aria-modal="true" aria-labelledby="title" aria-describedby="message">
+    <div class="panel">
+      <div class="spectrum" aria-hidden="true"></div>
+      <h1 id="title">霓虹弹球：怪潮突围</h1>
+      <p id="message">拖动挡板接住弹球，清掉两波怪潮，强化弹球后迎战风暴核心。</p>
+      <div class="legend" aria-hidden="true">
+        <span><i style="--c:#3ee6c4"></i>1 击</span>
+        <span><i style="--c:#b18cff"></i>2 击</span>
+        <span><i style="--c:#ff7a6b"></i>3 击</span>
+      </div>
+      <div id="upgradeChoices" class="upgrade-choices" hidden aria-label="选择波间强化"></div>
+      <button id="start" type="button">开始游戏</button>
+    </div>
   </div>
   <script type="module" src="src/main.js"></script>
 </body>

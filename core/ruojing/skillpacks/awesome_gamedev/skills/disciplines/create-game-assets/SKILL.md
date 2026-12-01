@@ -5,6 +5,8 @@ description: Plan, generate, source, normalize, and validate cohesive visual gam
 
 # Create Game Assets
 
+> Adapted for RuoJing's project tools, asset handoff, and runtime review.
+
 Turn a game's visual intent into a consistent, engine-ready asset set. Treat image generation as
 one production tool inside a controlled pipeline, never as proof that an asset is shippable.
 
@@ -31,13 +33,13 @@ one production tool inside a controlled pipeline, never as proof that an asset i
    small coherent batches; avoid unrelated one-off prompts that drift.
 7. **Normalize deterministically.** Crop, size, anchor, slice, name, compress, and check alpha with
    ordinary image/DCC tools. Never trust generated grids, transparency, seams, pivots, topology,
-   or dimensions without inspection. Use the bundled scripts for raster QA and contact sheets.
+   or dimensions without inspection. Use the RuoJing raster checks below.
 8. **Import with engine-native settings.** Set filtering, mipmaps, pixels-per-unit/world scale,
    color space, compression, sprite slicing, texture types, materials, and collision deliberately.
-   Read the relevant engine skill before editing engine files.
-9. **Validate in context.** Inspect a contact sheet and the actual game at native resolution.
+   Record those settings for the engineer when another role handles integration.
+9. **Validate in context.** Check assets at native scale and in the relevant gameplay scene.
    Check silhouette, scale, animation stability, seams, legibility, palette, collision fit, memory,
-   and compression artifacts. Iterate on the source asset, not only on runtime compensations.
+   and compression artifacts. Fix source asset defects before retesting in the game.
 10. **Record provenance.** Keep the source URL/tool, license or generation note, edit history, and
     restrictions beside the manifest. Preserve embedded provenance metadata when the pipeline can.
 
@@ -56,9 +58,9 @@ one production tool inside a controlled pipeline, never as proof that an asset i
 
 ## Image-generation handoff
 
-When a capable image generation or editing tool is installed, use it for live visual creation. If
-the workspace exposes an `imagegen` skill, read and follow it for the actual generation/edit call;
-this skill owns the game-art brief, constraints, normalization, and acceptance gates.
+Start with `list_assets` when checking for reusable project assets. When `generate_image` is
+available, choose the `purpose` that fits the asset. Pass the approved seed as `reference_asset_id`
+for edits or related variants when the provider supports reference input.
 
 Build prompts from these blocks:
 
@@ -77,25 +79,35 @@ For edits, say both what changes and what stays fixed. Ask for transparent outpu
 tool's native transparency option when available, then verify the alpha channel—prompt wording
 alone does not guarantee transparency.
 
-## Raster QA recipes
+## RuoJing asset checks
 
-Inspect constraints and emit a machine-readable report:
+- Use `prepare_sprite` with the image `asset_id` to remove a solid background or normalize an
+  already transparent sprite. Check the reported output size, transparency, content bounds,
+  foot anchor, and edge contact against the brief. For a fixed canvas set `trim: false` and
+  leave `max_edge` unset. Use `pixel_art: true` for crisp pixel edges. Use the returned asset ID
+  for review and import.
+- Use `view_image` to compare the prepared image against the approved seed and check silhouette,
+  unwanted halos, and frame alignment. For sheets, verify the frame count and grid against the
+  intended layout. For tiles, check seams in an actual repeated layout.
+- For 3D, use the available modeling and export tools, then `review_model` on the exported asset.
+  Keep its review report for the handoff. Check scale, pivot, and materials again in the game.
 
-```bash
-python scripts/asset_report.py assets/player-idle.png \
-  --expect-size 64x64 --require-alpha --max-colors 48 --json
-```
+## Asset handoff
 
-Build a nearest-neighbor contact sheet over a checkerboard:
+Start from the bundled `assets/asset-manifest.json` template. Keep `id` as the logical asset name and
+record the selected library `asset_id` once known. Use `import_asset` for approved assets that need
+to enter the project. Fill `path` and `source_sha256` from its successful result. For existing
+project files, record the verified path and fill library fields when available. Keep the technical
+settings, provenance, and status for the exact asset being used. Leave unavailable fields empty.
+When your role lacks file-write access, include the same fields in the task handoff.
 
-```bash
-python scripts/build_preview_sheet.py output/player/*.png \
-  --out output/player-preview.png --columns 4 --cell-size 192
-```
-
-Run script paths relative to this skill directory, or resolve the installed skill path first.
-Both scripts require Python 3.10+ and Pillow. Install the only dependency with
-`python -m pip install -r scripts/requirements.txt` when it is not already available.
+Give the engineer the gameplay scene or UI state where each imported asset should appear. For Web
+projects, the role assigned to playtest can use `play_game` and `review_playtest` to check loading,
+scale, silhouette, visual readability, and animation in that scene. Check transparent edges over
+light and dark backgrounds where both occur. The role maintaining the manifest records the current
+version's screenshot, playtest evidence ID, or review report in `verification.evidence`. Set
+`in_engine_reviewed` after observing the asset in the current build. Record missing checks and
+their reasons in `verification.notes`.
 
 ## Quality gates
 

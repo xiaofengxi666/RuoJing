@@ -1,0 +1,109 @@
+{
+  "schema_version": 1,
+  "id": "tpl_00000000100b",
+  "created_at": "2026-11-30T00:00:00+08:00",
+  "name": "雾港来信",
+  "description": "一封旧信和一把灯塔钥匙，通向三个关于收信人的结局。",
+  "instructions": "entries 描述故事节点，strings 存放叙事文本。改变节点时同步核对所有 to 和 requires。",
+  "tags": [
+    "分支叙事"
+  ],
+  "customizations": [],
+  "engine": "web",
+  "dimension": "2d",
+  "source": {
+    "kind": "builtin",
+    "project_id": "ruojing-builtins",
+    "project_name": "若境内置游戏模板",
+    "version_id": "tpl_00000000100b",
+    "run_id": null,
+    "revision": "877aa0990b4fdac4144e8e3fe5abcbc53dfc71fc5777ed17553682ff82cfcde1",
+    "accepted": false
+  },
+  "files": {
+    "DESIGN.md": {
+      "hash": "a59f743228ca0c144829a7fd2a8340062e3d72537bfb8f9f673cdd1c8b9126b8",
+      "size": 497
+    },
+    "PLAN.md": {
+      "hash": "0e981662afc3d068c06547d7d783f3c06b5ace48d27a553a6e43c6af2164e35c",
+      "size": 570
+    },
+    "STYLE.md": {
+      "hash": "37a4d28add2f8c0489741a20d890aa1e03be9293c58c6733b047d1e16c19611b",
+      "size": 174
+    },
+    "assets/sealed-letter.svg": {
+      "hash": "3173b574682e704ad5859f4c5463c19abf96f94e5e04a53da90c3265302cec08",
+      "size": 626
+    },
+    "game-assets.json": {
+      "hash": "fd638af55fb10fe5d0f528a503b293ba24fbd9a9d02b7917f070953124ab3da4",
+      "size": 490
+    },
+    "game-design.json": {
+      "hash": "3b9d63506956ca12c8ba682838e9da6050ce49589d244e45bde6d4a385ec87c3",
+      "size": 991
+    },
+    "index.html": {
+      "hash": "84a67f1c11b316f6e54b73b8a6c2248b6b3e207f3f72095d1273bad9b225465f",
+      "size": 674
+    },
+    "playtests/strategies.json": {
+      "hash": "578f21de54382211fd78fa9073e461fc5d06dbc06203e602dae1232edcfc9002",
+      "size": 820
+    },
+    "src/main.js": {
+      "hash": "e92a9e16290c1de3dde684bf12cd1a86c94530433d93029582053bd28eb93984",
+      "size": 5062
+    },
+    "style.css": {
+      "hash": "c64afbd27968b68484188bd23beaf2a625fd75714fa230b75bd3ba7b3d481601",
+      "size": 177
+    },
+    "tuning.json": {
+      "hash": "70e972b3aaeb5e8fb04e1c19f13fa551e581660f98cb9b81238c625e539e83f4",
+      "size": 698
+    },
+    "vendor/ruojing-production.js": {
+      "hash": "01cbbb9146b3a8175954e507664e047d086b0ccc1e2c584ab178e682f2cd4dff",
+      "size": 4880
+    },
+    "vendor/ruojing-starters/game.css": {
+      "hash": "709663d15476fc1c355d172bceaed95a270e69f4b657b6c57febaf7efe44c772",
+      "size": 3902
+    },
+    "vendor/ruojing-starters/game.js": {
+      "hash": "034da3de52a47046e298e079243239231edec2ca6784e9f7c5e0ff6f9f59105e",
+      "size": 5453
+    },
+    "vendor/ruojing-starters/story.js": {
+      "hash": "74c19a5e82df9a8606eaa5cbb3b2c86f9674f3e0eb65ac92ac2677933cc3626b",
+      "size": 2122
+    }
+  },
+  "skills": [],
+  "entry": "index.html",
+  "cover": {
+    "hash": "5b17d0abf1c1692dd52fc2e310acc36f826dd4ec2a8fc62f02edf2cf7e4efa9c",
+    "size": 19044
+  },
+  "controls": "点按选择行动。先查值班簿可开启灯室路线。",
+  "translations": {
+    "en": {
+      "name": "Letters in Fog",
+      "description": "A returned letter and a lighthouse key lead to three endings.",
+      "controls": "Click or tap a choice. Checking the log opens the lantern room route."
+    }
+  },
+  "playtests": {
+    "desktop": {
+      "hash": "ffb2bc920c6049d680dc5f18df19e9e8a286e58691cd20708d4891c63c91c600",
+      "size": 2129
+    },
+    "mobile": {
+      "hash": "7bf12a69c5e52a2fc85db887106cd47c7312b31eb80671b6592196acf6c734dd",
+      "size": 2128
+    }
+  }
+}

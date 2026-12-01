@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "weak": [
+    {"action":"click","label":"在起点水域空转第 1 次","selector":"#north","duration_ms":75,"expect":{"area":"progress","path":"fuel","value":11}},
+    {"action":"click","label":"在起点水域空转第 2 次","selector":"#south","duration_ms":75,"expect":{"area":"progress","path":"fuel","value":10}},
+    {"action":"click","label":"在起点水域空转第 3 次","selector":"#north","duration_ms":75,"expect":{"area":"progress","path":"fuel","value":9}},
+    {"action":"click","label":"在起点水域空转第 4 次","selector":"#south","duration_ms":75,"expect":{"area":"progress","path":"fuel","value":8}},
+    {"action":"click","label":"在起点水域空转第 5 次","selector":"#north","duration_ms":75,"expect":{"area":"progress","path":"fuel","value":7}},
+    {"action":"click","label":"在起点水域空转第 6 次","selector":"#south","duration_ms":75,"expect":{"area":"progress","path":"fuel","value":6}},
+    {"action":"click","label":"在起点水域空转第 7 次","selector":"#north","duration_ms":75,"expect":{"area":"progress","path":"fuel","value":5}},
+    {"action":"click","label":"在起点水域空转第 8 次","selector":"#south","duration_ms":75,"expect":{"area":"progress","path":"fuel","value":4}},
+    {"action":"click","label":"在起点水域空转第 9 次","selector":"#north","duration_ms":75,"expect":{"area":"progress","path":"fuel","value":3}},
+    {"action":"click","label":"在起点水域空转第 10 次","selector":"#south","duration_ms":75,"expect":{"area":"progress","path":"fuel","value":2}},
+    {"action":"click","label":"在起点水域空转第 11 次","selector":"#north","duration_ms":75,"expect":{"area":"progress","path":"fuel","value":1}},
+    {"action":"click","label":"在起点水域空转第 12 次","selector":"#south","duration_ms":75,"expect":{"area":"progress","path":"fuel","value":0}},
+    {"action":"inspect","label":"无效往返导致燃料耗尽","duration_ms":0,"expect":{"area":"ending","path":"phase","value":"lost"}},
+    {"action":"click","label":"重开补满燃料","selector":"#restart","duration_ms":75,"expect":{"area":"restart","path":"fuel","value":12}}
+  ],
+  "idle": [
+    {"action":"wait","label":"无人驾驶时测量船保留燃料","duration_ms":1100,"expect":{"area":"progress","path":"fuel","value":12}},
+    {"action":"inspect","label":"等待下一次有效输入","duration_ms":0,"expect":{"area":"ending","path":"phase","value":"playing"}}
+  ]
+}

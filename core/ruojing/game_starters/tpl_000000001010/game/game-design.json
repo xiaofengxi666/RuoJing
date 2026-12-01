@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "genre_signal": "八向测绘盘、近远焦和不同颜色测绘碑形成三维观察谜题。",
+  "core_fun": "根据方位和近远距离组合操作，在次数内依次完成测绘，不浪费扫描电量。",
+  "outcome": "三碑均定位获胜，测绘仪电量耗尽时结束。",
+  "signature": "目标方向与焦距同时匹配才登记，当前测绘碑即时发光反馈。",
+  "climax": "第三座雪脊碑被登记，测绘台完成全部目标。",
+  "climax_label": "完成丙号雪脊测绘",
+  "failure_conditions": [
+    {
+      "description": "转动后观测仪方向没有更新",
+      "check_id": "primary_input"
+    },
+    {
+      "description": "第三碑成功定位后未立即结束",
+      "check_id": "reach_conclusion"
+    },
+    {
+      "description": "重开仍显示上局已测数量",
+      "check_id": "restore_start"
+    }
+  ],
+  "tuning_ids": [
+    "scanner_capacity",
+    "aim_tolerance",
+    "miss_cost",
+    "aim_response"
+  ]
+}

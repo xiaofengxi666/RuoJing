@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "genre_signal": "退信、潮汐簿和场景选项展示有线索条件的分支叙事。",
+  "core_fun": "读出信封、钥匙和签名的联系，选择先调查或直接赴约，看到不同的送信结局。",
+  "outcome": "线索和最终抉择决定当面交信、留窗或退回，耗尽选择余量则失约。",
+  "signature": "已获得的线索会改变码头和灯室可选行动。",
+  "climax": "确认签名后当面决定如何处理这封退信。",
+  "climax_label": "当面交信结局",
+  "failure_conditions": [
+    {
+      "description": "翻簿取钥匙没有解锁线索",
+      "check_id": "primary_input"
+    },
+    {
+      "description": "按证据行动后不能进入当面交信结局",
+      "check_id": "reach_conclusion"
+    },
+    {
+      "description": "重开仍携带上局线索",
+      "check_id": "restore_start"
+    }
+  ],
+  "tuning_ids": [
+    "required_clues",
+    "decision_limit",
+    "text_size",
+    "preview_locked"
+  ]
+}

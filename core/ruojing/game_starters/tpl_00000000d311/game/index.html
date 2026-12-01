@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#1d2823">
+  <title>山间邮差</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="./style.css">
+  <script type="module" src="./src/main.js"></script>
+</head>
+<body>
+  <main class="game">
+    <header class="masthead">
+      <div class="postmark" aria-hidden="true"></div>
+      <div>
+        <h1>山间邮差</h1>
+        <p>骑过山脊和溪桥，赶在收工前送完今天的信。</p>
+      </div>
+      <button id="sound" class="sound" type="button" aria-pressed="false">声音关</button>
+    </header>
+    <div class="layout">
+      <section class="map" aria-label="山村地图">
+        <canvas id="map" width="1100" height="700" tabindex="-1" aria-label="山村地图"></canvas>
+        <div id="intro" class="overlay">
+          <div class="letter">
+            <h2>赶在日落前</h2>
+            <p id="brief"></p>
+            <p class="tip">路口选方向。泥地近路上，等冲刺按钮亮起再按。</p>
+            <button id="start" class="primary" type="button">开始送信</button>
+          </div>
+        </div>
+        <div id="finish" class="overlay" hidden>
+          <div class="letter">
+            <h2 id="result-title"></h2>
+            <p id="result-stars" class="stars"></p>
+            <p id="result-detail"></p>
+            <p id="result-hint" class="tip"></p>
+            <button id="restart" class="primary" type="button">再跑一趟</button>
+          </div>
+        </div>
+      </section>
+      <aside class="dispatch" aria-label="投递进度">
+        <div class="stats">
+          <div><span>剩余时间</span><strong id="time"></strong></div>
+          <div><span>已投递</span><strong id="delivery-count"></strong></div>
+        </div>
+        <p id="notice" role="status"></p>
+        <ul id="stops" class="stops" aria-label="投递地点"></ul>
+      </aside>
+      <section class="controls" aria-label="移动操作">
+        <div class="pad" role="group" aria-label="方向键">
+          <button id="move-up" data-direction="up" type="button" aria-label="向上" disabled>↑</button>
+          <button id="move-left" data-direction="left" type="button" aria-label="向左" disabled>←</button>
+          <button id="move-down" data-direction="down" type="button" aria-label="向下" disabled>↓</button>
+          <button id="move-right" data-direction="right" type="button" aria-label="向右" disabled>→</button>
+        </div>
+        <button id="boost" class="boost" type="button" disabled>
+          <strong>冲刺</strong><span id="charge"></span>
+        </button>
+        <p class="legend">方向键 / WASD · 空格冲刺</p>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

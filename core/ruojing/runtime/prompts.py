@@ -11,6 +11,7 @@ from ..project_memory import memory_prompt
 from ..project_rules import task_context
 from ..quality import quality_prompt
 from ..tools.builtin import format_notes
+from .agent_delivery import game_contract
 from .failures import brief as failure_brief
 from .handoff import task_handoff
 from .handoff_review import handoff_advice
@@ -41,6 +42,8 @@ def system_prompt(team, role, project: dict, run: dict | None = None, *, task: d
                       else team.services.engine_for(project).guide(project["dimension"]))
     dynamic = [f"# 当前项目\n名称：{project['name']}\n引擎：{project['engine']}\n维度：{project['dimension'].upper()}\n"
                f"描述：{project.get('description') or '无'}"]
+    if components := game_components_prompt(project):
+        dynamic.append(components)
     query = f"{task['title']}\n{task['instructions']}" if task else (run or {}).get("prompt", "")
     if role.id == "producer":
         query = planning_focus or query
@@ -76,10 +79,24 @@ def system_prompt(team, role, project: dict, run: dict | None = None, *, task: d
         dynamic.append(attachments_prompt(run.get("attachments") or []))
         dynamic.append(contract_prompt(run.get("acceptance")))
         if baselines := run.get("project_baselines"):
-            dynamic.append("# 创作者保留的项目回归基线\n本轮交付前由系统重放；只有创作者可更换。\n" + "\n".join(
+            dynamic.append("# 项目回归基线\n本轮交付前由系统重放，创作者可在版本历史中更换。\n" + "\n".join(
                 f'- {item["scenario"]["name"]}（{item["scenario"]["device"]}）' for item in baselines))
+        if (remix := run.get("remix_route", {})).get("installed"):
+            dynamic.append(f"# 已复制的玩法骨架\n「{remix['name']}」已在当前工程。先读取并运行游戏。"
+                           "用原本的输入、状态与布局接口原地改造。按题材重做标题、配色和局内主体素材，"
+                           "保留未经用户要求变更的规则和回归断言。\n" + remix.get("instructions", ""))
         if (production := run.get("production")) and not run.get("character_stage"):
-            dynamic.append(quality_prompt(production))
+            scope = (run.get("acceptance") or {}).get("scope")
+            full_game = scope == "game"
+            if scope is None and project.get("source") == "created":
+                full_game = (project["engine"] != "web" or bool(run.get("game_production"))
+                             or game_contract(project, {**run, "mode": "agent"}) is not None)
+            full_game = (full_game and run.get("creation_stage") not in {"prototype", "refine"}
+                         and not (run.get("validation_brief") or run.get("iteration_feedback")))
+            dynamic.append(quality_prompt(production, full_game=full_game))
+            if full_game and (policy := run.get("game_production")):
+                from ..game_production import production_prompt
+                dynamic.append(production_prompt(policy))
         if not run.get("character_stage"):
             dynamic.append(iteration_prompt(run))
         dynamic.append(context_prompt(task_context(run, (task or {}).get("id")), role.id, query=query,
@@ -100,6 +117,24 @@ def system_prompt(team, role, project: dict, run: dict | None = None, *, task: d
     head = "\n\n".join(p for p in stable if p)
     tail = "\n\n".join(p for p in dynamic if p)
     return f"{head}{SYSTEM_CACHE_SPLIT}{tail}" if head and tail else (head or tail)
+
+
+def game_components_prompt(project: dict) -> str:
+    components = project.get("game_components", [])
+    if not components:
+        return ""
+    lines = ["# 已安装游戏组件\n以下组件源码已放入当前工程。开始制作前阅读对应清单与源码，复用其公开接口，并遵守引擎兼容要求。"]
+    for component in components:
+        files = ", ".join(item.get("path", "") for item in component.get("files", []) if item.get("path"))
+        effects = ", ".join(component.get("effect_asset_ids", [])) or "无"
+        lines.append(
+            f"## {component.get('name', component.get('id', '组件'))} v{component.get('version', '?')}\n"
+            f"组件 ID：{component.get('id', '')}\n兼容引擎：{', '.join(component.get('engines', []))}\n"
+            f"依赖组件：{', '.join(component.get('dependencies', [])) or '无'}\n"
+            f"清单：{component.get('manifest_path', '')}\n源码：{files or '见组件清单'}\n"
+            f"关联特效资产 ID：{effects}\n{component.get('agent_instructions', '')}"
+        )
+    return "\n\n".join(lines)
 
 
 def roster(team, project: dict, run: dict | None, *, query: str | None = None) -> str:
@@ -130,6 +165,8 @@ def task_brief(team, run: dict, task: dict) -> str:
     by_id = {t["id"]: t for t in run["tasks"]}
     upstream = [by_id[d] for d in task["depends_on"] if d in by_id]
     text = [f"# 任务：{task['title']}\n{task['instructions']}", f"# 用户原始需求\n{run['prompt']}"]
+    if task.get("skill_ids"):
+        text.append("本任务选定的制作方法：" + "、".join(task["skill_ids"]) + "。按需方法通过 use_skill 读取。")
     if run.get("handoff_reviews") and (advice := handoff_advice(team.services.storage, run, task)):
         text.append("# 制作人交接复核\n接入前先读取引用的两份当前文件，核对冲突。"
                     "按本任务权限落实可行的取舍，在交付中说明采用值和复验输入。"

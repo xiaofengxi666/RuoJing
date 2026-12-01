@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "genre_signal": "固定冰面、四个方向和金色目的旗标",
+  "core_fun": "预判滑行的停靠格，先往下绕再沿东岸靠近会比在横向冰岸往返更有效",
+  "outcome": "到达旗标获胜，花完滑行额度失败，重开恢复起点",
+  "signature": "滑到冰岸前一格或直接抵达旗标，改变航向形成连续长滑",
+  "climax": "绕开中央岩岸，沿东岸作最后一次长滑",
+  "climax_label": "沿边缘滑到旗标",
+  "failure_conditions": [
+    {"description": "合法的横滑应在碰到第一块冰岸前停下", "check_id": "stop_at_bank"},
+    {"description": "从可达东岸滑到旗标应结算胜利", "check_id": "reach_flag"},
+    {"description": "重开后仍保留上局滑行计数", "check_id": "reset_slides"}
+  ],
+  "tuning_ids": ["slide_limit", "glide_range", "wall_cost", "long_slide_bonus"]
+}

@@ -7,8 +7,9 @@ from pathlib import Path
 
 from .config import Settings
 from .engines.web import WebEngine
-from .playtest_assets import compare_performance, export_scenario, read_json, replay_scenario
+from .playtest_assets import compare_performance, export_scenario, read_json, replay_scenario, source_revision
 from .playtest_diagnostics import profile_inventory
+from .web_rules import RuleSuite, simulate_rules
 
 
 def main(argv=None):
@@ -22,6 +23,9 @@ def main(argv=None):
     run.add_argument("--scenario", type=Path, required=True)
     run.add_argument("--output", type=Path, required=True)
     run.add_argument("--browser", default="")
+    sim = commands.add_parser("simulate", help="无浏览器重放确定性规则，输出逐路线哈希和断言")
+    sim.add_argument("--game", type=Path, required=True)
+    sim.add_argument("--suite", type=Path, help="默认读取工程中的 playtests/rules.json")
     compare = commands.add_parser("compare", help="比较固定场景、环境和种子的性能诊断")
     compare.add_argument("before", type=Path)
     compare.add_argument("after", type=Path)
@@ -39,6 +43,13 @@ def main(argv=None):
             report = asyncio.run(replay_scenario(browser, args.game, args.scenario, args.output))
             result = dict(ok=report["ok"], revision=report["revision"], errors=report["errors"],
                           report=str((args.output / "report.json").resolve()))
+        elif args.command == "simulate":
+            revision = source_revision(args.game)
+            suite = RuleSuite.model_validate(read_json(args.suite or args.game / "playtests/rules.json", limit=256_000))
+            result = asyncio.run(simulate_rules(args.game, suite))
+            if source_revision(args.game) != revision:
+                raise ValueError("仿真期间工程已修改，请重放当前版本")
+            result["revision"] = revision
         elif args.command == "compare":
             result = compare_performance(read_json(args.before), read_json(args.after))
         else:

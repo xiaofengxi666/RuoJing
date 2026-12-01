@@ -39,69 +39,69 @@
     "project_name": "若境内置游戏模板",
     "version_id": "tpl_00000000ead0",
     "run_id": null,
-    "revision": "c0b217908d78886b0b0af70b18960b9f1898ef0729d5007bcfe7e5189fc30bed",
+    "revision": "b592f6fdce4dbb0942dbbbeb012b8d53cfa1b7ce877735b4c33870e7891c634e",
     "accepted": false
   },
   "files": {
-    "README.md": {
-      "hash": "369151a0a8ec8887a6021a7f5e852bfbf4a7e7e070db0175d821101cad267eac",
-      "size": 2152
-    },
     "assets/opening.webp": {
       "hash": "29825e6420cc61a777b3bdc05b27141e0ed7b3c973b9fd760f373353d6d04ad0",
       "size": 225018
     },
     "index.html": {
-      "hash": "4acef961687e0d5887e2694638c9bd551998933b77482fa83d338114c348969b",
-      "size": 2164
+      "hash": "e814d0eafce3c21399b751f6e8f58443589103bbb19bc628925354a688d33c2c",
+      "size": 2103
+    },
+    "README.md": {
+      "hash": "369151a0a8ec8887a6021a7f5e852bfbf4a7e7e070db0175d821101cad267eac",
+      "size": 2152
     },
     "src/audio.js": {
-      "hash": "c8791962d1a58aa3fb5f4b37a21c786cc68ea179e5ac374b72063e5b0f974046",
-      "size": 12840
+      "hash": "8a78508cbe3fb7fdd76234a0d6382f3dca3ea4c14f6bd666e85a405050278ed5",
+      "size": 12634
     },
     "src/config.js": {
-      "hash": "2312002b280aa99f06ffb0e1aa2fa07cd0b730827d686af6cf513f90bd502c3b",
-      "size": 1075
+      "hash": "f3721f531a3ccca79e44356c36294b91aafa0e0a8c2415dbc97f8f8d8a561b42",
+      "size": 1050
     },
     "src/input.js": {
-      "hash": "dd234563ae29dfb053fb1b115c368d347defbb15752afb521b97762539ec4c1e",
-      "size": 6814
+      "hash": "53a702eea80dcb7088db592d8bbdc6c9a04213426104e0ce0c4d5e79067563f3",
+      "size": 6675
     },
     "src/main.js": {
-      "hash": "1cc7f81a90f00b58caa8e6cb26b78bb57356c01ff767c1a9c3cf2469ea23c9ba",
-      "size": 24623
+      "hash": "66583e84702e980559137216d14ba26ff355044b3ac2ebe38d1cb4f8d0b22649",
+      "size": 25183
     },
     "src/ui.js": {
-      "hash": "884e9673cf6e77435fdb85ce68bae627e67de14b3e70e9a79d5e3914e336cabd",
-      "size": 12130
+      "hash": "52c58f7e69d7023635c50b7f3362ce5285305900a9f5f1187f9b013e0c639b44",
+      "size": 11924
     },
     "src/windmill.js": {
       "hash": "14498b0b055896ab156f20dd249362dcd990848d6829e96c8a03582042e2ed1a",
       "size": 3666
     },
     "src/wizard.js": {
-      "hash": "2997182abbd6ee5d09e22187c06be5315555da58e81691a6026a1c153195fc0f",
-      "size": 7586
+      "hash": "035712b63e94edde95148eb6dca4047e1d5fa07bcb68033992d8ca3a2a85693f",
+      "size": 7451
     },
     "style.css": {
-      "hash": "27a92b083ee35f022947998d69bb6f219f67670b17578241682a793b0415160e",
-      "size": 11914
+      "hash": "236617557342f8c888c23015aade85f8812aa4585d8ff39d5d8dad08a03855e4",
+      "size": 11774
     },
     "vendor/ruojing-meadow-flora.js": {
       "hash": "e898d1c824e786d5bb7c5ee53cb46ff264f8f3ae4f19f4d7a8b73d4cee18256f",
       "size": 7512
     },
     "vendor/ruojing-meadow.js": {
-      "hash": "bcbe0ab8a59e80e26021ad464b0567291c1d63850489ceae476b0597f3ad3316",
-      "size": 40205
+      "hash": "9a8e0df83aaed16ddcb1e1b0ae1955075027b0a71bc5abf8c0d8e6e1ebfebcc2",
+      "size": 39501
     },
     "vendor/ruojing-movement.js": {
       "hash": "fbbd95fc8b96e53b424506afd14f351ba9b1fce1f73b808516135435554741c1",
       "size": 2009
     },
     "vendor/ruojing-spellfx.js": {
-      "hash": "b100ff3e449240205f64524fb9af7ce9dcc6cb6d84eae37e9327b4ec267b8f58",
-      "size": 27573
+      "hash": "fbed33025a8a2b5a52ad0f4df836cd2a43da7fef7dd213c1e2712f56fe31abe2",
+      "size": 27088
     },
     "vendor/three/LICENSE": {
       "hash": "bfe119ea4fd413f5f7ca3fcd63adb0c4a073ed39daa2fe7d3e6b769e21272601",
@@ -116,5 +116,28 @@
       "size": 603113
     }
   },
-  "skills": []
+  "skills": [],
+  "entry": "index.html",
+  "cover": {
+    "hash": "0d934ad9e2c0961a896cdc62716b2cc035a6457ea1a484a4e9a301c4431a6dde",
+    "size": 215340
+  },
+  "controls": "桌面用 WASD 移动、鼠标转向、1–4 切换法术、F 施法。手机使用摇杆、右侧拖动和施法按钮。",
+  "translations": {
+    "en": {
+      "name": "Windwhisper Meadow",
+      "description": "Light six stone lanterns with fireballs or lightning in a meadow with a windmill, reactive vegetation, and free-roam mode.",
+      "controls": "Move with WASD, look with the mouse, switch spells with 1–4, and cast with F. On mobile, use the stick, drag to look, and tap Cast."
+    }
+  },
+  "playtests": {
+    "desktop": {
+      "hash": "7ef155f70bb26aac8ace15eec050604c8d596d633394cad76443ac92ad80fc8f",
+      "size": 2271
+    },
+    "mobile": {
+      "hash": "f8c306ffc83180b54a353f535e92d67285a494e5866abe45dbf85de21fbcad75",
+      "size": 2315
+    }
+  }
 }

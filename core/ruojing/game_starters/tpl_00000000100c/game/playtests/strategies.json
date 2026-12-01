@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "weak": [
+    {"action":"click","label":"跳过磁带检查","selector":"#intro","duration_ms":75,"expect":{"area":"progress","path":"node","value":"panel"}},
+    {"action":"click","label":"普通天气播报结局","selector":"#weather","duration_ms":75,"expect":{"area":"ending","path":"ending","value":"forecast"}},
+    {"action":"click","label":"重开回到录音间","selector":"#restart","duration_ms":75,"expect":{"area":"restart","path":"node","value":"booth"}}
+  ],
+  "idle": [
+    {"action":"wait","label":"夜班电台等候第一个决定","duration_ms":1100,"expect":{"area":"progress","path":"decisions","value":0}},
+    {"action":"inspect","label":"等待下一次有效输入","duration_ms":0,"expect":{"area":"ending","path":"phase","value":"playing"}}
+  ]
+}

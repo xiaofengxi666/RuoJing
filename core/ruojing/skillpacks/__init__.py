@@ -27,7 +27,10 @@ def _instructions(pack: dict, entry: dict, skill_id: str, references: list[str],
         # 若境自己写的方法没有上游，不能写成“来自”某个第三方项目。
         origin = f"> 本 Skill 是若境原创的制作方法（{pack['license']}），正文位于 `{source}`。"
     else:
-        edition = "正文为适配若境的中文改编" if pack.get("adapted") else "正文保持英文原文，已为若境适配"
+        if entry.get("adapted"):
+            edition = "正文为适配若境的英文改编"
+        else:
+            edition = "正文为适配若境的中文改编" if pack.get("adapted") else "正文保持英文原文，已为若境适配"
         origin = f"> 本 Skill 来自 {pack['name']}（{pack['license']}），来源 `{source}`，{edition}。"
     lines = [origin,
              "> 若境使用约定：",

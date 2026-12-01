@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+  <title>雾潮突围</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
+  <script>window.__ruojingReady = false;</script>
+  <script type="importmap">
+  { "imports": { "three": "./vendor/three/three.module.js", "three/addons/": "./vendor/three/addons/" } }
+  </script>
+</head>
+<body class="titled">
+  <div id="view"></div>
+  <div id="pad" aria-label="左右拖动控制小队"></div>
+
+  <div id="hud" hidden>
+    <div class="topbar">
+      <button id="pause" class="round" type="button" aria-label="暂停" aria-pressed="false">Ⅱ</button>
+      <div class="track" aria-label="推进进度">
+        <div id="marks"></div>
+        <div class="rail"><i id="progress-fill"></i></div>
+        <span class="skull" aria-hidden="true">☠</span>
+      </div>
+      <div class="kills" aria-label="击倒数"><span aria-hidden="true">✖</span><b id="kills">0</b></div>
+    </div>
+    <div id="boss-bar" hidden>
+      <span>雾潮巨像</span>
+      <div class="rail"><i id="boss-fill"></i></div>
+    </div>
+    <div id="squad-badge"><b id="squad-count">6</b></div>
+    <div id="floats" aria-hidden="true"></div>
+    <p id="notice" role="status" aria-live="polite"></p>
+    <p class="hint" aria-hidden="true">← 拖动 / 方向键 →</p>
+  </div>
+
+  <div id="picks" class="overlay" hidden>
+    <div class="panel">
+      <h2>选择强化</h2>
+      <div class="timer"><i id="pick-timer"></i></div>
+      <div id="pick-cards"></div>
+      <p class="small">10 秒内不选，自动取第一张</p>
+    </div>
+  </div>
+
+  <div id="title" class="overlay">
+    <div class="panel title-panel">
+      <p class="kicker">雾港 · 第一高架</p>
+      <h1 class="logo"><span>雾潮</span><span>突围</span></h1>
+      <ul class="how">
+        <li><b>拖动</b>选门，数值门让小队扩编</li>
+        <li><b>射击</b>蓝色加码门，数字会继续涨</li>
+        <li><b>绕开</b>半边尸群，全宽尸群只能硬冲</li>
+      </ul>
+      <button id="start" class="cta" type="button">出发</button>
+    </div>
+  </div>
+
+  <div id="pause-menu" class="overlay" hidden>
+    <div class="panel">
+      <h2>已暂停</h2>
+      <button id="again" class="cta" type="button">继续</button>
+      <button id="restart-run" class="ghost" type="button">重新开始</button>
+      <button id="quit" class="ghost" type="button">回到标题</button>
+    </div>
+  </div>
+
+  <div id="result" class="overlay" hidden>
+    <div class="panel">
+      <h2 id="result-title"></h2>
+      <div id="stars" role="img"></div>
+      <div id="result-lines"></div>
+      <p id="result-tip" class="small"></p>
+      <button id="restart" class="cta" type="button">再来一局</button>
+    </div>
+  </div>
+
+  <div id="toggles">
+    <button id="sound" class="round" type="button" aria-label="音效" aria-pressed="true">♪</button>
+    <button id="music" class="round" type="button" aria-label="音乐" aria-pressed="true">♫</button>
+  </div>
+
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>

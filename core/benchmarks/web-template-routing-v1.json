@@ -1,0 +1,29 @@
+{
+  "id": "web-template-routing-v1",
+  "web_quality_v1": {
+    "rooftop-platformer": null,
+    "convoy-shooter": "meteor-dodge",
+    "garden-match": null,
+    "bridge-defense": "tpl_00000000100d",
+    "ember-cards": null,
+    "last-train": "tpl_00000000100c",
+    "harbor-runner": null,
+    "valley-exploration": "tpl_000000001010",
+    "one-thumb-stack": null,
+    "frozen-lake": "tpl_00000000100e"
+  },
+  "contrast_cases": [
+    {"id": "themed-rhythm", "prompt": "在冰湖边做一款节奏游戏，跟随鼓点闪烁", "dimension": "2d", "template": "tpl_000000001002"},
+    {"id": "themed-match", "prompt": "冰面上的餐厅主题三消，配对食材来下单", "dimension": "2d", "template": null},
+    {"id": "glide", "prompt": "做一款机翼损伤后只能滑翔避障的 2D 游戏", "dimension": "2d", "template": "tpl_000000001003"},
+    {"id": "water-plan", "prompt": "Design a water allocation game for an orbital farm", "dimension": "2d", "template": "tpl_000000001009"},
+    {"id": "visual-novel", "prompt": "Make a visual novel about a pit crew on a stormy night", "dimension": "2d", "template": "tpl_00000000100c"},
+    {"id": "courier", "prompt": "用骑车投递做校园限时寄件小游戏", "dimension": "2d", "template": "tpl_00000000d311"},
+    {"id": "deduction", "prompt": "做一款图书馆失窃案的线索调查，读完借阅条再决定证词", "dimension": "2d", "template": "tpl_00000000100b"},
+    {"id": "memory", "prompt": "用药草图鉴做一款翻牌配对小游戏", "dimension": "2d", "template": "memory-match"},
+    {"id": "3d-orbit", "prompt": "做一个三维商品展示页，拖动检查展品四面", "dimension": "3d", "template": null},
+    {"id": "3d-mismatch", "prompt": "要在三维空间做物理推箱子，叠放和重心是核心", "dimension": "3d", "template": null},
+    {"id": "no-template", "prompt": "Build a breakout game from scratch with multiball", "dimension": "2d", "template": null},
+    {"id": "multiple-games", "prompt": "做一个塔防与节奏游戏交替的双玩法原型", "dimension": "2d", "template": null}
+  ]
+}

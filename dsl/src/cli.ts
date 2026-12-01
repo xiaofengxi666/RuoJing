@@ -3,6 +3,7 @@
 //   node rjc build <dir> --target web|godot|cocos|unreal --out <dir>   编译并写出生成物
 //   node rjc outline <dir|file.rj ...>      只输出结构大纲（省 token）
 //   node rjc plan-edit                      stdin 读 {inputs, natives, edits}，返回数值属性的字节级编辑计划，不写文件
+//   node rjc properties                     stdin 读 {inputs}，返回可编辑的数值字面量及源文件
 //   node rjc trace <dir> --out <file>       用脚本化输入执行 Web 生成物，写出逐帧逻辑状态
 //   node rjc compare <a.json> <b.json>      比较两条轨迹（跨引擎一致性）
 //   node rjc bots <dir> [--runs N]          无头批量试玩，报告运行期问题（RJD5xxx）与各策略胜负
@@ -26,7 +27,7 @@ import { unrealAssets } from "./unreal-assets.ts";
 import { DiagnosticError } from "./diag.ts";
 import type { Diagnostic } from "./diag.ts";
 import { diagnosticHelp } from "./diagnostics.ts";
-import { planPropertyEdit } from "./property-edit.ts";
+import { listPropertyValues, planPropertyEdit } from "./property-edit.ts";
 
 const parseInput: typeof parseSource = (source, file, diagnostics) =>
   file.endsWith(".rj.ts") ? parseTypeScript(source, file, diagnostics) : parseSource(source, file, diagnostics);
@@ -105,6 +106,12 @@ function main(argv: string[]): number | Promise<number> {
   try {
     if (cmd === "plan-edit") {
       const result = planPropertyEdit(JSON.parse(readFileSync(0, "utf8")), parseInput);
+      process.stdout.write(JSON.stringify(result) + "\n");
+      return result.ok ? 0 : 1;
+    }
+    if (cmd === "properties") {
+      const { inputs } = JSON.parse(readFileSync(0, "utf8"));
+      const result = listPropertyValues(inputs, parseInput);
       process.stdout.write(JSON.stringify(result) + "\n");
       return result.ok ? 0 : 1;
     }
@@ -279,7 +286,7 @@ function main(argv: string[]): number | Promise<number> {
       return result.ok ? 0 : 1;
     }
     if (cmd === "version") { process.stdout.write("rjc 0.2.0\n"); return 0; }
-    throw new Error(`未知命令 ${cmd}（check/build/outline/plan-edit/fmt/explain/trace/compare/bots/capabilities/version）`);
+    throw new Error(`未知命令 ${cmd}（check/build/outline/properties/plan-edit/fmt/explain/trace/compare/bots/capabilities/version）`);
   } catch (error) {
     return fail(error);
   }

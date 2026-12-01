@@ -1,16 +1,20 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState, type RefObject } from 'react'
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js'
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
+import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js'
+import { LineSegments2 } from 'three/examples/jsm/lines/LineSegments2.js'
+import { LineSegmentsGeometry } from 'three/examples/jsm/lines/LineSegmentsGeometry.js'
 import { VRMLoaderPlugin, VRMUtils, type VRM, type MToonMaterial } from '@pixiv/three-vrm'
 import { Pause, Play } from 'lucide-react'
-import type { ModelWorkbenchSettings } from '../types'
+import type { CharacterPart, ModelWorkbenchSettings } from '../types'
 import { ModelViewerSync, playbackTime, readCamera } from '../model-viewer-state'
-import type { Playback, ProportionAdjustment, ReferenceOverlay, Vec3 } from '../model-viewer-state'
+import type { PartInspection, Playback, ProportionAdjustment, ReferenceOverlay, Vec3 } from '../model-viewer-state'
 import { applyProportions, glbParts, modelParts, rememberTransforms } from '../model-transforms'
+import { ModelPartInspection } from '../model-part-inspection'
 import { useResourceUrl } from './Resource'
 import './model-inspection.css'
 import AvatarControls from './AvatarControls'
@@ -22,7 +26,8 @@ import { adjustMotion, footContacts } from '../avatar-retarget'
 export type ModelInfo = { triangles: number; meshes: number; dimensions: string; animations: string[]
   dimensions_m: Vec3; durations: number[]; parts: string[]; partLabels?: Record<string, string>; bones: number; animationLabels?: string[]; sourceAnimations?: string[] }
 type Props = { url: string; settings?: ModelWorkbenchSettings; resetView?: number; onInfo?: (info: ModelInfo | null) => void; cameraKey?: string
-  interactive?: boolean; sync?: ModelViewerSync; edit?: ProportionAdjustment; portableEdit?: boolean; reference?: ReferenceOverlay; motion?: AvatarMotion; onMotionClip?: (index: number) => void }
+  interactive?: boolean; sync?: ModelViewerSync; edit?: ProportionAdjustment; portableEdit?: boolean; reference?: ReferenceOverlay; motion?: AvatarMotion; onMotionClip?: (index: number) => void
+  parts?: CharacterPart[]; inspection?: PartInspection; preserveOrigin?: boolean; capture?: RefObject<(() => Promise<Blob>) | null> }
 const DEFAULTS: ModelWorkbenchSettings = { view: 'perspective', grid: true, wireframe: false, auto_rotate: false, exposure: 1 }
 const DIRECTIONS = { perspective: [1, .7, 1.3], front: [0, 0, 1], right: [1, 0, 0], back: [0, 0, -1], top: [0, 1, 0] } as const
 const idlePlayback = (): Playback => ({ clip: null, playing: false, speed: 1, time: 0, duration: 0, started: performance.now() })
@@ -42,7 +47,7 @@ function disposeObject(root: THREE.Object3D) {
   geometries.forEach(value => value.dispose()); materials.forEach(value => value.dispose()); textures.forEach(value => value.dispose())
 }
 
-export default function ModelViewer({ url: path, settings = DEFAULTS, resetView = 0, onInfo, interactive = false, sync, edit, portableEdit, reference, motion, onMotionClip, cameraKey }: Props) {
+export default function ModelViewer({ url: path, settings = DEFAULTS, resetView = 0, onInfo, interactive = false, sync, edit, portableEdit, reference, motion, onMotionClip, cameraKey, parts, inspection, preserveOrigin, capture }: Props) {
   const isAvatar = /\.vrm(?:[?#]|$)/i.test(path)
   const { url, error: resourceError, retry } = useResourceUrl(path)
   const overlayResource = useResourceUrl(reference?.url)
@@ -59,7 +64,9 @@ export default function ModelViewer({ url: path, settings = DEFAULTS, resetView 
   const portableRef = useRef(portableEdit); portableRef.current = portableEdit
   const referenceRef = useRef(reference); referenceRef.current = reference
   const overlayUrl = useRef(overlayResource.url); overlayUrl.current = overlayResource.url
-  const controlsRef = useRef<{ apply: (frame?: boolean) => void; edit: () => void; overlay: () => void; motion: () => void } | null>(null)
+  const partsRef = useRef(parts); partsRef.current = parts
+  const inspectionRef = useRef(inspection); inspectionRef.current = inspection
+  const controlsRef = useRef<{ apply: (frame?: boolean) => void; edit: () => void; overlay: () => void; motion: () => void; inspect: () => void } | null>(null)
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
   const [error, setError] = useState(''), [info, setInfo] = useState<ModelInfo | null>(null)
   const [playback, setPlayback] = useState(idlePlayback), [time, setTime] = useState(0)
@@ -112,7 +119,9 @@ export default function ModelViewer({ url: path, settings = DEFAULTS, resetView 
     let baseClips: THREE.AnimationClip[] = [], externalClips = new Set<THREE.AnimationClip>(), motionTicket = 0
     let baseline: ReturnType<typeof rememberTransforms> | null = null, loadedInfo: ModelInfo | null = null
     let portableParts: ReturnType<typeof glbParts> | undefined
+    let partInspection: ModelPartInspection | undefined, region: LineSegments2 | undefined, framedRegion: PartInspection['focus']
     let namedParts: string[] = [], portableNames: string[] = []
+    let modelCenter: Vec3 = [0, .5, 0]
     let size: Vec3 = [1, 1, 1], disposed = false, applyingCamera = false, lastClock = 0
     let overlay: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial> | null = null, loadedOverlay = '', overlayTicket = 0
 
@@ -150,13 +159,14 @@ export default function ModelViewer({ url: path, settings = DEFAULTS, resetView 
 
     const frame = () => {
       if (!root) return
-      const options = settingsRef.current, dimensions = sync?.size ?? size
+      const options = settingsRef.current, bounds = preserveOrigin ? sync?.worldBounds : undefined
+      const dimensions = bounds?.size ?? sync?.size ?? size
       const radius = Math.max(new THREE.Vector3(...dimensions).length() / 2, .001)
       const aspect = Math.max(1, host.clientWidth) / Math.max(1, host.clientHeight)
       camera = options.view === 'perspective' ? perspective : orthographic; controls.object = camera
       const vertical = THREE.MathUtils.degToRad(perspective.fov / 2)
       const distance = radius / Math.sin(Math.min(vertical, Math.atan(Math.tan(vertical) * aspect))) * 1.15
-      const center = new THREE.Vector3(0, dimensions[1] / 2, 0)
+      const center = preserveOrigin ? new THREE.Vector3(...(bounds?.center ?? modelCenter)) : new THREE.Vector3(0, dimensions[1] / 2, 0)
       camera.up.set(0, options.view === 'top' ? 0 : 1, options.view === 'top' ? -1 : 0)
       camera.position.copy(center).addScaledVector(new THREE.Vector3(...DIRECTIONS[options.view]).normalize(), distance)
       camera.near = Math.max(distance / 1000, .00001); camera.far = distance * 100
@@ -175,7 +185,7 @@ export default function ModelViewer({ url: path, settings = DEFAULTS, resetView 
     }
     controls.addEventListener('change', publishCamera)
     const unsubscribe = sync?.subscribe((source, kind) => {
-      if (kind === 'bounds') { frame(); return }
+      if (kind === 'bounds') { frame(); framedRegion = undefined; applyInspection(); return }
       if (source === identity) return
       if (kind === 'camera' && sync.camera) {
         applyingCamera = true
@@ -189,6 +199,47 @@ export default function ModelViewer({ url: path, settings = DEFAULTS, resetView 
         if (helper) helper.visible = sync.skeleton
       }
     })
+    function clearRegion() {
+      if (!region) return
+      region.removeFromParent(); region.geometry.dispose(); region.material.dispose(); region = undefined
+    }
+    function applyInspection() {
+      if (!partInspection) return
+      const options = inspectionRef.current
+      partInspection.apply(options, settingsRef.current.wireframe)
+      if (!options?.focus) {
+        clearRegion()
+        if (framedRegion) { framedRegion = undefined; frame(); publishCamera() }
+        return
+      }
+      if (framedRegion === options.focus) return
+      clearRegion()
+      const [low, high] = options.focus
+      const box = new THREE.Box3(new THREE.Vector3(...low), new THREE.Vector3(...high)).translate(display.position)
+      const center = box.getCenter(new THREE.Vector3())
+      const dimensions = box.getSize(new THREE.Vector3())
+      const diameter = Math.max(dimensions.length(), Math.max(...size) / 12, .001)
+      const minimum = diameter * .006
+      const shape = new THREE.BoxGeometry(Math.max(dimensions.x, minimum), Math.max(dimensions.y, minimum), Math.max(dimensions.z, minimum))
+      const edges = new THREE.EdgesGeometry(shape)
+      const outline = new LineSegmentsGeometry().fromEdgesGeometry(edges)
+      shape.dispose(); edges.dispose()
+      region = new LineSegments2(outline, new LineMaterial({ color: 0xffe5a0, linewidth: 2.5, toneMapped: false, depthTest: false, depthWrite: false }))
+      region.position.copy(center); region.renderOrder = 8; scene.add(region)
+      framedRegion = options.focus
+      if (camera instanceof THREE.OrthographicCamera) {
+        camera.position.add(center.clone().sub(controls.target))
+        camera.zoom = Math.min(8, (camera.top - camera.bottom) / (diameter * 1.5))
+        camera.updateProjectionMatrix()
+      } else {
+        const direction = camera.position.clone().sub(controls.target).normalize()
+        const vertical = THREE.MathUtils.degToRad(camera.fov / 2)
+        const angle = Math.min(vertical, Math.atan(Math.tan(vertical) * camera.aspect))
+        camera.position.copy(center).addScaledVector(direction, diameter * .75 / Math.sin(angle))
+      }
+      controls.target.copy(center); controls.update(); publishCamera()
+      if (sync) requestAnimationFrame(() => { if (!disposed && framedRegion === options.focus) publishCamera() })
+    }
     const apply = (reframe = false) => {
       const options = settingsRef.current
       renderer.toneMappingExposure = options.exposure; controls.autoRotate = options.auto_rotate && !sync
@@ -201,7 +252,8 @@ export default function ModelViewer({ url: path, settings = DEFAULTS, resetView 
           if ('wireframe' in material) (material as THREE.MeshStandardMaterial).wireframe = options.wireframe
         }
       })
-      if (reframe) frame()
+      if (reframe) { frame(); framedRegion = undefined }
+      applyInspection()
     }
     const applyEdit = () => {
       if (!root || !baseline) return
@@ -212,7 +264,9 @@ export default function ModelViewer({ url: path, settings = DEFAULTS, resetView 
       if (box.isEmpty()) box.set(new THREE.Vector3(-.5, 0, -.5), new THREE.Vector3(.5, 1, .5))
       const dimensions = box.getSize(new THREE.Vector3()), center = box.getCenter(new THREE.Vector3())
       size = dimensions.toArray() as Vec3
-      display.position.set(-center.x, -box.min.y, -center.z); display.updateMatrixWorld(true)
+      modelCenter = center.toArray() as Vec3
+      if (!preserveOrigin) display.position.set(-center.x, -box.min.y, -center.z)
+      display.updateMatrixWorld(true)
       avatarRef.current?.reset()
       if (grid) { scene.remove(grid); grid.dispose() }
       grid = new THREE.GridHelper(Math.max(...size, .001) * 2, 24, 0x414458, 0x252735); scene.add(grid)
@@ -221,7 +275,7 @@ export default function ModelViewer({ url: path, settings = DEFAULTS, resetView 
           dimensions_m: size, dimensions: size.map(v => v.toFixed(2)).join(' × ') }
         setInfo(loadedInfo); infoCallback.current?.(loadedInfo)
       }
-      sync?.setSize(identity, size); apply(true)
+      sync?.setSize(identity, size, preserveOrigin ? modelCenter : undefined); apply(true)
     }
     const updateClipList = (entries: MotionClip[]) => {
       if (!loadedInfo) return
@@ -255,7 +309,7 @@ export default function ModelViewer({ url: path, settings = DEFAULTS, resetView 
         }
       }).catch(error => { if (!disposed && ticket === motionTicket) { setMotionStatus(''); setMotionError(error instanceof Error ? error.message : 'VRMA 加载失败') } })
     }
-    controlsRef.current = { apply, edit: applyEdit, overlay: updateOverlay, motion: updateMotion }
+    controlsRef.current = { apply, edit: applyEdit, overlay: updateOverlay, motion: updateMotion, inspect: applyInspection }
     const resize = () => {
       const aspect = Math.max(1, host.clientWidth) / Math.max(1, host.clientHeight)
       renderer.setSize(Math.max(1, host.clientWidth), Math.max(1, host.clientHeight), false)
@@ -278,6 +332,7 @@ export default function ModelViewer({ url: path, settings = DEFAULTS, resetView 
           materials: vrm.materials?.filter(m => (m as MToonMaterial).isMToonMaterial && !(m as MToonMaterial).isOutline).length ?? 0 })
       }
       root = gltf.scene; display.add(root); baseline = rememberTransforms(root)
+      if (partsRef.current?.length) partInspection = new ModelPartInspection(root, partsRef.current, object => gltf.parser.associations.get(object)?.nodes)
       let triangles = 0, meshes = 0, bones = 0
       root.traverse(object => {
         if ((object as THREE.Bone).isBone) bones++
@@ -306,6 +361,10 @@ export default function ModelViewer({ url: path, settings = DEFAULTS, resetView 
         camera.position.fromArray(saved.position); camera.up.fromArray(saved.up); camera.zoom = saved.zoom
         controls.target.fromArray(saved.target); camera.updateProjectionMatrix(); controls.update()
       }
+      if (capture) capture.current = () => new Promise((resolve, reject) => {
+        renderer.render(scene, camera)
+        renderer.domElement.toBlob(blob => blob ? resolve(blob) : reject(new Error('无法保存当前 3D 视图')), 'image/png')
+      })
       setStatus('ready')
     }, undefined, failure => {
       if (disposed) return
@@ -345,6 +404,9 @@ export default function ModelViewer({ url: path, settings = DEFAULTS, resetView 
       controls.update(); renderer.render(scene, camera)
     })
     return () => {
+      if (capture) capture.current = null
+      partInspection?.dispose()
+      clearRegion()
       if (cameraKey && root) sessionStorage.setItem(cameraKey, JSON.stringify({ view: settingsRef.current.view,
         position: camera.position.toArray(), target: controls.target.toArray(), up: camera.up.toArray(), zoom: camera.zoom }))
       disposed = true; observer.disconnect(); renderer.setAnimationLoop(null); unsubscribe?.(); sync?.remove(identity)
@@ -354,11 +416,12 @@ export default function ModelViewer({ url: path, settings = DEFAULTS, resetView 
       if (helper) { helper.geometry.dispose(); (helper.material as THREE.Material).dispose() }
       controls.dispose(); grid?.dispose(); draco.dispose(); environment.dispose(); pmrem.dispose(); renderer.dispose(); renderer.domElement.remove()
     }
-  }, [url, interactive, sync, identity, isAvatar, cameraKey])
+  }, [url, interactive, sync, identity, isAvatar, cameraKey, preserveOrigin, capture])
 
   useEffect(() => { controlsRef.current?.apply() }, [settings.grid, settings.wireframe, settings.auto_rotate, settings.exposure, skeleton])
   useEffect(() => { controlsRef.current?.apply(true) }, [settings.view, resetView])
   useEffect(() => { controlsRef.current?.edit() }, [edit, portableEdit])
+  useEffect(() => { controlsRef.current?.inspect() }, [inspection])
   useEffect(() => { controlsRef.current?.overlay() }, [overlayResource.url, reference?.opacity, reference?.height_m, reference?.horizontal, reference?.floor])
   useEffect(() => { controlsRef.current?.motion() }, [motionResource.url, motion?.id, motion?.clipIndex])
 

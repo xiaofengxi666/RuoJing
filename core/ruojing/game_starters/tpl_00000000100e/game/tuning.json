@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "parameters": [
+    {"id": "slide_limit", "name": "滑行额度", "unit": "步", "value": 14, "min": 1, "max": 24, "step": 1},
+    {"id": "glide_range", "name": "单次滑距上限", "unit": "格", "value": 9, "min": 1, "max": 9, "step": 1},
+    {"id": "wall_cost", "name": "撞岸消耗", "unit": "步", "value": 0, "min": 0, "max": 2, "step": 0.25},
+    {"id": "long_slide_bonus", "name": "长滑减免", "unit": "步", "value": 0, "min": 0, "max": 0.75, "step": 0.25}
+  ]
+}

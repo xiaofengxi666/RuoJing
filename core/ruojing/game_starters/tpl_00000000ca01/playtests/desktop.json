@@ -1,0 +1,157 @@
+{
+  "name": "四个泊位按队首颜色派车，十次送完",
+  "device": "desktop",
+  "steps": [
+    {
+      "action": "click",
+      "label": "选择 4 个泊位开局",
+      "selector": "#slots-4",
+      "expect": {
+        "area": "start",
+        "path": "slots",
+        "value": 4
+      }
+    },
+    {
+      "action": "click",
+      "label": "红 3 座进站，队首三位红衣游客坐满发车",
+      "selector": "#lane-0",
+      "expect": {
+        "area": "controls",
+        "path": "served",
+        "value": 3
+      }
+    },
+    {
+      "action": "click",
+      "label": "绿 3 座进站，队首是蓝衣，没人上车，占住一个泊位",
+      "selector": "#lane-0",
+      "expect": {
+        "area": "controls",
+        "path": "free",
+        "value": 3
+      }
+    },
+    {
+      "action": "click",
+      "label": "蓝 2 座载走两位蓝衣",
+      "selector": "#lane-0",
+      "expect": {
+        "area": "progress",
+        "path": "served",
+        "value": 5
+      }
+    },
+    {
+      "action": "click",
+      "label": "红 2 座先停靠等候",
+      "selector": "#lane-2",
+      "expect": {
+        "area": "controls",
+        "path": "free",
+        "value": 2
+      }
+    },
+    {
+      "action": "click",
+      "label": "红 3 座停靠，只剩一个空泊位",
+      "selector": "#lane-2",
+      "expect": {
+        "area": "controls",
+        "path": "free",
+        "value": 1
+      }
+    },
+    {
+      "action": "click",
+      "label": "黄 4 座进站，黄红两色连续上车",
+      "selector": "#lane-2",
+      "capture": true,
+      "expect": {
+        "area": "progress",
+        "path": "served",
+        "value": 14
+      }
+    },
+    {
+      "action": "click",
+      "label": "绿 4 座停靠，队首仍是蓝衣",
+      "selector": "#lane-1",
+      "expect": {
+        "area": "progress",
+        "path": "served",
+        "value": 14
+      }
+    },
+    {
+      "action": "click",
+      "label": "蓝 2 座载走两位蓝衣后发车",
+      "selector": "#lane-1",
+      "expect": {
+        "area": "progress",
+        "path": "served",
+        "value": 16
+      }
+    },
+    {
+      "action": "click",
+      "label": "蓝 3 座进站，再接一位蓝衣",
+      "selector": "#lane-1",
+      "expect": {
+        "area": "progress",
+        "path": "served",
+        "value": 17
+      }
+    },
+    {
+      "action": "click",
+      "label": "最后一辆黄车进站，剩余游客全部上车",
+      "selector": "#lane-2",
+      "expect": {
+        "area": "ending",
+        "path": "phase",
+        "value": "won"
+      }
+    },
+    {
+      "action": "inspect",
+      "label": "十辆缆车全部发车",
+      "expect": {
+        "area": "ending",
+        "path": "departed",
+        "value": 10
+      }
+    },
+    {
+      "action": "inspect",
+      "label": "结算显示派车次数",
+      "capture": true,
+      "expect": {
+        "area": "ending",
+        "source": "text",
+        "operator": "contains",
+        "value": "收工：10 次派车"
+      }
+    },
+    {
+      "action": "click",
+      "label": "重新排班，队伍复原",
+      "selector": "#restart",
+      "expect": {
+        "area": "restart",
+        "path": "served",
+        "value": 0
+      }
+    },
+    {
+      "action": "inspect",
+      "label": "重开后车库恢复三条车道",
+      "expect": {
+        "area": "restart",
+        "source": "text",
+        "operator": "contains",
+        "value": "还剩 30 人"
+      }
+    }
+  ]
+}

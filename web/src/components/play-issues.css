@@ -8,6 +8,7 @@
 .play-issues-list li { font-size: 12px; }
 .play-issues-list code { display: block; white-space: pre-wrap; word-break: break-word; }
 .play-issues-list small { color: var(--text-dim); }
+.regression-detail { overflow-wrap: anywhere; }
 @media (max-width: 640px) {
   .play-issues-bar { flex-wrap: wrap; }
   .play-issues-first { flex-basis: 100%; order: 5; }

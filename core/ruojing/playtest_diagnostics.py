@@ -1,4 +1,4 @@
-"""Bounded browser observations; diagnostics never constitute gameplay acceptance."""
+"""Bounded observations of the browser's input and gameplay intervals."""
 import asyncio
 import contextlib
 import hashlib
@@ -11,11 +11,30 @@ from pathlib import Path
 
 
 FRAME_START = """(() => {
-  const samples=[]; let previous=null, active=true, frame=0;
-  const tick=t=>{if(!active)return;if(previous!==null){samples.push(t-previous);if(samples.length>300)samples.shift();}
-    previous=t;frame=requestAnimationFrame(tick);};
+  const samples=[], intervals=[]; let previous=null, running=true, start=null, frame=0, taskCount=0, taskMax=0;
+  const supported=globalThis.PerformanceObserver?.supportedEntryTypes?.includes('longtask') === true;
+  const collect=entries=>{for(const entry of entries){
+    const at=entry.startTime;
+    if((start!==null && at>=start)||intervals.some(([from,to])=>at>=from&&at<=to)){
+      ++taskCount; taskMax=Math.max(taskMax,entry.duration);
+    }
+  }};
+  const observer=supported ? new PerformanceObserver(list=>collect(list.getEntries())) : null;
+  observer?.observe({type:'longtask'});
+  const tick=t=>{if(!running)return;if(start!==null){
+    if(previous!==null){samples.push(t-previous);if(samples.length>300)samples.shift();}
+    previous=t;
+  }frame=requestAnimationFrame(tick);};
   frame=requestAnimationFrame(tick);
-  globalThis.__ruojingFrameSample=()=>{active=false;cancelAnimationFrame(frame);return samples;};
+  globalThis.__ruojingFrameInterval=active=>{
+    if(active){start=performance.now();previous=null;}
+    else if(start!==null){intervals.push([start,performance.now()]);start=null;}
+  };
+  globalThis.__ruojingFrameSample=()=>{
+    running=false;cancelAnimationFrame(frame);
+    if(observer){collect(observer.takeRecords());observer.disconnect();}
+    return {samples,long_task_count:supported ? taskCount : null,max_long_task_ms:supported ? taskMax : null};
+  };
   return true;
 })()"""
 METRICS = ("JSHeapUsedSize", "JSHeapTotalSize", "TaskDuration", "ScriptDuration", "LayoutCount", "RecalcStyleCount")
@@ -29,7 +48,9 @@ def frame_statistics(samples):
     ordered = sorted(values)
     return dict(sample_count=len(values), sufficient_sample=len(values) >= 60,
                 avg_frame_ms=round(sum(values) / len(values), 3),
+                p50_frame_ms=round(ordered[math.ceil(len(ordered) * .50) - 1], 3),
                 p95_frame_ms=round(ordered[math.ceil(len(ordered) * .95) - 1], 3),
+                max_frame_ms=round(ordered[-1], 3),
                 long_frames=sum(value > 50 for value in values), long_frame_definition_ms=50)
 
 
@@ -38,8 +59,8 @@ class PerformanceProbe:
         self.cdp = cdp
         self.context = None
         self.before = {}
-        self.report = dict(mode="diagnostic_only", available=False,
-            note="短场景采样包含输入、等待和截图开销；仅供同机、同浏览器、同场景与种子对比，不代表真实玩家帧率或长期性能。",
+        self.report = dict(mode="diagnostic_only", available=False, gpu="unverified",
+            note="只采样试玩操作与等待区段，排除首次加载、截图与自检。请在同机、同浏览器、同场景及种子下比较。",
             environment=dict(platform=platform.system(), architecture=platform.machine(),
                 host_id=hashlib.sha256(platform.node().encode()).hexdigest()[:12], rendering="headless_browser_default"))
 
@@ -66,6 +87,17 @@ class PerformanceProbe:
         except Exception as error:
             self.report["error"] = str(error)[:300] or "性能采样初始化超时"
 
+    async def interval(self, active):
+        if self.report["available"]:
+            try:
+                async with asyncio.timeout(PROBE_TIMEOUT_SECONDS):
+                    await self.cdp.send("Runtime.evaluate", {
+                        "expression": f"globalThis.__ruojingFrameInterval({str(active).lower()})",
+                        "contextId": self.context,
+                    })
+            except (ValueError, OSError, TimeoutError) as error:
+                self.report.update(available=False, error=str(error)[:300] or "无法记录性能采样区段")
+
     async def finish(self):
         if not self.report["available"]:
             return self.report
@@ -73,10 +105,12 @@ class PerformanceProbe:
             async with asyncio.timeout(PROBE_TIMEOUT_SECONDS):
                 response = await self.cdp.send("Runtime.evaluate", {"expression": "globalThis.__ruojingFrameSample()",
                     "contextId": self.context, "returnByValue": True})
-                samples = response.get("result", {}).get("value")
-                if not isinstance(samples, list):
+                sample = response.get("result", {}).get("value")
+                if not isinstance(sample, dict) or not isinstance(sample.get("samples"), list):
                     raise ValueError("帧采样上下文不可用")
-                self.report["frames"] = frame_statistics(samples)
+                self.report["frames"] = frame_statistics(sample["samples"])
+                self.report["long_task_count"] = sample["long_task_count"]
+                self.report["max_long_task_ms"] = sample["max_long_task_ms"]
                 after = await self._metrics()
                 self.report["metrics"] = {key: after[key] for key in after if key.startswith("JSHeap")}
                 self.report["metric_deltas"] = {key: max(0, after[key] - self.before[key]) for key in after

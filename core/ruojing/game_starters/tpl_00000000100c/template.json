@@ -1,0 +1,109 @@
+{
+  "schema_version": 1,
+  "id": "tpl_00000000100c",
+  "created_at": "2026-11-30T00:00:00+08:00",
+  "name": "终班电台",
+  "description": "停播前对照值班表，决定是否回应山谷传来的匿名信号。",
+  "instructions": "nodes 管理选项、目标节点和条件。三个终点各有单独标识，便于做分支回归。",
+  "tags": [
+    "分支叙事"
+  ],
+  "customizations": [],
+  "engine": "web",
+  "dimension": "2d",
+  "source": {
+    "kind": "builtin",
+    "project_id": "ruojing-builtins",
+    "project_name": "若境内置游戏模板",
+    "version_id": "tpl_00000000100c",
+    "run_id": null,
+    "revision": "cf4245f7cc6896cd7688e8e5c2f1c998000d2f019cc6fcf3873b82491cd044f8",
+    "accepted": false
+  },
+  "files": {
+    "DESIGN.md": {
+      "hash": "737c9b84786df4a2f0eecbdb1c7d7784228f3c48e56bc36c2ac366d9bc2b6f8a",
+      "size": 511
+    },
+    "PLAN.md": {
+      "hash": "b3cd9e6a90fa1c04ca270a5527370c6105ada070e548529eaabbeea2f83b71fe",
+      "size": 615
+    },
+    "STYLE.md": {
+      "hash": "6194266b778c8f523f1986aee7b7be4488a9e66829f6bd7657d3f7e7eee82c5c",
+      "size": 169
+    },
+    "assets/tape-reel.svg": {
+      "hash": "059533f223008909c952c4aad99991927bb7c94be629ac2709c3bc0e8d959e9a",
+      "size": 945
+    },
+    "game-assets.json": {
+      "hash": "81fd17276ef908a8983e384c4545a2f81b16ccdb0b12edf11d684ecad3b4d81d",
+      "size": 479
+    },
+    "game-design.json": {
+      "hash": "f89e0f05278bdbd149ed361796b7b13b66dd505a477b637362b0bdf99bde2932",
+      "size": 1039
+    },
+    "index.html": {
+      "hash": "8e7eeed6bb7ce4a6aefff8ec9b02aede275f685897835191740b5c44ab681b47",
+      "size": 674
+    },
+    "playtests/strategies.json": {
+      "hash": "7373cf21ed2ee4d132c3139f09a978b5f70dad54e57845fc3b8e1644b0c13a61",
+      "size": 797
+    },
+    "src/main.js": {
+      "hash": "06a2dac44dd72c9607660f9007c49507c90314a307e732c23b44cc085aa9d94c",
+      "size": 4830
+    },
+    "style.css": {
+      "hash": "793410392e2b683e864c27a58550fa82b212c16374f1189057a0743544476a1a",
+      "size": 177
+    },
+    "tuning.json": {
+      "hash": "a9cbe78f4dd78118c13427417d0a449349db0f212c63497c5f75ca798be92645",
+      "size": 707
+    },
+    "vendor/ruojing-production.js": {
+      "hash": "01cbbb9146b3a8175954e507664e047d086b0ccc1e2c584ab178e682f2cd4dff",
+      "size": 4880
+    },
+    "vendor/ruojing-starters/game.css": {
+      "hash": "709663d15476fc1c355d172bceaed95a270e69f4b657b6c57febaf7efe44c772",
+      "size": 3902
+    },
+    "vendor/ruojing-starters/game.js": {
+      "hash": "034da3de52a47046e298e079243239231edec2ca6784e9f7c5e0ff6f9f59105e",
+      "size": 5453
+    },
+    "vendor/ruojing-starters/story.js": {
+      "hash": "74c19a5e82df9a8606eaa5cbb3b2c86f9674f3e0eb65ac92ac2677933cc3626b",
+      "size": 2122
+    }
+  },
+  "skills": [],
+  "entry": "index.html",
+  "cover": {
+    "hash": "674790f4377570b9ccb41725a727598797eb5d68290b40e62ef33b0a3bfb0328",
+    "size": 25786
+  },
+  "controls": "点按剧情选择。听磁带并对照值班表可开启山谷中继。",
+  "translations": {
+    "en": {
+      "name": "Last Shift Radio",
+      "description": "Check the station log and decide whether to answer a signal from the valley before sign-off.",
+      "controls": "Tap a story choice. Listen to the tape and check the log to unlock the relay."
+    }
+  },
+  "playtests": {
+    "desktop": {
+      "hash": "ba906a62a3cf904f7c0c41e8b16a8c7f0a8e321afcdcab096a335be40c77f939",
+      "size": 1894
+    },
+    "mobile": {
+      "hash": "15887484acfcb3cb70aa6756666a24bc505cdf4f1a28ea74f878ffbe31431eb8",
+      "size": 1893
+    }
+  }
+}

@@ -1,0 +1,40 @@
+{
+  "goal": "核对雾潮突围的一局：数值门改变兵力、加码门可被射击、侧边尸群可绕开、三选一强化生效、首领战结算星级并能重开。",
+  "scope": "increment",
+  "web_coverage": {
+    "devices": [
+      "desktop",
+      "mobile"
+    ],
+    "areas": [
+      "start",
+      "controls",
+      "progress",
+      "ending",
+      "restart"
+    ]
+  },
+  "criteria": [
+    {
+      "id": "breakthrough",
+      "method": "playtest",
+      "description": "桌面按参考路线选门、两次强化并击倒首领",
+      "procedure": "使用 breakthrough.json。核对两道左门后 30 人以上、第二次强化前过百人、进入首领战、胜利且至少两星，重开回到 6 人。",
+      "regression": true
+    },
+    {
+      "id": "overrun",
+      "method": "playtest",
+      "description": "手机右门开局在第二群尸潮处覆灭",
+      "procedure": "使用 overrun.json。核对峰值 12 人、有击倒、覆灭结算文字和重开。",
+      "regression": true
+    },
+    {
+      "id": "rule_routes",
+      "method": "simulate",
+      "description": "离线规则路线与页面共用 src/rules.js",
+      "procedure": "运行 playtests/rules.json。reference 两星胜、three-stars 三星胜、weak 与 idle 在第 13 秒覆灭。",
+      "regression": true
+    }
+  ]
+}

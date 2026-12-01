@@ -1,12 +1,14 @@
 import { accessHeaders, accessExpired } from './access.ts'
+import type { components, paths } from './generated/creator-api'
 import { RunSubmissions } from './run-submission.ts'
 import type { UndoDecisions, UndoPreview } from './undo-run'
 import type { RuntimeOverview } from './runtime-overview.ts'
-import type { AgentRuntime, ConversationList, GenerationOptions, RunPage, RunSummary } from './types'
-import type { CreationStage, ValidationBrief, IterationFeedback, IterationFeedbackInput, IterationDraft } from './types'
+import type { ConversationList, RunPage, RunSummary } from './types'
+import type { CreationStage, ValidationBrief, IterationFeedback, IterationFeedbackInput, IterationDraft, PlaytestRegression, ExampleTuning, ExampleTuningPreview } from './types'
+import type { GameTuning } from './types'
 import type {
   CapabilityInventory, DoctorScope, DoctorTask, ProjectDoctorReport,
-  CanvasApplyResult, CanvasCompile, CanvasDoc, CanvasExtract, CanvasModelPolicy, CanvasNode, CanvasProposal, CanvasRunResult,
+  CanvasApplyInput, CanvasApplyResult, CanvasCompile, CanvasDoc, CanvasExtract, CanvasModelPolicy, CanvasNode, CanvasProposal, CanvasRunResult,
   CommerceProduct,
   CommerceState,
   Asset,
@@ -15,6 +17,8 @@ import type {
   BuildResult,
   CommunityPost,
   Comment,
+  GameComponent,
+  InstalledGameComponent,
   Dimension,
   ExampleGame,
   GameQuality,
@@ -31,10 +35,6 @@ import type {
   Role,
   Run,
   ReplayManifest, ReplayRange,
-  RunMode,
-  PermissionMode,
-  WorkflowMode,
-  ProductionRoute,
   CallResolution,
   RuoEvent,
   Settings,
@@ -42,10 +42,12 @@ import type {
   SpeechProvider,
   SteeringInput,
   StorageInfo,
-  Skill, SkillFields, SkillInputValues, Knowledge, KnowledgeFields, RunContext, KnowledgeSource, KnowledgeSourceFields, KnowledgeSpace,
+  Skill, SkillFields, Knowledge, KnowledgeFields, RunContext, KnowledgeSource, KnowledgeSourceFields, KnowledgeSpace,
   TeamFields, TeamProfile, MCPFields, MCPServer, MCPDiscovery, PluginManifest, Plugin, BlenderRTExtension, BlenderRTStatus, BlenderRTLaunch,
 } from './types'
 import type { McpAppRequest, McpAppResource, TaskDiffs } from './types'
+
+type SubmitRun = paths['/api/projects/{pid}/runs']['post']['requestBody']['content']['application/json']
 
 /** Base URL of the core. Empty string = same origin (served by core or proxied by Vite). */
 export const API_BASE: string = (window.ruojing?.coreUrl ?? '').replace(/\/+$/, '')
@@ -139,8 +141,26 @@ async function archiveResponse(path: string, file?: File) {
 }
 
 export const api = {
+  exampleTuning: (pid: string) => request<ExampleTuning>('GET', '/api/projects/' + enc(pid) + '/example-tuning'),
+  gameTuning: (pid: string) => request<GameTuning | null>('GET', '/api/projects/' + enc(pid) + '/game-tuning'),
+  saveGameTuning: (pid: string, values: Record<string, number>, expected_revision: string) =>
+    request<GameTuning>('PUT', '/api/projects/' + enc(pid) + '/game-tuning', { values, expected_revision }),
+  undoGameTuning: (pid: string, expected_revision: string) =>
+    request<GameTuning>('POST', '/api/projects/' + enc(pid) + '/game-tuning/undo', { expected_revision }),
+  previewBallSpeed: (pid: string, speed: number, expected_revision: string) =>
+    request<ExampleTuningPreview>('POST', '/api/projects/' + enc(pid) + '/example-tuning/preview', { speed, expected_revision }),
+  saveBallSpeed: (pid: string, speed: number, expected_revision: string) =>
+    request<ExampleTuning>('PUT', '/api/projects/' + enc(pid) + '/example-tuning', { speed, expected_revision }),
+  undoBallSpeed: (pid: string, expected_revision: string) =>
+    request<ExampleTuning>('POST', '/api/projects/' + enc(pid) + '/example-tuning/undo', { expected_revision }),
+  confirmCommunityPublicPlay: (postId: string, releaseId: string, expected_url: string) =>
+    request<CommunityPost>('POST', '/api/community/posts/' + enc(postId) + '/releases/' + enc(releaseId) + '/confirm-public-play',
+      { expected_url, public_play_confirmed: true }),
   projectMemories: (pid: string) => request<{ enabled: boolean; items: ProjectMemory[] }>('GET', `/api/projects/${enc(pid)}/memories`),
   playtestBaselines: (pid: string) => request<{ items: ProjectBaseline[]; limit: number }>('GET', `/api/projects/${enc(pid)}/playtest-baselines`),
+  playtestRegression: (pid: string) => request<PlaytestRegression>('GET', `/api/projects/${enc(pid)}/playtest-regression`),
+  runPlaytestRegression: (pid: string, expected_revision: string) =>
+    request<PlaytestRegression>('POST', `/api/projects/${enc(pid)}/playtest-regression`, { expected_revision }),
   pinBaseline: (pid: string, version_id: string, evidence_id: string) => request<ProjectBaseline>('POST', `/api/projects/${enc(pid)}/playtest-baselines`, { version_id, evidence_id }),
   replaceBaseline: (pid: string, item: ProjectBaseline, version_id: string, evidence_id: string) => request<ProjectBaseline>('PUT', `/api/projects/${enc(pid)}/playtest-baselines/${enc(item.id)}`, { version_id, evidence_id, expected_revision: item.revision }),
   addProjectMemory: (pid: string, text: string, kind: ProjectMemory['kind']) => request<ProjectMemory>('POST', `/api/projects/${enc(pid)}/memories`, { text, kind }),
@@ -360,7 +380,7 @@ export const api = {
     `/api/projects/${enc(pid)}/conversations`, { source_id: sourceId }),
   activateConversation: (pid: string, cid: string) => request<ConversationList>('POST',
     `/api/projects/${enc(pid)}/conversations/${enc(cid)}/activate`),
-  createRun: (pid: string, body: { prompt: string; conversation_id?: string; queue_after_run_id?: string; mode: RunMode; runtime?: AgentRuntime; tool_profile?: 'dsl_repair'; expert_roles?: string[]; generation_options?: GenerationOptions; permission_mode?: PermissionMode; expected_canvas_revision?: string | null; role?: string; skill_ids?: string[]; skill_inputs?: SkillInputValues[]; team_id?: string; quality?: GameQuality; review_plan?: boolean; goal_mode?: boolean; knowledge_enabled?: boolean; attachments?: AttachmentRef[]; workflow?: WorkflowMode; workflow_steps?: string[]; production_route?: ProductionRoute; creation_stage?: CreationStage; validation_brief?: ValidationBrief | null; feedback_id?: string }, requestId?: string) =>
+  createRun: (pid: string, body: Omit<SubmitRun, 'channel' | 'request_id' | 'full_access_confirmed'>, requestId?: string) =>
     runSubmissions.submit(`/api/projects/${enc(pid)}/runs`,
       { ...body, ...(body.permission_mode === 'full' ? { full_access_confirmed: true } : {}) },
       submission => request<Run>('POST', `/api/projects/${enc(pid)}/runs`, submission), requestId),
@@ -398,6 +418,14 @@ export const api = {
   cleanCache: () => request<{ cleaned_bytes: number; skipped_entries: number; failed_entries: number }>('POST', '/api/storage/clean'),
 
   // Game rule canvas
+  gameComponents: () => request<GameComponent[]>('GET', '/api/game-components'),
+  validateGameComponent: (component: unknown) => request<GameComponent>('POST', '/api/game-components/validate', component),
+  projectGameComponents: (pid: string) => request<InstalledGameComponent[]>('GET', `/api/projects/${enc(pid)}/components`),
+  projectGameComponentManifest: (pid: string, id: string) => request<GameComponent>('GET', `/api/projects/${enc(pid)}/components/${enc(id)}/manifest`),
+  installGameComponent: (pid: string, component: GameComponent, effect_asset_ids: string[] = []) =>
+    request<{ component: InstalledGameComponent; items: InstalledGameComponent[] }>('POST', `/api/projects/${enc(pid)}/components`, { component, effect_asset_ids }),
+  removeGameComponent: (pid: string, id: string) =>
+    request<{ items: InstalledGameComponent[] }>('DELETE', `/api/projects/${enc(pid)}/components/${enc(id)}`),
   canvas: (pid: string) => request<{ doc: CanvasDoc | null; revision: string | null }>('GET', `/api/projects/${enc(pid)}/canvas`),
   canvasGenerations: (pid: string) => request<import('./types').CanvasGenerationJob[]>('GET', `/api/projects/${enc(pid)}/canvas/generations`),
   canvasGenerationState: (pid: string, since?: string) => request<import('./types').CanvasGenerationState>('GET', `/api/projects/${enc(pid)}/canvas/generations/state${since ? `?since=${enc(since)}` : ''}`),
@@ -419,12 +447,16 @@ export const api = {
   createCharacterWorkflow: (pid: string, nid: string, body: import('./types').CharacterCreate) =>
     request<import('./types').CharacterWorkflowResponse>('POST', `/api/projects/${enc(pid)}/canvas/${enc(nid)}/character-workflow`, body),
   changeCharacterWorkflow: (pid: string, nid: string, action: 'start' | 'approve' | 'fork' | 'external' | 'restore' | 'edit-copy' | 'validate' | 'export', body: import('./types').CharacterChange & {
-    feedback?: string; intent?: 'produce' | 'edit'; method?: string; tool?: import('./types').CharacterTool; attempt_id?: string; selections?: Record<string, string>; checks?: string[]; notes?: string; result?: import('./types').CharacterExternalResult; edit_id?: string; target_slots?: string[]
+    feedback?: string; intent?: 'produce' | 'edit'; method?: string; tool?: import('./types').CharacterTool; attempt_id?: string; selections?: Record<string, string>; checks?: string[]; notes?: string; result?: import('./types').CharacterExternalResult; edit_id?: string; target_slots?: string[]; evidence_asset_id?: string
   }) => request<import('./types').CharacterWorkflowResponse>('POST', `/api/projects/${enc(pid)}/canvas/${enc(nid)}/character-workflow/${action}`, body),
   adjustCharacterProportions: (pid: string, nid: string, body: import('./types').CharacterChange & import('./model-viewer-state').ProportionAdjustment & { source_asset_id: string; tool?: 'blender' | 'web' }) =>
     request<import('./types').CharacterWorkflowResponse>('POST', `/api/projects/${enc(pid)}/canvas/${enc(nid)}/character-workflow/proportions`, body),
   assembleCharacter: (pid: string, nid: string, body: import('./types').CharacterChange & { head_fraction: number; offset: number[] }) =>
     request<import('./types').CharacterWorkflowResponse>('POST', `/api/projects/${enc(pid)}/canvas/${enc(nid)}/character-workflow/assemble`, body),
+  saveCharacterParts: (pid: string, nid: string, body: import('./types').CharacterChange & { source_asset_id: string; parts: import('./types').CharacterPartChange[] }) =>
+    request<import('./types').CharacterWorkflowResponse>('POST', `/api/projects/${enc(pid)}/canvas/${enc(nid)}/character-workflow/parts`, body),
+  checkCharacterParts: (pid: string, nid: string, versionId: string, assetId: string) =>
+    request<import('./types').CharacterPartCheck>('GET', `/api/projects/${enc(pid)}/canvas/${enc(nid)}/character-workflow/parts-check?version_id=${enc(versionId)}&asset_id=${enc(assetId)}`),
   returnCharacterFrames: (pid: string, nid: string, body: import('./types').CharacterChange & import('./types').CharacterRenderSequence) =>
     request<import('./types').CharacterWorkflowResponse>('POST', `/api/projects/${enc(pid)}/canvas/${enc(nid)}/character-workflow/render-sequence`, body),
   characterImportCheck: (pid: string, nid: string, version: string, stage: string, asset: string, tool: import('./types').CharacterTool) => request<import('./types').CharacterImportReport>('GET',
@@ -444,13 +476,18 @@ export const api = {
     request<{ revision: string }>('PUT', `/api/projects/${enc(pid)}/canvas`, { doc, expected_revision, expected_source_revision }),
   validateCanvas: (pid: string, doc: unknown) => request<{ doc: CanvasDoc }>('POST', `/api/projects/${enc(pid)}/canvas/validate`, { doc }),
   canvasBindings: (pid: string, expected_revision: string | null) => request<{ items: import('./types').CanvasBindingCheck[] }>('POST', `/api/projects/${enc(pid)}/canvas/bindings`, { expected_revision }),
-  validateCanvasBinding: (pid: string, binding: import('./types').CanvasBinding, kind: 'number' | 'boolean') => request<{ binding: import('./types').CanvasBinding; value: number | boolean }>('POST', `/api/projects/${enc(pid)}/canvas/binding`, { binding, kind }),
-  extractCanvas: (pid: string, model_policy?: CanvasModelPolicy) =>
-    request<CanvasExtract>('POST', `/api/projects/${enc(pid)}/canvas/extract`, model_policy ? { model_policy } : undefined),
+  canvasBalance: (pid: string) =>
+    request<components['schemas']['CanvasBalanceReport'] | null>('GET', `/api/projects/${enc(pid)}/canvas/balance`),
+  runCanvasBalance: (pid: string, seeds: number) =>
+    request<components['schemas']['CanvasBalanceReport']>('POST', `/api/projects/${enc(pid)}/canvas/balance`, { seeds } satisfies components['schemas']['BalanceIn']),
+  validateCanvasBinding: (pid: string, binding: components['schemas']['BindingIn']['binding'], kind: 'number' | 'boolean') =>
+    request<components['schemas']['BindingResult']>('POST', `/api/projects/${enc(pid)}/canvas/binding`, { binding, kind }),
+  extractCanvas: (pid: string, model_policy?: CanvasModelPolicy, numeric_only = false) =>
+    request<CanvasExtract>('POST', `/api/projects/${enc(pid)}/canvas/extract`, { model_policy, numeric_only } satisfies components['schemas']['ExtractIn']),
   productionCanvas: (pid: string, known_revision?: string) =>
     request<CanvasExtract | null>('POST', `/api/projects/${enc(pid)}/canvas/production`, { known_revision }),
-  applyCanvas: (pid: string, changes: { id: string; file: string; anchor: string; kind: 'number' | 'boolean'; value: number | boolean }[], label?: string, expected_revision?: string | null) =>
-    request<CanvasApplyResult>('POST', `/api/projects/${enc(pid)}/canvas/apply`, { changes, label, expected_revision }),
+  applyCanvas: (pid: string, changes: CanvasApplyInput['changes'], label?: string, expected_revision?: string | null) =>
+    request<CanvasApplyResult>('POST', `/api/projects/${enc(pid)}/canvas/apply`, { changes, label, expected_revision } satisfies CanvasApplyInput),
   assistCanvas: (pid: string, body: { instruction: string; nodes: CanvasNode[]; context: string; model_policy?: CanvasModelPolicy
     skill_ids?: string[]; knowledge_enabled?: boolean }) =>
     request<CanvasProposal>('POST', `/api/projects/${enc(pid)}/canvas/assist`, body),
@@ -509,6 +546,10 @@ export function wsUrl(projectId?: string): string {
 
 type Listener = (ev: RuoEvent) => void
 
+function isResyncFrame(frame: RuoEvent | components['schemas']['ResyncFrame']): frame is components['schemas']['ResyncFrame'] {
+  return frame.type === 'connection.resync'
+}
+
 /**
  * Auto-reconnecting event socket. Sends a ping every 20s to keep the connection alive.
  * `onStatus` reports connectivity so the UI can show a badge.
@@ -559,16 +600,16 @@ export class EventSocket {
         if (this.awaitingPong) { ws.close(); return }
         if (ws.readyState === WebSocket.OPEN) {
           this.awaitingPong = true
-          ws.send(JSON.stringify({ type: 'ping' }))
+          ws.send(JSON.stringify({ type: 'ping' } satisfies components['schemas']['Ping']))
         }
       }, 20000)
     }
     ws.onmessage = (msg) => {
       if (this.closed || this.ws !== ws) return
       try {
-        const data = JSON.parse(msg.data)
+        const data: RuoEvent | components['schemas']['Pong' | 'ConnectionReady' | 'ResyncFrame'] | null = JSON.parse(msg.data)
         if (data?.type === 'pong') { this.awaitingPong = false; return }
-        if (data?.type === 'connection.ready') {
+        if (data?.type === 'connection.ready' && 'instance' in data && typeof data.instance === 'string' && Number.isSafeInteger(data.cursor)) {
           this.cursor = { instance: data.instance, seq: data.cursor }
           if (data.refresh) this.onEvent({
             type: 'connection.restored', seq: -1, project_id: this.projectId ?? '', ts: new Date().toISOString(),
@@ -576,10 +617,9 @@ export class EventSocket {
           })
           return
         }
-        if (!data?.type || !Number.isSafeInteger(data.seq)) return
+        if (!data?.type || !('seq' in data) || !Number.isSafeInteger(data.seq)) return
         if (this.cursor && data.seq <= this.cursor.seq) return
-        if (data?.type === 'connection.resync') data.type = 'connection.restored'
-        this.onEvent(data as RuoEvent)
+        this.onEvent(isResyncFrame(data) ? { ...data, type: 'connection.restored', project_id: data.project_id ?? '' } : data)
         if (this.cursor) this.cursor.seq = data.seq
       } catch {
         /* ignore malformed frame */

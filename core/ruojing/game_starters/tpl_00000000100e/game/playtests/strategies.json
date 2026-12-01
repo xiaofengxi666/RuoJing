@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "weak": [
+    {"action":"click","label":"往返消耗第 1 步","selector":"#right","duration_ms":75,"expect":{"area":"progress","path":"spent","value":1}},
+    {"action":"click","label":"往返消耗第 2 步","selector":"#left","duration_ms":75,"expect":{"area":"progress","path":"spent","value":2}},
+    {"action":"click","label":"往返消耗第 3 步","selector":"#right","duration_ms":75,"expect":{"area":"progress","path":"spent","value":3}},
+    {"action":"click","label":"往返消耗第 4 步","selector":"#left","duration_ms":75,"expect":{"area":"progress","path":"spent","value":4}},
+    {"action":"click","label":"往返消耗第 5 步","selector":"#right","duration_ms":75,"expect":{"area":"progress","path":"spent","value":5}},
+    {"action":"click","label":"往返消耗第 6 步","selector":"#left","duration_ms":75,"expect":{"area":"progress","path":"spent","value":6}},
+    {"action":"click","label":"往返消耗第 7 步","selector":"#right","duration_ms":75,"expect":{"area":"progress","path":"spent","value":7}},
+    {"action":"click","label":"往返消耗第 8 步","selector":"#left","duration_ms":75,"expect":{"area":"progress","path":"spent","value":8}},
+    {"action":"click","label":"往返消耗第 9 步","selector":"#right","duration_ms":75,"expect":{"area":"progress","path":"spent","value":9}},
+    {"action":"click","label":"往返消耗第 10 步","selector":"#left","duration_ms":75,"expect":{"area":"progress","path":"spent","value":10}},
+    {"action":"click","label":"往返消耗第 11 步","selector":"#right","duration_ms":75,"expect":{"area":"progress","path":"spent","value":11}},
+    {"action":"click","label":"往返消耗第 12 步","selector":"#left","duration_ms":75,"expect":{"area":"progress","path":"spent","value":12}},
+    {"action":"click","label":"往返消耗第 13 步","selector":"#right","duration_ms":75,"expect":{"area":"progress","path":"spent","value":13}},
+    {"action":"click","label":"往返消耗第 14 步","selector":"#left","duration_ms":75,"expect":{"area":"progress","path":"spent","value":14}},
+    {"action":"inspect","label":"盲目往返耗尽额度","duration_ms":0,"expect":{"area":"ending","path":"phase","value":"lost"}},
+    {"action":"click","label":"失败后可重开","selector":"#restart","duration_ms":75,"expect":{"area":"restart","path":"spent","value":0}}
+  ],
+  "idle": [
+    {"action":"wait","label":"无输入不消耗滑行额度","duration_ms":1100,"expect":{"area":"progress","path":"spent","value":0}},
+    {"action":"inspect","label":"等待下一次有效输入","duration_ms":0,"expect":{"area":"ending","path":"phase","value":"playing"}}
+  ]
+}

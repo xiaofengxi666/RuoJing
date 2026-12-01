@@ -1,0 +1,144 @@
+{
+  "name": "青檐茶档 · 通关与重开",
+  "device": "mobile",
+  "steps": [
+    {
+      "action": "touch",
+      "label": "进入游戏",
+      "selector": "#start",
+      "duration_ms": 75,
+      "capture": true,
+      "expect": {
+        "area": "start",
+        "path": "phase",
+        "value": "playing"
+      }
+    },
+    {
+      "action": "touch",
+      "label": "选择青叶茶",
+      "selector": "#green",
+      "duration_ms": 75,
+      "capture": true,
+      "expect": {
+        "area": "controls",
+        "path": "leaf",
+        "value": "green"
+      }
+    },
+    {
+      "action": "touch",
+      "label": "按单出第一杯",
+      "selector": "#serve",
+      "duration_ms": 75,
+      "capture": true,
+      "expect": {
+        "area": "progress",
+        "path": "served",
+        "value": 1
+      }
+    },
+    {
+      "action": "touch",
+      "label": "选择红釉茶",
+      "selector": "#black",
+      "duration_ms": 75
+    },
+    {
+      "action": "touch",
+      "label": "提高浓度",
+      "selector": "#steep",
+      "duration_ms": 75
+    },
+    {
+      "action": "touch",
+      "label": "选择浓口",
+      "selector": "#steep",
+      "duration_ms": 75
+    },
+    {
+      "action": "touch",
+      "label": "按单出第二杯",
+      "selector": "#serve",
+      "duration_ms": 75,
+      "expect": {
+        "area": "progress",
+        "path": "served",
+        "value": 2
+      }
+    },
+    {
+      "action": "touch",
+      "label": "选择花窨",
+      "selector": "#blossom",
+      "duration_ms": 75
+    },
+    {
+      "action": "touch",
+      "label": "选择和口",
+      "selector": "#steep",
+      "duration_ms": 75
+    },
+    {
+      "action": "touch",
+      "label": "按单出第三杯",
+      "selector": "#serve",
+      "duration_ms": 75
+    },
+    {
+      "action": "touch",
+      "label": "制作末杯青叶",
+      "selector": "#green",
+      "duration_ms": 75
+    },
+    {
+      "action": "touch",
+      "label": "选择末杯浓淡",
+      "selector": "#steep",
+      "duration_ms": 75
+    },
+    {
+      "action": "touch",
+      "label": "营业结束",
+      "selector": "#serve",
+      "duration_ms": 75,
+      "capture": true,
+      "expect": {
+        "area": "ending",
+        "path": "phase",
+        "value": "won"
+      }
+    },
+    {
+      "action": "inspect",
+      "label": "游戏区无横向溢出",
+      "duration_ms": 0,
+      "expect": {
+        "area": "layout",
+        "path": "overflow",
+        "value": false
+      }
+    },
+    {
+      "action": "touch",
+      "label": "重开并核对初始状态",
+      "selector": "#restart",
+      "duration_ms": 75,
+      "expect": {
+        "area": "restart",
+        "path": "served",
+        "value": 0
+      }
+    },
+    {
+      "action": "inspect",
+      "label": "重开返回可操作状态",
+      "duration_ms": 0,
+      "expect": {
+        "area": "restart",
+        "path": "phase",
+        "value": "playing"
+      }
+    }
+  ]
+}

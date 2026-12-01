@@ -33,7 +33,7 @@ import { mergeRunSummaries, RunActivityHistory, RunHistoryPages } from '../run-h
 import type { AgentRuntime, ConversationList, ProjectChatSelection, RunSummary } from '../types'
 import { roleName, useMeta } from '../meta'
 import { AGENT_STEPS, progressOf, STEPS, taskProgress } from '../progress'
-import { ACTIVE_RUN_STATUSES, TERMINAL_RUN_STATUSES, type Project, type ProductionRoute, type Run, type RunMode, type RuoEvent, type WorkflowMode } from '../types'
+import { ACTIVE_RUN_STATUSES, TERMINAL_RUN_STATUSES, type Project, type ProductionRoute, type Run, type RunMode, type RuoEvent, type WorkflowMode, type WorkflowStep } from '../types'
 import { PRODUCTION_ROUTE_LABELS, productionRouteIssue } from '../production-route'
 import ProductionRouteSelect from './ProductionRouteSelect'
 import CreationCapabilities, { CreationModeSelect } from './CreationCapabilities'
@@ -125,7 +125,7 @@ function defaultRun(list: RunSummary[]) {
 }
 
 export default function TeamPanel({ project, subscribe, onChatSelected, chatFocused, onChatFocusChange, initialRunId, onInitialRunConsumed, onOpenTab, draft, iterationDraft, onDraftConsumed }: Props) {
-  const { roles, blender, settings } = useMeta()
+  const { roles, blender, settings, promptForModel } = useMeta()
   const fusion = settings?.llm.team_fusion
   const input = useRef<HTMLTextAreaElement>(null)
   const recoveryPanel = useRef<HTMLDivElement>(null)
@@ -147,7 +147,7 @@ export default function TeamPanel({ project, subscribe, onChatSelected, chatFocu
   const [role, setRole] = useState('')
   const [teamId, setTeamId] = useState('')
   const [workflow, setWorkflow] = useState<WorkflowMode>('auto')
-  const [workflowSteps, setWorkflowSteps] = useState<string[]>(['viewer'])
+  const [workflowSteps, setWorkflowSteps] = useState<WorkflowStep[]>(['viewer'])
   const [productionRoute, setProductionRoute] = useState<ProductionRoute>(project.production_route ?? 'engine')
   const routeTouched = useRef(false)
   const routeIssue = productionRouteIssue(productionRoute, mode, role)
@@ -515,6 +515,7 @@ export default function TeamPanel({ project, subscribe, onChatSelected, chatFocu
       onOpenTab(action)
       return
     }
+    if (runtime === 'native' && promptForModel()) return
     setSubmitting(true)
     setError(null)
     const submittedPrompt = text.length >= 2 ? text : `${text ? `${text}\n\n` : ''}请结合我附上的附件继续处理。`

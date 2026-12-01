@@ -1,0 +1,41 @@
+{
+  "version": 1,
+  "parameters": [
+    {
+      "id": "fan_limit",
+      "name": "同时开启风机",
+      "unit": "台",
+      "value": 2,
+      "min": 1,
+      "max": 3,
+      "step": 1
+    },
+    {
+      "id": "shield_limit",
+      "name": "屏障容量",
+      "unit": "点",
+      "value": 3,
+      "min": 2,
+      "max": 8,
+      "step": 1
+    },
+    {
+      "id": "fan_bonus",
+      "name": "覆盖渠额外风量",
+      "unit": "点",
+      "value": 0,
+      "min": 0,
+      "max": 2,
+      "step": 1
+    },
+    {
+      "id": "surge",
+      "name": "每路来潮增量",
+      "unit": "点",
+      "value": 0,
+      "min": -1,
+      "max": 2,
+      "step": 1
+    }
+  ]
+}

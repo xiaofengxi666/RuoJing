@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "genre_signal": "三条星轨、小船和引星操作组成竖屏单手玩法。",
+  "core_fun": "提前看落星轨迹，在下落还来得及时换轨，错过一颗时仍可从后续追回。",
+  "outcome": "结算时接星达到目标获胜，否则失去点灯资格。重开恢复初始泊位。",
+  "signature": "玩家触发落星，再在有限下落时间内调整接落位置。",
+  "climax": "最后一颗星落入水面或船中，累计结果决定归航。",
+  "climax_label": "五回合结算",
+  "failure_conditions": [
+    {
+      "description": "触控左键没有改变船的轨道",
+      "check_id": "primary_input"
+    },
+    {
+      "description": "全部有效回合结束后没有显示成绩",
+      "check_id": "reach_conclusion"
+    },
+    {
+      "description": "重开后接星数没有清零",
+      "check_id": "restore_start"
+    }
+  ],
+  "tuning_ids": [
+    "fall_ms",
+    "rounds",
+    "catch_goal",
+    "starting_lane"
+  ]
+}

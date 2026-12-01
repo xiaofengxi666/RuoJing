@@ -16,9 +16,12 @@ from .storage import safe_join
 
 
 def game_content_type(path: Path) -> str:
+    suffix = path.suffix.lower()
     # Local file associations on Windows can label JavaScript modules as plain text.
-    if path.suffix.lower() in {".js", ".mjs"}:
+    if suffix in {".js", ".mjs"}:
         return "text/javascript; charset=utf-8"
+    if suffix == ".webp":
+        return "image/webp"
     mime = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
     if mime.startswith("text/") or mime in {"application/javascript", "application/json"}:
         return mime + "; charset=utf-8"
@@ -65,6 +68,15 @@ if(parent!==window&&sent++<200)parent.postMessage({type:"ruojing.preview.console
 addEventListener("error",function(e){var t=e.target;if(t&&t!==window&&(t.src||t.href)){s("error","资源加载失败: "+(t.src||t.href),"",0)}else{s("error",e.message,e.filename,e.lineno)}},true);
 addEventListener("unhandledrejection",function(e){var r=e.reason;s("error","Unhandled rejection: "+(r&&(r.stack||r.message)||r),"",0)});
 var ce=console.error,cw=console.warn;console.error=function(){s("error",[].map.call(arguments,String).join(" "));return ce.apply(console,arguments)};console.warn=function(){s("warn",[].map.call(arguments,String).join(" "));return cw.apply(console,arguments)};
+addEventListener("message",function(event){
+  const data=event.data;
+  if(event.origin!==parentOrigin||event.source!==parent||parent===window||data?.type!=="ruojing.tuning.preview"||
+    typeof data.request!=="string"||data.request.length>80||typeof data.id!=="string"||
+    !/^[a-z][a-z0-9_]{0,39}$/.test(data.id)||!Number.isFinite(data.value))return;
+  let ok=false;
+  try{ok=window.__ruojingSetTuning?.(data.id,data.value)===data.value}catch{}
+  parent.postMessage({type:"ruojing.tuning.result",request:data.request,id:data.id,value:data.value,ok},parentOrigin);
+});
 if(token)addEventListener("load",function(){setTimeout(function(){document.documentElement.setAttribute("data-ruojing-smoke",token);document.documentElement.setAttribute("data-ruojing-smoke-url",location.href);document.documentElement.setAttribute("data-ruojing-smoke-errors",String(errors))},0)},{once:true});})();</script>"""
 
 
@@ -111,7 +123,7 @@ class PreviewServer:
             self.grants[key] = (identity, parent_origin, time.monotonic() + 3600)
             return f"http://127.0.0.1:{self.server.server_port}/p/{key}/{quote(relative, safe='/')}"
 
-    def snapshot(self, pid: str, relative: str, parent_origin: str) -> dict:
+    def snapshot(self, pid: str, relative: str, parent_origin: str, *, overrides: dict[str, bytes] | None = None) -> dict:
         """Freeze the playable files while keeping the source revision used for feedback."""
         from .delivery import current_delivery
         from .storage import FileConflictError
@@ -132,14 +144,17 @@ class PreviewServer:
                          if not any(part.startswith(".") for part in Path(name).parts))
             for name in names:
                 path = filesystem_path(ordinary_file(root, name))
-                if size + path.stat().st_size > self.MAX_SNAPSHOT_BYTES:
+                replacement = (overrides or {}).get(name)
+                length = len(replacement) if replacement is not None else path.stat().st_size
+                if size + length > self.MAX_SNAPSHOT_BYTES:
                     raise ValueError("稳定试玩快照超过 64 MiB，请精简资源后重试")
-                files[name] = path.read_bytes()
+                files[name] = path.read_bytes() if replacement is None else replacement
                 size += len(files[name])
             if revision != self.storage.game_revision(pid) or (export is not None and export != _export_manifest(root, relative)):
                 raise FileConflictError("工程正在变化，请稍后重新加载试玩")
-            accepted = current_delivery(self.storage, pid, revision=revision)["accepted"]
-            url = self.grant_files(f"snapshot:{pid}:{revision}", files, relative, parent_origin, project_id=pid)
+            accepted = not overrides and current_delivery(self.storage, pid, revision=revision)["accepted"]
+            identity = "draft" if overrides else "snapshot"
+            url = self.grant_files(f"{identity}:{pid}:{revision}", files, relative, parent_origin, project_id=pid)
             return dict(url=url, revision=revision, source_revision=source_revision, accepted=accepted, snapshot=True)
 
     def grant(self, pid: str, relative: str, parent_origin: str) -> str:

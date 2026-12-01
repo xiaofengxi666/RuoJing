@@ -1,0 +1,41 @@
+{
+  "version": 1,
+  "parameters": [
+    {
+      "id": "phrase_count",
+      "name": "需要回奏的乐句",
+      "unit": "句",
+      "value": 3,
+      "min": 2,
+      "max": 3,
+      "step": 1
+    },
+    {
+      "id": "mistake_limit",
+      "name": "错音上限",
+      "unit": "次",
+      "value": 3,
+      "min": 1,
+      "max": 5,
+      "step": 1
+    },
+    {
+      "id": "preview_notes",
+      "name": "预览可见音符",
+      "unit": "枚",
+      "value": 5,
+      "min": 3,
+      "max": 5,
+      "step": 1
+    },
+    {
+      "id": "pitch_shift",
+      "name": "音高偏移",
+      "unit": "半音",
+      "value": 0,
+      "min": -5,
+      "max": 5,
+      "step": 1
+    }
+  ]
+}

@@ -1,0 +1,106 @@
+{
+  "schema_version": 1,
+  "id": "tpl_000000001003",
+  "created_at": "2026-11-30T00:00:00+08:00",
+  "name": "纸翼穿林",
+  "description": "用左、前、右三个方向穿过六段林道，借气流离开林地。",
+  "instructions": "route 中每个航段包含树的位置和一条可用气流。调整路线时保留至少一条连续可行的路线。",
+  "tags": [
+    "竖屏休闲",
+    "竖屏"
+  ],
+  "customizations": [],
+  "engine": "web",
+  "dimension": "2d",
+  "source": {
+    "kind": "builtin",
+    "project_id": "ruojing-builtins",
+    "project_name": "若境内置游戏模板",
+    "version_id": "tpl_000000001003",
+    "run_id": null,
+    "revision": "082506c47aee24db85927ed11911d73733b165c4a8733770ae0450537e38b06b",
+    "accepted": false
+  },
+  "files": {
+    "DESIGN.md": {
+      "hash": "f679230340621185945d0385f223a057bd8394bb743ef059cd2909787536f383",
+      "size": 535
+    },
+    "PLAN.md": {
+      "hash": "10a0fe0097df31e69fc19787adc20c4c8962947500e0c4f17c4f1a7f000b6858",
+      "size": 591
+    },
+    "STYLE.md": {
+      "hash": "9896d14f7176f05f9128f7098d4e214cfc4dac8d0693331dc1dfa7ef5e5d3ebc",
+      "size": 165
+    },
+    "assets/glider.svg": {
+      "hash": "2182c20ca45efb3c95fcd16061951a774e544d9292e0006246694e149d971218",
+      "size": 470
+    },
+    "game-assets.json": {
+      "hash": "abc4bf51fe4b69c836f09dbe7df7991c4c9f9a0a1afd64fa58a7ab1fadadd950",
+      "size": 467
+    },
+    "game-design.json": {
+      "hash": "a264b2a383a93ef6594c6dfbd875ee612c3c0f6d4aa0903791e8b7bcf378c37a",
+      "size": 1017
+    },
+    "index.html": {
+      "hash": "71fcd82be5dda10fa6fb83073651c253c67a3cb66e50f36e7aa835325592f3e6",
+      "size": 691
+    },
+    "playtests/strategies.json": {
+      "hash": "962959809b0669db9e2eeb324e4a44de0d1246d324592957603268f403798838",
+      "size": 781
+    },
+    "src/main.js": {
+      "hash": "4c7eec4da3462e9551c3ab4d30478c0c08d223ff5c01d16ddeea39abd68fcbc3",
+      "size": 3743
+    },
+    "style.css": {
+      "hash": "b82325faf614cb88a1f6d92ff8557e838a66dadb8f1dc901bde9e5be3a489237",
+      "size": 89
+    },
+    "tuning.json": {
+      "hash": "f2e73daaa101d1f3d837f70f965342a51c35e0944df09bed29e1259be2e60b25",
+      "size": 675
+    },
+    "vendor/ruojing-production.js": {
+      "hash": "01cbbb9146b3a8175954e507664e047d086b0ccc1e2c584ab178e682f2cd4dff",
+      "size": 4880
+    },
+    "vendor/ruojing-starters/game.css": {
+      "hash": "709663d15476fc1c355d172bceaed95a270e69f4b657b6c57febaf7efe44c772",
+      "size": 3902
+    },
+    "vendor/ruojing-starters/game.js": {
+      "hash": "034da3de52a47046e298e079243239231edec2ca6784e9f7c5e0ff6f9f59105e",
+      "size": 5453
+    }
+  },
+  "skills": [],
+  "entry": "index.html",
+  "cover": {
+    "hash": "9aa3a84b07763998b345b15d59df463eda0850ae000db119c0a92b617baef02c",
+    "size": 24426
+  },
+  "controls": "按方向键 ←、↑、→ 或点击对应按钮。每次输入前进一段。",
+  "translations": {
+    "en": {
+      "name": "Paperwing Run",
+      "description": "Glide through six rows of trees and catch at least four updrafts.",
+      "controls": "Use Left, Up, or Right, or tap the matching arrow. Each move advances one row."
+    }
+  },
+  "playtests": {
+    "desktop": {
+      "hash": "3d202f1506571387b806a616616c9a5afc0b42e4364404ec70111e842fc67cfb",
+      "size": 2107
+    },
+    "mobile": {
+      "hash": "037309cfb168bcd20500b8422536f6148a79410cfa08c7d0a4e79db15c9b8fca",
+      "size": 2127
+    }
+  }
+}

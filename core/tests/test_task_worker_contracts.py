@@ -32,7 +32,7 @@ def test_task_worker_returns_structured_agent_result(monkeypatch):
             assert prompt == "task brief"
             return agent_result
 
-    monkeypatch.setattr("ruojing.runtime.task_worker.Agent", StubAgent)
+    monkeypatch.setattr("ruojing.runtime.agent.Agent", StubAgent)
     context = SimpleNamespace(state={"file_changes": [{"path": "src/main.js"}],
                                      "engine_checks": {"run": {"ok": True}},
                                      "qa": {"passed": True}})
@@ -56,7 +56,7 @@ def test_worker_attaches_partial_result_to_budget_pause(monkeypatch):
         async def run(self, prompt):
             raise RunBudgetPause({"used": 10, "limit": 10})
 
-    monkeypatch.setattr("ruojing.runtime.task_worker.Agent", PausedAgent)
+    monkeypatch.setattr("ruojing.runtime.agent.Agent", PausedAgent)
     context = SimpleNamespace(state={"file_changes": [{"path": "src/main.js"}]})
     worker = TaskWorker(model=object(), tools=object())
     with pytest.raises(RunBudgetPause) as paused:

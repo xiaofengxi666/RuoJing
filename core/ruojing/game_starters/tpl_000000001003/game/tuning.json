@@ -1,0 +1,41 @@
+{
+  "version": 1,
+  "parameters": [
+    {
+      "id": "wing_strength",
+      "name": "机翼耐久",
+      "unit": "点",
+      "value": 2,
+      "min": 1,
+      "max": 5,
+      "step": 1
+    },
+    {
+      "id": "lift_goal",
+      "name": "离场气流",
+      "unit": "点",
+      "value": 4,
+      "min": 2,
+      "max": 6,
+      "step": 1
+    },
+    {
+      "id": "gust_yield",
+      "name": "每股气流收益",
+      "unit": "点",
+      "value": 1,
+      "min": 1,
+      "max": 2,
+      "step": 1
+    },
+    {
+      "id": "route_length",
+      "name": "航线长度",
+      "unit": "段",
+      "value": 6,
+      "min": 4,
+      "max": 6,
+      "step": 1
+    }
+  ]
+}

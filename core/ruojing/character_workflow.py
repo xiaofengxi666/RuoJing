@@ -13,6 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from PIL import Image
 
 from .canvas_api import ID, _read, require_canvas_revision
+from .character_parts import PartChange
 from .character_stages import ALL_STAGES, STAGE_MAP, stage_prompt, stage_spec, workflow_stages
 from .character_methods import Tool, Route, METHOD_MAP, default_method, method_options, project_file, approved_project, requires_blender, fingerprints
 from .modeling.gltf import read_glb, rig_report
@@ -32,7 +33,8 @@ class Strict(BaseModel):
 class CreateIn(Strict):
     request_id: Identifier
     expected_canvas_revision: str | None = None
-    reference_asset_id: Identifier
+    reference_asset_id: Identifier | None = None
+    source_model_id: Identifier | None = None
     brief: str = Field(min_length=2, max_length=3000)
     provider: Literal["", "tripo", "meshy", "hunyuan3d_local"] = ""
     candidate_count: int = Field(default=2, ge=1, le=4, strict=True)
@@ -54,6 +56,7 @@ class StartIn(ChangeIn):
     intent: Literal["produce", "edit"] = "produce"
     method: str = Field(default="", max_length=40)
     target_slots: list[Annotated[str, Field(pattern=r"^[a-z_]{1,40}$")]] = Field(default_factory=list, max_length=11)
+    evidence_asset_id: Identifier | None = None
 
 
 class ApproveIn(ChangeIn):
@@ -88,6 +91,12 @@ class ValidateIn(ChangeIn):
 class AssemblyIn(ChangeIn):
     head_fraction: float = Field(default=.18, ge=.08, le=.55, allow_inf_nan=False)
     offset: list[Annotated[float, Field(ge=-2, le=2, allow_inf_nan=False)]] = Field(default_factory=lambda: [0, 0, 0], min_length=3, max_length=3)
+
+
+class PartsIn(ChangeIn):
+    stage: Literal["materials"]
+    source_asset_id: Identifier
+    parts: list[PartChange] = Field(min_length=1)
 
 
 class ProportionIn(ChangeIn):
@@ -237,12 +246,15 @@ class CharacterWorkflows:
                 self.sync(state)
             ids = set()
             for version in (state or {}).get("versions", []):
-                ids.add(version["reference_asset_id"])
+                if version.get("reference_asset_id"):
+                    ids.add(version["reference_asset_id"])
                 ids.update(sheet["asset_id"] for sheet in version.get("render_sheets", []))
                 for stage in version["stages"]:
                     ids.update(o["asset_id"] for o in stage.get("repair_seed", {}).get("outputs", []))
                     for attempt in stage["attempts"]:
                         ids.update(o["asset_id"] for o in attempt.get("result", {}).get("outputs", []))
+                        if attempt.get("comparison_asset_id"):
+                            ids.add(attempt["comparison_asset_id"])
                     ids.update(o["asset_id"] for o in (stage.get("approval") or {}).get("outputs", []))
                     if (stage.get("approval") or {}).get("working_asset_id"):
                         ids.add(stage["approval"]["working_asset_id"])
@@ -251,13 +263,15 @@ class CharacterWorkflows:
             assets = [asset for asset in self.storage.list_assets(pid) if asset["id"] in ids]
             capabilities = self.capabilities(active_version(state)["provider"] if state else "")
             return dict(workflow=state, stages=ALL_STAGES, assets=assets, capabilities=capabilities,
+                        parts_stage=stage_spec("materials", imported_parts=True),
                         route_stages={route: [stage_spec(s["id"], route) for s in ALL_STAGES] for route in ("refined", "quick", "free")},
                         methods={stage["id"]: method_options(stage["id"], capabilities) for stage in ALL_STAGES})
 
     @staticmethod
     def fingerprint(body):
         value = body.model_dump(exclude={"expected_revision", "expected_canvas_revision"})
-        for key, default in (("delivery", "glb"), ("avatar_meta", None), ("route", "refined"), ("method", ""), ("tool", None)):
+        for key, default in (("delivery", "glb"), ("avatar_meta", None), ("route", "refined"), ("method", ""),
+                             ("tool", None), ("source_model_id", None), ("evidence_asset_id", None)):
             if value.get(key) == default:
                 value.pop(key, None)
         # Preserve receipts created before these optional studio fields existed.
@@ -317,24 +331,37 @@ class CharacterWorkflows:
             doc, _ = _read(self.storage, pid)
             if not any(n["id"] == nid and n["type"] == "model3d" for n in (doc or {}).get("nodes", [])):
                 raise HTTPException(400, "请先保存这个 3D 节点")
-            _, reference = self.asset(pid, body.reference_asset_id, "image")
+            if not body.reference_asset_id and not body.source_model_id:
+                raise HTTPException(400, "请选择角色参考图或已有的分件 GLB")
+            reference = self.asset(pid, body.reference_asset_id, "image")[1] if body.reference_asset_id else None
+            stages = workflow_stages(body.delivery)
+            if body.source_model_id:
+                from . import character_parts
+                imported = character_parts.register(self, pid, body.source_model_id)
+                stages = stages[2:]
             version = dict(id=new_id("cv"), name="版本 1", created_at=now(), parent_id=None,
                            **body.model_dump(include={"brief", "reference_asset_id", "provider", "candidate_count", "height_m", "delivery", "avatar_meta", "route"}),
-                           reference_sha256=digest(reference), stages=[dict(id=s["id"], attempts=[], approval=None) for s in workflow_stages(body.delivery)])
+                           stages=[dict(id=s["id"], attempts=[], approval=None) for s in stages])
+            if body.source_model_id:
+                version.update(source_model_id=body.source_model_id, route="free")
+                version["stages"][0]["attempts"].append(character_parts.attempt(imported, body.request_id, "已导入分件 GLB，请核对网格、材质和部件关系。"))
             if not version["provider"]:
                 configured = [key for key, cls in model_providers.PROVIDERS.items() if cls(self.svc.settings.get(f"model3d.{key}", {})).configured()]
                 default = self.svc.settings.get("model3d.default", "")
                 version["provider"] = default if default in configured else next(iter(configured), "tripo")
-            frozen = self.freeze_asset(pid, dict(slot="source", asset_id=body.reference_asset_id, sha256=version["reference_sha256"]), "角色工作流原始参考")
-            version["reference_asset_id"] = frozen["asset_id"]
+            if reference:
+                version["reference_sha256"] = digest(reference)
+                frozen = self.freeze_asset(pid, dict(slot="source", asset_id=body.reference_asset_id, sha256=version["reference_sha256"]), "角色工作流原始参考")
+                version["reference_asset_id"] = frozen["asset_id"]
             state = dict(version=1, project_id=pid, node_id=nid, revision=0, active_version_id=version["id"], versions=[version], receipts={})
             self.receipt(state, body)
             self.save(state)
 
     def verify_inputs(self, pid, version):
-        _, reference = self.asset(pid, version["reference_asset_id"], "image")
-        if digest(reference) != version["reference_sha256"]:
-            raise HTTPException(409, "原始参考图内容已改变，请从参考阶段创建新版本")
+        if version.get("reference_asset_id"):
+            _, reference = self.asset(pid, version["reference_asset_id"], "image")
+            if digest(reference) != version["reference_sha256"]:
+                raise HTTPException(409, "原始参考图内容已改变，请从参考阶段创建新版本")
         for phase in version["stages"]:
             approval = phase.get("approval")
             if not approval:
@@ -373,7 +400,9 @@ class CharacterWorkflows:
                 raise HTTPException(409, "只能交接当前待完成阶段")
             self.verify_inputs(pid, version)
             inputs = self.inputs(pid, version)
-            paths = {version["reference_asset_id"]: str(self.asset(pid, version["reference_asset_id"])[1])}
+            paths = {version["reference_asset_id"]: str(self.asset(pid, version["reference_asset_id"])[1])} if version.get("reference_asset_id") else {}
+            if version.get("source_model_id") and stage == "materials":
+                inputs["current_edit"] = self.parts_edit_input(pid, self.source_result(pid, version, phase))
             for group in inputs.values():
                 for output in group["outputs"]:
                     paths[output["asset_id"]] = str(self.asset(pid, output["asset_id"])[1])
@@ -458,6 +487,10 @@ class CharacterWorkflows:
             chosen = self.resolve_method(version, phase["id"], body.method or (edit.get("tool", "blender") if edit else ""), "external")
             tool = body.result.tool or ("blender" if body.result.working_file else chosen["tool"])
             result = self.validate_result(pid, version, phase["id"], self.merge_repair(pid, repair, body.result), tool=tool)
+            if version.get("source_model_id") and phase["id"] == "materials":
+                previous = next((a["result"] for a in reversed(phase["attempts"]) if a.get("result")), phase.get("repair_seed"))
+                if previous and previous["outputs"][0]["asset_id"] != result["outputs"][0]["asset_id"]:
+                    repair["comparison_asset_id"] = previous["outputs"][0]["asset_id"]
             phase["attempts"].append(dict(id=new_id("ca"), request_id=body.request_id, run_id=None,
                 source="blender" if edit and tool == "blender" else "external", tool=tool, method=chosen["id"], status="review", run_status=None, created_at=now(), feedback="", error="", result=result, **repair))
             phase.pop("repair_targets", None)
@@ -483,7 +516,11 @@ class CharacterWorkflows:
                             working_file=str(path) if working["tool"] == "blender" else None, sha256=working["sha256"])
             return dict(outputs=result["outputs"], project_file=None, working_file=None)
         # A branch can continue from the original stage's confirmed result.
-        candidates = [phase.get("seed"), *[s.get("approval") for s in reversed(version["stages"][:version["stages"].index(phase)])]]
+        seed = phase.get("seed")
+        if version.get("source_model_id") and phase["id"] == "materials":
+            repair = phase.get("repair_seed", {})
+            seed = seed or (repair if repair.get("attempt_id") else {"outputs": repair.get("outputs", [])})
+        candidates = [seed, *[s.get("approval") for s in reversed(version["stages"][:version["stages"].index(phase)])]]
         for approval in candidates:
             if approval and approval.get("outputs"):
                 for output in approval["outputs"]:
@@ -498,6 +535,12 @@ class CharacterWorkflows:
                                 working_file=str(path) if source["tool"] == "blender" else None, sha256=source["sha256"])
                 return dict(outputs=approval["outputs"], project_file=None, working_file=None)
         return None
+
+    def parts_edit_input(self, pid, source):
+        if not source or not source["outputs"]:
+            raise HTTPException(409, "还没有已登记的分件模型")
+        asset, path = self.asset(pid, source["outputs"][0]["asset_id"], "model")
+        return {**source, "model_path": str(path), "parts": asset.get("meta", {}).get("character_parts", [])}
 
     def edit_copy(self, pid, nid, body):
         with self.storage._lock:
@@ -611,6 +654,11 @@ class CharacterWorkflows:
             if phase["id"] == "avatar" and not version.get("avatar_meta"):
                 raise HTTPException(400, "请先在工作台保存角色名称、作者与使用条件")
             self.verify_inputs(pid, version)
+            part_edit = bool(version.get("source_model_id") and phase["id"] == "materials")
+            if body.evidence_asset_id:
+                if not part_edit or body.intent != "edit":
+                    raise HTTPException(400, "检查截图仅用于分件装配的 Blender 编辑任务")
+                self.asset(pid, body.evidence_asset_id, "image")
             chosen = self.resolve_method(version, phase["id"], "blender" if body.intent == "edit" else body.method)
             capabilities = self.capabilities(version["provider"])
             labels = dict(llm="大语言模型连接", image="图片生成服务", image_reference="支持参考图编辑的图片服务", model3d="所选 3D 生成服务", blender="Blender 路径", blender_live="扩展中的 Blender 实时通道", tripo="Tripo 绑骨服务", meshy="Meshy 绑骨服务")
@@ -641,8 +689,9 @@ class CharacterWorkflows:
             targets = body.target_slots or phase.get("repair_targets", [])
             attempt.update(self.repair_inputs(pid, version, phase, targets, freeze=True))
             inputs = self.inputs(pid, version)
-            if body.intent == "edit":
-                if (source := self.source_result(pid, version, phase)) and source.get("working_file"):
+            if body.intent == "edit" or part_edit:
+                source = self.source_result(pid, version, phase)
+                if source and source.get("working_file"):
                     # Give the Agent its own source copy, not a mutable previous attempt.
                     target = safe_join(self.storage.game_dir(pid), f"character-studio/{version['id']}/{phase['id']}/{attempt['id']}/input.blend")
                     target.parent.mkdir(parents=True, exist_ok=True)
@@ -650,12 +699,24 @@ class CharacterWorkflows:
                     if digest(target) != source["sha256"]:
                         raise HTTPException(409, "复制期间工程已改变，请重新登记最新工程")
                     inputs["current_edit"] = {**source, "working_file": str(target)}
+                if part_edit:
+                    current = self.parts_edit_input(pid, source)
+                    target = safe_join(self.storage.game_dir(pid), f"character-studio/{version['id']}/{phase['id']}/{attempt['id']}/input.glb")
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copyfile(current["model_path"], target)
+                    if digest(target) != source["outputs"][0]["sha256"]:
+                        raise HTTPException(409, "复制期间分件模型已改变，请重新登记最新模型")
+                    inputs["current_edit"] = {**current, **inputs.get("current_edit", {}), "model_path": str(target)}
+                    attempt.update(previous_outputs=source["outputs"], comparison_asset_id=source["outputs"][0]["asset_id"])
                 attempt["intent"] = "edit"
+            attachments = [dict(kind="asset", ref=asset_id) for asset_id in
+                           dict.fromkeys([version.get("reference_asset_id"), body.evidence_asset_id]) if asset_id]
             attempt["submission"] = dict(prompt=stage_prompt(version, phase["id"], attempt, inputs, self.storage.game_dir(pid)),
                 mode="expert", role=STAGE_MAP[phase["id"]]["role"], quality="high", production_route="auto",
-                attachments=[dict(kind="asset", ref=version["reference_asset_id"])], goal_mode=False, knowledge_enabled=False)
+                attachments=attachments, goal_mode=False, knowledge_enabled=False)
             if body.intent == "edit":
-                attempt["submission"]["prompt"] += "\n本次为 Blender 编辑。优先从 current_edit 的独立工程副本继续；没有本阶段工程时使用已确认的上游输入制作。按用户反馈修改已有造型，不重新生成替代角色。修改后保存本次 working.blend、导出 GLB、登记产物并停下等待效果确认。"
+                source_note = "从 current_edit 的独立工程或 GLB 副本继续。" if part_edit else "优先从 current_edit 的独立工程副本继续；没有本阶段工程时使用已确认的上游输入制作。"
+                attempt["submission"]["prompt"] += "\n本次为 Blender 编辑。" + source_note + "按用户反馈修改已有造型，不重新生成替代角色。修改后保存本次 working.blend、导出 GLB、登记产物并停下等待效果确认。"
             phase["attempts"].append(attempt)
             self.receipt(state, body)
             self.save(state)  # Durable admission before any model/provider operation.
@@ -759,6 +820,9 @@ class CharacterWorkflows:
             except (ValueError, OSError):
                 raise HTTPException(400, "评审证据文件不存在") from None
             evidence.append(self.storage.url(pid, path))
+        if version.get("source_model_id") and stage == "materials":
+            from . import character_parts
+            outputs = [character_parts.register(self, pid, o["asset_id"], o["sha256"]) for o in outputs]
         return dict(outputs=outputs, tool=tool, project_file=project, working_file=working, evidence_urls=evidence, summary=body.summary, limitations=body.limitations,
                     **({"avatar_report": avatar_report} if avatar_report else {}))
 
@@ -813,7 +877,8 @@ class CharacterWorkflows:
             attempt = phase["attempts"][-1] if phase["attempts"] else None
             if not attempt or attempt["id"] != body.attempt_id or attempt["status"] != "review":
                 raise HTTPException(409, "Agent 尚未结束或尚未提交完整产物")
-            spec, result = stage_spec(phase["id"], version.get("route", "refined")), attempt["result"]
+            spec = stage_spec(phase["id"], version.get("route", "refined"), imported_parts=bool(version.get("source_model_id")))
+            result = attempt["result"]
             if phase is version["stages"][-1]:
                 report = attempt.get("validation") or {}
                 expected = fingerprints(result)
@@ -875,8 +940,8 @@ class CharacterWorkflows:
                     run = self.run(attempt["run_id"]) if attempt.get("run_id") else None
                     if (run and run["status"] in LIVE) or attempt["status"] == "prepared" or (attempt.get("source") in {"proportions", "motion_bake"} and attempt["status"] == "running"):
                         raise HTTPException(409, "当前版本还有执行中或待处理的任务，请先结束它再返工")
-            specs = workflow_stages(original.get("delivery", "glb"))
-            index = next(i for i, stage in enumerate(specs) if stage["id"] == body.stage)
+            stages = original["stages"]
+            index = next(i for i, stage in enumerate(stages) if stage["id"] == body.stage)
             if any(not s.get("approval") for s in original["stages"][:index]):
                 raise HTTPException(409, "返工起点之前的阶段尚未确认")
             if body.target_slots:
@@ -888,9 +953,11 @@ class CharacterWorkflows:
             version.pop("delivery_package", None)
             version.pop("render_sheets", None)
             version.pop("completed_at", None)
-            version["stages"][index:] = [dict(id=s["id"], attempts=[], approval=None) for s in specs[index:]]
+            version["stages"][index:] = [dict(id=s["id"], attempts=[], approval=None) for s in stages[index:]]
             original_phase = original["stages"][index]
             repair_seed = next((a["result"] for a in reversed(original_phase["attempts"]) if a.get("result")), None) or original_phase.get("repair_seed")
+            if original.get("source_model_id") and body.stage == "materials":
+                repair_seed = original_phase.get("approval") or repair_seed
             if repair_seed:
                 version["stages"][index]["repair_seed"] = copy.deepcopy(repair_seed)
             if body.target_slots:
@@ -1030,6 +1097,20 @@ async def assemble_character(request: Request, pid: str, nid: str, body: Assembl
     svc = manager(request)
     await assemble(svc, pid, nid, body)
     return svc.response(pid, nid)
+
+
+@router.post("/parts")
+def save_parts(request: Request, pid: str, nid: str, body: PartsIn):
+    from .character_parts import save
+    svc = manager(request)
+    save(svc, pid, nid, body)
+    return svc.response(pid, nid)
+
+
+@router.get("/parts-check")
+async def check_parts(request: Request, pid: str, nid: str, version_id: str, asset_id: str):
+    from .character_parts import check
+    return await check(manager(request), pid, nid, version_id, asset_id)
 
 
 @router.get("/import-check")

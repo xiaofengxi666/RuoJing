@@ -72,7 +72,7 @@ type Props = {
   initialDraft?: string
   onInitialDraftConsumed?: () => void
   onTab: (tab: Tab) => void
-  onPublishToCommunity: (projectId: string) => void
+  onPublishToCommunity: (projectId: string, scope: 'full' | 'trial') => void
   onForked: (p: Project) => void
   onProjectUpdated: (p: Project) => void
   onError: (message: string) => void
@@ -303,7 +303,7 @@ export default function ProjectView({ project, events, tab, chatFocused, onChatF
           active={active}
           onClose={() => setPublishing(false)}
           onCommerce={() => { setPublishing(false); onTab('commerce') }}
-          onCommunity={() => { setPublishing(false); onPublishToCommunity(project.id) }}
+          onCommunity={scope => { setPublishing(false); onPublishToCommunity(project.id, scope) }}
         />
       )}
       {savingTemplate && <TemplateDialog project={project} onClose={() => setSavingTemplate(false)} onSaved={template => {

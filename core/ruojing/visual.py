@@ -7,6 +7,7 @@ from typing import Literal
 
 from PIL import Image, ImageOps
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from .game_production import RubricItem
 
 from .paths import filesystem_path
 from .storage import _atomic_write, safe_join
@@ -98,6 +99,7 @@ class VisualReview(BaseModel):
     issues: list[VisualIssue | str] = Field(default_factory=list, max_length=12)
     limitations: str = Field(min_length=1, max_length=1000)
     assessments: list[VisualAssessment] = Field(default_factory=list, max_length=24)
+    production_rubric: dict[str, RubricItem] = Field(default_factory=dict, max_length=5)
     dismissals: list[VisualDismissal] = Field(default_factory=list, max_length=12)
     resolutions: list[VisualDismissal] = Field(default_factory=list, max_length=48,
         description="修复后逐项复验：历史问题 ID、对应新截图和可见修复证据")

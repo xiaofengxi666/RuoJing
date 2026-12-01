@@ -3,22 +3,83 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#040c14">
   <title>流星闪避</title>
   <link rel="stylesheet" href="style.css">
 </head>
-<body>
-  <canvas id="game" aria-label="流星闪避游戏画面"></canvas>
-  <div class="hud">
-    <span>得分 <strong id="score">0</strong></span>
-    <span>最高 <strong id="best">0</strong></span>
-    <button id="sound" type="button" aria-label="切换音效">🔊</button>
-    <button id="pause" type="button" aria-label="暂停">⏸</button>
+<body data-phase="menu">
+  <img id="horizon-art" src="assets/horizon.webp" alt="" hidden>
+  <img id="rock-art" src="assets/rocks.webp" alt="" hidden>
+  <img id="ship-art" src="assets/interceptor.webp" alt="" hidden>
+  <img id="relay-art" src="assets/relay.webp" alt="" hidden>
+  <canvas id="game" tabindex="0" aria-label="流星闪避游戏画面"></canvas>
+
+  <div class="instruments" id="instruments" hidden>
+    <section class="route" aria-label="航线进度">
+      <span id="sector">外环碎石带</span>
+      <div class="route-bars" id="route-bars" aria-hidden="true"><i></i><i></i><i></i></div>
+    </section>
+    <section class="instrument hull" aria-label="飞船护盾">
+      <span>飞船</span>
+      <div id="hull" class="hull-pips" role="img" aria-label="3 / 3"><i></i><i></i><i></i></div>
+    </section>
+    <section class="instrument relay" aria-label="中继站护盾">
+      <span>中继站</span>
+      <div id="relay" class="hull-pips" role="img" aria-label="3 / 3"><i></i><i></i><i></i></div>
+    </section>
+    <section class="instrument score">
+      <span>得分</span>
+      <strong id="score">0</strong>
+    </section>
+    <section class="instrument clock">
+      <span id="clock-label">剩余</span>
+      <strong id="clock">1:06</strong>
+    </section>
   </div>
-  <div id="overlay" class="overlay">
-    <h1 id="title">流星闪避</h1>
-    <p id="message">← → / A D 或拖动屏幕移动飞船，躲开坠落的流星。坚持越久得分越高。</p>
-    <button id="start" type="button">开始游戏</button>
+
+  <nav class="actions" aria-label="游戏控制">
+    <button id="sound" type="button" aria-label="音效" aria-pressed="false">音效</button>
+    <button id="pause" type="button" hidden>暂停</button>
+  </nav>
+
+  <div id="flight-controls" class="flight-controls" hidden>
+    <p id="tip" class="tip" aria-live="polite"></p>
+    <div class="maneuvers">
+      <div class="boost-control">
+        <div class="energy" aria-hidden="true"><i id="energy"></i></div>
+        <button type="button" id="boost" aria-keyshortcuts="Space" aria-label="冲刺">
+          <span>冲刺</span><kbd>Space</kbd><strong id="charge">50%</strong>
+        </button>
+      </div>
+      <button type="button" id="pulse" aria-keyshortcuts="X" aria-label="发射脉冲">
+        <span>脉冲 <kbd>X</kbd></span><strong id="pulse-state">待锁定</strong>
+      </button>
+    </div>
   </div>
+
+  <main id="overlay" class="overlay" aria-labelledby="title">
+    <div class="panel">
+      <h1 id="title">流星闪避</h1>
+      <p id="message">护送中继站穿过三段陨石带。躲开碎岩，锁定赤色彗星并发射脉冲。</p>
+      <dl id="results" class="results" hidden>
+        <div><dt>本次得分</dt><dd id="result-score">0</dd></div>
+        <div><dt>拦截彗星</dt><dd id="result-intercepts">0</dd></div>
+        <div><dt>穿过信标</dt><dd id="result-gates">0 / 3</dd></div>
+        <div><dt>擦身闪避</dt><dd id="result-grazes">0</dd></div>
+      </dl>
+      <div class="panel-buttons">
+        <button id="start" class="primary" type="button" disabled>载入画面… <span aria-hidden="true">↗</span></button>
+        <button id="continue" class="secondary" type="button" hidden>继续挑战</button>
+      </div>
+      <div id="instructions" class="instructions">
+        <span class="keyboard-help"><kbd>←</kbd> <kbd>→</kbd> 或 <kbd>A</kbd> <kbd>D</kbd> 转向</span>
+        <span class="keyboard-help"><kbd>Space</kbd> 冲刺</span>
+        <span class="keyboard-help"><kbd>X</kbd> 按住发射脉冲</span>
+        <span class="touch-help">拖动转向 · 点按冲刺 · 按住脉冲拦截</span>
+      </div>
+      <p id="record" class="record" hidden>最高纪录 <strong id="best">0</strong></p>
+    </div>
+  </main>
   <script type="module" src="src/main.js"></script>
 </body>
 </html>

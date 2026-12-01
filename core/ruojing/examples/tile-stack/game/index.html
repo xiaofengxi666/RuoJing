@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="description" content="点开最上层的甜品牌，三张同款自动消除。第二关开始就不简单了。">
+  <meta name="theme-color" content="#ff7aa8">
+  <title>甜品叠叠消</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main class="shell" inert>
+    <header class="topbar">
+      <div class="brand"><span aria-hidden="true">🧁</span><strong>甜品叠叠消</strong></div>
+      <div class="top-actions">
+        <button id="sound" class="icon-button" type="button" aria-label="关闭音效" aria-pressed="true">🔊</button>
+        <button id="restart" class="icon-button" type="button" aria-label="从第一关重新开始">↻</button>
+      </div>
+    </header>
+
+    <section class="hud" aria-label="本局成绩">
+      <div class="level-pill"><span>第</span><strong id="level">1</strong><span>关</span><em id="levelTag">热身</em></div>
+      <div class="score"><span>得分</span><strong id="score">0</strong></div>
+      <div class="left"><span>剩余</span><strong id="remaining">0</strong></div>
+    </section>
+
+    <section class="stage" aria-label="甜品牌堆">
+      <div id="board" class="board" role="group" aria-label="甜品牌堆，只能点开没有被压住的牌"></div>
+      <div id="banner" class="banner" aria-hidden="true"></div>
+      <div id="combo" class="combo-pop" aria-hidden="true"></div>
+    </section>
+
+    <section class="bottom" aria-label="卡槽">
+      <div id="buffer" class="buffer" role="group" aria-label="移出区"></div>
+      <div class="tray-wrap"><div id="tray" class="tray" role="list" aria-label="卡槽，满七张失败"></div></div>
+      <nav class="tools" aria-label="道具">
+        <button id="undo" class="tool" type="button" aria-label="撤回上一步"><span aria-hidden="true">↶</span>撤回<b id="undoCount">2</b></button>
+        <button id="pop" class="tool" type="button" aria-label="移出三张到移出区"><span aria-hidden="true">⇪</span>移出<b id="popCount">1</b></button>
+        <button id="shuffle" class="tool" type="button" aria-label="打乱牌堆"><span aria-hidden="true">🔀</span>洗牌<b id="shuffleCount">1</b></button>
+      </nav>
+    </section>
+    <p id="status" class="sr-only" role="status" aria-live="polite"></p>
+  </main>
+
+  <div id="overlay" class="overlay" role="dialog" aria-modal="true" aria-labelledby="title" aria-describedby="message">
+    <div class="card">
+      <div id="art" class="art" aria-hidden="true"><span>🍩</span><span>🧁</span><span>🍭</span></div>
+      <p id="kicker" class="kicker">三张同款 · 自动消除</p>
+      <h1 id="title">甜品叠叠消</h1>
+      <p id="message">点开最上层的甜品，凑齐三张同款就会消掉。卡槽塞满七张就输了。</p>
+      <dl id="result" class="result" hidden>
+        <div><dt>得分</dt><dd id="resultScore">0</dd></div>
+        <div><dt>最高连消</dt><dd id="resultCombo">0</dd></div>
+        <div><dt>最佳关卡</dt><dd id="resultBest">0</dd></div>
+      </dl>
+      <button id="start" class="primary" type="button">开始挑战</button>
+      <div class="links">
+        <button id="retry" class="text-button" type="button" hidden>重新挑战本关</button>
+        <button id="share" class="text-button" type="button" hidden>喊好友来挑战</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>

@@ -19,6 +19,8 @@ from starlette.background import BackgroundTask
 
 from . import __version__
 from .config import home
+from .creation_requests import ProjectDetails, ProjectIn
+from .events import Ping, Pong
 from . import tools as _tools  # noqa: F401 — registers the built-in tools
 from .modeling.spec import ModelSpec
 from .library import LibraryConflict
@@ -27,6 +29,7 @@ from .library_api import router as library_router
 from .skill_market_api import router as skill_market_router
 from .development_api import router as development_router
 from .capability_api import router as capability_router
+from .game_components_api import router as game_components_router
 from .model_api import router as model_router
 from .storage_api import router as storage_router
 from .commerce_api import router as commerce_router
@@ -35,6 +38,8 @@ from .gallery_api import router as gallery_router
 from .promo_api import router as promo_router
 from .history_api import router as history_router
 from .examples_api import router as examples_router
+from .example_tuning import router as example_tuning_router
+from .game_tuning import router as game_tuning_router
 from .templates_api import router as templates_router
 from .community_api import public_router as community_public_router, router as community_router
 from .player_api import router as player_router
@@ -62,7 +67,7 @@ from .providers import tts, video
 from .runtime.team import Team
 from .runtime.rollout import RecoveryRequired, RunLease
 from .quality import Quality
-from .iteration import CreationStage, ValidationBrief
+from .iteration import CreationStage
 from .services import Services
 from .onboarding import OnboardingState
 from .visual import VisualDecision
@@ -131,6 +136,7 @@ app.include_router(library_router)
 app.include_router(skill_market_router)
 app.include_router(development_router)
 app.include_router(capability_router)
+app.include_router(game_components_router)
 app.include_router(model_router)
 app.include_router(storage_router)
 app.include_router(commerce_router)
@@ -139,6 +145,8 @@ app.include_router(gallery_router)
 app.include_router(promo_router)
 app.include_router(history_router)
 app.include_router(examples_router)
+app.include_router(example_tuning_router)
+app.include_router(game_tuning_router)
 app.include_router(templates_router)
 app.include_router(community_router)
 app.include_router(player_router)
@@ -303,24 +311,6 @@ def providers(request: Request):
 
 
 # ---- projects -----------------------------------------------------------------------------------
-
-class ProjectDetails(BaseModel):
-    model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
-
-    name: str = Field(min_length=1, max_length=80)
-    description: str = Field("", max_length=4000)
-
-
-class ProjectIn(ProjectDetails):
-    plugin_type: str | None = Field(None, pattern=r"^plug_[a-f0-9]{12}/[a-z][a-z0-9_-]{0,39}$")
-    engine: Literal["godot", "web", "dsl", "aot", "wechat", "android", "cocos", "unity", "unreal"]
-    dimension: Literal["2d", "3d"]
-    quality: Quality | None = None
-    parent_directory: str | None = Field(None, max_length=2000)
-    creation_stage: CreationStage = "prototype"
-    validation_brief: ValidationBrief | None = None
-    request_id: str | None = Field(None, min_length=1, max_length=120, pattern=r"^[A-Za-z0-9_.:-]+$")
-
 
 class ProjectOpen(ProjectDetails):
     engine: Literal["godot", "web", "dsl", "aot", "wechat", "android", "cocos", "unity", "unreal"]
@@ -994,9 +984,9 @@ async def events(websocket: WebSocket, project: str | None = None, replay: bool 
         sender = asyncio.create_task(pump())
         try:
             while True:
-                message = await websocket.receive_json()
+                message: Ping = await websocket.receive_json()
                 if message.get("type") == "ping":
-                    await websocket.send_json({"type": "pong"})
+                    await websocket.send_json(Pong(type="pong"))
         except (WebSocketDisconnect, RuntimeError):
             pass
         finally:

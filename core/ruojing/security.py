@@ -28,7 +28,10 @@ def target(path: str, query: str = "") -> str:
     return path + "?" + urlencode(parse_qsl(query, keep_blank_values=True))
 
 
-RESOURCE_API = re.compile(r"^/api/projects/[A-Za-z0-9_-]+/(?:download|artifact|commerce/download)$")
+RESOURCE_API = re.compile(
+    r"^/api/(?:projects/[A-Za-z0-9_-]+/(?:download|artifact|commerce/download)|"
+    r"(?:examples|templates)/[a-z0-9_-]+/cover)$"
+)
 
 
 class Access:

@@ -1,0 +1,24 @@
+{
+  "date": "2026-11-30",
+  "suite": "web-quality-v1",
+  "mode": "self-check",
+  "real_model_runs": 0,
+  "human_reviewed_samples": 0,
+  "source_commit_before": "f5ab131",
+  "source_sha256_before": "16275e10b458858a799f615edde76f8dbc91ff127295cd602c7602db0f066a40",
+  "source_sha256_after": "684343c0c23596631ed277c4dd733e6f85bae122f315c78dc26ab1a0222dd943",
+  "suite_sha256": "39da602822ba538cf41b921508cf642ae5ba7e2dfbce7aaa7dcd94b74ff956e8",
+  "before_source_directory": "E:/rjq-before-38279ed9/source",
+  "report_directory": "E:/rjq-quality-final-644e26",
+  "static_page": {
+    "final_revision_both_arms": "af52c303bf138cb024972014ad4a1d0f688dc882f7c47895f8828c76c022fba8",
+    "before": {"run_id": "run_dda7fd7dd7de", "status": "completed"},
+    "after": {"run_id": "run_1b34cae7df3b", "status": "incomplete"},
+    "missing": ["engine_validate", "engine_run", "desktop", "mobile"]
+  },
+  "reference_grid": {
+    "desktop": {"passed": true, "observed_choice_values": [1, 0]},
+    "mobile": {"passed": true, "observed_choice_values": [1, 0]},
+    "inverted_expectation_rejected": true
+  }
+}

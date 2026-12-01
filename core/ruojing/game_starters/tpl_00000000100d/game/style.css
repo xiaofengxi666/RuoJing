@@ -1,0 +1,8 @@
+:root {
+  --paper: #dceee3;
+  --ink: #244747;
+  --primary: #196769;
+  --line: #82aaa0;
+}
+
+.lane-labels { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; padding-top: 8px; text-align: center; font-weight: 750; }

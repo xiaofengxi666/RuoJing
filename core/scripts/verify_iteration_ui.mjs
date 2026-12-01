@@ -43,13 +43,33 @@ try {
   browser = await openBrowser({ executable: process.env.RUOJING_BROWSER, profile: path.join(output, 'chrome'), width: 1440, height: 1080 })
   const { send, evaluate, waitFor, click } = browser
   const fill = (selector, value) => evaluate('(() => { const el=document.querySelector(' + JSON.stringify(selector) + '); if(!el) throw Error("Missing field"); Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), "value").set.call(el,' + JSON.stringify(value) + '); el.dispatchEvent(new Event("input",{bubbles:true})); el.dispatchEvent(new Event("change",{bubbles:true})); })()')
+  const deliverySelected = `document.querySelector('.moon-tools button[title=创作阶段]')?.getAttribute('aria-label') === '创作阶段：准备交付'`
   await send('Page.navigate', { url: base })
   await waitFor('document.readyState === "complete"')
   await evaluate('sessionStorage.setItem(' + JSON.stringify('ruojing.session:' + base) + ',' + JSON.stringify(token) + '); localStorage.setItem("ruojing.view","home")')
   await send('Page.reload')
   await waitFor('!!document.querySelector("textarea[aria-label=游戏创意]")')
+  await waitFor(deliverySelected, 'HTML5 home defaults to delivery', 35000)
+  await fill('textarea[aria-label=游戏创意]', '制作星图航行小游戏')
+  await waitFor('!document.querySelector("button[aria-label=开始制作]").disabled')
+  await click('button[aria-label=开始制作]')
+  await waitFor('!!document.querySelector(".project-page")')
+  const deliveryProject = (await json('/api/projects')).find(p => p.name.includes('星图航行'))
+  assert.ok(deliveryProject)
+  const delivery = (await json('/api/projects/' + deliveryProject.id + '/runs'))[0]
+  assert.equal(deliveryProject.creation_stage, 'deliver')
+  assert.equal(delivery.creation_stage, 'deliver')
+  assert.equal(delivery.production.polish, true)
+  await json('/api/runs/' + delivery.id + '/cancel', 'POST')
+  mark('new browser game defaults to delivery with high-quality polish')
+
+  await evaluate('localStorage.setItem("ruojing.view","home")')
+  await send('Page.reload')
+  await waitFor(deliverySelected, 'return to the HTML5 home form', 35000)
+  await click('.moon-tools button[title=创作阶段]')
+  await click('.creation-select-panel[aria-label=创作阶段] [role=menuitemradio]:first-child')
+  assert.equal(await evaluate('document.querySelector(".moon-tools button[title=创作阶段]").getAttribute("aria-label")'), '创作阶段：验证玩法')
   if (await evaluate('document.querySelector("#home-advanced-options")?.hidden')) await click('.creation-options-toggle')
-  assert.equal(await evaluate('document.querySelector("button[title=创作阶段]").getAttribute("aria-label")'), '创作阶段：验证玩法')
   await fill('textarea[aria-label=游戏创意]', '验证资源不足时玩家的选择')
   await click('.validation-brief-editor input[type=checkbox]')
   await fill('input[aria-label=本轮要验证的问题]', '玩家是否愿意尝试不同策略')
@@ -94,7 +114,11 @@ try {
   await fill('.iteration-panel [name=highlights]', '玩家愿意再试一次')
   await fill('.iteration-panel [name=reason]', '先完善提示再验证选择')
   await fill('.iteration-panel [name=next_change]', '为方向键增加首屏操作说明')
-  await click('.iteration-panel [name=confirmed]')
+  await evaluate('document.querySelector(".iteration-panel [name=confirmed]").focus()')
+  for (const type of ['keyDown', 'keyUp']) {
+    await send('Input.dispatchKeyEvent', { type, code: 'Space', key: ' ', windowsVirtualKeyCode: 32 })
+  }
+  await waitFor('!document.querySelector(".iteration-panel button[type=submit]").disabled')
   await click('.iteration-panel button[type=submit]')
   await waitFor('document.querySelectorAll(".iteration-record").length === 1')
   const url = '/api/projects/' + manifest.project_id

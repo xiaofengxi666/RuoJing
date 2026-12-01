@@ -41,6 +41,9 @@ test("a healthy game passes, the seek bot wins it and doing nothing does not", a
   assert.equal(report.strategies.idle.win, 0);
   assert.equal(report.strategies.idle.unfinished, 2);
   assert.deepEqual(report.states.score, { min: 0, max: 3 });
+  assert.deepEqual(report.entityProperties["Player.speed"], { min: 4, max: 4 });
+  assert.equal(report.settledSeconds.length, Object.values(report.strategies).reduce((n, s) => n + s.win + s.lose, 0));
+  assert.ok(report.settledSeconds.every(value => value > 0 && value <= 12));
   assert.ok(report.strategies.seek.firstWinSeconds! > 0.5 && report.strategies.seek.firstWinSeconds! < 12);
 });
 

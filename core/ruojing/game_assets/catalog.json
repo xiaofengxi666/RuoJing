@@ -1,0 +1,24 @@
+[
+  {
+    "id": "kaykit-knight",
+    "name": "KayKit 骑士",
+    "kind": "model",
+    "file": "Knight.glb",
+    "tags": ["character", "knight", "fantasy", "low-poly", "animated", "骑士", "角色", "奇幻", "3D"],
+    "author": "Kay Lousberg",
+    "license": "CC0-1.0",
+    "source": "https://kaylousberg.itch.io/kaykit-adventurers",
+    "sha256": "ac4c5c175c1c446f1bb4f7f98654d7c0dc1ede471284981f77a4509f699e4b48"
+  },
+  {
+    "id": "kaykit-mage",
+    "name": "KayKit 法师",
+    "kind": "model",
+    "file": "Mage.glb",
+    "tags": ["character", "mage", "fantasy", "low-poly", "animated", "法师", "角色", "奇幻", "3D"],
+    "author": "Kay Lousberg",
+    "license": "CC0-1.0",
+    "source": "https://kaylousberg.itch.io/kaykit-adventurers",
+    "sha256": "37be9f5108c1405ea7764f32d63273e914d9b7e5eda72c1b86c7567e11db54b2"
+  }
+]

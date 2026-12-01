@@ -1,4 +1,7 @@
 // Types mirroring docs/api.md
+import type { components, paths } from './generated/creator-api'
+
+type Schemas = components['schemas']
 
 export type Role = {
   id: string
@@ -140,6 +143,7 @@ export type Settings = {
     volcengine: SpeechConnection & { app_id: string; resource_id: string }
     qwentts: SpeechConnection & { model: string }
   }
+  game_audio: Record<'music' | 'sfx', { api_key: string; base_url: string; model: string }>
   model3d: {
     default: 'parametric' | 'tripo' | 'meshy' | 'hunyuan3d_local'
     tripo: { api_key: string }
@@ -323,6 +327,7 @@ export type IterationFeedback = Omit<IterationFeedbackInput, 'expected_revision'
 }
 export type IterationDraft = { text: string; feedback_id: string }
 export type Project = {
+  example_id?: string
   creation_mode?: RunMode
   expert_roles?: string[] | null
   generation_options?: GenerationOptions | null
@@ -343,9 +348,38 @@ export type Project = {
   created_at: string
   updated_at: string
   preview_url: string | null
+  game_components?: InstalledGameComponent[]
+}
+
+export type GameComponentFile = { path: string; content: string }
+export type GameComponent = {
+  id: string
+  name: string
+  version: string
+  engines: string[]
+  category: 'ui' | 'gameplay' | 'combat' | 'progression' | 'effects' | 'system'
+  license: string
+  description: string
+  tags: string[]
+  features: string[]
+  dependencies: string[]
+  interfaces: string[]
+  canvas_summary: string
+  agent_instructions: string
+  files: GameComponentFile[]
+}
+export type InstalledGameComponent = Omit<GameComponent, 'files'> & {
+  files: { path: string; size: number }[]
+  manifest_path: string
+  effect_asset_ids: string[]
+  installed_at: string
 }
 
 export type FileSnapshot = { path: string; content: string; revision: string; truncated: boolean }
+export type ExampleTuning = { current_revision: string; speed: number; min: number; max: number; undo_speed: number | null }
+export type ExampleTuningPreview = { url: string; speed: number; base_revision: string }
+export type GameTuningParameter = { id: string; name: string; unit: string; value: number; min: number; max: number; step: number }
+export type GameTuning = { current_revision: string; parameters: GameTuningParameter[]; can_undo: boolean }
 export type NativePlayStatus = { available: boolean; reason: string }
 
 export type AssetKind = 'image' | 'model' | 'video' | 'audio' | 'file'
@@ -407,7 +441,7 @@ export type TaskStatus = 'pending' | 'running' | 'waiting_for_user' | 'completed
 export type EngineChecks = Record<string, BuildResult & { revision: string }>
 export type AcceptanceCriterion = {
   id: string; description: string; procedure: string; required: boolean; regression: boolean
-  method: 'engine_validate' | 'engine_run' | 'playtest' | 'visual_review' | 'source_review' | 'human_review'
+  method: 'engine_validate' | 'engine_run' | 'simulate' | 'playtest' | 'visual_review' | 'source_review' | 'human_review'
 }
 export type AcceptanceContract = {
   goal: string; scope: 'game' | 'increment' | 'asset' | 'presentation'; criteria: AcceptanceCriterion[]
@@ -447,12 +481,23 @@ export type PixelComparison = {
 }
 export type VisualSetup = { scene: string; state: string; camera: string; time_ms: number }
 export type RecordedScenario = { name: string; device: string; steps: { action: string; label: string; expect?: { path: string; operator: string; value: unknown } | null }[]; seed?: number | null; width?: number | null; height?: number | null; visual_setup?: VisualSetup | null }
-export type ProjectBaseline = { id: string; revision: number; version_id: string; evidence_id: string; source_revision: string; scenario: RecordedScenario }
+export type ProjectBaseline = { id: string; revision: number; version_id: string; evidence_id: string | null; source_revision: string; scenario: RecordedScenario; source?: 'template' | 'example' }
 export type BaselineResult = { run_id: string; revision: string; baseline_revision: number; status: 'passed' | 'failed' | 'unverified'; detail: string; report_url?: string }
+export type PlaytestRegression = {
+  current_revision: string
+  items: (Pick<ProjectBaseline, 'id' | 'revision' | 'scenario'> & { source?: 'example' | 'template' })[]
+  report: {
+    id: string; revision: string; completed_at: string
+    results: {
+      baseline_id: string; baseline_revision: number; name: string; device: 'desktop' | 'mobile'
+      status: BaselineResult['status']; detail: string; evidence: PlaytestEvidence | null
+    }[]
+  } | null
+}
 export type PlaytestEvidence = {
   id: string; name: string; device: 'desktop' | 'mobile'; ok: boolean; revision: string
   report_url: string; screenshots: (VisualFrame & { label: string })[]
-  checks: { area: string; label: string; passed: boolean; actual: unknown }[]
+  checks: { area: string; label: string; passed: boolean; actual: unknown; step?: number }[]
   errors: string[]
   visual_review?: VisualReview
   visual_review_history?: VisualReview[]
@@ -488,6 +533,7 @@ export type Subagent = {
 
 export type Task = {
   id: string
+  skill_ids?: string[]
   decision_ids?: string[]
   canvas_node_ids?: string[]
   subagents?: Subagent[]
@@ -536,12 +582,13 @@ export type HandoffReview = {
 }
 
 export type RunStatus = 'queued' | 'planning' | 'awaiting_approval' | 'running' | 'completed' | 'incomplete' | 'failed' | 'cancelled' | 'interrupted'
-export type RunMode = 'agent' | 'auto' | 'team' | 'expert'
-export type AgentRuntime = 'native' | 'codex' | 'claude_code' | 'jiuwenswarm' | 'deepseek_harness'
-export type PermissionMode = 'ask' | 'auto' | 'full'
-export type WorkflowMode = 'auto' | 'direct' | 'default' | 'custom'
-export type ProductionRoute = 'auto' | 'engine' | 'html' | 'blender'
-export type GenerationOptions = { image: boolean; model3d: boolean }
+export type RunMode = NonNullable<Schemas['Submission']['mode']>
+export type AgentRuntime = NonNullable<Schemas['Submission']['runtime']>
+export type PermissionMode = NonNullable<Schemas['Submission']['permission_mode']>
+export type WorkflowMode = NonNullable<Schemas['Submission']['workflow']>
+export type WorkflowStep = NonNullable<Schemas['Submission']['workflow_steps']>[number]
+export type ProductionRoute = NonNullable<Schemas['Submission']['production_route']>
+export type GenerationOptions = Required<Schemas['GenerationOptions']>
 export type StageDecision = 'retry' | 'skip' | 'revise'
 export type McpAppSummary = { id: string; title: string; tool: string; server: string }
 export type McpAppResource = { html: string; arguments: Record<string, unknown>; result: Record<string, unknown> }
@@ -560,7 +607,7 @@ export type PlanProposal = {
   round: number
   max_rounds: number
   summary: string
-  tasks: Pick<Task, 'id' | 'role' | 'title' | 'instructions' | 'depends_on' | 'decision_ids'>[]
+  tasks: Pick<Task, 'id' | 'role' | 'title' | 'instructions' | 'depends_on' | 'decision_ids' | 'skill_ids'>[]
   acceptance: AcceptanceContract | null
   questions: PlanQuestion[]
   history: { round: number; feedback: string; summary: string }[]
@@ -715,16 +762,8 @@ export type ReplayManifest = Omit<RunReplaySource, 'jsonl' | 'version'> & {
   version: 2; boundary: number; start_ms: number; total: number; pages: ReplayPage[]; warnings: string[]
 }
 
-export type RuoEvent = {
-  seq: number
-  ts: string
-  project_id: string
-  run_id: string | null
-  task_id: string | null
-  agent: string | null
-  type: string
-  data: Record<string, any>
-}
+// Event-specific payloads are interpreted by the subscribing feature.
+export type RuoEvent = Omit<Schemas['EventFrame'], 'data'> & { data: Record<string, any> }
 
 export const ACTIVE_RUN_STATUSES: RunStatus[] = ['queued', 'planning', 'awaiting_approval', 'running']
 // Suspended runs also stop streams and refresh their saved detail.
@@ -747,6 +786,8 @@ export type StorageInfo = {
 
 // Built-in example games (core/ruojing/examples)
 export type ExampleGame = {
+  cover_url?: string
+  controls?: string
   id: string
   name: string
   summary: string
@@ -791,6 +832,8 @@ export type CommunityRelease = {
   source_revision?: string
   scope: 'full' | 'trial'
   created_at: string
+  share_access?: 'local' | 'pending' | 'verified'
+  public_verified_at?: string
   url?: string
   cover_url?: string | null
 }
@@ -946,8 +989,15 @@ export type CharacterValidation = {
 }
 // 导入检查是登记前的只读实测，还没有绑定尝试、摘要和报告文件
 export type CharacterImportReport = Pick<CharacterValidation, 'status' | 'checks' | 'warnings' | 'scope' | 'layers' | 'repair'>
+export type CharacterPartRole = 'unassigned' | 'body' | 'head' | 'hair' | 'inner' | 'outer' | 'socks' | 'shoes' | 'accessory'
+export type CharacterPart = { id: string; node: number; name: string; role: CharacterPartRole; covers: string | null }
+export type CharacterPartChange = Pick<CharacterPart, 'id' | 'role' | 'covers'> & { transform?: import('./model-viewer-state').PartTransform }
+export type CharacterPartCheck = { asset_id: string; sha256: string; pairs: {
+  outer: string; inner: string; status: 'intersection' | 'clear' | 'unknown'; count?: number; bounds?: [import('./model-viewer-state').Vec3, import('./model-viewer-state').Vec3]
+}[] }
 export type CharacterAttempt = {
-  id: string; request_id: string; run_id: string | null; source?: 'external' | 'blender' | 'proportions' | 'motion_bake' | 'assembly' | 'repair'; intent?: 'edit'
+  id: string; request_id: string; run_id: string | null; source?: 'external' | 'blender' | 'proportions' | 'motion_bake' | 'assembly' | 'repair' | 'parts'; intent?: 'edit'
+  comparison_asset_id?: string | null
   tool?: CharacterTool; method?: string
   status: 'prepared' | 'running' | 'paused' | 'blocked' | 'review'; run_status: string | null
   created_at: string; feedback: string; error: string; result?: CharacterResult
@@ -963,7 +1013,8 @@ export type CharacterPhase = {
     outputs: CharacterOutput[]; working_asset_id?: string; project_file?: CharacterProjectFile; tool?: CharacterTool; validation?: CharacterValidation } | null
 }
 export type CharacterVersion = {
-  id: string; name: string; created_at: string; parent_id: string | null; brief: string; reference_asset_id: string
+  id: string; name: string; created_at: string; parent_id: string | null; brief: string; reference_asset_id: string | null
+  source_model_id?: string
   provider: string; candidate_count: number; height_m: number; stages: CharacterPhase[]; final_asset_id?: string
   forked_from?: CharacterStageId; completed_at?: string
   delivery_package?: { asset_id: string; url: string; created_at: string }
@@ -977,8 +1028,9 @@ export type CharacterWorkflowResponse = {
   stages: CharacterStageSpec[]; assets: Asset[]; capabilities: CharacterCapabilities
   methods?: Record<CharacterStageId, CharacterMethod[]>
   route_stages?: Record<CharacterRoute, CharacterStageSpec[]>
+  parts_stage?: CharacterStageSpec
 }
-export type CharacterCreate = { request_id: string; expected_canvas_revision: string | null; reference_asset_id: string
+export type CharacterCreate = { request_id: string; expected_canvas_revision: string | null; reference_asset_id: string | null; source_model_id?: string
   brief: string; provider: string; candidate_count: number; height_m: number; delivery?: 'glb' | 'vrm'; avatar_meta?: CharacterAvatarMeta; route?: CharacterRoute }
 export type CharacterChange = { request_id: string; expected_revision: number; version_id: string; stage: CharacterStageId }
 export type CharacterRenderSequence = { renderer: 'ue' | 'unity' | 'blender' | 'other'; view: 'front' | 'side' | 'three_quarter' | 'turntable'; fps: number
@@ -1002,8 +1054,10 @@ export type CanvasUsage = { model: string; status: string; prompt_tokens: number
   cached_tokens?: number; cache_creation_tokens?: number; elapsed_ms: number }
 /** 画布 AI 的模型档：快速 / 均衡 / 高质量，映射到设置中的任务模型档。 */
 export type CanvasModelPolicy = 'fast' | 'balanced' | 'quality'
-/** Where a value lives in the game source: `anchor` is a unique snippet whose last literal is the value. */
-export type CanvasBinding = { file: string; anchor: string }
+/** A unique source snippet or a DSL declaration identified by file, target and expected literal. */
+export type CanvasBinding = Schemas['BindingResult']['binding']
+type CanvasApply = paths['/api/projects/{pid}/canvas/apply']['post']
+export type CanvasApplyInput = CanvasApply['requestBody']['content']['application/json']
 export type CanvasItem = {
   id: string
   key: string
@@ -1093,7 +1147,7 @@ export type CanvasDoc = {
 /** A node proposed by the model, before it gets an id and a position. */
 export type CanvasDraftNode = { id?: string; source_key?: string; type: CanvasNodeType; name: string; data: CanvasNodeData[CanvasNodeType] }
 export type CanvasExtract = { nodes: CanvasDraftNode[]; edges: [number, number][]; source: 'ai' | 'scan'; warning: string; usage?: CanvasUsage | null; source_revision?: string; dependency_dirs?: string[] }
-export type CanvasApplyResult = { results: { id: string; ok: boolean; anchor?: string; error?: string }[]; files: string[]; version_id: string | null }
+export type CanvasApplyResult = CanvasApply['responses'][200]['content']['application/json']
 export type CanvasProposal = { summary: string; changes: { id: string; name: string; data: CanvasNodeData[CanvasNodeType] }[]; new_nodes: CanvasDraftNode[]; usage?: CanvasUsage | null }
 /** 画布编译出的工作流预览；tasks 与运行时 task 形状一致。 */
 export type CanvasCompileTask = { id: string; role: string; title: string; instructions: string; depends_on: string[]

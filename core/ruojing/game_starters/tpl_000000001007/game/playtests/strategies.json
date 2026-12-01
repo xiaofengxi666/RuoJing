@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "weak": [
+    {"action":"click","label":"反转远角灯组","selector":"#lamp-15","duration_ms":75,"expect":{"area":"progress","path":"touches","value":1}},
+    {"action":"click","label":"再反转撤回原灯组","selector":"#lamp-15","duration_ms":75,"expect":{"area":"progress","path":"lit","value":5}},
+    {"action":"inspect","label":"两次互相抵消，仍在首面板","duration_ms":0,"expect":{"area":"ending","path":"panel","value":0}}
+  ],
+  "idle": [
+    {"action":"wait","label":"无人触碰时开关保持原位","duration_ms":1100,"expect":{"area":"progress","path":"touches","value":0}},
+    {"action":"inspect","label":"等待下一次有效输入","duration_ms":0,"expect":{"area":"ending","path":"phase","value":"playing"}}
+  ]
+}

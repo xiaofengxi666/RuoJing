@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "genre_signal": "清晰区分木箱、工人、白环货位和不可进入的墙。",
+  "core_fun": "推箱前先看回身空间，避免箱子堵住下一段路线或陷入墙角。",
+  "outcome": "两只盐箱都入位获胜，死角判定或体力耗尽时失败。",
+  "signature": "主角只能从背后推动相邻盐箱，落位与卡死即时可见。",
+  "climax": "调整站位，把第二只箱子推入最后一处白环。",
+  "climax_label": "两箱抵达货位",
+  "failure_conditions": [
+    {
+      "description": "合法步没有改变工人位置",
+      "check_id": "primary_input"
+    },
+    {
+      "description": "两个箱子都入位仍未结束",
+      "check_id": "reach_conclusion"
+    },
+    {
+      "description": "重开没有清空推箱计数",
+      "check_id": "restore_start"
+    }
+  ],
+  "tuning_ids": [
+    "effort_limit",
+    "move_cost",
+    "push_cost",
+    "strict_corners"
+  ]
+}

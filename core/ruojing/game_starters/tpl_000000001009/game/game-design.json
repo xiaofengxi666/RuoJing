@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "genre_signal": "玻璃温室内三种作物、蓄水与余下日期共同呈现。",
+  "core_fun": "比较三格苗圃的需求和次日雨量，安排用水顺序以免水箱溢出或最后差一格。",
+  "outcome": "雨季结束前让三种作物成熟获胜，雨季过去仍不齐则失败。",
+  "signature": "一格水只投给一格苗圃，画面用生长高度和成熟果实反馈进展。",
+  "climax": "为最后一格浇水，三种收获在同一画面成熟。",
+  "climax_label": "三格苗圃同时成熟",
+  "failure_conditions": [
+    {
+      "description": "浇香草后蓄水没有扣除",
+      "check_id": "primary_input"
+    },
+    {
+      "description": "三格都成熟却仍不能收工",
+      "check_id": "reach_conclusion"
+    },
+    {
+      "description": "重开后雨季首日蓄水不正确",
+      "check_id": "restore_start"
+    }
+  ],
+  "tuning_ids": [
+    "herb_demand",
+    "radish_demand",
+    "bell_demand",
+    "tank_capacity"
+  ]
+}

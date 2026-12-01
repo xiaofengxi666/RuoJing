@@ -1,12 +1,16 @@
 import { useEffect, useRef, useState } from 'react'
-import { ChevronDown, Code2, ExternalLink, Gamepad2, Maximize2, PanelRightOpen, RotateCw, Wrench, X } from 'lucide-react'
+import { ChevronDown, ClipboardCheck, Code2, ExternalLink, Gamepad2, Maximize2, PanelRightOpen, RotateCw, Settings2, Wrench, X } from 'lucide-react'
 import { api, errMsg } from '../api'
-import type { Project, IterationDraft } from '../types'
+import type { DeliveryStatus, PlaytestRegression, Project, IterationDraft, ExampleTuningPreview, GameTuning } from '../types'
 import IterationPanel from './IterationPanel'
 import NativePlayPanel from './NativePlayPanel'
+import PlaytestRegressionDialog from './PlaytestRegressionDialog'
+import BallSpeedPanel from './BallSpeedPanel'
+import GameTuningPanel from './GameTuningPanel'
 import type { Tab } from '../ui'
 import { fixRequest, MAX_ISSUES } from '../preview-issues'
 import { usePreviewIssues } from '../preview-frame'
+import { regressionSummary } from '../playtest-regression'
 import './play-issues.css'
 
 type Props = { project: Project; active?: boolean; versionSignal?: string; onRefresh: () => void; onOpenTab: (tab: Tab) => void; onAskFix?: (text: string) => void; onIterationDraft?: (draft: IterationDraft) => void }
@@ -17,13 +21,34 @@ export default function PlayPanel({ project, active = false, versionSignal, onRe
   const [src, setSrc] = useState('')
   const [previewRevision, setPreviewRevision] = useState('')
   const [error, setError] = useState('')
-  const [issues, setIssues] = usePreviewIssues(project.id, src, nonce, frame)
+  const [tuningOpen, setTuningOpen] = useState(false)
+  const [gameTuning, setGameTuning] = useState<GameTuning | null>(null)
+  const [tuningDraft, setTuningDraft] = useState(false)
+  const [tuningPreview, setTuningPreview] = useState<ExampleTuningPreview | null>(null)
+  const visibleSrc = tuningPreview?.url || src
+  const [issues, setIssues] = usePreviewIssues(project.id, visibleSrc, nonce, frame)
   const [showIssues, setShowIssues] = useState(false)
   const [accepted, setAccepted] = useState(false)
   const [loading, setLoading] = useState(false)
   const [latestRevision, setLatestRevision] = useState('')
+  const [delivery, setDelivery] = useState<DeliveryStatus | null>(null)
   const [loadedNonce, setLoadedNonce] = useState(0)
   const [recordsOpen, setRecordsOpen] = useState(true)
+  const [regressionOpen, setRegressionOpen] = useState(false)
+  const [regression, setRegression] = useState<PlaytestRegression | null>(null)
+  const supportsRegression = project.engine === 'web' || project.engine === 'dsl'
+  const regressionLabel = regressionSummary(regression, latestRevision)
+  const tuningOrigin = src ? new URL(src, window.location.href).origin : ''
+
+  useEffect(() => {
+    let current = true
+    if (project.engine === 'web' && project.preview_url && !active) {
+      void api.gameTuning(project.id).then(result => {
+        if (current) setGameTuning(known => known?.current_revision === result?.current_revision ? known : result)
+      }).catch(() => { if (current) setGameTuning(null) })
+    }
+    return () => { current = false }
+  }, [project.id, project.engine, project.preview_url, latestRevision, active])
 
   useEffect(() => {
     let current = true
@@ -42,13 +67,29 @@ export default function PlayPanel({ project, active = false, versionSignal, onRe
   useEffect(() => {
     let current = true
     if (!active && project.preview_url) void api.delivery(project.id).then(result => {
-      if (current) { setLatestRevision(result.current_revision); setAccepted(result.accepted && result.current_revision === previewRevision) }
+      if (current) {
+        setDelivery(result)
+        setLatestRevision(result.current_revision)
+        setAccepted(result.accepted && result.current_revision === previewRevision)
+      }
     }).catch(() => {})
     return () => { current = false }
   }, [project.id, project.updated_at, versionSignal, active, previewRevision])
 
+  useEffect(() => {
+    let current = true
+    if (supportsRegression && project.preview_url && !active) {
+      void api.playtestRegression(project.id).then(result => { if (current) setRegression(result) }).catch(() => {})
+    }
+    return () => { current = false }
+  }, [project.id, project.preview_url, supportsRegression, latestRevision, versionSignal, active])
+
   // 每次重新加载都从干净的错误列表开始。
-  useEffect(() => { setShowIssues(false) }, [src, nonce])
+  useEffect(() => { setShowIssues(false) }, [visibleSrc, nonce])
+
+  useEffect(() => {
+    if (tuningPreview && (active || latestRevision && tuningPreview.base_revision !== latestRevision)) setTuningPreview(null)
+  }, [active, latestRevision, tuningPreview])
 
   // Pick up a preview_url that may have appeared since the project was loaded.
   useEffect(() => {
@@ -89,31 +130,57 @@ export default function PlayPanel({ project, active = false, versionSignal, onRe
     )
   }
 
-  const sep = src.includes('?') ? '&' : '?'
+  const sep = visibleSrc.includes('?') ? '&' : '?'
 
   return (
     <div className="play-panel">
       <div className={'play-layout' + (recordsOpen ? '' : ' records-collapsed')}>
         <section className="play-preview-column" aria-label="游戏试玩">
           <div className="panel-toolbar">
-            <span className={'status-chip ' + (accepted ? 'good' : 'warn')}>
+            <span className={'status-chip ' + (accepted && !tuningPreview && !tuningDraft ? 'good' : 'warn')}>
               <i />
-              {accepted ? '所选范围验证通过' : '尚未验证通过'}
+              {tuningPreview || tuningDraft ? '未保存的调参预览' : accepted ? '所选范围验证通过' : delivery?.state === 'stale' ? '验证已失效' : '尚未验证通过'}
             </span>
             <span className="toolbar-hint ellipsis">{previewRevision ? `版本 ${previewRevision.slice(0, 8)}` : '准备预览'}</span>
             <span className="grow" />
-            <button className="text-button" disabled={active || loading} onClick={() => setNonce((n) => n + 1)}>
+            {(gameTuning || project.example_id === 'neon-breakout') && <button type="button" className="text-button" aria-expanded={tuningOpen}
+              onClick={() => { setTuningOpen(value => !value); setTuningPreview(null) }}>
+              <Settings2 size={13} /> 调参数
+            </button>}
+            {supportsRegression && <button type="button" className="text-button" disabled={!!tuningPreview} onClick={() => setRegressionOpen(true)}>
+              <ClipboardCheck size={13} /> 运行回归
+            </button>}
+            <button className="text-button" disabled={active || loading} onClick={() => { setTuningPreview(null); setNonce((n) => n + 1) }}>
               <RotateCw size={13} /> {loading ? '加载中…' : '重新加载'}
             </button>
             <button className="text-button" onClick={() => frame.current?.requestFullscreen?.()}>
               <Maximize2 size={13} /> 全屏
             </button>
-            {src && <a className="secondary small" href={src} target="_blank" rel="noreferrer">
+            {visibleSrc && <a className="secondary small" href={visibleSrc} target="_blank" rel="noreferrer">
               <ExternalLink size={13} /> 新窗口打开
             </a>}
           </div>
+          {regressionLabel && !tuningPreview && <p className="preview-build-note" role="status">{regressionLabel}{previewRevision !== latestRevision && ' · 对应当前工程版本'}</p>}
+          {gameTuning && <div hidden={!tuningOpen}>
+            <GameTuningPanel key={project.id + gameTuning.current_revision + loadedNonce} pid={project.id}
+              frame={frame} tuning={gameTuning} origin={tuningOrigin} onDraft={setTuningDraft}
+              disabled={active || loading || !src || previewRevision !== gameTuning.current_revision || latestRevision !== previewRevision}
+              onSaved={result => {
+                setGameTuning(result)
+                setAccepted(false)
+                setLatestRevision(result.current_revision)
+                setNonce(value => value + 1)
+              }} />
+          </div>}
+          {tuningOpen && !gameTuning && project.example_id === 'neon-breakout' && <BallSpeedPanel key={project.id} pid={project.id} active={active} revision={latestRevision}
+            preview={tuningPreview} onPreview={setTuningPreview} onSaved={result => {
+              setAccepted(false)
+              setLatestRevision(result.current_revision)
+              setTuningPreview(null)
+              setNonce(value => value + 1)
+            }} />}
           {active && <p className="preview-build-note">正在制作新版本。{src ? '这里保留已加载的游戏，完成后可切换。' : '首个稳定版本准备好后即可试玩。'}</p>}
-          {!active && src && latestRevision && previewRevision !== latestRevision && <div className="preview-build-note" role="status">已有新版本，当前试玩进度保持不变。<button type="button" className="primary small" disabled={loading} onClick={() => setNonce(value => value + 1)}>试玩新版本</button></div>}
+          {!active && src && !tuningPreview && latestRevision && previewRevision !== latestRevision && <div className="preview-build-note" role="status">已有新版本，当前试玩进度保持不变。<button type="button" className="primary small" disabled={loading} onClick={() => setNonce(value => value + 1)}>试玩新版本</button></div>}
           {error && src && <p role="alert" className="preview-error">{error}</p>}
           {issues.length > 0 && (
             <div className="play-issues" role="alert">
@@ -123,7 +190,7 @@ export default function PlayPanel({ project, active = false, versionSignal, onRe
                 <button type="button" className="text-button" aria-expanded={showIssues} onClick={() => setShowIssues((v) => !v)}>
                   详情<ChevronDown size={13} className={showIssues ? 'flip' : ''} />
                 </button>
-                {onAskFix && <button type="button" className="primary small" onClick={() => onAskFix(fixRequest(issues))}>
+                {onAskFix && !tuningPreview && <button type="button" className="primary small" onClick={() => onAskFix(fixRequest(issues))}>
                   <Wrench size={13} />让专家修复
                 </button>}
                 <button type="button" className="icon-button" aria-label="清除错误" onClick={() => setIssues([])}><X size={14} /></button>
@@ -139,11 +206,11 @@ export default function PlayPanel({ project, active = false, versionSignal, onRe
             </div>
           )}
           <div className="play-stage">
-            {src ? <iframe
+            {visibleSrc ? <iframe
               ref={frame}
-              key={loadedNonce}
+              key={tuningPreview?.url || loadedNonce}
               className="play-frame"
-              src={loadedNonce ? `${src}${sep}_r=${loadedNonce}` : src}
+              src={loadedNonce ? visibleSrc + sep + '_r=' + loadedNonce : visibleSrc}
               title="试玩"
               sandbox="allow-scripts allow-same-origin allow-pointer-lock"
               referrerPolicy="no-referrer"
@@ -159,10 +226,13 @@ export default function PlayPanel({ project, active = false, versionSignal, onRe
         </section>
         <aside className={'playtest-sidebar' + (recordsOpen ? '' : ' collapsed')} aria-label="真人试玩记录">
           {recordsOpen
-            ? <IterationPanel key={project.id} project={project} revision={previewRevision} onDraft={onIterationDraft} initiallyOpen onCollapse={() => setRecordsOpen(false)} />
+            ? <IterationPanel key={project.id} project={project} revision={tuningPreview || tuningDraft ? '' : previewRevision} onDraft={onIterationDraft} initiallyOpen onCollapse={() => setRecordsOpen(false)} />
             : <button type="button" className="playtest-expand icon-button" title="展开试玩记录" aria-label="展开真人试玩记录" onClick={() => setRecordsOpen(true)}><PanelRightOpen size={17}/></button>}
         </aside>
       </div>
+      {supportsRegression && regressionOpen && <PlaytestRegressionDialog key={project.id} pid={project.id} active={active}
+        versionSignal={versionSignal} onClose={() => setRegressionOpen(false)} onHistory={() => onOpenTab('history')}
+        onReport={setRegression} onAskFix={onAskFix}/>}
     </div>
   )
 }

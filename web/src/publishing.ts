@@ -4,8 +4,10 @@ import type { CoverChoice, Project, PromoCapture, PromoInfo } from './types'
 
 export const hasWebDelivery = (project: Project) => project.engine === 'web' || project.engine === 'dsl'
 
-export type PublicationInfo = { title: string; current_revision: string; trial: boolean; issues: string[]; accepted: boolean; delivery?: import('./types').DeliveryStatus }
+export type PublicationInfo = { title: string; current_revision: string; trial: boolean; issues: string[]; accepted: boolean
+  scope_issues?: Partial<Record<'full' | 'trial', string[]>>; delivery?: import('./types').DeliveryStatus }
 export const publicationInfo = (pid: string) => request<PublicationInfo>('GET', `/api/projects/${encodeURIComponent(pid)}/publication`)
+export const publicationIssues = (info: PublicationInfo, scope: 'full' | 'trial') => [...info.issues, ...(info.scope_issues?.[scope] ?? [])]
 
 export async function downloadPublication(pid: string, scope: 'full' | 'trial', revision: string, cover: CoverChoice | null): Promise<Blob> {
   return downloadSite(`/api/projects/${encodeURIComponent(pid)}/publication/download`, { scope, expected_revision: revision, public_content_confirmed: true, cover })

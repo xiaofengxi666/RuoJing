@@ -22,7 +22,7 @@ def _receipt(store, pid):
     return store.project_dir(pid) / "runtime" / "dsl-web-build.json"
 
 
-def _public_file(name):
+def is_public_web_file(name):
     path = Path(name)
     return (name == path.as_posix() and not path.is_absolute() and not path.drive and ":" not in name and "\\" not in name
             and all(not part.startswith(".") for part in path.parts)
@@ -33,7 +33,7 @@ def _public_file(name):
 def public_web_files(outputs):
     if not isinstance(outputs, list) or "index.html" not in outputs or not all(isinstance(name, str) for name in outputs):
         raise ValueError("DSL 网页生成清单不完整")
-    return sorted({name for name in outputs if _public_file(name)})
+    return sorted({name for name in outputs if is_public_web_file(name)})
 
 
 @contextmanager

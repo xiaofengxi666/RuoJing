@@ -29,6 +29,9 @@ def test_example_preview_does_not_create_a_project(creator):
     url = response.json()["url"]
     assert b"<html" in read_url(url)
     assert b"TRIAL = false" in read_url(url.replace("index.html", "src/config.js"))
+    with urllib.request.urlopen(url.replace("index.html", "assets/horizon.webp"), timeout=5) as asset:
+        assert asset.headers.get_content_type() == "image/webp"
+        assert asset.read(12).endswith(b"WEBP")
     assert creator.app.state.services.storage.list_projects() == before
     assert creator.get("/api/examples/meteor-dodge/preview").json()["url"] == url
 
@@ -88,9 +91,11 @@ def test_publication_contains_selected_build_and_deployment_instructions(creator
     pid = creator.post("/api/examples/neon-breakout/remix").json()["id"]
     state = creator.get(f"/api/projects/{pid}/publication").json()
     assert state["trial"] and not state["issues"] and not state["accepted"]
+    assert state["scope_issues"] == {"full": [], "trial": []}
     response = creator.post(f"/api/projects/{pid}/publication/download", json=dict(
         scope=scope, expected_revision=state["current_revision"], public_content_confirmed=True))
     assert response.status_code == 200, response.text
+    assert response.headers["X-RuoJing-Archive-SHA256"] == hashlib.sha256(response.content).hexdigest()
     archive = zipfile.ZipFile(io.BytesIO(response.content))
     assert {"README.md", "Dockerfile", "release.json", "site/index.html", "site/play/index.html"} <= set(archive.namelist())
     expected = b"TRIAL = true" if scope == "trial" else b"TRIAL = false"
@@ -98,11 +103,64 @@ def test_publication_contains_selected_build_and_deployment_instructions(creator
     assert not any("/trial/" in name for name in archive.namelist())
     release = json.loads(archive.read("release.json"))
     assert release["revision"] == state["current_revision"] and release["status"] == "exported"
+    assert release["dependency_check"] == {"status": "passed", "method": "static", "entry": "play/index.html"}
     for item in release["files"]:
         data = archive.read("site/" + item["path"])
         assert len(data) == item["size"] and hashlib.sha256(data).hexdigest() == item["sha256"]
     assert b"./play/index.html" in archive.read("site/index.html")
     assert creator.app.state.services.storage.game_revision(pid) == state["current_revision"]
+
+
+@pytest.mark.parametrize(("broken", "intact"), [("trial", "full"), ("full", "trial")])
+def test_publication_reports_dependencies_for_each_scope_and_rechecks_on_download(creator, broken, intact):
+    pid = creator.post("/api/examples/memory-match/remix").json()["id"]
+    store = creator.app.state.services.storage
+    url = f"/api/projects/{pid}/publication"
+    prefix = "trial/" if broken == "trial" else ""
+    entry = store.read_game_file(pid, prefix + "index.html")
+    store.write_game_file(pid, prefix + "index.html", entry + '''
+        <script type="module" src="./checks/missing.js"></script>
+        <link rel="stylesheet" href="./checks/missing.css">
+        <link rel="stylesheet" href="./checks/site.css">
+    ''')
+    store.write_game_file(pid, prefix + "checks/site.css", '@import "./theme.css";')
+    store.write_game_file(pid, prefix + "checks/theme.css", '.tile{background:url("../assets/tile.png?v=2")}')
+    store.write_game_bytes(pid, ("trial/" if intact == "trial" else "") + "assets/tile.png", b"other scope")
+
+    state = creator.get(url).json()
+    assert state["trial"] and not state["issues"] and not state["scope_issues"][intact]
+    assert {issue.split("：")[-1] for issue in state["scope_issues"][broken]} == {
+        "./checks/missing.js", "./checks/missing.css", "../assets/tile.png?v=2",
+    }
+    confirmation = dict(expected_revision=state["current_revision"], public_content_confirmed=True)
+    rejected = creator.post(url + "/download", json=dict(scope=broken, **confirmation))
+    assert rejected.status_code == 400
+    assert all(issue in rejected.json()["detail"] for issue in state["scope_issues"][broken])
+    assert creator.post(url + "/download", json=dict(scope=intact, **confirmation)).status_code == 200
+
+    store.write_game_file(pid, prefix + "checks/missing.js", "export {}")
+    store.write_game_file(pid, prefix + "checks/missing.css", "body{}")
+    store.write_game_bytes(pid, prefix + "assets/tile.png", b"now in this scope")
+    state = creator.get(url).json()
+    assert state["scope_issues"] == {"full": [], "trial": []}
+    confirmation["expected_revision"] = state["current_revision"]
+    assert creator.post(url + "/download", json=dict(scope=broken, **confirmation)).status_code == 200
+
+
+def test_publication_detects_missing_full_entry_and_paths_outside_the_site_package(creator):
+    pid = creator.post("/api/examples/memory-match/remix").json()["id"]
+    store = creator.app.state.services.storage
+    url = f"/api/projects/{pid}/publication"
+    entry = store.read_game_file(pid, "index.html")
+    store.write_game_file(pid, "index.html", entry + '<script src="/src/main.js"></script>')
+    assert any("包外" in issue and "/src/main.js" in issue for issue in creator.get(url).json()["scope_issues"]["full"])
+    (store.game_dir(pid) / "index.html").unlink()
+    state = creator.get(url).json()
+    assert state["trial"] and not state["scope_issues"]["trial"]
+    assert state["scope_issues"]["full"] == ["发布包缺少入口 index.html"]
+    confirmation = dict(expected_revision=state["current_revision"], public_content_confirmed=True)
+    assert creator.post(url + "/download", json=dict(scope="full", **confirmation)).status_code == 400
+    assert creator.post(url + "/download", json=dict(scope="trial", **confirmation)).status_code == 200
 
 
 def test_publication_requires_refresh_after_a_later_edit(creator):

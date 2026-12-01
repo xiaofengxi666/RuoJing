@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "genre_signal": "中央传送带显示当前水果，下方三种罐线负责分拣。",
+  "core_fun": "先看队列再选择罐线，可稳定完成整批，猜错会减少可交付的果酱。",
+  "outcome": "达到入罐目标且留在错放上限内获胜，超过容错或批次合格量不足则停线。",
+  "signature": "每次选择同时结算当前水果并预览后续批次。",
+  "climax": "最后一枚水果归档，批次从运行切到封罐。",
+  "climax_label": "包装第六枚水果",
+  "failure_conditions": [
+    {
+      "description": "草莓正确选罐后未计为入罐",
+      "check_id": "primary_input"
+    },
+    {
+      "description": "整批正确分拣后未进入封罐",
+      "check_id": "reach_conclusion"
+    },
+    {
+      "description": "重开后上一批果酱仍计入成绩",
+      "check_id": "restore_start"
+    }
+  ],
+  "tuning_ids": [
+    "batch_size",
+    "error_limit",
+    "minimum_jars",
+    "lookahead"
+  ]
+}

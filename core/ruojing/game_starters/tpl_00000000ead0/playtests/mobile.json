@@ -1,0 +1,103 @@
+{
+  "name": "风吟草甸 · 施法、限时结算与重开",
+  "device": "mobile",
+  "steps": [
+    {
+      "action": "touch",
+      "label": "进入主菜单",
+      "selector": "#begin"
+    },
+    {
+      "action": "touch",
+      "label": "打开画质设置",
+      "selector": "#menu-list > button:nth-child(4)"
+    },
+    {
+      "action": "touch",
+      "label": "切换画质",
+      "selector": "#menu-list > button:nth-child(3)"
+    },
+    {
+      "action": "touch",
+      "label": "切换画质",
+      "selector": "#menu-list > button:nth-child(3)"
+    },
+    {
+      "action": "touch",
+      "label": "切换画质",
+      "selector": "#menu-list > button:nth-child(3)"
+    },
+    {
+      "action": "touch",
+      "label": "返回主菜单",
+      "selector": "#menu-list > button:last-child"
+    },
+    {
+      "action": "touch",
+      "label": "开始限时试炼",
+      "selector": "#menu-list > button:first-child",
+      "capture": true,
+      "expect": {
+        "area": "start",
+        "value": "playing"
+      }
+    },
+    {
+      "action": "touch",
+      "label": "切换到疾风",
+      "selector": "#btn-next",
+      "expect": {
+        "area": "controls",
+        "path": "spell",
+        "value": "gust"
+      }
+    },
+    {
+      "action": "touch",
+      "label": "在草甸成功施法",
+      "selector": "#btn-cast",
+      "duration_ms": 380,
+      "capture": true,
+      "expect": {
+        "area": "progress",
+        "path": "casts",
+        "operator": "greater_than",
+        "value": 0.0
+      }
+    },
+    {
+      "action": "wait",
+      "label": "等待自然结算",
+      "duration_ms": 152000
+    },
+    {
+      "action": "inspect",
+      "label": "试炼时间到并显示结算",
+      "capture": true,
+      "expect": {
+        "area": "ending",
+        "value": "lost"
+      }
+    },
+    {
+      "action": "touch",
+      "label": "再来一次时施法次数归零",
+      "selector": "#screen[data-menu=result] #menu-list > button:first-child",
+      "capture": true,
+      "expect": {
+        "area": "restart",
+        "path": "casts",
+        "value": 0.0
+      }
+    },
+    {
+      "action": "inspect",
+      "label": "限时试炼重新开始",
+      "duration_ms": 0,
+      "expect": {
+        "area": "restart",
+        "value": "playing"
+      }
+    }
+  ]
+}

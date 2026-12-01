@@ -6,7 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from starlette.concurrency import run_in_threadpool
 
 from .history import HistoryError
-from .project_baselines import MAX_BASELINES
+from .project_baselines import MAX_BASELINES, replay_project_baselines
 from .run_status import EXECUTING
 from .runtime.rollout import RecoveryRequired, RunLease
 from .storage import FileConflictError
@@ -94,6 +94,31 @@ class BaselineReplacement(BaselineSource):
 @router.get("/playtest-baselines")
 async def playtest_baselines(request: Request, pid: str):
     return {"items": storage(request, pid).baselines.list(pid), "limit": MAX_BASELINES}
+
+
+class RegressionIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    expected_revision: str = Field(pattern=r"^[a-f0-9]{64}$")
+
+
+@router.get("/playtest-regression")
+def get_playtest_regression(request: Request, pid: str):
+    store = storage(request, pid)
+    try:
+        return store.baselines.regression_status(pid)
+    except (ValueError, OSError) as error:
+        raise HTTPException(409, str(error)) from None
+
+
+@router.post("/playtest-regression")
+async def run_playtest_regression(request: Request, pid: str, body: RegressionIn):
+    storage(request, pid)
+    try:
+        return await replay_project_baselines(request.app.state.services, pid, body.expected_revision)
+    except (FileConflictError, LibraryConflict, RecoveryRequired, OSError) as error:
+        raise HTTPException(409, str(error)) from None
+    except ValueError as error:
+        raise HTTPException(400, str(error)) from None
 
 
 def save_baseline(request, pid, body, replace_id=None):

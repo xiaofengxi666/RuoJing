@@ -1,0 +1,41 @@
+{
+  "version": 1,
+  "parameters": [
+    {
+      "id": "batch_size",
+      "name": "批次水果",
+      "unit": "枚",
+      "value": 6,
+      "min": 4,
+      "max": 6,
+      "step": 1
+    },
+    {
+      "id": "error_limit",
+      "name": "错放上限",
+      "unit": "枚",
+      "value": 2,
+      "min": 1,
+      "max": 4,
+      "step": 1
+    },
+    {
+      "id": "minimum_jars",
+      "name": "合格入罐目标",
+      "unit": "罐",
+      "value": 4,
+      "min": 3,
+      "max": 6,
+      "step": 1
+    },
+    {
+      "id": "lookahead",
+      "name": "队列预览",
+      "unit": "枚",
+      "value": 2,
+      "min": 0,
+      "max": 2,
+      "step": 1
+    }
+  ]
+}

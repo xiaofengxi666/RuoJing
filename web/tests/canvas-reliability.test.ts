@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { CanvasSaver, canvasRunProgress, draftKey, mergeDocuments, readDrafts, same, type CanvasDraft } from '../src/canvas-reliability.ts'
-import { acknowledgeSync, applyProposal, createNode, emptyDoc, markAllSynced, pendingChanges, rememberRemoved } from '../src/canvas.ts'
+import { acknowledgeSync, applyProposal, createNode, directChanges, emptyDoc, markAllSynced, pendingChanges, rememberRemoved } from '../src/canvas.ts'
 import type { CanvasDoc, CanvasNode, CanvasProposal } from '../src/types.ts'
 
 const fixture = (): CanvasDoc => ({ ...emptyDoc(), nodes: markAllSynced([
@@ -137,6 +137,25 @@ test('direct write acknowledgements use submitted values and preserve edits made
   assert.equal(node.synced?.items[0].value, 20)
   assert.equal(node.data.items[0].binding?.anchor, 'SPEED = 20')
   assert.equal(pendingChanges(result).length, 1)
+})
+
+test('a second DSL edit uses the first receipt as its expected value', () => {
+  const binding = { file: 'actors.rj', target: 'Player.speed', expected: 6 }
+  const node = createNode('entity', 0, 0, 'Player', { description: '', items: [
+    { id: 'speed', label: '速度', key: 'speed', kind: 'number', value: 6, binding },
+  ] })
+  const submitted = { ...emptyDoc(), nodes: markAllSynced([node]) }
+  const entity = submitted.nodes[0]
+  assert.ok(entity.type === 'entity')
+  entity.data.items[0].value = 0
+  const [first] = directChanges(pendingChanges(submitted))
+  assert.deepEqual(first, { ...binding, id: entity.id + '.speed', kind: 'number', value: 0 })
+  const latest = structuredClone(submitted)
+  const next = latest.nodes[0]
+  assert.ok(next.type === 'entity')
+  next.data.items[0].value = 12
+  const result = acknowledgeSync(latest, submitted, { [first.id]: { ...binding, expected: 0 } })
+  assert.deepEqual(directChanges(pendingChanges(result)), [{ ...first, expected: 0, value: 12 }])
 })
 
 test('deleting a newly submitted node during execution schedules its removal after success', () => {
