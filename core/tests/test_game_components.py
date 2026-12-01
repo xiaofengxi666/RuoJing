@@ -124,3 +124,19 @@ def test_component_dependencies_must_be_installed_first(creator):
     assert blocked.status_code == 409
     assert creator.delete(f"/api/projects/{pid}/components/gacha-recruitment").status_code == 200
     assert creator.delete(f"/api/projects/{pid}/components/character-collection").status_code == 200
+
+
+def test_mini_game_lobby_installs_into_web_project(creator):
+    catalog = {item["id"]: item for item in creator.get("/api/game-components").json()}
+    component = catalog["mini-game-lobby"]
+    assert component["category"] == "ui" and component["dependencies"] == []
+    project = create_project(creator)
+
+    response = creator.post(f"/api/projects/{project['id']}/components", json={"component": component})
+    assert response.status_code == 201, response.text
+    installed = response.json()["component"]
+    assert installed["manifest_path"] == "ruojing-components/mini-game-lobby/1.0.0/component.json"
+    storage = creator.app.state.services.storage
+    sources = {item["path"].rsplit("/", 1)[-1]: storage.read_game_file(project["id"], item["path"]) for item in installed["files"]}
+    assert "export function mountMiniGameLobby" in sources["mini-game-lobby.js"]
+    assert "env(safe-area-inset-bottom)" in sources["mini-game-lobby.css"]

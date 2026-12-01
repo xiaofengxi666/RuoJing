@@ -229,6 +229,251 @@ def _rpg_lobby_component() -> GameComponent:
     )
 
 
+def _mini_game_lobby_component() -> GameComponent:
+    return GameComponent(
+        id="mini-game-lobby", name="通用小游戏大厅", version="1.0.0", engines=["web"], license="Apache-2.0",
+        category="ui", description="竖屏优先的休闲小游戏开始界面，含标题、最高分、模式选择、开始按钮和可配置的次级入口。",
+        tags=["大厅", "开始界面", "休闲", "小游戏"],
+        features=["竖屏优先并适配横屏短屏", "刘海与底部安全区留白", "可选模式/关卡选择与未解锁状态",
+                  "最高分展示", "音效开关", "排行、设置等次级入口可配置或关闭", "update() 局部刷新时保留键盘焦点"],
+        interfaces=["mountMiniGameLobby(root, options) 返回 { update(partial), selectedMode, destroy() }",
+                    "options.title/subtitle/logoImage/backgroundImage/bestScore/bestScoreLabel/startLabel/footerText",
+                    "options.modes: [{ key, label, description?, locked? }]，options.selectedMode 指定默认模式",
+                    "options.actions: [{ key, label }]，传 false 隐藏全部次级入口",
+                    "回调 onStart(modeKey)、onSelectMode(modeKey)、onAction(key)、onToggleSound(enabled)；提供 onToggleSound 才显示音效开关",
+                    "options.autofocus 为 true 时挂载后聚焦开始按钮"],
+        canvas_summary="通用小游戏大厅，含标题、最高分、模式选择、开始游戏和排行/设置等入口。",
+        agent_instructions=(
+            "将此组件作为游戏的开始界面，挂在独立于游戏画布的 DOM 根元素上，开始游戏时隐藏或 destroy() 大厅再启动玩法循环。"
+            "先阅读项目现有的存档、关卡与音频开关，把最高分、已解锁模式和音效状态从存档传入，不要另建一套数据；"
+            "游戏结束返回大厅时用 update({ bestScore }) 刷新而不是重新挂载。"
+            "只保留游戏真正实现的入口：没有排行榜就传 actions: false 或删掉该项，不要放点了没反应的按钮。"
+            "onAction 里打开的弹窗关闭后把焦点还给触发按钮。"
+            "该组件依赖 DOM，只适用于网页或 H5 版本；微信小游戏原生环境没有 DOM，需要在画布内另行实现同样的流程。"
+            "验收时检查 375×667 竖屏、667×375 横屏和桌面宽屏，确认开始按钮不被安全区或底部手势条遮挡、未解锁模式不能开始。"
+        ),
+        files=[
+            ComponentFile(path="mini-game-lobby.js", content=dedent("""\
+                const DEFAULT_ACTIONS = [
+                  { key: "leaderboard", label: "排行榜" },
+                  { key: "settings", label: "设置" },
+                ];
+
+                function cssUrl(value) {
+                  return `url("${String(value).replace(/["\\\\\\n\\r]/g, encodeURIComponent)}")`;
+                }
+
+                function button(label, className, focusKey) {
+                  const element = document.createElement("button");
+                  element.type = "button";
+                  element.className = className;
+                  element.dataset.focusKey = focusKey;
+                  if (label) element.textContent = label;
+                  return element;
+                }
+
+                function textElement(tag, className, text) {
+                  const element = document.createElement(tag);
+                  element.className = className;
+                  element.textContent = text;
+                  return element;
+                }
+
+                export function mountMiniGameLobby(root, options = {}) {
+                  if (!(root instanceof HTMLElement)) throw new TypeError("A lobby root element is required");
+                  let state = { ...options };
+                  let selectedMode = state.selectedMode ?? null;
+                  const shell = document.createElement("main");
+                  shell.className = "mini-lobby";
+                  root.replaceChildren(shell);
+
+                  function modes() {
+                    return Array.isArray(state.modes) ? state.modes.filter(mode => mode && mode.key) : [];
+                  }
+
+                  function resolveMode() {
+                    const list = modes();
+                    return list.find(mode => mode.key === selectedMode && !mode.locked) || list.find(mode => !mode.locked) || null;
+                  }
+
+                  function findFocusTarget(key) {
+                    return [...shell.querySelectorAll("button")].find(item => item.dataset.focusKey === key && !item.disabled);
+                  }
+
+                  function render() {
+                    const active = document.activeElement;
+                    const focusedKey = active instanceof HTMLElement && shell.contains(active) ? active.dataset.focusKey : null;
+                    const list = modes();
+                    const mode = resolveMode();
+                    selectedMode = mode ? mode.key : null;
+
+                    if (state.backgroundImage) shell.style.setProperty("--mini-lobby-background", cssUrl(state.backgroundImage));
+                    else shell.style.removeProperty("--mini-lobby-background");
+
+                    const top = document.createElement("header");
+                    top.className = "mini-lobby__top";
+                    if (typeof state.onToggleSound === "function") {
+                      const enabled = state.soundEnabled !== false;
+                      const sound = button(enabled ? "音效 开" : "音效 关", "mini-lobby__chip", "sound");
+                      sound.setAttribute("aria-pressed", String(enabled));
+                      sound.addEventListener("click", () => {
+                        state = { ...state, soundEnabled: !enabled };
+                        render();
+                        state.onToggleSound(!enabled);
+                      });
+                      top.append(sound);
+                    }
+
+                    const hero = document.createElement("section");
+                    hero.className = "mini-lobby__hero";
+                    if (state.logoImage) {
+                      const logo = document.createElement("img");
+                      logo.className = "mini-lobby__logo";
+                      logo.src = state.logoImage;
+                      logo.alt = "";
+                      hero.append(logo);
+                    }
+                    hero.append(textElement("h1", "mini-lobby__title", state.title || "小游戏"));
+                    if (state.subtitle) hero.append(textElement("p", "mini-lobby__subtitle", state.subtitle));
+                    if (state.bestScore !== undefined && state.bestScore !== null) {
+                      hero.append(textElement("p", "mini-lobby__best", `${state.bestScoreLabel || "最高分"}  ${state.bestScore}`));
+                    }
+
+                    const parts = [top, hero];
+                    if (list.length) {
+                      const group = document.createElement("div");
+                      group.className = "mini-lobby__modes";
+                      group.setAttribute("role", "group");
+                      group.setAttribute("aria-label", "选择模式");
+                      for (const item of list) {
+                        const option = button("", "mini-lobby__mode", `mode:${item.key}`);
+                        option.append(textElement("span", "mini-lobby__mode-label", item.label || item.key));
+                        const detail = item.locked ? "未解锁" : item.description;
+                        if (detail) option.append(textElement("span", "mini-lobby__mode-detail", detail));
+                        option.disabled = Boolean(item.locked);
+                        option.setAttribute("aria-pressed", String(item.key === selectedMode));
+                        option.addEventListener("click", () => {
+                          selectedMode = item.key;
+                          render();
+                          state.onSelectMode?.(item.key);
+                        });
+                        group.append(option);
+                      }
+                      parts.push(group);
+                    }
+
+                    const start = button(state.startLabel || "开始游戏", "mini-lobby__start", "start");
+                    start.disabled = list.length > 0 && !mode;
+                    start.addEventListener("click", () => state.onStart?.(selectedMode));
+                    parts.push(start);
+
+                    const actions = state.actions === false ? [] : (Array.isArray(state.actions) ? state.actions : DEFAULT_ACTIONS);
+                    if (actions.length) {
+                      const nav = document.createElement("nav");
+                      nav.className = "mini-lobby__actions";
+                      nav.setAttribute("aria-label", "更多功能");
+                      for (const action of actions.filter(item => item && item.key)) {
+                        const entry = button(action.label || action.key, "mini-lobby__chip", `action:${action.key}`);
+                        entry.addEventListener("click", () => state.onAction?.(action.key));
+                        nav.append(entry);
+                      }
+                      parts.push(nav);
+                    }
+                    if (state.footerText) parts.push(textElement("p", "mini-lobby__footer", state.footerText));
+
+                    shell.replaceChildren(...parts);
+                    if (focusedKey) (findFocusTarget(focusedKey) || findFocusTarget("start"))?.focus({ preventScroll: true });
+                  }
+
+                  render();
+                  if (state.autofocus === true) findFocusTarget("start")?.focus({ preventScroll: true });
+
+                  return {
+                    update(next = {}) {
+                      state = { ...state, ...next };
+                      if ("selectedMode" in next) selectedMode = next.selectedMode;
+                      render();
+                    },
+                    get selectedMode() { return selectedMode; },
+                    destroy() { root.replaceChildren(); },
+                  };
+                }
+                """)),
+            ComponentFile(path="mini-game-lobby.css", content=dedent("""\
+                .mini-lobby {
+                  --mini-lobby-ink: #1f2a37;
+                  --mini-lobby-accent: #ff7a45;
+                  --mini-lobby-accent-ink: #fff;
+                  --mini-lobby-surface: rgb(255 255 255 / 78%);
+                  box-sizing: border-box;
+                  display: flex;
+                  flex-direction: column;
+                  align-items: center;
+                  gap: 16px;
+                  min-height: 100vh;
+                  min-height: 100dvh;
+                  padding: max(12px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right))
+                    max(20px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+                  color: var(--mini-lobby-ink);
+                  background: var(--mini-lobby-background, linear-gradient(180deg, #bfe8ff 0%, #fff3d6 100%)) center / cover no-repeat;
+                  font-family: system-ui, "PingFang SC", "Noto Sans SC", sans-serif;
+                  text-align: center;
+                }
+                .mini-lobby *, .mini-lobby *::before, .mini-lobby *::after { box-sizing: inherit; }
+                .mini-lobby__top { display: flex; justify-content: flex-end; width: 100%; max-width: 480px; min-height: 44px; }
+                .mini-lobby__hero { display: grid; justify-items: center; gap: 8px; margin-top: auto; width: 100%; max-width: 480px; }
+                .mini-lobby__logo { width: min(60vw, 240px); max-height: 30vh; object-fit: contain; }
+                .mini-lobby__title { margin: 0; font-size: clamp(30px, 9vw, 48px); line-height: 1.1; overflow-wrap: anywhere; }
+                .mini-lobby__subtitle { margin: 0; font-size: 15px; opacity: .8; }
+                .mini-lobby__best { margin: 4px 0 0; padding: 6px 14px; border-radius: 999px; background: var(--mini-lobby-surface); font-weight: 700; }
+                .mini-lobby__modes { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; width: 100%; max-width: 480px; }
+                .mini-lobby button {
+                  min-height: 44px;
+                  border: 2px solid transparent;
+                  border-radius: 12px;
+                  color: inherit;
+                  background: var(--mini-lobby-surface);
+                  font: inherit;
+                  cursor: pointer;
+                  touch-action: manipulation;
+                }
+                .mini-lobby button:focus-visible { outline: 3px solid var(--mini-lobby-ink); outline-offset: 2px; }
+                .mini-lobby button:disabled { cursor: not-allowed; opacity: .55; }
+                .mini-lobby__mode { display: grid; gap: 2px; padding: 10px 12px; }
+                .mini-lobby__mode[aria-pressed="true"] { border-color: var(--mini-lobby-accent); background: #fff; }
+                .mini-lobby__mode[aria-pressed="true"] .mini-lobby__mode-label::before { content: "✓ "; }
+                .mini-lobby__mode:disabled { border-style: dashed; border-color: currentColor; }
+                .mini-lobby__mode-label { font-weight: 700; }
+                .mini-lobby__mode-detail { font-size: 12px; opacity: .75; }
+                .mini-lobby .mini-lobby__start {
+                  width: min(100%, 320px);
+                  min-height: 56px;
+                  margin-top: 4px;
+                  color: var(--mini-lobby-accent-ink);
+                  background: var(--mini-lobby-accent);
+                  font-size: 20px;
+                  font-weight: 800;
+                  box-shadow: 0 6px 0 rgb(0 0 0 / 18%);
+                }
+                .mini-lobby .mini-lobby__start:not(:disabled):active { transform: translateY(3px); box-shadow: 0 3px 0 rgb(0 0 0 / 18%); }
+                .mini-lobby__actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-bottom: auto; }
+                .mini-lobby__chip { padding: 8px 16px; }
+                .mini-lobby__footer { margin: 0; font-size: 12px; opacity: .7; }
+                @media (orientation: landscape) and (max-height: 500px) {
+                  .mini-lobby { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: auto 1fr auto auto; align-items: center; column-gap: 24px; row-gap: 10px; }
+                  .mini-lobby__top { grid-column: 1 / -1; max-width: none; }
+                  .mini-lobby__hero { grid-column: 1; grid-row: 2 / 5; margin: 0; }
+                  .mini-lobby__logo { max-height: 40vh; }
+                  .mini-lobby__modes, .mini-lobby__start, .mini-lobby__actions, .mini-lobby__footer { grid-column: 2; justify-self: center; margin: 0; }
+                }
+                @media (prefers-reduced-motion: reduce) {
+                  .mini-lobby .mini-lobby__start:not(:disabled):active { transform: none; }
+                }
+                """)),
+        ],
+    )
+
+
 def _character_collection_component() -> GameComponent:
     return GameComponent(
         id="character-collection", name="角色收集与养成", version="1.0.0", engines=["web"], license="Apache-2.0",
@@ -316,7 +561,7 @@ def _recruitment_component() -> GameComponent:
 
 
 CATALOG = tuple(_component.model_dump() for _component in (
-    _rpg_lobby_component(), _character_collection_component(), _recruitment_component(),
+    _rpg_lobby_component(), _mini_game_lobby_component(), _character_collection_component(), _recruitment_component(),
 ))
 
 
