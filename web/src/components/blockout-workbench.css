@@ -1,0 +1,38 @@
+/* 白膜工作台：沿用 3D 工作台的三栏布局与配色（canvas-creation.css 的 .mw-*），只补本工作台特有的部分。 */
+.bw-layout { grid-template-columns: 260px minmax(300px, 1fr) 300px; }
+.bw-side { padding: 16px; gap: 12px; }
+.bw-stage { display: flex; }
+.bw-viewer, .bw-viewer-canvas { position: relative; width: 100%; height: 100%; min-height: 300px; }
+.bw-viewer-canvas canvas { display: block; width: 100% !important; height: 100% !important; cursor: pointer; }
+
+.bw-field { display: flex; flex-direction: column; gap: 7px; font-size: 11px; color: var(--text-dim); }
+.bw-field textarea { width: 100%; resize: vertical; padding: 9px; border: 1px solid var(--border-strong); border-radius: 7px;
+  background: var(--bg-input); color: var(--text); font-size: 11px; line-height: 1.7; }
+
+.bw-primary, .bw-secondary { display: flex; align-items: center; justify-content: center; gap: 7px; width: 100%; padding: 10px; border-radius: 7px; font-size: 11px; }
+.bw-primary { margin: 12px 0; background: var(--brand-soft); border: 1px solid var(--brand-line); color: var(--brand-ink); }
+.bw-primary:disabled, .bw-candidates button:disabled { opacity: .55; cursor: default; }
+.bw-secondary { margin-bottom: 10px; border: 1px dashed #494052; color: #b2a0c9; }
+.bw-warning { margin: 0 0 10px; padding: 8px 10px; border-radius: 6px; background: #fdf3e1; color: #8a5a12; font-size: 10px; line-height: 1.7; }
+
+.bw-slots, .bw-candidates { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.bw-slots button { display: grid; grid-template-columns: 10px 1fr; grid-template-rows: auto auto; column-gap: 9px; width: 100%; padding: 8px 10px;
+  border: 1px solid var(--border); border-radius: 7px; background: var(--surface); text-align: left; }
+.bw-slots button[aria-pressed=true] { border-color: #c9a24f; background: #fbf4e4; }
+.bw-slots strong { font-size: 11px; font-weight: 500; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bw-slots small { grid-column: 2; font-size: 9px; color: var(--text-dim); }
+.bw-dot { grid-row: 1 / 3; align-self: center; width: 8px; height: 8px; border-radius: 50%; background: #8a93a6; }
+.bw-dot.done { background: #7fcf8f; }
+
+.bw-candidates { margin-top: 12px; }
+.bw-candidates button { display: grid; grid-template-columns: 1fr auto 16px; align-items: center; gap: 10px; width: 100%; padding: 10px;
+  border: 1px solid var(--border); border-radius: 8px; background: var(--surface); text-align: left; color: var(--text-2); }
+.bw-candidates button.selected { border-color: #7fcf8f; background: #eef8f0; }
+.bw-candidates button:not(:disabled):hover { border-color: var(--border-hover); }
+.bw-candidates strong { display: block; font-size: 11px; font-weight: 500; color: var(--text); }
+.bw-candidates small { font-size: 9px; color: var(--text-dim); }
+.bw-score { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
+.bw-score b { font-size: 13px; font-weight: 500; color: var(--brand-ink); }
+.bw-score i { font-style: normal; font-size: 8px; color: #8f8aa3; }
+
+@media (max-width: 1100px) { .bw-layout { grid-template-columns: 220px minmax(260px, 1fr) 260px; } }

@@ -745,6 +745,10 @@ def main(args):
         import runpy
         worker = runpy.run_path(str(Path(__file__).with_name("character_worker.py")))
         emit(worker["run"](args, globals()))
+    elif op in {"blockout_build", "blockout_fit"}:
+        import runpy
+        worker = runpy.run_path(str(Path(__file__).with_name("blockout_worker.py")))
+        emit(worker["run"](args, globals()))
     elif op == "model":
         emit(build_model(args["spec"], args["out_blend"], args["out_glb"]))
     elif op == "avatar_source":

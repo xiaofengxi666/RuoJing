@@ -9,7 +9,8 @@ import type { CanvasEdge, Run, Task } from '../src/types.ts'
 test('drag-to-create respects the selected graph semantics, including parameter dependencies', () => {
   const source = createNode('rule', 0, 0)
   assert.deepEqual(connectionNodeTypes([source], [], source.id, 'influence'), ['effect', 'game', 'rule'])
-  assert.deepEqual(connectionNodeTypes([source], [], source.id, 'dependency'), ['effect', 'params', 'entity', 'level', 'rule'])
+  // 白膜场景与特效一样会编译进游戏任务，可作为任务依赖目标；影响连线只接收文本/图片参考。
+  assert.deepEqual(connectionNodeTypes([source], [], source.id, 'dependency'), ['effect', 'params', 'entity', 'level', 'rule', 'blockout'])
   const image = createNode('image', 0, 0)
   for (const type of ['entity', 'level'] as const) assert.ok(connectionNodeTypes([image], [], image.id, 'influence').includes(type))
   const game = createNode('game', 0, 0)

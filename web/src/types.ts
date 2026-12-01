@@ -866,7 +866,7 @@ export type CommerceState = { product: CommerceProduct | null; default_title: st
 
 // Game rule canvas (core/ruojing/canvas_api.py): one game as a workflow of rule / value nodes
 export type CanvasGenerationType = 'text' | 'image' | 'video' | 'model3d'
-export type CanvasNodeType = 'game' | 'params' | 'entity' | 'level' | 'rule' | 'note' | 'effect' | CanvasGenerationType
+export type CanvasNodeType = 'game' | 'params' | 'entity' | 'level' | 'rule' | 'note' | 'effect' | 'blockout' | CanvasGenerationType
 export type CanvasEffectRecipe = { effect_id: string; options: import('./pixel-effects').EffectOptions;
   composition?: import('./effect-composition').EffectComposition | null }
 export type CanvasEffectData = CanvasEffectRecipe & {
@@ -1111,6 +1111,12 @@ export type CanvasNodeData = {
   video: CanvasGenerationData & { size: string; seconds: 4 | 8 | 12; reference_asset_id: string | null }
   model3d: CanvasGenerationData & { mode: 'text' | 'image'; reference_asset_id: string | null; workbench: ModelWorkbenchSettings }
   effect: CanvasEffectData
+  blockout: {
+    prompt: string
+    scene: import('./canvas-blockout-scene').BlockoutScene | null
+    library: string
+    selected_slot: string | null
+  }
 }
 type CanvasNodeOf<T extends CanvasNodeType> = {
   id: string

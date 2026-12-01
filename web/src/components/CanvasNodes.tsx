@@ -2,7 +2,7 @@ import { lazy, memo, Suspense, useEffect, useRef, useState } from 'react'
 import CanvasRuleEditor from './CanvasRuleEditor'
 import { recipeText } from '../canvas-design'
 import type { ReactNode } from 'react'
-import { Box, ChevronDown, ChevronRight, Flag, Gamepad2, Image, Link2, LoaderCircle, Map as MapIcon, Plus, ScrollText, Settings2, SlidersHorizontal, Sparkles, StickyNote, Trash2, Type, Users, Video, X } from 'lucide-react'
+import { Box, Boxes, ChevronDown, ChevronRight, Flag, Gamepad2, Image, Link2, LoaderCircle, Map as MapIcon, Plus, ScrollText, Settings2, SlidersHorizontal, Sparkles, StickyNote, Trash2, Type, Users, Video, X } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { bindingText, NODE_SPECS, nodePorts, hasPorts, hasItems, isGenerationNode, newItem } from '../canvas'
 import GenerationNodeContent from './CanvasGenerationNodes'
@@ -16,10 +16,10 @@ const EffectNodeContent = lazy(() => import('./CanvasEffectNode'))
 
 export const NODE_ICONS: Record<CanvasNodeType, LucideIcon> = {
   game: Gamepad2, params: SlidersHorizontal, entity: Users, level: MapIcon, rule: ScrollText, note: StickyNote,
-  image: Image, text: Type, video: Video, model3d: Box, effect: Sparkles,
+  image: Image, text: Type, video: Video, model3d: Box, effect: Sparkles, blockout: Boxes,
 }
 export const NODE_GROUPS: { label: string; types: CanvasNodeType[] }[] = [
-  { label: '创作', types: ['image', 'text', 'video', 'model3d', 'effect'] },
+  { label: '创作', types: ['image', 'text', 'video', 'model3d', 'effect', 'blockout'] },
   { label: '数值', types: ['params', 'entity', 'level'] },
   { label: '玩法', types: ['rule', 'game'] },
   { label: '其他', types: ['note'] },
@@ -159,6 +159,7 @@ export function NodeFields({ node, nodes, set }: { node: CanvasNode; nodes?: Can
       </>}
       <label className="cv-check"><input type="checkbox" checked={node.data.enabled} onChange={e => set({ enabled: e.target.checked })} />启用这条规则</label>
     </>
+    case 'blockout': return <BlockoutNodeContent node={node} set={set} />
     case 'note': return <textarea className="cv-note-text" rows={4} maxLength={3000} value={node.data.text} placeholder="写点什么…" onChange={e => set({ text: e.target.value }, 'text')} />
     case 'params': return <Items items={node.data.items} before={node.synced?.items} set={items => set({ items }, 'items')} />
     default: return <>
@@ -166,6 +167,17 @@ export function NodeFields({ node, nodes, set }: { node: CanvasNode; nodes?: Can
       <Items items={node.data.items} before={node.synced?.items} set={items => set({ items }, 'items')} />
     </>
   }
+}
+
+function BlockoutNodeContent({ node, set }: { node: Extract<CanvasNode, { type: 'blockout' }>; set: (data: Partial<CanvasNodeData['blockout']>, key?: string) => void }) {
+  const media = useMediaNode(node.id)
+  const slots = node.data.scene?.slots ?? []
+  const replaced = slots.filter(s => s.replacedWith).length
+  return <>
+    <Field label="场景描述"><textarea aria-label="白膜场景描述" rows={3} maxLength={2000} value={node.data.prompt} placeholder="描述想要的场景，例如：一间客厅，中间一张餐桌和四把椅子，墙边一个柜子" onChange={e => set({ prompt: e.target.value }, 'prompt')} /></Field>
+    {slots.length > 0 && <p className="cv-summary-meta">{slots.length} 个灰盒 · 已替换 {replaced}</p>}
+    <button className="cv-open-workbench" onClick={() => media?.openWorkbench(node.id)}><Boxes size={15} /><span>{slots.length ? '打开白膜工作台' : '生成白膜'}</span></button>
+  </>
 }
 
 const RUN_LABELS: Record<string, string> = {
@@ -200,12 +212,20 @@ function NodeSummary({ node }: { node: CanvasNode }) {
   </>
   if (node.type === 'rule') return <>{node.data.recipe && <p className="cv-summary-text"><b>配方</b>{recipeText(node.data.recipe)}</p>}<p className="cv-summary-text"><b>当</b>{node.data.when || '待补充触发条件'}</p><p className="cv-summary-text"><b>则</b>{node.data.then || '待补充规则结果'}</p>{!node.data.enabled && <p className="cv-summary-meta">规则已停用</p>}</>
   if (node.type === 'game') return <><p className="cv-summary-text">{node.data.summary || '待补充核心玩法'}</p><p className="cv-summary-text"><b>目标</b>{node.data.goal || '待补充胜负条件'}</p></>
+  if (node.type === 'blockout') {
+    const slots = node.data.scene?.slots ?? []
+    const replaced = slots.filter(s => s.replacedWith).length
+    return <>
+      <p className="cv-summary-text">{node.data.prompt || '描述场景，AI 搭出白膜后逐个替换'}</p>
+      <p className="cv-summary-meta">{slots.length ? `${slots.length} 个灰盒 · 已替换 ${replaced}` : '尚未生成白膜'}</p>
+    </>
+  }
   return <p className="cv-summary-text">{node.data.text || '记录设计想法'}</p>
 }
 
 export const NodeCard = memo(function NodeCard({ node, related, nodes, suggestion, execution, verification, selected, dirty, inputLinked, outputLinked, connection, connectionReason, edgeKind, detail, proposed, runState, productionBusy, actions, measure }: Props) {
   const generation = isGenerationNode(node)
-  const media = useMediaNode(generation ? node.id : null)
+  const media = useMediaNode(generation || node.type === 'blockout' ? node.id : null)
   const job = generation ? media?.job : undefined
   const stale = generation && media?.provenance?.stale
   const set = (patch: Partial<CanvasNodeData[CanvasNodeType]>, key?: string) => actions.set(node.id, patch, key)
@@ -273,6 +293,7 @@ export const NodeCard = memo(function NodeCard({ node, related, nodes, suggestio
       {verification && <button className={`cv-node-verification ${verification}`} onPointerDown={e => e.stopPropagation()} onClick={inspect}>{{ passed:'当前版本试玩通过', failed:'试玩发现问题', stale:'试玩证据已过期', unverified:'当前版本未验证' }[verification]}</button>}
       {(detail !== 'overview' || mapAction) && <div className="cv-node-summary-foot"><span>{node.exec?.group || spec.label}</span>
         {mapAction && <button className="cv-map-edit" type="button" onPointerDown={e => e.stopPropagation()} onClick={() => actions.openMap(node.id)}>{mapAction}</button>}
+        {node.type === 'blockout' && detail !== 'full' && <button className="cv-map-edit" type="button" onPointerDown={e => e.stopPropagation()} onClick={() => media?.openWorkbench(node.id)}>{node.data.scene?.slots.length ? '打开工作台' : '生成白膜'}</button>}
         {detail !== 'overview' && <button type="button" onPointerDown={e => e.stopPropagation()} onClick={inspect}>编辑详情</button>}</div>}
       {node.type === 'game' && !node.collapsed && detail !== 'overview' && <div className="cv-game-production">
         <p className="cv-node-foot"><Flag size={12} />将素材和规则连入此节点后开始制作</p>

@@ -1,0 +1,344 @@
+{
+  "version": 1,
+  "generated": "2026-12-01",
+  "assets": [
+    {
+      "id": "bed-single",
+      "name": "单人床",
+      "tags": [
+        "bed",
+        "furniture",
+        "床",
+        "单人床"
+      ],
+      "category": "furniture",
+      "anchor": "floor",
+      "bbox_size": [
+        1,
+        0.8,
+        2
+      ],
+      "footprint": [
+        1,
+        2
+      ],
+      "model": "models/bed-single.glb",
+      "thumb": "thumbs/bed-single.webp"
+    },
+    {
+      "id": "bench-park",
+      "name": "公园长椅",
+      "tags": [
+        "bench",
+        "seat",
+        "furniture",
+        "长椅",
+        "椅子"
+      ],
+      "category": "furniture",
+      "anchor": "floor",
+      "bbox_size": [
+        1.6,
+        0.84,
+        0.42
+      ],
+      "footprint": [
+        1.6,
+        0.42
+      ],
+      "model": "models/bench-park.glb",
+      "thumb": "thumbs/bench-park.webp"
+    },
+    {
+      "id": "cabinet",
+      "name": "柜子",
+      "tags": [
+        "cabinet",
+        "cupboard",
+        "furniture",
+        "柜子",
+        "储物柜"
+      ],
+      "category": "furniture",
+      "anchor": "floor",
+      "bbox_size": [
+        0.9,
+        1.8,
+        0.465
+      ],
+      "footprint": [
+        0.9,
+        0.465
+      ],
+      "model": "models/cabinet.glb",
+      "thumb": "thumbs/cabinet.webp"
+    },
+    {
+      "id": "chair-wood",
+      "name": "木椅",
+      "tags": [
+        "chair",
+        "seat",
+        "furniture",
+        "椅子",
+        "座椅"
+      ],
+      "category": "furniture",
+      "anchor": "floor",
+      "bbox_size": [
+        0.44,
+        0.92,
+        0.44
+      ],
+      "footprint": [
+        0.44,
+        0.44
+      ],
+      "model": "models/chair-wood.glb",
+      "thumb": "thumbs/chair-wood.webp"
+    },
+    {
+      "id": "table-dining",
+      "name": "餐桌",
+      "tags": [
+        "table",
+        "desk",
+        "furniture",
+        "桌子",
+        "餐桌"
+      ],
+      "category": "furniture",
+      "anchor": "floor",
+      "bbox_size": [
+        1.4,
+        0.77,
+        0.8
+      ],
+      "footprint": [
+        1.4,
+        0.8
+      ],
+      "model": "models/table-dining.glb",
+      "thumb": "thumbs/table-dining.webp"
+    },
+    {
+      "id": "bush-round",
+      "name": "灌木",
+      "tags": [
+        "bush",
+        "shrub",
+        "plant",
+        "nature",
+        "灌木",
+        "植物"
+      ],
+      "category": "nature",
+      "anchor": "floor",
+      "bbox_size": [
+        0.982,
+        1.005,
+        1.01
+      ],
+      "footprint": [
+        0.982,
+        1.01
+      ],
+      "model": "models/bush-round.glb",
+      "thumb": "thumbs/bush-round.webp"
+    },
+    {
+      "id": "rock-boulder",
+      "name": "巨石",
+      "tags": [
+        "rock",
+        "boulder",
+        "stone",
+        "nature",
+        "石头",
+        "岩石"
+      ],
+      "category": "nature",
+      "anchor": "floor",
+      "bbox_size": [
+        1.132,
+        0.816,
+        1.105
+      ],
+      "footprint": [
+        1.132,
+        1.105
+      ],
+      "model": "models/rock-boulder.glb",
+      "thumb": "thumbs/rock-boulder.webp"
+    },
+    {
+      "id": "tree-pine",
+      "name": "松树",
+      "tags": [
+        "tree",
+        "pine",
+        "plant",
+        "nature",
+        "树",
+        "松树"
+      ],
+      "category": "nature",
+      "anchor": "floor",
+      "bbox_size": [
+        1.4,
+        2.38,
+        1.4
+      ],
+      "footprint": [
+        1.4,
+        1.4
+      ],
+      "model": "models/tree-pine.glb",
+      "thumb": "thumbs/tree-pine.webp"
+    },
+    {
+      "id": "barrel",
+      "name": "木桶",
+      "tags": [
+        "barrel",
+        "container",
+        "prop",
+        "桶",
+        "木桶"
+      ],
+      "category": "prop",
+      "anchor": "floor",
+      "bbox_size": [
+        0.64,
+        0.88,
+        0.64
+      ],
+      "footprint": [
+        0.64,
+        0.64
+      ],
+      "model": "models/barrel.glb",
+      "thumb": "thumbs/barrel.webp"
+    },
+    {
+      "id": "crate-wood",
+      "name": "木箱",
+      "tags": [
+        "crate",
+        "box",
+        "container",
+        "prop",
+        "箱子",
+        "木箱"
+      ],
+      "category": "prop",
+      "anchor": "floor",
+      "bbox_size": [
+        0.6,
+        0.61,
+        0.6
+      ],
+      "footprint": [
+        0.6,
+        0.6
+      ],
+      "model": "models/crate-wood.glb",
+      "thumb": "thumbs/crate-wood.webp"
+    },
+    {
+      "id": "planter",
+      "name": "花盆",
+      "tags": [
+        "planter",
+        "pot",
+        "plant",
+        "prop",
+        "花盆"
+      ],
+      "category": "prop",
+      "anchor": "floor",
+      "bbox_size": [
+        0.63,
+        0.5,
+        0.64
+      ],
+      "footprint": [
+        0.63,
+        0.64
+      ],
+      "model": "models/planter.glb",
+      "thumb": "thumbs/planter.webp"
+    },
+    {
+      "id": "streetlamp",
+      "name": "路灯",
+      "tags": [
+        "lamp",
+        "light",
+        "streetlight",
+        "prop",
+        "路灯",
+        "灯"
+      ],
+      "category": "prop",
+      "anchor": "floor",
+      "bbox_size": [
+        0.83,
+        3.2,
+        0.26
+      ],
+      "footprint": [
+        0.83,
+        0.26
+      ],
+      "model": "models/streetlamp.glb",
+      "thumb": "thumbs/streetlamp.webp"
+    },
+    {
+      "id": "door-single",
+      "name": "单扇门",
+      "tags": [
+        "door",
+        "structure",
+        "门"
+      ],
+      "category": "structure",
+      "anchor": "wall",
+      "bbox_size": [
+        0.9,
+        2.1,
+        0.11
+      ],
+      "footprint": [
+        0.9,
+        0.11
+      ],
+      "model": "models/door-single.glb",
+      "thumb": "thumbs/door-single.webp"
+    },
+    {
+      "id": "pillar-stone",
+      "name": "石柱",
+      "tags": [
+        "pillar",
+        "column",
+        "structure",
+        "柱子",
+        "石柱"
+      ],
+      "category": "structure",
+      "anchor": "floor",
+      "bbox_size": [
+        0.6,
+        3,
+        0.6
+      ],
+      "footprint": [
+        0.6,
+        0.6
+      ],
+      "model": "models/pillar-stone.glb",
+      "thumb": "thumbs/pillar-stone.webp"
+    }
+  ]
+}

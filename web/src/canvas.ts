@@ -25,6 +25,7 @@ export const NODE_SPECS: Record<CanvasNodeType, NodeSpec> = {
   level: { label: '关卡', desc: '关卡与难度曲线', input: true, output: true, width: 288 },
   rule: { label: '规则', desc: '一条玩法规则：当…则…', input: true, output: true, width: 300 },
   note: { label: '便签', desc: '记录想法，不会同步到游戏', input: false, output: false, width: 240 },
+  blockout: { label: '白膜场景', desc: 'AI 搭出灰模场景，逐个灰盒检索内置资产替换成成品', input: true, output: true, width: 320 },
 }
 export const NODE_TYPES = Object.keys(NODE_SPECS) as CanvasNodeType[]
 export const GENERATION_TYPES: CanvasGenerationType[] = ['image', 'text', 'video', 'model3d']
@@ -62,7 +63,7 @@ export function estimateHeight(node: CanvasNode) {
     const thumbnailHeight = node.type === 'level' && node.data.tilemap ? 110 : 0
     return HEADER_H + ports + 90 + thumbnailHeight + node.data.items.length * 40
   }
-  return HEADER_H + ports + ({ game: 170, rule: 170, note: 110, image: 420, text: 350, video: 460, model3d: 600, effect: 490 } as Record<string, number>)[node.type]
+  return HEADER_H + ports + ({ game: 170, rule: 170, note: 110, image: 420, text: 350, video: 460, model3d: 600, effect: 490, blockout: 230 } satisfies Partial<Record<CanvasNodeType, number>> as Record<string, number>)[node.type]
 }
 
 let counter = 0
@@ -86,6 +87,7 @@ export function defaultData<T extends CanvasNodeType>(type: T): CanvasNodeData[T
     level: { description: '', items: [] },
     rule: { when: '', then: '', enabled: true },
     note: { text: '' },
+    blockout: { prompt: '', scene: null, library: '/asset-library/catalog.json', selected_slot: null },
   }
   return structuredClone(data[type])
 }
@@ -131,6 +133,7 @@ export function connectionError(nodes: CanvasNode[], edges: CanvasEdge[], from: 
   } else {
     if (!NODE_SPECS[source.type].output) return `「${NODE_SPECS[source.type].label}」不能作为连线起点`
     if ((target.type === 'entity' || target.type === 'level') && !isGenerationNode(source) && source.type !== 'effect') return '角色与关卡的参考输入接收素材节点'
+    if (target.type === 'blockout' && !['text', 'image'].includes(source.type)) return '白膜场景接收文本或图片节点作为场景参考'
     if (!NODE_SPECS[target.type].input) return `「${NODE_SPECS[target.type].label}」不接收连线，请连到规则或游戏节点`
   }
   if (edges.some(e => e.from === from && e.to === to && (e.kind ?? 'legacy') === kind)) return '已经连接'
@@ -360,7 +363,7 @@ export function layoutDrafts(drafts: CanvasDraftNode[], edges: [number, number][
     const parents = edges.filter(([, b]) => b === index).map(([a]) => a)
     return parents.length ? 1 + Math.max(...parents.map(p => depth(p, new Set(seen)))) : 0
   }
-  const base: Record<CanvasNodeType, number> = { params: 0, entity: 0, level: 0, note: 0, rule: 1, game: 2, text: 0, image: 1, video: 2, model3d: 2, effect: 1 }
+  const base: Record<CanvasNodeType, number> = { params: 0, entity: 0, level: 0, note: 0, rule: 1, game: 2, text: 0, image: 1, video: 2, model3d: 2, effect: 1, blockout: 2 }
   const columns = drafts.map((d, i) => d.type === 'game' ? -1 : Math.min(3, Math.max(base[d.type], depth(i))))
   const last = Math.max(1, ...columns) + 1
   const rows: Record<number, number> = {}
@@ -450,6 +453,14 @@ export function diffData(before: CanvasNodeData[CanvasNodeType], after: CanvasNo
     const old = oldCard?.[key], value = card?.[key]
     const show = (v: unknown) => typeof v === 'string' ? v : v ? JSON.stringify(v) : ''
     if (!same(old, value)) diffs.push({ kind:'text', field:key, label, from:show(old), to:show(value) })
+  }
+  if ('scene' in b && 'library' in b) {
+    const scene = (v: unknown) => {
+      const value = v as { slots: { replacedWith?: string }[] } | null | undefined
+      return value ? `${value.slots.length} 个灰盒 · 已替换 ${value.slots.filter(s => s.replacedWith).length}` : '尚未生成'
+    }
+    if ((a.prompt ?? '') !== (b.prompt ?? '')) diffs.push({ kind: 'text', field: 'prompt', label: '场景描述', from: String(a.prompt ?? ''), to: String(b.prompt ?? '') })
+    if (!same(a.scene ?? null, b.scene ?? null)) diffs.push({ kind: 'text', field: 'scene', label: '白膜场景', from: scene(a.scene), to: scene(b.scene) })
   }
   if (!same(a.structure ?? null, b.structure ?? null)) diffs.push({ kind: 'text', field: 'structure', label: '事件 / 条件 / 动作', from: a.structure ? JSON.stringify(a.structure) : '文字规则', to: b.structure ? JSON.stringify(b.structure) : '文字规则' })
   for (const field of Object.keys(TEXT_FIELDS)) {
@@ -599,7 +610,9 @@ export function nodeSummary(node: CanvasNode): string {
     : node.type === 'rule' ? `当 ${node.data.when} 则 ${node.data.then}${node.data.enabled ? '' : '（已停用）'}`
     : node.type === 'entity' && node.data.character ? [node.data.character.role ? characterRoles[node.data.character.role] : '',node.data.description,node.data.character.identity,node.data.character.personality,node.data.character.motivation].filter(Boolean).join(' · ')
     : node.type === 'level' ? `${node.data.description}${node.data.tilemap ? ` · 图块地图 ${node.data.tilemap.cols}×${node.data.tilemap.rows}` : ''}`
-    : node.type === 'game' ? `${node.data.summary} ${node.data.goal}` : String(d.description ?? d.text ?? '')
+    : node.type === 'game' ? `${node.data.summary} ${node.data.goal}`
+    : node.type === 'blockout' ? `${node.data.prompt}${node.data.scene ? ` · 白膜 ${node.data.scene.slots.length} 个灰盒：${node.data.scene.slots.map(s => s.replacedWith ? `${s.label}→${s.replacedWith}` : s.label).join('、')}` : ' · 尚未生成白膜'}`
+    : String(d.description ?? d.text ?? '')
   return `[${NODE_SPECS[node.type].label}] ${node.name}：${[text.trim(), items].filter(Boolean).join('；')}`.slice(0, 400)
 }
 

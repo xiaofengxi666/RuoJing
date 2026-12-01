@@ -357,6 +357,10 @@ export const api = {
     request<{ matches: import('./effect-requests').EffectMatch[] }>('POST', '/api/effects/recommend', body, signal),
   remixEffect: (body: import('./effect-requests').EffectContext & { preset: import('./effect-requests').EffectPreset; prompt: string }, signal?: AbortSignal) =>
     request<{ composition: import('./effect-composition').EffectComposition; summary: string }>('POST', '/api/effects/remix', body, signal),
+  planBlockout: (pid: string, body: { prompt: string; model_policy?: CanvasModelPolicy }) =>
+    request<{ scene: import('./canvas-blockout-scene').BlockoutScene; measured: boolean; warning: string; blender_version: string | null; blend: string | null }>('POST', `/api/projects/${enc(pid)}/canvas/blockout/plan`, body),
+  fitBlockout: (pid: string, body: { slot: Pick<import('./canvas-blockout-scene').BlockoutSlot, 'id' | 'bbox' | 'anchor' | 'rotationY'>; asset_id: string }) =>
+    request<{ asset: Asset; scale: number; fitted_bbox: [import('./canvas-blockout-scene').Vec3, import('./canvas-blockout-scene').Vec3] }>('POST', `/api/projects/${enc(pid)}/canvas/blockout/fit`, body),
   composeCanvasEffect: (pid: string, body: { prompt: string; composition?: import('./effect-composition').EffectComposition | null; model_policy?: CanvasModelPolicy }) =>
     request<{ composition: import('./effect-composition').EffectComposition; summary: string }>('POST', `/api/projects/${enc(pid)}/canvas/effects/compose`, body),
   file: (pid: string, path: string) =>

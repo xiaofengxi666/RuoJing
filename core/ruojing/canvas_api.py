@@ -44,7 +44,7 @@ from .effect_composition import CUSTOM_EFFECT_ID, EffectComposition, EffectDraft
 router = APIRouter(prefix="/api/projects/{pid}/canvas", tags=["canvas"])
 _lock = threading.RLock()
 
-NodeType = Literal["game", "params", "entity", "level", "rule", "note", "text", "image", "video", "model3d", "effect"]
+NodeType = Literal["game", "params", "entity", "level", "rule", "note", "text", "image", "video", "model3d", "effect", "blockout"]
 ID = r"^[A-Za-z0-9_-]{1,48}$"
 DOC_LIMIT = 1_000_000
 SOURCE_BUDGET = 60_000
@@ -59,6 +59,7 @@ BOOLEAN = re.compile(r"\b(?:true|false|True|False)\b")
 NODE_LABELS = {"game": "游戏", "params": "数值表", "entity": "角色 / 道具", "level": "关卡", "rule": "规则", "note": "便签"}
 NODE_LABELS.update(text="文本生成", image="图片生成", video="视频生成", model3d="3D 生成")
 NODE_LABELS['effect'] = '特效'
+NODE_LABELS['blockout'] = '白膜场景'
 
 
 # ---- 文档模型 -------------------------------------------------------------------------------------
@@ -293,10 +294,46 @@ class EffectData(EffectRecipe):
     workbench: EffectWorkbenchSettings = Field(default_factory=EffectWorkbenchSettings)
 
 
+Vec3 = tuple[float, float, float]
+
+
+class BlockoutSlot(Strict):
+    """白膜场景里的一个灰盒：带语义标签的世界包围盒（米，Y 轴向上）。"""
+    id: str = Field(pattern=ID)
+    label: str = Field(min_length=1, max_length=60)
+    tag: str = Field(default="", max_length=40)
+    bbox: tuple[Vec3, Vec3]
+    anchor: Literal["floor", "wall", "ceiling", "free"] = "floor"
+    rotationY: float = Field(default=0, ge=-7, le=7)
+    replacedWith: str | None = Field(default=None, pattern=r"^[a-z0-9-]{1,48}$")
+    # Blender 对齐后导出的替换模型，指向项目资产；为空时前端按包围盒即时预览。
+    fittedAssetId: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{1,120}$")
+
+    @model_validator(mode="after")
+    def _ordered(self):
+        lo, hi = self.bbox
+        if any(hi[i] < lo[i] for i in range(3)) or any(abs(v) > 1e4 for v in (*lo, *hi)):
+            raise ValueError("灰盒包围盒无效")
+        return self
+
+
+class BlockoutScene(Strict):
+    version: Literal[1] = 1
+    name: str = Field(default="", max_length=60)
+    slots: list[BlockoutSlot] = Field(default_factory=list, max_length=120)
+
+
+class BlockoutData(Strict):
+    prompt: str = Field(default="", max_length=2000)
+    scene: BlockoutScene | None = None
+    library: str = Field(default="/asset-library/catalog.json", max_length=200)
+    selected_slot: str | None = Field(default=None, pattern=ID)
+
+
 DATA_MODELS: dict[str, type[BaseModel]] = {
     "game": GameData, "params": ParamsData, "entity": EntityData, "level": LevelData, "rule": RuleData, "note": NoteData,
     "text": GenerationData, "image": ImageGenerationData, "video": VideoGenerationData, "model3d": ModelGenerationData,
-    "effect": EffectData,
+    "effect": EffectData, "blockout": BlockoutData,
 }
 
 
@@ -843,6 +880,21 @@ def _node_brief(node: dict) -> str:
                 text += '；已保存资产与当前参数不同，请先在特效工作台重新保存，勿把旧图集当作当前效果'
         else:
             text += '；尚未保存特效资产，请先在特效工作台保存精灵图'
+    elif type_ == 'blockout':
+        scene = data.get('scene') or {}
+        slots = scene.get('slots') or []
+        text = str(data.get('prompt') or '')
+        if slots:
+            parts = []
+            for slot in slots:
+                lo, hi = slot['bbox']
+                size = '×'.join(f"{hi[i] - lo[i]:.2f}" for i in range(3))
+                where = f"中心 ({(lo[0] + hi[0]) / 2:.2f}, {lo[1]:.2f}, {(lo[2] + hi[2]) / 2:.2f})"
+                done = f"→ 内置资产 {slot['replacedWith']}" if slot.get('replacedWith') else '（仍为灰盒）'
+                parts.append(f"{slot['label']} {size} m {where}{done}")
+            text += ('；' if text else '') + f"白膜场景 {len(slots)} 个物体（米，Y 轴向上）：" + '；'.join(parts)
+        else:
+            text += ('；' if text else '') + '尚未生成白膜'
     else:
         text = str(data.get("description") or "")
         if type_ == 'level' and data.get('tilemap'):

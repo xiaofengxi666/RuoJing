@@ -8,6 +8,7 @@
     "dev": "vite",
     "build": "tsc -b && vite build && node scripts/build-avatar-baker.mjs",
     "build:motions": "node scripts/build-avatar-baker.mjs",
+    "build:assets": "node scripts/build-asset-library.mjs",
     "contracts:generate": "node scripts/generate-contracts.mjs",
     "contracts:check": "node scripts/generate-contracts.mjs --check",
     "typecheck": "tsc -b",
