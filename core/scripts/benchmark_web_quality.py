@@ -20,7 +20,8 @@ async def generate(folder):
               dict(base_url=os.environ["RJ_TEST_URL"], api_key=os.environ["RJ_TEST_KEY"], model=os.environ["RJ_TEST_MODEL"]))
     # 基准不重试模型请求；工具回合后的首事件等待固定为整体读超时，避免大上下文预填充被短阈值判为挂死。
     config.update(temperature=0.2, max_tokens=32768, post_tool_first_event_timeout=120)
-    meter = MeteredModel(config, job["max_requests"])
+    # 两组都允许在收到输出前对连接失败、超时、5xx、429 重试一次，每次尝试占一个请求名额。
+    meter = MeteredModel(config, job["max_requests"], retry_transient=True)
     # 与产品默认读超时一致：长工具参数可能整段推送，120 秒的块间静默会被误判为断流。
     meter.client = OpenAICompatible(lambda: meter.config, retries=0, stream_retries=0, rate_retries=0, timeout=300)
     if fixture:
