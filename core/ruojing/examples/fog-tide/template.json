@@ -1,0 +1,228 @@
+{
+  "schema_version": 1,
+  "id": "fog-tide",
+  "created_at": "2026-12-01T00:00:00+08:00",
+  "engine": "web",
+  "dimension": "3d",
+  "name": "雾潮突围",
+  "description": "带领六人小队在雾港高架自动推进。换道选择数值门，用脉冲提升火力或格挡巨像重击，途中两次挑选强化，最后按幸存人数评星。",
+  "tags": [
+    "跑道射击",
+    "倍率门",
+    "3D 竖屏",
+    "首领战"
+  ],
+  "instructions": "可直接试玩，也可交给小组改造。关卡设计先读 BALANCE.md。页面与离线重放共用 src/rules.js，改动门、尸群或首领后重新穷举 64 种选门组合。标题插画在 assets/overpass.webp，场景、角色、音效和特效在 src/。体验官在桌面、手机重走 playtests/ 下的两条路线，QA 按 playtests/acceptance.json 判定。低帧率设备会自动降低画质。",
+  "customizations": [
+    {
+      "key": "theme",
+      "label": "题材",
+      "description": "替换小队、尸群、首领模型和配色，规则不变。",
+      "default_value": "雾中高架与石巨人"
+    },
+    {
+      "key": "gates",
+      "label": "门与尸群",
+      "description": "调整门的数值、可射击加码上限和尸群规模，并重新穷举难度。",
+      "default_value": "6 道门、8 群尸潮"
+    },
+    {
+      "key": "upgrades",
+      "label": "强化池",
+      "description": "增删三选一强化或改变倍率。",
+      "default_value": "火力、速射、增援、防爆盾、破甲弹、远射"
+    },
+    {
+      "key": "stars",
+      "label": "星级线",
+      "description": "调整两星、三星所需的剩余兵力。",
+      "default_value": "150 / 400 人"
+    }
+  ],
+  "source": {
+    "kind": "builtin",
+    "project_id": "fog-tide",
+    "project_name": "雾潮突围",
+    "version_id": "fog-tide",
+    "run_id": null,
+    "accepted": false,
+    "revision": "23ad4fbbaa08bcefdbcb890665fb544fed9dbaa56ba696098adbeef410f2aff6"
+  },
+  "skills": [
+    {
+      "source_id": "fog-tide-balance",
+      "source_version": 1,
+      "name": "雾潮突围数值复验",
+      "description": "改动门、尸群、强化或首领后，重新核对难度分布与两条回归路线。",
+      "roles": [
+        "level_designer",
+        "systems_designer",
+        "web_engineer",
+        "playtester",
+        "qa"
+      ],
+      "engines": [
+        "web"
+      ],
+      "activation": "on_demand",
+      "enabled": true,
+      "instructions": "先读 BALANCE.md。改动 src/rules.js 的 gates、hordes、boss、stars 或 upgrades 后，用 createState 和 step 穷举 6 道门的 64 种左右组合（绕开半边尸群、三选一取第一张），记录覆灭与各星级的组合数，覆灭保持在 60% 到 75%，并确认全部走右门和不操作都会覆灭。工程师运行 playtests/rules.json，体验官用 play_game 重走 breakthrough.json 和 overrun.json，手机使用 touch。若改了设计，先写明哪些预期人数和等待时长应变，再更新路线，保留其余回归。"
+    }
+  ],
+  "example": {
+    "summary": "换道选门扩编小队，用脉冲给门加码或格挡重击，两次强化后迎战雾潮巨像。",
+    "accent": "#89dcc7",
+    "icon": "🌫️",
+    "product": {
+      "title": "雾潮突围 · 完整版",
+      "description": "解锁两次三选一强化、后半段全宽尸潮与雾潮巨像首领战，按剩余兵力评星。试玩版打到第一次强化。",
+      "price_cents": 600,
+      "support": "示例商品，请替换为你的售后联系方式"
+    }
+  },
+  "files": {
+    "BALANCE.md": {
+      "hash": "0e5f7e0eed909932217e5f4165febb5940093c78410b4d1e55143e41cd45f807",
+      "size": 3957
+    },
+    "assets/overpass.webp": {
+      "hash": "f944f1acf5383d6547a45382f8cb8ac28195f5c5b2e4ccdcaf613b6e11b201da",
+      "size": 182646
+    },
+    "index.html": {
+      "hash": "a470fbd52e42edc3c48f9764589a1b45591e9d9d539e2fb1078073c19429a3f8",
+      "size": 6743
+    },
+    "playtests/acceptance.json": {
+      "hash": "398b6872cd8ba26760c2fcea59ccc3260ff39f4576bfc5bc21075a5e05827183",
+      "size": 1461
+    },
+    "playtests/breakthrough.json": {
+      "hash": "2a43eabab05990797921a336d12bc294e03815ffe4b4a27efeed28a4e96decf9",
+      "size": 4199
+    },
+    "playtests/overrun.json": {
+      "hash": "7f2f43aa4ea3a12ac53faf77d5ff12230f2f99304782d0a7ebc5028d5af72781",
+      "size": 2151
+    },
+    "playtests/rules.json": {
+      "hash": "861222f4e37c4a1f3302d488988b12ad4f831c3a316faec323cfe45103900b71",
+      "size": 2249
+    },
+    "src/actors.js": {
+      "hash": "62910361ff929b9a0381b5f14382deed43038f98bb861cdcd56733636d5c652a",
+      "size": 11747
+    },
+    "src/audio.js": {
+      "hash": "7521497f56ee4d55656a810cae294a02570ceaafbf1ca4a82e574352f1e3d3e8",
+      "size": 5967
+    },
+    "src/config.js": {
+      "hash": "5d864ce9a1315c4666fd85eb0d8a02e9c01cc6c092a8ce6c2aa7cf6c278924fc",
+      "size": 106
+    },
+    "src/fx.js": {
+      "hash": "20c6be28e8ab1bb785460b8622a53e19416c6dc7d05f5feebf8753ccbf22c574",
+      "size": 6488
+    },
+    "src/main.js": {
+      "hash": "b30c0f9b99be1f18eb1bba9bba5c59330abcab50375567c1605098634e6b3009",
+      "size": 15443
+    },
+    "src/models.js": {
+      "hash": "6147aaaa4d77cb6000767433580542b23d3f2f357f5aadf79b6f61fafe9c9e1d",
+      "size": 4601
+    },
+    "src/rules.js": {
+      "hash": "ddf119b2165257fe4374fdba71cafb30c506256a5fa4b4c574f86087daea8978",
+      "size": 9919
+    },
+    "src/scene.js": {
+      "hash": "41cc39161cbf80ef59800fdc32cc248f1791a3b231e1531080b97d09e6b56520",
+      "size": 6016
+    },
+    "src/ui.js": {
+      "hash": "50c2fe634af3e2cfaeb2df6d41ab523c8515ee1ccfba90002f4eaec98df55997",
+      "size": 9745
+    },
+    "style.css": {
+      "hash": "b4d3155ec3b1b217621fe4d5ebbee03b3c1a2ea1f145e8b27d26b3c75c6251f2",
+      "size": 17630
+    },
+    "vendor/three/LICENSE": {
+      "hash": "bfe119ea4fd413f5f7ca3fcd63adb0c4a073ed39daa2fe7d3e6b769e21272601",
+      "size": 1081
+    },
+    "vendor/three/addons/postprocessing/EffectComposer.js": {
+      "hash": "4b8c855f28eed2570bed898adc0ab89c585a8a281ecb6d905c09d00697f9f50a",
+      "size": 8477
+    },
+    "vendor/three/addons/postprocessing/MaskPass.js": {
+      "hash": "7cd08eee9d5d6f5578beaddbdcbe9c384f6873810af27f22ab7db3ceeb127aa3",
+      "size": 4694
+    },
+    "vendor/three/addons/postprocessing/OutputPass.js": {
+      "hash": "f5b81c96e76b6b28b4b3ba8c41c4aeb982b1e03f3d82883242d951b2ab082fa2",
+      "size": 4029
+    },
+    "vendor/three/addons/postprocessing/Pass.js": {
+      "hash": "444b409c235ead986893c472e720da1b779a56985c7d10b279c7944b52bd61c5",
+      "size": 4218
+    },
+    "vendor/three/addons/postprocessing/RenderPass.js": {
+      "hash": "fd91229aacc5830e3984b0f2bdefcf566163ea028f4c1f1ab233fa6665a133ac",
+      "size": 4112
+    },
+    "vendor/three/addons/postprocessing/ShaderPass.js": {
+      "hash": "e2500a5913b26bbf5148ceaae644c6edcff06a18b01494ee37bf856353d2ab9d",
+      "size": 3228
+    },
+    "vendor/three/addons/postprocessing/UnrealBloomPass.js": {
+      "hash": "d92742959879b461f25348b2abddc7ca0d48527e7718340bcfa29fa771e2799a",
+      "size": 14388
+    },
+    "vendor/three/addons/shaders/CopyShader.js": {
+      "hash": "a33057d5ac91c43304c186ac0e8816e62bb2ed471d3a00ff3018dfd5c0389718",
+      "size": 729
+    },
+    "vendor/three/addons/shaders/LuminosityHighPassShader.js": {
+      "hash": "5044f780b6e6cf863947f64c36fe1587132f7fbe395ada863cd1e5f0388dcf1e",
+      "size": 1291
+    },
+    "vendor/three/addons/shaders/OutputShader.js": {
+      "hash": "353479f77a8d7e2629d49ccac9fc2f5dbfdda5442e0adf867b00377a2fcb0cb2",
+      "size": 1876
+    },
+    "vendor/three/three.core.js": {
+      "hash": "eb077d2417f61d3e6d9264c317cabc4ea35769ed6b0ab533067292a550784c20",
+      "size": 1403455
+    },
+    "vendor/three/three.module.js": {
+      "hash": "c8211c69345d2e9949dc7a8ac969380497aa0600a5a8ac6a459c8cd02dd9cb8a",
+      "size": 603113
+    }
+  },
+  "entry": "index.html",
+  "cover": {
+    "hash": "20cec5923971b8a02a30d1c541a51bab2cdd89585d53769a831b9396ac3d303f",
+    "size": 73592
+  },
+  "controls": "拖动、点车道或按方向键、A/D 换道。空格或脉冲按钮开启 2 秒双倍火力，可格挡一次首领重击，每 12 秒可用一次。点选强化或按 1–3，Esc 暂停。",
+  "translations": {
+    "en": {
+      "name": "Fog Tide Breakout",
+      "description": "Lead six runners down a fogbound overpass. Switch lanes to charge number gates, choose two upgrades and time a pulse to double firepower or block the colossus’s next slam. Survivors determine your stars.",
+      "controls": "Drag, tap a lane, or use the arrow keys or A/D to steer. Space or the Pulse button doubles firepower for 2 seconds and can block one boss slam. It recharges in 12 seconds. Pick an upgrade with 1–3 and pause with Esc."
+    }
+  },
+  "playtests": {
+    "desktop": {
+      "hash": "b3c7d4fc145a191a9ab015f7b1022fd5b9e18457e3bb7b2af49a3bffe022c8d5",
+      "size": 3559
+    },
+    "mobile": {
+      "hash": "c12f6083bed9467a821df6738e2b66d8547d2cc5493af92480c086490fcc227b",
+      "size": 1871
+    }
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "name": "压住的甜品点不动，空闲甜品恰好进一格",
+  "device": "desktop",
+  "seed": 783,
+  "steps": [
+    {"action": "click", "selector": "#start", "label": "从菜单入局", "expect": {"area": "start", "path": "phase", "operator": "equals", "value": "playing"}},
+    {"action": "click", "selector": "#board .tile[data-id='t9']", "label": "点一张空闲甜品", "expect": {"area": "controls", "path": "tray", "operator": "equals", "value": 1}},
+    {"action": "click", "selector": "#board .tile[data-id='t2']", "label": "点被压住的甜品", "allow_blocked": true, "expect": {"area": "progress", "path": "tray", "operator": "unchanged"}},
+    {"action": "click", "selector": "#board .tile[data-id='t10']", "label": "另一张空闲甜品仍能入槽", "capture": true, "expect": {"area": "progress", "path": "tray", "operator": "equals", "value": 2}}
+  ]
+}

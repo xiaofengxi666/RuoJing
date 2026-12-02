@@ -1,0 +1,167 @@
+* { box-sizing: border-box; }
+:root {
+  --ink: #10201f;
+  --jade: #3fc7a6;
+  --gold: #ffcf3a;
+  --red: #ff5a3a;
+  --white: #fff;
+  font-family: "Arial Black", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  color: var(--white);
+  -webkit-tap-highlight-color: transparent;
+}
+html, body { margin: 0; height: 100%; overflow: hidden; background: #2f4f58; overscroll-behavior: none; }
+body { user-select: none; -webkit-user-select: none; touch-action: none; }
+button { font: inherit; color: inherit; cursor: pointer; touch-action: manipulation; }
+button:focus-visible { outline: 3px solid var(--gold); outline-offset: 3px; }
+[hidden] { display: none !important; }
+
+#view, #view canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+#pad { position: fixed; inset: 0; z-index: 1; touch-action: none; }
+body.titled #pad { pointer-events: none; }
+
+/* 浮动摇杆：按下处出现底座，旋钮跟随手指。 */
+#stick { position: fixed; z-index: 3; left: 0; top: 0; width: 132px; height: 132px; margin: -66px 0 0 -66px; border-radius: 50%;
+  border: 3px solid rgba(255, 255, 255, .55); background: radial-gradient(rgba(10, 30, 30, .15), rgba(10, 30, 30, .45)); pointer-events: none; }
+#knob { position: absolute; left: 50%; top: 50%; width: 58px; height: 58px; margin: -29px 0 0 -29px; border-radius: 50%;
+  background: radial-gradient(circle at 40% 35%, #fff, #bfeee0 55%, #5fbfa5); box-shadow: 0 4px 10px rgba(0, 0, 0, .4); }
+
+/* ---------- 局内 HUD ---------- */
+#hud { position: fixed; inset: 0; z-index: 2; pointer-events: none; }
+.topbar {
+  position: absolute; left: 0; right: 0; top: 0; display: flex; align-items: center; gap: 12px;
+  padding: max(12px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) 14px max(14px, env(safe-area-inset-left));
+  background: linear-gradient(rgba(8, 20, 22, .6), transparent);
+}
+.round {
+  pointer-events: auto; flex: none; width: 44px; height: 44px; border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, .85); background: rgba(10, 26, 28, .55); font-size: 17px; font-weight: 900;
+  box-shadow: 0 3px 0 rgba(0, 0, 0, .35);
+}
+.round[aria-pressed="false"] { opacity: .45; text-decoration: line-through; }
+.station { flex: 1; display: grid; gap: 4px; max-width: 460px; margin: 0 auto; }
+.station .label { display: flex; justify-content: space-between; font: 800 14px "PingFang SC", "Microsoft YaHei", sans-serif; text-shadow: 0 1px 2px #000; }
+.station .label b { color: var(--gold); }
+.rail { position: relative; height: 14px; border-radius: 7px; background: rgba(0, 0, 0, .5); border: 2px solid rgba(255, 255, 255, .85); overflow: hidden; }
+.rail i { display: block; height: 100%; width: 100%; transition: width .15s linear; }
+#station-fill { background: linear-gradient(90deg, #4fe08a, #2fb46a); }
+.station.hurt .rail { animation: flash .25s; }
+.station.low #station-fill { background: linear-gradient(90deg, #ff8a3d, var(--red)); }
+@keyframes flash { 50% { border-color: var(--red); box-shadow: 0 0 14px var(--red); } }
+.kills { flex: none; display: flex; align-items: center; gap: 4px; min-width: 64px; justify-content: flex-end; font-size: 18px; text-shadow: 0 2px 0 rgba(0,0,0,.6); }
+.kills span { color: var(--gold); font-size: 14px; }
+
+#boss-bar { position: absolute; left: 50%; top: calc(max(12px, env(safe-area-inset-top)) + 64px); width: min(440px, 82vw); transform: translateX(-50%); text-align: center; }
+#boss-bar span { display: block; font-size: 15px; letter-spacing: .2em; margin-bottom: 4px; text-shadow: 0 2px 0 #000, 0 0 10px rgba(255, 90, 50, .8); }
+#boss-bar .rail { height: 16px; border-color: #ffd7cf; }
+#boss-bar .rail i { background: linear-gradient(90deg, #ff8a3d, var(--red)); }
+
+#guard-bar { position: absolute; left: 0; top: 0; width: 56px; height: 8px; border-radius: 4px; background: rgba(0, 0, 0, .55);
+  border: 1.5px solid rgba(255, 255, 255, .9); overflow: hidden; will-change: transform; }
+#guard-bar i { display: block; height: 100%; background: linear-gradient(90deg, #8ff0ff, var(--jade)); }
+#guard-bar.down i { background: #888; }
+
+/* 屏外威胁指示：屏幕边缘的红色箭头 */
+#arrows i { position: absolute; left: 0; top: 0; width: 0; height: 0; border: 12px solid transparent; border-left: 20px solid var(--red);
+  border-right: 0; filter: drop-shadow(0 0 4px rgba(255, 60, 40, .9)); will-change: transform; }
+#arrows i.portal { border-left-color: #ffb03a; }
+
+#floats .float { position: absolute; left: 0; top: 0; font-size: 22px; white-space: nowrap; will-change: transform, opacity;
+  -webkit-text-stroke: 2px rgba(10, 20, 20, .85); paint-order: stroke fill; text-shadow: 0 3px 0 rgba(0,0,0,.35); }
+.float.dmg { color: #fff; font-size: 18px; }
+.float.bad { color: #ff7a64; }
+.float.good { color: #7ff0a8; }
+.float.up { color: var(--gold); font-size: 24px; }
+
+#banner {
+  position: absolute; left: 50%; top: 26%; margin: 0; transform: translate(-50%, -12px) scale(.9); white-space: nowrap;
+  font-size: clamp(30px, 8vw, 52px); letter-spacing: .1em; -webkit-text-stroke: 3px #0b1a1a; paint-order: stroke fill;
+  text-shadow: 0 5px 0 rgba(0,0,0,.4); opacity: 0; transition: opacity .3s, transform .3s;
+}
+#banner.on { opacity: 1; transform: translate(-50%, 0) scale(1); }
+#banner.boss { color: #ff8a6a; }
+#banner small { display: block; margin-top: 4px; font: 700 15px "PingFang SC", "Microsoft YaHei", sans-serif; letter-spacing: .05em; -webkit-text-stroke: 0; text-align: center; color: #fff; }
+#break { position: absolute; left: 50%; top: 38%; margin: 0; transform: translateX(-50%); padding: 8px 18px; border-radius: 999px;
+  background: rgba(8, 22, 22, .7); font: 700 15px "PingFang SC", "Microsoft YaHei", sans-serif; white-space: nowrap; }
+
+.xp { position: absolute; left: 50%; bottom: max(18px, env(safe-area-inset-bottom)); width: min(420px, 80vw); transform: translateX(-50%);
+  display: flex; align-items: center; gap: 8px; }
+.xp b { flex: none; min-width: 52px; font-size: 17px; color: #bff7ff; text-shadow: 0 2px 0 #000; }
+.xp .rail { flex: 1; height: 10px; }
+#xp-fill { width: 0; background: linear-gradient(90deg, #7fe8ff, #2bc7d8); }
+
+/* ---------- 浮层 ---------- */
+.overlay {
+  position: fixed; inset: 0; z-index: 4; display: grid; place-items: center; padding: 20px;
+  background: radial-gradient(ellipse at center, rgba(8, 22, 24, .35), rgba(8, 22, 24, .8));
+  animation: fade .25s ease-out;
+}
+@keyframes fade { from { opacity: 0; } }
+.panel { width: min(420px, 100%); display: grid; gap: 14px; justify-items: center; text-align: center; }
+.panel h2 { margin: 0; font-size: 34px; letter-spacing: .08em; -webkit-text-stroke: 2px #0b1a1a; paint-order: stroke fill; text-shadow: 0 4px 0 rgba(0,0,0,.4); }
+.small { margin: 0; font: 600 13px/1.5 "PingFang SC", "Microsoft YaHei", sans-serif; opacity: .8; }
+.cta {
+  min-width: 220px; min-height: 58px; padding: 10px 28px; border-radius: 16px; border: 3px solid #fff;
+  background: linear-gradient(#ffdf5a, #ffa41f); color: #3a1d00; font-size: 26px; letter-spacing: .12em;
+  box-shadow: 0 6px 0 #b5620b, 0 10px 20px rgba(0,0,0,.35); transition: transform .08s;
+}
+.cta:active { transform: translateY(4px); box-shadow: 0 2px 0 #b5620b; }
+.ghost { min-width: 200px; min-height: 48px; border-radius: 14px; border: 2px solid rgba(255,255,255,.8); background: rgba(10,26,28,.5); font-size: 18px; }
+
+/* 标题 */
+#title { background: linear-gradient(rgba(8, 22, 24, .05), rgba(8, 22, 24, .2) 40%, rgba(8, 22, 24, .82)); align-items: end; padding-bottom: max(48px, env(safe-area-inset-bottom)); }
+.kicker { margin: 0; font: 800 14px "PingFang SC", "Microsoft YaHei", sans-serif; letter-spacing: .4em; opacity: .85; }
+.logo { margin: 0; display: flex; flex-direction: column; line-height: .95; font-size: clamp(64px, 19vw, 112px); letter-spacing: .06em;
+  -webkit-text-stroke: 5px #0b1a1a; paint-order: stroke fill; text-shadow: 0 8px 0 #0b1a1a, 0 0 40px rgba(80, 230, 190, .55); }
+.logo span:first-child { color: #e3fff4; }
+.logo span:last-child { color: var(--gold); transform: translateX(.4em); }
+.how { list-style: none; margin: 4px 0; padding: 12px 16px; display: grid; gap: 6px; border-radius: 14px; background: rgba(8, 22, 24, .62);
+  font: 600 15px/1.45 "PingFang SC", "Microsoft YaHei", sans-serif; text-align: left; }
+.how b { color: var(--gold); margin-right: 4px; }
+
+/* 三选一 */
+#picks { background: rgba(8, 22, 24, .6); }
+#pick-cards { width: 100%; display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.card {
+  position: relative; display: grid; gap: 6px; justify-items: center; align-content: start; padding: 16px 8px 14px; min-height: 176px;
+  border-radius: 16px; border: 3px solid #f4e2b0; background: linear-gradient(#2d5a52, #12302c); box-shadow: 0 6px 0 rgba(0,0,0,.45);
+  animation: deal .32s cubic-bezier(.2, 1.4, .4, 1) both;
+}
+.card:nth-child(2) { animation-delay: .06s; } .card:nth-child(3) { animation-delay: .12s; }
+@keyframes deal { from { opacity: 0; transform: translateY(30px) scale(.8); } }
+.card:active { transform: translateY(3px); }
+.card .icon { display: grid; place-items: center; width: 54px; height: 54px; border-radius: 50%; font-size: 26px; background: rgba(255,255,255,.15); border: 2px solid rgba(255,255,255,.6); }
+.card strong { font-size: 18px; }
+.card span { font: 600 13px/1.4 "PingFang SC", "Microsoft YaHei", sans-serif; opacity: .9; }
+.card em { font: 700 12px "PingFang SC", "Microsoft YaHei", sans-serif; font-style: normal; color: var(--gold); }
+.card kbd { position: absolute; right: 8px; top: 6px; font: 700 12px monospace; opacity: .55; }
+.u-edge .icon, .u-split .icon { background: rgba(255, 110, 70, .38); }
+.u-haste .icon, .u-stride .icon { background: rgba(80, 200, 255, .35); }
+.u-reach .icon, .u-magnet .icon { background: rgba(60, 220, 200, .35); }
+.u-wall .icon, .u-vigor .icon { background: rgba(255, 210, 70, .38); }
+
+/* 结算 */
+#stars { display: flex; gap: 10px; }
+.star { width: 64px; height: 64px; background: rgba(255,255,255,.16); clip-path: polygon(50% 0, 61% 35%, 98% 35%, 68% 57%, 79% 91%, 50% 70%, 21% 91%, 32% 57%, 2% 35%, 39% 35%); }
+.star.on { background: linear-gradient(#fff1a6, var(--gold) 50%, #ff9f1a); animation: pop .45s cubic-bezier(.2, 1.6, .4, 1) both; }
+.star:nth-child(2) { transform: translateY(-10px); }
+@keyframes pop { from { transform: scale(0) rotate(-40deg); } }
+#result-lines { display: grid; gap: 4px; font: 600 16px/1.5 "PingFang SC", "Microsoft YaHei", sans-serif; }
+#result-lines p { margin: 0; }
+#result-lines b { font-family: "Arial Black", sans-serif; color: var(--gold); }
+#result.lost h2 { color: #ff8c80; }
+
+#toggles { position: fixed; z-index: 5; right: max(14px, env(safe-area-inset-right)); bottom: max(14px, env(safe-area-inset-bottom)); display: flex; gap: 8px; }
+body:not(.titled) #toggles { bottom: auto; top: calc(max(12px, env(safe-area-inset-top)) + 62px); flex-direction: column; }
+body:not(.titled) #toggles .round { width: 36px; height: 36px; font-size: 14px; }
+
+@media (max-width: 420px) {
+  .card { min-height: 160px; padding: 12px 4px; }
+  .card strong { font-size: 16px; }
+}
+@media (min-width: 900px) and (min-height: 600px) {
+  .card { min-height: 190px; }
+  .panel { width: min(540px, 100%); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .card, .star.on, .overlay { animation: none; }
+}

@@ -51,6 +51,7 @@ const BlockoutWorkbench = lazy(() => import('./BlockoutWorkbench'))
 import NewProjectDialog from './NewProjectDialog'
 
 const EffectWorkbench = lazy(() => import('./EffectWorkbench'))
+const PageWorkbench = lazy(() => import('./PageWorkbench'))
 
 const PROJECT_KEY = 'ruojing.canvasProject'
 const SIDE_KEY = 'ruojing.canvasSideWidth'
@@ -1916,7 +1917,8 @@ function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps
       {stageOpen && <PreviewFullView context={stageContext} close={() => setStageOpen(false)} />}
       {workbenchId && (() => { const node = doc.nodes.find(n => n.id === workbenchId); return node?.type === 'model3d' ? <ModelWorkbench key={node.id} node={node} close={() => setWorkbenchId(null)} />
         : node?.type === 'effect' ? <Suspense fallback={<div className="cv-loading" role="status">正在打开特效工作台…</div>}><EffectWorkbench key={node.id} node={node} close={() => setWorkbenchId(null)} /></Suspense>
-        : node?.type === 'blockout' ? <Suspense fallback={<div className="cv-loading" role="status">正在打开白膜工作台…</div>}><BlockoutWorkbench key={node.id} node={node} close={() => setWorkbenchId(null)} /></Suspense> : null })()}
+        : node?.type === 'blockout' ? <Suspense fallback={<div className="cv-loading" role="status">正在打开白膜工作台…</div>}><BlockoutWorkbench key={node.id} node={node} close={() => setWorkbenchId(null)} /></Suspense>
+        : node?.type === 'page' ? <Suspense fallback={<div className="cv-loading" role="status">正在打开页面拼装…</div>}><PageWorkbench key={node.id} node={node} close={() => setWorkbenchId(null)} /></Suspense> : null })()}
       {currentExtraction && extracted && (extraction || exceedsCanvas || extracted.conflicts.length > 0) && <Modal title={automatic ? '游戏已更新 · 核对画布改动' : '从游戏增量读取 · 修改预览'} onClose={dismissExtraction} footer={<><button className="btn" onClick={dismissExtraction}>稍后处理</button><button className="btn primary" disabled={exceedsCanvas || extracted.conflicts.some(c => !extractChoices[c.path])} onClick={applyExtraction}>应用增量更新</button></>}>
         <p>{extracted.added.length + extracted.updated.length ? `新增 ${extracted.added.length} 个节点，更新 ${extracted.updated.length} 个节点。` : '本次读取没有新增或更新的玩法节点。'}</p>
         {exceedsCanvas && <p>合并后超过画布容量，请先整理节点或连线，再从游戏读取。</p>}

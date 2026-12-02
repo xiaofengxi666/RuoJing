@@ -48,6 +48,7 @@
 .efw-project-actions { display: flex; gap: 8px; margin: 10px 0 18px; }
 .efw-project-actions button, .efw-add-layers button, .efw-layer-actions button { display: flex; align-items: center; justify-content: center; gap: 5px; padding: 8px 7px; border: 1px solid var(--border-strong); border-radius: 6px; color: var(--brand-ink); font-size: 10px; }
 .efw-project-actions button { flex: 1; }
+.efw-template { margin: -8px 0 18px; }
 .efw-project-settings { min-width: 0; margin: 0 0 20px; padding: 0 0 16px; border: 0; border-bottom: 1px solid var(--border); }
 .efw-project-settings legend { padding: 0; font-size: 12px; }
 .efw-project-settings .efw-usage { margin-top: 12px; }

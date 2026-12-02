@@ -1539,6 +1539,175 @@
         "title": "ComponentFile",
         "type": "object"
       },
+      "ComponentParam": {
+        "additionalProperties": false,
+        "description": "A configurable mount option. Dotted keys set nested fields, e.g. player.name.",
+        "properties": {
+          "default": {
+            "$ref": "#/components/schemas/JsonValue"
+          },
+          "hint": {
+            "default": "",
+            "maxLength": 120,
+            "title": "Hint",
+            "type": "string"
+          },
+          "key": {
+            "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,39}(?:\\.[A-Za-z_][A-Za-z0-9_]{0,39}){0,2}$",
+            "title": "Key",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "text",
+              "number",
+              "boolean",
+              "color",
+              "image",
+              "json"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "maxLength": 40,
+            "minLength": 1,
+            "title": "Label",
+            "type": "string"
+          },
+          "max": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max"
+          },
+          "min": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "kind"
+        ],
+        "title": "ComponentParam",
+        "type": "object"
+      },
+      "ComponentPreview": {
+        "additionalProperties": false,
+        "description": "How to mount a UI component on its own: entry module, exported mount function and default size.",
+        "properties": {
+          "entry": {
+            "maxLength": 180,
+            "minLength": 1,
+            "title": "Entry",
+            "type": "string"
+          },
+          "fit": {
+            "default": "scale",
+            "enum": [
+              "scale",
+              "stretch"
+            ],
+            "title": "Fit",
+            "type": "string"
+          },
+          "height": {
+            "default": 667,
+            "maximum": 4096.0,
+            "minimum": 120.0,
+            "title": "Height",
+            "type": "integer"
+          },
+          "mount": {
+            "pattern": "^[A-Za-z_$][A-Za-z0-9_$]{0,63}$",
+            "title": "Mount",
+            "type": "string"
+          },
+          "params": {
+            "items": {
+              "$ref": "#/components/schemas/ComponentParam"
+            },
+            "maxItems": 24,
+            "title": "Params",
+            "type": "array"
+          },
+          "stylesheets": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 8,
+            "title": "Stylesheets",
+            "type": "array"
+          },
+          "width": {
+            "default": 375,
+            "maximum": 4096.0,
+            "minimum": 120.0,
+            "title": "Width",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "entry",
+          "mount"
+        ],
+        "title": "ComponentPreview",
+        "type": "object"
+      },
+      "ComponentPreviewIn": {
+        "additionalProperties": false,
+        "properties": {
+          "height": {
+            "anyOf": [
+              {
+                "maximum": 8192.0,
+                "minimum": 8.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Height"
+          },
+          "params": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "title": "Params",
+            "type": "object"
+          },
+          "width": {
+            "anyOf": [
+              {
+                "maximum": 8192.0,
+                "minimum": 8.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Width"
+          }
+        },
+        "title": "ComponentPreviewIn",
+        "type": "object"
+      },
       "ComposeEffectIn": {
         "additionalProperties": false,
         "properties": {
@@ -3282,6 +3451,99 @@
         "title": "FileIn",
         "type": "object"
       },
+      "FitIn": {
+        "additionalProperties": false,
+        "properties": {
+          "asset_id": {
+            "pattern": "^[a-z0-9-]{1,48}$",
+            "title": "Asset Id",
+            "type": "string"
+          },
+          "slot": {
+            "$ref": "#/components/schemas/FitSlot"
+          }
+        },
+        "required": [
+          "slot",
+          "asset_id"
+        ],
+        "title": "FitIn",
+        "type": "object"
+      },
+      "FitSlot": {
+        "additionalProperties": false,
+        "properties": {
+          "anchor": {
+            "default": "floor",
+            "enum": [
+              "floor",
+              "wall",
+              "ceiling",
+              "free"
+            ],
+            "title": "Anchor",
+            "type": "string"
+          },
+          "bbox": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "maxItems": 3,
+                "minItems": 3,
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "type": "array"
+              },
+              {
+                "maxItems": 3,
+                "minItems": 3,
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "type": "array"
+              }
+            ],
+            "title": "Bbox",
+            "type": "array"
+          },
+          "id": {
+            "pattern": "^[A-Za-z0-9_-]{1,48}$",
+            "title": "Id",
+            "type": "string"
+          },
+          "rotationY": {
+            "default": 0,
+            "maximum": 7.0,
+            "minimum": -7.0,
+            "title": "Rotationy",
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "bbox"
+        ],
+        "title": "FitSlot",
+        "type": "object"
+      },
       "ForkIn": {
         "additionalProperties": false,
         "properties": {
@@ -3514,6 +3776,16 @@
             "minLength": 1,
             "title": "Name",
             "type": "string"
+          },
+          "preview": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ComponentPreview"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "tags": {
             "items": {
@@ -4631,7 +4903,10 @@
               "image",
               "video",
               "model3d",
-              "effect"
+              "effect",
+              "blockout",
+              "component",
+              "page"
             ],
             "title": "Type",
             "type": "string"
@@ -4744,6 +5019,159 @@
           "enabled"
         ],
         "title": "PackSkillToggle",
+        "type": "object"
+      },
+      "PageExportIn": {
+        "additionalProperties": false,
+        "properties": {
+          "layout": {
+            "$ref": "#/components/schemas/PageLayout"
+          },
+          "overwrite": {
+            "default": false,
+            "title": "Overwrite",
+            "type": "boolean"
+          },
+          "revisions": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "maxProperties": 64,
+            "title": "Revisions",
+            "type": "object"
+          }
+        },
+        "required": [
+          "layout"
+        ],
+        "title": "PageExportIn",
+        "type": "object"
+      },
+      "PageIn": {
+        "additionalProperties": false,
+        "properties": {
+          "layout": {
+            "$ref": "#/components/schemas/PageLayout"
+          }
+        },
+        "required": [
+          "layout"
+        ],
+        "title": "PageIn",
+        "type": "object"
+      },
+      "PageLayout": {
+        "additionalProperties": false,
+        "properties": {
+          "background": {
+            "default": "#101018",
+            "pattern": "^#[0-9a-fA-F]{6}$",
+            "title": "Background",
+            "type": "string"
+          },
+          "screen": {
+            "$ref": "#/components/schemas/ScreenSize"
+          },
+          "slots": {
+            "items": {
+              "$ref": "#/components/schemas/PageSlot"
+            },
+            "maxItems": 24,
+            "title": "Slots",
+            "type": "array"
+          },
+          "slug": {
+            "default": "main",
+            "pattern": "^[a-z0-9][a-z0-9-]{0,39}$",
+            "title": "Slug",
+            "type": "string"
+          },
+          "title": {
+            "default": "",
+            "maxLength": 60,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "title": "PageLayout",
+        "type": "object"
+      },
+      "PageSlot": {
+        "additionalProperties": false,
+        "properties": {
+          "component_id": {
+            "pattern": "^[a-z][a-z0-9-]{1,47}$",
+            "title": "Component Id",
+            "type": "string"
+          },
+          "fit": {
+            "anyOf": [
+              {
+                "enum": [
+                  "scale",
+                  "stretch"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fit"
+          },
+          "height": {
+            "maximum": 8192.0,
+            "minimum": 8.0,
+            "title": "Height",
+            "type": "number"
+          },
+          "id": {
+            "pattern": "^[A-Za-z0-9_-]{1,48}$",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 40,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "params": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "title": "Params",
+            "type": "object"
+          },
+          "width": {
+            "maximum": 8192.0,
+            "minimum": 8.0,
+            "title": "Width",
+            "type": "number"
+          },
+          "x": {
+            "maximum": 8192.0,
+            "minimum": -4096.0,
+            "title": "X",
+            "type": "number"
+          },
+          "y": {
+            "maximum": 8192.0,
+            "minimum": -4096.0,
+            "title": "Y",
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "component_id",
+          "x",
+          "y",
+          "width",
+          "height"
+        ],
+        "title": "PageSlot",
         "type": "object"
       },
       "PairIn": {
@@ -5136,6 +5564,38 @@
           "action"
         ],
         "title": "PlanDecisionIn",
+        "type": "object"
+      },
+      "PlanIn": {
+        "additionalProperties": false,
+        "properties": {
+          "model_policy": {
+            "anyOf": [
+              {
+                "enum": [
+                  "fast",
+                  "balanced",
+                  "quality"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Policy"
+          },
+          "prompt": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Prompt",
+            "type": "string"
+          }
+        },
+        "required": [
+          "prompt"
+        ],
+        "title": "PlanIn",
         "type": "object"
       },
       "PlayScenario": {
@@ -6588,7 +7048,10 @@
               "image",
               "video",
               "model3d",
-              "effect"
+              "effect",
+              "blockout",
+              "component",
+              "page"
             ],
             "title": "Type",
             "type": "string"
@@ -7587,6 +8050,33 @@
           "score"
         ],
         "title": "Score",
+        "type": "object"
+      },
+      "ScreenSize": {
+        "additionalProperties": false,
+        "properties": {
+          "height": {
+            "default": 667,
+            "maximum": 4096.0,
+            "minimum": 120.0,
+            "title": "Height",
+            "type": "integer"
+          },
+          "preset": {
+            "default": "phone-portrait",
+            "maxLength": 40,
+            "title": "Preset",
+            "type": "string"
+          },
+          "width": {
+            "default": 375,
+            "maximum": 4096.0,
+            "minimum": 120.0,
+            "title": "Width",
+            "type": "integer"
+          }
+        },
+        "title": "ScreenSize",
         "type": "object"
       },
       "Selection": {
@@ -12999,6 +13489,92 @@
         }
       }
     },
+    "/api/projects/{pid}/canvas/blockout/fit": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pid",
+            "required": true,
+            "schema": {
+              "title": "Pid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FitIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{pid}/canvas/blockout/plan": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pid",
+            "required": true,
+            "schema": {
+              "title": "Pid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlanIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/projects/{pid}/canvas/compile": {
       "post": {
         "parameters": [
@@ -15132,6 +15708,58 @@
         }
       }
     },
+    "/api/projects/{pid}/components/{component_id}/preview": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pid",
+            "required": true,
+            "schema": {
+              "title": "Pid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "component_id",
+            "required": true,
+            "schema": {
+              "title": "Component Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ComponentPreviewIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/projects/{pid}/console": {
       "post": {
         "parameters": [
@@ -16505,6 +17133,92 @@
             }
           }
         ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{pid}/pages/export": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pid",
+            "required": true,
+            "schema": {
+              "title": "Pid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PageExportIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{pid}/pages/preview": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pid",
+            "required": true,
+            "schema": {
+              "title": "Pid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PageIn"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {

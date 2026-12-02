@@ -49,6 +49,7 @@ from .canvas_generation import CanvasGenerationJobs, router as canvas_generation
 from .canvas_workflows import CanvasWorkflows, router as canvas_workflow_router
 from .character_workflow import router as character_workflow_router
 from .blockout_api import router as blockout_router
+from .page_layout import router as page_layout_router
 from .avatar_animations import router as avatar_animations_router
 from .avatar_motion_bakes import router as avatar_motion_bakes_router, close as close_motion_bakes
 from .workspace_api import router as workspace_router
@@ -153,6 +154,7 @@ app.include_router(community_router)
 app.include_router(player_router)
 app.include_router(community_public_router)
 app.include_router(blockout_router)
+app.include_router(page_layout_router)
 app.include_router(canvas_router)
 app.include_router(effects_router)
 app.include_router(canvas_generation_router)

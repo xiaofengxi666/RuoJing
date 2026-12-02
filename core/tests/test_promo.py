@@ -31,7 +31,7 @@ def fake_screens(store, pid, revision, *, ok=True, labels=("初始画面", "收�
 def project(tmp_path, monkeypatch):
     monkeypatch.setenv('RUOJING_HOME', str(tmp_path / 'creator'))
     with creator_client(monkeypatch) as client:
-        created = client.post('/api/examples/meteor-dodge/remix').json()
+        created = client.post('/api/examples/fog-tide/remix').json()
         yield client, client.app.state.services.storage, created['id']
 
 
@@ -99,7 +99,7 @@ def test_cover_from_another_revision_or_failed_step_is_rejected(project):
 
 def test_gallery_cards_show_real_covers(project):
     client, store, pid = project
-    other = client.post('/api/examples/memory-match/remix').json()['id']
+    other = client.post('/api/examples/tile-stack/remix').json()['id']
     revision = store.game_revision(pid)
     shot = fake_screens(store, pid, revision)
     games = [dict(project_id=pid, expected_revision=revision, scope='full', cover=dict(source_id=shot, file='frame-00.png')),

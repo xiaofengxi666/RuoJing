@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
   compareVersions, componentReferenceNode, hasComponentReference, matchesComponentQuery, mergeCatalog, sameSelection,
+  withComponentReference,
 } from '../src/game-components.ts'
 import { emptyDoc } from '../src/canvas.ts'
 import type { GameComponent, InstalledGameComponent } from '../src/types.ts'
@@ -60,4 +61,37 @@ test('sameSelection ignores order', () => {
   assert.equal(sameSelection(['a', 'b'], ['b', 'a']), true)
   assert.equal(sameSelection(['a'], ['a', 'b']), false)
   assert.equal(sameSelection(['a', 'c'], ['a', 'b']), false)
+})
+
+test('withComponentReference places a new note right of existing nodes and stacks later ones', () => {
+  const doc = emptyDoc()
+  const first = withComponentReference(doc, component)!
+  assert.equal(first.nodes.length, 1)
+  assert.ok(hasComponentReference(first, component))
+  const other = { ...component, id: 'mini-game-lobby', name: 'Mini Lobby' }
+  const second = withComponentReference(first, other)!
+  assert.equal(second.nodes.length, 2)
+  assert.equal(second.nodes[1].x, second.nodes[0].x)
+  assert.ok(second.nodes[1].y > second.nodes[0].y)
+  assert.equal(withComponentReference(second, component), null)
+})
+
+test('withComponentReference refreshes the note of an older version instead of adding one', () => {
+  const doc = withComponentReference(emptyDoc(), component)!
+  const updated = withComponentReference(doc, { ...component, version: '1.1.0' })!
+  assert.equal(updated.nodes.length, 1)
+  assert.equal(updated.nodes[0].id, doc.nodes[0].id)
+  assert.ok(hasComponentReference(updated, { id: component.id, version: '1.1.0' }))
+})
+
+test('a UI component with a preview goes on the canvas as a component node next to its old note', () => {
+  const ui = { ...component, version: '1.1.0', preview: { entry: 'rpg-lobby.js', mount: 'mountRpgLobby', stylesheets: [], width: 1280, height: 720, params: [] } }
+  const withNote = withComponentReference(emptyDoc(), component)!
+  const next = withComponentReference(withNote, ui)!
+  assert.deepEqual(next.nodes.map(node => node.type), ['note', 'component'])
+  const node = next.nodes[1]
+  assert.equal(node.type === 'component' && node.data.component_id, 'rpg-lobby-ui')
+  assert.ok(node.y > next.nodes[0].y)
+  assert.ok(hasComponentReference(next, ui))
+  assert.equal(withComponentReference(next, ui), null)
 })

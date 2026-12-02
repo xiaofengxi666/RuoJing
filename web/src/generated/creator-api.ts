@@ -1568,6 +1568,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/{pid}/canvas/blockout/fit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Fit Replacement
+         * @description Blender imports the library asset, fits it uniformly into the slot box and exports a placed GLB.
+         */
+        post: operations["fit_replacement_api_projects__pid__canvas_blockout_fit_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{pid}/canvas/blockout/plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Plan Blockout
+         * @description LLM plans the boxes; Blender builds them and reports measured bounding boxes.
+         */
+        post: operations["plan_blockout_api_projects__pid__canvas_blockout_plan_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects/{pid}/canvas/compile": {
         parameters: {
             query?: never;
@@ -1932,6 +1972,23 @@ export interface paths {
         get: operations["project_game_component_manifest_api_projects__pid__components__component_id__manifest_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{pid}/components/{component_id}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Preview Component */
+        post: operations["preview_component_api_projects__pid__components__component_id__preview_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2384,6 +2441,43 @@ export interface paths {
         put?: never;
         /** Launch Native Play */
         post: operations["launch_native_play_api_projects__pid__native_play_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{pid}/pages/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Export Page
+         * @description Write the generated layout into the game. Files changed since the last export are reported, not overwritten.
+         */
+        post: operations["export_page_api_projects__pid__pages_export_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{pid}/pages/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Preview Page */
+        post: operations["preview_page_api_projects__pid__pages_preview_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5050,6 +5144,72 @@ export interface components {
             /** Path */
             path: string;
         };
+        /**
+         * ComponentParam
+         * @description A configurable mount option. Dotted keys set nested fields, e.g. player.name.
+         */
+        ComponentParam: {
+            default?: components["schemas"]["JsonValue"];
+            /**
+             * Hint
+             * @default
+             */
+            hint?: string;
+            /** Key */
+            key: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "text" | "number" | "boolean" | "color" | "image" | "json";
+            /** Label */
+            label: string;
+            /** Max */
+            max?: number | null;
+            /** Min */
+            min?: number | null;
+        };
+        /**
+         * ComponentPreview
+         * @description How to mount a UI component on its own: entry module, exported mount function and default size.
+         */
+        ComponentPreview: {
+            /** Entry */
+            entry: string;
+            /**
+             * Fit
+             * @default scale
+             * @enum {string}
+             */
+            fit?: "scale" | "stretch";
+            /**
+             * Height
+             * @default 667
+             */
+            height?: number;
+            /** Mount */
+            mount: string;
+            /** Params */
+            params?: components["schemas"]["ComponentParam"][];
+            /** Stylesheets */
+            stylesheets?: string[];
+            /**
+             * Width
+             * @default 375
+             */
+            width?: number;
+        };
+        /** ComponentPreviewIn */
+        ComponentPreviewIn: {
+            /** Height */
+            height?: number | null;
+            /** Params */
+            params?: {
+                [key: string]: components["schemas"]["JsonValue"];
+            };
+            /** Width */
+            width?: number | null;
+        };
         /** ComposeEffectIn */
         ComposeEffectIn: {
             composition?: components["schemas"]["EffectComposition"] | null;
@@ -5830,6 +5990,41 @@ export interface components {
             /** Expected Revision */
             expected_revision: string;
         };
+        /** FitIn */
+        FitIn: {
+            /** Asset Id */
+            asset_id: string;
+            slot: components["schemas"]["FitSlot"];
+        };
+        /** FitSlot */
+        FitSlot: {
+            /**
+             * Anchor
+             * @default floor
+             * @enum {string}
+             */
+            anchor?: "floor" | "wall" | "ceiling" | "free";
+            /** Bbox */
+            bbox: [
+                [
+                    number,
+                    number,
+                    number
+                ],
+                [
+                    number,
+                    number,
+                    number
+                ]
+            ];
+            /** Id */
+            id: string;
+            /**
+             * Rotationy
+             * @default 0
+             */
+            rotationY?: number;
+        };
         /** ForkIn */
         ForkIn: {
             /** Expected Revision */
@@ -5921,6 +6116,7 @@ export interface components {
             license?: string;
             /** Name */
             name: string;
+            preview?: components["schemas"]["ComponentPreview"] | null;
             /** Tags */
             tags?: string[];
             /** Version */
@@ -6336,7 +6532,7 @@ export interface components {
              * Type
              * @enum {string}
              */
-            type: "game" | "params" | "entity" | "level" | "rule" | "note" | "text" | "image" | "video" | "model3d" | "effect";
+            type: "game" | "params" | "entity" | "level" | "rule" | "note" | "text" | "image" | "video" | "model3d" | "effect" | "blockout" | "component" | "page";
             /** X */
             x: number;
             /** Y */
@@ -6369,6 +6565,67 @@ export interface components {
             enabled: boolean;
             /** Ids */
             ids: string[];
+        };
+        /** PageExportIn */
+        PageExportIn: {
+            layout: components["schemas"]["PageLayout"];
+            /**
+             * Overwrite
+             * @default false
+             */
+            overwrite?: boolean;
+            /** Revisions */
+            revisions?: {
+                [key: string]: string;
+            };
+        };
+        /** PageIn */
+        PageIn: {
+            layout: components["schemas"]["PageLayout"];
+        };
+        /** PageLayout */
+        PageLayout: {
+            /**
+             * Background
+             * @default #101018
+             */
+            background?: string;
+            screen?: components["schemas"]["ScreenSize"];
+            /** Slots */
+            slots?: components["schemas"]["PageSlot"][];
+            /**
+             * Slug
+             * @default main
+             */
+            slug?: string;
+            /**
+             * Title
+             * @default
+             */
+            title?: string;
+        };
+        /** PageSlot */
+        PageSlot: {
+            /** Component Id */
+            component_id: string;
+            /** Fit */
+            fit?: ("scale" | "stretch") | null;
+            /** Height */
+            height: number;
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Params */
+            params?: {
+                [key: string]: components["schemas"]["JsonValue"];
+            };
+            /** Width */
+            width: number;
+            /** X */
+            x: number;
+            /** Y */
+            y: number;
         };
         /** PairIn */
         PairIn: {
@@ -6519,6 +6776,13 @@ export interface components {
              * @default
              */
             feedback?: string;
+        };
+        /** PlanIn */
+        PlanIn: {
+            /** Model Policy */
+            model_policy?: ("fast" | "balanced" | "quality") | null;
+            /** Prompt */
+            prompt: string;
         };
         /** PlayScenario */
         PlayScenario: {
@@ -7065,7 +7329,7 @@ export interface components {
              * Type
              * @enum {string}
              */
-            type: "game" | "params" | "entity" | "level" | "rule" | "note" | "text" | "image" | "video" | "model3d" | "effect";
+            type: "game" | "params" | "entity" | "level" | "rule" | "note" | "text" | "image" | "video" | "model3d" | "effect" | "blockout" | "component" | "page";
         };
         /** RenderRowIn */
         RenderRowIn: {
@@ -7477,6 +7741,24 @@ export interface components {
         Score: {
             /** Score */
             score: number;
+        };
+        /** ScreenSize */
+        ScreenSize: {
+            /**
+             * Height
+             * @default 667
+             */
+            height?: number;
+            /**
+             * Preset
+             * @default phone-portrait
+             */
+            preset?: string;
+            /**
+             * Width
+             * @default 375
+             */
+            width?: number;
         };
         /** Selection */
         Selection: {
@@ -11713,6 +11995,76 @@ export interface operations {
             };
         };
     };
+    fit_replacement_api_projects__pid__canvas_blockout_fit_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FitIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    plan_blockout_api_projects__pid__canvas_blockout_plan_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlanIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     compile_canvas_api_projects__pid__canvas_compile_post: {
         parameters: {
             query?: never;
@@ -12529,6 +12881,42 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    preview_component_api_projects__pid__components__component_id__preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                component_id: string;
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ComponentPreviewIn"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -13630,6 +14018,76 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    export_page_api_projects__pid__pages_export_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PageExportIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    preview_page_api_projects__pid__pages_preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PageIn"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {

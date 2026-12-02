@@ -1,4 +1,4 @@
-import { createNode } from './canvas.ts'
+import { NODE_SPECS, createNode, estimateHeight } from './canvas.ts'
 import type { CanvasDoc, CanvasNode, GameComponent, InstalledGameComponent } from './types'
 
 /** Server-side limit on components per project (see install_game_component in core). */
@@ -70,13 +70,50 @@ export function componentReferenceText(component: InstalledGameComponent) {
   ].join('\n\n')
 }
 
+/**
+ * The canvas node for an installed component: a live component node when the component can mount on its own
+ * (it has a preview definition), otherwise a reference note with its interface and source files.
+ */
 export function componentReferenceNode(component: InstalledGameComponent): CanvasNode {
-  const node = createNode('note', 0, 0, `组件 · ${component.name}`, { text: componentReferenceText(component) })
+  const node = component.preview
+    ? createNode('component', 0, 0, component.name, { component_id: component.id, params: {} })
+    : createNode('note', 0, 0, `组件 · ${component.name}`, { text: componentReferenceText(component) })
   node.layout_group = '游戏组件'
   return node
 }
 
-export function hasComponentReference(doc: CanvasDoc, component: Pick<InstalledGameComponent, 'id' | 'version'>) {
+export function hasComponentReference(doc: CanvasDoc, component: Pick<InstalledGameComponent, 'id' | 'version'> & { preview?: unknown }) {
+  if (component.preview) return doc.nodes.some(node => node.type === 'component' && node.data.component_id === component.id)
   const marker = componentReferenceMarker(component)
   return doc.nodes.some(node => node.type === 'note' && node.data.text.includes(marker))
+}
+
+const REFERENCE_GAP = 80
+const REFERENCE_STEP = 280
+
+/**
+ * Put an installed component on the canvas: a component node when it has a preview, otherwise a reference note.
+ * A reference note left by an earlier version is refreshed. New nodes go in a column to the right of the
+ * existing nodes, under earlier component nodes. Returns null when nothing changes.
+ */
+export function withComponentReference(doc: CanvasDoc, component: InstalledGameComponent): CanvasDoc | null {
+  const prefix = `ruojing-component://${component.id}@`
+  const text = componentReferenceText(component)
+  const existing = doc.nodes.find(node => node.type === 'note' && node.data.text.startsWith(prefix))
+  const refreshed = existing?.type === 'note' && existing.data.text !== text
+    ? { ...doc, nodes: doc.nodes.map(node => node === existing ? { ...node, data: { ...node.data, text } } as CanvasNode : node) } : null
+  // A note is enough for a component without a preview; one with a preview also gets its live node.
+  if ((existing && !component.preview) || hasComponentReference(doc, component) || doc.nodes.length >= 400) return refreshed
+  doc = refreshed ?? doc
+  const node = componentReferenceNode(component)
+  const refs = doc.nodes.filter(n => n.layout_group === '游戏组件' && (n.type === 'note' || n.type === 'component'))
+  if (refs.length) {
+    const last = refs.reduce((a, b) => b.y > a.y ? b : a)
+    node.x = Math.min(...refs.map(n => n.x))
+    node.y = last.y + Math.max(REFERENCE_STEP, estimateHeight(last) + 40)
+  } else if (doc.nodes.length) {
+    node.x = Math.max(...doc.nodes.map(n => n.x + NODE_SPECS[n.type].width)) + REFERENCE_GAP
+    node.y = Math.min(...doc.nodes.map(n => n.y))
+  }
+  return { ...doc, nodes: [...doc.nodes, node] }
 }

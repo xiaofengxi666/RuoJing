@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parents[1] / "ruojing"
 
 
 @pytest.mark.parametrize("name", [
-    "examples/memory-match", "examples/neon-breakout",
+    "examples/tile-stack", "examples/fog-tide", "examples/merge-drop",
     "game_starters/tpl_00000000ec01", "game_starters/tpl_00000000d311", "game_starters/tpl_00000000ca01",
     "game_starters/tpl_00000000cb01",
 ])

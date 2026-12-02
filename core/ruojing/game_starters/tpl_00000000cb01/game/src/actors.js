@@ -18,33 +18,32 @@ function hash(i) {
 
 function doorStyle(door) {
   const v = gateValue(door)
-  if (door.op === 'mul') return v >= 3 ? ['#f6c13a', '#b77a0c'] : ['#3aa4f6', '#1560b5']
-  return v >= 0 ? ['#46b6ff', '#1b62c9'] : ['#ff5a4c', '#a4201a']
+  if (door.op === 'mul') return ['#ffd38a', '#72613c']
+  return v >= 0 ? ['#9ae7c8', '#326e66'] : ['#ffac92', '#88493e']
 }
 
 function drawDoor(canvas, door) {
   const g = canvas.getContext('2d')
   const { width: w, height: h } = canvas
-  const [top, bottom] = doorStyle(door)
+  const [accent, bottom] = doorStyle(door)
   g.clearRect(0, 0, w, h)
   const grad = g.createLinearGradient(0, 0, 0, h)
-  grad.addColorStop(0, top); grad.addColorStop(1, bottom)
-  g.globalAlpha = 0.86
+  grad.addColorStop(0, '#173438'); grad.addColorStop(1, bottom)
+  g.globalAlpha = 0.96
   g.fillStyle = grad
-  g.beginPath(); g.roundRect(6, 6, w - 12, h - 12, 18); g.fill()
+  g.beginPath(); g.roundRect(5, 5, w - 10, h - 10, 8); g.fill()
   g.globalAlpha = 1
-  g.lineWidth = 6; g.strokeStyle = 'rgba(255,255,255,.9)'; g.stroke()
+  g.lineWidth = 5; g.strokeStyle = accent; g.stroke()
+  g.fillStyle = accent
+  g.fillRect(8, 9, 34, 6); g.fillRect(w - 42, 9, 34, 6)
   const v = gateValue(door)
   const label = door.op === 'mul' ? `×${v}` : v >= 0 ? `+${v}` : `−${-v}`
-  g.font = `900 ${label.length > 3 ? 92 : 112}px "Arial Black", "Microsoft YaHei", sans-serif`
+  g.font = `900 ${label.length > 3 ? 82 : 99}px "Arial Black", "Microsoft YaHei", sans-serif`
   g.textAlign = 'center'; g.textBaseline = 'middle'
-  g.lineWidth = 14; g.strokeStyle = 'rgba(10,20,40,.55)'; g.strokeText(label, w / 2, h / 2 - 6)
-  g.fillStyle = '#ffffff'; g.fillText(label, w / 2, h / 2 - 6)
-  if (door.op === 'add' && door.value < door.cap) {
-    g.font = '700 26px "Microsoft YaHei", sans-serif'
-    g.fillStyle = 'rgba(255,255,255,.92)'
-    g.fillText('▲ 射击加码', w / 2, h - 30)
-  }
+  g.fillStyle = accent; g.fillText(label, w / 2, h / 2 - 13)
+  g.font = '700 23px "Microsoft YaHei", sans-serif'
+  g.fillStyle = '#f3f1dd'
+  g.fillText(door.op === 'mul' ? '倍 率 门' : door.value >= door.cap ? '加 码 已 满' : '射 击 加 码', w / 2, h - 32)
 }
 
 export function createActors(scene, fx) {
@@ -132,6 +131,7 @@ export function createActors(scene, fx) {
     squadCenter,
     reset() {
       shownSquad = rules.startSquad
+      fireCarry = 0
       bossAnim.raise = bossAnim.fall = bossAnim.hurt = 0
       boss.rotation.set(0, 0, 0)
       boss.position.y = 0
@@ -234,7 +234,7 @@ export function createActors(scene, fx) {
 
       // 曳光弹
       if (s.phase === 'run' || s.phase === 'boss') {
-        fireCarry += Math.min(s.squad, 260) * s.rate * dt * 0.55
+        fireCarry += Math.min(s.squad, 260) * s.rate * dt * (s.pulseTicks > 0 ? 1.1 : 0.55)
         const end = -targetZ(s)
         while (fireCarry >= 1) {
           fireCarry -= 1
@@ -242,7 +242,7 @@ export function createActors(scene, fx) {
           const [ox, oz] = offsets[i] ?? [0, 0]
           fx.tracer(Math.max(-4.6, Math.min(4.6, cx + ox)) + 0.13, 0.62, cz + oz - 0.5, end)
         }
-        if (s.phase === 'boss' && s.boss.hp > 0 && fx.rand() < 0.5) {
+        if (dt > 0 && s.phase === 'boss' && s.boss.hp > 0 && fx.rand() < 0.5) {
           fx.sparks((fx.rand() - 0.5) * 3, 3 + fx.rand() * 4, -rules.boss.z + 2.6, 2)
           bossAnim.hurt = 1
         }

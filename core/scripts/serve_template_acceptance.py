@@ -42,7 +42,7 @@ def main():
     store = services.storage
     project = store.create_project("星海跑酷 · 隔离验收夹具", "web", "2d")
     pid = project["id"]
-    for name, data in _game_files(EXAMPLES / "meteor-dodge"):
+    for name, data in _game_files(EXAMPLES / "fog-tide"):
         store.write_game_bytes(pid, name, data)
     revision = store.game_revision(pid)
     run = dict(id=new_id("run"), project_id=pid, prompt="隔离浏览器测试：复用游戏制作成果", status="completed",

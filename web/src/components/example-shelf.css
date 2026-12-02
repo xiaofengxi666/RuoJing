@@ -18,7 +18,7 @@
   color: var(--text-dim);
 }
 .example-shelf-error { display: flex; align-items: center; gap: 12px; }
-.example-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.example-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
 .example-card {
   display: grid;
   grid-template-columns: clamp(82px, 30%, 112px) minmax(0, 1fr);
@@ -92,6 +92,9 @@
 .example-preview > p { padding: 24px; }
 .example-preview-note { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 12px; font-size: 12px; color: var(--text-dim); }
 .example-preview-note button { flex-shrink: 0; }
+@container creation-home (max-width: 1100px) {
+  .example-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 @container creation-home (max-width: 780px) {
   .example-grid { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: min(85%, 310px); gap: 10px; overflow-x: auto; scroll-snap-type: x proximity; }
   .example-card { scroll-snap-align: start; }

@@ -53,6 +53,11 @@ export function createFx(scene) {
 
   return {
     rand,
+    reset() {
+      for (const pool of [tracers, debris, sparks]) for (const item of pool) item.life = 0
+      for (const ring of rings) { ring.life = 0; ring.mesh.visible = false }
+      tracerMesh.count = debrisMesh.count = sparkMesh.count = 0
+    },
     tracer(x, y, z, endZ) {
       const t = tracers[tracerCursor]
       tracerCursor = (tracerCursor + 1) % TRACERS

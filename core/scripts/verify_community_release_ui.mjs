@@ -72,7 +72,7 @@ try {
   }
   assert.ok(ready, log || 'Isolated service did not start')
 
-  const project = await json('/api/examples/neon-breakout/remix', 'POST')
+  const project = await json('/api/examples/fog-tide/remix', 'POST')
   const publication = await json(`/api/projects/${project.id}/publication`)
   assert.equal(publication.trial, true)
 
@@ -145,7 +145,7 @@ try {
   assert.match(await publicPage.text(), /社区浏览器验收/)
   const publicGame = await fetch(new URL('./play/index.html', publicPage.url))
   assert.equal(publicGame.status, 200)
-  assert.match(await publicGame.text(), /打砖块|砖块|neon/i)
+  assert.match(await publicGame.text(), /雾潮突围|雾潮/)
   const publicGameCsp = publicGame.headers.get('content-security-policy')
   assert.match(publicGameCsp, /^sandbox allow-scripts allow-pointer-lock;/)
   console.log('PASS: 无授权请求打开分享页和完整试玩资源')

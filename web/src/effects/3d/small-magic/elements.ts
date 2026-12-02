@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { clamp, outCubic, ramp, random } from '../../../effects-2d.ts'
 import { CASTER, Glows, ground, lerp, NOISE, seedOffset, shader, Streaks, TAU, tint, VARYINGS, type Effect3DModule, type V3 } from '../../../effects-3d.ts'
-import { envelope, frame, progress, ribbon, shockwave, surface } from './materials.ts'
+import { envelope, frame, progress, ribbon, scorch, shockwave, surface } from './materials.ts'
 
 export const flameColors = ['#231823', '#513030', '#9c321e', '#ed561d', '#ff9029', '#ffcf63', '#fff2c6']
 const air = ['#263738', '#3e5955', '#70948a', '#9cbdae', '#b9decb', '#dffff0', '#f8ffed']
@@ -75,7 +75,9 @@ export const fire: Effect3DModule = {
       const reach = rng.range(.24, 1.22), height = Math.max(.72, (2.8 - reach) * rng.range(.61, 1.1))
       return { mesh, angle, reach, height, span: rng.range(.64, 1.18), delay: rng.range(0, .055) }
     })
-    root.add(heat, shock.mesh, core, ...flames.map(p => p.mesh), cinders.points, trail.mesh, impact.points, sparks.mesh, smoke.points)
+    // 落点烧出一块焦痕，裂缝先透出火光再冷却成炭黑
+    const burn = scorch(C, seedOffset(seed) + 3.1, 1.3)
+    root.add(burn.mesh, heat, shock.mesh, core, ...flames.map(p => p.mesh), cinders.points, trail.mesh, impact.points, sparks.mesh, smoke.points)
     const motes = Array.from({ length: 64 }, () => ({ angle: rng.range(0, TAU), phase: rng.next(), radius: rng.range(.07, .34), size: rng.range(.08, .23) }))
     const fragments = Array.from({ length: 46 }, () => ({
       angle: rng.range(0, TAU), travel: rng.range(.56, 2.2), lift: rng.range(2, 5.3),
@@ -111,6 +113,7 @@ export const fire: Effect3DModule = {
       heat.visible = embers > .002
       heat.position.y = .022
       heat.material.uniforms.uTime.value = s; heat.material.uniforms.uAlpha.value = embers
+      burn.set(outCubic(progress(s, 0, .22)), 1 - progress(s, .08, 1.15), .82 * envelope(s, 0, .04, .95, 1.36))
       for (const p of flames) {
         const strength = envelope(s, p.delay, p.delay + .073, p.delay + .3, p.delay + p.span)
         const grow = outCubic(progress(s, p.delay, p.delay + .12)), drift = progress(s, .19, 1.35)
@@ -186,7 +189,7 @@ export const wind: Effect3DModule = {
     const seeds = Array.from({ length: leaves.count }, (_, i) => {
       const [r, g, b] = C[2 + i % 3]
       leaves.setColorAt(i, new THREE.Color(r / 255, g / 255, b / 255))
-      return { lane: rng.range(-1.1, 1.1), lag: rng.range(.03, 1.03), phase: rng.range(0, TAU), size: rng.range(.026, .088) }
+      return { lane: rng.range(-1.1, 1.1), lag: rng.range(.03, 1.03), phase: rng.range(0, TAU), size: rng.range(.036, .1) }
     })
     root.add(gust, lines.mesh, leaves)
     return { root, update(t) {
@@ -196,7 +199,7 @@ export const wind: Effect3DModule = {
       const height = .65 + .35 * Math.sin(travel * Math.PI)
       gust.position.set(x, .07, 0)
       gust.scale.set(.48 + .65 * outCubic(travel), height, width)
-      for (const [i, band] of bands.entries()) band.material.uniforms.uAlpha.value = strength * (.53 - .12 * i)
+      for (const [i, band] of bands.entries()) band.material.uniforms.uAlpha.value = strength * (.72 - .15 * i)
       lines.begin()
       for (const line of streamers) {
         const undulate = Math.sin(line.phase + t * 11 + line.lane * 4)
@@ -205,7 +208,7 @@ export const wind: Effect3DModule = {
         const leading = x - lag - .48 * line.lane ** 2
         const length = line.length * (.22 + .78 * travel)
         lines.add([leading, y, z], [leading - length, y * .54, z + .61 * line.lane * travel],
-          line.width, C[line.altitude < .34 ? 4 : 6], strength * (.59 + .24 * undulate))
+          line.width, C[line.altitude < .34 ? 4 : 6], strength * (.74 + .24 * undulate))
       }
       lines.end()
       leafMaterial.uniforms.uOpacity.value = .94 * strength

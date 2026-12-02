@@ -366,8 +366,13 @@ export type GameComponent = {
   interfaces: string[]
   canvas_summary: string
   agent_instructions: string
+  /** How the component mounts on its own; UI components only. */
+  preview?: ComponentPreview | null
   files: GameComponentFile[]
 }
+export type ComponentParam = Schemas['ComponentParam']
+export type ComponentPreview = Schemas['ComponentPreview']
+export type ComponentParamValues = Record<string, unknown>
 export type InstalledGameComponent = Omit<GameComponent, 'files'> & {
   files: { path: string; size: number }[]
   manifest_path: string
@@ -866,7 +871,17 @@ export type CommerceState = { product: CommerceProduct | null; default_title: st
 
 // Game rule canvas (core/ruojing/canvas_api.py): one game as a workflow of rule / value nodes
 export type CanvasGenerationType = 'text' | 'image' | 'video' | 'model3d'
-export type CanvasNodeType = 'game' | 'params' | 'entity' | 'level' | 'rule' | 'note' | 'effect' | 'blockout' | CanvasGenerationType
+export type CanvasNodeType = 'game' | 'params' | 'entity' | 'level' | 'rule' | 'note' | 'effect' | 'blockout' | 'component' | 'page' | CanvasGenerationType
+/** Page assembly (core/ruojing/page_layout.py): installed UI components placed on a design screen. */
+export type PageScreen = { preset: string; width: number; height: number }
+/** fit: 'scale' lays the component out at no less than its design size and scales it down to fill the slot;
+ * 'stretch' lays it out at the slot's own size, for components that adapt to any size.
+ * Absent follows the component's preview.fit. */
+export type PageSlotFit = 'scale' | 'stretch'
+export type PageSlot = { id: string; name: string; component_id: string; x: number; y: number; width: number; height: number; params: ComponentParamValues; fit?: PageSlotFit }
+export type PageLayout = { slug: string; title: string; screen: PageScreen; background: string; slots: PageSlot[] }
+export type PageExport = { path: string; revisions: Record<string, string> }
+export type PageExportResult = PageExport & { entry: string; files: string[] }
 export type CanvasEffectRecipe = { effect_id: string; options: import('./pixel-effects').EffectOptions;
   composition?: import('./effect-composition').EffectComposition | null }
 export type CanvasEffectData = CanvasEffectRecipe & {
@@ -1117,6 +1132,8 @@ export type CanvasNodeData = {
     library: string
     selected_slot: string | null
   }
+  component: { component_id: string; params: ComponentParamValues }
+  page: PageLayout & { selected_slot: string | null; exported: PageExport | null }
 }
 type CanvasNodeOf<T extends CanvasNodeType> = {
   id: string

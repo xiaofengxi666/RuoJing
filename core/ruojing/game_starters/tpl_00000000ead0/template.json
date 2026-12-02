@@ -3,10 +3,11 @@
   "id": "tpl_00000000ead0",
   "created_at": "2026-11-29T00:00:00+08:00",
   "name": "风吟草甸",
-  "description": "走过风车与花带，用火球或落雷点亮六座石灯。草会被吹倒、烧焦，也能重新长出。包含限时试炼、自由漫步与合成声音。",
-  "instructions": "先试玩风车旁的出生镜头。按 README.md 走过四种法术和结算路线。场景与特效模块可分别复用，玩法改造从 src/config.js 与 src/main.js 入手。",
+  "description": "在原创章节《给对岸的信》中，循草甸里的线索用法术修通三段风路，让一封旧信飞过河。也可以自由漫步、挑战风铃花径解锁二段跳，或在石灯试炼中限时点亮六座石灯。",
+  "instructions": "从主菜单「开启旅程」进入《给对岸的信》。按 README.md 验证开场对话、三处装置和寄信结局，也可验证自由漫步与石灯试炼。对话与线索在 src/story.js，装置与寄信路线在 src/story-world.js。",
   "tags": [
     "草地",
+    "剧情探索",
     "法术特效",
     "合成音效",
     "Ultra"
@@ -15,8 +16,8 @@
     {
       "key": "setting",
       "label": "场景主题",
-      "description": "调整地形、风车、植被、天光和音色。",
-      "default_value": "风车草甸"
+      "description": "调整环形石台、浅溪、风车、工坊和练习区。",
+      "default_value": "风车营地"
     },
     {
       "key": "goal",
@@ -39,73 +40,133 @@
     "project_name": "若境内置游戏模板",
     "version_id": "tpl_00000000ead0",
     "run_id": null,
-    "revision": "b592f6fdce4dbb0942dbbbeb012b8d53cfa1b7ce877735b4c33870e7891c634e",
+    "revision": "d38f732f4ab85ceb791d2d1f2e61ee2c10b6ea5b46941250f437022a59e53168",
     "accepted": false
   },
   "files": {
+    "README.md": {
+      "hash": "013de6927d443b04b30c67f8f704799f00bd3d8d7543a2859bac6348abcbeca5",
+      "size": 5132
+    },
+    "assets/hero-rig.glb": {
+      "hash": "9c40c2bf91137a07af2c9beac0db1ea0b8a7fed25a20ea0eab6f79d3e92cc322",
+      "size": 3376508
+    },
+    "assets/hero.bin": {
+      "hash": "9919cf08ceaca9b6a4aa98f5b7eeb4aaca08b0184856e48b98aeb795f9260271",
+      "size": 1051834
+    },
+    "assets/hero.webp": {
+      "hash": "c755d6d8b30b0bf68b73f774c4a56d39d96847038d5fe9b2e1eac0c41d507809",
+      "size": 486792
+    },
     "assets/opening.webp": {
-      "hash": "29825e6420cc61a777b3bdc05b27141e0ed7b3c973b9fd760f373353d6d04ad0",
-      "size": 225018
+      "hash": "ca100a79bec4cf7dc5f475f2db5feee74c403c85468e8b74f5a85474421c0c27",
+      "size": 349572
     },
     "index.html": {
-      "hash": "e814d0eafce3c21399b751f6e8f58443589103bbb19bc628925354a688d33c2c",
-      "size": 2103
-    },
-    "README.md": {
-      "hash": "369151a0a8ec8887a6021a7f5e852bfbf4a7e7e070db0175d821101cad267eac",
-      "size": 2152
+      "hash": "e6a100e5fa1289c0d2d7cb3d171cecfaf59081b3258a71aec576052ca6eb5246",
+      "size": 7536
     },
     "src/audio.js": {
-      "hash": "8a78508cbe3fb7fdd76234a0d6382f3dca3ea4c14f6bd666e85a405050278ed5",
-      "size": 12634
+      "hash": "c8791962d1a58aa3fb5f4b37a21c786cc68ea179e5ac374b72063e5b0f974046",
+      "size": 12840
+    },
+    "src/camp-map.js": {
+      "hash": "85b5bf723d2ec51360fb5b2a662702f50bb7928e06e3861f66b1b4cec217e5c7",
+      "size": 4585
+    },
+    "src/camp.js": {
+      "hash": "199964f994bdd1976494e0fb950244363262fdda283bffa437ca27d5c56de760",
+      "size": 28594
     },
     "src/config.js": {
-      "hash": "f3721f531a3ccca79e44356c36294b91aafa0e0a8c2415dbc97f8f8d8a561b42",
-      "size": 1050
+      "hash": "e549909d7d732f674f34b7bbc8941a5bde32b0b789e801ef82a082fa8587e371",
+      "size": 1812
+    },
+    "src/explore.js": {
+      "hash": "eff082da5a13b44c6deb5c669926af67c9fb766172dcef56ddb4071c8f7c962f",
+      "size": 12436
+    },
+    "src/hero.js": {
+      "hash": "2fccffc8f210828ba871bcafcc9857b1a9a7fda5f4ee65e5396cdc7dbb4eac4e",
+      "size": 7091
+    },
+    "src/icons.js": {
+      "hash": "e2773a021f876f9a357cb73c4a2d41617fd35fcb2920fb2d4e5f9dd3bdaba2ef",
+      "size": 3737
     },
     "src/input.js": {
-      "hash": "53a702eea80dcb7088db592d8bbdc6c9a04213426104e0ce0c4d5e79067563f3",
-      "size": 6675
+      "hash": "bf5685cc5f2b3b0ff8d08692b9dc720fa5fdf46b4090a3d52ecb004aaf399464",
+      "size": 7032
     },
     "src/main.js": {
-      "hash": "66583e84702e980559137216d14ba26ff355044b3ac2ebe38d1cb4f8d0b22649",
-      "size": 25183
+      "hash": "37302258db48779f0a78fd2c0ddfcafea4f75112ced5f5592f552fc39ea73b93",
+      "size": 37434
+    },
+    "src/post.js": {
+      "hash": "d9f1c88259a84ca640320c2b78fdb5aba7c284027e82131181ff2e785f759144",
+      "size": 6477
+    },
+    "src/story-world.js": {
+      "hash": "9fd0a2f677c750227ad00956b844029c64e26af7373359ce7adfe6c8894b94cf",
+      "size": 16288
+    },
+    "src/story.js": {
+      "hash": "2005c07b29501666e63dbc92334f53a9d2f1bce61d4654b522033fc5ab269e7c",
+      "size": 2331
     },
     "src/ui.js": {
-      "hash": "52c58f7e69d7023635c50b7f3362ce5285305900a9f5f1187f9b013e0c639b44",
-      "size": 11924
+      "hash": "ad1f5edd3fe306d025d2b8927efe3d3d0e20036d97d7666d1c20988a5f0ab980",
+      "size": 23085
+    },
+    "src/wind-trail.js": {
+      "hash": "6f858edd8dd0bc42e983d93ab56997b4efafd1109c96a0501955976a493eeb45",
+      "size": 8274
     },
     "src/windmill.js": {
-      "hash": "14498b0b055896ab156f20dd249362dcd990848d6829e96c8a03582042e2ed1a",
-      "size": 3666
+      "hash": "c4562526b70308fadd051bee5078316ba95acf34ce946f50a60992ac2eb2c847",
+      "size": 3735
     },
     "src/wizard.js": {
-      "hash": "035712b63e94edde95148eb6dca4047e1d5fa07bcb68033992d8ca3a2a85693f",
-      "size": 7451
+      "hash": "8fb15c30abf1761055b5ad1546ade96730286912aa75e68eda119a6f747f3aaa",
+      "size": 9409
     },
     "style.css": {
-      "hash": "236617557342f8c888c23015aade85f8812aa4585d8ff39d5d8dad08a03855e4",
-      "size": 11774
+      "hash": "17d6a210bfbd1be79768c2e2bd1109dd8fe51cd88cfac91a048077c723383171",
+      "size": 38448
     },
     "vendor/ruojing-meadow-flora.js": {
       "hash": "e898d1c824e786d5bb7c5ee53cb46ff264f8f3ae4f19f4d7a8b73d4cee18256f",
       "size": 7512
     },
     "vendor/ruojing-meadow.js": {
-      "hash": "9a8e0df83aaed16ddcb1e1b0ae1955075027b0a71bc5abf8c0d8e6e1ebfebcc2",
-      "size": 39501
+      "hash": "5cf5990b1f79fb5ebd26359d3c5931ae867d48fe9fe87e4b29310dceac64ed3a",
+      "size": 43030
     },
     "vendor/ruojing-movement.js": {
       "hash": "fbbd95fc8b96e53b424506afd14f351ba9b1fce1f73b808516135435554741c1",
       "size": 2009
     },
     "vendor/ruojing-spellfx.js": {
-      "hash": "fbed33025a8a2b5a52ad0f4df836cd2a43da7fef7dd213c1e2712f56fe31abe2",
-      "size": 27088
+      "hash": "2378742a09630fc69f909cd13d6f9e2001386e2ce6f6927e7773e5c7baf03bd9",
+      "size": 32088
     },
     "vendor/three/LICENSE": {
       "hash": "bfe119ea4fd413f5f7ca3fcd63adb0c4a073ed39daa2fe7d3e6b769e21272601",
       "size": 1081
+    },
+    "vendor/three/addons/loaders/GLTFLoader.js": {
+      "hash": "67ac5551fdafa6e349bd80c8f8e5e39c136d6b2fb1ad647db9abb21dc86f9e4a",
+      "size": 114739
+    },
+    "vendor/three/addons/utils/BufferGeometryUtils.js": {
+      "hash": "fda7e946b8e0b5ab39b779206589e7a1079a22eb24efb89d7223e03fdfb1f751",
+      "size": 35539
+    },
+    "vendor/three/addons/utils/SkeletonUtils.js": {
+      "hash": "0761b1e003917b215d25dd81439d854b36034b5a57ce84c2cfe3b02428d7b253",
+      "size": 11062
     },
     "vendor/three/three.core.js": {
       "hash": "eb077d2417f61d3e6d9264c317cabc4ea35769ed6b0ab533067292a550784c20",
@@ -119,25 +180,25 @@
   "skills": [],
   "entry": "index.html",
   "cover": {
-    "hash": "0d934ad9e2c0961a896cdc62716b2cc035a6457ea1a484a4e9a301c4431a6dde",
-    "size": 215340
+    "hash": "ca100a79bec4cf7dc5f475f2db5feee74c403c85468e8b74f5a85474421c0c27",
+    "size": 349572
   },
-  "controls": "桌面用 WASD 移动、鼠标转向、1–4 切换法术、F 施法。手机使用摇杆、右侧拖动和施法按钮。",
+  "controls": "桌面用 WASD 移动，右键拖动或 Q/C 转镜头，指地瞄准，1–4 选法术，左键或 F 施法，E 交互。手机左侧拖动移动，右侧拖动转镜头，点地瞄准，用画面按钮施法或交互。",
   "translations": {
     "en": {
       "name": "Windwhisper Meadow",
-      "description": "Light six stone lanterns with fireballs or lightning in a meadow with a windmill, reactive vegetation, and free-roam mode.",
-      "controls": "Move with WASD, look with the mouse, switch spells with 1–4, and cast with F. On mobile, use the stick, drag to look, and tap Cast."
+      "description": "Follow clues and use spells to repair three devices and send an old letter across the river. Explore the windmill camp, unlock a double jump on the bellflower trail, or light six lanterns in a timed trial.",
+      "controls": "Use WASD to move, right-drag or Q/C to orbit, 1–4 to select a spell, left-click or F to cast, and E to interact. On touch screens, drag on the left to move or on the right to orbit, tap the ground to aim, and use the on-screen buttons to cast or interact."
     }
   },
   "playtests": {
     "desktop": {
-      "hash": "7ef155f70bb26aac8ace15eec050604c8d596d633394cad76443ac92ad80fc8f",
-      "size": 2271
+      "hash": "d0a22f81f833e5b302b6e483677219f24be11ddf3dac89bf9aee3094129fe11b",
+      "size": 3048
     },
     "mobile": {
-      "hash": "f8c306ffc83180b54a353f535e92d67285a494e5866abe45dbf85de21fbcad75",
-      "size": 2315
+      "hash": "6df9d9b3e53de67432c5911b9149e9ee4759afeb33b1a4805867373c21d83ca7",
+      "size": 3145
     }
   }
 }

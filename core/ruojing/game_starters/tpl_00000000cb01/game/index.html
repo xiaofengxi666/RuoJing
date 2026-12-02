@@ -2,7 +2,8 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#102426">
   <title>雾潮突围</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="style.css">
@@ -12,75 +13,105 @@
   </script>
 </head>
 <body class="titled">
-  <div id="view"></div>
-  <div id="pad" aria-label="左右拖动控制小队"></div>
+  <div id="view" aria-hidden="true"></div>
+  <div id="pad" tabindex="-1" aria-label="战场，左右拖动或按方向键换道，空格释放脉冲"></div>
+
+  <section id="title" class="overlay title-screen" aria-labelledby="game-title">
+    <div class="key-art" aria-hidden="true"></div>
+    <header class="title-header">
+      <i class="crest" aria-hidden="true"></i><span>雾港</span><i class="divider"></i><span>第一高架</span>
+    </header>
+    <div class="title-body">
+      <h1 id="game-title" class="logo"><span>雾潮</span><span>突围</span></h1>
+      <p id="mission">带领六人小队穿过雾中高架，<br>在终点迎战雾潮巨像。</p>
+      <div class="actions">
+        <button id="start" class="primary" type="button" disabled><span id="start-label">准备中…</span><i class="arrow" aria-hidden="true"></i></button>
+        <button id="guide-open" class="secondary" type="button">操作指南</button>
+      </div>
+      <p id="personal-best" class="best" hidden></p>
+    </div>
+    <ol id="route" class="route" aria-label="高架路线"></ol>
+  </section>
+
+  <section id="guide" class="overlay scrim" role="dialog" aria-modal="true" aria-labelledby="guide-heading" hidden>
+    <div class="panel">
+      <h2 id="guide-heading">操作指南</h2>
+      <dl class="guide-list">
+        <div><dt><i class="sign lane-sign" aria-hidden="true">⇄</i>选择车道</dt><dd>拖动、点左右车道，或按 ← → / A D 换道。小队自动推进并开火。</dd></div>
+        <div><dt><i class="sign gate-sign" aria-hidden="true">+</i>瞄准加码门</dt><dd>对准加减门可以打高数值。半幅雾潮可以绕开，全幅雾潮两侧都会接敌。</dd></div>
+        <div><dt><i class="sign pulse-sign" aria-hidden="true">ϟ</i>脉冲超载</dt><dd id="pulse-help"></dd></div>
+      </dl>
+      <p id="pad-help" class="small" hidden>手柄可用左摇杆或十字键换道，A 键释放脉冲或确认，Start 暂停。</p>
+      <button id="guide-back" class="primary wide" type="button">返回<i class="arrow" aria-hidden="true"></i></button>
+    </div>
+  </section>
 
   <div id="hud" hidden>
-    <div class="topbar">
-      <button id="pause" class="round" type="button" aria-label="暂停" aria-pressed="false">Ⅱ</button>
-      <div class="track" aria-label="推进进度">
-        <div id="marks"></div>
-        <div class="rail"><i id="progress-fill"></i></div>
-        <span class="skull" aria-hidden="true">☠</span>
+    <header class="topbar instrument">
+      <button id="pause" class="icon-button" type="button" aria-label="暂停" title="暂停（Esc）"><i class="pause-icon" aria-hidden="true"></i></button>
+      <div class="track">
+        <div class="readout"><span id="sector">高架推进</span><b id="distance"></b></div>
+        <div class="rail"><i id="progress-fill"></i><div id="marks"></div></div>
       </div>
-      <div class="kills" aria-label="击倒数"><span aria-hidden="true">✖</span><b id="kills">0</b></div>
-    </div>
-    <div id="boss-bar" hidden>
-      <span>雾潮巨像</span>
+      <div class="kills"><i class="target-icon" aria-hidden="true"></i><div><small>击倒</small><b id="kills">0</b></div></div>
+    </header>
+    <div id="boss-bar" class="instrument" hidden>
+      <div class="readout"><strong id="boss-name">雾潮巨像</strong><b id="boss-hp"></b></div>
       <div class="rail"><i id="boss-fill"></i></div>
     </div>
-    <div id="squad-badge"><b id="squad-count">6</b></div>
+    <div id="squad-badge"><span>小队</span><b id="squad-count">6</b></div>
     <div id="floats" aria-hidden="true"></div>
-    <p id="notice" role="status" aria-live="polite"></p>
-    <p class="hint" aria-hidden="true">← 拖动 / 方向键 →</p>
+    <div class="controls">
+      <div id="scanner" class="instrument">
+        <div class="readout"><span id="intel-label"></span><b id="intel-distance"></b></div>
+        <div id="lanes" class="lanes">
+          <button id="lane-left" type="button" class="lane"><span>◀ 左道</span><b id="left-value"></b></button>
+          <button id="lane-right" type="button" class="lane"><span>右道 ▶</span><b id="right-value"></b></button>
+        </div>
+        <div id="impact" hidden><strong id="impact-label"></strong><div class="rail"><i id="impact-fill"></i></div></div>
+      </div>
+      <button id="pulse" class="instrument" type="button" aria-label="释放脉冲" title="脉冲超载（空格）">
+        <i class="bolt" aria-hidden="true"></i><span><strong>脉冲超载</strong><small id="pulse-state">就绪</small></span><kbd>空格</kbd>
+        <i id="charge-fill" aria-hidden="true"></i>
+      </button>
+    </div>
+    <p id="notice" role="status"></p>
   </div>
 
-  <div id="picks" class="overlay" hidden>
-    <div class="panel">
-      <h2>选择强化</h2>
+  <section id="picks" class="overlay scrim" role="dialog" aria-modal="true" aria-labelledby="pick-title" hidden>
+    <div class="panel pick-panel">
+      <div class="panel-line"><span id="pick-station"></span><span id="pick-seconds"></span></div>
+      <h2 id="pick-title">选择强化</h2>
       <div class="timer"><i id="pick-timer"></i></div>
       <div id="pick-cards"></div>
-      <p class="small">10 秒内不选，自动取第一张</p>
+      <p class="small">点选卡片或按 1–3，倒计时结束时装配第一项。</p>
     </div>
-  </div>
+  </section>
 
-  <div id="title" class="overlay">
-    <div class="panel title-panel">
-      <p class="kicker">雾港 · 第一高架</p>
-      <h1 class="logo"><span>雾潮</span><span>突围</span></h1>
-      <ul class="how">
-        <li><b>拖动</b>选门，数值门让小队扩编</li>
-        <li><b>射击</b>蓝色加码门，数字会继续涨</li>
-        <li><b>绕开</b>半边尸群，全宽尸群只能硬冲</li>
-      </ul>
-      <button id="start" class="cta" type="button">出发</button>
+  <section id="pause-menu" class="overlay scrim" role="dialog" aria-modal="true" aria-labelledby="pause-title" hidden>
+    <div class="panel pause-panel">
+      <div class="panel-line"><span>第一高架</span><span id="pause-distance"></span></div>
+      <h2 id="pause-title">已暂停</h2>
+      <button id="again" class="primary wide" type="button">继续突围<i class="arrow" aria-hidden="true"></i></button>
+      <div class="actions equal"><button id="restart-run" class="secondary" type="button">重新开始</button><button id="quit" class="secondary" type="button">回到标题</button></div>
     </div>
-  </div>
+  </section>
 
-  <div id="pause-menu" class="overlay" hidden>
+  <section id="result" class="overlay scrim" role="dialog" aria-modal="true" aria-labelledby="result-title" hidden>
     <div class="panel">
-      <h2>已暂停</h2>
-      <button id="again" class="cta" type="button">继续</button>
-      <button id="restart-run" class="ghost" type="button">重新开始</button>
-      <button id="quit" class="ghost" type="button">回到标题</button>
-    </div>
-  </div>
-
-  <div id="result" class="overlay" hidden>
-    <div class="panel">
+      <div class="panel-line"><span>第一高架 · 行动记录</span><span id="result-time"></span></div>
       <h2 id="result-title"></h2>
       <div id="stars" role="img"></div>
-      <div id="result-lines"></div>
+      <dl id="result-lines" class="stats"></dl>
       <p id="result-tip" class="small"></p>
-      <button id="restart" class="cta" type="button">再来一局</button>
+      <div class="actions"><button id="restart" class="primary" type="button">再来一局<i class="arrow" aria-hidden="true"></i></button><button id="result-home" class="secondary" type="button">回到标题</button></div>
     </div>
-  </div>
+  </section>
 
   <div id="toggles">
-    <button id="sound" class="round" type="button" aria-label="音效" aria-pressed="true">♪</button>
-    <button id="music" class="round" type="button" aria-label="音乐" aria-pressed="true">♫</button>
+    <button id="sound" class="audio-button" type="button" aria-label="音效" aria-pressed="true" title="音效"><i class="speaker" aria-hidden="true"></i></button>
+    <button id="music" class="audio-button" type="button" aria-label="音乐" aria-pressed="true" title="音乐"><span aria-hidden="true">♫</span></button>
   </div>
-
   <script type="module" src="src/main.js"></script>
 </body>
 </html>

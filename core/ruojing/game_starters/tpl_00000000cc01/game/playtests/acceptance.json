@@ -1,0 +1,40 @@
+{
+  "goal": "核对岭上守站的一局：摇杆和方向键移动守站人、靠近妖物自动出刀、拾灵石升级三选一、清场后缆车补给、站房被啃垮时结算并能重开。",
+  "scope": "increment",
+  "web_coverage": {
+    "devices": [
+      "desktop",
+      "mobile"
+    ],
+    "areas": [
+      "start",
+      "controls",
+      "progress",
+      "ending",
+      "restart"
+    ]
+  },
+  "criteria": [
+    {
+      "id": "hold_the_pass",
+      "method": "playtest",
+      "description": "桌面用方向键迎击首波、升级选卡、清场补给，之后停在角落让站房失守",
+      "procedure": "使用 hold-the-pass.json。核对按住方向键后守站人位置改变、北面击退 7 只以上、捡灵石后出现三选一、Esc 暂停与继续、清场后进入补给、停在角落不动时站房失守，重开回到第一波且击退数清零。",
+      "regression": true
+    },
+    {
+      "id": "overrun",
+      "method": "playtest",
+      "description": "手机拖动摇杆守住北面，松手后另一侧的小妖啃垮站房",
+      "procedure": "使用 overrun.json。核对摇杆拖动改变守站人位置、自动出刀击退 7 只以上、拾灵石出现三选一并能点卡、松手不动后在第一波失守、结算文字和重开。",
+      "regression": true
+    },
+    {
+      "id": "rule_routes",
+      "method": "simulate",
+      "description": "离线规则路线与页面共用 src/rules.js",
+      "procedure": "运行 playtests/rules.json。reference 迎击并优先分剑、疾斩，三星守住八波；first-card 每次取第一张卡，在第 8 波失守；weak 躲到南侧山台边缘、idle 不操作，都在第 1 波失守。",
+      "regression": true
+    }
+  ]
+}

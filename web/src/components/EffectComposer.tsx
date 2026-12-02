@@ -2,8 +2,8 @@ import { useRef, useState } from 'react'
 import { ArrowDown, ArrowUp, Check, Copy, Eye, EyeOff, Layers, LoaderCircle, Plus, Sparkles, Trash2, Upload } from 'lucide-react'
 import type { CanvasEffectData, CanvasModelPolicy, CanvasNode } from '../types'
 import {
-  EFFECT_LAYER_TYPES, LAYER_NUMBER_LIMITS, MAX_EFFECT_LAYERS, newEffectComposition, newEffectLayer,
-  readEffectComposition, resizeEffectDuration, updateEffectLayer, type EffectComposition, type EffectLayer,
+  EFFECT_LAYER_TYPES, EFFECT_TEMPLATES, LAYER_NUMBER_LIMITS, MAX_EFFECT_LAYERS, newEffectComposition, newEffectLayer,
+  readEffectComposition, resizeEffectDuration, updateEffectLayer, type EffectComposition, type EffectLayer, type EffectTemplate,
 } from '../effect-composition'
 import { errMsg } from '../api'
 import { useMedia } from './useCanvasMedia'
@@ -20,7 +20,10 @@ export default function EffectComposer({ node, mode, selected, select, change, b
   const [policy, setPolicy] = useState<CanvasModelPolicy>('balanced')
   const composition = node.data.composition, draft = node.data.ai_draft
   const patch = (value: Partial<CanvasEffectData>, key?: string) => media.set(node.id, value, key)
-  const create = () => { const next = newEffectComposition(); change(next); select(next.layers[0].id) }
+  const create = (template?: EffectTemplate) => {
+    const next = template ? EFFECT_TEMPLATES[template].build() : newEffectComposition()
+    change(next); select(next.layers[0].id)
+  }
   async function importProject(file?: File) {
     if (!file) return
     try {
@@ -47,8 +50,10 @@ export default function EffectComposer({ node, mode, selected, select, change, b
       {draft && <div className="efw-ai-draft" role="status"><strong>草稿已制作，正在预览</strong><p>{draft.summary}</p>{draft.prompt !== node.data.prompt?.trim() && <p>此草稿来自之前的描述。</p>}
         <button disabled={busy} onClick={adopt}><Check size={14} />采用并继续编辑</button><button disabled={busy} onClick={() => patch({ ai_draft: null })}>放弃草稿</button></div>}
     </section>}
-    <div className="efw-project-actions"><button disabled={busy} onClick={create}><Plus size={13} />新建特效</button><button disabled={busy} onClick={() => input.current?.click()}><Upload size={13} />导入工程</button>
+    <div className="efw-project-actions"><button disabled={busy} onClick={() => create()}><Plus size={13} />新建特效</button><button disabled={busy} onClick={() => input.current?.click()}><Upload size={13} />导入工程</button>
       <input ref={input} type="file" accept=".json,application/json" hidden onChange={e => { void importProject(e.target.files?.[0]); e.target.value = '' }} /></div>
+    <label className="efw-property efw-template"><span>从模板新建</span><select aria-label="从模板新建特效" disabled={busy} value="" onChange={e => { if (e.target.value) create(e.target.value as EffectTemplate) }}>
+      <option value="">选择模板…</option>{Object.entries(EFFECT_TEMPLATES).map(([key, { label }]) => <option key={key} value={key}>{label}</option>)}</select></label>
     {!composition ? <p className="efw-hint">新建特效后可自由添加图层、编排时间线；也可采用 AI 草稿继续编辑。当前预设保留在预览中。</p> : <>
       <fieldset className="efw-project-settings" disabled={busy}><legend>特效工程</legend>
         <label className="efw-usage"><span>名称</span><input aria-label="自制特效名称" maxLength={60} value={composition.name} onChange={e => change({ ...composition, name: e.target.value || '未命名特效' }, 'name')} /></label>

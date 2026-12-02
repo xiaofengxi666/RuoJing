@@ -56,6 +56,11 @@ export function createAudio() {
     set music(on) { musicOn = on; if (music) music.gain.value = on ? 0.42 : 0 },
     get music() { return musicOn },
     get running() { return ok() },
+    pulse() {
+      if (!ok() || !soundOn) return
+      tone({ freq: 145, to: 580, dur: 0.22, gain: 0.16, type: 'triangle' })
+      tone({ at: ctx.currentTime + 0.12, freq: 440, to: 880, dur: 0.18, gain: 0.09 })
+    },
     shots(rate) {
       if (!ok() || !soundOn) return
       const now = ctx.currentTime
@@ -102,6 +107,7 @@ export function createAudio() {
       if (!ok() || !musicOn) return
       const bpm = intensity >= 2 ? 148 : 124
       const step = 60 / bpm / 2
+      nextBeat = Math.max(nextBeat, ctx.currentTime)
       while (nextBeat < ctx.currentTime + 0.12) {
         const at = nextBeat, b = beat % 16
         if (intensity > 0) {

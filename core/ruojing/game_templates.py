@@ -20,12 +20,14 @@ from .storage import TEXT_SUFFIXES, _atomic_write, _write_json, content_revision
 from .workspaces import WorkspaceSkillInput
 
 from .template_manifest import (
-    BUNDLED_STARTERS, MAX_TEMPLATE_BYTES, MAX_TEMPLATE_FILES, MEADOW_TEMPLATE_ID, MEADOW_VENDOR_FILES,
+    BUNDLED_EXAMPLES, BUNDLED_STARTERS, MAX_TEMPLATE_BYTES, MAX_TEMPLATE_FILES, MEADOW_TEMPLATE_ID, MEADOW_VENDOR_FILES,
     BundledTemplate, TemplateFields, TemplateOrigin, TemplateRecord, TemplateSkill,
     bundled_cover, bundled_scenarios, read_bundled_file, read_bundled_manifest, verify_template_file,
 )
 
 MAX_TEMPLATES = 100
+# Bundled examples that also appear in the template library, read from the example directory.
+TEMPLATE_EXAMPLES = ("merge-drop",)
 
 
 class TemplateSelection(BaseModel):
@@ -67,6 +69,7 @@ class GameTemplates:
         self.storage = services.storage
         self.root = filesystem_path(self.storage.root.parent / "templates")
         self.builtin_root = filesystem_path(BUNDLED_STARTERS)
+        self.example_root = filesystem_path(BUNDLED_EXAMPLES)
         self.root.mkdir(parents=True, exist_ok=True)
 
     def _directory(self, identity):
@@ -96,7 +99,20 @@ class GameTemplates:
             return None
         return read_bundled_manifest(directory, example=False)
 
+    def _bundled_directory(self, record):
+        return (self.example_root if record.example is not None else self.builtin_root) / record.id
+
+    def _example(self, identity):
+        directory = self.example_root / identity
+        if not (directory / "template.json").is_file():
+            return None
+        return read_bundled_manifest(directory, example=True)
+
     def get(self, identity):
+        if identity in TEMPLATE_EXAMPLES:
+            if (example := self._example(identity)) is None:
+                raise KeyError(identity)
+            return example
         path = self._directory(identity) / "template.json"
         if not path.is_file():
             builtin = self._builtin(identity)
@@ -114,6 +130,9 @@ class GameTemplates:
             for path in self.builtin_root.glob("tpl_*/template.json"):
                 record = self._builtin(path.parent.name)
                 if record is not None:
+                    items.append(self.public(record))
+            for identity in TEMPLATE_EXAMPLES:
+                if (record := self._example(identity)) is not None:
                     items.append(self.public(record))
         return sorted(items, key=lambda item: (item["created_at"], item["id"]), reverse=True)
 
@@ -188,14 +207,14 @@ class GameTemplates:
         record = self.get(identity)
         if not isinstance(record, BundledTemplate):
             raise KeyError(identity)
-        return bundled_cover(self.builtin_root / identity, record)
+        return bundled_cover(self._bundled_directory(record), record)
 
     def files(self, record):
         return {name: self._read_record_file(record, name) for name in record.files}
 
     def _read_record_file(self, record, name):
         if isinstance(record, BundledTemplate):
-            return read_bundled_file(self.builtin_root / record.id, name, record.files[name])
+            return read_bundled_file(self._bundled_directory(record), name, record.files[name])
         path = safe_join(self._directory(record.id) / "game", name)
         return verify_template_file(path, record.files[name])
 
@@ -203,7 +222,7 @@ class GameTemplates:
         from .examples_api import example_reference
 
         if dimension == "2d" and PROFILES[quality]["polish"]:
-            if snapshot := example_reference("meteor-dodge"):
+            if snapshot := example_reference("merge-drop"):
                 return snapshot[0]
         if quality == "ultra" and (record := self._builtin(MEADOW_TEMPLATE_ID)) is not None:
             return dict(id=record.id, name=record.name, revision=record.source.revision)
@@ -290,7 +309,7 @@ class GameTemplates:
             files = self.files(record)
             scenarios = []
             if not porting and isinstance(record, BundledTemplate) and record.engine == "web":
-                scenarios = bundled_scenarios(self.builtin_root / record.id, record)
+                scenarios = bundled_scenarios(self._bundled_directory(record), record)
             if local_postbox:
                 original_rules = files[RULES_FILE]
                 rules = configure_postbox(files, body.values)

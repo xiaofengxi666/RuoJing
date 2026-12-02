@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowUpCircle, Blocks, Check, Download, FileJson2, Link2, LoaderCircle, Play, Puzzle, Search, Trash2, Upload } from 'lucide-react'
 import { api, errMsg } from '../api'
-import { MAX_PROJECT_COMPONENTS, compareVersions, matchesComponentQuery, mergeCatalog, sameSelection } from '../game-components'
+import { emptyDoc, projectGameNode } from '../canvas'
+import { hasDesignEdits, readDrafts } from '../canvas-reliability'
+import { MAX_PROJECT_COMPONENTS, compareVersions, matchesComponentQuery, mergeCatalog, sameSelection, withComponentReference } from '../game-components'
 import type { Asset, GameComponent, InstalledGameComponent, Project } from '../types'
 import StudioPageHeading from './StudioPageHeading'
 import './game-components.css'
@@ -94,6 +96,23 @@ export default function GameComponentsPage({ projects, initialPid, onOpenCanvas,
     return () => { live = false }
   }, [catalog, installed, loading, projectId])
 
+  /** Put a reference note for the component on the project canvas. Returns a sentence for the notice. */
+  const addCanvasReference = async (pid: string, component: InstalledGameComponent) => {
+    if (readDrafts(localStorage, pid).some(hasDesignEdits)) return '画布有未保存的修改，请在画布「库」面板中手动插入组件引用。'
+    try {
+      const saved = await api.canvas(pid)
+      // A project that never opened its canvas gets the same starter game node the canvas page would create.
+      const project = projects.find(item => item.id === pid)
+      const base = saved.doc ?? { ...emptyDoc(), nodes: project?.description?.trim() ? [projectGameNode(project)] : [] }
+      const next = withComponentReference(base, component)
+      if (!next) return ''
+      await api.saveCanvas(pid, next, saved.revision)
+      return component.preview ? '画布中已放入组件节点，可在画布上预览和调参。' : '画布中已放入组件引用节点。'
+    } catch (failure) {
+      return `组件引用未能写入画布（${errMsg(failure)}），可在画布「库」面板中手动插入。`
+    }
+  }
+
   const install = async (component: GameComponent) => {
     if (!projectId || !selectedProject) return
     const pid = projectId
@@ -104,9 +123,11 @@ export default function GameComponentsPage({ projects, initialPid, onOpenCanvas,
       if (activePid.current !== pid) return
       setInstalled(result.items)
       setEffectSelection(current => ({ ...current, [component.id]: result.component.effect_asset_ids }))
-      setNotice(!previous ? `「${component.name}」已写入 ${selectedProject.name}。`
+      const canvasNote = await addCanvasReference(pid, result.component)
+      if (activePid.current !== pid) return
+      setNotice((!previous ? `「${component.name}」已写入 ${selectedProject.name}。`
         : previous.version !== component.version ? `「${component.name}」已从 v${previous.version} 更新到 v${component.version}，旧版本源码仍保留在工程中。`
-          : `「${component.name}」的特效关联已保存。`)
+          : `「${component.name}」的特效关联已保存。`) + canvasNote)
     } catch (failure) { if (activePid.current === pid) setError(errMsg(failure)) } finally { setBusyId('') }
   }
 

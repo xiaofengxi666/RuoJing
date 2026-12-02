@@ -14,7 +14,7 @@ def collection(tmp_path, monkeypatch):
     monkeypatch.setenv('RUOJING_HOME', str(tmp_path / 'creator'))
     with creator_client(monkeypatch) as client:
         games = []
-        for example, scope in [('meteor-dodge', 'trial'), ('memory-match', 'full')]:
+        for example, scope in [('fog-tide', 'trial'), ('tile-stack', 'full')]:
             project = client.post(f'/api/examples/{example}/remix').json()
             info = client.get(f'/api/projects/{project["id"]}/publication').json()
             games.append(dict(project_id=project['id'], expected_revision=info['current_revision'],

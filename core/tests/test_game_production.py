@@ -246,7 +246,9 @@ def test_playtest_reports_runtime_blocking_and_blank_canvas(tmp_path, stall, bla
     ("不要槽位分拣，做一款屋顶骑行送信游戏", "2d", "tpl_00000000d311"),
     ("做一款选倍率门扩编小队、对抗尸潮的跑道射击", "3d", "tpl_00000000cb01"),
     ("a 3d crowd runner with number gates and a boss", "3d", "tpl_00000000cb01"),
-    ("制作货船护航射击游戏", "2d", "meteor-dodge"),
+    ("做一款甜品叠叠消，七格卡槽凑三张就消除", "2d", "tile-stack"),
+    ("萌兽合成掉落，两只相同的碰到合成更大的一只", "2d", "merge-drop"),
+    ("制作货船护航射击游戏", "2d", None),
     ("做一款舞台撤离谜题，主题配乐像歌剧", "2d", None),
     ("做一款海港的 3D 跑酷，左右岔路", "3d", None),
     ("三维场景，不做塔防，只用鼠标看模型", "3d", None),
@@ -255,3 +257,10 @@ def test_playtest_reports_runtime_blocking_and_blank_canvas(tmp_path, stall, bla
 ])
 def test_template_matching_uses_mechanics_and_dimension(prompt, dimension, target):
     assert match_template(prompt, dimension) == target
+
+
+def test_production_prompt_states_id_pattern_and_slot_kinds():
+    from ruojing.game_production import production_prompt
+    text = production_prompt(dict(capabilities={}, silent=False, gates=["tuning", "assets"]))
+    assert "^[a-z][a-z0-9_]{0,39}$" in text and "run_speed" in text
+    assert "kind 只能是 image 或 model" in text

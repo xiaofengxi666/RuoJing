@@ -8,33 +8,43 @@
     },
     {
       "action": "click",
-      "label": "打开画质设置",
-      "selector": "#menu-list > button:nth-child(4)"
+      "label": "新会话默认使用极高画质",
+      "selector": "#screen[data-menu=main] [data-action=settings]",
+      "expect": {
+        "area": "controls",
+        "path": "quality",
+        "value": "ultra"
+      }
     },
     {
       "action": "click",
-      "label": "切换画质",
-      "selector": "#menu-list > button:nth-child(3)"
+      "label": "切换到高画质",
+      "selector": "#screen[data-menu=settings] [data-action=quality]"
     },
     {
       "action": "click",
-      "label": "切换画质",
-      "selector": "#menu-list > button:nth-child(3)"
+      "label": "切换到中画质",
+      "selector": "#screen[data-menu=settings] [data-action=quality]"
     },
     {
       "action": "click",
-      "label": "切换画质",
-      "selector": "#menu-list > button:nth-child(3)"
+      "label": "切换到低画质",
+      "selector": "#screen[data-menu=settings] [data-action=quality]",
+      "expect": {
+        "area": "controls",
+        "path": "quality",
+        "value": "low"
+      }
     },
     {
       "action": "click",
       "label": "返回主菜单",
-      "selector": "#menu-list > button:last-child"
+      "selector": "#screen[data-menu=settings] [data-action=back]"
     },
     {
       "action": "click",
       "label": "开始限时试炼",
-      "selector": "#menu-list > button:first-child",
+      "selector": "#screen[data-menu=main] [data-action=trial]",
       "capture": true,
       "expect": {
         "area": "start",
@@ -65,6 +75,28 @@
       }
     },
     {
+      "action": "key",
+      "label": "切换到落雷",
+      "key": "Digit3",
+      "expect": {
+        "area": "controls",
+        "path": "spell",
+        "value": "bolt"
+      }
+    },
+    {
+      "action": "key",
+      "label": "点亮营地符文台的石灯",
+      "key": "KeyF",
+      "duration_ms": 380,
+      "capture": true,
+      "expect": {
+        "area": "progress",
+        "path": "lit",
+        "value": 1.0
+      }
+    },
+    {
       "action": "wait",
       "label": "等待自然结算",
       "duration_ms": 152000
@@ -81,7 +113,7 @@
     {
       "action": "click",
       "label": "再来一次时施法次数归零",
-      "selector": "#screen[data-menu=result] #menu-list > button:first-child",
+      "selector": "#screen[data-menu=result] [data-action=restart]",
       "capture": true,
       "expect": {
         "area": "restart",

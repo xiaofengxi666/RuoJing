@@ -1,0 +1,192 @@
+{
+  "name": "方向键迎击首波、升级选卡、补给后失守再来",
+  "device": "desktop",
+  "steps": [
+    {
+      "action": "click",
+      "label": "守站",
+      "selector": "#start",
+      "expect": {
+        "area": "start",
+        "criterion_id": "hold_the_pass",
+        "path": "phase",
+        "value": "fight"
+      }
+    },
+    {
+      "action": "wait",
+      "label": "按住上和右，走向右侧",
+      "hold": [
+        "ArrowUp",
+        "ArrowRight"
+      ],
+      "duration_ms": 900,
+      "expect": {
+        "area": "controls",
+        "criterion_id": "hold_the_pass",
+        "path": "guardX",
+        "operator": "greater_than",
+        "value": 2
+      }
+    },
+    {
+      "action": "wait",
+      "label": "按住上和左，绕到站房北面迎着符阵",
+      "hold": [
+        "ArrowUp",
+        "ArrowLeft"
+      ],
+      "duration_ms": 900,
+      "expect": {
+        "area": "controls",
+        "criterion_id": "hold_the_pass",
+        "path": "guardZ",
+        "operator": "less_than",
+        "value": -2
+      }
+    },
+    {
+      "action": "wait",
+      "label": "原地自动出刀，砍倒北面来的小妖",
+      "duration_ms": 7000,
+      "capture": true,
+      "expect": {
+        "area": "progress",
+        "criterion_id": "hold_the_pass",
+        "path": "kills",
+        "operator": "greater_than",
+        "value": 6
+      }
+    },
+    {
+      "action": "wait",
+      "label": "往北走捡灵石，升到 2 级",
+      "hold": [
+        "ArrowUp"
+      ],
+      "duration_ms": 900,
+      "capture": true,
+      "expect": {
+        "area": "progress",
+        "criterion_id": "hold_the_pass",
+        "path": "picking",
+        "value": true
+      }
+    },
+    {
+      "action": "click",
+      "label": "选第一张强化卡",
+      "selector": "#pick-0",
+      "expect": {
+        "area": "controls",
+        "criterion_id": "hold_the_pass",
+        "path": "picks",
+        "value": 1
+      }
+    },
+    {
+      "action": "key",
+      "label": "Esc 暂停",
+      "key": "Escape",
+      "expect": {
+        "area": "controls",
+        "criterion_id": "hold_the_pass",
+        "path": "paused",
+        "value": true
+      }
+    },
+    {
+      "action": "key",
+      "label": "Esc 继续",
+      "key": "Escape",
+      "expect": {
+        "area": "controls",
+        "criterion_id": "hold_the_pass",
+        "path": "paused",
+        "value": false
+      }
+    },
+    {
+      "action": "wait",
+      "label": "按住下和右，去东南迎第二股妖物",
+      "hold": [
+        "ArrowDown",
+        "ArrowRight"
+      ],
+      "duration_ms": 2400,
+      "expect": {
+        "area": "progress",
+        "criterion_id": "hold_the_pass",
+        "path": "kills",
+        "operator": "greater_than",
+        "value": 11
+      }
+    },
+    {
+      "action": "wait",
+      "label": "清场后缆车送来补给",
+      "duration_ms": 1500,
+      "capture": true,
+      "expect": {
+        "area": "progress",
+        "criterion_id": "hold_the_pass",
+        "path": "phase",
+        "value": "break"
+      }
+    },
+    {
+      "action": "wait",
+      "label": "停在角落不动，四面妖物啃垮站房",
+      "duration_ms": 45000,
+      "expect": {
+        "area": "ending",
+        "criterion_id": "hold_the_pass",
+        "path": "phase",
+        "value": "lost"
+      }
+    },
+    {
+      "action": "inspect",
+      "label": "结算页写明站房失守",
+      "capture": true,
+      "expect": {
+        "area": "ending",
+        "criterion_id": "hold_the_pass",
+        "source": "text",
+        "operator": "contains",
+        "value": "站房失守"
+      }
+    },
+    {
+      "action": "click",
+      "label": "再守一夜",
+      "selector": "#restart",
+      "expect": {
+        "area": "restart",
+        "criterion_id": "hold_the_pass",
+        "path": "phase",
+        "value": "fight"
+      }
+    },
+    {
+      "action": "inspect",
+      "label": "重开回到第一波",
+      "expect": {
+        "area": "restart",
+        "criterion_id": "hold_the_pass",
+        "path": "wave",
+        "value": 1
+      }
+    },
+    {
+      "action": "inspect",
+      "label": "重开后击退数清零",
+      "expect": {
+        "area": "restart",
+        "criterion_id": "hold_the_pass",
+        "path": "kills",
+        "value": 0
+      }
+    }
+  ]
+}

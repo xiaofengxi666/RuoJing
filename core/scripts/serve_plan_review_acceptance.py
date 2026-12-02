@@ -44,12 +44,12 @@ class Model:
         self.briefs.append(brief)
         (root / "briefs.json").write_text(json.dumps(self.briefs, ensure_ascii=False), "utf-8")
         version = len(self.briefs)
-        plan = dict(summary=f"第 {version} 版：修复 HUD 渲染的运行错误，并复查开始、躲避与重开。" +
+        plan = dict(summary=f"第 {version} 版：修复 HUD 渲染的运行错误，并复查开始、选门与重开。" +
                     ("按你的选择改用像素风提示。" if "像素风" in brief else ""),
                     questions=[QUESTION], acceptance=dict(goal="修复运行错误并保留现有玩法", scope="increment", criteria=[
                         dict(id="no_errors", description="加载与游玩期间没有运行时错误", method="engine_run",
                              procedure="运行并读取运行时错误"),
-                        dict(id="loop", description="开始、躲避、结算、重开仍然正常", method="source_review",
+                        dict(id="loop", description="开始、选门、结算、重开仍然正常", method="source_review",
                              procedure="审查主循环与重开逻辑", regression=True)]),
                     tasks=[
                         dict(id="fix", role="web_engineer", title="修复 HUD 运行错误", instructions="修复 missingHud 未定义"),
@@ -66,7 +66,7 @@ async def lifespan(application):
     application.state.services = svc
     application.state.team = team
     from ruojing.examples_api import _game_files, _load
-    directory, meta = _load("meteor-dodge")
+    directory, meta = _load("fog-tide")
     project = svc.storage.create_project("计划确认验收", "web", "2d", meta.description)
     for relative, data in _game_files(directory):
         if relative == "src/main.js":

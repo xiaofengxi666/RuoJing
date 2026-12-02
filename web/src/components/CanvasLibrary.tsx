@@ -81,14 +81,15 @@ export default function CanvasLibrary(p: Props) {
       {pluginError && <p className="cv-workbench-error" role="alert">{pluginError}</p>}
     </section>
     <section className="cv-plugin-templates"><h3>已安装游戏组件</h3>
-      <p className="cv-hint">插入组件引用后，画布上的玩法设计会带上组件接口、源码位置和关联特效。</p>
+      <p className="cv-hint">UI 组件插入为组件节点，可实时预览和调参，连到「页面拼装」节点后在编辑器里摆放；其他组件插入为引用便签，带上接口、源码位置和关联特效。</p>
       {gameComponents.map(component => {
-        const exists = hasComponentReference(p.doc, component)
+        // A UI component may appear several times with different parameters; a reference note only once.
+        const exists = !component.preview && hasComponentReference(p.doc, component)
         return <div className="cv-library-row" key={`${component.id}@${component.version}`}>
           <span>{component.name}<small className="muted"> · {component.id}@{component.version}</small></span>
           <button className="btn" disabled={exists || p.doc.nodes.length >= 400}
             onClick={() => p.insert({ version: 1, nodes: [componentReferenceNode(component)], edges: [], removed: [], viewport: null })}>
-            {exists ? '画布已有引用' : '插入引用'}
+            {exists ? '画布已有引用' : component.preview ? '插入组件节点' : '插入引用'}
           </button>
         </div>
       })}

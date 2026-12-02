@@ -14,6 +14,8 @@ export const rules = {
   aggro: 60,         // 尸群在此距离内开始冲锋
   hordeSpeed: 2.6,
   pickSeconds: 10,   // 三选一超时后自动取第一项
+  pulseSeconds: 2,   // 持续期间火力翻倍，可挡一次首领重击
+  pulseCooldown: 12, // 从释放开始计时，强化选择时冻结
   bossStop: 18,      // 小队停在首领前方的距离
   // 左右两扇门。add 门可以被射击改写数值，mul 门固定。
   gates: [
@@ -60,6 +62,7 @@ export function createState(seed = 0) {
     seed: seed >>> 0, phase: 'title', t: 0,
     z: 0, x: 0, tx: 0,
     squad: rules.startSquad, peak: rules.startSquad, kills: 0,
+    pulseTicks: 0, cooldownTicks: 0, pulseGuard: false,
     damage: rules.damage, rate: rules.rate, range: rules.range, shield: 1, breach: 1,
     gates: rules.gates.map(g => ({ z: g.z, passed: null, left: { ...g.left }, right: { ...g.right } })),
     hordes: rules.hordes.map(h => ({ ...h, pool: h.count * h.hp, gone: false })),
@@ -95,7 +98,7 @@ const blocks = (h, x) => h.side === 'all' || h.side === sideOf(x)
 const alive = h => !h.gone && h.count > 0
 
 function fire(n) {
-  let pool = n.squad * n.damage * n.rate * TICK
+  let pool = n.squad * n.damage * n.rate * TICK * (n.pulseTicks > 0 ? 2 : 1)
   if (pool <= 0) return
   const ahead = n.hordes
     .filter(h => alive(h) && blocks(h, n.x) && h.z - n.z <= n.range && h.z >= n.z)
@@ -205,14 +208,18 @@ function tick(state) {
     n.boss.slam -= TICK
     if (n.boss.slam <= 0) {
       const raw = rules.boss.slamKill + n.squad * rules.boss.slamShare
-      const loss = Math.min(n.squad, Math.ceil(raw * n.shield))
+      const blocked = n.pulseTicks > 0 && n.pulseGuard
+      const loss = blocked ? 0 : Math.min(n.squad, Math.ceil(raw * n.shield))
+      if (blocked) n.pulseGuard = false
       n.squad -= loss
       const enraged = n.boss.hp < n.boss.max * rules.boss.enrage
       n.boss.slam += rules.boss.slamSeconds * (enraged ? 0.65 : 1)
-      n.events.push({ type: 'slam', loss, enraged })
+      n.events.push({ type: 'slam', loss, enraged, blocked })
     }
   }
 
+  if (n.pulseTicks > 0 && --n.pulseTicks === 0) n.pulseGuard = false
+  if (n.cooldownTicks > 0) n.cooldownTicks--
   n.peak = Math.max(n.peak, n.squad)
   if (n.squad <= 0) {
     n.phase = 'lost'
@@ -230,6 +237,11 @@ function tick(state) {
 export function step(state, action) {
   if (action === 'restart' || action?.type === 'restart') return { ...createState(state.seed), phase: 'run' }
   if (action?.type === 'start') return state.phase === 'title' ? { ...state, phase: 'run' } : state
+  if (action?.type === 'pulse') {
+    if (!['run', 'boss'].includes(state.phase) || state.cooldownTicks > 0) return state
+    return { ...state, pulseTicks: Math.round(rules.pulseSeconds / TICK),
+      cooldownTicks: Math.round(rules.pulseCooldown / TICK), pulseGuard: true, events: [{ type: 'pulse' }] }
+  }
   if (action?.type === 'steer') {
     const x = Number(action.x)
     // 标题页也能先选车道，出发后小队直接向那一侧横移。

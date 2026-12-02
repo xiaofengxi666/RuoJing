@@ -3,8 +3,8 @@
   "id": "tpl_00000000cb01",
   "created_at": "2026-12-01T00:00:00+08:00",
   "name": "雾潮突围",
-  "description": "竖屏 3D 跑道射击短局。小队沿雾中高架自动推进开火，左右换道选数值门让人数翻倍，射击加码门抬高数值，绕开半边尸群，途中两次三选一强化，终点击倒石巨人首领按剩余兵力评星。",
-  "instructions": "可直接试玩，也可交给小组改造。关卡设计先读 BALANCE.md，改动门、尸群或首领后重新穷举 64 种选门组合。工程师只改 src/rules.js 里的数据和规则，页面与离线规则路线共用这份代码；模型、场景、特效和音效都在 src/ 下用代码生成，没有外部素材。体验官在桌面、手机重走 playtests/ 下的两条路线，QA 按 playtests/acceptance.json 判定。低帧率设备会自动降低画质。",
+  "description": "带领六人小队在雾港高架自动推进。换道选择数值门，用脉冲提升火力或格挡巨像重击，途中两次挑选强化，最后按幸存人数评星。",
+  "instructions": "可直接试玩，也可交给小组改造。关卡设计先读 BALANCE.md。页面与离线重放共用 src/rules.js，改动门、尸群或首领后重新穷举 64 种选门组合。标题插画在 assets/overpass.webp，场景、角色、音效和特效在 src/。体验官在桌面、手机重走 playtests/ 下的两条路线，QA 按 playtests/acceptance.json 判定。低帧率设备会自动降低画质。",
   "tags": [
     "跑道射击",
     "倍率门",
@@ -45,21 +45,25 @@
     "project_name": "若境内置游戏模板",
     "version_id": "tpl_00000000cb01",
     "run_id": null,
-    "revision": "ebe80cfe270a3517e6410a84fac21f617e4acb5632d12782f5ab1aa3be154608",
+    "revision": "23ad4fbbaa08bcefdbcb890665fb544fed9dbaa56ba696098adbeef410f2aff6",
     "accepted": false
   },
   "files": {
     "BALANCE.md": {
-      "hash": "3fb5237e696352c9d9648ba20cb4789f0bc10dfe8817cc8c3454642b0a103fa3",
-      "size": 3374
+      "hash": "0e5f7e0eed909932217e5f4165febb5940093c78410b4d1e55143e41cd45f807",
+      "size": 3957
+    },
+    "assets/overpass.webp": {
+      "hash": "f944f1acf5383d6547a45382f8cb8ac28195f5c5b2e4ccdcaf613b6e11b201da",
+      "size": 182646
     },
     "index.html": {
-      "hash": "47d80e01142ee0f2fce614c79cc77aed0e64a240fdf6299ca7281e4fbc3f5aa2",
-      "size": 3211
+      "hash": "a470fbd52e42edc3c48f9764589a1b45591e9d9d539e2fb1078073c19429a3f8",
+      "size": 6743
     },
     "playtests/acceptance.json": {
-      "hash": "d0c58bd57b34c72021791a1ffcd687e3e21358dae786678374876a193fc44a28",
-      "size": 1331
+      "hash": "398b6872cd8ba26760c2fcea59ccc3260ff39f4576bfc5bc21075a5e05827183",
+      "size": 1461
     },
     "playtests/breakthrough.json": {
       "hash": "2a43eabab05990797921a336d12bc294e03815ffe4b4a27efeed28a4e96decf9",
@@ -70,40 +74,48 @@
       "size": 2151
     },
     "playtests/rules.json": {
-      "hash": "b67e427179f01b117213ad951835b762b7b3ae8ab294d35aa95f170efa4cc4a5",
-      "size": 1270
+      "hash": "861222f4e37c4a1f3302d488988b12ad4f831c3a316faec323cfe45103900b71",
+      "size": 2249
     },
     "src/actors.js": {
-      "hash": "3a3201a60bac24c3daaf04944f8f6fffe4bd5ddccadbb9234071a92d0122b5ee",
-      "size": 11748
+      "hash": "62910361ff929b9a0381b5f14382deed43038f98bb861cdcd56733636d5c652a",
+      "size": 11747
     },
     "src/audio.js": {
-      "hash": "97203b7cd7ed50e60052a99159438508b98b60fcef96c99d677fa6165be72f27",
-      "size": 5695
+      "hash": "7521497f56ee4d55656a810cae294a02570ceaafbf1ca4a82e574352f1e3d3e8",
+      "size": 5967
+    },
+    "src/config.js": {
+      "hash": "5d864ce9a1315c4666fd85eb0d8a02e9c01cc6c092a8ce6c2aa7cf6c278924fc",
+      "size": 106
     },
     "src/fx.js": {
-      "hash": "6efc3443c0d7ebd8a0c8f386d3c27d6334fba66a9e054214a236fa1e52ad93e1",
-      "size": 6235
+      "hash": "20c6be28e8ab1bb785460b8622a53e19416c6dc7d05f5feebf8753ccbf22c574",
+      "size": 6488
     },
     "src/main.js": {
-      "hash": "edc28b021f954232a7777722cd8b30ad0cbec551ab975179bf7cda67a9bb51e7",
-      "size": 14655
+      "hash": "b30c0f9b99be1f18eb1bba9bba5c59330abcab50375567c1605098634e6b3009",
+      "size": 15443
     },
     "src/models.js": {
       "hash": "6147aaaa4d77cb6000767433580542b23d3f2f357f5aadf79b6f61fafe9c9e1d",
       "size": 4601
     },
     "src/rules.js": {
-      "hash": "4f4b667e102c2c48969b5e7296b156c840980db2f6fe9a3987606d7158c4a324",
-      "size": 9147
+      "hash": "ddf119b2165257fe4374fdba71cafb30c506256a5fa4b4c574f86087daea8978",
+      "size": 9919
     },
     "src/scene.js": {
-      "hash": "a3b312eeeb4f8650f274f3f82e094e6ecc5e4661ce5c5b4266ad577d2ce6e698",
-      "size": 5231
+      "hash": "41cc39161cbf80ef59800fdc32cc248f1791a3b231e1531080b97d09e6b56520",
+      "size": 6016
+    },
+    "src/ui.js": {
+      "hash": "50c2fe634af3e2cfaeb2df6d41ab523c8515ee1ccfba90002f4eaec98df55997",
+      "size": 9745
     },
     "style.css": {
-      "hash": "b4347a9a2d504979e5b27ad19789810d2ea2d1151b7867353bcd0f38d3b9ae9d",
-      "size": 9933
+      "hash": "b4d3155ec3b1b217621fe4d5ebbee03b3c1a2ea1f145e8b27d26b3c75c6251f2",
+      "size": 17630
     },
     "vendor/three/LICENSE": {
       "hash": "bfe119ea4fd413f5f7ca3fcd63adb0c4a073ed39daa2fe7d3e6b769e21272601",
@@ -181,15 +193,15 @@
   ],
   "entry": "index.html",
   "cover": {
-    "hash": "39ec3e5c2446b5eb13353dbd5130b047c6a47bbe94a9d67a4e594a1e87eb21ad",
-    "size": 90392
+    "hash": "20cec5923971b8a02a30d1c541a51bab2cdd89585d53769a831b9396ac3d303f",
+    "size": 73592
   },
-  "controls": "左右拖动屏幕或按方向键、A/D 换道，小队自动前进开火。选门前先射击加码门，三选一可点卡片或按 1 到 3，Esc 暂停。",
+  "controls": "拖动、点车道或按方向键、A/D 换道。空格或脉冲按钮开启 2 秒双倍火力，可格挡一次首领重击，每 12 秒可用一次。点选强化或按 1–3，Esc 暂停。",
   "translations": {
     "en": {
       "name": "Fog Tide Breakout",
-      "description": "A portrait 3D lane shooter. Your squad marches and fires along a foggy overpass; switch lanes to pick number gates that multiply your troops, shoot boost gates to raise their value, dodge half-lane hordes, take two three-card upgrades, then topple a stone giant at the end. Stars depend on survivors.",
-      "controls": "Drag left or right, or use the arrow keys or A/D, to switch lanes; the squad moves and fires on its own. Shoot boost gates before passing them. Pick upgrades by tapping a card or pressing 1 to 3. Esc pauses."
+      "description": "Lead six runners down a fogbound overpass. Switch lanes to charge number gates, choose two upgrades and time a pulse to double firepower or block the colossus’s next slam. Survivors determine your stars.",
+      "controls": "Drag, tap a lane, or use the arrow keys or A/D to steer. Space or the Pulse button doubles firepower for 2 seconds and can block one boss slam. It recharges in 12 seconds. Pick an upgrade with 1–3 and pause with Esc."
     }
   },
   "playtests": {

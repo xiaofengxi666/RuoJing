@@ -33,7 +33,7 @@
       "id": "rule_routes",
       "method": "simulate",
       "description": "离线规则路线与页面共用 src/rules.js",
-      "procedure": "运行 playtests/rules.json。reference 两星胜、three-stars 三星胜、weak 与 idle 在第 13 秒覆灭。",
+      "procedure": "运行 playtests/rules.json。reference 两星胜、three-stars 三星胜、weak 与 idle 在第 13 秒覆灭。pulse-opener 在开局过门时保有 20 人，重复按脉冲不会刷新冷却。pulse-parry 在格挡重击后保有 464 人。",
       "regression": true
     }
   ]

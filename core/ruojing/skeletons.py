@@ -27,9 +27,12 @@ ROUTES = (
     ("tpl_00000000ec01", "2d", r"仓储经营|货栈经营|港口贸易|\b(?:warehouse management|port trading)\b"),
     ("tpl_00000000ca01", "2d", r"槽位(?:分拣|整理|消除)|同色(?:上车|装车|排队)|按颜色(?:上车|装车)|\b(?:slot sorting|colou?r queue (?:sort|puzzle))\b"),
     ("tpl_00000000cb01", "3d", r"(?:倍率|数值|加减)门|尸潮|跑道射击|\b(?:crowd runner|gate runner|lane shooter)\b"),
-    ("meteor-dodge", "2d", r"护航|(?:保护|护送)(?:一艘|一条)?货船|\b(?:escort (?:shooter|mission|a ship|freighter)|shooter escort)\b"),
-    ("memory-match", "2d", r"翻牌配对|记忆翻牌|翻牌记忆|\b(?:memory match|concentration game)\b"),
-    ("neon-breakout", "2d", r"打砖块|挡板弹球|\b(?:breakout|brick breaker)\b"),
+    ("tile-stack", "2d", r"叠叠消|(?:堆叠|叠层|叠放)(?:三消|消除)|(?:七|7)\s*格卡槽|\b(?:tile stack(?:ing)? match|stacked tile (?:match|puzzle)|triple tile match)\b"),
+    ("merge-drop", "2d", r"合成掉落|掉落合成|物理合成|(?:两只|两个|相同|同级|同类)[^，。；]{0,8}合(?:成|体)(?:更大|升级|下一级)|\b(?:merge[- ]drop|drop(?:-| and )merge)\b"),
+    # Retired examples still count as mechanics when checking mixed requests.
+    (None, "2d", r"护航|(?:保护|护送)(?:一艘|一条)?货船|\b(?:escort (?:shooter|mission|a ship|freighter)|shooter escort)\b"),
+    (None, "2d", r"翻牌配对|记忆翻牌|翻牌记忆|\b(?:memory match|concentration game)\b"),
+    (None, "2d", r"打砖块|挡板弹球|\b(?:breakout|brick breaker)\b"),
 )
 ORIGINAL = r"从零|不(?:要|用|使用)(?:任何)?模板|\b(?:from scratch|without (?:a )?template)\b"
 NEGATED = r"(?:不要|不做|不含|无需|去掉|区别于|\b(?:avoid|no|without|unlike)\b)\s*[^，。；]{0,12}$"

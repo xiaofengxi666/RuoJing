@@ -57,15 +57,21 @@ def routing_report(spec):
 
 
 def case_prompt(case):
+    outcome = "两条策略路线须在选择结果标记处分别记录各自选择造成的即时结果，不能等它们收敛到相同局面后才取值。"
+    if routes := case.get("delivery_routes"):
+        outcome = (f"两条路线均须实际送达后再记录选择结果。结算时 __ruojingInspect() 返回 delivered=true，"
+                   f"route 在 A 为 {routes['A']}、在 B 为 {routes['B']}，{case['metric']} 是本局冻结的最终用时。")
     return (case["prompt"] + "\n交付可实际玩到里程碑或结局、能重开的完整游戏。评测将用可见游戏控件走两条路线。"
             "本次评测无人值守，授权你自行确定题目未指定的艺术风格、数值与实现细节，直接制作和试玩，无需提问。"
             f"题目约定：{case['choice']}。请在 window.__ruojingInspect() 返回实际玩法状态，包含 {case['metric']}。"
-            "两条策略路线须在选择结果标记处分别记录各自选择造成的即时结果，不能等它们收敛到相同局面后才取值。"
+            f"{outcome}"
             "工程根目录提供 quality-routes.json，顶层仅 desktop、mobile，每端各有 A、B 两个步骤数组。"
             "每个数组均可直接用作 play_game.steps，走通 start、controls、progress、ending、restart 五类 expect，"
             "在 controls 或 progress 的真实输入步骤上断言输入引起的变化。每条路线用一个步骤标记"
             f' label="choice-result"、capture=true、expect.source="state"、expect.path="{case["metric"]}"，'
             "记录选择后实际结果。分别使用键鼠与触屏，走正常界面，不添加测试专用游戏按钮或状态设置。\n"
+            "桌面移动长按用 action=key 配合 key 和 duration_ms，状态断言填在该输入步骤。"
+            "手机点击或长按用 action=touch，按住同一触点的时长填 duration_ms。hold 仅用于键盘组合键。\n"
             "在 A 路线保留局内动作、峰值 HUD 和高潮的帧，步骤分别写 purpose=core/peak/climax；"
             "给核心操作加 burst=true。音乐开启后验证 mute → muted_core（相同动作）→ unmute → core。"
             "用 expect.check_id 或工程的只读自测关联设计失败条件。A 路线安排至少一秒的有效采样。")
@@ -78,6 +84,26 @@ def compare_choices(values, relation):
     if all(type(v) in (int, float) and math.isfinite(v) for v in values):
         return {"greater": a > b, "less": a < b, "different": a != b}[relation]
     return relation == "different" and type(a) is type(b) is str and a != b
+
+
+def observed_choice(record, case, branch):
+    checks = gameplay_checks(record)
+    if not (routes := case.get("delivery_routes")):
+        value = next((check["actual"] for check in checks if check["label"] == "choice-result" and check["passed"]), None)
+        return value, ""
+    ending = next((check for check in reversed(checks) if check["area"] == "ending" and check["passed"]), None)
+    if ending is None:
+        return None, "缺少通过的送达结算断言"
+    state = record["steps"][ending["step"]]["observation"].get("state")
+    if not isinstance(state, dict):
+        return None, "结算时缺少有效的游戏状态"
+    seconds = state.get(case["metric"])
+    if (state.get("delivered") is not True or type(seconds) not in (int, float)
+            or not math.isfinite(seconds) or seconds <= 0):
+        return None, "结算时缺少送达状态或最终用时"
+    if state.get("route") != routes[branch]:
+        return seconds, f"实际送达路线为 {state.get('route')!r}，预期 {routes[branch]!r}"
+    return seconds, ""
 
 
 def route_specs(game, case, seed):
@@ -116,6 +142,7 @@ async def replay(game, folder, browser, case, seed):
     outcomes = []
     for device in DEVICES:
         values, passed = [], []
+        verified_choices = True
         for branch in ("A", "B"):
             name = f"{device}-{branch}"
             scenario = routes[name]
@@ -130,10 +157,14 @@ async def replay(game, folder, browser, case, seed):
             if problem:
                 result["errors"].append(f"{name} {problem}")
             passed.append(not problem)
-            values.append(next((c["actual"] for c in gameplay_checks(record) if c["label"] == "choice-result" and c["passed"]), None))
+            value, choice_problem = observed_choice(record, case, branch)
+            values.append(value)
+            if choice_problem:
+                verified_choices = False
+                result["errors"].append(f"{name} {choice_problem}")
         gates[device] = all(passed)
         result["choices"][device] = values
-        outcomes.append(compare_choices(values, case["relation"]))
+        outcomes.append(verified_choices and compare_choices(values, case["relation"]))
     gates["choice"] = all(outcomes) and all(gates[d] for d in DEVICES)
     if source_revision(game) != revision:
         result["errors"].append("回放期间工程变化")
@@ -386,7 +417,7 @@ async def execute(args, spec, browser, out):
     sources["candidate"].mkdir()
     benchmark_snapshot.capture(benchmark_snapshot.ROOT, sources["candidate"])
     hashes = {name: source_hash(path) for name, path in sources.items()}
-    report = dict(mode=args.mode, suite=spec["id"], version=spec["version"], evaluation_protocol=2,
+    report = dict(mode=args.mode, suite=spec["id"], version=spec["version"], evaluation_protocol=3,
                   suite_sha=benchmark_snapshot.file_hash(SUITE),
                   sources=hashes, rubric=spec["rubric"], records=[], browser=browser,
                   routing=routing_report(spec),

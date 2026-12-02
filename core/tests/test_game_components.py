@@ -28,7 +28,7 @@ def test_builtin_component_installs_source_manifest_and_agent_context(creator):
     assert response.status_code == 201, response.text
     installed = response.json()["component"]
     storage = creator.app.state.services.storage
-    assert installed["manifest_path"] == "ruojing-components/rpg-lobby-ui/1.0.0/component.json"
+    assert installed["manifest_path"] == "ruojing-components/rpg-lobby-ui/1.1.0/component.json"
     assert storage.read_game_file(pid, installed["files"][0]["path"]).startswith("const NAV_ITEMS")
     assert creator.get(f"/api/projects/{pid}/components/{component['id']}/manifest").json() == component
 
@@ -131,12 +131,22 @@ def test_mini_game_lobby_installs_into_web_project(creator):
     component = catalog["mini-game-lobby"]
     assert component["category"] == "ui" and component["dependencies"] == []
     project = create_project(creator)
+    pid = project["id"]
+    install_url = f"/api/projects/{pid}/components"
 
-    response = creator.post(f"/api/projects/{project['id']}/components", json={"component": component})
+    legacy_source = "// Existing project lobby integration"
+    legacy = {**component, "version": "1.0.0", "preview": None, "files": [{"path": "mini-game-lobby.js", "content": legacy_source}]}
+    legacy_install = creator.post(install_url, json={"component": legacy})
+    assert legacy_install.status_code == 201, legacy_install.text
+    legacy_path = legacy_install.json()["component"]["files"][0]["path"]
+
+    response = creator.post(install_url, json={"component": component})
     assert response.status_code == 201, response.text
     installed = response.json()["component"]
-    assert installed["manifest_path"] == "ruojing-components/mini-game-lobby/1.0.0/component.json"
+    assert installed["manifest_path"] == "ruojing-components/mini-game-lobby/1.2.0/component.json"
+    assert response.json()["items"] == [installed]
+    assert creator.get(f"{install_url}/mini-game-lobby/manifest").json() == component
     storage = creator.app.state.services.storage
-    sources = {item["path"].rsplit("/", 1)[-1]: storage.read_game_file(project["id"], item["path"]) for item in installed["files"]}
-    assert "export function mountMiniGameLobby" in sources["mini-game-lobby.js"]
-    assert "env(safe-area-inset-bottom)" in sources["mini-game-lobby.css"]
+    assert storage.read_game_file(pid, legacy_path) == legacy_source
+    for file in component["files"]:
+        assert storage.read_game_file(pid, f"ruojing-components/mini-game-lobby/1.2.0/{file['path']}") == file["content"]

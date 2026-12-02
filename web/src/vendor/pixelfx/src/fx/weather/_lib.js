@@ -34,22 +34,35 @@ export function clip(p, meta) {
   q.put = (sx, sy, c, a) => ok(sx, sy) && p.put(sx, sy, c, a);
   q.add = (sx, sy, c, k) => ok(sx, sy) && p.add(sx, sy, c, k);
   q.blendPx = (sx, sy, c, a) => ok(sx, sy) && p.blendPx(sx, sy, c, a);
-  q.glow = (x, y, r, c, k) => glow(q, B, x, y, r, c, k);
+  q.glow = (x, y, r, c, k) => glow(p, ok, B, x, y, r, c, k);
   return q;
 }
 
-// the painter's glow, with its box cut to the canvas first (big soft lights stay cheap)
-function glow(q, B, x, y, r, c, k) {
+// the painter's glow, with its box cut to the canvas first (big soft lights stay cheap). Written out instead of
+// q.light → q.add → ok → p.add per pixel: same cell, same clip test, same light arithmetic as Painter.add.
+function glow(p, ok, B, x, y, r, c, k) {
   if (r < 1 || k <= 0.004) return;
   const x0 = Math.max(B.x0, Math.floor(x - r)), x1 = Math.min(B.x1 - 1, Math.ceil(x + r));
   const y0 = Math.max(B.y0, Math.floor(y - r)), y1 = Math.min(B.y1 - 1, Math.ceil(y + r));
+  const tx = p.tx, ty = p.ty, cs = p.cs, sn = p.sn, fx = p.fx, W = p.w, H = p.h, OX = p.ox, OY = p.oy, L = p.L;
+  const lk = p.fade * p.lightK, cr = c & 255, cg = (c >>> 8) & 255, cb = (c >>> 16) & 255;
   for (let py = y0; py <= y1; py++) {
-    const dy = (py + 0.5 - y) / r;
+    const dy = (py + 0.5 - y) / r, ly = Math.floor(py) + 0.5;
     for (let px = x0; px <= x1; px++) {
       const dx = (px + 0.5 - x) / r, d = dx * dx + dy * dy;
       if (d >= 1) continue;
-      const f = 1 - Math.sqrt(d);
-      q.light(px, py, c, f * f * k);
+      const f = 1 - Math.sqrt(d), lx = Math.floor(px) + 0.5;
+      const sx = Math.floor(tx + lx * fx * cs - ly * sn), sy = Math.floor(ty + lx * fx * sn + ly * cs);
+      if (!ok(sx, sy)) continue;
+      const kk = f * f * k * lk;
+      if (kk <= 0.004) continue;
+      const ix = sx - OX, iy = sy - OY;
+      if (ix < 0 || iy < 0 || ix >= W || iy >= H) continue;
+      const i = iy * W + ix, v = L[i];
+      const rr = Math.min(255, (v & 255) + cr * kk) | 0;
+      const gg = Math.min(255, ((v >>> 8) & 255) + cg * kk) | 0;
+      const bb = Math.min(255, ((v >>> 16) & 255) + cb * kk) | 0;
+      L[i] = (255 << 24) | (bb << 16) | (gg << 8) | rr;
     }
   }
 }

@@ -7,7 +7,7 @@ from test_api import client
 
 
 def published(http, name):
-    pid = http.post("/api/examples/memory-match/remix").json()["id"]
+    pid = http.post("/api/examples/tile-stack/remix").json()["id"]
     post = http.post("/api/community/posts", json=dict(title=name, description=name, project_id=pid)).json()
     revision = http.app.state.services.storage.game_revision(pid)
     release_url = f"/api/community/posts/{post['id']}/releases"

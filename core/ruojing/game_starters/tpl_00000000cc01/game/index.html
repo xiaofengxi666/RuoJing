@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+  <title>岭上守站</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
+  <script>window.__ruojingReady = false;</script>
+  <script type="importmap">
+  { "imports": { "three": "./vendor/three/three.module.js", "three/addons/": "./vendor/three/addons/" } }
+  </script>
+</head>
+<body class="titled">
+  <div id="view"></div>
+  <div id="pad" aria-label="按住拖动移动守站人"></div>
+  <div id="stick" aria-hidden="true" hidden><i id="knob"></i></div>
+
+  <div id="hud" hidden>
+    <div class="topbar">
+      <button id="pause" class="round" type="button" aria-label="暂停" aria-pressed="false">Ⅱ</button>
+      <div class="station" aria-label="站房耐久">
+        <div class="label"><span>站房</span><b id="wave">第 1/8 波</b></div>
+        <div class="rail"><i id="station-fill"></i></div>
+      </div>
+      <div class="kills" aria-label="击退数"><span aria-hidden="true">✦</span><b id="kills">0</b></div>
+    </div>
+    <div id="boss-bar" hidden>
+      <span>石面山魈</span>
+      <div class="rail"><i id="boss-fill"></i></div>
+    </div>
+    <div id="guard-bar" aria-hidden="true"><i id="guard-fill"></i></div>
+    <div id="arrows" aria-hidden="true"></div>
+    <div id="floats" aria-hidden="true"></div>
+    <p id="banner" role="status" aria-live="polite"></p>
+    <p id="break" aria-live="polite" hidden></p>
+    <div class="xp" aria-label="等级与灵石">
+      <b id="level">Lv 1</b>
+      <div class="rail"><i id="xp-fill"></i></div>
+    </div>
+  </div>
+
+  <div id="picks" class="overlay" hidden>
+    <div class="panel">
+      <h2 id="pick-title">境界提升</h2>
+      <div id="pick-cards"></div>
+      <p class="small">战斗暂停中，点选一张或按 1 / 2 / 3</p>
+    </div>
+  </div>
+
+  <div id="title" class="overlay">
+    <div class="panel title-panel">
+      <p class="kicker">岭口缆车站 · 雾夜</p>
+      <h1 class="logo"><span>岭上</span><span>守站</span></h1>
+      <ul class="how">
+        <li><b>拖动</b>屏幕或 WASD / 方向键移动</li>
+        <li><b>靠近</b>妖物自动出刀，拾灵石升级选强化</li>
+        <li><b>守住</b>站房八波，红色符阵亮起处就是来袭方向</li>
+      </ul>
+      <button id="start" class="cta" type="button">守站</button>
+    </div>
+  </div>
+
+  <div id="pause-menu" class="overlay" hidden>
+    <div class="panel">
+      <h2>已暂停</h2>
+      <button id="again" class="cta" type="button">继续</button>
+      <button id="restart-run" class="ghost" type="button">重新开始</button>
+      <button id="quit" class="ghost" type="button">回到标题</button>
+    </div>
+  </div>
+
+  <div id="result" class="overlay" hidden>
+    <div class="panel">
+      <h2 id="result-title"></h2>
+      <div id="stars" role="img"></div>
+      <div id="result-lines"></div>
+      <p id="result-tip" class="small"></p>
+      <button id="restart" class="cta" type="button">再守一夜</button>
+    </div>
+  </div>
+
+  <div id="toggles">
+    <button id="sound" class="round" type="button" aria-label="音效" aria-pressed="true">♪</button>
+    <button id="music" class="round" type="button" aria-label="音乐" aria-pressed="true">♫</button>
+  </div>
+
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>

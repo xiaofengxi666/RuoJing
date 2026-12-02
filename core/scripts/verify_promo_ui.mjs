@@ -56,7 +56,7 @@ try {
   await send('Page.navigate', { url: base })
   await waitFor('document.readyState === "complete"')
   // 首页复制改造已由 verify_creation_delivery_ui 覆盖，这里直接复制示例并打开项目试玩页。
-  const project = await json('/api/examples/meteor-dodge/remix', 'POST')
+  const project = await json('/api/examples/fog-tide/remix', 'POST')
   await evaluate(`sessionStorage.setItem(${JSON.stringify('ruojing.session:' + base)},${JSON.stringify(token)});
     localStorage.setItem('ruojing.view','project');localStorage.setItem('ruojing.lastProject',${JSON.stringify(project.id)});localStorage.setItem('ruojing.tab','play')`)
   await send('Page.reload')
@@ -79,7 +79,7 @@ try {
 
   await click('.publish-promo summary')
   await evaluate(`(() => { const label=[...document.querySelectorAll('.promo-templates label')].find(el=>el.textContent.includes('竖版海报')); label.querySelector('input').click() })()`)
-  await fill('.promo-fields label:nth-of-type(2) input', '左右移动，躲开越来越快的流星。')
+  await fill('.promo-fields label:nth-of-type(2) input', '拖动选门扩编小队，冲破雾中尸潮。')
   await clickText('生成宣传图')
   await waitFor('document.querySelector(".promo-preview")?.naturalWidth === 1080 && document.querySelector(".promo-preview").naturalHeight === 1920', '竖版海报预览', 90000)
   assert.equal(await evaluate('document.querySelector(".promo-actions a[download]").getAttribute("download")'), `${project.id}-poster.png`)

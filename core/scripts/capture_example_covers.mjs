@@ -10,8 +10,9 @@ import { openBrowser, sleep } from './browser_probe.mjs'
 const root = fileURLToPath(new URL('../..', import.meta.url))
 const examples = path.join(root, 'core/ruojing/examples')
 const output = path.join(root, 'web/public/example-covers')
+const vendor = path.join(root, 'core/ruojing/engines/vendor')
 await mkdir(output, { recursive: true })
-const ids = ['tile-stack', 'swarm-survivor', 'merge-drop']
+const ids = ['tile-stack', 'fog-tide', 'merge-drop']
 const selected = process.argv.length > 3 ? process.argv.slice(3) : ids
 if (!selected.every(id => ids.includes(id))) throw Error('Unknown example: ' + selected.join(', '))
 const mime = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.webp': 'image/webp' }
@@ -20,8 +21,10 @@ const server = createServer(async (request, response) => {
   if (!ids.includes(id) || parts.some(part => part.startsWith('.'))) { response.writeHead(404).end(); return }
   try {
     const name = path.join(examples, id, 'game', parts.join('/') || 'index.html')
+    // Shared three.js builds live in core/ruojing/engines/vendor, the same fallback the app uses.
+    const data = await readFile(name).catch(error => parts[0] === 'vendor' ? readFile(path.join(vendor, ...parts.slice(1))) : Promise.reject(error))
     response.writeHead(200, { 'Content-Type': mime[path.extname(name)] || 'application/octet-stream' })
-    response.end(await readFile(name))
+    response.end(data)
   } catch { response.writeHead(404).end() }
 })
 
@@ -44,18 +47,13 @@ const scenes = {
     }
     await sleep(350)
   },
-  async 'swarm-survivor'(page) {
+  async 'fog-tide'(page) {
+    // Take the left lane, then run until the squad is shooting into the first full-width horde.
+    await page.send('Input.dispatchKeyEvent', { type: 'keyDown', code: 'ArrowLeft', key: 'ArrowLeft' })
+    await page.send('Input.dispatchKeyEvent', { type: 'keyUp', code: 'ArrowLeft', key: 'ArrowLeft' })
     await page.click('#start')
-    await page.waitFor("window.__ruojingInspect().phase === 'playing'")
-    // Walk a slow circle so the swarm strings out around the cat.
-    for (let n = 0; n < 40; n++) {
-      const key = ['ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp'][Math.floor(n / 10) % 4]
-      await page.send('Input.dispatchKeyEvent', { type: 'keyDown', code: key, key })
-      await sleep(180)
-      await page.send('Input.dispatchKeyEvent', { type: 'keyUp', code: key, key })
-      if (await page.evaluate("window.__ruojingInspect().phase === 'levelup'")) await page.evaluate("document.querySelector('#choices button')?.click()")
-    }
-    await page.waitFor("window.__ruojingInspect().phase === 'playing'")
+    await page.waitFor("window.__ruojingInspect().phase === 'run'")
+    await page.waitFor("window.__ruojingInspect().z >= 52", 'squad reaches the first horde', 20000)
   },
   async 'merge-drop'(page) {
     await page.click('#start')

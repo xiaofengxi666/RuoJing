@@ -6,7 +6,7 @@ import pytest
 
 from ruojing.benchmark import save
 from ruojing.web_quality_benchmark import (
-    SUITE, calibration, case_prompt, compare_choices, read_json, route_specs, rubric_pass, verified_scores,
+    SUITE, calibration, case_prompt, compare_choices, observed_choice, read_json, route_specs, rubric_pass, verified_scores,
 )
 
 from conftest import FakeModel, call, reply, tool_results
@@ -33,6 +33,26 @@ def test_quality_routes_require_real_choice_markers(tmp_path):
     save(tmp_path / "quality-routes.json", routes)
     with pytest.raises(ValueError, match="cargoShield"):
         route_specs(tmp_path, {"metric": "cargoShield"}, seed=55)
+
+
+def test_rooftop_choices_require_the_expected_route_at_delivery():
+    case = next(case for case in read_json(SUITE)["cases"] if case["id"] == "rooftop-platformer")
+    marker = dict(label="choice-result", area="progress", passed=True, step=0, actual=5)
+    ending = dict(label="deliver-letter", area="ending", passed=True, step=1)
+    state = dict(route="safe", delivered=True, deliveryTime=18)
+    record = dict(checks=[marker, ending], steps=[{}, {"observation": {"state": state}}])
+
+    assert "delivered=true" in case_prompt(case)
+    assert observed_choice(record, case, "B") == (18, "")
+    seconds, error = observed_choice(record, case, "A")
+    assert seconds == 18 and "express" in error
+    state.update(route="express", deliveryTime=15)
+    assert observed_choice(record, case, "A") == (15, "")
+    assert compare_choices([15, 18], case["relation"])
+    state["delivered"] = False
+    assert observed_choice(record, case, "A")[0] is None
+    ending["passed"] = False
+    assert observed_choice(record, case, "A")[0] is None
 
 
 def test_judge_requires_evidence_and_keeps_unverified_items():
@@ -138,7 +158,7 @@ def test_template_routing_on_generation_suite_and_theme_contrasts():
     from ruojing.web_quality_benchmark import routing_report
 
     report = routing_report(read_json(SUITE))
-    assert (report["correct"], report["total"]) == (22, 22), report["cases"]
+    assert (report["correct"], report["total"]) == (23, 23), report["cases"]
     assert report["matches"] == report["matching_cases"] == 12
     assert report["false_matches"] == 0
 

@@ -24,20 +24,20 @@ def read_url(url):
 
 def test_example_preview_does_not_create_a_project(creator):
     before = creator.app.state.services.storage.list_projects()
-    response = creator.get("/api/examples/meteor-dodge/preview")
+    response = creator.get("/api/examples/tile-stack/preview")
     assert response.status_code == 200
     url = response.json()["url"]
     assert b"<html" in read_url(url)
     assert b"TRIAL = false" in read_url(url.replace("index.html", "src/config.js"))
-    with urllib.request.urlopen(url.replace("index.html", "assets/horizon.webp"), timeout=5) as asset:
-        assert asset.headers.get_content_type() == "image/webp"
-        assert asset.read(12).endswith(b"WEBP")
+    with urllib.request.urlopen(url.replace("index.html", "style.css"), timeout=5) as asset:
+        assert asset.headers.get_content_type() == "text/css"
+        assert asset.read()
     assert creator.app.state.services.storage.list_projects() == before
-    assert creator.get("/api/examples/meteor-dodge/preview").json()["url"] == url
+    assert creator.get("/api/examples/tile-stack/preview").json()["url"] == url
 
 
 def test_loaded_snapshot_keeps_its_assets_after_source_edit(creator):
-    pid = creator.post("/api/examples/memory-match/remix").json()["id"]
+    pid = creator.post("/api/examples/tile-stack/remix").json()["id"]
     store = creator.app.state.services.storage
     store.write_game_file(pid, ".gitignore", "local-only")
     first = creator.get(f"/api/projects/{pid}/preview?snapshot=true").json()
@@ -88,7 +88,7 @@ def test_play_panel_freezes_only_the_browser_export_and_refreshes_after_rebuild(
 
 @pytest.mark.parametrize("scope", ["trial", "full"])
 def test_publication_contains_selected_build_and_deployment_instructions(creator, scope):
-    pid = creator.post("/api/examples/neon-breakout/remix").json()["id"]
+    pid = creator.post("/api/examples/fog-tide/remix").json()["id"]
     state = creator.get(f"/api/projects/{pid}/publication").json()
     assert state["trial"] and not state["issues"] and not state["accepted"]
     assert state["scope_issues"] == {"full": [], "trial": []}
@@ -113,7 +113,7 @@ def test_publication_contains_selected_build_and_deployment_instructions(creator
 
 @pytest.mark.parametrize(("broken", "intact"), [("trial", "full"), ("full", "trial")])
 def test_publication_reports_dependencies_for_each_scope_and_rechecks_on_download(creator, broken, intact):
-    pid = creator.post("/api/examples/memory-match/remix").json()["id"]
+    pid = creator.post("/api/examples/tile-stack/remix").json()["id"]
     store = creator.app.state.services.storage
     url = f"/api/projects/{pid}/publication"
     prefix = "trial/" if broken == "trial" else ""
@@ -148,7 +148,7 @@ def test_publication_reports_dependencies_for_each_scope_and_rechecks_on_downloa
 
 
 def test_publication_detects_missing_full_entry_and_paths_outside_the_site_package(creator):
-    pid = creator.post("/api/examples/memory-match/remix").json()["id"]
+    pid = creator.post("/api/examples/tile-stack/remix").json()["id"]
     store = creator.app.state.services.storage
     url = f"/api/projects/{pid}/publication"
     entry = store.read_game_file(pid, "index.html")
@@ -164,7 +164,7 @@ def test_publication_detects_missing_full_entry_and_paths_outside_the_site_packa
 
 
 def test_publication_requires_refresh_after_a_later_edit(creator):
-    pid = creator.post("/api/examples/meteor-dodge/remix").json()["id"]
+    pid = creator.post("/api/examples/merge-drop/remix").json()["id"]
     state = creator.get(f"/api/projects/{pid}/publication").json()
     creator.app.state.services.storage.write_game_file(pid, "src/config.js", "export const TRIAL = false; // later edit")
     response = creator.post(f"/api/projects/{pid}/publication/download", json=dict(

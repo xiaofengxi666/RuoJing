@@ -26,6 +26,8 @@ export const NODE_SPECS: Record<CanvasNodeType, NodeSpec> = {
   rule: { label: '规则', desc: '一条玩法规则：当…则…', input: true, output: true, width: 300 },
   note: { label: '便签', desc: '记录想法，不会同步到游戏', input: false, output: false, width: 240 },
   blockout: { label: '白膜场景', desc: 'AI 搭出灰模场景，逐个灰盒检索内置资产替换成成品', input: true, output: true, width: 320 },
+  component: { label: '游戏组件', desc: '已安装的 UI 组件：实时预览，直接调整挂载参数', input: false, output: true, width: 340 },
+  page: { label: '页面拼装', desc: '按屏幕尺寸摆放 UI 组件，生成页面布局代码', input: true, output: true, width: 340 },
 }
 export const NODE_TYPES = Object.keys(NODE_SPECS) as CanvasNodeType[]
 export const GENERATION_TYPES: CanvasGenerationType[] = ['image', 'text', 'video', 'model3d']
@@ -63,7 +65,7 @@ export function estimateHeight(node: CanvasNode) {
     const thumbnailHeight = node.type === 'level' && node.data.tilemap ? 110 : 0
     return HEADER_H + ports + 90 + thumbnailHeight + node.data.items.length * 40
   }
-  return HEADER_H + ports + ({ game: 170, rule: 170, note: 110, image: 420, text: 350, video: 460, model3d: 600, effect: 490, blockout: 230 } satisfies Partial<Record<CanvasNodeType, number>> as Record<string, number>)[node.type]
+  return HEADER_H + ports + ({ game: 170, rule: 170, note: 110, image: 420, text: 350, video: 460, model3d: 600, effect: 490, blockout: 230, component: 420, page: 420 } satisfies Partial<Record<CanvasNodeType, number>> as Record<string, number>)[node.type]
 }
 
 let counter = 0
@@ -88,6 +90,8 @@ export function defaultData<T extends CanvasNodeType>(type: T): CanvasNodeData[T
     rule: { when: '', then: '', enabled: true },
     note: { text: '' },
     blockout: { prompt: '', scene: null, library: '/asset-library/catalog.json', selected_slot: null },
+    component: { component_id: '', params: {} },
+    page: { slug: 'main', title: '', screen: { preset: 'phone-portrait', width: 375, height: 667 }, background: '#101018', slots: [], selected_slot: null, exported: null },
   }
   return structuredClone(data[type])
 }
@@ -134,6 +138,7 @@ export function connectionError(nodes: CanvasNode[], edges: CanvasEdge[], from: 
     if (!NODE_SPECS[source.type].output) return `「${NODE_SPECS[source.type].label}」不能作为连线起点`
     if ((target.type === 'entity' || target.type === 'level') && !isGenerationNode(source) && source.type !== 'effect') return '角色与关卡的参考输入接收素材节点'
     if (target.type === 'blockout' && !['text', 'image'].includes(source.type)) return '白膜场景接收文本或图片节点作为场景参考'
+    if (target.type === 'page' && source.type !== 'component') return '页面拼装接收游戏组件节点'
     if (!NODE_SPECS[target.type].input) return `「${NODE_SPECS[target.type].label}」不接收连线，请连到规则或游戏节点`
   }
   if (edges.some(e => e.from === from && e.to === to && (e.kind ?? 'legacy') === kind)) return '已经连接'
@@ -363,7 +368,7 @@ export function layoutDrafts(drafts: CanvasDraftNode[], edges: [number, number][
     const parents = edges.filter(([, b]) => b === index).map(([a]) => a)
     return parents.length ? 1 + Math.max(...parents.map(p => depth(p, new Set(seen)))) : 0
   }
-  const base: Record<CanvasNodeType, number> = { params: 0, entity: 0, level: 0, note: 0, rule: 1, game: 2, text: 0, image: 1, video: 2, model3d: 2, effect: 1, blockout: 2 }
+  const base: Record<CanvasNodeType, number> = { params: 0, entity: 0, level: 0, note: 0, rule: 1, game: 2, text: 0, image: 1, video: 2, model3d: 2, effect: 1, blockout: 2, component: 0, page: 1 }
   const columns = drafts.map((d, i) => d.type === 'game' ? -1 : Math.min(3, Math.max(base[d.type], depth(i))))
   const last = Math.max(1, ...columns) + 1
   const rows: Record<number, number> = {}
@@ -461,6 +466,18 @@ export function diffData(before: CanvasNodeData[CanvasNodeType], after: CanvasNo
     }
     if ((a.prompt ?? '') !== (b.prompt ?? '')) diffs.push({ kind: 'text', field: 'prompt', label: '场景描述', from: String(a.prompt ?? ''), to: String(b.prompt ?? '') })
     if (!same(a.scene ?? null, b.scene ?? null)) diffs.push({ kind: 'text', field: 'scene', label: '白膜场景', from: scene(a.scene), to: scene(b.scene) })
+  }
+  if ('component_id' in b) {
+    if (a.component_id !== b.component_id) diffs.push({ kind: 'text', field: 'component_id', label: '组件', from: String(a.component_id ?? ''), to: String(b.component_id ?? '') })
+    if (!same(a.params ?? {}, b.params ?? {})) diffs.push({ kind: 'text', field: 'params', label: '组件参数', from: JSON.stringify(a.params ?? {}), to: JSON.stringify(b.params ?? {}) })
+  }
+  if ('slots' in b && 'screen' in b) {
+    const screen = (v: unknown) => { const s = v as { width: number; height: number } | undefined; return s ? `${s.width}×${s.height}` : '' }
+    const slots = (v: unknown) => ((v as { name: string; component_id: string }[] | undefined) ?? []).map(s => `${s.name}(${s.component_id})`).join('、') || '无'
+    if (!same(a.screen, b.screen)) diffs.push({ kind: 'text', field: 'screen', label: '设计屏幕', from: screen(a.screen), to: screen(b.screen) })
+    if (!same(a.slots ?? [], b.slots ?? [])) diffs.push({ kind: 'text', field: 'slots', label: '页面布局', from: slots(a.slots), to: slots(b.slots) })
+    if (!same(a.exported ?? null, b.exported ?? null)) diffs.push({ kind: 'text', field: 'exported', label: '布局代码',
+      from: (a.exported as { path?: string } | null)?.path ?? '未生成', to: (b.exported as { path?: string } | null)?.path ?? '未生成' })
   }
   if (!same(a.structure ?? null, b.structure ?? null)) diffs.push({ kind: 'text', field: 'structure', label: '事件 / 条件 / 动作', from: a.structure ? JSON.stringify(a.structure) : '文字规则', to: b.structure ? JSON.stringify(b.structure) : '文字规则' })
   for (const field of Object.keys(TEXT_FIELDS)) {
@@ -612,6 +629,8 @@ export function nodeSummary(node: CanvasNode): string {
     : node.type === 'level' ? `${node.data.description}${node.data.tilemap ? ` · 图块地图 ${node.data.tilemap.cols}×${node.data.tilemap.rows}` : ''}`
     : node.type === 'game' ? `${node.data.summary} ${node.data.goal}`
     : node.type === 'blockout' ? `${node.data.prompt}${node.data.scene ? ` · 白膜 ${node.data.scene.slots.length} 个灰盒：${node.data.scene.slots.map(s => s.replacedWith ? `${s.label}→${s.replacedWith}` : s.label).join('、')}` : ' · 尚未生成白膜'}`
+    : node.type === 'component' ? `组件 ${node.data.component_id || '（未选择）'} · 参数 ${JSON.stringify(node.data.params)}`
+    : node.type === 'page' ? `${node.data.title || node.data.slug} · 屏幕 ${node.data.screen.width}×${node.data.screen.height} · ${node.data.slots.map(s => `${s.name}(${s.component_id}) @${Math.round(s.x)},${Math.round(s.y)} ${Math.round(s.width)}×${Math.round(s.height)}`).join('、') || '尚未摆放组件'}${node.data.exported ? ` · 已生成 ${node.data.exported.path}` : ''}`
     : String(d.description ?? d.text ?? '')
   return `[${NODE_SPECS[node.type].label}] ${node.name}：${[text.trim(), items].filter(Boolean).join('；')}`.slice(0, 400)
 }

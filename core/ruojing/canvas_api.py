@@ -40,11 +40,13 @@ from .canvas_source import game_tables, parameter_label, script_tables
 from .canvas_media import GENERATION_TYPES, GenerationData, ImageGenerationData, VideoGenerationData, ModelGenerationData
 from .pixel_effects import EffectOptions
 from .effect_composition import CUSTOM_EFFECT_ID, EffectComposition, EffectDraft
+from .page_layout import ComponentNodeData, PageNodeData, page_dir
 
 router = APIRouter(prefix="/api/projects/{pid}/canvas", tags=["canvas"])
 _lock = threading.RLock()
 
-NodeType = Literal["game", "params", "entity", "level", "rule", "note", "text", "image", "video", "model3d", "effect", "blockout"]
+NodeType = Literal["game", "params", "entity", "level", "rule", "note", "text", "image", "video", "model3d", "effect", "blockout",
+                   "component", "page"]
 ID = r"^[A-Za-z0-9_-]{1,48}$"
 DOC_LIMIT = 1_000_000
 SOURCE_BUDGET = 60_000
@@ -60,6 +62,7 @@ NODE_LABELS = {"game": "游戏", "params": "数值表", "entity": "角色 / 道�
 NODE_LABELS.update(text="文本生成", image="图片生成", video="视频生成", model3d="3D 生成")
 NODE_LABELS['effect'] = '特效'
 NODE_LABELS['blockout'] = '白膜场景'
+NODE_LABELS.update(component='游戏组件', page='页面拼装')
 
 
 # ---- 文档模型 -------------------------------------------------------------------------------------
@@ -333,7 +336,7 @@ class BlockoutData(Strict):
 DATA_MODELS: dict[str, type[BaseModel]] = {
     "game": GameData, "params": ParamsData, "entity": EntityData, "level": LevelData, "rule": RuleData, "note": NoteData,
     "text": GenerationData, "image": ImageGenerationData, "video": VideoGenerationData, "model3d": ModelGenerationData,
-    "effect": EffectData, "blockout": BlockoutData,
+    "effect": EffectData, "blockout": BlockoutData, "component": ComponentNodeData, "page": PageNodeData,
 }
 
 
@@ -880,6 +883,21 @@ def _node_brief(node: dict) -> str:
                 text += '；已保存资产与当前参数不同，请先在特效工作台重新保存，勿把旧图集当作当前效果'
         else:
             text += '；尚未保存特效资产，请先在特效工作台保存精灵图'
+    elif type_ == 'component':
+        params = json.dumps(data.get('params') or {}, ensure_ascii=False)
+        text = (f"游戏组件 {data.get('component_id') or '（未选择）'}，挂载参数（覆盖组件默认值）：{params}；"
+                "组件源码与接口见已安装组件清单")
+    elif type_ == 'page':
+        screen = data.get('screen') or {}
+        slots = data.get('slots') or []
+        parts = [f"{slot['name']}（{slot['component_id']}）位于 ({slot['x']:.0f}, {slot['y']:.0f}) 尺寸 {slot['width']:.0f}×{slot['height']:.0f}"
+                 for slot in slots]
+        text = f"页面 {data.get('title') or data.get('slug')}，设计屏幕 {screen.get('width')}×{screen.get('height')} px，" +             (f"{len(slots)} 个组件：" + '；'.join(parts) if parts else '尚未摆放组件')
+        if data.get('exported'):
+            text += (f"；布局代码已生成在 {data['exported']['path']}，在游戏中用其中的 mountPage(root, overrides) 挂载，"
+                     "overrides 按组件键传入 onStart 等回调")
+        else:
+            text += f"；尚未生成布局代码（生成后位于 {page_dir(data.get('slug') or 'main')}/page.js）"
     elif type_ == 'blockout':
         scene = data.get('scene') or {}
         slots = scene.get('slots') or []
@@ -1527,7 +1545,7 @@ def clean_nodes(raw_nodes: Any, texts: dict[str, str], limit: int = 24) -> list[
     """把模型输出整理成合法节点：未知字段丢弃、绑定逐个验证，坏节点跳过。"""
     nodes = []
     for index, raw in enumerate(raw_nodes if isinstance(raw_nodes, list) else []):
-        if not isinstance(raw, dict) or not isinstance(raw.get("type"), str) or raw["type"] not in DATA_MODELS or raw["type"] == "note":
+        if not isinstance(raw, dict) or not isinstance(raw.get("type"), str) or raw["type"] not in DATA_MODELS or raw["type"] in {"note", "component", "page"}:
             continue
         type_ = raw["type"]
         data = raw.get("data") if isinstance(raw.get("data"), dict) else {}

@@ -24,7 +24,7 @@ def test_office_preview_error_leaves_canvas_untouched(creator):
     assert creator.get(endpoint).json() == before
 
 
-def remix(creator, example="meteor-dodge"):
+def remix(creator, example="tile-stack"):
     return creator.post(f"/api/examples/{example}/remix").json()["id"]
 
 
@@ -312,13 +312,13 @@ def test_extract_with_model_validates_bindings(creator, anchor_project):
 
 
 def test_extract_falls_back_to_constant_scan(creator):
-    pid = remix(creator, "neon-breakout")
+    pid = remix(creator, "merge-drop")
     creator.app.state.services.model = FakeModel(lambda messages, tools: reply("抱歉，我无法处理"))
     result = creator.post(f"/api/projects/{pid}/canvas/extract").json()
     assert result["source"] == "scan" and result["warning"]
     assert result["nodes"][0]["type"] == "game"
     keys = {i["key"]: i for n in result["nodes"] for i in n["data"].get("items", [])}
-    assert keys["START_LIVES"]["value"] == 3 and keys["START_LIVES"]["binding"]["anchor"] == "const START_LIVES = 3"
+    assert keys["DANGER_TICKS"]["value"] == 75 and keys["DANGER_TICKS"]["binding"]["anchor"] == "export const DANGER_TICKS = 75"
     assert "TRIAL" not in keys
     assert all(edge[1] == 0 for edge in result["edges"])
 

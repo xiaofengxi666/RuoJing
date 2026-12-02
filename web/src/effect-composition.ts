@@ -34,6 +34,57 @@ export function newEffectComposition(): EffectComposition {
     layers: [newEffectLayer('particles', 'particles'), { ...newEffectLayer('ring', 'ring'), duration: .8, opacity: .65 }] }
 }
 
+/** 制作起点：每个模板是一份可直接播放、可继续逐层编辑的工程。图层 id 在模板内唯一，新建时原样使用。 */
+type LayerPatch = Partial<EffectLayer> & { type: EffectLayerType; id: string }
+const templateLayers = (...patches: LayerPatch[]) => patches.map(({ type, id, ...patch }) => ({ ...newEffectLayer(type, id), ...patch }))
+export const EFFECT_TEMPLATES = {
+  fireburst: { label: '火焰爆发', build: (): EffectComposition => ({ version: 1, name: '火焰爆发', dimension: '2d', style: 'smooth', duration: 1.6, loop: false,
+    layers: templateLayers(
+      { type: 'glow', id: 'charge', name: '蓄力光', start: 0, duration: .35, size: 6, end_size: 34, color: '#ffd166', end_color: '#ff7a1a' },
+      { type: 'glow', id: 'flash', name: '爆闪', start: .3, duration: .35, size: 20, end_size: 90, color: '#fff4d6', end_color: '#ff5a1f' },
+      { type: 'ring', id: 'shock', name: '冲击环', start: .32, duration: .6, size: 10, end_size: 100, color: '#ffd166', end_color: '#c8461a', opacity: .8 },
+      { type: 'particles', id: 'sparks', name: '火星', start: .32, duration: 1.1, count: 60, size: 4, end_size: 0, speed: 160, spread: 360, gravity: 90, color: '#ffe08a', end_color: '#ff4d1a' },
+      { type: 'particles', id: 'smoke', name: '余烟', start: .5, duration: 1.1, count: 18, size: 8, end_size: 22, speed: 35, spread: 140, direction: -90, gravity: -30, color: '#7a2410', end_color: '#2b1410', blend: 'normal', opacity: .45 },
+    ) }) },
+  frostring: { label: '冰霜护环', build: (): EffectComposition => ({ version: 1, name: '冰霜护环', dimension: '3d', style: 'smooth', duration: 2.4, loop: true,
+    layers: templateLayers(
+      { type: 'ring', id: 'outer', name: '外环', start: 0, duration: 2.4, size: 62, end_size: 66, rotation: 90, color: '#91d9e8', end_color: '#c5f6f8', opacity: .75 },
+      { type: 'arc', id: 'blade', name: '冰刃', start: 0, duration: 2.4, size: 52, end_size: 52, rotation: -180, color: '#c5f6f8', end_color: '#5ba3c1' },
+      { type: 'glow', id: 'core', name: '寒芯', start: 0, duration: 2.4, size: 26, end_size: 30, color: '#ffffff', end_color: '#5ba3c1', opacity: .7 },
+      { type: 'particles', id: 'snow', name: '冰屑', start: 0, duration: 2.4, count: 48, emission: 'continuous', size: 3, end_size: 1, speed: 40, spread: 360, gravity: -20, color: '#ffffff', end_color: '#91d9e8' },
+    ) }) },
+  thunder: { label: '雷霆一击', build: (): EffectComposition => ({ version: 1, name: '雷霆一击', dimension: '2d', style: 'smooth', duration: 1.4, loop: false,
+    layers: templateLayers(
+      { type: 'lightning', id: 'bolt', name: '主雷', start: .15, duration: .45, x: 0, y: -100, size: 60, end_size: 110, direction: 90, color: '#ffffff', end_color: '#8fd0ff' },
+      { type: 'lightning', id: 'fork', name: '分叉', start: .22, duration: .35, x: -10, y: -60, size: 56, end_size: 80, direction: 120, color: '#d4f2ff', end_color: '#4f8ff0', opacity: .7 },
+      { type: 'glow', id: 'impact', name: '落点光', start: .18, duration: .6, y: 10, size: 16, end_size: 70, color: '#ffffff', end_color: '#2f56c2' },
+      { type: 'ring', id: 'wave', name: '电环', start: .2, duration: .7, y: 10, size: 8, end_size: 90, color: '#8fd0ff', end_color: '#2f56c2', opacity: .7 },
+      { type: 'particles', id: 'sparks', name: '电火花', start: .2, duration: .9, y: 10, count: 40, size: 3, end_size: 0, speed: 150, spread: 180, direction: -90, gravity: 160, color: '#ffffff', end_color: '#4f8ff0' },
+    ) }) },
+  heal: { label: '治愈光环', build: (): EffectComposition => ({ version: 1, name: '治愈光环', dimension: '2d', style: 'smooth', duration: 2, loop: true,
+    layers: templateLayers(
+      { type: 'ring', id: 'ground', name: '地面光环', start: 0, duration: 1, y: 60, size: 10, end_size: 80, color: '#e4ffc0', end_color: '#56c46f', opacity: .7 },
+      { type: 'ring', id: 'ground2', name: '第二圈', start: 1, duration: 1, y: 60, size: 10, end_size: 80, color: '#e4ffc0', end_color: '#56c46f', opacity: .7 },
+      { type: 'glow', id: 'aura', name: '柔光', start: 0, duration: 2, y: 20, size: 50, end_size: 56, color: '#a6ec8a', end_color: '#2f8f55', opacity: .45 },
+      { type: 'particles', id: 'motes', name: '上浮光点', start: 0, duration: 2, y: 60, count: 40, emission: 'continuous', size: 3, end_size: 1, speed: 60, direction: -90, spread: 50, gravity: -10, color: '#ffffff', end_color: '#a6ec8a' },
+    ) }) },
+  pickup: { label: '星光拾取', build: (): EffectComposition => ({ version: 1, name: '星光拾取', dimension: '2d', style: 'pixel', duration: .9, loop: false,
+    layers: templateLayers(
+      { type: 'glow', id: 'pop', name: '闪光', start: 0, duration: .3, size: 12, end_size: 48, color: '#fffae5', end_color: '#e9bd78' },
+      { type: 'ring', id: 'ring', name: '光环', start: .02, duration: .45, size: 8, end_size: 70, color: '#ffe3a8', end_color: '#c58b5b' },
+      { type: 'particles', id: 'stars', name: '星点', start: .02, duration: .85, count: 24, size: 4, end_size: 0, speed: 120, spread: 360, gravity: 60, color: '#fffae5', end_color: '#e9bd78' },
+    ) }) },
+  portal: { label: '旋转传送门', build: (): EffectComposition => ({ version: 1, name: '旋转传送门', dimension: '3d', style: 'smooth', duration: 3, loop: true,
+    layers: templateLayers(
+      { type: 'ring', id: 'rim', name: '门框', start: 0, duration: 3, size: 64, end_size: 66, rotation: 60, color: '#b6a0e5', end_color: '#e2d1fa' },
+      { type: 'arc', id: 'swirl', name: '涡旋', start: 0, duration: 3, size: 44, end_size: 44, rotation: 240, color: '#e2d1fa', end_color: '#8970ba', opacity: .8 },
+      { type: 'arc', id: 'swirl2', name: '反向涡旋', start: 0, duration: 3, size: 30, end_size: 30, rotation: -300, color: '#fff6ff', end_color: '#594379', opacity: .7 },
+      { type: 'glow', id: 'void', name: '门心', start: 0, duration: 3, size: 40, end_size: 44, color: '#fff6ff', end_color: '#362349', opacity: .6 },
+      { type: 'particles', id: 'pull', name: '吸入光点', start: 0, duration: 3, count: 48, emission: 'continuous', size: 3, end_size: 1, speed: 30, spread: 360, gravity: 0, color: '#e2d1fa', end_color: '#8970ba' },
+    ) }) },
+} as const satisfies Record<string, { label: string; build: () => EffectComposition }>
+export type EffectTemplate = keyof typeof EFFECT_TEMPLATES
+
 /** Validate imported / stored projects before allocating any canvases or GPU objects. */
 export function readEffectComposition(raw: unknown): EffectComposition | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null

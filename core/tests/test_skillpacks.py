@@ -285,14 +285,15 @@ def test_craft_regression_sample_runs_against_shipped_game(tmp_path):
     from ruojing.playtesting import PlayScenario, run_scenario
 
     method = next(item for item in pack_skills() if item['id'] == 'craft-regression-route')
-    scenario = PlayScenario.model_validate_json(read_reference(method, 'assets/memory-pair.json'))
+    scenario = PlayScenario.model_validate_json(read_reference(method, 'assets/tile-tray.json'))
     browser = WebEngine(Settings(tmp_path / 'settings.json')).browser()
     if not browser:
         pytest.skip('需要已安装的 Chromium/Edge/Chrome')
-    root = ROOT.parent / 'examples' / 'memory-match' / 'game'
+    root = ROOT.parent / 'examples' / 'tile-stack' / 'game'
     result = asyncio.run(run_scenario(browser, root, tmp_path / 'evidence', scenario))
     assert result['ok'], result['errors']
-    assert [check['actual'] for check in result['checks']] == ['playing', 1, 0, 1]
+    assert [check['actual'] for check in result['checks'] if check['source'] == 'state'] == ['playing', 1, 1, 2]
+    assert [row['step'] for row in result['blocked_inputs']] == [2]
 
 
 def test_craft_skill_loads_on_demand_from_a_frozen_role_scoped_catalog(services):

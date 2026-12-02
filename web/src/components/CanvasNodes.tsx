@@ -2,7 +2,7 @@ import { lazy, memo, Suspense, useEffect, useRef, useState } from 'react'
 import CanvasRuleEditor from './CanvasRuleEditor'
 import { recipeText } from '../canvas-design'
 import type { ReactNode } from 'react'
-import { Box, Boxes, ChevronDown, ChevronRight, Flag, Gamepad2, Image, Link2, LoaderCircle, Map as MapIcon, Plus, ScrollText, Settings2, SlidersHorizontal, Sparkles, StickyNote, Trash2, Type, Users, Video, X } from 'lucide-react'
+import { Box, Boxes, ChevronDown, ChevronRight, Flag, Gamepad2, Image, LayoutTemplate, Link2, LoaderCircle, Map as MapIcon, Plus, Puzzle, ScrollText, Settings2, SlidersHorizontal, Sparkles, StickyNote, Trash2, Type, Users, Video, X } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { bindingText, NODE_SPECS, nodePorts, hasPorts, hasItems, isGenerationNode, newItem } from '../canvas'
 import GenerationNodeContent from './CanvasGenerationNodes'
@@ -13,15 +13,18 @@ import type { CanvasEdge, CanvasItem, CanvasNode, CanvasNodeData, CanvasNodeType
 import { drawTilemap, TILE_PX } from './tilemap-render'
 
 const EffectNodeContent = lazy(() => import('./CanvasEffectNode'))
+const ComponentNodeContent = lazy(() => import('./ComponentNode').then(m => ({ default: m.ComponentNodeContent })))
+const PageNodeContent = lazy(() => import('./ComponentNode').then(m => ({ default: m.PageNodeContent })))
 
 export const NODE_ICONS: Record<CanvasNodeType, LucideIcon> = {
   game: Gamepad2, params: SlidersHorizontal, entity: Users, level: MapIcon, rule: ScrollText, note: StickyNote,
-  image: Image, text: Type, video: Video, model3d: Box, effect: Sparkles, blockout: Boxes,
+  image: Image, text: Type, video: Video, model3d: Box, effect: Sparkles, blockout: Boxes, component: Puzzle, page: LayoutTemplate,
 }
 export const NODE_GROUPS: { label: string; types: CanvasNodeType[] }[] = [
   { label: '创作', types: ['image', 'text', 'video', 'model3d', 'effect', 'blockout'] },
   { label: '数值', types: ['params', 'entity', 'level'] },
   { label: '玩法', types: ['rule', 'game'] },
+  { label: '界面', types: ['component', 'page'] },
   { label: '其他', types: ['note'] },
 ]
 
@@ -160,6 +163,8 @@ export function NodeFields({ node, nodes, set }: { node: CanvasNode; nodes?: Can
       <label className="cv-check"><input type="checkbox" checked={node.data.enabled} onChange={e => set({ enabled: e.target.checked })} />启用这条规则</label>
     </>
     case 'blockout': return <BlockoutNodeContent node={node} set={set} />
+    case 'component': return <Suspense fallback={<p className="cv-hint">正在加载组件…</p>}><ComponentNodeContent node={node} set={set} /></Suspense>
+    case 'page': return <Suspense fallback={<p className="cv-hint">正在加载页面…</p>}><PageNodeContent node={node} /></Suspense>
     case 'note': return <textarea className="cv-note-text" rows={4} maxLength={3000} value={node.data.text} placeholder="写点什么…" onChange={e => set({ text: e.target.value }, 'text')} />
     case 'params': return <Items items={node.data.items} before={node.synced?.items} set={items => set({ items }, 'items')} />
     default: return <>
@@ -220,12 +225,14 @@ function NodeSummary({ node }: { node: CanvasNode }) {
       <p className="cv-summary-meta">{slots.length ? `${slots.length} 个灰盒 · 已替换 ${replaced}` : '尚未生成白膜'}</p>
     </>
   }
+  if (node.type === 'component') return <Suspense fallback={<p className="cv-hint">正在加载组件…</p>}><ComponentNodeContent node={node} /></Suspense>
+  if (node.type === 'page') return <Suspense fallback={<p className="cv-hint">正在加载页面…</p>}><PageNodeContent node={node} /></Suspense>
   return <p className="cv-summary-text">{node.data.text || '记录设计想法'}</p>
 }
 
 export const NodeCard = memo(function NodeCard({ node, related, nodes, suggestion, execution, verification, selected, dirty, inputLinked, outputLinked, connection, connectionReason, edgeKind, detail, proposed, runState, productionBusy, actions, measure }: Props) {
   const generation = isGenerationNode(node)
-  const media = useMediaNode(generation || node.type === 'blockout' ? node.id : null)
+  const media = useMediaNode(generation || node.type === 'blockout' || node.type === 'page' ? node.id : null)
   const job = generation ? media?.job : undefined
   const stale = generation && media?.provenance?.stale
   const set = (patch: Partial<CanvasNodeData[CanvasNodeType]>, key?: string) => actions.set(node.id, patch, key)
@@ -293,6 +300,7 @@ export const NodeCard = memo(function NodeCard({ node, related, nodes, suggestio
       {verification && <button className={`cv-node-verification ${verification}`} onPointerDown={e => e.stopPropagation()} onClick={inspect}>{{ passed:'当前版本试玩通过', failed:'试玩发现问题', stale:'试玩证据已过期', unverified:'当前版本未验证' }[verification]}</button>}
       {(detail !== 'overview' || mapAction) && <div className="cv-node-summary-foot"><span>{node.exec?.group || spec.label}</span>
         {mapAction && <button className="cv-map-edit" type="button" onPointerDown={e => e.stopPropagation()} onClick={() => actions.openMap(node.id)}>{mapAction}</button>}
+        {node.type === 'page' && <button className="cv-map-edit" type="button" onPointerDown={e => e.stopPropagation()} onClick={() => media?.openWorkbench(node.id)}>拼装编辑器</button>}
         {node.type === 'blockout' && detail !== 'full' && <button className="cv-map-edit" type="button" onPointerDown={e => e.stopPropagation()} onClick={() => media?.openWorkbench(node.id)}>{node.data.scene?.slots.length ? '打开工作台' : '生成白膜'}</button>}
         {detail !== 'overview' && <button type="button" onPointerDown={e => e.stopPropagation()} onClick={inspect}>编辑详情</button>}</div>}
       {node.type === 'game' && !node.collapsed && detail !== 'overview' && <div className="cv-game-production">

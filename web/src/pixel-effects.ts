@@ -16,6 +16,8 @@ import bladeCombo from './effects/blade-combo.ts'
 import constellationSeal from './effects/constellation-seal.ts'
 import misprintImpact from './effects/misprint-impact.ts'
 import leafCurrent from './effects/leaf-current.ts'
+import chainLightning from './effects/chain-lightning.ts'
+import healingSpring from './effects/healing-spring.ts'
 import { PITCH, canRender3D, create3DFx, type Effect3DModule } from './effects-3d.ts'
 import astralOrb from './effects/3d/astral-orb.ts'
 import galeTornado from './effects/3d/gale-tornado.ts'
@@ -30,6 +32,8 @@ import ultimateCombo from './effects/3d/ultimate-combo.ts'
 import siderealTransit from './effects/3d/sidereal-transit.ts'
 import bassQuake from './effects/3d/bass-quake.ts'
 import tideLotus from './effects/3d/tide-lotus.ts'
+import arrowRain from './effects/3d/arrow-rain.ts'
+import magmaVortex from './effects/3d/magma-vortex.ts'
 import { isSmallMagicPreset, SMALL_MAGIC_SOURCE, SPELL_EFFECTS } from './effects/3d/small-magic/index.ts'
 import type { EffectComposition } from './effect-composition.ts'
 
@@ -81,6 +85,10 @@ export const EFFECTS_2D: Smooth2DEffect[] = [
     description: '青红两色沿出手方向错开，墨色网点托出一道亮黄折线。命中时定格两帧，碎色片随后飞散。适合格挡反击或破防，套色与节奏参考《绝区零》。' },
   { id: 'ruojing/leaf-current', name: '回风游叶', category: '魔法', kind: '2d', module: leafCurrent, own: true, previewTime: .8,
     description: '两束薄如笔锋的风带盘旋上升，青叶和金叶沿风带翻面，叶脉时隐时现。可循环叠在角色身上表示风属性增益，元素表现参考《原神》。' },
+  { id: 'ruojing/chain-lightning', name: '连锁雷击', category: '战斗', kind: '2d', module: chainLightning, own: true, previewTime: .4,
+    description: '施法点亮起电光，闪电依次跳过四个目标，每跳一次都闪出白光、荡开电环并溅出火花，折线逐帧抖动后闪烁着淡去。适合连锁闪电、弹射攻击与群体伤害；锚点在施法点，目标在右侧，镜像后向左跳。' },
+  { id: 'ruojing/healing-spring', name: '治愈泉涌', category: '魔法', kind: '2d', module: healingSpring, own: true,
+    description: '脚下两圈光环交替扩开，柔光自地面升起，光点螺旋上浮，十字光标随之升起淡出。可循环叠在角色身上表示持续回复、治疗区域或复活读条。' },
 ]
 export const EFFECTS_3D: Stage3DEffect[] = [
   { id: 'ruojing/astral-orb', name: '星轨法球', category: '魔法', kind: '3d', module: astralOrb, own: true,
@@ -110,6 +118,10 @@ export const EFFECTS_3D: Stage3DEffect[] = [
     description: '八角振膜先轻击一拍，第二拍向上猛弹，荧光绿和玫红音柱沿地面错落掀起。两次命中分别触发轻重反馈，节拍和网印色块参考《绝区零》。' },
   { id: 'ruojing/tide-lotus', name: '潮生莲华', category: '魔法', kind: '3d', module: tideLotus, own: true, previewTime: 1.13,
     description: '水珠从地面升起，外层八瓣先向四周铺开，内层六瓣托起金色水滴。花心亮起时水滴跃出，两道涟漪随后扩散。水元素的通透感参考《原神》。' },
+  { id: 'ruojing/arrow-rain', name: '星矢箭雨', category: '战斗', kind: '3d', module: arrowRain, own: true, previewTime: 1.4,
+    description: '落点亮起六角法阵并越转越快，七支光矢自左上方接连钉入阵内，每支荡开一圈冲击环；最后一支粗大的终结光矢落在阵心，白光炸开、火花四溅。适合箭雨、范围压制与远程大招，共四次命中。锚点在法阵中心。' },
+  { id: 'ruojing/magma-vortex', name: '熔核漩涡', category: '环境', kind: '3d', module: magmaVortex, own: true,
+    description: '一摊熔岩绕中心旋转，暗色冷却壳在亮橙岩浆上漂移，热流自中心升起，火星沿螺旋盘旋上升；外圈焦黑的裂纹环随热度明暗。适合岩浆陷阱、火山地带与持续灼烧区域。' },
 ]
 // 特效训练场里可释放的招式：带命中时刻的 3D 攻击特效，先列演示页原有的四招，快捷键依次为 1、2、3……
 const ARENA_FIRST = [energyBolt, thunderSlash, skyMeteor, ultimateCombo]

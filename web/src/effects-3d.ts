@@ -253,8 +253,11 @@ export class Glows {
   /** size 为光点直径（世界单位）。 */
   add(x: number, y: number, z: number, size: number, [r, g, b]: RGB, alpha: number) {
     if (alpha <= .002 || size <= 0 || this.used >= this.capacity) return
-    const i = this.used++
-    this.position.set([x, y, z], i * 3); this.color.set([r / 255, g / 255, b / 255, Math.min(alpha, 1)], i * 4); this.size[i] = size
+    // 直接写入缓冲，不为每个光点临时分配数组：粒子多的特效每帧要调用上百次
+    const i = this.used++, p = i * 3, c = i * 4, { position, color } = this
+    position[p] = x; position[p + 1] = y; position[p + 2] = z
+    color[c] = r / 255; color[c + 1] = g / 255; color[c + 2] = b / 255; color[c + 3] = Math.min(alpha, 1)
+    this.size[i] = size
   }
   end() {
     const { geometry } = this.points
@@ -317,10 +320,13 @@ export class Streaks {
   /** 由 tail 到 head 的一道光条，width 为头部宽度（世界单位）。 */
   add(head: [number, number, number], tail: [number, number, number], width: number, [r, g, b]: RGB, alpha: number) {
     if (alpha <= .002 || width <= 0 || this.used >= this.capacity) return
-    const i = this.used++
+    const i = this.used++, a = Math.min(alpha, 1)
     for (let k = 0; k < 4; k++) {
-      const v = i * 4 + k
-      this.head.set(head, v * 3); this.tail.set(tail, v * 3); this.color.set([r / 255, g / 255, b / 255, Math.min(alpha, 1)], v * 4); this.width[v] = width
+      const v = i * 4 + k, p = v * 3, c = v * 4
+      this.head[p] = head[0]; this.head[p + 1] = head[1]; this.head[p + 2] = head[2]
+      this.tail[p] = tail[0]; this.tail[p + 1] = tail[1]; this.tail[p + 2] = tail[2]
+      this.color[c] = r / 255; this.color[c + 1] = g / 255; this.color[c + 2] = b / 255; this.color[c + 3] = a
+      this.width[v] = width
     }
   }
   end() {

@@ -1,0 +1,120 @@
+{
+  "name": "摇杆拖到北面守住首波，原地不动后站房失守",
+  "device": "mobile",
+  "steps": [
+    {
+      "action": "touch",
+      "label": "守站",
+      "selector": "#start",
+      "expect": {
+        "area": "start",
+        "path": "phase",
+        "value": "fight"
+      }
+    },
+    {
+      "action": "touch",
+      "label": "摇杆拖向右上",
+      "selector": "#pad",
+      "end_x": 255,
+      "end_y": 362,
+      "duration_ms": 900,
+      "expect": {
+        "area": "controls",
+        "path": "guardX",
+        "operator": "greater_than",
+        "value": 2
+      }
+    },
+    {
+      "action": "touch",
+      "label": "摇杆拖向左上，绕到站房北面",
+      "selector": "#pad",
+      "end_x": 135,
+      "end_y": 362,
+      "duration_ms": 900,
+      "expect": {
+        "area": "controls",
+        "path": "guardZ",
+        "operator": "less_than",
+        "value": -2
+      }
+    },
+    {
+      "action": "wait",
+      "label": "自动出刀砍倒北面来的小妖",
+      "duration_ms": 7000,
+      "capture": true,
+      "expect": {
+        "area": "progress",
+        "path": "kills",
+        "operator": "greater_than",
+        "value": 6
+      }
+    },
+    {
+      "action": "touch",
+      "label": "摇杆拖向上方捡灵石，升到 2 级",
+      "selector": "#pad",
+      "end_x": 195,
+      "end_y": 342,
+      "duration_ms": 900,
+      "capture": true,
+      "expect": {
+        "area": "progress",
+        "path": "picking",
+        "value": true
+      }
+    },
+    {
+      "action": "touch",
+      "label": "点第二张强化卡",
+      "selector": "#pick-1",
+      "expect": {
+        "area": "controls",
+        "path": "picks",
+        "value": 1
+      }
+    },
+    {
+      "action": "wait",
+      "label": "松手不动，另一侧的小妖啃垮站房",
+      "duration_ms": 40000,
+      "expect": {
+        "area": "ending",
+        "path": "phase",
+        "value": "lost"
+      }
+    },
+    {
+      "action": "inspect",
+      "label": "结算页写明站房失守",
+      "capture": true,
+      "expect": {
+        "area": "ending",
+        "source": "text",
+        "operator": "contains",
+        "value": "站房失守"
+      }
+    },
+    {
+      "action": "touch",
+      "label": "再守一夜",
+      "selector": "#restart",
+      "expect": {
+        "area": "restart",
+        "path": "phase",
+        "value": "fight"
+      }
+    },
+    {
+      "action": "inspect",
+      "label": "重开回到第一波",
+      "expect": {
+        "area": "restart",
+        "path": "wave",
+        "value": 1
+      }
+    }
+  ]
+}

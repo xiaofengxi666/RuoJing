@@ -430,6 +430,12 @@ export const api = {
     request<{ component: InstalledGameComponent; items: InstalledGameComponent[] }>('POST', `/api/projects/${enc(pid)}/components`, { component, effect_asset_ids }),
   removeGameComponent: (pid: string, id: string) =>
     request<{ items: InstalledGameComponent[] }>('DELETE', `/api/projects/${enc(pid)}/components/${enc(id)}`),
+  previewGameComponent: (pid: string, id: string, params: import('./types').ComponentParamValues, signal?: AbortSignal, size?: { width: number; height: number }) =>
+    request<{ url: string }>('POST', `/api/projects/${enc(pid)}/components/${enc(id)}/preview`, { params, ...size }, signal),
+  previewPage: (pid: string, layout: import('./types').PageLayout, signal?: AbortSignal) =>
+    request<{ url: string }>('POST', `/api/projects/${enc(pid)}/pages/preview`, { layout }, signal),
+  exportPage: (pid: string, body: { layout: import('./types').PageLayout; revisions: Record<string, string>; overwrite: boolean }) =>
+    request<import('./types').PageExportResult>('POST', `/api/projects/${enc(pid)}/pages/export`, body),
   canvas: (pid: string) => request<{ doc: CanvasDoc | null; revision: string | null }>('GET', `/api/projects/${enc(pid)}/canvas`),
   canvasGenerations: (pid: string) => request<import('./types').CanvasGenerationJob[]>('GET', `/api/projects/${enc(pid)}/canvas/generations`),
   canvasGenerationState: (pid: string, since?: string) => request<import('./types').CanvasGenerationState>('GET', `/api/projects/${enc(pid)}/canvas/generations/state${since ? `?since=${enc(since)}` : ''}`),

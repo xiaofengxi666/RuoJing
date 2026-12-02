@@ -39,6 +39,38 @@
       "port": 8793
     },
     {
+      "name": "meadow-preview",
+      "runtimeExecutable": "python",
+      "runtimeArgs": [
+        "-c",
+        "import http.server, os; G=os.path.abspath('core/ruojing/game_starters/tpl_00000000ead0/game'); V=os.path.abspath('core/ruojing/engines/vendor');\nclass H(http.server.SimpleHTTPRequestHandler):\n  def translate_path(self, p):\n    p=p.split('?')[0]\n    if p.startswith('/vendor/'): return os.path.join(V, p[len('/vendor/'):].replace('/', os.sep))\n    return os.path.join(G, p.lstrip('/').replace('/', os.sep)) if p!='/' else os.path.join(G,'index.html')\n  def end_headers(self): self.send_header('Cache-Control','no-store'); super().end_headers()\nH.extensions_map['.js']='text/javascript'\nH.extensions_map['.glb']='model/gltf-binary'\nhttp.server.ThreadingHTTPServer(('127.0.0.1',8797),H).serve_forever()"
+      ],
+      "port": 8797
+    },
+    {
+      "name": "smallmagic-ref",
+      "runtimeExecutable": "python",
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "8798",
+        "--bind",
+        "127.0.0.1",
+        "--directory",
+        "D:/比赛/Small-Magic-2.2.1"
+      ],
+      "port": 8798
+    },
+    {
+      "name": "guard-preview",
+      "runtimeExecutable": "python",
+      "runtimeArgs": [
+        "-c",
+        "import http.server, os; G=os.path.abspath('core/ruojing/game_starters/tpl_00000000cc01/game'); V=os.path.abspath('core/ruojing/engines/vendor');\nclass H(http.server.SimpleHTTPRequestHandler):\n  def translate_path(self, p):\n    p=p.split('?')[0]\n    if p.startswith('/vendor/three/three.') or p=='/vendor/three/LICENSE': return os.path.join(V, p[len('/vendor/'):])\n    return os.path.join(G, p.lstrip('/').replace('/', os.sep)) if p!='/' else os.path.join(G,'index.html')\n  def end_headers(self): self.send_header('Cache-Control','no-store'); super().end_headers()\nH.extensions_map['.js']='text/javascript'\nhttp.server.ThreadingHTTPServer(('127.0.0.1',8796),H).serve_forever()"
+      ],
+      "port": 8796
+    },
+    {
       "name": "core-ui-check",
       "runtimeExecutable": "python",
       "runtimeArgs": [
@@ -123,6 +155,15 @@
         "import subprocess; subprocess.run('npx vite --port 5183 --host 127.0.0.1', shell=True, cwd='web')"
       ],
       "port": 5183
+    },
+    {
+      "name": "blockout-core",
+      "runtimeExecutable": ".venv/Scripts/python.exe",
+      "runtimeArgs": [
+        "-c",
+        "import os, sys, tempfile; os.environ['RUOJING_HOME'] = tempfile.mkdtemp(prefix='ruojing-blockout-'); os.environ['RUOJING_WEB_DIST'] = r'C:/Users/xfx/AppData/Local/Temp/ruojing-blockout-dist'; sys.path.insert(0, 'core'); import uvicorn; uvicorn.run('ruojing.app:app', host='127.0.0.1', port=8811)"
+      ],
+      "port": 8811
     }
   ]
 }

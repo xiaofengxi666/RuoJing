@@ -437,7 +437,6 @@ export default function HomePage({ projects, busy, onStart, onOpenProject, onPro
 
   return (
     <section className="home">
-      <ExampleShelf busy={busy} onCreated={onExampleCreated} />
       <HomeHero inputRef={input} expandedSettings={advanced} mascot={<Mascot
         pick={skill ? { key: `skill:${skill.id}`, line: `「${skill.name}」，好眼光！我记住啦～` } : starter ? { key: `starter:${starter.id}`, line: starter.cheer } : null}
         draft={prompt} ready={canSend} launching={launched && busy}
@@ -582,6 +581,7 @@ export default function HomePage({ projects, busy, onStart, onOpenProject, onPro
         )}
       </div>
       </HomeHero>
+      <ExampleShelf busy={busy} onCreated={onExampleCreated} />
       <TemplateShelf busy={busy} onCreated={onExampleCreated} />
 
       <section className="home-professional" hidden={!advanced} aria-label="专业创作工具">

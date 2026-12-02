@@ -71,12 +71,18 @@ export class Painter {
     if (!c || a <= 0.004) return;
     const x = sx - this.ox, y = sy - this.oy;
     if (x < 0 || y < 0 || x >= this.w || y >= this.h) return;
-    const i = y * this.w + x, d = this.C[i], da = (d >>> 24) / 255, oa = a + da * (1 - a), k = a / oa;
-    const ch = (s) => ((((c >>> s) & 255) * k + ((d >>> s) & 255) * (1 - k)) & 255);
-    this.C[i] = (((oa * 255) & 255) << 24) | (ch(16) << 16) | (ch(8) << 8) | ch(0);
+    const i = y * this.w + x, d = this.C[i], da = (d >>> 24) / 255, oa = a + da * (1 - a), k = a / oa, j = 1 - k;
+    // channels written out instead of a per-pixel closure; same arithmetic per channel
+    const b = (((c >>> 16) & 255) * k + ((d >>> 16) & 255) * j) & 255;
+    const g = (((c >>> 8) & 255) * k + ((d >>> 8) & 255) * j) & 255;
+    const r = ((c & 255) * k + (d & 255) * j) & 255;
+    this.C[i] = (((oa * 255) & 255) << 24) | (b << 16) | (g << 8) | r;
   }
   /** Translucent pixel at a local point. */
-  blend(x, y, c, a) { this.blendPx(this.cellX(x, y), this.cellY(x, y), c, a); }
+  blend(x, y, c, a) {
+    const lx = Math.floor(x) + 0.5, ly = Math.floor(y) + 0.5;
+    this.blendPx(Math.floor(this.tx + lx * this.fx * this.cs - ly * this.sn), Math.floor(this.ty + lx * this.fx * this.sn + ly * this.cs), c, a);
+  }
   /** A translucent disc: puffs of smoke, vapour, dust. c and a may be functions of (d: 0 center..1 rim, angle). */
   disc(cx, cy, r, c, a) {
     if (r < 0.5) return this.blend(cx, cy, call(c, 0, 0), call(a, 0, 0));
@@ -94,12 +100,24 @@ export class Painter {
   }
 
   // ---- pixels
+  // px / dot / light are the hottest calls: cellX + cellY inlined so the cell center is floored once, with the
+  // same expressions as toX / toY. They still go through put / add, so clipping wrappers keep working.
   /** One opaque pixel. */
-  px(x, y, c) { this.put(this.cellX(x, y), this.cellY(x, y), c, 1); }
+  px(x, y, c) {
+    const lx = Math.floor(x) + 0.5, ly = Math.floor(y) + 0.5;
+    this.put(Math.floor(this.tx + lx * this.fx * this.cs - ly * this.sn), Math.floor(this.ty + lx * this.fx * this.sn + ly * this.cs), c, 1);
+  }
   /** One pixel at alpha a (0..1), faded by ordered dither. */
-  dot(x, y, c, a = 1) { if (a > 0) this.put(this.cellX(x, y), this.cellY(x, y), c, a); }
+  dot(x, y, c, a = 1) {
+    if (!(a > 0)) return;
+    const lx = Math.floor(x) + 0.5, ly = Math.floor(y) + 0.5;
+    this.put(Math.floor(this.tx + lx * this.fx * this.cs - ly * this.sn), Math.floor(this.ty + lx * this.fx * this.sn + ly * this.cs), c, a);
+  }
   /** Add light to one pixel. */
-  light(x, y, c, k = 1) { this.add(this.cellX(x, y), this.cellY(x, y), c, k); }
+  light(x, y, c, k = 1) {
+    const lx = Math.floor(x) + 0.5, ly = Math.floor(y) + 0.5;
+    this.add(Math.floor(this.tx + lx * this.fx * this.cs - ly * this.sn), Math.floor(this.ty + lx * this.fx * this.sn + ly * this.cs), c, k);
+  }
 
   /**
    * Visit every screen pixel whose center falls in the local box [x0, x1] x [y0, y1], with that center in
@@ -126,12 +144,49 @@ export class Painter {
    */
   shade(x0, y0, x1, y1, fn) {
     const o = OUT;
-    this.each(x0, y0, x1, y1, (lx, ly, sx, sy) => {
-      o.c = 0; o.a = 1; o.l = 0; o.k = 0;
-      const c = fn(lx, ly, o) || o.c;
-      if (c) this.put(sx, sy, c, o.a);
-      if (o.k > 0) this.add(sx, sy, o.l || c, o.k);
-    });
+    // A clipping wrapper (weather's clip()) replaces put/add: keep calling them so its bounds still apply.
+    if (this.put !== PUT || this.add !== ADD) {
+      this.each(x0, y0, x1, y1, (lx, ly, sx, sy) => {
+        o.c = 0; o.a = 1; o.l = 0; o.k = 0;
+        const c = fn(lx, ly, o) || o.c;
+        if (c) this.put(sx, sy, c, o.a);
+        if (o.k > 0) this.add(sx, sy, o.l || c, o.k);
+      });
+      return;
+    }
+    // Fast path: each() + put() + add() written out in one loop. The box is already clamped to the frame, so
+    // put/add's bounds checks always pass; every value is computed with the same expressions as before.
+    let ax = Infinity, bx = -Infinity, ay = Infinity, by = -Infinity;
+    for (let q = 0; q < 4; q++) {
+      const x = q & 1 ? x1 : x0, y = q & 2 ? y1 : y0, sx = this.toX(x, y), sy = this.toY(x, y);
+      if (sx < ax) ax = sx; if (sx > bx) bx = sx; if (sy < ay) ay = sy; if (sy > by) by = sy;
+    }
+    const W = this.w, OX = this.ox, OY = this.oy, C = this.C, L = this.L, fade = this.fade, lk = this.fade * this.lightK;
+    const tx = this.tx, ty = this.ty, cs = this.cs, sn = this.sn, fx = this.fx;
+    const sx0 = Math.max(Math.floor(ax), OX), sx1 = Math.min(Math.ceil(bx), OX + W - 1);
+    const sy0 = Math.max(Math.floor(ay), OY), sy1 = Math.min(Math.ceil(by), OY + this.h - 1);
+    for (let sy = sy0; sy <= sy1; sy++) {
+      const cy = sy + 0.5, dy = cy - ty, row = (sy - OY) * W - OX;
+      for (let sx = sx0; sx <= sx1; sx++) {
+        const dx = sx + 0.5 - tx;
+        o.c = 0; o.a = 1; o.l = 0; o.k = 0;
+        const c = fn((dx * cs + dy * sn) * fx, -dx * sn + dy * cs, o) || o.c;
+        if (c) {
+          const a = o.a * fade;
+          if (!(a < 1 && a <= BAYER[((sy & 3) << 2) | (sx & 3)])) C[row + sx] = c;
+        }
+        if (o.k > 0) {
+          const k = o.k * lk;
+          if (!(k <= 0.004)) {
+            const lc = o.l || c, i = row + sx, d = L[i];
+            const r = Math.min(255, (d & 255) + (lc & 255) * k) | 0;
+            const g = Math.min(255, ((d >>> 8) & 255) + ((lc >>> 8) & 255) * k) | 0;
+            const b = Math.min(255, ((d >>> 16) & 255) + ((lc >>> 16) & 255) * k) | 0;
+            L[i] = (255 << 24) | (b << 16) | (g << 8) | r;
+          }
+        }
+      }
+    }
   }
 
   // ---- shapes. Colors (c) and alphas (a) can be numbers or functions of the shape's own coordinates.
@@ -255,7 +310,10 @@ export class Painter {
   glow(x, y, r, c, k = 0.5) {
     if (r < 1 || k <= 0.004) return;
     const cx = this.toX(x, y), cy = this.toY(x, y);
-    const x0 = Math.floor(cx - r), x1 = Math.ceil(cx + r), y0 = Math.floor(cy - r), y1 = Math.ceil(cy + r);
+    // Pixels outside the frame were dropped by add() anyway: clamp the box first so big soft lights near an
+    // edge stay cheap. Light is only written through add(), so a wrapper's own add() still applies.
+    const x0 = Math.max(Math.floor(cx - r), this.ox), x1 = Math.min(Math.ceil(cx + r), this.ox + this.w - 1);
+    const y0 = Math.max(Math.floor(cy - r), this.oy), y1 = Math.min(Math.ceil(cy + r), this.oy + this.h - 1);
     for (let sy = y0; sy <= y1; sy++) {
       const dy = (sy + 0.5 - cy) / r;
       for (let sx = x0; sx <= x1; sx++) {
@@ -328,8 +386,7 @@ export class Painter {
     const font = opts.font ?? "mini", k = opts.scale ?? 1, a = opts.a ?? 1, w = textWidth(str, font) * k;
     const left = Math.round(opts.align === "center" ? x - w / 2 : opts.align === "right" ? x - w : x), top = Math.round(y);
     const ol = opts.outline, sh = opts.shadow;
-    if (ol !== undefined) rasterText(str, font, (gx, gy) => this.rect(left + gx * k - 1, top + gy * k - 1, k + 2, k + 2, ol, a));
-    if (sh !== undefined) rasterText(str, font, (gx, gy) => this.rect(left + gx * k + 1, top + gy * k + 1, k, k, sh, a));
+    if (ol !== undefined) rasterText(str, font, (gx, gy) => this.rect(left + gx * k - 1, top + gy * k - 1, k + 2, k + 2, ol, a));    if (sh !== undefined) rasterText(str, font, (gx, gy) => this.rect(left + gx * k + 1, top + gy * k + 1, k, k, sh, a));
     rasterText(str, font, (gx, gy) => this.rect(left + gx * k, top + gy * k, k, k, call(c, gx, gy), a));
   }
   /** Size of text in pixels: [w, h]. */
@@ -351,3 +408,4 @@ export class Painter {
           this.dot(x + mx, y + my, call(c, mx, my), call(a, mx, my));
   }
 }
+const PUT = Painter.prototype.put, ADD = Painter.prototype.add;

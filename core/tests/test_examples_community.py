@@ -18,13 +18,13 @@ def creator(tmp_path, monkeypatch):
 
 def test_examples_list_without_store_internals(creator):
     examples = creator.get("/api/examples").json()
-    assert {e["id"] for e in examples} == {"meteor-dodge", "neon-breakout", "memory-match"}
+    assert {e["id"] for e in examples} == {"tile-stack", "fog-tide", "merge-drop"}
     for example in examples:
         assert example["price_cents"] > 0 and example["name"] and example["accent"].startswith("#")
         assert "product" not in example
 
 
-@pytest.mark.parametrize("example_id", ["meteor-dodge", "neon-breakout", "memory-match"])
+@pytest.mark.parametrize("example_id", ["tile-stack", "fog-tide", "merge-drop"])
 def test_remix_creates_playable_project_with_trial_store_and_history(creator, example_id):
     project = creator.post(f"/api/examples/{example_id}/remix").json()
     pid = project["id"]
@@ -68,7 +68,7 @@ def test_legacy_neon_copy_still_offers_both_routes(creator):
 ])
 def test_bundled_file_tampering_is_rejected(creator, tmp_path, monkeypatch, relative, endpoint):
     from ruojing import examples_api
-    example = "memory-match"
+    example = "tile-stack"
     bundle = tmp_path / "bundled" / example
     shutil.copytree(examples_api.EXAMPLES / example, bundle)
     monkeypatch.setattr(examples_api, "EXAMPLES", bundle.parent)
@@ -81,8 +81,8 @@ def test_bundled_file_tampering_is_rejected(creator, tmp_path, monkeypatch, rela
 
 
 def test_remix_twice_gives_independent_projects(creator):
-    first = creator.post("/api/examples/memory-match/remix").json()["id"]
-    second = creator.post("/api/examples/memory-match/remix").json()["id"]
+    first = creator.post("/api/examples/tile-stack/remix").json()["id"]
+    second = creator.post("/api/examples/tile-stack/remix").json()["id"]
     assert first != second
     storage = creator.app.state.services.storage
     storage.write_game_file(first, "src/config.js", "export const TRIAL = false // edited\n")
@@ -92,13 +92,19 @@ def test_remix_twice_gives_independent_projects(creator):
 def test_breakout_tuning_preview_save_undo_and_stale_revision(creator):
     from ruojing.example_tuning import MAIN, speed_value
 
-    pid = creator.post("/api/examples/neon-breakout/remix").json()["id"]
     store = creator.app.state.services.storage
+    pid = store.create_project("霓虹打砖块副本", "web", "2d")["id"]
+    store.update_project(pid, example_id="neon-breakout")
+    rules = ("function launch(game) {\n  const { ball } = game\n  if (!ball.stuck || game.phase !== 'playing') return\n"
+             "  const speed = 360 + game.level * 50\n  ball.vy = -speed\n}\n")
+    for prefix in ("", "trial/"):
+        store.write_game_file(pid, prefix + "index.html", '<script type="module" src="src/rules.js"></script>')
+        store.write_game_file(pid, prefix + MAIN, rules)
     endpoint = f"/api/projects/{pid}/example-tuning"
     initial = creator.get(endpoint).json()
     assert initial["speed"] == 410 and initial["undo_speed"] is None
-    assert {item["source"] for item in creator.get(f"/api/projects/{pid}/playtest-regression").json()["items"]} == {"example"}
     original = store.read_game_bytes_snapshot(pid, MAIN)[0]
+    versions = len(store.history.list(pid))
     assert creator.put(endpoint, json={"speed": 701, "expected_revision": initial["current_revision"]}).status_code == 422
     body = {"speed": 328, "expected_revision": initial["current_revision"]}
     draft = creator.post(endpoint + "/preview", json=body)
@@ -107,7 +113,7 @@ def test_breakout_tuning_preview_save_undo_and_stale_revision(creator):
         assert speed_value(response.read()) == 328
     assert store.read_game_bytes_snapshot(pid, MAIN)[0] == original
     assert store.game_revision(pid) == initial["current_revision"]
-    assert len(store.history.list(pid)) == 1
+    assert len(store.history.list(pid)) == versions
 
     saved = creator.put(endpoint, json=body)
     assert saved.status_code == 200, saved.text
@@ -123,7 +129,7 @@ def test_breakout_tuning_preview_save_undo_and_stale_revision(creator):
     assert restored.status_code == 200, restored.text
     assert restored.json() == initial
     assert store.read_game_bytes_snapshot(pid, MAIN)[0] == original
-    assert {version["kind"] for version in store.history.list(pid)} == {"example", "example_tuning", "example_tuning_undo"}
+    assert {"example_tuning", "example_tuning_undo"} <= {version["kind"] for version in store.history.list(pid)}
 
     store.write_game_file(pid, f"trial/{MAIN}", original.decode("utf-8").replace("const speed = 360", "const speed = 410"))
     assert creator.get(endpoint).status_code == 409
@@ -154,7 +160,7 @@ def test_old_breakout_copies_keep_their_editable_launch_speed(creator):
 
 def test_fixed_release_public_confirmation_is_bound_to_its_https_url(creator, monkeypatch):
     monkeypatch.delenv("RUOJING_COMMUNITY_PUBLIC_URL", raising=False)
-    pid = creator.post("/api/examples/neon-breakout/remix").json()["id"]
+    pid = creator.post("/api/examples/fog-tide/remix").json()["id"]
     store = creator.app.state.services.storage
     post = creator.post("/api/community/posts", json={"title": "固定版本", "description": "试玩", "project_id": pid}).json()
     endpoint = f"/api/community/posts/{post['id']}"
@@ -183,19 +189,19 @@ def test_fixed_release_public_confirmation_is_bound_to_its_https_url(creator, mo
 def test_unknown_example_is_404(creator):
     # Ids are looked up among the example directories, never joined onto a path.
     from ruojing.examples_api import _example_dirs
-    assert set(_example_dirs()) == {"meteor-dodge", "neon-breakout", "memory-match"}
+    assert set(_example_dirs()) == {"tile-stack", "fog-tide", "merge-drop"}
     for example_id in ("missing", "__pycache__", "%2E%2E"):
         assert creator.post(f"/api/examples/{example_id}/remix").status_code == 404
     assert creator.app.state.services.storage.list_projects() == []
 
 
 def test_community_publish_browse_and_store_status(creator):
-    pid = creator.post("/api/examples/neon-breakout/remix").json()["id"]
+    pid = creator.post("/api/examples/fog-tide/remix").json()["id"]
     assert creator.get("/api/community/posts").json() == []
 
-    body = {"title": "我的打砖块", "description": "三关霓虹砖墙", "project_id": pid, "tags": ["街机", " 街机 ", ""]}
+    body = {"title": "我的雾潮突围", "description": "雾中高架跑道射击", "project_id": pid, "tags": ["动作", " 动作 ", ""]}
     post = creator.post("/api/community/posts", json=body).json()
-    assert post["tags"] == ["街机"] and post["author"] == "本机创作者"
+    assert post["tags"] == ["动作"] and post["author"] == "本机创作者"
     assert post["store_ready"] is True and post["price_cents"] == 600 and post["playable"] is True
 
     # Republishing the same project updates its post rather than duplicating it.
@@ -244,11 +250,11 @@ def test_community_releases_are_immutable_public_and_revocable(creator):
 
     anonymous = TestClient(creator.app, headers={"Authorization": ""}, follow_redirects=False)
     directory = "/community/play/"
-    pid = creator.post("/api/examples/neon-breakout/remix").json()["id"]
+    pid = creator.post("/api/examples/fog-tide/remix").json()["id"]
     store = creator.app.state.services.storage
     game = store.game_dir(pid)
     post = creator.post("/api/community/posts", json={
-        "title": "霓虹 <打砖块>", "description": '试玩 "A&B"', "project_id": pid,
+        "title": "雾潮 <突围>", "description": '试玩 "A&B"', "project_id": pid,
     }).json()
     assert "暂时没有已发布的作品" in anonymous.get(directory).text
     assert post["id"] not in anonymous.get(directory).text
@@ -271,8 +277,8 @@ def test_community_releases_are_immutable_public_and_revocable(creator):
     share_url = first["share_url"]
     assert share_url.endswith(f"/community/play/{post['id']}/")
     updated = creator.patch(f"/api/community/posts/{post['id']}", json={
-        "title": "霓虹打砖块：公开试玩", "description": "公开试玩说明已更新",
-        "project_id": pid, "tags": ["街机"],
+        "title": "雾潮突围：公开试玩", "description": "公开试玩说明已更新",
+        "project_id": pid, "tags": ["动作"],
     })
     assert updated.status_code == 200, updated.text
     assert updated.json()["latest_release"]["id"] == first_release_id
@@ -280,7 +286,7 @@ def test_community_releases_are_immutable_public_and_revocable(creator):
 
     gallery = anonymous.get(directory, headers={"Sec-Fetch-Site": "cross-site"})
     assert gallery.status_code == 200
-    assert "霓虹 &lt;打砖块&gt;" in gallery.text and "试玩 &quot;A&amp;B&quot;" in gallery.text
+    assert "雾潮 &lt;突围&gt;" in gallery.text and "试玩 &quot;A&amp;B&quot;" in gallery.text
     assert pid not in gallery.text and "公开试玩说明已更新" not in gallery.text
     assert anonymous.get(directory + "gallery.js").headers["content-type"].startswith("text/javascript")
     assert anonymous.get(directory + "gallery.css").headers["content-type"].startswith("text/css")

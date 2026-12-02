@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { clamp, outCubic, ramp, random } from '../../../effects-2d.ts'
 import { Glows, lerp, seedOffset, shader, TAU, tint, type Effect3DModule } from '../../../effects-3d.ts'
-import { dial, envelope, frame, progress, shockwave, surface } from './materials.ts'
+import { dial, envelope, frame, progress, scorch, shockwave, surface } from './materials.ts'
 
 const slam = 1.37
 export const colossus: Effect3DModule = {
@@ -39,7 +39,17 @@ export const colossus: Effect3DModule = {
     arm.add(shoulder, head, haft, inset); apparition.add(chest, helm, chestLight, arm)
     const sigil = dial(C, 4, rng.next()), shock = shockwave(C), motes = new Glows(58, { shape: 'star' })
     const flecks = Array.from({ length: 56 }, () => ({ a: rng.range(0, TAU), offset: rng.next(), v: rng.range(.65, 2.4), size: rng.range(.09, .22) }))
-    root.add(apparition, sigil.mesh, shock.mesh, motes.points)
+    // 重锤落地时地面龟裂，碎石沿抛物线向外崩飞后落回地面
+    const cracks = scorch(C, seedOffset(seed) + 2.7, 1.9)
+    const rubble = new THREE.InstancedMesh(chunk, surface(C, seedOffset(seed), { instanced: true }), 14)
+    rubble.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
+    rubble.frustumCulled = false
+    const pose = new THREE.Object3D()
+    const stones = Array.from({ length: rubble.count }, (_, i) => ({
+      a: i * TAU / 14 + rng.range(-.3, .3), v: rng.range(.9, 2.1), lift: rng.range(2.2, 3.6),
+      size: rng.range(.06, .13), spin: rng.range(-9, 9),
+    }))
+    root.add(cracks.mesh, apparition, sigil.mesh, shock.mesh, motes.points, rubble)
     return { root, update(t) {
       root.visible = t < colossus.meta.duration
       const rise = outCubic(progress(t, 0, .72)), fade = 1 - progress(t, 1.66, 2.42)
@@ -57,6 +67,22 @@ export const colossus: Effect3DModule = {
       sigil.set(target, (.28 + .72 * rise) * (1 - progress(t, slam, 1.93)), t * .7)
       const wave = progress(t, slam, 2.16)
       shock.set(.12 + outCubic(wave) * 2.82, envelope(t, slam - .02, slam + .03, slam + .13, 2.16))
+      const since = t - slam
+      cracks.set(outCubic(progress(since, 0, .18)), 1 - progress(since, .1, .9), .8 * envelope(since, 0, .03, .85, 1.25))
+      rubble.count = 0
+      for (const s of stones) {
+        if (since <= 0) break
+        const y = .08 + s.lift * since - 6.5 * since * since
+        if (y < 0) continue
+        const r = .2 + s.v * since
+        pose.position.set(r * Math.cos(s.a), y, r * Math.sin(s.a))
+        pose.rotation.set(s.spin * since, s.a, s.spin * since * .6)
+        pose.scale.set(s.size, s.size * .8, s.size * .9)
+        pose.updateMatrix()
+        rubble.setMatrixAt(rubble.count++, pose.matrix)
+      }
+      rubble.visible = rubble.count > 0
+      rubble.instanceMatrix.needsUpdate = rubble.visible
       motes.begin()
       for (const p of flecks) {
         const age = (t * .72 + p.offset) % 1

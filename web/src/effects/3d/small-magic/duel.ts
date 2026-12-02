@@ -25,7 +25,7 @@ export const lightning: Effect3DModule = {
         const strip = ribbon(u => {
           const index = Math.min(Math.floor(u * (path.length - 1)), path.length - 2)
           return path[index].clone().lerp(path[index + 1], u * (path.length - 1) - index)
-        }, () => new THREE.Vector3(0, j === 0 ? .115 : .052, .015), C, path.length - 1)
+        }, () => new THREE.Vector3(0, j === 0 ? .15 : .065, .015), C, path.length - 1)
         group.add(strip); return strip
       })
       root.add(group)
@@ -39,7 +39,9 @@ export const lightning: Effect3DModule = {
       for (const arc of arcs) {
         const age = progress(t, arc.start, arc.start + .21)
         arc.group.visible = t >= arc.start && age < 1
-        for (const strip of arc.strokes) strip.material.uniforms.uAlpha.value = (1 - age) ** 1.4
+        // 电弧按固定节拍明暗闪烁，只取决于 t，逐帧烘焙时也一致
+        const flicker = .62 + .38 * Math.abs(Math.sin(t * 97 + arc.start * 31))
+        for (const strip of arc.strokes) strip.material.uniforms.uAlpha.value = (1 - age) ** 1.4 * flicker * 1.25
       }
       const charge = progress(t, 0, lightningHit), flash = progress(t, lightningHit, .61)
       glow.begin()

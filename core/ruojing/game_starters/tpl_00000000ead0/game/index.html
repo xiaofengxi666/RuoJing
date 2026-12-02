@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
-  <title>风吟草甸</title>
+  <title>风吟草甸 · 给对岸的信</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="style.css">
   <script>window.__ruojingReady = false;</script>
@@ -12,48 +12,128 @@
   </script>
 </head>
 <body class="titled">
-  <div id="view"></div>
+  <div id="view" tabindex="-1"></div>
 
   <div id="hud" hidden>
-    <div id="goal"><span class="label">石灯</span><span id="pips" role="img" aria-label="已点亮 0 / 6"></span><span id="timer"></span></div>
-    <button id="pause-btn" type="button" aria-label="暂停">Ⅱ</button>
-    <div id="aim"></div>
+    <section id="hero-panel" aria-label="角色状态">
+      <div class="hero-avatar">
+        <canvas id="hero-portrait" width="128" height="128" aria-hidden="true"></canvas>
+        <b id="hero-level" aria-label="等级">1</b>
+      </div>
+      <div class="hero-bars">
+        <div class="hero-heading"><span id="hero-name">见习法师</span><span id="windstep" title="空中再跳一次" hidden>踏风 · 二段跳</span></div>
+        <div class="vital hp" role="img" aria-label="生命值"><i></i><b id="hp-text">1000 / 1000</b></div>
+        <div class="vital mp" role="img" aria-label="法力值"><i></i><b id="mp-text">1200 / 1200</b></div>
+        <div id="xp-track" role="img" aria-label="探索经验"><i></i></div>
+      </div>
+    </section>
+    <section id="goal" aria-labelledby="goal-heading">
+      <div class="goal-progress"><h2 id="goal-heading">探索进度</h2><b id="goal-count"></b></div>
+      <div id="pips" aria-hidden="true"></div>
+      <div id="time-meter" class="meter"><span>试炼</span><b id="timer"></b></div>
+      <div id="wind-goal" hidden><h3>风铃花径</h3><span id="wind-hint"></span></div>
+    </section>
+    <p id="interact-hint" hidden><kbd>E</kbd><span id="interact-text"></span></p>
+    <section id="story-task" aria-labelledby="task-title" hidden>
+      <div class="task-head">
+        <h2 id="task-title">给对岸的信</h2>
+        <b id="task-count" aria-label="风路修复进度"></b>
+      </div>
+      <p id="task-objective" role="status"></p>
+      <ul id="task-sites"></ul>
+    </section>
+    <figure id="map">
+      <canvas id="map-canvas" width="248" height="248" role="img" aria-label="小地图。箭头代表你，菱形代表石灯，金星指向风铃花径的下一处目标。"></canvas>
+      <span class="north" aria-hidden="true">N</span>
+      <figcaption>风吟营地</figcaption>
+    </figure>
+    <div id="practice-label" hidden aria-hidden="true">训练假人</div>
     <p id="toast" role="status" aria-live="polite"></p>
-    <p id="hint"></p>
-    <div id="spells"></div>
     <div id="touch" hidden>
       <div id="stick-zone"></div>
       <div id="look-zone"></div>
       <div id="stick"><i id="knob"></i></div>
-      <button id="btn-next" type="button" aria-label="切换法术">换</button>
-      <button id="btn-jump" type="button" aria-label="跳跃">跳</button>
-      <button id="btn-cast" type="button" aria-label="施法">施法</button>
+      <button id="btn-next" type="button" aria-label="切换法术" data-icon="next"></button>
+      <button id="btn-jump" type="button" aria-label="跳跃" data-icon="jump"></button>
+      <button id="btn-interact" type="button" aria-label="交互" data-icon="interact" hidden></button>
+      <button id="btn-cast" type="button" aria-label="施法"></button>
     </div>
+    <div id="spell-dock">
+      <div class="spell-panel">
+        <div id="spell-meter" class="meter"><span id="spell-name"></span><b id="spell-state"></b></div>
+        <div id="spells" role="group" aria-label="选择法术"></div>
+      </div>
+    </div>
+    <nav id="hud-actions" aria-label="游戏菜单">
+      <button id="controls-btn" type="button" aria-label="操作说明" title="操作说明" data-icon="book"></button>
+      <button id="sound-btn" type="button" aria-label="音效" title="音效" data-icon="sound"></button>
+      <button id="settings-btn" type="button" aria-label="设置" title="设置" data-icon="settings"></button>
+      <button id="pause-btn" type="button" aria-label="暂停" title="暂停" data-icon="pause"></button>
+    </nav>
   </div>
 
+  <dialog id="story-dialog" aria-labelledby="story-title" aria-describedby="story-line">
+    <button id="story-skip" type="button">跳过<kbd aria-hidden="true">Esc</kbd></button>
+    <header class="story-heading">
+      <p id="story-scene"></p>
+      <h1 id="story-title">给对岸的信</h1>
+    </header>
+    <canvas id="story-art" width="400" height="600" aria-hidden="true"></canvas>
+    <div class="story-copy">
+      <h2 id="story-speaker"></h2>
+      <p id="story-line" aria-live="polite"></p>
+      <div id="story-actions"></div>
+    </div>
+  </dialog>
+
   <div id="title">
-    <div class="shade"></div>
-    <div class="column">
-      <h1 class="logo">风吟草甸</h1>
-      <p class="tagline">一片会被法术改变的草甸</p>
-      <div id="loading">
-        <div id="sigils"></div>
-        <div id="bar"><i></i></div>
-        <p id="loading-label">正在载入</p>
+    <div class="backdrop" aria-hidden="true"></div>
+    <div id="loading" role="progressbar" aria-label="载入进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+      <div id="tip" aria-live="polite"><h2 id="tip-title"></h2><p id="tip-text"></p></div>
+      <div id="bar"><i></i></div>
+      <div class="loading-meta"><span id="loading-label">正在载入</span><b id="loading-percent">0%</b></div>
+    </div>
+    <div id="splash" hidden>
+      <div class="haze" aria-hidden="true"></div>
+      <div class="motes" aria-hidden="true">
+        <i style="--x:8%;--d:0s;--t:11s"></i><i style="--x:17%;--d:3.2s;--t:9s;--s:4px"></i><i style="--x:26%;--d:6s;--t:12s;--dx:-3vw"></i>
+        <i style="--x:34%;--d:1.4s;--t:10s;--s:3px"></i><i style="--x:43%;--d:7.4s;--t:13s"></i><i style="--x:52%;--d:2.2s;--t:9.5s;--s:6px;--dx:-5vw"></i>
+        <i style="--x:61%;--d:5s;--t:11s;--s:4px"></i><i style="--x:70%;--d:.6s;--t:12.5s;--dx:-2vw"></i><i style="--x:79%;--d:4.2s;--t:10s;--s:3px"></i>
+        <i style="--x:88%;--d:8s;--t:11.5s;--s:5px;--dx:-4vw"></i><i style="--x:94%;--d:2.8s;--t:9s;--s:4px"></i><i style="--x:4%;--d:5.6s;--t:12s;--s:3px"></i>
       </div>
-      <button id="begin" type="button" hidden>点击开始</button>
+      <canvas id="hero-art" aria-hidden="true"></canvas>
+      <div class="brand">
+        <p class="kicker">若境 · 草甸探险</p>
+        <h1 class="logo">风吟草甸<span class="seal" aria-hidden="true">若境</span></h1>
+        <p class="motto">风过草低处，灯火自相连</p>
+      </div>
+      <button id="begin" type="button" aria-label="点击开始游戏"><span class="cue">点击开始游戏</span></button>
+      <p class="advice">抵制不良游戏，拒绝盗版游戏。注意自我保护，谨防受骗上当。<br>适度游戏益脑，沉迷游戏伤身。合理安排时间，享受健康生活。</p>
+      <p class="build">若境内置模板 · 版本 1.0</p>
     </div>
   </div>
 
   <div id="screen" hidden>
     <div class="shade"></div>
+    <canvas id="lobby-art" class="lobby" aria-hidden="true"></canvas>
+    <div class="lobby profile">
+      <canvas id="menu-avatar" width="128" height="128" aria-hidden="true"></canvas>
+      <div><b>草甸法师</b><small><em>见习</em>风吟营地</small></div>
+    </div>
+    <nav class="lobby lobby-tools" aria-label="快捷选项">
+      <button id="lobby-sound" type="button"><i data-icon="sound"></i><span>音效</span></button>
+      <button id="lobby-full" type="button"><i data-icon="expand"></i><span>全屏</span></button>
+    </nav>
     <div class="column">
-      <h1 class="logo">风吟草甸</h1>
-      <p class="tagline">一片会被法术改变的草甸</p>
+      <div class="emblem">
+        <h1 class="logo">风吟草甸<span class="seal" aria-hidden="true">若境</span></h1>
+        <p class="motto">给对岸的信</p>
+      </div>
       <h2 id="menu-title" hidden></h2>
       <div id="menu-body" hidden></div>
       <nav id="menu-list" aria-label="菜单"></nav>
     </div>
+    <footer class="lobby lobby-foot"><span>若境内置模板 · 风吟草甸 1.0</span><span class="key-hint"><kbd>↑</kbd><kbd>↓</kbd> 选择　<kbd>Enter</kbd> 确认</span></footer>
   </div>
 
   <script type="module" src="src/main.js"></script>

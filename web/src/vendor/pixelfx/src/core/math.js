@@ -51,10 +51,12 @@ export const ease = {
 };
 
 /** 32-bit integer hash of any number of integers. */
-export function hash(...ns) {
+// Reads `arguments` instead of a rest array: effects call this thousands of times a frame and the array
+// allocation dominated. Same mixing, same result for every argument count.
+export function hash() {
   let h = 0x9e3779b9;
-  for (const n of ns) {
-    h = Math.imul(h ^ (n | 0), 0x85ebca6b);
+  for (let i = 0; i < arguments.length; i++) {
+    h = Math.imul(h ^ (arguments[i] | 0), 0x85ebca6b);
     h ^= h >>> 13;
     h = Math.imul(h, 0xc2b2ae35);
     h ^= h >>> 16;
@@ -62,7 +64,16 @@ export function hash(...ns) {
   return h >>> 0;
 }
 /** Deterministic random number in [0, 1) from integers (seed, particle index, which value...). */
-export const rand = (...ns) => hash(...ns) / 4294967296;
+export function rand() {
+  let h = 0x9e3779b9;
+  for (let i = 0; i < arguments.length; i++) {
+    h = Math.imul(h ^ (arguments[i] | 0), 0x85ebca6b);
+    h ^= h >>> 13;
+    h = Math.imul(h, 0xc2b2ae35);
+    h ^= h >>> 16;
+  }
+  return (h >>> 0) / 4294967296;
+}
 
 /** Seeded random generator (mulberry32). */
 export class Rng {
@@ -96,7 +107,7 @@ export class Rng {
   }
 }
 /** A generator for one particle: rng(seed, i) gives the same numbers every frame. */
-export const rng = (...ns) => new Rng(hash(...ns));
+export function rng() { return new Rng(hash.apply(null, arguments)); }
 
 /** Smooth 1D value noise in [-1, 1]. */
 export function noise(x, seed = 0) {

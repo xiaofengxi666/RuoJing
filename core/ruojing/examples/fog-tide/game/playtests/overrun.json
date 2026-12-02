@@ -1,0 +1,98 @@
+{
+  "name": "右门开局被全宽尸群冲散，再来一局",
+  "device": "mobile",
+  "steps": [
+    {
+      "action": "touch",
+      "label": "出发",
+      "selector": "#start",
+      "expect": {
+        "area": "start",
+        "criterion_id": "overrun",
+        "path": "phase",
+        "value": "run"
+      }
+    },
+    {
+      "action": "touch",
+      "label": "向右拖动换道",
+      "selector": "#pad",
+      "end_x": 300,
+      "end_y": 422,
+      "duration_ms": 200,
+      "expect": {
+        "area": "controls",
+        "criterion_id": "overrun",
+        "path": "tx",
+        "value": 1
+      }
+    },
+    {
+      "action": "wait",
+      "label": "穿过 ×2 门，迎上全宽尸群",
+      "duration_ms": 8000,
+      "capture": true,
+      "expect": {
+        "area": "progress",
+        "criterion_id": "overrun",
+        "path": "peak",
+        "value": 12
+      }
+    },
+    {
+      "action": "inspect",
+      "label": "射击击倒了一部分尸群",
+      "expect": {
+        "area": "progress",
+        "criterion_id": "overrun",
+        "path": "kills",
+        "operator": "greater_than",
+        "value": 0
+      }
+    },
+    {
+      "action": "wait",
+      "label": "−8 门和侧边尸群耗光小队",
+      "duration_ms": 9000,
+      "expect": {
+        "area": "ending",
+        "criterion_id": "overrun",
+        "path": "phase",
+        "value": "lost"
+      }
+    },
+    {
+      "action": "inspect",
+      "label": "结算页写明小队覆灭",
+      "capture": true,
+      "expect": {
+        "area": "ending",
+        "criterion_id": "overrun",
+        "source": "text",
+        "operator": "contains",
+        "value": "小队覆灭"
+      }
+    },
+    {
+      "action": "touch",
+      "label": "再来一局",
+      "selector": "#restart",
+      "expect": {
+        "area": "restart",
+        "criterion_id": "overrun",
+        "path": "phase",
+        "value": "run"
+      }
+    },
+    {
+      "action": "inspect",
+      "label": "重开后兵力回到 6 人",
+      "expect": {
+        "area": "restart",
+        "criterion_id": "overrun",
+        "path": "squad",
+        "value": 6
+      }
+    }
+  ]
+}

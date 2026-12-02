@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { CUSTOM_EFFECT_ID, layerSeed, newEffectComposition, readEffectComposition, resizeEffectDuration, sampleEffectParticle, updateEffectLayer } from '../src/effect-composition.ts'
+import { composedEffect } from '../src/composed-effects.ts'
+import { CUSTOM_EFFECT_ID, EFFECT_TEMPLATES, layerSeed, newEffectComposition, readEffectComposition, resizeEffectDuration, sampleEffectParticle, updateEffectLayer } from '../src/effect-composition.ts'
 import { effectDataFromAsset, effectRecipeKey, effectResultIsCurrent } from '../src/canvas-effects.ts'
 import { createNode, diffData, emptyDoc } from '../src/canvas.ts'
 import { appendGraph } from '../src/canvas-workbench.ts'
@@ -20,6 +21,37 @@ test('editable projects reject expensive, malformed and impossible imported time
     { layers: Array.from({ length: 6 }, (_, i) => ({ ...layer, id: `layer${i}`, count: 120 })) },
   ]) assert.equal(readEffectComposition({ ...valid, ...patch }), null, JSON.stringify(patch))
   assert.equal(readEffectComposition({ ...valid, layers: [] })?.layers.length, 0)
+})
+
+test('every starter template is a valid, playable project that renders in both 2D and 3D', () => {
+  for (const [key, template] of Object.entries(EFFECT_TEMPLATES)) {
+    const composition = template.build()
+    assert.deepEqual(readEffectComposition(composition), composition, key + ' fails validation')
+    assert.notEqual(template.build(), template.build(), key + ' must return a fresh copy')
+    for (const dimension of ['2d', '3d'] as const) {
+      const effect = composedEffect({ ...composition, dimension, style: dimension === '3d' ? 'smooth' : composition.style })
+      if (effect.kind === '3d') {
+        const stage = effect.module.build({ palette: effect.module.meta.palette, seed: 4 })
+        stage.update(composition.duration * .4)
+        let visible = 0
+        stage.root.traverseVisible(() => visible++)
+        assert.ok(visible > 1, `${key} 3D is empty`)
+        // 每层只建一个绘制对象（光点组、网格或折线 + 光点），不再按粒子数建网格
+        let draws = 0
+        stage.root.traverse(node => { if ((node as { isMesh?: boolean; isPoints?: boolean; isLine?: boolean }).isMesh || (node as { isPoints?: boolean }).isPoints || (node as { isLine?: boolean }).isLine) draws++ })
+        assert.ok(draws <= composition.layers.length * 2, `${key} 3D uses ${draws} draw objects`)
+      } else if (effect.kind === '2d') {
+        const calls: string[] = []
+        const ctx = new Proxy({} as Record<string, unknown>, {
+          get: (target, name: string) => name in target ? target[name] : (...args: unknown[]) => { calls.push(name); return name.startsWith('create') ? { addColorStop() {} } : undefined },
+          set: (target, name: string, value) => { target[name] = value; calls.push(name); return true },
+        }) as unknown as CanvasRenderingContext2D
+        effect.module.draw(ctx, composition.duration * .4, { palette: effect.module.meta.palette, seed: 4 })
+        assert.ok(calls.some(call => call === 'fill' || call === 'stroke' || call === 'fillRect'), `${key} 2D is empty`)
+        assert.ok(!calls.includes('shadowBlur'), `${key} 2D still uses shadowBlur`)
+      }
+    }
+  }
 })
 
 test('shortening a project and moving a layer preserve a valid timeline without negative lifetimes', () => {

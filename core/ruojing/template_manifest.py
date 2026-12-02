@@ -21,7 +21,8 @@ BUNDLED_EXAMPLES = Path(__file__).with_name("examples")
 BUNDLED_STARTERS = Path(__file__).with_name("game_starters")
 MEADOW_TEMPLATE_ID = "tpl_00000000ead0"
 MEADOW_VENDOR_FILES = frozenset("vendor/" + name for name in (
-    *MEADOW_MODULES, "ruojing-movement.js", "three/three.core.js", "three/three.module.js", "three/LICENSE"))
+    *MEADOW_MODULES, "ruojing-movement.js", "three/three.core.js", "three/three.module.js", "three/LICENSE",
+    "three/addons/loaders/GLTFLoader.js", "three/addons/utils/BufferGeometryUtils.js", "three/addons/utils/SkeletonUtils.js"))
 SHARED_STARTER_FILES = frozenset({
     "vendor/ruojing-production.js",
     "vendor/ruojing-starters/game.js", "vendor/ruojing-starters/game.css",
@@ -149,8 +150,8 @@ class BundledTemplate(TemplateRecord):
             raise ValueError("发行模板入口无效")
         if self.example is None and not re.fullmatch(r"tpl_[a-f0-9]{12}", self.id):
             raise ValueError("内置模板标识无效")
-        if self.example is not None and (self.engine, self.dimension) != ("web", "2d"):
-            raise ValueError("试玩示例必须是 Web 2D 工程")
+        if self.example is not None and self.engine != "web":
+            raise ValueError("试玩示例必须是 Web 工程")
         if self.translations.keys() != {"en"}:
             raise ValueError("发行模板必须提供英文元数据")
         devices = {"desktop", "mobile"} if self.engine == "web" else {"native"}

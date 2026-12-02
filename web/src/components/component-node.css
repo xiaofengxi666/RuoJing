@@ -1,0 +1,19 @@
+/* 组件节点与页面节点：实时预览框与参数编辑。预览框在节点与页面拼装工作台中共用。 */
+.cp-frame-box { width: 100%; display: flex; justify-content: center; }
+.cp-frame { position: relative; overflow: hidden; border-radius: 6px; background: #0e0e14; box-shadow: 0 0 0 1px var(--border); }
+.cp-frame iframe { position: absolute; left: 0; top: 0; border: 0; transform-origin: 0 0; background: transparent; }
+.cp-frame-state { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 6px; padding: 10px; color: #b9b0cc; font-size: 11px; text-align: center; background: #0e0e14cc; }
+.cp-frame-state.error { color: var(--danger); }
+.cp-page-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; max-height: 200px; width: 100%; border: 1px dashed var(--border-strong); border-radius: 6px; color: var(--text-dim); font-size: 11px; }
+.cp-params { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 10px; }
+.cp-param { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.cp-param.wide { grid-column: 1 / -1; }
+.cp-param-label { display: flex; align-items: center; gap: 4px; font-size: 10px; color: var(--text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cp-param.overridden .cp-param-label { color: var(--brand-ink); }
+.cp-param-label button { display: inline-flex; padding: 1px; color: inherit; opacity: .8; }
+.cp-param .cv-num, .cp-param select, .cp-param > input { width: 100%; }
+.cp-json { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 10px !important; line-height: 1.5; }
+.cp-color { display: flex; align-items: center; gap: 6px; }
+.cp-color input[type=color] { width: 28px; height: 22px; padding: 0; border: 1px solid var(--border-strong); border-radius: 4px; background: none; }
+.cp-color code { font-size: 10px; color: var(--text-dim); }
+.cp-param-error { color: var(--danger); font-size: 10px; }

@@ -152,13 +152,13 @@ def test_project_and_run_quality_api_defaults_overrides_and_validation(tmp_path,
             uses_reference = quality in {"high", "very_high", "maximum", "ultra"}
             assert ("reference" in run["production"]) == uses_reference
             if uses_reference:
-                assert run["production"]["reference"]["id"] == "meteor-dodge"
+                assert run["production"]["reference"]["id"] == "merge-drop"
             if quality == "high":
                 context = ToolContext(services, medium["id"], state={"production": run["production"]})
                 index = asyncio.run(read_file(context, ReadFileArgs(path=".", source="quality")))
-                assert "assets/horizon.webp" in index and "src/flight.js" in index
+                assert "src/rules.js" in index and "playtests/rules.json" in index
                 article = asyncio.run(read_file(context, ReadFileArgs(path="README.md", source="quality", limit=2)))
-                assert "流星闪避" in article and "file_revisions" not in context.state
+                assert "萌兽合成乐" in article and "file_revisions" not in context.state
             http.post(f"/api/runs/{run['id']}/cancel")
         run = http.post(f"/api/projects/{ultra['id']}/runs", json={"prompt": "测试 Ultra 继承"}).json()
         snapshot = http.get(f"/api/runs/{run['id']}").json()["production"]

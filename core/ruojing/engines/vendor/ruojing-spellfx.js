@@ -12,6 +12,8 @@
 //   fx.charge(p, amount, color)   fx.flame(p, intensity)   蓄力与持续燃烧，按帧调用
 //   fx.emit({...})               自定义粒子，字段见 emit
 //   fx.trauma                    0..1 的震动量，自行衰减；相机抖动取它的平方
+//   fx.sigil(p, amount, color)   脚下的施法法阵，每帧调用，amount 为 0 时淡出
+//   fx.setHdr(k)                 场景先渲染到 HDR 再做泛光时设为 1，发光部分会超过白色并被泛光捕捉；直接出图时保持 0
 import * as THREE from './three/three.module.js';
 
 const STRIDE = 22;   // 位置3 速度3 寿命2 起色3 终色3 大小2 发光 重力 阻力 不透明度 形状 旋转
@@ -20,6 +22,7 @@ const rand = (a = 1, b) => b === undefined ? Math.random() * a : a + Math.random
 
 export function createSpellFx(scene, options = {}) {
   const { heightAt = () => 0, maxParticles = 3200 } = options;
+  const hdr = { value: options.hdr ?? 0 };   // 所有发光材质共用，见 setHdr
   const root = new THREE.Group();
   root.name = 'ruojing-spellfx';
   scene.add(root);
@@ -36,7 +39,7 @@ export function createSpellFx(scene, options = {}) {
   geometry.setAttribute('position', aPosition).setAttribute('aColor', aColor).setAttribute('aShape', aShape);
   const material = keep(new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, toneMapped: false,
-    blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, uniforms: { uScale: { value: 600 } },
+    blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, uniforms: { uScale: { value: 600 }, uHdr: hdr },
     vertexShader: /* glsl */`
 attribute vec4 aColor; attribute vec4 aShape; uniform float uScale;
 varying vec4 vColor; varying vec2 vAxis; varying float vGlow; varying float vStyle;
@@ -49,6 +52,7 @@ void main() {
 }`,
     fragmentShader: /* glsl */`
 varying vec4 vColor; varying vec2 vAxis; varying float vGlow; varying float vStyle;
+uniform float uHdr;
 void main() {
   vec2 p = vec2(gl_PointCoord.x * 2.0 - 1.0, 1.0 - gl_PointCoord.y * 2.0);
   vec2 turn = vec2(dot(p, vAxis), dot(p, vec2(-vAxis.y, vAxis.x)));
@@ -71,6 +75,8 @@ void main() {
     tint *= mix(0.69, 1.16, smoothstep(-0.35, 0.35, turn.y));
   }
   float alpha = vColor.a * falloff;
+  // 发光粒子的亮核在 HDR 下超过 1，交给泛光；烟（glow 0）保持原色。
+  tint *= 1.0 + uHdr * vGlow * (0.6 + 1.8 * falloff * falloff);
   gl_FragColor = vec4(tint, alpha * (1.0 - vGlow * 0.32));
   #include <colorspace_fragment>
   gl_FragColor.rgb *= alpha;
@@ -132,7 +138,7 @@ void main() {
     geometry.getAttribute('position').setUsage(THREE.DynamicDrawUsage);
     const mesh = new THREE.Mesh(geometry, keep(new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, toneMapped: false, side: THREE.DoubleSide,
-      uniforms: { hue: { value: new THREE.Color() }, strength: { value: 0 } },
+      uniforms: { hue: { value: new THREE.Color() }, strength: { value: 0 }, boost: hdr },
       vertexShader: `
 varying vec2 vRing;
 void main() {
@@ -143,12 +149,13 @@ void main() {
 varying vec2 vRing;
 uniform vec3 hue;
 uniform float strength;
+uniform float boost;
 void main() {
   float radius = length(vRing);
   float ripple = 0.65 + 0.35 * sin(11.0 * atan(vRing.y, vRing.x) + radius * 29.0);
   float front = (radius - 0.948) * 43.0;
   float echo = (radius - 0.828) * 31.0;
-  gl_FragColor = vec4(hue, strength * (exp(-front * front) + exp(-echo * echo) * ripple * 0.30));
+  gl_FragColor = vec4(hue * (1.0 + boost * 1.4), strength * (exp(-front * front) + exp(-echo * echo) * ripple * 0.30));
   #include <colorspace_fragment>
 }` })));
     mesh.visible = false;
@@ -168,7 +175,7 @@ void main() {
   const orbGeometry = keep(new THREE.IcosahedronGeometry(1, 2));
   const orbMaterial = keep(new THREE.ShaderMaterial({
     toneMapped: false,
-    uniforms: { outer: { value: new THREE.Color('#e83e15') }, inner: { value: new THREE.Color('#ffc264') } },
+    uniforms: { outer: { value: new THREE.Color('#e83e15') }, inner: { value: new THREE.Color('#ffc264') }, boost: hdr },
     vertexShader: /* glsl */`
 varying vec3 vCoord; varying vec3 vNormal; varying vec3 vView;
 void main() {
@@ -180,11 +187,14 @@ void main() {
 }`,
     fragmentShader: /* glsl */`
 varying vec3 vCoord; varying vec3 vNormal; varying vec3 vView;
-uniform vec3 outer; uniform vec3 inner;
+uniform vec3 outer; uniform vec3 inner; uniform float boost;
 void main() {
   float front = max(0.0, dot(normalize(vNormal), normalize(vView)));
   float bands = sin(vCoord.y * 14.0 + sin(vCoord.z * 7.0) * 2.2 + vCoord.x * 6.0) * 0.5 + 0.5;
-  gl_FragColor = vec4(mix(outer, inner, front * (0.32 + 0.68 * bands)), 1.0);
+  vec3 color = mix(outer, inner, front * (0.32 + 0.68 * bands));
+  // 白热的核心：正对视线的部分最亮。
+  color = mix(color, vec3(1.0, 0.95, 0.82), pow(front, 4.0) * 0.6) * (1.0 + boost * (0.8 + 2.6 * pow(front, 3.0)));
+  gl_FragColor = vec4(color, 1.0);
   #include <colorspace_fragment>
 }`,
   }));
@@ -239,6 +249,12 @@ void main() {
   function explosion(position, power = 0.5) {
     const p = v.copy(position).setY(Math.max(position.y, heightAt(position.x, position.z) + 0.3)).clone();
     const reach = 2 + power * 4;
+    emit({ position: p, count: 3, speed: 0.2, up: 0.6, color: '#fff6dc', colorEnd: '#ff9a3c', size: 1.6 + power * 2.2, sizeEnd: [3.6, 4.8 + power * 2.4],
+      life: [0.12, 0.2], alpha: 0.9, glow: 1 });
+    emit({ position: p, count: 8 + power * 12, speed: [1, 3.5], up: 3.2, radius: 0.6, color: '#ffcf70', colorEnd: '#ff4a12', size: [0.07, 0.13],
+      sizeEnd: 0.02, life: [1.4, 2.6], gravity: -0.6, drag: 0.5, glow: 1, style: 'spark' });
+    emit({ position: p, count: 6 + power * 10, speed: [3, 7], up: 6, color: '#3a2e28', colorEnd: '#1e1914', size: [0.09, 0.16], sizeEnd: 0.08,
+      life: [0.7, 1.2], gravity: 20, drag: 0.3, glow: 0, alpha: 0.9, style: 'leaf' });
     emit({ position: p, count: 27 + power * 38, speed: [5, 12 + power * 7], up: 5, color: '#ffd17d', colorEnd: '#ff5419', size: [0.14, 0.32],
       sizeEnd: 0.03, life: [0.5, 1.3], gravity: 15, drag: 0.6, style: 'spark' });
     emit({ position: p, count: 14 + power * 18, speed: [0.5, reach * 0.72], up: 2.7, radius: 0.50, color: '#ff8c24', colorEnd: '#df3017',
@@ -313,6 +329,10 @@ void main() {
       sizeEnd: [2.6, 3.6], life: [0.16, 0.39], alpha: 0.59 });
     emit({ position: ground, count: 7, speed: [0.4, 1.4], up: 1.6, radius: 1, color: '#4a495c', colorEnd: '#9293a5', size: 1.1,
       sizeEnd: [2.4, 3.4], life: [0.85, 1.6], glow: 0, gravity: -0.9, drag: 1, alpha: 0.38, style: 'smoke' });
+    emit({ position: ground, count: 3, speed: 0.2, up: 0.4, color: '#f4f8ff', colorEnd: '#7fa6ff', size: 2.4, sizeEnd: [4.5, 5.5],
+      life: [0.1, 0.18], alpha: 0.95, glow: 1 });
+    emit({ position: ground, count: 14, speed: [0.6, 2], up: 2.4, radius: 0.9, color: '#e8f2ff', colorEnd: '#6d8cff', size: [0.06, 0.11],
+      sizeEnd: 0.02, life: [0.9, 1.7], gravity: -0.4, drag: 0.6, glow: 1, style: 'spark' });
     flash(ground.clone().setY(ground.y + 0.95), '#719dff', 480, 0.28);
     ring(ground, '#9dbaff', 7, 0.42);
     fx.trauma = Math.min(1, fx.trauma + 0.45);
@@ -357,8 +377,56 @@ void main() {
       size: 0.16, sizeEnd: 0.03, life: [0.6, 1.3], gravity: 2, style: 'spark' });
   }
 
+  // ---- 施法法阵 ----
+  const sigilMaterial = keep(new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, toneMapped: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+    uniforms: { hue: { value: new THREE.Color('#ffb347') }, amount: { value: 0 }, spin: { value: 0 }, boost: hdr },
+    vertexShader: /* glsl */`
+varying vec2 vDisc;
+void main() { vDisc = position.xz; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    fragmentShader: /* glsl */`
+varying vec2 vDisc;
+uniform vec3 hue; uniform float amount; uniform float spin; uniform float boost;
+float band(float r, float at, float width) { return exp(-pow((r - at) / width, 2.0)); }
+void main() {
+  float r = length(vDisc), a = atan(vDisc.y, vDisc.x);
+  float outer = band(r, 0.95, 0.018) + band(r, 0.86, 0.01) * 0.7;
+  // 外圈之间的符文刻度，随 spin 转动；内圈反向转动的六芒星。
+  float ticks = step(0.55, fract((a + spin) * 24.0 / 6.2831853)) * step(0.865, r) * step(r, 0.945);
+  float runes = step(0.72, fract((a + spin) * 12.0 / 6.2831853 + 0.3 * sin(r * 40.0))) * band(r, 0.905, 0.02);
+  float inner = band(r, 0.52, 0.012);
+  float star = 0.0;
+  for (int k = 0; k < 6; k++) {
+    float t = float(k) * 1.0471976 - spin * 1.6;
+    vec2 d = vec2(cos(t), sin(t));
+    star += exp(-pow(abs(dot(vDisc, vec2(-d.y, d.x))) / 0.012, 2.0)) * step(abs(dot(vDisc, d)), 0.45) * step(r, 0.52);
+  }
+  float core = exp(-r * r / 0.03) * 0.5;
+  float glow = (outer + ticks * 0.55 + runes * 0.8 + inner + star * 0.6 + core) * smoothstep(1.0, 0.97, r);
+  gl_FragColor = vec4(hue * glow * amount * (1.0 + boost * 1.5), 1.0);
+  #include <colorspace_fragment>
+}` }));
+  const sigilMesh = new THREE.Mesh(keep(new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2)), sigilMaterial);
+  sigilMesh.visible = false; sigilMesh.frustumCulled = false; sigilMesh.renderOrder = 3;
+  root.add(sigilMesh);
+  let sigilAmount = 0, sigilTarget = 0;
+  function sigil(position, amount, color) {
+    sigilTarget = amount;
+    if (amount > 0) {
+      sigilMesh.position.set(position.x, heightAt(position.x, position.z) + 0.06, position.z);
+      if (color) sigilMaterial.uniforms.hue.value.set(color);
+    }
+  }
+
   const fx = {
-    root, trauma: 0, emit, flash, ring, fireball, explosion, lightning, gust, bloom, charge, flame,
+    root, trauma: 0, emit, flash, ring, fireball, explosion, lightning, gust, bloom, charge, flame, sigil,
+    // k：0 直接出图，1 场景经 HDR 泛光。同时调亮雷电与气流的纯色材质。
+    setHdr(k) {
+      hdr.value = k;
+      boltMaterial.color.set('#dceaff').multiplyScalar(1 + k * 3);
+      corona.material.color.set('#5277ff').multiplyScalar(1 + k * 1.6);
+      for (const [wake, tint] of [[fireWake, 1.6], [windWake, 0.5], [growthWake, 0.9]]) wake.material.color.setScalar(1 + k * tint);
+    },
     get particles() { return alive; },
     clear() {
       alive = 0;
@@ -367,6 +435,7 @@ void main() {
       for (const item of [...gusts, ...shoots]) root.remove(item.wake);
       orbs.length = gusts.length = shoots.length = 0;
       bolt.visible = corona.visible = false; boltLife = 0; fx.trauma = 0;
+      sigilAmount = sigilTarget = 0; sigilMesh.visible = false;
       for (const item of rings) { item.life = 0; item.mesh.visible = false; }
       for (const item of lights) { item.life = 0; item.held = false; item.light.intensity = 0; }
     },
@@ -374,6 +443,14 @@ void main() {
       material.uniforms.uScale.value = viewportHeight / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2));
       if (dt <= 0) return;
       fx.trauma = Math.max(0, fx.trauma - dt * 1.5);
+      sigilAmount += (sigilTarget - sigilAmount) * Math.min(1, dt * (sigilTarget > sigilAmount ? 10 : 5));
+      sigilMesh.visible = sigilAmount > 0.01;
+      if (sigilMesh.visible) {
+        sigilMaterial.uniforms.amount.value = sigilAmount;
+        sigilMaterial.uniforms.spin.value += dt * (0.6 + sigilTarget * 1.8);
+        sigilMesh.scale.setScalar(1.1 + sigilAmount * 0.9);
+      }
+      sigilTarget = 0;
       for (let i = orbs.length - 1; i >= 0; i--) {
         const orb = orbs[i], p = orb.mesh.position;
         orb.age += dt;

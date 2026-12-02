@@ -1,15 +1,17 @@
 import * as THREE from 'three';
+import { CAMP } from './camp.js';
 
-export function createWindmill(scene, meadow) {
+export function createWindmill(scene, meadow, heightAt) {
   const mill = new THREE.Group();
-  const x = -8.6, z = -17.8;
-  mill.position.set(x, meadow.heightAt(x, z), z);
-  mill.rotation.y = 0.33;
+  const { x, z } = CAMP.mill;
+  mill.position.set(x, heightAt(x, z), z);
+  mill.rotation.y = -0.25;
+  mill.scale.setScalar(0.86);
   scene.add(mill);
   meadow.obstacles.push({ x, z, radius: 2.45 });
   const paint = color => new THREE.MeshStandardMaterial({ color, roughness: 0.9 });
-  const plaster = paint('#ddc8a1'), timber = paint('#5b4035'), stone = paint('#91887c');
-  const roof = paint('#94543d'), copper = paint('#ba965b'), windowGlass = paint('#384f55');
+  const plaster = paint('#ddd2b9'), timber = paint('#604638'), stone = paint('#949594');
+  const roof = paint('#426d6a'), copper = paint('#baa171'), windowGlass = paint('#385755');
   function add(parent, geometry, material, x, y, z) {
     const mesh = new THREE.Mesh(geometry, material);
     mesh.position.set(x, y, z); mesh.castShadow = mesh.receiveShadow = true; parent.add(mesh);
@@ -38,7 +40,7 @@ export function createWindmill(scene, meadow) {
   }
   for (let i = 0; i < 6; i++) {
     const lower = 1.91 * (1 - i / 6), upper = 1.91 * (1 - (i + 1) / 6);
-    drum(lower, upper, 0.36, 5.83 + i * 0.32, i % 2 ? roof : paint('#a36247'));
+    drum(lower, upper, 0.36, 5.83 + i * 0.32, i % 2 ? roof : paint('#658780'));
   }
   drum(0.075, 0.052, 0.68, 7.72, copper);
 
@@ -46,9 +48,9 @@ export function createWindmill(scene, meadow) {
   sails.position.set(0, 4.72, 1.92); sails.rotation.z = 0.36; mill.add(sails);
   const canvas = document.createElement('canvas'); canvas.width = 96; canvas.height = 256;
   const ctx = canvas.getContext('2d');
-  ctx.fillStyle = '#f4e1bb'; ctx.fillRect(0, 0, 96, 256);
-  ctx.fillStyle = '#b96b4d'; ctx.fillRect(0, 13, 96, 11); ctx.fillRect(0, 29, 96, 4);
-  for (let i = 0; i < 256; i += 19) { ctx.fillStyle = '#c6b497'; ctx.fillRect(0, i, 96, 1); }
+  ctx.fillStyle = '#e1cfac'; ctx.fillRect(0, 0, 96, 256);
+  ctx.fillStyle = '#638579'; ctx.fillRect(0, 13, 96, 13); ctx.fillRect(0, 29, 96, 4);
+  for (let i = 0; i < 256; i += 19) { ctx.fillStyle = '#b8a482'; ctx.fillRect(0, i, 96, 1); }
   const fabric = new THREE.CanvasTexture(canvas); fabric.colorSpace = THREE.SRGBColorSpace;
   const sailcloth = new THREE.MeshStandardMaterial({ map: fabric, side: THREE.DoubleSide, roughness: 1 });
   const cloth = new THREE.PlaneGeometry(0.87, 2.87, 3, 8), pos = cloth.attributes.position;

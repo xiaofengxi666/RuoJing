@@ -76,6 +76,11 @@ vec2 mBend(vec2 w, float seed, float press) {
   float phase = dot(w, uWind.xy) * 0.2 - uTime * uWind.w;
   float gust = mNoise(w * 0.045 - uWind.xy * uTime * 0.55);
   vec2 bend = uWind.xy * (sin(phase + seed * 1.4) * 0.42 + gust * 1.45 + 0.12) * uWind.z;
+  #ifdef DETAILED_MEADOW
+  float bank = dot(w, vec2(-uWind.y, uWind.x));
+  float swell = smoothstep(-0.35, 0.92, sin(phase * 0.61 + sin(bank * 0.16 + uTime * 0.21)));
+  bend += uWind.xy * swell * 0.51 + vec2(-uWind.y, uWind.x) * sin(phase * 1.67 + bank * 0.36) * 0.10;
+  #endif
   for (int i = 0; i < 4; i++) {
     if (uPush[i].w == 0.0) continue;
     vec2 d = w - uPush[i].xy;
@@ -92,10 +97,11 @@ vec2 mBend(vec2 w, float seed, float press) {
 `;
 
 // 把跟随 focus 的环绕铺设、地形贴合、弯折和状态着色注入 MeshLambertMaterial，保留引擎的光照、阴影与雾。
-function meadowMaterial(shared, variant) {
+function meadowMaterial(shared, variant, detailed) {
   const material = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide });
   const grass = variant === 'grass';
-  material.customProgramCacheKey = () => 'ruojing-meadow-' + variant;
+  if (detailed) material.defines = { ...material.defines, DETAILED_MEADOW: 1 };
+  material.customProgramCacheKey = () => `ruojing-meadow-${variant}-${detailed}`;
   material.onBeforeCompile = shader => {
     Object.assign(shader.uniforms, shared);
     shader.vertexShader = shader.vertexShader
@@ -103,10 +109,15 @@ function meadowMaterial(shared, variant) {
 attribute vec4 aSeed;
 ${grass ? 'attribute vec4 aBlade;' : ''}
 varying vec3 vMeadowColor; varying vec2 vMeadowGlow;
+#if defined(DETAILED_MEADOW)
+varying float vBladeHeight;
+#endif
 uniform vec3 uGrassBase; uniform vec3 uGrassTip; uniform vec3 uDryTip;
 ${FOLIAGE_GLSL}`)
       .replace('#include <beginnormal_vertex>', grass
-        ? 'float edgeNormal = aSeed.w * 6.2831 + aBlade.x; vec3 objectNormal = normalize(vec3(-sin(edgeNormal) * 0.36, 0.94, cos(edgeNormal) * 0.36));'
+        ? `float edgeNormal = aSeed.w * 6.2831 + aBlade.x;
+           float sideSlope = ${detailed ? 'mix(0.29, 0.62, position.y)' : '0.36'};
+           vec3 objectNormal = normalize(vec3(-sin(edgeNormal) * sideSlope, 0.94, cos(edgeNormal) * sideSlope));`
         : 'vec3 objectNormal = vec3(0.0, 1.0, 0.0);')
       .replace('#include <begin_vertex>', `
 vec2 mRel = mod(aSeed.xy - uFocus.xz + 0.5 * uPatch, uPatch) - 0.5 * uPatch;
@@ -134,6 +145,10 @@ float mTwist = mAngle + aBlade.x;
 mFace = vec2(cos(mTwist), sin(mTwist));
 mH *= aBlade.w;
 float mWidth = uBlade.y * mix(0.65, 1.38, aSeed.w) * (1.0 + mDist * 0.012) * mAlive;
+#ifdef DETAILED_MEADOW
+  mH *= mix(0.76, 1.18, mNoise(mW * 0.35 + 11.0));
+  mWidth *= mix(0.86, 1.26, aSeed.z);
+#endif
 vec3 transformed = vec3(0.0);
 transformed.xz = mW + vec2(aBlade.y * cos(mAngle) - aBlade.z * sin(mAngle), aBlade.y * sin(mAngle) + aBlade.z * cos(mAngle))
   + mFace * position.x * mWidth + (mLean + mFace * (0.17 + aSeed.z * 0.31)) * mT * mT * mH;
@@ -142,11 +157,17 @@ float mPatchTone = mNoise(mW * 0.11);
 vec3 mTip = mix(uGrassTip, uDryTip, smoothstep(0.62, 0.92, mNoise(mW * 0.031 + 7.0)));
 vec3 mColor = mix(uGrassBase, mTip, mT * (0.84 + 0.16 * mT)) * mix(0.80, 1.18, mPatchTone) * (0.86 + 0.24 * aSeed.z);
 mColor += mTip * 0.20 * mT * mNoise(mW * 0.045 - uWind.xy * uTime * 0.55);
+#ifdef DETAILED_MEADOW
+  float rootOcclusion = mix(0.47, 1.0, smoothstep(0.02, 0.63, mT));
+  vec3 leafColor = mix(mColor * vec3(0.75, 0.91, 1.14), mColor * vec3(1.12, 1.07, 0.79), smoothstep(0.17, 0.88, aSeed.z));
+  mColor = leafColor * rootOcclusion;
+  vBladeHeight = mT;
+#endif
 vMeadowColor = mix(mColor, vec3(0.05, 0.042, 0.035), mState.r * 0.94);
 vMeadowGlow = vec2(mState.b * (0.35 + mT), mState.a * mT);
 ` : `
-float mShow = step(0.43, mKind.g) * step(aSeed.z, 0.22 + 0.78 * mKind.g) * mAlive * (1.0 - mState.r) * (1.0 - 0.7 * mState.g);
-float mScale = mix(0.038, 0.099, aSeed.w) * mShow;
+float mShow = step(${detailed ? '0.30' : '0.43'}, mKind.g) * step(aSeed.z, 0.22 + 0.78 * mKind.g) * mAlive * (1.0 - mState.r) * (1.0 - 0.7 * mState.g);
+float mScale = mix(${detailed ? '0.047, 0.123' : '0.038, 0.099'}, aSeed.w) * mShow;
 float mStem = mTall * mix(0.66, 1.02, aSeed.z) * mDrop;
 vec3 transformed = vec3(0.0);
 transformed.xz = mW + (mFace * position.x + vec2(-mFace.y, mFace.x) * position.z) * mScale + mLean * mStem * 0.8;
@@ -154,10 +175,16 @@ transformed.y = mGround + mStem + (position.x * 0.42 + position.y) * mScale;
 float mHue = fract(mKind.b + (aSeed.w - 0.5) * 0.16);
 vec3 mPetal = mHue < 0.30 ? vec3(0.25, 0.14, 0.79) : (mHue < 0.52 ? vec3(0.93, 0.85, 0.68) : (mHue < 0.69 ? vec3(0.92, 0.55, 0.17) : vec3(0.88, 0.23, 0.46)));
 vMeadowColor = mix(mPetal, vec3(1.0, 0.72, 0.08), step(length(position.xz), 0.2));
+#ifdef DETAILED_MEADOW
+  vMeadowColor = mix(vMeadowColor, vec3(0.048, 0.135, 0.046), step(position.y, -0.02));
+  vBladeHeight = 0.0;
+#endif
 vMeadowGlow = vec2(0.0, mState.a * 0.35);
 `}`);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vMeadowColor; varying vec2 vMeadowGlow;')
+      .replace('#include <common>', `#include <common>
+varying vec3 vMeadowColor; varying vec2 vMeadowGlow;
+${detailed && grass ? 'varying float vBladeHeight;' : ''}`)
       .replace('#include <color_fragment>', 'diffuseColor.rgb = vMeadowColor;')
       .replace('#include <normal_fragment_begin>', 'float faceDirection = 1.0; vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;')
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
@@ -167,7 +194,12 @@ vMeadowGlow = vec2(0.0, mState.a * 0.35);
       shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
  float grassInShade = 1.0 - smoothstep(0.025, 0.14, reflectedLight.directDiffuse.g);
  reflectedLight.directDiffuse *= vec3(0.91, 1.17, 0.77);
- reflectedLight.indirectDiffuse += diffuseColor.g * vec3(0.053, 0.045, 0.129) * grassInShade;`);
+ reflectedLight.indirectDiffuse += diffuseColor.g * vec3(0.053, 0.045, 0.129) * grassInShade;
+ #ifdef DETAILED_MEADOW
+  reflectedLight.indirectDiffuse *= mix(vec3(1.0), vec3(0.73, 0.94, 1.42), grassInShade);
+  float warmTips = smoothstep(0.44, 1.0, vBladeHeight) * (1.0 - grassInShade);
+  reflectedLight.directDiffuse += diffuseColor.rgb * vec3(0.34, 0.25, 0.072) * warmTips;
+ #endif`);
     }
   };
   return material;
@@ -200,7 +232,9 @@ function instancedPatch(base, count, patch, random, material) {
 
 export function createMeadow(scene, options = {}) {
   const { size = 240, seed = 7, blades = 100000, flowers = 16000, patch = 86, trees = 55, pines = 48, rocks = 52,
-    bladeHeight = 0.83, bladeWidth = 0.039, shadowExtent = 32, shadowMapSize = 2048 } = options;
+    bladeHeight = 0.83, bladeWidth = 0.039, shadowExtent = 32, shadowMapSize = 2048, clearingAt, elevationAt, detailedGrass = false,
+    treeLandmarks = [[-6.9, 5.9], [8.5, -9.8], [-17, -25], [6, 13]], treeLandmarkTints = ['#83b947', '#aabd3f', '#82ad59'],
+    pineLandmarks = [[17, -16], [13, -29], [-13, -24], [-21, -18]] } = options;
   const random = seeded(seed), { noise, fbm } = lattice(seed * 7919);
   const root = new THREE.Group();
   root.name = 'ruojing-meadow';
@@ -213,14 +247,19 @@ export function createMeadow(scene, options = {}) {
   const pathCenter = z => 4.5 * Math.sin(z * 0.10 + 0.3) + 3.3 * Math.sin(z * 0.051 - 0.6)
     - 1.55 * Math.exp(-(((z - 8) / 5.7) ** 2));
   const pathDistance = (x, z) => Math.abs(x - pathCenter(z));
-  const roadAt = (x, z) => 1 - smooth(0.64, 1.96, pathDistance(x, z) + 0.55 * (noise(x * 0.9, z * 0.9) - 0.5));
+  const roadAt = (x, z, clearing = clearingAt?.(x, z) ?? 0) => Math.max(clearing,
+    1 - smooth(0.64, 1.96, pathDistance(x, z) + 0.55 * (noise(x * 0.9, z * 0.9) - 0.5)));
   const heights = new Float32Array(N * N), kinds = new Uint8Array(N * N * 4);
   for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
-    const x = -half + i * cell, z = -half + j * cell, r = Math.hypot(x, z), road = roadAt(x, z);
+    const x = -half + i * cell, z = -half + j * cell, r = Math.hypot(x, z);
+    const clearing = clearingAt?.(x, z) ?? 0, road = roadAt(x, z, clearing);
     heights[j * N + i] = (fbm(x * 0.011 + 3.1, z * 0.011 - 1.7) - 0.5) * 16 * smooth(10, 60, r)
       + (fbm(x * 0.045, z * 0.045, 3) - 0.5) * 3.3 + smooth(size * 0.36, size * 0.5, r) * 9 - road * 0.16;
+    heights[j * N + i] *= 1 - clearing;
+    if (elevationAt) heights[j * N + i] = elevationAt(x, z, heights[j * N + i]);
     const verge = (1 - smooth(1.6, 7, pathDistance(x, z))) * 0.22;
-    kinds.set([Math.round((1 - road) * 255), Math.round(smooth(0.47, 0.70, fbm(x * 0.19 + 40, z * 0.19 + 11, 3) + verge) * 255),
+    const flowerBelt = detailedGrass ? smooth(0.36, 0.69, noise(x * 0.092 + 5.2, z * 0.076 - 3.5)) * 0.092 : 0;
+    kinds.set([Math.round((1 - road) * 255), Math.round(smooth(0.47, 0.70, fbm(x * 0.19 + 40, z * 0.19 + 11, 3) + verge + flowerBelt) * 255),
       Math.round(clamp01((noise(x * 0.08 - 7, z * 0.08 + 23) - 0.15) / 0.72) * 255), 255], (j * N + i) * 4);
   }
   const heightAt = (x, z) => {
@@ -277,6 +316,7 @@ export function createMeadow(scene, options = {}) {
     const x = -half + i * cell, z = -half + j * cell;
     positions.set([x, heights[j * N + i], z], p);
     tone.copy(groundColor).multiplyScalar(0.67 + 0.67 * fbm(x * 0.16, z * 0.16, 3));
+    if (detailedGrass) tone.multiplyScalar(0.77 + 0.26 * smooth(0.28, 0.81, noise(x * 0.25, z * 0.25)));
     colors.set([tone.r, tone.g, tone.b], p);
   }
   for (let j = 0, p = 0; j < N - 1; j++) for (let i = 0; i < N - 1; i++, p += 6) {
@@ -324,24 +364,30 @@ diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.06, 0.05, 0.042), mState.r * 0.9
   // ---- 草与花 ----
   const bladeGeometry = keep(new THREE.BufferGeometry());
   const bladePositions = [], bladeTraits = [], bladeIndices = [];
+  const farBladePositions = [-0.31, 0, 0, 0.31, 0, 0, -0.48, 0.44, 0, 0.40, 0.44, 0, 0.17, 1, 0];
   for (const traits of [[0.1, 0, 0, 1], [2.32, 0.075, -0.04, 0.73], [4.6, -0.07, 0.075, 0.88]]) {
     const n = bladePositions.length / 3;
-    bladePositions.push(-0.31, 0, 0, 0.31, 0, 0, -0.48, 0.44, 0, 0.40, 0.44, 0, 0.17, 1, 0);
-    bladeIndices.push(n, n + 1, n + 2, n + 2, n + 1, n + 3, n + 2, n + 3, n + 4);
-    for (let j = 0; j < 5; j++) bladeTraits.push(...traits);
+    if (detailedGrass) {
+      bladePositions.push(-0.36, 0, 0, 0.32, 0, 0, -0.46, 0.35, 0, 0.39, 0.35, 0, -0.18, 0.71, 0, 0.32, 0.71, 0, 0.27, 1, 0);
+      bladeIndices.push(n, n + 1, n + 2, n + 2, n + 1, n + 3, n + 2, n + 3, n + 4, n + 4, n + 3, n + 5, n + 4, n + 5, n + 6);
+    } else {
+      bladePositions.push(...farBladePositions);
+      bladeIndices.push(n, n + 1, n + 2, n + 2, n + 1, n + 3, n + 2, n + 3, n + 4);
+    }
+    for (let j = 0; j < (detailedGrass ? 7 : 5); j++) bladeTraits.push(...traits);
   }
   bladeGeometry.setAttribute('position', new THREE.Float32BufferAttribute(bladePositions, 3));
   bladeGeometry.setAttribute('aBlade', new THREE.Float32BufferAttribute(bladeTraits, 4));
   bladeGeometry.setIndex(bladeIndices);
   const farBladeGeometry = keep(new THREE.BufferGeometry());
-  farBladeGeometry.setAttribute('position', new THREE.Float32BufferAttribute(bladePositions.slice(0, 15), 3));
+  farBladeGeometry.setAttribute('position', new THREE.Float32BufferAttribute(farBladePositions, 3));
   farBladeGeometry.setAttribute('aBlade', new THREE.Float32BufferAttribute(bladeTraits.slice(0, 20), 4));
-  farBladeGeometry.setIndex(bladeIndices.slice(0, 9));
-  const grassMaterial = keep(meadowMaterial(uniforms, 'grass'));
+  farBladeGeometry.setIndex([0, 1, 2, 2, 1, 3, 2, 3, 4]);
+  const grassMaterial = keep(meadowMaterial(uniforms, 'grass', detailedGrass));
   const closeBlades = Math.floor(blades * 0.36), farBlades = blades - closeBlades;
-  const closeUniforms = { ...uniforms, uPatch: { value: patch * 0.34 },
+  const closeUniforms = { ...uniforms, uPatch: { value: patch * (detailedGrass ? 0.53 : 0.34) },
     uBlade: { value: new THREE.Vector2(bladeHeight * 1.04, bladeWidth) } };
-  const closeGrassMaterial = keep(meadowMaterial(closeUniforms, 'grass'));
+  const closeGrassMaterial = keep(meadowMaterial(closeUniforms, 'grass', detailedGrass));
   const grass = instancedPatch(farBladeGeometry, farBlades, patch, seeded(seed + 3), grassMaterial);
   const closeGrass = instancedPatch(bladeGeometry, closeBlades, closeUniforms.uPatch.value, seeded(seed + 5), closeGrassMaterial);
   root.add(grass, closeGrass);
@@ -354,10 +400,15 @@ diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.06, 0.05, 0.042), mState.r * 0.9
     const first = i * 5 + 1;
     for (let k = 0; k < 4; k++) petalIndex.push(0, first + k + 1, first + k);
   }
+  if (detailedGrass) {
+    const stem = petal.length / 3;
+    petal.push(-0.078, -2.45, 0, 0.075, -2.45, 0, -0.020, 0, 0, 0.087, 0, 0);
+    petalIndex.push(stem, stem + 1, stem + 2, stem + 2, stem + 1, stem + 3);
+  }
   const flowerGeometry = keep(new THREE.BufferGeometry());
   flowerGeometry.setAttribute('position', new THREE.Float32BufferAttribute(petal, 3));
   flowerGeometry.setIndex(petalIndex);
-  const flowerMaterial = keep(meadowMaterial(uniforms, 'flower'));
+  const flowerMaterial = keep(meadowMaterial(uniforms, 'flower', detailedGrass));
   const flowerMesh = instancedPatch(flowerGeometry, flowers, patch, seeded(seed + 11), flowerMaterial);
   root.add(flowerMesh);
 
@@ -390,14 +441,14 @@ transformed.xz += uWind.xy * sin(uTime * 1.25 + instanceMatrix[3].x * 0.31 + ins
     }
     for (let tries = 0; spots.length < count && tries < count * 60; tries++) {
       const angle = random() * TAU, r = inner + (outer - inner) * Math.sqrt(random()), x = Math.cos(angle) * r, z = Math.sin(angle) * r;
-      if (pathDistance(x, z) < 4.5 || obstacles.some(o => Math.hypot(o.x - x, o.z - z) < spacing)) continue;
+      if (pathDistance(x, z) < 4.5 || clearingAt?.(x, z) > 0.18 || obstacles.some(o => Math.hypot(o.x - x, o.z - z) < spacing)) continue;
       spots.push({ x, z, y: heightAt(x, z) });
       obstacles.push({ x, z, radius: 0.55 });
     }
     return spots;
   };
   const leafShades = ['#6cb746', '#a3c549', '#c7d455', '#71b55a', '#a8c65b'].map(c => new THREE.Color(c));
-  const landmarkShades = ['#83b947', '#aabd3f', '#82ad59'].map(c => new THREE.Color(c));
+  const landmarkShades = treeLandmarkTints.map(c => new THREE.Color(c));
   const blobGeometry = keep(new THREE.IcosahedronGeometry(1, 2));
   {
     const at = blobGeometry.getAttribute('position'), tint = new Float32Array(at.count * 3), v = new THREE.Vector3();
@@ -411,8 +462,8 @@ transformed.xz += uWind.xy * sin(uTime * 1.25 + instanceMatrix[3].x * 0.31 + ins
     blobGeometry.computeVertexNormals();
   }
   const trunkGeometry = keep(new THREE.CylinderGeometry(0.2, 0.36, 1, 7).translate(0, 0.5, 0));
-  const roundSpots = place(trees, 15, size * 0.44, 6, [[-6.9, 5.9], [8.5, -9.8], [-17, -25], [6, 13]]);
-  const pineSpots = place(pines, 18, size * 0.45, 4.6, [[17, -16], [13, -29], [-13, -24], [-21, -18]]);
+  const roundSpots = place(trees, 15, size * 0.44, 6, treeLandmarks);
+  const pineSpots = place(pines, 18, size * 0.45, 4.6, pineLandmarks);
   const trunkMaterial = keep(new THREE.MeshLambertMaterial({ color: '#6b4a34' }));
   const leafMaterial = keep(sway(new THREE.MeshLambertMaterial({ vertexColors: true }), 'canopy'));
   const foliage = keep(sway(new THREE.MeshLambertMaterial({ side: THREE.DoubleSide, vertexColors: true,
@@ -473,10 +524,13 @@ transformed.xz += uWind.xy * sin(uTime * 1.25 + instanceMatrix[3].x * 0.31 + ins
   const rockGeometry = keep(new THREE.DodecahedronGeometry(1, 0));
   const rockMaterial = keep(new THREE.MeshLambertMaterial({ color: '#8d9198', flatShading: true }));
   const rockMesh = new THREE.InstancedMesh(rockGeometry, rockMaterial, rocks);
-  for (let i = 0; i < rocks; i++) {
+  rockMesh.count = 0;
+  for (let i = 0, attempts = 0; i < rocks && attempts < rocks * 4; attempts++) {
     const angle = random() * TAU, r = 9 + random() * size * 0.4, x = Math.cos(angle) * r, z = Math.sin(angle) * r, s = 0.35 + random() * random() * 1.5;
+    if (clearingAt?.(x, z) > 0.40) continue;
     setInstance(rockMesh, i, x, heightAt(x, z) + s * 0.2, z, s * (0.9 + random() * 0.6), s * (0.55 + random() * 0.4), s, random() * TAU);
     if (s > 0.6) obstacles.push({ x, z, radius: s * 0.9 });
+    rockMesh.count = ++i;
   }
   for (const mesh of [trunks, branches, canopy, leaves, pineTiers, rockMesh]) {
     mesh.castShadow = mesh !== leaves; mesh.receiveShadow = true;
@@ -559,6 +613,7 @@ void main() {
   const sun = new THREE.DirectionalLight('#fff1d4', 3.95);
   sun.castShadow = true;
   sun.shadow.mapSize.set(shadowMapSize, shadowMapSize);
+  if (detailedGrass) sun.shadow.radius = Math.max(1.5, shadowMapSize / 900);
   Object.assign(sun.shadow.camera, { left: -shadowExtent, right: shadowExtent, top: shadowExtent, bottom: -shadowExtent, near: 1, far: 170 });
   sun.shadow.bias = -0.0004;
   sun.shadow.normalBias = 0.05;
@@ -569,10 +624,10 @@ void main() {
   const lightUp = new THREE.Vector3().crossVectors(sunDirection, lightRight);
   const shadowCenter = new THREE.Vector3();
   const shadowInterval = 1 / 30;
-  let shadowElapsed = shadowInterval, shadowsEnabled = false;
+  let shadowElapsed = shadowInterval, shadowsEnabled = false, shadowResolution = shadowMapSize;
   const followSun = focus => {
     // 阴影相机按一个阴影纹素的步长移动，角色走动时阴影边缘不闪烁。
-    const texel = shadowExtent * 2 / shadowMapSize;
+    const texel = shadowExtent * 2 / shadowResolution;
     shadowCenter.copy(lightRight).multiplyScalar(Math.round(focus.dot(lightRight) / texel) * texel)
       .addScaledVector(lightUp, Math.round(focus.dot(lightUp) / texel) * texel).addScaledVector(sunDirection, focus.dot(sunDirection));
     sun.target.position.copy(shadowCenter);
@@ -640,6 +695,19 @@ void main() {
       const width = bladeWidth / Math.sqrt(Math.max(0.3, value));
       uniforms.uBlade.value.y = width * 1.3;
       closeUniforms.uBlade.value.y = width;
+    },
+    setShadowMapSize(resolution) {
+      if (resolution === (sun.castShadow ? shadowResolution : 0)) return;
+      sun.castShadow = resolution > 0;
+      sun.shadow.map?.dispose();
+      sun.shadow.map = null;
+      if (resolution > 0) {
+        shadowResolution = resolution;
+        sun.shadow.mapSize.set(resolution, resolution);
+        sun.shadow.radius = Math.max(1.5, resolution / 900);
+        sun.shadow.needsUpdate = true;
+      }
+      shadowsEnabled = false;
     },
     update(dt, camera, focus) {
       uniforms.uTime.value += dt;
