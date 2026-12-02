@@ -114,11 +114,15 @@ export async function resourceUrl(path: string): Promise<{ url: string; expires_
   return request('POST', '/api/access/url', { path: resolved.pathname + resolved.search })
 }
 
-export async function downloadResource(path: string, filename: string) {
+export async function resourceBlob(path: string) {
   const grant = await resourceUrl(path)
   const response = await fetch(grant.url)
   if (!response.ok) throw new Error('文件下载失败')
-  saveDownload(await response.blob(), filename)
+  return response.blob()
+}
+
+export async function downloadResource(path: string, filename: string) {
+  saveDownload(await resourceBlob(path), filename)
 }
 
 export function saveDownload(blob: Blob, filename: string) {

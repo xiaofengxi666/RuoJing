@@ -93,7 +93,31 @@
 .cv-edge-pending { fill: none; stroke: var(--text); stroke-width: 2; stroke-dasharray: 5 5; }
 @keyframes cv-flow { to { stroke-dashoffset: -32; } }
 :root[data-reduce-motion='true'] .cv-edge-flow { animation: none; }
-.cv-marquee { position: absolute; border: 1px solid var(--brand-strong); background: color-mix(in srgb, var(--brand) 18%, transparent); pointer-events: none; border-radius: 3px; }
+.cv-marquee, .cv-selection-frame {
+  position: absolute; border: 1px dashed color-mix(in srgb, var(--text) 62%, transparent);
+  border-radius: 4px; background: color-mix(in srgb, var(--brand-strong) 5%, transparent);
+}
+.cv-marquee { pointer-events: none; }
+.cv-selection-frame, .cv-expanded-group, .cv-group-label { cursor: grab; }
+.cv-selection-frame:active, .cv-expanded-group:active, .cv-group-label:active { cursor: grabbing; }
+.cv-expanded-group {
+  position: absolute; border: 1px solid color-mix(in srgb, var(--text) 32%, transparent);
+  border-radius: 5px; background: rgb(124 124 130 / 16%);
+}
+.cv-expanded-group.active { border-color: color-mix(in srgb, var(--text) 55%, transparent); box-shadow: 0 0 0 1px rgb(128 128 132 / 30%); }
+:root[data-theme='dark'] .cv-expanded-group { background: rgb(128 128 132 / 36%); }
+:root[data-theme='dark'] .cv-expanded-group.active { background: rgb(128 128 132 / 47%); }
+.cv-group-label {
+  position: absolute; left: 0; bottom: calc(100% + 3px); display: flex; align-items: center;
+  gap: 4px; max-width: 100%; padding: 1px 2px; color: var(--text-dim); font-size: 11px;
+}
+.cv-group-label span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cv-group-label b { padding: 0 4px; margin-left: 4px; border-radius: 3px; background: var(--surface-2); color: var(--text-2); font-size: 10px; }
+.cv-frame-add {
+  position: absolute; z-index: 2; transform: translateY(-50%); display: grid; place-items: center;
+  width: 20px; height: 20px; padding: 0; border: 1px solid var(--text-2); border-radius: 50%; color: var(--text); background: var(--cv-stage-bg);
+}
+.cv-frame-add:hover { background: var(--bg-hover); }
 
 /* --- 节点 ------------------------------------------------------------------- */
 .cv-node {

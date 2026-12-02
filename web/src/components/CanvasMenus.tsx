@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent, ReactNode, RefObject } from 'react'
 import {
   AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignHorizontalDistributeCenter, AlignStartHorizontal,
-  AlignStartVertical, AlignVerticalDistributeCenter, Check, Maximize, Minus, Plus,
+  AlignStartVertical, AlignVerticalDistributeCenter, Check, CopyPlus, Download, LayoutGrid, Layers, LoaderCircle, Maximize, Minus, Plus, Sparkles, Ungroup,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { ZOOM_PRESETS, minimapFrame, unionRects } from '../canvas'
@@ -87,6 +87,58 @@ export function AlignGrid({ count, onAlign }: { count: number; onAlign: (mode: A
     </div>
     <i className="cv-ctx-sep" role="separator" />
   </>
+}
+
+export function SelectionToolbar({ box, stage, group, downloading, canEditWithAI, onOrganize, onEditWithAI, onDownload, onGroup, onSaveAsset, onUngroup }: {
+  box: Rect; stage: { w: number; h: number }; group: string | null; downloading: boolean; canEditWithAI: boolean
+  onOrganize: () => void; onEditWithAI: () => void; onDownload: () => void; onGroup: () => void; onSaveAsset: () => void; onUngroup: () => void
+}) {
+  const bar = useRef<HTMLDivElement>(null)
+  const [size, setSize] = useState({ w: 0, h: 0, topLimit: 8, bottomLimit: stage.h - 8 })
+  useLayoutEffect(() => {
+    const el = bar.current!
+    const canvas = el.parentElement!
+    const viewControls = canvas.querySelector<HTMLElement>('.cv-edge-mode')
+    const dock = canvas.querySelector<HTMLElement>('.cv-toolbar')
+    const measure = () => setSize({
+      w: el.offsetWidth, h: el.offsetHeight,
+      topLimit: viewControls ? viewControls.offsetTop + viewControls.offsetHeight + 8 : 8,
+      bottomLimit: (dock?.offsetTop ?? canvas.clientHeight) - 8,
+    })
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(el)
+    observer.observe(canvas)
+    if (viewControls) observer.observe(viewControls)
+    if (dock) observer.observe(dock)
+    return () => observer.disconnect()
+  }, [])
+
+  const left = Math.max(8, Math.min(box.x + (box.w - size.w) / 2, stage.w - size.w - 8))
+  // 先放在选框上方，空间不足时移到下方，并避开画布两端的工具条。
+  const minTop = Math.max(8, Math.min(size.topLimit, stage.h - size.h - 8))
+  const maxTop = Math.max(minTop, size.bottomLimit - size.h)
+  const above = Math.max(minTop, box.y - size.h - 26), below = box.y + box.h + 16
+  const top = above + size.h + (group ? 21 : 4) > box.y && below <= maxTop ? Math.max(minTop, below) : Math.min(above, maxTop)
+  function toolbarKeys(e: ReactKeyboardEvent<HTMLDivElement>) {
+    if (e.key === ' ') e.stopPropagation()
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
+    e.preventDefault(); e.stopPropagation()
+    const buttons = [...e.currentTarget.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')]
+    const index = buttons.indexOf(document.activeElement as HTMLButtonElement)
+    buttons[(index + (e.key === 'ArrowRight' ? 1 : -1) + buttons.length) % buttons.length]?.focus()
+  }
+  return <div ref={bar} className="cv-selection-toolbar cv-ui" role="toolbar" aria-label={group ? '分组操作' : '所选节点操作'} style={{ left, top }} onKeyDown={toolbarKeys}>
+    {group && <span className="cv-group-swatch" aria-hidden="true" />}
+    <button type="button" title="整理所选节点" aria-label="整理" onClick={onOrganize}><LayoutGrid size={15} /><span>整理</span></button>
+    <button type="button" title={canEditWithAI ? 'AI 编辑所选节点' : '选区中只有便签'} aria-label="AI 编辑所选节点"
+      disabled={!canEditWithAI} onClick={onEditWithAI}><Sparkles size={15} /><span>AI 编辑</span></button>
+    <button type="button" title="批量下载" aria-label="批量下载" disabled={downloading} onClick={onDownload}>
+      {downloading ? <LoaderCircle size={15} className="spin" /> : <Download size={15} />}<span>批量下载</span></button>
+    {!group && <button type="button" title="创建分组" aria-label="创建分组" onClick={onGroup}><Layers size={15} /><span>创建分组</span></button>}
+    <button type="button" title="存为组合资产" aria-label="存为组合资产" onClick={onSaveAsset}><CopyPlus size={15} /><span>存为组合资产</span></button>
+    {group && <button type="button" title="取消分组" aria-label="取消分组" onClick={onUngroup}><Ungroup size={15} /><span>取消分组</span></button>}
+  </div>
 }
 
 /** 缩放菜单：从工具栏的百分比按钮向上弹出。 */

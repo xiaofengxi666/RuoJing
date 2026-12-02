@@ -13,16 +13,31 @@ const SEARCH_PAGE_SIZE = 60
 function readTemplates(): CanvasTemplate[] {
   try { const data = JSON.parse(localStorage.getItem(KEY) || '[]'); return Array.isArray(data) ? data.filter(t => typeof t.id === 'string' && typeof t.name === 'string' && t.doc?.version === 1).slice(0, 20) : [] } catch { return [] }
 }
+export function useCanvasTemplates() {
+  const [templates, setTemplates] = useState(readTemplates)
+  useEffect(() => {
+    const reload = (e: StorageEvent) => { if (!e.key || e.key === KEY) setTemplates(readTemplates()) }
+    window.addEventListener('storage', reload)
+    return () => window.removeEventListener('storage', reload)
+  }, [])
+  function write(next: CanvasTemplate[]) {
+    localStorage.setItem(KEY, JSON.stringify(next))
+    setTemplates(next)
+  }
+  return { templates, write }
+}
 export function downloadCanvas(doc: CanvasDoc, name: string, kind = 'canvas', parameters?: TemplateParameter[]) {
   const url = URL.createObjectURL(new Blob([JSON.stringify({ format: 'ruojing-canvas', version: 1, name, kind, doc, parameters }, null, 2)], { type: 'application/json' }))
   const link = document.createElement('a'); link.href = url; link.download = `${name.replace(/[<>:"/\\|?*]/g, '_')}.json`; link.click()
   setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 type Props = { pid: string; doc: CanvasDoc; selection: Set<string>; query: string; filter: CanvasFilter; matches: CanvasNode[]; runs: Record<string, string>
+  templateStore: ReturnType<typeof useCanvasTemplates>
   setQuery: (s: string) => void; setFilter: (s: CanvasFilter) => void; locate: (id: string) => void
   group: (name: string) => void; enter: (name: string) => void; collapse: (name: string, collapsed: boolean) => void; insert: (doc: CanvasDoc) => void }
 export default function CanvasLibrary(p: Props) {
-  const [templates, setTemplates] = useState(readTemplates), [name, setName] = useState(''), [groupName, setGroupName] = useState('')
+  const { templates, write } = p.templateStore
+  const [name, setName] = useState(''), [groupName, setGroupName] = useState('')
   const [error, setError] = useState(''), [incoming, setIncoming] = useState<{ name: string; doc: CanvasDoc; parameters: TemplateParameter[] } | null>(null), [busy, setBusy] = useState(false)
   const [exposed, setExposed] = useState<Set<string>>(new Set()), [values, setValues] = useState<Record<string, string>>({})
   const [searchLimit, setSearchLimit] = useState(SEARCH_PAGE_SIZE)
@@ -49,7 +64,7 @@ export default function CanvasLibrary(p: Props) {
   const candidates = chosen.nodes.flatMap(n => hasItems(n) ? n.data.items.map(i => ({ label: `${n.name} / ${i.label}`.slice(0,100), ref: { node_id: n.id, item_id: i.id } })) : [])
   const parameters = candidates.filter(p => exposed.has(parameterKey(p)))
   function persist(next: CanvasTemplate[]) {
-    try { localStorage.setItem(KEY, JSON.stringify(next)); setTemplates(next); setError('') } catch { setError('本机模板空间不足，请导出模板文件备份') }
+    try { write(next); setError('') } catch { setError('本机模板空间不足，请导出模板文件备份') }
   }
   async function prepare(raw: unknown, label: string, parameters?: unknown) {
     setBusy(true); setError('')

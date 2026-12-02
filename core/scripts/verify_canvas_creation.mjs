@@ -322,6 +322,41 @@ try {
   assert.equal((await saved()).nodes.find(n => n.type === 'image').data.asset_id, recoveredImage.data.asset_id)
   mark('A lost regeneration response recovers the new result after reload, preserves later edits and prior candidates, and never resubmits')
 
+  const aiEditButton = '.cv-selection-toolbar [aria-label="AI 编辑所选节点"]'
+  const checkSelectionAI = async nodes => {
+    await click(aiEditButton)
+    await waitFor(`document.querySelector('.cv-assistant-toggle')?.getAttribute('aria-expanded') === 'true' && document.querySelector('.cv-side-lead b')?.textContent === '${nodes.length}'`, 'AI editor opens for the selection')
+    const names = await evaluate(`[...document.querySelectorAll('.cv-chosen > span')].map(el => el.textContent).sort()`)
+    assert.deepEqual(names, nodes.map(n => n.name).sort())
+    await click(collapseAssistant)
+  }
+  const beforeGrouping = await saved()
+  await click('.cv-text .cv-node-head strong')
+  const imageHead = await evaluate(`(() => { const r = document.querySelector('.cv-image .cv-node-head strong').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 } })()`)
+  await send('Input.dispatchMouseEvent', { type: 'mousePressed', ...imageHead, button: 'left', clickCount: 1, modifiers: 8 })
+  await send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...imageHead, button: 'left', clickCount: 1, modifiers: 8 })
+  await checkSelectionAI(beforeGrouping.nodes.filter(n => n.type === 'text' || n.type === 'image'))
+  await evaluate('document.activeElement?.blur()')
+  await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'a', code: 'KeyA', modifiers: 2, windowsVirtualKeyCode: 65 })
+  await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'a', code: 'KeyA', windowsVirtualKeyCode: 65 })
+  await click('.cv-selection-toolbar [aria-label="创建分组"]')
+  await waitFor(`!!document.querySelector('.cv-expanded-group.active') && !document.querySelector('.cv-selection-frame')`, 'temporary selection becomes a group')
+  const grouped = await waitDocument(project.id, doc => doc.nodes.every(n => n.layout_group === '分组1'), 'persist only group membership')
+  assert.deepEqual(grouped.nodes.map(n => [n.id, n.x, n.y]), beforeGrouping.nodes.map(n => [n.id, n.x, n.y]))
+  assert.deepEqual(grouped.edges, beforeGrouping.edges)
+  await send('Page.reload')
+  await waitFor(`document.querySelector('.cv-group-label b')?.textContent === '4' && !document.querySelector('.cv-selection-toolbar')`, 'group remains visible without a selection')
+  await click('.cv-group-label')
+  await waitFor(`!!document.querySelector('.cv-selection-toolbar [aria-label="取消分组"]')`, 'select the saved group')
+  await checkSelectionAI(grouped.nodes)
+  await click('.cv-selection-toolbar [aria-label="取消分组"]')
+  await waitFor(`!document.querySelector('.cv-expanded-group') && !!document.querySelector('.cv-selection-frame')`, 'ungroup returns to the temporary selection')
+  const ungrouped = await waitDocument(project.id, doc => doc.nodes.every(n => !n.layout_group), 'ungroup saved')
+  assert.deepEqual(ungrouped.nodes, beforeGrouping.nodes)
+  assert.deepEqual(ungrouped.edges, beforeGrouping.edges)
+  mark('A group keeps its name, count, nodes and links across reload; ungrouping returns the nodes to the dashed selection')
+  mark('AI edit opens for the two selected media nodes and for all four members of a saved group')
+
   const scopedProject = await call('POST', '/api/projects', { name: '子图操作 · 隔离回归', engine: 'web', dimension: '2d' })
   const scopedNode = (id, name, x, y, group) => ({ id, name, type: 'note', x, y, layout_group: group, group_collapsed: true, data: { text: 'Isolated interaction fixture' } })
   await call('PUT', `/api/projects/${scopedProject.id}/canvas`, { doc: { version: 1, removed: [], edges: [], viewport: { x: 100, y: 160, zoom: 1 }, nodes: [
@@ -366,10 +401,43 @@ try {
   const marquee = await evaluate(`(() => { const rects=[...document.querySelectorAll('.cv-node')].map(el=>el.getBoundingClientRect()); return {x1:Math.min(...rects.map(r=>r.left))-8,y1:Math.min(...rects.map(r=>r.top))-8,x2:Math.max(...rects.map(r=>r.right))+8,y2:Math.max(...rects.map(r=>r.bottom))+8} })()`)
   await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: marquee.x1, y: marquee.y1, button: 'left', clickCount: 1, modifiers: 8 })
   await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: marquee.x2, y: marquee.y2, button: 'left', buttons: 1, modifiers: 8 })
+  await waitFor(`!!document.querySelector('.cv-marquee') && !document.querySelector('.cv-selection-toolbar')`, 'live marquee before release')
   await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: marquee.x2, y: marquee.y2, button: 'left', clickCount: 1, modifiers: 8 })
-  await waitFor(`document.querySelectorAll('.cv-node.selected').length === 2`, 'marquee selects visible group only')
+  await waitFor(`document.querySelectorAll('.cv-node.selected').length === 2 && !!document.querySelector('.cv-selection-toolbar') && !document.querySelector('.cv-marquee')`, 'marquee settles on the two visible cards')
+  const selectionGeometry = () => evaluate(`(() => {
+    const cards = [...document.querySelectorAll('.cv-node.selected')].map(el => el.getBoundingClientRect())
+    const frame = document.querySelector('.cv-selection-frame').getBoundingClientRect()
+    const bar = document.querySelector('.cv-selection-toolbar').getBoundingClientRect()
+    return {
+      padding: [Math.min(...cards.map(r => r.left)) - frame.left, frame.right - Math.max(...cards.map(r => r.right)),
+        Math.min(...cards.map(r => r.top)) - frame.top, frame.bottom - Math.max(...cards.map(r => r.bottom))],
+      centered: Math.abs(bar.left + bar.width / 2 - frame.left - frame.width / 2) < 1,
+      above: bar.bottom < frame.top, width: bar.width, height: bar.height, x: frame.left + frame.width / 2, y: frame.top + 8,
+    }
+  })()`)
+  const beforeZoom = await selectionGeometry()
+  assert.ok(beforeZoom.centered && beforeZoom.above)
+  assert.ok(beforeZoom.padding.every(value => value >= 16 && Math.abs(value - beforeZoom.padding[0]) < 1))
+  await screenshot(path.join(output, '08-marquee-selection.png'))
+  await click('button[aria-label="缩小"]')
+  await waitFor(`document.querySelector('.cv-zoom').textContent === '80%'`, 'zoom the selection')
+  const afterZoom = await selectionGeometry()
+  assert.deepEqual([afterZoom.width, afterZoom.height], [beforeZoom.width, beforeZoom.height])
+  assert.ok(afterZoom.padding.every((value, i) => Math.abs(value - beforeZoom.padding[i]) < 1))
+  assert.deepEqual(await evaluate(`[...document.querySelectorAll('.cv-selection-toolbar button')].map(b => b.getAttribute('aria-label'))`),
+    ['整理', 'AI 编辑所选节点', '批量下载', '创建分组', '存为组合资产'])
+  assert.equal(await evaluate(`document.querySelector(${JSON.stringify(aiEditButton)}).disabled`), true)
+  await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: afterZoom.x, y: afterZoom.y, button: 'left', clickCount: 1 })
+  await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: afterZoom.x + 24, y: afterZoom.y + 16, button: 'left', buttons: 1 })
+  await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: afterZoom.x + 24, y: afterZoom.y + 16, button: 'left', clickCount: 1 })
+  hiddenUnchanged(await waitDocument(scopedProject.id, doc => ['visible_one', 'visible_two'].every(id => {
+    const start = beforeLayout.nodes.find(n => n.id === id), moved = doc.nodes.find(n => n.id === id)
+    return moved.x === start.x + 30 && moved.y === start.y + 20
+  }), 'drag both nodes from the selection padding'))
+  mark('The released marquee wraps the cards, its toolbar and padding keep their size at 80% zoom, and dragging the frame moves only the selection')
   await press('Delete', 'Delete', 46)
   hiddenUnchanged(await waitDocument(scopedProject.id, doc => doc.nodes.length === 2, 'marquee deletion excludes hidden overlap'))
+  assert.ok(await evaluate(`!document.querySelector('.cv-selection-frame, .cv-selection-toolbar')`))
   await click('button[aria-label="撤销"]')
   await waitDocument(scopedProject.id, doc => doc.nodes.length === 4, 'undo marquee deletion')
   await click('.cv-breadcrumb button')
