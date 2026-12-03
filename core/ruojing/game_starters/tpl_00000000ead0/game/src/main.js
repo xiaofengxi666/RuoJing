@@ -1,5 +1,6 @@
 // 风吟草甸 — 入口：装配场景、玩家、法术、石灯与界面，驱动唯一的游戏循环。
 import * as THREE from 'three';
+import { GLTFLoader } from '../vendor/three/addons/loaders/GLTFLoader.js';
 import { createMeadow } from '../vendor/ruojing-meadow.js';
 import { createSpellFx } from '../vendor/ruojing-spellfx.js';
 import { createAudio } from './audio.js';
@@ -12,13 +13,14 @@ import { createPost } from './post.js';
 import { createWindmill } from './windmill.js';
 import { createExplore, regionAt, REWARD } from './explore.js';
 import { createKeeper } from './wizard.js';
+import { makeTreeFadeable, updateFade } from './occlusion.js';
 import { dialogueNode } from './story.js';
 import { createStoryWorld } from './story-world.js';
 
 const $ = id => document.getElementById(id);
 const TAU = Math.PI * 2;
 const CAMP_LANTERNS = [[CAMP.rune.x, CAMP.rune.z], [13.5, 8.6], [3.2, -22], [24, -8], [-24, 1.4], [-12, 25]];
-const START_PITCH = 0.96, START_YAW = -0.43;
+const START_PITCH = 0.66, START_YAW = -0.43;
 const nextFrame = () => new Promise(resolve => requestAnimationFrame(resolve));
 const coarse = matchMedia('(pointer: coarse)').matches;
 const settings = loadSettings();
@@ -30,7 +32,7 @@ const game = { phase: 'loading', mode: 'trial', spell: 0, charge: 0, charging: f
 const maxHpAt = level => HERO.maxHp + (level - 1) * HERO.levelHpBonus;
 const maxMpAt = level => HERO.maxMp + (level - 1) * HERO.levelMpBonus;
 const player = { position: new THREE.Vector3(CAMP.spawn.x, 0, CAMP.spawn.z), velocity: new THREE.Vector3(), vy: 0, grounded: true, airStepUsed: false, facing: Math.PI, stride: 0, pose: 0 };
-const view = { yaw: START_YAW, pitch: START_PITCH, distance: 25.5, inset: 0 };
+const view = { yaw: START_YAW, pitch: START_PITCH, distance: 12.5, inset: 0 };
 const aim = { point: new THREE.Vector3(), distance: 0 };
 let renderer, post, scene, camera, meadow, camp, sails, fx, wizard, lanterns, reticle, input, ui, explore, nearbyInteract = null, castWasHeld = false, autoLevel = coarse ? 'medium' : 'high';
 let trialClockUpdatedAt = 0;
@@ -274,14 +276,16 @@ function restoreMeadow() {
 }
 
 // ---- 石灯 ----
-function buildLanterns() {
-  const stone = new THREE.MeshStandardMaterial({ color: '#808481', roughness: 0.96, flatShading: true });
-  const copper = new THREE.MeshStandardMaterial({ color: '#ae8254', metalness: 0.28, roughness: 0.53 });
-  const stoneGeometry = new THREE.DodecahedronGeometry(1, 0), crystalGeometry = new THREE.OctahedronGeometry(0.34);
-  const hoop = new THREE.TorusGeometry(0.55, 0.046, 7, 36);
-  const pillar = new THREE.LatheGeometry([[0.43, 0], [0.36, 0.18], [0.27, 0.3], [0.22, 1.85], [0.28, 2.07], [0.14, 2.22]]
-    .map(([r, y]) => new THREE.Vector2(r, y)), 7);
-  const bell = new THREE.CylinderGeometry(0.045, 0.09, 0.62, 8);
+// 石灯台主体来自 Blender 导出的 assets/lantern.glb（底座、双柱、铜拱、横梁与风铃），水晶和光柱仍由代码生成以便点亮时变色。
+const CRYSTAL_Y = 2.74;
+async function buildLanterns() {
+  const { scene: model } = await new GLTFLoader().loadAsync('./assets/lantern.glb');
+  model.traverse(part => {
+    if (!part.isMesh) return;
+    part.castShadow = part.receiveShadow = true;
+    if (part.material.map) part.material.map.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+  });
+  const crystalGeometry = new THREE.OctahedronGeometry(0.34);
   const beamGeometry = new THREE.ConeGeometry(0.24, 4.8, 18, 1, true).translate(0, 2.4, 0);
   return Array.from({ length: RULES.lanterns }, (_, i) => {
     const angle = i / RULES.lanterns * TAU + 0.5 + Math.sin(i * 12.9898) * 0.35, radius = 22 + (i * 37) % 30;
@@ -289,33 +293,19 @@ function buildLanterns() {
     for (let tries = 0; tries < 12 && meadow.obstacles.some(o => Math.hypot(o.x - x, o.z - z) < o.radius + 2.2); tries++) { x += 1.7; z -= 1.3; }
     const group = new THREE.Group();
     group.position.set(x, camp.heightAt(x, z), z);
-    [[1.48, 0.28, 0.14], [1.16, 0.16, 0.40]].forEach(([size, height, y], k) => {
-      const rock = new THREE.Mesh(stoneGeometry, stone);
-      rock.scale.set(size, height, size); rock.position.y = y; rock.rotation.y = k * 1.3 + i;
-      rock.castShadow = rock.receiveShadow = true;
-      group.add(rock);
-    });
-    for (const side of [-1, 1]) {
-      const pier = new THREE.Mesh(pillar, stone);
-      pier.position.set(side * 0.79, 0.36, 0);
-      pier.rotation.z = -side * 0.12; pier.castShadow = pier.receiveShadow = true; group.add(pier);
-    }
-    const arch = new THREE.Mesh(hoop, copper);
-    arch.scale.set(1.62, 1.62, 1.62); arch.position.y = 2.05; arch.castShadow = true; group.add(arch);
-    for (const side of [-1, 0, 1]) {
-      const chime = new THREE.Mesh(bell, copper);
-      chime.position.set(side * 0.32, 1.23 - Math.abs(side) * 0.09, 0); group.add(chime);
-    }
+    const body = model.clone();
+    body.rotation.y = i * 1.3;
+    group.add(body);
     const crystal = new THREE.Mesh(crystalGeometry, new THREE.MeshStandardMaterial({ metalness: 0.2, roughness: 0.27 }));
-    crystal.position.y = 2.15;
+    crystal.position.y = CRYSTAL_Y;
     crystal.scale.set(0.67, 1.45, 0.67);
     const beam = new THREE.Mesh(beamGeometry, new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
       side: THREE.DoubleSide, fog: false }));
-    beam.position.y = 2.3;
+    beam.position.y = CRYSTAL_Y + 0.15;
     group.add(crystal, beam);
     scene.add(group);
-    meadow.obstacles.push({ x, z, radius: 1.15 });
-    return { index: i, x, z, group, crystal, beam, lit: false, top: new THREE.Vector3(x, group.position.y + 2.15, z) };
+    meadow.obstacles.push({ x, z, radius: 1.35 });
+    return { index: i, x, z, group, crystal, beam, lit: false, top: new THREE.Vector3(x, group.position.y + CRYSTAL_Y, z) };
   });
 }
 function setLantern(lantern, lit) {
@@ -350,7 +340,7 @@ function placeCamera(blend, subject = player.position) {
   const cosPitch = Math.cos(view.pitch);
   forward.set(-Math.sin(view.yaw), 0, -Math.cos(view.yaw));
   right.set(-forward.z, 0, forward.x);
-  wanted.copy(subject).setY(camp.heightAt(subject.x, subject.z) + 0.45);
+  wanted.copy(subject).setY(camp.heightAt(subject.x, subject.z) + 1.15);
   if (subject !== player.position) wanted.y += Math.max(0, subject.y - wanted.y) * 0.55;
   wanted.addScaledVector(forward, 1.6).addScaledVector(right, view.inset);
   focus.lerp(wanted, blend);
@@ -482,7 +472,7 @@ const desired = new THREE.Vector3(), before = new THREE.Vector3(), labelPoint = 
 function simulate(dt, frame) {
   const sensitivity = 0.0024 * settings.sensitivity;
   view.yaw -= frame.lookX * sensitivity + frame.turn * dt * 2.1;
-  view.pitch = THREE.MathUtils.clamp(view.pitch + frame.lookY * sensitivity * (settings.invertY ? -1 : 1), 0.77, 1.26);
+  view.pitch = THREE.MathUtils.clamp(view.pitch + frame.lookY * sensitivity * (settings.invertY ? -1 : 1), 0.38, 1.12);
   forward.set(-Math.sin(view.yaw), 0, -Math.cos(view.yaw));
   right.set(-forward.z, 0, forward.x);
 
@@ -632,9 +622,9 @@ function resize() {
   post?.setSize(innerWidth * renderer.getPixelRatio(), innerHeight * renderer.getPixelRatio());
   camera.aspect = innerWidth / innerHeight;
   const portrait = camera.aspect < 0.75;
-  camera.fov = portrait ? 53 : 45;
-  view.distance = portrait ? 27.0 : 25.5;
-  view.inset = portrait ? -0.72 : -0.55;
+  camera.fov = portrait ? 50 : 42;
+  view.distance = portrait ? 14.5 : 12.5;
+  view.inset = portrait ? -0.3 : -0.2;
   camera.updateProjectionMatrix();
 }
 let slowFrames = 0, measured = 0, last = performance.now();
@@ -663,6 +653,7 @@ function updatePlayClock(time) {
     if (game.timeLeft === 0) finish(false);
   }
 }
+const fadeFocus = new THREE.Vector3();
 function frame(time) {
   const elapsed = Math.max(0, (time - last) / 1000), dt = Math.min(elapsed, 0.05);
   last = time;
@@ -686,6 +677,8 @@ function frame(time) {
   meadow.update(worldDt, camera, player.position);
   fx.update(game.phase === 'dialogue' ? 0 : worldDt, camera, renderer.domElement.height);
   audio.update(dt);
+  fadeFocus.copy(player.position).setY(player.position.y + 1.0);
+  updateFade(camera, fadeFocus, player.position.y, (game.phase === 'playing' || game.phase === 'paused') ? 1 : 0, dt);
   post.render(scene, camera);
   watchFrameTime(elapsed);
 }
@@ -736,8 +729,12 @@ async function boot() {
   keeper.update(0, {});
   const keeperArt = renderCutout(renderer, keeper.group, 400, 600);
   scene.add(wizard.group);
-  lanterns = buildLanterns();
+  lanterns = await buildLanterns();
   explore = createExplore({ scene, camp, meadow, lanterns, fx });
+  // 营地建筑、风车和石灯挡住法师时镂空淡出。
+  makeTreeFadeable(scene.getObjectByName('Windwhisper Camp'));
+  makeTreeFadeable(sails.parent);
+  for (const lantern of lanterns) makeTreeFadeable(lantern.group);
   storyWorld = createStoryWorld({ scene, camp, fx, keeper });
   reticle = new THREE.Mesh(new THREE.RingGeometry(0.94, 1, 48).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: SPELLS[0].color,
     transparent: true, opacity: 0.59, depthTest: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));

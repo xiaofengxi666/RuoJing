@@ -75,18 +75,45 @@ export function renderCutout(renderer, hero, width = 640, height = 960) {
 
 export async function createHero(renderer, base = './assets/') {
   const { scene: group, animations } = await new GLTFLoader().loadAsync(base + 'hero-rig.glb');
-  group.traverse(part => {
-    if (!part.isSkinnedMesh) return;
+  // 卡通渲染：直射光按明暗两阶过渡，暗部偏蓝紫；高光压低，边缘留一道冷色轮廓光。
+  // 只替换漫反射一项；高光仍乘 dotNL，否则掠射角处 GGX 分母趋零会爆亮。
+  const toonLights = THREE.ShaderChunk.lights_physical_pars_fragment.replace(
+    'reflectedLight.directDiffuse += irradiance * BRDF_Lambert( material.diffuseColor );',
+    `float heroBand = smoothstep(0.02, 0.12, dotNL);
+    reflectedLight.directDiffuse += mix(vec3(0.5, 0.48, 0.72), vec3(1.0), heroBand) * directLight.color * 0.92 * BRDF_Lambert( material.diffuseColor );`);
+  if (toonLights === THREE.ShaderChunk.lights_physical_pars_fragment) console.warn('hero toon: shader chunk changed, toon lighting skipped');
+  const skins = [];
+  group.traverse(part => { if (part.isSkinnedMesh) skins.push(part); });
+  for (const part of skins) {
     part.castShadow = part.receiveShadow = true;
     const material = part.material;
     if (material.map) material.map.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+    material.roughness = Math.max(material.roughness ?? 1, 0.85);
+    material.metalness = 0;
     material.onBeforeCompile = shader => {
-      shader.fragmentShader = shader.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-        float heroRim = pow(1.0 - saturate(dot(normalize(vNormal), normalize(vViewPosition))), 3.0);
-        totalEmissiveRadiance += diffuseColor.rgb * heroRim * 0.55 + vec3(0.06, 0.07, 0.12) * heroRim;`);
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <lights_physical_pars_fragment>', toonLights)
+        .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        float heroRim = pow(1.0 - saturate(dot(normalize(vNormal), normalize(vViewPosition))), 4.0);
+        totalEmissiveRadiance += diffuseColor.rgb * heroRim * 0.4 + vec3(0.1, 0.12, 0.2) * heroRim;`);
     };
-    material.customProgramCacheKey = () => 'ruojing-hero';
-  });
+    material.customProgramCacheKey = () => 'ruojing-hero-toon';
+
+    // 描边：同一份蒙皮网格沿法线外扩、只画背面，颜色取贴图的深色版本。
+    const ink = new THREE.MeshBasicMaterial({ map: material.map, color: '#4a3f63', side: THREE.BackSide, fog: true });
+    ink.onBeforeCompile = shader => {
+      shader.vertexShader = shader.vertexShader.replace('#include <project_vertex>',
+        'transformed += normalize(objectNormal) * 0.0085;\n#include <project_vertex>');
+    };
+    ink.customProgramCacheKey = () => 'ruojing-hero-ink';
+    const outline = new THREE.SkinnedMesh(part.geometry, ink);
+    outline.name = part.name + ' · 描边';
+    outline.bind(part.skeleton, part.bindMatrix);
+    outline.castShadow = outline.receiveShadow = false;
+    outline.frustumCulled = part.frustumCulled;
+    part.parent.add(outline);
+    outline.position.copy(part.position); outline.quaternion.copy(part.quaternion); outline.scale.copy(part.scale);
+  }
 
   const mixer = new THREE.AnimationMixer(group);
   const clip = name => THREE.AnimationClip.findByName(animations, name);
