@@ -272,7 +272,7 @@ def comparison(records, expected, harnesses, condition_sha, runtime, suite_sha, 
                    "cached_prompt_tokens", "uncached_prompt_tokens", "elapsed_seconds", "estimated_cost",
                    "repair_rounds", "replans", "repeated_failures", "session_resumes", "agent_sessions",
                    "play_game_calls", "review_playtest_calls", "playtest_executions", "regression_reuses",
-                   "wrap_up_reminders", "first_input_tokens", "discovery_rounds"):
+                   "wrap_up_reminders", "first_input_tokens", "discovery_rounds", "segments_passed"):
         a, b = (by_arm[arm].get(metric) for arm in ARMS)
         differences[metric] = round(b - a, 6) if complete and a is not None and b is not None else None
     return dict(complete=complete, recorded_complete=bool(expected) and not (missing or duplicates or unexpected),
@@ -307,7 +307,8 @@ def markdown(result, label="Harness"):
                   play_game_calls="试玩调用次数", review_playtest_calls="截图评审调用次数",
                   playtest_executions="运行内浏览器试玩次数", regression_reuses="跨任务回归复用次数",
                   wrap_up_reminders="收尾提醒次数",
-                  prompt_tokens="累计输入 Token", first_input_tokens="各次运行首请求输入 Token 合计", discovery_rounds="工具发现轮数")
+                  prompt_tokens="累计输入 Token", first_input_tokens="各次运行首请求输入 Token 合计", discovery_rounds="工具发现轮数",
+                  segments_passed="已通过分段数合计（规划/制作/验收/交付）")
     for key, metric_label in labels.items():
         lines.append(f"| {metric_label} | {show(rows['baseline'].get(key))} | {show(rows['candidate'].get(key))} | "
                      f"{show(result['candidate_minus_baseline'].get(key))} |")

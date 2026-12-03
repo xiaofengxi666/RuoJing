@@ -26,6 +26,7 @@ from .playtesting import PlayScenario, gameplay_checks, run_scenario
 from .runtime.team import Team
 from .runtime.failures import refresh as refresh_failures
 from .runtime.harness import digest as harness_digest
+from .runtime.segments import segment_progress
 from .services import Services
 from .storage import _atomic_write
 
@@ -539,7 +540,7 @@ def _rollup(rows):
     recovery = {name: sum(r[name] for r in rows) if rows and all(type(r.get(name)) is int and r[name] >= 0 for r in rows)
                 else None for name in ("repair_rounds", "replans", "repeated_failures", "session_resumes", "agent_sessions",
                                        "play_game_calls", "review_playtest_calls", "playtest_executions", "regression_reuses",
-                                       "wrap_up_reminders", "discovery_rounds", "first_input_tokens")}
+                                       "wrap_up_reminders", "discovery_rounds", "first_input_tokens", "segments_passed")}
     # 服务商未逐次报告缓存命中时保持未知，不把缺失当作零命中。
     cached = (sum(r["cached_prompt_tokens"] for r in rows) if prompt_tokens is not None
               and all(type(r.get("cached_prompt_tokens")) is int for r in rows) else None)
@@ -702,6 +703,8 @@ async def run_case(case, spec, output, browser, config, args, knowledge_mode="of
         record["run_status"] = run["status"]
         if run.get("pause_reason"):
             record["pause_reason"] = run["pause_reason"]
+        progress = segment_progress(run)
+        record.update(segments=progress, segments_passed=progress["passed"])
         record.update(run_observations(run, svc.storage.iter_run_events(pid, run["id"])))
         record["discovery_rounds"] = sum(call.get("discovery_round") is True for calls in
                                          run.get("session_model_calls", {}).values() for call in calls)

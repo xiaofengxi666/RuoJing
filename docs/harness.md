@@ -113,6 +113,19 @@ python -B scripts/benchmark_web.py --mode live --compare-harness ../storage/harn
 
 输出目录保存 `harnesses/baseline.json`、`harnesses/candidate.json` 的完整配置快照，以及对应静态校验报告；每组每题保留 `result.json`、`run.json`、工程和截图。`report.json` 的 `expected` 固定计划分母，`execution_order` 记录已开始的顺序，`harness_comparison` 保存配对检查与差值。`status=completed` 只表示实验已跑完；是否全部交付成功需查看任务结果。CLI 沿用基准退出约定：任一任务失败或对照条件不完整时返回非零，不以“候选胜过基线”作为退出码含义。
 
+### 分段进度
+
+预算停止或交付未通过时，整体结果只有"未完成"，两组都是 0 时无法比较。每条逐题记录另带 `segments`，按规划 → 制作 → 验收 → 交付记录本次走到哪一步；`segments_passed` 是已通过的段数（0–4），进入组别合计和候选减基线的差值。
+
+| 段 | 通过条件 |
+| --- | --- |
+| 规划 | 产生了有效任务 |
+| 制作 | 除 QA、体验官和互评外的有效任务全部成功 |
+| 验收 | QA 与体验官任务全部成功且报告为通过；没有这类任务时记 `not_applicable` |
+| 交付 | 运行最终状态为 `completed` |
+
+前一段未通过，后续段记 `not_reached`，即使其中有零星完成的任务。被替代的任务和已登记的可选能力跳过不计入。`stop_reason` 沿用运行的暂停原因，例如 `run_token_budget`。缺少 `phase` 的旧记录各段为 `null`，合计保持未知，不当作 0。分段从运行已保存的字段推导，不读文件、不改变调度、验收或交付判定，实现见 `core/ruojing/runtime/segments.py`。分段数只说明进度，不代表质量；交付是否成功仍以独立验收为准。
+
 本功能不会自动选择、发布或替换当前配置。它冻结本地实验条件，不保证外部模型逐字复现，也不冻结浏览器二进制或外部服务；小样本结果不代表统计显著性、其他引擎或真人体验质量。
 
 ## 失败沉淀与当前边界
