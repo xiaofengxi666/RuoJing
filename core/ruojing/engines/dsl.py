@@ -399,13 +399,17 @@ class DslEngine(Engine):
         # 要求页面完成 DSL 运行时初始化，而不是只加载到 HTML 骨架。
         return await self._web.smoke(url, seconds, ready_marker or "dsl-ready")
 
-    async def bots(self, game_dir: Path, *, seeds: int | None = None) -> BuildResult:
+    async def bots(self, game_dir: Path, *, seeds: int | None = None, first_seed=1, seconds=None,
+                   reward_state=None, strategy="seek") -> BuildResult:
         """rjc bots 无头试玩：Node 里批量跑生成的游戏逻辑，报告 RJD5xxx 运行期问题。
 
         不开浏览器、不调用模型。含 extern 或依赖模型播放的工程由编译器跳过，记为通过。"""
         args = ["bots", str(game_dir)]
         if seeds is not None:
             args.extend(["--runs", str(seeds)])
+        if reward_state is not None:
+            args.extend(["--reward-state", reward_state, "--strategy", strategy,
+                         "--seconds", str(seconds), "--seed", str(first_seed)])
         _, result, raw = await self._rjc(game_dir, args)
         diags = result.get("diagnostics", [])
         if "ok" not in result or result.get("error"):
@@ -438,6 +442,8 @@ class DslEngine(Engine):
         if seeds is not None:
             details["balance"] = {key: result.get(key) for key in
                                   ("strategies", "states", "entityProperties", "settledSeconds", "truncated")}
+        if reward_state is not None:
+            details["episodes"] = result.get("episodes")
         return BuildResult(result["ok"], "bots", log, error_code=None if result["ok"] else "DSL_BOTS_FAILED",
                            diagnostics=diags, details=details, usage={"processes": 1})
 

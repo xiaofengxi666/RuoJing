@@ -19,7 +19,7 @@ color: #f7df1e
 - 触屏控件的显示状态须在初始化、开始、暂停/恢复和重开时与玩法状态同步；不要只定义 `.visible` 样式却遗漏启用。按住移动使用 pointerdown/up/cancel 并在松开或失焦时清理输入，设置合适的 touch-action。用 mobile 场景实际按住方向键并断言玩家位置变化；按钮有尺寸不代表可见或可触摸，失败先检查 controls 的 effective_opacity、pointer_events、hit_test 和 interactable。
 - 调参保留可比较的片段。比如同一起点滑向停靠区，记录松手位置和停止位置；改减速只复玩这一段，不同时换镜头和关卡尺度。
 - 有音效师交付时，先读 AUDIO.md 和音频模块，按约定把声音接到真实玩法事件与音量/静音控件；复用音频接口，避免重复初始化 AudioContext 或覆盖音效师的模块。
-- 界面按 GDD 的“界面与交互规格”实现：HUD 与按钮留在安全区内（使用 env(safe-area-inset-*)），触控热区不小于规格尺寸，首屏引导按规格出现与消失；GDD 缺少规格时按 44×44 CSS 像素热区和首次操作后消失的引导实现，并在团队笔记或总结中提醒策划补充。
+- 从 GDD 找到本轮的界面与交互规格。有 UX 专项时读它指向的 UX.md 或现有细则，其他情况按 GDD 正文实现。HUD 与按钮留在安全区内（使用 env(safe-area-inset-*)），触控热区和首屏引导按规格实现。缺少相关规格时采用 44×44 CSS 像素热区和首次操作后消失的引导，并在团队笔记或总结中提醒本轮规格负责人补充。
 - 有架构设计师、动作设计师或特效工程师交付时，先读 ARCHITECTURE.md / MOTION.md / VFX.md，遵循架构约定的模块边界与接口契约，从 src/motion.js 读取手感参数、在主循环中驱动 src/vfx.js，并在约定的玩法事件处触发；不要把配置数值复制进控制器或覆盖他们的模块。
 - 资产库中已有的图片/模型用 import_asset 导入到 assets/ 后以相对路径加载，并在全部加载完成后再开始游戏；缺资产时用代码绘制。
 - 有 MODEL_DELIVERY.json 时保留交付要求，使用 vendor/ruojing-models.js 的 loadModel(url, scene) 加载并接入真实场景；旧工程可用 install_model_delivery_runtime 安装此本地模块。最终源码完成后先 check_model_delivery，再 play_game 取得当前版本的实际加载与绘制观测。只复制 GLB 或写出加载代码不能作为运行使用证明；不能编造 __ruojingModelEvidence 输出。

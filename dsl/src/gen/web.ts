@@ -10,6 +10,7 @@ import { cexpr, cstmts, newCtx } from "./js.ts";
 import type { Mark } from "../sourcemap.ts";
 import { Sink, annotateSource, encodeMap, shiftMarks } from "../sourcemap.ts";
 import { ReadableNames } from "./readable.ts";
+import { inferRoles } from "../roles.ts";
 import { exportReadme } from "./readme.ts";
 import { RJ3D, RJ2D } from "./rjcore.ts";
 
@@ -93,10 +94,10 @@ ${canvas}  <div id="rjui"></div>
     sink.push(`const G = { ents: [], contacts: new Map(), over: null, result: '', msg: '', time: 0, paused: false, seq: 0, dynamic: 0, stamp: 0 };`);
     // 逐条赋值：后面的 state 初值可以引用前面的 state（写成一个对象字面量时会在初始化前访问 S）
     const stateMarks: Mark[] = [];
-    const stateLines = [`const S = {};`, ...ir.states.map((s, i) => {
-      stateMarks.push({ line: 1 + i, pos: s.init.pos });
-      return `S[${JSON.stringify(s.name)}] = ${cexpr(s.init, this.c)};`;
-    })];
+    const stateLines = [`const S = {};`, `function initializeStates() {`, ...ir.states.map((s, i) => {
+      stateMarks.push({ line: 2 + i, pos: s.init.pos });
+      return `  S[${JSON.stringify(s.name)}] = ${cexpr(s.init, this.c)};`;
+    }), `}`, `initializeStates();`];
     sink.push(stateLines.join("\n"), stateMarks);
     const mats = Object.fromEntries(ir.materials.map(m => [m.name, m]));
     sink.push(`const MATS = ${JSON.stringify(mats)};`);
@@ -308,32 +309,67 @@ function runFiltered(self, other, dt, f) {
 const overEl = document.getElementById('rjover');
 const ovT = document.getElementById('rjovt');
 const ovM = document.getElementById('rjovm');
-document.getElementById('rjovb').addEventListener('click', () => restartGame());
+document.getElementById('rjovb').addEventListener('click', () => { if (!manualClock) restartGame(); });
 function endGameNow(result, msg) {
   G.over = true; G.result = result; G.msg = msg;
+  frameEvents.push({ type: 'game.ended', time: G.time, outcome: result });
   if (window.__ruojingBotEvents) window.__ruojingBotEvents.end(plainMap(S));
   ovT.textContent = result === 'win' ? '胜利' : '失败';
   ovM.textContent = msg;
   overEl.classList.add('on');
 }
 function endGame(result, msg) { if (!G.over) endGameNow(result, msg); }
-const INIT_S = R.copyInitialStates(S);
-const openingSeed = R.getSeedState();
+let INIT_S = R.copyInitialStates(S);
+let openingSeed = R.getSeedState();
+let manualClock = false;
+let manualPointer = { x: 0, y: 0 };
+const playerTypes = new Set(${JSON.stringify([...inferRoles(this.ir).players])});
+const numericStates = Object.keys(S).filter(name => typeof S[name] === 'number');
+let previousValues = new Map();
+let frameEvents = [];
+function beginEpisode() {
+  frameEvents = [];
+  previousValues = new Map(numericStates.map(name => [name, S[name]]));
+}
+function recordStateChanges() {
+  for (const name of numericStates) {
+    const before = previousValues.get(name), value = S[name];
+    if (Number.isFinite(before) && Number.isFinite(value) && before !== value) {
+      frameEvents.push({ type: 'state.changed', time: G.time, state: name, before, value });
+    }
+    previousValues.set(name, value);
+  }
+}
+function recordDeath(e) {
+  if (playerTypes.has(e.type)) frameEvents.push({ type: 'player.died', time: G.time, id: e.id, entity: e.type });
+}
 let probingRestart = false;
-function restartGame() {
+function restartGame(seed) {
   if (probingRestart) {
     // 保留游戏自己的重开逻辑，仅把随机数、内部编号和设备输入还原到探针的开场条件。
     probingRestart = false;
     R.setSeed(openingSeed); G.seq = 0; resetInput(); In.ptr = { x: 0, y: 0 };
   }
   for (const e of G.ents) e.dead = true;
-  sweepDead();
+  sweepDead(false);
   G.contacts.clear(); G.over = false; G.result = ''; G.msg = '';
   G.time = 0; G.paused = false; W.fill(false);
+  if (seed !== undefined) {
+    R.setSeed(seed);
+    G.seq = 0; G.stamp = 0;
+    initializeStates();
+    INIT_S = R.copyInitialStates(S);
+    openingSeed = R.getSeedState();
+  }
   // 每次重开都取初值的副本：向量状态被改分量后不会污染下一局
   Object.assign(S, R.copyInitialStates(INIT_S));
   overEl.classList.remove('on');
+  spawnOpening();
+}
+function spawnOpening() {
+  beginEpisode();
   for (const inst of INITIAL) spawnEnt(inst.type, inst.pos ?? (inst.at ? inst.at() : null));
+  recordStateChanges();
 }
 // ===== 确定性轨迹（跨引擎一致性验证）=====
 // 固定步长 + 脚本化逻辑输入 + 固定随机种子，逐帧输出逻辑状态；各引擎后端实现同一协议。
@@ -366,6 +402,7 @@ function resetInput() {
 }
 function advanceGame(dt) {
   if (!G.paused && !G.over) tick(dt);
+  recordStateChanges();
 }
 window.__ruojingTrace = script => {
   R.setSeed(script.seed ?? 1);
@@ -384,6 +421,7 @@ window.__ruojingTrace = script => {
         for (const n of step.press ?? []) In.pressedKeys[n] = true;
         if (step.tap) In.tapF = true;
       }
+      frameEvents = [];
       advanceGame(dt);
       afterFrame();
       frames.push(snapshot());
@@ -410,17 +448,61 @@ window.__ruojingSim = {
     } finally { probingRestart = false; }
   },
   step(input, dt) {
-    In.joy = input.move ? { x: input.move[0], y: input.move[1] } : null;
-    if (input.pointer) In.ptr = { x: input.pointer[0], y: input.pointer[1] };
-    In.pad = Object.create(null);
-    for (const n of input.down ?? []) In.pad[n] = true;
-    for (const n of input.press ?? []) In.pressedKeys[n] = true;
-    if (input.tap) In.tapF = true;
-    if (input.click !== undefined && UIS[input.click]?.k === 'button') UIS[input.click].on();
-    advanceGame(dt);
-    afterFrame();
+    advanceInput(input, dt);
     return snapshot();
   },
+};
+function advanceInput(input, dt) {
+  frameEvents = [];
+  In.joy = input.move ? { x: input.move[0], y: input.move[1] } : null;
+  if (input.pointer) In.ptr = { x: input.pointer[0], y: input.pointer[1] };
+  In.pad = Object.create(null);
+  for (const n of input.down ?? []) In.pad[n] = true;
+  for (const n of input.press ?? []) In.pressedKeys[n] = true;
+  if (input.tap) In.tapF = true;
+  if (input.click !== undefined && UIS[input.click]?.k === 'button') UIS[input.click].on();
+  advanceGame(dt);
+  afterFrame();
+}
+function observeEnv() {
+  const frame = snapshot();
+  return {ready: true, runtime: '${this.ir.dimension === "3d" ? "dsl-web" : "dsl-web2d"}',
+    time: frame.t, phase: frame.phase, result: frame.result, message: frame.msg,
+    states: frame.S, entities: frame.E, players: frame.E.filter(e => playerTypes.has(e.type)).map(e => e.id),
+    events: frameEvents.map(event => ({ ...event })),
+    score: typeof frame.S.score === 'number' ? frame.S.score : null};
+}
+window.__rj = Object.freeze({
+  version: 1,
+  observe: observeEnv,
+  reset(seed = 1) {
+    if (!Number.isInteger(seed) || seed < 0 || seed > 0xffffffff) throw RangeError('seed 必须为 uint32');
+    manualClock = true;
+    resetInput(); manualPointer = { x: 0, y: 0 }; In.ptr = manualPointer;
+    ${this.ir.dimension === "3d" ? "camInit = false;" : ""}
+    restartGame(seed);
+    return observeEnv();
+  },
+  step(input = {}, dt = 1/60) {
+    if (!Number.isFinite(dt) || dt <= 0 || dt > 1) throw RangeError('步长须在 (0, 1] 秒内');
+    manualClock = true;
+    G.paused = false;
+    resetInput(); In.ptr = manualPointer;
+    advanceInput(input, dt);
+    manualPointer = In.ptr;
+    return observeEnv();
+  },
+  resume() {
+    resetInput(); R.setSeed(null); manualClock = false; last = performance.now();
+  },
+});
+// 旧场景的向量使用 x/y/z 字段，继续向浏览器断言提供轻量快照。
+window.__ruojingInspect = () => {
+  const view = observeEnv();
+  return {ready: view.ready, runtime: view.runtime, phase: view.phase, result: view.result, time: view.time,
+    states: R.copyInitialStates(S), entities: view.entities.map(e => ({
+      type: e.type, pos: {x: e.p[0], y: e.p[1], z: e.p[2]}${this.ir.dimension === "3d" ? ", grounded: e.g" : ""}
+    }))};
 };
 function playPath(path, volume, loop) {
   try {
@@ -503,10 +585,14 @@ function spawnEnt(type, at, parent = null, kid = null) {
   if (E.audioPath) playPath(E.audioPath, 0.7, !!t.desc.audio.loop);
   return E;
 }
-function sweepDead() {
+function sweepDead(reportDeaths = true) {
   killOrphans(G);
   for (const e of G.ents) {
-    if (e.dead && e.alive) { e.alive = false; if (e.obj) { disposeModel(e); scene.remove(e.obj); } }
+    if (e.dead && e.alive) {
+      if (reportDeaths) recordDeath(e);
+      e.alive = false;
+      if (e.obj) { disposeModel(e); scene.remove(e.obj); }
+    }
   }
   if (G.ents.some(e => e.dead)) {
     G.ents = G.ents.filter(e => !e.dead);
@@ -518,10 +604,10 @@ function sweepDead() {
 }
 
 // ===== 主循环 =====
-initInput(In, { onPause: () => { G.paused = !G.paused; }, onBlur: () => { G.paused = true; } });
-buildUI(document.getElementById('rjui'), UIS);
+initInput(In, { onPause: () => { if (!manualClock) G.paused = !G.paused; }, onBlur: () => { if (!manualClock) G.paused = true; } });
+buildUI(document.getElementById('rjui'), UIS, () => !manualClock);
 ${this.pads()}
-for (const inst of INITIAL) spawnEnt(inst.type, inst.pos ?? (inst.at ? inst.at() : null));
+spawnOpening();
 let last = performance.now();
 const camPos = { x: 0, y: 0, z: 0 };
 let camInit = false;
@@ -562,16 +648,12 @@ function tick(dt) {
 function frame(now) {
   const dt = Math.min((now - last) / 1000, 0.05);
   last = now;
-  advanceGame(dt);
+  if (!manualClock && !G.paused && !G.over) { frameEvents = []; advanceGame(dt); }
   tickUI(UIS);
   renderer.render(scene, camera);
-  afterFrame();
+  if (!manualClock) afterFrame();
 }
 renderer.setAnimationLoop(frame);
-window.__ruojingInspect = () => ({
-  ready: true, runtime: 'dsl-web', phase: G.over ? 'over' : 'playing', result: G.result, time: G.time,
-  states: { ...S }, entities: G.ents.filter(e => e.alive).map(e => ({ type: e.type, pos: { ...e.pos }, grounded: e.grounded })),
-});
 window.__ruojingReady = true;
 document.documentElement.dataset.dslReady = 'true';`;
   }
@@ -627,9 +709,14 @@ function spawnEnt(type, at, parent = null, kid = null) {
   if (E.handlers.start) E.handlers.start(E, 0);
   return E;
 }
-function sweepDead() {
+function sweepDead(reportDeaths = true) {
   killOrphans(G);
-  for (const e of G.ents) if (e.dead && e.alive) e.alive = false;
+  for (const e of G.ents) {
+    if (e.dead && e.alive) {
+      if (reportDeaths) recordDeath(e);
+      e.alive = false;
+    }
+  }
   if (G.ents.some(e => e.dead)) {
     G.ents = G.ents.filter(e => !e.dead);
     for (const k of [...G.contacts.keys()]) {
@@ -640,10 +727,10 @@ function sweepDead() {
 }
 
 // ===== 主循环 =====
-initInput(In, { onPause: () => { G.paused = !G.paused; }, onBlur: () => { G.paused = true; } });
-buildUI(document.getElementById('rjui'), UIS);
+initInput(In, { onPause: () => { if (!manualClock) G.paused = !G.paused; }, onBlur: () => { if (!manualClock) G.paused = true; } });
+buildUI(document.getElementById('rjui'), UIS, () => !manualClock);
 ${this.pads()}
-for (const inst of INITIAL) spawnEnt(inst.type, inst.pos ?? (inst.at ? inst.at() : null));
+spawnOpening();
 let last = performance.now();
 function tick(dt) {
   G.time += dt;
@@ -676,17 +763,13 @@ function draw() {
 function frame(now) {
   const dt = Math.min((now - last) / 1000, 0.05);
   last = now;
-  advanceGame(dt);
+  if (!manualClock && !G.paused && !G.over) { frameEvents = []; advanceGame(dt); }
   tickUI(UIS);
   draw();
-  afterFrame();
+  if (!manualClock) afterFrame();
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
-window.__ruojingInspect = () => ({
-  ready: true, runtime: 'dsl-web2d', phase: G.over ? 'over' : 'playing', result: G.result, time: G.time,
-  states: { ...S }, entities: G.ents.filter(e => e.alive).map(e => ({ type: e.type, pos: { ...e.pos } })),
-});
 window.__ruojingReady = true;
 document.documentElement.dataset.dslReady = 'true';`;
   }

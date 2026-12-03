@@ -20,7 +20,7 @@ from .events import now
 from .storage import FileConflictError, new_id
 from .retrieval import rank
 from .capabilities import TeamInput, MCPInput, BROWSER_ENGINES, ENGINE_IDS, ROLE_IDS, engineer_for
-from .skillpacks import pack_skills
+from .skillpacks import SKILL_PRESETS, pack_skills
 from .skill_context import catalog_prompt, ranked_skills, select_catalog, skill_section
 from .skill_parameters import SkillParameter
 ENGINEER_ROLES = {"godot_engineer", "web_engineer", "dsl_engineer", "engine_engineer"}
@@ -335,6 +335,17 @@ class Library:
     def skills(self):
         with self._lock:
             return self._skills(self._data)
+
+    def skills_for(self, workspace: dict | None):
+        items = self.skills()
+        if workspace is not None:
+            local_ids = {identity for preset in workspace.get("skill_presets", [])
+                         for identity in SKILL_PRESETS.get(preset, ())}
+            for item in items:
+                if item.get("pack") and item["id"] in local_ids:
+                    item["enabled"] = True
+            items.extend(copy.deepcopy(workspace["skills"]))
+        return items
 
     def _skills(self, data):
         # 内置 Skill 默认常驻，也可声明按需加载；技能包与插件 Skill 固定按需；旧版自定义 Skill 没有该字段时按需。
@@ -735,10 +746,8 @@ class Library:
                  role: str | None = None, knowledge_enabled: bool = True, workspace: dict | None = None,
                  *, team_roles: list[str] | None = None, project_rules: dict | None = None,
                  team_skills: list[dict] | None = None):
-        available = self.skills()
+        available = self.skills_for(workspace)
         policy = workspace["policy"] if workspace else {}
-        if workspace:
-            available += workspace["skills"]
         if skill_ids is None:
             if policy.get("shared_skills") is False:
                 available = [s for s in available if s.get("project_id") == project["id"]
@@ -841,6 +850,8 @@ class Library:
             snapshot.update(skill_catalog=catalog, omitted_skills=snapshot["omitted_skills"] + omitted_catalog)
         if workspace:
             snapshot["workspace"] = {key: workspace[key] for key in ("project_id", "version", "policy", "legacy")}
+            if workspace.get("skill_presets"):
+                snapshot["workspace"]["skill_presets"] = workspace["skill_presets"]
         return copy.deepcopy(snapshot)
 
     def freeze_knowledge(self, item: dict) -> dict:

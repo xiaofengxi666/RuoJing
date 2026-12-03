@@ -52,7 +52,7 @@ from .inbox import RunInbox, steering_text
 from .peer_review import REVIEW_TOOLS, open_findings as peer_findings, review_scope, schedule_reviews
 from .handoff_review import review_handoff
 from .review import run_review_results, task_review_results
-from .plan_tasks import ensure_final_qa, ensure_playtest, ensure_web_polish, new_task, task_session_id, unique_id
+from .plan_tasks import ensure_final_qa, ensure_playtest, ensure_polish, new_task, task_session_id, unique_id
 from .prompts import PROGRESS_LIMIT, replan_brief, roster, system_prompt, task_brief
 
 # 调用外部生成服务或 Blender 的工具耗时远超普通推理；下游数相同时这类任务先开工，与较短的任务重叠执行。
@@ -67,7 +67,7 @@ class Team:
     # 任务记录与自动补齐的验收任务在 plan_tasks.py，提示词在 prompts.py；这里保留原方法名。
     _task = staticmethod(new_task)
     _unique_id = staticmethod(unique_id)
-    _ensure_web_polish = staticmethod(ensure_web_polish)
+    _ensure_polish = staticmethod(ensure_polish)
     _ensure_playtest = staticmethod(ensure_playtest)
     _ensure_final_qa = staticmethod(ensure_final_qa)
 
@@ -1619,7 +1619,7 @@ class Team:
         return next((identity for identity in run["expert_roles"] if "write_file" in self._roles(run)[identity].tools),
                     run["expert_roles"][0])
 
-    def _ensure_selected_checks(self, run, tasks, taken=(), *, polish_engineer=None):
+    def _ensure_selected_checks(self, run, tasks, taken=(), *, polish_engine=None):
         """Keep automatic reviewers inside the explicitly selected team."""
         qa = role_enabled(run, "qa")
         if qa:
@@ -1632,8 +1632,8 @@ class Team:
             run["final_qa_id"] = placeholder["id"]
         else:
             return
-        if polish_engineer and role_enabled(run, polish_engineer):
-            self._ensure_web_polish(run, tasks, polish_engineer)
+        if polish_engine and role_enabled(run, polish_engineer := engineer_for(polish_engine)):
+            self._ensure_polish(run, tasks, polish_engineer, polish_engine)
         self._ensure_playtest(run, tasks, taken)
         if not qa:
             tasks.remove(placeholder)
@@ -1682,8 +1682,7 @@ class Team:
         if run.get("production_route") == "blender" and any(t["role"] == "modeler" for t in tasks):
             run["blender_required"] = True
         check_graph(tasks)
-        polish_engineer = engineer_for(project["engine"]) if project["engine"] in BROWSER_ENGINES else None
-        self._ensure_selected_checks(run, tasks, polish_engineer=polish_engineer)
+        self._ensure_selected_checks(run, tasks, polish_engine=project["engine"])
         run.update(tasks=tasks, phase="tasks")
         run.pop("proposal", None)
         self._emit(run, "plan.created", {"summary": run["plan_summary"], "tasks": tasks})

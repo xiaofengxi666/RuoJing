@@ -127,7 +127,7 @@ button:disabled { cursor: default; }
   background: linear-gradient(180deg, #8b4a62, #6d3149);
   box-shadow: inset 0 3px 0 rgba(255, 255, 255, .15), 0 4px 0 #4a1f31;
 }
-.tray { display: grid; grid-template-columns: repeat(7, 1fr); gap: 5px; }
+.tray { display: grid; grid-template-columns: repeat(var(--slot-limit, 7), minmax(0, 1fr)); gap: 5px; }
 .slot {
   display: grid; place-items: center; aspect-ratio: 1; border-radius: 12px; font-size: clamp(20px, 6vw, 30px);
   background: rgba(255, 255, 255, .12); border: 2px dashed rgba(255, 255, 255, .22);

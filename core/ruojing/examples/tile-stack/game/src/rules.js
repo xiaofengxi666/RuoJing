@@ -91,11 +91,23 @@ function deal(state, config) {
     kind: '', place: 'board',
   }))
   const order = []
-  const remaining = tiles.map((tile) => ({ ...tile }))
+  const revealedBy = tiles.map(() => [])
+  const covers = tiles.map((tile, index) => {
+    let count = 0
+    for (const [upper, other] of tiles.entries()) {
+      if (other.layer > tile.layer && overlaps(tile, other)) {
+        revealedBy[upper].push(index)
+        count += 1
+      }
+    }
+    return count
+  })
+  const remaining = tiles.map((_, index) => index)
   while (remaining.length) {
-    const free = remaining.filter((tile) => !remaining.some((other) => other.layer > tile.layer && overlaps(tile, other)))
+    const free = remaining.filter((index) => covers[index] === 0)
     const pick = free[nextRandom(state) % free.length]
-    order.push(pick.id)
+    order.push(tiles[pick].id)
+    for (const index of revealedBy[pick]) covers[index] -= 1
     remaining.splice(remaining.indexOf(pick), 1)
   }
   const pool = shuffled(SWEETS.map((sweet) => sweet.kind), state)
@@ -114,10 +126,14 @@ function deal(state, config) {
   return { tiles, solution: order }
 }
 
-function makeState(seed) {
+function makeState(seed, config) {
   const value = normalizeSeed(seed)
+  const slotLimit = config?.slotLimit ?? SLOT_LIMIT
+  if (!Number.isInteger(slotLimit) || slotLimit < SLOT_LIMIT || slotLimit > 10) {
+    throw new RangeError('slotLimit must be an integer from 7 to 10')
+  }
   return {
-    phase: 'menu', seed: value, rng: value, level: 1, levels: LEVELS.length,
+    phase: 'menu', seed: value, rng: value, level: 1, levels: LEVELS.length, slotLimit,
     tiles: [], tray: [], buffer: [], solution: [],
     score: 0, combo: 0, bestCombo: 0, matched: 0, groups: 0, moves: 0, sinceMatch: 0,
     used: { undo: 0, pop: 0, shuffle: 0 }, revived: false, lastTake: null, lastMatch: null,
@@ -181,7 +197,7 @@ function take(state, id) {
     return next
   }
   next.lastTake = { id, from }
-  if (next.tray.length >= SLOT_LIMIT) next.phase = 'lost'
+  if (next.tray.length >= (state.slotLimit ?? SLOT_LIMIT)) next.phase = 'lost'
   return next
 }
 
@@ -222,8 +238,8 @@ export function toolLimits() {
   return { ...TOOL_LIMITS }
 }
 
-export function createState(seed = DEFAULT_SEED) {
-  return makeState(seed)
+export function createState(seed = DEFAULT_SEED, config = null) {
+  return makeState(seed, config)
 }
 
 export function step(state, action) {
@@ -232,7 +248,7 @@ export function step(state, action) {
   switch (command.type) {
     case 'start':
     case 'restart': {
-      const base = makeState(command.seed ?? state.seed)
+      const base = makeState(command.seed ?? state.seed, { slotLimit: state.slotLimit })
       return startLevel(base, 1)
     }
     case 'retry':

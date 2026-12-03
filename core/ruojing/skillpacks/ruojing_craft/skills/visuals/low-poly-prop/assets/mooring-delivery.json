@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "models": [{
+    "target": "assets/models/mooring_post.glb",
+    "dimensions_m": [0.60, 0.86, 0.44],
+    "tolerance_m": 0.005,
+    "ground_origin": true,
+    "required_materials": ["iron", "enamel"],
+    "max_materials": 2,
+    "max_triangles": 64,
+    "collision_nodes": ["foot", "shaft"],
+    "require_runtime": true
+  }]
+}

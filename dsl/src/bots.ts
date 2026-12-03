@@ -6,7 +6,8 @@ import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import type { Diagnostic, Pos } from "./diag.ts";
 import { diag, warn } from "./diag.ts";
-import type { Stmt } from "./ast.ts";
+import { callsAny, closure, endsWith, inferRoles, type Roles } from "./roles.ts";
+export { inferRoles } from "./roles.ts";
 import type { Ir } from "./ir.ts";
 import { decodeMap, lookup } from "./sourcemap.ts";
 import type { DecodedMap } from "./sourcemap.ts";
@@ -19,8 +20,16 @@ export type BotOptions = {
   seed?: number;
   budgetMs?: number;     // 总耗时上限，超出后停止开新局并标记 truncated
   maxGrowth?: number;    // 存活实体比开局多出的上限，超出即报 RJD5005 并结束该局
+  experience?: { strategy: StrategyName; rewardState: string };
 };
 export type StrategyName = "idle" | "random" | "seek";
+export type Episode = {
+  seed: number;
+  firstReward: number | null;
+  firstDeath: number | null;
+  elapsed: number;
+  outcome: "win" | "lose" | "unfinished";
+};
 export type StrategyStats = { runs: number; win: number; lose: number; unfinished: number; crashed: number; firstWinSeconds?: number };
 export type BotReport = {
   ok: boolean;
@@ -35,6 +44,7 @@ export type BotReport = {
   roles: { player: string[]; goals: string[]; hazards: string[] };
   frames: number;
   truncated: boolean;
+  episodes?: Episode[];
 };
 
 export const BOT_DEFAULTS = { runs: 6, seconds: 30, hz: 60, seed: 1, budgetMs: 20000, maxGrowth: 500 };
@@ -53,6 +63,17 @@ type Sim = {
   observe(onEnd: (state: Snap["S"]) => void, onFall: (type: string, y: number) => void): void;
 };
 type Policy = (snap: Snap, frame: number) => Input;
+type ObservationEvent = { time: number } & (
+  { type: "state.changed"; state: string; before: number; value: number }
+  | { type: "player.died"; id: number; entity: string }
+  | { type: "game.ended"; outcome: "win" | "lose" }
+);
+type Observation = { time: number; phase: Snap["phase"]; result: string; message: string; states: Snap["S"]; entities: Ent[]; events: ObservationEvent[] };
+type Environment = { version: number; observe(): Observation; step(input: Input, dt: number): Observation };
+
+function botFrame(state: Observation): Snap {
+  return { t: state.time, phase: state.phase, result: state.result, msg: state.message, S: state.states, E: state.entities };
+}
 
 /** files 须是同一份 ir 编译出的 Web 生成物（含 src/main.js.map，用于把异常位置映射回源码）。 */
 export async function runBots(ir: Ir, files: Iterable<[string, string | Uint8Array]>, options: BotOptions = {}): Promise<BotReport> {
@@ -68,13 +89,14 @@ export async function runBots(ir: Ir, files: Iterable<[string, string | Uint8Arr
     strategies: Object.fromEntries(STRATEGIES.map(s => [s, { runs: 0, win: 0, lose: 0, unfinished: 0, crashed: 0 }])) as BotReport["strategies"],
     roles: { player: [...roles.players].sort(), goals: [...roles.goals].sort(), hazards: [...roles.hazards].sort() },
   };
+  if (o.experience) report.episodes = [];
   await play(entries, ir, roles, o, map, findings, report);
   report.diagnostics = findings.list;
   report.ok = !report.diagnostics.some(d => d.severity === "error");
   return report;
 }
 
-async function play(files: [string, string | Uint8Array][], ir: Ir, roles: Roles, o: typeof BOT_DEFAULTS,
+async function play(files: [string, string | Uint8Array][], ir: Ir, roles: Roles, o: typeof BOT_DEFAULTS & Pick<BotOptions, "experience">,
   map: DecodedMap | undefined, findings: Findings, report: BotReport): Promise<void> {
   const dt = 1 / o.hz, maxFrames = Math.max(1, Math.round(o.seconds * o.hz));
   const deadline = performance.now() + o.budgetMs;
@@ -90,6 +112,7 @@ async function play(files: [string, string | Uint8Array][], ir: Ir, roles: Roles
     const gameSeed = (o.seed + i) >>> 0;
     const idle: string[] = [];
     for (const [index, strategy] of STRATEGIES.entries()) {
+      if (o.experience && strategy !== o.experience.strategy) continue;
       if (performance.now() >= deadline) { report.truncated = true; return; }
       const stats = report.strategies[strategy];
       stats.runs++;
@@ -108,8 +131,23 @@ async function play(files: [string, string | Uint8Array][], ir: Ir, roles: Roles
         // 每局从模块加载开始运行，让 state 初值和首批实体的 on start 也使用本局种子。
         await withWebGame(files, page => {
           const sim = page.__ruojingSim as Sim | undefined;
-          if (!sim) throw Error("生成物没有提供 __ruojingSim");
-          const opening = sim.snapshot();
+          const env = page.__rj as Environment | undefined;
+          if (!sim || env?.version !== 1) throw Error("生成物缺少 RJ-Env v1 试玩接口");
+          let observation = env.observe();
+          const opening = botFrame(observation);
+          const rewardKey = o.experience?.rewardState;
+          const initialReward = rewardKey === undefined ? undefined : opening.S[rewardKey];
+          if (rewardKey !== undefined && (typeof initialReward !== "number" || !Number.isFinite(initialReward))) {
+            throw Error(`开局缺少有限数值奖励状态 ${rewardKey}`);
+          }
+          let firstReward: number | null = null, firstDeath: number | null = null;
+          const recordExperience = () => {
+            for (const event of observation.events) {
+              if (event.type === "state.changed" && event.state === rewardKey && event.value > event.before) firstReward ??= event.time;
+              if (event.type === "player.died") firstDeath ??= event.time;
+            }
+          };
+          if (o.experience) recordExperience();
           let snap = opening;
           let atEnd = (page.__ruojingBotEvents as { openingEnd?: Snap["S"] }).openingEnd;
           sim.observe(states => { atEnd = states; }, (type, y) => {
@@ -126,13 +164,15 @@ async function play(files: [string, string | Uint8Array][], ir: Ir, roles: Roles
             const input = policy(snap, ++frame);
             if (strategy === "seek" && Object.keys(input).length) attempted = true;
             try {
-              snap = sim.step(input, dt);
+              observation = env.step(input, dt);
+              snap = botFrame(observation);
             } catch (error) {
               findings.crash(error, map, strategy, frame, gameSeed);
               stats.crashed++;
               return;
             }
             report.frames++;
+            if (o.experience) recordExperience();
             if (!observe(snap, frame, strategy, gameSeed, limit, findings, report)) {
               stats.unfinished++;
               return;
@@ -143,6 +183,8 @@ async function play(files: [string, string | Uint8Array][], ir: Ir, roles: Roles
               if (sample !== lastSample) { lastChange = frame; lastSample = sample; }
             }
           }
+          report.episodes?.push({ seed: gameSeed, firstReward, firstDeath, elapsed: snap.t,
+            outcome: snap.phase === "over" ? (snap.result === "win" ? "win" : "lose") : "unfinished" });
           if (snap.phase !== "over") {
             stats.unfinished++;
             if (strategy === "seek") {
@@ -397,96 +439,6 @@ function seekPolicy(rng: () => number, dimension: "2d" | "3d", roles: Roles): Po
     if (goal[1]! - player.p[1]! > 0.6 && frame % 20 === 0) input.press = [...(input.press ?? []), "jump"];
     return finish();
   };
-}
-
-// ---------- 从 IR 推断角色 ----------
-
-type Roles = { players: Set<string>; goals: Set<string>; hazards: Set<string> };
-type AstNode = { kind?: string; [key: string]: unknown };
-
-function visit(root: unknown, fn: (node: AstNode) => void, seen = new WeakSet<object>()): void {
-  if (!root || typeof root !== "object" || seen.has(root)) return;
-  seen.add(root);
-  if (Array.isArray(root)) { for (const item of root) visit(item, fn, seen); return; }
-  fn(root as AstNode);
-  for (const [key, value] of Object.entries(root)) if (key !== "pos") visit(value, fn, seen);
-}
-
-const identName = (node: unknown): string | undefined =>
-  node && typeof node === "object" && (node as AstNode).kind === "ident" ? String((node as AstNode).name) : undefined;
-const calleeName = (node: AstNode): string | undefined => node.kind === "call" ? identName(node.callee) : undefined;
-
-function callsAny(body: unknown, names: string[]): boolean {
-  let found = false;
-  visit(body, n => { const c = calleeName(n); if (c && names.includes(c)) found = true; });
-  return found;
-}
-
-/** 闭包：直接满足 direct，或调用了已满足的用户函数。 */
-function closure(ir: Ir, direct: (body: unknown) => boolean): (body: unknown) => boolean {
-  const bodies = new Map<string, unknown>();
-  for (const f of ir.fns) if (!f.extern && f.decl.kind === "fn") bodies.set(f.name, f.decl.body);
-  const hit = new Set<string>();
-  const test = (body: unknown) => direct(body) || callsAny(body, [...hit]);
-  for (let changed = true; changed;) {
-    changed = false;
-    for (const [name, body] of bodies) if (!hit.has(name) && test(body)) { hit.add(name); changed = true; }
-  }
-  return test;
-}
-
-function endsWith(result: "win" | "lose") {
-  return (body: unknown) => {
-    let found = false;
-    visit(body, n => { if (calleeName(n) === "end" && identName((n.args as unknown[])[0]) === result) found = true; });
-    return found;
-  };
-}
-
-export function inferRoles(ir: Ir): Roles {
-  const usesInput = closure(ir, body => {
-    let found = false;
-    visit(body, n => { if (n.kind === "member" && identName(n.obj) === "input") found = true; });
-    return found;
-  });
-  const endsLose = closure(ir, endsWith("lose"));
-  const players = new Set(ir.entityTypes.filter(e => e.handlers.some(h => h.event.kind === "input" || usesInput(h.body))).map(e => e.name));
-  // 判负条件读到的状态：在碰撞里减少它（lives -= 1 或 lives = lives - 1）视为受伤
-  const stateNames = new Set(ir.states.map(s => s.name));
-  const loseStates = new Set<string>();
-  for (const w of ir.whens) {
-    if (endsLose(w.body)) visit(w.cond, n => { const name = identName(n); if (name && stateNames.has(name)) loseStates.add(name); });
-  }
-  const decreases = (n: AstNode, target: string) => n.op === "-=" || (n.op === "=" && (n.value as AstNode)?.kind === "binary"
-    && (n.value as AstNode).op === "-" && identName((n.value as AstNode).left) === target);
-  const hurts = closure(ir, body => {
-    let found = endsLose(body);
-    visit(body, n => {
-      const target = n.kind === "assign" ? identName(n.target) : undefined;
-      if (target && loseStates.has(target) && decreases(n, target)) found = true;
-    });
-    return found;
-  });
-  const hazardous = (body: Stmt[], playerRefs: Set<string>) => {
-    let found = hurts(body);
-    visit(body, n => { if (calleeName(n) === "destroy" && playerRefs.has(identName((n.args as unknown[])[0]) ?? "")) found = true; });
-    return found;
-  };
-  const goals = new Set<string>(), hazards = new Set<string>();
-  for (const e of ir.entityTypes) {
-    for (const h of e.handlers) {
-      if (h.event.kind !== "collide" && h.event.kind !== "trigger") continue;
-      const other = h.event.type?.name;
-      if (!other || other === "entity") continue;
-      if (players.has(e.name) && !players.has(other)) {
-        (hazardous(h.body, new Set(["self"])) ? hazards : goals).add(other);
-      } else if (!players.has(e.name) && players.has(other)) {
-        (hazardous(h.body, new Set([h.event.param])) ? hazards : goals).add(e.name);
-      }
-    }
-  }
-  for (const h of hazards) goals.delete(h);
-  return { players, goals, hazards };
 }
 
 /** 某种结局只由一个 when 触发时，开局即结束的诊断指向那个 when。 */

@@ -440,7 +440,7 @@ async def execute(args, spec, browser, out):
         for arm, source in sources.items():
             path = out / arm
             path.mkdir()
-            job = dict(case="static-control", dimension="2d", prompt="制作一个完整的平台跳跃游戏",
+            job = dict(case="static-control", dimension="2d", prompt="把屋顶送信的创意做成一款完整的平台跳跃游戏",
                        fixture=True, browser=browser, **report["limits"])
             produced = run_generator(source, path, job)
             checks[arm + "静态页状态"] = produced["status"]

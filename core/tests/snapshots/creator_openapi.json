@@ -3137,6 +3137,482 @@
         "title": "Expectation",
         "type": "object"
       },
+      "ExperienceEpisode": {
+        "additionalProperties": false,
+        "properties": {
+          "elapsed": {
+            "minimum": 0.0,
+            "title": "Elapsed",
+            "type": "number"
+          },
+          "firstDeath": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Firstdeath"
+          },
+          "firstReward": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Firstreward"
+          },
+          "outcome": {
+            "enum": [
+              "win",
+              "lose",
+              "unfinished"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          },
+          "seed": {
+            "title": "Seed",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "seed",
+          "firstReward",
+          "elapsed",
+          "outcome"
+        ],
+        "title": "ExperienceEpisode",
+        "type": "object"
+      },
+      "ExperienceGoal": {
+        "additionalProperties": false,
+        "properties": {
+          "first_seed": {
+            "default": 1,
+            "maximum": 4294967295.0,
+            "minimum": 1.0,
+            "title": "First Seed",
+            "type": "integer"
+          },
+          "loss_event": {
+            "default": "lose",
+            "enum": [
+              "lose",
+              "death"
+            ],
+            "title": "Loss Event",
+            "type": "string"
+          },
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/ExperiencePoint"
+            },
+            "maxItems": 12,
+            "minItems": 1,
+            "title": "Points",
+            "type": "array"
+          },
+          "reward_state": {
+            "maxLength": 120,
+            "minLength": 1,
+            "pattern": "^[A-Za-z_一-鿿][A-Za-z_0-9一-鿿]*$",
+            "title": "Reward State",
+            "type": "string"
+          },
+          "seeds": {
+            "maximum": 20.0,
+            "minimum": 1.0,
+            "title": "Seeds",
+            "type": "integer"
+          },
+          "strategy": {
+            "enum": [
+              "idle",
+              "random",
+              "seek"
+            ],
+            "title": "Strategy",
+            "type": "string"
+          }
+        },
+        "required": [
+          "strategy",
+          "reward_state",
+          "points",
+          "seeds"
+        ],
+        "title": "ExperienceGoal",
+        "type": "object"
+      },
+      "ExperienceGrid": {
+        "additionalProperties": false,
+        "properties": {
+          "expected": {
+            "title": "Expected",
+            "type": "number"
+          },
+          "file": {
+            "maxLength": 240,
+            "minLength": 1,
+            "title": "File",
+            "type": "string"
+          },
+          "maximum": {
+            "title": "Maximum",
+            "type": "number"
+          },
+          "minimum": {
+            "title": "Minimum",
+            "type": "number"
+          },
+          "step": {
+            "exclusiveMinimum": 0.0,
+            "title": "Step",
+            "type": "number"
+          },
+          "target": {
+            "maxLength": 200,
+            "pattern": "^[A-Za-z_一-鿿][A-Za-z_0-9一-鿿]*(\\.[A-Za-z_一-鿿][A-Za-z_0-9一-鿿]*)?$",
+            "title": "Target",
+            "type": "string"
+          }
+        },
+        "required": [
+          "target",
+          "file",
+          "expected",
+          "minimum",
+          "maximum",
+          "step"
+        ],
+        "title": "ExperienceGrid",
+        "type": "object"
+      },
+      "ExperiencePoint": {
+        "additionalProperties": false,
+        "properties": {
+          "loss_max": {
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Loss Max",
+            "type": "number"
+          },
+          "loss_min": {
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Loss Min",
+            "type": "number"
+          },
+          "reward_max": {
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Reward Max",
+            "type": "number"
+          },
+          "reward_min": {
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Reward Min",
+            "type": "number"
+          },
+          "seconds": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 600.0,
+            "title": "Seconds",
+            "type": "number"
+          }
+        },
+        "required": [
+          "seconds",
+          "reward_min",
+          "reward_max",
+          "loss_min",
+          "loss_max"
+        ],
+        "title": "ExperiencePoint",
+        "type": "object"
+      },
+      "ExperienceProperty": {
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "target": {
+            "title": "Target",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "number"
+          }
+        },
+        "required": [
+          "path",
+          "target",
+          "value"
+        ],
+        "title": "ExperienceProperty",
+        "type": "object"
+      },
+      "ExperienceReport": {
+        "additionalProperties": false,
+        "properties": {
+          "baseline": {
+            "$ref": "#/components/schemas/ExperienceSample"
+          },
+          "best": {
+            "$ref": "#/components/schemas/ExperienceSample"
+          },
+          "best_value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Best Value"
+          },
+          "candidate_revision": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Candidate Revision",
+            "type": "string"
+          },
+          "goal": {
+            "$ref": "#/components/schemas/ExperienceGoal"
+          },
+          "holdout": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExperienceSample"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "parameter": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExperienceGrid"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "source_revision": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Source Revision",
+            "type": "string"
+          },
+          "trials": {
+            "items": {
+              "$ref": "#/components/schemas/ExperienceTrial"
+            },
+            "title": "Trials",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "source_revision",
+          "candidate_revision",
+          "goal",
+          "parameter",
+          "baseline",
+          "best_value",
+          "best",
+          "holdout",
+          "trials"
+        ],
+        "title": "ExperienceReport",
+        "type": "object"
+      },
+      "ExperienceRunIn": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_source_revision": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Expected Source Revision",
+            "type": "string"
+          },
+          "goal": {
+            "$ref": "#/components/schemas/ExperienceGoal"
+          },
+          "parameter": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExperienceGrid"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "expected_source_revision",
+          "goal"
+        ],
+        "title": "ExperienceRunIn",
+        "type": "object"
+      },
+      "ExperienceSample": {
+        "additionalProperties": false,
+        "properties": {
+          "detail": {
+            "default": "",
+            "title": "Detail",
+            "type": "string"
+          },
+          "distance": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Distance"
+          },
+          "episodes": {
+            "items": {
+              "$ref": "#/components/schemas/ExperienceEpisode"
+            },
+            "title": "Episodes",
+            "type": "array"
+          },
+          "first_seed": {
+            "title": "First Seed",
+            "type": "integer"
+          },
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/MeasuredPoint"
+            },
+            "title": "Points",
+            "type": "array"
+          },
+          "status": {
+            "enum": [
+              "passed",
+              "missed",
+              "unverified"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "first_seed"
+        ],
+        "title": "ExperienceSample",
+        "type": "object"
+      },
+      "ExperienceState": {
+        "additionalProperties": false,
+        "properties": {
+          "goal": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExperienceGoal"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "properties": {
+            "items": {
+              "$ref": "#/components/schemas/ExperienceProperty"
+            },
+            "title": "Properties",
+            "type": "array"
+          },
+          "report": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExperienceReport"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "source_revision": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Source Revision",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source_revision",
+          "properties",
+          "goal",
+          "report"
+        ],
+        "title": "ExperienceState",
+        "type": "object"
+      },
+      "ExperienceTrial": {
+        "additionalProperties": false,
+        "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "distance": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Distance"
+          },
+          "status": {
+            "enum": [
+              "passed",
+              "missed",
+              "unverified"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "number"
+          }
+        },
+        "required": [
+          "value",
+          "status",
+          "distance",
+          "detail"
+        ],
+        "title": "ExperienceTrial",
+        "type": "object"
+      },
       "ExpertMapping": {
         "additionalProperties": false,
         "properties": {
@@ -4268,6 +4744,34 @@
           "description"
         ],
         "title": "MCPInput",
+        "type": "object"
+      },
+      "MeasuredPoint": {
+        "additionalProperties": false,
+        "properties": {
+          "loss": {
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Loss",
+            "type": "number"
+          },
+          "reward": {
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Reward",
+            "type": "number"
+          },
+          "seconds": {
+            "title": "Seconds",
+            "type": "number"
+          }
+        },
+        "required": [
+          "seconds",
+          "reward",
+          "loss"
+        ],
+        "title": "MeasuredPoint",
         "type": "object"
       },
       "MemoryCreate": {
@@ -7780,7 +8284,7 @@
                 "items": {
                   "type": "string"
                 },
-                "maxItems": 182,
+                "maxItems": 186,
                 "type": "array"
               },
               {
@@ -9121,7 +9625,7 @@
                 "items": {
                   "type": "string"
                 },
-                "maxItems": 182,
+                "maxItems": 186,
                 "type": "array"
               },
               {
@@ -10108,6 +10612,20 @@
             "default": false,
             "title": "Shared Skills",
             "type": "boolean"
+          },
+          "skill_presets": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Skill Presets"
           }
         },
         "required": [
@@ -13696,6 +14214,171 @@
             "content": {
               "application/json": {
                 "schema": {}
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{pid}/canvas/experience": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pid",
+            "required": true,
+            "schema": {
+              "title": "Pid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExperienceState"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pid",
+            "required": true,
+            "schema": {
+              "title": "Pid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExperienceRunIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExperienceReport"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pid",
+            "required": true,
+            "schema": {
+              "title": "Pid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExperienceGoal"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExperienceGoal"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{pid}/canvas/experience/{report_id}/apply": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pid",
+            "required": true,
+            "schema": {
+              "title": "Pid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "report_id",
+            "required": true,
+            "schema": {
+              "title": "Report Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanvasApplyResult"
+                }
               }
             }
           },
@@ -20999,11 +21682,38 @@
     },
     "/api/skills": {
       "get": {
+        "parameters": [
+          {
+            "in": "query",
+            "name": "project_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Project Id"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
               "application/json": {
                 "schema": {}
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
               }
             }
           }

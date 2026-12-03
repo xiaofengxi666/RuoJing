@@ -8,6 +8,10 @@ from ..visual import active_visual_issues
 from .workflows import is_model_asset_request, is_presentation_request
 
 
+GAME_GENRE = re.compile(r"游戏|平台跳跃|跑酷|塔防|三消|视觉小说|打砖块|贪吃蛇|俄罗斯方块|射击|卡牌战|解谜|"
+                        r"\b(?:game|platformer|shooter|puzzle|tower defense|visual novel|runner)\b")
+
+
 def game_contract(project, run, storage=None):
     if (project["engine"] != "web" or run["mode"] != "agent" or run.get("creation_stage") in {"prototype", "refine"}
             or run.get("workflow") == "custom" or run.get("character_stage")
@@ -22,20 +26,30 @@ def game_contract(project, run, storage=None):
             prior = storage.find_run(previous["id"], include_events=False)
             if prior.get("agent_game_gate"):
                 return prior["acceptance"]
-    objective = re.split(r"[，,]", request, maxsplit=1)[0]
+    clauses = re.split(r"[，,]", request)
+    objective = clauses[0]
+    convert = r"^[把将].+?(?:制作|开发|改编|打造|实现|做|制|改|变)成"
+    # "把这个创意做成，一款塔防" puts the target in the next clause; read it as one phrase.
+    if len(clauses) > 1 and re.match(convert + r"\s*$", objective):
+        objective += clauses[1]
+    fresh = (project.get("source") == "created" and run.get("admission_sequence", 1) == 1
+             and not project.get("example_id") and not project.get("template_source"))
+    # "把X做成塔防游戏" creates a game when the converted-to noun phrase ends in a genre.
+    conversion = re.match(convert, objective)
+    creates_game = fresh and conversion and re.search(
+        rf"(?:{GAME_GENRE.pattern})(?:游戏)?[\s。.!！]*$", objective[conversion.end():])
     # A project can retain its deliver stage on later, narrowly scoped turns.
-    if re.search(r"^(?:只[需改做]|仅|修改|修复|修正|调整|优化|添加|增加|把|将|给.{0,24}(?:加|改|做一张)|"
-                 r"为.{0,24}(?:添加|修复)|换|fix\b|change\b|update\b|adjust\b|add\b|replace\b)", request):
+    if not creates_game and re.search(
+        r"^(?:只[需改做]|仅|修改|修复|修正|调整|优化|添加|增加|把|将|给.{0,24}(?:加|改|做一张)|"
+        r"为.{0,24}(?:添加|修复)|换|fix\b|change\b|update\b|adjust\b|add\b|replace\b)", request
+    ):
         return None
-    genre = re.search(r"游戏|平台跳跃|跑酷|塔防|三消|视觉小说|打砖块|贪吃蛇|俄罗斯方块|射击|卡牌战|解谜|"
-                      r"\b(?:game|platformer|shooter|puzzle|tower defense|visual novel|runner)\b", request)
+    genre = GAME_GENRE.search(request)
     if (is_presentation_request(objective) and not genre or is_model_asset_request(request)
             or re.search(r"(?:素材|头像|图标|海报|背景图|立绘|音效|配乐|文档|策划案|说明书|脚本文件|官网|展示页|查看器|"
                          r"\b(?:gdd|readme|logo|icon|asset|poster|soundtrack|viewer|web\s*site|landing page)\b)"
                          r"(?:[。.,！!\s]*$|\s+for\b)", objective)):
         return None
-    fresh = (project.get("source") == "created" and run.get("admission_sequence", 1) == 1
-             and not project.get("example_id") and not project.get("template_source"))
     if not genre and not (fresh and run.get("creation_stage") == "deliver"
                           and not re.search(r"文档|文件|脚本|演示|展示|网页|页面|网站|应用|组件|\b(?:app|website|page|file|script)\b", objective)):
         return None

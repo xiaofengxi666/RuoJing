@@ -17,7 +17,7 @@ if (requested.some(id => !examples.includes(id))) throw Error('Unknown example: 
 if (output) await mkdir(output, { recursive: true })
 const EXAMPLES = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../ruojing/examples')
 const VENDOR = path.resolve(EXAMPLES, '../engines/vendor')
-const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.webp': 'image/webp' }
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.webp': 'image/webp', '.json': 'application/json' }
 
 // /<id>/full/... serves the game as shipped; /<id>/trial/... applies the same TRIAL flip as remix.
 const server = createServer(async (request, response) => {

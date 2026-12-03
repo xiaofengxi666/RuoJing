@@ -10,6 +10,9 @@ from ..paths import filesystem_path
 
 ROOT = filesystem_path(Path(__file__).parent)
 PACKS = ["awesome_gamedev", "game_studios", "ruojing_craft"]
+SKILL_PRESETS = {
+    "tower-defense": ("gamedev-tower-defense", "craft-economy-pacing", "craft-first-room", "craft-tower-defense-waves"),
+}
 # 专家用 use_skill 读取技能资料时每页的字数，以及每个专家会话读取资料的合计上限。
 REFERENCE_PAGE = 8000
 REFERENCE_BUDGET = 24000

@@ -102,6 +102,10 @@ def test_browser_production_gate_uses_final_frames_and_measured_signals(services
             scores = {key: dict(score=0 if placeholder and key == "assets" else 2,
                                  frame="frame-02.png", reason="有待替换的方块" if placeholder and key == "assets" else "局内可见且清楚")
                       for key in RUBRIC}
+            region = dict(x=.1, y=.2, width=.3, height=.4)
+            scores["feedback"].update(score=1, reason="局内反馈短暂", region=region)
+            if placeholder:
+                scores["assets"]["region"] = region
             return reply(json.dumps(dict(observations="成品量表证据适配器", issues=[], limitations="静态证据",
                                          production_rubric=scores), ensure_ascii=False))
         done = tool_results(messages)
@@ -125,12 +129,15 @@ def test_browser_production_gate_uses_final_frames_and_measured_signals(services
         def original(name):
             return read_bundled_file(directory, name, record.files[name]).decode("utf-8")
 
+        manifest = json.loads(original("game-assets.json"))
+        manifest["slots"][0].update(path="assets/ember-courier.svg", check_id="stop_at_bank",
+                                    gameplay_label="熔岩信使停在岸边")
         changes = {
             "index.html": original("index.html").replace("冰湖滑行", "熔岩信使"),
             "STYLE.md": "Volcanic courier in charcoal plate, lava-glass amber and brass on a warm limestone ground.\n",
             "style.css": original("style.css").replace("#dceaf0", "#e8cfb4").replace("#37666b", "#843a29")
                         .replace("#bce8e9", "#f7a657").replace("#aed8e1", "#e47f42"),
-            "game-assets.json": original("game-assets.json").replace("assets/skater.svg", "assets/ember-courier.svg"),
+            "game-assets.json": json.dumps(manifest, ensure_ascii=False),
             "src/main.js": original("src/main.js").replace("assets/skater.svg", "assets/ember-courier.svg")
                            .replace("滑冰信使", "熔岩信使"),
             "assets/ember-courier.svg": (
@@ -173,6 +180,10 @@ def test_browser_production_gate_uses_final_frames_and_measured_signals(services
     if quality == "high":
         assert {key for key, row in rows.items() if row["status"] != "passed"} == ({"visual"} if placeholder else set()), rows
         assert rows["assets"]["coverage"]["skater"]
+        assert all(scores["feedback"]["region"] for scores in rows["visual"]["scores"].values())
+        if placeholder:
+            issues = run["tasks"][-1]["qa"]["issues"]
+            assert any(issue["severity"] == "major" and issue["region"] for issue in issues)
         assert all(0 <= ms <= 1000 for ms in rows["input"]["milliseconds"].values())
     if remix:
         assert run["remix_route"]["installed"] and run["remix_route"]["revision"] == record.source.revision
@@ -180,17 +191,23 @@ def test_browser_production_gate_uses_final_frames_and_measured_signals(services
         assert all(row["status"] == "passed" for row in run["baseline_results"].values())
         assert "<title>熔岩信使</title>" in svc.storage.read_game_file(pid, "index.html")
         runs = svc.storage.project_dir(pid)
-        assert len(rows["assets"]["coverage"]["skater"]) == 2
+        covered_devices = set()
         for url in rows["assets"]["coverage"]["skater"]:
             relative = url.removeprefix(f"/files/{pid}/")
             frame = runs / relative
             report = read_json(frame.with_name("report.json"))
-            seen = next(shot["runtime"]["assets"] for shot in report["screenshots"] if shot["file"] == frame.name)
+            covered_devices.add(report["device"])
+            captured = next(shot for shot in report["screenshots"] if shot["file"] == frame.name)
+            check = report["steps"][captured["step_index"]]["check"]
+            assert check["passed"] and check["check_id"] == "stop_at_bank"
+            assert captured["label"] != manifest["slots"][0]["gameplay_label"]
+            seen = captured["runtime"]["assets"]
             assert "assets/ember-courier.svg" in seen and "assets/skater.svg" not in seen
             with Image.open(frame) as shot:
                 pixels = shot.convert("RGB")
                 pixels.thumbnail((260, 260))
                 assert sum(count for count, color in pixels.getcolors(67_600) if color == (132, 58, 41)) > 100
+        assert covered_devices == {"desktop", "mobile"}
 
 
 @pytest.mark.parametrize("stall,blank,expected", [(0, False, True), (300, False, False), (0, True, False)])
@@ -209,18 +226,26 @@ def test_playtest_reports_runtime_blocking_and_blank_canvas(tmp_path, stall, bla
       {background} go.onclick=()=>{{const maximum=performance.now()+{stall};
       while(performance.now()<maximum) {{}} ++moves;}}</script>""", encoding="utf-8")
     scenario = PlayScenario(name="runtime observability", steps=[
+        dict(action="wait", label="预热", duration_ms=1200),
         dict(action="click", selector="#go", label="core", purpose="core", burst=True, duration_ms=900,
              expect=dict(area="controls", path="moves", operator="changed")),
     ])
-    report = asyncio.run(run_scenario(browser, game, tmp_path / "result", scenario, production=True))
-    assert report["ok"] is expected, report["errors"]
-    assert len(report["burst"]["sequence"]) == 4
-    assert report["performance"]["gpu"] == "unverified"
-    assert {"p50_frame_ms", "p95_frame_ms", "max_frame_ms"} <= report["performance"]["frames"].keys()
+    reports = [
+        asyncio.run(run_scenario(browser, game, tmp_path / f"r{repeat}", scenario, production=True))
+        for repeat in range(3 if stall else 1)
+    ]
+    for report in reports:
+        assert len(report["burst"]["sequence"]) == 4
+        assert report["performance"]["gpu"] == "unverified"
+        assert {"p50_frame_ms", "p95_frame_ms", "max_frame_ms"} <= report["performance"]["frames"].keys()
     if stall:
-        assert report["performance"]["max_long_task_ms"] >= 200
+        detected = [report for report in reports if (report["performance"]["max_long_task_ms"] or 0) >= 200]
+        assert len(detected) >= 2
+        assert all(not report["ok"] and any("长任务" in error for error in report["errors"]) for report in detected)
+    else:
+        assert reports[0]["ok"] is expected, reports[0]["errors"]
     if blank:
-        assert report["warnings"]
+        assert reports[0]["warnings"]
 
 
 @pytest.mark.parametrize("prompt,dimension,target", [

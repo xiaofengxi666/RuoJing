@@ -341,7 +341,7 @@ export const RJ_UI_DOM = `
 const ANCHOR_POS = {
   topLeft: 0, top: 0, topRight: 0, left: 0, center: 0, right: 0, bottomLeft: 0, bottom: 0, bottomRight: 0,
 };
-export function buildUI(root, uis) {
+export function buildUI(root, uis, acceptsInput = () => true) {
   for (const item of uis) {
     if (item.k === 'text') {
       const el = document.createElement('div');
@@ -356,7 +356,7 @@ export function buildUI(root, uis) {
       el.type = 'button';
       el.className = 'rjb ' + anchorClass(item.at);
       el.textContent = item.text;
-      el.addEventListener('click', () => item.on());
+      el.addEventListener('click', () => { if (acceptsInput()) item.on(); });
       root.appendChild(el);
     } else if (item.k === 'bar') {
       const wrap = document.createElement('div');

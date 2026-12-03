@@ -7,8 +7,6 @@ from typing import Literal
 
 from PIL import Image, ImageOps
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
-from .game_production import RubricItem
-
 from .paths import filesystem_path
 from .storage import _atomic_write, safe_join
 
@@ -39,6 +37,14 @@ class ImageRegion(BaseModel):
         if self.x + self.width > 1.000001 or self.y + self.height > 1.000001:
             raise ValueError("区域必须位于图片内，坐标和尺寸使用 0–1 比例")
         return self
+
+
+class RubricItem(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    score: Literal[0, 1, 2] | None
+    frame: str = Field(min_length=1, max_length=120)
+    reason: str = Field(min_length=3, max_length=400)
+    region: ImageRegion | None = None
 
 
 class VisualTarget(BaseModel):

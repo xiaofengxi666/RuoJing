@@ -1,0 +1,17 @@
+{
+  "name": "mooring_post",
+  "spec": {
+    "title": "低模系缆桩",
+    "description": "底座固定在码头，深色窄身配浅色八边桩帽。底座和桩身均可作为简单箱形碰撞体的尺寸依据。",
+    "origin": "ground_center",
+    "materials": [
+      { "id": "iron", "color": [0.18, 0.26, 0.29], "roughness": 0.8 },
+      { "id": "enamel", "color": [0.94, 0.76, 0.39], "roughness": 0.55 }
+    ],
+    "parts": [
+      { "id": "foot", "shape": "box", "size": [0.60, 0.44, 0.12], "position": [0, 0, 0.06], "material": "iron" },
+      { "id": "shaft", "shape": "box", "size": [0.32, 0.28, 0.70], "position": [0, 0, 0.45], "material": "iron" },
+      { "id": "cap", "shape": "cylinder", "segments": 8, "size": [0.50, 0.34, 0.12], "position": [0, 0, 0.80], "material": "enamel" }
+    ]
+  }
+}

@@ -96,6 +96,7 @@ export default function WorkspaceSettingsPanel({ project, subscribe, onHistory, 
   }
 
   const completed = usage?.runs.filter(run => run.status === 'completed').slice(0, 20) ?? []
+  const skillPresets = workspace?.skill_presets ?? []
   const distill = () => act(async () => {
     const result = await api.distillSkill(project.id, distillRun || completed[0].run_id)
     if (!mounted.current) return
@@ -124,7 +125,7 @@ export default function WorkspaceSettingsPanel({ project, subscribe, onHistory, 
         </label>)}</div>
         <div className="workspace-dream"><label>
           <input type="checkbox" checked={workspace.auto_dream ?? true} disabled={busy}
-            onChange={() => act(() => api.updateWorkspace(project.id, workspace.policy, workspace.version, !(workspace.auto_dream ?? true)), 'Dream 记忆整理设置已保存。')}/>
+            onChange={() => act(() => api.updateWorkspace(project.id, workspace.policy, workspace.version, { auto_dream: !(workspace.auto_dream ?? true) }), 'Dream 记忆整理设置已保存。')}/>
           <span><strong>Dream 记忆整理</strong><small>项目空闲 10 分钟后自动合并重复记忆，不调用模型；每次整理都可在白盒记忆中一键回滚。</small></span>
         </label></div>
         <button className="text-button" onClick={onHistory}>查看与修订白盒记忆 →</button>
@@ -132,6 +133,14 @@ export default function WorkspaceSettingsPanel({ project, subscribe, onHistory, 
       <section className="workspace-card"><div className="panel-toolbar"><h3>项目专属技能 · {workspace.skills.length}</h3><span className="grow"/>
         <button onClick={() => { setSkill(blankSkill()); setAsCandidate(false) }} disabled={busy}><Plus size={14}/>新建专属技能</button></div>
         <p className="muted">仅供本项目使用，可将反复验证有效的制作方法整理在这里。编辑技能不会改写历史任务。</p>
+        <div className="workspace-dream"><label>
+          <input type="checkbox" aria-label="塔防技能组合" checked={skillPresets.includes('tower-defense')} disabled={busy}
+            onChange={event => {
+              const next = event.target.checked ? [...skillPresets, 'tower-defense'] : skillPresets.filter(id => id !== 'tower-defense')
+              void act(() => api.updateWorkspace(project.id, workspace.policy, workspace.version, { skill_presets: next }), '塔防技能组合设置已保存，将用于本项目的新任务。')
+            }}/>
+          <span><strong>塔防技能组合</strong><small>塔防、资源经济与成长节奏、首关白盒与节奏、塔防前两波试玩与打磨</small></span>
+        </label></div>
         {!!completed.length && <div className="workspace-distill">
           <label>从已完成的制作沉淀<select value={distillRun || completed[0].run_id} disabled={busy} onChange={e => setDistillRun(e.target.value)}>
             {completed.map(run => <option key={run.run_id} value={run.run_id}>{new Date(run.created_at).toLocaleString()} · {run.prompt.slice(0, 40)}</option>)}</select></label>

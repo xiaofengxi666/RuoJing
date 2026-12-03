@@ -1665,6 +1665,42 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/{pid}/canvas/experience": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Experience State */
+        get: operations["experience_state_api_projects__pid__canvas_experience_get"];
+        /** Save Experience Goal */
+        put: operations["save_experience_goal_api_projects__pid__canvas_experience_put"];
+        /** Measure Experience */
+        post: operations["measure_experience_api_projects__pid__canvas_experience_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{pid}/canvas/experience/{report_id}/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Apply Experience */
+        post: operations["apply_experience_api_projects__pid__canvas_experience__report_id__apply_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects/{pid}/canvas/extract": {
         parameters: {
             query?: never;
@@ -5867,6 +5903,153 @@ export interface components {
             /** Value */
             value?: string | number | boolean | null;
         };
+        /** ExperienceEpisode */
+        ExperienceEpisode: {
+            /** Elapsed */
+            elapsed: number;
+            /** Firstdeath */
+            firstDeath?: number | null;
+            /** Firstreward */
+            firstReward: number | null;
+            /**
+             * Outcome
+             * @enum {string}
+             */
+            outcome: "win" | "lose" | "unfinished";
+            /** Seed */
+            seed: number;
+        };
+        /** ExperienceGoal */
+        ExperienceGoal: {
+            /**
+             * First Seed
+             * @default 1
+             */
+            first_seed?: number;
+            /**
+             * Loss Event
+             * @default lose
+             * @enum {string}
+             */
+            loss_event?: "lose" | "death";
+            /** Points */
+            points: components["schemas"]["ExperiencePoint"][];
+            /** Reward State */
+            reward_state: string;
+            /** Seeds */
+            seeds: number;
+            /**
+             * Strategy
+             * @enum {string}
+             */
+            strategy: "idle" | "random" | "seek";
+        };
+        /** ExperienceGrid */
+        ExperienceGrid: {
+            /** Expected */
+            expected: number;
+            /** File */
+            file: string;
+            /** Maximum */
+            maximum: number;
+            /** Minimum */
+            minimum: number;
+            /** Step */
+            step: number;
+            /** Target */
+            target: string;
+        };
+        /** ExperiencePoint */
+        ExperiencePoint: {
+            /** Loss Max */
+            loss_max: number;
+            /** Loss Min */
+            loss_min: number;
+            /** Reward Max */
+            reward_max: number;
+            /** Reward Min */
+            reward_min: number;
+            /** Seconds */
+            seconds: number;
+        };
+        /** ExperienceProperty */
+        ExperienceProperty: {
+            /** Path */
+            path: string;
+            /** Target */
+            target: string;
+            /** Value */
+            value: number;
+        };
+        /** ExperienceReport */
+        ExperienceReport: {
+            baseline: components["schemas"]["ExperienceSample"];
+            best: components["schemas"]["ExperienceSample"];
+            /** Best Value */
+            best_value: number | null;
+            /** Candidate Revision */
+            candidate_revision: string;
+            goal: components["schemas"]["ExperienceGoal"];
+            holdout: components["schemas"]["ExperienceSample"] | null;
+            /** Id */
+            id: string;
+            parameter: components["schemas"]["ExperienceGrid"] | null;
+            /** Source Revision */
+            source_revision: string;
+            /** Trials */
+            trials: components["schemas"]["ExperienceTrial"][];
+        };
+        /** ExperienceRunIn */
+        ExperienceRunIn: {
+            /** Expected Source Revision */
+            expected_source_revision: string;
+            goal: components["schemas"]["ExperienceGoal"];
+            parameter?: components["schemas"]["ExperienceGrid"] | null;
+        };
+        /** ExperienceSample */
+        ExperienceSample: {
+            /**
+             * Detail
+             * @default
+             */
+            detail?: string;
+            /** Distance */
+            distance?: number | null;
+            /** Episodes */
+            episodes?: components["schemas"]["ExperienceEpisode"][];
+            /** First Seed */
+            first_seed: number;
+            /** Points */
+            points?: components["schemas"]["MeasuredPoint"][];
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "passed" | "missed" | "unverified";
+        };
+        /** ExperienceState */
+        ExperienceState: {
+            goal: components["schemas"]["ExperienceGoal"] | null;
+            /** Properties */
+            properties: components["schemas"]["ExperienceProperty"][];
+            report: components["schemas"]["ExperienceReport"] | null;
+            /** Source Revision */
+            source_revision: string;
+        };
+        /** ExperienceTrial */
+        ExperienceTrial: {
+            /** Detail */
+            detail: string;
+            /** Distance */
+            distance: number | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "passed" | "missed" | "unverified";
+            /** Value */
+            value: number;
+        };
         /** ExpertMapping */
         ExpertMapping: {
             /** Engine */
@@ -6291,6 +6474,15 @@ export interface components {
              * @default
              */
             url?: string;
+        };
+        /** MeasuredPoint */
+        MeasuredPoint: {
+            /** Loss */
+            loss: number;
+            /** Reward */
+            reward: number;
+            /** Seconds */
+            seconds: number;
         };
         /** MemoryCreate */
         MemoryCreate: {
@@ -8457,6 +8649,8 @@ export interface components {
              * @default false
              */
             shared_skills?: boolean;
+            /** Skill Presets */
+            skill_presets?: string[] | null;
         };
     };
     responses: never;
@@ -12157,6 +12351,139 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    experience_state_api_projects__pid__canvas_experience_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExperienceState"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    save_experience_goal_api_projects__pid__canvas_experience_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExperienceGoal"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExperienceGoal"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    measure_experience_api_projects__pid__canvas_experience_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExperienceRunIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExperienceReport"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    apply_experience_api_projects__pid__canvas_experience__report_id__apply_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+                report_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanvasApplyResult"];
                 };
             };
             /** @description Validation Error */
@@ -17244,7 +17571,9 @@ export interface operations {
     };
     skills_api_skills_get: {
         parameters: {
-            query?: never;
+            query?: {
+                project_id?: string | null;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -17258,6 +17587,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

@@ -1,15 +1,47 @@
 Claude Code Game Studios — RuoJing workflow adaptation
 Copyright (c) 2026 Donchitos
 https://github.com/Donchitos/Claude-Code-Game-Studios
-Upstream snapshot: 1.2.0 (2026-10-19), supplied local checkout.
+Upstream snapshots: 1.2.0 (2026-10-19) and 1.3.0 (2026-11-09), supplied local checkouts.
 License: MIT; the complete upstream license is included in LICENSE.
 
-RuoJing contributors adapted six workflows into Chinese instructions for
+RuoJing contributors adapted eight workflows into Chinese instructions for
 RuoJing's existing roles, task graph, tools and acceptance evidence. These are
 adaptations, not verbatim copies or a complete installation of the upstream.
-Source paths are recorded per skill in pack.json. The production brief also
-draws on the README's minimal-rigor rationale; the handoff checklist draws on
-.claude/skills/story-done/CONTRACT.md and its review-gates.md reference.
+Source paths are recorded per skill in pack.json.
+
+Adapted from 1.2.0: production-brief (also drawing on the README's
+minimal-rigor rationale), story-readiness (its handoff checklist draws on
+.claude/skills/story-done/CONTRACT.md and its review-gates.md reference),
+scope-check, vertical-slice, playtest-report and release-checklist.
+
+Added or revised from 1.3.0:
+
+- genre-card: Chinese instructions adapted from
+  .claude/skills/prototype/references/one-shot-1-card.md, .claude/genres/chipsets.yaml
+  and .claude/genres/mashups.md.
+- change-after-play: adapted from the "One-shot 4: Change it" route of
+  .claude/skills/prototype/SKILL.md, whose steps are in that skill's
+  references/one-shot-4-change.md.
+- production-brief: revised with the brief fields of
+  .claude/docs/templates/game-brief.md and the marking rules of one-shot-1-card.md;
+  its references/brief-template.md is a Chinese adaptation of that template, with
+  one line drawn from .claude/genres/online-and-devices.md.
+- vertical-slice: revised with the build rules of
+  .claude/skills/prototype/references/one-shot-2-build.md; its
+  references/first-build-check.md is a Chinese adaptation of one-shot-2c-self-check.md.
+
+Verbatim upstream files (unmodified, English):
+
+- skills/concept/genre-card/references/<genre>.md: 20 of the 69 genre sheets in
+  .claude/genres/chipsets/, under their upstream file names.
+- skills/concept/genre-card/references/mashups.md: .claude/genres/mashups.md.
+- skills/concept/genre-card/sources.md: .claude/genres/sources.md, kept so the
+  source keys cited in the sheets resolve. No skill loads it.
+
+The upstream states that every genre sheet entry is a hypothesis drawn from the
+model's reading of each genre's best games, not a measurement. The sheets name
+upstream-only steps and scripts (one-shot, grow it, config.js); the Chinese
+instructions map those to RuoJing's own iterations and tuning files.
 
 No upstream agents, model assignments, shell hooks, Claude settings or scripts
 are bundled or executed. RuoJing uses its own permissions and run snapshots.

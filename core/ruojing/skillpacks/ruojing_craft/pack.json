@@ -2,7 +2,7 @@
   "id": "ruojing-craft",
   "name": "若境实战方法",
   "label": "若境实战",
-  "version": 3,
+  "version": 5,
   "license": "Apache-2.0",
   "homepage": "https://atomgit.com/xiaofengxi/RuoJing",
   "copyright": "Copyright 2026 若境 RuoJing contributors",
@@ -62,7 +62,7 @@
     {
       "path": "skills/narrative/choice-payoff",
       "name": "叙事选择与回响",
-      "description": "把对白或事件抉择做成可走通的两条路线：选择前可读的代价、即时反应、后续场景的回响，以及合流时仍保留的差异。",
+      "description": "写首用引导、角色口吻与环境线索，让玩家从可见物件理解选择。用节点账本交接选择前的代价、即时反应、返场与合流后的回响。",
       "roles": ["producer", "designer", "narrative_designer", "architect", "artist", "web_engineer", "godot_engineer", "dsl_engineer", "engine_engineer", "playtester", "qa"]
     },
     {
@@ -86,8 +86,13 @@
     },
     {
       "path": "skills/systems/economy-pacing", "name": "资源经济与成长节奏",
-      "description": "用逐回合产消账本比较保守采集与投资路线，校准首购、回本和失误恢复，排查资源软锁与支配策略。",
+      "description": "用逐回合产消账本比较保守采集与投资路线，校准首购、回本和失误恢复，排查资源软锁与支配策略。塔防里炮台太贵、第二波守不住时，用同一笔钱比较补塔和攒钱升级。",
       "roles": ["designer", "systems_designer", "web_engineer", "godot_engineer", "dsl_engineer", "engine_engineer", "playtester", "qa"]
+    },
+    {
+      "path": "skills/levels/tower-defense-waves", "name": "塔防前两波试玩与打磨",
+      "description": "第二波漏怪时复走同一开局，检查补塔、升级或换防带来的差异。用开波前的实机画面、预警试听和两条实测路线找出该调的参数或反馈。",
+      "roles": ["producer", "designer", "systems_designer", "level_designer", "artist", "vfx_engineer", "sound_designer", "web_engineer", "godot_engineer", "dsl_engineer", "engine_engineer", "playtester", "qa"]
     },
     {
       "path": "skills/interaction/hud-input-flow", "name": "HUD、焦点与误触恢复",
@@ -96,8 +101,13 @@
     },
     {
       "path": "skills/visuals/keyframe-readability", "name": "游戏镜头美术样板",
-      "description": "以一个实际游戏镜头定视觉层级、剪影、材质与缩放规则，查明难辨的是资产、布景还是导入设置，再扩展同组资产。",
+      "description": "按目标镜头制作成套精灵、图标与 UI 组件，统一调色板、明度、显示尺寸和锚点。在两种背景上检查透明边缘、剪影与裁切偏移。",
       "roles": ["artist", "modeler", "level_designer", "ux_designer", "vfx_engineer", "playtester"]
+    },
+    {
+      "path": "skills/visuals/low-poly-prop", "name": "低模道具制作与实测交付",
+      "description": "用一件低多边形道具定同组轮廓、材质和三角面预算。附可构建的港口系缆桩和交付清单，实测 GLB 的三轴尺寸、落地原点与碰撞代理，再交接游戏内检查。",
+      "roles": ["modeler", "web_engineer", "godot_engineer", "engine_engineer", "qa"]
     },
     {
       "path": "skills/visuals/event-vfx", "name": "玩法特效时序与降级",
@@ -106,7 +116,7 @@
     },
     {
       "path": "skills/audio/event-mix", "name": "声音事件与混音优先级",
-      "description": "把环境循环、连续输入声、危险预警和一次性确认声排成声音事件表；处理并发抢占、重复订阅、暂停恢复与静音替代。",
+      "description": "为背景音乐循环、状态切换和一套 UI 音色排出时序。用声音事件表处理危险预警、拾取与结算的优先级、并发抢占、暂停恢复与静音替代。",
       "roles": ["sound_designer", "ux_designer", "web_engineer", "godot_engineer", "dsl_engineer", "engine_engineer", "qa"]
     },
     {

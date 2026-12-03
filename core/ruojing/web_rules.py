@@ -15,6 +15,7 @@ from .engines.base import run_process
 
 Scalar = str | bool | int | float | None
 StatePath = Annotated[str, Field(min_length=1, max_length=120, pattern=r"^[\w-]+(?:\.[\w-]+)*$")]
+RULE_CONFIG = "src/rules.json"
 
 
 class RuleRoute(BaseModel):
@@ -90,32 +91,43 @@ class NoRuleExports(ValueError):
     pass
 
 
-async def simulate_rules(game: Path, suite: RuleSuite) -> dict:
-    started = time.monotonic()
+def read_rule_file(game: Path, name: str, limit: int) -> str:
+    with ordinary_file(game, name).open("rb") as stream:
+        data = stream.read(limit + 1)
+    if len(data) > limit:
+        raise ValueError(f"{name} 超过大小限制")
+    return data.decode("utf-8-sig")
 
-    def read(name, limit):
-        path = ordinary_file(game, name)
-        with path.open("rb") as stream:
-            data = stream.read(limit + 1)
-        if len(data) > limit:
-            raise ValueError(f"{name} 超过大小限制")
-        return data.decode("utf-8-sig")
 
-    source = read(RULE_MODULE, 256 * 1024)
+def read_rules(game: Path):
+    source = read_rule_file(game, RULE_MODULE, 256 * 1024)
     exports, errors = inspect_rule_source(source)
     if not exports:
         raise NoRuleExports("src/rules.js 需要导出 createState 和 step 才能无浏览器重放")
     if errors:
         raise ValueError("\n".join(errors))
-    config = json.loads(read("src/rules.json", 65536)) if (game / "src/rules.json").exists() else None
-    payload = json.dumps(dict(source=source, config=config, suite=suite.model_dump()), allow_nan=False).encode()
-    code, output = await run_process([sys.executable, "-I", "-B", str(Path(__file__).with_name("rule_worker.py"))],
-                                     input=payload, timeout=5)
+    config = json.loads(read_rule_file(game, RULE_CONFIG, 65536)) if (game / RULE_CONFIG).exists() else None
+    return source, config
+
+
+async def run_rule_worker(payload: dict, *, batch: bool = False) -> dict:
+    command = [sys.executable, "-I", "-B", str(Path(__file__).with_name("rule_worker.py"))]
+    if batch:
+        command.append("--batch")
+    encoded = json.dumps(payload, allow_nan=False).encode()
+    code, output = await run_process(command, input=encoded, timeout=90 if batch else 5)
     if code:
         raise ValueError("规则执行器异常退出：" + output[-500:])
     result = json.loads(output)
     if "error" in result:
         raise ValueError(result["error"])
+    return result
+
+
+async def simulate_rules(game: Path, suite: RuleSuite) -> dict:
+    started = time.monotonic()
+    source, config = read_rules(game)
+    result = await run_rule_worker(dict(source=source, config=config, suite=suite.model_dump()))
     return dict(ok=all(r["passed"] for r in result["routes"]), runtime="quickjs", seed=suite.seed,
                 elapsed_ms=round((time.monotonic() - started) * 1000), **result)
 

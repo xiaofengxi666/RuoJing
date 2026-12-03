@@ -23,8 +23,9 @@ from fastapi.responses import StreamingResponse
 from starlette.background import BackgroundTask
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
-from . import canvas_balance, dsl_properties
+from . import canvas_balance, canvas_experience, dsl_properties
 from .canvas_balance import BalanceIn, CanvasBalanceReport
+from .canvas_experience import ExperienceGoal, ExperienceReport, ExperienceRunIn, ExperienceState
 from .canvas_dsl import DslBinding, DslBindingQuery, DslChangeIn, property_item, property_nodes
 from .capabilities import engineer_for
 from .library import LibraryConflict, context_prompt
@@ -538,6 +539,39 @@ async def run_balance(request: Request, pid: str, body: BalanceIn) -> CanvasBala
         raise HTTPException(422, str(error)) from None
 
 
+@router.get("/experience")
+async def experience_state(request: Request, pid: str) -> ExperienceState:
+    storage = _balance_storage(request, pid)
+    revision = storage.source_revision(pid)
+    properties = await _dsl_values(request.app.state.services, pid)
+    with storage._lock:
+        if revision != storage.source_revision(pid):
+            raise HTTPException(409, "读取体验目标期间源码已改变，请刷新")
+        state = canvas_experience.saved(storage, pid)
+        return ExperienceState(source_revision=revision, goal=state.goal, report=state.report,
+                               properties=[{key: p[key] for key in ("path", "target", "value")} for p in properties])
+
+
+@router.put("/experience")
+async def save_experience_goal(request: Request, pid: str, body: ExperienceGoal) -> ExperienceGoal:
+    storage = _balance_storage(request, pid)
+    try:
+        return await asyncio.to_thread(canvas_experience.save_goal, storage, pid, body)
+    except RecoveryRequired as error:
+        raise HTTPException(409, str(error)) from None
+
+
+@router.post("/experience")
+async def measure_experience(request: Request, pid: str, body: ExperienceRunIn) -> ExperienceReport:
+    storage = _balance_storage(request, pid)
+    try:
+        return await canvas_experience.run(storage, request.app.state.services.engines["dsl"], pid, body)
+    except (FileConflictError, RecoveryRequired) as error:
+        raise HTTPException(409, str(error)) from None
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from None
+
+
 def _read(storage, pid: str) -> tuple[dict | None, str | None]:
     path = _canvas_path(storage, pid)
     # On Windows a reader can hit a sharing violation during a concurrent atomic replace.
@@ -989,7 +1023,7 @@ def _compile_canvas(svc, storage, project: dict, node_ids: list[str] | None = No
              if edge.get("from", edge.get("source")) in executable_ids and edge.get("to", edge.get("target")) in executable_ids]
 
     workspace = svc.workspaces.get(project["id"])
-    skill_map = {skill["id"]: skill for skill in [*svc.library.skills(), *workspace.get("skills", [])]}
+    skill_map = {skill["id"]: skill for skill in svc.library.skills_for(workspace)}
     tasks, groups, node_group = [], [], {}
     # Legacy links retain the old grouping/order; new influence links never impose
     # execution order. Explicit task groups can merge disconnected nodes.
@@ -1231,6 +1265,48 @@ class CanvasApplyResult(Strict):
     files: list[str]
     version_id: str | None
     preview_error: str | None = None
+
+
+@router.post("/experience/{report_id}/apply", response_model=CanvasApplyResult, response_model_exclude_unset=True)
+async def apply_experience(request: Request, pid: str, report_id: str):
+    storage = _balance_storage(request, pid)
+    svc = request.app.state.services
+    try:
+        with (closing(RunLease(storage.project_dir(pid) / "runtime" / "canvas-experience")),
+              closing(RunLease(storage.project_dir(pid) / "runtime" / "project"))):
+            state = canvas_experience.saved(storage, pid)
+            report = state.report
+            if not report or report.id != report_id or report.goal != state.goal:
+                raise FileConflictError("体验报告或目标已更新，请重新测量")
+            grid = report.parameter
+            if (not grid or report.best_value is None or report.best_value == grid.expected or report.best.status != "passed"
+                    or not report.holdout or report.holdout.status != "passed"):
+                raise ValueError("请先获得搜索和独立复验均达标的参数改动")
+            result = dict(results=[], files=[], version_id=None)
+            if storage.source_revision(pid) != report.candidate_revision:
+                edit = dict(path=grid.file, target=grid.target, expected=grid.expected, value=report.best_value)
+                plan = await dsl_properties.plan_edits(svc.engines["dsl"], storage, pid, [edit], report.source_revision)
+                with storage._lock:
+                    if storage.source_revision(pid, replacements={name: after for name, _, after in plan.files}) != report.candidate_revision:
+                        raise FileConflictError("候选内容和独立复验版本不符，请重新搜索")
+                    change = DslChangeIn(id="experience", file=grid.file, target=grid.target, expected=grid.expected,
+                                         kind="number", value=report.best_value)
+                    result = _apply_values(request, pid, ApplyIn(changes=[change], label="应用体验曲线调参"), plan)
+            try:
+                build = await svc.build(pid, "validate", "web", before_execute=lambda: canvas_experience.require_revision(
+                    storage, pid, report.candidate_revision))
+                if not build["ok"]:
+                    result["preview_error"] = build["log"]
+            except (FileConflictError, ValueError, OSError, RuntimeError) as error:
+                result["preview_error"] = str(error)
+            svc.bus.publish("project.updated", pid, {"project": storage.get_project(pid)})
+            for name in result["files"]:
+                svc.bus.publish("file.updated", pid, {"path": name})
+            return result
+    except (FileConflictError, RecoveryRequired) as error:
+        raise HTTPException(409, str(error)) from None
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from None
 
 
 @router.post("/apply", response_model=CanvasApplyResult, response_model_exclude_unset=True)

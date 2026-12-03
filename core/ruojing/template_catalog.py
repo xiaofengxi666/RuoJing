@@ -10,7 +10,7 @@ from tempfile import TemporaryDirectory
 
 from .config import Settings
 from .engines.web import WebEngine
-from .game_production import ASSETS, DESIGN, RUBRIC, AssetManifest, GameDesign, RubricItem, production_results
+from .game_production import ASSETS, DESIGN, RUBRIC, AssetManifest, GameDesign, production_results
 from .game_tuning import FILE as TUNING, parse_tuning
 from .playtest_assets import read_json, replay_scenario
 from .playtesting import CORE_AREAS, ReplayScenario, gameplay_checks
@@ -21,6 +21,7 @@ from .template_manifest import (
     bundled_cover, bundled_scenarios, is_bundled_vendor, read_bundled_file, read_bundled_manifest,
     verify_template_file,
 )
+from .visual import RubricItem
 
 STARTER_IDS = frozenset(f"tpl_{num:012x}" for num in range(0x1001, 0x1011))
 
@@ -66,8 +67,11 @@ def verify_bundle(directory, *, example):
             raise ValueError("玩法骨架的素材槽位或参数与成品契约不符")
         for scenario in scenarios[:2]:
             route = production_scenario(scenario, design)
-            action_frames = {step.label for step in route.steps if step.purpose in {"core", "peak", "climax"}}
-            if {slot.gameplay_label for slot in asset_slots if slot.priority == "P0"} - action_frames:
+            action_steps = [step for step in route.steps if step.purpose in {"core", "peak", "climax"}]
+            labels = {step.label for step in action_steps}
+            check_ids = {step.expect.check_id for step in action_steps if step.expect}
+            if any(slot.priority == "P0" and (slot.check_id not in check_ids if slot.check_id
+                                             else slot.gameplay_label not in labels) for slot in asset_slots):
                 raise ValueError("玩法骨架 P0 素材未绑定实际操作步骤")
     if record.engine == "godot":
         native = verify_template_file(safe_join(directory, "playtests/native.json"), record.playtests["native"],
@@ -80,10 +84,12 @@ def verify_bundle(directory, *, example):
     return record, files, scenarios
 
 
-def catalog():
+def catalog(selected=()):
+    selected = set(selected)
     for root, example in ((BUNDLED_EXAMPLES, True), (BUNDLED_STARTERS, False)):
         for directory in sorted(root.iterdir()):
-            if directory.name.startswith(".") or not directory.is_dir():
+            if (directory.name.startswith(".") or not directory.is_dir()
+                    or (selected and directory.name not in selected)):
                 continue
             try:
                 yield verify_bundle(directory, example=example)
@@ -135,9 +141,7 @@ def production_scenario(scenario, design):
 async def run_catalog(browser, device, output, selected=()):
     output.mkdir(parents=True, exist_ok=False)
     rows = []
-    for record, files, scenarios in catalog():
-        if selected and record.id not in selected:
-            continue
+    for record, files, scenarios in catalog(selected):
         for strategy, scenario in zip(("skilled", "weak", "idle"), (s for s in scenarios if s.device == device)):
             with TemporaryDirectory(prefix="rj-template-") as staging:
                 root = Path(staging)
@@ -192,9 +196,7 @@ async def run_production(browser, output, selected=(), visual_references=None):
     policy = dict(gates=gates, capabilities={}, silent=False, mode="agent")
     expected = set(selected or STARTER_IDS)
     results = []
-    for record, files, scenarios in catalog():
-        if record.id not in expected:
-            continue
+    for record, files, scenarios in catalog(expected):
         design = GameDesign.model_validate_json(files[DESIGN])
         destination = output / record.id
         destination.mkdir()

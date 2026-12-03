@@ -152,6 +152,7 @@ def test_use_skill_reads_references_with_paging_and_budget(services):
 @pytest.mark.parametrize('skill_id,reference,heading', [
     ('gamedev-threejs-gltf-loading', 'references/loaders-and-animation.md', 'three.js glTF Loading'),
     ('studio-story-readiness', 'references/handoff-checklist.md', '任务就绪与交接'),
+    ('studio-vertical-slice', 'references/first-build-check.md', '最小可玩切片'),
     ('craft-action-combat', 'references/hit-and-defense.md', '动作战斗循环'),
     ('craft-action-combat', 'references/rig-integration.md', '动作战斗循环'),
     ('craft-hud-input-flow', 'references/keyboard-recovery.md', 'HUD、焦点与误触恢复'),
@@ -192,9 +193,12 @@ def test_studio_pack_has_portable_attributed_content_and_readable_references():
     assert 'Copyright (c) 2026 Donchitos' in (pack / 'LICENSE').read_text('utf-8')
     assert manifest['homepage'] in (pack / 'NOTICE').read_text('utf-8')
     skills = [item for item in pack_skills() if item['pack']['id'] == manifest['id']]
-    assert len(skills) == len(manifest['skills']) == 6
+    assert len(skills) == len(manifest['skills']) == 8
+    assert manifest['upstream_version'] == '1.3.0' and '1.3.0' in (pack / 'NOTICE').read_text('utf-8')
     for item, entry in zip(skills, manifest['skills']):
         assert item['pack']['license'] == 'MIT' and item['id'].startswith('studio-')
+        assert item['category_label'] == manifest['categories'][item['category']]
+        assert 1 <= len(item['name']) <= 80 and 1 <= len(item['description']) <= 300
         assert entry['source'] in item['instructions']
         assert set(item['roles']) <= ROLE_IDS and set(item['engines']) <= ENGINE_IDS
         assert 1 <= len(item['instructions']) <= 8000  # Can be copied into a custom Skill.
@@ -203,6 +207,64 @@ def test_studio_pack_has_portable_attributed_content_and_readable_references():
         assert cited == set(item['references'])
         for path in item['references']:
             assert read_reference(item, path)
+
+
+def test_studio_genre_card_lists_exactly_the_bundled_sheets_and_their_sources_resolve():
+    folder = ROOT / 'game_studios' / 'skills' / 'concept' / 'genre-card'
+    skill = next(item for item in pack_skills() if item['id'] == 'studio-genre-card')
+    # 正文的品类对照表与随包的品类表一一对应，专家不会被指向不存在的资料。
+    listed = set(re.findall(r'^\| ([a-z][a-z-]+) \|', (folder / 'SKILL.md').read_text('utf-8'), re.M))
+    sheets = {path.removeprefix('references/').removesuffix('.md') for path in skill['references']} - {'mashups'}
+    assert listed == sheets and len(sheets) == 20
+    assert 'references/mashups.md' in skill['references']
+    # 品类表保持上游英文原文；出处编号能在随包的 sources.md 中查到，该文件不作为可读资料。
+    sources = (folder / 'sources.md').read_text('utf-8')
+    assert not any('sources' in path for path in skill['references'])
+    for name in sorted(sheets):
+        text = read_reference(skill, f'references/{name}.md')
+        assert text.splitlines()[0] == f'# Chipset: {name}' and '## Choices that shape the pitch' in text
+        assert len(text) <= REFERENCE_PAGE  # 一张表一页读完。
+        assert all(f'**{key}**' in sources for key in re.findall(r'\[[a-z0-9-]+-\d+\]', text))
+    notice = (ROOT / 'game_studios' / 'NOTICE').read_text('utf-8')
+    assert 'Verbatim upstream files' in notice and 'hypothesis' in notice
+
+
+def test_planner_reads_two_genre_sheets_and_the_mashup_rules_within_the_reference_budget(services):
+    from ruojing.runtime.tools import ToolContext, registry
+    svc = services(lambda messages, tools: reply('已完成'))
+    project = svc.storage.create_project('塔防卡牌', 'web', '2d')
+    svc.library.toggle_pack_skills(['studio-genre-card'], True)
+    snapshot = svc.library.snapshot(project, '做一个塔防加卡牌构筑的游戏', svc.settings)
+    skill = next(item for item in snapshot['skill_catalog'] if item['id'] == 'studio-genre-card')
+
+    def context(role):
+        ctx = ToolContext(svc, project['id'], run_id=None, task_id='plan', role=role, session_id=f'task:{role}')
+        ctx.state.update(skills=snapshot['skills'], skill_catalog=snapshot['skill_catalog'], skill_loads=[], skill_reference_reads=[])
+        return ctx
+
+    async def use(ctx, **args):
+        return await registry.call(ctx, 'use_skill', json.dumps(args), ['use_skill'])
+
+    async def main():
+        producer = context('producer')
+        ok, output = await use(producer, skill_id=skill['id'])
+        assert ok and '# 品类决策卡' in output.text and '正文为适配若境的中文改编' in output.text
+        for name in ('tower-defense', 'roguelike-deckbuilder'):
+            ok, output = await use(producer, skill_id=skill['id'], reference=f'references/{name}.md')
+            assert ok and f'# Chipset: {name}' in output.text and 'offset 设为' not in output.text
+        ok, output = await use(producer, skill_id=skill['id'], reference='references/mashups.md')
+        assert ok and f'offset 设为 {REFERENCE_PAGE}' in output.text
+        ok, output = await use(producer, skill_id=skill['id'], reference='references/mashups.md', offset=REFERENCE_PAGE)
+        assert ok and 'offset 设为' not in output.text
+        assert sum(item['chars'] for item in producer.state['skill_reference_reads']) <= REFERENCE_BUDGET
+        ok, output = await use(producer, skill_id=skill['id'], reference='sources.md')
+        assert not ok and '没有这份资料' in output.text
+        # 品类决策只交给规划与策划岗位，工程与美术不会看到或读到它。
+        ok, output = await use(context('web_engineer'), skill_id=skill['id'], reference='references/tower-defense.md')
+        assert not ok and '不在本次任务的目录中' in output.text
+    asyncio.run(main())
+    assert 'studio-genre-card' in context_prompt(snapshot, 'designer')
+    assert 'studio-genre-card' not in context_prompt(snapshot, 'artist')
 
 
 def test_craft_pack_is_original_attributed_and_readable():
@@ -233,17 +295,21 @@ def test_craft_pack_is_original_attributed_and_readable():
             assert read_reference(item, path)
 
 
-@pytest.mark.parametrize('skill_id, role, prompt', [
-    ('craft-first-room', 'architect', '用白盒做温室首关'),
-    ('craft-jump-feel', 'motion_designer', '调一次起跳的到顶时间与落点'),
-    ('craft-puzzle-clues', 'designer', '让光束谜题的错解给出线索'),
-    ('craft-choice-payoff', 'dsl_engineer', '为两个渡船抉择在同一场景兑现后果'),
-    ('craft-economy-pacing', 'systems_designer', '比较首购与扩容的回本回合'),
-    ('craft-first-room', 'level_designer', '白盒验证岔口视距与错路恢复'),
-    ('craft-choice-payoff', 'narrative_designer', '验证确认、取消和返场后的分支回响'),
-    ('craft-hud-input-flow', 'ux_designer', '让工坊取消后回到原焦点'),
+@pytest.mark.parametrize('skill_id, role, prompt, reference', [
+    ('craft-first-room', 'architect', '用白盒做温室首关', 'references/blockout-route.md'),
+    ('craft-jump-feel', 'motion_designer', '调一次起跳的到顶时间与落点', 'references/jump-lab.md'),
+    ('craft-puzzle-clues', 'designer', '让光束谜题的错解给出线索', 'references/inference-map.md'),
+    ('craft-choice-payoff', 'dsl_engineer', '为两个渡船抉择在同一场景兑现后果', 'references/branch-ledger.md'),
+    ('craft-economy-pacing', 'systems_designer', '比较首购与扩容的回本回合', 'references/upgrade-ledger.md'),
+    ('craft-first-room', 'level_designer', '白盒验证岔口视距与错路恢复', 'references/blockout-route.md'),
+    ('craft-choice-payoff', 'narrative_designer', '验证确认、取消和返场后的分支回响', 'references/branch-ledger.md'),
+    ('craft-hud-input-flow', 'ux_designer', '让工坊取消后回到原焦点', 'references/keyboard-recovery.md'),
+    ('craft-event-mix', 'sound_designer', '给装船配乐换状态并设计同组确认音', 'references/ferry-score.md'),
+    ('craft-keyframe-readability', 'artist', '交接船工精灵与按钮的锚点', 'references/harbor-sprite-family.md'),
+    ('craft-choice-payoff', 'narrative_designer', '写船工第一次装货的引导', 'references/dockhand-copy.md'),
+    ('craft-low-poly-prop', 'modeler', '核查静态系缆桩的交付规格', 'references/mooring-check.md'),
 ])
-def test_production_specialists_receive_enabled_method_only_after_loading(services, skill_id, role, prompt):
+def test_production_specialists_receive_enabled_method_only_after_loading(services, skill_id, role, prompt, reference):
     from conftest import call, tool_results
     from ruojing.runtime.team import Team
 
@@ -256,9 +322,9 @@ def test_production_specialists_receive_enabled_method_only_after_loading(servic
         return reply('专业方法已读取')
 
     svc = services(script)
-    project = svc.storage.create_project('制作片段', 'dsl' if role == 'dsl_engineer' else 'web', '2d')
+    project = svc.storage.create_project('制作片段', 'dsl' if role == 'dsl_engineer' else 'web',
+                                         '3d' if role == 'modeler' else '2d')
     method = svc.library.toggle_skill(skill_id, True)
-    reference = method['references'][0]
 
     async def main():
         team = Team(svc)
@@ -274,9 +340,38 @@ def test_production_specialists_receive_enabled_method_only_after_loading(servic
     assert read_reference(method, reference) in tool_results(svc.model.requests[2]['messages'])[1]
     assert [(entry['skill_id'], entry['path']) for entry in run['skill_reference_reads']] == [(skill_id, reference)]
     assert [(entry['role'], entry['skill_id']) for entry in run['skill_loads']] == [(role, skill_id)]
-    assert skill_id not in context_prompt(run['context'], 'sound_designer' if role != 'motion_designer' else 'artist')
+    for other in ROLE_IDS - set(method['roles']):
+        assert skill_id not in context_prompt(run['context'], other)
     fresh = svc.library.snapshot(project, prompt, svc.settings, role=role)
     assert skill_id not in context_prompt(fresh, role)
+
+
+def test_craft_mooring_post_builds_and_meets_its_delivery_manifest(services):
+    from ruojing.asset_delivery import DeliveryManifest, MANIFEST, inspect_models
+    from ruojing.tools.builtin import ParametricArgs
+
+    svc = services(lambda *_: reply())
+    method = next(item for item in pack_skills() if item['id'] == 'craft-low-poly-prop')
+    args = ParametricArgs.model_validate_json(read_reference(method, 'assets/mooring-post.json'))
+    manifest = read_reference(method, 'assets/mooring-delivery.json')
+    target = DeliveryManifest.model_validate_json(manifest).models[0].target
+    if not svc.blender.executable():
+        pytest.skip('需要本机 Blender 才能核对导出后的 GLB')
+    pid = svc.storage.create_project('系缆桩实测夹具', 'web', '3d')['id']
+
+    async def measure():
+        asset = await svc.build_parametric(pid, args.spec, args.name)
+        assert not asset['meta']['geometry_report']['hard']
+        svc.import_asset(pid, asset['id'], target)
+        svc.storage.write_game_file(pid, MANIFEST, manifest)
+        return await inspect_models(svc, pid)
+
+    checks = asyncio.run(measure())['models'][0]['checks']
+    assert checks['triangle_budget']['actual'] == 52
+    assert checks['material_budget']['actual'] == 2
+    assert checks['dimensions']['actual'] == pytest.approx([0.60, 0.86, 0.44])
+    assert checks['collision_proxies']['status'] == 'passed'
+    assert all(check['status'] == 'passed' for name, check in checks.items() if name != 'runtime')
 
 
 def test_craft_regression_sample_runs_against_shipped_game(tmp_path):
@@ -349,7 +444,7 @@ def test_studio_batch_activation_is_independent_and_role_filtered(tmp_path, monk
     with client(tmp_path, monkeypatch) as http:
         items = http.get('/api/skills').json()
         studio_ids = [item['id'] for item in items if item.get('pack', {}).get('id') == 'claude-code-game-studios']
-        assert len(studio_ids) == 6
+        assert len(studio_ids) == 8
         http.patch('/api/skills/gamedev-platformer', json={'enabled': True}).raise_for_status()
         response = http.patch('/api/skills', json={'ids': studio_ids, 'enabled': True})
         response.raise_for_status()

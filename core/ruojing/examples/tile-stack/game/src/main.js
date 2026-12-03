@@ -1,6 +1,7 @@
 import { TRIAL } from './config.js'
 import { beep, toggleSound, unlockAudio } from './audio.js'
-import { BUFFER_LIMIT, createState, isFree, LEVELS, SLOT_LIMIT, step, SWEETS, toolLimits } from './rules.js'
+import rulesConfig from './rules.json' with { type: 'json' }
+import { BUFFER_LIMIT, createState, isFree, LEVELS, step, SWEETS, toolLimits } from './rules.js'
 
 const levelCount = TRIAL ? 2 : LEVELS.length
 const BEST_KEY = 'ruojing.tile-stack.best'
@@ -31,7 +32,7 @@ function readBest() {
 
 let bestLevel = readBest()
 let seed = window.__ruojingSeed ?? Math.floor(Math.random() * 4294967296)
-let game = createState(seed)
+let game = createState(seed, rulesConfig)
 let tileButtons = new Map()
 let dealKey = ''
 
@@ -99,8 +100,9 @@ function renderBoard() {
 }
 
 function renderTray() {
+  const { slotLimit } = game
   const slots = []
-  for (let index = 0; index < SLOT_LIMIT; index += 1) {
+  for (let index = 0; index < slotLimit; index += 1) {
     const slot = document.createElement('div')
     slot.className = 'slot'
     slot.setAttribute('role', 'listitem')
@@ -112,11 +114,13 @@ function renderTray() {
     } else {
       slot.setAttribute('aria-label', '空格')
     }
-    if (index >= SLOT_LIMIT - 2) slot.classList.add('danger-slot')
+    if (index >= slotLimit - 2) slot.classList.add('danger-slot')
     slots.push(slot)
   }
+  ui.tray.style.setProperty('--slot-limit', slotLimit)
+  ui.tray.setAttribute('aria-label', `卡槽，满 ${slotLimit} 张失败`)
   ui.tray.replaceChildren(...slots)
-  ui.tray.classList.toggle('warning', game.tray.length >= SLOT_LIMIT - 2)
+  ui.tray.classList.toggle('warning', game.tray.length >= slotLimit - 2)
 
   const parked = game.buffer.map((id) => {
     const tile = game.tiles.find((candidate) => candidate.id === id)
@@ -240,7 +244,7 @@ function onPhase() {
 function startGame() {
   unlockAudio()
   if (window.__ruojingSeed === undefined) seed = Math.floor(Math.random() * 4294967296)
-  game = step(createState(seed), { type: 'start', seed })
+  game = step(createState(seed, rulesConfig), { type: 'start', seed })
   closeOverlay()
   render()
   showLevelBanner()
@@ -276,7 +280,7 @@ function pick(id) {
   if (!id || game.phase !== 'playing') return
   if (apply({ type: 'take', id }) && !game.lastMatch) {
     beep(440 + game.tray.length * 30, 0.05, 'square', 0.03)
-    say(`卡槽 ${game.tray.length} / ${SLOT_LIMIT}。`)
+    say(`卡槽 ${game.tray.length} / ${game.slotLimit}。`)
   }
 }
 
@@ -323,7 +327,7 @@ window.__ruojingInspect = () => {
   const limits = toolLimits()
   return {
     phase: game.phase, level: game.level, levels: levelCount, trial: TRIAL, score: game.score,
-    tray: game.tray.length, slotLimit: SLOT_LIMIT, buffer: game.buffer.length, matched: game.matched,
+    tray: game.tray.length, slotLimit: game.slotLimit, buffer: game.buffer.length, matched: game.matched,
     groups: game.groups, remaining: game.tiles.filter((tile) => tile.place !== 'gone').length,
     free: game.tiles.filter((tile) => tile.place === 'board' && isFree(game, tile)).length,
     moves: game.moves, combo: game.combo, bestCombo: game.bestCombo, revived: game.revived, bestLevel,
@@ -340,7 +344,7 @@ window.__ruojingSelfTests = () => {
     trayKinds.set(kind, (trayKinds.get(kind) || 0) + 1)
   })
   return [
-    { name: '卡槽不超过七格', passed: game.tray.length <= SLOT_LIMIT },
+    { name: '卡槽不超过配置容量', passed: game.tray.length <= game.slotLimit },
     { name: '每种甜品是三的倍数', passed: [...counts.values()].every((count) => count % 3 === 0) },
     { name: '卡槽里没有未消除的三连', passed: [...trayKinds.values()].every((count) => count < 3) },
     { name: '消除组数与离场牌一致', passed: game.matched * 3 === game.tiles.filter((tile) => tile.place === 'gone').length },
@@ -349,4 +353,5 @@ window.__ruojingSelfTests = () => {
 }
 
 render()
-if (TRIAL) ui.message.textContent = '试玩版开放前两关。点开最上层的甜品，三张同款消除，卡槽满七张失败。'
+const hint = `点开最上层的甜品，三张同款消除，卡槽满 ${game.slotLimit} 张失败。`
+ui.message.textContent = TRIAL ? `试玩版开放前两关。${hint}` : hint

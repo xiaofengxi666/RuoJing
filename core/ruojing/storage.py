@@ -815,19 +815,22 @@ class Storage:
         return [name for name in files if not name.lower().startswith("export/") or
                 (not authoring_only and name.lower().startswith("export/web/"))]
 
-    def _source_digest(self, pid: str, *, authoring_only: bool = False):
+    def _source_digest(self, pid: str, *, authoring_only: bool = False, replacements=None):
         """Hash the portable file manifest; callers hold the storage lock."""
         digest = hashlib.sha256()
         for relative in self.revision_files(pid, authoring_only=authoring_only):
             digest.update(relative.encode("utf-8") + b"\0")
-            file_hash, _ = self.game_file_digest(pid, relative)
+            if replacements and relative in replacements:
+                file_hash = content_revision(replacements[relative])
+            else:
+                file_hash, _ = self.game_file_digest(pid, relative)
             digest.update(bytes.fromhex(file_hash))
         return digest
 
-    def source_revision(self, pid: str) -> str:
+    def source_revision(self, pid: str, *, replacements=None) -> str:
         """Identity of saved source bytes, independent of live asset provenance."""
         with self._lock:
-            return self._source_digest(pid, authoring_only=True).hexdigest()
+            return self._source_digest(pid, authoring_only=True, replacements=replacements).hexdigest()
 
     def game_revision(self, pid: str) -> str:
         """QA evidence identity: source bytes plus observed model-import provenance.

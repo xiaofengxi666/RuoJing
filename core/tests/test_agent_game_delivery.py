@@ -19,6 +19,17 @@ from ruojing.runtime.team import Team
     ("为游戏制作一张海报", "deliver", False),
     ("为我做一款守桥塔防", "deliver", True),
     ("做一款可玩的跑酷游戏，需要背景图", "deliver", True),
+    ("将这个创意做成一款视觉小说", "deliver", True),
+    ("把屋顶送信做成平台跳跃游戏", "deliver", True),
+    ("将这个点子做成塔防游戏", "deliver", True),
+    ("把这个故事改编成视觉小说", "deliver", True),
+    ("把主角改成会射击的角色", "deliver", False),
+    ("把这个创意做成，一款塔防", "deliver", True),
+    ("将这个故事改编成, 视觉小说", "deliver", True),
+    ("把主菜单改成，暖色配色", "deliver", False),
+    ("把角色原画做成，一个展示网页", "deliver", False),
+    ("把游戏主菜单改成暖色配色", "deliver", False),
+    ("把角色原画做成一个展示网页", "deliver", False),
     ("创建游戏的官网", "deliver", False),
     ("做一个完整游戏", "prototype", False),
 ])
@@ -27,7 +38,11 @@ def test_gate_scope(prompt, stage, expected):
     assert bool(game_contract(dict(engine="web", source="created"), run)) is expected
 
 
-def test_static_page_cannot_finish_a_full_game(services):
+@pytest.mark.parametrize("prompt", [
+    "制作一个完整平台跳跃游戏",
+    "把屋顶送信的创意做成一款完整的平台跳跃游戏",
+])
+def test_static_page_cannot_finish_a_full_game(services, prompt):
     def script(messages, _tools):
         count = len(tool_results(messages))
         if count == 0:
@@ -41,8 +56,9 @@ def test_static_page_cannot_finish_a_full_game(services):
 
     async def execute():
         team = Team(svc)
-        run = team.start(project["id"], "制作一个完整平台跳跃游戏", mode="agent", creation_stage="deliver")
+        run = team.start(project["id"], prompt, mode="agent", creation_stage="deliver")
         await team.active[run["id"]]
+        assert run["status"] == "incomplete"
         retry = team.start(project["id"], "继续制作", mode="agent")
         await team.active[retry["id"]]
         assert retry["acceptance"] == run["acceptance"] and retry["status"] == "incomplete"

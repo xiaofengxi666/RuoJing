@@ -8,6 +8,7 @@ import ExperienceDetails from './ExperienceDetails'
 import Modal from './Modal'
 import { NodeFields } from './CanvasNodes'
 import CanvasBalance from './CanvasBalance'
+import CanvasExperience from './CanvasExperience'
 
 type Props = {
   project: Project; doc: CanvasDoc; node?: CanvasNode; edge?: CanvasEdge
@@ -22,18 +23,18 @@ type Props = {
   flush: () => Promise<{ revision: string | null }>
   restore: (id: string, revision: string) => Promise<void>
   sourceState: string; sourcePending: boolean
-  balanceRequest: number; designPending: boolean
+  balanceRequest: number; experienceRequest: number; designPending: boolean
 }
 export default function CanvasInspector(props: Props) {
   const { project, doc, node, edge, update, locate } = props
   const [roles, setRoles] = useState<Role[]>([]), [skills, setSkills] = useState<Skill[]>([])
   const [plan, setPlan] = useState<CanvasCompile | null>(null), [checks, setChecks] = useState<CanvasBindingCheck[] | null>(null)
   const [error, setError] = useState(''), [busy, setBusy] = useState(false), [target, setTarget] = useState('')
-  useEffect(() => { let live = true; void Promise.allSettled([api.roles(), api.skills(), api.workspaceContext(project.id)]).then(([r, s, w]) => {
+  useEffect(() => { let live = true; void Promise.allSettled([api.roles(), api.skills(project.id)]).then(([r, s]) => {
     if (!live) return
     if (r.status === 'fulfilled') setRoles(r.value)
-    setSkills([...new Map([...(s.status === 'fulfilled' ? s.value : []), ...(w.status === 'fulfilled' ? w.value.skills : [])].map(skill => [skill.id, skill])).values()])
-    if (r.status === 'rejected' || s.status === 'rejected' || w.status === 'rejected') setError('部分角色或技能未能读取，请重新打开检查器刷新')
+    setSkills(s.status === 'fulfilled' ? s.value : [])
+    if (r.status === 'rejected' || s.status === 'rejected') setError('部分角色或技能未能读取，请重新打开检查器刷新')
   }); return () => { live = false } }, [project.id])
   const planKey = JSON.stringify([doc.nodes, doc.edges])
   const bindingKey = props.sourceState + JSON.stringify(doc.nodes.map(n => [n.id, hasItems(n) ? n.data.items.map(i => [i.id, i.kind, i.binding]) : []]))
@@ -50,6 +51,8 @@ export default function CanvasInspector(props: Props) {
     } catch (e) { setError(errMsg(e)) } finally { setBusy(false) }
   }
   return <div className="cv-workbench cv-inspector">
+    {project.engine === 'dsl' && <CanvasExperience key={`experience:${project.id}`} pid={project.id} sourceState={props.sourceState}
+      sourcePending={props.sourcePending} designPending={props.designPending} openRequest={props.experienceRequest} />}
     {project.engine === 'dsl' && <CanvasBalance key={project.id} pid={project.id} doc={doc} node={node}
       sourceState={props.sourceState} designPending={props.designPending} openRequest={props.balanceRequest} locate={locate} />}
     {error && <p role="alert" className="cv-workbench-error">{error}</p>}

@@ -2,7 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import { QUALITY_OPTIONS, selectableQuality } from '../production-quality'
 import type { CSSProperties, DragEvent as ReactDragEvent, KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from 'react'
 import {
-  AlertCircle, BookOpen, Check, ChevronsDownUp, ChevronsUpDown, CircleHelp, ClipboardPaste, Copy, CopyPlus, Download, FolderOpen, FolderPlus, Gamepad2, GitBranchPlus, Hand, Image as ImageIcon, ListChecks,
+  AlertCircle, BookOpen, ChartNoAxesCombined, Check, ChevronsDownUp, ChevronsUpDown, CircleHelp, ClipboardPaste, Copy, CopyPlus, Download, FolderOpen, FolderPlus, Gamepad2, GitBranchPlus, Hand, Image as ImageIcon, ListChecks,
   ChevronDown, Layers, Link2, LoaderCircle, Map as MapIcon, Maximize, Minus, MonitorPlay, MousePointer2, Network, Plus, Redo2, RefreshCw, Scan, Send, SlidersHorizontal, Sparkles,
   SquareDashedMousePointer, StickyNote, Trash2, Undo2, Upload, Wand2, Workflow, X,
 } from 'lucide-react'
@@ -251,6 +251,7 @@ function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps
   }, [])
   const [checkRequest, setCheckRequest] = useState(0), [checking, setChecking] = useState(false)
   const [balanceRequest, setBalanceRequest] = useState(0)
+  const [experienceRequest, setExperienceRequest] = useState(0)
   const [focusMode, setFocusMode] = useState(true)
   const [sideVisibility, setSideVisibility] = useState<'auto' | 'open' | 'closed'>('auto')
   const sideOpen = sideVisibility === 'open' || (sideVisibility === 'auto' && !focusMode)
@@ -1673,6 +1674,7 @@ function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps
   const projectActions = <>
     {project.engine === 'dsl' && <button disabled={!!busy} onClick={() => void extract(true)}><SlidersHorizontal size={14} />读取 DSL 数值</button>}
     {project.engine === 'dsl' && <button onClick={() => { setFocusMode(false); openPanel('inspect'); setBalanceRequest(n => n + 1) }}><Gamepad2 size={14} />平衡性试玩</button>}
+    {project.engine === 'dsl' && <button onClick={() => { setFocusMode(false); openPanel('inspect'); setExperienceRequest(n => n + 1) }}><ChartNoAxesCombined size={14} />体验曲线</button>}
     {!!doc.nodes.length && (focusMode || mobileCommands) && <button disabled={!!busy} onClick={requestExtract}>
       {busy === 'extract' ? <LoaderCircle size={14} className="spin" /> : <Download size={14} />}从游戏读取</button>}
     <button className="cv-check-toolbar" disabled={checking || !doc.nodes.some(n => n.type !== 'note' && !isGenerationNode(n))} onClick={() => setCheckRequest(v => v + 1)}><ListChecks size={14} />{checking ? '正在检查…' : '检查画布'}</button>
@@ -1962,7 +1964,7 @@ function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps
           </div>
         )}
         {panel === 'inspect' ? <CanvasInspector project={project} doc={fullDoc()} edit={updateNode} sourceState={`${watch.version}:${watch.pending}:${watch.running}`} sourcePending={watch.pending || !!watch.running} node={selection.size === 1 ? byId.get([...selection][0]) : undefined}
-          balanceRequest={balanceRequest} designPending={pendingTotal > 0}
+          balanceRequest={balanceRequest} experienceRequest={experienceRequest} designPending={pendingTotal > 0}
           edge={doc.edges.find(e => e.id === selectedEdge)} update={editNode} updateEdge={changeEdge} reconnect={reconnectEdge} clearRoute={id => mutate(d => ({ ...d, edges: d.edges.map(e => e.id === id ? { ...e, points: [] } : e) }))} locate={locateNode}
           dependency={(from,to) => { const error = connectionError(docRef.current.nodes,docRef.current.edges,from,to,'dependency'); if (error) { toast(error); return } mutate(d => ({ ...d,edges:[...d.edges,{id:newId('e'),from,to,kind:'dependency'}] })) }}
           compile={() => compileSaved(docRef.current.nodes.filter(n => n.type !== 'note').map(n => n.id))} flush={flushSave} restore={restoreCanvasVersion} />
@@ -2233,7 +2235,7 @@ function SyncDialog({ project, pending, busy, onCompile, onClose, onSync }: {
 
   useEffect(() => {
     let live = true
-    Promise.all([api.teams(), api.skills()])
+    Promise.all([api.teams(), api.skills(project.id)])
       .then(([teamList, skillList]) => { if (live) { setTeams(teamList); setSkills(skillList) } })
       .catch(() => undefined)
     const ids = pending.flatMap(item => item.kind === 'removed' ? [] : [item.node.id]).slice(0, 400)

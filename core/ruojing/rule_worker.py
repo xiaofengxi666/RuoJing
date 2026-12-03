@@ -10,7 +10,7 @@ _BOOT = """
 Object.defineProperty(Math, 'random', {value() { throw Error('Use the supplied seed'); }, configurable:false, writable:false});
 Object.defineProperty(globalThis, 'Date', {value:undefined, configurable:false, writable:false});
 (() => {
-  const stringify = JSON.stringify, parse = JSON.parse, finite = Number.isFinite;
+  const stringify = JSON.stringify, finite = Number.isFinite;
   function snapshot(state) {
     if (!state || typeof state !== 'object' || typeof state.then === 'function')
       throw Error('Rules must return a synchronous JSON object');
@@ -22,15 +22,68 @@ Object.defineProperty(globalThis, 'Date', {value:undefined, configurable:false, 
     if (typeof text !== 'string' || text.length > 262144) throw Error('Invalid or oversized rule state');
     return text;
   }
-  return function(create, step) {
-    let state;
-    return (seed, data) => {
-      state = seed === null ? step(state, parse(data)) : create(seed, parse(data));
-      return snapshot(state);
-    };
-  };
+  return snapshot;
 })()
 """
+
+
+_REPLAY = """
+(create, step, snapshot) => {
+  const parse = JSON.parse;
+  let state;
+  return (seed, data) => {
+    state = seed === null ? step(state, parse(data)) : create(seed, parse(data));
+    return snapshot(state);
+  };
+}
+"""
+
+
+_EPISODE = """
+(create, step, snapshot, bots) => {
+  const {chooseAction, outcome} = bots;
+  if (typeof chooseAction !== 'function' || typeof outcome !== 'function')
+    throw Error('playtests/bots.js must provide chooseAction and outcome functions');
+  const {parse, stringify} = JSON;
+  const multiply = Math.imul;
+  return (seed, config, profile, maxSteps) => {
+    let rng = seed ^ 0x9e3779b9;
+    function random() {
+      rng = (multiply(rng, 1664525) + 1013904223) >>> 0;
+      return rng / 4294967296;
+    }
+    let state = create(seed, parse(config));
+    for (let steps = 0; ; steps++) {
+      const raw = snapshot(state);
+      const view = parse(raw);
+      const status = outcome(view, profile);
+      if (status === 'win' || status === 'lose')
+        return stringify({outcome: status, steps, state: raw});
+      if (status !== null) throw Error("outcome must return 'win', 'lose' or null");
+      if (steps === maxSteps) return stringify({outcome: 'unfinished', steps, state: raw});
+      const action = chooseAction(view, profile, random);
+      state = step(state, typeof action === 'string' ? action : parse(snapshot(action)));
+    }
+  };
+}
+"""
+
+
+def load_rules(source, bots=None):
+    ctx = quickjs.Context()
+    ctx.set_memory_limit(32 * 1024 * 1024)
+    ctx.set_max_stack_size(512 * 1024)
+    ctx.set_time_limit(0.5)
+    snapshot = ctx.eval(_BOOT)
+    # The binding registers its in-memory ES module as <input>.
+    ctx.module(source)
+    ctx.module("import {createState, step} from '<input>'; globalThis.__bindRules = [createState, step];")
+    if not ctx.eval("Array.isArray(globalThis.__bindRules) && __bindRules.every(fn => typeof fn === 'function')"):
+        raise ValueError("src/rules.js must define synchronous createState and step functions")
+    create, step = ctx.eval("__bindRules[0]"), ctx.eval("__bindRules[1]")
+    if bots is None:
+        return ctx.eval(_REPLAY)(create, step, snapshot)
+    return ctx.eval(_EPISODE)(create, step, snapshot, ctx.eval(bots))
 
 
 def replay(advance, seed, config, route):
@@ -81,17 +134,7 @@ def expectations(state, expected):
 
 
 def simulate(payload):
-    ctx = quickjs.Context()
-    ctx.set_memory_limit(32 * 1024 * 1024)
-    ctx.set_max_stack_size(512 * 1024)
-    ctx.set_time_limit(0.5)
-    bind = ctx.eval(_BOOT)
-    # The binding registers its in-memory ES module as <input>.
-    ctx.module(payload["source"])
-    ctx.module("import {createState, step} from '<input>'; globalThis.__bindRules = [createState, step];")
-    if not ctx.eval("Array.isArray(globalThis.__bindRules) && __bindRules.every(fn => typeof fn === 'function')"):
-        raise ValueError("src/rules.js must define synchronous createState and step functions")
-    run = bind(ctx.eval("__bindRules[0]"), ctx.eval("__bindRules[1]"))
+    run = load_rules(payload["source"])
     suite = payload["suite"]
     config = json.dumps(payload.get("config"), allow_nan=False)
     results = []
@@ -109,8 +152,43 @@ def simulate(payload):
     return results
 
 
+def batch(payload):
+    cases = []
+    for changes in payload["candidates"]:
+        run = load_rules(payload["source"], payload["bots"])
+        config = payload["config"]
+        if changes:
+            config = {**config, **changes}
+        encoded = json.dumps(config, allow_nan=False)
+        digest = hashlib.sha256()
+        profiles = {}
+        for profile in payload["profiles"]:
+            counts = dict(win=0, lose=0, unfinished=0)
+            steps = 0
+            for index in range(payload["seeds"]):
+                seed = (payload["seed"] + index) & 0xffffffff
+                try:
+                    result = json.loads(run(seed, encoded, profile, payload["max_steps"]))
+                    state = result["state"].encode("utf-8")
+                    if len(state) > 262144:
+                        raise ValueError("Rule state exceeds 256 KiB")
+                except (ValueError, TypeError, quickjs.JSException) as error:
+                    raise ValueError(f"{profile}, seed {seed}, changes {changes}: {error}") from error
+                status = result["outcome"]
+                counts[status] += 1
+                steps += result["steps"]
+                state_hash = hashlib.sha256(state).hexdigest()
+                digest.update(json.dumps([profile, seed, status, result["steps"], state_hash]).encode() + b"\n")
+            runs = payload["seeds"]
+            profiles[profile] = dict(runs=runs, **counts, win_rate=counts["win"] / runs, mean_steps=steps / runs)
+        cases.append(dict(changes=changes, profiles=profiles, result_sha256=digest.hexdigest()))
+    return cases
+
+
 if __name__ == "__main__":
     try:
-        print(json.dumps({"routes": simulate(json.load(sys.stdin.buffer))}, allow_nan=False))
+        payload = json.load(sys.stdin.buffer)
+        result = {"cases": batch(payload)} if sys.argv[1:] == ["--batch"] else {"routes": simulate(payload)}
+        print(json.dumps(result, allow_nan=False))
     except (ValueError, TypeError, RuntimeError, quickjs.JSException) as error:
         print(json.dumps({"error": str(error)[:500]}))

@@ -6,6 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from .events import now
 from .library import ALWAYS_BUDGET, LibraryConflict, SkillInput
+from .skillpacks import SKILL_PRESETS
 from .storage import _write_json, new_id, safe_join
 
 
@@ -26,6 +27,7 @@ class WorkspaceUpdate(WorkspacePolicy):
     expected_version: int = Field(ge=1)
     # 不属于资料共享边界；省略时保持原值，兼容旧客户端。
     auto_dream: bool | None = None
+    skill_presets: list[str] | None = None
 
 
 def initial_workspace(*, legacy=False):
@@ -45,7 +47,7 @@ class Workspaces:
         path = self.path(pid)
         # Existing projects retain their old behavior until explicitly configured.
         data = json.loads(path.read_text("utf-8")) if path.exists() else initial_workspace(legacy=True)
-        return dict({"auto_dream": True, **data}, project_id=pid)
+        return dict({"auto_dream": True, "skill_presets": [], **data}, project_id=pid)
 
     def save(self, pid, data):
         data = copy.deepcopy(data)
@@ -59,7 +61,11 @@ class Workspaces:
             data = self.get(pid)
             if data["version"] != body.expected_version:
                 raise LibraryConflict("工作空间已更新，请刷新后再保存")
-            data["policy"] = body.model_dump(exclude={"expected_version", "auto_dream"})
+            data["policy"] = body.model_dump(include=set(WorkspacePolicy.model_fields))
+            if body.skill_presets is not None:
+                if set(body.skill_presets) - SKILL_PRESETS.keys():
+                    raise ValueError("包含未知的项目技能组合")
+                data["skill_presets"] = list(dict.fromkeys(body.skill_presets))
             if body.auto_dream is not None:
                 data["auto_dream"] = body.auto_dream
             self.check_budget(pid, data)

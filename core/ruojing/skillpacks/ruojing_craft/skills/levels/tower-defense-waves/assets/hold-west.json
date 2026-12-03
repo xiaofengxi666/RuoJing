@@ -1,0 +1,13 @@
+{
+  "name": "风渠守护 · 保留西中风机",
+  "device": "desktop",
+  "steps": [
+    {"action": "click", "selector": "#start", "label": "从菜单开始", "expect": {"area": "start", "path": "phase", "value": "playing"}},
+    {"action": "click", "selector": "#west", "label": "启用西渠风机", "expect": {"area": "controls", "path": "fans", "value": 1}},
+    {"action": "click", "selector": "#middle", "label": "启用中渠风机", "expect": {"area": "controls", "path": "fans", "value": 2}},
+    {"action": "click", "selector": "#open-sluice", "label": "开第一道闸", "expect": {"area": "progress", "path": "diverted", "value": 4}},
+    {"action": "inspect", "label": "第二波部署前的屏障与来潮", "capture": true, "expect": {"area": "progress", "path": "shield", "value": 3}},
+    {"action": "click", "selector": "#open-sluice", "label": "按当前防线开第二道闸", "capture": true, "expect": {"area": "progress", "path": "diverted", "value": 9}},
+    {"action": "inspect", "label": "核对第二波后的屏障", "expect": {"area": "progress", "path": "shield", "value": 2}}
+  ]
+}

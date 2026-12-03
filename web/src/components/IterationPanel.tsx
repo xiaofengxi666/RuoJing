@@ -36,6 +36,7 @@ export default function IterationPanel({ project, revision, onDraft, readOnly = 
   useEffect(() => { setConfirmed(false); request.current = null }, [revision])
   const update = <K extends keyof Form>(key: K, value: Form[K]) => { setForm(prev => ({ ...prev, [key]: value })); setNotice('') }
   const stale = !!revision && !!currentRevision && revision !== currentRevision
+  const windgate = project.template_source?.id === 'tpl_00000000100d'
   const save = async (event: React.FormEvent) => {
     event.preventDefault()
     if (busy || !confirmed || !revision || stale || !formDraft.ready) return
@@ -79,7 +80,14 @@ export default function IterationPanel({ project, revision, onDraft, readOnly = 
             <label>玩家是否理解目标和操作<select name="understanding" value={form.understanding} onChange={e => update('understanding', e.target.value as Form['understanding'])}><option value="unknown">尚未判断</option><option value="yes">无需解释即可理解</option><option value="with_help">需要解释或帮助</option><option value="no">仍不理解</option></select></label>
             <label>是否主动重玩<select name="replay" value={form.replay} onChange={e => update('replay', e.target.value as Form['replay'])}><option value="unknown">未观察到</option><option value="yes">是</option><option value="no">否</option></select></label>
           </div>
-          <label>观察到什么<input name="observations" required minLength={2} maxLength={2000} value={form.observations} onChange={e => update('observations', e.target.value)} placeholder="卡住、失败或退出的具体位置，以及玩家的反应"/></label>
+          {windgate && <div className="iteration-first-play" id="windgate-first-play">
+            <strong>首次试玩 · 第二次开闸前</strong>
+            <p>问玩家「你觉得这次开闸后会发生什么？你是怎么判断的？」等玩家自己决定何时开闸。</p>
+            <p>记下玩家原话、开闸时实际开启的风机、是否给过提示及其时机、开闸后看到的结果。玩家沉默或中途退出时，照实记录。</p>
+          </div>}
+          <label>观察到什么<textarea name="observations" rows={windgate ? 4 : 2} required minLength={2} maxLength={2000}
+            aria-describedby={windgate ? 'windgate-first-play' : undefined} value={form.observations} onChange={e => update('observations', e.target.value)}
+            placeholder={windgate ? '玩家原话\n实际部署\n给过的提示\n观察到的结果' : '卡住、失败或退出的具体位置，以及玩家的反应'}/></label>
           <label>值得保留的瞬间<textarea name="highlights" rows={2} maxLength={1000} value={form.highlights} onChange={e => update('highlights', e.target.value)}/></label>
           <label>本轮决定<select name="decision" value={form.decision} onChange={e => update('decision', e.target.value as Form['decision'])}>{Object.entries(DECISION_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
           <label>决定的理由<textarea name="reason" required minLength={2} rows={2} maxLength={1000} value={form.reason} onChange={e => update('reason', e.target.value)}/></label>

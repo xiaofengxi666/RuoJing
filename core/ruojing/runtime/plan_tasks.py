@@ -1,5 +1,6 @@
 """Task records, and the checks the runtime adds to a plan itself: a polish pass, a real playtest and a
 final QA that follows every other task. Pure functions over the task list; nothing here saves or emits."""
+from ..capabilities import BROWSER_ENGINES
 from .scheduler import check_graph
 
 
@@ -27,7 +28,26 @@ def unique_id(tasks: list[dict], base: str) -> str:
     return candidate
 
 
-def ensure_web_polish(run: dict, tasks: list[dict], engineer: str) -> None:
+def polish_verification(engine: str, full_game: bool) -> str:
+    """How the polish pass proves its own changes. Only browser engines can replay the game here;
+    the others verify with the engine's own tools and hand the unobserved parts to QA."""
+    if engine in BROWSER_ENGINES:
+        return (("改动前用 play_game 走完一条可玩路线，给开场、玩家的关键动作反馈和结算截图加标签，记录影响阅读或操作的问题。"
+                 "视觉模型可用时用 review_playtest 对照制作基准。修复后用同一设备、操作路径和截图标签复测。"
+                 "如无须修复，交接实际检查结果。视觉评审不可用时保留截图与功能证据，记录尚未复看的部分。"
+                 if full_game else "")
+                + "完成后实际调用 engine_validate、engine_run 并读取错误，向 QA 交接已检查与未实测事项。")
+    if engine == "godot":
+        return (("改动前先用 engine_run 跑一遍当前主场景，记下报错与异常输出作为对照。" if full_game else "")
+                + "完成后实际调用 engine_validate 与 engine_run 并读取错误。headless 运行只证明本次启动，"
+                "不能当作手感、画面或音画同步已复看。逐项写出所改片段的场景路径、按键或触控操作与预期结果，"
+                "交给 QA 复验，并说明哪些表现尚未实际观察。")
+    return ("完成后用 engine_detect 核对本机工具链，实际调用 engine_validate，再按目标平台运行或导出并读取错误。"
+            "交接目标平台、实际产物路径与工具证明的结果：打开编辑器不等于启动游戏，导出成功不等于已在设备上操作。"
+            "逐项写出所改片段的入口、操作与预期结果，列出因缺少环境而未验证的部分，交给 QA 复验。")
+
+
+def ensure_polish(run: dict, tasks: list[dict], engineer: str, engine: str) -> None:
     """Serialize a dedicated polish pass before final QA, including custom team plans."""
     if run.get("routing", {}).get("strategy") == "focused":
         return  # The single maker owns the requested polish; verification remains mandatory.
@@ -39,18 +59,15 @@ def ensure_web_polish(run: dict, tasks: list[dict], engineer: str) -> None:
     if scope in {"asset", "presentation"} or (engineer == "dsl_engineer" and not full_game):
         return
     final = next(t for t in tasks if t["id"] == run["final_qa_id"])
-    play_and_revise = (
-        "改动前用 play_game 走完一条可玩路线，给开场、玩家的关键动作反馈和结算截图加标签，记录影响阅读或操作的问题。"
-        "视觉模型可用时用 review_playtest 对照制作基准。修复后用同一设备、操作路径和截图标签复测。"
-        "如无须修复，交接实际检查结果。视觉评审不可用时保留截图与功能证据，记录尚未复看的部分。"
-        if full_game else ""
-    )
-    polish = new_task(unique_id(tasks, "web_polish"), engineer, "高质量体验打磨",
+    devices = ("手机触控与安全区" if engine in BROWSER_ENGINES or engine in {"wechat", "android"}
+               else "目标设备的输入方式与界面边距")
+    task_id = "web_polish" if engine in BROWSER_ENGINES else "polish"  # Web keeps its established task id.
+    polish = new_task(unique_id(tasks, task_id), engineer, "高质量体验打磨",
                       "按本次固定验收清单的范围在已有游戏上进行独立打磨，先读 GDD 和实现。"
+                      "从上游交接选出影响玩家判断的片段。本轮需比较两种部署或选择时，用相同开局复走两条路线，核对决定前的线索与决定后的实际结果。可从相关 Skill 读取试玩样例。"
                       "增量任务聚焦所修改的体验及相关回归，不扩大为整款游戏改造。按范围检查玩法与数值节奏、统一视觉层级、操作/命中/结算反馈、音效开关、"
-                      "手机触控与安全区、暂停恢复、重复重开及性能。修复缺项，避免只改标题或文字。"
-                      + production.get("polish_focus", "") + play_and_revise +
-                      "完成后实际调用 engine_validate、engine_run 并读取错误，向 QA 交接已检查与未实测事项。",
+                      + devices + "、暂停恢复、重复重开及性能。修复缺项，避免只改标题或文字。"
+                      + production.get("polish_focus", "") + polish_verification(engine, full_game),
                       final["depends_on"])
     tasks.insert(tasks.index(final), polish)
     final["depends_on"] = [polish["id"]]

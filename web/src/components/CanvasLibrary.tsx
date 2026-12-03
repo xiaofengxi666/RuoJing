@@ -47,9 +47,9 @@ export default function CanvasLibrary(p: Props) {
   const [pluginError, setPluginError] = useState('')
   const loadPlugins = useCallback(async () => {
     setLoadingPlugins(true); setPluginError('')
-    try { const [items, library] = await Promise.all([api.plugins(), api.skills()]); setPlugins(items); setSkills(library) }
+    try { const [items, library] = await Promise.all([api.plugins(), api.skills(p.pid)]); setPlugins(items); setSkills(library) }
     catch (failure) { setPluginError(errMsg(failure)) } finally { setLoadingPlugins(false) }
-  }, [])
+  }, [p.pid])
   useEffect(() => { void loadPlugins() }, [loadPlugins])
   useEffect(() => {
     let live = true

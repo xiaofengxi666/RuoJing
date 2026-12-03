@@ -105,6 +105,19 @@ Agent 的文件读取、列举和搜索隐藏 export/，源码写接口拒绝修
 
 2026-11-20 离线回放中，机器人在 6 份通过独立浏览器验收的成品上均找到胜局。按版本核对的 7 次历史试玩失败均未触发运行期错误，实验开关继续默认关闭。样本、失败原因与复现命令见[无头试玩回放记录](evidence/dsl-headless-bots-20261120.md)。
 
+## RJ-Env v1
+
+DSL 的 Web 生成物在 `window.__ruojingReady` 后提供 `window.__rj`。`version` 为 `1`。
+
+| 调用 | 行为 |
+| --- | --- |
+| `reset(seed = 1)` | 用 uint32 种子重新求出状态初值和开场实体，进入手动步进，返回开场观察。 |
+| `step(input = {}, dt = 1/60)` | 用指定输入推进一帧并返回观察。`dt` 单位为秒，可用 `move`、`pointer`、`down`、`press`、`tap` 和 `click` 注入逻辑输入。 |
+| `observe()` | 读取 `time`、`phase`、`result`、`states`、`entities`、`players`、`score` 和 `events`。`players` 存放根据 DSL 输入处理推断的玩家实体 ID。 |
+| `resume()` | 恢复浏览器时钟和设备输入。 |
+
+`events` 包含最近一帧的模拟时间戳。`state.changed` 带状态名及前后数值，可按工程约定从奖励状态的增加或生命状态的减少读取事件。`player.died` 记录玩家实体被移除，`game.ended` 记录 `win` 或 `lose`。用 `rjc bots ... --strategy seek --reward-state score` 可取得选定策略的逐局首奖、首次死亡和结算时间。体验曲线按时间点统计累计比例，种子数包括时限内未结算的局。
+
 ## 生成代码阅读与原生扩展
 
 四个目标均按事件命名处理器，例如 `Player_OnUpdate`、`Player_OnCollide_Coin`、`Player_OnInput_jump`；重复的同类事件追加 `_2`、`_3`，新增其他事件不会导致原有处理器整体改名。实体属性初始化函数使用 `Player_InitProperties`。名称会转成合法标识符并避开冲突，原始中文名可从来源注释与数据表中查看。

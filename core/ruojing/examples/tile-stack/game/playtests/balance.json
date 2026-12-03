@@ -1,0 +1,12 @@
+{
+  "seed": 783,
+  "seeds": 96,
+  "max_steps": 220,
+  "profiles": {
+    "novice": [0.60, 0.75],
+    "skilled": [0.90, 1.00]
+  },
+  "parameters": {
+    "slotLimit": [7, 8, 9, 10]
+  }
+}

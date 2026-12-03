@@ -11,6 +11,7 @@ from ruojing.llm import ChatResult, LLMError
 from ruojing.runtime.agent import Agent
 from ruojing.runtime.team import Team
 from ruojing.runtime.tools import ToolContext, ToolRegistry
+from ruojing.workspaces import WorkspaceUpdate
 from test_auto_routing import focused_plan, prepare, script
 from test_plan_review import until
 from test_team import passing_build
@@ -129,7 +130,11 @@ def test_fixed_and_canvas_plans_are_reviewed_before_work(services, options):
     options = copy.deepcopy(options)
     if "canvas_plan" in options:
         original = svc.storage.memory.add(pid, "保留重开操作")["id"]
-        options["canvas_plan"]["tasks"][0].update(model="explicit-code", skill_ids=["sample"], tools=[], decision_ids=[original])
+        workspace = svc.workspaces.get(pid)
+        svc.workspaces.update(pid, WorkspaceUpdate(**workspace["policy"], expected_version=workspace["version"],
+                                                   skill_presets=["tower-defense"]))
+        options["canvas_plan"]["tasks"][0].update(model="explicit-code", skill_ids=["craft-tower-defense-waves"],
+                                                  tools=[], decision_ids=[original])
 
     async def main():
         team = Team(svc)
@@ -143,7 +148,7 @@ def test_fixed_and_canvas_plans_are_reviewed_before_work(services, options):
         task = proposal["tasks"][0]
         assert recalled in task["decision_ids"]
         if "canvas_plan" in options:
-            assert task["model"] == "explicit-code" and task["skill_ids"] == ["sample"] and task["tools"] == []
+            assert task["model"] == "explicit-code" and task["skill_ids"] == ["craft-tower-defense-waves"] and task["tools"] == []
             assert task["decision_ids"] == [original, recalled]
         assert all(row["model"] == "leader" for row in run["session_model_calls"]["plan:lead"])
         await team.shutdown()

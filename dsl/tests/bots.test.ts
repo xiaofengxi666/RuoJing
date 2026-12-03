@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { compileProject } from "../src/api.ts";
 import { inferRoles, runBots } from "../src/bots.ts";
 import type { BotOptions, BotReport } from "../src/bots.ts";
-import { DEFAULT_SCRIPT, webTrace } from "../src/trace.ts";
+import { DEFAULT_SCRIPT, webTrace, withWebGame } from "../src/trace.ts";
 
 async function bots(source: string, options: BotOptions = {}): Promise<BotReport> {
   const result = compileProject([{ path: "main.rj", source }]);
@@ -56,6 +56,43 @@ test("reports are deterministic for the same options", async () => {
   const batch = await bots(source, { seed: 7, runs: 2 });
   assert.deepEqual(batch.states.roll, { min: Math.min(a.states.roll!.min, b.states.roll!.min),
     max: Math.max(a.states.roll!.max, b.states.roll!.max) });
+});
+
+test("RJ-Env reset reproduces the seeded opening and timed input events", async () => {
+  const source = `game Episode 2d
+state score: int = 0
+state roll: float = rand()
+entity Player {
+  on input("action") {
+    score += 1
+    if score >= 2 { destroy(self); end(lose, "over") }
+  }
+}
+spawn Player at (0, 0)`;
+  const result = compileProject([{ path: "main.rj", source }]);
+  assert.ok(result.ok, JSON.stringify(result.diagnostics));
+  await withWebGame(result.files.map(f => [f.path, f.content]), page => {
+    const env = page.__rj as {
+      version: number;
+      observe(): { states: Record<string, unknown>; events: unknown[]; time: number; players: number[] };
+      reset(seed: number): ReturnType<typeof env.observe>;
+      step(input: { press: string[] }): ReturnType<typeof env.observe>;
+    };
+    const play = () => [env.reset(7), env.step({ press: ["action"] }), env.step({ press: ["action"] })] as const;
+    assert.equal(env.version, 1);
+    const opening = env.observe();
+    const [reset, reward, death] = play();
+    assert.deepEqual(opening, reset);
+    assert.deepEqual(reward.events, [{ type: "state.changed", time: 1 / 60, state: "score", before: 0, value: 1 }]);
+    assert.deepEqual(death.events, [
+      { type: "game.ended", time: 2 / 60, outcome: "lose" },
+      { type: "player.died", time: 2 / 60, id: 1, entity: "Player" },
+      { type: "state.changed", time: 2 / 60, state: "score", before: 1, value: 2 },
+    ]);
+    assert.deepEqual(death.players, []);
+    assert.deepEqual(play(), [reset, reward, death]);
+    assert.notEqual(env.reset(9).states.roll, reset.states.roll);
+  }, 7);
 });
 
 test("a runtime exception is mapped back to the .rj line and fails the report", async () => {

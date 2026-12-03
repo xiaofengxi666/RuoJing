@@ -82,7 +82,13 @@ async def plan_edits(engine, storage, pid, edits, source_revision=None):
         sources = read_sources(storage, pid)
         natives = [PurePosixPath(name).stem for name in storage.revision_files(pid, authoring_only=True)
                    if PurePosixPath(name).parent == PurePosixPath("native/web") and name.endswith((".js", ".mjs"))]
-    result = await _compiler(engine, storage.game_dir(pid), "plan-edit", sources, natives=natives, edits=edits)
+    changed = await plan_source_edits(engine, storage.game_dir(pid), sources, edits, natives)
+    return PropertyPlan(revision, changed)
+
+
+async def plan_source_edits(engine, root, sources, edits, natives=()):
+    """Compile edits against these exact bytes, including isolated search candidates."""
+    result = await _compiler(engine, root, "plan-edit", sources, natives=natives, edits=edits)
     try:
         files = result["files"]
         names = [item["path"] for item in files]
@@ -103,6 +109,6 @@ async def plan_edits(engine, storage, pid, edits, source_revision=None):
                 after = after[:start] + new + after[end:]
                 limit = start
             changed.append((name, before, after))
-        return PropertyPlan(revision, changed)
+        return changed
     except (ValueError, TypeError, AttributeError, KeyError) as error:
         raise PropertyError("编译器未返回有效编辑计划，未写入源码") from error

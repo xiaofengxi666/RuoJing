@@ -40,8 +40,16 @@ try {
   }
   assert.ok(ready, serverLog)
   const manifest = JSON.parse(await readFile(path.join(output, 'data/manifest.json'), 'utf8'))
+  const grid = await json('/api/projects/' + manifest.project_id)
+  const { project: windgate } = await json('/api/templates/tpl_00000000100d/remix', 'POST', { name: '风渠观察表验收夹具' })
   browser = await openBrowser({ executable: process.env.RUOJING_BROWSER, profile: path.join(output, 'chrome'), width: 1440, height: 1080 })
   const { send, evaluate, waitFor, click } = browser
+  const openPlay = async project => {
+    await click('.sidebar .project-item[title=' + JSON.stringify(project.description || project.name) + ']')
+    await waitFor('!!document.querySelector("#project-tab-play")')
+    await click('#project-tab-play')
+    await waitFor('!!document.querySelector(".play-frame") && document.querySelector(".iteration-panel fieldset")?.disabled === false')
+  }
   const fill = (selector, value) => evaluate('(() => { const el=document.querySelector(' + JSON.stringify(selector) + '); if(!el) throw Error("Missing field"); Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), "value").set.call(el,' + JSON.stringify(value) + '); el.dispatchEvent(new Event("input",{bubbles:true})); el.dispatchEvent(new Event("change",{bubbles:true})); })()')
   const deliverySelected = `document.querySelector('.moon-tools button[title=创作阶段]')?.getAttribute('aria-label') === '创作阶段：准备交付'`
   await send('Page.navigate', { url: base })
@@ -63,8 +71,7 @@ try {
   await json('/api/runs/' + delivery.id + '/cancel', 'POST')
   mark('new browser game defaults to delivery with high-quality polish')
 
-  await evaluate('localStorage.setItem("ruojing.view","home")')
-  await send('Page.reload')
+  await click('.rail-logo')
   await waitFor(deliverySelected, 'return to the HTML5 home form', 35000)
   await click('.moon-tools button[title=创作阶段]')
   await click('.creation-select-panel[aria-label=创作阶段] [role=menuitemradio]:first-child')
@@ -97,23 +104,44 @@ try {
   await json('/api/runs/' + initial.id + '/cancel', 'POST')
   mark('home stage and validation card reach a frozen, budgeted run')
 
-  await evaluate('localStorage.setItem("ruojing.view","project"); localStorage.setItem("ruojing.tab","play"); localStorage.setItem("ruojing.lastProject",' + JSON.stringify(manifest.project_id) + ')')
-  await send('Page.reload')
-  await waitFor('!!document.querySelector(".play-frame") && !document.querySelector(".iteration-panel fieldset").disabled')
+  await openPlay(grid)
   assert.equal(await evaluate('document.querySelector(".play-layout").getBoundingClientRect().width > 0'), true)
   assert.equal(await evaluate('document.querySelector(".playtest-sidebar").getBoundingClientRect().left > document.querySelector(".play-preview-column").getBoundingClientRect().right'), true)
   await click('.iteration-panel > summary')
   assert.equal(await evaluate('document.querySelector(".play-layout").classList.contains("records-collapsed")'), true)
   await click('.playtest-expand')
   assert.equal(await evaluate('document.querySelector(".iteration-panel")?.open'), true)
+  assert.equal(await evaluate('!!document.querySelector("#windgate-first-play")'), false)
+
+  const url = '/api/projects/' + windgate.id
+  await openPlay(windgate)
+  await waitFor('!!document.querySelector("#windgate-first-play") && !document.querySelector(".iteration-panel fieldset").disabled')
+  const guide = await evaluate('document.querySelector("#windgate-first-play").innerText')
+  assert.match(guide, /你觉得这次开闸后会发生什么？你是怎么判断的？/)
+  assert.doesNotMatch(guide, /西渠|中渠|东渠|换防|漏怪|守住/)
+  assert.equal(await evaluate('document.querySelector(".iteration-panel [name=observations]").value'), '')
+  const observation = '玩家原话（模拟）「我想先试一下。」\n实际部署：见验收夹具\n提示：开闸前无额外提示\n结果：夹具中途结束'
+  await fill('.iteration-panel [name=observations]', observation)
+  const revision = (await json(url + '/iterations')).current_revision
+  const draftKey = JSON.stringify([base, windgate.id, 'playtest', revision])
+  await waitFor(`new Promise(resolve => {
+    const request = indexedDB.open('ruojing.drafts.v1', 1)
+    request.onsuccess = () => {
+      const db = request.result
+      const read = db.transaction('drafts').objectStore('drafts').get(${JSON.stringify(draftKey)})
+      read.onsuccess = () => { db.close(); resolve(read.result?.value.observations === ${JSON.stringify(observation)}) }
+    }
+  })`, 'multiline observation persisted for this revision')
+  await send('Page.reload')
+  await waitFor('document.querySelector(".iteration-panel [name=observations]")?.value === ' + JSON.stringify(observation))
+  assert.equal(await evaluate('document.querySelector(".iteration-panel [name=confirmed]").checked'), false)
+  assert.deepEqual((await json(url + '/iterations')).items, [])
+  mark('Windgate first-play prompt is neutral and a recovered draft leaves the record count at zero')
+
   await fill('.iteration-panel [name=reviewer]', '浏览器验收记录员')
   await fill('.iteration-panel [name=player]', 'other')
-  await fill('.iteration-panel [name=understanding]', 'with_help')
-  await fill('.iteration-panel [name=replay]', 'yes')
-  await fill('.iteration-panel [name=observations]', '第一次操作没有理解方向键提示')
-  await fill('.iteration-panel [name=highlights]', '玩家愿意再试一次')
-  await fill('.iteration-panel [name=reason]', '先完善提示再验证选择')
-  await fill('.iteration-panel [name=next_change]', '为方向键增加首屏操作说明')
+  await fill('.iteration-panel [name=reason]', '模拟决定，用于验收保存与版本绑定')
+  await fill('.iteration-panel [name=next_change]', '复核第二次开闸前的提示时机')
   await evaluate('document.querySelector(".iteration-panel [name=confirmed]").focus()')
   for (const type of ['keyDown', 'keyUp']) {
     await send('Input.dispatchKeyEvent', { type, code: 'Space', key: ' ', windowsVirtualKeyCode: 32 })
@@ -121,8 +149,10 @@ try {
   await waitFor('!document.querySelector(".iteration-panel button[type=submit]").disabled')
   await click('.iteration-panel button[type=submit]')
   await waitFor('document.querySelectorAll(".iteration-record").length === 1')
-  const url = '/api/projects/' + manifest.project_id
-  const record = (await json(url + '/iterations')).items[0]
+  const feedback = await json(url + '/iterations')
+  const record = feedback.items[0]
+  assert.equal(record.observations, observation)
+  assert.equal(record.revision, feedback.current_revision)
   assert.equal(record.reviewer, '浏览器验收记录员')
   assert.equal(record.decision, 'adjust')
   assert.equal((await json(url + '/runs')).length, 0)
@@ -138,7 +168,7 @@ try {
   await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1080, deviceScaleFactor: 1, mobile: false })
   mark('real UI feedback persists, records a decision and remains within the mobile viewport')
   await click('.iteration-record button.secondary')
-  await waitFor('document.querySelector("textarea[aria-label=给专家团的需求]")?.value.includes("为方向键增加首屏操作说明")')
+  await waitFor('document.querySelector("textarea[aria-label=给专家团的需求]")?.value.includes("复核第二次开闸前的提示时机")')
   assert.match(await evaluate('document.querySelector(".iteration-source").innerText'), new RegExp(record.id))
   assert.equal((await json(url + '/runs')).length, 0)
   await click('button[aria-label=发送给专家团]')

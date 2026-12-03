@@ -2,7 +2,7 @@
   "id": "awesome-gamedev",
   "name": "awesome-gamedev-agent-skills",
   "label": "游戏开发精选",
-  "version": 1,
+  "version": 2,
   "license": "Apache-2.0",
   "homepage": "https://github.com/gamedev-skills/awesome-gamedev-agent-skills",
   "copyright": "Copyright 2026 Abhishek Barali and the awesome-gamedev-agent-skills contributors",
@@ -46,7 +46,7 @@
     {"path": "skills/genres/roguelike", "name": "Roguelike 地牢", "description": "回合制网格移动、程序化地牢、永久死亡、视野计算与掉落表，适用于肉鸽与回合制地牢探索。", "roles": ["producer", "designer", "godot_engineer", "web_engineer", "engine_engineer"]},
     {"path": "skills/genres/rpg", "name": "角色扮演（RPG）", "description": "属性与升级、背包与装备、任务、分支对话、存读档和战斗系统。", "roles": ["producer", "designer", "systems_designer", "narrative_designer", "godot_engineer", "web_engineer", "engine_engineer"]},
     {"path": "skills/genres/survival-crafting", "name": "生存建造", "description": "资源采集、背包、合成与科技树、饥饿/口渴/体温等需求和基地建造。", "roles": ["producer", "designer", "godot_engineer", "web_engineer", "engine_engineer"]},
-    {"path": "skills/genres/tower-defense", "name": "塔防", "description": "敌人沿路线行进、波次生成、自动索敌开火的防御塔、经济与生命值，以及波次与经济平衡。", "roles": ["producer", "designer", "godot_engineer", "web_engineer", "engine_engineer"]},
+    {"path": "skills/genres/tower-defense", "name": "塔防", "description": "设计敌人路线、波次预告与防御塔索敌。推演守桥时建新塔或升级旧塔的代价，检查炮台射程、漏怪与基地生命。", "roles": ["producer", "designer", "systems_designer", "level_designer", "godot_engineer", "web_engineer", "engine_engineer"]},
     {"path": "skills/genres/visual-novel", "name": "视觉小说", "description": "分支剧本、角色与背景显示、带选项的文本框、存读档、回看记录以及快进与自动播放。", "roles": ["producer", "designer", "narrative_designer", "godot_engineer", "web_engineer", "engine_engineer"]},
 
     {"path": "skills/godot/godot-2d-movement", "name": "Godot 2D 角色移动", "description": "用 CharacterBody2D 与 move_and_slide() 实现平台跳跃、俯视角八方向移动、斜坡处理与碰撞读取。", "roles": ["godot_engineer"], "engines": ["godot"]},

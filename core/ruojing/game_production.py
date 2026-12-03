@@ -68,7 +68,14 @@ class AssetSlot(ContractModel):
     path: str = Field(min_length=1, max_length=240)
     source: Literal["library", "generated", "provided", "original", "procedural"]
     license: Text
-    gameplay_label: str = Field(min_length=2, max_length=120)
+    check_id: Id | None = None
+    gameplay_label: str | None = Field(default=None, min_length=2, max_length=120)
+
+    @model_validator(mode="after")
+    def require_evidence_reference(self):
+        if self.priority == "P0" and self.check_id is None and self.gameplay_label is None:
+            raise ValueError("P0 素材需要关联局内断言 ID")
+        return self
 
 
 class AssetManifest(ContractModel):
@@ -81,12 +88,6 @@ class AssetManifest(ContractModel):
         if len(self.slots) != len({slot.id for slot in self.slots}) or not any(s.priority == "P0" for s in self.slots):
             raise ValueError("素材槽必须有唯一 ID 及至少一项 P0")
         return self
-
-
-class RubricItem(ContractModel):
-    score: Literal[0, 1, 2] | None
-    frame: str = Field(min_length=1, max_length=120)
-    reason: Text
 
 
 def data_file(root, name, limit):
@@ -121,8 +122,8 @@ def production_prompt(policy):
         "先写 STYLE.md 一段英文风格描述。可并行生成独立的主角、场景、UI 资产，按槽位一次接入。"
         "已配置能力：" + "、".join(name for name in TYPES if capabilities.get(name)) + "。"
         "缺失能力优先用已授权素材与 WebAudio，记录实际降级。game-assets.json 须含 version:1、"
-        "slots（{id,priority,kind,path,source,license,gameplay_label}，source 取 library、generated、provided、original、procedural；kind 只能是 image 或 model，音乐和音效不登记为槽位）、"
-        "fallbacks（按 image/music/sfx 键记未配置或失败时的原因）。P0 的 gameplay_label 必须与实际局内 core、peak 或 climax 试玩步骤的 label 完全一致。"
+        "slots（{id,priority,kind,path,source,license,check_id}，source 取 library、generated、provided、original、procedural；kind 只能是 image 或 model，音乐和音效不登记为槽位）、"
+        "fallbacks（按 image/music/sfx 键记未配置或失败时的原因）。P0 槽位的 check_id 关联实际局内 core、peak 或 climax 步骤的 expect.check_id，该步断言通过并能拍到素材。"
         "图片可用正常的 img 或 Canvas drawImage，Three.js 可用 trackMeshAsset(mesh,url) 记录实际渲染。"
         "双端试玩后调用 review_playtest 查看实机量表。收尾前调用 check_production_quality 查看各道门槛，"
         "修复本轮范围内的失败项，再以同一组步骤重测最终版本。"
@@ -170,6 +171,15 @@ def _checked_actions(record):
         if (check.get("passed") and check.get("actual") != check.get("previous") and check.get("previous") is not None
                 and step["action"]["action"] in {"click", "touch", "key"} and not step.get("blocked_input")):
             yield step
+
+
+def _asset_frame_matches(slot, report, frame):
+    if frame["blank_canvas"] or slot.path not in frame.get("runtime", {}).get("assets", []):
+        return False
+    if slot.check_id is None:
+        return frame["label"] == slot.gameplay_label
+    check = report["steps"][frame["step_index"]].get("check") or {}
+    return check.get("passed") and check.get("check_id") == slot.check_id
 
 
 def production_results(root: Path, policy, reports, revision):
@@ -317,9 +327,8 @@ def production_results(root: Path, policy, reports, revision):
                 if not path.stat().st_size:
                     raise ValueError("素材文件为空")
                 if slot.priority == "P0":
-                    coverage[slot.id] = [frame.get("url", frame["file"]) for _, frame in frames
-                                         if slot.path in frame.get("runtime", {}).get("assets", [])
-                                         and frame["label"] == slot.gameplay_label and not frame["blank_canvas"]]
+                    coverage[slot.id] = [frame.get("url", frame["file"]) for report, frame in frames
+                                         if _asset_frame_matches(slot, report, frame)]
             except (ValueError, OSError) as error:
                 asset_errors.append(f"{slot.id} 素材无效：{error}")
         if missing := [item for item, seen in coverage.items() if not seen]:

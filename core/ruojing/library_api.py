@@ -35,8 +35,9 @@ def mutate(action):
 
 
 @router.get("/skills")
-async def skills(request: Request):
-    return library(request).skills()
+async def skills(request: Request, project_id: str | None = None):
+    workspace = mutate(lambda: request.app.state.services.workspaces.get(project_id)) if project_id is not None else None
+    return library(request).skills_for(workspace)
 
 
 @router.post("/skills", status_code=201)

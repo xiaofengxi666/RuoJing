@@ -267,7 +267,7 @@ export type ProjectConversation = {
 }
 export type ConversationList = { items: ProjectConversation[]; active_id: string; default_id: string }
 export type ProjectChatSelection = Pick<ConversationList, 'active_id' | 'default_id'> & { project_id: string }
-export type RunContext = { captured_at: string; task_rules?: Record<string, TaskRuleScope>; conversation?: ConversationContext; workspace?: Pick<WorkspaceContext, 'project_id' | 'version' | 'policy' | 'legacy'>; knowledge_enabled?: boolean; game_wiki_enabled?: boolean; game_wiki_revision?: string | null; game_wiki_error?: string; skills: (Skill & { input_values?: Record<string, string> })[]; skill_catalog?: Skill[]; memories: MemoryItem[]; project_memories?: ProjectMemory[]; knowledge: (KnowledgeVersion & { truncated?: boolean })[]; knowledge_catalog?: (KnowledgeVersion & { digest: string })[]; knowledge_index?: KnowledgeIndexEntry[]; omitted_knowledge: number; omitted_skills: number; team?: TeamProfile }
+export type RunContext = { captured_at: string; task_rules?: Record<string, TaskRuleScope>; conversation?: ConversationContext; workspace?: Pick<WorkspaceContext, 'project_id' | 'version' | 'policy' | 'legacy' | 'skill_presets'>; knowledge_enabled?: boolean; game_wiki_enabled?: boolean; game_wiki_revision?: string | null; game_wiki_error?: string; skills: (Skill & { input_values?: Record<string, string> })[]; skill_catalog?: Skill[]; memories: MemoryItem[]; project_memories?: ProjectMemory[]; knowledge: (KnowledgeVersion & { truncated?: boolean })[]; knowledge_catalog?: (KnowledgeVersion & { digest: string })[]; knowledge_index?: KnowledgeIndexEntry[]; omitted_knowledge: number; omitted_skills: number; team?: TeamProfile }
 export type SkillLoad = { skill_id: string; name: string; version: number; role: string; task_id: string | null; session_id: string; ts: string }
 export type KnowledgeRead = { knowledge_id: string; title: string; version: number; role: string; task_id: string | null; session_id: string; ranges: [number, number][]; chars: number; ts: string }
 export type GameWikiSearch = {
@@ -299,7 +299,7 @@ export type ProjectMemory = { decision_links?: DecisionLink[]; link_count?: numb
 export type WorkspacePolicy = { shared_skills: boolean; shared_memory: boolean; shared_knowledge: boolean; shared_mcps: boolean }
 export type MemoryDream = { id: string; trigger: 'manual' | 'idle'; at: string; scanned: number; changes: { memory_id: string; merged_into: string; revision: number; text: string; kept_text: string }[]; undone_at: string | null; restored: string[]; skipped: string[] }
 export type WorkspaceReport = { name: string; schedule_id: string; schedule_name: string; run_id: string; status: string; occurrence: number; created_at: string; size: number }
-export type WorkspaceContext = { project_id: string; version: number; legacy: boolean; auto_dream?: boolean; policy: WorkspacePolicy; skills: Skill[]; scheduler?: { running: boolean; error: string } }
+export type WorkspaceContext = { project_id: string; version: number; legacy: boolean; auto_dream?: boolean; skill_presets?: string[]; policy: WorkspacePolicy; skills: Skill[]; scheduler?: { running: boolean; error: string } }
 export type WorkspaceSchedule = { id: string; name: string; project_id: string; version: number; enabled: boolean; task: { prompt: string; mode: string; review_plan: boolean }; next_run_at: string; interval_seconds: number; max_runs: number; run_count: number; active_run_id: string | null; last_run_id: string | null; last_status: string; last_error: string; pending: unknown; last_report?: string; history: { run_id: string; status: string; at: string; report?: string | null }[] }
 export type ScheduleFields = { name: string; task: { prompt: string; mode: 'auto'; review_plan: boolean }; start_at: string; interval_seconds: number; max_runs: number }
 
@@ -328,6 +328,7 @@ export type IterationFeedback = Omit<IterationFeedbackInput, 'expected_revision'
 export type IterationDraft = { text: string; feedback_id: string }
 export type Project = {
   example_id?: string
+  template_source?: { id: string }
   creation_mode?: RunMode
   expert_roles?: string[] | null
   generation_options?: GenerationOptions | null

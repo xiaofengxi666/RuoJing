@@ -48,7 +48,24 @@
 
 回归失败会拒绝通过，返回具体断言与报告路径。提交失败报告时保留自动回归证据，进入已有修复循环。不能仅提交新功能的成功记录来遗漏旧场景。回归仍使用每任务 12 次、每场景 40 步/60 秒预算；预算不足明确失败，不静默截掉剩余用例。
 
-在 `core` 目录运行 `python -m ruojing.playtest_cli simulate --game ruojing/examples/memory-match/game` 可离线复验。工具读取工程的 `src/rules.js` 和 `playtests/rules.json`，用固定种子重放每个动作两次，在报告中给出两次完整轨迹的 SHA-256、状态数、终值断言、工程版本和耗时。可选 `repetitions` 与动作逐一对应，每条路线最多 8192 步。游戏内可选同步自检 `__ruojingSelfTests()` 的每项结果写入试玩报告的 `checks`。自检失败、前后快照变化、抛错或返回超限都会阻止当前版本的体验验收。
+在 `core` 目录运行 `python -m ruojing.playtest_cli simulate --game ruojing/examples/tile-stack/game` 可离线复验。工具读取工程的 `src/rules.js`、可选配置 `src/rules.json` 和路线清单 `playtests/rules.json`，用固定种子重放每个动作两次，在报告中给出两次完整轨迹的 SHA-256、状态数、终值断言、工程版本和耗时。可选 `repetitions` 与动作逐一对应，每条路线最多 8192 步。游戏内可选同步自检 `__ruojingSelfTests()` 的每项结果写入试玩报告的 `checks`。自检失败、前后快照变化、抛错或返回超限都会阻止当前版本的体验验收。
+
+## 批量仿真与数值求解
+
+在 `core` 目录运行以下命令测量《甜品叠叠消》的当前配置并比较候选数值。
+
+```powershell
+python -m ruojing.playtest_cli batch --game ruojing/examples/tile-stack/game
+python -m ruojing.playtest_cli solve --game ruojing/examples/tile-stack/game
+```
+
+两个入口默认读取 `playtests/balance.json`，可用 `--plan` 指定另一份计划。计划指定起始 `seed`、连续种子数 `seeds`、每局 `max_steps` 和各个 `profiles` 的通关率区间。求解对 `parameters` 中已有的 `src/rules.json` 数值字段做网格搜索，所有组合含默认配置都使用同一批种子。对局推进使用实际游戏的 `createState(seed, config)` 和 `step(state, action)`。
+
+每个工程在 `playtests/bots.js` 提供一个求值为对象的脚本。同步函数 `chooseAction(state, profile, random)` 根据状态副本和可复现的随机数函数返回字符串或 JSON 对象动作。同步函数 `outcome(state, profile)` 返回 `win`、`lose` 或表示继续的 `null`。达到步数上限的对局记为 `unfinished`，并计入通关率的分母。
+
+报告含工程版本、计划、胜负和未完成局数、平均步数及按最终状态生成的 SHA-256 摘要。求解按各策略离目标区间的距离之和排序，同分优先改动较少的配置。`best.targets_met` 表示是否满足全部目标，`diff` 提供建议改动的字段和前后值供创作者确认。命令只读，脚本通关率用于比较配置，真人通关率需由试玩测量。
+
+批量对局在独立 QuickJS 进程运行，每次最多 32 种配置、8192 局、200 万步预算和 90 秒。单局规则执行受 QuickJS 时间与内存限制。`simulate` 用于固定路线与验收证据，批量报告用于调参。首批扩展到其他 Web 模板时，将仍然耦合的规则与渲染拆分后接入。DSL 画像评估沿用现有的 [`rjc bots`](dsl.md#无头试玩rjc-bots)。
 
 ## 跨运行的项目回归基线
 

@@ -170,7 +170,7 @@ export const api = {
   addProjectMemory: (pid: string, text: string, kind: ProjectMemory['kind']) => request<ProjectMemory>('POST', `/api/projects/${enc(pid)}/memories`, { text, kind }),
   editProjectMemory: (pid: string, mid: string, body: { text?: string; restore_revision?: number; expected_revision: number }) => request<ProjectMemory>('PATCH', `/api/projects/${enc(pid)}/memories/${enc(mid)}`, body),
   workspaceContext: (pid: string) => request<WorkspaceContext>('GET', `/api/projects/${enc(pid)}/workspace`),
-  updateWorkspace: (pid: string, policy: WorkspacePolicy, expected_version: number, auto_dream?: boolean) => request<WorkspaceContext>('PUT', `/api/projects/${enc(pid)}/workspace`, { ...policy, expected_version, auto_dream }),
+  updateWorkspace: (pid: string, policy: WorkspacePolicy, expected_version: number, options?: Pick<WorkspaceContext, 'auto_dream' | 'skill_presets'>) => request<WorkspaceContext>('PUT', `/api/projects/${enc(pid)}/workspace`, { ...policy, expected_version, ...options }),
   memoryDreams: (pid: string) => request<{ auto_dream: boolean; last_scan_at: string | null; batches: MemoryDream[] }>('GET', `/api/projects/${enc(pid)}/memories/dreams`),
   dreamMemories: (pid: string) => request<MemoryDream>('POST', `/api/projects/${enc(pid)}/memories/dream`),
   undoDream: (pid: string, did: string) => request<MemoryDream>('POST', `/api/projects/${enc(pid)}/memories/dreams/${enc(did)}/undo`),
@@ -223,7 +223,7 @@ export const api = {
     (await requestResponse('POST', '/api/settings/tts/preview', { text, provider }, signal)).blob(),
   generateSpeech: (pid: string, text: string, provider?: SpeechProvider) =>
     request<Asset>('POST', `/api/projects/${pid}/speech`, { text, provider }),
-  skills: () => request<Skill[]>('GET', '/api/skills'),
+  skills: (pid?: string) => request<Skill[]>('GET', pid ? `/api/skills?project_id=${enc(pid)}` : '/api/skills'),
   exportSkillHub: async (body: { skill: SkillFields; slug: string; author: string; version: string }): Promise<Blob> => {
     const response = await fetch(coreUrl('/api/skills/skillhub-export'), {
       method: 'POST', headers: { ...accessHeaders(), 'Content-Type': 'application/json' },
@@ -494,6 +494,14 @@ export const api = {
     request<components['schemas']['CanvasBalanceReport'] | null>('GET', `/api/projects/${enc(pid)}/canvas/balance`),
   runCanvasBalance: (pid: string, seeds: number) =>
     request<components['schemas']['CanvasBalanceReport']>('POST', `/api/projects/${enc(pid)}/canvas/balance`, { seeds } satisfies components['schemas']['BalanceIn']),
+  canvasExperience: (pid: string) =>
+    request<components['schemas']['ExperienceState']>('GET', `/api/projects/${enc(pid)}/canvas/experience`),
+  saveExperienceGoal: (pid: string, goal: components['schemas']['ExperienceGoal']) =>
+    request<components['schemas']['ExperienceGoal']>('PUT', `/api/projects/${enc(pid)}/canvas/experience`, goal),
+  measureExperience: (pid: string, body: components['schemas']['ExperienceRunIn']) =>
+    request<components['schemas']['ExperienceReport']>('POST', `/api/projects/${enc(pid)}/canvas/experience`, body),
+  applyExperience: (pid: string, reportId: string) =>
+    request<CanvasApplyResult>('POST', `/api/projects/${enc(pid)}/canvas/experience/${enc(reportId)}/apply`),
   validateCanvasBinding: (pid: string, binding: components['schemas']['BindingIn']['binding'], kind: 'number' | 'boolean') =>
     request<components['schemas']['BindingResult']>('POST', `/api/projects/${enc(pid)}/canvas/binding`, { binding, kind }),
   extractCanvas: (pid: string, model_policy?: CanvasModelPolicy, numeric_only = false) =>

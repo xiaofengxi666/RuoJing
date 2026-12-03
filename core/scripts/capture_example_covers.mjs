@@ -15,7 +15,7 @@ await mkdir(output, { recursive: true })
 const ids = ['tile-stack', 'fog-tide', 'merge-drop']
 const selected = process.argv.length > 3 ? process.argv.slice(3) : ids
 if (!selected.every(id => ids.includes(id))) throw Error('Unknown example: ' + selected.join(', '))
-const mime = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.webp': 'image/webp' }
+const mime = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.webp': 'image/webp', '.json': 'application/json' }
 const server = createServer(async (request, response) => {
   const [id, ...parts] = new URL(request.url, 'http://localhost').pathname.slice(1).split('/')
   if (!ids.includes(id) || parts.some(part => part.startsWith('.'))) { response.writeHead(404).end(); return }

@@ -12,8 +12,8 @@ export function useComposerSkills(projectId?: string) {
     setLoading(true)
     setError('')
     try {
-      const [global, project] = await Promise.all([api.skills(), projectId ? api.workspaceContext(projectId) : undefined])
-      if (id === loadId.current) setSkills([...global, ...(project?.skills ?? [])])
+      const items = await api.skills(projectId)
+      if (id === loadId.current) setSkills(items)
     } catch (e) {
       if (id === loadId.current) setError(errMsg(e))
     } finally {

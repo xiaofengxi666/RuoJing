@@ -338,8 +338,9 @@ async def review_playtest(ctx: ToolContext, args: VisualReviewArgs):
     if applies:
         content[0]["text"] += (
             "\n成品量表是必填验收。另返回 production_rubric 对象，以下五项各填 "
-            "{score:0/1/2/null,frame:本次截图文件名,reason:可见依据及位置}。"
+            "{score:0/1/2/null,frame:本次截图文件名,reason:可见依据,region}。"
             "0 是明确缺陷，1 是可用但有局部问题，2 是表现完整，证据不足用 null。"
+            "0 和 1 分须标记受影响区域 region={x,y,width,height}，使用整张原图的 0–1 比例。2 或 null 可省略 region。"
             "纯色主体在明显充当未完成占位时给 0，刻意且一致的几何表现、可翻开的问号牌背按实际规则判断。"
             "连拍图是一组按时间排序的实机帧，使用它观察输入反馈。0 分是 major。"
             "上文把主观美感记为 suggestion/minor 的规则不覆盖本量表：占位素材、同镜头风格断崖、核心反馈缺失属于可见缺陷，按量表打分。"
@@ -422,9 +423,11 @@ async def review_playtest(ctx: ToolContext, args: VisualReviewArgs):
         if applies and rubric:
             if set(rubric) != set(RUBRIC) or any(item["frame"] not in selected_names for item in rubric.values()):
                 raise ValueError("成品量表须包含全部五项及有效截图")
+            if any(item["score"] in {0, 1} and item["region"] is None for item in rubric.values()):
+                raise ValueError("成品量表的 0 分和 1 分须标注截图中的受影响区域")
             review["production_rubric"] = rubric
             review["issues"].extend(dict(severity="major", owner="web_engineer", detail=item["reason"],
-                                         expected=RUBRIC[key], fix="", frame=item["frame"], region=None,
+                                         expected=RUBRIC[key], fix="", frame=item["frame"], region=item["region"],
                                          criterion_id="", kind="defect")
                                     for key, item in rubric.items() if item["score"] == 0)
         issues = json.loads(json.dumps(prior_issues))

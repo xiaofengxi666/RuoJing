@@ -273,7 +273,13 @@ function main(argv: string[]): number | Promise<number> {
         return 0;
       }
       const defined = Object.fromEntries(Object.entries(options).filter(([, v]) => v !== undefined));
-      return runBots(result.ir, result.files.map(f => [f.path, f.content] as [string, string]), defined).then(report => {
+      const strategy = flag("strategy", "seek");
+      const rewardState = flag("reward-state");
+      if (strategy !== "seek" && strategy !== "idle" && strategy !== "random") throw Error("未知试玩策略");
+      if ((rest.includes("--reward-state") || rest.includes("--strategy")) && !rewardState) throw Error("体验测量需要 --reward-state");
+      return runBots(result.ir, result.files.map(f => [f.path, f.content] as [string, string]), {
+        ...defined, ...(rewardState ? { experience: { strategy, rewardState } } : {}),
+      }).then(report => {
         process.stdout.write(JSON.stringify(report, null, 1) + "\n");
         return report.ok ? 0 : 1;
       });

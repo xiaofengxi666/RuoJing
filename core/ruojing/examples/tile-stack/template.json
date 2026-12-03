@@ -21,7 +21,7 @@
     "version_id": "tile-stack",
     "run_id": null,
     "accepted": false,
-    "revision": "8959a31dfc9edc46d4fbb14f6161f8226d7dd4b2d882f69a4944c8ee360138e6"
+    "revision": "25d8468cbf0fd7c8c13b92ff390573e18291b1014f0fbb1b08669df66a0a0f75"
   },
   "skills": [],
   "example": {
@@ -37,16 +37,24 @@
   },
   "files": {
     "index.html": {
-      "hash": "3434b5e535a0d20c43de50da13d2a6ec11eb03cb7b5a5c09acd54499d928f059",
-      "size": 3571
+      "hash": "245642fdc754e41306e92a145a59077788161e2f11a253a81853879bdc5bf79d",
+      "size": 3547
+    },
+    "playtests/balance.json": {
+      "hash": "ccb767d8adcbb762119fde36b4b75cde51e93e43fbcbd821845d93857266aad7",
+      "size": 184
+    },
+    "playtests/bots.js": {
+      "hash": "8732e37afd3aa5cdfc2b95c6814bd9bc642cfa64c26c01cde4ded251c48818eb",
+      "size": 3222
     },
     "playtests/rules.json": {
       "hash": "0c1deb0caf03da1638643d831de744ec2ea02dd606ebd9526fb02d6adde850ba",
       "size": 13825
     },
     "README.md": {
-      "hash": "acdb8562fc6995288c4ebf9a93497682bf08509496d1b308b327903db94c6125",
-      "size": 1416
+      "hash": "e3f382ffdaac00d39fd84e6658ddb1d4a406302fda0041fe6c8e7ba96a2bfb49",
+      "size": 1609
     },
     "src/audio.js": {
       "hash": "4d7c6330ea400adddf519d04b05a5bdcd92a2556ab9f26b9c27405b024a83ec7",
@@ -57,16 +65,20 @@
       "size": 123
     },
     "src/main.js": {
-      "hash": "71f44b029e58eebae48bcd3896a7071a877cd6fe47339e5208757968bd4431f5",
-      "size": 13576
+      "hash": "be8abce24d34da39b97dd7a110e97c42257c775489bfc3fcd06594e25c6e2ef9",
+      "size": 13869
     },
     "src/rules.js": {
-      "hash": "6a04d6755a4cdffd1f00b26fbd5052f398d255c1bbc5a02cfe11e71d4468d9b9",
-      "size": 10258
+      "hash": "83ed1b43cf7a888b3c693e970ba507a5ec08236a8ca5bb2ab391d2297657a6d2",
+      "size": 10881
+    },
+    "src/rules.json": {
+      "hash": "c12f46e2a81f07a3a9d67dbc9792872be14765872c9ffe4fbffafbeec4f8b1ab",
+      "size": 21
     },
     "style.css": {
-      "hash": "4ecfaad938eb97c259463df6a19f7f9befec225da38c3893f785553968ee98d6",
-      "size": 8259
+      "hash": "59c3c04ff14c362da4185649b5f676d4ec702e7760c9164f2aea90a936b24c6a",
+      "size": 8289
     }
   },
   "entry": "index.html",

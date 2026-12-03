@@ -10,6 +10,7 @@ import zipfile
 import pytest
 
 from conftest import FakeModel, creator_client, reply
+from ruojing import template_catalog
 from ruojing.events import now
 from ruojing.game_templates import MEADOW_TEMPLATE_ID, MEADOW_VENDOR_FILES
 from ruojing.postbox_template import POSTBOX_TEMPLATE_ID, RULES_FILE
@@ -18,6 +19,22 @@ from ruojing.storage import new_id
 from ruojing.tools.builtin import NoArgs, ReadFileArgs, read_file, read_project
 from ruojing.usage import UsageLedger
 from ruojing.workspaces import WorkspaceSkillInput
+
+
+def test_catalog_selects_before_reading_unrelated_manifests(tmp_path, monkeypatch):
+    starters = tmp_path / "starters"
+    starters.mkdir()
+    (starters / "tpl_000000000000").mkdir()
+    selected = template_catalog.BUNDLED_STARTERS / MEADOW_TEMPLATE_ID
+    shutil.copytree(selected, starters / selected.name)
+    examples = tmp_path / "examples"
+    examples.mkdir()
+    monkeypatch.setattr(template_catalog, "BUNDLED_EXAMPLES", examples)
+    monkeypatch.setattr(template_catalog, "BUNDLED_STARTERS", starters)
+
+    assert [record.id for record, _, _ in template_catalog.catalog((selected.name,))] == [selected.name]
+    with pytest.raises(ValueError, match="tpl_000000000000"):
+        list(template_catalog.catalog())
 
 
 @pytest.fixture

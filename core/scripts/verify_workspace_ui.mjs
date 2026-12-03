@@ -16,7 +16,7 @@ const port = await new Promise(resolve => {
 })
 const base = `http://127.0.0.1:${port}`
 const token = 'workspace-acceptance-fixture-credential-0123456789'
-const env = { ...process.env, RUOJING_AUTH_TOKEN: token, RUOJING_CREATOR_ORIGINS: base,
+const env = { ...process.env, RUOJING_HOME: path.join(output, 'profile'), RUOJING_AUTH_TOKEN: token, RUOJING_CREATOR_ORIGINS: base,
   RUOJING_CORE_URL: base, RUOJING_WEB_DIST: process.env.RUOJING_WEB_DIST || path.join(root, 'web/dist'), PYTHONIOENCODING: 'utf-8' }
 delete env.RUOJING_CREATOR_HOSTS
 const child = spawn(process.env.RUOJING_PYTHON || 'python', ['-B', 'scripts/serve_workspace_acceptance.py',
@@ -53,6 +53,20 @@ try {
   assert.equal(await evaluate(`[...document.querySelectorAll('.workspace-policies input')].some(e=>e.checked)`), false)
   assert.equal(await evaluate(`document.querySelector('.workspace-settings').innerText.includes('森林专属规范')`), false)
   mark('新项目共享默认关闭，其他项目技能不出现在界面')
+  const towerPreset = 'input[aria-label="塔防技能组合"]'
+  assert.equal(await evaluate(`document.querySelector('${towerPreset}').checked`), false)
+  await click(towerPreset)
+  await waitFor(`document.querySelector('${towerPreset}')?.checked && !document.querySelector('${towerPreset}').disabled`)
+  await send('Page.reload', {})
+  await waitFor(`document.querySelector('${towerPreset}')?.checked`)
+  const waveSkillEnabled = items => items.find(skill => skill.id === 'craft-tower-defense-waves')?.enabled
+  assert.equal(waveSkillEnabled(await json(`/api/skills?project_id=${pid}`)), true)
+  assert.equal(waveSkillEnabled(await json(`/api/skills?project_id=${other}`)), false)
+  assert.equal(waveSkillEnabled(await json('/api/skills')), false)
+  await click(towerPreset)
+  await waitFor(`!document.querySelector('${towerPreset}').checked && !document.querySelector('${towerPreset}').disabled`)
+  assert.equal(waveSkillEnabled(await json(`/api/skills?project_id=${pid}`)), false)
+  mark('塔防组合在本项目启停并跨刷新保留，技能广场和另一项目独立')
   const button = async (text, scope = 'document') => {
     // 等待按钮可用：保存后 busy 状态可能比列表内容晚一拍解除。
     await waitFor(`[...(${scope}).querySelectorAll('button')].some(b=>b.textContent.trim()===${JSON.stringify(text)}&&!b.disabled)`)
@@ -149,6 +163,8 @@ try {
   await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false })
   mark('常驻任务结束后落地 Markdown 汇报，界面可查看，手机布局无溢出')
   await sleep(200)
+  const projectDistills = usage => usage.extra.filter(entry => entry.purpose === 'skill_distill' && entry.run_id === reports.items[0].run_id)
+  const previousDistills = projectDistills(await json(`/api/projects/${pid}/usage`)).length
   await button('提炼技能草稿')
   await waitFor(`document.querySelector('form[aria-label="专属技能编辑"] input')?.value === '配色回归验收'`)
   assert.equal((await json(`/api/projects/${pid}/workspace`)).skills.some(s => s.name === '配色回归验收'), false)
@@ -164,8 +180,10 @@ try {
   assert.ok(usage.run_count >= 1 && usage.totals.calls > 0)
   assert.ok(usage.totals.cache_covered_prompt_tokens > 0 && usage.totals.cache_covered_prompt_tokens < usage.totals.prompt_tokens)
   assert.equal(usage.totals.cached_tokens, 0)
-  assert.equal(usage.extra[0].purpose, 'skill_distill')
-  await waitFor(`document.querySelector('[aria-label="用量与成本"]')?.innerText.includes('运行之外的调用 · 1 次')`)
+  const distills = projectDistills(usage)
+  assert.equal(distills.length, previousDistills + 1)
+  assert.equal(distills[0].status, 'completed')
+  await waitFor(`document.querySelector('[aria-label="用量与成本"]')?.innerText.includes('运行之外的调用 · ${usage.extra.length} 次')`)
   await click('.workspace-usage-run > summary')
   await waitFor(`!!document.querySelector('.workspace-usage-run[open] table')`)
   await waitFor(`document.querySelector('[aria-label="用量与成本"]').innerText.includes('0%（覆盖') && document.querySelector('[aria-label="用量与成本"]').innerText.includes('网络尝试')`)
