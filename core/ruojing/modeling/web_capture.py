@@ -80,7 +80,7 @@ async def render(browser, operation, *, path, out_dir=None, out_png=None, names=
     with tempfile.TemporaryDirectory(prefix="rj-capture-") as tmp:
         folder = Path(tmp)
         await asyncio.to_thread(_prepare, folder, path, job)
-        with game_server(folder, embedded_assets=True) as origin:
+        with game_server(folder) as origin:
             async with asyncio.timeout(300), probe_page(browser, origin + "/", local_only=True) as cdp:
                 while not (state := await cdp.evaluate("globalThis.captureState")):
                     if cdp.errors or cdp.blocked:

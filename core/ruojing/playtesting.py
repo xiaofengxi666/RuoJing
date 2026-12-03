@@ -220,7 +220,7 @@ def check_expectation(expect: Expectation, before: dict, after: dict) -> dict:
 
 
 @contextlib.contextmanager
-def game_server(root: Path, *, only_file: str | None = None, embedded_assets: bool = False, allowed_files=None):
+def game_server(root: Path, *, only_file: str | None = None, allowed_files=None):
     """Only serves ordinary game files; no directory listings, mutation or backend routes."""
     root = root.resolve()
     only_path = safe_join(root, only_file) if only_file is not None else None
@@ -252,9 +252,9 @@ def game_server(root: Path, *, only_file: str | None = None, embedded_assets: bo
             self.send_header("Content-Length", str(len(data)))
             self.send_header("Cache-Control", "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
-            connect_src = "'self' blob: data:" if embedded_assets or only_path is not None else "'self'"
+            # GLTFLoader fetches embedded GLB textures through blob: URLs; blob:/data: stay in-page.
             self.send_header("Content-Security-Policy", "sandbox allow-scripts allow-same-origin; default-src 'self' data: blob:; script-src 'self' 'unsafe-inline'; "
-                             f"style-src 'self' 'unsafe-inline'; connect-src {connect_src}; object-src 'none'; "
+                             "style-src 'self' 'unsafe-inline'; connect-src 'self' blob: data:; object-src 'none'; "
                              "frame-src 'none'; worker-src 'none'; base-uri 'none'; form-action 'none'")
             self.end_headers()
             with contextlib.suppress(OSError):

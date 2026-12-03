@@ -276,7 +276,7 @@ function restoreMeadow() {
 }
 
 // ---- 石灯 ----
-// 石灯台主体来自 Blender 导出的 assets/lantern.glb（底座、双柱、铜拱、横梁与风铃），水晶和光柱仍由代码生成以便点亮时变色。
+// 石灯台主体来自 Blender 导出的 assets/lantern.glb（底座、分段砌石双柱与符文槽、铜拱、横梁与风铃、苔团与碎石），水晶和光柱仍由代码生成以便点亮时变色。
 const CRYSTAL_Y = 2.74;
 async function buildLanterns() {
   const { scene: model } = await new GLTFLoader().loadAsync('./assets/lantern.glb');

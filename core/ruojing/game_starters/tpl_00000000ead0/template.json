@@ -40,7 +40,7 @@
     "project_name": "若境内置游戏模板",
     "version_id": "tpl_00000000ead0",
     "run_id": null,
-    "revision": "d38f732f4ab85ceb791d2d1f2e61ee2c10b6ea5b46941250f437022a59e53168",
+    "revision": "604a20ad7bf547d59c3b02cf698620f0391fe6950dbe298abcb3a07b280ed713",
     "accepted": false
   },
   "files": {
@@ -60,13 +60,17 @@
       "hash": "c755d6d8b30b0bf68b73f774c4a56d39d96847038d5fe9b2e1eac0c41d507809",
       "size": 486792
     },
+    "assets/lantern.glb": {
+      "hash": "e567bc0c91ba6ccf3b3cce421fa99088ad75602a0c296cb41621a1bffde9917d",
+      "size": 174076
+    },
     "assets/opening.webp": {
       "hash": "ca100a79bec4cf7dc5f475f2db5feee74c403c85468e8b74f5a85474421c0c27",
       "size": 349572
     },
     "index.html": {
-      "hash": "e6a100e5fa1289c0d2d7cb3d171cecfaf59081b3258a71aec576052ca6eb5246",
-      "size": 7536
+      "hash": "a912195fbee0153c3970eeb62e914d1aceec5034b3738409ad952bcc1e339a1f",
+      "size": 7527
     },
     "src/audio.js": {
       "hash": "c8791962d1a58aa3fb5f4b37a21c786cc68ea179e5ac374b72063e5b0f974046",
@@ -89,8 +93,8 @@
       "size": 12436
     },
     "src/hero.js": {
-      "hash": "2fccffc8f210828ba871bcafcc9857b1a9a7fda5f4ee65e5396cdc7dbb4eac4e",
-      "size": 7091
+      "hash": "9d68a3d710395e543fac6fc6069043788503192611489e948cc34ef30fa8092c",
+      "size": 8974
     },
     "src/icons.js": {
       "hash": "e2773a021f876f9a357cb73c4a2d41617fd35fcb2920fb2d4e5f9dd3bdaba2ef",
@@ -101,8 +105,12 @@
       "size": 7032
     },
     "src/main.js": {
-      "hash": "37302258db48779f0a78fd2c0ddfcafea4f75112ced5f5592f552fc39ea73b93",
-      "size": 37434
+      "hash": "d24ee99d3acc662b92fddc8cfe9cede539f7287bee1a94899aac86c621604bc2",
+      "size": 37241
+    },
+    "src/occlusion.js": {
+      "hash": "4a67af40f99e022f0e1824de640ef7a3c04c0b05f4187cdcc48e2ad096dc91af",
+      "size": 3407
     },
     "src/post.js": {
       "hash": "d9f1c88259a84ca640320c2b78fdb5aba7c284027e82131181ff2e785f759144",
@@ -129,12 +137,12 @@
       "size": 3735
     },
     "src/wizard.js": {
-      "hash": "8fb15c30abf1761055b5ad1546ade96730286912aa75e68eda119a6f747f3aaa",
-      "size": 9409
+      "hash": "b82d079b737b9f39900e69cae67f3a339afa12e7ac70514f3089b6020e2db2a4",
+      "size": 16152
     },
     "style.css": {
-      "hash": "17d6a210bfbd1be79768c2e2bd1109dd8fe51cd88cfac91a048077c723383171",
-      "size": 38448
+      "hash": "cb600fa0fe1f8504a2a758dd2cbe3fdbfbd8f001d4144e0f7898d75839d1f55a",
+      "size": 41200
     },
     "vendor/ruojing-meadow-flora.js": {
       "hash": "e898d1c824e786d5bb7c5ee53cb46ff264f8f3ae4f19f4d7a8b73d4cee18256f",

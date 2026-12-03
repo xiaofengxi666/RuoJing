@@ -182,7 +182,7 @@ test('3D effects pose purely from time, loop seamlessly, end empty and vary by s
 test('Small Magic presets are selectable by source and keep the original game credit on export', () => {
   const adapted = EFFECTS_3D.filter(effect => effect.category === 'Small Magic')
   assert.deepEqual(adapted.map(effect => effect.id), [
-    'fire', 'wind', 'growth', 'explosion', 'tornado', 'time', 'colossus', 'lightning', 'ward', 'wall', 'dash',
+    'fire', 'growth', 'explosion', 'time',
   ].map(key => 'small-magic/' + key))
   for (const query of ['Small Magic', 'small-magic']) {
     assert.deepEqual(EFFECTS_3D.filter(effect => matchesEffectSearch(effect, query)), adapted)

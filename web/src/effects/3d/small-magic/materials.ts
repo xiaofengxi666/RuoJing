@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { clamp, type RGB } from '../../../effects-2d.ts'
-import { ground, RING, shader, tint, VARYINGS, type Effect3DModule } from '../../../effects-3d.ts'
+import { ground, RING, shader, tint, type Effect3DModule } from '../../../effects-3d.ts'
 
 // Caster-to-target effects need more room left of the ground anchor.
 export function frame(duration: number, palette: string[], layout: 'ground' | 'cast' = 'ground',
@@ -14,16 +14,7 @@ export const progress = (t: number, start: number, end: number) => clamp((t - st
 export const envelope = (t: number, start: number, peak: number, release: number, end: number) =>
   progress(t, start, peak) * (1 - progress(t, release, end))
 
-// The default vertex shader ignores instanceMatrix; InstancedMesh parts need this one.
-const INSTANCED_VERTEX = VARYINGS + /* glsl */`
-void main() {
-  vUv = uv; vPos = position;
-  vec4 mv = modelViewMatrix * instanceMatrix * vec4(position, 1.);
-  vNormal = normalMatrix * normal; vView = -mv.xyz;
-  gl_Position = projectionMatrix * mv;
-}`
-
-export function surface(colors: RGB[], seed: number, { instanced = false } = {}) {
+export function surface(colors: RGB[], seed: number) {
   return shader(`
     uniform vec3 uDark, uBody, uLight, uRim;
     uniform float uSeed;
@@ -33,7 +24,7 @@ export function surface(colors: RGB[], seed: number, { instanced = false } = {})
       vec3 c = facet(n, eye, uDark, uBody, uLight, uRim * .28, 90.);
       gl_FragColor = vec4(c * (.82 + .24 * grain), 1.);
     }`, { uDark: tint(colors[1]), uBody: tint(colors[3]), uLight: tint(colors[4]), uRim: tint(colors[5]), uSeed: seed },
-  { blend: 'solid', side: THREE.DoubleSide, ...instanced ? { vertex: INSTANCED_VERTEX } : {} })
+  { blend: 'solid', side: THREE.DoubleSide })
 }
 
 export function shockwave(colors: RGB[]) {
@@ -101,30 +92,4 @@ export function dial(colors: RGB[], sides: number, seed: number) {
     mesh.material.uniforms.uTurn.value = seed + turn
     mesh.material.uniforms.uAlpha.value = alpha
   } }
-}
-
-// A tapering strip rolled along a curve. The width and bright spine are carried
-// by the geometry so the same trails are visible from a moving arena camera.
-export function ribbon(sample: (u: number) => THREE.Vector3, across: (u: number) => THREE.Vector3,
-  colors: RGB[], segments = 48) {
-  const positions: number[] = [], coords: number[] = [], indices: number[] = []
-  for (let i = 0; i <= segments; i++) {
-    const u = i / segments, p = sample(u), w = across(u).multiplyScalar(.12 + .88 * Math.sin(Math.PI * u) ** .65)
-    positions.push(p.x - w.x, p.y - w.y, p.z - w.z, p.x + w.x, p.y + w.y, p.z + w.z)
-    coords.push(u, 0, u, 1)
-    const k = i * 2
-    if (i < segments) indices.push(k, k + 2, k + 1, k + 1, k + 2, k + 3)
-  }
-  const geo = new THREE.BufferGeometry()
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
-  geo.setAttribute('uv', new THREE.Float32BufferAttribute(coords, 2))
-  geo.setIndex(indices); geo.computeVertexNormals()
-  return new THREE.Mesh(geo, shader(`
-    uniform vec3 uColor, uHot; uniform float uAlpha;
-    void main() {
-      float d = abs(2. * vUv.y - 1.);
-      float spine = 1. - smoothstep(.04, .42, d);
-      float ends = smoothstep(0., .12, vUv.x) * (1. - smoothstep(.86, 1., vUv.x));
-      gl_FragColor = vec4(mix(uColor, uHot, spine), ends * (1. - d * d) * uAlpha);
-    }`, { uColor: tint(colors[3]), uHot: tint(colors[6]), uAlpha: 1 }, { side: THREE.DoubleSide }))
 }

@@ -93,7 +93,7 @@ def test_playtest_origin_cannot_read_creator_files_or_accept_writes(tmp_path):
         page = client.get(origin)
         assert page.status_code == 200
         assert "sandbox" in page.headers["content-security-policy"]
-        assert "connect-src 'self'" in page.headers["content-security-policy"]
+        assert "connect-src 'self' blob: data:;" in page.headers["content-security-policy"]
         assert client.get(origin + "/api/settings").status_code == 404
         assert client.get(origin + "/%2e%2e/settings.json").status_code == 404
         assert client.put(origin + "/index.html", content="bad").status_code == 501

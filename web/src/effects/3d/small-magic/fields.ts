@@ -1,9 +1,8 @@
 import * as THREE from 'three'
 import { outCubic, ramp, random } from '../../../effects-2d.ts'
 import { Glows, ground, lerp, NOISE, seedOffset, shader, Streaks, TAU, tint, VARYINGS, type Effect3DModule, type V3 } from '../../../effects-3d.ts'
-import galeTornado from '../gale-tornado.ts'
 import { flameColors } from './elements.ts'
-import { dial, envelope, frame, progress, shockwave, surface } from './materials.ts'
+import { dial, envelope, frame, progress, shockwave } from './materials.ts'
 
 const eruption = .86
 export const explosion: Effect3DModule = {
@@ -356,87 +355,6 @@ export const singularity: Effect3DModule = {
         flash.add(...head, m.size * 2.5, C[heat < .32 ? 5 : 4], opacity * .8)
       }
       flash.end(); jets.end()
-    } }
-  },
-}
-
-const STORM_CLOUD = /* glsl */`
-uniform vec3 uShade, uLight;
-uniform float uTime, uAlpha, uSeed;
-void main() {
-  vec2 p = vUv * 2. - 1.;
-  float radius = length(p), angle = atan(p.y, p.x) - uTime * 2.4;
-  float twist = angle + 2.8 * radius;
-  float cloud = fbm3(vec3(vec2(cos(twist), sin(twist)) * (1.6 + 2.5 * radius), 6. * radius + uSeed));
-  float streak = .5 + .5 * cos(16. * radius + 2. * angle + 2.8 * cloud);
-  float edge = 1. - smoothstep(.52, .99, radius + .29 * (cloud - .52));
-  float volume = edge * smoothstep(.17, .68, cloud);
-  float threads = smoothstep(.68, .94, streak) * volume;
-  gl_FragColor = vec4(mix(uShade, uLight, .27 * cloud + .68 * threads), uAlpha * min(1., volume + .45 * threads));
-}`
-
-export const tornado: Effect3DModule = {
-  meta: frame(3, ['#1d283b', '#35435a', '#52627b', '#71829c', '#9faec2', '#cad6e2', '#f1f7fb'], 'ground',
-    { hits: [{ at: .76, power: .45 }, { at: 1.28, power: .45 }, { at: 1.8, power: .5 }], unit: 36 }),
-  build({ palette, seed }) {
-    const root = new THREE.Group(), C = ramp(palette), rng = random(seed)
-    const funnel = galeTornado.build({ palette, seed }), gravel = new THREE.Group()
-    const cloud = new THREE.Mesh(ground(2.67), shader(STORM_CLOUD, {
-      uShade: tint(C[1]), uLight: tint(C[5]), uTime: 0, uAlpha: 0, uSeed: seedOffset(seed),
-    }, { side: THREE.DoubleSide, blend: 'alpha' }))
-    cloud.position.y = 3.77
-    cloud.rotation.x = .24
-    funnel.root.add(cloud)
-    const dust = new Glows(48, { blend: 'alpha', shape: 'puff' })
-    dust.points.renderOrder = 5
-    const spirals = Array.from({ length: 48 }, () => ({ angle: rng.range(0, TAU), start: rng.next(), radius: rng.range(.6, 1.3), size: rng.range(.31, .66) }))
-    const rock = new THREE.DodecahedronGeometry(1), mat = surface(C, seedOffset(seed))
-    const stones = Array.from({ length: 15 }, () => {
-      const mesh = new THREE.Mesh(rock, mat); gravel.add(mesh)
-      return { mesh, start: rng.next(), a: rng.range(0, TAU), radius: rng.range(.45, 1.1), size: rng.range(.045, .12) }
-    })
-    const floor = new THREE.Mesh(ground(2.27), shader(`
-      uniform vec3 uSilt, uLight; uniform float uTime, uAlpha, uSeed;
-      void main() {
-        vec2 p = vUv * 2. - 1.;
-        float r = length(p), a = atan(p.y,p.x) + r * 8. - uTime * 6.;
-        float n = fbm3(vec3(cos(a)*2.8, sin(a)*2.8, r*10. + uSeed));
-        float rim = smoothstep(.16, .43, r) * (1. - smoothstep(.48, .95, r + .35 * (n - .5)));
-        gl_FragColor = vec4(mix(uSilt, uLight, .76 * n), rim * smoothstep(.19, .76, n) * uAlpha);
-      }`, { uSilt: tint(C[1]), uLight: tint(C[4]), uTime: 0, uAlpha: 0, uSeed: seedOffset(seed) }, { blend: 'alpha' }))
-    root.add(floor, funnel.root, gravel, dust.points)
-    return { root, update(t) {
-      root.visible = t < tornado.meta.duration
-      const drop = outCubic(progress(t, 0, .72)), lift = progress(t, 2.15, 3)
-      const h = (.14 + .86 * drop) * (1 - .92 * lift), w = .33 + .67 * drop - lift * .59
-      funnel.root.position.set(-.55 + t * .26, 3.42 * (1 - drop) + 2.9 * lift, .06 * Math.sin(t * 3))
-      funnel.root.rotation.z = .16 * Math.sin(t * 2.2)
-      funnel.root.scale.set(w, h, w); funnel.update(t)
-      const cloudAlpha = envelope(t, .13, .66, 2.05, 2.81)
-      cloud.visible = cloudAlpha > .002
-      cloud.material.uniforms.uTime.value = t
-      cloud.material.uniforms.uAlpha.value = cloudAlpha * .86
-      gravel.position.copy(funnel.root.position)
-      const closeToGround = drop ** 3 * (1 - progress(t, 2.1, 2.93))
-      floor.position.set(gravel.position.x, .023, gravel.position.z)
-      floor.material.uniforms.uAlpha.value = closeToGround * .84
-      floor.material.uniforms.uTime.value = t
-      floor.visible = closeToGround > .002
-      for (const s of stones) {
-        const u = (t * .65 + s.start) % 1, a = s.a + t * 6.2 + u
-        const r = w * (.5 + 1.4 * u) * s.radius, size = s.size * Math.sin(Math.PI * u) * drop * (1 - lift)
-        s.mesh.visible = size > .001
-        s.mesh.position.set(Math.cos(a) * r, u * 2.8 * h, Math.sin(a) * r)
-        s.mesh.scale.set(size, size * .7, size * .8); s.mesh.rotation.set(a, u * 5, t * 4)
-      }
-      dust.begin()
-      for (const p of spirals) {
-        const u = (t * .82 + p.start) % 1
-        const angle = p.angle + t * 5 + u * 2.4, r = p.radius * (1.61 - u * .92)
-        dust.add(gravel.position.x + Math.cos(angle) * r, .09 + 1.29 * u ** 2, gravel.position.z + Math.sin(angle) * r,
-          p.size * (.75 + .72 * u), C[u < .45 ? 3 : 5], .35 * Math.sin(Math.PI * u) * closeToGround)
-      }
-      dust.end()
     } }
   },
 }

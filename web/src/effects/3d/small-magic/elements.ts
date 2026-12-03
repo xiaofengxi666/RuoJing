@@ -1,10 +1,9 @@
 import * as THREE from 'three'
 import { clamp, outCubic, ramp, random } from '../../../effects-2d.ts'
 import { CASTER, Glows, ground, lerp, NOISE, seedOffset, shader, Streaks, TAU, tint, VARYINGS, type Effect3DModule, type V3 } from '../../../effects-3d.ts'
-import { envelope, frame, progress, ribbon, scorch, shockwave, surface } from './materials.ts'
+import { envelope, frame, progress, scorch, shockwave, surface } from './materials.ts'
 
 export const flameColors = ['#231823', '#513030', '#9c321e', '#ed561d', '#ff9029', '#ffcf63', '#fff2c6']
-const air = ['#263738', '#3e5955', '#70948a', '#9cbdae', '#b9decb', '#dffff0', '#f8ffed']
 const green = ['#152f24', '#2c5942', '#4d8951', '#73b74c', '#a7dd58', '#f7d983', '#fff8db']
 
 const FLAME_VERTEX = VARYINGS + NOISE + /* glsl */`
@@ -144,84 +143,6 @@ export const fire: Effect3DModule = {
           C[1], .33 * Math.sin(Math.PI * smokeAge))
       }
       impact.end(); sparks.end(); smoke.end()
-    } }
-  },
-}
-
-export const wind: Effect3DModule = {
-  meta: frame(1.45, air, 'cast', { hits: [{ at: .78, power: .65 }] }),
-  build({ palette, seed }) {
-    const root = new THREE.Group(), C = ramp(palette), rng = random(seed)
-    const gust = new THREE.Group()
-    const bands = Array.from({ length: 3 }, (_, i) => {
-      const setback = i * .31
-      const band = ribbon(u => {
-        const z = 2 * u - 1, crest = 1 - z * z
-        return new THREE.Vector3(.39 * crest - .57 * Math.abs(z) - setback,
-          .24 + (.55 - .16 * i) * crest + .065 * Math.sin(TAU * u + i), z * (1 + .08 * i))
-      }, u => new THREE.Vector3(.14 + .08 * Math.sin(Math.PI * u), .08, .01), C)
-      band.renderOrder = i + 1
-      gust.add(band); return band
-    })
-    const lines = new Streaks(43, { blend: 'alpha' })
-    const streamers = Array.from({ length: 43 }, () => ({
-      lane: rng.range(-1, 1), trail: rng.range(.06, 1.83), length: rng.range(.35, 1.31),
-      altitude: rng.range(.02, .82), phase: rng.range(0, TAU), width: rng.range(.026, .066),
-    }))
-    const leaf = new THREE.CircleGeometry(1, 4).rotateZ(Math.PI / 4)
-    const leafMaterial = shader(`
-      varying vec3 vLeafColor;
-      uniform float uOpacity;
-      void main() {
-        float vein = 1. - smoothstep(.017, .11, abs(vUv.y - .5));
-        gl_FragColor = vec4(vLeafColor * (.77 + .23 * vUv.x + .21 * vein), uOpacity);
-      }`, { uOpacity: 0 }, { side: THREE.DoubleSide, blend: 'alpha', vertex: VARYINGS + `
-      varying vec3 vLeafColor;
-      void main() {
-        vUv = uv;
-        vLeafColor = instanceColor;
-        gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.);
-      }` })
-    const leaves = new THREE.InstancedMesh(leaf, leafMaterial, 42)
-    leaves.frustumCulled = false
-    leaves.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
-    const leafPose = new THREE.Object3D()
-    const seeds = Array.from({ length: leaves.count }, (_, i) => {
-      const [r, g, b] = C[2 + i % 3]
-      leaves.setColorAt(i, new THREE.Color(r / 255, g / 255, b / 255))
-      return { lane: rng.range(-1.1, 1.1), lag: rng.range(.03, 1.03), phase: rng.range(0, TAU), size: rng.range(.036, .1) }
-    })
-    root.add(gust, lines.mesh, leaves)
-    return { root, update(t) {
-      root.visible = t < wind.meta.duration
-      const travel = progress(t, .1, 1.28), strength = envelope(t, 0, .27, .84, 1.44)
-      const x = lerp(CASTER[0] + .26, 1.48, travel ** .72), width = .28 + 1.52 * outCubic(travel)
-      const height = .65 + .35 * Math.sin(travel * Math.PI)
-      gust.position.set(x, .07, 0)
-      gust.scale.set(.48 + .65 * outCubic(travel), height, width)
-      for (const [i, band] of bands.entries()) band.material.uniforms.uAlpha.value = strength * (.72 - .15 * i)
-      lines.begin()
-      for (const line of streamers) {
-        const undulate = Math.sin(line.phase + t * 11 + line.lane * 4)
-        const lag = line.trail * (.28 + .72 * travel), z = line.lane * width + .16 * undulate * travel
-        const y = .14 + line.altitude * height + .14 * undulate * (1 - travel)
-        const leading = x - lag - .48 * line.lane ** 2
-        const length = line.length * (.22 + .78 * travel)
-        lines.add([leading, y, z], [leading - length, y * .54, z + .61 * line.lane * travel],
-          line.width, C[line.altitude < .34 ? 4 : 6], strength * (.74 + .24 * undulate))
-      }
-      lines.end()
-      leafMaterial.uniforms.uOpacity.value = .94 * strength
-      for (const [i, m] of seeds.entries()) {
-        const curl = m.phase + t * (8 + 2 * m.lag), spread = width * m.lane
-        const size = m.size * strength
-        leafPose.position.set(x - m.lag * (1.2 + travel), .18 + (.54 + .41 * Math.sin(curl)) * height, spread + .2 * Math.cos(curl))
-        leafPose.rotation.set(curl, m.phase - 3 * t, curl * .66)
-        leafPose.scale.set(size * 1.7, size, 1)
-        leafPose.updateMatrix()
-        leaves.setMatrixAt(i, leafPose.matrix)
-      }
-      leaves.instanceMatrix.needsUpdate = true
     } }
   },
 }
