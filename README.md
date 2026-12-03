@@ -66,8 +66,6 @@
 
 源码版本为 **0.4.2**。该版本新增[生态开发工作台](docs/ecosystem-development.md)，支持从已有项目提炼 Skill、专家预设与插件；项目「专家团」支持[多个聊天与上下文续接](docs/project-conversations.md)。首页星灵、全窗口 3D 工作台、像素特效与六项内置制作 Skill 继续保留。[完整更新记录](CHANGELOG.md)
 
-openJiuwen 智能体创意大赛的演示文稿、架构图、技术方案、创意亮点、素材来源和实测参考已按初赛提交要求分为六个文件夹。[初赛材料](docs/contest/openjiuwen/)
-
 **0.4.2 首页布局重建 · 2026-11-09**
 
 首页右侧星灵缩小并下移，调整桌面与平板布局中的留白。版本保持 0.4.2，新的 Windows x64 安装包与验证范围见 [本次重建记录](docs/evidence/rebuild-0.4.2-20261109-185135.md)。

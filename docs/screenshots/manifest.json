@@ -4,13 +4,6 @@
   "note": "added_on 为收录日期，不表示截图采集日期；图片未裁剪、重绘或改变像素。",
   "images": [
     {
-      "file": "ui-home.png",
-      "description": "创作首页",
-      "width": 2549,
-      "height": 1403,
-      "sha256": "086e58bc175f806e0a8b76b4487e70dfecf0ec6449aa5d5e849dbdc13d7ec9bb"
-    },
-    {
       "file": "ui-team.png",
       "description": "项目专家团",
       "width": 2549,
