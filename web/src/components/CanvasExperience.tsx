@@ -26,7 +26,8 @@ const finite = (input: string) => input.trim() ? Number(input) : NaN
 const percent = (value: number) => `${fmt(value)}%`
 const time = (value: number | null | undefined) => value == null ? '—' : `${fmt(value)} 秒`
 const propertyKey = (p: State['properties'][number]) => `${p.path}:${p.target}`
-const lossLabel = (goal: Goal) => goal.loss_event === 'death' ? '玩家死亡' : '失败结算'
+const STRATEGY_NAMES: Record<string, string> = { seek: '寻路', random: '随机', idle: '静止' }
+const lossLabel = (goal: Goal, rules = false) => goal.loss_event === 'death' ? (rules ? '首次受挫' : '玩家死亡') : '失败结算'
 
 function validGoal(goal: Goal) {
   const firstSeed = goal.first_seed ?? 1
@@ -78,7 +79,7 @@ export default function CanvasExperience({ pid, sourceState, sourcePending, desi
     api.canvasExperience(pid).then(data => {
       if (!live) return
       setLoaded({ data, at: sourceState })
-      if (!dirty.current) setGoal(data.goal ?? INITIAL)
+      if (!dirty.current) setGoal(data.goal ?? { ...INITIAL, strategy: data.strategies?.[0] ?? INITIAL.strategy })
     }).catch(e => { if (live) setLoadError(errMsg(e)) })
     return () => { live = false }
   }, [pid, sourceState, open, busy, refresh])
@@ -139,7 +140,9 @@ export default function CanvasExperience({ pid, sourceState, sourcePending, desi
     finally { setBusy(null) }
   }
 
-  const goalValid = validGoal(goal)
+  const rules = state?.runtime === 'rules'
+  const strategies = state?.strategies ?? []
+  const goalValid = validGoal(goal) && strategies.includes(goal.strategy)
   const ready = current && goalValid && !busy && !sourcePending
   const last = goal.points.at(-1)!
   return <details ref={details} className="cv-balance cv-experience" onToggle={e => setOpen(e.currentTarget.open)}>
@@ -148,32 +151,35 @@ export default function CanvasExperience({ pid, sourceState, sourcePending, desi
       {loadError && <div role="alert" className="cv-workbench-error">{loadError} <button className="btn" onClick={() => setRefresh(n => n + 1)}>重试</button></div>}
       {!state && !loadError && <p role="status" className="cv-hint">正在读取体验目标…</p>}
       {state && <>
+        {state.detail && <p role="alert" className="cv-workbench-error">{state.detail}</p>}
+        {rules && <p className="cv-hint">用 playtests/bots.js 在 src/rules.js 上批量试玩，时间按 bots.secondsPerAction 折算；调参只改 src/rules.json。</p>}
         <fieldset disabled={!!busy} className="cv-experience-fields">
           <div className="cv-experience-pair">
-            <label>输入策略 <select value={goal.strategy} onChange={e => editGoal({ strategy: e.target.value as Goal['strategy'] })}>
-              <option value="seek">寻路</option><option value="random">随机</option><option value="idle">静止</option>
+            <label>{rules ? '试玩策略' : '输入策略'} <select value={goal.strategy} onChange={e => editGoal({ strategy: e.target.value })}>
+              {!strategies.includes(goal.strategy) && <option value={goal.strategy}>{goal.strategy}（不可用）</option>}
+              {strategies.map(name => <option key={name} value={name}>{STRATEGY_NAMES[name] ?? name}</option>)}
             </select></label>
             <label>失败事件 <select value={goal.loss_event ?? 'lose'} onChange={e => editGoal({ loss_event: e.target.value as Goal['loss_event'] })}>
-              <option value="lose">失败结算</option><option value="death">玩家死亡</option>
+              <option value="lose">失败结算</option><option value="death">{rules ? '首次受挫' : '玩家死亡'}</option>
             </select></label>
             <label>首次奖励状态 <input value={goal.reward_state} maxLength={120} onChange={e => editGoal({ reward_state: e.target.value })} /></label>
             <label>每组种子数 <input type="number" min={1} max={20} value={goal.seeds || ''} onChange={e => editGoal({ seeds: e.target.valueAsNumber })} /></label>
           </div>
           <div className="cv-experience-plots">
             <Curve title="首次奖励累计比例" metric="reward" points={goal.points} series={comparing ? series : []} edit={busy ? undefined : editPoint} />
-            <Curve title={`${lossLabel(goal)}累计比例`} metric="loss" points={goal.points} series={comparing ? series : []} edit={busy ? undefined : editPoint} />
+            <Curve title={`${lossLabel(goal, rules)}累计比例`} metric="loss" points={goal.points} series={comparing ? series : []} edit={busy ? undefined : editPoint} />
           </div>
           <div className="cv-experience-legend"><span data-series="target">目标区间</span>
             {comparing && series.filter(s => s.sample.points?.length).map(s => <span key={s.style} data-series={s.style}>{s.label}</span>)}
           </div>
           <table className="cv-experience-targets">
-            <thead><tr><th scope="col">时间（秒）</th><th scope="col">奖励 %</th><th scope="col">{lossLabel(goal)} %</th><th scope="col"><span className="cv-experience-sr">删除</span></th></tr></thead>
+            <thead><tr><th scope="col">时间（秒）</th><th scope="col">奖励 %</th><th scope="col">{lossLabel(goal, rules)} %</th><th scope="col"><span className="cv-experience-sr">删除</span></th></tr></thead>
             <tbody>{goal.points.map((point, index) => <tr key={index}>
               <td><EditNumber label={`目标 ${index + 1} 时间`} value={point.seconds} min={0.001} max={600} onChange={seconds => editPoint(index, { seconds })} /></td>
               <td><div className="cv-experience-range">{(['reward_min', 'reward_max'] as const).map((key, i) => <EditNumber key={key}
                 label={`目标 ${index + 1} 奖励${i ? '上限' : '下限'}`} value={point[key]} min={0} max={100} onChange={value => editPoint(index, { [key]: value })} />)}</div></td>
               <td><div className="cv-experience-range">{(['loss_min', 'loss_max'] as const).map((key, i) => <EditNumber key={key}
-                label={`目标 ${index + 1} ${lossLabel(goal)}${i ? '上限' : '下限'}`} value={point[key]} min={0} max={100} onChange={value => editPoint(index, { [key]: value })} />)}</div></td>
+                label={`目标 ${index + 1} ${lossLabel(goal, rules)}${i ? '上限' : '下限'}`} value={point[key]} min={0} max={100} onChange={value => editPoint(index, { [key]: value })} />)}</div></td>
               <td><button className="btn cv-experience-icon" aria-label={`删除时间点 ${index + 1}`} title="删除时间点" disabled={goal.points.length === 1}
                 onClick={() => editGoal({ points: goal.points.filter((_, i) => i !== index) })}><Trash2 size={13} /></button></td>
             </tr>)}</tbody>
@@ -183,7 +189,7 @@ export default function CanvasExperience({ pid, sourceState, sourcePending, desi
             <button className="btn" disabled={!current || !goalValid || !dirty.current} onClick={() => void execute('save')}><Save size={14} />保存目标</button>
             <button className="btn" disabled={!ready} onClick={() => void execute('measure')}><Play size={14} />测量当前版本</button>
           </div>
-          {!goalValid && <p role="status" className="cv-hint">填写奖励状态和种子数，时间须递增，比例下限须小于或等于上限。</p>}
+          {!goalValid && <p role="status" className="cv-hint">选择可用的策略，填写奖励状态和种子数，时间须递增，比例下限须小于或等于上限。</p>}
 
           <details className="cv-experience-search">
             <summary>自动调参</summary>

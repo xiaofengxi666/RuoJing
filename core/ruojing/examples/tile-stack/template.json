@@ -21,7 +21,7 @@
     "version_id": "tile-stack",
     "run_id": null,
     "accepted": false,
-    "revision": "25d8468cbf0fd7c8c13b92ff390573e18291b1014f0fbb1b08669df66a0a0f75"
+    "revision": "6d86d830b60cb1561781b60f028cda8359c29fa3c4f03759f6dcee3a18934ed8"
   },
   "skills": [],
   "example": {
@@ -45,16 +45,16 @@
       "size": 184
     },
     "playtests/bots.js": {
-      "hash": "8732e37afd3aa5cdfc2b95c6814bd9bc642cfa64c26c01cde4ded251c48818eb",
-      "size": 3222
+      "hash": "8cc95153955f21af8e1e43fcb81fcc6ef4ea70507778f03ef3f6c445b577694d",
+      "size": 3568
     },
     "playtests/rules.json": {
       "hash": "0c1deb0caf03da1638643d831de744ec2ea02dd606ebd9526fb02d6adde850ba",
       "size": 13825
     },
     "README.md": {
-      "hash": "e3f382ffdaac00d39fd84e6658ddb1d4a406302fda0041fe6c8e7ba96a2bfb49",
-      "size": 1609
+      "hash": "345b307356b519fdcdaa2e8033bf9ead7dcd792e484d1dd4e3481c2d15e53dcb",
+      "size": 1823
     },
     "src/audio.js": {
       "hash": "4d7c6330ea400adddf519d04b05a5bdcd92a2556ab9f26b9c27405b024a83ec7",

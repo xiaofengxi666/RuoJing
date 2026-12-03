@@ -51,7 +51,7 @@ export default function CanvasInspector(props: Props) {
     } catch (e) { setError(errMsg(e)) } finally { setBusy(false) }
   }
   return <div className="cv-workbench cv-inspector">
-    {project.engine === 'dsl' && <CanvasExperience key={`experience:${project.id}`} pid={project.id} sourceState={props.sourceState}
+    {(project.engine === 'dsl' || project.engine === 'web') && <CanvasExperience key={`experience:${project.id}`} pid={project.id} sourceState={props.sourceState}
       sourcePending={props.sourcePending} designPending={props.designPending} openRequest={props.experienceRequest} />}
     {project.engine === 'dsl' && <CanvasBalance key={project.id} pid={project.id} doc={doc} node={node}
       sourceState={props.sourceState} designPending={props.designPending} openRequest={props.balanceRequest} locate={locate} />}

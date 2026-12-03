@@ -86,5 +86,10 @@
     return null
   }
 
-  return { chooseAction, outcome }
+  // 体验曲线用：每次点牌按 2 秒计，首次卡槽塞满记为首次受挫。
+  function death(state, before) {
+    return state.phase === 'lost' && before.phase !== 'lost'
+  }
+
+  return { chooseAction, outcome, death, profiles: ['novice', 'skilled'], secondsPerAction: 2 }
 })()

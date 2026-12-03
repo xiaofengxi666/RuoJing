@@ -1,5 +1,7 @@
-"""Evaluate time-indexed experience goals on isolated DSL builds."""
+"""Evaluate time-indexed experience goals on isolated DSL builds or Web rule modules."""
+import json
 import math
+import re
 import tempfile
 from contextlib import closing
 from fractions import Fraction
@@ -10,7 +12,11 @@ from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError,
 
 from . import dsl_properties
 from .runtime.rollout import RunLease
+from .rule_batch import BOT_FILE, MAX_SAFE_INTEGER
 from .storage import FileConflictError, _write_json, new_id
+from .web_rules import RULE_CONFIG, read_rule_file, read_rules, run_rule_worker
+
+DSL_STRATEGIES = ("idle", "random", "seek")
 
 
 class ExperienceModel(BaseModel):
@@ -36,7 +42,8 @@ class ExperiencePoint(ExperienceModel):
 
 
 class ExperienceGoal(ExperienceModel):
-    strategy: Literal["idle", "random", "seek"]
+    # DSL 工程使用内置的 idle/random/seek；Web 规则游戏使用 playtests/bots.js 导出的 profiles。
+    strategy: str = Field(pattern=r"^[A-Za-z_][A-Za-z0-9_-]{0,39}$")
     reward_state: str = Field(min_length=1, max_length=120, pattern=r"^[A-Za-z_一-鿿][A-Za-z_0-9一-鿿]*$")
     loss_event: Literal["lose", "death"] = "lose"
     points: list[ExperiencePoint] = Field(min_length=1, max_length=12)
@@ -130,6 +137,9 @@ class ExperienceProperty(ExperienceModel):
 
 class ExperienceState(ExperienceModel):
     source_revision: Revision
+    runtime: Literal["dsl", "rules"] = "dsl"
+    strategies: list[str] = Field(default_factory=lambda: list(DSL_STRATEGIES))
+    detail: str = ""
     properties: list[ExperienceProperty]
     goal: ExperienceGoal | None
     report: ExperienceReport | None
@@ -204,6 +214,10 @@ async def sample(engine, root, goal, first_seed):
 
 
 async def run(storage, engine, pid, body):
+    if is_rules(storage, pid):
+        return await run_rules(storage, pid, body)
+    if body.goal.strategy not in DSL_STRATEGIES:
+        raise ValueError("DSL 工程的输入策略只能是 idle、random 或 seek")
     goal, grid, revision = body.goal, body.parameter, body.expected_source_revision
     with closing(RunLease(storage.project_dir(pid) / "runtime" / "canvas-experience")):
         with storage._lock:
@@ -242,6 +256,125 @@ async def run(storage, engine, pid, body):
             holdout = await sample(engine, root, goal, goal.first_seed + goal.seeds) if best.distance is not None else None
         with storage._lock:
             require_revision(storage, pid, revision)
+            report = ExperienceReport(id=new_id("experience"), source_revision=revision,
+                candidate_revision=storage.source_revision(pid, replacements=replacements), goal=goal, parameter=grid,
+                baseline=baseline, best=best, best_value=best_value, holdout=holdout, trials=trials)
+            _save(storage, pid, SavedExperience(goal=goal, report=report))
+        return report
+
+
+# ---- Web 规则游戏 ----------------------------------------------------------------------------------
+# 规则游戏把 src/rules.js 的 createState/step 当作环境，playtests/bots.js 提供策略与时间刻度。
+def is_rules(storage, pid):
+    return storage.get_project(pid)["engine"] == "web"
+
+
+def rule_inputs(storage, pid):
+    game = storage.game_dir(pid)
+    for name in ("src/rules.js", RULE_CONFIG, BOT_FILE):
+        if not (game / name).is_file():
+            raise ValueError(f"体验曲线需要 {name}：规则模块、数值配置和试玩策略缺一不可")
+    source, config = read_rules(game)
+    if not isinstance(config, dict):
+        raise ValueError(f"{RULE_CONFIG} 须是 JSON 对象")
+    return source, config, read_rule_file(game, BOT_FILE, 65536)
+
+
+def _numeric(value):
+    return type(value) in (int, float) and -MAX_SAFE_INTEGER <= value <= MAX_SAFE_INTEGER
+
+
+def rule_properties(config):
+    return [ExperienceProperty(path=RULE_CONFIG, target=key, value=value) for key, value in config.items()
+            if _numeric(value) and len(key) <= 200 and re.fullmatch(dsl_properties.TARGET, key)]
+
+
+def _typed(original, value):
+    return int(value) if isinstance(original, int) and float(value).is_integer() else value
+
+
+def config_bytes(config, name, value):
+    updated = {**config, name: _typed(config[name], value)}
+    return (json.dumps(updated, ensure_ascii=False, indent=2) + "\n").encode()
+
+
+def rule_candidate(storage, pid, grid, value):
+    """Rebuild the rules.json bytes a report was measured with; callers hold the storage lock."""
+    data, file_revision = storage.read_game_bytes_snapshot(pid, RULE_CONFIG)
+    config = json.loads(data.decode("utf-8-sig"))
+    if not isinstance(config, dict) or config.get(grid.target) != grid.expected or not _numeric(config[grid.target]):
+        raise FileConflictError("搜索参数的初值已改变，请重新测量")
+    return config_bytes(config, grid.target, value), file_revision
+
+
+async def rule_state(storage, pid):
+    with storage._lock:
+        revision = storage.source_revision(pid)
+        state = saved(storage, pid)
+        try:
+            _, config, bots = rule_inputs(storage, pid)
+        except ValueError as error:
+            return ExperienceState(source_revision=revision, runtime="rules", strategies=[], detail=str(error)[:1500],
+                                   properties=[], goal=state.goal, report=state.report)
+    try:
+        strategies, detail = (await run_rule_worker(dict(bots=bots), mode="describe"))["profiles"], ""
+    except ValueError as error:
+        strategies, detail = [], str(error)
+    with storage._lock:
+        if storage.source_revision(pid) != revision:
+            raise FileConflictError("读取体验目标期间源码已改变，请刷新")
+    return ExperienceState(source_revision=revision, runtime="rules", strategies=strategies, detail=detail[:1500],
+                           properties=rule_properties(config), goal=state.goal, report=state.report)
+
+
+def _rule_sample(goal, first_seed, case):
+    if "error" in case:
+        return ExperienceSample(status="unverified", first_seed=first_seed, detail=case["error"][:1500])
+    try:
+        episodes = TypeAdapter(list[ExperienceEpisode]).validate_python(case["episodes"])
+    except ValidationError:
+        return ExperienceSample(status="unverified", first_seed=first_seed, detail="规则执行器返回的对局记录无效")
+    return evaluate(goal, first_seed, episodes)
+
+
+async def _rule_cases(goal, inputs, candidates, first_seed):
+    source, config, bots = inputs
+    payload = dict(source=source, config=config, bots=bots, candidates=candidates, profile=goal.strategy,
+                   reward_state=goal.reward_state, loss_event=goal.loss_event, seconds=goal.points[-1].seconds,
+                   seeds=goal.seeds, first_seed=first_seed)
+    try:
+        cases = (await run_rule_worker(payload, mode="experience"))["cases"]
+    except ValueError as error:
+        cases = [dict(changes=change, error=str(error)) for change in candidates]
+    return [_rule_sample(goal, first_seed, case) for case in cases]
+
+
+async def run_rules(storage, pid, body):
+    goal, grid, revision = body.goal, body.parameter, body.expected_source_revision
+    with closing(RunLease(storage.project_dir(pid) / "runtime" / "canvas-experience")):
+        with storage._lock:
+            require_revision(storage, pid, revision)
+            inputs = rule_inputs(storage, pid)
+        config = inputs[1]
+        values = []
+        if grid:
+            if grid.file != RULE_CONFIG or not _numeric(config.get(grid.target)) or config[grid.target] != grid.expected:
+                raise FileConflictError("搜索参数的绑定或初值已改变，请重新读取工程")
+            values = [value for value in grid.values() if value != grid.expected]
+        candidates = [{}, *({grid.target: _typed(config[grid.target], value)} for value in values)]
+        baseline, *attempts = await _rule_cases(goal, inputs, candidates, goal.first_seed)
+        best, best_value, changes, trials = baseline, grid.expected if grid else None, {}, []
+        for value, change, attempt in zip(values, candidates[1:], attempts):
+            trials.append(ExperienceTrial(value=value, status=attempt.status, distance=attempt.distance,
+                                          detail=attempt.detail))
+            if attempt.distance is not None and (best.distance is None or attempt.distance < best.distance):
+                best, best_value, changes = attempt, value, change
+        holdout = None
+        if best.distance is not None:
+            [holdout] = await _rule_cases(goal, inputs, [changes], goal.first_seed + goal.seeds)
+        with storage._lock:
+            require_revision(storage, pid, revision)
+            replacements = {RULE_CONFIG: config_bytes(config, grid.target, best_value)} if changes else {}
             report = ExperienceReport(id=new_id("experience"), source_revision=revision,
                 candidate_revision=storage.source_revision(pid, replacements=replacements), goal=goal, parameter=grid,
                 baseline=baseline, best=best, best_value=best_value, holdout=holdout, trials=trials)

@@ -539,9 +539,21 @@ async def run_balance(request: Request, pid: str, body: BalanceIn) -> CanvasBala
         raise HTTPException(422, str(error)) from None
 
 
+def _experience_storage(request, pid):
+    storage = _storage(request, pid)
+    if storage.get_project(pid)["engine"] not in {"dsl", "web"}:
+        raise HTTPException(422, "体验曲线适用于 DSL 工程和带 src/rules.js 的 Web 规则游戏")
+    return storage
+
+
 @router.get("/experience")
 async def experience_state(request: Request, pid: str) -> ExperienceState:
-    storage = _balance_storage(request, pid)
+    storage = _experience_storage(request, pid)
+    if canvas_experience.is_rules(storage, pid):
+        try:
+            return await canvas_experience.rule_state(storage, pid)
+        except FileConflictError as error:
+            raise HTTPException(409, str(error)) from None
     revision = storage.source_revision(pid)
     properties = await _dsl_values(request.app.state.services, pid)
     with storage._lock:
@@ -554,7 +566,7 @@ async def experience_state(request: Request, pid: str) -> ExperienceState:
 
 @router.put("/experience")
 async def save_experience_goal(request: Request, pid: str, body: ExperienceGoal) -> ExperienceGoal:
-    storage = _balance_storage(request, pid)
+    storage = _experience_storage(request, pid)
     try:
         return await asyncio.to_thread(canvas_experience.save_goal, storage, pid, body)
     except RecoveryRequired as error:
@@ -563,11 +575,13 @@ async def save_experience_goal(request: Request, pid: str, body: ExperienceGoal)
 
 @router.post("/experience")
 async def measure_experience(request: Request, pid: str, body: ExperienceRunIn) -> ExperienceReport:
-    storage = _balance_storage(request, pid)
+    storage = _experience_storage(request, pid)
     try:
         return await canvas_experience.run(storage, request.app.state.services.engines["dsl"], pid, body)
     except (FileConflictError, RecoveryRequired) as error:
         raise HTTPException(409, str(error)) from None
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from None
     except ValueError as error:
         raise HTTPException(422, str(error)) from None
 
@@ -1269,7 +1283,7 @@ class CanvasApplyResult(Strict):
 
 @router.post("/experience/{report_id}/apply", response_model=CanvasApplyResult, response_model_exclude_unset=True)
 async def apply_experience(request: Request, pid: str, report_id: str):
-    storage = _balance_storage(request, pid)
+    storage = _experience_storage(request, pid)
     svc = request.app.state.services
     try:
         with (closing(RunLease(storage.project_dir(pid) / "runtime" / "canvas-experience")),
@@ -1283,7 +1297,10 @@ async def apply_experience(request: Request, pid: str, report_id: str):
                     or not report.holdout or report.holdout.status != "passed"):
                 raise ValueError("请先获得搜索和独立复验均达标的参数改动")
             result = dict(results=[], files=[], version_id=None)
-            if storage.source_revision(pid) != report.candidate_revision:
+            if canvas_experience.is_rules(storage, pid):
+                if storage.source_revision(pid) != report.candidate_revision:
+                    result = _apply_rule_config(storage, pid, report)
+            elif storage.source_revision(pid) != report.candidate_revision:
                 edit = dict(path=grid.file, target=grid.target, expected=grid.expected, value=report.best_value)
                 plan = await dsl_properties.plan_edits(svc.engines["dsl"], storage, pid, [edit], report.source_revision)
                 with storage._lock:
@@ -1307,6 +1324,22 @@ async def apply_experience(request: Request, pid: str, report_id: str):
         raise HTTPException(409, str(error)) from None
     except ValueError as error:
         raise HTTPException(422, str(error)) from None
+
+
+def _apply_rule_config(storage, pid, report):
+    grid = report.parameter
+    with storage._lock:
+        canvas_experience.require_revision(storage, pid, report.source_revision)
+        data, file_revision = canvas_experience.rule_candidate(storage, pid, grid, report.best_value)
+        if storage.source_revision(pid, replacements={grid.file: data}) != report.candidate_revision:
+            raise FileConflictError("候选内容和独立复验版本不符，请重新搜索")
+        storage.write_game_bytes(pid, grid.file, data, expected_revision=file_revision)
+        storage.update_project(pid)
+    try:
+        version_id = storage.history.capture(pid, kind="canvas", label="应用体验曲线调参")["id"]
+    except Exception:  # noqa: BLE001 — 版本记录失败不影响已写入的数值
+        version_id = None
+    return dict(results=[dict(id="experience", ok=True)], files=[grid.file], version_id=version_id)
 
 
 @router.post("/apply", response_model=CanvasApplyResult, response_model_exclude_unset=True)

@@ -5938,11 +5938,8 @@ export interface components {
             reward_state: string;
             /** Seeds */
             seeds: number;
-            /**
-             * Strategy
-             * @enum {string}
-             */
-            strategy: "idle" | "random" | "seek";
+            /** Strategy */
+            strategy: string;
         };
         /** ExperienceGrid */
         ExperienceGrid: {
@@ -6029,12 +6026,25 @@ export interface components {
         };
         /** ExperienceState */
         ExperienceState: {
+            /**
+             * Detail
+             * @default
+             */
+            detail?: string;
             goal: components["schemas"]["ExperienceGoal"] | null;
             /** Properties */
             properties: components["schemas"]["ExperienceProperty"][];
             report: components["schemas"]["ExperienceReport"] | null;
+            /**
+             * Runtime
+             * @default dsl
+             * @enum {string}
+             */
+            runtime?: "dsl" | "rules";
             /** Source Revision */
             source_revision: string;
+            /** Strategies */
+            strategies?: string[];
         };
         /** ExperienceTrial */
         ExperienceTrial: {

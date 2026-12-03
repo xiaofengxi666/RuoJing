@@ -1674,7 +1674,7 @@ function CanvasEditor({ project, initial, revision, onOpenProject }: EditorProps
   const projectActions = <>
     {project.engine === 'dsl' && <button disabled={!!busy} onClick={() => void extract(true)}><SlidersHorizontal size={14} />读取 DSL 数值</button>}
     {project.engine === 'dsl' && <button onClick={() => { setFocusMode(false); openPanel('inspect'); setBalanceRequest(n => n + 1) }}><Gamepad2 size={14} />平衡性试玩</button>}
-    {project.engine === 'dsl' && <button onClick={() => { setFocusMode(false); openPanel('inspect'); setExperienceRequest(n => n + 1) }}><ChartNoAxesCombined size={14} />体验曲线</button>}
+    {(project.engine === 'dsl' || project.engine === 'web') && <button onClick={() => { setFocusMode(false); openPanel('inspect'); setExperienceRequest(n => n + 1) }}><ChartNoAxesCombined size={14} />体验曲线</button>}
     {!!doc.nodes.length && (focusMode || mobileCommands) && <button disabled={!!busy} onClick={requestExtract}>
       {busy === 'extract' ? <LoaderCircle size={14} className="spin" /> : <Download size={14} />}从游戏读取</button>}
     <button className="cv-check-toolbar" disabled={checking || !doc.nodes.some(n => n.type !== 'note' && !isGenerationNode(n))} onClick={() => setCheckRequest(v => v + 1)}><ListChecks size={14} />{checking ? '正在检查…' : '检查画布'}</button>

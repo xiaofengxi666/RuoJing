@@ -3234,11 +3234,7 @@
             "type": "integer"
           },
           "strategy": {
-            "enum": [
-              "idle",
-              "random",
-              "seek"
-            ],
+            "pattern": "^[A-Za-z_][A-Za-z0-9_-]{0,39}$",
             "title": "Strategy",
             "type": "string"
           }
@@ -3530,6 +3526,11 @@
       "ExperienceState": {
         "additionalProperties": false,
         "properties": {
+          "detail": {
+            "default": "",
+            "title": "Detail",
+            "type": "string"
+          },
           "goal": {
             "anyOf": [
               {
@@ -3557,10 +3558,26 @@
               }
             ]
           },
+          "runtime": {
+            "default": "dsl",
+            "enum": [
+              "dsl",
+              "rules"
+            ],
+            "title": "Runtime",
+            "type": "string"
+          },
           "source_revision": {
             "pattern": "^[a-f0-9]{64}$",
             "title": "Source Revision",
             "type": "string"
+          },
+          "strategies": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Strategies",
+            "type": "array"
           }
         },
         "required": [

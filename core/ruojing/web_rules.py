@@ -110,12 +110,13 @@ def read_rules(game: Path):
     return source, config
 
 
-async def run_rule_worker(payload: dict, *, batch: bool = False) -> dict:
+async def run_rule_worker(payload: dict, *, batch: bool = False, mode: str | None = None) -> dict:
     command = [sys.executable, "-I", "-B", str(Path(__file__).with_name("rule_worker.py"))]
-    if batch:
-        command.append("--batch")
+    mode = mode or ("batch" if batch else None)
+    if mode:
+        command.append("--" + mode)
     encoded = json.dumps(payload, allow_nan=False).encode()
-    code, output = await run_process(command, input=encoded, timeout=90 if batch else 5)
+    code, output = await run_process(command, input=encoded, timeout=90 if mode else 5)
     if code:
         raise ValueError("规则执行器异常退出：" + output[-500:])
     result = json.loads(output)

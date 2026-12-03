@@ -11,7 +11,7 @@
 ## 复用到其他游戏
 
 - `src/rules.js` 是纯规则，浏览器和离线模拟器共用。发牌时先随机出一条揭牌顺序，再按顺序三张一组分配花色，所以每一局都有解。难度来自牌堆高度、花色数量和卡槽容量。
-- `src/rules.json` 的 `slotLimit` 控制卡槽容量，范围为 7–10。用 `playtest_cli solve` 可以按 `playtests/balance.json` 比较配置，建议差异由创作者确认后写入。
+- `src/rules.json` 的 `slotLimit` 控制卡槽容量，范围为 7–10。用 `playtest_cli solve` 可以按 `playtests/balance.json` 比较配置，建议差异由创作者确认后写入。画布的「体验曲线」也读取这份配置：`playtests/bots.js` 导出的 `profiles` 是可选策略，`secondsPerAction` 把一次操作折算成秒，`death` 标记首次卡槽塞满。
 - `LEVELS` 用 `grid()` 和 `pile()` 描述牌堆形状，改关卡只需要改这张表。
 - `src/main.js` 只负责画牌、动画和输入。被压住的牌变灰且不能点。
 

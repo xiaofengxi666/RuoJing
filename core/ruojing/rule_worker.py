@@ -1,6 +1,7 @@
 """Standalone QuickJS worker. The guest receives JSON and has no host callbacks."""
 import hashlib
 import json
+import math
 import sys
 
 import quickjs
@@ -69,7 +70,115 @@ _EPISODE = """
 """
 
 
-def load_rules(source, bots=None):
+# Experience episodes record when the reward state first rises and when bots.death first reports a
+# setback. Time is counted in logical actions; Python converts it with bots.secondsPerAction.
+_EXPERIENCE = """
+(create, step, snapshot, bots) => {
+  const {chooseAction, outcome, death} = bots;
+  if (typeof chooseAction !== 'function' || typeof outcome !== 'function')
+    throw Error('playtests/bots.js must provide chooseAction and outcome functions');
+  const {parse, stringify} = JSON;
+  const multiply = Math.imul;
+  return (seed, config, profile, maxSteps, rewardKey) => {
+    let rng = seed ^ 0x9e3779b9;
+    function random() {
+      rng = (multiply(rng, 1664525) + 1013904223) >>> 0;
+      return rng / 4294967296;
+    }
+    const read = view => {
+      const value = view !== null && typeof view === 'object' && Object.hasOwn(view, rewardKey) ? view[rewardKey] : null;
+      return typeof value === 'number' ? value : null;
+    };
+    let state = create(seed, parse(config));
+    let raw = snapshot(state);
+    let current = parse(raw);
+    let reward = read(current);
+    const rewardSeen = reward !== null;
+    let firstReward = null, firstDeath = null;
+    for (let steps = 0; ; steps++) {
+      const status = outcome(current, profile);
+      if (status !== 'win' && status !== 'lose' && status !== null) throw Error("outcome must return 'win', 'lose' or null");
+      if (status !== null || steps === maxSteps)
+        return stringify({outcome: status ?? 'unfinished', steps, firstReward, firstDeath, rewardSeen});
+      const action = chooseAction(parse(raw), profile, random);
+      state = step(state, typeof action === 'string' ? action : parse(snapshot(action)));
+      raw = snapshot(state);
+      const next = parse(raw);
+      const value = read(next);
+      if (firstReward === null && value !== null && reward !== null && value > reward) firstReward = steps + 1;
+      if (value !== null) reward = value;
+      if (firstDeath === null && typeof death === 'function' && death(parse(raw), current, profile) === true)
+        firstDeath = steps + 1;
+      current = next;
+    }
+  };
+}
+"""
+
+
+_DESCRIBE = """
+bots => {
+  const profiles = bots.profiles, spa = bots.secondsPerAction ?? 1;
+  return JSON.stringify({profiles: Array.isArray(profiles) ? profiles : null, secondsPerAction: spa,
+                         death: typeof bots.death === 'function'});
+}
+"""
+
+
+def describe_bots(bots):
+    ctx = quickjs.Context()
+    ctx.set_memory_limit(16 * 1024 * 1024)
+    ctx.set_time_limit(0.5)
+    info = json.loads(ctx.eval(_DESCRIBE)(ctx.eval(bots)))
+    profiles, spa = info["profiles"], info["secondsPerAction"]
+    if (not isinstance(profiles, list) or not 1 <= len(profiles) <= 8 or len(set(profiles)) != len(profiles)
+            or not all(isinstance(p, str) and 0 < len(p) <= 40 for p in profiles)):
+        raise ValueError("playtests/bots.js 需要导出 profiles：1–8 个不重复的策略名称")
+    if type(spa) not in (int, float) or not 0 < spa <= 60:
+        raise ValueError("bots.secondsPerAction 须是 (0, 60] 秒内的数字")
+    return dict(profiles=profiles, seconds_per_action=float(spa), death=info["death"])
+
+
+def experience(payload):
+    info = describe_bots(payload["bots"])
+    if payload["profile"] not in info["profiles"]:
+        raise ValueError(f"bots.js 的 profiles 中没有策略 {payload['profile']}")
+    if payload["loss_event"] == "death" and not info["death"]:
+        raise ValueError("失败事件选了首次受挫，但 playtests/bots.js 没有提供 death(state, before) 函数")
+    spa = info["seconds_per_action"]
+    max_steps = math.floor(payload["seconds"] / spa + 1e-9)
+    if max_steps < 1 or max_steps * payload["seeds"] * len(payload["candidates"]) > 2_000_000:
+        raise ValueError("体验曲线时长短于一次操作，或超出 200 万步的试玩预算")
+    cases = []
+    for changes in payload["candidates"]:
+        case = dict(changes=changes)
+        try:
+            run = load_rules(payload["source"], payload["bots"], _EXPERIENCE)
+            config = {**payload["config"], **changes} if changes else payload["config"]
+            encoded = json.dumps(config, allow_nan=False)
+            episodes = []
+            for index in range(payload["seeds"]):
+                seed = (payload["first_seed"] + index) & 0xffffffff
+                try:
+                    result = json.loads(run(seed, encoded, payload["profile"], max_steps, payload["reward_state"]))
+                except quickjs.JSException as error:
+                    raise ValueError(f"种子 {seed}：{error}") from error
+                if not result["rewardSeen"]:
+                    raise ValueError(f"规则初始状态没有数值字段 {payload['reward_state']}")
+                unfinished = result["outcome"] == "unfinished"
+                episodes.append(dict(
+                    seed=seed, outcome=result["outcome"],
+                    elapsed=payload["seconds"] if unfinished else result["steps"] * spa,
+                    firstReward=None if result["firstReward"] is None else result["firstReward"] * spa,
+                    firstDeath=None if result["firstDeath"] is None else result["firstDeath"] * spa))
+            case["episodes"] = episodes
+        except (ValueError, TypeError, quickjs.JSException) as error:
+            case["error"] = str(error)[:500]
+        cases.append(case)
+    return dict(cases=cases, seconds_per_action=spa)
+
+
+def load_rules(source, bots=None, episode=_EPISODE):
     ctx = quickjs.Context()
     ctx.set_memory_limit(32 * 1024 * 1024)
     ctx.set_max_stack_size(512 * 1024)
@@ -83,7 +192,7 @@ def load_rules(source, bots=None):
     create, step = ctx.eval("__bindRules[0]"), ctx.eval("__bindRules[1]")
     if bots is None:
         return ctx.eval(_REPLAY)(create, step, snapshot)
-    return ctx.eval(_EPISODE)(create, step, snapshot, ctx.eval(bots))
+    return ctx.eval(episode)(create, step, snapshot, ctx.eval(bots))
 
 
 def replay(advance, seed, config, route):
@@ -188,7 +297,9 @@ def batch(payload):
 if __name__ == "__main__":
     try:
         payload = json.load(sys.stdin.buffer)
-        result = {"cases": batch(payload)} if sys.argv[1:] == ["--batch"] else {"routes": simulate(payload)}
+        mode = sys.argv[1:]
+        result = ({"cases": batch(payload)} if mode == ["--batch"] else experience(payload) if mode == ["--experience"]
+                  else describe_bots(payload["bots"]) if mode == ["--describe"] else {"routes": simulate(payload)})
         print(json.dumps(result, allow_nan=False))
     except (ValueError, TypeError, RuntimeError, quickjs.JSException) as error:
         print(json.dumps({"error": str(error)[:500]}))
