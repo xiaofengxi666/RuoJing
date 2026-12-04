@@ -19,7 +19,8 @@ from ..visual import (ROLE_FOCUS, ImageRegion, VisualIssue, VisualReview, active
                       digest, image_source, read_image, snapshot_image, validate_visual_sources,
                       issue_origin, visual_ledger)
 from .builtin import QAIssue
-from ..web_rules import RuleSuite, check_rules
+from ..web_rules import NoRuleExports, RuleSuite, check_rules
+from ..route_rehearsal import Rehearsal, rehearse
 from ..runtime.actions import PLAY_GAME, REPORT_EXPERIENCE
 
 
@@ -31,7 +32,30 @@ async def check_game_rules(ctx: ToolContext, args: RuleSuite):
     return await check_rules(ctx, args)
 
 
-@registry.register("play_game", "在隔离浏览器实际试玩 Web 游戏：桌面键盘/鼠标或手机触屏，保存操作、状态断言、错误和截图。每次从全新页面开始，不能执行任意 JS。", PlayScenario,
+@registry.register("rehearse_route", "离线排练 play_game 场景：按试玩的按键时序把步骤换算成逻辑 tick，在 QuickJS 中重放 src/rules.js，"
+                   "用多组计时扰动判断路线是否稳定，并可按步骤扫描时长。适合校准跳跃、按住时长等实时路线；"
+                   "不打开浏览器，不计入试玩次数，结果也不能当作试玩证据。",
+                   Rehearsal, timeout=90, replay_safe=True)
+async def rehearse_route(ctx: ToolContext, args: Rehearsal):
+    if ctx.project["engine"] != "web":
+        raise ToolFailure("离线路线排练适用于带 src/rules.js 的 Web 游戏")
+    store = ctx.services.storage
+    game = store.game_dir(ctx.project_id)
+    async with ctx.lane("engine"):
+        revision = store.game_revision(ctx.project_id)
+        try:
+            result = await rehearse(game, args)
+        except NoRuleExports as error:
+            raise ToolFailure(f"{error}；没有规则模块的游戏只能用 play_game 校准") from error
+        except ValueError as error:
+            raise ToolFailure(str(error)) from error
+        if store.game_revision(ctx.project_id) != revision:
+            raise ToolFailure("排练期间工程已修改，请重新排练当前版本")
+    result["revision"] = revision
+    return json.dumps(result, ensure_ascii=False)
+
+
+@registry.register("play_game","在隔离浏览器实际试玩 Web 游戏：桌面键盘/鼠标或手机触屏，保存操作、状态断言、错误和截图。每次从全新页面开始，不能执行任意 JS。", PlayScenario,
                    replay_safe=True, contract=PLAY_GAME)
 async def play_game(ctx: ToolContext, args: PlayScenario):
     summary, observation = await record_playtest(ctx, args)

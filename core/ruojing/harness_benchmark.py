@@ -1,12 +1,15 @@
 """Frozen two-arm Web comparisons using the existing benchmark runner and metrics."""
 import copy
+import json
+import math
 from collections import Counter
 from pathlib import Path
 
-from .benchmark_effects import arm_result, budget_stop, delivery_effect, delivery_pair, effect_markdown
+from .benchmark_effects import (arm_result, assertion_effect, assertion_markdown, budget_stop, delivery_effect,
+                                delivery_pair, effect_markdown)
 from .config import DEFAULTS
 from .harness_check import validate
-from .runtime.harness import HarnessManifest, digest, load_harness, runtime_fingerprint
+from .runtime.harness import digest, load_harness, runtime_fingerprint
 
 ARMS = ("baseline", "candidate")
 EVALUATED_RUN_STATUSES = frozenset({"completed", "failed", "incomplete"})
@@ -21,6 +24,7 @@ def conditions(config, args):
                 endpoint_sha=digest(config.get("base_url", "")),
                 task_models={tier: getattr(args, tier + "_model", "") or "" for tier in ("routing", "focused", "complex")},
                 execution_mode=getattr(args, "execution_mode", "team"), quality=getattr(args, "quality", "medium"), concurrency=1,
+                creation_stage=getattr(args, "creation_stage", None),
                 generation_options=copy.deepcopy(getattr(args, "generation_options", None)),
                 production_route=getattr(args, "production_route", None) or "auto",
                 agent_settings_comparison=dict(getattr(args, "compare_agent_settings", None) or {}),
@@ -52,6 +56,15 @@ def check_options(args):
         raise ValueError("--cloud-wiki compare 需要固定 Harness、Skill 和运行设置")
     if skill and candidate:
         raise ValueError("对照 Skill 正文时请固定同一个 Harness")
+    if getattr(args, "aa", False):
+        if candidate or skill or settings or wiki == "compare" or getattr(args, "knowledge", "off") == "compare":
+            raise ValueError("--aa 让两组使用同一配置，不能同时指定其他对照")
+        if args.mode != "live":
+            raise ValueError("--aa 需要 --mode live")
+    if getattr(args, "aa_report", None) and getattr(args, "aa", False):
+        raise ValueError("AA 运行本身用于测量波动，不读取 --aa-report")
+    if getattr(args, "aa_report", None) and not candidate:
+        raise ValueError("--aa-report 需要 --compare-harness")
     if settings and (skill or candidate):
         raise ValueError("对照运行开关时请固定同一个 Harness 与 Skill 正文")
     if settings and args.mode != "live":
@@ -59,7 +72,7 @@ def check_options(args):
     if settings and not getattr(args, "max_run_tokens", 0):
         # 两组须在同一个有限的整次运行预算内比较，避免一组靠不受限的补救“完成”。
         raise ValueError("运行开关对照需要设置 --max-run-tokens")
-    candidate = candidate or settings or wiki == "compare"
+    candidate = candidate or settings or wiki == "compare" or getattr(args, "aa", False)
     if skill and args.mode != "live":
         raise ValueError("Skill 对照需要 --mode live；self-check 只验证判定器")
     if (selected or candidate) and args.mode != "live":
@@ -82,15 +95,35 @@ def freeze(args):
     snapshots, checks = {}, {}
     for arm, source in sources.items():
         directory = Path(source).resolve() if source else None
-        identity = (HarnessManifest.model_validate_json((directory / "harness.json").read_text("utf-8-sig")).id
-                    if directory else "default")
-        snapshot = load_harness(identity, directory=directory)
-        check = validate(snapshot, directory=directory)
+        snapshot = load_harness(directory=directory)
+        check = validate(snapshot, directory=directory, route=getattr(args, "production_route", None)
+                         or snapshot.content.get("web_route") or "auto")
         if not check["ok"]:
             errors = "; ".join(item["source"] + ": " + item["message"] for item in check["issues"] if item["level"] == "error")
             raise ValueError(f"{arm} Harness 校验失败：{errors}")
         snapshots[arm], checks[arm] = snapshot, check
     return snapshots, checks
+
+
+def aa_reference(path):
+    """Load calibration from a finished run of two identical frozen Harness configurations."""
+    try:
+        report = json.loads(Path(path).read_text("utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError) as error:
+        raise ValueError(f"无法读取 AA 报告 {path}") from error
+    compared = report.get("harness_comparison") or {}
+    effect = compared.get("assertion_effect") or {}
+    spread = effect.get("pair_spread")
+    if (report.get("aa") is not True or report.get("mode") != "live" or report.get("cassette")
+            or report.get("status") != "completed" or not compared.get("identical_content")
+            or not compared.get("complete") or not compared.get("usage_complete")
+            or not effect.get("complete") or type(spread) not in (int, float)
+            or not math.isfinite(spread) or not 0 <= spread <= 1):
+        raise ValueError("--aa-report 须是已完成的 AA 运行（--aa）的 report.json，且配对断言及真实模型用量完整")
+    return dict(path=str(Path(path).resolve()), noise=spread, pairs=effect["matched_pairs"],
+                conditions_sha=report.get("conditions_sha"), suite_sha=(report.get("suite") or {}).get("sha256"),
+                runtime=report["runtime"], harness_sha=report["harnesses"]["baseline"]["harness_sha"],
+                cases=sorted({row["case"] for row in report["expected"]}))
 
 
 def execution_order(pair_index):
@@ -136,7 +169,7 @@ def _handoff_summary(pairs, complete):
 
 
 def comparison(records, expected, harnesses, condition_sha, runtime, suite_sha, *, skill_methods=None, settings_arms=None,
-               wiki_comparison=False, limits=None):
+               wiki_comparison=False, limits=None, aa_reference=None):
     """Pair only declared trials; incomplete evidence never becomes an improvement claim."""
     from .benchmark import summarize
 
@@ -231,7 +264,8 @@ def comparison(records, expected, harnesses, condition_sha, runtime, suite_sha, 
             problems.append(dict(trial=[case, repetition], reasons=["两组初始工程内容不同"]))
             matched = False
         if any(base.get(field) != candidate.get(field) for field in
-               ("model", "execution_mode", "task_models", "knowledge_mode", "currency", "production_route")):
+               ("model", "execution_mode", "task_models", "knowledge_mode", "currency", "production_route",
+                "creation_stage")):
             problems.append(dict(trial=[case, repetition], reasons=["两组模型、执行方式、知识或计价条件不同"]))
             matched = False
         if matched and base["after"]["checks"].keys() != candidate["after"]["checks"].keys():
@@ -275,16 +309,22 @@ def comparison(records, expected, harnesses, condition_sha, runtime, suite_sha, 
                    "wrap_up_reminders", "first_input_tokens", "discovery_rounds", "segments_passed"):
         a, b = (by_arm[arm].get(metric) for arm in ARMS)
         differences[metric] = round(b - a, 6) if complete and a is not None and b is not None else None
+    effect = assertion_effect(delivery_pairs, len(expected) // 2, valid_plan=not (duplicates or unexpected or missing),
+                              noise=(aa_reference or {}).get("noise"))
+    usage_complete = complete and all(valid_usage(row) for row in indexed.values())
+    effect["promotable"] = effect["promotable"] and usage_complete
     return dict(complete=complete, recorded_complete=bool(expected) and not (missing or duplicates or unexpected),
                 expected_trials=len(expected), recorded_trials=len(records),
                 missing=missing, duplicates=duplicates, unexpected=unexpected, problems=problems,
                 by_arm=by_arm, candidate_minus_baseline=differences, pairs=pairs,
+                assertion_effect=effect,
+                aa_reference=aa_reference,
                 delivery_effect=delivery_effect(delivery_pairs, len(expected) // 2, valid_plan=not (duplicates or unexpected or missing)),
                 delivery_pairs=delivery_pairs,
                 paired_regressions=sum(bool(pair["regressed_checks"]) for pair in pairs),
                 candidate_wins=sum(p["candidate_success"] and not p["baseline_success"] for p in pairs) if complete else None,
                 candidate_losses=sum(p["baseline_success"] and not p["candidate_success"] for p in pairs) if complete else None,
-                usage_complete=complete and all(valid_usage(row) for row in indexed.values()),
+                usage_complete=usage_complete,
                 **({"handoff_comparison": _handoff_summary(pairs, complete)}
                    if settings_arms and "producer_handoff_review" in settings_arms["candidate"] else {}),
                 identical_content=False if wiki_comparison else (skill_methods["baseline"]["instructions"] == skill_methods["candidate"]["instructions"] if skill_methods else
@@ -314,8 +354,11 @@ def markdown(result, label="Harness"):
                      f"{show(result['candidate_minus_baseline'].get(key))} |")
     lines += ["", f"已完成可比任务对：{len(result['pairs'])}；候选丢失基线已通过断言的任务对：{result['paired_regressions']}。",
               "两组都成功也可能发生断言退化，请检查配对明细。未知用量不按零计算；不完整或回放结果不用于改善结论。"]
+    if "assertion_effect" in result:
+        lines.extend(["", assertion_markdown(result["assertion_effect"], identical=result["identical_content"],
+                                             reference=(result.get("aa_reference") or {}).get("path"))])
     if "delivery_effect" in result:
-        lines.extend(["", effect_markdown(result["delivery_effect"], result["delivery_pairs"])])
+        lines.extend(["", "次要指标：", effect_markdown(result["delivery_effect"], result["delivery_pairs"])])
     if result["identical_content"]:
         lines.append(f"两组 {label} 内容相同，本次仅观察重复执行波动。")
     if any(rows[arm].get("stage_usage") for arm in ARMS):

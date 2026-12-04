@@ -7,7 +7,7 @@ import pytest
 from conftest import call, reply, tool_results
 from ruojing.benchmark import scenarios, seed_game
 from ruojing.delivery import current_delivery
-from ruojing.runtime.agent_delivery import device_evidence, game_contract
+from ruojing.runtime.agent_delivery import device_evidence, game_contract, verify_agent_delivery
 from ruojing.runtime.team import Team
 
 
@@ -66,19 +66,31 @@ def test_static_page_cannot_finish_a_full_game(services, prompt):
 
     run = asyncio.run(execute())
     assert run["status"] == "incomplete"
-    assert all(term in run["error"] for term in ("engine_validate", "engine_run", "desktop", "mobile"))
+    assert "engine_validate" in run["error"]
+    status, missing = verify_agent_delivery(svc.storage, deepcopy(run), deepcopy(run["tasks"]))
+    assert status == "incomplete"
+    assert all(term in missing for term in ("engine_validate", "engine_run", "desktop", "mobile"))
     assert not current_delivery(svc.storage, project["id"])["accepted"]
 
 
-def test_final_version_requires_real_browser_input_and_intact_reports(services):
+@pytest.mark.parametrize("reserved_verification", [False, True])
+def test_final_version_requires_real_browser_input_and_intact_reports(services, monkeypatch, reserved_verification):
     calls = [call("engine_validate"), call("engine_run")]
     for device in ("desktop", "mobile"):
         calls.append(call("play_game", **scenarios(device, ["core"])[0].model_dump()))
 
     def script(messages, _tools):
         count = len(tool_results(messages))
+        if reserved_verification:
+            if count == 0:
+                result = reply("", call("read_file", path="index.html"))
+                result.usage = dict(prompt_tokens=2500, completion_tokens=100)
+                return result
+            count -= 1
         return reply("", calls[count]) if count < len(calls) else reply("已验证")
 
+    if reserved_verification:
+        monkeypatch.setattr("ruojing.runtime.budget.estimate_tokens", lambda *args, **kwargs: 100)
     svc = services(script)
     project = svc.storage.create_project("双端正例", "web", "2d")
     pid = project["id"]
@@ -92,7 +104,8 @@ def test_final_version_requires_real_browser_input_and_intact_reports(services):
     team = Team(svc)
 
     async def execute():
-        run = team.start(pid, "交付完整游戏并验证开始、操作、进展、结算和重开", mode="agent", creation_stage="deliver", quality="low")
+        run = team.start(pid, "交付完整游戏并验证开始、操作、进展、结算和重开", mode="agent",
+                         creation_stage="deliver", quality="low", max_run_tokens=4000 if reserved_verification else None)
         await team.active[run["id"]]
         return run
 
@@ -101,6 +114,9 @@ def test_final_version_requires_real_browser_input_and_intact_reports(services):
     assert current_delivery(svc.storage, pid)["accepted"]
     assert any(v["accepted"] for v in svc.storage.history.list(pid))
     task = run["tasks"][0]
+    if reserved_verification:
+        assert task["termination_reason"] == "verified_delivery"
+        assert len(svc.model.requests) == 1 + len(calls)
     desktop, mobile = task["playtests"]
     assert desktop["revision"] == mobile["revision"] == svc.storage.game_revision(pid)
     for changes in ({"contract_hash": "old"}, {"revision": "old"}, {"run_id": "foreign"}):

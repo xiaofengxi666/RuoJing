@@ -120,7 +120,7 @@ def test_browser_start_failure_reports_exit_code_and_bounded_log(tmp_path, monke
     assert ("GPU subprocess permission denied" in message) if stderr else ("未输出诊断日志" in message)
 
 
-def test_launcher_exit_is_not_a_browser_start_failure(tmp_path):
+def test_launcher_exit_is_not_a_browser_start_failure(tmp_path, capsys):
     from types import SimpleNamespace
     from ruojing import playtesting
 
@@ -137,6 +137,8 @@ def test_launcher_exit_is_not_a_browser_start_failure(tmp_path):
         assert await asyncio.wait_for(waiting, 5) == ["9222", "/devtools/browser/fixture"]
 
     asyncio.run(test())
+    captured = capsys.readouterr()
+    assert not captured.out and "调试端口" in captured.err
 
 
 def test_launcher_exit_without_port_still_reports_a_bounded_failure(tmp_path, monkeypatch):

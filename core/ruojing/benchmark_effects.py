@@ -17,7 +17,13 @@ def arm_result(row, limits=None):
     if budget_stop(row):
         delivered = False
     if delivered is True and limits:
-        for value, maximum in ((requests, limits.get("max_requests")), (tokens, limits.get("max_run_tokens"))):
+        budget = row.get("token_budget")
+        ceilings = [(requests, limits.get("max_requests"))]
+        if budget:
+            ceilings.extend([(budget["used"], budget["limit"]), (budget.get("raw_used"), budget.get("raw_limit"))])
+        else:
+            ceilings.append((tokens, limits.get("max_run_tokens")))
+        for value, maximum in ceilings:
             if maximum and value is None:
                 delivered = None
             if maximum and value is not None and value > maximum:
@@ -61,6 +67,63 @@ def delivery_effect(pairs, planned, *, valid_plan=True):
     delta = totals["candidate"]["deliveries"] - totals["baseline"]["deliveries"] if complete else None
     return dict(metric="budgeted_deliveries", verdict=verdict(delta), planned_pairs=planned, recorded_pairs=len(pairs), comparable_pairs=observed,
                 delivery_delta=delta, **totals)
+
+
+def _rate(passed, total):
+    return round(passed / total, 4) if total else None
+
+
+def assertion_effect(pairs, planned, *, valid_plan=True, noise=None):
+    """Primary metric: share of independent final-project assertions passed, plus baseline-passed checks lost.
+    Runs stopped by a budget still have a scored final project, so this stays informative when no run delivers.
+    noise is the AA spread (same configuration in both arms); a difference within it is not an effect."""
+    matched = [p for p in pairs if p["regressed_checks"] is not None]
+    complete = bool(planned and valid_plan and len(matched) == len(pairs) == planned)
+    totals = {arm: dict(passed=sum(p[arm]["passed_checks"] for p in matched), checks=sum(p[arm]["checks"] for p in matched))
+              for arm in ("baseline", "candidate")}
+    for value in totals.values():
+        value["rate"] = _rate(value["passed"], value["checks"])
+    pair_deltas = [round(_rate(p["candidate"]["passed_checks"], p["candidate"]["checks"])
+                         - _rate(p["baseline"]["passed_checks"], p["baseline"]["checks"]), 4) for p in matched]
+    regressed = sum(len(p["regressed_checks"]) for p in matched)
+    delta = (round(totals["candidate"]["rate"] - totals["baseline"]["rate"], 4)
+             if complete and totals["baseline"]["rate"] is not None and totals["candidate"]["rate"] is not None else None)
+    # Use the same assertion counts as the main metric, without cancelling opposite pair differences.
+    spread = (round(sum(abs(p["candidate"]["passed_checks"] - p["baseline"]["passed_checks"]) for p in matched)
+                    / totals["baseline"]["checks"], 4) if delta is not None else None)
+    if delta is None:
+        verdict = "证据不足"
+    elif noise is None:
+        verdict = "未校准"
+    elif delta < -noise:
+        verdict = "退化"
+    elif delta > noise:
+        verdict = "有断言退化" if regressed else "改善"
+    else:
+        verdict = "波动内"
+    return dict(metric="final_assertion_pass_rate", verdict=verdict, promotable=verdict == "改善",
+                planned_pairs=planned, matched_pairs=len(matched), complete=complete,
+                baseline=totals["baseline"], candidate=totals["candidate"], rate_delta=delta,
+                regressed_checks=regressed if complete else None, pair_rate_deltas=pair_deltas,
+                pair_spread=spread, noise_threshold=noise)
+
+
+def assertion_markdown(effect, *, identical=False, reference=None):
+    def pct(value):
+        return "未知" if value is None else f"{value * 100:.1f}%"
+    base, cand = effect["baseline"], effect["candidate"]
+    lines = [f"主指标（最终工程独立断言通过率）**{effect['verdict']}**。基线 {base['passed']}/{base['checks']}（{pct(base['rate'])}），"
+             f"候选 {cand['passed']}/{cand['checks']}（{pct(cand['rate'])}），差值 {pct(effect['rate_delta'])}；"
+             f"候选丢失基线已通过断言 {'未知' if effect['regressed_checks'] is None else effect['regressed_checks']} 项。"
+             f"可比较 {effect['matched_pairs']}/{effect['planned_pairs']} 对。"]
+    if identical:
+        lines.append(f"AA 的配对绝对差按断言数加权后为 {pct(effect['pair_spread'])}，用 --aa-report 可读取此阈值。")
+    elif effect["noise_threshold"] is None:
+        lines.append("未提供 AA 波动阈值，差值不作改善或退化结论。")
+    else:
+        lines.append(f"AA 波动阈值 {pct(effect['noise_threshold'])}" + (f"（来源 {reference}）" if reference else "")
+                     + "；仅当差值超过阈值且无断言退化时判为改善。")
+    return "\n".join(lines)
 
 
 def effect_markdown(effect, pairs):

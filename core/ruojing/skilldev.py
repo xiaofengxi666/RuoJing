@@ -70,7 +70,7 @@ def harness(engine="web"):
             "development": list(DEVELOPMENT_CASES), "holdout": list(HOLDOUT_CASES)}, spec
 
 
-def gate(records, expected, *, spec=None, identity=None, limits=None):
+def gate(records, expected, *, spec=None, identity=None, limits=None, harnesses=None):
     """Fixed denominators, independent checks, no claims based on replay/unknown results."""
     reasons = []
     fixed_checks = {}
@@ -83,7 +83,9 @@ def gate(records, expected, *, spec=None, identity=None, limits=None):
             fixed_checks = {case["id"]: expected_check_names(case["acceptance"]) for case in spec["cases"]}
     planned = {} if identity is None else {
         "suite_sha": identity["suite"], "runtime_sha": identity["runtime_sha"],
-        "tool_schema_sha": identity["tool_schema_sha"], "harness_sha": identity["harness_sha"]}
+        "tool_schema_sha": identity["tool_schema_sha"]}
+    if identity is not None and harnesses is None:
+        planned["harness_sha"] = identity["harness_sha"]
     pairs = {(row["case"], row["repetition"], row["arm"]): row for row in records}
     complete_plan = bool(expected and len(set(expected)) == len(expected) and len(pairs) == len(records) and set(pairs) == set(expected))
     if not complete_plan:
@@ -93,6 +95,12 @@ def gate(records, expected, *, spec=None, identity=None, limits=None):
         row = pairs.get(key, {})
         checks = (row.get("after") or {}).get("checks") or {}
         matches_plan = all(row.get(field) == value for field, value in planned.items())
+        if harnesses is not None:
+            matches_plan &= all(row.get(field) == value for field, value in harnesses[key[2]].items())
+            successful_calls = [call for call in row.get("model_calls", []) if call.get("status") == "completed"]
+            if not successful_calls or any(call.get("network_attempts") != 1 for call in successful_calls):
+                reasons.append("缺少可确认的真实模型请求")
+        candidate_used = row.get("harness_patch_used" if harnesses is not None else "skill_used")
         if row.get("model_responses") and not matches_plan:
             reasons.append("题组实际使用的题集、运行代码、工具或 Harness 与评测计划不同")
         if row.get("error_type") == "UnconfirmedUsage":
@@ -109,7 +117,7 @@ def gate(records, expected, *, spec=None, identity=None, limits=None):
                     and type(row.get("success")) is bool and
                     (not row["success"] or row.get("run_status") == "completed" and all(checks.values())))
         if (observed and matches_plan and matches_suite and (row.get("run_status") in EVALUATED_RUN_STATUSES or budget_stop(row))
-                and (key[2] != "candidate" or row.get("skill_used"))):
+                and (key[2] != "candidate" or candidate_used)):
             comparable.add(key)
         if row.get("request_limit_hit"):
             reasons.append("有任务用尽本次评测的模型请求次数，需统一预算后重新评测")
@@ -123,10 +131,10 @@ def gate(records, expected, *, spec=None, identity=None, limits=None):
             reasons.append("存在失败、中断、回放或未知用量，不能据此发布")
         if key[2] != "candidate":
             continue
-        if not row.get("success") or not checks or not all(v is True for v in checks.values()):
+        if harnesses is None and (not row.get("success") or not checks or not all(v is True for v in checks.values())):
             reasons.append("候选未通过全部固定任务与留出任务")
-        if not row.get("skill_used"):
-            reasons.append("候选技能未被实际使用，尚不能证明效果")
+        if not candidate_used:
+            reasons.append("候选 Harness 补丁未被实际使用" if harnesses is not None else "候选技能未被实际使用，尚不能证明效果")
         base = pairs.get((*key[:2], "baseline"), {})
         if not base.get("before_revision") or base["before_revision"] != row.get("before_revision"):
             reasons.append("基线和候选的初始工程不同")

@@ -11,8 +11,10 @@ import json
 import uuid
 from copy import deepcopy
 from dataclasses import asdict
+from fractions import Fraction
+from math import ceil
 
-from ..llm import ChatResult, LLMError, ToolCall, cached_tokens, tracked_chat
+from ..llm import ChatResult, LLMError, ToolCall, cache_creation_tokens, cached_tokens, tracked_chat
 from ..storage import _atomic_write
 from .context import estimate_tokens
 from .rollout import JournalError, RecoveryRequired
@@ -38,7 +40,9 @@ def cache_ratio(pricing):
 
 
 def charged(entry, weighted):
-    """Tokens an entry counts against the limit. Weighted ledgers charge reported cache hits at their price ratio."""
+    """Read the settled charge, with the original cache-only accounting for v1 ledgers."""
+    if "charged_tokens" in entry:
+        return entry["charged_tokens"]
     total = entry["prompt_tokens"] + entry["completion_tokens"]
     hit = entry.get("cached_tokens")
     if not weighted or type(hit) is not int or not 0 < hit <= entry["prompt_tokens"]:
@@ -46,30 +50,61 @@ def charged(entry, weighted):
     return total - hit + round(hit * entry.get("cache_ratio", 1.0))
 
 
+def price_weights(pricing, reference):
+    """Convert prices to units of the configured default model's uncached input."""
+    if pricing and reference and pricing.get("currency") == reference.get("currency"):
+        base = Fraction(str(reference["input"]))
+        if base > 0:
+            normal = pricing["input"]
+            rates = [normal, pricing.get("cache_read"), pricing.get("cache_write"), pricing["output"]]
+            return tuple(Fraction(str(normal if rate is None else rate)) / base for rate in rates)
+    return (1, 1, 1, 1)
+
+
+def input_counts(entry):
+    prompt = entry["prompt_tokens"]
+    hit, written = entry.get("cached_tokens"), entry.get("cache_creation_tokens", 0)
+    if hit is None and written:
+        hit = 0
+    return (hit, written) if type(hit) is int and hit + written <= prompt else (None, 0)
+
+
+def price_charge(entry, reference):
+    normal, read, write, output = price_weights(entry["accounting"]["pricing"], reference)
+    hit, written = input_counts(entry)
+    if hit is None:
+        # Missing receipts cannot establish a cache discount.
+        return ceil(entry["prompt_tokens"] * max(normal, read, write) + entry["completion_tokens"] * output)
+    return ceil((entry["prompt_tokens"] - hit - written) * normal + hit * read + written * write
+                + entry["completion_tokens"] * output)
+
+
 class OptionalRequestSkipped(Exception):
     """A discretionary request could not reserve its allowance immediately."""
 
 
+PHASES = ("build", "verify", "repair")
+
+
 class RunTokenBudget:
-    RESERVE_EXEMPT = frozenset({"producer", "qa", "playtester"})
+    VERIFIERS = frozenset({"qa", "playtester"})
 
     def __init__(self, root, limit, *, baseline=None, changed=lambda budget, usage: None,
-                 cost_weighted=False, verification_reserve=0.0):
-        """cost_weighted charges reported cache hits at their price ratio; raw tokens stay capped at 4× limit.
-        verification_reserve holds that share of the limit for producer/QA/playtest requests only.
-        Both are fixed when the ledger is created; a restored ledger keeps its original rules."""
+                 cost_weighted=False, reference_price=None, verification_reserve=0.0, repair_reserve=0.0):
+        """Price-weighted admission uses a frozen reference input price and a separate raw ceiling."""
         self.path = root / "budget.json"
         self.changed = changed
         self.condition = asyncio.Condition()
-        if not 0 <= verification_reserve <= 0.5:
-            raise ValueError("验证预留比例须在 0–0.5 之间")
-        self.data = dict(version=1, limit=limit, baseline=dict(baseline or {}), entries=[], blocked=False, required=0,
-                         cost_weighted=bool(cost_weighted), verification_reserve=verification_reserve)
+        if not 0 <= verification_reserve <= 0.5 or not 0 <= repair_reserve <= 0.5:
+            raise ValueError("验证与修复预留比例须各在 0–0.5 之间")
+        self.data = dict(version=2, limit=limit, baseline=dict(baseline or {}), entries=[], blocked=False, required=0,
+                         cost_weighted=bool(cost_weighted), verification_reserve=verification_reserve,
+                         repair_reserve=repair_reserve, reference_price=reference_price)
         if self.path.exists():
             try:
                 envelope = json.loads(self.path.read_text("utf-8"))
                 data = envelope["data"]
-                if envelope["checksum"] != self._digest(data) or data["version"] != 1:
+                if envelope["checksum"] != self._digest(data) or data["version"] not in {1, 2}:
                     raise ValueError("invalid budget ledger")
                 if type(data["limit"]) is not int or not 0 <= data["limit"] <= 100_000_000:
                     raise ValueError("invalid limit")
@@ -85,6 +120,8 @@ class RunTokenBudget:
                     if entry["status"] == "inflight":
                         # The process may have sent it. Never release this allowance on restart.
                         entry.update(status="unknown", estimated=True)
+                        if "charged_tokens" in entry:
+                            entry["charged_tokens"] = price_charge(entry, data.get("reference_price"))
                 self.data = data
             except (OSError, ValueError, KeyError, TypeError) as error:
                 raise JournalError("运行预算记录损坏，已停止恢复以避免重复消耗额度。") from error
@@ -109,8 +146,9 @@ class RunTokenBudget:
         used = sum(charged(e, weighted) for e in entries if e["status"] != "inflight")
         if stage_id is None:
             used += sum(int(self.data["baseline"].get(key, 0) or 0) for key in ("prompt_tokens", "completion_tokens"))
-        reserved = sum(e["prompt_tokens"] + e["completion_tokens"] for e in entries
-                       if e["status"] == "inflight")
+        inflight = [e for e in entries if e["status"] == "inflight"]
+        reserved = sum(e.get("charged_tokens", e.get("charge", e["prompt_tokens"]) + e["completion_tokens"])
+                       for e in inflight)
         limit = scope["limit"]
         result = dict(limit=limit, used=used, reserved=reserved, remaining=max(0, limit - used - reserved),
                     exhausted=bool(limit and used >= limit), blocked=scope["blocked"], required=scope["required"],
@@ -120,14 +158,98 @@ class RunTokenBudget:
         if stage_id is not None:
             result["stage_id"] = stage_id
         if stage_id is None and weighted:
-            result.update(cost_weighted=True, raw_used=self.raw_used(), raw_limit=4 * limit)
+            usage = self.usage()
+            classified = [(e["prompt_tokens"], hit) for e in entries if e["status"] != "inflight"
+                          and (hit := input_counts(e)[0]) is not None]
+            result.update(cost_weighted=True, raw_used=sum(usage.values()), raw_limit=4 * limit,
+                          raw_reserved=sum(e["prompt_tokens"] + e["completion_tokens"] for e in inflight),
+                          cached_input_tokens=sum(hit for _, hit in classified),
+                          uncached_input_tokens=sum(prompt - hit for prompt, hit in classified),
+                          unclassified_input_tokens=usage["prompt_tokens"] - sum(prompt for prompt, _ in classified),
+                          output_tokens=usage["completion_tokens"])
+            if reference := self.data.get("reference_price"):
+                result["reference_price"] = reference
         if stage_id is None and self.data.get("verification_reserve"):
             result["verification_reserve"] = int(limit * self.data["verification_reserve"])
+        if stage_id is None and self.data.get("repair_reserve"):
+            result["repair_reserve"] = int(limit * self.data["repair_reserve"])
+        if stage_id is None and any(e.get("phase") for e in entries):
+            result["phase_used"] = {phase: sum(charged(e, weighted) for e in entries
+                                               if e["status"] != "inflight" and e.get("phase") == phase)
+                                    for phase in PHASES}
         if stage_id is None and self.data.get("stages"):
             result["stages"] = {key: self.snapshot(key) for key in self.data["stages"]}
             result["global_blocked"] = result["blocked"]
             result["blocked"] = result["blocked"] or any(s["blocked"] for s in result["stages"].values())
         return result
+
+    def _expected_hit(self, session, prompt, messages):
+        """Estimate a discount only from a matching request prefix with observed cache hits."""
+        if session is None:
+            return 0
+        last = next((e for e in reversed(self.data["entries"]) if e.get("session") == session
+                     and e["status"] == "completed" and type(e.get("cached_tokens")) is int), None)
+        if not last or last["cached_tokens"] <= 0:
+            return 0
+        if self.data["version"] == 1:
+            return int(min(prompt, last["prompt_tokens"]) * 0.9)
+        length, checksum = last["prefix"]
+        if length <= len(messages) and checksum == self._digest(messages[:length]):
+            return min(prompt, last["prompt_tokens"], last["cached_tokens"])
+        return 0
+
+    def _phase_hold(self, phase, limit, *, raw=False):
+        """Preserve the unspent verification and repair allocations in the shared ledger."""
+        verification = int(limit * self.data.get("verification_reserve", 0))
+        repair = int(limit * self.data.get("repair_reserve", 0))
+        if phase == "build":
+            return verification + repair
+        if self.data["version"] == 1:
+            return verification if phase == "repair" else 0
+        other, share = ("verify", verification) if phase == "repair" else ("repair", repair)
+        if not share:
+            return 0
+        spent = sum(e["prompt_tokens"] + e["completion_tokens"] if raw else charged(e, self.data["cost_weighted"])
+                    for e in self.data["entries"] if e.get("phase") == other)
+        return max(0, share - spent)
+
+    def _output_allowance(self, stage_id, phase, prompt, input_charge, rate, minimum, output, *, optional):
+        scope = self.data if stage_id is None else self.data["stages"][stage_id]
+        if not scope["limit"]:
+            return output
+        snapshot = self.snapshot(stage_id)
+        minimum_charge = ceil(minimum * rate)
+        headroom = snapshot["limit"] - snapshot["used"] - snapshot["reserved"] - input_charge
+        held = self._phase_hold(phase, scope["limit"]) if stage_id is None else 0
+        raw_headroom, raw_held, raw_increase = output, 0, 0
+        reserved = snapshot["reserved"]
+        if raw_limit := snapshot.get("raw_limit"):
+            raw_headroom = raw_limit - snapshot["raw_used"] - snapshot["raw_reserved"] - prompt
+            if self.data["version"] == 2:
+                raw_held = self._phase_hold(phase, raw_limit, raw=True)
+            reserved = max(reserved, snapshot["raw_reserved"])
+            raw_increase = (snapshot["raw_used"] + prompt + minimum + 3) // 4 - snapshot["used"]
+
+        phased = headroom - held
+        available = min(raw_headroom - raw_held, phased // rate if rate else output) if phased >= 0 else 0
+        if optional and (scope["blocked"] or available < output):
+            raise OptionalRequestSkipped
+        if available < minimum and reserved and not scope["blocked"]:
+            return 0  # Settlement may free space or resolve an uncertain cache discount.
+        if not scope["blocked"] and available < minimum and (held or raw_held):
+            within_run = headroom >= minimum_charge and raw_headroom >= minimum
+            # A large production prompt may not fit the remaining balance. A new
+            # verification session can still use it when this task stops.
+            may_verify = self.data["version"] == 2 and phase == "build" and snapshot["remaining"] > 0
+            if within_run or may_verify:
+                label = {"build": "制作", "verify": "验证", "repair": "修复"}[phase]
+                raise LLMError(f"{label}阶段额度不足，已保存当前成果，剩余额度留给后续阶段。", code="build_budget")
+        if scope["blocked"] or available < minimum:
+            required = max(input_charge + minimum_charge, raw_increase, scope["required"])
+            scope.update(blocked=True, required=required)
+            self._persist()
+            raise RunBudgetPause(self.snapshot(stage_id))
+        return min(available, output)
 
     def add_stage(self, stage_id, limit):
         """Declare once; recovery and task retries cannot reset a consumed allowance."""
@@ -165,7 +287,7 @@ class RunTokenBudget:
 
     async def chat(self, provider, messages, tools=None, *, identity, factor=1.0, stage_id=None,
                    on_admitted=lambda output: None, accounting=None, on_accounting=lambda data: None,
-                   check_pause=lambda: None, connection=None, optional=False, role=None, **kwargs):
+                   check_pause=lambda: None, connection=None, optional=False, role=None, phase=None, **kwargs):
         # Store only a request hash and the response. Credentials/callbacks are never part of the ledger.
         request = {key: value for key, value in kwargs.items() if not key.startswith("on_")}
         if connection:
@@ -175,9 +297,24 @@ class RunTokenBudget:
             if stage_id not in self.data.get("stages", {}):
                 raise JournalError("阶段预算记录缺失，已停止请求。")
             key = self._digest(dict(request=key, stage_id=stage_id))
+        if phase is None:
+            legacy_planner = self.data["version"] == 1 and role == "producer"
+            phase = "verify" if role in self.VERIFIERS or legacy_planner else "build"
+        if phase not in PHASES:
+            raise ValueError("预算阶段须为 build、repair 或 verify")
         prompt = estimate_tokens(messages, tools, factor=factor)
         output = max(1, int(kwargs["max_tokens"]))
-        required = prompt + min(256, output)
+        minimal = min(256, output)
+        pricing = deepcopy(accounting() if callable(accounting) else accounting)
+        weighted = bool(self.data.get("cost_weighted"))
+        priced_ledger = weighted and self.data["version"] == 2
+        reference = self.data.get("reference_price")
+        normal_rate, cache_rate, write_rate, output_rate = price_weights(pricing, reference)
+        if not priced_ledger:
+            normal_rate, cache_rate, write_rate, output_rate = 1, cache_ratio(pricing) if weighted else 1, 1, 1
+        session = json.dumps(identity[:2]) if isinstance(identity, (list, tuple)) and len(identity) >= 2 else None
+        if session and priced_ledger:
+            session = self._digest(dict(session=session, options=request, tools=tools))
         async with self.condition:
             while True:
                 check_pause()
@@ -192,49 +329,37 @@ class RunTokenBudget:
                     value = json.loads(json.dumps(cached["reply"]))
                     value["tool_calls"] = [ToolCall(**call) for call in value["tool_calls"]]
                     return ChatResult(**value)
-                scopes = [(None, self.data)]
-                if stage_id is not None:
-                    scopes.append((stage_id, self.data["stages"][stage_id]))
-                available = []
-                for name, scope in scopes:
-                    if not scope["limit"]:
-                        continue  # A phase-only ledger has no aggregate run cap.
-                    snapshot = self.snapshot(name)
-                    remaining_here = snapshot["remaining"]
-                    if name is None and self.data.get("cost_weighted"):
-                        reserved_raw = sum(e["prompt_tokens"] + e["completion_tokens"]
-                                           for e in self.data["entries"] if e["status"] == "inflight")
-                        remaining_here = min(remaining_here, max(0, 4 * scope["limit"] - self.raw_used() - reserved_raw))
-                    if optional and (scope["blocked"] or remaining_here < prompt + output):
-                        raise OptionalRequestSkipped
-                    if scope["blocked"] or (remaining_here < required and not snapshot["reserved"]):
-                        scope.update(blocked=True, required=max(required, scope["required"]))
-                        self._persist()
-                        raise RunBudgetPause(self.snapshot(name))
-                    if (name is None and role not in self.RESERVE_EXEMPT and self.data.get("verification_reserve")
-                            and remaining_here - int(scope["limit"] * self.data["verification_reserve"]) < required):
-                        # Build work ends this task instead of pausing the run, so QA and playtests still execute.
-                        raise LLMError("制作阶段额度已用完，剩余额度留给验收；已保留成果，任务未完成。",
-                                       code="build_budget")
-                    available.append(remaining_here)
-                remaining = min(available) if available else prompt + output
-                if remaining >= required:
-                    output = min(output, remaining - prompt)
+                hit = self._expected_hit(session, prompt, messages) if cache_rate < normal_rate else 0
+                input_charge = ceil((prompt - hit) * max(normal_rate, cache_rate, write_rate) + hit * cache_rate)
+                scopes = (None,) if stage_id is None else (None, stage_id)
+                available = min(self._output_allowance(
+                    name, phase, prompt, input_charge, output_rate, minimal, output, optional=optional) for name in scopes)
+                if available >= minimal:
+                    output = available
                     break
                 await self.condition.wait()
-            entry = dict(key=key, status="inflight", prompt_tokens=prompt, completion_tokens=output, output_limit=output)
+            entry = dict(key=key, status="inflight", prompt_tokens=prompt, completion_tokens=output, output_limit=output,
+                         phase=phase)
+            if session is not None:
+                entry["session"] = session
+            if priced_ledger:
+                if session:
+                    entry["prefix"] = [len(messages), self._digest(messages)]
+                entry["charged_tokens"] = input_charge + ceil(output * output_rate)
+            elif input_charge != prompt:
+                entry["charge"] = input_charge
             if stage_id is not None:
                 entry["stage_id"] = stage_id
-            entry["accounting"] = {"request_id": uuid.uuid4().hex,
-                                   "pricing": deepcopy(accounting() if callable(accounting) else accounting)}
-            if self.data.get("cost_weighted"):
-                entry["cache_ratio"] = cache_ratio(entry["accounting"]["pricing"])
+            entry["accounting"] = {"request_id": uuid.uuid4().hex, "pricing": pricing}
+            if weighted and not priced_ledger:
+                entry["cache_ratio"] = cache_rate
             self.data["entries"].append(entry)
             self._persist()  # Reservation is durable before the first network byte.
         on_admitted(output)
         on_accounting(deepcopy(entry["accounting"]))
         try:
-            reply = await tracked_chat(entry["accounting"], provider, messages, tools, **{**kwargs, "max_tokens": output})
+            reply = await tracked_chat(entry["accounting"], provider, messages, tools, include_parent=True,
+                                       **{**kwargs, "max_tokens": output})
         except LLMError as error:
             # 明确拒绝的请求没有被处理，释放预留；其余异常无法确认服务商是否计费，仍按预留保守计入。
             async with self.condition:
@@ -243,6 +368,7 @@ class RunTokenBudget:
                                  http_status=error.status)
                 else:
                     entry.update(status="unknown", estimated=True)
+                self._settle_price(entry)
                 try:
                     self._persist()
                 finally:
@@ -252,6 +378,7 @@ class RunTokenBudget:
             # Cancellation/timeouts cannot establish whether the provider billed this request.
             async with self.condition:
                 entry.update(status="unknown", estimated=True)
+                self._settle_price(entry)
                 try:
                     self._persist()
                 finally:
@@ -269,9 +396,16 @@ class RunTokenBudget:
                     estimated = True
             if (hit := cached_tokens(reply.usage)) is not None:
                 entry["cached_tokens"] = hit
+            if (written := cache_creation_tokens(reply.usage)) is not None:
+                entry["cache_creation_tokens"] = written
             entry.update(status="completed", estimated=estimated, reply=asdict(reply))
+            self._settle_price(entry)
             try:
                 self._persist()  # A recovered agent reuses this response without another provider request.
             finally:
                 self.condition.notify_all()
         return reply
+
+    def _settle_price(self, entry):
+        if "charged_tokens" in entry:
+            entry["charged_tokens"] = price_charge(entry, self.data.get("reference_price"))

@@ -14,7 +14,7 @@ from ruojing import benchmark_snapshot
 from ruojing.cassette import CassetteError, cassette_path, read_cassette_model
 from ruojing.config import DEFAULTS, Settings
 from ruojing.engines.web import WebEngine
-from ruojing.harness_benchmark import check_options
+from ruojing.harness_benchmark import aa_reference, check_options
 from ruojing.quality import PROFILES
 
 
@@ -44,7 +44,7 @@ def main(argv=None):
     parser.add_argument("--repeat", type=int, default=1)
     parser.add_argument("--max-requests", type=int, default=90)
     parser.add_argument("--timeout", type=int, default=900)
-    parser.add_argument("--max-run-tokens", type=int, default=0, help="每次团队运行的 Token 准入上限；0 不另设上限")
+    parser.add_argument("--max-run-tokens", type=int, default=0, help="每次运行的计价准入上限；0 不另设上限")
     parser.add_argument("--quality", choices=tuple(PROFILES), default="high", help="默认与首页一致为 high")
     parser.add_argument("--max-output-tokens", type=int, default=10000, help="每次模型响应的输出上限，计入推理 Token")
     parser.add_argument("--ai-image", action=argparse.BooleanOptionalAction, default=None)
@@ -58,12 +58,18 @@ def main(argv=None):
                         help="--compare-web-skill 基线正文的版本号；旧命令省略时仍记为 v1")
     parser.add_argument("--candidate-web-skill", type=Path, metavar="CANDIDATE.md",
                         help="配合 --compare-web-skill 评测未发布的候选正文，版本记为当前内置版本加一")
+    parser.add_argument("--aa", action="store_true",
+                        help="两组使用同一份配置，测量重复执行的断言通过率波动（AA 测试）")
+    parser.add_argument("--aa-report", type=Path, metavar="REPORT.json",
+                        help="已完成 AA 运行的 report.json；其波动作为本次 A/B 的判定阈值，条件须一致")
     parser.add_argument("--input-price", type=float, help="每百万输入 token 单价")
     parser.add_argument("--output-price", type=float, help="每百万输出 token 单价")
     parser.add_argument("--cached-input-price", type=float, help="每百万缓存命中输入 Token 单价；使用时必须有服务商缓存用量，缺失费用保持未知")
     parser.add_argument("--currency", default="CNY")
     parser.add_argument("--execution-mode", choices=["agent", "team", "auto", "expert"], default="agent",
                         help="agent 为单智能体，team 为专家团，auto 为自动安排，expert 直接交给网页小游戏工程师")
+    parser.add_argument("--creation-stage", choices=["prototype", "refine", "deliver"], default="deliver",
+                        help="默认与首页新建 Web 游戏一致为 deliver（准备交付）")
     parser.add_argument("--production-route", choices=["auto", "engine", "html", "blender"],
                         help="制作方式，省略时为 auto（自动选择技术）；自动安排下 HTML 程序化原本就跳过制作人规划")
     parser.add_argument("--compare-agent-setting", action="append", default=[], metavar="KEY=VALUE",
@@ -83,6 +89,7 @@ def main(argv=None):
         args.compare_agent_settings = agent_overrides(args.compare_agent_setting)
         check_options(args)
         validate_task_inputs(suite(), args)
+        args.aa_reference = aa_reference(args.aa_report) if args.aa_report else None
     except ValueError as error:
         parser.error(str(error))
     if (args.record_cassette or args.replay_cassette) and args.mode != "live":
@@ -142,8 +149,9 @@ def main(argv=None):
                       "api_key": os.environ["RJ_TEST_KEY"], "max_tokens": args.max_output_tokens, "temperature": .2}
     try:
         if (args.mode == "live" and not args.cassette_path and
-                (args.knowledge == "compare" or args.cloud_wiki == "compare" or args.compare_harness or args.compare_web_skill or args.compare_agent_settings)):
-            child = benchmark_snapshot.launch(__file__, args.output, argv)
+                (args.knowledge == "compare" or args.cloud_wiki == "compare" or args.compare_harness or args.compare_web_skill
+                 or args.compare_agent_settings or args.aa)):
+            child = benchmark_snapshot.launch(__file__, args.output, argv)  # --aa runs paired arms like a comparison
             if child is not None:
                 return child
         report = asyncio.run(execute(args, config))
@@ -151,7 +159,7 @@ def main(argv=None):
         parser.error(str(error))
     print(str(Path(args.output).resolve() / "report.md"))
     passed = all(record.get("success") if args.mode == "live" else record["expected_result_verified"] for record in report["records"])
-    if args.compare_harness:
+    if args.compare_harness or args.aa:
         passed = passed and report["harness_comparison"]["complete"]
     if args.cloud_wiki == "compare":
         passed = passed and report["wiki_comparison"]["complete"]

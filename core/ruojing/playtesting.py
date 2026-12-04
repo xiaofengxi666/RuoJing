@@ -9,6 +9,7 @@ import contextlib
 import json
 import os
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -41,6 +42,8 @@ SHIFT = "ShiftLeft"
 SHIFTED_DIGITS = dict(zip("0123456789", ")!@#$%^&*("))
 # 同时按住的键先于本步操作按下这么久，让游戏至少处理一帧“已按住”的状态。
 HOLD_LEAD_MS = 100
+# 每步松开按键后等待这么久再观测。离线排练（route_rehearsal）按同一时序换算逻辑 tick。
+POST_STEP_MS = 100
 
 
 class Expectation(BaseModel):
@@ -183,6 +186,20 @@ def scenario_key(scenario: dict | None) -> str:
     return json.dumps(canonical(normalized), ensure_ascii=False, sort_keys=True)
 
 
+def planned_captures(steps) -> set[int]:
+    """Step indices screenshotted after observation, besides the first failed assertion."""
+    # Reserve explicit keyframes before allocating incidental
+    # assertion screenshots; an early busy scene must not crowd them out.
+    indices = {len(steps) - 1, *(i for i, step in enumerate(steps) if step.capture)}
+    for i, step in enumerate(steps):
+        if step.purpose in {"core", "peak", "climax"} and len(indices) < 7:
+            indices.add(i)
+    for i, step in enumerate(steps):
+        if step.expect and len(indices) < 7:
+            indices.add(i)
+    return indices
+
+
 def is_controlled_visual(entry: dict) -> bool:
     return bool(entry.get("capture_environment", {}).get("visual_setup") or (entry.get("scenario") or {}).get("visual_setup"))
 
@@ -199,28 +216,33 @@ def check_expectation(expect: Expectation, before: dict, after: dict) -> dict:
         return value
 
     actual, previous = get(after), get(before)
-    expected = expect.value
-    ok = False
-    if actual is not None:
-        if expect.operator == "equals":
-            ok = type(actual) is type(expected) and actual == expected
-            if type(actual) in (int, float) and type(expected) in (int, float):
-                ok = actual == expected
-        elif expect.operator == "not_equals":
-            ok = actual != expected
-        elif expect.operator == "contains":
-            ok = isinstance(actual, str) and isinstance(expected, str) and bool(expected) and expected in actual
-        elif expect.operator == "changed":
-            ok = previous is not None and actual != previous
-        elif expect.operator == "unchanged":
-            ok = previous is not None and type(actual) is type(previous) and actual == previous
-        elif type(actual) in (int, float) and type(expected) in (int, float):
-            ok = actual > expected if expect.operator == "greater_than" else actual < expected
+    ok = expectation_holds(expect.operator, expect.value, actual, previous)
     return {**expect.model_dump(), "actual": actual, "previous": previous, "passed": ok}
 
 
+def expectation_holds(operator: str, expected, actual, previous) -> bool:
+    """Shared by real playtests and offline route rehearsal so both judge a value the same way."""
+    if actual is None:
+        return False
+    if operator == "equals":
+        if type(actual) in (int, float) and type(expected) in (int, float):
+            return actual == expected
+        return type(actual) is type(expected) and actual == expected
+    if operator == "not_equals":
+        return actual != expected
+    if operator == "contains":
+        return isinstance(actual, str) and isinstance(expected, str) and bool(expected) and expected in actual
+    if operator == "changed":
+        return previous is not None and actual != previous
+    if operator == "unchanged":
+        return previous is not None and type(actual) is type(previous) and actual == previous
+    if type(actual) in (int, float) and type(expected) in (int, float):
+        return actual > expected if operator == "greater_than" else actual < expected
+    return False
+
+
 @contextlib.contextmanager
-def game_server(root: Path, *, only_file: str | None = None, allowed_files=None):
+def game_server(root: Path, *, only_file: str | None = None, allowed_files=None, dependency_trace=None):
     """Only serves ordinary game files; no directory listings, mutation or backend routes."""
     root = root.resolve()
     only_path = safe_join(root, only_file) if only_file is not None else None
@@ -244,6 +266,8 @@ def game_server(root: Path, *, only_file: str | None = None, allowed_files=None)
                 if not path.is_file():
                     raise ValueError("not a file")
                 data = path.read_bytes()
+                if dependency_trace is not None:
+                    dependency_trace.served(path.relative_to(root).as_posix(), data)
             except (ValueError, OSError):
                 self.send_error(404)
                 return
@@ -286,8 +310,9 @@ class BrowserProtocolError(ValueError):
 
 
 class CDP:
-    def __init__(self, socket):
+    def __init__(self, socket, dependency_trace=None):
         self.socket = socket
+        self.dependency_trace = dependency_trace
         self.sequence = 0
         self.pending = {}
         self.errors = []
@@ -319,6 +344,12 @@ class CDP:
         try:
             async for raw in self.socket:
                 message = json.loads(raw)
+                if self.dependency_trace is not None and message.get("method") in {
+                        "Network.requestWillBeSent", "Network.responseReceived"}:
+                    try:
+                        self.dependency_trace.network(self.origin, message["method"], message["params"])
+                    except (AttributeError, KeyError, TypeError, ValueError):
+                        self.dependency_trace.issues.add("浏览器网络记录不完整")
                 if "id" in message:
                     future = self.pending.get(message["id"])
                     if future and not future.done():
@@ -528,7 +559,7 @@ async def perform(cdp: CDP, step: PlayStep):
         # 无论本步成功与否都松开，不能把按住的键留给后面的步骤。
         for name, shift in reversed(held):
             await cdp.send("Input.dispatchKeyEvent", key_event("keyUp", name, shift))
-    await asyncio.sleep(0.1)
+    await asyncio.sleep(POST_STEP_MS / 1000)
     return blocked
 
 
@@ -637,7 +668,7 @@ async def _debug_port(profile: Path, process, browser: str, log: Path) -> list[s
             if exited_at is not None:
                 # Keep this visible in core.log: it explains otherwise puzzling exit codes.
                 print(f"[playtest] 浏览器启动器以退出码 {process.returncode} 结束，"
-                      f"移交后的浏览器在 {loop.time() - exited_at:.1f}s 后发布调试端口", flush=True)
+                      f"移交后的浏览器在 {loop.time() - exited_at:.1f}s 后发布调试端口", file=sys.stderr, flush=True)
             return lines
         now = loop.time()
         if process.returncode is not None:
@@ -667,7 +698,7 @@ def _browser_start_error(browser: str, log: Path, code: int | None) -> str:
 
 
 async def run_scenario(browser: str, game_dir: Path, output: Path, scenario: PlayScenario, *,
-                       allowed_files=None, first_screen_only=False, production=False) -> dict:
+                       allowed_files=None, first_screen_only=False, production=False, dependency_trace=None) -> dict:
     steps = scenario.steps
     entry = safe_join(game_dir, scenario.entry).relative_to(game_dir.resolve()).as_posix()
     output.mkdir(parents=True, exist_ok=True)
@@ -675,7 +706,8 @@ async def run_scenario(browser: str, game_dir: Path, output: Path, scenario: Pla
               "ok": False, "evaluated": False, "steps": [], "checks": [],
               "screenshots": [], "errors": [], "blocked_requests": [], "input_actions": [], "console_logs": []}
     process = None
-    with tracked_profile(result) as profile, game_server(game_dir, only_file=entry if scenario.standalone else None, allowed_files=allowed_files) as origin, (output / "browser.log").open("wb") as browser_log:
+    with tracked_profile(result) as profile, game_server(game_dir, only_file=entry if scenario.standalone else None,
+            allowed_files=allowed_files, dependency_trace=dependency_trace) as origin, (output / "browser.log").open("wb") as browser_log:
         try:
             process = await asyncio.create_subprocess_exec(
                 *_launch_args(browser, profile, tuple(PROBE_ARGS)), stdout=asyncio.subprocess.DEVNULL, stderr=browser_log,
@@ -687,7 +719,7 @@ async def run_scenario(browser: str, game_dir: Path, output: Path, scenario: Pla
             async with asyncio.timeout(timeout) as scenario_timeout:
                 lines = await _debug_port(Path(profile), process, browser, output / "browser.log")
                 async with connect(f"ws://127.0.0.1:{int(lines[0])}{lines[1]}", max_size=16_000_000, proxy=None) as socket:
-                    cdp = CDP(socket)
+                    cdp = CDP(socket, dependency_trace)
                     cdp.origin = origin
                     performance = PerformanceProbe(cdp)
                     try:
@@ -713,6 +745,15 @@ async def run_scenario(browser: str, game_dir: Path, output: Path, scenario: Pla
                         if production:
                             await cdp.send("Page.addScriptToEvaluateOnNewDocument", {
                                 "source": Path(__file__).with_name("game_probe.js").read_text("utf-8")})
+                        if dependency_trace is not None:
+                            result["capture_environment"]["dependency_trace"] = True
+                            deadline = scenario_timeout.when()
+                            sampling_started = time.monotonic()
+                            scenario_timeout.reschedule(None)
+                            try:
+                                await dependency_trace.start(cdp)
+                            finally:
+                                scenario_timeout.reschedule(deadline + time.monotonic() - sampling_started)
                         await cdp.send("Page.navigate", {"url": origin + "/" + quote(entry, safe="/")})
                         result["evaluated"] = True
                         for _ in range(100):
@@ -813,15 +854,7 @@ async def run_scenario(browser: str, game_dir: Path, output: Path, scenario: Pla
                             steps = hint_steps(screen, scenario.device)
                         await capture("初始画面")
                         await observe_models()
-                        # Reserve explicit keyframes before allocating incidental
-                        # assertion screenshots; an early busy scene must not crowd them out.
-                        capture_indices = {len(steps) - 1, *(i for i, step in enumerate(steps) if step.capture)}
-                        for i, step in enumerate(steps):
-                            if step.purpose in {"core", "peak", "climax"} and len(capture_indices) < 7:
-                                capture_indices.add(i)
-                        for i, step in enumerate(steps):
-                            if step.expect and len(capture_indices) < 7:
-                                capture_indices.add(i)
+                        capture_indices = planned_captures(steps)
                         failed_assertion = False
                         for index, step in enumerate(steps):
                             entry = {"index": index, "action": step.model_dump()}
@@ -881,6 +914,8 @@ async def run_scenario(browser: str, game_dir: Path, output: Path, scenario: Pla
                             scenario_timeout.reschedule(None)
                         try:
                             result["performance"] = await performance.finish()
+                            if dependency_trace is not None:
+                                await dependency_trace.finish(cdp)
                         finally:
                             # Preserve logs and close the browser even if diagnostics are cancelled.
                             result["errors"].extend(cdp.errors[:30])

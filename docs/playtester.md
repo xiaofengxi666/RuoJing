@@ -54,6 +54,24 @@ python -m ruojing.playtest_cli simulate --game $game --suite "$game/playtests/rj
 
 `check_game_rules` 同样接受带 `environment: "rj-env"` 的套件。`step_seconds` 缺省为 `1/60`，模板按 `1/30` 执行路线。`expect` 读取终态观测，可断言 `result`、`score`、`states.cleanShortcuts` 或 `events.0.type`。事件列表属于最近一次步进，超时路线因此停在结算当步。QuickJS 对开局和每步观测做两次完整重放并比较 SHA-256。离线套件提供玩法规则证据，设备输入和画面继续用 `play_game` 验收。
 
+## 历史重跑与文件依赖
+
+在 `core` 目录可统计一份或多份若境数据档案。命令在内存中重建运行索引，逐次核对执行事件和保存的试玩报告。`--details` 给出成对的证据 ID、两个工程版本及可验证的文件差异。
+
+```powershell
+python -m ruojing.playtest_cli audit-reruns --home "$env:APPDATA\若境" --details
+```
+
+独立回放支持记录浏览器请求的文件、服务器实际发送的字节摘要，以及 CDP 精确覆盖率中执行过的脚本。对已编译的 DSL 工程，`--game` 可指向包含 `export/web/index.html` 的工程根目录。对固定种子的场景，修改文件并重新构建后，`impact` 会逐份报告列出改动和需要重跑的原因。
+
+```powershell
+python -m ruojing.playtest_cli run --game ../my-game --scenario ../scenarios/desktop.json --output ../evidence/desktop --trace-dependencies
+python -m ruojing.playtest_cli run --game ../my-game --scenario ../scenarios/mobile.json --output ../evidence/mobile --trace-dependencies
+python -m ruojing.playtest_cli impact --game ../my-game --report ../evidence/desktop/report.json ../evidence/mobile/report.json
+```
+
+`unchanged` 表示文件摘要相同，`unaffected` 表示该次回放只遇到了其他路径，`rerun` 表示需要重新采样。全局文件、新增或删除文件、来源与导出副本不一致、采集不完整、旧报告或失败场景都会要求重跑。分析结果用于选择独立实验的回放范围。运行时交付仍核验当前工程版本的验收证据。[历史样本和双端变异实验](evidence/playtest-reruns-20261204.md)
+
 ## 场景导出与跨版本重放
 
 命令行功能沿用 `PlayScenario`，不增加任意脚本执行接口。从已通过的完整 `report.json` 导出定义后，可以纳入版本管理；资产的 `schema_version` 当前为整数 `1`。也兼容原有直接保存的场景 JSON。

@@ -24,7 +24,7 @@ from ..project_rules import freeze_task_rules, task_context
 from ..storage import FileConflictError, new_id, safe_join
 from ..verification import (TOOLS as VERIFICATION_TOOLS, assert_revision, outdated_playtests,
                             playtest_checkpoint, repair_draft, stale_playtest_notice)
-from ..pricing import summarize_calls
+from ..pricing import price_snapshot, summarize_calls
 from ..run_status import ACTIVE, EXECUTING, TERMINAL
 from ..model_policy import CANVAS_MODEL_TIERS
 from .adapters import CLI_RUNTIMES, get_runtime
@@ -136,7 +136,12 @@ class Team:
         if feedback_id:
             ensure_idle(self.services.storage, pid)
             feedback = resolve_feedback(self.services.storage, pid, feedback_id)
-        production_route = production_route or project.get("production_route", "engine" if mode == "agent" else "auto")
+        harness = harness_snapshot if harness_snapshot is not None else self.services.load_harness(harness_id)
+        if harness.id != harness_id:
+            raise ValueError("指定的 harness id 与冻结快照不一致")
+        route = harness.content.get("web_route") if project["engine"] == "web" else None
+        production_route = production_route or route or project.get("production_route") or (
+            "engine" if mode == "agent" else "auto")
         if production_route not in {"auto", "engine", "html", "blender"}:
             raise ValueError("制作方式须为 auto、engine、html 或 blender")
         if production_route == "html" and project["engine"] != "web":
@@ -212,9 +217,6 @@ class Team:
         selected_skill_ids = set(skill_ids or [])
         if profile and profile["skill_ids"] and skill_ids != []:
             skill_ids = list(dict.fromkeys([*profile["skill_ids"], *(skill_ids or [])]))
-        harness = harness_snapshot if harness_snapshot is not None else self.services.load_harness(harness_id)
-        if harness.id != harness_id:
-            raise ValueError("指定的 harness id 与冻结快照不一致")
         role_scope = {"harness": harness.to_dict()}
         if profile and (missing := {member["role"] for member in profile["members"]} - harness.roles.keys()):
             raise ValueError("当前 harness 未包含专家团成员：" + ", ".join(sorted(missing)))
@@ -2043,7 +2045,14 @@ class Team:
                 self._emit(run, "log", {"level": "warning",
                     "message": "同类工具错误在纠正后仍反复出现，已保留成果并停止自动重规划；修正阻碍后可发起新任务。"})
                 return
-            if any(t["status"] != "completed" for t in self._active_tasks(run)):
+            active = self._active_tasks(run)
+            if any(t.get("termination_reason") == "build_budget" for t in active):
+                # Planning another build cannot free the reserve. Repair only defects found by verification.
+                if recovery["fixes"] >= max_fixes or not self._fix_round(run, project, recovery["fixes"] + 1):
+                    return
+                recovery["fixes"] += 1
+                self._save(run)
+            elif any(t["status"] != "completed" for t in active):
                 # 原会话续跑不换模型、不升级路径，保留同一会话的上下文与缓存；续跑仍未完成时再按原规则重新规划。
                 if not self._resume_sessions(run, settings):
                     if recovery["replans"] >= max_replans:
@@ -2216,6 +2225,7 @@ class Team:
                 fixes.append(self._task(self._unique_id(run["tasks"] + fixes, f"fix{round_no}_{engineer}"), engineer,
                                         f"第 {round_no} 轮修复（落实修订后的规格）", handoff))
         for fix in fixes:
+            fix["budget_phase"] = "repair"  # Charged to the repair share; build overruns cannot starve it.
             if run.get("production_route") == "blender" and fix["role"] == "modeler":
                 fix["requires_capabilities"] = ["blender"]
             if fix["role"] not in spec_files:
@@ -2407,6 +2417,10 @@ class Team:
         if task is not None and role != "producer" and run.get("mode") != "agent" and run.get("purpose") != "verification":
             from .subagents import execute_subagent
             ctx.delegate_task = lambda parent, args: execute_subagent(self, run, parent, args)
+        if task:
+            ctx.budget_phase = task.get("budget_phase")
+            if not ctx.budget_phase and task.get("peer_review"):
+                ctx.budget_phase = "verify"
         if task and task.get("max_stage_tokens"):
             ctx.token_budget.add_stage(task_id, task["max_stage_tokens"])
             ctx.budget_stage_id = task_id
@@ -2449,6 +2463,8 @@ class Team:
             ctx.state["can_revise_acceptance"] = (session_id or "").startswith("steer:")
         if contract := run.get("acceptance"):
             ctx.state["acceptance"] = json.loads(json.dumps(contract))
+        if run.get("agent_game_gate"):
+            ctx.state["agent_game_gate"] = True
         if role == "qa":
             experience = next((t.get("experience") for t in run["tasks"] if t["id"] == run.get("final_playtest_id")), None)
             ctx.state["acceptance_playtests"] = (experience or {}).get("evidence", [])
@@ -2616,10 +2632,17 @@ class Team:
             if sessions:
                 baseline = {key: sum(int(item.get(key, 0) or 0) for item in sessions.values())
                             for key in ("prompt_tokens", "completion_tokens")}
-        reserve = float(settings.get("verification_reserve", 0) or 0) if run.get("mode") != "agent" and limit else 0.0
+        # Independent expert tasks retain their single task allowance and can pause for an increase.
+        staged = limit and run.get("mode") in {"agent", "team"} and run.get("purpose") != "verification"
+        policy = (run.get("harness", {}).get("content") or {}).get("stage_budget", settings)
+        reserves = {key: float(policy.get(key, 0) or 0) if staged else 0.0
+                    for key in ("verification_reserve", "repair_reserve")}
+        llm = self.services.settings.section("llm")
+        price = price_snapshot(llm, llm["model"])
+        reference = {key: price[key] for key in ("input", "currency")} if price and price["input"] > 0 else None
         budget = RunTokenBudget(root, limit, baseline=baseline, changed=changed,
                                 cost_weighted=bool(settings.get("budget_cost_weighted", True)),
-                                verification_reserve=reserve)
+                                reference_price=reference, **reserves)
         self._budgets[run["id"]] = budget
         return budget
 

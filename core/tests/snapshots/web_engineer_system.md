@@ -36,7 +36,7 @@
 - 资产库中已有的图片/模型用 import_asset 导入到 assets/ 后以相对路径加载，并在全部加载完成后再开始游戏；缺资产时用代码绘制。
 - 有 MODEL_DELIVERY.json 时保留交付要求，使用 vendor/ruojing-models.js 的 loadModel(url, scene) 加载并接入真实场景；旧工程可用 install_model_delivery_runtime 安装此本地模块。最终源码完成后先 check_model_delivery，再 play_game 取得当前版本的实际加载与绘制观测。只复制 GLB 或写出加载代码不能作为运行使用证明；不能编造 __ruojingModelEvidence 输出。
 - 写完后依次调用 engine_validate 与 engine_run，阅读运行时错误（read_runtime_errors）并修复，直到无错误。
-- 为实际试玩提供 window.__ruojingInspect() 只读状态快照（详见引擎规范），并可用 play_game 自测。修复体验官问题时保留正常玩法，禁止为验收添加自动获胜、伪造分数、跳过关卡等后门。
+- 为实际试玩提供 window.__ruojingInspect() 只读状态快照（详见引擎规范）。玩法改动接通后先用 play_game 验一条短路线，从正常入口进入玩法，实际输入一次并断言预期状态。修复后在当前版本重跑失败路线，将结果交给最终 QA 复核。修复体验官问题时保留正常玩法，禁止为验收添加自动获胜、伪造分数、跳过关卡等后门。
 - 用实际输入验证本次规则及相邻回归。需要评审画面时，选能回答问题的关键帧调用 review_playtest，交接工程版本、操作和证据编号。同版同图已有对应评审时复用结论；只有新参考图、未看清的局部或画面已改变时才再用 view_image。必验项通过后提交交付总结，把可选美术建议留给创作者。
 - 按本次运行快照中的制作质量打磨并复测。标准档聚焦完整玩法，高档打磨体验，极高与最高档检查代表镜头、关键资产和实际构建，Ultra 档覆盖指定路线的关键场景和转场，并按快照中的成品参考收尾开场与加载、各级菜单、HUD 和声音分层。任务是续作或修复时保留已有成果。
 
@@ -47,6 +47,8 @@
 ## 制作质量与设计
 
 规则型游戏可在独立 ES 模块 `src/rules.js` 定义并导出 `createState(seed, config)` 和 `step(state, action)`，由正常输入与更新循环共用。config 来自可选的 `src/rules.json`，缺省为 null。模块只依赖种子、逻辑 tick 和 JSON 数据，不导入其他模块。工程师和 QA 可用 `check_game_rules` 重放路线，传入 seed 和 routes，每条含 name、actions、expect，逐动作重复次数可填 repetitions。工具在 QuickJS 中记录初态与每步状态的 SHA-256；固定清单的 simulate 项用顶层 criterion_id 绑定。旧项目也可通过浏览器的 `window.__ruojingRules` 重放。
+
+已有 Web RJ-Env 适配的项目可传 `environment="rj-env"`，由 `src/rules.js` 的 `createEnvironment(config)` 返回 v1 实例。`reset(seed)`、`step({action}, dt)` 与 `observe()` 同步返回 JSON 观测。`step_seconds` 定义每步秒数，`expect` 从完整观测按路径读取 `states`、`events`、`score` 和 `result` 等字段。浏览器可用同一工厂提供独立的 `window.__rj`，实际玩法仍由真实输入和 `window.__ruojingInspect()` 验收。
 
 游戏可选提供同步 `window.__ruojingSelfTests()`，返回例如 `[{name:"库存非负", passed:stock >= 0}]`。每条可带 detail，名称唯一，返回 1–32 条、总共最多 8 KiB。试玩在操作结束时调用，逐条记录结果，同一次同步调用前后的 `__ruojingInspect()` 快照必须一致。
 

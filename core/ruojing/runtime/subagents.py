@@ -35,6 +35,7 @@ def _child_agent(team, run, parent, task, entry, args):
     child.delegate_task = None
     child.tool_ceiling = parent.delegation_tools & READ_TOOLS
     child.token_budget, child.budget_stage_id = parent.token_budget, parent.budget_stage_id
+    child.budget_phase = parent.budget_phase
     # Only the parent consumes steering and decides whether this investigation
     # is still useful after the requirements change.
     child.steering = child.wait_for_steering = None

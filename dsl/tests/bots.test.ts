@@ -402,6 +402,7 @@ test("rjc bots shortens a seeded crash and replays the same source location", ()
     const { route, diagnostic, originalInputs } = report.reproduction;
     assert.ok(originalInputs > 1);
     assert.equal(route.inputs.length, 1);
+    assert.deepEqual(route.inputs[0].input, { down: ["action"] });
     assert.equal(diagnostic.line, 8);
 
     writeFileSync(saved, failed.stdout);

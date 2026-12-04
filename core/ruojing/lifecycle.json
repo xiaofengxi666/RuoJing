@@ -3,7 +3,7 @@
   "hooks": [
     {"id": "engineer-validate-before-finish", "event": "before_finish", "handler": "require_validation",
      "roles": ["agent", "web_engineer", "godot_engineer", "dsl_engineer", "engine_engineer"],
-     "options": {"native_only": true}}
+     "options": {"native_only": true, "source_only": true}}
   ],
   "peer_review": {
     "enabled": false,

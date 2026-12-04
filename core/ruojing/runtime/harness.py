@@ -44,6 +44,18 @@ class HarnessManifest(BaseModel):
     caps: HarnessCaps = Field(default_factory=HarnessCaps)
 
 
+class StageBudgetRatios(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    verification_reserve: float = Field(strict=True, ge=0, le=0.5)
+    repair_reserve: float = Field(strict=True, ge=0, le=0.5)
+
+    @model_validator(mode="after")
+    def leaves_build_share(self):
+        if self.verification_reserve + self.repair_reserve >= 1:
+            raise ValueError("阶段预算须为制作保留额度")
+        return self
+
+
 class HarnessContent(BaseModel):
     model_config = ConfigDict(extra="forbid")
     version: Literal[1, 2] = 2
@@ -54,10 +66,13 @@ class HarnessContent(BaseModel):
     tool_guides: dict[str, ToolGuide] = Field(default_factory=dict)
     hooks: list[HookRule] = Field(default_factory=list, max_length=32)
     peer_review: PeerReviewConfig = Field(default_factory=PeerReviewConfig)
+    stage_budget: StageBudgetRatios | None = None
+    web_route: Literal["auto", "engine", "html"] | None = None
 
     @model_validator(mode="after")
     def complete(self):
-        if self.version == 1 and (self.tool_guides or self.hooks or self.peer_review != PeerReviewConfig()):
+        if self.version == 1 and (self.tool_guides or self.hooks or self.stage_budget or self.web_route
+                                  or self.peer_review != PeerReviewConfig()):
             raise ValueError("工具指南、Hook 和互评配置需要 Harness v2")
         hooks.validate([rule.model_dump() for rule in self.hooks])
         if self.roles.keys() not in (ROLE_IDS, ROLE_IDS - SPECIALIST_SPECS.keys()):
@@ -93,6 +108,10 @@ class HarnessSnapshot:
         if not isinstance(identity, str) or not re.fullmatch(HARNESS_ID, identity):
             raise ValueError("harness id 须为小写字母开头的字母、数字、下划线或连字符，最多 64 字符")
         value = HarnessContent.model_validate(content).model_dump(mode="json")
+        # Optional policies do not change the checksums of historical snapshots.
+        for key in ("stage_budget", "web_route"):
+            if value[key] is None:
+                value.pop(key)
         if value["version"] == 1:
             # Preserve the canonical v1 bytes and checksum for historical runs.
             for key in ("tool_guides", "hooks", "peer_review"):
@@ -137,12 +156,12 @@ class HarnessSnapshot:
         return dict(id=self.id, sha256=self.sha256, content=self.content)
 
 
-def load_harness(identity="default", *, directory: Path | None = None, roles=None, engines=None):
+def load_harness(identity=None, *, directory: Path | None = None, roles=None, engines=None):
     """Load bundled defaults or a materialized bundle. No model or service is started."""
     from ..engines import create_engines
     engines = engines if engines is not None else create_engines(None)
     if directory is None:
-        if identity != "default":
+        if identity not in (None, "default"):
             raise ValueError("非默认 harness 需要指定目录")
         manifest = HarnessManifest(id="default")
         role_map = roles if roles is not None else load_roles()
@@ -151,8 +170,13 @@ def load_harness(identity="default", *, directory: Path | None = None, roles=Non
                   for name, engine in engines.items() for dimension in engine.dimensions}
     else:
         directory = Path(directory)
+        if (directory / "snapshot.json").is_file():
+            snapshot = HarnessSnapshot.restore(json.loads((directory / "snapshot.json").read_text("utf-8")))
+            if identity is not None and snapshot.id != identity:
+                raise ValueError(f"目录中的 harness id 为 {snapshot.id}，与请求 {identity} 不一致")
+            return snapshot
         manifest = HarnessManifest.model_validate_json((directory / "harness.json").read_text("utf-8-sig"))
-        if manifest.id != identity:
+        if identity is not None and manifest.id != identity:
             raise ValueError(f"目录中的 harness id 为 {manifest.id}，与请求 {identity} 不一致")
         role_map = load_roles(directory / "roles")
         shared = shared_prompt(directory / "roles")
@@ -164,7 +188,7 @@ def load_harness(identity="default", *, directory: Path | None = None, roles=Non
         lifecycle = LifecycleConfig.model_validate_json((root / "lifecycle.json").read_text("utf-8-sig"))
         extra = dict(tool_guides=read_book(root / "tool-guides.json").model_dump()["guides"],
                      hooks=[rule.model_dump() for rule in lifecycle.hooks], peer_review=lifecycle.peer_review.model_dump())
-    return HarnessSnapshot.create(identity, dict(version=manifest.version, shared_md=shared,
+    return HarnessSnapshot.create(manifest.id, dict(version=manifest.version, shared_md=shared,
         roles={k: asdict(v) for k, v in role_map.items()}, guides=guides, caps=manifest.caps.model_dump(), **extra))
 
 

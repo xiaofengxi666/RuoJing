@@ -227,6 +227,98 @@ def load_rules(source, bots=None, episode=_EPISODE):
     return ctx.eval(episode)(create, step, snapshot, ctx.eval(bots))
 
 
+# One call runs a whole rehearsal plan. Each step is a list of [ticks, action, reset, first] segments:
+# reset recreates the state, first (when not null) overrides the action for the segment's first tick (a mouse click).
+# Only the requested paths leave the guest, so a sweep does not ship full snapshots per step.
+_REHEARSE = """
+(create, step) => {
+  const {parse, stringify} = JSON, hasOwn = Object.hasOwn;
+  function read(state, path) {
+    let value = state;
+    for (const key of path.split('.')) {
+      if (Array.isArray(value) && key === 'length') value = value.length;
+      else if (Array.isArray(value) && /^[0-9]+$/.test(key) && Number(key) < value.length) value = value[Number(key)];
+      else if (value !== null && typeof value === 'object' && !Array.isArray(value) && hasOwn(value, key)) value = value[key];
+      else return {missing: true};
+    }
+    if (value === null || ['string', 'boolean'].includes(typeof value)) return {value: typeof value === 'string' ? value.slice(0, 200) : value};
+    if (typeof value === 'number') return Number.isFinite(value) ? {value} : {missing: true};
+    return {value: '[object]'};
+  }
+  return (seed, config, plan, paths) => {
+    const steps = parse(plan), fields = parse(paths), out = [];
+    let state = null, ticks = 0;
+    for (const segments of steps) {
+      const events = [];
+      for (const [count, action, reset, first] of segments) {
+        if (reset) { state = create(seed, parse(config)); ticks = 0; }
+        if (state === null) continue;
+        const held = parse(action), click = first === null ? null : parse(first);
+        for (let i = 0; i < count; i++) {
+          state = step(state, i === 0 && click !== null ? {...click} : {...held});
+          if (!state || typeof state !== 'object' || typeof state.then === 'function')
+            throw Error('step must return a synchronous state object');
+          ticks++;
+          if (Array.isArray(state.events)) for (const event of state.events) {
+            const name = typeof event === 'string' ? event : (typeof event?.type === 'string' ? event.type : null);
+            if (name !== null && events.length < 16 && !events.includes(name)) events.push(name.slice(0, 40));
+          }
+        }
+      }
+      out.push(state === null ? null : {ticks, events, values: Object.fromEntries(fields.map(path => [path, read(state, path)]))});
+    }
+    return stringify(out);
+  };
+}
+"""
+
+
+def load_rehearsal(source):
+    ctx, _ = load_rule_module(source)
+    if not ctx.eval("typeof __bindRules.createState === 'function' && typeof __bindRules.step === 'function'"):
+        raise ValueError("src/rules.js must define synchronous createState and step functions")
+    dt = ctx.eval("typeof __bindRules.DT === 'number' && Number.isFinite(__bindRules.DT) ? __bindRules.DT : null")
+    return ctx.eval(_REHEARSE)(ctx.eval("__bindRules.createState"), ctx.eval("__bindRules.step")), dt
+
+
+def rehearse(payload):
+    """Convert millisecond input windows to logical ticks on one continuous clock, then replay every variant."""
+    run, exported = load_rehearsal(payload["source"])
+    dt = payload.get("tick_seconds") or exported
+    if not isinstance(dt, (int, float)) or not 0 < dt <= 1:
+        raise ValueError("src/rules.js 需要导出 DT（每个逻辑 tick 的秒数），或在参数中给出 tick_seconds")
+    config = json.dumps(payload.get("config"), allow_nan=False)
+    paths = json.dumps(payload["paths"])
+    total = 0
+    plans = []
+    for variant in payload["variants"]:
+        clock = 0.0
+        steps = []
+        for segments in variant:
+            converted = []
+            for ms, action, reset, first in segments:
+                # reset carries the tick phase (fraction of the first tick already elapsed) of a new round.
+                if reset is not None:
+                    clock = reset * dt
+                start = math.floor(clock / dt + 1e-9)
+                clock += ms / 1000
+                count = math.floor(clock / dt + 1e-9) - start
+                converted.append([count, json.dumps(action), reset is not None,
+                                  None if first is None else json.dumps(first)])
+                total += count
+            steps.append(converted)
+        plans.append(json.dumps(steps))
+    if total > 3_000_000:
+        raise ValueError("排练总步数超过 300 万个逻辑 tick，请减少 samples 或 sweep 取值")
+    results = []
+    for plan in plans:
+        try:
+            results.append(json.loads(run(payload["seed"], config, plan, paths)))
+        except quickjs.JSException as error:
+            raise ValueError(f"规则执行出错：{error}") from error
+    return dict(tick_seconds=dt, variants=results)
+
+
 def load_environment(source, dt):
     ctx, snapshot = load_rule_module(source)
     if not ctx.eval("typeof __bindRules.createEnvironment === 'function'"):
@@ -351,6 +443,7 @@ if __name__ == "__main__":
         mode = sys.argv[1:]
         result = ({"cases": batch(payload)} if mode == ["--batch"] else experience(payload) if mode == ["--experience"]
                   else describe_bots(payload["bots"]) if mode == ["--describe"]
+                  else rehearse(payload) if mode == ["--rehearse"]
                   else {"replay": score(payload)} if mode == ["--score"] else {"routes": simulate(payload)})
         print(json.dumps(result, allow_nan=False))
     except (ValueError, TypeError, RuntimeError, quickjs.JSException) as error:

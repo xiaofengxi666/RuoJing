@@ -103,7 +103,7 @@ python -m ruojing.cli submit prj_xxx "梳理现有项目的制作步骤" --mode 
 python -B scripts/benchmark_web.py --mode live --compare-harness ../storage/harnesses/concise --case create-grid --repeat 2 --max-requests 40 --max-run-tokens 160000 --timeout 600 --output ../.validation/harness-ab-new
 ```
 
-这会运行两次重复、每次两组，共四次团队任务。默认基线为内置配置；可用 `--harness <基线目录>` 更换基线。只传 `--harness <目录>` 时单独评测该配置，不产生 A/B 结论。省略 `--case` 时使用当前 Web 套件全部任务。
+这会运行两次重复、每次两组，共四次单智能体任务。默认基线为内置配置。可用 `--harness <基线目录>` 更换基线，只传这个参数时单独评测该配置。省略 `--case` 时使用当前 Web 套件全部任务。
 
 - 开始前加载并校验全部配置，再冻结正文和内容指纹；中途编辑原目录不影响后续组别或重复。每次试验创建独立 Services 和工程，不引入用户项目的记忆、其他自定义技能或 MCP。
 - 两组使用相同模型设置、执行方式、脚手架、请求上限、运行 Token 上限和时限。按任务对交替基线/候选的先后顺序，完整顺序写入报告。`--max-run-tokens 0` 表示不另设聚合 Token 上限，请求上限和时限仍生效。
@@ -128,13 +128,33 @@ python -B scripts/benchmark_web.py --mode live --compare-harness ../storage/harn
 
 本功能不会自动选择、发布或替换当前配置。它冻结本地实验条件，不保证外部模型逐字复现，也不冻结浏览器二进制或外部服务；小样本结果不代表统计显著性、其他引擎或真人体验质量。
 
+## 项目 Harness 改进循环
+
+`HarnessPatch` 包含 `base_sha`、`hypothesis`、`failure_category` 和 `changes`。角色正文修改以现有正文中的唯一完整行或连续行作为 `before`，用 `after` 替换。工具指南、Hook、阶段比例和 Web 路由各有独立的修改类型。多份补丁可用重复的 `--patch` 组合，须引用同一个基线且区段不重叠。阶段比例填写验证与修复比例，其余由制作使用。明确指定的制作方式优先于补丁中的默认路由。
+
+从 `core` 目录运行。专用连接由进程环境中的 `RJ_TEST_URL`、`RJ_TEST_MODEL`、`RJ_TEST_KEY` 提供。下面的计价、预算和输出目录是示例。运行 `--aa` 与 `evaluate` 时使用相同模型、留出题、正式评测请求上限、运行额度、时限和浏览器。
+
+```powershell
+python -B scripts/benchmark_web.py --mode live --aa --case add-pause --case fix-mobile-layout --case extend-input-module --knowledge on --max-run-tokens 500000 --max-requests 60 --timeout 1200 --input-price 10 --cached-input-price 0.5 --output-price 30 --output E:/harness-aa
+python -m ruojing.harnessdev --project prj_PROJECT evaluate --aa-report E:/harness-aa/report.json --max-requests 60 --timeout 1200 --input-price 10 --cached-input-price 0.5 --output-price 30 --proposal-tokens 3000000 --loop-tokens 10000000
+python -m ruojing.harnessdev --project prj_PROJECT list
+python -m ruojing.harnessdev --project prj_PROJECT report hev_EVALUATION
+python -m ruojing.harnessdev --project prj_PROJECT publish hev_EVALUATION
+```
+
+每次 `evaluate` 提议并评测一个变体。省略 `--patch` 时，模型从项目的工具失败或交付缺项提出角色正文或工具指南补丁。提议请求使用经脱敏的失败证据、工具错误轨迹和已归档的内容标识。留出题与逐题结果由评测器读取。可重复传 `--holdout <题目 ID>` 轮换固定题，所选题必须与校准报告一致且和开发题互斥。
+
+静态检查通过后，`fix-restart` 以小预算配对跑两轮。通过后进入留出题，以相反先后顺序交替配对跑三轮。留出题的独立断言通过率提升须超过 AA 观测差，基线通过的断言须零退化。两阶段均核对真实模型请求、已知用量、相同初始工程、固定断言和补丁的实际加载记录。运行中断与被淘汰的结果照常存档。
+
+`list` 显示档案位置和可作为基线的 SHA。`--base <SHA>` 选择任意已归档快照。使用历史快照校准 AA 时，把 `--harness` 指向档案中的 `variants/<SHA>`。每次评测的单独额度和项目总额度在发送请求前检查，用量、价格与逐题产物均留档。`publish` 仅接受通过门禁的评测，复核证据后安装独立 Harness ID。手动选择该 ID 使用发布版，`default` 仍可选。
+
 ## 失败沉淀与当前边界
 
 项目工作空间提供「失败经验与改进候选」，归纳最近已结束运行中的工具、预算、交付和验收问题，保留运行/任务来源和 Harness 摘要。创建时核对证据摘要，并将来源快照连同候选一起保存。归纳与模板生成不调用模型，原始错误文本不作为方法指令；分类只提出假设，不确认根因。详细入口和发布流程见 [从失败证据创建候选](skill-evolution.md#从失败证据创建候选)。
 
 Web 基准扩充到六题，新增手机布局与模块接口约束；Skill A/B 使用其中一道开发题、四道留出题。新增题自检同时核对正常与缺陷夹具，不能用自检替代真实模型提升数据。
 
-[Harness v2](harness-v2.md)提供可编辑、按工具版本化的操作指南、统一生命周期 Hook 和按任务安排的独立源码复核。Hook 与互评需在变体中显式开启。失败沉淀仍限项目内，经人工触发形成候选；没有跨项目自动经验库或自动发布。评测仍是小型 Web 游戏，不覆盖 3D 资产、其他引擎与复杂项目。
+[Harness v2](harness-v2.md) 提供按工具版本化的指南、生命周期 Hook 和独立源码复核。内置工程师完成校验已启用，互评可按变体配置。改进档案按项目保存，发布由人工执行。固定评测覆盖小型 Web 游戏。
 
 ## 回归范围
 

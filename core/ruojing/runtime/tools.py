@@ -182,6 +182,7 @@ class ToolContext:
     run_grants: Callable[[], Any] | None = None  # 用户在本次运行内持续允许的操作范围，由运行快照提供
     token_budget: RunTokenBudget | None = None
     budget_stage_id: str | None = None
+    budget_phase: str | None = None  # build / repair / verify; None derives it from the role
     report_usage: Callable[[dict, list[dict]], None] | None = None
     active_call_key: str | None = None  # durable step/index; provider call IDs may repeat
     record_model_call: Callable[[dict], None] | None = None
@@ -303,6 +304,7 @@ class ToolContext:
                     identity.append(ordinal)
                 reply = await self.token_budget.chat(provider, messages, tools,
                     identity=identity, stage_id=self.budget_stage_id, connection=connection, optional=optional, role=self.role,
+                    phase=self.budget_phase,
                     accounting=lambda: price_snapshot(cfg, kwargs["model"]),
                     on_accounting=record.update, check_pause=check_pause, **kwargs)
             record.update(status="completed", retries=reply.retries, finish_reason=reply.finish_reason)

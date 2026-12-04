@@ -85,10 +85,11 @@ DEFAULTS = {
               "max_subagent_seconds": 300,
               # 0 disables the run-level cap; prompt + completion tokens across the whole run.
               "max_run_tokens": 0,
-              # Cache-hit input counts at its configured price ratio (raw tokens still capped at 4× the limit).
+              # Model prices weight input, cache hits and output (raw tokens still capped at 4× the limit).
               "budget_cost_weighted": True,
-              # Team runs with a finite cap keep this share for producer, QA and playtest requests.
+              # With a finite cap, build leaves separate shares for verification and repair.
               "verification_reserve": 0.2,
+              "repair_reserve": 0.15,
               **{key: feature.default for key, feature in AGENT_FEATURES.items() if feature.stage != "已移除"}},
     "creation": {"engine": "web", "dimension": "2d", "mode": "agent", "quality": "high", "project_directory": ""},
     "appearance": {"theme": "light", "reduce_motion": False},
@@ -291,6 +292,7 @@ def validate_settings(data: dict) -> dict:
                                     ("agent", "max_task_output_tokens", 1024, 2000000),
                                     ("agent", "max_task_seconds", 60, 14400),
                                     ("agent", "max_run_tokens", 0, 100000000), ("agent", "verification_reserve", 0, 0.5),
+                                    ("agent", "repair_reserve", 0, 0.5),
                                     ("llm", "max_retries", 0, 8), ("llm", "max_stream_retries", 0, 5),
                                     ("llm", "max_rate_limit_retries", 0, 12),
                                     ("llm", "post_tool_first_event_timeout", 0, 900),

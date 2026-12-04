@@ -73,7 +73,7 @@ def validate_task_inputs(spec, args):
         if required:
             required_cases.append(case["id"])
     comparing = getattr(args, "cloud_wiki", "off") == "compare" or any(getattr(args, key, None) for key in
-                    ("compare_harness", "compare_web_skill", "compare_agent_settings"))
+                    ("aa", "compare_harness", "compare_web_skill", "compare_agent_settings"))
     baseline_version = getattr(args, "baseline_skill_version", None)
     if getattr(args, "candidate_web_skill", None) and not getattr(args, "compare_web_skill", None):
         raise ValueError("--candidate-web-skill 须与 --compare-web-skill 一起使用")
@@ -601,15 +601,16 @@ def summarize(records):
 
 
 async def run_case(case, spec, output, browser, config, args, knowledge_mode="off", *, skill=None, on_model_call=None, on_model_start=None,
-                   harness=None, agent_overrides=None, game_wiki_revision=None, controlled_provider=None, observe_request=None):
+                   harness=None, agent_overrides=None, game_wiki_revision=None, controlled_provider=None,
+                   observe_request=None, live_provider=None):
     started = time.monotonic()
     engine = spec.get("engine", "web")
     godot = engine == "godot"
     if godot:
         from . import godot_skill_benchmark
     meter = model = MeteredModel(config, args.max_requests, on_call=on_model_call, on_start=on_model_start)
-    if controlled_provider is not None:
-        meter.client = controlled_provider
+    if controlled_provider is not None or live_provider is not None:
+        meter.client = controlled_provider if controlled_provider is not None else live_provider
     meter.observe_request = observe_request
     cassette = getattr(args, "cassette_path", None)
     if cassette:
@@ -620,13 +621,16 @@ async def run_case(case, spec, output, browser, config, args, knowledge_mode="of
     task_models = {key: getattr(args, key + "_model", "") or "" for key in ("routing", "focused", "complex")}
     model_options = {key: config[key] for key in ("temperature", "max_tokens", "truncation_max_tokens",
                                                   "reasoning_effort", "explicit_cache", "model_limits") if key in config}
-    if (config.get("base_url") and getattr(args, "input_price", None) is not None
-            and getattr(args, "output_price", None) is not None):
-        # The run ledger weights cache hits by this snapshot; without it budgets fall back to raw tokens.
-        model_options["model_prices"] = [{"model": config["model"], "base_url": config["base_url"],
-            "currency": getattr(args, "currency", "CNY"), "input": float(args.input_price),
-            "output": float(args.output_price), "source": "benchmark arguments",
-            **({"cache_read": float(args.cached_input_price)} if getattr(args, "cached_input_price", None) is not None else {})}]
+    if config.get("base_url"):
+        prices = {}
+        if args.input_price is not None and args.output_price is not None:
+            prices[config["model"]] = dict(input=args.input_price, output=args.output_price,
+                                           cache_read=getattr(args, "cached_input_price", None))
+        for name, rates in getattr(args, "model_prices", {}).items():
+            prices[name] = {**prices.get(name, {}), **rates}
+        model_options["model_prices"] = [
+            dict(model=name, base_url=config["base_url"], currency=args.currency, source="benchmark arguments", **rates)
+            for name, rates in prices.items()]
     svc.settings.update({"llm": {**model_options, **({"base_url": config["base_url"]} if config.get("base_url") else {}),
                          "model": config["model"], "vision_model": config["model"], "task_models": task_models},
                          "concurrency": {"tasks": 1, "llm": 1},
@@ -640,6 +644,7 @@ async def run_case(case, spec, output, browser, config, args, knowledge_mode="of
               "game_wiki_enabled": game_wiki_revision is not None, "game_wiki_revision": game_wiki_revision,
               "execution_mode": getattr(args, "execution_mode", "team"), "task_models": task_models,
               "quality": getattr(args, "quality", "medium"),
+              "creation_stage": getattr(args, "creation_stage", None),
               "generation_options": getattr(args, "generation_options", None),
               "production_route": getattr(args, "production_route", None) or "auto",
               "agent_overrides": dict(agent_overrides or {}), "success": False, "model": config["model"], "currency": args.currency, "human_interventions": 0,
@@ -654,7 +659,12 @@ async def run_case(case, spec, output, browser, config, args, knowledge_mode="of
     record.update(conditions_sha=harness_digest(conditions(config, args)), suite_sha=spec["sha256"])
     before = None
     try:
-        project = svc.storage.create_project(case["id"], engine, "2d")
+        source_directory = ""
+        if engine == "web" and case["seed"]:
+            seed_root = output / "game"
+            seed_game(seed_root, case["seed"])
+            source_directory = str(seed_root.resolve())
+        project = svc.storage.create_project(case["id"], engine, "2d", source_directory=source_directory)
         pid = project["id"]
         if isinstance(model, CassetteModel):
             model.bind("project", pid)
@@ -667,7 +677,6 @@ async def run_case(case, spec, output, browser, config, args, knowledge_mode="of
                 failed_checks = {key for key, passed in before["checks"].items() if not passed}
                 valid_seed = failed_checks == set(case["expected_seed_failures"])
             else:
-                seed_game(root, case["seed"])
                 before = await evaluate(browser, root, output / "before", ["core"])
                 valid_seed = expected_seed_result(before, case["seed"])
             record["before"] = before
@@ -686,15 +695,18 @@ async def run_case(case, spec, output, browser, config, args, knowledge_mode="of
         else:
             installed = svc.workspaces.save_skill(pid, SkillInput.model_validate(skill)) if skill else None
         prompt = case["prompt"] + "\n固定验收规格：\n" + spec["contract"]
+        route = getattr(args, "production_route", None) or (harness.content.get("web_route") if harness and engine == "web" else None)
         run = team.start(pid, prompt, mode=record["execution_mode"], quality=record["quality"],
                          knowledge_enabled=knowledge_mode == "on", game_wiki_enabled=record["game_wiki_enabled"],
                          game_wiki_revision=game_wiki_revision,
                          role=f"{engine}_engineer" if record["execution_mode"] == "expert" else None,
                          harness_id=harness.id if harness is not None else "default",
-                         production_route=record["production_route"], generation_options=record["generation_options"])
+                         production_route=route or "auto", generation_options=record["generation_options"],
+                         creation_stage=record["creation_stage"])
         if isinstance(model, CassetteModel):
             model.bind("run", run["id"])
         record["run_id"] = run["id"]
+        record["effective_production_route"] = run["production_route"]
         for field in ("game_wiki_enabled", "game_wiki_revision"):
             if run["context"].get(field) != record[field]:
                 record["error_type"] = "WikiConditionMismatch"
@@ -708,11 +720,19 @@ async def run_case(case, spec, output, browser, config, args, knowledge_mode="of
             record["timed_out"] = True
         record["generation_seconds"] = round(time.monotonic() - generation_started, 3)
         record["run_status"] = run["status"]
+        if "token_budget" in run:
+            record["token_budget"] = copy.deepcopy(run["token_budget"])
         if run.get("pause_reason"):
             record["pause_reason"] = run["pause_reason"]
         progress = segment_progress(run)
         record.update(segments=progress, segments_passed=progress["passed"])
-        record.update(run_observations(run, svc.storage.iter_run_events(pid, run["id"])))
+        events = svc.storage.iter_run_events(pid, run["id"])
+        if observe_request is not None:
+            events = list(events)
+        record.update(run_observations(run, events))
+        if observe_request is not None:
+            record["harness_hooks"] = sorted({event["data"]["hook_id"] for event in events
+                                              if event["type"] == "harness.hook"})
         record["discovery_rounds"] = sum(call.get("discovery_round") is True for calls in
                                          run.get("session_model_calls", {}).values() for call in calls)
         failures = refresh_failures(run)
@@ -946,6 +966,10 @@ async def execute(args, config=None):
         settings_arms = {"baseline": {}, "candidate": dict(overrides)}
         snapshots["candidate"] = snapshots["baseline"]
         validations["candidate"] = validations["baseline"]
+    if getattr(args, "aa", False):
+        # AA: both arms run the same frozen configuration to measure repeat-execution spread.
+        snapshots["candidate"] = snapshots["baseline"]
+        validations["candidate"] = validations["baseline"]
     wiki_mode = getattr(args, "cloud_wiki", "off")
     if wiki_mode != "off" and not getattr(args, "game_wiki_revision", None):
         try:
@@ -974,12 +998,20 @@ async def execute(args, config=None):
     runtime = provenance()
     frozen_conditions = conditions(config, args) if config else None
     condition_sha = harness_digest(frozen_conditions) if config else None
+    reference = getattr(args, "aa_reference", None)
+    if reference:
+        actual = dict(conditions_sha=condition_sha, suite_sha=spec["sha256"], runtime=runtime,
+                      harness_sha=harnesses.get("baseline", {}).get("harness_sha"),
+                      cases=sorted(case["id"] for case in cases))
+        if any(reference[key] != value for key, value in actual.items()):
+            raise ValueError("AA 报告的基线、运行指纹、模型、预算、执行方式或所选题目与本次不同，波动阈值不适用")
     expected = [dict(case=case["id"], kind=case["kind"], knowledge_mode=modes[0], repetition=rep, arm=arm,
                      game_wiki_enabled=wiki_revisions[arm] is not None, game_wiki_revision=wiki_revisions[arm])
                 for rep in range(1, args.repeat + 1) for case in cases for arm in snapshots] if comparing else []
     report = {"schema_version": 3, "status": "running", "mode": args.mode, "knowledge": knowledge_setting, "suite": spec,
               **benchmark_snapshot.provenance(output),
               "harnesses": harnesses, "runtime": runtime, "expected": expected, "execution_order": [],
+              "aa": bool(getattr(args, "aa", False)),
               "conditions": frozen_conditions, "conditions_sha": condition_sha,
               "execution_mode": getattr(args, "execution_mode", "team"),
               "task_models": {key: getattr(args, key + "_model", "") or "" for key in ("routing", "focused", "complex")},
@@ -1008,7 +1040,7 @@ async def execute(args, config=None):
                                                   wiki_comparison=True)
         elif comparing:
             report["harness_comparison"] = comparison(report["records"], expected, harnesses, condition_sha, runtime,
-                                                      spec["sha256"], limits=frozen_conditions)
+                                                      spec["sha256"], limits=frozen_conditions, aa_reference=reference)
         save(output / "report.json", report)
         _atomic_write(output / "report.md", markdown(report).encode("utf-8"))
 

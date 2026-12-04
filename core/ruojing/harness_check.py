@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 
 from .runtime.context import estimate_text_tokens, estimate_tokens
-from .runtime.harness import ENGINE_ROLES, HarnessManifest, export_default, load_harness
+from .runtime.harness import ENGINE_ROLES, export_default, load_harness
 from .runtime.production_routes import route_allows_tool
 
 # These tools are added by Agent according to the run's frozen catalog and phase.
@@ -106,7 +106,7 @@ def main(argv=None):
     commands = parser.add_subparsers(dest="command", required=True)
     check = commands.add_parser("validate", help="离线检查默认配置或指定变体")
     check.add_argument("--directory", type=Path)
-    check.add_argument("--route", choices=("auto", "html", "blender"), default="auto")
+    check.add_argument("--route", choices=("auto", "engine", "html", "blender"))
     check.add_argument("--json", action="store_true", help="输出完整机器可读报告")
     export = commands.add_parser("init", help="将默认配置导出到一个新目录，便于编辑变体")
     export.add_argument("directory", type=Path)
@@ -138,11 +138,8 @@ def main(argv=None):
             export_default(args.directory, args.id)
             print(f"已创建 harness：{args.directory.resolve()}")
             return 0
-        identity = "default"
-        if args.directory:
-            identity = HarnessManifest.model_validate_json((args.directory / "harness.json").read_text("utf-8-sig")).id
-        snapshot = load_harness(identity, directory=args.directory)
-        report = validate(snapshot, directory=args.directory, route=args.route)
+        snapshot = load_harness(directory=args.directory)
+        report = validate(snapshot, directory=args.directory, route=args.route or snapshot.content.get("web_route") or "auto")
     except (ValueError, OSError) as error:
         report = dict(ok=False, issues=[dict(level="error", code="load_error", source=str(getattr(args, "directory", None)),
                                             message=str(error))], budgets=[])

@@ -250,6 +250,8 @@ class Agent:
                 self._journaled = [self._encode(message) for message in self._history]
                 self.journal.restore_tool_outcomes(self._history)
                 self.execution = snapshot["execution"]
+                if phase := self.execution.get("budget_phase"):
+                    self._enter_budget_phase(phase, announce=False)
                 if self.execution.pop("escalate_output", False):
                     self.execution["length_retry"] = self.execution.get("length_recoveries", 1)
                 result = AgentResult(**snapshot["result"])
@@ -300,7 +302,11 @@ class Agent:
                     break
                 result.status, result.termination_reason = "incomplete", "hook_blocked"
                 result.text = "；".join(outcome.notes)
-                if correction or self.execution["step"] >= self.max_steps:
+                if correction:
+                    break
+                if self.ctx.budget_phase in {None, "build"}:
+                    self._advance_budget_phase()
+                if self.execution["step"] >= self.max_steps:
                     break
                 self._history.append({"role": "user", "content": "完成前检查：" + result.text})
                 self.execution.update(phase="sample", step=self.execution["step"] + 1)
@@ -500,7 +506,18 @@ class Agent:
             if state["phase"] == "sample":
                 self._receive_steering()
                 self._remind_web_wrap_up()
+                if not self.jobs and not self._has_steering() and (delivery := self._budget_delivery()):
+                    status, detail = delivery
+                    if status == "completed":
+                        result.status, result.termination_reason = "completed", "verified_delivery"
+                        result.text = "最终版本已通过工程校验、运行检查和双端试玩。"
+                        return result
+                    if self.ctx.budget_phase == "verify" and self._advance_budget_phase(delivery_error=detail):
+                        continue
             if state["step"] > self.max_steps and not self._continue_budget():
+                if (not state.get("budget_phase") and self.ctx.state.get("single_agent")
+                        and self.ctx.state.get("file_changes") and self._advance_budget_phase()):
+                    continue
                 break
             result.steps = state["step"]
             if state["phase"] == "sample":
@@ -510,7 +527,12 @@ class Agent:
                 self._check_budget()
                 self._remind_budget()
                 self._checkpoint()
-                reply = await self._sample(messages, tools, result)
+                try:
+                    reply = await self._sample(messages, tools, result)
+                except LLMError as error:
+                    if error.code != "build_budget" or not self._advance_budget_phase():
+                        raise
+                    continue
                 retry_depth = state.pop("length_retry", 0)
                 if self.jobs and await self.jobs.collect():
                     # New observations invalidate a final answer or tool decision
@@ -559,6 +581,8 @@ class Agent:
                 if not reply.tool_calls:
                     if self.jobs:
                         await self.jobs.wait()
+                        continue
+                    if self.ctx.budget_phase == "verify" and self._verification_found_failure() and self._advance_budget_phase():
                         continue
                     result.text = (reply.content or "").strip()
                     if not result.text:
@@ -722,6 +746,80 @@ class Agent:
             return  # Implausible sample (fake transport or a provider counting bug) must not poison the estimate.
         self.token_factor = round(0.7 * self.token_factor + 0.3 * min(2.0, max(0.5, ratio)), 3)
         self.context.token_factor = self.token_factor
+
+    def _advance_budget_phase(self, *, delivery_error="") -> bool:
+        """Keep verification and repair in the same single-agent session."""
+        if not self.ctx.state.get("single_agent") or self.ctx.token_budget is None:
+            return False
+        budget = self.ctx.token_budget.data
+        if not (budget.get("verification_reserve") or budget.get("repair_reserve")):
+            return False
+        legacy = budget["version"] == 1
+        transitions = {"build": "repair", "repair": "verify"} if legacy else {"build": "verify", "verify": "repair"}
+        following = transitions.get(self.ctx.budget_phase or "build")
+        if following is None or (not legacy and following == "repair"
+                                 and not (delivery_error or self._verification_found_failure())):
+            return False
+        self._enter_budget_phase(following)
+        if delivery_error:
+            self._history.append({"role": "user", "content": "当前版本的验收缺项：" + delivery_error})
+        return True
+
+    def _budget_delivery(self):
+        if self.ctx.budget_phase not in {"verify", "repair"} or not self.ctx.state.get("agent_game_gate"):
+            return None
+        from .agent_delivery import device_evidence, verify_agent_delivery
+        ctx = self.ctx
+        store = ctx.services.storage
+        revision = store.game_revision(ctx.project_id)
+        checks = ctx.state.get("engine_checks", {})
+        if not all(checks.get(action, {}).get("ok") and checks[action].get("revision") == revision
+                   for action in ("validate", "run")):
+            return None
+        contract = ctx.state["acceptance"]
+        entries = list(ctx.state.get("playtests", {}).values())
+        current = [entry for entry in entries if entry.get("revision") == revision]
+        if any(device_evidence(device, current) for device in contract["web_coverage"]["devices"]):
+            return None
+        run = dict(id=ctx.run_id, project_id=ctx.project_id, acceptance=contract,
+                   game_production=ctx.state.get("game_production"))
+        task = dict(id=ctx.task_id, engine_checks=checks, playtests=entries)
+        return verify_agent_delivery(store, run, [task])
+
+    def _verification_found_failure(self):
+        from ..playtesting import scenario_key
+        revision = self.ctx.services.storage.game_revision(self.ctx.project_id)
+        playtests = {scenario_key(row["scenario"]): row for row in self.ctx.state.get("playtests", {}).values()
+                     if row.get("revision") == revision}
+        return any(row.get("revision") == revision and row.get("ok") is False
+                   for row in (*self.ctx.state.get("engine_checks", {}).values(), *playtests.values()))
+
+    def _enter_budget_phase(self, phase, *, announce=True):
+        from ..verification import TOOLS as VERIFICATION_TOOLS
+        self.ctx.budget_phase = self.execution["budget_phase"] = phase
+        if phase == "verify":
+            self._build_permissions = self.ctx.tool_ceiling, self.allowed_tools, self.optional_tools
+            self.ctx.tool_ceiling = (VERIFICATION_TOOLS if self.ctx.tool_ceiling is None
+                                     else self.ctx.tool_ceiling & VERIFICATION_TOOLS)
+            self.allowed_tools = [name for name in self.allowed_tools if name in self.ctx.tool_ceiling]
+            self.optional_tools = frozenset()
+        elif phase == "repair" and hasattr(self, "_build_permissions"):
+            self.ctx.tool_ceiling, self.allowed_tools, self.optional_tools = self._build_permissions
+            del self._build_permissions
+        if not announce:
+            self.max_steps = max(self.max_steps, self.execution.get("budget_phase_step_limit", 0))
+            return
+        if phase == "repair":
+            text = ("现在进入修复阶段。依据已经记录的校验或试玩失败做最小修改。"
+                    "每次修改后用 engine_validate 和原失败路线复验，最后对实际版本提交结果。")
+        else:
+            text = ("现在进入验证阶段。请在当前版本执行 engine_validate 和 engine_run，"
+                    "用包含真实输入和预期状态的短路线试玩；完整游戏按验收清单分别跑桌面和手机。"
+                    "记录通过的检查和可复现的失败。")
+        self.max_steps = self.execution["budget_phase_step_limit"] = max(self.max_steps, self.execution["step"] + 5)
+        self._history.append({"role": "user", "content": text})
+        self.result.diagnostics.setdefault("budget_phases", []).append(dict(phase=phase, step=self.execution["step"]))
+        self.ctx.emit("agent.budget", {"message": text, "kind": "budget_phase", "phase": phase})
 
     def _check_budget(self):
         if self._elapsed() >= self.max_task_seconds:
@@ -1193,6 +1291,7 @@ class Agent:
                         identity=[self.ctx.session_id, "agent",
                                   sum(call.get("source") != "tool" for call in result.model_calls), purpose],
                         factor=self.token_factor, on_admitted=admitted, stage_id=self.ctx.budget_stage_id, role=self.role.id,
+                        phase=self.ctx.budget_phase,
                         check_pause=self._check_pause,
                         accounting=record["pricing"], connection=connection,
                         on_accounting=record.update, model=selected or cfg["model"], **kwargs)
@@ -1229,6 +1328,8 @@ class Agent:
             record.update(status="failed", error_code=error.code)
             if error.rejected:  # 明确拒绝的请求用量为 0，而不是未知
                 record.update(prompt_tokens=0, completion_tokens=0, http_status=error.status)
+            elif error.code == "build_budget":  # 预算账本在发送前拒绝，服务商未收到请求
+                record.update(prompt_tokens=0, completion_tokens=0)
             self.ctx.pause_for_provider_error(error)
             raise
         finally:

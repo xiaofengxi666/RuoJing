@@ -486,6 +486,12 @@ def test_web_wrap_up_crossover_measures_runtime_only(tmp_path, monkeypatch, scri
 
     reminders = []
 
+    async def browser_with_gameplay_criterion(*args, **kwargs):
+        result = await scripted_playtesting(*args, **kwargs)
+        for check in result["checks"]:
+            check["criterion_id"] = "gameplay"
+        return result
+
     async def scripted_model(self, messages, tools=None, **kwargs):
         if isinstance(messages[0]["content"], list):
             return reply(json.dumps(dict(observations="截图夹具", issues=[], limitations="未测真人体验")))
@@ -506,6 +512,7 @@ def test_web_wrap_up_crossover_measures_runtime_only(tmp_path, monkeypatch, scri
 
     monkeypatch.setattr("ruojing.llm.OpenAICompatible.chat", scripted_model)
     monkeypatch.setattr("ruojing.benchmark.evaluate", independent_failure)
+    monkeypatch.setattr("ruojing.tools.playtest.run_scenario", browser_with_gameplay_criterion)
     args = options(tmp_path, case=["create-grid", "fix-restart"], repeat=2, max_requests=12, quality="high",
                    execution_mode="agent", production_route="engine", generation_options={"image": False, "model3d": False},
                    compare_agent_settings=agent_overrides(["web_wrap_up_limits=false"]))
@@ -671,3 +678,82 @@ def test_cli_parses_and_validates_agent_setting_overrides(tmp_path, monkeypatch,
     with pytest.raises(SystemExit):
         benchmark_web.main(argv)
     assert not captured
+
+
+def _pair(case, base_checks, cand_checks):
+    from ruojing.benchmark_effects import delivery_pair
+
+    def arm(checks):
+        return dict(delivered=False, passed_checks=sum(checks.values()), checks=len(checks),
+                    failed_checks=sorted(k for k, v in checks.items() if not v), requests=1, total_tokens=1,
+                    harness_sha=None, project_id=None, run_id=None)
+    return delivery_pair(case, 1, arm(base_checks), arm(cand_checks), True)
+
+
+def test_assertion_rate_is_primary_metric_and_needs_aa_noise():
+    from ruojing.benchmark_effects import assertion_effect
+    pairs = [_pair("a", {"x": True, "y": False, "z": False}, {"x": True, "y": True, "z": False}),
+             _pair("b", {"x": False, "y": False}, {"x": True, "y": False})]
+    uncalibrated = assertion_effect(pairs, 2)
+    assert uncalibrated["baseline"]["rate"] == 0.2 and uncalibrated["candidate"]["rate"] == 0.6
+    assert uncalibrated["rate_delta"] == 0.4 and uncalibrated["regressed_checks"] == 0
+    assert uncalibrated["verdict"] == "未校准" and not uncalibrated["promotable"]
+    assert assertion_effect(pairs, 2, noise=0.1)["verdict"] == "改善"
+    assert assertion_effect(pairs, 2, noise=0.5)["verdict"] == "波动内"
+    lossy = pairs + [_pair("c", {"x": True}, {"x": False})]
+    effect = assertion_effect(lossy, 3, noise=0.1)
+    assert effect["regressed_checks"] == 1 and effect["verdict"] == "有断言退化" and not effect["promotable"]
+    assert assertion_effect(pairs, 3, noise=0.1)["verdict"] == "证据不足"  # A missing pair is never a zero.
+
+
+def test_delivery_uses_weighted_budget_and_independent_raw_ceiling():
+    from ruojing.benchmark_effects import arm_result
+
+    row = dict(success=True, after={"checks": {"restart": True}}, usage_complete=True,
+               usage={"prompt_tokens": 650000, "completion_tokens": 20000}, model_requests=15)
+    limits = dict(max_run_tokens=500000, max_requests=60)
+    row["token_budget"] = dict(used=220000, limit=500000, raw_used=670000, raw_limit=2000000)
+    assert arm_result(row, limits)["delivered"] is True
+    row["token_budget"]["raw_used"] = 2000001
+    assert arm_result(row, limits)["delivered"] is False
+    row["token_budget"].update(raw_used=670000, used=500001)
+    assert arm_result(row, limits)["delivered"] is False
+
+
+def test_aa_run_measures_spread_and_feeds_later_ab(tmp_path, monkeypatch):
+    from ruojing.harness_benchmark import aa_reference, check_options
+    outcomes = iter([True, False, True, True])
+
+    async def model(self, messages, tools=None, **kwargs):
+        return ChatResult(content="受控测试响应", usage={"prompt_tokens": 30, "completion_tokens": 8})
+
+    async def grade(*args):
+        win = next(outcomes)
+        return {"passed": False, "checks": {"independent-win": win, "independent-move": False}, "scenarios": []}
+
+    monkeypatch.setattr("ruojing.llm.OpenAICompatible.chat", model)
+    monkeypatch.setattr("ruojing.benchmark.evaluate", grade)
+    args = options(tmp_path, aa=True, repeat=2, max_requests=12, execution_mode="agent", creation_stage="deliver")
+    report = asyncio.run(execute(args, {"model": "test-model"}))
+    compared = report["harness_comparison"]
+    assert compared["complete"], compared["problems"]
+    assert compared["identical_content"]
+    assert report["harnesses"]["baseline"]["harness_sha"] == report["harnesses"]["candidate"]["harness_sha"]
+    assert {row["creation_stage"] for row in report["records"]} == {"deliver"}
+    effect = compared["assertion_effect"]
+    assert effect["complete"] and effect["pair_spread"] == 0.25  # one pair differs by 1/2, one by 0.
+    assert "AA" in (args.output / "report.md").read_text("utf-8")
+    reference = aa_reference(args.output / "report.json")
+    assert reference["noise"] == 0.25 and reference["conditions_sha"] == report["conditions_sha"]
+    assert reference["runtime"] == report["runtime"]
+    assert reference["harness_sha"] == report["harnesses"]["baseline"]["harness_sha"]
+    assert reference["cases"] == [args.case[0]]
+    compared["usage_complete"] = False
+    interrupted = args.output / "interrupted-aa.json"
+    interrupted.write_text(json.dumps(report), encoding="utf-8")
+    with pytest.raises(ValueError, match="模型用量完整"):
+        aa_reference(interrupted)
+    with pytest.raises(ValueError):
+        check_options(options(tmp_path, aa=True, compare_agent_settings={"x": True}))
+    with pytest.raises(ValueError):
+        aa_reference(args.output / "harnesses/baseline-validation.json")

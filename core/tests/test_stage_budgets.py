@@ -147,25 +147,26 @@ def _cached_chat(prompt, completion, cached):
     return SimpleNamespace(chat=chat)
 
 
-def test_cost_weighted_ledger_charges_cache_hits_at_price_ratio(tmp_path):
+def test_cost_weighted_ledger_charges_input_cache_and_output_at_model_prices(tmp_path):
     async def scenario():
-        budget = RunTokenBudget(tmp_path, 10000, cost_weighted=True)
+        budget = RunTokenBudget(tmp_path, 10000, cost_weighted=True, reference_price=PRICED)
         await budget.chat(_cached_chat(1000, 100, 900), [], identity="one", accounting=PRICED, max_tokens=500)
         snap = budget.snapshot()
-        assert snap["used"] == 100 + 100 + 90 and snap["raw_used"] == 1100 and snap["raw_limit"] == 40000
+        assert snap["used"] == 100 + 90 + 4 * 100 and snap["raw_used"] == 1100 and snap["raw_limit"] == 40000
+        assert (snap["uncached_input_tokens"], snap["cached_input_tokens"], snap["output_tokens"]) == (100, 900, 100)
         raw = RunTokenBudget(tmp_path / "raw", 10000)
         (tmp_path / "raw").mkdir(exist_ok=True)
         await raw.chat(_cached_chat(1000, 100, 900), [], identity="one", accounting=PRICED, max_tokens=500)
         assert raw.snapshot()["used"] == 1100
         restored = RunTokenBudget(tmp_path, 10000)  # Rules persist with the ledger.
-        assert restored.snapshot()["used"] == 290
+        assert restored.snapshot()["used"] == 590
     (tmp_path / "raw").mkdir()
     asyncio.run(scenario())
 
 
 def test_unpriced_cache_hits_fall_back_to_raw_tokens(tmp_path):
     async def scenario():
-        budget = RunTokenBudget(tmp_path, 10000, cost_weighted=True)
+        budget = RunTokenBudget(tmp_path, 10000, cost_weighted=True, reference_price=PRICED)
         await budget.chat(_cached_chat(1000, 100, 900), [], identity="one", accounting=None, max_tokens=500)
         assert budget.snapshot()["used"] == 1100
     asyncio.run(scenario())
@@ -173,8 +174,8 @@ def test_unpriced_cache_hits_fall_back_to_raw_tokens(tmp_path):
 
 def test_raw_token_cap_still_pauses_cost_weighted_runs(tmp_path):
     async def scenario():
-        budget = RunTokenBudget(tmp_path, 1000, cost_weighted=True)
-        free = {**PRICED, "cache_read": 0.0}
+        budget = RunTokenBudget(tmp_path, 1000, cost_weighted=True, reference_price=PRICED)
+        free = {**PRICED, "cache_read": 0.0, "output": PRICED["input"]}
         for index in range(4):
             await budget.chat(_cached_chat(1000, 0, 1000), [], identity=index, accounting=free, max_tokens=300)
         assert budget.snapshot()["used"] == 0 and budget.raw_used() == 4000
@@ -205,17 +206,144 @@ def test_build_budget_stop_unlocks_verification_dependents():
     assert not dependency_satisfied({"status": "incomplete", "termination_reason": "task_token_budget"})
 
 
+def test_team_playtester_runs_after_engineer_stops_at_reserve(services):
+    from ruojing.acceptance import fallback_contract
+
+    def script(messages, tools):
+        names = {spec["function"]["name"] for spec in tools}
+        if "report_experience" in names:
+            response = reply("", call("report_experience", passed=False, summary="需要完成玩法后复验",
+                issues=[dict(severity="major", owner="human", detail="固定夹具没有可试玩入口，需确认制作成果")]))
+        else:
+            response = reply("", call("read_file", path="index.html"))
+            response.usage = dict(prompt_tokens=2400, completion_tokens=100)
+        return response
+
+    svc = services(script)
+    pid = svc.storage.create_project("verification-reserve", "web", "2d")["id"]
+
+    async def scenario():
+        team = Team(svc)
+        run = team.start(pid, "检查项目", mode="team", max_run_tokens=4000)
+        build = Team._task("build", "web_engineer", "制作", "修改工程")
+        verify = Team._task("verify", "playtester", "验证", "检查当前工程", ["build"])
+        run.update(phase="tasks", tasks=[build, verify], final_playtest_id="verify",
+                   acceptance=fallback_contract("检查项目", "web"))
+        team._save(run)
+        await team.active[run["id"]]
+        assert build["status"] == "incomplete" and build["termination_reason"] == "build_budget"
+        assert verify["status"] == "completed" and verify["experience"]["passed"] is False
+        assert run["token_budget"]["phase_used"]["verify"] > 0
+        assert run["status"] == "incomplete" and run.get("pause_reason") is None
+
+    asyncio.run(scenario())
+
+
 def test_default_validation_hook_applies_only_to_native_agents():
     from ruojing.runtime.hooks import hooks
     from ruojing.runtime.harness import load_harness
 
     rules = load_harness().content["hooks"]
     rule = next(r for r in rules if r["handler"] == "require_validation")
-    assert rule["options"] == {"native_only": True} and "agent" in rule["roles"]
+    assert rule["options"] == {"native_only": True, "source_only": True} and "agent" in rule["roles"]
     ctx = SimpleNamespace(project_id="p", run_id="r", task_id="t", role="web_engineer", session_id="s",
                           active_call_id=None, emit=lambda *args, **kwargs: None)
     def run(**data):
         return asyncio.run(hooks.dispatch(rules, "before_finish", ctx, data)).blocked
     assert run(changed_files=["a.js"], validation_current=False, native=True)
+    assert not run(changed_files=["README.md"], validation_current=False, native=True)
     assert not run(changed_files=["a.js"], validation_current=False)  # CLI runtime
     assert not run(changed_files=["a.js"], validation_current=True, native=True)
+
+
+def test_phases_split_build_verify_and_repair_ceilings(tmp_path):
+    from ruojing.llm import LLMError
+
+    async def scenario():
+        budget = RunTokenBudget(tmp_path, 2000, verification_reserve=0.2, repair_reserve=0.15)
+        provider = _cached_chat(100, 1100, 0)
+        await budget.chat(provider, [], identity="b1", role="agent", max_tokens=1200)
+        with pytest.raises(LLMError) as error:  # 800 left, of which 700 are reserved.
+            await budget.chat(provider, [], identity="b2", role="agent", max_tokens=300)
+        assert error.value.code == "build_budget" and not budget.data["blocked"]
+        verify = _cached_chat(100, 200, 0)
+        await budget.chat(verify, [], identity="v1", role="agent", phase="verify", max_tokens=300)
+        with pytest.raises(LLMError):  # 500 left, of which 300 are reserved for repair.
+            await budget.chat(verify, [], identity="v2", role="agent", phase="verify", max_tokens=300)
+        await budget.chat(verify, [], identity="r1", role="agent", phase="repair", max_tokens=300)
+        snap = budget.snapshot()
+        assert snap["phase_used"] == {"build": 1200, "verify": 300, "repair": 300}
+        assert snap["repair_reserve"] == 300 and snap["verification_reserve"] == 400
+        with pytest.raises(ValueError):
+            await budget.chat(provider, [], identity="x", phase="polish", max_tokens=300)
+    asyncio.run(scenario())
+
+
+def test_admission_charges_expected_cache_hits_at_their_price(tmp_path, monkeypatch):
+    monkeypatch.setattr("ruojing.runtime.budget.estimate_tokens", lambda *a, **kw: 2000)
+    seen = []
+
+    async def chat(*args, **kwargs):
+        seen.append(kwargs["max_tokens"])
+        response = reply("ok")
+        response.usage = dict(prompt_tokens=2000, completion_tokens=10, prompt_tokens_details={"cached_tokens": 1800})
+        return response
+
+    async def scenario():
+        budget = RunTokenBudget(tmp_path, 2600, cost_weighted=True, reference_price=PRICED)
+        provider = SimpleNamespace(chat=chat)
+        input_rates = {**PRICED, "output": PRICED["input"]}
+        prefix = [{"role": "user", "content": "initial request"}]
+        await budget.chat(provider, prefix, identity=["s1", "agent", 0], accounting=input_rates, max_tokens=500)
+        # The same session and prefix qualify for the observed 1800 hits at a 0.1 weight.
+        await budget.chat(provider, [*prefix, {"role": "assistant", "content": "ok"}],
+                          identity=["s1", "agent", 1], accounting=input_rates, max_tokens=500)
+        assert seen == [500, 500] and not budget.data["blocked"]
+        # A replaced prefix is charged in full even in the same session.
+        with pytest.raises(RunBudgetPause):
+            await budget.chat(provider, [{"role": "user", "content": "another request"}],
+                              identity=["s1", "agent", 2], accounting=input_rates, max_tokens=500)
+    asyncio.run(scenario())
+
+
+def test_single_agent_preserves_verification_and_repairs_only_after_failure(services, monkeypatch):
+    from ruojing.engines.base import BuildResult
+    from ruojing.llm import ChatResult
+    phases, tool_sets = [], []
+
+    def script(messages, tools):
+        names = {spec["function"]["name"] for spec in tools or ()}
+        text = "\n".join(str(m.get("content", "")) for m in messages if m["role"] == "user")
+        phase = "repair" if "进入修复阶段" in text else "verify" if "进入验证阶段" in text else "build"
+        phases.append(phase)
+        tool_sets.append(names)
+        if phase == "verify":
+            result = reply("", call("engine_validate")) if phases.count("verify") == 1 else reply("校验发现问题")
+        elif phase == "repair":
+            result = reply("已保留校验结果，待修复。")
+        else:
+            result = reply("", call("read_file", path=f"missing-{len(phases)}.txt"))
+        return ChatResult(content=result.content, tool_calls=result.tool_calls,
+                          usage={"prompt_tokens": 400, "completion_tokens": 100})
+
+    svc = services(script)
+    pid = svc.storage.create_project("phases", "web", "2d")["id"]
+
+    async def fail_validation(*args, **kwargs):
+        return BuildResult(False, "fixture failed validation")
+
+    monkeypatch.setattr("ruojing.engines.web.WebEngine.validate", fail_validation)
+
+    async def scenario():
+        team = Team(svc)
+        run = team.start(pid, "检查一下项目文件", mode="agent", max_run_tokens=4000)
+        await team.active[run["id"]]
+        return svc.storage.find_run(run["id"], include_events=False)
+
+    run = asyncio.run(scenario())
+    assert run.get("pause_reason") != "run_token_budget", run.get("error")
+    assert phases[:5] == ["build"] * 5 and phases[5:] == ["verify", "verify", "repair"]
+    verify_tools = tool_sets[phases.index("verify")]
+    assert "engine_validate" in verify_tools and not verify_tools & {"write_file", "edit_file", "patch_files"}
+    assert "write_file" in tool_sets[-1]
+    assert run["token_budget"]["phase_used"]["verify"] > 0

@@ -309,14 +309,14 @@ def test_crash_between_model_response_and_checkpoint_does_not_request_twice(serv
         run = team.start(pid, "write once", "expert", "web_engineer")
         await team.active[run["id"]]
         assert run["status"] == "interrupted" and len(svc.model.requests) == 1
-        assert run["token_budget"]["used"] == 15
-        svc.settings.update({"llm": {"model_prices": [{**price, "input": 999}]}})
+        assert run["token_budget"]["used"] == 10 + 5 * 4
+        svc.settings.update({"llm": {"model_prices": [{**price, "input": 6}]}})
         resumed = team.resume(run["id"])
         await team.active[run["id"]]
         assert resumed["status"] == "completed"
-        assert len(svc.model.requests) == 2 and resumed["token_budget"]["used"] == 30
+        assert len(svc.model.requests) == 2 and resumed["token_budget"]["used"] == 10 + 20 + 30 + 20
         calls = [call for rows in resumed["session_model_calls"].values() for call in rows]
-        assert [call["pricing"]["input"] for call in calls] == [2, 999]
+        assert [call["pricing"]["input"] for call in calls] == [2, 6]
         assert (svc.storage.game_dir(pid) / "once.txt").read_text("utf-8") == "once"
 
     asyncio.run(main())

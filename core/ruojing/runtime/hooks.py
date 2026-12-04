@@ -84,6 +84,7 @@ class ReminderOptions(EmptyOptions):
 class ValidationOptions(EmptyOptions):
     # CLI runtimes validate inside their own sandbox, so their engine_validate evidence is not visible here.
     native_only: bool = False
+    source_only: bool = False
 
 
 class HookRegistry:
@@ -169,7 +170,11 @@ async def remind(event, options):
 async def require_validation(event, options):
     if options.get("native_only") and not event.data.get("native"):
         return HookDecision()
-    if event.data.get("changed_files") and not event.data.get("validation_current"):
+    changed = event.data.get("changed_files", ())
+    if options.get("source_only"):
+        from pathlib import PurePosixPath
+        changed = [path for path in changed if PurePosixPath(path).suffix.lower() not in {".md", ".txt", ".rst"}]
+    if changed and not event.data.get("validation_current"):
         return HookDecision("block", "本任务修改了工程，但缺少当前版本的 engine_validate 通过证据。请先校验并处理实际错误。")
     return HookDecision()
 

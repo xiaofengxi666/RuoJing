@@ -8,8 +8,11 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from .history import manifest_revision
+from .playtest_dependencies import DependencyTrace, check_build_receipt
 from .playtesting import PlayScenario, ReplayScenario, run_scenario, scenario_key
 from .storage import IGNORED_DIRS, VCS_DIRS, _atomic_write
+from .web_artifact import DSL_ENTRY
 
 
 class ScenarioAsset(BaseModel):
@@ -54,37 +57,50 @@ def export_scenario(report_path: Path, destination: Path) -> ScenarioAsset:
     return asset
 
 
-def source_revision(root: Path) -> str:
-    """Use the same path + per-file digest construction as Storage.game_revision."""
-    files = []
+def source_manifest(root: Path, *, check_build=False) -> dict:
+    files = {}
     def fail(error):
         raise error
     for directory, dirs, names in os.walk(root, followlinks=False, onerror=fail):
         folder = Path(directory)
         dirs[:] = [name for name in dirs if name not in IGNORED_DIRS and not (folder / name).is_symlink()
                    and not getattr(folder / name, "is_junction", lambda: False)()]
-        files.extend(folder / name for name in names if name not in VCS_DIRS
-                     and (folder / name).is_file() and not (folder / name).is_symlink())
-    digest = hashlib.sha256()
-    for path in sorted(files, key=lambda item: item.relative_to(root).as_posix()):
-        digest.update(path.relative_to(root).as_posix().encode("utf-8") + b"\0")
-        with path.open("rb") as stream:
-            digest.update(hashlib.file_digest(stream, "sha256").digest())
-    return digest.hexdigest()
+        for name in names:
+            path = folder / name
+            if name not in VCS_DIRS and path.is_file() and not path.is_symlink():
+                with path.open("rb") as stream:
+                    files[path.relative_to(root).as_posix()] = {"hash": hashlib.file_digest(stream, "sha256").hexdigest()}
+    if check_build:
+        check_build_receipt(root, files)
+    return files
 
 
-async def replay_scenario(browser: str, game: Path, asset_path: Path, output: Path, *, production=False) -> dict:
+def source_revision(root: Path) -> str:
+    """Use the same path + per-file digest construction as Storage.game_revision."""
+    return manifest_revision(source_manifest(root))
+
+
+async def replay_scenario(browser: str, game: Path, asset_path: Path, output: Path, *,
+                          production=False, trace_dependencies=False) -> dict:
     game, output = game.resolve(), output.resolve()
-    if not (game / "index.html").is_file():
+    if not (game / "index.html").is_file() and not (game / DSL_ENTRY).is_file():
         raise ValueError("游戏目录缺少 index.html")
     if output.is_relative_to(game):
         raise ValueError("重放输出目录必须位于游戏源码目录之外，避免修改被测版本")
     asset = load_scenario(asset_path)
-    revision = source_revision(game)
+    scenario = asset.scenario
+    if scenario.entry == "index.html" and not (game / scenario.entry).is_file():
+        scenario = scenario.model_copy(update={"entry": DSL_ENTRY})
+    files = source_manifest(game, check_build=trace_dependencies)
+    revision = manifest_revision(files)
     output.mkdir(parents=True, exist_ok=False)
-    result = await run_scenario(browser, game, output, asset.scenario, production=production)
-    result.update(scenario=asset.scenario.model_dump(), revision=revision, source_revision=asset.source_revision,
+    trace = DependencyTrace(files) if trace_dependencies else None
+    options = {"dependency_trace": trace} if trace is not None else {}
+    result = await run_scenario(browser, game, output, scenario, production=production, **options)
+    result.update(scenario=scenario.model_dump(), revision=revision, source_revision=asset.source_revision,
                   kind="standalone_playtest", evidence_scope="standalone")
+    if trace is not None:
+        result["dependencies"] = trace.report(result["entry"])
     if source_revision(game) != revision:
         result["ok"] = False
         result["errors"].append("重放期间源码发生变化，请对最新版本重新运行")

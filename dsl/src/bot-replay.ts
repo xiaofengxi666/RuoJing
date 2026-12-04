@@ -84,10 +84,11 @@ export async function replayBotRoute(files: Files, route: BotRoute, deadline: nu
   }
 }
 
-/** Remove chunks of active inputs while preserving frame timing and the original exception. */
+/** Remove active frames, then redundant input fields, keeping frame timing and the original exception. */
 export async function reduceBotRoute(files: Files, route: BotRoute, matches: (error: unknown) => boolean) {
   const deadline = performance.now() + 1500;
   let attempts = 0;
+  const canReplay = () => attempts < 48 && performance.now() < deadline;
   const reproduce = async (inputs: InputFrame[]) => {
     attempts++;
     const failure = await replayBotRoute(files, { ...route, inputs }, deadline);
@@ -99,10 +100,10 @@ export async function reduceBotRoute(files: Files, route: BotRoute, matches: (er
   const idle = await reproduce([]);
   if (idle) return idle;
   let partitions = 2;
-  while (best.inputs.length > 1 && attempts < 48 && performance.now() < deadline) {
+  while (best.inputs.length > 1 && canReplay()) {
     const chunkSize = Math.ceil(best.inputs.length / partitions);
     let reduced = false;
-    for (let i = 0; i < best.inputs.length && attempts < 48 && performance.now() < deadline; i += chunkSize) {
+    for (let i = 0; i < best.inputs.length && canReplay(); i += chunkSize) {
       const candidate = await reproduce([...best.inputs.slice(0, i), ...best.inputs.slice(i + chunkSize)]);
       if (candidate) {
         best = candidate;
@@ -114,6 +115,24 @@ export async function reduceBotRoute(files: Files, route: BotRoute, matches: (er
     if (reduced) continue;
     if (chunkSize === 1) break;
     partitions = Math.min(best.inputs.length, partitions * 2);
+  }
+  // A bot can move, tap and press a key in one frame. Keep only fields needed to replay this crash.
+  let index = 0;
+  while (index < best.inputs.length && canReplay()) {
+    const original = best.inputs[index]!;
+    for (const field of Object.keys(original.input) as (keyof BotInput)[]) {
+      if (!canReplay()) return best;
+      const step = best.inputs[index];
+      if (step?.frame !== original.frame) break;
+      const input = { ...step.input };
+      delete input[field];
+      const inputs = best.inputs.slice();
+      if (Object.keys(input).length) inputs[index] = { frame: step.frame, input };
+      else inputs.splice(index, 1);
+      const candidate = await reproduce(inputs);
+      if (candidate) best = candidate;
+    }
+    if (best.inputs[index]?.frame === original.frame) index++;
   }
   return best;
 }

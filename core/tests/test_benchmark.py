@@ -274,23 +274,30 @@ def test_live_runner_cannot_accept_models_unverified_completion(tmp_path, monkey
     assert (tmp_path / 'result.json').is_file() and (tmp_path / 'run.json').is_file()
 
 
-def test_live_runner_preserves_agent_quality_and_generation_choices(tmp_path, monkeypatch):
+@pytest.mark.parametrize("case_id, new_game", [("create-grid", True), ("add-pause", False)])
+def test_live_runner_preserves_agent_quality_and_generation_choices(tmp_path, monkeypatch, case_id, new_game):
     import json
     async def claims_done(*args, **kwargs):
         return ChatResult(content='已经完成', usage={'prompt_tokens': 30, 'completion_tokens': 8})
-    async def oracle(*args):
-        return {'passed': False, 'checks': {'desktop/core/win': False}, 'scenarios': []}
+    async def oracle(browser, root, output, acceptance):
+        before = output.name == 'before'
+        if before:
+            assert root == tmp_path / 'game'
+            assert (root / 'index.html').is_file()
+        return {'passed': before, 'checks': {'desktop/core/win': before}, 'scenarios': []}
     monkeypatch.setattr('ruojing.llm.OpenAICompatible.chat', claims_done)
     monkeypatch.setattr('ruojing.benchmark.evaluate', oracle)
     args = SimpleNamespace(max_requests=4, timeout=10, currency='CNY', input_price=None, output_price=None,
-        execution_mode='agent', production_route='engine', quality='high',
+        execution_mode='agent', production_route='engine', quality='high', creation_stage='deliver',
         generation_options={'image': False, 'model3d': False})
     spec = suite()
-    result = asyncio.run(run_case(spec['cases'][0], spec, tmp_path, 'unused', {'model': 'test'}, args))
+    case = next(case for case in spec['cases'] if case['id'] == case_id)
+    result = asyncio.run(run_case(case, spec, tmp_path, 'unused', {'model': 'test'}, args))
     run = json.loads((tmp_path / 'run.json').read_text('utf-8'))
     assert run['mode'] == result['execution_mode'] == 'agent'
     assert run['quality'] == result['quality'] == 'high'
     assert run['generation_options'] == result['generation_options'] == args.generation_options
+    assert bool(run.get('agent_game_gate')) is new_game
     assert not result['success']
 
 

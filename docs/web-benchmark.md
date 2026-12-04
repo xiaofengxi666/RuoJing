@@ -79,11 +79,11 @@ python -B scripts/benchmark_web.py --mode self-check --output ../.validation/web
 
 ## 真实模型任务与知识开/关对照
 
-支持 `--execution-mode auto` 与默认 `team` 做执行路径对照，并通过 `--model-price` 记录不同模型的费用；具体参数和边界见 [自动安排与评测](automatic-routing.md#调用记录与评测)。
+可分别使用 `--execution-mode auto` 和 `--execution-mode team` 评测两种协作路径，并通过 `--model-price` 提供不同模型的价格。[自动安排与评测](automatic-routing.md#调用记录与评测)
 
-也可使用 `--execution-mode agent --production-route engine` 复现普通单智能体路径。`--quality` 可选 `medium`（默认）、`high`、`very_high`、`maximum`、`ultra` 或旧版 `low`。`--max-output-tokens` 控制每次响应额度（默认 `10000`，包括推理 Token）。`--no-ai-image --no-ai-3d` 可关闭两种生成服务。运行记录和条件指纹包含这些选择，便于核对实验条件。独立浏览器验收在模型运行后执行。
+默认路径与首页新建 Web 游戏一致：`--execution-mode agent --quality high --creation-stage deliver`。团队模式须显式传 `--execution-mode team`，作为单独一组题。`--quality` 可选 `medium`、`high`（默认）、`very_high`、`maximum`、`ultra` 或旧版 `low`；`--creation-stage` 可选 `prototype`、`refine` 或 `deliver`（默认）。`--max-output-tokens` 控制每次响应额度（默认 `10000`，包括推理 Token）。`--no-ai-image --no-ai-3d` 可关闭两种生成服务。运行记录和条件指纹包含这些选择，便于核对实验条件。独立浏览器验收在模型运行后执行。
 
-`--max-run-tokens` 是多轮请求输入与输出的累计准入预算，包含缓存命中的输入，不是模型上下文窗口。`--max-output-tokens` 也不表示一定输出这么多。比如 10 次各输入 40000、输出 2000，累计为 420000，但单次上下文约为 42000。缓存命中、未命中输入与输出应分别统计；未完成的运行不能用来宣称完整交付提效。
+`--max-run-tokens` 限制多轮请求的累计额度。提供 `--input-price` 与 `--output-price` 时按未命中输入等价 Token 扣，提供 `--cached-input-price` 时也按该单价计入已知缓存命中。没有模型价格时按原始 Token 扣，另保留 4 倍原始 Token 的准入上限。有限预算的单智能体和团队运行默认预留 20% 给验证、15% 给修复。制作触及预留线后，验证仍可使用其额度。配对报告从 `token_budget` 读取实际用量及两条上限。[运行预算](api.md)
 
 通过运行环境提供 `RJ_TEST_URL`、`RJ_TEST_MODEL`、`RJ_TEST_KEY`，再执行：
 
@@ -130,7 +130,19 @@ python -B scripts/benchmark_web.py --mode live --compare-harness ../storage/harn
 
 候选目录须先导出并编辑，完整步骤见 [Harness 配置 A/B](harness.md#harness-配置-ab-对照)。对照须固定 `--knowledge off|on`，选中依赖规范的题目时只能用 `on`；不与知识开关对照、cassette 或 `self-check` 混用。当前报告 schema 版本为 3；`harnesses` 保存配置身份和快照位置，`conditions` 保存不含凭据的模型/预算条件，`expected` 与 `harness_comparison` 保存计划分母和配对结果。单变体运行沿用原任务目录名称。
 
-完整报告比较成功率、修改退化率、请求数、Token、耗时和费用，并列出候选丢失的基线断言。未完成、超时、来源或初始工程不一致的试验不计算改善差值；已完成验收的失败任务仍在分母内。不会自动发布候选；费用未知仍保持未知。重复运行不保证外部模型确定性，也不代表统计显著性。
+主指标是最终工程独立断言通过率，以及候选丢失的基线已通过断言数（`assertion_effect`）。预算叫停的运行仍有可评分的最终工程，所以两组都没有完整交付时这项仍有区分度；预算内完整交付率降为次要指标。差值须超过 AA 波动才算数：
+
+```powershell
+python -B scripts/benchmark_web.py --mode live --aa --case create-grid --case add-pause --repeat 3 --max-run-tokens 500000 --input-price 2 --output-price 8 --cached-input-price 0.2 --output ../.validation/aa-default
+```
+
+```powershell
+python -B scripts/benchmark_web.py --mode live --compare-harness ../storage/harnesses/concise --aa-report ../.validation/aa-default/report.json --case create-grid --case add-pause --repeat 3 --max-run-tokens 500000 --input-price 2 --output-price 8 --cached-input-price 0.2 --output ../.validation/harness-ab-new
+```
+
+`--aa` 让两组使用同一份冻结配置。报告的 `pair_spread` 是每对断言通过率绝对差按断言数加权的平均值。`--aa-report` 读取该阈值，要求基线、运行指纹、模型、预算、执行方式及所选题目一致。没有阈值时结论为“未校准”。差值在阈值内为“波动内”。改善须超过阈值且没有断言退化，`promotable` 还要求真实执行与用量记录完整。
+
+完整报告还比较成功率、修改退化率、请求数、Token、耗时和费用，并列出候选丢失的基线断言。未完成、超时、来源或初始工程不一致的试验不计算改善差值；已完成验收的失败任务仍在分母内。不会自动发布候选；费用未知仍保持未知。重复运行不保证外部模型确定性，也不代表统计显著性。
 
 ### 运行开关配对对照
 
