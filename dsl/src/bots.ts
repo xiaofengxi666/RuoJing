@@ -12,6 +12,7 @@ import type { Ir } from "./ir.ts";
 import { decodeMap, lookup } from "./sourcemap.ts";
 import type { DecodedMap } from "./sourcemap.ts";
 import { GameLoadError, withWebGame } from "./trace.ts";
+import { reduceBotRoute, replayBotRoute, type BotInput as Input, type BotRoute } from "./bot-replay.ts";
 
 export type BotOptions = {
   runs?: number;         // 随机种子个数；每个种子三种策略各玩一局
@@ -21,6 +22,7 @@ export type BotOptions = {
   budgetMs?: number;     // 总耗时上限，超出后停止开新局并标记 truncated
   maxGrowth?: number;    // 存活实体比开局多出的上限，超出即报 RJD5005 并结束该局
   experience?: { strategy: StrategyName; rewardState: string };
+  reproduce?: boolean;
 };
 export type StrategyName = "idle" | "random" | "seek";
 export type Episode = {
@@ -45,6 +47,7 @@ export type BotReport = {
   frames: number;
   truncated: boolean;
   episodes?: Episode[];
+  reproduction?: { route: BotRoute; originalInputs: number; diagnostic: Diagnostic };
 };
 
 export const BOT_DEFAULTS = { runs: 6, seconds: 30, hz: 60, seed: 1, budgetMs: 20000, maxGrowth: 500 };
@@ -54,7 +57,6 @@ const MAX_PER_CODE = 3;
 
 type Ent = { id: number; type: string; p: number[]; r: number[]; s: number[]; yaw: number; g?: boolean; props: Record<string, unknown> };
 type Snap = { t: number; phase: "playing" | "over"; result: string; msg: string; S: Record<string, unknown>; E: Ent[] };
-type Input = { move?: [number, number]; down?: string[]; press?: string[]; tap?: boolean; pointer?: [number, number]; click?: number };
 type Sim = {
   snapshot(): Snap;
   step(input: Input, dt: number): Snap;
@@ -79,8 +81,7 @@ function botFrame(state: Observation): Snap {
 export async function runBots(ir: Ir, files: Iterable<[string, string | Uint8Array]>, options: BotOptions = {}): Promise<BotReport> {
   const o = { ...BOT_DEFAULTS, ...options };
   const entries = [...files];
-  const mapText = entries.find(([path]) => path === "src/main.js.map")?.[1];
-  const map = mapText === undefined ? undefined : decodeMap(typeof mapText === "string" ? mapText : new TextDecoder().decode(mapText));
+  const map = gameMap(entries);
   const roles = inferRoles(ir);
   const findings = new Findings();
   const report: BotReport = {
@@ -93,10 +94,35 @@ export async function runBots(ir: Ir, files: Iterable<[string, string | Uint8Arr
   await play(entries, ir, roles, o, map, findings, report);
   report.diagnostics = findings.list;
   report.ok = !report.diagnostics.some(d => d.severity === "error");
+  if (findings.reproduction) {
+    const { route, diagnostic, signature } = findings.reproduction;
+    try {
+      const reduced = await reduceBotRoute(entries, route, error => crashSignature(error, map) === signature);
+      if (reduced && reduced.inputs.length <= 32) {
+        report.reproduction = { route: reduced, originalInputs: route.inputs.length, diagnostic };
+      }
+    } catch {
+      // The original diagnostic still applies if the optional replay fails to load.
+    }
+  }
   return report;
 }
 
-async function play(files: [string, string | Uint8Array][], ir: Ir, roles: Roles, o: typeof BOT_DEFAULTS & Pick<BotOptions, "experience">,
+function gameMap(files: [string, string | Uint8Array][]): DecodedMap | undefined {
+  const text = files.find(([path]) => path === "src/main.js.map")?.[1];
+  return text === undefined ? undefined : decodeMap(typeof text === "string" ? text : new TextDecoder().decode(text));
+}
+
+export async function replayBotCrash(files: [string, string | Uint8Array][], route: BotRoute) {
+  const result = await replayBotRoute(files, route, performance.now() + BOT_DEFAULTS.budgetMs);
+  if (result === undefined) throw Error("无头试玩重放超时");
+  if (!result) return { ok: true, diagnostics: [] };
+  const diagnostic = crashDiagnostic(result.error, gameMap(files), undefined, result.frame, route.seed);
+  if (result.frame === 0 && !diagnostic.file) throw result.error;
+  return { ok: false, diagnostics: [diagnostic], frame: result.frame };
+}
+
+async function play(files: [string, string | Uint8Array][], ir: Ir, roles: Roles, o: typeof BOT_DEFAULTS & Pick<BotOptions, "experience" | "reproduce">,
   map: DecodedMap | undefined, findings: Findings, report: BotReport): Promise<void> {
   const dt = 1 / o.hz, maxFrames = Math.max(1, Math.round(o.seconds * o.hz));
   const deadline = performance.now() + o.budgetMs;
@@ -117,6 +143,7 @@ async function play(files: [string, string | Uint8Array][], ir: Ir, roles: Roles
       const stats = report.strategies[strategy];
       stats.runs++;
       const policy = makePolicy(strategy, ir.dimension, roles, clickable, mix(gameSeed, index + 1));
+      const inputs: BotRoute["inputs"] | undefined = o.reproduce && !findings.reproduction ? [] : undefined;
       // 只保留基线快照的摘要；大量实体、多帧的对局也只占每帧固定大小的空间。
       const compareFrame = (snap: Snap, frame: number) => {
         if (inputMatters) return;
@@ -162,12 +189,14 @@ async function play(files: [string, string | Uint8Array][], ir: Ir, roles: Roles
           while (snap.phase !== "over" && frame < maxFrames) {
             if (performance.now() >= deadline) { report.truncated = true; break; }
             const input = policy(snap, ++frame);
+            if (inputs && Object.keys(input).length) inputs.push({ frame, input });
             if (strategy === "seek" && Object.keys(input).length) attempted = true;
             try {
               observation = env.step(input, dt);
               snap = botFrame(observation);
             } catch (error) {
-              findings.crash(error, map, strategy, frame, gameSeed);
+              findings.crash(error, map, strategy, frame, gameSeed,
+                inputs && { seed: gameSeed, hz: o.hz, frames: frame, inputs });
               stats.crashed++;
               return;
             }
@@ -218,7 +247,8 @@ async function play(files: [string, string | Uint8Array][], ir: Ir, roles: Roles
       } catch (error) {
         if (!(error instanceof GameLoadError) || error.original instanceof SyntaxError) throw error;
         // 缺少模块等加载故障交给调用方，仅把可映射到 DSL 源码的初始化异常记为游戏错误。
-        if (!findings.crash(error.original, map, strategy, 0, gameSeed)) throw error;
+        if (!findings.crash(error.original, map, strategy, 0, gameSeed,
+          inputs && { seed: gameSeed, hz: o.hz, frames: 0, inputs })) throw error;
         stats.crashed++;
       }
       if (report.truncated || findings.has("entities")) return;
@@ -455,6 +485,7 @@ function instantEndPositions(ir: Ir): Map<string, Pos> {
 
 class Findings {
   readonly list: Diagnostic[] = [];
+  reproduction?: { route: BotRoute; diagnostic: Diagnostic; signature: string };
   private readonly keys = new Set<string>();
   private readonly perCode = new Map<string, number>();
   add(key: string, d: Diagnostic): void {
@@ -465,24 +496,40 @@ class Findings {
     this.list.push(d);
   }
   has(prefix: string): boolean { return [...this.keys].some(k => k.startsWith(prefix)); }
-  crash(error: unknown, map: DecodedMap | undefined, strategy: string, frame: number, seed: number): boolean {
+  crash(error: unknown, map: DecodedMap | undefined, strategy: string, frame: number, seed: number, route?: BotRoute): boolean {
     const d = crashDiagnostic(error, map, strategy, frame, seed);
     if (frame === 0 && !d.file) return false;
     this.add(`crash:${d.file ?? ""}:${d.line ?? 0}:${d.col ?? 0}`, d);
+    if (route && d.file && !this.reproduction && this.list.includes(d)) {
+      this.reproduction = { route, diagnostic: d, signature: crashSignature(error, map) };
+    }
     return true;
   }
 }
 
 /** 取调用栈里第一处生成代码 main.js 的位置，经 source map 指回 .rj；支持库内部的帧跳过。 */
-function crashDiagnostic(error: unknown, map: DecodedMap | undefined, strategy: string, frame: number, seed: number): Diagnostic {
+function crashPosition(error: unknown, map: DecodedMap | undefined): Pos {
   const e = error as Error;
-  let pos: Pos = {};
   for (const m of String(e?.stack ?? "").matchAll(/[\\/]src[\\/]main\.js:(\d+):(\d+)/g)) {
     const hit = map && lookup(map, Number(m[1]), Number(m[2]));
-    if (hit) { pos = { file: hit.source, line: hit.line, col: hit.col }; break; }
+    if (hit) return { file: hit.source, line: hit.line, col: hit.col };
   }
-  const when = `${strategy} 策略、种子 ${seed}、` + (frame === 0 ? "开局生成初始实例时" : `第 ${frame} 帧`);
-  return diag("RJD5001", `${when}出错：${e?.name ?? "Error"}: ${e?.message ?? String(error)}`, pos);
+  return {};
+}
+
+function crashMessage(error: unknown): string {
+  const e = error as Error;
+  return `${e?.name ?? "Error"}: ${e?.message ?? String(error)}`;
+}
+
+function crashSignature(error: unknown, map: DecodedMap | undefined): string {
+  return JSON.stringify([crashPosition(error, map), crashMessage(error)]);
+}
+
+function crashDiagnostic(error: unknown, map: DecodedMap | undefined, strategy: string | undefined, frame: number, seed: number): Diagnostic {
+  const origin = strategy ? `${strategy} 策略` : "重放";
+  const when = `${origin}、种子 ${seed}、` + (frame === 0 ? "开局生成初始实例时" : `第 ${frame} 帧`);
+  return diag("RJD5001", `${when}出错：${crashMessage(error)}`, crashPosition(error, map));
 }
 
 function nonFinite(value: unknown): boolean {

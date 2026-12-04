@@ -386,6 +386,43 @@ test("rjc bots writes the JSON report and skips projects with native code", () =
   }
 });
 
+test("rjc bots shortens a seeded crash and replays the same source location", () => {
+  const cli = fileURLToPath(new URL("../src/cli.ts", import.meta.url));
+  const fixture = readFileSync(new URL("../test-data/diagnostics/bots-runtime-error.rj", import.meta.url), "utf8");
+  const dir = mkdtempSync(join(tmpdir(), "rjc-replay-"));
+  const main = join(dir, "main.rj");
+  const saved = join(dir, "report.json");
+  const source = fixture.replace("time > 1", 'input.down("action")');
+  const run = (...args: string[]) => spawnSync(process.execPath, [cli, "bots", dir, ...args], { encoding: "utf8" });
+  try {
+    writeFileSync(main, source);
+    const failed = run("--runs", "1", "--seconds", "2");
+    assert.equal(failed.status, 1, failed.stderr);
+    const report = JSON.parse(failed.stdout);
+    const { route, diagnostic, originalInputs } = report.reproduction;
+    assert.ok(originalInputs > 1);
+    assert.equal(route.inputs.length, 1);
+    assert.equal(diagnostic.line, 8);
+
+    writeFileSync(saved, failed.stdout);
+    const replay = run("--replay", saved);
+    assert.equal(replay.status, 1, replay.stderr);
+    const result = JSON.parse(replay.stdout);
+    assert.equal(result.frame, route.frames);
+    assert.equal(result.diagnostics[0].file, diagnostic.file);
+    assert.equal(result.diagnostics[0].line, diagnostic.line);
+    assert.equal(result.diagnostics[0].col, diagnostic.col);
+    assert.equal(result.diagnostics[0].code, "RJD5001");
+
+    writeFileSync(main, source.replace("int(target.position.x)", "1"));
+    const fixed = run("--replay", saved);
+    assert.equal(fixed.status, 0, fixed.stdout || fixed.stderr);
+    assert.equal(JSON.parse(fixed.stdout).ok, true);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("the instant-win fixture shipped with the compiler is caught", async () => {
   const source = readFileSync(new URL("../test-data/coin.rj", import.meta.url), "utf8");
   const report = await bots(source, { runs: 1 });

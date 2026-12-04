@@ -110,6 +110,9 @@ def test_resume_uses_saved_bundle_even_when_current_bundle_and_roles_change(serv
 
     svc = services(script)
     directory = bundle(tmp_path, "saved", "SAVED_VARIANT")
+    lifecycle = directory / "lifecycle.json"
+    # This scripted engineer never validates; the default validation hook is out of scope here.
+    lifecycle.write_text(json.dumps({**json.loads(lifecycle.read_text("utf-8")), "hooks": []}), encoding="utf-8")
     pid = svc.storage.create_project("快照恢复", "web", "2d")["id"]
 
     async def scenario():

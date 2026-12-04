@@ -32,7 +32,7 @@ class HookRule(BaseModel):
 
     @model_validator(mode="after")
     def known_event(self):
-        if self.event not in EVENTS or not set(self.roles) <= ROLE_IDS:
+        if self.event not in EVENTS or not set(self.roles) <= ROLE_IDS | {"agent"}:
             raise ValueError("Hook 事件或角色无效")
         if self.tools and self.event not in {"before_tool", "after_tool"}:
             raise ValueError("工具筛选仅适用于工具生命周期事件")
@@ -79,6 +79,11 @@ class EmptyOptions(BaseModel):
 
 class ReminderOptions(EmptyOptions):
     message: str = Field(min_length=1, max_length=1200)
+
+
+class ValidationOptions(EmptyOptions):
+    # CLI runtimes validate inside their own sandbox, so their engine_validate evidence is not visible here.
+    native_only: bool = False
 
 
 class HookRegistry:
@@ -160,8 +165,10 @@ async def remind(event, options):
     return HookDecision("note", options["message"])
 
 
-@hooks.register("require_validation", events={"before_finish"})
+@hooks.register("require_validation", events={"before_finish"}, options=ValidationOptions)
 async def require_validation(event, options):
+    if options.get("native_only") and not event.data.get("native"):
+        return HookDecision()
     if event.data.get("changed_files") and not event.data.get("validation_current"):
         return HookDecision("block", "本任务修改了工程，但缺少当前版本的 engine_validate 通过证据。请先校验并处理实际错误。")
     return HookDecision()

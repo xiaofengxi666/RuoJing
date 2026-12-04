@@ -23,7 +23,10 @@ from ..web_rules import RuleSuite, check_rules
 from ..runtime.actions import PLAY_GAME, REPORT_EXPERIENCE
 
 
-@registry.register("check_game_rules", "在 QuickJS 中重放 src/rules.js，检查终值和两次完整轨迹哈希。criterion_id 可绑定 simulate 验收项。兼容旧版浏览器 __ruojingRules。", RuleSuite, timeout=90, replay_safe=True)
+@registry.register("check_game_rules", "在 QuickJS 中重放 src/rules.js，检查终值和两次完整轨迹哈希。"
+                   "environment=rj-env 可调用 createEnvironment 并断言观测字段。"
+                   "criterion_id 可绑定 simulate 验收项。兼容旧版浏览器 __ruojingRules。",
+                   RuleSuite, timeout=90, replay_safe=True)
 async def check_game_rules(ctx: ToolContext, args: RuleSuite):
     return await check_rules(ctx, args)
 

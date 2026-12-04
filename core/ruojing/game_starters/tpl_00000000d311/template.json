@@ -30,7 +30,7 @@
     "project_name": "若境内置游戏模板",
     "version_id": "tpl_00000000d311",
     "run_id": null,
-    "revision": "4a411d871456ca65ee4817fe5052cfca2272cfdba2c6e37f5c1c741c3dc8e80d",
+    "revision": "3a2eea4c800863d733c2d67cb1205ebe658775f552de0f725e562b73768a65d5",
     "accepted": false
   },
   "files": {
@@ -41,6 +41,10 @@
     "playtests/replay.mjs": {
       "hash": "86981e159c9bb63b9075a92450898f6182b6990d5af0eef51082728ce0f89501",
       "size": 3156
+    },
+    "playtests/rj-env.json": {
+      "hash": "9018640f5a84ad503596206e2410cb924d2bccb3809362505c0c250e1029fbaf",
+      "size": 720
     },
     "playtests/route.json": {
       "hash": "eeba02dd60baaf7ab05c7a2c9e65c1558d848aadecd3b1df7c25ae1b3d83fbeb",
@@ -63,16 +67,16 @@
       "size": 28
     },
     "src/main.js": {
-      "hash": "13bc0658c34237ad074f17b8501088fbfe42d1a062b413df5f79ae34a5ddd07a",
-      "size": 9587
+      "hash": "ca3773b77813a7520cf9cc72a5811d410f93b17a4a96c8b9b533d1f8c9525a67",
+      "size": 9646
     },
     "src/map.js": {
       "hash": "d5c5313c0c67f8ea13584dc0c8b7c931d596644eba492aeae1543a93f87402e0",
       "size": 12071
     },
     "src/rules.js": {
-      "hash": "269ab223c367d4b87e2f0c1f9b920de2844be6ac1078ee080826b8c181b2fd3f",
-      "size": 7601
+      "hash": "a1956b1dc183f63b89c5c94a12103d50054baca9ba3f1756a915948e3bf4109d",
+      "size": 10123
     },
     "src/rules.json": {
       "hash": "0f475fcd98aa5606ee8b2178bd2f330edbaee53b2678c1e940c6af8cc09a9bfb",

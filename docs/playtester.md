@@ -41,6 +41,19 @@
 
 首版按模型编排的短场景回放操作，再读取结果和截图调整下一次场景；不保留跨工具调用的连续浏览器会话，也不是逐帧观察和决策的实时玩家。
 
+## Web 规则离线回放
+
+《山间邮差》提供 Web RJ-Env v1 试点。`src/rules.js` 导出同步的 `createEnvironment(config)`，浏览器将同一工厂创建的独立仿真实例挂在 `window.__rj`。`reset(seed)` 用 uint32 种子开局，`step({action}, dt)` 按秒推进，`observe()` 读取当前观测。套件把 `actions` 的每一项传入 `action` 字段，模板接受 `up`、`down`、`left`、`right`、`boost` 和 `wait`。小于 `1/30` 秒的步长会累积，直到推进一次玩法更新。`window.__ruojingInspect()` 读取真人正在操作的局。
+
+从 `core` 目录用 `simulate` 回放模板随附的投递与超时路线。
+
+```powershell
+$game = 'ruojing/game_starters/tpl_00000000d311/game'
+python -m ruojing.playtest_cli simulate --game $game --suite "$game/playtests/rj-env.json"
+```
+
+`check_game_rules` 同样接受带 `environment: "rj-env"` 的套件。`step_seconds` 缺省为 `1/60`，模板按 `1/30` 执行路线。`expect` 读取终态观测，可断言 `result`、`score`、`states.cleanShortcuts` 或 `events.0.type`。事件列表属于最近一次步进，超时路线因此停在结算当步。QuickJS 对开局和每步观测做两次完整重放并比较 SHA-256。离线套件提供玩法规则证据，设备输入和画面继续用 `play_game` 验收。
+
 ## 场景导出与跨版本重放
 
 命令行功能沿用 `PlayScenario`，不增加任意脚本执行接口。从已通过的完整 `report.json` 导出定义后，可以纳入版本管理；资产的 `schema_version` 当前为整数 `1`。也兼容原有直接保存的场景 JSON。

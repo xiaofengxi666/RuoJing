@@ -6,6 +6,8 @@
 
 规则型游戏可在独立 ES 模块 `src/rules.js` 定义并导出 `createState(seed, config)` 和 `step(state, action)`，由正常输入与更新循环共用。config 来自可选的 `src/rules.json`，缺省为 null。模块只依赖种子、逻辑 tick 和 JSON 数据，不导入其他模块。工程师和 QA 可用 `check_game_rules` 重放路线，传入 seed 和 routes，每条含 name、actions、expect，逐动作重复次数可填 repetitions。工具在 QuickJS 中记录初态与每步状态的 SHA-256；固定清单的 simulate 项用顶层 criterion_id 绑定。旧项目也可通过浏览器的 `window.__ruojingRules` 重放。
 
+已有 Web RJ-Env 适配的项目可传 `environment="rj-env"`，由 `src/rules.js` 的 `createEnvironment(config)` 返回 v1 实例。`reset(seed)`、`step({action}, dt)` 与 `observe()` 同步返回 JSON 观测。`step_seconds` 定义每步秒数，`expect` 从完整观测按路径读取 `states`、`events`、`score` 和 `result` 等字段。浏览器可用同一工厂提供独立的 `window.__rj`，实际玩法仍由真实输入和 `window.__ruojingInspect()` 验收。
+
 游戏可选提供同步 `window.__ruojingSelfTests()`，返回例如 `[{name:"库存非负", passed:stock >= 0}]`。每条可带 detail，名称唯一，返回 1–32 条、总共最多 8 KiB。试玩在操作结束时调用，逐条记录结果，同一次同步调用前后的 `__ruojingInspect()` 快照必须一致。
 
 - 纯展示页面以 presentation 验收清单为准：检查加载状态、旋转/缩放/光照、桌面与手机布局，不强加游戏循环、分数、胜负、重开或音效。快速直出不强制新增设计文档，工程师负责设计与实现。

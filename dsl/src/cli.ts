@@ -7,16 +7,19 @@
 //   node rjc trace <dir> --out <file>       用脚本化输入执行 Web 生成物，写出逐帧逻辑状态
 //   node rjc compare <a.json> <b.json>      比较两条轨迹（跨引擎一致性）
 //   node rjc bots <dir> [--runs N]          无头批量试玩，报告运行期问题（RJD5xxx）与各策略胜负
+//   node rjc bots <dir> --replay <file>     以报告里的固定种子和逻辑输入重放运行期异常
 // 所有结果以 JSON 写 stdout（{ok, diagnostics, outputs, error}），诊断行号指回 .rj 源。
+import { createHash } from "node:crypto";
 import { existsSync, lstatSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { compileProject, outline } from "./api.ts";
 import type { CompileInput } from "./api.ts";
 import { writeOutputs } from "./output.ts";
 import { parseSource } from "./parse.ts";
 import { compareTraces, DEFAULT_SCRIPT, webTrace } from "./trace.ts";
-import { runBots } from "./bots.ts";
+import { replayBotCrash, runBots } from "./bots.ts";
+import { parseBotRoute } from "./bot-replay.ts";
 import { formatSource } from "./format.ts";
 import { writeFormattedSource } from "./source-output.ts";
 import type { TraceScript } from "./trace.ts";
@@ -58,6 +61,17 @@ export function collectInputs(paths: string[]): CompileInput[] {
     }
   }
   return files;
+}
+
+function botEvidence(inputs: CompileInput[], options: unknown) {
+  const compiler = fileURLToPath(import.meta.url);
+  if (basename(compiler) !== "rjc.mjs" || process.execArgv.length || process.env.NODE_OPTIONS) return undefined;
+  // The bundled compiler includes the Web generator, runtime, and bot policies.
+  const files = Object.fromEntries(inputs.map(({ path, source }) => [path, createHash("sha256").update(source).digest("hex")]));
+  const key = createHash("sha256").update(readFileSync(compiler)).update(JSON.stringify([
+    process.versions, process.platform, process.arch, options, files,
+  ])).digest("hex");
+  return { key, files };
 }
 
 // extern fn 的手写实现：native/<目标>/<函数名>.<扩展名>，编译时拷到生成工程里的固定位置。
@@ -247,7 +261,7 @@ function main(argv: string[]): number | Promise<number> {
     if (cmd === "bots") {
       // 无头试玩：同 trace 一样只执行编译器自己生成的代码，含 extern 或依赖模型播放的工程跳过
       const root = paths[0];
-      if (!root || !existsSync(root)) throw new Error("用法: rjc bots <工程目录|文件.rj> [--runs N] [--seconds S] [--seed N] [--budget-ms N]");
+      if (!root || !existsSync(root)) throw new Error("用法: rjc bots <工程目录|文件.rj> [--runs N] [--seconds S] [--seed N] [--budget-ms N] [--replay 报告.json]");
       const number = (name: string): number | undefined => {
         if (!rest.includes("--" + name)) return undefined;
         const value = Number(flag(name));
@@ -259,6 +273,17 @@ function main(argv: string[]): number | Promise<number> {
       if (options.seconds !== undefined && options.seconds > 600) throw new Error("--seconds 不能超过 600");
       const inputs = collectInputs([root]);
       if (!inputs.length) throw new Error("没有找到 .rj 源文件");
+      const strategy = flag("strategy", "seek");
+      const rewardState = flag("reward-state");
+      if (strategy !== "seek" && strategy !== "idle" && strategy !== "random") throw Error("未知试玩策略");
+      if ((rest.includes("--reward-state") || rest.includes("--strategy")) && !rewardState) throw Error("体验测量需要 --reward-state");
+      const replay = flag("replay");
+      if (rest.includes("--replay") && !replay) throw Error("--replay 需要报告或路线 JSON 文件");
+      const evidence = !replay && rest.includes("--reuse-key") ? botEvidence(inputs, [options, strategy, rewardState]) : undefined;
+      if (evidence && evidence.key === flag("reuse-key")) {
+        process.stdout.write(JSON.stringify({ ok: true, diagnostics: [], reusedKey: evidence.key }) + "\n");
+        return 0;
+      }
       const result = compileProject(inputs, "web", new Set(), parseInput);
       if (result.ir?.native.length) {
         process.stdout.write(JSON.stringify({ ok: true, skipped: "extern", reason: `工程含 extern fn（${result.ir.native.join("、")}），原生实现只在浏览器里运行，不做无头试玩` }, null, 1) + "\n");
@@ -272,15 +297,20 @@ function main(argv: string[]): number | Promise<number> {
         process.stdout.write(JSON.stringify({ ok: true, skipped: "model_playback", reason: "modelPlaying 依赖模型的实际加载和播放，Node 替身里模型不会加载，不做无头试玩" }, null, 1) + "\n");
         return 0;
       }
+      const files = result.files.map(f => [f.path, f.content] as [string, string]);
+      if (replay) {
+        const saved = JSON.parse(readFileSync(replay, "utf-8").trimStart());
+        const route = parseBotRoute(saved?.details?.reproduction?.route ?? saved?.reproduction?.route ?? saved?.route ?? saved);
+        return replayBotCrash(files, route).then(report => {
+          process.stdout.write(JSON.stringify(report, null, 1) + "\n");
+          return report.ok ? 0 : 1;
+        });
+      }
       const defined = Object.fromEntries(Object.entries(options).filter(([, v]) => v !== undefined));
-      const strategy = flag("strategy", "seek");
-      const rewardState = flag("reward-state");
-      if (strategy !== "seek" && strategy !== "idle" && strategy !== "random") throw Error("未知试玩策略");
-      if ((rest.includes("--reward-state") || rest.includes("--strategy")) && !rewardState) throw Error("体验测量需要 --reward-state");
-      return runBots(result.ir, result.files.map(f => [f.path, f.content] as [string, string]), {
-        ...defined, ...(rewardState ? { experience: { strategy, rewardState } } : {}),
+      return runBots(result.ir, files, {
+        ...defined, ...(rewardState ? { experience: { strategy, rewardState } } : { reproduce: true }),
       }).then(report => {
-        process.stdout.write(JSON.stringify(report, null, 1) + "\n");
+        process.stdout.write(JSON.stringify({ ...report, ...(evidence && !report.truncated ? { evidence } : {}) }, null, 1) + "\n");
         return report.ok ? 0 : 1;
       });
     }

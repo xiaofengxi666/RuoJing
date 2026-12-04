@@ -620,6 +620,13 @@ async def run_case(case, spec, output, browser, config, args, knowledge_mode="of
     task_models = {key: getattr(args, key + "_model", "") or "" for key in ("routing", "focused", "complex")}
     model_options = {key: config[key] for key in ("temperature", "max_tokens", "truncation_max_tokens",
                                                   "reasoning_effort", "explicit_cache", "model_limits") if key in config}
+    if (config.get("base_url") and getattr(args, "input_price", None) is not None
+            and getattr(args, "output_price", None) is not None):
+        # The run ledger weights cache hits by this snapshot; without it budgets fall back to raw tokens.
+        model_options["model_prices"] = [{"model": config["model"], "base_url": config["base_url"],
+            "currency": getattr(args, "currency", "CNY"), "input": float(args.input_price),
+            "output": float(args.output_price), "source": "benchmark arguments",
+            **({"cache_read": float(args.cached_input_price)} if getattr(args, "cached_input_price", None) is not None else {})}]
     svc.settings.update({"llm": {**model_options, **({"base_url": config["base_url"]} if config.get("base_url") else {}),
                          "model": config["model"], "vision_model": config["model"], "task_models": task_models},
                          "concurrency": {"tasks": 1, "llm": 1},

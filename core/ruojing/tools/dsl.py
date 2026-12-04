@@ -57,11 +57,11 @@ async def with_headless_bots(ctx: ToolContext, result: BuildResult) -> BuildResu
 
 
 async def playtest_bots_check(ctx: ToolContext, revision: str) -> dict:
-    """复用本任务同版本的检查；直接调用 play_game 时也在打开浏览器前跑一次。"""
+    """直接调用 play_game 时也在打开浏览器前核对无头预检。"""
     check = ctx.state.get("engine_checks", {}).get("run", {})
     if check.get("revision") != revision or "bots" not in check.get("details", {}):
         check = ctx.state.get("playtest_bots", {})
-    if check.get("revision") != revision:
+    if check.get("revision") != revision or check.get("details", {}).get("bots", {}).get("evidence"):
         ctx.progress("正在无头试玩")
         checked = await with_headless_bots(ctx, BuildResult(True, "play_game"))
         check = {**checked.public(), "revision": revision}
@@ -71,7 +71,10 @@ async def playtest_bots_check(ctx: ToolContext, revision: str) -> dict:
         ctx.state["playtest_bots"] = check
     diags = [d for d in check["diagnostics"] if d["code"].startswith("RJD5")]
     if any(d["severity"] == "error" for d in diags):
-        raise ToolFailure("\n".join(format_diagnostic(d) for d in diags), error_code="DSL_BOTS_FAILED")
+        message = "\n".join(format_diagnostic(d) for d in diags)
+        if reproduction := check.get("details", {}).get("reproduction"):
+            message += "\n确定性复现路线\n" + json.dumps({"reproduction": reproduction}, ensure_ascii=False)
+        raise ToolFailure(message, error_code="DSL_BOTS_FAILED")
     return {**check.get("details", {}).get("bots", {"reason": check["log"].strip()}), "diagnostics": diags}
 
 

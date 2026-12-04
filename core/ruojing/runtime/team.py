@@ -2616,7 +2616,10 @@ class Team:
             if sessions:
                 baseline = {key: sum(int(item.get(key, 0) or 0) for item in sessions.values())
                             for key in ("prompt_tokens", "completion_tokens")}
-        budget = RunTokenBudget(root, limit, baseline=baseline, changed=changed)
+        reserve = float(settings.get("verification_reserve", 0) or 0) if run.get("mode") != "agent" and limit else 0.0
+        budget = RunTokenBudget(root, limit, baseline=baseline, changed=changed,
+                                cost_weighted=bool(settings.get("budget_cost_weighted", True)),
+                                verification_reserve=reserve)
         self._budgets[run["id"]] = budget
         return budget
 

@@ -178,3 +178,61 @@ export function inspectRound(round) {
     boosts: round.boosts, cleanShortcuts: round.cleanShortcuts, skids: round.skids, stars,
   };
 }
+
+export function createEnvironment(config) {
+  let round, remaining, pending, events;
+  const result = () => round.phase === 'won' ? 'win' : round.phase === 'lost' ? 'lose' : '';
+  const seconds = () => round.tick / tickRate;
+  // Keep the observed trajectory stable across V8 and QuickJS without rounding the simulation.
+  const rounded = value => Number(value.toFixed(6));
+
+  function observe() {
+    const states = inspectRound(round);
+    const position = { x: rounded(states.position.x), y: rounded(states.position.y) };
+    states.position = position;
+    states.progress = rounded(states.progress);
+    const outcome = result();
+    return {
+      ready: true, runtime: 'web-rules', time: seconds(),
+      phase: outcome ? 'over' : 'playing', result: outcome, message: '',
+      states, score: states.delivered, events: events.map(event => ({ ...event })),
+      entities: [{ id: 1, type: 'Courier', p: [position.x, position.y, 0], props: { node: states.node } }],
+      players: [1],
+    };
+  }
+
+  function reset(seed = 1) {
+    if (!Number.isInteger(seed) || seed < 0 || seed > 0xffffffff) throw new RangeError('seed must be a uint32');
+    round = createState(seed, config);
+    remaining = 0;
+    pending = [];
+    events = [];
+    return observe();
+  }
+
+  function advance({ action } = {}, dt = 1 / 60) {
+    if (!Number.isFinite(dt) || dt <= 0 || dt > 1) throw new RangeError('dt must be in (0, 1]');
+    if (action !== undefined && action !== 'wait' && action !== 'boost' && !directions.includes(action))
+      throw new RangeError('Unknown courier action');
+    events = [];
+    if (round.phase !== 'playing') return observe();
+    if (action && action !== 'wait' && pending.length < 3) pending.push(action);
+    remaining += dt * tickRate;
+    const ticks = Math.floor(remaining + 1e-9);
+    remaining = Math.max(0, remaining - ticks);
+    for (let i = 0; i < ticks && round.phase === 'playing'; i++) {
+      const before = round;
+      round = stepRound(round, pending.shift());
+      for (const [name, from, to] of [
+        ['delivered', before.delivered.length, round.delivered.length], ['skids', before.skids, round.skids],
+      ]) {
+        if (from !== to) events.push({ type: 'state.changed', time: seconds(), state: name, before: from, value: to });
+      }
+      if (round.phase !== 'playing') events.push({ type: 'game.ended', time: seconds(), outcome: result() });
+    }
+    return observe();
+  }
+
+  reset(config.seed);
+  return Object.freeze({ version: 1, reset, step: advance, observe });
+}

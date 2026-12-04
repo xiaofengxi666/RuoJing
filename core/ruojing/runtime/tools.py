@@ -302,7 +302,7 @@ class ToolContext:
                 if ordinal:
                     identity.append(ordinal)
                 reply = await self.token_budget.chat(provider, messages, tools,
-                    identity=identity, stage_id=self.budget_stage_id, connection=connection, optional=optional,
+                    identity=identity, stage_id=self.budget_stage_id, connection=connection, optional=optional, role=self.role,
                     accounting=lambda: price_snapshot(cfg, kwargs["model"]),
                     on_accounting=record.update, check_pause=check_pause, **kwargs)
             record.update(status="completed", retries=reply.retries, finish_reason=reply.finish_reason)

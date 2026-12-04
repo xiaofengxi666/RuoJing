@@ -40,6 +40,33 @@ _REPLAY = """
 """
 
 
+_ENV_REPLAY = """
+(createEnvironment, snapshot, dt) => {
+  const parse = JSON.parse;
+  let env;
+  return (seed, data) => {
+    let view;
+    if (seed !== null) {
+      env ??= createEnvironment(parse(data));
+      if (env?.version !== 1 || [env.reset, env.step, env.observe].some(fn => typeof fn !== 'function'))
+        throw Error('createEnvironment must return RJ-Env v1');
+      view = env.reset(seed);
+    } else {
+      view = env.step({action: parse(data)}, dt);
+    }
+    if (view?.ready !== true || !Number.isFinite(view.time) || view.time < 0
+        || !['playing', 'over'].includes(view.phase) || !['', 'win', 'lose'].includes(view.result)
+        || (view.phase === 'over') !== (view.result !== '') || typeof view.message !== 'string'
+        || (view.score !== null && !Number.isFinite(view.score))
+        || !view.states || typeof view.states !== 'object' || Array.isArray(view.states)
+        || !Array.isArray(view.entities) || !Array.isArray(view.players) || !Array.isArray(view.events))
+      throw Error('Invalid RJ-Env observation');
+    return snapshot(view);
+  };
+}
+"""
+
+
 _EPISODE = """
 (create, step, snapshot, bots) => {
   const {chooseAction, outcome} = bots;
@@ -178,7 +205,7 @@ def experience(payload):
     return dict(cases=cases, seconds_per_action=spa)
 
 
-def load_rules(source, bots=None, episode=_EPISODE):
+def load_rule_module(source):
     ctx = quickjs.Context()
     ctx.set_memory_limit(32 * 1024 * 1024)
     ctx.set_max_stack_size(512 * 1024)
@@ -186,13 +213,25 @@ def load_rules(source, bots=None, episode=_EPISODE):
     snapshot = ctx.eval(_BOOT)
     # The binding registers its in-memory ES module as <input>.
     ctx.module(source)
-    ctx.module("import {createState, step} from '<input>'; globalThis.__bindRules = [createState, step];")
-    if not ctx.eval("Array.isArray(globalThis.__bindRules) && __bindRules.every(fn => typeof fn === 'function')"):
+    ctx.module("import * as rules from '<input>'; globalThis.__bindRules = rules;")
+    return ctx, snapshot
+
+
+def load_rules(source, bots=None, episode=_EPISODE):
+    ctx, snapshot = load_rule_module(source)
+    if not ctx.eval("typeof __bindRules.createState === 'function' && typeof __bindRules.step === 'function'"):
         raise ValueError("src/rules.js must define synchronous createState and step functions")
-    create, step = ctx.eval("__bindRules[0]"), ctx.eval("__bindRules[1]")
+    create, step = ctx.eval("__bindRules.createState"), ctx.eval("__bindRules.step")
     if bots is None:
         return ctx.eval(_REPLAY)(create, step, snapshot)
     return ctx.eval(episode)(create, step, snapshot, ctx.eval(bots))
+
+
+def load_environment(source, dt):
+    ctx, snapshot = load_rule_module(source)
+    if not ctx.eval("typeof __bindRules.createEnvironment === 'function'"):
+        raise ValueError("RJ-Env v1 requires a createEnvironment export in src/rules.js")
+    return ctx.eval(_ENV_REPLAY)(ctx.eval("__bindRules.createEnvironment"), snapshot, dt)
 
 
 def replay(advance, seed, config, route):
@@ -243,8 +282,11 @@ def expectations(state, expected):
 
 
 def simulate(payload):
-    run = load_rules(payload["source"])
     suite = payload["suite"]
+    if suite.get("environment") == "rj-env":
+        run = load_environment(payload["source"], suite["step_seconds"])
+    else:
+        run = load_rules(payload["source"])
     config = json.dumps(payload.get("config"), allow_nan=False)
     results = []
     for route in suite["routes"]:
@@ -294,12 +336,22 @@ def batch(payload):
     return cases
 
 
+def score(payload):
+    """Replay one player's input log from the issued seed; the host decides whether the result counts."""
+    run = load_rules(payload["source"])
+    config = json.dumps(payload.get("config"), allow_nan=False)
+    trace, state, steps = replay(run, payload["seed"], config, {"actions": payload["actions"]})
+    return dict(trace_sha256=trace, steps=steps, has_score="score" in state, score=state.get("score"),
+                has_seed="seed" in state, seed=state.get("seed"))
+
+
 if __name__ == "__main__":
     try:
         payload = json.load(sys.stdin.buffer)
         mode = sys.argv[1:]
         result = ({"cases": batch(payload)} if mode == ["--batch"] else experience(payload) if mode == ["--experience"]
-                  else describe_bots(payload["bots"]) if mode == ["--describe"] else {"routes": simulate(payload)})
+                  else describe_bots(payload["bots"]) if mode == ["--describe"]
+                  else {"replay": score(payload)} if mode == ["--score"] else {"routes": simulate(payload)})
         print(json.dumps(result, allow_nan=False))
     except (ValueError, TypeError, RuntimeError, quickjs.JSException) as error:
         print(json.dumps({"error": str(error)[:500]}))

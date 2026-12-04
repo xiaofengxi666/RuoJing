@@ -4,7 +4,7 @@ import json
 import sys
 import time
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -31,16 +31,20 @@ class RuleSuite(BaseModel):
     seed: int = Field(ge=0, le=4294967295)
     routes: list[RuleRoute] = Field(min_length=1, max_length=12)
     criterion_id: str | None = Field(None, pattern=r"^[a-z][a-z0-9_]{0,39}$")
+    environment: Literal["rj-env"] | None = Field(None, description="使用 RJ-Env v1，断言读取完整观测对象")
+    step_seconds: float | None = Field(None, gt=0, le=1, description="RJ-Env 的固定步长，默认 1/60 秒")
 
     @model_validator(mode="after")
     def check_routes(self):
+        if self.step_seconds is not None and self.environment is None:
+            raise ValueError("step_seconds 需要 environment=rj-env")
         if len({route.name for route in self.routes}) != len(self.routes):
             raise ValueError("规则路线名称需要唯一")
         for route in self.routes:
             if route.repetitions is not None and (len(route.repetitions) != len(route.actions)
                     or sum(route.repetitions) > 8192):
                 raise ValueError("repetitions 必须与动作逐一对应，每条路线最多 8192 步")
-        if len(self.model_dump_json().encode("utf-8")) > 65536:
+        if len(self.model_dump_json(exclude_none=True).encode("utf-8")) > 65536:
             raise ValueError("规则测试输入上限为 64 KiB")
         return self
 
@@ -99,10 +103,12 @@ def read_rule_file(game: Path, name: str, limit: int) -> str:
     return data.decode("utf-8-sig")
 
 
-def read_rules(game: Path):
+def read_rules(game: Path, *, environment: bool = False):
     source = read_rule_file(game, RULE_MODULE, 256 * 1024)
     exports, errors = inspect_rule_source(source)
     if not exports:
+        if environment:
+            raise NoRuleExports("RJ-Env v1 requires a createEnvironment export in src/rules.js")
         raise NoRuleExports("src/rules.js 需要导出 createState 和 step 才能无浏览器重放")
     if errors:
         raise ValueError("\n".join(errors))
@@ -127,8 +133,14 @@ async def run_rule_worker(payload: dict, *, batch: bool = False, mode: str | Non
 
 async def simulate_rules(game: Path, suite: RuleSuite) -> dict:
     started = time.monotonic()
-    source, config = read_rules(game)
-    result = await run_rule_worker(dict(source=source, config=config, suite=suite.model_dump()))
+    environment = suite.environment == "rj-env"
+    source, config = read_rules(game, environment=environment)
+    data = suite.model_dump(exclude_none=True)
+    if environment:
+        data["step_seconds"] = suite.step_seconds or 1 / 60
+    result = await run_rule_worker(dict(source=source, config=config, suite=data))
+    if environment:
+        result.update(environment_version=1, step_seconds=data["step_seconds"])
     return dict(ok=all(r["passed"] for r in result["routes"]), runtime="quickjs", seed=suite.seed,
                 elapsed_ms=round((time.monotonic() - started) * 1000), **result)
 
@@ -151,11 +163,11 @@ async def check_rules(ctx, suite: RuleSuite) -> dict:
             checks = ctx.state.setdefault("engine_checks", {})
             checks.pop(key, None)
         result = None
-        if (game / RULE_MODULE).exists() or suite.criterion_id:
+        if (game / RULE_MODULE).exists() or suite.criterion_id or suite.environment:
             try:
                 result = await simulate_rules(game, suite)
             except NoRuleExports:
-                if suite.criterion_id:
+                if suite.criterion_id or suite.environment:
                     raise
         if result is None:
             browser = ctx.services.engine_for(ctx.project).browser()

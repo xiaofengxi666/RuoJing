@@ -17,7 +17,10 @@ def optional_skip(task: dict) -> bool:
 
 
 def dependency_satisfied(task: dict) -> bool:
-    return task["status"] == "completed" or optional_skip(task)
+    # Build work stopped by the verification reserve still hands its partial result to QA and playtests;
+    # the task stays incomplete, so delivery is not granted.
+    return (task["status"] == "completed" or optional_skip(task)
+            or (task["status"] == "incomplete" and task.get("termination_reason") == "build_budget"))
 
 
 class PlanError(ValueError):

@@ -14,19 +14,18 @@
 
 《星际配对》的开局截图只显示扣着的牌，问号有明确玩法意义，须看到翻面和配对反馈才能评卡面。3D 营地的普攻画面里，人物衣发细节与贴近镜头的帐篷表面差异明显，适合检验同一镜头内的风格一致性。《流星闪避》则有可重放的正例，局内能同时看到飞船、中继站、陨石和冲刺能量。这些画面适合定义可观察的问题，整体发生率要用新题集测量。[翻牌开局](evidence/agent-game-desktop.png) · [营地普攻画面](../风起地·风停之后/实机截图/若境一键制作/若境战斗-普攻.png) · [护航玩法说明](../core/ruojing/examples/meteor-dodge/game/README.md)
 
-## 三个参照各借哪一步
+## 设计参考与若境落点
 
 | 参照 | 可核对的做法 | 在若境的落点 |
 | --- | --- | --- |
-| 腾讯游点灵 | 官网公开说明支持 2D/3D 对话创作、预制美术与 AIGC、可视化调参、社区试玩和发布。社区可试玩，创作需邀请码。 | 让创作者从一款能玩的作品进入，替换角色或场景后直接玩到变化。官网未给出可复核的资产数和内部验收规则，本次未进入创作端。[官网与 FAQ](https://craft.qq.com/) |
-| OpenGame | Remix 从可玩模板起步，设计文档定义品类原生乐趣、结局和硬性失败条件。评审要求在实际玩法中看素材，实时游戏走浏览器试玩，规则游戏可增加熟练、弱、挂机三种仿真。中文 README 写 25 款，本机目录含 277 个一级子目录。 | 借用评审量表、按架构选验证方法和模板换题材的流程。模板库规模按通过验收的玩法骨架计数。[目录说明](../../../opengame-main/README.zh-CN.md) · [设计简报](../../../opengame-main/skills/openmotion-game/references/game-brief.md) · [量表](../../../opengame-main/skills/openmotion-game/references/review-rubric.md) · [验收流程](../../../opengame-main/skills/openmotion-game/references/game-gates.md) |
-| OhMyGame | 创作工具先检索素材库，导入时记来源，配置的服务可生成音乐、音效和语音。试玩工具接受真实输入，调参面板通过运行中的游戏接口即时应用数值。 | 给若境的资产导入增加可查询来源，把球速专用面板扩展为游戏参数协议，直接观察游戏结果。[素材与试玩](../../../ohmygame-main/integrations/skills/ohmygame-studio/SKILL.md) · [试玩工具](../../../ohmygame-main/src/daemon/playtest-tools.ts) · [调参面板](../../../ohmygame-main/src/renderer/game-tuning-panel.tsx) |
+| OpenGame | Remix 从可玩模板起步，设计文档定义品类原生乐趣、结局和硬性失败条件。评审要求在实际玩法中看素材，实时游戏走浏览器试玩，规则游戏可增加熟练、弱、挂机三种仿真。中文 README 写 25 款，本机目录含 277 个一级子目录。 | 参考评审量表、按架构选验证方法和模板换题材的设计，未复制代码。若境在浏览器中重放内置 Web 模板的熟练、弱操作和挂机路线。画布「平衡性试玩」采用静止、随机和寻路策略。模板库规模按通过验收的玩法骨架计数。[目录说明](../../../opengame-main/README.zh-CN.md) · [设计简报](../../../opengame-main/skills/openmotion-game/references/game-brief.md) · [量表](../../../opengame-main/skills/openmotion-game/references/review-rubric.md) · [验收流程](../../../opengame-main/skills/openmotion-game/references/game-gates.md) · [若境模板回放](../core/ruojing/template_catalog.py) |
+| OhMyGame | 调参面板通过运行中的游戏接口即时应用数值。 | 若境通用调参参考了局内即时预览的设计，未复制代码。试玩页支持在当前一局预览参数，保存和撤销均记录工程版本。[OhMyGame 调参面板](../../../ohmygame-main/src/renderer/game-tuning-panel.tsx) · [若境通用调参](../core/ruojing/game_tuning.py) |
 
 ## 实施顺序与逐项验收
 
 ### 1. 冻结多题材基线
 
-建议新增 `web-quality-v1`。首轮用下列 10 条创作题，各做两次独立生成。旧版与候选版用相同提示词、模型版本、可用服务、初始工程、种子策略及预算上限。试玩使用配对固定种子，重复运行交替生成顺序。按产品入口显式选择 `agent / engine / high / deliver`，现有基准命令默认是 `team / medium`。给旧版保存代码与工作树差异指纹、报告、浏览器版本、截图、用量和耗时。本仓库已有未提交实现，仅记 Git 提交号不足以还原基线。[现有评测入口](../core/scripts/benchmark_web.py) · [配对报告约定](web-benchmark.md)
+建议新增 `web-quality-v1`。首轮用下列 10 条创作题，各做两次独立生成。旧版与候选版用相同提示词、模型版本、可用服务、初始工程、种子策略及预算上限。试玩使用配对固定种子，重复运行交替生成顺序。按产品入口显式选择 `agent / engine / high / deliver`。`benchmark_web.py` 现在默认 `--execution-mode agent --quality high`，团队模式须显式传 `--execution-mode team`，作为单独一组题。给旧版保存代码与工作树差异指纹、报告、浏览器版本、截图、用量和耗时。本仓库已有未提交实现，仅记 Git 提交号不足以还原基线。[现有评测入口](../core/scripts/benchmark_web.py) · [配对报告约定](web-benchmark.md)
 
 | 创作题 | 必须在玩法里看见的选择或变化 |
 | --- | --- |

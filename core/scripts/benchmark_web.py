@@ -45,7 +45,7 @@ def main(argv=None):
     parser.add_argument("--max-requests", type=int, default=90)
     parser.add_argument("--timeout", type=int, default=900)
     parser.add_argument("--max-run-tokens", type=int, default=0, help="每次团队运行的 Token 准入上限；0 不另设上限")
-    parser.add_argument("--quality", choices=tuple(PROFILES), default="medium")
+    parser.add_argument("--quality", choices=tuple(PROFILES), default="high", help="默认与首页一致为 high")
     parser.add_argument("--max-output-tokens", type=int, default=10000, help="每次模型响应的输出上限，计入推理 Token")
     parser.add_argument("--ai-image", action=argparse.BooleanOptionalAction, default=None)
     parser.add_argument("--ai-3d", action=argparse.BooleanOptionalAction, default=None)
@@ -62,7 +62,7 @@ def main(argv=None):
     parser.add_argument("--output-price", type=float, help="每百万输出 token 单价")
     parser.add_argument("--cached-input-price", type=float, help="每百万缓存命中输入 Token 单价；使用时必须有服务商缓存用量，缺失费用保持未知")
     parser.add_argument("--currency", default="CNY")
-    parser.add_argument("--execution-mode", choices=["agent", "team", "auto", "expert"], default="team",
+    parser.add_argument("--execution-mode", choices=["agent", "team", "auto", "expert"], default="agent",
                         help="agent 为单智能体，team 为专家团，auto 为自动安排，expert 直接交给网页小游戏工程师")
     parser.add_argument("--production-route", choices=["auto", "engine", "html", "blender"],
                         help="制作方式，省略时为 auto（自动选择技术）；自动安排下 HTML 程序化原本就跳过制作人规划")

@@ -12,7 +12,7 @@ import uuid
 from copy import deepcopy
 from dataclasses import asdict
 
-from ..llm import ChatResult, LLMError, ToolCall, tracked_chat
+from ..llm import ChatResult, LLMError, ToolCall, cached_tokens, tracked_chat
 from ..storage import _atomic_write
 from .context import estimate_tokens
 from .rollout import JournalError, RecoveryRequired
@@ -28,16 +28,43 @@ class RunBudgetPause(RecoveryRequired):
                          "已保留成果和检查点。请提高对应预算后继续，或结束本次运行。")
 
 
+def cache_ratio(pricing):
+    """Price of a cache-hit input token relative to a normal one; 1.0 when unknown."""
+    try:
+        normal, hit = float(pricing["input"]), float(pricing["cache_read"])
+    except (TypeError, KeyError, ValueError):
+        return 1.0
+    return min(1.0, max(0.0, hit / normal)) if normal > 0 else 1.0
+
+
+def charged(entry, weighted):
+    """Tokens an entry counts against the limit. Weighted ledgers charge reported cache hits at their price ratio."""
+    total = entry["prompt_tokens"] + entry["completion_tokens"]
+    hit = entry.get("cached_tokens")
+    if not weighted or type(hit) is not int or not 0 < hit <= entry["prompt_tokens"]:
+        return total
+    return total - hit + round(hit * entry.get("cache_ratio", 1.0))
+
+
 class OptionalRequestSkipped(Exception):
     """A discretionary request could not reserve its allowance immediately."""
 
 
 class RunTokenBudget:
-    def __init__(self, root, limit, *, baseline=None, changed=lambda budget, usage: None):
+    RESERVE_EXEMPT = frozenset({"producer", "qa", "playtester"})
+
+    def __init__(self, root, limit, *, baseline=None, changed=lambda budget, usage: None,
+                 cost_weighted=False, verification_reserve=0.0):
+        """cost_weighted charges reported cache hits at their price ratio; raw tokens stay capped at 4× limit.
+        verification_reserve holds that share of the limit for producer/QA/playtest requests only.
+        Both are fixed when the ledger is created; a restored ledger keeps its original rules."""
         self.path = root / "budget.json"
         self.changed = changed
         self.condition = asyncio.Condition()
-        self.data = dict(version=1, limit=limit, baseline=dict(baseline or {}), entries=[], blocked=False, required=0)
+        if not 0 <= verification_reserve <= 0.5:
+            raise ValueError("验证预留比例须在 0–0.5 之间")
+        self.data = dict(version=1, limit=limit, baseline=dict(baseline or {}), entries=[], blocked=False, required=0,
+                         cost_weighted=bool(cost_weighted), verification_reserve=verification_reserve)
         if self.path.exists():
             try:
                 envelope = json.loads(self.path.read_text("utf-8"))
@@ -72,11 +99,16 @@ class RunTokenBudget:
             entry[key] for entry in self.data["entries"] if entry["status"] != "inflight"
         ) for key in ("prompt_tokens", "completion_tokens")}
 
+    def raw_used(self):
+        return sum(self.usage().values())
+
     def snapshot(self, stage_id=None):
         entries = [e for e in self.data["entries"] if stage_id is None or e.get("stage_id") == stage_id]
         scope = self.data if stage_id is None else self.data["stages"][stage_id]
-        used = (sum(self.usage().values()) if stage_id is None else
-                sum(e["prompt_tokens"] + e["completion_tokens"] for e in entries if e["status"] != "inflight"))
+        weighted = self.data.get("cost_weighted", False)
+        used = sum(charged(e, weighted) for e in entries if e["status"] != "inflight")
+        if stage_id is None:
+            used += sum(int(self.data["baseline"].get(key, 0) or 0) for key in ("prompt_tokens", "completion_tokens"))
         reserved = sum(e["prompt_tokens"] + e["completion_tokens"] for e in entries
                        if e["status"] == "inflight")
         limit = scope["limit"]
@@ -87,7 +119,11 @@ class RunTokenBudget:
                     unknown_requests=sum(e["status"] == "unknown" for e in entries))
         if stage_id is not None:
             result["stage_id"] = stage_id
-        elif self.data.get("stages"):
+        if stage_id is None and weighted:
+            result.update(cost_weighted=True, raw_used=self.raw_used(), raw_limit=4 * limit)
+        if stage_id is None and self.data.get("verification_reserve"):
+            result["verification_reserve"] = int(limit * self.data["verification_reserve"])
+        if stage_id is None and self.data.get("stages"):
             result["stages"] = {key: self.snapshot(key) for key in self.data["stages"]}
             result["global_blocked"] = result["blocked"]
             result["blocked"] = result["blocked"] or any(s["blocked"] for s in result["stages"].values())
@@ -129,7 +165,7 @@ class RunTokenBudget:
 
     async def chat(self, provider, messages, tools=None, *, identity, factor=1.0, stage_id=None,
                    on_admitted=lambda output: None, accounting=None, on_accounting=lambda data: None,
-                   check_pause=lambda: None, connection=None, optional=False, **kwargs):
+                   check_pause=lambda: None, connection=None, optional=False, role=None, **kwargs):
         # Store only a request hash and the response. Credentials/callbacks are never part of the ledger.
         request = {key: value for key, value in kwargs.items() if not key.startswith("on_")}
         if connection:
@@ -164,13 +200,23 @@ class RunTokenBudget:
                     if not scope["limit"]:
                         continue  # A phase-only ledger has no aggregate run cap.
                     snapshot = self.snapshot(name)
-                    if optional and (scope["blocked"] or snapshot["remaining"] < prompt + output):
+                    remaining_here = snapshot["remaining"]
+                    if name is None and self.data.get("cost_weighted"):
+                        reserved_raw = sum(e["prompt_tokens"] + e["completion_tokens"]
+                                           for e in self.data["entries"] if e["status"] == "inflight")
+                        remaining_here = min(remaining_here, max(0, 4 * scope["limit"] - self.raw_used() - reserved_raw))
+                    if optional and (scope["blocked"] or remaining_here < prompt + output):
                         raise OptionalRequestSkipped
-                    if scope["blocked"] or (snapshot["remaining"] < required and not snapshot["reserved"]):
+                    if scope["blocked"] or (remaining_here < required and not snapshot["reserved"]):
                         scope.update(blocked=True, required=max(required, scope["required"]))
                         self._persist()
                         raise RunBudgetPause(self.snapshot(name))
-                    available.append(snapshot["remaining"])
+                    if (name is None and role not in self.RESERVE_EXEMPT and self.data.get("verification_reserve")
+                            and remaining_here - int(scope["limit"] * self.data["verification_reserve"]) < required):
+                        # Build work ends this task instead of pausing the run, so QA and playtests still execute.
+                        raise LLMError("制作阶段额度已用完，剩余额度留给验收；已保留成果，任务未完成。",
+                                       code="build_budget")
+                    available.append(remaining_here)
                 remaining = min(available) if available else prompt + output
                 if remaining >= required:
                     output = min(output, remaining - prompt)
@@ -181,6 +227,8 @@ class RunTokenBudget:
                 entry["stage_id"] = stage_id
             entry["accounting"] = {"request_id": uuid.uuid4().hex,
                                    "pricing": deepcopy(accounting() if callable(accounting) else accounting)}
+            if self.data.get("cost_weighted"):
+                entry["cache_ratio"] = cache_ratio(entry["accounting"]["pricing"])
             self.data["entries"].append(entry)
             self._persist()  # Reservation is durable before the first network byte.
         on_admitted(output)
@@ -219,6 +267,8 @@ class RunTokenBudget:
                     entry[name] = value
                 else:
                     estimated = True
+            if (hit := cached_tokens(reply.usage)) is not None:
+                entry["cached_tokens"] = hit
             entry.update(status="completed", estimated=estimated, reply=asdict(reply))
             try:
                 self._persist()  # A recovered agent reuses this response without another provider request.

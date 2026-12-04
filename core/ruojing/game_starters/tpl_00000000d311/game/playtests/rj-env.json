@@ -1,0 +1,30 @@
+{
+  "environment": "rj-env",
+  "step_seconds": 0.03333333333333333,
+  "seed": 3668339987,
+  "routes": [
+    {
+      "name": "reference",
+      "actions": ["up", "wait", "right", "wait", "down", "wait", "boost", "wait", "right", "wait", "down", "wait"],
+      "repetitions": [1, 42, 1, 44, 1, 15, 1, 23, 1, 62, 1, 64],
+      "expect": {
+        "result": "win",
+        "score": 3,
+        "states.cleanShortcuts": 1,
+        "states.stars": 3
+      }
+    },
+    {
+      "name": "idle",
+      "actions": ["wait"],
+      "repetitions": [1350],
+      "expect": {
+        "result": "lose",
+        "time": 45,
+        "score": 0,
+        "events.0.type": "game.ended",
+        "events.0.outcome": "lose"
+      }
+    }
+  ]
+}

@@ -133,3 +133,89 @@ def test_stage_cli_and_validation():
     for invalid in (True, 0, 1.5, "1000", 100000001):
         with pytest.raises(ValidationError):
             ResumeIn(stage_tokens={"style": invalid})
+
+
+PRICED = {"input": 2.0, "output": 8.0, "cache_read": 0.2, "currency": "CNY"}
+
+
+def _cached_chat(prompt, completion, cached):
+    async def chat(*args, **kwargs):
+        response = reply("ok")
+        response.usage = dict(prompt_tokens=prompt, completion_tokens=completion,
+                              prompt_tokens_details={"cached_tokens": cached})
+        return response
+    return SimpleNamespace(chat=chat)
+
+
+def test_cost_weighted_ledger_charges_cache_hits_at_price_ratio(tmp_path):
+    async def scenario():
+        budget = RunTokenBudget(tmp_path, 10000, cost_weighted=True)
+        await budget.chat(_cached_chat(1000, 100, 900), [], identity="one", accounting=PRICED, max_tokens=500)
+        snap = budget.snapshot()
+        assert snap["used"] == 100 + 100 + 90 and snap["raw_used"] == 1100 and snap["raw_limit"] == 40000
+        raw = RunTokenBudget(tmp_path / "raw", 10000)
+        (tmp_path / "raw").mkdir(exist_ok=True)
+        await raw.chat(_cached_chat(1000, 100, 900), [], identity="one", accounting=PRICED, max_tokens=500)
+        assert raw.snapshot()["used"] == 1100
+        restored = RunTokenBudget(tmp_path, 10000)  # Rules persist with the ledger.
+        assert restored.snapshot()["used"] == 290
+    (tmp_path / "raw").mkdir()
+    asyncio.run(scenario())
+
+
+def test_unpriced_cache_hits_fall_back_to_raw_tokens(tmp_path):
+    async def scenario():
+        budget = RunTokenBudget(tmp_path, 10000, cost_weighted=True)
+        await budget.chat(_cached_chat(1000, 100, 900), [], identity="one", accounting=None, max_tokens=500)
+        assert budget.snapshot()["used"] == 1100
+    asyncio.run(scenario())
+
+
+def test_raw_token_cap_still_pauses_cost_weighted_runs(tmp_path):
+    async def scenario():
+        budget = RunTokenBudget(tmp_path, 1000, cost_weighted=True)
+        free = {**PRICED, "cache_read": 0.0}
+        for index in range(4):
+            await budget.chat(_cached_chat(1000, 0, 1000), [], identity=index, accounting=free, max_tokens=300)
+        assert budget.snapshot()["used"] == 0 and budget.raw_used() == 4000
+        with pytest.raises(RunBudgetPause):
+            await budget.chat(_cached_chat(1000, 0, 1000), [], identity="over", accounting=free, max_tokens=300)
+    asyncio.run(scenario())
+
+
+def test_verification_reserve_stops_build_requests_but_admits_qa(tmp_path):
+    from ruojing.llm import LLMError
+
+    async def scenario():
+        budget = RunTokenBudget(tmp_path, 1000, verification_reserve=0.4)
+        provider = _cached_chat(100, 300, 0)
+        await budget.chat(provider, [], identity="build-1", role="web_engineer", max_tokens=300)
+        with pytest.raises(LLMError) as error:  # 600 left, 400 reserved, 356 needed.
+            await budget.chat(provider, [], identity="build-2", role="web_engineer", max_tokens=300)
+        assert error.value.code == "build_budget" and not budget.data["blocked"]
+        await budget.chat(provider, [], identity="qa-1", role="qa", max_tokens=300)
+        assert budget.snapshot()["used"] == 800 and budget.snapshot()["verification_reserve"] == 400
+    asyncio.run(scenario())
+
+
+def test_build_budget_stop_unlocks_verification_dependents():
+    from ruojing.runtime.scheduler import dependency_satisfied
+
+    assert dependency_satisfied({"status": "incomplete", "termination_reason": "build_budget"})
+    assert not dependency_satisfied({"status": "incomplete", "termination_reason": "task_token_budget"})
+
+
+def test_default_validation_hook_applies_only_to_native_agents():
+    from ruojing.runtime.hooks import hooks
+    from ruojing.runtime.harness import load_harness
+
+    rules = load_harness().content["hooks"]
+    rule = next(r for r in rules if r["handler"] == "require_validation")
+    assert rule["options"] == {"native_only": True} and "agent" in rule["roles"]
+    ctx = SimpleNamespace(project_id="p", run_id="r", task_id="t", role="web_engineer", session_id="s",
+                          active_call_id=None, emit=lambda *args, **kwargs: None)
+    def run(**data):
+        return asyncio.run(hooks.dispatch(rules, "before_finish", ctx, data)).blocked
+    assert run(changed_files=["a.js"], validation_current=False, native=True)
+    assert not run(changed_files=["a.js"], validation_current=False)  # CLI runtime
+    assert not run(changed_files=["a.js"], validation_current=True, native=True)

@@ -24,6 +24,14 @@ def configure_postbox(files, values):
             updated[key] = int(value)
     if updated != rules:
         files[RULES_FILE] = (json.dumps(updated, indent=2) + "\n").encode("utf-8")
+        suite_path = "playtests/rj-env.json"
+        if suite_path in files:
+            suite = json.loads(files[suite_path])
+            routes = {route["name"]: route for route in suite["routes"]}
+            routes["reference"]["expect"]["score"] = updated["delivery_goal"]
+            routes["idle"]["repetitions"] = [round(updated["time_limit"] / suite["step_seconds"])]
+            routes["idle"]["expect"]["time"] = updated["time_limit"]
+            files[suite_path] = (json.dumps(suite, indent=2) + "\n").encode("utf-8")
     return updated
 
 

@@ -1,5 +1,5 @@
 import rules from './rules.json' with { type: 'json' };
-import { boostWindow, choicesAt, inspectRound, maxCharge, newRound, places, startRound, stepRound, tickRate, trails } from './logic.js';
+import { boostWindow, choicesAt, createEnvironment, inspectRound, maxCharge, newRound, places, startRound, stepRound, tickRate, trails } from './logic.js';
 import { mapRenderer } from './map.js';
 import { courierAudio } from './audio.js';
 
@@ -32,6 +32,7 @@ let accumulated = 0;
 
 get('brief').textContent = `在 ${rules.time_limit} 秒内投递 ${rules.delivery_goal} 封信。`;
 window.__ruojingInspect = () => ({ ...inspectRound(round), audioEnabled: audio.enabled });
+window.__rj = createEnvironment(rules);
 window.__ruojingSelfTests = () => [
   { name: '电量在容量范围内', passed: round.charge >= 0 && round.charge <= maxCharge },
   { name: '每个邮筒只计一次', passed: new Set(round.delivered).size === round.delivered.length },

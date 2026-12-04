@@ -24,6 +24,8 @@ import uuid
 import re
 import tempfile
 import zipfile
+from collections import OrderedDict
+from copy import deepcopy
 from pathlib import Path
 
 from ..config import find_executable
@@ -221,6 +223,7 @@ class DslEngine(Engine):
         self._unreal = UnrealEngine(settings)
         # str(路径) -> ((mtime_ns, size), 解析结果)；生成物重写后自动失效
         self._map_cache: dict[str, tuple] = {}
+        self._bot_checks: OrderedDict[Path, tuple[str, BuildResult]] = OrderedDict()
 
     def _source_map(self, map_path: Path, game_dir: Path) -> dict[int, list[tuple[int, str, int, int]]]:
         try:
@@ -308,8 +311,16 @@ class DslEngine(Engine):
         cmd = self.compiler_cmd()
         if cmd is None:
             return -1, {"error_code": "DSL_COMPILER_MISSING"}, "未找到 Node 或 DSL 编译器，无法运行 rjc"
+        compiler = Path(cmd[-1])
+        checks_evidence = args[0] == "bots" and "--reuse-key" in args and compiler.name == "rjc.mjs"
         try:
+            before = compiler.stat() if checks_evidence else None
             code, log = await run_process([*cmd, *args], cwd=game_dir, timeout=60 if args[0] == "check" else 120)
+            if before is not None:
+                # rjc hashes the bundle on disk after Node loads it. A rebuild can change those bytes.
+                after = compiler.stat()
+                if any(getattr(before, field) != getattr(after, field) for field in ("st_ino", "st_mtime_ns", "st_size")):
+                    return -1, {"error_code": "DSL_COMPILER_CHANGED"}, "无头试玩期间编译器已重建，请重新检查"
         except (FileNotFoundError, PermissionError) as error:
             return -1, {"error_code": "DSL_COMPILER_UNAVAILABLE"}, str(error)
         if code == -1:
@@ -405,12 +416,23 @@ class DslEngine(Engine):
 
         不开浏览器、不调用模型。含 extern 或依赖模型播放的工程由编译器跳过，记为通过。"""
         args = ["bots", str(game_dir)]
+        preflight = seeds is None and reward_state is None
+        cached = self._bot_checks.get(game_dir) if preflight else None
+        if preflight:
+            args.extend(["--reuse-key", cached[0] if cached else "fresh"])
         if seeds is not None:
             args.extend(["--runs", str(seeds)])
         if reward_state is not None:
             args.extend(["--reward-state", reward_state, "--strategy", strategy,
                          "--seconds", str(seconds), "--seed", str(first_seed)])
         _, result, raw = await self._rjc(game_dir, args)
+        if cached and result.get("ok") is True and result.get("reusedKey") == cached[0]:
+            if self._bot_checks.get(game_dir) is cached:
+                self._bot_checks.move_to_end(game_dir)
+            reused = deepcopy(cached[1])
+            reused.details["bots"]["reused"] = True
+            reused.log = "DSL 源码和无头试玩环境指纹一致，复用预检。\n" + reused.log
+            return reused
         diags = result.get("diagnostics", [])
         if "ok" not in result or result.get("error"):
             detail = str(result.get("error") or raw[-2000:])
@@ -439,13 +461,26 @@ class DslEngine(Engine):
         if diags:
             log += "\n" + "\n".join(_diag_line(d) for d in diags[:20])
         details = {"bots": summary}
+        reproduction = result.get("reproduction")
+        if not result["ok"] and isinstance(reproduction, dict):
+            details["reproduction"] = reproduction
         if seeds is not None:
             details["balance"] = {key: result.get(key) for key in
                                   ("strategies", "states", "entityProperties", "settledSeconds", "truncated")}
         if reward_state is not None:
             details["episodes"] = result.get("episodes")
-        return BuildResult(result["ok"], "bots", log, error_code=None if result["ok"] else "DSL_BOTS_FAILED",
-                           diagnostics=diags, details=details, usage={"processes": 1})
+        checked = BuildResult(result["ok"], "bots", log, error_code=None if result["ok"] else "DSL_BOTS_FAILED",
+                              diagnostics=diags, details=details, usage={"processes": 1})
+        evidence = result.get("evidence")
+        if (preflight and not summary["truncated"] and isinstance(evidence, dict)
+                and isinstance(evidence.get("key"), str) and re.fullmatch(r"[0-9a-f]{64}", evidence["key"])
+                and isinstance(evidence.get("files"), dict) and evidence["files"]):
+            summary["evidence"] = evidence
+            self._bot_checks[game_dir] = (evidence["key"], deepcopy(checked))
+            self._bot_checks.move_to_end(game_dir)
+            if len(self._bot_checks) > 32:
+                self._bot_checks.popitem(last=False)
+        return checked
 
     async def export(self, game_dir: Path, target: str | None = None) -> BuildResult:
         if target == "godot":

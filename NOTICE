@@ -202,6 +202,12 @@ This product is licensed under the Apache License, Version 2.0 (see LICENSE).
   （目标吸附、按角色定格、防御手段、敌人轮流出手、预警与难度校准等），
   core/ruojing/skillpacks/ruojing_craft/ 中的技能为若境独立撰写（Apache-2.0），
   未复制其文档、脚本或示例游戏内容，见该目录 NOTICE。
+- OpenGame（Apache-2.0）：为若境的实机评审量表、按架构选择验证方法和模板换题材流程提供设计参考，未复制代码。
+  见 docs/game-production-quality-plan.md。
+  https://github.com/nexu-io/opengame
+- OhMyGame（Apache-2.0）：为若境通用调参的局内即时预览提供设计参考，未复制代码。
+  见 docs/game-production-quality-plan.md「推广通用调参」。
+  https://github.com/WhiteTowerAI/ohmygame
 - Dify（Dify Open Source License，基于 Apache-2.0 修改）：规则画布的编辑交互参考其工作流画布的设计——右键菜单、
   多选对齐与分布、拖动对齐辅助线、一键整理、连线中间插入节点、缩放预设与小地图。若境的画布不使用 React Flow，
   相关逻辑独立实现，未复制其代码，见 docs/api.md「规则画布」。

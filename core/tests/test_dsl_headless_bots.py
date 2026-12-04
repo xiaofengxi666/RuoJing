@@ -235,6 +235,65 @@ def test_real_compiler_maps_a_runtime_error_to_the_source_line(services):
     assert healthy.details["bots"]["wins"]["seek"].split("/")[0] != "0"
 
 
+def test_bot_evidence_reuses_only_unchanged_compiler_inputs(services, scripted_playtesting):
+    service = services(lambda *_: pytest.fail("no model"))
+    created, context = project(service, True, CRASH.replace("int(target.position.x)", "points(target)"))
+    engine = service.engine_for(created)
+    if not engine.compiler_cmd() or not (DSL_DIR / "dist" / "rjc.mjs").is_file():
+        pytest.skip("requires Node and a built DSL compiler")
+    store, pid = service.storage, created["id"]
+    store.write_game_file(pid, "rules.rj", "fn points(handle: entity): int { return 0 }")
+
+    ok, output = play(context)
+    assert ok, output.text
+    first = json.loads(output.text)
+    evidence = first["headless_bots"]["evidence"]
+    assert set(evidence["files"]) == {"main.rj", "rules.rj"}
+    assert not first["headless_bots"].get("reused")
+
+    store.write_game_file(pid, "assets/theme.css", "body { background: #000; }")
+    ok, output = play(context)
+    assert ok, output.text
+    second = json.loads(output.text)
+    assert second["headless_bots"]["reused"]
+    assert second["headless_bots"]["evidence"] == evidence
+    assert second["revision"] != first["revision"]
+    assert second["id"] != first["id"]
+
+    store.write_game_file(pid, "rules.rj", "fn points(handle: entity): int { return int(handle.position.x) }")
+    ok, output = play(context)
+    assert not ok and output.error_code == "DSL_BOTS_FAILED"
+    assert "RJD5001" in output.text
+    reproduction = json.loads(output.text.split("\n确定性复现路线\n", 1)[1])["reproduction"]
+    assert reproduction["diagnostic"]["file"] == "rules.rj"
+    assert reproduction["route"]["inputs"] == []
+    assert len(context.state["playtests"]) == 2
+
+    smoke_passes(service)
+    ok, output = run(context)
+    assert not ok and output.error_code == "DSL_BOTS_FAILED"
+    result = json.loads(output.text)
+    assert result["details"]["bots"]["reused"]
+    assert result["details"]["reproduction"] == reproduction
+
+
+def test_bot_evidence_is_discarded_if_the_bundle_is_rebuilt(services, tmp_path, monkeypatch):
+    service = services(lambda *_: pytest.fail("no model"))
+    created, _ = project(service, True)
+    engine = service.engine_for(created)
+    compiler = tmp_path / "rjc.mjs"
+    compiler.write_text("original", encoding="utf-8")
+    monkeypatch.setattr(engine, "compiler_cmd", lambda: ["node", str(compiler)])
+
+    async def rebuild_during_process(*args, **kwargs):
+        compiler.write_text("rebuilt bundle", encoding="utf-8")
+        return 0, json.dumps({"ok": True, "diagnostics": [], "reusedKey": "a" * 64})
+
+    monkeypatch.setattr("ruojing.engines.dsl.run_process", rebuild_during_process)
+    result = asyncio.run(engine.bots(service.storage.game_dir(created["id"])))
+    assert not result.ok and result.error_code == "DSL_COMPILER_CHANGED"
+
+
 def test_the_switch_is_available_for_a_paired_dsl_comparison(tmp_path, monkeypatch):
     from scripts import benchmark_dsl
     import ruojing.dsl_benchmark as module

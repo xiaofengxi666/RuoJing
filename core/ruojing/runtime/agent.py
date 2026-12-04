@@ -292,7 +292,7 @@ class Agent:
                 if result.status != "completed":
                     break
                 check = self.ctx.state.get("engine_checks", {}).get("validate", {})
-                outcome = await dispatch_hook(self.ctx, "before_finish", status=result.status,
+                outcome = await dispatch_hook(self.ctx, "before_finish", status=result.status, native=True,
                     changed_files=[item["path"] for item in self.ctx.state.get("file_changes", [])],
                     validation_current=bool(check.get("ok") and check.get("revision") ==
                                             self.ctx.services.storage.game_revision(self.ctx.project_id)))
@@ -321,7 +321,7 @@ class Agent:
                 raise pause from None
             result.text = str(error)
             # 空响应在模型层已重试过；与循环内的空回复一致，记为未完成以便按能力不足升级模型。
-            result.status = "incomplete" if error.code in {"empty_response", "task_token_budget", "task_time_budget"} else "failed"
+            result.status = "incomplete" if error.code in {"empty_response", "task_token_budget", "task_time_budget", "build_budget"} else "failed"
             result.termination_reason = error.code
         finally:
             await self.jobs.close()
@@ -1192,7 +1192,7 @@ class Agent:
                     reply = await self.ctx.token_budget.chat(provider, messages, tools,
                         identity=[self.ctx.session_id, "agent",
                                   sum(call.get("source") != "tool" for call in result.model_calls), purpose],
-                        factor=self.token_factor, on_admitted=admitted, stage_id=self.ctx.budget_stage_id,
+                        factor=self.token_factor, on_admitted=admitted, stage_id=self.ctx.budget_stage_id, role=self.role.id,
                         check_pause=self._check_pause,
                         accounting=record["pricing"], connection=connection,
                         on_accounting=record.update, model=selected or cfg["model"], **kwargs)

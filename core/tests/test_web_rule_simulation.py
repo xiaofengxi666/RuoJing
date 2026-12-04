@@ -1,4 +1,5 @@
 import asyncio
+import json
 import shutil
 import time
 from pathlib import Path
@@ -9,11 +10,15 @@ from conftest import reply
 from ruojing.acceptance import evaluate_criteria, normalize_contract
 from ruojing.config import Settings
 from ruojing.engines.web import WebEngine
+from ruojing.playtest_cli import main
+from ruojing.playtesting import game_server, probe_page
 from ruojing.runtime.tools import ToolContext
 from ruojing.web_rules import RuleSuite, check_rules, simulate_rules
 
 
 ROOT = Path(__file__).resolve().parents[1] / "ruojing"
+POSTBOX_GAME = ROOT / "game_starters/tpl_00000000d311/game"
+ENV_SUITE_FILE = "playtests/rj-env.json"
 
 
 @pytest.mark.parametrize("name", [
@@ -40,17 +45,75 @@ def test_bundled_routes_run_offline(name, monkeypatch):
         assert len(row["trace_sha256"]) == 64 and row["trace_sha256"] == row["repeat_sha256"]
 
 
+def test_rj_env_cli_replays_bundled_routes(capsys, monkeypatch):
+    monkeypatch.setattr(WebEngine, "browser", lambda _: pytest.fail("requested a browser"))
+    assert main(["simulate", "--game", str(POSTBOX_GAME), "--suite", str(POSTBOX_GAME / ENV_SUITE_FILE)]) == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result["ok"] and result["runtime"] == "quickjs", result
+    assert result["environment_version"] == 1 and result["step_seconds"] == 1 / 30
+    assert {row["name"]: row["states"] for row in result["routes"]} == {"reference": 257, "idle": 1351}
+    assert all(row["trace_sha256"] == row["repeat_sha256"] for row in result["routes"])
+
+
+def test_rj_env_accumulates_half_ticks_and_reset_discards_queued_input():
+    suite = RuleSuite(seed=3668339987, environment="rj-env", routes=[
+        dict(name="half", actions=["up"], expect={"states.tick": 0, "states.moving": False}),
+        dict(name="reset", actions=["wait", "wait"], expect={"states.tick": 1, "states.moving": False}),
+        dict(name="move", actions=["up", "wait"], expect={"states.tick": 1, "states.moving": True}),
+    ])
+    result = asyncio.run(simulate_rules(POSTBOX_GAME, suite))
+    assert result["ok"] and result["step_seconds"] == 1 / 60, result
+
+
+def test_postbox_rj_env_browser_matches_offline_trace_without_advancing_live_game():
+    browser = WebEngine(Settings()).browser()
+    if not browser:
+        pytest.skip("需要 Edge/Chrome")
+    suite = RuleSuite.model_validate_json((POSTBOX_GAME / ENV_SUITE_FILE).read_bytes())
+    browser_replay = """async ({ seed, routes, step_seconds }) => {
+      const env = window.__rj;
+      const hashes = [];
+      for (const route of routes) {
+        const frames = [JSON.stringify(env.reset(seed))];
+        for (const [i, action] of route.actions.entries())
+          for (let n = route.repetitions[i]; n > 0; n--)
+            frames.push(JSON.stringify(env.step({ action }, step_seconds)));
+        if (JSON.stringify(env.observe()) !== frames.at(-1)) throw Error('Observation differs from step');
+        const bytes = new TextEncoder().encode(frames.join('\\n') + '\\n');
+        const digest = await crypto.subtle.digest('SHA-256', bytes);
+        hashes.push(Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join(''));
+      }
+      return hashes;
+    }"""
+
+    async def exercise():
+        result = await simulate_rules(POSTBOX_GAME, suite)
+        assert result["ok"], result
+        with game_server(POSTBOX_GAME) as origin:
+            async with probe_page(browser, origin + "/index.html", local_only=True) as cdp:
+                async with asyncio.timeout(10):
+                    while not await cdp.evaluate("window.__ruojingReady === true"):
+                        await asyncio.sleep(.05)
+                assert await cdp.evaluate("window.__rj.version") == 1
+                before = await cdp.evaluate("window.__ruojingInspect()")
+                hashes = await cdp.evaluate(f"({browser_replay})({suite.model_dump_json()})", await_promise=True)
+                assert hashes == [row["trace_sha256"] for row in result["routes"]]
+                assert before["phase"] == "ready" and before["tick"] == 0
+                assert await cdp.evaluate("window.__ruojingInspect()") == before
+
+    asyncio.run(exercise())
+
+
 @pytest.mark.parametrize(("goal", "limit"), [(3, 45), (3, 60), (5, 45), (5, 60)])
 def test_postbox_copy_options_use_the_production_rules(tmp_path, goal, limit):
     from ruojing.postbox_template import RULES_FILE, configure_postbox
 
-    game = ROOT / "game_starters/tpl_00000000d311/game"
-    files = {RULES_FILE: (game / RULES_FILE).read_bytes()}
+    files = {path: (POSTBOX_GAME / path).read_bytes() for path in (RULES_FILE, ENV_SUITE_FILE)}
     configure_postbox(files, {"delivery_goal": str(goal), "time_limit": str(limit)})
     (tmp_path / "src").mkdir()
     (tmp_path / RULES_FILE).write_bytes(files[RULES_FILE])
-    shutil.copyfile(game / "src/rules.js", tmp_path / "src/rules.js")
-    suite = RuleSuite.model_validate_json((game / "playtests/rules.json").read_bytes())
+    shutil.copyfile(POSTBOX_GAME / "src/rules.js", tmp_path / "src/rules.js")
+    suite = RuleSuite.model_validate_json((POSTBOX_GAME / "playtests/rules.json").read_bytes())
     for route in suite.routes:
         route.expect["goal"] = goal
         if route.name == "idle":
@@ -59,6 +122,8 @@ def test_postbox_copy_options_use_the_production_rules(tmp_path, goal, limit):
             route.expect["delivered.length"] = goal
     result = asyncio.run(simulate_rules(tmp_path, suite))
     assert result["ok"], result
+    env = asyncio.run(simulate_rules(tmp_path, RuleSuite.model_validate_json(files[ENV_SUITE_FILE])))
+    assert env["ok"], env
 
 
 def test_same_final_state_different_trace_fails_and_evidence_expires(services, monkeypatch):
@@ -117,6 +182,21 @@ export function step(s) { return s; }
 """)
     suite = RuleSuite(seed=2, routes=[dict(name="config", actions=[], expect={"value":5, "freeOfHostApis":True})])
     assert asyncio.run(simulate_rules(tmp_path, suite))["ok"]
+
+
+@pytest.mark.parametrize("source", [
+    "window.__ruojingRules = {createState: n => ({n}), step: s => s}",
+    "export const createState = n => ({n}), step = s => s;",
+])
+def test_explicit_rj_env_requires_factory_without_browser_fallback(services, monkeypatch, source):
+    svc = services(lambda *_: reply(""))
+    project = svc.storage.create_project("旧规则接口", "web", "2d")
+    ctx = ToolContext(svc, project["id"], role="qa")
+    svc.storage.write_game_file(ctx.project_id, "src/rules.js", source)
+    monkeypatch.setattr(WebEngine, "browser", lambda _: pytest.fail("requested a browser"))
+    suite = RuleSuite(seed=7, environment="rj-env", routes=[dict(name="route", actions=[], expect={"score": 0})])
+    with pytest.raises(ValueError, match="createEnvironment"):
+        asyncio.run(check_rules(ctx, suite))
 
 
 def test_existing_browser_only_rules_file(services):

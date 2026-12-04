@@ -79,13 +79,15 @@ python -m ruojing.harness_check tool-restore ../storage/harnesses/reviewed read_
 | `before_tool` / `after_tool` | 已提交工具调用前 / 后 | 仅调用前 |
 | `before_finish` | 专家准备完成任务 | 是 |
 
-规则按数组顺序执行，`roles` 为空表示所有角色；`tools` 仅用于工具前后事件，工具名必须已注册。每条规则有唯一 `id`、正整数 `version`、`enabled`、`options` 与 `timeout_seconds`；超时默认 2 秒，最大 10 秒。
+内置默认配置（`core/ruojing/lifecycle.json`）启用一条 `engineer-validate-before-finish` 规则，覆盖单智能体（角色 `agent`）和各引擎工程师，`native_only` 为 `true`。
+
+规则按数组顺序执行，`roles` 为空表示所有角色，`agent` 指单智能体模式；`tools` 仅用于工具前后事件，工具名必须已注册。每条规则有唯一 `id`、正整数 `version`、`enabled`、`options` 与 `timeout_seconds`；超时默认 2 秒，最大 10 秒。
 
 | 内置处理器 | 支持事件 | 行为 |
 | --- | --- | --- |
 | `audit` | 所有事件 | 保存审计事件，继续执行 |
 | `remind` | `task_start`、`before_model` | 将 `options.message` 加入任务提示 |
-| `require_validation` | `before_finish` | 本任务修改工程但缺少当前版本的 `engine_validate` 通过证据时阻止完成 |
+| `require_validation` | `before_finish` | 本任务修改工程但缺少当前版本的 `engine_validate` 通过证据时阻止完成。`options.native_only: true` 时只检查若境原生 Agent，Codex、Claude Code、DeepSeek Harness 等外部运行时在各自沙箱内校验，若境看不到其证据，因此跳过 |
 | `tool_error_hint` | `after_tool` | 对不确定结果、参数或版本冲突给出状态核对提示 |
 
 运行时代码可通过 `HookRegistry.register` 注册异步处理器，接收不可变 `HookEvent` 和经过 schema 验证的只读选项，返回 `HookDecision`：`continue`、`note` 或 `block`。配置只能选择已注册处理器，不能加载脚本。增加处理器属于代码变更，需要对应回归和新的运行时代码指纹。
